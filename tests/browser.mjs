@@ -272,8 +272,9 @@ await owner.goto(BASE + '/#/hub/sources'); await owner.getByText('TorBox').first
 await fetch(`${BASE}/cdn-cgi/handler/scheduled?cron=${encodeURIComponent('*/5 * * * *')}&time=${Date.UTC(2026, 0, 1, 3)}`);
 await owner.goto(BASE + '/#/hub/status'); await owner.reload(); const work = owner.locator('section', {has: owner.getByRole('heading', {name: 'Background work'})});
 const job = name => work.locator('.job', {has: owner.getByRole('heading', {name, exact: true})});
-// Quiet when fine, open when not (learned:D-ST-1): Background work is one line while every job is on time, its jobs behind Show jobs,
-// and shows them by itself while one needs a look. Nothing remembers a tap: each load starts from how things stand. (Opened here
+// Quiet when fine (learned:D-ST-1): Background work is one line while every job is on time, its jobs behind Show jobs. While one needs
+// a look it stays folded and shows that job alone under the line (owner, 9 Dec); Show jobs shows them all. It never opens by itself.
+// Nothing remembers a tap: each load starts from how things stand. (Opened here
 // wherever a test reads the jobs; Today the same, for its settings.)
 const openWork = async (page = owner) => {const button = page.locator('section.background .background-summary button'); await button.waitFor(); if (await button.getAttribute('aria-expanded') === 'false') await button.click(); await page.locator('section.background .job-group').first().waitFor();};
 const openToday = async (page = owner) => {const button = page.locator('section.today-section .today-toggle'); await button.waitFor(); if (await button.getAttribute('aria-expanded') === 'false') await button.click(); await page.getByLabel('Daily budget in requests').waitFor();};
@@ -302,17 +303,19 @@ assert.equal(await work.getByText(/^As each person plays, every 5 minutes/).coun
 // Trakt asked the hub to wait (one wait for the whole site, worker/trakt.ts, traktPause): the Trakt group says until when, first.
 // A short wait (half an hour, counted in full as it begins: hold) comes several times on a usual day: no job needs a look, and
 // Background work stays folded (owner, 9 Dec: learned:D-ST-1). Past three hours of waits today it does: the line says how many, the
-// jobs show by themselves, and that one has an amber dot.
+// job shows under the line with an amber dot, the rest still folded behind Show jobs, and the warning says why.
 const today = new Date().toISOString().slice(0, 10), waitFor = seconds => sqlLocal(`INSERT INTO runs (job, at, count, since) VALUES ('trakt-pause', unixepoch() + ${seconds}, 1, unixepoch()) ON CONFLICT (job) DO UPDATE SET at = excluded.at, since = excluded.since; INSERT INTO runs (job, at, count) VALUES ('trakt-waited:${today}', unixepoch() + ${seconds}, ${seconds}) ON CONFLICT (job) DO UPDATE SET at = excluded.at, count = excluded.count`);
 waitFor(1800); await owner.reload();
 await work.locator('.background-state').getByText(/^All \d+ jobs on time · last ran at \d/).waitFor(); assert.equal(await jobsToggle.getAttribute('aria-expanded'), 'false', 'a short wait: folded'); assert.equal(await work.locator('.job-group').count(), 0);
 await openWork(); await work.locator('.group-head p').getByText(/^Trakt asked us to wait until \d[^.]*\. Nothing goes to Trakt before then\.$/).waitFor();
 assert.equal(await work.locator('.jobs li.look').count(), 0, 'no job needs a look'); assert.equal(await work.locator('.background-trakt').count(), 0, 'under an hour: not said');
 waitFor(4 * 3600); await owner.reload();
-await work.locator('.background-state').getByText(/^1 job needs a look · last ran at \d/).waitFor(); assert.equal(await jobsToggle.getAttribute('aria-expanded'), 'true', 'past three hours: open by itself');
-await work.locator('.group-head p').getByText(/^Trakt asked us to wait until \d[^.]*\. Nothing goes to Trakt before then\.$/).waitFor(); await work.locator('.background-trakt.notice').waitFor();
-assert.deepEqual(await work.locator('.jobs li.look h3').allTextContents(), ['Trakt sync: here to Trakt']); assert.equal(await work.locator('.jobs li.look .dot').count(), 1);
+await work.locator('.background-state').getByText(/^1 job needs a look · last ran at \d/).waitFor(); assert.equal(await jobsToggle.getAttribute('aria-expanded'), 'false', 'past three hours: still folded');
+assert.equal(await work.locator('.job-group').count(), 0, 'the rest behind Show jobs'); assert.deepEqual(await work.locator('.jobs .job h3').allTextContents(), ['Trakt sync: here to Trakt'], 'that job alone');
+assert.equal(await work.locator('.jobs li.look .dot').count(), 1); await work.locator('.background-trakt.notice').waitFor();
 for (const size of SIZES) await looked(owner, '5b-background-open', ...size, work);
+await openWork(); await work.locator('.group-head p').getByText(/^Trakt asked us to wait until \d[^.]*\. Nothing goes to Trakt before then\.$/).waitFor();
+assert.deepEqual(await work.locator('.jobs li.look h3').allTextContents(), ['Trakt sync: here to Trakt'], 'in its place, once'); assert.ok(await work.locator('.jobs .job').count() > 10, 'all of them');
 sqlLocal(`DELETE FROM runs WHERE job IN ('trakt-pause', 'trakt-waited:${today}')`); await owner.reload(); await work.locator('.background-state').getByText(/^All \d+ jobs on time/).waitFor(); assert.equal(await work.locator('.job-group').count(), 0, 'quiet again');
 await openWork(); await work.locator('.group-head p').getByText('Nobody has a sync on yet.').waitFor();
 // Someone whose history has not been able to come in for a day: named under Needs a look, in plain words, each line a link to where
@@ -436,8 +439,9 @@ await openWork(); await work.locator('.group-head p').getByText('Nobody has a sy
   await owner.reload(); await line.getByText('The background work is falling behind: it had work in 7 of every 10 runs for 3 days. Running it every minute (RUN_EVERY_MINUTE) lets it keep up.', {exact: true}).waitFor();
   assert.ok(await line.evaluate(el => el.classList.contains('notice'))); assert.ok(!/cloudflare/i.test(await line.textContent())); assert.equal(await daily.count(), 0, 'the warning says it instead');
   await trakt.getByText(/^Trakt made the hub wait 3 h today; plays reached Trakt late\. That is more than usual/).waitFor(); assert.ok(await trakt.evaluate(el => el.classList.contains('notice')));
-  // Both warnings open the jobs by themselves; Trakt's is the sending job's, counted in the line.
-  assert.equal(await jobsToggle.getAttribute('aria-expanded'), 'true'); await work.locator('.background-state').getByText(/^1 job needs a look · /).waitFor();
+  // Both warnings show while folded, never opening the jobs; Trakt's is the sending job's, counted in the line and shown under it.
+  assert.equal(await jobsToggle.getAttribute('aria-expanded'), 'false'); await work.locator('.background-state').getByText(/^1 job needs a look · /).waitFor();
+  assert.equal(await work.locator('.job-group').count(), 0); assert.deepEqual(await work.locator('.jobs li.look h3').allTextContents(), ['Trakt sync: here to Trakt']);
   await shot(owner, '5f-runs-and-trakt');
   // Turned on: the days that ran every five minutes say nothing more; three days every minute and still over, a second copy.
   const every = () => owner.evaluate(() => fetch('/api/state').then(answer => answer.json()).then(state => state.hub.jobs.every));
@@ -597,10 +601,11 @@ await job('Clearing old activity').getByText(/^Ran (today|yesterday) at \d/).wai
 {
   const named = async route => {const got = await route.fetch(), body = await got.json(); Object.assign(body.hub.jobs, {listsAt: Math.floor(Date.now() / 1000) - 3600, listsChecked: Math.floor(Date.now() / 1000) - 3600, listsUnknown: 1, listsBad: ['Genres: Anime (gone)', 'Star Wars: Movies (5 titles)'], servicesAt: Math.floor(Date.now() / 1000) - 600, servicesMissed: ['Netflix', 'Prime Video']}); await route.fulfill({response: got, json: body});};
   await owner.route('**/api/state', named); await owner.reload();
-  // A list gone: that job needs a look, so the jobs show by themselves. (Not every source answering is said, not counted: it stood in.)
+  // A list gone: that job needs a look, shown under the line, folded. (Not every source answering is said, not counted: it stood in.)
   await work.locator('.background-state').getByText(/^1 job needs a look · /).waitFor(); assert.deepEqual(await work.locator('.jobs li.look h3').allTextContents(), ['Ready-made lists']);
+  assert.equal(await jobsToggle.getAttribute('aria-expanded'), 'false'); assert.equal(await work.locator('.job-group').count(), 0);
   await job('Ready-made lists').getByText(/ · 2 gone or nearly empty: Genres: Anime \(gone\), Star Wars: Movies \(5 titles\) · 1 didn’t answer$/).waitFor();
-  await job('Services and Genres').getByText(/ · not every source answered for Netflix and Prime Video$/).waitFor();
+  await openWork(); await job('Services and Genres').getByText(/ · not every source answered for Netflix and Prime Video$/).waitFor();
   for (const size of SIZES) await looked(owner, '5b-background-lists', ...size, work);
   await owner.unroute('**/api/state', named); await owner.reload();
 }
@@ -2035,11 +2040,13 @@ const opened = async (page, side, n) => {await serverRows(page, side).nth(n).get
   const notifyActions = () => notify.locator('.row-actions button').allTextContents();
   await owner.reload(); await notify.getByText(/^On · ntfy\.sh · Sent /).waitFor(); assert.deepEqual(await notifyActions(), ['Change']); assert.equal(await notify.getByRole('button', {name: 'Change'}).getAttribute('aria-expanded'), 'false');
   if (shots) await notify.screenshot({path: `${shots}/real-16g-notify-on.png`});
-  // Its last line didn't go through: open by itself, with Send a test, Change and Turn off, and a red dot.
+  // Its last line didn't go through: still folded, that line with a red dot and Send a test, and Change; Change shows the rest
+  // (owner, 9 Dec: learned:D-ST-1), the address's own Change and Turn off with it.
   const unsent = async route => {const got = await route.fetch(), body = await got.json(); body.hub.failover.notify.result = 'none'; await route.fulfill({response: got, json: body});};
   await owner.route('**/api/state', unsent); await owner.reload(); await notify.getByText(/^Also sent to ntfy\.sh · No answer · /).waitFor();
-  assert.deepEqual(await notifyActions(), ['Send a test', 'Change', 'Turn off']); assert.equal(await notify.locator('.status-line .dot').getAttribute('class'), 'dot bad');
+  assert.deepEqual(await notifyActions(), ['Send a test', 'Change']); assert.equal(await notify.locator('.status-line .dot').getAttribute('class'), 'dot bad');
   if (shots) await notify.screenshot({path: `${shots}/real-16g-notify-failed.png`});
+  await notify.getByRole('button', {name: 'Change'}).click(); await notify.getByText(/^Also sent to ntfy\.sh · No answer · /).waitFor(); assert.deepEqual(await notifyActions(), ['Send a test', 'Change', 'Turn off']);
   await owner.unroute('**/api/state', unsent); await owner.reload(); await notify.getByText(/^On · ntfy\.sh · Sent /).waitFor(); assert.deepEqual(await notifyActions(), ['Change']);
   // Another address: the same way, from Change (the card's, then the address's). Refused unless https; the one kept stays until the new one is proved.
   await notify.getByRole('button', {name: 'Change'}).click(); await notify.getByText(/^Also sent to ntfy\.sh · /).waitFor(); await notify.getByRole('button', {name: 'Change'}).click(); await notify.locator('.other-address summary').click();
@@ -2082,10 +2089,11 @@ const opened = async (page, side, n) => {await serverRows(page, side).nth(n).get
     assert.deepEqual(notifications.map(one => one.url), ['/notify/fcm.googleapis.com/fcm/send/browser-owner']);
     // Quiet when fine: on at a device and its last one went through, one line with Change, which opens the card.
     await owner.reload(); await card.getByText(/^On · 1 device · Sent /).waitFor(); assert.deepEqual(await card.locator('.row-actions button').allTextContents(), ['Change']);
-    // A device whose last one didn't go through: open by itself, saying so and what to do.
+    // A device whose last one didn't go through: still folded, saying so and what to do, with Change; Change shows the rest.
     const failed = async route => {const got = await route.fetch(), body = await got.json(); body.hub.push.failing = 1; await route.fulfill({response: got, json: body});};
     await owner.route('**/api/state', failed); await owner.reload(); await card.getByText('The last notification didn’t reach one of your devices. On that device, open the hub and turn notifications off and on again.', {exact: true}).waitFor();
-    await device.getByRole('switch', {name: 'Notifications on this device'}).waitFor(); await owner.unroute('**/api/state', failed);
+    assert.equal(await device.count(), 0, 'the rest behind Change'); assert.deepEqual(await card.locator('.row-actions button').allTextContents(), ['Change']);
+    await card.getByRole('button', {name: 'Change'}).click(); await device.getByRole('switch', {name: 'Notifications on this device'}).waitFor(); await owner.unroute('**/api/state', failed);
     // A new sign-in on this device (as after one ended): the hub has nothing for it, and the page hands it the subscription by itself.
     // (Taken up again by itself, it is sent nothing: only a tap on Turn on notifications sends one.)
     notifications.length = 0; sqlLocal("DELETE FROM pushes WHERE person = '#hub'"); await owner.reload(); await card.getByText(/^On · 1 device · Nothing sent yet$/).waitFor({timeout: 10_000}); assert.equal(held(), 1);
@@ -2189,8 +2197,9 @@ await owner.setViewportSize({width: 390, height: 844});
   // Not through: tried, and when; Call it now can try again at once.
   await callAgain(503, ''); await toast(owner).filter({hasText: 'Tried, and it didn’t go through.'}).waitFor();
   await status.getByText(/^Tried at \d.* and it didn’t go through\.$/).waitFor(); assert.equal(await dot(), 'bad'); assert.equal(await refresh.getByRole('button', {name: 'Call it now'}).isEnabled(), true); await shot(owner, '16e-refresh-failed');
-  // Loaded again, a call that didn't go through opens the card by itself; the job that made it needs a look, so Background work shows too.
-  await owner.reload(); await status.getByText(/^Tried at \d/).waitFor(); assert.deepEqual(await actions(), ['Call it now', 'Change', 'Turn off']);
+  // Loaded again, a call that didn't go through stays folded: that line, Call it now and Change (Turn off behind it); the job that made
+  // it needs a look, so Background work shows that job under its line.
+  await owner.reload(); await status.getByText(/^Tried at \d/).waitFor(); assert.deepEqual(await actions(), ['Call it now', 'Change']);
   assert.deepEqual(await owner.locator('.jobs li.look h3').allTextContents(), ['Telling apps to refresh']);
   // 404: the refresher did not know the address. Calling again cannot help, so Call it now goes and Change is the one thing to do.
   await callAgain(404, ''); await toast(owner).filter({hasText: 'The refresher didn’t recognise this address. Use its ping address (it ends in /ping/…).'}).waitFor();

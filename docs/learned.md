@@ -1147,7 +1147,7 @@ limits, NT notifications, ST the manager's Status page) and a number. Confidence
 
 ## The Status page
 
-### D-ST-1 Status: quiet when fine, open when not
+### D-ST-1 Status: quiet when fine, folded with what needs a look
 - Decided: 9 Dec, by the owner.
 - Reason: Status had grown into a long page of full cards, the same length on a calm day as on a bad one, so what needed the manager
   did not stand out; and the daily budget sat apart from what it limits, under General, while what was used of it was on Status.
@@ -1155,11 +1155,16 @@ limits, NT notifications, ST the manager's Status page) and a number. Confidence
   used today") with its bar and when it starts again, then by person against their own limit, then by app, then the daily budget and
   the daily limit each person starts with. Status runs top to bottom: Needs a look, Today, Servers, Background work, Notifications,
   Refresh address; General keeps Name, Backup and Advanced. Each part of Status is one summary while all is well, the rest one tap
-  away on a button that says whether it is open (aria-expanded), and opens by itself when something isn't: Today when the hub is near
-  its budget (80%) or past it, listing anyone near or past their own limit even when folded; Background work when a job needs a look
-  (a refresh call that didn't go through, Trakt's waits today past three hours, a ready-made list gone) or it is falling behind, the
-  line counting them; Notifications and the Refresh address when their last line or call didn't go through, or none has been made yet. No open or
+  away on a button that says whether it is open (aria-expanded). When something isn't, it stays folded and shows only what needs a
+  look, with that thing's own actions, as Today lists anyone near or past their own limit even when folded: Background work, a job
+  that needs a look (a refresh call that didn't go through, Trakt's waits today past three hours, a ready-made list gone) as its row
+  under the line counting them, and the warning when it is falling behind; Show jobs shows every job. Notifications, a device's last
+  one not through (its line), or the address's not through or none sent yet (its line, with Send a test), and Change. The Refresh
+  address, how its last call went with Call it now and Change (Turn off and the page people can open behind Change). Nothing set up,
+  Notifications shows how to set it up. Only Today opens by itself, when the hub is near its budget (80%) or past it. No open or
   folded state is remembered: each load starts from how things stand, and one tap changes it.
+- Amended 9 Dec, by the owner: nothing but Today opens by itself. Background work opened whole on his phone, a long list for one job;
+  now it stays folded and shows that job, as Today shows only those near their limit. Notifications and the Refresh address the same.
 - Amended 9 Dec, by the owner: a Trakt wait counts only past three hours. Background work opened on his phone during a short wait:
   Trakt asking the hub to wait counted as needing a look however short, and such waits come several times on a usual day. Now only
   Trakt's waits today past three hours (TRAKT_LONG, the same point at which the card warns) mark the sending job; a shorter wait is
