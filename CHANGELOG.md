@@ -8,8 +8,9 @@ Newest first. Dates are the commit dates on `main`.
   joins from their page; you hear who joined. While it runs, a slim bar at the top of every page says whom you're watching with, with
   Leave or End. The first play in it counts for everyone who joined, whoever presses play and whatever title, from the start even for
   someone who joined late: their history here, their own server's resume point and watched marks (so Continue Watching and Next Up move)
-  and their Trakt with its sync on. Anything else played meanwhile is the player's alone; the same title on two screens counts once each,
-  from their own. A title over someone's content limit isn't counted for them and the starter is told once. It ends with End, 45 minutes
+  and their Trakt with its sync on. One play at a time: while it plays, someone in it who picks another title gets one version only,
+  saying they're watching together and to leave the session to play something else (the same title or show, and the screen playing it,
+  go on). The same title on two screens counts once each, from their own. A title over someone's content limit isn't counted for them and the starter is told once. It ends with End, 45 minutes
   with nothing playing, or 8 hours; one at a time each. Activity shows a shared play once ("Ada +1", names in the tooltip, "With Ben" in
   its ⋯); on your own, "with Ada", and Not me in its ⋯ takes one counted for you off your history and your Trakt. Two notification
   switches for members: Asked to watch together, and Who joined your watch together. A TEMPORARY manager-only route records one past
