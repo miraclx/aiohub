@@ -386,8 +386,8 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](conf
   old. Each answer is kept as long as it is good, so TMDB is asked far less.
 - **Changes always land.** A change saved on the site reaches the apps even if the page was closed or AIOMetadata was down: the
   hub sends it, trying again less often while it can't. After an update, setups are brought up to date by themselves.
-- **What plays brought back.** Servers counts how many titles got nothing from AIOStreams, apart from little-known titles that
-  simply had none. Subtitle counts (no titles) are kept too, for whoever runs the copy; no page shows them.
+- **What plays brought back.** Under the Streams list, the last two weeks: how many times apps asked for versions, how often
+  AIOStreams gave none for a title played here before (its failing), and how often none for a title nobody here has played. Subtitle counts (no titles) are kept too, for whoever runs the copy; no page shows them.
 - **Backups.** Download a backup, under Hub, General: the whole hub as one file, locked with a passphrase only the manager
   knows. A new copy of the site starts from it with Start from a backup, on its first page, with every sync off.
 - **Delete this hub** offers a backup first, says which server didn't confirm removing its setups, and Delete anyway leaves
