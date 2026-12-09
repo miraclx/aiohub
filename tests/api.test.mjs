@@ -1930,11 +1930,25 @@ test('sign-ins to the site recorded: when each began and was last used (written 
   // (Ada's own sign-in, the guest's, made again for the tests that follow.)
   assert.equal((await guest('POST', '/api/join', {token: link, password: 'chosen again'})).status, 200); sql(`DELETE FROM sessions WHERE id = '${old.id}'`);
 });
+/* When the day starts again (src/data.ts, inAbout and untilReset): a length of time to the nearest hour, never a clock time, the one way
+   the site, the apps' gate and every notification say it. */
+test('when the day starts again is said as a length of time: under an hour below 60 minutes, then to the nearest hour, from 00:00 UTC', async () => {
+  const {inAbout, untilReset} = await bundled("export {inAbout, untilReset} from './src/data';");
+  // Under an hour up to its last second; an hour up to the half past; then the nearest hour, a half rounding up.
+  assert.deepEqual([0, 1, 59, 1800, 3599, 3599.9, 3600, 5399, 5400, 9000, 6 * 3600 + 1799, 6 * 3600 + 1800, 23 * 3600 + 1800, 86400].map(inAbout),
+    ['in under an hour', 'in under an hour', 'in under an hour', 'in under an hour', 'in under an hour', 'in under an hour', 'in about an hour', 'in about an hour', 'in about 2 hours', 'in about 3 hours',
+      'in about 6 hours', 'in about 7 hours', 'in about 24 hours', 'in about 24 hours']);
+  // The seconds left to the next 00:00 UTC: a whole day at midnight itself, one at its last second; a part of a second (the site's
+  // Date.now() / 1000) leaves a part; a time before 1970 too.
+  const midnight = Date.UTC(2026, 11, 9) / 1000;
+  assert.deepEqual([midnight, midnight + 1, midnight + 18 * 3600, midnight + 86399, midnight + 86400].map(untilReset), [86400, 86399, 6 * 3600, 1, 86400]);
+  assert.equal(untilReset(midnight + 0.25), 86399.75); assert.equal(untilReset(-3600), 3600);
+  // As said: at 22:30 UTC "in about 2 hours", at 23:30 "in under an hour", just past midnight a whole day.
+  assert.deepEqual([midnight - 5400, midnight - 1800, midnight + 60].map(time => inAbout(untilReset(time))), ['in about 2 hours', 'in under an hour', 'in about 24 hours']);
+});
 test('a member’s own notifications, in words: nearing the daily limit (the share used), reached it with how long until plays start again (a length of time, never a clock time), Trakt to sign in to again, an app that stopped reporting plays by its name; never while paused or after leaving; each kind at most once a day, a limit once a UTC day, the others once while they stay', {skip: !process.features.typescript}, async () => {
-  const {inAbout, linesOf, pick, untilReset} = await import('../worker/members.ts');
-  assert.deepEqual([0, 59, 1800, 3599, 3600, 5399, 5400, 6 * 3600 + 1200, 6 * 3600 + 1900, 86400].map(inAbout),
-    ['in under an hour', 'in under an hour', 'in under an hour', 'in under an hour', 'in about an hour', 'in about an hour', 'in about 2 hours', 'in about 6 hours', 'in about 7 hours', 'in about 24 hours']);
-  const midnight = Date.UTC(2026, 11, 9) / 1000; assert.deepEqual([midnight, midnight + 1, midnight + 18 * 3600, midnight + 86399].map(untilReset), [86400, 86399, 6 * 3600, 1]);
+  const {linesOf, pick} = await bundled("export {linesOf, pick} from './worker/members';");
+  const midnight = Date.UTC(2026, 11, 9) / 1000;
   const at = midnight + 17 * 3600 + 40 * 60, ada = {id: 'ada', count: 0, limit: 1000, needs: []}, said = lines => lines.map(line => [line.kind, line.key, line.title, line.body, line.open]);
   assert.deepEqual(said(linesOf({...ada, count: 799}, at)), []);
   assert.deepEqual(said(linesOf({...ada, count: 800}, at)), [['near', 'near 2026-12-09', 'Daily limit', 'You’ve used 80% of today’s limit.', '#/me/you']]);
@@ -2238,7 +2252,9 @@ test('the servers’ uptime: asked of the tracker only when the card or picker o
 test('a daily limit: a share of the hub’s daily budget, set by the manager for a person, a group or the hub, the nearest one gives each person their own; past it browsing goes on and plays meet the gate in words of their own, counted exactly under a small limit; no budget, no limit', async () => {
   sql('DELETE FROM requests; DELETE FROM requests_people'); await vars({});
   const at = `/h/${hub.code}`, CLIP = `${BASE}/api/gate.mp4`, LIMIT = `${BASE}/api/limit.mp4`, GATE = '6a7e0000000000000000000000000000', day = new Date().toISOString().slice(0, 10);
-  const LAGOS = ['Today’s limit is reached.', 'Back at 1:00 AM.'], SOMEWHERE = ['Today’s limit is reached.', 'Back after midnight.'], PAUSED = ['Not playing right now.', 'Try again later.'];
+  // Past the limit: that, and how long until the day starts again (src/data.ts, inAbout), worked out as the answer comes.
+  const {inAbout, untilReset} = await bundled("export {inAbout, untilReset} from './src/data';");
+  const back = () => ['Today’s limit is reached.', `Back ${inAbout(untilReset(Date.now() / 1000))}.`], PAUSED = ['Not playing right now.', 'Try again later.'];
   const benPass = (await owner('GET', '/api/people/ben/signin')).body.password, benName = (await owner('GET', '/api/state')).body.hub.people.find(one => one.id === 'ben').name;
   let devices = 0;
   const signIn = async (name, pw) => {const device = `limit-${++devices}`, got = await stranger('POST', `${at}/Users/AuthenticateByName`, {Username: name, Pw: pw}, {authorization: `MediaBrowser Client="Test", Device="TV", DeviceId="${device}"`}); assert.equal(got.status, 200); return {auth: `MediaBrowser Client="Test", Device="TV", DeviceId="${device}", Token="${got.body.AccessToken}"`, me: got.body.User.Id};};
@@ -2277,23 +2293,23 @@ test('a daily limit: a share of the hub’s daily budget, set by the manager for
   await person('ada', settings => ({...settings, dailyShare: 5})); sql('DELETE FROM requests; DELETE FROM requests_people');
   app = await ada(); await browse(app, 5, () => ({'x-test-every': '20', 'x-test-toss': '0.9'})); await idle();
   assert.equal(mine(), 5, 'counted exactly');
-  // The sixth: her apps are offered the gate, saying so, and when it starts again where the app is (after midnight, when not known).
+  // The sixth: her apps are offered the gate, saying so, and how long until it starts again, the same wherever the app is.
   const asked = fake.asked.length, was = noted();
-  gate(await versions(app, {'x-test-zone': 'Africa/Lagos'}), LAGOS);
-  gate((await ask(app, 'GET', '/Items/film-gate/PlaybackInfo?UserId=x')).body.MediaSources, SOMEWHERE);
-  gate((await ask(app, 'GET', '/Items/film-gate/MediaSources', undefined, {'x-test-zone': 'Not/A_Zone'})).body.MediaSources, SOMEWHERE);
+  gate(await versions(app), back());
+  gate((await ask(app, 'GET', '/Items/film-gate/PlaybackInfo?UserId=x')).body.MediaSources, back());
+  gate((await ask(app, 'GET', '/Items/film-gate/MediaSources')).body.MediaSources, back());
   // Playing it: the clip. A download: refused, in the same words. Its reports: answered and dropped. Nothing asked of her server.
   const clip = await ask(app, 'GET', `/Videos/film-gate/stream?static=true&MediaSourceId=${GATE}`); assert.deepEqual([clip.status, clip.location], [302, LIMIT]);
   // The limit's clip is one of the site's files, handed out whole and in parts as the paused one is: "Today's limit is reached. Try again later."
   const file = readFileSync(new URL('../public/limit.mp4', import.meta.url)), whole = await fetch(LIMIT), part = await fetch(LIMIT, {headers: {range: 'bytes=0-99'}});
   assert.deepEqual([whole.status, whole.headers.get('content-type'), Buffer.compare(Buffer.from(await whole.arrayBuffer()), file)], [200, 'video/mp4', 0]);
   assert.deepEqual([part.status, part.headers.get('content-range'), (await part.arrayBuffer()).byteLength], [206, `bytes 0-99/${file.length}`, 100]);
-  const refused = await ask(app, 'GET', '/Items/film-gate/Download', undefined, {'x-test-zone': 'Africa/Lagos'}); assert.deepEqual([refused.status, refused.body.Message], [403, LAGOS.join(' ')]);
+  const refused = await ask(app, 'GET', '/Items/film-gate/Download'); assert.deepEqual([refused.status, refused.body.Message], [403, back().join(' ')]);
   for (const path of ['/Sessions/Playing', '/Sessions/Playing/Progress', '/Sessions/Playing/Stopped']) assert.equal((await ask(app, 'POST', path, {ItemId: 'film-gate', MediaSourceId: GATE, PositionTicks: 4e7})).status, 204, path);
   await idle(); assert.deepEqual(served(asked), [], 'nothing asked of her server'); assert.equal(noted(), was, 'nothing noted');
   // Browsing answers as before; a title's own details come from her server with the gate as its only version.
   const browsing = await ask(app, 'GET', `/Users/${app.me}/Items/film-9`); assert.equal(browsing.status, 200); assert.equal(browsing.body.Name, 'Paper Kites');
-  const details = await ask(app, 'GET', `/Users/${app.me}/Items/film-gate`, undefined, {'x-test-zone': 'Africa/Lagos'}); assert.equal(details.body.Name, 'Lantern Road'); gate(details.body.MediaSources, LAGOS);
+  const details = await ask(app, 'GET', `/Users/${app.me}/Items/film-gate`); assert.equal(details.body.Name, 'Lantern Road'); gate(details.body.MediaSources, back());
   // Another person is unaffected. The manager sees who is past their limit; Ada's own page does not say it.
   await plays(await ben());
   const now = await state(); assert.equal(now.people.find(one => one.id === 'ada').over, true); assert.equal(now.people.find(one => one.id === 'ben').over, undefined);
@@ -2301,12 +2317,12 @@ test('a daily limit: a share of the hub’s daily budget, set by the manager for
   // Add 10% today, the manager's alone: a tenth of her limit more, for today only, as often as asked. Yesterday's added counts for nothing
   // today. With it she plays until that is used too, at once (the running copy that added it holds her to it).
   sql(`UPDATE requests_people SET count = 5 WHERE day = '${day}' AND person = 'ada'; INSERT INTO requests_people (day, hub, person, count, extra) SELECT '${new Date(Date.now() - 86_400_000).toISOString().slice(0, 10)}', hub, 'ada', 0, 100 FROM requests_people WHERE day = '${day}' AND person = 'ada'`);
-  gate(await versions(app), SOMEWHERE); await idle(); sql(`UPDATE requests_people SET count = 5 WHERE day = '${day}' AND person = 'ada'`);
+  gate(await versions(app), back()); await idle(); sql(`UPDATE requests_people SET count = 5 WHERE day = '${day}' AND person = 'ada'`);
   const denied = await guest('POST', '/api/people/ada/extra', {}); assert.equal(denied.status, 403); assert.match(denied.body.message, /whoever runs the hub/);
   const none = await owner('POST', '/api/people/ben/extra', {}); assert.equal(none.status, 400); assert.match(none.body.message, /No daily limit applies/);
   assert.deepEqual((await owner('POST', '/api/people/ada/extra', {})).body, {added: 1, extra: 1, limit: 5, used: 5}, 'with what she used, to say it in place');
   assert.equal((await state()).people.find(one => one.id === 'ada').over, undefined, 'no longer past it, for the manager too');
-  await plays(app); await idle(); gate(await versions(app), SOMEWHERE); await idle();
+  await plays(app); await idle(); gate(await versions(app), back()); await idle();
   assert.deepEqual((await owner('POST', '/api/people/ada/extra', {})).body.extra, 2);
   const added = (await state()).today.people.find(one => one.id === 'ada'); assert.equal(added.extra, 2);
   sql(`UPDATE requests_people SET count = 5, extra = 0 WHERE day = '${day}' AND person = 'ada'; DELETE FROM requests_people WHERE day != '${day}'`);
@@ -2332,18 +2348,18 @@ test('a daily limit: a share of the hub’s daily budget, set by the manager for
   // Inheritance, as for any setting: a group's share gives each person in it that much, each against their own count. With a budget
   // of 60, 5% is 3: Ada uses her 3; Ben, in the same group, still has all of his.
   await budget(60); await person('ada', without); await group('family', settings => ({...settings, dailyShare: 5})); sql('DELETE FROM requests; DELETE FROM requests_people');
-  app = await ada(); await browse(app, 3); gate(await versions(app), SOMEWHERE);
-  const benny = await ben(); await plays(benny); await browse(benny, 2); gate(await versions(benny), SOMEWHERE);
+  app = await ada(); await browse(app, 3); gate(await versions(app), back());
+  const benny = await ben(); await plays(benny); await browse(benny, 2); gate(await versions(benny), back());
   // Another group's limit is not theirs.
   await group('family', without); await group('friends', settings => ({...settings, dailyShare: 5})); await plays(await ada());
   await group('friends', without); await group('family', settings => ({...settings, dailyShare: 5}));
   // A person's own wins over their group's: none (0), or more (35%: 21).
-  await person('ada', settings => ({...settings, dailyShare: 0})); await plays(await ada()); gate(await versions(await ben()), SOMEWHERE);
+  await person('ada', settings => ({...settings, dailyShare: 0})); await plays(await ada()); gate(await versions(await ben()), back());
   await person('ada', settings => ({...settings, dailyShare: 35})); await plays(await ada());
   // The hub's applies to each person without one nearer, each against their own count: 5% of 40 is 2.
   await budget(40); await person('ada', without); await group('family', without); await everyone(5); sql('DELETE FROM requests; DELETE FROM requests_people');
-  app = await ada(); await browse(app, 2); gate(await versions(app), SOMEWHERE);
-  const other = await ben(); await plays(other); await browse(other, 1); gate(await versions(other), SOMEWHERE);
+  app = await ada(); await browse(app, 2); gate(await versions(app), back());
+  const other = await ben(); await plays(other); await browse(other, 1); gate(await versions(other), back());
   await idle(); assert.deepEqual((await state()).people.filter(one => one.over).map(one => one.id).sort(), ['ada', 'ben']);
   // Shares may add up to more than 100%: everyone's 100% is each person's whole budget, against their own count, inside the hub's own
   // cap (the next test). (Each count started again above, the hub's with it, so only the shares are tried here.)
@@ -2353,8 +2369,8 @@ test('a daily limit: a share of the hub’s daily budget, set by the manager for
   await budget(0); await plays(await ada()); await plays(await ben());
   const unbudgeted = await state(); assert.deepEqual([unbudgeted.budget, unbudgeted.dailyBudget, unbudgeted.defaults.dailyShare], [0, 0, 5]); assert.ok(unbudgeted.people.every(one => !one.over));
   // The site's allowance (DAILY_REQUESTS) is the budget too, and a smaller one set here counts instead: 5% of 40, then of 20.
-  await vars({DAILY_REQUESTS: '40'}); gate(await versions(await ada()), SOMEWHERE); assert.deepEqual([(await state()).allowance, (await state()).dailyBudget], [40, 40]);
-  await budget(1000); gate(await versions(await ada()), SOMEWHERE); assert.equal((await state()).dailyBudget, 40);
+  await vars({DAILY_REQUESTS: '40'}); gate(await versions(await ada()), back()); assert.deepEqual([(await state()).allowance, (await state()).dailyBudget], [40, 40]);
+  await budget(1000); gate(await versions(await ada()), back()); assert.equal((await state()).dailyBudget, 40);
   await budget(20); assert.equal((await state()).dailyBudget, 20); await vars({});
   await everyone(0); await budget(0); await plays(await ada());
 
@@ -2426,13 +2442,14 @@ test('subtitles, per person and inherited: the user every app reads (signing in,
 test('the hub’s daily budget is a cap: at it, everyone’s new plays wait for the reset, whatever is left of their own share, browsing still answers; Add 10% today for the hub lets plays through; the reset clears it; no budget, no cap', async () => {
   sql('DELETE FROM requests; DELETE FROM requests_people'); await vars({});
   const at = `/h/${hub.code}`, {id} = sql(`SELECT id FROM hubs WHERE code = '${hub.code}'`)[0], day = new Date().toISOString().slice(0, 10), yesterday = new Date(Date.now() - 86_400_000).toISOString().slice(0, 10);
-  const SPENT = ['Today’s limit is reached.', 'Back after midnight.'], LIMIT = `${BASE}/api/limit.mp4`;
+  const {inAbout, untilReset} = await bundled("export {inAbout, untilReset} from './src/data';");
+  const spent = () => ['Today’s limit is reached.', `Back ${inAbout(untilReset(Date.now() / 1000))}.`], LIMIT = `${BASE}/api/limit.mp4`;
   let devices = 0;
   const ada = async () => {const device = `cap-${++devices}`, got = await stranger('POST', `${at}/Users/AuthenticateByName`, {Username: 'Ada L', Pw: player}, {authorization: `MediaBrowser Client="Test", Device="TV", DeviceId="${device}"`}); assert.equal(got.status, 200); return {auth: `MediaBrowser Client="Test", Device="TV", DeviceId="${device}", Token="${got.body.AccessToken}"`, me: got.body.User.Id};};
   const ask = async (app, method, path, body, headers = {}) => {const got = await fetch(`${BASE}${at}${path}`, {method, headers: {'content-type': 'application/json', authorization: app.auth, ...headers}, body: body === undefined ? undefined : JSON.stringify(body)}); const text = await got.text(); let json = null; try {json = JSON.parse(text);} catch {/* not json */} return {status: got.status, body: json};};
   const versions = async app => (await ask(app, 'POST', `/Items/film-gate/PlaybackInfo?UserId=${app.me}`, {DeviceProfile: {}})).body.MediaSources;
   const plays = async app => assert.deepEqual((await versions(app)).map(source => source.Name).sort(), ['1080p', '2160p']);
-  const gated = async app => {const sources = await versions(app); assert.equal(sources.length, 1); assert.deepEqual([sources[0].Name, sources[0].Path], [SPENT.join('\n'), LIMIT]);};
+  const gated = async app => {const sources = await versions(app); assert.equal(sources.length, 1); assert.deepEqual([sources[0].Name, sources[0].Path], [spent().join('\n'), LIMIT]);};
   const state = async () => (await owner('GET', '/api/state')).body.hub;
   const hubAt = async (budget, dailyShare) => {const h = await state(); assert.equal((await owner('PUT', '/api/hub', {...h, budget, defaults: {...h.defaults, dailyShare}, order: h.groups.map(one => one.id), v: h.v})).status, 200);};
   const total = () => sql(`SELECT coalesce(sum(count), 0) AS n FROM requests WHERE day = '${day}' AND hub = '${id}'`)[0].n;

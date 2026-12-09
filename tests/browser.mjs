@@ -13,6 +13,12 @@ const browser = await chromium.launch({executablePath: process.argv[2]}), errors
 const open = async () => {const context = await browser.newContext({viewport: {width: 390, height: 844}, colorScheme: 'dark'}), page = await context.newPage(); page.on('pageerror', error => errors.push(error.message)); return page;};
 const shot = async (page, name) => {if (shots) await page.screenshot({path: `${shots}/real-${name}.png`, fullPage: true});};
 const toast = page => page.locator('.toast span');
+// When the day starts again (00:00 UTC), as the site says it everywhere (src/data.ts, inAbout): how long until then, under an hour and then
+// to the nearest hour, never a clock time. `resetSaid`: a line with that in place of RESET, as a pattern taking the words a minute either
+// side of now, so a page drawn just before or after a half hour still matches (`whole`: the line is all the text).
+const RESET = '{reset}', inAbout = seconds => seconds < 3600 ? 'in under an hour' : (hours => hours === 1 ? 'in about an hour' : `in about ${hours} hours`)(Math.round(seconds / 3600));
+const resetSaid = (line, whole = true) => {const now = Date.now() / 1000, words = [...new Set([-60, 0, 60].map(by => inAbout(86400 - (now + by) % 86400)))];
+  const pattern = line.split(RESET).map(part => part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join(`(?:${words.join('|')})`); return new RegExp(whole ? `^${pattern}$` : pattern);};
 /* A page, or one part of it, as it looks at a size in a theme (screenshots only); then as it was. */
 const SIZES = [['dark', 390, 844], ['light', 390, 844], ['dark', 1280, 900], ['light', 1280, 900]];
 async function looked(page, name, theme, width, height, part) {
@@ -378,7 +384,7 @@ await openWork(); await work.locator('.group-head p').getByText('Nobody has a sy
 }
 // A busy day: past 60% of the day's requests (made here in the local database) on a site that says its allowance (DAILY_REQUESTS),
 // the manager is told in one line on top of Background work, which stays, and in a thin bar on top of People, which Dismiss puts
-// away on this browser until the next UTC day. It says when the day starts again (00:00 UTC) in this browser's own time.
+// away on this browser until the next UTC day. It says how long until the day starts again (00:00 UTC).
 {
   const {id} = sqlLocal('SELECT id FROM hubs LIMIT 1')[0].results[0], day = new Date().toISOString().slice(0, 10);
   // (The hub deleted mid-setup above left its requests in the copy's count, as any deleted hub's stay: put away here, so the lines
@@ -392,27 +398,26 @@ await openWork(); await work.locator('.group-head p').getByText('Nobody has a sy
   await owner.reload(); await work.locator('.background-busy').getByText(/^Busy day: about 90% of the 100,000 requests a day the free plan allows is used, mostly by Odin\. If it runs out, apps stop until /).waitFor();
   await vars({DAILY_REQUESTS: '100000'});
   sqlLocal(`INSERT INTO requests (day, hub, app, count) VALUES ('${day}', '${id}', 'Odin', 63000) ON CONFLICT (day, hub, app) DO UPDATE SET count = 63000`);
-  const reset = await owner.evaluate(() => {const at = new Date(); return new Date(Date.UTC(at.getUTCFullYear(), at.getUTCMonth(), at.getUTCDate() + 1)).toLocaleTimeString(undefined, {hour: 'numeric', minute: '2-digit'});});
-  const line = `Busy day: about 60% of today’s allowance is used, mostly by Odin. If it runs out, apps stop until ${reset}.`, busy = work.locator('.background-busy');
-  await owner.reload(); await busy.getByText(line, {exact: true}).waitFor(); assert.equal(await busy.getByRole('button').count(), 0, 'not put away here');
+  const line = resetSaid(`Busy day: about 60% of today’s allowance is used, mostly by Odin. If it runs out, apps stop until the day starts again, ${RESET}.`), busy = work.locator('.background-busy');
+  await owner.reload(); await busy.getByText(line).waitFor(); assert.equal(await busy.getByRole('button').count(), 0, 'not put away here');
   assert.ok(await busy.evaluate(el => !!(el.compareDocumentPosition(document.querySelector('.background-state')) & Node.DOCUMENT_POSITION_FOLLOWING)), 'on top of Background work');
-  await owner.goto(BASE + '/#/'); const bar = owner.locator('.notice.busy'); await bar.getByText(line, {exact: true}).waitFor();
+  await owner.goto(BASE + '/#/'); const bar = owner.locator('.notice.busy'); await bar.getByText(line).waitFor();
   assert.ok(await bar.evaluate(el => !!(el.compareDocumentPosition(document.querySelector('main h1')) & Node.DOCUMENT_POSITION_FOLLOWING)), 'on top of People');
   assert.ok(!/cloudflare/i.test(await bar.textContent())); await shot(owner, '5d-busy-day');
   await bar.getByRole('button', {name: 'Dismiss'}).click(); await bar.waitFor({state: 'detached'});
   await owner.reload(); await owner.getByRole('heading', {name: 'People'}).waitFor(); await owner.waitForLoadState('networkidle'); assert.equal(await bar.count(), 0, 'put away on this browser for the day');
-  await owner.goto(BASE + '/#/hub/status'); await busy.getByText(line, {exact: true}).waitFor();
+  await owner.goto(BASE + '/#/hub/status'); await busy.getByText(line).waitFor();
   // Put away on an earlier day: back.
-  await owner.evaluate(code => localStorage.setItem(`busy-hidden:${code}`, '2000-01-01'), shownCode); await owner.goto(BASE + '/#/'); await owner.reload(); await bar.getByText(line, {exact: true}).waitFor();
+  await owner.evaluate(code => localStorage.setItem(`busy-hidden:${code}`, '2000-01-01'), shownCode); await owner.goto(BASE + '/#/'); await owner.reload(); await bar.getByText(line).waitFor();
   // A person never sees it (worker/requests.ts: the manager's own state only, tests/api.test.mjs). Below 60%: gone.
   sqlLocal(`DELETE FROM requests WHERE app = 'Odin'`); await owner.reload(); await owner.getByRole('heading', {name: 'People'}).waitFor(); await owner.waitForLoadState('networkidle'); assert.equal(await bar.count(), 0);
   // The day's allowance used up: the hub's own code cannot answer, so its host does, with a 429 or its error page naming 1027. The
   // site says so in place of Loading, or of the usual error; a 429 that is the hub's own (it always says why) is shown as before.
-  const used = `Your hub has used today’s allowance. Apps work again at ${reset}. Nothing is lost.`, out = await owner.context().newPage(); out.on('pageerror', error => errors.push(error.message));
+  const used = `Your hub has used today’s allowance. Apps work again ${RESET}. Nothing is lost.`, out = await owner.context().newPage(); out.on('pageerror', error => errors.push(error.message));
   await out.route('**/api/state', route => route.fulfill({status: 429, contentType: 'text/plain', body: 'error code: 1027'}));
-  await out.goto(BASE + '/#/'); await out.getByRole('alert').getByText(used, {exact: true}).waitFor(); await shot(out, '5e-used-up');
+  await out.goto(BASE + '/#/'); await out.getByRole('alert').getByText(resetSaid(used)).waitFor(); await shot(out, '5e-used-up');
   await out.unroute('**/api/state'); await out.route('**/api/activity', route => route.fulfill({status: 503, contentType: 'text/html', body: '<html><body><h1>Error 1027</h1></body></html>'}));
-  await out.goto(BASE + '/#/activity'); await out.reload(); await toast(out).filter({hasText: used}).waitFor();
+  await out.goto(BASE + '/#/activity'); await out.reload(); await toast(out).filter({hasText: resetSaid(used, false)}).waitFor();
   await out.unroute('**/api/activity'); await out.route('**/api/activity', route => route.fulfill({status: 429, contentType: 'application/json', body: JSON.stringify({message: 'Too many tries. Wait ten minutes.'})}));
   await out.reload(); await toast(out).filter({hasText: 'Too many tries. Wait ten minutes.'}).waitFor(); await out.close();
   await vars({});
@@ -460,13 +465,12 @@ await openWork(); await work.locator('.group-head p').getByText('Nobody has a sy
 // The daily limit, with Pause playing in a person's and a group's Settings and under the daily budget for the hub: a share of that
 // budget (Hub, Status, at the foot of Today), on a slider in steps of 5% whose far left is no limit, saved when it is let go (never while it
 // moves). With no budget the slider cannot be moved and says why. Its words say what the share buys in hours of watching, follow
-// where it comes from, and say when it starts again (00:00 UTC) in this browser's own time. Then what Today says above them.
+// where it comes from, and say how long until it starts again (00:00 UTC). Then what Today says above them.
 {
   const {id} = sqlLocal('SELECT id FROM hubs LIMIT 1')[0].results[0], day = new Date().toISOString().slice(0, 10);
   // What a share buys, in hours of watching: with no requests on record, at 400 an hour (worker/requests.ts, rateOf).
   sqlLocal('DELETE FROM requests_people');
-  const reset = await owner.evaluate(() => {const at = new Date(); return new Date(Date.UTC(at.getUTCFullYear(), at.getUTCMonth(), at.getUTCDate() + 1)).toLocaleTimeString(undefined, {hour: 'numeric', minute: '2-digit'});});
-  const after = `Past it, nothing new plays until ${reset}; browsing still works.`, none = who => `No limit for ${who}. Move the slider to give a share of the hub’s daily budget.`;
+  const after = `Past it, nothing new plays until the day starts again, ${RESET}; browsing still works.`, none = who => `No limit for ${who}. Move the slider to give a share of the hub’s daily budget.`;
   const row = owner.locator('.setting', {has: owner.getByRole('heading', {name: /^Daily limit/})}), slider = owner.getByLabel('Daily limit as a share of the hub’s budget'), hint = () => row.locator('p').innerText();
   const budget = owner.getByLabel('Daily budget in requests');
   const saved = () => owner.evaluate(async () => {const hub = (await (await fetch('/api/state')).json()).hub; return [hub.budget, hub.defaults.dailyShare, hub.groups.find(group => group.id === 'family').settings.dailyShare, hub.people.find(person => person.id === 'ada').settings.dailyShare];});
@@ -486,17 +490,17 @@ await openWork(); await work.locator('.group-head p').getByText('Nobody has a sy
   await budget.press('Enter'); await toast(owner).filter({hasText: 'Daily budget saved'}).waitFor(); await owner.waitForTimeout(1200); assert.deepEqual(await saved(), [10000, 0, undefined, undefined]);
   // 40% for everyone: 4,000 requests a day each, about 10 hours at 400 an hour. Nothing is saved while it moves.
   await slider.waitFor(); assert.ok(await slider.isEnabled()); assert.equal(await hint(), none('each person on this hub'));
-  await slider.fill('40'); assert.equal(await hint(), `40% · about 10 hours of watching a day. A share of the hub’s daily budget for each person on this hub, counted on their own. ${after}`);
+  await slider.fill('40'); assert.match(await hint(), resetSaid(`40% · about 10 hours of watching a day. A share of the hub’s daily budget for each person on this hub, counted on their own. ${after}`));
   await owner.waitForTimeout(1200); assert.deepEqual(await saved(), [10000, 0, undefined, undefined], 'nothing saved while it moves');
   await slider.blur(); await toast(owner).filter({hasText: 'Daily limit saved'}).waitFor(); await owner.waitForTimeout(1200); assert.deepEqual(await saved(), [10000, 40, undefined, undefined]); assert.equal(await row.getByRole('button', {name: 'Reset Daily limit to default'}).count(), 0, 'back at the default, nothing to reset');
   await owner.reload(); await openToday(); await slider.waitFor(); assert.equal(await slider.inputValue(), '40'); assert.equal(await row.locator('output').innerText(), '40%');
   // A group follows the hub's, said as the hub's.
   await owner.goto(BASE + '/#/group/family/settings'); await slider.waitFor(); assert.equal(await slider.inputValue(), '40'); assert.deepEqual(await owner.locator('.settings').first().locator('h3').evaluateAll(all => all.map(one => one.firstChild.textContent)), ['Name', 'Pause playing', 'Daily limit', 'Make a copy']);
-  assert.equal(await hint(), `40% · about 10 hours of watching a day. A share of the hub’s daily budget for each person on the hub, counted on their own. ${after}`); await row.locator('.from').getByText('Everyone', {exact: true}).waitFor();
+  assert.match(await hint(), resetSaid(`40% · about 10 hours of watching a day. A share of the hub’s daily budget for each person on the hub, counted on their own. ${after}`)); await row.locator('.from').getByText('Everyone', {exact: true}).waitFor();
   // A person's own: theirs alone, here moved with the keyboard (each key a step of 5%). No limit is the far left, on purpose, and
   // reset follows the group again.
   await owner.goto(BASE + '/#/person/ada/settings'); await slider.waitFor(); assert.match(await row.evaluate(one => one.previousElementSibling.textContent), /^Pause playing/); await slider.fill('5'); await slider.blur(); await toast(owner).filter({hasText: 'Daily limit saved'}).waitFor();
-  assert.equal(await hint(), `5% · about 1 hour of watching a day. A share of the hub’s daily budget for this person, counted on their own. ${after}`); await row.getByRole('button', {name: 'Reset Daily limit to Family'}).waitFor(); await shot(owner, '5f-daily-limit');
+  assert.match(await hint(), resetSaid(`5% · about 1 hour of watching a day. A share of the hub’s daily budget for this person, counted on their own. ${after}`)); await row.getByRole('button', {name: 'Reset Daily limit to Family'}).waitFor(); await shot(owner, '5f-daily-limit');
   await owner.waitForTimeout(1200); assert.deepEqual(await saved(), [10000, 40, undefined, 5]);
   await slider.focus(); await owner.keyboard.press('ArrowRight'); await owner.waitForTimeout(1200); assert.deepEqual(await saved(), [10000, 40, undefined, 10]);
   for (const size of SIZES) await looked(owner, '5f-daily-limit', ...size);
@@ -512,13 +516,14 @@ await openWork(); await work.locator('.group-head p').getByText('Nobody has a sy
   const another = async route => {const got = await route.fetch(), body = await got.json(); body.hub.people.push({...body.hub.people.find(person => person.id === 'ada'), id: 'zed', name: 'Zed'}); await route.fulfill({response: got, json: body});};
   await owner.route('**/api/state', another);
   await owner.goto(BASE + '/#/hub/status'); await owner.reload(); const today = owner.locator('section', {has: owner.getByRole('heading', {name: 'Today', exact: true})}).locator('.today'); assert.equal(await work.locator('.today').count(), 0); await today.getByRole('heading', {name: 'About 2,400 of 10,000 used today', exact: true}).waitFor();
-  await today.getByRole('progressbar', {name: '24% of today’s budget used'}).waitFor(); await today.getByText(`Starts again at ${reset}.`, {exact: true}).waitFor(); assert.equal(await owner.getByText('requests of 10,000').count(), 0, 'said once');
+  await today.getByRole('progressbar', {name: '24% of today’s budget used'}).waitFor(); await today.getByText(resetSaid(`Starts again ${RESET}.`)).waitFor(); assert.equal(await owner.getByText('requests of 10,000').count(), 0, 'said once');
   const more = today.locator('.today-toggle'), heads = () => today.locator('h4').allTextContents();
   // Ada is at her limit: listed, with Add 10% today; nobody else, no apps and no settings until asked.
   assert.deepEqual(await heads(), ['By person']); assert.deepEqual(await today.locator('li .level-head > span:first-child').allInnerTexts(), ['Ada']); await today.locator('li', {hasText: 'Ada'}).getByRole('button', {name: 'Add 10% today for Ada'}).waitFor();
   assert.equal(await more.innerText(), 'Show everyone, apps and the budget'); assert.equal(await more.getAttribute('aria-expanded'), 'false'); assert.equal(await budget.count(), 0, 'the settings are behind it too');
   for (const size of SIZES) await looked(owner, '5g-today-near', ...size, today.locator('xpath=..'));
   await more.click(); assert.equal(await more.innerText(), 'Show less'); assert.equal(await more.getAttribute('aria-expanded'), 'true'); assert.deepEqual(await heads(), ['By person', 'By app']); await budget.waitFor(); await slider.waitFor();
+  assert.match(await owner.locator('.today-about').innerText(), resetSaid(`The most this hub uses in a day. Once it’s reached, nothing new plays until the day starts again, ${RESET}; browsing still works. A daily limit is a person’s share of it.`));
   assert.equal(await today.locator('ul').last().locator('li', {hasText: 'Other'}).locator('p').innerText(), 'Posters and the like, asked for by apps that don’t say which they are.'); assert.equal((await today.locator('ul').first().locator('li').last().innerText()).trim(), 'Others: too few to count yet');
   for (const size of SIZES) await looked(owner, '5g-today', ...size, today.locator('xpath=..'));
   await owner.unroute('**/api/state', another);
@@ -548,16 +553,16 @@ await openWork(); await work.locator('.group-head p').getByText('Nobody has a sy
   // and Today counts against the budget with it.
   sqlLocal(`DELETE FROM requests; INSERT INTO requests (day, hub, app, count) VALUES ('${day}', '${id}', 'Odin', 10000)`);
   await owner.goto(BASE + '/#/'); await owner.reload(); const capped = owner.locator('.card.needs > ul > li.with-action', {hasText: 'The hub reached today’s budget.'}); await capped.waitFor();
-  assert.equal(await capped.getByRole('link').innerText(), `The hub reached today’s budget. Plays wait until ${reset}.`); assert.equal(await capped.getByRole('link').getAttribute('href'), '#/hub/status');
+  assert.match(await capped.getByRole('link').innerText(), resetSaid(`The hub reached today’s budget. Plays start again ${RESET}.`)); assert.equal(await capped.getByRole('link').getAttribute('href'), '#/hub/status');
   assert.equal(await owner.locator('.card.needs > ul > li').first().evaluate(el => el.classList.contains('with-action')), true, 'on top'); await shot(owner, '5h-needs-hub');
   await owner.goto(BASE + '/#/hub/status'); await capped.waitFor(); assert.equal(await owner.locator('.card.needs').count(), 1, 'one Needs a look on Health');
   // At its budget (as near it, 80%), Today shows everything by itself: everyone, the apps and the settings.
   assert.equal(await more.getAttribute('aria-expanded'), 'true', 'open by itself'); assert.deepEqual(await heads(), ['By person', 'By app']); await budget.waitFor();
   for (const size of SIZES) await looked(owner, '5g-today-open', ...size, today.locator('xpath=..'));
-  assert.equal(await owner.locator('.card.needs > ul > li').first().getByRole('link').innerText(), `The hub reached today’s budget. Plays wait until ${reset}.`, 'on top on Health');
+  assert.match(await owner.locator('.card.needs > ul > li').first().getByRole('link').innerText(), resetSaid(`The hub reached today’s budget. Plays start again ${RESET}.`), 'on top on Health');
   await capped.getByRole('button', {name: 'Add 10% today for the hub'}).click(); const hubGiven = owner.locator('.card.needs > ul > li.with-action', {hasText: 'to today’s budget'});
   await hubGiven.getByText('Added 1,000 to today’s budget: 10,000 of 11,000 used', {exact: true}).waitFor(); await capped.waitFor({state: 'detached'});
-  await today.getByRole('heading', {name: 'About 10,000 of 11,000 used today', exact: true}).waitFor(); await today.getByText(`1,000 added today. Starts again at ${reset}.`, {exact: true}).waitFor();
+  await today.getByRole('heading', {name: 'About 10,000 of 11,000 used today', exact: true}).waitFor(); await today.getByText(resetSaid(`1,000 added today. Starts again ${RESET}.`)).waitFor();
   await hubGiven.getByRole('button', {name: 'Add 10% more for the hub'}).click(); await hubGiven.getByText('Added 1,000 to today’s budget: 10,000 of 12,000 used', {exact: true}).waitFor();
   await today.getByRole('heading', {name: 'About 10,000 of 12,000 used today', exact: true}).waitFor(); await shot(owner, '5h-needs-hub-added');
   sqlLocal(`DELETE FROM requests_people WHERE person = '#hub'; DELETE FROM requests WHERE hub = '${id}'`);
