@@ -25,8 +25,8 @@ Newest first. Dates are the commit dates on `main`.
   names in it) (the same title or show, and the screen playing it, go on). The same title on two screens counts once each, from their own. A title over someone's content limit isn't counted for them and the starter is told once. It ends with End, 45 minutes
   with nothing playing, or 8 hours; one at a time each. Activity shows a shared play once ("Ada +1", names in the tooltip, "With Ben" in
   its ⋯); on your own, "with Ada", and Not me in its ⋯ takes one counted for you off your history and your Trakt. Two notification
-  switches for members: Asked to watch together, and Who joined your watch together. A TEMPORARY manager-only route records one past
-  evening as a session (to be removed after use). learned:D-WT-1. Migration 0089 (three new tables).
+  switches for members: Asked to watch together, and Who joined your watch together. learned:D-WT-1. Migration 0089 (three new tables).
+- A one-off manager-only route recorded 8 Dec's evening as a watch together session; it was used once and is removed.
 - A player gone quiet on a file that runs longer than its listing is a watch on Trakt only when the site counts it finished (95% of the
   furthest an earlier sitting got to); before that, the half-hour stop goes under 80%, so Trakt keeps a spot and counts no watch.
 - A stop the app says itself, on a file that runs longer than its listing, follows the same rule (owner, 9 Dec: one meaning): a watch on

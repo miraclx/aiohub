@@ -8551,7 +8551,7 @@ test('pictures go to the hub’s own Home setup, never to a person’s', async (
     assert.equal(picture.status, 302); assert.equal(picture.location, `${UP}/jellyfin/${home}/Items/${ITEM}/Images/Primary?tag=x`);
   }
 });
-/* ---------- watching together (worker/together.ts, front.ts: shared, copied, backfill, notMe; learned:D-WT-1) ---------- */
+/* ---------- watching together (worker/together.ts, front.ts: shared, copied, notMe; learned:D-WT-1) ---------- */
 /* A sign-in to the site made straight in the database, for one person, and a client that uses it; a device of theirs for notifications
    (a browser's own keys, at a push service's address: the test run sends there through the stand-in), and what one said, read with its keys. */
 const siteAs = person => {
@@ -8570,10 +8570,10 @@ const pushRead = (bytes, device) => {
 };
 const untilSo = async (check, what) => {for (let i = 0; i < 80; i++) {const got = await check(); if (got) return got; await pause(150);} assert.fail(what);};
 // Titles of their own for these tests, by TMDB id: films PG, and a show Ben's limit (Kids) does not let through.
-const TG = {film: packedId(1, 90001), other: packedId(1, 90003), same: packedId(1, 90004), pg: packedId(1, 90005), late: packedId(1, 90006), past: packedId(1, 90007), show: packedId(2, 90002), ep1: packedId(4, 90002, 1, 1), ep2: packedId(4, 90002, 1, 2)};
+const TG = {film: packedId(1, 90001), other: packedId(1, 90003), same: packedId(1, 90004), pg: packedId(1, 90005), late: packedId(1, 90006), show: packedId(2, 90002), ep1: packedId(4, 90002, 1, 1), ep2: packedId(4, 90002, 1, 2)};
 Object.assign(HELD, {[TG.film]: {Id: TG.film, Type: 'Movie', Name: 'Shared Film', ProviderIds: {Tmdb: '90001'}}, [TG.other]: {Id: TG.other, Type: 'Movie', Name: 'Her Own Film', ProviderIds: {Tmdb: '90003'}},
   [TG.same]: {Id: TG.same, Type: 'Movie', Name: 'Both Screens', ProviderIds: {Tmdb: '90004'}}, [TG.pg]: {Id: TG.pg, Type: 'Movie', Name: 'After He Left', ProviderIds: {Tmdb: '90005'}},
-  [TG.late]: {Id: TG.late, Type: 'Movie', Name: 'Before He Joined', ProviderIds: {Tmdb: '90006'}}, [TG.past]: {Id: TG.past, Type: 'Movie', Name: 'Last Night', ProviderIds: {Tmdb: '90007'}},
+  [TG.late]: {Id: TG.late, Type: 'Movie', Name: 'Before He Joined', ProviderIds: {Tmdb: '90006'}},
   [TG.show]: {Id: TG.show, Type: 'Series', Name: 'Late Show', ProviderIds: {Tmdb: '90002'}},
   [TG.ep1]: {Id: TG.ep1, Type: 'Episode', Name: 'Pilot', SeriesId: TG.show, SeriesName: 'Late Show', ParentIndexNumber: 1, IndexNumber: 1, ProviderIds: {}}, [TG.ep2]: {Id: TG.ep2, Type: 'Episode', Name: 'Second', SeriesId: TG.show, SeriesName: 'Late Show', ParentIndexNumber: 1, IndexNumber: 2, ProviderIds: {}}});
 /* Ben's own app, on a TV of his ("Test · TV"), and each report of his or hers dated `ago` seconds back. */
@@ -8601,7 +8601,7 @@ const tgReady = async () => {
   Object.assign(fake, {homeDown: null, homeWait: 0, postWait: 0, sick: undefined, lost: false, idsDown: false, refuseAll: false, reportDown: undefined, streamDown: undefined, viewsHang: false, body: null, empty: false});
   await connect(); if (!(await matchingOf()).on) await syncOn();
   sql(`DELETE FROM secrets WHERE owner = 'ben' AND kind = 'trakt'; INSERT INTO rows_cache (hub, person, kind, at, items) VALUES ('${hubId}', 'ben', 'certs', 0, '{"certs":{"m90001":"US:PG;@US","m90003":"US:PG;@US","m90004":"US:PG;@US","m90005":"US:PG;@US","m90006":"US:PG;@US","m90007":"US:PG;@US","s90002":"US:TV-MA;@US"},"ids":{},"want":[],"miss":{}}')
-    ON CONFLICT (hub, person, kind) DO UPDATE SET items = json_set(rows_cache.items, '$.certs.m90001', 'US:PG;@US', '$.certs.m90003', 'US:PG;@US', '$.certs.m90004', 'US:PG;@US', '$.certs.m90005', 'US:PG;@US', '$.certs.m90006', 'US:PG;@US', '$.certs.m90007', 'US:PG;@US', '$.certs.s90002', 'US:TV-MA;@US')`);
+    ON CONFLICT (hub, person, kind) DO UPDATE SET items = json_set(rows_cache.items, '$.certs.m90001', 'US:PG;@US', '$.certs.m90003', 'US:PG;@US', '$.certs.m90004', 'US:PG;@US', '$.certs.m90005', 'US:PG;@US', '$.certs.m90006', 'US:PG;@US', '$.certs.s90002', 'US:TV-MA;@US')`);
   if (!benTv) {const signin = (await owner('GET', '/api/people/ben/signin')).body; benTv = JSON.parse((await raw('/Users/AuthenticateByName', '', {method: 'POST', body: JSON.stringify({Username: signin.username, Pw: signin.password}), headers: {authorization: 'MediaBrowser Client="Test", Device="TV", DeviceId="tg-tv"'}})).text).AccessToken; assert.ok(benTv);}
   return hubId;
 };
@@ -8709,30 +8709,6 @@ test('watching together is one play at a time: while the session’s play is liv
     assert.equal((await ada.ask('POST', `/api/together/${next}/leave`, {})).status, 200); assert.notEqual((await offered(adaAsks, TG.other))?.Id, GATE, 'after Leave'); assert.notEqual((await offered(benAsks, TG.other))?.Id, GATE, 'whoever played it left');
   } finally {
     sql(`UPDATE together SET ended = unixepoch() WHERE hub = '${hubId}' AND ended = 0; DELETE FROM sessions WHERE id IN ('${ada.id}', '${ben.id}')`); tgDone();
-  }
-});
-test('TEMPORARY: the backfill records a past evening as a session, for the manager alone: the starter’s plays then count for each person named as a late join does (history, a finish ticked on their server dated when it ended, their Trakt history with the same time), once only; Not me takes the one play off their Trakt', async () => {
-  const hubId = await tgReady(), ada = siteAs('ada'), now_ = () => Math.floor(Date.now() / 1000);
-  try {
-    // Last night, with no session: Ben watched a film through on his TV.
-    await played(benSays, TG.past, 20000, 19000); const his = await untilSo(() => sittingsOf('ben', TG.past).find(row => row.position === 5820), 'his noted'); assert.deepEqual(sittingsOf('ada', TG.past), []);
-    const window = {starter: 'ben', people: ['ada'], from: now_() - 21000, to: now_() - 18000};
-    assert.equal((await ada.ask('POST', '/api/together/backfill', window)).status, 403); assert.equal((await adaSite('POST', '/api/together/backfill', window)).status, 403);
-    trakt.calls = []; fake.ticks = []; trakt.added = [];
-    const done = await owner('POST', '/api/together/backfill', window); assert.equal(done.status, 200, JSON.stringify(done.body)); assert.deepEqual(done.body.counted, {ada: 1});
-    const hers = sittingsOf('ada', TG.past)[0]; assert.deepEqual({...hers, person: 'x'}, {...his, person: 'x'});
-    assert.equal(sql(`SELECT why FROM together WHERE id = '${done.body.id}'`)[0].why, 'backfill');
-    const ended = new Date(sql(`SELECT updated FROM sittings WHERE person = 'ben' AND item = '${TG.past}'`)[0].updated * 1000).toISOString();
-    assert.deepEqual(fake.ticks.filter(one => one.id === TG.past).map(one => one.at), [ended]);
-    await untilSo(() => trakt.added.some(play => play.movie?.ids?.tmdb === 90007), 'her Trakt history');
-    assert.deepEqual(trakt.added.filter(play => play.movie?.ids?.tmdb === 90007).map(play => play.watched_at), [ended]);
-    assert.equal((await owner('POST', '/api/together/backfill', window)).status, 409, 'once only');
-    // Not me: the one play leaves her Trakt, found by its time.
-    const play = trakt.added.find(one => one.movie?.ids?.tmdb === 90007).id;
-    assert.equal((await ada.ask('POST', '/api/together/notme', {item: TG.past, started: hers.started})).status, 200);
-    await untilSo(() => trakt.removals.some(body => (body.ids ?? []).includes(play)), 'taken off her Trakt'); removalsMade += 1; // (her asking: counted with the others the tests make, which nothing else adds to) assert.deepEqual(sittingsOf('ada', TG.past), []);
-  } finally {
-    sql(`DELETE FROM sessions WHERE id = '${ada.id}'; DELETE FROM trakt_outbox WHERE person = 'ada'`); waited(); tgDone();
   }
 });
 test('signing out and removing a person', async () => {

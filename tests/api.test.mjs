@@ -2064,7 +2064,7 @@ test('watching together: started from someone’s page with people of their hub,
     sql(`DELETE FROM together WHERE hub = '${hubId}'; DELETE FROM together_people WHERE hub = '${hubId}'; DELETE FROM sessions WHERE id IN ('${ada.id}', '${ben.id}')`);
   }
 });
-test('watching together on Activity: a shared play says whom it was with, the starter first; the one counted for someone says so (their Not me); the TEMPORARY backfill is the manager’s alone', async () => {
+test('watching together on Activity: a shared play says whom it was with, the starter first; the one counted for someone says so (their Not me)', async () => {
   const hubId = sql(`SELECT id FROM hubs WHERE code = '${hub.code}'`)[0].id, at = Math.floor(Date.now() / 1000) - 3000, ben = madeSignIn({hub: hubId, person: 'ben'});
   try {
     sql(`INSERT INTO together (id, hub, starter, started, ended, why) VALUES ('tg-1', '${hubId}', 'ben', ${at - 60}, ${at + 2000}, 'end');
@@ -2078,10 +2078,6 @@ test('watching together on Activity: a shared play says whom it was with, the st
     assert.equal((await guest('POST', '/api/together/notme', {item: 'tg-film', started: at})).status, 404);
     assert.equal((await ben.ask('POST', '/api/together/notme', {item: 'tg-film', started: at + 5})).status, 200);
     assert.deepEqual(sql(`SELECT person FROM sittings WHERE item = 'tg-film'`), [{person: 'ada'}]); assert.deepEqual(sql(`SELECT person FROM plays WHERE item = 'tg-film'`), [{person: 'ada'}]); assert.deepEqual(sql(`SELECT person FROM together_plays WHERE item = 'tg-film'`), [{person: 'ada'}]);
-    // The backfill: never a member's, nor for a window not yet over.
-    assert.equal((await ben.ask('POST', '/api/together/backfill', {starter: 'ada', people: ['ben'], from: at - 600, to: at + 3000})).status, 403);
-    assert.equal((await owner('POST', '/api/together/backfill', {starter: 'ada', people: ['ben'], from: at, to: at + 999999})).status, 400);
-    assert.equal((await owner('POST', '/api/together/backfill', {starter: 'ada', people: ['ben'], from: at - 600, to: at + 2000})).status, 409, 'counted together already');
   } finally {
     sql(`DELETE FROM together WHERE hub = '${hubId}'; DELETE FROM together_people WHERE hub = '${hubId}'; DELETE FROM together_plays WHERE hub = '${hubId}'; DELETE FROM sittings WHERE item = 'tg-film'; DELETE FROM plays WHERE item = 'tg-film'; DELETE FROM sessions WHERE id = '${ben.id}'`);
   }
