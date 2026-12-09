@@ -2770,16 +2770,17 @@ test('picks: one pool scored by the order as a weight, about them and timely, ov
   const xmas = s('seasonal', 'christmas', {T: 28, Q: 5.1}), crew = s('crew', 'z', {A: 29.3, Q: 3.9, F: -5}), gone = s('remember', 'p1', {A: 20, T: 3.2, Q: 5.1, F: -5});
   const older = [s('because', 'b', {A: 12.2, Q: 5.2}), s('because', 'c', {A: 12.2, Q: 4.6}), s('top10', 'n', {A: 10, T: 15, Q: 4.5}), s('top10', 'p', {A: 10, T: 15, Q: 4.2}), s('genres', '878', {A: 15, Q: 4}), s('different', '53', {A: 15, Q: 5.4})];
   assert.deepEqual([sand, heroes, seen, back, xmas, crew, gone].map(pick => pick.score), [87.7, 87, 53.5, 47.8, 43.1, 40.2, 39.3]); assert.equal(clears(gone), false, 'the remembrance is under the bar for him');
-  const OWN = ['right-now', 'for-you-1', 'right-now-2', 'for-you-2', 'for-you-3'], day = [gone, ...older, crew, xmas, back, seen, heroes, sand];
+  // (Each reason read as on that day: from another year, a day carries its year, "out 15 Dec 2026".)
+  const on8 = at * 1000, OWN = ['right-now', 'for-you-1', 'right-now-2', 'for-you-2', 'for-you-3'], day = [gone, ...older, crew, xmas, back, seen, heroes, sand];
   const keys = picks => Object.fromEntries(Object.entries(picks).map(([place, pick]) => [place, pick.key]));
   {const {picks, left} = arrange(day, OWN);
     assert.deepEqual(keys(picks), {'right-now': 'ahead:sand', 'for-you-1': 'because:a', 'right-now-2': 'ahead:heroes', 'for-you-2': 'pickup:x', 'for-you-3': 'seasonal:christmas'}, 'Before, Because, Before, Pick back up, Christmas');
     assert.equal(left[0].key, 'crew:z', 'over the bar with no place left: the first option'); assert.ok(left.some(pick => pick.key === 'remember:p1'));
-    assert.match(reasonOf(picks['right-now']), /^on your watchlist · you’ve seen Sand and Sand: Part Two · out (15 Dec|Dec 15)$/);}
+    assert.match(reasonOf(picks['right-now'], true, on8), /^on your watchlist · you’ve seen Sand and Sand: Part Two · out (15 Dec|Dec 15)$/);}
   // With no day for their country, the day is TMDB's own, and the reason says whose it is (its More from row says the same).
-  assert.match(reasonOf({kind: 'ahead', why: {title: 'Sand: Part Three', out: '2026-12-18', where: 'us'}}, false), /^out (18 Dec|Dec 18) in the US$/);
-  assert.match(reasonOf({kind: 'ahead', why: {title: 'Sand: Part Three', out: '2026-12-15', where: 'ng'}}), /^out (15 Dec|Dec 15) in Nigeria$/);
-  assert.match(reasonOf({kind: 'series', why: {title: 'Sand', out: '2026-12-18', where: 'us'}}), / · the new one out (18 Dec|Dec 18) in the US$/);
+  assert.match(reasonOf({kind: 'ahead', why: {title: 'Sand: Part Three', out: '2026-12-18', where: 'us'}}, false, on8), /^out (18 Dec|Dec 18) in the US$/);
+  assert.match(reasonOf({kind: 'ahead', why: {title: 'Sand: Part Three', out: '2026-12-15', where: 'ng'}}, true, on8), /^out (15 Dec|Dec 15) in Nigeria$/);
+  assert.match(reasonOf({kind: 'series', why: {title: 'Sand', out: '2026-12-18', where: 'us'}}, true, on8), / · the new one out (18 Dec|Dec 18) in the US$/);
   // Five places at a new hub's Home, the same day: the same five.
   assert.deepEqual(Object.keys(arrange(day, ['right-now', 'for-you-1', 'for-you-2', 'for-you-3', 'for-you-4']).picks).length, 5);
   // A quiet day (nothing coming out, nobody remembered, no season): what of his own clears, and the rest of the places hold nothing.
