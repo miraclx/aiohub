@@ -361,6 +361,24 @@ limits, NT notifications, ST the manager's Status page) and a number. Confidence
 - Code: `worker/native.ts` (mixedBy), `worker/rows.ts` (SHUFFLED)
 - Re-check: after an AIOMetadata update.
 
+### L-AM-07 A title's id comes in two forms: version byte 01 with dashes, 00 without
+- Tags: aiom, reports
+- Seen: AIOMetadata packs a title's id with a version byte of 1 (byte 13: lib/jellyfin/idsCodec.ts, CODEC_VERSION) and, reading one
+  back, never looks at that byte (tryUnpack), so an id with any version byte names the same title. In the plays kept on 9 Dec, every
+  id sent with dashes carried 01 and every one sent without dashes carried 00, films and episodes alike; one person had 12 titles under
+  both forms, each its own plays row. Which app sends the 00 form is not known from that read (a play row keeps no app).
+- Evidence: AIOMetadata's source as deployed (read 9 Dec, the copy kept privately); the plays of one hub read 9 Dec (134 rows: 88
+  without dashes, all 00; 46 with, all 01).
+- Confidence: read from source, and measured on one hub's plays.
+- Led to: nothing to change. The hub's own ids (here.ts, `packed`) write 01, as AIOMetadata does, and are only ever sent to the
+  person's own server and matched against its answer (places.ts, lacking; level.ts; hearts.ts; search.ts): the 00 form never meets
+  them; the one place an episode is looked up by a built id (places.ts, lacking) asks the server for it and matches the server's own
+  01 answer. Episodes are ticked by season and number from their show's listing (level.ts; places.ts, `episodes`). A stored id is read as a title by `unpacked` (here.ts) or its first 18 digits (seen.ts), which leave that byte out.
+  What it does mean: one title played in two apps that send the two forms is two plays rows, kept apart (Activity, its finished
+  rule); everything that goes by title, season and episode (rows.ts, seen.ts) counts it once.
+- Code: `worker/here.ts` (packed, unpacked), `worker/places.ts` (lacking), `worker/seen.ts`
+- Re-check: after an AIOMetadata update, or if a lookup starts comparing a built id with a stored one.
+
 ### D-AM-1 Everybody's rows are the hub's, with a stand-in each
 - Decided: by the owner (step 3 of docs/graph.md, approved); built 8 Dec.
 - Reason: Trending, Top Rated, Popular and the Mixed Genre folders were each person's AIOMetadata setup's, on its own cache: nothing
