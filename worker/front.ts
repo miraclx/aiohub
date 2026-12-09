@@ -1219,8 +1219,12 @@ const PLAYS = /\/playbackinfo|\/mediasources|\/download|^\/(videos|audio)\//;
    (the manager may add to it before then). `clip`: which, with its bit rates (video, audio, whole). */
 interface Clip {path: string; video: number; audio: number; whole: number}
 interface Says {lines: [string, string]; video: string; audio: string; clip: Clip}
-export const GATE_CLIP = '/api/gate.mp4', LIMIT_CLIP = '/api/limit.mp4';
-const CLIPS: Record<string, Clip> = {[GATE_CLIP]: {path: GATE_CLIP, video: 36943, audio: 2279, whole: 45954}, [LIMIT_CLIP]: {path: LIMIT_CLIP, video: 36319, audio: 2279, whole: 45330}};
+export const GATE_CLIP = '/api/gate.mp4', LIMIT_CLIP = '/api/limit.mp4', TOGETHER_CLIP = '/api/together.mp4';
+const CLIPS: Record<string, Clip> = {[GATE_CLIP]: {path: GATE_CLIP, video: 36943, audio: 2279, whole: 45954}, [LIMIT_CLIP]: {path: LIMIT_CLIP, video: 36319, audio: 2279, whole: 45330},
+  // Watching together's (apart): "You’re watching together. Leave the session on your hub to play something else.", with no names; made as
+  // limit.mp4 was (one 1280x720 frame drawn by headless Chrome, 700 50.7px Helvetica Neue on #0f1113, three centred lines; 8 s, H.264 Main
+  // 3.1 still image, silent AAC), about 30 KB. The names are in the version's own name, made per request.
+  [TOGETHER_CLIP]: {path: TOGETHER_CLIP, video: 19894, audio: 2279, whole: 29685}};
 const PAUSED: Says = {lines: ['Not playing right now.', 'Try again later.'], video: 'Not playing right now', audio: 'Try again later', clip: CLIPS[GATE_CLIP]};
 function spent(zone: string): Says {
   const at = new Date(), next = new Date(Date.UTC(at.getUTCFullYear(), at.getUTCMonth(), at.getUTCDate() + 1));
@@ -1281,7 +1285,7 @@ async function apart(env: Env, hub: string, seat: Seat, lower: string): Promise<
   if (!members.includes(session.lead_person!) || !others.length) return null;
   const names = (await env.DB.prepare('SELECT name FROM people WHERE hub = ?1 AND id IN (SELECT value FROM json_each(?2)) ORDER BY name').bind(hub, JSON.stringify(others)).all<{name: string}>()).results.map(row => row.name);
   const list = names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : names[0] ?? 'others';
-  return {lines: [`You’re watching together with ${list}.`, 'Leave the session to play something else.'], video: `Watching together with ${list}`, audio: 'Leave the session to play something else', clip: CLIPS[GATE_CLIP]};
+  return {lines: [`Watching together with ${list}.`, 'Leave the session to play something else.'], video: `Watching together with ${list}`, audio: 'Leave the session to play something else', clip: CLIPS[TOGETHER_CLIP]};
 }
 /* A paused (or spent) person's answer from their server: a title's own details (`details`), if it is something that plays, offers the
    gate's version alone; versions anywhere else (a list) are taken out. A show, a season or a folder is left with none. */

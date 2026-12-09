@@ -848,8 +848,9 @@ limits, NT notifications, ST the manager's Status page, WT watching together) an
   keeps that place while it is heard from (its own screen goes on to the next title after a stop), and another takes it once it has been
   quiet 15 minutes or stopped 5 minutes ago. One play at a time (owner, later on 9 Dec, replacing "another play is theirs alone"):
   while that play is live (it moved in the last 5 minutes, and has not stopped), someone in the session, the starter included, who asks to
-  play a different title on any device gets the gate's version alone (as a pause or a spent limit does), saying "You're watching together
-  with Ben. Leave the session to play something else."; the same title, a show's other episodes, and the screen playing it go on. Nothing
+  play a different title on any device gets the gate's version alone (as a pause or a spent limit does): named per request "Watching
+  together with Ben. Leave the session to play something else.", playing a clip of its own with no names (public/together.mp4: "You're
+  watching together. Leave the session on your hub to play something else."); the same title, a show's other episodes, and the screen playing it go on. Nothing
   is held once it stopped or went quiet, the session is over, whoever played it left, or they left. A play that still gets through (an
   app that plays without asking) is theirs alone. Someone whose own play of the same title is going is counted from their own, once (a
   moment counted for them before it goes). Counted from the session's start for everyone who
