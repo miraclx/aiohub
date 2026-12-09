@@ -10072,7 +10072,7 @@ test('a backup: the manager’s part holds the hub, and what only a person may s
   assert.ok(backup.tables.people.rows.some(row => row.id === 'ada' && row.pass === undefined));
   // Whether someone left the hub goes with them (migrations/0086_leaving.sql): restored, they are still away.
   assert.ok(backup.tables.people.rows.every(row => typeof row.left_at === 'number')); assert.ok(backup.tables.secrets.rows.some(row => row.kind === 'key:tmdb' && row.value === 'good-tmdb-key'));
-  assert.ok(backup.tables.secrets.rows.some(row => row.owner === 'ada' && row.kind === 'signin' && row.value.password)); assert.equal(backup.hub.server, 'aiosserverid'); assert.ok(backup.schema.startsWith('0089'));
+  assert.ok(backup.tables.secrets.rows.some(row => row.owner === 'ada' && row.kind === 'signin' && row.value.password)); assert.equal(backup.hub.server, 'aiosserverid'); assert.ok(backup.schema.startsWith('0090'));
   assert.ok((await owner('GET', '/api/state')).body.hub.jobs.backupAt > 0, 'when it was made, for General');
   // Sealed with the passphrase: it opens with that alone; not with another, a byte changed, cut short, or from a newer version.
   const file = await seal(PHRASE, backup), sealed = JSON.parse(file); assert.ok(!file.includes(PLANTED) && !file.includes('good-tmdb-key'));
