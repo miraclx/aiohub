@@ -1564,28 +1564,6 @@ await owner.reload(); await owner.locator('.activity-bar select').waitFor();
   });
   assert.deepEqual(got, {list: 34, refresh: 34, appearance: 'none', same: []});
 }
-// A line's details wrap within the line (activity.css): with a version named by a long file name, unfolded, nothing passes the screen's
-// edge on a phone or the card's on a wide screen. Before, a grid item's least width was its longest word and the feed ran past both
-// (shown by undoing the rule: the "before" pictures in /tmp/aiohub-design/shots).
-{
-  sqlLocal("UPDATE sittings SET version = 'Paper.Kites.2026.Extended.Directors.Cut.Remastered.2160p.UHD.BluRay.REMUX.DV.HDR10Plus.HEVC.TrueHD.7.1.Atmos.DDP5.1.Multi.Subs.English.French.German.Spanish.Italian.Portuguese.Japanese.Korean.Chinese-SOMEGROUPNAME.mkv · 58.3 GB' WHERE person = 'ada' AND item = 'm-1'");
-  await owner.goto(BASE + '/#/activity'); await owner.reload(); const line = owner.locator('.feed li', {hasText: 'Paper Kites'}); await line.waitFor();
-  const unfold = async () => {const more = line.getByRole('button', {name: 'Show details'}); if (await more.getAttribute('aria-expanded') === 'false') await more.click(); await owner.mouse.move(0, 0);};
-  // (The text as drawn, which runs past its own box when it can't wrap: the box itself stays in its column.)
-  const spills = () => owner.evaluate(() => {const feed = [...document.querySelectorAll('.feed li')].find(item => item.textContent.includes('Paper Kites')), card = feed.closest('.feed').getBoundingClientRect(), range = document.createRange();
-    range.selectNodeContents(feed.querySelector('.on-device')); const text = [...range.getClientRects()].reduce((most, rect) => Math.max(most, rect.right), 0);
-    return {page: document.documentElement.scrollWidth > document.documentElement.clientWidth, card: text > card.right + 0.5};});
-  const undo = '.feed li > div > *, .now-text > * { min-width: auto !important; overflow-wrap: normal !important; }';
-  for (const width of [390, 1280]) {
-    await owner.setViewportSize({width, height: 844}); await unfold();
-    const before = await owner.addStyleTag({content: undo}); await owner.waitForTimeout(100);
-    assert.equal((await spills()).card, true, `without the rule, at ${width}`);
-    await lineShot(owner, `activity-overflow-before-${width}`); await before.evaluate(node => node.remove()); await owner.waitForTimeout(100);
-    assert.deepEqual(await spills(), {page: false, card: false}, `at ${width}`); await lineShot(owner, `activity-overflow-after-${width}`);
-  }
-  await owner.setViewportSize({width: 390, height: 844});
-  sqlLocal("UPDATE sittings SET version = NULL WHERE person = 'ada' AND item = 'm-1'");
-}
 // Watching together (src/together.tsx; learned:D-WT-1): Wren asks Ada; the invite is at the top of her page with Join and Not now; joined,
 // a slim bar on every page of hers says whom she's watching with, and Leave; her card under You says the same, and, once she left, offers to
 // start one with Wren picked. On Activity a play watched together is one line on everyone's: the two initials stacked on the poster's
@@ -1616,7 +1594,7 @@ await owner.reload(); await owner.locator('.activity-bar select').waitFor();
   await shared.getByRole('button', {name: 'Show details'}).click(); await owner.mouse.move(0, 0);
   assert.equal((await shared.locator('.device-more').innerText()).replace(/\s+/g, ' ').trim(), '· With Wren · Lagos, NG · Example Fibre');
   assert.equal(await shared.locator('.device-more a.whose').getAttribute('href'), '#/person/wren/activity'); assert.equal(await shared.getByRole('button', {name: 'Not me'}).count(), 0, 'Not me is theirs alone');
-  await shot(owner, '17-together-activity'); await lineShot(owner, 'activity-together-line');
+  await shot(owner, '17-together-activity'); mkdirSync('/tmp/aiohub-design/shots', {recursive: true}); await shared.screenshot({path: '/tmp/aiohub-design/shots/activity-together-line.png'});
   await guest.goto(BASE + '/#/me/activity'); const mine = guest.locator('.feed li', {hasText: 'Shared Evening'}); await mine.waitFor();
   assert.match(await mine.locator('.on-device').innerText(), /^Odin · Living room · with Wren/);
   await mine.getByRole('button', {name: 'Show details'}).click(); await shot(guest, '17-together-own'); await mine.getByRole('button', {name: 'Not me'}).click();

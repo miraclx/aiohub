@@ -857,6 +857,3 @@ label.sheet-sub { display: block; }
 .feed small .whose-many { color: var(--text); font-weight: 500; }
 .on-device .not-me { color: var(--accent); font-weight: 550; font-size: inherit; padding: 0; }
 .on-device .not-me:hover { text-decoration: underline; }
-/* A line's text wraps within the line, however long a place, a version or a file's name is: a grid item's least width is its longest word
-   otherwise, which pushed the whole feed past the screen's edge on a phone and past the card on a wide screen. */
-.feed li > div > *, .now-text > * { min-width: 0; overflow-wrap: anywhere; }
