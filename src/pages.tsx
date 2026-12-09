@@ -162,12 +162,12 @@ function AddToday({person, live, toast, again = false, onAdded}: {person: {id: s
   return <>{said && !onAdded && <span className="small added-today" role="status">{said}</span>}<button type="button" className="ghost small" disabled={busy} aria-label={`${again || said ? 'Add 10% more' : 'Add 10% today'} for ${person.name}`} onClick={() => {setBusy(true); void live.call<{added: number; used?: number; limit: number; extra: number}>('POST', `/api/people/${person.id}/extra`, {}).then(got => {const line = addedSaid(got); setSaid(line); onAdded?.(line); return live.reload();}, (error: Error) => toast(error.message, true)).finally(() => setBusy(false));}}>{again || said ? 'Add 10% more' : 'Add 10% today'}</button></>;
 }
 /* The hub at its daily budget (src/data.ts, hubReached; worker/requests.ts, the cap): plays wait until the reset, in this device's time. Its
-   link goes to the budget (Hub, General); Add 10% today gives the hub a tenth of its budget more, for today only, as often as it is pressed
+   link goes to the budget (Hub, Status, Today); Add 10% today gives the hub a tenth of its budget more, for today only, as often as it is pressed
    (worker/api.ts, hubExtra). The manager's alone. Said in place as a person's is ("Added 2,000 to today's budget: 21,000 of 22,000 used"),
    and the button is then Add 10% more. */
 function HubReached({said, live, toast, onAdded}: {said: string; live: Live; toast: Toast; onAdded: (said: string) => void}) {
   const [busy, setBusy] = useState(false);
-  return <li className="with-action">{said ? <span role="status">{said}</span> : <a href="#/hub/general">{hubReached(resetTime())}</a>}<button type="button" className="ghost small" disabled={busy} aria-label={`${said ? 'Add 10% more' : 'Add 10% today'} for the hub`} onClick={() => {setBusy(true); void live.call<{added: number; used: number; budget: number; extra: number}>('POST', '/api/hub/extra', {}).then(got => {onAdded(`Added ${got.added.toLocaleString()} to today’s budget: ${roughly(got.used)} of ${(got.budget + got.extra).toLocaleString()} used`); return live.reload();}, (error: Error) => toast(error.message, true)).finally(() => setBusy(false));}}>{said ? 'Add 10% more' : 'Add 10% today'}</button></li>;
+  return <li className="with-action">{said ? <span role="status">{said}</span> : <a href="#/hub/status">{hubReached(resetTime())}</a>}<button type="button" className="ghost small" disabled={busy} aria-label={`${said ? 'Add 10% more' : 'Add 10% today'} for the hub`} onClick={() => {setBusy(true); void live.call<{added: number; used: number; budget: number; extra: number}>('POST', '/api/hub/extra', {}).then(got => {onAdded(`Added ${got.added.toLocaleString()} to today’s budget: ${roughly(got.used)} of ${(got.budget + got.extra).toLocaleString()} used`); return live.reload();}, (error: Error) => toast(error.message, true)).finally(() => setBusy(false));}}>{said ? 'Add 10% more' : 'Add 10% today'}</button></li>;
 }
 /* A server having trouble right now (worker/servers.ts), said plainly above the list of people: nobody here needs to act. On a
    clock of its own, so it stops being said on a page left open too. */
@@ -1016,9 +1016,10 @@ export function HubPage(page: PageProps & {tab: string}) {
       onFollow={fromStart(hub.rows) ? () => {update(next => {next.rows = defaultRows();}); toast('Back to the starting Home');} : undefined} followLabel="Back to the starting Home" followBody={BACK_TO_START}/><p className="muted small foot">{following} of {hub.groups.length} groups follow this Home.</p><ForYouEditor {...props} going={goingOf('').going} goingOff={goingOf('').off} places={withForYou(placed(hub.rows)).filter(row => row.on && isPlace(row.id)).map(row => row.id)}/><HomeHint playback="#/hub/playback"/></>}
     {tab === 'playback' && <PlaybackEditor {...props}/>}
     {tab === 'sources' && <SourcesEditor {...props}/>}
-    {/* Status: how it all stands and what needs a look (it was called Health until 9 Dec; #/hub/health still opens it). General: the hub's own settings. */}
-    {tab === 'status' && <Status hub={hub} live={page.live} toast={toast} update={page.update}/>}
-    {tab === 'general' && <><ServerName hub={hub} update={update} toast={toast}/><DailyBudget props={props}/><BackupCard hub={hub} live={page.live} toast={toast}/><Advanced live={page.live} toast={toast}/></>}
+    {/* Status: how it all stands and what needs a look, with today's use and the daily budget (it was called Health until 9 Dec;
+        #/hub/health still opens it). General: the hub's own settings. */}
+    {tab === 'status' && <Status hub={hub} live={page.live} toast={toast} update={page.update} props={props}/>}
+    {tab === 'general' && <><ServerName hub={hub} update={update} toast={toast}/><BackupCard hub={hub} live={page.live} toast={toast}/><Advanced live={page.live} toast={toast}/></>}
   </>;
 }
 
@@ -1145,8 +1146,8 @@ function RestoreForm({live, toast, needCode, linkCode, onBack}: {live: Live; toa
     <button type="button" className="link center-text" disabled={!!busy} onClick={onBack}>Back</button>
   </form>;
 }
-/* What the hub does on its own. On top, one line with how it stands. Then, only when there is something to
-   do, Needs a look (People has the same on top). Then a bar for each person whose history is being brought in
+/* What the hub does on its own. On top, one line with how it stands: all its jobs on time, or how many need a look (learned:D-ST-1),
+   with Show jobs; the rest shows by itself while any does. Then a bar for each person whose history is being brought in
    (worker/level.ts). Then the jobs in three groups (the apps; Trakt and MDBList; the rows), each with one line for how the group
    stands and a compact row for every job: when it last ran and when it runs next. How often each runs is behind one button.
    Every cron job has a row here (worker/index.ts). Each runs for everyone in the hub, one person at a time; a play, a change or a
@@ -1189,25 +1190,32 @@ function forYouJob(jobs: NonNullable<Hub['jobs']>, now: number, time: (ms: numbe
   return {name: 'Picked rows', line: 'Picks your picked rows each day, after reading all you’ve watched, and keeps each day’s picks 60 days to tune them.', every: waits, last: `${ran(jobs.pickedAt ?? null)}${!everyone ? '' : waiting ? ` · ${farOf(jobs)}` : now >= start ? ` · ${everyone} of ${everyone} picked today` : ''}`,
     next: waiting ? 'under way' : jobs.syncing ? 'updating apps' : `next run ${day(done || now >= start ? start + DAY_MS : start)}`, busy: waiting};
 }
-/* Hub, Status: what needs a look first (people and servers, one card), then the Servers lists, Notifications and the Refresh address
-   (each an outside address the hub calls, saying whether its last call went through), Background work, and Today. */
-function Status({hub, live, toast, update}: {hub: Hub; live: Live; toast: Toast; update?: PageProps['update']}) {
+/* Hub, Status (owner, 9 Dec: learned:D-ST-1): what needs a look first (people and servers, one card), then Today (what the hub used
+   today, with the daily budget), the Servers lists, Background work, Notifications and the Refresh address (each an outside address the
+   hub calls, saying whether its last call went through). Quiet when fine, open when not: Today, Background work, Notifications and the
+   Refresh address each show one summary while all is well, the rest one tap away, and open by themselves when something isn't. Nothing
+   remembers it: each load starts from how things stand. */
+function Status({hub, live, toast, update, props}: {hub: Hub; live: Live; toast: Toast; update?: PageProps['update']; props: EditorProps}) {
   const [now, setNow] = useState(Date.now()), seen = useSeen(live, hub.v);
   useEffect(() => {const timer = window.setInterval(() => setNow(Date.now()), 30_000); return () => window.clearInterval(timer);}, []);
   const needs = needsOf(hub.people, seen?.left ?? [], seen ? seen.now * 1000 : now);
   return <>
     <NeedsLook needs={needs} hub={hub} servers={hub.failover?.needs} live={live} toast={toast} update={update}/>
+    <Today props={props} live={live}/>
     <Servers hub={hub} live={live} toast={toast}/>
+    <Background hub={hub} live={live}/>
     <Notifications hub={hub} live={live} toast={toast} now={now}/>
     <RefreshAddress hub={hub} live={live} toast={toast}/>
-    <Background hub={hub} live={live} toast={toast}/>
-    {hub.today && <section className="today-section"><div className="section-head"><div><h2>Today</h2><p className="muted">The requests this hub has used so far today, by app and by person.</p></div></div><Today hub={hub} live={live} toast={toast}/></section>}
   </>;
 }
-function Background({hub, live, toast}: {hub: Hub; live: Live; toast: Toast}) {
+/* A job's row: its name, one plain line of what it does, how often (`every`, shown when asked), when it last ran and runs next, and
+   `look` when it needs a look (a call that didn't go through, Trakt holding the hub, a ready-made list gone). */
+type JobRow = {name: string; line: string; every?: string; last: string; next?: string; look?: boolean; busy?: boolean};
+function Background({hub, live}: {hub: Hub; live: Live}) {
   const jobs = hub.jobs, [now, setNow] = useState(Date.now()), [often, setOften] = useState(false);
+  // Shown or folded by a tap; until one, it follows how things stand (open while a job needs a look).
+  const [asked, setAsked] = useState<boolean | null>(null);
   useCatchingUp(hub, live);
-  const seen = useSeen(live, hub.v);
   useEffect(() => {const timer = window.setInterval(() => setNow(Date.now()), 30_000); return () => window.clearInterval(timer);}, []);
   if (!jobs) return null;
   const time = (ms: number) => new Date(ms).toLocaleTimeString(undefined, {hour: 'numeric', minute: '2-digit'});
@@ -1215,12 +1223,13 @@ function Background({hub, live, toast}: {hub: Hub; live: Live; toast: Toast}) {
   const ran = (s: number | null) => s ? `Ran ${day(s * 1000)} at ${time(s * 1000)}` : 'Not run yet';
   const step = (jobs.every ?? 300) * 1000, next = Math.ceil((now + 1) / step) * step, from = (hour = 4) => Date.parse(`${new Date(now).toISOString().slice(0, 10)}T${String(hour).padStart(2, '0')}:00:00Z`), start = from(jobs.dailyHour), soon = `next run in ${span(Math.ceil((next - now) / 60_000) * 60)}`;
   const daily = jobs.checked === new Date(now).toISOString().slice(0, 10) ? start + DAY_MS : Math.max(start, next);
+  const count = (n: number) => n.toLocaleString(), runs = runsOf(jobs.used, now, (jobs.every ?? 300) <= 60), waited = waitedOf(jobs.traktWaited);
   // What a node's row waits for, as the source graph declares it (src/graph.ts), its clock in the manager's own time.
   const hours = {...(jobs.forYouHour !== undefined ? {FORYOU_HOUR: String(jobs.forYouHour)} : {}), ...(jobs.recsHour !== undefined ? {RECS_HOUR: String(jobs.recsHour)} : {})}, waits = (id: NodeId) => waitsOf(id, hour => time(from(hour)), hours);
   // A Home change with no page left open to send it (worker/foryou.ts, resend): the hub's setups are saved again by the next
   // run or the one after, ahead of everything else here. While one waits, since when. After an update that changes what the
   // apps are sent, the hub sends it by itself the same way, once (catchUp, there): it counts as waiting until then.
-  const apps = [
+  const apps: JobRow[] = [
     {name: 'Updating Home', line: 'When a Home changes, the apps show it within 10 minutes.', every: waits('setups'), last: jobs.syncing && jobs.syncingSince ? `Home changes waiting to reach the apps, since ${time(jobs.syncingSince * 1000)}${jobs.everyone && (jobs.picked ?? 0) < jobs.everyone ? ` · ${farOf(jobs)} picked so far` : ''}` : jobs.updating ? 'An update is waiting to reach the apps' : 'Nothing waiting',
       next: jobs.syncing || jobs.updating ? soon : 'when a Home changes'},
     // The address the manager set to be called when Home changes (worker/notice.ts): when the last call went out and how it went.
@@ -1233,7 +1242,9 @@ function Background({hub, live, toast}: {hub: Hub; live: Live; toast: Toast}) {
       const turn = notice?.again ? Math.max(next, Math.ceil((notice.at + 60) * 1000 / step) * step) : next;
       return {name: 'Telling apps to refresh', line: 'Calls your refresh address after Home changes. Off unless you set one above.', every: waits('refresher'),
         last: lastCall(notice, now),
-        next: !notice ? 'once an address is set' : notice.waiting ? `${notice.again ? 'one more try' : 'next one'} in ${span(Math.ceil((turn - now) / 60_000) * 60)}` : 'when a Home changes'};
+        next: !notice ? 'once an address is set' : notice.waiting ? `${notice.again ? 'one more try' : 'next one'} in ${span(Math.ceil((turn - now) / 60_000) * 60)}` : 'when a Home changes',
+        // Its last call didn't go through, or the refresher said something needs a look (lastCall says which).
+        look: !!notice?.at && !!notice.result && notice.result !== 'ok'};
     })(jobs.notice ?? null),
     // What Activity noted of anyone's watching (worker/forget.ts): for every hub at once.
     {name: 'Clearing old activity', line: 'Deletes what Activity noted of what was watched, downloaded or saved once it is half a year old, and the log of each day’s picks after 60 days.', every: 'Once a day.', last: ran(jobs.forgotAt ?? null)},
@@ -1252,10 +1263,12 @@ function Background({hub, live, toast}: {hub: Hub; live: Live; toast: Toast}) {
     // A new line under Needs a look told to the notification address (worker/needs.ts): only while notifications are on.
     ...(!hub.failover?.notify ? [] : [{name: 'Telling you what needs a look', line: 'Sends one line to your notification address when something new lands under Needs a look, naming the person.', every: 'Every 15 minutes at most, while notifications are on.', last: ran(jobs.needsAt ?? null), next: soon}]),
   ];
-  const syncing = [
+  const syncing: JobRow[] = [
     // As each person plays (worker/front.ts, through the outbox, which every run sends on), and once a day what never got there
     // (worker/sync.ts, match).
-    {name: 'Trakt sync: here to Trakt', line: 'Tells Trakt what you watch as you watch it, and once a day sends anything that didn’t get there.', every: `As each person plays, ${paceOf(jobs.every)}, and the daily send from ${time(start)}.`, last: `${ran(jobs.last)}${jobs.waiting ? ` · ${jobs.waiting} waiting to send` : ''}`, next: soon},
+    // Trakt asking the hub to wait (the group's line says until when), or its waits today past TRAKT_LONG (warned above the jobs).
+    {name: 'Trakt sync: here to Trakt', line: 'Tells Trakt what you watch as you watch it, and once a day sends anything that didn’t get there.', every: `As each person plays, ${paceOf(jobs.every)}, and the daily send from ${time(start)}.`, last: `${ran(jobs.last)}${jobs.waiting ? ` · ${jobs.waiting} waiting to send` : ''}`, next: soon,
+      look: (jobs.traktUntil ?? 0) * 1000 > now || !!waited?.warn},
     // Trakt sync (worker/sync.ts): in the same background run, one person each run, so each is looked at about every 20 minutes
     // while they use their apps (hourly otherwise), or longer once more than four people sync (the hub says how long; never how many).
     ...(hub.scrobble ? [{name: 'Trakt sync: Trakt to here', line: `Every ${hub.syncEvery ?? 20} minutes while you’re using your apps, and hourly otherwise, brings in what you watched in other Trakt apps.`, every: 'One person at a time, so it takes longer once more than four people sync.', last: jobs.matching ? `${ran(jobs.matched ?? null)} · ${jobs.matching} ${jobs.matching === 1 ? 'person' : 'people'}` : 'Nobody has it on yet',
@@ -1282,7 +1295,7 @@ function Background({hub, live, toast}: {hub: Hub; live: Live; toast: Toast}) {
       next: jobs.hearting ? soon : 'once someone turns it on'}] : []),
   ];
   const picks = jobs.forYouHour !== undefined ? forYouJob(jobs, now, time, day, ran, waits('picks')) : null;
-  const rows = [
+  const rows: JobRow[] = [
     ...(picks ? [picks] : []),
     // Each row of someone's own lists on Trakt or MDBList (the ones they made, the ones they liked): its lists and pictures looked at again a day after the last time (shelf.ts), one person a run, and
     // sooner when someone asks or their lists changed. One due now (asked for, at 0) is under way, not due in 1970.
@@ -1315,87 +1328,99 @@ function Background({hub, live, toast}: {hub: Hub; live: Live; toast: Toast}) {
     {name: 'Ready-made rows', line: 'Learns which titles each ready-made row holds, so Add row can say “Because you watched or saved …”.', every: waits('titles'), last: ran(jobs.titlesAt ?? null)},
     // Whether the lists under the ready-made folders and rows are still there and hold something (worker/listcheck.ts): those that aren't, named.
     {name: 'Ready-made lists', line: 'Checks that the lists behind the ready-made folders and rows are still there and not nearly empty.', every: waits('lists'),
-      last: `${ran(jobs.listsAt ?? null)}${!jobs.listsChecked ? '' : `${jobs.listsBad?.length ? ` · ${jobs.listsBad.length} gone or nearly empty: ${jobs.listsBad.join(', ')}` : ''}${jobs.listsUnknown ? ` · ${jobs.listsUnknown} didn’t answer` : ''}${!jobs.listsBad?.length && !jobs.listsUnknown ? ' · all there' : ''}`}`, next: !hub.mdblist ? 'once the hub has an MDBList key' : jobs.listsLeft ? 'under way' : undefined},
+      last: `${ran(jobs.listsAt ?? null)}${!jobs.listsChecked ? '' : `${jobs.listsBad?.length ? ` · ${jobs.listsBad.length} gone or nearly empty: ${jobs.listsBad.join(', ')}` : ''}${jobs.listsUnknown ? ` · ${jobs.listsUnknown} didn’t answer` : ''}${!jobs.listsBad?.length && !jobs.listsUnknown ? ' · all there' : ''}`}`, next: !hub.mdblist ? 'once the hub has an MDBList key' : jobs.listsLeft ? 'under way' : undefined, look: !!jobs.listsChecked && !!jobs.listsBad?.length},
   ];
-  const needs = needsOf(hub.people, seen?.left ?? [], now), look = new Set(needs.map(need => need.person.id)).size, levels = hub.people.filter(person => person.level && !person.left), away = hub.people.filter(person => person.left);
+  const levels = hub.people.filter(person => person.level && !person.left), away = hub.people.filter(person => person.left);
   const groups = [
     {name: 'Apps', state: jobs.syncing || jobs.updating ? 'Changes are on their way to the apps.' : 'The apps are up to date.', rows: apps},
     // Trakt asked the hub to wait (worker/trakt.ts, traktPause): nothing goes to Trakt for anyone until then, so it is said first.
     {name: 'Trakt and MDBList', state: (jobs.traktUntil ?? 0) * 1000 > now ? `Trakt asked us to wait until ${time(jobs.traktUntil! * 1000)}. Nothing goes to Trakt before then.` : levels.length ? `Bringing in history for ${levels.length} ${levels.length === 1 ? 'person' : 'people'}.` : jobs.waiting ? `${jobs.waiting} waiting to send to Trakt.` : jobs.matching || jobs.listers ? 'Everything is up to date.' : 'Nobody has a sync on yet.', rows: syncing},
     {name: 'Rows', state: picks?.busy ? `Picked rows: ${farOf(jobs)}.` : 'Everyone’s rows are up to date.', rows},
   ];
-  const top = !jobs.last ? `The hub hasn’t run yet. It runs ${paceOf(jobs.every)} once it’s live.` : look ? `Running. ${look} ${look === 1 ? 'person needs' : 'people need'} a look. Last ran at ${time(jobs.last * 1000)}.` : `All running. Last ran at ${time(jobs.last * 1000)}.`;
-  const count = (n: number) => n.toLocaleString(), runs = runsOf(jobs.used, now, (jobs.every ?? 300) <= 60), waited = waitedOf(jobs.traktWaited);
+  // The summary, always shown: how many jobs need a look (a row flagged `look`, marked with a dot below), else falling behind (the
+  // warning above the jobs), else all on time; and when the last run was. Open by itself for the first two.
+  const all = groups.flatMap(group => group.rows), looks = all.filter(row => row.look).length, last = jobs.last ? ` · last ran at ${time(jobs.last * 1000)}` : '';
+  const top = !jobs.last ? `The hub hasn’t run yet. It runs ${paceOf(jobs.every)} once it’s live.` : looks ? `${looks} ${looks === 1 ? 'job needs' : 'jobs need'} a look${last}` : runs.warn ? `Falling behind${last}` : `All ${all.length} jobs on time${last}`;
+  const open = asked ?? (looks > 0 || !!runs.warn);
   return <section className="background">
     <div className="section-head"><div><h2>Background work</h2><p className="muted">The hub does these by itself for everyone, one person at a time. Buttons on a person’s own page act for that person only, right away.</p></div></div>
+    {/* A busy day (the site's allowance, not a job) is said whether the jobs are shown or not. */}
     {hub.busy && <p className="background-busy">{busyLine(hub.busy)}{hub.busy.others !== undefined && <> Other hubs on this site: {hub.busy.others}%.</>}</p>}
-    <p className="background-state" role="status">{top}</p>
-    {/* Anyone who left the hub (worker/api.ts, leave): every job passes them by until they are brought back, and nothing of theirs counts below. */}
-    {away.length > 0 && <p className="muted small background-away">{said(away.map(person => person.name))} left the hub: nothing is made or synced for them until they are brought back.</p>}
-    {/* How much of its runs the background work needed: yesterday's in a line, the count on hover; a warning instead once it is falling behind. */}
-    {!runs.warn && runs.line && <p className="muted small background-day" title={runs.count}>{runs.line}</p>}
-    {runs.warn && <p className="notice background-runs" role="status"><span>The background work is falling behind: it had work in {runs.tenths} of every 10 runs for {BUSY_DAYS} days{runs.warn === 'minute' ? '. Running it every minute (RUN_EVERY_MINUTE) lets it keep up.' : ', even running every minute. Moving some people to a hub on a second copy of the site lets it keep up.'}</span></p>}
-    {waited && <p className={waited.warn ? 'notice background-trakt' : 'muted small background-trakt'} role="status">{waited.warn ? <span>{waited.line} That is more than usual: until each wait ends nothing goes to Trakt.</span> : waited.line}</p>}
-    {levels.length > 0 && <div className="card levels"><h3>Bringing in history</h3>
-      <ul>{levels.map(person => {const level = person.level!, share = level.total ? Math.min(100, Math.round(level.done / level.total * 100)) : 0;
-        return <li key={person.id}><div className="level-head"><span>{person.name}</span><span className="muted small">{level.total ? `${count(level.done)} of ${count(level.total)}` : 'Getting started'}</span></div>
-          <span className="bar" role="progressbar" aria-valuenow={share} aria-valuemin={0} aria-valuemax={100} aria-label={`${person.name}: ${share}% done`}><i style={{width: `${share}%`}}/></span></li>;})}</ul></div>}
-    {groups.map(group => <div key={group.name} className="job-group">
-      <div className="group-head"><h3>{group.name}</h3><p className="muted small">{group.state}</p></div>
-      <ul className="accounts jobs">{group.rows.map(row => <li key={row.name}><div className="job">
-        <div><h3>{row.name}</h3></div>
-        <p>{row.line}</p>
-        {often && 'every' in row && row.every && <p className="small">{row.every}</p>}
-        <div className="muted small"><span>{row.last}</span><span>{row.next}</span></div>
-      </div></li>)}</ul>
-    </div>)}
-    <button type="button" className="link small" aria-expanded={often} onClick={() => setOften(!often)}>{often ? 'Hide how often each runs' : 'How often each runs'}</button>
+    <div className="background-summary"><p className="background-state" role="status">{top}</p>
+      <button type="button" className="link small" aria-expanded={open} onClick={() => setAsked(!open)}>{open ? 'Hide jobs' : 'Show jobs'}</button></div>
+    {open && <>
+      {/* Anyone who left the hub (worker/api.ts, leave): every job passes them by until they are brought back, and nothing of theirs counts below. */}
+      {away.length > 0 && <p className="muted small background-away">{said(away.map(person => person.name))} left the hub: nothing is made or synced for them until they are brought back.</p>}
+      {/* How much of its runs the background work needed: yesterday's in a line, the count on hover; a warning instead once it is falling behind. */}
+      {!runs.warn && runs.line && <p className="muted small background-day" title={runs.count}>{runs.line}</p>}
+      {runs.warn && <p className="notice background-runs" role="status"><span>The background work is falling behind: it had work in {runs.tenths} of every 10 runs for {BUSY_DAYS} days{runs.warn === 'minute' ? '. Running it every minute (RUN_EVERY_MINUTE) lets it keep up.' : ', even running every minute. Moving some people to a hub on a second copy of the site lets it keep up.'}</span></p>}
+      {waited && <p className={waited.warn ? 'notice background-trakt' : 'muted small background-trakt'} role="status">{waited.warn ? <span>{waited.line} That is more than usual: until each wait ends nothing goes to Trakt.</span> : waited.line}</p>}
+      {levels.length > 0 && <div className="card levels"><h3>Bringing in history</h3>
+        <ul>{levels.map(person => {const level = person.level!, share = level.total ? Math.min(100, Math.round(level.done / level.total * 100)) : 0;
+          return <li key={person.id}><div className="level-head"><span>{person.name}</span><span className="muted small">{level.total ? `${count(level.done)} of ${count(level.total)}` : 'Getting started'}</span></div>
+            <span className="bar" role="progressbar" aria-valuenow={share} aria-valuemin={0} aria-valuemax={100} aria-label={`${person.name}: ${share}% done`}><i style={{width: `${share}%`}}/></span></li>;})}</ul></div>}
+      {groups.map(group => <div key={group.name} className="job-group">
+        <div className="group-head"><h3>{group.name}</h3><p className="muted small">{group.state}</p></div>
+        <ul className="accounts jobs">{group.rows.map(row => <li key={row.name} className={row.look ? 'look' : undefined}><div className="job">
+          <div><h3>{row.look && <span className="dot warn" aria-hidden="true"/>}{row.name}</h3></div>
+          <p>{row.line}</p>
+          {often && row.every && <p className="small">{row.every}</p>}
+          <div className="muted small"><span>{row.last}</span><span>{row.next}</span></div>
+        </div></li>)}</ul>
+      </div>)}
+      <button type="button" className="link small" aria-expanded={often} onClick={() => setOften(!often)}>{often ? 'Hide how often each runs' : 'How often each runs'}</button>
+    </>}
   </section>;
 }
-/* Today (the manager's only): this hub's requests so far today (worker/requests.ts, todayOf): in all, against the daily budget when
-   there is one, then by app, each with its part of the whole as a bar and a percent, and by person against their own daily limit.
-   The counts are estimates (one request in twenty, above a small daily limit), so each is said as about, rounded to two figures. */
+/* Today, on Status (the manager's only; owner, 9 Dec: learned:D-ST-1): what the hub used today and the most it may use, in one section.
+   On top, this hub's requests so far today (worker/requests.ts, todayOf), against the daily budget when there is one, with its bar and
+   when it starts again. Then by person, each against their own daily limit, then by app, each with its part of the whole as a bar and
+   a percent. At the foot, the settings: the daily budget (budgetOf: the site's allowance (DAILY_REQUESTS), when it has one, is the budget
+   unless a smaller number is set here; with neither, nothing is limited) and the daily limit each person starts with (DailyLimit).
+   Quiet when fine: the whole, and only those near their limit (NEAR of it) or past it; the rest behind one button. Open by itself while
+   the hub is near or past its budget. The counts are estimates (one request in twenty, above a small daily limit), so each is said as
+   about, rounded to two figures. */
 const APP_NAMES: Record<string, string> = {site: 'This site', other: 'Other'}, NEAR = 0.8;
-function Today({hub, live, toast}: {hub: Hub; live: Live; toast: Toast}) {
-  const {apps, people} = hub.today!, total = apps.reduce((sum, app) => sum + app.count, 0), all = people.reduce((sum, person) => sum + person.count, 0), budget = budgetOf(hub);
-  const names = new Map(hub.people.map(person => [person.id, person.name]));
+function Today({props, live}: {props: EditorProps; live: Live}) {
+  const {hub, update, toast} = props, {apps, people} = hub.today ?? {apps: [], people: []}, total = apps.reduce((sum, app) => sum + app.count, 0), budget = budgetOf(hub);
+  const extra = hub.today?.extra ?? 0, whole = budget + extra, site = hub.allowance ?? 0, names = new Map(hub.people.map(person => [person.id, person.name]));
+  // Shown or folded by a tap; until one, it follows how things stand: open while the hub is near its budget or past it.
+  const [asked, setAsked] = useState<boolean | null>(null), open = asked ?? (budget > 0 && (!!hub.reached || total >= whole * NEAR));
   // Each person's own daily limit (their share, as it comes down from the hub and their group, of the budget): their line is
   // measured against it. With none, how many they made and no bar.
   const limitFor = (id: string) => {const person = hub.people.find(item => item.id === id); return person ? shareLimit(resolve(hub, hub.groups.find(group => group.id === person.groupId), person).values.dailyShare ?? 0, budget) : 0;};
-  const line = (key: string, name: ReactNode, label: string, count: number, whole: number, hint?: string) => {const share = whole ? Math.round(count / whole * 100) : 0;
+  const line = (key: string, name: ReactNode, label: string, count: number, all: number, hint?: string) => {const share = all ? Math.round(count / all * 100) : 0;
     return <li key={key}><div className="level-head"><span>{name}</span><span className="muted small">about {roughly(count)} · {share}%</span></div>
       <span className="bar" role="progressbar" aria-valuenow={share} aria-valuemin={0} aria-valuemax={100} aria-label={`${label}: ${share}%`}><i style={{width: `${share}%`}}/></span>{hint && <p className="muted small">{hint}</p>}</li>;};
+  const counted = people.map(person => {const own = limitFor(person.id); return {...person, cap: own + (own ? person.extra ?? 0 : 0)};}), shown = open ? counted : counted.filter(person => person.cap && person.count >= person.cap * NEAR);
   // Those whose apps have made too few for one to be among the one in twenty counted.
-  const uncounted = hub.people.length > people.length, share = budget ? Math.min(100, Math.round(total / (budget + (hub.today!.extra ?? 0)) * 100)) : 0;
-  return <div className="card today">
-    <h3>{total ? `About ${roughly(total)}${budget ? ` of ${(budget + (hub.today!.extra ?? 0)).toLocaleString()} used` : ''} today` : 'Nothing counted yet today'}</h3>
-    {budget > 0 && total > 0 && <span className="bar" role="progressbar" aria-valuenow={share} aria-valuemin={0} aria-valuemax={100} aria-label={`${share}% of today’s budget used`}><i style={{width: `${share}%`}}/></span>}
-    <p className="muted small">{budget && hub.today!.extra ? `${hub.today!.extra.toLocaleString()} added today. ` : ''}Starts again at {resetTime()}.</p>
-    {hub.reads && <p className="muted small">{readsToday(hub.reads)}</p>}
-    {apps.length > 0 && <><h4>By app</h4><ul>{apps.map(app => {const name = APP_NAMES[app.app] ?? app.app; return line(app.app, name, name, app.count, total, app.app === 'other' ? 'Posters and the like, asked for by apps that don’t say which they are.' : undefined);})}</ul></>}
-    {people.length > 0 && <><h4>By person</h4><ul>{people.map(person => {
-      const name = names.get(person.id) ?? person.id, link = <a className="link" href={`#/person/${person.id}`}>{name}</a>, own = limitFor(person.id), cap = own + (own ? person.extra ?? 0 : 0);
-      if (!cap) return <li key={person.id}><div className="level-head"><span>{link}</span><span className="muted small">about {roughly(person.count)} · no limit</span></div></li>;
-      // Near their limit (NEAR of it) or past it, the manager can give them a tenth more for today (AddToday).
-      const used = Math.min(100, Math.round(person.count / cap * 100)), who = hub.people.find(item => item.id === person.id);
-      return <li key={person.id}><div className="level-head"><span>{link}</span><span className="muted small">about {roughly(person.count)} of {cap.toLocaleString()}{person.extra ? `, ${person.extra.toLocaleString()} added today` : ''}</span></div>
-        <span className="bar" role="progressbar" aria-valuenow={used} aria-valuemin={0} aria-valuemax={100} aria-label={`${name}: ${used}% of their daily limit`}><i style={{width: `${used}%`}}/></span>
-        {who && person.count >= cap * NEAR && <div className="today-more"><AddToday person={who} live={live} toast={toast}/></div>}</li>;})}{uncounted && <li className="muted small">Others: too few to count yet</li>}</ul></>}
-  </div>;
-}
-/* The hub's daily budget (worker/requests.ts, budgetOf): what each daily limit is a share of. The site's allowance
-   (DAILY_REQUESTS), when it has one, is the budget unless a smaller number is set here. With neither, nothing is limited. Under it,
-   the daily limit each person starts with, then Today: what was used so far, by app and by person. */
-function DailyBudget({props}: {props: EditorProps}) {
-  const {hub, update, toast} = props;
-  const site = hub.allowance ?? 0, now = budgetOf(hub);
-  return <section>
-    <div className="section-head"><div><h2>Daily budget</h2><p className="muted">The most this hub uses in a day. Once it’s reached, nothing new plays until {resetTime()}; browsing still works. A daily limit is a person’s share of it.</p></div></div>
-    <div className="card settings">
-      <Setting title="Daily budget" hint={`${site ? `This site allows ${site.toLocaleString()} a day. A smaller number here counts instead.` : 'Empty for no budget.'} ${now ? `Now ${now.toLocaleString()} requests a day.` : 'With no budget, nothing is limited.'}`}>
-        <NumberField value={hub.budget ?? 0} label="Daily budget in requests" empty={site ? site.toLocaleString() : 'No budget'} onSave={value => {update(next => {next.budget = value;}); toast(value ? 'Daily budget saved' : 'No daily budget');}}/></Setting>
-      <DailyLimit {...props}/>
+  const uncounted = hub.people.length > people.length, share = budget ? Math.min(100, Math.round(total / whole * 100)) : 0;
+  return <section className="today-section">
+    <div className="section-head"><div><h2>Today</h2><p className="muted">What the hub has used today, and the most it may use.</p></div></div>
+    <div className="card today">
+      <h3>{total ? `About ${roughly(total)}${budget ? ` of ${whole.toLocaleString()} used` : ''} today` : 'Nothing counted yet today'}</h3>
+      {budget > 0 && total > 0 && <span className="bar" role="progressbar" aria-valuenow={share} aria-valuemin={0} aria-valuemax={100} aria-label={`${share}% of today’s budget used`}><i style={{width: `${share}%`}}/></span>}
+      <p className="muted small">{budget && extra ? `${extra.toLocaleString()} added today. ` : ''}Starts again at {resetTime()}.</p>
+      {hub.reads && (open || hub.reads.past) && <p className="muted small">{readsToday(hub.reads)}</p>}
+      {shown.length > 0 && <><h4>By person</h4><ul>{shown.map(person => {
+        const name = names.get(person.id) ?? person.id, link = <a className="link" href={`#/person/${person.id}`}>{name}</a>, {cap} = person;
+        if (!cap) return <li key={person.id}><div className="level-head"><span>{link}</span><span className="muted small">about {roughly(person.count)} · no limit</span></div></li>;
+        // Near their limit (NEAR of it) or past it, the manager can give them a tenth more for today (AddToday).
+        const used = Math.min(100, Math.round(person.count / cap * 100)), who = hub.people.find(item => item.id === person.id);
+        return <li key={person.id}><div className="level-head"><span>{link}</span><span className="muted small">about {roughly(person.count)} of {cap.toLocaleString()}{person.extra ? `, ${person.extra.toLocaleString()} added today` : ''}</span></div>
+          <span className="bar" role="progressbar" aria-valuenow={used} aria-valuemin={0} aria-valuemax={100} aria-label={`${name}: ${used}% of their daily limit`}><i style={{width: `${used}%`}}/></span>
+          {who && person.count >= cap * NEAR && <div className="today-more"><AddToday person={who} live={live} toast={toast}/></div>}</li>;})}{open && uncounted && <li className="muted small">Others: too few to count yet</li>}</ul></>}
+      {open && apps.length > 0 && <><h4>By app</h4><ul>{apps.map(app => {const name = APP_NAMES[app.app] ?? app.app; return line(app.app, name, name, app.count, total, app.app === 'other' ? 'Posters and the like, asked for by apps that don’t say which they are.' : undefined);})}</ul></>}
+      <button type="button" className="link small today-toggle" aria-expanded={open} onClick={() => setAsked(!open)}>{open ? 'Show less' : 'Show everyone and apps'}</button>
     </div>
+    {open && <>
+      <p className="muted small today-about">The most this hub uses in a day. Once it’s reached, nothing new plays until {resetTime()}; browsing still works. A daily limit is a person’s share of it.</p>
+      <div className="card settings">
+        <Setting title="Daily budget" hint={`${site ? `This site allows ${site.toLocaleString()} a day. A smaller number here counts instead.` : 'Empty for no budget.'} ${budget ? `Now ${budget.toLocaleString()} requests a day.` : 'With no budget, nothing is limited.'}`}>
+          <NumberField value={hub.budget ?? 0} label="Daily budget in requests" empty={site ? site.toLocaleString() : 'No budget'} onSave={value => {update(next => {next.budget = value;}); toast(value ? 'Daily budget saved' : 'No daily budget');}}/></Setting>
+        <DailyLimit {...props}/>
+      </div>
+    </>}
   </section>;
 }
 /* The accents' names, as the swatches are read out (Account, Appearance). */
@@ -1706,7 +1731,9 @@ function sourcesLine(hub: Hub, missing: string[]) {
    step: install it, subscribe to a topic the page makes (long and random, so nobody can guess it; kept in this tab until it is used, so a
    reload while installing keeps it), then Send me a code (worker/api.ts, notifyCode) sends a six-digit code there, and typing it back turns
    notifications on (setNotify). Any other address (Discord, Slack, anything that takes a line of text) the same way: paste, Send a code,
-   type it back. Nothing is kept, and nothing but the code is sent, until then. An address kept before codes were asked for stays as it is. */
+   type it back. Nothing is kept, and nothing but the code is sent, until then. An address kept before codes were asked for stays as it is.
+   Quiet when fine (learned:D-ST-1): on, and its last line went through, it is one line ("On · ntfy.sh · Sent 8 Dec at 12:04") with
+   Change, which opens it as before; on with nothing sent yet, or a last line that didn't go through, its actions show by themselves. */
 const NTFY = 'ntfy.sh';
 function topicFor(code: string) {
   const key = `aiohub-topic-${code}`;
@@ -1718,7 +1745,7 @@ function Notifications({hub, live, toast, now}: {hub: Hub; live: Live; toast: To
   const notify = hub.failover?.notify ?? null, [open, setOpen] = useState(!notify), [busy, setBusy] = useState(false), [topic] = useState(() => topicFor(hub.code));
   const [other, setOther] = useState(''), [sent, setSent] = useState<{address: string; proof: string} | null>(null), [code, setCode] = useState(''), [removing, setRemoving] = useState(false);
   useEffect(() => {setOpen(!notify); setSent(null);}, [!!notify]);
-  const ntfy = `https://${NTFY}/${topic}`;
+  const ntfy = `https://${NTFY}/${topic}`, quiet = notify?.result === 'ok' && !open;
   const sendCode = (address: string) => {setBusy(true); void live.call<{proof: string}>('POST', '/api/host/notify/code', {address}).then(got => {setSent({address, proof: got.proof}); setCode(''); toast(`A code went to ${hostIn(address)}. Type it here.`);}, (error: Error) => toast(error.message, true)).finally(() => setBusy(false));};
   const turnOn = () => {if (!sent) return; setBusy(true); void live.call('PUT', '/api/host/notify', {address: sent.address, code, proof: sent.proof}).then(() => {toast('Notifications are on'); try {sessionStorage.removeItem(`aiohub-topic-${hub.code}`);} catch {/* none */} return live.reload();}, (error: Error) => toast(error.message, true)).finally(() => setBusy(false));};
   const test = () => {setBusy(true); void live.call<{result: string}>('POST', '/api/host/notify/test', {}).then(got => {toast(got.result === 'ok' ? 'Sent. It should be there now.' : got.result === 'none' ? 'Nothing answered at that address.' : `That address refused it (${got.result}).`, got.result !== 'ok'); return live.reload();}, (error: Error) => toast(error.message, true)).finally(() => setBusy(false));};
@@ -1730,9 +1757,9 @@ function Notifications({hub, live, toast, now}: {hub: Hub; live: Live; toast: To
     <div className="card notify-card">
       {notify && <div className="notify-on">
         <p className="status-line small"><span className={`dot ${notify.result === 'ok' || !notify.result ? 'ok' : 'bad'}`} aria-hidden="true"/><span>On · {notify.host} · {lastCall(notify, now)}</span></p>
-        <div className="row-actions"><button type="button" className="ghost small" disabled={busy} onClick={test}>{busy ? 'Sending…' : 'Send a test'}</button>
+        <div className="row-actions">{!quiet && <button type="button" className="ghost small" disabled={busy} onClick={test}>{busy ? 'Sending…' : 'Send a test'}</button>}
           <button type="button" className="ghost small" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? 'Keep this one' : 'Change'}</button>
-          <button type="button" className="ghost small" onClick={() => setRemoving(true)}>Turn off</button></div>
+          {!quiet && <button type="button" className="ghost small" onClick={() => setRemoving(true)}>Turn off</button>}</div>
       </div>}
       {open && <div className="notify-setup">
         <ol className="guide">
@@ -1759,7 +1786,8 @@ function Notifications({hub, live, toast, now}: {hub: Hub; live: Live; toast: To
    Change (the address and the page, in place) and Turn off (asked first). Each result its own line (learned:L-RF-01): through ("On ·
    host · Last called 6:06 PM"), taken by a refresher with trouble of its own (amber), not its ping address (404: Change is then the one
    action), or not through. Call it now always calls (the refresher makes one run a minute however many calls come: learned:L-RF-02),
-   and says how it went; it is only held while its own call is on its way. */
+   and says how it went; it is only held while its own call is on its way. Quiet when fine (learned:D-ST-1): on, and its last call went
+   through, it is the one line with Change, which opens it as before; a call that didn't, or none made yet, shows its actions. */
 const REFRESH_LINES = {
   trouble: (at: string) => `Called at ${at}. The refresher says something needs a look on its own page.`,
   notPing: 'The refresher didn’t recognise this address. Use its ping address (it ends in /ping/…).',
@@ -1769,7 +1797,7 @@ function RefreshAddress({hub, live, toast}: {hub: Hub; live: Live; toast: Toast}
   const notice = hub.jobs?.notice ?? null, [open, setOpen] = useState(false), [busy, setBusy] = useState(false), [removing, setRemoving] = useState(false);
   const result = notice?.at ? notice.result : null, notPing = result === '404', at = notice?.at ? clock(notice.at * 1000) : '';
   const status = !notice ? 'Off' : !result ? `On · ${notice.host}` : result === 'ok' ? `On · ${notice.host} · Last called ${at}` : result === 'trouble' ? REFRESH_LINES.trouble(at) : notPing ? REFRESH_LINES.notPing : REFRESH_LINES.failed(at);
-  const dot = !notice ? 'off' : !result || result === 'ok' ? 'ok' : result === 'trouble' ? 'warn' : 'bad';
+  const dot = !notice ? 'off' : !result || result === 'ok' ? 'ok' : result === 'trouble' ? 'warn' : 'bad', quiet = result === 'ok' && !open;
   const callNow = () => {setBusy(true); void live.call<{result: string}>('POST', '/api/notice/call', {}).then(got => {
     toast(got.result === 'ok' ? 'Called. The refresher will reload apps within a minute.' : got.result === 'trouble' ? 'Called. The refresher says something needs a look on its own page.' : got.result === '404' ? REFRESH_LINES.notPing : 'Tried, and it didn’t go through.', got.result !== 'ok' && got.result !== 'trouble');
     return live.reload();}, (error: Error) => toast(error.message, true)).finally(() => setBusy(false));};
@@ -1777,11 +1805,11 @@ function RefreshAddress({hub, live, toast}: {hub: Hub; live: Live; toast: Toast}
     <div className="section-head"><div><h2>Refresh address</h2><p className="muted">Tells a refresher tool to reload people’s apps when Home changes.</p></div></div>
     <div className="card notify-card refresh-card">
       <p className="status-line small"><span className={`dot ${dot}`} aria-hidden="true"/><span>{status}</span></p>
-      {notice && hub.setupPage && !open && <p className="muted small refresh-page">Page people can open: {hostOf(hub.setupPage)}</p>}
+      {notice && hub.setupPage && !open && !quiet && <p className="muted small refresh-page">Page people can open: {hostOf(hub.setupPage)}</p>}
       <div className="row-actions">
-        {notice && !notPing && <button type="button" className="ghost small" disabled={busy} onClick={callNow}>{busy ? 'Calling…' : 'Call it now'}</button>}
+        {notice && !notPing && !quiet && <button type="button" className="ghost small" disabled={busy} onClick={callNow}>{busy ? 'Calling…' : 'Call it now'}</button>}
         <button type="button" className="ghost small" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? 'Done' : notice ? 'Change' : 'Set up'}</button>
-        {notice && !notPing && <button type="button" className="ghost small" onClick={() => setRemoving(true)}>Turn off</button>}
+        {notice && !notPing && !quiet && <button type="button" className="ghost small" onClick={() => setRemoving(true)}>Turn off</button>}
       </div>
       {open && <Notice hub={hub} live={live} toast={toast}/>}
     </div>

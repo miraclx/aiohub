@@ -206,7 +206,7 @@ Worked out from the code and checked by the tests (tests/aiom.test.mjs, SubSourc
 
 ### Daily limits for people
 
-A hub has a daily budget: `DAILY_REQUESTS` when it is set, or a number its manager sets under Hub, General, Daily budget,
+A hub has a daily budget: `DAILY_REQUESTS` when it is set, or a number its manager sets under Hub, Status, at the foot of Today,
 whichever is smaller (either alone when only one is set). In a person's or a group's Settings, or under the daily budget
 for the whole hub, a manager can set a daily limit: a share of that budget, from 5% to 100% in steps of 5, on a slider whose far left is no limit.
 It passes down like any other setting: set on a group or the hub, each person in it gets that share, and a person's own
