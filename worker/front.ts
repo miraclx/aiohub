@@ -10,7 +10,7 @@ import type {SubtitleMode} from '../src/data';
 import type {Env} from './util';
 import {FINISHED} from './finished';
 import {uncued} from './cue';
-import {MOUNT, TESTING, blocked, borrowed, failed, getSecret, guesses, logged, newId, newToken, now, outward, pastListed, putSecret, same, seal, serverIdFor, sha, swap, unseal} from './util';
+import {MOUNT, TESTING, blocked, borrowed, failed, getSecret, guesses, logged, newId, newToken, now, outward, outwardPairs, pastListed, putSecret, same, seal, serverIdFor, sha, swap, swapAll, unseal} from './util';
 import type {Call, Clear, Target, Undo} from './trakt';
 import {LINK, brief, briefEnd, deliver, history, progressOf, queue, soon, syncOn} from './trakt';
 import {history as historyOf, remember, unmark} from './carry';
@@ -1933,8 +1933,10 @@ export async function front(request: Request, site: Env, ctx: ExecutionContext, 
     }
   }
   if (live) {
-    if (live.kind === VIA) text = outward(swap(text, [[live.base, base]]), live.upId, live.jf, await serverIdFor(env, hub), lower.startsWith('/system/info'));
-    text = swap(text, [[live.upId, live.jf], [live.up, token]]);
+    // (Through AIOMetadata, every address and id of the server's made the hub's and the person's in one pass over the text, not one a
+    // pair: util.ts, swapAll. The addresses swapped below are found here already.)
+    if (live.kind === VIA) text = swapAll(text, [[live.base, base], ...outwardPairs(live.upId, live.jf, await serverIdFor(env, hub), lower.startsWith('/system/info')), [live.upId, live.jf], [live.up, token], [env.UP_ORIGIN + MOUNT, base]]);
+    else text = swap(text, [[live.upId, live.jf], [live.up, token]]);
     // Only ever show a person themselves, never the rest of the household.
     if (lower === '/users' || lower === '/aiostreams/users') {try {const users = JSON.parse(text) as {Id: string}[]; text = JSON.stringify(users.filter(user => user.Id === live!.jf));} catch {/* leave as is */}}
     if (says && type.includes('json')) {try {text = JSON.stringify(gated(JSON.parse(text), url.origin, says, VERSIONS.test(path)));} catch {/* leave as is */}}
