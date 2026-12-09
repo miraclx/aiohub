@@ -470,7 +470,7 @@ await openWork(); await work.locator('.group-head p').getByText('Nobody has a sy
   // Today, on Status: what is used of the budget today, when it starts again, then by person against their own limit, and this hub's
   // requests so far by app, each with its part of the whole. Estimates, said as about and rounded. 'site' is this site; an app not known
   // is last, as Other, with what it is; people with no count yet are not left out without a word. Quiet when fine (learned:D-ST-1):
-  // with the hub well within its budget, only those near their limit (80%) or past it, the rest behind Show everyone and apps.
+  // with the hub well within its budget, only those near their limit (80%) or past it, the rest behind Show everyone, apps and the budget.
   sqlLocal(`DELETE FROM requests; INSERT INTO requests (day, hub, app, count) VALUES ('${day}', '${id}', 'Odin', 1800), ('${day}', '${id}', 'other', 100), ('${day}', '${id}', 'site', 500), ('${day}', '', 'site', 900)`);
   // (Someone else on the hub, whose apps have made too few requests yet to be counted.)
   const another = async route => {const got = await route.fetch(), body = await got.json(); body.hub.people.push({...body.hub.people.find(person => person.id === 'ada'), id: 'zed', name: 'Zed'}); await route.fulfill({response: got, json: body});};
@@ -480,7 +480,7 @@ await openWork(); await work.locator('.group-head p').getByText('Nobody has a sy
   const more = today.locator('.today-toggle'), heads = () => today.locator('h4').allTextContents();
   // Ada is at her limit: listed, with Add 10% today; nobody else, no apps and no settings until asked.
   assert.deepEqual(await heads(), ['By person']); assert.deepEqual(await today.locator('li .level-head > span:first-child').allInnerTexts(), ['Ada']); await today.locator('li', {hasText: 'Ada'}).getByRole('button', {name: 'Add 10% today for Ada'}).waitFor();
-  assert.equal(await more.innerText(), 'Show everyone and apps'); assert.equal(await more.getAttribute('aria-expanded'), 'false'); assert.equal(await budget.count(), 0, 'the settings are behind it too');
+  assert.equal(await more.innerText(), 'Show everyone, apps and the budget'); assert.equal(await more.getAttribute('aria-expanded'), 'false'); assert.equal(await budget.count(), 0, 'the settings are behind it too');
   for (const size of SIZES) await looked(owner, '5g-today-near', ...size, today.locator('xpath=..'));
   await more.click(); assert.equal(await more.innerText(), 'Show less'); assert.equal(await more.getAttribute('aria-expanded'), 'true'); assert.deepEqual(await heads(), ['By person', 'By app']); await budget.waitFor(); await slider.waitFor();
   assert.equal(await today.locator('ul').last().locator('li', {hasText: 'Other'}).locator('p').innerText(), 'Posters and the like, asked for by apps that don’t say which they are.'); assert.equal((await today.locator('ul').first().locator('li').last().innerText()).trim(), 'Others: too few to count yet');
