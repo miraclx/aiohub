@@ -8545,7 +8545,7 @@ test('TEMPORARY: the backfill records a past evening as a session, for the manag
     // Not me: the one play leaves her Trakt, found by its time.
     const play = trakt.added.find(one => one.movie?.ids?.tmdb === 90007).id;
     assert.equal((await ada.ask('POST', '/api/together/notme', {item: TG.past, started: hers.started})).status, 200);
-    await untilSo(() => trakt.removals.some(body => (body.ids ?? []).includes(play)), 'taken off her Trakt'); assert.deepEqual(sittingsOf('ada', TG.past), []);
+    await untilSo(() => trakt.removals.some(body => (body.ids ?? []).includes(play)), 'taken off her Trakt'); removalsMade += 1; // (her asking: counted with the others the tests make, which nothing else adds to) assert.deepEqual(sittingsOf('ada', TG.past), []);
   } finally {
     sql(`DELETE FROM sessions WHERE id = '${ada.id}'; DELETE FROM trakt_outbox WHERE person = 'ada'`); waited(); tgDone();
   }
