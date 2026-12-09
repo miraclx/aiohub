@@ -220,7 +220,7 @@ and if the top one fails, the hub moves everyone there by itself and tells you.
 Home and posters  AIOMetadata                                  Drag to reorder. The top one is live.
   ⋮⋮ Yeb          Moved here at 19:42: Midnight stopped answering · 99.88% up over 30 days      ›
   ⋮⋮ Viren        Next in line · Getting ready: 7 of 12 · 98.2% up over 30 days                ›
-  ⋮⋮ Elf          Standing by · ready until 15 Dec                                              ›
+  ⋮⋮ Elf          Standing by · 12 people’s setups kept until 15 Dec, then removed            ›
   ⋮⋮ Midnight     Not answering since 19:40   (greyed)                                          ›
      Nova         Leaving · removing setups, 9 of 12 done   (greyed, no grip)
   History brought over to Yeb for 12 people.

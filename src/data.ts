@@ -204,7 +204,7 @@ export const KEEPS_ROWS = ['Nuvio'];
 /* A listed server's place under the top (worker/tiers.ts): the next in line, kept ready, or standing by; and whether the site's own checks
    find it failing, since when and why. `until`: one standing by that was the next in line still holds its setups until then (unix
    seconds), a week after (worker/api.ts, keptUntil). */
-export interface Tier {role: 'next' | 'standby'; failing?: {since: number; why: 'no answer' | 'refused'}; until?: number}
+export interface Tier {role: 'next' | 'standby'; failing?: {since: number; why: 'no answer' | 'refused'}; until?: number; people?: number}
 export interface Hub {
   /* A page the manager set for people to open (Hub, General; worker/notice.ts), sent to everyone signed in to the hub. */
   setupPage?: string;
