@@ -432,9 +432,39 @@ function Trakt({page, person, mine, children}: {page: PageProps; person: Person;
       : link?.again ? <p className="small status-line" role="status"><span className="dot off" aria-hidden="true"/><span>{mine ? 'Trakt needs you to sign in again.' : `Trakt needs ${person.name} to sign in again.`}</span></p>
       : !on && !mine && hub.scrobble && client ? <p className="muted small">Trakt asks who’s signing in, so {person.name} can use their own Trakt account.</p> : null}
     {children}
+    {on && mine && hub.scrobble && <SeeNow page={page} person={person}/>}
     {on && mine && hub.scrobble && <SharedLists page={page} person={person}/>}
     {dropping && <Confirm title="Disconnect Trakt?" body={`${mine ? 'Your' : 'Their'} Trakt rows leave Home and sync stops. Anything still waiting to be sent to Trakt is dropped. Nothing on Trakt itself changes, and connecting again brings the rows back.`} action="Disconnect" onYes={() => {setDropping(false); work(live.call('DELETE', at), 'Trakt disconnected');}} onClose={() => setDropping(false)}/>}
   </li>;
+}
+/* The see-now list (worker/seenow.ts, learned:D-RW-3), on the Trakt card of their own Accounts page only: which of their own Trakt
+   lists leads their Watchlist row, with Change, or Off and Choose. The sheet lists their own Trakt lists (never ones they liked) as
+   it opens, a Use on each, Make one called See now (a private list on their Trakt) unless they have one so named, and a way to stop.
+   Trakt's list limit says so plainly (the hub's message). What starting a title does depends on their Trakt sync, so it says that. */
+function SeeNow({page, person}: {page: PageProps; person: Person}) {
+  const {toast, live} = page, chosen = person.seeNow ?? null, synced = !!person.matching?.on;
+  const [open, setOpen] = useState(false), [lists, setLists] = useState<Found[] | null>(null), [late, setLate] = useState<number | null>(null), [busy, setBusy] = useState('');
+  const show = () => {setOpen(true); void live.call<{lists: Found[]; partial?: boolean; until?: number}>('GET', `/api/people/${person.id}/lists`).then(got => {setLate(got.partial ? got.until ?? 0 : null); setLists(got.lists.filter(item => item.id.startsWith('trakt-mine.')));}, error => {setOpen(false); toast((error as Error).message, true);});};
+  const set = (body: Record<string, unknown>, what: string) => {
+    setBusy(what);
+    void live.call<{seeNow?: {name: string}}>('POST', `/api/people/${person.id}/seenow`, body).then(got => {toast(got.seeNow ? `“${got.seeNow.name}” is your see-now list` : 'You have no see-now list now'); setOpen(false); live.apps(); return live.reload();}, fail(toast)).finally(() => setBusy(''));
+  };
+  const titles = (n: number) => `${n} ${n === 1 ? 'title' : 'titles'}`, named = !!lists?.some(item => item.title.trim().toLowerCase() === 'see now');
+  const leaves = synced ? 'Once you start one, it leaves the list.' : 'With Trakt sync on, a title leaves the list once you start it.';
+  return <div className="see-now">
+    <div className="share-line">{chosen ? <span>Your see-now list: <strong>{chosen.name}</strong> · {titles(chosen.count)}</span> : <span><strong>See now list</strong> <span className="muted">· Off</span></span>}
+      <button type="button" className="ghost small" aria-label={chosen ? 'Change your see-now list' : 'Choose a see-now list'} onClick={show}>{chosen ? 'Change' : 'Choose'}</button></div>
+    <span className="muted small">{chosen ? `Its titles come first in your Watchlist row. ${leaves}` : 'Pick one of your Trakt lists to come first in your Watchlist row.'}</span>
+    {open && <Sheet title="See now list" onClose={() => setOpen(false)}>
+      <p className="muted sheet-lead">Its titles come first in your Watchlist row, in the list’s own order, then the rest of your watchlist. Once you start one, the hub takes it off the list on Trakt, and Continue Watching or Next Up carries it from there.{synced ? '' : ' That needs Trakt sync on: with it off, titles stay on the list until you take them off.'}</p>
+      {!lists ? <div aria-busy="true"><p className="muted small" role="status">Reading your lists from Trakt…</p><div className="card settings loading-lines" aria-hidden="true">{[0, 1, 2].map(n => <span key={n}/>)}</div></div>
+        : <>{lists.length ? <div className="card settings">{lists.map(item => {const using = chosen?.list === item.id; return <Setting key={item.id} title={item.title} hint={using ? 'Your see-now list' : item.kind.replace(/^List · /, '')}>
+            <button type="button" className="ghost small" disabled={!!busy || using} aria-label={using ? `${item.title} is your see-now list` : `Use ${item.title} as your see-now list`} onClick={() => set({list: item.id}, item.id)}>{using ? 'In use' : 'Use'}</button></Setting>;})}</div>
+          : <p className="muted small">{late === null ? 'No lists on your Trakt yet.' : late ? `${toldToWait(late)} Your lists show then.` : 'Trakt isn’t answering just now. Open this again in a few minutes.'}</p>}
+          {!named && <div className="card settings"><Setting title="A new list" hint="A private list on your Trakt, for what you want to see next."><button type="button" className="primary small" disabled={!!busy} onClick={() => set({make: true}, 'make')}>Make one called See now</button></Setting></div>}
+          {chosen && <button type="button" className="ghost small alone" disabled={!!busy} onClick={() => set({off: true}, 'off')}>Stop using a see-now list</button>}</>}
+    </Sheet>}
+  </div>;
 }
 /* Lists shared with the hub (worker/shared.ts), on the Trakt card of their own Accounts page only: how many, and Change, which
    opens their own Trakt lists and the ones they liked there, a switch for each. Everyone else in the hub gets one row of them,
@@ -847,7 +877,7 @@ function PersonSections({page, person, tab, mine, base = `/person/${person.id}`}
     {id: 'trakt-lists', title: SHELF_TITLES['trakt-lists'], needs: has.trakt || has.lists ? '' : 'Trakt or MDBList'}, {id: 'trakt-liked-lists', title: SHELF_TITLES['trakt-liked-lists'], needs: has.trakt || has.lists ? '' : 'Trakt or MDBList'}].filter(item => item.needs);
   // What was shared in the hub, their own lists once on their Home (data.ts, onceOn): their lists rows show a Trakt list only while the
   // hub reads their Trakt.
-  const once = onceOn(hub.shared, person.id, rows, person.history && !person.history.again ? person.shelfTiles : []);
+  const once = onceOn(hub.shared, person.id, rows, person.history && !person.history.again ? person.shelfTiles : [], person.seeNow?.list);
   return <>
     {tab === 'home' && <HomeEditor find={link => page.live.call('POST', '/api/lists', {link})} fail={page.toast} mine={mine} person={person.id} level="own" rows={rows} canAdd={canAdd} canArrange={canArrange}
       // Their own page, without the permission: said where the button would be, rather than nothing there.

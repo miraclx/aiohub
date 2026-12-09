@@ -87,8 +87,13 @@ their own              := Watchlist, Up Next, New for you, Recently Watched, Pic
 ## 3. Their own rows
 
 ```
-Watchlist           := watchlist                                             order: newest added
+Watchlist           := see-now ∪ watchlist                                   order: see-now's own, then newest added
                        watched titles stay on it                             ⟶ hub
+see-now             := Trakt connected?  one of their own Trakt lists they chose (learned:D-RW-3), as that list as a row reads it
+                                          (its kept pages, read again behind once 15 minutes old: a call to Trakt for each 100 titles the row reaches)
+                       none?             nothing
+                       − a title they start (a play of it, or of any episode of a show, comes to two minutes; or a tick):
+                         taken off the list on Trakt, through the outbox, only with Trakt sync on
 New for you         := Trakt?  new episodes and releases of what they follow, last 99 days (its calendars read hourly)
                                 − dropped − started − watched
                                 ∪ the same, for shows only known from here or MDBList
@@ -106,7 +111,7 @@ Recommended Shows      − seen − watchlist (first 100); one recommended by mo
                        Trakt?  mixed one for one with Trakt's own 50 (read every 6 hours) − watchlist, those on both first
                        − seen − dropped − left out, again when served
                        then turn                                             ⟶ hub
-My lists            := their Trakt ∪ MDBList lists, a folder each; 16 at most with Lists I liked
+My lists            := their Trakt ∪ MDBList lists − see-now, a folder each; 16 at most with Lists I liked
 Lists I liked       := lists they liked on either
 Shared by someone   := that person's Trakt list, read with that person's sign-in, under the viewer's limit
                        on any Home; on the sharer's own − what their My lists or Lists I liked shows

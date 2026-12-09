@@ -4,6 +4,11 @@ Newest first. Dates are the commit dates on `main`.
 
 ## 2026-12-09
 
+- A see-now list (owner; learned:D-RW-3). On their own Accounts page, under Trakt, a person can pick one of their own Trakt lists, or
+  make one called See now (private), and its titles come first in their Watchlist row, in the list's own order, then the rest of
+  their watchlist; it leaves their My lists row. Once they start one of its titles (two minutes of a film or of any episode of a
+  show, or a tick), the hub takes it off the list on Trakt, with Trakt sync on, and it stops leading the row at once. Off by default.
+  Reading it costs what that list as a row of its own would: one call to Trakt a quarter of an hour at most, while the row is open.
 - Hub, Status is quiet when all is well and opens where something isn't (owner; learned:D-ST-1). Today and the daily budget are one
   section, Today, second from the top: what was used, by person, by app, then the budget and the daily limit; General keeps Name,
   Backup and Advanced. While all is well, Today shows its headline and anyone near their limit, Background work one line ("All 20

@@ -5,7 +5,7 @@
    only while their sync is on (the `sync` row, `matching`: sync.ts), which is theirs alone to turn on. A call Trakt does not
    take then waits in an outbox and is tried again (below).
    STRICTLY OFF: for someone whose sync is off, nothing is sent, kept or tried, whoever asks: no start, pause, stop, tick, un-mark,
-   watchlist add or remove, drop or un-drop, or cleared spot. The gate is here, where every call passes (deliver, queue, flush,
+   watchlist add or remove, drop or un-drop, cleared spot, or title taken off their see-now list. The gate is here, where every call passes (deliver, queue, flush,
    sweep), asked of the database each time and never remembered; front.ts and the passes that end here have their own on top.
    ("Sync my watchlist too", hearts.ts, only ever writes to their own server, never here.)
    Nothing at all while TRAKT_CLIENT_ID is unset. */
@@ -169,7 +169,7 @@ export const syncOn = async (env: Env, hub: string, person: string) => !!(await 
    So is a removal still waiting, for a title they marked unwatched in an app ('unwatch' and 'untick': front.ts, unmarked): Trakt
    keeps those plays. A watchlist change, a drop and a cleared spot still waiting go the same way: everything of theirs is
    dropped. Rows here only: nothing on Trakt changes. */
-const WATCHING = "('start', 'pause', 'stop', 'mark', 'unwatch', 'untick', 'heart', 'unheart', 'drop', 'undrop', 'clear')";
+const WATCHING = "('start', 'pause', 'stop', 'mark', 'unwatch', 'untick', 'heart', 'unheart', 'drop', 'undrop', 'clear', 'unlist')";
 export const stopSending = (env: Env, hub: string, person: string) => [
   env.DB.prepare(`UPDATE plays SET scrobbled = CASE WHEN scrobbled = 'held-watched' THEN 'watched' ELSE NULL END WHERE hub = ?1 AND person = ?2 AND (scrobbled IN ('playing', 'paused', 'held', 'held-watched')
     OR item IN (SELECT item FROM trakt_outbox WHERE hub = ?1 AND person = ?2 AND kind IN ${WATCHING}))`).bind(hub, person),
@@ -289,6 +289,12 @@ async function attempt(env: Env, hub: string, person: string, path: string, body
   return {status: answer?.status ?? 0, after: answer?.status === 429 ? await paused() : 0, reply: answer};
 }
 export const send = async (env: Env, hub: string, person: string, path: string, body: unknown) => (await attempt(env, hub, person, path, body)).status;
+/* The same, with what Trakt answered when it took it (seenow.ts: a list made on their page, whose id is in the answer). Never kept
+   to try again: they are waiting on the page. */
+export async function sendFor<T>(env: Env, hub: string, person: string, path: string, body: unknown): Promise<{status: number | null; body: T | null}> {
+  const got = await attempt(env, hub, person, path, body), ok = got.status !== null && got.status >= 200 && got.status < 300;
+  return {status: got.status, body: ok ? await got.reply?.json().catch(() => null) as T | null ?? null : null};
+}
 /* One read as this person, renewed and retried like `send`. null when not connected, Trakt wants connecting again, or it did not answer.
    `paging`, when given, is told how many pages Trakt says the list has. With `most` in it, an answer longer than that many
    bytes (by what Trakt says its length is, else by its text) is not parsed: null, with `over` set. A Worker on the Free plan
@@ -381,7 +387,9 @@ export const progressOf = (position: number, duration: number) => Math.min(100, 
 // unmarked, the only place one is made, with the path it goes to). Trakt has to be read to find that play, so its `body` is not
 // what is sent but what finds it (Undo, below): delivering it is that read and then the removal of the one play found (undo).
 // Kept, tried again and let go like any other call here, and held by the same switch as a tick.
-export interface Call {kind: 'start' | 'pause' | 'stop' | 'mark' | 'unwatch' | 'untick' | 'heart' | 'unheart' | 'drop' | 'undrop' | 'clear'; path: string; body: Record<string, unknown>}
+// 'unlist': a title they started taken off their see-now list (seenow.ts, begun, the only place one is made), its `item` a key of
+// its own: it tells of their watching, so it goes only with sync on, like a tick.
+export interface Call {kind: 'start' | 'pause' | 'stop' | 'mark' | 'unwatch' | 'untick' | 'heart' | 'unheart' | 'drop' | 'undrop' | 'clear' | 'unlist'; path: string; body: Record<string, unknown>}
 /* What a 'clear' keeps: the film or episode whose paused spot is to go. */
 export interface Clear {find: Target}
 /* What an 'untick' keeps: the film or episode (`find`), when the hub sent its tick (`tick`), and what their list of what was
@@ -553,7 +561,7 @@ export async function soon(env: Env, hub: string, person: string) {
    over several runs carries (front.ts, UNWATCH_EACH), so those are never put back together. Never a removal with an add (they are different kinds), never across people, and never
    past a call of another kind in between, so an add then a remove of the same title go in that order. Not a start, pause or stop
    (one title each), nor an 'untick' or 'clear' (each reads Trakt first). */
-const MERGE = new Set<Call['kind']>(['heart', 'unheart', 'mark', 'unwatch', 'drop', 'undrop']), MERGE_ROWS = 10, MERGE_MOST = 60;
+const MERGE = new Set<Call['kind']>(['heart', 'unheart', 'mark', 'unwatch', 'drop', 'undrop', 'unlist']), MERGE_ROWS = 10, MERGE_MOST = 60;
 const lists = (body: Record<string, unknown>) => Object.values(body).every(Array.isArray);
 const weight = (body: Record<string, unknown>) => Object.values(body).reduce<number>((sum, list) => sum + (Array.isArray(list) ? list as {seasons?: {episodes?: unknown[]}[]}[] : []).reduce((all, entry) =>
   all + (Array.isArray(entry?.seasons) ? Math.max(1, entry.seasons.reduce((count, season) => count + (Array.isArray(season?.episodes) ? season.episodes.length : 1), 0)) : 1), 0), 0);
@@ -680,10 +688,16 @@ export async function flush(env: Env, only?: {hub: string; person: string}, most
    no parts played (front.ts), so for it the time between the two is what was played. A tick with nothing played (parts
    "marked", from the library) is not a sitting of this kind. */
 export function brief(sitting: {parts?: string | null; started: number; updated: number}, duration: number) {
+  const played = playedOf(sitting);
+  return played !== null && played < (duration > 0 ? Math.min(120, duration / 2) : 120);
+}
+/* How long a sitting played, in seconds: its parts played, or for an app that says only start and stop the time between the two.
+   null for one with nothing noted but a tick (brief, above; front.ts, note, for the see-now list). */
+export function playedOf(sitting: {parts?: string | null; started: number; updated: number}): number | null {
   const held = (sitting.parts ?? '').split(' ').filter(part => part && part !== 'marked');
-  if (!held.length) return false;
-  const spans = held.map(part => part.split('-').map(Number)).filter(([a, b]) => b > a), least = duration > 0 ? Math.min(120, duration / 2) : 120;
-  return (spans.length ? spans.reduce((sum, [a, b]) => sum + b - a, 0) : sitting.updated - sitting.started) < least;
+  if (!held.length) return null;
+  const spans = held.map(part => part.split('-').map(Number)).filter(([a, b]) => b > a);
+  return spans.length ? spans.reduce((sum, [a, b]) => sum + b - a, 0) : sitting.updated - sitting.started;
 }
 /* The cron's last step: when the hub's wait for Trakt (traktPause) ends within the next few minutes (OUT) and a start, pause or
    stop waits for it, what waits is sent a second after it ends, in this run, not five minutes on in the next. A scheduled run may

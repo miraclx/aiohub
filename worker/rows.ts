@@ -11,7 +11,7 @@
    their MDBList's when they keep a key of their own, and what they finished or ticked here, newest first, each title once.
    Recently Watched is that list. For you and Recommended start from it; Up Next and New for you follow its shows. (What they leave
    out goes further back than a list newest first needs to: seen.ts.)
-   The Watchlist is one row too: Trakt's, MDBList's, or both as one list. Recommended is worked out ahead from what they watched
+   The Watchlist is one row too: Trakt's, MDBList's, or both as one list, led by their see-now list if they chose one. Recommended is worked out ahead from what they watched
    (recs.ts), with Trakt's own recommendations mixed in when Trakt is connected. A list someone else in the hub shared is read
    with the sharer's Trakt, not the reader's (shared.ts). Up Next and New for you are Trakt's when it is connected, with the shows only their MDBList or
    their watching here knows of added after (ahead.ts); without Trakt they come from the same list, looked up ahead (ahead.ts). */
@@ -241,8 +241,11 @@ async function fetchPage(env: Env, hub: string, person: string, row: Served, pag
   const got = PAGES[row.kind] ? part?.items : await read<Answer>(env, hub, person, ask);
   // One of their lists Trakt says is not there (deleted, or a liked list made private) is an empty list. If they shared it, it is
   // shared no more, and the hub's setups are brought in step so it leaves everyone's Home (shared.ts).
+  // Their see-now list gone from their Trakt: they have none (seenow.ts), and their page says so.
   if (!Array.isArray(got) && row.list && heard.status === 404) {
     if ((await unshare(env, hub, person, row.list).run()).meta.changes) await env.DB.batch(marks(env, 'unshared', {hub}));
+    const own = /^trakt-mine\.(\d+)$/.exec(row.list);
+    if (own) await env.DB.prepare("DELETE FROM rows_cache WHERE hub = ? AND person = ? AND kind = ? AND json_valid(items) AND json_extract(items, '$.list') = ?").bind(hub, person, SEE_NOW, Number(own[1])).run();
     return {items: [], end: true};
   }
   if (!Array.isArray(got)) return null;
@@ -456,8 +459,12 @@ export function interestOf(watched: Item[], downloads: Download[]): Interest[] {
 /* Shows with an episode still to watch, as Trakt has them (Up Next), when their Trakt is connected to the hub: Trakt's alone,
    never what the hub adds or works out itself (For you's Pick back up asks TMDB about those shows itself). */
 export const upNextOf = async (env: Env, hub: string, person: string) => await linkOf(env, hub, person) ? itemsOf(env, hub, person, SERVED['up-next'], 50) : [];
-/* What is on their watchlist, read again where what was kept is older than its time (recs.ts leaves these out). */
-export const listedOf = (env: Env, hub: string, person: string) => fill(env, hub, person, SERVED.watchlist, 100);
+/* What is on their watchlist, read again where what was kept is older than its time (recs.ts leaves these out). Their watchlist
+   alone: the see-now list leads the row (fill) and is no part of it. */
+export async function listedOf(env: Env, hub: string, person: string): Promise<Item[]> {
+  const {mine, theirs} = await watchlists(env, hub, person, await linkOf(env, hub, person), 100);
+  return both(mine, theirs);
+}
 /* The titles only their MDBList watchlist has (all of it, without Trakt): what New for you adds to Trakt's own (ahead.ts). */
 export async function listedApart(env: Env, hub: string, person: string): Promise<Item[]> {
   const {mine, theirs} = await watchlists(env, hub, person, await linkOf(env, hub, person), 100), held = new Set(mine.flatMap(keysOf));
@@ -477,6 +484,21 @@ export async function traktWatchlist(env: Env, hub: string, person: string): Pro
 }
 /* The kept Watchlist goes, so it is read again the next time it is asked for (a heart in an app just changed it). */
 export const forgetWatchlist = (env: Env, hub: string, person: string) => env.DB.prepare("DELETE FROM rows_cache WHERE hub = ? AND person = ? AND (kind = 'watchlist' OR kind LIKE 'watchlist.%')").bind(hub, person);
+
+/* ---------- the see-now list (learned:D-RW-3) ---------- */
+/* One of their own Trakt lists, chosen on their own page (seenow.ts), whose titles lead their Watchlist row (fill, below), kept by
+   hub and person as `seenow`: {list: its Trakt id, name, count: its titles as Trakt counted them when chosen}. It goes with their
+   Trakt (trakt.ts, forgetTrakt: it is none of the kinds kept), and when Trakt says the list is not there (fetchPage). Its titles
+   are read as that list as a row of theirs is (listServed): the same kept pages (`list_mine_<id>`), the same fifteen minutes, a
+   page read again behind while the kept one answers, a further page only once the row reaches it. So it costs what that list on
+   their Home as a row of its own would: one call to Trakt a quarter of an hour at most, and only while their Watchlist is opened. */
+export const SEE_NOW = 'seenow';
+export interface SeeNow {list: number; name: string; count: number}
+export function seeNowIn(text: string | null | undefined): SeeNow | null {
+  try {const got = JSON.parse(text ?? '') as SeeNow | null; return got && Number.isInteger(got.list) && got.list > 0 ? got : null;} catch {return null;}
+}
+/* The list as the row reads it, and the kinds its kept pages go by. */
+export const seeNowRow = (list: number) => listServed('mine', String(list));
 
 /* ---------- one Watchlist from two ---------- */
 /* Trakt's and MDBList's as one list, newest added first, a title on both once. Trakt is the one that knows when a title was
@@ -515,7 +537,9 @@ export const keysOf = (item: Item) => [item.id, ...(item.tmdb ? [`${item.type}:$
    Trakt has it watched (their plays since the earliest day read, the latest hundred, and up to PLAYS hundreds when more than one
    calendar is read). What left is remembered (`gone`) for as long as a
    calendar could bring it back. Shows they dropped or hid from their progress on Trakt never come (read once a day). */
-const NEW = 'new', HIDDEN = 'hidden', NEW_MOST = 50, WINDOW = 33, BACK = 3, PLAYS = 3, STARTED = 120, DAY = 86400, HIDDEN_PAGES = 4;
+const NEW = 'new', HIDDEN = 'hidden', NEW_MOST = 50, WINDOW = 33, BACK = 3, PLAYS = 3, DAY = 86400, HIDDEN_PAGES = 4;
+/* Started: this many seconds played here (the parts played), or ticked. Also a sitting's, for the see-now list (front.ts, note). */
+export const STARTED = 120;
 export interface Fresh extends Item {at: number; season?: number; episode?: number}
 interface Kept {list: Fresh[]; gone: Record<string, number>; full?: number}
 interface Aired {first_aired?: string; released?: string; episode?: {season?: number; number?: number}; show?: Media; movie?: Media}
@@ -766,9 +790,14 @@ async function fill(env: Env, hub: string, person: string, row: Served, want: nu
     return watched.since ? watched.items.filter(item => item.at >= watched.since) : watched.items;
   }
   // Their MDBList watchlist alone (an address from before), or the Watchlist: Trakt's, MDBList's, or both as one.
-  const {mine, theirs} = await watchlists(env, hub, person, row.kind === 'mdb_watchlist' ? null : link, want, told, opened);
-  return mine.length && theirs.length ? merged(mine, theirs) : mine.length ? mine : theirs;
+  const {mine, theirs} = await watchlists(env, hub, person, row.kind === 'mdb_watchlist' ? null : link, want, told, opened), watchlist = both(mine, theirs);
+  // Led by their see-now list, with Trakt connected (SeeNow, above): its titles first, in its own order, then the watchlist less them.
+  if (row.kind !== 'watchlist' || !link) return watchlist;
+  const chosen = seeNowIn((await env.DB.prepare('SELECT items FROM rows_cache WHERE hub = ? AND person = ? AND kind = ?').bind(hub, person, SEE_NOW).first<{items: string}>())?.items);
+  const first = chosen ? await itemsOf(env, hub, person, seeNowRow(chosen.list), want, '', told, undefined, opened) : [], held = new Set(first.flatMap(keysOf));
+  return first.length ? [...first, ...watchlist.filter(item => !keysOf(item).some(key => held.has(key)))] : watchlist;
 }
+const both = (mine: Item[], theirs: Item[]) => mine.length && theirs.length ? merged(mine, theirs) : mine.length ? mine : theirs;
 /* The two watchlists, each as far as its first `want` titles: Trakt's when it is connected, MDBList's with their own key. */
 async function watchlists(env: Env, hub: string, person: string, link: unknown, want: number, told?: Told, opened?: Opened): Promise<{mine: Item[]; theirs: Item[]}> {
   const key = (await getSecret<{key?: string}>(env, hub, person, 'mdblist'))?.key ?? '';
