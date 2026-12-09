@@ -1950,8 +1950,8 @@ await owner.setViewportSize({width: 390, height: 844});
 // is called.)
 {
   const item = owner.locator('.server-field', {hasText: 'Call this address when Home changes'}), noticeJob = owner.locator('.jobs li', {hasText: 'Telling apps to refresh'}), field = owner.getByLabel('Address to call when Home changes'), save = item.getByRole('button', {name: 'Save'});
-  // Background work, on Status, says how its calls go; never the address. (Checked there, then back to General.)
-  const jobSays = async text => {await owner.goto(BASE + '/#/hub/status'); await noticeJob.getByText(text, {exact: true}).waitFor(); assert.ok(!(await owner.locator('section.background').textContent()).includes('browser-token'), 'Background work never names it'); await owner.goto(BASE + '/#/hub/general');};
+  // Background work, on Status, says how its calls go; never the address. (The same page as the Refresh address now: nothing to go back to.)
+  const jobSays = async text => {await owner.goto(BASE + '/#/hub/status'); await noticeJob.getByText(text, {exact: true}).waitFor(); assert.ok(!(await owner.locator('section.background').textContent()).includes('browser-token'), 'Background work never names it');};
   await owner.goto(BASE + '/#/hub/status'); await noticeJob.getByText('Not set', {exact: true}).waitFor();
   // (How often it runs is said once asked.)
   const often = owner.getByRole('button', {name: 'How often each runs'}); if (await often.count()) await often.click();
