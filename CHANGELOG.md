@@ -21,6 +21,8 @@ Newest first. Dates are the commit dates on `main`.
   7 MB; with versions in it (13 MB), from 99 ms and 145 MB to 23 ms and 25 MB. The answers are the same to the byte. One change in
   what is kept: a page with versions is read to take them out only up to 3.6 MB as it came (twice a copy's most); a longer one is not
   kept even where what would be left fits.
+- When the hub itself fails a request from an app, the app is told "Something went wrong here. Try again in a moment.", not "The
+  server behind this hub did not answer", which blamed a server that had answered.
 
 ## 2026-12-08
 

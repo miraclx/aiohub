@@ -20,8 +20,10 @@ export default {
     pick(env, request, found ? 'other' : 'site');
     try {
       if (found) {
+        // (Said of nobody, as it may be the hub's own failing, as on 7 Dec 2026, not its server's: only that trying again is worth it.
+        // learned:L-CF-03)
         try {return await front(request, env, ctx, url, found[1], found[2] ?? '/');}
-        catch (error) {console.error('front', plain(error)); return new Response(JSON.stringify({Message: 'The server behind this hub did not answer'}), {status: 502, headers: {'content-type': 'application/json', 'access-control-allow-origin': '*'}});}
+        catch (error) {console.error('front', plain(error)); return new Response(JSON.stringify({Message: 'Something went wrong here. Try again in a moment.'}), {status: 502, headers: {'content-type': 'application/json', 'access-control-allow-origin': '*'}});}
       }
       // The gate's clip (front.ts, gateFor) from here, not as a plain file: the file server answers a request for part of a file
       // with the whole of it, and iPhone players want the part they asked for. 46 KB, so a few requests a play at most.
