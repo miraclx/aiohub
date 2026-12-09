@@ -620,7 +620,7 @@ assert.deepEqual(await owner.locator('.rows .row[data-place] .mark.picked').allT
   await says({now: null, going: [{key: 'new:each', kind: 'new', name: 'New to stream', each: true, parts: {T: 15}, posters: []}]}); await row.getByText('New to stream · Where each person watches').waitFor();
   await says({now: null, going: []}); await row.getByText('Each person’s best pick of the day, from what they watch and what’s going on in film').waitFor(); assert.equal(await row.locator('.posters').count(), 0); await shot(owner, 'now-3-hub-nothing');
   await says({now: null, going: [], barred: true}); await row.getByText('Nothing that’s going on is known to fit this content limit').waitFor(); await shot(owner, 'now-4-barred'); await says();}
-assert.equal(await owner.getByText('Not on Home').count(), 0); assert.equal(await owner.locator('.off').count(), 0, 'nothing of it on the page for someone who adds rows');
+assert.equal(await owner.getByText('Not on Home').count(), 0); assert.equal(await owner.locator('.off-rows').count(), 0, 'nothing of it on the page for someone who adds rows');
 await owner.getByRole('button', {name: '+ Add row'}).click(); const offSheet = owner.getByRole('dialog', {name: 'Add a row'}); await offSheet.locator('.switched-off li').first().waitFor();
 assert.equal(await offSheet.locator('.sheet-sub').first().textContent(), 'Switched off'); {const y = async locator => (await locator.boundingBox()).y; assert.ok(await y(offSheet.getByRole('button', {name: /^Another picked row/})) < await y(offSheet.locator('.sheet-sub').first()), 'a picked row on top, above what is switched off');} assert.deepEqual(await offSheet.locator('.switched-off strong').allTextContents(), ['Up Next', 'New for you', 'Popular Movies', 'Popular Shows']);
 await offSheet.locator('.switched-off li', {hasText: 'New for you'}).getByText('Fills for each person from Trakt, or from what they watch here and their watchlist').waitFor();
@@ -2096,8 +2096,8 @@ const before = await adaV(); await places.first().getByRole('button', {name: /^(
 // moment is no change at all, with nothing to save.)
 for (let i = 0; i < 40 && (await adaV()) <= before; i++) await guest.waitForTimeout(150); assert.ok((await adaV()) > before, 'the removal is saved');
 // (Off Home it is listed by what it holds today, or as a picked row; its line says it is a picked row.)
-const asleep = guest.locator('.off .switched-off li', {has: guest.locator('small', {hasText: /^Picked for you · /})}), holding = await asleep.locator('strong').textContent(); assert.ok(holding);
-assert.equal(await guest.locator('.off h3').textContent(), 'Switched off'); await guest.locator('.off').scrollIntoViewIfNeeded(); await shot(guest, 'home-9-switched-off-page');
+const asleep = guest.locator('.off-rows .switched-off li', {has: guest.locator('small', {hasText: /^Picked for you · /})}), holding = await asleep.locator('strong').textContent(); assert.ok(holding);
+assert.equal(await guest.locator('.off-rows h3').textContent(), 'Switched off'); await guest.locator('.off-rows').scrollIntoViewIfNeeded(); await shot(guest, 'home-9-switched-off-page');
 await asleep.getByRole('button').click(); await toast(guest).filter({hasText: `“${holding}” is on Home`}).waitFor();
 assert.equal(await places.count(), 5); await guest.unroute('**/api/state');
 // Saved with all five on. Her saves moved her version on, so the manager's page reads it again before the next change.
@@ -2672,7 +2672,7 @@ await nobody.getByText('It signs in as Ada Two in a few seconds.', {exact: true}
   await sample.getByText(/ · (picks again|kept)/).first().waitFor(); assert.equal(await sample.locator('.preview-bar a').count(), 0, await sample.locator('.preview-bar').innerHTML());
   await rowSwitch('Trending Movies').click(); await said('Trending Movies'); const offNow = async name => {await sample.getByRole('button', {name: '+ Add row'}).click(); await sample.locator('.switched-off li', {hasText: name}).waitFor(); await sample.getByRole('dialog').getByRole('button', {name: 'Close'}).click();};
   // Ben may not add rows: what is off is on his own page.
-  await sample.locator('.off .switched-off li', {hasText: 'Trending Movies'}).waitFor(); assert.equal(await sample.getByRole('button', {name: '+ Add row'}).count(), 0); await sample.waitForTimeout(700);
+  await sample.locator('.off-rows .switched-off li', {hasText: 'Trending Movies'}).waitFor(); assert.equal(await sample.getByRole('button', {name: '+ Add row'}).count(), 0); await sample.waitForTimeout(700);
   await sample.goto(`${BASE}/?sample#/me/activity`); await sample.getByText('Paper Kites').first().waitFor(); assert.equal(await sample.getByText('Harbor Lights').count(), 1, 'only their own watching'); assert.equal(await sample.getByRole('heading', {name: 'This week', exact: true}).count(), 1); assert.equal(await sample.locator('.feed.week li').count(), 1, 'their own week alone');
   // Connecting Trakt goes through the real page's steps, with Trakt itself pretended: connected, then asked about sync.
   await sample.goto(`${BASE}/?sample#/me/accounts`); await sample.locator('li', {has: sample.getByRole('heading', {name: 'Trakt Free'})}).getByRole('button', {name: 'Connect'}).click(); await said('Trakt connected as ben_watches');
