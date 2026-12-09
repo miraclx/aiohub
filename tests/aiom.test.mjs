@@ -9355,7 +9355,10 @@ test('Home per request: a read the server in use fails (hanging up, a 5xx, a 404
   await adaAsks('/System/Info'); for (let n = 0; n < 40 && !counted().length; n++) await pause(100);
   assert.deepEqual(counted(), [{calls: 2, failed: 2}]); await idle();
   const marks = sql(`SELECT mark FROM server_people WHERE server = 'aiometadata' AND minute = ${minute}`); assert.equal(marks.length, 1);
-  for (const name of [...sql('SELECT id, name FROM people').flatMap(row => [row.id, row.name])]) assert.ok(!marks[0].mark.includes(name.toLowerCase()), name);
+  // A keyed mark: 16 hex digits (servers.ts, mark), so it holds no name or id. (A name of hex letters alone, "ada" or "dee", can turn up
+  // in one by chance, a run in a few hundred: only names and ids it could not hold by chance are looked for in it.)
+  assert.match(marks[0].mark, /^[0-9a-f]{16}$/);
+  for (const name of [...sql('SELECT id, name FROM people').flatMap(row => [row.id, row.name])].filter(name => !/^[0-9a-f]+$/i.test(name))) assert.ok(!marks[0].mark.includes(name.toLowerCase()), name);
   sql(`DELETE FROM server_minutes WHERE minute = ${minute}; DELETE FROM server_people WHERE minute = ${minute}`); await noCopies();
   // Never logged: no sign-in, token, setup or app password of either.
   const log = readFileSync(process.env.AIOHUB_LOG, 'utf8').slice(logFrom);
