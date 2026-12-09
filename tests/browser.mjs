@@ -1703,7 +1703,7 @@ await owner.goto(BASE + '/#/hub/status'); await owner.getByRole('heading', {name
 // rows: the grip is the one way to reorder (a pointer, a finger, or the keyboard), and a row opens on a tap, with Remove at its foot. A new
 // top is, for Home, asked first; for Streams done at once. Added from the tracker's public list for that side, or by address. No Check now:
 // what the hub's own checks found is on each row. Notifications and the refresh address are cards of their own beneath.
-// (The refresh address's card, on General, opened to its fields: Set up, or Change once there is one.)
+// (The refresh address's card, on Status, opened to its fields: Set up, or Change once there is one.)
 const openServer = async page => {const card = page.locator('section.refresh'); await card.locator('.status-line').waitFor(); const open = card.getByRole('button', {name: /^(Set up|Change)$/}); if (await open.count()) await open.click(); await card.locator('.server-field').first().scrollIntoViewIfNeeded();};
 const serverRows = (page, side) => page.locator(`.server-list.${side} .server-order > li`), statusOf = (page, side, n) => serverRows(page, side).nth(n).locator('.status-line').innerText();
 const opened = async (page, side, n) => {await serverRows(page, side).nth(n).getByRole('button', {name: /^About /}).click(); const sheet = page.locator('dialog.sheet[open]'); await sheet.locator('.server-facts').waitFor(); return sheet;};
@@ -1714,7 +1714,7 @@ const opened = async (page, side, n) => {await serverRows(page, side).nth(n).get
   await rows('home').first().locator('strong').getByText('127.0.0.1', {exact: true}).waitFor(); await rows('streams').first().locator('strong').getByText('127.0.0.1', {exact: true}).waitFor();
   sqlLocal('DELETE FROM server_trouble'); await owner.reload(); await rows('streams').first().waitFor();
   assert.deepEqual([await state('home'), await state('streams')], ['In use · Working', 'In use · Working']); assert.equal(await card.locator('input').count(), 0, 'no field until one is added');
-  assert.equal(await rows('home').first().getAttribute('class'), 'first'); assert.equal(await owner.locator('section.refresh').count(), 0, 'the refresh address is under General');
+  assert.equal(await rows('home').first().getAttribute('class'), 'first'); assert.equal(await owner.locator('section.refresh').count(), 1, 'the refresh address is on Status, last');
   let text = await card.textContent(); assert.ok(text.includes('Your hub stands on two outside services, each with a list.') && text.includes('Your keys are kept on 127.0.0.1.') && !/—|cloudflare|IN USE/.test(text), text);
   await snap('real-16d-servers-card');
   // Trouble going on now: since when and how much of it, on the row and on top of People. It is the server's, nobody's here.
@@ -1997,7 +1997,7 @@ const opened = async (page, side, n) => {await serverRows(page, side).nth(n).get
   await owner.goto(BASE + '/#/hub/status'); await owner.locator('.servers li').first().waitFor();
 }
 await owner.setViewportSize({width: 390, height: 844});
-// The address to call when Home changes (Hub, General): a plain field holding the saved address, for the manager, changed in place
+// The address to call when Home changes (Hub, Status): a plain field holding the saved address, for the manager, changed in place
 // like a name: Save shows only while the text differs from what is kept. Refused unless it is https. Emptied and saved, it is
 // removed, after asking. Background work says how the last call went, never the address. (.example names exist nowhere; nothing
 // is called.)
@@ -2697,7 +2697,7 @@ await nobody.getByText('It signs in as Ada Two in a few seconds.', {exact: true}
   await at('/group/friends/activity'); await sample.locator('.plays li', {hasText: 'Signed in'}).filter({hasText: 'Dev and Eve'}).waitFor(); assert.equal(await sample.getByText(/and 3 others/).count(), 0);
   // A group of two still says whose each line is.
   assert.ok(await sample.locator('.plays .whose-badge').count() > 0 && await sample.locator('.plays .whose').count() > 0);
-  // (c) Hub, Status has the sections the real page has, in the same order; General holds the refresh address and Advanced.
+  // (c) Hub, Status has the sections the real page has, in the same order, the Refresh address among them; General holds Advanced.
   await at('/hub/status'); await sample.getByRole('heading', {name: 'Background work'}).waitFor(); assert.deepEqual(await generalHeads(sample), realGeneral); await snap('hub-health');
   await openWork(sample); await sample.locator('.job', {hasText: 'Picked rows'}).getByText(/5 of 5 picked today/).waitFor(); await at('/hub/status'); await openServer(sample, 'Refresh address'); assert.equal(await sample.getByLabel('Address to call when Home changes').inputValue(), 'https://example.com/hooks/home-changed');
   const doors = sample.locator('section', {has: sample.getByRole('heading', {name: 'Advanced'})}); await doors.getByRole('button', {name: 'Show'}).click(); await doors.getByLabel('Your password').fill('anything'); await doors.getByRole('button', {name: 'Show'}).click(); await doors.getByRole('heading', {name: 'People'}).waitFor();
