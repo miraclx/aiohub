@@ -26,8 +26,9 @@
    each other listed server has stood by (`standing`) and those whose setups were left behind after a week (`cleared`), a server taken off
    the list while its setups go (`leaving`, by side and address: how many there were), and what was said when (`told`, `sent`). Each listed
    server's own checks are the site's (tiers.ts), not the hub's.
-   Notifications (notify, below): one address the manager pastes (the vault, the hub's own, NOTIFY: an ntfy topic is a capability), off until
-   then. ntfy, a Discord webhook and a Slack webhook are sent their own shape; anything else gets the line as plain text. Two kinds: It acted,
+   Notifications (send, below): to the manager's devices (Web Push, push.ts: each device they turned notifications on at), and to one address
+   they may paste besides (the vault, the hub's own, NOTIFY: an ntfy topic is a capability). ntfy, a Discord webhook and a Slack webhook are
+   sent their own shape; anything else gets the line as plain text. Two kinds: It acted,
    It needs you. The same line is not sent again within QUIET, so a server failing on and off cannot send a burst. A line names servers and
    counts people; never who, never what they watch. The address is never logged; a failure is logged as its status's class. */
 import type {Env} from './util';
@@ -38,6 +39,8 @@ import {changed as homeChanged} from './notice';
 import {USED, appsFail, checks, light, vaultQuery} from './check';
 import type {Checked} from './check';
 import {KEEP, failingOf, healthKey, healthQuery, healthWrite, healthsOf, nextOf, sunk} from './tiers';
+import {pushTo} from './push';
+import type {Note} from './push';
 import type {Healths, Side} from './tiers';
 
 export const FAILOVER = 'failover', NOTIFY = 'key:notify';
@@ -108,10 +111,19 @@ export function shaped(address: string, title: string, line: string): {headers: 
   return {headers: {'content-type': 'text/plain; charset=utf-8'}, body: line};
 }
 const TITLES = {acted: 'AIOHub: It acted', needs: 'AIOHub: It needs you', test: 'AIOHub: A test', code: 'AIOHub: Your code'};
-/* One line sent to the hub's address: 'ok', the status's class ('4xx'), 'none' (no answer), or 'off' (no address). Never throws, and says
-   nothing of the address. (NOTIFY_VIA: only the local test run sets it, and only there is it read: the request goes to that stand-in, as
-   <NOTIFY_VIA>/<host><path>.) */
-export async function send(env: Env, hub: string, kind: keyof typeof TITLES, line: string): Promise<string> {
+/* On a device (push.ts) each kind is titled as it is elsewhere, without the site's name (the device shows whose it is), opens Hub, Status
+   (Needs a look is on top there), and waits a day for a device that is off; It needs you wakes one sooner. */
+const PUSHED: Record<'acted' | 'needs', Omit<Note, 'body'>> = {acted: {title: 'It acted', open: '#/hub/status', ttl: 86400, urgency: 'normal'}, needs: {title: 'It needs you', open: '#/hub/status', ttl: 86400, urgency: 'high'}};
+/* One line sent to the manager: to each of their devices with notifications on (push.ts), and to the hub's address if they set one. What
+   the address answered ('ok', the status's class: '4xx', or 'none': no answer); with no address, 'push' when a device was sent it; 'off'
+   with neither. Never throws, and says nothing of the address or the devices. (NOTIFY_VIA: only the local test run sets it, and only there
+   is it read: the request goes to that stand-in, as <NOTIFY_VIA>/<host><path>.) */
+export async function send(env: Env, hub: string, kind: 'acted' | 'needs', line: string): Promise<string> {
+  const [address, devices] = await Promise.all([getSecret<string>(env, hub, HUB_OWNER, NOTIFY).catch(() => null), pushTo(env, hub, HUB_OWNER, {...PUSHED[kind], body: line})]);
+  return address ? sendTo(env, address, kind, line) : devices.length ? 'push' : 'off';
+}
+/* The hub's address alone (Send a test, beside it on the card): as above. */
+export async function sendAddress(env: Env, hub: string, kind: keyof typeof TITLES, line: string): Promise<string> {
   const address = await getSecret<string>(env, hub, HUB_OWNER, NOTIFY).catch(() => null);
   return address ? sendTo(env, address, kind, line) : 'off';
 }
@@ -126,7 +138,7 @@ export async function sendTo(env: Env, address: string, kind: keyof typeof TITLE
     return result;
   } catch {console.error('notify', 'none'); return 'none';}
 }
-/* A line said once: not again within QUIET under the same key. What was sent, and when, kept. With no address, nothing is noted. */
+/* A line said once: not again within QUIET under the same key. What was sent, and when, kept. With nowhere to send it, nothing is noted. */
 async function tell(env: Env, hub: string, kept: Kept, at: number, kind: 'acted' | 'needs', key: string, line: string) {
   const told = kept.told ?? {};
   for (const [name, when] of Object.entries(told)) if (at - when >= QUIET) delete told[name];
