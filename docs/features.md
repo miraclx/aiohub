@@ -299,13 +299,15 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](conf
   #/hub/health still opens it). Status is how it all stands, top to bottom: Needs a look (the hub, people and servers in one card, only
   when there is something), Today (with the daily budget), the Servers lists, Background work, Notifications and the Refresh address.
   General is the hub's own settings: its name, backups and Advanced.
-- **Quiet when fine, open when not.** Each part of Status says how it stands in one line while all is well, with the rest one tap away
-  (a button that says whether it is open), and opens by itself when something isn't. Nothing remembers a tap: each load starts from how
-  things stand. Today: the headline and only those near their limit (80%) or past it, then "Show everyone, apps and the budget"; open while the hub
-  is near its budget or past it. Background work: "All 20 jobs on time · last ran at 12:04" and "Show jobs"; open while a job needs a
-  look ("2 jobs need a look · last ran at 12:04"), each such job with an amber dot, or while it is falling behind. Notifications: "On ·
-  ntfy.sh · Sent 8 Dec at 12:04" and Change, while the last line went through. Refresh address: "On · host · Last called 12:01" and
-  Change, while the last call went through. Servers and Needs a look are already that short.
+- **Quiet when fine, folded with what needs a look.** Each part of Status says how it stands in one line while all is well, with the
+  rest one tap away (a button that says whether it is open). When something isn't, it stays folded and shows only that, with its own
+  actions. Nothing remembers a tap: each load starts from how things stand. Today: the headline and only those near their limit (80%)
+  or past it, then "Show everyone, apps and the budget"; open while the hub is near its budget or past it. Background work: "All 20
+  jobs on time · last ran at 12:04" and "Show jobs"; while a job needs a look ("2 jobs need a look · last ran at 12:04"), those jobs
+  alone under the line, each with an amber dot, and the warning when it is falling behind; Show jobs shows them all. Notifications:
+  "On · ntfy.sh · Sent 8 Dec at 12:04" and Change, while the last line went through; otherwise the line that didn't go through (with
+  Send a test for the address) and Change. Refresh address: "On · host · Last called 12:01" and Change, while the last call went
+  through; otherwise how it went, with Call it now and Change. Servers and Needs a look are already that short.
 - **Servers card**, under Hub, Status: "Your hub stands on two outside services, each with a list." A list for each side, Home and
   posters (AIOMetadata) and Streams (AIOStreams), the same shape, and the place is the role: the top one is live; the first server under
   it that is not failing is the next in line, the only one kept ready ("Next in line · Getting ready: 7 of 12", "Next in line · Ready");
@@ -328,7 +330,7 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](conf
   went and when: "On · host · Last called 6:06 PM"; "Called at 10:54 AM. The refresher says something needs a look on its own page."
   (amber: it took the call, with trouble of its own); "Tried at 10:54 AM and it didn't go through."; or, when the refresher answered
   404, "The refresher didn't recognise this address. Use its ping address (it ends in /ping/…).", with Change as the one action. Then
-  the page people can open, and Call it now, Change and Turn off (while the last call went through, only Change, which opens it). The hub calls it at once after each Home change, and Call it now
+  Call it now and Change (while the last call went through, only Change); Change opens it, with Turn off and the page people can open. The hub calls it at once after each Home change, and Call it now
   always calls and says how it went ("Called. The refresher will reload apps within a minute."): the refresher makes one run a minute
   however many calls come, so nothing needs spacing out.
 - **Another server, safely.** The hub tries a new AIOMetadata server first and refuses one that can't take setups. Each setup is
@@ -395,9 +397,9 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](conf
   back. Nothing is kept, and nothing but the code is sent, until then; wrong codes are limited like passwords. "Also sent to ntfy.sh",
   with Send a test, Change and Turn off, once it is on. Quiet when fine (learned:D-ST-1): on at a device or the address, and the last
   one sent went through everywhere, the card is one line ("On · 2 devices and ntfy.sh · Sent 8 Dec at 12:04") with Change, which opens
-  it; it opens by itself when a device's last one didn't go through ("The last notification didn’t reach one of your devices. On that
-  device, open the hub and turn notifications off and on again."), when the address's didn't or it has sent nothing yet, and when
-  nothing is set up.
+  it. When a device's last one didn't go through it shows that line instead ("The last notification didn’t reach one of your devices.
+  On that device, open the hub and turn notifications off and on again."), and when the address's didn't or it has sent nothing yet,
+  the address's line with Send a test; Change beside, the rest behind it. Nothing set up, it shows how to set it up.
   **Members** turn them on under You (offered once after joining too: "Turn on notifications on this device?", with Not now), and get
   their own (learned:D-NT-2), each with a switch on each device: "You’ve used 80% of today’s limit." (from 80%), "You’ve reached today’s
   limit. Plays start again in about 6 hours." (how long, never a clock time), "Trakt needs you to sign in again.", and "Strand stopped
@@ -443,7 +445,7 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](conf
   jobs every job the hub runs by itself in three groups, each with when it last ran, when it runs next and how far it is ("4 of 11
   Homes"). It names a ready-made list gone or nearly empty. A job needs a look when its last call to the refresh address didn't go
   through, when Trakt's waits today come to more than three hours, or when a ready-made list is gone or nearly empty: the line counts
-  them ("1 job needs a look") and the jobs show by themselves. A shorter wait Trakt asks for, which comes several times on a usual day,
+  them ("1 job needs a look") and shows those jobs under it, the rest still behind Show jobs. A shorter wait Trakt asks for, which comes several times on a usual day,
   is said on the Trakt group's line ("Trakt asked us to wait until 2:40 PM.") and leaves the jobs folded.
   Above the jobs, what yesterday meant ("Background work kept up yesterday, with room to spare.", "only just kept up", or "fell behind
   yesterday: syncs and rows came later.", the runs that had work on hover); in its place, when it is falling behind: "The background work is falling behind: it had work in 8 of every 10 runs for 3 days.
