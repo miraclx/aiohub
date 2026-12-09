@@ -3,7 +3,7 @@
    actor, a director, their genres, something different) and from what is going on (moments.ts: a big release, someone remembered or in
    the news; the season, what is new to stream, the Top 10s). Each candidate is scored (data.ts, scoreOf): the kind's place in the
    manager's order as a weight, how much it is about them, how timely it is, how good the row is, and fresh first; only those over the
-   bar are used, the best highest, never two of a kind next to each other while anything else is left. A place with nothing good enough
+   bar are used, each place the best left (three of a kind at most). A place with nothing good enough
    holds nothing, so it is on no Home in the apps; a quiet day still has one row (data.ts, FLOOR). Every pick keeps its parts and what
    it came from (`why`), which the site words as its reason.
    Once a day per person (a cron step after HOUR UTC, one person a run), and again within minutes of a change to their places, kinds of
@@ -32,7 +32,7 @@
    TMDB is asked with the hub's own key, and its answers are kept per hub, each as long as it is good (answers: source.ts, and SHAPES
    below): they are not personal.
    Workers Free allows about fifty outside calls and database queries per run, so a person's picking makes at most CALLS of them. */
-import {ABOUT_THEM, FOR_YOU_KINDS, PICKS_VERSION, PICK_MARGIN, PICK_ORDER, PICK_RUN, POPULAR, REASON, TIMELY, arrange, clears, directorRow, isPlace, offOf, orderOf, recency, rowsOf, runAfter, runFrom, scoreOf, settingsOf} from '../src/data';
+import {ABOUT_THEM, FOR_YOU_KINDS, PICKS_VERSION, PICK_MARGIN, PICK_ORDER, PICK_RUN, PER_KIND, POPULAR, TIMELY, arrange, clears, directorRow, isPlace, offOf, orderOf, recency, rowsOf, runAfter, runFrom, scoreOf, settingsOf} from '../src/data';
 import type {ForYouDetail, Limit, Parts, Picking, Row, Settings, Shown, Why} from '../src/data';
 import type {Env} from './util';
 import {FAILED, RESTS as STEP_RESTS, TESTING, getSecret, now, oldestFirst, plain, stayed} from './util';
@@ -48,7 +48,7 @@ import {picked} from './kept';
 import {changed as homeChanged} from './notice';
 import {NODES, hourOf} from '../src/graph';
 import {refreshShelf} from './shelf';
-import {AFTER, MOMENTS, NEWS, moments, momentsOf} from './moments';
+import {MOMENTS, NEWS, moments, momentsOf} from './moments';
 import type {Moment} from './moments';
 import type {Synced} from './native';
 
@@ -302,8 +302,10 @@ const daysFrom = (day: string, to: string) => Math.round((Date.parse(`${to}T00:0
    about this person and timely (data.ts, ABOUT_THEM and TIMELY): a big release by their watchlist and what of its series they watched or
    downloaded, and by the days to its first day in cinemas in their country; with none listed for it, or no country known for them (a
    hub's or a group's Home: NOBODY), TMDB's own date for the film, which the reason says is the US's (or the country listed with it:
-   Why, `where`); on for them until AFTER days past that day, as the release is for the hub (moments.ts); someone remembered or in the
-   news by how many of their films the person watched or downloaded, and by the days since they died or were first in the news. */
+   Why, `where`); with nothing of theirs in it, timely NOT_THEIRS at most (data.ts, TIMELY.ahead); over for them once it is no longer
+   timely there (day 17 after that day), or once they have seen the new film itself, anywhere the hub counts as seen (seen.ts); someone
+   remembered or in the news by how many of their films the person watched or downloaded, and by the days since they died or were first
+   in the news. */
 async function goingFrom(ask: Ask, moments: Moment[], open: (item: Moment) => boolean, fit: (titles: Title[], type: 'movie') => Title[], mine: Signals, at: number): Promise<(Candidate & {shown: Title[]})[]> {
   const out: (Candidate & {shown: Title[]})[] = [], today = isoOf(at), theirs = (id: number) => mine.seen.has(`movie:${id}`) || mine.interest.some(item => item.type === 'movie' && item.tmdb === id);
   for (const item of moments) if (open(item)) {
@@ -312,15 +314,17 @@ async function goingFrom(ask: Ask, moments: Moment[], open: (item: Moment) => bo
     const why: Why = {...pick.why}, parts: Partial<Parts> = {};
     if (item.kind === 'ahead') {
       const film = Number(GOING.exec(pick.serve ?? '')?.[3]), hits = all.filter(part => mine.seen.has(`movie:${part.id}`)).map(part => part.t);
+      // Seen the new film already: nothing left to be ready for.
+      if (mine.seen.has(`movie:${film}`)) continue;
       const got = !hits.length ? mine.interest.find(had => had.type === 'movie' && (had.how === 'downloaded' || had.how === 'played') && all.some(part => part.id === had.tmdb)) : undefined;
       if (mine.listed.has(`movie:${film}`)) why.list = true;
       if (hits.length) why.had = hits; else if (got) {why.had = [got.name]; why.how = got.how as 'downloaded' | 'played';}
-      const here = mine.country ? days?.[mine.country.toLowerCase()] : undefined, own = why.seen ? isoOf(why.seen) : '', out = here ?? own;
-      // Over where they watch, though still on where it comes later.
-      if (out && daysFrom(today, out) < -AFTER) continue;
+      const here = mine.country ? days?.[mine.country.toLowerCase()] : undefined, own = why.seen ? isoOf(why.seen) : '', out = here ?? own, d = out ? daysFrom(today, out) : 0;
+      // Over where they watch once it is no longer timely there, though still on where it comes later.
+      if (out && d < 0 && !TIMELY.release(d)) continue;
       if (out) why.out = out;
       if (!here && own) {const where = days?.us === own ? 'us' : Object.keys(days ?? {}).sort().find(cc => days![cc] === own); if (where) why.where = where;}
-      parts.A = ABOUT_THEM.ahead(!!why.list, !!hits.length, !!got); parts.T = out ? TIMELY.release(daysFrom(today, out)) : 0;
+      parts.A = ABOUT_THEM.ahead(!!why.list, !!hits.length, !!got); parts.T = out ? TIMELY.ahead(d, parts.A) : 0;
     } else {
       const n = shown.filter(title => theirs(title.id)).length;
       if (n) why.n = n;
@@ -566,7 +570,7 @@ const ENOUGH = 4, LEFT = 21 * DAY;
 const OLD = 60 * DAY;
 // How many titles someone can leave out for good (the oldest goes first); how many of one kind a day's options hold for the site (the
 // best of each: the rest wait for another day); how many of the latest days' picks are remembered by key for placeAsked.
-const NEVER = 20, OPTIONS = 3, REMEMBER = 12;
+const NEVER = 20, REMEMBER = 12;
 // Films out to stream or buy at home (TMDB's release types: 4 digital, 5 physical), and how many titles on a watchlist are tried
 // for its one "Because X is on your watchlist" (the newest added first: one with too little to suggest gives way to the next).
 const HOME_RELEASE = '4|5', SAVED_TRIES = 2;
@@ -673,12 +677,15 @@ async function candidates(ask: Ask, their: Their, limit: Limit, off: string[], t
   for (const [n, item] of films.slice(0, 4).entries()) {
     const about = abouts[n];
     for (const genre of genresOf(about?.g)) genres.set(genre, (genres.get(genre) ?? 0) + 1);
-    // At most two series a day, the newest first: a third rarely gets a place, and the calls are worth more elsewhere. A: 20, and 15 more
-    // by how recent the film of it they watched is.
-    if (!open('series') || !about?.c || collections.has(about.c[0]) || collections.size >= 2) continue;
+    // The series of each of their four newest films is a candidate, and the score picks among them (learned:D-PK-4): no cap on how many
+    // a day. Their answers were read in the wave above; a run short of calls asks the newest first, which are the likeliest to score
+    // most (A by how recent). One with nothing left to show (only the film they saw is out yet) is no candidate at all, as an empty row
+    // is never shown. A: 20, and 15 more by how recent the film of it they watched is.
+    if (!open('series') || !about?.c || collections.has(about.c[0])) continue;
     collections.add(about.c[0]);
     const parts = (await series(ask, about.c[0]))?.parts.filter(part => part.d && part.d <= day) ?? [], rest = unseen(parts, 'movie', seen), left = fit(rest, 'movie');
-    if (left.length && rest.length < parts.length) out.push({pick: {kind: 'series', key: `series:${about.c[0]}`, name: `More from ${about.c[1].replace(/ Collection$/, '')}`, type: 'movie', serve: `foryou_series_${about.c[0]}`, why: {title: item.name, seen: item.at, more: left.length, ...how(item)}, seed: tagOf(item), parts: {A: tenth(ABOUT_THEM.series(recency(item.at, at)))}}, titles: left.length, quality: mean(left)});
+    if (!left.length || rest.length === parts.length) continue;
+    out.push({pick: {kind: 'series', key: `series:${about.c[0]}`, name: `More from ${about.c[1].replace(/ Collection$/, '')}`, type: 'movie', serve: `foryou_series_${about.c[0]}`, why: {title: item.name, seen: item.at, more: left.length, ...how(item)}, seed: tagOf(item), parts: {A: tenth(ABOUT_THEM.series(recency(item.at, at)))}}, titles: left.length, quality: mean(left)});
   }
   if (open('pickup')) {
     // Shows last watched more than three weeks ago (within the year) with an episode still to watch: Trakt says so (Up Next), or the
@@ -771,18 +778,19 @@ async function candidates(ask: Ask, their: Their, limit: Limit, off: string[], t
   return {found: out, none};
 }
 /* The picks for the places (data.ts, arrange): every candidate scored by the person's order of kinds (data.ts, scoreOf), with F,
-   fresh first, for one not timely: FRESH_LESS for each of the last FRESH_DAYS it was placed (`shown`, by key; learned:L-PK-02). `kept`:
-   picks staying where they are, by place. `pool`: every other option, best first, OPTIONS of a kind at most (a kept pick among them),
+   fresh first, for every pick: FRESH_LESS for each of the last FRESH_DAYS it was placed (`shown`, by key; learned:L-PK-02), which only
+   orders (the bar is before it: data.ts, clears). `kept`:
+   picks staying where they are, by place. `pool`: every other option, best first, PER_KIND of a kind at most (a kept pick among them),
    each with its parts, so the site can lay the day out again by another order and the Edit sheet offers them. `all`: every candidate,
    scored, for the day's log (pick_days). */
 export function choose(found: Candidate[], places: string[], shown: Map<string, number>, kept: Record<string, Pick> = {}, order?: string[]): {picks: Record<string, Pick>; pool: Pick[]; all: Pick[]} {
   const by = orderOf(order), count = new Map<string, number>(), held = new Set(Object.values(kept).map(pick => pick.key));
   for (const pick of Object.values(kept)) count.set(pick.kind, (count.get(pick.kind) ?? 0) + 1);
-  const all = found.map(item => {const pick = withQuality(item), F = (pick.parts?.T ?? 0) < REASON ? -FRESH_LESS * Math.min(FRESH_DAYS, shown.get(pick.key) ?? 0) : 0; return scoreOf({...pick, parts: {...pick.parts, F}}, by);}).sort((a, b) => b.score - a.score);
+  const all = found.map(item => {const pick = withQuality(item), F = -FRESH_LESS * Math.min(FRESH_DAYS, shown.get(pick.key) ?? 0); return scoreOf({...pick, parts: {...pick.parts, F: F || 0}}, by);}).sort((a, b) => b.score - a.score);
   const options = all.filter(pick => {
     if (held.has(pick.key)) return false;
     const n = count.get(pick.kind) ?? 0; count.set(pick.kind, n + 1);
-    return n < OPTIONS;
+    return n < PER_KIND;
   });
   const {picks, left} = arrange(options, places, kept);
   return {picks, pool: left, all};

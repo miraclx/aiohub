@@ -333,7 +333,7 @@ function noneOf(kind: string, code: string, words: Words) {
 }
 /* The kinds of pick, on the Home tab under the rows, in one list whose order is a weight (data.ts, weightOf): each day every kind offers
    its best, each is scored (higher in the list counts for more; a strong reason of their own still wins), and the best over the bar fill
-   the picked rows, best highest, never two of a kind next to each other (data.ts, arrange: the picker's own rule). Each line says what
+   the picked rows, each the best left, three of a kind at most (data.ts, arrange: the picker's own rule). Each line says what
    it would give now and which rows it is on, worked out here as the order or a switch changes, from what the hub already has (nothing is
    asked of it): on a person's page their day's picks and options (foryou.ts), each with how it scored; on the hub's or a group's, what is
    going on there (`going`, foryou.ts goingHere), and the kinds from what someone watches say they are each person's. Set for the hub or a
@@ -373,7 +373,7 @@ export function ForYouEditor({resolved: {values, from, kinds}, scope, set, reset
     <h3 className="sub kinds-head">Kinds of pick{orderHere ? <button type="button" className="from own" onClick={() => {reset('forYouOrder'); if (values.forYouBecause && scope.level !== 'hub') reset('forYouBecause');}} aria-label={`Reset order to ${parent}`}>Order changed · Reset order</button>
       : scope.level !== 'hub' && <span className="from">Order from {from.forYouOrder === 'group' ? scope.names.group : scope.names.hub}</span>}</h3>
     <div className="card kinds-card">
-      <p className="muted lead">{`Each day every kind below offers its best for ${person ? words.them : 'each person'}, and the best of all fill the picked rows, the best highest and never two of a kind side by side. Higher in this list counts for more, and a strong reason still wins: on ${person ? words.your : 'their'} watchlist, out this week, watched lately. A row with nothing good enough that day is left off Home.`}</p>
+      <p className="muted lead">{`Each day every kind below offers its best for ${person ? words.them : 'each person'}, and the best of all fill the picked rows, the best highest, three of a kind at most. Higher in this list counts for more, and a strong reason still wins: on ${person ? words.your : 'their'} watchlist, out this week, watched lately. A row with nothing good enough that day is left off Home.`}</p>
       <DragDropProvider onDragEnd={event => {
         if (event.canceled || !isSortableOperation(event.operation) || !event.operation.source) return;
         const was = order.indexOf(String(event.operation.source.id)), to = event.operation.source.index;
