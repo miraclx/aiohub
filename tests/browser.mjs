@@ -1577,41 +1577,84 @@ await owner.goto(BASE + '/#/activity'); await where(owner); await owner.locator(
 // The line itself, for the record (/tmp/aiohub-design/shots): on a phone, folded and unfolded.
 const lineShot = async (page, name) => {mkdirSync('/tmp/aiohub-design/shots', {recursive: true}); await page.locator('.feed li', {hasText: 'Paper Kites'}).screenshot({path: `/tmp/aiohub-design/shots/${name}.png`});};
 await lineShot(owner, 'activity-line-phone-open'); await owner.locator('.feed li', {hasText: 'Paper Kites'}).getByRole('button', {name: 'Show details'}).click(); await owner.mouse.move(0, 0); await lineShot(owner, 'activity-line-phone');
-// The bar holds the Show list beside Refresh whenever the hub has two people or more (activity.tsx): Wren joins for these. On a
-// phone the two are one height, the list drawn by the site (iOS Safari ignores a select's min-height), with the same look as Refresh.
-assert.equal(await owner.evaluate(async () => {const hub = (await (await fetch('/api/state')).json()).hub; return (await fetch('/api/people/wren', {method: 'PUT', headers: {'content-type': 'application/json'}, body: JSON.stringify({name: 'Wren', groupId: hub.groups[0].id, rows: null, settings: {}, can: {arrange: true, add: true, playback: true}, trakt: false, lists: false})})).status;}), 200);
-await owner.reload(); await owner.locator('.activity-bar select').waitFor();
+// The bar holds the Show control beside Refresh whenever the hub has two people or more (activity.tsx, ShowPick): Wren joins for these,
+// in a group of her own, Friends. The control and Refresh are one height, with the same look.
+assert.equal(await owner.evaluate(async () => {
+  const put = (path, body) => fetch(path, {method: 'PUT', headers: {'content-type': 'application/json'}, body: JSON.stringify(body)}).then(answer => answer.status);
+  return [await put('/api/groups/friends', {name: 'Friends', rows: null, settings: {}}), await put('/api/people/wren', {name: 'Wren', groupId: 'friends', rows: null, settings: {}, can: {arrange: true, add: true, playback: true}, trakt: false, lists: false})].join();
+}), '200,200');
+await owner.reload(); await owner.locator('.show-open').waitFor();
 {
   const got = await owner.locator('.activity-bar').evaluate(bar => {
-    const list = bar.querySelector('select'), refresh = bar.querySelector('button.ghost.small'), a = getComputedStyle(list), b = getComputedStyle(refresh);
-    return {list: list.getBoundingClientRect().height, refresh: refresh.getBoundingClientRect().height, appearance: a.appearance, same: ['backgroundColor', 'borderRadius', 'fontSize', 'fontWeight', 'borderTopWidth'].filter(key => a[key] !== b[key])};
+    const open = bar.querySelector('.show-open'), refresh = bar.querySelector(':scope > button.ghost.small'), a = getComputedStyle(open), b = getComputedStyle(refresh);
+    return {open: open.getBoundingClientRect().height, refresh: refresh.getBoundingClientRect().height, text: open.textContent, same: ['backgroundColor', 'borderRadius', 'fontSize', 'fontWeight', 'borderTopWidth'].filter(key => a[key] !== b[key])};
   });
-  assert.deepEqual(got, {list: 34, refresh: 34, appearance: 'none', same: []});
+  assert.deepEqual(got, {open: 34, refresh: 34, text: 'Everyone', same: []});
 }
-// Whose (learned:D-AC-2): the list is Everyone, then each group's "All of" and its people, in People's order (one group: its people
-// alone). The choice is the address, so Back and a reload keep it, and the Worker is asked for that scope alone.
+// Whose (learned:D-AC-2, owner 9 Dec): one pick of groups and people. Open: a search, the groups (how many in each), then the people,
+// each with a tick box. A picked group's people show ticked, greyed and "in" it, and cannot be ticked alone; someone picked and then their
+// group folds into it. The address keeps the pick, so a reload and Back from elsewhere keep it, and the Worker is asked for it in one go.
 {
-  const hubNow = await owner.evaluate(async () => (await (await fetch('/api/state')).json()).hub), show = owner.getByRole('combobox', {name: 'Show'});
-  const want = ['Everyone', ...(hubNow.groups.length > 1 ? hubNow.groups.flatMap(group => [`All of ${group.name}`, ...hubNow.people.filter(item => item.groupId === group.id).map(item => item.name)]) : hubNow.people.map(item => item.name))];
-  assert.deepEqual(await show.locator('option').allTextContents(), want);
-  const asks = []; const note = request => {if (request.url().includes('/api/activity')) asks.push(new URL(request.url()).search);}; owner.on('request', note);
-  await show.selectOption({label: 'Ada'}); await owner.waitForURL(/#\/activity\/person\/ada$/); await owner.locator('.feed.week').waitFor();
-  assert.equal(await owner.locator('.feed.plays a.whose').count(), 0, 'every line is hers: no names'); assert.ok(asks.some(search => search === '?person=ada'), asks.join());
-  await owner.goBack(); await owner.waitForURL(/#\/activity$/); assert.equal(await show.inputValue(), '');
-  // A group: from the list when there are several (with one, its people are the list, and its own address still works).
-  const first = hubNow.groups[0];
-  if (hubNow.groups.length > 1) await show.selectOption({value: `group/${first.id}`}); else await owner.goto(BASE + `/#/activity/group/${first.id}`);
-  await owner.waitForURL(new RegExp(`#/activity/group/${first.id}$`)); await owner.reload(); await owner.locator('.plays li').first().waitFor();
-  assert.ok(owner.url().endsWith(`#/activity/group/${first.id}`) && asks.some(search => search === `?group=${first.id}`), asks.join());
-  if (hubNow.groups.length > 1) assert.equal(await owner.getByRole('combobox', {name: 'Show'}).inputValue(), `group/${first.id}`);
+  const hubNow = await owner.evaluate(async () => (await (await fetch('/api/state')).json()).hub), family = hubNow.groups.find(group => group.id !== 'friends');
+  const members = hubNow.people.filter(item => item.groupId === family.id), panel = owner.getByRole('dialog', {name: 'Show'}), url = () => decodeURIComponent(new URL(owner.url()).hash);
+  const chips = () => owner.locator('.show-chip').evaluateAll(items => items.map(item => item.getAttribute('aria-label')));
+  const box = name => panel.getByRole('checkbox', {name: new RegExp(`^${name}(,|$)`)}), shotTo = async (part, name) => {mkdirSync('/tmp/aiohub-design/shots', {recursive: true}); await part.screenshot({path: `/tmp/aiohub-design/shots/${name}.png`});};
+  const asks = []; const note = request => {if (request.url().includes('/api/activity')) asks.push(decodeURIComponent(new URL(request.url()).search));}; owner.on('request', note);
+  await owner.locator('.show-open').click(); await panel.getByRole('searchbox', {name: 'Search people and groups'}).waitFor();
+  assert.equal(await panel.getByRole('searchbox').getAttribute('placeholder'), 'Search people and groups…');
+  assert.deepEqual(await panel.locator('h3').allTextContents(), ['Groups', 'People']);
+  const listed = () => panel.locator('ul').evaluateAll(lists => lists.map(list => [...list.querySelectorAll('input')].map(input => input.getAttribute('aria-label'))));
+  const many = n => n === 0 ? 'Nobody yet' : n === 1 ? '1 person' : `${n} people`;
+  assert.deepEqual(await listed(), [hubNow.groups.map(group => `${group.name}, ${many(hubNow.people.filter(item => item.groupId === group.id).length)}`), hubNow.people.map(item => item.name)]);
+  assert.equal(await panel.locator('li', {hasText: 'Friends'}).locator('small').textContent(), '1 person');
+  await panel.getByRole('searchbox').fill('wre'); assert.deepEqual(await listed(), [['Wren']]);
+  await panel.getByRole('searchbox').fill('zzz'); await panel.getByText('Nothing matches “zzz”.').waitFor(); await panel.getByRole('searchbox').fill('');
+  // A group: its people ticked, greyed and in it; someone of another group still free.
+  await box(family.name).check(); await owner.waitForURL(url => decodeURIComponent(url.hash) === `#/activity?show=group:${family.id}`);
+  for (const item of members) {const one = panel.getByRole('checkbox', {name: `${item.name}, in ${family.name}`, exact: true}); assert.ok(await one.isChecked() && await one.isDisabled(), item.name); await panel.locator('label', {has: one}).getByText(`in ${family.name}`, {exact: true}).waitFor();}
+  assert.ok(!await box('Wren').isChecked() && !await box('Wren').isDisabled());
+  await box('Wren').check(); await owner.waitForURL(url => decodeURIComponent(url.hash) === `#/activity?show=group:${family.id},person:wren`);
+  await shotTo(owner, 'activity-show-open-phone');
+  await owner.keyboard.press('Escape'); await panel.waitFor({state: 'hidden'});
+  assert.deepEqual(await chips(), [`Remove ${family.name}`, 'Remove Wren']); assert.equal(await owner.locator('.show-open').textContent(), '2 picked');
+  await owner.locator('.plays li').first().waitFor(); assert.ok(asks.includes(`?show=group:${family.id},person:wren`), asks.join());
+  // On a phone the control says how many and the chips wrap under it, with Clear (+ Add is the control itself); Refresh stays beside it.
+  {
+    const at = await owner.locator('.activity-bar').evaluate(bar => {const box = selector => bar.querySelector(selector).getBoundingClientRect(); return {open: box('.show-open'), chip: box('.show-chip'), refresh: box(':scope > button.ghost.small'), add: getComputedStyle(bar.querySelector('.show-add')).display};});
+    assert.ok(at.chip.top >= at.open.bottom && Math.abs(at.refresh.top - at.open.top) < 1 && at.add === 'none', JSON.stringify(at));
+  }
+  await shotTo(owner.locator('.activity-bar'), 'activity-show-phone'); await shot(owner, '16c-activity-show-phone');
+  // A reload keeps it; so does Back from someone's own page.
+  await owner.reload(); await owner.locator('.show-chip').first().waitFor(); assert.deepEqual(await chips(), [`Remove ${family.name}`, 'Remove Wren']);
+  await owner.goto(BASE + '/#/person/ada/activity'); await owner.locator('.feed.week').waitFor(); await owner.goBack();
+  await owner.locator('.show-chip').first().waitFor(); assert.deepEqual(await chips(), [`Remove ${family.name}`, 'Remove Wren']); assert.equal(url(), `#/activity?show=group:${family.id},person:wren`);
+  // A chip pressed goes; Clear is Everyone again.
+  await owner.getByRole('button', {name: `Remove ${family.name}`}).click(); await owner.waitForURL(url => decodeURIComponent(url.hash) === '#/activity?show=person:wren');
+  await owner.getByText('Nothing watched yet. It shows up here once Wren presses play.').waitFor();
+  // Someone picked, then their group: folded into it.
+  await owner.locator('.show-open').click(); await box('Friends').check(); await owner.keyboard.press('Escape');
+  assert.deepEqual(await chips(), ['Remove Friends']); assert.equal(url(), '#/activity?show=group:friends');
+  await owner.getByRole('button', {name: 'Clear', exact: true}).click(); await owner.waitForURL(/#\/activity$/); await owner.locator('.show-open', {hasText: 'Everyone'}).waitFor(); await owner.locator('.plays li').first().waitFor();
+  // One person picked alone is their own Activity: their week, no names.
+  await owner.locator('.show-open').click(); await box('Ada').check(); await owner.keyboard.press('Escape');
+  await owner.locator('.feed.week').waitFor(); assert.equal(await owner.locator('.feed.plays a.whose').count(), 0, 'every line is hers: no names'); assert.ok(asks.includes('?show=person:ada'), asks.join());
+  // A wide screen: the chips in the bar, then + Add and Clear.
+  await owner.locator('.show-open').click(); await box(family.name).check(); await owner.keyboard.press('Escape');
+  await owner.setViewportSize({width: 1280, height: 800}); await owner.locator('.show-add').waitFor(); assert.equal(await owner.locator('.show-open').isVisible(), false);
+  await owner.locator('.show-add').click(); await panel.waitFor(); await shotTo(owner, 'activity-show-open-wide'); await owner.keyboard.press('Escape');
+  await shotTo(owner.locator('.activity-bar'), 'activity-show-wide'); await owner.setViewportSize({width: 390, height: 844});
+  // The older addresses still read, said the new way.
+  await owner.goto(BASE + `/#/activity/group/${family.id}`); await owner.waitForURL(url => decodeURIComponent(url.hash) === `#/activity?show=group:${family.id}`);
+  await owner.locator('.plays li').first().waitFor(); assert.deepEqual(await chips(), [`Remove ${family.name}`]);
   // A person's own tab asks for theirs, the week before too.
   asks.length = 0; await owner.goto(BASE + '/#/person/ada/activity'); await owner.locator('.feed.week').waitFor(); await owner.mouse.wheel(0, 100000);
   await owner.getByText(/^That’s everything since /).waitFor(); assert.ok(asks.length && asks.every(search => /[?&]person=ada(&|$)/.test(search)), asks.join());
   owner.off('request', note);
-  // One the hub does not have: Everyone.
+  // One the hub does not have: left out, and with nothing left, Everyone.
   await owner.goto(BASE + '/#/activity/person/nobody'); await owner.waitForURL(/#\/activity$/);
-  await owner.locator('.plays li').first().waitFor();
-  assert.equal(await owner.evaluate(async () => (await fetch('/api/people/wren', {method: 'DELETE'})).status), 200); await owner.reload(); await owner.locator('.plays li').first().waitFor();
+  await owner.goto(BASE + '/#/activity?show=person:nobody,person:wren'); await owner.waitForURL(url => decodeURIComponent(url.hash) === '#/activity?show=person:wren');
+  await owner.goto(BASE + '/#/activity'); await owner.locator('.plays li').first().waitFor();
+  assert.equal(await owner.evaluate(async () => [(await fetch('/api/people/wren', {method: 'DELETE'})).status, (await fetch('/api/groups/friends', {method: 'DELETE'})).status].join()), '200,200'); await owner.reload(); await owner.locator('.plays li').first().waitFor();
 }
 // The same on a wide screen, folded and unfolded.
 await owner.setViewportSize({width: 1280, height: 800}); await owner.reload(); await owner.mouse.move(0, 0); await where(owner);

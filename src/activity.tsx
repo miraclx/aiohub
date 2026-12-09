@@ -317,11 +317,11 @@ function ShowPick({hub, picked, onChange}: {hub: Hub; picked: Pick[]; onChange: 
     {open && <div className="show-panel" role="dialog" aria-label="Show">
       <input type="search" autoFocus placeholder="Search people and groups…" aria-label="Search people and groups" value={find} onChange={event => setFind(event.target.value)}/>
       {!!groups.length && <><h3>Groups</h3><ul>{groups.map(group => <li key={group.id}><label>
-        <input type="checkbox" checked={isPicked('group', group.id)} onChange={() => toggle({kind: 'group', id: group.id})}/><span className="show-name">{group.name}</span><small>{count(group.id)}</small></label></li>)}</ul></>}
+        <input type="checkbox" aria-label={`${group.name}, ${count(group.id)}`} checked={isPicked('group', group.id)} onChange={() => toggle({kind: 'group', id: group.id})}/><span className="show-name">{group.name}</span><small>{count(group.id)}</small></label></li>)}</ul></>}
       {!!people.length && <><h3>People</h3><ul>{people.map(person => {
         const within = isPicked('group', person.groupId) ? hub.groups.find(group => group.id === person.groupId)?.name : undefined;
         return <li key={person.id}><label className={within ? 'within' : undefined}>
-          <input type="checkbox" checked={!!within || isPicked('person', person.id)} disabled={!!within} onChange={() => toggle({kind: 'person', id: person.id})}/><Avatar name={person.name} size={24}/><span className="show-name">{person.name}</span>{within && <small>in {within}</small>}</label></li>;
+          <input type="checkbox" aria-label={within ? `${person.name}, in ${within}` : person.name} checked={!!within || isPicked('person', person.id)} disabled={!!within} onChange={() => toggle({kind: 'person', id: person.id})}/><Avatar name={person.name} size={24}/><span className="show-name">{person.name}</span>{within && <small>in {within}</small>}</label></li>;
       })}</ul></>}
       {!groups.length && !people.length && <p className="muted small">Nothing matches “{find.trim()}”.</p>}
     </div>}
@@ -336,7 +336,7 @@ export function Activity({hub, personId: tabPerson, groupId: tabGroup, pick, toa
   useEffect(() => {if (pick) setChosen(pickedOf(location.hash));}, [parts]);
   // As the hub has it now (one it does not have, removed or mistyped, goes), and the address said that way (an older one too).
   const picked = pick ? tidy(chosen, hub) : [], address = addressOf(picked);
-  useEffect(() => {if (pick && /^#\/?activity(?:[/?]|$)/.test(location.hash) && location.hash !== address) history.replaceState(history.state, '', address);}, [address]);
+  useEffect(() => {if (pick && /^#\/?activity(?:[/?]|$)/.test(location.hash) && location.hash !== address) history.replaceState(history.state, '', address);}, [address, parts]);
   const choose = (next: Pick[]) => setChosen(tidy(next, hub));
   const pickedPeople = picked.filter(item => item.kind === 'person').map(item => item.id), pickedGroups = tabGroup ? [tabGroup] : picked.filter(item => item.kind === 'group').map(item => item.id);
   // One person picked alone reads as their own Activity (their week first, no names on the lines).
