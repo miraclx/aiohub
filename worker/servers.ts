@@ -145,10 +145,15 @@ export function streamed(text: string): 'found' | 'failed' | 'empty' | null {
   const real = sources.filter(source => source.Type !== 'Placeholder' && !PLACEHOLDER.test(source.Path ?? ''));
   return real.length ? 'found' : sources.some(source => DOWN.test(String(source.Name ?? '').trim())) ? 'failed' : 'empty';
 }
-/* One answer counted, after it was given: an empty one is AIOStreams' failure when someone in the hub played or downloaded the title. */
+/* One answer counted, after it was given: an empty one is AIOStreams' failure when someone in the hub played or downloaded the title.
+   Asked of each person with the people, by their own plays' and fetches' keys (hub, person, item): two looks a person, a few rows
+   each answer however many plays the hub has. By the title alone (`WHERE hub = ? AND item = ?`, no index has it) a title nobody
+   here has read every play and fetch of the hub (learned:L-CO-03); an index on it would cost a row written with every new play and
+   every title opened, for an answer that only comes when a title has no versions. */
 export async function countStreams(env: Env, hub: string, item: string, text: string, at = Date.now()) {
   const got = streamed(text); if (!got) return;
-  const known = got === 'empty' && !!await env.DB.prepare('SELECT 1 FROM plays WHERE hub = ?1 AND item = ?2 UNION ALL SELECT 1 FROM fetches WHERE hub = ?1 AND item = ?2 LIMIT 1').bind(hub, item).first();
+  const known = got === 'empty' && !!await env.DB.prepare(`SELECT 1 FROM people p WHERE p.hub = ?1 AND (EXISTS (SELECT 1 FROM plays WHERE hub = ?1 AND person = p.id AND item = ?2)
+    OR EXISTS (SELECT 1 FROM fetches WHERE hub = ?1 AND person = p.id AND item = ?2)) LIMIT 1`).bind(hub, item).first();
   const failed = got === 'failed' || known ? 1 : 0, none = got === 'empty' && !known ? 1 : 0, day = new Date(at).toISOString().slice(0, 10);
   await env.DB.batch([
     env.DB.prepare('INSERT INTO stream_counts (hub, day, asked, failed, none) VALUES (?, ?, 1, ?, ?) ON CONFLICT (hub, day) DO UPDATE SET asked = asked + 1, failed = failed + excluded.failed, none = none + excluded.none').bind(hub, day, failed, none),

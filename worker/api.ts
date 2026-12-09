@@ -1933,10 +1933,13 @@ export async function api(request: Request, env: Env, url: URL, ctx?: ExecutionC
       // and the version when known. No position and no finish: nothing more was heard (learned:D-DL-C).
       const unreported = fetched.results.filter(row => row.played).map(({person, item, at, last, title, detail, art, device, place, net, version}) => ({person, item, at, last, title, detail, art, device, place, net, ...(version ? {version} : {})}) as Record<string, unknown>);
       // When each person last played or ticked anything (plays keeps one row per person and title, for good; sittings go after
-      // half a year): the People page says how long ago that was. Scoped like the rest.
-      const last = await env.DB.prepare(`SELECT person, max(updated) AS at FROM plays WHERE hub = ?1 ${who.person ? 'AND person = ?2' : ''} GROUP BY person`).bind(...(who.person ? [who.hub.id, who.person] : [who.hub.id])).all<{person: string; at: number}>();
-      // A play the app did not report is a play here too (the last week's).
-      const played = Object.fromEntries(last.results.map(row => [row.person, row.at]));
+      // half a year): the People page says how long ago that was. Scoped like the rest, and only for the answer that carries it (this
+      // week, the whole hub's or a person's own). Asked of each person with the people, their newest play by their own plays
+      // (plays_person_recent): a row a person. `max(updated) ... GROUP BY person` read every play of the hub (learned:L-CO-03).
+      const last = to < time || scoped ? {results: [] as {person: string; at: number | null}[]} : await env.DB.prepare(`SELECT p.id AS person, (SELECT updated FROM plays WHERE hub = ?1 AND person = p.id ORDER BY updated DESC LIMIT 1) AS at
+        FROM people p WHERE p.hub = ?1 ${who.person ? 'AND p.id = ?2' : ''}`).bind(...(who.person ? [who.hub.id, who.person] : [who.hub.id])).all<{person: string; at: number | null}>();
+      // Someone with no play has no line (`at` null). A play the app did not report is a play here too (the last week's).
+      const played: Record<string, number> = Object.fromEntries(last.results.filter(row => row.at != null).map(row => [row.person, row.at!]));
       for (const row of fetched.results) if (row.played) played[row.person] = Math.max(played[row.person] ?? 0, row.last);
       // And when each last downloaded something, of the downloads above (the last week): the People page says so when it is newer.
       const down: Record<string, number> = {};

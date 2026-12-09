@@ -8346,11 +8346,16 @@ test('what came back when a title was asked to play is counted for the Servers c
   for (const name of ['No streams found for this title', 'No playable stream for this title', 'Stream addon answered 401: check the UUID and password in the addon URL', '[x] Torrentio timed out']) assert.equal(streamed(of([held(name)])), 'empty', name);
   // Through the hub, from her app: a title she played, one nobody here has, one AIOMetadata says AIOStreams did not answer for, one found.
   const PLAYED = 'a1110100-0000-eaf7-78ff-ffffff510000', OBSCURE = 'a1110100-0000-eaf7-78ff-ffffff520000', SAID = 'a1110100-0000-eaf7-78ff-ffffff530000', FOUND = 'a1110100-0000-eaf7-78ff-ffffff540000';
-  sql(`DELETE FROM stream_counts; INSERT OR REPLACE INTO plays (hub, person, item, title, updated) SELECT id, 'ben', '${PLAYED}', 'Played Before', 1 FROM hubs`);
+  sql(`DELETE FROM stream_counts; INSERT OR REPLACE INTO plays (hub, person, item, title, updated) SELECT id, 'ada', '${PLAYED}', 'Played Before', 1 FROM hubs`);
   fake.playback = id => ({[PLAYED]: {MediaSources: [], ErrorCode: 'NoCompatibleStream'}, [OBSCURE]: {MediaSources: [], ErrorCode: 'NoCompatibleStream'}, [SAID]: {MediaSources: [held('Stream addon not reachable')]}, [FOUND]: {MediaSources: [{Id: 'v1', Type: 'Default', Path: 'https://files.test/v.mkv'}]}})[id];
   const signed = await signInAs('Ada', 'streams'), app = homeApp(signed.AccessToken, {deviceId: 'streams'});
+  await idle(); await fetch(`${BASE}/api/__test/reads`);
   try {for (const id of [PLAYED, OBSCURE, SAID, FOUND]) assert.equal((await app(`/Items/${id}/PlaybackInfo`, {method: 'POST', body: '{}'})).status, 200, id);} finally {fake.playback = null;}
   await idle(); assert.deepEqual(sql('SELECT asked, failed, none FROM stream_counts'), [{asked: 4, failed: 2, none: 1}]);
+  // Whether someone here has the title: asked of each person by their own plays' and fetches' keys, their row and the one found at
+  // most, never every play and fetch of the hub (learned:L-CO-03). Asked only of the two empty answers.
+  const people = sql('SELECT count(*) AS n FROM people')[0].n, known = (await (await fetch(`${BASE}/api/__test/reads`)).json()).filter(one => one.sql.startsWith('SELECT 1 FROM people p WHERE p.hub = ?1 AND (EXISTS'));
+  assert.ok(known.length === 2 && known.every(one => one.read <= 2 * people), JSON.stringify([people, known]));
   const shown = (await owner('GET', '/api/state')).body.hub.streams; assert.deepEqual(shown, {asked: 4, failed: 2, none: 1, since: new Date().toISOString().slice(0, 10)});
   // Not AIOMetadata's trouble: it answered every one, and a 200 is fine by the rule for its calls.
   assert.equal(judge('POST', `/Items/${PLAYED}/PlaybackInfo`, 200, 300), 'ok');
