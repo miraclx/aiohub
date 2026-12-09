@@ -246,7 +246,7 @@ export interface Hub {
      added to the hub's budget for today (`extra` beside them). Estimates. */
   today?: {apps: {app: string; count: number}[]; people: {id: string; count: number; extra?: number}[]; extra?: number};
   /* Manager only, when it did: the hub reached its daily budget today (worker/requests.ts, the cap), with what was added for today
-     (`today.extra`). Plays wait until the reset; Needs a look says so, with Add 10% today for the hub. */
+     (`today.extra`). Plays wait for the reset; Needs a look says so, with Add 10% today for the hub. */
   reached?: boolean;
   /* Manager only, when there was any: spans of trouble at the hub's two servers in the last two days (worker/servers.ts), from the
      app calls that passed through the hub: when each started and last saw trouble (unix seconds), its calls and failures. `stood`: kept
@@ -1200,32 +1200,37 @@ export function needsOf<P extends NeedPerson>(people: P[], left: Left[], now: nu
 export const BACKUP_EVERY = 30 * 86400;
 export interface HubNeed {key: string; text: string; to: string}
 export const lateSaid = (name: string) => `Old setups on ${name} couldn’t be removed yet. The hub keeps trying weekly; your keys may still be there.`;
-export function hubNeedsOf(hub: {late?: {host: string; name: string}[]; backupAt?: number | null; made?: number; reads?: {share: number; until: string} | null}, now: number): HubNeed[] {
+export function hubNeedsOf(hub: {late?: {host: string; name: string}[]; backupAt?: number | null; made?: number; reads?: {share: number; when: string} | null}, now: number): HubNeed[] {
   const time = now / 1000, out: HubNeed[] = [], last = hub.backupAt || hub.made || 0;
   // The hub's database past 70% of the reads it may make today (worker/reads.ts): first, as it stops everything when it runs out.
-  if (hub.reads) out.push({key: 'reads', text: readsSaid(hub.reads.share, hub.reads.until), to: '#/hub/status'});
+  if (hub.reads) out.push({key: 'reads', text: readsSaid(hub.reads.share, hub.reads.when), to: '#/hub/status'});
   for (const one of hub.late ?? []) out.push({key: `late ${one.host}`, text: lateSaid(one.name), to: '#/hub/status'});
   if (last && time - last > BACKUP_EVERY) out.push({key: 'backup', text: 'No backup downloaded in 30 days.', to: '#/hub/general'});
   return out;
 }
-/* The hub's database past 70% of today's reads (worker/reads.ts): on Needs a look and told once a day, as `until` says it ("1:00 AM" on the
-   page, "midnight UTC" in a notification). Every hub on this copy shares the database, so it is the copy's day, whichever hub reads most. */
+/* When every daily count starts again (00:00 UTC: the allowance, the hub's budget, each daily limit), said as a length of time, never a
+   clock time, wherever it is said: the site, the apps and notifications (learned:D-CO-2). `untilReset`: the seconds left from `time` (unix
+   seconds); `inAbout`: those seconds in words, "in under an hour", "in about an hour", "in about 6 hours" (to the nearest hour). */
+export const untilReset = (time: number) => 86400 - (((time % 86400) + 86400) % 86400);
+export const inAbout = (seconds: number) => seconds < 3600 ? 'in under an hour' : (hours => hours === 1 ? 'in about an hour' : `in about ${hours} hours`)(Math.round(seconds / 3600));
+/* The hub's database past 70% of today's reads (worker/reads.ts): on Needs a look and told once a day, `when` the day starts again
+   (inAbout). Every hub on this copy shares the database, so it is the copy's day, whichever hub reads most. */
 // The Today card's line, on the Free plan, whatever the share: so the manager can see the day coming before it is a Needs a look line.
 export const readsToday = (reads: {read: number; share: number}) => `The hub’s database has read about ${roughly(reads.read)} of the 5,000,000 rows it may read a day (${reads.share}%).`;
-export const readsSaid = (share: number, until: string) => `The hub’s database has used ${share}% of what it may read today. If it runs out, apps and this site stop until ${until}.`;
-/* A busy day (worker/requests.ts, busyOf), one way for the bar on People (src/live.ts, busyLine, in the page's time) and the notification
-   (`until`: "midnight UTC"): told once a day, by the day (worker/api.ts, needsNow). */
-export function busySaid(busy: {share: number; top: string; assumed?: number}, until: string) {
+export const readsSaid = (share: number, when: string) => `The hub’s database has used ${share}% of what it may read today. If it runs out, apps and this site stop until the day starts again, ${when}.`;
+/* A busy day (worker/requests.ts, busyOf), one way for the bar on People (src/live.ts, busyLine) and the notification, `when` the day
+   starts again (inAbout): told once a day, by the day (worker/api.ts, needsNow). */
+export function busySaid(busy: {share: number; top: string; assumed?: number}, when: string) {
   const by = busy.top === 'site' ? 'this site' : busy.top;
   // With no allowance set, the plan's free 100,000 is taken (worker/util.ts, warnedAt), and the line says so.
   const of = busy.assumed ? `the ${busy.assumed.toLocaleString('en-US')} requests a day the free plan allows` : 'today’s allowance';
-  return `Busy day: about ${Math.round(busy.share / 10) * 10}% of ${of} is used${by ? `, mostly by ${by}` : ''}. If it runs out, apps stop until ${until}.`;
+  return `Busy day: about ${Math.round(busy.share / 10) * 10}% of ${of} is used${by ? `, mostly by ${by}` : ''}. If it runs out, apps stop until the day starts again, ${when}.`;
 }
 /* The hub at its daily budget (worker/requests.ts, the cap): one line of its own on top of Needs a look, with Add 10% today for the hub
-   (src/pages.tsx, NeedsLook), told once as the others are (worker/needs.ts, by HUB_NEED). `until`: when plays come back, in the page's own
-   time (live.ts, resetTime), or "midnight UTC" in a notification. */
+   (src/pages.tsx, NeedsLook), told once as the others are (worker/needs.ts, by HUB_NEED). `when`: when plays come back (inAbout), on the
+   page and in a notification alike. */
 export const HUB_NEED = 'budget';
-export const hubReached = (until: string) => `The hub reached today’s budget. Plays wait until ${until}.`;
+export const hubReached = (when: string) => `The hub reached today’s budget. Plays start again ${when}.`;
 /* The paused players still using up requests, from Activity's sittings (worker/api.ts, sittingsOf: `used` on those): only those still on. */
 export const leftOf = <T extends Heard & {used?: number; since?: number | null}>(sittings: T[], now: number): Left[] =>
   sittings.filter(play => heardNow(play, now, sittings)).flatMap(play => play.used && play.since ? [{person: play.person, device: play.device, since: play.since, used: play.used, now}] : []);

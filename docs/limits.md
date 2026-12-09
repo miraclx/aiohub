@@ -215,7 +215,8 @@ stops themselves, and shares may add up to more than 100% on purpose: the budget
 
 The budget is the most the hub uses in a day. Once the hub's count for the day reaches it, nothing new plays for anyone on the
 hub until midnight UTC, whatever is left of their own share: each title offers the same one version as past a limit, and browsing
-still works. Needs a look says "The hub reached today's budget. Plays wait until 1:00 AM." (the time in the manager's own), with
+still works. Needs a look says "The hub reached today's budget. Plays start again in about 2 hours." (how long until then, never a clock
+time: learned:D-CO-2), with
 Add 10% today for the hub: a tenth of the budget more, for today only, as often as pressed, kept on the hub's own row for the day so
 it goes by itself at midnight UTC; a notification says it once. With no budget, there is no cap. The count is the one under Today:
 a budget under 2,000 holds to the request (every request of a signed-in app counted, as a small limit is); above that it is the one
@@ -223,8 +224,8 @@ in twenty, so the cap holds to within about 3% at 20,000 and 1.4% at 100,000 (on
 copy sees the others' requests within twenty seconds. The count goes on past the budget by what browsing and plays already going add,
 so on a busy evening the day ends a little over it. With no budget at all, the slider cannot be moved,
 it says "Set a daily budget for the hub first", and nothing is limited. Past a limit, browsing still works, but each
-film or episode offers one version, "Today's limit is reached. Back at 1:00 AM." (the time where the app is, else "Back
-after midnight"), whose clip says "Today's limit is reached. Try again later.", and nothing new plays or downloads until the
+film or episode offers one version, "Today's limit is reached. Back in about 2 hours." (how long until the reset, the
+same wherever the app is), whose clip says "Today's limit is reached. Try again later.", and nothing new plays or downloads until the
 count starts again at midnight UTC. A pause says its own words, and plays its own clip, instead. A limit under 2,000 requests is
 counted to the request until it is reached; a larger one is estimated from one request in twenty. People shows who is past theirs,
 and Needs a look has a line for each, with Add 10% today: a tenth of that person's limit more, for today only (kept on their row for
@@ -233,7 +234,7 @@ their apps within twenty seconds. Beside the share, the setting says about how m
 watching a day it buys ("40% · about 4 hours of watching a day"), at the hub's own rate over the last week (requests per
 hour of watching, on days with both), or at 400 requests an hour until three hours have been watched.
 
-Under the budget, a card says how much of it is used today and when the count starts again, then the hub's requests by app and by
+Under the budget, a card says how much of it is used today and how long until the count starts again, then the hub's requests by app and by
 person. The counts are estimates, so it says "about" and rounds them; someone whose apps made only a few requests may have
 no count yet. A poster is fetched without a sign-in, so it counts to the app its user agent names, if that is one signed in
 to the hub; the rest is under Other.

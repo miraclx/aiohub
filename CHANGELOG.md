@@ -4,6 +4,11 @@ Newest first. Dates are the commit dates on `main`.
 
 ## 2026-12-09
 
+- When the day starts again is said as how long until then, never a clock time, everywhere it is said (owner; learned:D-CO-2):
+  Today says "Starts again in about 2 hours.", the hub at its budget "Plays start again in about 2 hours." (on the page and in its
+  notification, no longer "midnight UTC"), the busy day and the database lines "apps stop until the day starts again, in about 2
+  hours", the daily limit "nothing new plays until the day starts again, in about 2 hours", a used-up allowance "Apps work again in
+  about 2 hours.", and the apps' gate "Back in about 2 hours." (the same wherever the app is). Under an hour, it says "in under an hour".
 - Picks, the formula as vetted on its log (owner; learned:D-PK-4). F (fresh first) only orders the day now: the bar is checked before
   it, so a row of someone's own no longer leaves their Home after a few days shown, its place empty; and it applies to every row, so
   a release or the season no longer rises above their own rows after three days. Each place takes the best row left: the rule that

@@ -3,7 +3,7 @@ import type {ReactNode} from 'react';
 import {DragDropProvider} from '@dnd-kit/react';
 import {isSortableOperation, useSortable} from '@dnd-kit/react/sortable';
 import type {Live} from './live';
-import {resetTime} from './live';
+import {resetIn} from './live';
 import {FOR_YOU_KINDS, LABEL_EXAMPLES, startsOn, LANGUAGES, MARKS, allServices, budgetOf, defaultAddons, defaultSettings, arrange, labelKind, labelText, offOf, orderOf, reasonOf, said, scoreOf, shareLimit, signUp, storedWatched, subtitleLanguage, watchedTitles} from './data';
 import type {ForYouDetail, Hub, Label, Reach, Resolved, Settings, Shown, SubtitleMode, Watched} from './data';
 import {Chips, Confirm, FromPill, Segments, Setting, Switch, hash} from './ui';
@@ -101,12 +101,12 @@ function SubtitleMode({values, scope, mine, line, set}: Pick<EditorProps, 'scope
    daily budget for the hub, and on a person's own page under You. The manager sets it at any level, with a slider whose far left is no
    limit; a person sees the one that applies to them, if any, and never changes it. With no budget (none set under General and no
    allowance for the site) the slider is shown but cannot be moved, and nothing is limited. The hint says what the share buys in
-   hours of watching, as the slider moves; the time is when the count starts again (00:00 UTC), in this device's own time. */
+   hours of watching, as the slider moves; then how long until the count starts again (00:00 UTC). */
 export function DailyLimit({hub, resolved: {values, from: levels}, scope, set, reset, mine}: EditorProps) {
   const from = levels.dailyShare, line = {from, scope, onReset: () => reset('dailyShare'), changed: fromDefault(values, 'dailyShare', scope)}, perHour = hub.perHour, budget = budgetOf(hub), onSave = (value: number) => set('dailyShare', value, value ? 'Daily limit saved' : 'No daily limit');
   const saved = values.dailyShare ?? 0, [share, setShare] = useState(saved);
   useEffect(() => setShare(saved), [saved]);
-  const after = `Past it, nothing new plays until ${resetTime()}; browsing still works.`, buys = `${share}% · ${watchingFor(shareLimit(share, budget), perHour)}.`;
+  const after = `Past it, nothing new plays until the day starts again, ${resetIn()}; browsing still works.`, buys = `${share}% · ${watchingFor(shareLimit(share, budget), perHour)}.`;
   if (mine) return saved && budget ? <Setting title="Daily limit" hint={`${buys} Set by whoever runs the hub. ${after}`}><span className="muted nowrap">{saved}% of the hub’s budget</span></Setting> : null;
   const at = share ? (share === saved ? from : scope.level) : scope.level;
   const who = at === 'own' ? 'this person' : at === 'group' ? `each person in ${scope.level === 'group' ? 'this group' : scope.names.group}` : `each person on ${scope.level === 'hub' ? 'this hub' : 'the hub'}`;
