@@ -582,7 +582,7 @@ limits, NT notifications, ST the manager's Status page) and a number. Confidence
   no setting. A device is kept per site sign-in, its push address sealed (a capability), and only a push service browsers use (Google's,
   Mozilla's, Apple's, Microsoft's) is taken. Each message is encrypted for that device alone (RFC 8291) and signed for its push service
   (RFC 8292); it says a title, the same line the address gets, and the page to open, nothing else. 404 or 410 drops the device; 429 and
-  5xx are logged by class and not tried again (nothing else is retried either). A sign-in that ends (signed out, or its 30 days over)
+  5xx are logged by class and not tried again (nothing else is retried either). A sign-in that ends (signed out, or 30 days unused: learned:D-PE-2)
   takes its device along; the same device signing in again takes notifications up again by itself, since the browser already allowed them.
   The service worker shows a notification and opens its page; it caches nothing and handles no request. Members get notifications of
   their own (learned:D-NT-2), by the same means; one list (src/data.ts, MEMBER_KINDS) is the gate for everything a member is offered.
@@ -616,7 +616,9 @@ limits, NT notifications, ST the manager's Status page) and a number. Confidence
   installed app. Never an IP address. Listed under You for a member, theirs alone (owner, 9 Dec; docs/vision.md, 7: their sign-ins
   never reach anyone else: their manager is told only on how many devices notifications are on, a count, and can neither list nor end
   their sign-ins; Reset still ends them all), and on the manager's account for their own: label, last used, whether notifications are on there, and Sign out for each but this device, which ends it and its notifications; and Sign out everywhere else. Sign-ins whose
-  30 days are over are deleted daily.
+  30 days are over are deleted daily. A sign-in lasts 30 days from its last use (owner, 9 Dec): the once-an-hour write of its last use
+  renews it, and its cookie with it, so a device in use, and its notifications, never lapse; one unused for 30 days ends. Its age for
+  ASKED_SINCE is read from when it began (`started`), which a renewal never moves.
 - Code: `worker/api.ts` (whoIs, newSession, signinsOf, signOut), `worker/forget.ts`, `src/push.tsx` (SignedInOn), `migrations/0088_signins_push.sql`
 - Home: [features.md](features.md), People and limits; [PRIVACY.md](../PRIVACY.md), What a hub keeps.
 

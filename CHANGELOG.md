@@ -23,7 +23,8 @@ Newest first. Dates are the commit dates on `main`.
 - Sign-ins to the site are recorded: when each began and was last used (written at most once an hour), its browser and device in short
   ("Safari on iPhone · Home Screen app"), never an address or the whole user agent. Signed in on, on the account page and under You, lists
   them with Sign out for each and Sign out everywhere else; a person's are theirs alone (their manager sees on their Settings only on how
-  many devices they have notifications on). Ended sign-ins are deleted daily.
+  many devices they have notifications on). A sign-in now lasts 30 days from its last use, renewed (with its cookie) as it is used,
+  so a device in use, and its notifications, never lapse. Ended sign-ins are deleted daily.
   learned:D-PE-2. Migration 0088 (sessions gain four columns; pushes, a new table, and a trigger that takes a device with its sign-in).
 
 - Hub, Status is quiet when all is well and opens where something isn't (owner; learned:D-ST-1). Today and the daily budget are one
