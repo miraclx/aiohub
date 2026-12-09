@@ -1992,8 +1992,7 @@ const opened = async (page, side, n) => {await serverRows(page, side).nth(n).get
   // Quiet when fine (learned:D-ST-1): on, and the last line went through, it is one line with Change, after a reload (the card stays open
   // while it is being used).
   const notifyActions = () => notify.locator('.row-actions button').allTextContents();
-  await owner.reload(); assert.deepEqual(await notifyActions(), ['Change']); assert.equal(await notify.getByRole('button', {name: 'Change'}).getAttribute('aria-expanded'), 'false');
-  await owner.reload(); await notify.getByText(/^On · ntfy\.sh · Sent /).waitFor(); assert.deepEqual(await notifyActions(), ['Change']);
+  await owner.reload(); await notify.getByText(/^On · ntfy\.sh · Sent /).waitFor(); assert.deepEqual(await notifyActions(), ['Change']); assert.equal(await notify.getByRole('button', {name: 'Change'}).getAttribute('aria-expanded'), 'false');
   if (shots) await notify.screenshot({path: `${shots}/real-16g-notify-on.png`});
   // Its last line didn't go through: open by itself, with Send a test, Change and Turn off, and a red dot.
   const unsent = async route => {const got = await route.fetch(), body = await got.json(); body.hub.failover.notify.result = 'none'; await route.fulfill({response: got, json: body});};
