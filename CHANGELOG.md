@@ -2,6 +2,12 @@
 
 Newest first. Dates are the commit dates on `main`.
 
+## 2026-12-09
+
+- A title's details or versions no longer fail when the hub's own look-up for ordering its versions fails: the versions then come in
+  the order their server gave, as when the look-up is late. On 7 December one person's app had 16 such answers fail in three minutes
+  (502), after another of their requests was cut off at the Free plan's CPU limit (learned:L-CF-03).
+
 ## 2026-12-08
 
 - When each person last played (the People page, Hub's Health and Activity) and whether anyone here has a title (an empty answer to a
