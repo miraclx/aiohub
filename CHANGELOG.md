@@ -4,6 +4,8 @@ Newest first. Dates are the commit dates on `main`.
 
 ## 2026-12-09
 
+- A player gone quiet on a file that runs longer than its listing is a watch on Trakt only when the site counts it finished (95% of the
+  furthest an earlier sitting got to); before that, the half-hour stop goes under 80%, so Trakt keeps a spot and counts no watch.
 - The sign-up page's check (`/api/open`) asks for the setup code only while sign-up is open; a full site no longer says it needs one.
 - A see-now list (owner; learned:D-RW-3). On their own Accounts page, under Trakt, a person can pick one of their own Trakt lists, or
   make one called See now (private), and its titles come first in their Watchlist row, in the list's own order, then the rest of
