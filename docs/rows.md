@@ -228,7 +228,9 @@ kinds, in the one order (each a weight K: 2 for each kind below it)
 
 score  := K + A + T + Q + F, 100 at most; every pick keeps its parts and why (the site words its reason, and lays the day out again
           by an order being edited, asking nothing)
-  A, about them (the largest that applies; r = how recent the title it came from is: e^(-days/30), 0.35 at least)
+  A, about them (the largest that applies; r = how recent the title it came from is: e^(-days/30), 0.35 at least; for a film or
+     an episode they played part of here (25% of it or more, not finished) and nothing more, r is also scaled by how far: half at
+     25%, rising to all of it at 90%; under 25% it was a peek and counts for nothing (learned:D-PK-5))
           ahead     40 its new film on their watchlist; 30 an earlier film watched; 20 one downloaded or played; else 0
           series    20 + 15 r            because   35 r watched; 30 r downloaded or played unreported; 20 on their watchlist
           pickup    30                   crew      35 r            actor   (30 + 5 for each title past two) r, 35 at most

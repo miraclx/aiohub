@@ -920,9 +920,21 @@ limits, ST the manager's Status page) and a number. Confidence: measured
 - Measured: the same replay, steady watching, the six with watching of their own. Fortnight to 25 Dec: own row first 58 to 91 of 102
   days; place-days lost to a row with nothing of theirs 85 to 20; places filled 485 to 493 of 493. A normal week (no releases, no
   season): filled 127 to 168 of 203. The other six unchanged. (6) and (7) are outside what the replay models.
-- Not now: partial plays as seeds (the owner deciding); a Top 10 or New to stream with a title on their watchlist counting for more.
+- Not now: a Top 10 or New to stream with a title on their watchlist counting for more. Partial plays: D-PK-5.
 - Code: `src/data.ts` (clears, TIMELY, NOT_THEIRS, PER_KIND, arrange, PICKS_VERSION), `worker/foryou.ts` (choose, goingFrom, candidates),
   `src/settings.tsx` (ForYouEditor)
+
+### D-PK-5 Partial plays seed picks
+- Decided: 9 Dec, by the owner (L-PK-06: someone halfway through a film or a series of films had nothing of theirs picked, as a play
+  under 90% was neither watched nor a download).
+- Rule: a film or an episode played here to 25% of its length or more and not finished seeds picks as watched (Because you watched,
+  More from a series, More with an actor, a director, their genres), its A counting for less the less they saw: r times half at 25%,
+  rising to all of it at 90% (where it is finished). Under 25% it is a peek and counts for nothing. A title they watched or downloaded
+  stays that; a show watched too little to seed, with an episode played part of since, seeds by how far that went. It is watched
+  nowhere else: not in Recently Watched, what they have seen, Up Next, Pick back up, Recommended or a tracker. The reason says "watched
+  part of". Plays here alone: Trakt's and MDBList's paused progress is not read.
+- Code: `worker/rows.ts` (partlyOf, interestOf, HERE), `src/data.ts` (PARTLY, partOf, reasonOf), `worker/foryou.ts` (gathered,
+  seeding, candidates), `src/home.tsx` (whyOf)
 
 ## The refresher
 

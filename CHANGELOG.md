@@ -14,6 +14,9 @@ Newest first. Dates are the commit dates on `main`.
   nothing left to show is no candidate, so it no longer keeps another series of theirs out. On the 9 Dec log replayed forward, for the
   six people with watching of their own: their own row first on 91 of 102 days to 25 Dec (was 58), places lost to a row with nothing
   of theirs 20 (was 85), and in a week with no events 168 of 203 places filled (was 127). Everyone is picked for again once.
+- Picks: a film or an episode played here to a quarter or more and not finished now seeds picks as watched (Because you watched, More
+  from a series, an actor, a director, their genres), counting for half of a finished one at a quarter and in full at 90%; under a
+  quarter it is a peek (owner; learned:D-PK-5). It is watched nowhere else, and the reason says "watched part of".
 - Hub, Status is quiet when all is well and opens where something isn't (owner; learned:D-ST-1). Today and the daily budget are one
   section, Today, second from the top: what was used, by person, by app, then the budget and the daily limit; General keeps Name,
   Backup and Advanced. While all is well, Today shows its headline and anyone near their limit, Background work one line ("All 20

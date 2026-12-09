@@ -113,7 +113,7 @@ export interface Device {id: string; app: string; name: string; seen: string; pl
    this is the country listed with that day (two letters, lower case; the US first), said with it; `n`: how
    many of theirs (titles on their watchlist in a chart, films of someone remembered they saw). `parts` and `score`: how it scored
    (scoreOf), kept so the site can lay the day out again by another order without asking anything. */
-export interface Why {title?: string; seen?: number; who?: string; more?: number; how?: 'downloaded' | 'played' | 'saved'; list?: true; had?: string[]; out?: string; where?: string; n?: number}
+export interface Why {title?: string; seen?: number; who?: string; more?: number; how?: 'downloaded' | 'played' | 'saved' | 'partly'; list?: true; had?: string[]; out?: string; where?: string; n?: number}
 export interface Shown {key: string; kind: string; name: string; why?: Why; seed?: string; keep?: boolean; parts?: Partial<Parts>; score?: number}
 /* A person's For you today (foryou.ts): each place's pick, the other options from the day's pick, the kinds with nothing today and
    why ('off', 'watching', 'none'), and the titles they never want picked from again. */
@@ -858,6 +858,11 @@ export const weightOf = (order: string[], kind: string) => {const at = order.ind
 // a month), never under RECENT_LEAST, so an older one still counts a little.
 export const RECENT_LEAST = 0.35;
 export const recency = (seen: number | undefined, at: number) => seen ? Math.max(RECENT_LEAST, Math.exp(-Math.max(0, at - seen) / 86400 / 30)) : RECENT_LEAST;
+// A film or an episode played here PARTLY of its length or more and not finished seeds picks as watched, by how far (`share`): half
+// of what a finished one counts for at a quarter, rising to all of it at FINISHED_AT (learned:D-PK-5). Under PARTLY it was a peek, and
+// counts for nothing. A title they finished (share undefined) counts in full. It scales how recent, so A as each kind works it out.
+export const PARTLY = 0.25;
+export const partOf = (share?: number) => share === undefined ? 1 : Math.min(1, 0.5 + 0.5 * Math.max(0, share - PARTLY) / (FINISHED_AT - PARTLY));
 export const ABOUT_THEM = {
   // A big release: its new film on their watchlist; else an earlier film of the series watched; else one downloaded or played.
   ahead: (listed: boolean, watched: boolean, fetched: boolean) => listed ? 40 : watched ? 30 : fetched ? 20 : 0,
@@ -969,7 +974,7 @@ export function reasonOf(pick: {kind: string; why?: Why}, mine = true, now = Dat
   const midnight = (at: number) => new Date(at).setHours(0, 0, 0, 0), daysTo = (at: number) => Math.round((midnight(at) - midnight(now)) / 86_400_000);
   const short = (at: number) => new Date(at).toLocaleDateString(undefined, {day: 'numeric', month: 'short', ...(new Date(at).getFullYear() !== new Date(now).getFullYear() ? {year: 'numeric'} : {})});
   const dayOf = (iso: string) => Date.parse(`${iso}T12:00:00`), on = (at: number) => {const days = -daysTo(at); return days <= 0 ? 'today' : days === 1 ? 'yesterday' : days < 7 ? `on ${new Date(at).toLocaleDateString(undefined, {weekday: 'long'})}` : `on ${short(at)}`;};
-  const did = how === 'downloaded' ? 'downloaded' : how === 'played' ? 'played' : 'watched', when = seen ? ` ${on(seen * 1000)}` : '', there = where ? ` in ${regionName(where)}` : '';
+  const did = how === 'downloaded' ? 'downloaded' : how === 'played' ? 'played' : how === 'partly' ? 'watched part of' : 'watched', when = seen ? ` ${on(seen * 1000)}` : '', there = where ? ` in ${regionName(where)}` : '';
   const parts: (string | false | undefined)[] = ({
     ahead: [list && `on ${your} watchlist`, !!had.length && (how === 'downloaded' || how === 'played' ? `${you} ${how} ${had[0]}` : `${youve} seen ${said(had)}`), out && `out ${short(dayOf(out))}${there}`],
     series: [`${you} ${did} ${title}`, more > 0 && `${more} more out`, list && `the new one is on ${your} watchlist`, out && `the new one out ${short(dayOf(out))}${there}`],
