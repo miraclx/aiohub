@@ -289,7 +289,7 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](conf
   General is the hub's own settings: its name, backups and Advanced.
 - **Quiet when fine, open when not.** Each part of Status says how it stands in one line while all is well, with the rest one tap away
   (a button that says whether it is open), and opens by itself when something isn't. Nothing remembers a tap: each load starts from how
-  things stand. Today: the headline and only those near their limit (80%) or past it, then "Show everyone and apps"; open while the hub
+  things stand. Today: the headline and only those near their limit (80%) or past it, then "Show everyone, apps and the budget"; open while the hub
   is near its budget or past it. Background work: "All 20 jobs on time · last ran at 12:04" and "Show jobs"; open while a job needs a
   look ("2 jobs need a look · last ran at 12:04"), each such job with an amber dot, or while it is falling behind. Notifications: "On ·
   ntfy.sh · Sent 8 Dec at 12:04" and Change, while the last line went through. Refresh address: "On · host · Last called 12:01" and
@@ -424,7 +424,7 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](conf
 - **Today**, under Hub, Status: "What the hub has used today, and the most it may use." On top, "About 4,200 of 30,000 used today"
   (without a budget, "About 4,200 today") with its bar and "Starts again at 1:00 AM."; then by person, each against their own limit (Add 10% today
   beside anyone near it or past it), then by app; at the foot, the daily budget and the daily limit each person starts with. Until
-  "Show everyone and apps" is pressed, only those near their limit or past it are listed, and nothing else; near its budget or past it, all of it shows.
+  "Show everyone, apps and the budget" is pressed, only those near their limit or past it are listed, and nothing else; near its budget or past it, all of it shows.
   A busy day is said on People once it passes about 60% of `DAILY_REQUESTS`, or of the free plan's 100,000 while it is unset.
   On the Free plan Today also says how much the hub's database has read today, of the 5,000,000 rows it may (every hub on this copy
   together, counted by the Worker as it goes: a little under the plan's own count); past 70% that is a Needs a look line too.

@@ -1411,7 +1411,7 @@ function Today({props, live}: {props: EditorProps; live: Live}) {
           <span className="bar" role="progressbar" aria-valuenow={used} aria-valuemin={0} aria-valuemax={100} aria-label={`${name}: ${used}% of their daily limit`}><i style={{width: `${used}%`}}/></span>
           {who && person.count >= cap * NEAR && <div className="today-more"><AddToday person={who} live={live} toast={toast}/></div>}</li>;})}{open && uncounted && <li className="muted small">Others: too few to count yet</li>}</ul></>}
       {open && apps.length > 0 && <><h4>By app</h4><ul>{apps.map(app => {const name = APP_NAMES[app.app] ?? app.app; return line(app.app, name, name, app.count, total, app.app === 'other' ? 'Posters and the like, asked for by apps that don’t say which they are.' : undefined);})}</ul></>}
-      <button type="button" className="link small today-toggle" aria-expanded={open} onClick={() => setAsked(!open)}>{open ? 'Show less' : 'Show everyone and apps'}</button>
+      <button type="button" className="link small today-toggle" aria-expanded={open} onClick={() => setAsked(!open)}>{open ? 'Show less' : 'Show everyone, apps and the budget'}</button>
     </div>
     {open && <>
       <p className="muted small today-about">The most this hub uses in a day. Once it’s reached, nothing new plays until {resetTime()}; browsing still works. A daily limit is a person’s share of it.</p>

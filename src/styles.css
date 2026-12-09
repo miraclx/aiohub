@@ -46,7 +46,7 @@ main { display: block; }
 .background-summary { display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: 4px 12px; margin-bottom: 14px; }
 .background-summary .background-state { margin: 0; }
 .jobs .job h3 .dot { display: inline-block; width: 8px; height: 8px; margin-right: 8px; vertical-align: 1px; background: var(--warn); }
-/* Today: Show everyone and apps under the card's lines; the settings' one line above them. */
+/* Today: Show everyone, apps and the budget under the card's lines; the settings' one line above them. */
 .card.today .today-toggle { display: block; margin-top: 12px; }
 .today-about { margin: 0 2px 8px; }
 .background-busy { margin: 0 0 8px; color: var(--accent); font-size: 14px; }
