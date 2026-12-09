@@ -1630,7 +1630,7 @@ await owner.reload(); await owner.locator('.show-open').waitFor();
   await guest.goto(BASE + '/#/me/you'); await guest.reload(); await card.getByRole('heading', {name: 'Watch together', exact: true}).waitFor();
   assert.equal(await open.getAttribute('aria-checked'), 'false', 'off to start with');
   await card.getByText('Nobody can invite you, and others here don’t see your name.', {exact: true}).waitFor(); assert.equal(await start.count(), 0);
-  await open.click(); await toast(guest).filter({hasText: 'Watch together is on'}).waitFor(); assert.equal(await open.getAttribute('aria-checked'), 'true');
+  await open.click(); await toast(guest).filter({hasText: 'Watch together is on'}).waitFor(); await card.getByRole('switch', {name: 'Let people invite me to watch together', checked: true}).waitFor();
   await card.getByText('Nobody here has turned on watch together yet.', {exact: true}).waitFor(); assert.equal(await card.locator('.show-pick').count(), 0);
   await keep(card, 'together-card-nobody-phone');
   // Wren turns it on (her own switch, done here in the database).
