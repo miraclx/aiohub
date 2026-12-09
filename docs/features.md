@@ -176,7 +176,7 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](conf
   End). The first play in it counts for everyone who joined, whatever it is and whoever presses play, titles changing as they go: their
   history here (with the same times, on the device it played on), their own server's resume point and watched marks (so their Continue
   Watching and Next Up move), and their Trakt with their sync on. One play at a time: while it is playing, someone in the session who picks
-  another title gets one version only, saying "You're watching together with Ben. Leave the session to play something else." (the same
+  another title gets one version only, named "Watching together with Ben. Leave the session to play something else.", which plays a short clip saying so (the same
   title, the show's next episode and the screen playing it go on; nothing is held once it stopped or went quiet). Someone playing the
   same title on their own screen at the same time is counted once, from their own. Someone who joins late gets it from the start.
   A title someone's content limit doesn't let through isn't counted for them, and the starter is told once per title. It ends when the
