@@ -4,6 +4,8 @@ Newest first. Dates are the commit dates on `main`.
 
 ## 2026-12-09
 
+- Hub, Health is called Status (#/hub/status; the old address still opens it): everything on it says how the hub stands and what it
+  is doing.
 - The Refresh address is under Hub, Health, below Notifications: like them, an outside address the hub calls, saying whether its last
   call went through (it was under General).
 - A server standing by with setups still on it says for whom and what happens: "Standing by · still set up for 12 people until

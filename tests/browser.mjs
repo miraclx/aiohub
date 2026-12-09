@@ -243,9 +243,9 @@ await owner.goto(BASE + '/#/hub/sources'); await owner.getByText('TorBox').first
   // Back to Standard for the hub.
   await owner.goto(BASE + '/#/hub/sources'); await choice('Standard').click(); await toast(owner).filter({hasText: 'Label saved'}).waitFor(); await owner.waitForTimeout(900); assert.equal((await label()).hub, 'standard');
 }
-// Background work on Hub, Health: one cron run (before the daily check's hour), then when it ran, runs next, and how often it has.
+// Background work on Hub, Status: one cron run (before the daily check's hour), then when it ran, runs next, and how often it has.
 await fetch(`${BASE}/cdn-cgi/handler/scheduled?cron=${encodeURIComponent('*/5 * * * *')}&time=${Date.UTC(2026, 0, 1, 3)}`);
-await owner.goto(BASE + '/#/hub/health'); await owner.reload(); const work = owner.locator('section', {has: owner.getByRole('heading', {name: 'Background work'})});
+await owner.goto(BASE + '/#/hub/status'); await owner.reload(); const work = owner.locator('section', {has: owner.getByRole('heading', {name: 'Background work'})});
 const job = name => work.locator('.job', {has: owner.getByRole('heading', {name, exact: true})});
 await work.getByText('The hub does these by itself for everyone, one person at a time. Buttons on a person’s own page act for that person only, right away.').waitFor();
 // On top, how it all stands; nothing needs a look; the jobs in three groups, each with one plain line of what it does. How often
@@ -294,20 +294,20 @@ sqlLocal("DELETE FROM runs WHERE job = 'trakt-pause'"); await owner.reload(); aw
   assert.deepEqual(await look.locator(':scope > ul > li > strong').allTextContents(), [who.name]);
   await owner.locator('ul.people li', {hasText: who.name}).getByText(/^Paused for \d h/).waitFor();
   for (const size of SIZES) await looked(owner, '5c-people-needs-a-look', ...size);
-  // The same list on top of Health, and Background work says how many people it is about.
-  await owner.goto(BASE + '/#/hub/health'); await needs.getByText(said[2][0], {exact: true}).waitFor(); assert.deepEqual(await lines(), said); await work.locator('.background-state').getByText(/^Running\. 1 person needs a look\./).waitFor();
+  // The same list on top of Status, and Background work says how many people it is about.
+  await owner.goto(BASE + '/#/hub/status'); await needs.getByText(said[2][0], {exact: true}).waitFor(); assert.deepEqual(await lines(), said); await work.locator('.background-state').getByText(/^Running\. 1 person needs a look\./).waitFor();
   assert.ok(await needs.evaluate(el => !!(el.compareDocumentPosition(document.querySelector('section.servers')) & Node.DOCUMENT_POSITION_FOLLOWING)), 'Needs a look on top');
   for (const size of SIZES) await looked(owner, '5c-background-needs-a-look', ...size);
   // Told to wait no longer, the sync that still fails is said; a key MDBList refuses, whatever Trakt says.
   until = -60; await owner.reload(); await needs.getByText(said[2][0], {exact: true}).waitFor(); assert.deepEqual((await lines())[0], ['Their Trakt sync isn’t going through.', `${to}/accounts`]);
   until = 600; why = 'MDBList said no'; await owner.reload(); await needs.getByText(said[2][0], {exact: true}).waitFor(); assert.deepEqual((await lines())[0], ['MDBList isn’t accepting their key.', `${to}/accounts`]);
   await owner.unroute('**/api/state', waits); sqlLocal(`DELETE FROM sittings WHERE item LIKE 'left-%'`); sqlLocal(`DELETE FROM plays WHERE item LIKE 'left-%'`);
-  await owner.goto(BASE + '/#/hub/health'); await owner.reload(); await needs.waitFor();
+  await owner.goto(BASE + '/#/hub/status'); await owner.reload(); await needs.waitFor();
   // While it runs, the page reads the hub again every 30 seconds, so the bar moves without a reload; never while the page is
   // hidden, and no more once nothing runs. (A page of its own, on a clock the test moves on.)
   {
     const watch = await owner.context().newPage(), reads = []; watch.on('pageerror', error => errors.push(error.message));
-    await watch.clock.install(); await watch.goto(BASE + '/#/hub/health');
+    await watch.clock.install(); await watch.goto(BASE + '/#/hub/status');
     const bar = watch.locator('.levels').getByRole('progressbar'), at = share => watch.waitForFunction(share => document.querySelector('.levels [role=progressbar]')?.getAttribute('aria-valuenow') === share, share);
     // (Opening the site also brings the apps in step once, which reads the hub again when done: let that finish first.)
     await bar.waitFor(); assert.equal(await bar.getAttribute('aria-valuenow'), '25'); await watch.waitForLoadState('networkidle');
@@ -348,7 +348,7 @@ sqlLocal("DELETE FROM runs WHERE job = 'trakt-pause'"); await owner.reload(); aw
   assert.ok(!/cloudflare/i.test(await bar.textContent())); await shot(owner, '5d-busy-day');
   await bar.getByRole('button', {name: 'Dismiss'}).click(); await bar.waitFor({state: 'detached'});
   await owner.reload(); await owner.getByRole('heading', {name: 'People'}).waitFor(); await owner.waitForLoadState('networkidle'); assert.equal(await bar.count(), 0, 'put away on this browser for the day');
-  await owner.goto(BASE + '/#/hub/health'); await busy.getByText(line, {exact: true}).waitFor();
+  await owner.goto(BASE + '/#/hub/status'); await busy.getByText(line, {exact: true}).waitFor();
   // Put away on an earlier day: back.
   await owner.evaluate(code => localStorage.setItem(`busy-hidden:${code}`, '2000-01-01'), shownCode); await owner.goto(BASE + '/#/'); await owner.reload(); await bar.getByText(line, {exact: true}).waitFor();
   // A person never sees it (worker/requests.ts: the manager's own state only, tests/api.test.mjs). Below 60%: gone.
@@ -363,7 +363,7 @@ sqlLocal("DELETE FROM runs WHERE job = 'trakt-pause'"); await owner.reload(); aw
   await out.unroute('**/api/activity'); await out.route('**/api/activity', route => route.fulfill({status: 429, contentType: 'application/json', body: JSON.stringify({message: 'Too many tries. Wait ten minutes.'})}));
   await out.reload(); await toast(out).filter({hasText: 'Too many tries. Wait ten minutes.'}).waitFor(); await out.close();
   await vars({});
-  await owner.goto(BASE + '/#/hub/health'); await owner.reload(); await work.locator('.background-state').waitFor();
+  await owner.goto(BASE + '/#/hub/status'); await owner.reload(); await work.locator('.background-state').waitFor();
 }
 // How much of its runs the background work needed, and how long Trakt held this copy today (worker/index.ts, trakt.ts: rows a day in
 // `runs`, made here). Yesterday's runs said plainly; over 70% on each of the last three days, a warning with what helps, never naming
@@ -453,7 +453,7 @@ sqlLocal("DELETE FROM runs WHERE job = 'trakt-pause'"); await owner.reload(); aw
   // (Someone else on the hub, whose apps have made too few requests yet to be counted.)
   const another = async route => {const got = await route.fetch(), body = await got.json(); body.hub.people.push({...body.hub.people.find(person => person.id === 'ada'), id: 'zed', name: 'Zed'}); await route.fulfill({response: got, json: body});};
   await owner.route('**/api/state', another);
-  await owner.goto(BASE + '/#/hub/health'); await owner.reload(); const today = owner.locator('section', {has: owner.getByRole('heading', {name: 'Today', exact: true})}).locator('.today'); assert.equal(await work.locator('.today').count(), 0); await today.getByRole('heading', {name: 'About 2,400 of 10,000 used today', exact: true}).waitFor();
+  await owner.goto(BASE + '/#/hub/status'); await owner.reload(); const today = owner.locator('section', {has: owner.getByRole('heading', {name: 'Today', exact: true})}).locator('.today'); assert.equal(await work.locator('.today').count(), 0); await today.getByRole('heading', {name: 'About 2,400 of 10,000 used today', exact: true}).waitFor();
   await today.getByRole('progressbar', {name: '24% of today’s budget used'}).waitFor(); await today.getByText(`Starts again at ${reset}.`, {exact: true}).waitFor(); assert.equal(await owner.getByText('requests of 10,000').count(), 0, 'said once');
   assert.equal(await today.locator('li', {hasText: 'Other'}).first().locator('p').innerText(), 'Posters and the like, asked for by apps that don’t say which they are.'); assert.equal((await today.locator('ul').last().locator('li').last().innerText()).trim(), 'Others: too few to count yet');
   for (const size of SIZES) await looked(owner, '5g-today', ...size, today.locator('xpath=..'));
@@ -474,7 +474,7 @@ sqlLocal("DELETE FROM runs WHERE job = 'trakt-pause'"); await owner.reload(); aw
   await added.getByRole('button', {name: 'Add 10% more for Ada'}).waitFor(); for (const size of SIZES) await looked(owner, '5h-needs-limit-added', ...size);
   await owner.locator('ul.people li', {hasText: 'Ada'}).getByText('Past today’s limit', {exact: true}).waitFor({state: 'detached'});
   assert.equal(await owner.locator('.card.needs a', {hasText: 'Reached today’s limit.'}).count(), 0, 'under her limit: the Reached line is gone');
-  await owner.goto(BASE + '/#/hub/health'); const adaToday = today.locator('li', {hasText: 'Ada'}); await adaToday.getByText('about 1,000 of 1,100, 100 added today', {exact: true}).waitFor();
+  await owner.goto(BASE + '/#/hub/status'); const adaToday = today.locator('li', {hasText: 'Ada'}); await adaToday.getByText('about 1,000 of 1,100, 100 added today', {exact: true}).waitFor();
   await adaToday.getByRole('button', {name: 'Add 10% today for Ada'}).click(); await adaToday.getByText('about 1,000 of 1,200, 200 added today', {exact: true}).waitFor();
   await adaToday.getByText('Added 100 for today: 1,000 of 1,200 used', {exact: true}).waitFor(); await adaToday.getByRole('button', {name: 'Add 10% more for Ada'}).waitFor(); await shot(owner, '5g-today-added');
   sqlLocal(`UPDATE requests_people SET extra = 0`);
@@ -486,7 +486,7 @@ sqlLocal("DELETE FROM runs WHERE job = 'trakt-pause'"); await owner.reload(); aw
   await owner.goto(BASE + '/#/'); await owner.reload(); const capped = owner.locator('.card.needs > ul > li.with-action', {hasText: 'The hub reached today’s budget.'}); await capped.waitFor();
   assert.equal(await capped.getByRole('link').innerText(), `The hub reached today’s budget. Plays wait until ${reset}.`); assert.equal(await capped.getByRole('link').getAttribute('href'), '#/hub/general');
   assert.equal(await owner.locator('.card.needs > ul > li').first().evaluate(el => el.classList.contains('with-action')), true, 'on top'); await shot(owner, '5h-needs-hub');
-  await owner.goto(BASE + '/#/hub/health'); await capped.waitFor(); assert.equal(await owner.locator('.card.needs').count(), 1, 'one Needs a look on Health');
+  await owner.goto(BASE + '/#/hub/status'); await capped.waitFor(); assert.equal(await owner.locator('.card.needs').count(), 1, 'one Needs a look on Health');
   assert.equal(await owner.locator('.card.needs > ul > li').first().getByRole('link').innerText(), `The hub reached today’s budget. Plays wait until ${reset}.`, 'on top on Health');
   await capped.getByRole('button', {name: 'Add 10% today for the hub'}).click(); const hubGiven = owner.locator('.card.needs > ul > li.with-action', {hasText: 'to today’s budget'});
   await hubGiven.getByText('Added 1,000 to today’s budget: 10,000 of 11,000 used', {exact: true}).waitFor(); await capped.waitFor({state: 'detached'});
@@ -501,11 +501,11 @@ sqlLocal("DELETE FROM runs WHERE job = 'trakt-pause'"); await owner.reload(); aw
   await owner.goto(BASE + '/#/hub/general'); await slider.waitFor(); await slider.fill('0'); await slider.blur(); await toast(owner).filter({hasText: 'No daily limit'}).waitFor(); await owner.waitForTimeout(1200);
   await owner.goto(BASE + '/#/hub/general'); await budget.waitFor(); await budget.fill(''); await budget.press('Enter'); await toast(owner).filter({hasText: 'No daily budget'}).waitFor(); await owner.waitForTimeout(1200);
   assert.deepEqual(await saved(), [0, 0, undefined, undefined]); sqlLocal("DELETE FROM requests_people; DELETE FROM requests WHERE app <> 'site'");
-  await owner.goto(BASE + '/#/hub/health'); await owner.reload(); await work.locator('.background-state').waitFor();
+  await owner.goto(BASE + '/#/hub/status'); await owner.reload(); await work.locator('.background-state').waitFor();
 }
 await work.getByRole('button', {name: 'How often each runs'}).click();
 await job('Bringing in history').getByText('Not run yet').waitFor(); await job('Bringing in history').getByText('when someone turns a sync on').waitFor();
-// The section headings of Hub, Health, kept to hold the preview's against (further down: the preview is this same page).
+// The section headings of Hub, Status, kept to hold the preview's against (further down: the preview is this same page).
 const generalHeads = page => page.locator('main h2, main .accounts:not(.jobs) > li > div > h3').allTextContents(), realGeneral = await generalHeads(owner);
 // Trakt sync has two rows, one for each direction, and each says it is only for people with sync on.
 const SENDING = 'Trakt sync: here to Trakt', BRINGING = 'Trakt sync: Trakt to here';
@@ -1645,14 +1645,16 @@ if (shots) {
   }
 }
 await credit(owner, true); assert.equal(await owner.getByText('Test build').count(), 0, 'no test-build banner');
-await owner.goto(BASE + '/#/hub/health'); await owner.getByRole('heading', {name: 'Background work'}).waitFor(); await shot(owner, '16c-health-wide');
+await owner.goto(BASE + '/#/hub/status'); await owner.getByRole('heading', {name: 'Background work'}).waitFor(); await shot(owner, '16c-health-wide');
 // Hub's tabs: Health holds how it stands (Needs a look, Servers, Notifications, Background work, Today); General the hub's own settings.
-assert.deepEqual(await owner.locator('nav.tabs a').allTextContents(), ['Home', 'Playback', 'Sources', 'Health', 'General']);
+assert.deepEqual(await owner.locator('nav.tabs a').allTextContents(), ['Home', 'Playback', 'Sources', 'Status', 'General']);
+// (Status was called Health until 9 Dec: the old address opens it still.)
+await owner.goto(BASE + '/#/hub/health'); await owner.getByRole('heading', {name: 'Background work'}).waitFor(); assert.equal(await owner.locator('nav.tabs a[aria-current="page"]').innerText(), 'Status');
 assert.deepEqual(await owner.locator('main h2').allTextContents(), ['Servers', 'Notifications', 'Refresh address', 'Background work', ...(await owner.locator('section.today-section').count() ? ['Today'] : [])]);
 if (shots) {for (const [w, h] of [[1280, 900], [390, 844]]) {await owner.setViewportSize({width: w, height: h}); await owner.waitForTimeout(300); await owner.screenshot({path: `${shots}/tier-health-${w}.png`, fullPage: true}); assert.equal(await owner.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);} await owner.setViewportSize({width: 1280, height: 900});}
 await owner.goto(BASE + '/#/hub/general'); await owner.getByRole('heading', {name: 'Daily budget', level: 2}).waitFor(); await shot(owner, '16c-general-wide');
 assert.deepEqual(await owner.locator('main h2').allTextContents(), ['Name', 'Daily budget', 'Backup', 'Advanced']);
-await owner.goto(BASE + '/#/hub/health'); await owner.getByRole('heading', {name: 'Background work'}).waitFor();
+await owner.goto(BASE + '/#/hub/status'); await owner.getByRole('heading', {name: 'Background work'}).waitFor();
 // The Servers block: a list for each side, the first in use (the site's usual server here, as the hub names none), with how it is doing,
 // from the app calls that passed through (worker/servers.ts; spans put in directly here). Each other row says how ready it is. As Home's
 // rows: the grip is the one way to reorder (a pointer, a finger, or the keyboard), and a row opens on a tap, with Remove at its foot. A new
@@ -1686,12 +1688,12 @@ const opened = async (page, side, n) => {await serverRows(page, side).nth(n).get
   kept(0, 0);
   const line = `AIOMetadata’s server has been having trouble since ${await at(minute - 1200)}.`;
   // (Needs a look is read once the activity answer is in, so a paused player would count too; what it says, if anything, is shown.)
-  await owner.goto(BASE + '/#/'); await owner.locator('.server-trouble').getByText(line, {exact: true}).waitFor(); await owner.locator('ul.people li', {hasText: 'Ada'}).locator('small').filter({hasText: /\S/}).waitFor(); assert.deepEqual(await owner.locator('.card.needs').allTextContents(), [], 'nobody here can do anything about it'); for (const size of SIZES) await looked(owner, '16d-people-server-trouble', ...size); await owner.goto(BASE + '/#/hub/health'); await rows('streams').first().waitFor();
+  await owner.goto(BASE + '/#/'); await owner.locator('.server-trouble').getByText(line, {exact: true}).waitFor(); await owner.locator('ul.people li', {hasText: 'Ada'}).locator('small').filter({hasText: /\S/}).waitFor(); assert.deepEqual(await owner.locator('.card.needs').allTextContents(), [], 'nobody here can do anything about it'); for (const size of SIZES) await looked(owner, '16d-people-server-trouble', ...size); await owner.goto(BASE + '/#/hub/status'); await rows('streams').first().waitFor();
   // Over: when it was, for the rest of the day, and nothing on People. (Times said on the page's own clock, held at noon of a day.)
   const noon = await owner.evaluate(() => {const day = new Date(); day.setHours(12, 0, 0, 0); return day.getTime() / 1000;});
   sqlLocal(`UPDATE server_trouble SET started = ${noon - 7200}, ended = ${noon - 3600}`);
   const held = await owner.context().newPage(); await held.setViewportSize({width: 1280, height: 900}); await held.clock.setFixedTime(noon * 1000); await held.route('**/api/state', async route => {const got = await route.fetch(), body = await got.json(); body.hub.trouble = [{server: 'aiometadata', since: noon - 7200, until: noon - 3600, failed: 100, total: 300}]; await route.fulfill({response: got, json: body});});
-  await held.goto(BASE + '/#/hub/health'); const [from, to] = [await at(noon - 7200), await at(noon - 3600)], short = from.replace(/\s*[ap]m$/i, '');
+  await held.goto(BASE + '/#/hub/status'); const [from, to] = [await at(noon - 7200), await at(noon - 3600)], short = from.replace(/\s*[ap]m$/i, '');
   await serverRows(held, 'home').first().waitFor(); assert.equal(await statusOf(held, 'home', 0), `In use · Had trouble ${/am$/i.test(from) === /am$/i.test(to) ? short : from}–${to}`);
   if (shots) await held.locator('section.servers').screenshot({path: `${shots}/real-16d-servers-had-trouble.png`});
   await held.goto(BASE + '/#/'); await held.locator('ul.people li').first().waitFor(); assert.equal(await held.getByText('having trouble', {exact: false}).count(), 0); await held.close();
@@ -1784,7 +1786,7 @@ const opened = async (page, side, n) => {await serverRows(page, side).nth(n).get
   for (const [done, line, refused] of [[1, 'Next in line · Getting ready: 1 of 3 · 98.5% up over 30 days'], [3, 'Next in line · Ready · 98.5% up over 30 days'], [1, 'Next in line · Didn’t accept the hub’s setup yet. The hub tries again every few minutes. · 98.5% up over 30 days', true]]) {
     await counted.route('**/api/state', async route => {const got = await route.fetch(), body = await got.json(); body.hub.homesAlso = [{url: first, role: 'next', ready: done === 3, done, of: 3, ...(refused ? {refused} : {})}]; await route.fulfill({response: got, json: body});});
     await counted.route('**/api/uptime', route => route.fulfill({json: {servers: [{host: new URL(first).host, name: 'One', d30: 98.5}], from: {name: 'IbbyLabs Uptime Tracker', url: 'https://uptime.example'}}}));
-    await counted.goto(BASE + '/#/hub/health'); await counted.reload(); await serverRows(counted, 'home').nth(1).getByText(line, {exact: true}).waitFor(); await counted.unrouteAll();
+    await counted.goto(BASE + '/#/hub/status'); await counted.reload(); await serverRows(counted, 'home').nth(1).getByText(line, {exact: true}).waitFor(); await counted.unrouteAll();
   }
   await counted.close();
   // A second, moved up above the first, then taken off; the state holds the order the card shows.
@@ -1825,7 +1827,7 @@ const opened = async (page, side, n) => {await serverRows(page, side).nth(n).get
   // is behind real time by however long the run took since, so "still set up … until" and plain "Standing by" were told apart wrongly once a
   // loaded run had let it fall behind by more than ten minutes.)
   const movedAt = Math.floor(await owner.evaluate(() => Date.now()) / 1000) - 600, NOWHERE = 'No other Home server answered, so everyone is still on midnight.example. Add another one to the list.';
-  const shownAs = async shown => {await acted.unrouteAll(); await acted.route('**/api/state', async route => {const got = await route.fetch(), body = await got.json(); const {homesAlso, left, ...failover} = shown; body.hub.failover = failover; body.hub.homesAlso = homesAlso ?? [{url: first, role: 'next', ready: true, done: 3, of: 3}]; if (left) body.hub.leaving = left; await route.fulfill({response: got, json: body});}); await acted.goto(BASE + '/#/hub/health'); await acted.reload();};
+  const shownAs = async shown => {await acted.unrouteAll(); await acted.route('**/api/state', async route => {const got = await route.fetch(), body = await got.json(); const {homesAlso, left, ...failover} = shown; body.hub.failover = failover; body.hub.homesAlso = homesAlso ?? [{url: first, role: 'next', ready: true, done: 3, of: 3}]; if (left) body.hub.leaving = left; await route.fulfill({response: got, json: body});}); await acted.goto(BASE + '/#/hub/status'); await acted.reload();};
   for (const [shown, side, line] of [
     [{moved: {at: movedAt, from: 'midnight.example', to: '127.0.0.1', people: 3, done: 7, of: 11}}, 'home', /^Moving everyone to 127\.0\.0\.1: 7 of 11 people so far\.$/],
     [{streams: {from: 'backup.example', since: movedAt, was: 'streams.example'}}, 'streams', /^Streams have come from backup\.example since .+: streams\.example stopped answering\.$/],
@@ -1939,7 +1941,7 @@ const opened = async (page, side, n) => {await serverRows(page, side).nth(n).get
   await ending.getByRole('button', {name: 'Download a backup first'}).click(); await owner.getByRole('dialog', {name: 'Download a backup'}).getByLabel('Passphrase').waitFor();
   await owner.getByRole('dialog', {name: 'Download a backup'}).getByRole('button', {name: 'Close'}).click();
   // (Back where the walk-through goes on.)
-  await owner.goto(BASE + '/#/hub/health'); await owner.locator('.servers li').first().waitFor();
+  await owner.goto(BASE + '/#/hub/status'); await owner.locator('.servers li').first().waitFor();
 }
 await owner.setViewportSize({width: 390, height: 844});
 // The address to call when Home changes (Hub, General): a plain field holding the saved address, for the manager, changed in place
@@ -1948,14 +1950,14 @@ await owner.setViewportSize({width: 390, height: 844});
 // is called.)
 {
   const item = owner.locator('.server-field', {hasText: 'Call this address when Home changes'}), noticeJob = owner.locator('.jobs li', {hasText: 'Telling apps to refresh'}), field = owner.getByLabel('Address to call when Home changes'), save = item.getByRole('button', {name: 'Save'});
-  // Background work, on Health, says how its calls go; never the address. (Checked there, then back to General.)
-  const jobSays = async text => {await owner.goto(BASE + '/#/hub/health'); await noticeJob.getByText(text, {exact: true}).waitFor(); assert.ok(!(await owner.locator('section.background').textContent()).includes('browser-token'), 'Background work never names it'); await owner.goto(BASE + '/#/hub/general');};
-  await owner.goto(BASE + '/#/hub/health'); await noticeJob.getByText('Not set', {exact: true}).waitFor();
+  // Background work, on Status, says how its calls go; never the address. (Checked there, then back to General.)
+  const jobSays = async text => {await owner.goto(BASE + '/#/hub/status'); await noticeJob.getByText(text, {exact: true}).waitFor(); assert.ok(!(await owner.locator('section.background').textContent()).includes('browser-token'), 'Background work never names it'); await owner.goto(BASE + '/#/hub/general');};
+  await owner.goto(BASE + '/#/hub/status'); await noticeJob.getByText('Not set', {exact: true}).waitFor();
   // (How often it runs is said once asked.)
   const often = owner.getByRole('button', {name: 'How often each runs'}); if (await often.count()) await often.click();
   await noticeJob.getByText('Waits for a Home change to reach the apps. A call that didn’t go through is tried once more on the next run.', {exact: true}).waitFor();
   // The card, collapsed: what it is in one line, and Off; Set up opens the fields.
-  await owner.goto(BASE + '/#/hub/health'); const refresh = owner.locator('section.refresh');
+  await owner.goto(BASE + '/#/hub/status'); const refresh = owner.locator('section.refresh');
   await refresh.getByText('Tells a refresher tool to reload people’s apps when Home changes.', {exact: true}).waitFor(); await refresh.locator('.status-line').getByText('Off', {exact: true}).waitFor();
   assert.deepEqual(await refresh.locator('.row-actions button').allTextContents(), ['Set up']); assert.equal(await item.count(), 0, 'collapsed');
   await openServer(owner, 'Refresh address'); await item.getByText('After a Home change has reached the apps, the hub sends an empty request here. Leave empty for nothing.', {exact: true}).waitFor();
@@ -1987,7 +1989,7 @@ await owner.setViewportSize({width: 390, height: 844});
   await callAgain(404, ''); await toast(owner).filter({hasText: 'The refresher didn’t recognise this address. Use its ping address (it ends in /ping/…).'}).waitFor();
   await status.getByText('The refresher didn’t recognise this address. Use its ping address (it ends in /ping/…).', {exact: true}).waitFor(); assert.equal(await dot(), 'bad'); await owner.reload(); await refresh.getByRole('button', {name: 'Change'}).waitFor(); assert.deepEqual(await actions(), ['Change']); await shot(owner, '16e-refresh-not-ping');
   await jobSays(/^Refused \(404\) · /);
-  refresher.status = 202; refresher.body = '{"wanted":true}'; await owner.goto(BASE + '/#/hub/health');
+  refresher.status = 202; refresher.body = '{"wanted":true}'; await owner.goto(BASE + '/#/hub/status');
   await owner.reload(); await openServer(owner, 'Refresh address'); await item.waitFor(); assert.equal(await field.inputValue(), 'https://hooks.one.example/in/browser-token'); assert.equal(await save.count(), 0);
   if (shots) {await item.scrollIntoViewIfNeeded(); await owner.waitForTimeout(300); await owner.screenshot({path: `${shots}/real-16e-notice-set-phone.png`}); await item.screenshot({path: `${shots}/real-16e-notice-set-item-phone.png`});}
   // Changed in place: Save comes with the first difference and goes when the text is back as kept. A long address scrolls inside
@@ -2023,7 +2025,7 @@ await owner.setViewportSize({width: 390, height: 844});
   };
   await seen(guest, '/#/me/devices', false); if (shots) {await line(guest, 'NUVIO').scrollIntoViewIfNeeded(); await guest.screenshot({path: `${shots}/real-16f-devices-line-phone.png`});}
   await seen(owner, '/#/person/ada/devices', false);
-  await owner.goto(BASE + '/#/hub/health'); await openServer(owner, 'Refresh address'); await item.waitFor();
+  await owner.goto(BASE + '/#/hub/status'); await openServer(owner, 'Refresh address'); await item.waitFor();
   await field.fill('http://pages.three.example/set-up'); await save.click(); await toast(owner).filter({hasText: 'The address must start with https://.'}).waitFor();
   await field.fill(PAGE); await save.click(); await toast(owner).filter({hasText: 'Page saved'}).waitFor(); await save.waitFor({state: 'detached'}); assert.equal(await field.inputValue(), PAGE);
   assert.equal(await owner.getByLabel('Address to call when Home changes').inputValue(), '', 'the address is its own');
@@ -2031,7 +2033,7 @@ await owner.setViewportSize({width: 390, height: 844});
   await seen(guest, '/#/me/devices', true); if (shots) {await line(guest, 'NUVIO').scrollIntoViewIfNeeded(); await guest.screenshot({path: `${shots}/real-16f-devices-link-phone.png`}); await guest.setViewportSize({width: 1280, height: 900}); await guest.waitForTimeout(300); await guest.screenshot({path: `${shots}/real-16f-devices-link-wide.png`}); await guest.setViewportSize({width: 390, height: 844});}
   await seen(owner, '/#/person/ada/devices', true);
   // Replaced, then emptied and saved: asked first, and the line goes back to the sentence alone.
-  await owner.goto(BASE + '/#/hub/health'); await openServer(owner, 'Refresh address'); await item.waitFor(); await field.fill(PAGE + '-2'); await save.click(); await toast(owner).filter({hasText: 'Page replaced'}).waitFor(); await save.waitFor({state: 'detached'});
+  await owner.goto(BASE + '/#/hub/status'); await openServer(owner, 'Refresh address'); await item.waitFor(); await field.fill(PAGE + '-2'); await save.click(); await toast(owner).filter({hasText: 'Page replaced'}).waitFor(); await save.waitFor({state: 'detached'});
   await field.fill(''); await save.click(); const sure = owner.getByRole('dialog', {name: 'Remove the page?'}); await sure.getByText('People are no longer offered it.', {exact: true}).waitFor();
   await sure.getByRole('button', {name: 'Remove', exact: true}).click(); await toast(owner).filter({hasText: 'Page removed'}).waitFor(); assert.equal(await field.inputValue(), '');
   await seen(guest, '/#/me/devices', false);
@@ -2316,7 +2318,7 @@ await guest.unrouteAll({behavior: 'wait'}); await guest.reload(); await guest.lo
 // The manager's Background work: a Trakt lists row asked for again (0) is under way, never "next run 1 Jan 1970". (Going to the
 // page and reloading cancels the first read, whose answer is then left unsent.)
 await owner.route('**/api/state', async route => {const response = await route.fetch(), body = await response.json(); Object.assign(body.hub.jobs, {shelfDue: 0, shelves: 1, shelved: hourAgo}); await route.fulfill({response, json: body}).catch(() => {});});
-await owner.goto(BASE + '/#/hub/health'); await owner.reload(); const listsJob = owner.locator('.jobs li', {hasText: 'My lists rows'});
+await owner.goto(BASE + '/#/hub/status'); await owner.reload(); const listsJob = owner.locator('.jobs li', {hasText: 'My lists rows'});
 await listsJob.getByText('under way').waitFor(); await owner.getByRole('button', {name: 'How often each runs'}).click(); await listsJob.getByText('Waits for a day, a change to someone’s lists, or Check now.', {exact: true}).waitFor();
 await owner.locator('.jobs li', {hasText: 'Picked rows'}).getByText(/^Waits for \d.+ each day\. A finished watch picks one row again \(3 a day\); a change to someone’s rows, kinds of pick or limit picks all of theirs\. A watchlist change or something new going on waits for the day’s picks\.$/).waitFor(); await listsJob.scrollIntoViewIfNeeded(); await shot(owner, '16d-background-under-way');
 await owner.unroute('**/api/state');
@@ -2635,9 +2637,9 @@ await nobody.getByText('It signs in as Ada Two in a few seconds.', {exact: true}
   await at('/group/friends/activity'); await sample.locator('.plays li', {hasText: 'Signed in'}).filter({hasText: 'Dev and Eve'}).waitFor(); assert.equal(await sample.getByText(/and 3 others/).count(), 0);
   // A group of two still says whose each line is.
   assert.ok(await sample.locator('.plays .whose-badge').count() > 0 && await sample.locator('.plays .whose').count() > 0);
-  // (c) Hub, Health has the sections the real page has, in the same order; General holds the refresh address and Advanced.
-  await at('/hub/health'); await sample.getByRole('heading', {name: 'Background work'}).waitFor(); assert.deepEqual(await generalHeads(sample), realGeneral); await snap('hub-health');
-  await sample.locator('.job', {hasText: 'Picked rows'}).getByText(/5 of 5 picked today/).waitFor(); await at('/hub/health'); await openServer(sample, 'Refresh address'); assert.equal(await sample.getByLabel('Address to call when Home changes').inputValue(), 'https://example.com/hooks/home-changed');
+  // (c) Hub, Status has the sections the real page has, in the same order; General holds the refresh address and Advanced.
+  await at('/hub/status'); await sample.getByRole('heading', {name: 'Background work'}).waitFor(); assert.deepEqual(await generalHeads(sample), realGeneral); await snap('hub-health');
+  await sample.locator('.job', {hasText: 'Picked rows'}).getByText(/5 of 5 picked today/).waitFor(); await at('/hub/status'); await openServer(sample, 'Refresh address'); assert.equal(await sample.getByLabel('Address to call when Home changes').inputValue(), 'https://example.com/hooks/home-changed');
   const doors = sample.locator('section', {has: sample.getByRole('heading', {name: 'Advanced'})}); await doors.getByRole('button', {name: 'Show'}).click(); await doors.getByLabel('Your password').fill('anything'); await doors.getByRole('button', {name: 'Show'}).click(); await doors.getByRole('heading', {name: 'People'}).waitFor();
   // A link to a made-up address says so instead of opening it.
   await doors.getByRole('link', {name: 'Open AIOStreams'}).click(); await said('Preview: this opens another site on a real hub'); assert.equal(context.pages().length, 1);
@@ -2696,7 +2698,7 @@ await nobody.getByText('It signs in as Ada Two in a few seconds.', {exact: true}
   // The manager's account: a passkey added as if this device had made one, recovery codes, the hub's address to call changed.
   await at('/account'); await sample.locator('li', {hasText: 'Add a passkey'}).getByRole('button', {name: 'Add'}).click(); await said('Passkey added'); assert.equal(await sample.locator('.accounts li', {hasText: /Added \d{4}-/}).count(), 2);
   await sample.getByRole('button', {name: 'New codes'}).click(); await sample.locator('.codes li').first().waitFor(); assert.equal(await sample.locator('.codes li').count(), 10); await sample.keyboard.press('Escape');
-  await at('/hub/health'); await openServer(sample, 'Refresh address'); const address = sample.getByLabel('Address to call when Home changes'); await address.fill('https://example.com/hooks/other'); await address.press('Enter'); await said('Address replaced'); await sample.locator('section.refresh .status-line').getByText(/^On · example\.com/).waitFor(); await at('/hub/health'); await sample.locator('.job', {hasText: 'Telling apps to refresh'}).getByText('Nothing sent yet').waitFor();
+  await at('/hub/status'); await openServer(sample, 'Refresh address'); const address = sample.getByLabel('Address to call when Home changes'); await address.fill('https://example.com/hooks/other'); await address.press('Enter'); await said('Address replaced'); await sample.locator('section.refresh .status-line').getByText(/^On · example\.com/).waitFor(); await at('/hub/status'); await sample.locator('.job', {hasText: 'Telling apps to refresh'}).getByText('Nothing sent yet').waitFor();
   // Signing out really signs out, here; any password signs back in to the same hub.
   await at('/account'); await sample.getByRole('button', {name: 'Sign out'}).click(); await sample.getByRole('heading', {name: 'Sign in'}).waitFor(); await sample.locator('.preview-bar').waitFor();
   await sample.getByLabel('Hub code').fill('k7m2x9'); await sample.getByLabel('Password').fill('anything'); await sample.getByRole('button', {name: 'Sign in', exact: true}).click(); await sample.getByText('Add someone to Family').waitFor();

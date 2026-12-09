@@ -51,7 +51,7 @@ export default {
     const every = minutely && everyMinute(env) ? 60_000 : FIVE_MINUTES;
     if (minutely && every === FIVE_MINUTES && Math.floor(time / 60_000) % 5) {ctx.waitUntil(failover(env, time, every, false).catch(error => console.error('failover', plain(error))).then(() => logged('reads', flush(env)))); return;}
     // Each run is counted, for the Hub page, as it takes the lease: a run that finds it held ends here, uncounted. Every step (steps.ts) has
-    // its own row under Hub, Health, Background work (Background in src/pages.tsx): a step added to the list gets one there too.
+    // its own row under Hub, Status, Background work (Background in src/pages.tsx): a step added to the list gets one there too.
     // With it, which steps threw when they were last tried (`step`, below).
     const token = crypto.randomUUID();
     const counted: Promise<Map<string, {at: number; count: number}> | null> = env.DB.batch([env.DB.prepare(`INSERT INTO runs (job, at, count, since, until, token) VALUES ('cron', ?1, 1, ?1, ?1 + ${LEASE}, ?2) ON CONFLICT (job) DO UPDATE SET at = excluded.at, count = CASE WHEN runs.since IS NULL THEN 1 ELSE runs.count + 1 END, since = coalesce(runs.since, excluded.at), until = excluded.until, token = excluded.token

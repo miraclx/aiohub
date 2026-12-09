@@ -102,7 +102,7 @@ function PasskeyOffer({page: {hub, live, toast}, person}: {page: PageProps; pers
 }
 
 /* A busy day (Hub's `busy`: the manager's only, past 60% of the site's allowance), as a thin bar on top of People. Dismiss puts it
-   away on this browser until the next day starts (00:00 UTC), when the count starts again. Hub, Health, Background work says it
+   away on this browser until the next day starts (00:00 UTC), when the count starts again. Hub, Status, Background work says it
    too, and cannot be put away. */
 function BusyBar({hub}: {hub: Hub}) {
   const [gone, setGone] = useState(false);
@@ -128,7 +128,7 @@ function lately(seen: Seen, id: string): {text: string; dot: '' | 'ok' | 'today'
 }
 /* Needs a look (src/data.ts, needsOf: the one rule, the Worker's too, worker/needs.ts): a person's name once, with each of their lines
    beneath it, each its own link; a line for today's limit has Add 10% today beside it (AddToday). First, the hub's own line when it reached
-   its daily budget (HubReached). On Health, the servers' lines too (worker/failover.ts, needsOf), under Servers. A person or the hub given
+   its daily budget (HubReached). On Status, the servers' lines too (worker/failover.ts, needsOf), under Servers. A person or the hub given
    more today keeps a line saying so, with Add 10% more, once their own line has gone: it is said where it was pressed. */
 function NeedsLook({needs, hub, servers = [], live, toast, update}: {needs: Need<Person>[]; hub?: Hub; servers?: string[]; live: Live; toast: Toast; update?: PageProps['update']}) {
   const [added, setAdded] = useState<Record<string, {name: string; said: string}>>({}), [hubSaid, setHubSaid] = useState('');
@@ -1009,15 +1009,15 @@ export function HubPage(page: PageProps & {tab: string}) {
   return <>
     <a className="back" href="#/">← People</a>
     <div className="page-head"><h1>Hub</h1><p className="muted">What every group starts with, where things play from, and the hub’s own setup. A group or a person can change anything for themselves.</p></div>
-    <Tabs base="/hub" tab={tab} tabs={[['home', 'Home'], ['playback', 'Playback'], ['sources', 'Sources'], ['health', 'Health'], ['general', 'General']]}/>
+    <Tabs base="/hub" tab={tab} tabs={[['home', 'Home'], ['playback', 'Playback'], ['sources', 'Sources'], ['status', 'Status'], ['general', 'General']]}/>
     {/* The two keys the rows are built from sit above them (Catalogs). What the MDBList one adds is said there, so nothing
         below repeats it. */}
     {tab === 'home' && <><Catalogs hub={hub} live={page.live} toast={toast}/><HomeEditor find={link => page.live.call('POST', '/api/lists', {link})} fail={page.toast} level="hub" limit={hub.defaults.limit} listsOk={!!hub.mdblist} keyHint="It goes under Catalogs, above the rows." rows={withForYou(placed(sharesOn(hub.rows, hub.shared)))} shared={hub.shared} order={props.resolved.values.forYouOrder} tag={() => undefined} onChange={(rows, note) => {update(next => {next.rows = rows;}); toast(note);}}
       onFollow={fromStart(hub.rows) ? () => {update(next => {next.rows = defaultRows();}); toast('Back to the starting Home');} : undefined} followLabel="Back to the starting Home" followBody={BACK_TO_START}/><p className="muted small foot">{following} of {hub.groups.length} groups follow this Home.</p><ForYouEditor {...props} going={goingOf('').going} goingOff={goingOf('').off} places={withForYou(placed(hub.rows)).filter(row => row.on && isPlace(row.id)).map(row => row.id)}/><HomeHint playback="#/hub/playback"/></>}
     {tab === 'playback' && <PlaybackEditor {...props}/>}
     {tab === 'sources' && <SourcesEditor {...props}/>}
-    {/* Health: how it all stands and what needs a look. General: the hub's own settings. */}
-    {tab === 'health' && <Health hub={hub} live={page.live} toast={toast} update={page.update}/>}
+    {/* Status: how it all stands and what needs a look (it was called Health until 9 Dec; #/hub/health still opens it). General: the hub's own settings. */}
+    {tab === 'status' && <Status hub={hub} live={page.live} toast={toast} update={page.update}/>}
     {tab === 'general' && <><ServerName hub={hub} update={update} toast={toast}/><DailyBudget props={props}/><BackupCard hub={hub} live={page.live} toast={toast}/><Advanced live={page.live} toast={toast}/></>}
   </>;
 }
@@ -1189,9 +1189,9 @@ function forYouJob(jobs: NonNullable<Hub['jobs']>, now: number, time: (ms: numbe
   return {name: 'Picked rows', line: 'Picks your picked rows each day, after reading all you’ve watched, and keeps each day’s picks 60 days to tune them.', every: waits, last: `${ran(jobs.pickedAt ?? null)}${!everyone ? '' : waiting ? ` · ${farOf(jobs)}` : now >= start ? ` · ${everyone} of ${everyone} picked today` : ''}`,
     next: waiting ? 'under way' : jobs.syncing ? 'updating apps' : `next run ${day(done || now >= start ? start + DAY_MS : start)}`, busy: waiting};
 }
-/* Hub, Health: what needs a look first (people and servers, one card), then the Servers lists, Notifications and the Refresh address
+/* Hub, Status: what needs a look first (people and servers, one card), then the Servers lists, Notifications and the Refresh address
    (each an outside address the hub calls, saying whether its last call went through), Background work, and Today. */
-function Health({hub, live, toast, update}: {hub: Hub; live: Live; toast: Toast; update?: PageProps['update']}) {
+function Status({hub, live, toast, update}: {hub: Hub; live: Live; toast: Toast; update?: PageProps['update']}) {
   const [now, setNow] = useState(Date.now()), seen = useSeen(live, hub.v);
   useEffect(() => {const timer = window.setInterval(() => setNow(Date.now()), 30_000); return () => window.clearInterval(timer);}, []);
   const needs = needsOf(hub.people, seen?.left ?? [], seen ? seen.now * 1000 : now);
@@ -1895,7 +1895,7 @@ export function SetupPage({hub, go, update, toast, live, signedIn, needCode, lin
       work(live.call('PUT', '/api/host', {aiostreams: ownUp, aiometadata: ownMeta}).then(() => live.reload()), () => {setUpTyped(null); setMetaTyped(null); setStep(step + 1);});
     }}>
       <div className="notice"><span>Your hub code is <strong>{hub.code}</strong>. You need it with your password to sign in, so save it now. It’s also on your account page.</span></div>
-      <h1>Which servers should your hub use?</h1><p className="muted">Your hub keeps its setups on two servers. The two filled in below are the ones this site recommends. You can change them later under Hub, Health.</p>
+      <h1>Which servers should your hub use?</h1><p className="muted">Your hub keeps its setups on two servers. The two filled in below are the ones this site recommends. You can change them later under Hub, Status.</p>
       <label htmlFor="setup-aiostreams">AIOStreams address{usual.aiostreams && !ownUp ? <span className="muted"> (recommended)</span> : null}</label><input id="setup-aiostreams" value={up} onChange={event => setUpTyped(event.target.value)} placeholder={usual.aiostreams} autoComplete="off" inputMode="url"/>
       <p className="muted small">{SERVER_DOES.aiostreams}{ownUp && hostOf(usual.aiostreams) ? ` The recommended one is ${hostOf(usual.aiostreams)}.` : ''}</p>
       <label htmlFor="setup-aiometadata">AIOMetadata address{usual.aiometadata && !ownMeta ? <span className="muted"> (recommended)</span> : null}</label><input id="setup-aiometadata" value={meta} onChange={event => setMetaTyped(event.target.value)} placeholder={usual.aiometadata} autoComplete="off" inputMode="url"/>
