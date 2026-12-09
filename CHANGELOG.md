@@ -4,6 +4,8 @@ Newest first. Dates are the commit dates on `main`.
 
 ## 2026-12-09
 
+- A server standing by with setups still kept there says how many and what happens: "Standing by · 12 people’s setups kept until
+  Dec 15, then removed" (Streams: "the hub’s setup"), not "ready until", which did not say they exist.
 - A server row standing by (and one greyed or leaving) is as tall as the others: its hollow dot took the Home panel's `off` spacing,
   18 px over the line. That panel's class is `off-rows` now.
 - The line under the Streams list says what it counts: times apps asked for versions, not titles. "Since Dec 4, apps asked for
