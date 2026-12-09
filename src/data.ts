@@ -205,7 +205,24 @@ export const KEEPS_ROWS = ['Nuvio'];
    find it failing, since when and why. `until`: one standing by that was the next in line still holds its setups until then (unix
    seconds), a week after (worker/api.ts, keptUntil). */
 export interface Tier {role: 'next' | 'standby'; failing?: {since: number; why: 'no answer' | 'refused'}; until?: number; people?: number}
+/* The kinds of notification a member of a hub (anyone but its manager) can be sent on their devices (worker/members.ts, worker/push.ts;
+   learned:D-NT-2), each with a switch of its own on each device. This is the one gate: with none here, nothing offers a member
+   notifications (their switch under You, the offer after joining) and their manager is not shown whether they have them on anywhere.
+   Never about being paused or brought back, nor what is out or new to watch (owner, 9 Dec). */
+export const MEMBER_KINDS: readonly {id: string; title: string}[] = [
+  {id: 'near', title: 'Nearing your daily limit'},
+  {id: 'limit', title: 'Daily limit reached'},
+  {id: 'trakt', title: 'Trakt needs you to sign in again'},
+  {id: 'silent', title: 'An app stopped reporting plays'},
+];
+/* A sign-in to the site, as its list says it (worker/api.ts, signinsOf): its handle, the browser and device it is on, whether it is an
+   installed app, when it began and was last used (unix seconds), whether it is this one, and whether notifications are on there. */
+export interface SiteSignIn {id: string; label: string; app?: boolean; started: number; used: number; here?: boolean; push?: boolean}
 export interface Hub {
+  /* Notifications on the devices of whoever is signed in (worker/push.ts), once there are any: how many, whether this device is one, and
+     the kinds a member turned off on it (MEMBER_KINDS), when the last notification was sent to any (unix seconds), and to how many the
+     last one sent did not go through. */
+  push?: {devices: number; here?: boolean; off?: string[]; last?: number; failing?: number};
   /* A page the manager set for people to open (Hub, General; worker/notice.ts), sent to everyone signed in to the hub. */
   setupPage?: string;
   /* The two servers this site uses unless the hub names its own (the site's settings; manager only). '' where it has none. */

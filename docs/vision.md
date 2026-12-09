@@ -20,10 +20,12 @@ This page says where AIOHub is going; not all of it is built.
   switching everyone there at once with their history following (step 3); only the next in line kept ready, failing servers sinking
   below the first that passes, each listed server checked hourly once for the whole site (tiered readiness, step 6);
   the hub moving everyone to the next listed Home server by itself when the one in use fails (the apps failing, its own check failing
-  twice, the next passing), saying when streams come from another server, and telling the manager in one line at an address they give
+  twice, the next passing), saying when streams come from another server, and telling the manager in one line on their own devices
   (step 4); and until it moves, every read the Home server in use fails answered from the person's setup kept ready on the next listed
   one, as streams are (step 5);
-  Background work says how far each job is, and names a ready-made list gone or nearly empty.
+  Background work says how far each job is, and names a ready-made list gone or nearly empty;
+  notifications on each person's own devices, nothing to install: the manager's when the hub acted or needs them, with an address of
+  theirs (ntfy and the like) as an extra place they go, and a member's about their own daily limit, Trakt and apps.
 - **Not built yet:** the source graph under "How it works inside" (rows are still made the way each was first written; the steps
   there: [the source graph](graph.md), of which the first four are built: kept copies that say whether they follow what someone does,
   the hub's own rows answered from what is kept of Trakt and MDBList, read again behind, everybody's rows made by the hub, and each
@@ -41,7 +43,8 @@ This page says where AIOHub is going; not all of it is built.
 4. **Remarkable picks.** Personal, timely, and able to say why they are there. Never a particular title written in by hand.
 5. **One meaning per word.** "Watched", "new" and "popular" mean the same thing on every row and every page, whatever is behind them.
 6. **No corners.** A new source, service, server or kind of row goes in beside what is there, without changing it.
-7. **Each person's is theirs.** What someone watches, and their sign-ins, never reach anyone else. Sharing is choosing to publish a list.
+7. **Each person's is theirs.** What someone watches, and their sign-ins, never reach anyone else: their manager learns only on how many
+   devices their notifications are on. Sharing is choosing to publish a list.
 8. **Say what is happening.** Work in the background says how far it is ("4 of 11 Homes"), how old a thing is, and what stood in.
 9. **Simple to look at.** All of the above is inside. On the outside there are rows, people and a few plain choices.
 

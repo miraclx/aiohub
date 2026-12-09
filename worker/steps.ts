@@ -45,8 +45,8 @@ export const STEPS: Step[] = [
   {name: 'resend', node: 'setups', run: (env, time) => resend(env, time, true)},
   // A hub whose manager set an address to call when Home changes, with a call waiting its turn, has it made (notice.ts, due): one call.
   {name: 'notice', node: 'refresher', shares: true, run: env => due(env)},
-  // A new line under a hub's Needs a look told to its manager's notification address (needs.ts): two hubs a run, each every quarter
-  // hour at most, a few lines each, and only hubs with an address.
+  // A new line under a hub's Needs a look told to its manager (needs.ts): two hubs a run, each every quarter hour at most, a few lines
+  // each, and only hubs whose manager has notifications on (a device, or an address).
   {name: 'needs', shares: true, run: (env, time) => needsTold(env, time)},
   // A setup left on a server the hub moved away from (native.ts, leaving): its removal asked again once a day, four at most a run.
   {name: 'leaving', shares: true, run: env => leaving(env)},

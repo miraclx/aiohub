@@ -281,7 +281,9 @@ requests there use it; other running copies within the minute, as before.
   above). One failing two in a row is failing: greyed on its row, sunk below the first that passes, Needs a look, and It needs you once.
 - **Background work** has a row while a list is kept, Watching servers.
 
-**Notifications (built, 7 December):** one address, under Notifications beneath the Servers card (https only, a public name; kept in the
+**Notifications (built, 7 December; on devices, 9 December):** each line goes to every device where the manager turned notifications on
+(Web Push, learned:D-NT-1: worker/push.ts, from failover.ts's send, in the same run), and to one address if they give one, under
+Notifications beneath the Servers card (https only, a public name; kept in the
 vault by hub, as an ntfy topic is a capability, and never logged), off until it is set, with Send a test. Proved before it is kept (built
 7 December, with the redesign): with ntfy, the page makes a long random topic (`aiohub-` and 24 hex digits) and links to subscribe to it,
 on the web and in the app (`ntfy://`); Send me a code sends six digits there (api.ts, notifyCode: that line and nothing else) and answers a
@@ -361,7 +363,8 @@ by itself.
   server confirms it gone (200, 401 or 404); the manager told once at 30 days. Until then it was given up at 30 days and its password
   dropped, so a server back later kept the keys for good.
 - **History is copied half an hour after watching settles,** and weekly (built).
-- **Notifications:** an address the manager gives; ntfy recommended; two kinds only.
+- **Notifications:** an address the manager gives; ntfy recommended; two kinds only. (9 Dec, owner: the manager's own devices first, by Web
+  Push, built in; the address an extra place they also go: learned:D-NT-1.)
 - **(7 Dec, building step 4)** The checks and the switch run in the cron, and in each run between the fifth minutes only after one read
   finds apps failing lately; nothing new in an app's call. The uptime tracker is not asked (the next server's own check is fresher and
   more direct). The same line at most once in six hours. Lines carry no clock time.
