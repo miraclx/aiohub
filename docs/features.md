@@ -104,6 +104,12 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](conf
   that Home; whoever shared a list has no say.
 - **Ready-made rows.** Add row offers rows for film series, studios, seasons and more, and marks "Because you watched or saved"
   those holding something the person watched or saved.
+- **A see-now list.** On their own Accounts page, under Trakt, a person can pick one of their own Trakt lists as their see-now list,
+  or make one ("See now", private). Its titles come first in their Watchlist row, in the list's own order, then the rest of their
+  watchlist, each title once; shuffling the row shuffles all of it. It is not in their My lists row. Once they start one of its
+  titles (two minutes of a film, or of any episode of a show, or a tick), the hub takes it off the list on Trakt, with Trakt sync on,
+  and Continue Watching or Next Up carry it from there. Off until they pick one; only with Trakt connected. A free Trakt account
+  that is at its list limit is told so, and picks one it has. Reading it costs what that list as a row of its own would.
 - **Lists shared with the hub.** A person can share their own Trakt lists, and lists they liked there, from their Accounts page.
   Others add them from Add row ("Shared by Ada"), read with the sharer's Trakt and under the viewer's content limit. The manager
   can add them to a person's Home, a group's or the hub's, where they reach everyone who follows it. The sharer sees each of their

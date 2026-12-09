@@ -244,7 +244,8 @@ const READS = {
   // Her own lists (one private), one she liked, and what her private list holds, in its own order.
   '/users/me/lists': [{name: 'Heist nights', privacy: 'private', item_count: 2, ids: {trakt: 501, slug: 'heist-nights'}}],
   '/users/likes/lists': [{type: 'list', list: {name: 'Liked one', privacy: 'public', item_count: 1, ids: {trakt: 777}}}],
-  '/users/me/lists/501/items': [{type: 'movie', movie: MOVIE.pulp}, {type: 'show', show: BB}],
+  // (`list501`: what a test gives it instead, which a removal from it changes.)
+  '/users/me/lists/501/items': () => trakt.list501 ?? [{type: 'movie', movie: MOVIE.pulp}, {type: 'show', show: BB}],
   '/lists/777/items': [{type: 'person', person: {name: 'Someone'}}, {type: 'movie', movie: {...MOVIE.gump, votes: 40}}, {type: 'show', show: {...BB, votes: 900}}],
 };
 // Lists anyone may look up on Trakt with the site's app alone: one public, one private.
@@ -343,6 +344,17 @@ function traktAnswer(request, path, body, send, answer) {
   // A paused spot removed by its id (DELETE /sync/playback/{id}): 204, or 404 for one she does not have.
   const unpaused = request.method === 'DELETE' && /^\/sync\/playback\/(\d+)$/.exec(path);
   if (unpaused) {const id = Number(unpaused[1]), had = (trakt.playback ?? []).some(spot => spot.id === id); trakt.playback = (trakt.playback ?? []).filter(spot => spot.id !== id); answer.writeHead(had ? 204 : 404); return answer.end();}
+  // A list made on her Trakt (POST /users/me/lists, as Trakt's docs give it): 201 with the list and its id; 420 while her account is
+  // at its list limit (`listLimit`), as a free account may be.
+  if (path === '/users/me/lists') return trakt.listLimit ? send(420, {}) : send(201, {name: body.name, privacy: body.privacy, item_count: 0, ids: {trakt: 601, slug: 'see-now'}});
+  // Titles taken off one of her lists (POST /users/me/lists/{id}/items/remove: films and shows by their ids): her list 501, as a test
+  // gave it (`list501`), loses them; 200 with how many went.
+  const unlisted = /^\/users\/me\/lists\/(\d+)\/items\/remove$/.exec(path);
+  if (unlisted) {
+    const same = (a, b) => (!!a.imdb && a.imdb === b.imdb) || (!!a.tmdb && a.tmdb === b.tmdb), gone = [...(body.movies ?? []), ...(body.shows ?? [])];
+    if (unlisted[1] === '501' && trakt.list501) trakt.list501 = trakt.list501.filter(entry => !gone.some(media => same(media.ids ?? {}, (entry.movie ?? entry.show).ids)));
+    return send(200, {deleted: {movies: (body.movies ?? []).length, shows: (body.shows ?? []).length}, not_found: {movies: [], shows: []}});
+  }
   // A show dropped, or taken off her dropped shows, as Trakt's docs give the calls (POST /users/hidden/dropped and its /remove:
   // shows by their ids): kept in her hidden list, which the hub reads for her rows.
   if (path === '/users/hidden/dropped' || path === '/users/hidden/dropped/remove') {
@@ -3134,6 +3146,84 @@ const pack = (kind, imdb, season, episode) => {
   b.writeUInt16BE(kind === 'episode' ? season : 0xffff, 9); b.writeUInt16BE(kind === 'episode' ? episode : 0xffff, 11); b[13] = 1; const h = b.toString('hex');
   return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
 };
+/* The see-now list (worker/seenow.ts, learned:D-RW-3). */
+test('the see-now list: one of her own Trakt lists, hers to pick on her own page with Trakt connected; it leads her Watchlist row in its own order, each title once, shuffled with the rest, for what one list row costs; her My lists row leaves it out; a title she starts leaves it through the outbox, only with Trakt sync on; Make one called See now, Trakt’s list limit, and a list gone from Trakt', async () => {
+  trakt.expiresIn = 7 * 86400; await connect(); assert.equal((await adaSite('POST', '/api/people/ada/matching', {on: false})).status, 200);
+  const hubId = sql('SELECT id FROM hubs')[0].id, had = sql("SELECT data FROM people WHERE id = 'ada'")[0].data, me = async () => (await adaSite('GET', '/api/state')).body.hub.people[0];
+  const choose = (body, who = adaSite) => who('POST', '/api/people/ada/seenow', body), META = {title: 'Meta Movie', ids: {imdb: 'tt0133093', tmdb: 603}}, META_SHOW = {title: 'Meta Show', ids: {imdb: 'tt0944947', tmdb: 1399}};
+  const was = {watchlist: trakt.watchlist, lists: lists.watchlist, mine: READS['/users/me/lists']}; trakt.watchlist = null; lists.watchlist = [];
+  // Her list: a show, a film, and a film on her watchlist too, in its own order.
+  trakt.list501 = [{type: 'show', show: META_SHOW}, {type: 'movie', movie: MOVIE.pulp}, {type: 'movie', movie: META}];
+  const EP4 = pack('episode', 'tt0944947', 1, 4), EP5 = pack('episode', 'tt0944947', 1, 5), PULP = pack('movie', 'tt0110912');
+  HELD[EP4] = {Id: EP4, Type: 'Episode', Name: 'Four', SeriesId: SHOW, SeriesName: 'Meta Show', ParentIndexNumber: 1, IndexNumber: 4, ProviderIds: {}, RunTimeTicks: 3000e7};
+  HELD[EP5] = {...HELD[EP4], Id: EP5, Name: 'Five', IndexNumber: 5}; HELD[PULP] = {Id: PULP, Type: 'Movie', Name: 'Pulp Fiction', ProviderIds: {Tmdb: '680', Imdb: 'tt0110912'}, RunTimeTicks: 9000e7, UserData: {}};
+  try {
+    // Her Home with My lists on, its lists as the cron last worked them out.
+    sql("DELETE FROM rows_cache WHERE person = 'ada' AND (kind LIKE 'list_mine_%' OR kind LIKE '%watchlist%' OR kind IN ('lists', 'shelf'))");
+    sql(`UPDATE people SET data = json_set(data, '$.rows', json('${JSON.stringify([{id: 'watchlist', title: 'Watchlist', kind: 'List', source: 'Trakt', origin: 'own', on: true}, {id: 'trakt-lists', title: 'My lists', kind: 'Collection · 2 lists', source: 'Trakt · your lists', origin: 'own', on: true}])}')) WHERE id = 'ada'`);
+    sql(`INSERT INTO rows_cache (hub, person, kind, at, items) VALUES ('${hubId}', 'ada', 'shelf', unixepoch(), '${JSON.stringify([{id: 'trakt-mine.501', title: 'Heist nights', first: '', cover: ''}, {id: 'mdblist-mine.4242.movie', title: 'Award winners', first: '', cover: ''}])}')`);
+    await syncAll();
+    const tiles = () => collectionsOf('Ada').find(item => item.id === 'aiohub-trakt-lists')?.folders.map(folder => folder.title), url = catalogsOf('Ada').find(item => item.id === 'custom.aiohub_rows.all.watchlist').sourceUrl;
+    const ids = async (at = url) => (await (await fetch(at)).json()).metas.map(meta => meta.id), listReads = () => trakt.reads.filter(read => read.where === '/users/me/lists/501/items').length;
+    assert.deepEqual(tiles(), ['Heist nights', 'Award winners']); assert.deepEqual(await ids(), ['tt0133093', 'tt0944947', 'tmdb:550'], 'her watchlist, newest added first');
+    // Off to start with. Hers alone to choose, one of her own Trakt lists (never one she liked, nor one not on her Trakt).
+    assert.equal((await me()).seeNow, null); assert.equal((await choose({list: 'trakt-mine.501'}, owner)).status, 403);
+    assert.equal((await choose({list: 'trakt-liked.777'})).status, 400); assert.equal((await choose({list: 'trakt-mine.999'})).status, 404); assert.equal((await me()).seeNow, null);
+    assert.deepEqual((await choose({list: 'trakt-mine.501'})).body, {seeNow: {list: 'trakt-mine.501', name: 'Heist nights'}});
+    // Her page says it with how many titles it holds (as Trakt counted them, until the hub reads it); her manager's never does.
+    assert.deepEqual((await me()).seeNow, {list: 'trakt-mine.501', name: 'Heist nights', count: 2}); assert.equal((await owner('GET', '/api/state')).body.hub.people.find(person => person.id === 'ada').seeNow, undefined);
+    // Her Watchlist row: the list first, in its own order, then her watchlist less what the list has. One read of the list, as for the
+    // list as a row; opened again within its quarter of an hour, nothing is asked of Trakt.
+    trakt.reads = []; const led = ['tt0944947', 'tt0110912', 'tt0133093', 'tmdb:550'];
+    assert.deepEqual(await ids(), led); assert.equal(listReads(), 1); assert.deepEqual(await ids(), led); assert.equal(listReads(), 1);
+    assert.equal((await me()).seeNow.count, 3, 'as far as it was read');
+    // Shuffled (learned:D-RW-2), the whole row is.
+    assert.deepEqual([...await ids(url.replace('/catalog/', '/shuffled/catalog/'))].sort(), [...led].sort());
+    // Her My lists row leaves it out, on her setup and her page: it leads her Watchlist row already.
+    await syncAll(); assert.deepEqual(tiles(), ['Award winners']); assert.deepEqual((await me()).shelfTiles.map(tile => tile.id), ['mdblist-mine.4242.movie']);
+    // With Trakt sync off, an episode of the show played for minutes changes nothing: nothing to Trakt, nothing kept, the row as it was.
+    const play = async item => {for (const [at, ago] of [[0, 700], [70, 630], [160, 540], [300, 400]]) {await say(at ? '/Sessions/Playing/Progress' : '/Sessions/Playing', {ItemId: item, PositionTicks: at * 1e7, IsPaused: false}, ago); await pause(300);} await idle();};
+    trakt.calls = []; await play(EP4); assert.deepEqual(trakt.calls, []); assert.deepEqual(waiting(), []); assert.deepEqual(await ids(), led);
+    // With it on: a film she starts leaves the list once two minutes have played, once, by its ids, and leaves the row at once, with
+    // nothing read again.
+    await syncOn(); trakt.calls = []; trakt.reads = []; await play(PULP);
+    const unlisted = () => trakt.calls.filter(call => call.path.endsWith('/items/remove')).map(({path, body}) => ({path, body}));
+    assert.deepEqual(unlisted(), [{path: '/users/me/lists/501/items/remove', body: {movies: [{ids: {tmdb: 680, imdb: 'tt0110912'}}]}}]);
+    assert.deepEqual(trakt.list501.map(entry => (entry.movie ?? entry.show).title), ['Meta Show', 'Meta Movie']);
+    assert.deepEqual(await ids(), ['tt0944947', 'tt0133093', 'tmdb:550']); assert.equal(listReads(), 0);
+    // A show leaves with any episode started. Trakt asking the hub to wait: kept in the outbox until then, and gone from the lead at
+    // once (it is on her watchlist too, so it stays there, where the watchlist puts it).
+    trakt.calls = []; trakt.retryAfter = 600; trakt.refuse = 0;
+    await say('/Sessions/Playing', {ItemId: EP5, PositionTicks: 0}, 700); await heard(1); trakt.refuse = 1;
+    for (const [at, ago] of [[70, 630], [160, 540]]) {await say('/Sessions/Playing/Progress', {ItemId: EP5, PositionTicks: at * 1e7, IsPaused: false}, ago); await pause(300);} await idle();
+    assert.deepEqual(unlisted(), []); assert.deepEqual(waiting(), [{kind: 'unlist', path: '/users/me/lists/501/items/remove'}]);
+    assert.deepEqual(await ids(), ['tt0133093', 'tt0944947', 'tmdb:550']);
+    trakt.retryAfter = 0; resumed(); await cron(); await idle();
+    assert.deepEqual(unlisted(), [{path: '/users/me/lists/501/items/remove', body: {shows: [{ids: {tmdb: 1399, imdb: 'tt0944947'}}]}}]); assert.deepEqual(waiting(), []);
+    assert.deepEqual(trakt.list501.map(entry => entry.movie.title), ['Meta Movie']);
+    // Make one called See now: Trakt's list limit says so plainly and changes nothing; else a private list, hers at once.
+    trakt.listLimit = true; const limited = await choose({make: true});
+    assert.equal(limited.status, 409); assert.equal(limited.body.message, 'Your Trakt account is at its list limit. Pick one of your lists instead.'); assert.equal((await me()).seeNow.list, 'trakt-mine.501');
+    trakt.listLimit = false; trakt.calls = [];
+    assert.deepEqual((await choose({make: true})).body, {seeNow: {list: 'trakt-mine.601', name: 'See now'}});
+    assert.deepEqual(trakt.calls.map(({path, body}) => [path, body.name, body.privacy]), [['/users/me/lists', 'See now', 'private']]);
+    assert.deepEqual((await me()).seeNow, {list: 'trakt-mine.601', name: 'See now', count: 0}); await syncAll(); assert.deepEqual(tiles(), ['Heist nights', 'Award winners'], 'Heist nights is back in My lists');
+    // One called See now already: that one, nothing made.
+    READS['/users/me/lists'] = [...was.mine, {name: 'See now', privacy: 'private', item_count: 4, ids: {trakt: 602}}]; sql("DELETE FROM rows_cache WHERE person = 'ada' AND kind = 'lists'"); trakt.calls = [];
+    assert.deepEqual((await choose({make: true})).body, {seeNow: {list: 'trakt-mine.602', name: 'See now'}}); assert.deepEqual(trakt.calls, []);
+    // A see-now list Trakt says is not there (deleted on Trakt): she has none, and her Watchlist row is her watchlist.
+    assert.deepEqual(await ids(), ['tt0133093', 'tt0944947', 'tmdb:550']); assert.equal((await me()).seeNow, null);
+    // Turned off by her; and gone with her Trakt.
+    assert.equal((await choose({list: 'trakt-mine.501'})).status, 200); assert.equal((await choose({off: true})).status, 200); assert.equal((await me()).seeNow, null);
+    assert.equal((await choose({list: 'trakt-mine.501'})).status, 200); assert.equal((await adaSite('DELETE', '/api/people/ada/scrobble')).status, 200);
+    assert.deepEqual(sql("SELECT kind FROM rows_cache WHERE person = 'ada' AND kind = 'seenow'"), []); assert.equal((await choose({list: 'trakt-mine.501'})).status, 409);
+  } finally {
+    trakt.watchlist = was.watchlist; lists.watchlist = was.lists; READS['/users/me/lists'] = was.mine; delete trakt.list501; trakt.listLimit = false; trakt.retryAfter = 0; trakt.refuse = 0;
+    sql(`UPDATE people SET data = '${had.replaceAll("'", "''")}' WHERE id = 'ada'; DELETE FROM plays WHERE item IN ('${EP4}', '${EP5}', '${PULP}'); DELETE FROM sittings WHERE item IN ('${EP4}', '${EP5}', '${PULP}'); DELETE FROM trakt_outbox WHERE person = 'ada'; DELETE FROM runs WHERE job = 'trakt-pause'`);
+    sql("DELETE FROM rows_cache WHERE person = 'ada' AND (kind LIKE 'list_mine_%' OR kind LIKE '%watchlist%' OR kind IN ('lists', 'shelf', 'seenow'))");
+    await connect(); assert.equal((await adaSite('POST', '/api/people/ada/matching', {on: false})).status, 200); assert.deepEqual(await syncAll(), {state: 'ok'});
+  }
+});
 test('two places are compared and copied across: paused points both ways, a move back Here that echoes nowhere, Here and Trakt (only with Trakt sync on), a move to MDBList', async () => {
   trakt.expiresIn = 7 * 86400; await connect(); trakt.calls = []; trakt.reads = [];
   // Connected, with sync off: anything between her progress and Trakt is refused, looking included, and Trakt is not asked.

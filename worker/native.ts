@@ -7,7 +7,7 @@ import type {Addon, Kind, Limit, Part, Row, Settings, Shared} from '../src/data'
 import type {Env} from './util';
 import {MOUNT, gate, getSecret, hosted, inTurn, newToken, now, plain, putSecret, seal, sha, stayed, unseal} from './util';
 import {keyOf, type HubKey} from './mdblist';
-import {CUSTOM, ROWS, addressOf, catalogFor, catalogOf, customId, fills, forYouRow, hubMade, servedOf, serviceRow, sharedServed} from './rows';
+import {CUSTOM, ROWS, SEE_NOW, addressOf, catalogFor, catalogOf, customId, fills, forYouRow, hubMade, seeNowIn, servedOf, serviceRow, sharedServed} from './rows';
 import {SERVICES_ROUND, madeIn, serviceCatalog, serviceFor} from './services';
 import {TRENDING_RATED as TRENDING_SEARCH, everyoneOf, everyoneServed, folderOf} from './everyone';
 import {READY, STREAMS, SUBSOURCE_AT, manifestsStale, streamsOf, variantOf, type Streamed} from './streams';
@@ -1122,7 +1122,8 @@ async function setups(site: Env, hub: {id: string; data: string}, origin: string
   const [secretRows, groupRows, personRows, pickRows, shelfRows, shareRows, serviceRows, behindRows, healthRows] = await env.DB.batch([env.DB.prepare('SELECT owner, kind, value FROM secrets WHERE hub = ?').bind(hub.id), env.DB.prepare('SELECT id, name, data FROM groups WHERE hub = ?').bind(hub.id), env.DB.prepare(`SELECT id, grp, name, data, jf, left_at, EXISTS (SELECT 1 FROM sync y WHERE y.hub = people.hub AND y.person = people.id AND y.matching = 1) AS synced,
       ${WHO_PLAYED} AS played FROM people WHERE hub = ? ORDER BY created, id`).bind(hub.id),
     env.DB.prepare('SELECT person, picks FROM foryou WHERE hub = ?').bind(hub.id),
-    env.DB.prepare('SELECT person, items FROM rows_cache WHERE hub = ? AND kind = ?').bind(hub.id, SHELF),
+    // With each person's see-now list (rows.ts, SEE_NOW), which leads their Watchlist row and so is not in their My lists row.
+    env.DB.prepare('SELECT person, kind, items FROM rows_cache WHERE hub = ? AND kind IN (?, ?)').bind(hub.id, SHELF, SEE_NOW),
     // The lists people here shared with the hub (shared.ts): a row for each sharer on everyone else's Home, off until switched on.
     sharesQuery(env, hub.id),
     env.DB.prepare('SELECT items FROM rows_cache WHERE hub = ? AND person = ? AND kind = ?').bind(hub.id, HUB_OWNER, SERVICES_ROUND),
@@ -1133,7 +1134,9 @@ async function setups(site: Env, hub: {id: string; data: string}, origin: string
   const shares = sharesFrom(shareRows.results), services = madeIn((serviceRows.results[0] as {items: string} | undefined)?.items);
   const healths = healthsOf((healthRows.results[0] as {items?: string} | undefined)?.items), nextHome = nextOf(healths, 'home', listedHomes);
   // Each person's Trakt lists as the cron last worked them out (shelf.ts), for their My lists row.
-  const shelves = new Map((shelfRows.results as {person: string; items: string}[]).map(row => [row.person, shelfFrom(row.items)]));
+  // Their see-now list is left out of the tiles, and of the row of their own shared lists on their Home (onceOn): it leads their Watchlist row.
+  const shelfOf = shelfRows.results as {person: string; kind: string; items: string}[], seeNow = new Map(shelfOf.filter(row => row.kind === SEE_NOW).map(row => [row.person, `trakt-mine.${seeNowIn(row.items)?.list}`]));
+  const shelves = new Map(shelfOf.filter(row => row.kind === SHELF).map(row => [row.person, shelfFrom(row.items)])), tiled = (person: string) => shelves.get(person)?.filter(list => list.id !== seeNow.get(person));
   // What fills each person's For you places today (foryou.ts): only what was picked and kept, so every sync writes the same.
   const forYou = new Map((pickRows.results as {person: string; picks: string}[]).map(row => [row.person, JSON.parse(row.picks) as Record<string, Pick>]));
   const whoPlayed = personRows.results as {id: string; played: number | null}[];
@@ -1178,7 +1181,7 @@ async function setups(site: Env, hub: {id: string; data: string}, origin: string
     // Someone with Trakt or MDBList connected and no Home of their own gets those rows above the shared ones.
     const rows = rowsOf(own.rows, above.rows, {trakt: hubTrakt, lists: keyed.has(row.id), watched: hubTrakt || keyed.has(row.id) || played.has(row.id), interest: fetched.has(row.id), synced: !!row.synced, kids: {...above.settings, ...own.settings}.limit === 'kids'}, own.picks, sharesFor(shares));
     // A row of their own shared lists, from the Home above, holds only what their own lists rows there do not (data.ts, onceOn).
-    return {id: row.id, name: row.name, want: {art: rowsAt, rows, settings: settingsOf(above.settings, own.settings), lists, reads, served: at ? {at, trakt: hubTrakt, lists: keyed.has(row.id), own: !!(lists || reads), services} : null, picks: forYou.get(row.id), shelf: shelves.get(row.id), shares: onceOn(shares, row.id, rows, hubTrakt ? shelves.get(row.id) : [])} as Want, tracks: !!lists, jf: row.jf, streams: streamed.get(row.id)!.address, left: !!row.left_at};
+    return {id: row.id, name: row.name, want: {art: rowsAt, rows, settings: settingsOf(above.settings, own.settings), lists, reads, served: at ? {at, trakt: hubTrakt, lists: keyed.has(row.id), own: !!(lists || reads), services} : null, picks: forYou.get(row.id), shelf: tiled(row.id), shares: onceOn(shares, row.id, rows, hubTrakt ? tiled(row.id) : [], hubTrakt ? seeNow.get(row.id) : undefined)} as Want, tracks: !!lists, jf: row.jf, streams: streamed.get(row.id)!.address, left: !!row.left_at};
   });
 
   // Home. The hub has one setup on AIOMetadata, the Home everyone starts from; each person's own is made further down (syncFronts).

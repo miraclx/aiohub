@@ -963,6 +963,30 @@ limits, ST the manager's Status page) and a number. Confidence: measured
 - Code: `src/data.ts` (shuffleSaid), `src/home.tsx` (ShuffleRow), `worker/api.ts` (cleanRows), `worker/native.ts` (mixedBy, plainOf,
   forYouOf, homeOf), `worker/rows.ts` (SHUFFLED, rows, rowOf), `worker/turn.ts` (shuffled), `tests/aiom.test.mjs`, `tests/browser.mjs`
 
+### D-RW-3 A see-now list leads the Watchlist row, and a title leaves it once started
+- Decided: 9 Dec, by the owner.
+- Reason: something remembered (watchlisted, half-seen, or seen and wanted again) should come to the front without being remembered
+  again, and once started, Continue Watching and Next Up should carry it. Trakt's own order for the watchlist does not do it: a new
+  add goes to the bottom of the user's order, not the top (checked live on a test account, 9 Dec), so the row would show oldest first
+  for anyone who never rearranges, and a heart would put a title last. Nor does the watchlist hold a show already started (Trakt
+  drops a title from it at first watch), so a half-seen show or a rewatch could not be put first that way.
+- Rule: on their own Accounts page, under Trakt, a person picks one of their own Trakt lists (never one they liked) as their see-now
+  list, shown by name with how many titles it holds, or makes one in one tap ("See now", private). Off by default; only with Trakt
+  connected; theirs alone (their manager neither sees nor sets it). Trakt's 420 (a free account at its list limit) says so plainly
+  and to pick one they have. Their Watchlist row is the list's titles in its own order, then the watchlist as before (newest added
+  first), each title once; Shuffle (D-RW-2) shuffles the whole row. Their My lists row leaves the list out, as it already leads the
+  Watchlist row (their shared row on their own Home counts it as shown too). A sitting of one of its titles that comes to two
+  minutes played (the hub's "started", by sitting, so a half-seen title resumed or a rewatch counts; any episode of a show), or a
+  tick, takes it off the list on Trakt through the outbox, only with Trakt sync on (deliver asks), so a wait Trakt asked for is kept;
+  it leaves the kept pages at once, so it stops leading the row. Only a title on the list as far as the hub read it. The choice goes
+  with their Trakt, and when Trakt says the list is not there.
+- Rejected: following Trakt's own watchlist order (adds land last, above); a hub-side pin ("Up first" kept by the hub), which needs
+  the site to show and search titles and is a second list with one meaning.
+- Cost: what that list as a row of its own costs ([limits.md](limits.md), What the see-now list costs).
+- Code: `worker/seenow.ts`, `worker/rows.ts` (SEE_NOW, fill, listedOf, fetchPage), `worker/front.ts` (note), `worker/trakt.ts` (playedOf,
+  Call, sendFor), `worker/native.ts` (setups), `worker/api.ts` ('seenow', state), `src/pages.tsx` (SeeNow), `tests/aiom.test.mjs`,
+  `tests/browser.mjs`
+
 ### D-SH-1 A shared list can be on the hub's and groups' Homes; the sharer sees each list once
 - Decided: 8 Dec, by the owner (the hub's and groups' Homes); the sharer's own Home as built.
 - Reason: a list shared with the hub could only be added to a person's Home, one at a time. The manager wanted to put it before

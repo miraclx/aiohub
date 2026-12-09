@@ -191,6 +191,23 @@ not measured on a hub:
 - **Under a content limit,** every title of a shuffled long list waits to be rated, not only its first pages: more TMDB lookups the
   first day (the rating step's own pace, a few a run), then none.
 
+### What the see-now list costs
+
+A person's see-now list leads their Watchlist row (learned:D-RW-3, worker/seenow.ts). Worked out from the code and checked by the tests
+(tests/aiom.test.mjs, the see-now list), not measured on a hub:
+
+- **Outside calls: what the list as a row of its own costs.** It is read through the same kept pages as that list on their Home
+  (`list_mine_<id>`): a hundred titles a page, read again behind once fifteen minutes old, and only while their Watchlist is opened;
+  a further page only once the row reaches it. A short list opened through an evening is one call to Trakt each quarter of an hour at
+  most; none while nobody opens the row. Without a list chosen, nothing.
+- **Database rows read: one more per Watchlist page with Trakt connected** (their choice, by key), and with a list chosen its kept
+  pages by key (two for a short list: its page and the empty page after it; ten at most).
+- **A start that leaves it: one write to Trakt,** through the outbox (together with others of its kind waiting in their line), and one
+  write here for the kept page it leaves. Nothing is read per play report: only a sitting that comes to two minutes played, with
+  Trakt sync on, reads the database once (their choice and the title's ids), and its kept pages if they have a list.
+- **Make one called See now:** one write to Trakt, once.
+- **Their page:** one more query in the state (by key); the setups read it in the query they made already.
+
 ### What SubSource's cue costs
 
 The hub takes the SubSource add-on's own cue out of its subtitle files on their way to the apps (learned:D-SS-1, worker/cue.ts).

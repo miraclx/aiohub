@@ -153,7 +153,10 @@ export interface Levelling {total: number; done: number; home: number; suggest: 
    taken it in (worker/history.ts), once that is over a day; the hub keeps sending it by itself. */
 /* `left`: they left the hub (worker/api.ts, leave), when (unix seconds): nothing of theirs plays, syncs or is made until whoever runs it
    brings them back, and nothing of theirs is deleted. Their own page then shows only that (pages.tsx, JoinPage). */
-export interface Person {left?: number; historyOwed?: number; silent?: {device: string; since: number | null}[]; over?: boolean; made?: number; passkeys?: number; level?: Levelling | null; matching?: Matching | null; hearts?: {on: boolean; extra?: number; more?: boolean} | null; forYou?: Record<string, string>; forYouKinds?: Record<string, string>; pickedAt?: number; picking?: Picking; forYouDetail?: ForYouDetail; shelfAt?: number; shelfTiles?: {id: string; title: string; image: string; liked?: boolean}[]; played?: boolean; fetched?: boolean; moving?: 'mdblist' | 'here' | null; listsKept?: boolean; v?: number; ready?: boolean; history?: {username: string; again: boolean} | null; listsName?: string; id: string; name: string; groupId: string; joined: boolean; paused?: boolean; trakt: boolean; lists: boolean; rows: Row[] | null; picks?: Record<string, boolean>; settings: Overrides; can: {arrange: boolean; add: boolean; playback: boolean; limit?: boolean}; pin: string | null; password: string; devices: Device[]}
+// seeNow: their see-now list (worker/seenow.ts), on their own page only: which of their Trakt lists, its name, and how many titles it
+// holds as far as the hub read it. null for none.
+export interface SeeNow {list: string; name: string; count: number}
+export interface Person {left?: number; historyOwed?: number; silent?: {device: string; since: number | null}[]; over?: boolean; made?: number; passkeys?: number; level?: Levelling | null; matching?: Matching | null; hearts?: {on: boolean; extra?: number; more?: boolean} | null; forYou?: Record<string, string>; forYouKinds?: Record<string, string>; pickedAt?: number; picking?: Picking; forYouDetail?: ForYouDetail; shelfAt?: number; shelfTiles?: {id: string; title: string; image: string; liked?: boolean}[]; seeNow?: SeeNow | null; played?: boolean; fetched?: boolean; moving?: 'mdblist' | 'here' | null; listsKept?: boolean; v?: number; ready?: boolean; history?: {username: string; again: boolean} | null; listsName?: string; id: string; name: string; groupId: string; joined: boolean; paused?: boolean; trakt: boolean; lists: boolean; rows: Row[] | null; picks?: Record<string, boolean>; settings: Overrides; can: {arrange: boolean; add: boolean; playback: boolean; limit?: boolean}; pin: string | null; password: string; devices: Device[]}
 /* Someone in the hub who shared lists with it (worker/shared.ts): the row their lists make on everyone else's Home
    (`shared-by.<id>`), their name, and each list as it is served (`shared.<id>`), named and pictured. `by`: whose it is, told to
    the sharer themselves and to the manager only; `list`: which of their own lists each is (trakt-mine.<id> or trakt-liked.<id>),
@@ -186,8 +189,10 @@ export const sharesFor = (shared: Shared[] | undefined): Row[] => (shared ?? [])
    group's Home, leaves out each list their My lists or Lists I liked row there shows already. `shelf`: their lists as those two rows
    hold them (worker/shelf.ts), only when the hub reads their Trakt, as only then do those rows show a Trakt list. Which list each is
    (`list`) is known to the Worker and to the sharer alone, so the manager's view of their Home shows the row whole. */
-export function onceOn(shared: Shared[] | undefined, person: string, rows: Row[], shelf: {id: string; title: string}[] = []): Shared[] {
+// (`seeNow`: their see-now list, which leads their Watchlist row, so it is left out too: worker/seenow.ts.)
+export function onceOn(shared: Shared[] | undefined, person: string, rows: Row[], shelf: {id: string; title: string}[] = [], seeNow?: string): Shared[] {
   const shown = new Set(rows.filter(row => row.on && SHELF_TITLES[row.id]).flatMap(row => tilesOf(shelf.filter(list => /^(trakt|mdblist)-liked\./.test(list.id) === (row.id === 'trakt-liked-lists')), row.tiles).filter(list => !list.hidden).map(list => list.id)));
+  if (seeNow) shown.add(seeNow);
   return (shared ?? []).map(share => share.by !== person ? share : {...share, lists: share.lists.filter(list => !list.list || !shown.has(list.list))});
 }
 /* A row's folders as this Home has them: in its order, under its names, hidden or not. A list it has not seen yet comes last, shown. */

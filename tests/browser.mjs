@@ -30,6 +30,8 @@ const vars = async set => assert.equal((await fetch(`${BASE}/api/__test/vars`, {
 // (traktIn, below), where the page calls it.
 // The hub's notifications (worker/failover.ts: the test run sends each here as /notify/<host><path>), as they came.
 const notifications = [];
+// What Trakt answers when a list is made there (worker/seenow.ts, makeList).
+const traktMade = {status: 201};
 // The refresh address (worker/notice.ts: the test run sends each call here as /notice<path>), answering as `refresher` says.
 const refresher = {status: 202, body: '{"wanted":true}'};
 http.createServer(async (request, answer) => {
@@ -47,6 +49,8 @@ http.createServer(async (request, answer) => {
   if (request.url === '/api/v1/status') return send(200, {data: {settings: {protected: false, presets: ['custom', 'stremthruStore', 'torrentio', 'comet', 'meteor', 'stremthruTorz', 'opensubtitles-v3-plus', 'subsource'].map(ID => ({ID}))}}});
   // Ada's own Trakt lists (one private) and one she liked, read through the hub's Trakt link once she connects it: more than Add
   // row shows at first.
+  // A list made on her Trakt (the see-now list's Make one): Trakt's answer as `traktMade` says, 420 for an account at its list limit.
+  if (request.method === 'POST' && request.url === '/trakt/users/me/lists') return traktMade.status === 201 ? send(201, {name: JSON.parse(raw).name, privacy: 'private', item_count: 0, ids: {trakt: 601}}) : send(traktMade.status, {});
   if (request.url.startsWith('/trakt/users/me/lists')) return send(200, [{name: 'Heist nights', privacy: 'private', item_count: 12, ids: {trakt: 501}},
     ...['Rainy days', 'Space operas', 'Courtroom', 'Road trips', 'Slow cinema'].map((name, n) => ({name, privacy: 'public', item_count: 20 + n, ids: {trakt: 502 + n}}))]);
   if (request.url.startsWith('/trakt/users/likes/lists')) return send(200, [{type: 'list', list: {name: 'Sunday westerns', item_count: 8, ids: {trakt: 777}}}]);
@@ -1233,6 +1237,26 @@ await owner.goto(BASE + '/#/hub'); await owner.reload(); await owner.getByRole('
 assert.equal(await owner.evaluate(async () => {const hub = (await (await fetch('/api/state')).json()).hub; return (await fetch('/api/hub', {method: 'PUT', headers: {'content-type': 'application/json'}, body: JSON.stringify({...hub, rows: hub.rows.filter(row => !row.id.startsWith('shared'))})})).status;}), 200);
 assert.equal(await owner.evaluate(async () => (await fetch('/api/people/lu', {method: 'DELETE'})).status), 200);
 await guest.goto(BASE + '/#/me/accounts'); await trakt.getByText('Connected as adatrakt').waitFor();
+// The see-now list (worker/seenow.ts, learned:D-RW-3): one line on the Trakt card of her own Accounts page, off to start with. Choose
+// opens her own Trakt lists (never the ones she liked), a Use each, and Make one called See now; with her sync off it says what that
+// changes. Trakt's list limit is said plainly, and nothing is chosen.
+const seeNow = trakt.locator('.see-now'), seeSheet = guest.getByRole('dialog', {name: 'See now list'}), seeLine = text => seeNow.locator('.share-line > span').filter({hasText: new RegExp(`^${text}$`)}).waitFor();
+await seeLine('See now list · Off'); await seeNow.getByText('Pick one of your Trakt lists to come first in your Watchlist row.', {exact: true}).waitFor();
+await seeNow.getByRole('button', {name: 'Choose a see-now list'}).click(); await seeSheet.getByText('Slow cinema').waitFor();
+assert.equal(await seeSheet.getByRole('button', {name: /^Use .+ as your see-now list$/}).count(), 6, 'her own six'); assert.equal(await seeSheet.getByText('Sunday westerns').count(), 0);
+await seeSheet.getByText('That needs Trakt sync on: with it off, titles stay on the list until you take them off.', {exact: false}).waitFor();
+traktMade.status = 420; await seeSheet.getByRole('button', {name: 'Make one called See now'}).click();
+await toast(guest).filter({hasText: 'Your Trakt account is at its list limit. Pick one of your lists instead.'}).waitFor(); await seeSheet.getByText('Slow cinema').waitFor();
+await seeSheet.getByRole('button', {name: 'Use Heist nights as your see-now list'}).click(); await toast(guest).filter({hasText: '“Heist nights” is your see-now list'}).waitFor(); await seeSheet.waitFor({state: 'detached'});
+await seeLine('Your see-now list: Heist nights · 12 titles'); await seeNow.getByText('Its titles come first in your Watchlist row. With Trakt sync on, a title leaves the list once you start it.', {exact: true}).waitFor();
+await shot(guest, '6g-see-now'); for (const size of SIZES) await looked(guest, '6g-see-now', ...size, trakt);
+// Change: the one in use says so; Make one called See now makes it and uses it; then she stops using one.
+traktMade.status = 201; await seeNow.getByRole('button', {name: 'Change your see-now list'}).click(); await seeSheet.getByRole('button', {name: 'Heist nights is your see-now list'}).and(guest.locator(':disabled')).waitFor();
+if (shots) for (const size of SIZES) await looked(guest, '6h-see-now-sheet', ...size, seeSheet);
+await seeSheet.getByRole('button', {name: 'Make one called See now'}).click(); await toast(guest).filter({hasText: '“See now” is your see-now list'}).waitFor();
+await seeLine('Your see-now list: See now · 0 titles');
+await seeNow.getByRole('button', {name: 'Change your see-now list'}).click(); await seeSheet.getByRole('button', {name: 'Stop using a see-now list'}).click(); await toast(guest).filter({hasText: 'You have no see-now list now'}).waitFor();
+await seeLine('See now list · Off'); assert.equal(sqlLocal("SELECT count(*) AS n FROM rows_cache WHERE kind = 'seenow'")[0].results[0].n, 0);
 // With sync off nothing is compared with Trakt or offered to add by hand: the switch is off, and the page asks the hub nothing more.
 const looks = []; guest.on('request', request => {if (/\/(compare\/[a-z]+-trakt|drift|carry|matching\/pass)(\?|$)/.test(new URL(request.url()).pathname)) looks.push(new URL(request.url()).pathname.split('/').pop());});
 await guest.reload(); await isOff(); await guest.waitForTimeout(500);

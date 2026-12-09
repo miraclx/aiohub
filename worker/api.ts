@@ -20,7 +20,8 @@ import {dayHour} from './recs';
 import {pass, turnEvery} from './sync';
 import {SUGGEST, offered, offeredKeys, start as startLevel} from './level';
 import {clearFound, forgetHearts, foundOf, heartsOn, mayHeart, noteHearts, turnHearts} from './hearts';
-import {PLAYED, forgetWatchlist, interestRule, rows} from './rows';
+import {PLAYED, SEE_NOW, forgetWatchlist, interestRule, rows, seeNowIn} from './rows';
+import {SEE_NOW_NAME, keepSeeNow, makeList} from './seenow';
 import {PAIRS, copy, forgetShown, moving, saves, shown} from './places';
 import {forgetMarks, sendsMoves} from './listmoves';
 import {because} from './suggest';
@@ -391,7 +392,7 @@ async function leftState(env: Env, who: Who & {person: string}) {
 }
 async function state(env: Env, who: Who) {
   const hub = who.hub, data = JSON.parse(hub.data) as HubData, mine = who.person;
-  const [groups, people, devices, owner, ready, keys, passkeys, traktLinks, listKeys, jobs, plays, picked, shelves, syncs, waits, tolds, favs, passkeyCounts, levels, counts, rate, shares, trouble, kept, streamed, owedRows, silentRows, readRows, ...queued] = await env.DB.batch([
+  const [groups, people, devices, owner, ready, keys, passkeys, traktLinks, listKeys, jobs, plays, picked, shelves, seeNows, syncs, waits, tolds, favs, passkeyCounts, levels, counts, rate, shares, trouble, kept, streamed, owedRows, silentRows, readRows, ...queued] = await env.DB.batch([
     env.DB.prepare('SELECT id, name, data, version FROM groups WHERE hub = ? ORDER BY created, id').bind(hub.id),
     mine ? env.DB.prepare('SELECT id, grp, name, data, joined, paused, version, theme, accent FROM people WHERE hub = ? AND id = ?').bind(hub.id, mine) : env.DB.prepare('SELECT id, grp, name, data, joined, paused, version, created, left_at FROM people WHERE hub = ? ORDER BY created, id').bind(hub.id),
     mine ? env.DB.prepare('SELECT ref, person, app, name, seen, place, net FROM devices WHERE hub = ? AND person = ? ORDER BY seen DESC').bind(hub.id, mine) : env.DB.prepare('SELECT ref, person, app, name, seen, place, net FROM devices WHERE hub = ? ORDER BY seen DESC').bind(hub.id),
@@ -439,6 +440,10 @@ async function state(env: Env, who: Who) {
     // When each My lists row was last worked out (0: asked for again, shelf.ts), for the row's line on their Home.
     // Its tiles too (name and picture of each list), so the row shows them on the site as the apps do.
     env.DB.prepare('SELECT person, at, items FROM rows_cache WHERE hub = ? AND kind = ? AND person = coalesce(?, person)').bind(hub.id, SHELF, mine ?? null),
+    // Each person's see-now list (seenow.ts), which their My lists row leaves out; on their own page, its name and how many titles it
+    // holds as far as it was read (its kept pages, rows.ts), else as Trakt counted them when it was chosen.
+    env.DB.prepare(`SELECT s.person, s.items, (SELECT sum(json_array_length(c.items)) FROM rows_cache c WHERE c.hub = s.hub AND c.person = s.person AND json_valid(c.items) AND (c.kind = 'list_mine_' || json_extract(s.items, '$.list')
+      OR (c.kind > 'list_mine_' || json_extract(s.items, '$.list') || '.' AND c.kind < 'list_mine_' || json_extract(s.items, '$.list') || '/'))) AS kept FROM rows_cache s WHERE s.hub = ?1 AND s.kind = ?2 AND s.person = coalesce(?3, s.person) AND json_valid(s.items)`).bind(hub.id, SEE_NOW, mine ?? null),
     // Whether each person's Trakt is synced and how that stands, and how long their oldest call has waited for Trakt.
     // The daily look's own failing counts too (drift.ts): whichever has failed longer is said.
     syncQuery(env, hub.id, mine ?? null),
@@ -485,7 +490,8 @@ async function state(env: Env, who: Who) {
   const passkeyCount = new Map((passkeyCounts.results as {person: string; n: number}[]).map(row => [row.person, row.n]));
   const forYou = new Map((picked.results as {person: string; picks: string; pool: string; never: string; at: number}[]).map(row => [row.person, {names: namesOf(row.picks), kinds: kindsOf(row.picks), at: row.at, detail: detailOf(row.picks, row.pool, row.never)}]));
   const shelfAt = new Map((shelves.results as {person: string; at: number}[]).map(row => [row.person, row.at]));
-  const shelfTiles = new Map((shelves.results as {person: string; items: string}[]).map(row => [row.person, shelfFrom(row.items).map(list => ({id: list.id, title: list.title, image: list.cover, ...(likedList(list.id) ? {liked: true} : {})}))]));
+  const seeNowOf = new Map((seeNows.results as {person: string; items: string; kept: number | null}[]).flatMap(row => {const chosen = seeNowIn(row.items); return chosen ? [[row.person, {list: `trakt-mine.${chosen.list}`, name: chosen.name, count: row.kept ?? chosen.count}]] : [];}));
+  const shelfTiles = new Map((shelves.results as {person: string; items: string}[]).map(row => [row.person, shelfFrom(row.items).filter(list => list.id !== seeNowOf.get(row.person)?.list).map(list => ({id: list.id, title: list.title, image: list.cover, ...(likedList(list.id) ? {liked: true} : {})}))]));
   // Which MDBList account each person's progress goes to (the name only; the key never leaves the vault).
   const listsName: Record<string, string> = {};
   const moves: Record<string, string> = {}, keyed = new Set<string>();
@@ -579,7 +585,7 @@ async function state(env: Env, who: Who) {
       // pictures, and for their own which list each is; to the manager, whose each is too. Never a sharer's login.
       ...(shares.results.length ? {shared: sharesShown(sharesFrom(shares.results), mine ?? null)} : {}),
       groups: shown.map(groupDto), people: persons.map(row => ({...(mine ? {} : {made: row.created}), ...personDto(row, devices.results as unknown as DeviceRow[], linked.has(row.id), history[row.id] ?? null, listsName[row.id] ?? '', moves[row.id] ?? null, keyed.has(row.id), playedHere.has(row.id), matchingOf(row.id), heartsOf(row.id), fetchedHere.has(row.id))})).map(person => {const picked = forYou.get(person.id), shelved = shelfAt.get(person.id);
-        return {...person, ...(spent.has(person.id) ? {over: true} : {}), passkeys: passkeyCount.get(person.id) ?? 0, level: levelOf.get(person.id) ?? null, ...(owedOf.has(person.id) ? {historyOwed: owedOf.get(person.id)} : {}), ...(quietOf.has(person.id) ? {silent: quietOf.get(person.id)} : {}), ...(pickings.has(person.id) ? {picking: pickings.get(person.id)} : {}), ...(picked ? {forYou: picked.names, forYouKinds: picked.kinds, pickedAt: picked.at, forYouDetail: picked.detail} : {}), ...(shelved !== undefined ? {shelfAt: shelved, shelfTiles: shelfTiles.get(person.id) ?? []} : {})};}),
+        return {...person, ...(spent.has(person.id) ? {over: true} : {}), passkeys: passkeyCount.get(person.id) ?? 0, level: levelOf.get(person.id) ?? null, ...(owedOf.has(person.id) ? {historyOwed: owedOf.get(person.id)} : {}), ...(quietOf.has(person.id) ? {silent: quietOf.get(person.id)} : {}), ...(pickings.has(person.id) ? {picking: pickings.get(person.id)} : {}), ...(picked ? {forYou: picked.names, forYouKinds: picked.kinds, pickedAt: picked.at, forYouDetail: picked.detail} : {}), ...(shelved !== undefined ? {shelfAt: shelved, shelfTiles: shelfTiles.get(person.id) ?? []} : {}), ...(mine === person.id ? {seeNow: seeNowOf.get(person.id) ?? null} : {})};}),
       me: {...(who.account ? {name: who.account.name, theme: who.account.theme, accent: who.account.accent} : {name: (owner.results[0] as {name: string} | undefined)?.name ?? '', ...lookOf(people.results[0])}), passkeys: (passkeys.results as {id: string; name: string; created: number}[]).map(row => ({id: row.id, name: row.name, added: new Date(row.created * 1000).toISOString().slice(0, 10)}))},
     },
   };
@@ -992,6 +998,36 @@ async function personAction(request: Request, env: Env, who: Who, id: string, ac
     await env.DB.batch([share(env, hub, id, list, found.title), ...marks(env, 'shared', {hub})]);
     return {};
   }
+  if (action === 'seenow' && request.method === 'POST') {
+    // Their see-now list (seenow.ts): one of their own Trakt lists, or one made for it, whose titles lead their Watchlist row; or
+    // none. Theirs alone, from their own page, as their lists are: their manager neither sees nor sets it.
+    if (who.person !== id) bad(403, 'Only they can choose this, from their own page');
+    if (body.list === null || body.off === true) {await env.DB.batch(keepSeeNow(env, hub, id, null)); return {};}
+    if (!await tracked(env, hub, id)) bad(409, 'Connect Trakt first.');
+    const own = await ownLists(env, hub, id), mine = own.lists.filter(item => item.id.startsWith('trakt-mine.'));
+    let chosen: {list: number; name: string; count: number};
+    if (body.make === true) {
+      // "Make one called See now": one of theirs called that already is taken instead, so two taps never make two.
+      const had = mine.find(item => item.title.trim().toLowerCase() === SEE_NOW_NAME.toLowerCase());
+      if (had) chosen = {list: Number(had.id.slice(11)), name: had.title, count: countOf(had.kind)};
+      else {
+        const made = await makeList(env, hub, id);
+        // Trakt's 420: a free account may have only so many lists.
+        if (made === 'limit') return bad(409, 'Your Trakt account is at its list limit. Pick one of your lists instead.');
+        if (!('list' in made)) return await refuse(env, hub, id, {...NO_ANSWER.trakt});
+        chosen = {list: made.list, name: made.name, count: 0};
+        // Their lists are read afresh next time, so the new one is among them.
+        await env.DB.prepare("DELETE FROM rows_cache WHERE hub = ? AND person = ? AND kind = 'lists'").bind(hub, id).run();
+      }
+    } else {
+      const list = text(body.list, 40, 'List');
+      if (!/^trakt-mine\.\d{1,12}$/.test(list)) bad(400, 'Only one of your own Trakt lists can be your see-now list');
+      const found = mine.find(item => item.id === list) ?? bad(404, 'That list isn’t on your Trakt any more.');
+      chosen = {list: Number(list.slice(11)), name: found.title, count: countOf(found.kind)};
+    }
+    await env.DB.batch(keepSeeNow(env, hub, id, chosen));
+    return {seeNow: {list: `trakt-mine.${chosen.list}`, name: chosen.name}};
+  }
   if (action === 'shelf' && request.method === 'POST') {
     // "Check my lists now", from the My lists row: worked out again on the next run. Once a minute at most, by hub and person.
     if (!wantsShelf((JSON.parse(row.data) as PersonData).rows)) bad(409, 'Neither lists row is on this Home.');
@@ -1161,6 +1197,8 @@ async function tvAs(request: Request, env: Env, body: Body) {
    (theirs, and ones they liked there) with their own key. Kept for a quarter of an hour, by hub and person, so opening Add row again asks neither. */
 // OWN_MOST: how many are offered (as many as are read of each account, put together, for all but a collector).
 const LISTS_KEPT = 900, OWN_MOST = 500;
+/* How many titles a list holds, from what ownLists says of it ("List · 2 titles"). */
+const countOf = (kind: string) => Number(/(\d+) titles?$/.exec(kind)?.[1] ?? 0);
 interface OwnList {id: string; title: string; kind: string; source: string}
 async function ownLists(env: Env, hub: string, id: string): Promise<{lists: OwnList[]; whole: boolean}> {
   const kept = await env.DB.prepare("SELECT at, items FROM rows_cache WHERE hub = ? AND person = ? AND kind = 'lists'").bind(hub, id).first<{at: number; items: string}>();
