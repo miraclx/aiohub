@@ -117,15 +117,23 @@ export const WEB_PLAYER = 'https://web.aiostreams.org';
 export const webPlayer = (env: Env) => {const at = (env.WEB_PLAYER ?? WEB_PLAYER).trim().replace(/\/+$/, ''); return /^https?:\/\/\S+$/i.test(at) ? at : '';};
 // Where a Jellyfin server of AIOStreams' is, under its own address.
 export const MOUNT = '/jellyfin';
-export const swap = (text: string, pairs: [string, string][]) => {for (const [a, b] of pairs) if (a) text = text.split(a).join(b); return text;};
-/* The config id, as the app should see it: the server's id where it names the server, the person's id everywhere else. */
-export function outward(text: string, upId: string, jf: string, server: string, info: boolean) {
-  if (!server || !upId) return text;
-  text = text.split(`"ServerId":"${upId}"`).join(`"ServerId":"${server}"`);
-  if (info) text = text.split(`"Id":"${upId}"`).join(`"Id":"${server}"`);
-  // A session's id is the config id without its dashes.
-  return upId.includes('-') ? text.split(upId.replace(/-/g, '')).join(jf) : text;
+/* Each pair's first string made its second, in the order given: a pass over the text for each pair it holds (none for one it does not). */
+export const swap = (text: string, pairs: [string, string][]) => {for (const [a, b] of pairs) if (a && text.includes(a)) text = text.split(a).join(b); return text;};
+/* The same in one pass over the text, one copy of it in all, not one a pair: an answer can be megabytes (a show's episodes, learned:L-CF-03).
+   Where two start at the same place the longer is taken, so it is swap's answer for pairs whose longer firsts come first and whose
+   seconds hold no first, as the addresses and ids here never do. */
+export function swapAll(text: string, pairs: [string, string][]) {
+  const to = new Map<string, string>();
+  for (const [a, b] of pairs) if (a && !to.has(a) && text.includes(a)) to.set(a, b);
+  const firsts = [...to.keys()].sort((a, b) => b.length - a.length);
+  if (firsts.length < 2) return firsts.length ? text.split(firsts[0]).join(to.get(firsts[0])!) : text;
+  return text.replace(new RegExp(firsts.map(first => first.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|'), 'g'), found => to.get(found)!);
 }
+/* The config id, as the app should see it: the server's id where it names the server, the person's id everywhere else (the id as it
+   is, the caller's to swap after these). A session's id is the config id without its dashes. */
+export const outwardPairs = (upId: string, jf: string, server: string, info: boolean): [string, string][] => !server || !upId ? [] :
+  [[`"ServerId":"${upId}"`, `"ServerId":"${server}"`], ...(info ? [[`"Id":"${upId}"`, `"Id":"${server}"`] as [string, string]] : []), ...(upId.includes('-') ? [[upId.replace(/-/g, ''), jf] as [string, string]] : [])];
+export const outward = (text: string, upId: string, jf: string, server: string, info: boolean) => swapAll(text, outwardPairs(upId, jf, server, info));
 /* The id of the AIOStreams server at an address, asked for once an hour a running copy. '' when it did not answer. */
 const servers = new Map<string, {id: string; at: number}>();
 export async function serverIdOf(origin: string) {
@@ -191,6 +199,17 @@ export const plain = (error: unknown) => String((error as {message?: unknown} | 
 /* Work done after the answer, which must never fail the request: what goes wrong in it is logged by what was being done, and
    nothing that says for whom. */
 export const logged = (what: string, work: Promise<unknown>) => work.catch(error => console.error(what, plain(error)));
+/* What one request may keep for the next ones in a running copy of the Worker, and what it may not (learned:L-CF-03): a promise is the
+   request's that made it, and once that request is cut off (at its CPU or memory limit) one still pending rejects in every other
+   request ("This promise was created by a request that has since ended, so it can never settle") or never settles; nor does any
+   `.then` or `.finally` of its own run that would have tidied up after it. So what is kept is an answer once it came. A promise
+   another request may have begun (several asking the same at once, one call) is waited for through borrowed: `wait` ms at most,
+   {value} when it came, undefined when it failed or did not come in time, and the request does the work itself. */
+export function borrowed<T>(work: Promise<T>, wait: number): Promise<{value: T} | undefined> {
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  const late = new Promise<undefined>(done => {timer = setTimeout(() => done(undefined), Math.max(0, wait));});
+  return Promise.race([work.then(value => ({value}), () => undefined), late]).finally(() => clearTimeout(timer));
+}
 // (A chunk at a time: spread whole, a large value, a backup's page, is more arguments than a call takes.)
 export const b64 = (bytes: Uint8Array) => {let text = ''; for (let at = 0; at < bytes.length; at += 0x8000) text += String.fromCharCode(...bytes.subarray(at, at + 0x8000)); return btoa(text).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');};
 export const unb64 = (text: string) => Uint8Array.from(atob(text.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
@@ -235,11 +254,14 @@ export async function checkPassword(password: string, stored: string) {
 }
 
 /* The vault: every stored secret is encrypted, and tied to the place it was stored for so it cannot be moved to another record. */
-let vault: Promise<CryptoKey> | undefined, vaultFor = '';
-function vaultKey(env: Env) {
+/* (The key is kept once made, never its making: a request cut off while making it would leave every later secret read of this running
+   copy waiting on it. learned:L-CF-03) */
+let vault: {key: CryptoKey; of: string} | undefined;
+async function vaultKey(env: Env) {
   if (!env.VAULT_KEY) throw new Error('VAULT_KEY is not set');
-  if (!vault || vaultFor !== env.VAULT_KEY) {vaultFor = env.VAULT_KEY; vault = crypto.subtle.digest('SHA-256', enc.encode(env.VAULT_KEY)).then(raw => crypto.subtle.importKey('raw', raw, 'AES-GCM', false, ['encrypt', 'decrypt']));}
-  return vault;
+  if (vault?.of === env.VAULT_KEY) return vault.key;
+  const of = env.VAULT_KEY, key = await crypto.subtle.importKey('raw', await crypto.subtle.digest('SHA-256', enc.encode(of)), 'AES-GCM', false, ['encrypt', 'decrypt']);
+  vault = {key, of}; return key;
 }
 /* Bytes sealed as they are (the IV, then what was sealed), for what is kept as bytes: a copy of someone's history (history.ts). */
 export async function sealBytes(env: Env, where: string, bytes: Uint8Array) {

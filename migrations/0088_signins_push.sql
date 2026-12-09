@@ -11,8 +11,9 @@ CREATE INDEX sessions_person ON sessions (hub, person);
 CREATE INDEX sessions_account ON sessions (account);
 -- Web Push (worker/push.ts): a device's notifications, one per site sign-in, for the hub and person (the manager's: '#hub') it signed in
 -- as. `value`: the browser's push address and its two keys, sealed (the address is a capability); `ref`: a hash of the address, so the
--- same device signed in twice is told once; `off`: the kinds a member turned off on this device (src/data.ts, MEMBER_KINDS), a JSON list.
--- A sign-in that ends takes its device's notifications with it (the trigger, below).
-CREATE TABLE pushes (session TEXT PRIMARY KEY, hub TEXT NOT NULL, person TEXT NOT NULL, ref TEXT NOT NULL, value TEXT NOT NULL, made INTEGER NOT NULL, off TEXT NOT NULL DEFAULT '[]');
+-- same device signed in twice is told once; `off`: the kinds a member turned off on this device (src/data.ts, MEMBER_KINDS), a JSON list;
+-- `sent` and `result`: when the last notification was sent to it and how its push service answered ('ok', '4xx', '5xx', 'none'), for the
+-- Notifications card. A sign-in that ends takes its device's notifications with it (the trigger, below).
+CREATE TABLE pushes (session TEXT PRIMARY KEY, hub TEXT NOT NULL, person TEXT NOT NULL, ref TEXT NOT NULL, value TEXT NOT NULL, made INTEGER NOT NULL, off TEXT NOT NULL DEFAULT '[]', sent INTEGER NOT NULL DEFAULT 0, result TEXT);
 CREATE INDEX pushes_hub ON pushes (hub, person);
 CREATE TRIGGER sessions_pushes AFTER DELETE ON sessions BEGIN DELETE FROM pushes WHERE session = OLD.id; END;

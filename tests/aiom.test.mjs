@@ -1470,6 +1470,25 @@ test('the right file first, with TMDB and her languages: another show’s longer
   assert.deepEqual(await offered(kingdom.episode), VERSIONS.get(kingdom.episode).sources); await settle(() => searches() - before === 2);
   assert.equal(searches() - before, 2); assert.deepEqual(kinRow(kingdom), []);
 });
+// A look-up of a title's facts or TMDB names left in this running copy by a request that was cut off (learned:L-CF-03): it rejects in
+// every later request ("This promise was created by a request that has since ended"), and kept an hour it failed every answer for
+// that person and title (502). Never now: the request looks up itself, the versions come arranged as ever, and what it found is kept,
+// so the next request asks nothing (front.ts, lookUp, rightFirst; the test's x-test-dead leaves such a look-up for each key).
+test('a look-up left by a request that was cut off fails no answer: the title is looked up again in the request, its versions come arranged, and what was found is kept for the next', async () => {
+  const offered = (id, headers = {}) => raw(`/Items/${id}/PlaybackInfo?UserId=${jf}`, token, {method: 'POST', body: JSON.stringify({UserId: jf}), headers});
+  const files = got => JSON.parse(got.text).MediaSources.map(source => fileOf(source.Path)), dark = KIN_SHOWS.Dark, lists = () => versionsSeen.shows.filter(id => id === dark.id).length;
+  for (const time of [1, 2]) {
+    const before = lists(), got = await offered(dark.episode, {'x-test-dead': '1'});
+    assert.equal(got.status, 200, `time ${time}: ${got.text.slice(0, 200)}`);
+    assert.deepEqual(files(got), ['Dark.S01E02.1080p.NF.WEB-DL.mkv', 'Dark.S01E02.German.1080p.WEB.mkv', 'Home.Before.Dark.S01E02.1080p.WEB.mkv'], `time ${time}`);
+    assert.equal(lists() - before, 1, `time ${time}: the show's episodes asked for again`);
+  }
+  const before = lists(), again = await offered(dark.episode);
+  assert.equal(again.status, 200); assert.equal(files(again)[0], 'Dark.S01E02.1080p.NF.WEB-DL.mkv'); assert.equal(lists() - before, 0, 'kept');
+  // A film's versions (its details looked up for a play) the same.
+  const film = await offered(FILM_CASE.id, {'x-test-dead': '1'});
+  assert.equal(film.status, 200, film.text.slice(0, 200)); assert.equal(files(film)[0], FILM_CASE.versions[FILM_CASE.first][0]);
+});
 /* The right file first, by the 4 Dec 2026 versions study (worker/versions.ts, reasons): its recorded lists, as its own code read
    them (tests/versions-study.json.gz: the 114 titles it was worked out on, the 65 fresh ones it was checked on, and the 54 titles
    of the subtitles study). No hub is needed: these call versions.ts as it is. */
@@ -4961,57 +4980,65 @@ const DEE = {rows: null, settings: {}, can: {arrange: false, add: false, playbac
 // A film's id on her server as AIOMetadata gives it by its IMDb id (here.ts, packed), as it does for most titles.
 const imdbPacked = imdb => packedId(1, Number(imdb.slice(2))).replace(/^a112/, 'a111');
 test('downloads are interest, never watched: someone who only downloads gets Because you downloaded, Recommended and New for you from them, Top 10 and New to stream for her country; nothing is watched or sent', async () => {
-  const hubId = sql('SELECT id FROM hubs')[0].id, day = DEC + 19 * 86400e3, now_ = Math.floor(Date.now() / 1000), metas = async url => (await (await fetch(url)).json()).metas.map(item => item.id);
+  const hubId = sql('SELECT id FROM hubs')[0].id, day = DEC + 19 * 86400e3, now_ = Math.floor(day / 1000), metas = async url => (await (await fetch(url)).json()).metas.map(item => item.id);
   const had = new Set(sql("SELECT person || '/' || kind AS k FROM rows_cache WHERE kind IN ('recs', 'ahead')").map(row => row.k));
   assert.equal((await owner('PUT', '/api/people/dee', DEE)).status, 200); assert.deepEqual(await syncAll(), {state: 'ok'});
-  assert.deepEqual(rowsOf(playerOf('Dee')[1].config), [], 'nothing to go on yet');
-  TMDB['tv/7990'] = {name: 'Fresh Show', genres: [], last_episode_to_air: {season_number: 2, episode_number: 3, air_date: ago(5).slice(0, 10)}, next_episode_to_air: null};
-  const down = (item, title, detail, days) => `('${hubId}', 'dee', '${item.replace(/-/g, '')}', 'tv', ${now_ - days * DAY}, ${now_ - days * DAY}, '${title}', '${detail}', 1, 'London, GB')`;
-  // (Fight Club by its IMDb id: TMDB is asked once which film that is.)
-  TMDB['find/tt0137523'] = {movie_results: [{id: 550}], tv_results: []};
-  sql(`INSERT INTO fetches (hub, person, item, device, at, last, title, detail, asked, place) VALUES ${[down(packedId(1, 27205), 'Inception', 'Movie', 1), down(imdbPacked('tt0137523'), 'Fight Club', 'Movie', 3), down(packedId(4, 7990, 2, 1), 'Fresh Show', 'Season 2 · Episode 1', 2)].join(', ')}`);
-  // On Activity as downloads, as ever (the rule is one: rows.ts, downloadRule).
-  assert.deepEqual((await owner('GET', '/api/activity')).body.downloads.filter(row => row.person === 'dee').map(row => row.title), ['Inception', 'Fresh Show', 'Fight Club']);
-  // Recommended and New for you can be filled for her now; Recently Watched cannot: she has watched nothing.
-  await setPerson('dee', () => ({picks: {'new-for-you': true}})); assert.deepEqual(await syncAll(), {state: 'ok'});
-  assert.deepEqual(rowsOf(playerOf('Dee')[1].config).map(row => row[0]).sort(), ['custom.aiohub_rows.all.upnext_new', 'custom.aiohub_rows.movie.recommended', 'custom.aiohub_rows.series.recommended']);
-  // Picked: Because you downloaded, from her films; the Top 10 and New to stream for the UK, where she downloaded (moved up the order
-  // here, so they count for enough to be picked by themselves).
-  await setPerson('dee', me => ({settings: {...me.settings, forYouOff: only('because', 'top10', 'new'), forYouOrder: ['new', 'top10', 'because', 'series', 'ahead', 'pickup', 'remember', 'actor', 'crew', 'seasonal', 'genres', 'different', 'talked']}}));
-  await pickDay(day);
-  const picks = Object.values(picksOf('dee')), of = kind => picks.filter(pick => pick.kind === kind);
-  assert.deepEqual([...new Set(picks.map(pick => pick.kind))].sort(), ['because', 'new', 'top10'], JSON.stringify(picks)); assert.ok(picks.every((pick, n) => !n || pick.kind !== picks[n - 1].kind), JSON.stringify(picks));
-  const inception = of('because').find(pick => pick.key === 'because:m27205');
-  assert.deepEqual([inception.name, inception.why.how, inception.seed, inception.serve], ['Because you downloaded Inception', 'downloaded', 'm27205', 'foryou_because_m27205']);
-  const top = of('top10')[0]; assert.match(top.name, /^Top 10 (movies|shows) on Netflix in the UK$/); assert.deepEqual([top.chart.cc, top.chart.slug], ['gb', 'united-kingdom']); assert.ok(fake.flix.includes('united-kingdom'));
-  assert.deepEqual([of('new')[0].name, of('new')[0].key, of('new')[0].why.title], ['New to stream', 'new:gb', 'the UK']);
-  await setPerson('dee', me => {const {forYouOrder: _, ...settings} = me.settings; return {settings};});
-  // New to stream: films out to stream or buy at home in the UK in the last month, by that day.
-  assert.ok(fyOf('Dee').some(item => item.id === 'custom.aiohub_rows.movie.foryou_new_gb'));
-  const fresh = fake.searches.findLast(ask => ask.region === 'GB'), {'release_date.gte': from, 'release_date.lte': to, ...rest} = fresh;
-  assert.deepEqual(rest, {with_release_type: '4|5', region: 'GB', sort_by: 'popularity.desc', 'vote_count.gte': '10', page: '1'}); assert.equal(Date.parse(to) - Date.parse(from), 30 * 86400e3);
-  // The row the hub fills leaves out what she downloaded (Fight Club is among Inception's), as it does what was watched.
-  const because = fyOf('Dee').find(item => item.id === 'custom.aiohub_rows.movie.foryou_because_m27205'), listed = await metas(because.sourceUrl);
-  assert.ok(listed.length > 4 && !listed.includes('tmdb:550') && !listed.includes('tmdb:27205'), listed.join());
-  // Recommended (worked out in the day's late runs here): from what she downloaded, less it.
-  const late = n => Date.UTC(2026, 11, 20, 23, n % 58), recsOf = () => sql("SELECT 1 FROM rows_cache WHERE person = 'dee' AND kind = 'recs'").length;
-  for (let n = 0; n < 30 && !recsOf(); n++) await cron(late(n));
-  const recs = await metas(playerOf('Dee')[1].config.catalogs.find(item => item.id === 'custom.aiohub_rows.movie.recommended').sourceUrl);
-  assert.ok(recs.includes('tmdb:157336') && !recs.includes('tmdb:550') && !recs.includes('tmdb:27205'), recs.join());
-  // New for you follows the show she downloaded: its newest episode, out five days ago, after the one she has.
-  const aheadAt = () => sql("SELECT at FROM rows_cache WHERE person = 'dee' AND kind = 'ahead'")[0]?.at ?? 0, newRow = () => playerOf('Dee')[1].config.catalogs.find(item => item.id === 'custom.aiohub_rows.all.upnext_new').sourceUrl;
-  for (let n = 0; n < 30 && !(aheadAt() > 0); n++) await cron(late(30 + n));
-  assert.deepEqual(await metas(newRow()), ['tmdb:7990']);
-  // Once she has that episode too, it is not new to her (nor watched).
-  sql(`INSERT INTO fetches (hub, person, item, device, at, last, title, detail, asked, place) VALUES ${down(packedId(4, 7990, 2, 3), 'Fresh Show', 'Season 2 · Episode 3', 0.5)}; UPDATE rows_cache SET at = 0 WHERE person = 'dee' AND kind = 'ahead'`);
-  for (let n = 0; n < 30 && !(aheadAt() > 0); n++) await cron(late(n));
-  assert.deepEqual(await metas(newRow()), []);
-  // Nothing of it is watched: no play, nothing to send to Trakt or MDBList, no Recently Watched.
-  assert.deepEqual(sql("SELECT count(*) AS n FROM plays WHERE person = 'dee'"), [{n: 0}]); assert.deepEqual(sql("SELECT count(*) AS n FROM trakt_outbox WHERE person = 'dee'"), [{n: 0}]);
-  assert.ok(!rowsOf(playerOf('Dee')[1].config).some(row => row[0] === 'custom.aiohub_rows.all.history'));
-  // As it was for the tests after: what the late runs worked out for the others goes, and so does she.
-  for (const row of sql("SELECT person, kind FROM rows_cache WHERE kind IN ('recs', 'ahead')")) if (!had.has(`${row.person}/${row.kind}`)) sql(`DELETE FROM rows_cache WHERE person = '${row.person}' AND kind = '${row.kind}'`);
-  assert.equal((await owner('DELETE', '/api/people/dee')).status, 200); assert.deepEqual(await syncAll(), {state: 'ok'});
+  try {
+    assert.deepEqual(rowsOf(playerOf('Dee')[1].config), [], 'nothing to go on yet');
+    TMDB['tv/7990'] = {name: 'Fresh Show', genres: [], last_episode_to_air: {season_number: 2, episode_number: 3, air_date: ago(5).slice(0, 10)}, next_episode_to_air: null};
+    // Her downloads are dated from the day she is picked for (`now_`, the test's clock, as the pick's), never the wall clock: a fortnight
+    // before it, so Because you downloaded scores the same whatever the date (43.4 and 42, under New to stream's 44.3), and the five
+    // places alternate. Dated from the wall clock, it scored more each real day and passed New to stream on 9 Dec 2026.
+    const down = (item, title, detail, days) => `('${hubId}', 'dee', '${item.replace(/-/g, '')}', 'tv', ${now_ - days * DAY}, ${now_ - days * DAY}, '${title}', '${detail}', 1, 'London, GB')`;
+    // (Fight Club by its IMDb id: TMDB is asked once which film that is.)
+    TMDB['find/tt0137523'] = {movie_results: [{id: 550}], tv_results: []};
+    sql(`INSERT INTO fetches (hub, person, item, device, at, last, title, detail, asked, place) VALUES ${[down(packedId(1, 27205), 'Inception', 'Movie', 13), down(imdbPacked('tt0137523'), 'Fight Club', 'Movie', 15), down(packedId(4, 7990, 2, 1), 'Fresh Show', 'Season 2 · Episode 1', 14)].join(', ')}`);
+    // On Activity as downloads, as ever (the rule is one: rows.ts, downloadRule): the week they are in (Activity's own clock is the wall's).
+    assert.deepEqual((await owner('GET', `/api/activity?before=${now_ - 12 * DAY}`)).body.downloads.filter(row => row.person === 'dee').map(row => row.title), ['Inception', 'Fresh Show', 'Fight Club']);
+    // Recommended and New for you can be filled for her now; Recently Watched cannot: she has watched nothing.
+    await setPerson('dee', () => ({picks: {'new-for-you': true}})); assert.deepEqual(await syncAll(), {state: 'ok'});
+    assert.deepEqual(rowsOf(playerOf('Dee')[1].config).map(row => row[0]).sort(), ['custom.aiohub_rows.all.upnext_new', 'custom.aiohub_rows.movie.recommended', 'custom.aiohub_rows.series.recommended']);
+    // Picked: Because you downloaded, from her films; the Top 10 and New to stream for the UK, where she downloaded (moved up the order
+    // here, so they count for enough to be picked by themselves).
+    await setPerson('dee', me => ({settings: {...me.settings, forYouOff: only('because', 'top10', 'new'), forYouOrder: ['new', 'top10', 'because', 'series', 'ahead', 'pickup', 'remember', 'actor', 'crew', 'seasonal', 'genres', 'different', 'talked']}}));
+    await pickDay(day);
+    const picks = Object.values(picksOf('dee')), of = kind => picks.filter(pick => pick.kind === kind);
+    assert.deepEqual([...new Set(picks.map(pick => pick.kind))].sort(), ['because', 'new', 'top10'], JSON.stringify(picks));
+    assert.ok(picks.every((pick, n) => !n || pick.kind !== picks[n - 1].kind), JSON.stringify(picks));
+    const inception = of('because').find(pick => pick.key === 'because:m27205');
+    assert.deepEqual([inception.name, inception.why.how, inception.seed, inception.serve], ['Because you downloaded Inception', 'downloaded', 'm27205', 'foryou_because_m27205']);
+    const top = of('top10')[0]; assert.match(top.name, /^Top 10 (movies|shows) on Netflix in the UK$/); assert.deepEqual([top.chart.cc, top.chart.slug], ['gb', 'united-kingdom']); assert.ok(fake.flix.includes('united-kingdom'));
+    assert.deepEqual([of('new')[0].name, of('new')[0].key, of('new')[0].why.title], ['New to stream', 'new:gb', 'the UK']);
+    await setPerson('dee', me => {const {forYouOrder: _, ...settings} = me.settings; return {settings};});
+    // New to stream: films out to stream or buy at home in the UK in the last month, by that day.
+    assert.ok(fyOf('Dee').some(item => item.id === 'custom.aiohub_rows.movie.foryou_new_gb'));
+    const fresh = fake.searches.findLast(ask => ask.region === 'GB'), {'release_date.gte': from, 'release_date.lte': to, ...rest} = fresh;
+    assert.deepEqual(rest, {with_release_type: '4|5', region: 'GB', sort_by: 'popularity.desc', 'vote_count.gte': '10', page: '1'}); assert.equal(Date.parse(to) - Date.parse(from), 30 * 86400e3);
+    // The row the hub fills leaves out what she downloaded (Fight Club is among Inception's), as it does what was watched.
+    const because = fyOf('Dee').find(item => item.id === 'custom.aiohub_rows.movie.foryou_because_m27205'), listed = await metas(because.sourceUrl);
+    assert.ok(listed.length > 4 && !listed.includes('tmdb:550') && !listed.includes('tmdb:27205'), listed.join());
+    // Recommended (worked out in the day's late runs here): from what she downloaded, less it.
+    const late = n => Date.UTC(2026, 11, 20, 23, n % 58), recsOf = () => sql("SELECT 1 FROM rows_cache WHERE person = 'dee' AND kind = 'recs'").length;
+    for (let n = 0; n < 30 && !recsOf(); n++) await cron(late(n));
+    const recs = await metas(playerOf('Dee')[1].config.catalogs.find(item => item.id === 'custom.aiohub_rows.movie.recommended').sourceUrl);
+    assert.ok(recs.includes('tmdb:157336') && !recs.includes('tmdb:550') && !recs.includes('tmdb:27205'), recs.join());
+    // New for you follows the show she downloaded: its newest episode, out five days ago, after the one she has.
+    const aheadAt = () => sql("SELECT at FROM rows_cache WHERE person = 'dee' AND kind = 'ahead'")[0]?.at ?? 0, newRow = () => playerOf('Dee')[1].config.catalogs.find(item => item.id === 'custom.aiohub_rows.all.upnext_new').sourceUrl;
+    for (let n = 0; n < 30 && !(aheadAt() > 0); n++) await cron(late(30 + n));
+    assert.deepEqual(await metas(newRow()), ['tmdb:7990']);
+    // Once she has that episode too, it is not new to her (nor watched).
+    sql(`INSERT INTO fetches (hub, person, item, device, at, last, title, detail, asked, place) VALUES ${down(packedId(4, 7990, 2, 3), 'Fresh Show', 'Season 2 · Episode 3', 12.5)}; UPDATE rows_cache SET at = 0 WHERE person = 'dee' AND kind = 'ahead'`);
+    for (let n = 0; n < 30 && !(aheadAt() > 0); n++) await cron(late(n));
+    assert.deepEqual(await metas(newRow()), []);
+    // Nothing of it is watched: no play, nothing to send to Trakt or MDBList, no Recently Watched.
+    assert.deepEqual(sql("SELECT count(*) AS n FROM plays WHERE person = 'dee'"), [{n: 0}]); assert.deepEqual(sql("SELECT count(*) AS n FROM trakt_outbox WHERE person = 'dee'"), [{n: 0}]);
+    assert.ok(!rowsOf(playerOf('Dee')[1].config).some(row => row[0] === 'custom.aiohub_rows.all.history'));
+  } finally {
+    // As it was for the tests after, passed or not (a failure here once left her for the next tests): what the late runs worked out
+    // for the others goes, and so does she.
+    for (const row of sql("SELECT person, kind FROM rows_cache WHERE kind IN ('recs', 'ahead')")) if (!had.has(`${row.person}/${row.kind}`)) sql(`DELETE FROM rows_cache WHERE person = '${row.person}' AND kind = '${row.kind}'`);
+    assert.equal((await owner('DELETE', '/api/people/dee')).status, 200); assert.deepEqual(await syncAll(), {state: 'ok'});
+  }
 });
 /* A play the app never reported (worker/rows.ts, interestRule; learned:D-DL-2): a file read three times or more over five minutes
    or more, with no report around it and no download. Interest as a download is, never watched. Fay has no account; her app
@@ -7590,7 +7617,8 @@ const viewOf = (type, catalog) => {const hash = createHash('md5').update(`view|$
 const homeItem = (uuid, name, extra = {}) => ({Name: name, ServerId: uuid, Id: 'a1110100-0000-0000-0100-ffffff010000', Type: 'Movie', Etag: `${uuid.replace(/-/g, '')}-1`, UserData: {Key: uuid, Played: !!fake.ticked}, ...(fake.mark ? {Overview: 'a {{aiohub:person}} b'} : {}), Poster: `${fake.homes.get(uuid)?.server === 'two' ? TWO : UP}/jellyfin/${uuid}/Items/x/Images/Primary`, ...extra});
 // Pages past Home (`fake.pastHome`): Continue Watching, Next Up, a title (with a version whose address and subtitles are secrets, and
 // `fake.overview` characters of overview), its seasons and episodes, told apart by setup and `fake.edition`. With `fake.empty` the lists
-// have nothing in them, as AIOMetadata 4.2.3 answers when it cannot read the title.
+// have nothing in them, as AIOMetadata 4.2.3 answers when it cannot read the title. With `fake.episodes` ({count, overview, versions})
+// the show has that many episodes, each with that much overview and, with `versions`, three versions of five subtitles each.
 const PAGE = 'a1110100-0000-0000-0100-ffffff0a0000', PAGE_SHOW = 'a1210200-0000-0000-0100-ffffff0b0000', PAGE_EP = 'a1410200-0000-0000-0100-ffffff0c0000';
 const pageOf = (low, ask, uuid, name) => {
   const listOf = (...items) => fake.empty ? {Items: [], TotalRecordCount: 0, StartIndex: 0} : {Items: items, TotalRecordCount: items.length, StartIndex: 0};
@@ -7599,6 +7627,8 @@ const pageOf = (low, ask, uuid, name) => {
   if (/^(\/users\/[^/]+\/items|\/useritems)\/resume$/.test(low)) return listOf(episode('resume'));
   if (low === '/shows/nextup') return listOf(episode('next up'));
   if (/^\/shows\/[^/]+\/seasons$/.test(low)) return listOf({Name: `${name} season`, ServerId: uuid, Id: 'a1310200-0000-0000-0100-ffffff0b0100', Type: 'Season', SeriesId: PAGE_SHOW, UserData: {UnplayedItemCount: 1, Key: uuid}});
+  const long = fake.episodes, version = (n, v) => ({Id: `v${n}-${v}`, Name: `Version ${v} `.padEnd(300, '.'), Path: `https://debrid.test/${uuid}/episode-${n}-${v}.mkv`, MediaStreams: Array.from({length: 5}, (_, s) => ({Type: 'Subtitle', Language: 'eng', DisplayTitle: 'English - SUBRIP', DeliveryUrl: `https://subs.test/${n}-${v}-${s}.srt`}))});
+  if (long && /^\/shows\/[^/]+\/episodes$/.test(low)) return listOf(...Array.from({length: long.count}, (_, n) => ({...episode(`episode ${n + 1}`), IndexNumber: n + 1, Overview: `Né ${'o'.repeat(long.overview ?? 10)}`.slice(0, long.overview ?? 10), ...(long.versions ? {MediaSources: [0, 1, 2].map(v => version(n, v))} : {})})));
   if (/^\/shows\/[^/]+\/episodes$/.test(low)) return listOf(episode('episodes'));
   if (/^(\/users\/[^/]+)?\/items\/[0-9a-f-]{32,36}$/.test(low)) return title;
   if (/^(\/users\/[^/]+)?\/items$/.test(low) && ask.get('Ids')) return listOf(title);
@@ -7621,7 +7651,7 @@ const homeApp = (who, as = {}) => {const {client = 'Strand', device = 'Mac', dev
 const keptRows = (who = 'ada') => sql(`SELECT id, ask, app, own, at, body FROM kept WHERE person = '${who}' ORDER BY ask`);
 // As if this long had passed since the copies were made (and their last change).
 const later = ms => sql(`UPDATE kept SET at = at - ${ms}, doubt = CASE doubt WHEN 0 THEN 0 ELSE doubt - ${ms} END; UPDATE kept_people SET moved = max(0, moved - ${ms}), void = max(0, void - ${ms}), made = max(0, made - ${ms})`);
-const minute = 60_000, afresh = async () => {await idle(); sql('DELETE FROM kept; DELETE FROM kept_people'); Object.assign(fake, {home: homeOf, homeAsked: [], homeWait: 0, homeDown: null, edition: 1, views: 3, many: 1, empty: false, body: null, postWait: 0, homeClients: [], noLibrary: false, type: null, secret: false, ticked: false, pastHome: false, overview: 10, pageType: null});};
+const minute = 60_000, afresh = async () => {await idle(); sql('DELETE FROM kept; DELETE FROM kept_people'); Object.assign(fake, {home: homeOf, homeAsked: [], homeWait: 0, homeDown: null, edition: 1, views: 3, many: 1, empty: false, body: null, postWait: 0, homeClients: [], noLibrary: false, type: null, secret: false, ticked: false, pastHome: false, overview: 10, pageType: null, episodes: null});};
 const signInAs = async (name, device = 'kept-copies') => JSON.parse((await raw('/Users/AuthenticateByName', '', {method: 'POST', headers: app('', device), body: JSON.stringify({Username: name, Pw: (await owner('GET', `/api/people/${name.toLowerCase()}/signin`)).body.password})})).text);
 let adaKept, benKept;
 test('a Home is there when the app opens: asked for once, then answered from its kept copy and asked for again behind', async () => {
@@ -8097,6 +8127,25 @@ test('pages past Home (Continue Watching, Next Up, a title, its seasons and epis
   for (const type of ['TvChannel', 'Playlist']) {fake.pageType = type; assert.equal((await ada(`/Items/${PAGE.replace('0a0000', '0d0000')}?userId=${me}`)).how, 'fresh'); await idle(); assert.equal(pageRows().length, 7, type);} fake.pageType = null;
   // Down, Ben has only his own: Next Up, never kept for him, fails as it did.
   fake.homeDown = 503; assert.equal((await ben(pages[2].replace(me, benKept.User.Id))).status, 503); assert.match((await ben(pages[3].replace(me, benKept.User.Id))).text, /"Name":"Ben/); fake.homeDown = null; fake.pastHome = false;
+});
+// An unpaged episode list of a long show (learned:L-CF-03: one of 1,200 episodes took requests past their memory on 7 Dec): answered
+// whole and exactly, with its ids the person's (in one pass over the text), and kept only within one copy's size (kept.ts, MOST, 1.8 MB),
+// which is seen to before anything is done to it for keeping; a copy from before goes. With versions it is read to take them out only up
+// to twice that (STRIP_MOST) as it came, even where what would be left fits.
+test('an unpaged episode list of a long show is answered whole with the person’s ids, and kept only within one copy’s size, seen to before anything is done to keep it', async () => {
+  const [ada] = await keptAnew(); fake.pastHome = true; const me = adaKept.User.Id, [setup] = playerOf('Ada'), ask = `/Shows/${PAGE_SHOW}/Episodes?UserId=${me}&Fields=Overview,ProviderIds&EnableUserData=true`;
+  const episodes = () => pageRows().filter(row => row.ask.startsWith(`/Shows/${PAGE_SHOW.replace(/-/g, '')}/Episodes`));
+  // A short one: kept.
+  fake.episodes = {count: 3}; assert.equal((await ada(ask)).how, 'fresh'); await idle(); assert.equal(episodes().length, 1);
+  for (const [count, overview, versions, over] of [[800, 2400, false, 1_800_000], [1000, 1000, true, 3_600_000]]) {
+    fake.episodes = {count, overview, versions}; const got = await ada(ask), list = JSON.parse(got.text), what = `${count} episodes${versions ? ' with versions' : ''}`;
+    assert.deepEqual([got.status, got.how, list.Items.length, list.TotalRecordCount], [200, 'fresh', count, count], what); assert.ok(got.text.length > over, `${what}: ${got.text.length}`);
+    assert.ok(!got.text.includes(setup) && !got.text.includes(setup.replace(/-/g, '')), `${what}: nothing of the setup`);
+    assert.ok(list.Items.every((item, n) => item.UserData.Key === me && item.IndexNumber === n + 1 && item.Overview.length === overview && item.Overview.startsWith('Né') && (item.MediaSources?.length ?? 0) === (versions ? 3 : 0)), what);
+    // (Without its versions the second is 1.3 MB, which would fit.)
+    await idle(); assert.deepEqual(episodes(), [], `${what}: not kept, and the copy from before gone`);
+  }
+  fake.episodes = null; fake.pastHome = false;
 });
 test('while her server is down a page past Home stands in: no answer, an error, a page, a 404 where her server never says one; a title’s 404 only for a day after its copy; an empty show stands in, an empty Continue Watching is so; the Servers card hears of it', async () => {
   const [ada] = await keptAnew(); fake.pastHome = true; const me = adaKept.User.Id, pages = pagesOf(me), title = path => path.includes(PAGE) || path.includes(PAGE.replace(/-/g, ''));
@@ -9306,7 +9355,10 @@ test('Home per request: a read the server in use fails (hanging up, a 5xx, a 404
   await adaAsks('/System/Info'); for (let n = 0; n < 40 && !counted().length; n++) await pause(100);
   assert.deepEqual(counted(), [{calls: 2, failed: 2}]); await idle();
   const marks = sql(`SELECT mark FROM server_people WHERE server = 'aiometadata' AND minute = ${minute}`); assert.equal(marks.length, 1);
-  for (const name of [...sql('SELECT id, name FROM people').flatMap(row => [row.id, row.name])]) assert.ok(!marks[0].mark.includes(name.toLowerCase()), name);
+  // A keyed mark: 16 hex digits (servers.ts, mark), so it holds no name or id. (A name of hex letters alone, "ada" or "dee", can turn up
+  // in one by chance, a run in a few hundred: only names and ids it could not hold by chance are looked for in it.)
+  assert.match(marks[0].mark, /^[0-9a-f]{16}$/);
+  for (const name of [...sql('SELECT id, name FROM people').flatMap(row => [row.id, row.name])].filter(name => !/^[0-9a-f]+$/i.test(name))) assert.ok(!marks[0].mark.includes(name.toLowerCase()), name);
   sql(`DELETE FROM server_minutes WHERE minute = ${minute}; DELETE FROM server_people WHERE minute = ${minute}`); await noCopies();
   // Never logged: no sign-in, token, setup or app password of either.
   const log = readFileSync(process.env.AIOHUB_LOG, 'utf8').slice(logFrom);

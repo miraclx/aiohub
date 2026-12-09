@@ -1,6 +1,6 @@
 /* What a member of a hub is told on their own devices (learned:D-NT-2; src/data.ts, MEMBER_KINDS, each with a switch per device), worked out
    in the same look as the manager's Needs a look lines (needs.ts, from api.ts's needsNow), so it reads nothing more:
-   - near: past NEAR of their daily limit today and not at it: "You’re nearing your daily limit." (no share in the words).
+   - near: past NEAR of their daily limit today and not at it: "You’ve used 80% of today’s limit." (the share used, whole, rounded down).
    - limit: at it: "You’ve reached today’s limit. Plays start again in about 6 hours." A length of time, never a clock time: the hub cannot be
      sure of a device's time zone. Limits start again at 00:00 UTC (requests.ts).
    - trakt: Trakt asked them to sign in again (the Needs a look line 'trakt-again'): opens their Accounts.
@@ -21,7 +21,7 @@ export function linesOf(person: Facts, time: number): Line[] {
   if (person.paused || person.left) return [];
   const out: Line[] = [], line = (kind: Line['kind'], key: string, title: string, body: string, open: string) => out.push({person: person.id, kind, key, title, body, open});
   if (person.limit > 0 && person.count >= person.limit) line('limit', `limit ${day(time)}`, 'Daily limit', `You’ve reached today’s limit. Plays start again ${inAbout(untilReset(time))}.`, '#/me/you');
-  else if (person.limit > 0 && person.count >= person.limit * NEAR) line('near', `near ${day(time)}`, 'Daily limit', 'You’re nearing your daily limit.', '#/me/you');
+  else if (person.limit > 0 && person.count >= person.limit * NEAR) line('near', `near ${day(time)}`, 'Daily limit', `You’ve used ${Math.floor(person.count / person.limit * 100)}% of today’s limit.`, '#/me/you');
   if (person.needs.includes('trakt-again')) line('trakt', 'trakt-again', 'Trakt', 'Trakt needs you to sign in again.', '#/me/accounts');
   for (const need of person.needs) if (need.startsWith('silent ')) {const device = need.slice(7), app = device.split(' · ')[0] || 'An app'; line('silent', need, 'Your apps', `${app} stopped reporting plays. Check it’s up to date.`, '#/me/devices');}
   return out;

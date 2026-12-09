@@ -40,8 +40,15 @@ main { display: block; }
 .jobs .job > div { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; align-items: baseline; }
 .jobs .job h3 { margin: 0; }
 .jobs .job p { margin: 0; }
-/* Background work: how it stands on top, then what needs a look, the history being brought in, and the jobs in three groups. */
+/* Background work: how it stands on top, beside Show jobs (learned:D-ST-1), then the history being brought in, and the jobs in three
+   groups; a job that needs a look has an amber dot before its name. */
 .background-state { margin: 0 0 14px; font-weight: 600; }
+.background-summary { display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: 4px 12px; margin-bottom: 14px; }
+.background-summary .background-state { margin: 0; }
+.jobs .job h3 .dot { display: inline-block; width: 8px; height: 8px; margin-right: 8px; vertical-align: 1px; background: var(--warn); }
+/* Today: Show everyone, apps and the budget under the card's lines; the settings' one line above them. */
+.card.today .today-toggle { display: block; margin-top: 12px; }
+.today-about { margin: 0 2px 8px; }
 .background-busy { margin: 0 0 8px; color: var(--accent); font-size: 14px; }
 .background-away { margin: -8px 0 14px; }
 .card.needs, .background .levels, .card.today { padding: 14px 16px; margin-bottom: 14px; }

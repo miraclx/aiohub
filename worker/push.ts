@@ -107,7 +107,7 @@ export async function cleanDevice(value: unknown): Promise<Device | string> {
 export async function keep(env: Env, hub: string, person: string, session: string, device: Device) {
   const ref = await sha(`push:${device.endpoint}`);
   await env.DB.batch([env.DB.prepare(`INSERT INTO pushes (session, hub, person, ref, value, made, off) VALUES (?1, ?2, ?3, ?4, ?5, ?6, coalesce((SELECT off FROM pushes WHERE hub = ?2 AND person = ?3 AND ref = ?4 AND session != ?1 ORDER BY made DESC LIMIT 1), '[]'))
-      ON CONFLICT (session) DO UPDATE SET hub = excluded.hub, person = excluded.person, ref = excluded.ref, value = excluded.value, made = excluded.made, off = CASE WHEN pushes.person = excluded.person THEN pushes.off ELSE excluded.off END`)
+      ON CONFLICT (session) DO UPDATE SET hub = excluded.hub, person = excluded.person, ref = excluded.ref, value = excluded.value, made = excluded.made, sent = 0, result = NULL, off = CASE WHEN pushes.person = excluded.person THEN pushes.off ELSE excluded.off END`)
       .bind(session, hub, person, ref, await seal(env, where(hub, person, session), device), now()),
     env.DB.prepare('DELETE FROM pushes WHERE hub = ? AND person = ? AND ref = ? AND session != ?').bind(hub, person, ref, session)]);
 }
@@ -146,11 +146,15 @@ export async function pushTo(env: Env, hub: string, person: string, note: Note, 
     const on = (row: {off: string}) => {if (!kind) return true; try {return !(JSON.parse(row.off) as string[]).includes(kind);} catch {return true;}};
     const mine = rows.filter(row => on(row) && !seen.has(row.ref) && !!seen.add(row.ref));
     if (!mine.length) return [];
-    const site = await siteKey(env);
-    return await Promise.all(mine.map(async row => {
+    const site = await siteKey(env), at = now();
+    const results = await Promise.all(mine.map(async row => {
       const device = await unseal<Device>(env, where(hub, person, row.session), row.value);
       return device ? sendOne(env, site, row.session, device, note) : 'none';
     }));
+    // How each went, kept on its device for the Notifications card (one batch; a device gone is gone already).
+    const kept = mine.map((row, n) => [row, results[n]] as const).filter(([, result]) => result !== 'gone');
+    if (kept.length) await env.DB.batch(kept.map(([row, result]) => env.DB.prepare('UPDATE pushes SET sent = ?, result = ? WHERE session = ?').bind(at, result, row.session)));
+    return results;
   } catch {console.error('push', 'failed'); return [];}
 }
 

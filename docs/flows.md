@@ -90,7 +90,8 @@ it took. A source that fails is asked again after 60 seconds.
 **Kept:** row pages by hub, person and row, until read again (Trakt's, or Trakt is disconnected). Copies by hub, person, request and app,
 3 days after an app last used them, 150 a person and 8 MB (less when many people use a hub: the site's 300 MB, `KEPT_MB`, shared among those
 who did something in 3 days), of which pages past Home at most 60 and a third, going first when it is full; 1.8 MB each at most, without
-a version's address or tracks; a page past Home written only when it changed, or 6 hours on; only for requests whose every name and
+a version's address or tracks (an answer longer than that as it came, or with versions longer than twice that, is not kept, and nothing
+is done to it to keep it); a page past Home written only when it changed, or 6 hours on; only for requests whose every name and
 value is known, with marks where the hub's address and the person's id go. An empty answer, or fewer libraries, replaces one
 only when it comes again a minute later. Times above for the rest, in memory.
 
@@ -136,7 +137,7 @@ By hub: its server id, and the last public answer, until the hub goes.
    restart), the app is sent to the kept address instead. A 401 or 403 goes back as it came.
 5. **Reports** go to the server, and are noted Here beside it.
 
-**Rules:** title facts: waited for 1.5 seconds beyond the server, kept 1 hour a copy. IntroDB: 2 seconds. Progress is noted once a minute, every 10 minutes while paused, at once for a pause or carrying on (and, with
+**Rules:** title facts: waited for 1.5 seconds beyond the server, kept 1 hour a copy (none found: 5 minutes), a look-up under way shared by requests for up to 10 seconds; a look-up that fails or is late leaves the versions in the server's order, and never fails the answer. IntroDB: 2 seconds. Progress is noted once a minute, every 10 minutes while paused, at once for a pause or carrying on (and, with
 Trakt sync on, a jump of over a minute). A report within 30 minutes of the last, on the same device, is the same sitting; within 45 while it stays paused. A paused title
 is under Watching now while heard within 45 minutes (a sleeping Mac reports every 16 to 17), then under its day, "last heard"; a playing one, 3 minutes. Each note while paused adds the reports since the last one: Needs a look says a paused player from 1,000, while it still reports. Finished is
 **90%**; for a file longer than listed, 95% of the furthest an earlier sitting got to. A report (or Ping) the server fails (5xx,
