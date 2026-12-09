@@ -2057,10 +2057,12 @@ test('a peek is no watch: a title opened for half a minute shows on Trakt as bei
   // Blade Runner is taken away again, for the tests after.
   sql(`DELETE FROM plays WHERE item = '${BLADE}'; DELETE FROM sittings WHERE item = '${BLADE}'`);
 });
-test('a file that runs longer than listed: Trakt gets the listed episode as watched from a stop past its end, and a pause there stays a pause', async () => {
+test('a file that runs longer than listed: a stop past its listed end is a watch on Trakt only if the sitting finished it as the site says (finished.ts), as for a play gone quiet; a pause there stays a pause', async () => {
   // Listed at 6000 seconds, as every title here; the file runs on. A report past the listed length by more than the margin (5%
-  // here) flags it (front.ts, note). How far in is still told against the listed length, 100 at most: a start and a stop go as
-  // they always did, so the stop counts as a watch of the listed title. Only the pause is held under 80%, where Trakt keeps a spot.
+  // here) flags it (front.ts, note). How far in is still told against the listed length, 100 at most: a start goes as it always did.
+  // A pause is held under 80%, where Trakt keeps a spot, and so is a stop that did not finish it: the first sitting past the listed end
+  // cannot know where the end is (it reads as stopped on the site), and the cron's stop for a play gone quiet says the same (the next
+  // test). One meaning (the owner, 9 Dec).
   const LONG = pack('movie', 'tt0071562'), film = {movie: {ids: {tmdb: 240, imdb: 'tt0071562'}}}, state = () => sql(`SELECT scrobbled, over FROM plays WHERE item = '${LONG}'`)[0];
   HELD[LONG] = {Id: LONG, Type: 'Movie', Name: 'The Long Cut', ProviderIds: {Tmdb: '240', Imdb: 'tt0071562'}, UserData: {}};
   trakt.calls = [];
@@ -2074,8 +2076,16 @@ test('a file that runs longer than listed: Trakt gets the listed episode as watc
   assert.deepEqual(await heard(5), [
     {path: '/scrobble/start', body: {...film, progress: 0}}, {path: '/scrobble/start', body: {...film, progress: 100}},
     {path: '/scrobble/pause', body: {...film, progress: 79.99}}, {path: '/scrobble/start', body: {...film, progress: 100}},
-    {path: '/scrobble/stop', body: {...film, progress: 100}},
+    {path: '/scrobble/stop', body: {...film, progress: 79.99}},
   ]);
+  assert.deepEqual(state(), {scrobbled: 'stopped', over: 6400}); assert.deepEqual(waiting(), []);
+  // An hour later, played again from near the end to within 5% of 6400 and stopped: that sitting finished it, so the stop is a watch.
+  sql(`UPDATE plays SET updated = updated - 3600 WHERE item = '${LONG}'; UPDATE sittings SET started = started - 3600, updated = updated - 3600 WHERE item = '${LONG}'`);
+  trakt.calls = [];
+  await say('/Sessions/Playing', {ItemId: LONG, PositionTicks: 6000e7}, 300); await heard(1);
+  await say('/Sessions/Playing/Stopped', {ItemId: LONG, PositionTicks: 6300e7});
+  assert.deepEqual((await heard(2)).map(call => [call.path, call.body.progress]), [['/scrobble/start', 100], ['/scrobble/stop', 100]]);
+  assert.deepEqual(sql(`SELECT reached, position FROM sittings WHERE item = '${LONG}' ORDER BY started DESC LIMIT 1`)[0], {reached: 6400, position: 6300});
   assert.deepEqual(state(), {scrobbled: 'watched', over: 6400}); assert.deepEqual(waiting(), []);
   // Taken away again, for the tests after.
   sql(`DELETE FROM plays WHERE item = '${LONG}'; DELETE FROM sittings WHERE item = '${LONG}'`); trakt.calls = [];
