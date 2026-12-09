@@ -2101,6 +2101,26 @@ test('a play left running by an app that went quiet is stopped on Trakt by the f
   assert.deepEqual(await heard(1), [{path: '/scrobble/stop', body: {movie: {ids: {tmdb: 550, imdb: 'tt0137523'}}, progress: 85}}]);
   await cron(); await pause(500); assert.equal(trakt.calls.length, 1);
 });
+test('a longer-than-listed title left by an app that went quiet is a watch on Trakt only if it got to its end, as the site says (finished.ts)', async () => {
+  // Listed at 6000 seconds; the file runs on. The first sitting past the listed end cannot know where the end is (it reads as
+  // stopped), so the cron tells Trakt under 80%: a spot kept, no watch. A later one that gets within 5% of that point finished it.
+  const LONG = pack('movie', 'tt0071563'), film = {movie: {ids: {tmdb: 241, imdb: 'tt0071563'}}}, state = () => sql(`SELECT scrobbled, over FROM plays WHERE item = '${LONG}'`)[0];
+  const quiet = () => sql(`UPDATE plays SET updated = updated - 3600 WHERE item = '${LONG}'; UPDATE sittings SET started = started - 3600, updated = updated - 3600 WHERE item = '${LONG}'`);
+  HELD[LONG] = {Id: LONG, Type: 'Movie', Name: 'The Longer Cut', ProviderIds: {Tmdb: '241', Imdb: 'tt0071563'}, UserData: {}};
+  trakt.calls = [];
+  await say('/Sessions/Playing', {ItemId: LONG, PositionTicks: 5800e7}, 700);
+  await say('/Sessions/Playing/Progress', {ItemId: LONG, PositionTicks: 6400e7, IsPaused: false}, 100); await heard(1); assert.equal(state().over, 6400);
+  quiet(); trakt.calls = []; await cron();
+  assert.deepEqual(await heard(1), [{path: '/scrobble/stop', body: {...film, progress: 79.99}}]); assert.equal(state().scrobbled, 'stopped');
+  // Played again to within 5% of 6400 and left: finished, so Trakt counts it.
+  trakt.calls = [];
+  await say('/Sessions/Playing', {ItemId: LONG, PositionTicks: 6000e7}, 300);
+  await say('/Sessions/Playing/Progress', {ItemId: LONG, PositionTicks: 6300e7, IsPaused: false}); await heard(1);
+  assert.deepEqual(sql(`SELECT reached, position FROM sittings WHERE item = '${LONG}' ORDER BY started DESC LIMIT 1`)[0], {reached: 6400, position: 6300});
+  quiet(); trakt.calls = []; await cron();
+  assert.deepEqual(await heard(1), [{path: '/scrobble/stop', body: {...film, progress: 100}}]);
+  sql(`DELETE FROM plays WHERE item = '${LONG}'; DELETE FROM sittings WHERE item = '${LONG}'`); trakt.calls = [];
+});
 test('a call Trakt turns away (429) is kept and goes through a few seconds later, after the app has its answer', async () => {
   trakt.calls = []; trakt.refused = []; trakt.refuse = 1;
   assert.equal((await say('/Sessions/Playing', {ItemId: FILM, PositionTicks: 0})).status, 204);
