@@ -1189,11 +1189,6 @@ async function personAction(request: Request, env: Env, who: Who, id: string, ac
   // New link, on their Invite card: the link went somewhere it shouldn't. The old one stops opening anything; their password, their
   // passkeys and every page they are signed in on stay as they are.
   if (action === 'invite' && request.method === 'POST' && !who.person) {await env.DB.batch(await newInvite(env, hub, id)); return {};}
-  if (action === 'pin' && request.method === 'POST') {
-    const pin = body.pin === null ? null : body.pin === '' ? newPin() : /^\d{6,8}$/.test(String(body.pin)) ? String(body.pin) : bad(400, 'A PIN is 6 to 8 digits');
-    await env.DB.batch([await putSecret(env, hub, id, 'signin', {...signin, pin}), ...(pin && signin.pin && pin !== signin.pin ? [env.DB.prepare('DELETE FROM devices WHERE hub = ? AND person = ?').bind(hub, id)] : [])]);
-    return {pin};
-  }
   // Approving the code a TV shows, asked by the manager for them or by the person themselves.
   if (action === 'quick' && request.method === 'POST') {await approveTv(request, env, hub, id, body.code); return {};}
   if (action === 'signout' && request.method === 'POST') {await env.DB.prepare('DELETE FROM devices WHERE hub = ? AND person = ?').bind(hub, id).run(); return {};}
