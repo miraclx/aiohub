@@ -23,7 +23,7 @@ kept privately under the same ids.
 Ids: `L-` something learned, `D-` a decision by the owner; then the area (DL downloads, RP reports, MK watched marks, TR Trakt,
 MD MDBList, AM AIOMetadata, CF hosting, CO request and database cost, PL player state, PX pictures, AC Activity, FO failover, PK picks,
 HM Home editing, RW Home rows, SH lists shared with the hub, RF the refresher, SS subtitle sources, PE people in a hub, LM content
-limits, NT notifications, ST the manager's Status page) and a number. Confidence: measured
+limits, NT notifications, ST the manager's Status page, WT watching together) and a number. Confidence: measured
 (seen in logs or the database, with how many cases), read from source, told by the owner, or inferred. Times are UTC, 2026.
 
 ## Downloads and file reads
@@ -282,8 +282,8 @@ limits, NT notifications, ST the manager's Status page) and a number. Confidence
 ### D-MD-A Adds may be wrong; removals may not
 - Decided: 30 Nov, by the owner.
 - Reason: an add that is wrong does no harm; a removal that is wrong loses someone's history.
-- Led to: sync only adds; a removal goes out only when an app asks for it (a tap), never because a read lacked something
-  (L-MD-01).
+- Led to: sync only adds; a removal goes out only when an app asks for it (a tap), or when someone says Not me to a play counted for
+  them while watching together (D-WT-1), never because a read lacked something (L-MD-01).
 - Code: `worker/sync.ts`, `worker/front.ts`
 
 ## AIOMetadata
@@ -834,6 +834,32 @@ limits, NT notifications, ST the manager's Status page) and a number. Confidence
   aria-expanded) only when the place or the version is known; pressed, or the line hovered, or the ⋯ reached from the keyboard,
   the line unfolds in place with them, place first ("Nuvio · Web · Lagos · 1080p · 2.1 GB"). The Devices list keeps full names.
 - Code: `src/activity.tsx` (shortDevice, DeviceName, DeviceLine), `src/styles.css`
+
+## Watching together
+
+### D-WT-1 Watching together is a session of people, counted from the first play
+- Decided: 9 Dec, by the owner (after an eval of three shapes: per title, per show, per session; then "KISS, no title picker").
+- Reason: what is watched together is often a binge, so a session per title would mean asking again each episode, and a show "for good"
+  bleeds into watching ahead alone. A screen can't be told apart: the hub knows a screen only by the device id the app sends, and one Nuvio
+  id was shared by seven people on one hub (Odin and Strand give each install its own), so a session tied to a screen would catch everyone's
+  plays. Nothing after the fact: tagging plays later invites mistakes, and both sides must say yes as it happens.
+- Rule: a session is its starter, the people who joined (asked from the starter's page; each joins on their own page) and a start and an
+  end. Any title counts, titles changing as they go. One play counts for the group at a time: the first one playing once it starts; it
+  keeps that place while it is heard from (its own screen goes on to the next title after a stop), and another takes it once it has been
+  quiet 15 minutes or stopped 5 minutes ago. Another play by anyone meanwhile is theirs alone; someone whose own play of the same title is
+  going is counted from their own, once (a moment counted for them before it goes). Counted from the session's start for everyone who
+  joined, however late. What counting writes for each: their history here (each report noted again as theirs, same times, the device it
+  played on), the same report sent on to their own server with a finish ticked there (so their Continue Watching and Next Up move), their
+  Trakt with their sync on as their own play goes; a late join copies what was counted so far (a finish ticked and sent to Trakt dated when
+  it ended, else the spot it was left at). Someone whose content limit (D-LM-1) does not let a title through is not counted for it, and the
+  starter is told once per title per session. It ends when the starter ends it, after 45 minutes with nothing in it moving, or after 8 hours
+  (autoplay running overnight); Leave ends it for one person; an invite never answered goes with it. One session per person at a time.
+  Not me, on someone's own Activity, takes a play counted for them off their history here and their Trakt: their asking (D-MD-A); their
+  own server is left alone. Activity shows a shared play once on everyone's and a group's feed (the starter first, then how many more),
+  and on someone's own their line says with whom.
+- Code: `worker/together.ts`, `worker/front.ts` (shared, copied, notMe), `worker/api.ts` (together, sittingsOf), `src/together.tsx`,
+  `src/activity.tsx` (sharedOnce, DeviceLine), `migrations/0089_together.sql`, `tests/aiom.test.mjs`, `tests/api.test.mjs`
+- Home: [features.md](features.md), History and tracking (Watch together).
 
 ## Picks
 

@@ -170,6 +170,18 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](conf
   watchlist adds, drops and clears made in the apps. It opens on the last week; scrolling to the end loads the week before,
   back to the earliest note kept (it says since when). Its Show list picks everyone, a group or one person, kept in the
   address. Notes go after half a year.
+- **Watch together.** On their own page (You), someone picks people of their hub (whom they asked last time already picked) and
+  presses Start. Each is asked on their devices ("Ada wants to watch together. Join?"), and a tap opens their page with Join and Not
+  now; the starter hears "Ben joined." While it runs, a slim bar on every page of theirs says "Watching with Ben" with Leave (the starter:
+  End). The first play in it counts for everyone who joined, whatever it is and whoever presses play, titles changing as they go: their
+  history here (with the same times, on the device it played on), their own server's resume point and watched marks (so their Continue
+  Watching and Next Up move), and their Trakt with their sync on. Anything else someone plays meanwhile is theirs alone; someone playing
+  the same title on their own screen at the same time is counted once, from their own. Someone who joins late gets it from the start.
+  A title someone's content limit doesn't let through isn't counted for them, and the starter is told once per title. It ends when the
+  starter ends it, after 45 minutes with nothing playing in it, or after 8 hours; Leave ends it for one. One at a time each: an invite
+  while in one says "Join Ada instead?". On Activity a shared play is one line on everyone's ("Ada +1", the names in its tooltip, the
+  others in its ⋯), and on someone's own, their line says "with Ada"; Not me, in its ⋯, takes a play counted for them off their
+  history here and off their Trakt. learned:D-WT-1.
 - **Downloads and unreported plays count as interest**, never as watched: they seed picked rows and Recommended, and nothing
   downloaded or played without a report is marked watched or sent to Trakt or MDBList.
 - **Connect** Trakt or MDBList, on the Accounts page, and the hub only reads: it fills their rows and sends nothing.

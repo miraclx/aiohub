@@ -917,7 +917,8 @@ async function marked(env: Env, hub: string, seat: Seat, item: string, where: {p
      out with the episode in it. Each episode is named
      by its show's ids, its season and its number, and nothing is ever sent without them: a show alone would take every episode
      off, a season alone that whole season.
-   THE ONLY PLACE the hub takes a play off someone's Trakt: in answer to their own app's DELETE passing through here. Never from
+   THE ONLY PLACE the hub takes a play off someone's Trakt: in answer to their own app's DELETE passing through here (and, for a play
+   counted for them while watching together, their own Not me: notMe, below, which takes that one play). Never from
    comparing histories, the cron, a sync pass, the switch going off, a disconnect or a removal; the hub itself never un-marks
    anything on anyone's server. With sync off nothing is sent or kept (deliver asks the database), and one still waiting when
    sync goes off is dropped (trakt.ts, stopSending). Un-watching on Trakt's side is not looked for: it would take comparing
