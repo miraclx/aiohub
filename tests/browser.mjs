@@ -1568,7 +1568,7 @@ await owner.reload(); await owner.locator('.activity-bar select').waitFor();
 // edge on a phone or the card's on a wide screen. Before, a grid item's least width was its longest word and the feed ran past both
 // (shown by undoing the rule: the "before" pictures in /tmp/aiohub-design/shots).
 {
-  sqlLocal("UPDATE sittings SET version = 'Paper.Kites.2026.2160p.WEB-DL.DDP5.1.Atmos.DV.HDR10Plus.H.265-SOMEGROUP.mkv · 58.3 GB' WHERE person = 'ada' AND item = 'm-1'");
+  sqlLocal("UPDATE sittings SET version = 'Paper.Kites.2026.Extended.Directors.Cut.Remastered.2160p.UHD.BluRay.REMUX.DV.HDR10Plus.HEVC.TrueHD.7.1.Atmos.DDP5.1.Multi.Subs.English.French.German.Spanish.Italian.Portuguese.Japanese.Korean.Chinese-SOMEGROUPNAME.mkv · 58.3 GB' WHERE person = 'ada' AND item = 'm-1'");
   await owner.goto(BASE + '/#/activity'); await owner.reload(); const line = owner.locator('.feed li', {hasText: 'Paper Kites'}); await line.waitFor();
   const unfold = async () => {const more = line.getByRole('button', {name: 'Show details'}); if (await more.getAttribute('aria-expanded') === 'false') await more.click(); await owner.mouse.move(0, 0);};
   // (The text as drawn, which runs past its own box when it can't wrap: the box itself stays in its column.)
