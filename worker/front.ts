@@ -605,6 +605,13 @@ async function onTheirServer(seat: Seat, kind: 'start' | 'progress' | 'stop' | '
 async function shared(env: Env, hub: string, seat: Seat, kind: 'start' | 'progress' | 'stop' | 'mark', item: string, text: string, where: {place: string; net: string}, origin: string, when: number, paused: boolean, own: Outcome) {
   const session = await sessionOf(env, hub, seat.person, now(), true), at = Math.floor(when / 1000);
   if (!session || at < session.started) return;
+  // Their own play of a title just counted for them from another screen: theirs counts, once. What was counted of it a moment before goes,
+  // when it was too little to count (brief).
+  if (own.fresh) {
+    const counted = (await env.DB.prepare(`SELECT s.started, s.parts, s.updated FROM sittings s JOIN together_plays t ON t.hub = s.hub AND t.person = s.person AND t.item = s.item AND t.started = s.started AND t.lead != t.person
+      WHERE s.hub = ? AND s.person = ? AND s.item = ? AND s.started >= ? AND s.started != ?`).bind(hub, seat.person, item, at - APART, own.started).all<{started: number; parts: string; updated: number}>()).results.filter(row => brief(row, 0));
+    if (counted.length) await env.DB.batch(counted.flatMap(row => [env.DB.prepare('DELETE FROM sittings WHERE hub = ? AND person = ? AND item = ? AND started = ?').bind(hub, seat.person, item, row.started), env.DB.prepare('DELETE FROM together_plays WHERE hub = ? AND person = ? AND item = ? AND started = ?').bind(hub, seat.person, item, row.started)]));
+  }
   // A stop or a tick never takes the lead: only the screen playing it ends it, and a tick counts only for the title it plays.
   const screen = session.lead_person === seat.person && session.lead_on === seat.on;
   if ((kind === 'stop' || kind === 'mark') && !screen) return;
@@ -693,12 +700,13 @@ export async function backfill(env: Env, hub: string, starter: string, people: u
    Their asking is what allows the removal (learned:D-MD-A). Their own server is left as it is: the hub never un-marks anything there.
    Only a play counted for them, never one they played themselves. False when there is no such play. */
 export async function notMe(env: Env, hub: string, person: string, item: string, started: number): Promise<boolean> {
-  const row = await env.DB.prepare(`SELECT s.updated, p.title, p.detail, p.art, p.ids, p.scrobbled, p.scrobbled_at, (SELECT count(*) FROM sittings o WHERE o.hub = s.hub AND o.person = s.person AND o.item = s.item AND o.started != s.started) AS others
+  const row = await env.DB.prepare(`SELECT s.updated, p.title, p.detail, p.art, p.ids, p.scrobbled, p.scrobbled_at, (SELECT count(*) FROM sittings o WHERE o.hub = s.hub AND o.person = s.person AND o.item = s.item AND o.started != s.started) AS others,
+    (SELECT count(*) FROM sittings o WHERE o.hub = s.hub AND o.person = s.person AND o.item = s.item AND o.started > s.started) AS later
     FROM together_plays t JOIN sittings s ON s.hub = t.hub AND s.person = t.person AND s.item = t.item AND s.started = t.started JOIN plays p ON p.hub = s.hub AND p.person = s.person AND p.item = s.item
-    WHERE t.hub = ?1 AND t.person = ?2 AND t.item = ?3 AND t.started = ?4 AND t.lead != t.person`).bind(hub, person, item, started).first<{updated: number; title: string; detail: string; art: string; ids: string | null; scrobbled: string | null; scrobbled_at: number | null; others: number}>();
+    WHERE t.hub = ?1 AND t.person = ?2 AND t.item = ?3 AND t.started = ?4 AND t.lead != t.person`).bind(hub, person, item, started).first<{updated: number; title: string; detail: string; art: string; ids: string | null; scrobbled: string | null; scrobbled_at: number | null; others: number; later: number}>();
   if (!row) return false;
-  // Trakt was told of this play: a watch noted for the title from its start to an hour after it was last heard.
-  const told = row.scrobbled === 'watched' && row.scrobbled_at && row.scrobbled_at >= started - 60 && row.scrobbled_at <= row.updated + 3600 ? row.scrobbled_at : 0;
+  // Trakt was told of this play: the title's last word to Trakt was a watch, told since it began, with no sitting of it after this one.
+  const told = row.scrobbled === 'watched' && row.scrobbled_at && row.scrobbled_at >= started - 60 && !row.later ? row.scrobbled_at : 0;
   await env.DB.batch([env.DB.prepare('DELETE FROM sittings WHERE hub = ? AND person = ? AND item = ? AND started = ?').bind(hub, person, item, started),
     env.DB.prepare('DELETE FROM together_plays WHERE hub = ? AND person = ? AND item = ? AND started = ?').bind(hub, person, item, started),
     row.others ? env.DB.prepare(`UPDATE plays SET scrobbled = ${told ? 'NULL' : 'scrobbled'} WHERE hub = ? AND person = ? AND item = ?`).bind(hub, person, item) : env.DB.prepare('DELETE FROM plays WHERE hub = ? AND person = ? AND item = ?').bind(hub, person, item)]);
