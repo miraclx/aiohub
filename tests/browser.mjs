@@ -300,13 +300,20 @@ assert.deepEqual(await work.locator('.jobs .job h3').allTextContents(), ['Updati
   'Filling gaps in MDBList', 'Bringing in history', 'Keeping history safe', 'Syncing watchlists', 'Picked rows', 'My lists rows', 'Recommended rows', 'Up Next and New for you', 'Ratings for content limits', 'What’s going on in film', 'Services and Genres', 'Ready-made rows', 'Ready-made lists']);
 assert.equal(await work.getByText(/^As each person plays, every 5 minutes/).count(), 0, 'not until asked');
 // Trakt asked the hub to wait (one wait for the whole site, worker/trakt.ts, traktPause): the Trakt group says until when, first.
-// It is a job that needs a look: the line says how many, the jobs show by themselves, and that one has an amber dot.
-sqlLocal("INSERT INTO runs (job, at, count, since) VALUES ('trakt-pause', unixepoch() + 1800, 1, unixepoch()) ON CONFLICT (job) DO UPDATE SET at = excluded.at, since = excluded.since"); await owner.reload();
-await work.locator('.group-head p').getByText(/^Trakt asked us to wait until \d[^.]*\. Nothing goes to Trakt before then\.$/).waitFor();
-await work.locator('.background-state').getByText(/^1 job needs a look · last ran at \d/).waitFor(); assert.equal(await jobsToggle.getAttribute('aria-expanded'), 'true', 'open by itself');
+// A short wait (half an hour, counted in full as it begins: hold) comes several times on a usual day: no job needs a look, and
+// Background work stays folded (owner, 9 Dec: learned:D-ST-1). Past three hours of waits today it does: the line says how many, the
+// jobs show by themselves, and that one has an amber dot.
+const today = new Date().toISOString().slice(0, 10), waitFor = seconds => sqlLocal(`INSERT INTO runs (job, at, count, since) VALUES ('trakt-pause', unixepoch() + ${seconds}, 1, unixepoch()) ON CONFLICT (job) DO UPDATE SET at = excluded.at, since = excluded.since; INSERT INTO runs (job, at, count) VALUES ('trakt-waited:${today}', unixepoch() + ${seconds}, ${seconds}) ON CONFLICT (job) DO UPDATE SET at = excluded.at, count = excluded.count`);
+waitFor(1800); await owner.reload();
+await work.locator('.background-state').getByText(/^All \d+ jobs on time · last ran at \d/).waitFor(); assert.equal(await jobsToggle.getAttribute('aria-expanded'), 'false', 'a short wait: folded'); assert.equal(await work.locator('.job-group').count(), 0);
+await openWork(); await work.locator('.group-head p').getByText(/^Trakt asked us to wait until \d[^.]*\. Nothing goes to Trakt before then\.$/).waitFor();
+assert.equal(await work.locator('.jobs li.look').count(), 0, 'no job needs a look'); assert.equal(await work.locator('.background-trakt').count(), 0, 'under an hour: not said');
+waitFor(4 * 3600); await owner.reload();
+await work.locator('.background-state').getByText(/^1 job needs a look · last ran at \d/).waitFor(); assert.equal(await jobsToggle.getAttribute('aria-expanded'), 'true', 'past three hours: open by itself');
+await work.locator('.group-head p').getByText(/^Trakt asked us to wait until \d[^.]*\. Nothing goes to Trakt before then\.$/).waitFor(); await work.locator('.background-trakt.notice').waitFor();
 assert.deepEqual(await work.locator('.jobs li.look h3').allTextContents(), ['Trakt sync: here to Trakt']); assert.equal(await work.locator('.jobs li.look .dot').count(), 1);
 for (const size of SIZES) await looked(owner, '5b-background-open', ...size, work);
-sqlLocal("DELETE FROM runs WHERE job = 'trakt-pause'"); await owner.reload(); await work.locator('.background-state').getByText(/^All \d+ jobs on time/).waitFor(); assert.equal(await work.locator('.job-group').count(), 0, 'quiet again');
+sqlLocal(`DELETE FROM runs WHERE job IN ('trakt-pause', 'trakt-waited:${today}')`); await owner.reload(); await work.locator('.background-state').getByText(/^All \d+ jobs on time/).waitFor(); assert.equal(await work.locator('.job-group').count(), 0, 'quiet again');
 await openWork(); await work.locator('.group-head p').getByText('Nobody has a sync on yet.').waitFor();
 // Someone whose history has not been able to come in for a day: named under Needs a look, in plain words, each line a link to where
 // it is put right, and their bar under Bringing in history. (Made here directly in the local database; nothing runs it.)
@@ -803,7 +810,10 @@ await guest.getByLabel('Password', {exact: true}).filter({hasText: password}).wa
   await offered.getByRole('button', {name: 'Not now'}).click(); await offered.waitFor({state: 'detached'}); await guest.reload(); await guest.locator('.person-head').waitFor(); assert.equal(await offered.count(), 0, 'put away on this device');
   await guest.goto(BASE + '/#/me/you'); const mine = guest.locator('.push-device');
   await mine.getByText('When you’re near or at your daily limit, when Trakt needs you to sign in again, and when an app stops reporting plays.', {exact: true}).waitFor();
-  await mine.getByRole('button', {name: 'Turn on notifications'}).click(); await toast(guest).filter({hasText: 'Notifications are on for this device'}).waitFor();
+  notifications.length = 0; await mine.getByRole('button', {name: 'Turn on notifications'}).click(); await toast(guest).filter({hasText: 'Notifications are on for this device'}).waitFor();
+  const toAda = () => notifications.filter(one => one.url.endsWith('/browser-ada'));
+  for (let i = 0; i < 100 && !toAda().length; i++) await new Promise(done => setTimeout(done, 50));
+  await new Promise(done => setTimeout(done, 300)); assert.equal(toAda().length, 1, 'hers, one at once');
   const kinds = ['Nearing your daily limit', 'Daily limit reached', 'Trakt needs you to sign in again', 'An app stopped reporting plays'];
   for (const kind of kinds) assert.equal(await mine.getByRole('switch', {name: kind}).getAttribute('aria-checked'), 'true', kind);
   assert.equal(sqlLocal("SELECT count(*) AS n FROM pushes WHERE person = 'ada'")[0].results[0].n, 1);
@@ -2060,7 +2070,11 @@ const opened = async (page, side, n) => {await serverRows(page, side).nth(n).get
     await setPush('yes', {'test-push-answer': 'denied'}); await button.click(); await device.getByText(/^Notifications are blocked for this site\./).waitFor(); assert.equal(held(), 0);
     await setPush('yes'); text = await card.textContent(); assert.ok(text.includes('Get them here, as the device’s own notifications.') && !/—|cloudflare|smart/i.test(text), text);
     if (shots) await card.screenshot({path: `${shots}/real-16h-push-off.png`});
-    await button.click(); await toast(owner).filter({hasText: 'Notifications are on for this device'}).waitFor(); await device.getByRole('switch', {name: 'Notifications on this device'}).waitFor();
+    // Turned on, the hub sends this device one at once ("Notifications are on": worker/push.ts, TURNED_ON), so they see what they look like.
+    notifications.length = 0; await button.click(); await toast(owner).filter({hasText: 'Notifications are on for this device'}).waitFor(); await device.getByRole('switch', {name: 'Notifications on this device'}).waitFor();
+    const toOwner = () => notifications.filter(one => one.url.endsWith('/browser-owner'));
+    for (let i = 0; i < 100 && !toOwner().length; i++) await new Promise(done => setTimeout(done, 50));
+    await new Promise(done => setTimeout(done, 300)); assert.equal(toOwner().length, 1, 'one, at once');
     const {key} = await (await owner.request.get(BASE + '/api/push/key')).json(), kept = await owner.evaluate(() => [localStorage.getItem('test-push-key'), localStorage.getItem('test-push-sw')]);
     assert.deepEqual(kept, [key, '/sw.js'], 'subscribed with the site’s key, through the site’s service worker'); assert.equal(held(), 1); assert.deepEqual((await shownHub()).push, {devices: 1, here: true});
     if (shots) await card.screenshot({path: `${shots}/real-16h-push-on.png`});
@@ -2073,7 +2087,9 @@ const opened = async (page, side, n) => {await serverRows(page, side).nth(n).get
     await owner.route('**/api/state', failed); await owner.reload(); await card.getByText('The last notification didn’t reach one of your devices. On that device, open the hub and turn notifications off and on again.', {exact: true}).waitFor();
     await device.getByRole('switch', {name: 'Notifications on this device'}).waitFor(); await owner.unroute('**/api/state', failed);
     // A new sign-in on this device (as after one ended): the hub has nothing for it, and the page hands it the subscription by itself.
-    sqlLocal("DELETE FROM pushes WHERE person = '#hub'"); await owner.reload(); await card.getByText(/^On · 1 device · Nothing sent yet$/).waitFor({timeout: 10_000}); assert.equal(held(), 1);
+    // (Taken up again by itself, it is sent nothing: only a tap on Turn on notifications sends one.)
+    notifications.length = 0; sqlLocal("DELETE FROM pushes WHERE person = '#hub'"); await owner.reload(); await card.getByText(/^On · 1 device · Nothing sent yet$/).waitFor({timeout: 10_000}); assert.equal(held(), 1);
+    await new Promise(done => setTimeout(done, 500)); assert.equal(toOwner().length, 0, 'taken up again: nothing sent');
     await card.getByRole('button', {name: 'Change'}).click(); await device.getByRole('switch', {name: 'Notifications on this device'}).waitFor();
     await device.getByRole('switch', {name: 'Notifications on this device'}).click(); await toast(owner).filter({hasText: 'Notifications are off for this device'}).waitFor(); await button.waitFor();
     assert.equal(held(), 0); assert.equal(await owner.evaluate(() => localStorage.getItem('test-push-key')), null, 'the browser let it go');

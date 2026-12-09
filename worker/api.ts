@@ -36,7 +36,7 @@ import {DAILY_HOUR} from '../src/graph';
 import {BACKUP_TABLES, backupHeader, backupPage, restoreHub, restorePage, stampFor, stamped, unrestored} from './backup';
 import {FORMAT, VERSION} from '../src/backup';
 import {forgetAnswers} from './source';
-import {cleanDevice, drop as dropPush, keep as keepPush, labelOf, publicKey, pushTo, turnedOff} from './push';
+import {A_TEST, TURNED_ON, cleanDevice, drop as dropPush, keep as keepPush, labelOf, publicKey, pushTo, turnedOff} from './push';
 import {readsOf, readsQuery} from './reads';
 import {HUB, added as addedToday, budgetOf, busyOf, busyQuery, countAs, hubAdded, hubToday, limitOf, pastOf, rateAsk, ratedAs, shareOf, tenth, today, todayOf} from './requests';
 import type {CountRow} from './requests';
@@ -2102,11 +2102,21 @@ async function routed(request: Request, env: Env, url: URL, ctx?: ExecutionConte
     if (first === 'push') {
       const whose = who.person ?? HUB_OWNER;
       if (second === 'key' && method === 'GET') return reply({key: await publicKey(env, url.origin)});
-      if (!second && method === 'PUT') {const device = await cleanDevice(body); if (typeof device === 'string') bad(400, device); else await keepPush(env, who.hub.id, whose, who.session, device); return reply({});}
+      // Turned on by a tap (the page says so with `on`; a new sign-in taking up a device it had on does not): one notification to this
+      // device at once, so they see what the hub's look like. Once: the same device sent again for this sign-in is not told again.
+      if (!second && method === 'PUT') {
+        const device = await cleanDevice(body);
+        if (typeof device === 'string') bad(400, device);
+        else if (await keepPush(env, who.hub.id, whose, who.session, device) && body.on === true) {
+          const told = pushTo(env, who.hub.id, whose, {...TURNED_ON, open: who.person ? '#/me' : '#/hub/status'}, who.session);
+          if (ctx) ctx.waitUntil(told); else await told;
+        }
+        return reply({});
+      }
       if (!second && method === 'DELETE') {await dropPush(env, who.session).run(); return reply({});}
       // A member's kinds turned off on this device (src/data.ts, MEMBER_KINDS), the whole list each time.
       if (second === 'off' && method === 'PUT' && who.person) {const off = list(body.off, MEMBER_KINDS.length, 20, 'Kinds').filter(id => MEMBER_KINDS.some(kind => kind.id === id)); if (!await turnedOff(env, who.session, [...new Set(off)])) bad(400, 'Turn notifications on for this device first.'); return reply({});}
-      if (second === 'test' && method === 'POST') {const [result = 'off'] = await pushTo(env, who.hub.id, whose, {title: 'A test', body: 'Notifications from your hub show up here.', open: who.person ? '#/me' : '#/hub/status', ttl: 300, urgency: 'high'}, who.session); return reply({result});}
+      if (second === 'test' && method === 'POST') {const [result = 'off'] = await pushTo(env, who.hub.id, whose, {...A_TEST, open: who.person ? '#/me' : '#/hub/status'}, who.session); return reply({result});}
       bad(404, 'Not found');
     }
     if (first === 'people' && second && third) {

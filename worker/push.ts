@@ -103,13 +103,14 @@ export async function cleanDevice(value: unknown): Promise<Device | string> {
   return {endpoint, p256dh: b64(p256dh), auth: b64(auth)};
 }
 /* Kept for this sign-in, in place of any it had; the same device kept under another sign-in of theirs goes (told once), the kinds turned off
-   there coming along. */
-export async function keep(env: Env, hub: string, person: string, session: string, device: Device) {
+   there coming along. True when this sign-in didn't hold this device already (a page sending the same one again is not a new one). */
+export async function keep(env: Env, hub: string, person: string, session: string, device: Device): Promise<boolean> {
   const ref = await sha(`push:${device.endpoint}`);
-  await env.DB.batch([env.DB.prepare(`INSERT INTO pushes (session, hub, person, ref, value, made, off) VALUES (?1, ?2, ?3, ?4, ?5, ?6, coalesce((SELECT off FROM pushes WHERE hub = ?2 AND person = ?3 AND ref = ?4 AND session != ?1 ORDER BY made DESC LIMIT 1), '[]'))
+  const got = await env.DB.batch([env.DB.prepare('SELECT count(*) AS n FROM pushes WHERE session = ? AND hub = ? AND person = ? AND ref = ?').bind(session, hub, person, ref), env.DB.prepare(`INSERT INTO pushes (session, hub, person, ref, value, made, off) VALUES (?1, ?2, ?3, ?4, ?5, ?6, coalesce((SELECT off FROM pushes WHERE hub = ?2 AND person = ?3 AND ref = ?4 AND session != ?1 ORDER BY made DESC LIMIT 1), '[]'))
       ON CONFLICT (session) DO UPDATE SET hub = excluded.hub, person = excluded.person, ref = excluded.ref, value = excluded.value, made = excluded.made, sent = 0, result = NULL, off = CASE WHEN pushes.person = excluded.person THEN pushes.off ELSE excluded.off END`)
       .bind(session, hub, person, ref, await seal(env, where(hub, person, session), device), now()),
     env.DB.prepare('DELETE FROM pushes WHERE hub = ? AND person = ? AND ref = ? AND session != ?').bind(hub, person, ref, session)]);
+  return !(got[0].results[0] as {n: number} | undefined)?.n;
 }
 /* The kinds turned off on this sign-in's device (members only: src/data.ts, MEMBER_KINDS). False when it has none kept. */
 export const turnedOff = async (env: Env, session: string, off: string[]) => (await env.DB.prepare('UPDATE pushes SET off = ? WHERE session = ?').bind(JSON.stringify(off), session).run()).meta.changes > 0;
@@ -122,6 +123,10 @@ const devicesOf = (env: Env, hub: string, person: string, only?: string) => env.
 /* What a notification says: its title, its line, and the page it opens (#/...). How long a push service keeps it for a device that is
    off (`ttl`, seconds) and how soon it should wake one (`urgency`). */
 export interface Note {title: string; body: string; open: string; ttl: number; urgency: 'very-low' | 'low' | 'normal' | 'high'}
+/* The two a person asks for, to the device they are on (worker/api.ts, push): the one sent as they turn notifications on, and Send a test.
+   Each title short enough for one line on an iPhone (an iPhone adds "from" and the app's name on a line of its own: that is not ours). */
+export const TURNED_ON = {title: 'Notifications are on', body: 'Your hub can reach you on this device.', ttl: 300, urgency: 'high'} as const;
+export const A_TEST = {title: 'A test', body: 'This is how your hub’s notifications look.', ttl: 300, urgency: 'high'} as const;
 /* One device: 'ok', 'gone' (its push service no longer has it: dropped here), the status's class ('4xx', '5xx'), or 'none' (no answer).
    (NOTIFY_VIA: only the local test run sets it, and only there is it read: the call goes to that stand-in, as <NOTIFY_VIA>/<host><path>.) */
 async function sendOne(env: Env, site: {key: CryptoKey; raw: Uint8Array; sub: string}, session: string, device: Device, note: Note): Promise<string> {

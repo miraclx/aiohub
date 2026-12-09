@@ -1242,7 +1242,7 @@ function Status({hub, live, toast, update, props}: {hub: Hub; live: Live; toast:
   </>;
 }
 /* A job's row: its name, one plain line of what it does, how often (`every`, shown when asked), when it last ran and runs next, and
-   `look` when it needs a look (a call that didn't go through, Trakt holding the hub, a ready-made list gone). */
+   `look` when it needs a look (a call that didn't go through, Trakt's waits today past three hours, a ready-made list gone). */
 type JobRow = {name: string; line: string; every?: string; last: string; next?: string; look?: boolean; busy?: boolean};
 function Background({hub, live}: {hub: Hub; live: Live}) {
   const jobs = hub.jobs, [now, setNow] = useState(Date.now()), [often, setOften] = useState(false);
@@ -1299,9 +1299,11 @@ function Background({hub, live}: {hub: Hub; live: Live}) {
   const syncing: JobRow[] = [
     // As each person plays (worker/front.ts, through the outbox, which every run sends on), and once a day what never got there
     // (worker/sync.ts, match).
-    // Trakt asking the hub to wait (the group's line says until when), or its waits today past TRAKT_LONG (warned above the jobs).
+    // Needs a look only once Trakt's waits today come to more than TRAKT_LONG (warned above the jobs; a wait Trakt asks for counts in
+    // full as it begins: worker/trakt.ts, hold). A short wait, which comes several times on a usual day, is said on the group's line
+    // (until when) and leaves Background work folded (owner, 9 Dec: learned:D-ST-1).
     {name: 'Trakt sync: here to Trakt', line: 'Tells Trakt what you watch as you watch it, and once a day sends anything that didn’t get there.', every: `As each person plays, ${paceOf(jobs.every)}, and the daily send from ${time(start)}.`, last: `${ran(jobs.last)}${jobs.waiting ? ` · ${jobs.waiting} waiting to send` : ''}`, next: soon,
-      look: (jobs.traktUntil ?? 0) * 1000 > now || !!waited?.warn},
+      look: !!waited?.warn},
     // Trakt sync (worker/sync.ts): in the same background run, one person each run, so each is looked at about every 20 minutes
     // while they use their apps (hourly otherwise), or longer once more than four people sync (the hub says how long; never how many).
     ...(hub.scrobble ? [{name: 'Trakt sync: Trakt to here', line: `Every ${hub.syncEvery ?? 20} minutes while you’re using your apps, and hourly otherwise, brings in what you watched in other Trakt apps.`, every: 'One person at a time, so it takes longer once more than four people sync.', last: jobs.matching ? `${ran(jobs.matched ?? null)} · ${jobs.matching} ${jobs.matching === 1 ? 'person' : 'people'}` : 'Nobody has it on yet',
