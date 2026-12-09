@@ -9,6 +9,8 @@ Newest first. Dates are the commit dates on `main`.
   pointer. Hovered or reached from the keyboard, they show in a small card under the line, over the page, moving nothing; pressing
   the ⋯ (or tapping it on a phone) unfolds them on their own line under the device line, within the text column, and pressing it
   again folds them. The device line stays one line, cut with an ellipsis where the column is narrow, its ⋯ at the end.
+- Activity's details no longer say which subtitle a play started with ("Subtitles: English · Full (Always)"): it was for finding a
+  fault (owner; learned:L-PL-04). It is still kept with each play.
 - Picks, the formula as vetted on its log (owner; learned:D-PK-4). F (fresh first) only orders the day now: the bar is checked before
   it, so a row of someone's own no longer leaves their Home after a few days shown, its place empty; and it applies to every row, so
   a release or the season no longer rises above their own rows after three days. Each place takes the best row left: the rule that
