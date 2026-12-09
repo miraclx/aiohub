@@ -8405,11 +8405,15 @@ const played = async (by, item, from, to, end = 0.97) => {
 const nameIs = id => sql(`SELECT name FROM people WHERE id = '${id}'`)[0].name;
 const sittingsOf = (person, item) => sql(`SELECT person, item, started, device, position, parts FROM sittings WHERE person = '${person}' AND item = '${item}' AND undone = 0 ORDER BY started`);
 const linksOf = item => sql(`SELECT person, lead, together, started, lead_started FROM together_plays WHERE item = '${item}' ORDER BY person`);
+let tgHome;
+const tgDone = () => {if (tgHome) fake.home = tgHome.was; tgHome = undefined;};
 const tgReady = async () => {
   const hubId = sql(`SELECT id FROM hubs WHERE code = '${hub.code}'`)[0].id;
   // Ada with Trakt connected and her sync on; Ben with none, and his content limit (Kids) not letting the show through.
   // (Trakt as a test before may have left it: answering, nothing held, her connection fresh, nothing of hers waiting.)
   Object.assign(trakt, {refuse: 0, refuseReads: false, down: false, pace: 0, hold: 0, failReads: 0, stop: 201, expiresIn: 7 * 86400}); waited(); sql("DELETE FROM trakt_outbox WHERE person = 'ada'");
+  // (Their servers answer as themselves, not with the Home the kept copies' tests stand in: put back after, tgDone.)
+  tgHome ??= {was: fake.home}; fake.home = undefined;
   await connect(); if (!(await matchingOf()).on) await syncOn();
   sql(`DELETE FROM secrets WHERE owner = 'ben' AND kind = 'trakt'; INSERT INTO rows_cache (hub, person, kind, at, items) VALUES ('${hubId}', 'ben', 'certs', 0, '{"certs":{"m90001":"US:PG;@US","m90003":"US:PG;@US","m90004":"US:PG;@US","m90005":"US:PG;@US","m90006":"US:PG;@US","m90007":"US:PG;@US","s90002":"US:TV-MA;@US"},"ids":{},"want":[],"miss":{}}')
     ON CONFLICT (hub, person, kind) DO UPDATE SET items = json_set(rows_cache.items, '$.certs.m90001', 'US:PG;@US', '$.certs.m90003', 'US:PG;@US', '$.certs.m90004', 'US:PG;@US', '$.certs.m90005', 'US:PG;@US', '$.certs.m90006', 'US:PG;@US', '$.certs.m90007', 'US:PG;@US', '$.certs.s90002', 'US:TV-MA;@US')`);
@@ -8487,7 +8491,7 @@ test('watching together: once Ben joins Ada’s session, his play counts for her
     await untilSo(() => trakt.reads.some(read => read.where === '/sync/history/movies'), 'Trakt asked for the play to take off');
   } finally {
     await ada.ask('DELETE', '/api/push'); await ben.ask('DELETE', '/api/push');
-    sql(`UPDATE together SET ended = unixepoch() WHERE hub = '${hubId}' AND ended = 0; DELETE FROM sessions WHERE id IN ('${ada.id}', '${ben.id}'); DELETE FROM trakt_outbox WHERE person = 'ada'; UPDATE people SET data = '${bens.replace(/'/g, "''")}' WHERE id = 'ben'`); waited();
+    sql(`UPDATE together SET ended = unixepoch() WHERE hub = '${hubId}' AND ended = 0; DELETE FROM sessions WHERE id IN ('${ada.id}', '${ben.id}'); DELETE FROM trakt_outbox WHERE person = 'ada'; UPDATE people SET data = '${bens.replace(/'/g, "''")}' WHERE id = 'ben'`); waited(); tgDone();
   }
 });
 test('watching together is one play at a time: while the session’s play is live, someone in it asking to play another title, the starter included, gets the gate’s version alone saying whom they are with; the same title, a show’s other episode, and the screen playing it go on; nothing is held once it went quiet, after Leave, or once the session ended', async () => {
@@ -8519,7 +8523,7 @@ test('watching together is one play at a time: while the session’s play is liv
     assert.equal((await offered(benAsks, TG.other))?.Id, GATE, 'the starter is held too');
     assert.equal((await ada.ask('POST', `/api/together/${next}/leave`, {})).status, 200); assert.notEqual((await offered(adaAsks, TG.other))?.Id, GATE, 'after Leave'); assert.notEqual((await offered(benAsks, TG.other))?.Id, GATE, 'whoever played it left');
   } finally {
-    sql(`UPDATE together SET ended = unixepoch() WHERE hub = '${hubId}' AND ended = 0; DELETE FROM sessions WHERE id IN ('${ada.id}', '${ben.id}')`);
+    sql(`UPDATE together SET ended = unixepoch() WHERE hub = '${hubId}' AND ended = 0; DELETE FROM sessions WHERE id IN ('${ada.id}', '${ben.id}')`); tgDone();
   }
 });
 test('TEMPORARY: the backfill records a past evening as a session, for the manager alone: the starter’s plays then count for each person named as a late join does (history, a finish ticked on their server dated when it ended, their Trakt history with the same time), once only; Not me takes the one play off their Trakt', async () => {
@@ -8543,7 +8547,7 @@ test('TEMPORARY: the backfill records a past evening as a session, for the manag
     assert.equal((await ada.ask('POST', '/api/together/notme', {item: TG.past, started: hers.started})).status, 200);
     await untilSo(() => trakt.removals.some(body => (body.ids ?? []).includes(play)), 'taken off her Trakt'); assert.deepEqual(sittingsOf('ada', TG.past), []);
   } finally {
-    sql(`DELETE FROM sessions WHERE id = '${ada.id}'; DELETE FROM trakt_outbox WHERE person = 'ada'`); waited();
+    sql(`DELETE FROM sessions WHERE id = '${ada.id}'; DELETE FROM trakt_outbox WHERE person = 'ada'`); waited(); tgDone();
   }
 });
 test('signing out and removing a person', async () => {
@@ -9906,7 +9910,7 @@ test('a backup: the manager’s part holds the hub, and what only a person may s
   assert.ok(backup.tables.people.rows.some(row => row.id === 'ada' && row.pass === undefined));
   // Whether someone left the hub goes with them (migrations/0086_leaving.sql): restored, they are still away.
   assert.ok(backup.tables.people.rows.every(row => typeof row.left_at === 'number')); assert.ok(backup.tables.secrets.rows.some(row => row.kind === 'key:tmdb' && row.value === 'good-tmdb-key'));
-  assert.ok(backup.tables.secrets.rows.some(row => row.owner === 'ada' && row.kind === 'signin' && row.value.password)); assert.equal(backup.hub.server, 'aiosserverid'); assert.ok(backup.schema.startsWith('0088'));
+  assert.ok(backup.tables.secrets.rows.some(row => row.owner === 'ada' && row.kind === 'signin' && row.value.password)); assert.equal(backup.hub.server, 'aiosserverid'); assert.ok(backup.schema.startsWith('0089'));
   assert.ok((await owner('GET', '/api/state')).body.hub.jobs.backupAt > 0, 'when it was made, for General');
   // Sealed with the passphrase: it opens with that alone; not with another, a byte changed, cut short, or from a newer version.
   const file = await seal(PHRASE, backup), sealed = JSON.parse(file); assert.ok(!file.includes(PLANTED) && !file.includes('good-tmdb-key'));
@@ -9926,7 +9930,7 @@ test('deleting the hub removes every setup; one whose server does not answer is 
   assert.equal(fake.homes.size, 0); assert.deepEqual([...fake.configs.values()].map(config => config.server ?? 'one'), ['one']); assert.equal((await owner('GET', '/api/state')).status, 200, 'nothing else was deleted');
   const done = await owner('POST', '/api/hub/delete', {password: 'correct horse', anyway: true});
   assert.equal(done.status, 200, JSON.stringify(done.body)); assert.deepEqual(done.body.stays, [{host: new URL(UP).host, count: 1}]); assert.equal(fake.configs.size, 1, 'that one stays there');
-  assert.ok(me); assert.deepEqual(sql('SELECT person FROM kept UNION ALL SELECT person FROM kept_people UNION ALL SELECT person FROM server_history'), []); assert.deepEqual(sql('SELECT count(*) AS n FROM secrets'), [{n: 0}]);
+  assert.ok(me); assert.deepEqual(sql('SELECT person FROM kept UNION ALL SELECT person FROM kept_people UNION ALL SELECT person FROM server_history'), []); assert.deepEqual(sql("SELECT count(*) AS n FROM secrets WHERE hub != '#site'"), [{n: 0}], 'the site’s own key for notifications stays');
   fake.dead.clear();
 });
 test('a backup restores only into a copy with no hub: as it was, its code kept, a new password, what only a person may see opened with this copy’s key; nobody’s sync on, no Trakt, and nothing sent to Trakt or MDBList in its first hour', {skip: !process.features.typescript}, async () => {
