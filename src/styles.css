@@ -633,7 +633,7 @@ a.primary.button { display: inline-flex; align-items: center; min-height: 34px; 
 .push-device > p { margin: 0; }
 .push-device > .setting + p { margin-top: 8px; }
 .push-device + .also-send, .push-device + .notify-on { margin-top: 12px; padding-top: 12px; border-top: 1px dashed var(--line); }
-.also-send { display: block; width: 100%; text-align: left; min-height: 32px; }
+button.also-send { display: block; width: 100%; text-align: left; min-height: 32px; white-space: normal; overflow-wrap: anywhere; line-height: 1.4; }
 .also-send + .notify-setup { margin-top: 10px; }
 .signins .push-count { margin: -4px 0 10px; }
 .push-kinds { margin-top: 10px; padding-top: 4px; border-top: 1px dashed var(--line); }
