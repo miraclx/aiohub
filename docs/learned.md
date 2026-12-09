@@ -867,7 +867,8 @@ limits, NT notifications, ST the manager's Status page, WT watching together) an
   is Everyone, or a chip per pick with + Add and Clear; on a phone "2 picked" with the chips under it. Open: a search, the groups
   (how many in each), then the people. The pick is the address (`#/activity?show=group:<id>,person:<id>`), replaced as it
   changes rather than one history entry per tick, so a reload and Back from elsewhere keep it; `#/activity/person/<id>` and
-  `#/activity/group/<id>` still open, rewritten the new way. The Worker takes any number in one request (`show`; `person` and
+  `#/activity/group/<id>` still open, rewritten the new way. The control itself (Picker) is also watching together's pick, with people
+  alone (D-WT-1). The Worker takes any number in one request (`show`; `person` and
   `group` still work alone): one parameter, read by `json_each`, one query per kind of line as for one person, and one read to
   check they are all of the hub. One person picked alone reads as their own Activity (their week first). No title search
   yet: "Who watched it" and the browser's own find cover it until someone often looks for a title older than the weeks
@@ -892,7 +893,10 @@ limits, NT notifications, ST the manager's Status page, WT watching together) an
   within the text column (wrapping inside it, 360 px at most): nothing moves. Pressed (or tapped, where there is no hover), they
   unfold on their own line(s) under the device line, wrapping within the text column (never under the time, never moving the bar
   sideways), so the row grows downward; no card then. Pressed again, they fold. The Devices list keeps full names.
-- Code: `src/activity.tsx` (shortDevice, DeviceName, DeviceLine), `src/styles.css`
+  The details are the place and the version alone (owner, 10 Dec): whom a play watched together was with is said on the line, never in
+  the ⋯ (on everyone's, the "Ada +1" button and its menu; on someone's own, "with Ada" after the device, a link to Ada's Activity where
+  the reader can open it, the manager's view). Not me, on a play counted for whoever is looking, stays last in the details unfolded.
+- Code: `src/activity.tsx` (shortDevice, DeviceName, DeviceLine, WhoMenu), `src/styles.css`
 
 ## Watching together
 
@@ -920,10 +924,18 @@ limits, NT notifications, ST the manager's Status page, WT watching together) an
   starter is told once per title per session. It ends when the starter ends it, after 45 minutes with nothing in it moving, or after 8 hours
   (autoplay running overnight); Leave ends it for one person; an invite never answered goes with it. One session per person at a time.
   Not me, on someone's own Activity, takes a play counted for them off their history here and their Trakt: their asking (D-MD-A); their
-  own server is left alone. Activity shows a shared play once on everyone's and a group's feed (the starter first, then how many more),
-  and on someone's own their line says with whom.
-- Code: `worker/together.ts`, `worker/front.ts` (shared, apart, copied, notMe), `worker/api.ts` (together, sittingsOf), `src/together.tsx`,
-  `src/activity.tsx` (sharedOnce, DeviceLine), `migrations/0089_together.sql`, `tests/aiom.test.mjs`, `tests/api.test.mjs`
+  own server is left alone. Activity shows a shared play once on everyone's and a group's feed (the starter first, then how many more,
+  one button opening a menu of everyone in it, each a link to their Activity), and on someone's own their line says with whom.
+  Each person's to turn on (owner, 10 Dec): "Let people invite me to watch together" under You, off for everyone to start with, those
+  already here too. Only those with it on are listed to pick (never yourself), can be asked, start one or join one, and a member's name
+  reaches other members' pages only once they turned it on (the Worker's list holds only them; nobody on: "Nobody here has turned on watch
+  together yet."). Whoever is in a session or asked someone is named to those in it while it runs. Turned off in a session, they stay in
+  it; an invite they had not answered is answered Not now, and none come after. The pick is Activity's Show control with people alone
+  (chips, a search, initials; "2 picked" on a phone), the last people asked picked to start with (those still on); Start a primary button,
+  disabled until someone is picked.
+- Code: `worker/together.ts` (setOpen, shownTo), `worker/front.ts` (shared, apart, copied, notMe), `worker/api.ts` (together, sittingsOf),
+  `src/together.tsx`, `src/activity.tsx` (sharedOnce, DeviceLine, WhoMenu, PeoplePick), `migrations/0089_together.sql`,
+  `migrations/0090_together_open.sql`, `tests/aiom.test.mjs`, `tests/api.test.mjs`, `tests/browser.mjs`
 - Home: [features.md](features.md), History and tracking (Watch together).
 
 ## Picks

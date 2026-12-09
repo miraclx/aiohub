@@ -4,6 +4,14 @@ Newest first. Dates are the commit dates on `main`.
 
 ## 2026-12-09
 
+- Watch together is each person's to turn on (owner, 10 Dec): "Let people invite me to watch together" under You, off for everyone to
+  start with, those already here too. Only people who turned it on are listed to pick, can be asked, start one or join one, and their
+  name shows to others only then ("Nobody here has turned on watch together yet." while nobody has). Turned off in a session, they stay
+  in it; an invite not answered yet goes. The pick is Activity's Show control with people alone (chips, a search, initials; "1 picked"
+  on a phone), with Start a normal primary button, disabled until someone is picked (the checkboxes no longer stretch). On Activity,
+  "Ada +1" on a shared play is one button: its tooltip names everyone, and pressed it opens a small menu of them, each a link to their
+  Activity (Escape or a press elsewhere closes it). The ⋯ details are place and quality again, without "With …"; on your own, "with
+  Ada" after the device is a link to Ada's Activity on the manager's view. learned:D-WT-1, D-AC-3. Migration 0090 (one new column).
 - Watch together (owner, 9 Dec): on your own page, under You, pick people of your hub and press Start. Each is asked on their devices and
   joins from their page; you hear who joined. While it runs, a slim bar at the top of every page says whom you're watching with, with
   Leave or End. The first play in it counts for everyone who joined, whoever presses play and whatever title, from the start even for

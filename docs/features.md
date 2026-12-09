@@ -178,7 +178,10 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](conf
   none picked): a search, then the groups, then the people, each with a tick box. A picked group is whoever is in it now; its
   people show ticked and greyed while it is picked, so to see only some of a group, unpick it and pick them. The picks show as
   chips ("Family ×", "Eniola ×", then + Add and Clear; "2 picked" on a phone) and stay in the address. Notes go after half a year.
-- **Watch together.** On their own page (You), someone picks people of their hub (whom they asked last time already picked) and
+- **Watch together.** Each person's to turn on, on their own page (You): "Let people invite me to watch together", off to start with.
+  Only people who turned it on are listed to pick, can be asked, and have their name shown to others ("Nobody here has turned on watch
+  together yet." while nobody has); turned off in a session, they stay in it, and no new invites come. With it on, someone picks people
+  of their hub in the same control as Activity's Show (chips, a search, initials; whom they asked last time already picked) and
   presses Start. Each is asked on their devices ("Ada wants to watch together. Join?"), and a tap opens their page with Join and Not
   now; the starter hears "Ben joined." While it runs, a slim bar on every page of theirs says "Watching with Ben" with Leave (the starter:
   End). The first play in it counts for everyone who joined, whatever it is and whoever presses play, titles changing as they go: their
@@ -189,9 +192,10 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](conf
   same title on their own screen at the same time is counted once, from their own. Someone who joins late gets it from the start.
   A title someone's content limit doesn't let through isn't counted for them, and the starter is told once per title. It ends when the
   starter ends it, after 45 minutes with nothing playing in it, or after 8 hours; Leave ends it for one. One at a time each: an invite
-  while in one says "Join Ada instead?". On Activity a shared play is one line on everyone's ("Ada +1", the names in its tooltip, the
-  others in its ⋯), and on someone's own, their line says "with Ada"; Not me, in its ⋯, takes a play counted for them off their
-  history here and off their Trakt. learned:D-WT-1.
+  while in one says "Join Ada instead?". On Activity a shared play is one line on everyone's: "Ada +1" is one button, the names in its
+  tooltip, and pressed, a small menu of everyone in it, each a link to their Activity (its ⋯ is the place and quality alone). On
+  someone's own, their line says "with Ada" (a link to Ada's Activity on the manager's view); Not me, in its ⋯, takes a play counted for
+  them off their history here and off their Trakt. learned:D-WT-1.
 - **Downloads and unreported plays count as interest**, never as watched: they seed picked rows and Recommended, and nothing
   downloaded or played without a report is marked watched or sent to Trakt or MDBList.
 - **Connect** Trakt or MDBList, on the Accounts page, and the hub only reads: it fills their rows and sends nothing.
