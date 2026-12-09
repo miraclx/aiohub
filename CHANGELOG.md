@@ -4,6 +4,21 @@ Newest first. Dates are the commit dates on `main`.
 
 ## 2026-12-09
 
+- Notifications go to the manager's own devices, built in (Web Push): Turn on notifications, on top of Hub, Status, Notifications, asks
+  the browser, and from then on It acted, It needs you and each new Needs a look line show up as the device's own notifications, opening
+  Hub, Status when tapped. A switch turns them off for that device, and Send a test reaches it alone. On an iPhone or iPad in Safari the
+  card says to add the hub to the Home Screen and open it from there; blocked, it says where to allow them again. Each message is
+  encrypted for its device (RFC 8291) and signed with the site's own key pair (RFC 8292), made on first need and kept in the vault: no
+  setting. A device is kept per sign-in, its push address sealed; it goes when turned off, when its sign-in ends, or when its push service
+  says it is gone, and a device that signs in again takes them up again by itself. One send is about 0.75 ms of CPU. The ntfy, Discord or
+  Slack address stays, folded under "Also send them to ntfy, Discord, Slack or another address", as an extra place the same lines go
+  ("Also sent to ntfy.sh"). The site has a web app manifest (named after the hub) and a service worker that only shows notifications.
+  Members' side is built and hidden until the hub has something to tell them (src/data.ts, MEMBER_KINDS). learned:D-NT-1.
+- Sign-ins to the site are recorded: when each began and was last used (written at most once an hour), its browser and device in short
+  ("Safari on iPhone · Home Screen app"), never an address or the whole user agent. Signed in on, on the account page, under You, and on a
+  person's Settings for their manager, lists them with Sign out for each and Sign out everywhere else; ended sign-ins are deleted daily.
+  learned:D-PE-2. Migration 0088 (sessions gain four columns; pushes, a new table, and a trigger that takes a device with its sign-in).
+
 - Hub, Health is called Status (#/hub/status; the old address still opens it): everything on it says how the hub stands and what it
   is doing.
 - The Refresh address is under Hub, Health, below Notifications: like them, an outside address the hub calls, saying whether its last

@@ -14,7 +14,7 @@ function client() {
 import http from 'node:http';
 import net from 'node:net';
 import {execFileSync} from 'node:child_process';
-import {createHash} from 'node:crypto';
+import {createDecipheriv, createECDH, createHash, createPublicKey, hkdfSync, randomBytes, verify} from 'node:crypto';
 import {readFileSync, readdirSync} from 'node:fs';
 import {PORT, STANDIN, UP, idle, query} from './local.mjs';
 // Stand-ins. AIOStreams: holds the hub's one setup, and signs in only someone that setup still lists as a user (`upSignIns`).
@@ -73,7 +73,11 @@ const TITLES = {
 };
 http.createServer(async (request, answer) => {
   const send = (status, body) => {answer.writeHead(status, {'content-type': 'application/json'}); answer.end(JSON.stringify(body));};
-  let raw = ''; for await (const chunk of request) raw += chunk; const body = raw ? JSON.parse(raw) : {};
+  const chunks = []; for await (const chunk of request) chunks.push(chunk); const bytes = Buffer.concat(chunks), raw = bytes.toString();
+  // A device's notification (worker/push.ts): the test run sends each here as /notify/<host><path>, kept whole (`pushed`: its path, headers
+  // and bytes). As a push service answers: 201; an address with `gone` in it 410 (the device dropped it), with `busy` 429.
+  if (request.url.startsWith('/notify/')) {(fake.pushed ??= []).push({path: request.url, headers: {...request.headers}, body: bytes}); answer.writeHead(request.url.includes('gone') ? 410 : request.url.includes('busy') ? 429 : 201); return answer.end();}
+  const body = raw ? JSON.parse(raw) : {};
   fake.asked.push(`${request.method} ${request.url.split('?')[0]}`);
   const [id, pass] = request.headers.authorization?.startsWith('Basic ') ? atob(request.headers.authorization.slice(6)).split(':') : [];
   const mine = () => fake.configs.get(id)?.password === pass ? fake.configs.get(id) : null;
@@ -1717,6 +1721,168 @@ test('account: password, recovery codes, sign out', async () => {
   assert.equal((await owner('PUT', '/api/account', {name: 'Sam O', theme: 'light', accent: 'purple'})).status, 400);
   assert.equal((await owner('PUT', '/api/account', {name: 'Sam O', theme: 'dark'})).status, 200);
   assert.deepEqual([(await owner('GET', '/api/state')).body.hub.me.theme, (await owner('GET', '/api/state')).body.hub.me.accent], ['dark', 'rose']);
+});
+
+/* ---------- notifications on a device (Web Push: worker/push.ts) and sign-ins to the site (worker/api.ts, signinsOf) ---------- */
+/* A device as a browser makes one: its own ECDH key pair and auth secret, and a push service's address (the test run sends there through
+   the stand-in: /notify/<host><path>). `json`: what PushSubscription.toJSON() hands the page. */
+const deviceFor = path => {const ecdh = createECDH('prime256v1'); ecdh.generateKeys(); const auth = randomBytes(16), endpoint = `https://fcm.googleapis.com/fcm/send/${path}`;
+  return {ecdh, auth, endpoint, json: {endpoint, expirationTime: null, keys: {p256dh: ecdh.getPublicKey().toString('base64url'), auth: auth.toString('base64url')}}};};
+/* A message as the device reads it (RFC 8291, aes128gcm), worked out here on its own from the device's private key: what it says, and
+   the record size and sender's key in its header. */
+function opened(body, device) {
+  const salt = body.subarray(0, 16), rs = body.readUInt32BE(16), keyid = body.subarray(21, 21 + body[20]), sealed = body.subarray(21 + body[20]);
+  const ikm = Buffer.from(hkdfSync('sha256', device.ecdh.computeSecret(keyid), device.auth, Buffer.concat([Buffer.from('WebPush: info\0'), device.ecdh.getPublicKey(), keyid]), 32));
+  const cek = Buffer.from(hkdfSync('sha256', ikm, salt, Buffer.from('Content-Encoding: aes128gcm\0'), 16)), nonce = Buffer.from(hkdfSync('sha256', ikm, salt, Buffer.from('Content-Encoding: nonce\0'), 12));
+  const open = createDecipheriv('aes-128-gcm', cek, nonce); open.setAuthTag(sealed.subarray(sealed.length - 16));
+  const plain = Buffer.concat([open.update(sealed.subarray(0, sealed.length - 16)), open.final()]);
+  let end = plain.length - 1; while (plain[end] === 0) end--; assert.equal(plain[end], 2, 'the last record ends with its delimiter');
+  return {rs, keyid, text: plain.subarray(0, end).toString()};
+}
+/* A VAPID header (RFC 8292) checked as a push service checks it: its token signed by the key it names (`key`: the site's public key, as the
+   page is given it), for that push service. Its claims. */
+function vapidOf(header, key, aud) {
+  const [, token, named] = /^vapid t=([\w-]+\.[\w-]+\.[\w-]+), k=([\w-]+)$/.exec(header) ?? []; assert.ok(token, header); assert.equal(named, key);
+  const [head, claims, signature] = token.split('.'), raw = Buffer.from(named, 'base64url');
+  const pub = createPublicKey({key: {kty: 'EC', crv: 'P-256', x: raw.subarray(1, 33).toString('base64url'), y: raw.subarray(33).toString('base64url')}, format: 'jwk'});
+  assert.ok(verify('sha256', Buffer.from(`${head}.${claims}`), {key: pub, dsaEncoding: 'ieee-p1363'}, Buffer.from(signature, 'base64url')), 'signed by the site’s key');
+  assert.deepEqual(JSON.parse(Buffer.from(head, 'base64url')), {typ: 'JWT', alg: 'ES256'});
+  const said = JSON.parse(Buffer.from(claims, 'base64url')); assert.equal(said.aud, aud); return said;
+}
+/* A sign-in made straight in the database (as one made a while ago would be), and a client that uses it. */
+const madeSignIn = ({account = null, hub: in_ = null, person = null, used, label = '', ua = ''}) => {
+  const token = `s${randomBytes(18).toString('base64url')}`, id = createHash('sha256').update(token).digest('hex'), at = Math.floor(Date.now() / 1000);
+  sql(`INSERT INTO sessions (id, account, hub, person, expires, started, used, label, app) VALUES ('${id}', ${account ? `'${account}'` : 'NULL'}, ${in_ ? `'${in_}'` : 'NULL'}, ${person ? `'${person}'` : 'NULL'}, ${at + 86400}, ${at - 9 * 86400}, ${used ?? at}, '${label}', 0)`);
+  return {id, ask: async (method, path, body, headers = {}) => {const got = await fetch(BASE + path, {method, headers: {origin: BASE, 'content-type': 'application/json', cookie: `hub_s=${token}`, ...(ua ? {'user-agent': ua} : {}), ...headers}, body: body === undefined ? undefined : JSON.stringify(body)}); return {status: got.status, body: await got.json().catch(() => null)};}};
+};
+const IPHONE_APP = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148', MAC_CHROME = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
+test('Web Push as the RFCs say: a message sealed for one device (RFC 8291, its own example to the byte, and read back with the device’s keys), and the site’s token signed for one push service (RFC 8292), kept a while; a browser and device named in short', {skip: !process.features.typescript}, async () => {
+  const {encrypt, labelOf, vapid} = await import('../worker/push.ts'), u = text => new Uint8Array(Buffer.from(text, 'base64url')), b = bytes => Buffer.from(bytes).toString('base64url');
+  // RFC 8291, Appendix A: the sender's key pair and salt as given there, so the message is the one printed there.
+  const asPublic = u('BP4z9KsN6nGRTbVYI_c7VJSPQTBtkgcy27mlmlMoZIIgDll6e3vCYLocInmYWAmS6TlzAC8wEqKK6PBru3jl7A8');
+  const privateKey = await crypto.subtle.importKey('jwk', {kty: 'EC', crv: 'P-256', d: 'yfWPiYE-n46HLnH0KqZOF1fJJU3MYrct3AELtAQ-oRw', x: b(asPublic.slice(1, 33)), y: b(asPublic.slice(33))}, {name: 'ECDH', namedCurve: 'P-256'}, false, ['deriveBits']);
+  const example = await encrypt(u('V2hlbiBJIGdyb3cgdXAsIEkgd2FudCB0byBiZSBhIHdhdGVybWVsb24'), u('BCVxsr7N_eNgVRqvHtD0zTZsEc6-VV-JvLexhqUzORcxaOzi6-AYWXvTBHm4bjyPjs7Vd8pZGH6SRpkNtoIAiw4'), u('BTBZMqHH6r4Tts7J_aSIgg'), {pair: {privateKey}, raw: asPublic}, u('DGv6ra1nlYgDCS1FRnbzlw'));
+  assert.equal(b(example), 'DGv6ra1nlYgDCS1FRnbzlwAAEABBBP4z9KsN6nGRTbVYI_c7VJSPQTBtkgcy27mlmlMoZIIgDll6e3vCYLocInmYWAmS6TlzAC8wEqKK6PBru3jl7A_yl95bQpu6cVPTpK4Mqgkf1CXztLVBSt2Ks3oZwbuwXPXLWyouBWLVWGNWQexSgSxsj_Qulcy4a-fN');
+  // Any message, with a key pair made for it alone: the device reads it back with its own keys, and two are never alike.
+  const device = deviceFor('unit'), text = JSON.stringify({title: 'It needs you', body: 'Ada left the hub.', open: '#/hub/status'});
+  const [one, two] = await Promise.all([1, 2].map(() => encrypt(new TextEncoder().encode(text), device.ecdh.getPublicKey(), device.auth)));
+  const read = opened(Buffer.from(one), device); assert.equal(read.text, text); assert.equal(read.rs, 4096); assert.equal(read.keyid.length, 65);
+  assert.notEqual(b(one), b(two)); assert.equal(opened(Buffer.from(two), device).text, text);
+  assert.throws(() => opened(Buffer.from(one), deviceFor('another')), 'another device cannot read it');
+  // The token: ES256, for the push service's origin alone, ending within a day, naming the site; the same one for an hour, then a new one.
+  const pair = await crypto.subtle.generateKey({name: 'ECDSA', namedCurve: 'P-256'}, true, ['sign', 'verify']), raw = new Uint8Array(await crypto.subtle.exportKey('raw', pair.publicKey)), at = 1_800_000_000;
+  const header = await vapid(pair.privateKey, raw, 'https://hub.example', 'https://fcm.googleapis.com/fcm/send/abc?x=1', at), claims = vapidOf(header, b(raw), 'https://fcm.googleapis.com');
+  assert.deepEqual(claims, {aud: 'https://fcm.googleapis.com', exp: at + 12 * 3600, sub: 'https://hub.example'}); assert.ok(claims.exp - at <= 86400);
+  assert.equal(await vapid(pair.privateKey, raw, 'https://hub.example', 'https://fcm.googleapis.com/fcm/send/other', at + 3000), header, 'kept for that push service');
+  assert.notEqual(await vapid(pair.privateKey, raw, 'https://hub.example', 'https://fcm.googleapis.com/fcm/send/other', at + 3700), header, 'a new one after an hour');
+  vapidOf(await vapid(pair.privateKey, raw, 'https://hub.example', 'https://web.push.apple.com/QGx', at), b(raw), 'https://web.push.apple.com');
+  // Named in short from the user agent, never kept whole.
+  assert.deepEqual([IPHONE_APP, MAC_CHROME, 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1',
+    'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36', 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36 Edg/131.0.0.0',
+    'Mozilla/5.0 (Macintosh; Intel Mac OS X 14.1; rv:132.0) Gecko/20100101 Firefox/132.0', 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) CriOS/131.0 Mobile/15E148 Safari/604.1', 'curl/8.7.1', ''].map(labelOf),
+  ['Safari on iPhone', 'Chrome on Mac', 'Safari on iPhone', 'Chrome on Android', 'Edge on Windows', 'Firefox on Mac', 'Chrome on iPhone', 'A browser', 'A browser']);
+});
+test('notifications on a device: the site’s key made once and kept sealed; a device kept per sign-in, sealed, only at a push service browsers use; told the manager’s lines (encrypted for it, signed, its TTL and urgency) with the line and a page and nothing else; dropped when its service says it is gone; turned off; the same device under two sign-ins told once; a member’s own kept too', async () => {
+  const hubId = sql(`SELECT id FROM hubs WHERE code = '${hub.code}'`)[0].id, account = sql(`SELECT owner FROM hubs WHERE id = '${hubId}'`)[0].owner, pushed = () => fake.pushed ?? [];
+  // The site's key pair: made on first need, the same after; only the public half ever leaves, the private kept sealed in the vault.
+  const {key} = (await owner('GET', '/api/push/key')).body, raw = Buffer.from(key, 'base64url'); assert.equal(raw.length, 65); assert.equal(raw[0], 4);
+  assert.equal((await guest('GET', '/api/push/key')).body.key, key); assert.equal((await stranger('GET', '/api/push/key')).status, 401);
+  const kept = sql("SELECT hub, owner, value FROM secrets WHERE kind = 'vapid'"); assert.equal(kept.length, 1); assert.deepEqual([kept[0].hub, kept[0].owner], ['#site', '#site']);
+  assert.match(kept[0].value, /^v1\./); assert.ok(!kept[0].value.includes(raw.subarray(1, 33).toString('base64url')), 'sealed whole');
+  // Only a push service's address, and a device's keys as they must be.
+  const phone = deviceFor('owner-phone');
+  for (const bad of [{...phone.json, endpoint: 'https://evil.example/push'}, {...phone.json, endpoint: 'http://fcm.googleapis.com/fcm/send/x'}, {...phone.json, keys: {...phone.json.keys, auth: 'short'}}, {...phone.json, keys: {...phone.json.keys, p256dh: Buffer.alloc(65, 4).toString('base64url')}}, {}])
+    assert.equal((await owner('PUT', '/api/push', bad)).status, 400, JSON.stringify(bad).slice(0, 80));
+  assert.equal(sql('SELECT count(*) AS n FROM pushes')[0].n, 0);
+  assert.equal((await owner('PUT', '/api/push', phone.json)).status, 200);
+  const row = sql('SELECT hub, person, ref, value FROM pushes')[0]; assert.deepEqual([row.hub, row.person], [hubId, '#hub']); assert.match(row.value, /^v1\./);
+  assert.ok(!row.value.includes('owner-phone') && !row.ref.includes('owner-phone'), 'the address is sealed, and only hashed beside it');
+  assert.deepEqual((await owner('GET', '/api/state')).body.hub.push, {devices: 1, here: true});
+  // A test, to this device alone: sealed for it, signed for its push service, said to wait five minutes at most and to wake it.
+  let from = pushed().length; assert.deepEqual((await owner('POST', '/api/push/test', {})).body, {result: 'ok'});
+  const test_ = pushed().slice(from); assert.equal(test_.length, 1); assert.equal(test_[0].path, '/notify/fcm.googleapis.com/fcm/send/owner-phone');
+  assert.deepEqual([test_[0].headers['content-encoding'], test_[0].headers['content-type'], test_[0].headers.ttl, test_[0].headers.urgency], ['aes128gcm', 'application/octet-stream', '300', 'high']);
+  const claims = vapidOf(test_[0].headers.authorization, key, 'https://fcm.googleapis.com'); assert.equal(claims.sub, BASE); assert.ok(claims.exp > Date.now() / 1000 && claims.exp <= Date.now() / 1000 + 86400);
+  assert.deepEqual(JSON.parse(opened(test_[0].body, phone).text), {title: 'A test', body: 'Notifications from your hub show up here.', open: '#/hub/status'});
+  // The manager's lines go to their devices (worker/failover.ts, send): a new line under Needs a look (worker/needs.ts), as it is said,
+  // opening Hub, Status, kept a day by the push service for a device that is off. The first look notes what is there and sends nothing.
+  const ada = sql("SELECT name FROM people WHERE id = 'ada'")[0].name, step = async () => assert.equal((await fetch(`${BASE}/api/__test/step?name=needs`, {method: 'POST'})).status, 200);
+  sql(`DELETE FROM rows_cache WHERE hub = '${hubId}' AND kind = 'needs'`); from = pushed().length; await step(); assert.equal(pushed().length, from, 'the first look sends nothing');
+  try {
+    sql(`UPDATE people SET left_at = unixepoch() WHERE hub = '${hubId}' AND id = 'ada'; UPDATE rows_cache SET at = at - 1000 WHERE hub = '${hubId}' AND kind = 'needs'`); await step();
+    const told = pushed().slice(from).map(one => ({one, said: JSON.parse(opened(one.body, phone).text)})).filter(({said}) => said.body.endsWith('left the hub.'));
+    assert.equal(told.length, 1); assert.deepEqual(told[0].said, {title: 'It needs you', body: `${ada} left the hub.`, open: '#/hub/status'});
+    assert.deepEqual([told[0].one.headers.ttl, told[0].one.headers.urgency], ['86400', 'high']); vapidOf(told[0].one.headers.authorization, key, 'https://fcm.googleapis.com');
+  } finally {sql(`UPDATE people SET left_at = 0 WHERE hub = '${hubId}' AND id = 'ada'; DELETE FROM rows_cache WHERE hub = '${hubId}' AND kind = 'needs'`);}
+  // A device its push service no longer has (410, as for one that dropped it) is forgotten at the first send; one busy (429) is kept.
+  const tablet = madeSignIn({account}), gone = deviceFor('tablet-gone'), busy = deviceFor('laptop-busy'), laptop = madeSignIn({account});
+  assert.equal((await tablet.ask('PUT', '/api/push', gone.json)).status, 200); assert.equal((await laptop.ask('PUT', '/api/push', busy.json)).status, 200);
+  assert.deepEqual((await owner('GET', '/api/state')).body.hub.push, {devices: 3, here: true});
+  assert.deepEqual((await tablet.ask('POST', '/api/push/test', {})).body, {result: 'gone'}); assert.equal(sql(`SELECT count(*) AS n FROM pushes WHERE session = '${tablet.id}'`)[0].n, 0);
+  assert.deepEqual((await laptop.ask('POST', '/api/push/test', {})).body, {result: '4xx'}); assert.equal(sql(`SELECT count(*) AS n FROM pushes WHERE session = '${laptop.id}'`)[0].n, 1);
+  assert.deepEqual((await tablet.ask('POST', '/api/push/test', {})).body, {result: 'off'});
+  // Turned off on the laptop: forgotten there; the phone's stays.
+  assert.equal((await laptop.ask('DELETE', '/api/push')).status, 200); assert.deepEqual((await owner('GET', '/api/state')).body.hub.push, {devices: 1, here: true});
+  // The phone signed in again beside its old sign-in (as after a sign-in ended and a new one began there): one device, told once.
+  const again = madeSignIn({account}); assert.equal((await again.ask('PUT', '/api/push', phone.json)).status, 200);
+  assert.equal(sql(`SELECT count(*) AS n FROM pushes WHERE hub = '${hubId}' AND person = '#hub'`)[0].n, 1); assert.deepEqual((await owner('GET', '/api/state')).body.hub.push, {devices: 1});
+  assert.equal((await owner('PUT', '/api/push', phone.json)).status, 200); assert.deepEqual((await again.ask('GET', '/api/state')).body.hub.push, {devices: 1});
+  // A member's own (built, offered only once members have anything to be told: src/data.ts, MEMBER_KINDS): kept for their sign-in alone.
+  const theirs = deviceFor('ada-phone'); assert.equal((await guest('PUT', '/api/push', theirs.json)).status, 200);
+  assert.deepEqual(sql("SELECT person FROM pushes WHERE person != '#hub'").map(one => one.person), ['ada']);
+  assert.deepEqual((await guest('GET', '/api/state')).body.hub.push, {devices: 1, here: true}); assert.deepEqual((await owner('GET', '/api/state')).body.hub.push, {devices: 1, here: true});
+  assert.equal((await guest('DELETE', '/api/push')).status, 200); assert.equal((await guest('GET', '/api/state')).body.hub.push, undefined);
+  // Its sign-in ended, a device goes with it (migrations/0088's trigger).
+  const ended = deviceFor('ended'); assert.equal((await laptop.ask('PUT', '/api/push', ended.json)).status, 200);
+  assert.equal((await laptop.ask('POST', '/api/signout', {})).status, 200); assert.equal(sql(`SELECT count(*) AS n FROM pushes WHERE session = '${laptop.id}'`)[0].n, 0);
+  sql(`DELETE FROM sessions WHERE id IN ('${tablet.id}', '${again.id}')`); assert.equal((await owner('DELETE', '/api/push')).status, 200); assert.equal(sql('SELECT count(*) AS n FROM pushes')[0].n, 0);
+});
+test('sign-ins to the site recorded: when each began and was last used (written once an hour at most), its browser and device in short and whether it is an installed app, never an address or the whole user agent; listed for the person and their manager (whether notifications are on there, to the manager only once members get any); one signed out, or all but this one, takes its notifications along', async () => {
+  const hubId = sql(`SELECT id FROM hubs WHERE code = '${hub.code}'`)[0].id, account = sql(`SELECT owner FROM hubs WHERE id = '${hubId}'`)[0].owner, now = () => Math.floor(Date.now() / 1000);
+  assert.deepEqual(sql('PRAGMA table_info(sessions)').map(column => column.name), ['id', 'account', 'hub', 'person', 'expires', 'started', 'used', 'label', 'app'], 'nothing more: no address, no user agent');
+  // Signing in notes when, the browser and device, and whether the page said it was opened as an installed app.
+  const phone = client(), joined = await phone('POST', '/api/join', {token: link, password: 'another password'}, {'user-agent': IPHONE_APP, 'x-app': '1'}); assert.equal(joined.status, 200);
+  const made = sql(`SELECT id, started, used, label, app FROM sessions WHERE hub = '${hubId}' AND person = 'ada' ORDER BY started DESC, rowid DESC LIMIT 1`)[0];
+  assert.deepEqual([made.label, made.app], ['Safari on iPhone', 1]); assert.ok(Math.abs(made.started - now()) < 60 && made.used === made.started);
+  // Last used: written when a request comes an hour or more after the last one written, never more often; its label filled then if it had none.
+  const old = madeSignIn({hub: hubId, person: 'ada', used: now() - 7200, ua: MAC_CHROME}), usedOf = () => sql(`SELECT used, label, app FROM sessions WHERE id = '${old.id}'`)[0];
+  assert.equal((await old.ask('GET', '/api/state')).status, 200); let got = usedOf(); assert.ok(Math.abs(got.used - now()) < 60); assert.deepEqual([got.label, got.app], ['Chrome on Mac', 0]);
+  sql(`UPDATE sessions SET used = ${now() - 1800} WHERE id = '${old.id}'`); await old.ask('GET', '/api/state', undefined, {'x-app': '1'}); got = usedOf(); assert.ok(Math.abs(got.used - (now() - 1800)) < 5, 'not within the hour'); assert.equal(got.app, 0);
+  sql(`UPDATE sessions SET used = ${now() - 3601} WHERE id = '${old.id}'`); await old.ask('GET', '/api/state', undefined, {'x-app': '1'}); got = usedOf(); assert.ok(Math.abs(got.used - now()) < 60); assert.deepEqual([got.label, got.app], ['Chrome on Mac', 1]);
+  // Listed for them: each still on, most recently used first, this one said so; whether notifications are on at each is theirs to see.
+  assert.equal((await phone('PUT', '/api/push', deviceFor('ada-iphone').json)).status, 200);
+  const mine = (await phone('GET', '/api/people/ada/signins')).body.signins, iphone = mine.find(one => one.here);
+  assert.deepEqual({...iphone, started: 0, used: 0}, {id: made.id.slice(0, 16), label: 'Safari on iPhone', app: true, started: 0, used: 0, here: true, push: true});
+  assert.ok(mine.some(one => one.id === old.id.slice(0, 16) && one.label === 'Chrome on Mac' && one.push === false && !one.here)); assert.ok(mine.every(one => /^[0-9a-f]{16}$/.test(one.id)));
+  assert.ok(!JSON.stringify(mine).includes(made.id) && !JSON.stringify(mine).includes(old.id), 'a short handle, never a session’s id');
+  // Their manager sees the same, but not where notifications are on, until members get any (MEMBER_KINDS); nobody else sees them at all.
+  const seen = (await owner('GET', '/api/people/ada/signins')).body.signins; assert.deepEqual(seen.map(one => one.id).sort(), mine.map(one => one.id).sort());
+  assert.ok(seen.every(one => !('push' in one) && !one.here));
+  assert.equal((await phone('GET', '/api/people/ben/signins')).status, 403); assert.equal((await stranger('GET', '/api/people/ada/signins')).status, 401);
+  // The manager's own, with where notifications are on.
+  const desk = madeSignIn({account, label: 'Firefox on Windows'}), own = (await owner('GET', '/api/account/signins')).body.signins;
+  assert.ok(own.some(one => one.here && one.push === false)); assert.ok(own.some(one => one.id === desk.id.slice(0, 16) && one.label === 'Firefox on Windows' && !one.here));
+  assert.equal((await guest('GET', '/api/account/signins')).status, 403);
+  // Signed out one at a time (its handle): that one must sign in again, and its notifications went with it. Not this one: Sign out does that.
+  assert.equal((await owner('DELETE', `/api/people/ada/signins/${made.id.slice(0, 16)}`)).status, 200); assert.equal((await phone('GET', '/api/state')).status, 401);
+  assert.equal(sql(`SELECT count(*) AS n FROM pushes WHERE session = '${made.id}'`)[0].n, 0);
+  assert.equal((await old.ask('DELETE', `/api/people/ada/signins/${old.id.slice(0, 16)}`)).status, 400); assert.equal((await old.ask('GET', '/api/state')).status, 200);
+  assert.equal((await owner('DELETE', `/api/account/signins/${desk.id.slice(0, 16)}`)).status, 200); assert.equal((await desk.ask('GET', '/api/state')).status, 401);
+  // All of theirs but this one.
+  const other = madeSignIn({hub: hubId, person: 'ada'}); assert.equal((await old.ask('DELETE', '/api/people/ada/signins')).status, 200);
+  assert.equal((await other.ask('GET', '/api/state')).status, 401); assert.equal((await guest('GET', '/api/state')).status, 401); assert.equal((await old.ask('GET', '/api/state')).status, 200);
+  // (Ada's own sign-in, the guest's, made again for the tests that follow.)
+  assert.equal((await guest('POST', '/api/join', {token: link, password: 'another password'})).status, 200); sql(`DELETE FROM sessions WHERE id = '${old.id}'`);
+});
+test('the web app manifest: named after the hub of whoever is signed in here, else the site’s; it opens on its own, with the site’s icons', async () => {
+  const ask = async headers => {const got = await fetch(`${BASE}/api/manifest`, {headers}); return {type: got.headers.get('content-type'), body: await got.json()};};
+  const plain = await ask({}); assert.equal(plain.type, 'application/manifest+json');
+  assert.deepEqual({...plain.body, icons: plain.body.icons.map(icon => icon.src)}, {id: '/', name: 'AIOHub', short_name: 'AIOHub', start_url: '/', scope: '/', display: 'standalone', background_color: '#0d0e12', theme_color: '#0d0e12', icons: ['/apple-touch-icon.png', '/favicon.svg']});
+  const state = (await owner('GET', '/api/state')).body.hub; assert.equal((await owner('PUT', '/api/hub', {...state, serverName: 'Our place'})).status, 200);
+  try {
+    const named = await owner('GET', '/api/manifest'); assert.equal(named.body.name, 'Our place'); assert.equal(named.body.short_name, 'Our place');
+    assert.equal((await stranger('GET', '/api/manifest')).body.name, 'AIOHub', 'nobody signed in: the site’s own name');
+  } finally {const again = (await owner('GET', '/api/state')).body.hub; await owner('PUT', '/api/hub', {...again, serverName: ''});}
 });
 test('a person served by their own AIOMetadata setup never sees its id, its address or its private routes', async () => {
   const cfg = [...fake.homes.entries()].find(([, made]) => made === playerOf('Benjamin'))[0], {jf} = sql("SELECT jf FROM people WHERE id = 'ben'")[0], before = fake.upSignIns;

@@ -205,7 +205,16 @@ export const KEEPS_ROWS = ['Nuvio'];
    find it failing, since when and why. `until`: one standing by that was the next in line still holds its setups until then (unix
    seconds), a week after (worker/api.ts, keptUntil). */
 export interface Tier {role: 'next' | 'standby'; failing?: {since: number; why: 'no answer' | 'refused'}; until?: number; people?: number}
+/* The kinds of notification a member of a hub (anyone but its manager) can be sent on their devices (worker/push.ts). None yet: until one
+   is added here, nothing offers a member notifications (their switch under You, the offer after joining), and their manager is not shown
+   whether they have them on anywhere (learned:D-NT-1). The first is to be watching together. This is the one gate. */
+export const MEMBER_KINDS: readonly string[] = [];
+/* A sign-in to the site, as its list says it (worker/api.ts, signinsOf): its handle, the browser and device it is on, whether it is an
+   installed app, when it began and was last used (unix seconds), whether it is this one, and whether notifications are on there. */
+export interface SiteSignIn {id: string; label: string; app?: boolean; started: number; used: number; here?: boolean; push?: boolean}
 export interface Hub {
+  /* Notifications on the devices of whoever is signed in (worker/push.ts), once there are any: how many, and whether this device is one. */
+  push?: {devices: number; here?: boolean};
   /* A page the manager set for people to open (Hub, General; worker/notice.ts), sent to everyone signed in to the hub. */
   setupPage?: string;
   /* The two servers this site uses unless the hub names its own (the site's settings; manager only). '' where it has none. */

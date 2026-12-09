@@ -23,7 +23,7 @@ kept privately under the same ids.
 Ids: `L-` something learned, `D-` a decision by the owner; then the area (DL downloads, RP reports, MK watched marks, TR Trakt,
 MD MDBList, AM AIOMetadata, CF hosting, CO request and database cost, PL player state, PX pictures, AC Activity, FO failover, PK picks,
 HM Home editing, RW Home rows, SH lists shared with the hub, RF the refresher, SS subtitle sources, PE people in a hub, LM content
-limits) and a number. Confidence: measured
+limits, NT notifications) and a number. Confidence: measured
 (seen in logs or the database, with how many cases), read from source, told by the owner, or inferred. Times are UTC, 2026.
 
 ## Downloads and file reads
@@ -535,7 +535,42 @@ limits) and a number. Confidence: measured
 - Code: `worker/native.ts` (leaving, LATE_EVERY, leftShown), `src/pages.tsx` (leavingLine)
 - Home: [failover.md](failover.md), Decided.
 
+## Notifications
+
+### D-NT-1 Notifications go to the device itself (Web Push), built in; an ntfy address is an extra place they also go
+- Decided: 9 Dec, by the owner.
+- Reason: ntfy asked the manager to install an app and subscribe to a topic before the hub could tell them anything, and a member had
+  no way to be told at all. Every browser can show a site's own notifications (on an iPhone or iPad, the site added to the Home Screen
+  and opened from there), with nothing else to install or run.
+- Rule: every manager notification (It acted, It needs you, and each new line under Needs a look) goes to each device the manager
+  turned notifications on at, and to the ntfy (or Discord, Slack, any) address too if one is set, renamed on the card as where they
+  "also" go. The site makes its own key pair on first need and keeps the private half sealed in the vault, so a copy of the site needs
+  no setting. A device is kept per site sign-in, its push address sealed (a capability), and only a push service browsers use (Google's,
+  Mozilla's, Apple's, Microsoft's) is taken. Each message is encrypted for that device alone (RFC 8291) and signed for its push service
+  (RFC 8292); it says a title, the same line the address gets, and the page to open, nothing else. 404 or 410 drops the device; 429 and
+  5xx are logged by class and not tried again (nothing else is retried either). A sign-in that ends (signed out, or its 30 days over)
+  takes its device along; the same device signing in again takes notifications up again by itself, since the browser already allowed them.
+  The service worker shows a notification and opens its page; it caches nothing and handles no request. Members: built (their switch
+  under You, the offer once after joining, the manager's count of their devices) but hidden until a member kind exists, by one list
+  (src/data.ts, MEMBER_KINDS: watching together is to be the first).
+- Measured: one send, encrypting and signing, about 0.75 ms of CPU (Node 23 on an M-series Mac: 0.67 ms encrypting, 0.08 ms signing;
+  the signed token is kept an hour for each push service). Sent from where notifications already go (the cron, and a page's own call).
+- Code: `worker/push.ts`, `worker/failover.ts` (send, PUSHED), `worker/needs.ts`, `worker/api.ts` (push routes, manifest), `src/push.tsx`, `src/data.ts` (MEMBER_KINDS), `public/sw.js`, `migrations/0088_signins_push.sql`
+- Home: [features.md](features.md), Notifications; [PRIVACY.md](../PRIVACY.md), Notifications.
+
 ## People in a hub
+
+### D-PE-2 Sign-ins to the site are recorded, listed, and each can be signed out
+- Decided: 9 Dec, by the owner (folding "last signed in" and "sign out everywhere", parked before).
+- Reason: nobody could see where their page, or the manager's account, was signed in, or end one sign-in without changing the password.
+- Rule: each sign-in keeps when it began, when it was last used (written at most once an hour, to keep writes low), a short label of its
+  browser and device ("Safari on iPhone", from the user agent; the user agent itself is not kept) and whether the page said it is an
+  installed app. Never an IP address. Listed under You for a member and on their page's Settings for their manager, and on the
+  manager's account for their own: label, last used, whether notifications are on there (to the manager for a member only once member
+  kinds exist), and Sign out for each but this device, which ends it and its notifications; and Sign out everywhere else. Sign-ins whose
+  30 days are over are deleted daily.
+- Code: `worker/api.ts` (whoIs, newSession, signinsOf, signOut), `worker/forget.ts`, `src/push.tsx` (SignedInOn), `migrations/0088_signins_push.sql`
+- Home: [features.md](features.md), People and limits; [PRIVACY.md](../PRIVACY.md), What a hub keeps.
 
 ### D-PE-1 A member can leave a hub; nothing of theirs goes until the manager decides
 - Decided: 8 Dec, by the owner.

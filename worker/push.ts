@@ -1,0 +1,161 @@
+/* Web Push (docs/features.md, Notifications; PRIVACY.md, Notifications; learned:D-NT-1): the hub's notifications shown by a device itself,
+   with nothing to install beyond the site (on an iPhone or iPad, the site added to the Home Screen and opened from there).
+   - The site's key pair (VAPID, RFC 8292) is made on first need and kept in the vault like any key (hub '#site', SITE_KEY): the private
+     half sealed, never logged, never sent; the public half given to a page that turns notifications on. With it, the address the site
+     is reached at (`sub`, the contact a push service is given), as it was when the key was made, or SITE_ORIGIN when set.
+   - A device's subscription (its push address and two keys) is kept per site sign-in, for the hub and person it signed in as (the
+     manager's under '#hub'), sealed: the address is a capability. Only the push services browsers use are taken (HOSTS). A sign-in that
+     ends takes it along (migrations/0088, the trigger), so does Turn off, and a push service answering 404 or 410 (the device dropped it).
+   - Each message is encrypted for that device alone (RFC 8291, aes128gcm) and signed for that push service (an ES256 JWT, kept a while
+     for each one: JWT_FOR). Its service sees only that one was sent, when, and how big. What it says: a title, a line, and the page of
+     the site it opens (#/...): never ids, never anything sealed, never more of what anyone watched than the line itself says.
+   - Sent from where notifications already go (failover.ts, send: the cron and the page's own calls); one call per device. A device
+     whose service is busy (429) or failing (5xx) is not tried again: the line is logged by its status's class, never with its address.
+   Nothing here reads or writes anything but the site's key, the subscriptions and the sessions they hang from. */
+import type {Env} from './util.ts';
+import {TESTING, b64, enc, getSecret, now, random, seal, sha, unb64, unseal} from './util.ts';
+
+export const SITE = '#site', SITE_KEY = 'vapid';
+// The push services browsers use: Chrome, Edge on Android, Opera and Samsung Internet (Google's), Firefox (Mozilla's), Safari (Apple's),
+// Edge on Windows (Microsoft's). An address anywhere else is refused: the hub would send to it.
+const HOSTS = /^(fcm\.googleapis\.com|android\.googleapis\.com|updates\.push\.services\.mozilla\.com|[a-z0-9-]+\.push\.services\.mozilla\.com|web\.push\.apple\.com|[a-z0-9-]+\.push\.apple\.com|[a-z0-9-]+\.notify\.windows\.com)$/;
+// JWT_FOR: how long a signed token is used for one push service (seconds; each lasts LIFE). WAIT: one device's call at most (ms).
+const JWT_FOR = 3600, LIFE = 12 * 3600, WAIT = 5000, RECORD = 4096;
+
+/* ---------- the site's key ---------- */
+interface Held {d: string; x: string; y: string; sub: string}
+let made: {for: string; got: Promise<{key: CryptoKey; raw: Uint8Array; sub: string}>} | undefined;
+/* The site's key, made on first need. Two made at once: the first written wins, and both read it back. */
+export function siteKey(env: Env, origin = '') {
+  const who = env.VAULT_KEY ?? '';
+  if (!made || made.for !== who) {
+    const got = (async () => {
+      let held = await getSecret<Held>(env, SITE, SITE, SITE_KEY);
+      if (!held) {
+        const pair = await crypto.subtle.generateKey({name: 'ECDSA', namedCurve: 'P-256'}, true, ['sign', 'verify']) as CryptoKeyPair;
+        const jwk = await crypto.subtle.exportKey('jwk', pair.privateKey) as JsonWebKey;
+        const sub = env.SITE_ORIGIN || origin;
+        if (!sub) throw new Error('no address for the site yet');
+        await env.DB.prepare('INSERT INTO secrets (hub, owner, kind, value) VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING').bind(SITE, SITE, SITE_KEY, await seal(env, `${SITE}/${SITE}/${SITE_KEY}`, {d: jwk.d, x: jwk.x, y: jwk.y, sub})).run();
+        held = await getSecret<Held>(env, SITE, SITE, SITE_KEY);
+        if (!held) throw new Error('the site key was not kept');
+      }
+      const key = await crypto.subtle.importKey('jwk', {kty: 'EC', crv: 'P-256', d: held.d, x: held.x, y: held.y, ext: false}, {name: 'ECDSA', namedCurve: 'P-256'}, false, ['sign']);
+      const raw = new Uint8Array(65); raw[0] = 4; raw.set(unb64(held.x), 1); raw.set(unb64(held.y), 33);
+      return {key, raw, sub: env.SITE_ORIGIN || held.sub};
+    })();
+    made = {for: who, got};
+    got.catch(() => {if (made?.got === got) made = undefined;});
+  }
+  return made.got;
+}
+/* The public half, for a page turning notifications on. */
+export const publicKey = async (env: Env, origin: string) => b64((await siteKey(env, origin)).raw);
+
+/* ---------- RFC 8292: the signed token ---------- */
+const tokens = new Map<string, {header: string; until: number}>();
+/* `vapid t=<jwt>, k=<public key>` for a push service (its origin), signed with the site's key: an ES256 JWT naming the service (aud),
+   when it ends (exp, LIFE from now) and the site (sub). Kept JWT_FOR for each service. */
+export async function vapid(key: CryptoKey, raw: Uint8Array, sub: string, endpoint: string, at = now()) {
+  const aud = new URL(endpoint).origin, name = `${b64(raw)} ${aud}`, kept = tokens.get(name);
+  if (kept && kept.until > at) return kept.header;
+  const part = (value: unknown) => b64(enc.encode(JSON.stringify(value))), body = `${part({typ: 'JWT', alg: 'ES256'})}.${part({aud, exp: at + LIFE, sub})}`;
+  const signature = new Uint8Array(await crypto.subtle.sign({name: 'ECDSA', hash: 'SHA-256'}, key, enc.encode(body)));
+  const header = `vapid t=${body}.${b64(signature)}, k=${b64(raw)}`;
+  tokens.set(name, {header, until: at + JWT_FOR});
+  return header;
+}
+
+/* ---------- RFC 8291: the message, for one device ---------- */
+const join = (...parts: Uint8Array[]) => {const out = new Uint8Array(parts.reduce((sum, part) => sum + part.length, 0)); let at = 0; for (const part of parts) {out.set(part, at); at += part.length;} return out;};
+const hkdf = async (salt: Uint8Array, ikm: Uint8Array, info: Uint8Array, bits: number) =>
+  new Uint8Array(await crypto.subtle.deriveBits({name: 'HKDF', hash: 'SHA-256', salt, info}, await crypto.subtle.importKey('raw', ikm, 'HKDF', false, ['deriveBits']), bits));
+/* `plain` sealed for the device whose keys are `p256dh` (its public key, 65 bytes) and `auth` (16 bytes): aes128gcm, one record. The
+   sender's key pair is made for this message alone (`local` and `salt` given only by the tests, for the RFC's own example). */
+export async function encrypt(plain: Uint8Array, p256dh: Uint8Array, auth: Uint8Array, local?: {pair: CryptoKeyPair; raw: Uint8Array}, salt = random(16)) {
+  if (plain.length > RECORD - 103) throw new Error('too long for one message');
+  const pair = local?.pair ?? await crypto.subtle.generateKey({name: 'ECDH', namedCurve: 'P-256'}, true, ['deriveBits']) as CryptoKeyPair;
+  const raw = local?.raw ?? new Uint8Array(await crypto.subtle.exportKey('raw', pair.publicKey) as ArrayBuffer);
+  const theirs = await crypto.subtle.importKey('raw', p256dh, {name: 'ECDH', namedCurve: 'P-256'}, false, []);
+  const shared = new Uint8Array(await crypto.subtle.deriveBits({name: 'ECDH', public: theirs} as unknown as SubtleCryptoDeriveKeyAlgorithm, pair.privateKey, 256));
+  const ikm = await hkdf(auth, shared, join(enc.encode('WebPush: info\0'), p256dh, raw), 256);
+  const [cek, nonce] = await Promise.all([hkdf(salt, ikm, enc.encode('Content-Encoding: aes128gcm\0'), 128), hkdf(salt, ikm, enc.encode('Content-Encoding: nonce\0'), 96)]);
+  const sealed = new Uint8Array(await crypto.subtle.encrypt({name: 'AES-GCM', iv: nonce}, await crypto.subtle.importKey('raw', cek, 'AES-GCM', false, ['encrypt']), join(plain, new Uint8Array([2]))));
+  const head = new Uint8Array(21); head.set(salt); new DataView(head.buffer).setUint32(16, RECORD); head[20] = raw.length;
+  return join(head, raw, sealed);
+}
+
+/* ---------- subscriptions ---------- */
+export interface Device {endpoint: string; p256dh: string; auth: string}
+const where = (hub: string, person: string, session: string) => `${hub}/${person}/push/${session}`;
+/* A subscription as a page sends it (PushSubscription.toJSON()), checked: a push service's https address, and the device's two keys as
+   they must be. The reason when not. */
+export async function cleanDevice(value: unknown): Promise<Device | string> {
+  const got = value as {endpoint?: unknown; keys?: {p256dh?: unknown; auth?: unknown}} | null;
+  const endpoint = typeof got?.endpoint === 'string' && got.endpoint.length <= 1024 ? got.endpoint : '';
+  let url: URL; try {url = new URL(endpoint);} catch {return 'That is not a notification address.';}
+  if (url.protocol !== 'https:' || !HOSTS.test(url.hostname.toLowerCase())) return 'This browser’s notifications go through a service the hub doesn’t know. Try another browser.';
+  const bytes = (text: unknown) => {try {return typeof text === 'string' && text.length <= 200 ? unb64(text) : null;} catch {return null;}};
+  const p256dh = bytes(got?.keys?.p256dh), auth = bytes(got?.keys?.auth);
+  if (!p256dh || p256dh.length !== 65 || p256dh[0] !== 4 || !auth || auth.length !== 16) return 'That device’s keys are not valid.';
+  // (A point not on the curve is refused here, not at the first send.)
+  try {await crypto.subtle.importKey('raw', p256dh, {name: 'ECDH', namedCurve: 'P-256'}, false, []);} catch {return 'That device’s keys are not valid.';}
+  return {endpoint, p256dh: b64(p256dh), auth: b64(auth)};
+}
+/* Kept for this sign-in, in place of any it had; the same device kept under another sign-in of theirs goes (told once). */
+export async function keep(env: Env, hub: string, person: string, session: string, device: Device) {
+  const ref = await sha(`push:${device.endpoint}`);
+  await env.DB.batch([env.DB.prepare('DELETE FROM pushes WHERE hub = ? AND person = ? AND ref = ? AND session != ?').bind(hub, person, ref, session),
+    env.DB.prepare('INSERT INTO pushes (session, hub, person, ref, value, made) VALUES (?1, ?2, ?3, ?4, ?5, ?6) ON CONFLICT (session) DO UPDATE SET hub = excluded.hub, person = excluded.person, ref = excluded.ref, value = excluded.value, made = excluded.made')
+      .bind(session, hub, person, ref, await seal(env, where(hub, person, session), device), now())]);
+}
+export const drop = (env: Env, session: string) => env.DB.prepare('DELETE FROM pushes WHERE session = ?').bind(session);
+/* The devices of one person (or the manager: '#hub') whose sign-ins are still on; `only`, one sign-in's. */
+const devicesOf = (env: Env, hub: string, person: string, only?: string) => env.DB.prepare(`SELECT p.session, p.ref, p.value FROM pushes p JOIN sessions s ON s.id = p.session AND s.expires > ?3
+  WHERE p.hub = ?1 AND p.person = ?2${only ? ' AND p.session = ?4' : ''} ORDER BY p.made DESC`).bind(hub, person, now(), ...(only ? [only] : []));
+
+/* ---------- sending ---------- */
+/* What a notification says: its title, its line, and the page it opens (#/...). How long a push service keeps it for a device that is
+   off (`ttl`, seconds) and how soon it should wake one (`urgency`). */
+export interface Note {title: string; body: string; open: string; ttl: number; urgency: 'very-low' | 'low' | 'normal' | 'high'}
+/* One device: 'ok', 'gone' (its push service no longer has it: dropped here), the status's class ('4xx', '5xx'), or 'none' (no answer).
+   (NOTIFY_VIA: only the local test run sets it, and only there is it read: the call goes to that stand-in, as <NOTIFY_VIA>/<host><path>.) */
+async function sendOne(env: Env, site: {key: CryptoKey; raw: Uint8Array; sub: string}, session: string, device: Device, note: Note): Promise<string> {
+  try {
+    const message = enc.encode(JSON.stringify({title: note.title, body: note.body.slice(0, 1000), open: /^#\/[\w/-]*$/.test(note.open) ? note.open : '#/'}));
+    const body = await encrypt(message, unb64(device.p256dh), unb64(device.auth)), url = new URL(device.endpoint);
+    const answer = await fetch(TESTING(env) && env.NOTIFY_VIA ? `${env.NOTIFY_VIA}/${url.host}${url.pathname}${url.search}` : device.endpoint, {method: 'POST', redirect: 'manual', signal: AbortSignal.timeout(WAIT),
+      headers: {authorization: await vapid(site.key, site.raw, site.sub, device.endpoint), 'content-encoding': 'aes128gcm', 'content-type': 'application/octet-stream', ttl: String(note.ttl), urgency: note.urgency}, body});
+    await answer.body?.cancel().catch(() => null);
+    if (answer.status >= 200 && answer.status < 300) return 'ok';
+    if (answer.status === 404 || answer.status === 410) {await drop(env, session).run(); return 'gone';}
+    const result = `${Math.floor(answer.status / 100)}xx`;
+    console.error('push', result);
+    return result;
+  } catch {console.error('push', 'none'); return 'none';}
+}
+/* A note to every device of one person (or the manager: '#hub'), or to one sign-in's (`only`). Each result, one a device (the same device
+   under two sign-ins once). Never throws. */
+export async function pushTo(env: Env, hub: string, person: string, note: Note, only?: string): Promise<string[]> {
+  try {
+    const rows = (await devicesOf(env, hub, person, only).all<{session: string; ref: string; value: string}>()).results, seen = new Set<string>();
+    const mine = rows.filter(row => !seen.has(row.ref) && !!seen.add(row.ref));
+    if (!mine.length) return [];
+    const site = await siteKey(env);
+    return await Promise.all(mine.map(async row => {
+      const device = await unseal<Device>(env, where(hub, person, row.session), row.value);
+      return device ? sendOne(env, site, row.session, device, note) : 'none';
+    }));
+  } catch {console.error('push', 'failed'); return [];}
+}
+
+/* ---------- what the sign-in list says of a device ---------- */
+/* A short name for the browser and device a sign-in is on, from its user agent ("Safari on iPhone", "Chrome on Mac"): only this is kept,
+   never the user agent itself. A Home Screen app on an iPhone or iPad names no browser: it is Safari's. */
+export function labelOf(agent: string): string {
+  const browser = /Edg(e|A|iOS)?\//.test(agent) ? 'Edge' : /OPR\/|Opera/.test(agent) ? 'Opera' : /SamsungBrowser\//.test(agent) ? 'Samsung Internet' : /Firefox\/|FxiOS\//.test(agent) ? 'Firefox'
+    : /CriOS\/|Chrome\//.test(agent) ? 'Chrome' : /Safari\//.test(agent) || /(iPhone|iPad|iPod).*AppleWebKit/.test(agent) ? 'Safari' : '';
+  const device = /iPhone|iPod/.test(agent) ? 'iPhone' : /iPad/.test(agent) ? 'iPad' : /Android/.test(agent) ? 'Android' : /CrOS/.test(agent) ? 'Chromebook' : /Macintosh|Mac OS X/.test(agent) ? 'Mac'
+    : /Windows/.test(agent) ? 'Windows' : /Linux/.test(agent) ? 'Linux' : '';
+  return browser && device ? `${browser} on ${device}` : browser || device || 'A browser';
+}
