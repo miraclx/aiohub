@@ -1,4 +1,4 @@
-import {Fragment, useEffect, useRef, useState} from 'react';
+import {Fragment, useEffect, useId, useRef, useState} from 'react';
 import type {ReactNode} from 'react';
 import {FINISHED_AT, NEAR_END, heardNow, span} from './data';
 import type {Hub, Play} from './data';
@@ -193,14 +193,17 @@ function DeviceName({on, short}: {on: string; short: string}) {
 }
 /* The device line: the device in short (shortDevice), then one quiet ⋯ when more is known: where it was when it last reported (place ·
    network), then the version it played or fetched ("1080p · 12.4 GB"), then the subtitle it started with ("Subtitles: English · Full
-   (Always)"). Pressed (a phone), the line hovered (a pointer) or its ⋯ reached from the keyboard, the line unfolds in place: "Nuvio · Web
-   · Lagos · 1080p · 2.1 GB". None known, no ⋯. `after`: anything said after it either way ("watching on 2 devices"). */
+   (Always)"). The line itself is always one line (cut with an ellipsis), the ⋯ at its end. Hovered (a pointer) or its ⋯ reached from
+   the keyboard, the details show in a small card under it, over the page, so nothing moves; the ⋯ pressed (or tapped), they unfold on
+   their own line under it, and pressed again they fold (learned:D-AC-3). None known, no ⋯. `after`: anything said after the device
+   either way ("watching on 2 devices"). */
 function DeviceLine({on, owner, where, version, subtitles, after}: {on: string; owner?: string; where?: string; version?: string; subtitles?: string; after?: string}) {
-  const [open, setOpen] = useState(false), short = shortDevice(on, owner), more = [where, version, subtitles && `Subtitles: ${subtitles}`].filter(Boolean).join(' · ');
-  const device = <DeviceName on={on} short={short}/>;
-  if (!more) return <small className="on-device">{device}{after}</small>;
-  return <small className={`on-device folds${open ? ' open' : ''}`}>{device}<span className="device-more" aria-hidden={!open}> · {more}</span>{after}
-    <button type="button" className="details" aria-label="Show details" aria-expanded={open} onClick={() => setOpen(!open)}>⋯</button></small>;
+  const [open, setOpen] = useState(false), id = useId(), short = shortDevice(on, owner), more = [where, version, subtitles && `Subtitles: ${subtitles}`].filter(Boolean).join(' · ');
+  const text = <span className="device-text"><DeviceName on={on} short={short}/>{after}</span>;
+  if (!more) return <small className="on-device"><span className="device-line">{text}</span></small>;
+  return <small className={`on-device folds${open ? ' open' : ''}`}><span className="device-line">{text}
+    <button type="button" className="details" aria-label="Show details" aria-expanded={open} aria-controls={id} onClick={() => setOpen(!open)}>⋯</button></span>
+    <span className="device-peek" aria-hidden="true">{more}</span><span className="device-more" id={id}>{more}</span></small>;
 }
 /* A week per person, shown on their own Activity and, in brief, under their name on People, from the same notes: how many titles, roughly how long (the parts played in each sitting, or, for one noted
    before parts were kept, up to where it was last left), how many were finished, how many times they sat down to watch, and the

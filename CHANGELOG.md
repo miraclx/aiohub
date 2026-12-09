@@ -4,6 +4,11 @@ Newest first. Dates are the commit dates on `main`.
 
 ## 2026-12-09
 
+- Activity: a play's details no longer unfold in place when the line is hovered (owner; learned:D-AC-3). A long one (place, network,
+  version and size, and a subtitle note) ran onto a second line, the ⋯ alone at its end, and the row grew and jumped under the
+  pointer. Hovered or reached from the keyboard, they show in a small card under the line, over the page, moving nothing; pressing
+  the ⋯ (or tapping it on a phone) unfolds them on their own line under the device line, within the text column, and pressing it
+  again folds them. The device line stays one line, cut with an ellipsis where the column is narrow, its ⋯ at the end.
 - Picks, the formula as vetted on its log (owner; learned:D-PK-4). F (fresh first) only orders the day now: the bar is checked before
   it, so a row of someone's own no longer leaves their Home after a few days shown, its place empty; and it applies to every row, so
   a release or the season no longer rises above their own rows after three days. Each place takes the best row left: the rule that

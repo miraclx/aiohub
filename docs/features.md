@@ -443,7 +443,8 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](conf
 - **Activity**, for the whole hub or a group: who is watching what right now, and what was watched before. A name or picture
   opens that person's own Activity. Each device is said in short ("Strand · MacBook Pro", without
   its owner's name, at most 18 characters; the full name on hover). Where it was and which version played ("Lagos · 1080p ·
-  12.4 GB") sit behind one quiet ⋯ at the end of the line, unfolding it in place when pressed or hovered.
+  12.4 GB") sit behind one quiet ⋯ at the end of the line, which stays one line: hovered, they show in a small card over the page,
+  moving nothing; pressed (or tapped), they unfold on their own line under it, and pressed again they fold.
 - **Today**, under Hub, Status: "What the hub has used today, and the most it may use." On top, "About 4,200 of 30,000 used today"
   (without a budget, "About 4,200 today") with its bar and "Starts again at 1:00 AM."; then by person, each against their own limit (Add 10% today
   beside anyone near it or past it), then by app; at the foot, the daily budget and the daily limit each person starts with. Until

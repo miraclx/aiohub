@@ -1499,17 +1499,17 @@ for (const [kept, label] of [[true, 'Left out everywhere'], ['shown', 'Shown eve
 }
 await owner.emulateMedia({colorScheme: 'dark'}); await owner.reload(); await watchedRow.getByText(WATCHED_SAYS.false, {exact: true}).waitFor();
 
-// Activity says each device in short ("Odin · Living Room Apple…": its owner's possessive dropped, then capped), with one quiet ⋯ that
-// unfolds the line in place with where it was reported from and the version: pressed, hovered on a wide screen, or reached from the
-// keyboard; no ⋯ when neither is known.
+// Activity says each device in short ("Odin · Living Room Apple…": its owner's possessive dropped, then capped), with one quiet ⋯ for
+// where it was reported from and the version: hovered on a wide screen or reached from the keyboard, they show in a card under the
+// line that moves nothing; pressed, they unfold on their own line under it (learned:D-AC-3). No ⋯ when neither is known.
 // (Plays made here directly in the local database, one sitting each: one with a made-up place, one without, one playing now with a
 // skip after a jump back, and three episodes one after another, the first also watched halfway earlier: two sittings, two entries.)
 sqlLocal("INSERT INTO plays (hub, person, item, title, detail, position, duration, device, playing, updated, art, place, net) SELECT id, 'ada', 'm-1', 'Paper Kites', 'Movie', 600, 6000, 'Strand · Mac', 0, CAST(strftime('%s', 'now') AS INTEGER), '', 'Lagos, NG', 'SpaceX Services, Inc.' FROM hubs; INSERT INTO plays (hub, person, item, title, detail, position, duration, device, playing, updated, art) SELECT id, 'ada', 'm-2', 'Small Engines', 'Movie', 300, 6000, 'Odin · Ada’s Living Room Apple TV', 0, CAST(strftime('%s', 'now') AS INTEGER) - 60, '' FROM hubs; INSERT INTO plays (hub, person, item, title, detail, position, duration, device, playing, updated, art, parts, pauses) SELECT id, 'ada', 'm-3', 'Glass Garden', 'Movie', 2700, 3000, 'Strand · iPad', 1, CAST(strftime('%s', 'now') AS INTEGER), '', '1500-2700 1210-1215 0-1200', 2 FROM hubs; INSERT INTO plays (hub, person, item, title, detail, position, duration, device, playing, updated, art) SELECT id, 'ada', 'e-1', 'Harbor Lights', 'Season 1 · Episode 1', 1790, 1800, 'Strand · iPad', 0, CAST(strftime('%s', 'now') AS INTEGER) - 7200, '' FROM hubs; INSERT INTO plays (hub, person, item, title, detail, position, duration, device, playing, updated, art) SELECT id, 'ada', 'e-2', 'Harbor Lights', 'Season 1 · Episode 2', 1790, 1800, 'Strand · iPad', 0, CAST(strftime('%s', 'now') AS INTEGER) - 5400, '' FROM hubs; INSERT INTO plays (hub, person, item, title, detail, position, duration, device, playing, updated, art) SELECT id, 'ada', 'e-3', 'Harbor Lights', 'Season 1 · Episode 3', 1790, 1800, 'Strand · iPad', 0, CAST(strftime('%s', 'now') AS INTEGER) - 3600, '' FROM hubs; INSERT INTO sittings (hub, person, item, started, device, position, playing, paused, since, updated, place, net, parts, pauses, idle) SELECT hub, person, item, updated, device, position, playing, paused, since, updated, place, net, parts, pauses, idle FROM plays WHERE person = 'ada' AND item IN ('m-1', 'm-2', 'm-3', 'e-1', 'e-2', 'e-3'); INSERT INTO sittings (hub, person, item, started, device, position, playing, updated) SELECT id, 'ada', 'e-1', CAST(strftime('%s', 'now') AS INTEGER) - 30000, 'Strand · iPad', 900, 0, CAST(strftime('%s', 'now') AS INTEGER) - 29000 FROM hubs");
-/* The ⋯'s centre against the device text's x-height centre (in px), and whether Paper Kites' line runs onto a second. */
+/* The ⋯'s centre against the device text's x-height centre (in px), and whether Paper Kites' device line runs onto a second. */
 const lineUp = page => page.evaluate(() => {
-  const line = [...document.querySelectorAll('.feed li')].find(item => item.textContent.includes('Paper Kites')).querySelector('.on-device'), mark = document.createElement('span');
-  mark.style.cssText = 'display:inline-block;width:0;height:1ex;vertical-align:baseline'; line.insertBefore(mark, line.firstChild);
-  const dots = line.querySelector('.details').getBoundingClientRect(), a = mark.getBoundingClientRect(), lh = parseFloat(getComputedStyle(line).lineHeight); mark.remove();
+  const line = [...document.querySelectorAll('.feed li')].find(item => item.textContent.includes('Paper Kites')).querySelector('.on-device .device-line'), text = line.querySelector('.device-text'), mark = document.createElement('span');
+  mark.style.cssText = 'display:inline-block;width:0;height:1ex;vertical-align:baseline'; text.insertBefore(mark, text.firstChild);
+  const dots = line.querySelector('.details').getBoundingClientRect(), a = mark.getBoundingClientRect(), lh = parseFloat(getComputedStyle(text).lineHeight); mark.remove();
   return {pin: Math.abs(dots.top + dots.height / 2 - (a.top + a.height / 2)), wrapped: line.getBoundingClientRect().height > lh * 1.5};
 });
 const lined = async (page, label) => {const got = await lineUp(page); assert.ok(got.pin <= 1.5, `${label}: the ⋯ lines up with the device text (${JSON.stringify(got)})`);};
@@ -1536,17 +1536,22 @@ const where = async page => {
   if (await page.evaluate(() => matchMedia('(hover: hover)').matches)) {await full.hover(); assert.equal(await full.evaluate(el => getComputedStyle(el, '::after').content), '"Odin · Ada’s Living Room Apple TV"'); await page.mouse.move(0, 0);}
   assert.equal(await line('Harbor Lights').first().getByRole('button').count(), 0); assert.equal((await line('Harbor Lights').first().innerText()).trim(), 'Strand · iPad', 'nothing more: no ⋯');
   const more = line('Paper Kites').getByRole('button', {name: 'Show details'}); assert.equal(await more.getAttribute('aria-expanded'), 'false'); await lined(page, 'folded');
-  await page.mouse.move(0, 0); await more.click(); assert.equal(await more.getAttribute('aria-expanded'), 'true');
-  assert.equal(await seen('Paper Kites'), 'Strand · Mac · Lagos, NG · SpaceX⋯', 'unfolded in place, the network said briefly'); await lined(page, 'unfolded');
-  await more.click(); await page.mouse.move(0, 0); assert.equal(await more.getAttribute('aria-expanded'), 'false');
-  // Where there is a pointer, hovering the line unfolds it too.
+  const peek = line('Paper Kites').locator('.device-peek'), unfolded = line('Paper Kites').locator('.device-more'), tall = () => page.locator('.feed li', {hasText: 'Paper Kites'}).evaluate(item => item.getBoundingClientRect().height);
+  const folded = await tall(); assert.equal(await unfolded.isVisible(), false); assert.equal(await peek.isVisible(), false);
+  await page.mouse.move(0, 0); await more.click(); assert.equal(await more.getAttribute('aria-expanded'), 'true'); assert.equal(await more.getAttribute('aria-controls'), await unfolded.getAttribute('id'));
+  assert.equal(await seen('Paper Kites'), 'Strand · Mac⋯ Lagos, NG · SpaceX', 'unfolded on a line of its own, the network said briefly'); assert.equal(await unfolded.innerText(), 'Lagos, NG · SpaceX');
+  assert.equal(await peek.isVisible(), false, 'pressed: no card as well'); assert.ok(await tall() > folded, 'the row grows downward'); await lined(page, 'unfolded');
+  await more.click(); await page.mouse.move(0, 0); assert.equal(await more.getAttribute('aria-expanded'), 'false'); assert.equal(await tall(), folded, 'folded again, as it was');
+  // Where there is a pointer, hovering the line shows them in a card under it, over the page: nothing moves.
   if (await page.evaluate(() => matchMedia('(hover: hover)').matches)) {
-    await line('Paper Kites').hover(); assert.equal(await seen('Paper Kites'), 'Strand · Mac · Lagos, NG · SpaceX⋯'); await page.mouse.move(0, 0); assert.equal(await seen('Paper Kites'), 'Strand · Mac⋯');
+    await line('Paper Kites').locator('.device-text').hover(); await peek.waitFor(); assert.equal(await peek.innerText(), 'Lagos, NG · SpaceX'); assert.equal(await tall(), folded, 'hovering moves nothing');
+    await page.mouse.move(0, 0); assert.equal(await peek.isVisible(), false); assert.equal(await seen('Paper Kites'), 'Strand · Mac⋯');
   }
   // From the keyboard, the same, on her page and the manager's. (The manager's page stays loaded across these addresses, so the keys
   // pressed here come before the Servers drags further on, which still go through: a key pressed elsewhere leaves the drag as it was.)
   await full.focus(); await page.keyboard.press('Shift'); assert.equal(await full.evaluate(el => getComputedStyle(el, '::after').content), '"Odin · Ada’s Living Room Apple TV"', 'from the keyboard'); await full.blur();
-  await more.focus(); await page.keyboard.press('Shift'); assert.equal(await seen('Paper Kites'), 'Strand · Mac · Lagos, NG · SpaceX⋯', 'reached from the keyboard'); await more.blur();
+  await more.focus(); await page.keyboard.press('Shift'); await peek.waitFor(); assert.equal(await peek.innerText(), 'Lagos, NG · SpaceX', 'reached from the keyboard: the card'); assert.equal(await tall(), folded, 'reached from the keyboard, nothing moves');
+  await page.keyboard.press('Enter'); assert.equal(await unfolded.isVisible(), true, 'Enter unfolds it'); assert.equal(await peek.isVisible(), false); await page.keyboard.press('Enter'); assert.equal(await unfolded.isVisible(), false); await more.blur();
 };
 await guest.goto(BASE + '/#/me/activity'); await where(guest); await credit(guest); await shot(guest, '15-activity-own');
 await owner.goto(BASE + '/#/activity'); await where(owner); await owner.locator('.feed li', {hasText: 'Paper Kites'}).getByRole('button', {name: 'Show details'}).click(); await shot(owner, '16-activity-where');
@@ -1594,6 +1599,51 @@ await owner.setViewportSize({width: 1280, height: 800}); await owner.reload(); a
 await owner.locator('.feed li', {hasText: 'Paper Kites'}).getByRole('button', {name: 'Show details'}).click(); await owner.mouse.move(0, 0);
 assert.equal((await lineUp(owner)).wrapped, false, 'on a wide screen the unfolded line stays one line'); await shot(owner, '16b-activity-where-wide'); await lineShot(owner, 'activity-line-desktop-open');
 await owner.locator('.feed li', {hasText: 'Paper Kites'}).getByRole('button', {name: 'Show details'}).click(); await owner.mouse.move(0, 0); await lineShot(owner, 'activity-line-desktop');
+// A long details line (learned:D-AC-3; the owner, 9 Dec: hovered, the line unfolded in place, ran onto a second line with the ⋯ alone at
+// its end, and the row grew and jumped): a place, a network, a version and its size, and a subtitle note (the answer made up here).
+// Hovered, or its ⋯ reached from the keyboard, the details show in a card under the line, over the page, within the text column, and
+// nothing moves. Pressed, they unfold on their own line under the device line, which stays one line with its ⋯, within the text column
+// (never under the time); pressed again, they fold, and the row is as it was. Screenshots of each, on a phone and a wide screen, light
+// and dark (/tmp/aiohub-design/shots).
+{
+  const at = Math.floor(Date.now() / 1000), LONG = 'Long Way Round';
+  const sitting = (item, title, started, more) => ({person: 'ada', item, started, title, detail: 'Movie', position: 1200, duration: 6000, device: 'Nuvio · Web', playing: 0, paused: 0, since: started, updated: started + 1200, art: '', place: '', net: '', parts: '0-1200', pauses: 0, idle: 0, ...more});
+  const rows = [sitting('d-long', LONG, at - 1800, {place: 'Lagos, NG', net: 'MTN Nigeria', version: '1080p · 821 MB', subtitles: 'no forced lines (the audio is in your language)'}), sitting('d-next', 'Short Line', at - 7200)];
+  const answer = route => route.fulfill({status: 200, contentType: 'application/json', body: JSON.stringify({now: at, sittings: rows, downloads: []})});
+  await owner.route('**/api/activity', answer); await owner.reload(); await owner.getByText(LONG).waitFor(); await owner.mouse.move(0, 0);
+  const row = owner.locator('.feed li', {hasText: LONG}), more = row.getByRole('button', {name: 'Show details'});
+  const pictured = async (name, theme, width) => {
+    mkdirSync('/tmp/aiohub-design/shots', {recursive: true}); const box = await row.boundingBox();
+    await owner.screenshot({path: `/tmp/aiohub-design/shots/activity-details-long-${width}-${theme}-${name}.png`, clip: {x: 0, y: Math.max(0, box.y - 8), width, height: box.height + 96}});
+  };
+  // (Where each part is: the row's height, the device line's, the card's and the unfolded details' boxes against the text column's,
+  // where the time and the bar are, and whether the ⋯ is on the device line and inside the column.)
+  const measure = () => row.evaluate(item => {
+    const box = node => {if (!node || getComputedStyle(node).display === 'none') return null; const got = node.getBoundingClientRect(); return {top: got.top, bottom: got.bottom, left: got.left, right: got.right};};
+    const line = item.querySelector('.device-line'), text = line.querySelector('.device-text'), dots = box(line.querySelector('.details')), column = box(item.querySelector('.title').parentElement), lined = box(line);
+    return {height: item.getBoundingClientRect().height, line: lined, column, peek: box(item.querySelector('.device-peek')), more: box(item.querySelector('.device-more')), said: item.querySelector('.device-more').innerText,
+      oneLine: lined.bottom - lined.top < 1.5 * parseFloat(getComputedStyle(text).lineHeight), dotsIn: dots.right <= column.right + 0.5 && dots.top >= lined.top - 6 && dots.bottom <= lined.bottom + 6,
+      time: box(item.querySelector('time')).top, timeLeft: box(item.querySelector('time')).left, bar: box(item.querySelector('.bar'))?.top, barLeft: box(item.querySelector('.bar'))?.left};
+  });
+  const had = await owner.evaluate(() => document.documentElement.dataset.theme), was = owner.viewportSize();
+  for (const [width, height] of [[390, 844], [1280, 900]]) for (const theme of ['light', 'dark']) {
+    await owner.evaluate(theme => {document.documentElement.dataset.theme = theme;}, theme); await owner.setViewportSize({width, height}); await owner.mouse.move(0, 0); await owner.waitForTimeout(200);
+    await row.scrollIntoViewIfNeeded(); await pictured('folded', theme, width); const folded = await measure(), label = `${width} ${theme}`;
+    assert.ok(folded.oneLine && folded.dotsIn, `${label}, folded: one line, its ⋯ inside the column (${JSON.stringify(folded)})`);
+    await row.locator('.on-device').hover({position: {x: 8, y: 6}}); await owner.waitForTimeout(100); await pictured('hovered', theme, width); const hovered = await measure();
+    assert.ok(hovered.peek && !hovered.more && hovered.height === folded.height && hovered.time === folded.time && hovered.bar === folded.bar && hovered.oneLine, `${label}, hovered: a card, and nothing moves (${JSON.stringify(hovered)})`);
+    assert.ok(hovered.peek.top >= hovered.line.bottom && hovered.peek.left >= hovered.column.left - 0.5 && hovered.peek.right <= hovered.column.right + 0.5 && hovered.peek.right <= width, `${label}, the card under the line, within the column (${JSON.stringify(hovered)})`);
+    await owner.mouse.move(0, 0); await more.click(); await owner.mouse.move(0, 0); await owner.waitForTimeout(100); await pictured('pressed', theme, width); const pressed = await measure();
+    assert.equal(await more.getAttribute('aria-expanded'), 'true'); assert.match(pressed.said, /^Lagos, NG · MTN Nigeria · 1080p · 821 MB · Subtitles: no forced lines \(the audio is in your language\)$/);
+    assert.ok(!pressed.peek && pressed.more && pressed.oneLine && pressed.dotsIn && pressed.more.top >= pressed.line.bottom - 0.5 && Math.abs(pressed.more.left - pressed.column.left) <= 0.5 && pressed.more.right <= pressed.column.right + 0.5, `${label}, pressed: the details on their own line under the device line, within the column (${JSON.stringify(pressed)})`);
+    assert.ok(pressed.height > folded.height && pressed.barLeft === folded.barLeft, `${label}, pressed: the row grows downward, the bar where it was across (${JSON.stringify(pressed)})`);
+    if (width > 600) assert.ok(pressed.more.right <= pressed.timeLeft && pressed.timeLeft === folded.timeLeft, `${label}, never under the time (${JSON.stringify(pressed)})`);
+    await more.click(); await owner.mouse.move(0, 0); const again = await measure();
+    assert.ok(again.height === folded.height && !again.more && !again.peek && (await more.getAttribute('aria-expanded')) === 'false', `${label}, pressed again: folded, as it was (${JSON.stringify(again)})`);
+  }
+  await owner.evaluate(theme => {document.documentElement.dataset.theme = theme;}, had); await owner.setViewportSize(was);
+  await owner.unroute('**/api/activity', answer); await owner.reload(); await owner.mouse.move(0, 0); await owner.getByText('Paper Kites').waitFor();
+}
 // A title whose file runs longer than its listing (11 minutes listed, reports up to 17:21): four sittings, made in the local database
 // as above. The first got past the listed end, so nothing said where the end was: stopped. Of the later ones (which began knowing
 // the furthest point reached), one got near it (finished), one stopped halfway (stopped), and one sits paused now. Each bar is
@@ -1702,10 +1752,10 @@ if (shots) {
     assert.equal(await when('Midnight Quiet'), `Yesterday ${t['m-quiet'].from}, last heard ${t['m-quiet'].to}`, 'gone quiet after midnight: its start too');
     assert.equal(await when('Midnight Ended'), `Yesterday ${t['m-ended'].from} to ${t['m-ended'].to}`); assert.equal(await when('Before Midnight'), `${t['m-before'].from} to ${t['m-before'].to}`);
     assert.equal(await when('Night Before'), `${t['m-older'].fromDay} ${t['m-older'].from} to ${t['m-older'].toDay} ${t['m-older'].to}`); assert.equal(await when('Nights Ago'), `${t['m-week'].fromDay} ${t['m-week'].from} to ${t['m-week'].toDay} ${t['m-week'].to}`);
-    // Which version a sitting played, behind the line's ⋯ until pressed (or hovered); no ⋯ where nothing more is known.
+    // Which version a sitting played, behind the line's ⋯ until pressed (or, in a card, hovered); no ⋯ where nothing more is known.
     const version = entry('Midnight Ended').getByRole('button', {name: 'Show details'}), held = entry('Midnight Ended').locator('.on-device');
     assert.equal(await version.getAttribute('aria-expanded'), 'false'); assert.equal((await held.innerText()).trim(), 'Strand · iPad⋯', 'folded');
-    await version.click(); assert.equal(await version.getAttribute('aria-expanded'), 'true'); assert.equal((await held.innerText()).trim(), 'Strand · iPad · 1080p · 12.4 GB⋯', 'unfolded');
+    await owner.mouse.move(0, 0); await version.click(); await owner.mouse.move(0, 0); assert.equal(await version.getAttribute('aria-expanded'), 'true'); assert.equal((await held.innerText()).trim(), 'Strand · iPad⋯\n1080p · 12.4 GB', 'unfolded, on a line of its own');
     await version.click(); await owner.mouse.move(0, 0); assert.equal(await entry('Midnight Quiet').getByRole('button', {name: 'Show details'}).count(), 0); assert.equal(await entry('Midnight Quiet').locator('.on-device').textContent(), 'Strand · iPad');
     const under = async title => owner.locator('main h2.sub', {hasText: /^(Today|Yesterday|Earlier this week)$/}).evaluateAll((heads, name) => heads.find(head => [...(head.nextElementSibling?.querySelectorAll('.title') ?? [])].some(node => node.textContent === name))?.textContent, title);
     assert.deepEqual([await under('Midnight Quiet'), await under('Midnight Ended'), await under('Before Midnight'), await under('Night Before'), await under('Nights Ago')], ['Today', 'Today', 'Yesterday', 'Yesterday', 'Earlier this week']);
