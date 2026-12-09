@@ -810,18 +810,27 @@ limits, NT notifications, ST the manager's Status page) and a number. Confidence
   rules in every week.
 - Code: `worker/api.ts` (activity, sittingsOf), `src/activity.tsx` (loadEarlier)
 
-### D-AC-2 Activity is read for whose it shows: everyone, a group, or one person
-- Decided: 7 Dec, by the owner.
+### D-AC-2 Activity is read for whose it shows: everyone, or any groups and people picked together
+- Decided: 7 Dec, by the owner; the pick made one of groups and people on 9 Dec, by the owner.
 - Reason: with weeks loading as the reader scrolls, a person's or a group's Activity read the whole hub's weeks, so a quiet
   person's page paged through empty weeks and "That's everything since" gave the hub's date, not theirs. Picking someone was
   only possible by clicking a name already on screen, and the group choice was lost on Back.
 - Rule: the Worker scopes every week, its `older` and its `oldest` to the person or group asked for (the manager's choice; an
   invited person always gets their own). A group means the people in it now, with everything kept of each, lines from before
-  they joined included. The hub's Activity has one Show list (Everyone, then each group's "All of" and its people) whose
-  choice is the address (`#/activity/person/<id>`, `#/activity/group/<id>`), so Back and a reload keep it. No title search
+  they joined included. The hub's Activity has one Show control, a pick of groups and people (9 Dec): nothing picked is Everyone;
+  otherwise the lines of everyone in any group picked and everyone picked, each once. A picked group is whoever is in it when
+  asked, so someone added later shows without picking again; while it is picked its people show ticked, greyed and "in" it, and
+  cannot be ticked alone (to see only some of a group, unpick it and pick them); someone picked and then their group folds into
+  it. No "All of" entries: a picked group is that. With one group only people are listed (the group would be Everyone). Closed it
+  is Everyone, or a chip per pick with + Add and Clear; on a phone "2 picked" with the chips under it. Open: a search, the groups
+  (how many in each), then the people. The pick is the address (`#/activity?show=group:<id>,person:<id>`), replaced as it
+  changes rather than one history entry per tick, so a reload and Back from elsewhere keep it; `#/activity/person/<id>` and
+  `#/activity/group/<id>` still open, rewritten the new way. The Worker takes any number in one request (`show`; `person` and
+  `group` still work alone): one parameter, read by `json_each`, one query per kind of line as for one person, and one read to
+  check they are all of the hub. One person picked alone reads as their own Activity (their week first). No title search
   yet: "Who watched it" and the browser's own find cover it until someone often looks for a title older than the weeks
   loaded, or a hub has about 30 people watching.
-- Code: `worker/api.ts` (activity, within, sittingsOf), `src/activity.tsx` (asked)
+- Code: `worker/api.ts` (activity, Whose, within, whoseOf, sittingsOf), `src/activity.tsx` (ShowPick, pickedOf, tidy, asked)
 
 ### D-AC-3 A feed says each device in short, with one ⋯ for the rest
 - Decided: 7 Dec, by the owner (option B of the details control; short names, then "just trim", then a tooltip).
