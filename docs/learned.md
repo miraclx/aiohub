@@ -463,21 +463,36 @@ limits) and a number. Confidence: measured
   stopping at its first row: 100 rows a send. Without the partial index it took fetches_person_at (hub, person, at), where titles
   opened and never fetched (no title, `at` 0) come first, so someone who only opened titles read them all. The day at 100 people:
   1.49 million rows read before, 0.69 million after; at 50, 0.60 and 0.35 million.
+  And on two answers (8 Dec): when each person last played (Activity's `last`, for the People page, Hub's Health and Activity) was
+  `SELECT person, max(updated) FROM plays WHERE hub = ? GROUP BY person`, every play of the hub (117 calls on prod on 7 Dec, 113 rows
+  each: the hub's plays then; 13,003 rows a call on a local hub of 13,000 plays and 12 people). Asked of each person with the
+  people (`(SELECT updated FROM plays WHERE hub = ? AND person = p.id ORDER BY updated DESC LIMIT 1)`), the plan is a SEARCH of
+  plays_person_recent (hub=? AND person=?) for each: 23 rows (199 at 100 people), and not asked at all for the answers that do not carry
+  it (a person's or a group's Activity of the manager's, an earlier week). Whether someone here has a title, for an empty answer to a
+  title's versions (servers.ts, countStreams), was `hub = ? AND item = ?` over plays and fetches, which no index has: a title nobody had
+  read every play and fetch of the hub (20,707 rows). Asked of each person by the tables' own keys (hub, person, item), it is 12 rows,
+  one a person (100 at 100 people); a key looked up and not found reads none. No index on (hub, item): it would be written with every
+  new play and every fetch row, a title opened in an app included, for an answer that only comes when a title has no versions.
 - Evidence: the harness's runs of a3b4e5e and e99bacc at 6 (3,500 plays of history each), 50 and 100 people, 8 Dec, each run's
   `pick_days` and `foryou` compared row by row (a first run with the index oldest first changed one person's seed: plays of the same
   second came the other way round); each statement measured on a local hub of 13,000 plays (Miniflare's D1). Who played: the
   harness's runs of 05464cd and 55e997c at 50 and 100 people, the played and fetched sets compared in each run's database; the plans
   and rows of every statement asking for named fetches (Activity, Needs a look, Recommended's scan, a person's setup) with and
   without the partial index, on a local hub of 100 people, 8,000 plays and 7,700 fetches, 5,000 of them opened and never fetched
-  (only the per-person EXISTS changed plan). Kept privately.
+  (only the per-person EXISTS changed plan). Kept privately. Last played and who has a title: EXPLAIN QUERY PLAN and `rows_read` of
+  each statement before and after on a local D1 (wrangler's, the same engine) with 13,000 plays and 7,700 fetches (5,000 opened and never
+  fetched) at 12 and at 100 people, the answers compared; prod's calls from d1QueriesAdaptiveGroups for 7 Dec; the tests through the
+  Worker's own count.
 - Confidence: measured (local, Miniflare's D1).
 - Led to: migration 0085 (plays_person_recent, newest first like plays_recent, so plays of the same second keep their order: read the
   other way, one person's pick took another seed); one read of the latest plays a pick (HERE carries `place`); the seen turn reads what
   is kept before reading what they have seen; each title taken once in the Worker, in the order the GROUP BY gave
   ([limits.md](limits.md), What the picks cost); who played asked of each person as the setups are sent, and migration 0087
-  (fetches_titled) ([limits.md](limits.md), What sending the setups costs).
+  (fetches_titled) ([limits.md](limits.md), What sending the setups costs); when each person last played, and whether anyone here has a
+  title, asked of each person, with no index more ([limits.md](limits.md), When someone last played, and who has a title).
 - Code: `worker/foryou.ts` (gathered), `worker/rows.ts` (HERE, hereOf), `worker/seen.ts` (seenAsk, once, refreshSeen),
-  `migrations/0085_plays_person_recent.sql`, `worker/native.ts` (WHO_PLAYED), `migrations/0087_fetches_titled.sql`
+  `migrations/0085_plays_person_recent.sql`, `worker/native.ts` (WHO_PLAYED), `migrations/0087_fetches_titled.sql`, `worker/api.ts`
+  (activity, `last`), `worker/servers.ts` (countStreams)
 
 ### D-CO-1 The hub's daily budget is a cap
 - Decided: 7 Dec, by the owner.

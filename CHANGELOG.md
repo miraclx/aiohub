@@ -4,6 +4,11 @@ Newest first. Dates are the commit dates on `main`.
 
 ## 2026-12-08
 
+- When each person last played (the People page, Hub's Health and Activity) and whether anyone here has a title (an empty answer to a
+  title's versions, for the Servers card) are read a row a person, not every play of the hub. On a local hub of 13,000 plays and 12
+  people, 23 rows instead of 13,003 and 12 instead of 20,707 (with its fetches); the answers are the same. A person's or a group's
+  Activity opened by the manager, and each earlier week, no longer read when everyone last played, which they leave out. No migration.
+  docs/limits.md, When someone last played, and who has a title.
 - Content limits judge a title by the best rating there is: the person's own country (where they last played or downloaded
   something), then the US, then the country the title is from; the first that rates it decides. Rated nowhere along that chain,
   Teens lets it in and Kids leaves it out, as AIOMetadata's own rows already did. Before, the hub's own rows went by the US rating
