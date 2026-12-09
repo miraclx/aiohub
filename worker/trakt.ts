@@ -11,7 +11,7 @@
    Nothing at all while TRAKT_CLIENT_ID is unset. */
 import {PAUSED_MOST} from '../src/data';
 import type {Env} from './util';
-import {WAITED, dayOf, getSecret, now, putSecret, seal, stayed, unseal} from './util';
+import {WAITED, borrowed, dayOf, getSecret, now, putSecret, seal, stayed, unseal} from './util';
 import {voided} from './kept';
 import {marks} from './graph';
 import {SEEN} from './seen';
@@ -300,16 +300,17 @@ export async function read<T>(env: Env, hub: string, person: string, path: strin
   // each finds the same kept page stale) is one call to Trakt: the others wait for its answer. Within one running copy of the
   // Worker; another copy asking at the same moment still makes its own.
   const key = `${hub}/${person}/${paging?.most ?? 0}/${path}`, under = reading.get(key);
-  // (A request waiting on a read another request began gives it a few seconds, then reads for itself: Workers tie a call to
-  // the request that made it, and one given up on by its asker may never answer the others.)
-  const mine = () => {const made = readOnce<T>(env, hub, person, path, paging?.most).finally(() => {if (reading.get(key) === made) reading.delete(key);}); return made;};
-  const share = () => {const made = mine(); reading.set(key, made); return made;};
-  const got = (under ? await Promise.race([under.catch(() => null), new Promise<null>(done => setTimeout(() => done(null), SHARED))]) ?? await mine() : await share()) as Read<T>;
+  // (A request waiting on a read another request began gives it SHARED from its start at most, then reads for itself, and its own
+  // read is the one shared from then on: Workers tie a call to the request that made it, and one given up on by its asker, or cut
+  // off, may never answer the others nor let go of its place here: borrowed, util.ts, learned:L-CF-03.)
+  const share = () => {const made = readOnce<T>(env, hub, person, path, paging?.most).finally(() => {if (reading.get(key)?.made === made) reading.delete(key);}); if (reading.size > 500) reading.clear(); reading.set(key, {at: Date.now(), made}); return made;};
+  const shared = under && Date.now() - under.at < SHARED ? await borrowed(under.made, under.at + SHARED - Date.now()) : undefined;
+  const got = (shared ? shared.value : await share()) as Read<T>;
   if (paging) {paging.pages = got.pages; paging.status = got.status; if (got.over) paging.over = true;}
   return got.value;
 }
 interface Read<T> {value: T | null; pages: number; over: boolean; status: number}
-const reading = new Map<string, Promise<Read<unknown>>>(), SHARED = 4000;
+const reading = new Map<string, {at: number; made: Promise<Read<unknown>>}>(), SHARED = 4000;
 async function readOnce<T>(env: Env, hub: string, person: string, path: string, most?: number): Promise<Read<T>> {
   const paging = {pages: 0, most, over: false, status: 0}, value = await reads<T>(env, hub, person, path, paging);
   return {value, pages: paging.pages, over: paging.over, status: paging.status};
@@ -411,7 +412,7 @@ function late(call: {kind: string; path: string; body: Record<string, unknown>; 
    but the first. A short wait Trakt asks for is never sat out here: the call is kept, so it holds its place in their line, and
    soon sits the wait out after (a scrobble's caller notes what Trakt was told only once this returns). A wait for the one before
    that runs past LINE_WAIT is given up on (Workers tie a call to the request that made it, and one given up on by its asker may
-   never answer). */
+   never answer, nor settle should its request be cut off: borrowed, util.ts, learned:L-CF-03). */
 const lines = new Map<string, Promise<void>>(), LINE_WAIT = 15;
 export async function deliver(env: Env, hub: string, person: string, item: string, call: Call, made = now()): Promise<'sent' | 'kept' | 'off'> {
   const who = `${hub}/${person}`, before = lines.get(who);
@@ -420,7 +421,7 @@ export async function deliver(env: Env, hub: string, person: string, item: strin
   if (lines.size > 500 && !before) lines.clear();
   lines.set(who, mine);
   try {
-    if (before) await Promise.race([before, sleep(LINE_WAIT)]);
+    if (before) await borrowed(before, LINE_WAIT * 1000);
     return await deliverNow(env, hub, person, item, call, made, !!before);
   } finally {if (lines.get(who) === mine) lines.delete(who); over();}
 }

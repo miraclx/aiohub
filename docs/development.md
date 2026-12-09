@@ -51,6 +51,16 @@ before the site's files.
 an `input` over 8 KB now and then stops partway through the pipe and both sides wait for good. A statement not answered
 within a minute fails, naming it.
 
+## What a running copy keeps
+
+A running copy of the Worker serves many requests, and module-level maps keep things between them. Keep only answers that came
+(a value, with when), never a promise: a promise belongs to the request that made it, and when that request is cut off (the Free
+plan's CPU or memory limit) it rejects in every other request, or never settles, and its own `.then` and `.finally` never run
+(learned:L-CF-03). To share one call among requests that come together, keep it with when it began and wait for it through
+`borrowed` (`worker/util.ts`), for a bounded time; when that fails, do the work in this request and keep yours. A note that
+something is under way (a set of keys taken out in a `finally`) is a time it lapses at, not a flag. And what the hub adds to an
+answer on its own account never fails the answer.
+
 ## What the hub has learned
 
 [learned.md](learned.md) holds one entry per thing learned about the apps and services the hub talks to, and per decision
