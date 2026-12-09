@@ -224,7 +224,8 @@ test('sign-up needs the setup code, then the site is full', async () => {
   assert.deepEqual((await owner('GET', '/api/state')).body.hub.rows.map(row => `${row.id}${row.on ? '' : ' off'}`), ['new-for-you', 'watchlist', 'right-now', 'for-you-1', 'recommended-movies', 'recommended-series', 'trending-movies', 'trending-series', 'for-you-2', 'movies-by-service',
     'movies-by-genre', 'for-you-3', 'top-movies', 'top-series', 'for-you-4', 'mixed-genre', 'recently-watched', 'up-next off', 'popular-movies off', 'popular-series off']);
   assert.equal((await stranger('POST', '/api/signup', {password: 'correct horse', code: 'local-claim'})).status, 403);
-  assert.deepEqual((await stranger('GET', '/api/open')).body, {signup: false, code: true});
+  // Full, the site asks for no setup code: there is no sign-up to give it to.
+  assert.deepEqual((await stranger('GET', '/api/open')).body, {signup: false, code: false});
 });
 test('a write from another site is refused', async () => {
   assert.equal((await owner('PUT', '/api/account', {name: 'X', theme: 'dark'}, {origin: 'https://elsewhere.example'})).status, 403);
