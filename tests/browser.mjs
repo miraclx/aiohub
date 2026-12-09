@@ -1627,7 +1627,7 @@ await owner.reload(); await owner.locator('.show-open').waitFor();
   const hubId = sqlLocal('SELECT id FROM hubs')[0].results[0].id, at = Math.floor(Date.now() / 1000), design = '/tmp/aiohub-design/shots';
   mkdirSync(design, {recursive: true}); const keep = async (part, name) => part.screenshot({path: `${design}/${name}.png`});
   const card = guest.locator('.together-card'), open = card.getByRole('switch', {name: 'Let people invite me to watch together'}), start = card.getByRole('button', {name: 'Start'});
-  await guest.goto(BASE + '/#/me/you'); await guest.reload(); await card.getByRole('heading', {name: 'Watch together'}).waitFor();
+  await guest.goto(BASE + '/#/me/you'); await guest.reload(); await card.getByRole('heading', {name: 'Watch together', exact: true}).waitFor();
   assert.equal(await open.getAttribute('aria-checked'), 'false', 'off to start with');
   await card.getByText('Nobody can invite you, and others here don’t see your name.', {exact: true}).waitFor(); assert.equal(await start.count(), 0);
   await open.click(); await toast(guest).filter({hasText: 'Watch together is on'}).waitFor(); assert.equal(await open.getAttribute('aria-checked'), 'true');
@@ -1642,7 +1642,7 @@ await owner.reload(); await owner.locator('.show-open').waitFor();
   await bar.waitFor(); assert.equal(await bar.getByRole('button', {name: 'Leave'}).count(), 1); await shot(guest, '17-together-bar');
   for (const tab of ['devices', 'activity', 'you']) {await guest.goto(BASE + `/#/me/${tab}`); await bar.waitFor();}
   await card.getByText('With Wren. What plays counts for everyone in it.', {exact: true}).waitFor(); await shot(guest, '17-together-card-in');
-  await card.getByRole('button', {name: 'Leave'}).click(); await card.getByRole('heading', {name: 'Watch together'}).waitFor(); assert.equal(await bar.count(), 0, 'the bar goes with it');
+  await card.getByRole('button', {name: 'Leave'}).click(); await card.getByRole('heading', {name: 'Watch together', exact: true}).waitFor(); assert.equal(await bar.count(), 0, 'the bar goes with it');
   // The pick: closed, "Pick people" and Start disabled (the standard disabled look); open, a search and Wren with her initial.
   const pick = card.locator('.show-pick'), panel = guest.getByRole('dialog', {name: 'Watch with'});
   assert.equal(await pick.locator('.show-open').textContent(), 'Pick people'); assert.equal(await start.isDisabled(), true);
