@@ -12,7 +12,7 @@ import {FAILOVER, NOTIFY, homesAfter, keptOf, namer, needsOf, sendAddress, sendT
 import {KEEP, failingOf, healthKey, healthQuery, healthsOf, nextOf} from './tiers';
 import type {Healths, Side} from './tiers';
 import {NOTICE, NOTICE_PAGE, callNow, cleanAddress, changed as homeChanged} from './notice';
-import {backfill as backfillPast, copied, forgetHub, forgetSeats, notMe, reportTracks} from './front';
+import {copied, forgetHub, forgetSeats, notMe, reportTracks} from './front';
 import {Said, answer as answerTogether, end as endTogether, leave as leaveTogether, shownTo, start as startTogether} from './together';
 import {EARLIER, LINK, NEAR as WAIT_SAID, PAUSE, answered, brief, deliver, disconnect, forgetTrakt, keepLink, links, lookup, read, stopSending, syncOn, traktPause, waitingList} from './trakt';
 import type {Link} from './trakt';
@@ -2139,12 +2139,9 @@ async function routed(request: Request, env: Env, url: URL, ctx?: ExecutionConte
     // play, as counts. The manager's own sign-in only; linked from nowhere on the site.
     if (first === '__report-tracks' && method === 'GET') {if (who.person) bad(403, 'Only whoever runs the hub can see that.'); return reply(await reportTracks(env, who.hub.id));}
     // Watching together (together.ts; learned:D-WT-1): a person's own, from their page. Start, Join or Not now, Leave, End; Not me on a
-    // play counted for them. (The backfill, below it, is the manager's, and TEMPORARY.)
+    // play counted for them.
     if (first === 'together') {
       try {
-        // TEMPORARY (owner, 9 Dec): a past evening recorded as a session (front.ts, backfill, which says how to remove it). The manager's
-        // own sign-in only; linked from nowhere on the site. Times in unix seconds.
-        if (second === 'backfill' && method === 'POST') {if (who.person) bad(403, 'Only whoever runs the hub can do that.'); return reply(await backfillPast(env, who.hub.id, String(body.starter ?? ''), body.people, Number(body.from), Number(body.to)));}
         if (!who.person) bad(403, 'Watching together is for the people of a hub.');
         const me = who.person!, hubId = who.hub.id;
         if (!second && method === 'POST') {const session = await startTogether(env, hubId, me, body.people); return reply({id: session.id});}

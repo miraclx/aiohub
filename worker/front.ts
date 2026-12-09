@@ -29,7 +29,7 @@ import {arranged, canonical, episodeFacts, exchanged, itemFacts, sameId} from '.
 import {filmMarks, segmentsOf} from './skips';
 import {unpacked} from './here';
 import {fitting} from './limit';
-import {Said, claim, inIt, membersOf, overLimit, sessionOf} from './together';
+import {claim, inIt, membersOf, overLimit, sessionOf} from './together';
 import type {Session} from './together';
 import {HEDGE, askedOf, forgetSearch, searchFor, warm} from './search';
 import type {Server} from './servers';
@@ -669,13 +669,13 @@ async function shared(env: Env, hub: string, seat: Seat, kind: 'start' | 'progre
   if (any) await linked(env, hub, seat.person, item, own.started, session.id, seat.person, own.started).run();
   if (over.length) await overLimit(env, hub, session, (await env.DB.prepare('SELECT title FROM plays WHERE hub = ? AND person = ? AND item = ?').bind(hub, seat.person, item).first<{title: string}>())?.title ?? '', over);
 }
-/* What a session counted before someone joined it, theirs too (counted from its start, however late they joined), and the TEMPORARY
-   backfill's (backfill, below): each sitting it counted copied as theirs, as it stands, with the same times. Their own server: a finish
+/* What a session counted before someone joined it, theirs too (counted from its start, however late they joined): each sitting it
+   counted copied as theirs, as it stands, with the same times. Their own server: a finish
    ticked, dated when it ended; else the spot it was left at, dated then. Their Trakt, with its sync on: a finish added to their history,
    dated when it ended, through the outbox. A sitting with too little played to count (brief) is not copied, unless it is still going. */
 interface Led {person: string; item: string; started: number; device: string; position: number; playing: number; paused: number; since: number; updated: number; place: string | null; net: string | null; parts: string; pauses: number; idle: number; reached: number; version: string | null; subtitles: string | null; title: string; detail: string; duration: number; art: string; over: number; ids: string | null}
 const LED = 's.person, s.item, s.started, s.device, s.position, s.playing, s.paused, s.since, s.updated, s.place, s.net, s.parts, s.pauses, s.idle, s.reached, s.version, s.subtitles, p.title, p.detail, p.duration, p.art, p.over, p.ids';
-async function countPast(env: Env, hub: string, session: Session, person: string, plays: Led[], tell = true): Promise<number> {
+async function countPast(env: Env, hub: string, session: Session, person: string, plays: Led[]): Promise<number> {
   let counted = 0; const over = new Map<string, string[]>();
   for (const led of plays) {
     if (led.person === person || (!led.playing && brief(led, led.duration))) continue;
@@ -705,7 +705,7 @@ async function countPast(env: Env, hub: string, session: Session, person: string
     await env.DB.prepare("UPDATE plays SET ids = coalesce(ids, ?), scrobbled = 'watched', scrobbled_at = ? WHERE hub = ? AND person = ? AND item = ? AND updated = ?").bind(ids, led.updated, hub, person, led.item, led.updated).run();
     if (got === 'kept') await soon(env, hub, person);
   }
-  if (tell) for (const [title, people] of over) await overLimit(env, hub, session, title, people);
+  for (const [title, people] of over) await overLimit(env, hub, session, title, people);
   return counted;
 }
 /* Someone who just joined: what the session counted so far, from its start. */
@@ -713,26 +713,6 @@ export async function copied(env: Env, hub: string, session: Session, person: st
   const plays = (await env.DB.prepare(`SELECT ${LED} FROM together_plays t JOIN sittings s ON s.hub = t.hub AND s.person = t.person AND s.item = t.item AND s.started = t.started JOIN plays p ON p.hub = s.hub AND p.person = s.person AND p.item = s.item
     WHERE t.together = ? AND t.person = t.lead AND s.undone = 0 ORDER BY s.started`).bind(session.id).all<Led>()).results;
   return countPast(env, hub, session, person, plays);
-}
-/* TEMPORARY (owner, 9 Dec): a past evening recorded as if it had been a session, for 8 Dec 19:30-01:20 WAT and perhaps one more evening.
-   The starter's own plays that began in the window count for each person named, exactly as a late join copies them (countPast), and
-   the session is kept as ended ('backfill'). Refused when any of those plays was counted together before, so it never runs twice.
-   Remove after use: this function, its route in api.ts (POST /api/together/backfill), its test in tests/aiom.test.mjs and its line in
-   CHANGELOG.md; nothing else uses it. */
-export async function backfill(env: Env, hub: string, starter: string, people: unknown, from: number, to: number) {
-  const named = [...new Set(Array.isArray(people) ? people.filter((id): id is string => typeof id === 'string' && id !== starter) : [])];
-  const known = new Set((await env.DB.prepare('SELECT id FROM people WHERE hub = ?').bind(hub).all<{id: string}>()).results.map(row => row.id));
-  if (!known.has(starter) || !named.length || named.some(id => !known.has(id))) throw new Said(400, 'Name the starter and the others, from this hub.');
-  if (!(from > 0 && to > from && to - from <= 86400 && to <= now())) throw new Said(400, 'Give a window that has ended, a day long at most.');
-  const plays = (await env.DB.prepare(`SELECT ${LED} FROM sittings s JOIN plays p ON p.hub = s.hub AND p.person = s.person AND p.item = s.item WHERE s.hub = ? AND s.person = ? AND s.undone = 0 AND s.started >= ? AND s.started < ? ORDER BY s.started`).bind(hub, starter, from, to).all<Led>()).results.filter(led => !brief(led, led.duration));
-  if (await env.DB.prepare('SELECT 1 FROM together_plays WHERE hub = ? AND person = ? AND started >= ? AND started < ? LIMIT 1').bind(hub, starter, from, to).first()) throw new Said(409, 'Those plays were counted together already.');
-  const id = newId(), session: Session = {id, hub, starter, started: from, ended: to, why: 'backfill', moved: to, lead_person: null, lead_item: null, lead_on: null, lead_at: 0, lead_stopped: 0, told: '[]'};
-  await env.DB.batch([env.DB.prepare("INSERT INTO together (id, hub, starter, started, ended, why, moved) VALUES (?, ?, ?, ?, ?, 'backfill', ?)").bind(id, hub, starter, from, to, to),
-    ...[starter, ...named].map(person => env.DB.prepare('INSERT INTO together_people (together, hub, person, invited, joined, answered) VALUES (?, ?, ?, ?, ?, ?)').bind(id, hub, person, from, from, from)),
-    ...plays.map(led => linked(env, hub, starter, led.item, led.started, id, starter, led.started))]);
-  const counted: Record<string, number> = {};
-  for (const person of named) counted[person] = await countPast(env, hub, session, person, plays, false);
-  return {id, plays: plays.length, counted};
 }
 /* "Not me", from someone's own Activity: a play counted for them in a session goes from their history here, and, where their Trakt was
    told it was watched, from their Trakt (the one play, found by when it was told: an 'untick', as unmarked does for a tick taken back).
