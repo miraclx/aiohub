@@ -1910,7 +1910,8 @@ async function routed(request: Request, env: Env, url: URL, ctx?: ExecutionConte
     if (!body || typeof body !== 'object') bad(400, 'Not valid');
     if (first === 'open' && method === 'GET') {
       const signup = await hubCount(env) < Number(env.MAX_HUBS ?? 1), hub = newCode();
-      return reply({signup, code: !!env.CLAIM_CODE, ...(signup ? {hub, proof: await stamp(env, `hub:${hub}`)} : {})});
+      // The setup code is asked only on the way in: with sign-up closed there is nothing to ask it for.
+      return reply({signup, code: signup && !!env.CLAIM_CODE, ...(signup ? {hub, proof: await stamp(env, `hub:${hub}`)} : {})});
     }
     if (first === 'signup' && method === 'POST') return await signUp(request, env, body);
     if (first === 'signin' && method === 'POST') return await signIn(request, env, body);
