@@ -1801,8 +1801,10 @@ async function sittingsOf(env: Env, hub: string, person: string | undefined, tim
   }
   const sharedOf = (row: Row & Shared) => {
     if (!row.together || !row.lead) return {};
-    const key = `${row.together}/${row.lead}/${row.item}/${row.lead_started}`, starter = starters.get(row.together) ?? '', people = withOf.get(key) ?? [row.person], rank = (id: string) => id === starter ? 0 : id === row.lead ? 1 : 2;
-    return {together: key, with: [...new Set(people)].sort((a, b) => rank(a) - rank(b) || a.localeCompare(b)), ...(row.lead !== row.person ? {counted: 1} : {})};
+    const key = `${row.together}/${row.lead}/${row.item}/${row.lead_started}`, starter = starters.get(row.together) ?? '', people = [...new Set(withOf.get(key) ?? [row.person])], rank = (id: string) => id === starter ? 0 : id === row.lead ? 1 : 2;
+    // (A play left counted for nobody else, its one counted sitting given way to their own, is no shared play.)
+    if (people.length < 2) return {};
+    return {together: key, with: people.sort((a, b) => rank(a) - rank(b) || a.localeCompare(b)), ...(row.lead !== row.person ? {counted: 1} : {})};
   };
   return kept.map(row => {const {over, reached, undone, reports, pace: _, version, subtitles, together: __, lead: ___, lead_started: ____, ...bare} = row as typeof row & {over: number; reached: number; version: string | null; subtitles: string | null} & Shared, whole = {...bare, ...(version ? {version} : {}), ...(subtitles ? {subtitles} : {}), ...sharedOf(row as Row & Shared)}, rest = using(row) ? {...whole, used: reports} : whole; return undone ? {...rest, undone: 1} : over ? {...rest, over, reached} : {...rest, parts: shown(rest.parts, rest.duration)};});
 }

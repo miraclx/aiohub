@@ -9793,7 +9793,8 @@ test('watching together: once Ben joins Ada’s session, his play counts for her
     await say('/Sessions/Playing', {ItemId: TG.same, PositionTicks: 0}, 7000); await pause(1200); await benSays('/Sessions/Playing', {ItemId: TG.same, PositionTicks: 0}, 6990); await pause(300);
     await say('/Sessions/Playing/Progress', {ItemId: TG.same, PositionTicks: 300e7}, 6700); await pause(300); await benSays('/Sessions/Playing/Progress', {ItemId: TG.same, PositionTicks: 300e7}, 6690); await pause(300);
     await say('/Sessions/Playing/Stopped', {ItemId: TG.same, PositionTicks: 5800e7}, 6400); await pause(300); await benSays('/Sessions/Playing/Stopped', {ItemId: TG.same, PositionTicks: 5800e7}, 6390); await pause(800);
-    assert.deepEqual(sittingsOf('ada', TG.same).map(row => row.device), ['Test · Phone']); assert.deepEqual(sittingsOf('ben', TG.same).map(row => row.device), ['Test · TV']); assert.deepEqual(linksOf(TG.same), []);
+    assert.deepEqual(sittingsOf('ada', TG.same).map(row => row.device), ['Test · Phone']); assert.deepEqual(sittingsOf('ben', TG.same).map(row => row.device), ['Test · TV']); assert.deepEqual(linksOf(TG.same).filter(row => row.person !== row.lead), []);
+    assert.ok((await owner('GET', '/api/activity')).body.sittings.filter(row => row.item === TG.same).every(row => !row.with), 'no shared line');
     // Ada plays two episodes of a show past Ben's limit: not counted for him; she is told once, for the show.
     from = notified.calls.length;
     await played(say, TG.ep1, 5000, 4300); await played(say, TG.ep2, 4200, 3500); await pause(500);
