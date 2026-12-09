@@ -619,6 +619,16 @@ a.primary.button { display: inline-flex; align-items: center; min-height: 34px; 
 .other-address summary { cursor: pointer; color: var(--muted); font-size: 14px; min-height: 32px; display: list-item; }
 .other-address input { flex: 1; min-width: 0; }
 .notify-setup > p { margin: 12px 0 0; }
+/* This device's notifications (src/push.tsx, ThisDevice), on top of the Notifications card; the address they also go to beneath. */
+.push-device .setting { display: flex; align-items: center; justify-content: space-between; gap: 12px 16px; flex-wrap: wrap; }
+.push-device .setting h3 { margin: 0; font-size: 15px; }
+.push-device .setting .row-actions { align-items: center; gap: 10px; }
+.push-device > p { margin: 0; }
+.push-device > .setting + p { margin-top: 8px; }
+.push-device + .also-send, .push-device + .notify-on { margin-top: 12px; padding-top: 12px; border-top: 1px dashed var(--line); }
+.also-send { display: block; width: 100%; text-align: left; min-height: 32px; }
+.also-send + .notify-setup { margin-top: 10px; }
+.signins .push-count { margin: -4px 0 10px; }
 .notice-card .server-field { margin-top: 12px; }
 .notice-card .server-field h3 { margin: 0; font-size: 15px; }
 .notice-card .server-field p { color: var(--muted); font-size: 14px; margin: 2px 0 0; }

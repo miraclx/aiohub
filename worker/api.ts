@@ -2,13 +2,13 @@
 // What reaches the streaming server goes through ./native.
 import {NO_ANSWER, carry, plan, sendingSince, synced} from './carry';
 import {skip, skippedOf} from './drift';
-import {ACCENTS, HUB_NEED, LEFT_SAID, busySaid, hubNeedsOf, hubReached, leftOf, needsOf as needsOfPeople} from '../src/data';
+import {ACCENTS, HUB_NEED, LEFT_SAID, MEMBER_KINDS, busySaid, hubNeedsOf, hubReached, leftOf, needsOf as needsOfPeople} from '../src/data';
 import {FOR_YOU_KINDS, PAUSED_HEARD, PICKABLE, SHELF_TITLES, WAS, current as currentRows, defaultAddons, defaultRows, defaultSettings, isPlace, PLACE_SHOWN, STARTING_BUDGET, SUBTITLE_MODES, WATCHED, labelNamed, pickable, storedWatched, slug, traktRows} from '../src/data';
 import type {Addon, Hub, Overrides, Row, Settings} from '../src/data';
 import {challenge, created, firstUse, signed} from './passkeys';
 import type {Scope} from './passkeys';
 import {BEHIND, HOME_BEHIND, HUB_OWNER, SUBSOURCE, REFUSED, REFUSED_SAYS, SETUPS, SETUPS_OWNER, SETUPS_VERSION, behindAll, leftShown, previews, refusedKind, readyNext, removePlayers, syncInTurn, tryServer, unlisted, unlistedHome} from './native';
-import {FAILOVER, NOTIFY, homesAfter, keptOf, namer, needsOf, send as notify, sendTo} from './failover';
+import {FAILOVER, NOTIFY, homesAfter, keptOf, namer, needsOf, sendAddress, sendTo} from './failover';
 import {KEEP, failingOf, healthKey, healthQuery, healthsOf, nextOf} from './tiers';
 import type {Healths, Side} from './tiers';
 import {NOTICE, NOTICE_PAGE, callNow, cleanAddress, changed as homeChanged} from './notice';
@@ -35,6 +35,7 @@ import {DAILY_HOUR} from '../src/graph';
 import {BACKUP_TABLES, backupHeader, backupPage, restoreHub, restorePage, stampFor, stamped, unrestored} from './backup';
 import {FORMAT, VERSION} from '../src/backup';
 import {forgetAnswers} from './source';
+import {cleanDevice, drop as dropPush, keep as keepPush, labelOf, publicKey, pushTo} from './push';
 import {readsOf, readsQuery} from './reads';
 import {HUB, added as addedToday, budgetOf, busyOf, busyQuery, countAs, hubAdded, hubToday, limitOf, pastOf, rateAsk, ratedAs, shareOf, tenth, today, todayOf} from './requests';
 import type {CountRow} from './requests';
@@ -191,13 +192,15 @@ async function whoIs(request: Request, env: Env, own = false): Promise<Who | nul
   if (!token) return null;
   // The session, its account and its hub in one trip to the database: every request starts here, and each trip is slow from afar.
   const session = await sha(token), at = now(), [rows, accounts, hubs] = await env.DB.batch([
-    env.DB.prepare('SELECT s.account, s.hub, s.person, s.expires, coalesce(p.left_at, 0) AS left_at FROM sessions s LEFT JOIN people p ON p.hub = s.hub AND p.id = s.person WHERE s.id = ?1 AND s.expires > ?2').bind(session, at),
+    env.DB.prepare('SELECT s.account, s.hub, s.person, s.expires, s.used, s.label, coalesce(p.left_at, 0) AS left_at FROM sessions s LEFT JOIN people p ON p.hub = s.hub AND p.id = s.person WHERE s.id = ?1 AND s.expires > ?2').bind(session, at),
     env.DB.prepare('SELECT a.id, a.username, a.name, a.theme, a.accent FROM sessions s JOIN accounts a ON a.id = s.account WHERE s.id = ?1 AND s.expires > ?2').bind(session, at),
     env.DB.prepare(`SELECT h.id, h.code, h.owner, h.data, h.version FROM sessions s JOIN hubs h ON h.owner = s.account WHERE s.id = ?1 AND s.expires > ?2
       UNION ALL SELECT h.id, h.code, h.owner, h.data, h.version FROM sessions s JOIN hubs h ON h.id = s.hub WHERE s.id = ?1 AND s.expires > ?2 AND s.account IS NULL`).bind(session, at),
   ]);
-  const row = rows.results[0] as {account: string | null; hub: string | null; person: string | null; expires: number; left_at: number} | undefined;
+  const row = rows.results[0] as {account: string | null; hub: string | null; person: string | null; expires: number; used: number; label: string; left_at: number} | undefined;
   if (!row) return null;
+  // When it was last used, for the sign-in list (signins): written at most once an hour (USE_EVERY), with its label if it had none yet.
+  if (at - row.used >= USE_EVERY) await env.DB.prepare("UPDATE sessions SET used = ?2, label = CASE WHEN label = '' THEN ?3 ELSE label END, app = max(app, ?4) WHERE id = ?1").bind(session, at, labelOf(request.headers.get('user-agent') ?? ''), installed(request)).run();
   if (row.account) return accounts.results[0] && hubs.results[0] ? {session, account: accounts.results[0] as Who['account'], hub: hubs.results[0] as HubRow} : null;
   const hub = hubs.results[0] as HubRow | undefined;
   if (!hub || !row.person || (as && row.person !== as)) return null;
@@ -207,14 +210,18 @@ async function whoIs(request: Request, env: Env, own = false): Promise<Who | nul
   if (manager && row.expires - MONTH < ASKED_SINCE) return null;
   return {session, hub, person: row.person, ...(row.left_at ? {left: row.left_at} : {}), ...(manager ? {manager: {session: manager.id, token: kept!, ...(held ? {beside: true} : {})}} : {})};
 }
-async function startSession(env: Env, subject: {account: string} | {hub: string; person: string}) {
-  return cookie(await newSession(env, subject), MONTH);
+async function startSession(env: Env, request: Request, subject: {account: string} | {hub: string; person: string}) {
+  return cookie(await newSession(env, request, subject), MONTH);
 }
-async function newSession(env: Env, subject: {account: string} | {hub: string; person: string}) {
-  const token = newToken('s');
-  await env.DB.prepare('INSERT INTO sessions (id, account, hub, person, expires) VALUES (?, ?, ?, ?, ?)').bind(await sha(token), 'account' in subject ? subject.account : null, 'hub' in subject ? subject.hub : null, 'person' in subject ? subject.person : null, now() + MONTH).run();
+/* A sign-in to the site (a session), with when it began and was last used, and the short label of its browser and device (push.ts, labelOf:
+   never the user agent itself, never an address), and whether the page said it is an installed app (installed). */
+async function newSession(env: Env, request: Request, subject: {account: string} | {hub: string; person: string}) {
+  const token = newToken('s'), at = now();
+  await env.DB.prepare('INSERT INTO sessions (id, account, hub, person, expires, started, used, label, app) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)').bind(await sha(token), 'account' in subject ? subject.account : null, 'hub' in subject ? subject.hub : null, 'person' in subject ? subject.person : null, at + MONTH, at, at, labelOf(request.headers.get('user-agent') ?? ''), installed(request)).run();
   return token;
 }
+// USE_EVERY: a sign-in's last use is written at most this often (seconds). The page says it was opened as an installed app (src/live.ts).
+const USE_EVERY = 3600, installed = (request: Request) => request.headers.get('x-app') === '1' ? 1 : 0;
 
 /* ---------- what a page loads ---------- */
 /* The background work as the manager's page gets it. Trakt sync takes one person each run whichever hub they are in, so how often
@@ -391,7 +398,7 @@ async function leftState(env: Env, who: Who & {person: string}) {
 }
 async function state(env: Env, who: Who) {
   const hub = who.hub, data = JSON.parse(hub.data) as HubData, mine = who.person;
-  const [groups, people, devices, owner, ready, keys, passkeys, traktLinks, listKeys, jobs, plays, picked, shelves, syncs, waits, tolds, favs, passkeyCounts, levels, counts, rate, shares, trouble, kept, streamed, owedRows, silentRows, readRows, ...queued] = await env.DB.batch([
+  const [groups, people, devices, owner, ready, keys, passkeys, traktLinks, listKeys, jobs, plays, picked, shelves, syncs, waits, tolds, favs, passkeyCounts, levels, counts, rate, shares, trouble, kept, streamed, owedRows, silentRows, readRows, pushRows, ...queued] = await env.DB.batch([
     env.DB.prepare('SELECT id, name, data, version FROM groups WHERE hub = ? ORDER BY created, id').bind(hub.id),
     mine ? env.DB.prepare('SELECT id, grp, name, data, joined, paused, version, theme, accent FROM people WHERE hub = ? AND id = ?').bind(hub.id, mine) : env.DB.prepare('SELECT id, grp, name, data, joined, paused, version, created, left_at FROM people WHERE hub = ? ORDER BY created, id').bind(hub.id),
     mine ? env.DB.prepare('SELECT ref, person, app, name, seen, place, net FROM devices WHERE hub = ? AND person = ? ORDER BY seen DESC').bind(hub.id, mine) : env.DB.prepare('SELECT ref, person, app, name, seen, place, net FROM devices WHERE hub = ? ORDER BY seen DESC').bind(hub.id),
@@ -473,6 +480,8 @@ async function state(env: Env, who: Who) {
     mine ? env.DB.prepare('SELECT 1 WHERE 0') : silentQuery(env, hub.id, null),
     // The database's reads today on this whole copy (reads.ts), for the manager's Today card and Needs a look: one row.
     mine ? env.DB.prepare('SELECT 1 WHERE 0') : readsQuery(env),
+    // Notifications on the devices of whoever is signed in (push.ts): how many, and whether this one is among them. Counts only.
+    env.DB.prepare('SELECT count(DISTINCT p.ref) AS n, coalesce(max(p.session = ?3), 0) AS here FROM pushes p JOIN sessions s ON s.id = p.session AND s.expires > ?4 WHERE p.hub = ?1 AND p.person = ?2').bind(hub.id, mine ?? HUB_OWNER, who.session, now()),
     // Whose For you or Right now rows wait for their pick after a change, and what the time they are ready by goes on (foryou.ts,
     // pickingOf): every change waiting on the site counts, as the cron picks one person a run whatever the hub.
     ...queueAsk(env, hub.id, mine ?? null),
@@ -555,6 +564,8 @@ async function state(env: Env, who: Who) {
       // The page the manager set for people to open (notice.ts, NOTICE_PAGE): a link meant for them, so everyone signed in to
       // this hub gets it.
       setupPage: keys.results.some(row => (row as {kind: string}).kind === NOTICE_PAGE) ? await getSecret<string>(env, hub.id, HUB_OWNER, NOTICE_PAGE) ?? '' : '',
+      // Notifications on this one's devices (push.ts), once there are any: how many, and whether this device is one.
+      ...(pushed => pushed?.n ? {push: {devices: pushed.n, ...(pushed.here ? {here: true} : {})}} : {})(pushRows.results[0] as {n: number; here: number} | undefined),
       // Requests per hour of watching here lately, so the Daily limit setting can say what a share buys.
       perHour: ratedAs(env, hub.id, rate),
       // The hub's daily budget a share is of (requests.ts, budgetOf), 0 for none: one number, the same for everyone on the hub.
@@ -766,6 +777,12 @@ async function personAction(request: Request, env: Env, who: Who, id: string, ac
       return {};
     }
     if (request.method === 'DELETE' && rest) {await env.DB.prepare(`DELETE FROM person_passkeys WHERE hub = ?1 AND person = ?2 AND ${BY_ID('person_passkeys', 'hub = ?1 AND person = ?2', '?3')}`).bind(hub, id, rest).run(); return {};}
+  }
+  // Their sign-ins to the site (signinsOf): seen and ended by them and by their manager, one at a time or all but the one asking. Whether
+  // notifications are on at each is theirs to see, and their manager's only once the hub has anything to notify them of (MEMBER_KINDS).
+  if (action === 'signins') {
+    if (request.method === 'GET' && !rest) return {signins: await signinsOf(env, who, {hub, person: id}, who.person === id || MEMBER_KINDS.length > 0)};
+    if (request.method === 'DELETE') {await signOut(env, who, {hub, person: id}, rest); return {};}
   }
   const signin = await getSecret<SignIn>(env, hub, id, 'signin') ?? bad(500, 'Sign-in details are missing');
   // One rule for who sets a sync switch of this person's (there are three). They do, from their own page. Their manager
@@ -1225,7 +1242,7 @@ async function signUp(request: Request, env: Env, body: Body) {
     env.DB.prepare('INSERT INTO accounts (id, username, name, pass, created, theme, accent) VALUES (?, ?, ?, ?, ?, ?, ?)').bind(id, code, '', pass, now(), 'auto', 'violet'),
     env.DB.prepare('INSERT INTO hubs (id, code, owner, data, created) VALUES (?, ?, ?, ?, ?)').bind(hub, code, id, JSON.stringify(data), now()),
   ]).catch(() => bad(409, 'That did not work. Try again.'));
-  return reply({code}, 200, await startSession(env, {account: id}));
+  return reply({code}, 200, await startSession(env, request, {account: id}));
 }
 async function signIn(request: Request, env: Env, body: Body) {
   const username = String(body.username ?? '').trim().toLowerCase(), key = guesses(request, `site:${username}`);
@@ -1237,11 +1254,11 @@ async function signIn(request: Request, env: Env, body: Body) {
     const codes = JSON.parse(account.recovery) as string[], used = await sha(String(body.recovery).trim().toLowerCase());
     if (!codes.includes(used)) {await failed(env, key); bad(403, 'That hub code or recovery code is not right');}
     await env.DB.batch([env.DB.prepare('UPDATE accounts SET pass = ?, recovery = ? WHERE id = ?').bind(await hashPassword(cleanPassword(body.password)), JSON.stringify(codes.filter(code => code !== used)), account.id), env.DB.prepare('DELETE FROM sessions WHERE account = ?').bind(account.id), env.DB.prepare('DELETE FROM passkeys WHERE account = ?').bind(account.id)]);
-    return reply({}, 200, await startSession(env, {account: account.id}));
+    return reply({}, 200, await startSession(env, request, {account: account.id}));
   }
   // An unknown username costs the same work as a known one, so the answer does not give away which names exist.
   if (!await checkPassword(String(body.password ?? ''), account?.pass ?? NOBODY) || !account) {await failed(env, key); bad(403, 'That hub code or password is not right');}
-  return reply({}, 200, await startSession(env, {account: account!.id}));
+  return reply({}, 200, await startSession(env, request, {account: account!.id}));
 }
 /* Whether this hub's manager is signed in in the browser that asked: in the manager's own view, or in a tab acting as one of the
    hub's people beside it. Someone who then signs in on a person's link is held beside the manager (AS), who stays signed in. */
@@ -1252,11 +1269,11 @@ const managerHere = (who: Who | null, hub: string) => !!who && who.hub.id === hu
 const hereOf = async (request: Request, env: Env, who: Who | null) => who ?? (asOf(request) ? await whoIs(request, env, true) : null);
 async function signedIn(request: Request, env: Env, who: Who | null, hub: string, person: string) {
   // (`who`: the person now signed in, so the page knows whose sign-in this was, whatever else it was loading meanwhile.)
-  if (!managerHere(who, hub)) return reply({ok: true, who: person}, 200, await startSession(env, {hub, person}));
+  if (!managerHere(who, hub)) return reply({ok: true, who: person}, 200, await startSession(env, request, {hub, person}));
   // (A sign-in as them this browser held before is ended: the new one takes its place.)
   const before = cookieOf(request, AS + person);
   if (before) await env.DB.prepare('DELETE FROM sessions WHERE id = ? AND hub = ? AND person = ?').bind(await sha(before), hub, person).run();
-  return reply({ok: true, who: person, as: person}, 200, cookie(await newSession(env, {hub, person}), MONTH, AS + person));
+  return reply({ok: true, who: person, as: person}, 200, cookie(await newSession(env, request, {hub, person}), MONTH, AS + person));
 }
 /* An invite link. Opening it shows who it is for; choosing a password joins; after that the link asks for the password (or their
    passkey), whoever is signed in in that browser, their manager included: nobody opens a person's page without one. Only a tab
@@ -1299,6 +1316,28 @@ async function newPasskey(env: Env, origin: string, body: Body, scope: Scope) {
   const id = text(body.id, 1400, 'Passkey'), key = text(body.key, 2000, 'Passkey'), alg: number = body.alg === -7 || body.alg === -257 ? body.alg : bad(400, 'This device makes a kind of passkey the site cannot check');
   return {id, key, alg, name: text(body.name ?? '', 60, 'Name').trim() || 'A device'};
 }
+/* ---------- sign-ins to the site ---------- */
+/* Each sign-in still on of a person, or of the manager's account, most recently used first (SIGNINS at most): its short label and whether
+   it is an installed app, when it began and was last used (written once an hour at most: whoIs), whether it is the one asking (`here`), and
+   with `push`, whether notifications are on there (push.ts). Named by a short handle, the start of the session's own id (itself a hash of
+   the cookie: it signs nobody in). */
+const SIGNINS = 20;
+type SignedAs = {account: string} | {hub: string; person: string};
+const whoseIs = (whose: SignedAs) => 'account' in whose ? {where: 'account = ?', binds: [whose.account]} : {where: 'hub = ? AND person = ?', binds: [whose.hub, whose.person]};
+async function signinsOf(env: Env, who: Who, whose: SignedAs, push: boolean) {
+  const {where, binds} = whoseIs(whose), owner = 'account' in whose ? {hub: who.hub.id, person: HUB_OWNER} : whose;
+  const got = await env.DB.prepare(`SELECT id, label, app, started, used, EXISTS (SELECT 1 FROM pushes p WHERE p.session = s.id AND p.hub = ? AND p.person = ?) AS push FROM sessions s WHERE ${where} AND expires > ?
+    ORDER BY used DESC, started DESC LIMIT ${SIGNINS}`).bind(owner.hub, owner.person, ...binds, now()).all<{id: string; label: string; app: number; started: number; used: number; push: number}>();
+  return got.results.map(row => ({id: row.id.slice(0, 16), label: row.label || 'A browser', ...(row.app ? {app: true} : {}), started: row.started, used: row.used, ...(row.id === who.session ? {here: true} : {}), ...(push ? {push: !!row.push} : {})}));
+}
+/* One sign-in ended (`ref`, its handle), or all of theirs but the one asking. Its device's notifications go with it (migrations/0088). */
+async function signOut(env: Env, who: Who, whose: SignedAs, ref: string | undefined) {
+  const {where, binds} = whoseIs(whose);
+  if (ref === undefined) {await env.DB.prepare(`DELETE FROM sessions WHERE ${where} AND id != ?`).bind(...binds, who.session).run(); return;}
+  if (!/^[0-9a-f]{16}$/.test(ref)) bad(404, 'That sign-in has ended already.');
+  if (who.session.startsWith(ref)) bad(400, 'That is this device. Use Sign out at the bottom of the page.');
+  await env.DB.prepare(`DELETE FROM sessions WHERE ${where} AND substr(id, 1, 16) = ? AND id != ?`).bind(...binds, ref, who.session).run();
+}
 async function account(request: Request, env: Env, who: Who, action: string | undefined, extra: string | undefined, body: Body, origin: string) {
   const me = who.account!;
   if (!action && request.method === 'PUT') {
@@ -1334,6 +1373,9 @@ async function account(request: Request, env: Env, who: Who, action: string | un
   if (action === 'passkeys' && request.method === 'DELETE' && extra) {
     await env.DB.prepare(`DELETE FROM passkeys WHERE account = ?1 AND ${BY_ID('passkeys', 'account = ?1', '?2')}`).bind(me.id, extra).run(); return {};
   }
+  // The manager's own sign-ins, as a person's (signinsOf), with whether notifications are on at each.
+  if (action === 'signins' && request.method === 'GET' && !extra) return {signins: await signinsOf(env, who, {account: me.id}, true)};
+  if (action === 'signins' && request.method === 'DELETE') {await signOut(env, who, {account: me.id}, extra); return {};}
   if (action === 'recovery' && request.method === 'GET') return {left: (JSON.parse((await env.DB.prepare('SELECT recovery FROM accounts WHERE id = ?').bind(me.id).first<{recovery: string}>())!.recovery) as string[]).length};
   return bad(404, 'Not found');
 }
@@ -1622,7 +1664,7 @@ async function dropNotify(env: Env, who: Who) {
   return {};
 }
 async function testNotify(env: Env, who: Who) {
-  const result = await notify(env, who.hub.id, 'test', 'A test from your hub. Its notifications come here.');
+  const result = await sendAddress(env, who.hub.id, 'test', 'A test from your hub. Its notifications come here.');
   if (result === 'off') bad(400, 'Paste the address first.');
   await env.DB.prepare("INSERT INTO rows_cache (hub, person, kind, at, items) VALUES (?1, ?2, ?3, ?4, json_object('sent', json_object('at', ?4, 'result', ?5))) ON CONFLICT (hub, person, kind) DO UPDATE SET items = json_set(CASE WHEN json_valid(rows_cache.items) THEN rows_cache.items ELSE '{}' END, '$.sent', json_object('at', ?4, 'result', ?5))")
     .bind(who.hub.id, HUB_OWNER, FAILOVER, now(), result).run();
@@ -1773,7 +1815,7 @@ async function removeHub(request: Request, env: Env, who: Who, body: Body) {
   const stays = await removePlayers(env, who.hub);
   if (stays.length && body.anyway !== true) bad(409, `${stays.map(one => `${one.count === 1 ? 'One setup' : `${one.count} setups`} on ${one.host}`).join(' and ')} could not be removed: the server did not confirm. Nothing else was deleted. Try again, or delete anyway and leave ${stays.reduce((all, one) => all + one.count, 0) === 1 ? 'it' : 'them'} there.`);
   const hub = who.hub.id;
-  await env.DB.batch([...['devices', 'plays', 'sittings', 'subtitles', 'starts', 'fetches', 'watchlist_taps', 'heard_fields', 'quick', 'secrets', 'rows_keys', 'trakt_outbox', 'rows_cache', 'drift', 'sync', 'favs', 'hearts', 'drops', 'sent', 'level', 'foryou', 'foryou_sync', 'pick_days', 'notices', 'person_passkeys', 'requests_people', 'server_minutes', 'server_trouble', 'server_people', 'stream_counts', 'shared_lists', 'kept', 'kept_people', 'server_history', 'answers', 'people', 'groups', 'ops', 'passkey_challenges'].map(table => env.DB.prepare(`DELETE FROM ${table} WHERE hub = ?`).bind(hub)), env.DB.prepare('DELETE FROM sessions WHERE hub = ? OR account = ?').bind(hub, who.account!.id),
+  await env.DB.batch([...['devices', 'plays', 'sittings', 'subtitles', 'starts', 'fetches', 'watchlist_taps', 'heard_fields', 'quick', 'secrets', 'rows_keys', 'trakt_outbox', 'rows_cache', 'drift', 'sync', 'favs', 'hearts', 'drops', 'sent', 'level', 'foryou', 'foryou_sync', 'pick_days', 'notices', 'person_passkeys', 'pushes', 'requests_people', 'server_minutes', 'server_trouble', 'server_people', 'stream_counts', 'shared_lists', 'kept', 'kept_people', 'server_history', 'answers', 'people', 'groups', 'ops', 'passkey_challenges'].map(table => env.DB.prepare(`DELETE FROM ${table} WHERE hub = ?`).bind(hub)), env.DB.prepare('DELETE FROM sessions WHERE hub = ? OR account = ?').bind(hub, who.account!.id),
     env.DB.prepare("DELETE FROM passkey_challenges WHERE hub = '' AND owner = ?").bind(who.account!.id),
     env.DB.prepare('DELETE FROM hubs WHERE id = ?').bind(hub), env.DB.prepare('DELETE FROM passkeys WHERE account = ?').bind(who.account!.id), env.DB.prepare('DELETE FROM accounts WHERE id = ?').bind(who.account!.id)]);
   // Player apps stop reaching it at once, not when this copy of the Worker next looks the hub up.
@@ -1833,7 +1875,7 @@ export async function api(request: Request, env: Env, url: URL, ctx?: ExecutionC
       if (body.token !== undefined && (!held!.person || held!.invite !== await sha(String(body.token)))) bad(403, 'That passkey belongs to someone else. Pick your own, or type your password.');
       // On their link with their manager signed in in this browser: held beside the manager's, as a password there is (signedIn).
       if (body.token !== undefined) return await signedIn(request, env, await hereOf(request, env, await whoIs(request, env)), held!.hub!, held!.person!);
-      return reply({who: held!.account ? '' : held!.person!}, 200, await startSession(env, held!.account ? {account: held!.account} : {hub: held!.hub!, person: held!.person!}));
+      return reply({who: held!.account ? '' : held!.person!}, 200, await startSession(env, request, held!.account ? {account: held!.account} : {hub: held!.hub!, person: held!.person!}));
     }
     // Back from Trakt's sign-in: straight on to the page, which finishes it (see Trakt in pages.tsx). The code is single-use and
     // worthless without the proof the page kept, and it travels in the fragment, which browsers never send anywhere.
@@ -1845,8 +1887,15 @@ export async function api(request: Request, env: Env, url: URL, ctx?: ExecutionC
     // Counted as the hub's whose rows they are, under AIOMetadata, which reads them (requests.ts): never as no hub's.
     if (first === 'rows' && method === 'GET') return await rows(env, path.slice(1), request.headers.get('x-test-ago'), hub => countAs(request, hub, 'AIOMetadata'), work => ctx?.waitUntil(work));
     // Starting a copy with no hub from a backup (backup.ts): behind the same setup code a new hub needs, and only into an empty copy.
-    if (first === 'restore' && method === 'POST') {const got = await restore(request, env, second ?? '', body); return reply(got.answer, 200, got.account ? await startSession(env, {account: got.account}) : {});}
+    if (first === 'restore' && method === 'POST') {const got = await restore(request, env, second ?? '', body); return reply(got.answer, 200, got.account ? await startSession(env, request, {account: got.account}) : {});}
     const who = await whoIs(request, env);
+    // The web app manifest (index.html): named after the hub whoever is signed in here belongs to, else the site's own name; added to a
+    // Home Screen or installed, it opens on its own. Nothing else is in it.
+    if (first === 'manifest' && method === 'GET') {
+      const name = (who ? (JSON.parse(who.hub.data) as HubData).serverName?.trim() : '') || 'AIOHub';
+      return new Response(JSON.stringify({id: '/', name, short_name: name.slice(0, 12), start_url: '/', scope: '/', display: 'standalone', background_color: '#0d0e12', theme_color: '#0d0e12',
+        icons: [{src: '/apple-touch-icon.png', sizes: '180x180', type: 'image/png'}, {src: '/favicon.svg', sizes: 'any', type: 'image/svg+xml'}]}), {headers: {'content-type': 'application/manifest+json', 'cache-control': 'private, max-age=3600'}});
+    }
     // A request counted for the busy-day warning (requests.ts) is the signed-in hub's; its app stays this site.
     if (who) countAs(request, who.hub.id);
     if (first === 'join' && method === 'POST') return await join(request, env, body, who);
@@ -1985,6 +2034,16 @@ export async function api(request: Request, env: Env, url: URL, ctx?: ExecutionC
       return reply({now: time, ...(to < time ? {to} : {}), ...before, sittings, downloads, ...(unreported.length ? {unreported} : {}), watchlist, signins, ...(to < time || scoped ? {} : {last: played, down})});
     }
     if (first === 'state' && method === 'GET') return reply(await state(env, who) ?? bad(401, 'Sign in first'));
+    // Notifications on this device (push.ts): the site's public key; this sign-in's subscription kept or dropped; a test sent to it alone.
+    // Each sign-in's own, the manager's or a person's (one held beside the manager's too).
+    if (first === 'push') {
+      const whose = who.person ?? HUB_OWNER;
+      if (second === 'key' && method === 'GET') return reply({key: await publicKey(env, url.origin)});
+      if (!second && method === 'PUT') {const device = await cleanDevice(body); if (typeof device === 'string') bad(400, device); else await keepPush(env, who.hub.id, whose, who.session, device); return reply({});}
+      if (!second && method === 'DELETE') {await dropPush(env, who.session).run(); return reply({});}
+      if (second === 'test' && method === 'POST') {const [result = 'off'] = await pushTo(env, who.hub.id, whose, {title: 'A test', body: 'Notifications from your hub show up here.', open: who.person ? '#/me' : '#/hub/status', ttl: 300, urgency: 'high'}, who.session); return reply({result});}
+      bad(404, 'Not found');
+    }
     if (first === 'people' && second && third) {
       const done = await personAction(request, env, who, second, third, fourth, body, url.origin);
       // (Switching where progress is kept changes what their setup passes on: the same.)

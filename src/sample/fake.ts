@@ -110,6 +110,9 @@ function address(body: Any) {
   try {const url = new URL(typed); if (url.protocol !== 'https:') throw new Error(); return {address: url.href, host: url.hostname};} catch {return bad(400, 'That must be an https address.');}
 }
 
+/* Sign-ins to the site, made up: this browser (`here`, when it is theirs) and a phone used two days before the recording. */
+const signedIn = (here: boolean, push: boolean) => [...(here ? [{id: 'sample0000000001', label: 'This browser', started: then() - 3 * 86400, used: then(), here: true, ...(push ? {push: !!now().hub.push?.here} : {})}] : []),
+  {id: 'sample0000000002', label: 'Safari on iPhone', app: true, started: then() - 9 * 86400, used: then() - 2 * 86400, ...(push ? {push: false} : {})}];
 /* One request, answered from the hub kept here. `as`: the person whose view asked (someone signed in on their link), or ''. */
 function reply(method: string, path: string, body: Any, as: string): Any {
   const s = now(), hub = s.hub, [route, query = ''] = path.split('?'), parts = route.slice(5).split('/').map(decodeURIComponent), [first, second, third, fourth] = parts, at = `${method} ${[first, third && ':id', third, fourth].filter(Boolean).join('/')}`;
@@ -146,6 +149,8 @@ function reply(method: string, path: string, body: Any, as: string): Any {
   if (first === 'lists') return found(String(body.link ?? ''));
   if (first === 'people' && third) {
     const who = person(), key = `${method} /api/people/${second}/${[third, fourth].filter(Boolean).join('/')}`, kept = s.answers[second]?.[key] ?? s.answers.owner[key];
+    // Where they are signed in to the site: this browser, and a phone (worker/api.ts, signinsOf). Signing one out is taken.
+    if (third === 'signins') return method === 'GET' ? {signins: signedIn(as === who.id, false)} : {};
     switch (at) {
       case 'GET people/:id/signin': return signin(who.id, who.name);
       case 'GET people/:id/because': return kept ?? {because: {}};
@@ -260,6 +265,15 @@ function reply(method: string, path: string, body: Any, as: string): Any {
     case 'POST account/passkeys/options': return {challenge: 'sample', proof: 'sample', user: 'sample', name: hub.me.name, exclude: []};
     // A passkey needs a real device to make one: the preview lists one as if this device had (src/live.ts, addPasskey).
     case 'POST account/passkeys': hub.me.passkeys.push({id: `sample${s.n++}`, name: String(body.name ?? 'This device'), added: new Date(then() * 1000).toISOString().slice(0, 10)}); return {};
+  }
+  // The manager's sign-ins, as a person's (above), with whether notifications are on at each; and this browser's notifications, turned on
+  // and off with nothing asked of it (src/push.tsx), a test said to have gone.
+  if (first === 'account' && second === 'signins') return method === 'GET' ? {signins: signedIn(true, true)} : {};
+  if (first === 'push') {
+    if (method === 'GET') return {key: 'sample'};
+    if (method === 'PUT') {hub.push = {devices: 1, here: true}; return {};}
+    if (method === 'DELETE') {delete hub.push; return {};}
+    return {result: hub.push?.here ? 'ok' : 'off'};
   }
   if (first === 'account' && second === 'passkeys' && third && method === 'DELETE') {hub.me.passkeys = hub.me.passkeys.filter((key: Any) => key.id !== third); return {};}
   if (first === 'services' && second) {hub.services = method === 'PUT' ? [...new Set([...hub.services, second])] : hub.services.filter((item: string) => item !== second); return bump();}

@@ -210,6 +210,11 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](conf
   change anything for itself. A person or a group can be copied with Make a copy. A hub has no set number of people.
 - **Signing in.** Phones and laptops: the hub address, their name and an app password, on their Devices page. TVs: Quick Connect,
   a six-digit code they approve on the site. The site: their password, or a passkey (fingerprint, face, screen lock).
+- **Signed in on.** Under You for a person, on their Settings for their manager, and on the manager's own account: every sign-in to the
+  site still on, as its browser and device ("Safari on iPhone · Home Screen app", "Chrome on Mac"), when it was last used ("Last used
+  today", "3 days ago") and, on the manager's own, whether notifications are on there. Sign out on one ends it (and its notifications),
+  after asking; Sign out everywhere else (for a person's manager, Sign them out everywhere) ends the rest. This device says so and is
+  signed out with the page's own button. A sign-in lasts 30 days (learned:D-PE-2).
 - **Their page is theirs.** A person's page always asks for their own password or passkey, the manager's browser included. Once
   they have joined, only they connect or disconnect their accounts and turn their syncs on.
 - **Forgotten password.** The manager can reset a person's password (and passkeys) from their Settings. Reset makes a new invite
@@ -358,11 +363,20 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](conf
   seconds) is asked of the person's setup kept ready on the next listed server, with the same ids, and its answer shown as the hub's:
   a Home, a title, its versions, play. The hub's kept copies stand in first. Reports, ticks and other changes stay with the server in
   use. The hub signs in there the first time it is needed and keeps that sign-in. The server in use is still counted as failing.
-- **Notifications.** A card of its own under Hub, Status, below the Servers lists, off until set up. With ntfy, step by step: install it, subscribe to a topic the
+- **Notifications.** A card of its own under Hub, Status, below the Servers lists, off until set up. On top, this device: **Turn on
+  notifications** asks the browser, and from then on the hub's lines show up as the device's own notifications (Web Push,
+  learned:D-NT-1), with nothing to install. Once on: a switch to turn them off here, and Send a test, to this device alone; "Also on 2
+  other devices" when there are more, listed on the account page. On an iPhone or iPad in Safari the card says "To get notifications on
+  this iPhone: tap Share, then Add to Home Screen, then open the hub from there.", as Apple allows them only there. Blocked by the
+  browser, it says where to allow them again (on an iPhone: Settings, Notifications, the hub). A tap on one opens Hub, Status. A device
+  signed out, or whose sign-in ran its 30 days, stops getting them; signing in there again takes them up again by itself.
+  Below, **Also send them to ntfy, Discord, Slack or another address**, folded away: an extra place the same lines go. With ntfy, step
+  by step: install it, subscribe to a topic the
   page makes (long and random, with a link and one for the app), press Send me a code, and type back the six digits that arrive.
   Any other address (a Discord or Slack webhook, or anything that takes a line of text) the same way: paste, Send a code, type it
-  back. Nothing is kept, and nothing but the code is sent, until then; wrong codes are limited like passwords. Send a test, Change
-  and Turn off once it is on. One line when the hub acted by itself or needs the manager, the same one at most once in six hours:
+  back. Nothing is kept, and nothing but the code is sent, until then; wrong codes are limited like passwords. "Also sent to ntfy.sh",
+  with Send a test, Change and Turn off, once it is on. Members get no notifications yet: their switch (under You) and the offer after
+  joining are built and show once the hub has something to tell them (watching together is to be the first). One line when the hub acted by itself or needs the manager, the same one at most once in six hours:
   servers named and people counted. And one line for each new line under Needs a look, naming the person ("Ada: Reached today's
   limit."), or the hub's own ("The hub reached today's budget. Plays wait until midnight UTC."), sent once: not again while it stays, nor within a day of going.
   Besides the lines above: a person's app that stopped reporting plays ("Banks: Strand on Mac hasn't reported plays since 17 Nov.
@@ -371,8 +385,8 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](conf
   hub keeps trying weekly; your keys may still be there."); "No backup downloaded in 30 days."; and a busy day, past 60% of the
   site's allowance, once a day (the bar on People says it on the page, so it is not a Needs a look line); and the hub's database past 70%
   of the rows it may read today on the Free plan ("The hub's database has used 72% of what it may read today. If it runs out, apps and
-  this site stop until midnight UTC."), on top of Needs a look and told once a day. The hub looks every quarter hour at most, and only with an
-  address; its first look notes what is there already. Background work has a line, Telling you what needs a look. Never what anyone
+  this site stop until midnight UTC."), on top of Needs a look and told once a day. The hub looks every quarter hour at most, and only while
+  notifications are on (a device, or an address); its first look notes what is there already. Background work has a line, Telling you what needs a look. Never what anyone
   watches. An address kept before codes were asked for keeps working.
 - **AIOStreams can't hold up Home.** A sync sends Home changes to AIOMetadata whether or not AIOStreams answers.
 - **One server for the apps.** The server the apps see stays the same through a move, and an app that checks the server is

@@ -21,7 +21,7 @@ export const PLACES: Record<string, string> = {
   sent: 'locked: what was synced', hearts: 'locked: what was saved for them', drops: 'locked: what was dropped for them', shared_lists: 'locked: what they share',
   foryou: 'locked: titles never to pick; the picks are made again', pick_days: 'no: the log of each day’s picks, kept again from the next pick', rows_cache: 'only the server id apps know; the rest worked out again',
   accounts: 'no: the manager’s password is typed anew', devices: 'no: apps sign in again', passkeys: 'no: added again', person_passkeys: 'no: added again', passkey_challenges: 'no: of the moment',
-  sessions: 'no: of the moment', quick: 'no: of the moment', attempts: 'no: of the moment', ops: 'no: of the moment', trakt_outbox: 'no: of the moment (Trakt is connected again)',
+  sessions: 'no: of the moment', pushes: 'no: each device turns notifications on again', quick: 'no: of the moment', attempts: 'no: of the moment', ops: 'no: of the moment', trakt_outbox: 'no: of the moment (Trakt is connected again)',
   foryou_sync: 'no: of the moment', rows_keys: 'no: made again', starts: 'no: worked out again', drift: 'no: worked out again', sync: 'no: Trakt is connected again',
   favs: 'no: Trakt is connected again', level: 'no: worked out again', runs: 'no: counts', heard_fields: 'no: counts', notices: 'no: the refresh address is set again',
   requests: 'no: counts', requests_plan: 'no: counts', requests_people: 'no: counts', film_skips: 'no: kept answers', subtitles: 'no: counts', server_minutes: 'no: counts', server_people: 'no: counts',
