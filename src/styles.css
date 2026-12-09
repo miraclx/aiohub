@@ -653,7 +653,6 @@ a.primary.button { display: inline-flex; align-items: center; min-height: 34px; 
 .notify-card, .notice-card { padding: 14px 16px; margin-bottom: 14px; }
 .notify-on { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; }
 .refresh-card .row-actions { margin-top: 10px; }
-.refresh-card .refresh-page { margin: 4px 0 0; overflow-wrap: anywhere; }
 .refresh-card .server-field { margin-top: 14px; padding-top: 14px; border-top: 1px dashed var(--line); }
 .notify-on + .notify-setup { margin-top: 14px; padding-top: 14px; border-top: 1px dashed var(--line); }
 .notify-card .status-line, .notice-card > .status-line { display: flex; align-items: baseline; gap: 8px; margin: 0; overflow-wrap: anywhere; }
