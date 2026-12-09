@@ -1422,13 +1422,15 @@ async function rightFirst(env: Env, seat: Seat, item: string, text: string, name
   if (one) return JSON.stringify({...answer, MediaSources: [one]});
   if (sources.length < 2) return pair ? JSON.stringify({...answer, MediaSources: shown}) : text;
   const late = new Promise<undefined>(done => setTimeout(() => done(undefined), LATE_FACTS));
-  const known = (facts ? await Promise.race([facts, late]) : undefined) ?? itemFacts(answer);
+  // (A look-up that fails, as one another request began can when that request is cut off, is a look-up with nothing: it never
+  // fails the answer. learned:L-CF-03)
+  const known = (facts ? await Promise.race([facts.catch(() => null), late]) : undefined) ?? itemFacts(answer);
   // Not arranged (no facts in time: their server failing them, step 5, or slow): in the server's order, but each by the id an exchange kept
   // for the title says, as a play of one is turned back by it (front, pairOf); else a play by its own id would be another version's.
   if (!known) {const held = pair ?? await pairOf(env, seat, item); return held ? JSON.stringify({...answer, MediaSources: sources.map(source => typeof source.Id === 'string' ? {...source, Id: exchanged(held, source.Id)} : source)}) : text;}
   if (!facts && answer.Type === 'Movie') {if (kept.size > 500) kept.clear(); kept.set(`${seat.hub}/${seat.person}/f:${item.toLowerCase()}`, {at: Date.now(), got: Promise.resolve(known)});}
   const reader = seat.audio.length ? {audio: seat.audio, subtitles: seat.subs, marks: Object.values(MARKS)} : undefined;
-  const got = arranged(sources, known, item, kin ? await Promise.race([kin, late]) : null, reader);
+  const got = arranged(sources, known, item, kin ? await Promise.race([kin.catch(() => null), late]) : null, reader);
   await keepPair(env, seat, item, got.pair);
   return got.sources === sources ? text : JSON.stringify({...answer, MediaSources: got.sources});
 }
