@@ -278,9 +278,11 @@ test('the manager builds a hub', async () => {
 test('sign-in details load one person at a time and never ride in the page', async () => {
   const state = (await owner('GET', '/api/state')).body;
   assert.equal(state.hub.defaults.quality, 'best');
-  assert.ok(!JSON.stringify(state).includes('password":"' + 'x') && state.hub.people.every(person => person.password === '' && person.pin === null));
+  assert.ok(!JSON.stringify(state).includes('password":"' + 'x') && state.hub.people.every(person => person.password === '' && !('pin' in person)));
   const details = (await owner('GET', '/api/people/ada/signin')).body;
-  assert.match(details.password, /^[a-z]+-[a-z]+-[a-z]+-\d\d$/); assert.match(details.pin, /^\d{6}$/); assert.match(details.link, /#\/join\/i[\w-]{20,}$/);
+  // A username, the app password and the invite link: nothing else (the PIN once made for each person was never asked for, and is gone).
+  assert.deepEqual(Object.keys(details).sort(), ['link', 'password', 'username']);
+  assert.match(details.password, /^[a-z]+-[a-z]+-[a-z]+-\d\d$/); assert.match(details.link, /#\/join\/i[\w-]{20,}$/);
   link = details.link.split('/join/')[1]; password = details.password;
   assert.ok(!JSON.stringify(state).includes(link) && !JSON.stringify(state).includes(password));
 });

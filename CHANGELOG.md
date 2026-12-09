@@ -29,6 +29,8 @@ Newest first. Dates are the commit dates on `main`.
   Trakt only when that sitting finished it as the site counts it; before, a stop past the listed end always told Trakt 100%.
 - The sign-up page's check (`/api/open`) asks for the setup code only while sign-up is open; a full site no longer says it needs one.
 - An unused API action that set a person's app PIN is gone (nothing in the site called it).
+- The app PIN itself is gone (owner, 9 Dec): made for every person, returned with their sign-in details, never asked for at sign-in.
+  New sign-ins hold none; one kept before is left in place, never read or sent, and dropped when that sign-in is next written.
 - Activity's Show is one pick of groups and people (owner; learned:D-AC-2). Open, it has a search ("Search people and groups…"),
   then the groups with how many are in each, then the people, each with a tick box. Picked, each shows as a chip ("Family ×",
   "Eniola ×") with + Add and Clear; on a phone the control says "2 picked" and the chips wrap under it. Lines show for everyone in
