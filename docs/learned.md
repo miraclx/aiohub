@@ -427,10 +427,12 @@ limits) and a number. Confidence: measured
   running copy keeps.) A long answer's size is seen to before anything is done to keep a copy of it, and its addresses and ids are
   rewritten in one pass: on the work of one request with an unpaged list of 1,500 episodes (measured offline on the Worker's own
   functions, before and after), 3.7 MB plain from 21 ms and a 44 MB peak to 7 ms and 7 MB, 13 MB with versions from 99 ms and 145 MB
-  to 23 ms and 25 MB, the answer byte for byte the same.
+  to 23 ms and 25 MB, the answer byte for byte the same. And what the app is told when the hub itself fails a request no longer
+  blames the server behind it ("The server behind this hub did not answer", which all 16 of these said): "Something went wrong here.
+  Try again in a moment."
 - Code: `worker/front.ts` (rightFirst, lookUp, fetched), `worker/util.ts` (borrowed, vaultKey), `worker/kept.ts` (ownViews,
   sharedViews, together, movedNow), `worker/search.ts` (wordsKept, warm, keyOf, searchFor), `worker/trakt.ts` (read, deliver),
-  `worker/servers.ts` (mark), `worker/rows.ts` (openedBy)
+  `worker/servers.ts` (mark), `worker/rows.ts` (openedBy), `worker/index.ts`
 
 ### L-CO-01 What an hour of watching costs in requests
 - Tags: cost, players
