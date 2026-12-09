@@ -333,7 +333,8 @@ by itself.
 ## What it costs
 
 - **All well:** one call a run per hub with a Home list (the Home server in use's own check), two queries, nothing written; one query in
-  each run between the fifth minutes. Once an hour, a call per listed server (six at most) for one hub.
+  each run between the fifth minutes. Once an hour, a call per distinct listed server for the whole site however many hubs list it
+  (six a run at most; see Hourly checks).
 - **Trouble:** a row per person and failing minute (built); a call a minute for the server in use's check (and one for Streams'), a query
   and a write; the next servers' checks, three calls at most, side by side. All the checks of a run within twelve calls.
 - **A move by itself:** the switch (two statements, and the five queries that note changes to pick for), then the sync at once with
