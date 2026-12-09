@@ -689,8 +689,9 @@ limits, NT notifications, ST the manager's Status page) and a number. Confidence
   convention of release groups, not measured across releases.
 - Led to: a track's name decides what it holds, then its flag: full, dialogue or SDH in its name is every line; signs, songs, forced or
   foreign parts only the forced ones; neither, the flag. Always picks the full lines; the default mode on a dub picks the signs and songs.
-  What was chosen for a play is kept on its sitting and shown in Activity's details.
-- Code: `worker/front.ts` (forcedOnly, subtitlePick, trackSaid, sized), `src/activity.tsx` (DeviceLine)
+  What was chosen for a play is kept on its sitting (with why: "English · Full (Always)"), for finding a fault. It was shown in
+  Activity's details from 8 Dec; on 9 Dec the owner had it taken out ("debug data"): kept and served, not shown.
+- Code: `worker/front.ts` (forcedOnly, subtitlePick, trackSaid, sized)
 - Re-check: when a pick is reported wrong; the players' own "remember for this series" covers a person's choice meanwhile.
 
 ### L-PL-03 Nuvio's "+" is its own library
@@ -851,15 +852,23 @@ limits, NT notifications, ST the manager's Status page) and a number. Confidence
 - Code: `worker/api.ts` (activity, Whose, within, whoseOf, sittingsOf), `src/activity.tsx` (ShowPick, pickedOf, tidy, asked)
 
 ### D-AC-3 A feed says each device in short, with one ⋯ for the rest
-- Decided: 7 Dec, by the owner (option B of the details control; short names, then "just trim", then a tooltip).
+- Decided: 7 Dec, by the owner (option B of the details control; short names, then "just trim", then a tooltip). Changed 9 Dec, by
+  the owner: hovering no longer unfolds the line in place; it shows a card that moves nothing, and pressing unfolds the details on
+  their own line.
 - Reason: the device line showed two unexplained dots ("Nuvio · Web • •"), and device names like "Ada's MacBook Pro" repeat
-  whose they are on a line already under that person's name and push the line long.
+  whose they are on a line already under that person's name and push the line long. On 9 Dec, a long details line (place, network,
+  version and size, and a subtitle note) unfolded in place on hover ran onto a second line, the ⋯ alone at its end, and the row grew
+  and jumped under the pointer ("broke the page").
 - Rule: every feed (plays, unreported plays, downloads, Watching now; everyone's, a group's, a person's and a title's) says
   "<app> · <device>", the device without its owner's possessive (the person's name or first name, with 's, ', s or nothing,
   any case), then at most 18 characters with an ellipsis. Shortened, the full name is a tooltip on a pointer's hover or from
   the keyboard, and what a screen reader says; nothing more on a phone. Then one quiet ⋯ (a button, "Show details",
-  aria-expanded) only when the place or the version is known; pressed, or the line hovered, or the ⋯ reached from the keyboard,
-  the line unfolds in place with them, place first ("Nuvio · Web · Lagos · 1080p · 2.1 GB"). The Devices list keeps full names.
+  aria-expanded) only when the place or the version is known, place first ("Lagos · 1080p · 2.1 GB"). The device
+  line is always one line (cut with an ellipsis where the column is narrow), the ⋯ at its end. Hovered (its words or the ⋯, where
+  there is a pointer) or the ⋯ reached from the keyboard, the details show in a small card under the line, over what follows,
+  within the text column (wrapping inside it, 360 px at most): nothing moves. Pressed (or tapped, where there is no hover), they
+  unfold on their own line(s) under the device line, wrapping within the text column (never under the time, never moving the bar
+  sideways), so the row grows downward; no card then. Pressed again, they fold. The Devices list keeps full names.
 - Code: `src/activity.tsx` (shortDevice, DeviceName, DeviceLine), `src/styles.css`
 
 ## Picks

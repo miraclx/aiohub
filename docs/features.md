@@ -156,7 +156,7 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](conf
   each version of a title starts with the subtitle it calls for. Some apps keep a choice of their own (Players, Subtitles on or off).
   A track's name says what it holds before its flag does: "Full", "Dialogue" or "SDH" is every line, "Signs", "Songs", "Forced" or
   "Foreign parts" only the forced ones, so Always picks the full lines of an anime release that flags them forced. What was chosen for
-  each play shows in Activity's details ("Subtitles: English · Full (Always)", or "none in your language").
+  each play is kept with it, for finding a fault, and not shown.
 - **Skip credits on films.** When their AIOMetadata has no markers for a film, the hub asks IntroDB for its end credits. The
   server's own markers always win, and shows are left to it.
 - **Playback settings**, under Playback: Quality (Data saver, Balanced, Best), Largest file, Audio languages, Instant streams
@@ -451,7 +451,8 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](conf
 - **Activity**, for the whole hub or a group: who is watching what right now, and what was watched before. A name or picture
   opens that person's own Activity. Each device is said in short ("Strand · MacBook Pro", without
   its owner's name, at most 18 characters; the full name on hover). Where it was and which version played ("Lagos · 1080p ·
-  12.4 GB") sit behind one quiet ⋯ at the end of the line, unfolding it in place when pressed or hovered.
+  12.4 GB") sit behind one quiet ⋯ at the end of the line, which stays one line: hovered, they show in a small card over the page,
+  moving nothing; pressed (or tapped), they unfold on their own line under it, and pressed again they fold.
 - **Today**, under Hub, Status: "What the hub has used today, and the most it may use." On top, "About 4,200 of 30,000 used today"
   (without a budget, "About 4,200 today") with its bar and "Starts again at 1:00 AM."; then by person, each against their own limit (Add 10% today
   beside anyone near it or past it), then by app; at the foot, the daily budget and the daily limit each person starts with. Until

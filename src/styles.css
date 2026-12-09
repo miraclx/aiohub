@@ -533,15 +533,29 @@ button.from.own:hover { text-decoration: underline; }
 .title { font-weight: 650; text-align: left; }
 .title:hover { text-decoration: underline; }
 .on-device { opacity: .75; font-size: 13px !important; }
-/* The device line (activity.tsx, DeviceLine): the device in short, then a quiet ⋯ that unfolds the line in place with where it was and
-   the version: pressed, the line hovered where there is a pointer, or its ⋯ reached from the keyboard. (A ⋯ just pressed keeps focus,
-   so plain focus would hold a line open after it was closed.) The ⋯ keeps the line's height. */
-.on-device .device-more { display: none; }
-.on-device.folds.open .device-more { display: inline; }
-@media (hover: hover) { .on-device.folds:hover .device-more { display: inline; } }
-.on-device.folds:has(.details:focus-visible) .device-more { display: inline; }
+/* With details: the line and the unfolded details as quiet, but not the card, which is opaque over what follows. */
+.on-device.folds { opacity: 1; }
+.on-device.folds > .device-line, .on-device.folds > .device-more { opacity: .75; }
+/* The device line (activity.tsx, DeviceLine; learned:D-AC-3): one line, the device's words cut with an ellipsis and the ⋯ kept at
+   its end. Hovered where there is a pointer, or its ⋯ reached from the keyboard, the details show in a card under the line, over
+   what follows, within the text column, so nothing moves. Pressed (or tapped), they unfold on their own line under it, wrapping
+   within the text column, and the row grows downward; the card is not shown then. (A ⋯ just pressed keeps focus, but not
+   :focus-visible, so a press from a pointer leaves no card behind.) The line and the card's place are set by the whole line, so
+   the full name's tooltip above it and the card under it are not cut by the ellipsis. */
+.on-device { position: relative; min-width: 0; }
+/* (Inline boxes, not flex: a flex line's parts read as lines of their own when its text is copied or read out.) The ⋯ is 28px wide with
+   its margin. The card is for the words and the ⋯, not the empty rest of the line. */
+.device-line { display: block; white-space: nowrap; }
+.device-text { display: inline-block; max-width: calc(100% - 28px); overflow: hidden; text-overflow: ellipsis; vertical-align: top; padding: 4px; margin: -4px; }
+.on-device:not(.folds) .device-text { max-width: 100%; }
+.device-more, .device-peek { display: none; overflow-wrap: anywhere; }
+.on-device.open .device-more { display: block; margin-top: 2px; }
+.device-peek { position: absolute; top: calc(100% + 4px); left: 0; z-index: 3; width: max-content; max-width: min(100%, 360px); box-sizing: border-box;
+  padding: 6px 9px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--muted); font-size: 13px; line-height: 1.35;
+  box-shadow: 0 6px 18px rgb(0 0 0 / .18); pointer-events: none; }
+@media (hover: hover) { .on-device.folds:not(.open):has(.device-text:hover, .details:hover) .device-peek { display: block; } }
+.on-device.folds:not(.open):has(.details:focus-visible) .device-peek { display: block; }
 /* A shortened name's full name (DeviceName): the bar's tooltip, on a pointer's hover or from the keyboard; said whole to a screen reader. */
-.device-name { position: relative; }
 @media (hover: hover) { .device-name:hover::after { content: attr(data-full); } }
 .device-name:focus-visible::after { content: attr(data-full); }
 .device-name:hover::after, .device-name:focus-visible::after { position: absolute; bottom: calc(100% + 4px); left: 0; white-space: nowrap; background: var(--text); color: var(--bg); font-size: 12px; line-height: 1; padding: 5px 8px; border-radius: 6px; pointer-events: none; z-index: 2; }
