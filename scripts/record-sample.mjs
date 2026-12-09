@@ -229,6 +229,8 @@ async function build() {
   // Everyone but Chi opens their link and chooses a password.
   const site = {};
   for (const id of JOINED) {site[id] = client(); await ok(site[id], 'POST', '/api/join', {token: (await ok(owner, 'GET', `/api/people/${id}/signin`)).link.split('/join/')[1], password: `sample ${id} password`});}
+  // Watch together is each person's to turn on: Ada, Ben and Eve did; Dev hasn't.
+  for (const id of ['ada', 'ben', 'eve']) await ok(site[id], 'PUT', '/api/together/open', {on: true});
   // Ada connects Trakt and turns sync and Watchlist on; Dev connects MDBList alone and turns its sync on; Ben and Eve connect nothing.
   await ok(site.ada, 'POST', '/api/people/ada/scrobble/link', {access: 'sample-access-0', refresh: 'sample-refresh-0', lasts: 7 * 86400, created: Math.floor(Date.now() / 1000), username: 'ada_watches', slug: 'ada-watches', redirect: `${BASE}/api/trakt/callback`});
   await ok(site.ada, 'POST', '/api/people/ada/matching', {on: true, earlier: false});

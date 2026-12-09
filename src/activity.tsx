@@ -212,17 +212,35 @@ function DeviceName({on, short}: {on: string; short: string}) {
    the keyboard, the details show in a small card under it, over the page, so nothing moves; the ⋯ pressed (or tapped), they unfold on
    their own line under it, and pressed again they fold (learned:D-AC-3). None known, no ⋯. `after`: anything said after the device
    either way ("watching on 2 devices"). */
-/* Watched together (learned:D-WT-1): `beside`, said right after the device on one person's own line ("with Miraculous"); `company`, first
-   in the details on everyone's ("With Eniola · Banks"); `notMe`, last in the details unfolded (never in the card: it is not pressed there),
-   on a play counted for whoever is looking. */
-function DeviceLine({on, owner, where, version, after, beside, company, notMe}: {on: string; owner?: string; where?: string; version?: string; after?: string; beside?: string; company?: ReactNode; notMe?: () => void}) {
+/* Watched together (learned:D-WT-1): `beside`, said right after the device on one person's own line ("with Miraculous", each name a link
+   to their Activity where the reader can open it); `notMe`, last in the details unfolded (never in the card: it is not pressed there), on a
+   play counted for whoever is looking. The details are the place and the version only (owner, 10 Dec): who else was in it is said on the
+   line itself. */
+function DeviceLine({on, owner, where, version, after, beside, notMe}: {on: string; owner?: string; where?: string; version?: string; after?: string; beside?: ReactNode; notMe?: () => void}) {
   const [open, setOpen] = useState(false), id = useId(), short = shortDevice(on, owner), more = [where, version].filter(Boolean).join(' · ');
-  const text = <span className="device-text"><DeviceName on={on} short={short}/>{beside ? ` · with ${beside}` : ''}{after}</span>;
-  if (!more && !company && !notMe) return <small className="on-device"><span className="device-line">{text}</span></small>;
-  const said = <>{company}{company && more ? ' · ' : ''}{more}</>;
+  const text = <span className="device-text"><DeviceName on={on} short={short}/>{beside ? <> · with {beside}</> : ''}{after}</span>;
+  if (!more && !notMe) return <small className="on-device"><span className="device-line">{text}</span></small>;
   return <small className={`on-device folds${open ? ' open' : ''}`}><span className="device-line">{text}
     <button type="button" className="details" aria-label="Show details" aria-expanded={open} aria-controls={id} onClick={() => setOpen(!open)}>⋯</button></span>
-    {(company || more) && <span className="device-peek" aria-hidden="true">{said}</span>}<span className="device-more" id={id}>{said}{notMe && <>{company || more ? ' · ' : ''}<button type="button" className="not-me" onClick={notMe}>Not me</button></>}</span></small>;
+    {more && <span className="device-peek" aria-hidden="true">{more}</span>}<span className="device-more" id={id}>{more}{notMe && <>{more ? ' · ' : ''}<button type="button" className="not-me" onClick={notMe}>Not me</button></>}</span></small>;
+}
+/* Who watched a shared play, on everyone's and a group's feed (learned:D-WT-1, owner 10 Dec): "Miraculous +1" is one button. Hovered, every
+   name in the site's tooltip; pressed, a small menu of everyone in it, the starter first, each a link to their Activity. It stays open until
+   a press elsewhere, Escape (back to the button) or the keyboard leaving it; opened, the first name has focus. */
+function WhoMenu({ids, name}: {ids: string[]; name: (id: string) => string}) {
+  const [open, setOpen] = useState(false), id = useId(), box = useRef<HTMLSpanElement>(null), button = useRef<HTMLButtonElement>(null), all = listed(ids.map(name));
+  useEffect(() => {
+    if (!open) return;
+    box.current?.querySelector('a')?.focus();
+    const away = (event: PointerEvent) => {if (!box.current?.contains(event.target as Node)) setOpen(false);};
+    const key = (event: KeyboardEvent) => {if (event.key === 'Escape') {setOpen(false); button.current?.focus();}};
+    addEventListener('pointerdown', away); addEventListener('keydown', key);
+    return () => {removeEventListener('pointerdown', away); removeEventListener('keydown', key);};
+  }, [open]);
+  return <span className="who-many" ref={box} onBlur={event => {if (open && !box.current?.contains(event.relatedTarget as Node | null) && event.relatedTarget) setOpen(false);}}>
+    <button type="button" ref={button} className="whose-many" data-full={all} aria-label={`Watched together: ${all}`} aria-expanded={open} aria-controls={id} onClick={() => setOpen(!open)}>{name(ids[0])} +{ids.length - 1}</button>
+    {open && <span className="who-menu" id={id} role="group" aria-label="Watched together">{ids.map(one => <Whose key={one} id={one} name={name(one)}/>)}</span>}
+  </span>;
 }
 /* Names in a list: "Ada", "Ada and Ben", "Ada, Ben and Cy". */
 const listed = (names: string[]) => names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : names[0] ?? '';
@@ -311,11 +329,11 @@ function tidy(picked: Pick[], hub: Hub): Pick[] {
 }
 /* "Ada", "Ada and Ben", "Ada, Ben and Cy". */
 const andOf = (names: string[]) => names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : names[0] ?? '';
-/* The Show control. Closed: Everyone, or a chip for each pick (pressed, it goes), then + Add and Clear; on a phone it says how many are
-   picked and the chips wrap under it. Open: a search, then the groups (how many are in each) and the people, each with a tick box. While
-   a group is picked, its people show ticked and greyed, "in" it, and cannot be ticked on their own: to see only some of a group, unpick
-   it and pick them. With one group there is nothing to pick it for (it is Everyone): only people are listed. */
-function ShowPick({hub, picked, onChange}: {hub: Hub; picked: Pick[]; onChange: (picked: Pick[]) => void}) {
+/* A pick of people (and, for Activity's Show, groups), closed as one control (learned:D-AC-2): `none` with nothing picked, or a chip for each
+   pick (pressed, it goes), then + Add and Clear; on a phone it says how many are picked and the chips wrap under it. Open: a search, then
+   what `children` lists for it, each with a tick box (null: nothing matches). Escape or a press elsewhere closes it. Activity's Show and
+   watching together's pick (src/together.tsx) are this one control. */
+export function Picker({label, none, search, chips, onClear, children}: {label: string; none: string; search: string; chips: {key: string; name: string; remove: () => void}[]; onClear: () => void; children: (match: (name: string) => boolean) => ReactNode}) {
   const [open, setOpen] = useState(false), [find, setFind] = useState(''), box = useRef<HTMLDivElement>(null), opener = useRef<HTMLButtonElement | null>(null);
   useEffect(() => {
     if (!open) return;
@@ -324,32 +342,51 @@ function ShowPick({hub, picked, onChange}: {hub: Hub; picked: Pick[]; onChange: 
     addEventListener('pointerdown', away); addEventListener('keydown', key);
     return () => {removeEventListener('pointerdown', away); removeEventListener('keydown', key);};
   }, [open]);
+  const opens = (event: {currentTarget: HTMLButtonElement}) => {opener.current = event.currentTarget; if (open) setOpen(false); else {setFind(''); setOpen(true);}};
+  const listed = open ? children(name => name.toLowerCase().includes(find.trim().toLowerCase())) : null;
+  return <div className={`show-pick${chips.length ? ' some' : ''}`} ref={box}>
+    <button type="button" className="show-open" aria-expanded={open} aria-label={`${label}: ${chips.length ? andOf(chips.map(chip => chip.name)) : none}`} onClick={opens}>{chips.length ? `${chips.length} picked` : none}</button>
+    {!!chips.length && <div className="show-chips">
+      {chips.map(chip => <button key={chip.key} type="button" className="show-chip" aria-label={`Remove ${chip.name}`} onClick={chip.remove}>{chip.name}<span aria-hidden="true">×</span></button>)}
+      <button type="button" className="show-add" aria-expanded={open} onClick={opens}>+ Add</button>
+      <button type="button" className="show-clear" onClick={onClear}>Clear</button>
+    </div>}
+    {open && <div className="show-panel" role="dialog" aria-label={label}>
+      <input type="search" autoFocus placeholder={`${search}…`} aria-label={search} value={find} onChange={event => setFind(event.target.value)}/>
+      {listed ?? <p className="muted small">Nothing matches “{find.trim()}”.</p>}
+    </div>}
+  </div>;
+}
+/* Activity's Show control (Picker). Open: the groups (how many are in each) and the people. While a group is picked, its people show ticked
+   and greyed, "in" it, and cannot be ticked on their own: to see only some of a group, unpick it and pick them. With one group there is
+   nothing to pick it for (it is Everyone): only people are listed. */
+function ShowPick({hub, picked, onChange}: {hub: Hub; picked: Pick[]; onChange: (picked: Pick[]) => void}) {
   const nameOf = (item: Pick) => (item.kind === 'group' ? hub.groups : hub.people).find(one => one.id === item.id)?.name ?? '';
   const isPicked = (kind: Pick['kind'], id: string) => picked.some(item => item.kind === kind && item.id === id);
   const toggle = (item: Pick) => onChange(isPicked(item.kind, item.id) ? picked.filter(other => other.kind !== item.kind || other.id !== item.id) : tidy([...picked, item], hub));
-  const opens = (event: {currentTarget: HTMLButtonElement}) => {opener.current = event.currentTarget; if (open) setOpen(false); else {setFind(''); setOpen(true);}};
-  const match = (name: string) => name.toLowerCase().includes(find.trim().toLowerCase());
-  const groups = hub.groups.length > 1 ? hub.groups.filter(group => match(group.name)) : [], people = hub.people.filter(person => match(person.name));
   const count = (id: string) => {const n = hub.people.filter(person => person.groupId === id).length; return n === 0 ? 'Nobody yet' : n === 1 ? '1 person' : `${n} people`;};
-  return <div className={`show-pick${picked.length ? ' some' : ''}`} ref={box}>
-    <button type="button" className="show-open" aria-expanded={open} aria-label={`Show: ${picked.length ? andOf(picked.map(nameOf)) : 'Everyone'}`} onClick={opens}>{picked.length ? `${picked.length} picked` : 'Everyone'}</button>
-    {!!picked.length && <div className="show-chips">
-      {picked.map(item => <button key={`${item.kind}:${item.id}`} type="button" className="show-chip" aria-label={`Remove ${nameOf(item)}`} onClick={() => onChange(picked.filter(other => other !== item))}>{nameOf(item)}<span aria-hidden="true">×</span></button>)}
-      <button type="button" className="show-add" aria-expanded={open} onClick={opens}>+ Add</button>
-      <button type="button" className="show-clear" onClick={() => onChange([])}>Clear</button>
-    </div>}
-    {open && <div className="show-panel" role="dialog" aria-label="Show">
-      <input type="search" autoFocus placeholder="Search people and groups…" aria-label="Search people and groups" value={find} onChange={event => setFind(event.target.value)}/>
-      {!!groups.length && <><h3>Groups</h3><ul>{groups.map(group => <li key={group.id}><label>
+  return <Picker label="Show" none="Everyone" search="Search people and groups" onClear={() => onChange([])}
+    chips={picked.map(item => ({key: `${item.kind}:${item.id}`, name: nameOf(item), remove: () => onChange(picked.filter(other => other !== item))}))}>{match => {
+      const groups = hub.groups.length > 1 ? hub.groups.filter(group => match(group.name)) : [], people = hub.people.filter(person => match(person.name));
+      if (!groups.length && !people.length) return null;
+      return <>{!!groups.length && <><h3>Groups</h3><ul>{groups.map(group => <li key={group.id}><label>
         <input type="checkbox" aria-label={`${group.name}, ${count(group.id)}`} checked={isPicked('group', group.id)} onChange={() => toggle({kind: 'group', id: group.id})}/><span className="show-name">{group.name}</span><small>{count(group.id)}</small></label></li>)}</ul></>}
       {!!people.length && <><h3>People</h3><ul>{people.map(person => {
         const within = isPicked('group', person.groupId) ? hub.groups.find(group => group.id === person.groupId)?.name : undefined;
         return <li key={person.id}><label className={within ? 'within' : undefined}>
           <input type="checkbox" aria-label={within ? `${person.name}, in ${within}` : person.name} checked={!!within || isPicked('person', person.id)} disabled={!!within} onChange={() => toggle({kind: 'person', id: person.id})}/><Avatar name={person.name} size={24}/><span className="show-name">{person.name}</span>{within && <small>in {within}</small>}</label></li>;
-      })}</ul></>}
-      {!groups.length && !people.length && <p className="muted small">Nothing matches “{find.trim()}”.</p>}
-    </div>}
-  </div>;
+      })}</ul></>}</>;
+    }}</Picker>;
+}
+/* People alone (Picker): watching together's pick (src/together.tsx). Closed with nobody picked, `none`. */
+export function PeoplePick({people, picked, onChange, label, none}: {people: {id: string; name: string}[]; picked: string[]; onChange: (picked: string[]) => void; label: string; none: string}) {
+  const nameOf = (id: string) => people.find(person => person.id === id)?.name ?? '';
+  return <Picker label={label} none={none} search="Search people" onClear={() => onChange([])}
+    chips={picked.map(id => ({key: id, name: nameOf(id), remove: () => onChange(picked.filter(other => other !== id))}))}>{match => {
+      const shown = people.filter(person => match(person.name));
+      return shown.length ? <ul>{shown.map(person => <li key={person.id}><label>
+        <input type="checkbox" aria-label={person.name} checked={picked.includes(person.id)} onChange={() => onChange(picked.includes(person.id) ? picked.filter(id => id !== person.id) : [...picked, person.id])}/><Avatar name={person.name} size={24}/><span className="show-name">{person.name}</span></label></li>)}</ul> : null;
+    }}</Picker>;
 }
 export function Activity({hub, personId: tabPerson, groupId: tabGroup, pick, toast, live}: {hub: Hub; personId?: string; groupId?: string; pick?: boolean; toast: Toast; live: Live}) {
   const [title, setTitle] = useState<string | null>(null), [real, setReal] = useState<Play[]>([]), [turn, setTurn] = useState(0), [noted, setNoted] = useState<{now: number; sittings: Noted[]}>({now: 0, sittings: []});
@@ -409,7 +446,7 @@ export function Activity({hub, personId: tabPerson, groupId: tabGroup, pick, toa
   const once = (list: Play[]) => personId || shownIds?.size === 1 ? list : sharedOnce(list);
   const plays = once(shownOf(ours(real))), before = earlier.map(week => ({to: week.to, plays: once(shownOf(ours(week.plays)))}));
   const all = ours([...real, ...earlier.flatMap(week => week.plays)]);
-  const name = (id: string) => person(id)?.name ?? hub.together?.people.find(item => item.id === id)?.name ?? '';
+  const name = (id: string) => person(id)?.name ?? hub.together?.people.find(item => item.id === id)?.name ?? hub.together?.now?.people.find(item => item.id === id)?.name ?? '';
   // One person's Activity opens with their week; the hub's and a group's are only the feed (People says each week in brief).
   const week = personId ? weeks(noted.sittings, noted.now).find(item => item.person === personId) : undefined;
   const now = plays.filter(play => play.live), days = ['Today', 'Yesterday', 'Earlier this week'] as const;
@@ -420,18 +457,21 @@ export function Activity({hub, personId: tabPerson, groupId: tabGroup, pick, toa
      to one), both are left out: every line is theirs. */
   const alone = !!personId || shownIds?.size === 1;
   // A play watched together, on everyone's or a group's feed (learned:D-WT-1): whose it was says the starter and how many more ("Miraculous
-  // +2"), every name in its tooltip; its picture's corner, the first two's initials, then how many more.
+  // +2"), one button with every name in its tooltip and a menu of them (WhoMenu); its picture's corner, the first two's initials, then how many more.
   const shared = (play: typeof plays[number]) => !alone && !!play.with && play.with.length > 1;
   const text = (play: typeof plays[number]) => play.people ? <Together people={play.people} name={name} plain={alone}/> : alone ? play.detail
-    : shared(play) ? <><span className="device-name whose-many" tabIndex={0} data-full={listed(play.with!.map(name))}><span aria-hidden="true">{name(play.with![0])} +{play.with!.length - 1}</span><span className="unseen">{listed(play.with!.map(name))}</span></span> · {play.detail}</>
+    : shared(play) ? <><WhoMenu ids={play.with!} name={name}/> · {play.detail}</>
     : <><Whose id={play.personId} name={name(play.personId)}/> · {play.detail}</>;
   const badge = (play: typeof plays[number]) => !alone && !play.signin && (shared(play) ? <span className="whose-badge stacked" aria-hidden="true">{play.with!.slice(0, 2).map(id => <Avatar key={id} name={name(id)} size={16}/>)}{play.with!.length > 2 && <b>+{play.with!.length - 2}</b>}</span>
     : <Face id={play.personId} className="whose-badge"><Avatar name={name(play.personId)} size={16}/></Face>);
-  // What its device line says of the others: on everyone's, each a link to their Activity, when unfolded; on one person's, after the device.
-  const company = (play: typeof plays[number]) => shared(play) ? <>With {play.with!.slice(1).map((id, at) => <Fragment key={id}>{at ? ' · ' : ''}<Whose id={id} name={name(id)}/></Fragment>)}</> : undefined;
-  const beside = (play: typeof plays[number]) => alone && play.with && play.with.length > 1 ? listed(play.with.filter(id => id !== play.personId).map(name).filter(Boolean)) || undefined : undefined;
+  // On one person's own, whom a shared play was with, after the device: each a link to their Activity where this page can open it (the
+  // manager's; a member's own page opens no one else's, so there the names are plain). Someone whose name this page doesn't have is left out.
+  const beside = (play: typeof plays[number]) => {
+    const others = alone && play.with && play.with.length > 1 ? play.with.filter(id => id !== play.personId && name(id)) : [];
+    return others.length ? <>{others.map((id, at) => <Fragment key={id}>{at ? (at === others.length - 1 ? ' and ' : ', ') : ''}{person(id) && !me ? <Whose id={id} name={name(id)}/> : name(id)}</Fragment>)}</> : undefined;
+  };
   const mineToUndo = (play: typeof plays[number]) => me && play.counted && play.personId === me ? () => setNotMe(play) : undefined;
-  const lineOn = (play: typeof plays[number], after?: string) => <DeviceLine on={play.on} owner={name(play.personId)} where={play.where} version={play.version} after={after} beside={beside(play)} company={company(play)} notMe={mineToUndo(play)}/>;
+  const lineOn = (play: typeof plays[number], after?: string) => <DeviceLine on={play.on} owner={name(play.personId)} where={play.where} version={play.version} after={after} beside={beside(play)} notMe={mineToUndo(play)}/>;
   // A sign-in's picture is the person (several people's: nobody's in particular).
   const face = (play: typeof plays[number]) => {const several = !!play.people && play.people.length > 1, tile = <Avatar name={several ? '' : name(play.personId)} size={30} tile/>; return alone || several ? tile : <Face id={play.personId}>{tile}</Face>;};
   const head = <div className="activity-bar">

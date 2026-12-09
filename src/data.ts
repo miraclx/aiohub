@@ -233,9 +233,10 @@ export interface Hub {
   push?: {devices: number; here?: boolean; off?: string[]; last?: number; failing?: number};
   /* A page the manager set for people to open (Hub, General; worker/notice.ts), sent to everyone signed in to the hub. */
   setupPage?: string;
-  /* Watching together, on a person's own page (worker/together.ts, shownTo): the hub's other people by name, whom they last asked, the session
-     they are in (who is in it: joined, or asked and not answered yet) and each running one they were asked into. */
-  together?: {people: {id: string; name: string}[]; last: string[]; now?: {id: string; starter: string; started: number; people: {id: string; joined?: boolean}[]}; invites: {id: string; starter: string; started: number}[]};
+  /* Watching together, on a person's own page (worker/together.ts, shownTo): whether they turned it on (`open`), the hub's other people who
+     did, by name, to pick from; whom they last asked (still on), the session they are in (who is in it: joined, or asked and not answered
+     yet, each named) and each running one they were asked into (who asked, named). */
+  together?: {open: boolean; people: {id: string; name: string}[]; last: string[]; now?: {id: string; starter: string; started: number; people: {id: string; name?: string; joined?: boolean}[]}; invites: {id: string; starter: string; started: number; name?: string}[]};
   /* The two servers this site uses unless the hub names its own (the site's settings; manager only). '' where it has none. */
   usual?: {aiostreams: string; aiometadata: string};
   /* A busy day (worker/requests.ts; manager only, and only past 60% of the site's daily allowance, DAILY_REQUESTS): today's

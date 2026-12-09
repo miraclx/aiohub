@@ -2000,16 +2000,29 @@ test('a member is told on their devices: nearing their limit, then reaching it, 
     await guest('DELETE', '/api/push');
   }
 });
-test('watching together: started from someone’s page with people of their hub, each asked once on their own devices; Join tells the starter, Not now nothing; one session a person (another invite offers to switch); Leave ends it for one, End for all; 45 minutes with nothing moving, or 8 hours, end it; the manager is never in one', async () => {
+test('watching together: each person’s to turn on (off to start with); only those who did are listed, named, asked or let start or join; started from someone’s page with people of their hub, each asked once on their own devices; Join tells the starter, Not now nothing; one session a person (another invite offers to switch); Leave ends it for one, End for all; 45 minutes with nothing moving, or 8 hours, end it; the manager is never in one', async () => {
   const hubId = sql(`SELECT id FROM hubs WHERE code = '${hub.code}'`)[0].id, pushed = () => fake.pushed ?? [];
   const ada = madeSignIn({hub: hubId, person: 'ada'}), ben = madeSignIn({hub: hubId, person: 'ben'}), adaPhone = deviceFor('together-ada'), benPhone = deviceFor('together-ben');
   const said = (from, device, end) => pushed().slice(from).filter(one => one.path.endsWith(end)).map(one => JSON.parse(opened(one.body, device).text));
   const mine = async who => (await who.ask('GET', '/api/state')).body.hub.together;
   try {
     assert.equal((await ada.ask('PUT', '/api/push', adaPhone.json)).status, 200); assert.equal((await ben.ask('PUT', '/api/push', benPhone.json)).status, 200);
-    // Her page lists the hub's other people by name, and nothing more of them; the manager's has no card at all.
+    // Off for everyone to start with (those already here too): nobody is listed, and nobody can start one or be asked.
     const nameOf = id => sql(`SELECT name FROM people WHERE hub = '${hubId}' AND id = '${id}'`)[0].name, adaName = nameOf('ada'), benName = nameOf('ben');
-    const first = await mine(ada); assert.deepEqual(first.people.find(person => person.id === 'ben'), {id: 'ben', name: benName}); assert.ok(first.people.every(person => person.id !== 'ada' && Object.keys(person).join() === 'id,name')); assert.deepEqual(first.invites, []); assert.equal(first.now, undefined);
+    assert.deepEqual(sql(`SELECT count(*) AS n FROM people WHERE hub = '${hubId}' AND together_open != 0`), [{n: 0}]);
+    const off = await mine(ada); assert.equal(off.open, false); assert.deepEqual(off.people, []); assert.deepEqual(off.last, []);
+    assert.equal((await ada.ask('POST', '/api/together', {people: ['ben']})).status, 403, 'not on for her');
+    // Her own switch: on or off, nothing else; the manager has none.
+    for (const body of [{}, {on: 1}, {on: 'yes'}]) assert.equal((await ada.ask('PUT', '/api/together/open', body)).status, 400, JSON.stringify(body));
+    assert.equal((await owner('PUT', '/api/together/open', {on: true})).status, 403);
+    assert.equal((await ada.ask('PUT', '/api/together/open', {on: true})).status, 200); assert.equal((await mine(ada)).open, true);
+    // On for her alone: Ben is in the hub but not listed, his name not on her page, and asking him is refused.
+    assert.deepEqual((await mine(ada)).people, []); assert.equal((await mine(ben)).people.some(person => person.id === 'ada'), true, 'hers is on: her name shows to Ben');
+    assert.equal((await ada.ask('POST', '/api/together', {people: ['ben']})).status, 403, 'Ben has not turned it on');
+    assert.equal(JSON.stringify(await mine(ada)).includes(benName), false, 'his name never reaches her page');
+    assert.equal((await ben.ask('PUT', '/api/together/open', {on: true})).status, 200);
+    // Her page lists those who turned it on by name, and nothing more of them; the manager's has no card at all.
+    const first = await mine(ada); assert.deepEqual(first.people, [{id: 'ben', name: benName}]); assert.ok(first.people.every(person => person.id !== 'ada' && Object.keys(person).join() === 'id,name')); assert.deepEqual(first.invites, []); assert.equal(first.now, undefined);
     assert.equal((await owner('GET', '/api/state')).body.hub.together, undefined); assert.equal((await owner('POST', '/api/together', {people: ['ada']})).status, 403);
     // Only people of this hub, and someone at least.
     for (const people of [[], ['nobody'], ['ada'], 'ben']) assert.equal((await ada.ask('POST', '/api/together', {people})).status, 400, JSON.stringify(people));
@@ -2017,24 +2030,28 @@ test('watching together: started from someone’s page with people of their hub,
     const started = await ada.ask('POST', '/api/together', {people: ['ben']}); assert.equal(started.status, 200); const id = started.body.id;
     assert.deepEqual(said(from, benPhone, '/together-ben'), [{title: 'Watch together', body: `${adaName} wants to watch together. Join?`, open: '#/me/you'}]); assert.deepEqual(said(from, adaPhone, '/together-ada'), []);
     assert.equal((await ada.ask('POST', '/api/together', {people: ['ben']})).status, 409, 'one at a time');
-    assert.deepEqual((await mine(ada)).now, {id, starter: 'ada', started: (await mine(ada)).now.started, people: [{id: 'ada', joined: true}, {id: 'ben'}]});
-    const asked = await mine(ben); assert.deepEqual(asked.invites.map(one => [one.id, one.starter]), [[id, 'ada']]); assert.equal(asked.now, undefined);
+    assert.deepEqual((await mine(ada)).now, {id, starter: 'ada', started: (await mine(ada)).now.started, people: [{id: 'ada', name: adaName, joined: true}, {id: 'ben', name: benName}]});
+    const asked = await mine(ben); assert.deepEqual(asked.invites.map(one => [one.id, one.starter, one.name]), [[id, 'ada', adaName]]); assert.equal(asked.now, undefined);
     // Someone not asked cannot join; Join tells the starter, once.
     assert.equal((await owner('POST', `/api/together/${id}/join`, {})).status, 403);
     from = pushed().length; assert.equal((await ben.ask('POST', `/api/together/${id}/join`, {})).status, 200);
     assert.deepEqual(said(from, adaPhone, '/together-ada'), [{title: 'Watch together', body: `${benName} joined.`, open: '#/me/you'}]); assert.deepEqual(said(from, benPhone, '/together-ben'), []);
     from = pushed().length; assert.equal((await ben.ask('POST', `/api/together/${id}/join`, {})).status, 200); assert.equal(pushed().length, from, 'joined already: nothing more');
-    assert.deepEqual((await mine(ben)).now.people, [{id: 'ada', joined: true}, {id: 'ben', joined: true}]); assert.deepEqual((await mine(ben)).invites, []);
+    assert.deepEqual((await mine(ben)).now.people, [{id: 'ada', name: adaName, joined: true}, {id: 'ben', name: benName, joined: true}]); assert.deepEqual((await mine(ben)).invites, []);
+    // Turned off in a session: they stay in it, named to those in it; no new invites, and not listed to pick.
+    assert.equal((await ben.ask('PUT', '/api/together/open', {on: false})).status, 200);
+    assert.deepEqual((await mine(ada)).now.people, [{id: 'ada', name: adaName, joined: true}, {id: 'ben', name: benName, joined: true}]); assert.deepEqual((await mine(ada)).people, []);
+    assert.equal((await ben.ask('PUT', '/api/together/open', {on: true})).status, 200);
     // Only the starter ends it; Leave ends it for Ben alone.
     assert.equal((await ben.ask('POST', `/api/together/${id}/end`, {})).status, 403);
-    assert.equal((await ben.ask('POST', `/api/together/${id}/leave`, {})).status, 200); assert.equal((await mine(ben)).now, undefined); assert.deepEqual((await mine(ada)).now.people, [{id: 'ada', joined: true}]);
+    assert.equal((await ben.ask('POST', `/api/together/${id}/leave`, {})).status, 200); assert.equal((await mine(ben)).now, undefined); assert.deepEqual((await mine(ada)).now.people, [{id: 'ada', name: adaName, joined: true}]);
     assert.equal((await ada.ask('POST', `/api/together/${id}/end`, {})).status, 200); assert.equal((await mine(ada)).now, undefined);
     assert.deepEqual(sql(`SELECT why FROM together WHERE id = '${id}'`)[0], {why: 'end'});
     assert.equal((await ben.ask('POST', `/api/together/${id}/join`, {})).status, 410, 'over');
     // Not now: nothing is told, and the invite goes from her page. One never answered goes when the session does.
     const two = (await ben.ask('POST', '/api/together', {people: ['ada']})).body.id; from = pushed().length;
     assert.equal((await ada.ask('POST', `/api/together/${two}/no`, {})).status, 200); assert.equal(pushed().length, from); assert.deepEqual((await mine(ada)).invites, []);
-    assert.deepEqual((await mine(ben)).now.people, [{id: 'ben', joined: true}], 'only those who joined or have not answered');
+    assert.deepEqual((await mine(ben)).now.people, [{id: 'ben', name: benName, joined: true}], 'only those who joined or have not answered');
     // The last people asked are picked to start with next time.
     assert.deepEqual((await mine(ben)).last, ['ada']);
     // 45 minutes with nothing moving: over, said as idle, once read.
@@ -2047,9 +2064,14 @@ test('watching together: started from someone’s page with people of their hub,
     assert.deepEqual((await mine(ada)).invites.map(one => one.id), [his]); assert.equal((await mine(ada)).now.id, hers);
     assert.equal((await ada.ask('POST', `/api/together/${his}/join`, {})).status, 200); assert.equal((await mine(ada)).now.id, his); assert.equal(sql(`SELECT why FROM together WHERE id = '${hers}'`)[0].why, 'end');
     assert.equal((await ben.ask('POST', `/api/together/${his}/end`, {})).status, 200);
+    // Off: an invite not answered yet is answered Not now, joining is refused, and nobody can ask her; the last people asked are those still on.
+    const four = (await ben.ask('POST', '/api/together', {people: ['ada']})).body.id;
+    assert.equal((await ada.ask('PUT', '/api/together/open', {on: false})).status, 200); assert.deepEqual((await mine(ada)).invites, []);
+    assert.equal((await ada.ask('POST', `/api/together/${four}/join`, {})).status, 403); assert.deepEqual((await mine(ben)).last, []);
+    assert.equal((await ben.ask('POST', `/api/together/${four}/end`, {})).status, 200); assert.equal((await ben.ask('POST', '/api/together', {people: ['ada']})).status, 403);
   } finally {
     await ada.ask('DELETE', '/api/push'); await ben.ask('DELETE', '/api/push');
-    sql(`DELETE FROM together WHERE hub = '${hubId}'; DELETE FROM together_people WHERE hub = '${hubId}'; DELETE FROM sessions WHERE id IN ('${ada.id}', '${ben.id}')`);
+    sql(`DELETE FROM together WHERE hub = '${hubId}'; DELETE FROM together_people WHERE hub = '${hubId}'; DELETE FROM sessions WHERE id IN ('${ada.id}', '${ben.id}'); UPDATE people SET together_open = 0 WHERE hub = '${hubId}'`);
   }
 });
 test('watching together on Activity: a shared play says whom it was with, the starter first; the one counted for someone says so (their Not me); the TEMPORARY backfill is the manager’s alone', async () => {
