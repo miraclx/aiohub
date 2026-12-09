@@ -204,7 +204,7 @@ export const KEEPS_ROWS = ['Nuvio'];
 /* A listed server's place under the top (worker/tiers.ts): the next in line, kept ready, or standing by; and whether the site's own checks
    find it failing, since when and why. `until`: one standing by that was the next in line still holds its setups until then (unix
    seconds), a week after (worker/api.ts, keptUntil). */
-export interface Tier {role: 'next' | 'standby'; failing?: {since: number; why: 'no answer' | 'refused'}; until?: number}
+export interface Tier {role: 'next' | 'standby'; failing?: {since: number; why: 'no answer' | 'refused'}; until?: number; people?: number}
 export interface Hub {
   /* A page the manager set for people to open (Hub, General; worker/notice.ts), sent to everyone signed in to the hub. */
   setupPage?: string;
@@ -1124,7 +1124,7 @@ export const span = (seconds: number, most: 'min' | 'h' | 'days' = 'days') => {
 export const roughly = (count: number) => (count < 100 ? count : Number(count.toPrecision(2))).toLocaleString('en-US');
 
 /* ---------- Needs a look: the one rule ---------- */
-/* What someone can do something about, on top of People and of Hub, Health alike (src/pages.tsx, NeedsLook), and what the hub
+/* What someone can do something about, on top of People and of Hub, Status alike (src/pages.tsx, NeedsLook), and what the hub
    tells the manager of as each comes (worker/needs.ts): a line for each thing, each the way to where it is put right: their accounts
    (Trakt, MDBList, their history), their devices (a profile no app can sign in to yet, a player left paused), or their settings (today's
    limit, with Add 10% today: `extra`). What waits by itself (Trakt asked for time, changes on their way to it, a server having trouble)
@@ -1178,8 +1178,8 @@ export const lateSaid = (name: string) => `Old setups on ${name} couldn’t be r
 export function hubNeedsOf(hub: {late?: {host: string; name: string}[]; backupAt?: number | null; made?: number; reads?: {share: number; until: string} | null}, now: number): HubNeed[] {
   const time = now / 1000, out: HubNeed[] = [], last = hub.backupAt || hub.made || 0;
   // The hub's database past 70% of the reads it may make today (worker/reads.ts): first, as it stops everything when it runs out.
-  if (hub.reads) out.push({key: 'reads', text: readsSaid(hub.reads.share, hub.reads.until), to: '#/hub/health'});
-  for (const one of hub.late ?? []) out.push({key: `late ${one.host}`, text: lateSaid(one.name), to: '#/hub/health'});
+  if (hub.reads) out.push({key: 'reads', text: readsSaid(hub.reads.share, hub.reads.until), to: '#/hub/status'});
+  for (const one of hub.late ?? []) out.push({key: `late ${one.host}`, text: lateSaid(one.name), to: '#/hub/status'});
   if (last && time - last > BACKUP_EVERY) out.push({key: 'backup', text: 'No backup downloaded in 30 days.', to: '#/hub/general'});
   return out;
 }

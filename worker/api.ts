@@ -236,11 +236,13 @@ const tierOf = (healths: Healths, side: Side, list: string[], url: string, held:
 };
 /* A server standing by that was the next in line keeps its setups a week (tiers.ts, KEEP; failover.ts, standing): until when (`until`), only
    while the hub still holds setups there (`hosts`, by host: kinds `<kind>@<host>`) and they were not yet left behind (`cleared`). */
-type Held = {standing?: Record<string, number>; cleared?: string[]; hosts?: string[]};
+type Held = {standing?: Record<string, number>; cleared?: string[]; hosts?: Record<string, number>};
 const keptUntil = (held: Held, side: Side, url: string) => {
-  const key = healthKey(side, url), since = held.standing?.[key];
-  return since && !held.cleared?.includes(key) && held.hosts?.includes(hostIn(url)) ? {until: since + KEEP} : {};
+  const key = healthKey(side, url), since = held.standing?.[key], people = held.hosts?.[hostIn(url)];
+  return since && !held.cleared?.includes(key) && people !== undefined ? {until: since + KEEP, people} : {};
 };
+/* The servers the hub holds setups on, each with how many people's (the hub's own setups, owned by '#hub', count for none). */
+const heldBy = (text: unknown): Record<string, number> => {try {const got = JSON.parse(String(text ?? '{}')) as unknown; return got && typeof got === 'object' && !Array.isArray(got) ? Object.fromEntries(Object.entries(got).map(([host, n]) => [host, Number(n) || 0])) : {};} catch {return {};}};
 /* The Home servers listed, each with its place, and for the next in line how many people's setups are kept there in step (`done`) of how
    many have one in use (`of`). */
 const homesShown = (data: HubData, counts: {homesBehind?: string; homesPeople?: number; refused?: string}, healths: Healths, held: Held) => {
@@ -416,7 +418,7 @@ async function state(env: Env, who: Who) {
       (SELECT at FROM runs WHERE job = 'streams-ready') AS streamsAt, (SELECT items FROM rows_cache WHERE hub = ?1 AND person = '#hub' AND kind = 'streams-behind') AS streamsBehind,
       (SELECT items FROM rows_cache WHERE hub = '#site' AND person = '#hub' AND kind = 'servers') AS health, (SELECT items FROM rows_cache WHERE hub = ?1 AND person = '#hub' AND kind = 'uptime') AS names,
       (SELECT items FROM rows_cache WHERE hub = ?1 AND person = '#hub' AND kind = 'failover') AS failover, (SELECT count(*) FROM server_history WHERE hub = ?1 AND switched >= 1000 * json_extract((SELECT items FROM rows_cache WHERE hub = ?1 AND person = '#hub' AND kind = 'failover' AND json_valid(items)), '$.moved.at')) AS movedOn,
-      (SELECT json_group_array(DISTINCT host) FROM (SELECT substr(kind, instr(kind, '@') + 1) AS host FROM secrets WHERE +hub = ?1 AND ((kind >= 'aiom@' AND kind < 'aiom@~') OR (kind >= 'catalogs@' AND kind < 'catalogs@~') OR (kind >= 'players@' AND kind < 'players@~')) AND substr(kind, -8) != '-pending' ORDER BY owner, kind)) AS readyHosts,
+      (SELECT json_group_object(host, people) FROM (SELECT substr(kind, instr(kind, '@') + 1) AS host, count(DISTINCT CASE WHEN owner NOT LIKE '#%' THEN owner END) AS people FROM secrets WHERE +hub = ?1 AND ((kind >= 'aiom@' AND kind < 'aiom@~') OR (kind >= 'catalogs@' AND kind < 'catalogs@~') OR (kind >= 'players@' AND kind < 'players@~')) AND substr(kind, -8) != '-pending' GROUP BY host)) AS readyHosts,
       (SELECT at FROM runs WHERE job = 'homes-ready') AS homesAt, (SELECT count(*) FROM rows_cache c WHERE c.hub = ?1 AND c.kind = 'home-behind' AND ${stayed('c.hub', 'c.person')}) AS homesDue, (SELECT count(*) FROM secrets s WHERE s.hub = ?1 AND s.kind = 'aiom' AND ${stayed('s.hub', 's.owner')}) AS homesPeople,
       (SELECT json_group_object(url, n) FROM (SELECT j.value AS url, count(*) AS n FROM rows_cache r, json_each(r.items) j WHERE r.hub = ?1 AND r.kind = 'home-behind' AND json_valid(r.items) AND ${stayed('r.hub', 'r.person')} GROUP BY j.value)) AS homesBehind,
       (SELECT at FROM runs WHERE job = 'leaving') AS leftAt, (SELECT count(*) FROM secrets WHERE +hub = ?1 AND (kind = 'players-was' OR (kind >= 'left:' AND kind < 'left;'))) AS leftDue,
@@ -524,7 +526,7 @@ async function state(env: Env, who: Who) {
   const healths = healthsOf((jobs.results[0] as {health?: string}).health), nextHome = nextOf(healths, 'home', (data.homesAlso ?? []).map(one => one.url).filter(url => url !== (data.metaUrl || env.AIOM_ORIGIN)));
   const leaving = !mine && Number((jobs.results[0] as {leftDue?: number}).leftDue) ? await leftShown(env, hub.id, nextHome ? [nextHome] : []) : [];
   // Where setups are still kept a week after their server stopped being the next in line (keptUntil).
-  const kept_ = keptOf((jobs.results[0] as {failover?: string | null}).failover), held: Held = {standing: kept_.standing, cleared: kept_.cleared, hosts: names((jobs.results[0] as {readyHosts?: string}).readyHosts)};
+  const kept_ = keptOf((jobs.results[0] as {failover?: string | null}).failover), held: Held = {standing: kept_.standing, cleared: kept_.cleared, hosts: heldBy((jobs.results[0] as {readyHosts?: string}).readyHosts)};
   return {
     role: mine ? 'person' : 'owner', personId: mine ?? null,
     hub: {

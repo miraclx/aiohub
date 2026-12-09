@@ -4,7 +4,7 @@
      came before, and never takes it.
    - `when`: what goes by the hour or the half hour goes by the clock (util.ts, firstIn), so it comes as often at either pace. A node's
      own clock (its daily hour) is read by its step itself, from src/graph.ts (hourOf), as it looks for who is due.
-   Every step has its own row under Hub, Health, Background work (src/pages.tsx): a step added here gets one there too. */
+   Every step has its own row under Hub, Status, Background work (src/pages.tsx): a step added here gets one there too. */
 import type {NodeId} from '../src/graph';
 import type {Env} from './util';
 import {firstIn} from './util';

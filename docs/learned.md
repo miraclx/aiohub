@@ -411,7 +411,8 @@ limits) and a number. Confidence: measured
   the look-up that orders a title's versions (front.ts, lookUp) was kept in a module-level map as the promise of the request that
   began it, an hour, and that request had been cut off. A later request awaiting it got that rejection, uncaught, and the whole
   answer failed with it; it stopped by 19:13 (most likely that running copy was replaced). At 21:11 to 21:16, 4 invocations of an
-  unpaged `/Shows/{id}/Episodes` of a show of 1,200 or more episodes, from one app, ran out of the 128 MB memory limit (415 to 1,470
+  unpaged `/Shows/{id}/Episodes` from one app (one kept that minute was an ordinary show, about 200 KB), while another person paged a
+  show of 1,200 or more episodes at the same moment, ran out of the 128 MB memory limit, which requests running together share (415 to 1,470
   ms CPU): the whole list was held and rewritten as whole texts several times in one request, and parsed and serialized again to keep
   a copy that its size then ruled out.
 - Evidence: the Workers logs of that evening (sanitized), and the code at the deployed versions; kept privately under this id. None of
