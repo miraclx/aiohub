@@ -2,6 +2,14 @@
 
 Newest first. Dates are the commit dates on `main`.
 
+## 2026-12-09
+
+- A server row standing by (and one greyed or leaving) is as tall as the others: its hollow dot took the Home panel's `off` spacing,
+  18 px over the line. That panel's class is `off-rows` now.
+- The line under the Streams list says what it counts: times apps asked for versions, not titles. "Since Dec 4, apps asked for
+  versions 222 times. AIOStreams never failed to answer. 30 times it had none for a title nobody here has played, which may have none
+  anywhere."
+
 ## 2026-12-08
 
 - When each person last played (the People page, Hub's Health and Activity) and whether anyone here has a title (an empty answer to a

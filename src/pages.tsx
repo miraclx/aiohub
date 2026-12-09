@@ -1544,6 +1544,14 @@ function stateOf(hub: Hub, side: Side, url: string, one: Listed | null, now: num
   const state = serverState(hub, SIDES[side].server, now);
   return {dot: state.dot, text: `In use · ${state.text}`};
 }
+/* The two weeks of what AIOStreams gave, said as it is: each count is a time an app asked for a title's versions, not a title. A title
+   someone here has played that came back with none is AIOStreams failing; one nobody here has played may have none anywhere. */
+function streamsLine({since, asked, failed, none}: NonNullable<Hub['streams']>): string {
+  const day = new Date(`${since}T12:00:00Z`).toLocaleDateString(undefined, {day: 'numeric', month: 'short'}), times = (n: number) => n === 1 ? 'once' : `${n} times`;
+  return [`Since ${day}, apps asked for versions ${times(asked)}.`,
+    failed ? `AIOStreams gave none ${times(failed)} for titles played here before.` : 'AIOStreams never failed to answer.',
+    none ? `${times(none)[0].toUpperCase()}${times(none).slice(1)} it had none for a title nobody here has played, which may have none anywhere.` : ''].filter(Boolean).join(' ');
+}
 /* One side's list. Each change is saved at once; making another the top first asks before it does; removing one asks too. */
 function ServerList({side, hub, live, toast, now, uptimes}: {side: Side; hub: Hub; live: Live; toast: Toast; now: number; uptimes: Uptimes | null}) {
   const what = SIDES[side], inUse = (side === 'home' ? hub.metaUrl : hub.hostUrl) || hub.usual?.[what.server] || '';
@@ -1582,7 +1590,7 @@ function ServerList({side, hub, live, toast, now, uptimes}: {side: Side; hub: Hu
     hub.jobs?.historyMoving || hub.jobs?.historyMoved ? historyMovedLine(hub.jobs.historyMoved ?? 0, hub.jobs.historyMoving ?? 0, named(urls[0] ?? '')) : '', left]
     : [actedLine(hub, 'aiostreams', named), left,
       // What AIOStreams gave when titles were asked to play (worker/servers.ts, countStreams): its trouble never shows as app calls.
-      hub.streams ? `Since ${new Date(`${hub.streams.since}T12:00:00Z`).toLocaleDateString(undefined, {day: 'numeric', month: 'short'})}: ${hub.streams.asked} ${hub.streams.asked === 1 ? 'title' : 'titles'} asked to play, ${hub.streams.failed} got nothing from AIOStreams${hub.streams.none ? `, and ${hub.streams.none} little-known ${hub.streams.none === 1 ? 'title' : 'titles'} had none` : ''}.` : ''];
+      hub.streams ? streamsLine(hub.streams) : ''];
   return <div className={`card server-list ${side}`}>
     <header><h3>{what.title} <small>{what.name}</small></h3>{urls.length > 1 && <span className="muted small">{what.order}</span>}</header>
     {!urls.length ? <p className="muted small">This site has no {what.name} server set up.</p>
