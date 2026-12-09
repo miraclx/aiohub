@@ -1846,7 +1846,7 @@ test('sign-ins to the site recorded: when each began and was last used (written 
   const hubId = sql(`SELECT id FROM hubs WHERE code = '${hub.code}'`)[0].id, account = sql(`SELECT owner FROM hubs WHERE id = '${hubId}'`)[0].owner, now = () => Math.floor(Date.now() / 1000);
   assert.deepEqual(sql('PRAGMA table_info(sessions)').map(column => column.name), ['id', 'account', 'hub', 'person', 'expires', 'started', 'used', 'label', 'app'], 'nothing more: no address, no user agent');
   // Signing in notes when, the browser and device, and whether the page said it was opened as an installed app.
-  const phone = client(), joined = await phone('POST', '/api/join', {token: link, password: 'another password'}, {'user-agent': IPHONE_APP, 'x-app': '1'}); assert.equal(joined.status, 200);
+  const phone = client(), joined = await phone('POST', '/api/join', {token: link, password: 'chosen again'}, {'user-agent': IPHONE_APP, 'x-app': '1'}); assert.equal(joined.status, 200);
   const made = sql(`SELECT id, started, used, label, app FROM sessions WHERE hub = '${hubId}' AND person = 'ada' ORDER BY started DESC, rowid DESC LIMIT 1`)[0];
   assert.deepEqual([made.label, made.app], ['Safari on iPhone', 1]); assert.ok(Math.abs(made.started - now()) < 60 && made.used === made.started);
   // Last used: written when a request comes an hour or more after the last one written, never more often; its label filled then if it had none.
@@ -1877,7 +1877,7 @@ test('sign-ins to the site recorded: when each began and was last used (written 
   const other = madeSignIn({hub: hubId, person: 'ada'}); assert.equal((await old.ask('DELETE', '/api/people/ada/signins')).status, 200);
   assert.equal((await other.ask('GET', '/api/state')).status, 401); assert.equal((await guest('GET', '/api/state')).status, 401); assert.equal((await old.ask('GET', '/api/state')).status, 200);
   // (Ada's own sign-in, the guest's, made again for the tests that follow.)
-  assert.equal((await guest('POST', '/api/join', {token: link, password: 'another password'})).status, 200); sql(`DELETE FROM sessions WHERE id = '${old.id}'`);
+  assert.equal((await guest('POST', '/api/join', {token: link, password: 'chosen again'})).status, 200); sql(`DELETE FROM sessions WHERE id = '${old.id}'`);
 });
 test('a member’s own notifications, in words: nearing the daily limit (the share used), reached it with how long until plays start again (a length of time, never a clock time), Trakt to sign in to again, an app that stopped reporting plays by its name; never while paused or after leaving; each kind at most once a day, a limit once a UTC day, the others once while they stay', {skip: !process.features.typescript}, async () => {
   const {inAbout, linesOf, pick, untilReset} = await import('../worker/members.ts');
