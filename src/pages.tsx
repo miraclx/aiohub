@@ -921,7 +921,7 @@ export function PersonPage(page: PageProps & {id: string; tab: string}) {
     {tab === 'settings' && <section>
       <h3 className="sub first">Invite</h3>
       <Invite page={page} person={person}/>
-      {/* Where they are signed in to the site (src/push.tsx), and whether notifications are on there once members get any (MEMBER_KINDS). */}
+      {/* Where they are signed in to the site (src/push.tsx), and whether notifications are on there (while members get any: MEMBER_KINDS). */}
       {person.joined && <SignedInOn live={live} toast={toast} at={`/api/people/${encodeURIComponent(id)}/signins`} them={person.name} notifications={MEMBER_KINDS.length > 0}/>}
       <h3 className="sub">{person.name} can</h3>
       <div className="card settings">
@@ -2004,7 +2004,7 @@ export function JoinPage(page: PageProps & {id: string; tab: string; base?: stri
       </div>
       {/* Their own to add and remove, wherever they are signed in as themselves (every such sign-in took their password or passkey). */}
       <Passkeys page={page} person={id}/>
-      {/* Notifications on this device: only once the hub has something to tell members (MEMBER_KINDS, src/data.ts). */}
+      {/* Notifications on this device, with a switch for each kind of theirs (MEMBER_KINDS, src/data.ts: the one gate). */}
       {MEMBER_KINDS.length > 0 && <><h3 className="sub">Notifications</h3><div className="card notify-card"><ThisDevice hub={hub} live={live} toast={toast} who={id}/></div></>}
       <SignedInOn live={live} toast={toast} at={`/api/people/${encodeURIComponent(id)}/signins`} notifications={MEMBER_KINDS.length > 0}/>
       <Appearance hub={hub} update={update}/>

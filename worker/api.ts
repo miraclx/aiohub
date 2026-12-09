@@ -35,7 +35,7 @@ import {DAILY_HOUR} from '../src/graph';
 import {BACKUP_TABLES, backupHeader, backupPage, restoreHub, restorePage, stampFor, stamped, unrestored} from './backup';
 import {FORMAT, VERSION} from '../src/backup';
 import {forgetAnswers} from './source';
-import {cleanDevice, drop as dropPush, keep as keepPush, labelOf, publicKey, pushTo} from './push';
+import {cleanDevice, drop as dropPush, keep as keepPush, labelOf, publicKey, pushTo, turnedOff} from './push';
 import {readsOf, readsQuery} from './reads';
 import {HUB, added as addedToday, budgetOf, busyOf, busyQuery, countAs, hubAdded, hubToday, limitOf, pastOf, rateAsk, ratedAs, shareOf, tenth, today, todayOf} from './requests';
 import type {CountRow} from './requests';
@@ -350,7 +350,10 @@ const silentOf = (rows: unknown[]) => {
    limit) and the paused players Activity says use up requests; first, the hub at its daily budget (requests.ts, hubToday: the same count
    the gate goes by), as the hub's own line (person HUB_OWNER, no name), said with the reset as midnight UTC: a notification has no time
    zone of its reader's. `time`: unix seconds. */
-export async function needsNow(env: Env, hub: {id: string; data: string}, time: number): Promise<{person: {id: string; name: string}; key: string; text: string; left?: true}[]> {
+/* `usage`, when given, gets each person's requests today against their daily limit (with what was added today), for their own notifications
+   (members.ts). */
+export interface Usage {id: string; count: number; limit: number; paused: boolean; left: boolean}
+export async function needsNow(env: Env, hub: {id: string; data: string}, time: number, usage?: Usage[]): Promise<{person: {id: string; name: string}; key: string; text: string; left?: true}[]> {
   const data = JSON.parse(hub.data) as HubData;
   const [people, groups, ready, traktLinks, syncs, tolds, levels, owed, counts, silent, facts, readRows] = await env.DB.batch([
     env.DB.prepare('SELECT id, grp, name, data, joined, paused, version, created, left_at FROM people WHERE hub = ? ORDER BY created, id').bind(hub.id),
@@ -369,7 +372,9 @@ export async function needsNow(env: Env, hub: {id: string; data: string}, time: 
   const levelOf = new Map((levels.results as {person: string; failing: number | null; fault: string | null}[]).map(row => [row.person, {failing: row.failing, why: row.fault}]));
   const owedOf = new Map((owed.results as {person: string; owed: number}[]).map(row => [row.person, Math.floor(row.owed / 1000)]));
   const budget = budgetOf(env, data.budget), groupShares = new Map((groups.results as {id: string; data: string}[]).map(group => [group.id, (JSON.parse(group.data) as GroupData).settings?.dailyShare]));
-  const spent = pastOf(counts.results as CountRow[], persons.map(row => ({id: row.id, limit: limitOf(shareOf((JSON.parse(row.data) as PersonData).settings?.dailyShare, groupShares.get(row.grp), data.defaults.dailyShare), budget)})));
+  const limits = persons.map(row => ({id: row.id, limit: limitOf(shareOf((JSON.parse(row.data) as PersonData).settings?.dailyShare, groupShares.get(row.grp), data.defaults.dailyShare), budget)}));
+  const spent = pastOf(counts.results as CountRow[], limits);
+  if (usage) {const by = new Map((counts.results as CountRow[]).filter(row => row.person).map(row => [row.person, row])); for (const [n, row] of persons.entries()) {const got = by.get(row.id); usage.push({id: row.id, count: got?.count ?? 0, limit: limits[n].limit ? limits[n].limit + (got?.extra ?? 0) : 0, paused: !!row.paused, left: !!row.left_at});}}
   const quiet = silentOf(silent.results);
   const shown = persons.map(row => {const link = traktOf[row.id], sync = syncOf.get(row.id); return {id: row.id, name: row.name, paused: !!row.paused, ...(row.left_at ? {left: row.left_at} : {}), made: row.created, ready: linked.has(row.id), over: spent.has(row.id), ...(quiet.has(row.id) ? {silent: quiet.get(row.id)} : {}),
     ...(owedOf.has(row.id) ? {historyOwed: owedOf.get(row.id)} : {}), history: link ? {again: link.again} : null, level: levelOf.get(row.id) ?? null,
@@ -481,7 +486,7 @@ async function state(env: Env, who: Who) {
     // The database's reads today on this whole copy (reads.ts), for the manager's Today card and Needs a look: one row.
     mine ? env.DB.prepare('SELECT 1 WHERE 0') : readsQuery(env),
     // Notifications on the devices of whoever is signed in (push.ts): how many, and whether this one is among them. Counts only.
-    env.DB.prepare('SELECT count(DISTINCT p.ref) AS n, coalesce(max(p.session = ?3), 0) AS here FROM pushes p JOIN sessions s ON s.id = p.session AND s.expires > ?4 WHERE p.hub = ?1 AND p.person = ?2').bind(hub.id, mine ?? HUB_OWNER, who.session, now()),
+    env.DB.prepare('SELECT count(DISTINCT p.ref) AS n, coalesce(max(p.session = ?3), 0) AS here, max(CASE WHEN p.session = ?3 THEN p.off END) AS off FROM pushes p JOIN sessions s ON s.id = p.session AND s.expires > ?4 WHERE p.hub = ?1 AND p.person = ?2').bind(hub.id, mine ?? HUB_OWNER, who.session, now()),
     // Whose For you or Right now rows wait for their pick after a change, and what the time they are ready by goes on (foryou.ts,
     // pickingOf): every change waiting on the site counts, as the cron picks one person a run whatever the hub.
     ...queueAsk(env, hub.id, mine ?? null),
@@ -565,7 +570,8 @@ async function state(env: Env, who: Who) {
       // this hub gets it.
       setupPage: keys.results.some(row => (row as {kind: string}).kind === NOTICE_PAGE) ? await getSecret<string>(env, hub.id, HUB_OWNER, NOTICE_PAGE) ?? '' : '',
       // Notifications on this one's devices (push.ts), once there are any: how many, and whether this device is one.
-      ...(pushed => pushed?.n ? {push: {devices: pushed.n, ...(pushed.here ? {here: true} : {})}} : {})(pushRows.results[0] as {n: number; here: number} | undefined),
+      // (A member's device: the kinds turned off on it, once any are.)
+      ...(pushed => pushed?.n ? {push: {devices: pushed.n, ...(pushed.here ? {here: true} : {}), ...(mine && pushed.off && pushed.off !== '[]' ? {off: JSON.parse(pushed.off) as string[]} : {})}} : {})(pushRows.results[0] as {n: number; here: number; off: string | null} | undefined),
       // Requests per hour of watching here lately, so the Daily limit setting can say what a share buys.
       perHour: ratedAs(env, hub.id, rate),
       // The hub's daily budget a share is of (requests.ts, budgetOf), 0 for none: one number, the same for everyone on the hub.
@@ -2041,6 +2047,8 @@ export async function api(request: Request, env: Env, url: URL, ctx?: ExecutionC
       if (second === 'key' && method === 'GET') return reply({key: await publicKey(env, url.origin)});
       if (!second && method === 'PUT') {const device = await cleanDevice(body); if (typeof device === 'string') bad(400, device); else await keepPush(env, who.hub.id, whose, who.session, device); return reply({});}
       if (!second && method === 'DELETE') {await dropPush(env, who.session).run(); return reply({});}
+      // A member's kinds turned off on this device (src/data.ts, MEMBER_KINDS), the whole list each time.
+      if (second === 'off' && method === 'PUT' && who.person) {const off = list(body.off, MEMBER_KINDS.length, 20, 'Kinds').filter(id => MEMBER_KINDS.some(kind => kind.id === id)); if (!await turnedOff(env, who.session, [...new Set(off)])) bad(400, 'Turn notifications on for this device first.'); return reply({});}
       if (second === 'test' && method === 'POST') {const [result = 'off'] = await pushTo(env, who.hub.id, whose, {title: 'A test', body: 'Notifications from your hub show up here.', open: who.person ? '#/me' : '#/hub/status', ttl: 300, urgency: 'high'}, who.session); return reply({result});}
       bad(404, 'Not found');
     }

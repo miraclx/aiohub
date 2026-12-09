@@ -550,12 +550,26 @@ limits, NT notifications) and a number. Confidence: measured
   (RFC 8292); it says a title, the same line the address gets, and the page to open, nothing else. 404 or 410 drops the device; 429 and
   5xx are logged by class and not tried again (nothing else is retried either). A sign-in that ends (signed out, or its 30 days over)
   takes its device along; the same device signing in again takes notifications up again by itself, since the browser already allowed them.
-  The service worker shows a notification and opens its page; it caches nothing and handles no request. Members: built (their switch
-  under You, the offer once after joining, the manager's count of their devices) but hidden until a member kind exists, by one list
-  (src/data.ts, MEMBER_KINDS: watching together is to be the first).
+  The service worker shows a notification and opens its page; it caches nothing and handles no request. Members get notifications of
+  their own (learned:D-NT-2), by the same means; one list (src/data.ts, MEMBER_KINDS) is the gate for everything a member is offered.
 - Measured: one send, encrypting and signing, about 0.75 ms of CPU (Node 23 on an M-series Mac: 0.67 ms encrypting, 0.08 ms signing;
   the signed token is kept an hour for each push service). Sent from where notifications already go (the cron, and a page's own call).
 - Code: `worker/push.ts`, `worker/failover.ts` (send, PUSHED), `worker/needs.ts`, `worker/api.ts` (push routes, manifest), `src/push.tsx`, `src/data.ts` (MEMBER_KINDS), `public/sw.js`, `migrations/0088_signins_push.sql`
+- Home: [features.md](features.md), Notifications; [PRIVACY.md](../PRIVACY.md), Notifications.
+
+### D-NT-2 What a member is told: their daily limit, Trakt, an app gone quiet; nothing else
+- Decided: 9 Dec, by the owner.
+- Rule: four kinds, each with a switch of its own on each device (all on when the device is turned on): nearing their daily limit (at
+  80%, "You’re nearing your daily limit.", no share in the words); reached it ("You’ve reached today’s limit. Plays start again in about
+  6 hours.": a length of time, rounded to the hour, "in under an hour" below one, never a clock time, as the hub cannot be sure of the
+  device's time zone; limits start again at 00:00 UTC); Trakt needs them to sign in again (opens their Accounts); an app of theirs stopped
+  reporting plays ("Strand stopped reporting plays. Check it’s up to date."). The last two are their own Needs a look lines, read in
+  the same look as the manager's (no reads more). Each kind at most once a day for each person; the two limits once a UTC day; the other
+  two once while they stay. Never while they are paused or after they left. Not to be added: anything about being paused by the manager
+  (pausing stays neutral), about being brought back after leaving, or about what is out or new to watch (tracker apps do that).
+  They are offered under You (Turn on notifications) and once after joining ("Turn on notifications on this device?", Not now puts it
+  away on that device); their manager sees on their page where notifications are on and on how many devices.
+- Code: `worker/members.ts`, `worker/needs.ts`, `worker/push.ts` (pushTo, turnedOff), `src/data.ts` (MEMBER_KINDS), `src/push.tsx` (ThisDevice, PushOffer)
 - Home: [features.md](features.md), Notifications; [PRIVACY.md](../PRIVACY.md), Notifications.
 
 ## People in a hub
@@ -566,8 +580,7 @@ limits, NT notifications) and a number. Confidence: measured
 - Rule: each sign-in keeps when it began, when it was last used (written at most once an hour, to keep writes low), a short label of its
   browser and device ("Safari on iPhone", from the user agent; the user agent itself is not kept) and whether the page said it is an
   installed app. Never an IP address. Listed under You for a member and on their page's Settings for their manager, and on the
-  manager's account for their own: label, last used, whether notifications are on there (to the manager for a member only once member
-  kinds exist), and Sign out for each but this device, which ends it and its notifications; and Sign out everywhere else. Sign-ins whose
+  manager's account for their own: label, last used, whether notifications are on there, and Sign out for each but this device, which ends it and its notifications; and Sign out everywhere else. Sign-ins whose
   30 days are over are deleted daily.
 - Code: `worker/api.ts` (whoIs, newSession, signinsOf, signOut), `worker/forget.ts`, `src/push.tsx` (SignedInOn), `migrations/0088_signins_push.sql`
 - Home: [features.md](features.md), People and limits; [PRIVACY.md](../PRIVACY.md), What a hub keeps.

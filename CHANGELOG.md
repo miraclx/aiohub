@@ -13,7 +13,11 @@ Newest first. Dates are the commit dates on `main`.
   says it is gone, and a device that signs in again takes them up again by itself. One send is about 0.75 ms of CPU. The ntfy, Discord or
   Slack address stays, folded under "Also send them to ntfy, Discord, Slack or another address", as an extra place the same lines go
   ("Also sent to ntfy.sh"). The site has a web app manifest (named after the hub) and a service worker that only shows notifications.
-  Members' side is built and hidden until the hub has something to tell them (src/data.ts, MEMBER_KINDS). learned:D-NT-1.
+  learned:D-NT-1.
+- Members get notifications of their own on their devices (under You, and offered once after joining): nearing their daily limit,
+  reached it ("Plays start again in about 6 hours": how long, never a clock time), Trakt to sign in to again, and an app that stopped
+  reporting plays, each with a switch on each device, each at most once a day, never while paused or after leaving. Worked out in the
+  same look as the manager's Needs a look lines, reading nothing more. One list is the gate (src/data.ts, MEMBER_KINDS). learned:D-NT-2.
 - Sign-ins to the site are recorded: when each began and was last used (written at most once an hour), its browser and device in short
   ("Safari on iPhone · Home Screen app"), never an address or the whole user agent. Signed in on, on the account page, under You, and on a
   person's Settings for their manager, lists them with Sign out for each and Sign out everywhere else; ended sign-ins are deleted daily.

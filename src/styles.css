@@ -629,6 +629,9 @@ a.primary.button { display: inline-flex; align-items: center; min-height: 34px; 
 .also-send { display: block; width: 100%; text-align: left; min-height: 32px; }
 .also-send + .notify-setup { margin-top: 10px; }
 .signins .push-count { margin: -4px 0 10px; }
+.push-kinds { margin-top: 10px; padding-top: 4px; border-top: 1px dashed var(--line); }
+.push-kinds .setting { padding: 8px 0; }
+.push-kinds .setting h3 { font-weight: 500; font-size: 14px; }
 .notice-card .server-field { margin-top: 12px; }
 .notice-card .server-field h3 { margin: 0; font-size: 15px; }
 .notice-card .server-field p { color: var(--muted); font-size: 14px; margin: 2px 0 0; }
