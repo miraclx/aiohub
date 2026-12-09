@@ -846,8 +846,13 @@ limits, NT notifications, ST the manager's Status page, WT watching together) an
 - Rule: a session is its starter, the people who joined (asked from the starter's page; each joins on their own page) and a start and an
   end. Any title counts, titles changing as they go. One play counts for the group at a time: the first one playing once it starts; it
   keeps that place while it is heard from (its own screen goes on to the next title after a stop), and another takes it once it has been
-  quiet 15 minutes or stopped 5 minutes ago. Another play by anyone meanwhile is theirs alone; someone whose own play of the same title is
-  going is counted from their own, once (a moment counted for them before it goes). Counted from the session's start for everyone who
+  quiet 15 minutes or stopped 5 minutes ago. One play at a time (owner, later on 9 Dec, replacing "another play is theirs alone"):
+  while that play is live (it moved in the last 5 minutes, and has not stopped), someone in the session, the starter included, who asks to
+  play a different title on any device gets the gate's version alone (as a pause or a spent limit does), saying "You're watching together
+  with Ben. Leave the session to play something else."; the same title, a show's other episodes, and the screen playing it go on. Nothing
+  is held once it stopped or went quiet, the session is over, whoever played it left, or they left. A play that still gets through (an
+  app that plays without asking) is theirs alone. Someone whose own play of the same title is going is counted from their own, once (a
+  moment counted for them before it goes). Counted from the session's start for everyone who
   joined, however late. What counting writes for each: their history here (each report noted again as theirs, same times, the device it
   played on), the same report sent on to their own server with a finish ticked there (so their Continue Watching and Next Up move), their
   Trakt with their sync on as their own play goes; a late join copies what was counted so far (a finish ticked and sent to Trakt dated when
@@ -857,7 +862,7 @@ limits, NT notifications, ST the manager's Status page, WT watching together) an
   Not me, on someone's own Activity, takes a play counted for them off their history here and their Trakt: their asking (D-MD-A); their
   own server is left alone. Activity shows a shared play once on everyone's and a group's feed (the starter first, then how many more),
   and on someone's own their line says with whom.
-- Code: `worker/together.ts`, `worker/front.ts` (shared, copied, notMe), `worker/api.ts` (together, sittingsOf), `src/together.tsx`,
+- Code: `worker/together.ts`, `worker/front.ts` (shared, apart, copied, notMe), `worker/api.ts` (together, sittingsOf), `src/together.tsx`,
   `src/activity.tsx` (sharedOnce, DeviceLine), `migrations/0089_together.sql`, `tests/aiom.test.mjs`, `tests/api.test.mjs`
 - Home: [features.md](features.md), History and tracking (Watch together).
 
