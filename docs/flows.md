@@ -136,7 +136,7 @@ By hub: its server id, and the last public answer, until the hub goes.
    restart), the app is sent to the kept address instead. A 401 or 403 goes back as it came.
 5. **Reports** go to the server, and are noted Here beside it.
 
-**Rules:** title facts: waited for 1.5 seconds beyond the server, kept 1 hour a copy; a look-up that fails or is late leaves the versions in the server's order, and never fails the answer. IntroDB: 2 seconds. Progress is noted once a minute, every 10 minutes while paused, at once for a pause or carrying on (and, with
+**Rules:** title facts: waited for 1.5 seconds beyond the server, kept 1 hour a copy (none found: 5 minutes), a look-up under way shared by requests for up to 10 seconds; a look-up that fails or is late leaves the versions in the server's order, and never fails the answer. IntroDB: 2 seconds. Progress is noted once a minute, every 10 minutes while paused, at once for a pause or carrying on (and, with
 Trakt sync on, a jump of over a minute). A report within 30 minutes of the last, on the same device, is the same sitting; within 45 while it stays paused. A paused title
 is under Watching now while heard within 45 minutes (a sleeping Mac reports every 16 to 17), then under its day, "last heard"; a playing one, 3 minutes. Each note while paused adds the reports since the last one: Needs a look says a paused player from 1,000, while it still reports. Finished is
 **90%**; for a file longer than listed, 95% of the furthest an earlier sitting got to. A report (or Ping) the server fails (5xx,

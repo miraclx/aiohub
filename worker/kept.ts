@@ -56,7 +56,7 @@
    - Each person's are a few: at most DOWN_COPIES and a third of their share of bytes, the ones used longest ago going; and
      theirs go before any of their Home's when the share is full. */
 import type {Env} from './util';
-import {FIVE_MINUTES, MOUNT, firstIn, hex, inTurn, now, outward, serverIdFor, sha, swap, unseal} from './util';
+import {FIVE_MINUTES, MOUNT, borrowed, firstIn, hex, inTurn, now, outward, serverIdFor, sha, swap, unseal} from './util';
 import {EMPTY, OWN_LISTS, customId, ownCatalog} from './rows';
 import {everybodys} from './native';
 import {NODES} from '../src/graph';
@@ -132,15 +132,18 @@ async function hashedId(said: string) {
   const bytes = new Uint8Array(await crypto.subtle.digest('MD5', new TextEncoder().encode(said))); bytes[0] = 0xb2;
   return hex(bytes);
 }
-/* Their own lists, as libraries: the hub's (rows.ts), and AIOMetadata's for someone whose Trakt is connected there. */
-let own: Promise<Set<string>> | undefined;
-const ownViews = () => own ??= Promise.all([...OWN_LISTS.map(row => viewId(row.type, customId(row))), viewId('all', 'trakt.watchlist'), viewId('series', 'trakt.upnext'), viewId('series', 'trakt.unwatched')]).then(ids => new Set(ids));
+/* Their own lists, as libraries: the hub's (rows.ts), and AIOMetadata's for someone whose Trakt is connected there. Each set is
+   kept once made, never the making: a request cut off while making it would leave it unsettled for every later one (learned:L-CF-03);
+   requests that come before one is made each make it (a few dozen hashes). */
+let own: Set<string> | undefined;
+const ownViews = async () => own ??= new Set(await Promise.all([...OWN_LISTS.map(row => viewId(row.type, customId(row))), viewId('all', 'trakt.watchlist'), viewId('series', 'trakt.upnext'), viewId('series', 'trakt.unwatched')]));
 /* Everybody's rows, as libraries and folders (native.ts, everybodys): the same whatever someone watches. */
-let shared: Promise<Set<string>> | undefined;
-const sharedViews = () => shared ??= (async () => {
+let shared: Set<string> | undefined;
+const sharedViews = async () => {
+  if (shared) return shared;
   const {catalogs, collections} = everybodys();
-  return new Set(await Promise.all([...catalogs.map(row => viewId(row.type, row.id)), ...collections.flatMap(item => [hashedId(`collection|${item.id}`), ...item.folders.map(folder => hashedId(`boxset|${item.id}|${folder}`))])]));
-})();
+  return shared = new Set(await Promise.all([...catalogs.map(row => viewId(row.type, row.id)), ...collections.flatMap(item => [hashedId(`collection|${item.id}`), ...item.folders.map(folder => hashedId(`boxset|${item.id}|${folder}`))])]));
+};
 /* Whether what a request is answered with may follow what the person does (`acts`, kept with the copy): one of their own lists, a row
    the hub makes from their watching (Recommended, For you and Right now places), anything of all their films and shows, the newest
    of everything, what's coming up, and anything not known to be everybody's. Not the libraries (AIOMetadata 4.2.3 lists them from the
@@ -331,7 +334,8 @@ export function renewing(ticket: Ticket, time = Date.now()) {
 /* The same request of a person's asked again while the first is on its way (Odin asks for the libraries two or three times as it
    opens, and for the newest films and shows twice): one call to their server, its answer shared (docs/players.md). Never one begun
    before something of theirs moved here, as a tick could look undone. In this running copy of the Worker only. The call goes on
-   if the app that asked first hangs up, and one that joins it asks on its own should it fail or take over PATIENCE. What is shared
+   if the app that asked first hangs up, and one that joins it asks on its own should it fail or take over PATIENCE from its start
+   (as when the request that began it was cut off: learned:L-CF-03), and its own call is the one joined from then on. What is shared
    is their server's answer as it came, so each app's own sign-in and address go into its own (front.ts). A search's call for its
    titles is shared the same way (search.ts, hydrated). */
 export interface Reached<L> {live: L; upstream: Response}
@@ -340,16 +344,23 @@ const flying = new Map<string, {began: number; answer: Promise<Held>}>(), BODILE
 export function together<L>(ticket: Pick<Ticket, 'hub' | 'person' | 'setup' | 'id'>, go: () => Promise<Reached<L>>, behind: (work: Promise<unknown>) => void): {reaching: Promise<Reached<L>>; joined: boolean} {
   const key = `${ticket.hub}/${ticket.person}/${ticket.setup}/${ticket.id}`, had = flying.get(key);
   const open = (held: Held): Reached<L> => ({live: held.live as L, upstream: new Response(BODILESS.has(held.status) ? null : held.text, {status: held.status, headers: held.headers})});
-  if (had && had.began > (movedHere.get(`${ticket.hub}/${ticket.person}`)?.at ?? 0)) {
-    let timer: ReturnType<typeof setTimeout> | null = null;
-    const late = new Promise<null>(done => {timer = setTimeout(() => done(null), PATIENCE);});
-    return {joined: true, reaching: Promise.race([had.answer, late]).then(held => held ? open(held) : go(), () => go()).finally(() => clearTimeout(timer))};
+  const mine = () => {
+    const answer: Promise<Held> = go().then(async ({live, upstream}) => ({live, status: upstream.status, headers: [...upstream.headers].filter(([name]) => !/^content-(encoding|length)$/i.test(name)), text: await upstream.text()}));
+    if (flying.size > 2000) flying.clear();
+    flying.set(key, {began: Date.now(), answer});
+    behind(answer.then(() => undefined, () => undefined).finally(() => {if (flying.get(key)?.answer === answer) flying.delete(key);}));
+    return answer;
+  };
+  const time = Date.now();
+  if (had && time - had.began < PATIENCE && had.began > (movedHere.get(`${ticket.hub}/${ticket.person}`)?.at ?? 0)) {
+    // (Its answer is opened anew for each request that joins it: an answer's body is read once.)
+    return {joined: true, reaching: borrowed(had.answer, had.began + PATIENCE - time).then(held => {
+      if (held) return open(held.value);
+      if (flying.get(key) === had) flying.delete(key);
+      return mine().then(open);
+    })};
   }
-  const answer: Promise<Held> = go().then(async ({live, upstream}) => ({live, status: upstream.status, headers: [...upstream.headers].filter(([name]) => !/^content-(encoding|length)$/i.test(name)), text: await upstream.text()}));
-  if (flying.size > 2000) flying.clear();
-  flying.set(key, {began: Date.now(), answer});
-  behind(answer.then(() => undefined, () => undefined).finally(() => {if (flying.get(key)?.answer === answer) flying.delete(key);}));
-  return {joined: false, reaching: answer.then(open)};
+  return {joined: false, reaching: mine().then(open)};
 }
 
 /* ---------- where a list ends ---------- */
@@ -459,10 +470,12 @@ export async function writable(env: Env, hub: string, time = Date.now()) {
   if (tried) wroteAt = time; else deadUntil = time + DEAD;
   return tried;
 }
-/* Something of theirs moved, from an app: written once a second at most. */
+/* Something of theirs moved, from an app: written once a second at most. A request within that second waits for the write another
+   began WAIT at most (borrowed, util.ts: that request may have been cut off, learned:L-CF-03); should it fail or not come by then,
+   the next change writes again. */
 export async function movedNow(env: Env, hub: string, person: string, time = Date.now()) {
   const key = `${hub}/${person}`, had = movedHere.get(key);
-  if (had && time - had.wrote < 1000) {had.at = time; return had.write;}
+  if (had && time - had.wrote < 1000) {had.at = time; if (!await borrowed(had.write, WAIT)) had.wrote = 0; return;}
   if (movedHere.size > 5000) movedHere.clear();
   const write = moved(env, hub, person, time).run().then(wrote).catch(error => {unwritten(); const here = movedHere.get(key); if (here) here.wrote = 0; throw error;});
   movedHere.set(key, {at: time, write, wrote: time});

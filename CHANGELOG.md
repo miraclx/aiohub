@@ -7,6 +7,13 @@ Newest first. Dates are the commit dates on `main`.
 - A title's details or versions no longer fail when the hub's own look-up for ordering its versions fails: the versions then come in
   the order their server gave, as when the look-up is late. On 7 December one person's app had 16 such answers fail in three minutes
   (502), after another of their requests was cut off at the Free plan's CPU limit (learned:L-CF-03).
+- What a running copy of the hub keeps from one request for the next is only an answer that came, never one still on its way: a
+  request cut off at a limit leaves what it began unfinished for good, and a later request that waited on it failed, or waited in vain.
+  So a title's look-up for ordering its versions is done again by the request that finds it so (it was kept an hour, failing every
+  answer for that person and title), and the same holds for the hub's TMDB key and search words, a search under way, a Trakt read
+  shared by a Home opening, a person's Trakt calls in line, a request shared by an app asking twice at once, the vault's keys, and the
+  notes that a row's renewal or a fetch's naming is under way (each let go after a minute at most). A look-up that found nothing is
+  now really asked again after five minutes. Nothing else changes in what is answered or asked.
 
 ## 2026-12-08
 
