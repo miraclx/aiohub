@@ -8,7 +8,7 @@
 import {AUDIO_MODES, CERTS, FINISHED_AT, LANGUAGES, MARKS, NEAR_END, PAUSED_HEARD, PAUSED_MOST, SUBTITLE_MODES, inAbout, slug, untilReset} from '../src/data';
 import type {AudioMode, SubtitleMode} from '../src/data';
 import type {Env} from './util';
-import {FINISHED} from './finished';
+import {FINISHED, endedOver} from './finished';
 import {uncued} from './cue';
 import {MOUNT, TESTING, blocked, borrowed, failed, getSecret, guesses, logged, newId, newToken, now, outward, outwardPairs, pastListed, putSecret, same, seal, serverIdFor, sha, swap, swapAll, unseal} from './util';
 import type {Call, Clear, Target, Undo} from './trakt';
@@ -535,8 +535,9 @@ async function scrobble(env: Env, hub: string, seat: Seat, kind: 'start' | 'prog
   // A stop, or the app's own tick during the sitting (one from the episode list a while later is no sitting), ending this
   // device's sitting with too little played to count: not a watch. Trakt was told it started, so it is told it paused, and where
   // (briefEnd); told of nothing still going, it hears nothing. Either way the title is as Trakt knew it before the sitting.
+  let sat: {parts: string | null; started: number; updated: number; reached: number} | null = null;
   if (kind === 'stop' || (kind === 'mark' && during)) {
-    const sat = await env.DB.prepare('SELECT parts, started, updated FROM sittings WHERE hub = ? AND person = ? AND item = ? AND device = ? AND undone = 0 ORDER BY started DESC LIMIT 1').bind(hub, seat.person, item, seat.on).first<{parts: string | null; started: number; updated: number}>();
+    sat = await env.DB.prepare('SELECT parts, started, updated, reached FROM sittings WHERE hub = ? AND person = ? AND item = ? AND device = ? AND undone = 0 ORDER BY started DESC LIMIT 1').bind(hub, seat.person, item, seat.on).first<{parts: string | null; started: number; updated: number; reached: number}>();
     if (sat && brief(sat, row.duration)) {
       const again = live && row.scrobbled_was ? row.scrobbled_was : 0, ids = live && row.duration ? row.ids ?? await idsOf(env, hub, seat, item) : null;
       const got = ids ? await deliver(env, hub, seat.person, item, {kind: 'pause', path: '/scrobble/pause', body: {...JSON.parse(ids) as Target, progress: await briefEnd(env, hub, seat.person, item, sat.started, position, row.duration)}}) : 'sent';
@@ -554,16 +555,18 @@ async function scrobble(env: Env, hub: string, seat: Seat, kind: 'start' | 'prog
   // Without a length there is no telling how far in; and under 1% there is nothing for Trakt to keep.
   if (kind !== 'mark' && !row.duration) return;
   // Trakt's episode is the listed one, so how far in is always against the listed length, 100 at most. For a title that runs
-  // longer than listed (`over`) that is left as it is for a start and a stop: a stop past the listed length says 100, and Trakt
-  // counts the listed episode as watched. Only its pause is held under 80% (as carry.ts does for a paused point), where Trakt
-  // would take it for a watch: paused partway through a longer file is not one.
-  const said = want === 'paused' && row.over ? Math.min(PAUSED_MOST, progress) : progress;
+  // longer than listed (`over`) a start goes as it is; its pause is held under 80% (as carry.ts does for a paused point), where Trakt
+  // would take it for a watch: paused partway through a longer file is not one. Its stop is a watch only when the sitting finished it
+  // as the site says (finished.ts, endedOver: within 5% of where earlier sittings got to), the same rule as a play gone quiet (trakt.ts,
+  // sweep): else it is held under 80% too, so Trakt keeps a spot and counts no watch. One meaning for both (the owner, 9 Dec).
+  const held = !!row.over && (want === 'paused' || (kind === 'stop' && !endedOver(sat && {position, reached: sat.reached})));
+  const said = held ? Math.min(PAUSED_MOST, progress) : progress;
   const call = kind === 'mark' ? {kind, path: '/sync/history', body: history(target, new Date().toISOString())}
     : kind !== 'stop' || progress >= 1 ? {kind: want === 'playing' ? 'start' as const : want === 'paused' ? 'pause' as const : 'stop' as const, path: `/scrobble/${want === 'playing' ? 'start' : want === 'paused' ? 'pause' : 'stop'}`, body: {...target, progress: said}} : null;
   const got = call ? await deliver(env, hub, seat.person, item, call) : 'sent';
   if (got === 'off') return;
   // A stop at 80% or more is a watch on Trakt's side, as is a tick: remembered as such, so a tick straight after adds nothing.
-  const kept = kind === 'mark' || (kind === 'stop' && progress >= 80) ? 'watched' : want;
+  const kept = kind === 'mark' || (kind === 'stop' && said >= 80) ? 'watched' : want;
   // A start over nothing still going keeps when Trakt last counted the title as watched, if it had (see above); else nothing.
   const fresh = kept === 'playing' && !live;
   await env.DB.prepare(`UPDATE plays SET scrobbled = ?, scrobbled_at = ?${fresh ? ', scrobbled_was = ?' : ''} WHERE hub = ? AND person = ? AND item = ?`).bind(kept, now(), ...(fresh ? [state === 'watched' ? row.scrobbled_at : null] : []), hub, seat.person, item).run();

@@ -25,6 +25,8 @@ Newest first. Dates are the commit dates on `main`.
   evening as a session (to be removed after use). learned:D-WT-1. Migration 0089 (three new tables).
 - A player gone quiet on a file that runs longer than its listing is a watch on Trakt only when the site counts it finished (95% of the
   furthest an earlier sitting got to); before that, the half-hour stop goes under 80%, so Trakt keeps a spot and counts no watch.
+- A stop the app says itself, on a file that runs longer than its listing, follows the same rule (owner, 9 Dec: one meaning): a watch on
+  Trakt only when that sitting finished it as the site counts it; before, a stop past the listed end always told Trakt 100%.
 - The sign-up page's check (`/api/open`) asks for the setup code only while sign-up is open; a full site no longer says it needs one.
 - An unused API action that set a person's app PIN is gone (nothing in the site called it).
 - Activity's Show is one pick of groups and people (owner; learned:D-AC-2). Open, it has a search ("Search people and groups…"),
