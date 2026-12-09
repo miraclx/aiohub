@@ -1564,6 +1564,65 @@ await owner.reload(); await owner.locator('.activity-bar select').waitFor();
   });
   assert.deepEqual(got, {list: 34, refresh: 34, appearance: 'none', same: []});
 }
+// A line's details wrap within the line (activity.css): with a version named by a long file name, unfolded, nothing passes the screen's
+// edge on a phone or the card's on a wide screen. Before, a grid item's least width was its longest word and the feed ran past both
+// (shown by undoing the rule: the "before" pictures in /tmp/aiohub-design/shots).
+{
+  sqlLocal("UPDATE sittings SET version = 'Paper.Kites.2026.2160p.WEB-DL.DDP5.1.Atmos.DV.HDR10Plus.H.265-SOMEGROUP.mkv · 58.3 GB' WHERE person = 'ada' AND item = 'm-1'");
+  await owner.goto(BASE + '/#/activity'); await owner.reload(); const line = owner.locator('.feed li', {hasText: 'Paper Kites'}); await line.waitFor();
+  const unfold = async () => {const more = line.getByRole('button', {name: 'Show details'}); if (await more.getAttribute('aria-expanded') === 'false') await more.click(); await owner.mouse.move(0, 0);};
+  const spills = () => owner.evaluate(() => {const feed = [...document.querySelectorAll('.feed li')].find(item => item.textContent.includes('Paper Kites')), card = feed.closest('.feed').getBoundingClientRect(), mine = feed.getBoundingClientRect(), text = feed.querySelector('.on-device').getBoundingClientRect();
+    return {page: document.documentElement.scrollWidth > document.documentElement.clientWidth, card: mine.right > card.right + 0.5 || text.right > card.right + 0.5};});
+  const undo = '.feed li > div > *, .now-text > * { min-width: auto !important; overflow-wrap: normal !important; }';
+  for (const width of [390, 1280]) {
+    await owner.setViewportSize({width, height: 844}); await unfold();
+    const before = await owner.addStyleTag({content: undo}); await owner.waitForTimeout(100);
+    assert.deepEqual(await spills(), width === 390 ? {page: true, card: true} : {page: false, card: true}, `without the rule, at ${width}`);
+    await lineShot(owner, `activity-overflow-before-${width}`); await before.evaluate(node => node.remove()); await owner.waitForTimeout(100);
+    assert.deepEqual(await spills(), {page: false, card: false}, `at ${width}`); await lineShot(owner, `activity-overflow-after-${width}`);
+  }
+  await owner.setViewportSize({width: 390, height: 844});
+  sqlLocal("UPDATE sittings SET version = NULL WHERE person = 'ada' AND item = 'm-1'");
+}
+// Watching together (src/together.tsx; learned:D-WT-1): Wren asks Ada; the invite is at the top of her page with Join and Not now; joined,
+// a slim bar on every page of hers says whom she's watching with, and Leave; her card under You says the same, and, once she left, offers to
+// start one with Wren picked. On Activity a play watched together is one line on everyone's: the two initials stacked on the poster's
+// corner, "Ada +1" with both names in its tooltip, and "With Wren" (a link to Wren's Activity) first in its ⋯; on Ada's own, "with Wren"
+// after the device, and Not me in its ⋯ on the one counted for her.
+{
+  const hubId = sqlLocal('SELECT id FROM hubs')[0].results[0].id, at = Math.floor(Date.now() / 1000);
+  sqlLocal(`INSERT INTO together (id, hub, starter, started, moved) VALUES ('tg-b', '${hubId}', 'wren', ${at}, ${at}); INSERT INTO together_people (together, hub, person, invited, joined, answered) VALUES ('tg-b', '${hubId}', 'wren', ${at}, ${at}, ${at}), ('tg-b', '${hubId}', 'ada', ${at}, 0, 0)`);
+  await guest.goto(BASE + '/#/me/home'); await guest.reload(); const invite = guest.locator('.together-bar.invite');
+  await invite.getByText('Wren wants to watch together.', {exact: true}).waitFor(); await shot(guest, '17-together-invite');
+  await invite.getByRole('button', {name: 'Join'}).click(); const bar = guest.locator('.together-bar').filter({hasText: 'Watching with Wren'});
+  await bar.waitFor(); assert.equal(await bar.getByRole('button', {name: 'Leave'}).count(), 1); await shot(guest, '17-together-bar');
+  for (const tab of ['devices', 'activity', 'you']) {await guest.goto(BASE + `/#/me/${tab}`); await bar.waitFor();}
+  const card = guest.locator('.together-card'); await card.getByText('With Wren. What plays counts for everyone in it.', {exact: true}).waitFor(); await shot(guest, '17-together-card-in');
+  await card.getByRole('button', {name: 'Leave'}).click(); await card.getByRole('heading', {name: 'Watch together'}).waitFor(); assert.equal(await bar.count(), 0, 'the bar goes with it');
+  const wren = card.getByRole('checkbox', {name: 'Wren'}); assert.equal(await wren.isChecked(), false); await wren.check(); await shot(guest, '17-together-card');
+  await card.getByRole('button', {name: 'Start'}).click(); await guest.locator('.together-bar').getByText('Waiting for Wren to join', {exact: true}).waitFor();
+  await guest.locator('.together-bar').getByRole('button', {name: 'End'}).click(); await card.getByRole('button', {name: 'Start'}).waitFor();
+  // Activity: a film Wren played and was counted for Ada, in a session Ada started.
+  sqlLocal(`INSERT INTO together (id, hub, starter, started, ended, why) VALUES ('tg-c', '${hubId}', 'ada', ${at - 4000}, ${at - 100}, 'end');
+    INSERT INTO plays (hub, person, item, title, detail, position, duration, device, updated, art, place, net) VALUES ('${hubId}', 'ada', 'tg-m', 'Shared Evening', 'Movie', 2900, 3000, 'Odin · Living room', ${at - 600}, '', 'Lagos, NG', 'Example Fibre'), ('${hubId}', 'wren', 'tg-m', 'Shared Evening', 'Movie', 2900, 3000, 'Odin · Living room', ${at - 600}, '', 'Lagos, NG', 'Example Fibre');
+    INSERT INTO sittings (hub, person, item, started, device, position, updated, place, net, parts) VALUES ('${hubId}', 'ada', 'tg-m', ${at - 3600}, 'Odin · Living room', 2900, ${at - 600}, 'Lagos, NG', 'Example Fibre', '0-2900'), ('${hubId}', 'wren', 'tg-m', ${at - 3600}, 'Odin · Living room', 2900, ${at - 600}, 'Lagos, NG', 'Example Fibre', '0-2900');
+    INSERT INTO together_plays (hub, person, item, started, together, lead, lead_started) VALUES ('${hubId}', 'ada', 'tg-m', ${at - 3600}, 'tg-c', 'wren', ${at - 3600}), ('${hubId}', 'wren', 'tg-m', ${at - 3600}, 'tg-c', 'wren', ${at - 3600})`);
+  await owner.goto(BASE + '/#/activity'); await owner.reload(); const shared = owner.locator('.feed li', {hasText: 'Shared Evening'});
+  await shared.first().waitFor(); assert.equal(await shared.count(), 1, 'one line for the play watched together');
+  assert.deepEqual(await shared.locator('.whose-badge.stacked .avatar').allTextContents(), ['A', 'W']);
+  const who = shared.locator('.whose-many'); assert.equal(await who.locator('[aria-hidden="true"]').textContent(), 'Ada +1'); assert.equal(await who.getAttribute('data-full'), 'Ada and Wren'); assert.equal(await who.locator('.unseen').textContent(), 'Ada and Wren');
+  await shared.getByRole('button', {name: 'Show details'}).click(); await owner.mouse.move(0, 0);
+  assert.equal((await shared.locator('.device-more').innerText()).replace(/\s+/g, ' ').trim(), '· With Wren · Lagos, NG · Example Fibre');
+  assert.equal(await shared.locator('.device-more a.whose').getAttribute('href'), '#/person/wren/activity'); assert.equal(await shared.getByRole('button', {name: 'Not me'}).count(), 0, 'Not me is theirs alone');
+  await shot(owner, '17-together-activity'); await lineShot(owner, 'activity-together-line');
+  await guest.goto(BASE + '/#/me/activity'); const mine = guest.locator('.feed li', {hasText: 'Shared Evening'}); await mine.waitFor();
+  assert.match(await mine.locator('.on-device').innerText(), /^Odin · Living room · with Wren/);
+  await mine.getByRole('button', {name: 'Show details'}).click(); await shot(guest, '17-together-own'); await mine.getByRole('button', {name: 'Not me'}).click();
+  const sure = guest.getByRole('dialog', {name: 'Not you?'}); await sure.getByText('Shared Evening comes off your history here, and off your Trakt if it went there. Nothing else changes.', {exact: true}).waitFor();
+  await sure.getByRole('button', {name: 'Remove'}).click(); await toast(guest).filter({hasText: 'Removed from your history'}).waitFor(); await mine.waitFor({state: 'detached'});
+  assert.deepEqual(sqlLocal("SELECT person FROM sittings WHERE item = 'tg-m'")[0].results, [{person: 'wren'}]);
+  sqlLocal(`DELETE FROM together WHERE hub = '${hubId}'; DELETE FROM together_people WHERE hub = '${hubId}'; DELETE FROM together_plays WHERE hub = '${hubId}'; DELETE FROM sittings WHERE item = 'tg-m'; DELETE FROM plays WHERE item = 'tg-m'`);
+}
 // Whose (learned:D-AC-2): the list is Everyone, then each group's "All of" and its people, in People's order (one group: its people
 // alone). The choice is the address, so Back and a reload keep it, and the Worker is asked for that scope alone.
 {
