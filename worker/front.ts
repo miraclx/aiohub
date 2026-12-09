@@ -10,7 +10,7 @@ import type {SubtitleMode} from '../src/data';
 import type {Env} from './util';
 import {FINISHED} from './finished';
 import {uncued} from './cue';
-import {MOUNT, TESTING, blocked, failed, getSecret, guesses, logged, newId, newToken, now, outward, pastListed, putSecret, same, seal, serverIdFor, sha, swap, unseal} from './util';
+import {MOUNT, TESTING, blocked, borrowed, failed, getSecret, guesses, logged, newId, newToken, now, outward, outwardPairs, pastListed, putSecret, same, seal, serverIdFor, sha, swap, swapAll, unseal} from './util';
 import type {Call, Clear, Target, Undo} from './trakt';
 import {LINK, brief, briefEnd, deliver, history, progressOf, queue, soon, syncOn} from './trakt';
 import {history as historyOf, remember, unmark} from './carry';
@@ -854,9 +854,10 @@ async function calledBy(seat: Seat, item: string) {
    come from what passes through here; the hub never reads the file, nor asks anyone its size. Within those ten minutes a read
    that gets further is still noted, though only once it passes another twentieth of the file or two minutes after the last one
    this copy noted (FOLLOW), so a download that runs on is not taken for one that stopped. `source`: the version the app asked
-   for (MediaSourceId), when it said; the version in brief (`version`, versionOf) is kept from it as a sitting keeps it, for Activity. */
+   for (MediaSourceId), when it said; the version in brief (`version`, versionOf) is kept from it as a sitting keeps it, for Activity.
+   The title's name is asked for once at a time (`naming`), held NAMING at most, should the request asking be cut off (learned:L-CF-03). */
 const NOTED_READS = 10;
-const FETCH = /^\/(?:videos\/([\w-]{1,80})\/stream(?:\.\w{1,8})?|items\/([\w-]{1,80})\/(?:download|file))$/, naming = new Set<string>(), SAME_FETCH = 1800, FOLLOW = 120;
+const FETCH = /^\/(?:videos\/([\w-]{1,80})\/stream(?:\.\w{1,8})?|items\/([\w-]{1,80})\/(?:download|file))$/, naming = new Map<string, number>(), NAMING = 60_000, SAME_FETCH = 1800, FOLLOW = 120;
 const fetchedAt = new Map<string, {at: number; furthest: number | null; size: number | null; wrote: number}>();
 /* A read from the start of the file that is no small peek: no Range at all, `bytes=0-` (to the end), or `bytes=0-N` of 8 MB or
    more. A peek (`bytes=0-65535`), a read from anywhere else, a suffix (`bytes=-N`) or several ranges at once is not. */
@@ -916,8 +917,8 @@ async function fetched(env: Env, hub: string, seat: Seat, id: string, asked: boo
   // but for how far they get (above).
   if (row && (row.asked || row.whole || row.reads === 0 || row.reads >= NOTED_READS)) {if (fetchedAt.size > 5000) fetchedAt.clear(); fetchedAt.set(key, {at: stamp, furthest: row.furthest, size: row.size, wrote: stamp});}
   const named = `${hub}/${seat.person}/${item}/${seat.on}`;
-  if (!row || row.title || naming.has(named)) return;
-  if (naming.size > 5000) naming.clear(); naming.add(named);
+  if (!row || row.title || (naming.get(named) ?? 0) > Date.now()) return;
+  if (naming.size > 5000) naming.clear(); naming.set(named, Date.now() + NAMING);
   try {
     const called = await calledBy(seat, id);
     if (called) await env.DB.prepare('UPDATE fetches SET title = ?, detail = ?, art = ? WHERE hub = ? AND person = ? AND item = ? AND device = ?').bind(called.title.slice(0, 200), called.detail.slice(0, 120), called.art, hub, seat.person, item, seat.on).run();
@@ -1110,9 +1111,11 @@ function ofGate(body: string) {
    per title, asked of the person's own server beside the app's own request and kept an hour in each running copy: an episode's
    show's episode list (the show's id is worked out from the episode's, here.ts), or a film's details. A title's details answer
    holds a film's facts itself. When the look-up fails, or takes more than LATE_FACTS beyond the server's answer, the versions go
-   on as they came (the look-up still finishes, for next time). Never for a paused person: they are offered the gate alone (gateFor). */
-const VERSIONS = /^\/(?:users\/[^/]+\/)?items\/([\w-]{1,80})(\/playbackinfo|\/mediasources)?$/i, LATE_FACTS = 1500, KEEP_FACTS = 3_600_000;
-const kept = new Map<string, {at: number; got: Promise<unknown>}>();
+   on as they came (the look-up still finishes, for next time). Never for a paused person: they are offered the gate alone (gateFor).
+   What a look-up found is kept KEEP_FACTS, and that it found nothing RETRY_FACTS; one under way is joined by requests that come
+   while it is, for LOOKING from its start at most (lookUp). */
+const VERSIONS = /^\/(?:users\/[^/]+\/)?items\/([\w-]{1,80})(\/playbackinfo|\/mediasources)?$/i, LATE_FACTS = 1500, KEEP_FACTS = 3_600_000, RETRY_FACTS = 300_000, LOOKING = 10_000;
+const kept = new Map<string, {at: number; value: unknown}>(), looking = new Map<string, {at: number; got: Promise<unknown>}>();
 /* What a packed id is (here.ts): 1 a film, 2 a show, 4 an episode; 0 for any other id. An episode's show has the same id with its
    kind and its season and episode taken off. */
 function packedKind(id: string): {kind: number; show: string} {
@@ -1121,15 +1124,33 @@ function packedKind(id: string): {kind: number; show: string} {
   const kind = parseInt(hex[2], 16), show = `a1${(2 << 4 | parseInt(hex[3], 16)).toString(16)}${hex.slice(4, 18)}ffffffff${hex.slice(26)}`;
   return {kind, show: kind === 4 ? `${show.slice(0, 8)}-${show.slice(8, 12)}-${show.slice(12, 16)}-${show.slice(16, 20)}-${show.slice(20)}` : ''};
 }
-/* One look-up per person and title, shared by requests that arrive together. One that failed is asked again after five minutes. */
+/* One look-up per person and title, shared by requests that arrive together. What it found is kept (one that found nothing, or
+   failed, is asked again after RETRY_FACTS), never the look-up itself: a request that joins one another request began waits for
+   it through borrowed (util.ts), and should it fail or not come by LOOKING from its start, as one whose request was cut off
+   (learned:L-CF-03), looks up itself. A look-up begun over LOOKING ago is not joined. */
 function lookUp<T>(seat: Seat, key: string, ask: () => Promise<T | null>): Promise<T | null> {
-  const at = `${seat.hub}/${seat.person}/${key}`, known = kept.get(at);
-  if (known && Date.now() - known.at < KEEP_FACTS) return known.got as Promise<T | null>;
-  if (kept.size > 500) kept.clear();
-  const got = ask().catch(() => null);
-  kept.set(at, {at: Date.now(), got});
-  got.then(value => {if (!value) kept.set(at, {at: Date.now() - KEEP_FACTS + 300_000, got});});
-  return got;
+  const at = `${seat.hub}/${seat.person}/${key}`, time = Date.now(), known = kept.get(at), under = looking.get(at);
+  if (known && time - known.at < (known.value ? KEEP_FACTS : RETRY_FACTS)) return Promise.resolve(known.value as T | null);
+  const mine = () => {
+    const got: Promise<T | null> = ask().catch(() => null).then(value => {
+      if (kept.size > 500) kept.clear();
+      kept.set(at, {at: Date.now(), value});
+      if (looking.get(at)?.got === got) looking.delete(at);
+      return value;
+    });
+    if (looking.size > 500) looking.clear();
+    looking.set(at, {at: Date.now(), got});
+    return got;
+  };
+  if (!under || time - under.at >= LOOKING) return mine();
+  return borrowed(under.got as Promise<T | null>, under.at + LOOKING - time).then(got => got ? got.value : mine());
+}
+/* (The tests' way to leave, for this person and title, a look-up begun by a request that has since been cut off: it rejects as
+   such a one does, and no answer is kept. learned:L-CF-03) */
+function deadLookUps(seat: Seat, item: string) {
+  const {kind, show} = packedKind(item), title = kind === 4 ? show : item, dead = Promise.reject(new Error('This promise was created by a request that has since ended, so it can never settle'));
+  dead.catch(() => undefined);
+  for (const key of [`e:${item.toLowerCase()}`, `f:${item.toLowerCase()}`, show, KIN(title)].filter(Boolean)) {const at = `${seat.hub}/${seat.person}/${key}`; kept.delete(at); looking.set(at, {at: Date.now(), got: dead});}
 }
 /* The facts for a title an app asks for. undefined: none are looked up here (a details answer holds a film's facts itself). */
 function factsFor(seat: Seat, item: string, playback: boolean): Promise<Facts | null> | undefined {
@@ -1422,13 +1443,15 @@ async function rightFirst(env: Env, seat: Seat, item: string, text: string, name
   if (one) return JSON.stringify({...answer, MediaSources: [one]});
   if (sources.length < 2) return pair ? JSON.stringify({...answer, MediaSources: shown}) : text;
   const late = new Promise<undefined>(done => setTimeout(() => done(undefined), LATE_FACTS));
-  const known = (facts ? await Promise.race([facts, late]) : undefined) ?? itemFacts(answer);
+  // (A look-up that fails, as one another request began can when that request is cut off, is a look-up with nothing: it never
+  // fails the answer. learned:L-CF-03)
+  const known = (facts ? await Promise.race([facts.catch(() => null), late]) : undefined) ?? itemFacts(answer);
   // Not arranged (no facts in time: their server failing them, step 5, or slow): in the server's order, but each by the id an exchange kept
   // for the title says, as a play of one is turned back by it (front, pairOf); else a play by its own id would be another version's.
   if (!known) {const held = pair ?? await pairOf(env, seat, item); return held ? JSON.stringify({...answer, MediaSources: sources.map(source => typeof source.Id === 'string' ? {...source, Id: exchanged(held, source.Id)} : source)}) : text;}
-  if (!facts && answer.Type === 'Movie') {if (kept.size > 500) kept.clear(); kept.set(`${seat.hub}/${seat.person}/f:${item.toLowerCase()}`, {at: Date.now(), got: Promise.resolve(known)});}
+  if (!facts && answer.Type === 'Movie') {if (kept.size > 500) kept.clear(); kept.set(`${seat.hub}/${seat.person}/f:${item.toLowerCase()}`, {at: Date.now(), value: known});}
   const reader = seat.audio.length ? {audio: seat.audio, subtitles: seat.subs, marks: Object.values(MARKS)} : undefined;
-  const got = arranged(sources, known, item, kin ? await Promise.race([kin, late]) : null, reader);
+  const got = arranged(sources, known, item, kin ? await Promise.race([kin.catch(() => null), late]) : null, reader);
   await keepPair(env, seat, item, got.pair);
   return got.sources === sources ? text : JSON.stringify({...answer, MediaSources: got.sources});
 }
@@ -1569,6 +1592,7 @@ export async function front(request: Request, site: Env, ctx: ExecutionContext, 
   // it was shown is turned back into the server's Id (an exchange made earlier, see keepPair), in the address and in a
   // PlaybackInfo body.
   const asked = seat && !says ? VERSIONS.exec(path) : null, streamed = seat && !asked ? FETCH.exec(lower) : null, title = asked?.[1] ?? streamed?.[1] ?? streamed?.[2] ?? '';
+  if (asked && seat && TESTING(env) && request.headers.get('x-test-dead')) deadLookUps(seat, asked[1]);
   const facts = asked && seat ? factsFor(seat, asked[1], !!asked[2]) : undefined, kin = asked && seat ? kinOf(env, seat, asked[1]) : undefined;
   if (facts) ctx.waitUntil(facts.catch(() => null));
   if (kin) ctx.waitUntil(logged('kin', kin));
@@ -1909,8 +1933,10 @@ export async function front(request: Request, site: Env, ctx: ExecutionContext, 
     }
   }
   if (live) {
-    if (live.kind === VIA) text = outward(swap(text, [[live.base, base]]), live.upId, live.jf, await serverIdFor(env, hub), lower.startsWith('/system/info'));
-    text = swap(text, [[live.upId, live.jf], [live.up, token]]);
+    // (Through AIOMetadata, every address and id of the server's made the hub's and the person's in one pass over the text, not one a
+    // pair: util.ts, swapAll. The addresses swapped below are found here already.)
+    if (live.kind === VIA) text = swapAll(text, [[live.base, base], ...outwardPairs(live.upId, live.jf, await serverIdFor(env, hub), lower.startsWith('/system/info')), [live.upId, live.jf], [live.up, token], [env.UP_ORIGIN + MOUNT, base]]);
+    else text = swap(text, [[live.upId, live.jf], [live.up, token]]);
     // Only ever show a person themselves, never the rest of the household.
     if (lower === '/users' || lower === '/aiostreams/users') {try {const users = JSON.parse(text) as {Id: string}[]; text = JSON.stringify(users.filter(user => user.Id === live!.jf));} catch {/* leave as is */}}
     if (says && type.includes('json')) {try {text = JSON.stringify(gated(JSON.parse(text), url.origin, says, VERSIONS.test(path)));} catch {/* leave as is */}}

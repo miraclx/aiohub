@@ -643,12 +643,14 @@ export async function hiddenShows(env: Env, hub: string, person: string, calls?:
    Trakt side, and For you's look at what they watched. A page past its time is read again behind, after the answer (`behind`: the
    request's waitUntil), with the same reads and writes the request made before it, at most one at a time for a hub, person and list
    in a running copy; the next ask has it. A page never read (just connected; a further page, read for the first time) is still read
-   while asked: nothing kept can stand in. The kept.ts recheck and the cron's readers (recs.ts, ahead.ts, hearts.ts) read as before. */
+   while asked: nothing kept can stand in. The kept.ts recheck and the cron's readers (recs.ts, ahead.ts, hearts.ts) read as before.
+   (One read behind holds the next off RENEWING at most, should the request it runs in be cut off: learned:L-CF-03.) */
 export interface Opened {behind: (key: string, work: () => Promise<unknown>) => void}
-const renewing = new Set<string>();
+const renewing = new Map<string, number>(), RENEWING = 60_000;
 const openedBy = (later: (work: Promise<unknown>) => void): Opened => ({behind: (key, work) => {
-  if (renewing.has(key)) return;
-  renewing.add(key); later(logged('rows behind', work()).finally(() => renewing.delete(key)));
+  if ((renewing.get(key) ?? 0) > Date.now()) return;
+  if (renewing.size > 2000) renewing.clear();
+  renewing.set(key, Date.now() + RENEWING); later(logged('rows behind', work()).finally(() => renewing.delete(key)));
 }});
 
 /* ---------- the addon ---------- */

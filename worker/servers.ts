@@ -92,10 +92,11 @@ export function tally(env: Env, hub: string, server: Server, at: number, verdict
 }
 /* A minute over with failures in it: added to that minute's row, and if that makes it a bad one, to its span of trouble. What a
    span adds is this copy's own counts once the minute was already bad, else the minute's whole (it just turned bad with these). */
-let marking: Promise<CryptoKey> | null = null, markingFor = '';
+// (The key kept once made, never its making: learned:L-CF-03.)
+let marking: {key: CryptoKey; of: string} | null = null;
 async function mark(env: Env, count: Count, person: string) {
-  if (!marking || markingFor !== env.VAULT_KEY) {markingFor = env.VAULT_KEY; marking = crypto.subtle.importKey('raw', new TextEncoder().encode(`server-people/${env.VAULT_KEY}`), {name: 'HMAC', hash: 'SHA-256'}, false, ['sign']);}
-  const signed = new Uint8Array(await crypto.subtle.sign('HMAC', await marking, new TextEncoder().encode(`${count.hub}/${count.server}/${count.minute}/${person}`)));
+  if (marking?.of !== env.VAULT_KEY) {const of = env.VAULT_KEY; marking = {key: await crypto.subtle.importKey('raw', new TextEncoder().encode(`server-people/${of}`), {name: 'HMAC', hash: 'SHA-256'}, false, ['sign']), of};}
+  const signed = new Uint8Array(await crypto.subtle.sign('HMAC', marking.key, new TextEncoder().encode(`${count.hub}/${count.server}/${count.minute}/${person}`)));
   return [...signed.subarray(0, 8)].map(byte => byte.toString(16).padStart(2, '0')).join('');
 }
 async function write(env: Env, count: Count) {

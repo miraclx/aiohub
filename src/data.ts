@@ -220,8 +220,9 @@ export const MEMBER_KINDS: readonly {id: string; title: string}[] = [
 export interface SiteSignIn {id: string; label: string; app?: boolean; started: number; used: number; here?: boolean; push?: boolean}
 export interface Hub {
   /* Notifications on the devices of whoever is signed in (worker/push.ts), once there are any: how many, whether this device is one, and
-     the kinds a member turned off on it (MEMBER_KINDS). */
-  push?: {devices: number; here?: boolean; off?: string[]};
+     the kinds a member turned off on it (MEMBER_KINDS), when the last notification was sent to any (unix seconds), and to how many the
+     last one sent did not go through. */
+  push?: {devices: number; here?: boolean; off?: string[]; last?: number; failing?: number};
   /* A page the manager set for people to open (Hub, General; worker/notice.ts), sent to everyone signed in to the hub. */
   setupPage?: string;
   /* The two servers this site uses unless the hub names its own (the site's settings; manager only). '' where it has none. */

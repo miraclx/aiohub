@@ -13,8 +13,10 @@ Newest first. Dates are the commit dates on `main`.
   says it is gone, and a device that signs in again takes them up again by itself. One send is about 0.75 ms of CPU. The ntfy, Discord or
   Slack address stays, folded under "Also send them to ntfy, Discord, Slack or another address", as an extra place the same lines go
   ("Also sent to ntfy.sh"). The site has a web app manifest (named after the hub) and a service worker that only shows notifications.
-  learned:D-NT-1.
-- Members get notifications of their own on their devices (under You, and offered once after joining): nearing their daily limit,
+  Quiet when fine, as the rest of Status: one line ("On · 2 devices and ntfy.sh · Sent 8 Dec at 12:04") with Change; open by itself
+  when a device's last one didn't go through, or nothing is set up. learned:D-NT-1.
+- Members get notifications of their own on their devices (under You, and offered once after joining): 80% of their daily limit used
+  ("You’ve used 80% of today’s limit."),
   reached it ("Plays start again in about 6 hours": how long, never a clock time), Trakt to sign in to again, and an app that stopped
   reporting plays, each with a switch on each device, each at most once a day, never while paused or after leaving. Worked out in the
   same look as the manager's Needs a look lines, reading nothing more. One list is the gate (src/data.ts, MEMBER_KINDS). learned:D-NT-2.
@@ -23,6 +25,31 @@ Newest first. Dates are the commit dates on `main`.
   person's Settings for their manager, lists them with Sign out for each and Sign out everywhere else; ended sign-ins are deleted daily.
   learned:D-PE-2. Migration 0088 (sessions gain four columns; pushes, a new table, and a trigger that takes a device with its sign-in).
 
+- Hub, Status is quiet when all is well and opens where something isn't (owner; learned:D-ST-1). Today and the daily budget are one
+  section, Today, second from the top: what was used, by person, by app, then the budget and the daily limit; General keeps Name,
+  Backup and Advanced. While all is well, Today shows its headline and anyone near their limit, Background work one line ("All 20
+  jobs on time · last ran at 12:04"), and Notifications and the Refresh address their status line with Change; each opens by itself
+  when the hub nears its budget, a job needs a look, or a last call didn't go through. Nothing is remembered: each load starts from
+  how things stand. The order is Needs a look, Today, Servers, Background work, Notifications, Refresh address.
+- A title's details or versions no longer fail when the hub's own look-up for ordering its versions fails: the versions then come in
+  the order their server gave, as when the look-up is late. On 7 December one person's app had 16 such answers fail in three minutes
+  (502), after another of their requests was cut off at the Free plan's CPU limit (learned:L-CF-03).
+- What a running copy of the hub keeps from one request for the next is only an answer that came, never one still on its way: a
+  request cut off at a limit leaves what it began unfinished for good, and a later request that waited on it failed, or waited in vain.
+  So a title's look-up for ordering its versions is done again by the request that finds it so (it was kept an hour, failing every
+  answer for that person and title), and the same holds for the hub's TMDB key and search words, a search under way, a Trakt read
+  shared by a Home opening, a person's Trakt calls in line, a request shared by an app asking twice at once, the vault's keys, and the
+  notes that a row's renewal or a fetch's naming is under way (each let go after a minute at most). A look-up that found nothing is
+  now really asked again after five minutes. Nothing else changes in what is answered or asked.
+- A very long answer, such as a show's whole episode list asked for at once (one app does; on 7 December such lists, while another
+  person paged through a show of 1,200 episodes at the same moment, went past the Worker's memory), costs far less: one too long to keep a copy of (over 1.8 MB) is no longer read,
+  copied and rewritten for a copy it then could not keep, and the hub's address and the person's ids are put into every answer in one
+  pass over it, not one each. On a list of 1,500 episodes, 3.7 MB, one request's work went from 21 ms and 44 MB at its peak to 7 ms and
+  7 MB; with versions in it (13 MB), from 99 ms and 145 MB to 23 ms and 25 MB. The answers are the same to the byte. One change in
+  what is kept: a page with versions is read to take them out only up to 3.6 MB as it came (twice a copy's most); a longer one is not
+  kept even where what would be left fits.
+- When the hub itself fails a request from an app, the app is told "Something went wrong here. Try again in a moment.", not "The
+  server behind this hub did not answer", which blamed a server that had answered.
 - Hub, Health is called Status (#/hub/status; the old address still opens it): everything on it says how the hub stands and what it
   is doing.
 - The Refresh address is under Hub, Health, below Notifications: like them, an outside address the hub calls, saying whether its last

@@ -486,7 +486,7 @@ async function state(env: Env, who: Who) {
     // The database's reads today on this whole copy (reads.ts), for the manager's Today card and Needs a look: one row.
     mine ? env.DB.prepare('SELECT 1 WHERE 0') : readsQuery(env),
     // Notifications on the devices of whoever is signed in (push.ts): how many, and whether this one is among them. Counts only.
-    env.DB.prepare('SELECT count(DISTINCT p.ref) AS n, coalesce(max(p.session = ?3), 0) AS here, max(CASE WHEN p.session = ?3 THEN p.off END) AS off FROM pushes p JOIN sessions s ON s.id = p.session AND s.expires > ?4 WHERE p.hub = ?1 AND p.person = ?2').bind(hub.id, mine ?? HUB_OWNER, who.session, now()),
+    env.DB.prepare('SELECT count(DISTINCT p.ref) AS n, coalesce(max(p.session = ?3), 0) AS here, max(CASE WHEN p.session = ?3 THEN p.off END) AS off, max(p.sent) AS last, count(DISTINCT CASE WHEN p.result != \'ok\' THEN p.ref END) AS failing FROM pushes p JOIN sessions s ON s.id = p.session AND s.expires > ?4 WHERE p.hub = ?1 AND p.person = ?2').bind(hub.id, mine ?? HUB_OWNER, who.session, now()),
     // Whose For you or Right now rows wait for their pick after a change, and what the time they are ready by goes on (foryou.ts,
     // pickingOf): every change waiting on the site counts, as the cron picks one person a run whatever the hub.
     ...queueAsk(env, hub.id, mine ?? null),
@@ -570,8 +570,9 @@ async function state(env: Env, who: Who) {
       // this hub gets it.
       setupPage: keys.results.some(row => (row as {kind: string}).kind === NOTICE_PAGE) ? await getSecret<string>(env, hub.id, HUB_OWNER, NOTICE_PAGE) ?? '' : '',
       // Notifications on this one's devices (push.ts), once there are any: how many, and whether this device is one.
-      // (A member's device: the kinds turned off on it, once any are.)
-      ...(pushed => pushed?.n ? {push: {devices: pushed.n, ...(pushed.here ? {here: true} : {}), ...(mine && pushed.off && pushed.off !== '[]' ? {off: JSON.parse(pushed.off) as string[]} : {})}} : {})(pushRows.results[0] as {n: number; here: number; off: string | null} | undefined),
+      // (A member's device: the kinds turned off on it, once any are. When the last one was sent to any of them, and to how many the last
+      // one sent did not go through, once either is so.)
+      ...(pushed => pushed?.n ? {push: {devices: pushed.n, ...(pushed.here ? {here: true} : {}), ...(mine && pushed.off && pushed.off !== '[]' ? {off: JSON.parse(pushed.off) as string[]} : {}), ...(pushed.last ? {last: pushed.last} : {}), ...(pushed.failing ? {failing: pushed.failing} : {})}} : {})(pushRows.results[0] as {n: number; here: number; off: string | null; last: number | null; failing: number} | undefined),
       // Requests per hour of watching here lately, so the Daily limit setting can say what a share buys.
       perHour: ratedAs(env, hub.id, rate),
       // The hub's daily budget a share is of (requests.ts, budgetOf), 0 for none: one number, the same for everyone on the hub.
