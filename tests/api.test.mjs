@@ -1676,11 +1676,11 @@ test('a person’s link always asks for that page’s password, their manager in
   const adas = (await as('cy')('POST', '/api/join', {token: link})).body; assert.equal(adas.ask.joined, true); assert.equal(adas.beside, true); assert.equal(adas.ok, undefined);
   // A sign-in beside the manager from before links asked for the password (the manager's browser was once let in without it) no
   // longer counts: that tab is not signed in, the link asks, and the manager's own view is as it was. One made since is fine.
-  const MONTH = 30 * 86400, since = Date.UTC(2026, 10, 28, 22) / 1000, was = sql("SELECT id, expires FROM sessions WHERE person = 'cy'");
-  assert.equal(was.length, 1); sql(`UPDATE sessions SET expires = ${since + MONTH - 60} WHERE person = 'cy'`);
+  const since = Date.UTC(2026, 10, 28, 22) / 1000, was = sql("SELECT id, started FROM sessions WHERE person = 'cy'");
+  assert.equal(was.length, 1); sql(`UPDATE sessions SET started = ${since - 60} WHERE person = 'cy'`);
   assert.equal((await as('cy')('GET', '/api/state')).status, 401); assert.equal((await as('cy')('POST', '/api/people/cy/passkeys/options', {})).status, 401); assert.equal((await browser('GET', '/api/state')).body.role, 'owner');
   const asked = (await as('cy')('POST', '/api/join', {token: cys})).body; assert.equal(asked.ok, undefined); assert.equal(asked.ask.joined, true); assert.equal(asked.beside, true);
-  sql(`UPDATE sessions SET expires = ${was[0].expires} WHERE person = 'cy'`); assert.equal((await as('cy')('GET', '/api/state')).body.personId, 'cy');
+  sql(`UPDATE sessions SET started = ${was[0].started} WHERE person = 'cy'`); assert.equal((await as('cy')('GET', '/api/state')).body.personId, 'cy');
   // Sign out in Cy's tab ends Cy's sign-in alone.
   assert.equal((await as('cy')('POST', '/api/signout', {})).status, 200); assert.equal((await as('cy')('GET', '/api/state')).status, 401); assert.equal((await browser('GET', '/api/state')).body.role, 'owner');
   // A wrong password is refused for the manager as for anyone, and counted the same way: the link is cut off after a few, for
@@ -1753,7 +1753,7 @@ function vapidOf(header, key, aud) {
 const madeSignIn = ({account = null, hub: in_ = null, person = null, used, label = '', ua = ''}) => {
   const token = `s${randomBytes(18).toString('base64url')}`, id = createHash('sha256').update(token).digest('hex'), at = Math.floor(Date.now() / 1000);
   sql(`INSERT INTO sessions (id, account, hub, person, expires, started, used, label, app) VALUES ('${id}', ${account ? `'${account}'` : 'NULL'}, ${in_ ? `'${in_}'` : 'NULL'}, ${person ? `'${person}'` : 'NULL'}, ${at + 86400}, ${at - 9 * 86400}, ${used ?? at}, '${label}', 0)`);
-  return {id, ask: async (method, path, body, headers = {}) => {const got = await fetch(BASE + path, {method, headers: {origin: BASE, 'content-type': 'application/json', cookie: `hub_s=${token}`, ...(ua ? {'user-agent': ua} : {}), ...headers}, body: body === undefined ? undefined : JSON.stringify(body)}); return {status: got.status, body: await got.json().catch(() => null)};}};
+  return {id, ask: async (method, path, body, headers = {}) => {const got = await fetch(BASE + path, {method, headers: {origin: BASE, 'content-type': 'application/json', cookie: `hub_s=${token}`, ...(ua ? {'user-agent': ua} : {}), ...headers}, body: body === undefined ? undefined : JSON.stringify(body)}); return {status: got.status, body: await got.json().catch(() => null), cookie: got.headers.get('set-cookie') ?? ''};}, token};
 };
 const IPHONE_APP = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148', MAC_CHROME = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
 test('Web Push as the RFCs say: a message sealed for one device (RFC 8291, its own example to the byte, and read back with the device’s keys), and the site’s token signed for one push service (RFC 8292), kept a while; a browser and device named in short', {skip: !process.features.typescript}, async () => {
@@ -1855,10 +1855,17 @@ test('sign-ins to the site recorded: when each began and was last used (written 
   const made = sql(`SELECT id, started, used, label, app FROM sessions WHERE hub = '${hubId}' AND person = 'ada' ORDER BY started DESC, rowid DESC LIMIT 1`)[0];
   assert.deepEqual([made.label, made.app], ['Safari on iPhone', 1]); assert.ok(Math.abs(made.started - now()) < 60 && made.used === made.started);
   // Last used: written when a request comes an hour or more after the last one written, never more often; its label filled then if it had none.
-  const old = madeSignIn({hub: hubId, person: 'ada', used: now() - 7200, ua: MAC_CHROME}), usedOf = () => sql(`SELECT used, label, app FROM sessions WHERE id = '${old.id}'`)[0];
-  assert.equal((await old.ask('GET', '/api/state')).status, 200); let got = usedOf(); assert.ok(Math.abs(got.used - now()) < 60); assert.deepEqual([got.label, got.app], ['Chrome on Mac', 0]);
-  sql(`UPDATE sessions SET used = ${now() - 1800} WHERE id = '${old.id}'`); await old.ask('GET', '/api/state', undefined, {'x-app': '1'}); got = usedOf(); assert.ok(Math.abs(got.used - (now() - 1800)) < 5, 'not within the hour'); assert.equal(got.app, 0);
+  const old = madeSignIn({hub: hubId, person: 'ada', used: now() - 7200, ua: MAC_CHROME}), usedOf = () => sql(`SELECT used, expires, label, app FROM sessions WHERE id = '${old.id}'`)[0];
+  // In the same write it is renewed (owner, 9 Dec): it lasts 30 days from this use, and its cookie is sent again to last as long. Within
+  // the hour, neither.
+  const renewed = await old.ask('GET', '/api/state'); assert.equal(renewed.status, 200); let got = usedOf();
+  assert.ok(Math.abs(got.expires - (now() + 30 * 86400)) < 60, `${got.expires}`); assert.match(renewed.cookie, new RegExp(`^hub_s=${old.token}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=2592000$`)); assert.ok(Math.abs(got.used - now()) < 60); assert.deepEqual([got.label, got.app], ['Chrome on Mac', 0]);
+  sql(`UPDATE sessions SET used = ${now() - 1800}, expires = ${now() + 86400} WHERE id = '${old.id}'`); const quiet = await old.ask('GET', '/api/state', undefined, {'x-app': '1'}); got = usedOf();
+  assert.ok(Math.abs(got.used - (now() - 1800)) < 5, 'not within the hour'); assert.equal(got.app, 0); assert.ok(Math.abs(got.expires - (now() + 86400)) < 5, 'nor renewed'); assert.equal(quiet.cookie, '');
   sql(`UPDATE sessions SET used = ${now() - 3601} WHERE id = '${old.id}'`); await old.ask('GET', '/api/state', undefined, {'x-app': '1'}); got = usedOf(); assert.ok(Math.abs(got.used - now()) < 60); assert.deepEqual([got.label, got.app], ['Chrome on Mac', 1]);
+  assert.ok(Math.abs(got.expires - (now() + 30 * 86400)) < 60, 'renewed again');
+  // A sign-in past its 30 days is over, used or not: nothing renews it.
+  sql(`UPDATE sessions SET used = ${now() - 7200}, expires = ${now() - 1} WHERE id = '${old.id}'`); assert.equal((await old.ask('GET', '/api/state')).status, 401); sql(`UPDATE sessions SET expires = ${now() + 86400} WHERE id = '${old.id}'`);
   // Listed for them: each still on, most recently used first, this one said so; whether notifications are on at each is theirs to see.
   assert.equal((await phone('PUT', '/api/push', deviceFor('ada-iphone').json)).status, 200);
   const mine = (await phone('GET', '/api/people/ada/signins')).body.signins, iphone = mine.find(one => one.here);

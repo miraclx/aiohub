@@ -3,7 +3,7 @@
      the hub its push address, kept for this sign-in. Its switch turns it off: the hub forgets it and the browser drops it. An iPhone or iPad
      gets notifications only from the site added to the Home Screen and opened from there: in Safari itself, the card says how. Blocked:
      where to allow them again, plainly. Elsewhere the button, with nothing to install.
-   - A device that had them on and signs in again (a sign-in lasts 30 days) hands its push address to the new sign-in by itself (relink):
+   - A device that had them on and signs in again (a sign-in unused for 30 days ends) hands its push address to the new sign-in by itself (relink):
      the browser already allowed it, and nothing is asked again.
    - Members get them too (under You, and offered once after joining), for their own kinds (MEMBER_KINDS, src/data.ts: the one gate), each
      with a switch of its own on each device.

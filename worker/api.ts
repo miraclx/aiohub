@@ -58,8 +58,9 @@ const reply = (body: unknown, status = 200, headers: Record<string, string> = {}
 const COOKIE = 'hub_s', KEPT = 'hub_m', AS = 'hub_p_', MONTH = 30 * 86400;
 /* Until 2026-11-28 a manager's browser was let into a joined person's page from their link with no password. A sign-in as a
    person that sits with a manager's in one browser (AS, or the older KEPT) and was made before this moment may be one of those,
-   so it no longer counts (whoIs): the link asks for the password, as it now always does. A session lasts MONTH from when it is
-   made, which is how its age is read. Nothing made after this moment is touched, and this can go a month after it. */
+   so it no longer counts (whoIs): the link asks for the password, as it now always does. Its age is read from when it began (`started`;
+   for one made before sign-ins were recorded, migration 0088 set that from its expiry, a MONTH after it was made). Nothing made after
+   this moment is touched. */
 const ASKED_SINCE = Date.UTC(2026, 10, 28, 22) / 1000;
 const cookieOf = (request: Request, name: string) => new RegExp(`(?:^|;\\s*)${name}=([^;]+)`).exec(request.headers.get('cookie') ?? '')?.[1];
 const asOf = (request: Request) => {const id = request.headers.get('x-as') ?? ''; return /^[a-z0-9][a-z0-9-]{0,63}$/.test(id) ? id : '';};
@@ -192,22 +193,27 @@ async function whoIs(request: Request, env: Env, own = false): Promise<Who | nul
   if (!token) return null;
   // The session, its account and its hub in one trip to the database: every request starts here, and each trip is slow from afar.
   const session = await sha(token), at = now(), [rows, accounts, hubs] = await env.DB.batch([
-    env.DB.prepare('SELECT s.account, s.hub, s.person, s.expires, s.used, s.label, coalesce(p.left_at, 0) AS left_at FROM sessions s LEFT JOIN people p ON p.hub = s.hub AND p.id = s.person WHERE s.id = ?1 AND s.expires > ?2').bind(session, at),
+    env.DB.prepare('SELECT s.account, s.hub, s.person, s.expires, s.started, s.used, s.label, coalesce(p.left_at, 0) AS left_at FROM sessions s LEFT JOIN people p ON p.hub = s.hub AND p.id = s.person WHERE s.id = ?1 AND s.expires > ?2').bind(session, at),
     env.DB.prepare('SELECT a.id, a.username, a.name, a.theme, a.accent FROM sessions s JOIN accounts a ON a.id = s.account WHERE s.id = ?1 AND s.expires > ?2').bind(session, at),
     env.DB.prepare(`SELECT h.id, h.code, h.owner, h.data, h.version FROM sessions s JOIN hubs h ON h.owner = s.account WHERE s.id = ?1 AND s.expires > ?2
       UNION ALL SELECT h.id, h.code, h.owner, h.data, h.version FROM sessions s JOIN hubs h ON h.id = s.hub WHERE s.id = ?1 AND s.expires > ?2 AND s.account IS NULL`).bind(session, at),
   ]);
-  const row = rows.results[0] as {account: string | null; hub: string | null; person: string | null; expires: number; used: number; label: string; left_at: number} | undefined;
+  const row = rows.results[0] as {account: string | null; hub: string | null; person: string | null; expires: number; started: number; used: number; label: string; left_at: number} | undefined;
   if (!row) return null;
-  // When it was last used, for the sign-in list (signins): written at most once an hour (USE_EVERY), with its label if it had none yet.
-  if (at - row.used >= USE_EVERY) await env.DB.prepare("UPDATE sessions SET used = ?2, label = CASE WHEN label = '' THEN ?3 ELSE label END, app = max(app, ?4) WHERE id = ?1").bind(session, at, labelOf(request.headers.get('user-agent') ?? ''), installed(request)).run();
+  // When it was last used, for the sign-in list (signins): written at most once an hour (USE_EVERY), with its label if it had none yet. In
+  // the same write it is renewed: a sign-in lasts MONTH from its last use (owner, 9 Dec), so a device in use never lapses, nor do its
+  // notifications. Its cookie is sent again with the answer, renewed as well (renewed, api).
+  if (at - row.used >= USE_EVERY) {
+    await env.DB.prepare("UPDATE sessions SET used = ?2, expires = max(expires, ?2 + ?5), label = CASE WHEN label = '' THEN ?3 ELSE label END, app = max(app, ?4) WHERE id = ?1").bind(session, at, labelOf(request.headers.get('user-agent') ?? ''), installed(request), MONTH).run();
+    renewed.set(request, {name: held ? AS + as : COOKIE, token});
+  }
   if (row.account) return accounts.results[0] && hubs.results[0] ? {session, account: accounts.results[0] as Who['account'], hub: hubs.results[0] as HubRow} : null;
   const hub = hubs.results[0] as HubRow | undefined;
   if (!hub || !row.person || (as && row.person !== as)) return null;
   // Only this hub's own manager's session counts as one to go back to.
   const kept = held ? cookieOf(request, COOKIE) : cookieOf(request, KEPT), manager = kept ? await env.DB.prepare('SELECT id FROM sessions WHERE id = ? AND account = ? AND expires > ?').bind(await sha(kept), hub.owner, now()).first<{id: string}>() : null;
   // (From before every such sign-in took the person's password: over. See ASKED_SINCE.)
-  if (manager && row.expires - MONTH < ASKED_SINCE) return null;
+  if (manager && row.started < ASKED_SINCE) return null;
   return {session, hub, person: row.person, ...(row.left_at ? {left: row.left_at} : {}), ...(manager ? {manager: {session: manager.id, token: kept!, ...(held ? {beside: true} : {})}} : {})};
 }
 async function startSession(env: Env, request: Request, subject: {account: string} | {hub: string; person: string}) {
@@ -1848,7 +1854,16 @@ async function pushed(env: Env, hub: string, origin: string, at: number) {
   await homeChanged(env, hub, got);
   if (got?.state === 'ok' && !got.more) await env.DB.batch([env.DB.prepare('DELETE FROM foryou_sync WHERE hub = ? AND at <= ?').bind(hub, row.at), unrested(env, hub)]);
 }
+/* A sign-in renewed as it was used (whoIs): its cookie, sent again with the answer, lasts MONTH from now too. */
+const renewed = new WeakMap<Request, {name: string; token: string}>();
 export async function api(request: Request, env: Env, url: URL, ctx?: ExecutionContext): Promise<Response> {
+  const answer = await routed(request, env, url, ctx), again = renewed.get(request);
+  // (Not over an answer that sets that cookie itself: a sign-in or sign-out has the last word.)
+  if (!again || (answer.headers.get('set-cookie') ?? '').includes(`${again.name}=`)) return answer;
+  const out = new Response(answer.body, answer); out.headers.append('set-cookie', cookie(again.token, MONTH, again.name)['set-cookie']);
+  return out;
+}
+async function routed(request: Request, env: Env, url: URL, ctx?: ExecutionContext): Promise<Response> {
   try {
     const path = url.pathname.slice(5).split('/').map(decodeURIComponent), [first, second, third, fourth] = path, method = request.method;
     // Anything that changes something must come from this site's own pages.

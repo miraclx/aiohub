@@ -3,7 +3,7 @@
    plays on any more forgets too (a play report also clears its own hub's now and then: front.ts). When it last did is kept in `runs`
    (FORGET), for Background work. Times in these tables are in seconds. With it, TMDB's answers past their keep go (source.ts),
    the stream addresses kept for a play past theirs (front.ts, STREAM_KEEP: each write lets its person's own go too), and the log of
-   each day's picks after PICKS_KEEP (foryou.ts, pick_days), and sign-ins to the site that ended (a sign-in lasts 30 days: api.ts), with
+   each day's picks after PICKS_KEEP (foryou.ts, pick_days), and sign-ins to the site that ended (a sign-in lasts 30 days from its last use: api.ts), with
    their devices' notifications (push.ts; migrations/0088, the trigger). */
 import type {Env} from './util';
 import {FIVE_MINUTES, firstIn, now} from './util';

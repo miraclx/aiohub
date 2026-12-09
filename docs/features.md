@@ -214,7 +214,8 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](conf
   today", "3 days ago") and whether notifications are on there. Sign out on one ends it (and its notifications),
   after asking; Sign out everywhere else ends the rest. This device says so and is signed out with the page's own button. A person's
   sign-ins are theirs alone: their manager sees on their Settings only on how many devices they have notifications on ("Notifications
-  · On 2 devices", or "Off"), never where they are signed in. A sign-in lasts 30 days (learned:D-PE-2).
+  · On 2 devices", or "Off"), never where they are signed in. A sign-in lasts 30 days from its last use, so one in use never ends by
+  itself (learned:D-PE-2).
 - **Their page is theirs.** A person's page always asks for their own password or passkey, the manager's browser included. Once
   they have joined, only they connect or disconnect their accounts and turn their syncs on.
 - **Forgotten password.** The manager can reset a person's password (and passkeys) from their Settings. Reset makes a new invite
@@ -377,7 +378,7 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](conf
   other devices" when there are more, listed on the account page. On an iPhone or iPad in Safari the card says "To get notifications on
   this iPhone: tap Share, then Add to Home Screen, then open the hub from there.", as Apple allows them only there. Blocked by the
   browser, it says where to allow them again (on an iPhone: Settings, Notifications, the hub). A tap on one opens Hub, Status. A device
-  signed out, or whose sign-in ran its 30 days, stops getting them; signing in there again takes them up again by itself.
+  signed out, or unused for 30 days (its sign-in ends then), stops getting them; signing in there again takes them up again by itself.
   Below, **Also send them to ntfy, Discord, Slack or another address**, folded away: an extra place the same lines go. With ntfy, step
   by step: install it, subscribe to a topic the
   page makes (long and random, with a link and one for the app), press Send me a code, and type back the six digits that arrive.
