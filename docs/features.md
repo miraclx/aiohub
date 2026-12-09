@@ -380,7 +380,10 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](conf
   use. The hub signs in there the first time it is needed and keeps that sign-in. The server in use is still counted as failing.
 - **Notifications.** A card of its own under Hub, Status, below the Servers lists, off until set up. On top, this device: **Turn on
   notifications** asks the browser, and from then on the hub's lines show up as the device's own notifications (Web Push,
-  learned:D-NT-1), with nothing to install. Once on: a switch to turn them off here, and Send a test, to this device alone; "Also on 2
+  learned:D-NT-1), with nothing to install. Turned on, the device gets one at once, so they see what the hub's look like ("Notifications
+  are on", "Your hub can reach you on this device."; members the same), once for each time it is turned on, not when a new sign-in
+  takes a device up again. Once on: a switch to turn them off here, and Send a test, to this device alone ("A test", "This is how your
+  hub’s notifications look."; titles short enough for one line on an iPhone, which adds "from" and the app's name below); "Also on 2
   other devices" when there are more, listed on the account page. On an iPhone or iPad in Safari the card says "To get notifications on
   this iPhone: tap Share, then Add to Home Screen, then open the hub from there.", as Apple allows them only there. Blocked by the
   browser, it says where to allow them again (on an iPhone: Settings, Notifications, the hub). A tap on one opens Hub, Status. A device
@@ -439,8 +442,9 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](conf
 - **Background work**, under Hub, Status: how it all stands in one line ("All 20 jobs on time · last ran at 12:04"), and behind Show
   jobs every job the hub runs by itself in three groups, each with when it last ran, when it runs next and how far it is ("4 of 11
   Homes"). It names a ready-made list gone or nearly empty. A job needs a look when its last call to the refresh address didn't go
-  through, when Trakt holds the hub (asked to wait, or more than three hours of waits today), or when a ready-made list is gone or
-  nearly empty: the line counts them ("1 job needs a look") and the jobs show by themselves.
+  through, when Trakt's waits today come to more than three hours, or when a ready-made list is gone or nearly empty: the line counts
+  them ("1 job needs a look") and the jobs show by themselves. A shorter wait Trakt asks for, which comes several times on a usual day,
+  is said on the Trakt group's line ("Trakt asked us to wait until 2:40 PM.") and leaves the jobs folded.
   Above the jobs, what yesterday meant ("Background work kept up yesterday, with room to spare.", "only just kept up", or "fell behind
   yesterday: syncs and rows came later.", the runs that had work on hover); in its place, when it is falling behind: "The background work is falling behind: it had work in 8 of every 10 runs for 3 days.
   Running it every minute (RUN_EVERY_MINUTE) lets it keep up." (once it runs every minute and is still over, a second copy of the site

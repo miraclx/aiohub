@@ -586,6 +586,12 @@ limits, NT notifications, ST the manager's Status page) and a number. Confidence
   takes its device along; the same device signing in again takes notifications up again by itself, since the browser already allowed them.
   The service worker shows a notification and opens its page; it caches nothing and handles no request. Members get notifications of
   their own (learned:D-NT-2), by the same means; one list (src/data.ts, MEMBER_KINDS) is the gate for everything a member is offered.
+- Amended 9 Dec, by the owner (after trying it on his iPhone): turning notifications on sends that device one at once, so the person sees
+  what they look like: "Notifications are on", "Your hub can reach you on this device.", the manager's and a member's alike. Once for
+  each turning on: the page says it was a tap (`on`), and the hub sends only when that sign-in did not hold that device already; a new
+  sign-in taking a device up again sends nothing. Send a test says "A test", "This is how your hub’s notifications look.". Titles stay
+  short enough for one line on an iPhone (about 30 characters): an iPhone adds "from" and the app's name on a line of its own below the
+  title of a Home Screen app's notification, which the hub cannot change, so a longer title read as one wrapping onto two lines.
 - Measured: one send, encrypting and signing, about 0.75 ms of CPU (Node 23 on an M-series Mac: 0.67 ms encrypting, 0.08 ms signing;
   the signed token is kept an hour for each push service). Sent from where notifications already go (the cron, and a page's own call).
 - Code: `worker/push.ts`, `worker/failover.ts` (send, PUSHED), `worker/needs.ts`, `worker/api.ts` (push routes, manifest), `src/push.tsx`, `src/data.ts` (MEMBER_KINDS), `public/sw.js`, `migrations/0088_signins_push.sql`
@@ -1151,8 +1157,13 @@ limits, NT notifications, ST the manager's Status page) and a number. Confidence
   Refresh address; General keeps Name, Backup and Advanced. Each part of Status is one summary while all is well, the rest one tap
   away on a button that says whether it is open (aria-expanded), and opens by itself when something isn't: Today when the hub is near
   its budget (80%) or past it, listing anyone near or past their own limit even when folded; Background work when a job needs a look
-  (a refresh call that didn't go through, Trakt holding the hub, a ready-made list gone) or it is falling behind, the line counting
-  them; Notifications and the Refresh address when their last line or call didn't go through, or none has been made yet. No open or
+  (a refresh call that didn't go through, Trakt's waits today past three hours, a ready-made list gone) or it is falling behind, the
+  line counting them; Notifications and the Refresh address when their last line or call didn't go through, or none has been made yet. No open or
   folded state is remembered: each load starts from how things stand, and one tap changes it.
+- Amended 9 Dec, by the owner: a Trakt wait counts only past three hours. Background work opened on his phone during a short wait:
+  Trakt asking the hub to wait counted as needing a look however short, and such waits come several times on a usual day. Now only
+  Trakt's waits today past three hours (TRAKT_LONG, the same point at which the card warns) mark the sending job; a shorter wait is
+  said on the Trakt group's line and leaves Background work folded. A wait Trakt asks for counts in full as it begins
+  (worker/trakt.ts, hold), so one long wait counts at once.
 - Code: `src/pages.tsx` (Status, Today, Background, Notifications, RefreshAddress), `src/styles.css`, `tests/browser.mjs`
 - Home: [features.md](features.md), Servers and safety (Status and General; Quiet when fine, open when not).

@@ -1796,16 +1796,25 @@ test('notifications on a device: the site’s key made once and kept sealed; a d
   for (const bad of [{...phone.json, endpoint: 'https://evil.example/push'}, {...phone.json, endpoint: 'http://fcm.googleapis.com/fcm/send/x'}, {...phone.json, keys: {...phone.json.keys, auth: 'short'}}, {...phone.json, keys: {...phone.json.keys, p256dh: Buffer.alloc(65, 4).toString('base64url')}}, {}])
     assert.equal((await owner('PUT', '/api/push', bad)).status, 400, JSON.stringify(bad).slice(0, 80));
   assert.equal(sql('SELECT count(*) AS n FROM pushes')[0].n, 0);
-  assert.equal((await owner('PUT', '/api/push', phone.json)).status, 200);
+  // Turned on by a tap (the page says `on`): this device is sent one at once, to show what they look like (sent once the answer is
+  // given, so waited for here). Its title short enough for one line on an iPhone.
+  const settle = async (from, n) => {for (let i = 0; i < 100 && pushed().length < from + n; i++) await new Promise(done => setTimeout(done, 50)); await new Promise(done => setTimeout(done, 300));};
+  let from = pushed().length; assert.equal((await owner('PUT', '/api/push', {...phone.json, on: true})).status, 200); await settle(from, 1);
+  const hello = pushed().slice(from); assert.deepEqual(hello.map(one => one.path), ['/notify/fcm.googleapis.com/fcm/send/owner-phone']);
+  assert.deepEqual(JSON.parse(opened(hello[0].body, phone).text), {title: 'Notifications are on', body: 'Your hub can reach you on this device.', open: '#/hub/status'});
+  assert.deepEqual([hello[0].headers.ttl, hello[0].headers.urgency], ['300', 'high']);
+  // Once for each turning on: the same device sent again by the same sign-in is not told again, tap or not.
+  from = pushed().length; for (const again of [{...phone.json, on: true}, phone.json]) assert.equal((await owner('PUT', '/api/push', again)).status, 200);
+  await settle(from, 1); assert.equal(pushed().length, from, 'told once');
   const row = sql('SELECT hub, person, ref, value FROM pushes')[0]; assert.deepEqual([row.hub, row.person], [hubId, '#hub']); assert.match(row.value, /^v1\./);
   assert.ok(!row.value.includes('owner-phone') && !row.ref.includes('owner-phone'), 'the address is sealed, and only hashed beside it');
   assert.deepEqual(await pushOf(owner), {devices: 1, here: true});
   // A test, to this device alone: sealed for it, signed for its push service, said to wait five minutes at most and to wake it.
-  let from = pushed().length; assert.deepEqual((await owner('POST', '/api/push/test', {})).body, {result: 'ok'});
+  from = pushed().length; assert.deepEqual((await owner('POST', '/api/push/test', {})).body, {result: 'ok'});
   const test_ = pushed().slice(from); assert.equal(test_.length, 1); assert.equal(test_[0].path, '/notify/fcm.googleapis.com/fcm/send/owner-phone');
   assert.deepEqual([test_[0].headers['content-encoding'], test_[0].headers['content-type'], test_[0].headers.ttl, test_[0].headers.urgency], ['aes128gcm', 'application/octet-stream', '300', 'high']);
   const claims = vapidOf(test_[0].headers.authorization, key, 'https://fcm.googleapis.com'); assert.equal(claims.sub, BASE); assert.ok(claims.exp > Date.now() / 1000 && claims.exp <= Date.now() / 1000 + 86400);
-  assert.deepEqual(JSON.parse(opened(test_[0].body, phone).text), {title: 'A test', body: 'Notifications from your hub show up here.', open: '#/hub/status'});
+  assert.deepEqual(JSON.parse(opened(test_[0].body, phone).text), {title: 'A test', body: 'This is how your hub’s notifications look.', open: '#/hub/status'});
   // When the last one was sent, for the card's line ("On · 1 device · Sent 12:04"), and that it went through.
   let shown = (await owner('GET', '/api/state')).body.hub.push; assert.ok(Math.abs(shown.last - Date.now() / 1000) < 60, JSON.stringify(shown)); assert.equal(shown.failing, undefined);
   // The manager's lines go to their devices (worker/failover.ts, send): a new line under Needs a look (worker/needs.ts), as it is said,
@@ -1834,11 +1843,17 @@ test('notifications on a device: the site’s key made once and kept sealed; a d
   // Turned off on the laptop: forgotten there; the phone's stays.
   assert.equal((await laptop.ask('DELETE', '/api/push')).status, 200); assert.deepEqual(await pushOf(owner), {devices: 1, here: true}); assert.equal((await owner('GET', '/api/state')).body.hub.push.failing, undefined);
   // The phone signed in again beside its old sign-in (as after a sign-in ended and a new one began there): one device, told once.
-  const again = madeSignIn({account}); assert.equal((await again.ask('PUT', '/api/push', phone.json)).status, 200);
+  // Taken up again by itself (the page sends no `on`): nothing is sent to it.
+  from = pushed().length; const again = madeSignIn({account}); assert.equal((await again.ask('PUT', '/api/push', phone.json)).status, 200);
+  await settle(from, 1); assert.equal(pushed().length, from, 'taken up again: nothing sent');
   assert.equal(sql(`SELECT count(*) AS n FROM pushes WHERE hub = '${hubId}' AND person = '#hub'`)[0].n, 1); assert.deepEqual(await pushOf(owner), {devices: 1});
   assert.equal((await owner('PUT', '/api/push', phone.json)).status, 200); assert.deepEqual(await pushOf(again.ask), {devices: 1});
-  // A member's own (for their own kinds: src/data.ts, MEMBER_KINDS): kept for their sign-in alone.
-  const theirs = deviceFor('ada-phone'); assert.equal((await guest('PUT', '/api/push', theirs.json)).status, 200);
+  // A member's own (for their own kinds: src/data.ts, MEMBER_KINDS): kept for their sign-in alone. Turned on, told the same, once,
+  // opening their own page; nothing to the manager's.
+  const theirs = deviceFor('ada-phone'); from = pushed().length; assert.equal((await guest('PUT', '/api/push', {...theirs.json, on: true})).status, 200); await settle(from, 1);
+  const theirHello = pushed().slice(from); assert.deepEqual(theirHello.map(one => one.path), ['/notify/fcm.googleapis.com/fcm/send/ada-phone']);
+  assert.deepEqual(JSON.parse(opened(theirHello[0].body, theirs).text), {title: 'Notifications are on', body: 'Your hub can reach you on this device.', open: '#/me'});
+  from = pushed().length; assert.equal((await guest('PUT', '/api/push', {...theirs.json, on: true})).status, 200); await settle(from, 1); assert.equal(pushed().length, from, 'told once');
   assert.deepEqual(sql("SELECT person FROM pushes WHERE person != '#hub'").map(one => one.person), ['ada']);
   assert.deepEqual(await pushOf(guest), {devices: 1, here: true}); assert.deepEqual(await pushOf(owner), {devices: 1, here: true});
   assert.equal((await guest('DELETE', '/api/push')).status, 200); assert.equal(await pushOf(guest), undefined);

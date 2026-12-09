@@ -4,6 +4,13 @@ Newest first. Dates are the commit dates on `main`.
 
 ## 2026-12-09
 
+- Turning notifications on now sends that device one at once, "Notifications are on" ("Your hub can reach you on this device."), so
+  you see what the hub's look like; members' devices the same. Once each time they are turned on; a new sign-in taking them up again
+  sends nothing. Send a test now says "A test" ("This is how your hub’s notifications look."). Both titles fit one line on an iPhone.
+  learned:D-NT-1.
+- Background work, on Hub, Status, stays folded through a short Trakt wait. Trakt asking the hub to wait counted as a job needing a
+  look however short, and such waits come several times a day, so it opened often. Now only Trakt's waits today past three hours
+  count, where the card already warns; a shorter wait is still said on the Trakt group's line. learned:D-ST-1.
 - A see-now list (owner; learned:D-RW-3). On their own Accounts page, under Trakt, a person can pick one of their own Trakt lists, or
   make one called See now (private), and its titles come first in their Watchlist row, in the list's own order, then the rest of
   their watchlist; it leaves their My lists row. Once they start one of its titles (two minutes of a film or of any episode of a
