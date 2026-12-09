@@ -8414,6 +8414,8 @@ const tgReady = async () => {
   Object.assign(trakt, {refuse: 0, refuseReads: false, down: false, pace: 0, hold: 0, failReads: 0, stop: 201, expiresIn: 7 * 86400}); waited(); sql("DELETE FROM trakt_outbox WHERE person = 'ada'");
   // (Their servers answer as themselves, not with the Home the kept copies' tests stand in: put back after, tgDone.)
   tgHome ??= {was: fake.home}; fake.home = undefined;
+  // (And none of their servers held down or slowed by a test before that stopped midway.)
+  Object.assign(fake, {homeDown: null, homeWait: 0, postWait: 0, sick: undefined, lost: false, idsDown: false, refuseAll: false, reportDown: undefined, streamDown: undefined, viewsHang: false, body: null, empty: false});
   await connect(); if (!(await matchingOf()).on) await syncOn();
   sql(`DELETE FROM secrets WHERE owner = 'ben' AND kind = 'trakt'; INSERT INTO rows_cache (hub, person, kind, at, items) VALUES ('${hubId}', 'ben', 'certs', 0, '{"certs":{"m90001":"US:PG;@US","m90003":"US:PG;@US","m90004":"US:PG;@US","m90005":"US:PG;@US","m90006":"US:PG;@US","m90007":"US:PG;@US","s90002":"US:TV-MA;@US"},"ids":{},"want":[],"miss":{}}')
     ON CONFLICT (hub, person, kind) DO UPDATE SET items = json_set(rows_cache.items, '$.certs.m90001', 'US:PG;@US', '$.certs.m90003', 'US:PG;@US', '$.certs.m90004', 'US:PG;@US', '$.certs.m90005', 'US:PG;@US', '$.certs.m90006', 'US:PG;@US', '$.certs.m90007', 'US:PG;@US', '$.certs.s90002', 'US:TV-MA;@US')`);
