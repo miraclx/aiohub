@@ -4,6 +4,16 @@ Newest first. Dates are the commit dates on `main`.
 
 ## 2026-12-09
 
+- Picks, the formula as vetted on its log (owner; learned:D-PK-4). F (fresh first) only orders the day now: the bar is checked before
+  it, so a row of someone's own no longer leaves their Home after a few days shown, its place empty; and it applies to every row, so
+  a release or the season no longer rises above their own rows after three days. Each place takes the best row left: the rule that
+  kept two of a kind apart, and two of a kind at most, are gone; three of a kind at most stays (as the day's options keep). A big
+  release with nothing of theirs in it is timely 20 at most, so it is still on everyone's Home in its weeks but no longer above a film
+  they watched this week. A Before row ends on day 17 after its day where they watch (when it is no longer timely), not day 21, and
+  as soon as they have seen the new film. The series of each of their four newest films is a candidate, with no "two a day": one with
+  nothing left to show is no candidate, so it no longer keeps another series of theirs out. On the 9 Dec log replayed forward, for the
+  six people with watching of their own: their own row first on 91 of 102 days to 25 Dec (was 58), places lost to a row with nothing
+  of theirs 20 (was 85), and in a week with no events 168 of 203 places filled (was 127). Everyone is picked for again once.
 - Hub, Status is quiet when all is well and opens where something isn't (owner; learned:D-ST-1). Today and the daily budget are one
   section, Today, second from the top: what was used, by person, by app, then the budget and the daily limit; General keeps Name,
   Backup and Advanced. While all is well, Today shows its headline and anyone near their limit, Background work one line ("All 20

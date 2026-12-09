@@ -845,7 +845,25 @@ limits, ST the manager's Status page) and a number. Confidence: measured
 - Led to: the fallback said where it is from (Why `where`: "out 18 Dec in the US"); a release on until three weeks after the last day it
   opens somewhere, four weeks after TMDB's date at most, kept with no call once TMDB's dates no longer bring it up; over for each
   person three weeks after their own day.
-- Code: `worker/foryou.ts` (goingFrom), `worker/moments.ts` (ahead, onUntil, AFTER), `src/data.ts` (reasonOf, regionName)
+- Code: `worker/foryou.ts` (goingFrom), `worker/moments.ts` (ahead, onUntil, JUST), `src/data.ts` (reasonOf, regionName)
+
+### L-PK-06 The picks score, vetted on its log
+- Tags: picks
+- Seen: 9 Dec, prod, 12 people: each person's 9 Dec pool (pick_days) replayed forward to 9 Jan with the code of the time (228b0c9),
+  which on 9 Dec picks exactly the logged rows for 12 of 12. The parts are on comparable scales and none counts twice inside a score,
+  but: F lowered only rows that were not timely and the bar was checked after it, so a person's own row left Home after a few days
+  shown (its place empty) while timely rows rose above it; a release with nothing of theirs (A 0) scored 55 in its week, above a film
+  they watched a week before (about 53); a Before row with a tie (an earlier film seen, the new one on the watchlist) cleared the bar
+  with T at 0 until day 21; the two-of-a-kind cap cut a third strong row of their own while a weaker row with nothing of theirs took the
+  place, and in a week with no events left places empty. For the six people with watching of their own: in the fortnight to 25 Dec
+  their own row was first on 58 of 102 days, and a row with nothing of theirs held a place while one of their own over the bar was
+  left out on 85 place-days; in a normal week they filled 127 of 203 place-days. Also: a film series with nothing left to show (only
+  the film they saw is out) used one of the day's two series slots, so another series of theirs had no row; a Before row did not
+  check whether they had seen the new film.
+- Evidence: the prod database, read only, 9 Dec; the replay and its tools kept privately.
+- Confidence: measured (two days of log, about 12 situations; the replay holds each day's candidates as they were).
+- Led to: D-PK-4.
+- Code: `src/data.ts` (clears, TIMELY, arrange), `worker/foryou.ts` (choose, goingFrom, candidates)
 
 ### D-PK-1 One pick pool
 - Decided: 8 Dec, by the owner (the design of that day, its replay, and the owner's five answers: D-PK-2).
@@ -855,10 +873,10 @@ limits, ST the manager's Status page) and a number. Confidence: measured
   K, the kind's place in the manager's one order as a weight (two a place, 24 to 0); A, how much it is about them (their watchlist, a
   series or people they watch, what they watched or downloaded lately, by how recent); T, how timely (days to a release in their
   country, since a death, the season's heart, this week's chart); Q, how good the row is; F, five less for each of the last three
-  days a pick that is not timely was shown. Used only at 40 and over with A or T at 15 at least; two of a kind at most; one per film
-  series; the best highest, never two of a kind side by side while anything else is left; a place left over holds nothing and is
-  not sent to the apps; with nothing over the bar, the best Top 10 or New to stream takes the first place. No stand-ins. Every pick
-  keeps its parts and why, which the site words as its reason. Each day's pool is logged 60 days (L-PK-02).
+  days a pick was shown. Used only at 40 and over before F with A or T at 15 at least; three of a kind at most; one per film series;
+  each place the best left (since 9 Dec: D-PK-4); a place left over holds nothing and is not sent to the apps; with nothing over the
+  bar, the best Top 10 or New to stream takes the first place. No stand-ins. Every pick keeps its parts and why, which the site words
+  as its reason. Each day's pool is logged 60 days (L-PK-02).
 - Code: `src/data.ts` (scoreOf, arrange, ABOUT_THEM, TIMELY, orderOf, reasonOf), `worker/foryou.ts` (candidates, goingFrom, choose),
   `worker/moments.ts`, `worker/ahead.ts` (homeOf), `worker/native.ts` (forYouOf), `worker/forget.ts`
 
@@ -868,20 +886,43 @@ limits, ST the manager's Status page) and a number. Confidence: measured
   places, kinds of pick or limit changed were re-picked, as only those were in what a pick depends on (its sig).
 - Rule: how picks are scored is a number (PICKS_VERSION) in every person's sig, so bumping it makes every Home a change, picked through
   the changes queue one person a run, as any change is. Bump it with any change to scoring, choosing or candidates. Set to 2 on 8 Dec,
-  so the next deploy re-picks everyone once, those still on picks from before the redesign among them.
+  so the next deploy re-picks everyone once, those still on picks from before the redesign among them; 3 on 9 Dec (D-PK-4).
 - Code: `src/data.ts` (PICKS_VERSION), `worker/foryou.ts` (placesOf)
 
 ### D-PK-2 The owner's answers to the picks design
-- Decided: 8 Dec, by the owner.
+- Decided: 8 Dec, by the owner; (4) replaced on 9 Dec, by the owner (D-PK-4).
 - Rule: (1) five pick places, two right after Watchlist, then one each after Trending Shows, the Genres folders and Top Rated Shows;
   the hub's Home gets the fifth (migration 0080), people's own Homes keep their places where they are; a place shows only a pick that
-  clears the bar. (2) Big releases are shown to everyone; with nothing of theirs in them they score lower. (3) At least one row on a
-  quiet day: the best Top 10 where they watch or New to stream; the popular stand-ins go. (4) Never two of a kind side by side. (5) One
+  clears the bar. (2) Big releases are shown to everyone; with nothing of theirs in them they score lower (since 9 Dec, timely 20 at
+  most: D-PK-4). (3) At least one row on a quiet day: the best Top 10 where they watch or New to stream; the popular stand-ins go.
+  (4) Each place takes the best row left, at most three of a kind (as the day's options keep): no rule on which kind sits next to
+  which, and no two-of-a-kind cap. Decided 9 Dec, replacing "never two of a kind side by side" and two of a kind at most: whatever a
+  sound formula produces stands, so the formula is what gets fixed (D-PK-4). (5) One
   list of kinds whose order is a weight: movie series, big release, Because, Pick back up, Remembering, More with an actor (new),
   director, season, New to stream, Top 10, their genres, something different (someone in the news last, off until asked for). Also:
-  a Before row stays about a week after the release; a director's row is "Denis Villeneuve, director of Dune", the name shortened to
+  a Before row stays about a week after the release (since 9 Dec, over on day 17, when it is no longer timely, or once they have
+  seen the new film: D-PK-4); a director's row is "Denis Villeneuve, director of Dune", the name shortened to
   the surname before "director of" is dropped, at 40 characters; every pick shows its reason.
 - Code: `src/data.ts` (PICK_ORDER, defaultRows, directorRow), `worker/foryou.ts`
+
+### D-PK-4 The picks formula, vetted
+- Decided: 9 Dec, by the owner (L-PK-06; placement kept simple: each place the best, whatever a sound formula produces).
+- Rule: (1) the bar (40, with A or T at 15) is checked on the score before F: F only orders, it never takes a row off Home; (2) F for
+  every row, timely or not; (3) no two-of-a-kind cap and no rule on which kind sits next to which: each place takes the best left,
+  three of a kind at most (what the day's options keep); (4) a release with nothing of theirs (A 0) is timely 20 at most: still over
+  the bar for everyone in its weeks (K 22 + 20 + Q), never above a row of their own the way a film watched this week is; (5) a Before
+  row is over for them once its T reaches 0, day 17 after its day where they watch (not 21); (6) and once they have seen the new film
+  itself, anywhere the hub counts it as seen; (7) the score picks, no cap upstream pre-empts it: the series of each of their four
+  newest films is a candidate (no more "two a day, the newest first"), and a candidate that would make an empty row (a series with
+  nothing left to show) is none at all, as an empty row is never shown. The four are the calls already made for their newest films;
+  a run short of calls asks the newest first, which are also the likeliest to score most (A by how recent). PICKS_VERSION 3 re-picks
+  everyone once (D-PK-3).
+- Measured: the same replay, steady watching, the six with watching of their own. Fortnight to 25 Dec: own row first 58 to 91 of 102
+  days; place-days lost to a row with nothing of theirs 85 to 20; places filled 485 to 493 of 493. A normal week (no releases, no
+  season): filled 127 to 168 of 203. The other six unchanged. (6) and (7) are outside what the replay models.
+- Not now: partial plays as seeds (the owner deciding); a Top 10 or New to stream with a title on their watchlist counting for more.
+- Code: `src/data.ts` (clears, TIMELY, NOT_THEIRS, PER_KIND, arrange, PICKS_VERSION), `worker/foryou.ts` (choose, goingFrom, candidates),
+  `src/settings.tsx` (ForYouEditor)
 
 ## The refresher
 
