@@ -174,8 +174,10 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](conf
   version played ("1080p · 12.4 GB"), quietly beside the device, where the app said. Also downloads
   ("download stopped at about 40%"), plays an app never reported ("watched about 37 min", from how long its file was read),
   watchlist adds, drops and clears made in the apps. It opens on the last week; scrolling to the end loads the week before,
-  back to the earliest note kept (it says since when). Its Show list picks everyone, a group or one person, kept in the
-  address. Notes go after half a year.
+  back to the earliest note kept (it says since when). Its Show control picks any groups and people at once (Everyone with
+  none picked): a search, then the groups, then the people, each with a tick box. A picked group is whoever is in it now; its
+  people show ticked and greyed while it is picked, so to see only some of a group, unpick it and pick them. The picks show as
+  chips ("Family ×", "Eniola ×", then + Add and Clear; "2 picked" on a phone) and stay in the address. Notes go after half a year.
 - **Downloads and unreported plays count as interest**, never as watched: they seed picked rows and Recommended, and nothing
   downloaded or played without a report is marked watched or sent to Trakt or MDBList.
 - **Connect** Trakt or MDBList, on the Accounts page, and the hub only reads: it fills their rows and sends nothing.

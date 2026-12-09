@@ -4,6 +4,14 @@ Newest first. Dates are the commit dates on `main`.
 
 ## 2026-12-09
 
+- Activity's Show is one pick of groups and people (owner; learned:D-AC-2). Open, it has a search ("Search people and groups…"),
+  then the groups with how many are in each, then the people, each with a tick box. Picked, each shows as a chip ("Family ×",
+  "Eniola ×") with + Add and Clear; on a phone the control says "2 picked" and the chips wrap under it. Lines show for everyone in
+  any group picked and everyone picked, each once. A picked group is whoever is in it now, so someone added later shows without
+  picking again; while it is picked its people are ticked and greyed ("in Family"), and someone picked before their group is folded
+  into it. The "All of" entries are gone (a picked group is that). The address keeps the pick (#/activity?show=group:<id>,person:<id>),
+  so a reload and Back keep it; the older #/activity/person/<id> and #/activity/group/<id> still open, said the new way. The hub
+  reads any number picked in one request, at the cost of one person's.
 - A see-now list (owner; learned:D-RW-3). On their own Accounts page, under Trakt, a person can pick one of their own Trakt lists, or
   make one called See now (private), and its titles come first in their Watchlist row, in the list's own order, then the rest of
   their watchlist; it leaves their My lists row. Once they start one of its titles (two minutes of a film or of any episode of a
