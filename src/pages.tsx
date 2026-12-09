@@ -102,7 +102,7 @@ function PasskeyOffer({page: {hub, live, toast}, person}: {page: PageProps; pers
 }
 
 /* A busy day (Hub's `busy`: the manager's only, past 60% of the site's allowance), as a thin bar on top of People. Dismiss puts it
-   away on this browser until the next day starts (00:00 UTC), when the count starts again. Hub, Health, Background work says it
+   away on this browser until the next day starts (00:00 UTC), when the count starts again. Hub, Status, Background work says it
    too, and cannot be put away. */
 function BusyBar({hub}: {hub: Hub}) {
   const [gone, setGone] = useState(false);
@@ -128,7 +128,7 @@ function lately(seen: Seen, id: string): {text: string; dot: '' | 'ok' | 'today'
 }
 /* Needs a look (src/data.ts, needsOf: the one rule, the Worker's too, worker/needs.ts): a person's name once, with each of their lines
    beneath it, each its own link; a line for today's limit has Add 10% today beside it (AddToday). First, the hub's own line when it reached
-   its daily budget (HubReached). On Health, the servers' lines too (worker/failover.ts, needsOf), under Servers. A person or the hub given
+   its daily budget (HubReached). On Status, the servers' lines too (worker/failover.ts, needsOf), under Servers. A person or the hub given
    more today keeps a line saying so, with Add 10% more, once their own line has gone: it is said where it was pressed. */
 function NeedsLook({needs, hub, servers = [], live, toast, update}: {needs: Need<Person>[]; hub?: Hub; servers?: string[]; live: Live; toast: Toast; update?: PageProps['update']}) {
   const [added, setAdded] = useState<Record<string, {name: string; said: string}>>({}), [hubSaid, setHubSaid] = useState('');
@@ -1009,16 +1009,16 @@ export function HubPage(page: PageProps & {tab: string}) {
   return <>
     <a className="back" href="#/">← People</a>
     <div className="page-head"><h1>Hub</h1><p className="muted">What every group starts with, where things play from, and the hub’s own setup. A group or a person can change anything for themselves.</p></div>
-    <Tabs base="/hub" tab={tab} tabs={[['home', 'Home'], ['playback', 'Playback'], ['sources', 'Sources'], ['health', 'Health'], ['general', 'General']]}/>
+    <Tabs base="/hub" tab={tab} tabs={[['home', 'Home'], ['playback', 'Playback'], ['sources', 'Sources'], ['status', 'Status'], ['general', 'General']]}/>
     {/* The two keys the rows are built from sit above them (Catalogs). What the MDBList one adds is said there, so nothing
         below repeats it. */}
     {tab === 'home' && <><Catalogs hub={hub} live={page.live} toast={toast}/><HomeEditor find={link => page.live.call('POST', '/api/lists', {link})} fail={page.toast} level="hub" limit={hub.defaults.limit} listsOk={!!hub.mdblist} keyHint="It goes under Catalogs, above the rows." rows={withForYou(placed(sharesOn(hub.rows, hub.shared)))} shared={hub.shared} order={props.resolved.values.forYouOrder} tag={() => undefined} onChange={(rows, note) => {update(next => {next.rows = rows;}); toast(note);}}
       onFollow={fromStart(hub.rows) ? () => {update(next => {next.rows = defaultRows();}); toast('Back to the starting Home');} : undefined} followLabel="Back to the starting Home" followBody={BACK_TO_START}/><p className="muted small foot">{following} of {hub.groups.length} groups follow this Home.</p><ForYouEditor {...props} going={goingOf('').going} goingOff={goingOf('').off} places={withForYou(placed(hub.rows)).filter(row => row.on && isPlace(row.id)).map(row => row.id)}/><HomeHint playback="#/hub/playback"/></>}
     {tab === 'playback' && <PlaybackEditor {...props}/>}
     {tab === 'sources' && <SourcesEditor {...props}/>}
-    {/* Health: how it all stands and what needs a look. General: the hub's own settings. */}
-    {tab === 'health' && <Health hub={hub} live={page.live} toast={toast} update={page.update}/>}
-    {tab === 'general' && <><ServerName hub={hub} update={update} toast={toast}/><DailyBudget props={props}/><BackupCard hub={hub} live={page.live} toast={toast}/><RefreshAddress hub={hub} live={page.live} toast={toast}/><Advanced live={page.live} toast={toast}/></>}
+    {/* Status: how it all stands and what needs a look (it was called Health until 9 Dec; #/hub/health still opens it). General: the hub's own settings. */}
+    {tab === 'status' && <Status hub={hub} live={page.live} toast={toast} update={page.update}/>}
+    {tab === 'general' && <><ServerName hub={hub} update={update} toast={toast}/><DailyBudget props={props}/><BackupCard hub={hub} live={page.live} toast={toast}/><Advanced live={page.live} toast={toast}/></>}
   </>;
 }
 
@@ -1189,8 +1189,9 @@ function forYouJob(jobs: NonNullable<Hub['jobs']>, now: number, time: (ms: numbe
   return {name: 'Picked rows', line: 'Picks your picked rows each day, after reading all you’ve watched, and keeps each day’s picks 60 days to tune them.', every: waits, last: `${ran(jobs.pickedAt ?? null)}${!everyone ? '' : waiting ? ` · ${farOf(jobs)}` : now >= start ? ` · ${everyone} of ${everyone} picked today` : ''}`,
     next: waiting ? 'under way' : jobs.syncing ? 'updating apps' : `next run ${day(done || now >= start ? start + DAY_MS : start)}`, busy: waiting};
 }
-/* Hub, Health: what needs a look first (people and servers, one card), then the Servers lists, Notifications, Background work, and Today. */
-function Health({hub, live, toast, update}: {hub: Hub; live: Live; toast: Toast; update?: PageProps['update']}) {
+/* Hub, Status: what needs a look first (people and servers, one card), then the Servers lists, Notifications and the Refresh address
+   (each an outside address the hub calls, saying whether its last call went through), Background work, and Today. */
+function Status({hub, live, toast, update}: {hub: Hub; live: Live; toast: Toast; update?: PageProps['update']}) {
   const [now, setNow] = useState(Date.now()), seen = useSeen(live, hub.v);
   useEffect(() => {const timer = window.setInterval(() => setNow(Date.now()), 30_000); return () => window.clearInterval(timer);}, []);
   const needs = needsOf(hub.people, seen?.left ?? [], seen ? seen.now * 1000 : now);
@@ -1198,6 +1199,7 @@ function Health({hub, live, toast, update}: {hub: Hub; live: Live; toast: Toast;
     <NeedsLook needs={needs} hub={hub} servers={hub.failover?.needs} live={live} toast={toast} update={update}/>
     <Servers hub={hub} live={live} toast={toast}/>
     <Notifications hub={hub} live={live} toast={toast} now={now}/>
+    <RefreshAddress hub={hub} live={live} toast={toast}/>
     <Background hub={hub} live={live} toast={toast}/>
     {hub.today && <section className="today-section"><div className="section-head"><div><h2>Today</h2><p className="muted">The requests this hub has used so far today, by app and by person.</p></div></div><Today hub={hub} live={live} toast={toast}/></section>}
   </>;
@@ -1229,7 +1231,7 @@ function Background({hub, live, toast}: {hub: Hub; live: Live; toast: Toast}) {
       next: jobs.keptDue ? `${jobs.keptDue} ${jobs.keptDue === 1 ? 'Home' : 'Homes'} to do · ${soon}` : 'when something changes'}]),
     (notice => {
       const turn = notice?.again ? Math.max(next, Math.ceil((notice.at + 60) * 1000 / step) * step) : next;
-      return {name: 'Telling apps to refresh', line: 'Calls your refresh address after Home changes. Off unless you set one under General.', every: waits('refresher'),
+      return {name: 'Telling apps to refresh', line: 'Calls your refresh address after Home changes. Off unless you set one above.', every: waits('refresher'),
         last: lastCall(notice, now),
         next: !notice ? 'once an address is set' : notice.waiting ? `${notice.again ? 'one more try' : 'next one'} in ${span(Math.ceil((turn - now) / 60_000) * 60)}` : 'when a Home changes'};
     })(jobs.notice ?? null),
@@ -1533,7 +1535,8 @@ function stateOf(hub: Hub, side: Side, url: string, one: Listed | null, now: num
   if (one?.failing) return {dot: 'bad', off: true, text: `${one.failing.why === 'refused' ? 'Not passing its checks' : 'Not answering'} since ${clock(one.failing.since * 1000)}`};
   if (one) {
     // (Kept ready a week after it stopped being the next in line: worker/api.ts, keptUntil.)
-    if (one.role !== 'next') return {dot: 'off', text: one.until && one.until * 1000 > now ? `Standing by · ready until ${dayOf(one.until)}` : 'Standing by'};
+    // Setups kept there for now: how many, and until when they are removed (owner, 9 Dec: "ready until" did not say they exist).
+    if (one.role !== 'next') return {dot: 'off', text: one.until && one.until * 1000 > now ? `Standing by · still set up for ${one.people ? `${one.people} ${one.people === 1 ? 'person' : 'people'}` : 'the hub'} until ${dayOf(one.until)}, then cleared` : 'Standing by'};
     if (one.ready) return {dot: 'ok', text: `Next in line · Ready${side === 'streams' ? offeredNote(hub, one.missing ?? []) : ''}`};
     if (one.refused) return {dot: 'bad', text: 'Next in line · Didn’t accept the hub’s setup yet. The hub tries again every few minutes.'};
     return {dot: 'wait', text: side === 'streams' ? `Next in line · Getting ready${offeredNote(hub, one.missing ?? [])}` : `Next in line · Getting ready: ${one.done ?? 0} of ${one.of ?? 0}`};
@@ -1543,6 +1546,14 @@ function stateOf(hub: Hub, side: Side, url: string, one: Listed | null, now: num
   if (side === 'home' && moved && !moved.of && now / 1000 - moved.at < DAY_S) return {dot: 'ok', text: `Moved here at ${clock(moved.at * 1000)}: ${moved.from} stopped answering`};
   const state = serverState(hub, SIDES[side].server, now);
   return {dot: state.dot, text: `In use · ${state.text}`};
+}
+/* The two weeks of what AIOStreams gave, said as it is: each count is a time an app asked for a title's versions, not a title. A title
+   someone here has played that came back with none is AIOStreams failing; one nobody here has played may have none anywhere. */
+function streamsLine({since, asked, failed, none}: NonNullable<Hub['streams']>): string {
+  const day = new Date(`${since}T12:00:00Z`).toLocaleDateString(undefined, {day: 'numeric', month: 'short'}), times = (n: number) => n === 1 ? 'once' : `${n} times`;
+  return [`Since ${day}, apps asked for versions ${times(asked)}.`,
+    failed ? `AIOStreams gave none ${times(failed)} for titles played here before.` : 'AIOStreams never failed to answer.',
+    none ? `${times(none)[0].toUpperCase()}${times(none).slice(1)} it had none for a title nobody here has played, which may have none anywhere.` : ''].filter(Boolean).join(' ');
 }
 /* One side's list. Each change is saved at once; making another the top first asks before it does; removing one asks too. */
 function ServerList({side, hub, live, toast, now, uptimes}: {side: Side; hub: Hub; live: Live; toast: Toast; now: number; uptimes: Uptimes | null}) {
@@ -1582,7 +1593,7 @@ function ServerList({side, hub, live, toast, now, uptimes}: {side: Side; hub: Hu
     hub.jobs?.historyMoving || hub.jobs?.historyMoved ? historyMovedLine(hub.jobs.historyMoved ?? 0, hub.jobs.historyMoving ?? 0, named(urls[0] ?? '')) : '', left]
     : [actedLine(hub, 'aiostreams', named), left,
       // What AIOStreams gave when titles were asked to play (worker/servers.ts, countStreams): its trouble never shows as app calls.
-      hub.streams ? `Since ${new Date(`${hub.streams.since}T12:00:00Z`).toLocaleDateString(undefined, {day: 'numeric', month: 'short'})}: ${hub.streams.asked} ${hub.streams.asked === 1 ? 'title' : 'titles'} asked to play, ${hub.streams.failed} got nothing from AIOStreams${hub.streams.none ? `, and ${hub.streams.none} little-known ${hub.streams.none === 1 ? 'title' : 'titles'} had none` : ''}.` : ''];
+      hub.streams ? streamsLine(hub.streams) : ''];
   return <div className={`card server-list ${side}`}>
     <header><h3>{what.title} <small>{what.name}</small></h3>{urls.length > 1 && <span className="muted small">{what.order}</span>}</header>
     {!urls.length ? <p className="muted small">This site has no {what.name} server set up.</p>
@@ -1884,7 +1895,7 @@ export function SetupPage({hub, go, update, toast, live, signedIn, needCode, lin
       work(live.call('PUT', '/api/host', {aiostreams: ownUp, aiometadata: ownMeta}).then(() => live.reload()), () => {setUpTyped(null); setMetaTyped(null); setStep(step + 1);});
     }}>
       <div className="notice"><span>Your hub code is <strong>{hub.code}</strong>. You need it with your password to sign in, so save it now. It’s also on your account page.</span></div>
-      <h1>Which servers should your hub use?</h1><p className="muted">Your hub keeps its setups on two servers. The two filled in below are the ones this site recommends. You can change them later under Hub, Health.</p>
+      <h1>Which servers should your hub use?</h1><p className="muted">Your hub keeps its setups on two servers. The two filled in below are the ones this site recommends. You can change them later under Hub, Status.</p>
       <label htmlFor="setup-aiostreams">AIOStreams address{usual.aiostreams && !ownUp ? <span className="muted"> (recommended)</span> : null}</label><input id="setup-aiostreams" value={up} onChange={event => setUpTyped(event.target.value)} placeholder={usual.aiostreams} autoComplete="off" inputMode="url"/>
       <p className="muted small">{SERVER_DOES.aiostreams}{ownUp && hostOf(usual.aiostreams) ? ` The recommended one is ${hostOf(usual.aiostreams)}.` : ''}</p>
       <label htmlFor="setup-aiometadata">AIOMetadata address{usual.aiometadata && !ownMeta ? <span className="muted"> (recommended)</span> : null}</label><input id="setup-aiometadata" value={meta} onChange={event => setMetaTyped(event.target.value)} placeholder={usual.aiometadata} autoComplete="off" inputMode="url"/>

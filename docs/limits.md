@@ -22,7 +22,7 @@ allowance, at 12 people. Most of it was a few statements reading far more than t
 download, what someone has seen, trimming kept copies, Background work's status. Since 8 December each reads by an index or a count
 kept as it is written. The "after" row is worked out from the 7 December statements, each at its cost per call measured on the local
 database (Miniflare's, the same engine) after the change; the first days after a deploy will say what it really is. The Worker counts
-its own reads now and Today (under Hub, Health) says the day's so far; past 70% it is a Needs a look line and a notification.
+its own reads now and Today (under Hub, Status) says the day's so far; past 70% it is a Needs a look line and a notification.
 
 Kept copies of Homes (since 4 December) are in these. Each person keeps 8 MB at the most, less when many people use the hub: all
 copies together never pass 300 MB (`KEPT_MB`) of the database's 500, the ones used longest ago going first. The Genres folders the

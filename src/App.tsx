@@ -44,7 +44,7 @@ function Frame({page, parts, mine, bar, toastView, sponsor, children}: {page?: P
         {/* Keyed, so moving from one person or group to another never carries the last one's sign-in details over. */}
         {at === 'person' && <PersonPage key={id} {...page} id={id ?? ''} tab={tab ?? 'home'}/>}
         {at === 'group' && <GroupPage key={id} {...page} id={id ?? ''} tab={tab ?? 'home'}/>}
-        {at === 'hub' && <HubPage {...page} tab={id ?? 'home'}/>}
+        {at === 'hub' && <HubPage {...page} tab={id === 'health' ? 'status' : id ?? 'home'}/>}
         {at === 'activity' && <><div className="page-head"><h1>Activity</h1><p className="muted">What everyone is watching.</p></div><Activity hub={hub} pick toast={page.toast} live={page.live}/></>}
         {at === 'account' && <AccountPage {...page}/>}
         {!!at && !['person', 'group', 'hub', 'activity', 'account'].includes(at) && <div className="empty"><p>There’s no page at this address.</p><p><a className="link" href="#/">Go to People</a></p></div>}

@@ -14,8 +14,8 @@ Newest first. Dates are the commit dates on `main`.
   shared by a Home opening, a person's Trakt calls in line, a request shared by an app asking twice at once, the vault's keys, and the
   notes that a row's renewal or a fetch's naming is under way (each let go after a minute at most). A look-up that found nothing is
   now really asked again after five minutes. Nothing else changes in what is answered or asked.
-- A very long answer, such as a show's whole episode list asked for at once (one app does, and a show of 1,200 episodes took its
-  requests past the Worker's memory on 7 December), costs far less: one too long to keep a copy of (over 1.8 MB) is no longer read,
+- A very long answer, such as a show's whole episode list asked for at once (one app does; on 7 December such lists, while another
+  person paged through a show of 1,200 episodes at the same moment, went past the Worker's memory), costs far less: one too long to keep a copy of (over 1.8 MB) is no longer read,
   copied and rewritten for a copy it then could not keep, and the hub's address and the person's ids are put into every answer in one
   pass over it, not one each. On a list of 1,500 episodes, 3.7 MB, one request's work went from 21 ms and 44 MB at its peak to 7 ms and
   7 MB; with versions in it (13 MB), from 99 ms and 145 MB to 23 ms and 25 MB. The answers are the same to the byte. One change in
@@ -23,6 +23,17 @@ Newest first. Dates are the commit dates on `main`.
   kept even where what would be left fits.
 - When the hub itself fails a request from an app, the app is told "Something went wrong here. Try again in a moment.", not "The
   server behind this hub did not answer", which blamed a server that had answered.
+- Hub, Health is called Status (#/hub/status; the old address still opens it): everything on it says how the hub stands and what it
+  is doing.
+- The Refresh address is under Hub, Health, below Notifications: like them, an outside address the hub calls, saying whether its last
+  call went through (it was under General).
+- A server standing by with setups still on it says for whom and what happens: "Standing by · still set up for 12 people until
+  Dec 15, then cleared" (Streams: "for the hub"), not "ready until", which did not say they exist.
+- A server row standing by (and one greyed or leaving) is as tall as the others: its hollow dot took the Home panel's `off` spacing,
+  18 px over the line. That panel's class is `off-rows` now.
+- The line under the Streams list says what it counts: times apps asked for versions, not titles. "Since Dec 4, apps asked for
+  versions 222 times. AIOStreams never failed to answer. 30 times it had none for a title nobody here has played, which may have none
+  anywhere."
 
 ## 2026-12-08
 

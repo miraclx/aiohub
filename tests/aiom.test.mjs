@@ -9469,8 +9469,9 @@ test('tiered readiness: only the next in line is made ready, one standing by hol
   } finally {sql("DELETE FROM hubs WHERE id = 'tier-other'; DELETE FROM rows_cache WHERE hub = 'tier-other'");}
   // Standing by a week: its setups there are left behind for the cleanup (each held until its history is read, where that applies).
   const standing = keptFailover().standing[`home ${TWO}`]; assert.ok(standing > 0);
-  // Meanwhile its row says until when (api.ts, keptUntil: "Standing by · ready until"); once they are left behind, nothing.
-  assert.equal((await shownHomes()).homesAlso.find(one => one.url === TWO).until, standing + 7 * 86_400);
+  // Meanwhile its row says how many people's setups are kept there and until when (api.ts, keptUntil); once they are left behind, nothing.
+  const keptThere = (await shownHomes()).homesAlso.find(one => one.url === TWO);
+  assert.equal(keptThere.until, standing + 7 * 86_400); assert.equal(keptThere.people, everyone.length);
   sql(`UPDATE rows_cache SET items = json_set(items, '$.standing."home ${TWO}"', ${Math.floor(at / 1000) - 8 * 86_400}) WHERE kind = 'failover' AND hub = '${hubId}'`);
   assert.equal(await trigger(at + 300_000), false);
   assert.equal((await shownHomes()).homesAlso.find(one => one.url === TWO).until, undefined);

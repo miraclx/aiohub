@@ -335,7 +335,7 @@ export function HomeEditor({rows, level, onChange, tag, pill, lists = [], needs 
         onOpen={() => isPlace(row.id) && canArrange && row.pick && (onMute || onPlace) ? setPlaceOpen(row.id) : setArranging(row.id)}/>)}</ol>
     </DragDropProvider>
     {!on.length && <p className="empty">Nothing else on Home yet. {canAdd ? 'Add a row, or switch one back on from Add row.' : off.length && canArrange ? 'Switch a row back on below.' : ''}</p>}
-    {!canAdd && canArrange && offList && <div className="off">{offList}</div>}
+    {!canAdd && canArrange && offList && <div className="off-rows">{offList}</div>}
     {adding && <Sheet title="Add a row" onClose={() => setAdding(false)}>
       {/* A picked row first. Never "On Home" like the rest: each tap adds one more, or brings back one that was removed. */}
       <ul className="picks compact quick-rows" aria-label="Picked rows"><li><button type="button" onClick={() => {
