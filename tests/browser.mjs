@@ -1671,7 +1671,7 @@ const opened = async (page, side, n) => {await serverRows(page, side).nth(n).get
   await rows('home').first().locator('strong').getByText('127.0.0.1', {exact: true}).waitFor(); await rows('streams').first().locator('strong').getByText('127.0.0.1', {exact: true}).waitFor();
   sqlLocal('DELETE FROM server_trouble'); await owner.reload(); await rows('streams').first().waitFor();
   assert.deepEqual([await state('home'), await state('streams')], ['In use · Working', 'In use · Working']); assert.equal(await card.locator('input').count(), 0, 'no field until one is added');
-  assert.equal(await rows('home').first().getAttribute('class'), 'first'); assert.equal(await owner.locator('section.refresh').count(), 0, 'the refresh address is under General');
+  assert.equal(await rows('home').first().getAttribute('class'), 'first'); assert.equal(await owner.locator('section.refresh').count(), 1, 'the refresh address is on Status, below Notifications');
   let text = await card.textContent(); assert.ok(text.includes('Your hub stands on two outside services, each with a list.') && text.includes('Your keys are kept on 127.0.0.1.') && !/—|cloudflare|IN USE/.test(text), text);
   await snap('real-16d-servers-card');
   // Trouble going on now: since when and how much of it, on the row and on top of People. It is the server's, nobody's here.
