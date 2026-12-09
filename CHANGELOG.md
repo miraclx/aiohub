@@ -4,6 +4,19 @@ Newest first. Dates are the commit dates on `main`.
 
 ## 2026-12-09
 
+- Watch together (owner, 9 Dec): on your own page, under You, pick people of your hub and press Start. Each is asked on their devices and
+  joins from their page; you hear who joined. While it runs, a slim bar at the top of every page says whom you're watching with, with
+  Leave or End. The first play in it counts for everyone who joined, whoever presses play and whatever title, from the start even for
+  someone who joined late: their history here, their own server's resume point and watched marks (so Continue Watching and Next Up move)
+  and their Trakt with its sync on. Anything else played meanwhile is the player's alone; the same title on two screens counts once each,
+  from their own. A title over someone's content limit isn't counted for them and the starter is told once. It ends with End, 45 minutes
+  with nothing playing, or 8 hours; one at a time each. Activity shows a shared play once ("Ada +1", names in the tooltip, "With Ben" in
+  its ⋯); on your own, "with Ada", and Not me in its ⋯ takes one counted for you off your history and your Trakt. Two notification
+  switches for members: Asked to watch together, and Who joined your watch together. A TEMPORARY manager-only route records one past
+  evening as a session (to be removed after use). learned:D-WT-1. Migration 0089 (three new tables).
+- Activity: a line's details (place, version, size) wrap within the line on a phone and a wide screen, however long a name in them is;
+  before, a long one pushed the feed past the edge.
+
 - Notifications go to the manager's own devices, built in (Web Push): Turn on notifications, on top of Hub, Status, Notifications, asks
   the browser, and from then on It acted, It needs you and each new Needs a look line show up as the device's own notifications, opening
   Hub, Status when tapped. A switch turns them off for that device, and Send a test reaches it alone. On an iPhone or iPad in Safari the

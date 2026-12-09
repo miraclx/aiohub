@@ -6895,7 +6895,7 @@ test('a content limit on every row the hub makes: Kids and Teens leave out what 
   }, false);
   Object.assign(trakt, {watchlist: before.watchlist, history: before.history, upNext: before.upNext, calendar: before.calendar}); READS['/users/me/lists/501/items'] = before.list; forget(); waited();
 });
-test('a play is only ever taken off Trakt from the hook that hears an app’s own un-mark: no other file can', async () => {
+test('a play is only ever taken off Trakt from the hook that hears an app’s own un-mark (or their own Not me on a play counted for them while watching together, in the same file): no other file can', async () => {
   const {readFileSync, readdirSync} = await import('node:fs'), dir = new URL('../worker/', import.meta.url), files = readdirSync(dir), text = name => readFileSync(new URL(name, dir), 'utf8');
   assert.deepEqual(files.filter(name => text(name).includes('history/remove')), ['front.ts']);
   const source = text('front.ts'); assert.equal(source.split("'/sync/history/remove'").length, 2, 'built in one place'); assert.equal(source.split('unmarked(env, ').length, 2, 'called from one place');
