@@ -113,7 +113,7 @@ export interface Device {id: string; app: string; name: string; seen: string; pl
    this is the country listed with that day (two letters, lower case; the US first), said with it; `n`: how
    many of theirs (titles on their watchlist in a chart, films of someone remembered they saw). `parts` and `score`: how it scored
    (scoreOf), kept so the site can lay the day out again by another order without asking anything. */
-export interface Why {title?: string; seen?: number; who?: string; more?: number; how?: 'downloaded' | 'played' | 'saved'; list?: true; had?: string[]; out?: string; where?: string; n?: number}
+export interface Why {title?: string; seen?: number; who?: string; more?: number; how?: 'downloaded' | 'played' | 'saved' | 'partly'; list?: true; had?: string[]; out?: string; where?: string; n?: number}
 export interface Shown {key: string; kind: string; name: string; why?: Why; seed?: string; keep?: boolean; parts?: Partial<Parts>; score?: number}
 /* A person's For you today (foryou.ts): each place's pick, the other options from the day's pick, the kinds with nothing today and
    why ('off', 'watching', 'none'), and the titles they never want picked from again. */
@@ -153,7 +153,10 @@ export interface Levelling {total: number; done: number; home: number; suggest: 
    taken it in (worker/history.ts), once that is over a day; the hub keeps sending it by itself. */
 /* `left`: they left the hub (worker/api.ts, leave), when (unix seconds): nothing of theirs plays, syncs or is made until whoever runs it
    brings them back, and nothing of theirs is deleted. Their own page then shows only that (pages.tsx, JoinPage). */
-export interface Person {left?: number; historyOwed?: number; silent?: {device: string; since: number | null}[]; over?: boolean; made?: number; passkeys?: number; level?: Levelling | null; matching?: Matching | null; hearts?: {on: boolean; extra?: number; more?: boolean} | null; forYou?: Record<string, string>; forYouKinds?: Record<string, string>; pickedAt?: number; picking?: Picking; forYouDetail?: ForYouDetail; shelfAt?: number; shelfTiles?: {id: string; title: string; image: string; liked?: boolean}[]; played?: boolean; fetched?: boolean; moving?: 'mdblist' | 'here' | null; listsKept?: boolean; v?: number; ready?: boolean; history?: {username: string; again: boolean} | null; listsName?: string; id: string; name: string; groupId: string; joined: boolean; paused?: boolean; trakt: boolean; lists: boolean; rows: Row[] | null; picks?: Record<string, boolean>; settings: Overrides; can: {arrange: boolean; add: boolean; playback: boolean; limit?: boolean}; pin: string | null; password: string; devices: Device[]}
+// seeNow: their see-now list (worker/seenow.ts), on their own page only: which of their Trakt lists, its name, and how many titles it
+// holds as far as the hub read it. null for none.
+export interface SeeNow {list: string; name: string; count: number}
+export interface Person {left?: number; historyOwed?: number; silent?: {device: string; since: number | null}[]; over?: boolean; made?: number; passkeys?: number; level?: Levelling | null; matching?: Matching | null; hearts?: {on: boolean; extra?: number; more?: boolean} | null; forYou?: Record<string, string>; forYouKinds?: Record<string, string>; pickedAt?: number; picking?: Picking; forYouDetail?: ForYouDetail; shelfAt?: number; shelfTiles?: {id: string; title: string; image: string; liked?: boolean}[]; seeNow?: SeeNow | null; played?: boolean; fetched?: boolean; moving?: 'mdblist' | 'here' | null; listsKept?: boolean; v?: number; ready?: boolean; history?: {username: string; again: boolean} | null; listsName?: string; id: string; name: string; groupId: string; joined: boolean; paused?: boolean; trakt: boolean; lists: boolean; rows: Row[] | null; picks?: Record<string, boolean>; settings: Overrides; can: {arrange: boolean; add: boolean; playback: boolean; limit?: boolean}; pin: string | null; password: string; devices: Device[]}
 /* Someone in the hub who shared lists with it (worker/shared.ts): the row their lists make on everyone else's Home
    (`shared-by.<id>`), their name, and each list as it is served (`shared.<id>`), named and pictured. `by`: whose it is, told to
    the sharer themselves and to the manager only; `list`: which of their own lists each is (trakt-mine.<id> or trakt-liked.<id>),
@@ -186,8 +189,10 @@ export const sharesFor = (shared: Shared[] | undefined): Row[] => (shared ?? [])
    group's Home, leaves out each list their My lists or Lists I liked row there shows already. `shelf`: their lists as those two rows
    hold them (worker/shelf.ts), only when the hub reads their Trakt, as only then do those rows show a Trakt list. Which list each is
    (`list`) is known to the Worker and to the sharer alone, so the manager's view of their Home shows the row whole. */
-export function onceOn(shared: Shared[] | undefined, person: string, rows: Row[], shelf: {id: string; title: string}[] = []): Shared[] {
+// (`seeNow`: their see-now list, which leads their Watchlist row, so it is left out too: worker/seenow.ts.)
+export function onceOn(shared: Shared[] | undefined, person: string, rows: Row[], shelf: {id: string; title: string}[] = [], seeNow?: string): Shared[] {
   const shown = new Set(rows.filter(row => row.on && SHELF_TITLES[row.id]).flatMap(row => tilesOf(shelf.filter(list => /^(trakt|mdblist)-liked\./.test(list.id) === (row.id === 'trakt-liked-lists')), row.tiles).filter(list => !list.hidden).map(list => list.id)));
+  if (seeNow) shown.add(seeNow);
   return (shared ?? []).map(share => share.by !== person ? share : {...share, lists: share.lists.filter(list => !list.list || !shown.has(list.list))});
 }
 /* A row's folders as this Home has them: in its order, under its names, hidden or not. A list it has not seen yet comes last, shown. */
@@ -252,7 +257,7 @@ export interface Hub {
      added to the hub's budget for today (`extra` beside them). Estimates. */
   today?: {apps: {app: string; count: number}[]; people: {id: string; count: number; extra?: number}[]; extra?: number};
   /* Manager only, when it did: the hub reached its daily budget today (worker/requests.ts, the cap), with what was added for today
-     (`today.extra`). Plays wait until the reset; Needs a look says so, with Add 10% today for the hub. */
+     (`today.extra`). Plays wait for the reset; Needs a look says so, with Add 10% today for the hub. */
   reached?: boolean;
   /* Manager only, when there was any: spans of trouble at the hub's two servers in the last two days (worker/servers.ts), from the
      app calls that passed through the hub: when each started and last saw trouble (unix seconds), its calls and failures. `stood`: kept
@@ -870,7 +875,8 @@ export function orderOf(saved: string[] = []): string[] {
    A  how much it is about them: their watchlist, a series or people they watch, what they watched lately, 0 to 40;
    T  how timely it is: a release or a death near, the season, this week's chart, 0 to 30;
    Q  how good the row is: how full, how well rated, 0 to 6 (a tiebreaker within a kind, never a reason on its own);
-   F  fresh first: 5 less for each of the last three days it was shown, for a pick that is not timely (T under REASON). */
+   F  fresh first: 5 less for each of the last three days it was shown, for every pick. It only orders: the bar is checked on the
+      score before it (clears), so a row is never off Home for having been shown. */
 export interface Parts {K: number; A: number; T: number; Q: number; F: number}
 /* K: two for each kind below it in the order. Moving a kind from last to first (24) is worth about "watched it last week" or "out in
    six days": the order steers, a strong reason still wins. A kind switched off keeps its place, so no other kind's weight moves. */
@@ -880,6 +886,11 @@ export const weightOf = (order: string[], kind: string) => {const at = order.ind
 // a month), never under RECENT_LEAST, so an older one still counts a little.
 export const RECENT_LEAST = 0.35;
 export const recency = (seen: number | undefined, at: number) => seen ? Math.max(RECENT_LEAST, Math.exp(-Math.max(0, at - seen) / 86400 / 30)) : RECENT_LEAST;
+// A film or an episode played here PARTLY of its length or more and not finished seeds picks as watched, by how far (`share`): half
+// of what a finished one counts for at a quarter, rising to all of it at FINISHED_AT (learned:D-PK-5). Under PARTLY it was a peek, and
+// counts for nothing. A title they finished (share undefined) counts in full. It scales how recent, so A as each kind works it out.
+export const PARTLY = 0.25;
+export const partOf = (share?: number) => share === undefined ? 1 : Math.min(1, 0.5 + 0.5 * Math.max(0, share - PARTLY) / (FINISHED_AT - PARTLY));
 export const ABOUT_THEM = {
   // A big release: its new film on their watchlist; else an earlier film of the series watched; else one downloaded or played.
   ahead: (listed: boolean, watched: boolean, fetched: boolean) => listed ? 40 : watched ? 30 : fetched ? 20 : 0,
@@ -901,10 +912,16 @@ export const ABOUT_THEM = {
   // Their genres, something different: chosen by their watching, a weak reason.
   genre: () => 15,
 };
+// A big release `d` days ahead (less than 0: since) in their country: 30 less a point a day before (16 two weeks ahead), 30 on the day and
+// the week after (a Before row stays about a week once out), then 3 less a day, none from day 17, when its row is over (foryou.ts, goingFrom).
+const release = (d: number) => d >= 0 ? Math.max(0, 30 - d) : -d <= 7 ? 30 : Math.max(0, 30 - 3 * (-d - 7));
+// How timely a release with nothing of theirs in it (A 0) is at most: still over the bar for everyone in its weeks (K 22 + 20 + Q), never
+// above a row of their own as a film they watched this week would be (learned:D-PK-2).
+export const NOT_THEIRS = 20;
 export const TIMELY = {
-  // A big release `d` days ahead (less than 0: since) in their country: 30 less a point a day before (16 two weeks ahead), 30 on the day and
-  // the week after (a Before row stays about a week once out), then 3 less a day, none from day 17.
-  release: (d: number) => d >= 0 ? Math.max(0, 30 - d) : -d <= 7 ? 30 : Math.max(0, 30 - 3 * (-d - 7)),
+  release,
+  // A big release as it counts for this person, with `about` (A) what of it is theirs: with nothing, NOT_THEIRS at most.
+  ahead: (d: number, about: number) => about > 0 ? release(d) : Math.min(NOT_THEIRS, release(d)),
   // Someone who died `days` ago: 30, 4 less each day (2 on day 7).
   death: (days: number) => Math.max(0, 30 - 4 * Math.max(0, days)),
   // Someone first in the news `days` ago: 20, a point less each day.
@@ -917,20 +934,23 @@ export const TIMELY = {
 // A director's row: "Denis Villeneuve, director of Dune"; over NAMED characters with their surname alone; still over, "More from" them.
 const NAMED = 40;
 export const directorRow = (who: string, title: string) => [`${who}, director of ${title}`, `${who.split(' ').at(-1)}, director of ${title}`].find(name => name.length <= NAMED) ?? `More from ${who}`;
-// BAR: the least a pick is used at, with a reason of its own (A or T) of REASON at least. PER_KIND: of a kind among someone's places.
-export const BAR = 40, REASON = 15, PER_KIND = 2;
+// BAR: the least a pick is used at (before F), with a reason of its own (A or T) of REASON at least. PER_KIND: of a kind among someone's
+// places, as many as the day's options keep of a kind (foryou.ts, choose).
+export const BAR = 40, REASON = 15, PER_KIND = 3;
 /* How picks are scored and chosen (scoreOf, arrange, the candidates in worker/foryou.ts), as a number in each person's pick signature
    (foryou.ts, placesOf): bumped with a change to them, it makes every Home a change, re-picked once through the changes queue, one
-   person a run (learned:D-PK-3). 2: the one pool of 8 Dec 2026. */
-export const PICKS_VERSION = 2;
+   person a run (learned:D-PK-3). 2: the one pool of 8 Dec 2026. 3: the vetted formula of 9 Dec 2026 (the bar before F, F on every row,
+   each place the best, a release with nothing of theirs 20 at most, a Before row over at T 0 or once its film is seen, series slots). */
+export const PICKS_VERSION = 3;
 const tenth = (n: number) => Math.round(n * 10) / 10;
 export function scoreOf<T extends {kind: string; parts?: Partial<Parts>}>(pick: T, order: string[]): T & {parts: Parts; score: number} {
   const {A = 0, T = 0, Q = 0, F = 0} = pick.parts ?? {}, K = weightOf(order, pick.kind);
   return {...pick, parts: {K, A, T, Q, F}, score: tenth(Math.min(100, K + A + T + Q + F))};
 }
-/* Over the bar: BAR at least, and a reason of its own (about them or timely, REASON at least), so a row is never used for being high in
-   the order alone. */
-export const clears = (pick: {score?: number; parts?: Partial<Parts>}) => (pick.score ?? 0) >= BAR && ((pick.parts?.A ?? 0) >= REASON || (pick.parts?.T ?? 0) >= REASON);
+/* Over the bar: BAR at least before F, and a reason of its own (about them or timely, REASON at least), so a row is never used for being
+   high in the order alone. F orders the day (fresh first) and never takes a row off Home: one shown three days running stays while it is
+   good enough, below rows not shown lately. */
+export const clears = (pick: {score?: number; parts?: Partial<Parts>}) => (pick.score ?? 0) - (pick.parts?.F ?? 0) >= BAR && ((pick.parts?.A ?? 0) >= REASON || (pick.parts?.T ?? 0) >= REASON);
 // The kinds a quiet day's one row comes from (arrange): this week's Top 10 where they watch, or what is new to stream there.
 export const FLOOR = ['top10', 'new'];
 // The film series a pick is of ('' for none): a Before row's and a More from row's of the same series are one pick.
@@ -941,8 +961,7 @@ type Placeable = {kind: string; key: string; serve?: string; why?: Why; parts?: 
    2. what is under the bar goes; one pick a key; a Before row and a More from row of one film series are one, the higher (a More from
       row keeps the Before row's release day and watchlist with its own reason);
    3. PER_KIND of a kind at most;
-   4. the best goes highest, and two of a kind are never next to each other while anything else is left: each place, in Home order,
-      takes the best whose kind differs from the place above it, else the best;
+   4. each place, in Home order, takes the best left (learned:D-PK-2): no rule on which kind sits next to which;
    5. a place left over holds nothing, so it is on no Home in the apps. With nothing over the bar at all, the best Top 10 or New to
       stream (FLOOR) still takes the first place: a quiet day has one row.
    `found`: scored (scoreOf), the kinds switched off and what the content limit bars already out; `places`: all of them, in Home order;
@@ -962,13 +981,7 @@ export function arrange<T extends Placeable>(found: T[], places: string[], kept:
     pool.push(other?.why ? {...pick, why: {...pick.why, ...(other.why.out ? {out: other.why.out} : {}), ...(other.why.where ? {where: other.why.where} : {}), ...(other.why.list ? {list: true as const} : {})}} : pick);
   }
   const picks: Record<string, T> = {};
-  let above: string | undefined;
-  for (const place of places) {
-    if (kept[place]) {above = kept[place].kind; continue;}
-    if (!pool.length) continue;
-    const at = Math.max(0, pool.findIndex(pick => pick.kind !== above));
-    picks[place] = pool.splice(at, 1)[0]; above = picks[place].kind;
-  }
+  for (const place of places) if (!kept[place] && pool.length) picks[place] = pool.shift()!;
   const first = places.find(place => !kept[place]), floor = best.find(pick => FLOOR.includes(pick.kind) && !taken.has(pick.key));
   if (!Object.keys(picks).length && !held.length && first && floor) picks[first] = floor;
   const on = new Set([...taken, ...Object.values(picks).map(pick => pick.key)]), once = new Set<string>();
@@ -989,7 +1002,7 @@ export function reasonOf(pick: {kind: string; why?: Why}, mine = true, now = Dat
   const midnight = (at: number) => new Date(at).setHours(0, 0, 0, 0), daysTo = (at: number) => Math.round((midnight(at) - midnight(now)) / 86_400_000);
   const short = (at: number) => new Date(at).toLocaleDateString(undefined, {day: 'numeric', month: 'short', ...(new Date(at).getFullYear() !== new Date(now).getFullYear() ? {year: 'numeric'} : {})});
   const dayOf = (iso: string) => Date.parse(`${iso}T12:00:00`), on = (at: number) => {const days = -daysTo(at); return days <= 0 ? 'today' : days === 1 ? 'yesterday' : days < 7 ? `on ${new Date(at).toLocaleDateString(undefined, {weekday: 'long'})}` : `on ${short(at)}`;};
-  const did = how === 'downloaded' ? 'downloaded' : how === 'played' ? 'played' : 'watched', when = seen ? ` ${on(seen * 1000)}` : '', there = where ? ` in ${regionName(where)}` : '';
+  const did = how === 'downloaded' ? 'downloaded' : how === 'played' ? 'played' : how === 'partly' ? 'watched part of' : 'watched', when = seen ? ` ${on(seen * 1000)}` : '', there = where ? ` in ${regionName(where)}` : '';
   const parts: (string | false | undefined)[] = ({
     ahead: [list && `on ${your} watchlist`, !!had.length && (how === 'downloaded' || how === 'played' ? `${you} ${how} ${had[0]}` : `${youve} seen ${said(had)}`), out && `out ${short(dayOf(out))}${there}`],
     series: [`${you} ${did} ${title}`, more > 0 && `${more} more out`, list && `the new one is on ${your} watchlist`, out && `the new one out ${short(dayOf(out))}${there}`],
@@ -1198,32 +1211,37 @@ export function needsOf<P extends NeedPerson>(people: P[], left: Left[], now: nu
 export const BACKUP_EVERY = 30 * 86400;
 export interface HubNeed {key: string; text: string; to: string}
 export const lateSaid = (name: string) => `Old setups on ${name} couldn’t be removed yet. The hub keeps trying weekly; your keys may still be there.`;
-export function hubNeedsOf(hub: {late?: {host: string; name: string}[]; backupAt?: number | null; made?: number; reads?: {share: number; until: string} | null}, now: number): HubNeed[] {
+export function hubNeedsOf(hub: {late?: {host: string; name: string}[]; backupAt?: number | null; made?: number; reads?: {share: number; when: string} | null}, now: number): HubNeed[] {
   const time = now / 1000, out: HubNeed[] = [], last = hub.backupAt || hub.made || 0;
   // The hub's database past 70% of the reads it may make today (worker/reads.ts): first, as it stops everything when it runs out.
-  if (hub.reads) out.push({key: 'reads', text: readsSaid(hub.reads.share, hub.reads.until), to: '#/hub/status'});
+  if (hub.reads) out.push({key: 'reads', text: readsSaid(hub.reads.share, hub.reads.when), to: '#/hub/status'});
   for (const one of hub.late ?? []) out.push({key: `late ${one.host}`, text: lateSaid(one.name), to: '#/hub/status'});
   if (last && time - last > BACKUP_EVERY) out.push({key: 'backup', text: 'No backup downloaded in 30 days.', to: '#/hub/general'});
   return out;
 }
-/* The hub's database past 70% of today's reads (worker/reads.ts): on Needs a look and told once a day, as `until` says it ("1:00 AM" on the
-   page, "midnight UTC" in a notification). Every hub on this copy shares the database, so it is the copy's day, whichever hub reads most. */
+/* When every daily count starts again (00:00 UTC: the allowance, the hub's budget, each daily limit), said as a length of time, never a
+   clock time, wherever it is said: the site, the apps and notifications (learned:D-CO-2). `untilReset`: the seconds left from `time` (unix
+   seconds); `inAbout`: those seconds in words, "in under an hour", "in about an hour", "in about 6 hours" (to the nearest hour). */
+export const untilReset = (time: number) => 86400 - (((time % 86400) + 86400) % 86400);
+export const inAbout = (seconds: number) => seconds < 3600 ? 'in under an hour' : (hours => hours === 1 ? 'in about an hour' : `in about ${hours} hours`)(Math.round(seconds / 3600));
+/* The hub's database past 70% of today's reads (worker/reads.ts): on Needs a look and told once a day, `when` the day starts again
+   (inAbout). Every hub on this copy shares the database, so it is the copy's day, whichever hub reads most. */
 // The Today card's line, on the Free plan, whatever the share: so the manager can see the day coming before it is a Needs a look line.
 export const readsToday = (reads: {read: number; share: number}) => `The hub’s database has read about ${roughly(reads.read)} of the 5,000,000 rows it may read a day (${reads.share}%).`;
-export const readsSaid = (share: number, until: string) => `The hub’s database has used ${share}% of what it may read today. If it runs out, apps and this site stop until ${until}.`;
-/* A busy day (worker/requests.ts, busyOf), one way for the bar on People (src/live.ts, busyLine, in the page's time) and the notification
-   (`until`: "midnight UTC"): told once a day, by the day (worker/api.ts, needsNow). */
-export function busySaid(busy: {share: number; top: string; assumed?: number}, until: string) {
+export const readsSaid = (share: number, when: string) => `The hub’s database has used ${share}% of what it may read today. If it runs out, apps and this site stop until the day starts again, ${when}.`;
+/* A busy day (worker/requests.ts, busyOf), one way for the bar on People (src/live.ts, busyLine) and the notification, `when` the day
+   starts again (inAbout): told once a day, by the day (worker/api.ts, needsNow). */
+export function busySaid(busy: {share: number; top: string; assumed?: number}, when: string) {
   const by = busy.top === 'site' ? 'this site' : busy.top;
   // With no allowance set, the plan's free 100,000 is taken (worker/util.ts, warnedAt), and the line says so.
   const of = busy.assumed ? `the ${busy.assumed.toLocaleString('en-US')} requests a day the free plan allows` : 'today’s allowance';
-  return `Busy day: about ${Math.round(busy.share / 10) * 10}% of ${of} is used${by ? `, mostly by ${by}` : ''}. If it runs out, apps stop until ${until}.`;
+  return `Busy day: about ${Math.round(busy.share / 10) * 10}% of ${of} is used${by ? `, mostly by ${by}` : ''}. If it runs out, apps stop until the day starts again, ${when}.`;
 }
 /* The hub at its daily budget (worker/requests.ts, the cap): one line of its own on top of Needs a look, with Add 10% today for the hub
-   (src/pages.tsx, NeedsLook), told once as the others are (worker/needs.ts, by HUB_NEED). `until`: when plays come back, in the page's own
-   time (live.ts, resetTime), or "midnight UTC" in a notification. */
+   (src/pages.tsx, NeedsLook), told once as the others are (worker/needs.ts, by HUB_NEED). `when`: when plays come back (inAbout), on the
+   page and in a notification alike. */
 export const HUB_NEED = 'budget';
-export const hubReached = (until: string) => `The hub reached today’s budget. Plays wait until ${until}.`;
+export const hubReached = (when: string) => `The hub reached today’s budget. Plays start again ${when}.`;
 /* The paused players still using up requests, from Activity's sittings (worker/api.ts, sittingsOf: `used` on those): only those still on. */
 export const leftOf = <T extends Heard & {used?: number; since?: number | null}>(sittings: T[], now: number): Left[] =>
   sittings.filter(play => heardNow(play, now, sittings)).flatMap(play => play.used && play.since ? [{person: play.person, device: play.device, since: play.since, used: play.used, now}] : []);
@@ -1348,7 +1366,7 @@ export function newPerson(hub: Hub, name: string, groupId: string): Person {
 export const emptyHub = (): Hub => ({name: '', code: '', hostUrl: '', services: [], addons: defaultAddons(), defaults: defaultSettings(), rows: defaultRows(), groups: [], people: [], me: {name: '', theme: 'auto', passkeys: []}});
 
 /* One entry on Activity, in the words the screen uses (src/activity.tsx). What a player last reported, not a full play-by-play log. */
-export interface Play {art?: string; id: string; personId: string; title: string; detail: string; when: string; dated?: boolean; live?: boolean; quiet?: boolean; day: 'Today' | 'Yesterday' | 'Earlier this week'; progress?: number; on: string; version?: string; subtitles?: string; where?: string; parts?: [number, number][]; ranges?: string[]; mark?: number; line?: string; longer?: string; clock?: string; down?: boolean; signin?: boolean; people?: string[]; stamp?: number;
+export interface Play {art?: string; id: string; personId: string; title: string; detail: string; when: string; dated?: boolean; live?: boolean; quiet?: boolean; day: 'Today' | 'Yesterday' | 'Earlier this week'; progress?: number; on: string; version?: string; where?: string; parts?: [number, number][]; ranges?: string[]; mark?: number; line?: string; longer?: string; clock?: string; down?: boolean; signin?: boolean; people?: string[]; stamp?: number;
   /* Watched together (worker/api.ts, sittingsOf): the shared play it was, everyone it counted for (the starter first), and whether it was counted
      for this person rather than played by them (their Not me: `item` and `started` name the sitting). */
   together?: string; with?: string[]; counted?: boolean; item?: string; started?: number}

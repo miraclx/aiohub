@@ -361,6 +361,24 @@ limits, NT notifications, ST the manager's Status page, WT watching together) an
 - Code: `worker/native.ts` (mixedBy), `worker/rows.ts` (SHUFFLED)
 - Re-check: after an AIOMetadata update.
 
+### L-AM-07 A title's id comes in two forms: version byte 01 with dashes, 00 without
+- Tags: aiom, reports
+- Seen: AIOMetadata packs a title's id with a version byte of 1 (byte 13: lib/jellyfin/idsCodec.ts, CODEC_VERSION) and, reading one
+  back, never looks at that byte (tryUnpack), so an id with any version byte names the same title. In the plays kept on 9 Dec, every
+  id sent with dashes carried 01 and every one sent without dashes carried 00, films and episodes alike; one person had 12 titles under
+  both forms, each its own plays row. Which app sends the 00 form is not known from that read (a play row keeps no app).
+- Evidence: AIOMetadata's source as deployed (read 9 Dec, the copy kept privately); the plays of one hub read 9 Dec (134 rows: 88
+  without dashes, all 00; 46 with, all 01).
+- Confidence: read from source, and measured on one hub's plays.
+- Led to: nothing to change. The hub's own ids (here.ts, `packed`) write 01, as AIOMetadata does, and are only ever sent to the
+  person's own server and matched against its answer (places.ts, lacking; level.ts; hearts.ts; search.ts): the 00 form never meets
+  them; the one place an episode is looked up by a built id (places.ts, lacking) asks the server for it and matches the server's own
+  01 answer. Episodes are ticked by season and number from their show's listing (level.ts; places.ts, `episodes`). A stored id is read as a title by `unpacked` (here.ts) or its first 18 digits (seen.ts), which leave that byte out.
+  What it does mean: one title played in two apps that send the two forms is two plays rows, kept apart (Activity, its finished
+  rule); everything that goes by title, season and episode (rows.ts, seen.ts) counts it once.
+- Code: `worker/here.ts` (packed, unpacked), `worker/places.ts` (lacking), `worker/seen.ts`
+- Re-check: after an AIOMetadata update, or if a lookup starts comparing a built id with a stored one.
+
 ### D-AM-1 Everybody's rows are the hub's, with a stand-in each
 - Decided: by the owner (step 3 of docs/graph.md, approved); built 8 Dec.
 - Reason: Trending, Top Rated, Popular and the Mixed Genre folders were each person's AIOMetadata setup's, on its own cache: nothing
@@ -543,6 +561,23 @@ limits, NT notifications, ST the manager's Status page, WT watching together) an
 - Code: `worker/requests.ts` (hubPast, hubUsed, whole, HUB), `worker/front.ts` (hubSpent), `worker/api.ts` (hubExtra, needsNow),
   `worker/needs.ts`, `src/data.ts` (hubReached), `src/pages.tsx` (HubReached)
 
+### D-CO-2 When the day starts again is said as a length of time, everywhere
+- Decided: 9 Dec, by the owner (on Today's "Starts again at 1:00 AM.").
+- Reason: a clock time needs the reader's time zone, which the hub knows for the site but not surely for an app or a notification,
+  so the same reset was said three ways ("1:00 AM", "Back after midnight", "midnight UTC"). How long until it reads the same
+  wherever it is read.
+- Rule: the reset (00:00 UTC: the budget, every daily limit, the site's allowance, the database's reads) is said as how long until
+  it, in one helper (src/data.ts, inAbout and untilReset): "in under an hour" below 60 minutes, then to the nearest hour ("in about
+  an hour", "in about 6 hours"). Today: "Starts again in about 2 hours."; Needs a look and its notification: "The hub reached today's
+  budget. Plays start again in about 2 hours."; the busy day and the database lines: "If it runs out, apps stop until the day starts
+  again, in about 2 hours."; the daily limit's hint and Today's foot: "nothing new plays until the day starts again, in about 2
+  hours"; the site once the allowance is used up: "Apps work again in about 2 hours."; the apps' gate: "Back in about 2 hours.". A
+  member's own notification already said it so (D-NT-2). The site's lines are worked out as the page draws, and Status draws again
+  every 30 seconds, so they stay current; a notification says it as of when it was sent.
+- Code: `src/data.ts` (inAbout, untilReset, hubReached, busySaid, readsSaid), `src/live.ts` (resetIn, usedUp, busyLine),
+  `src/pages.tsx` (Today, HubReached), `src/settings.tsx` (DailyLimit), `worker/front.ts` (spent), `worker/api.ts` (needsNow),
+  `worker/members.ts`
+
 ## Failover
 
 ### D-FO-1 Tiered readiness: the place on the list is the role
@@ -586,6 +621,12 @@ limits, NT notifications, ST the manager's Status page, WT watching together) an
   takes its device along; the same device signing in again takes notifications up again by itself, since the browser already allowed them.
   The service worker shows a notification and opens its page; it caches nothing and handles no request. Members get notifications of
   their own (learned:D-NT-2), by the same means; one list (src/data.ts, MEMBER_KINDS) is the gate for everything a member is offered.
+- Amended 9 Dec, by the owner (after trying it on his iPhone): turning notifications on sends that device one at once, so the person sees
+  what they look like: "Notifications are on", "Your hub can reach you on this device.", the manager's and a member's alike. Once for
+  each turning on: the page says it was a tap (`on`), and the hub sends only when that sign-in did not hold that device already; a new
+  sign-in taking a device up again sends nothing. Send a test says "A test", "This is how your hub’s notifications look.". Titles stay
+  short enough for one line on an iPhone (about 30 characters): an iPhone adds "from" and the app's name on a line of its own below the
+  title of a Home Screen app's notification, which the hub cannot change, so a longer title read as one wrapping onto two lines.
 - Measured: one send, encrypting and signing, about 0.75 ms of CPU (Node 23 on an M-series Mac: 0.67 ms encrypting, 0.08 ms signing;
   the signed token is kept an hour for each push service). Sent from where notifications already go (the cron, and a page's own call).
 - Code: `worker/push.ts`, `worker/failover.ts` (send, PUSHED), `worker/needs.ts`, `worker/api.ts` (push routes, manifest), `src/push.tsx`, `src/data.ts` (MEMBER_KINDS), `public/sw.js`, `migrations/0088_signins_push.sql`
@@ -671,8 +712,9 @@ limits, NT notifications, ST the manager's Status page, WT watching together) an
   convention of release groups, not measured across releases.
 - Led to: a track's name decides what it holds, then its flag: full, dialogue or SDH in its name is every line; signs, songs, forced or
   foreign parts only the forced ones; neither, the flag. Always picks the full lines; the default mode on a dub picks the signs and songs.
-  What was chosen for a play is kept on its sitting and shown in Activity's details.
-- Code: `worker/front.ts` (forcedOnly, subtitlePick, trackSaid, sized), `src/activity.tsx` (DeviceLine)
+  What was chosen for a play is kept on its sitting (with why: "English · Full (Always)"), for finding a fault. It was shown in
+  Activity's details from 8 Dec; on 9 Dec the owner had it taken out ("debug data"): kept and served, not shown.
+- Code: `worker/front.ts` (forcedOnly, subtitlePick, trackSaid, sized)
 - Re-check: when a pick is reported wrong; the players' own "remember for this series" covers a person's choice meanwhile.
 
 ### L-PL-03 Nuvio's "+" is its own library
@@ -810,29 +852,46 @@ limits, NT notifications, ST the manager's Status page, WT watching together) an
   rules in every week.
 - Code: `worker/api.ts` (activity, sittingsOf), `src/activity.tsx` (loadEarlier)
 
-### D-AC-2 Activity is read for whose it shows: everyone, a group, or one person
-- Decided: 7 Dec, by the owner.
+### D-AC-2 Activity is read for whose it shows: everyone, or any groups and people picked together
+- Decided: 7 Dec, by the owner; the pick made one of groups and people on 9 Dec, by the owner.
 - Reason: with weeks loading as the reader scrolls, a person's or a group's Activity read the whole hub's weeks, so a quiet
   person's page paged through empty weeks and "That's everything since" gave the hub's date, not theirs. Picking someone was
   only possible by clicking a name already on screen, and the group choice was lost on Back.
 - Rule: the Worker scopes every week, its `older` and its `oldest` to the person or group asked for (the manager's choice; an
   invited person always gets their own). A group means the people in it now, with everything kept of each, lines from before
-  they joined included. The hub's Activity has one Show list (Everyone, then each group's "All of" and its people) whose
-  choice is the address (`#/activity/person/<id>`, `#/activity/group/<id>`), so Back and a reload keep it. No title search
+  they joined included. The hub's Activity has one Show control, a pick of groups and people (9 Dec): nothing picked is Everyone;
+  otherwise the lines of everyone in any group picked and everyone picked, each once. A picked group is whoever is in it when
+  asked, so someone added later shows without picking again; while it is picked its people show ticked, greyed and "in" it, and
+  cannot be ticked alone (to see only some of a group, unpick it and pick them); someone picked and then their group folds into
+  it. No "All of" entries: a picked group is that. With one group only people are listed (the group would be Everyone). Closed it
+  is Everyone, or a chip per pick with + Add and Clear; on a phone "2 picked" with the chips under it. Open: a search, the groups
+  (how many in each), then the people. The pick is the address (`#/activity?show=group:<id>,person:<id>`), replaced as it
+  changes rather than one history entry per tick, so a reload and Back from elsewhere keep it; `#/activity/person/<id>` and
+  `#/activity/group/<id>` still open, rewritten the new way. The Worker takes any number in one request (`show`; `person` and
+  `group` still work alone): one parameter, read by `json_each`, one query per kind of line as for one person, and one read to
+  check they are all of the hub. One person picked alone reads as their own Activity (their week first). No title search
   yet: "Who watched it" and the browser's own find cover it until someone often looks for a title older than the weeks
   loaded, or a hub has about 30 people watching.
-- Code: `worker/api.ts` (activity, within, sittingsOf), `src/activity.tsx` (asked)
+- Code: `worker/api.ts` (activity, Whose, within, whoseOf, sittingsOf), `src/activity.tsx` (ShowPick, pickedOf, tidy, asked)
 
 ### D-AC-3 A feed says each device in short, with one ⋯ for the rest
-- Decided: 7 Dec, by the owner (option B of the details control; short names, then "just trim", then a tooltip).
+- Decided: 7 Dec, by the owner (option B of the details control; short names, then "just trim", then a tooltip). Changed 9 Dec, by
+  the owner: hovering no longer unfolds the line in place; it shows a card that moves nothing, and pressing unfolds the details on
+  their own line.
 - Reason: the device line showed two unexplained dots ("Nuvio · Web • •"), and device names like "Ada's MacBook Pro" repeat
-  whose they are on a line already under that person's name and push the line long.
+  whose they are on a line already under that person's name and push the line long. On 9 Dec, a long details line (place, network,
+  version and size, and a subtitle note) unfolded in place on hover ran onto a second line, the ⋯ alone at its end, and the row grew
+  and jumped under the pointer ("broke the page").
 - Rule: every feed (plays, unreported plays, downloads, Watching now; everyone's, a group's, a person's and a title's) says
   "<app> · <device>", the device without its owner's possessive (the person's name or first name, with 's, ', s or nothing,
   any case), then at most 18 characters with an ellipsis. Shortened, the full name is a tooltip on a pointer's hover or from
   the keyboard, and what a screen reader says; nothing more on a phone. Then one quiet ⋯ (a button, "Show details",
-  aria-expanded) only when the place or the version is known; pressed, or the line hovered, or the ⋯ reached from the keyboard,
-  the line unfolds in place with them, place first ("Nuvio · Web · Lagos · 1080p · 2.1 GB"). The Devices list keeps full names.
+  aria-expanded) only when the place or the version is known, place first ("Lagos · 1080p · 2.1 GB"). The device
+  line is always one line (cut with an ellipsis where the column is narrow), the ⋯ at its end. Hovered (its words or the ⋯, where
+  there is a pointer) or the ⋯ reached from the keyboard, the details show in a small card under the line, over what follows,
+  within the text column (wrapping inside it, 360 px at most): nothing moves. Pressed (or tapped, where there is no hover), they
+  unfold on their own line(s) under the device line, wrapping within the text column (never under the time, never moving the bar
+  sideways), so the row grows downward; no card then. Pressed again, they fold. The Devices list keeps full names.
 - Code: `src/activity.tsx` (shortDevice, DeviceName, DeviceLine), `src/styles.css`
 
 ## Watching together
@@ -928,7 +987,25 @@ limits, NT notifications, ST the manager's Status page, WT watching together) an
 - Led to: the fallback said where it is from (Why `where`: "out 18 Dec in the US"); a release on until three weeks after the last day it
   opens somewhere, four weeks after TMDB's date at most, kept with no call once TMDB's dates no longer bring it up; over for each
   person three weeks after their own day.
-- Code: `worker/foryou.ts` (goingFrom), `worker/moments.ts` (ahead, onUntil, AFTER), `src/data.ts` (reasonOf, regionName)
+- Code: `worker/foryou.ts` (goingFrom), `worker/moments.ts` (ahead, onUntil, JUST), `src/data.ts` (reasonOf, regionName)
+
+### L-PK-06 The picks score, vetted on its log
+- Tags: picks
+- Seen: 9 Dec, prod, 12 people: each person's 9 Dec pool (pick_days) replayed forward to 9 Jan with the code of the time (228b0c9),
+  which on 9 Dec picks exactly the logged rows for 12 of 12. The parts are on comparable scales and none counts twice inside a score,
+  but: F lowered only rows that were not timely and the bar was checked after it, so a person's own row left Home after a few days
+  shown (its place empty) while timely rows rose above it; a release with nothing of theirs (A 0) scored 55 in its week, above a film
+  they watched a week before (about 53); a Before row with a tie (an earlier film seen, the new one on the watchlist) cleared the bar
+  with T at 0 until day 21; the two-of-a-kind cap cut a third strong row of their own while a weaker row with nothing of theirs took the
+  place, and in a week with no events left places empty. For the six people with watching of their own: in the fortnight to 25 Dec
+  their own row was first on 58 of 102 days, and a row with nothing of theirs held a place while one of their own over the bar was
+  left out on 85 place-days; in a normal week they filled 127 of 203 place-days. Also: a film series with nothing left to show (only
+  the film they saw is out) used one of the day's two series slots, so another series of theirs had no row; a Before row did not
+  check whether they had seen the new film.
+- Evidence: the prod database, read only, 9 Dec; the replay and its tools kept privately.
+- Confidence: measured (two days of log, about 12 situations; the replay holds each day's candidates as they were).
+- Led to: D-PK-4.
+- Code: `src/data.ts` (clears, TIMELY, arrange), `worker/foryou.ts` (choose, goingFrom, candidates)
 
 ### D-PK-1 One pick pool
 - Decided: 8 Dec, by the owner (the design of that day, its replay, and the owner's five answers: D-PK-2).
@@ -938,10 +1015,10 @@ limits, NT notifications, ST the manager's Status page, WT watching together) an
   K, the kind's place in the manager's one order as a weight (two a place, 24 to 0); A, how much it is about them (their watchlist, a
   series or people they watch, what they watched or downloaded lately, by how recent); T, how timely (days to a release in their
   country, since a death, the season's heart, this week's chart); Q, how good the row is; F, five less for each of the last three
-  days a pick that is not timely was shown. Used only at 40 and over with A or T at 15 at least; two of a kind at most; one per film
-  series; the best highest, never two of a kind side by side while anything else is left; a place left over holds nothing and is
-  not sent to the apps; with nothing over the bar, the best Top 10 or New to stream takes the first place. No stand-ins. Every pick
-  keeps its parts and why, which the site words as its reason. Each day's pool is logged 60 days (L-PK-02).
+  days a pick was shown. Used only at 40 and over before F with A or T at 15 at least; three of a kind at most; one per film series;
+  each place the best left (since 9 Dec: D-PK-4); a place left over holds nothing and is not sent to the apps; with nothing over the
+  bar, the best Top 10 or New to stream takes the first place. No stand-ins. Every pick keeps its parts and why, which the site words
+  as its reason. Each day's pool is logged 60 days (L-PK-02).
 - Code: `src/data.ts` (scoreOf, arrange, ABOUT_THEM, TIMELY, orderOf, reasonOf), `worker/foryou.ts` (candidates, goingFrom, choose),
   `worker/moments.ts`, `worker/ahead.ts` (homeOf), `worker/native.ts` (forYouOf), `worker/forget.ts`
 
@@ -951,20 +1028,55 @@ limits, NT notifications, ST the manager's Status page, WT watching together) an
   places, kinds of pick or limit changed were re-picked, as only those were in what a pick depends on (its sig).
 - Rule: how picks are scored is a number (PICKS_VERSION) in every person's sig, so bumping it makes every Home a change, picked through
   the changes queue one person a run, as any change is. Bump it with any change to scoring, choosing or candidates. Set to 2 on 8 Dec,
-  so the next deploy re-picks everyone once, those still on picks from before the redesign among them.
+  so the next deploy re-picks everyone once, those still on picks from before the redesign among them; 3 on 9 Dec (D-PK-4).
 - Code: `src/data.ts` (PICKS_VERSION), `worker/foryou.ts` (placesOf)
 
 ### D-PK-2 The owner's answers to the picks design
-- Decided: 8 Dec, by the owner.
+- Decided: 8 Dec, by the owner; (4) replaced on 9 Dec, by the owner (D-PK-4).
 - Rule: (1) five pick places, two right after Watchlist, then one each after Trending Shows, the Genres folders and Top Rated Shows;
   the hub's Home gets the fifth (migration 0080), people's own Homes keep their places where they are; a place shows only a pick that
-  clears the bar. (2) Big releases are shown to everyone; with nothing of theirs in them they score lower. (3) At least one row on a
-  quiet day: the best Top 10 where they watch or New to stream; the popular stand-ins go. (4) Never two of a kind side by side. (5) One
+  clears the bar. (2) Big releases are shown to everyone; with nothing of theirs in them they score lower (since 9 Dec, timely 20 at
+  most: D-PK-4). (3) At least one row on a quiet day: the best Top 10 where they watch or New to stream; the popular stand-ins go.
+  (4) Each place takes the best row left, at most three of a kind (as the day's options keep): no rule on which kind sits next to
+  which, and no two-of-a-kind cap. Decided 9 Dec, replacing "never two of a kind side by side" and two of a kind at most: whatever a
+  sound formula produces stands, so the formula is what gets fixed (D-PK-4). (5) One
   list of kinds whose order is a weight: movie series, big release, Because, Pick back up, Remembering, More with an actor (new),
   director, season, New to stream, Top 10, their genres, something different (someone in the news last, off until asked for). Also:
-  a Before row stays about a week after the release; a director's row is "Denis Villeneuve, director of Dune", the name shortened to
+  a Before row stays about a week after the release (since 9 Dec, over on day 17, when it is no longer timely, or once they have
+  seen the new film: D-PK-4); a director's row is "Denis Villeneuve, director of Dune", the name shortened to
   the surname before "director of" is dropped, at 40 characters; every pick shows its reason.
 - Code: `src/data.ts` (PICK_ORDER, defaultRows, directorRow), `worker/foryou.ts`
+
+### D-PK-4 The picks formula, vetted
+- Decided: 9 Dec, by the owner (L-PK-06; placement kept simple: each place the best, whatever a sound formula produces).
+- Rule: (1) the bar (40, with A or T at 15) is checked on the score before F: F only orders, it never takes a row off Home; (2) F for
+  every row, timely or not; (3) no two-of-a-kind cap and no rule on which kind sits next to which: each place takes the best left,
+  three of a kind at most (what the day's options keep); (4) a release with nothing of theirs (A 0) is timely 20 at most: still over
+  the bar for everyone in its weeks (K 22 + 20 + Q), never above a row of their own the way a film watched this week is; (5) a Before
+  row is over for them once its T reaches 0, day 17 after its day where they watch (not 21); (6) and once they have seen the new film
+  itself, anywhere the hub counts it as seen; (7) the score picks, no cap upstream pre-empts it: the series of each of their four
+  newest films is a candidate (no more "two a day, the newest first"), and a candidate that would make an empty row (a series with
+  nothing left to show) is none at all, as an empty row is never shown. The four are the calls already made for their newest films;
+  a run short of calls asks the newest first, which are also the likeliest to score most (A by how recent). PICKS_VERSION 3 re-picks
+  everyone once (D-PK-3).
+- Measured: the same replay, steady watching, the six with watching of their own. Fortnight to 25 Dec: own row first 58 to 91 of 102
+  days; place-days lost to a row with nothing of theirs 85 to 20; places filled 485 to 493 of 493. A normal week (no releases, no
+  season): filled 127 to 168 of 203. The other six unchanged. (6) and (7) are outside what the replay models.
+- Not now: a Top 10 or New to stream with a title on their watchlist counting for more. Partial plays: D-PK-5.
+- Code: `src/data.ts` (clears, TIMELY, NOT_THEIRS, PER_KIND, arrange, PICKS_VERSION), `worker/foryou.ts` (choose, goingFrom, candidates),
+  `src/settings.tsx` (ForYouEditor)
+
+### D-PK-5 Partial plays seed picks
+- Decided: 9 Dec, by the owner (L-PK-06: someone halfway through a film or a series of films had nothing of theirs picked, as a play
+  under 90% was neither watched nor a download).
+- Rule: a film or an episode played here to 25% of its length or more and not finished seeds picks as watched (Because you watched,
+  More from a series, More with an actor, a director, their genres), its A counting for less the less they saw: r times half at 25%,
+  rising to all of it at 90% (where it is finished). Under 25% it is a peek and counts for nothing. A title they watched or downloaded
+  stays that; a show watched too little to seed, with an episode played part of since, seeds by how far that went. It is watched
+  nowhere else: not in Recently Watched, what they have seen, Up Next, Pick back up, Recommended or a tracker. The reason says "watched
+  part of". Plays here alone: Trakt's and MDBList's paused progress is not read.
+- Code: `worker/rows.ts` (partlyOf, interestOf, HERE), `src/data.ts` (PARTLY, partOf, reasonOf), `worker/foryou.ts` (gathered,
+  seeding, candidates), `src/home.tsx` (whyOf)
 
 ## The refresher
 
@@ -1046,6 +1158,30 @@ limits, NT notifications, ST the manager's Status page, WT watching together) an
 - Code: `src/data.ts` (shuffleSaid), `src/home.tsx` (ShuffleRow), `worker/api.ts` (cleanRows), `worker/native.ts` (mixedBy, plainOf,
   forYouOf, homeOf), `worker/rows.ts` (SHUFFLED, rows, rowOf), `worker/turn.ts` (shuffled), `tests/aiom.test.mjs`, `tests/browser.mjs`
 
+### D-RW-3 A see-now list leads the Watchlist row, and a title leaves it once started
+- Decided: 9 Dec, by the owner.
+- Reason: something remembered (watchlisted, half-seen, or seen and wanted again) should come to the front without being remembered
+  again, and once started, Continue Watching and Next Up should carry it. Trakt's own order for the watchlist does not do it: a new
+  add goes to the bottom of the user's order, not the top (checked live on a test account, 9 Dec), so the row would show oldest first
+  for anyone who never rearranges, and a heart would put a title last. Nor does the watchlist hold a show already started (Trakt
+  drops a title from it at first watch), so a half-seen show or a rewatch could not be put first that way.
+- Rule: on their own Accounts page, under Trakt, a person picks one of their own Trakt lists (never one they liked) as their see-now
+  list, shown by name with how many titles it holds, or makes one in one tap ("See now", private). Off by default; only with Trakt
+  connected; theirs alone (their manager neither sees nor sets it). Trakt's 420 (a free account at its list limit) says so plainly
+  and to pick one they have. Their Watchlist row is the list's titles in its own order, then the watchlist as before (newest added
+  first), each title once; Shuffle (D-RW-2) shuffles the whole row. Their My lists row leaves the list out, as it already leads the
+  Watchlist row (their shared row on their own Home counts it as shown too). A sitting of one of its titles that comes to two
+  minutes played (the hub's "started", by sitting, so a half-seen title resumed or a rewatch counts; any episode of a show), or a
+  tick, takes it off the list on Trakt through the outbox, only with Trakt sync on (deliver asks), so a wait Trakt asked for is kept;
+  it leaves the kept pages at once, so it stops leading the row. Only a title on the list as far as the hub read it. The choice goes
+  with their Trakt, and when Trakt says the list is not there.
+- Rejected: following Trakt's own watchlist order (adds land last, above); a hub-side pin ("Up first" kept by the hub), which needs
+  the site to show and search titles and is a second list with one meaning.
+- Cost: what that list as a row of its own costs ([limits.md](limits.md), What the see-now list costs).
+- Code: `worker/seenow.ts`, `worker/rows.ts` (SEE_NOW, fill, listedOf, fetchPage), `worker/front.ts` (note), `worker/trakt.ts` (playedOf,
+  Call, sendFor), `worker/native.ts` (setups), `worker/api.ts` ('seenow', state), `src/pages.tsx` (SeeNow), `tests/aiom.test.mjs`,
+  `tests/browser.mjs`
+
 ### D-SH-1 A shared list can be on the hub's and groups' Homes; the sharer sees each list once
 - Decided: 8 Dec, by the owner (the hub's and groups' Homes); the sharer's own Home as built.
 - Reason: a list shared with the hub could only be added to a person's Home, one at a time. The manager wanted to put it before
@@ -1096,7 +1232,7 @@ limits, NT notifications, ST the manager's Status page, WT watching together) an
 
 ## The Status page
 
-### D-ST-1 Status: quiet when fine, open when not
+### D-ST-1 Status: quiet when fine, folded with what needs a look
 - Decided: 9 Dec, by the owner.
 - Reason: Status had grown into a long page of full cards, the same length on a calm day as on a bad one, so what needed the manager
   did not stand out; and the daily budget sat apart from what it limits, under General, while what was used of it was on Status.
@@ -1104,10 +1240,20 @@ limits, NT notifications, ST the manager's Status page, WT watching together) an
   used today") with its bar and when it starts again, then by person against their own limit, then by app, then the daily budget and
   the daily limit each person starts with. Status runs top to bottom: Needs a look, Today, Servers, Background work, Notifications,
   Refresh address; General keeps Name, Backup and Advanced. Each part of Status is one summary while all is well, the rest one tap
-  away on a button that says whether it is open (aria-expanded), and opens by itself when something isn't: Today when the hub is near
-  its budget (80%) or past it, listing anyone near or past their own limit even when folded; Background work when a job needs a look
-  (a refresh call that didn't go through, Trakt holding the hub, a ready-made list gone) or it is falling behind, the line counting
-  them; Notifications and the Refresh address when their last line or call didn't go through, or none has been made yet. No open or
+  away on a button that says whether it is open (aria-expanded). When something isn't, it stays folded and shows only what needs a
+  look, with that thing's own actions, as Today lists anyone near or past their own limit even when folded: Background work, a job
+  that needs a look (a refresh call that didn't go through, Trakt's waits today past three hours, a ready-made list gone) as its row
+  under the line counting them, and the warning when it is falling behind; Show jobs shows every job. Notifications, a device's last
+  one not through (its line), or the address's not through or none sent yet (its line, with Send a test), and Change. The Refresh
+  address, how its last call went with Call it now and Change (Turn off and the page people can open behind Change). Nothing set up,
+  Notifications shows how to set it up. Only Today opens by itself, when the hub is near its budget (80%) or past it. No open or
   folded state is remembered: each load starts from how things stand, and one tap changes it.
+- Amended 9 Dec, by the owner: nothing but Today opens by itself. Background work opened whole on his phone, a long list for one job;
+  now it stays folded and shows that job, as Today shows only those near their limit. Notifications and the Refresh address the same.
+- Amended 9 Dec, by the owner: a Trakt wait counts only past three hours. Background work opened on his phone during a short wait:
+  Trakt asking the hub to wait counted as needing a look however short, and such waits come several times on a usual day. Now only
+  Trakt's waits today past three hours (TRAKT_LONG, the same point at which the card warns) mark the sending job; a shorter wait is
+  said on the Trakt group's line and leaves Background work folded. A wait Trakt asks for counts in full as it begins
+  (worker/trakt.ts, hold), so one long wait counts at once.
 - Code: `src/pages.tsx` (Status, Today, Background, Notifications, RefreshAddress), `src/styles.css`, `tests/browser.mjs`
 - Home: [features.md](features.md), Servers and safety (Status and General; Quiet when fine, open when not).

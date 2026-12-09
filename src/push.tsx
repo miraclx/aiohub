@@ -37,7 +37,7 @@ const bytes = (text: string) => Uint8Array.from(atob(text.replace(/-/g, '+').rep
 const sameKey = (held: ArrayBuffer | null | undefined, key: string) => !!held && btoa(String.fromCharCode(...new Uint8Array(held))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '') === key;
 export class Blocked extends Error {constructor(public answer: NotificationPermission) {super('Notifications weren’t allowed');}}
 /* Turned on: the browser asked first (in the tap itself), then this device subscribed with the site's key (`key`, fetched before the tap
-   where it could be), and its push address handed to the hub. */
+   where it could be), and its push address handed to the hub, which sends it "Notifications are on" at once (worker/push.ts, TURNED_ON). */
 export async function turnOn(live: Live, hub: string, who: string, key: string | null) {
   if (SAMPLE) {await live.call('PUT', '/api/push', {}); mark.set(hub, who, true); return;}
   const answer = await Notification.requestPermission();
@@ -49,7 +49,8 @@ export async function turnOn(live: Live, hub: string, who: string, key: string |
   // (One made with another key, a site's before, is let go: the hub could not sign for it.)
   if (subscribed && !sameKey(subscribed.options.applicationServerKey, site)) {await subscribed.unsubscribe().catch(() => false); subscribed = null;}
   subscribed ??= await held.pushManager.subscribe({userVisibleOnly: true, applicationServerKey: bytes(site)});
-  await live.call('PUT', '/api/push', subscribed.toJSON());
+  // (`on`: turned on here, so the hub sends this device one notification at once, to show what they look like; relink, below, doesn't.)
+  await live.call('PUT', '/api/push', {...subscribed.toJSON(), on: true});
   mark.set(hub, who, true);
 }
 /* Turned off: the hub forgets this device, and the browser lets its subscription go. */

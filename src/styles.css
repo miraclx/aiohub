@@ -495,26 +495,67 @@ button.from.own:hover { text-decoration: underline; }
 /* activity */
 .activity-bar { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 18px; }
 .activity-bar > .segments { overflow-x: auto; min-width: 0; }
-/* The group list and Refresh share one height on every platform: iOS Safari draws its own select and ignores min-height, so the
-   list is drawn here, with a chevron made of two gradients in the text color (it follows the theme). */
-.activity-bar > select { min-width: 0; padding: 0 32px 0 12px; border: 0; border-radius: 10px; font-size: 14px; font-weight: 550; line-height: 1; color: var(--text);
-  appearance: none; -webkit-appearance: none; background-color: var(--raised);
-  background-image: linear-gradient(45deg, transparent 50%, currentColor 50%), linear-gradient(135deg, currentColor 50%, transparent 50%);
-  background-position: calc(100% - 17px) 50%, calc(100% - 12px) 50%; background-size: 5px 5px; background-repeat: no-repeat; }
-.activity-bar > select, .activity-bar > button { height: 34px; min-height: 34px; box-sizing: border-box; }
-.activity-bar > button { flex-shrink: 0; }
+.activity-bar > button { height: 34px; min-height: 34px; box-sizing: border-box; flex-shrink: 0; }
+/* The Show control (activity.tsx, ShowPick): Everyone, or a chip per pick with + Add and Clear, each the height of Refresh beside it
+   and in its look. On a phone the control says how many are picked and the chips wrap under it. Its list opens under it. */
+.activity-bar:has(> .show-pick) { align-items: flex-start; }
+.show-pick { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; flex: 1; }
+.show-pick button { height: 34px; min-height: 34px; box-sizing: border-box; border-radius: 10px; font-size: 14px; font-weight: 550; line-height: 1; padding: 0 12px; background: var(--raised); color: var(--text); white-space: nowrap; }
+.show-pick button:hover { background: var(--line); }
+.show-open { padding-right: 32px !important; background-image: linear-gradient(45deg, transparent 50%, currentColor 50%), linear-gradient(135deg, currentColor 50%, transparent 50%) !important;
+  background-position: calc(100% - 17px) 50%, calc(100% - 12px) 50% !important; background-size: 5px 5px !important; background-repeat: no-repeat !important; }
+.show-pick.some > .show-open { display: none; }
+.show-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }
+.show-chip { display: inline-flex; align-items: center; gap: 8px; max-width: 100%; background: color-mix(in srgb, var(--accent) 18%, var(--raised)) !important; }
+.show-chip span { color: var(--muted); font-size: 16px; font-weight: 400; }
+.show-pick .show-clear { background: transparent; color: var(--muted); padding: 0 8px; }
+.show-pick .show-clear:hover { background: transparent; color: var(--text); }
+.show-panel { position: absolute; top: calc(100% + 6px); left: 0; z-index: 20; width: min(340px, calc(100vw - 32px)); max-height: min(60vh, 460px); overflow-y: auto; box-sizing: border-box;
+  padding: 10px; border-radius: 14px; border: 1px solid var(--line); background: var(--surface); box-shadow: 0 12px 32px rgb(0 0 0 / .28); }
+.show-panel input[type=search] { min-height: 40px; font-size: 15px; background: var(--bg); }
+.show-panel h3 { margin: 12px 6px 4px; color: var(--muted); font-size: 12px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; }
+.show-panel ul { list-style: none; margin: 0; padding: 0; }
+.show-panel label { display: flex; align-items: center; gap: 10px; min-height: 40px; padding: 4px 6px; border-radius: 8px; cursor: pointer; font-size: 15px; }
+.show-panel label:hover { background: var(--raised); }
+.show-panel input[type=checkbox] { width: 18px; height: 18px; min-height: 0; margin: 0; padding: 0; flex-shrink: 0; accent-color: var(--accent); }
+.show-panel input[type=checkbox]:focus { outline: none; }
+.show-panel input[type=checkbox]:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.show-panel .show-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.show-panel small { color: var(--muted); font-size: 13px; }
+.show-panel label.within { cursor: default; opacity: .55; }
+.show-panel label.within:hover { background: transparent; }
+.show-panel p { margin: 12px 6px 4px; }
+@media (max-width: 560px) {
+  .show-pick.some > .show-open { display: inline-block; }
+  .show-pick .show-add { display: none; }
+  .show-chips { flex-basis: 100%; }
+}
 .title { font-weight: 650; text-align: left; }
 .title:hover { text-decoration: underline; }
 .on-device { opacity: .75; font-size: 13px !important; }
-/* The device line (activity.tsx, DeviceLine): the device in short, then a quiet ⋯ that unfolds the line in place with where it was and
-   the version: pressed, the line hovered where there is a pointer, or its ⋯ reached from the keyboard. (A ⋯ just pressed keeps focus,
-   so plain focus would hold a line open after it was closed.) The ⋯ keeps the line's height. */
-.on-device .device-more { display: none; }
-.on-device.folds.open .device-more { display: inline; }
-@media (hover: hover) { .on-device.folds:hover .device-more { display: inline; } }
-.on-device.folds:has(.details:focus-visible) .device-more { display: inline; }
+/* With details: the line and the unfolded details as quiet, but not the card, which is opaque over what follows. */
+.on-device.folds { opacity: 1; }
+.on-device.folds > .device-line, .on-device.folds > .device-more { opacity: .75; }
+/* The device line (activity.tsx, DeviceLine; learned:D-AC-3): one line, the device's words cut with an ellipsis and the ⋯ kept at
+   its end. Hovered where there is a pointer, or its ⋯ reached from the keyboard, the details show in a card under the line, over
+   what follows, within the text column, so nothing moves. Pressed (or tapped), they unfold on their own line under it, wrapping
+   within the text column, and the row grows downward; the card is not shown then. (A ⋯ just pressed keeps focus, but not
+   :focus-visible, so a press from a pointer leaves no card behind.) The line and the card's place are set by the whole line, so
+   the full name's tooltip above it and the card under it are not cut by the ellipsis. */
+.on-device { position: relative; min-width: 0; }
+/* (Inline boxes, not flex: a flex line's parts read as lines of their own when its text is copied or read out.) The ⋯ is 28px wide with
+   its margin. The card is for the words and the ⋯, not the empty rest of the line. */
+.device-line { display: block; white-space: nowrap; }
+.device-text { display: inline-block; max-width: calc(100% - 28px); overflow: hidden; text-overflow: ellipsis; vertical-align: top; padding: 4px; margin: -4px; }
+.on-device:not(.folds) .device-text { max-width: 100%; }
+.device-more, .device-peek { display: none; overflow-wrap: anywhere; }
+.on-device.open .device-more { display: block; margin-top: 2px; }
+.device-peek { position: absolute; top: calc(100% + 4px); left: 0; z-index: 3; width: max-content; max-width: min(100%, 360px); box-sizing: border-box;
+  padding: 6px 9px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--muted); font-size: 13px; line-height: 1.35;
+  box-shadow: 0 6px 18px rgb(0 0 0 / .18); pointer-events: none; }
+@media (hover: hover) { .on-device.folds:not(.open):has(.device-text:hover, .details:hover) .device-peek { display: block; } }
+.on-device.folds:not(.open):has(.details:focus-visible) .device-peek { display: block; }
 /* A shortened name's full name (DeviceName): the bar's tooltip, on a pointer's hover or from the keyboard; said whole to a screen reader. */
-.device-name { position: relative; }
 @media (hover: hover) { .device-name:hover::after { content: attr(data-full); } }
 .device-name:focus-visible::after { content: attr(data-full); }
 .device-name:hover::after, .device-name:focus-visible::after { position: absolute; bottom: calc(100% + 4px); left: 0; white-space: nowrap; background: var(--text); color: var(--bg); font-size: 12px; line-height: 1; padding: 5px 8px; border-radius: 6px; pointer-events: none; z-index: 2; }
@@ -612,7 +653,6 @@ a.primary.button { display: inline-flex; align-items: center; min-height: 34px; 
 .notify-card, .notice-card { padding: 14px 16px; margin-bottom: 14px; }
 .notify-on { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; }
 .refresh-card .row-actions { margin-top: 10px; }
-.refresh-card .refresh-page { margin: 4px 0 0; overflow-wrap: anywhere; }
 .refresh-card .server-field { margin-top: 14px; padding-top: 14px; border-top: 1px dashed var(--line); }
 .notify-on + .notify-setup { margin-top: 14px; padding-top: 14px; border-top: 1px dashed var(--line); }
 .notify-card .status-line, .notice-card > .status-line { display: flex; align-items: baseline; gap: 8px; margin: 0; overflow-wrap: anywhere; }
@@ -747,7 +787,7 @@ label.sheet-sub { display: block; }
 .accounts.apart > li + li { border-top: 0; }
 .accounts .ghost.alone { align-self: flex-start; }
 .accounts.apart + .sync-card { margin-top: 12px; }
-.sync-card.part .sync-row, .accounts.apart .shared-lists { display: grid; gap: 6px; padding-top: 12px; border-top: 1px solid var(--line); }
+.sync-card.part .sync-row, .accounts.apart :is(.shared-lists, .see-now) { display: grid; gap: 6px; padding-top: 12px; border-top: 1px solid var(--line); }
 .sync-card.part { display: grid; gap: 12px; }
 /* It goes with Sync, above it: indented, with no line between. */
 .sync-card.part .sync-row.under { border-top: 0; padding-top: 0; margin-left: 4px; padding-left: 14px; border-left: 2px solid var(--line); }

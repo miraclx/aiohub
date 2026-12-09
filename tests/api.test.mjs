@@ -224,7 +224,8 @@ test('sign-up needs the setup code, then the site is full', async () => {
   assert.deepEqual((await owner('GET', '/api/state')).body.hub.rows.map(row => `${row.id}${row.on ? '' : ' off'}`), ['new-for-you', 'watchlist', 'right-now', 'for-you-1', 'recommended-movies', 'recommended-series', 'trending-movies', 'trending-series', 'for-you-2', 'movies-by-service',
     'movies-by-genre', 'for-you-3', 'top-movies', 'top-series', 'for-you-4', 'mixed-genre', 'recently-watched', 'up-next off', 'popular-movies off', 'popular-series off']);
   assert.equal((await stranger('POST', '/api/signup', {password: 'correct horse', code: 'local-claim'})).status, 403);
-  assert.deepEqual((await stranger('GET', '/api/open')).body, {signup: false, code: true});
+  // Full, the site asks for no setup code: there is no sign-up to give it to.
+  assert.deepEqual((await stranger('GET', '/api/open')).body, {signup: false, code: false});
 });
 test('a write from another site is refused', async () => {
   assert.equal((await owner('PUT', '/api/account', {name: 'X', theme: 'dark'}, {origin: 'https://elsewhere.example'})).status, 403);
@@ -828,9 +829,29 @@ test('the player address: each person on their own AIOMetadata setup, one kept s
       const moved = await week('group=quiet'); assert.deepEqual([moved.sittings.map(row => row.item), moved.older], [['zed-now'], zed10]);
       // Ada, signed in as herself, gets her own whatever she asks for.
       assert.ok((await week('person=zed', guest)).sittings.every(row => row.person === 'ada'));
+      assert.ok((await week('show=group:quiet,person:zed', guest)).sittings.every(row => row.person === 'ada'));
       // Not of this hub, or both at once: refused.
       assert.equal((await owner('GET', '/api/activity?person=nobody')).status, 404); assert.equal((await owner('GET', '/api/activity?group=nobody')).status, 404);
       assert.equal((await owner('GET', '/api/activity?person=ada&group=zeds')).status, 400);
+      // Several at once (owner 9 Dec, learned:D-AC-2): everyone in any group picked, as each is now, and everyone picked, once. Its weeks
+      // are theirs together: the next one ends at the newest of either's (Zed's ten days ago), then Ada's twenty.
+      const both = await week('show=group:quiet,person:ada'), whose = answer => [...new Set(lines(answer).map(row => row.person))].sort();
+      assert.deepEqual(whose(both), ['ada', 'zed']); assert.ok(both.sittings.some(row => row.item === 'zed-now')); assert.ok(!('last' in both), 'People reads the hub unscoped');
+      assert.deepEqual(both.signins.filter(row => row.app === 'Nuvio').map(row => row.people), [['zed', 'ada']], 'one sign-in line, both in it');
+      assert.equal(both.older, zed10);
+      const bothBefore = await week(`show=group:quiet,person:ada&before=${both.older}`); assert.deepEqual([bothBefore.sittings.map(row => row.item), bothBefore.older], [['zed-10'], ada20]);
+      // Picked twice over (in a picked group and picked too): once.
+      assert.deepEqual((await week('show=group:quiet,person:zed')).sittings.map(row => row.item), ['zed-now']);
+      // A picked group is whoever is in it when asked: Zed back under Zeds shows under Zeds, and no longer under Quiet.
+      sql("UPDATE people SET grp = 'zeds' WHERE id = 'zed'");
+      assert.deepEqual([whose(await week('show=group:zeds,group:quiet')), whose(await week('show=group:quiet'))], [['zed'], []]);
+      assert.deepEqual(whose(await week('show=group:zeds,person:ada')), ['ada', 'zed']);
+      // One request, and no more asked of the database for four picked than for one person.
+      await idle(); await readsLog(); await week('person=ada'); await idle(); const one = await readsLog();
+      await week('show=group:zeds,group:quiet,person:ada,person:zed'); await idle(); const many = await readsLog();
+      assert.equal(many.length, one.length, JSON.stringify([one.map(row => row.sql.slice(0, 60)), many.map(row => row.sql.slice(0, 60))]));
+      // Not of this hub, or not a person or a group: refused.
+      for (const [show, status] of [['person:ada,person:nobody', 404], ['group:nobody', 404], ['nobody:ada', 400], ['group:', 400], ['ada', 400]]) assert.equal((await owner('GET', `/api/activity?show=${show}`)).status, status, show);
     } finally {
       sql("DELETE FROM sittings WHERE item IN ('ada-20', 'zed-10', 'zed-now'); DELETE FROM plays WHERE item IN ('ada-20', 'zed-10', 'zed-now'); DELETE FROM devices WHERE id IN ('dz', 'da'); DELETE FROM people WHERE id = 'zed'; DELETE FROM groups WHERE id IN ('zeds', 'quiet')");
     }
@@ -1796,16 +1817,25 @@ test('notifications on a device: the site’s key made once and kept sealed; a d
   for (const bad of [{...phone.json, endpoint: 'https://evil.example/push'}, {...phone.json, endpoint: 'http://fcm.googleapis.com/fcm/send/x'}, {...phone.json, keys: {...phone.json.keys, auth: 'short'}}, {...phone.json, keys: {...phone.json.keys, p256dh: Buffer.alloc(65, 4).toString('base64url')}}, {}])
     assert.equal((await owner('PUT', '/api/push', bad)).status, 400, JSON.stringify(bad).slice(0, 80));
   assert.equal(sql('SELECT count(*) AS n FROM pushes')[0].n, 0);
-  assert.equal((await owner('PUT', '/api/push', phone.json)).status, 200);
+  // Turned on by a tap (the page says `on`): this device is sent one at once, to show what they look like (sent once the answer is
+  // given, so waited for here). Its title short enough for one line on an iPhone.
+  const settle = async (from, n) => {for (let i = 0; i < 100 && pushed().length < from + n; i++) await new Promise(done => setTimeout(done, 50)); await new Promise(done => setTimeout(done, 300));};
+  let from = pushed().length; assert.equal((await owner('PUT', '/api/push', {...phone.json, on: true})).status, 200); await settle(from, 1);
+  const hello = pushed().slice(from); assert.deepEqual(hello.map(one => one.path), ['/notify/fcm.googleapis.com/fcm/send/owner-phone']);
+  assert.deepEqual(JSON.parse(opened(hello[0].body, phone).text), {title: 'Notifications are on', body: 'Your hub can reach you on this device.', open: '#/hub/status'});
+  assert.deepEqual([hello[0].headers.ttl, hello[0].headers.urgency], ['300', 'high']);
+  // Once for each turning on: the same device sent again by the same sign-in is not told again, tap or not.
+  from = pushed().length; for (const again of [{...phone.json, on: true}, phone.json]) assert.equal((await owner('PUT', '/api/push', again)).status, 200);
+  await settle(from, 1); assert.equal(pushed().length, from, 'told once');
   const row = sql('SELECT hub, person, ref, value FROM pushes')[0]; assert.deepEqual([row.hub, row.person], [hubId, '#hub']); assert.match(row.value, /^v1\./);
   assert.ok(!row.value.includes('owner-phone') && !row.ref.includes('owner-phone'), 'the address is sealed, and only hashed beside it');
   assert.deepEqual(await pushOf(owner), {devices: 1, here: true});
   // A test, to this device alone: sealed for it, signed for its push service, said to wait five minutes at most and to wake it.
-  let from = pushed().length; assert.deepEqual((await owner('POST', '/api/push/test', {})).body, {result: 'ok'});
+  from = pushed().length; assert.deepEqual((await owner('POST', '/api/push/test', {})).body, {result: 'ok'});
   const test_ = pushed().slice(from); assert.equal(test_.length, 1); assert.equal(test_[0].path, '/notify/fcm.googleapis.com/fcm/send/owner-phone');
   assert.deepEqual([test_[0].headers['content-encoding'], test_[0].headers['content-type'], test_[0].headers.ttl, test_[0].headers.urgency], ['aes128gcm', 'application/octet-stream', '300', 'high']);
   const claims = vapidOf(test_[0].headers.authorization, key, 'https://fcm.googleapis.com'); assert.equal(claims.sub, BASE); assert.ok(claims.exp > Date.now() / 1000 && claims.exp <= Date.now() / 1000 + 86400);
-  assert.deepEqual(JSON.parse(opened(test_[0].body, phone).text), {title: 'A test', body: 'Notifications from your hub show up here.', open: '#/hub/status'});
+  assert.deepEqual(JSON.parse(opened(test_[0].body, phone).text), {title: 'A test', body: 'This is how your hub’s notifications look.', open: '#/hub/status'});
   // When the last one was sent, for the card's line ("On · 1 device · Sent 12:04"), and that it went through.
   let shown = (await owner('GET', '/api/state')).body.hub.push; assert.ok(Math.abs(shown.last - Date.now() / 1000) < 60, JSON.stringify(shown)); assert.equal(shown.failing, undefined);
   // The manager's lines go to their devices (worker/failover.ts, send): a new line under Needs a look (worker/needs.ts), as it is said,
@@ -1834,11 +1864,17 @@ test('notifications on a device: the site’s key made once and kept sealed; a d
   // Turned off on the laptop: forgotten there; the phone's stays.
   assert.equal((await laptop.ask('DELETE', '/api/push')).status, 200); assert.deepEqual(await pushOf(owner), {devices: 1, here: true}); assert.equal((await owner('GET', '/api/state')).body.hub.push.failing, undefined);
   // The phone signed in again beside its old sign-in (as after a sign-in ended and a new one began there): one device, told once.
-  const again = madeSignIn({account}); assert.equal((await again.ask('PUT', '/api/push', phone.json)).status, 200);
+  // Taken up again by itself (the page sends no `on`): nothing is sent to it.
+  from = pushed().length; const again = madeSignIn({account}); assert.equal((await again.ask('PUT', '/api/push', phone.json)).status, 200);
+  await settle(from, 1); assert.equal(pushed().length, from, 'taken up again: nothing sent');
   assert.equal(sql(`SELECT count(*) AS n FROM pushes WHERE hub = '${hubId}' AND person = '#hub'`)[0].n, 1); assert.deepEqual(await pushOf(owner), {devices: 1});
   assert.equal((await owner('PUT', '/api/push', phone.json)).status, 200); assert.deepEqual(await pushOf(again.ask), {devices: 1});
-  // A member's own (for their own kinds: src/data.ts, MEMBER_KINDS): kept for their sign-in alone.
-  const theirs = deviceFor('ada-phone'); assert.equal((await guest('PUT', '/api/push', theirs.json)).status, 200);
+  // A member's own (for their own kinds: src/data.ts, MEMBER_KINDS): kept for their sign-in alone. Turned on, told the same, once,
+  // opening their own page; nothing to the manager's.
+  const theirs = deviceFor('ada-phone'); from = pushed().length; assert.equal((await guest('PUT', '/api/push', {...theirs.json, on: true})).status, 200); await settle(from, 1);
+  const theirHello = pushed().slice(from); assert.deepEqual(theirHello.map(one => one.path), ['/notify/fcm.googleapis.com/fcm/send/ada-phone']);
+  assert.deepEqual(JSON.parse(opened(theirHello[0].body, theirs).text), {title: 'Notifications are on', body: 'Your hub can reach you on this device.', open: '#/me'});
+  from = pushed().length; assert.equal((await guest('PUT', '/api/push', {...theirs.json, on: true})).status, 200); await settle(from, 1); assert.equal(pushed().length, from, 'told once');
   assert.deepEqual(sql("SELECT person FROM pushes WHERE person != '#hub'").map(one => one.person), ['ada']);
   assert.deepEqual(await pushOf(guest), {devices: 1, here: true}); assert.deepEqual(await pushOf(owner), {devices: 1, here: true});
   assert.equal((await guest('DELETE', '/api/push')).status, 200); assert.equal(await pushOf(guest), undefined);
@@ -1894,11 +1930,25 @@ test('sign-ins to the site recorded: when each began and was last used (written 
   // (Ada's own sign-in, the guest's, made again for the tests that follow.)
   assert.equal((await guest('POST', '/api/join', {token: link, password: 'chosen again'})).status, 200); sql(`DELETE FROM sessions WHERE id = '${old.id}'`);
 });
+/* When the day starts again (src/data.ts, inAbout and untilReset): a length of time to the nearest hour, never a clock time, the one way
+   the site, the apps' gate and every notification say it. */
+test('when the day starts again is said as a length of time: under an hour below 60 minutes, then to the nearest hour, from 00:00 UTC', async () => {
+  const {inAbout, untilReset} = await bundled("export {inAbout, untilReset} from './src/data';");
+  // Under an hour up to its last second; an hour up to the half past; then the nearest hour, a half rounding up.
+  assert.deepEqual([0, 1, 59, 1800, 3599, 3599.9, 3600, 5399, 5400, 9000, 6 * 3600 + 1799, 6 * 3600 + 1800, 23 * 3600 + 1800, 86400].map(inAbout),
+    ['in under an hour', 'in under an hour', 'in under an hour', 'in under an hour', 'in under an hour', 'in under an hour', 'in about an hour', 'in about an hour', 'in about 2 hours', 'in about 3 hours',
+      'in about 6 hours', 'in about 7 hours', 'in about 24 hours', 'in about 24 hours']);
+  // The seconds left to the next 00:00 UTC: a whole day at midnight itself, one at its last second; a part of a second (the site's
+  // Date.now() / 1000) leaves a part; a time before 1970 too.
+  const midnight = Date.UTC(2026, 11, 9) / 1000;
+  assert.deepEqual([midnight, midnight + 1, midnight + 18 * 3600, midnight + 86399, midnight + 86400].map(untilReset), [86400, 86399, 6 * 3600, 1, 86400]);
+  assert.equal(untilReset(midnight + 0.25), 86399.75); assert.equal(untilReset(-3600), 3600);
+  // As said: at 22:30 UTC "in about 2 hours", at 23:30 "in under an hour", just past midnight a whole day.
+  assert.deepEqual([midnight - 5400, midnight - 1800, midnight + 60].map(time => inAbout(untilReset(time))), ['in about 2 hours', 'in under an hour', 'in about 24 hours']);
+});
 test('a member’s own notifications, in words: nearing the daily limit (the share used), reached it with how long until plays start again (a length of time, never a clock time), Trakt to sign in to again, an app that stopped reporting plays by its name; never while paused or after leaving; each kind at most once a day, a limit once a UTC day, the others once while they stay', {skip: !process.features.typescript}, async () => {
-  const {inAbout, linesOf, pick, untilReset} = await import('../worker/members.ts');
-  assert.deepEqual([0, 59, 1800, 3599, 3600, 5399, 5400, 6 * 3600 + 1200, 6 * 3600 + 1900, 86400].map(inAbout),
-    ['in under an hour', 'in under an hour', 'in under an hour', 'in under an hour', 'in about an hour', 'in about an hour', 'in about 2 hours', 'in about 6 hours', 'in about 7 hours', 'in about 24 hours']);
-  const midnight = Date.UTC(2026, 11, 9) / 1000; assert.deepEqual([midnight, midnight + 1, midnight + 18 * 3600, midnight + 86399].map(untilReset), [86400, 86399, 6 * 3600, 1]);
+  const {linesOf, pick} = await bundled("export {linesOf, pick} from './worker/members';");
+  const midnight = Date.UTC(2026, 11, 9) / 1000;
   const at = midnight + 17 * 3600 + 40 * 60, ada = {id: 'ada', count: 0, limit: 1000, needs: []}, said = lines => lines.map(line => [line.kind, line.key, line.title, line.body, line.open]);
   assert.deepEqual(said(linesOf({...ada, count: 799}, at)), []);
   assert.deepEqual(said(linesOf({...ada, count: 800}, at)), [['near', 'near 2026-12-09', 'Daily limit', 'You’ve used 80% of today’s limit.', '#/me/you']]);
@@ -2276,7 +2326,9 @@ test('the servers’ uptime: asked of the tracker only when the card or picker o
 test('a daily limit: a share of the hub’s daily budget, set by the manager for a person, a group or the hub, the nearest one gives each person their own; past it browsing goes on and plays meet the gate in words of their own, counted exactly under a small limit; no budget, no limit', async () => {
   sql('DELETE FROM requests; DELETE FROM requests_people'); await vars({});
   const at = `/h/${hub.code}`, CLIP = `${BASE}/api/gate.mp4`, LIMIT = `${BASE}/api/limit.mp4`, GATE = '6a7e0000000000000000000000000000', day = new Date().toISOString().slice(0, 10);
-  const LAGOS = ['Today’s limit is reached.', 'Back at 1:00 AM.'], SOMEWHERE = ['Today’s limit is reached.', 'Back after midnight.'], PAUSED = ['Not playing right now.', 'Try again later.'];
+  // Past the limit: that, and how long until the day starts again (src/data.ts, inAbout), worked out as the answer comes.
+  const {inAbout, untilReset} = await bundled("export {inAbout, untilReset} from './src/data';");
+  const back = () => ['Today’s limit is reached.', `Back ${inAbout(untilReset(Date.now() / 1000))}.`], PAUSED = ['Not playing right now.', 'Try again later.'];
   const benPass = (await owner('GET', '/api/people/ben/signin')).body.password, benName = (await owner('GET', '/api/state')).body.hub.people.find(one => one.id === 'ben').name;
   let devices = 0;
   const signIn = async (name, pw) => {const device = `limit-${++devices}`, got = await stranger('POST', `${at}/Users/AuthenticateByName`, {Username: name, Pw: pw}, {authorization: `MediaBrowser Client="Test", Device="TV", DeviceId="${device}"`}); assert.equal(got.status, 200); return {auth: `MediaBrowser Client="Test", Device="TV", DeviceId="${device}", Token="${got.body.AccessToken}"`, me: got.body.User.Id};};
@@ -2315,23 +2367,23 @@ test('a daily limit: a share of the hub’s daily budget, set by the manager for
   await person('ada', settings => ({...settings, dailyShare: 5})); sql('DELETE FROM requests; DELETE FROM requests_people');
   app = await ada(); await browse(app, 5, () => ({'x-test-every': '20', 'x-test-toss': '0.9'})); await idle();
   assert.equal(mine(), 5, 'counted exactly');
-  // The sixth: her apps are offered the gate, saying so, and when it starts again where the app is (after midnight, when not known).
+  // The sixth: her apps are offered the gate, saying so, and how long until it starts again, the same wherever the app is.
   const asked = fake.asked.length, was = noted();
-  gate(await versions(app, {'x-test-zone': 'Africa/Lagos'}), LAGOS);
-  gate((await ask(app, 'GET', '/Items/film-gate/PlaybackInfo?UserId=x')).body.MediaSources, SOMEWHERE);
-  gate((await ask(app, 'GET', '/Items/film-gate/MediaSources', undefined, {'x-test-zone': 'Not/A_Zone'})).body.MediaSources, SOMEWHERE);
+  gate(await versions(app), back());
+  gate((await ask(app, 'GET', '/Items/film-gate/PlaybackInfo?UserId=x')).body.MediaSources, back());
+  gate((await ask(app, 'GET', '/Items/film-gate/MediaSources')).body.MediaSources, back());
   // Playing it: the clip. A download: refused, in the same words. Its reports: answered and dropped. Nothing asked of her server.
   const clip = await ask(app, 'GET', `/Videos/film-gate/stream?static=true&MediaSourceId=${GATE}`); assert.deepEqual([clip.status, clip.location], [302, LIMIT]);
   // The limit's clip is one of the site's files, handed out whole and in parts as the paused one is: "Today's limit is reached. Try again later."
   const file = readFileSync(new URL('../public/limit.mp4', import.meta.url)), whole = await fetch(LIMIT), part = await fetch(LIMIT, {headers: {range: 'bytes=0-99'}});
   assert.deepEqual([whole.status, whole.headers.get('content-type'), Buffer.compare(Buffer.from(await whole.arrayBuffer()), file)], [200, 'video/mp4', 0]);
   assert.deepEqual([part.status, part.headers.get('content-range'), (await part.arrayBuffer()).byteLength], [206, `bytes 0-99/${file.length}`, 100]);
-  const refused = await ask(app, 'GET', '/Items/film-gate/Download', undefined, {'x-test-zone': 'Africa/Lagos'}); assert.deepEqual([refused.status, refused.body.Message], [403, LAGOS.join(' ')]);
+  const refused = await ask(app, 'GET', '/Items/film-gate/Download'); assert.deepEqual([refused.status, refused.body.Message], [403, back().join(' ')]);
   for (const path of ['/Sessions/Playing', '/Sessions/Playing/Progress', '/Sessions/Playing/Stopped']) assert.equal((await ask(app, 'POST', path, {ItemId: 'film-gate', MediaSourceId: GATE, PositionTicks: 4e7})).status, 204, path);
   await idle(); assert.deepEqual(served(asked), [], 'nothing asked of her server'); assert.equal(noted(), was, 'nothing noted');
   // Browsing answers as before; a title's own details come from her server with the gate as its only version.
   const browsing = await ask(app, 'GET', `/Users/${app.me}/Items/film-9`); assert.equal(browsing.status, 200); assert.equal(browsing.body.Name, 'Paper Kites');
-  const details = await ask(app, 'GET', `/Users/${app.me}/Items/film-gate`, undefined, {'x-test-zone': 'Africa/Lagos'}); assert.equal(details.body.Name, 'Lantern Road'); gate(details.body.MediaSources, LAGOS);
+  const details = await ask(app, 'GET', `/Users/${app.me}/Items/film-gate`); assert.equal(details.body.Name, 'Lantern Road'); gate(details.body.MediaSources, back());
   // Another person is unaffected. The manager sees who is past their limit; Ada's own page does not say it.
   await plays(await ben());
   const now = await state(); assert.equal(now.people.find(one => one.id === 'ada').over, true); assert.equal(now.people.find(one => one.id === 'ben').over, undefined);
@@ -2339,12 +2391,12 @@ test('a daily limit: a share of the hub’s daily budget, set by the manager for
   // Add 10% today, the manager's alone: a tenth of her limit more, for today only, as often as asked. Yesterday's added counts for nothing
   // today. With it she plays until that is used too, at once (the running copy that added it holds her to it).
   sql(`UPDATE requests_people SET count = 5 WHERE day = '${day}' AND person = 'ada'; INSERT INTO requests_people (day, hub, person, count, extra) SELECT '${new Date(Date.now() - 86_400_000).toISOString().slice(0, 10)}', hub, 'ada', 0, 100 FROM requests_people WHERE day = '${day}' AND person = 'ada'`);
-  gate(await versions(app), SOMEWHERE); await idle(); sql(`UPDATE requests_people SET count = 5 WHERE day = '${day}' AND person = 'ada'`);
+  gate(await versions(app), back()); await idle(); sql(`UPDATE requests_people SET count = 5 WHERE day = '${day}' AND person = 'ada'`);
   const denied = await guest('POST', '/api/people/ada/extra', {}); assert.equal(denied.status, 403); assert.match(denied.body.message, /whoever runs the hub/);
   const none = await owner('POST', '/api/people/ben/extra', {}); assert.equal(none.status, 400); assert.match(none.body.message, /No daily limit applies/);
   assert.deepEqual((await owner('POST', '/api/people/ada/extra', {})).body, {added: 1, extra: 1, limit: 5, used: 5}, 'with what she used, to say it in place');
   assert.equal((await state()).people.find(one => one.id === 'ada').over, undefined, 'no longer past it, for the manager too');
-  await plays(app); await idle(); gate(await versions(app), SOMEWHERE); await idle();
+  await plays(app); await idle(); gate(await versions(app), back()); await idle();
   assert.deepEqual((await owner('POST', '/api/people/ada/extra', {})).body.extra, 2);
   const added = (await state()).today.people.find(one => one.id === 'ada'); assert.equal(added.extra, 2);
   sql(`UPDATE requests_people SET count = 5, extra = 0 WHERE day = '${day}' AND person = 'ada'; DELETE FROM requests_people WHERE day != '${day}'`);
@@ -2370,18 +2422,18 @@ test('a daily limit: a share of the hub’s daily budget, set by the manager for
   // Inheritance, as for any setting: a group's share gives each person in it that much, each against their own count. With a budget
   // of 60, 5% is 3: Ada uses her 3; Ben, in the same group, still has all of his.
   await budget(60); await person('ada', without); await group('family', settings => ({...settings, dailyShare: 5})); sql('DELETE FROM requests; DELETE FROM requests_people');
-  app = await ada(); await browse(app, 3); gate(await versions(app), SOMEWHERE);
-  const benny = await ben(); await plays(benny); await browse(benny, 2); gate(await versions(benny), SOMEWHERE);
+  app = await ada(); await browse(app, 3); gate(await versions(app), back());
+  const benny = await ben(); await plays(benny); await browse(benny, 2); gate(await versions(benny), back());
   // Another group's limit is not theirs.
   await group('family', without); await group('friends', settings => ({...settings, dailyShare: 5})); await plays(await ada());
   await group('friends', without); await group('family', settings => ({...settings, dailyShare: 5}));
   // A person's own wins over their group's: none (0), or more (35%: 21).
-  await person('ada', settings => ({...settings, dailyShare: 0})); await plays(await ada()); gate(await versions(await ben()), SOMEWHERE);
+  await person('ada', settings => ({...settings, dailyShare: 0})); await plays(await ada()); gate(await versions(await ben()), back());
   await person('ada', settings => ({...settings, dailyShare: 35})); await plays(await ada());
   // The hub's applies to each person without one nearer, each against their own count: 5% of 40 is 2.
   await budget(40); await person('ada', without); await group('family', without); await everyone(5); sql('DELETE FROM requests; DELETE FROM requests_people');
-  app = await ada(); await browse(app, 2); gate(await versions(app), SOMEWHERE);
-  const other = await ben(); await plays(other); await browse(other, 1); gate(await versions(other), SOMEWHERE);
+  app = await ada(); await browse(app, 2); gate(await versions(app), back());
+  const other = await ben(); await plays(other); await browse(other, 1); gate(await versions(other), back());
   await idle(); assert.deepEqual((await state()).people.filter(one => one.over).map(one => one.id).sort(), ['ada', 'ben']);
   // Shares may add up to more than 100%: everyone's 100% is each person's whole budget, against their own count, inside the hub's own
   // cap (the next test). (Each count started again above, the hub's with it, so only the shares are tried here.)
@@ -2391,8 +2443,8 @@ test('a daily limit: a share of the hub’s daily budget, set by the manager for
   await budget(0); await plays(await ada()); await plays(await ben());
   const unbudgeted = await state(); assert.deepEqual([unbudgeted.budget, unbudgeted.dailyBudget, unbudgeted.defaults.dailyShare], [0, 0, 5]); assert.ok(unbudgeted.people.every(one => !one.over));
   // The site's allowance (DAILY_REQUESTS) is the budget too, and a smaller one set here counts instead: 5% of 40, then of 20.
-  await vars({DAILY_REQUESTS: '40'}); gate(await versions(await ada()), SOMEWHERE); assert.deepEqual([(await state()).allowance, (await state()).dailyBudget], [40, 40]);
-  await budget(1000); gate(await versions(await ada()), SOMEWHERE); assert.equal((await state()).dailyBudget, 40);
+  await vars({DAILY_REQUESTS: '40'}); gate(await versions(await ada()), back()); assert.deepEqual([(await state()).allowance, (await state()).dailyBudget], [40, 40]);
+  await budget(1000); gate(await versions(await ada()), back()); assert.equal((await state()).dailyBudget, 40);
   await budget(20); assert.equal((await state()).dailyBudget, 20); await vars({});
   await everyone(0); await budget(0); await plays(await ada());
 
@@ -2464,13 +2516,14 @@ test('subtitles, per person and inherited: the user every app reads (signing in,
 test('the hub’s daily budget is a cap: at it, everyone’s new plays wait for the reset, whatever is left of their own share, browsing still answers; Add 10% today for the hub lets plays through; the reset clears it; no budget, no cap', async () => {
   sql('DELETE FROM requests; DELETE FROM requests_people'); await vars({});
   const at = `/h/${hub.code}`, {id} = sql(`SELECT id FROM hubs WHERE code = '${hub.code}'`)[0], day = new Date().toISOString().slice(0, 10), yesterday = new Date(Date.now() - 86_400_000).toISOString().slice(0, 10);
-  const SPENT = ['Today’s limit is reached.', 'Back after midnight.'], LIMIT = `${BASE}/api/limit.mp4`;
+  const {inAbout, untilReset} = await bundled("export {inAbout, untilReset} from './src/data';");
+  const spent = () => ['Today’s limit is reached.', `Back ${inAbout(untilReset(Date.now() / 1000))}.`], LIMIT = `${BASE}/api/limit.mp4`;
   let devices = 0;
   const ada = async () => {const device = `cap-${++devices}`, got = await stranger('POST', `${at}/Users/AuthenticateByName`, {Username: 'Ada L', Pw: player}, {authorization: `MediaBrowser Client="Test", Device="TV", DeviceId="${device}"`}); assert.equal(got.status, 200); return {auth: `MediaBrowser Client="Test", Device="TV", DeviceId="${device}", Token="${got.body.AccessToken}"`, me: got.body.User.Id};};
   const ask = async (app, method, path, body, headers = {}) => {const got = await fetch(`${BASE}${at}${path}`, {method, headers: {'content-type': 'application/json', authorization: app.auth, ...headers}, body: body === undefined ? undefined : JSON.stringify(body)}); const text = await got.text(); let json = null; try {json = JSON.parse(text);} catch {/* not json */} return {status: got.status, body: json};};
   const versions = async app => (await ask(app, 'POST', `/Items/film-gate/PlaybackInfo?UserId=${app.me}`, {DeviceProfile: {}})).body.MediaSources;
   const plays = async app => assert.deepEqual((await versions(app)).map(source => source.Name).sort(), ['1080p', '2160p']);
-  const gated = async app => {const sources = await versions(app); assert.equal(sources.length, 1); assert.deepEqual([sources[0].Name, sources[0].Path], [SPENT.join('\n'), LIMIT]);};
+  const gated = async app => {const sources = await versions(app); assert.equal(sources.length, 1); assert.deepEqual([sources[0].Name, sources[0].Path], [spent().join('\n'), LIMIT]);};
   const state = async () => (await owner('GET', '/api/state')).body.hub;
   const hubAt = async (budget, dailyShare) => {const h = await state(); assert.equal((await owner('PUT', '/api/hub', {...h, budget, defaults: {...h.defaults, dailyShare}, order: h.groups.map(one => one.id), v: h.v})).status, 200);};
   const total = () => sql(`SELECT coalesce(sum(count), 0) AS n FROM requests WHERE day = '${day}' AND hub = '${id}'`)[0].n;
@@ -3046,7 +3099,7 @@ test('Home differences: added, switched on, gone above, moved, renamed, arranged
   assert.deepEqual(ids(addFrom(here, above, r('new'))), ['b', 'a', 'c', 'd', 'e', 'f', 'mine', 'old', 'for-you-1', 'new', 'g']);
   assert.deepEqual(ids(addFrom([r('z')], [r('n'), r('z')], r('n', {on: false}))), ['n', 'z']); assert.equal(addFrom([r('z')], [r('n'), r('z')], r('n', {on: false}))[0].on, true);
 });
-test('picks: one pool scored by the order as a weight, about them and timely, over a bar, best highest, never two of a kind side by side (the 8 Dec replay); an order saved before carries over', {skip: !process.features.typescript}, async () => {
+test('picks: one pool scored by the order as a weight, about them and timely, over a bar before F, each place the best left, three of a kind at most (the 8 Dec replay, the 9 Dec vet); an order saved before carries over', {skip: !process.features.typescript}, async () => {
   const {registerHooks} = await import('node:module');
   const hooks = registerHooks({load: (url, context, next) => url.endsWith('.json') ? {format: 'module', source: `export default ${readFileSync(new URL(url), 'utf8')}`, shortCircuit: true} : next(url, context)});
   const {ABOUT_THEM, PICK_ORDER, TIMELY, arrange, clears, directorRow, offOf, orderOf, reasonOf, recency, scoreOf, weightOf} = await import('../src/data.ts'); hooks.deregister();
@@ -3064,6 +3117,8 @@ test('picks: one pool scored by the order as a weight, about them and timely, ov
   assert.deepEqual(offOf({forYouOff: ['seasonal', 'top10', 'crew']}), ['seasonal', 'top10', 'crew', 'talked']); assert.deepEqual(offOf({forYouOff: [], forYouOn: ['talked']}), []);
   // Each part's formula at its edges.
   assert.deepEqual([15, 14, 0, -3, -7, -8, -15, -17].map(TIMELY.release), [15, 16, 30, 30, 30, 27, 6, 0], 'a release: before, on the day and the week after, then 3 less a day');
+  // A release with nothing of theirs in it (A 0) is timely 20 at most; with something of theirs, as it is; 0 from day 17 either way.
+  assert.deepEqual([[0, 0], [0, 20], [5, 0], [14, 0], [-11, 0], [-16, 30], [-17, 30], [-17, 0]].map(([d, A]) => TIMELY.ahead(d, A)), [20, 30, 20, 16, 18, 3, 0, 0]);
   assert.deepEqual([0, 7, 8].map(TIMELY.death), [30, 2, 0]); assert.deepEqual([TIMELY.season(true), TIMELY.season(false), TIMELY.chart(), TIMELY.news(0), TIMELY.news(25)], [28, 14, 15, 20, 0]);
   const at = 1_796_706_000; assert.equal(recency(at, at), 1); assert.equal(recency(at - 100 * 86400, at), 0.35, 'never under its floor'); assert.equal(recency(undefined, at), 0.35);
   assert.deepEqual([ABOUT_THEM.ahead(true, true, true), ABOUT_THEM.ahead(false, true, true), ABOUT_THEM.ahead(false, false, true), ABOUT_THEM.ahead(false, false, false)], [40, 30, 20, 0]);
@@ -3076,6 +3131,8 @@ test('picks: one pool scored by the order as a weight, about them and timely, ov
   // The bar: 40, and a reason of its own (about them or timely, 15); the order alone never carries a row.
   const s = (kind, key, parts, extra = {}) => scoreOf({kind, key: `${kind}:${key}`, parts, ...extra}, PICK_ORDER);
   assert.equal(clears(s('series', 'x', {A: 15, Q: 1})), true); assert.equal(clears(s('series', 'x', {A: 14, Q: 6})), false, 'high in the order, no reason');
+  // The bar is before F: a row shown three days running (F -15) scores less and still clears; F never takes it off Home.
+  assert.deepEqual([s('because', 'x', {A: 25, Q: 5, F: -15}).score, clears(s('because', 'x', {A: 25, Q: 5, F: -15})), clears(s('because', 'x', {A: 15, Q: 4.9}))], [35, true, false]);
   assert.equal(s('series', 'x', {A: 40, T: 30, Q: 6, F: 0}).score, 100); assert.equal(scoreOf({kind: 'ahead', key: 'a', parts: {A: 40, T: 30, Q: 6}}, ['ahead']).score, 76, 'at most 100, K by the order given');
   // Moving Top 10 to the top makes it clear; at its default place it does not.
   assert.equal(clears(s('top10', 'n', {T: 15, Q: 4.5})), false); assert.equal(clears(scoreOf({kind: 'top10', key: 'top10:n', parts: {T: 15, Q: 4.5}}, ['top10', ...PICK_ORDER.filter(kind => kind !== 'top10')])), true);
@@ -3085,12 +3142,12 @@ test('picks: one pool scored by the order as a weight, about them and timely, ov
   const heroes = s('ahead', 'heroes', {A: 40, T: 22, Q: 3}, {serve: 'foryou_before_upnext_7_73'}), seen = s('because', 'a', {A: 33.4, Q: 5.1, F: -5}), back = s('pickup', 'x', {A: 30, Q: 4.8, F: -5});
   const xmas = s('seasonal', 'christmas', {T: 28, Q: 5.1}), crew = s('crew', 'z', {A: 29.3, Q: 3.9, F: -5}), gone = s('remember', 'p1', {A: 20, T: 3.2, Q: 5.1, F: -5});
   const older = [s('because', 'b', {A: 12.2, Q: 5.2}), s('because', 'c', {A: 12.2, Q: 4.6}), s('top10', 'n', {A: 10, T: 15, Q: 4.5}), s('top10', 'p', {A: 10, T: 15, Q: 4.2}), s('genres', '878', {A: 15, Q: 4}), s('different', '53', {A: 15, Q: 5.4})];
-  assert.deepEqual([sand, heroes, seen, back, xmas, crew, gone].map(pick => pick.score), [87.7, 87, 53.5, 47.8, 43.1, 40.2, 39.3]); assert.equal(clears(gone), false, 'the remembrance is under the bar for him');
+  assert.deepEqual([sand, heroes, seen, back, xmas, crew, gone].map(pick => pick.score), [87.7, 87, 53.5, 47.8, 43.1, 40.2, 39.3]); assert.equal(clears(gone), true, 'the remembrance clears before F (44.3), the last of all');
   // (Each reason read as on that day: from another year, a day carries its year, "out 15 Dec 2026".)
   const on8 = at * 1000, OWN = ['right-now', 'for-you-1', 'right-now-2', 'for-you-2', 'for-you-3'], day = [gone, ...older, crew, xmas, back, seen, heroes, sand];
   const keys = picks => Object.fromEntries(Object.entries(picks).map(([place, pick]) => [place, pick.key]));
   {const {picks, left} = arrange(day, OWN);
-    assert.deepEqual(keys(picks), {'right-now': 'ahead:sand', 'for-you-1': 'because:a', 'right-now-2': 'ahead:heroes', 'for-you-2': 'pickup:x', 'for-you-3': 'seasonal:christmas'}, 'Before, Because, Before, Pick back up, Christmas');
+    assert.deepEqual(keys(picks), {'right-now': 'ahead:sand', 'for-you-1': 'ahead:heroes', 'right-now-2': 'because:a', 'for-you-2': 'pickup:x', 'for-you-3': 'seasonal:christmas'}, 'the best first: both Befores, then Because, Pick back up, Christmas');
     assert.equal(left[0].key, 'crew:z', 'over the bar with no place left: the first option'); assert.ok(left.some(pick => pick.key === 'remember:p1'));
     assert.match(reasonOf(picks['right-now'], true, on8), /^on your watchlist · you’ve seen Sand and Sand: Part Two · out (15 Dec|Dec 15)$/);}
   // With no day for their country, the day is TMDB's own, and the reason says whose it is (its More from row says the same).
@@ -3106,12 +3163,16 @@ test('picks: one pool scored by the order as a weight, about them and timely, ov
   {const fresh = s('new', 'ng', {T: 15, Q: 5.2}), charts = [s('top10', 'a', {T: 15, Q: 4.5}), s('top10', 'b', {T: 15, Q: 4.5})], {picks} = arrange([...charts, fresh, s('genres', '18', {A: 15, Q: 4})], OWN);
     assert.deepEqual(keys(picks), {'right-now': 'new:ng'}); assert.deepEqual(arrange([s('genres', '18', {A: 15, Q: 4})], OWN).picks, {}, 'only from a Top 10 or what is new');
     assert.deepEqual(keys(arrange([...charts, fresh], OWN, {'for-you-2': seen}).picks), {}, 'not with a row of theirs kept');}
-  // Never two of a kind side by side while anything else clears; two at most of a kind; a kind follows itself only when nothing else is left.
+  // Each place the best left, whatever the kind next to it (learned:D-PK-2, 9 Dec); three of a kind at most, the fourth left out even
+  // with places to spare.
   {const mine = [s('because', 'r', {A: 30.3, Q: 5.5}), s('series', 'cm', {A: 33, Q: 3.2, F: -5}), s('because', 'h', {A: 30, Q: 5.1}), s('ahead', 'sand', {T: 23, Q: 2.7}), s('ahead', 'heroes', {T: 22, Q: 3}), s('because', 'g', {A: 25.6, Q: 5.2, F: -5}), xmas, s('crew', 'f', {A: 30, Q: 3.7, F: -5})];
     const {picks} = arrange(mine, ['p1', 'p2', 'p3', 'p4', 'p5']);
-    assert.deepEqual(Object.values(picks).map(pick => pick.key), ['because:r', 'series:cm', 'because:h', 'ahead:sand', 'seasonal:christmas']);
-    assert.deepEqual(Object.values(arrange([sand, heroes], ['p1', 'p2', 'p3']).picks).map(pick => pick.key), ['ahead:sand', 'ahead:heroes'], 'nothing else: side by side');
-    assert.equal(Object.values(arrange(mine, ['p1', 'p2', 'p3', 'p4', 'p5', 'p6', 'p7', 'p8']).picks).filter(pick => pick.kind === 'because').length, 2);}
+    assert.deepEqual(Object.values(picks).map(pick => pick.key), ['because:r', 'series:cm', 'because:h', 'ahead:sand', 'ahead:heroes']);
+    assert.deepEqual(Object.values(arrange([sand, heroes], ['p1', 'p2', 'p3']).picks).map(pick => pick.key), ['ahead:sand', 'ahead:heroes']);
+    const more = [...mine, s('because', 'k', {A: 26, Q: 5})], nine = Object.values(arrange(more, ['p1', 'p2', 'p3', 'p4', 'p5', 'p6', 'p7', 'p8', 'p9']).picks);
+    assert.deepEqual(nine.map(pick => pick.key), ['because:r', 'series:cm', 'because:h', 'because:k', 'ahead:sand', 'ahead:heroes', 'seasonal:christmas', 'crew:f'], 'the fourth Because (g) out, a place to spare');
+    // F orders: a row shown three days running (50 before F, 35 after) goes below a weaker one not shown lately (41), and is still placed.
+    assert.deepEqual(Object.values(arrange([s('because', 'x', {A: 25, Q: 5, F: -15}), s('crew', 'y', {A: 25, Q: 4})], ['p1', 'p2', 'p3']).picks).map(pick => pick.key), ['crew:y', 'because:x']);}
   // One per film series: a Before row and a More from row of one series are one pick, the higher, with the other's day and watchlist.
   {const more = s('series', 'sand', {A: 34, Q: 3}, {serve: 'foryou_series_9', why: {title: 'Sand', more: 1}}), before = s('ahead', 'sand', {A: 30, T: 23, Q: 2}, {serve: 'foryou_before_upnext_9_93', why: {title: 'Sand: Part Three', list: true, out: '2026-12-15'}});
     const {picks} = arrange([more, before, seen], ['p1', 'p2', 'p3']);
@@ -3119,10 +3180,11 @@ test('picks: one pool scored by the order as a weight, about them and timely, ov
     assert.deepEqual([won.key, won.why.out, won.why.list, Object.keys(arrange([{...more, score: 90}, before], ['p1', 'p2']).picks).length], ['series:sand', '2026-12-15', true, 1]);}
   // A kept pick stays in its place and counts: for its kind, its film series, and the place above the next.
   {const {picks} = arrange(day, OWN, {'right-now': {...seen, keep: true}});
-    assert.deepEqual(keys(picks), {'for-you-1': 'ahead:sand', 'right-now-2': 'pickup:x', 'for-you-2': 'ahead:heroes', 'for-you-3': 'seasonal:christmas'});
-    assert.equal(arrange(day, ['p1', 'p2'], {p2: {...sand, keep: true}}).picks.p1.key, 'ahead:heroes', 'two of a kind at most, the kept one among them');}
+    assert.deepEqual(keys(picks), {'for-you-1': 'ahead:sand', 'right-now-2': 'ahead:heroes', 'for-you-2': 'pickup:x', 'for-you-3': 'seasonal:christmas'});
+    const three = [s('because', 'b1', {A: 30, Q: 5}), s('because', 'b2', {A: 29, Q: 5}), s('because', 'b3', {A: 28, Q: 5}), back];
+    assert.deepEqual(Object.values(arrange(three, ['p1', 'p2', 'p3', 'p4'], {p4: {...seen, keep: true}}).picks).map(pick => pick.key), ['because:b1', 'because:b2', 'pickup:x'], 'three of a kind at most, the kept one among them');}
   // Kept nothing and nothing over the bar: no place holds anything.
-  assert.deepEqual(arrange([gone, ...older.slice(0, 2)], OWN).picks, {});
+  assert.deepEqual(arrange([s('remember', 'p2', {A: 20, T: 0, Q: 3}), ...older.slice(0, 2)], OWN).picks, {});
 });
 test('kinds of pick: each kind switched at a level on its own, over the level above; a list saved before counts as that level\'s switches', {skip: !process.features.typescript}, async () => {
   const {registerHooks} = await import('node:module');

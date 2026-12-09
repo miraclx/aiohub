@@ -3,7 +3,7 @@ import type {ReactNode} from 'react';
 import {DragDropProvider} from '@dnd-kit/react';
 import {isSortableOperation, useSortable} from '@dnd-kit/react/sortable';
 import type {Live} from './live';
-import {resetTime} from './live';
+import {resetIn} from './live';
 import {FOR_YOU_KINDS, LABEL_EXAMPLES, startsOn, LANGUAGES, MARKS, allServices, budgetOf, defaultAddons, defaultSettings, arrange, labelKind, labelText, offOf, orderOf, reasonOf, said, scoreOf, shareLimit, signUp, storedWatched, subtitleLanguage, watchedTitles} from './data';
 import type {ForYouDetail, Hub, Label, Reach, Resolved, Settings, Shown, SubtitleMode, Watched} from './data';
 import {Chips, Confirm, FromPill, Segments, Setting, Switch, hash} from './ui';
@@ -101,12 +101,12 @@ function SubtitleMode({values, scope, mine, line, set}: Pick<EditorProps, 'scope
    daily budget for the hub, and on a person's own page under You. The manager sets it at any level, with a slider whose far left is no
    limit; a person sees the one that applies to them, if any, and never changes it. With no budget (none set under General and no
    allowance for the site) the slider is shown but cannot be moved, and nothing is limited. The hint says what the share buys in
-   hours of watching, as the slider moves; the time is when the count starts again (00:00 UTC), in this device's own time. */
+   hours of watching, as the slider moves; then how long until the count starts again (00:00 UTC). */
 export function DailyLimit({hub, resolved: {values, from: levels}, scope, set, reset, mine}: EditorProps) {
   const from = levels.dailyShare, line = {from, scope, onReset: () => reset('dailyShare'), changed: fromDefault(values, 'dailyShare', scope)}, perHour = hub.perHour, budget = budgetOf(hub), onSave = (value: number) => set('dailyShare', value, value ? 'Daily limit saved' : 'No daily limit');
   const saved = values.dailyShare ?? 0, [share, setShare] = useState(saved);
   useEffect(() => setShare(saved), [saved]);
-  const after = `Past it, nothing new plays until ${resetTime()}; browsing still works.`, buys = `${share}% · ${watchingFor(shareLimit(share, budget), perHour)}.`;
+  const after = `Past it, nothing new plays until the day starts again, ${resetIn()}; browsing still works.`, buys = `${share}% · ${watchingFor(shareLimit(share, budget), perHour)}.`;
   if (mine) return saved && budget ? <Setting title="Daily limit" hint={`${buys} Set by whoever runs the hub. ${after}`}><span className="muted nowrap">{saved}% of the hub’s budget</span></Setting> : null;
   const at = share ? (share === saved ? from : scope.level) : scope.level;
   const who = at === 'own' ? 'this person' : at === 'group' ? `each person in ${scope.level === 'group' ? 'this group' : scope.names.group}` : `each person on ${scope.level === 'hub' ? 'this hub' : 'the hub'}`;
@@ -333,7 +333,7 @@ function noneOf(kind: string, code: string, words: Words) {
 }
 /* The kinds of pick, on the Home tab under the rows, in one list whose order is a weight (data.ts, weightOf): each day every kind offers
    its best, each is scored (higher in the list counts for more; a strong reason of their own still wins), and the best over the bar fill
-   the picked rows, best highest, never two of a kind next to each other (data.ts, arrange: the picker's own rule). Each line says what
+   the picked rows, each the best left, three of a kind at most (data.ts, arrange: the picker's own rule). Each line says what
    it would give now and which rows it is on, worked out here as the order or a switch changes, from what the hub already has (nothing is
    asked of it): on a person's page their day's picks and options (foryou.ts), each with how it scored; on the hub's or a group's, what is
    going on there (`going`, foryou.ts goingHere), and the kinds from what someone watches say they are each person's. Set for the hub or a
@@ -373,7 +373,7 @@ export function ForYouEditor({resolved: {values, from, kinds}, scope, set, reset
     <h3 className="sub kinds-head">Kinds of pick{orderHere ? <button type="button" className="from own" onClick={() => {reset('forYouOrder'); if (values.forYouBecause && scope.level !== 'hub') reset('forYouBecause');}} aria-label={`Reset order to ${parent}`}>Order changed · Reset order</button>
       : scope.level !== 'hub' && <span className="from">Order from {from.forYouOrder === 'group' ? scope.names.group : scope.names.hub}</span>}</h3>
     <div className="card kinds-card">
-      <p className="muted lead">{`Each day every kind below offers its best for ${person ? words.them : 'each person'}, and the best of all fill the picked rows, the best highest and never two of a kind side by side. Higher in this list counts for more, and a strong reason still wins: on ${person ? words.your : 'their'} watchlist, out this week, watched lately. A row with nothing good enough that day is left off Home.`}</p>
+      <p className="muted lead">{`Each day every kind below offers its best for ${person ? words.them : 'each person'}, and the best of all fill the picked rows, the best highest, three of a kind at most. Higher in this list counts for more, and a strong reason still wins: on ${person ? words.your : 'their'} watchlist, out this week, watched lately. A row with nothing good enough that day is left off Home.`}</p>
       <DragDropProvider onDragEnd={event => {
         if (event.canceled || !isSortableOperation(event.operation) || !event.operation.source) return;
         const was = order.indexOf(String(event.operation.source.id)), to = event.operation.source.index;

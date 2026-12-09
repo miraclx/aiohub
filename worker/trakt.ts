@@ -5,7 +5,7 @@
    only while their sync is on (the `sync` row, `matching`: sync.ts), which is theirs alone to turn on. A call Trakt does not
    take then waits in an outbox and is tried again (below).
    STRICTLY OFF: for someone whose sync is off, nothing is sent, kept or tried, whoever asks: no start, pause, stop, tick, un-mark,
-   watchlist add or remove, drop or un-drop, or cleared spot. The gate is here, where every call passes (deliver, queue, flush,
+   watchlist add or remove, drop or un-drop, cleared spot, or title taken off their see-now list. The gate is here, where every call passes (deliver, queue, flush,
    sweep), asked of the database each time and never remembered; front.ts and the passes that end here have their own on top.
    ("Sync my watchlist too", hearts.ts, only ever writes to their own server, never here.)
    Nothing at all while TRAKT_CLIENT_ID is unset. */
@@ -15,6 +15,7 @@ import {WAITED, borrowed, dayOf, getSecret, now, putSecret, seal, stayed, unseal
 import {voided} from './kept';
 import {marks} from './graph';
 import {SEEN} from './seen';
+import {endedOver} from './finished';
 
 export const LINK = 'trakt-scrobble', PENDING = 'trakt-scrobble-pending';
 // Workers Free allows about fifty database queries and fifty outside calls per run, so the cron takes a few at a time.
@@ -169,7 +170,7 @@ export const syncOn = async (env: Env, hub: string, person: string) => !!(await 
    So is a removal still waiting, for a title they marked unwatched in an app ('unwatch' and 'untick': front.ts, unmarked): Trakt
    keeps those plays. A watchlist change, a drop and a cleared spot still waiting go the same way: everything of theirs is
    dropped. Rows here only: nothing on Trakt changes. */
-const WATCHING = "('start', 'pause', 'stop', 'mark', 'unwatch', 'untick', 'heart', 'unheart', 'drop', 'undrop', 'clear')";
+const WATCHING = "('start', 'pause', 'stop', 'mark', 'unwatch', 'untick', 'heart', 'unheart', 'drop', 'undrop', 'clear', 'unlist')";
 export const stopSending = (env: Env, hub: string, person: string) => [
   env.DB.prepare(`UPDATE plays SET scrobbled = CASE WHEN scrobbled = 'held-watched' THEN 'watched' ELSE NULL END WHERE hub = ?1 AND person = ?2 AND (scrobbled IN ('playing', 'paused', 'held', 'held-watched')
     OR item IN (SELECT item FROM trakt_outbox WHERE hub = ?1 AND person = ?2 AND kind IN ${WATCHING}))`).bind(hub, person),
@@ -289,6 +290,12 @@ async function attempt(env: Env, hub: string, person: string, path: string, body
   return {status: answer?.status ?? 0, after: answer?.status === 429 ? await paused() : 0, reply: answer};
 }
 export const send = async (env: Env, hub: string, person: string, path: string, body: unknown) => (await attempt(env, hub, person, path, body)).status;
+/* The same, with what Trakt answered when it took it (seenow.ts: a list made on their page, whose id is in the answer). Never kept
+   to try again: they are waiting on the page. */
+export async function sendFor<T>(env: Env, hub: string, person: string, path: string, body: unknown): Promise<{status: number | null; body: T | null}> {
+  const got = await attempt(env, hub, person, path, body), ok = got.status !== null && got.status >= 200 && got.status < 300;
+  return {status: got.status, body: ok ? await got.reply?.json().catch(() => null) as T | null ?? null : null};
+}
 /* One read as this person, renewed and retried like `send`. null when not connected, Trakt wants connecting again, or it did not answer.
    `paging`, when given, is told how many pages Trakt says the list has. With `most` in it, an answer longer than that many
    bytes (by what Trakt says its length is, else by its text) is not parsed: null, with `over` set. A Worker on the Free plan
@@ -381,7 +388,9 @@ export const progressOf = (position: number, duration: number) => Math.min(100, 
 // unmarked, the only place one is made, with the path it goes to). Trakt has to be read to find that play, so its `body` is not
 // what is sent but what finds it (Undo, below): delivering it is that read and then the removal of the one play found (undo).
 // Kept, tried again and let go like any other call here, and held by the same switch as a tick.
-export interface Call {kind: 'start' | 'pause' | 'stop' | 'mark' | 'unwatch' | 'untick' | 'heart' | 'unheart' | 'drop' | 'undrop' | 'clear'; path: string; body: Record<string, unknown>}
+// 'unlist': a title they started taken off their see-now list (seenow.ts, begun, the only place one is made), its `item` a key of
+// its own: it tells of their watching, so it goes only with sync on, like a tick.
+export interface Call {kind: 'start' | 'pause' | 'stop' | 'mark' | 'unwatch' | 'untick' | 'heart' | 'unheart' | 'drop' | 'undrop' | 'clear' | 'unlist'; path: string; body: Record<string, unknown>}
 /* What a 'clear' keeps: the film or episode whose paused spot is to go. */
 export interface Clear {find: Target}
 /* What an 'untick' keeps: the film or episode (`find`), when the hub sent its tick (`tick`), and what their list of what was
@@ -553,7 +562,7 @@ export async function soon(env: Env, hub: string, person: string) {
    over several runs carries (front.ts, UNWATCH_EACH), so those are never put back together. Never a removal with an add (they are different kinds), never across people, and never
    past a call of another kind in between, so an add then a remove of the same title go in that order. Not a start, pause or stop
    (one title each), nor an 'untick' or 'clear' (each reads Trakt first). */
-const MERGE = new Set<Call['kind']>(['heart', 'unheart', 'mark', 'unwatch', 'drop', 'undrop']), MERGE_ROWS = 10, MERGE_MOST = 60;
+const MERGE = new Set<Call['kind']>(['heart', 'unheart', 'mark', 'unwatch', 'drop', 'undrop', 'unlist']), MERGE_ROWS = 10, MERGE_MOST = 60;
 const lists = (body: Record<string, unknown>) => Object.values(body).every(Array.isArray);
 const weight = (body: Record<string, unknown>) => Object.values(body).reduce<number>((sum, list) => sum + (Array.isArray(list) ? list as {seasons?: {episodes?: unknown[]}[]}[] : []).reduce((all, entry) =>
   all + (Array.isArray(entry?.seasons) ? Math.max(1, entry.seasons.reduce((count, season) => count + (Array.isArray(season?.episodes) ? season.episodes.length : 1), 0)) : 1), 0), 0);
@@ -680,10 +689,16 @@ export async function flush(env: Env, only?: {hub: string; person: string}, most
    no parts played (front.ts), so for it the time between the two is what was played. A tick with nothing played (parts
    "marked", from the library) is not a sitting of this kind. */
 export function brief(sitting: {parts?: string | null; started: number; updated: number}, duration: number) {
+  const played = playedOf(sitting);
+  return played !== null && played < (duration > 0 ? Math.min(120, duration / 2) : 120);
+}
+/* How long a sitting played, in seconds: its parts played, or for an app that says only start and stop the time between the two.
+   null for one with nothing noted but a tick (brief, above; front.ts, note, for the see-now list). */
+export function playedOf(sitting: {parts?: string | null; started: number; updated: number}): number | null {
   const held = (sitting.parts ?? '').split(' ').filter(part => part && part !== 'marked');
-  if (!held.length) return false;
-  const spans = held.map(part => part.split('-').map(Number)).filter(([a, b]) => b > a), least = duration > 0 ? Math.min(120, duration / 2) : 120;
-  return (spans.length ? spans.reduce((sum, [a, b]) => sum + b - a, 0) : sitting.updated - sitting.started) < least;
+  if (!held.length) return null;
+  const spans = held.map(part => part.split('-').map(Number)).filter(([a, b]) => b > a);
+  return spans.length ? spans.reduce((sum, [a, b]) => sum + b - a, 0) : sitting.updated - sitting.started;
 }
 /* The cron's last step: when the hub's wait for Trakt (traktPause) ends within the next few minutes (OUT) and a start, pause or
    stop waits for it, what waits is sent a second after it ends, in this run, not five minutes on in the next. A scheduled run may
@@ -712,7 +727,9 @@ export async function briefEnd(env: Env, hub: string, person: string, item: stri
 }
 /* Players that went quiet without saying stop (closed, crashed, out of battery). After half an hour Trakt is told it stopped where
    it was last seen: from 80% that counts as watched, and below that Trakt keeps the spot (not for a sitting with too little
-   played, see brief). A few at a time; the next run takes
+   played, see brief). A title that runs longer than its listing (plays.over) is finished as the site says (finished.ts, endedOver),
+   never by its share of the listed length: a sitting that did not get to the end is told under 80% (PAUSED_MOST), where Trakt keeps
+   a spot rather than counting a watch. A few at a time; the next run takes
    the rest. Then whatever is waiting in the outbox.
    Only for someone whose sync is on and who has not left the hub (theirs waits until they are back). For anyone else nothing is said, a play left as "told" from when it was on counts as never
    sent, and any call of their watching still in the outbox (kept before sync went off, or before sync was what sending went
@@ -720,16 +737,18 @@ export async function briefEnd(env: Env, hub: string, person: string, item: stri
 export async function sweep(env: Env) {
   if (!env.TRAKT_CLIENT_ID) return;
   await env.DB.prepare(`DELETE FROM trakt_outbox WHERE kind IN ${WATCHING} AND NOT EXISTS (SELECT 1 FROM sync y WHERE y.hub = trakt_outbox.hub AND y.person = trakt_outbox.person AND y.matching = 1)`).run();
-  const rows = (await env.DB.prepare(`SELECT hub, person, item, position, duration, ids, updated, scrobbled_was, (SELECT matching FROM sync y WHERE y.hub = plays.hub AND y.person = plays.person) AS synced FROM plays WHERE scrobbled IN ('playing', 'paused') AND updated < ? AND ${stayed('plays.hub', 'plays.person')} ORDER BY updated LIMIT ?`).bind(now() - QUIET, SWEEP)
-    .all<{hub: string; person: string; item: string; position: number; duration: number; ids: string | null; updated: number; scrobbled_was: number | null; synced: number | null}>()).results;
+  const rows = (await env.DB.prepare(`SELECT hub, person, item, position, duration, over, ids, updated, scrobbled_was, (SELECT matching FROM sync y WHERE y.hub = plays.hub AND y.person = plays.person) AS synced FROM plays WHERE scrobbled IN ('playing', 'paused') AND updated < ? AND ${stayed('plays.hub', 'plays.person')} ORDER BY updated LIMIT ?`).bind(now() - QUIET, SWEEP)
+    .all<{hub: string; person: string; item: string; position: number; duration: number; over: number; ids: string | null; updated: number; scrobbled_was: number | null; synced: number | null}>()).results;
   // (Trakt takes one write a second from a person: attempt paces them. Short waits it asks for are sat out, up to RUN_WAIT all told.)
   const patience: Patience = {left: RUN_WAIT, calls: 0};
   for (const row of rows) {
     if (!row.synced) {await env.DB.prepare('UPDATE plays SET scrobbled = NULL WHERE hub = ? AND person = ? AND item = ?').bind(row.hub, row.person, row.item).run(); continue;}
-    const target = row.ids ? JSON.parse(row.ids) as Target : null, progress = row.duration ? progressOf(row.position, row.duration) : 0;
+    const target = row.ids ? JSON.parse(row.ids) as Target : null;
     // Dated by when it was last seen, which a finished watch is added to history at if it has to wait (see `late`).
     // The latest sitting with it: one with too little played is let go without a word to Trakt (see brief).
-    const sat = await env.DB.prepare('SELECT parts, started, updated FROM sittings WHERE hub = ? AND person = ? AND item = ? AND undone = 0 ORDER BY updated DESC LIMIT 1').bind(row.hub, row.person, row.item).first<{parts: string | null; started: number; updated: number}>();
+    const sat = await env.DB.prepare('SELECT parts, started, updated, position, reached FROM sittings WHERE hub = ? AND person = ? AND item = ? AND undone = 0 ORDER BY updated DESC LIMIT 1').bind(row.hub, row.person, row.item).first<{parts: string | null; started: number; updated: number; position: number; reached: number}>();
+    // A longer-than-listed title left before its end: under 80%, so Trakt keeps a spot and counts no watch (see above).
+    const far = row.duration ? progressOf(row.position, row.duration) : 0, progress = row.over && !endedOver(sat) ? Math.min(PAUSED_MOST, far) : far;
     // One with too little played ends as any such sitting does (briefEnd): no stop, a pause that takes "watching now" away.
     const short = !!sat && brief(sat, row.duration);
     if (target && short && row.duration) await deliver(env, row.hub, row.person, row.item, {kind: 'pause', path: '/scrobble/pause', body: {...target, progress: await briefEnd(env, row.hub, row.person, row.item, sat!.started, row.position, row.duration)}}, row.updated);
