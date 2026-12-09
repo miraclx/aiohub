@@ -4,6 +4,12 @@ Newest first. Dates are the commit dates on `main`.
 
 ## 2026-12-09
 
+- Hub, Status is quiet when all is well and opens where something isn't (owner; learned:D-ST-1). Today and the daily budget are one
+  section, Today, second from the top: what was used, by person, by app, then the budget and the daily limit; General keeps Name,
+  Backup and Advanced. While all is well, Today shows its headline and anyone near their limit, Background work one line ("All 20
+  jobs on time · last ran at 12:04"), and Notifications and the Refresh address their status line with Change; each opens by itself
+  when the hub nears its budget, a job needs a look, or a last call didn't go through. Nothing is remembered: each load starts from
+  how things stand. The order is Needs a look, Today, Servers, Background work, Notifications, Refresh address.
 - Hub, Health is called Status (#/hub/status; the old address still opens it): everything on it says how the hub stands and what it
   is doing.
 - The Refresh address is under Hub, Health, below Notifications: like them, an outside address the hub calls, saying whether its last

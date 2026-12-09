@@ -23,7 +23,7 @@ kept privately under the same ids.
 Ids: `L-` something learned, `D-` a decision by the owner; then the area (DL downloads, RP reports, MK watched marks, TR Trakt,
 MD MDBList, AM AIOMetadata, CF hosting, CO request and database cost, PL player state, PX pictures, AC Activity, FO failover, PK picks,
 HM Home editing, RW Home rows, SH lists shared with the hub, RF the refresher, SS subtitle sources, PE people in a hub, LM content
-limits) and a number. Confidence: measured
+limits, ST the manager's Status page) and a number. Confidence: measured
 (seen in logs or the database, with how many cases), read from source, told by the owner, or inferred. Times are UTC, 2026.
 
 ## Downloads and file reads
@@ -976,3 +976,21 @@ limits) and a number. Confidence: measured
   it up. AIOMetadata's own rows keep its rule (L-LM-01): unrated in for Teens, out for Kids, as here; it cannot follow the chain.
 - Code: `src/data.ts` (RATINGS_BY, ratedFor, UNRATED), `worker/limit.ts` (passes, recordOf, ratingsIn, countryOf, rate),
   `worker/recs.ts`, `worker/ahead.ts` (homeOf), `worker/foryou.ts` (SHAPES), `tests/api.test.mjs`, `tests/aiom.test.mjs`
+
+## The Status page
+
+### D-ST-1 Status: quiet when fine, open when not
+- Decided: 9 Dec, by the owner.
+- Reason: Status had grown into a long page of full cards, the same length on a calm day as on a bad one, so what needed the manager
+  did not stand out; and the daily budget sat apart from what it limits, under General, while what was used of it was on Status.
+- Rule: one section, Today, on Status holds what the hub used today and the most it may use: the headline ("About 4,200 of 30,000
+  used today") with its bar and when it starts again, then by person against their own limit, then by app, then the daily budget and
+  the daily limit each person starts with. Status runs top to bottom: Needs a look, Today, Servers, Background work, Notifications,
+  Refresh address; General keeps Name, Backup and Advanced. Each part of Status is one summary while all is well, the rest one tap
+  away on a button that says whether it is open (aria-expanded), and opens by itself when something isn't: Today when the hub is near
+  its budget (80%) or past it, listing anyone near or past their own limit even when folded; Background work when a job needs a look
+  (a refresh call that didn't go through, Trakt holding the hub, a ready-made list gone) or it is falling behind, the line counting
+  them; Notifications and the Refresh address when their last line or call didn't go through, or none has been made yet. No open or
+  folded state is remembered: each load starts from how things stand, and one tap changes it.
+- Code: `src/pages.tsx` (Status, Today, Background, Notifications, RefreshAddress), `src/styles.css`, `tests/browser.mjs`
+- Home: [features.md](features.md), Servers and safety (Status and General; Quiet when fine, open when not).
