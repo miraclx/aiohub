@@ -127,22 +127,29 @@ export function usedWhen(at: number, now = Date.now()) {
   return gap <= 0 ? 'today' : gap === 1 ? 'yesterday' : `${gap} days ago`;
 }
 const appWord = (label: string) => /iPhone|iPad/.test(label) ? 'Home Screen app' : 'installed app';
-/* Each sign-in to the site of a person, or of the manager (`at`: where they are asked for), with its browser and device, when it was last
-   used, whether notifications are on there (when `push` is given), and Sign out (asked first), and below, Sign out everywhere else. This
-   device says so and has no Sign out: the page's own does that. `them`: the person's name in the manager's view of them. */
-export function SignedInOn({live, toast, at, them, notifications = false}: {live: Live; toast: Toast; at: string; them?: string; notifications?: boolean}) {
+/* Each sign-in to the site of whoever is signed in, a person under You or the manager on their account (`at`: where they are asked for),
+   with its browser and device, when it was last used, whether notifications are on there (`notifications`), and Sign out (asked first),
+   and below, Sign out everywhere else. This device says so and has no Sign out: the page's own does that. Never shown to anyone else: a
+   manager sees of a person only on how many devices notifications are on (TheirNotifications). */
+export function SignedInOn({live, toast, at, notifications = false}: {live: Live; toast: Toast; at: string; notifications?: boolean}) {
   const [list, setList] = useState<SiteSignIn[] | null>(null), [turn, setTurn] = useState(0), [ask, setAsk] = useState<{title: string; body: string; action: string; yes: () => void} | null>(null);
   useEffect(() => {let on = true; void live.call<{signins: SiteSignIn[]}>('GET', at).then(got => {if (on) setList(got.signins);}, () => {if (on) setList([]);}); return () => {on = false;};}, [at, turn]);
   const end = (path: string, note: string) => void live.call('DELETE', path).then(() => {toast(note); setTurn(turn + 1);}, fail(toast));
-  const others = (list ?? []).filter(one => !one.here), pushed = (list ?? []).filter(one => one.push).length;
+  const others = (list ?? []).filter(one => !one.here);
   return <section className="signins">
     <h3 className="sub">Signed in on</h3>
     {ask && <Confirm title={ask.title} body={ask.body} action={ask.action} onYes={() => {const yes = ask.yes; setAsk(null); yes();}} onClose={() => setAsk(null)}/>}
-    {them && notifications && list && <p className="muted small push-count">{pushed ? `Notifications on ${pushed === 1 ? 'one device' : `${pushed} devices`}.` : 'Notifications aren’t on anywhere.'}</p>}
-    {!list ? <p className="muted">Loading…</p> : !list.length ? <p className="muted">{them ? `${them} isn’t signed in anywhere.` : 'Nowhere else.'}</p>
+    {!list ? <p className="muted">Loading…</p> : !list.length ? <p className="muted">Nowhere else.</p>
       : <ul className="accounts">{list.map(one => <li key={one.id}><div><h3>{one.label}{one.app ? ` · ${appWord(one.label)}` : ''}</h3>
         <p title={`Signed in ${new Date(one.started * 1000).toLocaleDateString(undefined, {day: 'numeric', month: 'short'})}`}>{one.here ? 'This device' : `Last used ${usedWhen(one.used)}`}{one.push !== undefined && notifications ? one.push ? ' · Notifications on' : ' · Notifications off' : ''}</p></div>
-        {!one.here && <button type="button" className="ghost small" aria-label={`Sign out of ${one.label}`} onClick={() => setAsk({title: `Sign out ${one.label}?`, body: `${them ? `${them} has` : 'You have'} to sign in again there to open ${them ? 'their' : 'this'} page.${one.push ? ' Notifications there stop.' : ''}`, action: 'Sign out', yes: () => end(`${at}/${one.id}`, `${one.label} signed out`)})}>Sign out</button>}</li>)}</ul>}
-    {others.length > 1 && <button type="button" className="link below" onClick={() => setAsk({title: them ? `Sign ${them} out everywhere?` : 'Sign out everywhere else?', body: them ? `${them} has to sign in again on every device to open their page.` : 'Every other device has to sign in again. This one stays signed in.', action: 'Sign out', yes: () => end(at, them ? `${them} is signed out everywhere` : 'Signed out everywhere else')})}>{them ? `Sign ${them} out everywhere` : 'Sign out everywhere else'}</button>}
+        {!one.here && <button type="button" className="ghost small" aria-label={`Sign out of ${one.label}`} onClick={() => setAsk({title: `Sign out ${one.label}?`, body: `You have to sign in again there to open this page.${one.push ? ' Notifications there stop.' : ''}`, action: 'Sign out', yes: () => end(`${at}/${one.id}`, `${one.label} signed out`)})}>Sign out</button>}</li>)}</ul>}
+    {others.length > 1 && <button type="button" className="link below" onClick={() => setAsk({title: 'Sign out everywhere else?', body: 'Every other device has to sign in again. This one stays signed in.', action: 'Sign out', yes: () => end(at, 'Signed out everywhere else')})}>Sign out everywhere else</button>}
   </section>;
+}
+/* On how many devices a person has notifications on, for their manager's view of them (Settings): a count, nothing of which devices or
+   where they are signed in (worker/api.ts, `notifications`). */
+export function TheirNotifications({live, id}: {live: Live; id: string}) {
+  const [devices, setDevices] = useState<number | null>(null);
+  useEffect(() => {let on = true; void live.call<{devices: number}>('GET', `/api/people/${encodeURIComponent(id)}/notifications`).then(got => {if (on) setDevices(got.devices);}, () => {}); return () => {on = false;};}, [id]);
+  return <Setting title="Notifications"><span className="setting-value their-notifications">{devices === null ? '' : devices ? `On ${devices === 1 ? 'one device' : `${devices} devices`}` : 'Off'}</span></Setting>;
 }
