@@ -14,7 +14,7 @@ import {isSortableOperation, useSortable} from '@dnd-kit/react/sortable';
 import {GroupOrder, Grip, HomeEditor, moved} from './home';
 import {Catalogs, DailyLimit, ForYouEditor, HomeHint, NumberField, PlaybackEditor, SourcesEditor} from './settings';
 import type {EditorProps} from './settings';
-import {addPasskey, beAs, busyBar, busyLine, canPasskey, hubCode, leave, leaveAs, outside, passkeyOffer, resetTime, usePasskey} from './live';
+import {addPasskey, beAs, busyBar, busyLine, canPasskey, hubCode, leave, leaveAs, outside, passkeyOffer, resetIn, usePasskey} from './live';
 import type {Live} from './live';
 import {offered, open as openBackup, seal as sealBackup, strong} from './backup';
 import type {Backup} from './backup';
@@ -137,7 +137,7 @@ function NeedsLook({needs, hub, servers = [], live, toast, update}: {needs: Need
   const after = Object.entries(added).filter(([id]) => !people.some(person => person.id === id)), reached = !!hub?.reached || !!hubSaid;
   // The hub's own lines, after its budget's (src/data.ts, hubNeedsOf): its database past 70% of today's reads, old setups still there past
   // 30 days, a backup due.
-  const own = hub ? hubNeedsOf({late: [...new Map((hub.leaving ?? []).filter(one => one.late).map(one => [one.host, {host: one.host, name: one.name || one.host}])).values()], backupAt: hub.jobs?.backupAt, made: hub.jobs?.made, reads: hub.reads?.past ? {share: hub.reads.share, until: resetTime()} : null}, Date.now()) : [];
+  const own = hub ? hubNeedsOf({late: [...new Map((hub.leaving ?? []).filter(one => one.late).map(one => [one.host, {host: one.host, name: one.name || one.host}])).values()], backupAt: hub.jobs?.backupAt, made: hub.jobs?.made, reads: hub.reads?.past ? {share: hub.reads.share, when: resetIn()} : null}, Date.now()) : [];
   if (!reached && !own.length && !people.length && !servers.length && !after.length) return null;
   return <div className="card needs"><h3>Needs a look</h3><ul>{reached && <HubReached said={hubSaid} live={live} toast={toast} onAdded={setHubSaid}/>}{own.map(line => <li key={line.key}><a href={line.to}>{line.text}</a></li>)}{people.map(person => <li key={person.id}><strong>{person.name}</strong>
     <ul>{needs.filter(need => need.person.id === person.id).map(need => <li key={need.key} className={need.extra || need.left ? 'with-action' : undefined}>{need.extra && added[person.id] ? <span role="status">{added[person.id].said}</span> : <a href={need.to}>{need.text}</a>}{need.extra && <AddToday person={person} live={live} toast={toast} again={!!added[person.id]} onAdded={gave(person)}/>}{need.left && <LeftActions person={person} live={live} toast={toast} update={update}/>}</li>)}</ul></li>)}
@@ -162,13 +162,13 @@ function AddToday({person, live, toast, again = false, onAdded}: {person: {id: s
   const [busy, setBusy] = useState(false), [said, setSaid] = useState('');
   return <>{said && !onAdded && <span className="small added-today" role="status">{said}</span>}<button type="button" className="ghost small" disabled={busy} aria-label={`${again || said ? 'Add 10% more' : 'Add 10% today'} for ${person.name}`} onClick={() => {setBusy(true); void live.call<{added: number; used?: number; limit: number; extra: number}>('POST', `/api/people/${person.id}/extra`, {}).then(got => {const line = addedSaid(got); setSaid(line); onAdded?.(line); return live.reload();}, (error: Error) => toast(error.message, true)).finally(() => setBusy(false));}}>{again || said ? 'Add 10% more' : 'Add 10% today'}</button></>;
 }
-/* The hub at its daily budget (src/data.ts, hubReached; worker/requests.ts, the cap): plays wait until the reset, in this device's time. Its
+/* The hub at its daily budget (src/data.ts, hubReached; worker/requests.ts, the cap): plays wait until the reset, said as how long until then. Its
    link goes to the budget (Hub, Status, Today); Add 10% today gives the hub a tenth of its budget more, for today only, as often as it is pressed
    (worker/api.ts, hubExtra). The manager's alone. Said in place as a person's is ("Added 2,000 to today's budget: 21,000 of 22,000 used"),
    and the button is then Add 10% more. */
 function HubReached({said, live, toast, onAdded}: {said: string; live: Live; toast: Toast; onAdded: (said: string) => void}) {
   const [busy, setBusy] = useState(false);
-  return <li className="with-action">{said ? <span role="status">{said}</span> : <a href="#/hub/status">{hubReached(resetTime())}</a>}<button type="button" className="ghost small" disabled={busy} aria-label={`${said ? 'Add 10% more' : 'Add 10% today'} for the hub`} onClick={() => {setBusy(true); void live.call<{added: number; used: number; budget: number; extra: number}>('POST', '/api/hub/extra', {}).then(got => {onAdded(`Added ${got.added.toLocaleString()} to today’s budget: ${roughly(got.used)} of ${(got.budget + got.extra).toLocaleString()} used`); return live.reload();}, (error: Error) => toast(error.message, true)).finally(() => setBusy(false));}}>{said ? 'Add 10% more' : 'Add 10% today'}</button></li>;
+  return <li className="with-action">{said ? <span role="status">{said}</span> : <a href="#/hub/status">{hubReached(resetIn())}</a>}<button type="button" className="ghost small" disabled={busy} aria-label={`${said ? 'Add 10% more' : 'Add 10% today'} for the hub`} onClick={() => {setBusy(true); void live.call<{added: number; used: number; budget: number; extra: number}>('POST', '/api/hub/extra', {}).then(got => {onAdded(`Added ${got.added.toLocaleString()} to today’s budget: ${roughly(got.used)} of ${(got.budget + got.extra).toLocaleString()} used`); return live.reload();}, (error: Error) => toast(error.message, true)).finally(() => setBusy(false));}}>{said ? 'Add 10% more' : 'Add 10% today'}</button></li>;
 }
 /* A server having trouble right now (worker/servers.ts), said plainly above the list of people: nobody here needs to act. On a
    clock of its own, so it stops being said on a page left open too. */
@@ -1403,7 +1403,7 @@ function Today({props, live}: {props: EditorProps; live: Live}) {
     <div className="card today">
       <h3>{total ? `About ${roughly(total)}${budget ? ` of ${whole.toLocaleString()} used` : ''} today` : 'Nothing counted yet today'}</h3>
       {budget > 0 && total > 0 && <span className="bar" role="progressbar" aria-valuenow={share} aria-valuemin={0} aria-valuemax={100} aria-label={`${share}% of today’s budget used`}><i style={{width: `${share}%`}}/></span>}
-      <p className="muted small">{budget && extra ? `${extra.toLocaleString()} added today. ` : ''}Starts again at {resetTime()}.</p>
+      <p className="muted small">{budget && extra ? `${extra.toLocaleString()} added today. ` : ''}Starts again {resetIn()}.</p>
       {hub.reads && (open || hub.reads.past) && <p className="muted small">{readsToday(hub.reads)}</p>}
       {shown.length > 0 && <><h4>By person</h4><ul>{shown.map(person => {
         const name = names.get(person.id) ?? person.id, link = <a className="link" href={`#/person/${person.id}`}>{name}</a>, {cap} = person;
@@ -1417,7 +1417,7 @@ function Today({props, live}: {props: EditorProps; live: Live}) {
       <button type="button" className="link small today-toggle" aria-expanded={open} onClick={() => setAsked(!open)}>{open ? 'Show less' : 'Show everyone, apps and the budget'}</button>
     </div>
     {open && <>
-      <p className="muted small today-about">The most this hub uses in a day. Once it’s reached, nothing new plays until {resetTime()}; browsing still works. A daily limit is a person’s share of it.</p>
+      <p className="muted small today-about">The most this hub uses in a day. Once it’s reached, nothing new plays until the day starts again, {resetIn()}; browsing still works. A daily limit is a person’s share of it.</p>
       <div className="card settings">
         <Setting title="Daily budget" hint={`${site ? `This site allows ${site.toLocaleString()} a day. A smaller number here counts instead.` : 'Empty for no budget.'} ${budget ? `Now ${budget.toLocaleString()} requests a day.` : 'With no budget, nothing is limited.'}`}>
           <NumberField value={hub.budget ?? 0} label="Daily budget in requests" empty={site ? site.toLocaleString() : 'No budget'} onSave={value => {update(next => {next.budget = value;}); toast(value ? 'Daily budget saved' : 'No daily budget');}}/></Setting>

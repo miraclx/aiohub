@@ -2,7 +2,7 @@
 // What reaches the streaming server goes through ./native.
 import {NO_ANSWER, carry, plan, sendingSince, synced} from './carry';
 import {skip, skippedOf} from './drift';
-import {ACCENTS, HUB_NEED, LEFT_SAID, MEMBER_KINDS, busySaid, hubNeedsOf, hubReached, leftOf, needsOf as needsOfPeople} from '../src/data';
+import {ACCENTS, HUB_NEED, LEFT_SAID, MEMBER_KINDS, busySaid, hubNeedsOf, hubReached, inAbout, leftOf, needsOf as needsOfPeople, untilReset} from '../src/data';
 import {FOR_YOU_KINDS, PAUSED_HEARD, PICKABLE, SHELF_TITLES, WAS, current as currentRows, defaultAddons, defaultRows, defaultSettings, isPlace, PLACE_SHOWN, STARTING_BUDGET, SUBTITLE_MODES, WATCHED, labelNamed, pickable, storedWatched, slug, traktRows} from '../src/data';
 import type {Addon, Hub, Overrides, Row, Settings} from '../src/data';
 import {challenge, created, firstUse, signed} from './passkeys';
@@ -354,8 +354,8 @@ const silentOf = (rows: unknown[]) => {
 /* Needs a look for a hub as its manager's page has it (src/data.ts, needsOf: the one rule), read for its notifications (needs.ts): each
    person as the state gives them (Trakt needing a sign-in, their sync, their history being brought in or owed, their profile, today's
    limit) and the paused players Activity says use up requests; first, the hub at its daily budget (requests.ts, hubToday: the same count
-   the gate goes by), as the hub's own line (person HUB_OWNER, no name), said with the reset as midnight UTC: a notification has no time
-   zone of its reader's. `time`: unix seconds. */
+   the gate goes by), as the hub's own line (person HUB_OWNER, no name), said with how long until the reset from `time` (inAbout), as
+   the page says it. `time`: unix seconds. */
 /* `usage`, when given, gets each person's requests today against their daily limit (with what was added today), for their own notifications
    (members.ts). */
 export interface Usage {id: string; count: number; limit: number; paused: boolean; left: boolean}
@@ -391,9 +391,10 @@ export async function needsNow(env: Env, hub: {id: string; data: string}, time: 
   const fact = facts.results[0] as {created: number; backupAt: number | null; left: number; names: string | null} | undefined, name = namer(fact?.names);
   const late = fact?.left ? [...new Set((await leftShown(env, hub.id)).filter(one => one.late).map(one => one.host))].map(host => ({host, name: name(`https://${host}`)})) : [];
   const busy = busyOf(env, counts.results as CountRow[], hub.id), own = (key: string, text: string) => ({person: {id: HUB_OWNER, name: ''}, key, text});
-  return [...(reached ? [own(HUB_NEED, hubReached('midnight UTC'))] : []), ...(busy ? [own(`busy ${new Date(time * 1000).toISOString().slice(0, 10)}`, busySaid(busy, 'midnight UTC'))] : []),
+  const when = inAbout(untilReset(time));
+  return [...(reached ? [own(HUB_NEED, hubReached(when))] : []), ...(busy ? [own(`busy ${new Date(time * 1000).toISOString().slice(0, 10)}`, busySaid(busy, when))] : []),
     // (The database's line once a day, by the day, as the busy day's: reads.ts.)
-    ...hubNeedsOf({late, backupAt: fact?.backupAt, made: fact?.created, reads: (reads => reads?.past ? {share: reads.share, until: 'midnight UTC'} : null)(readsOf(env, readRows.results))}, time * 1000).map(one => own(one.key === 'reads' ? `reads ${new Date(time * 1000).toISOString().slice(0, 10)}` : one.key, one.text)),
+    ...hubNeedsOf({late, backupAt: fact?.backupAt, made: fact?.created, reads: (reads => reads?.past ? {share: reads.share, when} : null)(readsOf(env, readRows.results))}, time * 1000).map(one => own(one.key === 'reads' ? `reads ${new Date(time * 1000).toISOString().slice(0, 10)}` : one.key, one.text)),
     ...needsOfPeople(shown, leftOf(await sittingsOf(env, hub.id, undefined, time), time), time * 1000)];
 }
 /* What the page of someone who left the hub loads (leave, below): their name, how their page looks, and who runs the hub, so it says only

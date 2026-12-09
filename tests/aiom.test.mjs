@@ -9646,7 +9646,8 @@ test('Needs a look told: each new line sent once to the notification address, na
 test('Needs a look told: the hub at its daily budget is one line of its own, naming nobody, sent once; gone once more is added for today', async () => {
   const look = async at => assert.equal((await fetch(`${BASE}/api/__test/step?name=needs&time=${at}`, {method: 'POST'})).status, 200);
   const [{id}] = sql(`SELECT id FROM hubs WHERE code = '${hub.code}'`), before = sql(`SELECT data FROM hubs WHERE id = '${id}'`)[0].data, day = new Date().toISOString().slice(0, 10);
-  const LINE = 'The hub reached today’s budget. Plays wait until midnight UTC.', lines = () => notified.calls.map(call => call.body).filter(line => line.includes('budget'));
+  // (When plays start again: how long until 00:00 UTC from the look's time, src/data.ts, inAbout, never a clock time.)
+  const LINE = /^The hub reached today’s budget\. Plays start again in (under an hour|about an hour|about \d+ hours)\.$/, lines = () => notified.calls.map(call => call.body).filter(line => line.includes('budget'));
   sql(`DELETE FROM rows_cache WHERE kind = 'needs'; DELETE FROM requests WHERE hub = '${id}'; DELETE FROM requests_people WHERE hub = '${id}'`); assert.equal((await owner('DELETE', '/api/host/notify')).status, 200);
   let at = Date.now();
   try {
@@ -9657,8 +9658,8 @@ test('Needs a look told: the hub at its daily budget is one line of its own, nam
     notified.calls = []; await look(at); assert.deepEqual(lines(), []);
     // At it: told once, the line alone.
     sql(`UPDATE requests SET count = 100 WHERE day = '${day}' AND hub = '${id}'`);
-    at += 900_000; await look(at); assert.deepEqual(lines(), [LINE]);
-    const [call] = notified.calls.filter(one => one.body === LINE); assert.deepEqual([call.path, call.headers.title], ['/notify/ntfy.sh/needs-hub-test', 'AIOHub: It needs you']);
+    at += 900_000; await look(at); assert.equal(lines().length, 1); assert.match(lines()[0], LINE);
+    const [call] = notified.calls.filter(one => LINE.test(one.body)); assert.deepEqual([call.path, call.headers.title], ['/notify/ntfy.sh/needs-hub-test', 'AIOHub: It needs you']);
     assert.ok(Object.keys(JSON.parse(sql("SELECT items FROM rows_cache WHERE kind = 'needs'")[0].items).told).includes('#hub budget'));
     notified.calls = []; at += 900_000; await look(at); assert.deepEqual(lines(), [], 'not again while it stays');
     // A tenth more for today: the line goes, and nothing is sent.
@@ -9697,7 +9698,7 @@ test('Needs a look told: a busy day once a day, old setups still there past 30 d
     assert.deepEqual(page.people.find(person => person.id === one.id).silent, [{device: 'Strand · Mac', since: s - 20 * DAY}]); assert.ok(page.jobs.made === s - 40 * DAY && !page.jobs.backupAt);
     assert.deepEqual(page.leaving?.find(item => item.host === '127.0.0.1:9'), {side: 'home', host: '127.0.0.1:9', count: 1, gaveUp: 0, late: 1, name: '127.0.0.1:9'});
     at += 900_000; await look(at);
-    assert.equal(busy().length, 1); assert.match(busy()[0], /^Busy day: about 70% of today’s allowance is used, mostly by Odin\. If it runs out, apps stop until midnight UTC\.$/);
+    assert.equal(busy().length, 1); assert.match(busy()[0], /^Busy day: about 70% of today’s allowance is used, mostly by Odin\. If it runs out, apps stop until the day starts again, in (under an hour|about an hour|about \d+ hours)\.$/);
     for (const line of [LATE, BACKUP, SILENT]) assert.ok(said().includes(line), `${line}\n${said().join('\n')}`);
     // (What she played is in none of them.)
     assert.ok(!said().some(line => line.includes('Quiet Title')));
@@ -9735,7 +9736,7 @@ test('the hub’s database past 70% of today’s reads: on Needs a look and Toda
     at += 900_000; await look(at); assert.deepEqual(said(), []);
     // Past it: on the page as a line, and told once.
     setRead(3_600_000); const past = await reads(); assert.ok(past.past && past.share >= 72, JSON.stringify(past));
-    at += 900_000; await look(at); assert.equal(said().length, 1); assert.match(said()[0], /^The hub’s database has used 7\d% of what it may read today\. If it runs out, apps and this site stop until midnight UTC\.$/);
+    at += 900_000; await look(at); assert.equal(said().length, 1); assert.match(said()[0], /^The hub’s database has used 7\d% of what it may read today\. If it runs out, apps and this site stop until the day starts again, in (under an hour|about an hour|about \d+ hours)\.$/);
     notified.calls = []; at += 900_000; await look(at); assert.deepEqual(said(), [], 'not again that day');
     // A larger plan (DAILY_REQUESTS over the Free plan's), or warnings off: nothing said at all.
     await vars({DAILY_REQUESTS: '10000000'}); assert.equal(await reads(), undefined);
