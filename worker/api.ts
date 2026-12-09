@@ -12,7 +12,7 @@ import {FAILOVER, NOTIFY, homesAfter, keptOf, namer, needsOf, sendAddress, sendT
 import {KEEP, failingOf, healthKey, healthQuery, healthsOf, nextOf} from './tiers';
 import type {Healths, Side} from './tiers';
 import {NOTICE, NOTICE_PAGE, callNow, cleanAddress, changed as homeChanged} from './notice';
-import {backfill as backfillPast, copied, forgetHub, forgetSeats, notMe} from './front';
+import {backfill as backfillPast, copied, forgetHub, forgetSeats, notMe, reportTracks} from './front';
 import {Said, answer as answerTogether, end as endTogether, leave as leaveTogether, shownTo, start as startTogether} from './together';
 import {EARLIER, LINK, NEAR as WAIT_SAID, PAUSE, answered, brief, deliver, disconnect, forgetTrakt, keepLink, links, lookup, read, stopSending, syncOn, traktPause, waitingList} from './trakt';
 import type {Link} from './trakt';
@@ -2132,6 +2132,9 @@ async function routed(request: Request, env: Env, url: URL, ctx?: ExecutionConte
       return reply({now: time, ...(to < time ? {to} : {}), ...before, sittings, downloads, ...(unreported.length ? {unreported} : {}), watchlist, signins, ...(to < time || scoped ? {} : {last: played, down})});
     }
     if (first === 'state' && method === 'GET') return reply(await state(env, who) ?? bad(401, 'Sign in first'));
+    // TEMPORARY, until 17 Dec 2026 (front.ts, heardTracks, which says how to remove it): what the hub's apps report of the tracks they
+    // play, as counts. The manager's own sign-in only; linked from nowhere on the site.
+    if (first === '__report-tracks' && method === 'GET') {if (who.person) bad(403, 'Only whoever runs the hub can see that.'); return reply(await reportTracks(env, who.hub.id));}
     // Watching together (together.ts; learned:D-WT-1): a person's own, from their page. Start, Join or Not now, Leave, End; Not me on a
     // play counted for them. (The backfill, below it, is the manager's, and TEMPORARY.)
     if (first === 'together') {

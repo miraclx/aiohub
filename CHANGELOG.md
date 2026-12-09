@@ -4,6 +4,9 @@ Newest first. Dates are the commit dates on `main`.
 
 ## 2026-12-09
 
+- TEMPORARY, until 17 Dec (owner: "we should know"): the hub counts, by day and app, whether apps' play reports say which audio and
+  subtitle track they play and whether that matches what the hub gave the version (matched, different, absent, or unknown). Counts only,
+  no titles or people; the manager reads them at GET /api/__report-tracks. To be removed after that date (front.ts, heardTracks).
 - Audio (owner, 9 and 10 Dec), under Playback beside Subtitles, for the hub, a group or a person: Original language (the default),
   My language when there is one, or The file's default. Each version of a title starts on that track (the language the title was made
   in, else the file's default; or the person's own language where the file has it, else the original), and its subtitle is then

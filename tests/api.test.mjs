@@ -2574,6 +2574,34 @@ test('audio, per person and inherited: each version starts on the title’s orig
   await person(() => back.person); await group(() => back.group); await everyone(() => back.hub);
   for (let n = 1; n <= devices; n++) sql(`DELETE FROM devices WHERE device = 'audio-${n}'`);
 });
+// TEMPORARY, until 17 Dec 2026 (worker/front.ts, heardTracks): remove with it.
+test('what apps report of the tracks they play: counts by day, app and kind of report, each track matched, different, absent or unknown against what the hub gave that version; the manager’s alone to read, with no ids', async () => {
+  const at = `/h/${hub.code}`;
+  const signed = await stranger('POST', `${at}/Users/AuthenticateByName`, {Username: 'Ada L', Pw: player}, {authorization: 'MediaBrowser Client="Tracks Test", Device="TV", DeviceId="tracks-1"'}); assert.equal(signed.status, 200);
+  const auth = `MediaBrowser Client="Tracks Test", Device="TV", DeviceId="tracks-1", Token="${signed.body.AccessToken}"`, me = signed.body.User.Id;
+  const say = async (path, body) => assert.equal((await fetch(`${BASE}${at}${path}`, {method: 'POST', headers: {'content-type': 'application/json', authorization: auth}, body: JSON.stringify(body)})).status, path.includes('PlaybackInfo') ? 200 : 204);
+  const counts = async () => {const got = await owner('GET', '/api/__report-tracks'); assert.equal(got.status, 200); assert.equal(got.body.until, '2026-12-18'); return got.body.counts.filter(row => row.app === 'Tracks Test').map(({day, ...rest}) => {assert.equal(day, new Date().toISOString().slice(0, 10)); return rest;});};
+  assert.deepEqual(await counts(), []);
+  // The versions as the hub gave them (the original language: DUAL on track 2 with subtitle 4, JA on 2 with none said).
+  await say(`/Items/film-audio/PlaybackInfo?UserId=${me}`, {DeviceProfile: {}});
+  for (let i = 0; i < 50 && !sql("SELECT 1 FROM rows_cache WHERE kind = 'size:filmaudio' AND json_extract(items, '$.a') IS NOT NULL").length; i++) await new Promise(done => setTimeout(done, 100));
+  assert.deepEqual(JSON.parse(sql("SELECT json_extract(items, '$.a') AS a FROM rows_cache WHERE kind = 'size:filmaudio'")[0].a), {auddual: [2, 4], auddub: [1, -1], audother: [2, 3], audja: [2, null]});
+  const heard = async n => {let got = []; for (let i = 0; i < 50; i++) {got = await counts(); if (got.reduce((sum, row) => sum + row.count, 0) >= n) break; await new Promise(done => setTimeout(done, 100));} return got;};
+  // Started on the tracks given; paused on another audio with no subtitle said; stopped on the version with no subtitle given, saying none.
+  await say('/Sessions/Playing', {ItemId: 'film-audio', MediaSourceId: 'aud-dual', PositionTicks: 0, AudioStreamIndex: 2, SubtitleStreamIndex: 4}); await heard(1);
+  await say('/Sessions/Playing/Progress', {ItemId: 'film-audio', MediaSourceId: 'aud-dual', PositionTicks: 300e7, IsPaused: true, AudioStreamIndex: 1}); await heard(2);
+  await say('/Sessions/Playing/Stopped', {ItemId: 'film-audio', MediaSourceId: 'aud-ja', PositionTicks: 300e7, SubtitleStreamIndex: -1});
+  assert.deepEqual(await heard(3), [
+    {app: 'Tracks Test', kind: 'progress', audio: 'different', subtitles: 'absent', count: 1},
+    {app: 'Tracks Test', kind: 'start', audio: 'matched', subtitles: 'matched', count: 1},
+    {app: 'Tracks Test', kind: 'stop', audio: 'absent', subtitles: 'unknown', count: 1}]);
+  // Counts only: no title, version or person in what is kept.
+  const kept = sql("SELECT person, items FROM rows_cache WHERE kind LIKE 'tracks:%'");
+  assert.ok(kept.every(row => row.person === 'report-tracks' && !/film|aud|ada/i.test(row.items)), JSON.stringify(kept));
+  // The manager's only.
+  assert.equal((await guest('GET', '/api/__report-tracks')).status, 403, 'not Ada, signed in as herself');
+  sql("DELETE FROM plays WHERE item = 'film-audio'; DELETE FROM sittings WHERE item = 'film-audio'; DELETE FROM devices WHERE device = 'tracks-1'");
+});
 test('the hub’s daily budget is a cap: at it, everyone’s new plays wait for the reset, whatever is left of their own share, browsing still answers; Add 10% today for the hub lets plays through; the reset clears it; no budget, no cap', async () => {
   sql('DELETE FROM requests; DELETE FROM requests_people'); await vars({});
   const at = `/h/${hub.code}`, {id} = sql(`SELECT id FROM hubs WHERE code = '${hub.code}'`)[0], day = new Date().toISOString().slice(0, 10), yesterday = new Date(Date.now() - 86_400_000).toISOString().slice(0, 10);
