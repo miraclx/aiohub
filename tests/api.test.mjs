@@ -828,9 +828,29 @@ test('the player address: each person on their own AIOMetadata setup, one kept s
       const moved = await week('group=quiet'); assert.deepEqual([moved.sittings.map(row => row.item), moved.older], [['zed-now'], zed10]);
       // Ada, signed in as herself, gets her own whatever she asks for.
       assert.ok((await week('person=zed', guest)).sittings.every(row => row.person === 'ada'));
+      assert.ok((await week('show=group:quiet,person:zed', guest)).sittings.every(row => row.person === 'ada'));
       // Not of this hub, or both at once: refused.
       assert.equal((await owner('GET', '/api/activity?person=nobody')).status, 404); assert.equal((await owner('GET', '/api/activity?group=nobody')).status, 404);
       assert.equal((await owner('GET', '/api/activity?person=ada&group=zeds')).status, 400);
+      // Several at once (owner 9 Dec, learned:D-AC-2): everyone in any group picked, as each is now, and everyone picked, once. Its weeks
+      // are theirs together: the next one ends at the newest of either's (Zed's ten days ago), then Ada's twenty.
+      const both = await week('show=group:quiet,person:ada'), whose = answer => [...new Set(lines(answer).map(row => row.person))].sort();
+      assert.deepEqual(whose(both), ['ada', 'zed']); assert.ok(both.sittings.some(row => row.item === 'zed-now')); assert.ok(!('last' in both), 'People reads the hub unscoped');
+      assert.deepEqual(both.signins.filter(row => row.app === 'Nuvio').map(row => row.people), [['zed', 'ada']], 'one sign-in line, both in it');
+      assert.equal(both.older, zed10);
+      const bothBefore = await week(`show=group:quiet,person:ada&before=${both.older}`); assert.deepEqual([bothBefore.sittings.map(row => row.item), bothBefore.older], [['zed-10'], ada20]);
+      // Picked twice over (in a picked group and picked too): once.
+      assert.deepEqual((await week('show=group:quiet,person:zed')).sittings.map(row => row.item), ['zed-now']);
+      // A picked group is whoever is in it when asked: Zed back under Zeds shows under Zeds, and no longer under Quiet.
+      sql("UPDATE people SET grp = 'zeds' WHERE id = 'zed'");
+      assert.deepEqual([whose(await week('show=group:zeds,group:quiet')), whose(await week('show=group:quiet'))], [['zed'], []]);
+      assert.deepEqual(whose(await week('show=group:zeds,person:ada')), ['ada', 'zed']);
+      // One request, and no more asked of the database for four picked than for one person.
+      await idle(); await readsLog(); await week('person=ada'); await idle(); const one = await readsLog();
+      await week('show=group:zeds,group:quiet,person:ada,person:zed'); await idle(); const many = await readsLog();
+      assert.equal(many.length, one.length, JSON.stringify([one.map(row => row.sql.slice(0, 60)), many.map(row => row.sql.slice(0, 60))]));
+      // Not of this hub, or not a person or a group: refused.
+      for (const [show, status] of [['person:ada,person:nobody', 404], ['group:nobody', 404], ['nobody:ada', 400], ['group:', 400], ['ada', 400]]) assert.equal((await owner('GET', `/api/activity?show=${show}`)).status, status, show);
     } finally {
       sql("DELETE FROM sittings WHERE item IN ('ada-20', 'zed-10', 'zed-now'); DELETE FROM plays WHERE item IN ('ada-20', 'zed-10', 'zed-now'); DELETE FROM devices WHERE id IN ('dz', 'da'); DELETE FROM people WHERE id = 'zed'; DELETE FROM groups WHERE id IN ('zeds', 'quiet')");
     }
