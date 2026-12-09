@@ -221,8 +221,8 @@ The MDBList lists under them and under the folders := asked with the hub's MDBLi
 ## 5. Picked rows: one pool, for each person each day
 
 Every pick place on a Home (`right-now`, `for-you-1`… as kept; all alike since 8 Dec 2026) takes one of the day's best picks for that
-person. Every kind offers what it has, each candidate is scored, and the best over the bar fill the places, the best highest
-([learned:D-PK-1](learned.md)).
+person. Every kind offers what it has, each candidate is scored, and the best over the bar fill the places, each the best left
+([learned:D-PK-1](learned.md); the formula as vetted on 9 Dec: [learned:D-PK-4](learned.md)).
 
 ```
 kinds, in the one order (each a weight K: 2 for each kind below it)
@@ -233,7 +233,9 @@ kinds, in the one order (each a weight K: 2 for each kind below it)
 
 score  := K + A + T + Q + F, 100 at most; every pick keeps its parts and why (the site words its reason, and lays the day out again
           by an order being edited, asking nothing)
-  A, about them (the largest that applies; r = how recent the title it came from is: e^(-days/30), 0.35 at least)
+  A, about them (the largest that applies; r = how recent the title it came from is: e^(-days/30), 0.35 at least; for a film or
+     an episode they played part of here (25% of it or more, not finished) and nothing more, r is also scaled by how far: half at
+     25%, rising to all of it at 90%; under 25% it was a peek and counts for nothing (learned:D-PK-5))
           ahead     40 its new film on their watchlist; 30 an earlier film watched; 20 one downloaded or played; else 0
           series    20 + 15 r            because   35 r watched; 30 r downloaded or played unreported; 20 on their watchlist
           pickup    30                   crew      35 r            actor   (30 + 5 for each title past two) r, 35 at most
@@ -243,19 +245,22 @@ score  := K + A + T + Q + F, 100 at most; every pick keeps its parts and why (th
   T, timely
           ahead     its first day in cinemas in their country d days away: 30 - d; that day and 7 after: 30; then 3 less a day;
                     none listed there, or no country known for them (a hub's or a group's Home too): TMDB's own date for the film,
-                    and the reason says whose ("out 18 Dec in the US"); over for them 21 days after that day
+                    and the reason says whose ("out 18 Dec in the US"); with nothing of theirs in it (A 0), 20 at most;
+                    over for them once it is 0 after that day (day 17), and once they have seen the new film itself (anywhere
+                    the hub counts it as seen)
           remember  30 - 4 a day since the death            talked  20 - a day since first in the news
           seasonal  28 in its heart (Christmas 1 to 25 Dec, Halloween 15 to 31 Oct), 14 in the rest of its window
           top10, new  15            the kinds from what they watch  0 (their freshness is in A)
   Q       3 x (how full: titles / 20, 1 at most, + mean vote / 10), 6 at most: a tiebreaker within a kind
-  F       5 less for each of the last 3 days it was placed, for a pick with T under 15 (the day's log, pick_days)
+  F       5 less for each of the last 3 days it was placed, for every pick (the day's log, pick_days): it only orders, the bar is
+          before it, so a row shown three days running goes lower, never off Home
 
-bar    := score 40 at least, and A or T 15 at least (never high in the order alone)
+bar    := score before F 40 at least, and A or T 15 at least (never high in the order alone)
 places := kept picks stay where they are, and count
           under the bar goes; one a key; a Before row and a More from row of one film series are one (the higher; a More from row keeps
              the release's day and watchlist in its reason)
-          2 of a kind at most
-          in Home order, each place the best whose kind differs from the place above, else the best
+          3 of a kind at most (as the options keep)
+          in Home order, each place the best left: no rule on which kind sits next to which (learned:D-PK-2)
           a place left over holds nothing: no catalog is sent for it, so no app lists it; the site says "Nothing good enough today"
           nothing over the bar at all (and nothing kept): the best Top 10 or New to stream takes the first place, one row on a quiet day
           a finished watch picks the lowest place not kept again (3 a day at most), the others counting as placed
@@ -283,7 +288,7 @@ log     := each day's placed picks and every candidate with its parts and why, b
 
 | Kind | What it is | Needs | Filled by |
 |---|---|---|---|
-| **series** · More from X | the film series of their 4 newest films, all that is out: what is left first | 1 left, and 1 seen | hub |
+| **series** · More from X | the film series of each of their 4 newest films, all that is out: what is left first; the score picks among them, no cap a day (one with nothing left to show is no candidate) | 1 left, and 1 seen | hub |
 | **ahead** · Before X | the earlier films of a series with a new film out soon (below) | 1 | hub |
 | **because** · Because you watched | TMDB recommendations of 4 newest seeds and 2 older ones − seen; and one more from the newest title on their watchlist they have not seen (of the first 2 with enough), "Because X is on your watchlist" | 4 left | hub |
 | **pickup** · Pick back up | shows last watched 3 weeks to a year ago with an episode left − watched again since | 1 | hub |
@@ -308,7 +313,8 @@ what is going on (moments.ts, once a day per hub, from public data alone)
                 the new film is one of the 12 most popular; two earlier films with 2,000 votes or more on TMDB
                 its first day in cinemas in each country (TMDB's release dates, types 2 and 3), 3 calls a day at most
                 on until 21 days after the last of those days, at most 28 after its own: a country it comes to later keeps its
-                week; kept as it was, with no call, once TMDB's own date no longer brings it up (learned:L-PK-05)
+                week; kept as it was, with no call, once TMDB's own date no longer brings it up (learned:L-PK-05); each
+                person's row is over sooner, on day 17 after its day where they watch (T, above)
   remember X := an actor among TMDB's most popular, up 1.8 times or new there; died within 7 days by TMDB and Wikidata;
                 Wikipedia readers 8 times usual and 500,000 in a day; 6 films or more
                 someone in the news who dies: at once, by TMDB and Wikidata alone, and in the news no more

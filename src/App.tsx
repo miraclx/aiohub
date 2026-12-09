@@ -8,6 +8,7 @@ import type {Live, Refused} from './live';
 import {AccountPage, GroupPage, HubPage, JoinGate, JoinPage, PeoplePage, PersonPage, SetupPage, SignInPage, TvGate, backFromTrakt, lostTrakt} from './pages';
 import type {PageProps} from './pages';
 import {Avatar, forgetReal, showGoing, showReal, useRoute} from './ui';
+import {relink} from './push';
 import type {Going, Toast} from './ui';
 
 /* How bringing the player apps in step is going, after a save: under way, done, or what got in the way. */
@@ -85,6 +86,8 @@ function Hubbed() {
         loaded.current = Date.now(); saved.current = structuredClone(state.hub); role.current = state.role; show(state.hub); setWho({role: state.role, personId: state.personId ?? ''}); setPhase('in');
         // (Someone who left the hub has no Home to look at: their page says only that, pages.tsx, JoinPage.)
         if (!(state.role === 'person' && state.hub.people[0]?.left)) look();
+        // A new sign-in on a device that had notifications on takes them up again (src/push.tsx).
+        void relink(call, state.hub, state.role === 'person' ? state.personId ?? '' : '').then(handed => {if (handed) void load();}, () => {});
         if (state.role === 'owner') hubCode.set(state.hub.code);
         // (A tab opened as a person leaves what the manager's own tabs go by.)
         if (!asWho()) managed.set(state.role === 'owner');
