@@ -370,13 +370,17 @@ limits, NT notifications, ST the manager's Status page, WT watching together, AU
 - Evidence: AIOMetadata's source as deployed (read 9 Dec, the copy kept privately); the plays of one hub read 9 Dec (134 rows: 88
   without dashes, all 00; 46 with, all 01).
 - Confidence: read from source, and measured on one hub's plays.
-- Led to: nothing to change. The hub's own ids (here.ts, `packed`) write 01, as AIOMetadata does, and are only ever sent to the
-  person's own server and matched against its answer (places.ts, lacking; level.ts; hearts.ts; search.ts): the 00 form never meets
-  them; the one place an episode is looked up by a built id (places.ts, lacking) asks the server for it and matches the server's own
-  01 answer. Episodes are ticked by season and number from their show's listing (level.ts; places.ts, `episodes`). A stored id is read as a title by `unpacked` (here.ts) or its first 18 digits (seen.ts), which leave that byte out.
-  What it does mean: one title played in two apps that send the two forms is two plays rows, kept apart (Activity, its finished
-  rule); everything that goes by title, season and episode (rows.ts, seen.ts) counts it once.
-- Code: `worker/here.ts` (packed, unpacked), `worker/places.ts` (lacking), `worker/seen.ts`
+- Led to (9 Dec, the owner: one id form per title): everything the hub keeps by a title's id is kept under the form AIOMetadata writes,
+  dashed with 01 (versions.ts, canonical; in SQL here.ts, canonicalSql), as it is written: a report, a tick or one taken back, a clear,
+  the files fetched and each version's sizes; ids are compared in that form (sameId). What was kept under both forms before was folded
+  once by the cron (forget.ts, foldIds; done marker `once:ids` in runs): one play row per title (the furthest position, length and point
+  reached; the rest from whichever was heard from last; unwatched only if marked after the latest play), its sittings, watching together
+  lines, Trakt calls waiting and fetches moved to the one form. Activity then has one line per title. The hub's own ids (here.ts,
+  `packed`) were already 01, and are only ever sent to the person's own server and matched against its answer (places.ts, lacking;
+  level.ts; hearts.ts; search.ts); episodes are ticked by season and number from their show's listing (level.ts; places.ts,
+  `episodes`). A stored id is read as a title by `unpacked` (here.ts) or its first 18 digits (seen.ts), which leave that byte out.
+- Code: `worker/versions.ts` (canonical, sameId), `worker/here.ts` (packed, unpacked, canonicalSql), `worker/front.ts` (note, marked,
+  unmarked, idOf), `worker/forget.ts` (foldIds), `worker/places.ts` (lacking), `worker/seen.ts`
 - Re-check: after an AIOMetadata update, or if a lookup starts comparing a built id with a stored one.
 
 ### D-AM-1 Everybody's rows are the hub's, with a stand-in each

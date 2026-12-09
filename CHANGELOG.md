@@ -4,6 +4,10 @@ Newest first. Dates are the commit dates on `main`.
 
 ## 2026-12-09
 
+- One id per title (owner, 9 Dec; learned:L-AM-07): apps send a title's id in two forms (dashed with version 01, or bare with 00), which
+  made two plays of one title (one person had 12 such pairs). Everything kept by a title's id is now kept in the form AIOMetadata writes,
+  and what was kept twice before is folded once by the background work (Clearing old activity's hourly look, the first time it runs):
+  one play per title with the furthest position, its sittings moved to it. Activity shows one line per title.
 - TEMPORARY, until 17 Dec (owner: "we should know"): the hub counts, by day and app, whether apps' play reports say which audio and
   subtitle track they play and whether that matches what the hub gave the version (matched, different, absent, or unknown). Counts only,
   no titles or people; the manager reads them at GET /api/__report-tracks. To be removed after that date (front.ts, heardTracks).

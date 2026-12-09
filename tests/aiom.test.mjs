@@ -2131,6 +2131,22 @@ test('a longer-than-listed title left by an app that went quiet is a watch on Tr
   assert.deepEqual(await heard(1), [{path: '/scrobble/stop', body: {...film, progress: 100}}]);
   sql(`DELETE FROM plays WHERE item = '${LONG}'; DELETE FROM sittings WHERE item = '${LONG}'`); trakt.calls = [];
 });
+test('one form per title: the same title reported in both forms of its id (bare with version 00, as some apps send it, and dashed with 01) is one play and one sitting, under the form AIOMetadata writes (learned:L-AM-07)', async () => {
+  const ONE = pack('movie', 'tt0071570'), BARE = `${ONE.replace(/-/g, '').slice(0, 26)}000000`;
+  HELD[ONE] = {Id: ONE, Type: 'Movie', Name: 'Two Forms', ProviderIds: {Tmdb: '250', Imdb: 'tt0071570'}, UserData: {}};
+  trakt.calls = [];
+  const kept = () => ({plays: sql(`SELECT item FROM plays WHERE replace(item, '-', '') IN ('${BARE}', '${ONE.replace(/-/g, '')}')`).map(row => row.item),
+    sittings: sql(`SELECT item FROM sittings WHERE replace(item, '-', '') IN ('${BARE}', '${ONE.replace(/-/g, '')}')`).map(row => row.item)});
+  // Started in one app under the bare form, stopped under the dashed one (as two apps, or one that changes form, would send them).
+  assert.equal((await say('/Sessions/Playing', {ItemId: BARE, PositionTicks: 0}, 300)).status, 204);
+  for (let i = 0; i < 50 && !kept().plays.length; i++) await pause(100);
+  assert.equal((await say('/Sessions/Playing/Stopped', {ItemId: ONE, PositionTicks: 300e7})).status, 204);
+  for (let i = 0; i < 50 && !sql(`SELECT 1 FROM sittings WHERE item = '${ONE}' AND position = 300`).length; i++) await pause(100);
+  assert.deepEqual(kept(), {plays: [ONE], sittings: [ONE]});
+  // (Trakt hears it start and stop, as one title, before the tests after.)
+  assert.deepEqual((await heard(2)).map(call => call.path), ['/scrobble/start', '/scrobble/stop']); assert.deepEqual(waiting(), []); trakt.calls = [];
+  sql(`DELETE FROM plays WHERE item = '${ONE}'; DELETE FROM sittings WHERE item = '${ONE}'; DELETE FROM trakt_outbox WHERE item = '${ONE}'`);
+});
 test('a call Trakt turns away (429) is kept and goes through a few seconds later, after the app has its answer', async () => {
   trakt.calls = []; trakt.refused = []; trakt.refuse = 1;
   assert.equal((await say('/Sessions/Playing', {ItemId: FILM, PositionTicks: 0})).status, 204);

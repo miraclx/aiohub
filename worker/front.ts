@@ -25,7 +25,7 @@ import {spread} from './graph';
 import {where as whereKey} from './places';
 import {budgetOf, charge, countAs, counting, exact, hubKnown, hubPast, known as knownCount, limitOf, past, shareOf, whole} from './requests';
 import type {Facts, Kin, Listed, Pair, Source} from './versions';
-import {arranged, episodeFacts, exchanged, itemFacts, sameId} from './versions';
+import {arranged, canonical, episodeFacts, exchanged, itemFacts, sameId} from './versions';
 import {filmMarks, segmentsOf} from './skips';
 import {unpacked} from './here';
 import {fitting} from './limit';
@@ -275,7 +275,7 @@ interface Outcome {started: number; fresh: boolean; ended: string}
 async function note(env: Env, hub: string, seat: Seat, kind: 'start' | 'progress' | 'stop' | 'mark', text: string, where: {place: string; net: string}, origin: string, when = Date.now(), asked?: Called | null, counted = false): Promise<Outcome | undefined> {
   let report: {ItemId?: string; PositionTicks?: number; IsPaused?: boolean; MediaSourceId?: unknown; AudioStreamIndex?: unknown; SubtitleStreamIndex?: unknown};
   try {report = JSON.parse(text);} catch {return;}
-  const item = String(report.ItemId ?? '').slice(0, 200), key = `${hub}/${seat.person}/${item}`, last = noted.get(key) ?? 0, paused = report.IsPaused === true;
+  const item = canonical(String(report.ItemId ?? '').slice(0, 200)), key = `${hub}/${seat.person}/${item}`, last = noted.get(key) ?? 0, paused = report.IsPaused === true;
   // For Trakt, a pause (or carrying on after one) counts as it happens, not at the next once-a-minute note.
   const turned = kind === 'progress' && seat.scrobble && told.get(key) !== (paused ? 'paused' : 'playing');
   // So does a jump forward or back: Trakt counts on from where it was last told, so a skip leaves it behind until told again.
@@ -848,7 +848,7 @@ async function cleared(env: Env, hub: string, seat: Seat, id: string, when: numb
   if (!called || (type !== 'Movie' && type !== 'Episode')) return;
   await noteLine(env, hub, seat, {item: idOf(id), what: 'clear', off: false, title: called.title, detail: called.detail, art: called.art, kind: type}, when, where);
   if (!seat.trakt || seat.kind !== VIA || !await syncOn(env, hub, seat.person)) return;
-  const kept = (await env.DB.prepare('SELECT ids FROM plays WHERE hub = ? AND person = ? AND item = ?').bind(hub, seat.person, id).first<{ids: string | null}>())?.ids, ids = kept || await idsOf(env, hub, seat, id);
+  const kept = (await env.DB.prepare('SELECT ids FROM plays WHERE hub = ? AND person = ? AND item = ?').bind(hub, seat.person, canonical(id)).first<{ids: string | null}>())?.ids, ids = kept || await idsOf(env, hub, seat, id);
   if (!ids) return;
   const got = await deliver(env, hub, seat.person, `clear:${idOf(id)}`, {kind: 'clear', path: '/sync/playback', body: {find: JSON.parse(ids) as Target} satisfies Clear});
   if (got === 'kept') await soon(env, hub, seat.person);
@@ -891,12 +891,13 @@ async function episodesOf(seat: Seat, item: string, about: About, what: 'mark' |
     && (season == null || episode.ParentIndexNumber === season) && keep(episode) && !taken.has(`${episode.ParentIndexNumber}:${episode.IndexNumber}`) && !!taken.add(`${episode.ParentIndexNumber}:${episode.IndexNumber}`));
   // Only how many is noted, never whose or what.
   if (!episodes.length || episodes.length > EPISODES_MOST) {if (episodes.length) console.error(what, 'too many episodes', episodes.length); return null;}
-  return {series, season, episodes};
+  return {series, season, episodes: episodes.map(episode => ({...episode, Id: canonical(episode.Id!)}))};
 }
 /* `upTo`: "Up to Here Watched" on an episode (AIOStreams' own /AIOStreams/PlayedUpTo, which their server answers): that episode and
    every one before it in its show, specials left out, as their server marks them. Taken as a tick on the show limited to those
    episodes: the same notes, the same limit, one history add. (On a special, only the special.) */
-async function marked(env: Env, hub: string, seat: Seat, item: string, where: {place: string; net: string}, origin: string, when: number, upTo = false) {
+async function marked(env: Env, hub: string, seat: Seat, given: string, where: {place: string; net: string}, origin: string, when: number, upTo = false) {
+  const item = canonical(given);
   const called = await calledBy(seat, item), type = called?.about.Type, which = called?.about, reach = upTo && type === 'Episode' && (which!.ParentIndexNumber ?? 0) >= 1 && which!.IndexNumber != null ? which!.ParentIndexNumber! * 10000 + which!.IndexNumber : 0;
   if (type !== 'Series' && type !== 'Season' && !reach) return note(env, hub, seat, 'mark', JSON.stringify({ItemId: item}), where, origin, when, called);
   const about = called!.about, whole = reach ? await episodesOf(seat, String(about.SeriesId ?? ''), {Type: 'Series'}, 'mark', episode => episode.ParentIndexNumber! >= 1 && episode.ParentIndexNumber! * 10000 + episode.IndexNumber! <= reach)
@@ -983,7 +984,8 @@ function removal(targets: Target[]) {
   return {...(movies.length ? {movies} : {}), ...(shows.size ? {shows: [...shows.values()].map(show => ({ids: show.ids, seasons: [...show.seasons].map(([number, episodes]) => ({number, episodes: [...episodes].map(episode => ({number: episode}))}))}))} : {})};
 }
 const keyOf = (target: Target) => 'movie' in target ? (target.movie.ids.tmdb ? whereKey('movie', target.movie.ids.tmdb) : '') : target.show.ids.tmdb ? whereKey('show', target.show.ids.tmdb, target.episode.season, target.episode.number) : '';
-async function unmarked(env: Env, hub: string, seat: Seat, item: string, when = Date.now(), where = {place: '', net: ''}) {
+async function unmarked(env: Env, hub: string, seat: Seat, given: string, when = Date.now(), where = {place: '', net: ''}) {
+  const item = canonical(given);
   // With the title: what Trakt was last told of it and when, and the latest thing here for it (a tick alone is parts "marked").
   const at = now(), row = await env.DB.prepare(`SELECT title, detail, art, ids, scrobbled, scrobbled_at, (SELECT s.parts || '@' || s.updated FROM sittings s WHERE s.hub = plays.hub AND s.person = plays.person AND s.item = plays.item AND s.undone = 0 ORDER BY s.updated DESC LIMIT 1) AS last
     FROM plays WHERE hub = ? AND person = ? AND item = ?`).bind(hub, seat.person, item).first<{title: string; detail: string; art: string; ids: string | null; scrobbled: string | null; scrobbled_at: number | null; last: string | null}>();
@@ -1101,7 +1103,8 @@ function reachOf(range: string | null): {reach: number; open: boolean} {
   return best;
 }
 /* An id as fetches keep it: lower case, no dashes. A version's id goes in a JSON path (sized), so only letters, digits and _. */
-const idOf = (id: string) => id.toLowerCase().replace(/-/g, '');
+// (A title's id in its one form, learned:L-AM-07: here.ts, canonical.)
+const idOf = (id: string) => canonical(id).toLowerCase().replace(/-/g, '');
 const sourceOf = (id: string) => /^\w{1,80}$/.test(idOf(id)) ? idOf(id) : '';
 async function fetched(env: Env, hub: string, seat: Seat, id: string, asked: boolean, when: number, where: {place: string; net: string}, range: string | null, source: string) {
   const item = idOf(id), key = `${hub}/${seat.person}/${item}/${seat.on}/${asked ? 1 : 0}`, stamp = Math.floor(when / 1000), whole = fromStart(range), {reach, open} = reachOf(range);
@@ -2264,7 +2267,7 @@ export async function front(request: Request, site: Env, ctx: ExecutionContext, 
     try {text = JSON.stringify(strip(JSON.parse(text)));} catch {/* leave as is */}
   }
   // The versions AIOStreams gave through their own setup, counted for the Servers card (servers.ts, countStreams), as they came.
-  if (asked && live?.kind === VIA && !says && request.method !== 'HEAD' && asked[2]?.toLowerCase() === '/playbackinfo' && upstream.status === 200 && type.includes('json')) ctx.waitUntil(logged('streamed', countStreams(env, hub, asked[1], text)));
+  if (asked && live?.kind === VIA && !says && request.method !== 'HEAD' && asked[2]?.toLowerCase() === '/playbackinfo' && upstream.status === 200 && type.includes('json')) ctx.waitUntil(logged('streamed', countStreams(env, hub, canonical(asked[1]), text)));
   if (asked && live && !says && upstream.status === 200 && type.includes('json') && text.includes('"MediaSources"')) text = await rightFirst(env, live, asked[1], text, named, pair, facts, kin, asked[2]?.toLowerCase() === '/playbackinfo' ? got => ctx.waitUntil(logged('noteSubtitles', noteSubtitles(env, live!.hub, live!.person, got))) : undefined);
   // The audio each version starts with, by the person's Audio (startingAudio, above), then the subtitle, which goes by that audio, and the
   // user an app reads, by their Subtitles (subtitled, above).
