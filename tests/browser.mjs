@@ -1611,7 +1611,7 @@ await owner.reload(); await owner.locator('.show-open').waitFor();
   await panel.getByRole('searchbox').fill('zzz'); await panel.getByText('Nothing matches “zzz”.').waitFor(); await panel.getByRole('searchbox').fill('');
   // A group: its people ticked, greyed and in it; someone of another group still free.
   await box(family.name).check(); await owner.waitForURL(url => decodeURIComponent(url.hash) === `#/activity?show=group:${family.id}`);
-  for (const item of members) {const one = panel.getByRole('checkbox', {name: `${item.name}, in ${family.name}`, exact: true}); assert.ok(await one.isChecked() && await one.isDisabled(), item.name); await panel.locator('label', {has: one}).getByText(`in ${family.name}`, {exact: true}).waitFor();}
+  for (const item of members) {const name = `${item.name}, in ${family.name}`, one = panel.getByRole('checkbox', {name, exact: true}); assert.ok(await one.isChecked() && await one.isDisabled(), item.name); assert.equal(await panel.locator('label', {has: owner.getByRole('checkbox', {name, exact: true})}).locator('small').textContent(), `in ${family.name}`);}
   assert.ok(!await box('Wren').isChecked() && !await box('Wren').isDisabled());
   await box('Wren').check(); await owner.waitForURL(url => decodeURIComponent(url.hash) === `#/activity?show=group:${family.id},person:wren`);
   await shotTo(owner, 'activity-show-open-phone');
