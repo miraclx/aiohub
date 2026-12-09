@@ -1534,7 +1534,7 @@ function stateOf(hub: Hub, side: Side, url: string, one: Listed | null, now: num
   if (one) {
     // (Kept ready a week after it stopped being the next in line: worker/api.ts, keptUntil.)
     // Setups kept there for now: how many, and until when they are removed (owner, 9 Dec: "ready until" did not say they exist).
-    if (one.role !== 'next') return {dot: 'off', text: one.until && one.until * 1000 > now ? `Standing by · ${one.people ? `${one.people} ${one.people === 1 ? 'person’s setup' : 'people’s setups'}` : 'the hub’s setup'} kept until ${dayOf(one.until)}, then removed` : 'Standing by'};
+    if (one.role !== 'next') return {dot: 'off', text: one.until && one.until * 1000 > now ? `Standing by · still set up for ${one.people ? `${one.people} ${one.people === 1 ? 'person' : 'people'}` : 'the hub'} until ${dayOf(one.until)}, then cleared` : 'Standing by'};
     if (one.ready) return {dot: 'ok', text: `Next in line · Ready${side === 'streams' ? offeredNote(hub, one.missing ?? []) : ''}`};
     if (one.refused) return {dot: 'bad', text: 'Next in line · Didn’t accept the hub’s setup yet. The hub tries again every few minutes.'};
     return {dot: 'wait', text: side === 'streams' ? `Next in line · Getting ready${offeredNote(hub, one.missing ?? [])}` : `Next in line · Getting ready: ${one.done ?? 0} of ${one.of ?? 0}`};
