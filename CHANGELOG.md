@@ -4,6 +4,8 @@ Newest first. Dates are the commit dates on `main`.
 
 ## 2026-12-09
 
+- The Refresh address is under Hub, Health, below Notifications: like them, an outside address the hub calls, saying whether its last
+  call went through (it was under General).
 - A server standing by with setups still on it says for whom and what happens: "Standing by · still set up for 12 people until
   Dec 15, then cleared" (Streams: "for the hub"), not "ready until", which did not say they exist.
 - A server row standing by (and one greyed or leaving) is as tall as the others: its hollow dot took the Home panel's `off` spacing,

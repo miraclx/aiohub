@@ -1018,7 +1018,7 @@ export function HubPage(page: PageProps & {tab: string}) {
     {tab === 'sources' && <SourcesEditor {...props}/>}
     {/* Health: how it all stands and what needs a look. General: the hub's own settings. */}
     {tab === 'health' && <Health hub={hub} live={page.live} toast={toast} update={page.update}/>}
-    {tab === 'general' && <><ServerName hub={hub} update={update} toast={toast}/><DailyBudget props={props}/><BackupCard hub={hub} live={page.live} toast={toast}/><RefreshAddress hub={hub} live={page.live} toast={toast}/><Advanced live={page.live} toast={toast}/></>}
+    {tab === 'general' && <><ServerName hub={hub} update={update} toast={toast}/><DailyBudget props={props}/><BackupCard hub={hub} live={page.live} toast={toast}/><Advanced live={page.live} toast={toast}/></>}
   </>;
 }
 
@@ -1189,7 +1189,8 @@ function forYouJob(jobs: NonNullable<Hub['jobs']>, now: number, time: (ms: numbe
   return {name: 'Picked rows', line: 'Picks your picked rows each day, after reading all you’ve watched, and keeps each day’s picks 60 days to tune them.', every: waits, last: `${ran(jobs.pickedAt ?? null)}${!everyone ? '' : waiting ? ` · ${farOf(jobs)}` : now >= start ? ` · ${everyone} of ${everyone} picked today` : ''}`,
     next: waiting ? 'under way' : jobs.syncing ? 'updating apps' : `next run ${day(done || now >= start ? start + DAY_MS : start)}`, busy: waiting};
 }
-/* Hub, Health: what needs a look first (people and servers, one card), then the Servers lists, Notifications, Background work, and Today. */
+/* Hub, Health: what needs a look first (people and servers, one card), then the Servers lists, Notifications and the Refresh address
+   (each an outside address the hub calls, saying whether its last call went through), Background work, and Today. */
 function Health({hub, live, toast, update}: {hub: Hub; live: Live; toast: Toast; update?: PageProps['update']}) {
   const [now, setNow] = useState(Date.now()), seen = useSeen(live, hub.v);
   useEffect(() => {const timer = window.setInterval(() => setNow(Date.now()), 30_000); return () => window.clearInterval(timer);}, []);
@@ -1198,6 +1199,7 @@ function Health({hub, live, toast, update}: {hub: Hub; live: Live; toast: Toast;
     <NeedsLook needs={needs} hub={hub} servers={hub.failover?.needs} live={live} toast={toast} update={update}/>
     <Servers hub={hub} live={live} toast={toast}/>
     <Notifications hub={hub} live={live} toast={toast} now={now}/>
+    <RefreshAddress hub={hub} live={live} toast={toast}/>
     <Background hub={hub} live={live} toast={toast}/>
     {hub.today && <section className="today-section"><div className="section-head"><div><h2>Today</h2><p className="muted">The requests this hub has used so far today, by app and by person.</p></div></div><Today hub={hub} live={live} toast={toast}/></section>}
   </>;
@@ -1229,7 +1231,7 @@ function Background({hub, live, toast}: {hub: Hub; live: Live; toast: Toast}) {
       next: jobs.keptDue ? `${jobs.keptDue} ${jobs.keptDue === 1 ? 'Home' : 'Homes'} to do · ${soon}` : 'when something changes'}]),
     (notice => {
       const turn = notice?.again ? Math.max(next, Math.ceil((notice.at + 60) * 1000 / step) * step) : next;
-      return {name: 'Telling apps to refresh', line: 'Calls your refresh address after Home changes. Off unless you set one under General.', every: waits('refresher'),
+      return {name: 'Telling apps to refresh', line: 'Calls your refresh address after Home changes. Off unless you set one above.', every: waits('refresher'),
         last: lastCall(notice, now),
         next: !notice ? 'once an address is set' : notice.waiting ? `${notice.again ? 'one more try' : 'next one'} in ${span(Math.ceil((turn - now) / 60_000) * 60)}` : 'when a Home changes'};
     })(jobs.notice ?? null),

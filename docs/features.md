@@ -304,7 +304,7 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](conf
   its name, then its address, uptime and whether it is on your list; those that can't be used with the hub are behind one line ("3 more
   can't be used with your hub"). A change to either list, or to the live server, reaches the apps through the running copy that saved it
   at once, and the others within the minute.
-- **Refresh address**, under Hub, General: "Tells a refresher tool to reload people's apps when Home changes", with how the last call
+- **Refresh address**, under Hub, Health, below Notifications: "Tells a refresher tool to reload people's apps when Home changes", with how the last call
   went and when: "On · host · Last called 6:06 PM"; "Called at 10:54 AM. The refresher says something needs a look on its own page."
   (amber: it took the call, with trouble of its own); "Tried at 10:54 AM and it didn't go through."; or, when the refresher answered
   404, "The refresher didn't recognise this address. Use its ping address (it ends in /ping/…).", with Change as the one action. Then

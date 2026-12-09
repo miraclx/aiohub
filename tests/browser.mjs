@@ -1648,10 +1648,10 @@ await credit(owner, true); assert.equal(await owner.getByText('Test build').coun
 await owner.goto(BASE + '/#/hub/health'); await owner.getByRole('heading', {name: 'Background work'}).waitFor(); await shot(owner, '16c-health-wide');
 // Hub's tabs: Health holds how it stands (Needs a look, Servers, Notifications, Background work, Today); General the hub's own settings.
 assert.deepEqual(await owner.locator('nav.tabs a').allTextContents(), ['Home', 'Playback', 'Sources', 'Health', 'General']);
-assert.deepEqual(await owner.locator('main h2').allTextContents(), ['Servers', 'Notifications', 'Background work', ...(await owner.locator('section.today-section').count() ? ['Today'] : [])]);
+assert.deepEqual(await owner.locator('main h2').allTextContents(), ['Servers', 'Notifications', 'Refresh address', 'Background work', ...(await owner.locator('section.today-section').count() ? ['Today'] : [])]);
 if (shots) {for (const [w, h] of [[1280, 900], [390, 844]]) {await owner.setViewportSize({width: w, height: h}); await owner.waitForTimeout(300); await owner.screenshot({path: `${shots}/tier-health-${w}.png`, fullPage: true}); assert.equal(await owner.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);} await owner.setViewportSize({width: 1280, height: 900});}
 await owner.goto(BASE + '/#/hub/general'); await owner.getByRole('heading', {name: 'Daily budget', level: 2}).waitFor(); await shot(owner, '16c-general-wide');
-assert.deepEqual(await owner.locator('main h2').allTextContents(), ['Name', 'Daily budget', 'Backup', 'Refresh address', 'Advanced']);
+assert.deepEqual(await owner.locator('main h2').allTextContents(), ['Name', 'Daily budget', 'Backup', 'Advanced']);
 await owner.goto(BASE + '/#/hub/health'); await owner.getByRole('heading', {name: 'Background work'}).waitFor();
 // The Servers block: a list for each side, the first in use (the site's usual server here, as the hub names none), with how it is doing,
 // from the app calls that passed through (worker/servers.ts; spans put in directly here). Each other row says how ready it is. As Home's
@@ -1955,7 +1955,7 @@ await owner.setViewportSize({width: 390, height: 844});
   const often = owner.getByRole('button', {name: 'How often each runs'}); if (await often.count()) await often.click();
   await noticeJob.getByText('Waits for a Home change to reach the apps. A call that didn’t go through is tried once more on the next run.', {exact: true}).waitFor();
   // The card, collapsed: what it is in one line, and Off; Set up opens the fields.
-  await owner.goto(BASE + '/#/hub/general'); const refresh = owner.locator('section.refresh');
+  await owner.goto(BASE + '/#/hub/health'); const refresh = owner.locator('section.refresh');
   await refresh.getByText('Tells a refresher tool to reload people’s apps when Home changes.', {exact: true}).waitFor(); await refresh.locator('.status-line').getByText('Off', {exact: true}).waitFor();
   assert.deepEqual(await refresh.locator('.row-actions button').allTextContents(), ['Set up']); assert.equal(await item.count(), 0, 'collapsed');
   await openServer(owner, 'Refresh address'); await item.getByText('After a Home change has reached the apps, the hub sends an empty request here. Leave empty for nothing.', {exact: true}).waitFor();
@@ -1987,7 +1987,7 @@ await owner.setViewportSize({width: 390, height: 844});
   await callAgain(404, ''); await toast(owner).filter({hasText: 'The refresher didn’t recognise this address. Use its ping address (it ends in /ping/…).'}).waitFor();
   await status.getByText('The refresher didn’t recognise this address. Use its ping address (it ends in /ping/…).', {exact: true}).waitFor(); assert.equal(await dot(), 'bad'); await owner.reload(); await refresh.getByRole('button', {name: 'Change'}).waitFor(); assert.deepEqual(await actions(), ['Change']); await shot(owner, '16e-refresh-not-ping');
   await jobSays(/^Refused \(404\) · /);
-  refresher.status = 202; refresher.body = '{"wanted":true}'; await owner.goto(BASE + '/#/hub/general');
+  refresher.status = 202; refresher.body = '{"wanted":true}'; await owner.goto(BASE + '/#/hub/health');
   await owner.reload(); await openServer(owner, 'Refresh address'); await item.waitFor(); assert.equal(await field.inputValue(), 'https://hooks.one.example/in/browser-token'); assert.equal(await save.count(), 0);
   if (shots) {await item.scrollIntoViewIfNeeded(); await owner.waitForTimeout(300); await owner.screenshot({path: `${shots}/real-16e-notice-set-phone.png`}); await item.screenshot({path: `${shots}/real-16e-notice-set-item-phone.png`});}
   // Changed in place: Save comes with the first difference and goes when the text is back as kept. A long address scrolls inside
@@ -2023,7 +2023,7 @@ await owner.setViewportSize({width: 390, height: 844});
   };
   await seen(guest, '/#/me/devices', false); if (shots) {await line(guest, 'NUVIO').scrollIntoViewIfNeeded(); await guest.screenshot({path: `${shots}/real-16f-devices-line-phone.png`});}
   await seen(owner, '/#/person/ada/devices', false);
-  await owner.goto(BASE + '/#/hub/general'); await openServer(owner, 'Refresh address'); await item.waitFor();
+  await owner.goto(BASE + '/#/hub/health'); await openServer(owner, 'Refresh address'); await item.waitFor();
   await field.fill('http://pages.three.example/set-up'); await save.click(); await toast(owner).filter({hasText: 'The address must start with https://.'}).waitFor();
   await field.fill(PAGE); await save.click(); await toast(owner).filter({hasText: 'Page saved'}).waitFor(); await save.waitFor({state: 'detached'}); assert.equal(await field.inputValue(), PAGE);
   assert.equal(await owner.getByLabel('Address to call when Home changes').inputValue(), '', 'the address is its own');
@@ -2031,7 +2031,7 @@ await owner.setViewportSize({width: 390, height: 844});
   await seen(guest, '/#/me/devices', true); if (shots) {await line(guest, 'NUVIO').scrollIntoViewIfNeeded(); await guest.screenshot({path: `${shots}/real-16f-devices-link-phone.png`}); await guest.setViewportSize({width: 1280, height: 900}); await guest.waitForTimeout(300); await guest.screenshot({path: `${shots}/real-16f-devices-link-wide.png`}); await guest.setViewportSize({width: 390, height: 844});}
   await seen(owner, '/#/person/ada/devices', true);
   // Replaced, then emptied and saved: asked first, and the line goes back to the sentence alone.
-  await owner.goto(BASE + '/#/hub/general'); await openServer(owner, 'Refresh address'); await item.waitFor(); await field.fill(PAGE + '-2'); await save.click(); await toast(owner).filter({hasText: 'Page replaced'}).waitFor(); await save.waitFor({state: 'detached'});
+  await owner.goto(BASE + '/#/hub/health'); await openServer(owner, 'Refresh address'); await item.waitFor(); await field.fill(PAGE + '-2'); await save.click(); await toast(owner).filter({hasText: 'Page replaced'}).waitFor(); await save.waitFor({state: 'detached'});
   await field.fill(''); await save.click(); const sure = owner.getByRole('dialog', {name: 'Remove the page?'}); await sure.getByText('People are no longer offered it.', {exact: true}).waitFor();
   await sure.getByRole('button', {name: 'Remove', exact: true}).click(); await toast(owner).filter({hasText: 'Page removed'}).waitFor(); assert.equal(await field.inputValue(), '');
   await seen(guest, '/#/me/devices', false);
@@ -2696,7 +2696,7 @@ await nobody.getByText('It signs in as Ada Two in a few seconds.', {exact: true}
   // The manager's account: a passkey added as if this device had made one, recovery codes, the hub's address to call changed.
   await at('/account'); await sample.locator('li', {hasText: 'Add a passkey'}).getByRole('button', {name: 'Add'}).click(); await said('Passkey added'); assert.equal(await sample.locator('.accounts li', {hasText: /Added \d{4}-/}).count(), 2);
   await sample.getByRole('button', {name: 'New codes'}).click(); await sample.locator('.codes li').first().waitFor(); assert.equal(await sample.locator('.codes li').count(), 10); await sample.keyboard.press('Escape');
-  await at('/hub/general'); await openServer(sample, 'Refresh address'); const address = sample.getByLabel('Address to call when Home changes'); await address.fill('https://example.com/hooks/other'); await address.press('Enter'); await said('Address replaced'); await sample.locator('section.refresh .status-line').getByText(/^On · example\.com/).waitFor(); await at('/hub/health'); await sample.locator('.job', {hasText: 'Telling apps to refresh'}).getByText('Nothing sent yet').waitFor();
+  await at('/hub/health'); await openServer(sample, 'Refresh address'); const address = sample.getByLabel('Address to call when Home changes'); await address.fill('https://example.com/hooks/other'); await address.press('Enter'); await said('Address replaced'); await sample.locator('section.refresh .status-line').getByText(/^On · example\.com/).waitFor(); await at('/hub/health'); await sample.locator('.job', {hasText: 'Telling apps to refresh'}).getByText('Nothing sent yet').waitFor();
   // Signing out really signs out, here; any password signs back in to the same hub.
   await at('/account'); await sample.getByRole('button', {name: 'Sign out'}).click(); await sample.getByRole('heading', {name: 'Sign in'}).waitFor(); await sample.locator('.preview-bar').waitFor();
   await sample.getByLabel('Hub code').fill('k7m2x9'); await sample.getByLabel('Password').fill('anything'); await sample.getByRole('button', {name: 'Sign in', exact: true}).click(); await sample.getByText('Add someone to Family').waitFor();
