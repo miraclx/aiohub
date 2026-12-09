@@ -8,7 +8,8 @@ export type Toast = (text: string, error?: boolean) => void;
 /* What a failed call says, said as an error. */
 export const fail = (toast: Toast) => (error: Error) => toast(error.message, true);
 export function useRoute(): [string[], (to: string) => void] {
-  const read = () => location.hash.replace(/^#\/?/, '').split('/').filter(Boolean);
+  // What follows a ? is the page's own to read (Activity's pick, activity.tsx): not a part of where it is.
+  const read = () => location.hash.replace(/^#\/?/, '').replace(/\?.*$/, '').split('/').filter(Boolean);
   const [parts, setParts] = useState(read);
   useEffect(() => {
     const on = () => {setParts(read()); window.scrollTo(0, 0);};
