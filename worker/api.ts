@@ -2,7 +2,7 @@
 // What reaches the streaming server goes through ./native.
 import {NO_ANSWER, carry, plan, sendingSince, synced} from './carry';
 import {skip, skippedOf} from './drift';
-import {ACCENTS, HUB_NEED, LEFT_SAID, MEMBER_KINDS, busySaid, hubNeedsOf, hubReached, leftOf, needsOf as needsOfPeople} from '../src/data';
+import {ACCENTS, HUB_NEED, LEFT_SAID, MEMBER_KINDS, busySaid, hubNeedsOf, hubReached, inAbout, leftOf, needsOf as needsOfPeople, untilReset} from '../src/data';
 import {FOR_YOU_KINDS, PAUSED_HEARD, PICKABLE, SHELF_TITLES, WAS, current as currentRows, defaultAddons, defaultRows, defaultSettings, isPlace, PLACE_SHOWN, STARTING_BUDGET, SUBTITLE_MODES, WATCHED, labelNamed, pickable, storedWatched, slug, traktRows} from '../src/data';
 import type {Addon, Hub, Overrides, Row, Settings} from '../src/data';
 import {challenge, created, firstUse, signed} from './passkeys';
@@ -21,7 +21,8 @@ import {dayHour} from './recs';
 import {pass, turnEvery} from './sync';
 import {SUGGEST, offered, offeredKeys, start as startLevel} from './level';
 import {clearFound, forgetHearts, foundOf, heartsOn, mayHeart, noteHearts, turnHearts} from './hearts';
-import {PLAYED, forgetWatchlist, interestRule, rows} from './rows';
+import {PLAYED, SEE_NOW, forgetWatchlist, interestRule, rows, seeNowIn} from './rows';
+import {SEE_NOW_NAME, keepSeeNow, makeList} from './seenow';
 import {PAIRS, copy, forgetShown, moving, saves, shown} from './places';
 import {forgetMarks, sendsMoves} from './listmoves';
 import {because} from './suggest';
@@ -36,7 +37,7 @@ import {DAILY_HOUR} from '../src/graph';
 import {BACKUP_TABLES, backupHeader, backupPage, restoreHub, restorePage, stampFor, stamped, unrestored} from './backup';
 import {FORMAT, VERSION} from '../src/backup';
 import {forgetAnswers} from './source';
-import {cleanDevice, drop as dropPush, keep as keepPush, labelOf, publicKey, pushTo, turnedOff} from './push';
+import {A_TEST, TURNED_ON, cleanDevice, drop as dropPush, keep as keepPush, labelOf, publicKey, pushTo, turnedOff} from './push';
 import {readsOf, readsQuery} from './reads';
 import {HUB, added as addedToday, budgetOf, busyOf, busyQuery, countAs, hubAdded, hubToday, limitOf, pastOf, rateAsk, ratedAs, shareOf, tenth, today, todayOf} from './requests';
 import type {CountRow} from './requests';
@@ -355,8 +356,8 @@ const silentOf = (rows: unknown[]) => {
 /* Needs a look for a hub as its manager's page has it (src/data.ts, needsOf: the one rule), read for its notifications (needs.ts): each
    person as the state gives them (Trakt needing a sign-in, their sync, their history being brought in or owed, their profile, today's
    limit) and the paused players Activity says use up requests; first, the hub at its daily budget (requests.ts, hubToday: the same count
-   the gate goes by), as the hub's own line (person HUB_OWNER, no name), said with the reset as midnight UTC: a notification has no time
-   zone of its reader's. `time`: unix seconds. */
+   the gate goes by), as the hub's own line (person HUB_OWNER, no name), said with how long until the reset from `time` (inAbout), as
+   the page says it. `time`: unix seconds. */
 /* `usage`, when given, gets each person's requests today against their daily limit (with what was added today), for their own notifications
    (members.ts). */
 export interface Usage {id: string; count: number; limit: number; paused: boolean; left: boolean}
@@ -392,9 +393,10 @@ export async function needsNow(env: Env, hub: {id: string; data: string}, time: 
   const fact = facts.results[0] as {created: number; backupAt: number | null; left: number; names: string | null} | undefined, name = namer(fact?.names);
   const late = fact?.left ? [...new Set((await leftShown(env, hub.id)).filter(one => one.late).map(one => one.host))].map(host => ({host, name: name(`https://${host}`)})) : [];
   const busy = busyOf(env, counts.results as CountRow[], hub.id), own = (key: string, text: string) => ({person: {id: HUB_OWNER, name: ''}, key, text});
-  return [...(reached ? [own(HUB_NEED, hubReached('midnight UTC'))] : []), ...(busy ? [own(`busy ${new Date(time * 1000).toISOString().slice(0, 10)}`, busySaid(busy, 'midnight UTC'))] : []),
+  const when = inAbout(untilReset(time));
+  return [...(reached ? [own(HUB_NEED, hubReached(when))] : []), ...(busy ? [own(`busy ${new Date(time * 1000).toISOString().slice(0, 10)}`, busySaid(busy, when))] : []),
     // (The database's line once a day, by the day, as the busy day's: reads.ts.)
-    ...hubNeedsOf({late, backupAt: fact?.backupAt, made: fact?.created, reads: (reads => reads?.past ? {share: reads.share, until: 'midnight UTC'} : null)(readsOf(env, readRows.results))}, time * 1000).map(one => own(one.key === 'reads' ? `reads ${new Date(time * 1000).toISOString().slice(0, 10)}` : one.key, one.text)),
+    ...hubNeedsOf({late, backupAt: fact?.backupAt, made: fact?.created, reads: (reads => reads?.past ? {share: reads.share, when} : null)(readsOf(env, readRows.results))}, time * 1000).map(one => own(one.key === 'reads' ? `reads ${new Date(time * 1000).toISOString().slice(0, 10)}` : one.key, one.text)),
     ...needsOfPeople(shown, leftOf(await sittingsOf(env, hub.id, undefined, time), time), time * 1000)];
 }
 /* What the page of someone who left the hub loads (leave, below): their name, how their page looks, and who runs the hub, so it says only
@@ -410,7 +412,7 @@ async function leftState(env: Env, who: Who & {person: string}) {
 }
 async function state(env: Env, who: Who) {
   const hub = who.hub, data = JSON.parse(hub.data) as HubData, mine = who.person;
-  const [groups, people, devices, owner, ready, keys, passkeys, traktLinks, listKeys, jobs, plays, picked, shelves, syncs, waits, tolds, favs, passkeyCounts, levels, counts, rate, shares, trouble, kept, streamed, owedRows, silentRows, readRows, pushRows, ...queued] = await env.DB.batch([
+  const [groups, people, devices, owner, ready, keys, passkeys, traktLinks, listKeys, jobs, plays, picked, shelves, seeNows, syncs, waits, tolds, favs, passkeyCounts, levels, counts, rate, shares, trouble, kept, streamed, owedRows, silentRows, readRows, pushRows, ...queued] = await env.DB.batch([
     env.DB.prepare('SELECT id, name, data, version FROM groups WHERE hub = ? ORDER BY created, id').bind(hub.id),
     mine ? env.DB.prepare('SELECT id, grp, name, data, joined, paused, version, theme, accent FROM people WHERE hub = ? AND id = ?').bind(hub.id, mine) : env.DB.prepare('SELECT id, grp, name, data, joined, paused, version, created, left_at FROM people WHERE hub = ? ORDER BY created, id').bind(hub.id),
     mine ? env.DB.prepare('SELECT ref, person, app, name, seen, place, net FROM devices WHERE hub = ? AND person = ? ORDER BY seen DESC').bind(hub.id, mine) : env.DB.prepare('SELECT ref, person, app, name, seen, place, net FROM devices WHERE hub = ? ORDER BY seen DESC').bind(hub.id),
@@ -458,6 +460,10 @@ async function state(env: Env, who: Who) {
     // When each My lists row was last worked out (0: asked for again, shelf.ts), for the row's line on their Home.
     // Its tiles too (name and picture of each list), so the row shows them on the site as the apps do.
     env.DB.prepare('SELECT person, at, items FROM rows_cache WHERE hub = ? AND kind = ? AND person = coalesce(?, person)').bind(hub.id, SHELF, mine ?? null),
+    // Each person's see-now list (seenow.ts), which their My lists row leaves out; on their own page, its name and how many titles it
+    // holds as far as it was read (its kept pages, rows.ts), else as Trakt counted them when it was chosen.
+    env.DB.prepare(`SELECT s.person, s.items, (SELECT sum(json_array_length(c.items)) FROM rows_cache c WHERE c.hub = s.hub AND c.person = s.person AND json_valid(c.items) AND (c.kind = 'list_mine_' || json_extract(s.items, '$.list')
+      OR (c.kind > 'list_mine_' || json_extract(s.items, '$.list') || '.' AND c.kind < 'list_mine_' || json_extract(s.items, '$.list') || '/'))) AS kept FROM rows_cache s WHERE s.hub = ?1 AND s.kind = ?2 AND s.person = coalesce(?3, s.person) AND json_valid(s.items)`).bind(hub.id, SEE_NOW, mine ?? null),
     // Whether each person's Trakt is synced and how that stands, and how long their oldest call has waited for Trakt.
     // The daily look's own failing counts too (drift.ts): whichever has failed longer is said.
     syncQuery(env, hub.id, mine ?? null),
@@ -506,7 +512,8 @@ async function state(env: Env, who: Who) {
   const passkeyCount = new Map((passkeyCounts.results as {person: string; n: number}[]).map(row => [row.person, row.n]));
   const forYou = new Map((picked.results as {person: string; picks: string; pool: string; never: string; at: number}[]).map(row => [row.person, {names: namesOf(row.picks), kinds: kindsOf(row.picks), at: row.at, detail: detailOf(row.picks, row.pool, row.never)}]));
   const shelfAt = new Map((shelves.results as {person: string; at: number}[]).map(row => [row.person, row.at]));
-  const shelfTiles = new Map((shelves.results as {person: string; items: string}[]).map(row => [row.person, shelfFrom(row.items).map(list => ({id: list.id, title: list.title, image: list.cover, ...(likedList(list.id) ? {liked: true} : {})}))]));
+  const seeNowOf = new Map((seeNows.results as {person: string; items: string; kept: number | null}[]).flatMap(row => {const chosen = seeNowIn(row.items); return chosen ? [[row.person, {list: `trakt-mine.${chosen.list}`, name: chosen.name, count: row.kept ?? chosen.count}]] : [];}));
+  const shelfTiles = new Map((shelves.results as {person: string; items: string}[]).map(row => [row.person, shelfFrom(row.items).filter(list => list.id !== seeNowOf.get(row.person)?.list).map(list => ({id: list.id, title: list.title, image: list.cover, ...(likedList(list.id) ? {liked: true} : {})}))]));
   // Which MDBList account each person's progress goes to (the name only; the key never leaves the vault).
   const listsName: Record<string, string> = {};
   const moves: Record<string, string> = {}, keyed = new Set<string>();
@@ -607,7 +614,7 @@ async function state(env: Env, who: Who) {
       // pictures, and for their own which list each is; to the manager, whose each is too. Never a sharer's login.
       ...(shares.results.length ? {shared: sharesShown(sharesFrom(shares.results), mine ?? null)} : {}),
       groups: shown.map(groupDto), people: persons.map(row => ({...(mine ? {} : {made: row.created}), ...personDto(row, devices.results as unknown as DeviceRow[], linked.has(row.id), history[row.id] ?? null, listsName[row.id] ?? '', moves[row.id] ?? null, keyed.has(row.id), playedHere.has(row.id), matchingOf(row.id), heartsOf(row.id), fetchedHere.has(row.id))})).map(person => {const picked = forYou.get(person.id), shelved = shelfAt.get(person.id);
-        return {...person, ...(spent.has(person.id) ? {over: true} : {}), passkeys: passkeyCount.get(person.id) ?? 0, level: levelOf.get(person.id) ?? null, ...(owedOf.has(person.id) ? {historyOwed: owedOf.get(person.id)} : {}), ...(quietOf.has(person.id) ? {silent: quietOf.get(person.id)} : {}), ...(pickings.has(person.id) ? {picking: pickings.get(person.id)} : {}), ...(picked ? {forYou: picked.names, forYouKinds: picked.kinds, pickedAt: picked.at, forYouDetail: picked.detail} : {}), ...(shelved !== undefined ? {shelfAt: shelved, shelfTiles: shelfTiles.get(person.id) ?? []} : {})};}),
+        return {...person, ...(spent.has(person.id) ? {over: true} : {}), passkeys: passkeyCount.get(person.id) ?? 0, level: levelOf.get(person.id) ?? null, ...(owedOf.has(person.id) ? {historyOwed: owedOf.get(person.id)} : {}), ...(quietOf.has(person.id) ? {silent: quietOf.get(person.id)} : {}), ...(pickings.has(person.id) ? {picking: pickings.get(person.id)} : {}), ...(picked ? {forYou: picked.names, forYouKinds: picked.kinds, pickedAt: picked.at, forYouDetail: picked.detail} : {}), ...(shelved !== undefined ? {shelfAt: shelved, shelfTiles: shelfTiles.get(person.id) ?? []} : {}), ...(mine === person.id ? {seeNow: seeNowOf.get(person.id) ?? null} : {})};}),
       me: {...(who.account ? {name: who.account.name, theme: who.account.theme, accent: who.account.accent} : {name: (owner.results[0] as {name: string} | undefined)?.name ?? '', ...lookOf(people.results[0])}), passkeys: (passkeys.results as {id: string; name: string; created: number}[]).map(row => ({id: row.id, name: row.name, added: new Date(row.created * 1000).toISOString().slice(0, 10)}))},
     },
   };
@@ -1029,6 +1036,36 @@ async function personAction(request: Request, env: Env, who: Who, id: string, ac
     await env.DB.batch([share(env, hub, id, list, found.title), ...marks(env, 'shared', {hub})]);
     return {};
   }
+  if (action === 'seenow' && request.method === 'POST') {
+    // Their see-now list (seenow.ts): one of their own Trakt lists, or one made for it, whose titles lead their Watchlist row; or
+    // none. Theirs alone, from their own page, as their lists are: their manager neither sees nor sets it.
+    if (who.person !== id) bad(403, 'Only they can choose this, from their own page');
+    if (body.list === null || body.off === true) {await env.DB.batch(keepSeeNow(env, hub, id, null)); return {};}
+    if (!await tracked(env, hub, id)) bad(409, 'Connect Trakt first.');
+    const own = await ownLists(env, hub, id), mine = own.lists.filter(item => item.id.startsWith('trakt-mine.'));
+    let chosen: {list: number; name: string; count: number};
+    if (body.make === true) {
+      // "Make one called See now": one of theirs called that already is taken instead, so two taps never make two.
+      const had = mine.find(item => item.title.trim().toLowerCase() === SEE_NOW_NAME.toLowerCase());
+      if (had) chosen = {list: Number(had.id.slice(11)), name: had.title, count: countOf(had.kind)};
+      else {
+        const made = await makeList(env, hub, id);
+        // Trakt's 420: a free account may have only so many lists.
+        if (made === 'limit') return bad(409, 'Your Trakt account is at its list limit. Pick one of your lists instead.');
+        if (!('list' in made)) return await refuse(env, hub, id, {...NO_ANSWER.trakt});
+        chosen = {list: made.list, name: made.name, count: 0};
+        // Their lists are read afresh next time, so the new one is among them.
+        await env.DB.prepare("DELETE FROM rows_cache WHERE hub = ? AND person = ? AND kind = 'lists'").bind(hub, id).run();
+      }
+    } else {
+      const list = text(body.list, 40, 'List');
+      if (!/^trakt-mine\.\d{1,12}$/.test(list)) bad(400, 'Only one of your own Trakt lists can be your see-now list');
+      const found = mine.find(item => item.id === list) ?? bad(404, 'That list isn’t on your Trakt any more.');
+      chosen = {list: Number(list.slice(11)), name: found.title, count: countOf(found.kind)};
+    }
+    await env.DB.batch(keepSeeNow(env, hub, id, chosen));
+    return {seeNow: {list: `trakt-mine.${chosen.list}`, name: chosen.name}};
+  }
   if (action === 'shelf' && request.method === 'POST') {
     // "Check my lists now", from the My lists row: worked out again on the next run. Once a minute at most, by hub and person.
     if (!wantsShelf((JSON.parse(row.data) as PersonData).rows)) bad(409, 'Neither lists row is on this Home.');
@@ -1157,11 +1194,6 @@ async function personAction(request: Request, env: Env, who: Who, id: string, ac
   // New link, on their Invite card: the link went somewhere it shouldn't. The old one stops opening anything; their password, their
   // passkeys and every page they are signed in on stay as they are.
   if (action === 'invite' && request.method === 'POST' && !who.person) {await env.DB.batch(await newInvite(env, hub, id)); return {};}
-  if (action === 'pin' && request.method === 'POST') {
-    const pin = body.pin === null ? null : body.pin === '' ? newPin() : /^\d{6,8}$/.test(String(body.pin)) ? String(body.pin) : bad(400, 'A PIN is 6 to 8 digits');
-    await env.DB.batch([await putSecret(env, hub, id, 'signin', {...signin, pin}), ...(pin && signin.pin && pin !== signin.pin ? [env.DB.prepare('DELETE FROM devices WHERE hub = ? AND person = ?').bind(hub, id)] : [])]);
-    return {pin};
-  }
   // Approving the code a TV shows, asked by the manager for them or by the person themselves.
   if (action === 'quick' && request.method === 'POST') {await approveTv(request, env, hub, id, body.code); return {};}
   if (action === 'signout' && request.method === 'POST') {await env.DB.prepare('DELETE FROM devices WHERE hub = ? AND person = ?').bind(hub, id).run(); return {};}
@@ -1198,6 +1230,8 @@ async function tvAs(request: Request, env: Env, body: Body) {
    (theirs, and ones they liked there) with their own key. Kept for a quarter of an hour, by hub and person, so opening Add row again asks neither. */
 // OWN_MOST: how many are offered (as many as are read of each account, put together, for all but a collector).
 const LISTS_KEPT = 900, OWN_MOST = 500;
+/* How many titles a list holds, from what ownLists says of it ("List · 2 titles"). */
+const countOf = (kind: string) => Number(/(\d+) titles?$/.exec(kind)?.[1] ?? 0);
 interface OwnList {id: string; title: string; kind: string; source: string}
 async function ownLists(env: Env, hub: string, id: string): Promise<{lists: OwnList[]; whole: boolean}> {
   const kept = await env.DB.prepare("SELECT at, items FROM rows_cache WHERE hub = ? AND person = ? AND kind = 'lists'").bind(hub, id).first<{at: number; items: string}>();
@@ -1750,18 +1784,23 @@ async function ownDoors(env: Env, hub: string) {
    page's. */
 /* Activity's page: a week (api.ts, activity). */
 const WEEK = 7 * 86400;
-/* Whose lines Activity reads: one person's, a group's (the people in it now, with all that is kept of each), or, null, the hub's.
-   `within`: that as SQL on a column of person ids, its id bound at ?n (a group's people by a subquery: D1 binds 100 values at most). */
-type Whose = {kind: 'person' | 'group'; id: string} | null;
-const within = (whose: Whose, column: string, n: number) => !whose ? '' : whose.kind === 'person' ? `AND ${column} = ?${n}` : `AND ${column} IN (SELECT id FROM people WHERE hub = ?1 AND grp = ?${n})`;
-async function sittingsOf(env: Env, hub: string, person: string | undefined, time: number, to = time, whose: Whose = person ? {kind: 'person', id: person} : null) {
+/* Whose lines Activity reads (learned:D-AC-2): some people and some groups, everyone in any of them once (a group: the people in it
+   now, with all that is kept of each), or, null, the hub's. `within`: that as SQL on a column of person ids, bound at ?n as `whoseOf`
+   gives it: one person alone, their id; else one JSON value, {"p": people, "g": groups}, read by json_each, so any number picked is
+   one parameter and one query (a group's people by a subquery: D1 binds 100 values at most). */
+type Whose = {people: string[]; groups: string[]} | null;
+const alone = (whose: Whose) => !!whose && !whose.groups.length && whose.people.length === 1;
+const within = (whose: Whose, column: string, n: number) => !whose ? '' : alone(whose) ? `AND ${column} = ?${n}`
+  : `AND ${column} IN (SELECT value FROM json_each(?${n}, '$.p') UNION SELECT id FROM people WHERE hub = ?1 AND grp IN (SELECT value FROM json_each(?${n}, '$.g')))`;
+const whoseOf = (whose: Whose) => !whose ? '' : alone(whose) ? whose.people[0] : JSON.stringify({p: whose.people, g: whose.groups});
+async function sittingsOf(env: Env, hub: string, person: string | undefined, time: number, to = time, whose: Whose = person ? {people: [person], groups: []} : null) {
   // The manager sees everyone (`person` unset), or whose they asked for; an invited person sees only themselves. Each sitting of the
   // week to `to` (front.ts), with its title; the week to now with no end (a report's time is the app's request's, never checked
   // against the clock here).
   const upto = to < time ? to : Number.MAX_SAFE_INTEGER;
   // `version`: the version it played, in brief ("1080p · 12.4 GB"; front.ts, versionOf), when known; `subtitles`, the subtitle it started
   // with as the hub chose it, said ("English · Full (Always)"; front.ts, subtitlePick), when known.
-  const rows = await env.DB.prepare(`SELECT s.person, s.item, s.started, p.title, p.detail, s.position, p.duration, s.device, s.playing, s.paused, s.since, s.updated, p.art, s.place, s.net, s.parts, s.pauses, s.idle, p.over, s.reached, s.undone, s.reports, s.pace, s.version, s.subtitles, t.together, t.lead, t.lead_started FROM sittings s JOIN plays p ON p.hub = s.hub AND p.person = s.person AND p.item = s.item LEFT JOIN together_plays t ON t.hub = s.hub AND t.person = s.person AND t.item = s.item AND t.started = s.started WHERE s.hub = ?1 AND s.updated > ?2 AND s.updated <= ?3 ${within(whose, 's.person', 4)} ORDER BY s.updated DESC LIMIT 1000`).bind(...(whose ? [hub, to - WEEK, upto, whose.id] : [hub, to - WEEK, upto])).all();
+  const rows = await env.DB.prepare(`SELECT s.person, s.item, s.started, p.title, p.detail, s.position, p.duration, s.device, s.playing, s.paused, s.since, s.updated, p.art, s.place, s.net, s.parts, s.pauses, s.idle, p.over, s.reached, s.undone, s.reports, s.pace, s.version, s.subtitles, t.together, t.lead, t.lead_started FROM sittings s JOIN plays p ON p.hub = s.hub AND p.person = s.person AND p.item = s.item LEFT JOIN together_plays t ON t.hub = s.hub AND t.person = s.person AND t.item = s.item AND t.started = s.started WHERE s.hub = ?1 AND s.updated > ?2 AND s.updated <= ?3 ${within(whose, 's.person', 4)} ORDER BY s.updated DESC LIMIT 1000`).bind(...(whose ? [hub, to - WEEK, upto, whoseOf(whose)] : [hub, to - WEEK, upto])).all();
   // One with too little played is left out once it is over (see brief); while it may still be playing, it shows.
   // A title marked unwatched after it was played is a line of its own (front.ts, unmarked: `undone`), always shown.
   // A stretch in which nothing was played, the player only opened again where it was left (the app back from sleep, paused on
@@ -1893,7 +1932,8 @@ async function routed(request: Request, env: Env, url: URL, ctx?: ExecutionConte
     if (!body || typeof body !== 'object') bad(400, 'Not valid');
     if (first === 'open' && method === 'GET') {
       const signup = await hubCount(env) < Number(env.MAX_HUBS ?? 1), hub = newCode();
-      return reply({signup, code: !!env.CLAIM_CODE, ...(signup ? {hub, proof: await stamp(env, `hub:${hub}`)} : {})});
+      // The setup code is asked only on the way in: with sign-up closed there is nothing to ask it for.
+      return reply({signup, code: signup && !!env.CLAIM_CODE, ...(signup ? {hub, proof: await stamp(env, `hub:${hub}`)} : {})});
     }
     if (first === 'signup' && method === 'POST') return await signUp(request, env, body);
     if (first === 'signin' && method === 'POST') return await signIn(request, env, body);
@@ -1996,13 +2036,23 @@ async function routed(request: Request, env: Env, url: URL, ctx?: ExecutionConte
       // `before`, the week to that moment (the page asks for the next as its reader reaches the end, learned:D-AC-1). `older`: the
       // newest moment of anything of theirs before this week, where the next week asked for ends (so weeks with nothing are
       // skipped); none, `oldest`: the earliest moment anything of theirs is kept from, for the page's last line.
-      // Whose (learned:D-AC-2): the manager may ask for one person's (`person`) or one group's (`group`), each of this hub; an
-      // invited person always gets their own, whatever is asked. Each week, `older` and `oldest` are that scope's.
-      const askedPerson = url.searchParams.get('person'), askedGroup = url.searchParams.get('group');
-      if (!who.person && askedPerson && askedGroup) bad(400, 'Ask for a person or a group, not both');
-      if (!who.person && askedPerson && !await env.DB.prepare('SELECT 1 FROM people WHERE hub = ? AND id = ?').bind(who.hub.id, askedPerson).first()) bad(404, 'No such person');
-      if (!who.person && askedGroup && !await env.DB.prepare('SELECT 1 FROM groups WHERE hub = ? AND id = ?').bind(who.hub.id, askedGroup).first()) bad(404, 'No such group');
-      const whose: Whose = who.person ? {kind: 'person', id: who.person} : askedPerson ? {kind: 'person', id: askedPerson} : askedGroup ? {kind: 'group', id: askedGroup} : null, scoped = !who.person && !!whose;
+      // Whose (learned:D-AC-2): the manager may ask for any people and groups of this hub at once (`show`, "group:<id>,person:<id>"),
+      // everyone in any of them once, or, as before, one person's (`person`) or one group's (`group`). An invited person always gets
+      // their own, whatever is asked. Each week, `older` and `oldest` are that scope's. Checked in one read, however many are asked.
+      const askedPerson = url.searchParams.get('person'), askedGroup = url.searchParams.get('group'), shown = (url.searchParams.get('show') ?? '').split(',').filter(Boolean);
+      let whose: Whose = who.person ? {people: [who.person], groups: []} : null;
+      if (!who.person && (askedPerson || askedGroup || shown.length)) {
+        if (askedPerson && askedGroup && !shown.length) bad(400, 'Ask for a person or a group, not both');
+        if (shown.length > 200) bad(400, 'Too many picked');
+        const people = new Set(askedPerson ? [askedPerson] : []), groups = new Set(askedGroup ? [askedGroup] : []);
+        for (const one of shown) {const at = one.indexOf(':'), kind = one.slice(0, at), id = one.slice(at + 1); if (at < 1 || !id || (kind !== 'person' && kind !== 'group')) bad(400, 'Ask for person:<id> or group:<id>'); (kind === 'person' ? people : groups).add(id);}
+        const found = await env.DB.prepare('SELECT (SELECT count(*) FROM people WHERE hub = ?1 AND id IN (SELECT value FROM json_each(?2))) AS people, (SELECT count(*) FROM groups WHERE hub = ?1 AND id IN (SELECT value FROM json_each(?3))) AS groups')
+          .bind(who.hub.id, JSON.stringify([...people]), JSON.stringify([...groups])).first<{people: number; groups: number}>();
+        if ((found?.people ?? 0) < people.size) bad(404, 'No such person');
+        if ((found?.groups ?? 0) < groups.size) bad(404, 'No such group');
+        whose = {people: [...people], groups: [...groups]};
+      }
+      const scoped = !who.person && !!whose;
       const time = now(), asked = Math.floor(Number(url.searchParams.get('before'))), to = asked > 0 && asked < time ? asked : time, from = to - WEEK, upto = to < time ? to : Number.MAX_SAFE_INTEGER;
       const sittings = await sittingsOf(env, who.hub.id, who.person, time, to, whose);
       // A title's file fetched with nothing heard around it (front.ts, fetched) was a download, or a play the app did not report
@@ -2024,7 +2074,7 @@ async function routed(request: Request, env: Env, url: URL, ctx?: ExecutionConte
       };
       const fetched = await env.DB.prepare(`SELECT f.person, f.item, f.at, f.last, f.reads, f.title, f.detail, f.art, f.device, f.place, f.net, f.furthest, f.open, f.size, f.version, ${PLAYED} AS played FROM fetches f WHERE f.hub = ?1 AND f.at > ?2 AND f.at <= ?5 AND f.title IS NOT NULL ${within(whose, 'f.person', 4)}
         AND ${interestRule('?3')} ORDER BY f.at DESC LIMIT 200`)
-        .bind(who.hub.id, from, time - 120, whose?.id ?? '', upto).all<{person: string; item: string; at: number; last: number; reads: number; title: string; detail: string; art: string | null; device: string; place: string | null; net: string | null; furthest: number | null; open: number; size: number | null; version: string | null; played: number}>();
+        .bind(who.hub.id, from, time - 120, whoseOf(whose), upto).all<{person: string; item: string; at: number; last: number; reads: number; title: string; detail: string; art: string | null; device: string; place: string | null; net: string | null; furthest: number | null; open: number; size: number | null; version: string | null; played: number}>();
       const downs = {results: fetched.results.filter(row => !row.played)};
       // A play the app did not report: when its file was first and last read (how long it was watched, about), the device, where,
       // and the version when known. No position and no finish: nothing more was heard (learned:D-DL-C).
@@ -2045,7 +2095,7 @@ async function routed(request: Request, env: Env, url: URL, ctx?: ExecutionConte
       // Sign-ins on the same app and platform within five minutes of the first are one line (an app that signs several profiles
       // in at once, as Nuvio Web does): `people` in the order they signed in, `person` the first, `at` the latest, the place the first one known.
       const signedIn = await env.DB.prepare(`SELECT person, app, name, place, net, created AS at FROM devices WHERE hub = ?1 AND created > ?2 AND created <= ?4 ${within(whose, 'person', 3)} ORDER BY created DESC LIMIT 100`)
-        .bind(who.hub.id, from, whose?.id ?? '', upto).all<{person: string; app: string; name: string; place: string; net: string; at: number}>();
+        .bind(who.hub.id, from, whoseOf(whose), upto).all<{person: string; app: string; name: string; place: string; net: string; at: number}>();
       const signins: {person: string; people: string[]; app: string; name: string; place: string; net: string; at: number; from: number}[] = [];
       for (const row of [...signedIn.results].sort((a, b) => a.at - b.at)) {
         const line = [...signins].reverse().find(line => line.app === row.app && line.name === row.name && row.at - line.from <= 300);
@@ -2060,7 +2110,7 @@ async function routed(request: Request, env: Env, url: URL, ctx?: ExecutionConte
       // and neither shows (a tap taken back); the same tap again within ten minutes is one. Read from ten minutes before the week,
       // so a pair across its start still meets.
       const taps = await env.DB.prepare(`SELECT person, item, at, off, title, detail, art, kind, device, place, net, what FROM watchlist_taps WHERE hub = ?1 AND at > ?2 AND at <= ?4 ${within(whose, 'person', 3)} ORDER BY at DESC LIMIT 400`)
-        .bind(who.hub.id, from - 600, whose?.id ?? '', upto).all<{person: string; item: string; at: number; off: number; title: string | null; what: string}>();
+        .bind(who.hub.id, from - 600, whoseOf(whose), upto).all<{person: string; item: string; at: number; off: number; title: string | null; what: string}>();
       const standing = new Map<string, {at: number; off: number; title: string | null} | null>(), dropped = new Set<object>();
       for (const tap of [...taps.results].sort((a, b) => a.at - b.at)) {
         const key = `${tap.person}/${tap.item}/${tap.what}`, before = standing.get(key);
@@ -2075,7 +2125,7 @@ async function routed(request: Request, env: Env, url: URL, ctx?: ExecutionConte
         UNION ALL SELECT min(at) FROM watchlist_taps WHERE hub = ?1 ${mine} UNION ALL SELECT min(created) FROM devices WHERE hub = ?1 ${mine})) AS oldest FROM (
         SELECT max(updated) AS at FROM sittings WHERE hub = ?1 AND updated <= ?2 ${mine} UNION ALL SELECT max(at) FROM fetches WHERE hub = ?1 AND at <= ?2 AND title IS NOT NULL ${mine}
         UNION ALL SELECT max(at) FROM watchlist_taps WHERE hub = ?1 AND at <= ?2 ${mine} UNION ALL SELECT max(created) FROM devices WHERE hub = ?1 AND created <= ?2 ${mine})`)
-        .bind(...(whose ? [who.hub.id, from, whose.id] : [who.hub.id, from])).first<{older: number | null; oldest: number | null}>();
+        .bind(...(whose ? [who.hub.id, from, whoseOf(whose)] : [who.hub.id, from])).first<{older: number | null; oldest: number | null}>();
       const before = kept?.older ? {older: kept.older} : kept?.oldest ? {oldest: kept.oldest} : {};
       return reply({now: time, ...(to < time ? {to} : {}), ...before, sittings, downloads, ...(unreported.length ? {unreported} : {}), watchlist, signins, ...(to < time || scoped ? {} : {last: played, down})});
     }
@@ -2107,11 +2157,21 @@ async function routed(request: Request, env: Env, url: URL, ctx?: ExecutionConte
     if (first === 'push') {
       const whose = who.person ?? HUB_OWNER;
       if (second === 'key' && method === 'GET') return reply({key: await publicKey(env, url.origin)});
-      if (!second && method === 'PUT') {const device = await cleanDevice(body); if (typeof device === 'string') bad(400, device); else await keepPush(env, who.hub.id, whose, who.session, device); return reply({});}
+      // Turned on by a tap (the page says so with `on`; a new sign-in taking up a device it had on does not): one notification to this
+      // device at once, so they see what the hub's look like. Once: the same device sent again for this sign-in is not told again.
+      if (!second && method === 'PUT') {
+        const device = await cleanDevice(body);
+        if (typeof device === 'string') bad(400, device);
+        else if (await keepPush(env, who.hub.id, whose, who.session, device) && body.on === true) {
+          const told = pushTo(env, who.hub.id, whose, {...TURNED_ON, open: who.person ? '#/me' : '#/hub/status'}, who.session);
+          if (ctx) ctx.waitUntil(told); else await told;
+        }
+        return reply({});
+      }
       if (!second && method === 'DELETE') {await dropPush(env, who.session).run(); return reply({});}
       // A member's kinds turned off on this device (src/data.ts, MEMBER_KINDS), the whole list each time.
       if (second === 'off' && method === 'PUT' && who.person) {const off = list(body.off, MEMBER_KINDS.length, 20, 'Kinds').filter(id => MEMBER_KINDS.some(kind => kind.id === id)); if (!await turnedOff(env, who.session, [...new Set(off)])) bad(400, 'Turn notifications on for this device first.'); return reply({});}
-      if (second === 'test' && method === 'POST') {const [result = 'off'] = await pushTo(env, who.hub.id, whose, {title: 'A test', body: 'Notifications from your hub show up here.', open: who.person ? '#/me' : '#/hub/status', ttl: 300, urgency: 'high'}, who.session); return reply({result});}
+      if (second === 'test' && method === 'POST') {const [result = 'off'] = await pushTo(env, who.hub.id, whose, {...A_TEST, open: who.person ? '#/me' : '#/hub/status'}, who.session); return reply({result});}
       bad(404, 'Not found');
     }
     if (first === 'people' && second && third) {

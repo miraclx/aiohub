@@ -104,6 +104,12 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](conf
   that Home; whoever shared a list has no say.
 - **Ready-made rows.** Add row offers rows for film series, studios, seasons and more, and marks "Because you watched or saved"
   those holding something the person watched or saved.
+- **A see-now list.** On their own Accounts page, under Trakt, a person can pick one of their own Trakt lists as their see-now list,
+  or make one ("See now", private). Its titles come first in their Watchlist row, in the list's own order, then the rest of their
+  watchlist, each title once; shuffling the row shuffles all of it. It is not in their My lists row. Once they start one of its
+  titles (two minutes of a film, or of any episode of a show, or a tick), the hub takes it off the list on Trakt, with Trakt sync on,
+  and Continue Watching or Next Up carry it from there. Off until they pick one; only with Trakt connected. A free Trakt account
+  that is at its list limit is told so, and picks one it has. Reading it costs what that list as a row of its own would.
 - **Lists shared with the hub.** A person can share their own Trakt lists, and lists they liked there, from their Accounts page.
   Others add them from Add row ("Shared by Ada"), read with the sharer's Trakt and under the viewer's content limit. The manager
   can add them to a person's Home, a group's or the hub's, where they reach everyone who follows it. The sharer sees each of their
@@ -150,7 +156,7 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](conf
   each version of a title starts with the subtitle it calls for. Some apps keep a choice of their own (Players, Subtitles on or off).
   A track's name says what it holds before its flag does: "Full", "Dialogue" or "SDH" is every line, "Signs", "Songs", "Forced" or
   "Foreign parts" only the forced ones, so Always picks the full lines of an anime release that flags them forced. What was chosen for
-  each play shows in Activity's details ("Subtitles: English · Full (Always)", or "none in your language").
+  each play is kept with it, for finding a fault, and not shown.
 - **Skip credits on films.** When their AIOMetadata has no markers for a film, the hub asks IntroDB for its end credits. The
   server's own markers always win, and shows are left to it.
 - **Playback settings**, under Playback: Quality (Data saver, Balanced, Best), Largest file, Audio languages, Instant streams
@@ -168,8 +174,10 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](conf
   version played ("1080p · 12.4 GB"), quietly beside the device, where the app said. Also downloads
   ("download stopped at about 40%"), plays an app never reported ("watched about 37 min", from how long its file was read),
   watchlist adds, drops and clears made in the apps. It opens on the last week; scrolling to the end loads the week before,
-  back to the earliest note kept (it says since when). Its Show list picks everyone, a group or one person, kept in the
-  address. Notes go after half a year.
+  back to the earliest note kept (it says since when). Its Show control picks any groups and people at once (Everyone with
+  none picked): a search, then the groups, then the people, each with a tick box. A picked group is whoever is in it now; its
+  people show ticked and greyed while it is picked, so to see only some of a group, unpick it and pick them. The picks show as
+  chips ("Family ×", "Eniola ×", then + Add and Clear; "2 picked" on a phone) and stay in the address. Notes go after half a year.
 - **Watch together.** On their own page (You), someone picks people of their hub (whom they asked last time already picked) and
   presses Start. Each is asked on their devices ("Ada wants to watch together. Join?"), and a tap opens their page with Join and Not
   now; the starter hears "Ben joined." While it runs, a slim bar on every page of theirs says "Watching with Ben" with Leave (the starter:
@@ -293,9 +301,12 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](conf
   pressed; it goes at the reset (00:00 UTC) and reaches their apps within twenty seconds. It is said in place ("Added 800 for today:
   8,460 of 8,800 used") and the button is then Add 10% more; the Reached line leaves Needs a look once they are under their limit.
 - **The daily budget is a cap.** The most the hub uses in a day: once it is reached, nothing new plays for anyone until the reset,
-  with the same version and clip as past a limit; browsing still works. Needs a look says "The hub reached today's budget. Plays wait
-  until 1:00 AM.", with Add 10% today for the hub (a tenth of the budget, for today only, as often as pressed, said in place as a
+  with the same version and clip as past a limit; browsing still works. Needs a look says "The hub reached today's budget. Plays start
+  again in about 2 hours.", with Add 10% today for the hub (a tenth of the budget, for today only, as often as pressed, said in place as a
   person's is). No budget, no cap.
+- **When the day starts again** (00:00 UTC, for the budget, every daily limit and the site's allowance) is said as how long until
+  then, never a clock time, everywhere it is said: the site, the apps and notifications ("in under an hour", "in about an hour", "in
+  about 6 hours", to the nearest hour; learned:D-CO-2).
 - **People** says where each person is in plain words ("Hasn't joined yet", "Watched today · 6 h this week", "Past today's
   limit", "Left"), with a green dot while they are watching. Each person's own Activity opens with their week.
 - **Theme and accent.** Each person picks their own, under You.
@@ -307,13 +318,15 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](conf
   #/hub/health still opens it). Status is how it all stands, top to bottom: Needs a look (the hub, people and servers in one card, only
   when there is something), Today (with the daily budget), the Servers lists, Background work, Notifications and the Refresh address.
   General is the hub's own settings: its name, backups and Advanced.
-- **Quiet when fine, open when not.** Each part of Status says how it stands in one line while all is well, with the rest one tap away
-  (a button that says whether it is open), and opens by itself when something isn't. Nothing remembers a tap: each load starts from how
-  things stand. Today: the headline and only those near their limit (80%) or past it, then "Show everyone, apps and the budget"; open while the hub
-  is near its budget or past it. Background work: "All 20 jobs on time · last ran at 12:04" and "Show jobs"; open while a job needs a
-  look ("2 jobs need a look · last ran at 12:04"), each such job with an amber dot, or while it is falling behind. Notifications: "On ·
-  ntfy.sh · Sent 8 Dec at 12:04" and Change, while the last line went through. Refresh address: "On · host · Last called 12:01" and
-  Change, while the last call went through. Servers and Needs a look are already that short.
+- **Quiet when fine, folded with what needs a look.** Each part of Status says how it stands in one line while all is well, with the
+  rest one tap away (a button that says whether it is open). When something isn't, it stays folded and shows only that, with its own
+  actions. Nothing remembers a tap: each load starts from how things stand. Today: the headline and only those near their limit (80%)
+  or past it, then "Show everyone, apps and the budget"; open while the hub is near its budget or past it. Background work: "All 20
+  jobs on time · last ran at 12:04" and "Show jobs"; while a job needs a look ("2 jobs need a look · last ran at 12:04"), those jobs
+  alone under the line, each with an amber dot, and the warning when it is falling behind; Show jobs shows them all. Notifications:
+  "On · ntfy.sh · Sent 8 Dec at 12:04" and Change, while the last line went through; otherwise the line that didn't go through (with
+  Send a test for the address) and Change. Refresh address: "On · host · Last called 12:01" and Change, while the last call went
+  through; otherwise how it went, with Call it now and Change. Servers and Needs a look are already that short.
 - **Servers card**, under Hub, Status: "Your hub stands on two outside services, each with a list." A list for each side, Home and
   posters (AIOMetadata) and Streams (AIOStreams), the same shape, and the place is the role: the top one is live; the first server under
   it that is not failing is the next in line, the only one kept ready ("Next in line · Getting ready: 7 of 12", "Next in line · Ready");
@@ -336,7 +349,7 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](conf
   went and when: "On · host · Last called 6:06 PM"; "Called at 10:54 AM. The refresher says something needs a look on its own page."
   (amber: it took the call, with trouble of its own); "Tried at 10:54 AM and it didn't go through."; or, when the refresher answered
   404, "The refresher didn't recognise this address. Use its ping address (it ends in /ping/…).", with Change as the one action. Then
-  the page people can open, and Call it now, Change and Turn off (while the last call went through, only Change, which opens it). The hub calls it at once after each Home change, and Call it now
+  Call it now and Change (while the last call went through, only Change); Change opens it, with Turn off and the page people can open. The hub calls it at once after each Home change, and Call it now
   always calls and says how it went ("Called. The refresher will reload apps within a minute."): the refresher makes one run a minute
   however many calls come, so nothing needs spacing out.
 - **Another server, safely.** The hub tries a new AIOMetadata server first and refuses one that can't take setups. Each setup is
@@ -388,7 +401,10 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](conf
   use. The hub signs in there the first time it is needed and keeps that sign-in. The server in use is still counted as failing.
 - **Notifications.** A card of its own under Hub, Status, below the Servers lists, off until set up. On top, this device: **Turn on
   notifications** asks the browser, and from then on the hub's lines show up as the device's own notifications (Web Push,
-  learned:D-NT-1), with nothing to install. Once on: a switch to turn them off here, and Send a test, to this device alone; "Also on 2
+  learned:D-NT-1), with nothing to install. Turned on, the device gets one at once, so they see what the hub's look like ("Notifications
+  are on", "Your hub can reach you on this device."; members the same), once for each time it is turned on, not when a new sign-in
+  takes a device up again. Once on: a switch to turn them off here, and Send a test, to this device alone ("A test", "This is how your
+  hub’s notifications look."; titles short enough for one line on an iPhone, which adds "from" and the app's name below); "Also on 2
   other devices" when there are more, listed on the account page. On an iPhone or iPad in Safari the card says "To get notifications on
   this iPhone: tap Share, then Add to Home Screen, then open the hub from there.", as Apple allows them only there. Blocked by the
   browser, it says where to allow them again (on an iPhone: Settings, Notifications, the hub). A tap on one opens Hub, Status. A device
@@ -400,23 +416,23 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](conf
   back. Nothing is kept, and nothing but the code is sent, until then; wrong codes are limited like passwords. "Also sent to ntfy.sh",
   with Send a test, Change and Turn off, once it is on. Quiet when fine (learned:D-ST-1): on at a device or the address, and the last
   one sent went through everywhere, the card is one line ("On · 2 devices and ntfy.sh · Sent 8 Dec at 12:04") with Change, which opens
-  it; it opens by itself when a device's last one didn't go through ("The last notification didn’t reach one of your devices. On that
-  device, open the hub and turn notifications off and on again."), when the address's didn't or it has sent nothing yet, and when
-  nothing is set up.
+  it. When a device's last one didn't go through it shows that line instead ("The last notification didn’t reach one of your devices.
+  On that device, open the hub and turn notifications off and on again."), and when the address's didn't or it has sent nothing yet,
+  the address's line with Send a test; Change beside, the rest behind it. Nothing set up, it shows how to set it up.
   **Members** turn them on under You (offered once after joining too: "Turn on notifications on this device?", with Not now), and get
   their own (learned:D-NT-2), each with a switch on each device: "You’ve used 80% of today’s limit." (from 80%), "You’ve reached today’s
   limit. Plays start again in about 6 hours." (how long, never a clock time), "Trakt needs you to sign in again.", and "Strand stopped
   reporting plays. Check it’s up to date.". Each at most once a day; never while paused or after leaving. Their manager sees on their
   Settings only on how many devices they have them on ("On 2 devices", or "Off"). For the manager, one line when the hub acted by itself or needs the manager, the same one at most once in six hours:
   servers named and people counted. And one line for each new line under Needs a look, naming the person ("Ada: Reached today's
-  limit."), or the hub's own ("The hub reached today's budget. Plays wait until midnight UTC."), sent once: not again while it stays, nor within a day of going.
+  limit."), or the hub's own ("The hub reached today's budget. Plays start again in about 2 hours."), sent once: not again while it stays, nor within a day of going.
   Besides the lines above: a person's app that stopped reporting plays ("Banks: Strand on Mac hasn't reported plays since 17 Nov.
   Ask them to check Strand is up to date.": plays it did not report on 3 days or more of the last week, and no report from it in that
   week; until it reports again); old setups on a server still there after 30 days ("Old setups on Viren couldn't be removed yet. The
   hub keeps trying weekly; your keys may still be there."); "No backup downloaded in 30 days."; and a busy day, past 60% of the
   site's allowance, once a day (the bar on People says it on the page, so it is not a Needs a look line); and the hub's database past 70%
   of the rows it may read today on the Free plan ("The hub's database has used 72% of what it may read today. If it runs out, apps and
-  this site stop until midnight UTC."), on top of Needs a look and told once a day. The hub looks every quarter hour at most, and only while
+  this site stop until the day starts again, in about 2 hours."), on top of Needs a look and told once a day. The hub looks every quarter hour at most, and only while
   notifications are on (a device, or an address); its first look notes what is there already. Background work has a line, Telling you what needs a look. Never what anyone
   watches. An address kept before codes were asked for keeps working.
 - **AIOStreams can't hold up Home.** A sync sends Home changes to AIOMetadata whether or not AIOStreams answers.
@@ -447,8 +463,9 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](conf
 - **Background work**, under Hub, Status: how it all stands in one line ("All 20 jobs on time · last ran at 12:04"), and behind Show
   jobs every job the hub runs by itself in three groups, each with when it last ran, when it runs next and how far it is ("4 of 11
   Homes"). It names a ready-made list gone or nearly empty. A job needs a look when its last call to the refresh address didn't go
-  through, when Trakt holds the hub (asked to wait, or more than three hours of waits today), or when a ready-made list is gone or
-  nearly empty: the line counts them ("1 job needs a look") and the jobs show by themselves.
+  through, when Trakt's waits today come to more than three hours, or when a ready-made list is gone or nearly empty: the line counts
+  them ("1 job needs a look") and shows those jobs under it, the rest still behind Show jobs. A shorter wait Trakt asks for, which comes several times on a usual day,
+  is said on the Trakt group's line ("Trakt asked us to wait until 2:40 PM.") and leaves the jobs folded.
   Above the jobs, what yesterday meant ("Background work kept up yesterday, with room to spare.", "only just kept up", or "fell behind
   yesterday: syncs and rows came later.", the runs that had work on hover); in its place, when it is falling behind: "The background work is falling behind: it had work in 8 of every 10 runs for 3 days.
   Running it every minute (RUN_EVERY_MINUTE) lets it keep up." (once it runs every minute and is still over, a second copy of the site
@@ -457,9 +474,10 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](conf
 - **Activity**, for the whole hub or a group: who is watching what right now, and what was watched before. A name or picture
   opens that person's own Activity. Each device is said in short ("Strand · MacBook Pro", without
   its owner's name, at most 18 characters; the full name on hover). Where it was and which version played ("Lagos · 1080p ·
-  12.4 GB") sit behind one quiet ⋯ at the end of the line, unfolding it in place when pressed or hovered.
+  12.4 GB") sit behind one quiet ⋯ at the end of the line, which stays one line: hovered, they show in a small card over the page,
+  moving nothing; pressed (or tapped), they unfold on their own line under it, and pressed again they fold.
 - **Today**, under Hub, Status: "What the hub has used today, and the most it may use." On top, "About 4,200 of 30,000 used today"
-  (without a budget, "About 4,200 today") with its bar and "Starts again at 1:00 AM."; then by person, each against their own limit (Add 10% today
+  (without a budget, "About 4,200 today") with its bar and "Starts again in about 2 hours."; then by person, each against their own limit (Add 10% today
   beside anyone near it or past it), then by app; at the foot, the daily budget and the daily limit each person starts with. Until
   "Show everyone, apps and the budget" is pressed, only those near their limit or past it are listed, and nothing else; near its budget or past it, all of it shows.
   A busy day is said on People once it passes about 60% of `DAILY_REQUESTS`, or of the free plan's 100,000 while it is unset.

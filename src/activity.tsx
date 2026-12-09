@@ -1,4 +1,4 @@
-import {Fragment, useEffect, useRef, useState} from 'react';
+import {Fragment, useEffect, useId, useRef, useState} from 'react';
 import type {ReactNode} from 'react';
 import {FINISHED_AT, NEAR_END, heardNow, span} from './data';
 import type {Hub, Play} from './data';
@@ -17,7 +17,7 @@ export interface Noted {art?: string; person: string; item: string; started: num
   /* The version played in this sitting, in brief: its resolution and size ("1080p · 12.4 GB"; worker/front.ts, versionOf). */
   version?: string;
   /* The subtitle it started with as the hub chose it by their Subtitles, said: the track, or none, and why ("English · Full (Always)";
-     worker/front.ts, subtitlePick). */
+     worker/front.ts, subtitlePick). Kept, not shown (the owner, 9 Dec: it is for finding a fault; learned:L-PL-04). */
   subtitles?: string;
   /* Watched together (worker/api.ts, sittingsOf; learned:D-WT-1): the shared play it was, everyone it counted for (the starter first), and
      whether it was counted for this person rather than played by them. */
@@ -76,7 +76,7 @@ function told(row: Noted, now: number, code: string, all: Noted[], old = false):
     : ticked(row) && Math.max(0, ...partsOf(row).map(([, b]) => b)) < row.duration * FINISHED_AT ? ' · marked as watched' : share >= FINISHED_AT * 100 ? ' · finished' : share ? ` · stopped at ${share}%` : '';
   const when = ran(row, days, heard, quiet, now);
   const parts = joined(partsOf(row)), seen = whole && row.parts ? parts.map(([a, b]) => [a / whole * 100, (b - a) / whole * 100] as [number, number]) : undefined;
-  return {art: row.art ? picture(code, row.art) : undefined, id: `${row.person}/${row.item}/${row.started}`, stamp: row.updated, personId: row.person, title: row.title, detail: row.detail + end, parts: seen, mark: whole ? Math.min(100, row.position / whole * 100) : undefined, ranges: parts.map(([a, b], n) => `${parts.length > 1 && row.started >= ORDERED ? `${nth(n + 1)} · ` : ''}${clock(a)}–${clock(b)}`), line: lineOf(row, parts), longer: row.over ? `Runs longer than listed (${span(row.duration, 'min')})` : undefined, clock: row.over ? clock(row.position) : undefined, progress: heard || (share && (row.over ? !finishedLong(row) : share < 90)) ? share : undefined, on: row.device || 'A player app', version: row.version || undefined, subtitles: row.subtitles || undefined, where: row.place ? [row.place, brief(row.net)].filter(Boolean).join(' · ') : undefined,
+  return {art: row.art ? picture(code, row.art) : undefined, id: `${row.person}/${row.item}/${row.started}`, stamp: row.updated, personId: row.person, title: row.title, detail: row.detail + end, parts: seen, mark: whole ? Math.min(100, row.position / whole * 100) : undefined, ranges: parts.map(([a, b], n) => `${parts.length > 1 && row.started >= ORDERED ? `${nth(n + 1)} · ` : ''}${clock(a)}–${clock(b)}`), line: lineOf(row, parts), longer: row.over ? `Runs longer than listed (${span(row.duration, 'min')})` : undefined, clock: row.over ? clock(row.position) : undefined, progress: heard || (share && (row.over ? !finishedLong(row) : share < 90)) ? share : undefined, on: row.device || 'A player app', version: row.version || undefined, where: row.place ? [row.place, brief(row.net)].filter(Boolean).join(' · ') : undefined,
     live: heard, quiet: quiet && days === 0, when: when.text, dated: when.dated, day: days === 0 ? 'Today' : days === 1 ? 'Yesterday' : 'Earlier this week',
     ...(row.together && row.with && row.with.length > 1 ? {together: row.together, with: row.with, item: row.item, started: row.started, ...(row.counted ? {counted: true} : {})} : {})};
 }
@@ -208,17 +208,21 @@ function DeviceName({on, short}: {on: string; short: string}) {
   return <span className="device-name" tabIndex={0} data-full={on}><span aria-hidden="true">{short}</span><span className="unseen">{on}</span></span>;
 }
 /* The device line: the device in short (shortDevice), then one quiet ⋯ when more is known: where it was when it last reported (place ·
-   network), then the version it played or fetched ("1080p · 12.4 GB"), then the subtitle it started with ("Subtitles: English · Full
-   (Always)"). Pressed (a phone), the line hovered (a pointer) or its ⋯ reached from the keyboard, the line unfolds in place: "Nuvio · Web
-   · Lagos · 1080p · 2.1 GB". None known, no ⋯. `after`: anything said after it either way ("watching on 2 devices"). */
+   network), then the version it played or fetched ("1080p · 12.4 GB"). The line itself is always one line (cut with an ellipsis), the ⋯ at its end. Hovered (a pointer) or its ⋯ reached from
+   the keyboard, the details show in a small card under it, over the page, so nothing moves; the ⋯ pressed (or tapped), they unfold on
+   their own line under it, and pressed again they fold (learned:D-AC-3). None known, no ⋯. `after`: anything said after the device
+   either way ("watching on 2 devices"). */
 /* Watched together (learned:D-WT-1): `beside`, said right after the device on one person's own line ("with Miraculous"); `company`, first
-   in what unfolds on everyone's ("With Eniola · Banks"); `notMe`, last in it, on a play counted for whoever is looking. */
-function DeviceLine({on, owner, where, version, subtitles, after, beside, company, notMe}: {on: string; owner?: string; where?: string; version?: string; subtitles?: string; after?: string; beside?: string; company?: ReactNode; notMe?: () => void}) {
-  const [open, setOpen] = useState(false), short = shortDevice(on, owner), more = [where, version, subtitles && `Subtitles: ${subtitles}`].filter(Boolean).join(' · ');
-  const device = <DeviceName on={on} short={short}/>, with_ = beside ? ` · with ${beside}` : '';
-  if (!more && !company && !notMe) return <small className="on-device">{device}{with_}{after}</small>;
-  return <small className={`on-device folds${open ? ' open' : ''}`}>{device}{with_}<span className="device-more" aria-hidden={!open}>{company && <> · {company}</>}{more && ` · ${more}`}{notMe && <> · <button type="button" className="not-me" tabIndex={open ? 0 : -1} onClick={notMe}>Not me</button></>}</span>{after}
-    <button type="button" className="details" aria-label="Show details" aria-expanded={open} onClick={() => setOpen(!open)}>⋯</button></small>;
+   in the details on everyone's ("With Eniola · Banks"); `notMe`, last in the details unfolded (never in the card: it is not pressed there),
+   on a play counted for whoever is looking. */
+function DeviceLine({on, owner, where, version, after, beside, company, notMe}: {on: string; owner?: string; where?: string; version?: string; after?: string; beside?: string; company?: ReactNode; notMe?: () => void}) {
+  const [open, setOpen] = useState(false), id = useId(), short = shortDevice(on, owner), more = [where, version].filter(Boolean).join(' · ');
+  const text = <span className="device-text"><DeviceName on={on} short={short}/>{beside ? ` · with ${beside}` : ''}{after}</span>;
+  if (!more && !company && !notMe) return <small className="on-device"><span className="device-line">{text}</span></small>;
+  const said = <>{company}{company && more ? ' · ' : ''}{more}</>;
+  return <small className={`on-device folds${open ? ' open' : ''}`}><span className="device-line">{text}
+    <button type="button" className="details" aria-label="Show details" aria-expanded={open} aria-controls={id} onClick={() => setOpen(!open)}>⋯</button></span>
+    {(company || more) && <span className="device-peek" aria-hidden="true">{said}</span>}<span className="device-more" id={id}>{said}{notMe && <>{company || more ? ' · ' : ''}<button type="button" className="not-me" onClick={notMe}>Not me</button></>}</span></small>;
 }
 /* Names in a list: "Ada", "Ada and Ben", "Ada, Ben and Cy". */
 const listed = (names: string[]) => names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : names[0] ?? '';
@@ -281,29 +285,107 @@ interface Found {now: number; to?: number; older?: number; oldest?: number; sitt
 const linesOf = (found: Found, code: string, old = false) => [...found.sittings.map(row => told(row, found.now, code, found.sittings, old)), ...(found.downloads ?? []).map(row => downloaded(row, found.now, code, old)), ...(found.unreported ?? []).map(row => unreported(row, found.now, code, old)), ...(found.watchlist ?? []).map(row => tappedLine(row, found.now, code, old)), ...(found.signins ?? []).map(row => signedIn(row, found.now, old))].filter((play): play is Play => !!play).sort((a, b) => (b.stamp ?? 0) - (a.stamp ?? 0));
 /* A date in brief: "23 Nov". */
 const dated = (seconds: number) => new Date(seconds * 1000).toLocaleDateString(undefined, {day: 'numeric', month: 'short'});
+/* Whose the hub's Activity shows (learned:D-AC-2, owner 9 Dec): one pick of groups and people, everyone in any of them once; nothing
+   picked, Everyone. A picked group is whoever is in it now, so someone added to it later shows without picking again. */
+type Pick = {kind: 'person' | 'group'; id: string};
+const showOf = (picked: Pick[]) => picked.map(item => `${item.kind}:${encodeURIComponent(item.id)}`).join(',');
+/* The address keeps it: #/activity?show=group:<id>,person:<id>; the older #/activity/person/<id> and #/activity/group/<id> still read. */
+export function pickedOf(hash: string): Pick[] {
+  const [path, query = ''] = hash.replace(/^#\/?/, '').split('?'), parts = path.split('/').filter(Boolean);
+  if (parts[0] !== 'activity') return [];
+  if ((parts[1] === 'person' || parts[1] === 'group') && parts[2]) return [{kind: parts[1], id: decodeURIComponent(parts[2])}];
+  return (new URLSearchParams(query).get('show') ?? '').split(',').flatMap(one => {
+    const at = one.indexOf(':'), kind = one.slice(0, at), id = one.slice(at + 1);
+    return (kind === 'person' || kind === 'group') && id ? [{kind, id} as Pick] : [];
+  });
+}
+const addressOf = (picked: Pick[]) => `#/activity${picked.length ? `?show=${showOf(picked)}` : ''}`;
+/* A pick as the hub has it now: none it does not have, each once, and someone in a picked group folded into it (their own chip goes). */
+function tidy(picked: Pick[], hub: Hub): Pick[] {
+  const groups = new Set(picked.filter(item => item.kind === 'group' && hub.groups.some(group => group.id === item.id)).map(item => item.id)), seen = new Set<string>();
+  return picked.filter(item => {
+    const key = `${item.kind}:${item.id}`; if (seen.has(key)) return false; seen.add(key);
+    if (item.kind === 'group') return groups.has(item.id);
+    const person = hub.people.find(one => one.id === item.id); return !!person && !groups.has(person.groupId);
+  });
+}
+/* "Ada", "Ada and Ben", "Ada, Ben and Cy". */
+const andOf = (names: string[]) => names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : names[0] ?? '';
+/* The Show control. Closed: Everyone, or a chip for each pick (pressed, it goes), then + Add and Clear; on a phone it says how many are
+   picked and the chips wrap under it. Open: a search, then the groups (how many are in each) and the people, each with a tick box. While
+   a group is picked, its people show ticked and greyed, "in" it, and cannot be ticked on their own: to see only some of a group, unpick
+   it and pick them. With one group there is nothing to pick it for (it is Everyone): only people are listed. */
+function ShowPick({hub, picked, onChange}: {hub: Hub; picked: Pick[]; onChange: (picked: Pick[]) => void}) {
+  const [open, setOpen] = useState(false), [find, setFind] = useState(''), box = useRef<HTMLDivElement>(null), opener = useRef<HTMLButtonElement | null>(null);
+  useEffect(() => {
+    if (!open) return;
+    const away = (event: PointerEvent) => {if (!box.current?.contains(event.target as Node)) setOpen(false);};
+    const key = (event: KeyboardEvent) => {if (event.key === 'Escape') {setOpen(false); opener.current?.focus();}};
+    addEventListener('pointerdown', away); addEventListener('keydown', key);
+    return () => {removeEventListener('pointerdown', away); removeEventListener('keydown', key);};
+  }, [open]);
+  const nameOf = (item: Pick) => (item.kind === 'group' ? hub.groups : hub.people).find(one => one.id === item.id)?.name ?? '';
+  const isPicked = (kind: Pick['kind'], id: string) => picked.some(item => item.kind === kind && item.id === id);
+  const toggle = (item: Pick) => onChange(isPicked(item.kind, item.id) ? picked.filter(other => other.kind !== item.kind || other.id !== item.id) : tidy([...picked, item], hub));
+  const opens = (event: {currentTarget: HTMLButtonElement}) => {opener.current = event.currentTarget; if (open) setOpen(false); else {setFind(''); setOpen(true);}};
+  const match = (name: string) => name.toLowerCase().includes(find.trim().toLowerCase());
+  const groups = hub.groups.length > 1 ? hub.groups.filter(group => match(group.name)) : [], people = hub.people.filter(person => match(person.name));
+  const count = (id: string) => {const n = hub.people.filter(person => person.groupId === id).length; return n === 0 ? 'Nobody yet' : n === 1 ? '1 person' : `${n} people`;};
+  return <div className={`show-pick${picked.length ? ' some' : ''}`} ref={box}>
+    <button type="button" className="show-open" aria-expanded={open} aria-label={`Show: ${picked.length ? andOf(picked.map(nameOf)) : 'Everyone'}`} onClick={opens}>{picked.length ? `${picked.length} picked` : 'Everyone'}</button>
+    {!!picked.length && <div className="show-chips">
+      {picked.map(item => <button key={`${item.kind}:${item.id}`} type="button" className="show-chip" aria-label={`Remove ${nameOf(item)}`} onClick={() => onChange(picked.filter(other => other !== item))}>{nameOf(item)}<span aria-hidden="true">×</span></button>)}
+      <button type="button" className="show-add" aria-expanded={open} onClick={opens}>+ Add</button>
+      <button type="button" className="show-clear" onClick={() => onChange([])}>Clear</button>
+    </div>}
+    {open && <div className="show-panel" role="dialog" aria-label="Show">
+      <input type="search" autoFocus placeholder="Search people and groups…" aria-label="Search people and groups" value={find} onChange={event => setFind(event.target.value)}/>
+      {!!groups.length && <><h3>Groups</h3><ul>{groups.map(group => <li key={group.id}><label>
+        <input type="checkbox" aria-label={`${group.name}, ${count(group.id)}`} checked={isPicked('group', group.id)} onChange={() => toggle({kind: 'group', id: group.id})}/><span className="show-name">{group.name}</span><small>{count(group.id)}</small></label></li>)}</ul></>}
+      {!!people.length && <><h3>People</h3><ul>{people.map(person => {
+        const within = isPicked('group', person.groupId) ? hub.groups.find(group => group.id === person.groupId)?.name : undefined;
+        return <li key={person.id}><label className={within ? 'within' : undefined}>
+          <input type="checkbox" aria-label={within ? `${person.name}, in ${within}` : person.name} checked={!!within || isPicked('person', person.id)} disabled={!!within} onChange={() => toggle({kind: 'person', id: person.id})}/><Avatar name={person.name} size={24}/><span className="show-name">{person.name}</span>{within && <small>in {within}</small>}</label></li>;
+      })}</ul></>}
+      {!groups.length && !people.length && <p className="muted small">Nothing matches “{find.trim()}”.</p>}
+    </div>}
+  </div>;
+}
 export function Activity({hub, personId: tabPerson, groupId: tabGroup, pick, toast, live}: {hub: Hub; personId?: string; groupId?: string; pick?: boolean; toast: Toast; live: Live}) {
   const [title, setTitle] = useState<string | null>(null), [real, setReal] = useState<Play[]>([]), [turn, setTurn] = useState(0), [noted, setNoted] = useState<{now: number; sittings: Noted[]}>({now: 0, sittings: []});
-  // Whose lines (learned:D-AC-2): a person's or a group's own tab, else on the hub's Activity what the address names
-  // (#/activity/person/<id>, #/activity/group/<id>), so Back and a reload keep it. The Worker reads that scope alone (worker/api.ts).
-  const [parts] = useRoute(), routed = pick && parts[0] === 'activity' && (parts[1] === 'person' || parts[1] === 'group') && parts[2] ? {kind: parts[1], id: parts[2]} : null;
-  const personId = tabPerson ?? (routed?.kind === 'person' ? routed.id : undefined), groupId = tabGroup ?? (routed?.kind === 'group' ? routed.id : undefined);
-  const asked = (before?: number) => `/api/activity${[before ? `before=${before}` : '', personId ? `person=${encodeURIComponent(personId)}` : groupId ? `group=${encodeURIComponent(groupId)}` : ''].filter(Boolean).reduce((all, part, n) => `${all}${n ? '&' : '?'}${part}`, '')}`;
-  // One the hub does not have (removed, or mistyped): Everyone.
-  useEffect(() => {if (routed && !(routed.kind === 'person' ? hub.people : hub.groups).some(item => item.id === routed.id)) location.replace('#/activity');}, [routed?.kind, routed?.id]);
+  // Whose lines (learned:D-AC-2): a person's or a group's own tab, else on the hub's Activity what is picked (ShowPick). The address
+  // keeps the pick (addressOf), replaced as it changes, so Back from elsewhere and a reload keep it without a history entry per tick;
+  // a new address (the Activity link, Back) is read again. The Worker reads that scope alone, in one request (worker/api.ts).
+  const [parts] = useRoute(), [chosen, setChosen] = useState<Pick[]>(() => pick ? pickedOf(location.hash) : []);
+  useEffect(() => {if (pick) setChosen(pickedOf(location.hash));}, [parts]);
+  // As the hub has it now (one it does not have, removed or mistyped, goes), and the address said that way (an older one too).
+  const picked = pick ? tidy(chosen, hub) : [], address = addressOf(picked);
+  useEffect(() => {if (pick && /^#\/?activity(?:[/?]|$)/.test(location.hash) && location.hash !== address) history.replaceState(history.state, '', address);}, [address, parts]);
+  const choose = (next: Pick[]) => setChosen(tidy(next, hub));
+  const pickedPeople = picked.filter(item => item.kind === 'person').map(item => item.id), pickedGroups = tabGroup ? [tabGroup] : picked.filter(item => item.kind === 'group').map(item => item.id);
+  // One person picked alone reads as their own Activity (their week first, no names on the lines).
+  const personId = tabPerson ?? (picked.length === 1 && pickedPeople.length ? pickedPeople[0] : undefined), groupId = tabGroup;
+  // Whose lines show: everyone in any group picked (as each is now) and everyone picked, once; null, everyone.
+  const shownIds = tabPerson ? new Set([tabPerson]) : pickedGroups.length || pickedPeople.length ? new Set(hub.people.filter(item => pickedPeople.includes(item.id) || pickedGroups.includes(item.groupId)).map(item => item.id)) : null;
+  const scopeOf = tabPerson ? `person=${encodeURIComponent(tabPerson)}` : groupId ? `group=${encodeURIComponent(groupId)}` : picked.length ? `show=${showOf(picked)}` : '';
+  const asked = (before?: number) => `/api/activity${[before ? `before=${before}` : '', scopeOf].filter(Boolean).reduce((all, part, n) => `${all}${n ? '&' : '?'}${part}`, '')}`;
   // Earlier weeks, each as it was loaded (`to`: its last moment), and where the next one ends or when the earliest kept is from.
   const [earlier, setEarlier] = useState<{to: number; plays: Play[]}[]>([]), [next, setNext] = useState<{older?: number; oldest?: number}>({}), [loading, setLoading] = useState(false);
-  const busy = useRef(false), sentinel = useRef<HTMLDivElement>(null);
+  const busy = useRef(false), sentinel = useRef<HTMLDivElement>(null), scopeNow = useRef(scopeOf);
+  scopeNow.current = scopeOf;
   useEffect(() => {
     let on = true;
     void live.call<Found>('GET', asked()).then(found => {if (on) {setNoted(found); setReal(linesOf(found, hub.code)); setEarlier([]); setNext({older: found.older, oldest: found.oldest}); if (turn) toast('Up to date');}}, (error: Error) => toast(error.message, true));
     return () => {on = false;};
-  }, [live, turn, personId, groupId]);
+  }, [live, turn, scopeOf]);
   // The week before what is shown, once the reader reaches the end (the observer, below) or presses Show earlier: a week at a time,
   // the week default a page's size, not how long anything is kept (learned:D-AC-1).
   const loadEarlier = () => {
     if (!next.older || busy.current) return;
     busy.current = true; setLoading(true);
-    void live.call<Found>('GET', asked(next.older)).then(found => {setEarlier(weeks => [...weeks, {to: found.to ?? next.older!, plays: linesOf(found, hub.code, true)}]); setNext({older: found.older, oldest: found.oldest});}, (error: Error) => toast(error.message, true))
+    // A week asked for before the pick changed is not the new pick's.
+    const was = scopeOf;
+    void live.call<Found>('GET', asked(next.older)).then(found => {if (scopeNow.current !== was) return; setEarlier(weeks => [...weeks, {to: found.to ?? next.older!, plays: linesOf(found, hub.code, true)}]); setNext({older: found.older, oldest: found.oldest});}, (error: Error) => toast(error.message, true))
       .finally(() => {busy.current = false; setLoading(false);});
   };
   useEffect(() => {
@@ -313,7 +395,6 @@ export function Activity({hub, personId: tabPerson, groupId: tabGroup, pick, toa
     watch.observe(at);
     return () => watch.disconnect();
   }, [next.older, loading]);
-  const scope = groupId;
   const person = (id: string) => hub.people.find(item => item.id === id);
   // Someone looking at their own page: Not me on a play counted for them (learned:D-WT-1). The names of the others they watched with come
   // from their page's list (Hub.together), the only other people a member's page knows.
@@ -323,9 +404,9 @@ export function Activity({hub, personId: tabPerson, groupId: tabGroup, pick, toa
     if (!play.people) return keep(play.personId) ? [play] : [];
     const people = play.people.filter(keep); return people.length ? [{...play, people, personId: people[0]}] : [];
   };
-  const ours = (list: Play[]) => list.flatMap(play => only(play, id => !!person(id))), shownOf = (list: Play[]) => list.flatMap(play => only(play, id => (!personId || id === personId) && (!scope || person(id)!.groupId === scope)));
+  const ours = (list: Play[]) => list.flatMap(play => only(play, id => !!person(id))), shownOf = (list: Play[]) => list.flatMap(play => only(play, id => !shownIds || shownIds.has(id)));
   // (The lines of one play watched together are one on everyone's and a group's feed: sharedOnce.)
-  const once = (list: Play[]) => personId ? list : sharedOnce(list);
+  const once = (list: Play[]) => personId || shownIds?.size === 1 ? list : sharedOnce(list);
   const plays = once(shownOf(ours(real))), before = earlier.map(week => ({to: week.to, plays: once(shownOf(ours(week.plays)))}));
   const all = ours([...real, ...earlier.flatMap(week => week.plays)]);
   const name = (id: string) => person(id)?.name ?? hub.together?.people.find(item => item.id === id)?.name ?? '';
@@ -335,9 +416,9 @@ export function Activity({hub, personId: tabPerson, groupId: tabGroup, pick, toa
   // How many devices one profile is playing on right now. Shown plainly; the manager decides what it means.
   const atOnce = (id: string) => new Set(now.filter(play => play.personId === id).map(play => play.on)).size;
   /* Whose line it is: their name leads the line, in the text colour, and their initial sits on the poster's corner in their own
-     colour (sign-ins aside: their picture slot is the person already). Filtered to one person (their own view, or a group of
-     one), both are left out: every line is theirs. */
-  const alone = !!personId || (!!scope && hub.people.filter(item => item.groupId === scope).length === 1);
+     colour (sign-ins aside: their picture slot is the person already). Filtered to one person (their own view, or a pick that comes
+     to one), both are left out: every line is theirs. */
+  const alone = !!personId || shownIds?.size === 1;
   // A play watched together, on everyone's or a group's feed (learned:D-WT-1): whose it was says the starter and how many more ("Miraculous
   // +2"), every name in its tooltip; its picture's corner, the first two's initials, then how many more.
   const shared = (play: typeof plays[number]) => !alone && !!play.with && play.with.length > 1;
@@ -350,24 +431,19 @@ export function Activity({hub, personId: tabPerson, groupId: tabGroup, pick, toa
   const company = (play: typeof plays[number]) => shared(play) ? <>With {play.with!.slice(1).map((id, at) => <Fragment key={id}>{at ? ' · ' : ''}<Whose id={id} name={name(id)}/></Fragment>)}</> : undefined;
   const beside = (play: typeof plays[number]) => alone && play.with && play.with.length > 1 ? listed(play.with.filter(id => id !== play.personId).map(name).filter(Boolean)) || undefined : undefined;
   const mineToUndo = (play: typeof plays[number]) => me && play.counted && play.personId === me ? () => setNotMe(play) : undefined;
-  const lineOn = (play: typeof plays[number], after?: string) => <DeviceLine on={play.on} owner={name(play.personId)} where={play.where} version={play.version} subtitles={play.subtitles} after={after} beside={beside(play)} company={company(play)} notMe={mineToUndo(play)}/>;
+  const lineOn = (play: typeof plays[number], after?: string) => <DeviceLine on={play.on} owner={name(play.personId)} where={play.where} version={play.version} after={after} beside={beside(play)} company={company(play)} notMe={mineToUndo(play)}/>;
   // A sign-in's picture is the person (several people's: nobody's in particular).
   const face = (play: typeof plays[number]) => {const several = !!play.people && play.people.length > 1, tile = <Avatar name={several ? '' : name(play.personId)} size={30} tile/>; return alone || several ? tile : <Face id={play.personId}>{tile}</Face>;};
   const head = <div className="activity-bar">
-    {/* Up to three groups fit as buttons; more go in a list, so Refresh always stays in view. */}
-    {/* Everyone, each group's people under it with "All of" the group first (one group: its people alone), in People's order. */}
-    {pick && hub.people.length > 1 ? <select aria-label="Show" value={personId ? `person/${personId}` : groupId ? `group/${groupId}` : ''} onChange={event => {location.hash = event.target.value ? `#/activity/${event.target.value}` : '#/activity';}}>
-      <option value="">Everyone</option>
-      {hub.groups.length > 1 ? hub.groups.map(group => <optgroup key={group.id} label={group.name}><option value={`group/${group.id}`}>All of {group.name}</option>{hub.people.filter(item => item.groupId === group.id).map(item => <option key={item.id} value={`person/${item.id}`}>{item.name}</option>)}</optgroup>)
-        : hub.people.map(item => <option key={item.id} value={`person/${item.id}`}>{item.name}</option>)}
-    </select> : <span/>}
+    {pick && hub.people.length > 1 ? <ShowPick hub={hub} picked={picked} onChange={choose}/> : <span/>}
     <button type="button" className="ghost small" onClick={() => setTurn(turn + 1)}>Refresh</button>
   </div>;
   // One line of the feed, this week's or an earlier one's.
   const entry = (play: Play) => <li key={play.id}>
     {/* The title's picture everywhere, with whose it is on its corner (badge, above). */}<span className="thumb">{play.signin ? face(play) : play.art ? <Picture url={play.art}/> : <Posters seed={play.title}/>}{badge(play)}</span>
     <div>{play.signin ? <strong className="title">{play.title}</strong> : <button type="button" className="title" onClick={() => setTitle(play.title)}>{play.title}</button>}<small>{text(play)}</small>{play.line && <small>{play.line}</small>}{play.longer && <small>{play.longer}</small>}{lineOn(play)}</div><time>{play.when}</time>{play.parts && <Bar play={play}/>}</li>;
-  const nobody = !!groupId && !hub.people.some(item => item.groupId === groupId), group = hub.groups.find(item => item.id === groupId)?.name ?? '';
+  // Only groups picked, with nobody in any of them.
+  const nobody = !!shownIds && !shownIds.size, group = andOf(pickedGroups.map(id => hub.groups.find(item => item.id === id)?.name ?? ''));
   if (!plays.length && !before.some(week => week.plays.length) && !next.older) return <section>{head}<p className="empty">{nobody ? `Nobody is in ${group} yet.` : `Nothing watched yet. It shows up here once ${personId && name(personId) ? name(personId) : 'someone'} presses play.`}</p></section>;
   return <section>
     {head}
@@ -391,7 +467,7 @@ export function Activity({hub, personId: tabPerson, groupId: tabGroup, pick, toa
     {title && <Sheet title={title} onClose={() => setTitle(null)}>
       <p className="muted sheet-lead">Who watched it</p>
       <ul className="feed plays who">{all.filter(play => play.title === title).map(play => <li key={play.id}><span className="thumb">{personId ? <Avatar name={name(play.personId)} size={30} tile/> : <Face id={play.personId}><Avatar name={name(play.personId)} size={30} tile/></Face>}</span>
-        <div><strong className="title">{personId ? name(play.personId) : <Whose id={play.personId} name={name(play.personId)}/>}</strong><small>{play.live ? `${play.detail} · watching now, ${play.clock ? `at ${play.clock}` : `${play.progress}% in`}` : play.detail}</small>{play.line && <small>{play.line}</small>}{play.longer && <small>{play.longer}</small>}<DeviceLine on={play.on} owner={name(play.personId)} where={play.where} version={play.version} subtitles={play.subtitles}/></div>
+        <div><strong className="title">{personId ? name(play.personId) : <Whose id={play.personId} name={name(play.personId)}/>}</strong><small>{play.live ? `${play.detail} · watching now, ${play.clock ? `at ${play.clock}` : `${play.progress}% in`}` : play.detail}</small>{play.line && <small>{play.line}</small>}{play.longer && <small>{play.longer}</small>}<DeviceLine on={play.on} owner={name(play.personId)} where={play.where} version={play.version}/></div>
         <time>{play.live || play.quiet || play.dated || play.day === 'Earlier this week' ? play.when : `${play.day}, ${play.when}`}</time>{(play.live || play.parts) && <Bar play={play}/>}</li>)}</ul>
     </Sheet>}
   </section>;

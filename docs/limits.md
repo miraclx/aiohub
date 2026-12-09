@@ -191,6 +191,23 @@ not measured on a hub:
 - **Under a content limit,** every title of a shuffled long list waits to be rated, not only its first pages: more TMDB lookups the
   first day (the rating step's own pace, a few a run), then none.
 
+### What the see-now list costs
+
+A person's see-now list leads their Watchlist row (learned:D-RW-3, worker/seenow.ts). Worked out from the code and checked by the tests
+(tests/aiom.test.mjs, the see-now list), not measured on a hub:
+
+- **Outside calls: what the list as a row of its own costs.** It is read through the same kept pages as that list on their Home
+  (`list_mine_<id>`): a hundred titles a page, read again behind once fifteen minutes old, and only while their Watchlist is opened;
+  a further page only once the row reaches it. A short list opened through an evening is one call to Trakt each quarter of an hour at
+  most; none while nobody opens the row. Without a list chosen, nothing.
+- **Database rows read: one more per Watchlist page with Trakt connected** (their choice, by key), and with a list chosen its kept
+  pages by key (two for a short list: its page and the empty page after it; ten at most).
+- **A start that leaves it: one write to Trakt,** through the outbox (together with others of its kind waiting in their line), and one
+  write here for the kept page it leaves. Nothing is read per play report: only a sitting that comes to two minutes played, with
+  Trakt sync on, reads the database once (their choice and the title's ids), and its kept pages if they have a list.
+- **Make one called See now:** one write to Trakt, once.
+- **Their page:** one more query in the state (by key); the setups read it in the query they made already.
+
 ### What SubSource's cue costs
 
 The hub takes the SubSource add-on's own cue out of its subtitle files on their way to the apps (learned:D-SS-1, worker/cue.ts).
@@ -215,7 +232,8 @@ stops themselves, and shares may add up to more than 100% on purpose: the budget
 
 The budget is the most the hub uses in a day. Once the hub's count for the day reaches it, nothing new plays for anyone on the
 hub until midnight UTC, whatever is left of their own share: each title offers the same one version as past a limit, and browsing
-still works. Needs a look says "The hub reached today's budget. Plays wait until 1:00 AM." (the time in the manager's own), with
+still works. Needs a look says "The hub reached today's budget. Plays start again in about 2 hours." (how long until then, never a clock
+time: learned:D-CO-2), with
 Add 10% today for the hub: a tenth of the budget more, for today only, as often as pressed, kept on the hub's own row for the day so
 it goes by itself at midnight UTC; a notification says it once. With no budget, there is no cap. The count is the one under Today:
 a budget under 2,000 holds to the request (every request of a signed-in app counted, as a small limit is); above that it is the one
@@ -223,8 +241,8 @@ in twenty, so the cap holds to within about 3% at 20,000 and 1.4% at 100,000 (on
 copy sees the others' requests within twenty seconds. The count goes on past the budget by what browsing and plays already going add,
 so on a busy evening the day ends a little over it. With no budget at all, the slider cannot be moved,
 it says "Set a daily budget for the hub first", and nothing is limited. Past a limit, browsing still works, but each
-film or episode offers one version, "Today's limit is reached. Back at 1:00 AM." (the time where the app is, else "Back
-after midnight"), whose clip says "Today's limit is reached. Try again later.", and nothing new plays or downloads until the
+film or episode offers one version, "Today's limit is reached. Back in about 2 hours." (how long until the reset, the
+same wherever the app is), whose clip says "Today's limit is reached. Try again later.", and nothing new plays or downloads until the
 count starts again at midnight UTC. A pause says its own words, and plays its own clip, instead. A limit under 2,000 requests is
 counted to the request until it is reached; a larger one is estimated from one request in twenty. People shows who is past theirs,
 and Needs a look has a line for each, with Add 10% today: a tenth of that person's limit more, for today only (kept on their row for
@@ -233,7 +251,7 @@ their apps within twenty seconds. Beside the share, the setting says about how m
 watching a day it buys ("40% · about 4 hours of watching a day"), at the hub's own rate over the last week (requests per
 hour of watching, on days with both), or at 400 requests an hour until three hours have been watched.
 
-Under the budget, a card says how much of it is used today and when the count starts again, then the hub's requests by app and by
+Under the budget, a card says how much of it is used today and how long until the count starts again, then the hub's requests by app and by
 person. The counts are estimates, so it says "about" and rounds them; someone whose apps made only a few requests may have
 no count yet. A poster is fetched without a sign-in, so it counts to the app its user agent names, if that is one signed in
 to the hub; the rest is under Other.

@@ -2,7 +2,7 @@
    shows, read as the manager's page reads it: api.ts, needsNow) is sent once to the manager's notifications (failover.ts, send): the
    person's name and the line ("Ada: Reached today's limit.", "Banks: Strand on Mac hasn't reported plays since 17 Nov. ..."), a line
    that names them itself as it is ("Ada left the hub.": api.ts, leave), or the hub's
-   own line alone ("The hub reached today's budget. Plays wait until midnight UTC.", old setups still there past 30 days, no backup in 30
+   own line alone ("The hub reached today's budget. Plays start again in about 2 hours.", old setups still there past 30 days, no backup in 30
    days, and a busy day, keyed by the day so it is told once a day: api.ts, needsNow; src/data.ts, hubNeedsOf), never what anyone watched.
    A line is new when it was not there at the hub's
    last look, or not within a day: each line still there has its time kept (by hub, rows_cache '#hub', NEEDS, `told`, by person and what it

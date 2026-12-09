@@ -1,6 +1,6 @@
 // Talking to the hub's own API, and keeping what is on screen saved.
 // Changes show at once; a moment later every changed thing is sent as one save each, in order.
-import {SAMPLE, busySaid} from './data';
+import {SAMPLE, busySaid, inAbout, untilReset} from './data';
 import type {Group, Hub, Person} from './data';
 
 /* The preview (an address ending in ?sample) is this same site with a pretend hub behind it: everything the site would ask the
@@ -39,15 +39,16 @@ export interface Live {
   settled: () => Promise<void>;
 }
 export class Refused extends Error {constructor(public status: number, message: string, public until = 0, public spent = false) {super(message);}}
-/* The daily allowance, and every daily limit. Every count starts again at 00:00 UTC; said in this device's own time. */
-export const resetTime = (now = Date.now()) => {const at = new Date(now); return new Date(Date.UTC(at.getUTCFullYear(), at.getUTCMonth(), at.getUTCDate() + 1)).toLocaleTimeString(undefined, {hour: 'numeric', minute: '2-digit'});};
+/* The daily allowance, and every daily limit. Every count starts again at 00:00 UTC; said as how long until then ("in about 2 hours":
+   src/data.ts, inAbout), never a clock time, as the apps and notifications say it. */
+export const resetIn = (now = Date.now()) => inAbout(untilReset(now / 1000));
 /* Once the day's allowance is used up the hub's own code cannot run, so its answers come from the host instead: a 429 that is not
    the hub's own (the hub's always says why, in JSON), or the host's error page that names error 1027. Worked out here, in the site's
    own files, which still load then. */
-export const usedUp = () => `Your hub has used today’s allowance. Apps work again at ${resetTime()}. Nothing is lost.`;
+export const usedUp = () => `Your hub has used today’s allowance. Apps work again ${resetIn()}. Nothing is lost.`;
 const spentAnswer = (status: number, text: string, ours: boolean) => !ours && (status === 429 || (status >= 500 && /\b1027\b/.test(text)));
-/* A busy day, for the manager (Hub's `busy`, from worker/requests.ts): one plain line, in this device's time. */
-export const busyLine = (busy: NonNullable<Hub['busy']>) => busySaid(busy, resetTime());
+/* A busy day, for the manager (Hub's `busy`, from worker/requests.ts): one plain line. */
+export const busyLine = (busy: NonNullable<Hub['busy']>) => busySaid(busy, resetIn());
 /* The bar on People can be put away until the next UTC day, on this browser, for each hub. */
 const busyKey = (hub: string) => kept(`busy-hidden:${hub}`), utcDay = () => new Date().toISOString().slice(0, 10);
 export const busyBar = {

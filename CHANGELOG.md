@@ -15,7 +15,58 @@ Newest first. Dates are the commit dates on `main`.
   its ⋯); on your own, "with Ada", and Not me in its ⋯ takes one counted for you off your history and your Trakt. Two notification
   switches for members: Asked to watch together, and Who joined your watch together. A TEMPORARY manager-only route records one past
   evening as a session (to be removed after use). learned:D-WT-1. Migration 0089 (three new tables).
-
+- A player gone quiet on a file that runs longer than its listing is a watch on Trakt only when the site counts it finished (95% of the
+  furthest an earlier sitting got to); before that, the half-hour stop goes under 80%, so Trakt keeps a spot and counts no watch.
+- The sign-up page's check (`/api/open`) asks for the setup code only while sign-up is open; a full site no longer says it needs one.
+- An unused API action that set a person's app PIN is gone (nothing in the site called it).
+- Activity's Show is one pick of groups and people (owner; learned:D-AC-2). Open, it has a search ("Search people and groups…"),
+  then the groups with how many are in each, then the people, each with a tick box. Picked, each shows as a chip ("Family ×",
+  "Eniola ×") with + Add and Clear; on a phone the control says "2 picked" and the chips wrap under it. Lines show for everyone in
+  any group picked and everyone picked, each once. A picked group is whoever is in it now, so someone added later shows without
+  picking again; while it is picked its people are ticked and greyed ("in Family"), and someone picked before their group is folded
+  into it. The "All of" entries are gone (a picked group is that). The address keeps the pick (#/activity?show=group:<id>,person:<id>),
+  so a reload and Back keep it; the older #/activity/person/<id> and #/activity/group/<id> still open, said the new way. The hub
+  reads any number picked in one request, at the cost of one person's.
+- Turning notifications on now sends that device one at once, "Notifications are on" ("Your hub can reach you on this device."), so
+  you see what the hub's look like; members' devices the same. Once each time they are turned on; a new sign-in taking them up again
+  sends nothing. Send a test now says "A test" ("This is how your hub’s notifications look."). Both titles fit one line on an iPhone.
+  learned:D-NT-1.
+- Background work, on Hub, Status, no longer opens by itself: while a job needs a look it stays folded and shows that job under its
+  line (and the warning, when it is falling behind), the rest behind Show jobs, as Today shows only those near their limit.
+  Notifications and the Refresh address the same: folded, only the line that didn't go through, with Send a test or Call it now, and
+  Change for the rest. And a short Trakt wait no longer counts: Trakt asking the hub to wait counted however short, and such waits come
+  several times a day. Now only Trakt's waits today past three hours count, where the card already warns; a shorter wait is still said
+  on the Trakt group's line. learned:D-ST-1.
+- A see-now list (owner; learned:D-RW-3). On their own Accounts page, under Trakt, a person can pick one of their own Trakt lists, or
+  make one called See now (private), and its titles come first in their Watchlist row, in the list's own order, then the rest of
+  their watchlist; it leaves their My lists row. Once they start one of its titles (two minutes of a film or of any episode of a
+  show, or a tick), the hub takes it off the list on Trakt, with Trakt sync on, and it stops leading the row at once. Off by default.
+  Reading it costs what that list as a row of its own would: one call to Trakt a quarter of an hour at most, while the row is open.
+- Activity: a play's details no longer unfold in place when the line is hovered (owner; learned:D-AC-3). A long one (place, network,
+  version and size, and a subtitle note) ran onto a second line, the ⋯ alone at its end, and the row grew and jumped under the
+  pointer. Hovered or reached from the keyboard, they show in a small card under the line, over the page, moving nothing; pressing
+  the ⋯ (or tapping it on a phone) unfolds them on their own line under the device line, within the text column, and pressing it
+  again folds them. The device line stays one line, cut with an ellipsis where the column is narrow, its ⋯ at the end.
+- Activity's details no longer say which subtitle a play started with ("Subtitles: English · Full (Always)"): it was for finding a
+  fault (owner; learned:L-PL-04). It is still kept with each play.
+- When the day starts again is said as how long until then, never a clock time, everywhere it is said (owner; learned:D-CO-2):
+  Today says "Starts again in about 2 hours.", the hub at its budget "Plays start again in about 2 hours." (on the page and in its
+  notification, no longer "midnight UTC"), the busy day and the database lines "apps stop until the day starts again, in about 2
+  hours", the daily limit "nothing new plays until the day starts again, in about 2 hours", a used-up allowance "Apps work again in
+  about 2 hours.", and the apps' gate "Back in about 2 hours." (the same wherever the app is). Under an hour, it says "in under an hour".
+- Picks, the formula as vetted on its log (owner; learned:D-PK-4). F (fresh first) only orders the day now: the bar is checked before
+  it, so a row of someone's own no longer leaves their Home after a few days shown, its place empty; and it applies to every row, so
+  a release or the season no longer rises above their own rows after three days. Each place takes the best row left: the rule that
+  kept two of a kind apart, and two of a kind at most, are gone; three of a kind at most stays (as the day's options keep). A big
+  release with nothing of theirs in it is timely 20 at most, so it is still on everyone's Home in its weeks but no longer above a film
+  they watched this week. A Before row ends on day 17 after its day where they watch (when it is no longer timely), not day 21, and
+  as soon as they have seen the new film. The series of each of their four newest films is a candidate, with no "two a day": one with
+  nothing left to show is no candidate, so it no longer keeps another series of theirs out. On the 9 Dec log replayed forward, for the
+  six people with watching of their own: their own row first on 91 of 102 days to 25 Dec (was 58), places lost to a row with nothing
+  of theirs 20 (was 85), and in a week with no events 168 of 203 places filled (was 127). Everyone is picked for again once.
+- Picks: a film or an episode played here to a quarter or more and not finished now seeds picks as watched (Because you watched, More
+  from a series, an actor, a director, their genres), counting for half of a finished one at a quarter and in full at 90%; under a
+  quarter it is a peek (owner; learned:D-PK-5). It is watched nowhere else, and the reason says "watched part of".
 - Notifications go to the manager's own devices, built in (Web Push): Turn on notifications, on top of Hub, Status, Notifications, asks
   the browser, and from then on It acted, It needs you and each new Needs a look line show up as the device's own notifications, opening
   Hub, Status when tapped. A switch turns them off for that device, and Send a test reaches it alone. On an iPhone or iPad in Safari the

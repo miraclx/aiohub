@@ -5,17 +5,18 @@
 // untouched, so video and artwork go straight from the device to where they are kept and never through here. (Some
 // poster links point at the AIOStreams host's public image cache; they carry no sign-in.)
 // Taking a token away (sign-out, pause) reaches every running copy of the Worker within about twenty seconds.
-import {CERTS, FINISHED_AT, LANGUAGES, MARKS, NEAR_END, PAUSED_HEARD, PAUSED_MOST, SUBTITLE_MODES, slug} from '../src/data';
+import {CERTS, FINISHED_AT, LANGUAGES, MARKS, NEAR_END, PAUSED_HEARD, PAUSED_MOST, SUBTITLE_MODES, inAbout, slug, untilReset} from '../src/data';
 import type {SubtitleMode} from '../src/data';
 import type {Env} from './util';
 import {FINISHED} from './finished';
 import {uncued} from './cue';
 import {MOUNT, TESTING, blocked, borrowed, failed, getSecret, guesses, logged, newId, newToken, now, outward, outwardPairs, pastListed, putSecret, same, seal, serverIdFor, sha, swap, swapAll, unseal} from './util';
 import type {Call, Clear, Target, Undo} from './trakt';
-import {LINK, brief, briefEnd, deliver, history, progressOf, queue, soon, syncOn} from './trakt';
+import {LINK, brief, briefEnd, deliver, history, playedOf, progressOf, queue, soon, syncOn} from './trakt';
 import {history as historyOf, remember, unmark} from './carry';
 import {heartKey, noteHeart} from './hearts';
-import {forgetWatchlist, recheck} from './rows';
+import {STARTED, forgetWatchlist, recheck} from './rows';
+import {begun} from './seenow';
 import {HUB_OWNER, syncInTurn} from './native';
 // (A resend made while an app waits only marks a Home change; the cron then makes the call: notice.ts.)
 import {changed as homeChanged} from './notice';
@@ -289,7 +290,7 @@ async function note(env: Env, hub: string, seat: Seat, kind: 'start' | 'progress
   if (!item || (kind === 'progress' && !turned && !jumped && !flipped && when - last < (paused ? PAUSED_EVERY : EVERY))) return;
   if (noted.size > 5000) noted.clear(); noted.set(key, when);
   const stamp = Math.floor(when / 1000);
-  let firstHere = false;
+  let firstHere = false, started = kind === 'mark';
   // The title as last noted, and this device's latest sitting with it, in one trip.
   const [found, sat] = await env.DB.batch([env.DB.prepare('SELECT art, duration, position, playing, paused, since, updated, parts, pauses, idle, over FROM plays WHERE hub = ? AND person = ? AND item = ?').bind(hub, seat.person, item),
     env.DB.prepare('SELECT started, position, playing, paused, since, updated, parts, pauses, idle, reached FROM sittings WHERE hub = ? AND person = ? AND item = ? AND device = ? AND undone = 0 ORDER BY started DESC LIMIT 1').bind(hub, seat.person, item, seat.on)]);
@@ -330,6 +331,8 @@ async function note(env: Env, hub: string, seat: Seat, kind: 'start' | 'progress
       const got = watched({...goes, duration: length, art: '', over}, kind, at, pausedNow, stamp, before && kind !== 'start' ? before : undefined, true), from = kind === 'progress' && goes.paused === pausedNow && goes.since ? goes.since : stamp;
       // How many of its reports this pause has taken (SQLite reads the row as it was: a pause that has just begun starts from none).
       const count = resting.get(tally), reports = !pausedNow ? 0 : goes.paused && count && count.at / 1000 >= goes.since ? count.n : 1; resting.delete(tally);
+      // Started (rows.ts, STARTED): this sitting came to two minutes played with this report (for their see-now list, below).
+      started ||= (playedOf(goes) ?? 0) < STARTED && (playedOf({parts: got.parts, started: goes.started, updated: stamp}) ?? 0) >= STARTED;
       return [env.DB.prepare(`UPDATE sittings SET position = ?1, playing = ?2, reports = CASE WHEN ?3 AND paused THEN reports ELSE 0 END + ?15, pace = CASE WHEN ?3 AND paused THEN pace * max(0.0, 1 - (?5 - updated) / ${PACE}.0) ELSE 0 END + ?15,
         paused = ?3, since = ?4, updated = ?5, place = ?6, net = ?7, parts = ?8, pauses = ?9, idle = ?10, version = coalesce(${version('?11', '?12', '?16', '?17')}, version), subtitles = coalesce(${version('?11', '?12', '?16', '?17', 'u', 'ou')}, subtitles) WHERE hub = ?11 AND person = ?12 AND item = ?13 AND started = ?14`).bind(at, playing, pausedNow, from, stamp, where.place, where.net, kind === 'mark' ? `${got.parts.replace(/ ?marked/g, '')} marked`.trim() : got.parts, got.pauses, got.idle, hub, seat.person, item, goes.started, reports, titled, source)];
     }
@@ -364,6 +367,8 @@ async function note(env: Env, hub: string, seat: Seat, kind: 'start' | 'progress
   }
   // A tick that comes while a sitting is under way (heard in the last minute) is the app's own, as it moves on to the next.
   if (seat.scrobble) await scrobble(env, hub, seat, kind, item, position, paused, jumped, !!latest && stamp - latest.updated <= 60);
+  // Started, from their see-now list: it leaves the list, with Trakt sync on (seenow.ts). Once a sitting, so nothing is read before.
+  if (started && seat.scrobble) await logged('see now', begun(env, hub, seat.person, item));
   // Once per title here in each running copy: the credits report every minute past 90%.
   if (ended && !ends.has(`${hub}/${seat.person}/${ended}`)) {if (ends.size > 5000) ends.clear(); ends.add(`${hub}/${seat.person}/${ended}`); await spread(env, 'finished', {hub, person: seat.person, title: ended, traktHears: !!seat.trakt && !!seat.scrobble});}
   // Their first play here: Recently Watched now has something in it, so their Home gets it without waiting for the site to be opened.
@@ -1214,9 +1219,9 @@ async function withSkips(env: Env, ctx: ExecutionContext, id: string, url: URL, 
    Neue, #0f1113, matched to its frame), about 45 KB. The bit rates below are what ffprobe says of each; made again, they are read again. */
 const PLAYS = /\/playbackinfo|\/mediasources|\/download|^\/(videos|audio)\//;
 /* What the gate says: in the version's name (two lines), the video track's and the audio track's names, and a refusal's message.
-   Paused: the words above. Past today's limit (requests.ts, limitOf): that, and when it starts again, in the time where the request
-   came from (its time zone, as Cloudflare places it), else after midnight; its clip says "Today's limit is reached. Try again later."
-   (the manager may add to it before then). `clip`: which, with its bit rates (video, audio, whole). */
+   Paused: the words above. Past today's limit (requests.ts, limitOf): that, and how long until it starts again ("Back in about 2
+   hours": src/data.ts, inAbout), the same wherever the app is; its clip says "Today's limit is reached. Try again later." (the manager
+   may add to it before then). `clip`: which, with its bit rates (video, audio, whole). */
 interface Clip {path: string; video: number; audio: number; whole: number}
 interface Says {lines: [string, string]; video: string; audio: string; clip: Clip}
 export const GATE_CLIP = '/api/gate.mp4', LIMIT_CLIP = '/api/limit.mp4', TOGETHER_CLIP = '/api/together.mp4';
@@ -1226,14 +1231,10 @@ const CLIPS: Record<string, Clip> = {[GATE_CLIP]: {path: GATE_CLIP, video: 36943
   // 3.1 still image, silent AAC), about 30 KB. The names are in the version's own name, made per request.
   [TOGETHER_CLIP]: {path: TOGETHER_CLIP, video: 19894, audio: 2279, whole: 29685}};
 const PAUSED: Says = {lines: ['Not playing right now.', 'Try again later.'], video: 'Not playing right now', audio: 'Try again later', clip: CLIPS[GATE_CLIP]};
-function spent(zone: string): Says {
-  const at = new Date(), next = new Date(Date.UTC(at.getUTCFullYear(), at.getUTCMonth(), at.getUTCDate() + 1));
-  let back = 'Back after midnight';
-  if (zone) {try {back = `Back at ${next.toLocaleTimeString('en-US', {hour: 'numeric', minute: '2-digit', timeZone: zone}).replace(/\s/g, ' ')}`;} catch {/* a zone this runtime does not know */}}
+function spent(): Says {
+  const back = `Back ${inAbout(untilReset(Date.now() / 1000))}`;
   return {lines: ['Today’s limit is reached.', `${back}.`], video: 'Today’s limit is reached', audio: back, clip: CLIPS[LIMIT_CLIP]};
 }
-/* The time zone a request came from; the test run says it in a header (x-test-zone), never this machine's own. */
-const zoneOf = (request: Request, env: Env) => (env.TEST_WHERE === '1' ? request.headers.get('x-test-zone') : (request.cf as {timezone?: string} | undefined)?.timezone) ?? '';
 /* A clip (`path`: GATE_CLIP or LIMIT_CLIP), with a part of it when a part is asked for (Range: bytes=a-b, a-, -n), as players that stream
    mp4 expect. */
 export const isClip = (path: string) => path in CLIPS;
@@ -1761,7 +1762,7 @@ export async function front(request: Request, site: Env, ctx: ExecutionContext, 
   // at its daily budget (the cap: requests.ts, hubPast) gates everyone on it the same way, whatever is left of their own.
   const ownSpent = !!seat && !seat.paused && await past(env, hub, seat.person, seat.limit), hubSpent = !!seat && !seat.paused && await hubPast(env, hub, seat.cap), over = ownSpent || hubSpent;
   if (seat) {countAs(request, hub, seat.app); charge(request, hub, seat.person, exact(seat.limit, ownSpent)); whole(request, exact(seat.cap, hubSpent));}
-  const says = seat?.paused ? PAUSED : over ? spent(zoneOf(request, env)) : null;
+  const says = seat?.paused ? PAUSED : over ? spent() : null;
   // Watching together, one play at a time (apart): another title asked to play while the session's play is live meets the gate too.
   const elsewhere = seat && !says ? await apart(env, hub, seat, lower) : null;
   // Who asked, for the copy owner's own request log at Cloudflare, which blanks sign-ins and ids itself: the person's id within
