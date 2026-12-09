@@ -1225,9 +1225,10 @@ function forYouJob(jobs: NonNullable<Hub['jobs']>, now: number, time: (ms: numbe
 }
 /* Hub, Status (owner, 9 Dec: learned:D-ST-1): what needs a look first (people and servers, one card), then Today (what the hub used
    today, with the daily budget), the Servers lists, Background work, Notifications and the Refresh address (each an outside address the
-   hub calls, saying whether its last call went through). Quiet when fine, open when not: Today, Background work, Notifications and the
-   Refresh address each show one summary while all is well, the rest one tap away, and open by themselves when something isn't. Nothing
-   remembers it: each load starts from how things stand. */
+   hub calls, saying whether its last call went through). Quiet when fine: Today, Background work, Notifications and the Refresh address
+   each show one summary while all is well, the rest one tap away. When something isn't, Background work, Notifications and the Refresh
+   address stay folded and show only what needs a look there, with its own actions (owner, 9 Dec); Today opens by itself near the
+   budget. Nothing remembers it: each load starts from how things stand. */
 function Status({hub, live, toast, update, props}: {hub: Hub; live: Live; toast: Toast; update?: PageProps['update']; props: EditorProps}) {
   const [now, setNow] = useState(Date.now()), seen = useSeen(live, hub.v);
   useEffect(() => {const timer = window.setInterval(() => setNow(Date.now()), 30_000); return () => window.clearInterval(timer);}, []);
@@ -1242,12 +1243,12 @@ function Status({hub, live, toast, update, props}: {hub: Hub; live: Live; toast:
   </>;
 }
 /* A job's row: its name, one plain line of what it does, how often (`every`, shown when asked), when it last ran and runs next, and
-   `look` when it needs a look (a call that didn't go through, Trakt holding the hub, a ready-made list gone). */
+   `look` when it needs a look (a call that didn't go through, Trakt's waits today past three hours, a ready-made list gone). */
 type JobRow = {name: string; line: string; every?: string; last: string; next?: string; look?: boolean; busy?: boolean};
 function Background({hub, live}: {hub: Hub; live: Live}) {
   const jobs = hub.jobs, [now, setNow] = useState(Date.now()), [often, setOften] = useState(false);
-  // Shown or folded by a tap; until one, it follows how things stand (open while a job needs a look).
-  const [asked, setAsked] = useState<boolean | null>(null);
+  // Shown or folded by a tap; folded until one (owner, 9 Dec: learned:D-ST-1). Folded, what needs a look is shown all the same, below.
+  const [open, setOpen] = useState(false);
   useCatchingUp(hub, live);
   useEffect(() => {const timer = window.setInterval(() => setNow(Date.now()), 30_000); return () => window.clearInterval(timer);}, []);
   if (!jobs) return null;
@@ -1299,9 +1300,11 @@ function Background({hub, live}: {hub: Hub; live: Live}) {
   const syncing: JobRow[] = [
     // As each person plays (worker/front.ts, through the outbox, which every run sends on), and once a day what never got there
     // (worker/sync.ts, match).
-    // Trakt asking the hub to wait (the group's line says until when), or its waits today past TRAKT_LONG (warned above the jobs).
+    // Needs a look only once Trakt's waits today come to more than TRAKT_LONG (warned above the jobs; a wait Trakt asks for counts in
+    // full as it begins: worker/trakt.ts, hold). A short wait, which comes several times on a usual day, is said on the group's line
+    // (until when) and leaves Background work folded (owner, 9 Dec: learned:D-ST-1).
     {name: 'Trakt sync: here to Trakt', line: 'Tells Trakt what you watch as you watch it, and once a day sends anything that didn’t get there.', every: `As each person plays, ${paceOf(jobs.every)}, and the daily send from ${time(start)}.`, last: `${ran(jobs.last)}${jobs.waiting ? ` · ${jobs.waiting} waiting to send` : ''}`, next: soon,
-      look: (jobs.traktUntil ?? 0) * 1000 > now || !!waited?.warn},
+      look: !!waited?.warn},
     // Trakt sync (worker/sync.ts): in the same background run, one person each run, so each is looked at about every 20 minutes
     // while they use their apps (hourly otherwise), or longer once more than four people sync (the hub says how long; never how many).
     ...(hub.scrobble ? [{name: 'Trakt sync: Trakt to here', line: `Every ${hub.syncEvery ?? 20} minutes while you’re using your apps, and hourly otherwise, brings in what you watched in other Trakt apps.`, every: 'One person at a time, so it takes longer once more than four people sync.', last: jobs.matching ? `${ran(jobs.matched ?? null)} · ${jobs.matching} ${jobs.matching === 1 ? 'person' : 'people'}` : 'Nobody has it on yet',
@@ -1371,35 +1374,43 @@ function Background({hub, live}: {hub: Hub; live: Live}) {
     {name: 'Rows', state: picks?.busy ? `Picked rows: ${farOf(jobs)}.` : 'Everyone’s rows are up to date.', rows},
   ];
   // The summary, always shown: how many jobs need a look (a row flagged `look`, marked with a dot below), else falling behind (the
-  // warning above the jobs), else all on time; and when the last run was. Open by itself for the first two.
-  const all = groups.flatMap(group => group.rows), looks = all.filter(row => row.look).length, last = jobs.last ? ` · last ran at ${time(jobs.last * 1000)}` : '';
-  const top = !jobs.last ? `The hub hasn’t run yet. It runs ${paceOf(jobs.every)} once it’s live.` : looks ? `${looks} ${looks === 1 ? 'job needs' : 'jobs need'} a look${last}` : runs.warn ? `Falling behind${last}` : `All ${all.length} jobs on time${last}`;
-  const open = asked ?? (looks > 0 || !!runs.warn);
+  // warning above the jobs), else all on time; and when the last run was. Folded, the jobs that need a look and the two warnings are
+  // shown under it as they are in the whole list, the rest behind Show jobs; it never opens by itself.
+  const all = groups.flatMap(group => group.rows), looks = all.filter(row => row.look), last = jobs.last ? ` · last ran at ${time(jobs.last * 1000)}` : '';
+  const top = !jobs.last ? `The hub hasn’t run yet. It runs ${paceOf(jobs.every)} once it’s live.` : looks.length ? `${looks.length} ${looks.length === 1 ? 'job needs' : 'jobs need'} a look${last}` : runs.warn ? `Falling behind${last}` : `All ${all.length} jobs on time${last}`;
+  const jobRow = (row: JobRow) => <li key={row.name} className={row.look ? 'look' : undefined}><div className="job">
+    <div><h3>{row.look && <span className="dot warn" aria-hidden="true"/>}{row.name}</h3></div>
+    <p>{row.line}</p>
+    {often && row.every && <p className="small">{row.every}</p>}
+    <div className="muted small"><span>{row.last}</span><span>{row.next}</span></div>
+  </div></li>;
+  const behind = runs.warn && <p className="notice background-runs" role="status"><span>The background work is falling behind: it had work in {runs.tenths} of every 10 runs for {BUSY_DAYS} days{runs.warn === 'minute' ? '. Running it every minute (RUN_EVERY_MINUTE) lets it keep up.' : ', even running every minute. Moving some people to a hub on a second copy of the site lets it keep up.'}</span></p>;
+  const traktLine = waited && <p className={waited.warn ? 'notice background-trakt' : 'muted small background-trakt'} role="status">{waited.warn ? <span>{waited.line} That is more than usual: until each wait ends nothing goes to Trakt.</span> : waited.line}</p>;
   return <section className="background">
     <div className="section-head"><div><h2>Background work</h2><p className="muted">The hub does these by itself for everyone, one person at a time. Buttons on a person’s own page act for that person only, right away.</p></div></div>
     {/* A busy day (the site's allowance, not a job) is said whether the jobs are shown or not. */}
     {hub.busy && <p className="background-busy">{busyLine(hub.busy)}{hub.busy.others !== undefined && <> Other hubs on this site: {hub.busy.others}%.</>}</p>}
     <div className="background-summary"><p className="background-state" role="status">{top}</p>
-      <button type="button" className="link small" aria-expanded={open} onClick={() => setAsked(!open)}>{open ? 'Hide jobs' : 'Show jobs'}</button></div>
+      <button type="button" className="link small" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? 'Hide jobs' : 'Show jobs'}</button></div>
+    {!open && <>
+      {behind}
+      {waited?.warn && traktLine}
+      {looks.length > 0 && <ul className="accounts jobs background-looks">{looks.map(jobRow)}</ul>}
+    </>}
     {open && <>
       {/* Anyone who left the hub (worker/api.ts, leave): every job passes them by until they are brought back, and nothing of theirs counts below. */}
       {away.length > 0 && <p className="muted small background-away">{said(away.map(person => person.name))} left the hub: nothing is made or synced for them until they are brought back.</p>}
       {/* How much of its runs the background work needed: yesterday's in a line, the count on hover; a warning instead once it is falling behind. */}
       {!runs.warn && runs.line && <p className="muted small background-day" title={runs.count}>{runs.line}</p>}
-      {runs.warn && <p className="notice background-runs" role="status"><span>The background work is falling behind: it had work in {runs.tenths} of every 10 runs for {BUSY_DAYS} days{runs.warn === 'minute' ? '. Running it every minute (RUN_EVERY_MINUTE) lets it keep up.' : ', even running every minute. Moving some people to a hub on a second copy of the site lets it keep up.'}</span></p>}
-      {waited && <p className={waited.warn ? 'notice background-trakt' : 'muted small background-trakt'} role="status">{waited.warn ? <span>{waited.line} That is more than usual: until each wait ends nothing goes to Trakt.</span> : waited.line}</p>}
+      {behind}
+      {traktLine}
       {levels.length > 0 && <div className="card levels"><h3>Bringing in history</h3>
         <ul>{levels.map(person => {const level = person.level!, share = level.total ? Math.min(100, Math.round(level.done / level.total * 100)) : 0;
           return <li key={person.id}><div className="level-head"><span>{person.name}</span><span className="muted small">{level.total ? `${count(level.done)} of ${count(level.total)}` : 'Getting started'}</span></div>
             <span className="bar" role="progressbar" aria-valuenow={share} aria-valuemin={0} aria-valuemax={100} aria-label={`${person.name}: ${share}% done`}><i style={{width: `${share}%`}}/></span></li>;})}</ul></div>}
       {groups.map(group => <div key={group.name} className="job-group">
         <div className="group-head"><h3>{group.name}</h3><p className="muted small">{group.state}</p></div>
-        <ul className="accounts jobs">{group.rows.map(row => <li key={row.name} className={row.look ? 'look' : undefined}><div className="job">
-          <div><h3>{row.look && <span className="dot warn" aria-hidden="true"/>}{row.name}</h3></div>
-          <p>{row.line}</p>
-          {often && row.every && <p className="small">{row.every}</p>}
-          <div className="muted small"><span>{row.last}</span><span>{row.next}</span></div>
-        </div></li>)}</ul>
+        <ul className="accounts jobs">{group.rows.map(jobRow)}</ul>
       </div>)}
       <button type="button" className="link small" aria-expanded={often} onClick={() => setOften(!often)}>{often ? 'Hide how often each runs' : 'How often each runs'}</button>
     </>}
@@ -1767,8 +1778,9 @@ function sourcesLine(hub: Hub, missing: string[]) {
    type it back. Nothing is kept, and nothing but the code is sent, until then. An address kept before codes were asked for stays as it is.
    On top, this device's own notifications (Web Push, src/push.tsx); the address is an extra place the same lines go too, folded away.
    Quiet when fine (learned:D-ST-1): on at a device or the address, and the last one sent went through everywhere, it is one line ("On · 2
-   devices and ntfy.sh · Sent 8 Dec at 12:04") with Change, which opens it as before; a device or the address whose last one didn't go
-   through, the address with nothing sent yet, or nothing set up, and it shows as a whole by itself. */
+   devices and ntfy.sh · Sent 8 Dec at 12:04") with Change, which opens it as before. A device or the address whose last one didn't go
+   through, or the address with nothing sent yet: still folded, it shows only that (the device's line; the address's line with Send a
+   test) and Change (owner, 9 Dec). Nothing set up: the card as a whole, as it is how to set it up. */
 const NTFY = 'ntfy.sh';
 function topicFor(code: string) {
   const key = `aiohub-topic-${code}`;
@@ -1776,6 +1788,7 @@ function topicFor(code: string) {
   if (!/^aiohub-[0-9a-f]{24}$/.test(topic)) {topic = `aiohub-${[...crypto.getRandomValues(new Uint8Array(12))].map(byte => byte.toString(16).padStart(2, '0')).join('')}`; try {sessionStorage.setItem(key, topic);} catch {/* not kept */}}
   return topic;
 }
+const pushFailing = (n: number) => <p className="warn small push-failing">The last notification didn’t reach {n === 1 ? 'one of your devices' : `${n} of your devices`}. On {n === 1 ? 'that device' : 'each'}, open the hub and turn notifications off and on again.</p>;
 function Notifications({hub, live, toast, now}: {hub: Hub; live: Live; toast: Toast; now: number}) {
   const notify = hub.failover?.notify ?? null, [open, setOpen] = useState(false), [busy, setBusy] = useState(false), [topic] = useState(() => topicFor(hub.code));
   const [other, setOther] = useState(''), [sent, setSent] = useState<{address: string; proof: string} | null>(null), [code, setCode] = useState(''), [removing, setRemoving] = useState(false);
@@ -1783,7 +1796,8 @@ function Notifications({hub, live, toast, now}: {hub: Hub; live: Live; toast: To
   // Quiet when fine (learned:D-ST-1): on somewhere (a device, or the address), the last one sent went through everywhere, and the address,
   // if any, has sent one. Then one line, with Change, which opens the card as it is otherwise.
   const ntfy = `https://${NTFY}/${topic}`, [shown, setShown] = useState(false), devices = hub.push?.devices ?? 0;
-  const failing = !!hub.push?.failing || (!!notify?.result && notify.result !== 'ok'), quiet = !shown && !open && (devices > 0 || !!notify) && !failing && (!notify || notify.result === 'ok');
+  const failing = !!hub.push?.failing || (!!notify?.result && notify.result !== 'ok'), folded = !shown && !open && (devices > 0 || !!notify);
+  const quiet = folded && !failing && (!notify || notify.result === 'ok'), unsent = !!notify && notify.result !== 'ok';
   const last = Math.max(hub.push?.last ?? 0, notify?.result === 'ok' ? notify.at : 0), where = [devices ? `${devices} ${devices === 1 ? 'device' : 'devices'}` : '', notify?.host ?? ''].filter(Boolean).join(' and ');
   const sendCode = (address: string) => {setBusy(true); void live.call<{proof: string}>('POST', '/api/host/notify/code', {address}).then(got => {setSent({address, proof: got.proof}); setCode(''); toast(`A code went to ${hostIn(address)}. Type it here.`);}, (error: Error) => toast(error.message, true)).finally(() => setBusy(false));};
   const turnOn = () => {if (!sent) return; setBusy(true); void live.call('PUT', '/api/host/notify', {address: sent.address, code, proof: sent.proof}).then(() => {toast(`Notifications go to ${hostIn(sent.address)} too`); try {sessionStorage.removeItem(`aiohub-topic-${hub.code}`);} catch {/* none */} return live.reload();}, (error: Error) => toast(error.message, true)).finally(() => setBusy(false));};
@@ -1799,10 +1813,16 @@ function Notifications({hub, live, toast, now}: {hub: Hub; live: Live; toast: To
         <p className="status-line small"><span className="dot ok" aria-hidden="true"/><span>On · {where} · {last ? lastCall({at: last, result: 'ok'}, now) : 'Nothing sent yet'}</span></p>
         <div className="row-actions"><button type="button" className="ghost small" aria-expanded={false} onClick={() => setShown(true)}>Change</button></div>
       </div>}
-      {!quiet && <>
+      {folded && !quiet && <div className="notify-on notify-trouble">
+        {!!hub.push?.failing && pushFailing(hub.push.failing)}
+        {unsent && <p className="status-line small"><span className={`dot ${notify.result ? 'bad' : 'ok'}`} aria-hidden="true"/><span>Also sent to {notify.host} · {lastCall(notify, now)}</span></p>}
+        <div className="row-actions">{unsent && <button type="button" className="ghost small" disabled={busy} onClick={test}>{busy ? 'Sending…' : 'Send a test'}</button>}
+          <button type="button" className="ghost small" aria-expanded={false} onClick={() => setShown(true)}>Change</button></div>
+      </div>}
+      {!folded && <>
       {/* Web Push on this device (src/push.tsx): the way in for everyone. The address below is an extra place they go too. */}
       <ThisDevice hub={hub} live={live} toast={toast}/>
-      {!!hub.push?.failing && <p className="warn small push-failing">The last notification didn’t reach {hub.push.failing === 1 ? 'one of your devices' : `${hub.push.failing} of your devices`}. On {hub.push.failing === 1 ? 'that device' : 'each'}, open the hub and turn notifications off and on again.</p>}
+      {!!hub.push?.failing && pushFailing(hub.push.failing)}
       {!notify && <button type="button" className="link small also-send" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? 'Not now' : 'Also send them to ntfy, Discord, Slack or another address'}</button>}
       {notify && <div className="notify-on">
         <p className="status-line small"><span className={`dot ${notify.result === 'ok' || !notify.result ? 'ok' : 'bad'}`} aria-hidden="true"/><span>Also sent to {notify.host} · {lastCall(notify, now)}</span></p>
@@ -1837,7 +1857,8 @@ function Notifications({hub, live, toast, now}: {hub: Hub; live: Live; toast: To
    host · Last called 6:06 PM"), taken by a refresher with trouble of its own (amber), not its ping address (404: Change is then the one
    action), or not through. Call it now always calls (the refresher makes one run a minute however many calls come: learned:L-RF-02),
    and says how it went; it is only held while its own call is on its way. Quiet when fine (learned:D-ST-1): on, and its last call went
-   through, it is the one line with Change, which opens it as before; a call that didn't, or none made yet, shows its actions. */
+   through, it is the one line with Change, which opens it as before; a call that didn't, or none made yet, adds Call it now beside
+   Change, and the rest (Turn off, the page people can open) is behind Change (owner, 9 Dec). */
 const REFRESH_LINES = {
   trouble: (at: string) => `Called at ${at}. The refresher says something needs a look on its own page.`,
   notPing: 'The refresher didn’t recognise this address. Use its ping address (it ends in /ping/…).',
@@ -1855,11 +1876,10 @@ function RefreshAddress({hub, live, toast}: {hub: Hub; live: Live; toast: Toast}
     <div className="section-head"><div><h2>Refresh address</h2><p className="muted">Tells a refresher tool to reload people’s apps when Home changes.</p></div></div>
     <div className="card notify-card refresh-card">
       <p className="status-line small"><span className={`dot ${dot}`} aria-hidden="true"/><span>{status}</span></p>
-      {notice && hub.setupPage && !open && !quiet && <p className="muted small refresh-page">Page people can open: {hostOf(hub.setupPage)}</p>}
       <div className="row-actions">
         {notice && !notPing && !quiet && <button type="button" className="ghost small" disabled={busy} onClick={callNow}>{busy ? 'Calling…' : 'Call it now'}</button>}
         <button type="button" className="ghost small" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? 'Done' : notice ? 'Change' : 'Set up'}</button>
-        {notice && !notPing && !quiet && <button type="button" className="ghost small" onClick={() => setRemoving(true)}>Turn off</button>}
+        {notice && !notPing && open && <button type="button" className="ghost small" onClick={() => setRemoving(true)}>Turn off</button>}
       </div>
       {open && <Notice hub={hub} live={live} toast={toast}/>}
     </div>
