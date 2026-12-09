@@ -56,10 +56,21 @@ export const plain = (text: string) => ` ${text.normalize('NFKD').replace(/[Ì€-Í
 const titled = (name = '') => plain(name.replace(/\(.*?\)/g, ' '));
 const minutes = (ticks: unknown) => Number(ticks) > 0 ? Number(ticks) / 6e8 : 0;
 const yearOf = (item: Listed) => Number(item.PremiereDate?.slice(0, 4)) || Number(item.ProductionYear) || 0;
-// Ids are compared without case or dashes: some apps send them without dashes.
 // A title's original language as their server names it (AIOMetadata 4.2.3: items.ts, originalLanguage), '' for none.
 const originalOf = (item: Listed) => typeof item.OriginalLanguage === 'string' ? item.OriginalLanguage.trim().slice(0, 20) : '';
-export const sameId = (a: unknown, b: unknown) => typeof a === 'string' && typeof b === 'string' && !!a && a.toLowerCase().replace(/-/g, '') === b.toLowerCase().replace(/-/g, '');
+/* One form per title (learned:L-AM-07): apps send the same title's id with dashes and version byte 01 (as AIOMetadata writes it) or
+   without dashes and with 00, and AIOMetadata reads both as one (it never looks at that byte). What the hub keeps of a title (plays,
+   sittings, fetches and what else goes by the title's id; in SQL, here.ts, canonicalSql) is under the form AIOMetadata writes: lower
+   case, dashed, version 01. Only an AIOMetadata packed id (0xA1 first, the version byte 00 or 01, the two zeros after it) is changed;
+   any other id is left as it came. (Here, as this file imports nothing: the tests load it as it is.) */
+export function canonical(id: string): string {
+  const hex = id.replace(/-/g, '').toLowerCase();
+  if (!/^a1[0-9a-f]{24}0[01]0000$/.test(hex)) return id;
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20, 26)}010000`;
+}
+// Ids are compared without case or dashes, and a title's in its one form (canonical): some apps send them without dashes, and with
+// another version byte (learned:L-AM-07).
+export const sameId = (a: unknown, b: unknown) => typeof a === 'string' && typeof b === 'string' && !!a && canonical(a).toLowerCase().replace(/-/g, '') === canonical(b).toLowerCase().replace(/-/g, '');
 
 /* An episode's facts from its show's episode list as the server numbers it (GET /Shows/{show}/Episodes): this episode's running
    time and title, the other titles, and the years seasons 1 and up aired. null when the episode is not in the list. */

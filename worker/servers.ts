@@ -153,8 +153,10 @@ export function streamed(text: string): 'found' | 'failed' | 'empty' | null {
    every title opened, for an answer that only comes when a title has no versions. */
 export async function countStreams(env: Env, hub: string, item: string, text: string, at = Date.now()) {
   const got = streamed(text); if (!got) return;
+  // (`item` in its one form, as plays keep it; fetches keep the same without dashes: versions.ts, canonical.)
+  const title = item, flat = item.toLowerCase().replace(/-/g, '');
   const known = got === 'empty' && !!await env.DB.prepare(`SELECT 1 FROM people p WHERE p.hub = ?1 AND (EXISTS (SELECT 1 FROM plays WHERE hub = ?1 AND person = p.id AND item = ?2)
-    OR EXISTS (SELECT 1 FROM fetches WHERE hub = ?1 AND person = p.id AND item = ?2)) LIMIT 1`).bind(hub, item).first();
+    OR EXISTS (SELECT 1 FROM fetches WHERE hub = ?1 AND person = p.id AND item = ?3)) LIMIT 1`).bind(hub, title, flat).first();
   const failed = got === 'failed' || known ? 1 : 0, none = got === 'empty' && !known ? 1 : 0, day = new Date(at).toISOString().slice(0, 10);
   await env.DB.batch([
     env.DB.prepare('INSERT INTO stream_counts (hub, day, asked, failed, none) VALUES (?, ?, 1, ?, ?) ON CONFLICT (hub, day) DO UPDATE SET asked = asked + 1, failed = failed + excluded.failed, none = none + excluded.none').bind(hub, day, failed, none),
