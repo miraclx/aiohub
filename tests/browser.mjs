@@ -1822,7 +1822,7 @@ const opened = async (page, side, n) => {await serverRows(page, side).nth(n).get
   // is kept. (The moves themselves are the Worker's, tried in tests/aiom.test.mjs.)
   const acted = await owner.context().newPage(); await acted.setViewportSize({width: 1280, height: 900}); acted.on('pageerror', error => errors.push(error.message));
   // (By the page's clock, not this process's: the owner's pages run on the clock installed for the Health page's own test above, which
-  // is behind real time by however long the run took since, so "kept until" and plain "Standing by" were told apart wrongly once a
+  // is behind real time by however long the run took since, so "still set up … until" and plain "Standing by" were told apart wrongly once a
   // loaded run had let it fall behind by more than ten minutes.)
   const movedAt = Math.floor(await owner.evaluate(() => Date.now()) / 1000) - 600, NOWHERE = 'No other Home server answered, so everyone is still on midnight.example. Add another one to the list.';
   const shownAs = async shown => {await acted.unrouteAll(); await acted.route('**/api/state', async route => {const got = await route.fetch(), body = await got.json(); const {homesAlso, left, ...failover} = shown; body.hub.failover = failover; body.hub.homesAlso = homesAlso ?? [{url: first, role: 'next', ready: true, done: 3, of: 3}]; if (left) body.hub.leaving = left; await route.fulfill({response: got, json: body});}); await acted.goto(BASE + '/#/hub/health'); await acted.reload();};
@@ -1850,7 +1850,7 @@ const opened = async (page, side, n) => {await serverRows(page, side).nth(n).get
   // were failing.
   const until = movedAt + 6 * 86_400, untilDay = await acted.evaluate(s => new Date(s * 1000).toLocaleDateString(undefined, {day: 'numeric', month: 'short'}), until);
   await shownAs({homesAlso: [{url: first, role: 'next', ready: true, done: 3, of: 3}, {url: 'https://viren.example', role: 'standby', ready: false, until, people: 12}], left: [{side: 'home', host: new URL(UP).host, count: 7, gaveUp: 0}]});
-  await serverRows(acted, 'home').nth(2).locator('.status-line').getByText(`Standing by · 12 people’s setups kept until ${untilDay}, then removed`, {exact: true}).waitFor();
+  await serverRows(acted, 'home').nth(2).locator('.status-line').getByText(`Standing by · still set up for 12 people until ${untilDay}, then cleared`, {exact: true}).waitFor();
   // A row standing by is as tall as the next in line's: its hollow dot (.dot.off) once took the Home panel's own `.off` margin (owner, 9 Dec).
   const heightOf = async n => (await serverRows(acted, 'home').nth(n).boundingBox()).height;
   assert.ok(Math.abs(await heightOf(2) - await heightOf(1)) < 1, `standing by ${await heightOf(2)} px, next in line ${await heightOf(1)} px`);
