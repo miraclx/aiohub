@@ -937,10 +937,12 @@ limits, NT notifications, ST the manager's Status page, WT watching together, AU
   watching together. Leave the session on your hub to play something else."); the same title, a show's other episodes, and the screen playing it go on. The
   version list on another title's page says the same (owner's design, 9 Dec; built 10 Dec, when opening such a page still listed its
   real versions): its details come from their server with the gate's version alone, and the hub does none of its own work on versions
-  for it (no look-up, no ordering), as for a pause; a show's page, seasons and rows are browsing and stay as they are. Their server
+  for it (no look-up, no ordering), as for a pause; a title opened by its id among the titles (`/Items?Ids=<id>`, as Odin and the web
+  app open one) the same. A show's page, seasons, rows and a list of several titles are browsing and stay as they are. Their server
   itself asks for streams for a title's details only when the app names MediaSources in the fields it asks for (Infuse does), or its
   "Wait for streams when a title opens" is on (off unless the server's owner turned it on for everyone; the hub never sets it), or it
-  has them already (AIOMetadata 4.2.3's source, read 10 Dec). Nothing
+  has them already (AIOMetadata 4.2.3's source, read 10 Dec). So behind either gate the hub leaves MediaSources out of the fields it
+  passes on, and no stream is looked up for a title held. Nothing
   is held once it stopped or went quiet, the session is over, whoever played it left, or they left. A play that still gets through (an
   app that plays without asking) is theirs alone. Someone whose own play of the same title is going is counted from their own, once (a
   moment counted for them before it goes). Counted from the session's start for everyone who
