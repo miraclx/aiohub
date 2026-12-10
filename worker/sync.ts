@@ -26,6 +26,7 @@
 import type {Env} from './util';
 import {getSecret, now} from './util';
 import {DAILY_HOUR} from '../src/graph';
+import {TRAKT_REFUSED} from '../src/data';
 import {LINK, lively, read, traktPause} from './trakt';
 import type {Link, Target} from './trakt';
 import {NO_ANSWER, NO_SETUP, POINTS_PAGE, before, carry, history, ledger, listsPause, pointKey, remember, traktPoints, unmarks} from './carry';
@@ -195,12 +196,13 @@ export async function match(env: Env, time: number): Promise<boolean> {
   const good = (stamps: Stamps) => set('stamps = ?, good = ?, checked = ?, failing = NULL, why = NULL', JSON.stringify(stamps), at, at);
   // Calls of theirs still waiting for Trakt: Trakt would look behind. Looked at again on their next turn.
   if (await env.DB.prepare('SELECT 1 FROM trakt_outbox WHERE hub = ? AND person = ? LIMIT 1').bind(hub, person).first()) {await set('checked = ?', at); return false;}
-  const activity = await read<Activity>(env, hub, person, '/sync/last_activities');
+  const heard = {pages: 0, status: 0}, activity = await read<Activity>(env, hub, person, '/sync/last_activities', heard);
   if (!activity || typeof activity !== 'object') {
-    // Trakt turned the hub away (looked at again once the wait it asked for is over), or did not answer, or their login lapsed
-    // (in an hour): nobody else this run. (A little later for someone not about: their turns come less often.)
+    // Trakt turned the hub away (looked at again once the wait it asked for is over), or did not answer, or their login lapsed, or
+    // it refused their account itself (TRAKT_REFUSED: the one of these their manager is told of, src/data.ts, needsOf), each looked
+    // at again in an hour: nobody else this run. (A little later for someone not about: their turns come less often.)
     const link = await getSecret<Link>(env, hub, person, LINK);
-    await failed(!link || link.again ? NOT_SIGNED_IN : NO_ANSWER.trakt.error, (await traktPause(env) || at + WAIT) - EVERY);
+    await failed(!link || link.again ? NOT_SIGNED_IN : TRAKT_REFUSED[heard.status]?.why ?? NO_ANSWER.trakt.error, (await traktPause(env) || at + WAIT) - EVERY);
     return false;
   }
   const current = stampsOf(activity), kept = who.stamps ? JSON.parse(who.stamps) as Stamps : null;

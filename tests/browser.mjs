@@ -343,8 +343,8 @@ await openWork(); await work.locator('.group-head p').getByText('Nobody has a sy
   const paused = (device, hours, heard, reports, pace) => sqlLocal(`INSERT INTO sittings (hub, person, item, started, device, playing, paused, since, updated, reports, pace, parts) SELECT hub, id, 'left-${device}', unixepoch() - 40000, '${device}', 1, 1, unixepoch() - ${hours * 3600}, unixepoch() - ${heard}, ${reports}, ${pace}, '0-900' FROM people WHERE id = '${who.id}'`);
   sqlLocal(`INSERT OR IGNORE INTO plays (hub, person, item, title, updated) SELECT hub, id, 'left-' || d, 'A Title Not Said', 0 FROM people, (SELECT 'Strand · Mac' AS d UNION SELECT 'Kitchen' UNION SELECT 'Bus') WHERE id = '${who.id}'`);
   paused('Strand · Mac', 4, 60, 1440, 90); paused('Kitchen', 2, 60, 700, 90); paused('Bus', 5, 300, 1800, 1);
-  let until = 600, why = 'Trakt didn’t answer';
-  const waits = async route => {const got = await route.fetch(), body = await got.json(), one = body.hub.people.find(person => person.id === who.id), time = Math.floor(Date.now() / 1000); Object.assign(one, {ready: false, made: time - 4000, matching: {on: true, earlier: false, ask: false, good: 0, failing: time - 9000, why, waiting: time - 9000, queued: 3, until: time + until}}); await route.fulfill({response: got, json: body});};
+  let until = 600, why = 'Trakt didn’t answer', outbox = 0;
+  const waits = async route => {const got = await route.fetch(), body = await got.json(), one = body.hub.people.find(person => person.id === who.id), time = Math.floor(Date.now() / 1000); Object.assign(one, {ready: false, made: time - 4000, matching: {on: true, earlier: false, ask: false, good: 0, failing: time - 9000, why, waiting: time - 9000, queued: 3, until: time + until}}); if (body.hub.jobs) body.hub.jobs.waiting = outbox; await route.fulfill({response: got, json: body});};
   await owner.route('**/api/state', waits); await owner.goto(BASE + '/#/'); await owner.reload(); const look = owner.locator('.card.needs'), to = `#/person/${who.id}`;
   await look.getByText('Strand on Mac has been paused for 4 h and has used about 1,400 requests.', {exact: true}).waitFor();
   const lines = () => look.locator('li a').evaluateAll(all => all.map(one => [one.textContent, one.getAttribute('href')])), said = [[STOPPED, `${to}/accounts`], ['Their profile can’t sign in to an app yet.', `${to}/devices`], ['Strand on Mac has been paused for 4 h and has used about 1,400 requests.', `${to}/devices`]];
@@ -357,8 +357,17 @@ await openWork(); await work.locator('.group-head p').getByText('Nobody has a sy
   await owner.goto(BASE + '/#/hub/status'); await needs.getByText(said[2][0], {exact: true}).waitFor(); assert.deepEqual(await lines(), said); await work.locator('.background-state').getByText(/^All \d+ jobs on time/).waitFor();
   assert.ok(await needs.evaluate(el => !!(el.compareDocumentPosition(document.querySelector('section.servers')) & Node.DOCUMENT_POSITION_FOLLOWING)), 'Needs a look on top');
   for (const size of SIZES) await looked(owner, '5c-background-needs-a-look', ...size);
-  // Told to wait no longer, the sync that still fails is said; a key MDBList refuses, whatever Trakt says.
-  until = -60; await owner.reload(); await needs.getByText(said[2][0], {exact: true}).waitFor(); assert.deepEqual((await lines())[0], ['Their Trakt sync isn’t going through.', `${to}/accounts`]);
+  // Told to wait no longer, Trakt still not answering is no line however long it lasts, as nobody can do anything about it (owner,
+  // 11 Dec: learned:D-ST-2): Background work says it, once, on the Trakt group's line, and what waits for Trakt goes by itself. Trakt
+  // refusing their account is a line; so is a key MDBList refuses, whatever Trakt says.
+  const group = work.locator('.group-head p'), NOT_ANSWERING = 'Trakt isn’t answering just now. The hub tries again by itself.';
+  until = -60; await owner.reload(); await needs.getByText(said[2][0], {exact: true}).waitFor(); assert.deepEqual(await lines(), said, 'Trakt not answering is no line');
+  await openWork(); await group.getByText(NOT_ANSWERING, {exact: true}).waitFor();
+  outbox = 3; await owner.reload(); await openWork(); await group.getByText('3 changes waiting for Trakt. They go by themselves.', {exact: true}).waitFor();
+  assert.equal(await work.getByText(/waiting for Trakt|waiting to send/).count(), 1, 'said once'); assert.deepEqual(await lines(), said);
+  outbox = 0; why = 'Trakt has locked this account. Trakt’s support can unlock it.'; await owner.reload(); await needs.getByText(said[2][0], {exact: true}).waitFor();
+  assert.deepEqual((await lines())[0], ['Trakt has locked their account. Trakt’s support can unlock it.', `${to}/accounts`]);
+  await openWork(); await group.nth(1).waitFor(); assert.ok(!(await group.nth(1).textContent()).includes('answering'), 'a refusal is not Trakt not answering');
   until = 600; why = 'MDBList said no'; await owner.reload(); await needs.getByText(said[2][0], {exact: true}).waitFor(); assert.deepEqual((await lines())[0], ['MDBList isn’t accepting their key.', `${to}/accounts`]);
   await owner.unroute('**/api/state', waits); sqlLocal(`DELETE FROM sittings WHERE item LIKE 'left-%'`); sqlLocal(`DELETE FROM plays WHERE item LIKE 'left-%'`);
   await owner.goto(BASE + '/#/hub/status'); await owner.reload(); await needs.waitFor();
