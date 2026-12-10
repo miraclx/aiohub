@@ -60,9 +60,9 @@ const reply = (body: unknown, status = 200, headers: Record<string, string> = {}
 const COOKIE = 'hub_s', KEPT = 'hub_m', AS = 'hub_p_', MONTH = 30 * 86400;
 /* Until 2026-11-28 a manager's browser was let into a joined person's page from their link with no password. A sign-in as a
    person that sits with a manager's in one browser (AS, or the older KEPT) and was made before this moment may be one of those,
-   so it no longer counts (whoIs): the link asks for the password, as it now always does. Its age is read from when it began (`started`;
-   for one made before sign-ins were recorded, migration 0088 set that from its expiry, a MONTH after it was made). Nothing made after
-   this moment is touched. */
+   so it no longer counts (whoIs) nor opens their link (heldFor): the link asks for the password. Its age is read from when it began
+   (`started`; for one made before sign-ins were recorded, migration 0088 set that from its expiry, a MONTH after it was made). Nothing
+   made after this moment is touched. */
 const ASKED_SINCE = Date.UTC(2026, 10, 28, 22) / 1000;
 const cookieOf = (request: Request, name: string) => new RegExp(`(?:^|;\\s*)${name}=([^;]+)`).exec(request.headers.get('cookie') ?? '')?.[1];
 const asOf = (request: Request) => {const id = request.headers.get('x-as') ?? ''; return /^[a-z0-9][a-z0-9-]{0,63}$/.test(id) ? id : '';};
@@ -150,7 +150,7 @@ interface GroupData {rows: Row[] | null; settings: Overrides; paused?: boolean}
 interface PersonData {rows: Row[] | null; picks?: Record<string, boolean>; settings: Overrides; can: {arrange: boolean; add: boolean; playback: boolean; limit?: boolean}; trakt: boolean; lists: boolean}
 interface HubRow {id: string; code: string; owner: string; data: string; version: number}
 interface GroupRow {id: string; name: string; data: string; version: number}
-interface PersonRow {id: string; grp: string; name: string; data: string; joined: number; paused: number; version: number; created?: number; left_at?: number}
+interface PersonRow {id: string; grp: string; name: string; data: string; joined: number; paused: number; version: number; created?: number; left_at?: number; together_open?: number}
 interface DeviceRow {ref: string; person: string; app: string; name: string; seen: number; place: string; net: string}
 /* A person's sign-in for their player apps, kept sealed (secrets 'signin'). Ones kept before 9 Dec 2026 also hold a six-digit `pin`, made
    for every person and never asked for at sign-in: it is gone (the owner, 9 Dec), never read or sent, and dropped as each is next written;
@@ -419,7 +419,7 @@ async function state(env: Env, who: Who) {
   const hub = who.hub, data = JSON.parse(hub.data) as HubData, mine = who.person;
   const [groups, people, devices, owner, ready, keys, passkeys, traktLinks, listKeys, jobs, plays, picked, shelves, seeNows, syncs, waits, tolds, favs, passkeyCounts, levels, counts, rate, shares, trouble, kept, streamed, owedRows, silentRows, readRows, pushRows, ...queued] = await env.DB.batch([
     env.DB.prepare('SELECT id, name, data, version FROM groups WHERE hub = ? ORDER BY created, id').bind(hub.id),
-    mine ? env.DB.prepare('SELECT id, grp, name, data, joined, paused, version, theme, accent FROM people WHERE hub = ? AND id = ?').bind(hub.id, mine) : env.DB.prepare('SELECT id, grp, name, data, joined, paused, version, created, left_at FROM people WHERE hub = ? ORDER BY created, id').bind(hub.id),
+    mine ? env.DB.prepare('SELECT id, grp, name, data, joined, paused, version, theme, accent FROM people WHERE hub = ? AND id = ?').bind(hub.id, mine) : env.DB.prepare('SELECT id, grp, name, data, joined, paused, version, created, left_at, together_open FROM people WHERE hub = ? ORDER BY created, id').bind(hub.id),
     mine ? env.DB.prepare('SELECT ref, person, app, name, seen, place, net FROM devices WHERE hub = ? AND person = ? ORDER BY seen DESC').bind(hub.id, mine) : env.DB.prepare('SELECT ref, person, app, name, seen, place, net FROM devices WHERE hub = ? ORDER BY seen DESC').bind(hub.id),
     env.DB.prepare('SELECT name FROM accounts WHERE id = ?').bind(hub.owner),
     env.DB.prepare("SELECT owner, kind FROM secrets WHERE hub = ? AND kind IN ('upstream', 'upstream-aiom')").bind(hub.id),
@@ -618,7 +618,8 @@ async function state(env: Env, who: Who) {
       // Who shared lists with the hub (shared.ts), when anyone has: to a person, each sharer's name and their lists' names and
       // pictures, and for their own which list each is; to the manager, whose each is too. Never a sharer's login.
       ...(shares.results.length ? {shared: sharesShown(sharesFrom(shares.results), mine ?? null)} : {}),
-      groups: shown.map(groupDto), people: persons.map(row => ({...(mine ? {} : {made: row.created}), ...personDto(row, devices.results as unknown as DeviceRow[], linked.has(row.id), history[row.id] ?? null, listsName[row.id] ?? '', moves[row.id] ?? null, keyed.has(row.id), playedHere.has(row.id), matchingOf(row.id), heartsOf(row.id), fetchedHere.has(row.id))})).map(person => {const picked = forYou.get(person.id), shelved = shelfAt.get(person.id);
+      // (`togetherOpen`: whether they turned watch together on (together.ts, setOpen), for the manager's view only, to see: theirs alone to change.)
+      groups: shown.map(groupDto), people: persons.map(row => ({...(mine ? {} : {made: row.created, togetherOpen: !!row.together_open}), ...personDto(row, devices.results as unknown as DeviceRow[], linked.has(row.id), history[row.id] ?? null, listsName[row.id] ?? '', moves[row.id] ?? null, keyed.has(row.id), playedHere.has(row.id), matchingOf(row.id), heartsOf(row.id), fetchedHere.has(row.id))})).map(person => {const picked = forYou.get(person.id), shelved = shelfAt.get(person.id);
         return {...person, ...(spent.has(person.id) ? {over: true} : {}), passkeys: passkeyCount.get(person.id) ?? 0, level: levelOf.get(person.id) ?? null, ...(owedOf.has(person.id) ? {historyOwed: owedOf.get(person.id)} : {}), ...(quietOf.has(person.id) ? {silent: quietOf.get(person.id)} : {}), ...(pickings.has(person.id) ? {picking: pickings.get(person.id)} : {}), ...(picked ? {forYou: picked.names, forYouKinds: picked.kinds, pickedAt: picked.at, forYouDetail: picked.detail} : {}), ...(shelved !== undefined ? {shelfAt: shelved, shelfTiles: shelfTiles.get(person.id) ?? []} : {}), ...(mine === person.id ? {seeNow: seeNowOf.get(person.id) ?? null} : {})};}),
       me: {...(who.account ? {name: who.account.name, theme: who.account.theme, accent: who.account.accent} : {name: (owner.results[0] as {name: string} | undefined)?.name ?? '', ...lookOf(people.results[0])}), passkeys: (passkeys.results as {id: string; name: string; created: number}[]).map(row => ({id: row.id, name: row.name, added: new Date(row.created * 1000).toISOString().slice(0, 10)}))},
     },
@@ -1335,9 +1336,12 @@ async function signedIn(request: Request, env: Env, who: Who | null, hub: string
   return reply({ok: true, who: person, as: person}, 200, cookie(await newSession(env, request, {hub, person}), MONTH, AS + person));
 }
 /* An invite link. Opening it shows who it is for; choosing a password joins; after that the link asks for the password (or their
-   passkey), whoever is signed in in that browser, their manager included: nobody opens a person's page without one. Only a tab
-   already signed in as that person goes straight in. On a link nobody has used yet, whoever holds it chooses the password, the
-   manager too (that is how a manager adds themselves, or sets a page up for a child or a shared TV).
+   passkey), whoever is signed in in that browser, their manager included: nobody opens a person's page without one. It goes
+   straight in only where that person's password or passkey was given already: a tab signed in as them, the browser's own sign-in
+   being theirs, or (owner, 10 Dec; learned:D-PE-3) a sign-in as them this browser holds beside the manager's (heldFor): the page
+   then makes that tab theirs (`as`). A manager's sign-in alone never opens it (the hole closed on 28 Nov). On a link nobody has
+   used yet, whoever holds it chooses the password, the manager too (that is how a manager adds themselves, or sets a page up for
+   a child or a shared TV).
    `beside`: the hub's manager is signed in here, and stays so (signedIn, above). */
 async function join(request: Request, env: Env, body: Body, who: Who | null) {
   const token = String(body.token ?? ''), key = guesses(request, `join:${(await sha(token)).slice(0, 24)}`);
@@ -1346,7 +1350,9 @@ async function join(request: Request, env: Env, body: Body, who: Who | null) {
   const about = {name: row.name, username: row.name, owner: row.owner, joined: !!row.joined};
   if (who?.person === row.id && who.hub.id === row.hub) return reply({ok: true});
   const here = await hereOf(request, env, who);
-  if (body.password === undefined) return reply({ask: about, ...(managerHere(here, row.hub) ? {beside: true} : {})});
+  // (The browser's own sign-in is theirs, the tab asking as someone whose sign-in here has ended.)
+  if (here?.person === row.id && here.hub.id === row.hub) return reply({ok: true});
+  if (body.password === undefined) return reply(await heldFor(request, env, row.hub, row.id) ? {ok: true, as: row.id} : {ask: about, ...(managerHere(here, row.hub) ? {beside: true} : {})});
   if (await blocked(env, key)) bad(429, 'Too many tries. Wait ten minutes.');
   const signin = await getSecret<SignIn>(env, row.hub, row.id, 'signin') ?? bad(500, 'Sign-in details are missing');
   if (row.joined) {
@@ -1354,6 +1360,13 @@ async function join(request: Request, env: Env, body: Body, who: Who | null) {
     if (!row.pass) await env.DB.prepare('UPDATE people SET pass = ? WHERE hub = ? AND id = ?').bind(await hashPassword(String(body.password)), row.hub, row.id).run();
   } else await env.DB.prepare('UPDATE people SET joined = 1, pass = ? WHERE hub = ? AND id = ?').bind(await hashPassword(cleanPassword(body.password)), row.hub, row.id).run();
   return await signedIn(request, env, here, row.hub, row.id);
+}
+/* Whether this browser holds a sign-in as this person beside a manager's (AS) that still counts: its session is on, theirs in this
+   hub, and made since links asked for the password (ASKED_SINCE: made by their password or passkey, never by a manager alone).
+   Read wherever the manager is now, signed in or not. */
+async function heldFor(request: Request, env: Env, hub: string, person: string) {
+  const held = cookieOf(request, AS + person);
+  return !!held && !!await env.DB.prepare('SELECT 1 FROM sessions WHERE id = ? AND hub = ? AND person = ? AND account IS NULL AND expires > ? AND started >= ?').bind(await sha(held), hub, person, now(), ASKED_SINCE).first();
 }
 /* A passkey as the browser hands it over, checked: made for the site's own challenge, on this site, of a kind the site can read. */
 const TAKEN_KEY = 'That passkey is already in use here.', MOST_KEYS = 10;

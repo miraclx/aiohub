@@ -184,6 +184,7 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](conf
   people show ticked and greyed while it is picked, so to see only some of a group, unpick it and pick them. The picks show as
   chips ("Family ×", "Eniola ×", then + Add and Clear; "2 picked" on a phone) and stay in the address. Notes go after half a year.
 - **Watch together.** Each person's to turn on, on their own page (You): "Let people invite me to watch together", off to start with.
+  Their manager sees it on their Settings ("Watch together · On" or "Off") and can't change it.
   Only people who turned it on are listed to pick, can be asked, and have their name shown to others ("Nobody here has turned on watch
   together yet." while nobody has); turned off in a session, they stay in it, and no new invites come. With it on, someone picks people
   of their hub in the same control as Activity's Show (chips, a search, initials; whom they asked last time already picked) and
@@ -247,8 +248,10 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](conf
   sign-ins are theirs alone: their manager sees on their Settings only on how many devices they have notifications on ("Notifications
   · On 2 devices", or "Off"), never where they are signed in. A sign-in lasts 30 days from its last use, so one in use never ends by
   itself (learned:D-PE-2).
-- **Their page is theirs.** A person's page always asks for their own password or passkey, the manager's browser included. Once
-  they have joined, only they connect or disconnect their accounts and turn their syncs on.
+- **Their page is theirs.** A person's page asks for their own password or passkey, the manager's browser included, unless it was
+  given in that browser already: a browser that holds their sign-in (made with it, beside the manager's or as the browser's own) opens
+  their link straight in, in a new tab too. The manager's sign-in alone never opens it (learned:D-PE-3). Once they have joined, only
+  they connect or disconnect their accounts and turn their syncs on.
 - **Forgotten password.** The manager can reset a person's password (and passkeys) from their Settings. Reset makes a new invite
   link, which they choose a new password through; the old link stops working, so nobody else who has it can choose one.
 - **Passkeys** sign in only once per challenge, and one whose device's count of signatures goes back is refused as a possible
