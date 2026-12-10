@@ -948,10 +948,10 @@ limits, NT notifications, ST the manager's Status page, WT watching together, AU
   end. Any title counts, titles changing as they go. One play counts for the group at a time: the first one playing once it starts; it
   keeps that place while it is heard from (its own screen goes on to the next title after a stop), and another takes it once it has been
   quiet 15 minutes or stopped 5 minutes ago. One play at a time (owner, later on 9 Dec, replacing "another play is theirs alone"):
-  while that play is live (it moved in the last 5 minutes, and has not stopped), someone in the session, the starter included, who asks to
+  while that play has not stopped (paused too, however long: amended 11 Dec, below), someone in the session, the starter included, who asks to
   play a different title on any device gets the gate's version alone (as a pause or a spent limit does): named per request "Watching
-  together with Ben. Leave the session to play something else.", playing a clip of its own with no names (public/together.mp4: "You're
-  watching together. Leave the session on your hub to play something else."); the same title, a show's other episodes, and the screen playing it go on. The
+  together with Ben. Leave the watch session to play something else.", playing a clip of its own with no names (public/together.mp4: "You're
+  watching together. Leave the watch session on your hub to play something else."); the same title, a show's other episodes, and the screen playing it go on. The
   version list on another title's page says the same (owner's design, 9 Dec; built 10 Dec, when opening such a page still listed its
   real versions): its details come from their server with the gate's version alone, and the hub does none of its own work on versions
   for it (no look-up, no ordering), as for a pause; a title opened by its id among the titles (`/Items?Ids=<id>`, as Odin and the web
@@ -960,7 +960,8 @@ limits, NT notifications, ST the manager's Status page, WT watching together, AU
   "Wait for streams when a title opens" is on (off unless the server's owner turned it on for everyone; the hub never sets it), or it
   has them already (AIOMetadata 4.2.3's source, read 10 Dec). So behind either gate the hub leaves MediaSources out of the fields it
   passes on, and no stream is looked up for a title held. Nothing
-  is held once it stopped or went quiet, the session is over, whoever played it left, or they left. A play that still gets through (an
+  is held once it stopped, the session is over (ended, or 45 minutes with nothing in it moving, which also lets go of a play whose app
+  went away without saying it stopped), whoever played it left, or they left. A play that still gets through (an
   app that plays without asking) is theirs alone. Someone whose own play of the same title is going is counted from their own, once (a
   moment counted for them before it goes). Counted from the session's start for everyone who
   joined, however late. What counting writes for each: their history here (each report noted again as theirs, same times, the device it
@@ -969,6 +970,8 @@ limits, NT notifications, ST the manager's Status page, WT watching together, AU
   it ended, else the spot it was left at). Someone whose content limit (D-LM-1) does not let a title through is not counted for it, and the
   starter is told once per title per session. It ends when the starter ends it, after 45 minutes with nothing in it moving, or after 8 hours
   (autoplay running overnight); Leave ends it for one person; an invite never answered goes with it. One session per person at a time.
+  Someone leaving is told to the starter alone ("Ben left."); the starter ending it, to everyone else still in it ("Ada ended the watch
+  session."); an end by itself (45 minutes, 8 hours) to nobody. Their notification switch for these is "Your watch sessions".
   Not me, on someone's own Activity, takes a play counted for them off their history here and their Trakt: their asking (D-MD-A); their
   own server is left alone. Activity shows a shared play once on everyone's and a group's feed (the starter first, then how many more,
   one button opening a menu of everyone in it, each a link to their Activity), and on someone's own their line says with whom.
@@ -979,8 +982,25 @@ limits, NT notifications, ST the manager's Status page, WT watching together, AU
   it; an invite they had not answered is answered Not now, and none come after. The pick is Activity's Show control with people alone
   (chips, a search, initials; "2 picked" on a phone), the last people asked picked to start with (those still on); Start a primary button,
   disabled until someone is picked.
-- Code: `worker/together.ts` (setOpen, shownTo), `worker/front.ts` (shared, apart, copied, notMe), `worker/api.ts` (together, sittingsOf),
-  `src/together.tsx`, `src/activity.tsx` (sharedOnce, DeviceLine, WhoMenu, PeoplePick), `migrations/0089_together.sql`,
+- Amended 11 Dec, by the owner (agreed 10 and 11 Dec), four changes:
+  - A pause keeps the hold. It held only while the play had moved in the last 5 minutes, and a paused report moves nothing, so pausing
+    for 5 minutes, playing another title and going back made two plays where the session means one. Now it holds until the play stops,
+    they or whoever played it leave, the starter ends it, or the session idles out (45 minutes with nothing moving: kept, and the one
+    end for an app gone without a stop).
+  - A play refused tells them. When the gate refuses an actual play (a title's versions or its file asked for; never its page opened,
+    nor a title opened by its id), that person's devices with "Your watch sessions" on get "You're watching together with Ben", "Leave
+    the watch session to play something else.", opening their page, whose bar has Leave. Where a device shows a notification's buttons
+    (Android, a computer) it has Leave, which the site's service worker does from there (the leave route with no id: the session they
+    are in now, if it began before the notification was shown, so an old one never leaves a later session; same-origin, so it meets the
+    rule every change meets) and says "You left the watch session"; failing that (signed out there, or it ended), it opens their page.
+    An iPhone shows no buttons: a tap opens the page. At most one every 10 minutes for each person (by hub and person, kept as when the
+    last was sent). The notification holds no id: only a button's name ("leave").
+  - Leaving and ending are told, as in the Rule above.
+  - The noun is "watch session" wherever "session" alone was said to people (the gate's version and its clip, Leave and End's
+    confirmations); the feature keeps its name, Watch together.
+- Code: `worker/together.ts` (setOpen, shownTo, refusedPlay, leave, leaveNow, end), `worker/front.ts` (shared, apart, copied, notMe),
+  `worker/api.ts` (together, sittingsOf), `worker/push.ts` (Note, act), `public/sw.js` (clicked), `src/together.tsx`,
+  `src/activity.tsx` (sharedOnce, DeviceLine, WhoMenu, PeoplePick), `migrations/0089_together.sql`,
   `migrations/0090_together_open.sql`, `tests/aiom.test.mjs`, `tests/api.test.mjs`, `tests/browser.mjs`
 - Home: [features.md](features.md), History and tracking (Watch together).
 
