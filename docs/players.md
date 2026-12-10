@@ -65,7 +65,8 @@ What this means for the hub:
 - **Subtitle names** (learned:L-PL-06): a track whose name says no language (AIOMetadata names a file's own track by its format:
   "subrip") is named for the apps: its language ("English", else "Unknown language"), its own title, "OpenSubtitles" for one from a
   subtitle source, and Forced or SDH ("English · OpenSubtitles"). Names that say their language are left as they are.
-- **The gate:** a paused person, or one past today's limit, is offered one version named with the message. No app shows a
+- **The gate:** a paused person, one past today's limit, or one watching together who opens another title while the session's play
+  is live, is offered one version named with the message (on the title's page too). No app shows a
   refusal well (one shows no versions, one says no streams, one crashes), so playing it plays an 8 s clip of the message.
 - **The first version plays by itself** in most apps, so the hub orders versions (worker/versions.ts): probably another
   title below the rest, then one the person can follow first (their audio, or a subtitle in their languages), among
