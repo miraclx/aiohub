@@ -31,7 +31,7 @@ export function TogetherBar({hub, live, toast, me}: Props) {
   return <div className="together-bars">
     {now && who && <div className="together-bar" role="status">
       <span>{who.joined.length ? `Watching with ${listed(who.joined)}` : who.waiting.length ? `Waiting for ${listed(who.waiting)} to join` : 'Watching together'}</span>
-      <button type="button" className="link" disabled={busy} onClick={() => run(`/api/together/${now.id}/${mine ? 'end' : 'leave'}`, mine ? 'Ended' : 'You left')}>{mine ? 'End' : 'Leave'}</button>
+      <button type="button" className="link" disabled={busy} onClick={() => run(`/api/together/${now.id}/${mine ? 'end' : 'leave'}`, mine ? 'Watch session ended' : 'You left the watch session')}>{mine ? 'End' : 'Leave'}</button>
     </div>}
     {together.invites.map(invite => {
       const name = nameIn(together, invite.starter), other = now ? (now.starter === me ? 'You’ll end yours.' : `You’ll leave ${nameIn(together, now.starter)}’s.`) : '';
@@ -56,7 +56,7 @@ export function TogetherCard({hub, live, toast, me}: Props) {
     return <div className="card together-card">
       <h3>Watching together</h3>
       <p className="muted">{who.joined.length ? `With ${listed(who.joined)}.` : 'Nobody has joined yet.'}{who.waiting.length ? ` Waiting for ${listed(who.waiting)}.` : ''} What plays counts for everyone in it.</p>
-      <button type="button" className="ghost small" disabled={busy} onClick={() => {setBusy(true); void act(live, toast, `/api/together/${now.id}/${mine ? 'end' : 'leave'}`, {}, mine ? 'Ended' : 'You left').finally(() => setBusy(false));}}>{mine ? 'End' : 'Leave'}</button>
+      <button type="button" className="ghost small" disabled={busy} onClick={() => {setBusy(true); void act(live, toast, `/api/together/${now.id}/${mine ? 'end' : 'leave'}`, {}, mine ? 'Watch session ended' : 'You left the watch session').finally(() => setBusy(false));}}>{mine ? 'End' : 'Leave'}</button>
       {open}
     </div>;
   }

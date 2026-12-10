@@ -13,7 +13,7 @@ import {KEEP, failingOf, healthKey, healthQuery, healthsOf, nextOf} from './tier
 import type {Healths, Side} from './tiers';
 import {NOTICE, NOTICE_PAGE, callNow, cleanAddress, changed as homeChanged} from './notice';
 import {copied, forgetHub, forgetSeats, notMe, reportTracks} from './front';
-import {Said, answer as answerTogether, end as endTogether, leave as leaveTogether, setOpen as openTogether, shownTo, start as startTogether} from './together';
+import {Said, answer as answerTogether, end as endTogether, leave as leaveTogether, leaveNow, setOpen as openTogether, shownTo, start as startTogether} from './together';
 import {EARLIER, LINK, NEAR as WAIT_SAID, PAUSE, answered, brief, deliver, disconnect, forgetTrakt, keepLink, links, lookup, read, stopSending, syncOn, traktPause, waitingList} from './trakt';
 import type {Link} from './trakt';
 import {checkKey, hubAccount, keyOf, mdblist, type HubKey} from './mdblist';
@@ -2167,6 +2167,8 @@ async function routed(request: Request, env: Env, url: URL, ctx?: ExecutionConte
           if (got.joined) {if (ctx) ctx.waitUntil(logged('together', copied(env, hubId, got.session, me))); else await logged('together', copied(env, hubId, got.session, me));}
           return reply({});
         }
+        // Leave from a notification's button (public/sw.js), which holds no id: the one they are in, if it began before that was shown.
+        if (second === 'now' && third === 'leave' && method === 'POST') {const before = Number(body.before); if (!(before > 0)) bad(400, 'Since when?'); if (!await leaveNow(env, hubId, me, before)) bad(404, 'That has ended.'); return reply({});}
         if (second && third === 'leave' && method === 'POST') {await leaveTogether(env, hubId, me, second); return reply({});}
         if (second && third === 'end' && method === 'POST') {await endTogether(env, hubId, me, second); return reply({});}
       } catch (error) {if (error instanceof Said) bad(error.status, error.message); throw error;}
