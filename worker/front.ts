@@ -1295,13 +1295,22 @@ const GATE_PLAYS = new Set(['Movie', 'Episode', 'Video', 'MusicVideo']);
    Nothing is held back once that play has stopped or gone quiet, the session is over, or they left it. Only a title's versions, its
    file, and its details are answered so: the versions and the file by the hub itself (gateFor), the details as their server gave them
    with the gate's version alone (gated), as for a pause, and none of the hub's own work on versions done for it (rightFirst and the
-   rest). Browsing goes on: shows (their details too), seasons and rows as ever. One read of their session per ask, none while they are
+   rest). A title opened by its id among the titles (`/Items?Ids=<id>`, as Odin and the web app open one: oneById) is its details too.
+   Browsing goes on: shows (their details too), seasons and rows as ever. One read of their session per ask, none while they are
    in none (sessionOf, quick). */
 const LIVE = 300;
 // A title's details (VERSIONS without a part after the id), and the words in that place that are lists, not a title.
 const DETAILS = /^\/(?:users\/[^/]+\/)?items\/([\w-]{1,80})$/, LISTS = new Set(['latest', 'resume', 'root', 'counts', 'filters', 'filters2', 'suggestions']);
-async function apart(env: Env, hub: string, seat: Seat, lower: string): Promise<Says | null> {
-  const details = DETAILS.exec(lower)?.[1];
+/* The one title a list of titles by id asks for (`/Items?Ids=<id>`, with or without /Users/<id> before it); '' for any other request,
+   or for several. */
+const ITEMS = /^\/(?:users\/[^/]+\/)?items$/;
+function oneById(url: URL, lower: string): string {
+  if (!ITEMS.test(lower)) return '';
+  const ids = [...url.searchParams].filter(([name]) => name.toLowerCase() === 'ids').flatMap(([, value]) => value.split(',')).map(id => id.trim()).filter(Boolean);
+  return ids.length === 1 && /^[\w-]{1,80}$/.test(ids[0]) ? ids[0] : '';
+}
+async function apart(env: Env, hub: string, seat: Seat, lower: string, byId = ''): Promise<Says | null> {
+  const details = DETAILS.exec(lower)?.[1] ?? byId;
   const asked = details ? (LISTS.has(details) || packedKind(details).kind === 2 ? '' : details) : GATE_ANSWER.test(lower) ? /items\/([\w-]{1,80})\//.exec(lower)?.[1] : (file => file?.[1] ?? file?.[2])(FETCH.exec(lower));
   if (!asked) return null;
   const session = await sessionOf(env, hub, seat.person, now(), true), time = now();
@@ -1324,6 +1333,19 @@ function gated(value: unknown, origin: string, says: Says, details = false): unk
   const item = value as Record<string, unknown>, out = Object.fromEntries(Object.entries(item).filter(([name]) => name !== 'MediaSources' && name !== 'MediaStreams').map(([name, inner]) => [name, gated(inner, origin, says)]));
   if (details && (Array.isArray(item.MediaSources) || GATE_PLAYS.has(String(item.Type)))) Object.assign(out, {MediaSources: [gateSource(origin, says)], MediaStreams: gateStreams(says)});
   return out;
+}
+/* A request's query with MediaSources taken out of the fields it asks for (Fields, in any case; one left with none goes), as it came
+   when it names none. */
+function sourceless(search: string): string {
+  const params = new URLSearchParams(search), keys = [...new Set([...params.keys()].filter(name => name.toLowerCase() === 'fields'))];
+  let changed = false;
+  for (const key of keys) {
+    const fields = params.getAll(key).flatMap(value => value.split(',')), kept = fields.filter(field => field.trim().toLowerCase() !== 'mediasources');
+    if (kept.length === fields.length) continue;
+    changed = true; params.delete(key);
+    if (kept.length) params.set(key, kept.join(','));
+  }
+  return !changed ? search : params.size ? `?${params}` : '';
 }
 const MEDIASOURCEID = (url: URL) => [...url.searchParams].find(([name]) => name.toLowerCase() === 'mediasourceid')?.[1] ?? '';
 /* What the hub answers itself for a paused (or spent) person, before their server is asked anything; null for what goes on as usual. */
@@ -1852,7 +1874,7 @@ export async function front(request: Request, site: Env, ctx: ExecutionContext, 
   const says = seat?.paused ? PAUSED : over ? spent() : null;
   // Watching together, one play at a time (apart): another title asked to play, or its details opened, while the session's play is
   // live meets the gate too. `gateSays`: either gate, which the rest of this request answers alike.
-  const elsewhere = seat && !says ? await apart(env, hub, seat, lower) : null, gateSays = says ?? elsewhere;
+  const byId = oneById(url, lower), elsewhere = seat && !says ? await apart(env, hub, seat, lower, byId) : null, gateSays = says ?? elsewhere;
   // Who asked, for the copy owner's own request log at Cloudflare, which blanks sign-ins and ids itself: the person's id within
   // the hub (people.id) and nothing else, never a sign-in, key, hub code, device or address. One line a request, from what is
   // already known. (PRIVACY.md, Where it lives.)
@@ -1882,6 +1904,10 @@ export async function front(request: Request, site: Env, ctx: ExecutionContext, 
   // library by library. So a watched list asked for under one of the person's own top-level libraries is answered from all of
   // what they have watched. Anything else under a parent (a show, a season, a folder) is passed on as asked.
   let search = url.search;
+  // Behind a gate the versions are the gate's (gated, below), so none are asked for: an app that names MediaSources in the fields it
+  // asks for (Infuse) has their server look up streams for a title's details and wait for them (AIOMetadata 4.2.3, read 10 Dec);
+  // without it the server answers with a stand-in version, put aside below all the same.
+  if (gateSays) search = sourceless(search);
   if (seat?.kind === VIA && reading && /^\/(users\/[^/]+\/)?items$/.test(lower)) {
     const params = new URLSearchParams(url.search), named = (name: string) => [...params.keys()].filter(key => key.toLowerCase() === name);
     const parent = named('parentid').map(key => params.get(key))[0], played = named('isplayed').map(key => params.get(key)?.toLowerCase())[0];
@@ -2238,7 +2264,10 @@ export async function front(request: Request, site: Env, ctx: ExecutionContext, 
     else text = swap(text, [[live.upId, live.jf], [live.up, token]]);
     // Only ever show a person themselves, never the rest of the household.
     if (lower === '/users' || lower === '/aiostreams/users') {try {const users = JSON.parse(text) as {Id: string}[]; text = JSON.stringify(users.filter(user => user.Id === live!.jf));} catch {/* leave as is */}}
-    if (gateSays && type.includes('json')) {try {text = JSON.stringify(gated(JSON.parse(text), url.origin, gateSays, VERSIONS.test(path)));} catch {/* leave as is */}}
+    if (gateSays && type.includes('json')) {
+      // (A title opened by its id, held for watching together: the title in the list is its details, given the gate's version.)
+      try {const got = JSON.parse(text) as {Items?: unknown}; text = JSON.stringify(elsewhere && byId && Array.isArray(got?.Items) ? {...gated(got, url.origin, gateSays) as object, Items: got.Items.map(item => gated(item, url.origin, gateSays, true))} : gated(got, url.origin, gateSays, VERSIONS.test(path)));} catch {/* leave as is */}
+    }
   }
   text = swap(text, [[from, base], [env.UP_ORIGIN + MOUNT, base]]);
   // Server info also names the AIOStreams host in a couple of extra fields. Drop any that still do.
