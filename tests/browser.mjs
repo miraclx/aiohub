@@ -770,7 +770,7 @@ await credit(owner, true);
 if (shots) {await owner.setViewportSize({width: 1280, height: 820}); await owner.locator('footer.credit').scrollIntoViewIfNeeded(); await owner.waitForTimeout(200); await owner.screenshot({path: `${shots}/batch8-footer-sponsor.png`}); await owner.setViewportSize({width: 390, height: 844});}
 // The manager opening the invite link before Ada has joined is asked to choose the page's password, like anyone holding the link
 // (no dead end), and is told they stay signed in. Left unanswered here: Ada chooses hers below.
-await owner.goto(link); await owner.getByRole('heading', {name: 'Hi Ada'}).waitFor(); await owner.getByText('Nobody has used this link yet. Choose a password for Ada’s page. It is asked for each time the page is opened.', {exact: true}).waitFor();
+await owner.goto(link); await owner.getByRole('heading', {name: 'Hi Ada'}).waitFor(); await owner.getByText('Nobody has used this link yet. Choose a password for Ada’s page. It is asked for on any other browser, and after signing out.', {exact: true}).waitFor();
 await owner.getByText('You stay signed in as the manager in your other tabs. This tab opens Ada’s page.', {exact: true}).waitFor(); assert.equal(await owner.getByText('hasn’t joined yet', {exact: false}).count(), 0); assert.ok(await owner.getByRole('button', {name: 'Continue'}).isDisabled());
 await credit(owner); await wide(owner, 'batch8-join-unused-link-as-manager');
 await owner.goto(BASE + '/#/'); await owner.getByText('Add someone to Family').waitFor();
