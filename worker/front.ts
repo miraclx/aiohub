@@ -5,10 +5,10 @@
 // untouched, so video and artwork go straight from the device to where they are kept and never through here. (Some
 // poster links point at the AIOStreams host's public image cache; they carry no sign-in.)
 // Taking a token away (sign-out, pause) reaches every running copy of the Worker within about twenty seconds.
-import {CERTS, FINISHED_AT, LANGUAGES, MARKS, NEAR_END, PAUSED_HEARD, PAUSED_MOST, SUBTITLE_MODES, inAbout, slug, untilReset} from '../src/data';
-import type {SubtitleMode} from '../src/data';
+import {AUDIO_MODES, CERTS, FINISHED_AT, LANGUAGES, MARKS, NEAR_END, PAUSED_HEARD, PAUSED_MOST, SUBTITLE_MODES, inAbout, slug, untilReset} from '../src/data';
+import type {AudioMode, SubtitleMode} from '../src/data';
 import type {Env} from './util';
-import {FINISHED} from './finished';
+import {FINISHED, endedOver} from './finished';
 import {uncued} from './cue';
 import {MOUNT, TESTING, blocked, borrowed, failed, getSecret, guesses, logged, newId, newToken, now, outward, outwardPairs, pastListed, putSecret, same, seal, serverIdFor, sha, swap, swapAll, unseal} from './util';
 import type {Call, Clear, Target, Undo} from './trakt';
@@ -25,11 +25,11 @@ import {spread} from './graph';
 import {where as whereKey} from './places';
 import {budgetOf, charge, countAs, counting, exact, hubKnown, hubPast, known as knownCount, limitOf, past, shareOf, whole} from './requests';
 import type {Facts, Kin, Listed, Pair, Source} from './versions';
-import {arranged, episodeFacts, exchanged, itemFacts, sameId} from './versions';
+import {arranged, canonical, episodeFacts, exchanged, itemFacts, sameId} from './versions';
 import {filmMarks, segmentsOf} from './skips';
 import {unpacked} from './here';
 import {fitting} from './limit';
-import {Said, claim, inIt, membersOf, overLimit, sessionOf} from './together';
+import {claim, inIt, membersOf, overLimit, sessionOf} from './together';
 import type {Session} from './together';
 import {HEDGE, askedOf, forgetSearch, searchFor, warm} from './search';
 import type {Server} from './servers';
@@ -86,7 +86,7 @@ interface Answer {AccessToken: string; User: {Id: string; Name?: string}; Sessio
 // limit: the daily limit that applies to them, 0 for none (requests.ts: their share of the hub's budget; read with the seat, so a change reaches their apps
 // within twenty seconds, as a pause does).
 // from: a person's setup kept ready on another listed Home server, answering while the one in use fails (readyFor, below): that server's host.
-interface Seat {setup: string; limit: number; cap: number; hub: string; person: string; subs: string[]; audio: string[]; mode: SubtitleMode; jf: string; paused: boolean; seen: number; up: string; upId: string; at: number; on: string; app: string; base: string; kind: string; trakt: boolean; scrobble: boolean; from?: string}
+interface Seat {setup: string; limit: number; cap: number; hub: string; person: string; subs: string[]; audio: string[]; mode: SubtitleMode; sound: AudioMode; jf: string; paused: boolean; seen: number; up: string; upId: string; at: number; on: string; app: string; base: string; kind: string; trakt: boolean; scrobble: boolean; from?: string}
 // Kept for a few seconds per running copy of the Worker, so a page of posters is one lookup, not fifty.
 // homes: with a Home list (api.ts, setHomes), every Home server of the hub, the one in use first, then the list in order: each person's
 // setup is kept ready on each but the one it is on (readyFor). The one in use too, as what a running copy read may be a switch old.
@@ -193,15 +193,15 @@ async function mint(env: Env, hub: string, person: string, jf: string, upstream:
    leave; their apps are signed out then, so this holds only for a seat a running copy still remembers): the gate alone (gateFor). */
 async function seatOf(env: Env, hub: string, id: string): Promise<Seat | null> {
   const known = seats.get(id); if (known && known.hub === hub && Date.now() - known.at < REMEMBER) return known;
-  const row = await env.DB.prepare("SELECT d.person, d.seen, d.app, d.name, json_extract(p.data, '$.settings.dailyShare') AS own, json_extract(g.data, '$.settings.dailyShare') AS shared, json_extract(h.data, '$.defaults.dailyShare') AS whole, json_extract(h.data, '$.budget') AS budget, coalesce(json_extract(p.data, '$.settings.subtitles'), json_extract(g.data, '$.settings.subtitles'), json_extract(h.data, '$.defaults.subtitles')) AS subs, coalesce(json_extract(p.data, '$.settings.languages'), json_extract(g.data, '$.settings.languages'), json_extract(h.data, '$.defaults.languages')) AS audio, coalesce(json_extract(p.data, '$.settings.subtitleMode'), json_extract(g.data, '$.settings.subtitleMode'), json_extract(h.data, '$.defaults.subtitleMode')) AS mode, p.paused OR p.left_at > 0 OR coalesce(json_extract(g.data, '$.paused'), 0) AS paused, p.jf, s.value, m.value AS via, (SELECT substr(q.value, 4, 16) FROM secrets q WHERE q.hub = d.hub AND q.owner = d.person AND q.kind = 'aiom') AS setup, EXISTS (SELECT 1 FROM secrets t WHERE t.hub = d.hub AND t.owner = d.person AND t.kind = ?) AS trakt, EXISTS (SELECT 1 FROM sync y WHERE y.hub = d.hub AND y.person = d.person AND y.matching = 1) AS synced FROM devices d JOIN people p ON p.hub = d.hub AND p.id = d.person JOIN hubs h ON h.id = d.hub LEFT JOIN groups g ON g.hub = p.hub AND g.id = p.grp LEFT JOIN secrets s ON s.hub = d.hub AND s.owner = d.person AND s.kind = 'upstream' LEFT JOIN secrets m ON m.hub = d.hub AND m.owner = d.person AND m.kind = ? WHERE d.id = ? AND d.hub = ?")
-    .bind(LINK, VIA, id, hub).first<{person: string; seen: number; app: string; name: string; own: number | null; shared: number | null; whole: number | null; budget: number | null; subs: string | null; audio: string | null; mode: string | null; paused: number; jf: string; value: string | null; via: string | null; setup: string | null; trakt: number; synced: number}>();
+  const row = await env.DB.prepare("SELECT d.person, d.seen, d.app, d.name, json_extract(p.data, '$.settings.dailyShare') AS own, json_extract(g.data, '$.settings.dailyShare') AS shared, json_extract(h.data, '$.defaults.dailyShare') AS whole, json_extract(h.data, '$.budget') AS budget, coalesce(json_extract(p.data, '$.settings.subtitles'), json_extract(g.data, '$.settings.subtitles'), json_extract(h.data, '$.defaults.subtitles')) AS subs, coalesce(json_extract(p.data, '$.settings.languages'), json_extract(g.data, '$.settings.languages'), json_extract(h.data, '$.defaults.languages')) AS audio, coalesce(json_extract(p.data, '$.settings.subtitleMode'), json_extract(g.data, '$.settings.subtitleMode'), json_extract(h.data, '$.defaults.subtitleMode')) AS mode, coalesce(json_extract(p.data, '$.settings.audioMode'), json_extract(g.data, '$.settings.audioMode'), json_extract(h.data, '$.defaults.audioMode')) AS sound, p.paused OR p.left_at > 0 OR coalesce(json_extract(g.data, '$.paused'), 0) AS paused, p.jf, s.value, m.value AS via, (SELECT substr(q.value, 4, 16) FROM secrets q WHERE q.hub = d.hub AND q.owner = d.person AND q.kind = 'aiom') AS setup, EXISTS (SELECT 1 FROM secrets t WHERE t.hub = d.hub AND t.owner = d.person AND t.kind = ?) AS trakt, EXISTS (SELECT 1 FROM sync y WHERE y.hub = d.hub AND y.person = d.person AND y.matching = 1) AS synced FROM devices d JOIN people p ON p.hub = d.hub AND p.id = d.person JOIN hubs h ON h.id = d.hub LEFT JOIN groups g ON g.hub = p.hub AND g.id = p.grp LEFT JOIN secrets s ON s.hub = d.hub AND s.owner = d.person AND s.kind = 'upstream' LEFT JOIN secrets m ON m.hub = d.hub AND m.owner = d.person AND m.kind = ? WHERE d.id = ? AND d.hub = ?")
+    .bind(LINK, VIA, id, hub).first<{person: string; seen: number; app: string; name: string; own: number | null; shared: number | null; whole: number | null; budget: number | null; subs: string | null; audio: string | null; mode: string | null; sound: string | null; paused: number; jf: string; value: string | null; via: string | null; setup: string | null; trakt: number; synced: number}>();
   seats.delete(id); if (!row) return null;
   // A device signed in before its person's sign-in changed (moved to their own AIOMetadata setup, renamed) has no session there
   // yet: one is made now, so the app carries on without being signed out.
   const kind = row.via ? VIA : 'upstream', upstream = await unseal<Upstream>(env, `${hub}/${row.person}/${kind}`, row.via ?? row.value);
   const answer = upstream?.auth ? JSON.parse(upstream.auth) as Answer : upstream ? await mint(env, hub, row.person, row.jf, upstream, kind) : null;
   if (!answer) return null;
-  const budget = budgetOf(env, row.budget), seat = {setup: row.setup ?? '', limit: limitOf(shareOf(row.own, row.shared, row.whole), budget), cap: budget, hub, person: row.person, subs: languagesOf(row.subs), audio: languagesOf(row.audio), mode: modeOf(row.mode), jf: row.jf, paused: !!row.paused, seen: row.seen, up: answer.AccessToken, upId: answer.User.Id, at: Date.now(), on: [row.app, row.name].filter(Boolean).join(' · '), app: row.app ?? '', base: upstream?.base ?? env.UP_ORIGIN + MOUNT, kind, trakt: !!row.trakt && !!env.TRAKT_CLIENT_ID, scrobble: !!row.trakt && !!row.synced && !!env.TRAKT_CLIENT_ID};
+  const budget = budgetOf(env, row.budget), seat = {setup: row.setup ?? '', limit: limitOf(shareOf(row.own, row.shared, row.whole), budget), cap: budget, hub, person: row.person, subs: languagesOf(row.subs), audio: languagesOf(row.audio), mode: modeOf(row.mode), sound: soundOf(row.sound), jf: row.jf, paused: !!row.paused, seen: row.seen, up: answer.AccessToken, upId: answer.User.Id, at: Date.now(), on: [row.app, row.name].filter(Boolean).join(' · '), app: row.app ?? '', base: upstream?.base ?? env.UP_ORIGIN + MOUNT, kind, trakt: !!row.trakt && !!env.TRAKT_CLIENT_ID, scrobble: !!row.trakt && !!row.synced && !!env.TRAKT_CLIENT_ID};
   if (seats.size > 2000) seats.clear(); seats.set(id, seat); return seat;
 }
 /* Home per request (docs/failover.md, step 5). A person's setup kept ready on each other listed Home server (native.ts, homesReady:
@@ -273,9 +273,9 @@ const resting = new Map<string, {n: number; at: number}>(), PACE = 900;
    title or show it finished ('' if none). Nothing when it was not noted. */
 interface Outcome {started: number; fresh: boolean; ended: string}
 async function note(env: Env, hub: string, seat: Seat, kind: 'start' | 'progress' | 'stop' | 'mark', text: string, where: {place: string; net: string}, origin: string, when = Date.now(), asked?: Called | null, counted = false): Promise<Outcome | undefined> {
-  let report: {ItemId?: string; PositionTicks?: number; IsPaused?: boolean; MediaSourceId?: unknown};
+  let report: {ItemId?: string; PositionTicks?: number; IsPaused?: boolean; MediaSourceId?: unknown; AudioStreamIndex?: unknown; SubtitleStreamIndex?: unknown};
   try {report = JSON.parse(text);} catch {return;}
-  const item = String(report.ItemId ?? '').slice(0, 200), key = `${hub}/${seat.person}/${item}`, last = noted.get(key) ?? 0, paused = report.IsPaused === true;
+  const item = canonical(String(report.ItemId ?? '').slice(0, 200)), key = `${hub}/${seat.person}/${item}`, last = noted.get(key) ?? 0, paused = report.IsPaused === true;
   // For Trakt, a pause (or carrying on after one) counts as it happens, not at the next once-a-minute note.
   const turned = kind === 'progress' && seat.scrobble && told.get(key) !== (paused ? 'paused' : 'playing');
   // So does a jump forward or back: Trakt counts on from where it was last told, so a skip leaves it behind until told again.
@@ -291,9 +291,13 @@ async function note(env: Env, hub: string, seat: Seat, kind: 'start' | 'progress
   if (noted.size > 5000) noted.clear(); noted.set(key, when);
   const stamp = Math.floor(when / 1000);
   let firstHere = false, started = kind === 'mark';
-  // The title as last noted, and this device's latest sitting with it, in one trip.
-  const [found, sat] = await env.DB.batch([env.DB.prepare('SELECT art, duration, position, playing, paused, since, updated, parts, pauses, idle, over FROM plays WHERE hub = ? AND person = ? AND item = ?').bind(hub, seat.person, item),
-    env.DB.prepare('SELECT started, position, playing, paused, since, updated, parts, pauses, idle, reached FROM sittings WHERE hub = ? AND person = ? AND item = ? AND device = ? AND undone = 0 ORDER BY started DESC LIMIT 1').bind(hub, seat.person, item, seat.on)]);
+  // The title as last noted, and this device's latest sitting with it, in one trip; until TRACKS_UNTIL, with the tracks the hub gave the
+  // version it plays (heardTracks).
+  const tracking = kind !== 'mark' && !counted && when < TRACKS_UNTIL;
+  const [found, sat, gave] = await env.DB.batch([env.DB.prepare('SELECT art, duration, position, playing, paused, since, updated, parts, pauses, idle, over FROM plays WHERE hub = ? AND person = ? AND item = ?').bind(hub, seat.person, item),
+    env.DB.prepare('SELECT started, position, playing, paused, since, updated, parts, pauses, idle, reached FROM sittings WHERE hub = ? AND person = ? AND item = ? AND device = ? AND undone = 0 ORDER BY started DESC LIMIT 1').bind(hub, seat.person, item, seat.on),
+    ...(tracking ? [env.DB.prepare("SELECT json_extract(items, '$.a') AS a, json_extract(items, '$.oa') AS oa FROM rows_cache WHERE hub = ? AND person = ? AND kind = 'size:' || ?").bind(hub, seat.person, idOf(item))] : [])]);
+  const tracks = tracking ? [heardTracks(env, hub, seat, kind as 'start' | 'progress' | 'stop', report, (gave?.results[0] ?? null) as {a: string | null; oa: string | null} | null, when)] : [];
   const known = (found.results[0] ?? null) as Noted | null, latest = (sat.results[0] ?? null) as (Noted & {started: number; reached: number}) | null;
   // A tick leaves a title at its end: the listed one, or the furthest point reached for a file that runs longer than listed.
   const position = kind === 'mark' ? (known?.over || known?.duration) ?? 0 : Math.max(0, Math.round(Number(report.PositionTicks ?? 0) / 1e7)), playing = kind === 'stop' || kind === 'mark' ? 0 : 1;
@@ -348,7 +352,7 @@ async function note(env: Env, hub: string, seat: Seat, kind: 'start' | 'progress
   // Sittings not heard from in 180 days go, now and then (and what is left of the starts once kept, migration 0010).
   const tidy = Math.random() < 0.02 ? [env.DB.prepare('DELETE FROM sittings WHERE hub = ? AND updated < ?').bind(hub, stamp - 180 * 86400), env.DB.prepare('DELETE FROM starts WHERE hub = ? AND at < ?').bind(hub, stamp - 180 * 86400), env.DB.prepare('DELETE FROM fetches WHERE hub = ? AND last < ?').bind(hub, stamp - 180 * 86400), env.DB.prepare('DELETE FROM watchlist_taps WHERE hub = ? AND at < ?').bind(hub, stamp - 180 * 86400),
     // (Watching together: what is linked to sittings gone, and sessions over that long ago.)
-    env.DB.prepare('DELETE FROM together_plays WHERE hub = ? AND started < ?').bind(hub, stamp - 180 * 86400), env.DB.prepare('DELETE FROM together_people WHERE hub = ? AND invited < ?').bind(hub, stamp - 180 * 86400), env.DB.prepare('DELETE FROM together WHERE hub = ? AND started < ?').bind(hub, stamp - 180 * 86400)] : [];
+    env.DB.prepare('DELETE FROM together_plays WHERE hub = ? AND started < ?').bind(hub, stamp - 180 * 86400), env.DB.prepare('DELETE FROM together_people WHERE hub = ? AND invited < ?').bind(hub, stamp - 180 * 86400), env.DB.prepare('DELETE FROM together WHERE hub = ? AND started < ?').bind(hub, stamp - 180 * 86400), ...tracks] : tracks;
   // Played or ticked here again, a title marked unwatched before (unmarked, below) is watched again: `unwatched` goes back to 0.
   // Rows from before pictures were kept are looked up once more, on their next start.
   // (`over` only ever grows, whichever of two reports that arrive at once is written last.)
@@ -471,6 +475,33 @@ async function listen(env: Env, hub: string, seat: Seat, kind: string, text: str
   const at = now();
   await env.DB.prepare('INSERT INTO heard_fields (hub, app, kind, sig, first, last) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (hub, app, kind, sig) DO UPDATE SET last = excluded.last, count = count + 1').bind(hub, app, kind, sig, at, at).run();
 }
+/* TEMPORARY (the owner, 9 Dec 2026: "we should know"): whether apps report the audio and subtitle tracks they play, and whether those are
+   the ones the hub gave the version to start with (startingAudio, startingSubtitles; kept by sized, `a`). Counts only, by hub, UTC day and
+   app (its Client name, as it signed in): for each kind of report (start, progress, stop), its AudioStreamIndex and its
+   SubtitleStreamIndex each said as matched, different, absent (the report had none) or unknown (nothing kept of what the hub gave that
+   version). Counted as reports are noted (every start and stop, a progress report at most once a minute, once in ten while paused), not
+   each one; never a play counted for someone else (watching together). No ids, titles or people: one rows_cache row per hub and day
+   (TRACKS, 'tracks:' and the day), read by the manager at GET /api/__report-tracks (reportTracks), and gone with the hub.
+   Remove after TRACKS_UNTIL: this, its call in note, `a` and `oa` in sized, reportTracks and its route (api.ts), and its test
+   (tests/api.test.mjs, "what apps report of the tracks"); then DELETE FROM rows_cache WHERE person = 'report-tracks'. */
+export const TRACKS_UNTIL = Date.UTC(2026, 11, 18), TRACKS = 'report-tracks';
+const heardAs = (sent: unknown, gave: unknown) => typeof sent !== 'number' ? 'absent' : typeof gave !== 'number' ? 'unknown' : sent === gave ? 'matched' : 'different';
+function heardTracks(env: Env, hub: string, seat: Seat, kind: 'start' | 'progress' | 'stop', report: {MediaSourceId?: unknown; AudioStreamIndex?: unknown; SubtitleStreamIndex?: unknown}, kept: {a: string | null; oa: string | null} | null, when: number) {
+  let given: unknown = null;
+  try {const version = typeof report.MediaSourceId === 'string' ? sourceOf(report.MediaSourceId) : ''; given = version ? (JSON.parse(kept?.a ?? '{}') as Record<string, unknown>)[version] : JSON.parse(kept?.oa ?? 'null');} catch {given = null;}
+  const pair = Array.isArray(given) ? given : [], app = seat.app.replace(/[^\w .+-]/g, '').trim().slice(0, 40) || '?';
+  const key = `${app}|${kind}|${heardAs(report.AudioStreamIndex, pair[0])}|${heardAs(report.SubtitleStreamIndex, pair[1])}`, path = `$."${key}"`;
+  return env.DB.prepare(`INSERT INTO rows_cache (hub, person, kind, at, items) VALUES (?1, ?2, ?3, ?4, json_object(?5, 1)) ON CONFLICT (hub, person, kind) DO UPDATE SET at = excluded.at, items = json_set(rows_cache.items, ?6, coalesce(json_extract(rows_cache.items, ?6), 0) + 1)`)
+    .bind(hub, TRACKS, `tracks:${new Date(when).toISOString().slice(0, 10)}`, Math.floor(when / 1000), key, path);
+}
+/* The counts above for one hub (its manager's to read), a line each: day, app, kind of report, audio, subtitles, how many. */
+export async function reportTracks(env: Env, hub: string) {
+  const rows = (await env.DB.prepare('SELECT substr(kind, 8) AS day, items FROM rows_cache WHERE hub = ? AND person = ? AND kind >= ? AND kind < ? ORDER BY kind').bind(hub, TRACKS, 'tracks:', 'tracks;').all<{day: string; items: string}>()).results;
+  return {until: new Date(TRACKS_UNTIL).toISOString().slice(0, 10), counts: rows.flatMap(row => {
+    let items: Record<string, number> = {}; try {items = JSON.parse(row.items);} catch {items = {};}
+    return Object.entries(items).sort(([x], [y]) => x < y ? -1 : 1).map(([key, count]) => {const [app, kind, audio, subtitles] = key.split('|'); return {day: row.day, app, kind, audio, subtitles, count};});
+  })};
+}
 const asPerson = (seat: Seat) => `MediaBrowser Client="AIOHub", Device="AIOHub", DeviceId="hub-${seat.jf}", Version="1", Token="${seat.up}"`;
 /* What is watched here, to Trakt, for a person whose Trakt is connected and whose sync is on (see trakt.ts, sync.ts). With sync
    off none of this runs: the seat says so (kept twenty seconds), the one read below asks the database again (`synced`), so a
@@ -504,8 +535,9 @@ async function scrobble(env: Env, hub: string, seat: Seat, kind: 'start' | 'prog
   // A stop, or the app's own tick during the sitting (one from the episode list a while later is no sitting), ending this
   // device's sitting with too little played to count: not a watch. Trakt was told it started, so it is told it paused, and where
   // (briefEnd); told of nothing still going, it hears nothing. Either way the title is as Trakt knew it before the sitting.
+  let sat: {parts: string | null; started: number; updated: number; reached: number} | null = null;
   if (kind === 'stop' || (kind === 'mark' && during)) {
-    const sat = await env.DB.prepare('SELECT parts, started, updated FROM sittings WHERE hub = ? AND person = ? AND item = ? AND device = ? AND undone = 0 ORDER BY started DESC LIMIT 1').bind(hub, seat.person, item, seat.on).first<{parts: string | null; started: number; updated: number}>();
+    sat = await env.DB.prepare('SELECT parts, started, updated, reached FROM sittings WHERE hub = ? AND person = ? AND item = ? AND device = ? AND undone = 0 ORDER BY started DESC LIMIT 1').bind(hub, seat.person, item, seat.on).first<{parts: string | null; started: number; updated: number; reached: number}>();
     if (sat && brief(sat, row.duration)) {
       const again = live && row.scrobbled_was ? row.scrobbled_was : 0, ids = live && row.duration ? row.ids ?? await idsOf(env, hub, seat, item) : null;
       const got = ids ? await deliver(env, hub, seat.person, item, {kind: 'pause', path: '/scrobble/pause', body: {...JSON.parse(ids) as Target, progress: await briefEnd(env, hub, seat.person, item, sat.started, position, row.duration)}}) : 'sent';
@@ -523,16 +555,18 @@ async function scrobble(env: Env, hub: string, seat: Seat, kind: 'start' | 'prog
   // Without a length there is no telling how far in; and under 1% there is nothing for Trakt to keep.
   if (kind !== 'mark' && !row.duration) return;
   // Trakt's episode is the listed one, so how far in is always against the listed length, 100 at most. For a title that runs
-  // longer than listed (`over`) that is left as it is for a start and a stop: a stop past the listed length says 100, and Trakt
-  // counts the listed episode as watched. Only its pause is held under 80% (as carry.ts does for a paused point), where Trakt
-  // would take it for a watch: paused partway through a longer file is not one.
-  const said = want === 'paused' && row.over ? Math.min(PAUSED_MOST, progress) : progress;
+  // longer than listed (`over`) a start goes as it is; its pause is held under 80% (as carry.ts does for a paused point), where Trakt
+  // would take it for a watch: paused partway through a longer file is not one. Its stop is a watch only when the sitting finished it
+  // as the site says (finished.ts, endedOver: within 5% of where earlier sittings got to), the same rule as a play gone quiet (trakt.ts,
+  // sweep): else it is held under 80% too, so Trakt keeps a spot and counts no watch. One meaning for both (the owner, 9 Dec).
+  const held = !!row.over && (want === 'paused' || (kind === 'stop' && !endedOver(sat && {position, reached: sat.reached})));
+  const said = held ? Math.min(PAUSED_MOST, progress) : progress;
   const call = kind === 'mark' ? {kind, path: '/sync/history', body: history(target, new Date().toISOString())}
     : kind !== 'stop' || progress >= 1 ? {kind: want === 'playing' ? 'start' as const : want === 'paused' ? 'pause' as const : 'stop' as const, path: `/scrobble/${want === 'playing' ? 'start' : want === 'paused' ? 'pause' : 'stop'}`, body: {...target, progress: said}} : null;
   const got = call ? await deliver(env, hub, seat.person, item, call) : 'sent';
   if (got === 'off') return;
   // A stop at 80% or more is a watch on Trakt's side, as is a tick: remembered as such, so a tick straight after adds nothing.
-  const kept = kind === 'mark' || (kind === 'stop' && progress >= 80) ? 'watched' : want;
+  const kept = kind === 'mark' || (kind === 'stop' && said >= 80) ? 'watched' : want;
   // A start over nothing still going keeps when Trakt last counted the title as watched, if it had (see above); else nothing.
   const fresh = kept === 'playing' && !live;
   await env.DB.prepare(`UPDATE plays SET scrobbled = ?, scrobbled_at = ?${fresh ? ', scrobbled_was = ?' : ''} WHERE hub = ? AND person = ? AND item = ?`).bind(kept, now(), ...(fresh ? [state === 'watched' ? row.scrobbled_at : null] : []), hub, seat.person, item).run();
@@ -578,7 +612,7 @@ async function seatFor(env: Env, hub: string, person: string, on: string, app: s
   const kind = row.via ? VIA : 'upstream', upstream = await unseal<Upstream>(env, `${hub}/${person}/${kind}`, row.via ?? row.value);
   const answer = upstream?.auth ? JSON.parse(upstream.auth) as Answer : upstream ? await mint(env, hub, person, row.jf, upstream, kind) : null;
   if (!answer) return null;
-  const seat: Seat = {setup: '', limit: 0, cap: 0, hub, person, subs: [], audio: [], mode: modeOf(null), jf: row.jf, paused: false, seen: now(), up: answer.AccessToken, upId: answer.User.Id, at: Date.now(), on, app,
+  const seat: Seat = {setup: '', limit: 0, cap: 0, hub, person, subs: [], audio: [], mode: modeOf(null), sound: soundOf(null), jf: row.jf, paused: false, seen: now(), up: answer.AccessToken, upId: answer.User.Id, at: Date.now(), on, app,
     base: upstream?.base ?? env.UP_ORIGIN + MOUNT, kind, trakt: !!row.trakt && !!env.TRAKT_CLIENT_ID, scrobble: !!row.trakt && !!row.synced && !!env.TRAKT_CLIENT_ID};
   if (countedSeats.size > 500) countedSeats.clear(); countedSeats.set(key, {seat, at: Date.now()}); return seat;
 }
@@ -635,13 +669,13 @@ async function shared(env: Env, hub: string, seat: Seat, kind: 'start' | 'progre
   if (any) await linked(env, hub, seat.person, item, own.started, session.id, seat.person, own.started).run();
   if (over.length) await overLimit(env, hub, session, (await env.DB.prepare('SELECT title FROM plays WHERE hub = ? AND person = ? AND item = ?').bind(hub, seat.person, item).first<{title: string}>())?.title ?? '', over);
 }
-/* What a session counted before someone joined it, theirs too (counted from its start, however late they joined), and the TEMPORARY
-   backfill's (backfill, below): each sitting it counted copied as theirs, as it stands, with the same times. Their own server: a finish
+/* What a session counted before someone joined it, theirs too (counted from its start, however late they joined): each sitting it
+   counted copied as theirs, as it stands, with the same times. Their own server: a finish
    ticked, dated when it ended; else the spot it was left at, dated then. Their Trakt, with its sync on: a finish added to their history,
    dated when it ended, through the outbox. A sitting with too little played to count (brief) is not copied, unless it is still going. */
 interface Led {person: string; item: string; started: number; device: string; position: number; playing: number; paused: number; since: number; updated: number; place: string | null; net: string | null; parts: string; pauses: number; idle: number; reached: number; version: string | null; subtitles: string | null; title: string; detail: string; duration: number; art: string; over: number; ids: string | null}
 const LED = 's.person, s.item, s.started, s.device, s.position, s.playing, s.paused, s.since, s.updated, s.place, s.net, s.parts, s.pauses, s.idle, s.reached, s.version, s.subtitles, p.title, p.detail, p.duration, p.art, p.over, p.ids';
-async function countPast(env: Env, hub: string, session: Session, person: string, plays: Led[], tell = true): Promise<number> {
+async function countPast(env: Env, hub: string, session: Session, person: string, plays: Led[]): Promise<number> {
   let counted = 0; const over = new Map<string, string[]>();
   for (const led of plays) {
     if (led.person === person || (!led.playing && brief(led, led.duration))) continue;
@@ -671,7 +705,7 @@ async function countPast(env: Env, hub: string, session: Session, person: string
     await env.DB.prepare("UPDATE plays SET ids = coalesce(ids, ?), scrobbled = 'watched', scrobbled_at = ? WHERE hub = ? AND person = ? AND item = ? AND updated = ?").bind(ids, led.updated, hub, person, led.item, led.updated).run();
     if (got === 'kept') await soon(env, hub, person);
   }
-  if (tell) for (const [title, people] of over) await overLimit(env, hub, session, title, people);
+  for (const [title, people] of over) await overLimit(env, hub, session, title, people);
   return counted;
 }
 /* Someone who just joined: what the session counted so far, from its start. */
@@ -679,26 +713,6 @@ export async function copied(env: Env, hub: string, session: Session, person: st
   const plays = (await env.DB.prepare(`SELECT ${LED} FROM together_plays t JOIN sittings s ON s.hub = t.hub AND s.person = t.person AND s.item = t.item AND s.started = t.started JOIN plays p ON p.hub = s.hub AND p.person = s.person AND p.item = s.item
     WHERE t.together = ? AND t.person = t.lead AND s.undone = 0 ORDER BY s.started`).bind(session.id).all<Led>()).results;
   return countPast(env, hub, session, person, plays);
-}
-/* TEMPORARY (owner, 9 Dec): a past evening recorded as if it had been a session, for 8 Dec 19:30-01:20 WAT and perhaps one more evening.
-   The starter's own plays that began in the window count for each person named, exactly as a late join copies them (countPast), and
-   the session is kept as ended ('backfill'). Refused when any of those plays was counted together before, so it never runs twice.
-   Remove after use: this function, its route in api.ts (POST /api/together/backfill), its test in tests/aiom.test.mjs and its line in
-   CHANGELOG.md; nothing else uses it. */
-export async function backfill(env: Env, hub: string, starter: string, people: unknown, from: number, to: number) {
-  const named = [...new Set(Array.isArray(people) ? people.filter((id): id is string => typeof id === 'string' && id !== starter) : [])];
-  const known = new Set((await env.DB.prepare('SELECT id FROM people WHERE hub = ?').bind(hub).all<{id: string}>()).results.map(row => row.id));
-  if (!known.has(starter) || !named.length || named.some(id => !known.has(id))) throw new Said(400, 'Name the starter and the others, from this hub.');
-  if (!(from > 0 && to > from && to - from <= 86400 && to <= now())) throw new Said(400, 'Give a window that has ended, a day long at most.');
-  const plays = (await env.DB.prepare(`SELECT ${LED} FROM sittings s JOIN plays p ON p.hub = s.hub AND p.person = s.person AND p.item = s.item WHERE s.hub = ? AND s.person = ? AND s.undone = 0 AND s.started >= ? AND s.started < ? ORDER BY s.started`).bind(hub, starter, from, to).all<Led>()).results.filter(led => !brief(led, led.duration));
-  if (await env.DB.prepare('SELECT 1 FROM together_plays WHERE hub = ? AND person = ? AND started >= ? AND started < ? LIMIT 1').bind(hub, starter, from, to).first()) throw new Said(409, 'Those plays were counted together already.');
-  const id = newId(), session: Session = {id, hub, starter, started: from, ended: to, why: 'backfill', moved: to, lead_person: null, lead_item: null, lead_on: null, lead_at: 0, lead_stopped: 0, told: '[]'};
-  await env.DB.batch([env.DB.prepare("INSERT INTO together (id, hub, starter, started, ended, why, moved) VALUES (?, ?, ?, ?, ?, 'backfill', ?)").bind(id, hub, starter, from, to, to),
-    ...[starter, ...named].map(person => env.DB.prepare('INSERT INTO together_people (together, hub, person, invited, joined, answered) VALUES (?, ?, ?, ?, ?, ?)').bind(id, hub, person, from, from, from)),
-    ...plays.map(led => linked(env, hub, starter, led.item, led.started, id, starter, led.started))]);
-  const counted: Record<string, number> = {};
-  for (const person of named) counted[person] = await countPast(env, hub, session, person, plays, false);
-  return {id, plays: plays.length, counted};
 }
 /* "Not me", from someone's own Activity: a play counted for them in a session goes from their history here, and, where their Trakt was
    told it was watched, from their Trakt (the one play, found by when it was told: an 'untick', as unmarked does for a tick taken back).
@@ -814,7 +828,7 @@ async function cleared(env: Env, hub: string, seat: Seat, id: string, when: numb
   if (!called || (type !== 'Movie' && type !== 'Episode')) return;
   await noteLine(env, hub, seat, {item: idOf(id), what: 'clear', off: false, title: called.title, detail: called.detail, art: called.art, kind: type}, when, where);
   if (!seat.trakt || seat.kind !== VIA || !await syncOn(env, hub, seat.person)) return;
-  const kept = (await env.DB.prepare('SELECT ids FROM plays WHERE hub = ? AND person = ? AND item = ?').bind(hub, seat.person, id).first<{ids: string | null}>())?.ids, ids = kept || await idsOf(env, hub, seat, id);
+  const kept = (await env.DB.prepare('SELECT ids FROM plays WHERE hub = ? AND person = ? AND item = ?').bind(hub, seat.person, canonical(id)).first<{ids: string | null}>())?.ids, ids = kept || await idsOf(env, hub, seat, id);
   if (!ids) return;
   const got = await deliver(env, hub, seat.person, `clear:${idOf(id)}`, {kind: 'clear', path: '/sync/playback', body: {find: JSON.parse(ids) as Target} satisfies Clear});
   if (got === 'kept') await soon(env, hub, seat.person);
@@ -857,12 +871,13 @@ async function episodesOf(seat: Seat, item: string, about: About, what: 'mark' |
     && (season == null || episode.ParentIndexNumber === season) && keep(episode) && !taken.has(`${episode.ParentIndexNumber}:${episode.IndexNumber}`) && !!taken.add(`${episode.ParentIndexNumber}:${episode.IndexNumber}`));
   // Only how many is noted, never whose or what.
   if (!episodes.length || episodes.length > EPISODES_MOST) {if (episodes.length) console.error(what, 'too many episodes', episodes.length); return null;}
-  return {series, season, episodes};
+  return {series, season, episodes: episodes.map(episode => ({...episode, Id: canonical(episode.Id!)}))};
 }
 /* `upTo`: "Up to Here Watched" on an episode (AIOStreams' own /AIOStreams/PlayedUpTo, which their server answers): that episode and
    every one before it in its show, specials left out, as their server marks them. Taken as a tick on the show limited to those
    episodes: the same notes, the same limit, one history add. (On a special, only the special.) */
-async function marked(env: Env, hub: string, seat: Seat, item: string, where: {place: string; net: string}, origin: string, when: number, upTo = false) {
+async function marked(env: Env, hub: string, seat: Seat, given: string, where: {place: string; net: string}, origin: string, when: number, upTo = false) {
+  const item = canonical(given);
   const called = await calledBy(seat, item), type = called?.about.Type, which = called?.about, reach = upTo && type === 'Episode' && (which!.ParentIndexNumber ?? 0) >= 1 && which!.IndexNumber != null ? which!.ParentIndexNumber! * 10000 + which!.IndexNumber : 0;
   if (type !== 'Series' && type !== 'Season' && !reach) return note(env, hub, seat, 'mark', JSON.stringify({ItemId: item}), where, origin, when, called);
   const about = called!.about, whole = reach ? await episodesOf(seat, String(about.SeriesId ?? ''), {Type: 'Series'}, 'mark', episode => episode.ParentIndexNumber! >= 1 && episode.ParentIndexNumber! * 10000 + episode.IndexNumber! <= reach)
@@ -949,7 +964,8 @@ function removal(targets: Target[]) {
   return {...(movies.length ? {movies} : {}), ...(shows.size ? {shows: [...shows.values()].map(show => ({ids: show.ids, seasons: [...show.seasons].map(([number, episodes]) => ({number, episodes: [...episodes].map(episode => ({number: episode}))}))}))} : {})};
 }
 const keyOf = (target: Target) => 'movie' in target ? (target.movie.ids.tmdb ? whereKey('movie', target.movie.ids.tmdb) : '') : target.show.ids.tmdb ? whereKey('show', target.show.ids.tmdb, target.episode.season, target.episode.number) : '';
-async function unmarked(env: Env, hub: string, seat: Seat, item: string, when = Date.now(), where = {place: '', net: ''}) {
+async function unmarked(env: Env, hub: string, seat: Seat, given: string, when = Date.now(), where = {place: '', net: ''}) {
+  const item = canonical(given);
   // With the title: what Trakt was last told of it and when, and the latest thing here for it (a tick alone is parts "marked").
   const at = now(), row = await env.DB.prepare(`SELECT title, detail, art, ids, scrobbled, scrobbled_at, (SELECT s.parts || '@' || s.updated FROM sittings s WHERE s.hub = plays.hub AND s.person = plays.person AND s.item = plays.item AND s.undone = 0 ORDER BY s.updated DESC LIMIT 1) AS last
     FROM plays WHERE hub = ? AND person = ? AND item = ?`).bind(hub, seat.person, item).first<{title: string; detail: string; art: string; ids: string | null; scrobbled: string | null; scrobbled_at: number | null; last: string | null}>();
@@ -1067,7 +1083,8 @@ function reachOf(range: string | null): {reach: number; open: boolean} {
   return best;
 }
 /* An id as fetches keep it: lower case, no dashes. A version's id goes in a JSON path (sized), so only letters, digits and _. */
-const idOf = (id: string) => id.toLowerCase().replace(/-/g, '');
+// (A title's id in its one form, learned:L-AM-07: here.ts, canonical.)
+const idOf = (id: string) => canonical(id).toLowerCase().replace(/-/g, '');
 const sourceOf = (id: string) => /^\w{1,80}$/.test(idOf(id)) ? idOf(id) : '';
 async function fetched(env: Env, hub: string, seat: Seat, id: string, asked: boolean, when: number, where: {place: string; net: string}, range: string | null, source: string) {
   const item = idOf(id), key = `${hub}/${seat.person}/${item}/${seat.on}/${asked ? 1 : 0}`, stamp = Math.floor(when / 1000), whole = fromStart(range), {reach, open} = reachOf(range);
@@ -1136,26 +1153,31 @@ async function sized(env: Env, seat: Seat, id: string, text: string) {
   let sources: unknown;
   try {sources = (JSON.parse(text) as {MediaSources?: unknown})?.MediaSources;} catch {return;}
   if (!Array.isArray(sources) || !sources.length) return;
-  const s: Record<string, number> = {}, d: Record<string, string> = {}, u: Record<string, string> = {}, v: string[] = [], wanted = wantedOf(seat);
-  for (const source of sources as {Id?: unknown; Size?: unknown; Name?: unknown; MediaStreams?: unknown; DefaultAudioStreamIndex?: unknown}[]) {
+  const s: Record<string, number> = {}, d: Record<string, string> = {}, u: Record<string, string> = {}, a: Record<string, (number | null)[]> = {}, v: string[] = [], wanted = wantedOf(seat);
+  for (const source of sources as {Id?: unknown; Size?: unknown; Name?: unknown; MediaStreams?: unknown; DefaultAudioStreamIndex?: unknown; DefaultSubtitleStreamIndex?: unknown}[]) {
     const at = typeof source?.Id === 'string' ? sourceOf(source.Id) : '', size = Number(source?.Size), said = at ? versionOf(source) : '';
     if (at) v.push(at);
     if (at && Number.isSafeInteger(size) && size > 0) s[at] = size;
     if (said) d[at] = said;
     // The subtitle it starts with, said (subtitlePick), for the sitting that plays it.
     const subs = at && source ? subtitlePick(source, seat.mode, wanted).said : ''; if (subs) u[at] = subs;
+    // TEMPORARY, until TRACKS_UNTIL (heardTracks): the audio and subtitle tracks it was given to start with, as indexes (null: none said;
+    // a version given neither is not kept).
+    const given = [source.DefaultAudioStreamIndex, source.DefaultSubtitleStreamIndex].map(index => typeof index === 'number' ? index : null);
+    if (at && Date.now() < TRACKS_UNTIL && given.some(index => index !== null)) a[at] = given;
   }
   if (!v.length) return;
   const single = sources.length === 1, one = single ? Object.values(s)[0] ?? null : null, od = single ? Object.values(d)[0] ?? null : null, ou = single ? Object.values(u)[0] ?? null : null;
   // `v`: every version's Id as the app was shown it, and `t` the title's own as it asked, for a single-item lookup by a version's Id (see
   // asTitle).
-  const uu = Object.keys(u).length ? {u} : {}, item = idOf(id), items = JSON.stringify({s, d, ...uu, v, t: id, ...(one ? {one} : {}), ...(od ? {od} : {}), ...(ou ? {ou} : {})}), key = `${seat.hub}/${seat.person}/${item}`, known = sizesAt.get(key);
+  const oa = single ? Object.values(a)[0] ?? null : null, aa = Object.keys(a).length ? {a} : {};
+  const uu = Object.keys(u).length ? {u} : {}, item = idOf(id), items = JSON.stringify({s, d, ...uu, ...aa, v, t: id, ...(one ? {one} : {}), ...(od ? {od} : {}), ...(ou ? {ou} : {}), ...(oa ? {oa} : {})}), key = `${seat.hub}/${seat.person}/${item}`, known = sizesAt.get(key);
   if (known && known.items === items && Date.now() - known.at < 3_600_000) return;
   if (sizesAt.size > 5000) sizesAt.clear();
   sizesAt.set(key, {items, at: Date.now()});
   const tidy = Math.random() < 0.02 ? [env.DB.prepare("DELETE FROM rows_cache WHERE hub = ? AND kind LIKE 'size:%' AND at < ?").bind(seat.hub, now() - 7 * 86400)] : [];
   await env.DB.batch([env.DB.prepare("INSERT INTO rows_cache (hub, person, kind, at, items) VALUES (?1, ?2, 'size:' || ?3, ?4, ?5) ON CONFLICT (hub, person, kind) DO UPDATE SET at = excluded.at, items = json_patch(rows_cache.items, ?6)")
-    .bind(seat.hub, seat.person, item, now(), items, JSON.stringify({s, d, ...uu, v, t: id, one, od, ou})), ...tidy]);
+    .bind(seat.hub, seat.person, item, now(), items, JSON.stringify({s, d, ...uu, ...aa, v, t: id, one, od, ou, ...(Date.now() < TRACKS_UNTIL ? {oa} : {})})), ...tidy]);
 }
 /* A single title asked for by Id (GET /Items/{id}, /Users/{id}/Items/{id}) that their server answered 404 (learned:L-PL-05): what the Id
    was, said in the log without the Id (a short hash of it, so repeats can be told apart): one of a title's versions as the app was shown
@@ -1366,7 +1388,7 @@ function factsFor(seat: Seat, item: string, playback: boolean): Promise<Facts | 
   // The show's list is kept, and so is what it says of each episode asked for (working that out takes a couple of milliseconds
   // on a show of a thousand episodes).
   if (kind === 4) return lookUp(seat, `e:${item.toLowerCase()}`, () => lookUp(seat, show, async () => ((await ask(`/Shows/${encodeURIComponent(show)}/Episodes?UserId=${encodeURIComponent(seat.upId)}`)) as {Items?: Listed[]} | null)?.Items
-    ?.map(({Id, Name, SeriesName, ParentIndexNumber, IndexNumber, RunTimeTicks, PremiereDate}) => ({Id, Name, SeriesName, ParentIndexNumber, IndexNumber, RunTimeTicks, PremiereDate})) ?? null)
+    ?.map(({Id, Name, SeriesName, ParentIndexNumber, IndexNumber, RunTimeTicks, PremiereDate, OriginalLanguage}) => ({Id, Name, SeriesName, ParentIndexNumber, IndexNumber, RunTimeTicks, PremiereDate, OriginalLanguage})) ?? null)
     .then(list => list ? episodeFacts(list, item) : null));
   if (!playback || kind === 2) return undefined;
   // A film's details usually pass through here just before a play, and leave its facts behind (rightFirst), so this call is made
@@ -1391,10 +1413,10 @@ function kinOf(env: Env, seat: Seat, item: string): Promise<Kin | null> | undefi
     if (!name) return null;
     const packed = unpacked(title), id = Number(packed?.id.startsWith('tmdb:') ? packed.id.slice(5) : it?.ProviderIds?.Tmdb) || 0, key = id ? await getSecret<string>(env, seat.hub, HUB_OWNER, 'key:tmdb') : null;
     const got = key ? await fetch(`${env.TMDB_API ?? 'https://api.themoviedb.org/3'}/search/${kind === 1 ? 'movie' : 'tv'}?query=${encodeURIComponent(name)}&api_key=${encodeURIComponent(key)}`, {headers: {accept: 'application/json', 'user-agent': 'AIOHub/1.0'}})
-      .then(answer => answer.ok ? answer.json() : null).catch(() => null) as {results?: {id?: number; name?: string; title?: string; original_name?: string; original_title?: string; vote_count?: number}[]} | null : null;
+      .then(answer => answer.ok ? answer.json() : null).catch(() => null) as {results?: {id?: number; name?: string; title?: string; original_name?: string; original_title?: string; original_language?: string; vote_count?: number}[]} | null : null;
     if (!Array.isArray(got?.results)) return {title: name, names: [], others: null};
     const self = got.results.find(work => work.id === id), names = [self?.name ?? self?.title, self?.original_name ?? self?.original_title].filter((text): text is string => !!text);
-    const kin: Kin = {title: name, names, others: got.results.filter(work => work.id !== id && (work.vote_count ?? 0) >= 3).map(work => ({name: work.name ?? work.title ?? '', original: work.original_name ?? work.original_title ?? '', votes: work.vote_count ?? 0}))};
+    const kin: Kin = {title: name, names, ...(typeof self?.original_language === 'string' && self.original_language ? {language: self.original_language.slice(0, 20)} : {}), others: got.results.filter(work => work.id !== id && (work.vote_count ?? 0) >= 3).map(work => ({name: work.name ?? work.title ?? '', original: work.original_name ?? work.original_title ?? '', votes: work.vote_count ?? 0}))};
     const tidy = Math.random() < 0.02 ? [env.DB.prepare("DELETE FROM rows_cache WHERE hub = ? AND person = ? AND kind LIKE 'kin:%' AND at < ?").bind(seat.hub, TMDB_OWNER, now() - KEEP_KIN)] : [];
     await env.DB.batch([env.DB.prepare('INSERT INTO rows_cache (hub, person, kind, at, items) VALUES (?, ?, ?, ?, ?) ON CONFLICT (hub, person, kind) DO UPDATE SET at = excluded.at, items = excluded.items').bind(seat.hub, TMDB_OWNER, KIN(title), now(), JSON.stringify(kin)), ...tidy]).catch(() => null);
     return kin;
@@ -1533,6 +1555,65 @@ function trackSaid(track: Track, code: string) {
   if (language) name = name.replace(new RegExp(`^${language.replace(/[^a-z]/gi, '')}\\b`, 'i'), '');
   name = name.replace(/[([](forced|default)[)\]]/gi, '').replace(/^[\s\-–:·|,]+|[\s\-–:·|,]+$/g, '').replace(/^[([](.*)[)\]]$/, '$1').trim().slice(0, 40);
   return [language, name || (forcedOnly(track) ? 'forced lines' : '')].filter(Boolean).join(' · ') || 'a track with no language';
+}
+/* Audio (src/settings.tsx; the owner, 9 Dec 2026): the track each version starts with (DefaultAudioStreamIndex), picked before its
+   subtitle (startingSubtitles reads it), by the person's choice, inherited like Subtitles:
+   - Original language (the default): the first track in the title's original language (originalFor), else the file's default as their
+     server gave it (AIOMetadata 4.2.3 gives every version track 1: streams.ts, mediaSourceFor);
+   - My language when there is one: the first track in one of their audio languages, theirs in their order, else Original's choice;
+   - The file's default: as their server gave it.
+   Languages are matched by meaning, whatever the form: "ja", "jpn" and "ja-JP" are one (sameLanguage). Versions are never moved here. A
+   version with fewer than two audio tracks, or none in the language, is left as it came; so is any version when nothing says the
+   title's original language. */
+const AUDIO_SAID: Record<string, string> = {cn: 'zh'};
+const soundOf = (saved: string | null): AudioMode => AUDIO_MODES.includes(saved as AudioMode) ? saved as AudioMode : 'original';
+// One code per language: the table's own group first (LANGUAGES: "pob" is Portuguese), else the code as a locale names it ("jpn", "fre"
+// and "ja-JP" are "ja"); TMDB's "cn" (Cantonese) is taken as Chinese, the language its tracks are labelled in. '' for none.
+export function languageKey(code: unknown): string {
+  const plain = String(code ?? '').trim().toLowerCase().split(/[-_]/)[0];
+  if (!plain || plain === 'und' || plain === 'mul' || plain === 'zxx' || !/^[a-z]{2,3}$/.test(plain)) return '';
+  const listed = LANGUAGES.find(one => one.tracks.includes(plain));
+  if (listed) return listed.name.toLowerCase();
+  if (AUDIO_SAID[plain]) return languageKey(AUDIO_SAID[plain]);
+  try {const canonical = Intl.getCanonicalLocales(plain)[0]?.toLowerCase().split('-')[0] ?? plain; const again = LANGUAGES.find(one => one.tracks.includes(canonical)); return again ? again.name.toLowerCase() : canonical;} catch {return plain;}
+}
+export const sameLanguage = (a: unknown, b: unknown) => {const one = languageKey(a); return !!one && one === languageKey(b);};
+export function audioPick(source: {MediaStreams?: unknown; DefaultAudioStreamIndex?: unknown}, sound: AudioMode, original: string, mine: string[]): number | undefined {
+  if (sound === 'file' || !Array.isArray(source.MediaStreams)) return undefined;
+  const audios = (source.MediaStreams as Track[]).filter(track => track?.Type === 'Audio' && typeof track.Index === 'number');
+  if (audios.length < 2) return undefined;
+  const first = original ? audios.find(track => sameLanguage(track.Language, original)) : undefined;
+  if (sound === 'mine') {
+    const keys = mine.map(languageKey).filter(Boolean), rank = (track: Track) => {const at = keys.indexOf(languageKey(track.Language)); return at < 0 ? keys.length : at;};
+    const theirs = audios.filter(track => rank(track) < keys.length).sort((a, b) => rank(a) - rank(b))[0];
+    if (theirs) return theirs.Index as number;
+  }
+  return first?.Index as number | undefined;
+}
+// Whether any version has a choice of audio to make: else nothing is waited for.
+const choosable = (text: string) => {
+  let answer: {MediaSources?: unknown}; try {answer = JSON.parse(text);} catch {return false;}
+  return Array.isArray(answer?.MediaSources) && (answer.MediaSources as {MediaStreams?: unknown}[]).some(source => Array.isArray(source?.MediaStreams) && (source.MediaStreams as Track[]).filter(track => track?.Type === 'Audio').length > 1);
+};
+/* The title's original language: as the answer itself says it (a title's details), else as their server's item says it (the facts looked
+   up beside the request: factsFor), else TMDB's (kinOf), waiting LATE_FACTS at most for both together, as rightFirst does. '' for none. */
+async function originalFor(text: string, facts: Promise<Facts | null> | undefined, kin: Promise<Kin | null> | undefined): Promise<string> {
+  try {const own = (JSON.parse(text) as {OriginalLanguage?: unknown}).OriginalLanguage; if (typeof own === 'string' && own.trim()) return own.trim();} catch {/* not an answer */}
+  const late = new Promise<null>(done => setTimeout(() => done(null), LATE_FACTS));
+  const known = facts ? await Promise.race([facts.catch(() => null), late]) : null;
+  if (known?.original) return known.original;
+  return (kin ? await Promise.race([kin.catch(() => null), late]) : null)?.language ?? '';
+}
+function startingAudio(text: string, seat: Pick<Seat, 'audio' | 'sound'>, original: string) {
+  let answer: {MediaSources?: unknown}; try {answer = JSON.parse(text);} catch {return text;}
+  if (!Array.isArray(answer?.MediaSources)) return text;
+  let changed = false;
+  for (const source of answer.MediaSources as Record<string, unknown>[]) {
+    if (!source || typeof source !== 'object') continue;
+    const at = audioPick(source, seat.sound, original, seat.audio);
+    if (at !== undefined && at !== source.DefaultAudioStreamIndex) {source.DefaultAudioStreamIndex = at; changed = true;}
+  }
+  return changed ? JSON.stringify(answer) : text;
 }
 function startingSubtitles(text: string, seat: Pick<Seat, 'subs' | 'audio' | 'mode'>) {
   if (seat.mode === 'file') return text;
@@ -2166,10 +2247,15 @@ export async function front(request: Request, site: Env, ctx: ExecutionContext, 
     try {text = JSON.stringify(strip(JSON.parse(text)));} catch {/* leave as is */}
   }
   // The versions AIOStreams gave through their own setup, counted for the Servers card (servers.ts, countStreams), as they came.
-  if (asked && live?.kind === VIA && !says && request.method !== 'HEAD' && asked[2]?.toLowerCase() === '/playbackinfo' && upstream.status === 200 && type.includes('json')) ctx.waitUntil(logged('streamed', countStreams(env, hub, asked[1], text)));
+  if (asked && live?.kind === VIA && !says && request.method !== 'HEAD' && asked[2]?.toLowerCase() === '/playbackinfo' && upstream.status === 200 && type.includes('json')) ctx.waitUntil(logged('streamed', countStreams(env, hub, canonical(asked[1]), text)));
   if (asked && live && !says && upstream.status === 200 && type.includes('json') && text.includes('"MediaSources"')) text = await rightFirst(env, live, asked[1], text, named, pair, facts, kin, asked[2]?.toLowerCase() === '/playbackinfo' ? got => ctx.waitUntil(logged('noteSubtitles', noteSubtitles(env, live!.hub, live!.person, got))) : undefined);
-  // The subtitle each version starts with, and the user an app reads, by the person's Subtitles (subtitled, above).
-  if (asked && live && !says && upstream.status === 200 && type.includes('json') && text.includes('"MediaSources"')) text = startingSubtitles(namedTracks(text), live);
+  // The audio each version starts with, by the person's Audio (startingAudio, above), then the subtitle, which goes by that audio, and the
+  // user an app reads, by their Subtitles (subtitled, above).
+  if (asked && live && !says && upstream.status === 200 && type.includes('json') && text.includes('"MediaSources"')) {
+    text = namedTracks(text);
+    if (live.sound !== 'file' && choosable(text)) text = startingAudio(text, live, await originalFor(text, facts, kin));
+    text = startingSubtitles(text, live);
+  }
   if (live && request.method === 'GET' && upstream.status === 200 && type.includes('json') && USER.test(lower)) text = subtitled(text, live);
   // Each version's size, as the app was given it, for how far a download of it got, and each said in brief for Activity (see sized).
   if (asked && live && !says && upstream.status === 200 && type.includes('json') && (text.includes('"Size"') || text.includes('"MediaStreams"'))) {const given = text; ctx.waitUntil(logged('sized', sized(env, live, asked[1], given)));}

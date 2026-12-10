@@ -2057,10 +2057,12 @@ test('a peek is no watch: a title opened for half a minute shows on Trakt as bei
   // Blade Runner is taken away again, for the tests after.
   sql(`DELETE FROM plays WHERE item = '${BLADE}'; DELETE FROM sittings WHERE item = '${BLADE}'`);
 });
-test('a file that runs longer than listed: Trakt gets the listed episode as watched from a stop past its end, and a pause there stays a pause', async () => {
+test('a file that runs longer than listed: a stop past its listed end is a watch on Trakt only if the sitting finished it as the site says (finished.ts), as for a play gone quiet; a pause there stays a pause', async () => {
   // Listed at 6000 seconds, as every title here; the file runs on. A report past the listed length by more than the margin (5%
-  // here) flags it (front.ts, note). How far in is still told against the listed length, 100 at most: a start and a stop go as
-  // they always did, so the stop counts as a watch of the listed title. Only the pause is held under 80%, where Trakt keeps a spot.
+  // here) flags it (front.ts, note). How far in is still told against the listed length, 100 at most: a start goes as it always did.
+  // A pause is held under 80%, where Trakt keeps a spot, and so is a stop that did not finish it: the first sitting past the listed end
+  // cannot know where the end is (it reads as stopped on the site), and the cron's stop for a play gone quiet says the same (the next
+  // test). One meaning (the owner, 9 Dec).
   const LONG = pack('movie', 'tt0071562'), film = {movie: {ids: {tmdb: 240, imdb: 'tt0071562'}}}, state = () => sql(`SELECT scrobbled, over FROM plays WHERE item = '${LONG}'`)[0];
   HELD[LONG] = {Id: LONG, Type: 'Movie', Name: 'The Long Cut', ProviderIds: {Tmdb: '240', Imdb: 'tt0071562'}, UserData: {}};
   trakt.calls = [];
@@ -2074,8 +2076,16 @@ test('a file that runs longer than listed: Trakt gets the listed episode as watc
   assert.deepEqual(await heard(5), [
     {path: '/scrobble/start', body: {...film, progress: 0}}, {path: '/scrobble/start', body: {...film, progress: 100}},
     {path: '/scrobble/pause', body: {...film, progress: 79.99}}, {path: '/scrobble/start', body: {...film, progress: 100}},
-    {path: '/scrobble/stop', body: {...film, progress: 100}},
+    {path: '/scrobble/stop', body: {...film, progress: 79.99}},
   ]);
+  assert.deepEqual(state(), {scrobbled: 'stopped', over: 6400}); assert.deepEqual(waiting(), []);
+  // An hour later, played again from near the end to within 5% of 6400 and stopped: that sitting finished it, so the stop is a watch.
+  sql(`UPDATE plays SET updated = updated - 3600 WHERE item = '${LONG}'; UPDATE sittings SET started = started - 3600, updated = updated - 3600 WHERE item = '${LONG}'`);
+  trakt.calls = [];
+  await say('/Sessions/Playing', {ItemId: LONG, PositionTicks: 6000e7}, 300); await heard(1);
+  await say('/Sessions/Playing/Stopped', {ItemId: LONG, PositionTicks: 6300e7});
+  assert.deepEqual((await heard(2)).map(call => [call.path, call.body.progress]), [['/scrobble/start', 100], ['/scrobble/stop', 100]]);
+  assert.deepEqual(sql(`SELECT reached, position FROM sittings WHERE item = '${LONG}' ORDER BY started DESC LIMIT 1`)[0], {reached: 6400, position: 6300});
   assert.deepEqual(state(), {scrobbled: 'watched', over: 6400}); assert.deepEqual(waiting(), []);
   // Taken away again, for the tests after.
   sql(`DELETE FROM plays WHERE item = '${LONG}'; DELETE FROM sittings WHERE item = '${LONG}'`); trakt.calls = [];
@@ -2120,6 +2130,22 @@ test('a longer-than-listed title left by an app that went quiet is a watch on Tr
   quiet(); trakt.calls = []; await cron();
   assert.deepEqual(await heard(1), [{path: '/scrobble/stop', body: {...film, progress: 100}}]);
   sql(`DELETE FROM plays WHERE item = '${LONG}'; DELETE FROM sittings WHERE item = '${LONG}'`); trakt.calls = [];
+});
+test('one form per title: the same title reported in both forms of its id (bare with version 00, as some apps send it, and dashed with 01) is one play and one sitting, under the form AIOMetadata writes (learned:L-AM-07)', async () => {
+  const ONE = pack('movie', 'tt0071570'), BARE = `${ONE.replace(/-/g, '').slice(0, 26)}000000`;
+  HELD[ONE] = {Id: ONE, Type: 'Movie', Name: 'Two Forms', ProviderIds: {Tmdb: '250', Imdb: 'tt0071570'}, UserData: {}};
+  trakt.calls = [];
+  const kept = () => ({plays: sql(`SELECT item FROM plays WHERE replace(item, '-', '') IN ('${BARE}', '${ONE.replace(/-/g, '')}')`).map(row => row.item),
+    sittings: sql(`SELECT item FROM sittings WHERE replace(item, '-', '') IN ('${BARE}', '${ONE.replace(/-/g, '')}')`).map(row => row.item)});
+  // Started in one app under the bare form, stopped under the dashed one (as two apps, or one that changes form, would send them).
+  assert.equal((await say('/Sessions/Playing', {ItemId: BARE, PositionTicks: 0}, 300)).status, 204);
+  for (let i = 0; i < 50 && !kept().plays.length; i++) await pause(100);
+  assert.equal((await say('/Sessions/Playing/Stopped', {ItemId: ONE, PositionTicks: 300e7})).status, 204);
+  for (let i = 0; i < 50 && !sql(`SELECT 1 FROM sittings WHERE item = '${ONE}' AND position = 300`).length; i++) await pause(100);
+  assert.deepEqual(kept(), {plays: [ONE], sittings: [ONE]});
+  // (Trakt hears it start and stop, as one title, before the tests after.)
+  assert.deepEqual((await heard(2)).map(call => call.path), ['/scrobble/start', '/scrobble/stop']); assert.deepEqual(waiting(), []); trakt.calls = [];
+  sql(`DELETE FROM plays WHERE item = '${ONE}'; DELETE FROM sittings WHERE item = '${ONE}'; DELETE FROM trakt_outbox WHERE item = '${ONE}'`);
 });
 test('a call Trakt turns away (429) is kept and goes through a few seconds later, after the app has its answer', async () => {
   trakt.calls = []; trakt.refused = []; trakt.refuse = 1;
@@ -8525,7 +8551,7 @@ test('pictures go to the hub’s own Home setup, never to a person’s', async (
     assert.equal(picture.status, 302); assert.equal(picture.location, `${UP}/jellyfin/${home}/Items/${ITEM}/Images/Primary?tag=x`);
   }
 });
-/* ---------- watching together (worker/together.ts, front.ts: shared, copied, backfill, notMe; learned:D-WT-1) ---------- */
+/* ---------- watching together (worker/together.ts, front.ts: shared, copied, notMe; learned:D-WT-1) ---------- */
 /* A sign-in to the site made straight in the database, for one person, and a client that uses it; a device of theirs for notifications
    (a browser's own keys, at a push service's address: the test run sends there through the stand-in), and what one said, read with its keys. */
 const siteAs = person => {
@@ -8544,10 +8570,10 @@ const pushRead = (bytes, device) => {
 };
 const untilSo = async (check, what) => {for (let i = 0; i < 80; i++) {const got = await check(); if (got) return got; await pause(150);} assert.fail(what);};
 // Titles of their own for these tests, by TMDB id: films PG, and a show Ben's limit (Kids) does not let through.
-const TG = {film: packedId(1, 90001), other: packedId(1, 90003), same: packedId(1, 90004), pg: packedId(1, 90005), late: packedId(1, 90006), past: packedId(1, 90007), show: packedId(2, 90002), ep1: packedId(4, 90002, 1, 1), ep2: packedId(4, 90002, 1, 2)};
+const TG = {film: packedId(1, 90001), other: packedId(1, 90003), same: packedId(1, 90004), pg: packedId(1, 90005), late: packedId(1, 90006), show: packedId(2, 90002), ep1: packedId(4, 90002, 1, 1), ep2: packedId(4, 90002, 1, 2)};
 Object.assign(HELD, {[TG.film]: {Id: TG.film, Type: 'Movie', Name: 'Shared Film', ProviderIds: {Tmdb: '90001'}}, [TG.other]: {Id: TG.other, Type: 'Movie', Name: 'Her Own Film', ProviderIds: {Tmdb: '90003'}},
   [TG.same]: {Id: TG.same, Type: 'Movie', Name: 'Both Screens', ProviderIds: {Tmdb: '90004'}}, [TG.pg]: {Id: TG.pg, Type: 'Movie', Name: 'After He Left', ProviderIds: {Tmdb: '90005'}},
-  [TG.late]: {Id: TG.late, Type: 'Movie', Name: 'Before He Joined', ProviderIds: {Tmdb: '90006'}}, [TG.past]: {Id: TG.past, Type: 'Movie', Name: 'Last Night', ProviderIds: {Tmdb: '90007'}},
+  [TG.late]: {Id: TG.late, Type: 'Movie', Name: 'Before He Joined', ProviderIds: {Tmdb: '90006'}},
   [TG.show]: {Id: TG.show, Type: 'Series', Name: 'Late Show', ProviderIds: {Tmdb: '90002'}},
   [TG.ep1]: {Id: TG.ep1, Type: 'Episode', Name: 'Pilot', SeriesId: TG.show, SeriesName: 'Late Show', ParentIndexNumber: 1, IndexNumber: 1, ProviderIds: {}}, [TG.ep2]: {Id: TG.ep2, Type: 'Episode', Name: 'Second', SeriesId: TG.show, SeriesName: 'Late Show', ParentIndexNumber: 1, IndexNumber: 2, ProviderIds: {}}});
 /* Ben's own app, on a TV of his ("Test · TV"), and each report of his or hers dated `ago` seconds back. */
@@ -8685,30 +8711,6 @@ test('watching together is one play at a time: while the session’s play is liv
     assert.equal((await ada.ask('POST', `/api/together/${next}/leave`, {})).status, 200); assert.notEqual((await offered(adaAsks, TG.other))?.Id, GATE, 'after Leave'); assert.notEqual((await offered(benAsks, TG.other))?.Id, GATE, 'whoever played it left');
   } finally {
     sql(`UPDATE together SET ended = unixepoch() WHERE hub = '${hubId}' AND ended = 0; DELETE FROM sessions WHERE id IN ('${ada.id}', '${ben.id}')`); tgDone();
-  }
-});
-test('TEMPORARY: the backfill records a past evening as a session, for the manager alone: the starter’s plays then count for each person named as a late join does (history, a finish ticked on their server dated when it ended, their Trakt history with the same time), once only; Not me takes the one play off their Trakt', async () => {
-  const hubId = await tgReady(), ada = siteAs('ada'), now_ = () => Math.floor(Date.now() / 1000);
-  try {
-    // Last night, with no session: Ben watched a film through on his TV.
-    await played(benSays, TG.past, 20000, 19000); const his = await untilSo(() => sittingsOf('ben', TG.past).find(row => row.position === 5820), 'his noted'); assert.deepEqual(sittingsOf('ada', TG.past), []);
-    const window = {starter: 'ben', people: ['ada'], from: now_() - 21000, to: now_() - 18000};
-    assert.equal((await ada.ask('POST', '/api/together/backfill', window)).status, 403); assert.equal((await adaSite('POST', '/api/together/backfill', window)).status, 403);
-    trakt.calls = []; fake.ticks = []; trakt.added = [];
-    const done = await owner('POST', '/api/together/backfill', window); assert.equal(done.status, 200, JSON.stringify(done.body)); assert.deepEqual(done.body.counted, {ada: 1});
-    const hers = sittingsOf('ada', TG.past)[0]; assert.deepEqual({...hers, person: 'x'}, {...his, person: 'x'});
-    assert.equal(sql(`SELECT why FROM together WHERE id = '${done.body.id}'`)[0].why, 'backfill');
-    const ended = new Date(sql(`SELECT updated FROM sittings WHERE person = 'ben' AND item = '${TG.past}'`)[0].updated * 1000).toISOString();
-    assert.deepEqual(fake.ticks.filter(one => one.id === TG.past).map(one => one.at), [ended]);
-    await untilSo(() => trakt.added.some(play => play.movie?.ids?.tmdb === 90007), 'her Trakt history');
-    assert.deepEqual(trakt.added.filter(play => play.movie?.ids?.tmdb === 90007).map(play => play.watched_at), [ended]);
-    assert.equal((await owner('POST', '/api/together/backfill', window)).status, 409, 'once only');
-    // Not me: the one play leaves her Trakt, found by its time.
-    const play = trakt.added.find(one => one.movie?.ids?.tmdb === 90007).id;
-    assert.equal((await ada.ask('POST', '/api/together/notme', {item: TG.past, started: hers.started})).status, 200);
-    await untilSo(() => trakt.removals.some(body => (body.ids ?? []).includes(play)), 'taken off her Trakt'); removalsMade += 1; // (her asking: counted with the others the tests make, which nothing else adds to) assert.deepEqual(sittingsOf('ada', TG.past), []);
-  } finally {
-    sql(`DELETE FROM sessions WHERE id = '${ada.id}'; DELETE FROM trakt_outbox WHERE person = 'ada'`); waited(); tgDone();
   }
 });
 test('signing out and removing a person', async () => {

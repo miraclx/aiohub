@@ -181,7 +181,8 @@ either way. With MDBList sync on, the setup is told to pass plays and saves to M
    request (10 on later tries); one within 4 minutes, by the run under way. Background work and the person's page say until when.
 
 **Rules:** a tick covers 3,000 episodes at most. A player silent **30 minutes** is stopped for Trakt where it was; a file longer than
-listed that its sitting did not finish (95% of the furthest an earlier one got to) is stopped under 80%, so Trakt keeps a spot and counts no watch.
+listed that its sitting did not finish (95% of the furthest an earlier one got to) is stopped under 80%, so Trakt keeps a spot and counts no watch,
+whether the app said stop or went quiet.
 
 **Kept**, by hub and person: the outbox; what was sent (the ledger, flow 6) until the person goes; Activity's app lines and file
 fetches 180 days; notes of saves and drops until Trakt is disconnected.

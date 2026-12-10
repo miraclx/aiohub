@@ -12,6 +12,18 @@ Newest first. Dates are the commit dates on `main`.
   "Ada +1" on a shared play is one button: its tooltip names everyone, and pressed it opens a small menu of them, each a link to their
   Activity (Escape or a press elsewhere closes it). The ⋯ details are place and quality again, without "With …"; on your own, "with
   Ada" after the device is a link to Ada's Activity on the manager's view. learned:D-WT-1, D-AC-3. Migration 0090 (one new column).
+- One id per title (owner, 9 Dec; learned:L-AM-07): apps send a title's id in two forms (dashed with version 01, or bare with 00), which
+  made two plays of one title (one person had 12 such pairs). Everything kept by a title's id is now kept in the form AIOMetadata writes,
+  and what was kept twice before is folded once by the background work (Clearing old activity's hourly look, the first time it runs):
+  one play per title with the furthest position, its sittings moved to it. Activity shows one line per title.
+- TEMPORARY, until 17 Dec (owner: "we should know"): the hub counts, by day and app, whether apps' play reports say which audio and
+  subtitle track they play and whether that matches what the hub gave the version (matched, different, absent, or unknown). Counts only,
+  no titles or people; the manager reads them at GET /api/__report-tracks. To be removed after that date (front.ts, heardTracks).
+- Audio (owner, 9 and 10 Dec), under Playback beside Subtitles, for the hub, a group or a person: Original language (the default),
+  My language when there is one, or The file's default. Each version of a title starts on that track (the language the title was made
+  in, else the file's default; or the person's own language where the file has it, else the original), and its subtitle is then
+  picked for that audio: Japanese audio starts with English subtitles on "When the audio isn't in your language", an English dub with
+  none. Versions stay in their order. Nothing saved changes; where nothing is set, Original language applies. learned:D-AU-1.
 - Watch together (owner, 9 Dec): on your own page, under You, pick people of your hub and press Start. Each is asked on their devices and
   joins from their page; you hear who joined. While it runs, a slim bar at the top of every page says whom you're watching with, with
   Leave or End. The first play in it counts for everyone who joined, whoever presses play and whatever title, from the start even for
@@ -21,12 +33,16 @@ Newest first. Dates are the commit dates on `main`.
   names in it) (the same title or show, and the screen playing it, go on). The same title on two screens counts once each, from their own. A title over someone's content limit isn't counted for them and the starter is told once. It ends with End, 45 minutes
   with nothing playing, or 8 hours; one at a time each. Activity shows a shared play once ("Ada +1", names in the tooltip, "With Ben" in
   its ⋯); on your own, "with Ada", and Not me in its ⋯ takes one counted for you off your history and your Trakt. Two notification
-  switches for members: Asked to watch together, and Who joined your watch together. A TEMPORARY manager-only route records one past
-  evening as a session (to be removed after use). learned:D-WT-1. Migration 0089 (three new tables).
+  switches for members: Asked to watch together, and Who joined your watch together. learned:D-WT-1. Migration 0089 (three new tables).
+- A one-off manager-only route recorded 8 Dec's evening as a watch together session; it was used once and is removed.
 - A player gone quiet on a file that runs longer than its listing is a watch on Trakt only when the site counts it finished (95% of the
   furthest an earlier sitting got to); before that, the half-hour stop goes under 80%, so Trakt keeps a spot and counts no watch.
+- A stop the app says itself, on a file that runs longer than its listing, follows the same rule (owner, 9 Dec: one meaning): a watch on
+  Trakt only when that sitting finished it as the site counts it; before, a stop past the listed end always told Trakt 100%.
 - The sign-up page's check (`/api/open`) asks for the setup code only while sign-up is open; a full site no longer says it needs one.
 - An unused API action that set a person's app PIN is gone (nothing in the site called it).
+- The app PIN itself is gone (owner, 9 Dec): made for every person, returned with their sign-in details, never asked for at sign-in.
+  New sign-ins hold none; one kept before is left in place, never read or sent, and dropped when that sign-in is next written.
 - Activity's Show is one pick of groups and people (owner; learned:D-AC-2). Open, it has a search ("Search people and groups…"),
   then the groups with how many are in each, then the people, each with a tick box. Picked, each shows as a chip ("Family ×",
   "Eniola ×") with + Add and Clear; on a phone the control says "2 picked" and the chips wrap under it. Lines show for everyone in

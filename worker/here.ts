@@ -35,6 +35,14 @@ export function unpacked(id: string): {id: string; type: 'movie' | 'series'} | n
   return {id: from === 1 ? `tt${String(numeric).padStart(7, '0')}` : `tmdb:${numeric}`, type: kind === 1 ? 'movie' : 'series'};
 }
 
+/* A title's id in its one form, in SQL, for a column of ids, as versions.ts's canonical makes it in code (learned:L-AM-07): lower case,
+   dashed, version byte 01, for an AIOMetadata packed id; any other id as it is. `flat`: the form without dashes, as fetches keep it. */
+export function canonicalSql(column: string, flat = false): string {
+  const hex = `lower(replace(${column}, '-', ''))`;
+  const made = flat ? `substr(${hex}, 1, 26) || '010000'` : `substr(${hex}, 1, 8) || '-' || substr(${hex}, 9, 4) || '-' || substr(${hex}, 13, 4) || '-' || substr(${hex}, 17, 4) || '-' || substr(${hex}, 21, 6) || '010000'`;
+  return `(CASE WHEN length(${hex}) = 32 AND substr(${hex}, 1, 2) = 'a1' AND substr(${hex}, 27, 6) IN ('000000', '010000') AND ${hex} NOT GLOB '*[^0-9a-f]*' THEN ${made} ELSE ${column} END)`;
+}
+
 const head = (token = '') => ({accept: 'application/json', 'content-type': 'application/json', 'user-agent': 'AIOHub/1.0', authorization: `MediaBrowser Client="AIOHub", Device="AIOHub", DeviceId="aiohub-carry", Version="1"${token ? `, Token="${token}"` : ''}`});
 /* The person's own server, signed in to the way an app would, for as long as the work takes. `calls` counts what was asked of it. */
 export async function server(via: Via) {

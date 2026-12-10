@@ -69,6 +69,16 @@ const TITLES = {
   // version in Japanese, one dubbed in English.
   'film-anime': {Name: 'Blue Lantern', Type: 'Movie', RunTimeTicks: 5400 * 1e7, MediaSources: ['jpn', 'eng'].map(audio => ({Id: `anime-${audio}`, Name: audio.toUpperCase(), Path: `https://streams.example/anime-${audio}.mkv`, Protocol: 'Http', IsRemote: true, SupportsDirectPlay: true, Container: 'mkv', DefaultAudioStreamIndex: 0, DefaultSubtitleStreamIndex: null,
     MediaStreams: [{Type: 'Audio', Index: 0, Language: audio}, {Type: 'Subtitle', Index: 1, Language: 'eng', IsForced: true, Title: 'English - Full (Forced)'}, {Type: 'Subtitle', Index: 2, Language: 'eng', IsForced: false, Title: 'English - Signs-Songs'}]}))},
+  // A film made in Japanese (its server says "ja"; the tracks say "jpn" and "ja"), for the audio each version starts with (worker/front.ts,
+  // startingAudio) and the subtitle that follows it: one version with English and Japanese audio, English signs and songs and full
+  // English lines; an English dub with full English lines; one in Italian and French with English lines (the file starts on French);
+  // and one with English and Japanese audio, the Japanese track labelled with two letters. Their server gives each its track 1, or the
+  // file's own, as AIOMetadata does. The same again with no original language said (film-audio-unsaid).
+  ...Object.fromEntries([['film-audio', 'ja', 'aud'], ['film-audio-unsaid', null, 'aun']].map(([id, original, v]) => [id, {Name: original ? 'Harbor Moon' : 'Harbor Moon Again', Type: 'Movie', RunTimeTicks: 5400 * 1e7, OriginalLanguage: original, MediaSources: [
+    {Id: `${v}-dual`, Name: 'DUAL', DefaultAudioStreamIndex: 1, MediaStreams: [{Type: 'Video', Index: 0}, {Type: 'Audio', Index: 1, Language: 'eng'}, {Type: 'Audio', Index: 2, Language: 'jpn'}, {Type: 'Subtitle', Index: 3, Language: 'eng', Title: 'English - Signs & Songs'}, {Type: 'Subtitle', Index: 4, Language: 'eng', Title: 'English - Full'}]},
+    {Id: `${v}-dub`, Name: 'DUB', DefaultAudioStreamIndex: 1, MediaStreams: [{Type: 'Video', Index: 0}, {Type: 'Audio', Index: 1, Language: 'eng'}, {Type: 'Subtitle', Index: 2, Language: 'eng'}]},
+    {Id: `${v}-other`, Name: 'OTHER', DefaultAudioStreamIndex: 2, MediaStreams: [{Type: 'Video', Index: 0}, {Type: 'Audio', Index: 1, Language: 'ita'}, {Type: 'Audio', Index: 2, Language: 'fre'}, {Type: 'Subtitle', Index: 3, Language: 'eng'}]},
+    {Id: `${v}-ja`, Name: 'JA', DefaultAudioStreamIndex: 1, MediaStreams: [{Type: 'Video', Index: 0}, {Type: 'Audio', Index: 1, Language: 'eng'}, {Type: 'Audio', Index: 2, Language: 'ja'}]}].map(source => ({...source, Path: `https://streams.example/${source.Id}.mkv`, Protocol: 'Http', IsRemote: true, SupportsDirectPlay: true, Container: 'mkv', DefaultSubtitleStreamIndex: null}))}])),
   'film-gate': {Name: 'Lantern Road', Type: 'Movie', RunTimeTicks: 5400 * 1e7, MediaSources: ['1080p', '2160p'].map((name, n) => ({Id: `src${n}0000000000000000000000000000`, Name: name, Path: `https://streams.example/${n}.mkv`, Protocol: 'Http', IsRemote: true, SupportsDirectPlay: true, Container: 'mkv'}))},
 };
 http.createServer(async (request, answer) => {
@@ -268,9 +278,11 @@ test('the manager builds a hub', async () => {
 test('sign-in details load one person at a time and never ride in the page', async () => {
   const state = (await owner('GET', '/api/state')).body;
   assert.equal(state.hub.defaults.quality, 'best');
-  assert.ok(!JSON.stringify(state).includes('password":"' + 'x') && state.hub.people.every(person => person.password === '' && person.pin === null));
+  assert.ok(!JSON.stringify(state).includes('password":"' + 'x') && state.hub.people.every(person => person.password === '' && !('pin' in person)));
   const details = (await owner('GET', '/api/people/ada/signin')).body;
-  assert.match(details.password, /^[a-z]+-[a-z]+-[a-z]+-\d\d$/); assert.match(details.pin, /^\d{6}$/); assert.match(details.link, /#\/join\/i[\w-]{20,}$/);
+  // A username, the app password and the invite link: nothing else (the PIN once made for each person was never asked for, and is gone).
+  assert.deepEqual(Object.keys(details).sort(), ['link', 'password', 'username']);
+  assert.match(details.password, /^[a-z]+-[a-z]+-[a-z]+-\d\d$/); assert.match(details.link, /#\/join\/i[\w-]{20,}$/);
   link = details.link.split('/join/')[1]; password = details.password;
   assert.ok(!JSON.stringify(state).includes(link) && !JSON.stringify(state).includes(password));
 });
@@ -2074,7 +2086,7 @@ test('watching together: each person’s to turn on (off to start with); only th
     sql(`DELETE FROM together WHERE hub = '${hubId}'; DELETE FROM together_people WHERE hub = '${hubId}'; DELETE FROM sessions WHERE id IN ('${ada.id}', '${ben.id}'); UPDATE people SET together_open = 0 WHERE hub = '${hubId}'`);
   }
 });
-test('watching together on Activity: a shared play says whom it was with, the starter first; the one counted for someone says so (their Not me); the TEMPORARY backfill is the manager’s alone', async () => {
+test('watching together on Activity: a shared play says whom it was with, the starter first; the one counted for someone says so (their Not me)', async () => {
   const hubId = sql(`SELECT id FROM hubs WHERE code = '${hub.code}'`)[0].id, at = Math.floor(Date.now() / 1000) - 3000, ben = madeSignIn({hub: hubId, person: 'ben'});
   try {
     sql(`INSERT INTO together (id, hub, starter, started, ended, why) VALUES ('tg-1', '${hubId}', 'ben', ${at - 60}, ${at + 2000}, 'end');
@@ -2088,10 +2100,6 @@ test('watching together on Activity: a shared play says whom it was with, the st
     assert.equal((await guest('POST', '/api/together/notme', {item: 'tg-film', started: at})).status, 404);
     assert.equal((await ben.ask('POST', '/api/together/notme', {item: 'tg-film', started: at + 5})).status, 200);
     assert.deepEqual(sql(`SELECT person FROM sittings WHERE item = 'tg-film'`), [{person: 'ada'}]); assert.deepEqual(sql(`SELECT person FROM plays WHERE item = 'tg-film'`), [{person: 'ada'}]); assert.deepEqual(sql(`SELECT person FROM together_plays WHERE item = 'tg-film'`), [{person: 'ada'}]);
-    // The backfill: never a member's, nor for a window not yet over.
-    assert.equal((await ben.ask('POST', '/api/together/backfill', {starter: 'ada', people: ['ben'], from: at - 600, to: at + 3000})).status, 403);
-    assert.equal((await owner('POST', '/api/together/backfill', {starter: 'ada', people: ['ben'], from: at, to: at + 999999})).status, 400);
-    assert.equal((await owner('POST', '/api/together/backfill', {starter: 'ada', people: ['ben'], from: at - 600, to: at + 2000})).status, 409, 'counted together already');
   } finally {
     sql(`DELETE FROM together WHERE hub = '${hubId}'; DELETE FROM together_people WHERE hub = '${hubId}'; DELETE FROM together_plays WHERE hub = '${hubId}'; DELETE FROM sittings WHERE item = 'tg-film'; DELETE FROM plays WHERE item = 'tg-film'; DELETE FROM sessions WHERE id = '${ben.id}'`);
   }
@@ -2534,6 +2542,85 @@ test('subtitles, per person and inherited: the user every app reads (signing in,
 
   await person(() => back.person); await group(() => back.group); await everyone(() => back.hub);
   for (let n = 1; n <= devices; n++) sql(`DELETE FROM devices WHERE device = 'subs-${n}'`);
+});
+test('audio, per person and inherited: each version starts on the title’s original language (the default), on theirs when the file has it, or on the file’s own; the subtitle follows the audio chosen; versions stay in their order', async () => {
+  const at = `/h/${hub.code}`;
+  let devices = 0;
+  const signIn = async () => {const device = `audio-${++devices}`, got = await stranger('POST', `${at}/Users/AuthenticateByName`, {Username: 'Ada L', Pw: player}, {authorization: `MediaBrowser Client="Test", Device="TV", DeviceId="${device}"`}); assert.equal(got.status, 200); return {auth: `MediaBrowser Client="Test", Device="TV", DeviceId="${device}", Token="${got.body.AccessToken}"`, me: got.body.User.Id};};
+  const ask = async (app, path, method = 'GET', body) => {const got = await fetch(`${BASE}${at}${path}`, {method, headers: {'content-type': 'application/json', authorization: app.auth}, body: body === undefined ? undefined : JSON.stringify(body)}); return {status: got.status, body: await got.json().catch(() => null)};};
+  // Each version: [the audio it starts with, the subtitle it starts with], and the order they came in.
+  const starts = async (app, item = 'film-audio') => {const got = await ask(app, `/Items/${item}/PlaybackInfo?UserId=${app.me}`, 'POST', {DeviceProfile: {}}); assert.equal(got.status, 200); assert.deepEqual(got.body.MediaSources.map(source => source.Name), ['DUAL', 'DUB', 'OTHER', 'JA'], 'never moved'); return Object.fromEntries(got.body.MediaSources.map(source => [source.Name, [source.DefaultAudioStreamIndex, source.DefaultSubtitleStreamIndex]]));};
+  const state = async () => (await owner('GET', '/api/state')).body.hub;
+  const person = async change => {const p = (await state()).people.find(one => one.id === 'ada'); assert.equal((await owner('PUT', '/api/people/ada', {name: p.name, groupId: p.groupId, rows: p.rows, settings: change(p.settings), can: p.can, trakt: p.trakt, lists: p.lists, paused: !!p.paused, v: p.v})).status, 200);};
+  const group = async change => {const p = (await state()).people.find(one => one.id === 'ada'), g = (await state()).groups.find(one => one.id === p.groupId); assert.equal((await owner('PUT', `/api/groups/${g.id}`, {name: g.name, rows: g.rows, settings: change(g.settings), paused: !!g.paused, v: g.v})).status, 200);};
+  const everyone = async change => {const h = await state(); assert.equal((await owner('PUT', '/api/hub', {...h, defaults: change(h.defaults), order: h.groups.map(one => one.id), v: h.v})).status, 200);};
+  const without = (...keys) => settings => {const rest = {...settings}; for (const key of keys) delete rest[key]; return rest;};
+  // (As the tests before left them, put back at the end.)
+  const had = await state(), hers = had.people.find(one => one.id === 'ada'), hersGroup = had.groups.find(one => one.id === hers.groupId);
+  const back = {person: hers.settings, group: hersGroup.settings, hub: had.defaults};
+  await person(without('audioMode', 'subtitleMode', 'subtitles', 'languages')); await group(without('audioMode', 'subtitleMode', 'subtitles', 'languages'));
+  await everyone(defaults => ({...without('audioMode', 'subtitleMode')(defaults), subtitles: ['English'], languages: ['English']}));
+  const app = await signIn();
+
+  // Nothing set anywhere: the original language, Japanese ("ja" said, "jpn" and "ja" on the tracks). Subtitles on When the audio isn't in
+  // your language: Japanese audio gets the full English lines; the English dub, with no Japanese track, keeps its own and gets none (it has
+  // no forced lines); Italian and French, with no Japanese, keep the file's French and get English lines.
+  assert.deepEqual(await starts(app), {DUAL: [2, 4], DUB: [1, -1], OTHER: [2, 3], JA: [2, null]});
+  // A title's details carry its versions too: the same choice there.
+  const details = await ask(app, `/Users/${app.me}/Items/film-audio`); assert.equal(details.status, 200);
+  assert.deepEqual(details.body.MediaSources.map(source => source.DefaultAudioStreamIndex), [2, 1, 2, 2]);
+  // No original language said anywhere (their server, TMDB): every version as the file has it, and its subtitle by that audio.
+  assert.deepEqual(await starts(app, 'film-audio-unsaid'), {DUAL: [1, 3], DUB: [1, -1], OTHER: [2, 3], JA: [1, null]});
+  // A choice the page offers and nothing else.
+  {const p = (await state()).people.find(one => one.id === 'ada'); assert.equal((await owner('PUT', '/api/people/ada', {name: p.name, groupId: p.groupId, rows: p.rows, settings: {...p.settings, audioMode: 'dubbed'}, can: p.can, trakt: p.trakt, lists: p.lists, paused: !!p.paused, v: p.v})).status, 400);}
+
+  // The hub's choice, then her group's, then her own: the nearest wins, and reaches the app she is signed in on.
+  // My language when there is one: English where the file has it, and the subtitles go by English audio (the signs and songs, else none);
+  // where it has no English, the original's choice (no Japanese either: the file's French).
+  await everyone(defaults => ({...defaults, audioMode: 'mine'})); assert.deepEqual(await starts(app), {DUAL: [1, 3], DUB: [1, -1], OTHER: [2, 3], JA: [1, null]});
+  // Her languages in her order: Japanese first, then English.
+  await person(settings => ({...settings, languages: ['Japanese', 'English']})); assert.deepEqual(await starts(app), {DUAL: [2, 4], DUB: [1, -1], OTHER: [2, 3], JA: [2, null]});
+  // With no audio languages of hers or above, the original's choice.
+  await person(settings => ({...settings, languages: []})); await everyone(defaults => ({...defaults, languages: []}));
+  assert.deepEqual((await starts(app)).DUAL, [2, 4]);
+  await person(settings => without('languages')(settings)); await everyone(defaults => ({...defaults, languages: ['English']}));
+  // The file's default, set on her group: as their server gave it.
+  await group(settings => ({...settings, audioMode: 'file'})); assert.deepEqual(await starts(app), {DUAL: [1, 3], DUB: [1, -1], OTHER: [2, 3], JA: [1, null]});
+  // Her own: the original language again, over her group's.
+  await person(settings => ({...settings, audioMode: 'original'})); assert.deepEqual(await starts(app), {DUAL: [2, 4], DUB: [1, -1], OTHER: [2, 3], JA: [2, null]});
+  // And the subtitle mode still decides on its own: Always gives the full lines on English audio too.
+  await person(settings => ({...settings, audioMode: 'mine', subtitleMode: 'always'})); assert.deepEqual(await starts(app), {DUAL: [1, 4], DUB: [1, 2], OTHER: [2, 3], JA: [1, null]});
+
+  await person(() => back.person); await group(() => back.group); await everyone(() => back.hub);
+  for (let n = 1; n <= devices; n++) sql(`DELETE FROM devices WHERE device = 'audio-${n}'`);
+});
+// TEMPORARY, until 17 Dec 2026 (worker/front.ts, heardTracks): remove with it.
+test('what apps report of the tracks they play: counts by day, app and kind of report, each track matched, different, absent or unknown against what the hub gave that version; the manager’s alone to read, with no ids', async () => {
+  const at = `/h/${hub.code}`;
+  const signed = await stranger('POST', `${at}/Users/AuthenticateByName`, {Username: 'Ada L', Pw: player}, {authorization: 'MediaBrowser Client="Tracks Test", Device="TV", DeviceId="tracks-1"'}); assert.equal(signed.status, 200);
+  const auth = `MediaBrowser Client="Tracks Test", Device="TV", DeviceId="tracks-1", Token="${signed.body.AccessToken}"`, me = signed.body.User.Id;
+  const say = async (path, body) => assert.equal((await fetch(`${BASE}${at}${path}`, {method: 'POST', headers: {'content-type': 'application/json', authorization: auth}, body: JSON.stringify(body)})).status, path.includes('PlaybackInfo') ? 200 : 204);
+  const counts = async () => {const got = await owner('GET', '/api/__report-tracks'); assert.equal(got.status, 200); assert.equal(got.body.until, '2026-12-18'); return got.body.counts.filter(row => row.app === 'Tracks Test').map(({day, ...rest}) => {assert.equal(day, new Date().toISOString().slice(0, 10)); return rest;});};
+  assert.deepEqual(await counts(), []);
+  // The versions as the hub gave them (the original language: DUAL on track 2 with subtitle 4, JA on 2 with none said).
+  await say(`/Items/film-audio/PlaybackInfo?UserId=${me}`, {DeviceProfile: {}});
+  for (let i = 0; i < 50 && !sql("SELECT 1 FROM rows_cache WHERE kind = 'size:filmaudio' AND json_extract(items, '$.a') IS NOT NULL").length; i++) await new Promise(done => setTimeout(done, 100));
+  assert.deepEqual(JSON.parse(sql("SELECT json_extract(items, '$.a') AS a FROM rows_cache WHERE kind = 'size:filmaudio'")[0].a), {auddual: [2, 4], auddub: [1, -1], audother: [2, 3], audja: [2, null]});
+  const heard = async n => {let got = []; for (let i = 0; i < 50; i++) {got = await counts(); if (got.reduce((sum, row) => sum + row.count, 0) >= n) break; await new Promise(done => setTimeout(done, 100));} return got;};
+  // Started on the tracks given; paused on another audio with no subtitle said; stopped on the version with no subtitle given, saying none.
+  await say('/Sessions/Playing', {ItemId: 'film-audio', MediaSourceId: 'aud-dual', PositionTicks: 0, AudioStreamIndex: 2, SubtitleStreamIndex: 4}); await heard(1);
+  await say('/Sessions/Playing/Progress', {ItemId: 'film-audio', MediaSourceId: 'aud-dual', PositionTicks: 300e7, IsPaused: true, AudioStreamIndex: 1}); await heard(2);
+  await say('/Sessions/Playing/Stopped', {ItemId: 'film-audio', MediaSourceId: 'aud-ja', PositionTicks: 300e7, SubtitleStreamIndex: -1});
+  assert.deepEqual(await heard(3), [
+    {app: 'Tracks Test', kind: 'progress', audio: 'different', subtitles: 'absent', count: 1},
+    {app: 'Tracks Test', kind: 'start', audio: 'matched', subtitles: 'matched', count: 1},
+    {app: 'Tracks Test', kind: 'stop', audio: 'absent', subtitles: 'unknown', count: 1}]);
+  // Counts only: no title, version or person in what is kept.
+  const kept = sql("SELECT person, items FROM rows_cache WHERE kind LIKE 'tracks:%'");
+  assert.ok(kept.every(row => row.person === 'report-tracks' && !/film|aud|ada/i.test(row.items)), JSON.stringify(kept));
+  // The manager's only.
+  assert.equal((await guest('GET', '/api/__report-tracks')).status, 403, 'not Ada, signed in as herself');
+  sql("DELETE FROM plays WHERE item = 'film-audio'; DELETE FROM sittings WHERE item = 'film-audio'; DELETE FROM devices WHERE device = 'tracks-1'");
 });
 test('the hub’s daily budget is a cap: at it, everyone’s new plays wait for the reset, whatever is left of their own share, browsing still answers; Add 10% today for the hub lets plays through; the reset clears it; no budget, no cap', async () => {
   sql('DELETE FROM requests; DELETE FROM requests_people'); await vars({});
@@ -2985,6 +3072,58 @@ test('what Activity noted goes after half a year, and the log of each day’s pi
     Date.now = () => at + 86_400_000; await forget(env, at + 86_400_000); assert.equal(run("SELECT count FROM runs WHERE job = 'forget'", []).results[0].count, 2);
   } finally {Date.now = was;}
 });
+/* One form per title (learned:L-AM-07; worker/here.ts, canonical; worker/forget.ts, foldIds): what was kept under both forms of a title's id
+   before 9 Dec, folded once into the form AIOMetadata writes. */
+test('one form per title: a title kept under both forms of its id (dashed with version 01, bare with 00) is folded once into one play, its sittings and the rest moved, and never again', {skip: !process.features.typescript}, async () => {
+  const {env, run, counts} = await memoryDb(), {forget, foldIds} = await bundled("export {forget, foldIds} from './worker/forget';"), {canonical} = await bundled("export {canonical} from './worker/versions';");
+  const was = Date.now, at = Date.parse('2026-12-10T03:00:00Z');
+  const film = pack('movie', 'tt0000101'), episode = pack('episode', 5101, 1, 2), other = pack('movie', 'tt0000102'), bare = id => `${id.replace(/-/g, '').slice(0, 26)}000000`, flat = id => id.replace(/-/g, '');
+  // The form apps send without dashes reads as the one form; anything else stays as it came.
+  assert.deepEqual([canonical(bare(film)), canonical(bare(film).toUpperCase()), canonical(film), canonical('film-gate'), canonical('a1110100-0000-eaf7-78ff-ffffff510000')], [film, film, film, 'film-gate', 'a1110100-0000-eaf7-78ff-ffffff510000']);
+  try {
+    Date.now = () => at;
+    const play = (item, fields) => {const row = {hub: 'h', person: 'p', item, title: 'T', detail: '', position: 0, duration: 6000, device: 'tv', playing: 0, updated: 1000, art: '', unwatched: 0, ids: null, scrobbled: null, scrobbled_at: null, ...fields}; run(`INSERT INTO plays (${Object.keys(row).join(', ')}) VALUES (${Object.keys(row).map(() => '?').join(', ')})`, Object.values(row));};
+    const sitting = (item, started, parts = '') => run('INSERT INTO sittings (hub, person, item, started, updated, parts) VALUES (?, ?, ?, ?, ?, ?)', ['h', 'p', item, started, started + 600, parts]);
+    // A film played on one app (the one form) and finished on another (the bare one), later, with Trakt told; an episode kept only bare; a
+    // film played bare, then marked unwatched under the one form after that; and one title with nothing twice, and an id of another kind.
+    play(film, {position: 600, updated: 1000, device: 'tv', title: 'Film', art: 'art-1'});
+    play(bare(film), {position: 5700, updated: 2000, device: 'phone', title: 'Film', ids: '{"movie":{"ids":{"tmdb":101}}}', scrobbled: 'watched', scrobbled_at: 2000});
+    play(bare(episode), {position: 300, updated: 1500, title: 'Show', detail: 'Season 1 · Episode 2'});
+    play(other, {position: 3000, updated: 1000, unwatched: 3000}); play(bare(other), {position: 5900, updated: 2500});
+    play('film-gate', {position: 10});
+    sitting(film, 400); sitting(bare(film), 1400); sitting(bare(film), 400); sitting(bare(episode), 900, 'marked'); sitting(bare(other), 2000);
+    run('INSERT INTO together_plays (hub, person, item, started, together, lead, lead_started) VALUES (?, ?, ?, ?, ?, ?, ?)', ['h', 'p', bare(film), 1400, 't', 'q', 1400]);
+    run("INSERT INTO trakt_outbox (hub, person, item, kind, path, body, made, next) VALUES ('h', 'p', ?, 'stop', '/scrobble/stop', '{}', 1, 1)", [bare(film)]);
+    run("INSERT INTO trakt_outbox (hub, person, item, kind, path, body, made, next) VALUES ('h', 'p', ?, 'clear', '/sync/playback', '{}', 1, 1)", [`clear:${flat(film)}`]);
+    for (const [item, device] of [[flat(film), 'tv'], [bare(film), 'phone'], [bare(film), 'tv']]) run('INSERT INTO fetches (hub, person, item, device, at, last) VALUES (?, ?, ?, ?, ?, ?)', ['h', 'p', item, device, 100, 200]);
+    const plays = () => run('SELECT item, position, duration, device, title, art, ids, scrobbled, unwatched, updated FROM plays ORDER BY item', []).results.map(row => ({...row}));
+    const rest = () => ({sittings: run('SELECT item, started, parts FROM sittings ORDER BY item, started', []).results.map(row => [row.item, row.started, row.parts]),
+      together: run('SELECT item FROM together_plays', []).results.map(row => row.item), outbox: run('SELECT item FROM trakt_outbox ORDER BY id', []).results.map(row => row.item),
+      fetches: run('SELECT item, device FROM fetches ORDER BY item, device', []).results.map(row => [row.item, row.device])});
+
+    // The first hourly look of the upkeep finds it not done, and does it (the day's upkeep itself was done a minute ago).
+    run("INSERT INTO runs (job, at, count) VALUES ('forget', ?, 1)", [at / 1000 - 60]);
+    counts.db = 0; await forget(env, at); assert.equal(counts.db, 2, 'one read, one batch');
+    const byItem = rows => rows.sort((a, b) => a.item < b.item ? -1 : a.item > b.item ? 1 : 0);
+    assert.deepEqual(plays(), byItem([
+      // One play a title: the furthest point, the Trakt ids and title, its picture kept; the rest from the later of the two (the phone,
+      // watched on Trakt).
+      {item: film, position: 5700, duration: 6000, device: 'phone', title: 'Film', art: 'art-1', ids: '{"movie":{"ids":{"tmdb":101}}}', scrobbled: 'watched', unwatched: 0, updated: 2000},
+      {item: episode, position: 300, duration: 6000, device: 'tv', title: 'Show', art: '', ids: null, scrobbled: null, unwatched: 0, updated: 1500},
+      // Played to 5900 bare at 2500, and marked unwatched under the one form at 3000, after that: unwatched, as it came last.
+      {item: other, position: 5900, duration: 6000, device: 'tv', title: 'T', art: '', ids: null, scrobbled: null, unwatched: 3000, updated: 2500},
+      {item: 'film-gate', position: 10, duration: 6000, device: 'tv', title: 'T', art: '', ids: null, scrobbled: null, unwatched: 0, updated: 1000}]));
+    // Every sitting under the one form, each with its own start (two at the very same second were the same sitting: one stays).
+    assert.deepEqual(rest(), {
+      sittings: [[episode, 900, 'marked'], [film, 400, ''], [film, 1400, ''], [other, 2000, '']].sort(([a, x], [b, y]) => a < b ? -1 : a > b ? 1 : x - y),
+      together: [film], outbox: [film, `clear:${flat(film)}`], fetches: [[flat(film), 'phone'], [flat(film), 'tv']]});
+    assert.equal(run("SELECT count(*) AS n FROM runs WHERE job = 'once:ids'", []).results[0].n, 1);
+    // Done once: the next hour's look is one read, as before; and run again, it finds nothing to change.
+    const after = {plays: plays(), rest: rest()};
+    counts.db = 0; Date.now = () => at + 3_600_000; await forget(env, at + 3_600_000); assert.equal(counts.db, 1);
+    await foldIds(env, at + 3_600_000); assert.deepEqual({plays: plays(), rest: rest()}, after);
+  } finally {Date.now = was;}
+});
 /* The background work (worker/index.ts): on a schedule of every minute, every five minutes unless RUN_EVERY_MINUTE is on; one run at a
    time, the `cron` row its lease; what goes by the hour or the half hour (prune, forget, the ratings first, level sitting out) as often an
    hour at either pace. Against the database the tests make in memory, with nobody in it: every step looks, and finds nothing to do. */
@@ -3002,7 +3141,7 @@ test('the background work runs every five minutes, or every minute with RUN_EVER
       const {env, run} = await memoryDb(), said = [], db = {...env, DB: watched(env.DB, said)};
       for (let minute = 0; minute < 60; minute += cron === '* * * * *' ? 1 : 5) await go(db, hour + minute * 60_000, cron, setting);
       const runs = run("SELECT count FROM runs WHERE job = 'cron'", []).results[0]?.count ?? 0, times = start => said.filter(sql => sql.startsWith(start)).length;
-      return {runs, prune: times('DELETE FROM kept WHERE at < ?1'), forget: said.filter(sql => sql === 'SELECT at FROM runs WHERE job = ?').length, rateFirst: times(RATE) - runs, levelOut: runs - times(LEVEL)};
+      return {runs, prune: times('DELETE FROM kept WHERE at < ?1'), forget: said.filter(sql => sql === 'SELECT job, at FROM runs WHERE job IN (?, ?)').length, rateFirst: times(RATE) - runs, levelOut: runs - times(LEVEL)};
     };
     const hourly = {prune: 1, forget: 1, rateFirst: 2, levelOut: 3};
     assert.deepEqual(await anHour('* * * * *'), {runs: 12, ...hourly}, 'unset: every five minutes; the minutes between read one thing');

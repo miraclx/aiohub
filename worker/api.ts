@@ -3,7 +3,7 @@
 import {NO_ANSWER, carry, plan, sendingSince, synced} from './carry';
 import {skip, skippedOf} from './drift';
 import {ACCENTS, HUB_NEED, LEFT_SAID, MEMBER_KINDS, busySaid, hubNeedsOf, hubReached, inAbout, leftOf, needsOf as needsOfPeople, untilReset} from '../src/data';
-import {FOR_YOU_KINDS, PAUSED_HEARD, PICKABLE, SHELF_TITLES, WAS, current as currentRows, defaultAddons, defaultRows, defaultSettings, isPlace, PLACE_SHOWN, STARTING_BUDGET, SUBTITLE_MODES, WATCHED, labelNamed, pickable, storedWatched, slug, traktRows} from '../src/data';
+import {FOR_YOU_KINDS, PAUSED_HEARD, PICKABLE, SHELF_TITLES, WAS, current as currentRows, defaultAddons, defaultRows, defaultSettings, isPlace, PLACE_SHOWN, STARTING_BUDGET, AUDIO_MODES, SUBTITLE_MODES, WATCHED, labelNamed, pickable, storedWatched, slug, traktRows} from '../src/data';
 import type {Addon, Hub, Overrides, Row, Settings} from '../src/data';
 import {challenge, created, firstUse, signed} from './passkeys';
 import type {Scope} from './passkeys';
@@ -12,7 +12,7 @@ import {FAILOVER, NOTIFY, homesAfter, keptOf, namer, needsOf, sendAddress, sendT
 import {KEEP, failingOf, healthKey, healthQuery, healthsOf, nextOf} from './tiers';
 import type {Healths, Side} from './tiers';
 import {NOTICE, NOTICE_PAGE, callNow, cleanAddress, changed as homeChanged} from './notice';
-import {backfill as backfillPast, copied, forgetHub, forgetSeats, notMe} from './front';
+import {copied, forgetHub, forgetSeats, notMe, reportTracks} from './front';
 import {Said, answer as answerTogether, end as endTogether, leave as leaveTogether, setOpen as openTogether, shownTo, start as startTogether} from './together';
 import {EARLIER, LINK, NEAR as WAIT_SAID, PAUSE, answered, brief, deliver, disconnect, forgetTrakt, keepLink, links, lookup, read, stopSending, syncOn, traktPause, waitingList} from './trakt';
 import type {Link} from './trakt';
@@ -102,6 +102,8 @@ const CHECK: {[K in keyof Settings]-?: (value: unknown) => Settings[K]} = {
   subtitles: value => list(value, 30, 40, 'Subtitles'), skip: flag,
   // When subtitles come on (data.ts, SUBTITLE_MODES): told to the apps in the user they read (front.ts, subtitled).
   subtitleMode: value => oneOf(value, SUBTITLE_MODES, 'Subtitles'),
+  // Which audio track each version starts with (data.ts, AUDIO_MODES; front.ts, startingAudio).
+  audioMode: value => oneOf(value, AUDIO_MODES, 'Audio'),
   limit: value => oneOf(value, ['all', 'teen', 'kids'] as const, 'Content limit'),
   // Watched titles: kept as the switch it grew from, with 'shown' beside it (data.ts, storedWatched); a choice sent by its name is kept so too.
   hideWatched: value => typeof value === 'boolean' || value === 'shown' ? value : storedWatched(oneOf(value, WATCHED, 'Watched titles')),
@@ -123,7 +125,7 @@ const CHECK: {[K in keyof Settings]-?: (value: unknown) => Settings[K]} = {
   formatter: value => labelNamed(value) ?? (!value || typeof value !== 'object' || Array.isArray(value) ? bad(400, 'Stream label is not valid')
     : {name: text((value as Record<string, unknown>).name, 20_000, 'Stream label'), description: text((value as Record<string, unknown>).description, 20_000, 'Stream label'), ...((value as Record<string, unknown>).custom === true ? {custom: true as const} : {})}),
 };
-const LATER = new Set<keyof Settings>(['ageBadge', 'subtitleMode', 'dailyShare', 'forYouKinds', 'forYouOff', 'forYouOn', 'forYouOrder', 'forYouBecause']);
+const LATER = new Set<keyof Settings>(['ageBadge', 'subtitleMode', 'audioMode', 'dailyShare', 'forYouKinds', 'forYouOff', 'forYouOn', 'forYouOrder', 'forYouBecause']);
 function cleanSettings(value: unknown, whole: boolean): Overrides {
   if (!value || typeof value !== 'object' || Array.isArray(value)) bad(400, 'Settings are not valid');
   const out: Record<string, unknown> = {};
@@ -150,7 +152,10 @@ interface HubRow {id: string; code: string; owner: string; data: string; version
 interface GroupRow {id: string; name: string; data: string; version: number}
 interface PersonRow {id: string; grp: string; name: string; data: string; joined: number; paused: number; version: number; created?: number; left_at?: number}
 interface DeviceRow {ref: string; person: string; app: string; name: string; seen: number; place: string; net: string}
-interface SignIn {password: string; pin: string | null}
+/* A person's sign-in for their player apps, kept sealed (secrets 'signin'). Ones kept before 9 Dec 2026 also hold a six-digit `pin`, made
+   for every person and never asked for at sign-in: it is gone (the owner, 9 Dec), never read or sent, and dropped as each is next written;
+   what is stored is never rewritten just to remove it. */
+interface SignIn {password: string}
 const TRAKT_ROWS = [...PICKABLE], HERE = 6 * 3600;
 const cleanPicks = (value: unknown) => value && typeof value === 'object' && !Array.isArray(value) ? Object.fromEntries(Object.entries(value).filter(([id, on]) => (pickable(id) || !!WAS[id]) && typeof on === 'boolean')) as Record<string, boolean> : undefined;
 
@@ -178,7 +183,7 @@ const personDto = (row: PersonRow, devices: DeviceRow[], ready: boolean, history
   ready, history, listsName, moving, listsKept, played, matching, hearts, ...(fetched ? {fetched} : {}),
   id: row.id, name: row.name, groupId: row.grp, joined: !!row.joined, paused: !!row.paused, ...(row.left_at ? {left: row.left_at} : {}), ...(JSON.parse(row.data) as PersonData), v: row.version,
   // Sign-in details are never part of what a page loads; they are asked for one person at a time.
-  pin: null, password: '', devices: devices.filter(device => device.person === row.id).map(device => ({id: device.ref, app: device.app || 'Player app', name: device.name || 'A device', seen: ago(device.seen), place: device.place, net: device.net})),
+  password: '', devices: devices.filter(device => device.person === row.id).map(device => ({id: device.ref, app: device.app || 'Player app', name: device.name || 'A device', seen: ago(device.seen), place: device.place, net: device.net})),
 });
 
 /* ---------- who is asking ---------- */
@@ -407,7 +412,7 @@ async function leftState(env: Env, who: Who & {person: string}) {
   const row = mine.results[0] as {id: string; grp: string; name: string; theme: string; accent: string; left_at: number} | undefined;
   if (!row) return null;
   return {role: 'person', personId: row.id, hub: {name: '', serverName: '', code: who.hub.code, hostUrl: '', metaUrl: '', missing: [], services: [], addons: [], defaults: {}, rows: [], v: who.hub.version, manager: !!who.manager, groups: [],
-    people: [{id: row.id, name: row.name, groupId: row.grp, joined: true, left: row.left_at, trakt: false, lists: false, rows: null, settings: {}, can: {arrange: false, add: false, playback: false}, pin: null, password: '', devices: []}],
+    people: [{id: row.id, name: row.name, groupId: row.grp, joined: true, left: row.left_at, trakt: false, lists: false, rows: null, settings: {}, can: {arrange: false, add: false, playback: false}, password: '', devices: []}],
     me: {name: (owner.results[0] as {name: string} | undefined)?.name ?? '', ...lookOf(row), passkeys: []}}};
 }
 async function state(env: Env, who: Who) {
@@ -713,7 +718,7 @@ async function savePerson(env: Env, who: Who, id: string, body: Body) {
     if (await env.DB.prepare('SELECT 1 FROM people WHERE hub = ? AND login = ?').bind(hub, slug(name)).first()) bad(409, TAKEN);
     await env.DB.batch([
       env.DB.prepare("INSERT INTO people (hub, id, grp, name, login, data, jf, invite, created, theme) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'auto')").bind(hub, cleanId(id), grp, name, slug(name), JSON.stringify(data), newId(), await sha(invite), now()),
-      await putSecret(env, hub, id, 'signin', {password: newPassword(), pin: newPin()} satisfies SignIn), await putSecret(env, hub, id, 'invite', invite),
+      await putSecret(env, hub, id, 'signin', {password: newPassword()} satisfies SignIn), await putSecret(env, hub, id, 'invite', invite),
     ]);
     return {v: 1};
   }
@@ -822,7 +827,7 @@ async function personAction(request: Request, env: Env, who: Who, id: string, ac
   const theirs = (what: 'sync' | 'accounts' = 'sync') => {if (who.person !== id && row.joined) bad(403, `${row.name} manages their own ${what}.`);};
   if (action === 'signin' && request.method === 'GET') {
     const invite = await getSecret<string>(env, hub, id, 'invite');
-    return {username: row.name, password: signin.password, pin: signin.pin, link: invite ? inviteLink(origin, invite) : ''};
+    return {username: row.name, password: signin.password, link: invite ? inviteLink(origin, invite) : ''};
   }
   if (action === 'mdblist') {
     // A person's own MDBList key: it is what records their plays and knows what they have watched. Checked with MDBList, kept in the vault.
@@ -1159,7 +1164,7 @@ async function personAction(request: Request, env: Env, who: Who, id: string, ac
   if (action === 'leave' && request.method === 'POST') {
     if (who.person !== id || who.manager) bad(403, `Only ${row.name} can leave the hub, from their own page.`);
     await env.DB.batch([env.DB.prepare('UPDATE people SET left_at = ? WHERE hub = ? AND id = ? AND left_at = 0').bind(now(), hub, id),
-      await putSecret(env, hub, id, 'signin', {...signin, password: newPassword()}), env.DB.prepare('DELETE FROM devices WHERE hub = ? AND person = ?').bind(hub, id),
+      await putSecret(env, hub, id, 'signin', {password: newPassword()} satisfies SignIn), env.DB.prepare('DELETE FROM devices WHERE hub = ? AND person = ?').bind(hub, id),
       env.DB.prepare('DELETE FROM quick WHERE hub = ? AND person = ?').bind(hub, id), ...marks(env, 'left', {hub, person: id})]);
     forgetSeats(hub, id); return {};
   }
@@ -1173,7 +1178,7 @@ async function personAction(request: Request, env: Env, who: Who, id: string, ac
   if (action === 'rotate' && request.method === 'POST') {
     // A fresh player-app password. Every app is signed out; the person's own page is untouched.
     const password = newPassword();
-    await env.DB.batch([await putSecret(env, hub, id, 'signin', {...signin, password}), env.DB.prepare('DELETE FROM devices WHERE hub = ? AND person = ?').bind(hub, id)]);
+    await env.DB.batch([await putSecret(env, hub, id, 'signin', {password} satisfies SignIn), env.DB.prepare('DELETE FROM devices WHERE hub = ? AND person = ?').bind(hub, id)]);
     return {password};
   }
   if (action === 'password' && request.method === 'POST' && who.person) {
@@ -2130,13 +2135,13 @@ async function routed(request: Request, env: Env, url: URL, ctx?: ExecutionConte
       return reply({now: time, ...(to < time ? {to} : {}), ...before, sittings, downloads, ...(unreported.length ? {unreported} : {}), watchlist, signins, ...(to < time || scoped ? {} : {last: played, down})});
     }
     if (first === 'state' && method === 'GET') return reply(await state(env, who) ?? bad(401, 'Sign in first'));
+    // TEMPORARY, until 17 Dec 2026 (front.ts, heardTracks, which says how to remove it): what the hub's apps report of the tracks they
+    // play, as counts. The manager's own sign-in only; linked from nowhere on the site.
+    if (first === '__report-tracks' && method === 'GET') {if (who.person) bad(403, 'Only whoever runs the hub can see that.'); return reply(await reportTracks(env, who.hub.id));}
     // Watching together (together.ts; learned:D-WT-1): a person's own, from their page. Start, Join or Not now, Leave, End; Not me on a
-    // play counted for them. (The backfill, below it, is the manager's, and TEMPORARY.)
+    // play counted for them.
     if (first === 'together') {
       try {
-        // TEMPORARY (owner, 9 Dec): a past evening recorded as a session (front.ts, backfill, which says how to remove it). The manager's
-        // own sign-in only; linked from nowhere on the site. Times in unix seconds.
-        if (second === 'backfill' && method === 'POST') {if (who.person) bad(403, 'Only whoever runs the hub can do that.'); return reply(await backfillPast(env, who.hub.id, String(body.starter ?? ''), body.people, Number(body.from), Number(body.to)));}
         if (!who.person) bad(403, 'Watching together is for the people of a hub.');
         const me = who.person!, hubId = who.hub.id;
         if (!second && method === 'POST') {const session = await startTogether(env, hubId, me, body.people); return reply({id: session.id});}

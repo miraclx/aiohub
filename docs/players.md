@@ -58,6 +58,10 @@ What this means for the hub:
   subtitle that mode starts with (`DefaultSubtitleStreamIndex`), which their AIOMetadata leaves unset. Which apps follow either
   is not known: none was tried, and an app with a subtitle setting of its own may keep it. Re-check in each app with a film in
   another language, on Smart and then on Never.
+- **Which audio plays** (learned:D-AU-1, unverified in the apps): each version is given the track the person's Audio setting calls for
+  (`DefaultAudioStreamIndex`: the title's original language by default, from its `OriginalLanguage` or TMDB's), over the track 1
+  AIOMetadata gives every version, and its starting subtitle is then picked against that track. An app that plays the server's
+  default track follows it; one with an audio choice of its own may keep that. Re-check in each app with a dual-audio anime film.
 - **Subtitle names** (learned:L-PL-06): a track whose name says no language (AIOMetadata names a file's own track by its format:
   "subrip") is named for the apps: its language ("English", else "Unknown language"), its own title, "OpenSubtitles" for one from a
   subtitle source, and Forced or SDH ("English · OpenSubtitles"). Names that say their language are left as they are.
