@@ -2,6 +2,14 @@
 
 Newest first. Dates are the commit dates on `main`.
 
+## 2026-12-10
+
+- Watch together, one play at a time (owner, 9 Dec): opening another title's page while the session's play is live now lists the one
+  version "Watching together with Ben. Leave the session to play something else.", as a pause does, where it listed the title's real
+  versions until play was pressed. The hub skips its own work on that title's versions (no look-up, no ordering). The same title or
+  show, the screen playing it, a show's page, seasons and rows are as before, and so is everything once the play stops.
+  learned:D-WT-1.
+
 ## 2026-12-09
 
 - Watch together is each person's to turn on (owner, 10 Dec): "Let people invite me to watch together" under You, off for everyone to
