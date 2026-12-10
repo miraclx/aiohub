@@ -824,7 +824,7 @@ await guest.getByLabel('Password', {exact: true}).filter({hasText: password}).wa
   const toAda = () => notifications.filter(one => one.url.endsWith('/browser-ada'));
   for (let i = 0; i < 100 && !toAda().length; i++) await new Promise(done => setTimeout(done, 50));
   await new Promise(done => setTimeout(done, 300)); assert.equal(toAda().length, 1, 'hers, one at once');
-  const kinds = ['Nearing your daily limit', 'Daily limit reached', 'Trakt needs you to sign in again', 'An app stopped reporting plays', 'Asked to watch together', 'Who joined your watch together'];
+  const kinds = ['Nearing your daily limit', 'Daily limit reached', 'Trakt needs you to sign in again', 'An app stopped reporting plays', 'Asked to watch together', 'Your watch sessions'];
   for (const kind of kinds) assert.equal(await mine.getByRole('switch', {name: kind}).getAttribute('aria-checked'), 'true', kind);
   assert.equal(sqlLocal("SELECT count(*) AS n FROM pushes WHERE person = 'ada'")[0].results[0].n, 1);
   if (shots) await mine.screenshot({path: `${shots}/real-11b-member-push.png`});
@@ -1659,7 +1659,33 @@ await owner.reload(); await owner.locator('.show-open').waitFor();
   await bar.waitFor(); assert.equal(await bar.getByRole('button', {name: 'Leave'}).count(), 1); await shot(guest, '17-together-bar');
   for (const tab of ['devices', 'activity', 'you']) {await guest.goto(BASE + `/#/me/${tab}`); await bar.waitFor();}
   await card.getByText('With Wren. What plays counts for everyone in it.', {exact: true}).waitFor(); await shot(guest, '17-together-card-in');
-  await card.getByRole('button', {name: 'Leave'}).click(); await card.getByRole('heading', {name: 'Watch together', exact: true}).waitFor(); assert.equal(await bar.count(), 0, 'the bar goes with it');
+  await card.getByRole('button', {name: 'Leave'}).click(); await toast(guest).filter({hasText: 'You left the watch session'}).waitFor();
+  await card.getByRole('heading', {name: 'Watch together', exact: true}).waitFor(); assert.equal(await bar.count(), 0, 'the bar goes with it');
+  // Leave on a notification of hers (public/sw.js, where the device shows its buttons; worker/together.ts, refusedPlay): the site's own
+  // service worker leaves the watch session she is in with her sign-in here, meeting the rule every change meets (it comes from this
+  // site: worker/api.ts), and says so on the device; her page has no bar after. One that began after the notification is never left.
+  {
+    sqlLocal(`INSERT INTO together (id, hub, starter, started, moved) VALUES ('tg-sw', '${hubId}', 'wren', ${at}, ${at}); INSERT INTO together_people (together, hub, person, invited, joined, answered) VALUES ('tg-sw', '${hubId}', 'wren', ${at}, ${at}, ${at}), ('tg-sw', '${hubId}', 'ada', ${at}, ${at}, ${at})`);
+    const context = guest.context(), plain = await context.newPage(); plain.on('pageerror', error => errors.push(error.message)); await context.grantPermissions(['notifications'], {origin: BASE});
+    await plain.goto(BASE + '/#/me/home'); await plain.locator('.together-bar').filter({hasText: 'Watching with Wren'}).waitFor();
+    const worker = context.serviceWorkers().find(one => one.url().endsWith('/sw.js')) ?? await (async () => {const waiting = context.waitForEvent('serviceworker'); await plain.evaluate(() => navigator.serviceWorker.register('/sw.js')); return waiting;})();
+    await plain.evaluate(() => navigator.serviceWorker.ready);
+    const leaving = when => worker.evaluate(async when => {
+      for (const one of await self.registration.getNotifications()) one.close();
+      await self.registration.showNotification('You’re watching together with Wren', {body: 'Leave the watch session to play something else.', data: {open: '#/me/you', act: 'leave'}, actions: [{action: 'leave', title: 'Leave'}]});
+      const [shown] = await self.registration.getNotifications();
+      // (`when`: as if shown then.)
+      await clicked(when ? {data: shown.data, timestamp: when, close: () => shown.close()} : shown, 'leave');
+      return (await self.registration.getNotifications()).map(one => [one.title, one.body]);
+    }, when);
+    assert.deepEqual(await leaving((at - 60) * 1000), [], 'shown before it began: not left (her page opens instead)'); assert.deepEqual(sqlLocal(`SELECT left_at FROM together_people WHERE together = 'tg-sw' AND person = 'ada'`)[0].results, [{left_at: 0}]);
+    assert.deepEqual(await leaving(0), [['You left the watch session', 'What you play now is yours alone.']]);
+    assert.ok(sqlLocal(`SELECT left_at FROM together_people WHERE together = 'tg-sw' AND person = 'ada'`)[0].results[0].left_at > 0, 'left');
+    await plain.goto(BASE + '/#/me/you'); await plain.reload(); await plain.locator('.together-card').getByRole('heading', {name: 'Watch together', exact: true}).waitFor();
+    assert.equal(await plain.locator('.together-bar').count(), 0, 'no bar after');
+    await worker.evaluate(async () => {for (const one of await self.registration.getNotifications()) one.close(); await self.registration.unregister();}); await plain.close();
+    sqlLocal(`UPDATE together SET ended = unixepoch(), why = 'end' WHERE id = 'tg-sw'`);
+  }
   // The pick: closed, "Pick people" and Start disabled (the standard disabled look); open, a search and Wren with her initial.
   const pick = card.locator('.show-pick'), panel = guest.getByRole('dialog', {name: 'Watch with'});
   assert.equal(await pick.locator('.show-open').textContent(), 'Pick people'); assert.equal(await start.isDisabled(), true);
