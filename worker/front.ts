@@ -1292,11 +1292,17 @@ const GATE_PLAYS = new Set(['Movie', 'Episode', 'Video', 'MusicVideo']);
    stopped), someone in it, the starter included, who asks to play a different title, on any device, gets the gate's version alone, saying
    whom they are watching with and that leaving lets them play something else. The same title (a show's other episodes too) goes on as
    usual, counted once (shared); so does anything from the screen playing the session's play (the next episode, a title it moves on to).
-   Nothing is held back once that play has stopped or gone quiet, the session is over, or they left it. Only a title's versions or file
-   are answered so (gateFor); browsing goes on. One read of their session per ask, none while they are in none (sessionOf, quick). */
+   Nothing is held back once that play has stopped or gone quiet, the session is over, or they left it. Only a title's versions, its
+   file, and its details are answered so: the versions and the file by the hub itself (gateFor), the details as their server gave them
+   with the gate's version alone (gated), as for a pause, and none of the hub's own work on versions done for it (rightFirst and the
+   rest). Browsing goes on: shows (their details too), seasons and rows as ever. One read of their session per ask, none while they are
+   in none (sessionOf, quick). */
 const LIVE = 300;
+// A title's details (VERSIONS without a part after the id), and the words in that place that are lists, not a title.
+const DETAILS = /^\/(?:users\/[^/]+\/)?items\/([\w-]{1,80})$/, LISTS = new Set(['latest', 'resume', 'root', 'counts', 'filters', 'filters2', 'suggestions']);
 async function apart(env: Env, hub: string, seat: Seat, lower: string): Promise<Says | null> {
-  const asked = GATE_ANSWER.test(lower) ? /items\/([\w-]{1,80})\//.exec(lower)?.[1] : (file => file?.[1] ?? file?.[2])(FETCH.exec(lower));
+  const details = DETAILS.exec(lower)?.[1];
+  const asked = details ? (LISTS.has(details) || packedKind(details).kind === 2 ? '' : details) : GATE_ANSWER.test(lower) ? /items\/([\w-]{1,80})\//.exec(lower)?.[1] : (file => file?.[1] ?? file?.[2])(FETCH.exec(lower));
   if (!asked) return null;
   const session = await sessionOf(env, hub, seat.person, now(), true), time = now();
   if (!session?.lead_item || session.lead_stopped || time - session.moved > LIVE) return null;
@@ -1341,9 +1347,9 @@ function ofGate(body: string) {
    per title, asked of the person's own server beside the app's own request and kept an hour in each running copy: an episode's
    show's episode list (the show's id is worked out from the episode's, here.ts), or a film's details. A title's details answer
    holds a film's facts itself. When the look-up fails, or takes more than LATE_FACTS beyond the server's answer, the versions go
-   on as they came (the look-up still finishes, for next time). Never for a paused person: they are offered the gate alone (gateFor).
-   What a look-up found is kept KEEP_FACTS, and that it found nothing RETRY_FACTS; one under way is joined by requests that come
-   while it is, for LOOKING from its start at most (lookUp). */
+   on as they came (the look-up still finishes, for next time). Never for a paused person, or one watching together elsewhere
+   (apart): they are offered the gate alone (gateFor, gated). What a look-up found is kept KEEP_FACTS, and that it found nothing
+   RETRY_FACTS; one under way is joined by requests that come while it is, for LOOKING from its start at most (lookUp). */
 const VERSIONS = /^\/(?:users\/[^/]+\/)?items\/([\w-]{1,80})(\/playbackinfo|\/mediasources)?$/i, LATE_FACTS = 1500, KEEP_FACTS = 3_600_000, RETRY_FACTS = 300_000, LOOKING = 10_000;
 const kept = new Map<string, {at: number; value: unknown}>(), looking = new Map<string, {at: number; got: Promise<unknown>}>();
 /* What a packed id is (here.ts): 1 a film, 2 a show, 4 an episode; 0 for any other id. An episode's show has the same id with its
@@ -1844,17 +1850,18 @@ export async function front(request: Request, site: Env, ctx: ExecutionContext, 
   const ownSpent = !!seat && !seat.paused && await past(env, hub, seat.person, seat.limit), hubSpent = !!seat && !seat.paused && await hubPast(env, hub, seat.cap), over = ownSpent || hubSpent;
   if (seat) {countAs(request, hub, seat.app); charge(request, hub, seat.person, exact(seat.limit, ownSpent)); whole(request, exact(seat.cap, hubSpent));}
   const says = seat?.paused ? PAUSED : over ? spent() : null;
-  // Watching together, one play at a time (apart): another title asked to play while the session's play is live meets the gate too.
-  const elsewhere = seat && !says ? await apart(env, hub, seat, lower) : null;
+  // Watching together, one play at a time (apart): another title asked to play, or its details opened, while the session's play is
+  // live meets the gate too. `gateSays`: either gate, which the rest of this request answers alike.
+  const elsewhere = seat && !says ? await apart(env, hub, seat, lower) : null, gateSays = says ?? elsewhere;
   // Who asked, for the copy owner's own request log at Cloudflare, which blanks sign-ins and ids itself: the person's id within
   // the hub (people.id) and nothing else, never a sign-in, key, hub code, device or address. One line a request, from what is
   // already known. (PRIVACY.md, Where it lives.)
   if (seat) console.log(JSON.stringify({person: seat.person}));
   if (seat) {
     if (lower === '/sessions/logout') {seats.delete(id); await env.DB.prepare('DELETE FROM devices WHERE id = ?').bind(id).run(); return new Response(null, {status: 204, headers: CORS});}
-    // Paused, or past today's limit: the gate (see gateFor), answered here, before anything is noted or asked of their server.
-    if (says) {const gate = gateFor(url, lower, says); if (gate) return gate;}
-    if (elsewhere) {const gate = gateFor(url, lower, elsewhere); if (gate) return gate;}
+    // Paused, past today's limit, or watching together elsewhere: the gate (see gateFor), answered here, before anything is noted or
+    // asked of their server. (A title's details are asked of it, and given the gate's version alone: gated, below.)
+    if (gateSays) {const gate = gateFor(url, lower, gateSays); if (gate) return gate;}
     // The gate's version played from an app still holding it after the pause (or the day) ended: the clip again, never their server.
     if (sameId(MEDIASOURCEID(url), GATE_ID) && FETCH.exec(lower)?.[1]) return new Response(null, {status: 302, headers: {...CORS, 'cache-control': 'no-store', location: url.origin + GATE_CLIP}});
     if (seat.kind === VIA && AIOM_PRIVATE.test(lower)) return json(403, {Message: 'Not available here'});
@@ -1883,7 +1890,7 @@ export async function front(request: Request, site: Env, ctx: ExecutionContext, 
   // The right file first (see rightFirst): the facts are looked up beside the app's own request. A version the app names by the Id
   // it was shown is turned back into the server's Id (an exchange made earlier, see keepPair), in the address and in a
   // PlaybackInfo body.
-  const asked = seat && !says ? VERSIONS.exec(path) : null, streamed = seat && !asked ? FETCH.exec(lower) : null, title = asked?.[1] ?? streamed?.[1] ?? streamed?.[2] ?? '';
+  const asked = seat && !gateSays ? VERSIONS.exec(path) : null, streamed = seat && !asked ? FETCH.exec(lower) : null, title = asked?.[1] ?? streamed?.[1] ?? streamed?.[2] ?? '';
   if (asked && seat && TESTING(env) && request.headers.get('x-test-dead')) deadLookUps(seat, asked[1]);
   const facts = asked && seat ? factsFor(seat, asked[1], !!asked[2]) : undefined, kin = asked && seat ? kinOf(env, seat, asked[1]) : undefined;
   if (facts) ctx.waitUntil(facts.catch(() => null));
@@ -1907,7 +1914,7 @@ export async function front(request: Request, site: Env, ctx: ExecutionContext, 
   }
   // A stream asked of their AIOMetadata: the address kept for that version (by the server's id; none named, the title's own), read
   // beside the request, used only if their server fails it (below).
-  const standBy = seat?.kind === VIA && !says && streamed?.[1] && (request.method === 'GET' || request.method === 'HEAD') ? keptStreams(env, seat, streamed[1]).then(kept => kept[version || streamed[1]] ?? kept[Object.keys(kept).find(id => sameId(id, version || streamed[1])) ?? ''] ?? null, () => null) : null;
+  const standBy = seat?.kind === VIA && !gateSays && streamed?.[1] && (request.method === 'GET' || request.method === 'HEAD') ? keptStreams(env, seat, streamed[1]).then(kept => kept[version || streamed[1]] ?? kept[Object.keys(kept).find(id => sameId(id, version || streamed[1])) ?? ''] ?? null, () => null) : null;
   const send = (live: Seat | null, at?: string, signal?: AbortSignal) => {
     const headers = new Headers(), inbound: [string, string][] = live ? [[token, live.up], [live.jf, live.upId]] : [];
     for (const name of [...AUTH_HEADERS, 'content-type', 'accept', 'user-agent', 'range', 'accept-language']) {const value = request.headers.get(name); if (value) headers.set(name, swap(value, AUTH_HEADERS.includes(name) ? inbound : []));}
@@ -1946,7 +1953,7 @@ export async function front(request: Request, site: Env, ctx: ExecutionContext, 
   // What a Home is made of, from its kept copy (kept.ts): at once when it may be, asked for again behind when it is a few minutes old.
   // `keeps`: an answer put away for next time, asked for at `at`. Nothing of it is used while paused or past the day's limit.
   // `paged`: the same for a page past the first few, which is never kept; only where its list ends is learnt from it (kept.ts, ended).
-  const paged = seat && !says && seat.kind === VIA && request.method === 'GET' ? await ticketOf(env, url, lower, seat, clientOf(request)) : null, ticket = paged?.deep ? null : paged;
+  const paged = seat && !gateSays && seat.kind === VIA && request.method === 'GET' ? await ticketOf(env, url, lower, seat, clientOf(request)) : null, ticket = paged?.deep ? null : paged;
   // Paused or past the day's limit nothing kept is used, but a list of their libraries still leaves out their own rows noted as empty
   // (kept.ts, shown): read for that alone (`listing`), so an empty Watchlist is not a library with nothing in it.
   const listing = seat && says && seat.kind === VIA && request.method === 'GET' ? await ticketOf(env, url, lower, seat, clientOf(request)).then(got => got?.views ? got : null) : null;
@@ -2005,11 +2012,11 @@ export async function front(request: Request, site: Env, ctx: ExecutionContext, 
   // the first search that needs them. (The tests may ask for a copy that has read nothing yet.)
   if (seat?.kind === VIA && TESTING(env) && request.headers.get('x-test-cold')) {forgetSearch(); hintless.clear(); standbys.clear();}
   if (seat?.kind === VIA) warm(env, ctx, hub);
-  const sought = seat && !says && seat.kind === VIA && request.method === 'GET' && !ticket ? askedOf(url, lower) : null;
+  const sought = seat && !gateSays && seat.kind === VIA && request.method === 'GET' && !ticket ? askedOf(url, lower) : null;
   // The same list asked for again while the first is on its way: one call, shared (kept.ts, together), with this app's own sign-in.
   const sharing = ticket && seat ? together(ticket, () => reach(seat), work => ctx.waitUntil(logged('kept', work))) : null, joined = !!sharing?.joined;
   // Suggestions from a server seen to have none: not asked for (their search fills them, below).
-  const noHints = seat && !says && seat.kind === VIA && request.method === 'GET' && lower === '/search/hints' && (hintless.get(new URL(seat.base).origin) ?? 0) > Date.now() && hintsAsked(url, seat.upId) ? {live: seat, upstream: new Response(JSON.stringify({SearchHints: [], TotalRecordCount: 0}), {status: 200, headers: {'content-type': 'application/json'}})} : null;
+  const noHints = seat && !gateSays && seat.kind === VIA && request.method === 'GET' && lower === '/search/hints' && (hintless.get(new URL(seat.base).origin) ?? 0) > Date.now() && hintsAsked(url, seat.upId) ? {live: seat, upstream: new Response(JSON.stringify({SearchHints: [], TotalRecordCount: 0}), {status: 200, headers: {'content-type': 'application/json'}})} : null;
   // Their server is asked at once, but for a search: only when it is to answer.
   const askedAt = Date.now();
   // Whether a setup kept ready may answer for their server (step 5, below), and how long theirs is waited for first.
@@ -2200,7 +2207,7 @@ export async function front(request: Request, site: Env, ctx: ExecutionContext, 
 
   let text = await upstream.text();
   // Each version's stream address, kept from their server's own answer (see keepStreams).
-  if (asked && asked[2] && live?.kind === VIA && !says && upstream.status === 200 && type.includes('json') && text.includes('"MediaSources"')) {const raw = text; ctx.waitUntil(logged('streams', keepStreams(env, live, asked[1], raw)));}
+  if (asked && asked[2] && live?.kind === VIA && !gateSays && upstream.status === 200 && type.includes('json') && text.includes('"MediaSources"')) {const raw = text; ctx.waitUntil(logged('streams', keepStreams(env, live, asked[1], raw)));}
   if (ticket && live) {
     // Not a list, said as if all were well (an error in a 200); for a page past Home, one that says nothing (kept.ts, saysNothing).
     if (upstream.status === 200 && (ticket.kind ? saysNothing(ticket, text) : was?.stands && !listed(text))) {
@@ -2216,7 +2223,7 @@ export async function front(request: Request, site: Env, ctx: ExecutionContext, 
   // Suggestions as someone types (/Search/Hints), which some apps search by alone: AIOMetadata has none unless its server has LumiereDB
   // (4.2.3, jellyfin suggestHints), so an empty answer is filled from its own search, under their content limit like any other.
   // A server whose suggestions were empty where its search found titles is not asked for them again for HINTLESS (above).
-  if (live?.kind === VIA && !says && request.method === 'GET' && lower === '/search/hints' && upstream.ok) {
+  if (live?.kind === VIA && !gateSays && request.method === 'GET' && lower === '/search/hints' && upstream.ok) {
     const asked = hintsAsked(url, live.upId);
     if (asked && bare(text)) {
       const got = await send(live, asked).catch(() => null), found = got?.ok ? await got.text().catch(() => '') : '', filled = hinted(found);
@@ -2231,7 +2238,7 @@ export async function front(request: Request, site: Env, ctx: ExecutionContext, 
     else text = swap(text, [[live.upId, live.jf], [live.up, token]]);
     // Only ever show a person themselves, never the rest of the household.
     if (lower === '/users' || lower === '/aiostreams/users') {try {const users = JSON.parse(text) as {Id: string}[]; text = JSON.stringify(users.filter(user => user.Id === live!.jf));} catch {/* leave as is */}}
-    if (says && type.includes('json')) {try {text = JSON.stringify(gated(JSON.parse(text), url.origin, says, VERSIONS.test(path)));} catch {/* leave as is */}}
+    if (gateSays && type.includes('json')) {try {text = JSON.stringify(gated(JSON.parse(text), url.origin, gateSays, VERSIONS.test(path)));} catch {/* leave as is */}}
   }
   text = swap(text, [[from, base], [env.UP_ORIGIN + MOUNT, base]]);
   // Server info also names the AIOStreams host in a couple of extra fields. Drop any that still do.
@@ -2247,18 +2254,18 @@ export async function front(request: Request, site: Env, ctx: ExecutionContext, 
     try {text = JSON.stringify(strip(JSON.parse(text)));} catch {/* leave as is */}
   }
   // The versions AIOStreams gave through their own setup, counted for the Servers card (servers.ts, countStreams), as they came.
-  if (asked && live?.kind === VIA && !says && request.method !== 'HEAD' && asked[2]?.toLowerCase() === '/playbackinfo' && upstream.status === 200 && type.includes('json')) ctx.waitUntil(logged('streamed', countStreams(env, hub, canonical(asked[1]), text)));
-  if (asked && live && !says && upstream.status === 200 && type.includes('json') && text.includes('"MediaSources"')) text = await rightFirst(env, live, asked[1], text, named, pair, facts, kin, asked[2]?.toLowerCase() === '/playbackinfo' ? got => ctx.waitUntil(logged('noteSubtitles', noteSubtitles(env, live!.hub, live!.person, got))) : undefined);
+  if (asked && live?.kind === VIA && !gateSays && request.method !== 'HEAD' && asked[2]?.toLowerCase() === '/playbackinfo' && upstream.status === 200 && type.includes('json')) ctx.waitUntil(logged('streamed', countStreams(env, hub, canonical(asked[1]), text)));
+  if (asked && live && !gateSays && upstream.status === 200 && type.includes('json') && text.includes('"MediaSources"')) text = await rightFirst(env, live, asked[1], text, named, pair, facts, kin, asked[2]?.toLowerCase() === '/playbackinfo' ? got => ctx.waitUntil(logged('noteSubtitles', noteSubtitles(env, live!.hub, live!.person, got))) : undefined);
   // The audio each version starts with, by the person's Audio (startingAudio, above), then the subtitle, which goes by that audio, and the
   // user an app reads, by their Subtitles (subtitled, above).
-  if (asked && live && !says && upstream.status === 200 && type.includes('json') && text.includes('"MediaSources"')) {
+  if (asked && live && !gateSays && upstream.status === 200 && type.includes('json') && text.includes('"MediaSources"')) {
     text = namedTracks(text);
     if (live.sound !== 'file' && choosable(text)) text = startingAudio(text, live, await originalFor(text, facts, kin));
     text = startingSubtitles(text, live);
   }
   if (live && request.method === 'GET' && upstream.status === 200 && type.includes('json') && USER.test(lower)) text = subtitled(text, live);
   // Each version's size, as the app was given it, for how far a download of it got, and each said in brief for Activity (see sized).
-  if (asked && live && !says && upstream.status === 200 && type.includes('json') && (text.includes('"Size"') || text.includes('"MediaStreams"'))) {const given = text; ctx.waitUntil(logged('sized', sized(env, live, asked[1], given)));}
+  if (asked && live && !gateSays && upstream.status === 200 && type.includes('json') && (text.includes('"Size"') || text.includes('"MediaStreams"'))) {const given = text; ctx.waitUntil(logged('sized', sized(env, live, asked[1], given)));}
   // A film's intro and credits times, when the server had none (see withSkips).
   if (segments && live && upstream.ok && type.includes('json')) {const filled = await withSkips(env, ctx, path.split('/')[2], url, text); if (filled !== text) {text = filled; out.delete('etag'); out.delete('last-modified');}}
   // Where a list ends (kept.ts, ended); and unwatched across every library as asked (unwatchedOnly).
