@@ -770,7 +770,7 @@ await credit(owner, true);
 if (shots) {await owner.setViewportSize({width: 1280, height: 820}); await owner.locator('footer.credit').scrollIntoViewIfNeeded(); await owner.waitForTimeout(200); await owner.screenshot({path: `${shots}/batch8-footer-sponsor.png`}); await owner.setViewportSize({width: 390, height: 844});}
 // The manager opening the invite link before Ada has joined is asked to choose the page's password, like anyone holding the link
 // (no dead end), and is told they stay signed in. Left unanswered here: Ada chooses hers below.
-await owner.goto(link); await owner.getByRole('heading', {name: 'Hi Ada'}).waitFor(); await owner.getByText('Nobody has used this link yet. Choose a password for Ada’s page. It is asked for each time the page is opened.', {exact: true}).waitFor();
+await owner.goto(link); await owner.getByRole('heading', {name: 'Hi Ada'}).waitFor(); await owner.getByText('Nobody has used this link yet. Choose a password for Ada’s page. It is asked for on any other browser, and after signing out.', {exact: true}).waitFor();
 await owner.getByText('You stay signed in as the manager in your other tabs. This tab opens Ada’s page.', {exact: true}).waitFor(); assert.equal(await owner.getByText('hasn’t joined yet', {exact: false}).count(), 0); assert.ok(await owner.getByRole('button', {name: 'Continue'}).isDisabled());
 await credit(owner); await wide(owner, 'batch8-join-unused-link-as-manager');
 await owner.goto(BASE + '/#/'); await owner.getByText('Add someone to Family').waitFor();
@@ -1509,6 +1509,13 @@ await owner.goto(BASE + '/#/me/you'); await owner.getByRole('button', {name: 'Si
 await beside.reload(); await beside.getByText('Ada manages their own accounts and sync.', {exact: true}).waitFor(); await beside.close();
 await owner.goto(link); await owner.getByText('Type your password to open your page', {exact: false}).waitFor(); await asAda(owner);
 await owner.getByRole('button', {name: 'Back to manager'}).click(); await owner.getByText('Add someone to Family').waitFor();
+// This browser holds her sign-in now (made with her password): her link in a new tab opens her page at once, no password asked, that
+// tab hers with the way back, the manager's tab still the manager's. (Without it, above, after Sign out: the gate.)
+{
+  const fresh = await owner.context().newPage(); fresh.on('pageerror', error => errors.push(error.message)); await fresh.goto(link);
+  await fresh.waitForURL(/#\/me/); await fresh.getByText('Shared with you').waitFor(); await fresh.getByRole('button', {name: 'Back to manager'}).waitFor();
+  assert.equal(await fresh.getByLabel('Password').count(), 0); await owner.reload(); await owner.getByText('Add someone to Family').waitFor(); await fresh.close();
+}
 // A page the manager sets up themselves (their own, a child's, a shared TV's): "Open link" on the Invite card of someone whose link
 // nobody has used asks the manager to choose its password, eight characters at least, and lands that tab as them, with the way
 // back. Their page then shows as joined. (Kit is made here through the API, and removed after.)
@@ -1520,8 +1527,9 @@ await owner.waitForURL(/#\/me/); await owner.getByRole('heading', {name: 'Kit', 
 await passkeyLine(owner).getByText('Skip the password next time.', {exact: false}).waitFor();
 await owner.getByRole('button', {name: 'Back to manager'}).click(); await owner.getByText('Add someone to Family').waitFor(); await credit(owner, true);
 await owner.goto(BASE + '/#/person/kit/settings'); await owner.getByText('Family · joined').waitFor(); await owner.getByText('Kit has joined. The link still opens their page on a new device.', {exact: false}).waitFor();
-// The link asks again now, for the password just chosen.
-await owner.getByRole('link', {name: 'Open link'}).click(); await owner.getByText('Type your password to open your page', {exact: false}).waitFor(); await owner.goto(BASE + '/#/person/kit/settings'); await owner.getByText('Family · joined').waitFor();
+// The link opens Kit's page straight away now: this browser holds the sign-in the password just chosen made. Anywhere else it asks.
+await owner.getByRole('link', {name: 'Open link'}).click(); await owner.waitForURL(/#\/me/); await owner.getByRole('heading', {name: 'Kit', exact: true}).waitFor(); assert.equal(await owner.getByLabel('Password').count(), 0);
+await owner.getByRole('button', {name: 'Back to manager'}).click(); await owner.getByText('Add someone to Family').waitFor(); await owner.goto(BASE + '/#/person/kit/settings'); await owner.getByText('Family · joined').waitFor();
 assert.equal(await owner.evaluate(async () => (await fetch('/api/people/kit', {method: 'DELETE'})).status), 200); await owner.goto(BASE + '/#/'); await owner.reload(); await owner.getByText('Add someone to Family').waitFor();
 // Her rows' posters stay on her page: the hub's Home shows only blanks where her Trakt rows would go.
 await owner.goto(BASE + '/#/hub'); await owner.locator('.rows .row.later').first().waitFor(); assert.equal(await owner.locator('.rows .row.later .posters span:not(.blank)').count(), 0);
@@ -1630,7 +1638,16 @@ await owner.reload(); await owner.locator('.show-open').waitFor();
   await guest.goto(BASE + '/#/me/you'); await guest.reload(); await card.getByRole('heading', {name: 'Watch together', exact: true}).waitFor();
   assert.equal(await open.getAttribute('aria-checked'), 'false', 'off to start with');
   await card.getByText('Nobody can invite you, and others here don’t see your name.', {exact: true}).waitFor(); assert.equal(await start.count(), 0);
+  // Her manager sees whether it is on, as one quiet line on her Settings, with nothing to change it by: it is hers (the Worker refuses
+  // the manager's).
+  const together = owner.locator('.setting').filter({has: owner.getByRole('heading', {name: 'Watch together', exact: true})});
+  await owner.goto(BASE + '/#/person/ada/settings'); await owner.reload(); await together.locator('.setting-value').getByText('Off', {exact: true}).waitFor();
   await open.click(); await toast(guest).filter({hasText: 'Watch together is on'}).waitFor(); await card.getByRole('switch', {name: 'Let people invite me to watch together', checked: true}).waitFor();
+  await owner.reload(); await together.locator('.setting-value').getByText('On', {exact: true}).waitFor(); assert.equal(await together.locator('button, input, select, [role=switch]').count(), 0);
+  {
+    const profile = owner.locator('.card.settings').filter({has: together}); await profile.scrollIntoViewIfNeeded(); await keep(profile, 'manager-together-line-phone');
+    const was = owner.viewportSize(); await owner.setViewportSize({width: 1280, height: 820}); await owner.waitForTimeout(300); await profile.scrollIntoViewIfNeeded(); await keep(profile, 'manager-together-line-wide'); await owner.setViewportSize(was);
+  }
   await card.getByText('Nobody here has turned on watch together yet.', {exact: true}).waitFor(); assert.equal(await card.locator('.show-pick').count(), 0);
   await keep(card, 'together-card-nobody-phone');
   // Wren turns it on (her own switch, done here in the database).

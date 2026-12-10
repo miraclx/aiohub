@@ -667,6 +667,23 @@ limits, NT notifications, ST the manager's Status page, WT watching together, AU
 - Code: `worker/api.ts` (whoIs, newSession, signinsOf, signOut), `worker/forget.ts`, `src/push.tsx` (SignedInOn), `migrations/0088_signins_push.sql`
 - Home: [features.md](features.md), People and limits; [PRIVACY.md](../PRIVACY.md), What a hub keeps.
 
+### D-PE-3 A person's link opens only with their password or passkey, given here or already
+- Decided: 28 Nov, by the owner: a person's link always asks for their password or passkey, the manager's browser included (until then a
+  manager's browser was let into a joined person's page from their link with none). Amended 10 Dec, by the owner: where this browser
+  already holds a sign-in as them that their password or passkey made, the link opens without asking.
+- Reason: on 28 Nov, a manager could open anyone's page, their own accounts and syncs included, with the manager's sign-in alone. On 10
+  Dec, the manager who had given a person's password in a tab was asked it again in each new tab: the person's view is kept per tab
+  (src/live.ts, beAs), while the sign-in it uses is held by the browser for 30 days.
+- Rule: the first call a link makes (POST /api/join with no password) answers "open" when a tab or the browser's own sign-in is that
+  person, or when the browser holds a sign-in as them beside the manager's (the `hub_p_<id>` cookie) whose session is still on, is theirs
+  in that hub, and began after ASKED_SINCE (28 Nov, 22:00 UTC: every one since was made with their password or passkey). The page then
+  makes that tab theirs and opens their page. Anything else asks, as before: no held sign-in, one ended, expired or deleted, another
+  person's, or one from before ASKED_SINCE. The manager's sign-in alone never opens a joined person's page. Sign out in their tab ends the
+  held sign-in, and the manager's Sign out ends every one this browser holds. On a link nobody has used yet, whoever opens it chooses the
+  password, the manager too.
+- Code: `worker/api.ts` (join, heldFor, whoIs, ASKED_SINCE, signedIn), `src/pages.tsx` (JoinGate), `src/live.ts` (beAs), `tests/api.test.mjs`, `tests/browser.mjs`
+- Home: [features.md](features.md), People and limits.
+
 ### D-PE-1 A member can leave a hub; nothing of theirs goes until the manager decides
 - Decided: 8 Dec, by the owner.
 - Reason: someone who wanted out of a hub could only ask its manager, and Remove deletes their history and Activity at once, with no
@@ -956,7 +973,7 @@ limits, NT notifications, ST the manager's Status page, WT watching together, AU
   own server is left alone. Activity shows a shared play once on everyone's and a group's feed (the starter first, then how many more,
   one button opening a menu of everyone in it, each a link to their Activity), and on someone's own their line says with whom.
   Each person's to turn on (owner, 10 Dec): "Let people invite me to watch together" under You, off for everyone to start with, those
-  already here too. Only those with it on are listed to pick (never yourself), can be asked, start one or join one, and a member's name
+  already here too. Their manager sees it on their Settings, a line saying On or Off, and has no way to change it (the Worker refuses). Only those with it on are listed to pick (never yourself), can be asked, start one or join one, and a member's name
   reaches other members' pages only once they turned it on (the Worker's list holds only them; nobody on: "Nobody here has turned on watch
   together yet."). Whoever is in a session or asked someone is named to those in it while it runs. Turned off in a session, they stay in
   it; an invite they had not answered is answered Not now, and none come after. The pick is Activity's Show control with people alone
