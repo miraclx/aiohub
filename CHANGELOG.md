@@ -6,9 +6,12 @@ Newest first. Dates are the commit dates on `main`.
 
 - Watch together, one play at a time (owner, 9 Dec): opening another title's page while the session's play is live now lists the one
   version "Watching together with Ben. Leave the session to play something else.", as a pause does, where it listed the title's real
-  versions until play was pressed. The hub skips its own work on that title's versions (no look-up, no ordering). The same title or
-  show, the screen playing it, a show's page, seasons and rows are as before, and so is everything once the play stops.
-  learned:D-WT-1.
+  versions until play was pressed. The same goes for a title opened by its id, as Odin and the web app open one. The hub skips its
+  own work on that title's versions (no look-up, no ordering). The same title or show, the screen playing it, a show's page, seasons
+  and rows are as before, and so is everything once the play stops. learned:D-WT-1.
+- Paused, past the day's limit, or held by watch together, an app that asks for a title's versions with its details (Infuse) no
+  longer has the person's server look up streams for it: the hub leaves that out of what it asks, as the gate's version is all
+  that is shown.
 
 ## 2026-12-09
 
