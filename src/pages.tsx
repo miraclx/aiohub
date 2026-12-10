@@ -923,7 +923,7 @@ function Invite({page, person}: {page: PageProps; person: Person}) {
   return <div className="card share"><div className={`qr${link ? '' : ' wait'}`}>{link && <QRCodeSVG value={link} size={112} bgColor="#ffffff" fgColor="#111111" marginSize={2}/>}</div>
     {asking && <Confirm title="Make a new link?" body={`The link ${person.name} has now stops working.${person.joined ? ` To open their page on a new device they need the new one; their password, passkeys and the devices they are signed in on stay as they are.` : ' Send them the new one.'}`} action="Make a new link" onClose={() => setAsking(false)} onYes={() => {setAsking(false); replace();}}/>}
     <div className="share-text"><p>{person.joined ? `${person.name} has joined. The link still opens their page on a new device.` : `Send ${person.name} this link, or let them scan the code. They choose a password and set up their own side. Setting it up for them? Open the link here and choose the password yourself.`}</p><code className={link ? '' : 'wait'} aria-busy={!link}>{link}</code>
-      <div className="share-actions"><button type="button" className="primary" disabled={!link} onClick={() => {void navigator.clipboard?.writeText(link).catch(() => {}); page.toast('Link copied');}}>Copy link</button>{/* Opened here, it asks for the page's password like anywhere else (JoinGate). */}{link && <a className="ghost" href={link}>Open link</a>}<button type="button" className="ghost" disabled={!link || busy} onClick={() => setAsking(true)}>New link</button></div></div></div>;
+      <div className="share-actions"><button type="button" className="primary" disabled={!link} onClick={() => {void navigator.clipboard?.writeText(link).catch(() => {}); page.toast('Link copied');}}>Copy link</button>{/* Opened here, it asks for the page's password like anywhere else, unless this browser holds their sign-in already (JoinGate). */}{link && <a className="ghost" href={link}>Open link</a>}<button type="button" className="ghost" disabled={!link || busy} onClick={() => setAsking(true)}>New link</button></div></div></div>;
 }
 export function PersonPage(page: PageProps & {id: string; tab: string}) {
   const {hub, go, update, toast, id, tab, live} = page;
@@ -965,6 +965,8 @@ export function PersonPage(page: PageProps & {id: string; tab: string}) {
       <div className="card settings">
         {/* On how many devices they have notifications on: a count, never where they are signed in (src/push.tsx). */}
         {person.joined && MEMBER_KINDS.length > 0 && <TheirNotifications live={live} id={id}/>}
+        {/* Theirs to turn on, under You (learned:D-WT-1): shown here, never changed (worker/api.ts refuses the manager's PUT). */}
+        {person.joined && <Setting title="Watch together"><span className="setting-value together-open">{person.togetherOpen ? 'On' : 'Off'}</span></Setting>}
         <Setting title="Name"><NameField label="Name" value={person.name} onSave={value => edit(target => {target.name = value;}, 'Renamed')}/></Setting>
         {hub.groups.length > 1 && <Setting title="Group" hint="Moving keeps their own changes and follows the new group for the rest."><select aria-label="Group" value={person.groupId} onChange={event => edit(target => {target.groupId = event.target.value;}, 'Moved')}>{hub.groups.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></Setting>}
         {person.joined && <Setting title="Forgotten password" hint={`Makes a new invite link, through which ${person.name} chooses a new password for their page. The old link stops working.${person.passkeys ? ` Their ${person.passkeys === 1 ? 'passkey is' : `${person.passkeys} passkeys are`} removed too.` : ''} Their apps stay signed in.`}><button type="button" className="ghost small" onClick={() => void live.call('POST', `/api/people/${id}/reset`, {}).then(() => live.reload()).then(() => toast('Send them the new link above. They choose a new password with it.'), fail(toast))}>Reset</button></Setting>}
@@ -2116,14 +2118,17 @@ export function JoinPage(page: PageProps & {id: string; tab: string; base?: stri
 
 /* ---------- the real hub: opening an invite link, and signing in ---------- */
 interface Asked {name: string; username: string; owner: string; joined: boolean}
-/* An invite link. It always asks for that page's password or passkey, whoever is signed in in this browser, the hub's manager
-   too; on a link nobody has used yet, whoever opens it chooses the password. `beside`: the hub's manager is signed in here and
-   stays so: this tab becomes the person's (beAs), other tabs stay the manager's. `manager` without it: another hub's manager is
-   signed in here, and this sign-in takes that one's place. (The preview takes any password, an empty one too: SAMPLE.) */
+/* An invite link. It asks for that page's password or passkey, whoever is signed in in this browser, the hub's manager too,
+   unless that person's was given here already (worker/api.ts, join; learned:D-PE-3): a tab or the browser signed in as them opens
+   their page at once, and so does a new tab in a browser holding their sign-in beside the manager's (`as`: this tab becomes theirs,
+   beAs). The manager's sign-in alone never opens it. On a link nobody has used yet, whoever opens it chooses the password. `beside`:
+   the hub's manager is signed in here and stays so: this tab becomes the person's (beAs), other tabs stay the manager's. `manager`
+   without it: another hub's manager is signed in here, and this sign-in takes that one's place. (The preview takes any password, an
+   empty one too: SAMPLE.) */
 export function JoinGate({token, live, toast, manager, signedAs, onIn}: {token: string; live: Live; toast: Toast; manager: boolean; signedAs?: string; onIn: () => void}) {
   const [info, setInfo] = useState<Asked | 'gone' | null>(null), [beside, setBeside] = useState(false), [pass, setPass] = useState(''), [busy, setBusy] = useState(false);
-  useEffect(() => {void live.call<{gone?: boolean; ok?: boolean; ask?: Asked; beside?: boolean}>('POST', '/api/join', {token}).then(found => {
-    if (found.ok) return onIn();
+  useEffect(() => {void live.call<{gone?: boolean; ok?: boolean; as?: string; ask?: Asked; beside?: boolean}>('POST', '/api/join', {token}).then(found => {
+    if (found.ok) {if (found.as) beAs(found.as); return onIn();}
     setBeside(!!found.beside); setInfo(found.ask ?? 'gone');
   }, fail(toast));}, [token]);
   const least = SAMPLE ? 0 : info && info !== 'gone' && info.joined ? 1 : 8;
@@ -2132,7 +2137,7 @@ export function JoinGate({token, live, toast, manager, signedAs, onIn}: {token: 
   // What is true of whoever is signed in here already: the hub's manager stays signed in; anyone else is replaced.
   const here = beside ? `You stay signed in as the manager in your other tabs. This tab opens ${info.name}’s page.` : manager ? `Another hub is signed in on this browser. Continuing signs ${info.name} in instead.` : signedAs ? `${signedAs} is signed in on this browser. Continuing signs ${info.name} in instead.` : '';
   return <form className="setup stack gate" onSubmit={event => {event.preventDefault(); setBusy(true); void live.call<{as?: string; who?: string}>('POST', '/api/join', {token, password: pass}).then(found => {if (found.as) beAs(found.as); passkeyOffer.signed('password', found.who); onIn();}, fail(toast)).finally(() => setBusy(false));}}>
-    <div className="stack center"><Avatar name={info.name} size={84}/><h1>Hi {info.name}</h1><p className="muted">{info.joined ? canPasskey() ? 'Type your password to open your page, or use a passkey.' : 'Type your password to open your page.' : beside ? `Nobody has used this link yet. Choose a password for ${info.name}’s page. It is asked for each time the page is opened.` : 'You’ve been invited. Choose a password for your page here. Only you know it.'}</p>{here && <p className="muted small">{here}</p>}</div>
+    <div className="stack center"><Avatar name={info.name} size={84}/><h1>Hi {info.name}</h1><p className="muted">{info.joined ? canPasskey() ? 'Type your password to open your page, or use a passkey.' : 'Type your password to open your page.' : beside ? `Nobody has used this link yet. Choose a password for ${info.name}’s page. It is asked for on any other browser, and after signing out.` : 'You’ve been invited. Choose a password for your page here. Only you know it.'}</p>{here && <p className="muted small">{here}</p>}</div>
     {/* Their name is their username. It only matters on the Devices tab, so it is not mentioned here; the hidden field lets a password manager file the password under it. */}
     <input type="text" value={info.username} readOnly autoComplete="username" hidden/>
     <label htmlFor="join-pass">Password</label><input id="join-pass" type="password" value={pass} onChange={event => setPass(event.target.value)} autoComplete={info.joined ? 'current-password' : 'new-password'} autoFocus placeholder={info.joined || SAMPLE ? '' : 'At least 8 characters'}/>

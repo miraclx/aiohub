@@ -12,6 +12,12 @@ Newest first. Dates are the commit dates on `main`.
 - Paused, past the day's limit, or held by watch together, an app that asks for a title's versions with its details (Infuse) no
   longer has the person's server look up streams for it: the hub leaves that out of what it asks, as the gate's version is all
   that is shown.
+- A person's link opens straight in where this browser already holds their sign-in (owner, 10 Dec): once their password or passkey was
+  given in one tab beside the manager's, their link in a new tab opens their page without asking again, that tab theirs with "Back to
+  manager". It still asks everywhere else: in another browser, after Sign out in their tab, once that sign-in has ended, or for one from
+  before 28 Nov. The manager's sign-in alone never opens it. learned:D-PE-3.
+- The manager sees each person's watch together switch on their Settings, one line: "Watch together · On" or "Off". It stays theirs to
+  turn on or off; the manager can't change it. learned:D-WT-1.
 
 ## 2026-12-09
 
