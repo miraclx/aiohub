@@ -2,6 +2,26 @@
 
 Newest first. Dates are the commit dates on `main`.
 
+## 2026-12-11
+
+- Watch together, a play refused (owner, 10 and 11 Dec): asking to play another title while watching together now also sends a
+  notification to that person's devices (their "Your watch sessions" switch): "You're watching together with Ben", "Leave the watch
+  session to play something else." Tapping it opens their page, where the bar has Leave. On Android and computers it has a Leave button
+  too, which leaves from the notification and says so; an iPhone shows no buttons, so a tap opens the page there. At most one every ten
+  minutes for each person, and only for an actual play (its versions or its file asked for): opening a title's page sends nothing.
+  learned:D-WT-1.
+- Watch together, pausing (owner, 11 Dec): a paused play keeps the hold on other titles. Before, five minutes of pause let another title
+  play, so a pause, another title, then the first again made two plays. The hold now lifts when the play stops, on Leave or End, or
+  when the watch session ends by itself after 45 minutes with nothing moving (which also frees one whose app went away without
+  saying it stopped). learned:D-WT-1.
+- Watch together, leaving and ending told (owner, 11 Dec): when someone leaves, whoever started the watch session is told "Ben left.";
+  when the starter ends it, everyone else still in it is told "Ada ended the watch session.". A watch session that ends by itself says
+  nothing. The members' notification switch for these is now "Your watch sessions" (it was "Who joined your watch together").
+  learned:D-WT-1.
+- Wording: "watch session" wherever the app and the hub said "session" alone: the gate's version ("Leave the watch session to play
+  something else."), its clip, and "You left the watch session" and "Watch session ended" after Leave and End. The feature keeps its
+  name, Watch together.
+
 ## 2026-12-10
 
 - Watch together, one play at a time (owner, 9 Dec): opening another title's page while the session's play is live now lists the one
