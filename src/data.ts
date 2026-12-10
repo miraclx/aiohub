@@ -69,6 +69,11 @@ export const storedWatched = (value: Watched): boolean | 'shown' => value === 's
    their language (Smart, the default), always, only forced lines (OnlyForced), never (None), or as the file says (Default). */
 export const SUBTITLE_MODES = ['smart', 'always', 'forced', 'never', 'file'] as const;
 export type SubtitleMode = typeof SUBTITLE_MODES[number];
+/* Which audio track each version starts with (src/settings.tsx, Audio; worker/front.ts, startingAudio): the title's original language
+   ('original', the default: the owner, 9 Dec 2026), one of the person's audio languages when the file has one ('mine'), else the
+   original's choice, or the file's own default track ('file'). Subtitles then go by the track chosen. */
+export const AUDIO_MODES = ['original', 'mine', 'file'] as const;
+export type AudioMode = typeof AUDIO_MODES[number];
 /* The language subtitles are wanted in, as the apps are told it (SubtitleLanguagePreference): the first subtitle language, else the first
    audio one; '' for none. */
 export const subtitleLanguage = (settings: {subtitles?: string[]; languages?: string[]}) => settings.subtitles?.[0] ?? settings.languages?.[0] ?? '';
@@ -77,6 +82,8 @@ export interface Settings {
   subtitles: string[]; skip: boolean;
   // When subtitles come on (SUBTITLE_MODES), inherited like the rest; missing everywhere: 'smart'.
   subtitleMode?: SubtitleMode;
+  // Which audio track each version starts with (AUDIO_MODES), inherited like the rest; missing everywhere: 'original'.
+  audioMode?: AudioMode;
   limit: 'all' | 'teen' | 'kids'; hideWatched: boolean | 'shown'; spoilers: boolean; unreleased: boolean; posters: 'better' | 'plain'; ageBadge?: boolean;
   debrid: string; sources: string[]; formatter: Label;
   // The daily limit: a share of the hub's daily budget (Hub's dailyBudget), in whole percent from 5 to 100 in steps of 5
@@ -156,7 +163,7 @@ export interface Levelling {total: number; done: number; home: number; suggest: 
 // seeNow: their see-now list (worker/seenow.ts), on their own page only: which of their Trakt lists, its name, and how many titles it
 // holds as far as the hub read it. null for none.
 export interface SeeNow {list: string; name: string; count: number}
-export interface Person {left?: number; historyOwed?: number; silent?: {device: string; since: number | null}[]; over?: boolean; made?: number; passkeys?: number; level?: Levelling | null; matching?: Matching | null; hearts?: {on: boolean; extra?: number; more?: boolean} | null; forYou?: Record<string, string>; forYouKinds?: Record<string, string>; pickedAt?: number; picking?: Picking; forYouDetail?: ForYouDetail; shelfAt?: number; shelfTiles?: {id: string; title: string; image: string; liked?: boolean}[]; seeNow?: SeeNow | null; played?: boolean; fetched?: boolean; moving?: 'mdblist' | 'here' | null; listsKept?: boolean; v?: number; ready?: boolean; history?: {username: string; again: boolean} | null; listsName?: string; id: string; name: string; groupId: string; joined: boolean; paused?: boolean; trakt: boolean; lists: boolean; rows: Row[] | null; picks?: Record<string, boolean>; settings: Overrides; can: {arrange: boolean; add: boolean; playback: boolean; limit?: boolean}; pin: string | null; password: string; devices: Device[]}
+export interface Person {left?: number; historyOwed?: number; silent?: {device: string; since: number | null}[]; over?: boolean; made?: number; passkeys?: number; level?: Levelling | null; matching?: Matching | null; hearts?: {on: boolean; extra?: number; more?: boolean} | null; forYou?: Record<string, string>; forYouKinds?: Record<string, string>; pickedAt?: number; picking?: Picking; forYouDetail?: ForYouDetail; shelfAt?: number; shelfTiles?: {id: string; title: string; image: string; liked?: boolean}[]; seeNow?: SeeNow | null; played?: boolean; fetched?: boolean; moving?: 'mdblist' | 'here' | null; listsKept?: boolean; v?: number; ready?: boolean; history?: {username: string; again: boolean} | null; listsName?: string; id: string; name: string; groupId: string; joined: boolean; paused?: boolean; trakt: boolean; lists: boolean; rows: Row[] | null; picks?: Record<string, boolean>; settings: Overrides; can: {arrange: boolean; add: boolean; playback: boolean; limit?: boolean}; password: string; devices: Device[]}
 /* Someone in the hub who shared lists with it (worker/shared.ts): the row their lists make on everyone else's Home
    (`shared-by.<id>`), their name, and each list as it is served (`shared.<id>`), named and pictured. `by`: whose it is, told to
    the sharer themselves and to the manager only; `list`: which of their own lists each is (trakt-mine.<id> or trakt-liked.<id>),
@@ -1263,7 +1270,7 @@ export const defaultAddons = (): Addon[] => [
 ];
 export const defaultSettings = (): Settings => ({
   quality: 'balanced', maxSizeGb: 25, languages: ['English'], cachedFirst: true, search: 'balanced',
-  subtitles: ['English'], subtitleMode: 'smart', skip: true,
+  subtitles: ['English'], subtitleMode: 'smart', audioMode: 'original', skip: true,
   limit: 'all', hideWatched: false, spoilers: false, unreleased: true, posters: 'better', ageBadge: false, dailyShare: 40,
   debrid: 'TorBox', sources: ['library', 'torrentio', 'comet', 'meteor'], formatter: 'standard', forYouOff: [], forYouOrder: [],
 });
@@ -1361,7 +1368,7 @@ export const slug = (text: string) => text.toLowerCase().replace(/[^a-z0-9]+/g, 
 export function newPerson(hub: Hub, name: string, groupId: string): Person {
   let id = slug(name); while (hub.people.some(item => item.id === id)) id += '-2';
   // Playback is theirs to change from the start, all but the content limit, which their manager opens up separately.
-  return {id, name, groupId, joined: false, trakt: false, lists: false, rows: null, settings: {}, can: {arrange: true, add: true, playback: true, limit: false}, pin: null, password: '', devices: []};
+  return {id, name, groupId, joined: false, trakt: false, lists: false, rows: null, settings: {}, can: {arrange: true, add: true, playback: true, limit: false}, password: '', devices: []};
 }
 /* A hub with nothing in it yet: what first-time setup starts from, before the hub's own answer has come. */
 export const emptyHub = (): Hub => ({name: '', code: '', hostUrl: '', services: [], addons: defaultAddons(), defaults: defaultSettings(), rows: defaultRows(), groups: [], people: [], me: {name: '', theme: 'auto', passkeys: []}});

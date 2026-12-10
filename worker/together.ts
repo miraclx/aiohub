@@ -136,6 +136,7 @@ export async function overLimit(env: Env, hub: string, session: Session, title: 
    only: nobody else's name reaches a member's page), whom they last asked (those still on), the session they are in with who is in it and
    who was asked (named, whoever turned it off since), and each running session they were asked into and have not answered. */
 export async function shownTo(env: Env, hub: string, person: string, time = now()) {
+  // (Not a session recorded afterwards, why 'backfill': the one-off used once, for 8 Dec, kept as it was recorded.)
   const [people, last, mine] = await env.DB.batch([env.DB.prepare('SELECT id, name FROM people WHERE hub = ? AND id != ? AND left_at = 0 AND together_open = 1 ORDER BY created, id').bind(hub, person),
     env.DB.prepare("SELECT m.person FROM together_people m JOIN people p ON p.hub = m.hub AND p.id = m.person AND p.left_at = 0 AND p.together_open = 1 WHERE m.together = (SELECT id FROM together WHERE hub = ?1 AND starter = ?2 AND coalesce(why, '') != 'backfill' ORDER BY started DESC LIMIT 1) AND m.person != ?2").bind(hub, person),
     env.DB.prepare('SELECT together_open FROM people WHERE hub = ? AND id = ?').bind(hub, person)]);

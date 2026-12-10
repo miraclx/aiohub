@@ -30,7 +30,7 @@ const HUB = 'Everyone';
 const LIMIT_NAMES: Record<Settings['limit'], string> = {kids: 'Kids', teen: 'Teens', all: 'Everything'};
 
 /* A person's sign-in details, fetched for one person at a time, only when a page shows them. */
-interface Creds {password: string; pin: string | null; link: string}
+interface Creds {password: string; link: string}
 function useCreds({live}: PageProps, person: Person): [Creds | null, () => void] {
   // Kept with whose they are: another person's page shows nothing until its own have come, never the last person's.
   const [creds, setCreds] = useState<{id: string; creds: Creds} | null>(null), [turn, setTurn] = useState(0);

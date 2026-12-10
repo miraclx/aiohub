@@ -23,7 +23,7 @@ kept privately under the same ids.
 Ids: `L-` something learned, `D-` a decision by the owner; then the area (DL downloads, RP reports, MK watched marks, TR Trakt,
 MD MDBList, AM AIOMetadata, CF hosting, CO request and database cost, PL player state, PX pictures, AC Activity, FO failover, PK picks,
 HM Home editing, RW Home rows, SH lists shared with the hub, RF the refresher, SS subtitle sources, PE people in a hub, LM content
-limits, NT notifications, ST the manager's Status page, WT watching together) and a number. Confidence: measured
+limits, NT notifications, ST the manager's Status page, WT watching together, AU audio) and a number. Confidence: measured
 (seen in logs or the database, with how many cases), read from source, told by the owner, or inferred. Times are UTC, 2026.
 
 ## Downloads and file reads
@@ -370,13 +370,17 @@ limits, NT notifications, ST the manager's Status page, WT watching together) an
 - Evidence: AIOMetadata's source as deployed (read 9 Dec, the copy kept privately); the plays of one hub read 9 Dec (134 rows: 88
   without dashes, all 00; 46 with, all 01).
 - Confidence: read from source, and measured on one hub's plays.
-- Led to: nothing to change. The hub's own ids (here.ts, `packed`) write 01, as AIOMetadata does, and are only ever sent to the
-  person's own server and matched against its answer (places.ts, lacking; level.ts; hearts.ts; search.ts): the 00 form never meets
-  them; the one place an episode is looked up by a built id (places.ts, lacking) asks the server for it and matches the server's own
-  01 answer. Episodes are ticked by season and number from their show's listing (level.ts; places.ts, `episodes`). A stored id is read as a title by `unpacked` (here.ts) or its first 18 digits (seen.ts), which leave that byte out.
-  What it does mean: one title played in two apps that send the two forms is two plays rows, kept apart (Activity, its finished
-  rule); everything that goes by title, season and episode (rows.ts, seen.ts) counts it once.
-- Code: `worker/here.ts` (packed, unpacked), `worker/places.ts` (lacking), `worker/seen.ts`
+- Led to (9 Dec, the owner: one id form per title): everything the hub keeps by a title's id is kept under the form AIOMetadata writes,
+  dashed with 01 (versions.ts, canonical; in SQL here.ts, canonicalSql), as it is written: a report, a tick or one taken back, a clear,
+  the files fetched and each version's sizes; ids are compared in that form (sameId). What was kept under both forms before was folded
+  once by the cron (forget.ts, foldIds; done marker `once:ids` in runs): one play row per title (the furthest position, length and point
+  reached; the rest from whichever was heard from last; unwatched only if marked after the latest play), its sittings, watching together
+  lines, Trakt calls waiting and fetches moved to the one form. Activity then has one line per title. The hub's own ids (here.ts,
+  `packed`) were already 01, and are only ever sent to the person's own server and matched against its answer (places.ts, lacking;
+  level.ts; hearts.ts; search.ts); episodes are ticked by season and number from their show's listing (level.ts; places.ts,
+  `episodes`). A stored id is read as a title by `unpacked` (here.ts) or its first 18 digits (seen.ts), which leave that byte out.
+- Code: `worker/versions.ts` (canonical, sameId), `worker/here.ts` (packed, unpacked, canonicalSql), `worker/front.ts` (note, marked,
+  unmarked, idOf), `worker/forget.ts` (foldIds), `worker/places.ts` (lacking), `worker/seen.ts`
 - Re-check: after an AIOMetadata update, or if a lookup starts comparing a built id with a stored one.
 
 ### D-AM-1 Everybody's rows are the hub's, with a stand-in each
@@ -716,6 +720,23 @@ limits, NT notifications, ST the manager's Status page, WT watching together) an
   Activity's details from 8 Dec; on 9 Dec the owner had it taken out ("debug data"): kept and served, not shown.
 - Code: `worker/front.ts` (forcedOnly, subtitlePick, trackSaid, sized)
 - Re-check: when a pick is reported wrong; the players' own "remember for this series" covers a person's choice meanwhile.
+
+### D-AU-1 The audio a version starts on is the person's choice, the original language by default
+- Decided: 9 and 10 Dec, by the owner.
+- Reason: AIOMetadata 4.2.3 gives every version audio track 1 (its streams.ts, mediaSourceFor), so a dual-audio anime release started on
+  whichever language the release put first, often an English dub, and the subtitle picked for it (L-PL-02) went by that dub.
+- Rule: a setting under Playback, Audio, inherited hub, group, person like Subtitles: Original language (the default, where nothing is
+  set: no saved value is changed), My language when there is one, or The file's default. In each version the hub answers with (a title's
+  versions or details), DefaultAudioStreamIndex is the first track in the title's original language, else left as their server gave it;
+  for My language, the first track in one of their audio languages (theirs in their order), else Original's choice; The file's default
+  leaves it. The original language is the item's OriginalLanguage (AIOMetadata's, from TMDB: items.ts, originalLanguage), else TMDB's
+  original_language from the search kept for the title (kinOf), waited for as the facts are. Codes are matched by meaning: "ja", "jpn"
+  and "ja-JP" are one. Versions are never moved for it (their order is versions.ts's). The audio is picked first, then the subtitle,
+  which goes by that track (subtitlePick reads DefaultAudioStreamIndex).
+- Code: `worker/front.ts` (startingAudio, audioPick, originalFor, languageKey), `worker/versions.ts` (Facts.original, Kin.language),
+  `src/settings.tsx` (AudioMode), `src/data.ts` (AUDIO_MODES), `tests/api.test.mjs`
+- Re-check: which apps play the server's default audio track (like L-PL-02, none tried); after an AIOMetadata update (it may pick itself).
+- Home: [features.md](features.md), Playback (Which audio plays).
 
 ### L-PL-03 Nuvio's "+" is its own library
 - Tags: players, trakt, mdblist
