@@ -182,8 +182,9 @@ function Hubbed() {
   const tv = /^#!?\/quickconnect(?:\?(.*))?$/.exec(location.hash) ?? (!location.hash && new URLSearchParams(location.search).has('tv') ? [] : null);
   if (tv) return <Frame {...frame}><TvGate live={live} toast={toast} hub={inside ? hub : null} person={inside && who.role === 'person' ? hub?.people.find(person => person.id === who.personId) : undefined}
     tv={new URLSearchParams(location.search).get('tv') ?? ''} given={new URLSearchParams(tv[1] ?? '').get('code') ?? ''}/></Frame>;
-  // Someone's link always goes through its gate: a tab already signed in as them opens straight away; anyone else, their manager
-  // included, is asked for that person's password or passkey (the gate says who is signed in now).
+  // Someone's link always goes through its gate: where their password or passkey was given already (a tab or the browser signed in as
+  // them, or their sign-in held beside the manager's) it opens straight away; anyone else, their manager included, is asked for it
+  // (the gate says who is signed in now).
   if (at === 'join' && id) return <Frame {...frame}><JoinGate token={id} live={live} toast={toast} manager={inside && who.role !== 'person'} signedAs={inside && who.role === 'person' ? hub?.people.find(person => person.id === who.personId)?.name : undefined} onIn={() => {void live.reload().then(() => go('/me'));}}/></Frame>;
   // One place for first-time setup, so it keeps its step while the account is being created underneath it.
   const creating = phase === 'out' && at === 'setup' && !!open?.signup, unfinished = inside && who.role === 'owner' && !hub!.groups.length;

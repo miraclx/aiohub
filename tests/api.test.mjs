@@ -1681,7 +1681,7 @@ test('a passkey sign-in is good once and its count must go up; Remove names the 
   assert.equal((await guest('POST', mine, made)).status, 400); assert.ok(!(await listed()).some(key => key.name === 'Once'));
   giveBack();
 });
-test('a person’s link always asks for that page’s password, their manager included; on a link nobody has used, whoever opens it chooses the password', async () => {
+test('a person’s link asks for that page’s password, their manager included, unless this browser holds their sign-in already; on a link nobody has used, whoever opens it chooses the password', async () => {
   // The manager's browser, keeping every cookie it is given.
   const kept = new Map(), browser = async (method, path, body, headers = {}) => {
     const answer = await fetch(BASE + path, {method, headers: {origin: BASE, 'content-type': 'application/json', cookie: [...kept].map(pair => pair.join('=')).join('; '), ...headers}, body: body === undefined ? undefined : JSON.stringify(body)});
@@ -1701,10 +1701,16 @@ test('a person’s link always asks for that page’s password, their manager in
   assert.deepEqual((await browser('POST', '/api/join', {token: cys, password: 'cy first password'})).body, {ok: true, who: 'cy', as: 'cy'});
   const cy = (await as('cy')('GET', '/api/state')).body; assert.equal(cy.role, 'person'); assert.equal(cy.personId, 'cy'); assert.equal(cy.hub.manager, true); assert.deepEqual(cy.hub.people.map(person => person.id), ['cy']);
   assert.equal((await browser('GET', '/api/state')).body.role, 'owner'); assert.equal((await owner('GET', '/api/state')).body.hub.people.find(person => person.id === 'cy').joined, true);
-  // A tab already signed in as Cy opens the link straight away. The manager's own tab is asked again, every time, though this
-  // browser holds a sign-in of Cy's: only the password or a passkey opens the page there.
+  // A tab already signed in as Cy opens the link straight away. So does a new tab of this browser, which holds Cy's sign-in beside the
+  // manager's (owner, 10 Dec): it is told to be Cy's, with no password asked, as their password made that sign-in.
   assert.deepEqual((await as('cy')('POST', '/api/join', {token: cys})).body, {ok: true});
-  const again = (await browser('POST', '/api/join', {token: cys})).body; assert.equal(again.ask.joined, true); assert.equal(again.beside, true); assert.equal(again.ok, undefined); assert.equal(again.as, undefined);
+  assert.deepEqual((await browser('POST', '/api/join', {token: cys})).body, {ok: true, as: 'cy'});
+  // Only a sign-in that still counts: ended (out of date, or deleted), or another person's under Cy's name, and the link asks.
+  const asks = async (why) => {const got = (await browser('POST', '/api/join', {token: cys})).body; assert.equal(got.ok, undefined, why); assert.equal(got.as, undefined, why); assert.equal(got.ask.joined, true, why); assert.equal(got.beside, true, why);};
+  const cySession = sql("SELECT id, expires FROM sessions WHERE person = 'cy'")[0];
+  sql(`UPDATE sessions SET expires = ${Math.floor(Date.now() / 1000) - 1} WHERE id = '${cySession.id}'`); await asks('expired');
+  sql(`UPDATE sessions SET expires = ${cySession.expires}, person = 'ada' WHERE id = '${cySession.id}'`); await asks('someone else’s');
+  sql(`UPDATE sessions SET person = 'cy' WHERE id = '${cySession.id}'`); assert.deepEqual((await browser('POST', '/api/join', {token: cys})).body, {ok: true, as: 'cy'});
   // From Cy's tab, Ada's link asks too, and says the manager is here.
   const adas = (await as('cy')('POST', '/api/join', {token: link})).body; assert.equal(adas.ask.joined, true); assert.equal(adas.beside, true); assert.equal(adas.ok, undefined);
   // A sign-in beside the manager from before links asked for the password (the manager's browser was once let in without it) no
@@ -1713,9 +1719,13 @@ test('a person’s link always asks for that page’s password, their manager in
   assert.equal(was.length, 1); sql(`UPDATE sessions SET started = ${since - 60} WHERE person = 'cy'`);
   assert.equal((await as('cy')('GET', '/api/state')).status, 401); assert.equal((await as('cy')('POST', '/api/people/cy/passkeys/options', {})).status, 401); assert.equal((await browser('GET', '/api/state')).body.role, 'owner');
   const asked = (await as('cy')('POST', '/api/join', {token: cys})).body; assert.equal(asked.ok, undefined); assert.equal(asked.ask.joined, true); assert.equal(asked.beside, true);
+  await asks('made before links asked: maybe by the manager alone');
   sql(`UPDATE sessions SET started = ${was[0].started} WHERE person = 'cy'`); assert.equal((await as('cy')('GET', '/api/state')).body.personId, 'cy');
   // Sign out in Cy's tab ends Cy's sign-in alone.
+  const heldCookie = kept.get('hub_p_cy');
   assert.equal((await as('cy')('POST', '/api/signout', {})).status, 200); assert.equal((await as('cy')('GET', '/api/state')).status, 401); assert.equal((await browser('GET', '/api/state')).body.role, 'owner');
+  // The manager's sign-in alone opens nothing (the hole closed on 28 Nov), nor does the cookie of a sign-in that ended.
+  await asks('the manager alone'); kept.set('hub_p_cy', heldCookie); await asks('deleted'); kept.delete('hub_p_cy');
   // A wrong password is refused for the manager as for anyone, and counted the same way: the link is cut off after a few, for
   // the right password too, and nothing was opened.
   const tries = []; for (let n = 0; n < 9; n++) tries.push((await browser('POST', '/api/join', {token: cys, password: `guess ${n}`})).status);
@@ -1725,6 +1735,8 @@ test('a person’s link always asks for that page’s password, their manager in
   // (The tries above are also taken back off the count kept for where they came from, which later tests lean on.)
   sql(`DELETE FROM attempts WHERE key LIKE 'join:%'; UPDATE attempts SET count = max(0, count - ${tries.filter(status => status === 403).length}) WHERE key = 'ip:local'`);
   const alone = client(); assert.deepEqual((await alone('POST', '/api/join', {token: cys, password: 'cy first password'})).body, {ok: true, who: 'cy'}); assert.equal((await alone('GET', '/api/state')).body.hub.manager, false);
+  // The browser's own sign-in is Cy's: the link opens, from a tab still asking as someone whose sign-in here has ended too.
+  assert.deepEqual((await alone('POST', '/api/join', {token: cys})).body, {ok: true}); assert.deepEqual((await alone('POST', '/api/join', {token: cys}, {'x-as': 'gone'})).body, {ok: true});
   // Cy is removed again, and with them every sign-in of theirs.
   assert.equal((await owner('DELETE', '/api/people/cy')).status, 200); assert.equal((await alone('GET', '/api/state')).status, 401);
   assert.equal((await owner('POST', '/api/sync', {})).body.state, 'ok');
@@ -2027,7 +2039,11 @@ test('watching together: each person’s to turn on (off to start with); only th
     // Her own switch: on or off, nothing else; the manager has none.
     for (const body of [{}, {on: 1}, {on: 'yes'}]) assert.equal((await ada.ask('PUT', '/api/together/open', body)).status, 400, JSON.stringify(body));
     assert.equal((await owner('PUT', '/api/together/open', {on: true})).status, 403);
+    // The manager sees each one's switch on their page, and changes none (above): only theirs turns it on.
+    const shownOpen = async () => Object.fromEntries((await owner('GET', '/api/state')).body.hub.people.filter(person => ['ada', 'ben'].includes(person.id)).map(person => [person.id, person.togetherOpen]));
+    assert.deepEqual(await shownOpen(), {ada: false, ben: false});
     assert.equal((await ada.ask('PUT', '/api/together/open', {on: true})).status, 200); assert.equal((await mine(ada)).open, true);
+    assert.deepEqual(await shownOpen(), {ada: true, ben: false}); assert.equal('togetherOpen' in (await ada.ask('GET', '/api/state')).body.hub.people[0], false, 'her own page has its switch, not this');
     // On for her alone: Ben is in the hub but not listed, his name not on her page, and asking him is refused.
     assert.deepEqual((await mine(ada)).people, []); assert.equal((await mine(ben)).people.some(person => person.id === 'ada'), true, 'hers is on: her name shows to Ben');
     assert.equal((await ada.ask('POST', '/api/together', {people: ['ben']})).status, 403, 'Ben has not turned it on');
