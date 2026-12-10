@@ -7,7 +7,7 @@ import {waitsOf} from './graph';
 import type {NodeId} from './graph';
 import {Activity, daysAgo, heardNow, span, weeksInBrief} from './activity';
 import {TogetherBar, TogetherCard} from './together';
-import {LEFT_SAID, MEMBER_KINDS, backSaid, hubNeedsOf, hubReached, leftOf, needsOf, readsToday, roughly} from './data';
+import {LEFT_SAID, MEMBER_KINDS, backSaid, hubNeedsOf, hubReached, leftOf, needsOf, readsToday, refusedOf, roughly} from './data';
 import type {Left, Need} from './data';
 import type {Noted} from './activity';
 import {DragDropProvider} from '@dnd-kit/react';
@@ -677,7 +677,7 @@ function SyncRows({part, page, person, mine, trakt, lists}: {part: 'trakt' | 'md
   const leave = earlier ? earlier.plays.filter(play => unticked.has(play.key)).map(play => play.key) : [], adding = earlier ? earlier.n - leave.length : 0, noneTicked = !!earlier?.plays.length && leave.length === earlier.plays.length;
   // After their own sign-in, until they turn sync on: the Trakt row carries a Recommended tag (never on their manager's view).
   const asking = mine && on && !!matching?.ask && !matching.on;
-  /* Under the Trakt switch. Unusual: told to wait (by Trakt, with the time), not answering, their MDBList key refused, nothing
+  /* Under the Trakt switch. Unusual: told to wait (by Trakt, with the time), not answering, their MDBList key or their Trakt account refused, nothing
      taken for three days (with Try again), or paused until Trakt is signed in to again. Otherwise only when it last checked. */
   const time = Date.now() / 1000, since = Math.min(matching?.failing ?? Infinity, matching?.waiting ?? Infinity), stuck = since < Infinity && time - since > STUCK;
   // Calls of theirs waiting for Trakt for a while (it keeps turning them away): not answering, though no look has failed.
@@ -689,6 +689,8 @@ function SyncRows({part, page, person, mine, trakt, lists}: {part: 'trakt' | 'md
     : link?.again ? matching.on ? {dot: 'off', text: mine ? 'Paused. Sign in to Trakt again, above.' : 'Paused until they sign in to Trakt again.'} : null
     : catching && (catching.total || catching.sent) ? {dot: 'wait', text: `Catching up. ${keep}`}
     : !matching.on ? null
+    // Trakt refusing the account itself (src/data.ts, TRAKT_REFUSED): said as it is, whatever else, never as Trakt not answering.
+    : refusedOf(why) ? {dot: 'off', text: why}
     : (matching.until ?? 0) > time ? held ? {dot: 'wait', text: `${changes} Going at ${clock(matching.until! * 1000)}.`, waiting: true} : {dot: 'wait', text: toldToWait(matching.until!)}
     : why.startsWith('MDBList') ? {dot: 'off', text: `MDBList isn’t accepting ${your} key. If that lasts a day, connect MDBList again.`}
     : stuck ? {dot: 'off', text: <>Trakt hasn’t answered since {day(since)}. {mine && <button type="button" className="link small" disabled={!!catching} onClick={() => void trakt.catchUp(true)}>Try again</button>}</>}
@@ -1306,7 +1308,8 @@ function Background({hub, live}: {hub: Hub; live: Live}) {
     // Needs a look only once Trakt's waits today come to more than TRAKT_LONG (warned above the jobs; a wait Trakt asks for counts in
     // full as it begins: worker/trakt.ts, hold). A short wait, which comes several times on a usual day, is said on the group's line
     // (until when) and leaves Background work folded (owner, 9 Dec: learned:D-ST-1).
-    {name: 'Trakt sync: here to Trakt', line: 'Tells Trakt what you watch as you watch it, and once a day sends anything that didn’t get there.', every: `As each person plays, ${paceOf(jobs.every)}, and the daily send from ${time(start)}.`, last: `${ran(jobs.last)}${jobs.waiting ? ` · ${jobs.waiting} waiting to send` : ''}`, next: soon,
+    // (What waits for Trakt is said once, on the group's line, below.)
+    {name: 'Trakt sync: here to Trakt', line: 'Tells Trakt what you watch as you watch it, and once a day sends anything that didn’t get there.', every: `As each person plays, ${paceOf(jobs.every)}, and the daily send from ${time(start)}.`, last: ran(jobs.last), next: soon,
       look: !!waited?.warn},
     // Trakt sync (worker/sync.ts): in the same background run, one person each run, so each is looked at about every 20 minutes
     // while they use their apps (hourly otherwise), or longer once more than four people sync (the hub says how long; never how many).
@@ -1370,10 +1373,20 @@ function Background({hub, live}: {hub: Hub; live: Live}) {
       last: `${ran(jobs.listsAt ?? null)}${!jobs.listsChecked ? '' : `${jobs.listsBad?.length ? ` · ${jobs.listsBad.length} gone or nearly empty: ${jobs.listsBad.join(', ')}` : ''}${jobs.listsUnknown ? ` · ${jobs.listsUnknown} didn’t answer` : ''}${!jobs.listsBad?.length && !jobs.listsUnknown ? ' · all there' : ''}`}`, next: !hub.mdblist ? 'once the hub has an MDBList key' : jobs.listsLeft ? 'under way' : undefined, look: !!jobs.listsChecked && !!jobs.listsBad?.length},
   ];
   const levels = hub.people.filter(person => person.level && !person.left), away = hub.people.filter(person => person.left);
+  // What waits for Trakt, said here and nowhere else on Status: it goes by itself, so it is never a Needs a look line (src/data.ts,
+  // needsOf; owner, 11 Dec: learned:D-ST-2). The changes waiting to reach it (the outbox, every person's), or, with none, anyone whose
+  // look at Trakt it did not answer (their sync failing for that alone: not refused, not signed out, not MDBList). Before history being
+  // brought in, which has its own card with each person's bar under the line.
+  const changes = (n: number) => `${n.toLocaleString()} ${n === 1 ? 'change' : 'changes'}`;
+  const unanswered = hub.people.some(person => !person.left && !person.history?.again && !!person.matching?.on && !!person.matching.failing && (person.matching.why ?? '').startsWith('Trakt') && !refusedOf(person.matching.why));
   const groups = [
     {name: 'Apps', state: jobs.syncing || jobs.updating ? 'Changes are on their way to the apps.' : 'The apps are up to date.', rows: apps},
     // Trakt asked the hub to wait (worker/trakt.ts, traktPause): nothing goes to Trakt for anyone until then, so it is said first.
-    {name: 'Trakt and MDBList', state: (jobs.traktUntil ?? 0) * 1000 > now ? `Trakt asked us to wait until ${time(jobs.traktUntil! * 1000)}. Nothing goes to Trakt before then.` : levels.length ? `Bringing in history for ${levels.length} ${levels.length === 1 ? 'person' : 'people'}.` : jobs.waiting ? `${jobs.waiting} waiting to send to Trakt.` : jobs.matching || jobs.listers ? 'Everything is up to date.' : 'Nobody has a sync on yet.', rows: syncing},
+    {name: 'Trakt and MDBList', state: (jobs.traktUntil ?? 0) * 1000 > now ? `Trakt asked us to wait until ${time(jobs.traktUntil! * 1000)}. ${jobs.waiting ? `${changes(jobs.waiting)} go to Trakt by themselves then.` : 'Nothing goes to Trakt before then.'}`
+      : jobs.waiting ? `${changes(jobs.waiting)} waiting for Trakt. They go by themselves.`
+      : unanswered ? 'Trakt isn’t answering just now. The hub tries again by itself.'
+      : levels.length ? `Bringing in history for ${levels.length} ${levels.length === 1 ? 'person' : 'people'}.`
+      : jobs.matching || jobs.listers ? 'Everything is up to date.' : 'Nobody has a sync on yet.', rows: syncing},
     {name: 'Rows', state: picks?.busy ? `Picked rows: ${farOf(jobs)}.` : 'Everyone’s rows are up to date.', rows},
   ];
   // The summary, always shown: how many jobs need a look (a row flagged `look`, marked with a dot below), else falling behind (the

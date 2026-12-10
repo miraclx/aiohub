@@ -1172,11 +1172,24 @@ export const roughly = (count: number) => (count < 100 ? count : Number(count.to
 /* What someone can do something about, on top of People and of Hub, Status alike (src/pages.tsx, NeedsLook), and what the hub
    tells the manager of as each comes (worker/needs.ts): a line for each thing, each the way to where it is put right: their accounts
    (Trakt, MDBList, their history), their devices (a profile no app can sign in to yet, a player left paused), or their settings (today's
-   limit, with Add 10% today: `extra`). What waits by itself (Trakt asked for time, changes on their way to it, a server having trouble)
-   is not here. `key`: what the line is about, the same however its words change (how long a player has been paused), so it is told once.
-   How long each is let be before it is said: a sync that fails (their own page waits as long), a history that has stopped (it tries
-   again by itself, so only once it has not managed for a day), a profile still being set up after it was made. */
+   limit, with Add 10% today: `extra`). What waits by itself (Trakt asked for time or not answering, however long, changes on their way
+   to it, a server having trouble) is not here: Background work says what waits for Trakt (owner, 11 Dec: learned:D-ST-2). Their Trakt
+   sync is a line only when someone has to do something: Trakt wants them to sign in again, MDBList refuses their key, or Trakt refuses
+   their account itself (TRAKT_REFUSED). `key`: what the line is about, the same however its words change (how long a player has been
+   paused), so it is told once. How long each is let be before it is said: a history that has stopped (it tries again by itself, so only
+   once it has not managed for a day), a profile still being set up after it was made. */
 export const LOOK_AFTER = 3600, STOPPED_AFTER = 86400;
+/* Trakt refusing a person's account itself, by the status its look at their account (worker/sync.ts, match) answered with, as Trakt's
+   API names them: 420 over the account's limits, 423 locked, 426 for VIP accounts only. Anything else that fails (no answer, a fault on
+   Trakt's side, being asked to wait, a 403, which Trakt's API gives for the hub's own app, not one account: learned:D-ST-2) is Trakt
+   not answering, which goes by itself. `why`: kept as their sync's reason and said on their page as it is, so it reads for them
+   and their manager alike; `need`: the Needs a look line. */
+export const TRAKT_REFUSED: Record<number, {why: string; need: string}> = {
+  420: {why: 'Trakt says this account is over its limits.', need: 'Trakt says their account is over its limits.'},
+  423: {why: 'Trakt has locked this account. Trakt’s support can unlock it.', need: 'Trakt has locked their account. Trakt’s support can unlock it.'},
+  426: {why: 'Trakt says this needs a VIP account.', need: 'Trakt says their sync needs a VIP account.'},
+};
+export const refusedOf = (why?: string | null) => Object.values(TRAKT_REFUSED).find(one => one.why === why) ?? null;
 /* Needs a look's line, and its notification, for someone who left the hub; what their own page says then (worker/api.ts, leftState);
    what the manager is told on bringing them back, whose app password was replaced as they left (worker/api.ts, back). */
 export const leftSaid = (name: string) => `${name} left the hub.`, LEFT_SAID = 'You left this hub. Whoever runs it can bring you back.';
@@ -1197,10 +1210,11 @@ export function needsOf<P extends NeedPerson>(people: P[], left: Left[], now: nu
     const add = (key: string, tab: string, text: string, extra = false) => out.push({person, key, text, to: `#/person/${person.id}/${tab}`, ...(extra ? {extra} : {})});
     // Someone who left the hub (worker/api.ts, leave): that alone, until they are brought back or removed. Nothing else of theirs runs.
     if (person.left) {out.push({person, key: 'left', text: leftSaid(person.name), to: `#/person/${person.id}/settings`, left: true}); return out;}
-    // (Trakt having asked the hub to wait, calls that fail say nothing more.)
+    // Their sync only for what someone has to do. Trakt not answering, or asking the hub to wait, is no line however long it lasts.
+    const refused = failing ? refusedOf(matching!.why) : null;
     if (person.history?.again) add('trakt-again', 'accounts', 'Trakt needs them to sign in again.');
     else if (failing && (matching!.why ?? '').startsWith('MDBList')) add('mdblist-key', 'accounts', 'MDBList isn’t accepting their key.');
-    else if (failing && time - failing > LOOK_AFTER && (matching!.until ?? 0) <= time) add('sync', 'accounts', 'Their Trakt sync isn’t going through.');
+    else if (refused) add('trakt-refused', 'accounts', refused.need);
     if (person.level?.failing && person.level.why && !person.history?.again && time - person.level.failing > STOPPED_AFTER) add('level', 'accounts', 'Bringing in their history has stopped for now. It tries again by itself.');
     // Their history, kept by the hub, not yet taken in by their setup made again (worker/history.ts): only once that is over a day.
     if (person.historyOwed) add('owed', 'accounts', 'Their history from before their setup was made again hasn’t reached it yet. The hub keeps trying by itself.');
