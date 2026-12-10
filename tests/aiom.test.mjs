@@ -8751,6 +8751,46 @@ test('watching together, a title’s page: while the session’s play is live, a
     VERSIONS.delete(other); VERSIONS.delete(TG.ep2); SHOW_LISTS.delete(show); tgDone();
   }
 });
+test('watching together, a title opened by its id (as Odin and the web app open one): while the session’s play is live, the title in the list offers the gate’s version alone; the same show’s other episode, a list of several and anything once the play stopped as they came; behind either gate their server is never asked for versions (MediaSources out of the fields asked for), and asked as the app asked otherwise', async () => {
+  const hubId = await tgReady(), ada = siteAs('ada'), ben = siteAs('ben'), GATE = '6a7e0000000000000000000000000000', film = packedId(1, 90011);
+  // Their server, as AIOMetadata answers a title by its id among the titles, and its details: with versions (`seen`: each such call, as
+  // it reached the server).
+  const sourcesOf = id => [0, 1].map(at => ({Id: at === 0 ? id : `ms9${at}${id.slice(-6)}`, Name: `Version ${at + 1}`, Path: `https://files.example/ids-${at}.mkv`, Protocol: 'Http', IsRemote: true, SupportsDirectPlay: true, Container: 'mkv'}));
+  const itemOf = id => ({Id: id, Type: id === TG.ep2 ? 'Episode' : 'Movie', Name: id === TG.ep2 ? 'Second' : 'By Its Id', MediaSources: sourcesOf(id)}), seen = [];
+  fake.homeAsked = []; fake.home = rest => {
+    const [path, query] = rest.split('?'), ask = new URLSearchParams(query ?? ''), ids = [...ask].find(([name]) => name.toLowerCase() === 'ids')?.[1], one = /^\/Users\/[^/]+\/Items\/([^/]+)$/.exec(path);
+    if (path === '/Items' && ids) {seen.push(ask); return {Items: ids.split(',').map(itemOf), TotalRecordCount: ids.split(',').length};}
+    if (one && [film, TG.ep2].includes(one[1])) {seen.push(ask); return itemOf(one[1]);}
+    return undefined;
+  };
+  // Odin's way (the pages tests' model of it), and Infuse's way of asking for a title's details: with its versions named.
+  const byId = async (ids, as = token, headers = {}) => {const got = await raw(`/Items?UserId=${jf}&Ids=${ids}&Fields=Overview,People&EnableUserData=true&Limit=1`, as, {headers}); assert.equal(got.status, 200, got.text); return JSON.parse(got.text).Items;};
+  const details = async (item, as = token, headers = {}) => {const got = await raw(`/Users/${jf}/Items/${item}?Fields=Overview,MediaSources,People`, as, {headers}); assert.equal(got.status, 200, got.text); return JSON.parse(got.text);};
+  const versionsOf = item => (item.MediaSources ?? []).map(source => source.Id).sort(), fields = () => seen.at(-1).get('Fields');
+  try {
+    const id = (await ada.ask('POST', '/api/together', {people: ['ben']})).body.id; assert.equal((await ben.ask('POST', `/api/together/${id}/join`, {})).status, 200);
+    await benSays('/Sessions/Playing', {ItemId: TG.ep1, PositionTicks: 0}); await untilSo(() => sql(`SELECT lead_item FROM together WHERE id = '${id}'`)[0].lead_item === TG.ep1, 'his play leads');
+    const [held] = await byId(film); assert.equal(held.Name, 'By Its Id'); assert.deepEqual(versionsOf(held), [GATE]);
+    assert.equal(held.MediaSources[0].Name, `Watching together with ${nameIs('ben')}.\nLeave the session to play something else.`); assert.equal(fields(), 'Overview,People');
+    // Infuse's details: the gate's version, and their server not asked for versions (nor anything else it asked left out).
+    assert.deepEqual(versionsOf(await details(film)), [GATE]); assert.equal(fields(), 'Overview,People');
+    // The same show's other episode, and a list of several, as they came.
+    assert.deepEqual(versionsOf((await byId(TG.ep2))[0]), versionsOf(itemOf(TG.ep2)), 'the show’s next');
+    assert.deepEqual((await byId(`${film},${TG.ep2}`)).map(versionsOf), [versionsOf(itemOf(film)), versionsOf(itemOf(TG.ep2))], 'a list of several');
+    // Once the play stopped: its own versions, asked for as the app asked.
+    sql(`UPDATE together SET lead_stopped = 1 WHERE id = '${id}'`);
+    assert.deepEqual(versionsOf((await byId(film))[0]), versionsOf(itemOf(film))); assert.deepEqual(versionsOf(await details(film)), versionsOf(itemOf(film))); assert.equal(fields(), 'Overview,MediaSources,People');
+    // Paused: the pause's gate, and its server not asked for versions either; by its id, none (as before).
+    sql("UPDATE people SET paused = 1 WHERE id = 'ada'");
+    const signin = (await owner('GET', '/api/people/ada/signin')).body, fresh = JSON.parse((await raw('/Users/AuthenticateByName', '', {method: 'POST', body: JSON.stringify({Username: signin.username, Pw: signin.password}), headers: {authorization: 'MediaBrowser Client="Test", Device="TV", DeviceId="tg-paused"'}})).text).AccessToken;
+    const asPaused = {authorization: `MediaBrowser Client="Test", Device="TV", DeviceId="tg-paused", Token="${fresh}"`}, paused = await details(film, fresh, asPaused);
+    assert.deepEqual(versionsOf(paused), [GATE]); assert.equal(paused.MediaSources[0].Name, 'Not playing right now.\nTry again later.'); assert.equal(fields(), 'Overview,People');
+    assert.deepEqual(versionsOf((await byId(film, fresh, asPaused))[0]), []);
+  } finally {
+    sql(`UPDATE people SET paused = 0 WHERE id = 'ada'; UPDATE together SET ended = unixepoch() WHERE hub = '${hubId}' AND ended = 0; DELETE FROM sessions WHERE id IN ('${ada.id}', '${ben.id}'); DELETE FROM devices WHERE person = 'ada' AND device = 'tg-paused'`);
+    tgDone();
+  }
+});
 test('signing out and removing a person', async () => {
   assert.equal((await raw('/Sessions/Logout', token, {method: 'POST'})).status, 204);
   assert.equal((await raw('/System/Info', token)).status, 401);
