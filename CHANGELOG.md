@@ -4,6 +4,10 @@ Newest first. Dates are the commit dates on `main`.
 
 ## 2026-12-11
 
+- Status, Notifications (owner, 11 Dec, on his iPhone): the card no longer folds away how to turn notifications on for this device.
+  It folds to one line only once this device has them on (or the browser can't show them at all), and nothing is failing. Until
+  then it shows this device's Turn on notifications first (on an iPhone in Safari, how to add the hub to the Home Screen), then the
+  address they also go to. An address with nothing sent to it yet is no longer shown as trouble: nothing went wrong. learned:D-ST-1.
 - Right after someone finishes something, their daily rows are worked out again at once, and the new rows are sent to their
   apps' Home within seconds (owner, 11 Dec: "right after you finish something you're back on Home deciding what next"). Before,
   that waited for the background work's next run and the run after it, 5 to 10 minutes. When it can't be done at once (late at

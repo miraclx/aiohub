@@ -21,7 +21,7 @@ import {offered, open as openBackup, seal as sealBackup, strong} from './backup'
 import type {Backup} from './backup';
 import {Avatar, Confirm, NameField, Secret, Segments, Setting, Sheet, Switch, Tabs, addReal, fail, goingOf, showGoing} from './ui';
 import type {Going, Toast} from './ui';
-import {PushOffer, SignedInOn, TheirNotifications, ThisDevice} from './push';
+import {PushOffer, SignedInOn, TheirNotifications, ThisDevice, pushSupport} from './push';
 
 /* `live`: the hub behind the page (src/live.ts). */
 export interface PageProps {hub: Hub; go: (to: string) => void; update: (change: (hub: Hub) => void) => void; toast: Toast; live: Live}
@@ -1800,10 +1800,12 @@ function sourcesLine(hub: Hub, missing: string[]) {
    notifications on (setNotify). Any other address (Discord, Slack, anything that takes a line of text) the same way: paste, Send a code,
    type it back. Nothing is kept, and nothing but the code is sent, until then. An address kept before codes were asked for stays as it is.
    On top, this device's own notifications (Web Push, src/push.tsx); the address is an extra place the same lines go too, folded away.
-   Quiet when fine (learned:D-ST-1): on at a device or the address, and the last one sent went through everywhere, it is one line ("On · 2
-   devices and ntfy.sh · Sent 8 Dec at 12:04") with Change, which opens it as before. A device or the address whose last one didn't go
-   through, or the address with nothing sent yet: still folded, it shows only that (the device's line; the address's line with Send a
-   test) and Change (owner, 9 Dec). Nothing set up: the card as a whole, as it is how to set it up. */
+   Quiet when fine (learned:D-ST-1): folded only once this device has them on (or this browser can't show them at all, with them on at
+   another device or the address), and then one line while nothing is failing ("On · 2 devices and ntfy.sh · Sent 8 Dec at 12:04") with
+   Change, which opens it as before. A device or the address whose last one didn't go through: still folded, it shows only that (the
+   device's line; the address's line with Send a test) and Change (owner, 9 Dec). This device not on yet: the card as a whole, this
+   device's Turn on (or how to on an iPhone) first, then the address's line, so the way to turn them on here is never behind Change (owner,
+   11 Dec). An address with nothing sent yet is not failing: nothing went wrong. */
 const NTFY = 'ntfy.sh';
 function topicFor(code: string) {
   const key = `aiohub-topic-${code}`;
@@ -1816,11 +1818,12 @@ function Notifications({hub, live, toast, now}: {hub: Hub; live: Live; toast: To
   const notify = hub.failover?.notify ?? null, [open, setOpen] = useState(false), [busy, setBusy] = useState(false), [topic] = useState(() => topicFor(hub.code));
   const [other, setOther] = useState(''), [sent, setSent] = useState<{address: string; proof: string} | null>(null), [code, setCode] = useState(''), [removing, setRemoving] = useState(false);
   useEffect(() => {setOpen(false); setSent(null);}, [!!notify]);
-  // Quiet when fine (learned:D-ST-1): on somewhere (a device, or the address), the last one sent went through everywhere, and the address,
-  // if any, has sent one. Then one line, with Change, which opens the card as it is otherwise.
+  // Quiet when fine (learned:D-ST-1): folded once this device has them on, or, where this browser can't show them at all, once they are on
+  // at another device or the address. Then one line while nothing is failing, with Change, which opens the card as it is otherwise.
+  // (An address that has sent nothing yet is not failing.)
   const ntfy = `https://${NTFY}/${topic}`, [shown, setShown] = useState(false), devices = hub.push?.devices ?? 0;
-  const failing = !!hub.push?.failing || (!!notify?.result && notify.result !== 'ok'), folded = !shown && !open && (devices > 0 || !!notify);
-  const quiet = folded && !failing && (!notify || notify.result === 'ok'), unsent = !!notify && notify.result !== 'ok';
+  const unsent = !!notify?.result && notify.result !== 'ok', failing = !!hub.push?.failing || unsent;
+  const folded = !shown && !open && (!!hub.push?.here || (pushSupport() === 'no' && (devices > 0 || !!notify))), quiet = folded && !failing;
   const last = Math.max(hub.push?.last ?? 0, notify?.result === 'ok' ? notify.at : 0), where = [devices ? `${devices} ${devices === 1 ? 'device' : 'devices'}` : '', notify?.host ?? ''].filter(Boolean).join(' and ');
   const sendCode = (address: string) => {setBusy(true); void live.call<{proof: string}>('POST', '/api/host/notify/code', {address}).then(got => {setSent({address, proof: got.proof}); setCode(''); toast(`A code went to ${hostIn(address)}. Type it here.`);}, (error: Error) => toast(error.message, true)).finally(() => setBusy(false));};
   const turnOn = () => {if (!sent) return; setBusy(true); void live.call('PUT', '/api/host/notify', {address: sent.address, code, proof: sent.proof}).then(() => {toast(`Notifications go to ${hostIn(sent.address)} too`); try {sessionStorage.removeItem(`aiohub-topic-${hub.code}`);} catch {/* none */} return live.reload();}, (error: Error) => toast(error.message, true)).finally(() => setBusy(false));};
@@ -1838,7 +1841,7 @@ function Notifications({hub, live, toast, now}: {hub: Hub; live: Live; toast: To
       </div>}
       {folded && !quiet && <div className="notify-on notify-trouble">
         {!!hub.push?.failing && pushFailing(hub.push.failing)}
-        {unsent && <p className="status-line small"><span className={`dot ${notify.result ? 'bad' : 'ok'}`} aria-hidden="true"/><span>Also sent to {notify.host} · {lastCall(notify, now)}</span></p>}
+        {unsent && <p className="status-line small"><span className="dot bad" aria-hidden="true"/><span>Also sent to {notify.host} · {lastCall(notify, now)}</span></p>}
         <div className="row-actions">{unsent && <button type="button" className="ghost small" disabled={busy} onClick={test}>{busy ? 'Sending…' : 'Send a test'}</button>}
           <button type="button" className="ghost small" aria-expanded={false} onClick={() => setShown(true)}>Change</button></div>
       </div>}
