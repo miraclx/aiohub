@@ -2117,7 +2117,7 @@ const opened = async (page, side, n) => {await serverRows(page, side).nth(n).get
   // A row has nothing on it but its grip, its host and status, and a ›: pressed, it opens. The one in use can't be removed, and says so.
   await owner.reload(); await rows('home').first().locator('.grip').waitFor(); assert.equal(await rows('home').first().getByRole('button').count(), 2, 'the grip and the row itself');
   let sheet = await opened(owner, 'home', 0); text = await sheet.textContent();
-  assert.ok(text.includes(`Address${UP}`) && text.includes('In useWorking') && text.includes('This one is in use, so it can’t be removed. Move another to the top first.') && !/—|cloudflare/i.test(text), text);
+  assert.ok(text.includes(`Address${UP}`) && text.includes('StatusIn use · Working') && text.includes('This one is in use, so it can’t be removed. Move another to the top first.') && !/—|cloudflare/i.test(text), text);
   assert.equal(await sheet.getByRole('button', {name: 'Remove'}).count(), 0); await sheet.getByRole('button', {name: 'Close'}).click(); await sheet.waitFor({state: 'detached'});
   // The Streams list: each added is checked first, then says it is getting ready until the hub's setup is made there (worker/native.ts,
   // ready). Add a server offers the tracker's public AIOStreams servers.
@@ -2143,7 +2143,7 @@ const opened = async (page, side, n) => {await serverRows(page, side).nth(n).get
   await keyed('streams', 2, 'ArrowUp'); await toast(owner).filter({hasText: 'Order saved'}).waitFor(); assert.deepEqual(await order(), [two, one]);
   // Opened, a listed one says what it is and how it stands, and Remove at its foot takes it off.
   sheet = await opened(owner, 'streams', 2); text = await sheet.textContent();
-  assert.ok(text.includes('Standing byNothing set up there') && text.includes('Sources3 of 4 sources (Meteor isn’t offered)'), text);
+  assert.ok(text.includes('StatusStanding by') && text.includes('Sources3 of 4 sources (Meteor isn’t offered)'), text);
   // Remove asks first, saying what goes; then the server leaves the list.
   await sheet.getByRole('button', {name: 'Remove'}).click(); let asking = owner.getByRole('dialog', {name: /^Remove 127\.0\.0\.1(:\d+)?\?$/});
   assert.equal(await asking.locator('.sheet-lead').textContent(), 'The hub’s setup there is removed, and it stops standing by.');
@@ -2208,7 +2208,7 @@ const opened = async (page, side, n) => {await serverRows(page, side).nth(n).get
   const homeOrder = async () => (await shownHub()).homesAlso.map(item => item.url);
   await rows('home').nth(2).waitFor(); assert.deepEqual(await homeOrder(), [first, second]);
   await keyed('home', 2, 'ArrowUp'); await toast(owner).filter({hasText: 'Order saved'}).waitFor(); assert.deepEqual(await homeOrder(), [second, first]);
-  sheet = await opened(owner, 'home', 1); text = await sheet.textContent(); assert.match(text, /People ready there(0 of \d+ (person|people)|Nobody has a Home yet)/); assert.match(text, /Backup(Ready|Getting ready)/, 'its place once, then its state');
+  sheet = await opened(owner, 'home', 1); text = await sheet.textContent(); assert.match(text, /People ready there(0 of \d+ (person|people)|Nobody has a Home yet)/); assert.match(text, /StatusBackup · (Ready|Getting ready)/, 'its status as its row says it');
   if (shots) await owner.screenshot({path: `${shots}/real-16d-servers-opened-wide.png`});
   await sheet.getByRole('button', {name: 'Remove'}).click(); asking = owner.getByRole('dialog', {name: /^Remove /});
   assert.equal(await asking.locator('.sheet-lead').textContent(), 'Everyone’s setups there are removed, and it stops standing by.');
