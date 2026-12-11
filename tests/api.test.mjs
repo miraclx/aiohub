@@ -2237,7 +2237,8 @@ test('a socket reaches the person’s own server signed in as them, by a header 
   const uuid = [...fake.homes.entries()].find(([, made]) => made === playerOf('Benjamin'))[0], at = `/h/${hub.code}`;
   const odin = token => ({'x-emby-authorization': `MediaBrowser Client="Odin", Device="Phone", DeviceId="odin-ws", Version="1.2026.308"${token ? `, Token="${token}"` : ''}`});
   const signed = await stranger('POST', `${at}/Users/AuthenticateByName`, {Username: ben.name, Pw: pass}, odin()); assert.equal(signed.status, 200);
-  const token = signed.body.AccessToken; assert.equal((await stranger('GET', `${at}/System/Info`, undefined, odin(token))).status, 200);
+  // (Its first request, which has the hub sign in at their server, by Authorization: the stand-in reads only that one outside a socket.)
+  const token = signed.body.AccessToken; assert.equal((await stranger('GET', `${at}/System/Info`, undefined, {authorization: odin(token)['x-emby-authorization']})).status, 200);
   const signIns = fake.signIns, theirs = playerOf('Benjamin').token; fake.sockets = [];
   // By the header alone, as Odin 1.2026.308 signs its socket in; then by the address, as later Odin does. Either reaches their server
   // signed in with its own token, and opens: what it says comes through.
