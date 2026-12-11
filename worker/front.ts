@@ -29,7 +29,7 @@ import {arranged, canonical, episodeFacts, exchanged, itemFacts, sameId} from '.
 import {filmMarks, segmentsOf} from './skips';
 import {unpacked} from './here';
 import {fitting} from './limit';
-import {claim, inIt, membersOf, overLimit, refusedPlay, sessionOf} from './together';
+import {GATE_LINES, claim, free, inIt, leads, membersOf, overLimit, refusedPlay, sessionOf} from './together';
 import type {Session} from './together';
 import {HEDGE, askedOf, forgetSearch, searchFor, warm} from './search';
 import type {Server} from './servers';
@@ -590,9 +590,9 @@ async function idsOf(env: Env, hub: string, seat: Seat, item: string): Promise<s
   return kept;
 }
 /* ---------- watching together (together.ts; learned:D-WT-1) ----------
-   While someone is in a session, the one play that counts for the group is the first one playing (claim, in together.ts); each report
-   of it that is noted (above: on start, on stop, once a minute between) is noted again as each other person in it, as if their own
-   app had sent it (`counted`): their sittings and their title here, their Trakt as theirs goes (scrobble, with their sync on), and the
+   While someone is in a session, the one play that counts for the group is the first one asked for or playing once it is free (claim and
+   free, in together.ts); each report of it that is noted (above: on start, on stop, once a minute between) is noted again as each other
+   person in it, as if their own app had sent it (`counted`): their sittings and their title here, their Trakt as theirs goes (scrobble, with their sync on), and the
    same report sent on to their own server, so their resume point and watched marks move (a finish is ticked there, dated when it
    ended). The device it was on is the one it played on. Anything else anyone plays meanwhile is theirs alone. Someone whose own play
    of that same title is going at the same time is counted from their own, once. Someone whose content limit does not let the title
@@ -652,10 +652,10 @@ async function shared(env: Env, hub: string, seat: Seat, kind: 'start' | 'progre
     if (counted.length) await env.DB.batch(counted.flatMap(row => [env.DB.prepare('DELETE FROM sittings WHERE hub = ? AND person = ? AND item = ? AND started = ?').bind(hub, seat.person, item, row.started), env.DB.prepare('DELETE FROM together_plays WHERE hub = ? AND person = ? AND item = ? AND started = ?').bind(hub, seat.person, item, row.started)]));
   }
   // A stop or a tick never takes the lead: only the screen playing it ends it, and a tick counts only for the title it plays.
-  const screen = session.lead_person === seat.person && session.lead_on === seat.on;
-  if ((kind === 'stop' || kind === 'mark') && !screen) return;
-  if (kind === 'mark' ? item !== session.lead_item : !await claim(env, session.id, seat.person, item, seat.on, at, kind === 'stop', kind === 'start' || (kind === 'progress' && !paused))) return;
-  const others = inIt(await membersOf(env, session.id)).filter(person => person !== seat.person), over: string[] = [];
+  if ((kind === 'stop' || kind === 'mark') && !leads(session, seat.person, seat.on)) return;
+  const members = inIt(await membersOf(env, session.id));
+  if (kind === 'mark' ? item !== session.lead_item : !await claim(env, session, members, seat.person, item, seat.on, at, kind === 'stop', kind === 'start' || (kind === 'progress' && !paused))) return;
+  const others = members.filter(person => person !== seat.person), over: string[] = [];
   let any = own.fresh;
   for (const person of others) {
     if (!await fits(env, hub, person, item, session.id)) {over.push(person); continue;}
@@ -1244,16 +1244,16 @@ const PLAYS = /\/playbackinfo|\/mediasources|\/download|^\/(videos|audio)\//;
    Paused: the words above. Past today's limit (requests.ts, limitOf): that, and how long until it starts again ("Back in about 2
    hours": src/data.ts, inAbout), the same wherever the app is; its clip says "Today's limit is reached. Try again later." (the manager
    may add to it before then). `clip`: which, with its bit rates (video, audio, whole). */
-interface Clip {path: string; video: number; audio: number; whole: number}
+interface Clip {path: string; video: number; audio: number; whole: number; seconds: number}
 // (`with`: watching together's, whom they are watching with, for the note a refused play sends: together.ts, refusedPlay.)
 interface Says {lines: [string, string]; video: string; audio: string; clip: Clip; with?: string}
 export const GATE_CLIP = '/api/gate.mp4', LIMIT_CLIP = '/api/limit.mp4', TOGETHER_CLIP = '/api/together.mp4';
-const CLIPS: Record<string, Clip> = {[GATE_CLIP]: {path: GATE_CLIP, video: 36943, audio: 2279, whole: 45954}, [LIMIT_CLIP]: {path: LIMIT_CLIP, video: 36319, audio: 2279, whole: 45330},
-  // Watching together's (apart): "You’re watching together. Leave the watch session on your hub to play something else.", with no names; made as
-  // limit.mp4 was (one 1280x720 frame drawn by headless Chrome, 700 50.7px/1.25 Helvetica Neue, #fff on #0f1113, three centred lines; 8 s at
-  // 25 fps, libx264 -tune stillimage -crf 30 Main 3.1, silent AAC 48 kHz stereo), about 30 KB; made again on 11 Dec to say "watch session". The names
-  // are in the version's own name, made per request.
-  [TOGETHER_CLIP]: {path: TOGETHER_CLIP, video: 20207, audio: 2279, whole: 29998}};
+const CLIPS: Record<string, Clip> = {[GATE_CLIP]: {path: GATE_CLIP, video: 36943, audio: 2279, whole: 45954, seconds: 8}, [LIMIT_CLIP]: {path: LIMIT_CLIP, video: 36319, audio: 2279, whole: 45330, seconds: 8},
+  // Watching together's (apart): what the gate says (together.ts, GATE_LINES), "Another screen is playing / for your watch session. / Leave
+  // it to play something else."; made as limit.mp4 was (one 1280x720 frame drawn by headless Chrome, 700 50.7px/1.25 Helvetica Neue, #fff
+  // on #0f1113, three centred lines; at 25 fps, libx264 -tune stillimage -crf 30 Main 3.1, silent AAC 48 kHz stereo, the x264 settings
+  // the same as before, read from its header), made again on 11 Dec with these words and 3 s long, not 8: about 19 KB.
+  [TOGETHER_CLIP]: {path: TOGETHER_CLIP, video: 38776, audio: 2295, whole: 50989, seconds: 3}};
 const PAUSED: Says = {lines: ['Not playing right now.', 'Try again later.'], video: 'Not playing right now', audio: 'Try again later', clip: CLIPS[GATE_CLIP]};
 function spent(): Says {
   const back = `Back ${inAbout(untilReset(Date.now() / 1000))}`;
@@ -1286,23 +1286,29 @@ const gateStreams = (says: Says) => [
 ];
 // Shaped as their server shapes a version (AIOStreams, through AIOMetadata), with the address of the clip on this site.
 const gateSource = (origin: string, says: Says) => ({Protocol: 'Http', Id: GATE_ID, Path: origin + says.clip.path, DirectStreamUrl: origin + says.clip.path, Type: 'Default', Container: 'mp4', Name: says.lines.join('\n'), IsRemote: true,
-  RunTimeTicks: 8 * 1e7, Bitrate: says.clip.whole, ReadAtNativeFramerate: false, IgnoreDts: false, IgnoreIndex: false, GenPtsInput: false, HasSegments: false, IsInfiniteStream: false, SupportsTranscoding: false,
+  RunTimeTicks: says.clip.seconds * 1e7, Bitrate: says.clip.whole, ReadAtNativeFramerate: false, IgnoreDts: false, IgnoreIndex: false, GenPtsInput: false, HasSegments: false, IsInfiniteStream: false, SupportsTranscoding: false,
   SupportsDirectStream: true, SupportsDirectPlay: true, SupportsProbing: false, RequiresOpening: false, RequiresClosing: false, RequiresLooping: false, VideoType: 'VideoFile', MediaAttachments: [],
   Formats: [], RequiredHttpHeaders: {}, MediaStreams: gateStreams(says), DefaultAudioStreamIndex: 1});
 const GATE_PLAYS = new Set(['Movie', 'Episode', 'Video', 'MusicVideo']);
-/* Watching together is exclusive (owner, 9 Dec; learned:D-WT-1): while a session's play has not stopped, someone in it, the starter
-   included, who asks to play a different title, on any device, gets the gate's version alone, saying whom they are watching with and that
-   leaving lets them play something else. Paused, however long, it still holds (owner, 11 Dec: a pause let another title through after five
-   minutes, two plays where one was meant). The same title (a show's other episodes too) goes on as usual, counted once (shared); so does
-   anything from the screen playing the session's play (the next episode, a title it moves on to). Nothing is held back once that play
-   said it stopped, whoever played it left, they left, or the session is over: ended, or 45 minutes with nothing in it moving (together.ts,
-   IDLE: a pause moves nothing, and nor does an app gone without saying it stopped, so either is let go then). Only a title's versions,
-   its file, and its details are answered so: the versions and the file by the hub itself (gateFor), the details as their server gave them
-   with the gate's version alone (gated), as for a pause, and none of the hub's own work on versions done for it (rightFirst and the
-   rest). A title opened by its id among the titles (`/Items?Ids=<id>`, as Odin and the web app open one: oneById) is its details too.
-   Browsing goes on: shows (their details too), seasons and rows as ever. One read of their session per ask, none while they are
-   in none (sessionOf, quick). A play refused (its versions or its file, never its details) tells them on their devices how to play
-   something else (together.ts, refusedPlay), at most once in ten minutes. */
+/* Watching together is exclusive (owner, 9 Dec; learned:D-WT-1): while the session's play holds it (together.ts, free: until its screen
+   said it stopped two minutes ago, HANDOFF, or went 15 minutes unheard, LEAD_QUIET; paused, however long, it still holds, as a paused
+   app keeps reporting), someone in it, the starter included, who asks to play a different title, on any device, gets the gate's version
+   alone, saying another screen is playing for their watch session and that leaving it lets them play something else (GATE_LINES). The
+   same title (a show's other episodes too) goes on as usual, counted once (shared); so does anything from the screen playing it (a seek
+   far, which Strand sends as a stop and a start again, the next episode, a title it moves on to). Once it is free, nothing is held,
+   and the first play asked for by anyone in it (its versions or its file) takes it at once (claim): from then everyone else, the screen
+   that had it too, is held for other titles. Free and held are decided by the same `free` the claim uses, so the two never disagree
+   (11 Dec: a stop let another member's title through while the claim still kept the old screen for five minutes, and two titles played
+   in one session, the second counted for nobody). Two asking within a moment: the database takes one claim first, and the other is
+   refused at once. What is left: a play that never asks the hub (its link kept from before) plays on, counted for them alone, and is
+   held at its next ask; and a claim made by asking lapses after HANDOFF if its play never starts. Nothing is held once whoever played it
+   left, they left, or the session is over: ended, or 45 minutes with nothing in it moving (together.ts, IDLE). Only a title's versions,
+   its file, and its details are answered so: the versions and the file by the hub itself (gateFor), the details as their server gave
+   them with the gate's version alone (gated), as for a pause, and none of the hub's own work on versions done for it (rightFirst and
+   the rest). A title opened by its id among the titles (`/Items?Ids=<id>`, as Odin and the web app open one: oneById) is its details
+   too, and opening one claims nothing. Browsing goes on: shows (their details too), seasons and rows as ever. Two reads of their session
+   per ask (it and who is in it), none while they are in none (sessionOf, quick). A play refused (its versions or its file, never its
+   details) tells them on their devices how to play something else (together.ts, refusedPlay), at most once in ten minutes. */
 // A title's details (VERSIONS without a part after the id), and the words in that place that are lists, not a title.
 const DETAILS = /^\/(?:users\/[^/]+\/)?items\/([\w-]{1,80})$/, LISTS = new Set(['latest', 'resume', 'root', 'counts', 'filters', 'filters2', 'suggestions']);
 /* The one title a list of titles by id asks for (`/Items?Ids=<id>`, with or without /Users/<id> before it); '' for any other request,
@@ -1314,20 +1320,25 @@ function oneById(url: URL, lower: string): string {
   return ids.length === 1 && /^[\w-]{1,80}$/.test(ids[0]) ? ids[0] : '';
 }
 async function apart(env: Env, hub: string, seat: Seat, lower: string, byId = ''): Promise<Says | null> {
-  const details = DETAILS.exec(lower)?.[1] ?? byId;
+  const details = DETAILS.exec(lower)?.[1] ?? byId, plays = !details && (GATE_ANSWER.test(lower) || FETCH.test(lower));
   const asked = details ? (LISTS.has(details) || packedKind(details).kind === 2 ? '' : details) : GATE_ANSWER.test(lower) ? /items\/([\w-]{1,80})\//.exec(lower)?.[1] : (file => file?.[1] ?? file?.[2])(FETCH.exec(lower));
   if (!asked) return null;
-  const session = await sessionOf(env, hub, seat.person, now(), true);
-  if (!session?.lead_item || session.lead_stopped) return null;
-  if ((session.lead_person === seat.person && session.lead_on === seat.on) || sameId(asked, session.lead_item)) return null;
-  const mine = unpacked(asked), theirs = unpacked(session.lead_item);
-  if (mine && theirs && mine.id === theirs.id) return null;
-  // (Whoever plays it left, or nobody else is left in it: nothing to keep in step with.)
+  const session = await sessionOf(env, hub, seat.person, now(), true), time = now();
+  if (!session) return null;
+  // The screen that has it, while it holds it, goes on as it likes (one read: they are in it, so whoever leads is).
+  if (leads(session, seat.person, seat.on) && !free(session, time, [seat.person])) return null;
+  // (Nobody else is in it: nothing to keep in step with.)
   const members = inIt(await membersOf(env, session.id)), others = members.filter(person => person !== seat.person);
-  if (!members.includes(session.lead_person!) || !others.length) return null;
+  if (!others.length) return null;
+  // Free: a play asked for takes it, whoever asks, the screen that had it too (lost to another screen a moment before, it is held as
+  // below); a page opened takes nothing.
+  if (free(session, time, members) && (!plays || await claim(env, session, members, seat.person, canonical(asked), seat.on, time, true, false))) return null;
+  if (leads(session, seat.person, seat.on) || sameId(asked, session.lead_item)) return null;
+  const mine = unpacked(asked), theirs = unpacked(session.lead_item ?? '');
+  if (mine && theirs && mine.id === theirs.id) return null;
   const names = (await env.DB.prepare('SELECT name FROM people WHERE hub = ?1 AND id IN (SELECT value FROM json_each(?2)) ORDER BY name').bind(hub, JSON.stringify(others)).all<{name: string}>()).results.map(row => row.name);
   const list = names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : names[0] ?? 'others';
-  return {lines: [`Watching together with ${list}.`, 'Leave the watch session to play something else.'], video: `Watching together with ${list}`, audio: 'Leave the watch session to play something else', clip: CLIPS[TOGETHER_CLIP], with: list};
+  return {lines: GATE_LINES, video: GATE_LINES[0].slice(0, -1), audio: GATE_LINES[1].slice(0, -1), clip: CLIPS[TOGETHER_CLIP], with: list};
 }
 /* A paused (or spent) person's answer from their server: a title's own details (`details`), if it is something that plays, offers the
    gate's version alone; versions anywhere else (a list) are taken out. A show, a season or a folder is left with none. */

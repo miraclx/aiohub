@@ -945,13 +945,14 @@ limits, NT notifications, ST the manager's Status page, WT watching together, AU
   id was shared by seven people on one hub (Odin and Strand give each install its own), so a session tied to a screen would catch everyone's
   plays. Nothing after the fact: tagging plays later invites mistakes, and both sides must say yes as it happens.
 - Rule: a session is its starter, the people who joined (asked from the starter's page; each joins on their own page) and a start and an
-  end. Any title counts, titles changing as they go. One play counts for the group at a time: the first one playing once it starts; it
-  keeps that place while it is heard from (its own screen goes on to the next title after a stop), and another takes it once it has been
-  quiet 15 minutes or stopped 5 minutes ago. One play at a time (owner, later on 9 Dec, replacing "another play is theirs alone"):
-  while that play has not stopped (paused too, however long: amended 11 Dec, below), someone in the session, the starter included, who asks to
-  play a different title on any device gets the gate's version alone (as a pause or a spent limit does): named per request "Watching
-  together with Ben. Leave the watch session to play something else.", playing a clip of its own with no names (public/together.mp4: "You're
-  watching together. Leave the watch session on your hub to play something else."); the same title, a show's other episodes, and the screen playing it go on. The
+  end. Any title counts, titles changing as they go. One play counts for the group at a time: the first one asked for or playing once it
+  is free; it keeps that place while it is heard from, and its own screen goes on to anything. It is free (one rule, amended 11 Dec,
+  below) when its screen said it stopped 2 minutes ago, or it has not been heard from in 15 minutes, or whoever played it left. One play
+  at a time (owner, later on 9 Dec, replacing "another play is theirs alone"): until it is free (paused too, however long: amended 11
+  Dec, below), someone in the session, the starter included, who asks to play a different title on any device gets the gate's version
+  alone (as a pause or a spent limit does): "Another screen is playing for your watch session. Leave it to play something else." (its
+  name, and its video and audio tracks' names), playing a 3 second clip of its own saying the same (public/together.mp4); the same title,
+  a show's other episodes, and the screen playing it go on. The
   version list on another title's page says the same (owner's design, 9 Dec; built 10 Dec, when opening such a page still listed its
   real versions): its details come from their server with the gate's version alone, and the hub does none of its own work on versions
   for it (no look-up, no ordering), as for a pause; a title opened by its id among the titles (`/Items?Ids=<id>`, as Odin and the web
@@ -960,9 +961,8 @@ limits, NT notifications, ST the manager's Status page, WT watching together, AU
   "Wait for streams when a title opens" is on (off unless the server's owner turned it on for everyone; the hub never sets it), or it
   has them already (AIOMetadata 4.2.3's source, read 10 Dec). So behind either gate the hub leaves MediaSources out of the fields it
   passes on, and no stream is looked up for a title held. Nothing
-  is held once it stopped, the session is over (ended, or 45 minutes with nothing in it moving, which also lets go of a play whose app
-  went away without saying it stopped), whoever played it left, or they left. A play that still gets through (an
-  app that plays without asking) is theirs alone. Someone whose own play of the same title is going is counted from their own, once (a
+  is held once it is free, the session is over (ended, or 45 minutes with nothing in it moving), or they left. A play that still gets
+  through (an app that plays without asking) is theirs alone. Someone whose own play of the same title is going is counted from their own, once (a
   moment counted for them before it goes). Counted from the session's start for everyone who
   joined, however late. What counting writes for each: their history here (each report noted again as theirs, same times, the device it
   played on), the same report sent on to their own server with a finish ticked there (so their Continue Watching and Next Up move), their
@@ -985,8 +985,8 @@ limits, NT notifications, ST the manager's Status page, WT watching together, AU
 - Amended 11 Dec, by the owner (agreed 10 and 11 Dec), four changes:
   - A pause keeps the hold. It held only while the play had moved in the last 5 minutes, and a paused report moves nothing, so pausing
     for 5 minutes, playing another title and going back made two plays where the session means one. Now it holds until the play stops,
-    they or whoever played it leave, the starter ends it, or the session idles out (45 minutes with nothing moving: kept, and the one
-    end for an app gone without a stop).
+    they or whoever played it leave, the starter ends it, or the session idles out (45 minutes with nothing moving: kept, and then the one
+    end for an app gone without a stop; since the hand-over amendment below, 15 minutes with no report frees it, a pause still reporting).
   - A play refused tells them. When the gate refuses an actual play (a title's versions or its file asked for; never its page opened,
     nor a title opened by its id), that person's devices with "Your watch sessions" on get "You're watching together with Ben", "Leave
     the watch session to play something else.", opening their page, whose bar has Leave. Where a device shows a notification's buttons
@@ -1010,7 +1010,21 @@ limits, NT notifications, ST the manager's Status page, WT watching together, AU
   later one of the same starter only if begun within that minute (theirs, asking the same). The device's time alone ("the latest
   invite begun before it was shown", as Leave goes by) would not do: a phone off for a while shows several invites at once, and the
   latest would be answered for each. Two found (never, while names are each one's) answer none, and the page opens.
-- Code: `worker/together.ts` (setOpen, shownTo, start, invitedBy, refusedPlay, leave, leaveNow, end), `worker/front.ts` (shared, apart, copied, notMe),
+- Amended 11 Dec (a bug seen on prod, fixed the same night): one moment for the hand-over. The gate lifted the moment the play said it
+  stopped, but the claim let another member's play take its place only 5 minutes after that stop (or after 15 quiet). Strand sends a
+  stop for a seek far, and apps stop then start between episodes, then ask again 30 to 40 seconds later; twice that night (01:42 and
+  01:52) the lead screen stopped, another member's different title was let through 9 seconds later without taking the place, and the
+  lead screen started again: two titles in one session, the second counted for nobody. Now both decide by one rule (together.ts, free):
+  after a stop, the lead's screen keeps the session for 2 minutes (HANDOFF, in place of the 5), others held and that screen alone going
+  on; then, or after 15 minutes with no report at all (the app gone; a paused app still reports, at least every 10 minutes, so a pause
+  keeps it), the block lifts and the next play takes the place at once. The place is now taken at the ask, not only at the first
+  report: the gate claims it for a play's versions or file asked once it is free (held as "not yet playing", so it lapses 2 minutes on
+  if the play never starts; a title's page takes nothing), and from then everyone else, the screen that had it too, is held for other
+  titles. The claim writes only if the session is as it was read, so of two asking at once one takes it and the other is refused at
+  once. What is left: a play that does not ask the hub (a link the app kept) plays on, counted for them alone, until its next ask.
+  Owner's wording the same day: the gate says "Another screen is playing for your watch session. Leave it to play something else." in
+  the version, its clip (now 3 seconds) and the notification's line, whose title still names whom they are with.
+- Code: `worker/together.ts` (free, leads, claim, setOpen, shownTo, start, invitedBy, refusedPlay, leave, leaveNow, end), `worker/front.ts` (shared, apart, copied, notMe),
   `worker/api.ts` (together, sittingsOf), `worker/push.ts` (Note, act), `public/sw.js` (clicked), `src/together.tsx`,
   `src/activity.tsx` (sharedOnce, DeviceLine, WhoMenu, PeoplePick), `migrations/0089_together.sql`,
   `migrations/0090_together_open.sql`, `tests/aiom.test.mjs`, `tests/api.test.mjs`, `tests/browser.mjs`
