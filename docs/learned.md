@@ -282,9 +282,10 @@ limits, NT notifications, ST the manager's Status page, WT watching together, AU
   a 429: sent so. After a fault that may have got through, their history is read first (one read, only then), from a minute
   before it ended to now, so a stop dated when it got through is found too: a play of it there, done and nothing sent; none, sent
   so; the read not answered, kept and tried again. Within two minutes of its end it goes again as a stop (owner, 11 Dec).
-- Code: `worker/trakt.ts` (late, landed)
-- Re-check: whether Trakt's history shows a stop as soon as it takes it. A read that missed one just taken would add a second play;
-  the read usually comes minutes after the last stop sent, but a stop the cron made may be read in the same run.
+  Whether Trakt's history shows a stop the moment it takes it is not known, and a read that missed one just taken would add a
+  second play. So the read waits until five minutes after the latest try that met a fault (the outbox's `doubt` keeps when that
+  was); until then the call is left untried in its place (owner, 11 Dec).
+- Code: `worker/trakt.ts` (late, LOOK_AFTER, landed)
 
 ### L-MD-01 An MDBList read can come back short
 - Tags: mdblist
