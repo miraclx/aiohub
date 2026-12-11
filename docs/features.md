@@ -457,7 +457,10 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](conf
   of the rows it may read today on the Free plan ("The hub's database has used 72% of what it may read today. If it runs out, apps and
   this site stop until the day starts again, in about 2 hours."), on top of Needs a look and told once a day. The hub looks every quarter hour at most, and only while
   notifications are on (a device, or an address); its first look notes what is there already. Background work has a line, Telling you what needs a look. Never what anyone
-  watches. An address kept before codes were asked for keeps working.
+  watches. An address kept before codes were asked for keeps working. Trakt refusing the hub's own app for half an hour is the hub's own line ("Trakt is
+  refusing the hub’s Trakt app. Check its keys on trakt.tv."); Trakt refusing a person's own account is told to that person, never the
+  manager ("Trakt isn’t taking your plays: your Trakt account is locked.", or "a list or your watchlist is full on Trakt"), with its
+  own switch, at most once a day (learned:D-ST-2).
 - **AIOStreams can't hold up Home.** A sync sends Home changes to AIOMetadata whether or not AIOStreams answers.
 - **One server for the apps.** The server the apps see stays the same through a move, and an app that checks the server is
   there gets its last answer while AIOStreams doesn't answer.
@@ -479,16 +482,20 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](conf
 
 ## For the manager
 
-- **Needs a look**, on top of People and of Hub, Status (with the servers' lines there), only when there is something to do: Trakt or
-  MDBList to sign in to again, a sync not going through, history not in for a day, a profile no app can sign in to, a paused player
+- **Needs a look**, on top of People and of Hub, Status (with the servers' lines there), only when there is something to do: Trakt to
+  sign in to again, MDBList refusing someone's key, history not in for a day, a profile no app can sign in to, a paused player
   using requests, someone who reached today's limit (with Add 10% today), someone who left the hub (with Bring back and Remove), and
   first, the hub at its daily budget (with Add 10% today for the hub). One rule for the page and for the notifications that tell of each new line.
+  Trakt or MDBList not answering, or Trakt asking the hub to wait, is never a line however long it lasts: it goes by itself, and
+  Background work says what waits for Trakt (learned:D-ST-2).
 - **Background work**, under Hub, Status: how it all stands in one line ("All 20 jobs on time · last ran at 12:04"), and behind Show
   jobs every job the hub runs by itself in three groups, each with when it last ran, when it runs next and how far it is ("4 of 11
   Homes"). It names a ready-made list gone or nearly empty. A job needs a look when its last call to the refresh address didn't go
   through, when Trakt's waits today come to more than three hours, or when a ready-made list is gone or nearly empty: the line counts
   them ("1 job needs a look") and shows those jobs under it, the rest still behind Show jobs. A shorter wait Trakt asks for, which comes several times on a usual day,
-  is said on the Trakt group's line ("Trakt asked us to wait until 2:40 PM.") and leaves the jobs folded.
+  is said on the Trakt group's line ("Trakt asked us to wait until 2:40 PM.") and leaves the jobs folded. The same line says, once,
+  what waits for Trakt: "3 changes waiting for Trakt. They go by themselves.", "3 changes go to Trakt by themselves then." during a
+  wait, or, with nothing waiting but someone's look Trakt did not answer, "Trakt isn’t answering just now. The hub tries again by itself."
   Above the jobs, what yesterday meant ("Background work kept up yesterday, with room to spare.", "only just kept up", or "fell behind
   yesterday: syncs and rows came later.", the runs that had work on hover); in its place, when it is falling behind: "The background work is falling behind: it had work in 8 of every 10 runs for 3 days.
   Running it every minute (RUN_EVERY_MINUTE) lets it keep up." (once it runs every minute and is still over, a second copy of the site

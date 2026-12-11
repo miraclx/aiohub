@@ -5,8 +5,15 @@
 import type {Env} from './util';
 import {now, seal, unseal} from './util';
 
-/* One call to MDBList with this key: a GET, or a POST with `body`. status 0 when MDBList did not answer. */
-export const mdblist = (env: Env, key: string) => async (path: string, body?: unknown) => {
+/* One call to MDBList with this key: a GET, or a POST with `body`. status 0 when MDBList did not answer. `last`: the status of the
+   last call made with it, so a reader told only that a read failed can tell MDBList refusing the key from it not answering (carry.ts,
+   mdblistFailed). */
+export function mdblist(env: Env, key: string) {
+  const ask = async (path: string, body?: unknown) => {const got = await call(env, key, path, body); ask.last = got.status; return got;};
+  ask.last = 0;
+  return ask;
+}
+const call = async (env: Env, key: string, path: string, body?: unknown) => {
   const answer = await fetch(`${env.MDBLIST_API ?? 'https://api.mdblist.com'}${path}${path.includes('?') ? '&' : '?'}apikey=${encodeURIComponent(key)}`,
     {method: body === undefined ? 'GET' : 'POST', headers: {accept: 'application/json', 'content-type': 'application/json', 'user-agent': 'AIOHub/1.0'}, body: body === undefined ? undefined : JSON.stringify(body)}).catch(() => null);
   return {status: answer?.status ?? 0, body: answer ? await answer.json().catch(() => null) as Record<string, unknown> | unknown[] | null : null};

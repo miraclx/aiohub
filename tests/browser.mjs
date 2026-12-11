@@ -343,8 +343,8 @@ await openWork(); await work.locator('.group-head p').getByText('Nobody has a sy
   const paused = (device, hours, heard, reports, pace) => sqlLocal(`INSERT INTO sittings (hub, person, item, started, device, playing, paused, since, updated, reports, pace, parts) SELECT hub, id, 'left-${device}', unixepoch() - 40000, '${device}', 1, 1, unixepoch() - ${hours * 3600}, unixepoch() - ${heard}, ${reports}, ${pace}, '0-900' FROM people WHERE id = '${who.id}'`);
   sqlLocal(`INSERT OR IGNORE INTO plays (hub, person, item, title, updated) SELECT hub, id, 'left-' || d, 'A Title Not Said', 0 FROM people, (SELECT 'Strand · Mac' AS d UNION SELECT 'Kitchen' UNION SELECT 'Bus') WHERE id = '${who.id}'`);
   paused('Strand · Mac', 4, 60, 1440, 90); paused('Kitchen', 2, 60, 700, 90); paused('Bus', 5, 300, 1800, 1);
-  let until = 600, why = 'Trakt didn’t answer';
-  const waits = async route => {const got = await route.fetch(), body = await got.json(), one = body.hub.people.find(person => person.id === who.id), time = Math.floor(Date.now() / 1000); Object.assign(one, {ready: false, made: time - 4000, matching: {on: true, earlier: false, ask: false, good: 0, failing: time - 9000, why, waiting: time - 9000, queued: 3, until: time + until}}); await route.fulfill({response: got, json: body});};
+  let until = 600, why = 'Trakt didn’t answer', outbox = 0;
+  const waits = async route => {const got = await route.fetch(), body = await got.json(), one = body.hub.people.find(person => person.id === who.id), time = Math.floor(Date.now() / 1000); Object.assign(one, {ready: false, made: time - 4000, matching: {on: true, earlier: false, ask: false, good: 0, failing: time - 9000, why, waiting: time - 9000, queued: 3, until: time + until}}); if (body.hub.jobs) body.hub.jobs.waiting = outbox; await route.fulfill({response: got, json: body});};
   await owner.route('**/api/state', waits); await owner.goto(BASE + '/#/'); await owner.reload(); const look = owner.locator('.card.needs'), to = `#/person/${who.id}`;
   await look.getByText('Strand on Mac has been paused for 4 h and has used about 1,400 requests.', {exact: true}).waitFor();
   const lines = () => look.locator('li a').evaluateAll(all => all.map(one => [one.textContent, one.getAttribute('href')])), said = [[STOPPED, `${to}/accounts`], ['Their profile can’t sign in to an app yet.', `${to}/devices`], ['Strand on Mac has been paused for 4 h and has used about 1,400 requests.', `${to}/devices`]];
@@ -357,9 +357,21 @@ await openWork(); await work.locator('.group-head p').getByText('Nobody has a sy
   await owner.goto(BASE + '/#/hub/status'); await needs.getByText(said[2][0], {exact: true}).waitFor(); assert.deepEqual(await lines(), said); await work.locator('.background-state').getByText(/^All \d+ jobs on time/).waitFor();
   assert.ok(await needs.evaluate(el => !!(el.compareDocumentPosition(document.querySelector('section.servers')) & Node.DOCUMENT_POSITION_FOLLOWING)), 'Needs a look on top');
   for (const size of SIZES) await looked(owner, '5c-background-needs-a-look', ...size);
-  // Told to wait no longer, the sync that still fails is said; a key MDBList refuses, whatever Trakt says.
-  until = -60; await owner.reload(); await needs.getByText(said[2][0], {exact: true}).waitFor(); assert.deepEqual((await lines())[0], ['Their Trakt sync isn’t going through.', `${to}/accounts`]);
-  until = 600; why = 'MDBList said no'; await owner.reload(); await needs.getByText(said[2][0], {exact: true}).waitFor(); assert.deepEqual((await lines())[0], ['MDBList isn’t accepting their key.', `${to}/accounts`]);
+  // Told to wait no longer, Trakt still not answering is no line however long it lasts, as nobody can do anything about it (owner,
+  // 11 Dec: learned:D-ST-2): Background work says it, once, on the Trakt group's line, and what waits for Trakt goes by itself. Trakt
+  // refusing their account is not a line yet either (the owner decides who hears it), nor Trakt not answering on the group's line; a
+  // key MDBList refuses is a line, whatever Trakt says.
+  const group = work.locator('.group-head p'), NOT_ANSWERING = 'Trakt isn’t answering just now. The hub tries again by itself.';
+  until = -60; await owner.reload(); await needs.getByText(said[2][0], {exact: true}).waitFor(); assert.deepEqual(await lines(), said, 'Trakt not answering is no line');
+  await openWork(); await group.getByText(NOT_ANSWERING, {exact: true}).waitFor();
+  outbox = 3; await owner.reload(); await openWork(); await group.getByText('3 changes waiting for Trakt. They go by themselves.', {exact: true}).waitFor();
+  assert.equal(await work.getByText(/waiting for Trakt|waiting to send/).count(), 1, 'said once'); assert.deepEqual(await lines(), said);
+  outbox = 0; why = 'Trakt has locked this account. Trakt’s support can unlock it.'; await owner.reload(); await needs.getByText(said[2][0], {exact: true}).waitFor();
+  assert.deepEqual(await lines(), said, 'not yet a line');
+  await openWork(); await group.nth(1).waitFor(); assert.ok(!(await group.nth(1).textContent()).includes('answering'), 'a refusal is not Trakt not answering');
+  // (MDBList not answering is no line either; its refusing their key is.)
+  until = 600; why = 'MDBList isn’t taking requests from your key right now. If this lasts a day, paste a new key.'; await owner.reload(); await needs.getByText(said[2][0], {exact: true}).waitFor(); assert.deepEqual(await lines(), said, 'MDBList not answering is no line');
+  why = 'MDBList refused this key. A new key from MDBList puts it right.'; await owner.reload(); await needs.getByText(said[2][0], {exact: true}).waitFor(); assert.deepEqual((await lines())[0], ['MDBList isn’t accepting their key.', `${to}/accounts`]);
   await owner.unroute('**/api/state', waits); sqlLocal(`DELETE FROM sittings WHERE item LIKE 'left-%'`); sqlLocal(`DELETE FROM plays WHERE item LIKE 'left-%'`);
   await owner.goto(BASE + '/#/hub/status'); await owner.reload(); await needs.waitFor();
   // While it runs, the page reads the hub again every 30 seconds, so the bar moves without a reload; never while the page is
@@ -824,7 +836,7 @@ await guest.getByLabel('Password', {exact: true}).filter({hasText: password}).wa
   const toAda = () => notifications.filter(one => one.url.endsWith('/browser-ada'));
   for (let i = 0; i < 100 && !toAda().length; i++) await new Promise(done => setTimeout(done, 50));
   await new Promise(done => setTimeout(done, 300)); assert.equal(toAda().length, 1, 'hers, one at once');
-  const kinds = ['Nearing your daily limit', 'Daily limit reached', 'Trakt needs you to sign in again', 'An app stopped reporting plays', 'Asked to watch together', 'Your watch sessions'];
+  const kinds = ['Nearing your daily limit', 'Daily limit reached', 'Trakt needs you to sign in again', 'Trakt isn’t taking your plays', 'An app stopped reporting plays', 'Asked to watch together', 'Your watch sessions'];
   for (const kind of kinds) assert.equal(await mine.getByRole('switch', {name: kind}).getAttribute('aria-checked'), 'true', kind);
   assert.equal(sqlLocal("SELECT count(*) AS n FROM pushes WHERE person = 'ada'")[0].results[0].n, 1);
   if (shots) await mine.screenshot({path: `${shots}/real-11b-member-push.png`});
@@ -1036,9 +1048,14 @@ await traktRow.locator('.status-line').getByText('1 change waiting for Trakt. Tr
 // Three days of it: since when, and Try again.
 await syncIs(`failing = ${time() - 4 * 86400}, why = 'Trakt didn’t answer just now.'`);
 await traktRow.locator('.status-line').getByText(/^Trakt hasn’t answered since \w+\. Try again$/).waitFor(); await traktRow.getByRole('button', {name: 'Try again'}).waitFor(); assert.equal((await under()).length, 1); await both(guest, 'simple-09d-status-stopped-try-again', accountCards);
-// MDBList refusing her key: said, with what to do about it.
+// MDBList not answering: said as it is, a wait. MDBList refusing her key (401 or 403): said, with what to do about it. Trakt refusing
+// her account itself: said as Trakt says it, however long (learned:D-ST-2), never as Trakt not answering.
 await syncIs(`failing = ${time() - 3600}, why = 'MDBList isn’t taking requests from your key right now. If this lasts a day, paste a new key.'`);
-await traktRow.locator('.status-line').getByText('MDBList isn’t accepting your key. If that lasts a day, connect MDBList again.', {exact: true}).waitFor(); assert.equal((await under()).length, 1); await both(guest, 'simple-09e-status-mdblist-key', accountCards);
+await traktRow.locator('.status-line').getByText('MDBList isn’t taking requests from your key right now. If this lasts a day, paste a new key.', {exact: true}).waitFor(); assert.equal(await traktRow.locator('.status-line .dot.wait').count(), 1);
+await syncIs(`failing = ${time() - 3600}, why = 'MDBList refused this key. A new key from MDBList puts it right.'`);
+await traktRow.locator('.status-line').getByText('MDBList isn’t accepting your key. Connect MDBList again with a new one.', {exact: true}).waitFor(); assert.equal((await under()).length, 1); await both(guest, 'simple-09e-status-mdblist-key', accountCards);
+await syncIs(`failing = ${time() - 4 * 86400}, why = 'Trakt has locked this account. Trakt’s support can unlock it.'`);
+await traktRow.locator('.status-line').getByText('Trakt has locked this account. Trakt’s support can unlock it.', {exact: true}).waitFor(); assert.equal(await traktRow.locator('.status-line .dot.off').count(), 1);
 // Her Trakt sign-in lapsed (as the hub would say it; the login itself is sealed, so the answer is changed on its way to the page):
 // the Trakt card says to sign in again and offers Connect; the Sync card says it is paused and where to sign in, its switch not to be used.
 const lapsed = async route => {const response = await route.fetch(), body = await response.json(); body.hub.people[0].history.again = true; return route.fulfill({response, json: body});};

@@ -12,7 +12,7 @@ import type {Env} from './util';
 import {FIVE_MINUTES, getSecret, now, runEvery} from './util';
 import {DAILY_HOUR} from '../src/graph';
 import {LINK, deliver, readPages} from './trakt';
-import {NO_ANSWER, before, ledger, remember, rememberAll, sendingSince, unmarks} from './carry';
+import {NO_ANSWER, before, ledger, mdblistFailed, remember, rememberAll, sendingSince, unmarks} from './carry';
 import {mdblist, watchedPage} from './mdblist';
 import type {Mdb} from './mdblist';
 import {levelling} from './level';
@@ -177,6 +177,8 @@ export async function drift(env: Env, time: number): Promise<boolean> {
       work.todo.shift();
     } else break;
   }
+  // (MDBList's own failing, by its last answer: a key it refused, or no answer.)
+  if (failed && why !== NO_ANSWER.trakt.error) why = mdblistFailed(ask).error;
   if (failed) {await keep(++work.tries >= TRIES * FIVE_MINUTES / runEvery(env) ? null : work, null); await stale(env, hub, person, why).run(); return true;}
   if (work.page || !work.listed || work.todo.length) {await keep(work, null); return true;}
   const {both, ...found} = compare(work);

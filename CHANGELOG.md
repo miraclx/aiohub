@@ -13,6 +13,16 @@ Newest first. Dates are the commit dates on `main`.
   everyone in it." and "Pick who you’re watching with. Once they join, what you play is marked watched for them too."; the starter is
   told "Ben is left out: Late Show is over their content limit." ("Eniola and Banks are left out: ... over their content limits."); Not me on a play that wasn't
   shared with them says "That play wasn’t shared with you."
+- Needs a look, and its notifications, hold only what someone can do (owner, 11 Dec). A person's Trakt sync is a line only when Trakt
+  wants them to sign in again, or when MDBList refuses their key. Trakt or MDBList not answering, or Trakt asking the hub to wait, is
+  no longer "Their Trakt sync isn’t going through." after an hour, nor the MDBList key line: it goes by itself. Background work's
+  Trakt line says what waits, once: "3 changes waiting for Trakt. They go by themselves.", or "Trakt isn’t answering just now. The hub
+  tries again by itself." Trakt refusing someone's account (locked, over its limits, VIP only) is now told apart from not answering
+  and said on their own page ("Trakt has locked this account. Trakt’s support can unlock it."); MDBList not answering is said there as
+  a wait. Locked, or a list or the watchlist full, is told to that person on their devices ("Trakt isn’t taking your plays: your Trakt
+  account is locked."), a new kind with its own switch, never to the manager. Trakt refusing the hub's own app for half an hour is
+  the hub's own line under Needs a look, told as It needs you ("Trakt is refusing the hub’s Trakt app. Check its keys on trakt.tv.").
+  Calls Trakt refuses (403, 420, 423, 426), which are let go, are now logged by path and status. learned:D-ST-2.
 - Watch together, a play refused (owner, 10 and 11 Dec): asking to play another title while watching together now also sends a
   notification to that person's devices (their "Your watch sessions" switch): "You're watching together with Ben", "Leave the watch
   session to play something else." Tapping it opens their page, where the bar has Leave. On Android and computers it has a Leave button
