@@ -431,7 +431,7 @@ const wait = (tries: number, after: number) => Math.max(SOON[tries] ?? LATER, af
    it got through (Trakt dates a scrobble when it takes it), hours late after an outage. Sent so when every refusal was a 429 (it
    never reached Trakt). After a fault that may have got through (`doubt`), Trakt's history is read first (`look`, true: landed):
    a play of it there, done and nothing sent; none, sent so too; not read, kept and tried again like any call Trakt did not take.
-   Within two minutes of its end it goes again as the stop it is, which Trakt does not count twice. */
+   Within two minutes of its end it goes again as the stop it is, which Trakt does not count twice (learned:L-TR-03). */
 function late(call: {kind: string; path: string; body: Record<string, unknown>; made: number; doubt: number}): [string, unknown, boolean] {
   if (call.kind !== 'stop' || Number(call.body.progress) < 80 || now() - call.made < 120) return [call.path, call.body, false];
   return ['/sync/history', history(targetOf(call.body), new Date(call.made * 1000).toISOString()), !!call.doubt];
