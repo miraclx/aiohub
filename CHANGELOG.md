@@ -11,7 +11,13 @@ Newest first. Dates are the commit dates on `main`.
   row ("Because you watched", More from its series, its director or an actor in it) comes first, above the day's usual leaders,
   and moves down as the day goes on: by the next day it sits where it normally would. Still up to three times a day, and a title
   finished again counts once. When each app shows the new rows is up to the app (Nuvio with a refresher, within a minute).
-  Everyone's rows are picked again once with this. learned:D-PK-7.
+- Daily rows are picked once a day, but what makes a row timely now rolls with the clock (owner, 11 Dec: "be true to the order"): a
+  release coming nearer, someone remembered or in the news, the season's heart, a fresh watch fading. When that would change the
+  order, Home is laid out again from the day's rows, at most once an hour, with nothing looked up, and the apps are sent it only
+  when the rows changed. On the days logged on 8 and 9 Dec that is 1 or 2 people of 12 a day. A row swapped in by hand stays until
+  the next pick.
+- At most two daily rows come from one title they watched ("Because you watched", More from its series, its director, an actor in
+  it): the third place goes to the next best row. Everyone's rows are picked again once with these. learned:D-PK-7.
 - After someone finishes something, their daily rows are worked out again by the same rule as the daily pick (owner, 11 Dec): each
   row the best left, the best highest, kept rows where they are. Before, only the bottom row not kept was picked again, so a new
   "Because you watched" that beat the second row still went to the bottom. Now it goes where its score puts it and the rows under it
