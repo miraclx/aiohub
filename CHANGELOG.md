@@ -4,6 +4,11 @@ Newest first. Dates are the commit dates on `main`.
 
 ## 2026-12-11
 
+- Watch together, answering an invite from the notification (owner, 11 Dec): on Android and computers, "Ada wants to watch together.
+  Join?" now has Join and Not now buttons. Join joins from there and says "You joined Ada’s watch session"; Not now declines and
+  closes quietly. Each answers that invite alone, never another one waiting beside it or a later one. When it can't be done (signed out
+  on that device, the watch session over, or answered already), it opens their page instead. An iPhone shows no buttons, so a tap opens
+  the page there, as before. learned:D-WT-1.
 - Watch together, a play refused (owner, 10 and 11 Dec): asking to play another title while watching together now also sends a
   notification to that person's devices (their "Your watch sessions" switch): "You're watching together with Ben", "Leave the watch
   session to play something else." Tapping it opens their page, where the bar has Leave. On Android and computers it has a Leave button

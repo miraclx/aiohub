@@ -189,7 +189,9 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](conf
   together yet." while nobody has); turned off in a watch session, they stay in it, and no new invites come. With it on, someone picks people
   of their hub in the same control as Activity's Show (chips, a search, initials; whom they asked last time already picked) and
   presses Start. Each is asked on their devices ("Ada wants to watch together. Join?"), and a tap opens their page with Join and Not
-  now; the starter hears "Ben joined." While it runs, a slim bar on every page of theirs says "Watching with Ben" with Leave (the starter:
+  now; on Android and computers the notification has Join and Not now too, which answer that invite from there (Join says "You joined
+  Ada’s watch session"; Not now closes quietly; when it can't be done, as signed out there or the watch session over, the page opens; an
+  iPhone shows no buttons, so a tap opens the page there); the starter hears "Ben joined." While it runs, a slim bar on every page of theirs says "Watching with Ben" with Leave (the starter:
   End). The first play in it counts for everyone who joined, whatever it is and whoever presses play, titles changing as they go: their
   history here (with the same times, on the device it played on), their own server's resume point and watched marks (so their Continue
   Watching and Next Up move), and their Trakt with their sync on. One play at a time: until it stops (paused too, however long),
