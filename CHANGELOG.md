@@ -4,6 +4,24 @@ Newest first. Dates are the commit dates on `main`.
 
 ## 2026-12-11
 
+- Finished now means 80% of a title's listed length everywhere the hub decides it (owner, 11 Dec), the line Trakt and MDBList already
+  count a watch from. Before, the hub said finished from 90%, so a stop between 80% and 90% was watched on Trakt and MDBList but
+  "stopped at 89%" on Activity, with no finish: no daily rows worked out again, nothing ticked for the others in a watch session. Now
+  Activity says finished from 80%, Recently Watched and Up Next follow, a page the hub stands in with while AIOMetadata is down marks a
+  title watched from 80% (it waited for 100%), and copying history from a server takes a title at 80% to 100% as watched (it was
+  dropped). A file that runs longer than listed is finished as before, near where earlier plays of it got to. learned:D-MK-1.
+- A play left running in an app that went quiet is still stopped on Trakt after half an hour; one stopped from 80% (a watch on Trakt)
+  is now remembered as one. Before, the app's own tick a little later added a second play to their Trakt history, Not me (watching
+  together) couldn't take it off Trakt, and the daily look didn't know the hub had told Trakt of it.
+- Activity shows when an app sent someone's progress and then kept playing without it (Strand on a Mac did: it said stop 7 seconds in,
+  then played on for 45 minutes): "kept playing about 45 min without sending progress", and "marked as watched" on the same line when
+  the app ticked it, which is its finish. Without a tick it shapes suggestions, as a play an app never reported does, and is never
+  marked watched. A play an app ticked as watched now always shows, however short. When an app does this twice in a week, Needs a look
+  says so ("Looks like they’re watching on Strand on Mac, but it stops sending their progress partway through."), and they get their
+  own "isn’t sending your progress" notification, without waiting three days as for an app that sends nothing. learned:D-DL-2.
+- For four weeks (to 8 Jan), the manager can read counts of where plays stop between 70% and 95% and what came next, to check the
+  80% line against what people do. Counts only, worked out from what is kept anyway.
+
 - Right after someone finishes something, their daily rows are worked out again at once, and the new rows are sent to their
   apps' Home within seconds (owner, 11 Dec: "right after you finish something you're back on Home deciding what next"). Before,
   that waited for the background work's next run and the run after it, 5 to 10 minutes. When it can't be done at once (late at

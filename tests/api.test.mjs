@@ -46,6 +46,8 @@ const TITLES = {
   // Listed at 11 minutes; its file holds more (two segments), as the reports for it below show.
   'show-9': {Name: 'Salt Roads', Type: 'Series'},
   'ep-short': {Name: 'Two Shorts', Type: 'Episode', SeriesName: 'Tiny Tales', SeriesId: 'show-4', ParentIndexNumber: 1, IndexNumber: 2, RunTimeTicks: 660 * 1e7},
+  // Strand on a Mac that reports a play, then plays on without sending its progress (learned:D-DL-2 as widened 11 Dec): 41-minute episodes.
+  ...Object.fromEntries([1, 2, 3, 4].map(n => [`e${n}-ep`, {Name: `Part ${n}`, Type: 'Episode', SeriesName: 'Quiet Strand', SeriesId: 'show-qs', ParentIndexNumber: 1, IndexNumber: n, RunTimeTicks: 2460 * 1e7}])),
   // A film with two versions, in its details and in its PlaybackInfo and MediaSources (the paused gate, below).
   // A film with a skip marker of its own (worker/skips.ts).
   [pack('movie', 'tt0000004')]: {Name: 'Marked Already', Type: 'Movie', Segments: [{Id: 'own-intro', ItemId: pack('movie', 'tt0000004'), Type: 'Intro', StartTicks: 0, EndTicks: 300e7}]},
@@ -2765,6 +2767,88 @@ test('what apps report of the tracks they play: counts by day, app and kind of r
   // The manager's only.
   assert.equal((await guest('GET', '/api/__report-tracks')).status, 403, 'not Ada, signed in as herself');
   sql("DELETE FROM plays WHERE item = 'film-audio'; DELETE FROM sittings WHERE item = 'film-audio'; DELETE FROM devices WHERE device = 'tracks-1'");
+});
+test('a play the app went on with after its last report (the 11 Dec case: a stop and a tick 7 s in, then 9 reads over 45 minutes) is one line with the tick: kept playing about N min without sending progress, marked as watched; without a tick, a line of its own, interest only; twice in a week, the app isn’t sending their progress; a report since starts the count again', async () => {
+  const at = `/h/${hub.code}`, mac = 'MediaBrowser Client="Strand", Device="Mac", DeviceId="qs-mac"';
+  const signed = await stranger('POST', `${at}/Users/AuthenticateByName`, {Username: 'Ada L', Pw: player}, {authorization: mac}); assert.equal(signed.status, 200);
+  const auth = `${mac}, Token="${signed.body.AccessToken}"`, me = signed.body.User.Id, MB = 1048576;
+  const send = (method, path, body, ago, range) => fetch(`${BASE}${at}${path}`, {method, headers: {'content-type': 'application/json', authorization: auth, 'x-test-ago': String(ago), ...(range ? {range} : {})}, body: body === undefined ? undefined : JSON.stringify(body)}).then(answer => answer.status);
+  const say = async (path, body, ago) => {await send('POST', path, body, ago); await idle();}, read = async (item, ago, n) => {await send('GET', `/Videos/${item}/stream.mkv?static=true`, undefined, ago, n ? `bytes=${n * 50 * MB}-` : 'bytes=0-65535'); await idle();};
+  const tick = (item, ago) => say(`/Users/${me}/PlayedItems/${item}`, {}, ago), fetchOf = item => sql(`SELECT reads, after_reads, after_at, last, at FROM fetches WHERE item = '${item.replace(/-/g, '')}'`)[0];
+  const t = () => Math.floor(Date.now() / 1000);
+  try {
+    // E1: its file read, the play started, stopped 7 s in and ticked (Strand's Stopped and PlayedItems); then read 8 times more over 43 minutes.
+    await read('e1-ep', 3000, 0); await say('/Sessions/Playing', {ItemId: 'e1-ep', PositionTicks: 0}, 2995);
+    await say('/Sessions/Playing/Stopped', {ItemId: 'e1-ep', PositionTicks: 7e7}, 2988); await tick('e1-ep', 2988);
+    for (const [n, ago] of [2900, 2600, 2300, 2000, 1700, 1200, 700, 300].entries()) await read('e1-ep', ago, n + 1);
+    // The next episode starts, and Strand ticks E1 again as it does.
+    await say('/Sessions/Playing', {ItemId: 'e2-ep', PositionTicks: 0}, 31); await tick('e1-ep', 30);
+    const e1 = fetchOf('e1-ep');
+    assert.deepEqual([e1.reads, e1.after_reads], [9, 8], 'the read before its report is not one after it'); assert.ok(Math.abs(e1.after_at - (t() - 2900)) <= 2 && Math.abs(e1.last - (t() - 300)) <= 2, JSON.stringify(e1));
+    // E3: the same with no tick (its 5 s sitting too little to show): a line of its own. E4: read on after its stop, then reported again,
+    // and read once more: the count starts again, and nothing shows.
+    await read('e3-ep', 2500, 0); await say('/Sessions/Playing', {ItemId: 'e3-ep', PositionTicks: 0}, 2495); await say('/Sessions/Playing/Stopped', {ItemId: 'e3-ep', PositionTicks: 5e7}, 2490);
+    for (const [n, ago] of [2400, 2100, 1800].entries()) await read('e3-ep', ago, n + 1);
+    await read('e4-ep', 1500, 0); await say('/Sessions/Playing', {ItemId: 'e4-ep', PositionTicks: 0}, 1495); await say('/Sessions/Playing/Stopped', {ItemId: 'e4-ep', PositionTicks: 5e7}, 1490);
+    for (const [n, ago] of [1400, 1300, 1100].entries()) await read('e4-ep', ago, n + 1);
+    await say('/Sessions/Playing', {ItemId: 'e4-ep', PositionTicks: 900e7}, 1000); await read('e4-ep', 990, 9);
+    assert.deepEqual([fetchOf('e3-ep').after_reads, fetchOf('e4-ep').after_reads], [3, 1]);
+    // Activity: E1 and E3 each a play the app did not report, from the first read after its report; E1's ticked sitting is there (a ticked
+    // sitting is never left out as too short; its second tick, nothing played, folds into it as it always has), E3's 5 s is not.
+    const found = (await owner('GET', '/api/activity')).body, mine = list => (list ?? []).filter(row => /^e\d/i.test(row.item));
+    assert.deepEqual(mine(found.unreported).map(row => [row.item, row.after, row.last - row.at]).sort(), [['e1ep', 1, e1.last - e1.after_at], ['e3ep', 1, fetchOf('e3-ep').last - fetchOf('e3-ep').after_at]]);
+    assert.deepEqual(mine(found.sittings).filter(row => row.item !== 'e2-ep').map(row => [row.item, row.parts]), [['e1-ep', '0-7 marked']]);
+    assert.deepEqual(mine(found.downloads), []);
+    // On the page: one line for E1, its ticks the finish; E3's says only that it kept playing. Nothing of E4.
+    const {linesOf} = await bundled("export {linesOf} from './src/activity';"), lines = linesOf(found, hub.code).filter(line => line.title === 'Quiet Strand' && !line.detail.includes('Episode 2'));
+    assert.deepEqual(lines.map(line => line.detail), ['Season 1 · Episode 1 · kept playing about 43 min without sending progress · marked as watched', 'Season 1 · Episode 3 · kept playing about 10 min without sending progress']);
+    // Interest only: E3 is played as interest, never watched or sent (nothing new in plays for it but its own 5 s report).
+    assert.deepEqual(sql("SELECT position, scrobbled FROM plays WHERE item = 'e3-ep'"), [{position: 5, scrobbled: null}]);
+    // Two such plays on the Mac this week: their app is said as stopping partway, to the manager, and to them.
+    const state = (await owner('GET', '/api/state')).body.hub.people.find(person => person.id === 'ada');
+    assert.deepEqual(state.silent, [{device: 'Strand · Mac', since: null, partway: true}]);
+    const {needsOf} = await bundled("export {needsOf} from './src/data';");
+    assert.deepEqual(needsOf([{id: 'ada', name: 'Ada', silent: state.silent}], [], Date.now()).map(need => [need.key, need.text]), [['silent Strand · Mac', 'Looks like they’re watching on Strand on Mac, but it stops sending their progress partway through. Ask them to check it’s up to date.']]);
+    // One alone is no line.
+    sql("UPDATE fetches SET after_reads = 0 WHERE item = 'e3ep'");
+    assert.equal((await owner('GET', '/api/state')).body.hub.people.find(person => person.id === 'ada').silent, undefined);
+  } finally {sql("DELETE FROM fetches WHERE item LIKE 'e_ep'; DELETE FROM sittings WHERE item LIKE 'e_-ep'; DELETE FROM plays WHERE item LIKE 'e_-ep'; DELETE FROM devices WHERE device = 'qs-mac'");}
+});
+test('one finished line (learned:D-MK-1): 80% of the listed length is finished in SQL and on Activity, 79.7% is stopped at 79%; Trakt is told the same line in percent', async () => {
+  const {FINISHED_AT, FINISHED_PCT, PAUSED_MOST} = await bundled("export {FINISHED_AT, FINISHED_PCT, PAUSED_MOST} from './src/data';"), {FINISHED} = await bundled("export {FINISHED} from './worker/finished';");
+  assert.deepEqual([FINISHED_AT, FINISHED_PCT, PAUSED_MOST], [0.8, 80, 79.99]);
+  const hubId = sql('SELECT id FROM hubs')[0].id, t = Math.floor(Date.now() / 1000), row = (item, position) => `('${hubId}', 'ada', '${item}', 'Line ${item}', 'Movie', ${position}, 6000, ${t - 100})`;
+  sql(`INSERT INTO plays (hub, person, item, title, detail, position, duration, updated) VALUES ${row('fl-80', 4800)}, ${row('fl-79', 4782)}, ${row('fl-89', 5340)}`);
+  try {
+    assert.deepEqual(sql(`SELECT item FROM plays WHERE item LIKE 'fl-%' AND ${FINISHED} ORDER BY item`).map(one => one.item), ['fl-80', 'fl-89']);
+    const {linesOf} = await bundled("export {linesOf} from './src/activity';"), sitting = (item, position) => ({person: 'ada', item, started: t - 6000, title: `Line ${item}`, detail: 'Movie', position, duration: 6000, device: 'Test · TV', playing: 0, updated: t - 100, parts: `0-${position}`});
+    const lines = linesOf({now: t, sittings: [sitting('fl-80', 4800), sitting('fl-79', 4782), sitting('fl-89', 5340)]}, hub.code);
+    assert.deepEqual(lines.map(line => [line.title, line.detail, line.progress]).sort(), [['Line fl-79', 'Movie · stopped at 79%', 80], ['Line fl-80', 'Movie · finished', undefined], ['Line fl-89', 'Movie · finished', undefined]]);
+  } finally {sql("DELETE FROM plays WHERE item LIKE 'fl-%'");}
+});
+test('where stops land (TEMPORARY, to 15 Jan 2027: worker/stops.ts): per hub, stops between 70% and 95% by band, kind, how they ended and what came next, counts only, the manager’s alone', async () => {
+  const hubId = sql('SELECT id FROM hubs')[0].id, t = Math.floor(Date.now() / 1000), counts = async () => {const got = await owner('GET', '/api/__report-stops'); assert.equal(got.status, 200); assert.deepEqual([got.body.from, got.body.to, got.body.until], ['2026-12-11', '2027-01-08', '2027-01-15']); return got.body.counts;};
+  const was = await counts(), by = list => Object.fromEntries(list.map(({count, ...key}) => [JSON.stringify(key), count]));
+  const play = (item, detail, duration, position) => `('${hubId}', 'ada', '${item}', 'Stops ${item}', '${detail}', ${position}, ${duration}, ${t}, 'show-st')`;
+  const sat = (item, started, updated, position, playing, parts) => `('${hubId}', 'ada', '${item}', ${t - started}, 'Test · TV', ${position}, ${playing}, 0, 0, ${t - updated}, '${parts}')`;
+  sql(`INSERT INTO plays (hub, person, item, title, detail, position, duration, updated, art) VALUES ${play('st-1', 'Season 1 · Episode 1', 2400, 2130)}, ${play('st-2', 'Season 1 · Episode 2', 2400, 2400)}, ${play('st-3', 'Season 1 · Episode 3', 2400, 2400)},
+      ${play('st-4', 'Season 1 · Episode 4', 2400, 2400)}, ${play('st-5', 'Season 1 · Episode 5', 2400, 2050)}, ${play('st-6', 'Season 1 · Episode 6', 2400, 2050)}, ${play('st-f', 'Movie', 6000, 5500)};
+    INSERT INTO sittings (hub, person, item, started, device, position, playing, paused, since, updated, parts) VALUES
+      ${sat('st-1', 7200, 5400, 2130, 0, '0-2130')}, ${sat('st-2', 5300, 2900, 2400, 0, '0-2400')},
+      ${sat('st-3', 6500, 4000, 1800, 1, '0-1800')}, ${sat('st-3', 3000, 2400, 2400, 0, '1800-2400')},
+      ${sat('st-4', 6400, 4300, 2040, 0, '0-2040 marked')}, ${sat('st-5', 4200, 4100, 2050, 0, '2000-2050')}, ${sat('st-6', 3000, 60, 2050, 1, '0-2050')}, ${sat('st-f', 7000, 1000, 5500, 0, '0-5500')}`);
+  try {
+    const now = by(await counts()), before = by(was), added = Object.fromEntries(Object.entries(now).map(([key, n]) => [key, n - (before[key] ?? 0)]).filter(([, n]) => n));
+    // Until 8 Jan: E1 at 88.75%, stopped, the next episode started within 30 minutes; E3 at 75%, gone quiet, carried on from there; the
+    // film at 91.7%, stopped, under 7 days ago. Not counted: one the app ticked, one too short, one still under way, and the rest of the band.
+    assert.deepEqual(added, Date.now() < Date.UTC(2027, 0, 8) ? {
+      [JSON.stringify({band: '70-80', kind: 'episode', ended: 'quiet', then: 'carried on'})]: 1,
+      [JSON.stringify({band: '80-90', kind: 'episode', ended: 'stopped', then: 'next episode'})]: 1,
+      [JSON.stringify({band: '90-95', kind: 'film', ended: 'stopped', then: 'not known yet'})]: 1} : {});
+    const answer = JSON.stringify((await owner('GET', '/api/__report-stops')).body);
+    assert.ok(!/st-|Stops|ada/.test(answer), 'counts only');
+    assert.equal((await guest('GET', '/api/__report-stops')).status, 403, 'the manager’s alone');
+  } finally {sql("DELETE FROM sittings WHERE item LIKE 'st-%'; DELETE FROM plays WHERE item LIKE 'st-%'");}
 });
 test('the hub’s daily budget is a cap: at it, everyone’s new plays wait for the reset, whatever is left of their own share, browsing still answers; Add 10% today for the hub lets plays through; the reset clears it; no budget, no cap', async () => {
   sql('DELETE FROM requests; DELETE FROM requests_people'); await vars({});

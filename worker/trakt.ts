@@ -9,7 +9,7 @@
    sweep), asked of the database each time and never remembered; front.ts and the passes that end here have their own on top.
    ("Sync my watchlist too", hearts.ts, only ever writes to their own server, never here.)
    Nothing at all while TRAKT_CLIENT_ID is unset. */
-import {PAUSED_MOST} from '../src/data';
+import {FINISHED_PCT, PAUSED_MOST} from '../src/data';
 import type {Env} from './util';
 import {WAITED, borrowed, dayOf, getSecret, now, putSecret, seal, stayed, unseal} from './util';
 import {voided} from './kept';
@@ -435,7 +435,7 @@ const wait = (tries: number, after: number) => Math.max(SOON[tries] ?? LATER, af
    Within two minutes of its end it goes again as the stop it is, which Trakt does not count twice (learned:L-TR-03). */
 const LOOK_AFTER = 300;
 function late(call: {kind: string; path: string; body: Record<string, unknown>; made: number; doubt: number}): [string, unknown, boolean] {
-  if (call.kind !== 'stop' || Number(call.body.progress) < 80 || now() - call.made < 120) return [call.path, call.body, false];
+  if (call.kind !== 'stop' || Number(call.body.progress) < FINISHED_PCT || now() - call.made < 120) return [call.path, call.body, false];
   return ['/sync/history', history(targetOf(call.body), new Date(call.made * 1000).toISOString()), !!call.doubt];
 }
 // The film or episode a scrobble is of: its body without how far in.
@@ -733,8 +733,10 @@ export async function flush(env: Env, only?: {hub: string; person: string}, most
 /* A sitting with too little played to count: under two minutes (under half, for anything shorter than four), as when an episode
    is opened, run to the end and left on realising it was seen. It is no watch on Trakt (its start goes as it begins, so Trakt
    shows it as being watched, and it ends with a pause: briefEnd, below; never a stop, a tick from the app, or a stop from the
-   sweep below) and is not on Activity once over. Real finishes are not lost: one resumed from 80% or more was counted when it stopped there,
-   and getting to 80% from below takes over two minutes of anything longer than ten. An app that says only start and stop leaves
+   sweep below) and is not on Activity once over (unless an app ticked it: api.ts, sittingsOf). Real finishes are not lost: one resumed
+   from 80% (FINISHED_PCT) or more was counted when it stopped there, by Trakt and by the hub alike, since the hub's finished line is
+   Trakt's (learned:D-MK-1); and getting to 80% from below takes over two minutes of anything longer than ten. (With the hub's line at
+   90%, a sitting resumed between 80% and 90% that crossed 90% briefly was a finish the hub had not counted before; now there is none.) An app that says only start and stop leaves
    no parts played (front.ts), so for it the time between the two is what was played. A tick with nothing played (parts
    "marked", from the library) is not a sitting of this kind. */
 export function brief(sitting: {parts?: string | null; started: number; updated: number}, duration: number) {
@@ -772,7 +774,7 @@ export async function briefEnd(env: Env, hub: string, person: string, item: stri
   const earlier = (await env.DB.prepare('SELECT parts, started, updated, position FROM sittings WHERE hub = ? AND person = ? AND item = ? AND undone = 0 AND started < ? ORDER BY started DESC LIMIT 5').bind(hub, person, item, started)
     .all<{parts: string | null; started: number; updated: number; position: number}>()).results.find(sat => !brief(sat, duration));
   const was = earlier ? progressOf(earlier.position, duration) : 0;
-  return was >= 1 && was < 80 ? was : 1;
+  return was >= 1 && was < FINISHED_PCT ? was : 1;
 }
 /* Players that went quiet without saying stop (closed, crashed, out of battery). After half an hour Trakt is told it stopped where
    it was last seen: from 80% that counts as watched, and below that Trakt keeps the spot (not for a sitting with too little
@@ -800,10 +802,15 @@ export async function sweep(env: Env) {
     const far = row.duration ? progressOf(row.position, row.duration) : 0, progress = row.over && !endedOver(sat) ? Math.min(PAUSED_MOST, far) : far;
     // One with too little played ends as any such sitting does (briefEnd): no stop, a pause that takes "watching now" away.
     const short = !!sat && brief(sat, row.duration);
-    if (target && short && row.duration) await deliver(env, row.hub, row.person, row.item, {kind: 'pause', path: '/scrobble/pause', body: {...target, progress: await briefEnd(env, row.hub, row.person, row.item, sat!.started, row.position, row.duration)}}, row.updated);
-    else if (target && progress >= 1) await deliver(env, row.hub, row.person, row.item, {kind: 'stop', path: '/scrobble/stop', body: {...target, progress}}, row.updated);
+    const got = target && short && row.duration ? await deliver(env, row.hub, row.person, row.item, {kind: 'pause', path: '/scrobble/pause', body: {...target, progress: await briefEnd(env, row.hub, row.person, row.item, sat!.started, row.position, row.duration)}}, row.updated)
+      : target && !short && progress >= 1 ? await deliver(env, row.hub, row.person, row.item, {kind: 'stop', path: '/scrobble/stop', body: {...target, progress}}, row.updated) : null;
+    // What Trakt was told, as an app's stop is recorded (front.ts, scrobble): a stop at FINISHED_PCT or more is a watch there, so it is
+    // kept as 'watched', and a tick from the app within 12 hours adds no second play, Not me can take it off again, and drift knows the
+    // hub told Trakt of it (learned:D-MK-1). Dated when Trakt got it: now, when it went at once; when it was last heard, when it waits
+    // (it then goes to their history dated so: late). Anything else is 'stopped', as before.
+    const watched = !short && got !== null && got !== 'off' && progress >= FINISHED_PCT;
     if (short && row.scrobbled_was) await env.DB.prepare("UPDATE plays SET scrobbled = 'watched', scrobbled_at = ? WHERE hub = ? AND person = ? AND item = ?").bind(row.scrobbled_was, row.hub, row.person, row.item).run();
-    else await env.DB.prepare("UPDATE plays SET scrobbled = 'stopped', scrobbled_at = ? WHERE hub = ? AND person = ? AND item = ?").bind(now(), row.hub, row.person, row.item).run();
+    else await env.DB.prepare('UPDATE plays SET scrobbled = ?, scrobbled_at = ? WHERE hub = ? AND person = ? AND item = ?').bind(watched ? 'watched' : 'stopped', watched && got === 'kept' ? row.updated : now(), row.hub, row.person, row.item).run();
   }
   await flush(env, undefined, BATCH, patience);
 }

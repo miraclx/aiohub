@@ -192,6 +192,17 @@ notifications) and a number. Confidence: measured
   `src/activity.tsx` (unreported), `src/data.ts` (needsOf)
 - And (8 Dec, owner): an app with such plays on 3 or more days of the last week and no play report in it is a Needs a look line, told
   once, until it reports again ("Ask them to check <app> is up to date"): one member's app had sent none since 17 Nov.
+- Widened (11 Dec, owner): an app that reported a title and then went on reading its file 3 or more times over 5 minutes or more after
+  that last report, with no report since (Strand on a Mac: a stop and a tick 7 s in, then 9 reads over 45 minutes to 97% of the file),
+  is such a play too, though a report is around it: from the first read after the report to the last, "kept playing about 45 min without
+  sending progress". Counted as reads arrive (front.ts, fetched: `after_at`, `after_reads`, migration 0094), so a report since starts it
+  again. Interest only, as above. Where the app ticked the title on that device (in the sitting the reads came after, or a tick alone from
+  when they began to half an hour after), the tick is its finish and the two are one line ("... · marked as watched"); a ticked sitting
+  is never left out as too short (api.ts, sittingsOf). Two such plays from one app in a week (any days: it reports, so the three-day rule
+  never finds it) are its own Needs a look line and notification: "... but it stops sending their progress partway through." One is not:
+  a long pause can do it once (L-RP-02).
+- Code (widened): `worker/rows.ts` (PLAYED_ON), `worker/front.ts` (fetched, lastReport), `worker/api.ts` (silentQuery, sittingsOf),
+  `src/activity.tsx` (playedOn, unreported), `src/data.ts` (needsOf), `migrations/0094_fetches_after.sql`
 
 ## Play reports
 
@@ -239,8 +250,50 @@ notifications) and a number. Confidence: measured
 - Evidence: 30 Nov, test plays of two episodes on the owner's accounts.
 - Confidence: measured, 2 plays.
 - Led to: the hub sends MDBList nothing for a play (the setup passes it on), and Trakt only start, pause (held under 80%)
-  and stop; a stop at 80% or more is kept as watched, and not ticked again within 12 hours.
+  and stop; a stop at 80% or more is kept as watched, and not ticked again within 12 hours; the hub's own finished line is the
+  same 80% (D-MK-1).
 - Code: `worker/front.ts` (scrobble), `src/data.ts` (PAUSED_MOST), `worker/trakt.ts`
+
+### D-MK-1 One finished line: 80% of the listed length, Trakt's and MDBList's
+- Decided: 11 Dec, by the owner (option d of the evaluation that day, on a quiet-play sweep's stop of an episode at 88.9% that Trakt
+  counted and the hub did not).
+- Reason: the hub said finished from 90% of the listed length; Trakt counts a stop from 80%, and AIOMetadata marks MDBList (and with it
+  the app's Next Up, with MDBList sync on) at the first report from 80% (L-MK-01). The hub cannot move either, so its own line was the
+  odd one out: a stop between 80% and 90% was watched on Trakt and MDBList and "stopped at 89%" here, with no finish (no instant re-pick,
+  no tick for the others in a watch session). One line where the hub decides is one meaning everywhere.
+- Evidence (prod, 11 Dec, aggregates only; 126 episode sittings, 29 film sittings; a handful each, not rates): where stops landed. Of
+  55 episodes the app ticked as it moved on, 52 had played to 91.6% to 104% of listed (7 to 349 s left, median about 70 s). The 80% to
+  90% band, what came next:
+
+  | Stop | Left | Ended by | After | Read as |
+  |---|---|---|---|---|
+  | 0.800 | 624 s | quiet (sweep) | same episode resumed at once | not finished |
+  | 0.887 | 379 s | app stop | next episode within 30 min, never back | finished |
+  | 0.888 | 343 s | app stop | next episode within 30 min, never back | finished |
+  | 0.889 | 273 s | quiet (sweep) | next episode peeked during it | probably finished |
+  | 0.890 | 344 s | quiet (sweep) | same episode resumed 3 h later, finished at 0.913 | not finished |
+  | 0.839 (film) | 24 min | app stop | n/a | Trakt counted it |
+
+  90% missed about 3 of 5 episode viewings in the band; 80% counts 2 episodes and the film wrongly, which Trakt and MDBList already
+  count, so no new wrong history leaves the hub. No line separates them (343 s left finished, 344 s did not), by share or by time left.
+- Rule: finished is FINISHED_AT, 80% of the listed length, stated once (src/data.ts; FINISHED_PCT the same in percent, as Trakt is told,
+  and PAUSED_MOST just under it), and every place the hub decides it goes by it: the live `finished` (front.ts, done), Recently Watched,
+  seen, Up Next and levels (finished.ts, rows.ts DONE), Activity's "finished" and its week (src/activity.tsx), a rewatch starting over
+  (front.ts, watched), picks' partial seeding (D-PK-5), watch-session copies (front.ts, countPast), stand-in pages (kept.ts, resumed: it
+  was 100%), carry (carry.ts: a title at 80% to 100% not ticked was dropped; it is now watched), Trakt's late stop (trakt.ts, late), a
+  brief sitting's paused spot (briefEnd) and Trakt paused points read back (places.ts, fromPoint). A file longer than listed keeps its own
+  rule, 95% (NEAR_END) of the furthest an earlier sitting reached: that point is where someone got to, not the file's end, so a share of it
+  well under 1 would finish one that stops early; Trakt is held under 80% for such a title until then, so the two still agree.
+  The brief rule (trakt.ts, brief) stands, and is now exact: a sitting resumed from 80% or more was counted at its earlier stop, by Trakt
+  and the hub alike.
+- And (the same day): the quiet-play sweep recorded every stop it sent as 'stopped', so one it sent from 80% (a watch on Trakt) was
+  not known as told: the app's tick within 12 hours added a second Trakt play, Not me could not take it off Trakt, and the daily look
+  did not count it as told live. It is recorded as an app's stop is: 'watched' from 80%, dated when Trakt got it.
+- To confirm (TEMPORARY, to 8 Jan 2027, readable until 15 Jan): per hub, counts of stops between 70% and 95% and what came next (the next
+  episode within 30 minutes, or the same title carried on within 7 days), worked out from the sittings kept anyway (worker/stops.ts,
+  GET /api/__report-stops, the manager's). Later, not now: the credits start (MediaSegments' Outro) could only move "finished" earlier.
+- Overrules: 90% (FINISHED_AT 0.9) and the stand-in pages' 100%.
+- Code: `src/data.ts` (FINISHED_AT, FINISHED_PCT, PAUSED_MOST), `worker/finished.ts`, `worker/front.ts` (note, watched, scrobble, countPast), `worker/trakt.ts` (sweep, late, briefEnd, brief), `worker/kept.ts` (resumed), `worker/carry.ts` (plan), `worker/places.ts` (fromPoint), `src/activity.tsx`, `worker/stops.ts`, `tests/aiom.test.mjs`, `tests/api.test.mjs`
 
 ### L-TR-01 Trakt limits and gaps
 - Tags: trakt
@@ -1267,7 +1320,7 @@ notifications) and a number. Confidence: measured
   under 90% was neither watched nor a download).
 - Rule: a film or an episode played here to 25% of its length or more and not finished seeds picks as watched (Because you watched,
   More from a series, More with an actor, a director, their genres), its A counting for less the less they saw: r times half at 25%,
-  rising to all of it at 90% (where it is finished). Under 25% it is a peek and counts for nothing. A title they watched or downloaded
+  rising to all of it at 80% (where it is finished, since 11 Dec: D-MK-1; 90% before). Under 25% it is a peek and counts for nothing. A title they watched or downloaded
   stays that; a show watched too little to seed, with an episode played part of since, seeds by how far that went. It is watched
   nowhere else: not in Recently Watched, what they have seen, Up Next, Pick back up, Recommended or a tracker. The reason says "watched
   part of". Plays here alone: Trakt's and MDBList's paused progress is not read.

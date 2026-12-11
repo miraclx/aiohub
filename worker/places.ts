@@ -13,6 +13,7 @@
    dated when it was left in the other place, and a later spot from there takes the place of an earlier one Here (lacking).
    Ticking Here never reaches a tracker: it goes straight to the person's own server, and only while that server passes nothing on
    (playbackReporting off: someone on Here, or someone moving back from MDBList, whose setup is switched first). */
+import {FINISHED_PCT} from '../src/data';
 import type {Env} from './util';
 import {getSecret, now, putSecret} from './util';
 import {LINK} from './trakt';
@@ -91,7 +92,7 @@ const idsOf = (media?: Media): Ids => ({tmdb: Number(media?.ids?.tmdb) || undefi
 /* A paused point (Trakt's or MDBList's) as a part-watched play, or null for one that is finished or has nothing to go by. */
 export function fromPoint(point: TraktPoint): Omit<Incoming, 'id'> | null {
   const pct = Math.round(Number(point.progress)), movie = point.type === 'movie', media = movie ? point.movie : point.show, key = pointKey(point);
-  if (!key || !(pct >= 1 && pct < 80) || (!movie && (point.episode?.season == null || point.episode.number == null))) return null;
+  if (!key || !(pct >= 1 && pct < FINISHED_PCT) || (!movie && (point.episode?.season == null || point.episode.number == null))) return null;
   return {key: `ip:${key}`, kind: movie ? 'movie' : 'show', ids: idsOf(media), title: String(media?.title ?? 'Untitled').slice(0, 200), ...(movie ? {} : {season: point.episode!.season, episode: point.episode!.number}), at: point.paused_at ?? new Date().toISOString(), pct};
 }
 /* Everything MDBList has as watched (every page of it, up to about 10,000: mdblist.ts, watchedAll), and what it holds partway,
