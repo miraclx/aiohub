@@ -1735,7 +1735,8 @@ function ServerSheet({side, hub, url, name, at, state, up, left, onRemove, onClo
   return <Sheet title={name} onClose={onClose}>
     <dl className="server-facts">
       <dt>Address</dt><dd>{url}</dd>
-      <dt>{at === 0 ? 'In use' : one?.role === 'next' ? 'Backup' : 'Standing by'}</dt><dd>{state.text}</dd>
+      {/* Its place is the label, so the state under it does not say it again ("In use" over "Working", not "In use · Working"). */}
+      <dt>{at === 0 ? 'In use' : one?.role === 'next' ? 'Backup' : 'Standing by'}</dt><dd>{stateBelow(state.text)}</dd>
       {side === 'home' && one?.role === 'next' && <><dt>People ready there</dt><dd>{(one.of ?? 0) ? `${Math.min(one.done ?? 0, one.of ?? 0)} of ${peopleCount(one.of ?? 0)}` : 'Nobody has a Home yet'}</dd></>}
       {side === 'streams' && <><dt>Sources</dt><dd>{sourcesLine(hub, at ? one?.missing ?? [] : hub.missing ?? [])}</dd></>}
       {/* With the hub's SubSource key: whether this server has SubSource (worker/api.ts, subsourceKey). */}
@@ -1749,6 +1750,9 @@ function ServerSheet({side, hub, url, name, at, state, up, left, onRemove, onClo
 }
 /* Setups left on servers the hub moved away from (worker/native.ts, leaving): what is still to be removed there, and what stays. */
 /* Over 30 days there (`late`): still tried, weekly (worker/native.ts, leaving: never given up on since 8 Dec), said as Needs a look says it. */
+/* A server's state as its details say it, under its place: without the place it starts with ("Backup · Ready" is "Ready"); a server
+   standing by with nothing more to say has nothing set up there. */
+const stateBelow = (text: string) => text === 'Standing by' ? 'Nothing set up there' : (rest => `${rest[0].toUpperCase()}${rest.slice(1)}`)(text.replace(/^(In use|Backup|Standing by) · /, ''));
 const setups = (n: number) => `${n} old ${n === 1 ? 'setup' : 'setups'}`;
 const leavingLine = (all: {host: string; count: number; gaveUp: number; late?: number}[], name: (host: string) => string) => all.map(one => [one.count > (one.late ?? 0) ? `${setups(one.count - (one.late ?? 0))} on ${name(one.host)} still to be removed.` : '',
   one.late ? `${setups(one.late)} on ${name(one.host)} couldn’t be removed yet. The hub keeps trying weekly; your keys may still be there.` : '', one.gaveUp ? `${one.gaveUp} old ${one.gaveUp === 1 ? 'setup' : 'setups'} on ${name(one.host)} could not be removed and ${one.gaveUp === 1 ? 'stays' : 'stay'} there.` : ''].filter(Boolean).join(' ')).join(' ');
