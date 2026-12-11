@@ -469,8 +469,7 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](conf
 ## For the manager
 
 - **Needs a look**, on top of People and of Hub, Status (with the servers' lines there), only when there is something to do: Trakt to
-  sign in to again, MDBList refusing someone's key, Trakt refusing their account itself ("Trakt has locked their account. Trakt’s
-  support can unlock it.", over its limits, or VIP only), history not in for a day, a profile no app can sign in to, a paused player
+  sign in to again, MDBList refusing someone's key, history not in for a day, a profile no app can sign in to, a paused player
   using requests, someone who reached today's limit (with Add 10% today), someone who left the hub (with Bring back and Remove), and
   first, the hub at its daily budget (with Add 10% today for the hub). One rule for the page and for the notifications that tell of each new line.
   Trakt or MDBList not answering, or Trakt asking the hub to wait, is never a line however long it lasts: it goes by itself, and

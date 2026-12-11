@@ -359,14 +359,15 @@ await openWork(); await work.locator('.group-head p').getByText('Nobody has a sy
   for (const size of SIZES) await looked(owner, '5c-background-needs-a-look', ...size);
   // Told to wait no longer, Trakt still not answering is no line however long it lasts, as nobody can do anything about it (owner,
   // 11 Dec: learned:D-ST-2): Background work says it, once, on the Trakt group's line, and what waits for Trakt goes by itself. Trakt
-  // refusing their account is a line; so is a key MDBList refuses, whatever Trakt says.
+  // refusing their account is not a line yet either (the owner decides who hears it), nor Trakt not answering on the group's line; a
+  // key MDBList refuses is a line, whatever Trakt says.
   const group = work.locator('.group-head p'), NOT_ANSWERING = 'Trakt isn’t answering just now. The hub tries again by itself.';
   until = -60; await owner.reload(); await needs.getByText(said[2][0], {exact: true}).waitFor(); assert.deepEqual(await lines(), said, 'Trakt not answering is no line');
   await openWork(); await group.getByText(NOT_ANSWERING, {exact: true}).waitFor();
   outbox = 3; await owner.reload(); await openWork(); await group.getByText('3 changes waiting for Trakt. They go by themselves.', {exact: true}).waitFor();
   assert.equal(await work.getByText(/waiting for Trakt|waiting to send/).count(), 1, 'said once'); assert.deepEqual(await lines(), said);
   outbox = 0; why = 'Trakt has locked this account. Trakt’s support can unlock it.'; await owner.reload(); await needs.getByText(said[2][0], {exact: true}).waitFor();
-  assert.deepEqual((await lines())[0], ['Trakt has locked their account. Trakt’s support can unlock it.', `${to}/accounts`]);
+  assert.deepEqual(await lines(), said, 'not yet a line');
   await openWork(); await group.nth(1).waitFor(); assert.ok(!(await group.nth(1).textContent()).includes('answering'), 'a refusal is not Trakt not answering');
   // (MDBList not answering is no line either; its refusing their key is.)
   until = 600; why = 'MDBList isn’t taking requests from your key right now. If this lasts a day, paste a new key.'; await owner.reload(); await needs.getByText(said[2][0], {exact: true}).waitFor(); assert.deepEqual(await lines(), said, 'MDBList not answering is no line');

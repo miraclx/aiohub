@@ -48,6 +48,7 @@ function counted(hub: string) {
 /* Trakt said too many requests (429): what tells who refused is noted, and nothing that tells whose call it was. Trakt's own
    limiter names its limit in x-ratelimit and says how long to wait; a refusal made in front of it (Trakt is behind Cloudflare)
    may say neither. Headers that could name anyone are noted only as there or not. */
+const REFUSING = new Set([403, 420, 423, 426]);
 const where = (path: string) => path.split('?')[0].replace(/^\/shows\/[^/]+/, '/shows/:id').replace(/\/\d+(?=\/|$)/g, '/:n');
 function refused(verb: string, path: string, answer: Response, hub: string) {
   const has = (name: string) => answer.headers.has(name) ? 'yes' : 'no';
@@ -287,6 +288,9 @@ async function attempt(env: Env, hub: string, person: string, path: string, body
   }
   // Only the path and Trakt's answer are noted, never who or what.
   if (answer !== HELD && !taken(answer?.status ?? 0)) console.error('trakt send', path, answer?.status ?? 0, answer?.headers.get('retry-after') ?? '');
+  // Refused for the account or the hub's app (403, 420, 423, 426: src/data.ts, TRAKT_REFUSED): counted as taken, so the call is let go
+  // and nothing of it reaches Trakt. Each noted, by its path with no ids and the status alone, to see how often (learned:D-ST-2).
+  if (answer && answer !== HELD && REFUSING.has(answer.status)) console.error('trakt refused', method, where(path), answer.status);
   return {status: answer?.status ?? 0, after: answer?.status === 429 ? await paused() : 0, reply: answer};
 }
 export const send = async (env: Env, hub: string, person: string, path: string, body: unknown) => (await attempt(env, hub, person, path, body)).status;
