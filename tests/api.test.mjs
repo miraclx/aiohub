@@ -1816,7 +1816,7 @@ test('Web Push as the RFCs say: a message sealed for one device (RFC 8291, its o
   const example = await encrypt(u('V2hlbiBJIGdyb3cgdXAsIEkgd2FudCB0byBiZSBhIHdhdGVybWVsb24'), u('BCVxsr7N_eNgVRqvHtD0zTZsEc6-VV-JvLexhqUzORcxaOzi6-AYWXvTBHm4bjyPjs7Vd8pZGH6SRpkNtoIAiw4'), u('BTBZMqHH6r4Tts7J_aSIgg'), {pair: {privateKey}, raw: asPublic}, u('DGv6ra1nlYgDCS1FRnbzlw'));
   assert.equal(b(example), 'DGv6ra1nlYgDCS1FRnbzlwAAEABBBP4z9KsN6nGRTbVYI_c7VJSPQTBtkgcy27mlmlMoZIIgDll6e3vCYLocInmYWAmS6TlzAC8wEqKK6PBru3jl7A_yl95bQpu6cVPTpK4Mqgkf1CXztLVBSt2Ks3oZwbuwXPXLWyouBWLVWGNWQexSgSxsj_Qulcy4a-fN');
   // Any message, with a key pair made for it alone: the device reads it back with its own keys, and two are never alike.
-  const device = deviceFor('unit'), text = JSON.stringify({title: 'Needs a look', body: 'Ada left the hub.', open: '#/hub/status'});
+  const device = deviceFor('unit'), text = JSON.stringify({title: 'Needs a Look', body: 'Ada left the hub.', open: '#/hub/status'});
   const [one, two] = await Promise.all([1, 2].map(() => encrypt(new TextEncoder().encode(text), device.ecdh.getPublicKey(), device.auth)));
   const read = opened(Buffer.from(one), device); assert.equal(read.text, text); assert.equal(read.rs, 4096); assert.equal(read.keyid.length, 65);
   assert.notEqual(b(one), b(two)); assert.equal(opened(Buffer.from(two), device).text, text);
@@ -1853,7 +1853,7 @@ test('notifications on a device: the site’s key made once and kept sealed; a d
   const settle = async (from, n) => {for (let i = 0; i < 100 && pushed().length < from + n; i++) await new Promise(done => setTimeout(done, 50)); await new Promise(done => setTimeout(done, 300));};
   let from = pushed().length; assert.equal((await owner('PUT', '/api/push', {...phone.json, on: true})).status, 200); await settle(from, 1);
   const hello = pushed().slice(from); assert.deepEqual(hello.map(one => one.path), ['/notify/fcm.googleapis.com/fcm/send/owner-phone']);
-  assert.deepEqual(JSON.parse(opened(hello[0].body, phone).text), {title: 'Notifications are on', body: 'Your hub can reach you on this device.', open: '#/hub/status'});
+  assert.deepEqual(JSON.parse(opened(hello[0].body, phone).text), {title: 'Notifications Are On', body: 'Your hub can reach you on this device.', open: '#/hub/status'});
   assert.deepEqual([hello[0].headers.ttl, hello[0].headers.urgency], ['300', 'high']);
   // Once for each turning on: the same device sent again by the same sign-in is not told again, tap or not.
   from = pushed().length; for (const again of [{...phone.json, on: true}, phone.json]) assert.equal((await owner('PUT', '/api/push', again)).status, 200);
@@ -1866,7 +1866,7 @@ test('notifications on a device: the site’s key made once and kept sealed; a d
   const test_ = pushed().slice(from); assert.equal(test_.length, 1); assert.equal(test_[0].path, '/notify/fcm.googleapis.com/fcm/send/owner-phone');
   assert.deepEqual([test_[0].headers['content-encoding'], test_[0].headers['content-type'], test_[0].headers.ttl, test_[0].headers.urgency], ['aes128gcm', 'application/octet-stream', '300', 'high']);
   const claims = vapidOf(test_[0].headers.authorization, key, 'https://fcm.googleapis.com'); assert.equal(claims.sub, BASE); assert.ok(claims.exp > Date.now() / 1000 && claims.exp <= Date.now() / 1000 + 86400);
-  assert.deepEqual(JSON.parse(opened(test_[0].body, phone).text), {title: 'A test', body: 'This is how your hub’s notifications look.', open: '#/hub/status'});
+  assert.deepEqual(JSON.parse(opened(test_[0].body, phone).text), {title: 'A Test', body: 'This is how your hub’s notifications look.', open: '#/hub/status'});
   // When the last one was sent, for the card's line ("On · 1 device · Sent 12:04"), and that it went through.
   let shown = (await owner('GET', '/api/state')).body.hub.push; assert.ok(Math.abs(shown.last - Date.now() / 1000) < 60, JSON.stringify(shown)); assert.equal(shown.failing, undefined);
   // The manager's lines go to their devices (worker/failover.ts, send): a new line under Needs a look (worker/needs.ts), as it is said,
@@ -1881,7 +1881,7 @@ test('notifications on a device: the site’s key made once and kept sealed; a d
   try {
     sql(`UPDATE people SET left_at = unixepoch() WHERE hub = '${hubId}' AND id = 'ada'; UPDATE rows_cache SET at = at - 1000 WHERE hub = '${hubId}' AND kind = 'needs'`); await step();
     const told = pushed().slice(from).map(one => ({one, said: JSON.parse(opened(one.body, phone).text)})).filter(({said}) => said.body.endsWith('left the hub.'));
-    assert.equal(told.length, 1); assert.deepEqual(told[0].said, {title: 'Needs a look', body: `${ada} left the hub.`, open: '#/hub/status'});
+    assert.equal(told.length, 1); assert.deepEqual(told[0].said, {title: 'Needs a Look', body: `${ada} left the hub.`, open: '#/hub/status'});
     assert.deepEqual([told[0].one.headers.ttl, told[0].one.headers.urgency], ['86400', 'high']); vapidOf(told[0].one.headers.authorization, key, 'https://fcm.googleapis.com');
   } finally {sql(`UPDATE people SET left_at = 0 WHERE hub = '${hubId}' AND id = 'ada'; DELETE FROM rows_cache WHERE hub = '${hubId}' AND kind = 'needs'; DELETE FROM sessions WHERE id = '${twice.id}'`);}
   // A device its push service no longer has (410, as for one that dropped it) is forgotten at the first send; one busy (429) is kept.
@@ -1904,7 +1904,7 @@ test('notifications on a device: the site’s key made once and kept sealed; a d
   // opening their own page; nothing to the manager's.
   const theirs = deviceFor('ada-phone'); from = pushed().length; assert.equal((await guest('PUT', '/api/push', {...theirs.json, on: true})).status, 200); await settle(from, 1);
   const theirHello = pushed().slice(from); assert.deepEqual(theirHello.map(one => one.path), ['/notify/fcm.googleapis.com/fcm/send/ada-phone']);
-  assert.deepEqual(JSON.parse(opened(theirHello[0].body, theirs).text), {title: 'Notifications are on', body: 'Your hub can reach you on this device.', open: '#/me'});
+  assert.deepEqual(JSON.parse(opened(theirHello[0].body, theirs).text), {title: 'Notifications Are On', body: 'Your hub can reach you on this device.', open: '#/me'});
   from = pushed().length; assert.equal((await guest('PUT', '/api/push', {...theirs.json, on: true})).status, 200); await settle(from, 1); assert.equal(pushed().length, from, 'told once');
   assert.deepEqual(sql("SELECT person FROM pushes WHERE person != '#hub'").map(one => one.person), ['ada']);
   assert.deepEqual(await pushOf(guest), {devices: 1, here: true}); assert.deepEqual(await pushOf(owner), {devices: 1, here: true});
@@ -1982,12 +1982,12 @@ test('a member’s own notifications, in words: nearing the daily limit (the sha
   const midnight = Date.UTC(2026, 11, 9) / 1000;
   const at = midnight + 17 * 3600 + 40 * 60, ada = {id: 'ada', count: 0, limit: 1000, needs: []}, said = lines => lines.map(line => [line.kind, line.key, line.title, line.body, line.open]);
   assert.deepEqual(said(linesOf({...ada, count: 799}, at)), []);
-  assert.deepEqual(said(linesOf({...ada, count: 800}, at)), [['near', 'near 2026-12-09', 'Daily limit', 'You’ve used 80% of today’s limit.', '#/me/you']]);
+  assert.deepEqual(said(linesOf({...ada, count: 800}, at)), [['near', 'near 2026-12-09', 'Daily Limit', 'You’ve used 80% of today’s limit.', '#/me/you']]);
   assert.equal(linesOf({...ada, count: 999}, at)[0].body, 'You’ve used 99% of today’s limit.', 'the share used, rounded down: never 100% short of the limit');
-  assert.deepEqual(said(linesOf({...ada, count: 1000}, at)), [['limit', 'limit 2026-12-09', 'Daily limit', 'You’ve reached today’s limit. Plays start again in about 6 hours.', '#/me/you']]);
+  assert.deepEqual(said(linesOf({...ada, count: 1000}, at)), [['limit', 'limit 2026-12-09', 'Daily Limit', 'You’ve reached today’s limit. Plays start again in about 6 hours.', '#/me/you']]);
   assert.equal(linesOf({...ada, count: 1000}, midnight + 23.5 * 3600)[0].body, 'You’ve reached today’s limit. Plays start again in under an hour.');
   assert.deepEqual(said(linesOf({...ada, limit: 0, count: 5000}, at)), [], 'no limit, nothing');
-  assert.deepEqual(said(linesOf({...ada, needs: ['trakt-again', 'silent Strand · Mac', 'limit', 'owed']}, at)), [['trakt', 'trakt-again', 'Trakt', 'Trakt needs you to sign in again.', '#/me/accounts'], ['silent', 'silent Strand · Mac', 'Your apps', 'Looks like you’re watching on Strand, but it isn’t sending your progress. Check it’s up to date.', '#/me/devices']]);
+  assert.deepEqual(said(linesOf({...ada, needs: ['trakt-again', 'silent Strand · Mac', 'limit', 'owed']}, at)), [['trakt', 'trakt-again', 'Trakt', 'Trakt needs you to sign in again.', '#/me/accounts'], ['silent', 'silent Strand · Mac', 'Your Apps', 'Looks like you’re watching on Strand, but it isn’t sending your progress. Check it’s up to date.', '#/me/devices']]);
   for (const away of [{paused: true}, {left: true}]) assert.deepEqual(linesOf({...ada, ...away, count: 1000, needs: ['trakt-again', 'silent Strand · Mac']}, at), [], JSON.stringify(away));
   // Trakt refusing her own account in the last day (worker/trakt.ts, ACCOUNT_REFUSED): locked, or a list or her watchlist full. Hers alone
   // (learned:D-ST-2); not another refusal, and not while Trakt wants her to sign in again, which says more.
@@ -2022,7 +2022,7 @@ test('a member is told on their devices: nearing their limit, then reaching it, 
     assert.equal((await owner('PUT', '/api/push/off', {off: ['near']})).status, 404, 'the manager’s lines have no kinds');
     const opened_ = (from, device, end) => pushed().slice(from).filter(one => one.path.endsWith(end)).map(one => ({said: JSON.parse(opened(one.body, device).text), ttl: one.headers.ttl}));
     const start = pushed().length; let from = start; sql(`INSERT INTO requests_people (day, hub, person, count, extra) VALUES ('${day}', '${hubId}', 'ada', 820, 0) ON CONFLICT DO UPDATE SET count = 820, extra = 0`); await step();
-    assert.deepEqual(opened_(from, phone, '/ada-member-phone'), [{said: {title: 'Daily limit', body: 'You’ve used 82% of today’s limit.', open: '#/me/you'}, ttl: '21600'}]);
+    assert.deepEqual(opened_(from, phone, '/ada-member-phone'), [{said: {title: 'Daily Limit', body: 'You’ve used 82% of today’s limit.', open: '#/me/you'}, ttl: '21600'}]);
     assert.deepEqual(opened_(from, laptopDevice, '/ada-member-laptop'), [], 'turned off on the laptop');
     from = pushed().length; await step(); assert.equal(pushed().length, from, 'once that day');
     sql(`UPDATE requests_people SET count = 1000 WHERE hub = '${hubId}' AND person = 'ada' AND day = '${day}'`); await step();

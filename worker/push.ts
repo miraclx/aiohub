@@ -127,8 +127,8 @@ const devicesOf = (env: Env, hub: string, person: string, only?: string) => env.
 export interface Note {title: string; body: string; open: string; ttl: number; urgency: 'very-low' | 'low' | 'normal' | 'high'; act?: 'leave'}
 /* The two a person asks for, to the device they are on (worker/api.ts, push): the one sent as they turn notifications on, and Send a test.
    Each title short enough for one line on an iPhone (an iPhone adds "from" and the app's name on a line of its own: that is not ours). */
-export const TURNED_ON = {title: 'Notifications are on', body: 'Your hub can reach you on this device.', ttl: 300, urgency: 'high'} as const;
-export const A_TEST = {title: 'A test', body: 'This is how your hub’s notifications look.', ttl: 300, urgency: 'high'} as const;
+export const TURNED_ON = {title: 'Notifications Are On', body: 'Your hub can reach you on this device.', ttl: 300, urgency: 'high'} as const;
+export const A_TEST = {title: 'A Test', body: 'This is how your hub’s notifications look.', ttl: 300, urgency: 'high'} as const;
 /* One device: 'ok', 'gone' (its push service no longer has it: dropped here), the status's class ('4xx', '5xx'), or 'none' (no answer).
    (NOTIFY_VIA: only the local test run sets it, and only there is it read: the call goes to that stand-in, as <NOTIFY_VIA>/<host><path>.) */
 async function sendOne(env: Env, site: {key: CryptoKey; raw: Uint8Array; sub: string}, session: string, device: Device, note: Note): Promise<string> {

@@ -9730,7 +9730,7 @@ test('Home moves by itself only when the apps fail, its own check fails twice a 
     // Said once: the card, and one line to the address, naming servers and counting people.
     assert.deepEqual(hub.failover.moved, {at: Math.floor(at / 1000), from: UP_HOST(), to: TWO_HOST(), people: 3});
     assert.equal(notified.calls.length, 1); const [call] = notified.calls;
-    assert.equal(call.path, '/notify/ntfy.sh/hub-alerts-test'); assert.equal(call.headers.title, 'AIOHub: Switched servers'); assert.equal(call.body, `${TWO_HOST()} is now in use for Home: ${UP_HOST()} stopped answering for 3 people.`);
+    assert.equal(call.path, '/notify/ntfy.sh/hub-alerts-test'); assert.equal(call.headers.title, 'AIOHub: Switched Servers'); assert.equal(call.body, `${TWO_HOST()} is now in use for Home: ${UP_HOST()} stopped answering for 3 people.`);
     assert.deepEqual(hub.failover.notify, {address: 'https://ntfy.sh/hub-alerts-test', host: 'ntfy.sh', at: Math.floor(at / 1000), result: 'ok'});
   } finally {fake.dead.delete('one:aiom');}
   sql(`UPDATE hubs SET data = json_set(data, '$.homesAlso', json('[{"url":"${UP}"}]')); DELETE FROM secrets WHERE kind = 'aiom@${THIRD_HOST}'; UPDATE rows_cache SET items = (SELECT json_group_array(value) FROM json_each(rows_cache.items) WHERE value != '${THIRD}') WHERE kind = 'home-behind'; DELETE FROM rows_cache WHERE kind = 'home-behind' AND items = '[]'`);
@@ -9766,7 +9766,7 @@ test('Home: with no other server passing nothing moves, It needs you is said onc
   try {
     for (let n = 0; n < 3; n++, at += 60_000) {failingAt(at, 3); assert.equal(await trigger(at), false);}
     const line = `No other Home server answered, so everyone is still on ${UP_HOST()}. Add another one to the list.`;
-    assert.equal((await shownHomes()).metaUrl, UP); assert.deepEqual(lines().slice(before), [line], 'once'); assert.equal(notified.calls.at(-1).headers.title, 'AIOHub: Needs a look');
+    assert.equal((await shownHomes()).metaUrl, UP); assert.deepEqual(lines().slice(before), [line], 'once'); assert.equal(notified.calls.at(-1).headers.title, 'AIOHub: Needs a Look');
     assert.deepEqual((await shownHomes()).failover.needs, [line]);
   } finally {fake.dead.delete('one:aiom'); fake.dead.delete('two:aiom');}
   // It answers: that line goes. The one that failed when asked stays greyed, and less cover, until its own check passes (worker/tiers.ts).
@@ -9919,7 +9919,7 @@ test('Streams: nothing moves, but lookups failing on the first with its own chec
   try {
     for (let n = 0; n < 3; n++, at += 60_000) {failingAt(at, 1, 'aiostreams'); assert.equal(await trigger(at), false);}
     const line = `${host(OTHER)} is now in use for streams: ${host(streamsOn)} stopped answering.`;
-    assert.deepEqual(lines().slice(before), [line], 'once'); assert.equal(notified.calls.at(-1).headers.title, 'AIOHub: Switched servers');
+    assert.deepEqual(lines().slice(before), [line], 'once'); assert.equal(notified.calls.at(-1).headers.title, 'AIOHub: Switched Servers');
     const hub = await shownHomes(); assert.equal(hub.hostUrl || UP, streamsOn, 'nothing moved'); assert.deepEqual(hub.failover.streams, {from: host(OTHER), since: Math.floor(AT(2) / 1000), was: host(streamsOn)});
   } finally {fake.dead.delete(`${side}:aios`);}
   // It answers again: the card no longer says so.
@@ -9943,7 +9943,7 @@ test('Streams: nothing moves, but lookups failing on the first with its own chec
     asked = fake.asked.length; assert.equal(await trigger(hour + 1_800_000), false); assert.ok(!fake.asked.slice(asked).some(call => call.startsWith(`${other}:aios`)), 'not again within the hour');
     assert.equal(await trigger(hour + 3_600_000), false);
     const line = `${host(OTHER)} isn’t working: Streams have no backup left.`;
-    assert.deepEqual(lines().slice(before + 2), [line], 'once'); assert.equal(notified.calls.at(-1).headers.title, 'AIOHub: Needs a look'); assert.deepEqual((await shownHomes()).failover.needs, [line]);
+    assert.deepEqual(lines().slice(before + 2), [line], 'once'); assert.equal(notified.calls.at(-1).headers.title, 'AIOHub: Needs a Look'); assert.deepEqual((await shownHomes()).failover.needs, [line]);
     assert.deepEqual((await shownHomes()).streamsAlso[0].failing, {since: Math.floor(hour / 1000), why: 'no answer'});
     assert.equal(await trigger(hour + 7_200_000), false); assert.deepEqual(lines().slice(before + 2), [line], 'not said again');
   } finally {fake.dead.delete(`${other}:aios`);}
@@ -10045,7 +10045,7 @@ test('notifications: one address, https only, proved by a code sent there before
   assert.equal((await owner('DELETE', '/api/host/notify')).status, 200); sql("DELETE FROM attempts WHERE key LIKE 'notify%'");
   notified.calls = []; let sent = await code_(ADDRESS); assert.equal(sent.status, 200); assert.match(sent.body.proof, /^\d+\.\S+$/);
   assert.equal(notified.calls.length, 1); const [codeCall] = notified.calls, code = codeSent();
-  assert.deepEqual([codeCall.path, codeCall.headers.title, codeCall.body], ['/notify/ntfy.sh/hub-code-test', 'AIOHub: Your code', `Your hub’s code is ${code}. Type it on the hub’s page to turn notifications on.`]);
+  assert.deepEqual([codeCall.path, codeCall.headers.title, codeCall.body], ['/notify/ntfy.sh/hub-code-test', 'AIOHub: Your Code', `Your hub’s code is ${code}. Type it on the hub’s page to turn notifications on.`]);
   assert.deepEqual(sql("SELECT value FROM secrets WHERE kind = 'key:notify'"), [], 'nothing kept before the code comes back'); assert.equal((await shownHomes()).failover?.notify, undefined);
   const wrong = code === '000000' ? '111111' : '000000';
   for (const [body, said] of [[{address: ADDRESS}, /Send a code there first/], [{address: ADDRESS, code: wrong, proof: sent.body.proof}, /isn’t right/], [{address: 'https://ntfy.sh/another-topic', code, proof: sent.body.proof}, /isn’t right/],
@@ -10067,7 +10067,7 @@ test('notifications: one address, https only, proved by a code sent there before
   const put = address => {sql("DELETE FROM attempts WHERE key LIKE 'notify%'"); return notifyAt(address);}, test_ = async () => (await owner('POST', '/api/host/notify/test', {})).body, line = 'A test from your hub. Its notifications come here.';
   for (const [address, said] of [['http://ntfy.sh/x', /https/], ['https://localhost/x', /public website name/], ['not an address', /not a web address/]]) {const got = await put(address); assert.equal(got.status, 400, address); assert.match(got.body.message, said);}
   for (const [address, path, type, body, title] of [
-    ['https://ntfy.sh/hub-alerts-test', '/notify/ntfy.sh/hub-alerts-test', 'text/plain; charset=utf-8', line, 'AIOHub: A test'],
+    ['https://ntfy.sh/hub-alerts-test', '/notify/ntfy.sh/hub-alerts-test', 'text/plain; charset=utf-8', line, 'AIOHub: A Test'],
     ['https://discord.com/api/webhooks/123/abc', '/notify/discord.com/api/webhooks/123/abc', 'application/json', JSON.stringify({content: line})],
     ['https://hooks.slack.com/services/T0/B0/xyz', '/notify/hooks.slack.com/services/T0/B0/xyz', 'application/json', JSON.stringify({text: line})],
     ['https://alerts.example.org/hook', '/notify/alerts.example.org/hook', 'text/plain; charset=utf-8', line],
@@ -10109,7 +10109,7 @@ test('Needs a look told: each new line sent once to the notification address, na
     assert.ok(Object.keys(JSON.parse(sql("SELECT items FROM rows_cache WHERE kind = 'needs'")[0].items).told).includes(`${two.id} limit`));
     past(9); at += 60_000; await look(at); assert.deepEqual(limits(), [], 'not before its quarter hour');
     at += 900_000; await look(at); assert.deepEqual(limits(), [`${one.name}: Reached today’s limit.`]); assert.ok(!notified.calls.some(call => call.body.startsWith(`${two.name}: `)), 'what was there at first is never told');
-    const [call] = notified.calls.filter(one_ => one_.body.endsWith('limit.')); assert.deepEqual([call.path, call.headers.title], ['/notify/ntfy.sh/needs-test', 'AIOHub: Needs a look']);
+    const [call] = notified.calls.filter(one_ => one_.body.endsWith('limit.')); assert.deepEqual([call.path, call.headers.title], ['/notify/ntfy.sh/needs-test', 'AIOHub: Needs a Look']);
     // (Nothing any line says is what anyone watched: no title held here is in any.)
     const titles = sql('SELECT DISTINCT title FROM plays WHERE length(title) > 3').map(row => row.title);
     for (const line of notified.calls.map(one_ => one_.body)) for (const title of titles) assert.ok(!line.includes(title), line);
@@ -10146,7 +10146,7 @@ test('Needs a look told: the hub at its daily budget is one line of its own, nam
     // At it: told once, the line alone.
     sql(`UPDATE requests SET count = 100 WHERE day = '${day}' AND hub = '${id}'`);
     at += 900_000; await look(at); assert.equal(lines().length, 1); assert.match(lines()[0], LINE);
-    const [call] = notified.calls.filter(one => LINE.test(one.body)); assert.deepEqual([call.path, call.headers.title], ['/notify/ntfy.sh/needs-hub-test', 'AIOHub: Needs a look']);
+    const [call] = notified.calls.filter(one => LINE.test(one.body)); assert.deepEqual([call.path, call.headers.title], ['/notify/ntfy.sh/needs-hub-test', 'AIOHub: Needs a Look']);
     assert.ok(Object.keys(JSON.parse(sql("SELECT items FROM rows_cache WHERE kind = 'needs'")[0].items).told).includes('#hub budget'));
     notified.calls = []; at += 900_000; await look(at); assert.deepEqual(lines(), [], 'not again while it stays');
     // A tenth more for today: the line goes, and nothing is sent.

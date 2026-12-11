@@ -293,9 +293,9 @@ before this keeps working. ntfy (ntfy.sh, or a host starting
 `ntfy.`) gets the line as plain text with its kind as a Title; a Discord webhook (discord.com/api/webhooks/...) `{content}`; a Slack webhook
 (hooks.slack.com/...) `{text}`; anything else the plain line. Two kinds only, each one line, and the same line is not sent again within six
 hours, so a server failing on and off cannot send a burst (a move each way is two lines at most in six hours):
-- **Switched servers:** "other.example is now in use for Home: midnight.example stopped answering for 3 people." (with nobody using it,
+- **Switched Servers:** "other.example is now in use for Home: midnight.example stopped answering for 3 people." (with nobody using it,
   "...stopped answering.") / "backup.example is now in use for streams: streams.example stopped answering."
-- **Needs a look:** the Needs a look lines above.
+- **Needs a Look:** the Needs a look lines above.
 
 A line carries no clock time: the hub does not know the manager's time zone, and a notification shows when it came. Nor does it wait for
 the history ("History brought over for everyone"), which takes minutes after the switch; the card says it. Names servers and counts

@@ -2308,13 +2308,13 @@ const opened = async (page, side, n) => {await serverRows(page, side).nth(n).get
   if (shots) await notify.screenshot({path: `${shots}/real-16g-notify-setup.png`});
   const codeOf = () => /\b(\d{6})\b/.exec(notifications.at(-1)?.body ?? '')?.[1];
   notifications.length = 0; await steps.nth(2).getByRole('button', {name: 'Send me a code'}).click(); await toast(owner).filter({hasText: 'A code went to ntfy.sh. Type it here.'}).waitFor();
-  assert.equal(notifications.length, 1); assert.equal(notifications[0].url, `/notify/${topic.replace('https://', '')}`); assert.equal(notifications[0].title, 'AIOHub: Your code'); const code = codeOf(); assert.ok(code, notifications[0].body);
+  assert.equal(notifications.length, 1); assert.equal(notifications[0].url, `/notify/${topic.replace('https://', '')}`); assert.equal(notifications[0].title, 'AIOHub: Your Code'); const code = codeOf(); assert.ok(code, notifications[0].body);
   assert.equal((await shownHub()).failover?.notify, undefined, 'nothing kept before the code is typed');
   await notify.getByLabel('Code').fill(code === '000000' ? '111111' : '000000'); await notify.getByRole('button', {name: 'Turn on', exact: true}).click(); await toast(owner).filter({hasText: 'That code isn’t right. Check it, or send a new one.'}).waitFor();
   await notify.getByLabel('Code').fill(code); await notify.getByRole('button', {name: 'Turn on', exact: true}).click(); await toast(owner).filter({hasText: 'Notifications go to ntfy.sh too'}).waitFor();
   await notify.getByText(/^Also sent to ntfy\.sh · Nothing sent yet$/).waitFor(); assert.equal(await steps.count(), 0, 'the steps fold away');
   notifications.length = 0; await notify.getByRole('button', {name: 'Send a test'}).click(); await toast(owner).filter({hasText: 'Sent. It should be there now.'}).waitFor();
-  assert.deepEqual(notifications, [{url: `/notify/${topic.replace('https://', '')}`, title: 'AIOHub: A test', body: 'A test from your hub. Its notifications come here.'}]); await notify.getByText(/^Also sent to ntfy\.sh · Sent /).waitFor();
+  assert.deepEqual(notifications, [{url: `/notify/${topic.replace('https://', '')}`, title: 'AIOHub: A Test', body: 'A test from your hub. Its notifications come here.'}]); await notify.getByText(/^Also sent to ntfy\.sh · Sent /).waitFor();
   // Quiet when fine (learned:D-ST-1): on, and the last line went through, it is one line with Change, after a reload (the card stays open
   // while it is being used).
   const notifyActions = () => notify.locator('.row-actions button').allTextContents();
