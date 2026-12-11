@@ -26,11 +26,18 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](conf
   follows their group's, and a group's the hub's, until something on it is changed; it then says so, with the way back: "Go
   back to Family's Home" for a person, "Use the hub's Home again" for a group, and for the hub's own "Back to the starting
   Home", the one a new hub starts with, after saying what it replaces.
+- **Every row in its place, on or off.** The Home list holds all of a Home's rows in order: a drag handle, a picture, the name and
+  a switch on each line. A row switched off stays where it is, greyed, and can still be dragged, so the order can be planned before
+  it is on; nothing is hidden. Its folders, their order and names, and Shuffle are kept as they were. Add row lists only rows the
+  Home doesn't have yet (one there already, on or off, is dimmed and says so). A row someone added (a list, a ready-made or shared
+  row, an extra picked row) can also be removed from its sheet, under the line "Just want it hidden? Use its switch instead.": it
+  leaves the list, and Add row offers it again as new. Nothing is asked; the toast has Undo, which puts it back where it was, as it
+  was. Built-in rows have only their switch. Someone who may arrange but not add rows switches rows on and off the same way.
 - **What differs from the Home above.** A person's Home of their own, or a group's, shows how it differs from the one it would
   follow in the list itself. A filled dot beside a row added or switched on there, an outlined one beside a row moved, renamed or with
-  its folders arranged there; its words on hover or a tap ("Moved here", "Renamed from Trending Movies"). A row only the Home above
-  shows, and one added there after this Home went its own way, stand dimmed at their places ("Only on the hub's Home", "New on the
-  Family group's Home"), each with Add here. "Reset to the hub's Home" sits beside "Drag to reorder", only when there is something to
+  its folders arranged there; its words on hover or a tap ("Moved here", "Renamed from Trending Movies"). A row the Home above
+  shows and this one has switched off is greyed in its place like any row switched off, its dot saying "Switched off here". One
+  added there after this Home went its own way stands dimmed at its place ("New on the Family group's Home"), with Add here. "Reset to the hub's Home" sits beside "Drag to reorder", only when there is something to
   reset (asked first). Worked out on the site from the two Homes; nothing more is kept. A Home that follows the one above says none of it.
 - **Opens at once.** The hub answers an app from the last good copy of that person's Home and asks for a fresh one behind it.
   After they watch, tick, save, drop or change a setting, the app waits for the new answer, so nothing looks undone. A picked row
@@ -74,8 +81,8 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](conf
   good enough that day is left off Home in the apps. A quiet day still has one row: this week's Top 10 or what is new to stream.
   Each says why it is there ("On your watchlist · you've seen Dune and Dune: Part Two · out 15 Dec").
 - **Five places.** A new Home has two picked rows right after Watchlist, then one each after Trending Shows, Genres and Top Rated
-  Shows. Add row adds another ("A picked row"); Remove switches one off. On the site each has a pill where other rows have their
-  switch, with the number Kinds of pick uses: "Picked · Row 2" on a row named by its pick ("Remembering Michael Caine"), so it is told
+  Shows. Add row adds another at the top ("A picked row"); each has a switch like any row, and one added that way can be removed.
+  On the site each has a pill before its switch, with the number Kinds of pick uses: "Picked · Row 2" on a row named by its pick ("Remembering Michael Caine"), so it is told
   from the rest; "Row 2" on one titled "Today's pick" (on a hub's or group's Home, or a person's with nothing today, which reads
   "Nothing good enough today").
 - **Remembering someone** and **Someone in the news** are kinds about an actor, from public data only. Someone in the news is off

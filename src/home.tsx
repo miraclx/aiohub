@@ -306,9 +306,8 @@ export function HomeEditor({rows, level, onChange, tag, pill, lists = [], needs 
   // How this Home differs from the one above, where it has its own changes; nothing where it follows it.
   const diff = above && differences(rows, above.rows, level, above.name);
   /* Where a Home has its own changes, they are said in the list itself (learned:D-HM-1): dots on its rows (RowCard), and ghost rows at
-     their places for rows only the Home above shows and rows added there since this one went its own way, each with Add here. A row
-     new above takes its place after the nearest row before it there (addFrom). Reset is a quiet link in the header, only when there
-     is something to reset. */
+     their places for rows added above since this one went its own way, each with Add here. A row new above takes its place after the
+     nearest row before it there (addFrom). Reset is a quiet link in the header, only when there is something to reset. */
   const only = new Set(diff?.only.map(row => row.id)), fresh = new Set(diff?.fresh.map(row => row.id));
   /* Every row of this Home, on or off, in its place, and a ghost for each row new above. A row on above and switched off here is
      greyed in its place like any switched-off row, its dot saying so: its switch puts it back on. */
