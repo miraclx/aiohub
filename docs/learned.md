@@ -1315,3 +1315,28 @@ limits, NT notifications, ST the manager's Status page, WT watching together, AU
   (worker/trakt.ts, hold), so one long wait counts at once.
 - Code: `src/pages.tsx` (Status, Today, Background, Notifications, RefreshAddress), `src/styles.css`, `tests/browser.mjs`
 - Home: [features.md](features.md), Servers and safety (Status and General; Quiet when fine, open when not).
+
+### D-ST-2 Needs a look, and what it tells, holds only what someone can do
+- Decided: 11 Dec, by the owner (and 9 Dec: a wait Trakt asks for is not a thing that needs him, learned:D-ST-1).
+- Reason: a person's sync failing for an hour was a Needs a look line, and so a notification ("Their Trakt sync isn’t going through."),
+  whatever the cause. On 10 and 11 Dec prod showed it for one person whose sync failed only because Trakt didn't answer (87 minutes).
+  Trakt not answering, a fault on its side, a timeout, or Trakt asking the hub to wait (429): nobody can do anything about it, and it
+  goes by itself. The same held for MDBList: its key line came for any answer but a good one, a fault or no answer included.
+- Rule: a person's sync is a line, and told, only for what someone has to do: Trakt wants them to sign in again; MDBList refuses their
+  key (401 or 403); Trakt refuses their account itself (420 over its limits, 423 locked, 426 VIP only, as the hub's look at their
+  account, /sync/last_activities, is answered). Each at once. Anything else, a 403 from Trakt included (Trakt's API gives it for the
+  hub's own app or key, the same for everyone, not for one account), is not a line however long it lasts. Their own page says each as
+  before: a refusal with a grey dot, in Trakt's or MDBList's terms; not answering as a wait. Background work says what waits for Trakt,
+  once, on its Trakt group's line: "3 changes waiting for Trakt. They go by themselves." ("3 changes go to Trakt by themselves then."
+  while Trakt has asked the hub to wait), or, with nothing waiting but someone's look Trakt did not answer, "Trakt isn’t answering just
+  now. The hub tries again by itself." (The Trakt sync row no longer adds "· 3 waiting to send", which said the same.) The cause is
+  the sync's reason as kept (`why`): the words for each refusal are in one place (src/data.ts, TRAKT_REFUSED, MDBLIST_REFUSED), so the
+  rule and the page read the same; no migration. A reason someone has to act on is said over the daily look's own older failing.
+- Not changed, for the owner: "Bringing in their history has stopped for now. It tries again by itself." (after a day, whatever the
+  cause, Trakt not answering included) and "Their history from before their setup was made again hasn’t reached it yet. The hub keeps
+  trying by itself." both say they put themselves right. Plays a refused Trakt account turns away (420, 423, 426, 403) count as taken
+  and leave the outbox (worker/trakt.ts, taken), so they are dropped; the refusal itself is said on the account's next look.
+- Confidence: Trakt's statuses read from its API documentation, none yet seen in prod's logs; MDBList's as worker/mdblist.ts, checkKey,
+  reads them.
+- Code: `src/data.ts` (needsOf, TRAKT_REFUSED, MDBLIST_REFUSED, actsOn), `worker/sync.ts` (match), `worker/carry.ts` (mdblistFailed), `worker/mdblist.ts`, `worker/drift.ts`, `worker/api.ts` (syncsOf), `src/pages.tsx` (Background, Trakt), `tests/aiom.test.mjs`, `tests/browser.mjs`
+- Home: [features.md](features.md), For the manager (Needs a look, Background work).
