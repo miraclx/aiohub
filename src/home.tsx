@@ -53,10 +53,10 @@ function pickOf(reason: string, kind: string, times?: Times, kept?: boolean) {
   const next = nextOf(times);
   return `${kind === 'popular' ? 'Popular titles · ' : reason ? `${reason.charAt(0).toUpperCase()}${reason.slice(1)} · ` : ''}${kept ? 'kept' : next === undefined ? 'picks again each day' : next ? `picks again ${atOf(next)}` : 'picks again soon'}`;
 }
-/* The same in the row's sheet, in a sentence. */
-function againOf(times?: Times) {
+/* The same in the row's sheet, in a sentence, and what a finished watch does (worker/foryou.ts, again: 3 a day). */
+function againOf(mine: boolean, times?: Times) {
   const next = nextOf(times), when = next === undefined ? 'Each day' : next ? atOf(next) : 'Soon';
-  return `${when.charAt(0).toUpperCase()}${when.slice(1)} it picks again, and it could be any kind, or nothing if nothing is good enough.`;
+  return `${when.charAt(0).toUpperCase()}${when.slice(1)} it picks again, and it could be any kind, or nothing if nothing is good enough. After ${mine ? 'you finish' : 'they finish'} something, ${mine ? 'your' : 'their'} daily rows are worked out again, up to three times a day.`;
 }
 const kindTitle = (kind: string) => FOR_YOU_KINDS.find(item => item.id === kind)?.title ?? 'Popular';
 /* When a title was watched, in the viewer's own days: "today", "on Tuesday", "on 3 Nov". */
@@ -407,7 +407,7 @@ export function HomeEditor({rows, level, onChange, tag, pill, lists = [], needs 
       <div className="sheet-lead story">
         <p>This row takes one of the day’s best picks for {mine ? 'you' : 'them'}, from what {mine ? 'you' : 'they'} watch and what’s going on in film. Today it’s “{place.title}”{now && reasonOf(now, mine) ? `: ${reasonOf(now, mine)}` : ''}.</p>
         {reason && <p className="muted">{reason}</p>}
-        <p className="muted">{now?.keep ? `Kept: it stays “${place.title}” until you let it change.` : againOf(times)}</p>
+        <p className="muted">{now?.keep ? `Kept: it stays “${place.title}” until you let it change.` : againOf(mine, times)}</p>
         {/* Kept, the place holds this pick at the daily pick until let go; a kind switched off or a content limit still lets it go. */}
         {onPlace && <button type="button" className="ghost" onClick={() => closing(place.id, {keep: !now?.keep}, now?.keep ? 'It changes again from the next daily pick.' : 'Kept. It stays until you let it change.')}>{now?.keep ? 'Let it change again' : `Keep “${place.title}”`}</button>}
       </div>

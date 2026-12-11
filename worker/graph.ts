@@ -28,8 +28,8 @@ const STAMPS: Partial<Record<Change, Statements>> = {
 };
 /* Each node's mark, for the edges that say `mark`: a statement, or a follow when it reads first. */
 const MARKS: Partial<Record<NodeId, Partial<Record<Change, {write?: Statements; follow?: Follow}>>>> = {
-  // A finish: one place picked again (foryou.ts, finished: `fresh.due`, `most` a day, a title once); every place at a change of what
-  // they depend on (noteChanges: only those whose sig changed).
+  // A finish: every place not kept filled again by the daily rule (foryou.ts, finished and again: `fresh.due`, `most` a day, a title
+  // once); every place at a change of what they depend on (noteChanges: only those whose sig changed).
   picks: {finished: {follow: (env, at) => at.person && at.title ? finished(env, at.hub, at.person, at.title) : null}, rows: {follow: (env, at) => noteChanges(env, at.hub)}},
   // Up Next and New for you looked up again on the next run (ahead.ts, watchedMore), unless Trakt hears of it.
   ahead: {finished: {follow: (env, at) => at.person && !at.traktHears ? watchedMore(env, at.hub, at.person) : null}},

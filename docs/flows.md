@@ -325,7 +325,8 @@ pace yesterday's three days ran at.
    anyone still to be picked for.
 5. **The app asks.** A pick is a search or chart the setup runs, or a row the hub serves by its id. No pick (nothing good enough
    today), or one the [limit](#12-content-limits) bars: no catalog is sent for the place, so no app lists it.
-6. **After a finish**, the lowest place not kept is picked again.
+6. **After a finish**, the places not kept are filled again by the same rule, over the day's pool and the finish's own candidates
+   (worked out as of the day's pick; without a day's pool, the whole pool is worked out again). Kept places stay.
 
 **Rules:** 3 re-picks in 24 hours, each of the last 30 titles once. 2 people tried a run. 20 titles can be left out for good. A flag
 is tried 12 times; one that fails rests the hub 10 min, then 30 min, 1 h, 3 h, 6 h, whatever flags it meanwhile. What is going on is tried again in an hour if TMDB or Wikidata fails; a Services and Genres round, for the folders something was missing for, three times a day at most, on what the round shares as it was read (what did not answer is asked again).

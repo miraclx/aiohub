@@ -263,7 +263,8 @@ places := kept picks stay where they are, and count
           in Home order, each place the best left: no rule on which kind sits next to which (learned:D-PK-2)
           a place left over holds nothing: no catalog is sent for it, so no app lists it; the site says "Nothing good enough today"
           nothing over the bar at all (and nothing kept): the best Top 10 or New to stream takes the first place, one row on a quiet day
-          a finished watch picks the lowest place not kept again (3 a day at most), the others counting as placed
+          a finished watch fills the places not kept again by this same rule (3 a day at most), over the day's pool (its picks, then
+             its options) and the finish's own candidates (Because you watched, a series, a director, an actor, as of the day's pick)
 options := everything not placed, best first, 3 of a kind at most, kept for the Edit sheet (Use this instead, good enough or not)
 log     := each day's placed picks and every candidate with its parts and why, by hub, person and day, kept 60 days (forget.ts);
            a pick again the same day writes over the day
