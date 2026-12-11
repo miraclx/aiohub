@@ -271,7 +271,7 @@ const EVERY = 60_000, PAUSED_EVERY = 600_000, APART = 1800;
 const resting = new Map<string, {n: number; at: number}>(), PACE = 900;
 /* What a noted report did (for watching together: shared, below): the sitting it went to (`started`), whether that sitting is new, and the
    title or show it finished ('' if none). Nothing when it was not noted. */
-interface Outcome {started: number; fresh: boolean; ended: string}
+interface Outcome {started: number; fresh: boolean; ended: string; joined?: boolean}
 async function note(env: Env, hub: string, seat: Seat, kind: 'start' | 'progress' | 'stop' | 'mark', text: string, where: {place: string; net: string}, origin: string, when = Date.now(), asked?: Called | null, counted = false): Promise<Outcome | undefined> {
   let report: {ItemId?: string; PositionTicks?: number; IsPaused?: boolean; MediaSourceId?: unknown; AudioStreamIndex?: unknown; SubtitleStreamIndex?: unknown};
   try {report = JSON.parse(text);} catch {return;}
@@ -296,10 +296,12 @@ async function note(env: Env, hub: string, seat: Seat, kind: 'start' | 'progress
   // version it plays (heardTracks).
   const tracking = kind !== 'mark' && !counted && when < TRACKS_UNTIL;
   const [found, sat, gave] = await env.DB.batch([env.DB.prepare('SELECT art, duration, position, playing, paused, since, updated, parts, pauses, idle, over FROM plays WHERE hub = ? AND person = ? AND item = ?').bind(hub, seat.person, item),
-    env.DB.prepare('SELECT started, position, playing, paused, since, updated, parts, pauses, idle, reached FROM sittings WHERE hub = ? AND person = ? AND item = ? AND device = ? AND undone = 0 ORDER BY started DESC LIMIT 1').bind(hub, seat.person, item, seat.on),
+    // (A report counted for them by a watch session carries on their latest sitting with the title on any device: their own of it,
+    // stopped a moment before, goes on as one, not two: shared, ownNow.)
+    env.DB.prepare(`SELECT started, position, playing, paused, since, updated, parts, pauses, idle, reached, device FROM sittings WHERE hub = ?1 AND person = ?2 AND item = ?3 AND (?5 OR device = ?4) AND undone = 0 ORDER BY started DESC LIMIT 1`).bind(hub, seat.person, item, seat.on, counted ? 1 : 0),
     ...(tracking ? [env.DB.prepare("SELECT json_extract(items, '$.a') AS a, json_extract(items, '$.oa') AS oa FROM rows_cache WHERE hub = ? AND person = ? AND kind = 'size:' || ?").bind(hub, seat.person, idOf(item))] : [])]);
   const tracks = tracking ? [heardTracks(env, hub, seat, kind as 'start' | 'progress' | 'stop', report, (gave?.results[0] ?? null) as {a: string | null; oa: string | null} | null, when)] : [];
-  const known = (found.results[0] ?? null) as Noted | null, latest = (sat.results[0] ?? null) as (Noted & {started: number; reached: number}) | null;
+  const known = (found.results[0] ?? null) as Noted | null, latest = (sat.results[0] ?? null) as (Noted & {started: number; reached: number; device: string}) | null;
   // A tick leaves a title at its end: the listed one, or the furthest point reached for a file that runs longer than listed.
   const position = kind === 'mark' ? (known?.over || known?.duration) ?? 0 : Math.max(0, Math.round(Number(report.PositionTicks ?? 0) / 1e7)), playing = kind === 'stop' || kind === 'mark' ? 0 : 1;
   // A file that runs longer than its listing (util.ts, pastListed): a report past the listed length by more than the margin says
@@ -379,7 +381,7 @@ async function note(env: Env, hub: string, seat: Seat, kind: 'start' | 'progress
   // Their first play here: Recently Watched now has something in it, so their Home gets it without waiting for the site to be opened.
   // Not for someone with Trakt connected to the hub: theirs was there already.
   if (firstHere && !seat.trakt) {const found = await env.DB.prepare('SELECT id, data FROM hubs WHERE id = ?').bind(hub).first<{id: string; data: string}>(); if (found) await syncInTurn(env, found, origin, undefined, true).then(got => homeChanged(env, found.id, got, false)).catch(() => null);}
-  const outcome = {started: goes ? goes.started : stamp, fresh: !goes && kind !== 'stop', ended};
+  const outcome = {started: goes ? goes.started : stamp, fresh: !goes && kind !== 'stop', ended, joined: !!goes && goes.device !== seat.on};
   // Watching together: this play counted for the others in their session too, when it is the one that counts (shared). Not for a play
   // that is itself counted for someone (`counted`).
   if (!counted) await shared(env, hub, seat, kind, item, text, where, origin, when, paused, outcome);
@@ -595,9 +597,9 @@ async function idsOf(env: Env, hub: string, seat: Seat, item: string): Promise<s
    free, in together.ts); each report of it that is noted (above: on start, on stop, once a minute between) is noted again as each other
    person in it, as if their own app had sent it (`counted`): their sittings and their title here, their Trakt as theirs goes (scrobble, with their sync on), and the
    same report sent on to their own server, so their resume point and watched marks move (a finish is ticked there, dated when it
-   ended). The device it was on is the one it played on. Anything else anyone plays meanwhile is theirs alone, and while it goes it is
-   what they watch: the session's play is not counted for them meanwhile (ownNow). Someone whose own play
-   of that same title is going at the same time is counted from their own, once. Someone whose content limit does not let the title
+   ended). The device it was on is the one it played on. Anything anyone else plays meanwhile is theirs alone, and while it goes it is
+   what they watch: the session's play is not counted for them meanwhile (ownNow), whatever the title (of the same title, they
+   are counted from their own, once). Someone whose content limit does not let the title
    through is not counted for it, and the starter is told once a session a title (overLimit). Each sitting counted is linked to its
    session and the play it came from (together_plays), so Activity can say who it was with. */
 const SESSION_PATHS = {start: '/Sessions/Playing', progress: '/Sessions/Playing/Progress', stop: '/Sessions/Playing/Stopped'} as const;
@@ -631,14 +633,13 @@ async function fits(env: Env, hub: string, person: string, item: string, session
 /* A sitting of their own (not one counted for them) of this title over this stretch of time. */
 const ownOf = (env: Env, hub: string, person: string, item: string, from: number, to: number) => env.DB.prepare(`SELECT 1 FROM sittings s WHERE s.hub = ?1 AND s.person = ?2 AND s.item = ?3 AND s.undone = 0 AND s.updated > ?4 AND s.started < ?5
   AND NOT EXISTS (SELECT 1 FROM together_plays t WHERE t.hub = s.hub AND t.person = s.person AND t.item = s.item AND t.started = s.started AND t.lead != t.person) LIMIT 1`).bind(hub, person, item, from, to).first();
-/* Whether someone in a session is on a play of their own as the session's play is reported (one read, over the hub's recent sittings):
-   of this same title over the last 15 minutes (as ownOf: theirs counts, once), or of another title still going, heard in LEAD_QUIET and
-   not stopped (owner, 11 Dec: a stream the hub could not stop, as one an app plays without asking; they are watching something else,
-   and the session's play is not put in their history beside it). Once theirs stops or goes quiet, the session's play counts for them
-   again from its next report. A sitting counted for them by a session is not their own. */
-const ownNow = (env: Env, hub: string, person: string, item: string, at: number) => env.DB.prepare(`SELECT 1 FROM sittings s WHERE s.hub = ?1 AND s.updated > ?4 - 900 AND s.person = ?2 AND s.undone = 0 AND s.started < ?4 + 1
-  AND (s.item = ?3 OR (s.playing = 1 AND s.updated > ?4 - ${LEAD_QUIET}))
-  AND NOT EXISTS (SELECT 1 FROM together_plays t WHERE t.hub = s.hub AND t.person = s.person AND t.item = s.item AND t.started = s.started AND t.lead != t.person) LIMIT 1`).bind(hub, person, item, at).first();
+/* Whether someone in a session is on a play of their own as the session's play is reported (owner, 11 Dec, one rule whatever the
+   title): a sitting of theirs going, heard in LEAD_QUIET and not stopped, never one a session counted for them. Then they are watching
+   that, and the session's play is not counted for them meanwhile; theirs counts for them, as always. Once theirs stops or goes quiet, the
+   session's play counts for them again from its next report: of the same title, it carries on their own sitting of it (note, `latest`),
+   one sitting, not two, joined to the session from then (`joined`). One read, over the hub's recent sittings. */
+const ownNow = (env: Env, hub: string, person: string, at: number) => env.DB.prepare(`SELECT 1 FROM sittings s WHERE s.hub = ?1 AND s.updated > ?3 - ${LEAD_QUIET} AND s.person = ?2 AND s.undone = 0 AND s.playing = 1 AND s.started < ?3 + 1
+  AND NOT EXISTS (SELECT 1 FROM together_plays t WHERE t.hub = s.hub AND t.person = s.person AND t.item = s.item AND t.started = s.started AND t.lead != t.person) LIMIT 1`).bind(hub, person, at).first();
 const linked = (env: Env, hub: string, person: string, item: string, started: number, session: string, lead: string, leadStarted: number) =>
   env.DB.prepare('INSERT OR IGNORE INTO together_plays (hub, person, item, started, together, lead, lead_started) VALUES (?, ?, ?, ?, ?, ?, ?)').bind(hub, person, item, started, session, lead, leadStarted);
 /* Their own server told as their app would tell it: the report, and a finish ticked as watched with when it ended. */
@@ -680,11 +681,11 @@ async function shared(env: Env, hub: string, seat: Seat, kind: 'start' | 'progre
   let any = own.fresh;
   for (const person of others) {
     if (!await fits(env, hub, person, item, session.id)) {over.push(person); continue;}
-    if (await ownNow(env, hub, person, item, at)) continue;
+    if (await ownNow(env, hub, person, at)) continue;
     const theirs = await seatFor(env, hub, person, seat.on, seat.app);
     if (!theirs) continue;
     const got = await note(env, hub, theirs, kind, text, where, origin, when, undefined, true);
-    if (got?.fresh) {any = true; await linked(env, hub, person, item, got.started, session.id, seat.person, own.started).run();}
+    if (got?.fresh || got?.joined) {any = true; await linked(env, hub, person, item, got.started, session.id, seat.person, own.started).run();}
     await onTheirServer(theirs, kind, text, item, at, got?.ended ?? '');
   }
   if (any) await linked(env, hub, seat.person, item, own.started, session.id, seat.person, own.started).run();

@@ -203,10 +203,9 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](conf
   45 minutes with nothing moving too). Pressing play on it also tells them on their devices, at most every ten minutes: "You're
   watching together with Ben", "Another screen is playing for your watch session. Leave it to play something else.", which opens their
   page; on Android and computers it has a Leave button that leaves from there (an iPhone
-  shows no buttons; a tap opens the page). Opening a title's page tells nothing. Someone playing the
-  same title on their own screen at the same time is counted once, from their own; someone whose app plays another title anyway
-  (one the hub couldn't stop) has only that one in their history while it plays, and the watch session's title again once theirs
-  stops. Someone who joins late gets it from the start.
+  shows no buttons; a tap opens the page). Opening a title's page tells nothing. Someone playing
+  something on their own screen (the same title, or another their app played anyway) has only their own in their history while it
+  plays; once theirs stops, the watch session's play counts for them again, carrying on their own of the same title as one. Someone who joins late gets it from the start.
   A title someone's content limit doesn't let through isn't counted for them, and the starter is told once per title ("Ben is left out:
   Late Show is over their content limit."). It ends when the
   starter ends it, after 45 minutes with nothing playing in it, or after 8 hours; Leave ends it for one. Someone leaving is told to the
