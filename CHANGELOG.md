@@ -33,6 +33,12 @@ Newest first. Dates are the commit dates on `main`.
   episode of another season then reads that season's list alone. The order is the same but in one way: a version is judged to carry
   another episode's title against the titles of its own season only (in the versions study's 125 episode lists this changed one
   version: a special's right file, which carried the title of season 1's first episode, is no longer moved down). learned:L-CO-04.
+- Trakt, a finished watch held up by faults (owner, 11 Dec): when sending a finished watch met a fault on Trakt's side, it may have
+  got through anyway. If it is still waiting two minutes after it ended, the hub now first looks at that person's Trakt history,
+  five minutes after the try that met the fault, so Trakt has had time to show it. If the watch is there, nothing more is sent. If
+  it isn't, it is added to their history dated when it ended, not when Trakt finally takes it (hours late after an outage). If
+  Trakt doesn't answer the look, the hub tries again later. A watch held up only because Trakt asked the hub to wait goes as before,
+  straight to history dated when it ended. learned:L-TR-03.
 - Watch together, answering an invite from the notification (owner, 11 Dec): on Android and computers, "Ada wants to watch together.
   Join?" now has Join and Not now buttons. Join joins from there and says "You joined Ada’s watch session"; Not now declines and
   closes quietly. Each answers that invite alone, never another one waiting beside it or a later one. When it can't be done (signed out
