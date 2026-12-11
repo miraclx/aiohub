@@ -2179,9 +2179,9 @@ test('while Trakt keeps refusing, calls wait in order: a stop ends a waiting pau
   assert.deepEqual(sent[1].body, ticked); assert.deepEqual(sent[1].body.shows[0].seasons, [{number: 1, episodes: [{number: 2, watched_at: ticked.shows[0].seasons[0].episodes[0].watched_at}]}]);
   assert.deepEqual(waiting(), []); await cron(); await pause(500); assert.equal(trakt.calls.length, 2);
 });
-test('a finished watch kept after a fault that may have reached Trakt, and long over: her history is read first; there, nothing is sent; not there, it goes to history at the time it ended; not read, it waits; only 429s, or within two minutes, as before', async () => {
-  // Each a stop at 80% or more kept an hour ago (worker/trakt.ts, late); `doubt` 1: a try met a fault on Trakt's side, so it may
-  // have got through, and Trakt dates a stop when it takes it.
+test('a finished watch kept after a fault that may have reached Trakt, and long over: her history is read first, five minutes after that try; there, nothing is sent; not there, it goes to history at the time it ended; not read, it waits; only 429s, or within two minutes, as before', async () => {
+  // Each a stop at 80% or more kept an hour ago (worker/trakt.ts, late). `doubt`: when the latest try that met a fault on Trakt's
+  // side was (1: long ago), so it may have got through, and Trakt dates a stop when it takes it.
   const hour = Math.floor(Date.now() / 1000) - 3600, at = time => new Date(time * 1000).toISOString();
   const film = tmdb => ({movie: {ids: {tmdb, imdb: `tt${tmdb}00`}}}), episode = number => ({show: {ids: {tmdb: 88410, imdb: 'tt8841000'}}, episode: {season: 1, number}});
   const keep = (item, target, doubt, made = hour) => sql(`INSERT INTO trakt_outbox (hub, person, item, kind, path, body, made, tries, next, doubt) SELECT id, 'ada', 'late:${item}', 'stop', '/scrobble/stop', '${JSON.stringify({...target, progress: 92})}', ${made}, 3, 0, ${doubt} FROM hubs`);
@@ -2212,9 +2212,28 @@ test('a finished watch kept after a fault that may have reached Trakt, and long 
   keep('d', film(88404), 0);
   assert.deepEqual(await run(), [{path: '/sync/history', body: {movies: [{ids: film(88404).movie.ids, watched_at: at(hour)}]}}]); assert.deepEqual(looks(), []); assert.deepEqual(waiting(), []);
   // After a fault but within two minutes of its end: again as the stop it is (Trakt does not count one twice), with no read.
-  keep('e', film(88405), 1, Math.floor(Date.now() / 1000) - 30);
-  assert.deepEqual(await run(), [{path: '/scrobble/stop', body: {...film(88405), progress: 92}}]); assert.deepEqual(looks(), []); assert.deepEqual(waiting(), []);
-  trakt.added.splice(before); trakt.calls = []; trakt.reads = [];
+  const near = row => Math.abs(row.doubt - Date.now() / 1000) < 30, row = item => sql(`SELECT tries, doubt, next FROM trakt_outbox WHERE item = 'late:${item}'`)[0];
+  keep('e', film(88405), 1, Math.floor(Date.now() / 1000) - 30); trakt.stop = 503;
+  assert.deepEqual(await run(), [{path: '/scrobble/stop', body: {...film(88405), progress: 92}}]); assert.deepEqual(looks(), []); trakt.stop = 201;
+  // That stop met a fault (503): kept, noted as tried now. Long over by its next try, and its last try a minute ago: not read
+  // yet, so the read cannot miss what that try did; left untried until five minutes after it. At six minutes: read, not there,
+  // to history dated when it ended.
+  assert.deepEqual(waiting(), [{kind: 'stop', path: '/scrobble/stop'}]); assert.ok(near(row('e')), JSON.stringify(row('e')));
+  sql(`UPDATE trakt_outbox SET made = ${hour}, doubt = unixepoch() - 60, next = 0 WHERE item = 'late:e'`); const tries = row('e').tries;
+  assert.deepEqual(await run(), [], 'a minute after: nothing sent'); assert.deepEqual(looks(), [], 'nor read');
+  assert.deepEqual(waiting(), [{kind: 'stop', path: '/scrobble/stop'}]); assert.equal(row('e').tries, tries, 'untried'); assert.equal(row('e').next - row('e').doubt, 300);
+  sql("UPDATE trakt_outbox SET doubt = unixepoch() - 360, next = 0 WHERE item = 'late:e'");
+  assert.deepEqual(await run(), [{path: '/sync/history', body: {movies: [{ids: film(88405).movie.ids, watched_at: at(hour)}]}}]); assert.equal(looks().length, 1); assert.deepEqual(waiting(), []);
+  // The cron's stop for a player gone quiet an hour ago meets a fault as it is first sent: kept, noted as tried now, and not read
+  // in the next run. Five minutes on, read: it got through, dated when Trakt took it, so nothing more is sent.
+  sql(`INSERT INTO plays (hub, person, item, title, position, duration, updated, ids, scrobbled) SELECT id, 'ada', 'late-f', 'Late F', 5400, 6000, ${hour}, '${JSON.stringify(film(88406))}', 'playing' FROM hubs`); trakt.stop = 503;
+  assert.deepEqual(await run(), [{path: '/scrobble/stop', body: {...film(88406), progress: 90}}]); trakt.stop = 201;
+  const quiet = sql("SELECT made, doubt FROM trakt_outbox WHERE item = 'late-f'")[0]; assert.equal(quiet.made, hour); assert.ok(near(quiet), JSON.stringify(quiet));
+  sql("UPDATE trakt_outbox SET next = 0 WHERE item = 'late-f'"); assert.deepEqual(await run(), []); assert.deepEqual(looks(), [], 'not read so soon');
+  trakt.added.push({id: ++trakt.playId, watched_at: at(quiet.doubt), action: 'scrobble', type: 'movie', movie: film(88406).movie});
+  sql("UPDATE trakt_outbox SET doubt = doubt - 300, next = 0 WHERE item = 'late-f'");
+  assert.deepEqual(await run(), [], 'on Trakt: nothing sent'); assert.equal(looks().length, 1); assert.deepEqual(waiting(), []);
+  sql("DELETE FROM plays WHERE item = 'late-f'"); trakt.added.splice(before); trakt.calls = []; trakt.reads = [];
 });
 test('a start that had to wait is sent as the title is by then: still playing, with how far in it has got; paused since, as a pause; stopped since, not at all; a short wait is sat out without the cron', async () => {
   const film = {movie: {ids: {tmdb: 550, imdb: 'tt0137523'}}}, held = () => sql("SELECT at FROM runs WHERE job = 'trakt-pause' AND at > unixepoch()");

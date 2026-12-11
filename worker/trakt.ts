@@ -429,9 +429,11 @@ export const NEAR = 20;
 const wait = (tries: number, after: number) => Math.max(SOON[tries] ?? LATER, after);
 /* A finished watch that had to wait over two minutes is added to history at the time it ended: a late stop would be stamped when
    it got through (Trakt dates a scrobble when it takes it), hours late after an outage. Sent so when every refusal was a 429 (it
-   never reached Trakt). After a fault that may have got through (`doubt`), Trakt's history is read first (`look`, true: landed):
-   a play of it there, done and nothing sent; none, sent so too; not read, kept and tried again like any call Trakt did not take.
+   never reached Trakt). After a fault that may have got through (`doubt`: when the latest such try was), Trakt's history is read
+   first (`look`, true: landed), once LOOK_AFTER has passed since that try (flush): a play of it there, done and nothing sent;
+   none, sent so too; not read, kept and tried again like any call Trakt did not take.
    Within two minutes of its end it goes again as the stop it is, which Trakt does not count twice (learned:L-TR-03). */
+const LOOK_AFTER = 300;
 function late(call: {kind: string; path: string; body: Record<string, unknown>; made: number; doubt: number}): [string, unknown, boolean] {
   if (call.kind !== 'stop' || Number(call.body.progress) < 80 || now() - call.made < 120) return [call.path, call.body, false];
   return ['/sync/history', history(targetOf(call.body), new Date(call.made * 1000).toISOString()), !!call.doubt];
@@ -482,7 +484,7 @@ async function deliverNow(env: Env, hub: string, person: string, item: string, c
   const got = await once(env, hub, person, call.kind, call.path, call.body);
   if (got.status === null) return 'off';
   if (taken(got.status)) return 'sent';
-  await keep(1, now() + wait(0, got.after), got.status === 429 ? 0 : 1).run();
+  await keep(1, now() + wait(0, got.after), got.status === 429 ? 0 : now()).run();
   return 'kept';
 }
 /* Several calls of one kind kept at once, to go out over the runs that follow: a whole show marked unwatched is one removal for
@@ -639,13 +641,14 @@ export async function flush(env: Env, only?: {hub: string; person: string}, most
   let undos = 0, calls = 0;
   const before = patience.calls, spent = () => calls + patience.calls - before;
   // What became of a call (one row's, or several sent as one): done, or kept to try again, with the rest of that person's line.
-  const settle = async (group: Waiting[], got: {status: number | null; after: number}, body?: unknown) => {
+  // (`wrote`: false when Trakt was only read, so nothing was sent that may have got through: `doubt` stays as it was.)
+  const settle = async (group: Waiting[], got: {status: number | null; after: number}, body?: unknown, wrote = true) => {
     // Taken now, later than the app was answered: what the hub reads from Trakt for their Home (rows.ts) moves with it (kept.ts).
     if (got.status === null || taken(got.status)) {await env.DB.batch([env.DB.prepare('DELETE FROM trakt_outbox WHERE id IN (SELECT value FROM json_each(?))').bind(ids(group)), ...(got.status === null ? [] : marks(env, 'played', {hub: group[0].hub, person: group[0].person}))]); return;}
     stuck.add(`${group[0].hub}/${group[0].person}`);
     // (`body` again: an 'untick' that found its play keeps the play's id.)
     await env.DB.batch(group.map(row => env.DB.prepare('UPDATE trakt_outbox SET tries = tries + 1, next = ?, doubt = max(doubt, ?), body = ? WHERE id = ?')
-      .bind(now() + wait(row.tries, got.after), got.status === 429 ? 0 : 1, row.kind === 'untick' ? JSON.stringify(body) : row.body, row.id)));
+      .bind(now() + wait(row.tries, got.after), got.status === 429 || !wrote ? 0 : now(), row.kind === 'untick' ? JSON.stringify(body) : row.body, row.id)));
   };
   // Put back as it was, untried: due again, in its place.
   const release = (group: Waiting[]) => group.length ? env.DB.batch(group.map(row => env.DB.prepare('UPDATE trakt_outbox SET next = ? WHERE id = ?').bind(row.next, row.id))) : null;
@@ -715,9 +718,13 @@ export async function flush(env: Env, only?: {hub: string; person: string}, most
       if (going && typeof sent.progress === 'number' && (row.kind === 'start' || play!.scrobbled === 'paused')) {const progress = progressOf(play!.position, play!.duration), stays = play!.scrobbled === 'paused'; to = stays ? '/scrobble/pause' : '/scrobble/start'; sent = {...sent, progress: stays && play!.over ? Math.min(PAUSED_MOST, progress) : progress};}
     }
     // (A finished watch kept after a fault and long over: Trakt's history is read first, and it is sent only if not there: late.)
-    const [path, body, look] = late({...row, path: to, body: sent}), seen = look ? await landed(env, row.hub, row.person, targetOf(sent), row.made) : false;
+    // Not read until LOOK_AFTER has passed since the last try that may have got through (`doubt`), so what that try did shows in
+    // their history: left untried till then, in its place in their line.
+    const [path, body, look] = late({...row, path: to, body: sent});
+    if (look && now() - row.doubt < LOOK_AFTER) {stuck.add(who); await env.DB.prepare('UPDATE trakt_outbox SET next = ? WHERE id = ?').bind(row.doubt + LOOK_AFTER, row.id).run(); continue;}
+    const seen = look ? await landed(env, row.hub, row.person, targetOf(sent), row.made) : false;
     const got = seen === null ? await held(env, row.hub, row.person) : seen ? {status: 200, after: 0} : await once(env, row.hub, row.person, row.kind, path, body as Record<string, unknown>, patience); calls++;
-    await settle([row], got, body);
+    await settle([row], got, body, seen !== null);
   }
   const left = only ? env.DB.prepare('SELECT 1 FROM trakt_outbox WHERE hub = ? AND person = ? LIMIT 1').bind(only.hub, only.person) : env.DB.prepare('SELECT 1 FROM trakt_outbox LIMIT 1');
   return !!await left.first();
