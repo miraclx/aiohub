@@ -653,11 +653,12 @@ async function onTheirServer(seat: Seat, kind: 'start' | 'progress' | 'stop' | '
   await fetch(`${seat.base}/Users/${seat.upId}/PlayedItems/${encodeURIComponent(item)}?DatePlayed=${encodeURIComponent(new Date(at * 1000).toISOString())}`, {method: 'POST', headers: head}).then(done, () => null);
 }
 /* A paused play that counts for a watch session keeps it (together.ts, free: LEAD_QUIET is shorter than PAUSED_EVERY): a paused report
-   not noted says it is still there, once a minute at most per screen (per running copy), when this screen has it, for this title. */
+   not noted says it is still there, once a minute at most per screen and title (per running copy), when this screen has it, for this
+   title. (A report dated before the last one, as a test's can be, is heard.) */
 const alive = new Map<string, number>();
 async function stillThere(env: Env, hub: string, seat: Seat, item: string, when: number) {
-  const key = `${hub}/${seat.person}/${seat.on}`;
-  if (when - (alive.get(key) ?? 0) < EVERY) return;
+  const key = `${hub}/${seat.person}/${seat.on}/${item}`, last = alive.get(key) ?? 0;
+  if (when >= last && when - last < EVERY) return;
   if (alive.size > 5000) alive.clear(); alive.set(key, when);
   const session = await sessionOf(env, hub, seat.person, now(), true);
   if (!session || !leads(session, seat.person, seat.on) || !sameId(item, session.lead_item)) return;
