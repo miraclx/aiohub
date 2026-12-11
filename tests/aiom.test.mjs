@@ -8869,6 +8869,12 @@ test('watching together, a member on a play of her own: while her own play goes,
     assert.deepEqual(sittingsOf('ada', TG.both).map(row => [row.device, row.position]), [['Test · Phone', 5820]], 'one sitting, hers');
     assert.ok(Math.abs(one.started - (Math.floor(Date.now() / 1000) - 1490)) < 30, 'begun when she began');
     assert.deepEqual(linksOf(TG.both).map(row => [row.person, row.lead]), [['ada', 'ben'], ['ben', 'ben']]);
+    // She played it herself, so she was there: no Not me on it (the shared one before, counted for her alone, has it), and asking anyway
+    // is refused, her history as it was.
+    const mine = (await ada.ask('GET', '/api/activity')).body.sittings, lineOf = item => mine.filter(row => row.item === item).map(row => [row.person, row.with, row.counted]);
+    assert.deepEqual(lineOf(TG.both), [['ada', ['ben', 'ada'], undefined]]); assert.deepEqual(lineOf(TG.led), [['ada', ['ben', 'ada'], 1]]);
+    const refused = await ada.ask('POST', '/api/together/notme', {item: TG.both, started: one.started});
+    assert.equal(refused.status, 409); assert.equal(refused.body.message, 'You played this yourself, so it stays in your history.'); assert.equal(sittingsOf('ada', TG.both).length, 1);
   } finally {
     sql(`UPDATE together SET ended = unixepoch() WHERE hub = '${hubId}' AND ended = 0; DELETE FROM sessions WHERE id IN ('${ada.id}', '${ben.id}')`); tgDone();
   }

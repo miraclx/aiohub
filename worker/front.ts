@@ -740,13 +740,16 @@ export async function copied(env: Env, hub: string, session: Session, person: st
 /* "Not me", from someone's own Activity: a play counted for them in a session goes from their history here, and, where their Trakt was
    told it was watched, from their Trakt (the one play, found by when it was told: an 'untick', as unmarked does for a tick taken back).
    Their asking is what allows the removal (learned:D-MD-A). Their own server is left as it is: the hub never un-marks anything there.
-   Only a play counted for them, never one they played themselves. False when there is no such play. */
-export async function notMe(env: Env, hub: string, person: string, item: string, started: number): Promise<boolean> {
+   Only a play counted for them, never one they played themselves: one that carries on their own play of the title (shared: it stays on
+   their own device, not the one the session's play was on) is theirs, and stays ('theirs'). False when there is no such play. */
+export async function notMe(env: Env, hub: string, person: string, item: string, started: number): Promise<boolean | 'theirs'> {
   const row = await env.DB.prepare(`SELECT s.updated, p.title, p.detail, p.art, p.ids, p.scrobbled, p.scrobbled_at, (SELECT count(*) FROM sittings o WHERE o.hub = s.hub AND o.person = s.person AND o.item = s.item AND o.started != s.started) AS others,
-    (SELECT count(*) FROM sittings o WHERE o.hub = s.hub AND o.person = s.person AND o.item = s.item AND o.started > s.started) AS later
+    (SELECT count(*) FROM sittings o WHERE o.hub = s.hub AND o.person = s.person AND o.item = s.item AND o.started > s.started) AS later,
+    s.device != coalesce((SELECT l.device FROM sittings l WHERE l.hub = t.hub AND l.person = t.lead AND l.item = t.item AND l.started = t.lead_started), s.device) AS theirs
     FROM together_plays t JOIN sittings s ON s.hub = t.hub AND s.person = t.person AND s.item = t.item AND s.started = t.started JOIN plays p ON p.hub = s.hub AND p.person = s.person AND p.item = s.item
-    WHERE t.hub = ?1 AND t.person = ?2 AND t.item = ?3 AND t.started = ?4 AND t.lead != t.person`).bind(hub, person, item, started).first<{updated: number; title: string; detail: string; art: string; ids: string | null; scrobbled: string | null; scrobbled_at: number | null; others: number; later: number}>();
+    WHERE t.hub = ?1 AND t.person = ?2 AND t.item = ?3 AND t.started = ?4 AND t.lead != t.person`).bind(hub, person, item, started).first<{updated: number; title: string; detail: string; art: string; ids: string | null; scrobbled: string | null; scrobbled_at: number | null; others: number; later: number; theirs: number}>();
   if (!row) return false;
+  if (row.theirs) return 'theirs';
   // Trakt was told of this play: the title's last word to Trakt was a watch, told since it began, with no sitting of it after this one.
   const told = row.scrobbled === 'watched' && row.scrobbled_at && row.scrobbled_at >= started - 60 && !row.later ? row.scrobbled_at : 0;
   await env.DB.batch([env.DB.prepare('DELETE FROM sittings WHERE hub = ? AND person = ? AND item = ? AND started = ?').bind(hub, person, item, started),
