@@ -26,9 +26,13 @@ video and artwork go straight from the device to where they are kept
   next refresh.
 - **Someone presses play.** The app reports progress to the hub. That is what fills Activity, Recently Watched and,
   with sync on, their Trakt or MDBList.
+- **Someone finishes something.** Their daily rows are worked out again at once, from the day's options and what they just
+  finished (up to three times a day), and their apps get the new rows within seconds.
 - **Every five minutes** (every minute with `RUN_EVERY_MINUTE` on) a scheduled run does the slow work, a person at a time: the day's picks, the
-  Recommended rows, Trakt and MDBList sync, and anything that has to be tried again. Hub, Status, Background work
-  shows each job, when it last ran and when it runs next.
+  Recommended rows, Trakt and MDBList sync, and anything that has to be tried again. The day's picks are made once a day;
+  through the day, as their timely parts move on (a release comes nearer, a fresh watch fades), the same rows are laid out again
+  in a new order, at most once an hour, with nothing looked up. Hub, Status, Background work shows each job, when it last ran and
+  when it runs next.
 
 ## What is stored
 

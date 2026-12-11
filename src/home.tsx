@@ -123,8 +123,8 @@ function nowsOf(rows: Row[], level: Level, home = '', order?: string[]): Record<
 }
 /* A place on a person's own Home with nothing in it: its first pick is on its way (a place just added is picked within a few runs: what
    is picked for depends on the places), or nothing was good enough today, so it is on none of their apps until something is. */
-const SOON = 'Picked soon', NOTHING = 'Nothing good enough today, so it’s on none of the apps. It fills when something is';
-// On the row itself the first words are enough: its Picked pill says what the row is, and its sheet says the rest (NOTHING).
+const SOON = 'Ready soon', NOTHING = 'Nothing good enough today, so it’s on none of the apps. It fills when something is';
+// On the row itself the first words are enough: its Daily pill says what the row is, and its sheet says the rest (NOTHING).
 const NOTHING_ROW = 'Nothing good enough today';
 const BARRED = 'Nothing that’s going on is known to fit this content limit', UNLESS = 'Unless something of their own is better';
 /* What a place on a hub's or a group's Home holds, in a line: what is going on, or a kind that goes by where each person watches, or
@@ -181,14 +181,15 @@ function RowCard({row, index, tag, pill, locked, later, held, person, limit = 'a
       <span className="row-art" aria-hidden="true">{going ? !!going.posters.length && <Posters seed={goingArt(going.key)} person={person}/> : !later && !none && <RowArt row={row} limit={limit} lists={lists} person={person}/>}</span>
     </button>
     <div className="row-text">{mark ? <div className="row-name"><h3>{name}</h3><button type="button" className={`diff ${mark.added ? 'added' : 'changed'}`} title={mark.says} aria-label={mark.says} aria-expanded={word} onClick={() => setWord(!word)}/>{word && <small className="diff-word">{mark.says}</small>}</div> : <h3>{name}</h3>}<p>{said && <em className="whence">{said}</em>}<span>{held ? heldLine(held) : later ? laterOf(row) : none || line}</span></p></div>
-    {place && <em className="mark picked">{row.pick ? <><span>Picked</span><span className="sep"> · </span></> : null}<span>Row {place}</span></em>}
+    {place && <em className="mark picked">{row.pick ? <><span>Daily</span><span className="sep"> · </span></> : null}<span>Row {place}</span></em>}
     {!locked && <Switch checked={row.on} onChange={onToggle} label={`Show ${name} on Home`}/>}
     <span className="row-more" aria-hidden="true">›</span>
   </li>;
 }
 /* A pick place's name on the site. On a person's Home it is named by today's pick ("Before Dune: Part Three"), and its pill says
-   "Picked · Row 1". Where it has no pick to name it (a hub's or a group's Home, a person's place with nothing today) it is "Today's
-   pick" and its pill "Row 1": never "Picked" twice on one line. The pill's number is the one Kinds of pick uses. */
+   "Daily · Row 1" (the house word for these rows, learned:D-UI-1). Where it has no pick to name it (a hub's or a group's Home, a
+   person's place with nothing today) it is "Today's pick" and its pill "Row 1": never the day said twice on one line. The pill's
+   number is the one Kinds of pick uses. */
 /* The pick places every Home starts with (data.ts, withForYou): built in, so only switched; one added from Add row can be removed. */
 const STARTING_PLACES = new Set(['right-now', 'for-you-1', 'for-you-2', 'for-you-3', 'for-you-4']);
 // In Add row, a row this Home has, switched off in its list.
@@ -259,7 +260,7 @@ export function HomeEditor({rows, level, onChange, tag, pill, lists = [], needs 
   // Home with one more pick place, new, at the top (one switched off stays in its place in the list, to switch on there).
   const withOne = (): Row[] => [{...nextPlace(rows), origin: level}, ...rows];
   // On a person's own Home, what a place with nothing in it says: being picked (a change of theirs waits on it, or the hub has yet to
-  // see it, just added: when it is ready by), nothing good enough today (it was there at their last pick), or picked soon. undefined
+  // see it, just added: when it is ready by), nothing good enough today (it was there at their last pick), or ready soon. undefined
   // for any other row.
   const picking = level === 'own' ? times?.picking : undefined, beingPicked = (row: Row) => !!picking && (!!picking.due || !picking.places.includes(row.id));
   const waitingOf = (row: Row, short = false) => level !== 'own' || !times || row.pick || !isPlace(row.id) ? undefined : beingPicked(row) ? pickingWords(picking!)

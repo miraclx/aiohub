@@ -405,7 +405,7 @@ export async function needsNow(env: Env, hub: {id: string; data: string}, time: 
     ...(owedOf.has(row.id) ? {historyOwed: owedOf.get(row.id)} : {}), history: link ? {again: link.again} : null, level: levelOf.get(row.id) ?? null,
     matching: link ? {on: !!sync?.matching, failing: sync?.failing ?? null, why: sync?.why ?? null, ...(told ? {until: told} : {})} : null};});
   const total = hubToday(counts.results as CountRow[], hub.id), reached = budget > 0 && total.count >= budget + total.extra;
-  // The hub's own lines (src/data.ts, hubNeedsOf): old setups still there past 30 days, by server; no backup in 30 days. And a busy day,
+  // The hub's own lines (src/data.ts, hubNeedsOf): old setups still there past 30 days, by server; no backup in BACKUP_EVERY (7 days). And a busy day,
   // once that day (busyOf: past 60% of the site's allowance), told but not on the page (People's bar says it).
   const fact = facts.results[0] as {created: number; backupAt: number | null; left: number; names: string | null} | undefined, name = namer(fact?.names);
   const late = fact?.left ? [...new Set((await leftShown(env, hub.id)).filter(one => one.late).map(one => one.host))].map(host => ({host, name: name(`https://${host}`)})) : [];
