@@ -452,8 +452,9 @@ limits, NT notifications, ST the manager's Status page, WT watching together, AU
   functions, before and after), 3.7 MB plain from 21 ms and a 44 MB peak to 7 ms and 7 MB, 13 MB with versions from 99 ms and 145 MB
   to 23 ms and 25 MB, the answer byte for byte the same. And what the app is told when the hub itself fails a request no longer
   blames the server behind it ("The server behind this hub did not answer", which all 16 of these said): "Something went wrong here.
-  Try again in a moment."
-- Code: `worker/front.ts` (rightFirst, lookUp, fetched), `worker/util.ts` (borrowed, vaultKey), `worker/kept.ts` (ownViews,
+  Try again in a moment." The hub's error lines on a request say which kind of request it was, in a word of the hub's own (versions,
+  items, api:people…), never anything of its path, since these said only "front".
+- Code: `worker/front.ts` (rightFirst, lookUp, fetched), `worker/util.ts` (borrowed, vaultKey, routeOf, loggedOn), `worker/kept.ts` (ownViews,
   sharedViews, together, movedNow), `worker/search.ts` (wordsKept, warm, keyOf, searchFor), `worker/trakt.ts` (read, deliver),
   `worker/servers.ts` (mark), `worker/rows.ts` (openedBy), `worker/index.ts`
 
@@ -549,6 +550,30 @@ limits, NT notifications, ST the manager's Status page, WT watching together, AU
 - Code: `worker/foryou.ts` (gathered), `worker/rows.ts` (HERE, hereOf), `worker/seen.ts` (seenAsk, once, refreshSeen),
   `migrations/0085_plays_person_recent.sql`, `worker/native.ts` (WHO_PLAYED), `migrations/0087_fetches_titled.sql`, `worker/api.ts`
   (activity, `last`), `worker/servers.ts` (countStreams)
+
+### L-CO-04 An episode's facts come from its season's list, not the whole show's
+- Tags: cost, cloudflare, versions, aiometadata
+- Seen: to order an episode's versions (versions.ts), the hub asked the person's server for the show's whole episode list
+  (`GET /Shows/{id}/Episodes`) and parsed it in the request; kept an hour in each running copy for each person, so the first episode a
+  person opened of a show in each copy each hour carried it. AIOMetadata 4.2.3 lists every episode whole (its overview, art, user
+  data and two placeholder versions; it does not read `Fields=`), about 3 KB an episode: a show of 1,200 episodes or more (as in
+  L-CF-03) is a list of 4 MB or more. That route takes `Season=` (a number) and `SeasonId=`, and ignores `SeasonNumber=`; its
+  `/Shows/{id}/Seasons` names the seasons, with no dates.
+  Measured offline on the Worker's own functions, with 1,500 episodes shaped as AIOMetadata builds them (4.7 MB), what the look-up
+  does in a request (parse, keep the few fields it needs, work out the episode's facts): 11 ms (median on a laptop) and about 7 MB
+  held before; with the Seasons list and three seasons of 60 episodes (the episode's own, the first and the last), 0.58 MB read, 1.1 ms
+  and under 1 MB; an episode of another season after it, 0.19 MB and 0.7 ms. With seasons of 200 episodes, 1.25 MB and 2.2 ms.
+  Other titles from other seasons decided one version in the versions study's 125 episode lists: a special (an unaired pilot) whose
+  right file carries the title of season 1's first episode, which that title had moved down. A season's own years would have been
+  wrong: 109 versions in 49 of those lists name the show's first year, which in a later season would read as another show's.
+- Evidence: AIOMetadata 4.2.3's source (`addon/lib/jellyfin/index.ts`, its Episodes and Seasons routes; `items.ts`, buildEpisode),
+  read 11 Dec; the offline measure (above); `tests/versions-study.json.gz` read with episodeFacts' rules; the aiom test of a long show.
+- Confidence: read from source; measured offline (the local runtime counts no CPU per request).
+- Led to: an episode's facts come from its season's list (`Season=`), and its other titles are that season's; the show's years are
+  still the whole show's, from the first and the last season (1 and up) whose episodes say when they aired, as the whole list gave
+  them while seasons aired in their order. Each list is kept by hub, person, show and season. The whole list is asked for only for an
+  episode whose id names no season, that its season's list does not hold, or whose show's seasons or years these do not give.
+- Code: `worker/front.ts` (factsFor, packedKind), `worker/versions.ts` (episodeFacts, airedYears)
 
 ### D-CO-1 The hub's daily budget is a cap
 - Decided: 7 Dec, by the owner.
@@ -816,8 +841,42 @@ limits, NT notifications, ST the manager's Status page, WT watching together, AU
   OpenSubtitles", "French · Forced"). DisplayTitle always, Title where it had none. A name with its language stays as it is. Since
   SubSource (D-SS-1) a subtitle source's track is OpenSubtitles' unless the hub marked it SubSource's; SubSource's are named in
   AIOMetadata's way with the source where it says "(external)": "English (SubSource)", "English - <release> (SubSource)". Its Title is "SubSource", "SubSource 2" or "SubSource · <release>": Strand shows "<language> - <Title>" with the language taken off the Title's front, and sorts by Title (seen 8 Dec: a Title of "English 2 (SubSource)" read "English - 2 (SubSource)" and sorted above the file's own tracks). The add-on server puts a cue of its own at the start of each file (its name, version and a supporter's note, seen 8 Dec); the hub takes it out (D-SS-1, Cue).
+- Amended 11 Dec: Strand showed a title's tracks as "English subrip" and "Italian subrip Forced" (the owner's screenshot, 9 Dec,
+  Cyberpunk). That is AIOMetadata 4.2.3's label for a file's own track word for word (jellyfin/streams.ts: its language as AIOStreams
+  read it, the format, and Forced, joined by spaces); its label for a subtitle source's track is "English (external)" or "English -
+  <release>", never with the format. Strand 1.0.4 (Mac) holds no "subrip" and no "Forced" of its own beside its player's "[Forced]"
+  and its "Forced Only" setting (its program's text, read 11 Dec), so the words were the server's: Strand shows a file's own track's
+  DisplayTitle as it is (and for a subtitle source's builds "<language> - <Title> (<format>)", above). The hub had left the label
+  because it held the language's name. Now a file's own track whose label says its language, its format and Forced and nothing more is
+  named as one with no language: "English", "Italian · Forced" (DisplayTitle, and Title where it had none); a label that says more (a
+  release's) stays. So the tracks in the screenshot were most likely the file's own, not OpenSubtitles'. Confidence: inferred (the
+  label matched, the app's text read); not yet seen in Strand after the change.
+- Amended 11 Dec (owner): a track from OpenSubtitles with no release's name came as AIOMetadata gives it, Title its language ("English",
+  "English 2" for a repeat) and label "English (external)", so by Strand's rule ("<language> - <Title> (<format>)", the language taken
+  off the Title's front, above) it showed without its source. It is now titled "OpenSubtitles" ("OpenSubtitles 2"), as SubSource's
+  are, so Strand should show "English - OpenSubtitles (srt)", and labelled "English · OpenSubtitles" with AIOMetadata's flags ("English
+  · OpenSubtitles 2 · Forced · SDH") for the apps that read the label. One with a release's name, and a file's own, stay as above.
+  Confidence: the rule from the 8 Dec sighting; not yet seen in Strand.
 - Code: `worker/front.ts` (trackNamed, trackSource, subsourceNamed, namedTracks)
-- Re-check: in Strand on a title with such a track; and on the first play with a SubSource key, that its tracks read so.
+- Re-check: in Strand on a title with such a track (Cyberpunk's "English subrip" now "English"); and on the first play with a SubSource
+  key, that its tracks read so.
+
+### L-PL-07 Odin 1.2026.308 signs its socket in by a header alone
+- Tags: players, sockets, odin, aiom
+- Seen: every `/socket` upgrade from Odin 1.2026.308 that got an answer was refused 401 (8 on the live hub, 32 on the test hub, 6 Dec);
+  its sockets carried the sign-in only in a header (X-Emby-Authorization or Authorization, `Token="..."`), and the hub passed a socket
+  on with nothing but `upgrade: websocket`, so their server saw no sign-in. Odin 1.2026.329 and .343 put the sign-in in the socket's
+  address (`api_key`), which the hub already swapped, and theirs opened. On a 401 the hub drops the remembered sign-in and may sign in
+  at their server again (`reach`), so each refused socket may have cost one: the live 401s took about 24 s (median) against 0.3 s on
+  the test hub. Not verified. AIOMetadata 4.2.3 takes a socket's sign-in from Authorization or X-Emby-Authorization, X-Emby-Token,
+  X-MediaBrowser-Token, or `api_key`/`ApiKey` in the address (jellyfin/socket.ts), as any request's.
+- Evidence: request logs, 5 to 9 Dec (private evidence under this id); AIOMetadata's source, 4.2.3 (read 11 Dec, the copy kept privately).
+- Confidence: measured (the 401s, which Odin builds, where the sign-in was); the cause read from the hub's code; the cost inferred.
+- Led to: a socket's sign-in headers are carried as any request's are, the hub's token swapped for the person's own at their server
+  (front.ts, send), and nothing else of the app's (no cookie, origin or language). The hub's token never reaches their server.
+  A socket with a sign-in the hub does not know is still refused 401 by the hub, their server not asked.
+- Code: `worker/front.ts` (send)
+- Re-check: the next Odin 1.2026.308 session in the logs: its sockets open (no 401), and no sign-in at their server follows one.
 
 ### D-SS-1 SubSource subtitles, with the hub's key, beside OpenSubtitles
 - Decided: 8 Dec, by the owner (approved the shape and has a key; he pastes it himself after deploy).

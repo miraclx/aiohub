@@ -43,7 +43,7 @@ import {HUB, added as addedToday, budgetOf, busyOf, busyQuery, countAs, hubAdded
 import type {CountRow} from './requests';
 import type {Env} from './util';
 import {uptimeOf} from './uptime';
-import {TESTING, USED, WAITED, allowance, runEvery, blocked, stayed, checkPassword, failed, getSecret, guesses, hashPassword, hosted, logged, newCode, newId, newPassword, newPin, newRecoveryCode, newToken, now, plain, putSecret, same, sha, stamp, unseal, webPlayer} from './util';
+import {TESTING, USED, WAITED, allowance, runEvery, blocked, stayed, checkPassword, failed, getSecret, guesses, hashPassword, hosted, loggedOn, newCode, newId, newPassword, newPin, newRecoveryCode, newToken, now, plain, putSecret, routeOf, same, sha, stamp, unseal, webPlayer} from './util';
 
 const TAKEN = 'Someone in this hub already has that name';
 class Bad extends Error {constructor(public status: number, message: string, public until = 0) {super(message);}}
@@ -1952,6 +1952,8 @@ export async function api(request: Request, env: Env, url: URL, ctx?: ExecutionC
   return out;
 }
 async function routed(request: Request, env: Env, url: URL, ctx?: ExecutionContext): Promise<Response> {
+  // What this request's work after the answer logs says which kind of request it came with (util.ts, routeOf).
+  const logged = (what: string, work: Promise<unknown>) => loggedOn(what, work, url.pathname);
   try {
     const path = url.pathname.slice(5).split('/').map(decodeURIComponent), [first, second, third, fourth] = path, method = request.method;
     // Anything that changes something must come from this site's own pages.
@@ -2259,7 +2261,7 @@ async function routed(request: Request, env: Env, url: URL, ctx?: ExecutionConte
     return reply({message: 'Not found'}, 404);
   } catch (error) {
     if (error instanceof Bad) return reply({message: error.message, ...(error.until ? {until: error.until} : {})}, error.status);
-    console.error('api', url.pathname, plain(error));
+    console.error('api', routeOf(url.pathname), plain(error));
     return reply({message: 'Something went wrong on our side'}, 500);
   }
 }

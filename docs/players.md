@@ -19,6 +19,7 @@ Each fact's evidence, confidence and what it led to is its entry in [learned.md]
 | Skip credits on a film | its own button; asked the hub for no markers on the one film tried | asks `MediaSegments` as the film opens | | | |
 | Next episode | a 30 s countdown that starts the next one, with its own preload: a 64 KB read of its start, one near its end minutes later (learned:L-DL-03) | | | | |
 | Search | `/Users/{u}/Items` for films, shows, videos and music videos, 20, at each key from the second letter, dropping the one before | `/Search/Hints` (8) at each key, then `/Items` (30) | `/Items` for films and for shows apart (30), each sent twice, at each key from the second letter | | |
+| Socket (`/socket`, learned:L-PL-07) | none seen | 1.2026.308 signs it in by a header alone, later builds in its address; the hub carries either to their server as the person | | | none seen |
 | Watched state | can keep its own, apart from the server, when its own tracking is on (learned:L-PL-01) | | | | |
 
 Other clients, as their own code says they report (read from their source on 7 Dec 2026, not measured through the hub; learned:L-RP-01):
@@ -64,7 +65,10 @@ What this means for the hub:
   default track follows it; one with an audio choice of its own may keep that. Re-check in each app with a dual-audio anime film.
 - **Subtitle names** (learned:L-PL-06): a track whose name says no language (AIOMetadata names a file's own track by its format:
   "subrip") is named for the apps: its language ("English", else "Unknown language"), its own title, "OpenSubtitles" for one from a
-  subtitle source, and Forced or SDH ("English · OpenSubtitles"). Names that say their language are left as they are.
+  subtitle source, and Forced or SDH ("English · OpenSubtitles"). So is a file's own track labelled by its language and format alone
+  ("English subrip", "Italian subrip Forced", which Strand shows as it is): "English", "Italian · Forced". One from OpenSubtitles with
+  no release's name is titled "OpenSubtitles", as SubSource's are, since Strand names a track by its language and Title ("English -
+  OpenSubtitles (srt)"); its label is "English · OpenSubtitles". Names that say more beside their language are left as they are.
 - **The gate:** a paused person, one past today's limit, or one watching together who opens another title while the session's play
   is live, is offered one version named with the message (on the title's page too). No app shows a
   refusal well (one shows no versions, one says no streams, one crashes), so playing it plays an 8 s clip of the message.
