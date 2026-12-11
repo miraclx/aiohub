@@ -1952,6 +1952,8 @@ export async function api(request: Request, env: Env, url: URL, ctx?: ExecutionC
   return out;
 }
 async function routed(request: Request, env: Env, url: URL, ctx?: ExecutionContext): Promise<Response> {
+  // What this request's work after the answer logs says which kind of request it came with (util.ts, routeOf).
+  const logged = (what: string, work: Promise<unknown>) => loggedOn(what, work, url.pathname);
   try {
     const path = url.pathname.slice(5).split('/').map(decodeURIComponent), [first, second, third, fourth] = path, method = request.method;
     // Anything that changes something must come from this site's own pages.
@@ -2045,7 +2047,7 @@ async function routed(request: Request, env: Env, url: URL, ctx?: ExecutionConte
       if ((got.state === 'ok' && !got.more) || got.state === 'needs-key') await env.DB.batch([env.DB.prepare('DELETE FROM foryou_sync WHERE hub = ? AND at <= ?').bind(who.hub.id, at), ...(got.state === 'ok' ? [unrested(env, who.hub.id)] : [])]);
       // A change that reached the apps is told to the address the hub's manager set, if any (notice.ts), once the page has its
       // answer. Whether anything was written is the hub's own business, and no part of the answer.
-      const told = loggedOn('notice', homeChanged(env, who.hub.id, {...got, changed}), url.pathname);
+      const told = logged('notice', homeChanged(env, who.hub.id, {...got, changed}));
       if (ctx) ctx.waitUntil(told); else await told;
       // The hub's own Home setup may be on another server now (Use this one now, taken up by this sync): posters' address read again here.
       forgetHub(who.hub.code);
@@ -2177,7 +2179,7 @@ async function routed(request: Request, env: Env, url: URL, ctx?: ExecutionConte
           const id = second === 'invite' ? await invitedBy(env, hubId, me, body.from as string, Number(body.before)) : second;
           const got = await answerTogether(env, hubId, me, id, third === 'join');
           // What it counted before they joined is theirs too, from its start (front.ts, copied), once the page has its answer.
-          if (got.joined) {if (ctx) ctx.waitUntil(loggedOn('together', copied(env, hubId, got.session, me), url.pathname)); else await loggedOn('together', copied(env, hubId, got.session, me), url.pathname);}
+          if (got.joined) {if (ctx) ctx.waitUntil(logged('together', copied(env, hubId, got.session, me))); else await logged('together', copied(env, hubId, got.session, me));}
           return reply({});
         }
         // Leave from a notification's button (public/sw.js), which holds no id: the one they are in, if it began before that was shown.
@@ -2214,10 +2216,10 @@ async function routed(request: Request, env: Env, url: URL, ctx?: ExecutionConte
       // (Switching where progress is kept changes what their setup passes on: the same.)
       if (ctx && method !== 'GET' && (PUSHED.test([third, fourth].filter(Boolean).join('/')) || third === 'moving' || (done as {switched?: boolean} | null)?.switched)) {
         const at = now(); await env.DB.batch(marks(env, 'accounts', {hub: who.hub.id}));
-        ctx.waitUntil(loggedOn('push', pushed(env, who.hub.id, url.origin, at), url.pathname));
+        ctx.waitUntil(logged('push', pushed(env, who.hub.id, url.origin, at)));
       }
       // Someone brought back: their setups go out now, as an account's do (back flagged them already).
-      if (ctx && method === 'POST' && third === 'back') ctx.waitUntil(loggedOn('push', pushed(env, who.hub.id, url.origin, now()), url.pathname));
+      if (ctx && method === 'POST' && third === 'back') ctx.waitUntil(logged('push', pushed(env, who.hub.id, url.origin, now())));
       return reply(done);
     }
     // A save is a change of `rows` (graph.ts, spread; src/graph.ts says what it reaches): it flags the hub's setups (foryou.ts, flag) before
