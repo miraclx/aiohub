@@ -965,7 +965,9 @@ limits, NT notifications, ST the manager's Status page, WT watching together, AU
   theirs alone, and one rule, whatever its title (owner, 11 Dec): while it goes (heard in the last 5 minutes, not stopped) the session's
   play is not counted for them, as they are watching that (a stream the hub could not stop would otherwise put both titles in their
   history). Once theirs stops or goes quiet, the session's play counts for them again from its next report; of the same title, that
-  carries on their own sitting of it (one sitting, not two), joined to the session from then, so Not me would take it off whole. A
+  carries on their own sitting of it (one sitting, not two), joined to the session from then. Such an entry has no Not me (owner, 11 Dec): they played it themselves, so they were there,
+  and removing it would take their own watching with it; asked anyway, the Worker refuses ("You played this yourself, so it stays in
+  your history."). A
   session's copy begun a moment before their own play of the same title goes, when it was too little to count, as before. Counted from the session's start for everyone who
   joined, however late. What counting writes for each: their history here (each report noted again as theirs, same times, the device it
   played on), the same report sent on to their own server with a finish ticked there (so their Continue Watching and Next Up move), their

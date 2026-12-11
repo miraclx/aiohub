@@ -15,7 +15,7 @@ Newest first. Dates are the commit dates on `main`.
 - Watch together, a member on a play of their own (owner, 11 Dec), one rule whatever the title: while someone's own play goes (a
   stream the hub couldn't stop, or the same title on their own screen), the watch session's play is not put in their history beside
   it. Once theirs stops, or has not been heard from for 5 minutes, the session's play counts for them again from then; of the same
-  title it carries on their own entry, so there is one, not two. learned:D-WT-1.
+  title it carries on their own entry, so there is one, not two, and that entry has no Not me (they were there). learned:D-WT-1.
 - Watch together wording (owner, 11 Dec): the gate's version and its clip now say "Another screen is playing for your watch session.
   Leave it to play something else." The clip is 3 seconds, not 8. The notification for a play refused is titled "Watch Together", as
   the others are (an iPhone cut "You’re watching together with Family TV" short), and names whose play it is: "Family TV is playing
