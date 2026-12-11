@@ -286,7 +286,7 @@ export function HomeEditor({rows, level, onChange, tag, pill, lists = [], needs 
   // What a row's sheet offers to take it off with. A For you place is one of several alike: removing it only switches it off, and it
   // can be brought back (that is arranging, so it needs no Add row). Other rows: only ones added at this level.
   const removal = (row: Row) => !canArrange ? null : isPlace(row.id) ? <button type="button" className="ghost risky remove" onClick={() => {setPlaceOpen(null); setArranging(null); set(row.id, {on: false}, 'Removed a daily row');}}>Remove</button>
-    : row.origin === level && !row.core ? <button type="button" className="ghost risky remove" onClick={() => {setArranging(null); setDropping(row);}}>Remove</button> : null;
+    : row.origin === level && !row.core ? <><button type="button" className="ghost risky remove" onClick={() => {setArranging(null); setDropping(row);}}>Remove</button><p className="muted small remove-hint">Just want it hidden? Use its switch instead.</p></> : null;
   const nows = nowsOf(rows, level, person, order), strip = (row: Row) => nows?.[row.id]?.now?.posters.length ? <div className="strip"><Posters seed={goingArt(nows[row.id].now!.key)} person={person}/></div> : !placeHeld(row, level) && !emptyOf(row, limit, listsOf(row)) && <div className="strip"><RowArt row={row} limit={limit} lists={listsOf(row)} person={person} all/></div>;
   const folder = rows.find(row => row.id === arranging), inside = folder && foldersOf(folder, listsOf(folder)), placesOn = rows.filter(row => isPlace(row.id) && row.on).length;
   // Each pick place on Home by its number, as Kinds of pick says which kind fills which (settings.tsx, ForYouEditor).
@@ -398,7 +398,7 @@ export function HomeEditor({rows, level, onChange, tag, pill, lists = [], needs 
       }}><ol className="folders">{inside.map((item, index) => <FolderItem key={item.id} folder={item} index={index} onRename={title => arrange(folder, inside.map(each => each.id === item.id ? {...each, title} : each), 'Renamed')}
         onHide={hidden => arrange(folder, inside.map(each => each.id === item.id ? {...each, hidden} : each), hidden ? `“${item.title}” is hidden` : `“${item.title}” is shown`)}/>)}</ol></DragDropProvider></>}
       {canArrange && <ShuffleRow row={folder} onChange={shuffle => set(folder.id, {shuffle: shuffle || undefined}, shuffle ? `“${placeName(folder)}” is shuffled` : `“${placeName(folder)}” is in its own order`)}/>}
-      {canArrange && !isPlace(folder.id) && <div className="show-row"><strong>Show on Home</strong><Switch checked={folder.on} label={`Show ${folder.title} on Home`} onChange={on => set(folder.id, {on}, on ? `“${folder.title}” is on Home` : `“${folder.title}” is off Home`)}/></div>}
+      {/* (No Show on Home here: the row's own switch is on its line in the list, and two would read as Remove's twin: owner, 11 Dec.) */}
       {removal(folder)}
     </Sheet>}
     {place && <Sheet title={PLACE_SHOWN.title} onClose={() => setPlaceOpen(null)}>

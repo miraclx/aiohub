@@ -1229,7 +1229,7 @@ notifications) and a number. Confidence: measured
 - Decided: 8 Dec, by the owner (first as Order, two choices on list rows only; the same day, KISS: one Shuffle switch on any row).
 - Reason: whether a row comes in its own order or shuffled is a choice about how a Home shows it, not something of the row's; a
   sharer should not decide it for everyone who adds their list. Two choices on a few rows was more than it needed.
-- Rule: every row's sheet (a pick place's too) has Shuffle, a switch like Show on Home with one line under it, kept on the row as
+- Rule: every row's sheet (a pick place's too) has Shuffle, a switch like the row's own on its line, with one line under it, kept on the row as
   `shuffle: true` and inherited as every row setting is; the sharer's choice never reaches anyone else. What the setup holds decides:
   - A row the hub serves (Watchlist, Recently Watched, Recommended, Up Next, New for you, a pick it fills, their lists and shared
     ones, My lists' and Lists I liked's Trakt lists, Trending, Top Rated, Popular, and the folders the hub makes in Services, Genres
