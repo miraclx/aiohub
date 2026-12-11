@@ -7,8 +7,9 @@
      manager's under '#hub'), sealed: the address is a capability. Only the push services browsers use are taken (HOSTS). A sign-in that
      ends takes it along (migrations/0088, the trigger), so does Turn off, and a push service answering 404 or 410 (the device dropped it).
    - Each message is encrypted for that device alone (RFC 8291, aes128gcm) and signed for that push service (an ES256 JWT, kept a while
-     for each one: JWT_FOR). Its service sees only that one was sent, when, and how big. What it says: a title, a line, and the page of
-     the site it opens (#/...): never ids, never anything sealed, never more of what anyone watched than the line itself says.
+     for each one: JWT_FOR). Its service sees only that one was sent, when, and how big. What it says: a title, a line, the page of the
+     site it opens (#/...), and a button's name where it has one (Note, act): never ids, never anything sealed, never more of what
+     anyone watched than the line itself says.
    - Sent from where notifications already go (failover.ts, send: the cron and the page's own calls); one call per device. A device
      whose service is busy (429) or failing (5xx) is not tried again: the line is logged by its status's class, never with its address.
    Nothing here reads or writes anything but the site's key, the subscriptions and the sessions they hang from. */
@@ -121,8 +122,9 @@ const devicesOf = (env: Env, hub: string, person: string, only?: string) => env.
 
 /* ---------- sending ---------- */
 /* What a notification says: its title, its line, and the page it opens (#/...). How long a push service keeps it for a device that is
-   off (`ttl`, seconds) and how soon it should wake one (`urgency`). */
-export interface Note {title: string; body: string; open: string; ttl: number; urgency: 'very-low' | 'low' | 'normal' | 'high'}
+   off (`ttl`, seconds) and how soon it should wake one (`urgency`). `act`: a button it has where the device shows them (public/sw.js
+   names it and does it), by its name alone: 'leave', Leave the watch session it is about (together.ts, refusedPlay). */
+export interface Note {title: string; body: string; open: string; ttl: number; urgency: 'very-low' | 'low' | 'normal' | 'high'; act?: 'leave'}
 /* The two a person asks for, to the device they are on (worker/api.ts, push): the one sent as they turn notifications on, and Send a test.
    Each title short enough for one line on an iPhone (an iPhone adds "from" and the app's name on a line of its own: that is not ours). */
 export const TURNED_ON = {title: 'Notifications are on', body: 'Your hub can reach you on this device.', ttl: 300, urgency: 'high'} as const;
@@ -131,7 +133,7 @@ export const A_TEST = {title: 'A test', body: 'This is how your hub’s notifica
    (NOTIFY_VIA: only the local test run sets it, and only there is it read: the call goes to that stand-in, as <NOTIFY_VIA>/<host><path>.) */
 async function sendOne(env: Env, site: {key: CryptoKey; raw: Uint8Array; sub: string}, session: string, device: Device, note: Note): Promise<string> {
   try {
-    const message = enc.encode(JSON.stringify({title: note.title, body: note.body.slice(0, 1000), open: /^#\/[\w/-]*$/.test(note.open) ? note.open : '#/'}));
+    const message = enc.encode(JSON.stringify({title: note.title, body: note.body.slice(0, 1000), open: /^#\/[\w/-]*$/.test(note.open) ? note.open : '#/', ...(note.act ? {act: note.act} : {})}));
     const body = await encrypt(message, unb64(device.p256dh), unb64(device.auth)), url = new URL(device.endpoint);
     const answer = await fetch(TESTING(env) && env.NOTIFY_VIA ? `${env.NOTIFY_VIA}/${url.host}${url.pathname}${url.search}` : device.endpoint, {method: 'POST', redirect: 'manual', signal: AbortSignal.timeout(WAIT),
       headers: {authorization: await vapid(site.key, site.raw, site.sub, device.endpoint), 'content-encoding': 'aes128gcm', 'content-type': 'application/octet-stream', ttl: String(note.ttl), urgency: note.urgency}, body});

@@ -128,11 +128,13 @@ By hub: its server id, and the last public answer, until the hub goes.
 
 1. **Versions.** The app's question goes to the server. Beside it the hub looks up length, years and episode
    names. Versions that look like another title go below the rest; none is removed. Two version ids may be exchanged so apps
-   play the new first one. **The gate:** paused, past the day's limit (section 11), or in a watch together session whose play is
-   live and asking for another title (learned:D-WT-1), the person is offered one version, saying why. The hub answers the versions
-   and the file itself; a title's details (also when opened by its id, as Odin and the web app do) still come from the server,
-   with the gate's version in place of its own, and the server is not asked for versions (MediaSources is left out of the fields an
-   app asks for). Nothing is looked up or ordered for it. A show, a season or a row is browsing and is not touched by watch together.
+   play the new first one. **The gate:** paused, past the day's limit (section 11), or in a watch session whose play has not
+   stopped (paused too) and asking for another title (learned:D-WT-1), the person is offered one version, saying why. The hub answers
+   the versions and the file itself; a title's details (also when opened by its id, as Odin and the web app do) still come from the
+   server, with the gate's version in place of its own, and the server is not asked for versions (MediaSources is left out of the
+   fields an app asks for). Nothing is looked up or ordered for it. A show, a season or a row is browsing and is not touched by watch
+   together. Watch together's gate refusing an actual play (the versions or the file, not the details) also sends that person a
+   notification saying how to play something else, with a Leave button where the device shows one, at most every ten minutes.
 2. **Subtitles.** Outside tracks that failed, or in other languages than the person's, are left out.
 3. **Skips.** For a film the server has none for, the hub asks IntroDB for its end credits, by IMDb id.
 4. **Stream.** A setup's streams come from the hub's one AIOStreams setup, through the person's variant when theirs differs. The

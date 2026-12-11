@@ -4,7 +4,8 @@
    server's watched marks and resume point, their Trakt with its sync on. A session is people and time, never a title or a screen: titles
    change and it stays together; a screen can't be told apart (one Nuvio device id is shared by seven people, learned:D-WT-1).
    It ends when the starter ends it, after IDLE with no play in it moving, or LONGEST after it began, whichever is first (worked out
-   when it is next read, so nothing runs on a timer). Leave ends it for one person. One session per person at a time.
+   when it is next read, so nothing runs on a timer). Leave ends it for one person. One session per person at a time. Someone leaving is
+   told to the starter alone; the starter ending it, to everyone else still in it; an end by itself (IDLE, LONGEST) to nobody.
    It is each person's to turn on (setOpen, owner 10 Dec): off, they are not listed for others to pick, can't be asked, start one or join
    one, and their name reaches no other member's page; turned off in a session, they stay in it.
    This file keeps the sessions; front.ts does the counting, as it notes plays. */
@@ -61,6 +62,20 @@ export async function setOpen(env: Env, hub: string, person: string, on: boolean
 /* A note on someone's devices, of one of their kinds (src/data.ts, MEMBER_KINDS: 'invite', 'together'). Managers get none as managers:
    these go to the person's own sign-ins only. */
 const tell = (env: Env, hub: string, person: string, body: string, kind: 'invite' | 'together') => pushTo(env, hub, person, {title: 'Watch together', body, open: '#/me/you', ttl: 3600, urgency: 'high'}, undefined, kind);
+/* A play the gate refused them (front.ts, apart: a title's versions or its file asked for, never its page opened): they are told on their
+   devices, of their 'together' kind, whom they are watching with and that leaving lets them play something else. It opens their page,
+   whose bar has Leave; a device that shows a notification's buttons (Android, a computer; not an iPhone) has Leave on it too, which
+   leaves from there (public/sw.js). At most once in PROMPT_EVERY for each person, by hub and person, across running copies (rows_cache,
+   PROMPTED: only when it was last sent; one write a refused ask, and asks are refused only while someone tries another title). True
+   when sent. */
+export const PROMPT_EVERY = 600, PROMPTED = 'together-prompt';
+export async function refusedPlay(env: Env, hub: string, person: string, names: string) {
+  const time = now(), got = await env.DB.prepare("INSERT INTO rows_cache (hub, person, kind, at, items) VALUES (?1, ?2, ?3, ?4, '') ON CONFLICT (hub, person, kind) DO UPDATE SET at = excluded.at WHERE rows_cache.at <= excluded.at - ?5")
+    .bind(hub, person, PROMPTED, time, PROMPT_EVERY).run();
+  if (!got.meta.changes) return false;
+  await pushTo(env, hub, person, {title: `You’re watching together with ${names}`, body: 'Leave the watch session to play something else.', open: '#/me/you', ttl: PROMPT_EVERY, urgency: 'high', act: 'leave'}, undefined, 'together');
+  return true;
+}
 
 /* Starts a session: the starter in it from now, each person picked asked once on their devices. */
 export async function start(env: Env, hub: string, starter: string, picked: unknown): Promise<Session> {
@@ -102,17 +117,35 @@ export async function answer(env: Env, hub: string, person: string, id: string, 
   await tell(env, hub, session.starter, `${await nameOf(env, hub, person)} joined.`, 'together');
   return {session, joined: true};
 }
-/* Leave: counting stops for them only. The starter leaving ends it for everyone (End). */
+/* Leave: counting stops for them only, and the starter is told ("Ben left."), once, of someone who had joined. The starter leaving ends it
+   for everyone (End). */
 export async function leave(env: Env, hub: string, person: string, id: string) {
   const session = await env.DB.prepare('SELECT * FROM together WHERE id = ? AND hub = ?').bind(id, hub).first<Session>();
   if (!session) throw new Said(404, 'That has ended.');
   if (session.starter === person) return end(env, hub, person, id);
-  await env.DB.prepare('UPDATE together_people SET left_at = ? WHERE together = ? AND person = ? AND left_at = 0').bind(now(), id, person).run();
+  const gone = await env.DB.prepare('UPDATE together_people SET left_at = ? WHERE together = ? AND person = ? AND left_at = 0 RETURNING joined').bind(now(), id, person).first<{joined: number}>();
+  if (gone?.joined && running(session, now())) await tell(env, hub, session.starter, `${await nameOf(env, hub, person)} left.`, 'together');
 }
-/* End: the starter's, for everyone. */
+/* Leave from a notification (public/sw.js: its Leave, with no id in it): the session they are in now, if it began before that notification
+   was shown (`before`, unix seconds), so an old one never leaves a later session. False when there is none such. */
+export async function leaveNow(env: Env, hub: string, person: string, before: number) {
+  const session = await sessionOf(env, hub, person);
+  if (!session || session.started > before) return false;
+  await leave(env, hub, person, session.id);
+  return true;
+}
+/* End: the starter's, for everyone; everyone else still in it is told ("Ada ended the watch session."), once. */
 export async function end(env: Env, hub: string, person: string, id: string) {
+  // (One that ran out by itself before this is written so first, and nobody is told: an end by itself says nothing.)
+  const session = await env.DB.prepare('SELECT * FROM together WHERE id = ? AND hub = ?').bind(id, hub).first<Session>();
+  if (session) await settle(env, session, now());
   const got = await env.DB.prepare("UPDATE together SET ended = ?, why = 'end' WHERE id = ? AND hub = ? AND starter = ? AND ended = 0").bind(now(), id, hub, person).run();
   if (!got.meta.changes && !await env.DB.prepare('SELECT 1 FROM together WHERE id = ? AND hub = ? AND starter = ?').bind(id, hub, person).first()) throw new Said(403, 'Only whoever started it can end it.');
+  if (!got.meta.changes) return;
+  const others = inIt(await membersOf(env, id)).filter(one => one !== person);
+  if (!others.length) return;
+  const said = `${await nameOf(env, hub, person)} ended the watch session.`;
+  await Promise.all(others.map(one => tell(env, hub, one, said, 'together')));
 }
 /* The play that counts for the group, claimed by a report (front.ts, shared): taken when it is this screen's already, when none is, or
    when the one there went quiet (LEAD_QUIET) or said it stopped LEAD_GRACE ago. One statement, so two plays starting at once never both
