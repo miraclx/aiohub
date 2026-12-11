@@ -185,6 +185,11 @@ section + section { margin-top: 44px; }
 .row-text .whence::after { content: " · "; font-weight: 400; }
 .row-more { color: var(--muted); font-size: 18px; }
 .row.fixed { opacity: .55; }
+/* A row switched off: in its place, greyed, its switch and grip as ever (learned:D-HM-2). */
+.row.off :is(.row-art, .row-text, .mark, .row-more) { opacity: .45; }
+.row.off .row-text h3 { font-weight: 550; }
+.remove-row { margin-top: 18px; display: grid; justify-items: start; gap: 6px; }
+.remove-row .remove { margin-top: 0; }
 /* How a row differs from the Home above (home.tsx, RowCard): filled, on here only; outlined, moved, renamed or arranged here. A tap
    target larger than the dot, above the row's own button. */
 .row-name h3 { display: inline; }
@@ -396,6 +401,9 @@ input:not([type=range]):focus { outline: 2px solid var(--accent); outline-offset
 /* A failure stays until closed: the same pill with a Close of its own (the only part that takes a tap, so it never covers the page). */
 .toast span.error { display: inline-flex; align-items: center; gap: 12px; max-width: min(520px, calc(100vw - 32px)); border-radius: 18px; text-align: left; }
 .toast span.error .close { pointer-events: auto; background: none; border: 0; color: inherit; font: inherit; font-size: 13px; text-decoration: underline; padding: 4px 0; min-height: 0; cursor: pointer; flex: none; }
+/* A note with an Undo (a row taken off Home): the Undo is the only part that takes a tap. */
+.toast span.undoable { display: inline-flex; align-items: center; gap: 14px; padding-right: 10px; }
+.toast .undo { pointer-events: auto; background: none; border: 0; color: inherit; font: inherit; font-weight: 700; text-decoration: underline; padding: 6px 8px; min-height: 0; cursor: pointer; flex: none; }
 @keyframes pop { from { transform: translateY(8px); opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
 @media (max-width: 480px) {

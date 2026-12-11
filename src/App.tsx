@@ -13,20 +13,20 @@ import type {Going, Toast} from './ui';
 
 /* How bringing the player apps in step is going, after a save: under way, done, or what got in the way. */
 export type AppsState = {phase: 'busy' | 'done'} | {phase: 'note'; text: string} | null;
-/* The toast (ui.tsx, Toast): a note that fades after 2.6 s, and above it an error, which stays until its Close is pressed or another
+/* The toast (ui.tsx, Toast): a note that fades after 2.6 s (6 s with an Undo), and above it an error, which stays until its Close is pressed or another
    error takes its place. A note that comes meanwhile shows beside it and fades as ever. */
 function useToast(apps: AppsState = null, onClear?: () => void) {
-  const [note, setNote] = useState<{text: string; key: number} | null>(null), [wrong, setWrong] = useState<{text: string; key: number} | null>(null), timer = useRef<number | undefined>(undefined), box = useRef<HTMLDivElement>(null);
-  const toast = useMemo<Toast>(() => (text, error) => {
+  const [note, setNote] = useState<{text: string; key: number; undo?: () => void} | null>(null), [wrong, setWrong] = useState<{text: string; key: number} | null>(null), timer = useRef<number | undefined>(undefined), box = useRef<HTMLDivElement>(null);
+  const toast = useMemo<Toast>(() => (text, error, undo) => {
     if (error) {setWrong({text, key: Date.now()}); return;}
-    setNote({text, key: Date.now()}); clearTimeout(timer.current); timer.current = window.setTimeout(() => setNote(null), 2600);
+    setNote({text, key: Date.now(), undo}); clearTimeout(timer.current); timer.current = window.setTimeout(() => setNote(null), undo ? 6000 : 2600);
   }, []);
   // An open sheet sits above the whole page, dimming and blurring it. Re-raising the toast each time puts it above the sheet too, so it stays readable.
   useEffect(() => {const el = box.current; if (!el?.showPopover) return; try {if (el.matches(':popover-open')) el.hidePopover(); if (note || wrong || apps) el.showPopover();} catch {/* older browser: stays where it was */}}, [note, wrong, apps]);
   const line = apps?.phase === 'busy' ? 'Apps catching up…' : apps?.phase === 'done' ? 'Apps up to date' : apps?.phase === 'note' ? apps.text : '';
   return [toast, <div className="toast" popover="manual" ref={box} role="status" aria-live="polite">
     {wrong && <span key={wrong.key} className="error" role="alert">{wrong.text}<button type="button" className="close" onClick={() => setWrong(null)}>Close</button></span>}
-    {note && <span key={note.key}>{note.text}</span>}
+    {note && <span key={note.key} className={note.undo ? 'undoable' : undefined}>{note.text}{note.undo && <button type="button" className="undo" onClick={() => {const undo = note.undo!; setNote(null); undo();}}>Undo</button>}</span>}
     {apps && <button type="button" className={`apps ${apps.phase}`} data-apps={apps.phase} title={apps.phase === 'note' ? 'Hide' : undefined} onClick={apps.phase === 'note' ? onClear : undefined}>{line}</button>}</div>] as const;
 }
 /* The frame around every page: the top bar, the page, the toast. `mine` is an invited person's own view. `sponsor`: the signed-in
