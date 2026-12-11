@@ -4,6 +4,8 @@ Newest first. Dates are the commit dates on `main`.
 
 ## 2026-12-11
 
+- Subtitle names (owner, 11 Dec): a subtitle from OpenSubtitles without a release name now says where it came from in Strand too
+  ("English - OpenSubtitles"), as SubSource's do; other apps show "English · OpenSubtitles". learned:L-PL-06.
 - Subtitle names (owner, 9 Dec): Strand listed a file's own subtitles as "English subrip" and "Italian subrip Forced", as the
   person's server labels them. They now read "English" and "Italian · Forced" in every app; a track whose name says more (a
   release's) stays as it was. learned:L-PL-06.

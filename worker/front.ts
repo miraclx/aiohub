@@ -1659,8 +1659,9 @@ function startingSubtitles(text: string, seat: Pick<Seat, 'subs' | 'audio' | 'mo
    language and format, so one with no language is "subrip", and a code is "eng subrip"; Strand shows that as it is. Such a track is
    named the language's name, what its own title says beside the format, where it came from, and its flags: "English · OpenSubtitles",
    "Unknown language · Forced". So is a file's own track whose name says its language, its format and Forced and nothing more
-   ("English subrip", "Italian subrip Forced"): "English", "Italian · Forced". A track whose name says more beside its language
-   (AIOMetadata's for one from OpenSubtitles, "English (external)", or a release's) is left as it is. DisplayTitle is what apps show; Title is filled only where there is none.
+   ("English subrip", "Italian subrip Forced"): "English", "Italian · Forced". One from OpenSubtitles with no release's name
+   (AIOMetadata's "English (external)") is "English · OpenSubtitles", its Title "OpenSubtitles". A track whose name says more beside
+   its language (a release's) is left as it is. DisplayTitle is what apps show; Title is filled only where there is none.
    Where a track came from: a file's own, or a subtitle source's (external): SubSource's when its title starts with SubSource's name
    (the hub's streams address puts it there: streams.ts, arranged; learned:D-SS-1), else OpenSubtitles'. SubSource's name is taken out
    of where AIOMetadata put it and said at the end, as AIOMetadata says "(external)": "English (SubSource)", "English 2 (SubSource)",
@@ -1699,6 +1700,16 @@ export function trackNamed<T extends Named>(track: T): T {
   const shown = `${track.DisplayTitle ?? ''} ${track.Title ?? ''}`, said = language ? new RegExp(`\\b${language.replace(/[^a-z ]/gi, '')}\\b`, 'i') : null;
   // What a name says beyond its language (name or code), its format and Forced.
   const more = (text: string) => beyond(said ? text.replace(new RegExp(said, 'gi'), ' ') : text, code).replace(/\bforced\b/gi, ' ').trim();
+  // A subtitle source's track with no release's name, as AIOMetadata gives it (subtitles.ts, subtitleTitles: its Title the language,
+  // "English 2" for a repeat; its label "English (external)", "English - Forced (external)"): titled "OpenSubtitles" ("OpenSubtitles 2"),
+  // as SubSource's are, since Strand names a track "<language> - <Title> (<format>)"; named "English · OpenSubtitles" with its flags.
+  const display = typeof track.DisplayTitle === 'string' ? track.DisplayTitle.trim() : '', title = typeof track.Title === 'string' ? track.Title.trim() : '';
+  if (from === 'OpenSubtitles' && !shown.includes('\u274c') && (/\(external\)$/i.test(display) || (!display && !more(title.replace(/\s\d+$/, ''))))) {
+    const repeat = /\s(\d+)$/.exec(title)?.[1], titled = repeat ? `OpenSubtitles ${repeat}` : 'OpenSubtitles';
+    const flags = display ? display.replace(/\s*\(external\)$/i, '').split(' - ').slice(1).map(part => part.trim()).filter(Boolean)
+      : [track.IsForced === true ? 'Forced' : '', track.IsHearingImpaired === true ? 'SDH' : ''].filter(Boolean);
+    return {...track, DisplayTitle: [language || 'Unknown language', titled, ...flags].join(' · '), Title: titled};
+  }
   // A file's own track as AIOMetadata labels it, by its language, format and flag alone ("English subrip", "Italian subrip Forced":
   // jellyfin/streams.ts), which Strand shows as it is: named as one whose name says no language.
   const bare = track.IsExternal !== true && !more(shown);
