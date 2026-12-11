@@ -2,7 +2,7 @@
 // What reaches the streaming server goes through ./native.
 import {NO_ANSWER, carry, plan, sendingSince, synced} from './carry';
 import {skip, skippedOf} from './drift';
-import {ACCENTS, HUB_NEED, LEFT_SAID, MEMBER_KINDS, busySaid, hubNeedsOf, hubReached, inAbout, leftOf, needsOf as needsOfPeople, actsOn, untilReset} from '../src/data';
+import {ACCENTS, HUB_NEED, LEFT_SAID, MEMBER_KINDS, busySaid, hubNeedsOf, hubReached, inAbout, leftOf, needsOf as needsOfPeople, actsOn, untilReset, SIGNIN_LAST} from '../src/data';
 import {FOR_YOU_KINDS, PAUSED_HEARD, PICKABLE, SHELF_TITLES, WAS, current as currentRows, defaultAddons, defaultRows, defaultSettings, isPlace, PLACE_SHOWN, STARTING_BUDGET, AUDIO_MODES, SUBTITLE_MODES, WATCHED, labelNamed, pickable, storedWatched, slug, traktRows} from '../src/data';
 import type {Addon, Hub, Overrides, Row, Settings} from '../src/data';
 import {challenge, created, firstUse, signed} from './passkeys';
@@ -12,7 +12,7 @@ import {FAILOVER, NOTIFY, homesAfter, keptOf, namer, needsOf, sendAddress, sendT
 import {KEEP, failingOf, healthKey, healthQuery, healthsOf, nextOf} from './tiers';
 import type {Healths, Side} from './tiers';
 import {NOTICE, NOTICE_PAGE, callNow, cleanAddress, changed as homeChanged} from './notice';
-import {copied, forgetHub, forgetSeats, notMe, reportTracks} from './front';
+import {copied, forgetHub, forgetSeats, notMe, reportTracks, SIGNIN_FAILING} from './front';
 import {Said, answer as answerTogether, end as endTogether, leave as leaveTogether, leaveNow, setOpen as openTogether, shownTo, start as startTogether} from './together';
 import {ACCOUNT_REFUSED, APP_REFUSED, EARLIER, LINK, NEAR as WAIT_SAID, PAUSE, answered, brief, deliver, disconnect, forgetTrakt, keepLink, links, lookup, read, stopSending, syncOn, traktPause, waitingList} from './trakt';
 import type {Link} from './trakt';
@@ -356,6 +356,9 @@ const SILENT_DAYS = 3, SILENT_WEEK = 7 * 86400;
 const silentQuery = (env: Env, hub: string, person: string | null, time = now()) => env.DB.prepare(`SELECT f.person, f.device, (SELECT max(s.updated) FROM sittings s WHERE s.hub = f.hub AND s.person = f.person AND s.device = f.device AND s.undone = 0 AND coalesce(s.parts, '') <> 'marked') AS heard
   FROM fetches f WHERE f.hub = ?1 AND f.person = coalesce(?2, f.person) AND f.at > ?3 AND f.device <> '' AND f.title IS NOT NULL AND ${interestRule('?4')} AND ${PLAYED}
   GROUP BY f.person, f.device HAVING count(DISTINCT f.at / 86400) >= ${SILENT_DAYS} AND coalesce(heard, 0) <= ?3`).bind(hub, person, time - SILENT_WEEK, time - 120);
+// Someone's apps failing to sign in lately (front.ts, SIGNIN_FAILING), for the manager's Needs a look: when it began and last failed, never why.
+const signinQuery = (env: Env, hub: string, time = now()) => env.DB.prepare("SELECT person, at, json_extract(items, '$.since') AS since FROM rows_cache WHERE hub = ? AND kind = ? AND at > ?").bind(hub, SIGNIN_FAILING, time - SIGNIN_LAST);
+const signinOf = (rows: unknown[]) => new Map((rows as {person: string; at: number; since: number | null}[]).map(row => [row.person, {since: Number(row.since) || row.at, at: row.at}]));
 const silentOf = (rows: unknown[]) => {
   const by = new Map<string, {device: string; since: number | null}[]>();
   for (const row of rows as {person: string; device: string; heard: number | null}[]) by.set(row.person, [...by.get(row.person) ?? [], {device: row.device, since: row.heard ?? null}]);
@@ -371,7 +374,7 @@ const silentOf = (rows: unknown[]) => {
 export interface Usage {id: string; count: number; limit: number; paused: boolean; left: boolean; refused?: number}
 export async function needsNow(env: Env, hub: {id: string; data: string}, time: number, usage?: Usage[]): Promise<{person: {id: string; name: string}; key: string; text: string; left?: true}[]> {
   const data = JSON.parse(hub.data) as HubData;
-  const [people, groups, ready, traktLinks, syncs, tolds, levels, owed, counts, silent, facts, readRows, appRows, refusedRows] = await env.DB.batch([
+  const [people, groups, ready, traktLinks, syncs, tolds, levels, owed, counts, silent, facts, readRows, appRows, refusedRows, signins] = await env.DB.batch([
     env.DB.prepare('SELECT id, grp, name, data, joined, paused, version, created, left_at FROM people WHERE hub = ? ORDER BY created, id').bind(hub.id),
     env.DB.prepare('SELECT id, data FROM groups WHERE hub = ?').bind(hub.id),
     env.DB.prepare("SELECT DISTINCT owner FROM secrets WHERE hub = ? AND kind IN ('upstream', 'upstream-aiom')").bind(hub.id),
@@ -384,6 +387,8 @@ export async function needsNow(env: Env, hub: {id: string; data: string}, time: 
     // Trakt refusing the hub's own app, for its line; and each person's own account in the last day (trakt.ts, ACCOUNT_REFUSED), for
     // their own notification alone (members.ts).
     appQuery(env), env.DB.prepare('SELECT person, items FROM rows_cache WHERE hub = ? AND kind = ? AND at > ?').bind(hub.id, ACCOUNT_REFUSED, time - 86400),
+    // Apps failing to sign in, for their line.
+    signinQuery(env, hub.id, time),
   ]);
   const accountRefused = new Map((refusedRows.results as {person: string; items: string}[]).map(row => [row.person, Number((JSON.parse(row.items) as {status?: number}).status) || 0]));
   const persons = people.results as unknown as PersonRow[], linked = new Set((ready.results as {owner: string}[]).map(row => row.owner));
@@ -395,8 +400,8 @@ export async function needsNow(env: Env, hub: {id: string; data: string}, time: 
   const limits = persons.map(row => ({id: row.id, limit: limitOf(shareOf((JSON.parse(row.data) as PersonData).settings?.dailyShare, groupShares.get(row.grp), data.defaults.dailyShare), budget)}));
   const spent = pastOf(counts.results as CountRow[], limits);
   if (usage) {const by = new Map((counts.results as CountRow[]).filter(row => row.person).map(row => [row.person, row])); for (const [n, row] of persons.entries()) {const got = by.get(row.id); usage.push({id: row.id, count: got?.count ?? 0, limit: limits[n].limit ? limits[n].limit + (got?.extra ?? 0) : 0, paused: !!row.paused, left: !!row.left_at, ...(accountRefused.get(row.id) ? {refused: accountRefused.get(row.id)} : {})});}}
-  const quiet = silentOf(silent.results);
-  const shown = persons.map(row => {const link = traktOf[row.id], sync = syncOf.get(row.id); return {id: row.id, name: row.name, paused: !!row.paused, ...(row.left_at ? {left: row.left_at} : {}), made: row.created, ready: linked.has(row.id), over: spent.has(row.id), ...(quiet.has(row.id) ? {silent: quiet.get(row.id)} : {}),
+  const quiet = silentOf(silent.results), failingIn = signinOf(signins.results);
+  const shown = persons.map(row => {const link = traktOf[row.id], sync = syncOf.get(row.id); return {id: row.id, name: row.name, paused: !!row.paused, ...(row.left_at ? {left: row.left_at} : {}), made: row.created, ready: linked.has(row.id), over: spent.has(row.id), ...(quiet.has(row.id) ? {silent: quiet.get(row.id)} : {}), ...(failingIn.has(row.id) ? {signin: failingIn.get(row.id)} : {}),
     ...(owedOf.has(row.id) ? {historyOwed: owedOf.get(row.id)} : {}), history: link ? {again: link.again} : null, level: levelOf.get(row.id) ?? null,
     matching: link ? {on: !!sync?.matching, failing: sync?.failing ?? null, why: sync?.why ?? null, ...(told ? {until: told} : {})} : null};});
   const total = hubToday(counts.results as CountRow[], hub.id), reached = budget > 0 && total.count >= budget + total.extra;
@@ -424,7 +429,7 @@ async function leftState(env: Env, who: Who & {person: string}) {
 }
 async function state(env: Env, who: Who) {
   const hub = who.hub, data = JSON.parse(hub.data) as HubData, mine = who.person;
-  const [groups, people, devices, owner, ready, keys, passkeys, traktLinks, listKeys, jobs, plays, picked, shelves, seeNows, syncs, waits, tolds, favs, passkeyCounts, levels, counts, rate, shares, trouble, kept, streamed, owedRows, silentRows, readRows, appRows, pushRows, ...queued] = await env.DB.batch([
+  const [groups, people, devices, owner, ready, keys, passkeys, traktLinks, listKeys, jobs, plays, picked, shelves, seeNows, syncs, waits, tolds, favs, passkeyCounts, levels, counts, rate, shares, trouble, kept, streamed, owedRows, silentRows, signinRows, readRows, appRows, pushRows, ...queued] = await env.DB.batch([
     env.DB.prepare('SELECT id, name, data, version FROM groups WHERE hub = ? ORDER BY created, id').bind(hub.id),
     mine ? env.DB.prepare('SELECT id, grp, name, data, joined, paused, version, theme, accent FROM people WHERE hub = ? AND id = ?').bind(hub.id, mine) : env.DB.prepare('SELECT id, grp, name, data, joined, paused, version, created, left_at, together_open FROM people WHERE hub = ? ORDER BY created, id').bind(hub.id),
     mine ? env.DB.prepare('SELECT ref, person, app, name, seen, place, net FROM devices WHERE hub = ? AND person = ? ORDER BY seen DESC').bind(hub.id, mine) : env.DB.prepare('SELECT ref, person, app, name, seen, place, net FROM devices WHERE hub = ? ORDER BY seen DESC').bind(hub.id),
@@ -508,6 +513,8 @@ async function state(env: Env, who: Who) {
     owedQuery(env, hub.id, mine ?? null),
     // An app of someone's that stopped reporting plays (silentQuery), for the manager's Needs a look.
     mine ? env.DB.prepare('SELECT 1 WHERE 0') : silentQuery(env, hub.id, null),
+    // Someone's apps failing to sign in (signinQuery), for the manager's Needs a look.
+    mine ? env.DB.prepare('SELECT 1 WHERE 0') : signinQuery(env, hub.id),
     // The database's reads today on this whole copy (reads.ts), for the manager's Today card and Needs a look: one row.
     mine ? env.DB.prepare('SELECT 1 WHERE 0') : readsQuery(env),
     // Trakt refusing the hub's own app (trakt.ts, APP_REFUSED), for the manager's Needs a look.
@@ -518,7 +525,7 @@ async function state(env: Env, who: Who) {
     // pickingOf): every change waiting on the site counts, as the cron picks one person a run whatever the hub.
     ...queueAsk(env, hub.id, mine ?? null),
   ]);
-  const owedOf = new Map((owedRows.results as {person: string; owed: number}[]).map(row => [row.person, Math.floor(row.owed / 1000)])), quietOf = silentOf(mine ? [] : silentRows.results);
+  const owedOf = new Map((owedRows.results as {person: string; owed: number}[]).map(row => [row.person, Math.floor(row.owed / 1000)])), quietOf = silentOf(mine ? [] : silentRows.results), failingIn = signinOf(mine ? [] : signinRows.results);
   const keptNow = kept.results[0] as {made: number | null; stood: number | null; opened: number | null; due: number} | undefined;
   // Whether kept copies stood in during a span of trouble at AIOMetadata: a Home's (`stood`), a page past Home's (`opened`).
   const during = (at: number | null | undefined, span: Trouble) => !!at && at >= span.since && at <= span.until + QUIET;
@@ -630,7 +637,7 @@ async function state(env: Env, who: Who) {
       ...(shares.results.length ? {shared: sharesShown(sharesFrom(shares.results), mine ?? null)} : {}),
       // (`togetherOpen`: whether they turned watch together on (together.ts, setOpen), for the manager's view only, to see: theirs alone to change.)
       groups: shown.map(groupDto), people: persons.map(row => ({...(mine ? {} : {made: row.created, togetherOpen: !!row.together_open}), ...personDto(row, devices.results as unknown as DeviceRow[], linked.has(row.id), history[row.id] ?? null, listsName[row.id] ?? '', moves[row.id] ?? null, keyed.has(row.id), playedHere.has(row.id), matchingOf(row.id), heartsOf(row.id), fetchedHere.has(row.id))})).map(person => {const picked = forYou.get(person.id), shelved = shelfAt.get(person.id);
-        return {...person, ...(spent.has(person.id) ? {over: true} : {}), passkeys: passkeyCount.get(person.id) ?? 0, level: levelOf.get(person.id) ?? null, ...(owedOf.has(person.id) ? {historyOwed: owedOf.get(person.id)} : {}), ...(quietOf.has(person.id) ? {silent: quietOf.get(person.id)} : {}), ...(pickings.has(person.id) ? {picking: pickings.get(person.id)} : {}), ...(picked ? {forYou: picked.names, forYouKinds: picked.kinds, pickedAt: picked.at, forYouDetail: picked.detail} : {}), ...(shelved !== undefined ? {shelfAt: shelved, shelfTiles: shelfTiles.get(person.id) ?? []} : {}), ...(mine === person.id ? {seeNow: seeNowOf.get(person.id) ?? null} : {})};}),
+        return {...person, ...(spent.has(person.id) ? {over: true} : {}), passkeys: passkeyCount.get(person.id) ?? 0, level: levelOf.get(person.id) ?? null, ...(owedOf.has(person.id) ? {historyOwed: owedOf.get(person.id)} : {}), ...(quietOf.has(person.id) ? {silent: quietOf.get(person.id)} : {}), ...(failingIn.has(person.id) ? {signin: failingIn.get(person.id)} : {}), ...(pickings.has(person.id) ? {picking: pickings.get(person.id)} : {}), ...(picked ? {forYou: picked.names, forYouKinds: picked.kinds, pickedAt: picked.at, forYouDetail: picked.detail} : {}), ...(shelved !== undefined ? {shelfAt: shelved, shelfTiles: shelfTiles.get(person.id) ?? []} : {}), ...(mine === person.id ? {seeNow: seeNowOf.get(person.id) ?? null} : {})};}),
       me: {...(who.account ? {name: who.account.name, theme: who.account.theme, accent: who.account.accent} : {name: (owner.results[0] as {name: string} | undefined)?.name ?? '', ...lookOf(people.results[0])}), passkeys: (passkeys.results as {id: string; name: string; created: number}[]).map(row => ({id: row.id, name: row.name, added: new Date(row.created * 1000).toISOString().slice(0, 10)}))},
     },
   };
@@ -1714,7 +1721,7 @@ async function dropNotice(env: Env, who: Who) {
   await env.DB.batch([env.DB.prepare('DELETE FROM secrets WHERE hub = ? AND owner = ? AND kind = ?').bind(who.hub.id, HUB_OWNER, NOTICE), env.DB.prepare('DELETE FROM notices WHERE hub = ?').bind(who.hub.id)]);
   return {};
 }
-/* The address the hub's notifications go to (failover.ts, Servers: It acted, It needs you; needs.ts, Needs a look): under the same rules as
+/* The address the hub's notifications go to (failover.ts, Servers: Switched servers, Needs a look; needs.ts, Needs a look): under the same rules as
    the address above, kept in the vault by hub (an ntfy topic is a capability, so it is never logged), sent back only to the manager's own
    session. Proved before it is kept: Send a code (notifyCode) sends a six-digit code there and nothing else, and answers a stamp of it, the
    address and its time (CODE_FOR); nothing is kept meanwhile, here or in the page beyond its own state. The code typed back with the stamp

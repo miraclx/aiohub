@@ -1022,16 +1022,30 @@ export async function previews(site: Env, hub: {id: string; data: string}, perso
   // A person's rows are on their own setup.
   let made: Catalogs | null = person ? await held<Catalogs>(env, vault, hub.id, person, PLAYER) : null;
   if (!made) for (const owner of owners) if ((made = await held<Catalogs>(env, vault, hub.id, owner, 'catalogs'))) break;
-  if (!made) return {rows: {}, ...shownNow};
-  const at = made.at ?? env.AIOM_ORIGIN, setup = made, out: Record<string, string[]> = {}, fresh: {row: string; sig: string; posters: string[]}[] = [];
+  /* A list someone shared, as a row of its own on the hub's or a group's Home: a row of titles in the apps, so it is pictured by its
+     posters as any row is (src/home.tsx, RowArt). The hub's and groups' setups never hold one (shared.ts), so its posters are asked
+     of the setup of someone who follows this Home as it is (no Home of their own; for the hub's, in a group without one either),
+     under the same content limit, so they are what that Home's people get: one who shares no list first, as a sharer's own may be
+     left out of their Home (data.ts, onceOn). Kept under this Home as its other rows are. Its titles are what the row shows anyway,
+     and nothing says whose setup it was. */
+  const lone = person ? [] : rows.filter(row => row.on && isSharedList(row.id)).slice(0, 4);
+  const stand = lone.length ? await env.DB.prepare(`SELECT p.id, s.value FROM people p JOIN groups g ON g.hub = p.hub AND g.id = p.grp JOIN secrets s ON s.hub = p.hub AND s.owner = p.id AND s.kind = ?2
+    WHERE p.hub = ?1 AND p.left_at = 0 AND json_extract(p.data, '$.rows') IS NULL AND (CASE WHEN ?3 = '' THEN json_extract(g.data, '$.rows') IS NULL ELSE g.id = ?3 END)
+    AND coalesce(json_extract(p.data, '$.settings.limit'), json_extract(g.data, '$.settings.limit'), ?4) = ?5
+    ORDER BY EXISTS (SELECT 1 FROM shared_lists x WHERE x.hub = p.hub AND x.person = p.id), p.created, p.id LIMIT 1`).bind(hub.id, PLAYER, theirs ? group ?? '' : '', data.defaults.limit ?? 'all', limit).first<{id: string; value: string}>().catch(() => null) : null;
+  const standIn = stand ? await unseal<Catalogs>(env, `${hub.id}/${stand.id}/${PLAYER}`, stand.value) : null;
+  if (!made && !standIn) return {rows: {}, ...shownNow};
+  const out: Record<string, string[]> = {}, fresh: {row: string; sig: string; posters: string[]}[] = [];
   const before = new Map((kept.results as {kind: string; at: number; items: string}[]).map(row => [row.kind.slice(PREVIEW.length), {at: row.at, ...JSON.parse(row.items) as {sig: string; posters: string[]}}]));
   const where = (row: Row) => plainOf(row, true, trakt, served, limit, picks, off);
   // A hub or group Home keeps places for a person's own rows; only a person has anything in them.
-  const wanted = rows.filter(row => row.on && where(row)).slice(0, 16), time = now();
-  await inTurn(wanted.map(row => async () => {
-    const from = where(row)!, sig = (await sha(`${setup.uuid}/${setup.shape?.[`${from.type}/${from.id}`] ?? `v${setup.v}`}`)).slice(0, 16), had = before.get(row.id);
+  const time = now(), wanted: {row: Row; setup: Catalogs; from: {type: string; id: string}}[] = [
+    ...(made ? rows.filter(row => row.on && where(row)).slice(0, 16).map(row => ({row, setup: made!, from: where(row)!})) : []),
+    ...(standIn?.uuid ? lone.map(row => ({row, setup: standIn, from: {type: 'all', id: customId(sharedServed(row.id.slice(7)))}})) : [])];
+  await inTurn(wanted.map(({row, setup, from}) => async () => {
+    const sig = (await sha(`${setup.uuid}/${setup.shape?.[`${from.type}/${from.id}`] ?? `v${setup.v}`}`)).slice(0, 16), had = before.get(row.id);
     if (had?.sig === sig && time - had.at < PREVIEW_KEEP) {out[row.id] = had.posters; return;}
-    const answer = await fetch(`${at}/stremio/${setup.uuid}/catalog/${from.type}/${from.id}.json`, {headers: {accept: 'application/json', 'user-agent': 'AIOHub/1.0'}, signal: AbortSignal.timeout(PREVIEW_WAIT)}).catch(() => null);
+    const answer = await fetch(`${setup.at ?? env.AIOM_ORIGIN}/stremio/${setup.uuid}/catalog/${from.type}/${from.id}.json`, {headers: {accept: 'application/json', 'user-agent': 'AIOHub/1.0'}, signal: AbortSignal.timeout(PREVIEW_WAIT)}).catch(() => null);
     const metas = answer?.status === 200 ? ((await answer.json().catch(() => null)) as {metas?: {poster?: string}[]} | null)?.metas ?? [] : [];
     const posters = metas.map(meta => meta.poster).filter((poster): poster is string => typeof poster === 'string' && poster.startsWith('https://')).slice(0, 20);
     // Only a real answer is kept: an empty or failed one is asked for again next time.

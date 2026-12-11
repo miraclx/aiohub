@@ -228,7 +228,7 @@ export const MEMBER_KINDS: readonly {id: string; title: string}[] = [
   {id: 'trakt', title: 'Trakt needs you to sign in again'},
   // Trakt refusing their own account (worker/trakt.ts, ACCOUNT_REFUSED: locked, or a list or the watchlist full), theirs alone to put right.
   {id: 'refused', title: 'Trakt isn’t taking your plays'},
-  {id: 'silent', title: 'An app stopped reporting plays'},
+  {id: 'silent', title: 'An app isn’t sending your progress'},
   // Watching together (worker/together.ts): asked to join one; and their watch session: for whoever started it, who joined or left and who a
   // title isn't counted for; for everyone else in it, that the starter ended it; for anyone in it, a play refused while it runs, and how to leave.
   {id: 'invite', title: 'Asked to watch together'},
@@ -444,19 +444,19 @@ export function aboutRow(row: {id: string; source: string}, mine = true, limit: 
   // The account or accounts a row of their lists is filled from ("Trakt", "MDBList", "Trakt and MDBList"; "Trakt or MDBList" while it waits for one).
   const where = ['Trakt', 'MDBList', 'Trakt and MDBList', 'Trakt or MDBList'].find(name => name === row.source.split(' · ')[0]) ?? 'Trakt';
   // What feeds a row that follows their watching (fedBy, below), and what it has beyond their Trakt.
-  const from = fedBy(row.source), beyond = [...(from.lists ? [`${your} MDBList`] : []), ...(from.here ? [`${your} watching here`] : [])].join(' or ');
+  const from = fedBy(row.source), beyond = [...(from.lists ? [`${your} MDBList`] : []), ...(from.here ? [`${your} apps`] : [])].join(' or ');
   switch (row.id) {
     // Shows they downloaded here count as followed too (ahead.ts), as interest: never as watched.
-    case 'new-for-you': return !from.trakt ? (from.lists ? `New episodes of shows ${you} ${from.here ? 'watch or download here' : 'download here'} or have on ${your} MDBList, and watchlist movies now out to stream. Newest first, checked once a day. A title leaves once ${you} start it.`
-        : `New episodes of shows ${you} watch or download here, newest first, checked once a day. A show leaves once ${you} start the new episode.`)
-      : `From ${your} Trakt: new episodes of shows ${you} watch and watchlist movies out on disc or to stream, as Trakt dates them, newest first. A title leaves once ${you} start it.${beyond ? ` What only ${beyond} knows of is added, and shows ${you} downloaded here, checked once a day.` : ` Shows ${you} downloaded here are added, checked once a day.`}`;
+    case 'new-for-you': return !from.trakt ? (from.lists ? `New episodes of shows ${you} ${from.here ? 'watch or download' : 'download'} in ${your} apps or have on ${your} MDBList, and watchlist movies now out to stream. Newest first, checked once a day. A title leaves once ${you} start it.`
+        : `New episodes of shows ${you} watch or download in ${your} apps, newest first, checked once a day. A show leaves once ${you} start the new episode.`)
+      : `From ${your} Trakt: new episodes of shows ${you} watch and watchlist movies out on disc or to stream, as Trakt dates them, newest first. A title leaves once ${you} start it.${beyond ? ` Anything only in ${beyond} is added, and shows ${you} downloaded in ${your} apps, checked once a day.` : ` Shows ${you} downloaded in ${your} apps are added, checked once a day.`}`;
     case 'recommended-movies': case 'recommended-series': return row.source !== 'Trakt'
       ? `${kind} like the ones ${you} watched or downloaded lately, a few from each in turn, worked out once a day. What ${you} watched, downloaded or have on a watchlist is left out.`
       : `${kind} Trakt recommends for ${mine ? 'you' : 'them'}, mixed with ${kind.toLowerCase()} like the ones ${you} watched or downloaded lately. What both suggest comes first. What ${you} watched, downloaded or have on a watchlist is left out.`;
-    case 'up-next': return !from.trakt ? `Shows ${you} watch ${[...(from.here ? ['here'] : []), ...(from.lists ? [`on ${your} MDBList`] : [])].join(' or ') || 'here'} that have a next episode out, the ones ${you} watched most lately first.`
-      : `From ${your} Trakt: shows with an episode ${you} haven’t watched yet, the ones ${you} watched most lately first.${beyond ? ` Shows only ${beyond} knows of come after.` : ''}`;
+    case 'up-next': return !from.trakt ? `Shows ${you} watch ${[...(from.here ? [`in ${your} apps`] : []), ...(from.lists ? [`on ${your} MDBList`] : [])].join(' or ') || `in ${your} apps`} that have a next episode out, the ones ${you} watched most lately first.`
+      : `From ${your} Trakt: shows with an episode ${you} haven’t watched yet, the ones ${you} watched most lately first.${beyond ? ` Shows only in ${beyond} come after.` : ''}`;
     case 'watchlist': return row.source === 'Trakt and MDBList' ? `${Your} Trakt and MDBList watchlists as one list, newest added first. A title on both shows once.` : `${Your} ${['MDBList', 'Trakt or MDBList'].includes(row.source) ? row.source : 'Trakt'} watchlist, newest added first.`;
-    case 'recently-watched': return `What ${you} watched lately, newest first, each show once. From ${said([...(from.trakt ? [`${your} Trakt history`] : []), ...(from.lists ? [`${your} MDBList`] : []), ...(from.here || !(from.trakt || from.lists) ? [`what ${you} finished here`] : [])])}.`;
+    case 'recently-watched': return `What ${you} watched lately, newest first, each show once. From ${said([...(from.trakt ? [`${your} Trakt history`] : []), ...(from.lists ? [`${your} MDBList`] : []), ...(from.here || !(from.trakt || from.lists) ? [`what ${you} finished in ${your} apps`] : [])])}.`;
     case 'trakt-lists': return `${Your} own ${where} lists, a tile for each. Opening a tile shows that list. Checked once a day.`;
     case 'trakt-liked-lists': return `${where} lists ${you} liked, a tile for each. Opening a tile shows that list. Checked once a day.`;
     // The shared rows of folders (worker/native.ts, homeOf): each folder is a public list of films and one of shows, taken in turn,
@@ -798,7 +798,7 @@ export const NOW_PLACE = /^right-now(?:-(\d{1,2}))?$/;
 export const isNow = (id: string) => NOW_PLACE.test(id);
 export const isPlace = (id: string) => isNow(id) || PLACE.test(id);
 /* How every pick place reads on a Home, whichever id it has (current, below, says so of a place kept under its old name). */
-export const PLACE_SHOWN = {title: 'Picked for you', kind: 'Picked for you', source: 'Picked daily'} as const;
+export const PLACE_SHOWN = {title: 'Daily row', kind: 'Daily row', source: 'New each day'} as const;
 export const nowRow = (n = 1): Row => ({id: n === 1 ? NOW : `right-now-${n}`, ...PLACE_SHOWN, origin: 'hub', on: true, core: true});
 /* A Home's rows with `right-now` where it has none: before its first `for-you-N` place, else last (every Home has had it since 3 Dec). */
 export function withNow(rows: Row[]): Row[] {
@@ -1047,11 +1047,13 @@ export const pickable = (id: string) => PICKABLE.has(id) || isPlace(id) || isSha
    - Watchlist: Trakt, MDBList, or both. Recommended: Trakt, or what they watched. My lists and Lists I liked: Trakt, MDBList,
      or both.
    - Recently Watched, Up Next and New for you, by one rule (feedOf): each account that feeds the row for them, Trakt then
-     MDBList, and "watched here" where their watching here adds to it.
+     MDBList, and "your apps" where what they watch in their apps adds to it.
    - Each Trakt list of their own or that they liked: Trakt.
    - A list of their own on MDBList, added from Add row ("MDBList · your list"): MDBList. One added by its link is public.
    A For you row has no source: its line says why it was picked. */
-const FEEDS = new Set(['Trakt', 'MDBList', 'Trakt and MDBList', 'Trakt and played here', 'MDBList and played here', 'Trakt, MDBList and played here', 'Played here']);
+const FEEDS = new Set(['Trakt', 'MDBList', 'Trakt and MDBList', 'Trakt and your apps', 'MDBList and your apps', 'Trakt, MDBList and your apps', 'Your apps',
+  // (As a row saved before 11 Dec may still say it.)
+  'Trakt and played here', 'MDBList and played here', 'Trakt, MDBList and played here', 'Played here']);
 const FOLLOWS = new Set(['watchlist', 'recommended-movies', 'recommended-series', 'recently-watched', 'up-next', 'new-for-you']);
 const ACTIVITY = new Set(['recommended-movies', 'recommended-series', 'recently-watched', 'up-next', 'new-for-you']);
 export function pillOf(row: {id: string; source: string}, mine = true): string | undefined {
@@ -1064,7 +1066,7 @@ export function pillOf(row: {id: string; source: string}, mine = true): string |
   if (!FEEDS.has(from)) return undefined;
   if (ACTIVITY.has(row.id)) return `From ${your} activity`;
   const fed = fedBy(from), accounts = [...(fed.trakt ? ['Trakt'] : []), ...(fed.lists ? ['MDBList'] : [])];
-  return accounts.length ? `${Your} ${said([...accounts, ...(fed.here ? ['watched here'] : [])])}` : fed.here ? `What ${you}’ve watched here` : undefined;
+  return accounts.length ? `${Your} ${said([...accounts, ...(fed.here ? [`${your} apps`] : [])])}` : fed.here ? `What ${you}’ve watched in ${your} apps` : undefined;
 }
 export const sourceShown = (row: Row, limit: Limit = 'all') => (row.id === 'trending-movies' || row.id === 'trending-series') && limit === 'all' ? 'Trakt' : row.source;
 export const isTrakt = (item: Row) => item.source === 'Trakt' || item.source.startsWith('Trakt ·');
@@ -1181,9 +1183,21 @@ export const roughly = (count: number) => (count < 100 ? count : Number(count.to
    to it, a server having trouble) is not here: Background work says what waits for Trakt (owner, 11 Dec: learned:D-ST-2). Their Trakt
    sync is a line only when someone has to do something: Trakt wants them to sign in again, or MDBList refuses their key
    (MDBLIST_REFUSED). Trakt refusing their account itself (TRAKT_REFUSED) is told apart and kept, not yet a line. `key`: what the line is about, the same however its words change (how long a player has been
-   paused), so it is told once. How long each is let be before it is said: a history that has stopped (it tries again by itself, so only
-   once it has not managed for a day), a profile still being set up after it was made. */
+   paused), so it is told once. How long each is let be before it is said: a profile still being set up after it was made; and, in Background work only, a history
+   copy that has stopped (it tries again by itself, so only once it has not managed for a day: backgroundNotes). */
 export const LOOK_AFTER = 3600, STOPPED_AFTER = 86400;
+/* What puts itself right but is worth knowing, said in Background work on Status (src/pages.tsx, Background) and nowhere else: never a Needs
+   a look line nor a notification (owner, 11 Dec: learned:D-ST-2). Someone's history being copied (worker/level.ts) that has failed for over
+   STOPPED_AFTER, and someone's history not yet back in their apps after their setup was made again (worker/history.ts, owed for over a
+   day). One line each, by name. */
+export const LEVEL_STOPPED = (name: string) => `Copying ${name}’s watch history has stopped for now. It tries again by itself.`;
+export const OWED_SAID = (name: string) => `Some of ${name}’s history isn’t back in their apps yet. It keeps trying by itself.`;
+export function backgroundNotes(people: NeedPerson[], now: number): string[] {
+  const time = now / 1000;
+  return people.filter(person => !person.left).flatMap(person => [
+    ...(person.level?.failing && person.level.why && !person.history?.again && time - person.level.failing > STOPPED_AFTER ? [LEVEL_STOPPED(person.name)] : []),
+    ...(person.historyOwed ? [OWED_SAID(person.name)] : [])]);
+}
 /* Trakt refusing a person's account itself, by the status its look at their account (worker/sync.ts, match) answered with, as Trakt's
    API names them: 420 over the account's limits, 423 locked, 426 for VIP accounts only. Anything else that fails (no answer, a fault on
    Trakt's side, being asked to wait, a 403, which Trakt's API gives for the hub's own app, not one account: learned:D-ST-2) is Trakt
@@ -1206,8 +1220,10 @@ export const actsOn = (why?: string | null) => why === MDBLIST_REFUSED || !!refu
 export const leftSaid = (name: string) => `${name} left the hub.`, LEFT_SAID = 'You left this hub. Whoever runs it can bring you back.';
 export const backSaid = (name: string) => `${name} is back. Their apps need to sign in again with the new app password, under Devices.`;
 /* `silent`: an app of theirs that stopped reporting plays (worker/api.ts, silentQuery): by device ("Strand · Mac"), when it last reported
-   one (unix seconds; null for never). */
-export interface NeedPerson {id: string; name: string; left?: number; paused?: boolean; over?: boolean; made?: number; ready?: boolean; historyOwed?: number; silent?: {device: string; since: number | null}[];
+   one (unix seconds; null for never). `signin`: their apps failing to sign in (worker/front.ts, signInFailed): the first failure since
+   the last good sign-in, and the latest (unix seconds). */
+export const SIGNIN_FOR = 1800, SIGNIN_LAST = 86400, SIGNIN_SAID = 'Their apps can’t sign in. Check their account on the streaming server.';
+export interface NeedPerson {id: string; name: string; left?: number; paused?: boolean; over?: boolean; made?: number; ready?: boolean; historyOwed?: number; silent?: {device: string; since: number | null}[]; signin?: {since: number; at: number};
   history?: {again: boolean} | null; matching?: {on?: boolean; failing?: number | null; why?: string | null; until?: number} | null; level?: {failing?: number | null; why?: string | null} | null}
 /* A paused player still using up requests (worker/api.ts, `used`), by device; never what was playing. */
 export interface Left {person: string; device: string; since: number; used: number; now: number}
@@ -1226,15 +1242,18 @@ export function needsOf<P extends NeedPerson>(people: P[], left: Left[], now: nu
     // owner's to decide: learned:D-ST-2.)
     if (person.history?.again) add('trakt-again', 'accounts', 'Trakt needs them to sign in again.');
     else if (failing && matching!.why === MDBLIST_REFUSED) add('mdblist-key', 'accounts', 'MDBList isn’t accepting their key.');
-    if (person.level?.failing && person.level.why && !person.history?.again && time - person.level.failing > STOPPED_AFTER) add('level', 'accounts', 'Bringing in their history has stopped for now. It tries again by itself.');
-    // Their history, kept by the hub, not yet taken in by their setup made again (worker/history.ts): only once that is over a day.
-    if (person.historyOwed) add('owed', 'accounts', 'Their history from before their setup was made again hasn’t reached it yet. The hub keeps trying by itself.');
+    // (Their history being copied and stopped for now, or not yet back in their apps after their setup was made again: both put themselves
+    // right, so neither is a line here nor told; Background work says each, as it says Trakt not answering: backgroundNotes, below.
+    // Owner, 11 Dec: learned:D-ST-2.)
     if (person.ready === false && person.made && time - person.made > LOOK_AFTER) add('profile', 'devices', 'Their profile can’t sign in to an app yet.');
     // Past today's limit (worker/requests.ts): the manager can give them a little more for today. Not while they are paused anyway.
     if (person.over && !person.paused) add('limit', 'settings', 'Reached today’s limit.', true);
     for (const item of left) if (item.person === person.id) add(`paused ${item.device}`, 'devices', `${item.device ? item.device.replace(' · ', ' on ') : 'A player app'} has been paused for ${span(item.now - item.since)} and has used about ${roughly(item.used)} requests.`);
     // An app that plays without reporting (learned:L-DL-05): until it reports again. The date in UTC, as a notification says it too.
-    for (const item of person.silent ?? []) add(`silent ${item.device}`, 'devices', `${item.device.replace(' · ', ' on ')} hasn’t reported plays${item.since ? ` since ${new Date(item.since * 1000).toLocaleDateString('en-GB', {day: 'numeric', month: 'short', timeZone: 'UTC'})}` : ''}. Ask them to check ${item.device.split(' · ')[0]} is up to date.`);
+    for (const item of person.silent ?? []) add(`silent ${item.device}`, 'devices', `Looks like they’re watching on ${item.device.replace(' · ', ' on ')}, but it isn’t sending their progress${item.since ? ` (none since ${new Date(item.since * 1000).toLocaleDateString('en-GB', {day: 'numeric', month: 'short', timeZone: 'UTC'})})` : ''}. Ask them to check it’s up to date.`);
+    // Their apps failing to sign in (worker/front.ts, signInFailed: refused by the server, or its brake), only once it keeps failing:
+    // failures over SIGNIN_FOR with none good since, the last within SIGNIN_LAST. A good sign-in ends it.
+    if (person.signin && person.signin.at - person.signin.since >= SIGNIN_FOR && time - person.signin.at < SIGNIN_LAST) add('signin', 'devices', SIGNIN_SAID);
     return out;
   });
 }
@@ -1265,8 +1284,8 @@ export const inAbout = (seconds: number) => seconds < 3600 ? 'in under an hour' 
 /* The hub's database past 70% of today's reads (worker/reads.ts): on Needs a look and told once a day, `when` the day starts again
    (inAbout). Every hub on this copy shares the database, so it is the copy's day, whichever hub reads most. */
 // The Today card's line, on the Free plan, whatever the share: so the manager can see the day coming before it is a Needs a look line.
-export const readsToday = (reads: {read: number; share: number}) => `The hub’s database has read about ${roughly(reads.read)} of the 5,000,000 rows it may read a day (${reads.share}%).`;
-export const readsSaid = (share: number, when: string) => `The hub’s database has used ${share}% of what it may read today. If it runs out, apps and this site stop until the day starts again, ${when}.`;
+export const readsToday = (reads: {read: number; share: number}) => `AIOHub has used ${reads.share}% of today’s database allowance (about ${roughly(reads.read)} of 5,000,000 reads).`;
+export const readsSaid = (share: number, when: string) => `AIOHub has used ${share}% of today’s database allowance. If it runs out, apps and this site stop until the day starts again, ${when}.`;
 /* A busy day (worker/requests.ts, busyOf), one way for the bar on People (src/live.ts, busyLine) and the notification, `when` the day
    starts again (inAbout): told once a day, by the day (worker/api.ts, needsNow). */
 export function busySaid(busy: {share: number; top: string; assumed?: number}, when: string) {
@@ -1350,16 +1369,17 @@ export const hasLists = (person: Person) => person.lists || !!person.listsKept;
    together (rows.ts, watchedOf; ahead.ts): their Trakt when it is connected to the hub, their MDBList when they keep a key, and
    what they watched here. Their watching here is
    named where it adds to the row: always without Trakt, and with Trakt only while their Trakt sync is off (with it on, Trakt
-   has what they watch here already). As a row's `source`: "Trakt", "MDBList", "Trakt and MDBList", each with "and played here"
-   where that holds, or "Played here" alone. */
-export const TRAKT_AND_HERE = 'Trakt and played here', HERE_AND_LISTS = 'MDBList and played here', ALL_THREE = 'Trakt, MDBList and played here';
+   has what they watch here already). As a row's `source`: "Trakt", "MDBList", "Trakt and MDBList", each with "and your apps"
+   where that holds, or "Your apps" alone (said so to everyone, the manager too: a row's source, as its pill says "Their Trakt and their
+   apps"). Before 11 Dec "and played here" and "Played here", which a row saved then may still say (FEEDS, fedBy). */
+export const TRAKT_AND_HERE = 'Trakt and your apps', HERE_AND_LISTS = 'MDBList and your apps', ALL_THREE = 'Trakt, MDBList and your apps';
 /* Whether the hub itself reads their Trakt: connected to the hub, and not waiting for them to sign in again. */
 const hubTrakt = (person: Person) => !!person.history && !person.history.again;
 export const feedOf = (person: Person) => {
   const trakt = hubTrakt(person), lists = hasLists(person), here = trakt ? !!person.history && !person.matching?.on : !!person.played || !lists;
-  return trakt ? (lists ? (here ? ALL_THREE : 'Trakt and MDBList') : here ? TRAKT_AND_HERE : 'Trakt') : lists ? (here ? HERE_AND_LISTS : 'MDBList') : 'Played here';
+  return trakt ? (lists ? (here ? ALL_THREE : 'Trakt and MDBList') : here ? TRAKT_AND_HERE : 'Trakt') : lists ? (here ? HERE_AND_LISTS : 'MDBList') : 'Your apps';
 };
-export const fedBy = (source: string) => ({trakt: /^Trakt\b/.test(source), lists: /\bMDBList\b/.test(source), here: /layed here$/.test(source)});
+export const fedBy = (source: string) => ({trakt: /^Trakt\b/.test(source), lists: /\bMDBList\b/.test(source), here: /(layed here|our apps)$/.test(source)});
 /* How far Watched titles "Left out everywhere" reaches for someone (worker/native.ts, wantedOf). The rows the hub serves go by the
    hub's own seen; every other AIOMetadata leaves it out of by what it reads: their MDBList with MDBList sync on (what they play here
    goes there). It reads no Trakt: the hub's Trakt connection is never handed to it.

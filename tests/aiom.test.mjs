@@ -2988,6 +2988,18 @@ test('lists shared with the hub: hers alone to share, her own or ones she liked;
   } finally {await idle(); sql("DELETE FROM shared_lists WHERE hub = 'elsewhere'; DELETE FROM requests WHERE hub = 'elsewhere'; DELETE FROM requests_people WHERE hub = 'elsewhere'; DELETE FROM secrets WHERE hub = 'elsewhere'; DELETE FROM rows_keys WHERE hub = 'elsewhere'; DELETE FROM people WHERE hub = 'elsewhere'; DELETE FROM groups WHERE hub = 'elsewhere'; DELETE FROM hubs WHERE id = 'elsewhere'");}
   // Renamed too on Dot's Home, where it was not given a name of its own.
   await syncAll(); assert.equal(listRow(mineId).name, 'Heist nights, extended');
+  // A list as a row of its own on the hub's Home is a row of titles in the apps, so the site pictures it by its posters as any row
+  // (src/home.tsx, RowArt). The hub's setup never holds it: its posters are asked of the setup of someone who follows that Home under
+  // its content limit (not Ben, under Kids; not Dot, with a Home of her own), and kept like the rest.
+  {
+    const hubNow = (await owner('GET', '/api/state')).body.hub, was = hubNow.rows, key = `shared.${mineId}`;
+    assert.equal((await owner('PUT', '/api/hub', {...hubNow, rows: [{id: key, title: 'Heist nights', kind: 'List', source: 'Shared by Ada', origin: 'hub', on: true}, ...was]})).status, 200); await syncAll();
+    fake.catalogs = []; const posters = (await owner('GET', '/api/previews')).body.rows[key], via = fake.catalogs.splice(0).filter(one => one.endsWith(`.list_shared_${mineId}`));
+    assert.equal(via.length, 1, 'asked once'); assert.equal(posters?.length, 2); assert.equal(posters[0].split('/')[3], via[0].split('/')[0], 'from that setup');
+    assert.ok(![playerOf('Ben')[0], playerOf('Dot')[0]].includes(via[0].split('/')[0]), 'someone who follows the hub’s Home, under its limit');
+    fake.catalogs = []; assert.deepEqual((await owner('GET', '/api/previews')).body.rows[key], posters); assert.deepEqual(fake.catalogs.filter(one => one.includes('list_shared_')), [], 'then kept');
+    const back = (await owner('GET', '/api/state')).body.hub; assert.equal((await owner('PUT', '/api/hub', {...back, rows: was})).status, 200); await syncAll();
+  }
   // One list shared no more: its tile goes from everyone's row, and the hub's setups are due to be brought in step.
   sql('DELETE FROM foryou_sync'); assert.equal((await shareAs(adaSite, 'ada', 'trakt-mine.501', false)).status, 200);
   assert.deepEqual((await sharedTo(dot))[0].lists.map(list => list.title), ['Liked one']); assert.deepEqual(sql('SELECT hub FROM foryou_sync'), [{hub: hubId}]);
@@ -4396,7 +4408,7 @@ test('pick places: five through each person’s Home, on their own setups only, 
   // A place saved with a Home keeps no name of its own, whichever id it has.
   const hubNow = (await owner('GET', '/api/state')).body.hub;
   assert.equal((await owner('PUT', '/api/hub', {...hubNow, rows: [{id: 'for-you-1', title: 'Mine now', kind: 'For you', source: 'Picked daily', origin: 'hub', on: true, core: true}, ...hubNow.rows]})).status, 200);
-  assert.equal((await owner('GET', '/api/state')).body.hub.rows[0].title, 'Picked for you');
+  assert.equal((await owner('GET', '/api/state')).body.hub.rows[0].title, 'Daily row');
   assert.equal((await owner('PUT', '/api/hub', {...(await owner('GET', '/api/state')).body.hub, rows: hubNow.rows})).status, 200); assert.deepEqual(await syncAll(), {state: 'ok'});
 });
 test('once a day after five (UTC) each person is picked for, one a run, and then a run of its own brings their setups in step', async () => {
@@ -9302,7 +9314,7 @@ test('a copy a setup made again did not take in is owed to it: never replaced by
     // Resting, and due by the day otherwise: still not copied over.
     sql("UPDATE server_history SET at = at - 172800000 WHERE person = 'dan'"); changedAgo('dan', 31 * minute);
     const resting = copyOf('dan').body; assert.deepEqual((await copyRuns(uuid, 1)).filter(call => call.endsWith(uuid)), [], 'resting'); assert.equal(copyOf('dan').body, resting);
-    // Owed over a day: said on their page (and under Needs a look).
+    // Owed over a day: said on their page (and in Background work, never under Needs a look: learned:D-ST-2).
     sql(`UPDATE server_history SET owed = ${Date.now() - 2 * 86_400_000} WHERE person = 'dan'`); assert.ok(await shown() > 0);
     // Taken in: paid, and the copy is made again as ever, now of all of it.
     fake.importRefuse = 0; sql("UPDATE server_history SET retry = 0 WHERE person = 'dan'"); await copyRuns(uuid);
@@ -9718,7 +9730,7 @@ test('Home moves by itself only when the apps fail, its own check fails twice a 
     // Said once: the card, and one line to the address, naming servers and counting people.
     assert.deepEqual(hub.failover.moved, {at: Math.floor(at / 1000), from: UP_HOST(), to: TWO_HOST(), people: 3});
     assert.equal(notified.calls.length, 1); const [call] = notified.calls;
-    assert.equal(call.path, '/notify/ntfy.sh/hub-alerts-test'); assert.equal(call.headers.title, 'AIOHub: It acted'); assert.equal(call.body, `Moved to ${TWO_HOST()}: ${UP_HOST()} stopped answering for 3 people.`);
+    assert.equal(call.path, '/notify/ntfy.sh/hub-alerts-test'); assert.equal(call.headers.title, 'AIOHub: Switched servers'); assert.equal(call.body, `${TWO_HOST()} is now in use for Home: ${UP_HOST()} stopped answering for 3 people.`);
     assert.deepEqual(hub.failover.notify, {address: 'https://ntfy.sh/hub-alerts-test', host: 'ntfy.sh', at: Math.floor(at / 1000), result: 'ok'});
   } finally {fake.dead.delete('one:aiom');}
   sql(`UPDATE hubs SET data = json_set(data, '$.homesAlso', json('[{"url":"${UP}"}]')); DELETE FROM secrets WHERE kind = 'aiom@${THIRD_HOST}'; UPDATE rows_cache SET items = (SELECT json_group_array(value) FROM json_each(rows_cache.items) WHERE value != '${THIRD}') WHERE kind = 'home-behind'; DELETE FROM rows_cache WHERE kind = 'home-behind' AND items = '[]'`);
@@ -9735,7 +9747,7 @@ test('Home moves by itself only when the apps fail, its own check fails twice a 
   try {
     for (let n = 0; n < 2; n++) {at += 60_000; failingAt(at, 2); assert.equal(await trigger(at), n === 1);}
     assert.equal((await shownHomes()).metaUrl, UP); for (const name of everyone) assert.equal(aiomOf(name).at, UP, name);
-    assert.deepEqual(lines().slice(1), [`Moved to ${UP_HOST()}: ${TWO_HOST()} stopped answering for 2 people.`]);
+    assert.deepEqual(lines().slice(1), [`${UP_HOST()} is now in use for Home: ${TWO_HOST()} stopped answering for 2 people.`]);
   } finally {fake.dead.delete('two:aiom');}
   assert.equal((await syncedAll()).state, 'ok');
   // On and off: that one failing again moves it again, but the same line is not said twice in six hours.
@@ -9754,17 +9766,17 @@ test('Home: with no other server passing nothing moves, It needs you is said onc
   try {
     for (let n = 0; n < 3; n++, at += 60_000) {failingAt(at, 3); assert.equal(await trigger(at), false);}
     const line = `No other Home server answered, so everyone is still on ${UP_HOST()}. Add another one to the list.`;
-    assert.equal((await shownHomes()).metaUrl, UP); assert.deepEqual(lines().slice(before), [line], 'once'); assert.equal(notified.calls.at(-1).headers.title, 'AIOHub: It needs you');
+    assert.equal((await shownHomes()).metaUrl, UP); assert.deepEqual(lines().slice(before), [line], 'once'); assert.equal(notified.calls.at(-1).headers.title, 'AIOHub: Needs a look');
     assert.deepEqual((await shownHomes()).failover.needs, [line]);
   } finally {fake.dead.delete('one:aiom'); fake.dead.delete('two:aiom');}
   // It answers: that line goes. The one that failed when asked stays greyed, and less cover, until its own check passes (worker/tiers.ts).
-  assert.equal(await trigger(at), false); assert.deepEqual((await shownHomes()).failover.needs, [`${TWO_HOST()} no longer passes its check: Home has nowhere else to go.`]);
+  assert.equal(await trigger(at), false); assert.deepEqual((await shownHomes()).failover.needs, [`${TWO_HOST()} isn’t working: Home has no backup left.`]);
   assert.equal((await shownHomes()).homesAlso[0].failing.why, 'no answer');
   // Nobody using it: no app failing to count, its own check failing twice (five minutes apart, as runs come) moves it.
   sql(`DELETE FROM server_people; UPDATE devices SET seen = 0`); fake.dead.add('one:aiom');
   try {
     at += 60_000; assert.equal(await trigger(at), false); at += 300_000; assert.equal(await trigger(at), true);
-    assert.equal((await shownHomes()).metaUrl, TWO); assert.equal(lines().at(-1), `Moved to ${TWO_HOST()}: ${UP_HOST()} stopped answering.`);
+    assert.equal((await shownHomes()).metaUrl, TWO); assert.equal(lines().at(-1), `${TWO_HOST()} is now in use for Home: ${UP_HOST()} stopped answering.`);
     assert.equal((await shownHomes()).failover.moved.people, 0);
   } finally {fake.dead.delete('one:aiom');}
   await calmed();
@@ -9906,8 +9918,8 @@ test('Streams: nothing moves, but lookups failing on the first with its own chec
   fake.dead.add(`${side}:aios`);
   try {
     for (let n = 0; n < 3; n++, at += 60_000) {failingAt(at, 1, 'aiostreams'); assert.equal(await trigger(at), false);}
-    const line = `Streams are coming from ${host(OTHER)}: ${host(streamsOn)} stopped answering.`;
-    assert.deepEqual(lines().slice(before), [line], 'once'); assert.equal(notified.calls.at(-1).headers.title, 'AIOHub: It acted');
+    const line = `${host(OTHER)} is now in use for streams: ${host(streamsOn)} stopped answering.`;
+    assert.deepEqual(lines().slice(before), [line], 'once'); assert.equal(notified.calls.at(-1).headers.title, 'AIOHub: Switched servers');
     const hub = await shownHomes(); assert.equal(hub.hostUrl || UP, streamsOn, 'nothing moved'); assert.deepEqual(hub.failover.streams, {from: host(OTHER), since: Math.floor(AT(2) / 1000), was: host(streamsOn)});
   } finally {fake.dead.delete(`${side}:aios`);}
   // It answers again: the card no longer says so.
@@ -9930,8 +9942,8 @@ test('Streams: nothing moves, but lookups failing on the first with its own chec
     assert.equal(lines().length, before + 2); assert.equal((await shownHomes()).failover?.needs, undefined, 'once is a blip'); assert.equal((await shownHomes()).streamsAlso[0].failing, undefined);
     asked = fake.asked.length; assert.equal(await trigger(hour + 1_800_000), false); assert.ok(!fake.asked.slice(asked).some(call => call.startsWith(`${other}:aios`)), 'not again within the hour');
     assert.equal(await trigger(hour + 3_600_000), false);
-    const line = `${host(OTHER)} no longer passes its check: Streams have nowhere else to go.`;
-    assert.deepEqual(lines().slice(before + 2), [line], 'once'); assert.equal(notified.calls.at(-1).headers.title, 'AIOHub: It needs you'); assert.deepEqual((await shownHomes()).failover.needs, [line]);
+    const line = `${host(OTHER)} isn’t working: Streams have no backup left.`;
+    assert.deepEqual(lines().slice(before + 2), [line], 'once'); assert.equal(notified.calls.at(-1).headers.title, 'AIOHub: Needs a look'); assert.deepEqual((await shownHomes()).failover.needs, [line]);
     assert.deepEqual((await shownHomes()).streamsAlso[0].failing, {since: Math.floor(hour / 1000), why: 'no answer'});
     assert.equal(await trigger(hour + 7_200_000), false); assert.deepEqual(lines().slice(before + 2), [line], 'not said again');
   } finally {fake.dead.delete(`${other}:aios`);}
@@ -9979,8 +9991,8 @@ test('tiered readiness: only the next in line is made ready, one standing by hol
       const hub = await shownHomes();
       assert.deepEqual(await order(), [[THREE, 'next', null], [TWO, 'standby', 'no answer']]); assert.equal(hub.homesAlso[1].failing.since, Math.floor((at - 3_600_000) / 1000));
       assert.equal(JSON.parse(sql("SELECT data FROM hubs WHERE id = 'tier-other'")[0].data).homesAlso[0].url, TWO);
-      assert.deepEqual(lines().slice(sent), [`${TWO_HOST()} no longer passes its check: Home has one server fewer to go to.`], 'said once');
-      assert.deepEqual(hub.failover.needs, [`${TWO_HOST()} no longer passes its check: Home has one server fewer to go to.`]);
+      assert.deepEqual(lines().slice(sent), [`${TWO_HOST()} isn’t working: Home has one backup fewer.`], 'said once');
+      assert.deepEqual(hub.failover.needs, [`${TWO_HOST()} isn’t working: Home has one backup fewer.`]);
       assert.deepEqual(homesBehind().map(row => [row.person, JSON.parse(row.items)]), everyone.map(name => [name, [THREE]]));
       await homesNow(); for (const name of everyone) {assert.equal(fake.homes.get(readyOn(THREE, name)?.uuid)?.server, 'three', name); assert.ok(readyOn(TWO, name)?.uuid, `${name}: kept on the second`);}
       assert.equal((await shownHomes()).homesAlso[0].ready, true);
@@ -10097,7 +10109,7 @@ test('Needs a look told: each new line sent once to the notification address, na
     assert.ok(Object.keys(JSON.parse(sql("SELECT items FROM rows_cache WHERE kind = 'needs'")[0].items).told).includes(`${two.id} limit`));
     past(9); at += 60_000; await look(at); assert.deepEqual(limits(), [], 'not before its quarter hour');
     at += 900_000; await look(at); assert.deepEqual(limits(), [`${one.name}: Reached today’s limit.`]); assert.ok(!notified.calls.some(call => call.body.startsWith(`${two.name}: `)), 'what was there at first is never told');
-    const [call] = notified.calls.filter(one_ => one_.body.endsWith('limit.')); assert.deepEqual([call.path, call.headers.title], ['/notify/ntfy.sh/needs-test', 'AIOHub: It needs you']);
+    const [call] = notified.calls.filter(one_ => one_.body.endsWith('limit.')); assert.deepEqual([call.path, call.headers.title], ['/notify/ntfy.sh/needs-test', 'AIOHub: Needs a look']);
     // (Nothing any line says is what anyone watched: no title held here is in any.)
     const titles = sql('SELECT DISTINCT title FROM plays WHERE length(title) > 3').map(row => row.title);
     for (const line of notified.calls.map(one_ => one_.body)) for (const title of titles) assert.ok(!line.includes(title), line);
@@ -10134,7 +10146,7 @@ test('Needs a look told: the hub at its daily budget is one line of its own, nam
     // At it: told once, the line alone.
     sql(`UPDATE requests SET count = 100 WHERE day = '${day}' AND hub = '${id}'`);
     at += 900_000; await look(at); assert.equal(lines().length, 1); assert.match(lines()[0], LINE);
-    const [call] = notified.calls.filter(one => LINE.test(one.body)); assert.deepEqual([call.path, call.headers.title], ['/notify/ntfy.sh/needs-hub-test', 'AIOHub: It needs you']);
+    const [call] = notified.calls.filter(one => LINE.test(one.body)); assert.deepEqual([call.path, call.headers.title], ['/notify/ntfy.sh/needs-hub-test', 'AIOHub: Needs a look']);
     assert.ok(Object.keys(JSON.parse(sql("SELECT items FROM rows_cache WHERE kind = 'needs'")[0].items).told).includes('#hub budget'));
     notified.calls = []; at += 900_000; await look(at); assert.deepEqual(lines(), [], 'not again while it stays');
     // A tenth more for today: the line goes, and nothing is sent.
@@ -10155,7 +10167,7 @@ test('Needs a look told: a busy day once a day, old setups still there past 30 d
   const backup = sql(`SELECT at, items FROM rows_cache WHERE hub = '${id}' AND person = '#hub' AND kind = 'backup'`)[0];
   let at = Date.now(); const s = Math.floor(at / 1000), DAY = 86_400, utc = t => new Date(t * 1000).toLocaleDateString('en-GB', {day: 'numeric', month: 'short', timeZone: 'UTC'});
   const LATE = 'Old setups on 127.0.0.1:9 couldn’t be removed yet. The hub keeps trying weekly; your keys may still be there.', BACKUP = 'No backup downloaded in 30 days.';
-  const SILENT = `${one.name}: Strand on Mac hasn’t reported plays since ${utc(s - 20 * DAY)}. Ask them to check Strand is up to date.`;
+  const SILENT = `${one.name}: Looks like they’re watching on Strand on Mac, but it isn’t sending their progress (none since ${utc(s - 20 * DAY)}). Ask them to check it’s up to date.`;
   const said = () => notified.calls.map(call => call.body), busy = () => said().filter(line => line.startsWith('Busy day:'));
   sql(`DELETE FROM rows_cache WHERE kind = 'needs'; DELETE FROM requests WHERE day = '${day}'`); assert.equal((await owner('DELETE', '/api/host/notify')).status, 200);
   try {
@@ -10177,6 +10189,15 @@ test('Needs a look told: a busy day once a day, old setups still there past 30 d
     for (const line of [LATE, BACKUP, SILENT]) assert.ok(said().includes(line), `${line}\n${said().join('\n')}`);
     // (What she played is in none of them.)
     assert.ok(!said().some(line => line.includes('Quiet Title')));
+    // Her apps failing to sign in (front.ts, SIGNIN_FAILING): one failure, or failures within half an hour, are no line; failing for half an
+    // hour and more with none good since is, under her name on the page and told; a good sign-in (the row let go) ends it.
+    {const SIGNIN = `${one.name}: Their apps can’t sign in. Check their account on the streaming server.`, mine = () => sql(`SELECT 1 FROM rows_cache WHERE hub = '${id}' AND person = '${one.id}' AND kind = 'signin-failing'`);
+      const failing = (since, last) => sql(`INSERT INTO rows_cache (hub, person, kind, at, items) VALUES ('${id}', '${one.id}', 'signin-failing', ${last}, '{"since":${since}}') ON CONFLICT (hub, person, kind) DO UPDATE SET at = excluded.at, items = excluded.items`);
+      const signin = async () => (await owner('GET', '/api/state')).body.hub.people.find(person => person.id === one.id).signin;
+      let t = Math.floor(at / 1000); failing(t - 1700, t - 30); notified.calls = []; at += 900_000; await look(at); assert.ok(!said().includes(SIGNIN), 'within half an hour: not yet');
+      t = Math.floor(at / 1000); failing(t - 1900, t - 30); await look(at += 900_000); assert.deepEqual(said().filter(line => line === SIGNIN), [SIGNIN], said().join('\n'));
+      assert.deepEqual(await signin(), {since: t - 1900, at: t - 30}); sql(`DELETE FROM rows_cache WHERE hub = '${id}' AND person = '${one.id}' AND kind = 'signin-failing'`);
+      assert.equal(await signin(), undefined); assert.deepEqual(mine(), []);}
     notified.calls = []; at += 900_000; await look(at); assert.deepEqual(said().filter(line => [LATE, BACKUP, SILENT].includes(line) || line.startsWith('Busy day:')), [], 'not again while they stay');
     // The next day the busy day is told again (once a day); the rest stay and are not.
     // (Looked at twice a day meanwhile, as the cron does at least: a line not seen for a day is new again.)
@@ -10200,7 +10221,7 @@ test('the hub’s database past 70% of today’s reads: on Needs a look and Toda
   const look = async at => assert.equal((await fetch(`${BASE}/api/__test/step?name=needs&time=${at}`, {method: 'POST'})).status, 200);
   const vars = set => fetch(`${BASE}/api/__test/vars`, {method: 'POST', body: JSON.stringify(set)}), day = new Date().toISOString().slice(0, 10);
   const setRead = n => sql(`INSERT INTO runs (job, at, count, since) VALUES ('reads:${day}', 1, ${n}, 0) ON CONFLICT (job) DO UPDATE SET count = excluded.count`);
-  const reads = async () => (await owner('GET', '/api/state')).body.hub.reads, said = () => notified.calls.map(call => call.body).filter(line => line.startsWith('The hub’s database'));
+  const reads = async () => (await owner('GET', '/api/state')).body.hub.reads, said = () => notified.calls.map(call => call.body).filter(line => line.startsWith('AIOHub has used'));
   const was = sql(`SELECT count FROM runs WHERE job = 'reads:${day}'`)[0]?.count ?? 0;
   sql("DELETE FROM rows_cache WHERE kind = 'needs'"); assert.equal((await owner('DELETE', '/api/host/notify')).status, 200);
   try {
@@ -10211,7 +10232,7 @@ test('the hub’s database past 70% of today’s reads: on Needs a look and Toda
     at += 900_000; await look(at); assert.deepEqual(said(), []);
     // Past it: on the page as a line, and told once.
     setRead(3_600_000); const past = await reads(); assert.ok(past.past && past.share >= 72, JSON.stringify(past));
-    at += 900_000; await look(at); assert.equal(said().length, 1); assert.match(said()[0], /^The hub’s database has used 7\d% of what it may read today\. If it runs out, apps and this site stop until the day starts again, in (under an hour|about an hour|about \d+ hours)\.$/);
+    at += 900_000; await look(at); assert.equal(said().length, 1); assert.match(said()[0], /^AIOHub has used 7\d% of today’s database allowance\. If it runs out, apps and this site stop until the day starts again, in (under an hour|about an hour|about \d+ hours)\.$/);
     notified.calls = []; at += 900_000; await look(at); assert.deepEqual(said(), [], 'not again that day');
     // A larger plan (DAILY_REQUESTS over the Free plan's), or warnings off: nothing said at all.
     await vars({DAILY_REQUESTS: '10000000'}); assert.equal(await reads(), undefined);

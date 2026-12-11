@@ -527,8 +527,15 @@ test('the player address: each person on their own AIOMetadata setup, one kept s
   assert.deepEqual(hubHome().config.collections, []); assert.equal(hubHome().config.apiKeys.mdblist, undefined);
   assert.ok(!hubHome().config.catalogs.some(item => item.source === 'mdblist'));
   assert.equal((await owner('GET', '/api/state')).body.hub.people.find(person => person.id === 'ada').ready, true);
+  // Her setup refusing the hub's sign-in for her (its app password not the one kept, here): the app is told plainly, with nothing of the
+  // server, and the failure is kept for the manager's Needs a look (front.ts, SIGNIN_FAILING); the next good sign-in lets it go.
+  {const config = playerOf('Ada L').config, kept = config.jellyfinAppPassword; config.jellyfinAppPassword = 'not-hers';
+    const refused = await stranger('POST', `${at}/Users/AuthenticateByName`, {Username: 'Ada L', Pw: player}, app('', 'd0')); config.jellyfinAppPassword = kept;
+    assert.deepEqual([refused.status, refused.body.Message], [502, 'Couldn’t sign in just now. Try again in a few minutes.']);
+    assert.deepEqual(sql("SELECT person, at = json_extract(items, '$.since') AS one FROM rows_cache WHERE kind = 'signin-failing'"), [{person: 'ada', one: 1}]);}
   const first = await stranger('POST', `${at}/Users/AuthenticateByName`, {Username: 'Ada L', Pw: player}, {...app(), 'x-test-city': 'Abuja', 'x-test-country': 'NG', 'x-test-net': 'Example Fibre, Inc.'});
   assert.equal(first.status, 200); assert.equal(first.body.User.Name, 'Ada L'); assert.match(first.body.AccessToken, /^hub/); assert.equal(fake.signIns, 1);
+  assert.deepEqual(sql("SELECT person FROM rows_cache WHERE kind = 'signin-failing'"), [], 'a good sign-in lets it go');
   // Her own setup's id and token never reach the app, and AIOStreams signed nobody in.
   const hers = [...fake.homes.entries()].find(([, made]) => made === playerOf('Ada L'))[0];
   assert.ok(!JSON.stringify(first.body).includes(hers) && !JSON.stringify(first.body).includes('aiom-token')); assert.equal(fake.upSignIns, 0);
@@ -1809,7 +1816,7 @@ test('Web Push as the RFCs say: a message sealed for one device (RFC 8291, its o
   const example = await encrypt(u('V2hlbiBJIGdyb3cgdXAsIEkgd2FudCB0byBiZSBhIHdhdGVybWVsb24'), u('BCVxsr7N_eNgVRqvHtD0zTZsEc6-VV-JvLexhqUzORcxaOzi6-AYWXvTBHm4bjyPjs7Vd8pZGH6SRpkNtoIAiw4'), u('BTBZMqHH6r4Tts7J_aSIgg'), {pair: {privateKey}, raw: asPublic}, u('DGv6ra1nlYgDCS1FRnbzlw'));
   assert.equal(b(example), 'DGv6ra1nlYgDCS1FRnbzlwAAEABBBP4z9KsN6nGRTbVYI_c7VJSPQTBtkgcy27mlmlMoZIIgDll6e3vCYLocInmYWAmS6TlzAC8wEqKK6PBru3jl7A_yl95bQpu6cVPTpK4Mqgkf1CXztLVBSt2Ks3oZwbuwXPXLWyouBWLVWGNWQexSgSxsj_Qulcy4a-fN');
   // Any message, with a key pair made for it alone: the device reads it back with its own keys, and two are never alike.
-  const device = deviceFor('unit'), text = JSON.stringify({title: 'It needs you', body: 'Ada left the hub.', open: '#/hub/status'});
+  const device = deviceFor('unit'), text = JSON.stringify({title: 'Needs a look', body: 'Ada left the hub.', open: '#/hub/status'});
   const [one, two] = await Promise.all([1, 2].map(() => encrypt(new TextEncoder().encode(text), device.ecdh.getPublicKey(), device.auth)));
   const read = opened(Buffer.from(one), device); assert.equal(read.text, text); assert.equal(read.rs, 4096); assert.equal(read.keyid.length, 65);
   assert.notEqual(b(one), b(two)); assert.equal(opened(Buffer.from(two), device).text, text);
@@ -1874,7 +1881,7 @@ test('notifications on a device: the site’s key made once and kept sealed; a d
   try {
     sql(`UPDATE people SET left_at = unixepoch() WHERE hub = '${hubId}' AND id = 'ada'; UPDATE rows_cache SET at = at - 1000 WHERE hub = '${hubId}' AND kind = 'needs'`); await step();
     const told = pushed().slice(from).map(one => ({one, said: JSON.parse(opened(one.body, phone).text)})).filter(({said}) => said.body.endsWith('left the hub.'));
-    assert.equal(told.length, 1); assert.deepEqual(told[0].said, {title: 'It needs you', body: `${ada} left the hub.`, open: '#/hub/status'});
+    assert.equal(told.length, 1); assert.deepEqual(told[0].said, {title: 'Needs a look', body: `${ada} left the hub.`, open: '#/hub/status'});
     assert.deepEqual([told[0].one.headers.ttl, told[0].one.headers.urgency], ['86400', 'high']); vapidOf(told[0].one.headers.authorization, key, 'https://fcm.googleapis.com');
   } finally {sql(`UPDATE people SET left_at = 0 WHERE hub = '${hubId}' AND id = 'ada'; DELETE FROM rows_cache WHERE hub = '${hubId}' AND kind = 'needs'; DELETE FROM sessions WHERE id = '${twice.id}'`);}
   // A device its push service no longer has (410, as for one that dropped it) is forgotten at the first send; one busy (429) is kept.
@@ -1980,7 +1987,7 @@ test('a member’s own notifications, in words: nearing the daily limit (the sha
   assert.deepEqual(said(linesOf({...ada, count: 1000}, at)), [['limit', 'limit 2026-12-09', 'Daily limit', 'You’ve reached today’s limit. Plays start again in about 6 hours.', '#/me/you']]);
   assert.equal(linesOf({...ada, count: 1000}, midnight + 23.5 * 3600)[0].body, 'You’ve reached today’s limit. Plays start again in under an hour.');
   assert.deepEqual(said(linesOf({...ada, limit: 0, count: 5000}, at)), [], 'no limit, nothing');
-  assert.deepEqual(said(linesOf({...ada, needs: ['trakt-again', 'silent Strand · Mac', 'limit', 'owed']}, at)), [['trakt', 'trakt-again', 'Trakt', 'Trakt needs you to sign in again.', '#/me/accounts'], ['silent', 'silent Strand · Mac', 'Your apps', 'Strand stopped reporting plays. Check it’s up to date.', '#/me/devices']]);
+  assert.deepEqual(said(linesOf({...ada, needs: ['trakt-again', 'silent Strand · Mac', 'limit', 'owed']}, at)), [['trakt', 'trakt-again', 'Trakt', 'Trakt needs you to sign in again.', '#/me/accounts'], ['silent', 'silent Strand · Mac', 'Your apps', 'Looks like you’re watching on Strand, but it isn’t sending your progress. Check it’s up to date.', '#/me/devices']]);
   for (const away of [{paused: true}, {left: true}]) assert.deepEqual(linesOf({...ada, ...away, count: 1000, needs: ['trakt-again', 'silent Strand · Mac']}, at), [], JSON.stringify(away));
   // Trakt refusing her own account in the last day (worker/trakt.ts, ACCOUNT_REFUSED): locked, or a list or her watchlist full. Hers alone
   // (learned:D-ST-2); not another refusal, and not while Trakt wants her to sign in again, which says more.
@@ -2948,6 +2955,16 @@ test('the source graph: a finished watch re-picks one place, 3 a day; a change o
   assert.deepEqual((await (await fetch(`${BASE}/api/__test/graph`)).json()).unmarked, []);
 });
 /* What the site works out for itself (src/data.ts), read as it is. */
+test('a history copy stopped for a day, or not yet back in their apps, is no Needs a look line and is told to nobody: Background work says each, by name (learned:D-ST-2)', {skip: !process.features.typescript}, async () => {
+  const {registerHooks} = await import('node:module');
+  const hooks = registerHooks({load: (url, context, next) => url.endsWith('.json') ? {format: 'module', source: `export default ${readFileSync(new URL(url), 'utf8')}`, shortCircuit: true} : next(url, context)});
+  const {needsOf, backgroundNotes} = await import('../src/data.ts'); hooks.deregister();
+  const now = Date.now(), t = Math.floor(now / 1000), ada = {id: 'ada', name: 'Ada', history: null, level: {failing: t - 90_000, why: 'Trakt didn’t answer just now.'}, historyOwed: t - 2 * 86400};
+  assert.deepEqual(needsOf([ada], [], now), []);
+  assert.deepEqual(backgroundNotes([ada], now), ['Copying Ada’s watch history has stopped for now. It tries again by itself.', 'Some of Ada’s history isn’t back in their apps yet. It keeps trying by itself.']);
+  // Under a day of failing it is not said at all; nor anything of someone who left.
+  assert.deepEqual(backgroundNotes([{...ada, level: {failing: t - 3600, why: 'x'}, historyOwed: undefined}], now), []); assert.deepEqual(backgroundNotes([{...ada, left: t}], now), []);
+});
 test('the Watchlist says Trakt and MDBList only where both fill it, and a season’s rows are offered by the day in UTC', {skip: !process.features.typescript}, async () => {
   const {registerHooks} = await import('node:module');
   const hooks = registerHooks({load: (url, context, next) => url.endsWith('.json') ? {format: 'module', source: `export default ${readFileSync(new URL(url), 'utf8')}`, shortCircuit: true} : next(url, context)});
