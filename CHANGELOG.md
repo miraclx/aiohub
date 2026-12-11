@@ -4,6 +4,18 @@ Newest first. Dates are the commit dates on `main`.
 
 ## 2026-12-11
 
+- Subtitles (owner, 11 Dec, Attack on Titan in Strand): a drawn sign no longer shows as a wall of numbers in subtitles from a subtitle
+  source. Anime signs are often a drawn box written as commands and points ("m -217.5 -319.5 l ..."); an app that shows subtitles as
+  plain lines printed them. The hub now takes those drawings out of every subtitle file it passes on, in ASS, SRT, WebVTT and
+  Jellyfin's JSON, and leaves every other line exactly as it was. A file's own subtitles are read by the player straight from the file,
+  so the hub cannot clean those: in Strand, "Keep original ASS styling" draws them properly. learned:L-PL-08.
+- Subtitle names: a file's own track named by its language and format, such as "English ass Forced", now reads by its title, such as
+  "English · Full", for every subtitle format. Forced is left off where the title says it holds every line, since releases often flag
+  their full track forced by mistake. learned:L-PL-08.
+- Strand no longer lists a file's own subtitles twice. It shows them under "In this file" from the file itself; the copies it also
+  listed under "Downloaded" could not be fetched (the person's server has no file for them), so they are left out for Strand only.
+  Strand picks its starting subtitle itself, not by the hub's choice: the hub picked the full English track for that episode, and
+  Strand started the signs and songs because the release flags its full track forced. learned:L-PL-08.
 - Status, Notifications (owner, 11 Dec, on his iPhone): the card no longer folds away how to turn notifications on for this device.
   It folds to one line only once this device has them on (or the browser can't show them at all), and nothing is failing. Until
   then it shows this device's Turn on notifications first (on an iPhone in Safari, how to add the hub to the Home Screen), then the

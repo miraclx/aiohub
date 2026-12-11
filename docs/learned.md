@@ -819,6 +819,8 @@ notifications, TS the test suite) and a number. Confidence: measured
 - Led to: the owner's Subtitles setting (7 Dec, default Smart, no per-show memory) is said both ways: in the user the apps read
   (signing in, /Users/Me, /Users/{id}, /Users) and as each version's starting subtitle, so an app following either follows it.
 - Code: `worker/front.ts` (subtitled, subtitleIndex, configured), `src/settings.tsx` (SubtitleMode)
+- Amended 11 Dec: Strand 1.0.4 reads neither (its program text has no DefaultSubtitleStreamIndex, and its reports say no track);
+  it keeps its own Auto-Select Subtitles (L-PL-08).
 - Re-check: in Strand, Odin, Nuvio, Streamyfin, Swiftfin and jellyfin-web, a film in another language with the setting on Smart,
   then Never; and after an AIOMetadata update (it may start picking itself).
 
@@ -834,6 +836,8 @@ notifications, TS the test suite) and a number. Confidence: measured
   What was chosen for a play is kept on its sitting (with why: "English · Full (Always)"), for finding a fault. It was shown in
   Activity's details from 8 Dec; on 9 Dec the owner had it taken out ("debug data"): kept and served, not shown.
 - Code: `worker/front.ts` (forcedOnly, subtitlePick, trackSaid, sized)
+- Amended 11 Dec: the same release in Strand started the signs and songs by Strand's own rule, the hub's choice (the full lines) unread
+  (L-PL-08). A file's own track labelled "English ass Forced" with Title "Full" is now named "English · Full", without Forced.
 - Re-check: when a pick is reported wrong; the players' own "remember for this series" covers a person's choice meanwhile.
 
 ### D-AU-1 The audio a version starts on is the person's choice, the original language by default
@@ -950,6 +954,53 @@ notifications, TS the test suite) and a number. Confidence: measured
   A socket with a sign-in the hub does not know is still refused 401 by the hub, their server not asked.
 - Code: `worker/front.ts` (send)
 - Re-check: the next Odin 1.2026.308 session in the logs: its sockets open (no 401), and no sign-in at their server follows one.
+
+### L-PL-08 Strand prints an ASS drawing as text, and picks its own subtitle
+- Tags: players, subtitles, strand, aiom
+- Seen: in Strand 1.0.4 (Mac), Attack on Titan S01E03 with the file's own "English [Full] [Default] [Forced]" chosen showed a wall of
+  "m -217.5 -319.5 l ..." above the sign "Currently Disclosable Information": a vector drawing (an ASS event in drawing mode, {\p1})
+  printed as words by a player that turns ASS into plain lines. Strand had first started "English [Signs-Songs]" by itself. Its menu
+  listed under "Downloaded" three subtitle source tracks with a release's name, "English ass" and "English ass Forced"; under "In this
+  file", the file's two English tracks.
+- Where each comes from: "In this file" is Strand's own reading of the file (its player demuxes the stream straight from the debrid
+  address; the hub never carries those bytes). "English ass" and "English ass Forced" are the same two tracks as the server lists them:
+  AIOMetadata 4.2.3 labels a file's own track (one AIOStreams read from the file: its probe's language, codec, title and flags) by
+  language, format and Forced (jellyfin/streams.ts), here with Titles "Full" (flagged forced, the mislabel of L-PL-04) and
+  "Signs-Songs". They are not copies: AIOMetadata serves only the external tracks, from their index on (jellyfin/index.ts,
+  subtitleHandler), so Strand's fetch of one comes back 404 (seen: Strand's only Stream.ass request in the three days of logs, 11 Dec
+  10:00 UTC, 404; Strand asks every subtitle source's file as SRT or WebVTT, so an ASS fetch is a file's own track). The three with a
+  release's name are OpenSubtitles' (AIOStreams' subtitles, through AIOMetadata's attachExternalSubtitles): Strand fetches their files
+  from the hub, which passes them on from AIOMetadata (front.ts, SUBTITLE_FILE), converted from ASS to SRT or WebVTT by AIOMetadata
+  with the {...} blocks taken out and a drawing's commands left in (subtitles.ts, parseAssCues).
+- Why the label stayed: the 11 Dec rule (L-PL-06) named a file's own track whose label and Title together said nothing beyond its
+  language, format and Forced; here the Title said "Full", so the whole was left as it came.
+- The first pick was Strand's own: Strand's program text has no DefaultSubtitleStreamIndex or DefaultAudioStreamIndex (its Jellyfin
+  model reads a stream's index, language, label, codec, external flag and address), and its reports never say which tracks play
+  (the hub's count of them, 9 to 11 Dec: every Strand start, progress and stop without either index). Its own rule ("Auto-Select
+  Subtitles", its settings text) takes a subtitle in the file before an online one; the full track was flagged forced, so it took the
+  other. The hub's choice for those plays was the full track: "English · Full (Always)" on the sittings of 8 and 9 Dec (the owner's
+  Subtitles is Always; Smart with Japanese audio picks the same).
+- Strand's ASS handling (its program text): with "Keep original ASS styling" on, styled ASS is drawn by libass, drawings included;
+  off, it reads ASS as plain lines; its text holds patterns for a drawing between {\p1} and {\p0} or to a line's end beside its
+  subtitle file reader, so it likely strips those from files it fetches, not from the file's own tracks. The wall of coordinates came
+  from the file's own track, which the hub cannot reach.
+- Evidence: the owner's report and screenshot, 11 Dec; Strand 1.0.4's program text (read 11 Dec); Workers logs, 8 to 11 Dec
+  (subtitle file requests by index, format and status only); the sittings' kept choice and the report counts (live database, counts
+  only); AIOMetadata 4.2.3 and AIOStreams source (the copies kept privately).
+- Confidence: measured for the 404, the reports and the hub's choice; read from source for AIOMetadata; inferred from its program text
+  for Strand's rules (none was run); the drawing told by the owner, its file not seen.
+- Led to: every subtitle file the hub passes on has its drawings taken out (cue.ts, undrawn): an ASS Dialogue with nothing to read but
+  a drawing, an SRT or WebVTT cue line that is only drawing commands (a cue left empty goes whole), a JSON event the same; all else
+  byte for byte. A file's own track labelled by language and format alone reads by its Title ("English · Full", "English ·
+  Signs-Songs"), Forced said only where the title says neither forced nor full lines, for every subtitle format FFmpeg names. Strand is
+  no longer shown the file's own subtitle tracks in the server's list (it lists them from the file, and could not fetch them). The
+  hub's DefaultSubtitleStreamIndex stays as chosen: no clean copy of a file's own track exists to point it at (the hub cannot read
+  a track out of a remote file), and Strand does not read it. For the file's own drawings in Strand: its "Keep original ASS styling".
+- Code: `worker/cue.ts` (undrawn, assDrawn, drawingOnly), `worker/front.ts` (trackNamed, FORMATS, ownSubtitlesOut, STRAND),
+  `tests/aiom.test.mjs`
+- Re-check: in Strand, the same episode with "Keep original ASS styling" on (the sign drawn, no coordinates); its menu without
+  "English ass"; a subtitle source's ASS file with a drawing reads clean; after a Strand update, whether it reads the server's
+  default tracks.
 
 ### D-SS-1 SubSource subtitles, with the hub's key, beside OpenSubtitles
 - Decided: 8 Dec, by the owner (approved the shape and has a key; he pastes it himself after deploy).
