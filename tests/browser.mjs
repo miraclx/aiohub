@@ -1277,7 +1277,7 @@ await owner.getByRole('button', {name: '+ Add row'}).click(); await ofAda.getByR
 await ofAda.getByRole('button', {name: /^Sunday westerns\s*List, as a row of its own$/}).click(); await toast(owner).filter({hasText: 'Added “Sunday westerns”'}).waitFor();
 const luList = owner.locator('.rows .row', {has: owner.locator('h3', {hasText: /^Sunday westerns$/})}); await luList.getByText('List · Shared by Ada', {exact: true}).waitFor(); assert.match(sharedOf(await luSaved(lu => sharedOf(lu, 'shared.'), 'the list'), 'shared.').id, /^shared\.[a-f0-9]{12}$/); await shot(owner, 'home-8-shared-list-row');
 assert.equal(await luList.locator('.row-art .posters').count(), 1, 'a row of titles: its posters'); assert.equal(await luList.locator('.covers').count(), 0);
-// Every switch alike, on and off, in a sheet and in the list, dark and light (screenshots only): a folder switched off, a row's own on.
+// Every switch alike, on and off, in a sheet and in the list, dark and light (screenshots only): a folder switched off, Show on Home on.
 if (shots) {
   for (const [row, name, file] of [[owner.locator('.rows .row', {has: owner.locator('h3', {hasText: /^Shared by Ada$/})}), 'Shared by Ada', 'switch-sheet-folders'], [luList, 'Sunday westerns', 'switch-sheet-row']]) {
     await row.getByRole('button', {name: 'Edit'}).click(); const sheet = owner.getByRole('dialog', {name});
@@ -1286,16 +1286,14 @@ if (shots) {
   }
   for (const theme of ['dark', 'light']) await looked(owner, 'switch-list', theme, 390, 844, owner.locator('ol.rows'));
 }
-// Shuffle (learned:D-RW-2; data.ts, shuffleSaid): off to start, one switch alike the row's own on its line, its one line saying how; on, kept
-// on the row; off again, gone from it. The sheet has no Show on Home of its own (the line's switch is it), and Remove says so beneath it.
+// Shuffle (learned:D-RW-2; data.ts, shuffleSaid): off to start, one switch beside Show on Home and alike, its one line saying how; on, kept on
+// the row; off again, gone from it.
 await luList.getByRole('button', {name: 'Edit'}).click(); const luListSheet = owner.getByRole('dialog', {name: 'Sunday westerns'}), shuffle = luListSheet.getByRole('switch', {name: 'Shuffle Sunday westerns'});
 assert.equal(await luListSheet.getByRole('radiogroup').count(), 0, 'no two-way choice'); assert.equal(await shuffle.getAttribute('aria-checked'), 'false');
-assert.deepEqual(await luListSheet.locator('.show-row').evaluateAll(all => all.map(row => [row.querySelector('strong').textContent, row.querySelector('small')?.textContent ?? ''])), [['Shuffle', 'A new order each day.']]);
-assert.equal(await luListSheet.getByRole('switch', {name: 'Show Sunday westerns on Home'}).count(), 0); await luListSheet.getByText('Just want it hidden? Use its switch instead.', {exact: true}).waitFor();
+assert.deepEqual(await luListSheet.locator('.show-row').evaluateAll(all => all.map(row => [row.querySelector('strong').textContent, row.querySelector('small')?.textContent ?? ''])), [['Shuffle', 'A new order each day.'], ['Show on Home', '']]);
 await luListSheet.getByText('A Trakt list someone here shared with the hub. If they stop sharing it, it goes.', {exact: true}).waitFor();
 // Both switches drawn alike: the same size, a white knob, the accent's track when on.
-const drawn = all => all.map(one => {const knob = getComputedStyle(one.querySelector('span')), track = getComputedStyle(one); return [one.getBoundingClientRect().width, knob.backgroundColor, track.backgroundColor];});
-const switches = [...await luListSheet.locator('.switch').evaluateAll(drawn), ...await luList.locator('.switch').evaluateAll(drawn)];
+const switches = await luListSheet.locator('.switch').evaluateAll(all => all.map(one => {const knob = getComputedStyle(one.querySelector('span')), track = getComputedStyle(one); return [one.getBoundingClientRect().width, knob.backgroundColor, track.backgroundColor];}));
 assert.equal(switches[0][1], 'rgb(255, 255, 255)'); assert.deepEqual(switches.map(([width, knob]) => [width, knob]), [switches[0].slice(0, 2), switches[0].slice(0, 2)]); assert.notEqual(switches[0][2], switches[1][2], 'off and on tracks differ');
 await shuffle.click(); await toast(owner).filter({hasText: '“Sunday westerns” is shuffled'}).waitFor(); assert.equal(await shuffle.getAttribute('aria-checked'), 'true');
 assert.equal(sharedOf(await luSaved(lu => sharedOf(lu, 'shared.')?.shuffle, 'shuffled'), 'shared.').shuffle, true); await shot(owner, 'home-8b-shuffled');
