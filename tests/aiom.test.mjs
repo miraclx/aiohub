@@ -8706,7 +8706,7 @@ test('watching together: once Ben joins Ada’s session, his play counts for her
     await played(say, TG.ep1, 5000, 4300); await played(say, TG.ep2, 4200, 3500); await pause(500);
     await untilSo(() => sittingsOf('ada', TG.ep2).length, 'her episodes noted');
     assert.deepEqual([...sittingsOf('ben', TG.ep1), ...sittingsOf('ben', TG.ep2)], []);
-    assert.deepEqual(await untilSo(() => told(from, adaPhone, '/tg-ada').length && told(from, adaPhone, '/tg-ada'), 'Ada told'), [{title: 'Watch together', body: `${nameIs('ben')} is left out: Late Show is over their content limit.`, open: '#/me/you'}]);
+    assert.deepEqual(await untilSo(() => told(from, adaPhone, '/tg-ada').length && told(from, adaPhone, '/tg-ada'), 'Ada told'), [{title: 'Watch Together', body: `${nameIs('ben')} is left out: Late Show is over their content limit.`, open: '#/me/you'}]);
     assert.deepEqual(told(from, benPhone, '/tg-ben'), []);
     // Activity: one line on everyone's for the shared film (its two sittings, the same play), each with whom; hers counted for her.
     const lines = (await owner('GET', '/api/activity')).body.sittings.filter(row => row.item === TG.film);
@@ -8876,7 +8876,7 @@ test('watching together, a play refused: whoever asked to play another title is 
   const told = (from, device, end) => notified.calls.slice(from).filter(call => call.path.endsWith(end)).map(call => pushRead(call.bytes, device));
   const offered = async (asks, item) => {const got = await asks(`/Items/${item}/PlaybackInfo`, {}); try {return JSON.parse(got.text).MediaSources?.[0] ?? null;} catch {return null;}};
   const adaAsks = (path, body) => raw(path, token, {method: 'POST', body: JSON.stringify(body)}), benAsks = (path, body) => raw(path, benTv, {method: 'POST', body: JSON.stringify(body), headers: {authorization: `MediaBrowser Client="Test", Device="TV", DeviceId="tg-tv", Token="${benTv}"`}});
-  const PROMPT = {title: 'Watch together', body: `${nameIs('ben')} is playing for your watch session. Leave it to play something else.`, open: '#/me/you', act: 'leave'};
+  const PROMPT = {title: 'Watch Together', body: `${nameIs('ben')} is playing for your watch session. Leave it to play something else.`, open: '#/me/you', act: 'leave'};
   try {
     assert.equal((await ada.ask('PUT', '/api/push', adaPhone.json)).status, 200); assert.equal((await ben.ask('PUT', '/api/push', benPhone.json)).status, 200);
     sql(`DELETE FROM rows_cache WHERE kind = 'together-prompt'`);

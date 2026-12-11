@@ -995,7 +995,7 @@ limits, NT notifications, ST the manager's Status page, WT watching together, AU
     the watch session to play something else.", opening their page, whose bar has Leave. Where a device shows a notification's buttons
     (Android, a computer) it has Leave, which the site's service worker does from there (the leave route with no id: the session they
     are in now, if it began before the notification was shown, so an old one never leaves a later session; same-origin, so it meets the
-    rule every change meets) and says "You left the watch session"; failing that (signed out there, or it ended), it opens their page.
+    rule every change meets) and says "You Left the Watch Session" (its title); failing that (signed out there, or it ended), it opens their page.
     An iPhone shows no buttons: a tap opens the page. At most one every 10 minutes for each person (by hub and person, kept as when the
     last was sent). The notification holds no id: only a button's name ("leave").
   - Leaving and ending are told, as in the Rule above.
@@ -1003,7 +1003,7 @@ limits, NT notifications, ST the manager's Status page, WT watching together, AU
     confirmations); the feature keeps its name, Watch together.
 - Amended 11 Dec, by the owner (later that day): the invite answered from its notification. Where a device shows a notification's
   buttons (Android, a computer) "Ada wants to watch together. Join?" has Join and Not now, which the site's service worker does from
-  there, as Leave: Join says "You joined Ada’s watch session", "What they play now is marked watched for you too."; Not now closes quietly;
+  there, as Leave: Join says "You Joined Ada’s Watch Session", "What they play now is marked watched for you too."; Not now closes quietly;
   failing either (signed out there, a person's page open beside the manager's, whose sign-in the worker has; the watch session over;
   answered already), it opens their page. An iPhone shows no buttons: a tap opens the page. Each answers that invite alone, with no id
   in the notification (the rule above): it holds the starter's name, as its line already says it, and the answer is the invite not
@@ -1029,10 +1029,12 @@ limits, NT notifications, ST the manager's Status page, WT watching together, AU
   titles. The claim writes only if the session is as it was read, so of two asking at once one takes it and the other is refused at
   once. What is left: a play that does not ask the hub (a link the app kept) plays on, counted for them alone, until its next ask.
   Owner's wording the same day: the gate says "Another screen is playing for your watch session. Leave it to play something else." in
-  the version and its clip (now 3 seconds). The notification for a play refused is titled "Watch together", as the other watch-session
+  the version and its clip (now 3 seconds). The notification for a play refused is titled "Watch Together", as the other watch-session
   notes are (an iPhone shows a title on one line: "You’re watching together with Family TV" was cut to "...with F…"), and names whose
   play holds the session: "Family TV is playing for your watch session. Leave it to play something else." (the gate's words when that
-  is not known, or is their own other screen).
+  is not known, or is their own other screen). The same day (owner, Apple's guidelines: a notification's title in title case, no
+  full stop; its body a sentence) every watch-session notification's title is so: "Watch Together", and the service worker's "You Left
+  the Watch Session" and "You Joined Ada’s Watch Session"; the bodies are unchanged.
 - Code: `worker/together.ts` (free, leads, claim, setOpen, shownTo, start, invitedBy, refusedPlay, leave, leaveNow, end), `worker/front.ts` (shared, apart, copied, notMe),
   `worker/api.ts` (together, sittingsOf), `worker/push.ts` (Note, act), `public/sw.js` (clicked), `src/together.tsx`,
   `src/activity.tsx` (sharedOnce, DeviceLine, WhoMenu, PeoplePick), `migrations/0089_together.sql`,
