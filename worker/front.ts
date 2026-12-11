@@ -10,7 +10,7 @@ import type {AudioMode, SubtitleMode} from '../src/data';
 import type {Env} from './util';
 import {FINISHED, endedOver} from './finished';
 import {uncued} from './cue';
-import {MOUNT, TESTING, blocked, borrowed, failed, getSecret, guesses, logged, newId, newToken, now, outward, outwardPairs, pastListed, putSecret, same, seal, serverIdFor, sha, swap, swapAll, unseal} from './util';
+import {MOUNT, TESTING, blocked, borrowed, failed, getSecret, guesses, logged, loggedOn, newId, newToken, now, outward, outwardPairs, pastListed, putSecret, same, seal, serverIdFor, sha, swap, swapAll, unseal} from './util';
 import type {Call, Clear, Target, Undo} from './trakt';
 import {LINK, brief, briefEnd, deliver, history, playedOf, progressOf, queue, soon, syncOn} from './trakt';
 import {history as historyOf, remember, unmark} from './carry';
@@ -25,7 +25,7 @@ import {spread} from './graph';
 import {where as whereKey} from './places';
 import {budgetOf, charge, countAs, counting, exact, hubKnown, hubPast, known as knownCount, limitOf, past, shareOf, whole} from './requests';
 import type {Facts, Kin, Listed, Pair, Source} from './versions';
-import {arranged, canonical, episodeFacts, exchanged, itemFacts, sameId} from './versions';
+import {airedYears, arranged, canonical, episodeFacts, exchanged, itemFacts, sameId} from './versions';
 import {filmMarks, segmentsOf} from './skips';
 import {unpacked} from './here';
 import {fitting} from './limit';
@@ -1371,7 +1371,8 @@ function ofGate(body: string) {
 /* The right file first (versions.ts): in the versions an app is offered for a film or an episode (PlaybackInfo, MediaSources and
    the title's own details), the ones that are probably another title go below the rest. What decides it comes from one look-up
    per title, asked of the person's own server beside the app's own request and kept an hour in each running copy: an episode's
-   show's episode list (the show's id is worked out from the episode's, here.ts), or a film's details. A title's details answer
+   season's episode list, with its show's years (the show's id and the season are worked out from the episode's, here.ts; factsFor),
+   or a film's details. A title's details answer
    holds a film's facts itself. When the look-up fails, or takes more than LATE_FACTS beyond the server's answer, the versions go
    on as they came (the look-up still finishes, for next time). Never for a paused person, or one watching together elsewhere
    (apart): they are offered the gate alone (gateFor, gated). What a look-up found is kept KEEP_FACTS, and that it found nothing
@@ -1379,12 +1380,12 @@ function ofGate(body: string) {
 const VERSIONS = /^\/(?:users\/[^/]+\/)?items\/([\w-]{1,80})(\/playbackinfo|\/mediasources)?$/i, LATE_FACTS = 1500, KEEP_FACTS = 3_600_000, RETRY_FACTS = 300_000, LOOKING = 10_000;
 const kept = new Map<string, {at: number; value: unknown}>(), looking = new Map<string, {at: number; got: Promise<unknown>}>();
 /* What a packed id is (here.ts): 1 a film, 2 a show, 4 an episode; 0 for any other id. An episode's show has the same id with its
-   kind and its season and episode taken off. */
-function packedKind(id: string): {kind: number; show: string} {
+   kind and its season and episode taken off; `season` is the season it names (null: none, or not an episode). */
+function packedKind(id: string): {kind: number; show: string; season: number | null} {
   const hex = id.toLowerCase().replace(/-/g, '');
-  if (!/^a1[0-9a-f]{30}$/.test(hex)) return {kind: 0, show: ''};
-  const kind = parseInt(hex[2], 16), show = `a1${(2 << 4 | parseInt(hex[3], 16)).toString(16)}${hex.slice(4, 18)}ffffffff${hex.slice(26)}`;
-  return {kind, show: kind === 4 ? `${show.slice(0, 8)}-${show.slice(8, 12)}-${show.slice(12, 16)}-${show.slice(16, 20)}-${show.slice(20)}` : ''};
+  if (!/^a1[0-9a-f]{30}$/.test(hex)) return {kind: 0, show: '', season: null};
+  const kind = parseInt(hex[2], 16), show = `a1${(2 << 4 | parseInt(hex[3], 16)).toString(16)}${hex.slice(4, 18)}ffffffff${hex.slice(26)}`, season = parseInt(hex.slice(18, 22), 16);
+  return {kind, show: kind === 4 ? `${show.slice(0, 8)}-${show.slice(8, 12)}-${show.slice(12, 16)}-${show.slice(16, 20)}-${show.slice(20)}` : '', season: kind === 4 && season !== 0xffff ? season : null};
 }
 /* One look-up per person and title, shared by requests that arrive together. What it found is kept (one that found nothing, or
    failed, is asked again after RETRY_FACTS), never the look-up itself: a request that joins one another request began waits for
@@ -1410,18 +1411,40 @@ function lookUp<T>(seat: Seat, key: string, ask: () => Promise<T | null>): Promi
 /* (The tests' way to leave, for this person and title, a look-up begun by a request that has since been cut off: it rejects as
    such a one does, and no answer is kept. learned:L-CF-03) */
 function deadLookUps(seat: Seat, item: string) {
-  const {kind, show} = packedKind(item), title = kind === 4 ? show : item, dead = Promise.reject(new Error('This promise was created by a request that has since ended, so it can never settle'));
+  const {kind, show, season} = packedKind(item), title = kind === 4 ? show : item, dead = Promise.reject(new Error('This promise was created by a request that has since ended, so it can never settle'));
   dead.catch(() => undefined);
-  for (const key of [`e:${item.toLowerCase()}`, `f:${item.toLowerCase()}`, show, KIN(title)].filter(Boolean)) {const at = `${seat.hub}/${seat.person}/${key}`; kept.delete(at); looking.set(at, {at: Date.now(), got: dead});}
+  for (const key of [`e:${item.toLowerCase()}`, `f:${item.toLowerCase()}`, show, ...(show && season !== null ? [`${show}:${season}`, `${show}:seasons`] : []), KIN(title)].filter(Boolean)) {const at = `${seat.hub}/${seat.person}/${key}`; kept.delete(at); looking.set(at, {at: Date.now(), got: dead});}
 }
-/* The facts for a title an app asks for. undefined: none are looked up here (a details answer holds a film's facts itself). */
+/* The facts for a title an app asks for. undefined: none are looked up here (a details answer holds a film's facts itself).
+   An episode's come from its own season's list, asked of their server by the season's number (Season=, which AIOMetadata 4.2.3
+   takes as Jellyfin does), never from the whole show's: a long show's is megabytes, read and parsed in the request
+   (learned:L-CO-04). Its other titles are its season's; the show's years are still the whole show's, from the first and the last
+   season (1 and up, as its Seasons list names them) that says when it aired, trying EDGE_TRIES of each end at most: what the whole
+   list said while the seasons aired in their order. Each season's list is kept by itself, as the show's was (lookUp), and so are the
+   Seasons list and what was worked out for the episode. An episode whose id names no season, that its season's list does not hold,
+   or whose show's seasons or years these do not give, is looked up in the show's whole list, as before. */
+const EDGE_TRIES = 3;
 function factsFor(seat: Seat, item: string, playback: boolean): Promise<Facts | null> | undefined {
-  const {kind, show} = packedKind(item), ask = (path: string) => fetch(`${seat.base}${path}`, {headers: {accept: 'application/json', authorization: asPerson(seat)}}).then(answer => answer.ok ? answer.json() : null);
-  // The show's list is kept, and so is what it says of each episode asked for (working that out takes a couple of milliseconds
-  // on a show of a thousand episodes).
-  if (kind === 4) return lookUp(seat, `e:${item.toLowerCase()}`, () => lookUp(seat, show, async () => ((await ask(`/Shows/${encodeURIComponent(show)}/Episodes?UserId=${encodeURIComponent(seat.upId)}`)) as {Items?: Listed[]} | null)?.Items
-    ?.map(({Id, Name, SeriesName, ParentIndexNumber, IndexNumber, RunTimeTicks, PremiereDate, OriginalLanguage}) => ({Id, Name, SeriesName, ParentIndexNumber, IndexNumber, RunTimeTicks, PremiereDate, OriginalLanguage})) ?? null)
-    .then(list => list ? episodeFacts(list, item) : null));
+  const {kind, show, season} = packedKind(item), ask = (path: string) => fetch(`${seat.base}${path}`, {headers: {accept: 'application/json', authorization: asPerson(seat)}}).then(answer => answer.ok ? answer.json() : null);
+  if (kind === 4) {
+    const shows = `/Shows/${encodeURIComponent(show)}`, user = `UserId=${encodeURIComponent(seat.upId)}`;
+    // What is kept of a list: these fields of each episode alone.
+    const listed = async (path: string): Promise<Listed[] | null> => ((await ask(path)) as {Items?: Listed[]} | null)?.Items
+      ?.map(({Id, Name, SeriesName, ParentIndexNumber, IndexNumber, RunTimeTicks, PremiereDate, OriginalLanguage}) => ({Id, Name, SeriesName, ParentIndexNumber, IndexNumber, RunTimeTicks, PremiereDate, OriginalLanguage})) ?? null;
+    // A season's list holds that season alone, whatever the server sent back (one that does not take Season= sends the whole show's).
+    const seasonOf = (n: number) => lookUp(seat, `${show}:${n}`, async () => (await listed(`${shows}/Episodes?${user}&Season=${n}`))?.filter(episode => episode.ParentIndexNumber === n) ?? null);
+    const whole = () => lookUp(seat, show, () => listed(`${shows}/Episodes?${user}`)).then(list => list ? episodeFacts(list, item) : null);
+    return lookUp(seat, `e:${item.toLowerCase()}`, async () => {
+      if (season === null) return whole();
+      const [own, numbers] = await Promise.all([seasonOf(season), lookUp(seat, `${show}:seasons`, async () => ((await ask(`${shows}/Seasons?${user}`)) as {Items?: {IndexNumber?: unknown}[]} | null)?.Items
+        ?.map(one => one.IndexNumber).filter((n): n is number => Number.isInteger(n)) ?? null)]);
+      if (!own?.some(episode => sameId(episode.Id, item)) || !numbers) return whole();
+      const aired = [...new Set(numbers.filter(n => n >= 1))].sort((a, b) => a - b);
+      const edge = async (order: number[]) => {for (const n of order.slice(0, EDGE_TRIES)) {const years = airedYears(n === season ? own : await seasonOf(n) ?? []); if (years) return years;} return null;};
+      const [first, last] = await Promise.all([edge(aired), edge([...aired].reverse())]);
+      return first && last ? episodeFacts(own, item, '', [first[0], last[1]]) : whole();
+    });
+  }
   if (!playback || kind === 2) return undefined;
   // A film's details usually pass through here just before a play, and leave its facts behind (rightFirst), so this call is made
   // only when they did not.
@@ -1869,6 +1892,8 @@ export async function front(request: Request, site: Env, ctx: ExecutionContext, 
   if (counting(request)) countAs(request, hub, held?.app);
   if (held) {charge(request, hub, held.person, exact(held.limit, knownCount(hub, held.person, held.limit))); whole(request, exact(held.cap, hubKnown(hub, held.cap)));}
   const lower = path.toLowerCase(), base = `${url.origin}/h/${code}`, started = Date.now(), reading = request.method === 'GET' || request.method === 'HEAD';
+  // What this request's work after the answer logs says which kind of request it came with (util.ts, routeOf).
+  const logged = (what: string, work: Promise<unknown>) => loggedOn(what, work, lower);
   // Things the hub answers itself.
   // Player apps link Quick Connect to Jellyfin's web page (/web/#/quickconnect?code=…). Here the site asks who the TV is for: the
   // browser keeps the part after # through the redirect, and the hub code rides along.

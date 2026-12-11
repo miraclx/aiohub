@@ -452,8 +452,9 @@ limits, NT notifications, ST the manager's Status page, WT watching together, AU
   functions, before and after), 3.7 MB plain from 21 ms and a 44 MB peak to 7 ms and 7 MB, 13 MB with versions from 99 ms and 145 MB
   to 23 ms and 25 MB, the answer byte for byte the same. And what the app is told when the hub itself fails a request no longer
   blames the server behind it ("The server behind this hub did not answer", which all 16 of these said): "Something went wrong here.
-  Try again in a moment."
-- Code: `worker/front.ts` (rightFirst, lookUp, fetched), `worker/util.ts` (borrowed, vaultKey), `worker/kept.ts` (ownViews,
+  Try again in a moment." The hub's error lines on a request say which kind of request it was, in a word of the hub's own (versions,
+  items, api:people…), never anything of its path, since these said only "front".
+- Code: `worker/front.ts` (rightFirst, lookUp, fetched), `worker/util.ts` (borrowed, vaultKey, routeOf, loggedOn), `worker/kept.ts` (ownViews,
   sharedViews, together, movedNow), `worker/search.ts` (wordsKept, warm, keyOf, searchFor), `worker/trakt.ts` (read, deliver),
   `worker/servers.ts` (mark), `worker/rows.ts` (openedBy), `worker/index.ts`
 
@@ -549,6 +550,30 @@ limits, NT notifications, ST the manager's Status page, WT watching together, AU
 - Code: `worker/foryou.ts` (gathered), `worker/rows.ts` (HERE, hereOf), `worker/seen.ts` (seenAsk, once, refreshSeen),
   `migrations/0085_plays_person_recent.sql`, `worker/native.ts` (WHO_PLAYED), `migrations/0087_fetches_titled.sql`, `worker/api.ts`
   (activity, `last`), `worker/servers.ts` (countStreams)
+
+### L-CO-04 An episode's facts come from its season's list, not the whole show's
+- Tags: cost, cloudflare, versions, aiometadata
+- Seen: to order an episode's versions (versions.ts), the hub asked the person's server for the show's whole episode list
+  (`GET /Shows/{id}/Episodes`) and parsed it in the request; kept an hour in each running copy for each person, so the first episode a
+  person opened of a show in each copy each hour carried it. AIOMetadata 4.2.3 lists every episode whole (its overview, art, user
+  data and two placeholder versions; it does not read `Fields=`), about 3 KB an episode: a show of 1,200 episodes or more (as in
+  L-CF-03) is a list of 4 MB or more. That route takes `Season=` (a number) and `SeasonId=`, and ignores `SeasonNumber=`; its
+  `/Shows/{id}/Seasons` names the seasons, with no dates.
+  Measured offline on the Worker's own functions, with 1,500 episodes shaped as AIOMetadata builds them (4.7 MB), what the look-up
+  does in a request (parse, keep the few fields it needs, work out the episode's facts): 11 ms (median on a laptop) and about 7 MB
+  held before; with the Seasons list and three seasons of 60 episodes (the episode's own, the first and the last), 0.58 MB read, 1.1 ms
+  and under 1 MB; an episode of another season after it, 0.19 MB and 0.7 ms. With seasons of 200 episodes, 1.25 MB and 2.2 ms.
+  Other titles from other seasons decided one version in the versions study's 125 episode lists: a special (an unaired pilot) whose
+  right file carries the title of season 1's first episode, which that title had moved down. A season's own years would have been
+  wrong: 109 versions in 49 of those lists name the show's first year, which in a later season would read as another show's.
+- Evidence: AIOMetadata 4.2.3's source (`addon/lib/jellyfin/index.ts`, its Episodes and Seasons routes; `items.ts`, buildEpisode),
+  read 11 Dec; the offline measure (above); `tests/versions-study.json.gz` read with episodeFacts' rules; the aiom test of a long show.
+- Confidence: read from source; measured offline (the local runtime counts no CPU per request).
+- Led to: an episode's facts come from its season's list (`Season=`), and its other titles are that season's; the show's years are
+  still the whole show's, from the first and the last season (1 and up) whose episodes say when they aired, as the whole list gave
+  them while seasons aired in their order. Each list is kept by hub, person, show and season. The whole list is asked for only for an
+  episode whose id names no season, that its season's list does not hold, or whose show's seasons or years these do not give.
+- Code: `worker/front.ts` (factsFor, packedKind), `worker/versions.ts` (episodeFacts, airedYears)
 
 ### D-CO-1 The hub's daily budget is a cap
 - Decided: 7 Dec, by the owner.

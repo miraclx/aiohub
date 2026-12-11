@@ -133,7 +133,7 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](conf
 ## Playing
 
 - **The right file first**, so auto-play can stay on. Versions that are probably another title go below the rest, never out:
-  a length far from the title's, a year from another time, another episode's title, two episodes in one file, a sample.
+  a length far from the title's, a year from another time, another episode's title (of its season), two episodes in one file, a sample.
 - **Another show's files** go down too: a file named for a show whose longer name holds this one's ("Home Before Dark" for
   Dark), and all of an episode's versions under another show's name when their lengths are all wrong.
 - **Lengths judged fairly.** A length doesn't count against a film's other cut, an extended episode, a length the server misread,
