@@ -5246,7 +5246,7 @@ test('a finished watch works her daily rows out again within minutes by the dail
 /* A finish worked out at once, beside the report that said so (foryou.ts, pickNow; learned:D-PK-7), and a fresh watch timely (data.ts,
    TIMELY.finished): the report's clock is the test's (x-test-ago, ahead of the wall clock when negative), so the pick sees the day the
    cron runs below see. */
-test('a finished watch is picked for at once, beside its report: its row takes the first place and her setup is saved with no run of the cron; it moves down by the hour as it stops being fresh and a day on sits where it would anyway; 3 a day; what the report cannot do, the cron does', async () => {
+test('a finished watch is picked for at once, beside its report: its row takes the first place and her setup is saved with no run of the cron; its time part rolls, so the day is laid out again when that moves it under the leader, and not otherwise; 3 a day; what the report cannot do, the cron does', async () => {
   const day = DEC + 18 * 86400e3, at = day + 2 * MIN, end = day + 86400e3 - 25 * MIN, hubId = sql('SELECT id FROM hubs')[0].id, SEEDED = ['because', 'series', 'crew', 'actor'];
   const fresh = () => JSON.parse(sql("SELECT fresh FROM foryou WHERE person = 'ada'")[0].fresh), poolNow = () => JSON.parse(sql("SELECT pool FROM foryou WHERE person = 'ada'")[0].pool);
   const ago = time => Math.round((Date.now() - time) / 1000), keyOf = tmdb => `because:m${tmdb}`, catalog = tmdb => `custom.aiohub_rows.movie.foryou_because_m${tmdb}`;
@@ -5282,16 +5282,17 @@ test('a finished watch is picked for at once, beside its report: its row takes t
     assert.equal(first.key, keyOf(949), JSON.stringify(now)); assert.equal(first.parts.T, 30); assert.ok(first.score > 83, JSON.stringify(first)); assert.ok(bestFirst(now), JSON.stringify(now));
     assert.equal(fresh().due, 0); assert.equal(fresh().at.length, 1); assert.equal(fresh().held, undefined, 'let go once done');
     assert.ok(fyOf('Ada').some(item => item.id === catalog(949)));
-    // Twelve hours on (a run of the day, nothing else to do): timely 15, under the leader; best first.
-    const was = atOf(); for (let n = 0; n < 6 && atOf() === was; n++) await cron(at + 12 * 3600e3 + n * MIN);
+    // Picked once a day, its time parts roll: the layout says when the day next comes out otherwise as T moves on (Heat under the
+    // leader, nine or ten hours on), and the cron lays it out again then, from the day's pool alone; not before.
+    const rollAt = poolNow().roll; assert.ok(rollAt >= Math.floor(at / 1000) + 6 * 3600 && rollAt <= Math.floor(at / 1000) + 12 * 3600 && (rollAt - Math.floor(at / 1000)) % 3600 === 0, JSON.stringify(poolNow().roll));
+    const was = atOf(); await cron(rollAt * 1000 - 30 * MIN); assert.equal(atOf(), was, 'not before');
+    for (let n = 0; n < 6 && atOf() === was; n++) await cron(rollAt * 1000 + n * MIN);
     const half = picksOf('ada'), heat = Object.values(half).find(pick => pick.key === keyOf(949));
-    assert.equal(half[places[0]].key, lead.key, JSON.stringify(half)); assert.ok(heat && heat.parts.T > 14 && heat.parts.T < 16, JSON.stringify(heat)); assert.ok(bestFirst(half));
-    await settle(at + 12 * 3600e3 + 10 * MIN);
-    // A day on (`end`: 04:40 the next day, before that day's pick at five): T gone, where its other parts put it; and no more looks after that.
-    const again = atOf(); for (let n = 0; n < 6 && atOf() === again; n++) await cron(end + n * 10e3);
-    const later = picksOf('ada'), settled = Object.values(later).find(pick => pick.key === keyOf(949));
-    assert.ok(settled && !settled.parts.T, JSON.stringify(settled)); assert.ok(bestFirst(later), JSON.stringify(later)); assert.equal(sql("SELECT day FROM foryou WHERE person = 'ada'")[0].day, '2026-12-19', 'laid out again, not the next day’s pick');
-    const still = atOf(); await cron(end + 2 * MIN); assert.equal(atOf(), still, 'nothing fresh on her Home: not laid out again');
+    assert.equal(half[places[0]].key, lead.key, JSON.stringify(half)); assert.ok(heat && heat.parts.T > 15 && heat.parts.T < 21 && heat.score < 83, JSON.stringify(heat)); assert.ok(bestFirst(half));
+    assert.equal(sql("SELECT day FROM foryou WHERE person = 'ada'")[0].day, '2026-12-19', 'laid out again, not picked again');
+    // Nothing else moves before the next day's pick: no more looks (Heat, T gone, still sits second, where its other parts put it).
+    assert.equal(poolNow().roll, undefined); await settle(rollAt * 1000 + 10 * MIN);
+    const still = atOf(); await cron(end); assert.equal(atOf(), still, 'not laid out again');
     // What a report cannot do here is the cron's, as before: with no day's pool kept, the whole pool is to be worked out, so the
     // finish waits for the next run.
     sql("UPDATE foryou SET pool = '{}' WHERE person = 'ada'"); const before = picksOf('ada');

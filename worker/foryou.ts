@@ -33,8 +33,8 @@
    TMDB is asked with the hub's own key, and its answers are kept per hub, each as long as it is good (answers: source.ts, and SHAPES
    below): they are not personal.
    Workers Free allows about fifty outside calls and database queries per run, so a person's picking makes at most CALLS of them. */
-import {ABOUT_THEM, FOR_YOU_KINDS, FRESH_FOR, PICKS_VERSION, PICK_MARGIN, PICK_ORDER, PICK_RUN, PER_KIND, POPULAR, TIMELY, arrange, clears, directorRow, isPlace, offOf, orderOf, partOf, recency, rowsOf, runAfter, runFrom, scoreOf, SEEDED, settingsOf, timelyAt} from '../src/data';
-import type {ForYouDetail, Limit, Parts, Picking, Row, Settings, Shown, Why} from '../src/data';
+import {ABOUT_THEM, FOR_YOU_KINDS, PICKS_VERSION, SEASONS, daysFrom, inHeart, overAt, PICK_MARGIN, PICK_ORDER, PICK_RUN, PER_KIND, POPULAR, TIMELY, arrange, clears, directorRow, isPlace, offOf, orderOf, partOf, recency, rowsOf, runAfter, runFrom, scoreOf, SEEDED, settingsOf, timelyAt} from '../src/data';
+import type {ForYouDetail, Limit, Parts, Picking, Row, Season, Settings, Shown, Why} from '../src/data';
 import type {Env} from './util';
 import {FAILED, RESTS as STEP_RESTS, TESTING, getSecret, now, oldestFirst, plain, stayed} from './util';
 import {RENEW_AFTER, TMDB_OWNER, fresh, get, keyOf, peek, read as readAnswers, source, undated} from './source';
@@ -63,16 +63,18 @@ export interface Pick {
   // What fills it: a TMDB search (AIOMetadata), a FlixPatrol chart (AIOMetadata), or a catalog id the hub serves (rows.ts).
   params?: Record<string, string>; chart?: {service: string; cc: string; slug: string}; serve?: string; score?: number;
   // What it came from, for the site to word (data.ts, reasonOf), and the title it was worked out from ('m27205', 's1396'; a person
-  // 'p1892'), which the person can leave out for good. `keep`: asked from a Home to stay in its place at the daily pick, until let go.
+  // 'p1892'), which the person can leave out for good; `from`, the title a row from what they watched goes on where that is not its
+  // seed (data.ts, Shown). `keep`: asked from a Home to stay in its place at the daily pick, until let go.
   // `parts`: how it scored (data.ts, scoreOf); `score` their sum.
-  why?: Why; seed?: string; keep?: boolean; parts?: Partial<Parts>;
+  why?: Why; seed?: string; from?: string; keep?: boolean; parts?: Partial<Parts>;
 }
 /* Every other option of the day, three of a kind at most, in the order they would come (the places' own picks are not among them),
    and the kinds with nothing today and why: 'off', 'watching' (nothing watched to go on yet), 'none' (nothing left today).
    `went`: what the pick knew of what they had seen, as counts only (seen.ts: how many keys, and whether every account of theirs was in
    it), so an odd pick can be explained afterwards. Never a title. `time`: when its candidates were worked out (ms), which a finish's
-   are worked out as of (again). */
-interface Pool {options?: Pick[]; none?: Record<string, string>; went?: {seen: number; whole: boolean}; time?: number}
+   are worked out as of (again). `roll`: when the day, laid out again as its time parts roll on, next comes out otherwise (choose,
+   `next`; unix seconds), so it is laid out again then (roll, below); none when it would not before the next day's pick. */
+interface Pool {options?: Pick[]; none?: Record<string, string>; went?: {seen: number; whole: boolean}; time?: number; roll?: number}
 const read = <T>(text: string | null | undefined, or: T): T => {try {return (JSON.parse(text ?? '') as T) ?? or;} catch {return or;}};
 /* The catalogs the hub serves for For you: foryou_because_m<TMDB film> or _s<show>, foryou_series_<TMDB collection>,
    foryou_crew_<TMDB person>, foryou_actor_<TMDB person>, foryou_genres_<TMDB genre> and foryou_different_<genre>, foryou_new_<country,
@@ -299,7 +301,6 @@ const goingKind = (id: string): Want[] => {const [, of, n] = GOING.exec(id) ?? [
 interface Signals {seen: Watched; interest: Interest[]; listed: Set<string>; country: string}
 const NOBODY: Signals = {seen: new Set(), interest: [], listed: new Set(), country: ''};
 const tenth = (n: number) => Math.round(n * 10) / 10, isoOf = (at: number) => new Date(at * 1000).toISOString().slice(0, 10);
-const daysFrom = (day: string, to: string) => Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${day}T00:00:00Z`)) / 86_400_000);
 /* What is going on (moments.ts) that a row may be made of, each where enough of it is within the limit (`fit`), with what makes it
    about this person and timely (data.ts, ABOUT_THEM and TIMELY): a big release by their watchlist and what of its series they watched or
    downloaded, and by the days to its first day in cinemas in their country; with none listed for it, or no country known for them (a
@@ -331,6 +332,8 @@ async function goingFrom(ask: Ask, moments: Moment[], open: (item: Moment) => bo
       const n = shown.filter(title => theirs(title.id)).length;
       if (n) why.n = n;
       parts.A = ABOUT_THEM.people(n);
+      // (When they were first in the news, so T rolls on with the day: data.ts, timelyAt.)
+      if (item.kind === 'talked') why.since = until - NEWS * DAY;
       parts.T = tenth(item.kind === 'remember' ? TIMELY.death((at - (why.seen ?? at)) / DAY) : TIMELY.news((at - (until - NEWS * DAY)) / DAY));
     }
     out.push({pick: {...pick, why, parts}, titles: shown.length, quality: mean(shown), shown});
@@ -545,14 +548,10 @@ const chartsOf = (ask: Ask, slug: string) => flix(ask, slug === 'world' ? 'globa
     e: (chart.entries ?? []).filter(entry => Number(entry.tmdb?.id) > 0).slice(0, 10).map(entry => ({id: Number(entry.tmdb!.id), t: String(entry.title ?? '').slice(0, 120), v: 0, d: ''}))})));
 
 /* ---------- picking ---------- */
-// Seasons (MM-DD, inclusive) and the TMDB keyword behind each, checked on themoviedb.org on 2026-11-22. `heart`: from when it is most
-// timely, to its holiday (`day`).
-const SEASONS = [{id: 'christmas', name: 'Christmas movies', from: '11-15', to: '12-31', heart: '12-01', day: '12-25', keyword: '207317'}, {id: 'halloween', name: 'Halloween movies', from: '10-01', to: '11-01', heart: '10-15', day: '10-31', keyword: '3335'}];
-type Season = typeof SEASONS[number];
+// The seasons (data.ts, SEASONS).
 const seasonOf = (mmdd: string) => SEASONS.find(item => mmdd >= item.from && mmdd <= item.to);
 const seasonSearch = (season: Season): Record<string, string> => ({with_keywords: season.keyword, sort_by: 'popularity.desc', 'vote_count.gte': '50', 'primary_release_date.lte': TODAY});
-// Whether a day is in the season's heart (data.ts, TIMELY.season), and its holiday this year, for the reason ("17 days to Christmas").
-const inHeart = (season: Season, day: string) => day.slice(5) >= season.heart && day.slice(5) <= season.day;
+// A season's holiday this year, for the reason ("17 days to Christmas"); whether a day is in its heart: data.ts, inHeart.
 const holidayOf = (season: Season, day: string) => `${day.slice(0, 4)}-${season.day}`;
 // The kinds made from what is going on (moments.ts).
 const MOMENT_KINDS = ['ahead', 'remember', 'talked'];
@@ -726,7 +725,7 @@ async function candidates(ask: Ask, their: Their, limit: Limit, off: string[], t
     const [lead] = [...cast].filter(([id, one]) => one.films.length >= 2 && !busy.has(`p${id}`) && !never.includes(`p${id}`)).sort((a, b) => b[1].films.length - a[1].films.length || b[1].films[0].at - a[1].films[0].at);
     if (lead) {
       const [id, {name, films: shared}] = lead, left = fit(unseen(starring(await creditsOf(ask, id) ?? [], 'best', at), 'movie', seen), 'movie');
-      if (left.length >= ENOUGH) out.push({pick: {kind: 'actor', key: `actor:${id}`, name: `More with ${name}`, type: 'movie', serve: `foryou_actor_${id}`, why: {who: name, had: shared.map(item => item.name), seen: shared[0].at, ...how(shared[0])}, seed: `p${id}`,
+      if (left.length >= ENOUGH) out.push({pick: {kind: 'actor', key: `actor:${id}`, name: `More with ${name}`, type: 'movie', serve: `foryou_actor_${id}`, why: {who: name, had: shared.map(item => item.name), seen: shared[0].at, ...how(shared[0])}, seed: `p${id}`, from: tagOf(shared[0]),
         parts: {A: tenth(ABOUT_THEM.actor(shared.length, counts(shared[0])))}}, titles: left.length, quality: mean(left)});
     }
   }
@@ -792,23 +791,37 @@ async function candidates(ask: Ask, their: Their, limit: Limit, off: string[], t
    `day`: after a finished watch, the day's pool as kept (the places' picks, then the options), scored already: a candidate found now
    stands for its own key's there, so what the finish changed of it counts, and the rest stay as the day's pick had them, in its order,
    so what scores the same comes as it came then (again, below).
-   `at` (unix seconds): when the day is laid out, for T of a row from a title just finished (data.ts, timelyAt), worked out here for
-   every candidate, the day's pool too, as F is: the rest of a candidate's parts are as of when it was found. */
-export function choose(found: Candidate[], places: string[], shown: Map<string, number>, kept: Record<string, Pick> = {}, order?: string[], day: Pick[] = [], at = now()): {picks: Record<string, Pick>; pool: Pick[]; all: Pick[]} {
-  const by = orderOf(order), count = new Map<string, number>(), held = new Set(Object.values(kept).map(pick => pick.key));
-  for (const pick of Object.values(kept)) count.set(pick.kind, (count.get(pick.kind) ?? 0) + 1);
+   `at` (unix seconds): when the day is laid out. Picked once a day, its time parts roll (learned:D-PK-7): T of every candidate, the
+   day's pool too, is worked out for `at` (data.ts, timelyAt), as F is, and a big release over by then is left out; the rest of a
+   candidate's parts are as of when it was found. `next`: the first hour on from `at`, before `until` (the next day's pick), at which the
+   same candidates, their T rolled on, would fill the places otherwise; 0 for none (roll, below). */
+export function choose(found: Candidate[], places: string[], shown: Map<string, number>, kept: Record<string, Pick> = {}, order?: string[], day: Pick[] = [], at = now(), until = at): {picks: Record<string, Pick>; pool: Pick[]; all: Pick[]; next: number} {
+  const by = orderOf(order), held = new Set(Object.values(kept).map(pick => pick.key));
   const fresh = found.map(item => {const pick = withQuality(item), F = -FRESH_LESS * Math.min(FRESH_DAYS, shown.get(pick.key) ?? 0); return {...pick, parts: {...pick.parts, F: F || 0}};});
   const byKey = new Map<string, Pick>(), had = new Set(day.map(pick => pick.key));
   for (const pick of fresh) if (!byKey.has(pick.key)) byKey.set(pick.key, pick);
-  const all = [...day.map(pick => byKey.get(pick.key) ?? pick), ...fresh.filter(pick => !had.has(pick.key))].map(pick => scoreOf(timelyAt(pick, at), by)).sort((a, b) => b.score - a.score);
-  const options = all.filter(pick => {
-    if (held.has(pick.key)) return false;
-    const n = count.get(pick.kind) ?? 0; count.set(pick.kind, n + 1);
-    return n < PER_KIND;
-  });
-  const {picks, left} = arrange(options, places, kept);
-  return {picks, pool: left, all};
+  const base = [...day.map(pick => byKey.get(pick.key) ?? pick), ...fresh.filter(pick => !had.has(pick.key))];
+  const lay = (when: number) => {
+    const count = new Map<string, number>();
+    for (const pick of Object.values(kept)) count.set(pick.kind, (count.get(pick.kind) ?? 0) + 1);
+    const all = base.filter(pick => !overAt(pick, when)).map(pick => scoreOf(timelyAt(pick, when), by)).sort((a, b) => b.score - a.score);
+    const options = all.filter(pick => {
+      if (held.has(pick.key)) return false;
+      const n = count.get(pick.kind) ?? 0; count.set(pick.kind, n + 1);
+      return n < PER_KIND;
+    });
+    const {picks, left} = arrange(options, places, kept);
+    return {picks, pool: left, all};
+  };
+  const out = lay(at), keys = (picks: Record<string, Pick>) => places.map(place => picks[place]?.key ?? '').join();
+  let next = 0;
+  for (let when = at + ROLL_EVERY; !next && when < until; when += ROLL_EVERY) if (keys(lay(when).picks) !== keys(out.picks)) next = when;
+  return {...out, next};
 }
+// ROLL_EVERY: how often, at most, someone's day is laid out again as its time parts roll on (choose, roll).
+const ROLL_EVERY = 3600;
+/* The next day's pick after `at` (unix seconds): the pick hour (UTC) after it. */
+const nextPick = (env: Env, at: number) => {const date = new Date(at * 1000), hour = pickHour(env), start = Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate(), hour) / 1000; return start > at ? start : start + DAY;};
 /* By key, on how many of the last FRESH_DAYS before `day` a pick was placed: from the day's log (pick_days), and the picks last kept
    for a day not logged (the log is new: 8 Dec 2026). */
 function shownOf(logged: {day: string; picks: string}[], before: {day: string; picks: string} | undefined, day: string): Map<string, number> {
@@ -838,7 +851,7 @@ export function placesOf(own: PersonData, shared: Row[], settings: Settings) {
 // Only what fills the places counts: a score, a reason or a place kept changes nothing in the apps.
 const bare = (picks: Record<string, Pick>) => JSON.stringify(Object.entries(picks).map(([place, {score: _, parts: _p, why: _w, seed: _s, keep: _k, ...pick}]) => [place, pick]));
 const same = (a: Record<string, Pick>, b: Record<string, Pick>) => bare(a) === bare(b);
-interface Kept {day: string; sig: string; picks: string; before: string; never: string; fresh: string; at?: number}
+interface Kept {day: string; sig: string; picks: string; before: string; never: string; fresh: string; at?: number; roll?: number | null}
 /* Whether someone is to be picked for: not yet today (before HOUR, not since the day they were last), or what their picks depend on
    has changed since. */
 const isDue = (before: {day: string; sig: string} | undefined, sig: string, day: string, picking: boolean) => !(before?.day === (picking || !before ? day : before.day) && before.sig === sig);
@@ -1021,7 +1034,7 @@ const differs = (item: Due, picks: Record<string, Pick>) => !same(JSON.parse(ite
 export async function forYou(env: Env, time: number): Promise<boolean> {
   const started = now();
   const [hubs, groups, people, kept, notes] = await env.DB.batch([env.DB.prepare('SELECT id, data FROM hubs ORDER BY id'), env.DB.prepare('SELECT hub, id, data FROM groups'), env.DB.prepare('SELECT hub, id, grp, data FROM people WHERE left_at = 0 ORDER BY hub, created, id'),
-    env.DB.prepare('SELECT hub, person, day, sig, picks, before, never, fresh, at FROM foryou'), env.DB.prepare(`SELECT c.hub, c.person FROM rows_cache c WHERE c.kind = ? AND ${stayed('c.hub', 'c.person')} ORDER BY c.at, c.hub, c.person`).bind(CHANGED)]);
+    env.DB.prepare("SELECT hub, person, day, sig, picks, before, never, fresh, at, CASE WHEN json_valid(pool) THEN json_extract(pool, '$.roll') END AS roll FROM foryou"), env.DB.prepare(`SELECT c.hub, c.person FROM rows_cache c WHERE c.kind = ? AND ${stayed('c.hub', 'c.person')} ORDER BY c.at, c.hub, c.person`).bind(CHANGED)]);
   const everyone = homesIn(env, time, hubs.results as HubRow[], groups.results as GroupRow[], people.results as PersonRow[], kept.results as KeptRow[]), due = everyone.filter(item => item.due);
   // A hub whose setups are still to be saved again after a try that failed (resend, below; a first try has had its run already,
   // ahead of everything, unless it waits for someone due here, whom this run then picks for).
@@ -1043,11 +1056,12 @@ export async function forYou(env: Env, time: number): Promise<boolean> {
   const keep = keepOf(env), writes = idle.flatMap(item => [keep(item, {}), ...(differs(item, {}) ? [flag(env, item.hub)] : [])]);
   for (const item of fresh.slice(0, PASSED)) if (await again(env, item, time, writes, keep, differs)) return true;
   if (await pickFor(env, waiting, time, writes, started)) return true;
-  // Then, with nobody else to see to, one person whose row from a title just finished is fading has their day laid out again
-  // (fade: the day's pool alone, nothing asked of anyone), the one laid out longest ago first. It takes the run only when their
-  // places changed (their setups are then to be saved).
-  const fades = waiting.length || fresh.length ? [] : oldestFirst(everyone.filter(item => open(item) && !item.due && fading(item, Math.floor(time / 1000))), item => item.before?.at ?? 0);
-  if (fades.length) {const had = writes.length; if (await fade(env, fades[0], time, writes) || had) return true; writes.length = 0;}
+  // Then, with nobody else to see to, one person whose day comes out otherwise by now as its time parts roll on has it laid out again
+  // (roll: the day's pool alone, nothing asked of anyone), the one due longest first. Only those whose last layout said so (`roll`,
+  // kept with their pool and read with their row): nobody else is looked at. It takes the run only when their places changed (their
+  // setups are then to be saved).
+  const rolls = waiting.length || fresh.length ? [] : oldestFirst(everyone.filter(item => open(item) && !item.due && (item.before?.roll ?? 0) > 0 && item.before!.roll! <= Math.floor(time / 1000)), item => item.before?.roll ?? 0);
+  if (rolls.length) {const had = writes.length; if (await roll(env, rolls[0], time, writes) || had) return true; writes.length = 0;}
   if (writes.length) await env.DB.batch(writes);
   return writes.length > 0 || (!waiting.length && !fresh.length && await lookMore(env));
 }
@@ -1071,13 +1085,13 @@ async function pickFor(env: Env, waiting: Due[], time: number, writes: D1Prepare
   if (!next || !got) return false;
   const {limit, forYouOrder: order} = next.settings, off = offOf(next.settings), {ask, found, none, never, went, shown} = got;
   const held = read<Record<string, Pick>>(next.before?.picks, {}), stay = stayOf(next, held, never);
-  const chosen = choose(found, next.places, shown, stay, order, [], Math.floor(time / 1000));
+  const chosen = choose(found, next.places, shown, stay, order, [], Math.floor(time / 1000), nextPick(env, Math.floor(time / 1000)));
   const picks: Record<string, Pick> = Object.fromEntries(next.places.flatMap(place => {const pick = stay[place] ?? chosen.picks[place]; return pick ? [[place, pick]] : [];}));
   // The rows of the places picked anew, to be made ahead as kept copies once their setup is saved (kept.ts, picked): never at the cost
   // of the pick. What a place was is its pick as it was sent, before any kind they switched off since (`off` only for the new picks).
   const catalogs = (of: Record<string, Pick>, without: string[]) => Object.fromEntries(next!.places.map(place => [place, placeCatalog(place, of, limit, without)]));
   const ahead = await picked(env, next.hub, next.person, catalogs(held, []), catalogs(picks, off)).catch(error => {console.error('picked', plain(error)); return null;});
-  await env.DB.batch([...writes, ...ask.writes, keepOf(env)(next, picks, {options: chosen.pool, none, went, time}), logged(env, next, picks, chosen.all), ...(differs(next, picks) ? [flag(env, next.hub)] : []), unnoted(env, next.hub, next.person),
+  await env.DB.batch([...writes, ...ask.writes, keepOf(env)(next, picks, {options: chosen.pool, none, went, time, ...(chosen.next ? {roll: chosen.next} : {})}), logged(env, next, picks, chosen.all), ...(differs(next, picks) ? [flag(env, next.hub)] : []), unnoted(env, next.hub, next.person),
     // A finished watch noted before their watching was read is in these picks already.
     env.DB.prepare("UPDATE foryou SET fresh = json_set(fresh, '$.due', 0) WHERE hub = ? AND person = ? AND json_extract(fresh, '$.due') BETWEEN 1 AND ?").bind(next.hub, next.person, started),
     // What was kept under rows_cache is let go after three days (answers past their keep go once a day: forget.ts).
@@ -1248,9 +1262,8 @@ async function gathered(env: Env, item: Due, time: number, only?: string[]) {
 interface Fresh {seen?: string[]; due?: number; at?: number[]; held?: number}
 const FRESH = NODES.picks.edges.find(edge => edge.on === 'finished')!.most!, SEEN = 30, FINISHED = SEEDED;
 /* HOLD: how long a finish worked out at once is left to the request (its background work has 30 seconds at most). SEND_BY: the setups
-   are saved at once only when the pick was done within this long of the finish (ms); later, the cron's next run saves them. FADE_EVERY:
-   how often, at most, someone's places are laid out again while a row from a title they just finished fades (fade, below). */
-const HOLD = 60, SEND_BY = 15_000, FADE_EVERY = 3600;
+   are saved at once only when the pick was done within this long of the finish (ms); later, the cron's next run saves them. */
+const HOLD = 60, SEND_BY = 15_000;
 /* A title someone played to the end (front.ts): their places are worked out again (again, below), so what they just watched can come
    up at once. Only for someone picked for already; a title finished again counts no more. Over what was read only, so a run or
    another report meanwhile is never undone. `when` (ms): when it was finished. `later`: work to go on in the background of the
@@ -1326,11 +1339,11 @@ async function again(env: Env, item: Due, time: number, writes: D1PreparedStatem
   if (got === 'reading') {if (writes.length) await env.DB.batch(writes); return !atOnce;}
   if (!got) return false;
   const {ask, found, never, went, shown} = got, stay = stayOf(item, held, never), recent = lately(item.before, item.day);
-  const chosen = choose(found, item.places, shown, stay, order, dayOf(item, held, pool, never, whole), Math.floor(time / 1000));
+  const chosen = choose(found, item.places, shown, stay, order, dayOf(item, held, pool, never, whole), Math.floor(time / 1000), nextPick(env, Math.floor(time / 1000)));
   const picks: Record<string, Pick> = Object.fromEntries(item.places.flatMap(place => {const pick = stay[place] ?? chosen.picks[place]; return pick ? [[place, pick]] : [];}));
   // Why a kind has nothing: as worked out now for the kinds worked out again, else as the day's pick found; none for a kind with any.
   const lacked: Record<string, string> = got.none, none = Object.fromEntries(Object.entries<string>(whole ? lacked : {...pool.none, ...Object.fromEntries(Object.entries(lacked).filter(([kind]) => FINISHED.includes(kind)))}).filter(([kind]) => !chosen.all.some(pick => pick.kind === kind)));
-  await env.DB.batch([...writes, ...ask.writes, keep(item, picks, {options: chosen.pool, none, went, time: from}, wentOff(held, picks, recent)), logged(env, item, picks, chosen.all), done, ...(changed(item, picks) ? [flag(env, item.hub)] : [])]);
+  await env.DB.batch([...writes, ...ask.writes, keep(item, picks, {options: chosen.pool, none, went, time: from, ...(chosen.next ? {roll: chosen.next} : {})}, wentOff(held, picks, recent)), logged(env, item, picks, chosen.all), done, ...(changed(item, picks) ? [flag(env, item.hub)] : [])]);
   return true;
 }
 /* The day's pool as kept (the places' picks, in Home order, then the options), less a title left out for good since, or a kind switched
@@ -1342,26 +1355,23 @@ const wentOff = (held: Record<string, Pick>, picks: Record<string, Pick>, recent
   const on = new Set(Object.values(picks).map(pick => pick.key)), gone = Object.values(held).map(pick => pick.key).filter(key => !on.has(key));
   return [...gone, ...recent.filter(key => !gone.includes(key))].slice(0, REMEMBER);
 };
-/* Whether someone's places are to be laid out again as a row from a title they just finished fades (fade): one of their places, not
-   kept, holds such a row still timely as it was placed, and they were last laid out FADE_EVERY ago or more. */
-const fading = (item: Due, at: number) => !!item.before && at - (item.before.at ?? 0) >= FADE_EVERY
-  && Object.values(read<Record<string, Pick>>(item.before.picks, {})).some(pick => !pick.keep && SEEDED.includes(pick.kind) && (pick.parts?.T ?? 0) > 0);
-/* The day laid out again as a row from a title they just finished fades (learned:D-PK-7): no reads but the day's pool, nothing asked
-   of anyone, by the same rule (choose) at the run's time, so that row goes where its score now puts it, and a day after the finish
-   (T 0) where it would sit anyway. Its T only falls, so only a row on their Home can move (down, or off, an option taking its place);
-   the rest keep their scores. Written whatever came of it (the rows' T as of now, and when: so the next look is FADE_EVERY on, and
-   none once no row on their Home is still timely), with the setups flagged only when what the apps see changed. Without a day's pool
-   for the day their places were last filled for, nothing is done: the day's pick comes first. True when the places changed. */
-async function fade(env: Env, item: Due, time: number, writes: D1PreparedStatement[]): Promise<boolean> {
+/* The day laid out again as its time parts roll on (learned:D-PK-7: picked once a day, its time parts roll). The day's candidates and
+   their other parts are found once a day (and at a finish); T moves with the clock (a row from a title just finished fades, a big
+   release comes nearer, the season's heart begins), so when a day's layout said its places would come out otherwise by now (`roll`,
+   Pool), they are filled again from the day's pool by the same rule (choose) at the run's time: nothing asked of anyone, no read but
+   the day's pool. Written whatever came of it, with when it next comes out otherwise (none when it would not before the next day's
+   pick, so nobody else is looked at), and the setups flagged only when what the apps see changed. Without a day's pool for the day
+   their places were last filled for, nothing is done: the day's pick comes first. True when the places changed. */
+async function roll(env: Env, item: Due, time: number, writes: D1PreparedStatement[]): Promise<boolean> {
   const kept = await env.DB.prepare('SELECT day, pool FROM foryou WHERE hub = ? AND person = ?').bind(item.hub, item.person).first<{day: string; pool: string}>();
-  const pool = read<Pool>(kept?.pool, {}), held = read<Record<string, Pick>>(item.before!.picks, {}), never = read<{seed: string}[]>(item.before!.never, []).map(left => left.seed);
-  if (kept?.day !== item.day || !pool.options) return false;
-  const stay = stayOf(item, held, never), chosen = choose([], item.places, new Map(), stay, item.settings.forYouOrder, dayOf(item, held, pool, never), Math.floor(time / 1000));
+  const pool = read<Pool>(kept?.pool, {}), held = read<Record<string, Pick>>(item.before!.picks, {}), never = read<{seed: string}[]>(item.before!.never, []).map(left => left.seed), at = Math.floor(time / 1000);
+  if (kept?.day !== item.day || !pool.options) {await env.DB.batch([...writes, env.DB.prepare("UPDATE foryou SET pool = json_remove(pool, '$.roll') WHERE hub = ? AND person = ? AND pool = ?").bind(item.hub, item.person, kept?.pool ?? '')]); return false;}
+  const stay = stayOf(item, held, never), chosen = choose([], item.places, new Map(), stay, item.settings.forYouOrder, dayOf(item, held, pool, never), at, nextPick(env, at));
   const picks: Record<string, Pick> = Object.fromEntries(item.places.flatMap(place => {const pick = stay[place] ?? chosen.picks[place]; return pick ? [[place, pick]] : [];}));
-  const moved = differs(item, picks);
+  const moved = differs(item, picks), {roll: _, ...rest} = pool;
   // (Only over what was read: a finish or a pick meanwhile is never undone.)
-  const write = env.DB.prepare(`UPDATE foryou SET picks = ?, pool = ?, before = ?, at = ? WHERE hub = ? AND person = ? AND picks = ? AND fresh = ?`)
-    .bind(JSON.stringify(picks), JSON.stringify({...pool, options: chosen.pool}), JSON.stringify(wentOff(held, picks, lately(item.before, item.day))), now(), item.hub, item.person, item.before!.picks, item.before!.fresh);
+  const write = env.DB.prepare('UPDATE foryou SET picks = ?, pool = ?, before = ?, at = ? WHERE hub = ? AND person = ? AND picks = ? AND pool = ?')
+    .bind(JSON.stringify(picks), JSON.stringify({...rest, options: chosen.pool, ...(chosen.next ? {roll: chosen.next} : {})}), JSON.stringify(wentOff(held, picks, lately(item.before, item.day))), now(), item.hub, item.person, item.before!.picks, kept.pool);
   await env.DB.batch([...writes, write, ...(moved ? [logged(env, item, picks, chosen.all), flag(env, item.hub)] : [])]);
   return moved;
 }
@@ -1411,11 +1421,14 @@ export async function placeAsked(env: Env, hub: string, person: string, place: s
   const out = {...picks}; if (next) out[place] = next; else delete out[place];
   const recent = next?.key !== pick.key ? [pick.key, ...read<string[]>(row.before, []).filter(key => key !== pick.key)].slice(0, REMEMBER) : read<string[]>(row.before, []);
   const done = await env.DB.prepare('UPDATE foryou SET picks = ?, pool = ?, never = ?, before = ? WHERE hub = ? AND person = ? AND picks = ? AND pool = ?')
-    .bind(JSON.stringify(out), JSON.stringify({...pool, options: [...back, ...rest]}), JSON.stringify(never), JSON.stringify(recent), hub, person, row.picks, row.pool).run();
+    .bind(JSON.stringify(out), JSON.stringify({...(asked.use !== undefined ? unrolled(pool) : pool), options: [...back, ...rest]}), JSON.stringify(never), JSON.stringify(recent), hub, person, row.picks, row.pool).run();
   if (!done.meta.changes) return 'This changed meanwhile. Try again.';
   if (!same(picks, out)) await flag(env, hub).run();
   return '';
 }
+/* An option put in a place by hand stays there until the next pick (the day's, or a finish's): the day is not laid out again over
+   it as its time parts roll (roll). */
+const unrolled = ({roll: _, ...pool}: Pool): Pool => pool;
 /* A title left out for good counts again, from the next daily pick. */
 export async function pickFromAgain(env: Env, hub: string, person: string, seed: string) {
   const row = await env.DB.prepare('SELECT never FROM foryou WHERE hub = ? AND person = ?').bind(hub, person).first<{never: string}>();

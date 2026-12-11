@@ -184,8 +184,8 @@ Trending stale for everyone at once, and nothing else.
      - **Which input changes re-pick, and how much,** as declared edges with their limits, not "any input stale: remake": a finished
        watch fills every place not kept again by the daily rule over the day's pool and its own candidates (`again`, 3 a day; one
        place until 11 Dec: learned:D-PK-6), at once in the background of the report (`pickNow`, which saves the setups too; the
-       cron when it cannot: learned:D-PK-7), and a row from it is timely for a day, so the day is laid out again by the hour while
-       it fades (`fade`); a change of settings or places re-picks all (`changed`); a new moment or a watchlist
+       cron when it cannot: learned:D-PK-7). Picked once a day, the time parts roll: T is worked out for the time the day is laid out,
+       and the day is laid out again from its pool (`roll`) at the hour its layout said T would change the places; a change of settings or places re-picks all (`changed`); a new moment or a watchlist
        change waits for the daily pick (deliberate: a pick that moves under someone mid-evening is worse than one a day late). An input
        that did not change remakes nothing: a save that leaves what picks depend on as it was notes nothing, and a title finished
        again counts once.
