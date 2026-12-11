@@ -305,7 +305,7 @@ export const DONE = `(${FINISHED} OR EXISTS (SELECT 1 FROM sittings s WHERE s.hu
 /* What someone played here, from one read of their latest 300 plays, less any marked unwatched in an app since (front.ts,
    unmarked). A title is known by what Trakt was told it is, or else by its id on their own server, which carries its IMDb or
    TMDB id (here.ts); a play on any other server that Trakt was never told about is left out.
-   - `watched`: what they finished (played to 90% or more, as Activity says finished; finished.ts, for a file that runs
+   - `watched`: what they finished (played to FINISHED_AT, 80%, or more, as Activity says finished: learned:D-MK-1; finished.ts, for a file that runs
      longer than listed) or ticked as watched in an app, newest first, a show once where its latest episode puts it.
    - `shows`: the shows they played, the one played most lately first, each once: `at` when it was last played, `done` the furthest
      episode finished (a special never counts) as one number, -1 for none, `doneAt` when an episode was last finished, and `told`
@@ -421,16 +421,21 @@ function stream(lists: [Source, Item[]][]): Seen[] {
    - A play the app did not report (`played`, learned:D-DL-2): no play heard, not a download, read SILENT_READS times or more
      over SILENT_SPAN seconds or more. A player opened around it is no matter here: one that opened a title and read it for that
      long played it. Interest as a download is, never watched.
+   - A play that went on unreported (PLAYED_ON, learned:D-DL-2 as widened 11 Dec): an app reported the title, then went on reading its
+     file SILENT_READS times or more over SILENT_SPAN seconds or more after that last report, with no report since (front.ts, fetched:
+     `after_at`, `after_reads`). The report around it does not hide it, as it hides the rest. A play, interest only, as above: never
+     a finish, never sent anywhere. (Strand on a Mac, 11 Dec: a stop and a tick 7 s in, then 9 reads over 45 minutes to 97% of the file.)
    Anything else with no play heard was a player getting a title ready (learned:L-DL-03) or opening one, and is not listed. */
 export const SILENT_READS = 3, SILENT_SPAN = 300;
+export const PLAYED_ON = `(f.after_reads >= ${SILENT_READS} AND f.last - f.after_at >= ${SILENT_SPAN})`;
 const DOWNLOADED = '(f.reads = 0 OR f.whole = 1)', SILENT = `(f.reads >= ${SILENT_READS} AND f.last - f.at >= ${SILENT_SPAN})`;
 // (The title as the index sittings_title has it, CAST and all, so the check reads that title's sittings alone: migration 0081,
 // learned:L-CO-02.)
 const UNHEARD = "NOT EXISTS (SELECT 1 FROM sittings s WHERE s.hub = f.hub AND s.person = f.person AND CAST(replace(lower(s.item), '-', '') AS TEXT) = f.item AND s.undone = 0 AND s.started <= f.last + 600 AND s.updated >= f.at - 600)";
 const OPENED = 'EXISTS (SELECT 1 FROM fetches o WHERE o.hub = f.hub AND o.person = f.person AND o.device = f.device AND o.opened BETWEEN f.at - 60 AND f.last + 60)';
 /* A fetch that is interest: a download, or a play the app did not report. PLAYED, as a column: which of those was the play. */
-export const interestRule = (fresh: string) => `(f.asked = 1 OR (f.at < ${fresh} AND ${UNHEARD} AND ((${DOWNLOADED} AND NOT ${OPENED}) OR ${SILENT})))`;
-export const PLAYED = `(f.asked = 0 AND (NOT ${DOWNLOADED} OR ${OPENED}))`;
+export const interestRule = (fresh: string) => `(f.asked = 1 OR (f.at < ${fresh} AND ((${UNHEARD} AND ((${DOWNLOADED} AND NOT ${OPENED}) OR ${SILENT})) OR ${PLAYED_ON})))`;
+export const PLAYED = `(f.asked = 0 AND (NOT ${DOWNLOADED} OR ${OPENED} OR ${PLAYED_ON}))`;
 /* How far back a download counts as interest (fetches go after half a year too: front.ts). */
 export const INTEREST = 180 * 86400;
 /* A fetch that is interest; `played` 1 for a play the app did not report, else a download. */
