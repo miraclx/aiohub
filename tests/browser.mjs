@@ -3,22 +3,34 @@
 import {chromium} from 'playwright-core';
 import assert from 'node:assert/strict';
 import http from 'node:http';
-import {PORT, STANDIN, UP, query} from './local.mjs';
+import {PORT, SHIFT, STANDIN, UP, offMidnight, query} from './local.mjs';
 import {createECDH, createHash, randomBytes} from 'node:crypto';
 import {mkdirSync} from 'node:fs';
 // A stand-in answer for a request the page gave up on (a reload, or the stand-in taken away mid-request) has nowhere to go: not a failure.
 process.on('unhandledRejection', error => {if (!/Route is already handled/.test(String(error?.message))) throw error;});
 const BASE = process.env.BASE ?? `http://localhost:${PORT}`, shots = process.argv[3];
 const browser = await chromium.launch({executablePath: process.argv[2]}), errors = [];
-const open = async () => {const context = await browser.newContext({viewport: {width: 390, height: 844}, colorScheme: 'dark'}), page = await context.newPage(); page.on('pageerror', error => errors.push(error.message)); return page;};
+/* A browser context on the run's clock: shifted with the Worker's and the tests' (AIOHUB_TEST_SHIFT, tests/local.mjs), so a page says
+   what the tests work out for the same moment. Unshifted, as it is. (A page that installs a clock of its own goes by that.) */
+const newContext = async options => {const context = await browser.newContext(options);
+  if (SHIFT) await context.addInitScript(shift => {const Real = Date; globalThis.Date = class extends Real {constructor(...args) {if (args.length) super(...args); else super(Real.now() + shift);} static now() {return Real.now() + shift;}};}, SHIFT);
+  return context;};
+const open = async () => {const context = await newContext({viewport: {width: 390, height: 844}, colorScheme: 'dark'}), page = await context.newPage(); page.on('pageerror', error => errors.push(error.message)); return page;};
 const shot = async (page, name) => {if (shots) await page.screenshot({path: `${shots}/real-${name}.png`, fullPage: true});};
 const toast = page => page.locator('.toast span');
 // When the day starts again (00:00 UTC), as the site says it everywhere (src/data.ts, inAbout): how long until then, under an hour and then
 // to the nearest hour, never a clock time. `resetSaid`: a line with that in place of RESET, as a pattern taking the words a minute either
 // side of now, so a page drawn just before or after a half hour still matches (`whole`: the line is all the text).
+// `resetShown`: waits for such a line in any of those words, then checks the words it has by the clock at that moment, as the page
+// drew it: never by one read before the page was drawn, as a pattern made before a reload was (failed near a half hour, 9 to 11 Dec).
 const RESET = '{reset}', inAbout = seconds => seconds < 3600 ? 'in under an hour' : (hours => hours === 1 ? 'in about an hour' : `in about ${hours} hours`)(Math.round(seconds / 3600));
-const resetSaid = (line, whole = true) => {const now = Date.now() / 1000, words = [...new Set([-60, 0, 60].map(by => inAbout(86400 - (now + by) % 86400)))];
-  const pattern = line.split(RESET).map(part => part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join(`(?:${words.join('|')})`); return new RegExp(whole ? `^${pattern}$` : pattern);};
+const resetPattern = (line, words, whole) => {const pattern = line.split(RESET).map(part => part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join(`(?:${words})`); return new RegExp(whole ? `^${pattern}$` : pattern);};
+const resetSaid = (line, whole = true) => {const now = Date.now() / 1000; return resetPattern(line, [...new Set([-60, 0, 60].map(by => inAbout(86400 - (now + by) % 86400)))].join('|'), whole);};
+const resetShown = async (scope, line, whole = true) => {
+  const found = scope.getByText(resetPattern(line, 'in under an hour|in about an hour|in about \\d+ hours', whole)).first(); await found.waitFor();
+  assert.match(await found.innerText(), resetSaid(line, whole)); return found;
+};
+
 /* A page, or one part of it, as it looks at a size in a theme (screenshots only); then as it was. */
 const SIZES = [['dark', 390, 844], ['light', 390, 844], ['dark', 1280, 900], ['light', 1280, 900]];
 async function looked(page, name, theme, width, height, part) {
@@ -310,7 +322,7 @@ assert.equal(await work.getByText(/^As each person plays, every 5 minutes/).coun
 // A short wait (half an hour, counted in full as it begins: hold) comes several times on a usual day: no job needs a look, and
 // Background work stays folded (owner, 9 Dec: learned:D-ST-1). Past three hours of waits today it does: the line says how many, the
 // job shows under the line with an amber dot, the rest still folded behind Show jobs, and the warning says why.
-const today = new Date().toISOString().slice(0, 10), waitFor = seconds => sqlLocal(`INSERT INTO runs (job, at, count, since) VALUES ('trakt-pause', unixepoch() + ${seconds}, 1, unixepoch()) ON CONFLICT (job) DO UPDATE SET at = excluded.at, since = excluded.since; INSERT INTO runs (job, at, count) VALUES ('trakt-waited:${today}', unixepoch() + ${seconds}, ${seconds}) ON CONFLICT (job) DO UPDATE SET at = excluded.at, count = excluded.count`);
+await offMidnight(300); const today = new Date().toISOString().slice(0, 10), waitFor = seconds => sqlLocal(`INSERT INTO runs (job, at, count, since) VALUES ('trakt-pause', unixepoch() + ${seconds}, 1, unixepoch()) ON CONFLICT (job) DO UPDATE SET at = excluded.at, since = excluded.since; INSERT INTO runs (job, at, count) VALUES ('trakt-waited:${today}', unixepoch() + ${seconds}, ${seconds}) ON CONFLICT (job) DO UPDATE SET at = excluded.at, count = excluded.count`);
 waitFor(1800); await owner.reload();
 await work.locator('.background-state').getByText(/^All \d+ jobs on time · last ran at \d/).waitFor(); assert.equal(await jobsToggle.getAttribute('aria-expanded'), 'false', 'a short wait: folded'); assert.equal(await work.locator('.job-group').count(), 0);
 await openWork(); await work.locator('.group-head p').getByText(/^Trakt asked us to wait until \d[^.]*\. Nothing goes to Trakt before then\.$/).waitFor();
@@ -366,7 +378,8 @@ await openWork(); await work.locator('.group-head p').getByText('Nobody has a sy
   until = -60; await owner.reload(); await needs.getByText(said[1][0], {exact: true}).waitFor(); assert.deepEqual(await lines(), said, 'Trakt not answering is no line');
   await openWork(); await group.getByText(NOT_ANSWERING, {exact: true}).waitFor();
   outbox = 3; await owner.reload(); await openWork(); await group.getByText('3 changes waiting for Trakt. They go by themselves.', {exact: true}).waitFor();
-  assert.equal(await work.getByText(/waiting for Trakt|waiting to send/).count(), 1, 'said once'); assert.deepEqual(await lines(), said);
+  // (The paused player's line comes from a read of its own, after the page's: waited for, as after every reload here.)
+  assert.equal(await work.getByText(/waiting for Trakt|waiting to send/).count(), 1, 'said once'); await needs.getByText(said[1][0], {exact: true}).waitFor(); assert.deepEqual(await lines(), said);
   outbox = 0; why = 'Trakt has locked this account. Trakt’s support can unlock it.'; await owner.reload(); await needs.getByText(said[1][0], {exact: true}).waitFor();
   assert.deepEqual(await lines(), said, 'not yet a line');
   await openWork(); await group.nth(1).waitFor(); assert.ok(!(await group.nth(1).textContent()).includes('answering'), 'a refusal is not Trakt not answering');
@@ -399,7 +412,7 @@ await openWork(); await work.locator('.group-head p').getByText('Nobody has a sy
 // the manager is told in one line on top of Background work, which stays, and in a thin bar on top of People, which Dismiss puts
 // away on this browser until the next UTC day. It says how long until the day starts again (00:00 UTC).
 {
-  const {id} = sqlLocal('SELECT id FROM hubs LIMIT 1')[0].results[0], day = new Date().toISOString().slice(0, 10);
+  await offMidnight(300); const {id} = sqlLocal('SELECT id FROM hubs LIMIT 1')[0].results[0], day = new Date().toISOString().slice(0, 10);
   // (The hub deleted mid-setup above left its requests in the copy's count, as any deleted hub's stay: put away here, so the lines
   // below are this hub's alone, with no "Other hubs on this site".)
   sqlLocal(`DELETE FROM requests WHERE hub != '' AND hub != '${id}'`);
@@ -411,26 +424,26 @@ await openWork(); await work.locator('.group-head p').getByText('Nobody has a sy
   await owner.reload(); await work.locator('.background-busy').getByText(/^Busy day: about 90% of the 100,000 requests a day the free plan allows is used, mostly by Odin\. If it runs out, apps stop until /).waitFor();
   await vars({DAILY_REQUESTS: '100000'});
   sqlLocal(`INSERT INTO requests (day, hub, app, count) VALUES ('${day}', '${id}', 'Odin', 63000) ON CONFLICT (day, hub, app) DO UPDATE SET count = 63000`);
-  const line = resetSaid(`Busy day: about 60% of today’s allowance is used, mostly by Odin. If it runs out, apps stop until the day starts again, ${RESET}.`), busy = work.locator('.background-busy');
-  await owner.reload(); await busy.getByText(line).waitFor(); assert.equal(await busy.getByRole('button').count(), 0, 'not put away here');
+  const line = `Busy day: about 60% of today’s allowance is used, mostly by Odin. If it runs out, apps stop until the day starts again, ${RESET}.`, busy = work.locator('.background-busy');
+  await owner.reload(); await resetShown(busy, line); assert.equal(await busy.getByRole('button').count(), 0, 'not put away here');
   assert.ok(await busy.evaluate(el => !!(el.compareDocumentPosition(document.querySelector('.background-state')) & Node.DOCUMENT_POSITION_FOLLOWING)), 'on top of Background work');
-  await owner.goto(BASE + '/#/'); const bar = owner.locator('.notice.busy'); await bar.getByText(line).waitFor();
+  await owner.goto(BASE + '/#/'); const bar = owner.locator('.notice.busy'); await resetShown(bar, line);
   assert.ok(await bar.evaluate(el => !!(el.compareDocumentPosition(document.querySelector('main h1')) & Node.DOCUMENT_POSITION_FOLLOWING)), 'on top of People');
   assert.ok(!/cloudflare/i.test(await bar.textContent())); await shot(owner, '5d-busy-day');
   await bar.getByRole('button', {name: 'Dismiss'}).click(); await bar.waitFor({state: 'detached'});
   await owner.reload(); await owner.getByRole('heading', {name: 'People'}).waitFor(); await owner.waitForLoadState('networkidle'); assert.equal(await bar.count(), 0, 'put away on this browser for the day');
-  await owner.goto(BASE + '/#/hub/status'); await busy.getByText(line).waitFor();
+  await owner.goto(BASE + '/#/hub/status'); await resetShown(busy, line);
   // Put away on an earlier day: back.
-  await owner.evaluate(code => localStorage.setItem(`busy-hidden:${code}`, '2000-01-01'), shownCode); await owner.goto(BASE + '/#/'); await owner.reload(); await bar.getByText(line).waitFor();
+  await owner.evaluate(code => localStorage.setItem(`busy-hidden:${code}`, '2000-01-01'), shownCode); await owner.goto(BASE + '/#/'); await owner.reload(); await resetShown(bar, line);
   // A person never sees it (worker/requests.ts: the manager's own state only, tests/api.test.mjs). Below 60%: gone.
   sqlLocal(`DELETE FROM requests WHERE app = 'Odin'`); await owner.reload(); await owner.getByRole('heading', {name: 'People'}).waitFor(); await owner.waitForLoadState('networkidle'); assert.equal(await bar.count(), 0);
   // The day's allowance used up: the hub's own code cannot answer, so its host does, with a 429 or its error page naming 1027. The
   // site says so in place of Loading, or of the usual error; a 429 that is the hub's own (it always says why) is shown as before.
   const used = `Your hub has used today’s allowance. Apps work again ${RESET}. Nothing is lost.`, out = await owner.context().newPage(); out.on('pageerror', error => errors.push(error.message));
   await out.route('**/api/state', route => route.fulfill({status: 429, contentType: 'text/plain', body: 'error code: 1027'}));
-  await out.goto(BASE + '/#/'); await out.getByRole('alert').getByText(resetSaid(used)).waitFor(); await shot(out, '5e-used-up');
+  await out.goto(BASE + '/#/'); await resetShown(out.getByRole('alert'), used); await shot(out, '5e-used-up');
   await out.unroute('**/api/state'); await out.route('**/api/activity', route => route.fulfill({status: 503, contentType: 'text/html', body: '<html><body><h1>Error 1027</h1></body></html>'}));
-  await out.goto(BASE + '/#/activity'); await out.reload(); await toast(out).filter({hasText: resetSaid(used, false)}).waitFor();
+  await out.goto(BASE + '/#/activity'); await out.reload(); await resetShown(out.locator('.toast'), used, false);
   await out.unroute('**/api/activity'); await out.route('**/api/activity', route => route.fulfill({status: 429, contentType: 'application/json', body: JSON.stringify({message: 'Too many tries. Wait ten minutes.'})}));
   await out.reload(); await toast(out).filter({hasText: 'Too many tries. Wait ten minutes.'}).waitFor(); await out.close();
   await vars({});
@@ -441,7 +454,7 @@ await openWork(); await work.locator('.group-head p').getByText('Nobody has a sy
 // the host: running every minute, by the setting's name, while it runs every five; a second copy once it runs every minute and is
 // still over, and nothing for days that ran every five just after it was turned on. Trakt's wait from a minute, a warning past three hours.
 {
-  const day = back => new Date(Date.now() - back * 86_400_000).toISOString().slice(0, 10), runs = (back, used, made = 288) => `('used:${day(back)}', 0, ${used}, ${made})`;
+  await offMidnight(300); const day = back => new Date(Date.now() - back * 86_400_000).toISOString().slice(0, 10), runs = (back, used, made = 288) => `('used:${day(back)}', 0, ${used}, ${made})`;
   const line = work.locator('.background-runs'), trakt = work.locator('.background-trakt'), daily = work.locator('.background-day');
   sqlLocal(`DELETE FROM runs WHERE job LIKE 'used:%' OR job LIKE 'trakt-waited:%'; INSERT INTO runs (job, at, count, since) VALUES ${runs(1, 212)}, ${runs(2, 150)}, ${runs(3, 260)}; INSERT INTO runs (job, at, count) VALUES ('trakt-waited:${day(0)}', 0, 7800)`);
   // Two days of three over 70%: nothing said of the runs. Trakt's wait over an hour: said, not warned.
@@ -480,7 +493,7 @@ await openWork(); await work.locator('.group-head p').getByText('Nobody has a sy
 // moves). With no budget the slider cannot be moved and says why. Its words say what the share buys in hours of watching, follow
 // where it comes from, and say how long until it starts again (00:00 UTC). Then what Today says above them.
 {
-  const {id} = sqlLocal('SELECT id FROM hubs LIMIT 1')[0].results[0], day = new Date().toISOString().slice(0, 10);
+  await offMidnight(300); const {id} = sqlLocal('SELECT id FROM hubs LIMIT 1')[0].results[0], day = new Date().toISOString().slice(0, 10);
   // What a share buys, in hours of watching: with no requests on record, at 400 an hour (worker/requests.ts, rateOf).
   sqlLocal('DELETE FROM requests_people');
   const after = `Past it, nothing new plays until the day starts again, ${RESET}; browsing still works.`, none = who => `No limit for ${who}. Move the slider to give a share of the hub’s daily budget.`;
@@ -529,7 +542,7 @@ await openWork(); await work.locator('.group-head p').getByText('Nobody has a sy
   const another = async route => {const got = await route.fetch(), body = await got.json(); body.hub.people.push({...body.hub.people.find(person => person.id === 'ada'), id: 'zed', name: 'Zed'}); await route.fulfill({response: got, json: body});};
   await owner.route('**/api/state', another);
   await owner.goto(BASE + '/#/hub/status'); await owner.reload(); const today = owner.locator('section', {has: owner.getByRole('heading', {name: 'Today', exact: true})}).locator('.today'); assert.equal(await work.locator('.today').count(), 0); await today.getByRole('heading', {name: 'About 2,400 of 10,000 used today', exact: true}).waitFor();
-  await today.getByRole('progressbar', {name: '24% of today’s budget used'}).waitFor(); await today.getByText(resetSaid(`Starts again ${RESET}.`)).waitFor(); assert.equal(await owner.getByText('requests of 10,000').count(), 0, 'said once');
+  await today.getByRole('progressbar', {name: '24% of today’s budget used'}).waitFor(); await resetShown(today, `Starts again ${RESET}.`); assert.equal(await owner.getByText('requests of 10,000').count(), 0, 'said once');
   const more = today.locator('.today-toggle'), heads = () => today.locator('h4').allTextContents();
   // Ada is at her limit: listed, with Add 10% today; nobody else, no apps and no settings until asked.
   assert.deepEqual(await heads(), ['By person']); assert.deepEqual(await today.locator('li .level-head > span:first-child').allInnerTexts(), ['Ada']); await today.locator('li', {hasText: 'Ada'}).getByRole('button', {name: 'Add 10% today for Ada'}).waitFor();
@@ -575,7 +588,7 @@ await openWork(); await work.locator('.group-head p').getByText('Nobody has a sy
   assert.match(await owner.locator('.card.needs > ul > li').first().getByRole('link').innerText(), resetSaid(`The hub reached today’s budget. Plays start again ${RESET}.`), 'on top on Health');
   await capped.getByRole('button', {name: 'Add 10% today for the hub'}).click(); const hubGiven = owner.locator('.card.needs > ul > li.with-action', {hasText: 'to today’s budget'});
   await hubGiven.getByText('Added 1,000 to today’s budget: 10,000 of 11,000 used', {exact: true}).waitFor(); await capped.waitFor({state: 'detached'});
-  await today.getByRole('heading', {name: 'About 10,000 of 11,000 used today', exact: true}).waitFor(); await today.getByText(resetSaid(`1,000 added today. Starts again ${RESET}.`)).waitFor();
+  await today.getByRole('heading', {name: 'About 10,000 of 11,000 used today', exact: true}).waitFor(); await resetShown(today, `1,000 added today. Starts again ${RESET}.`);
   await hubGiven.getByRole('button', {name: 'Add 10% more for the hub'}).click(); await hubGiven.getByText('Added 1,000 to today’s budget: 10,000 of 12,000 used', {exact: true}).waitFor();
   await today.getByRole('heading', {name: 'About 10,000 of 12,000 used today', exact: true}).waitFor(); await shot(owner, '5h-needs-hub-added');
   sqlLocal(`DELETE FROM requests_people WHERE person = '#hub'; DELETE FROM requests WHERE hub = '${id}'`);
@@ -738,6 +751,10 @@ const rename = async (from, to) => {
   await owner.locator('.rows .row h3', {hasText: new RegExp(`^${to}$`)}).waitFor();
 };
 await rename('Top Rated Movies', 'Best Films'); await rename('Best Films', 'Top Rated Movies');
+// (The page saves a change 0.4 s after the last one, with the Home as shown, its pick places in theirs. That save is waited for, so the
+// Home kept below is the same on every run: before, a slow run kept it saved and a quick one kept it as it was before the renames.)
+{const saved = () => {const rows = JSON.parse(sqlLocal('SELECT data FROM hubs LIMIT 1')[0].results[0].data).rows.map(row => [row.id, row.title]); return rows.some(([id]) => /^for-you-\d+$/.test(id)) && rows.some(([, title]) => title === 'Top Rated Movies') && !rows.some(([, title]) => title === 'Best Films');};
+  for (let n = 0; n < 100 && !saved(); n++) await owner.waitForTimeout(100); assert.ok(saved(), 'the renames are saved');}
 // The hub's Home goes back to the one a new hub starts with, after a confirm that says what is replaced; then it says nothing more,
 // after a reload too (what was saved is that Home, as it was made). One meaning a level: a group's goes back to the hub's.
 {
@@ -769,13 +786,14 @@ await owner.setViewportSize({width: 390, height: 844}); await shot(owner, '5c-hu
     await groupRow('Trending Shows').and(owner.locator('.row.off')).getByRole('button', {name: 'Switched off here'}).waitFor(); assert.equal(await groupRow('Trending Shows').getByRole('switch').getAttribute('aria-checked'), 'false');
     {const names = await owner.locator('.rows > li h3').allTextContents(); assert.equal(names[names.indexOf('Trending Shows') - 1], 'Trending Movies', 'at its place');}
     // The hub adds a row; the group's Home, its own, shows it at its place to add.
-    const hubSaid = await owner.evaluate(async () => {const hub = (await (await fetch('/api/state')).json()).hub; const at = hub.rows.findIndex(row => row.id === 'trending-series');
+    const hubSaid = await owner.evaluate(async () => {const hub = (await (await fetch('/api/state')).json()).hub; const after = hub.rows.findIndex(row => row.id === 'trending-series'), at = after + (/^for-you-\d+$/.test(hub.rows[after + 1]?.id) ? 1 : 0);
       return (await fetch('/api/hub', {method: 'PUT', headers: {'content-type': 'application/json'}, body: JSON.stringify({...hub, rows: [...hub.rows.slice(0, at + 1), {id: 'sg.bond', title: 'James Bond', kind: 'Movies, in order', source: 'TMDB', origin: 'hub', on: true}, ...hub.rows.slice(at + 1)]})})).status;});
     assert.equal(hubSaid, 200); await owner.reload(); await ghost('James Bond').getByText('New on the hub’s Home', {exact: true}).waitFor(); assert.equal(await owner.locator('.rows .row.ghost').count(), 1);
     if (shots) {const calm = await owner.addStyleTag({content: '.toast { visibility: hidden !important; }'}); await groupRow('Trending Shows').scrollIntoViewIfNeeded(); await shot(owner, 'differences-1-group'); await wide(owner, 'differences-1-group-wide'); await calm.evaluate(node => node.remove());}
     await ghost('James Bond').getByRole('button', {name: 'Add James Bond here'}).click(); await toast(owner).filter({hasText: 'Added “James Bond”'}).waitFor(); await ghost('James Bond').waitFor({state: 'detached'}); await groupRow('James Bond').waitFor();
     let saved = []; for (let n = 0; n < 60 && !saved.includes('sg.bond'); n++) {saved = await owner.evaluate(async () => (await (await fetch('/api/state')).json()).hub.groups.find(group => group.id === 'family').rows.map(row => row.id)); if (!saved.includes('sg.bond')) await owner.waitForTimeout(250);}
-    // Right after the row before it on the hub's Home as shown: the pick place that follows Trending Shows there.
+    // Right after the row before it on the hub's Home as shown: the pick place that follows Trending Shows there (the hub added it
+    // after that place, kept with the hub's Home since the renames above were saved).
     assert.deepEqual(saved.slice(saved.indexOf('sg.bond') - 2, saved.indexOf('sg.bond') + 1).map(id => id.replace(/^for-you-\d+$/, 'place')), ['trending-series', 'place', 'sg.bond']);
     // Its switch puts it back on where it is.
     await groupRow('Trending Shows').getByRole('switch').click(); await toast(owner).filter({hasText: '“Trending Shows” is on Home'}).waitFor(); await groupRow('Trending Shows').and(owner.locator('.row:not(.off)')).waitFor();
@@ -2939,7 +2957,7 @@ await owner.waitForURL(/#\/person\/ada-two/); await owner.getByRole('heading', {
 // from the site's front page and from her link. The offer does not come back.
 {
   const twoLink = await owner.locator('.share-text code').filter({hasText: '/#/join/i'}).textContent();
-  const context = await browser.newContext({viewport: {width: 1280, height: 820}, colorScheme: 'dark'}), two = await context.newPage(); two.on('pageerror', error => errors.push(error.message));
+  const context = await newContext({viewport: {width: 1280, height: 820}, colorScheme: 'dark'}), two = await context.newPage(); two.on('pageerror', error => errors.push(error.message));
   const keys = await context.newCDPSession(two); await keys.send('WebAuthn.enable');
   await keys.send('WebAuthn.addVirtualAuthenticator', {options: {protocol: 'ctap2', transport: 'internal', hasResidentKey: true, hasUserVerification: true, isUserVerified: true, automaticPresenceSimulation: true}});
   const snap = async name => {if (shots) {await two.waitForTimeout(300); await two.screenshot({path: `${shots}/passkeys-${name}.png`});}};
@@ -3118,7 +3136,7 @@ await nobody.getByText('It signs in as Ada Two in a few seconds.', {exact: true}
 // are the folders' art, from the site's own files (public/art), and the titles' posters, drawn in the page (src/sample/fake.ts):
 // its titles are made up, so no real poster would fit. What it has no answer for it says on the console, and that is counted too.
 {
-  const context = await browser.newContext({viewport: {width: 1280, height: 820}, colorScheme: 'dark'}), sample = await context.newPage(), asked = [], unanswered = [], pictures = new Set();
+  const context = await newContext({viewport: {width: 1280, height: 820}, colorScheme: 'dark'}), sample = await context.newPage(), asked = [], unanswered = [], pictures = new Set();
   // Mid-afternoon, whenever this runs: the recorded evening then falls on one day, as it does for most visitors. (Just after
   // midnight a play that began before it is worded differently, on a real hub too.)
   const noon = new Date(); noon.setHours(15, 0, 0, 0); await context.clock.install({time: noon});
