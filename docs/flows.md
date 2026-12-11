@@ -389,7 +389,8 @@ A poster asked for without a sign-in counts to the app its user agent names, amo
 
 **Rules:** a page's stamp lasts 10 minutes, a restore's an hour. A restore broken off is begun again from the start with the same file.
 
-**Kept:** when the last backup was made, by hub. Nothing of the file.
+**Kept:** when the last backup was made, by hub. Nothing of the file. None downloaded in 7 days is a Needs a look line (the
+database's own restore window).
 
 ## 14. A person's history, kept and taken along
 

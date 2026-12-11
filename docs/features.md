@@ -453,7 +453,7 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](conf
   Besides the lines above: a person's app that stopped reporting plays ("Banks: Looks like they're watching on Strand on Mac, but it
   isn't sending their progress (none since 17 Nov). Ask them to check it's up to date.": plays it did not report on 3 days or more of the last week, and no report from it in that
   week; until it reports again); old setups on a server still there after 30 days ("Old setups on Viren couldn't be removed yet. The
-  hub keeps trying weekly; your keys may still be there."); "No backup downloaded in 30 days."; and a busy day, past 60% of the
+  hub keeps trying weekly; your keys may still be there."); "No backup downloaded in 7 days." (the database's own restore window); and a busy day, past 60% of the
   site's allowance, once a day (the bar on People says it on the page, so it is not a Needs a look line); and the hub's database past 70%
   of the rows it may read today on the Free plan ("AIOHub has used 72% of today's database allowance. If it runs out, apps and
   this site stop until the day starts again, in about 2 hours."), on top of Needs a look and told once a day. The hub looks every quarter hour at most, and only while
@@ -477,7 +477,7 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](conf
 - **What plays brought back.** Under the Streams list, the last two weeks: how many times apps asked for versions, how often
   AIOStreams gave none for a title played here before (its failing), and how often none for a title nobody here has played. Subtitle counts (no titles) are kept too, for whoever runs the copy; no page shows them.
 - **Backups.** Download a backup, under Hub, General: the whole hub as one file, locked with a passphrase only the manager
-  knows. A new copy of the site starts from it with Start from a backup, on its first page, with every sync off.
+  knows. The card says when they last downloaded one ("You last downloaded one 7 days ago.", or "You haven’t downloaded one yet."). A new copy of the site starts from it with Start from a backup, on its first page, with every sync off.
 - **Delete this hub** offers a backup first, says which server didn't confirm removing its setups, and Delete anyway leaves
   them there.
 

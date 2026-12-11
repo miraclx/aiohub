@@ -137,7 +137,7 @@ function NeedsLook({needs, hub, servers = [], live, toast, update}: {needs: Need
   const people = [...new Map(needs.map(need => [need.person.id, need.person])).values()], gave = (person: {id: string; name: string}) => (said: string) => setAdded(was => ({...was, [person.id]: {name: person.name, said}}));
   const after = Object.entries(added).filter(([id]) => !people.some(person => person.id === id)), reached = !!hub?.reached || !!hubSaid;
   // The hub's own lines, after its budget's (src/data.ts, hubNeedsOf): its database past 70% of today's reads, old setups still there past
-  // 30 days, a backup due.
+  // 30 days, a backup due (none downloaded in 7).
   const own = hub ? hubNeedsOf({late: [...new Map((hub.leaving ?? []).filter(one => one.late).map(one => [one.host, {host: one.host, name: one.name || one.host}])).values()], backupAt: hub.jobs?.backupAt, made: hub.jobs?.made, reads: hub.reads?.past ? {share: hub.reads.share, when: resetIn()} : null, traktApp: hub.traktApp}, Date.now()) : [];
   if (!reached && !own.length && !people.length && !servers.length && !after.length) return null;
   return <div className="card needs"><h3>Needs a look</h3><ul>{reached && <HubReached said={hubSaid} live={live} toast={toast} onAdded={setHubSaid}/>}{own.map(line => <li key={line.key}><a href={line.to}>{line.text}</a></li>)}{people.map(person => <li key={person.id}><strong>{person.name}</strong>
@@ -1113,7 +1113,7 @@ function BackupCard({hub, live, toast}: {hub: Hub; live: Live; toast: Toast}) {
   const [making, setMaking] = useState(false), at = hub.jobs?.backupAt, days = at ? daysAgo(new Date(at * 1000), Date.now() / 1000) : null;
   return <section>
     <div className="section-head"><div><h2>Backup</h2><p className="muted">The whole hub in one file, locked with a passphrase only you know. A new copy of this site can start from it.</p></div></div>
-    <div className="card settings"><Setting title="Download a backup" hint={days === null ? 'None made yet.' : `Last one made ${days === 0 ? 'today' : days === 1 ? 'yesterday' : `${days} days ago`}.`}><button type="button" className="ghost small" onClick={() => setMaking(true)}>Download</button></Setting></div>
+    <div className="card settings"><Setting title="Download a backup" hint={days === null ? 'You haven’t downloaded one yet.' : `You last downloaded one ${days === 0 ? 'today' : days === 1 ? 'yesterday' : `${days} days ago`}.`}><button type="button" className="ghost small" onClick={() => setMaking(true)}>Download</button></Setting></div>
     {making && <BackupSheet code={hub.code} live={live} toast={toast} onClose={() => setMaking(false)}/>}
   </section>;
 }

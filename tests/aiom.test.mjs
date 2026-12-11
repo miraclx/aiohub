@@ -10166,7 +10166,7 @@ test('Needs a look told: a busy day once a day, old setups still there past 30 d
   const [{id, created}] = sql(`SELECT id, created FROM hubs WHERE code = '${hub.code}'`), [one] = sql(`SELECT id, name FROM people WHERE hub = '${id}' ORDER BY created, id LIMIT 1`), day = new Date().toISOString().slice(0, 10);
   const backup = sql(`SELECT at, items FROM rows_cache WHERE hub = '${id}' AND person = '#hub' AND kind = 'backup'`)[0];
   let at = Date.now(); const s = Math.floor(at / 1000), DAY = 86_400, utc = t => new Date(t * 1000).toLocaleDateString('en-GB', {day: 'numeric', month: 'short', timeZone: 'UTC'});
-  const LATE = 'Old setups on 127.0.0.1:9 couldn’t be removed yet. The hub keeps trying weekly; your keys may still be there.', BACKUP = 'No backup downloaded in 30 days.';
+  const LATE = 'Old setups on 127.0.0.1:9 couldn’t be removed yet. The hub keeps trying weekly; your keys may still be there.', BACKUP = 'No backup downloaded in 7 days.';
   const SILENT = `${one.name}: Looks like they’re watching on Strand on Mac, but it isn’t sending their progress (none since ${utc(s - 20 * DAY)}). Ask them to check it’s up to date.`;
   const said = () => notified.calls.map(call => call.body), busy = () => said().filter(line => line.startsWith('Busy day:'));
   sql(`DELETE FROM rows_cache WHERE kind = 'needs'; DELETE FROM requests WHERE day = '${day}'`); assert.equal((await owner('DELETE', '/api/host/notify')).status, 200);

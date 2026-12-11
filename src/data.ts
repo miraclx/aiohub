@@ -1258,12 +1258,13 @@ export function needsOf<P extends NeedPerson>(people: P[], left: Left[], now: nu
   });
 }
 /* The hub's own lines, nobody's (Needs a look on top, told as the rest: worker/needs.ts, under the hub): old setups on a server still
-   there after 30 days (`late`, by host with the server's name: worker/native.ts, leaving), and no backup downloaded in BACKUP_EVERY (the
+   there after 30 days (`late`, by host with the server's name: worker/native.ts, leaving), and no backup downloaded in BACKUP_EVERY (7 days, the
+   database's own restore window, owner 11 Dec; the
    last begun, else when the hub was made: a new hub is not asked at once). Its busy day is told too (busySaid), not shown here: the bar on
    People says it. And Trakt refusing the hub's own app (`traktApp`: worker/trakt.ts, APP_REFUSED, its first and last 403 since the last
    good answer, unix seconds): only once every call has been refused for APP_FOR, the last within APP_LAST, so a refusal here and there
    (one address turned away for a while) is never said (owner, 11 Dec: learned:D-ST-2). */
-export const BACKUP_EVERY = 30 * 86400, APP_FOR = 1800, APP_LAST = 3600;
+export const BACKUP_EVERY = 7 * 86400, APP_FOR = 1800, APP_LAST = 3600;
 export const APP_SAID = 'Trakt is refusing the hub’s Trakt app. Check its keys on trakt.tv.';
 export interface HubNeed {key: string; text: string; to: string}
 export const lateSaid = (name: string) => `Old setups on ${name} couldn’t be removed yet. The hub keeps trying weekly; your keys may still be there.`;
@@ -1273,7 +1274,7 @@ export function hubNeedsOf(hub: {late?: {host: string; name: string}[]; backupAt
   if (hub.reads) out.push({key: 'reads', text: readsSaid(hub.reads.share, hub.reads.when), to: '#/hub/status'});
   if (hub.traktApp && time - hub.traktApp.at < APP_LAST && hub.traktApp.at - hub.traktApp.since >= APP_FOR) out.push({key: 'trakt-app', text: APP_SAID, to: '#/hub/status'});
   for (const one of hub.late ?? []) out.push({key: `late ${one.host}`, text: lateSaid(one.name), to: '#/hub/status'});
-  if (last && time - last > BACKUP_EVERY) out.push({key: 'backup', text: 'No backup downloaded in 30 days.', to: '#/hub/general'});
+  if (last && time - last > BACKUP_EVERY) out.push({key: 'backup', text: 'No backup downloaded in 7 days.', to: '#/hub/general'});
   return out;
 }
 /* When every daily count starts again (00:00 UTC: the allowance, the hub's budget, each daily limit), said as a length of time, never a
