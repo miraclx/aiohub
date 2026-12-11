@@ -229,9 +229,10 @@ export const MEMBER_KINDS: readonly {id: string; title: string}[] = [
   // Trakt refusing their own account (worker/trakt.ts, ACCOUNT_REFUSED: locked, or a list or the watchlist full), theirs alone to put right.
   {id: 'refused', title: 'Trakt isn’t taking your plays'},
   {id: 'silent', title: 'An app stopped reporting plays'},
-  // Watching together (worker/together.ts): asked to join one; and, for whoever started one, who joined and who a title isn't counted for.
+  // Watching together (worker/together.ts): asked to join one; and their watch session: for whoever started it, who joined or left and who a
+  // title isn't counted for; for everyone else in it, that the starter ended it; for anyone in it, a play refused while it runs, and how to leave.
   {id: 'invite', title: 'Asked to watch together'},
-  {id: 'together', title: 'Who joined your watch together'},
+  {id: 'together', title: 'Your watch sessions'},
 ];
 /* A sign-in to the site, as its list says it (worker/api.ts, signinsOf): its handle, the browser and device it is on, whether it is an
    installed app, when it began and was last used (unix seconds), whether it is this one, and whether notifications are on there. */

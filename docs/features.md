@@ -186,18 +186,24 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](conf
 - **Watch together.** Each person's to turn on, on their own page (You): "Let people invite me to watch together", off to start with.
   Their manager sees it on their Settings ("Watch together · On" or "Off") and can't change it.
   Only people who turned it on are listed to pick, can be asked, and have their name shown to others ("Nobody here has turned on watch
-  together yet." while nobody has); turned off in a session, they stay in it, and no new invites come. With it on, someone picks people
+  together yet." while nobody has); turned off in a watch session, they stay in it, and no new invites come. With it on, someone picks people
   of their hub in the same control as Activity's Show (chips, a search, initials; whom they asked last time already picked) and
   presses Start. Each is asked on their devices ("Ada wants to watch together. Join?"), and a tap opens their page with Join and Not
   now; the starter hears "Ben joined." While it runs, a slim bar on every page of theirs says "Watching with Ben" with Leave (the starter:
   End). The first play in it counts for everyone who joined, whatever it is and whoever presses play, titles changing as they go: their
   history here (with the same times, on the device it played on), their own server's resume point and watched marks (so their Continue
-  Watching and Next Up move), and their Trakt with their sync on. One play at a time: while it is playing, someone in the session who picks
-  another title gets one version only, named "Watching together with Ben. Leave the session to play something else.", which plays a short clip saying so (the same
-  title, the show's next episode and the screen playing it go on; nothing is held once it stopped or went quiet). Someone playing the
+  Watching and Next Up move), and their Trakt with their sync on. One play at a time: until it stops (paused too, however long),
+  someone in the watch session who picks another title gets one version only, named "Watching together with Ben. Leave the watch
+  session to play something else.", which plays a short clip saying so (the same title, the show's next episode and the screen playing
+  it go on; nothing is held once it stopped, or once the watch session ends, by itself after 45 minutes with nothing moving too). Pressing
+  play on it also tells them on their devices, at most every ten minutes: "You're watching together with Ben", "Leave the watch session
+  to play something else.", which opens their page; on Android and computers it has a Leave button that leaves from there (an iPhone
+  shows no buttons; a tap opens the page). Opening a title's page tells nothing. Someone playing the
   same title on their own screen at the same time is counted once, from their own. Someone who joins late gets it from the start.
   A title someone's content limit doesn't let through isn't counted for them, and the starter is told once per title. It ends when the
-  starter ends it, after 45 minutes with nothing playing in it, or after 8 hours; Leave ends it for one. One at a time each: an invite
+  starter ends it, after 45 minutes with nothing playing in it, or after 8 hours; Leave ends it for one. Someone leaving is told to the
+  starter ("Ben left."), and the starter ending it to everyone else in it ("Ada ended the watch session."); an end by itself says
+  nothing. One at a time each: an invite
   while in one says "Join Ada instead?". On Activity a shared play is one line on everyone's: "Ada +1" is one button, the names in its
   tooltip, and pressed, a small menu of everyone in it, each a link to their Activity (its ⋯ is the place and quality alone). On
   someone's own, their line says "with Ada" (a link to Ada's Activity on the manager's view); Not me, in its ⋯, takes a play counted for
@@ -434,7 +440,9 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](conf
   **Members** turn them on under You (offered once after joining too: "Turn on notifications on this device?", with Not now), and get
   their own (learned:D-NT-2), each with a switch on each device: "You’ve used 80% of today’s limit." (from 80%), "You’ve reached today’s
   limit. Plays start again in about 6 hours." (how long, never a clock time), "Trakt needs you to sign in again.", and "Strand stopped
-  reporting plays. Check it’s up to date.". Each at most once a day; never while paused or after leaving. Their manager sees on their
+  reporting plays. Check it’s up to date."; and watching together's two (learned:D-WT-1): Asked to watch together, and Your watch
+  sessions (who joined or left the one they started, a title not counted for someone, the starter ending it, and a play refused while
+  in one). Each at most once a day; never while paused or after leaving. Their manager sees on their
   Settings only on how many devices they have them on ("On 2 devices", or "Off"). For the manager, one line when the hub acted by itself or needs the manager, the same one at most once in six hours:
   servers named and people counted. And one line for each new line under Needs a look, naming the person ("Ada: Reached today's
   limit."), or the hub's own ("The hub reached today's budget. Plays start again in about 2 hours."), sent once: not again while it stays, nor within a day of going.
