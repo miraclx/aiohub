@@ -301,7 +301,8 @@ notifications) and a number. Confidence: measured
 - Decided: 30 Nov, by the owner.
 - Reason: an add that is wrong does no harm; a removal that is wrong loses someone's history.
 - Led to: sync only adds; a removal goes out only when an app asks for it (a tap), or when someone says Not me to a play counted for
-  them while watching together (D-WT-1), never because a read lacked something (L-MD-01).
+  them while watching together (D-WT-1), never because a read lacked something (L-MD-01). Not me also undoes on their own server what
+  the watch session wrote there (owner, 11 Dec), and only that: a watched mark it set, never one they had before.
 - Code: `worker/sync.ts`, `worker/front.ts`
 
 ## AIOMetadata
@@ -1132,8 +1133,24 @@ notifications) and a number. Confidence: measured
   with only its starter ends by itself at that moment (why 'alone'), telling nobody: the starter was just told "Ben left.", and their
   play goes on as their own entry. What is left: a person rejoining after leaving is copied from the start again, as any late joiner;
   someone removed from the hub mid-session takes their links with them, splitting nothing.
-- Code: `worker/together.ts` (free, leads, claim, setOpen, shownTo, start, invitedBy, refusedPlay, leave, leaveNow, end, cut, settle), `worker/front.ts` (note, shared, apart, copied, notMe),
-  `worker/trakt.ts` (briefRun), `migrations/0091_sittings_cut.sql`, `worker/api.ts` (together, sittingsOf), `worker/push.ts` (Note, act), `public/sw.js` (clicked), `src/together.tsx`,
+- Amended 11 Dec, by the owner (later that day), two changes:
+  - Who is playing is told. When the play that counts becomes another's (another person or screen: the session's first play, or one
+    taking over once it was free) or another title (another film or show; never the next episode of the same show), everyone else still
+    in it whom the title is counted for gets "Ben is playing Blade Runner for your watch session." ("Late Show S1 E3" for an episode),
+    titled "Watch Together", of their "Your watch sessions" kind, no buttons, a tap opening their page. Never for a pause, a seek, the
+    next episode or its own screen starting it again (`together.said` keeps what was last told: person, screen, title, film or show);
+    at most once in 5 minutes for each person. Told at the play's report once it leads, so its title is known.
+  - Not me is a real undo. It took the play off their history here and their Trakt but left their own server as the session left it,
+    so their apps still showed it watched, resumed at the copied spot, and Next Up had moved. Their asking allows undoing what the
+    session itself did there (D-MD-A): just before a session first writes a title for someone, the hub notes their server's word on it
+    (`together_plays.was_played`, `was_at`). Not me then, only when nothing of the title was played after that entry: its watched mark
+    goes if that entry finished it, the server did not have it watched before, and no other play of it left here finished it (a
+    rewatch, or a link from before this was noted, keeps it); its resume point goes back to where an earlier stretch of the same
+    session left it, else to where the server had it, else to where the latest play left here stopped, else none. Its one Trakt play
+    goes as before (by when it was told, so earlier plays stay). Their MDBList follows their server. On a split play, Not me on an
+    earlier stretch touches only that entry here and nothing on their server.
+- Code: `worker/together.ts` (free, leads, claim, setOpen, shownTo, start, invitedBy, refusedPlay, leave, leaveNow, end, cut, settle, nowPlaying), `worker/front.ts` (note, shared, apart, copied, notMe, putBack, wasOf),
+  `worker/trakt.ts` (briefRun), `migrations/0091_sittings_cut.sql`, `migrations/0092_together_said.sql`, `migrations/0093_together_was.sql`, `worker/api.ts` (together, sittingsOf), `worker/push.ts` (Note, act), `public/sw.js` (clicked), `src/together.tsx`,
   `src/activity.tsx` (sharedOnce, DeviceLine, WhoMenu, PeoplePick), `migrations/0089_together.sql`,
   `migrations/0090_together_open.sql`, `tests/aiom.test.mjs`, `tests/api.test.mjs`, `tests/browser.mjs`
 - Home: [features.md](features.md), History and tracking (Watch together).

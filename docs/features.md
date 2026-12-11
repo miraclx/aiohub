@@ -230,7 +230,11 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](conf
   while in one says "Join Ada instead?". On Activity a shared play is one line on everyone's: "Ada +1" is one button, the names in its
   tooltip, and pressed, a small menu of everyone in it, each a link to their Activity (its ⋯ is the place and quality alone). On
   someone's own, their line says "with Ada" (a link to Ada's Activity on the manager's view); Not me, in its ⋯, takes a play counted for
-  them off their history here and off their Trakt; on an entry split as above, that entry alone. learned:D-WT-1.
+  them off their history here and off their Trakt, and puts their own server back: the watched mark it set goes (not on a rewatch: a
+  title watched before keeps it), and where it was left goes back to where it was before (their MDBList follows their server); on an
+  entry split as above, that entry alone. When the play that counts changes hands or title, everyone else in it is told whose it is
+  ("Ben is playing Blade Runner for your watch session.", an episode as "Late Show S1 E3"; never for a pause, a seek or the next
+  episode; at most once in 5 minutes). learned:D-WT-1.
 - **Downloads and unreported plays shape suggestions**, never marked watched: they seed daily rows and Recommended, and nothing
   downloaded or played without a report is marked watched or sent to Trakt or MDBList.
 - **Connect** Trakt or MDBList, on the Accounts page, and the hub only reads: it fills their rows and sends nothing.
