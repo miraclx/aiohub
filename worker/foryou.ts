@@ -1220,12 +1220,12 @@ async function gathered(env: Env, item: Due, time: number, only?: string[]) {
 /* ---------- after a finished watch ---------- */
 /* `seen`: the titles finished lately (newest first), each of which counts once; `due`: when one was finished and not yet picked
    from; `at`: when their places were worked out again for one, so it happens at most FRESH times a day. FINISHED: the kinds a title
-   they watched seeds (data.ts, Pick `seed`), the ones a finish can bring or change. */
+   they watched seeds (a pick's `seed`), the ones a finish can bring or change. */
 interface Fresh {seen?: string[]; due?: number; at?: number[]}
 const FRESH = NODES.picks.edges.find(edge => edge.on === 'finished')!.most!, SEEN = 30, FINISHED = ['because', 'series', 'crew', 'actor'];
 /* A title someone played to the end (front.ts): the next run works their places out again (again, below), so what they just
-   watched can come up within minutes. Only for someone picked for already; a title finished again counts no more. Over what was read only, so
-   a run or another report meanwhile is never undone. */
+   watched can come up within minutes. Only for someone picked for already; a title finished again counts no more. Over what was
+   read only, so a run or another report meanwhile is never undone. */
 export async function finished(env: Env, hub: string, person: string, title: string) {
   const row = await env.DB.prepare('SELECT fresh FROM foryou WHERE hub = ? AND person = ?').bind(hub, person).first<{fresh: string}>();
   const was = read<Fresh>(row?.fresh, {});
@@ -1244,10 +1244,10 @@ export async function unfinished(env: Env, hub: string, person: string, title: s
    arrange) over the day's pool and what the finish brings, so each place takes the best left, kept places stay, and a row still among
    the best keeps its order (what scores the same comes as it did). Only the kinds a title they watched seeds are worked out again
    (FINISHED: its new candidates, such as "Because you watched" it, and what it changes of theirs already in the pool), as of when the
-   day's pool was (`time`), so nothing else moves for the hours since; the rest is the day's pool as kept. Without the day's pool
-   (none kept for the day their places were last filled for, as before 11 Dec 2026), the run works the whole pool out again, as the
-   daily pick does and as a finish did before: the same rule, at the cost of every kind's reads. What leaves their Home counts as
-   lately picked (learned:D-PK-6). At most FRESH a day; past that, or with every place kept, the finish is let go. False when what they
+   day's pool was (`time`; a pool kept before 11 Dec 2026 has none: when their places were last filled), so nothing else moves for
+   the hours since; the rest is the day's pool as kept. Without the day's pool (none kept, or kept for another day than the one their
+   places were last filled for), the run works the whole pool out again, as the daily pick does and as a finish did before: the same
+   rule, at the cost of every kind's reads. What leaves their Home counts as lately picked (learned:D-PK-6). At most FRESH a day; past that, or with every place kept, the finish is let go. False when what they
    watched could not be read: nothing is written, and they are looked at again the next run. */
 async function again(env: Env, item: Due, time: number, writes: D1PreparedStatement[], keep: (item: Due, picks: Record<string, Pick>, pool?: Pool, recent?: string[]) => D1PreparedStatement, changed: (item: Due, picks: Record<string, Pick>) => boolean): Promise<boolean> {
   const was = read<Fresh>(item.before!.fresh, {}), today = (was.at ?? []).filter(at => at > now() - DAY), held = read<Record<string, Pick>>(item.before!.picks, {});
