@@ -218,6 +218,17 @@ test('the servers are read under their new names, and under the earlier ones whe
   assert.deepEqual(origins({UP_ORIGIN: 'https://old.example', AIOSTREAMS_ORIGIN: 'https://new.example'}), ['https://new.example', undefined]);
   assert.deepEqual([undefined, 'https://play.example/', '', 'off', 'not an address'].map(WEB_PLAYER => webPlayer({WEB_PLAYER})), ['https://web.aiostreams.org', 'https://play.example', '', '', '']);
 });
+// An error line says which kind of request it came with (worker/util.ts, routeOf; learned:L-CF-03), in a word of the hub's own.
+test('an error line names the kind of request it came with by a word of its own, never anything taken from the path', {skip: !process.features.typescript}, async () => {
+  const {routeOf, API_WORDS} = await import('../worker/util.ts'), id = 'a142020000000f1bb2000c001e010000', dashed = 'a1420200-0000-0f1b-b200-0c001e010000';
+  assert.deepEqual([`/Items/${id}`, `/Users/u1/Items/${dashed}`, `/Items/${id}/PlaybackInfo`, `/Items/${id}/MediaSources`, '/Users/u1/Items', '/Items/Latest', '/Items/Resume', `/Videos/${id}/stream.mkv`,
+    `/Videos/${id}/${id}/Subtitles/3/0/Stream.srt`, `/Items/${id}/Images/Primary`, `/Shows/${dashed}/Episodes`, `/Shows/${dashed}/Seasons`, '/Shows/NextUp', '/Sessions/Playing/Progress', `/UserPlayedItems/${id}`,
+    `/Users/u1/FavoriteItems/${id}`, '/socket', '/System/Info/Public', '/Search/Hints', '/k7m2x9', '/abcdef/Items', `/${id}`, '/'].map(routeOf),
+  ['versions', 'versions', 'versions', 'versions', 'items', 'items', 'items', 'stream', 'subtitles', 'images', 'episodes', 'seasons', 'shows', 'reports', 'marks', 'marks', 'socket', 'system', 'search', 'other', 'other', 'other', 'other']);
+  assert.deepEqual(['/api/state', '/api/people/ada/signin', '/api/streams/t0k3n/manifest.json', '/api/k7m2x9', '/api/abcdef', '/api/__test/sql'].map(routeOf), ['api:state', 'api:people', 'api:streams', 'api:other', 'api:other', 'api:other']);
+  // Every first word the API goes by (api.ts) is a label of its own.
+  for (const [, word] of readFileSync('worker/api.ts', 'utf8').matchAll(/first === '([^']+)'/g)) assert.ok(API_WORDS.has(word), word);
+});
 test('nothing is readable signed out', async () => {
   assert.equal((await stranger('GET', '/api/state')).status, 401);
   offer = (await stranger('GET', '/api/open')).body;

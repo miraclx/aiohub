@@ -10,7 +10,7 @@ import type {AudioMode, SubtitleMode} from '../src/data';
 import type {Env} from './util';
 import {FINISHED, endedOver} from './finished';
 import {uncued} from './cue';
-import {MOUNT, TESTING, blocked, borrowed, failed, getSecret, guesses, logged, newId, newToken, now, outward, outwardPairs, pastListed, putSecret, same, seal, serverIdFor, sha, swap, swapAll, unseal} from './util';
+import {MOUNT, TESTING, blocked, borrowed, failed, getSecret, guesses, logged, loggedOn, newId, newToken, now, outward, outwardPairs, pastListed, putSecret, same, seal, serverIdFor, sha, swap, swapAll, unseal} from './util';
 import type {Call, Clear, Target, Undo} from './trakt';
 import {LINK, brief, briefEnd, deliver, history, playedOf, progressOf, queue, soon, syncOn} from './trakt';
 import {history as historyOf, remember, unmark} from './carry';
@@ -1875,6 +1875,8 @@ export async function front(request: Request, site: Env, ctx: ExecutionContext, 
   if (counting(request)) countAs(request, hub, held?.app);
   if (held) {charge(request, hub, held.person, exact(held.limit, knownCount(hub, held.person, held.limit))); whole(request, exact(held.cap, hubKnown(hub, held.cap)));}
   const lower = path.toLowerCase(), base = `${url.origin}/h/${code}`, started = Date.now(), reading = request.method === 'GET' || request.method === 'HEAD';
+  // What this request's work after the answer logs says which kind of request it came with (util.ts, routeOf).
+  const logged = (what: string, work: Promise<unknown>) => loggedOn(what, work, lower);
   // Things the hub answers itself.
   // Player apps link Quick Connect to Jellyfin's web page (/web/#/quickconnect?code=…). Here the site asks who the TV is for: the
   // browser keeps the part after # through the redirect, and the hub code rides along.
