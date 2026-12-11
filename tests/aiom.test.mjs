@@ -5,7 +5,7 @@ import {createCipheriv, createDecipheriv, createECDH, createHash, hkdfSync, rand
 import {beforeEach, test} from 'node:test';
 import labels from '../src/labels.json' with {type: 'json'};
 import http from 'node:http';
-import {PORT, STANDIN, UP, idle, query} from './local.mjs';
+import {PORT, STANDIN, UP, idle, offMidnight, query} from './local.mjs';
 import {existsSync, readFileSync} from 'node:fs';
 import {gunzipSync, gzipSync} from 'node:zlib';
 const BASE = process.env.BASE ?? `http://127.0.0.1:${PORT}`;
@@ -1806,6 +1806,8 @@ const sql = command => query(command)[0].results;
 // so that save never lands in the middle of the test. (It took place during the test before's last steps when each `sql` took a
 // second; with `sql` quick it would come a few seconds into the next test.)
 beforeEach(async () => {if (Date.now() - pushedAt < 8000) await idle();});
+// No test straddles midnight (learned:L-TS-01).
+beforeEach(() => offMidnight());
 const waiting = () => sql('SELECT kind, path FROM trakt_outbox ORDER BY id');
 // At 03:00 UTC unless told otherwise: before the day's Trakt and MDBList look, which the drift tests run on purpose.
 // (Asked once more when the connection it went out on had just been closed by the dev server: Node keeps connections open between
@@ -3241,9 +3243,12 @@ test('shuffle on any row: one the hub serves comes from its shuffled address, wh
   const hubId = sql('SELECT id FROM hubs')[0].id, list = Array.from({length: 45}, (_, n) => ({type: 'movie', movie: film(n + 1)})), inOrder = list.map(item => item.movie.ids.imdb);
   const was = READS['/users/me/lists/501/items'], watchWas = trakt.watchlist; READS['/users/me/lists/501/items'] = list;
   trakt.watchlist = Array.from({length: 45}, (_, n) => ({type: 'movie', movie: film(n + 201), listed_at: new Date(Date.now() - n * 60_000).toISOString()}));
-  // A row's address as her setup has it, and its pages read through it to the end (`ago`: the day, turn.ts, turnTime).
+  // A row's address as her setup has it, and its pages read through it to the end (`ago`: the day, turn.ts, turnTime). Each read is
+  // dated by the test's clock, not the wall's: `ago` seconds before noon (UTC) of the day the test began, so a run that crosses
+  // midnight still reads "today" as one day.
   const urlOf = (who, type, id) => catalogsOf(who).find(item => /\/api\/rows\//.test(item.sourceUrl ?? '') && item.sourceUrl.endsWith(`/catalog/${type}/${id}.json`))?.sourceUrl;
-  const pages = async (url, ago = '0') => {const out = []; for (let skip = 0; skip < 200; skip += 20) {const got = (await (await fetch(skip ? url.replace(/\.json$/, `/skip=${skip}.json`) : url, {headers: {'x-test-ago': ago}})).json()).metas; out.push(...got.map(item => item.id)); if (got.length < 20) break;} return out;};
+  const NOON = Math.floor(Date.now() / 86400e3) * 86400 + 43200, dated = ago => String(Math.floor(Date.now() / 1000) - NOON + Number(ago));
+  const pages = async (url, ago = '0') => {const out = []; for (let skip = 0; skip < 200; skip += 20) {const got = (await (await fetch(skip ? url.replace(/\.json$/, `/skip=${skip}.json`) : url, {headers: {'x-test-ago': dated(ago)}})).json()).metas; out.push(...got.map(item => item.id)); if (got.length < 20) break;} return out;};
   const ids = (who, id, ago, type = 'all') => pages(urlOf(who, type, id), ago);
   const rowsOf = who => sql(`SELECT data FROM people WHERE id = '${who}'`)[0].data, had = {ada: rowsOf('ada'), ben: rowsOf('ben')}, group = sql("SELECT g.id, g.data FROM groups g JOIN people p ON p.grp = g.id AND p.hub = g.hub WHERE p.id = 'ada'")[0];
   const setRows = (who, rows) => sql(`UPDATE people SET data = json_set(data, '$.rows', json('${JSON.stringify(rows).replaceAll("'", "''")}')) WHERE id = '${who}'`);
@@ -3424,8 +3429,10 @@ test('two places are compared and copied across: paused points both ways, a move
   // A look that fails says why, in words the page shows as they are, with a status that tells a service that did not answer (503,
   // worth asking again) from something to change first (409). A failed look is never kept.
   const failing = async pair => {forget(); const got = await compare('GET', pair); return [got.status, got.body.message];};
-  sql("DELETE FROM rows_cache WHERE person = 'ada' AND kind = 'playback'"); trakt.refuseReads = true;
-  assert.deepEqual(await failing('mdblist-trakt'), [503, 'Trakt didn’t answer just now.']); trakt.refuseReads = false;
+  // (Told to wait two minutes, not the usual second: the looks below fall inside the wait however slow the run, and the wait ends
+  // when the test says, `waited`, never by the clock.)
+  sql("DELETE FROM rows_cache WHERE person = 'ada' AND kind = 'playback'"); trakt.refuseReads = true; trakt.retryAfter = 120;
+  assert.deepEqual(await failing('mdblist-trakt'), [503, 'Trakt didn’t answer just now.']); trakt.refuseReads = false; trakt.retryAfter = 0;
   // Trakt said to wait: the answer says until when, her page's state too, and until then nothing of hers is read from Trakt,
   // whoever asks, even though Trakt would answer again.
   forget(); const told = await compare('GET', 'mdblist-trakt'), asked = trakt.reads.length;
@@ -4177,6 +4184,10 @@ test('sync turned off is off both ways at once: what was waiting to be sent is d
   // and does not even ask Trakt what changed.
   trakt.refuse = 0; trakt.calls = []; trakt.refused = []; trakt.reads = [];
   trakt.history = [{watched_at: ago(0.01), type: 'movie', movie: {title: 'Moon', ids: {imdb: 'tt1182345', tmdb: 17431}}}]; trakt.activity = {...trakt.activity, movies: {...trakt.activity.movies, watched_at: new Date().toISOString()}};
+  // (The film she finished above is due a re-pick of her daily rows (foryou.ts, finished), which reads her Trakt as her rows do, sync or
+  // not: let go here, as this test is about sync. Whether a run made it before used to rest on how many re-picks the tests before had
+  // used of her three a day, which a slow run changed: seen 11 Dec, Trakt read here and her rows picked before the For you tests.)
+  sql("UPDATE foryou SET fresh = json_set(fresh, '$.due', 0) WHERE person = 'ada' AND json_valid(fresh)");
   const ticks = fake.ticks.length, posted = fake.watched.length;
   await cron(); await cron(); await pause(500);
   assert.deepEqual(trakt.calls, []); assert.deepEqual(trakt.refused, []); assert.deepEqual(trakt.reads, []); assert.equal(fake.ticks.length, ticks); assert.equal(fake.watched.length, posted); assert.ok(!HELD[MOON].UserData.Played);
@@ -8879,15 +8890,19 @@ test('watching together: once Ben joins Ada’s session, his play counts for her
     assert.deepEqual(told(from, benPhone, '/tg-ben').map(note => note.body), [`${nameIs('ada')} wants to watch together. Join?`]);
     from = notified.calls.length; assert.equal((await ben.ask('POST', `/api/together/${id}/join`, {})).status, 200); assert.deepEqual(told(from, adaPhone, '/tg-ada').map(note => note.body), [`${nameIs('ben')} joined.`]);
     // (Begun hours ago, so the reports below, dated back, fall inside it.)
+    // Each report's work goes on after its answer (front.ts, note and shared): it is over before the next report is sent, as it is with
+    // reports a minute apart. With only the 300 ms a pause gave, two reports' work can overlap on a slow run, the first one's copy for
+    // Ada made beside the second's (seen 11 Dec: hers began at the second report, 301 s after his).
+    const done = async ms => {await idle(); await pause(ms);};
     sql(`UPDATE together SET started = started - 14400, moved = unixepoch() WHERE id = '${id}'`);
     trakt.calls = []; fake.ticks = [];
     // Ben plays a film on his TV, the first play of the session: it counts for Ada. Meanwhile Ada plays one of her own on her phone, begun
     // after his last report but his stop (her own other title while it goes: the test after the hand-over's): hers alone.
-    await benSays('/Sessions/Playing', {ItemId: TG.film, PositionTicks: 0}, 9000); await pause(300);
-    await benSays('/Sessions/Playing/Progress', {ItemId: TG.film, PositionTicks: 300e7}, 8700); await pause(300);
-    await benSays('/Sessions/Playing/Progress', {ItemId: TG.film, PositionTicks: 600e7}, 8400); await pause(300);
-    await say('/Sessions/Playing', {ItemId: TG.other, PositionTicks: 0}, 8390); await pause(300);
-    await say('/Sessions/Playing/Stopped', {ItemId: TG.other, PositionTicks: 600e7}, 8380); await pause(300);
+    await benSays('/Sessions/Playing', {ItemId: TG.film, PositionTicks: 0}, 9000); await done(300);
+    await benSays('/Sessions/Playing/Progress', {ItemId: TG.film, PositionTicks: 300e7}, 8700); await done(300);
+    await benSays('/Sessions/Playing/Progress', {ItemId: TG.film, PositionTicks: 600e7}, 8400); await done(300);
+    await say('/Sessions/Playing', {ItemId: TG.other, PositionTicks: 0}, 8390); await done(300);
+    await say('/Sessions/Playing/Stopped', {ItemId: TG.other, PositionTicks: 600e7}, 8380); await done(300);
     await benSays('/Sessions/Playing/Stopped', {ItemId: TG.film, PositionTicks: 5820e7}, 8300);
     const hers = await untilSo(() => sittingsOf('ada', TG.film).find(row => row.position === 5820), 'counted for Ada'), his = sittingsOf('ben', TG.film)[0];
     assert.deepEqual({...hers, person: 'x'}, {...his, person: 'x'}, 'the same sitting: its times, his TV, what was played');
@@ -8902,9 +8917,9 @@ test('watching together: once Ben joins Ada’s session, his play counts for her
     // Hers alone stayed hers: nothing of it for Ben, nothing linked, and Trakt heard it as hers.
     assert.deepEqual(sittingsOf('ben', TG.other), []); assert.deepEqual(linksOf(TG.other), []); assert.equal(sittingsOf('ada', TG.other).length, 1);
     // The same film on both screens at once: each counted once, from their own.
-    await say('/Sessions/Playing', {ItemId: TG.same, PositionTicks: 0}, 7000); await pause(1200); await benSays('/Sessions/Playing', {ItemId: TG.same, PositionTicks: 0}, 6990); await pause(300);
-    await say('/Sessions/Playing/Progress', {ItemId: TG.same, PositionTicks: 300e7}, 6700); await pause(300); await benSays('/Sessions/Playing/Progress', {ItemId: TG.same, PositionTicks: 300e7}, 6690); await pause(300);
-    await say('/Sessions/Playing/Stopped', {ItemId: TG.same, PositionTicks: 5800e7}, 6400); await pause(300); await benSays('/Sessions/Playing/Stopped', {ItemId: TG.same, PositionTicks: 5800e7}, 6390); await pause(800);
+    await say('/Sessions/Playing', {ItemId: TG.same, PositionTicks: 0}, 7000); await done(1200); await benSays('/Sessions/Playing', {ItemId: TG.same, PositionTicks: 0}, 6990); await done(300);
+    await say('/Sessions/Playing/Progress', {ItemId: TG.same, PositionTicks: 300e7}, 6700); await done(300); await benSays('/Sessions/Playing/Progress', {ItemId: TG.same, PositionTicks: 300e7}, 6690); await done(300);
+    await say('/Sessions/Playing/Stopped', {ItemId: TG.same, PositionTicks: 5800e7}, 6400); await done(300); await benSays('/Sessions/Playing/Stopped', {ItemId: TG.same, PositionTicks: 5800e7}, 6390); await done(800);
     assert.deepEqual(sittingsOf('ada', TG.same).map(row => row.device), ['Test · Phone']); assert.deepEqual(sittingsOf('ben', TG.same).map(row => row.device), ['Test · TV']); assert.deepEqual(linksOf(TG.same).filter(row => row.person !== row.lead), []);
     assert.ok((await owner('GET', '/api/activity')).body.sittings.filter(row => row.item === TG.same).every(row => !row.with), 'no shared line');
     // Ada plays two episodes of a show past Ben's limit: not counted for him; she is told once, for the show.
