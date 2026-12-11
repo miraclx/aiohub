@@ -19,6 +19,7 @@ Each fact's evidence, confidence and what it led to is its entry in [learned.md]
 | Skip credits on a film | its own button; asked the hub for no markers on the one film tried | asks `MediaSegments` as the film opens | | | |
 | Next episode | a 30 s countdown that starts the next one, with its own preload: a 64 KB read of its start, one near its end minutes later (learned:L-DL-03) | | | | |
 | Search | `/Users/{u}/Items` for films, shows, videos and music videos, 20, at each key from the second letter, dropping the one before | `/Search/Hints` (8) at each key, then `/Items` (30) | `/Items` for films and for shows apart (30), each sent twice, at each key from the second letter | | |
+| Socket (`/socket`, learned:L-PL-07) | none seen | 1.2026.308 signs it in by a header alone, later builds in its address; the hub carries either to their server as the person | | | none seen |
 | Watched state | can keep its own, apart from the server, when its own tracking is on (learned:L-PL-01) | | | | |
 
 Other clients, as their own code says they report (read from their source on 7 Dec 2026, not measured through the hub; learned:L-RP-01):

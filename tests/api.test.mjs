@@ -81,6 +81,19 @@ const TITLES = {
     {Id: `${v}-ja`, Name: 'JA', DefaultAudioStreamIndex: 1, MediaStreams: [{Type: 'Video', Index: 0}, {Type: 'Audio', Index: 1, Language: 'eng'}, {Type: 'Audio', Index: 2, Language: 'ja'}]}].map(source => ({...source, Path: `https://streams.example/${source.Id}.mkv`, Protocol: 'Http', IsRemote: true, SupportsDirectPlay: true, Container: 'mkv', DefaultSubtitleStreamIndex: null}))}])),
   'film-gate': {Name: 'Lantern Road', Type: 'Movie', RunTimeTicks: 5400 * 1e7, MediaSources: ['1080p', '2160p'].map((name, n) => ({Id: `src${n}0000000000000000000000000000`, Name: name, Path: `https://streams.example/${n}.mkv`, Protocol: 'Http', IsRemote: true, SupportsDirectPlay: true, Container: 'mkv'}))},
 };
+/* A socket asked of a person's own AIOMetadata setup (/jellyfin/<setup>/socket), as a Jellyfin server takes one: signed in by a header
+   (Authorization or X-Emby-Authorization, Token="…") or in the address (api_key), the setup's own token only; else refused 401. Taken,
+   it says one thing (ForceKeepAlive, as Jellyfin's first message) and stays open. Each is kept (`sockets`: its path, the token it
+   carried and where, and every header it came with). */
+function socketAnswer(request, socket) {
+  const url = new URL(request.url, UP), uuid = /^\/jellyfin\/([0-9a-f-]{36})\/socket$/.exec(url.pathname)?.[1], home = uuid ? fake.homes.get(uuid) : null;
+  const inHeader = ['authorization', 'x-emby-authorization'].map(name => /Token="([^"]+)"/.exec(request.headers[name] ?? '')?.[1]).find(Boolean), inAddress = url.searchParams.get('api_key');
+  (fake.sockets ??= []).push({path: url.pathname, token: inHeader ?? inAddress ?? '', by: inHeader ? 'header' : inAddress ? 'address' : 'none', headers: {...request.headers}});
+  if (!home || !home.token || (inHeader ?? inAddress) !== home.token) {socket.end('HTTP/1.1 401 Unauthorized\r\ncontent-length: 0\r\nconnection: close\r\n\r\n'); return;}
+  const accept = createHash('sha1').update(request.headers['sec-websocket-key'] + '258EAFA5-E914-47DA-95CA-C5AB0DC85B11').digest('base64'), said = Buffer.from(JSON.stringify({MessageType: 'ForceKeepAlive', Data: 60}));
+  socket.write(`HTTP/1.1 101 Switching Protocols\r\nupgrade: websocket\r\nconnection: Upgrade\r\nsec-websocket-accept: ${accept}\r\n\r\n`);
+  socket.write(Buffer.concat([Buffer.from([0x81, said.length]), said])); socket.on('error', () => {});
+}
 http.createServer(async (request, answer) => {
   const send = (status, body) => {answer.writeHead(status, {'content-type': 'application/json'}); answer.end(JSON.stringify(body));};
   const chunks = []; for await (const chunk of request) chunks.push(chunk); const bytes = Buffer.concat(chunks), raw = bytes.toString();
@@ -174,7 +187,7 @@ http.createServer(async (request, answer) => {
   if (fake.refuseAll || /Token="([^"]+)"/.exec(request.headers.authorization ?? '')?.[1] !== fake.upValid) return send(401, {});
   if (request.url.startsWith('/jellyfin/Sessions/Playing')) return send(204, {});
   send(200, {Id: 'upstream-user-id', Name: 'x', Via: `${UP}/jellyfin/thing`});
-}).listen(STANDIN, '127.0.0.1').unref();
+}).on('upgrade', socketAnswer).listen(STANDIN, '127.0.0.1').unref();
 const owner = client(), stranger = client(), guest = client();
 // The hub's one AIOStreams setup; the hub's own Home setup on AIOMetadata (no app signs in to it, and it names no age rating);
 // a person's own setup there, by their name; a group's (it names an age rating, and nobody signs in to it either).
@@ -2205,6 +2218,42 @@ test('a person served by their own AIOMetadata setup never sees its id, its addr
   for (const path of ['/AIOStreams/Users', '/AIOStreams/Activity', '/AIOStreams/History/Export', '/AIOStreams/Token']) assert.equal((await raw(path, token)).status, 403, path);
   // Before anyone signs in the app asks the hub's AIOStreams server, which is whose id every server answer carries. It signed nobody in.
   assert.equal((await raw('/System/Info/Public')).text.includes('aiosserverid'), true); assert.equal(fake.upSignIns, before);
+});
+/* Opens a socket at the hub as an app does (`headers`: its own), and reads the first thing said on it: {status: 101, said} once it opens,
+   else {status} as answered. */
+const socketTo = (path, headers = {}) => new Promise((done, failed) => {
+  const asked = http.request(BASE + path, {headers: {connection: 'Upgrade', upgrade: 'websocket', 'sec-websocket-version': '13', 'sec-websocket-key': randomBytes(16).toString('base64'), ...headers}});
+  const timer = setTimeout(() => {asked.destroy(); failed(new Error(`no answer for ${path}`));}, 15_000);
+  asked.on('upgrade', (answer, socket, head) => {
+    let got = Buffer.from(head);
+    const read = more => {got = Buffer.concat([got, more]); if (got.length < 2 || got.length < 2 + (got[1] & 0x7f)) return; clearTimeout(timer); socket.destroy(); done({status: answer.statusCode, said: JSON.parse(got.subarray(2, 2 + (got[1] & 0x7f)).toString())});};
+    socket.on('data', read); socket.on('error', () => {}); read(Buffer.alloc(0));
+  });
+  asked.on('response', answer => {clearTimeout(timer); answer.resume(); done({status: answer.statusCode});});
+  asked.on('error', error => {clearTimeout(timer); failed(error);}); asked.end();
+});
+test('a socket reaches the person’s own server signed in as them, by a header alone (Odin 1.2026.308) or in its address, and carries nothing else of the app’s; a sign-in the hub does not know is refused', async () => {
+  const ben = (await owner('GET', '/api/state')).body.hub.people.find(person => person.id === 'ben'), pass = (await owner('GET', '/api/people/ben/signin')).body.password;
+  const uuid = [...fake.homes.entries()].find(([, made]) => made === playerOf('Benjamin'))[0], at = `/h/${hub.code}`;
+  const odin = token => ({'x-emby-authorization': `MediaBrowser Client="Odin", Device="Phone", DeviceId="odin-ws", Version="1.2026.308"${token ? `, Token="${token}"` : ''}`});
+  const signed = await stranger('POST', `${at}/Users/AuthenticateByName`, {Username: ben.name, Pw: pass}, odin()); assert.equal(signed.status, 200);
+  const token = signed.body.AccessToken; assert.equal((await stranger('GET', `${at}/System/Info`, undefined, odin(token))).status, 200);
+  const signIns = fake.signIns, theirs = playerOf('Benjamin').token; fake.sockets = [];
+  // By the header alone, as Odin 1.2026.308 signs its socket in; then by the address, as later Odin does. Either reaches their server
+  // signed in with its own token, and opens: what it says comes through.
+  const byHeader = await socketTo(`${at}/socket`, {...odin(token), cookie: 'kept=1', origin: 'https://app.example', 'accept-language': 'it'});
+  assert.equal(byHeader.status, 101); assert.equal(byHeader.said.MessageType, 'ForceKeepAlive');
+  const byAddress = await socketTo(`${at}/socket?api_key=${token}&deviceId=odin-ws`);
+  assert.equal(byAddress.status, 101); assert.equal(byAddress.said.MessageType, 'ForceKeepAlive');
+  assert.deepEqual(fake.sockets.map(socket => [socket.path, socket.by, socket.token === theirs]), [[`/jellyfin/${uuid}/socket`, 'header', true], [`/jellyfin/${uuid}/socket`, 'address', true]]);
+  // The hub's own token never reaches their server, nor anything of the app's but its sign-in; and nobody was signed in anew there.
+  assert.ok(!JSON.stringify(fake.sockets).includes(token));
+  for (const name of ['cookie', 'origin', 'accept-language']) assert.equal(fake.sockets[0].headers[name], undefined, name);
+  assert.equal(fake.signIns, signIns);
+  // A sign-in the hub does not know: refused by the hub, in a header or in the address, and their server is not asked.
+  assert.equal((await socketTo(`${at}/socket`, odin('not-a-hub-token'))).status, 401);
+  assert.equal((await socketTo(`${at}/socket?api_key=not-a-hub-token`)).status, 401);
+  assert.equal(fake.sockets.length, 2); assert.equal(fake.signIns, signIns);
 });
 test('requests are counted per day, hub and app, and per person, never what; the manager hears past 60% of the site’s allowance (DAILY_REQUESTS; unset, the free plan’s 100,000, said as such), and nothing with it set to 0', async () => {
   // The test run counts every request, as one (worker/requests.ts); a real site counts one in twenty, as twenty.

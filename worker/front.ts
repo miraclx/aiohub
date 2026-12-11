@@ -1951,7 +1951,13 @@ export async function front(request: Request, site: Env, ctx: ExecutionContext, 
     const headers = new Headers(), inbound: [string, string][] = live ? [[token, live.up], [live.jf, live.upId]] : [];
     for (const name of [...AUTH_HEADERS, 'content-type', 'accept', 'user-agent', 'range', 'accept-language']) {const value = request.headers.get(name); if (value) headers.set(name, swap(value, AUTH_HEADERS.includes(name) ? inbound : []));}
     const target = (live?.base ?? env.UP_ORIGIN + MOUNT) + (at ?? swap(forward, inbound) + swap(search, inbound));
-    if (request.headers.get('upgrade')?.toLowerCase() === 'websocket') return fetch(target, {headers: {upgrade: 'websocket'}});
+    // A socket (/socket): its sign-in carried as any request's, in the address or in a header (Odin 1.2026.308 signs one in by header
+    // alone), and nothing else of the app's.
+    if (request.headers.get('upgrade')?.toLowerCase() === 'websocket') {
+      const signed = new Headers({upgrade: 'websocket'});
+      for (const name of AUTH_HEADERS) {const value = headers.get(name); if (value) signed.set(name, value);}
+      return fetch(target, {headers: signed});
+    }
     return fetch(target, {method: request.method, headers, body: body === undefined ? undefined : swap(body, inbound), redirect: 'manual', signal});
   };
   // How the server answered, for the Servers card (servers.ts), by the server the call went to. Kept going after an app that stopped

@@ -4,6 +4,10 @@ Newest first. Dates are the commit dates on `main`.
 
 ## 2026-12-11
 
+- Odin's live connection (its socket) now opens on Odin 1.2026.308, which signs it in by a header alone: the hub passed a socket on
+  without its sign-in, so the person's server refused every one, and each refusal could cost a fresh sign-in there (about 24 s). The
+  sign-in is now carried as on any request, as the person's own at their server, and nothing else of the app's; later Odin builds,
+  which sign in in the address, connect as before. learned:L-PL-07.
 - Watch together, answering an invite from the notification (owner, 11 Dec): on Android and computers, "Ada wants to watch together.
   Join?" now has Join and Not now buttons. Join joins from there and says "You joined Ada’s watch session"; Not now declines and
   closes quietly. Each answers that invite alone, never another one waiting beside it or a later one. When it can't be done (signed out
