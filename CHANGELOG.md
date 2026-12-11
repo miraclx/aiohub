@@ -4,6 +4,13 @@ Newest first. Dates are the commit dates on `main`.
 
 ## 2026-12-11
 
+- Opening an episode of a long show costs the hub far less. Its own look-up for ordering the episode's versions (which are probably
+  another title) now asks the person's server for that episode's season, and the show's first and last seasons for the years it
+  aired, instead of the show's whole episode list, and keeps each season's for the next episode. On a show of 1,500 episodes (4.7 MB
+  as AIOMetadata lists them), the first episode opened reads 0.58 MB and takes about 1 ms of work instead of 4.7 MB and 11 ms; an
+  episode of another season then reads that season's list alone. The order is the same but in one way: a version is judged to carry
+  another episode's title against the titles of its own season only (in the versions study's 125 episode lists this changed one
+  version: a special's right file, which carried the title of season 1's first episode, is no longer moved down). learned:L-CO-04.
 - Watch together, answering an invite from the notification (owner, 11 Dec): on Android and computers, "Ada wants to watch together.
   Join?" now has Join and Not now buttons. Join joins from there and says "You joined Ada’s watch session"; Not now declines and
   closes quietly. Each answers that invite alone, never another one waiting beside it or a later one. When it can't be done (signed out
