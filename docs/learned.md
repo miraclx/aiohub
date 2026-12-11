@@ -1633,7 +1633,8 @@ notifications, TS the test suite) and a number. Confidence: measured
   this website, not their apps; "It acted" said nothing of what happened.
 - Rule: user-facing words (the site, the apps' messages, notifications) use these, everywhere, in the same change that adds a line:
   - "here", meaning where someone watches: **your apps** ("Watched in your apps", "Trakt and your apps"). "Here" stays for this site.
-  - picked rows, For you places: **daily rows** ("A daily row", "Your daily rows also learn from what you watch on Trakt").
+  - picked rows, For you places: **daily rows** ("A daily row", "Your daily rows also learn from what you watch on Trakt"; the pill
+    before one on Home is "Daily · Row 2", and a place whose first pick is on its way reads "Ready soon", 11 Dec).
   - counted, counts for, count again: **marked watched** (history), **allow** / **Allow again** (what someone left out of their daily
     rows), **ranks higher** / **wins more often** (the order of kinds).
   - reporting plays: **sending your progress** ("Looks like you’re watching on Strand, but it isn’t sending your progress.").

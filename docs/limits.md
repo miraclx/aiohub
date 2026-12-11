@@ -335,5 +335,5 @@ more than a five-minute run.
 - **Real-Debrid allows one IP at a time.** People watching from different places can trip that. A proxy set in
   AIOStreams avoids it.
 - **Unwatching on Trakt's own site does not reach the hub.** Unwatching in an app does reach Trakt.
-- **Some apps only look for new rows when told to.** Hub, General has an address the hub can call when Home changes,
+- **Some apps only look for new rows when told to.** Hub, Status has an address (Refresh address) the hub can call when Home changes,
   for a helper that tells them.

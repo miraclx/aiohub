@@ -2784,14 +2784,14 @@ await both(guest, '18f-home-new-rows', rowOf('New for you'));
 await rowOf('Because you watched Inception').getByText(/^You watched Inception on [A-Z][a-z]+day · picks again (at \d.+|tomorrow at \d.+|soon)$/).waitFor();
 await rowOf('More from The Dark Knight').getByText('You watched The Dark Knight · 2 more out · kept', {exact: true}).waitFor();
 await rowOf('Today’s pick').first().getByText('Nothing good enough today', {exact: true}).waitFor();
-// Each picked row says so in a pill before its switch (a switch like any row's), by the number Kinds of pick gives it ("Row 2" there is "Picked · Row 2"
-// here), an empty one too: one system. A row named by its pick says "Picked"; one with nothing today is "Today's pick", and its pill
-// the number alone, so "pick" is never said twice.
+// Each daily row says so in a pill before its switch (a switch like any row's), by the number Kinds of pick gives it ("Row 2" there is "Daily · Row 2"
+// here), an empty one too: one system. A row named by its pick says "Daily"; one with nothing today is "Today's pick", and its pill
+// the number alone, so the day is never said twice.
 {const places = await guest.locator('.rows .row[data-place]').evaluateAll(rows => rows.map(row => [row.querySelector('h3').textContent, row.querySelector('.mark.picked').textContent]));
-  assert.ok(places.length >= 3); assert.deepEqual(places.map(([name, pill]) => pill), places.map(([name], n) => `${name === 'Today’s pick' ? '' : 'Picked · '}Row ${n + 1}`));
+  assert.ok(places.length >= 3); assert.deepEqual(places.map(([name, pill]) => pill), places.map(([name], n) => `${name === 'Today’s pick' ? '' : 'Daily · '}Row ${n + 1}`));
   assert.ok(places.some(([name]) => name === 'Today’s pick') && places.some(([name]) => name !== 'Today’s pick'), 'both kinds of place here');
   assert.deepEqual(await guest.locator('.rows .row[data-place]').evaluateAll(rows => rows.map(row => row.querySelectorAll('[role=switch]').length === 1 && !!(row.querySelector('.mark.picked').compareDocumentPosition(row.querySelector('[role=switch]')) & Node.DOCUMENT_POSITION_FOLLOWING))), places.map(() => true), 'one switch each, after its pill'); assert.equal(await guest.locator('.rows .row:not([data-place]) .mark.picked').count(), 0);
-  const rows = places.map(([, pill]) => pill.replace(/^Picked · /, '')), kinds = await guest.locator('.kinds .mark').allTextContents(); assert.ok(kinds.length); for (const mark of kinds) assert.ok(rows.includes(mark.replace(/ · kept$/, '')), mark);}
+  const rows = places.map(([, pill]) => pill.replace(/^Daily · /, '')), kinds = await guest.locator('.kinds .mark').allTextContents(); assert.ok(kinds.length); for (const mark of kinds) assert.ok(rows.includes(mark.replace(/ · kept$/, '')), mark);}
 // What is going on is one of her picks like the rest: its sheet says why, what else she could have, and how to have less of it.
 {
   await rowOf('Remembering Ada Vale').getByText(/^You’ve seen 2 of their films · died .+ · picks again /).waitFor();
