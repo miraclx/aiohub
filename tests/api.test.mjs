@@ -2779,18 +2779,22 @@ test('a play the app went on with after its last report (the 11 Dec case: a stop
   const signed = await stranger('POST', `${at}/Users/AuthenticateByName`, {Username: 'Ada L', Pw: player}, {authorization: mac}); assert.equal(signed.status, 200);
   const auth = `${mac}, Token="${signed.body.AccessToken}"`, me = signed.body.User.Id, MB = 1048576;
   const send = (method, path, body, ago, range) => fetch(`${BASE}${at}${path}`, {method, headers: {'content-type': 'application/json', authorization: auth, 'x-test-ago': String(ago), ...(range ? {range} : {})}, body: body === undefined ? undefined : JSON.stringify(body)}).then(answer => answer.status);
-  const say = async (path, body, ago) => {await send('POST', path, body, ago); await idle();}, read = async (item, ago, n) => {await send('GET', `/Videos/${item}/stream.mkv?static=true`, undefined, ago, n ? `bytes=${n * 50 * MB}-` : 'bytes=0-65535'); await idle();};
+  // (Each read's send is timed by the test's clock, so what the hub dated it is checked against that, never a reading taken reads
+  // later: learned:L-TS-01.)
+  const sentAt = {}, said = (item, ago) => sentAt[`${item}@${ago}`];
+  const say = async (path, body, ago) => {await send('POST', path, body, ago); await idle();}, read = async (item, ago, n) => {const from = t(); await send('GET', `/Videos/${item}/stream.mkv?static=true`, undefined, ago, n ? `bytes=${n * 50 * MB}-` : 'bytes=0-65535'); sentAt[`${item}@${ago}`] = [from, t()]; await idle();};
   const tick = (item, ago) => say(`/Users/${me}/PlayedItems/${item}`, {}, ago), fetchOf = item => sql(`SELECT reads, after_reads, after_at, last, at FROM fetches WHERE item = '${item.replace(/-/g, '')}'`)[0];
-  const t = () => Math.floor(Date.now() / 1000);
+  const t = () => Math.floor(Date.now() / 1000), dated = (at, [from, to], ago) => at >= from - ago - 1 && at <= to - ago;
   try {
-    // E1: its file read, the play started, stopped 7 s in and ticked (Strand's Stopped and PlayedItems); then read 8 times more over 43 minutes.
+    // E1: its file read, the play started, stopped 7 s in and ticked (Strand's Stopped and PlayedItems); then read 8 times more over 43 minutes
+    // (the last 320 s ago: 43 min to the second, so the seconds the reads themselves take never round it to 44).
     await read('e1-ep', 3000, 0); await say('/Sessions/Playing', {ItemId: 'e1-ep', PositionTicks: 0}, 2995);
     await say('/Sessions/Playing/Stopped', {ItemId: 'e1-ep', PositionTicks: 7e7}, 2988); await tick('e1-ep', 2988);
-    for (const [n, ago] of [2900, 2600, 2300, 2000, 1700, 1200, 700, 300].entries()) await read('e1-ep', ago, n + 1);
+    for (const [n, ago] of [2900, 2600, 2300, 2000, 1700, 1200, 700, 320].entries()) await read('e1-ep', ago, n + 1);
     // The next episode starts, and Strand ticks E1 again as it does.
     await say('/Sessions/Playing', {ItemId: 'e2-ep', PositionTicks: 0}, 31); await tick('e1-ep', 30);
     const e1 = fetchOf('e1-ep');
-    assert.deepEqual([e1.reads, e1.after_reads], [9, 8], 'the read before its report is not one after it'); assert.ok(Math.abs(e1.after_at - (t() - 2900)) <= 2 && Math.abs(e1.last - (t() - 300)) <= 2, JSON.stringify(e1));
+    assert.deepEqual([e1.reads, e1.after_reads], [9, 8], 'the read before its report is not one after it'); assert.ok(dated(e1.after_at, said('e1-ep', 2900), 2900) && dated(e1.last, said('e1-ep', 320), 320), JSON.stringify([e1, sentAt]));
     // E3: the same with no tick (its 5 s sitting too little to show): a line of its own. E4: read on after its stop, then reported again,
     // and read once more: the count starts again, and nothing shows.
     await read('e3-ep', 2500, 0); await say('/Sessions/Playing', {ItemId: 'e3-ep', PositionTicks: 0}, 2495); await say('/Sessions/Playing/Stopped', {ItemId: 'e3-ep', PositionTicks: 5e7}, 2490);
