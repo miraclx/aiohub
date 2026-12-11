@@ -128,8 +128,10 @@ By hub: its server id, and the last public answer, until the hub goes.
 
 1. **Versions.** The app's question goes to the server. Beside it the hub looks up length, years and episode
    names. Versions that look like another title go below the rest; none is removed. Two version ids may be exchanged so apps
-   play the new first one. **The gate:** paused, past the day's limit (section 11), or in a watch session whose play has not
-   stopped (paused too) and asking for another title (learned:D-WT-1), the person is offered one version, saying why. The hub answers
+   play the new first one. **The gate:** paused, past the day's limit (section 11), or in a watch session whose play holds it
+   (paused too; until a minute after it stopped, or 5 minutes unheard) and asking for another title (learned:D-WT-1), the person is
+   offered one version, saying why. Once it is free, the first play asked for by anyone in the watch session (the versions or the file)
+   takes it at that ask, and the rest are held from then; the gate and that claim decide by the same rule. The hub answers
    the versions and the file itself; a title's details (also when opened by its id, as Odin and the web app do) still come from the
    server, with the gate's version in place of its own, and the server is not asked for versions (MediaSources is left out of the
    fields an app asks for). Nothing is looked up or ordered for it. A show, a season or a row is browsing and is not touched by watch
@@ -399,7 +401,8 @@ A poster asked for without a sign-in counts to the app its user agent names, amo
 
 **Rules:** a page's stamp lasts 10 minutes, a restore's an hour. A restore broken off is begun again from the start with the same file.
 
-**Kept:** when the last backup was made, by hub. Nothing of the file.
+**Kept:** when the last backup was made, by hub. Nothing of the file. None downloaded in 7 days is a Needs a look line (the
+database's own restore window).
 
 ## 14. A person's history, kept and taken along
 

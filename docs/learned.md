@@ -23,7 +23,8 @@ kept privately under the same ids.
 Ids: `L-` something learned, `D-` a decision by the owner; then the area (DL downloads, RP reports, MK watched marks, TR Trakt,
 MD MDBList, AM AIOMetadata, CF hosting, CO request and database cost, PL player state, PX pictures, AC Activity, FO failover, PK picks,
 HM Home editing, RW Home rows, SH lists shared with the hub, RF the refresher, SS subtitle sources, PE people in a hub, LM content
-limits, NT notifications, ST the manager's Status page, WT watching together, AU audio) and a number. Confidence: measured
+limits, NT notifications, ST the manager's Status page, WT watching together, AU audio, UI the words on the site and in
+notifications) and a number. Confidence: measured
 (seen in logs or the database, with how many cases), read from source, told by the owner, or inferred. Times are UTC, 2026.
 
 ## Downloads and file reads
@@ -269,6 +270,23 @@ limits, NT notifications, ST the manager's Status page, WT watching together, AU
   hourly (rows.ts, `reads`); what is done with them here (their plays, their limit) still counts at every page.
 - Code: `worker/rows.ts` (SERVED, readAge, freshOf), `worker/trakt.ts` (refused, hold)
 - Re-check: Background work's "Trakt made the hub wait" over the next days, and the `trakt 429` lines by call.
+
+### L-TR-03 A late stop is dated when Trakt takes it
+- Tags: trakt
+- Seen: a stop carries no date (Trakt's API reference: scrobble), so Trakt dates the watch when the stop reaches it: one kept
+  through hours of faults lands hours after the watch ended. One sent again soon after it got through is not counted twice (409,
+  L-MK-01). A stop that met a fault (a 5xx, or no answer) may have got through all the same; one refused with a 429 never did.
+  The cron's stop for a player gone quiet is first sent half an hour or more after it was last seen, the end it carries.
+- Evidence: Trakt's API reference (scrobble, and history read by start_at and end_at); the outbox's code.
+- Confidence: read from documentation and source; not measured on an account.
+- Led to: a finished watch (a stop at 80% or more) that waited over two minutes goes to history dated when it ended. Every refusal
+  a 429: sent so. After a fault that may have got through, their history is read first (one read, only then), from a minute
+  before it ended to now, so a stop dated when it got through is found too: a play of it there, done and nothing sent; none, sent
+  so; the read not answered, kept and tried again. Within two minutes of its end it goes again as a stop (owner, 11 Dec).
+  Whether Trakt's history shows a stop the moment it takes it is not known, and a read that missed one just taken would add a
+  second play. So the read waits until five minutes after the latest try that met a fault (the outbox's `doubt` keeps when that
+  was); until then the call is left untried in its place (owner, 11 Dec).
+- Code: `worker/trakt.ts` (late, LOOK_AFTER, landed)
 
 ### L-MD-01 An MDBList read can come back short
 - Tags: mdblist
@@ -640,7 +658,7 @@ limits, NT notifications, ST the manager's Status page, WT watching together, AU
 - Reason: ntfy asked the manager to install an app and subscribe to a topic before the hub could tell them anything, and a member had
   no way to be told at all. Every browser can show a site's own notifications (on an iPhone or iPad, the site added to the Home Screen
   and opened from there), with nothing else to install or run.
-- Rule: every manager notification (It acted, It needs you, and each new line under Needs a look) goes to each device the manager
+- Rule: every manager notification (Switched Servers, Needs a Look, and each new line under Needs a look) goes to each device the manager
   turned notifications on at, and to the ntfy (or Discord, Slack, any) address too if one is set, renamed on the card as where they
   "also" go. The site makes its own key pair on first need and keeps the private half sealed in the vault, so a copy of the site needs
   no setting. A device is kept per site sign-in, its push address sealed (a capability), and only a push service browsers use (Google's,
@@ -667,7 +685,8 @@ limits, NT notifications, ST the manager's Status page, WT watching together, AU
   80%, "You’ve used 80% of today’s limit.", the share used, rounded down; owner, 9 Dec: the words carry the number); reached it ("You’ve reached today’s limit. Plays start again in about
   6 hours.": a length of time, rounded to the hour, "in under an hour" below one, never a clock time, as the hub cannot be sure of the
   device's time zone; limits start again at 00:00 UTC); Trakt needs them to sign in again (opens their Accounts); an app of theirs stopped
-  reporting plays ("Strand stopped reporting plays. Check it’s up to date."). The last two are their own Needs a look lines, read in
+  reporting plays ("Looks like you’re watching on Strand, but it isn’t sending your progress. Check it’s up to date.", its switch "An
+  app isn’t sending your progress": D-UI-1). The last two are their own Needs a look lines, read in
   the same look as the manager's (no reads more). Each kind at most once a day for each person; the two limits once a UTC day; the other
   two once while they stay. Never while they are paused or after they left. Not to be added: anything about being paused by the manager
   (pausing stays neutral), about being brought back after leaving, or about what is out or new to watch (tracker apps do that).
@@ -1004,13 +1023,14 @@ limits, NT notifications, ST the manager's Status page, WT watching together, AU
   id was shared by seven people on one hub (Odin and Strand give each install its own), so a session tied to a screen would catch everyone's
   plays. Nothing after the fact: tagging plays later invites mistakes, and both sides must say yes as it happens.
 - Rule: a session is its starter, the people who joined (asked from the starter's page; each joins on their own page) and a start and an
-  end. Any title counts, titles changing as they go. One play counts for the group at a time: the first one playing once it starts; it
-  keeps that place while it is heard from (its own screen goes on to the next title after a stop), and another takes it once it has been
-  quiet 15 minutes or stopped 5 minutes ago. One play at a time (owner, later on 9 Dec, replacing "another play is theirs alone"):
-  while that play has not stopped (paused too, however long: amended 11 Dec, below), someone in the session, the starter included, who asks to
-  play a different title on any device gets the gate's version alone (as a pause or a spent limit does): named per request "Watching
-  together with Ben. Leave the watch session to play something else.", playing a clip of its own with no names (public/together.mp4: "You're
-  watching together. Leave the watch session on your hub to play something else."); the same title, a show's other episodes, and the screen playing it go on. The
+  end. Any title counts, titles changing as they go. One play counts for the group at a time: the first one asked for or playing once it
+  is free; it keeps that place while it is heard from, and its own screen goes on to anything. It is free (one rule, amended 11 Dec,
+  below) when its screen said it stopped 1 minute ago, or it has not been heard from in 5 minutes, or whoever played it left. One play
+  at a time (owner, later on 9 Dec, replacing "another play is theirs alone"): until it is free (paused too, however long: amended 11
+  Dec, below), someone in the session, the starter included, who asks to play a different title on any device gets the gate's version
+  alone (as a pause or a spent limit does): "Another screen is playing for your watch session. Leave it to play something else." (its
+  name, and its video and audio tracks' names), playing a 3 second clip of its own saying the same (public/together.mp4); the same title,
+  a show's other episodes, and the screen playing it go on. The
   version list on another title's page says the same (owner's design, 9 Dec; built 10 Dec, when opening such a page still listed its
   real versions): its details come from their server with the gate's version alone, and the hub does none of its own work on versions
   for it (no look-up, no ordering), as for a pause; a title opened by its id among the titles (`/Items?Ids=<id>`, as Odin and the web
@@ -1019,10 +1039,14 @@ limits, NT notifications, ST the manager's Status page, WT watching together, AU
   "Wait for streams when a title opens" is on (off unless the server's owner turned it on for everyone; the hub never sets it), or it
   has them already (AIOMetadata 4.2.3's source, read 10 Dec). So behind either gate the hub leaves MediaSources out of the fields it
   passes on, and no stream is looked up for a title held. Nothing
-  is held once it stopped, the session is over (ended, or 45 minutes with nothing in it moving, which also lets go of a play whose app
-  went away without saying it stopped), whoever played it left, or they left. A play that still gets through (an
-  app that plays without asking) is theirs alone. Someone whose own play of the same title is going is counted from their own, once (a
-  moment counted for them before it goes). Counted from the session's start for everyone who
+  is held once it is free, the session is over (ended, or 45 minutes with nothing in it moving), or they left. A play of their own is
+  theirs alone, and one rule, whatever its title (owner, 11 Dec): while it goes (heard in the last 5 minutes, not stopped) the session's
+  play is not counted for them, as they are watching that (a stream the hub could not stop would otherwise put both titles in their
+  history). Once theirs stops or goes quiet, the session's play counts for them again from its next report; of the same title, that
+  carries on their own sitting of it (one sitting, not two), joined to the session from then. Such an entry has no Not me (owner, 11 Dec): they played it themselves, so they were there,
+  and removing it would take their own watching with it; asked anyway, the Worker refuses ("You played this yourself, so it stays in
+  your history."). A
+  session's copy begun a moment before their own play of the same title goes, when it was too little to count, as before. Counted from the session's start for everyone who
   joined, however late. What counting writes for each: their history here (each report noted again as theirs, same times, the device it
   played on), the same report sent on to their own server with a finish ticked there (so their Continue Watching and Next Up move), their
   Trakt with their sync on as their own play goes; a late join copies what was counted so far (a finish ticked and sent to Trakt dated when
@@ -1044,14 +1068,14 @@ limits, NT notifications, ST the manager's Status page, WT watching together, AU
 - Amended 11 Dec, by the owner (agreed 10 and 11 Dec), four changes:
   - A pause keeps the hold. It held only while the play had moved in the last 5 minutes, and a paused report moves nothing, so pausing
     for 5 minutes, playing another title and going back made two plays where the session means one. Now it holds until the play stops,
-    they or whoever played it leave, the starter ends it, or the session idles out (45 minutes with nothing moving: kept, and the one
-    end for an app gone without a stop).
+    they or whoever played it leave, the starter ends it, or the session idles out (45 minutes with nothing moving: kept, and then the one
+    end for an app gone without a stop; since the hand-over amendment below, 5 minutes with no report frees it, a pause still reporting).
   - A play refused tells them. When the gate refuses an actual play (a title's versions or its file asked for; never its page opened,
     nor a title opened by its id), that person's devices with "Your watch sessions" on get "You're watching together with Ben", "Leave
     the watch session to play something else.", opening their page, whose bar has Leave. Where a device shows a notification's buttons
     (Android, a computer) it has Leave, which the site's service worker does from there (the leave route with no id: the session they
     are in now, if it began before the notification was shown, so an old one never leaves a later session; same-origin, so it meets the
-    rule every change meets) and says "You left the watch session"; failing that (signed out there, or it ended), it opens their page.
+    rule every change meets) and says "You Left the Watch Session" (its title); failing that (signed out there, or it ended), it opens their page.
     An iPhone shows no buttons: a tap opens the page. At most one every 10 minutes for each person (by hub and person, kept as when the
     last was sent). The notification holds no id: only a button's name ("leave").
   - Leaving and ending are told, as in the Rule above.
@@ -1059,7 +1083,7 @@ limits, NT notifications, ST the manager's Status page, WT watching together, AU
     confirmations); the feature keeps its name, Watch together.
 - Amended 11 Dec, by the owner (later that day): the invite answered from its notification. Where a device shows a notification's
   buttons (Android, a computer) "Ada wants to watch together. Join?" has Join and Not now, which the site's service worker does from
-  there, as Leave: Join says "You joined Ada’s watch session", "What they play now is marked watched for you too."; Not now closes quietly;
+  there, as Leave: Join says "You Joined Ada’s Watch Session", "What they play now is marked watched for you too."; Not now closes quietly;
   failing either (signed out there, a person's page open beside the manager's, whose sign-in the worker has; the watch session over;
   answered already), it opens their page. An iPhone shows no buttons: a tap opens the page. Each answers that invite alone, with no id
   in the notification (the rule above): it holds the starter's name, as its line already says it, and the answer is the invite not
@@ -1069,7 +1093,29 @@ limits, NT notifications, ST the manager's Status page, WT watching together, AU
   later one of the same starter only if begun within that minute (theirs, asking the same). The device's time alone ("the latest
   invite begun before it was shown", as Leave goes by) would not do: a phone off for a while shows several invites at once, and the
   latest would be answered for each. Two found (never, while names are each one's) answer none, and the page opens.
-- Code: `worker/together.ts` (setOpen, shownTo, start, invitedBy, refusedPlay, leave, leaveNow, end), `worker/front.ts` (shared, apart, copied, notMe),
+- Amended 11 Dec (a bug seen on prod, fixed the same night): one moment for the hand-over. The gate lifted the moment the play said it
+  stopped, but the claim let another member's play take its place only 5 minutes after that stop (or after 15 quiet). Strand sends a
+  stop for a seek far, and apps stop then start between episodes, then ask again 30 to 40 seconds later; twice that night (01:42 and
+  01:52) the lead screen stopped, another member's different title was let through 9 seconds later without taking the place, and the
+  lead screen started again: two titles in one session, the second counted for nobody. Now both decide by one rule (together.ts, free):
+  after a stop, the lead's screen keeps the session for 1 minute (HANDOFF, in place of the 5; owner's choice), others held and that
+  screen alone going on; then, or after 5 minutes with no report at all (LEAD_QUIET, was 15; owner's choice: the slowest app seen,
+  Strand on a Mac, reports every 60 to 70 seconds, playing or paused, so that is about four missed reports and a blip), the block lifts
+  and the next play takes the place at once. A paused app's reports are noted only every 10 minutes, so one not noted still refreshes
+  the place, once a minute at most, when its screen has it (front.ts, stillThere): a pause keeps it. The session's own idle end (45
+  minutes with nothing moving) is unchanged. The place is now taken at the ask, not only at the first
+  report: the gate claims it for a play's versions or file asked once it is free (held as "not yet playing", so it lapses 1 minute on
+  if the play never starts; a title's page takes nothing), and from then everyone else, the screen that had it too, is held for other
+  titles. The claim writes only if the session is as it was read, so of two asking at once one takes it and the other is refused at
+  once. What is left: a play that does not ask the hub (a link the app kept) plays on, counted for them alone, until its next ask.
+  Owner's wording the same day: the gate says "Another screen is playing for your watch session. Leave it to play something else." in
+  the version and its clip (now 3 seconds). The notification for a play refused is titled "Watch Together", as the other watch-session
+  notes are (an iPhone shows a title on one line: "You’re watching together with Family TV" was cut to "...with F…"), and names whose
+  play holds the session: "Family TV is playing for your watch session. Leave it to play something else." (the gate's words when that
+  is not known, or is their own other screen). The same day (owner, Apple's guidelines: a notification's title in title case, no
+  full stop; its body a sentence) every watch-session notification's title is so: "Watch Together", and the service worker's "You Left
+  the Watch Session" and "You Joined Ada’s Watch Session"; the bodies are unchanged.
+- Code: `worker/together.ts` (free, leads, claim, setOpen, shownTo, start, invitedBy, refusedPlay, leave, leaveNow, end), `worker/front.ts` (shared, apart, copied, notMe),
   `worker/api.ts` (together, sittingsOf), `worker/push.ts` (Note, act), `public/sw.js` (clicked), `src/together.tsx`,
   `src/activity.tsx` (sharedOnce, DeviceLine, WhoMenu, PeoplePick), `migrations/0089_together.sql`,
   `migrations/0090_together_open.sql`, `tests/aiom.test.mjs`, `tests/api.test.mjs`, `tests/browser.mjs`
@@ -1340,12 +1386,48 @@ limits, NT notifications, ST the manager's Status page, WT watching together, AU
   group's: the hub's), in the list itself, nothing above the rows (the owner, 8 Dec: no box). A filled accent dot beside a row on
   there and not above; an outlined one beside a row moved (outside the longest run both keep in order), renamed (never a pick place,
   which takes its pick's name) or with its folders arranged (folders as known now on both sides: one saved under a picture that
-  has since moved is the same folder, learned:D-PX-1); the words on hover or a tap. Rows switched off there that the Home above
-  shows, and rows above that the Home does not hold at all, stand dimmed at their places ("Only on <Home>", "New on <Home>"), each
-  with Add here. A row from above can only be switched off below, never removed, so a row it lacks was added above later: nothing is
-  stored for it. "Reset to <Home>" is a quiet link in the header, only when there is something to reset (asked first, the old way
+  has since moved is the same folder, learned:D-PX-1); the words on hover or a tap. A row the Home above shows and this one has
+  switched off is greyed in its place like any switched-off row (D-HM-3), with an outlined dot, "Switched off here" (until 11 Dec a
+  dimmed "Only on <Home>" row with Add here). Rows above that the Home does not hold at all stand dimmed at their places ("New on
+  <Home>"), each with Add here. A row from above can only be switched off below, never removed, so a row it lacks was added above
+  later: nothing is stored for it. "Reset to <Home>" is a quiet link in the header, only when there is something to reset (asked first, the old way
   back). Nothing on a Home that follows. The hub's own Home has its "Back to the starting Home" there too.
 - Code: `src/data.ts` (differences, addFrom), `src/home.tsx` (Ghost, RowCard), `src/pages.tsx`
+
+### D-HM-2 A row's picture is what it holds in the apps
+- Decided: 11 Dec, by the owner, from a single shared list on a Home's arranging page drawn with the list's wide picture.
+- Rule: one rule for every row the site draws: its picture shows what the row contains in the apps, stacked the same way. A row of
+  titles (any one catalog; a single list added as a row of its own, shared or one's own, among them) shows its titles' posters. A
+  collection (My lists, Lists I liked, Shared by a name, a row of folders) shows its tiles as the apps show them, stacked as posters
+  are: up to three, overlapping, one tile a stack of one (styles.css, .row-art). A shared list as a row on the hub's or a group's Home,
+  whose own setups never hold one, has its posters asked of the setup of someone who follows that Home under its content limit, one who
+  shares no list first (worker/native.ts, previews); nothing says whose.
+- Code: `src/home.tsx` (RowArt, listsOf), `src/styles.css`, `worker/native.ts` (previews), `tests/aiom.test.mjs`, `tests/browser.mjs`
+- Home: [features.md](features.md), Home editing.
+
+### D-HM-3 A switched-off row stays in the list, greyed, in its place
+- Decided: 11 Dec, by the owner: "it should be on the page.. in the home.. just turned off, so greyed out. this way nothing is
+  hidden".
+- History: until 3 Dec a Home's switched-off rows sat in a "Not on Home" section below the list. 2 Dec the owner found that section
+  beside Add row confusing ("what even is not on home atp? why is it special and diff from add row"), so on 3 Dec (f51c1f6) they
+  moved into Add row, under "Switched off", listed on the page only for someone who may not add rows. 11 Dec the owner found that not
+  intuitive either: a row's switch and its Remove looked like the same thing, and a row switched off vanished from where it was.
+  A two-state design drawn up that day (take a row off, and Add row lists it first, "Was on Home") was set aside for this one.
+- Reason: a row switched off is still part of this Home's layout. Seen in its place, nothing is hidden, its spot is kept and
+  visible, and the order can be planned before it is on. Add row then has one meaning: rows this Home doesn't have yet.
+- Rule: the Home list holds every row of the Home, on or off, in order; each line a drag handle, picture, name and switch (a pick
+  place too, after its pill). Off: greyed, switch off, still dragged and opened; it keeps its folders, their order and names, and
+  Shuffle, as `on: false`, the same as before (nothing migrated). The row's sheet has no Show on Home: the line's switch is the one.
+  Folders inside a row keep their own switches. Add row lists only rows the Home lacks; one it has, on or off, is dimmed there and
+  says "On Home" or "On the list, switched off". Remove is for a row added at this level only (a list, a ready-made or shared row, a
+  pick place added from Add row, never the five every Home starts with), in its sheet under "Just want it hidden? Use its switch
+  instead.": it leaves the list with its settings, Add row offers it again as new, nothing is asked, and the toast's Undo (six
+  seconds) puts it back where it was, as it was. Built-in rows, and rows from the Home above, have only their switch. "A daily row"
+  in Add row always adds a new place at the top (a switched-off one is switched on in the list). Someone who may arrange but not add
+  switches rows on and off the same way, in the same view. A Home that follows the one above becomes its own at a switch, as before.
+- Code: `src/home.tsx` (RowCard, removable, drop, markOf, withOne), `src/App.tsx` (useToast: Undo), `src/ui.tsx` (Toast),
+  `src/pages.tsx`, `tests/browser.mjs`
+- Home: [features.md](features.md), Home and rows.
 
 ## Home rows and shared lists
 
@@ -1500,7 +1582,7 @@ limits, NT notifications, ST the manager's Status page, WT watching together, AU
   never the manager. Each call of theirs Trakt answers so is noted by person (rows_cache `trakt-refused`, the status and when), and
   told while one came in the last day. The hub's look at their account answered so is also kept as their sync's reason, so their page
   says it (TRAKT_REFUSED; 426, VIP only, the same, told to nobody). Trakt refusing the hub's own app (403, its keys: the same for every
-  call, not one account) is the manager's: the hub's own line under Needs a look, told as It needs you ("Trakt is refusing the hub’s
+  call, not one account) is the manager's: the hub's own line under Needs a look, told as Needs a Look ("Trakt is refusing the hub’s
   Trakt app. Check its keys on trakt.tv."), once every call has been refused for half an hour, the last within the hour; a good answer
   from Trakt ends it. Not a 403 made in front of Trakt that says so (cf-mitigated). Background work says what waits for Trakt,
   once, on its Trakt group's line: "3 changes waiting for Trakt. They go by themselves." ("3 changes go to Trakt by themselves then."
@@ -1512,12 +1594,55 @@ limits, NT notifications, ST the manager's Status page, WT watching together, AU
   hub's own Trakt app or key (whoever runs the site), or Trakt's edge turning an address away; never one person. 420: the person (fewer
   items, or Trakt VIP). 423: the person, through Trakt's support. 426: the person (Trakt VIP), or the hub, if it calls something only
   VIP accounts may. 429 and 5xx: nobody; they go by themselves.
-- Not changed, for the owner: "Bringing in their history has stopped for now. It tries again by itself." (after a day, whatever the
-  cause, Trakt not answering included) and "Their history from before their setup was made again hasn’t reached it yet. The hub keeps
-  trying by itself." both say they put themselves right. A call Trakt refuses with 403, 420, 423 or 426 counts as taken and leaves the
+- Amended 11 Dec, by the owner: someone's history copy stopped for a day (whatever the cause, Trakt not answering included) and their
+  history not yet back in their apps after their setup was made again both put themselves right, so they left Needs a look and its
+  notification (before, "Bringing in their history has stopped for now. ..." and "Their history from before their setup was made again
+  hasn’t reached it yet. ..."). Background work says each, by name, on its Trakt and MDBList group, as it says Trakt not answering:
+  "Copying Ada’s watch history has stopped for now. It tries again by itself." and "Some of Ada’s history isn’t back in their apps yet.
+  It keeps trying by itself." (src/data.ts, backgroundNotes). Their own page says the second as "Some of your history isn’t back in your
+  apps yet. It keeps trying by itself."
+- Amended 11 Dec, by the owner: someone's apps that keep failing to sign in are the manager's to look at. Each time the hub's sign-in
+  for them is refused by their server, or its brake holds it (worker/front.ts, mint), it is noted by hub and person (rows_cache
+  `signin-failing`: the first failure since the last good sign-in, and the latest; a write at most every five minutes from each running
+  copy); a good sign-in lets it go. It is a line, and told, once failures span half an hour with none good since, the latest within a
+  day (SIGNIN_FOR, SIGNIN_LAST): "Their apps can’t sign in. Check their account on the streaming server." A single failure, or one brake
+  hit, is not. The app itself is told "Couldn’t sign in just now. Try again in a few minutes." (it was "The server behind this hub did
+  not accept the sign-in"). A sign-in to a setup kept ready on another listed server is neither noted nor lets it go.
+- A call Trakt refuses with 403, 420, 423 or 426 counts as taken and leaves the
   outbox (worker/trakt.ts, taken), so it is dropped; each is now logged ("trakt refused", the method, the path with no ids, the status)
   to see how often, before anything is changed.
 - Confidence: Trakt's statuses read from its API documentation, none yet seen in prod's logs; MDBList's as worker/mdblist.ts, checkKey,
   reads them.
-- Code: `src/data.ts` (needsOf, hubNeedsOf, TRAKT_REFUSED, MDBLIST_REFUSED, actsOn, MEMBER_KINDS), `worker/sync.ts` (match), `worker/trakt.ts` (heard, APP_REFUSED, ACCOUNT_REFUSED, attempt, REFUSING), `worker/members.ts`, `worker/needs.ts`, `tests/api.test.mjs`, `worker/carry.ts` (mdblistFailed), `worker/mdblist.ts`, `worker/drift.ts`, `worker/api.ts` (syncsOf), `src/pages.tsx` (Background, Trakt), `tests/aiom.test.mjs`, `tests/browser.mjs`
+- Code: `src/data.ts` (needsOf, hubNeedsOf, backgroundNotes, SIGNIN_SAID, TRAKT_REFUSED, MDBLIST_REFUSED, actsOn, MEMBER_KINDS), `worker/front.ts` (mint, signInFailed), `worker/sync.ts` (match), `worker/trakt.ts` (heard, APP_REFUSED, ACCOUNT_REFUSED, attempt, REFUSING), `worker/members.ts`, `worker/needs.ts`, `tests/api.test.mjs`, `worker/carry.ts` (mdblistFailed), `worker/mdblist.ts`, `worker/drift.ts`, `worker/api.ts` (syncsOf), `src/pages.tsx` (Background, Trakt), `tests/aiom.test.mjs`, `tests/browser.mjs`
 - Home: [features.md](features.md), For the manager (Needs a look, Background work).
+
+## Words on the site
+
+### D-UI-1 The house words: plain, and one word for one thing
+- Decided: 11 Dec, by the owner (a sweep of the words the hub's own build had let into what people read).
+- Reason: words that made sense inside the hub ("played here", "picked rows", "reporting plays", "next in line", "passes its check",
+  "count again", "interest", "the hub's budget", "the streaming server") reached people who never see the inside. A member read "here" as
+  this website, not their apps; "It acted" said nothing of what happened.
+- Rule: user-facing words (the site, the apps' messages, notifications) use these, everywhere, in the same change that adds a line:
+  - "here", meaning where someone watches: **your apps** ("Watched in your apps", "Trakt and your apps"). "Here" stays for this site.
+  - picked rows, For you places: **daily rows** ("A daily row", "Your daily rows also learn from what you watch on Trakt").
+  - counted, counts for, count again: **marked watched** (history), **allow** / **Allow again** (what someone left out of their daily
+    rows), **ranks higher** / **wins more often** (the order of kinds).
+  - reporting plays: **sending your progress** ("Looks like you’re watching on Strand, but it isn’t sending your progress.").
+  - interest (a download): **shapes suggestions** ("Downloads shape your daily rows, but are never marked watched ...").
+  - live, next in line, kept ready, passes its check: **in use**, **backup**, **ready**, **working** ("Backup · Ready", "Yeb is now in
+    use for Home: Midnight stopped answering.", "Yeb isn’t working: Home has one backup fewer.").
+  - the manager's notification titles: **Switched Servers** (it acted by itself) and **Needs a Look** (it needs them).
+  - Notification titles are in title case (Apple's Human Interface Guidelines; owner, 11 Dec): principal words capitalized; a, an,
+    the, and, but, or, for, nor, to, of, in, on, at, by and with lowercase unless first or last; no ending punctuation ("Daily Limit",
+    "Your Apps", "Notifications Are On", "A Test", "AIOHub: Needs a Look"). Their bodies stay sentence case, and so do the site's
+    headings and buttons. (Watch-session titles are D-WT-1's.)
+  - Bringing in history: **Copying watch history**.
+  - The database's reads: "AIOHub has used 72% of today’s database allowance."
+  - Never in a member's words: servers, the streaming server, debrid, the hub's daily budget (a member sees their own daily limit as
+    hours of watching a day), a setup made again. These stay in the manager's words where they are the manager's to act on.
+  - Kept, by the owner: "the hub" where people use it ("Shared with the hub", "Couldn’t reach the hub", "whoever runs the hub", Hub
+    code).
+- Style: plain, short, they/them for a person, never an em dash, never the hosting company's name, never "Smart".
+- Code: `src/data.ts` (PLACE_SHOWN, MEMBER_KINDS, needsOf, feedOf, aboutRow, pillOf), `src/home.tsx`, `src/settings.tsx`, `src/pages.tsx`, `src/push.tsx`, `src/graph.ts`, `worker/members.ts`, `worker/failover.ts`, `worker/front.ts`, `worker/push.ts`, `tests/browser.mjs`
+- Home: [features.md](features.md).

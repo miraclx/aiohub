@@ -90,7 +90,7 @@ export const NODES: Record<NodeId, Node> = {
     waits: 'Waits for half an hour after someone watches or saves something, or a week. A few people at a time, at least every half hour while any is due.'},
   // The setups kept ready on the next servers in line (worker/native.ts, ready and homesReady).
   ready: {scope: 'hub', inputs: ['setups'], edges: [{on: 'setups', remakes: 'all'}, {on: 'left', remakes: 'stops'}], age: DAY, outputs: [], calls: 12,
-    waits: 'Waits for a change on the live server, or another server becoming next in line; a person’s Home also once a day. A few at a time.'},
+    waits: 'Waits for a change on the server in use, or another server becoming the backup; a person’s Home also once a day. A few at a time.'},
   // The refresher call (worker/notice.ts): one call when a change reached the apps.
   refresher: {scope: 'hub', inputs: ['setups that reached the apps'], edges: [{on: 'setups', remakes: 'all'}], outputs: [], calls: 1,
     waits: 'Waits for a Home change to reach the apps. A call that didn’t go through is tried once more on the next run.'},
