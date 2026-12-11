@@ -8933,7 +8933,9 @@ test('watching together, a title’s page: while the session’s play is live, a
     assert.equal((await raw(`/Users/${jf}/Items/${show}`, token)).status, 200);
     assert.deepEqual(ids(await page(TG.ep2)), real(TG.ep2), 'the show’s next');
     assert.deepEqual(ids(await page(other, benTv, benTvAsks, sql("SELECT jf FROM people WHERE id = 'ben'")[0].jf)), real(other), 'the screen playing it');
-    // Once the play stopped: the title's own versions, and the hub's work on them done (its episode list looked up).
+    // Stopped half a minute ago: its screen still has the session (a seek, the next episode), so still the gate's version alone.
+    sql(`UPDATE together SET lead_stopped = 1, lead_at = unixepoch() - 30 WHERE id = '${id}'`); assert.deepEqual(ids(await page(other)), [GATE], 'within the hand-over');
+    // Once the play stopped a minute ago: the title's own versions, and the hub's work on them done (its episode list looked up).
     sql(`UPDATE together SET lead_stopped = 1, lead_at = unixepoch() - 61 WHERE id = '${id}'`); const seen = looked().shows;
     assert.deepEqual(ids(await page(other)), real(other)); assert.equal(looked().shows, seen + 1, 'looked up once nothing is held');
     // Paused, in the session as well: the pause's own gate, as before.
