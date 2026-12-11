@@ -458,11 +458,13 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](conf
   page makes (long and random, with a link and one for the app), press Send me a code, and type back the six digits that arrive.
   Any other address (a Discord or Slack webhook, or anything that takes a line of text) the same way: paste, Send a code, type it
   back. Nothing is kept, and nothing but the code is sent, until then; wrong codes are limited like passwords. "Also sent to ntfy.sh",
-  with Send a test, Change and Turn off, once it is on. Quiet when fine (learned:D-ST-1): on at a device or the address, and the last
-  one sent went through everywhere, the card is one line ("On · 2 devices and ntfy.sh · Sent 8 Dec at 12:04") with Change, which opens
-  it. When a device's last one didn't go through it shows that line instead ("The last notification didn’t reach one of your devices.
-  On that device, open the hub and turn notifications off and on again."), and when the address's didn't or it has sent nothing yet,
-  the address's line with Send a test; Change beside, the rest behind it. Nothing set up, it shows how to set it up.
+  with Send a test, Change and Turn off, once it is on. Quiet when fine (learned:D-ST-1): once this device has notifications on (or the
+  browser can't show them at all), and nothing is failing, the card is one line ("On · 2 devices and ntfy.sh · Sent 8 Dec at 12:04")
+  with Change, which opens it. When a device's last one didn't go through it shows that line instead ("The last notification didn’t
+  reach one of your devices. On that device, open the hub and turn notifications off and on again."), and when the address's didn't,
+  the address's line with Send a test; Change beside, the rest behind it. While this device hasn't them on, the card is whole: this
+  device's Turn on notifications first (or how, on an iPhone), then the address's line. An address with nothing sent yet is not
+  trouble. Nothing set up, it shows how to set it up.
   **Members** turn them on under You (offered once after joining too: "Turn on notifications on this device?", with Not now), and get
   their own (learned:D-NT-2), each with a switch on each device: "You’ve used 80% of today’s limit." (from 80%), "You’ve reached today’s
   limit. Plays start again in about 6 hours." (how long, never a clock time), "Trakt needs you to sign in again.", and "Looks like you’re

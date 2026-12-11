@@ -2372,23 +2372,24 @@ const opened = async (page, side, n) => {await serverRows(page, side).nth(n).get
   await notify.getByLabel('Code').fill(code === '000000' ? '111111' : '000000'); await notify.getByRole('button', {name: 'Turn on', exact: true}).click(); await toast(owner).filter({hasText: 'That code isn’t right. Check it, or send a new one.'}).waitFor();
   await notify.getByLabel('Code').fill(code); await notify.getByRole('button', {name: 'Turn on', exact: true}).click(); await toast(owner).filter({hasText: 'Notifications go to ntfy.sh too'}).waitFor();
   await notify.getByText(/^Also sent to ntfy\.sh · Nothing sent yet$/).waitFor(); assert.equal(await steps.count(), 0, 'the steps fold away');
+  // (Nothing sent yet is not trouble: its dot is fine, and the card is not folded down to it.)
+  assert.equal(await notify.locator('.notify-on .status-line .dot').getAttribute('class'), 'dot ok'); assert.equal(await notify.locator('.notify-trouble').count(), 0);
   notifications.length = 0; await notify.getByRole('button', {name: 'Send a test'}).click(); await toast(owner).filter({hasText: 'Sent. It should be there now.'}).waitFor();
   assert.deepEqual(notifications, [{url: `/notify/${topic.replace('https://', '')}`, title: 'AIOHub: A Test', body: 'A test from your hub. Its notifications come here.'}]); await notify.getByText(/^Also sent to ntfy\.sh · Sent /).waitFor();
-  // Quiet when fine (learned:D-ST-1): on, and the last line went through, it is one line with Change, after a reload (the card stays open
-  // while it is being used).
-  const notifyActions = () => notify.locator('.row-actions button').allTextContents();
-  await owner.reload(); await notify.getByText(/^On · ntfy\.sh · Sent /).waitFor(); assert.deepEqual(await notifyActions(), ['Change']); assert.equal(await notify.getByRole('button', {name: 'Change'}).getAttribute('aria-expanded'), 'false');
+  // Not folded while this device hasn't them on (learned:D-ST-1, owner 11 Dec): after a reload, this device's part first, then the
+  // address's line with its own Send a test, Change and Turn off. (Folded and quiet once this device has them on: below, with pushStub.)
+  const notifyActions = () => notify.locator('.notify-on .row-actions button').allTextContents();
+  await owner.reload(); await notify.getByText(/^Also sent to ntfy\.sh · Sent /).waitFor(); assert.deepEqual(await notifyActions(), ['Send a test', 'Change', 'Turn off']);
+  assert.equal(await notify.locator('.notify-quiet, .notify-trouble').count(), 0); assert.equal(await notify.locator('.push-device').count(), 1, 'this device’s part is there');
   if (shots) await notify.screenshot({path: `${shots}/real-16g-notify-on.png`});
-  // Its last line didn't go through: still folded, that line with a red dot and Send a test, and Change; Change shows the rest
-  // (owner, 9 Dec: learned:D-ST-1), the address's own Change and Turn off with it.
+  // Its last line didn't go through: that line with a red dot and Send a test.
   const unsent = async route => {const got = await route.fetch(), body = await got.json(); body.hub.failover.notify.result = 'none'; await route.fulfill({response: got, json: body});};
   await owner.route('**/api/state', unsent); await owner.reload(); await notify.getByText(/^Also sent to ntfy\.sh · No answer · /).waitFor();
-  assert.deepEqual(await notifyActions(), ['Send a test', 'Change']); assert.equal(await notify.locator('.status-line .dot').getAttribute('class'), 'dot bad');
+  assert.deepEqual(await notifyActions(), ['Send a test', 'Change', 'Turn off']); assert.equal(await notify.locator('.notify-on .status-line .dot').getAttribute('class'), 'dot bad');
   if (shots) await notify.screenshot({path: `${shots}/real-16g-notify-failed.png`});
-  await notify.getByRole('button', {name: 'Change'}).click(); await notify.getByText(/^Also sent to ntfy\.sh · No answer · /).waitFor(); assert.deepEqual(await notifyActions(), ['Send a test', 'Change', 'Turn off']);
-  await owner.unroute('**/api/state', unsent); await owner.reload(); await notify.getByText(/^On · ntfy\.sh · Sent /).waitFor(); assert.deepEqual(await notifyActions(), ['Change']);
-  // Another address: the same way, from Change (the card's, then the address's). Refused unless https; the one kept stays until the new one is proved.
-  await notify.getByRole('button', {name: 'Change'}).click(); await notify.getByText(/^Also sent to ntfy\.sh · /).waitFor(); await notify.getByRole('button', {name: 'Change'}).click(); await notify.locator('.other-address summary').click();
+  await owner.unroute('**/api/state', unsent); await owner.reload(); await notify.getByText(/^Also sent to ntfy\.sh · Sent /).waitFor();
+  // Another address: the same way, from the address's Change. Refused unless https; the one kept stays until the new one is proved.
+  await notify.getByRole('button', {name: 'Change'}).click(); await notify.locator('.other-address summary').click();
   await notify.getByLabel('Address for notifications').fill('http://hooks.slack.example/in'); await notify.getByRole('button', {name: 'Send a code'}).click(); await toast(owner).filter({hasText: 'The address must start with https://.'}).waitFor();
   notifications.length = 0; await notify.getByLabel('Address for notifications').fill('https://hooks.slack.example/in/browser'); await notify.getByRole('button', {name: 'Send a code'}).click(); await toast(owner).filter({hasText: 'A code went to hooks.slack.example.'}).waitFor();
   assert.equal(notifications[0].url, '/notify/hooks.slack.example/in/browser'); assert.equal((await shownHub()).failover.notify.host, 'ntfy.sh', 'the one kept stays meanwhile');
@@ -2412,6 +2413,14 @@ const opened = async (page, side, n) => {await serverRows(page, side).nth(n).get
     await setPush('ios'); await device.getByText('To get notifications on this iPhone: tap Share, then Add to Home Screen, then open the hub from there.', {exact: true}).waitFor(); assert.equal(await button.count(), 0);
     if (shots) await card.screenshot({path: `${shots}/real-16h-push-iphone.png`});
     await setPush('ios-home'); await button.waitFor();
+    // The owner's case (11 Dec): an iPhone, the hub opened from its Home Screen, an address set with nothing sent to it yet, this device not
+    // on. Nothing folded behind Change: this device's Turn on first, then the address's line, its dot fine (nothing sent yet is no trouble).
+    const withNotify = (result, at = 0) => async route => {const got = await route.fetch(), body = await got.json(); body.hub.failover = {...body.hub.failover, notify: {address: 'https://ntfy.sh/aiohub-browser', host: 'ntfy.sh', at, result}}; await route.fulfill({response: got, json: body});};
+    let routed = withNotify(null); await owner.route('**/api/state', routed); await owner.reload(); await button.waitFor(); await card.getByText(/^Also sent to ntfy\.sh · Nothing sent yet$/).waitFor();
+    assert.equal(await card.locator('.notify-quiet, .notify-trouble').count(), 0); assert.equal(await card.locator('.notify-on .status-line .dot').getAttribute('class'), 'dot ok');
+    assert.ok(await card.evaluate(at => !!(at.querySelector('.push-device').compareDocumentPosition(at.querySelector('.notify-on')) & Node.DOCUMENT_POSITION_FOLLOWING)), 'this device first');
+    for (const [theme, width, height] of SIZES) await looked(owner, 'notify-device-off', theme, width, height, card);
+    await owner.unroute('**/api/state', routed);
     await setPush('ios-home', {'test-push-permission': 'denied'}); await device.getByText(/^Notifications are off for the hub on this iPhone\. To turn them back on, open Settings, then Notifications, then .+\.$/).waitFor();
     await setPush('yes', {'test-push-answer': 'denied'}); await button.click(); await device.getByText(/^Notifications are blocked for this site\./).waitFor(); assert.equal(held(), 0);
     await setPush('yes'); text = await card.textContent(); assert.ok(text.includes('Get them here, as the device’s own notifications.') && !/—|cloudflare|smart/i.test(text), text);
@@ -2429,6 +2438,16 @@ const opened = async (page, side, n) => {await serverRows(page, side).nth(n).get
     assert.deepEqual(notifications.map(one => one.url), ['/notify/fcm.googleapis.com/fcm/send/browser-owner']);
     // Quiet when fine: on at a device and its last one went through, one line with Change, which opens the card.
     await owner.reload(); await card.getByText(/^On · 1 device · Sent /).waitFor(); assert.deepEqual(await card.locator('.row-actions button').allTextContents(), ['Change']);
+    // With the address too and nothing sent to it yet: still the one line (nothing failed). Its last one refused: folded to that line, a red
+    // dot, Send a test and Change, this device's part behind Change.
+    routed = withNotify(null); await owner.route('**/api/state', routed); await owner.reload(); await card.getByText(/^On · 1 device and ntfy\.sh · Sent /).waitFor();
+    assert.deepEqual(await card.locator('.row-actions button').allTextContents(), ['Change']); assert.equal(await card.locator('.status-line .dot').getAttribute('class'), 'dot ok'); assert.equal(await device.count(), 0);
+    for (const [theme, width, height] of SIZES) await looked(owner, 'notify-quiet', theme, width, height, card);
+    await owner.unroute('**/api/state', routed); routed = withNotify('none', Math.floor(Date.now() / 1000) - 60); await owner.route('**/api/state', routed); await owner.reload();
+    await card.getByText(/^Also sent to ntfy\.sh · No answer · /).waitFor(); assert.deepEqual(await card.locator('.row-actions button').allTextContents(), ['Send a test', 'Change']);
+    assert.equal(await card.locator('.notify-trouble .status-line .dot').getAttribute('class'), 'dot bad'); assert.equal(await device.count(), 0, 'the rest behind Change');
+    for (const [theme, width, height] of SIZES) await looked(owner, 'notify-trouble', theme, width, height, card);
+    await owner.unroute('**/api/state', routed);
     // A device whose last one didn't go through: still folded, saying so and what to do, with Change; Change shows the rest.
     const failed = async route => {const got = await route.fetch(), body = await got.json(); body.hub.push.failing = 1; await route.fulfill({response: got, json: body});};
     await owner.route('**/api/state', failed); await owner.reload(); await card.getByText('The last notification didn’t reach one of your devices. On that device, open the hub and turn notifications off and on again.', {exact: true}).waitFor();
