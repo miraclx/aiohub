@@ -9235,14 +9235,17 @@ test('watching together, an entry names exactly who was there for that stretch: 
     assert.equal((await ada.ask('PUT', '/api/push', adaPhone.json)).status, 200); assert.equal((await ben.ask('PUT', '/api/push', benPhone.json)).status, 200);
     // Leave: Ada's phone plays, Ben in it; he leaves 40 minutes in, and her film goes on to 70%.
     const id = await started(); assert.equal((await ben.ask('POST', `/api/together/${id}/join`, {})).status, 200); trakt.calls = []; fake.ticks = [];
-    await fortyIn(TG.left, 5000); await untilSo(() => sittingsOf('ben', TG.left).find(row => row.position === 2400), 'counted for Ben');
+    // (When the first report and the first going on were sent, by the test's clock: each entry's start is checked against those, not
+    // against a reading taken later, however slow the run: learned:L-TS-01.)
+    const sent = Math.floor(Date.now() / 1000); await fortyIn(TG.left, 5000); await untilSo(() => sittingsOf('ben', TG.left).find(row => row.position === 2400), 'counted for Ben');
     let from = notified.calls.length; assert.equal((await ben.ask('POST', `/api/together/${id}/leave`, {})).status, 200);
     assert.deepEqual(told(from, adaPhone, '/tg-ada-split'), [`${nameIs('ben')} left.`]); assert.deepEqual(told(from, benPhone, '/tg-ben-split'), []);
     assert.deepEqual(sql(`SELECT why FROM together WHERE id = '${id}'`)[0], {why: 'alone'}, 'only Ada left in it: over by itself');
-    await goesOn(TG.left, 5000, 4200); await untilSo(() => sittingsOf('ada', TG.left).find(row => row.position === 4200), 'hers went on');
+    const wentOn = Math.floor(Date.now() / 1000); await goesOn(TG.left, 5000, 4200); await untilSo(() => sittingsOf('ada', TG.left).find(row => row.position === 4200), 'hers went on');
     const [was, then] = sittingsOf('ada', TG.left);
     assert.deepEqual(sittingsOf('ada', TG.left).map(row => [row.position, row.parts]), [[2400, '0-2400'], [4200, '2400-4200']], 'two entries, the second from where the first ended');
-    assert.ok(Math.abs(was.started - ago(5000)) < 30 && Math.abs(then.started - ago(2000)) < 30, `${was.started} ${then.started}`);
+    const between = (at, from, by) => at >= from - by - 1 && at <= ago(by);
+    assert.ok(between(was.started, sent, 5000) && between(then.started, wentOn, 2000), `${was.started} ${then.started}`);
     assert.deepEqual(sittingsOf('ben', TG.left).map(row => [row.started, row.position, row.parts]), [[was.started, 2400, '0-2400']], 'his ends when he left');
     assert.deepEqual(linksOf(TG.left).map(row => [row.person, row.started]), [['ada', was.started], ['ben', was.started]], 'only the first tied to the session');
     assert.deepEqual(await linesOf(ada, TG.left), [{with: both, counted: undefined, position: 2400, parts: '0-2400', playing: 0}, {with: undefined, counted: undefined, position: 4200, parts: '2400-4200', playing: 0}]);
