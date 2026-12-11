@@ -4,6 +4,17 @@ Newest first. Dates are the commit dates on `main`.
 
 ## 2026-12-11
 
+- Watch together, one moment for the hand-over (11 Dec): when the playing screen stopped, another member's other title was let
+  through at once, but the hub kept the old screen as the one that counts for five more minutes. A seek far (sent as a stop and a new
+  start) or the next episode then made two titles play in one watch session, the second marked watched for nobody. Now the screen
+  that stopped keeps the watch session for two minutes, during which others stay held and it alone can go on; after that, or after 15
+  minutes with no word from its app, the next play anyone presses has it at once (taken when its versions are asked for), and
+  everyone else, the old screen too, is held for other titles. Two pressing play at the same moment: one has it, the other is held.
+  The gate and the claim now share one rule, so they can't disagree. A pause still holds, as a paused app keeps reporting.
+  learned:D-WT-1.
+- Watch together wording (owner, 11 Dec): the gate's version, its clip and the notification now say "Another screen is playing for
+  your watch session. Leave it to play something else." The clip is 3 seconds, not 8.
+
 - Watch together, answering an invite from the notification (owner, 11 Dec): on Android and computers, "Ada wants to watch together.
   Join?" now has Join and Not now buttons. Join joins from there and says "You joined Ada’s watch session"; Not now declines and
   closes quietly. Each answers that invite alone, never another one waiting beside it or a later one. When it can't be done (signed out
