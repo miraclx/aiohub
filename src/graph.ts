@@ -69,7 +69,7 @@ export const NODES: Record<NodeId, Node> = {
     edges: [{on: 'finished', remakes: 'all', most: 3, mark: true}, {on: 'rows', remakes: 'all', unless: 'what their picks depend on is as it was', mark: true},
       {on: 'watchlist', remakes: 'clock'}, {on: 'moments', remakes: 'clock'}, {on: 'played', remakes: 'clock'}, {on: 'left', remakes: 'stops'}, {on: 'back', remakes: 'clock'}],
     clock: {hour: 5, env: 'FORYOU_HOUR'}, outputs: ['setups', 'kept'], calls: 22,
-    waits: 'Waits for {hour} each day. A finished watch works someone’s daily rows out again (3 a day); a change to someone’s rows, kinds of pick or limit picks all of theirs. A watchlist change or something new going on waits for the day’s picks.'},
+    waits: 'Waits for {hour} each day. A finished watch works someone’s daily rows out again right away (3 a day). Through the day, Home is laid out again when something becoming more or less timely changes the order, at most once an hour; a change to someone’s rows, kinds of pick or limit picks all of theirs. A watchlist change or something new going on waits for the day’s picks.'},
   // The ratings a content limit waits for (worker/limit.ts): twenty a run while a title waits.
   ratings: {scope: 'person', inputs: ['titles a Kids or Teens row is waiting on'], edges: [{on: 'left', remakes: 'stops'}, {on: 'back', remakes: 'all'}], outputs: ['kept'], calls: 20,
     waits: 'Waits for a title a Kids or Teens row can’t show yet. Looked up when nothing else is due, and every half hour on a busy day.'},
