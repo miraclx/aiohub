@@ -4,8 +4,10 @@
    server's watched marks and resume point, their Trakt with its sync on. A session is people and time, never a title or a screen: titles
    change and it stays together; a screen can't be told apart (one Nuvio device id is shared by seven people, learned:D-WT-1).
    It ends when the starter ends it, after IDLE with no play in it moving, or LONGEST after it began, whichever is first (worked out
-   when it is next read, so nothing runs on a timer). Leave ends it for one person. One session per person at a time. Someone leaving is
-   told to the starter alone; the starter ending it, to everyone else still in it; an end by itself (IDLE, LONGEST) to nobody.
+   when it is next read, so nothing runs on a timer), or as soon as only the starter is left in it. Leave ends it for one person. One
+   session per person at a time. Someone leaving is told to the starter alone; the starter ending it, to everyone else still in it; an
+   end by itself (IDLE, LONGEST, alone) to nobody. Each change of who is there (a leave, an end) cuts what it counted, so an Activity
+   entry names exactly who was there for that stretch (cut).
    It is each person's to turn on (setOpen, owner 10 Dec): off, they are not listed for others to pick, can't be asked, start one or join
    one, and their name reaches no other member's page; turned off in a session, they stay in it.
    This file keeps the sessions; front.ts does the counting, as it notes plays. */
@@ -22,12 +24,19 @@ export class Said extends Error {constructor(public status: number, message: str
 /* When a session ends, or ended: its end, else IDLE after anything last moved in it (its start, before anything did), at most LONGEST. */
 export const endOf = (session: Session) => session.ended || Math.min(Math.max(session.started, session.moved) + IDLE, session.started + LONGEST);
 const running = (session: Session, time: number) => !session.ended && time < endOf(session);
-/* A session found over is written as over, once, with why. */
+/* Who is there changed (learned:D-WT-1, amended 11 Dec: an entry names exactly who was there for that stretch): someone in it left, or it
+   ended (End, IDLE, LONGEST, or left with only the starter). Every sitting counted in it so far is cut at that moment, the leaver's and
+   everyone else's, and a cut one is never carried on (front.ts, note): a play that goes on becomes a new entry, with whoever is in it
+   from then (front.ts, shared), or nobody once it is over. Joining does not cut: a late joiner counts from its start, so their name is
+   simply on the entry. Once for each sitting: one cut already keeps its moment. */
+const cut = (env: Env, id: string, at: number) => env.DB.prepare('UPDATE sittings SET cut = ?2 WHERE cut = 0 AND (hub, person, item, started) IN (SELECT hub, person, item, started FROM together_plays WHERE together = ?1)').bind(id, at).run();
+/* A session found over is written as over, once, with why, and what it counted cut where it ended. */
 async function settle(env: Env, session: Session, time: number) {
   if (running(session, time) || session.ended) return;
   const at = endOf(session), why = at === session.started + LONGEST ? 'longest' : 'idle';
-  await env.DB.prepare('UPDATE together SET ended = ?, why = ? WHERE id = ? AND ended = 0').bind(at, why, session.id).run();
+  const got = await env.DB.prepare('UPDATE together SET ended = ?, why = ? WHERE id = ? AND ended = 0').bind(at, why, session.id).run();
   Object.assign(session, {ended: at, why});
+  if (got.meta.changes) await cut(env, session.id, at);
 }
 /* Per running copy: hub/person with no session, so a play's report costs no read while nobody is watching together (NONE ms). Forgotten
    here when this copy starts or joins one; another copy finds it within NONE. */
@@ -139,14 +148,22 @@ export async function answer(env: Env, hub: string, person: string, id: string, 
   await tell(env, hub, session.starter, `${await nameOf(env, hub, person)} joined.`, 'together');
   return {session, joined: true};
 }
-/* Leave: counting stops for them only, and the starter is told ("Ben left."), once, of someone who had joined. The starter leaving ends it
-   for everyone (End). */
+/* Leave: counting stops for them only, and the starter is told ("Ben left."), once, of someone who had joined. What it counted so far is
+   cut then (cut, above): theirs ends there, and the play going on is a new entry for those still in it. Left with only the starter, it
+   is over by itself at that moment (why 'alone', owner 11 Dec), telling nobody more: the starter was just told who left, and their play
+   goes on as their own. The starter leaving ends it for everyone (End). */
 export async function leave(env: Env, hub: string, person: string, id: string) {
   const session = await env.DB.prepare('SELECT * FROM together WHERE id = ? AND hub = ?').bind(id, hub).first<Session>();
   if (!session) throw new Said(404, 'That has ended.');
   if (session.starter === person) return end(env, hub, person, id);
-  const gone = await env.DB.prepare('UPDATE together_people SET left_at = ? WHERE together = ? AND person = ? AND left_at = 0 RETURNING joined').bind(now(), id, person).first<{joined: number}>();
-  if (gone?.joined && running(session, now())) await tell(env, hub, session.starter, `${await nameOf(env, hub, person)} left.`, 'together');
+  const time = now();
+  await settle(env, session, time);
+  const gone = await env.DB.prepare('UPDATE together_people SET left_at = ? WHERE together = ? AND person = ? AND left_at = 0 RETURNING joined').bind(time, id, person).first<{joined: number}>();
+  if (!gone?.joined || session.ended) return;
+  await cut(env, id, time);
+  const still = inIt(await membersOf(env, id));
+  if (still.length === 1 && still[0] === session.starter) await env.DB.prepare("UPDATE together SET ended = ?, why = 'alone' WHERE id = ? AND ended = 0").bind(time, id).run();
+  await tell(env, hub, session.starter, `${await nameOf(env, hub, person)} left.`, 'together');
 }
 /* Leave from a notification (public/sw.js: its Leave, with no id in it): the session they are in now, if it began before that notification
    was shown (`before`, unix seconds), so an old one never leaves a later session. False when there is none such. */
@@ -161,9 +178,10 @@ export async function end(env: Env, hub: string, person: string, id: string) {
   // (One that ran out by itself before this is written so first, and nobody is told: an end by itself says nothing.)
   const session = await env.DB.prepare('SELECT * FROM together WHERE id = ? AND hub = ?').bind(id, hub).first<Session>();
   if (session) await settle(env, session, now());
-  const got = await env.DB.prepare("UPDATE together SET ended = ?, why = 'end' WHERE id = ? AND hub = ? AND starter = ? AND ended = 0").bind(now(), id, hub, person).run();
+  const time = now(), got = await env.DB.prepare("UPDATE together SET ended = ?, why = 'end' WHERE id = ? AND hub = ? AND starter = ? AND ended = 0").bind(time, id, hub, person).run();
   if (!got.meta.changes && !await env.DB.prepare('SELECT 1 FROM together WHERE id = ? AND hub = ? AND starter = ?').bind(id, hub, person).first()) throw new Said(403, 'Only whoever started it can end it.');
   if (!got.meta.changes) return;
+  await cut(env, id, time);
   const others = inIt(await membersOf(env, id)).filter(one => one !== person);
   if (!others.length) return;
   const said = `${await nameOf(env, hub, person)} ended the watch session.`;

@@ -739,7 +739,20 @@ export async function flush(env: Env, only?: {hub: string; person: string}, most
    "marked", from the library) is not a sitting of this kind. */
 export function brief(sitting: {parts?: string | null; started: number; updated: number}, duration: number) {
   const played = playedOf(sitting);
-  return played !== null && played < (duration > 0 ? Math.min(120, duration / 2) : 120);
+  return played !== null && played < least(duration);
+}
+const least = (duration: number) => duration > 0 ? Math.min(120, duration / 2) : 120;
+/* The same, of a sitting with those it carries on from (`follows`): one cut when who was watching together changed (front.ts, note;
+   learned:D-WT-1) is still one play here, so a few minutes after someone left are no brief play when the film went on for an hour.
+   One read, only for a sitting brief by itself that follows one. */
+export async function briefRun(env: Env, hub: string, person: string, item: string, sitting: {parts?: string | null; started: number; updated: number; follows?: number}, duration: number) {
+  if (!brief(sitting, duration)) return false;
+  if (!sitting.follows) return true;
+  const before = (await env.DB.prepare('SELECT parts, started, updated, follows FROM sittings WHERE hub = ? AND person = ? AND item = ? AND undone = 0 AND started < ? ORDER BY started DESC LIMIT 20').bind(hub, person, item, sitting.started)
+    .all<{parts: string | null; started: number; updated: number; follows: number}>()).results;
+  let played = playedOf(sitting) ?? 0, next = sitting.follows;
+  for (const one of before) if (next && one.started === next) {played += playedOf(one) ?? 0; next = one.follows;}
+  return played < least(duration);
 }
 /* How long a sitting played, in seconds: its parts played, or for an app that says only start and stop the time between the two.
    null for one with nothing noted but a tick (brief, above; front.ts, note, for the see-now list). */
@@ -795,11 +808,11 @@ export async function sweep(env: Env) {
     const target = row.ids ? JSON.parse(row.ids) as Target : null;
     // Dated by when it was last seen, which a finished watch is added to history at if it has to wait (see `late`).
     // The latest sitting with it: one with too little played is let go without a word to Trakt (see brief).
-    const sat = await env.DB.prepare('SELECT parts, started, updated, position, reached FROM sittings WHERE hub = ? AND person = ? AND item = ? AND undone = 0 ORDER BY updated DESC LIMIT 1').bind(row.hub, row.person, row.item).first<{parts: string | null; started: number; updated: number; position: number; reached: number}>();
+    const sat = await env.DB.prepare('SELECT parts, started, updated, position, reached, follows FROM sittings WHERE hub = ? AND person = ? AND item = ? AND undone = 0 ORDER BY updated DESC LIMIT 1').bind(row.hub, row.person, row.item).first<{parts: string | null; started: number; updated: number; position: number; reached: number; follows: number}>();
     // A longer-than-listed title left before its end: under 80%, so Trakt keeps a spot and counts no watch (see above).
     const far = row.duration ? progressOf(row.position, row.duration) : 0, progress = row.over && !endedOver(sat) ? Math.min(PAUSED_MOST, far) : far;
     // One with too little played ends as any such sitting does (briefEnd): no stop, a pause that takes "watching now" away.
-    const short = !!sat && brief(sat, row.duration);
+    const short = !!sat && await briefRun(env, row.hub, row.person, row.item, sat, row.duration);
     if (target && short && row.duration) await deliver(env, row.hub, row.person, row.item, {kind: 'pause', path: '/scrobble/pause', body: {...target, progress: await briefEnd(env, row.hub, row.person, row.item, sat!.started, row.position, row.duration)}}, row.updated);
     else if (target && progress >= 1) await deliver(env, row.hub, row.person, row.item, {kind: 'stop', path: '/scrobble/stop', body: {...target, progress}}, row.updated);
     if (short && row.scrobbled_was) await env.DB.prepare("UPDATE plays SET scrobbled = 'watched', scrobbled_at = ? WHERE hub = ? AND person = ? AND item = ?").bind(row.scrobbled_was, row.hub, row.person, row.item).run();
