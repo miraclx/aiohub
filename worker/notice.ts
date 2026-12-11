@@ -1,4 +1,4 @@
-/* Home change notice: an address a hub's manager may set (Hub, General), which the hub calls after a Home change has reached the
+/* Home change notice: an address a hub's manager may set (Hub, Status, Refresh address), which the hub calls after a Home change has reached the
    apps. One empty POST: no body, nothing about the hub or anyone in it, never following a redirect, five seconds at most.
 
    - The address carries a token in its path, so it is kept in the vault (kind NOTICE, the hub's own) and never logged. Only the
@@ -21,7 +21,7 @@ import {TESTING, getSecret, now} from './util';
 export const NOTICE = 'key:notice';
 // A failed call's second try waits at least this long, so it is the next turn's and not the same run's.
 const AGAIN = 60;
-/* A page the manager may set beside the address (Hub, General): one people can open to set the same thing up for themselves.
+/* A page the manager may set beside the address (Hub, Status): one people can open to set the same thing up for themselves.
    Kept the same way (the vault, the hub's own), under the same rules for what address is taken. Unlike the address it is a link
    meant for the hub's people: every signed-in session of the hub is sent it (api.ts, state), nobody else. Nothing here calls it. */
 export const NOTICE_PAGE = 'key:notice-page';

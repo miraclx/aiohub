@@ -85,9 +85,9 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](conf
   Each says why it is there ("On your watchlist · you've seen Dune and Dune: Part Two · out 15 Dec").
 - **Five places.** A new Home has two daily rows right after Watchlist, then one each after Trending Shows, Genres and Top Rated
   Shows. Add row adds another at the top ("A daily row"); each has a switch like any row, and one added that way can be removed.
-  On the site each has a pill before its switch, with the number Kinds of pick uses: "Picked · Row 2" on a row named by its pick ("Remembering Michael Caine"), so it is told
+  On the site each has a pill before its switch, with the number Kinds of pick uses: "Daily · Row 2" on a row named by its pick ("Remembering Michael Caine"), so it is told
   from the rest; "Row 2" on one titled "Today's pick" (on a hub's or group's Home, or a person's with nothing today, which reads
-  "Nothing good enough today").
+  "Nothing good enough today", or "Ready soon" while its first pick is on its way).
 - **Remembering someone** and **Someone in the news** are kinds about an actor, from public data only. Someone in the news is off
   until switched on under Kinds of pick.
 - **Kinds of pick.** One list under the rows: each kind in order, what it gives today and why, and which row holds it (a kind in
@@ -220,7 +220,7 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](conf
   carries on there; then, or once it has not been heard from for 5 minutes (the app gone), whoever presses play next has it at once,
   and everyone else, the screen that had it too, is held for other titles. Nothing is held once the watch session ends (by itself after
   45 minutes with nothing moving too). Pressing play on it also tells them on their devices, at most every ten minutes: "Watch
-  together", "Ben is playing for your watch session. Leave it to play something else." (whoever's play holds it), which opens their
+  Together", "Ben is playing for your watch session. Leave it to play something else." (whoever's play holds it), which opens their
   page; on Android and computers it has a Leave button that leaves from there (an iPhone
   shows no buttons; a tap opens the page). Opening a title's page tells nothing. Someone playing
   something on their own screen (the same title, or another their app played anyway) has only their own in their history while it
@@ -256,6 +256,10 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](conf
   dropped on MDBList, reach the other side. Only where the copy sets `LIST_MOVES` to `send`; otherwise nothing crosses.
 - **Not followed, on purpose:** removals made on Trakt's own site (an un-watch, an un-drop). Finding them would mean reading whole
   histories again and again, and one short read would look like a mass un-watching.
+- **A late finish keeps its time.** A finished watch that couldn't reach Trakt for over two minutes (Trakt down, or asking the hub to
+  wait) is added to their Trakt history dated when it ended. If an earlier try may have got through anyway, the hub first reads their
+  Trakt history for that title once, and adds it only if it isn't there, so it is never on Trakt twice (learned:L-TR-03;
+  [Privacy](../PRIVACY.md), Trakt).
 - **Trakt's wait.** When Trakt asks the hub to wait, nothing goes to Trakt from the whole site until it ends, as a call during the
   wait makes it longer. What anyone does meanwhile waits and goes in order. Their page and Background work say until when.
 - **Kind to Trakt.** A person's changes go a second apart, alike ones together in one call, so a burst of ticks or hearts in an
@@ -470,7 +474,8 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](conf
   limit. Plays start again in about 6 hours." (how long, never a clock time), "Trakt needs you to sign in again.", and "Looks like you’re
   watching on Strand, but it isn’t sending your progress. Check it’s up to date."; and watching together's two (learned:D-WT-1): Asked to watch together, and Your watch
   sessions (who joined or left the one they started, a title not marked watched for someone, the starter ending it, and a play refused while
-  in one). Each at most once a day; never while paused or after leaving. Their manager sees on their
+  in one), titled "Watch Together". The four above at most once a day each; watching together's as each happens (an invite, a join or
+  leave, an end), and a refused play at most once in ten minutes; never while paused or after leaving. Their manager sees on their
   Settings only on how many devices they have them on ("On 2 devices", or "Off"). For the manager, one line when the hub acted by itself (titled Switched Servers: "Yeb is now in use for Home: Midnight
   stopped answering for 3 people.") or needs the manager (titled Needs a Look), the same one at most once in six hours:
   servers named and people counted. And one line for each new line under Needs a look, naming the person ("Ada: Reached today's
@@ -547,8 +552,8 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](conf
 - **Debrid accounts.** The hub holds several, and each group or person uses the one picked for them. Nobody else sees the keys.
 - **Advanced**, under Hub, General, lists every person's own setup with its way in, joined or not, as whoever runs the hub keeps
   them working. Each person sees only their own.
-- **A call when Home changes.** On the Servers card, an address the hub sends one empty request after a Home change reached the
-  apps, at most every five minutes, for apps that look for new rows only when told. Off unless set.
+- **A call when Home changes.** Under Hub, Status, the Refresh address (above): an address the hub sends one empty request each
+  time a Home change reached the apps, at once, for apps that look for new rows only when told. Off unless set.
 - **A safe account.** Passkeys and one-time recovery codes for the manager. The account page says how many codes are left, and
   asks before New codes replaces them. Signing in with a code also removes the account's passkeys and ends every other sign-in.
 - **The preview.** `/?sample` is the whole site on made-up data, kept only in that browser.

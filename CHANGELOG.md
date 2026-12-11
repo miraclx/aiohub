@@ -8,6 +8,19 @@ Newest first. Dates are the commit dates on `main`.
   It folds to one line only once this device has them on (or the browser can't show them at all), and nothing is failing. Until
   then it shows this device's Turn on notifications first (on an iPhone in Safari, how to add the hub to the Home Screen), then the
   address they also go to. An address with nothing sent to it yet is no longer shown as trouble: nothing went wrong. learned:D-ST-1.
+- Home, daily rows: the pill before a daily row now says "Daily · Row 2" (was "Picked · Row 2"), and a new one waiting for its
+  first pick reads "Ready soon" (was "Picked soon"), in the house words (learned:D-UI-1).
+- Docs brought in line with what the hub does (a docs audit, 11 Dec). Privacy: the Refresh address is under Hub, Status and is called
+  at once after each Home change (not at most every five minutes); the manager's notifications list now names "Their apps can’t
+  sign in", an app that stopped sending progress, and the hub's own lines (a backup, the database, the hub's Trakt app, old setups,
+  the budget and a busy day), and no longer "their history isn't going through" (Background work says that; it is never told); the
+  notification address is on the Notifications card; the watch-session hold names nobody, a play's screen keeps the watch session
+  for a minute after it stops, and your own play on your own screen is the only one in your history while it plays; "daily rows"
+  in place of "picked rows" and "the Right now row"; and the one read of someone's Trakt history the hub makes to check a late
+  finished watch, so it is never added twice. Features, Flows, Failover, Limits, Rows and How it works follow (the same late
+  finish; the member's message about history not back yet; a watch-session notification titled "Watch Together"; how often each
+  member notification comes; a finish re-picks at once and the order rolls at most hourly).
+
 - Right after someone finishes something, their daily rows are worked out again at once, and the new rows are sent to their
   apps' Home within seconds (owner, 11 Dec: "right after you finish something you're back on Home deciding what next"). Before,
   that waited for the background work's next run and the run after it, 5 to 10 minutes. When it can't be done at once (late at
