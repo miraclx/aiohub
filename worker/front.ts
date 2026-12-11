@@ -1267,8 +1267,9 @@ const PLAYS = /\/playbackinfo|\/mediasources|\/download|^\/(videos|audio)\//;
    hours": src/data.ts, inAbout), the same wherever the app is; its clip says "Today's limit is reached. Try again later." (the manager
    may add to it before then). `clip`: which, with its bit rates (video, audio, whole). */
 interface Clip {path: string; video: number; audio: number; whole: number; seconds: number}
-// (`with`: watching together's, whom they are watching with, for the note a refused play sends: together.ts, refusedPlay.)
-interface Says {lines: [string, string]; video: string; audio: string; clip: Clip; with?: string}
+// (`together`: watching together's, with the name of whoever's play holds the session ('' when not known, or their own other screen), for
+// the note a refused play sends: together.ts, refusedPlay.)
+interface Says {lines: [string, string]; video: string; audio: string; clip: Clip; together?: {lead: string}}
 export const GATE_CLIP = '/api/gate.mp4', LIMIT_CLIP = '/api/limit.mp4', TOGETHER_CLIP = '/api/together.mp4';
 const CLIPS: Record<string, Clip> = {[GATE_CLIP]: {path: GATE_CLIP, video: 36943, audio: 2279, whole: 45954, seconds: 8}, [LIMIT_CLIP]: {path: LIMIT_CLIP, video: 36319, audio: 2279, whole: 45330, seconds: 8},
   // Watching together's (apart): what the gate says (together.ts, GATE_LINES), "Another screen is playing / for your watch session. / Leave
@@ -1358,9 +1359,9 @@ async function apart(env: Env, hub: string, seat: Seat, lower: string, byId = ''
   if (leads(session, seat.person, seat.on) || sameId(asked, session.lead_item)) return null;
   const mine = unpacked(asked), theirs = unpacked(session.lead_item ?? '');
   if (mine && theirs && mine.id === theirs.id) return null;
-  const names = (await env.DB.prepare('SELECT name FROM people WHERE hub = ?1 AND id IN (SELECT value FROM json_each(?2)) ORDER BY name').bind(hub, JSON.stringify(others)).all<{name: string}>()).results.map(row => row.name);
-  const list = names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : names[0] ?? 'others';
-  return {lines: GATE_LINES, video: GATE_LINES[0].slice(0, -1), audio: GATE_LINES[1].slice(0, -1), clip: CLIPS[TOGETHER_CLIP], with: list};
+  // (Whose play holds it, named only for a play refused, which is told: never their own other screen.)
+  const lead = plays && session.lead_person && session.lead_person !== seat.person ? (await env.DB.prepare('SELECT name FROM people WHERE hub = ? AND id = ?').bind(hub, session.lead_person).first<{name: string}>())?.name ?? '' : '';
+  return {lines: GATE_LINES, video: GATE_LINES[0].slice(0, -1), audio: GATE_LINES[1].slice(0, -1), clip: CLIPS[TOGETHER_CLIP], together: {lead}};
 }
 /* A paused (or spent) person's answer from their server: a title's own details (`details`), if it is something that plays, offers the
    gate's version alone; versions anywhere else (a list) are taken out. A show, a season or a folder is left with none. */
@@ -1913,7 +1914,7 @@ export async function front(request: Request, site: Env, ctx: ExecutionContext, 
   // live meets the gate too. `gateSays`: either gate, which the rest of this request answers alike.
   const byId = oneById(url, lower), elsewhere = seat && !says ? await apart(env, hub, seat, lower, byId) : null, gateSays = says ?? elsewhere;
   // A play it refused (its versions or its file; never a title's page): they are told how to play something else (together.ts, refusedPlay).
-  if (seat && elsewhere?.with && (GATE_ANSWER.test(lower) || FETCH.test(lower))) ctx.waitUntil(logged('together', refusedPlay(env, hub, seat.person, elsewhere.with)));
+  if (seat && elsewhere?.together && (GATE_ANSWER.test(lower) || FETCH.test(lower))) ctx.waitUntil(logged('together', refusedPlay(env, hub, seat.person, elsewhere.together.lead)));
   // Who asked, for the copy owner's own request log at Cloudflare, which blanks sign-ins and ids itself: the person's id within
   // the hub (people.id) and nothing else, never a sign-in, key, hub code, device or address. One line a request, from what is
   // already known. (PRIVACY.md, Where it lives.)

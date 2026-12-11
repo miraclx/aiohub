@@ -1029,7 +1029,10 @@ limits, NT notifications, ST the manager's Status page, WT watching together, AU
   titles. The claim writes only if the session is as it was read, so of two asking at once one takes it and the other is refused at
   once. What is left: a play that does not ask the hub (a link the app kept) plays on, counted for them alone, until its next ask.
   Owner's wording the same day: the gate says "Another screen is playing for your watch session. Leave it to play something else." in
-  the version, its clip (now 3 seconds) and the notification's line, whose title still names whom they are with.
+  the version and its clip (now 3 seconds). The notification for a play refused is titled "Watch together", as the other watch-session
+  notes are (an iPhone shows a title on one line: "You’re watching together with Family TV" was cut to "...with F…"), and names whose
+  play holds the session: "Family TV is playing for your watch session. Leave it to play something else." (the gate's words when that
+  is not known, or is their own other screen).
 - Code: `worker/together.ts` (free, leads, claim, setOpen, shownTo, start, invitedBy, refusedPlay, leave, leaveNow, end), `worker/front.ts` (shared, apart, copied, notMe),
   `worker/api.ts` (together, sittingsOf), `worker/push.ts` (Note, act), `public/sw.js` (clicked), `src/together.tsx`,
   `src/activity.tsx` (sharedOnce, DeviceLine, WhoMenu, PeoplePick), `migrations/0089_together.sql`,

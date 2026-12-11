@@ -63,7 +63,9 @@ export async function setOpen(env: Env, hub: string, person: string, on: boolean
    these go to the person's own sign-ins only. */
 const tell = (env: Env, hub: string, person: string, body: string, kind: 'invite' | 'together', more: Pick<Note, 'act' | 'who'> = {}) => pushTo(env, hub, person, {title: 'Watch together', body, open: '#/me/you', ttl: 3600, urgency: 'high', ...more}, undefined, kind);
 /* A play the gate refused them (front.ts, apart: a title's versions or its file asked for, never its page opened): they are told on their
-   devices, of their 'together' kind, whom they are watching with (its title) and what the gate says (GATE_LINES). It opens their page,
+   devices, of their 'together' kind, as the other watch-session notes are, titled "Watch together" (owner, 11 Dec: an iPhone shows a
+   title on one line, and "You’re watching together with Family TV" was cut short): whose play holds the session (`lead`, their name:
+   "Family TV is playing for your watch session. Leave it to play something else."), else what the gate says (GATE_LINES). It opens their page,
    whose bar has Leave; a device that shows a notification's buttons (Android, a computer; not an iPhone) has Leave on it too, which
    leaves from there (public/sw.js). At most once in PROMPT_EVERY for each person, by hub and person, across running copies (rows_cache,
    PROMPTED: only when it was last sent; one write a refused ask, and asks are refused only while someone tries another title). True
@@ -71,11 +73,12 @@ const tell = (env: Env, hub: string, person: string, body: string, kind: 'invite
 export const PROMPT_EVERY = 600, PROMPTED = 'together-prompt';
 // What the gate says (owner, 11 Dec): in a held title's version (front.ts, apart), its clip (public/together.mp4) and this note.
 export const GATE_LINES: [string, string] = ['Another screen is playing for your watch session.', 'Leave it to play something else.'];
-export async function refusedPlay(env: Env, hub: string, person: string, names: string) {
+export async function refusedPlay(env: Env, hub: string, person: string, lead: string) {
   const time = now(), got = await env.DB.prepare("INSERT INTO rows_cache (hub, person, kind, at, items) VALUES (?1, ?2, ?3, ?4, '') ON CONFLICT (hub, person, kind) DO UPDATE SET at = excluded.at WHERE rows_cache.at <= excluded.at - ?5")
     .bind(hub, person, PROMPTED, time, PROMPT_EVERY).run();
   if (!got.meta.changes) return false;
-  await pushTo(env, hub, person, {title: `You’re watching together with ${names}`, body: GATE_LINES.join(' '), open: '#/me/you', ttl: PROMPT_EVERY, urgency: 'high', act: 'leave'}, undefined, 'together');
+  const body = lead ? `${lead} is playing for your watch session. ${GATE_LINES[1]}` : GATE_LINES.join(' ');
+  await pushTo(env, hub, person, {title: 'Watch together', body, open: '#/me/you', ttl: PROMPT_EVERY, urgency: 'high', act: 'leave'}, undefined, 'together');
   return true;
 }
 
