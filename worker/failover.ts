@@ -110,10 +110,11 @@ export function shaped(address: string, title: string, line: string): {headers: 
   if (host === 'ntfy.sh' || host.startsWith('ntfy.')) return {headers: {'content-type': 'text/plain; charset=utf-8', title}, body: line};
   return {headers: {'content-type': 'text/plain; charset=utf-8'}, body: line};
 }
-const TITLES = {acted: 'AIOHub: Switched servers', needs: 'AIOHub: Needs a look', test: 'AIOHub: A test', code: 'AIOHub: Your code'};
+// Titles in title case, as notifications are titled (owner, 11 Dec: learned:D-UI-1); their lines stay sentence case.
+const TITLES = {acted: 'AIOHub: Switched Servers', needs: 'AIOHub: Needs a Look', test: 'AIOHub: A Test', code: 'AIOHub: Your Code'};
 /* On a device (push.ts) each kind is titled as it is elsewhere, without the site's name (the device shows whose it is), opens Hub, Status
    (Needs a look is on top there), and waits a day for a device that is off; Needs a look wakes one sooner. */
-const PUSHED: Record<'acted' | 'needs', Omit<Note, 'body'>> = {acted: {title: 'Switched servers', open: '#/hub/status', ttl: 86400, urgency: 'normal'}, needs: {title: 'Needs a look', open: '#/hub/status', ttl: 86400, urgency: 'high'}};
+const PUSHED: Record<'acted' | 'needs', Omit<Note, 'body'>> = {acted: {title: 'Switched Servers', open: '#/hub/status', ttl: 86400, urgency: 'normal'}, needs: {title: 'Needs a Look', open: '#/hub/status', ttl: 86400, urgency: 'high'}};
 /* One line sent to the manager: to each of their devices with notifications on (push.ts), and to the hub's address if they set one. What
    the address answered ('ok', the status's class: '4xx', or 'none': no answer); with no address, 'push' when a device was sent it; 'off'
    with neither. Never throws, and says nothing of the address or the devices. (NOTIFY_VIA: only the local test run sets it, and only there

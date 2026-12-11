@@ -616,7 +616,7 @@ notifications) and a number. Confidence: measured
 - Reason: ntfy asked the manager to install an app and subscribe to a topic before the hub could tell them anything, and a member had
   no way to be told at all. Every browser can show a site's own notifications (on an iPhone or iPad, the site added to the Home Screen
   and opened from there), with nothing else to install or run.
-- Rule: every manager notification (Switched servers, Needs a look, and each new line under Needs a look) goes to each device the manager
+- Rule: every manager notification (Switched Servers, Needs a Look, and each new line under Needs a look) goes to each device the manager
   turned notifications on at, and to the ntfy (or Discord, Slack, any) address too if one is set, renamed on the card as where they
   "also" go. The site makes its own key pair on first need and keeps the private half sealed in the vault, so a copy of the site needs
   no setting. A device is kept per site sign-in, its push address sealed (a capability), and only a push service browsers use (Google's,
@@ -1364,7 +1364,7 @@ notifications) and a number. Confidence: measured
   never the manager. Each call of theirs Trakt answers so is noted by person (rows_cache `trakt-refused`, the status and when), and
   told while one came in the last day. The hub's look at their account answered so is also kept as their sync's reason, so their page
   says it (TRAKT_REFUSED; 426, VIP only, the same, told to nobody). Trakt refusing the hub's own app (403, its keys: the same for every
-  call, not one account) is the manager's: the hub's own line under Needs a look, told as Needs a look ("Trakt is refusing the hub’s
+  call, not one account) is the manager's: the hub's own line under Needs a look, told as Needs a Look ("Trakt is refusing the hub’s
   Trakt app. Check its keys on trakt.tv."), once every call has been refused for half an hour, the last within the hour; a good answer
   from Trakt ends it. Not a 403 made in front of Trakt that says so (cf-mitigated). Background work says what waits for Trakt,
   once, on its Trakt group's line: "3 changes waiting for Trakt. They go by themselves." ("3 changes go to Trakt by themselves then."
@@ -1414,7 +1414,11 @@ notifications) and a number. Confidence: measured
   - interest (a download): **shapes suggestions** ("Downloads shape your daily rows, but are never marked watched ...").
   - live, next in line, kept ready, passes its check: **in use**, **backup**, **ready**, **working** ("Backup · Ready", "Yeb is now in
     use for Home: Midnight stopped answering.", "Yeb isn’t working: Home has one backup fewer.").
-  - the manager's notification titles: **Switched servers** (it acted by itself) and **Needs a look** (it needs them).
+  - the manager's notification titles: **Switched Servers** (it acted by itself) and **Needs a Look** (it needs them).
+  - Notification titles are in title case (Apple's Human Interface Guidelines; owner, 11 Dec): principal words capitalized; a, an,
+    the, and, but, or, for, nor, to, of, in, on, at, by and with lowercase unless first or last; no ending punctuation ("Daily Limit",
+    "Your Apps", "Notifications Are On", "A Test", "AIOHub: Needs a Look"). Their bodies stay sentence case, and so do the site's
+    headings and buttons. (Watch-session titles are D-WT-1's.)
   - Bringing in history: **Copying watch history**.
   - The database's reads: "AIOHub has used 72% of today’s database allowance."
   - Never in a member's words: servers, the streaming server, debrid, the hub's daily budget (a member sees their own daily limit as
@@ -1422,5 +1426,5 @@ notifications) and a number. Confidence: measured
   - Kept, by the owner: "the hub" where people use it ("Shared with the hub", "Couldn’t reach the hub", "whoever runs the hub", Hub
     code).
 - Style: plain, short, they/them for a person, never an em dash, never the hosting company's name, never "Smart".
-- Code: `src/data.ts` (PLACE_SHOWN, MEMBER_KINDS, needsOf, feedOf, aboutRow, pillOf), `src/home.tsx`, `src/settings.tsx`, `src/pages.tsx`, `src/push.tsx`, `src/graph.ts`, `worker/members.ts`, `worker/failover.ts`, `worker/front.ts`, `tests/browser.mjs`
+- Code: `src/data.ts` (PLACE_SHOWN, MEMBER_KINDS, needsOf, feedOf, aboutRow, pillOf), `src/home.tsx`, `src/settings.tsx`, `src/pages.tsx`, `src/push.tsx`, `src/graph.ts`, `worker/members.ts`, `worker/failover.ts`, `worker/front.ts`, `worker/push.ts`, `tests/browser.mjs`
 - Home: [features.md](features.md).

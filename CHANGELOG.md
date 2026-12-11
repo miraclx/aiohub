@@ -12,7 +12,8 @@ Newest first. Dates are the commit dates on `main`.
   progress. Check it’s up to date." (its switch "An app isn’t sending your progress"; the manager's line "Looks like they’re watching on
   Strand on Mac, but it isn’t sending their progress"). Servers: in use, backup, working ("Backup · Ready", "Yeb is now in use for
   Home: Midnight stopped answering.", "Yeb isn’t working: Home has one backup fewer."); the manager's notification titles are Switched
-  servers and Needs a look (were It acted, It needs you). "Bringing in history" is "Copying watch history"; the database line is
+  Servers and Needs a Look (were It acted, It needs you); every notification title outside watch sessions is in title case
+  ("Daily Limit", "Your Apps", "Notifications Are On", "A Test"). "Bringing in history" is "Copying watch history"; the database line is
   "AIOHub has used 72% of today’s database allowance." Members no longer read of servers, debrid or the hub's budget: their daily
   limit shows as hours ("About 3 hours a day"), a profile still being set up says "It’s still being set up. If this lasts, let whoever
   runs the hub know.", and their history not back yet says "Some of your history isn’t back in your apps yet. It keeps trying by

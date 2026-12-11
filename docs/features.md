@@ -423,8 +423,8 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](conf
 - **Notifications.** A card of its own under Hub, Status, below the Servers lists, off until set up. On top, this device: **Turn on
   notifications** asks the browser, and from then on the hub's lines show up as the device's own notifications (Web Push,
   learned:D-NT-1), with nothing to install. Turned on, the device gets one at once, so they see what the hub's look like ("Notifications
-  are on", "Your hub can reach you on this device."; members the same), once for each time it is turned on, not when a new sign-in
-  takes a device up again. Once on: a switch to turn them off here, and Send a test, to this device alone ("A test", "This is how your
+  Are On", "Your hub can reach you on this device."; members the same), once for each time it is turned on, not when a new sign-in
+  takes a device up again. Once on: a switch to turn them off here, and Send a test, to this device alone ("A Test", "This is how your
   hub’s notifications look."; titles short enough for one line on an iPhone, which adds "from" and the app's name below); "Also on 2
   other devices" when there are more, listed on the account page. On an iPhone or iPad in Safari the card says "To get notifications on
   this iPhone: tap Share, then Add to Home Screen, then open the hub from there.", as Apple allows them only there. Blocked by the
@@ -446,8 +446,8 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](conf
   watching on Strand, but it isn’t sending your progress. Check it’s up to date."; and watching together's two (learned:D-WT-1): Asked to watch together, and Your watch
   sessions (who joined or left the one they started, a title not counted for someone, the starter ending it, and a play refused while
   in one). Each at most once a day; never while paused or after leaving. Their manager sees on their
-  Settings only on how many devices they have them on ("On 2 devices", or "Off"). For the manager, one line when the hub acted by itself (titled Switched servers: "Yeb is now in use for Home: Midnight
-  stopped answering for 3 people.") or needs the manager (titled Needs a look), the same one at most once in six hours:
+  Settings only on how many devices they have them on ("On 2 devices", or "Off"). For the manager, one line when the hub acted by itself (titled Switched Servers: "Yeb is now in use for Home: Midnight
+  stopped answering for 3 people.") or needs the manager (titled Needs a Look), the same one at most once in six hours:
   servers named and people counted. And one line for each new line under Needs a look, naming the person ("Ada: Reached today's
   limit."), or the hub's own ("The hub reached today's budget. Plays start again in about 2 hours."), sent once: not again while it stays, nor within a day of going.
   Besides the lines above: a person's app that stopped reporting plays ("Banks: Looks like they're watching on Strand on Mac, but it

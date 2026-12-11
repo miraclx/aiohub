@@ -22,11 +22,11 @@ const day = (time: number) => new Date(time * 1000).toISOString().slice(0, 10);
 export function linesOf(person: Facts, time: number): Line[] {
   if (person.paused || person.left) return [];
   const out: Line[] = [], line = (kind: Line['kind'], key: string, title: string, body: string, open: string) => out.push({person: person.id, kind, key, title, body, open});
-  if (person.limit > 0 && person.count >= person.limit) line('limit', `limit ${day(time)}`, 'Daily limit', `You’ve reached today’s limit. Plays start again ${inAbout(untilReset(time))}.`, '#/me/you');
-  else if (person.limit > 0 && person.count >= person.limit * NEAR) line('near', `near ${day(time)}`, 'Daily limit', `You’ve used ${Math.floor(person.count / person.limit * 100)}% of today’s limit.`, '#/me/you');
+  if (person.limit > 0 && person.count >= person.limit) line('limit', `limit ${day(time)}`, 'Daily Limit', `You’ve reached today’s limit. Plays start again ${inAbout(untilReset(time))}.`, '#/me/you');
+  else if (person.limit > 0 && person.count >= person.limit * NEAR) line('near', `near ${day(time)}`, 'Daily Limit', `You’ve used ${Math.floor(person.count / person.limit * 100)}% of today’s limit.`, '#/me/you');
   if (person.needs.includes('trakt-again')) line('trakt', 'trakt-again', 'Trakt', 'Trakt needs you to sign in again.', '#/me/accounts');
   else if (person.refused && REFUSED_SAID[person.refused]) line('refused', `refused ${person.refused}`, 'Trakt', REFUSED_SAID[person.refused], '#/me/accounts');
-  for (const need of person.needs) if (need.startsWith('silent ')) {const device = need.slice(7), app = device.split(' · ')[0] || 'one of your apps'; line('silent', need, 'Your apps', `Looks like you’re watching on ${app}, but it isn’t sending your progress. Check it’s up to date.`, '#/me/devices');}
+  for (const need of person.needs) if (need.startsWith('silent ')) {const device = need.slice(7), app = device.split(' · ')[0] || 'one of your apps'; line('silent', need, 'Your Apps', `Looks like you’re watching on ${app}, but it isn’t sending your progress. Check it’s up to date.`, '#/me/devices');}
   return out;
 }
 /* What is kept between looks, by person and key (`told`) and by person and kind (`last`). */
