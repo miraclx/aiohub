@@ -1695,8 +1695,10 @@ await owner.reload(); await owner.locator('.show-open').waitFor();
     const begun = Math.floor(Date.now() / 1000); asked('tg-inv', begun);
     const context = guest.context(), plain = await context.newPage(); plain.on('pageerror', error => errors.push(error.message)); await context.grantPermissions(['notifications'], {origin: BASE});
     await plain.goto(BASE + '/#/me/home'); await plain.locator('.together-bar.invite').getByText('Wren wants to watch together.', {exact: true}).waitFor();
-    const worker = context.serviceWorkers().find(one => one.url().endsWith('/sw.js')) ?? await (async () => {const waiting = context.waitForEvent('serviceworker'); await plain.evaluate(() => navigator.serviceWorker.register('/sw.js')); return waiting;})();
-    await plain.evaluate(() => navigator.serviceWorker.ready);
+    // (Registered afresh: the one above was let go, though the context may still list it.)
+    const fresh = context.waitForEvent('serviceworker', {timeout: 10_000}).catch(() => null);
+    await plain.evaluate(() => navigator.serviceWorker.register('/sw.js').then(() => navigator.serviceWorker.ready));
+    const worker = await fresh ?? context.serviceWorkers().findLast(one => one.url().endsWith('/sw.js'));
     const answering = (action, when) => worker.evaluate(async ([action, when]) => {
       for (const one of await self.registration.getNotifications()) one.close();
       // (As the push shows it: its buttons are the worker's own, ACTS.)
