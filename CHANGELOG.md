@@ -15,7 +15,7 @@ Newest first. Dates are the commit dates on `main`.
   telling nobody more (they were just told who left). learned:D-WT-1.
 - Watching together, who is playing (owner, 11 Dec): when the play that counts becomes someone else's (the first play, or another
   screen taking over once it was free) or another title (a film or show, not the next episode), everyone else in the watch session
-  gets "Ben is playing Blade Runner for your watch session." ("Late Show S1 E3" for an episode). Never for a pause, a seek, the next
+  gets "Now playing: Blade Runner, on Ben’s screen." ("Now playing: Late Show S1 E3, on Ben’s screen." for an episode). Never for a pause, a seek, the next
   episode or the same screen starting again; at most once in 5 minutes each; no buttons, a tap opens their page. learned:D-WT-1.
 - Watching together, Not me is a real undo (owner, 11 Dec): it took the play off their history here and their Trakt, but left their
   own server as the session had left it, so their apps still showed the title watched, or resumed from where the others stopped, and

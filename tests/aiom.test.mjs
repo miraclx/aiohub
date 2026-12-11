@@ -9299,7 +9299,7 @@ test('watching together, three in it: Cyn leaving closes every entry tied to it,
     assert.equal((await owner('DELETE', '/api/people/cyn')).status, 200); assert.deepEqual(await syncAll(), {state: 'ok'});
   }
 });
-test('watching together, who is playing: when the play that counts changes hands or title, everyone else in it is told once ("Ben is playing His Lead for your watch session.", an episode as "Late Show S1 E1"); never for a pause, a seek, its own screen starting it again, or the next episode; at most once in 5 minutes each', async () => {
+test('watching together, who is playing: when the play that counts changes hands or title, everyone else in it is told once ("Now playing: His Lead, on Ben’s screen.", an episode as "Late Show S1 E1"); never for a pause, a seek, its own screen starting it again, or the next episode; at most once in 5 minutes each', async () => {
   const hubId = await tgReady(), ada = siteAs('ada'), ben = siteAs('ben'), adaPhone = pushDevice('tg-ada-playing'), benPhone = pushDevice('tg-ben-playing');
   const told = (from, device, end) => notified.calls.slice(from).filter(call => call.path.endsWith(end)).map(call => pushRead(call.bytes, device));
   const toAda = from => told(from, adaPhone, '/tg-ada-playing'), toBen = from => told(from, benPhone, '/tg-ben-playing'), again = () => sql("DELETE FROM rows_cache WHERE kind = 'together-playing'");
@@ -9310,7 +9310,7 @@ test('watching together, who is playing: when the play that counts changes hands
     // The first play of the watch session: Ada is told whose it is, Ben (whose it is) nothing.
     let from = notified.calls.length;
     await benSays('/Sessions/Playing', {ItemId: TG.led, PositionTicks: 0}); await idle();
-    assert.deepEqual(toAda(from), [note(`${nameIs('ben')} is playing His Lead for your watch session.`)]); assert.deepEqual(toBen(from), []);
+    assert.deepEqual(toAda(from), [note(`Now playing: His Lead, on ${nameIs('ben')}’s screen.`)]); assert.deepEqual(toBen(from), []);
     // A pause, a seek, a stop and its own screen starting it again a moment later: nothing (the 5 minutes not in the way: again).
     again(); from = notified.calls.length;
     await benSays('/Sessions/Playing/Progress', {ItemId: TG.led, PositionTicks: 60e7, IsPaused: true}); await idle();
@@ -9319,16 +9319,16 @@ test('watching together, who is playing: when the play that counts changes hands
     assert.deepEqual(toAda(from), [], 'nothing changed');
     // Another title on his screen, an episode: said so; the next episode of that show is nothing.
     await benSays('/Sessions/Playing', {ItemId: TG.ep1, PositionTicks: 0}); await idle();
-    assert.deepEqual(toAda(from), [note(`${nameIs('ben')} is playing Late Show S1 E1 for your watch session.`)]);
+    assert.deepEqual(toAda(from), [note(`Now playing: Late Show S1 E1, on ${nameIs('ben')}’s screen.`)]);
     again(); from = notified.calls.length; await benSays('/Sessions/Playing', {ItemId: TG.ep2, PositionTicks: 0}); await idle(); assert.deepEqual(toAda(from), [], 'the next episode');
     // His stops and, once it is free, Ada's phone takes it with a film of her own: Ben is told.
     await benSays('/Sessions/Playing/Stopped', {ItemId: TG.ep2, PositionTicks: 600e7}); await idle(); sql(`UPDATE together SET lead_at = unixepoch() - 61 WHERE id = '${id}'`);
     from = notified.calls.length; await say('/Sessions/Playing', {ItemId: TG.other, PositionTicks: 0}); await idle();
-    assert.deepEqual(toBen(from), [note(`${nameIs('ada')} is playing Her Own Film for your watch session.`)]); assert.deepEqual(toAda(from), []);
+    assert.deepEqual(toBen(from), [note(`Now playing: Her Own Film, on ${nameIs('ada')}’s screen.`)]); assert.deepEqual(toAda(from), []);
     // Within 5 minutes of that, another film on her screen tells him nothing; past them, the next does.
     from = notified.calls.length; await say('/Sessions/Playing', {ItemId: TG.same, PositionTicks: 0}); await idle(); assert.deepEqual(toBen(from), [], 'at most once in 5 minutes');
     again(); await say('/Sessions/Playing', {ItemId: TG.pg, PositionTicks: 0}); await idle();
-    assert.deepEqual(toBen(from), [note(`${nameIs('ada')} is playing After He Left for your watch session.`)]);
+    assert.deepEqual(toBen(from), [note(`Now playing: After He Left, on ${nameIs('ada')}’s screen.`)]);
   } finally {
     await ada.ask('DELETE', '/api/push'); await ben.ask('DELETE', '/api/push');
     sql(`UPDATE together SET ended = unixepoch() WHERE hub = '${hubId}' AND ended = 0; DELETE FROM sessions WHERE id IN ('${ada.id}', '${ben.id}'); DELETE FROM trakt_outbox WHERE person = 'ada'`); waited(); tgDone();
