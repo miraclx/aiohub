@@ -87,6 +87,8 @@ function refused(verb: string, path: string, answer: Response, hub: string) {
 export const PAUSE = 'trakt-pause';
 const BASE = 300, MOST = 3600, REPEAT = 3600, LONGEST = DAY;
 let clearAt = 0, pending = 0;
+/* (The tests' change of the wait behind this copy's back, in the database: what it remembers of it is read again. tests/entry.ts.) */
+export const forgetPause = () => {clearAt = 0; pending = 0;};
 /* Until when Trakt asked the hub to wait (unix seconds), or 0 when it did not. */
 export async function traktPause(env: Env): Promise<number> {
   const time = now();
