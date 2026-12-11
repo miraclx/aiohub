@@ -1686,6 +1686,38 @@ await owner.reload(); await owner.locator('.show-open').waitFor();
     await worker.evaluate(async () => {for (const one of await self.registration.getNotifications()) one.close(); await self.registration.unregister();}); await plain.close();
     sqlLocal(`UPDATE together SET ended = unixepoch(), why = 'end' WHERE id = 'tg-sw'`);
   }
+  // Join and Not now on an invite of hers (public/sw.js, where the device shows its buttons; worker/together.ts, start and invitedBy): the
+  // service worker answers that invite with her sign-in here, by the name its line says and when it was shown, no id. Not now closes
+  // quietly; Join says so, and her page has the bar after. Shown before that watch session began, or answered already, her page opens.
+  {
+    const asked = (id, when) => sqlLocal(`INSERT INTO together (id, hub, starter, started, moved) VALUES ('${id}', '${hubId}', 'wren', ${when}, ${when}); INSERT INTO together_people (together, hub, person, invited, joined, answered) VALUES ('${id}', '${hubId}', 'wren', ${when}, ${when}, ${when}), ('${id}', '${hubId}', 'ada', ${when}, 0, 0)`);
+    const hers = id => sqlLocal(`SELECT joined > 0 AS joined, answered > 0 AS answered FROM together_people WHERE together = '${id}' AND person = 'ada'`)[0].results[0];
+    const begun = Math.floor(Date.now() / 1000); asked('tg-inv', begun);
+    const context = guest.context(), plain = await context.newPage(); plain.on('pageerror', error => errors.push(error.message)); await context.grantPermissions(['notifications'], {origin: BASE});
+    await plain.goto(BASE + '/#/me/home'); await plain.locator('.together-bar.invite').getByText('Wren wants to watch together.', {exact: true}).waitFor();
+    const worker = context.serviceWorkers().find(one => one.url().endsWith('/sw.js')) ?? await (async () => {const waiting = context.waitForEvent('serviceworker'); await plain.evaluate(() => navigator.serviceWorker.register('/sw.js')); return waiting;})();
+    await plain.evaluate(() => navigator.serviceWorker.ready);
+    const answering = (action, when) => worker.evaluate(async ([action, when]) => {
+      for (const one of await self.registration.getNotifications()) one.close();
+      // (As the push shows it: its buttons are the worker's own, ACTS.)
+      await self.registration.showNotification('Watch together', {body: 'Wren wants to watch together. Join?', data: {open: '#/me/you', act: 'invite', who: 'Wren'}, actions: ACTS.invite.map(([action, title]) => ({action, title}))});
+      const [shown] = await self.registration.getNotifications(), buttons = shown.actions.map(one => one.title);
+      await clicked(when ? {data: shown.data, timestamp: when, close: () => shown.close()} : shown, action);
+      return {buttons, after: (await self.registration.getNotifications()).map(one => [one.title, one.body])};
+    }, [action, when]);
+    assert.deepEqual(await answering('join', (begun - 120) * 1000), {buttons: ['Join', 'Not now'], after: []}, 'shown before it began: not answered');
+    await plain.waitForURL(url => url.hash === '#/me/you'); assert.deepEqual(hers('tg-inv'), {joined: 0, answered: 0}, 'her page opens instead');
+    await plain.goto(BASE + '/#/me/home'); await plain.locator('.together-bar.invite').waitFor();
+    assert.deepEqual(await answering('no', 0), {buttons: ['Join', 'Not now'], after: []}, 'Not now: closed quietly'); assert.deepEqual(hers('tg-inv'), {joined: 0, answered: 1});
+    assert.equal(new URL(plain.url()).hash, '#/me/home', 'nothing opened');
+    await plain.goto(BASE + '/#/me/you'); await plain.reload(); await plain.locator('.together-card').getByRole('heading', {name: 'Watch together', exact: true}).waitFor(); assert.equal(await plain.locator('.together-bar.invite').count(), 0, 'the invite goes');
+    await plain.goto(BASE + '/#/me/home'); assert.deepEqual((await answering('join', 0)).after, [], 'answered already'); await plain.waitForURL(url => url.hash === '#/me/you'); assert.deepEqual(hers('tg-inv'), {joined: 0, answered: 1});
+    sqlLocal(`UPDATE together SET ended = unixepoch(), why = 'end' WHERE id = 'tg-inv'`); asked('tg-inv2', Math.floor(Date.now() / 1000));
+    assert.deepEqual((await answering('join', 0)).after, [['You joined Wren’s watch session', 'What plays in it now counts for you too.']]); assert.deepEqual(hers('tg-inv2'), {joined: 1, answered: 1});
+    await plain.goto(BASE + '/#/me/home'); await plain.reload(); await plain.locator('.together-bar').filter({hasText: 'Watching with Wren'}).waitFor();
+    await worker.evaluate(async () => {for (const one of await self.registration.getNotifications()) one.close(); await self.registration.unregister();}); await plain.close();
+    sqlLocal(`UPDATE together SET ended = unixepoch(), why = 'end' WHERE id = 'tg-inv2'`);
+  }
   // The pick: closed, "Pick people" and Start disabled (the standard disabled look); open, a search and Wren with her initial.
   const pick = card.locator('.show-pick'), panel = guest.getByRole('dialog', {name: 'Watch with'});
   assert.equal(await pick.locator('.show-open').textContent(), 'Pick people'); assert.equal(await start.isDisabled(), true);
