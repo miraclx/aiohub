@@ -1689,7 +1689,7 @@ await owner.reload(); await owner.locator('.show-open').waitFor();
     await plain.evaluate(() => navigator.serviceWorker.ready);
     const leaving = when => worker.evaluate(async when => {
       for (const one of await self.registration.getNotifications()) one.close();
-      await self.registration.showNotification('You’re watching together with Wren', {body: 'Leave the watch session to play something else.', data: {open: '#/me/you', act: 'leave'}, actions: [{action: 'leave', title: 'Leave'}]});
+      await self.registration.showNotification('Watch together', {body: 'Wren is playing for your watch session. Leave it to play something else.', data: {open: '#/me/you', act: 'leave'}, actions: [{action: 'leave', title: 'Leave'}]});
       const [shown] = await self.registration.getNotifications();
       // (`when`: as if shown then.)
       await clicked(when ? {data: shown.data, timestamp: when, close: () => shown.close()} : shown, 'leave');

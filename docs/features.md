@@ -200,8 +200,8 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](conf
   screen playing it go on). When it stops, its screen keeps the watch session for a minute, so a seek or the next episode starting
   carries on there; then, or once it has not been heard from for 5 minutes (the app gone), whoever presses play next has it at once,
   and everyone else, the screen that had it too, is held for other titles. Nothing is held once the watch session ends (by itself after
-  45 minutes with nothing moving too). Pressing play on it also tells them on their devices, at most every ten minutes: "You're
-  watching together with Ben", "Another screen is playing for your watch session. Leave it to play something else.", which opens their
+  45 minutes with nothing moving too). Pressing play on it also tells them on their devices, at most every ten minutes: "Watch
+  together", "Ben is playing for your watch session. Leave it to play something else." (whoever's play holds it), which opens their
   page; on Android and computers it has a Leave button that leaves from there (an iPhone
   shows no buttons; a tap opens the page). Opening a title's page tells nothing. Someone playing
   something on their own screen (the same title, or another their app played anyway) has only their own in their history while it
