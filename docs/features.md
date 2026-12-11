@@ -90,9 +90,12 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](conf
 - **A change is picked in the next run.** A picked row added, or kinds or a limit changed, is picked within minutes,
   ahead of the rest of the background work. The row says when it is ready by, in the viewer's own time, as Add row's toast does,
   says so if it is taking longer, and fills where it is without a reload.
-- **After they finish something.** Within minutes, their daily rows are worked out again by the same rule, from the day's options
-  and what the finish brings (a new "Because you watched", a series or a director's row about it), so it can come up straight away:
-  each row the best left, the best highest, kept rows where they are. Up to three times a day; a title finished again counts once.
+- **After they finish something.** Right away, their daily rows are worked out again by the same rule, from the day's options
+  and what the finish brings (a new "Because you watched", a series or a director's row about it), and their apps' Home is sent
+  the new rows within seconds: each row the best left, the best highest, kept rows where they are. What they just finished counts
+  as timely, so its row comes first, above the day's usual leaders; as the day goes on it moves down, and by the next day it sits
+  where it normally would. Up to three times a day; a title finished again counts once. When the hub can't do it at once (late at
+  night before the day's picks, say), it happens within minutes, as before.
 - **Rows that turn.** Recommended and Because you watched show a different part of their first page four times a day, so the
   same titles don't always lead. Nothing is added or removed.
 - **Services.** One row, a folder per streaming service, films and shows in turn. Many folders start with what is on top there,

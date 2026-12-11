@@ -5197,7 +5197,8 @@ test('a finished watch works her daily rows out again within minutes by the dail
   // She plays The Matrix to the end on her TV (95%): noted as finished, and the next run works her places out again.
   await say('/Sessions/Playing', {ItemId: MATRIX, PositionTicks: 0}, 700); await pause(400);
   await say('/Sessions/Playing/Stopped', {ItemId: MATRIX, PositionTicks: 5700e7}); assert.ok(await dueNow(), JSON.stringify(fresh()));
-  fake.tmdb = []; await picking(day + 70 * MIN);
+  // (The cron's way, as before 11 Dec: the run's own time measured, to set beside the wait for the run and for the next: learned:D-PK-7.)
+  fake.tmdb = []; const ran = Date.now(); await picking(day + 70 * MIN); const pickRun = Date.now() - ran;
   const after = picksOf('ada'), placed = places.map(place => after[place]).filter(Boolean), had = new Set([...Object.values(before), ...dayPool.options].map(pick => pick.key));
   // Its new row is on her Home where its score puts it; the rest come from the day's pool (nothing else is worked out again), best first,
   // and what left her Home scored less than all that is on it.
@@ -5209,7 +5210,8 @@ test('a finished watch works her daily rows out again within minutes by the dail
   assert.ok(fake.tmdb.length + fake.flix.length <= 22, `${fake.tmdb.length} calls`);
   // What left counts as lately picked; her apps get the new row as any pick, The Matrix Reloaded first.
   assert.equal(JSON.parse(sql("SELECT before FROM foryou WHERE person = 'ada'")[0].before)[0], gone[0].key);
-  assert.equal(sql('SELECT hub FROM foryou_sync').length, 1); await settle(day + 75 * MIN);
+  assert.equal(sql('SELECT hub FROM foryou_sync').length, 1); const sent = Date.now(); await settle(day + 75 * MIN);
+  console.log(`the cron's way: the re-pick's run ${pickRun} ms, the save's runs ${Date.now() - sent} ms (each after its run comes, every 5 minutes)`);
   const row = fyOf('Ada').find(item => item.id === 'custom.aiohub_rows.movie.foryou_because_m603');
   assert.equal((await (await fetch(row.sourceUrl)).json()).metas[0].name, 'The Matrix Reloaded');
   // The same title finished again counts no more.
