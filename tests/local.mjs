@@ -5,9 +5,9 @@ import {execFileSync} from 'node:child_process';
 import {mkdtempSync, rmSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-// AIOHUB_TEST_SHIFT=<days>: the run as if made that many days later (tests/entry.ts moves the Worker's clock and the database's with
+// AIOHUB_TEST_SHIFT=<days>: the run as if made that many days later (a fraction of a day puts it at another hour; in whole seconds) (tests/entry.ts moves the Worker's clock and the database's with
 // this one; the stand-ins here go by this one too). A test's own fixed times are not moved. Unset, nothing changes.
-export const SHIFT = Number(process.env.AIOHUB_TEST_SHIFT) * 86_400_000 || 0;
+export const SHIFT = Math.round(Number(process.env.AIOHUB_TEST_SHIFT) * 86_400) * 1000 || 0;
 if (SHIFT) {const Real = Date; globalThis.Date = class extends Real {constructor(...args) {if (args.length) super(...args); else super(Real.now() + SHIFT);} static now() {return Real.now() + SHIFT;}};}
 export const PORT = Number(process.env.AIOHUB_PORT || 8799), STANDIN = Number(process.env.AIOHUB_STANDIN || 8798);
 // The stand-ins' address, as the Worker is told it (tests/run.sh).

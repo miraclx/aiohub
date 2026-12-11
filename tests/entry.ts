@@ -57,7 +57,8 @@ function shifted(env: Env): Env {
   const days = Number((env as Env & {TEST_SHIFT?: string}).TEST_SHIFT) || 0;
   if (!days) return env;
   if (!shift) {
-    shift = days * 86_400_000; const Real = Date;
+    // (In whole seconds: a fraction would make unixepoch() a fraction, and every `at` written with it a fraction of a second off now().)
+    shift = Math.round(days * 86_400) * 1000; const Real = Date;
     globalThis.Date = class extends Real {constructor(...args: unknown[]) {if (args.length) super(...(args as [number])); else super(Real.now() + shift);} static now() {return Real.now() + shift;}} as DateConstructor;
   }
   const late = (sql: string) => sql.replaceAll('unixepoch()', `(unixepoch() + ${shift / 1000})`).replaceAll("'now'", `'now', '+${shift / 1000} seconds'`), db = env.DB;

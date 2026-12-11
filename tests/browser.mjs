@@ -15,6 +15,9 @@ const browser = await chromium.launch({executablePath: process.argv[2]}), errors
 const newContext = async options => {const context = await browser.newContext(options);
   if (SHIFT) await context.addInitScript(shift => {const Real = Date; globalThis.Date = class extends Real {constructor(...args) {if (args.length) super(...args); else super(Real.now() + shift);} static now() {return Real.now() + shift;}};}, SHIFT);
   return context;};
+// A notification shown now, as its service worker's tests date it: 0, as the device dates it; on a shifted run the run's clock, as a
+// service worker keeps the device's clock (newContext shifts pages only).
+const shownNow = () => SHIFT ? Date.now() : 0;
 const open = async () => {const context = await newContext({viewport: {width: 390, height: 844}, colorScheme: 'dark'}), page = await context.newPage(); page.on('pageerror', error => errors.push(error.message)); return page;};
 const shot = async (page, name) => {if (shots) await page.screenshot({path: `${shots}/real-${name}.png`, fullPage: true});};
 const toast = page => page.locator('.toast span');
@@ -1762,7 +1765,7 @@ await owner.reload(); await owner.locator('.show-open').waitFor();
       return (await self.registration.getNotifications()).map(one => [one.title, one.body]);
     }, when);
     assert.deepEqual(await leaving((at - 60) * 1000), [], 'shown before it began: not left (her page opens instead)'); assert.deepEqual(sqlLocal(`SELECT left_at FROM together_people WHERE together = 'tg-sw' AND person = 'ada'`)[0].results, [{left_at: 0}]);
-    assert.deepEqual(await leaving(0), [['You Left the Watch Session', 'What you play now is yours alone.']]);
+    assert.deepEqual(await leaving(shownNow()), [['You Left the Watch Session', 'What you play now is yours alone.']]);
     assert.ok(sqlLocal(`SELECT left_at FROM together_people WHERE together = 'tg-sw' AND person = 'ada'`)[0].results[0].left_at > 0, 'left');
     await plain.goto(BASE + '/#/me/you'); await plain.reload(); await plain.locator('.together-card').getByRole('heading', {name: 'Watch together', exact: true}).waitFor();
     assert.equal(await plain.locator('.together-bar').count(), 0, 'no bar after');
@@ -1795,11 +1798,11 @@ await owner.reload(); await owner.locator('.show-open').waitFor();
     assert.deepEqual(await answering('join', (begun - 120) * 1000), {buttons: ['Join', 'Not now'], opened: '#/me/you', after: []}, 'shown before it began: not answered, her page opens');
     assert.deepEqual(hers('tg-inv'), {joined: 0, answered: 0});
     await plain.goto(BASE + '/#/me/home'); await plain.locator('.together-bar.invite').waitFor();
-    assert.deepEqual(await answering('no', 0), {buttons: ['Join', 'Not now'], opened: null, after: []}, 'Not now: closed quietly'); assert.deepEqual(hers('tg-inv'), {joined: 0, answered: 1});
+    assert.deepEqual(await answering('no', shownNow()), {buttons: ['Join', 'Not now'], opened: null, after: []}, 'Not now: closed quietly'); assert.deepEqual(hers('tg-inv'), {joined: 0, answered: 1});
     await plain.goto(BASE + '/#/me/you'); await plain.reload(); await plain.locator('.together-card').getByRole('heading', {name: 'Watch together', exact: true}).waitFor(); assert.equal(await plain.locator('.together-bar.invite').count(), 0, 'the invite goes');
-    assert.deepEqual(await answering('join', 0), {buttons: ['Join', 'Not now'], opened: '#/me/you', after: []}, 'answered already: her page opens'); assert.deepEqual(hers('tg-inv'), {joined: 0, answered: 1});
+    assert.deepEqual(await answering('join', shownNow()), {buttons: ['Join', 'Not now'], opened: '#/me/you', after: []}, 'answered already: her page opens'); assert.deepEqual(hers('tg-inv'), {joined: 0, answered: 1});
     sqlLocal(`UPDATE together SET ended = unixepoch(), why = 'end' WHERE id = 'tg-inv'`); asked('tg-inv2', Math.floor(Date.now() / 1000));
-    assert.deepEqual(await answering('join', 0), {buttons: ['Join', 'Not now'], opened: null, after: [['You Joined Wren’s Watch Session', 'What they play now is marked watched for you too.']]}); assert.deepEqual(hers('tg-inv2'), {joined: 1, answered: 1});
+    assert.deepEqual(await answering('join', shownNow()), {buttons: ['Join', 'Not now'], opened: null, after: [['You Joined Wren’s Watch Session', 'What they play now is marked watched for you too.']]}); assert.deepEqual(hers('tg-inv2'), {joined: 1, answered: 1});
     await plain.goto(BASE + '/#/me/home'); await plain.reload(); await plain.locator('.together-bar').filter({hasText: 'Watching with Wren'}).waitFor();
     await worker.evaluate(async () => {for (const one of await self.registration.getNotifications()) one.close(); await self.registration.unregister();}); await plain.close();
     sqlLocal(`UPDATE together SET ended = unixepoch(), why = 'end' WHERE id = 'tg-inv2'`);
