@@ -816,8 +816,19 @@ limits, NT notifications, ST the manager's Status page, WT watching together, AU
   OpenSubtitles", "French · Forced"). DisplayTitle always, Title where it had none. A name with its language stays as it is. Since
   SubSource (D-SS-1) a subtitle source's track is OpenSubtitles' unless the hub marked it SubSource's; SubSource's are named in
   AIOMetadata's way with the source where it says "(external)": "English (SubSource)", "English - <release> (SubSource)". Its Title is "SubSource", "SubSource 2" or "SubSource · <release>": Strand shows "<language> - <Title>" with the language taken off the Title's front, and sorts by Title (seen 8 Dec: a Title of "English 2 (SubSource)" read "English - 2 (SubSource)" and sorted above the file's own tracks). The add-on server puts a cue of its own at the start of each file (its name, version and a supporter's note, seen 8 Dec); the hub takes it out (D-SS-1, Cue).
+- Amended 11 Dec: Strand showed a title's tracks as "English subrip" and "Italian subrip Forced" (the owner's screenshot, 9 Dec,
+  Cyberpunk). That is AIOMetadata 4.2.3's label for a file's own track word for word (jellyfin/streams.ts: its language as AIOStreams
+  read it, the format, and Forced, joined by spaces); its label for a subtitle source's track is "English (external)" or "English -
+  <release>", never with the format. Strand 1.0.4 (Mac) holds no "subrip" and no "Forced" of its own beside its player's "[Forced]"
+  and its "Forced Only" setting (its program's text, read 11 Dec), so the words were the server's: Strand shows a file's own track's
+  DisplayTitle as it is (and for a subtitle source's builds "<language> - <Title> (<format>)", above). The hub had left the label
+  because it held the language's name. Now a file's own track whose label says its language, its format and Forced and nothing more is
+  named as one with no language: "English", "Italian · Forced" (DisplayTitle, and Title where it had none); a label that says more (a
+  release's) stays. So the tracks in the screenshot were most likely the file's own, not OpenSubtitles'. Confidence: inferred (the
+  label matched, the app's text read); not yet seen in Strand after the change.
 - Code: `worker/front.ts` (trackNamed, trackSource, subsourceNamed, namedTracks)
-- Re-check: in Strand on a title with such a track; and on the first play with a SubSource key, that its tracks read so.
+- Re-check: in Strand on a title with such a track (Cyberpunk's "English subrip" now "English"); and on the first play with a SubSource
+  key, that its tracks read so.
 
 ### L-PL-07 Odin 1.2026.308 signs its socket in by a header alone
 - Tags: players, sockets, odin, aiom

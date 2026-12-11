@@ -1267,17 +1267,22 @@ test('subtitles offered at each play: only her languages from the subtitle sourc
   const mixed = film(990301, [[sub({Index: 2}), sub({Index: 3})], [sub({Index: 2, Language: 'eng', DisplayTitle: 'English subrip'}), sub({Index: 3, Codec: 'webvtt', IsExternal: true, Language: '[\u274c] [\u274c] opensubtitles ', Title: '[\u274c] [\u274c] OpenSubtitles - fetch failed'})], [sub({Index: 2, Codec: 'webvtt', IsExternal: true, Language: 'eng', Title: 'Subtitled.2026.en'}), sub({Index: 3, Codec: 'webvtt', IsExternal: true, Language: 'tur', Title: 'Subtitled.2026.tr'}), sub({Index: 4, Language: 'tur'})]]);
   const bare = film(990302, [[{Type: 'Video', Codec: 'h264'}, {Type: 'Audio', Codec: 'aac', Language: 'eng'}], [sub({Index: 2, Language: 'fre'})]]);
   // A first version whose own tracks hold English (not only for foreign lines), and a title with no versions at all.
-  const own = film(990303, [[sub({Index: 2, Language: 'eng', IsForced: false}), sub({Index: 3, Language: 'fre', IsForced: true})], [sub({Index: 2, Language: 'eng'})]]), empty = film(990304, []);
+  // (Its second version's own tracks as AIOMetadata labels them, by language, format and flag: "English subrip", "Italian subrip Forced";
+  // and one whose label says more, a release's.)
+  const own = film(990303, [[sub({Index: 2, Language: 'eng', IsForced: false}), sub({Index: 3, Language: 'fre', IsForced: true})], [sub({Index: 2, Language: 'eng', DisplayTitle: 'English subrip'}), sub({Index: 3, Language: 'ita', IsForced: true, DisplayTitle: 'Italian subrip Forced'}), sub({Index: 4, Language: 'eng', DisplayTitle: 'English subrip', Title: 'English - Signs & Songs'})]]), empty = film(990304, []);
   const before = sum(), play = id => raw(`/Items/${id}/PlaybackInfo?UserId=${jf}`, token, {method: 'POST', body: JSON.stringify({UserId: jf})});
   const got = await play(mixed); assert.equal(got.status, 200); assert.equal((await play(bare)).status, 200); assert.equal((await play(own)).status, 200);
   const nothing = await play(empty); assert.equal(nothing.status, 200); assert.deepEqual(JSON.parse(nothing.text).MediaSources, []);
   // Her languages are the hub's English: the Turkish one from a subtitle source and the failed one are left out; the file's own
   // Turkish track and the unnamed ones stay, each with its own Index.
   assert.deepEqual(JSON.parse(got.text).MediaSources.map(source => source.MediaStreams.map(stream => [stream.Index, stream.Language ?? '', stream.IsExternal])), [[[2, '', false], [3, '', false]], [[2, 'eng', false]], [[2, 'eng', true], [4, 'tur', false]]]);
-  // Each named as the apps show it (learned:L-PL-06): one with no language is not "subrip"; a name with its language stays; one from
-  // OpenSubtitles says so; a code alone is its language's name.
-  assert.deepEqual(JSON.parse(got.text).MediaSources.map(source => source.MediaStreams.map(stream => stream.DisplayTitle)), [['Unknown language', 'Unknown language'], ['English subrip'], ['English · Subtitled.2026.en · OpenSubtitles', 'Turkish']]);
-  assert.deepEqual(JSON.parse((await play(own)).text).MediaSources[0].MediaStreams.map(stream => [stream.DisplayTitle, stream.Title]), [['English', 'English'], ['French · Forced', 'French · Forced']]);
+  // Each named as the apps show it (learned:L-PL-06): one with no language is not "subrip"; nor is one whose label says its language
+  // and format alone (Strand shows that as it is); one from OpenSubtitles says so; a code alone is its language's name.
+  assert.deepEqual(JSON.parse(got.text).MediaSources.map(source => source.MediaStreams.map(stream => stream.DisplayTitle)), [['Unknown language', 'Unknown language'], ['English'], ['English · Subtitled.2026.en · OpenSubtitles', 'Turkish']]);
+  const ownNamed = JSON.parse((await play(own)).text).MediaSources.map(source => source.MediaStreams.map(stream => [stream.DisplayTitle, stream.Title]));
+  assert.deepEqual(ownNamed[0], [['English', 'English'], ['French · Forced', 'French · Forced']]);
+  // "English subrip" and "Italian subrip Forced" read as their language and flag; a label that says more (a release's title) stays.
+  assert.deepEqual(ownNamed[1], [['English', 'English'], ['Italian · Forced', 'Italian · Forced'], ['English subrip', 'English - Signs & Songs']]);
   assert.equal((await raw(`/Users/${jf}/Items/${mixed}`, token)).status, 200);
   let after = sum(); for (let i = 0; i < 50 && after.asked < before.asked + 5; i++) {await new Promise(done => setTimeout(done, 100)); after = sum();}
   assert.deepEqual(Object.fromEntries(Object.keys(before).map(key => [key, after[key] - before[key]])), {asked: 5, found: 1, failed: 1, none: 3, unlabelled: 1, itself: 2, empty: 1});
