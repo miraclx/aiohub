@@ -2,6 +2,15 @@
 
 Newest first. Dates are the commit dates on `main`.
 
+## 2026-12-11
+
+- Needs a look, and its notifications, hold only what someone can do (owner, 11 Dec). A person's Trakt sync is a line only when Trakt
+  wants them to sign in again, when MDBList refuses their key, or when Trakt refuses their account itself ("Trakt has locked their
+  account. Trakt’s support can unlock it.", over its limits, or VIP only). Trakt or MDBList not answering, or Trakt asking the hub to
+  wait, is no longer "Their Trakt sync isn’t going through." after an hour, nor the MDBList key line: it goes by itself. Background
+  work's Trakt line says what waits, once: "3 changes waiting for Trakt. They go by themselves.", or "Trakt isn’t answering just now.
+  The hub tries again by itself." A person's own page says a refusal plainly, and MDBList not answering as a wait. learned:D-ST-2.
+
 ## 2026-12-10
 
 - Watch together, one play at a time (owner, 9 Dec): opening another title's page while the session's play is live now lists the one
