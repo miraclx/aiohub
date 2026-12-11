@@ -8715,7 +8715,7 @@ test('watching together: once Ben joins Ada’s session, his play counts for her
     await played(say, TG.ep1, 5000, 4300); await played(say, TG.ep2, 4200, 3500); await pause(500);
     await untilSo(() => sittingsOf('ada', TG.ep2).length, 'her episodes noted');
     assert.deepEqual([...sittingsOf('ben', TG.ep1), ...sittingsOf('ben', TG.ep2)], []);
-    assert.deepEqual(await untilSo(() => told(from, adaPhone, '/tg-ada').length && told(from, adaPhone, '/tg-ada'), 'Ada told'), [{title: 'Watch together', body: `Late Show isn’t counted for ${nameIs('ben')} (over their content limit).`, open: '#/me/you'}]);
+    assert.deepEqual(await untilSo(() => told(from, adaPhone, '/tg-ada').length && told(from, adaPhone, '/tg-ada'), 'Ada told'), [{title: 'Watch together', body: `${nameIs('ben')} is left out: Late Show is over their content limit.`, open: '#/me/you'}]);
     assert.deepEqual(told(from, benPhone, '/tg-ben'), []);
     // Activity: one line on everyone's for the shared film (its two sittings, the same play), each with whom; hers counted for her.
     const lines = (await owner('GET', '/api/activity')).body.sittings.filter(row => row.item === TG.film);

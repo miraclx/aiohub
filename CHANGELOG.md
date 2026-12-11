@@ -12,6 +12,15 @@ Newest first. Dates are the commit dates on `main`.
   (Because you watched, a series, a director, an actor) and takes the rest from the day's options, so it reads less than before.
   Still up to three times a day, and a title finished again counts once. The row's sheet says so: "After you finish something, your
   daily rows are worked out again, up to three times a day." learned:D-PK-6.
+- Watch together, answering an invite from the notification (owner, 11 Dec): on Android and computers, "Ada wants to watch together.
+  Join?" now has Join and Not now buttons. Join joins from there and says "You joined Ada’s watch session"; Not now declines and
+  closes quietly. Each answers that invite alone, never another one waiting beside it or a later one. When it can't be done (signed out
+  on that device, the watch session over, or answered already), it opens their page instead. An iPhone shows no buttons, so a tap opens
+  the page there, as before. learned:D-WT-1.
+- Watch together wording (owner, 11 Dec): "counted" was the hub's word, not a person's. The card says "What plays is marked watched for
+  everyone in it." and "Pick who you’re watching with. Once they join, what you play is marked watched for them too."; the starter is
+  told "Ben is left out: Late Show is over their content limit." ("Eniola and Banks are left out: ... over their content limits."); Not me on a play that wasn't
+  shared with them says "That play wasn’t shared with you."
 - Needs a look, and its notifications, hold only what someone can do (owner, 11 Dec). A person's Trakt sync is a line only when Trakt
   wants them to sign in again, or when MDBList refuses their key. Trakt or MDBList not answering, or Trakt asking the hub to wait, is
   no longer "Their Trakt sync isn’t going through." after an hour, nor the MDBList key line: it goes by itself. Background work's

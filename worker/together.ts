@@ -12,6 +12,7 @@
 import type {Env} from './util';
 import {newId, now} from './util';
 import {pushTo} from './push';
+import type {Note} from './push';
 
 /* IDLE: nothing in it moving this long ends it. LONGEST: the most a session runs (autoplay overnight). LEAD_QUIET: the play that counts,
    not heard from this long, gives way to the next one playing; LEAD_GRACE: once it said it stopped, its own screen goes on to the next
@@ -61,7 +62,7 @@ export async function setOpen(env: Env, hub: string, person: string, on: boolean
 
 /* A note on someone's devices, of one of their kinds (src/data.ts, MEMBER_KINDS: 'invite', 'together'). Managers get none as managers:
    these go to the person's own sign-ins only. */
-const tell = (env: Env, hub: string, person: string, body: string, kind: 'invite' | 'together') => pushTo(env, hub, person, {title: 'Watch together', body, open: '#/me/you', ttl: 3600, urgency: 'high'}, undefined, kind);
+const tell = (env: Env, hub: string, person: string, body: string, kind: 'invite' | 'together', more: Pick<Note, 'act' | 'who'> = {}) => pushTo(env, hub, person, {title: 'Watch together', body, open: '#/me/you', ttl: 3600, urgency: 'high', ...more}, undefined, kind);
 /* A play the gate refused them (front.ts, apart: a title's versions or its file asked for, never its page opened): they are told on their
    devices, of their 'together' kind, whom they are watching with and that leaving lets them play something else. It opens their page,
    whose bar has Leave; a device that shows a notification's buttons (Android, a computer; not an iPhone) has Leave on it too, which
@@ -77,7 +78,9 @@ export async function refusedPlay(env: Env, hub: string, person: string, names: 
   return true;
 }
 
-/* Starts a session: the starter in it from now, each person picked asked once on their devices. */
+/* Starts a session: the starter in it from now, each person picked asked once on their devices. Where a device shows a notification's
+   buttons (Android, a computer; not an iPhone) the invite has Join and Not now, answered from there (public/sw.js; invitedBy): it holds
+   the starter's name, as its line says it, and no id. */
 export async function start(env: Env, hub: string, starter: string, picked: unknown): Promise<Session> {
   const can = await others(env, hub, starter), people = [...new Set(Array.isArray(picked) ? picked.filter((id): id is string => typeof id === 'string') : [])];
   if (!people.length) throw new Said(400, 'Pick someone to watch with.');
@@ -91,7 +94,7 @@ export async function start(env: Env, hub: string, starter: string, picked: unkn
     ...people.map(person => env.DB.prepare('INSERT INTO together_people (together, hub, person, invited) VALUES (?, ?, ?, ?)').bind(id, hub, person, time))]);
   forgetNone(hub, starter);
   const name = await nameOf(env, hub, starter);
-  await Promise.all(people.map(person => tell(env, hub, person, `${name} wants to watch together. Join?`, 'invite')));
+  await Promise.all(people.map(person => tell(env, hub, person, `${name} wants to watch together. Join?`, 'invite', {act: 'invite', who: name})));
   return (await env.DB.prepare('SELECT * FROM together WHERE id = ?').bind(id).first<Session>())!;
 }
 /* A running session someone was asked into, with them as asked. */
@@ -102,6 +105,20 @@ async function asked(env: Env, hub: string, person: string, id: string, time: nu
   const me = await env.DB.prepare('SELECT person, invited, joined, answered, left_at FROM together_people WHERE together = ? AND person = ?').bind(id, person).first<Member>();
   if (!me) throw new Said(404, 'You weren’t asked to that.');
   return {session, me};
+}
+/* The invite a notification's Join or Not now answers (public/sw.js), which holds no id: the one not answered yet, in a session still
+   running, whose starter has the name the notification gave (`from`, as its line said it), begun before it was shown (`before`, unix
+   seconds, the device's clock: SKEW of leeway, as it is shown a moment after the session begins). A starter has one session running at
+   a time, so that is the one it asked about and never another person's; a later session of theirs only within SKEW of it (theirs too,
+   and asking the same). None such (answered already, over, a name changed since): 404; two (two people of one name): 409. Either way
+   the notification opens their page, which answers by id. */
+export const SKEW = 60;
+export async function invitedBy(env: Env, hub: string, person: string, from: string, before: number, time = now()) {
+  const found = (await env.DB.prepare('SELECT t.* FROM together_people m JOIN together t ON t.id = m.together JOIN people p ON p.hub = t.hub AND p.id = t.starter WHERE m.hub = ? AND m.person = ? AND m.joined = 0 AND m.answered = 0 AND t.ended = 0 AND t.started > ? AND t.started <= ? AND p.name = ?')
+    .bind(hub, person, time - LONGEST, before + SKEW, from).all<Session>()).results.filter(one => running(one, time));
+  if (!found.length) throw new Said(404, 'That has ended.');
+  if (found.length > 1) throw new Said(409, 'Answer it on your page.');
+  return found[0].id;
 }
 /* Join (`yes`) or Not now. Joining while in another session leaves that one (ends it, for its starter). The starter is told who joined.
    What the session counted before they joined is theirs too: the caller copies it (front.ts, copied), from the session's start. */
@@ -155,14 +172,14 @@ export async function claim(env: Env, id: string, person: string, item: string, 
     WHERE id = ?1 AND ended = 0 AND (lead_person IS NULL OR (lead_person = ?2 AND lead_on = ?4) OR lead_at <= ?5 - ${LEAD_QUIET} OR (lead_stopped = 1 AND lead_at <= ?5 - ${LEAD_GRACE}))`).bind(id, person, item, on, at, stopped ? 1 : 0, moving ? 1 : 0).run();
   return got.meta.changes > 0;
 }
-/* A title the starter is told once a session isn't counted for some of them, by their content limit: "Common Side Effects isn’t counted
-   for Ben (over their content limit)." Once per title per session, whoever the next skip is. */
+/* A title the starter is told once a session isn't counted for some of them, by their content limit: "Ben is left out: Common Side
+   Effects is over their content limit." ("Eniola and Banks are left out: ... over their content limits"). Once per title per session, whoever the next skip is. */
 export async function overLimit(env: Env, hub: string, session: Session, title: string, people: string[]) {
   if (!people.length || !title) return;
   const got = await env.DB.prepare("UPDATE together SET told = json_insert(told, '$[#]', ?2) WHERE id = ?1 AND NOT EXISTS (SELECT 1 FROM json_each(told) WHERE value = ?2)").bind(session.id, title).run();
   if (!got.meta.changes) return;
   const names = await Promise.all(people.map(person => nameOf(env, hub, person))), list = names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : names[0];
-  await tell(env, hub, session.starter, `${title} isn’t counted for ${list} (over ${names.length > 1 ? 'their content limits' : 'their content limit'}).`, 'together');
+  await tell(env, hub, session.starter, `${list} ${names.length > 1 ? 'are' : 'is'} left out: ${title} is over their content ${names.length > 1 ? 'limits' : 'limit'}.`, 'together');
 }
 
 /* What a person's page shows (src/data.ts, Hub.together): whether they turned it on, the hub's other people who did, to pick from (names

@@ -55,7 +55,7 @@ export function TogetherCard({hub, live, toast, me}: Props) {
     const who = company(together, me), mine = now.starter === me;
     return <div className="card together-card">
       <h3>Watching together</h3>
-      <p className="muted">{who.joined.length ? `With ${listed(who.joined)}.` : 'Nobody has joined yet.'}{who.waiting.length ? ` Waiting for ${listed(who.waiting)}.` : ''} What plays counts for everyone in it.</p>
+      <p className="muted">{who.joined.length ? `With ${listed(who.joined)}.` : 'Nobody has joined yet.'}{who.waiting.length ? ` Waiting for ${listed(who.waiting)}.` : ''} What plays is marked watched for everyone in it.</p>
       <button type="button" className="ghost small" disabled={busy} onClick={() => {setBusy(true); void act(live, toast, `/api/together/${now.id}/${mine ? 'end' : 'leave'}`, {}, mine ? 'Watch session ended' : 'You left the watch session').finally(() => setBusy(false));}}>{mine ? 'End' : 'Leave'}</button>
       {open}
     </div>;
@@ -66,7 +66,7 @@ export function TogetherCard({hub, live, toast, me}: Props) {
     <h3>Watch together</h3>
     {open}
     {together.open && (together.people.length ? <>
-      <p className="muted">Pick who you’re watching with. Once they join, what you play counts for them too: their history, their apps and their Trakt.</p>
+      <p className="muted">Pick who you’re watching with. Once they join, what you play is marked watched for them too.</p>
       <PeoplePick people={together.people} picked={chosen} onChange={setPicked} label="Watch with" none="Pick people"/>
       <button type="button" className="primary together-start" disabled={busy || !chosen.length} onClick={() => {setBusy(true); void act(live, toast, '/api/together', {people: chosen}, 'Asked').finally(() => setBusy(false));}}>Start</button>
     </> : <p className="muted">Nobody here has turned on watch together yet.</p>)}
