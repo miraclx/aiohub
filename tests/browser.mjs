@@ -1704,18 +1704,19 @@ await owner.reload(); await owner.locator('.show-open').waitFor();
       // (As the push shows it: its buttons are the worker's own, ACTS.)
       await self.registration.showNotification('Watch together', {body: 'Wren wants to watch together. Join?', data: {open: '#/me/you', act: 'invite', who: 'Wren'}, actions: ACTS.invite.map(([action, title]) => ({action, title}))});
       const [shown] = await self.registration.getNotifications(), buttons = shown.actions.map(one => one.title);
-      await clicked(when ? {data: shown.data, timestamp: when, close: () => shown.close()} : shown, action);
-      return {buttons, after: (await self.registration.getNotifications()).map(one => [one.title, one.body])};
+      // (The page it opens, noted: the worker's own show, which brings forward whichever tab of the site there is, held aside meanwhile.)
+      const real = show; let opened = null; show = async open => {opened = open;};
+      try {await clicked(when ? {data: shown.data, timestamp: when, close: () => shown.close()} : shown, action);} finally {show = real;}
+      return {buttons, opened, after: (await self.registration.getNotifications()).map(one => [one.title, one.body])};
     }, [action, when]);
-    assert.deepEqual(await answering('join', (begun - 120) * 1000), {buttons: ['Join', 'Not now'], after: []}, 'shown before it began: not answered');
-    await plain.waitForURL(url => url.hash === '#/me/you'); assert.deepEqual(hers('tg-inv'), {joined: 0, answered: 0}, 'her page opens instead');
+    assert.deepEqual(await answering('join', (begun - 120) * 1000), {buttons: ['Join', 'Not now'], opened: '#/me/you', after: []}, 'shown before it began: not answered, her page opens');
+    assert.deepEqual(hers('tg-inv'), {joined: 0, answered: 0});
     await plain.goto(BASE + '/#/me/home'); await plain.locator('.together-bar.invite').waitFor();
-    assert.deepEqual(await answering('no', 0), {buttons: ['Join', 'Not now'], after: []}, 'Not now: closed quietly'); assert.deepEqual(hers('tg-inv'), {joined: 0, answered: 1});
-    assert.equal(new URL(plain.url()).hash, '#/me/home', 'nothing opened');
+    assert.deepEqual(await answering('no', 0), {buttons: ['Join', 'Not now'], opened: null, after: []}, 'Not now: closed quietly'); assert.deepEqual(hers('tg-inv'), {joined: 0, answered: 1});
     await plain.goto(BASE + '/#/me/you'); await plain.reload(); await plain.locator('.together-card').getByRole('heading', {name: 'Watch together', exact: true}).waitFor(); assert.equal(await plain.locator('.together-bar.invite').count(), 0, 'the invite goes');
-    await plain.goto(BASE + '/#/me/home'); assert.deepEqual((await answering('join', 0)).after, [], 'answered already'); await plain.waitForURL(url => url.hash === '#/me/you'); assert.deepEqual(hers('tg-inv'), {joined: 0, answered: 1});
+    assert.deepEqual(await answering('join', 0), {buttons: ['Join', 'Not now'], opened: '#/me/you', after: []}, 'answered already: her page opens'); assert.deepEqual(hers('tg-inv'), {joined: 0, answered: 1});
     sqlLocal(`UPDATE together SET ended = unixepoch(), why = 'end' WHERE id = 'tg-inv'`); asked('tg-inv2', Math.floor(Date.now() / 1000));
-    assert.deepEqual((await answering('join', 0)).after, [['You joined Wren’s watch session', 'What they play now is marked watched for you too.']]); assert.deepEqual(hers('tg-inv2'), {joined: 1, answered: 1});
+    assert.deepEqual(await answering('join', 0), {buttons: ['Join', 'Not now'], opened: null, after: [['You joined Wren’s watch session', 'What they play now is marked watched for you too.']]}); assert.deepEqual(hers('tg-inv2'), {joined: 1, answered: 1});
     await plain.goto(BASE + '/#/me/home'); await plain.reload(); await plain.locator('.together-bar').filter({hasText: 'Watching with Wren'}).waitFor();
     await worker.evaluate(async () => {for (const one of await self.registration.getNotifications()) one.close(); await self.registration.unregister();}); await plain.close();
     sqlLocal(`UPDATE together SET ended = unixepoch(), why = 'end' WHERE id = 'tg-inv2'`);
