@@ -1,6 +1,6 @@
 // Runs against `wrangler dev` with a throwaway local database. No real accounts or upstream calls.
 import assert from 'node:assert/strict';
-import {test} from 'node:test';
+import {beforeEach, test} from 'node:test';
 import labels from '../src/labels.json' with {type: 'json'};
 const BASE = process.env.BASE ?? `http://127.0.0.1:${PORT}`;
 function client() {
@@ -16,7 +16,9 @@ import net from 'node:net';
 import {execFileSync} from 'node:child_process';
 import {createDecipheriv, createECDH, createHash, createPublicKey, hkdfSync, randomBytes, verify} from 'node:crypto';
 import {readFileSync, readdirSync} from 'node:fs';
-import {PORT, STANDIN, UP, idle, query} from './local.mjs';
+import {PORT, STANDIN, UP, idle, offMidnight, query} from './local.mjs';
+// No test straddles midnight (learned:L-TS-01).
+beforeEach(() => offMidnight());
 // Stand-ins. AIOStreams: holds the hub's one setup, and signs in only someone that setup still lists as a user (`upSignIns`).
 // AIOMetadata: setups by id, each also a Jellyfin server once it has an app password; it counts sign-ins (`signIns`), accepts only
 // the token it last gave out for a setup, and can be told to refuse everything (`refuseAll`) or to refuse making anyone a
@@ -568,8 +570,10 @@ test('the player address: each person on their own AIOMetadata setup, one kept s
   const me = await stranger('GET', `${at}/Users/Me`, undefined, app(first.body.AccessToken));
   assert.equal(me.status, 200); assert.equal(me.body.Id, first.body.User.Id); assert.equal(me.body.Via, `${BASE}${at}/thing`);
   assert.equal((await owner('GET', '/api/state')).body.hub.people.find(person => person.id === 'ada').devices.length, 2);
-  const named = (await owner('GET', '/api/state')).body.hub.people.find(person => person.id === 'ada').devices[0];
-  assert.ok((await owner('GET', '/api/state')).body.hub.people.find(person => person.id === 'ada').devices.some(device => device.place === 'Abuja, NG' && device.net === 'Example Fibre, Inc.'), 'a device keeps where it signed in from');
+  // The device named below is the first one (d1, the one whose plays follow), known by where it signed in from: the list goes by when
+  // each was last seen, to the second, so the two sign-ins above can come in either order.
+  const named = (await owner('GET', '/api/state')).body.hub.people.find(person => person.id === 'ada').devices.find(device => device.place === 'Abuja, NG');
+  assert.ok(named && named.net === 'Example Fibre, Inc.', 'a device keeps where it signed in from');
   assert.equal((await guest('PUT', `/api/people/ada/devices/${named.id}`, {name: 'Living room'})).status, 200);
   assert.equal((await owner('GET', '/api/state')).body.hub.people.find(person => person.id === 'ada').devices.find(device => device.id === named.id).name, 'Living room');
   assert.equal((await owner('PUT', `/api/people/ada/devices/${named.id}`, {name: '  '})).status, 400);
@@ -4206,7 +4210,14 @@ test('the services round is one run’s at a time: a run that starts while anoth
 test('a running copy’s first read of search’s words, and reading a long history of what was seen, each take a few milliseconds', async t => {
   const work = await bundled("export {vocabularyOf} from './worker/search'; export {seenFrom} from './worker/seen'; export {LINK} from './worker/trakt'; export {packed} from './worker/here'; export {putSecret} from './worker/util';");
   const cpu = () => {const used = process.threadCpuUsage ? process.threadCpuUsage() : process.cpuUsage(); return (used.user + used.system) / 1000;};
-  const timed = async make => {const all = []; for (let n = 0; n < 6; n++) {const began = cpu(); await make(); all.push(cpu() - began);} const rest = all.slice(1).sort((a, b) => a - b); return {first: Math.round(all[0] * 10) / 10, median: Math.round(rest[2] * 10) / 10};};
+  // Each run of the work is followed by one of a fixed piece of plain work (`yardstick`: parsing the same text and filling a Map),
+  // measured the same way: the median of the work over the yardstick beside it says how much it does, whatever the machine's speed or
+  // load just then. Measured 11 Dec: the words 2.1 to 2.5 yardsticks, the long history 5.1 to 6, on a quiet machine's fast cores and on
+  // its slow ones alike (taskpolicy -c background: each three times slower in milliseconds, over the old bounds).
+  const round = ms => Math.round(ms * 10) / 10, median = all => [...all].sort((a, b) => a - b)[Math.floor(all.length / 2)];
+  const yardstick = () => {const parsed = JSON.parse(text), map = new Map(); for (const [key, ids] of parsed.networks) map.set(`${key}:${ids[0]}`, ids); return map.size;};
+  const timed = async make => {const all = [], ref = []; for (let n = 0; n < 6; n++) {let began = cpu(); await make(); all.push(cpu() - began); began = cpu(); yardstick(); ref.push(cpu() - began);}
+    const rest = all.slice(1); return {first: round(all[0]), median: round(median(rest)), yardstick: round(median(ref.slice(1))), times: round(median(rest.map((ms, n) => ms / ref[n + 1])))};};
   const name = n => `Network ${n.toString(36)} ${['Kanal', 'Télé', 'TV', 'Channel'][n % 4]}`;
   const text = JSON.stringify({at: 1, gm: Array.from({length: 19}, (_, n) => ({id: n, name: `Genre ${n}`})), gt: Array.from({length: 16}, (_, n) => ({id: 100 + n, name: `Show & Genre ${n}`})),
     langs: Array.from({length: 190}, (_, n) => ({iso_639_1: n.toString(36).padStart(2, 'a'), english_name: `Language ${n}; Tongue ${n}`})), countries: Array.from({length: 250}, (_, n) => ({iso_3166_1: n.toString(36).padStart(2, 'a').toUpperCase(), english_name: `Country ${n}`})),
@@ -4222,10 +4233,12 @@ test('a running copy’s first read of search’s words, and reading a long hist
   const downs = Array.from({length: 200}, (_, n) => ({item: work.packed('movie', {tmdb: 9001 + n}), title: `D${n}`, detail: '', at: 1700000000 + n, place: null}));
   const got = [secrets, {results: [{at: 1700000000, items: JSON.stringify({trakt, tmdb: {}})}]}, {results: pages}, {results: plays}, {results: downs}, {results: []}];
   let seen = null; const read = await timed(async () => {seen = await work.seenFrom(env, 'h', 'p', got);});
-  t.diagnostic(`search's words, first read: ${words.first} ms cold, ${words.median} ms after; a long history of seen: ${read.first} ms cold, ${read.median} ms after (${seen.keys.size} keys)`);
+  t.diagnostic(`search's words, first read: ${words.first} ms cold, ${words.median} ms after (${words.times} yardsticks of ${words.yardstick} ms); a long history of seen: ${read.first} ms cold, ${read.median} ms after (${read.times} yardsticks of ${read.yardstick} ms) (${seen.keys.size} keys)`);
   assert.ok(seen.keys.size > 10000, String(seen.keys.size));
-  // Bounds well over what was measured (the machine running the tests is often loaded), to catch a change that multiplies it.
-  assert.ok(words.median < 30 && read.median < 40, JSON.stringify({words, read}));
+  // Bounds well over what was measured, to catch a change that multiplies it. In yardsticks, not milliseconds: the machine running the
+  // tests is often loaded (a thread's CPU time on a loaded machine, or on a slower core, was over twice a quiet one's, 11 Dec), and the
+  // yardstick, measured beside the work, slows with it.
+  assert.ok(words.times < 8 && read.times < 16, JSON.stringify({words, read}));
 });
 /* The learned-behaviour corpus (docs/learned.md; tests/learned.mjs): every id cited is an entry, and every file an entry's Code
    names is there. Checked on this checkout, and on a made-up one where a citation dangles and an entry names a file gone. */
