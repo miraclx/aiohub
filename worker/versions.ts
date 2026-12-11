@@ -14,7 +14,7 @@
      Trek), unless TMDB has another work of the same name.
    - year: a year in its file or folder name (the title's own name taken out first) lies more than a year outside the years the
      show aired, or more than a year from the film's.
-   - title: its name carries the title of another episode of the same show, and not this episode's. Not when this episode's own
+   - title: its name carries the title of another episode of the same season, and not this episode's. Not when this episode's own
      number follows it straight away: that is the show's or the season's name, as anime releases name a season before the
      number ("Hajime no Ippo New Challenger - 15", where New Challenger is also the title of the season's last episode).
    - episodes: its file name holds two to four episodes in one (S01E07-08, S01E01E02, S01E01-E02, E01 + E02).
@@ -36,7 +36,7 @@
    The first version is also one the person can follow (languageFirst, below). */
 
 /* What is known of the title asked for. `runtime` in minutes (0: not known); `years` the first and last year it aired (a film: its
-   year twice); `name` the show's or film's name, `own` this episode's title, `others` the show's other episode titles, all plain.
+   year twice); `name` the show's or film's name, `own` this episode's title, `others` its season's other episode titles, all plain.
    `number` this episode's number in its season, `episode` its title in words (brackets kept), `title` the name as it came.
    `original`: the title's original language as their server names it (AIOMetadata's OriginalLanguage, from TMDB), for the audio a version
    starts with (front.ts, startingAudio); '' when it says none. */
@@ -72,16 +72,21 @@ export function canonical(id: string): string {
 // another version byte (learned:L-AM-07).
 export const sameId = (a: unknown, b: unknown) => typeof a === 'string' && typeof b === 'string' && !!a && canonical(a).toLowerCase().replace(/-/g, '') === canonical(b).toLowerCase().replace(/-/g, '');
 
-/* An episode's facts from its show's episode list as the server numbers it (GET /Shows/{show}/Episodes): this episode's running
-   time and title, the other titles, and the years seasons 1 and up aired. null when the episode is not in the list. */
-export function episodeFacts(items: Listed[], item: string, show = ''): Facts | null {
+/* The first and last year the episodes of seasons 1 and up in a list aired; null when none says. */
+export function airedYears(items: Listed[]): [number, number] | null {
+  const aired = items.filter(episode => (episode.ParentIndexNumber ?? 0) >= 1).map(yearOf).filter(year => year > 1900);
+  return aired.length ? [Math.min(...aired), Math.max(...aired)] : null;
+}
+/* An episode's facts from an episode list as the server numbers it (GET /Shows/{show}/Episodes, its season's or the whole show's):
+   this episode's running time and title, the other titles in the list, and the years seasons 1 and up aired (`years`, when they
+   come from elsewhere: the show's own, front.ts, factsFor). null when the episode is not in the list. */
+export function episodeFacts(items: Listed[], item: string, show = '', years = airedYears(items)): Facts | null {
   const own = items.find(episode => sameId(episode.Id, item));
   if (!own) return null;
-  const aired = items.filter(episode => (episode.ParentIndexNumber ?? 0) >= 1).map(yearOf).filter(year => year > 1900);
   const mine = titled(own.Name), name = plain(own.SeriesName || show);
   // Titles of six letters or more, none that is part of the show's own name, and none the same as this one.
   const others = [...new Set(items.filter(episode => episode !== own).map(episode => titled(episode.Name)))].filter(other => other.trim().length >= 6 && other !== mine && !name.includes(other));
-  return {runtime: minutes(own.RunTimeTicks), years: aired.length ? [Math.min(...aired), Math.max(...aired)] : null, name, own: mine, others, number: Number(own.IndexNumber) || 0, episode: plain(own.Name ?? ''), title: own.SeriesName || show, original: originalOf(own)};
+  return {runtime: minutes(own.RunTimeTicks), years, name, own: mine, others, number: Number(own.IndexNumber) || 0, episode: plain(own.Name ?? ''), title: own.SeriesName || show, original: originalOf(own)};
 }
 /* A title's facts from its own details: a film's running time, year and name. An episode seen alone has no show years or other
    titles here (they need its show's list), so only its length and title are judged. */

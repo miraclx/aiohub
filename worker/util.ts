@@ -197,8 +197,32 @@ export const pastListed = (length: number, at: number) => length > 0 && at > len
 /* What went wrong, for the log: never an address, a key in one, or anyone's id. */
 export const plain = (error: unknown) => String((error as {message?: unknown} | null)?.message ?? error ?? '').replace(/https?:\/\/\S+/g, 'a link').replace(/[0-9a-f]{8}-[0-9a-f-]{27,}/gi, 'an id').slice(0, 200);
 /* Work done after the answer, which must never fail the request: what goes wrong in it is logged by what was being done, and
-   nothing that says for whom. */
+   nothing that says for whom. loggedOn: with the kind of request it came with (routeOf, worked out only when a line is written). */
 export const logged = (what: string, work: Promise<unknown>) => work.catch(error => console.error(what, plain(error)));
+export const loggedOn = (what: string, work: Promise<unknown>, path: string) => work.catch(error => console.error(what, routeOf(path), plain(error)));
+/* Which kind of request an error line came with, for reading the log (learned:L-CF-03: on 7 Dec the lines said "front" and nothing
+   more, and which route failed had to be worked out from the request log by the second). Always one of the words here, never anything
+   of the path itself: no id, hub code, token or address. `path`: a player app's, after /h/<code> (front.ts), or the site's own
+   (/api/…: 'api:' and its first part, the API's own words; index.ts, api.ts). */
+const PLAYER_ROUTES: [RegExp, string][] = [
+  // A title's details or its versions (front.ts, VERSIONS): ids are hex, the lists under /Items (Latest, Resume…) are words.
+  [/^\/(users\/[^/]+\/)?items\/[0-9a-f-]{20,}(\/playbackinfo|\/mediasources)?$/, 'versions'], [/\/images(\/|$)/, 'images'],
+  [/\/subtitles\//, 'subtitles'], [/^\/(videos|audio)\//, 'stream'], [/^\/(users\/[^/]+\/)?items(\/|$)/, 'items'],
+  [/^\/shows\/[^/]+\/episodes/, 'episodes'], [/^\/shows\/[^/]+\/seasons/, 'seasons'], [/^\/sessions\/playing/, 'reports'],
+  [/^\/(users\/[^/]+\/)?(played|favorite)items|^\/user(played|favorite)items/, 'marks']];
+const PLAYER_WORDS = new Set(['users', 'items', 'shows', 'sessions', 'system', 'branding', 'displaypreferences', 'userviews', 'useritems', 'library',
+  'livetv', 'search', 'genres', 'studios', 'persons', 'artists', 'movies', 'collections', 'playlists', 'localization', 'mediasegments',
+  'playback', 'quickconnect', 'startup', 'plugins', 'socket', 'aiostreams', 'web']);
+export const API_WORDS = new Set(['__report-tracks', 'account', 'activity', 'back', 'backup', 'groups', 'host', 'hub', 'join', 'keys', 'lists',
+  'manifest', 'notice', 'open', 'passkey', 'people', 'previews', 'push', 'quick', 'restore', 'rows', 'services', 'signin', 'signout',
+  'signup', 'state', 'streams', 'sync', 'together', 'trakt', 'uptime']);
+export function routeOf(path: string): string {
+  const lower = path.toLowerCase();
+  if (lower.startsWith('/api/')) {const first = lower.split('/')[2]; return `api:${API_WORDS.has(first) ? first : 'other'}`;}
+  for (const [route, name] of PLAYER_ROUTES) if (route.test(lower)) return name;
+  const first = lower.split('/')[1] ?? '';
+  return PLAYER_WORDS.has(first) ? first : 'other';
+}
 /* What one request may keep for the next ones in a running copy of the Worker, and what it may not (learned:L-CF-03): a promise is the
    request's that made it, and once that request is cut off (at its CPU or memory limit) one still pending rejects in every other
    request ("This promise was created by a request that has since ended, so it can never settle") or never settles; nor does any
