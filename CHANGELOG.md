@@ -7,7 +7,8 @@ Newest first. Dates are the commit dates on `main`.
 - After someone finishes something, their daily rows are worked out again by the same rule as the daily pick (owner, 11 Dec): each
   row the best left, the best highest, kept rows where they are. Before, only the bottom row not kept was picked again, so a new
   "Because you watched" that beat the second row still went to the bottom. Now it goes where its score puts it and the rows under it
-  move down one; a row that scores under everything on their Home changes nothing. The run works out only what the finish can bring
+  move down one; a row that scores under everything on their Home changes nothing; a row with nothing good enough that day is
+  filled if what they finished brings something that is. The run works out only what the finish can bring
   (Because you watched, a series, a director, an actor) and takes the rest from the day's options, so it reads less than before.
   Still up to three times a day, and a title finished again counts once. The row's sheet says so: "After you finish something, your
   daily rows are worked out again, up to three times a day." learned:D-PK-6.

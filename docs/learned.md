@@ -1174,7 +1174,8 @@ limits, NT notifications, ST the manager's Status page, WT watching together, AU
   searches or Up Next and the show lookups of Pick back up; one more read (the day's pool). More of Home can move: a new row placed
   third moves the third to fifth down one place (three places change, not one), and a row swapped in from the options without
   Keep goes back where the rule puts it, as at the daily pick. One that scores under every row on Home changes nothing (before, it
-  could take the bottom place).
+  could take the bottom place). A place with nothing good enough is filled when the finish brings something that is (before, a
+  finish passed over a place with nothing, so a Home with nothing picked stayed empty until the next daily pick).
 - Code: `worker/foryou.ts` (again, choose, gathered, stayOf, FINISHED), `src/graph.ts` (picks, finished: remakes all),
   `src/home.tsx` (againOf)
 
