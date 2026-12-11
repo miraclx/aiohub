@@ -60,10 +60,11 @@ export async function setOpen(env: Env, hub: string, person: string, on: boolean
 }
 
 /* A note on someone's devices, of one of their kinds (src/data.ts, MEMBER_KINDS: 'invite', 'together'). Managers get none as managers:
-   these go to the person's own sign-ins only. */
-const tell = (env: Env, hub: string, person: string, body: string, kind: 'invite' | 'together', more: Pick<Note, 'act' | 'who'> = {}) => pushTo(env, hub, person, {title: 'Watch together', body, open: '#/me/you', ttl: 3600, urgency: 'high', ...more}, undefined, kind);
+   these go to the person's own sign-ins only. Titled in title case, without a full stop, as Apple's guidelines have a notification's
+   title (owner, 11 Dec); the body is a sentence. */
+const tell = (env: Env, hub: string, person: string, body: string, kind: 'invite' | 'together', more: Pick<Note, 'act' | 'who'> = {}) => pushTo(env, hub, person, {title: 'Watch Together', body, open: '#/me/you', ttl: 3600, urgency: 'high', ...more}, undefined, kind);
 /* A play the gate refused them (front.ts, apart: a title's versions or its file asked for, never its page opened): they are told on their
-   devices, of their 'together' kind, as the other watch-session notes are, titled "Watch together" (owner, 11 Dec: an iPhone shows a
+   devices, of their 'together' kind, as the other watch-session notes are, titled "Watch Together" (owner, 11 Dec: an iPhone shows a
    title on one line, and "You’re watching together with Family TV" was cut short): whose play holds the session (`lead`, their name:
    "Family TV is playing for your watch session. Leave it to play something else."), else what the gate says (GATE_LINES). It opens their page,
    whose bar has Leave; a device that shows a notification's buttons (Android, a computer; not an iPhone) has Leave on it too, which
@@ -78,7 +79,7 @@ export async function refusedPlay(env: Env, hub: string, person: string, lead: s
     .bind(hub, person, PROMPTED, time, PROMPT_EVERY).run();
   if (!got.meta.changes) return false;
   const body = lead ? `${lead} is playing for your watch session. ${GATE_LINES[1]}` : GATE_LINES.join(' ');
-  await pushTo(env, hub, person, {title: 'Watch together', body, open: '#/me/you', ttl: PROMPT_EVERY, urgency: 'high', act: 'leave'}, undefined, 'together');
+  await pushTo(env, hub, person, {title: 'Watch Together', body, open: '#/me/you', ttl: PROMPT_EVERY, urgency: 'high', act: 'leave'}, undefined, 'together');
   return true;
 }
 
