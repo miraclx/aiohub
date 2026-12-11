@@ -1686,6 +1686,8 @@ notifications, TS the test suite) and a number. Confidence: measured
   someone's daily rows, which reads their Trakt, is let go in a test about something else rather than left to the cap of three a day
   that earlier tests may or may not have used; and no test straddles midnight (offMidnight: the api and aiom parts wait out the last two
   minutes of a day before a test, the browser part the last five before each part that writes the day's counts). The clock-shift hook
-  works again (it threw on every request since the reads tracker read a property it did not have) and moves the browser's clock too.
+  works again (it threw on every request since the reads tracker read a property it did not have), takes fractions of a day in whole
+  seconds (a fractional unixepoch() made a page kept an hour ago a fraction short of due), and moves the browser's pages' clock too (a
+  service worker keeps the device's: its notifications are dated by the run's clock in the test).
 - Code: `tests/entry.ts` (shifted, the sql route), `tests/local.mjs` (offMidnight), `worker/trakt.ts` (forgetPause), `tests/browser.mjs`
   (newContext, resetShown), `tests/api.test.mjs`, `tests/aiom.test.mjs`
