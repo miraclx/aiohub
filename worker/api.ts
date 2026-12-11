@@ -43,7 +43,7 @@ import {HUB, added as addedToday, budgetOf, busyOf, busyQuery, countAs, hubAdded
 import type {CountRow} from './requests';
 import type {Env} from './util';
 import {uptimeOf} from './uptime';
-import {TESTING, USED, WAITED, allowance, runEvery, blocked, stayed, checkPassword, failed, getSecret, guesses, hashPassword, hosted, logged, newCode, newId, newPassword, newPin, newRecoveryCode, newToken, now, plain, putSecret, same, sha, stamp, unseal, webPlayer} from './util';
+import {TESTING, USED, WAITED, allowance, runEvery, blocked, stayed, checkPassword, failed, getSecret, guesses, hashPassword, hosted, loggedOn, newCode, newId, newPassword, newPin, newRecoveryCode, newToken, now, plain, putSecret, routeOf, same, sha, stamp, unseal, webPlayer} from './util';
 
 const TAKEN = 'Someone in this hub already has that name';
 class Bad extends Error {constructor(public status: number, message: string, public until = 0) {super(message);}}
@@ -2045,7 +2045,7 @@ async function routed(request: Request, env: Env, url: URL, ctx?: ExecutionConte
       if ((got.state === 'ok' && !got.more) || got.state === 'needs-key') await env.DB.batch([env.DB.prepare('DELETE FROM foryou_sync WHERE hub = ? AND at <= ?').bind(who.hub.id, at), ...(got.state === 'ok' ? [unrested(env, who.hub.id)] : [])]);
       // A change that reached the apps is told to the address the hub's manager set, if any (notice.ts), once the page has its
       // answer. Whether anything was written is the hub's own business, and no part of the answer.
-      const told = logged('notice', homeChanged(env, who.hub.id, {...got, changed}));
+      const told = loggedOn('notice', homeChanged(env, who.hub.id, {...got, changed}), url.pathname);
       if (ctx) ctx.waitUntil(told); else await told;
       // The hub's own Home setup may be on another server now (Use this one now, taken up by this sync): posters' address read again here.
       forgetHub(who.hub.code);
@@ -2177,7 +2177,7 @@ async function routed(request: Request, env: Env, url: URL, ctx?: ExecutionConte
           const id = second === 'invite' ? await invitedBy(env, hubId, me, body.from as string, Number(body.before)) : second;
           const got = await answerTogether(env, hubId, me, id, third === 'join');
           // What it counted before they joined is theirs too, from its start (front.ts, copied), once the page has its answer.
-          if (got.joined) {if (ctx) ctx.waitUntil(logged('together', copied(env, hubId, got.session, me))); else await logged('together', copied(env, hubId, got.session, me));}
+          if (got.joined) {if (ctx) ctx.waitUntil(loggedOn('together', copied(env, hubId, got.session, me), url.pathname)); else await loggedOn('together', copied(env, hubId, got.session, me), url.pathname);}
           return reply({});
         }
         // Leave from a notification's button (public/sw.js), which holds no id: the one they are in, if it began before that was shown.
@@ -2214,10 +2214,10 @@ async function routed(request: Request, env: Env, url: URL, ctx?: ExecutionConte
       // (Switching where progress is kept changes what their setup passes on: the same.)
       if (ctx && method !== 'GET' && (PUSHED.test([third, fourth].filter(Boolean).join('/')) || third === 'moving' || (done as {switched?: boolean} | null)?.switched)) {
         const at = now(); await env.DB.batch(marks(env, 'accounts', {hub: who.hub.id}));
-        ctx.waitUntil(logged('push', pushed(env, who.hub.id, url.origin, at)));
+        ctx.waitUntil(loggedOn('push', pushed(env, who.hub.id, url.origin, at), url.pathname));
       }
       // Someone brought back: their setups go out now, as an account's do (back flagged them already).
-      if (ctx && method === 'POST' && third === 'back') ctx.waitUntil(logged('push', pushed(env, who.hub.id, url.origin, now())));
+      if (ctx && method === 'POST' && third === 'back') ctx.waitUntil(loggedOn('push', pushed(env, who.hub.id, url.origin, now()), url.pathname));
       return reply(done);
     }
     // A save is a change of `rows` (graph.ts, spread; src/graph.ts says what it reaches): it flags the hub's setups (foryou.ts, flag) before
@@ -2259,7 +2259,7 @@ async function routed(request: Request, env: Env, url: URL, ctx?: ExecutionConte
     return reply({message: 'Not found'}, 404);
   } catch (error) {
     if (error instanceof Bad) return reply({message: error.message, ...(error.until ? {until: error.until} : {})}, error.status);
-    console.error('api', url.pathname, plain(error));
+    console.error('api', routeOf(url.pathname), plain(error));
     return reply({message: 'Something went wrong on our side'}, 500);
   }
 }

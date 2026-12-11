@@ -4,6 +4,11 @@ Newest first. Dates are the commit dates on `main`.
 
 ## 2026-12-11
 
+- The hub's error lines in its Cloudflare log now say which kind of request each came with, in a fixed word (`versions`, `items`,
+  `stream`, `episodes`, `api:people`…), never an id, a hub code or an address: on 7 December they said "front" and nothing more,
+  and which route had failed had to be worked out from the request log by the second. A failure in the site's own API logged its
+  whole path, which could hold a person's id; it now logs that word too. Worked out only when a line is written. learned:L-CF-03,
+  PRIVACY.md.
 - Opening an episode of a long show costs the hub far less. Its own look-up for ordering the episode's versions (which are probably
   another title) now asks the person's server for that episode's season, and the show's first and last seasons for the years it
   aired, instead of the show's whole episode list, and keeps each season's for the next episode. On a show of 1,500 episodes (4.7 MB

@@ -452,8 +452,9 @@ limits, NT notifications, ST the manager's Status page, WT watching together, AU
   functions, before and after), 3.7 MB plain from 21 ms and a 44 MB peak to 7 ms and 7 MB, 13 MB with versions from 99 ms and 145 MB
   to 23 ms and 25 MB, the answer byte for byte the same. And what the app is told when the hub itself fails a request no longer
   blames the server behind it ("The server behind this hub did not answer", which all 16 of these said): "Something went wrong here.
-  Try again in a moment."
-- Code: `worker/front.ts` (rightFirst, lookUp, fetched), `worker/util.ts` (borrowed, vaultKey), `worker/kept.ts` (ownViews,
+  Try again in a moment." The hub's error lines on a request say which kind of request it was, in a word of the hub's own (versions,
+  items, api:people…), never anything of its path, since these said only "front".
+- Code: `worker/front.ts` (rightFirst, lookUp, fetched), `worker/util.ts` (borrowed, vaultKey, routeOf, loggedOn), `worker/kept.ts` (ownViews,
   sharedViews, together, movedNow), `worker/search.ts` (wordsKept, warm, keyOf, searchFor), `worker/trakt.ts` (read, deliver),
   `worker/servers.ts` (mark), `worker/rows.ts` (openedBy), `worker/index.ts`
 
