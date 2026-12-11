@@ -20,7 +20,25 @@ Newest first. Dates are the commit dates on `main`.
   finished watch, so it is never added twice. Features, Flows, Failover, Limits, Rows and How it works follow (the same late
   finish; the member's message about history not back yet; a watch-session notification titled "Watch Together"; how often each
   member notification comes; a finish re-picks at once and the order rolls at most hourly).
-
+- Watching together, Activity (owner, 11 Dec): an entry now names exactly who was there for that stretch. Before, an entry carried
+  on whoever had been in the watch session: a film watched on after End (01:36 to 03:02, the watch session ended at 02:12) said "with
+  Family TV" all the way, as did one where Family TV joined and left within seconds. Now, when someone leaves or the watch session
+  ends (End, 45 minutes with nothing playing, 8 hours), every entry tied to it closes at that moment, for everyone in it, and a play
+  that goes on becomes a new entry from where the last one ended, with whoever is still in it, or nobody once it is over. The one who
+  left has their entry end when they left. Joining late splits nothing: a late joiner counts from the start, so their name is simply
+  on the entry. A finish lands on the entry where it finished; Not me on a split entry takes that entry alone; Trakt still hears one
+  play (a few minutes after a split are not "too little to count"). A watch session left with only its starter now ends by itself then,
+  telling nobody more (they were just told who left). learned:D-WT-1.
+- Watching together, who is playing (owner, 11 Dec): when the play that counts becomes someone else's (the first play, or another
+  screen taking over once it was free) or another title (a film or show, not the next episode), everyone else in the watch session
+  gets "Now playing: Blade Runner, on Ben’s screen." ("Now playing: Late Show S1 E3, on Ben’s screen." for an episode). Never for a pause, a seek, the next
+  episode or the same screen starting again; at most once in 5 minutes each; no buttons, a tap opens their page. learned:D-WT-1.
+- Watching together, Not me is a real undo (owner, 11 Dec): it took the play off their history here and their Trakt, but left their
+  own server as the session had left it, so their apps still showed the title watched, or resumed from where the others stopped, and
+  Next Up had moved on. Now their server is put back too: the watched mark the session set goes, unless they had it watched before (a
+  rewatch keeps its mark and their earlier history), and where it was left goes back to where it was before the session wrote it
+  (noted then), or is cleared. Only when nothing of the title was played after it, so on a split play Not me on an earlier stretch
+  touches nothing there. Their MDBList follows their server. learned:D-WT-1, learned:D-MD-A.
 - Right after someone finishes something, their daily rows are worked out again at once, and the new rows are sent to their
   apps' Home within seconds (owner, 11 Dec: "right after you finish something you're back on Home deciding what next"). Before,
   that waited for the background work's next run and the run after it, 5 to 10 minutes. When it can't be done at once (late at

@@ -1835,17 +1835,20 @@ async function sittingsOf(env: Env, hub: string, person: string | undefined, tim
   const upto = to < time ? to : Number.MAX_SAFE_INTEGER;
   // `version`: the version it played, in brief ("1080p · 12.4 GB"; front.ts, versionOf), when known; `subtitles`, the subtitle it started
   // with as the hub chose it, said ("English · Full (Always)"; front.ts, subtitlePick), when known.
-  const rows = await env.DB.prepare(`SELECT s.person, s.item, s.started, p.title, p.detail, s.position, p.duration, s.device, s.playing, s.paused, s.since, s.updated, p.art, s.place, s.net, s.parts, s.pauses, s.idle, p.over, s.reached, s.undone, s.reports, s.pace, s.version, s.subtitles, t.together, t.lead, t.lead_started FROM sittings s JOIN plays p ON p.hub = s.hub AND p.person = s.person AND p.item = s.item LEFT JOIN together_plays t ON t.hub = s.hub AND t.person = s.person AND t.item = s.item AND t.started = s.started WHERE s.hub = ?1 AND s.updated > ?2 AND s.updated <= ?3 ${within(whose, 's.person', 4)} ORDER BY s.updated DESC LIMIT 1000`).bind(...(whose ? [hub, to - WEEK, upto, whoseOf(whose)] : [hub, to - WEEK, upto])).all();
+  const rows = await env.DB.prepare(`SELECT s.person, s.item, s.started, p.title, p.detail, s.position, p.duration, s.device, s.playing, s.paused, s.since, s.updated, p.art, s.place, s.net, s.parts, s.pauses, s.idle, p.over, s.reached, s.undone, s.reports, s.pace, s.version, s.subtitles, s.cut, t.together, t.lead, t.lead_started FROM sittings s JOIN plays p ON p.hub = s.hub AND p.person = s.person AND p.item = s.item LEFT JOIN together_plays t ON t.hub = s.hub AND t.person = s.person AND t.item = s.item AND t.started = s.started WHERE s.hub = ?1 AND s.updated > ?2 AND s.updated <= ?3 ${within(whose, 's.person', 4)} ORDER BY s.updated DESC LIMIT 1000`).bind(...(whose ? [hub, to - WEEK, upto, whoseOf(whose)] : [hub, to - WEEK, upto])).all();
   // One with too little played is left out once it is over (see brief); while it may still be playing, it shows.
   // A title marked unwatched after it was played is a line of its own (front.ts, unmarked: `undone`), always shown.
   // A stretch in which nothing was played, the player only opened again where it was left (the app back from sleep, paused on
   // the same spot), is no new viewing: it is folded into the one before it on that title and device, which keeps when it was
   // last heard and says when it was opened again (`reopened`, the latest such).
-  type Row = {person: string; item: string; device: string; position: number; playing: number; paused: number; updated: number; parts: string | null; started: number; duration: number; undone: number; reopened?: number; reports: number; pace: number};
+  // A sitting cut where who was watching together changed (front.ts, note; learned:D-WT-1) is over: never shown as playing, and never
+  // folded into, as the next one has other people (or none).
+  type Row = {person: string; item: string; device: string; position: number; playing: number; paused: number; updated: number; parts: string | null; started: number; duration: number; undone: number; reopened?: number; reports: number; pace: number; cut: number};
   const idle = (row: Row) => !row.undone && !!row.parts && row.parts.split(' ').every(part => {const [a, b] = part.split('-').map(Number); return !(b - a >= 2);}), folded: Row[] = [], prior = new Map<string, Row>();
   for (const row of [...rows.results as Row[]].sort((a, b) => a.started - b.started)) {
+    if (row.cut) Object.assign(row, {playing: 0, paused: 0});
     const key = `${row.person}/${row.item}/${row.device}`, before = prior.get(key);
-    if (before && !before.undone && idle(row) && Math.abs(row.position - before.position) <= 5) {Object.assign(before, {updated: Math.max(before.updated, row.updated), playing: row.playing, paused: row.paused, reopened: row.started, reports: before.reports + row.reports, pace: row.pace}); continue;}
+    if (before && !before.undone && !before.cut && idle(row) && Math.abs(row.position - before.position) <= 5) {Object.assign(before, {updated: Math.max(before.updated, row.updated), playing: row.playing, paused: row.paused, reopened: row.started, reports: before.reports + row.reports, pace: row.pace}); continue;}
     prior.set(key, row); folded.push(row);
   }
   const kept = folded.sort((a, b) => b.updated - a.updated).filter(row => row.undone || (row.playing && time - row.updated < (row.paused ? PAUSED_HEARD : 900)) || !brief(row, row.duration));
@@ -1883,7 +1886,7 @@ async function sittingsOf(env: Env, hub: string, person: string | undefined, tim
     const counted = row.lead !== row.person && (!playedOn.has(key) || playedOn.get(key) === row.device);
     return {together: key, with: people.sort((a, b) => rank(a) - rank(b) || a.localeCompare(b)), ...(counted ? {counted: 1} : {})};
   };
-  return kept.map(row => {const {over, reached, undone, reports, pace: _, version, subtitles, together: __, lead: ___, lead_started: ____, ...bare} = row as typeof row & {over: number; reached: number; version: string | null; subtitles: string | null} & Shared, whole = {...bare, ...(version ? {version} : {}), ...(subtitles ? {subtitles} : {}), ...sharedOf(row as Row & Shared)}, rest = using(row) ? {...whole, used: reports} : whole; return undone ? {...rest, undone: 1} : over ? {...rest, over, reached} : {...rest, parts: shown(rest.parts, rest.duration)};});
+  return kept.map(row => {const {over, reached, undone, reports, pace: _, cut: _cut, version, subtitles, together: __, lead: ___, lead_started: ____, ...bare} = row as typeof row & {over: number; reached: number; version: string | null; subtitles: string | null} & Shared, whole = {...bare, ...(version ? {version} : {}), ...(subtitles ? {subtitles} : {}), ...sharedOf(row as Row & Shared)}, rest = using(row) ? {...whole, used: reports} : whole; return undone ? {...rest, undone: 1} : over ? {...rest, over, reached} : {...rest, parts: shown(rest.parts, rest.duration)};});
 }
 /* ---------- backups (backup.ts) ---------- */
 /* A backup is begun with the manager's password again, as Advanced is: it holds the hub's keys and everyone's app passwords. It answers
