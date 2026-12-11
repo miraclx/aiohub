@@ -33,11 +33,11 @@ const fromDefault = (values: Settings, key: keyof Settings, scope: Scope) => sco
 /* Watched titles (data.ts, watchedTitles): what each choice does, and the rows that never leave anything out, as docs/rows.md has them by
    what each row is for. "Left out everywhere" leaves it out of the rest where AIOMetadata fills them, by what MDBList has as watched;
    on someone's own page it says how far that reaches for them (data.ts, watchedReach), rather than do half of it quietly. */
-const STAY = 'the Watchlist, Up Next, New for you, Recently Watched, Pick back up, a film series to finish, and picked rows about what’s going on in film other than New to stream';
+const STAY = 'the Watchlist, Up Next, New for you, Recently Watched, Pick back up, a film series to finish, and daily rows about what’s going on in film other than New to stream';
 function watchedHint(value: Watched, scope: Scope, mine?: boolean, reach?: Reach) {
   const what = `what ${scope.level !== 'own' ? 'each person has' : mine ? 'you’ve' : 'they’ve'} watched`, you = mine ? 'you' : 'they', your = mine ? 'your' : 'their';
   if (value === 'shown') return `No row leaves out ${what}. Rows that suggest something new list it after what’s new, and are still picked for what’s new.`;
-  if (value === 'suggestions') return `Rows that suggest something new (picked rows such as Because you watched or New to stream, and Recommended) leave out ${what}. Every other row shows everything.`;
+  if (value === 'suggestions') return `Rows that suggest something new (daily rows such as Because you watched or New to stream, and Recommended) leave out ${what}. Every other row shows everything.`;
   const own = scope.level !== 'own' ? '' : reach === 'none' ? ` Without MDBList sync, only the rows that suggest something new leave it out for ${mine ? 'you: turn it on under Accounts' : 'them'}.`
     : reach === 'mdblist' ? ` For ${mine ? 'you' : 'them'} that goes by ${your} MDBList: something ${you} watched that only Trakt has stays in the other rows.` : '';
   return `Every row leaves out ${what}, but ${STAY}. Beyond the rows that suggest something new, that goes by what MDBList has as watched, so it needs MDBList sync.${own}`;
@@ -54,7 +54,7 @@ export function PlaybackEditor({hub, resolved: {values, from}, scope, set, reset
       <Setting title="Largest file" hint={values.maxSizeGb >= 100 ? 'No limit.' : `Skip anything bigger than ${values.maxSizeGb} GB.`} {...line('maxSizeGb')}>
         <input type="range" min={1} max={100} step={1} value={values.maxSizeGb} aria-label="Largest file in gigabytes" onChange={event => set('maxSizeGb', Number(event.target.value), 'Size limit saved')}/></Setting>
       <Setting column title="Audio languages" hint="Streams in these come first." {...line('languages')}><Chips all={languages} value={values.languages} onChange={value => set('languages', value)}/></Setting>
-      <Setting title="Instant streams first" hint="Streams the debrid account already has play at once. The rest make it fetch the file first, which can take minutes." {...line('cachedFirst')}><Switch label="Instant streams first" checked={values.cachedFirst} onChange={value => set('cachedFirst', value)}/></Setting>
+      <Setting title="Instant streams first" hint={`${mine ? 'Instant streams' : 'Streams the debrid account already has'} play at once. The rest have to download first, which can take minutes.`} {...line('cachedFirst')}><Switch label="Instant streams first" checked={values.cachedFirst} onChange={value => set('cachedFirst', value)}/></Setting>
       <Setting title="How long to look" hint={values.search === 'fast' ? 'Starts quickest: stops once a few instant streams turn up, within 8 seconds.' : values.search === 'thorough' ? 'Waits for every source: the most choice, the slowest to start.' : 'Stops once there are enough good instant streams, within 10 seconds.'} {...line('search')}>
         <Segments label="How long to look" value={values.search} onChange={value => set('search', value)} options={[{value: 'fast', label: 'Fast'}, {value: 'balanced', label: 'Balanced'}, {value: 'thorough', label: 'Thorough'}]}/></Setting>
     </div>
@@ -112,7 +112,8 @@ function AudioMode({values, scope, mine, line, set}: Pick<EditorProps, 'scope' |
 /* The daily limit (worker/requests.ts): a share of the hub's daily budget, in steps of 5%; set on a group or the hub, each person
    in it gets that share, measured against their own count. With Pause playing in a person's and a group's Settings, under the
    daily budget for the hub, and on a person's own page under You. The manager sets it at any level, with a slider whose far left is no
-   limit; a person sees the one that applies to them, if any, and never changes it. With no budget (none set under General and no
+   limit; a person sees the one that applies to them, if any, as hours of watching a day (never as a share of the budget), and never
+   changes it. With no budget (none set under General and no
    allowance for the site) the slider is shown but cannot be moved, and nothing is limited. The hint says what the share buys in
    hours of watching, as the slider moves; then how long until the count starts again (00:00 UTC). */
 export function DailyLimit({hub, resolved: {values, from: levels}, scope, set, reset, mine}: EditorProps) {
@@ -120,7 +121,9 @@ export function DailyLimit({hub, resolved: {values, from: levels}, scope, set, r
   const saved = values.dailyShare ?? 0, [share, setShare] = useState(saved);
   useEffect(() => setShare(saved), [saved]);
   const after = `Past it, nothing new plays until the day starts again, ${resetIn()}; browsing still works.`, buys = `${share}% · ${watchingFor(shareLimit(share, budget), perHour)}.`;
-  if (mine) return saved && budget ? <Setting title="Daily limit" hint={`${buys} Set by whoever runs the hub. ${after}`}><span className="muted nowrap">{saved}% of the hub’s budget</span></Setting> : null;
+  // A member sees only their own limit, as hours of watching (at the hub's own rate, as the gate counts it): never the hub's budget, which
+  // is the manager's alone.
+  if (mine) return saved && budget ? <Setting title="Daily limit" hint={`Set by whoever runs the hub. ${after}`}><span className="muted">{(said => `${said[0].toUpperCase()}${said.slice(1)}`)(watchingFor(shareLimit(saved, budget), perHour).replace(' of watching a day', ' a day'))}</span></Setting> : null;
   const at = share ? (share === saved ? from : scope.level) : scope.level;
   const who = at === 'own' ? 'this person' : at === 'group' ? `each person in ${scope.level === 'group' ? 'this group' : scope.names.group}` : `each person on ${scope.level === 'hub' ? 'this hub' : 'the hub'}`;
   const hint = !budget ? 'Set a daily budget for the hub first.' : share ? `${buys} A share of the hub’s daily budget for ${who}, counted on their own. ${after}` : `No limit for ${who}. Move the slider to give a share of the hub’s daily budget.`;
@@ -304,7 +307,7 @@ const ABOUT: Record<string, (w: Words) => string> = {
   seasonal: () => 'Christmas or Halloween films, only in season.',
   top10: w => `What’s most watched on a streaming service where ${w.you} last played or downloaded something, or worldwide. A different service leads each day. Not from ${w.your} own watching.`,
   new: w => `Films out to stream or buy in the last month, where ${w.you} last played or downloaded something.`,
-  ahead: w => `The earlier films of a series with a new one out in the next two weeks or the last three, by its day in ${w.your} country. It counts for more when the new one is on ${w.your} watchlist or ${w.youve} seen the series.`,
+  ahead: w => `The earlier films of a series with a new one out in the next two weeks or the last three, by its day in ${w.your} country. It ranks higher when the new one is on ${w.your} watchlist or ${w.youve} seen the series.`,
   remember: () => 'Films with an actor who died in the last week among their first four names, best first.',
   talked: () => 'The newest and best films of an actor many more people than usual are reading about, with a film out lately or soon. It can be good or bad news.',
   different: w => `Well-rated films in a genre ${w.you} haven’t been watching, a different one each day.`,
@@ -345,14 +348,14 @@ function noneOf(kind: string, code: string, words: Words) {
     ahead: 'No big release this week', remember: 'Nobody to remember this week', talked: 'Nobody in the news'}[kind] ?? 'Nothing today';
 }
 /* The kinds of pick, on the Home tab under the rows, in one list whose order is a weight (data.ts, weightOf): each day every kind offers
-   its best, each is scored (higher in the list counts for more; a strong reason of their own still wins), and the best over the bar fill
-   the picked rows, each the best left, three of a kind at most (data.ts, arrange: the picker's own rule). Each line says what
+   its best, each is scored (higher in the list wins more often; a strong reason of their own still wins), and the best over the bar fill
+   the daily rows, each the best left, three of a kind at most (data.ts, arrange: the picker's own rule). Each line says what
    it would give now and which rows it is on, worked out here as the order or a switch changes, from what the hub already has (nothing is
    asked of it): on a person's page their day's picks and options (foryou.ts), each with how it scored; on the hub's or a group's, what is
    going on there (`going`, foryou.ts goingHere), and the kinds from what someone watches say they are each person's. Set for the hub or a
    group, or changed for one person, like any setting: one order (forYouOrder), with its own reset, and each kind's switch on its own
    (forYouKinds, data.ts switchesOf): each line says where its switch is from and can go back to it, so someone who switches one kind
-   follows the level above for the rest. On a person's page also the titles they left out for good, each of which can count again.
+   follows the level above for the rest. On a person's page also the titles they left out for good, each of which can be allowed again.
    (Where Because you watched looked, forYouBecause, is retired: a value saved before is kept and changes nothing.) */
 export function ForYouEditor({resolved: {values, from, kinds}, scope, set, reset, switchKind, mine, never = [], onForget, detail, going, goingOff = [], places = []}: EditorProps & {never?: {seed: string; title: string}[]; onForget?: (item: {seed: string; title: string}) => void; detail?: ForYouDetail; going?: (Shown & {each?: true})[]; goingOff?: string[]; places?: string[]}) {
   const order = orderOf(values.forYouOrder), off = offOf(values);
@@ -380,22 +383,22 @@ export function ForYouEditor({resolved: {values, from, kinds}, scope, set, reset
   // Where a kind's switch is from: at the hub, changed from how it starts; below it, the hub's or the group's, or changed here.
   const kindFrom = (id: string) => <FromPill title={kind(id).title} from={kinds[id]} scope={scope} changed={!off.includes(id) !== startsOn(id)}
     onReset={() => switchKind(id, null, scope.level === 'hub' ? `${kind(id).title} back to the default` : `${kind(id).title} follows ${parent} again`)}/>;
-  // Picked rows with nothing good enough today, on a person's page.
+  // Daily rows with nothing good enough today, on a person's page.
   const empty = detail && places.filter(place => !holds(place)).map(number);
   return <div className="for-you-set">
     <h3 className="sub kinds-head">Kinds of pick{orderHere ? <button type="button" className="from own" onClick={() => {reset('forYouOrder'); if (values.forYouBecause && scope.level !== 'hub') reset('forYouBecause');}} aria-label={`Reset order to ${parent}`}>Order changed · Reset order</button>
       : scope.level !== 'hub' && <span className="from">Order from {from.forYouOrder === 'group' ? scope.names.group : scope.names.hub}</span>}</h3>
     <div className="card kinds-card">
-      <p className="muted lead">{`Each day every kind below offers its best for ${person ? words.them : 'each person'}, and the best of all fill the picked rows, the best highest, three of a kind at most. Higher in this list counts for more, and a strong reason still wins: on ${person ? words.your : 'their'} watchlist, out this week, watched lately. A row with nothing good enough that day is left off Home.`}</p>
+      <p className="muted lead">{`Each day every kind below offers its best for ${person ? words.them : 'each person'}, and the best of all fill the daily rows, the best highest, three of a kind at most. Higher in this list wins more often, though a strong reason can still win: on ${person ? words.your : 'their'} watchlist, out this week, watched lately. A row with nothing good enough that day is left off Home.`}</p>
       <DragDropProvider onDragEnd={event => {
         if (event.canceled || !isSortableOperation(event.operation) || !event.operation.source) return;
         const was = order.indexOf(String(event.operation.source.id)), to = event.operation.source.index;
         if (was >= 0 && was !== to) save(moved(order, was, to));
       }}><ol className="kinds" aria-label="Kinds of pick, in order">{order.map((id, index) => <KindLine key={id} line={lineOf(id)} index={index} onSwitch={on => toggle(id, on)} from={kindFrom(id)}/>)}</ol></DragDropProvider>
-      <p className="muted small foot">{`${empty?.length ? `${said(empty)} ${empty.length === 1 ? 'has' : 'have'} nothing good enough today, so ${empty.length === 1 ? 'it’s' : 'they’re'} off Home. ` : ''}Downloads count as interest, not as watched. Nothing ${words.you} download is marked watched or sent to Trakt or MDBList.`}</p>
+      <p className="muted small foot">{`${empty?.length ? `${said(empty)} ${empty.length === 1 ? 'has' : 'have'} nothing good enough today, so ${empty.length === 1 ? 'it’s' : 'they’re'} off Home. ` : ''}Downloads shape ${words.your} daily rows, but are never marked watched or sent to Trakt or MDBList.`}</p>
     </div>
-    {person && !!never.length && <div className="card settings"><Setting column title="Not picked from" hint="Titles and people left out from a picked row. Nothing is picked from them until they count again.">
-      <ul className="never">{never.map(item => <li key={item.seed}><span>{item.title}</span>{onForget && <button type="button" className="ghost small" onClick={() => onForget(item)}>Count again</button>}</li>)}</ul>
+    {person && !!never.length && <div className="card settings"><Setting column title={`Left out of ${words.your} daily rows`} hint={mine ? 'Titles and people you removed from a daily row. Nothing comes from them until you allow them again.' : 'Titles and people they removed from a daily row. Nothing comes from them until they’re allowed again.'}>
+      <ul className="never">{never.map(item => <li key={item.seed}><span>{item.title}</span>{onForget && <button type="button" className="ghost small" onClick={() => onForget(item)}>Allow again</button>}</li>)}</ul>
     </Setting></div>}
   </div>;
 }
