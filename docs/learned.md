@@ -1553,7 +1553,8 @@ notifications, TS the test suite) and a number. Confidence: measured
   look, with that thing's own actions, as Today lists anyone near or past their own limit even when folded: Background work, a job
   that needs a look (a refresh call that didn't go through, Trakt's waits today past three hours, a ready-made list gone) as its row
   under the line counting them, and the warning when it is falling behind; Show jobs shows every job. Notifications, a device's last
-  one not through (its line), or the address's not through or none sent yet (its line, with Send a test), and Change. The Refresh
+  one not through (its line), or the address's not through (its line, with Send a test), and Change; folded only once this device
+  has them on (amended 11 Dec, below). The Refresh
   address, how its last call went with Call it now and Change (Turn off and the page people can open behind Change). Nothing set up,
   Notifications shows how to set it up. Only Today opens by itself, when the hub is near its budget (80%) or past it. No open or
   folded state is remembered: each load starts from how things stand, and one tap changes it.
@@ -1564,6 +1565,13 @@ notifications, TS the test suite) and a number. Confidence: measured
   Trakt's waits today past three hours (TRAKT_LONG, the same point at which the card warns) mark the sending job; a shorter wait is
   said on the Trakt group's line and leaves Background work folded. A wait Trakt asks for counts in full as it begins
   (worker/trakt.ts, hold), so one long wait counts at once.
+- Amended 11 Dec, by the owner (a screenshot from his iPhone, the hub on its Home Screen): Notifications showed only "Also sent to
+  ntfy.sh · Nothing sent yet" with Send a test and Change, and the way to turn them on for that phone was behind Change, which
+  nothing said. Folded hid the one thing to do there. Now Notifications folds only once this device has them on (or the browser
+  can't show them at all, with them on at another device or the address); quiet is that and nothing failing. Until then the card is
+  whole: this device's Turn on notifications first (on an iPhone in Safari, how to add the hub to the Home Screen), then the address's
+  line. An address with nothing sent yet is not failing (its dot fine): nothing went wrong, and its line has Send a test. Under You a
+  member's card is this device's part alone, never folded.
 - Code: `src/pages.tsx` (Status, Today, Background, Notifications, RefreshAddress), `src/styles.css`, `tests/browser.mjs`
 - Home: [features.md](features.md), Servers and safety (Status and General; Quiet when fine, open when not).
 
