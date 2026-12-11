@@ -4,6 +4,14 @@ Newest first. Dates are the commit dates on `main`.
 
 ## 2026-12-11
 
+- Right after someone finishes something, their daily rows are worked out again at once, and the new rows are sent to their
+  apps' Home within seconds (owner, 11 Dec: "right after you finish something you're back on Home deciding what next"). Before,
+  that waited for the background work's next run and the run after it, 5 to 10 minutes. When it can't be done at once (late at
+  night before the day's picks, say), it happens within minutes, as before. What they just finished now counts as timely, so its
+  row ("Because you watched", More from its series, its director or an actor in it) comes first, above the day's usual leaders,
+  and moves down as the day goes on: by the next day it sits where it normally would. Still up to three times a day, and a title
+  finished again counts once. When each app shows the new rows is up to the app (Nuvio with a refresher, within a minute).
+  Everyone's rows are picked again once with this. learned:D-PK-7.
 - After someone finishes something, their daily rows are worked out again by the same rule as the daily pick (owner, 11 Dec): each
   row the best left, the best highest, kept rows where they are. Before, only the bottom row not kept was picked again, so a new
   "Because you watched" that beat the second row still went to the bottom. Now it goes where its score puts it and the rows under it
