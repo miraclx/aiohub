@@ -3,8 +3,9 @@ import type {ReactNode} from 'react';
 import type {Level, Row, Shown} from './data';
 
 /* A line at the foot of the page. One that says something went well fades; one that says something failed (`error`: a save the
-   hub refused, a call that did not go through) stays until it is closed, so it is never missed (App.tsx, useToast). */
-export type Toast = (text: string, error?: boolean) => void;
+   hub refused, a call that did not go through) stays until it is closed, so it is never missed (App.tsx, useToast). `undo`: an
+   Undo beside the note, which then stays a little longer (a row taken off Home, home.tsx). */
+export type Toast = (text: string, error?: boolean, undo?: () => void) => void;
 /* What a failed call says, said as an error. */
 export const fail = (toast: Toast) => (error: Error) => toast(error.message, true);
 export function useRoute(): [string[], (to: string) => void] {

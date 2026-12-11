@@ -176,8 +176,13 @@ section + section { margin-top: 44px; }
 .row-art .posters span, .row-art .covers.tall span { flex: 0 0 26px; width: 26px; border-radius: 5px; box-shadow: 0 0 0 2px var(--surface); aspect-ratio: 2 / 3; }
 .row-art :is(.posters, .covers.tall) span + span { margin-left: -12px; }
 .row-art .posters span:nth-child(n+4), .row-art .covers.tall span:nth-child(n+4) { display: none; }
-.row-art .covers:not(.tall) span { flex: 0 0 52px; width: 52px; border-radius: 5px; }
-.row-art .covers:not(.tall) span:nth-child(n+2) { display: none; }
+/* A collection's wide tiles, stacked as its posters would be (home.tsx, RowArt): up to three, each a step down and right of the one before,
+   in the same box as three posters, so a row of lists and a row of titles line up. One list is a stack of one. */
+.row-art .covers:not(.tall) { display: grid; justify-content: start; align-content: center; }
+.row-art .covers:not(.tall) span { grid-area: 1 / 1; width: 40px; aspect-ratio: 16 / 9; border-radius: 4px; box-shadow: 0 0 0 2px var(--surface); }
+.row-art .covers:not(.tall) span:nth-child(2) { margin: 8px 0 0 6px; }
+.row-art .covers:not(.tall) span:nth-child(3) { margin: 16px 0 0 12px; }
+.row-art .covers:not(.tall) span:nth-child(n+4) { display: none; }
 .row-text { flex: 1; min-width: 0; }
 .row-text h3 { font-size: 15px; margin: 0; }
 .row-text p { margin: 1px 0 0; color: var(--muted); font-size: 13px; }
@@ -185,6 +190,11 @@ section + section { margin-top: 44px; }
 .row-text .whence::after { content: " · "; font-weight: 400; }
 .row-more { color: var(--muted); font-size: 18px; }
 .row.fixed { opacity: .55; }
+/* A row switched off: in its place, greyed, its switch and grip as ever (learned:D-HM-3). */
+.row.off :is(.row-art, .row-text, .mark, .row-more) { opacity: .45; }
+.row.off .row-text h3 { font-weight: 550; }
+.remove-row { margin-top: 18px; display: grid; justify-items: start; gap: 6px; }
+.remove-row .remove { margin-top: 0; }
 /* How a row differs from the Home above (home.tsx, RowCard): filled, on here only; outlined, moved, renamed or arranged here. A tap
    target larger than the dot, above the row's own button. */
 .row-name h3 { display: inline; }
@@ -396,6 +406,9 @@ input:not([type=range]):focus { outline: 2px solid var(--accent); outline-offset
 /* A failure stays until closed: the same pill with a Close of its own (the only part that takes a tap, so it never covers the page). */
 .toast span.error { display: inline-flex; align-items: center; gap: 12px; max-width: min(520px, calc(100vw - 32px)); border-radius: 18px; text-align: left; }
 .toast span.error .close { pointer-events: auto; background: none; border: 0; color: inherit; font: inherit; font-size: 13px; text-decoration: underline; padding: 4px 0; min-height: 0; cursor: pointer; flex: none; }
+/* A note with an Undo (a row taken off Home): the Undo is the only part that takes a tap. */
+.toast span.undoable { display: inline-flex; align-items: center; gap: 14px; padding-right: 10px; }
+.toast .undo { pointer-events: auto; background: none; border: 0; color: inherit; font: inherit; font-weight: 700; text-decoration: underline; padding: 6px 8px; min-height: 0; cursor: pointer; flex: none; }
 @keyframes pop { from { transform: translateY(8px); opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
 @media (max-width: 480px) {

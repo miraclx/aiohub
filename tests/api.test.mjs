@@ -551,8 +551,15 @@ test('the player address: each person on their own AIOMetadata setup, one kept s
   assert.deepEqual(hubHome().config.collections, []); assert.equal(hubHome().config.apiKeys.mdblist, undefined);
   assert.ok(!hubHome().config.catalogs.some(item => item.source === 'mdblist'));
   assert.equal((await owner('GET', '/api/state')).body.hub.people.find(person => person.id === 'ada').ready, true);
+  // Her setup refusing the hub's sign-in for her (its app password not the one kept, here): the app is told plainly, with nothing of the
+  // server, and the failure is kept for the manager's Needs a look (front.ts, SIGNIN_FAILING); the next good sign-in lets it go.
+  {const config = playerOf('Ada L').config, kept = config.jellyfinAppPassword; config.jellyfinAppPassword = 'not-hers';
+    const refused = await stranger('POST', `${at}/Users/AuthenticateByName`, {Username: 'Ada L', Pw: player}, app('', 'd0')); config.jellyfinAppPassword = kept;
+    assert.deepEqual([refused.status, refused.body.Message], [502, 'Couldn’t sign in just now. Try again in a few minutes.']);
+    assert.deepEqual(sql("SELECT person, at = json_extract(items, '$.since') AS one FROM rows_cache WHERE kind = 'signin-failing'"), [{person: 'ada', one: 1}]);}
   const first = await stranger('POST', `${at}/Users/AuthenticateByName`, {Username: 'Ada L', Pw: player}, {...app(), 'x-test-city': 'Abuja', 'x-test-country': 'NG', 'x-test-net': 'Example Fibre, Inc.'});
   assert.equal(first.status, 200); assert.equal(first.body.User.Name, 'Ada L'); assert.match(first.body.AccessToken, /^hub/); assert.equal(fake.signIns, 1);
+  assert.deepEqual(sql("SELECT person FROM rows_cache WHERE kind = 'signin-failing'"), [], 'a good sign-in lets it go');
   // Her own setup's id and token never reach the app, and AIOStreams signed nobody in.
   const hers = [...fake.homes.entries()].find(([, made]) => made === playerOf('Ada L'))[0];
   assert.ok(!JSON.stringify(first.body).includes(hers) && !JSON.stringify(first.body).includes('aiom-token')); assert.equal(fake.upSignIns, 0);
@@ -1833,7 +1840,7 @@ test('Web Push as the RFCs say: a message sealed for one device (RFC 8291, its o
   const example = await encrypt(u('V2hlbiBJIGdyb3cgdXAsIEkgd2FudCB0byBiZSBhIHdhdGVybWVsb24'), u('BCVxsr7N_eNgVRqvHtD0zTZsEc6-VV-JvLexhqUzORcxaOzi6-AYWXvTBHm4bjyPjs7Vd8pZGH6SRpkNtoIAiw4'), u('BTBZMqHH6r4Tts7J_aSIgg'), {pair: {privateKey}, raw: asPublic}, u('DGv6ra1nlYgDCS1FRnbzlw'));
   assert.equal(b(example), 'DGv6ra1nlYgDCS1FRnbzlwAAEABBBP4z9KsN6nGRTbVYI_c7VJSPQTBtkgcy27mlmlMoZIIgDll6e3vCYLocInmYWAmS6TlzAC8wEqKK6PBru3jl7A_yl95bQpu6cVPTpK4Mqgkf1CXztLVBSt2Ks3oZwbuwXPXLWyouBWLVWGNWQexSgSxsj_Qulcy4a-fN');
   // Any message, with a key pair made for it alone: the device reads it back with its own keys, and two are never alike.
-  const device = deviceFor('unit'), text = JSON.stringify({title: 'It needs you', body: 'Ada left the hub.', open: '#/hub/status'});
+  const device = deviceFor('unit'), text = JSON.stringify({title: 'Needs a Look', body: 'Ada left the hub.', open: '#/hub/status'});
   const [one, two] = await Promise.all([1, 2].map(() => encrypt(new TextEncoder().encode(text), device.ecdh.getPublicKey(), device.auth)));
   const read = opened(Buffer.from(one), device); assert.equal(read.text, text); assert.equal(read.rs, 4096); assert.equal(read.keyid.length, 65);
   assert.notEqual(b(one), b(two)); assert.equal(opened(Buffer.from(two), device).text, text);
@@ -1870,7 +1877,7 @@ test('notifications on a device: the site’s key made once and kept sealed; a d
   const settle = async (from, n) => {for (let i = 0; i < 100 && pushed().length < from + n; i++) await new Promise(done => setTimeout(done, 50)); await new Promise(done => setTimeout(done, 300));};
   let from = pushed().length; assert.equal((await owner('PUT', '/api/push', {...phone.json, on: true})).status, 200); await settle(from, 1);
   const hello = pushed().slice(from); assert.deepEqual(hello.map(one => one.path), ['/notify/fcm.googleapis.com/fcm/send/owner-phone']);
-  assert.deepEqual(JSON.parse(opened(hello[0].body, phone).text), {title: 'Notifications are on', body: 'Your hub can reach you on this device.', open: '#/hub/status'});
+  assert.deepEqual(JSON.parse(opened(hello[0].body, phone).text), {title: 'Notifications Are On', body: 'Your hub can reach you on this device.', open: '#/hub/status'});
   assert.deepEqual([hello[0].headers.ttl, hello[0].headers.urgency], ['300', 'high']);
   // Once for each turning on: the same device sent again by the same sign-in is not told again, tap or not.
   from = pushed().length; for (const again of [{...phone.json, on: true}, phone.json]) assert.equal((await owner('PUT', '/api/push', again)).status, 200);
@@ -1883,7 +1890,7 @@ test('notifications on a device: the site’s key made once and kept sealed; a d
   const test_ = pushed().slice(from); assert.equal(test_.length, 1); assert.equal(test_[0].path, '/notify/fcm.googleapis.com/fcm/send/owner-phone');
   assert.deepEqual([test_[0].headers['content-encoding'], test_[0].headers['content-type'], test_[0].headers.ttl, test_[0].headers.urgency], ['aes128gcm', 'application/octet-stream', '300', 'high']);
   const claims = vapidOf(test_[0].headers.authorization, key, 'https://fcm.googleapis.com'); assert.equal(claims.sub, BASE); assert.ok(claims.exp > Date.now() / 1000 && claims.exp <= Date.now() / 1000 + 86400);
-  assert.deepEqual(JSON.parse(opened(test_[0].body, phone).text), {title: 'A test', body: 'This is how your hub’s notifications look.', open: '#/hub/status'});
+  assert.deepEqual(JSON.parse(opened(test_[0].body, phone).text), {title: 'A Test', body: 'This is how your hub’s notifications look.', open: '#/hub/status'});
   // When the last one was sent, for the card's line ("On · 1 device · Sent 12:04"), and that it went through.
   let shown = (await owner('GET', '/api/state')).body.hub.push; assert.ok(Math.abs(shown.last - Date.now() / 1000) < 60, JSON.stringify(shown)); assert.equal(shown.failing, undefined);
   // The manager's lines go to their devices (worker/failover.ts, send): a new line under Needs a look (worker/needs.ts), as it is said,
@@ -1898,7 +1905,7 @@ test('notifications on a device: the site’s key made once and kept sealed; a d
   try {
     sql(`UPDATE people SET left_at = unixepoch() WHERE hub = '${hubId}' AND id = 'ada'; UPDATE rows_cache SET at = at - 1000 WHERE hub = '${hubId}' AND kind = 'needs'`); await step();
     const told = pushed().slice(from).map(one => ({one, said: JSON.parse(opened(one.body, phone).text)})).filter(({said}) => said.body.endsWith('left the hub.'));
-    assert.equal(told.length, 1); assert.deepEqual(told[0].said, {title: 'It needs you', body: `${ada} left the hub.`, open: '#/hub/status'});
+    assert.equal(told.length, 1); assert.deepEqual(told[0].said, {title: 'Needs a Look', body: `${ada} left the hub.`, open: '#/hub/status'});
     assert.deepEqual([told[0].one.headers.ttl, told[0].one.headers.urgency], ['86400', 'high']); vapidOf(told[0].one.headers.authorization, key, 'https://fcm.googleapis.com');
   } finally {sql(`UPDATE people SET left_at = 0 WHERE hub = '${hubId}' AND id = 'ada'; DELETE FROM rows_cache WHERE hub = '${hubId}' AND kind = 'needs'; DELETE FROM sessions WHERE id = '${twice.id}'`);}
   // A device its push service no longer has (410, as for one that dropped it) is forgotten at the first send; one busy (429) is kept.
@@ -1921,7 +1928,7 @@ test('notifications on a device: the site’s key made once and kept sealed; a d
   // opening their own page; nothing to the manager's.
   const theirs = deviceFor('ada-phone'); from = pushed().length; assert.equal((await guest('PUT', '/api/push', {...theirs.json, on: true})).status, 200); await settle(from, 1);
   const theirHello = pushed().slice(from); assert.deepEqual(theirHello.map(one => one.path), ['/notify/fcm.googleapis.com/fcm/send/ada-phone']);
-  assert.deepEqual(JSON.parse(opened(theirHello[0].body, theirs).text), {title: 'Notifications are on', body: 'Your hub can reach you on this device.', open: '#/me'});
+  assert.deepEqual(JSON.parse(opened(theirHello[0].body, theirs).text), {title: 'Notifications Are On', body: 'Your hub can reach you on this device.', open: '#/me'});
   from = pushed().length; assert.equal((await guest('PUT', '/api/push', {...theirs.json, on: true})).status, 200); await settle(from, 1); assert.equal(pushed().length, from, 'told once');
   assert.deepEqual(sql("SELECT person FROM pushes WHERE person != '#hub'").map(one => one.person), ['ada']);
   assert.deepEqual(await pushOf(guest), {devices: 1, here: true}); assert.deepEqual(await pushOf(owner), {devices: 1, here: true});
@@ -1999,12 +2006,12 @@ test('a member’s own notifications, in words: nearing the daily limit (the sha
   const midnight = Date.UTC(2026, 11, 9) / 1000;
   const at = midnight + 17 * 3600 + 40 * 60, ada = {id: 'ada', count: 0, limit: 1000, needs: []}, said = lines => lines.map(line => [line.kind, line.key, line.title, line.body, line.open]);
   assert.deepEqual(said(linesOf({...ada, count: 799}, at)), []);
-  assert.deepEqual(said(linesOf({...ada, count: 800}, at)), [['near', 'near 2026-12-09', 'Daily limit', 'You’ve used 80% of today’s limit.', '#/me/you']]);
+  assert.deepEqual(said(linesOf({...ada, count: 800}, at)), [['near', 'near 2026-12-09', 'Daily Limit', 'You’ve used 80% of today’s limit.', '#/me/you']]);
   assert.equal(linesOf({...ada, count: 999}, at)[0].body, 'You’ve used 99% of today’s limit.', 'the share used, rounded down: never 100% short of the limit');
-  assert.deepEqual(said(linesOf({...ada, count: 1000}, at)), [['limit', 'limit 2026-12-09', 'Daily limit', 'You’ve reached today’s limit. Plays start again in about 6 hours.', '#/me/you']]);
+  assert.deepEqual(said(linesOf({...ada, count: 1000}, at)), [['limit', 'limit 2026-12-09', 'Daily Limit', 'You’ve reached today’s limit. Plays start again in about 6 hours.', '#/me/you']]);
   assert.equal(linesOf({...ada, count: 1000}, midnight + 23.5 * 3600)[0].body, 'You’ve reached today’s limit. Plays start again in under an hour.');
   assert.deepEqual(said(linesOf({...ada, limit: 0, count: 5000}, at)), [], 'no limit, nothing');
-  assert.deepEqual(said(linesOf({...ada, needs: ['trakt-again', 'silent Strand · Mac', 'limit', 'owed']}, at)), [['trakt', 'trakt-again', 'Trakt', 'Trakt needs you to sign in again.', '#/me/accounts'], ['silent', 'silent Strand · Mac', 'Your apps', 'Strand stopped reporting plays. Check it’s up to date.', '#/me/devices']]);
+  assert.deepEqual(said(linesOf({...ada, needs: ['trakt-again', 'silent Strand · Mac', 'limit', 'owed']}, at)), [['trakt', 'trakt-again', 'Trakt', 'Trakt needs you to sign in again.', '#/me/accounts'], ['silent', 'silent Strand · Mac', 'Your Apps', 'Looks like you’re watching on Strand, but it isn’t sending your progress. Check it’s up to date.', '#/me/devices']]);
   for (const away of [{paused: true}, {left: true}]) assert.deepEqual(linesOf({...ada, ...away, count: 1000, needs: ['trakt-again', 'silent Strand · Mac']}, at), [], JSON.stringify(away));
   // Trakt refusing her own account in the last day (worker/trakt.ts, ACCOUNT_REFUSED): locked, or a list or her watchlist full. Hers alone
   // (learned:D-ST-2); not another refusal, and not while Trakt wants her to sign in again, which says more.
@@ -2039,7 +2046,7 @@ test('a member is told on their devices: nearing their limit, then reaching it, 
     assert.equal((await owner('PUT', '/api/push/off', {off: ['near']})).status, 404, 'the manager’s lines have no kinds');
     const opened_ = (from, device, end) => pushed().slice(from).filter(one => one.path.endsWith(end)).map(one => ({said: JSON.parse(opened(one.body, device).text), ttl: one.headers.ttl}));
     const start = pushed().length; let from = start; sql(`INSERT INTO requests_people (day, hub, person, count, extra) VALUES ('${day}', '${hubId}', 'ada', 820, 0) ON CONFLICT DO UPDATE SET count = 820, extra = 0`); await step();
-    assert.deepEqual(opened_(from, phone, '/ada-member-phone'), [{said: {title: 'Daily limit', body: 'You’ve used 82% of today’s limit.', open: '#/me/you'}, ttl: '21600'}]);
+    assert.deepEqual(opened_(from, phone, '/ada-member-phone'), [{said: {title: 'Daily Limit', body: 'You’ve used 82% of today’s limit.', open: '#/me/you'}, ttl: '21600'}]);
     assert.deepEqual(opened_(from, laptopDevice, '/ada-member-laptop'), [], 'turned off on the laptop');
     from = pushed().length; await step(); assert.equal(pushed().length, from, 'once that day');
     sql(`UPDATE requests_people SET count = 1000 WHERE hub = '${hubId}' AND person = 'ada' AND day = '${day}'`); await step();
@@ -2091,14 +2098,14 @@ test('watching together: each person’s to turn on (off to start with); only th
     for (const people of [[], ['nobody'], ['ada'], 'ben']) assert.equal((await ada.ask('POST', '/api/together', {people})).status, 400, JSON.stringify(people));
     let from = pushed().length;
     const started = await ada.ask('POST', '/api/together', {people: ['ben']}); assert.equal(started.status, 200); const id = started.body.id;
-    assert.deepEqual(said(from, benPhone, '/together-ben'), [{title: 'Watch together', body: `${adaName} wants to watch together. Join?`, open: '#/me/you', act: 'invite', who: adaName}]); assert.deepEqual(said(from, adaPhone, '/together-ada'), []);
+    assert.deepEqual(said(from, benPhone, '/together-ben'), [{title: 'Watch Together', body: `${adaName} wants to watch together. Join?`, open: '#/me/you', act: 'invite', who: adaName}]); assert.deepEqual(said(from, adaPhone, '/together-ada'), []);
     assert.equal((await ada.ask('POST', '/api/together', {people: ['ben']})).status, 409, 'one at a time');
     assert.deepEqual((await mine(ada)).now, {id, starter: 'ada', started: (await mine(ada)).now.started, people: [{id: 'ada', name: adaName, joined: true}, {id: 'ben', name: benName}]});
     const asked = await mine(ben); assert.deepEqual(asked.invites.map(one => [one.id, one.starter, one.name]), [[id, 'ada', adaName]]); assert.equal(asked.now, undefined);
     // Someone not asked cannot join; Join tells the starter, once.
     assert.equal((await owner('POST', `/api/together/${id}/join`, {})).status, 403);
     from = pushed().length; assert.equal((await ben.ask('POST', `/api/together/${id}/join`, {})).status, 200);
-    assert.deepEqual(said(from, adaPhone, '/together-ada'), [{title: 'Watch together', body: `${benName} joined.`, open: '#/me/you'}]); assert.deepEqual(said(from, benPhone, '/together-ben'), []);
+    assert.deepEqual(said(from, adaPhone, '/together-ada'), [{title: 'Watch Together', body: `${benName} joined.`, open: '#/me/you'}]); assert.deepEqual(said(from, benPhone, '/together-ben'), []);
     from = pushed().length; assert.equal((await ben.ask('POST', `/api/together/${id}/join`, {})).status, 200); assert.equal(pushed().length, from, 'joined already: nothing more');
     assert.deepEqual((await mine(ben)).now.people, [{id: 'ada', name: adaName, joined: true}, {id: 'ben', name: benName, joined: true}]); assert.deepEqual((await mine(ben)).invites, []);
     // Turned off in a session: they stay in it, named to those in it; no new invites, and not listed to pick.
@@ -2108,7 +2115,7 @@ test('watching together: each person’s to turn on (off to start with); only th
     // Only the starter ends it; Leave ends it for Ben alone, and Ada, who started it, is told (he is not); once.
     assert.equal((await ben.ask('POST', `/api/together/${id}/end`, {})).status, 403);
     from = pushed().length; assert.equal((await ben.ask('POST', `/api/together/${id}/leave`, {})).status, 200); assert.equal((await mine(ben)).now, undefined); assert.deepEqual((await mine(ada)).now.people, [{id: 'ada', name: adaName, joined: true}]);
-    assert.deepEqual(said(from, adaPhone, '/together-ada'), [{title: 'Watch together', body: `${benName} left.`, open: '#/me/you'}]); assert.deepEqual(said(from, benPhone, '/together-ben'), []);
+    assert.deepEqual(said(from, adaPhone, '/together-ada'), [{title: 'Watch Together', body: `${benName} left.`, open: '#/me/you'}]); assert.deepEqual(said(from, benPhone, '/together-ben'), []);
     from = pushed().length; assert.equal((await ben.ask('POST', `/api/together/${id}/leave`, {})).status, 200); assert.equal(pushed().length, from, 'left already: nothing more');
     // Nobody else still in it: ending it tells nobody.
     assert.equal((await ada.ask('POST', `/api/together/${id}/end`, {})).status, 200); assert.equal((await mine(ada)).now, undefined); assert.equal(pushed().length, from);
@@ -2135,14 +2142,14 @@ test('watching together: each person’s to turn on (off to start with); only th
     assert.equal((await ada.ask('POST', '/api/together/now/leave', {})).status, 400);
     assert.equal((await ada.ask('POST', '/api/together/now/leave', {before: begun - 1})).status, 404, 'a later one is never left'); assert.equal((await mine(ada)).now.id, his);
     from = pushed().length; assert.equal((await ada.ask('POST', '/api/together/now/leave', {before: begun})).status, 200); assert.equal((await mine(ada)).now, undefined);
-    assert.deepEqual(said(from, benPhone, '/together-ben'), [{title: 'Watch together', body: `${adaName} left.`, open: '#/me/you'}]); assert.deepEqual(said(from, adaPhone, '/together-ada'), []);
+    assert.deepEqual(said(from, benPhone, '/together-ben'), [{title: 'Watch Together', body: `${adaName} left.`, open: '#/me/you'}]); assert.deepEqual(said(from, adaPhone, '/together-ada'), []);
     assert.equal((await ada.ask('POST', '/api/together/now/leave', {before: begun})).status, 404, 'in none now'); assert.equal((await owner('POST', '/api/together/now/leave', {before: begun})).status, 403);
     assert.equal((await ben.ask('POST', `/api/together/${his}/end`, {})).status, 200);
     // End tells everyone else still in it, never the starter. An end by itself (45 minutes with nothing moving) tells nobody, and nor does
     // End on one already over so.
     const five = (await ben.ask('POST', '/api/together', {people: ['ada']})).body.id; assert.equal((await ada.ask('POST', `/api/together/${five}/join`, {})).status, 200);
     from = pushed().length; assert.equal((await ben.ask('POST', `/api/together/${five}/end`, {})).status, 200);
-    assert.deepEqual(said(from, adaPhone, '/together-ada'), [{title: 'Watch together', body: `${benName} ended the watch session.`, open: '#/me/you'}]); assert.deepEqual(said(from, benPhone, '/together-ben'), []);
+    assert.deepEqual(said(from, adaPhone, '/together-ada'), [{title: 'Watch Together', body: `${benName} ended the watch session.`, open: '#/me/you'}]); assert.deepEqual(said(from, benPhone, '/together-ben'), []);
     const six = (await ben.ask('POST', '/api/together', {people: ['ada']})).body.id; assert.equal((await ada.ask('POST', `/api/together/${six}/join`, {})).status, 200);
     sql(`UPDATE together SET started = started - 2701 WHERE id = '${six}'`); from = pushed().length;
     assert.equal((await ben.ask('POST', `/api/together/${six}/end`, {})).status, 200); assert.equal(sql(`SELECT why FROM together WHERE id = '${six}'`)[0].why, 'idle'); assert.equal((await mine(ada)).now, undefined); assert.equal(pushed().length, from, 'over by itself: nobody told');
@@ -2152,7 +2159,7 @@ test('watching together: each person’s to turn on (off to start with); only th
     // manager's sign-in (a person's page open beside the manager's): refused, so the notification opens her page.
     sql(`INSERT INTO people (hub, id, grp, name, data, jf, invite, created, together_open) SELECT hub, 'tg-cy', grp, 'Cy Tg', '{}', 'jf-tg-cy', 'inv-tg-cy', unixepoch(), 1 FROM people WHERE hub = '${hubId}' AND id = 'ada'`);
     from = pushed().length; const seven = (await ben.ask('POST', '/api/together', {people: ['ada']})).body.id, shown = sql(`SELECT started FROM together WHERE id = '${seven}'`)[0].started;
-    assert.deepEqual(said(from, adaPhone, '/together-ada'), [{title: 'Watch together', body: `${benName} wants to watch together. Join?`, open: '#/me/you', act: 'invite', who: benName}]);
+    assert.deepEqual(said(from, adaPhone, '/together-ada'), [{title: 'Watch Together', body: `${benName} wants to watch together. Join?`, open: '#/me/you', act: 'invite', who: benName}]);
     sql(`INSERT INTO together (id, hub, starter, started, moved) VALUES ('tg-cy-1', '${hubId}', 'tg-cy', ${shown + 1}, ${shown + 1});
       INSERT INTO together_people (together, hub, person, invited, joined, answered) VALUES ('tg-cy-1', '${hubId}', 'tg-cy', ${shown + 1}, ${shown + 1}, ${shown + 1}), ('tg-cy-1', '${hubId}', 'ada', ${shown + 1}, 0, 0)`);
     for (const body of [{}, {from: benName}, {before: shown}, {from: '', before: shown}, {from: 1, before: shown}]) assert.equal((await ada.ask('POST', '/api/together/invite/join', body)).status, 400, JSON.stringify(body));
@@ -2162,7 +2169,7 @@ test('watching together: each person’s to turn on (off to start with); only th
     assert.deepEqual((await mine(ada)).invites.map(one => one.id), ['tg-cy-1', seven], 'nothing answered yet');
     from = pushed().length; assert.equal((await ada.ask('POST', '/api/together/invite/join', {from: benName, before: shown})).status, 200);
     assert.equal((await mine(ada)).now.id, seven); assert.deepEqual((await mine(ada)).invites.map(one => one.id), ['tg-cy-1'], 'Cy’s still waits');
-    assert.deepEqual(said(from, benPhone, '/together-ben'), [{title: 'Watch together', body: `${adaName} joined.`, open: '#/me/you'}]);
+    assert.deepEqual(said(from, benPhone, '/together-ben'), [{title: 'Watch Together', body: `${adaName} joined.`, open: '#/me/you'}]);
     assert.equal((await ada.ask('POST', '/api/together/invite/join', {from: benName, before: shown})).status, 404, 'answered already');
     from = pushed().length; assert.equal((await ada.ask('POST', '/api/together/invite/no', {from: 'Cy Tg', before: shown + 1})).status, 200); assert.equal(pushed().length, from, 'Not now: nobody told');
     assert.deepEqual((await mine(ada)).invites, []); assert.equal((await mine(ada)).now.id, seven, 'still in Ben’s');
@@ -3039,6 +3046,16 @@ test('the source graph: a finished watch re-picks every place not kept, 3 a day;
   assert.deepEqual((await (await fetch(`${BASE}/api/__test/graph`)).json()).unmarked, []);
 });
 /* What the site works out for itself (src/data.ts), read as it is. */
+test('a history copy stopped for a day, or not yet back in their apps, is no Needs a look line and is told to nobody: Background work says each, by name (learned:D-ST-2)', {skip: !process.features.typescript}, async () => {
+  const {registerHooks} = await import('node:module');
+  const hooks = registerHooks({load: (url, context, next) => url.endsWith('.json') ? {format: 'module', source: `export default ${readFileSync(new URL(url), 'utf8')}`, shortCircuit: true} : next(url, context)});
+  const {needsOf, backgroundNotes} = await import('../src/data.ts'); hooks.deregister();
+  const now = Date.now(), t = Math.floor(now / 1000), ada = {id: 'ada', name: 'Ada', history: null, level: {failing: t - 90_000, why: 'Trakt didn’t answer just now.'}, historyOwed: t - 2 * 86400};
+  assert.deepEqual(needsOf([ada], [], now), []);
+  assert.deepEqual(backgroundNotes([ada], now), ['Copying Ada’s watch history has stopped for now. It tries again by itself.', 'Some of Ada’s history isn’t back in their apps yet. It keeps trying by itself.']);
+  // Under a day of failing it is not said at all; nor anything of someone who left.
+  assert.deepEqual(backgroundNotes([{...ada, level: {failing: t - 3600, why: 'x'}, historyOwed: undefined}], now), []); assert.deepEqual(backgroundNotes([{...ada, left: t}], now), []);
+});
 test('the Watchlist says Trakt and MDBList only where both fill it, and a season’s rows are offered by the day in UTC', {skip: !process.features.typescript}, async () => {
   const {registerHooks} = await import('node:module');
   const hooks = registerHooks({load: (url, context, next) => url.endsWith('.json') ? {format: 'module', source: `export default ${readFileSync(new URL(url), 'utf8')}`, shortCircuit: true} : next(url, context)});

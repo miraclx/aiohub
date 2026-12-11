@@ -2230,6 +2230,62 @@ test('while Trakt keeps refusing, calls wait in order: a stop ends a waiting pau
   assert.deepEqual(sent[1].body, ticked); assert.deepEqual(sent[1].body.shows[0].seasons, [{number: 1, episodes: [{number: 2, watched_at: ticked.shows[0].seasons[0].episodes[0].watched_at}]}]);
   assert.deepEqual(waiting(), []); await cron(); await pause(500); assert.equal(trakt.calls.length, 2);
 });
+test('a finished watch kept after a fault that may have reached Trakt, and long over: her history is read first, five minutes after that try; there, nothing is sent; not there, it goes to history at the time it ended; not read, it waits; only 429s, or within two minutes, as before', async () => {
+  // Each a stop at 80% or more kept an hour ago (worker/trakt.ts, late). `doubt`: when the latest try that met a fault on Trakt's
+  // side was (1: long ago), so it may have got through, and Trakt dates a stop when it takes it.
+  const hour = Math.floor(Date.now() / 1000) - 3600, at = time => new Date(time * 1000).toISOString();
+  const film = tmdb => ({movie: {ids: {tmdb, imdb: `tt${tmdb}00`}}}), episode = number => ({show: {ids: {tmdb: 88410, imdb: 'tt8841000'}}, episode: {season: 1, number}});
+  const keep = (item, target, doubt, made = hour) => sql(`INSERT INTO trakt_outbox (hub, person, item, kind, path, body, made, tries, next, doubt) SELECT id, 'ada', 'late:${item}', 'stop', '/scrobble/stop', '${JSON.stringify({...target, progress: 92})}', ${made}, 3, 0, ${doubt} FROM hubs`);
+  const looks = () => trakt.reads.filter(read => /^\/sync\/history\/(movies|episodes)$/.test(read.where));
+  const run = async () => {trakt.calls = []; trakt.reads = []; await cron(); await pause(500); return trakt.calls.map(({path, body}) => ({path, body}));};
+  const before = trakt.added.length;
+  // Its stop got through after all, dated by Trakt half an hour after it ended (as the cron's stop for a player gone quiet is
+  // first sent): found, so nothing is sent and it is done.
+  keep('a', film(88401), 1); trakt.added.push({id: ++trakt.playId, watched_at: at(hour + 1800), action: 'scrobble', type: 'movie', movie: film(88401).movie});
+  assert.deepEqual(await run(), [], 'on Trakt already: nothing sent'); assert.deepEqual(waiting(), []);
+  assert.deepEqual(looks().map(read => read.where), ['/sync/history/movies'], 'one read');
+  assert.ok(looks()[0].query.startsWith(`start_at=${encodeURIComponent(at(hour - 60))}&end_at=`), looks()[0].query);
+  // Not there: another episode of the show in that time, and this one a day before, are not it. It goes to history dated when
+  // it ended, never as a stop Trakt would date now.
+  keep('b', episode(2), 1);
+  trakt.added.push({id: ++trakt.playId, watched_at: at(hour + 600), action: 'scrobble', type: 'episode', episode: {season: 1, number: 3}, show: episode(2).show},
+    {id: ++trakt.playId, watched_at: at(hour - 86400), action: 'scrobble', type: 'episode', episode: {season: 1, number: 2}, show: episode(2).show});
+  assert.deepEqual(await run(), [{path: '/sync/history', body: {shows: [{ids: episode(2).show.ids, seasons: [{number: 1, episodes: [{number: 2, watched_at: at(hour)}]}]}]}}]);
+  assert.deepEqual(waiting(), []); assert.deepEqual(looks().map(read => read.where), ['/sync/history/episodes']);
+  // The read meets a fault: nothing is sent, and it waits to be tried again like any call Trakt did not take; next time, read
+  // again, and not there, it goes to history.
+  keep('c', film(88403), 1); trakt.failReads = 1;
+  assert.deepEqual(await run(), [], 'not read: nothing sent'); assert.deepEqual(waiting(), [{kind: 'stop', path: '/scrobble/stop'}]);
+  assert.deepEqual(sql("SELECT tries, doubt, next > unixepoch() AS later FROM trakt_outbox WHERE item = 'late:c'"), [{tries: 4, doubt: 1, later: 1}]); assert.equal(trakt.failReads, 0);
+  sql("UPDATE trakt_outbox SET next = 0 WHERE item = 'late:c'");
+  assert.deepEqual(await run(), [{path: '/sync/history', body: {movies: [{ids: film(88403).movie.ids, watched_at: at(hour)}]}}]); assert.deepEqual(waiting(), []); assert.equal(looks().length, 1);
+  // Only 429s (it never reached Trakt): to history dated when it ended, with no read, as before.
+  keep('d', film(88404), 0);
+  assert.deepEqual(await run(), [{path: '/sync/history', body: {movies: [{ids: film(88404).movie.ids, watched_at: at(hour)}]}}]); assert.deepEqual(looks(), []); assert.deepEqual(waiting(), []);
+  // After a fault but within two minutes of its end: again as the stop it is (Trakt does not count one twice), with no read.
+  const near = row => Math.abs(row.doubt - Date.now() / 1000) < 30, row = item => sql(`SELECT tries, doubt, next FROM trakt_outbox WHERE item = 'late:${item}'`)[0];
+  keep('e', film(88405), 1, Math.floor(Date.now() / 1000) - 30); trakt.stop = 503;
+  assert.deepEqual(await run(), [{path: '/scrobble/stop', body: {...film(88405), progress: 92}}]); assert.deepEqual(looks(), []); trakt.stop = 201;
+  // That stop met a fault (503): kept, noted as tried now. Long over by its next try, and its last try a minute ago: not read
+  // yet, so the read cannot miss what that try did; left untried until five minutes after it. At six minutes: read, not there,
+  // to history dated when it ended.
+  assert.deepEqual(waiting(), [{kind: 'stop', path: '/scrobble/stop'}]); assert.ok(near(row('e')), JSON.stringify(row('e')));
+  sql(`UPDATE trakt_outbox SET made = ${hour}, doubt = unixepoch() - 60, next = 0 WHERE item = 'late:e'`); const tries = row('e').tries;
+  assert.deepEqual(await run(), [], 'a minute after: nothing sent'); assert.deepEqual(looks(), [], 'nor read');
+  assert.deepEqual(waiting(), [{kind: 'stop', path: '/scrobble/stop'}]); assert.equal(row('e').tries, tries, 'untried'); assert.equal(row('e').next - row('e').doubt, 300);
+  sql("UPDATE trakt_outbox SET doubt = unixepoch() - 360, next = 0 WHERE item = 'late:e'");
+  assert.deepEqual(await run(), [{path: '/sync/history', body: {movies: [{ids: film(88405).movie.ids, watched_at: at(hour)}]}}]); assert.equal(looks().length, 1); assert.deepEqual(waiting(), []);
+  // The cron's stop for a player gone quiet an hour ago meets a fault as it is first sent: kept, noted as tried now, and not read
+  // in the next run. Five minutes on, read: it got through, dated when Trakt took it, so nothing more is sent.
+  sql(`INSERT INTO plays (hub, person, item, title, position, duration, updated, ids, scrobbled) SELECT id, 'ada', 'late-f', 'Late F', 5400, 6000, ${hour}, '${JSON.stringify(film(88406))}', 'playing' FROM hubs`); trakt.stop = 503;
+  assert.deepEqual(await run(), [{path: '/scrobble/stop', body: {...film(88406), progress: 90}}]); trakt.stop = 201;
+  const quiet = sql("SELECT made, doubt FROM trakt_outbox WHERE item = 'late-f'")[0]; assert.equal(quiet.made, hour); assert.ok(near(quiet), JSON.stringify(quiet));
+  sql("UPDATE trakt_outbox SET next = 0 WHERE item = 'late-f'"); assert.deepEqual(await run(), []); assert.deepEqual(looks(), [], 'not read so soon');
+  trakt.added.push({id: ++trakt.playId, watched_at: at(quiet.doubt), action: 'scrobble', type: 'movie', movie: film(88406).movie});
+  sql("UPDATE trakt_outbox SET doubt = doubt - 300, next = 0 WHERE item = 'late-f'");
+  assert.deepEqual(await run(), [], 'on Trakt: nothing sent'); assert.equal(looks().length, 1); assert.deepEqual(waiting(), []);
+  sql("DELETE FROM plays WHERE item = 'late-f'"); trakt.added.splice(before); trakt.calls = []; trakt.reads = [];
+});
 test('a start that had to wait is sent as the title is by then: still playing, with how far in it has got; paused since, as a pause; stopped since, not at all; a short wait is sat out without the cron', async () => {
   const film = {movie: {ids: {tmdb: 550, imdb: 'tt0137523'}}}, held = () => sql("SELECT at FROM runs WHERE job = 'trakt-pause' AND at > unixepoch()");
   const state = () => sql(`SELECT scrobbled FROM plays WHERE item = '${LEFT}'`)[0].scrobbled;
@@ -3041,6 +3097,18 @@ test('lists shared with the hub: hers alone to share, her own or ones she liked;
   } finally {await idle(); sql("DELETE FROM shared_lists WHERE hub = 'elsewhere'; DELETE FROM requests WHERE hub = 'elsewhere'; DELETE FROM requests_people WHERE hub = 'elsewhere'; DELETE FROM secrets WHERE hub = 'elsewhere'; DELETE FROM rows_keys WHERE hub = 'elsewhere'; DELETE FROM people WHERE hub = 'elsewhere'; DELETE FROM groups WHERE hub = 'elsewhere'; DELETE FROM hubs WHERE id = 'elsewhere'");}
   // Renamed too on Dot's Home, where it was not given a name of its own.
   await syncAll(); assert.equal(listRow(mineId).name, 'Heist nights, extended');
+  // A list as a row of its own on the hub's Home is a row of titles in the apps, so the site pictures it by its posters as any row
+  // (src/home.tsx, RowArt). The hub's setup never holds it: its posters are asked of the setup of someone who follows that Home under
+  // its content limit (not Ben, under Kids; not Dot, with a Home of her own), and kept like the rest.
+  {
+    const hubNow = (await owner('GET', '/api/state')).body.hub, was = hubNow.rows, key = `shared.${mineId}`;
+    assert.equal((await owner('PUT', '/api/hub', {...hubNow, rows: [{id: key, title: 'Heist nights', kind: 'List', source: 'Shared by Ada', origin: 'hub', on: true}, ...was]})).status, 200); await syncAll();
+    fake.catalogs = []; const posters = (await owner('GET', '/api/previews')).body.rows[key], via = fake.catalogs.splice(0).filter(one => one.endsWith(`.list_shared_${mineId}`));
+    assert.equal(via.length, 1, 'asked once'); assert.equal(posters?.length, 2); assert.equal(posters[0].split('/')[3], via[0].split('/')[0], 'from that setup');
+    assert.ok(![playerOf('Ben')[0], playerOf('Dot')[0]].includes(via[0].split('/')[0]), 'someone who follows the hub’s Home, under its limit');
+    fake.catalogs = []; assert.deepEqual((await owner('GET', '/api/previews')).body.rows[key], posters); assert.deepEqual(fake.catalogs.filter(one => one.includes('list_shared_')), [], 'then kept');
+    const back = (await owner('GET', '/api/state')).body.hub; assert.equal((await owner('PUT', '/api/hub', {...back, rows: was})).status, 200); await syncAll();
+  }
   // One list shared no more: its tile goes from everyone's row, and the hub's setups are due to be brought in step.
   sql('DELETE FROM foryou_sync'); assert.equal((await shareAs(adaSite, 'ada', 'trakt-mine.501', false)).status, 200);
   assert.deepEqual((await sharedTo(dot))[0].lists.map(list => list.title), ['Liked one']); assert.deepEqual(sql('SELECT hub FROM foryou_sync'), [{hub: hubId}]);
@@ -4449,7 +4517,7 @@ test('pick places: five through each person’s Home, on their own setups only, 
   // A place saved with a Home keeps no name of its own, whichever id it has.
   const hubNow = (await owner('GET', '/api/state')).body.hub;
   assert.equal((await owner('PUT', '/api/hub', {...hubNow, rows: [{id: 'for-you-1', title: 'Mine now', kind: 'For you', source: 'Picked daily', origin: 'hub', on: true, core: true}, ...hubNow.rows]})).status, 200);
-  assert.equal((await owner('GET', '/api/state')).body.hub.rows[0].title, 'Picked for you');
+  assert.equal((await owner('GET', '/api/state')).body.hub.rows[0].title, 'Daily row');
   assert.equal((await owner('PUT', '/api/hub', {...(await owner('GET', '/api/state')).body.hub, rows: hubNow.rows})).status, 200); assert.deepEqual(await syncAll(), {state: 'ok'});
 });
 test('once a day after five (UTC) each person is picked for, one a run, and then a run of its own brings their setups in step', async () => {
@@ -8762,8 +8830,9 @@ const pushRead = (bytes, device) => {
 };
 const untilSo = async (check, what) => {for (let i = 0; i < 80; i++) {const got = await check(); if (got) return got; await pause(150);} assert.fail(what);};
 // Titles of their own for these tests, by TMDB id: films PG, and a show Ben's limit (Kids) does not let through.
-const TG = {film: packedId(1, 90001), other: packedId(1, 90003), same: packedId(1, 90004), pg: packedId(1, 90005), late: packedId(1, 90006), show: packedId(2, 90002), ep1: packedId(4, 90002, 1, 1), ep2: packedId(4, 90002, 1, 2)};
-Object.assign(HELD, {[TG.film]: {Id: TG.film, Type: 'Movie', Name: 'Shared Film', ProviderIds: {Tmdb: '90001'}}, [TG.other]: {Id: TG.other, Type: 'Movie', Name: 'Her Own Film', ProviderIds: {Tmdb: '90003'}},
+const TG = {mine: packedId(1, 90008), led: packedId(1, 90009), both: packedId(1, 90013), film: packedId(1, 90001), other: packedId(1, 90003), same: packedId(1, 90004), pg: packedId(1, 90005), late: packedId(1, 90006), show: packedId(2, 90002), ep1: packedId(4, 90002, 1, 1), ep2: packedId(4, 90002, 1, 2)};
+Object.assign(HELD, {[TG.mine]: {Id: TG.mine, Type: 'Movie', Name: 'Her Stream', ProviderIds: {Tmdb: '90008'}}, [TG.led]: {Id: TG.led, Type: 'Movie', Name: 'His Lead', ProviderIds: {Tmdb: '90009'}}, [TG.both]: {Id: TG.both, Type: 'Movie', Name: 'On Both', ProviderIds: {Tmdb: '90013'}},
+  [TG.film]: {Id: TG.film, Type: 'Movie', Name: 'Shared Film', ProviderIds: {Tmdb: '90001'}}, [TG.other]: {Id: TG.other, Type: 'Movie', Name: 'Her Own Film', ProviderIds: {Tmdb: '90003'}},
   [TG.same]: {Id: TG.same, Type: 'Movie', Name: 'Both Screens', ProviderIds: {Tmdb: '90004'}}, [TG.pg]: {Id: TG.pg, Type: 'Movie', Name: 'After He Left', ProviderIds: {Tmdb: '90005'}},
   [TG.late]: {Id: TG.late, Type: 'Movie', Name: 'Before He Joined', ProviderIds: {Tmdb: '90006'}},
   [TG.show]: {Id: TG.show, Type: 'Series', Name: 'Late Show', ProviderIds: {Tmdb: '90002'}},
@@ -8794,8 +8863,9 @@ const tgReady = async () => {
   await connect(); if (!(await matchingOf()).on) await syncOn();
   sql(`DELETE FROM secrets WHERE owner = 'ben' AND kind = 'trakt'; INSERT INTO rows_cache (hub, person, kind, at, items) VALUES ('${hubId}', 'ben', 'certs', 0, '{"certs":{"m90001":"US:PG;@US","m90003":"US:PG;@US","m90004":"US:PG;@US","m90005":"US:PG;@US","m90006":"US:PG;@US","m90007":"US:PG;@US","s90002":"US:TV-MA;@US"},"ids":{},"want":[],"miss":{}}')
     ON CONFLICT (hub, person, kind) DO UPDATE SET items = json_set(rows_cache.items, '$.certs.m90001', 'US:PG;@US', '$.certs.m90003', 'US:PG;@US', '$.certs.m90004', 'US:PG;@US', '$.certs.m90005', 'US:PG;@US', '$.certs.m90006', 'US:PG;@US', '$.certs.m90007', 'US:PG;@US', '$.certs.s90002', 'US:TV-MA;@US')`);
-  // (Both turned watching together on: each person's own switch, off until then.)
-  sql(`UPDATE people SET together_open = 1 WHERE hub = '${hubId}' AND id IN ('ada', 'ben')`);
+  // (Both turned watching together on: each person's own switch, off until then. And nothing of theirs left playing by a test before,
+  // which would be a play of their own going: shared, ownNow.)
+  sql(`UPDATE people SET together_open = 1 WHERE hub = '${hubId}' AND id IN ('ada', 'ben'); UPDATE sittings SET playing = 0 WHERE hub = '${hubId}' AND person IN ('ada', 'ben') AND playing = 1`);
   if (!benTv) {const signin = (await owner('GET', '/api/people/ben/signin')).body; benTv = JSON.parse((await raw('/Users/AuthenticateByName', '', {method: 'POST', body: JSON.stringify({Username: signin.username, Pw: signin.password}), headers: {authorization: 'MediaBrowser Client="Test", Device="TV", DeviceId="tg-tv"'}})).text).AccessToken; assert.ok(benTv);}
   return hubId;
 };
@@ -8811,12 +8881,12 @@ test('watching together: once Ben joins Ada’s session, his play counts for her
     // (Begun hours ago, so the reports below, dated back, fall inside it.)
     sql(`UPDATE together SET started = started - 14400, moved = unixepoch() WHERE id = '${id}'`);
     trakt.calls = []; fake.ticks = [];
-    // Ben plays a film on his TV, the first play of the session: it counts for Ada. Meanwhile Ada plays one of her own on her phone: hers alone.
+    // Ben plays a film on his TV, the first play of the session: it counts for Ada. Meanwhile Ada plays one of her own on her phone, begun
+    // after his last report but his stop (her own other title while it goes: the test after the hand-over's): hers alone.
     await benSays('/Sessions/Playing', {ItemId: TG.film, PositionTicks: 0}, 9000); await pause(300);
-    await say('/Sessions/Playing', {ItemId: TG.other, PositionTicks: 0}, 8990); await pause(300);
     await benSays('/Sessions/Playing/Progress', {ItemId: TG.film, PositionTicks: 300e7}, 8700); await pause(300);
-    await say('/Sessions/Playing/Progress', {ItemId: TG.other, PositionTicks: 300e7}, 8690); await pause(300);
     await benSays('/Sessions/Playing/Progress', {ItemId: TG.film, PositionTicks: 600e7}, 8400); await pause(300);
+    await say('/Sessions/Playing', {ItemId: TG.other, PositionTicks: 0}, 8390); await pause(300);
     await say('/Sessions/Playing/Stopped', {ItemId: TG.other, PositionTicks: 600e7}, 8380); await pause(300);
     await benSays('/Sessions/Playing/Stopped', {ItemId: TG.film, PositionTicks: 5820e7}, 8300);
     const hers = await untilSo(() => sittingsOf('ada', TG.film).find(row => row.position === 5820), 'counted for Ada'), his = sittingsOf('ben', TG.film)[0];
@@ -8842,7 +8912,7 @@ test('watching together: once Ben joins Ada’s session, his play counts for her
     await played(say, TG.ep1, 5000, 4300); await played(say, TG.ep2, 4200, 3500); await pause(500);
     await untilSo(() => sittingsOf('ada', TG.ep2).length, 'her episodes noted');
     assert.deepEqual([...sittingsOf('ben', TG.ep1), ...sittingsOf('ben', TG.ep2)], []);
-    assert.deepEqual(await untilSo(() => told(from, adaPhone, '/tg-ada').length && told(from, adaPhone, '/tg-ada'), 'Ada told'), [{title: 'Watch together', body: `${nameIs('ben')} is left out: Late Show is over their content limit.`, open: '#/me/you'}]);
+    assert.deepEqual(await untilSo(() => told(from, adaPhone, '/tg-ada').length && told(from, adaPhone, '/tg-ada'), 'Ada told'), [{title: 'Watch Together', body: `${nameIs('ben')} is left out: Late Show is over their content limit.`, open: '#/me/you'}]);
     assert.deepEqual(told(from, benPhone, '/tg-ben'), []);
     // Activity: one line on everyone's for the shared film (its two sittings, the same play), each with whom; hers counted for her.
     const lines = (await owner('GET', '/api/activity')).body.sittings.filter(row => row.item === TG.film);
@@ -8873,43 +8943,143 @@ test('watching together: once Ben joins Ada’s session, his play counts for her
     sql(`UPDATE together SET ended = unixepoch() WHERE hub = '${hubId}' AND ended = 0; DELETE FROM sessions WHERE id IN ('${ada.id}', '${ben.id}'); DELETE FROM trakt_outbox WHERE person = 'ada'; UPDATE people SET data = '${bens.replace(/'/g, "''")}' WHERE id = 'ben'`); waited(); tgDone();
   }
 });
-test('watching together is one play at a time: while the session’s play has not stopped, someone in it asking to play another title, the starter included, gets the gate’s version alone saying whom they are with, paused past five minutes too; the same title, a show’s other episode, and the screen playing it go on; nothing is held once it stopped, after Leave, once the session ended, or once 45 minutes with nothing moving ended it (an app gone without a stop)', async () => {
+test('watching together is one play at a time: while the session’s play holds it, someone in it asking to play another title, the starter included, gets the gate’s version alone saying another screen is playing for their watch session, paused past five minutes too; the same title, a show’s other episode, and the screen playing it go on; nothing is held a minute after it stopped, once 5 minutes unheard (an app gone without a stop), after Leave, or once the session ended (by itself after 45 minutes with nothing moving)', async () => {
   const hubId = await tgReady(), ada = siteAs('ada'), ben = siteAs('ben'), GATE = '6a7e0000000000000000000000000000';
   const offered = async (asks, item) => {const got = await asks(`/Items/${item}/PlaybackInfo`, {}); try {return JSON.parse(got.text).MediaSources?.[0] ?? null;} catch {return null;}};
   const adaAsks = (path, body) => raw(path, token, {method: 'POST', body: JSON.stringify(body)}), benAsks = (path, body) => raw(path, benTv, {method: 'POST', body: JSON.stringify(body), headers: {authorization: `MediaBrowser Client="Test", Device="TV", DeviceId="tg-tv", Token="${benTv}"`}});
   try {
     const id = (await ada.ask('POST', '/api/together', {people: ['ben']})).body.id; assert.equal((await ben.ask('POST', `/api/together/${id}/join`, {})).status, 200);
-    // Nothing plays yet: nothing is held.
-    assert.notEqual((await offered(adaAsks, TG.other))?.Id, GATE);
+    // Nothing plays yet: nothing is held, and her play asked for has the session (a minute, as it never starts: then it is free again).
+    assert.notEqual((await offered(adaAsks, TG.other))?.Id, GATE); assert.equal(sql(`SELECT lead_person FROM together WHERE id = '${id}'`)[0].lead_person, 'ada');
+    sql(`UPDATE together SET lead_at = lead_at - 61 WHERE id = '${id}'`);
     // Ben starts an episode on his TV: it is the session's play, live.
     await benSays('/Sessions/Playing', {ItemId: TG.ep1, PositionTicks: 0}); await untilSo(() => sql(`SELECT lead_item FROM together WHERE id = '${id}'`)[0].lead_item === TG.ep1, 'his play leads');
     const held = await offered(adaAsks, TG.other); assert.equal(held?.Id, GATE, 'another title, for the starter too');
-    assert.equal(held.Name, `Watching together with ${nameIs('ben')}.\nLeave the watch session to play something else.`); assert.ok(held.Path.endsWith('/api/together.mp4'), held.Path); assert.equal(held.MediaStreams[0].Title, `Watching together with ${nameIs('ben')}`);
+    assert.equal(held.Name, 'Another screen is playing for your watch session.\nLeave it to play something else.'); assert.ok(held.Path.endsWith('/api/together.mp4'), held.Path); assert.equal(held.MediaStreams[0].Title, 'Another screen is playing for your watch session');
+    assert.equal(held.MediaStreams[1].Title, 'Leave it to play something else'); assert.equal(held.RunTimeTicks, 3e7, 'its clip runs 3 s');
     const file = await raw(`/Videos/${TG.other}/stream?static=true`, token); assert.equal(file.status, 302); assert.ok(file.location.endsWith('/api/together.mp4'), file.location);
     // The clip is the site's own, served whole and in parts as the others are.
     const clip = await fetch(file.location, {headers: {range: 'bytes=0-99'}}); assert.equal(clip.status, 206); assert.equal(clip.headers.get('content-type'), 'video/mp4'); assert.equal((await clip.arrayBuffer()).byteLength, 100);
     assert.notEqual((await offered(adaAsks, TG.ep1))?.Id, GATE, 'the same episode goes on'); assert.notEqual((await offered(adaAsks, TG.ep2))?.Id, GATE, 'and the show’s next');
     assert.notEqual((await offered(benAsks, TG.other))?.Id, GATE, 'the screen playing it moves on as it likes');
-    // Paused for more than five minutes (a pause moves nothing): still held, so pausing never lets a second title through.
-    sql(`UPDATE together SET moved = unixepoch() - 400, lead_at = unixepoch() - 400 WHERE id = '${id}'`); assert.equal((await offered(adaAsks, TG.other))?.Id, GATE, 'paused past five minutes');
-    sql(`UPDATE together SET moved = unixepoch() - 2400, lead_at = unixepoch() - 2400 WHERE id = '${id}'`); assert.equal((await offered(adaAsks, TG.other))?.Id, GATE, 'paused 40 minutes');
+    // Paused for long (a pause moves nothing, but a paused app still reports, about every minute): still held, so pausing never lets a
+    // second title through.
+    sql(`UPDATE together SET moved = unixepoch() - 400, lead_at = unixepoch() - 70 WHERE id = '${id}'`); assert.equal((await offered(adaAsks, TG.other))?.Id, GATE, 'paused past five minutes');
+    sql(`UPDATE together SET moved = unixepoch() - 2400, lead_at = unixepoch() - 280 WHERE id = '${id}'`); assert.equal((await offered(adaAsks, TG.other))?.Id, GATE, 'paused 40 minutes, last heard under five minutes ago');
     sql(`UPDATE together SET moved = unixepoch(), lead_at = unixepoch() WHERE id = '${id}'`); assert.equal((await offered(adaAsks, TG.other))?.Id, GATE);
-    // Ben said it stopped: nothing held.
-    sql(`UPDATE together SET lead_stopped = 1 WHERE id = '${id}'`); assert.notEqual((await offered(adaAsks, TG.other))?.Id, GATE); sql(`UPDATE together SET lead_stopped = 0 WHERE id = '${id}'`);
+    // Ben said it stopped a minute ago: nothing held (and her play asked for leads now: the hand-over itself is the test after this).
+    sql(`UPDATE together SET lead_stopped = 1, lead_at = unixepoch() - 61 WHERE id = '${id}'`); assert.notEqual((await offered(adaAsks, TG.other))?.Id, GATE);
     // Ada (the starter) ends it: nothing held for either. Then a new one Ben leaves: nothing held for him.
     assert.equal((await ada.ask('POST', `/api/together/${id}/end`, {})).status, 200); assert.notEqual((await offered(adaAsks, TG.other))?.Id, GATE);
     const next = (await ben.ask('POST', '/api/together', {people: ['ada']})).body.id; assert.equal((await ada.ask('POST', `/api/together/${next}/join`, {})).status, 200);
     sql(`UPDATE together SET lead_person = 'ada', lead_item = '${TG.ep1}', lead_on = 'Test · Phone', lead_at = unixepoch(), moved = unixepoch() WHERE id = '${next}'`);
     assert.equal((await offered(benAsks, TG.other))?.Id, GATE, 'the starter is held too');
     assert.equal((await ada.ask('POST', `/api/together/${next}/leave`, {})).status, 200); assert.notEqual((await offered(adaAsks, TG.other))?.Id, GATE, 'after Leave'); assert.notEqual((await offered(benAsks, TG.other))?.Id, GATE, 'whoever played it left');
-    // The app playing it went without saying it stopped (closed, out of battery): 45 minutes with nothing moving end the session by itself,
-    // and nothing is held after.
+    // The app playing it went without saying it stopped (closed, out of battery): 5 minutes not heard from and it gives way, the next
+    // play asked for taking it; 45 minutes with nothing moving end the session by itself, and nothing is held after.
     assert.equal((await ben.ask('POST', `/api/together/${next}/end`, {})).status, 200);
     const last = (await ada.ask('POST', '/api/together', {people: ['ben']})).body.id; assert.equal((await ben.ask('POST', `/api/together/${last}/join`, {})).status, 200);
-    sql(`UPDATE together SET started = unixepoch() - 4000, lead_person = 'ben', lead_item = '${TG.ep1}', lead_on = 'Test · TV', lead_at = unixepoch() - 2600, moved = unixepoch() - 2600 WHERE id = '${last}'`);
-    assert.equal((await offered(adaAsks, TG.other))?.Id, GATE, 'still within 45 minutes');
-    sql(`UPDATE together SET lead_at = unixepoch() - 2701, moved = unixepoch() - 2701 WHERE id = '${last}'`); assert.notEqual((await offered(adaAsks, TG.other))?.Id, GATE, 'over by itself');
+    sql(`UPDATE together SET started = unixepoch() - 4000, lead_person = 'ben', lead_item = '${TG.ep1}', lead_on = 'Test · TV', lead_at = unixepoch() - 280, moved = unixepoch() - 280 WHERE id = '${last}'`);
+    assert.equal((await offered(adaAsks, TG.other))?.Id, GATE, 'heard from within 5 minutes');
+    sql(`UPDATE together SET lead_at = unixepoch() - 301, moved = unixepoch() - 301 WHERE id = '${last}'`); assert.notEqual((await offered(adaAsks, TG.other))?.Id, GATE, 'quiet 5 minutes');
+    assert.deepEqual(sql(`SELECT lead_person, lead_on, lead_stopped FROM together WHERE id = '${last}'`)[0], {lead_person: 'ada', lead_on: 'Test · Phone', lead_stopped: 1}, 'hers asked for leads');
+    sql(`UPDATE together SET lead_person = 'ben', lead_on = 'Test · TV', lead_at = unixepoch() - 2701, moved = unixepoch() - 2701 WHERE id = '${last}'`); assert.notEqual((await offered(adaAsks, TG.other))?.Id, GATE, 'over by itself');
     assert.equal(sql(`SELECT why FROM together WHERE id = '${last}'`)[0].why, 'idle');
+  } finally {
+    sql(`UPDATE together SET ended = unixepoch() WHERE hub = '${hubId}' AND ended = 0; DELETE FROM sessions WHERE id IN ('${ada.id}', '${ben.id}')`); tgDone();
+  }
+});
+test('watching together hands over at one moment: the lead stopping keeps its screen the session for a minute (another member’s other title held, its own restart and next title let through), then the next play asked for by anyone leads at once and everyone else, the old screen too, is held; two asking at once, one leads and the other is held; 5 minutes unheard frees it, a pause that still reports does not (its reports not noted still keep it)', async () => {
+  const hubId = await tgReady(), ada = siteAs('ada'), ben = siteAs('ben'), GATE = '6a7e0000000000000000000000000000';
+  const offered = async (asks, item) => {const got = await asks(`/Items/${item}/PlaybackInfo`, {}); try {return JSON.parse(got.text).MediaSources?.[0]?.Id ?? null;} catch {return null;}};
+  const adaAsks = (path, body) => raw(path, token, {method: 'POST', body: JSON.stringify(body)}), benAsks = (path, body) => raw(path, benTv, {method: 'POST', body: JSON.stringify(body), headers: {authorization: `MediaBrowser Client="Test", Device="TV", DeviceId="tg-tv", Token="${benTv}"`}});
+  const benFile = item => raw(`/Videos/${item}/stream?static=true`, benTv, {headers: {authorization: `MediaBrowser Client="Test", Device="TV", DeviceId="tg-tv", Token="${benTv}"`}});
+  const lead = id => sql(`SELECT lead_person, lead_item, lead_on, lead_stopped FROM together WHERE id = '${id}'`)[0], aged = (id, by) => sql(`UPDATE together SET lead_at = lead_at - ${by} WHERE id = '${id}'`);
+  try {
+    const id = (await ada.ask('POST', '/api/together', {people: ['ben']})).body.id; assert.equal((await ben.ask('POST', `/api/together/${id}/join`, {})).status, 200);
+    // Ben's TV plays an episode, then says it stopped (a seek far, as Strand sends it, or the episode's end).
+    await benSays('/Sessions/Playing', {ItemId: TG.ep1, PositionTicks: 0}); await untilSo(() => lead(id).lead_item === TG.ep1, 'his play leads');
+    await benSays('/Sessions/Playing/Stopped', {ItemId: TG.ep1, PositionTicks: 600e7}); await untilSo(() => lead(id).lead_stopped === 1, 'his stop heard');
+    // Within a minute: Ada's other title is held (as on 11 Dec, when it was let through and two titles played); his screen goes on.
+    aged(id, 40); assert.equal(await offered(adaAsks, TG.other), GATE, 'another member, within the hand-over');
+    assert.equal(lead(id).lead_person, 'ben', 'and she does not take it');
+    assert.notEqual(await offered(benAsks, TG.ep1), GATE, 'his restart'); assert.notEqual(await offered(benAsks, TG.film), GATE, 'his screen moves on as it likes');
+    await benSays('/Sessions/Playing', {ItemId: TG.film, PositionTicks: 0}); await untilSo(() => lead(id).lead_item === TG.film && lead(id).lead_stopped === 0, 'his next title leads');
+    // He stops again; a minute on, Ada's play asked for is let through and leads at once, before any report of it.
+    await benSays('/Sessions/Playing/Stopped', {ItemId: TG.film, PositionTicks: 600e7}); await untilSo(() => lead(id).lead_stopped === 1, 'his stop heard');
+    aged(id, 58); assert.equal(await offered(adaAsks, TG.other), GATE, 'not yet a minute');
+    aged(id, 2); assert.notEqual(await offered(adaAsks, TG.other), GATE, 'a minute after his stop');
+    assert.deepEqual(lead(id), {lead_person: 'ada', lead_item: TG.other, lead_on: 'Test · Phone', lead_stopped: 1}, 'hers leads from the ask');
+    // His screen, the old lead, is held now for anything else: versions and file.
+    assert.equal(await offered(benAsks, TG.film), GATE, 'the old screen held'); const file = await benFile(TG.film); assert.equal(file.status, 302); assert.ok(file.location.endsWith('/api/together.mp4'), file.location);
+    assert.notEqual(await offered(benAsks, TG.other), GATE, 'her title on his screen goes on');
+    // Her play starts: it leads, playing; his report of another title takes nothing.
+    await say('/Sessions/Playing', {ItemId: TG.other, PositionTicks: 0}); await untilSo(() => lead(id).lead_stopped === 0, 'her play heard');
+    await benSays('/Sessions/Playing', {ItemId: TG.film, PositionTicks: 0}); await pause(600); assert.equal(lead(id).lead_person, 'ada', 'his report takes nothing');
+    // A pause that keeps reporting keeps it: her paused reports, noted only every ten minutes, still say she is there (once a minute),
+    // so nearly five minutes after the last one heard her next keeps it; nearly five minutes since her last report, held.
+    await say('/Sessions/Playing/Progress', {ItemId: TG.other, PositionTicks: 60e7, IsPaused: true}); await idle();
+    sql(`UPDATE together SET lead_at = unixepoch() - 280, moved = unixepoch() - 1500 WHERE id = '${id}'`);
+    await say('/Sessions/Playing/Progress', {ItemId: TG.other, PositionTicks: 60e7, IsPaused: true}); await idle(); assert.ok(sql(`SELECT lead_at > unixepoch() - 30 AS fresh FROM together WHERE id = '${id}'`)[0].fresh, 'her paused report heard');
+    assert.equal(lead(id).lead_stopped, 0); sql(`UPDATE together SET lead_at = unixepoch() - 280 WHERE id = '${id}'`); assert.equal(await offered(benAsks, TG.film), GATE, 'paused, heard nearly five minutes ago');
+    // Unheard 5 minutes (her app gone without a stop): it gives way, his play asked for leads.
+    aged(id, 21); assert.notEqual(await offered(benAsks, TG.film), GATE, 'unheard 5 minutes');
+    assert.deepEqual(lead(id), {lead_person: 'ben', lead_item: TG.film, lead_on: 'Test · TV', lead_stopped: 1});
+    // His ask never played; a minute on, his screen asks again: like anyone's, its ask takes it anew, so hers is held.
+    aged(id, 61); assert.notEqual(await offered(benAsks, TG.ep2), GATE); assert.equal(lead(id).lead_item, TG.ep2, 'his ask takes it anew');
+    assert.equal(await offered(adaAsks, TG.other), GATE, 'and hers is held');
+    // Two asking at once, once it is free (a third screen had it): one leads, the other is held.
+    sql(`UPDATE together SET lead_person = 'ben', lead_on = 'Test · Elsewhere', lead_stopped = 1, lead_at = unixepoch() - 61, moved = unixepoch() WHERE id = '${id}'`);
+    const both = await Promise.all([offered(adaAsks, TG.other), offered(benAsks, TG.same)]), now = lead(id);
+    assert.deepEqual(both.map(got => got === GATE).sort(), [false, true], 'one let through, one held');
+    assert.equal(both[now.lead_person === 'ada' ? 1 : 0], GATE, 'the one held is the one that does not lead');
+    assert.equal(now.lead_item, now.lead_person === 'ada' ? TG.other : TG.same);
+    // A claim made by asking whose play never starts lapses a minute on, like a stop.
+    aged(id, 61); assert.notEqual(await offered(now.lead_person === 'ada' ? benAsks : adaAsks, TG.film), GATE, 'an ask that never played lapses');
+  } finally {
+    sql(`UPDATE together SET ended = unixepoch() WHERE hub = '${hubId}' AND ended = 0; DELETE FROM sessions WHERE id IN ('${ada.id}', '${ben.id}')`); tgDone();
+  }
+});
+test('watching together, a member on a play of her own: while her own play goes, whatever the title (a stream the hub could not stop), the session’s play is not put in her history beside it; once hers stops, its next reports count for her from then; hers is hers alone; of the same title, one sitting, hers carried on', async () => {
+  const hubId = await tgReady(), ada = siteAs('ada'), ben = siteAs('ben');
+  try {
+    const id = (await ben.ask('POST', '/api/together', {people: ['ada']})).body.id; assert.equal((await ada.ask('POST', `/api/together/${id}/join`, {})).status, 200);
+    // Ben's TV has the session's play; Ada's phone plays a film of her own, which the hub could not stop.
+    sql(`UPDATE together SET started = started - 14400, moved = unixepoch(), lead_person = 'ben', lead_item = '${TG.led}', lead_on = 'Test · TV', lead_at = unixepoch() - 3100, lead_stopped = 0 WHERE id = '${id}'`);
+    await say('/Sessions/Playing', {ItemId: TG.mine, PositionTicks: 0}, 3050); await idle();
+    await benSays('/Sessions/Playing', {ItemId: TG.led, PositionTicks: 0}, 3000); await idle();
+    await say('/Sessions/Playing/Progress', {ItemId: TG.mine, PositionTicks: 300e7}, 2750); await idle();
+    await benSays('/Sessions/Playing/Progress', {ItemId: TG.led, PositionTicks: 300e7}, 2700); await idle();
+    await say('/Sessions/Playing/Progress', {ItemId: TG.mine, PositionTicks: 600e7}, 2450); await idle();
+    await benSays('/Sessions/Playing/Progress', {ItemId: TG.led, PositionTicks: 600e7}, 2400); await idle();
+    await untilSo(() => sittingsOf('ben', TG.led).length && sittingsOf('ada', TG.mine).length, 'both noted');
+    assert.deepEqual(sittingsOf('ada', TG.led), [], 'not his title beside hers'); assert.deepEqual(sittingsOf('ben', TG.mine), [], 'hers is hers alone');
+    // She stops hers: his next reports count for her, from then.
+    await say('/Sessions/Playing/Stopped', {ItemId: TG.mine, PositionTicks: 900e7}, 2350); await idle();
+    await benSays('/Sessions/Playing/Progress', {ItemId: TG.led, PositionTicks: 900e7}, 2100); await idle();
+    await benSays('/Sessions/Playing/Stopped', {ItemId: TG.led, PositionTicks: 1200e7}, 1800);
+    const hers = await untilSo(() => sittingsOf('ada', TG.led).find(row => row.position === 1200), 'counted for her once hers stopped');
+    assert.ok(Math.abs(hers.started - (Math.floor(Date.now() / 1000) - 2100)) < 30, 'from his first report after hers stopped'); assert.equal(hers.device, 'Test · TV');
+    assert.deepEqual(linksOf(TG.led).map(row => [row.person, row.lead]), [['ada', 'ben'], ['ben', 'ben']]); assert.deepEqual(linksOf(TG.mine), []);
+    // The same title: Ben's TV plays it, Ada plays it herself on her phone a moment later, stops partway, and his goes on to the end.
+    // One sitting of it for her: her own, carried on by his reports once hers stopped, joined to the session from then.
+    await benSays('/Sessions/Playing', {ItemId: TG.both, PositionTicks: 0}, 1500); await idle();
+    await say('/Sessions/Playing', {ItemId: TG.both, PositionTicks: 0}, 1490); await idle();
+    await say('/Sessions/Playing/Progress', {ItemId: TG.both, PositionTicks: 300e7}, 1200); await idle();
+    await benSays('/Sessions/Playing/Progress', {ItemId: TG.both, PositionTicks: 300e7}, 1190); await idle();
+    await say('/Sessions/Playing/Stopped', {ItemId: TG.both, PositionTicks: 400e7}, 1100); await idle();
+    await benSays('/Sessions/Playing/Progress', {ItemId: TG.both, PositionTicks: 900e7}, 900); await idle();
+    await benSays('/Sessions/Playing/Stopped', {ItemId: TG.both, PositionTicks: 5820e7}, 600);
+    const one = await untilSo(() => sittingsOf('ada', TG.both).find(row => row.position === 5820), 'his end reached her sitting');
+    assert.deepEqual(sittingsOf('ada', TG.both).map(row => [row.device, row.position]), [['Test · Phone', 5820]], 'one sitting, hers');
+    assert.ok(Math.abs(one.started - (Math.floor(Date.now() / 1000) - 1490)) < 30, 'begun when she began');
+    assert.deepEqual(linksOf(TG.both).map(row => [row.person, row.lead]), [['ada', 'ben'], ['ben', 'ben']]);
+    // She played it herself, so she was there: no Not me on it (the shared one before, counted for her alone, has it), and asking anyway
+    // is refused, her history as it was.
+    const mine = (await ada.ask('GET', '/api/activity')).body.sittings, lineOf = item => mine.filter(row => row.item === item).map(row => [row.person, row.with, row.counted]);
+    assert.deepEqual(lineOf(TG.both), [['ada', ['ben', 'ada'], undefined]]); assert.deepEqual(lineOf(TG.led), [['ada', ['ben', 'ada'], 1]]);
+    const refused = await ada.ask('POST', '/api/together/notme', {item: TG.both, started: one.started});
+    assert.equal(refused.status, 409); assert.equal(refused.body.message, 'You played this yourself, so it stays in your history.'); assert.equal(sittingsOf('ada', TG.both).length, 1);
   } finally {
     sql(`UPDATE together SET ended = unixepoch() WHERE hub = '${hubId}' AND ended = 0; DELETE FROM sessions WHERE id IN ('${ada.id}', '${ben.id}')`); tgDone();
   }
@@ -8919,7 +9089,7 @@ test('watching together, a play refused: whoever asked to play another title is 
   const told = (from, device, end) => notified.calls.slice(from).filter(call => call.path.endsWith(end)).map(call => pushRead(call.bytes, device));
   const offered = async (asks, item) => {const got = await asks(`/Items/${item}/PlaybackInfo`, {}); try {return JSON.parse(got.text).MediaSources?.[0] ?? null;} catch {return null;}};
   const adaAsks = (path, body) => raw(path, token, {method: 'POST', body: JSON.stringify(body)}), benAsks = (path, body) => raw(path, benTv, {method: 'POST', body: JSON.stringify(body), headers: {authorization: `MediaBrowser Client="Test", Device="TV", DeviceId="tg-tv", Token="${benTv}"`}});
-  const PROMPT = {title: `You’re watching together with ${nameIs('ben')}`, body: 'Leave the watch session to play something else.', open: '#/me/you', act: 'leave'};
+  const PROMPT = {title: 'Watch Together', body: `${nameIs('ben')} is playing for your watch session. Leave it to play something else.`, open: '#/me/you', act: 'leave'};
   try {
     assert.equal((await ada.ask('PUT', '/api/push', adaPhone.json)).status, 200); assert.equal((await ben.ask('PUT', '/api/push', benPhone.json)).status, 200);
     sql(`DELETE FROM rows_cache WHERE kind = 'together-prompt'`);
@@ -8949,7 +9119,7 @@ test('watching together, a play refused: whoever asked to play another title is 
     sql(`UPDATE together SET ended = unixepoch() WHERE hub = '${hubId}' AND ended = 0; DELETE FROM sessions WHERE id IN ('${ada.id}', '${ben.id}'); DELETE FROM rows_cache WHERE kind = 'together-prompt'`); tgDone();
   }
 });
-test('watching together, a title’s page: while the session’s play is live, another title’s details offer the gate’s version alone, saying whom they are with, and the hub does none of its own work on versions for it (no look-up, no ordering); a show’s page, the same show’s other episode and the screen playing it have their real versions, and so does any title once the play stopped; a pause still offers its own gate', async () => {
+test('watching together, a title’s page: while the session’s play is live, another title’s details offer the gate’s version alone, saying another screen is playing, and the hub does none of its own work on versions for it (no look-up, no ordering); a show’s page, the same show’s other episode and the screen playing it have their real versions, and so does any title once the play stopped; a pause still offers its own gate', async () => {
   const hubId = await tgReady(), ada = siteAs('ada'), ben = siteAs('ben'), GATE = '6a7e0000000000000000000000000000';
   // A show of its own, never opened here, so that a look-up for it (its episode list, its name searched on TMDB) would be a call; one
   // episode of it with two versions; and the session's show's second episode with two.
@@ -8966,16 +9136,18 @@ test('watching together, a title’s page: while the session’s play is live, a
     // Another title's page, for the starter: its own details from her server, the gate's version alone, with whom she is watching.
     const before = looked(), held = await page(other);
     assert.equal(held.Name, 'Away'); assert.deepEqual(ids(held), [GATE]);
-    assert.equal(held.MediaSources[0].Name, `Watching together with ${nameIs('ben')}.\nLeave the watch session to play something else.`); assert.ok(held.MediaSources[0].Path.endsWith('/api/together.mp4'));
-    assert.equal(held.MediaStreams[0].Title, `Watching together with ${nameIs('ben')}`);
+    assert.equal(held.MediaSources[0].Name, 'Another screen is playing for your watch session.\nLeave it to play something else.'); assert.ok(held.MediaSources[0].Path.endsWith('/api/together.mp4'));
+    assert.equal(held.MediaStreams[0].Title, 'Another screen is playing for your watch session');
     // None of the hub's own work on versions: no episode list looked up, no name searched (given time to show).
     await pause(400); assert.deepEqual(looked(), before, 'no look-up for a title held');
     // A show's page is browsing, as ever; the same show's other episode and the screen playing the session's play have their versions.
     assert.equal((await raw(`/Users/${jf}/Items/${show}`, token)).status, 200);
     assert.deepEqual(ids(await page(TG.ep2)), real(TG.ep2), 'the show’s next');
     assert.deepEqual(ids(await page(other, benTv, benTvAsks, sql("SELECT jf FROM people WHERE id = 'ben'")[0].jf)), real(other), 'the screen playing it');
-    // Once the play stopped: the title's own versions, and the hub's work on them done (its episode list looked up).
-    sql(`UPDATE together SET lead_stopped = 1 WHERE id = '${id}'`); const seen = looked().shows;
+    // Stopped half a minute ago: its screen still has the session (a seek, the next episode), so still the gate's version alone.
+    sql(`UPDATE together SET lead_stopped = 1, lead_at = unixepoch() - 30 WHERE id = '${id}'`); assert.deepEqual(ids(await page(other)), [GATE], 'within the hand-over');
+    // Once the play stopped a minute ago: the title's own versions, and the hub's work on them done (its episode list looked up).
+    sql(`UPDATE together SET lead_stopped = 1, lead_at = unixepoch() - 61 WHERE id = '${id}'`); const seen = looked().shows;
     assert.deepEqual(ids(await page(other)), real(other)); assert.equal(looked().shows, seen + 1, 'looked up once nothing is held');
     // Paused, in the session as well: the pause's own gate, as before.
     sql(`UPDATE together SET lead_stopped = 0, moved = unixepoch(), lead_at = unixepoch() WHERE id = '${id}'; UPDATE people SET paused = 1 WHERE id = 'ada'`);
@@ -9007,14 +9179,14 @@ test('watching together, a title opened by its id (as Odin and the web app open 
     const id = (await ada.ask('POST', '/api/together', {people: ['ben']})).body.id; assert.equal((await ben.ask('POST', `/api/together/${id}/join`, {})).status, 200);
     await benSays('/Sessions/Playing', {ItemId: TG.ep1, PositionTicks: 0}); await untilSo(() => sql(`SELECT lead_item FROM together WHERE id = '${id}'`)[0].lead_item === TG.ep1, 'his play leads');
     const [held] = await byId(film); assert.equal(held.Name, 'By Its Id'); assert.deepEqual(versionsOf(held), [GATE]);
-    assert.equal(held.MediaSources[0].Name, `Watching together with ${nameIs('ben')}.\nLeave the watch session to play something else.`); assert.equal(fields(), 'Overview,People');
+    assert.equal(held.MediaSources[0].Name, 'Another screen is playing for your watch session.\nLeave it to play something else.'); assert.equal(fields(), 'Overview,People');
     // Infuse's details: the gate's version, and their server not asked for versions (nor anything else it asked left out).
     assert.deepEqual(versionsOf(await details(film)), [GATE]); assert.equal(fields(), 'Overview,People');
     // The same show's other episode, and a list of several, as they came.
     assert.deepEqual(versionsOf((await byId(TG.ep2))[0]), versionsOf(itemOf(TG.ep2)), 'the show’s next');
     assert.deepEqual((await byId(`${film},${TG.ep2}`)).map(versionsOf), [versionsOf(itemOf(film)), versionsOf(itemOf(TG.ep2))], 'a list of several');
     // Once the play stopped: its own versions, asked for as the app asked.
-    sql(`UPDATE together SET lead_stopped = 1 WHERE id = '${id}'`);
+    sql(`UPDATE together SET lead_stopped = 1, lead_at = unixepoch() - 61 WHERE id = '${id}'`);
     assert.deepEqual(versionsOf((await byId(film))[0]), versionsOf(itemOf(film))); assert.deepEqual(versionsOf(await details(film)), versionsOf(itemOf(film))); assert.equal(fields(), 'Overview,MediaSources,People');
     // Paused: the pause's gate, and its server not asked for versions either; by its id, none (as before).
     sql("UPDATE people SET paused = 1 WHERE id = 'ada'");
@@ -9439,7 +9611,7 @@ test('a copy a setup made again did not take in is owed to it: never replaced by
     // Resting, and due by the day otherwise: still not copied over.
     sql("UPDATE server_history SET at = at - 172800000 WHERE person = 'dan'"); changedAgo('dan', 31 * minute);
     const resting = copyOf('dan').body; assert.deepEqual((await copyRuns(uuid, 1)).filter(call => call.endsWith(uuid)), [], 'resting'); assert.equal(copyOf('dan').body, resting);
-    // Owed over a day: said on their page (and under Needs a look).
+    // Owed over a day: said on their page (and in Background work, never under Needs a look: learned:D-ST-2).
     sql(`UPDATE server_history SET owed = ${Date.now() - 2 * 86_400_000} WHERE person = 'dan'`); assert.ok(await shown() > 0);
     // Taken in: paid, and the copy is made again as ever, now of all of it.
     fake.importRefuse = 0; sql("UPDATE server_history SET retry = 0 WHERE person = 'dan'"); await copyRuns(uuid);
@@ -9855,7 +10027,7 @@ test('Home moves by itself only when the apps fail, its own check fails twice a 
     // Said once: the card, and one line to the address, naming servers and counting people.
     assert.deepEqual(hub.failover.moved, {at: Math.floor(at / 1000), from: UP_HOST(), to: TWO_HOST(), people: 3});
     assert.equal(notified.calls.length, 1); const [call] = notified.calls;
-    assert.equal(call.path, '/notify/ntfy.sh/hub-alerts-test'); assert.equal(call.headers.title, 'AIOHub: It acted'); assert.equal(call.body, `Moved to ${TWO_HOST()}: ${UP_HOST()} stopped answering for 3 people.`);
+    assert.equal(call.path, '/notify/ntfy.sh/hub-alerts-test'); assert.equal(call.headers.title, 'AIOHub: Switched Servers'); assert.equal(call.body, `${TWO_HOST()} is now in use for Home: ${UP_HOST()} stopped answering for 3 people.`);
     assert.deepEqual(hub.failover.notify, {address: 'https://ntfy.sh/hub-alerts-test', host: 'ntfy.sh', at: Math.floor(at / 1000), result: 'ok'});
   } finally {fake.dead.delete('one:aiom');}
   sql(`UPDATE hubs SET data = json_set(data, '$.homesAlso', json('[{"url":"${UP}"}]')); DELETE FROM secrets WHERE kind = 'aiom@${THIRD_HOST}'; UPDATE rows_cache SET items = (SELECT json_group_array(value) FROM json_each(rows_cache.items) WHERE value != '${THIRD}') WHERE kind = 'home-behind'; DELETE FROM rows_cache WHERE kind = 'home-behind' AND items = '[]'`);
@@ -9872,7 +10044,7 @@ test('Home moves by itself only when the apps fail, its own check fails twice a 
   try {
     for (let n = 0; n < 2; n++) {at += 60_000; failingAt(at, 2); assert.equal(await trigger(at), n === 1);}
     assert.equal((await shownHomes()).metaUrl, UP); for (const name of everyone) assert.equal(aiomOf(name).at, UP, name);
-    assert.deepEqual(lines().slice(1), [`Moved to ${UP_HOST()}: ${TWO_HOST()} stopped answering for 2 people.`]);
+    assert.deepEqual(lines().slice(1), [`${UP_HOST()} is now in use for Home: ${TWO_HOST()} stopped answering for 2 people.`]);
   } finally {fake.dead.delete('two:aiom');}
   assert.equal((await syncedAll()).state, 'ok');
   // On and off: that one failing again moves it again, but the same line is not said twice in six hours.
@@ -9891,17 +10063,17 @@ test('Home: with no other server passing nothing moves, It needs you is said onc
   try {
     for (let n = 0; n < 3; n++, at += 60_000) {failingAt(at, 3); assert.equal(await trigger(at), false);}
     const line = `No other Home server answered, so everyone is still on ${UP_HOST()}. Add another one to the list.`;
-    assert.equal((await shownHomes()).metaUrl, UP); assert.deepEqual(lines().slice(before), [line], 'once'); assert.equal(notified.calls.at(-1).headers.title, 'AIOHub: It needs you');
+    assert.equal((await shownHomes()).metaUrl, UP); assert.deepEqual(lines().slice(before), [line], 'once'); assert.equal(notified.calls.at(-1).headers.title, 'AIOHub: Needs a Look');
     assert.deepEqual((await shownHomes()).failover.needs, [line]);
   } finally {fake.dead.delete('one:aiom'); fake.dead.delete('two:aiom');}
   // It answers: that line goes. The one that failed when asked stays greyed, and less cover, until its own check passes (worker/tiers.ts).
-  assert.equal(await trigger(at), false); assert.deepEqual((await shownHomes()).failover.needs, [`${TWO_HOST()} no longer passes its check: Home has nowhere else to go.`]);
+  assert.equal(await trigger(at), false); assert.deepEqual((await shownHomes()).failover.needs, [`${TWO_HOST()} isn’t working: Home has no backup left.`]);
   assert.equal((await shownHomes()).homesAlso[0].failing.why, 'no answer');
   // Nobody using it: no app failing to count, its own check failing twice (five minutes apart, as runs come) moves it.
   sql(`DELETE FROM server_people; UPDATE devices SET seen = 0`); fake.dead.add('one:aiom');
   try {
     at += 60_000; assert.equal(await trigger(at), false); at += 300_000; assert.equal(await trigger(at), true);
-    assert.equal((await shownHomes()).metaUrl, TWO); assert.equal(lines().at(-1), `Moved to ${TWO_HOST()}: ${UP_HOST()} stopped answering.`);
+    assert.equal((await shownHomes()).metaUrl, TWO); assert.equal(lines().at(-1), `${TWO_HOST()} is now in use for Home: ${UP_HOST()} stopped answering.`);
     assert.equal((await shownHomes()).failover.moved.people, 0);
   } finally {fake.dead.delete('one:aiom');}
   await calmed();
@@ -10043,8 +10215,8 @@ test('Streams: nothing moves, but lookups failing on the first with its own chec
   fake.dead.add(`${side}:aios`);
   try {
     for (let n = 0; n < 3; n++, at += 60_000) {failingAt(at, 1, 'aiostreams'); assert.equal(await trigger(at), false);}
-    const line = `Streams are coming from ${host(OTHER)}: ${host(streamsOn)} stopped answering.`;
-    assert.deepEqual(lines().slice(before), [line], 'once'); assert.equal(notified.calls.at(-1).headers.title, 'AIOHub: It acted');
+    const line = `${host(OTHER)} is now in use for streams: ${host(streamsOn)} stopped answering.`;
+    assert.deepEqual(lines().slice(before), [line], 'once'); assert.equal(notified.calls.at(-1).headers.title, 'AIOHub: Switched Servers');
     const hub = await shownHomes(); assert.equal(hub.hostUrl || UP, streamsOn, 'nothing moved'); assert.deepEqual(hub.failover.streams, {from: host(OTHER), since: Math.floor(AT(2) / 1000), was: host(streamsOn)});
   } finally {fake.dead.delete(`${side}:aios`);}
   // It answers again: the card no longer says so.
@@ -10067,8 +10239,8 @@ test('Streams: nothing moves, but lookups failing on the first with its own chec
     assert.equal(lines().length, before + 2); assert.equal((await shownHomes()).failover?.needs, undefined, 'once is a blip'); assert.equal((await shownHomes()).streamsAlso[0].failing, undefined);
     asked = fake.asked.length; assert.equal(await trigger(hour + 1_800_000), false); assert.ok(!fake.asked.slice(asked).some(call => call.startsWith(`${other}:aios`)), 'not again within the hour');
     assert.equal(await trigger(hour + 3_600_000), false);
-    const line = `${host(OTHER)} no longer passes its check: Streams have nowhere else to go.`;
-    assert.deepEqual(lines().slice(before + 2), [line], 'once'); assert.equal(notified.calls.at(-1).headers.title, 'AIOHub: It needs you'); assert.deepEqual((await shownHomes()).failover.needs, [line]);
+    const line = `${host(OTHER)} isn’t working: Streams have no backup left.`;
+    assert.deepEqual(lines().slice(before + 2), [line], 'once'); assert.equal(notified.calls.at(-1).headers.title, 'AIOHub: Needs a Look'); assert.deepEqual((await shownHomes()).failover.needs, [line]);
     assert.deepEqual((await shownHomes()).streamsAlso[0].failing, {since: Math.floor(hour / 1000), why: 'no answer'});
     assert.equal(await trigger(hour + 7_200_000), false); assert.deepEqual(lines().slice(before + 2), [line], 'not said again');
   } finally {fake.dead.delete(`${other}:aios`);}
@@ -10116,8 +10288,8 @@ test('tiered readiness: only the next in line is made ready, one standing by hol
       const hub = await shownHomes();
       assert.deepEqual(await order(), [[THREE, 'next', null], [TWO, 'standby', 'no answer']]); assert.equal(hub.homesAlso[1].failing.since, Math.floor((at - 3_600_000) / 1000));
       assert.equal(JSON.parse(sql("SELECT data FROM hubs WHERE id = 'tier-other'")[0].data).homesAlso[0].url, TWO);
-      assert.deepEqual(lines().slice(sent), [`${TWO_HOST()} no longer passes its check: Home has one server fewer to go to.`], 'said once');
-      assert.deepEqual(hub.failover.needs, [`${TWO_HOST()} no longer passes its check: Home has one server fewer to go to.`]);
+      assert.deepEqual(lines().slice(sent), [`${TWO_HOST()} isn’t working: Home has one backup fewer.`], 'said once');
+      assert.deepEqual(hub.failover.needs, [`${TWO_HOST()} isn’t working: Home has one backup fewer.`]);
       assert.deepEqual(homesBehind().map(row => [row.person, JSON.parse(row.items)]), everyone.map(name => [name, [THREE]]));
       await homesNow(); for (const name of everyone) {assert.equal(fake.homes.get(readyOn(THREE, name)?.uuid)?.server, 'three', name); assert.ok(readyOn(TWO, name)?.uuid, `${name}: kept on the second`);}
       assert.equal((await shownHomes()).homesAlso[0].ready, true);
@@ -10170,7 +10342,7 @@ test('notifications: one address, https only, proved by a code sent there before
   assert.equal((await owner('DELETE', '/api/host/notify')).status, 200); sql("DELETE FROM attempts WHERE key LIKE 'notify%'");
   notified.calls = []; let sent = await code_(ADDRESS); assert.equal(sent.status, 200); assert.match(sent.body.proof, /^\d+\.\S+$/);
   assert.equal(notified.calls.length, 1); const [codeCall] = notified.calls, code = codeSent();
-  assert.deepEqual([codeCall.path, codeCall.headers.title, codeCall.body], ['/notify/ntfy.sh/hub-code-test', 'AIOHub: Your code', `Your hub’s code is ${code}. Type it on the hub’s page to turn notifications on.`]);
+  assert.deepEqual([codeCall.path, codeCall.headers.title, codeCall.body], ['/notify/ntfy.sh/hub-code-test', 'AIOHub: Your Code', `Your hub’s code is ${code}. Type it on the hub’s page to turn notifications on.`]);
   assert.deepEqual(sql("SELECT value FROM secrets WHERE kind = 'key:notify'"), [], 'nothing kept before the code comes back'); assert.equal((await shownHomes()).failover?.notify, undefined);
   const wrong = code === '000000' ? '111111' : '000000';
   for (const [body, said] of [[{address: ADDRESS}, /Send a code there first/], [{address: ADDRESS, code: wrong, proof: sent.body.proof}, /isn’t right/], [{address: 'https://ntfy.sh/another-topic', code, proof: sent.body.proof}, /isn’t right/],
@@ -10192,7 +10364,7 @@ test('notifications: one address, https only, proved by a code sent there before
   const put = address => {sql("DELETE FROM attempts WHERE key LIKE 'notify%'"); return notifyAt(address);}, test_ = async () => (await owner('POST', '/api/host/notify/test', {})).body, line = 'A test from your hub. Its notifications come here.';
   for (const [address, said] of [['http://ntfy.sh/x', /https/], ['https://localhost/x', /public website name/], ['not an address', /not a web address/]]) {const got = await put(address); assert.equal(got.status, 400, address); assert.match(got.body.message, said);}
   for (const [address, path, type, body, title] of [
-    ['https://ntfy.sh/hub-alerts-test', '/notify/ntfy.sh/hub-alerts-test', 'text/plain; charset=utf-8', line, 'AIOHub: A test'],
+    ['https://ntfy.sh/hub-alerts-test', '/notify/ntfy.sh/hub-alerts-test', 'text/plain; charset=utf-8', line, 'AIOHub: A Test'],
     ['https://discord.com/api/webhooks/123/abc', '/notify/discord.com/api/webhooks/123/abc', 'application/json', JSON.stringify({content: line})],
     ['https://hooks.slack.com/services/T0/B0/xyz', '/notify/hooks.slack.com/services/T0/B0/xyz', 'application/json', JSON.stringify({text: line})],
     ['https://alerts.example.org/hook', '/notify/alerts.example.org/hook', 'text/plain; charset=utf-8', line],
@@ -10234,7 +10406,7 @@ test('Needs a look told: each new line sent once to the notification address, na
     assert.ok(Object.keys(JSON.parse(sql("SELECT items FROM rows_cache WHERE kind = 'needs'")[0].items).told).includes(`${two.id} limit`));
     past(9); at += 60_000; await look(at); assert.deepEqual(limits(), [], 'not before its quarter hour');
     at += 900_000; await look(at); assert.deepEqual(limits(), [`${one.name}: Reached today’s limit.`]); assert.ok(!notified.calls.some(call => call.body.startsWith(`${two.name}: `)), 'what was there at first is never told');
-    const [call] = notified.calls.filter(one_ => one_.body.endsWith('limit.')); assert.deepEqual([call.path, call.headers.title], ['/notify/ntfy.sh/needs-test', 'AIOHub: It needs you']);
+    const [call] = notified.calls.filter(one_ => one_.body.endsWith('limit.')); assert.deepEqual([call.path, call.headers.title], ['/notify/ntfy.sh/needs-test', 'AIOHub: Needs a Look']);
     // (Nothing any line says is what anyone watched: no title held here is in any.)
     const titles = sql('SELECT DISTINCT title FROM plays WHERE length(title) > 3').map(row => row.title);
     for (const line of notified.calls.map(one_ => one_.body)) for (const title of titles) assert.ok(!line.includes(title), line);
@@ -10271,7 +10443,7 @@ test('Needs a look told: the hub at its daily budget is one line of its own, nam
     // At it: told once, the line alone.
     sql(`UPDATE requests SET count = 100 WHERE day = '${day}' AND hub = '${id}'`);
     at += 900_000; await look(at); assert.equal(lines().length, 1); assert.match(lines()[0], LINE);
-    const [call] = notified.calls.filter(one => LINE.test(one.body)); assert.deepEqual([call.path, call.headers.title], ['/notify/ntfy.sh/needs-hub-test', 'AIOHub: It needs you']);
+    const [call] = notified.calls.filter(one => LINE.test(one.body)); assert.deepEqual([call.path, call.headers.title], ['/notify/ntfy.sh/needs-hub-test', 'AIOHub: Needs a Look']);
     assert.ok(Object.keys(JSON.parse(sql("SELECT items FROM rows_cache WHERE kind = 'needs'")[0].items).told).includes('#hub budget'));
     notified.calls = []; at += 900_000; await look(at); assert.deepEqual(lines(), [], 'not again while it stays');
     // A tenth more for today: the line goes, and nothing is sent.
@@ -10291,8 +10463,8 @@ test('Needs a look told: a busy day once a day, old setups still there past 30 d
   const [{id, created}] = sql(`SELECT id, created FROM hubs WHERE code = '${hub.code}'`), [one] = sql(`SELECT id, name FROM people WHERE hub = '${id}' ORDER BY created, id LIMIT 1`), day = new Date().toISOString().slice(0, 10);
   const backup = sql(`SELECT at, items FROM rows_cache WHERE hub = '${id}' AND person = '#hub' AND kind = 'backup'`)[0];
   let at = Date.now(); const s = Math.floor(at / 1000), DAY = 86_400, utc = t => new Date(t * 1000).toLocaleDateString('en-GB', {day: 'numeric', month: 'short', timeZone: 'UTC'});
-  const LATE = 'Old setups on 127.0.0.1:9 couldn’t be removed yet. The hub keeps trying weekly; your keys may still be there.', BACKUP = 'No backup downloaded in 30 days.';
-  const SILENT = `${one.name}: Strand on Mac hasn’t reported plays since ${utc(s - 20 * DAY)}. Ask them to check Strand is up to date.`;
+  const LATE = 'Old setups on 127.0.0.1:9 couldn’t be removed yet. The hub keeps trying weekly; your keys may still be there.', BACKUP = 'No backup downloaded in 7 days.';
+  const SILENT = `${one.name}: Looks like they’re watching on Strand on Mac, but it isn’t sending their progress (none since ${utc(s - 20 * DAY)}). Ask them to check it’s up to date.`;
   const said = () => notified.calls.map(call => call.body), busy = () => said().filter(line => line.startsWith('Busy day:'));
   sql(`DELETE FROM rows_cache WHERE kind = 'needs'; DELETE FROM requests WHERE day = '${day}'`); assert.equal((await owner('DELETE', '/api/host/notify')).status, 200);
   try {
@@ -10314,6 +10486,15 @@ test('Needs a look told: a busy day once a day, old setups still there past 30 d
     for (const line of [LATE, BACKUP, SILENT]) assert.ok(said().includes(line), `${line}\n${said().join('\n')}`);
     // (What she played is in none of them.)
     assert.ok(!said().some(line => line.includes('Quiet Title')));
+    // Her apps failing to sign in (front.ts, SIGNIN_FAILING): one failure, or failures within half an hour, are no line; failing for half an
+    // hour and more with none good since is, under her name on the page and told; a good sign-in (the row let go) ends it.
+    {const SIGNIN = `${one.name}: Their apps can’t sign in. Check their account on the streaming server.`, mine = () => sql(`SELECT 1 FROM rows_cache WHERE hub = '${id}' AND person = '${one.id}' AND kind = 'signin-failing'`);
+      const failing = (since, last) => sql(`INSERT INTO rows_cache (hub, person, kind, at, items) VALUES ('${id}', '${one.id}', 'signin-failing', ${last}, '{"since":${since}}') ON CONFLICT (hub, person, kind) DO UPDATE SET at = excluded.at, items = excluded.items`);
+      const signin = async () => (await owner('GET', '/api/state')).body.hub.people.find(person => person.id === one.id).signin;
+      let t = Math.floor(at / 1000); failing(t - 1700, t - 30); notified.calls = []; at += 900_000; await look(at); assert.ok(!said().includes(SIGNIN), 'within half an hour: not yet');
+      t = Math.floor(at / 1000); failing(t - 1900, t - 30); await look(at += 900_000); assert.deepEqual(said().filter(line => line === SIGNIN), [SIGNIN], said().join('\n'));
+      assert.deepEqual(await signin(), {since: t - 1900, at: t - 30}); sql(`DELETE FROM rows_cache WHERE hub = '${id}' AND person = '${one.id}' AND kind = 'signin-failing'`);
+      assert.equal(await signin(), undefined); assert.deepEqual(mine(), []);}
     notified.calls = []; at += 900_000; await look(at); assert.deepEqual(said().filter(line => [LATE, BACKUP, SILENT].includes(line) || line.startsWith('Busy day:')), [], 'not again while they stay');
     // The next day the busy day is told again (once a day); the rest stay and are not.
     // (Looked at twice a day meanwhile, as the cron does at least: a line not seen for a day is new again.)
@@ -10337,7 +10518,7 @@ test('the hub’s database past 70% of today’s reads: on Needs a look and Toda
   const look = async at => assert.equal((await fetch(`${BASE}/api/__test/step?name=needs&time=${at}`, {method: 'POST'})).status, 200);
   const vars = set => fetch(`${BASE}/api/__test/vars`, {method: 'POST', body: JSON.stringify(set)}), day = new Date().toISOString().slice(0, 10);
   const setRead = n => sql(`INSERT INTO runs (job, at, count, since) VALUES ('reads:${day}', 1, ${n}, 0) ON CONFLICT (job) DO UPDATE SET count = excluded.count`);
-  const reads = async () => (await owner('GET', '/api/state')).body.hub.reads, said = () => notified.calls.map(call => call.body).filter(line => line.startsWith('The hub’s database'));
+  const reads = async () => (await owner('GET', '/api/state')).body.hub.reads, said = () => notified.calls.map(call => call.body).filter(line => line.startsWith('AIOHub has used'));
   const was = sql(`SELECT count FROM runs WHERE job = 'reads:${day}'`)[0]?.count ?? 0;
   sql("DELETE FROM rows_cache WHERE kind = 'needs'"); assert.equal((await owner('DELETE', '/api/host/notify')).status, 200);
   try {
@@ -10348,7 +10529,7 @@ test('the hub’s database past 70% of today’s reads: on Needs a look and Toda
     at += 900_000; await look(at); assert.deepEqual(said(), []);
     // Past it: on the page as a line, and told once.
     setRead(3_600_000); const past = await reads(); assert.ok(past.past && past.share >= 72, JSON.stringify(past));
-    at += 900_000; await look(at); assert.equal(said().length, 1); assert.match(said()[0], /^The hub’s database has used 7\d% of what it may read today\. If it runs out, apps and this site stop until the day starts again, in (under an hour|about an hour|about \d+ hours)\.$/);
+    at += 900_000; await look(at); assert.equal(said().length, 1); assert.match(said()[0], /^AIOHub has used 7\d% of today’s database allowance\. If it runs out, apps and this site stop until the day starts again, in (under an hour|about an hour|about \d+ hours)\.$/);
     notified.calls = []; at += 900_000; await look(at); assert.deepEqual(said(), [], 'not again that day');
     // A larger plan (DAILY_REQUESTS over the Free plan's), or warnings off: nothing said at all.
     await vars({DAILY_REQUESTS: '10000000'}); assert.equal(await reads(), undefined);
