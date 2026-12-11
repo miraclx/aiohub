@@ -39,6 +39,25 @@ Newest first. Dates are the commit dates on `main`.
   it isn't, it is added to their history dated when it ended, not when Trakt finally takes it (hours late after an outage). If
   Trakt doesn't answer the look, the hub tries again later. A watch held up only because Trakt asked the hub to wait goes as before,
   straight to history dated when it ended. learned:L-TR-03.
+- Watch together, one moment for the hand-over (11 Dec): when the playing screen stopped, another member's other title was let
+  through at once, but the hub kept the old screen as the one that counts for five more minutes. A seek far (sent as a stop and a new
+  start) or the next episode then made two titles play in one watch session, the second marked watched for nobody. Now the screen
+  that stopped keeps the watch session for one minute, during which others stay held and it alone can go on; after that, or after 5
+  minutes with no word from its app (the slowest app reports about every minute, paused too), the next play anyone presses has it at once (taken when its versions are asked for), and
+  everyone else, the old screen too, is held for other titles. Two pressing play at the same moment: one has it, the other is held.
+  The gate and the claim now share one rule, so they can't disagree. A pause still holds, as a paused app keeps reporting.
+  learned:D-WT-1.
+- Watch together, a member on a play of their own (owner, 11 Dec), one rule whatever the title: while someone's own play goes (a
+  stream the hub couldn't stop, or the same title on their own screen), the watch session's play is not put in their history beside
+  it. Once theirs stops, or has not been heard from for 5 minutes, the session's play counts for them again from then; of the same
+  title it carries on their own entry, so there is one, not two, and that entry has no Not me (they were there). learned:D-WT-1.
+- Watch together wording (owner, 11 Dec): the gate's version and its clip now say "Another screen is playing for your watch session.
+  Leave it to play something else." The clip is 3 seconds, not 8. The notification for a play refused is titled "Watch Together", as
+  the others are (an iPhone cut "You’re watching together with Family TV" short), and names whose play it is: "Family TV is playing
+  for your watch session. Leave it to play something else." Watch-session notification titles are in title case with no full stop,
+  as Apple's guidelines have them: "Watch Together", "You Left the Watch Session", "You Joined Ada’s Watch Session"; the text under
+  them is unchanged.
+
 - Watch together, answering an invite from the notification (owner, 11 Dec): on Android and computers, "Ada wants to watch together.
   Join?" now has Join and Not now buttons. Join joins from there and says "You joined Ada’s watch session"; Not now declines and
   closes quietly. Each answers that invite alone, never another one waiting beside it or a later one. When it can't be done (signed out
