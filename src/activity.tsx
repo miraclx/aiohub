@@ -1,6 +1,6 @@
 import {Fragment, useEffect, useId, useRef, useState} from 'react';
 import type {ReactNode} from 'react';
-import {FINISHED_AT, NEAR_END, heardNow, span} from './data';
+import {FINISHED_AT, FINISHED_PCT, NEAR_END, heardNow, span} from './data';
 import type {Hub, Play} from './data';
 import {picture} from './live';
 import type {Live} from './live';
@@ -26,10 +26,13 @@ export interface Noted {art?: string; person: string; item: string; started: num
    listed length says nothing about how far in a sitting is. Its bar is drawn against the furthest point reached, where it is is
    said as a time, never a share, and it is finished only when an app ticked it as watched during the sitting, or the sitting got
    to within 5% of where earlier sittings of it had (`reached`). The first sitting to pass the listed length cannot know where the
-   end is: it reads as stopped. Until someone plays past the listed end, nothing here knows: a stop between 90% and 100% of the
-   listed length reads as finished. */
+   end is: it reads as stopped. Until someone plays past the listed end, nothing here knows: a stop between 80% (FINISHED_AT) and 100%
+   of the listed length reads as finished. */
 const ticked = (row: Noted) => !!row.parts?.split(' ').includes('marked');
 const finishedLong = (row: Noted) => (ticked(row) && partsOf(row).length > 0) || (!!row.reached && row.position >= row.reached * NEAR_END);
+/* Finished by the one line (learned:D-MK-1), as the Worker decides it (worker/finished.ts): by how far it got, not by the share as shown
+   rounded, so 79.6% is not finished here while it is not there. */
+const finished = (row: Noted) => row.over ? finishedLong(row) : row.duration > 0 && row.position / row.duration >= FINISHED_AT;
 /* A time of day, in this device's own zone. */
 const hm = (seconds: number) => new Date(seconds * 1000).toLocaleTimeString(undefined, {hour: 'numeric', minute: '2-digit'});
 /* A moment said with its day when it was not today (in this device's zone): "7:21 AM", "yesterday 7:21 AM", "Monday 7:21 AM". */
@@ -73,10 +76,10 @@ function told(row: Noted, now: number, code: string, all: Noted[], old = false):
   const heard = heardNow(row, now, all), live = heard && !row.paused, whole = row.over || row.duration, share = whole ? Math.min(100, Math.round(row.position / whole * 100)) : 0;
   const quiet = !!row.playing && !heard;
   const end = live ? '' : row.paused && row.playing ? ` · paused${partsOf(row).length && !row.over ? '' : ` at ${clock(row.position)}`}${row.since ? heard ? ` for ${span(now - row.since)}` : row.updated - row.since < 300 ? '' : ` since ${dayHm(row.since, now)}` : ''}${row.reopened ? ` · opened again ${dayHm(row.reopened, now)}` : ''}` : row.over ? (ticked(row) && !partsOf(row).length ? ' · marked as watched' : finishedLong(row) ? ' · finished' : row.position ? ` · stopped at ${clock(row.position)}` : '')
-    : ticked(row) && Math.max(0, ...partsOf(row).map(([, b]) => b)) < row.duration * FINISHED_AT ? ' · marked as watched' : share >= FINISHED_AT * 100 ? ' · finished' : share ? ` · stopped at ${share}%` : '';
+    : ticked(row) && Math.max(0, ...partsOf(row).map(([, b]) => b)) < row.duration * FINISHED_AT ? ' · marked as watched' : finished(row) ? ' · finished' : share ? ` · stopped at ${Math.min(share, FINISHED_PCT - 1)}%` : '';
   const when = ran(row, days, heard, quiet, now);
   const parts = joined(partsOf(row)), seen = whole && row.parts ? parts.map(([a, b]) => [a / whole * 100, (b - a) / whole * 100] as [number, number]) : undefined;
-  return {art: row.art ? picture(code, row.art) : undefined, id: `${row.person}/${row.item}/${row.started}`, stamp: row.updated, personId: row.person, title: row.title, detail: row.detail + end, parts: seen, mark: whole ? Math.min(100, row.position / whole * 100) : undefined, ranges: parts.map(([a, b], n) => `${parts.length > 1 && row.started >= ORDERED ? `${nth(n + 1)} · ` : ''}${clock(a)}–${clock(b)}`), line: lineOf(row, parts), longer: row.over ? `Runs longer than listed (${span(row.duration, 'min')})` : undefined, clock: row.over ? clock(row.position) : undefined, progress: heard || (share && (row.over ? !finishedLong(row) : share < 90)) ? share : undefined, on: row.device || 'A player app', version: row.version || undefined, where: row.place ? [row.place, brief(row.net)].filter(Boolean).join(' · ') : undefined,
+  return {art: row.art ? picture(code, row.art) : undefined, id: `${row.person}/${row.item}/${row.started}`, stamp: row.updated, personId: row.person, title: row.title, detail: row.detail + end, parts: seen, mark: whole ? Math.min(100, row.position / whole * 100) : undefined, ranges: parts.map(([a, b], n) => `${parts.length > 1 && row.started >= ORDERED ? `${nth(n + 1)} · ` : ''}${clock(a)}–${clock(b)}`), line: lineOf(row, parts), longer: row.over ? `Runs longer than listed (${span(row.duration, 'min')})` : undefined, clock: row.over ? clock(row.position) : undefined, progress: heard || (share && !finished(row)) ? share : undefined, on: row.device || 'A player app', version: row.version || undefined, where: row.place ? [row.place, brief(row.net)].filter(Boolean).join(' · ') : undefined,
     live: heard, quiet: quiet && days === 0, when: when.text, dated: when.dated, day: days === 0 ? 'Today' : days === 1 ? 'Yesterday' : 'Earlier this week',
     ...(row.together && row.with && row.with.length > 1 ? {together: row.together, with: row.with, item: row.item, started: row.started, ...(row.counted ? {counted: true} : {})} : {})};
 }
@@ -106,14 +109,17 @@ function downloaded(row: Fetched, now: number, code: string, old = false): Play 
     when: momentOf(row.at, days, now), day: days === 0 ? 'Today' : days === 1 ? 'Yesterday' : 'Earlier this week'};
 }
 /* A title an app played without reporting it (api.ts, `unreported`; learned:D-DL-2): a play's line, saying how long its file was
-   read for ("watched about 37 min") where a play says where it stopped. No bar and no finish: nothing more was heard. */
-interface Unreported {person: string; item: string; at: number; last: number; title: string; detail: string; art?: string | null; device: string; place?: string | null; net?: string | null; version?: string}
+   read for ("watched about 37 min") where a play says where it stopped. No bar and no finish: nothing more was heard.
+   One the app went on playing after its last report (`after`: the reads from the first since that report) says so: "kept playing about
+   45 min without sending progress"; and where the app ticked it as watched (`marked`, see playedOn), that tick is its finish, said on
+   the same line ("· marked as watched"), as a tick is said anywhere. */
+interface Unreported {person: string; item: string; at: number; last: number; title: string; detail: string; art?: string | null; device: string; place?: string | null; net?: string | null; version?: string; after?: number; marked?: boolean}
 const UNREPORTED = 'unreported/';
 function unreported(row: Unreported, now: number, code: string, old = false): Play | null {
   const days = daysAgo(new Date(row.last * 1000), now);
   if (days > 6 && !old) return null;
-  const when = ran({started: row.at, updated: row.last} as Noted, days, false, false, now);
-  return {art: row.art ? picture(code, row.art) : undefined, id: `${UNREPORTED}${row.person}/${row.item}/${row.device}/${row.at}`, personId: row.person, title: row.title, detail: `${row.detail} · watched about ${span(row.last - row.at, 'min')}`, on: row.device || 'A player app', version: row.version || undefined, where: placeOf(row), stamp: row.last,
+  const when = ran({started: row.at, updated: row.last} as Noted, days, false, false, now), long = span(row.last - row.at, 'min');
+  return {art: row.art ? picture(code, row.art) : undefined, id: `${UNREPORTED}${row.person}/${row.item}/${row.device}/${row.at}`, personId: row.person, title: row.title, detail: `${row.detail} · ${row.after ? `kept playing about ${long} without sending progress${row.marked ? ' · marked as watched' : ''}` : `watched about ${long}`}`, on: row.device || 'A player app', version: row.version || undefined, where: placeOf(row), stamp: row.last,
     when: when.text, dated: when.dated, day: days === 0 ? 'Today' : days === 1 ? 'Yesterday' : 'Earlier this week'};
 }
 /* A title added to or taken off someone's watchlist in an app, a show dropped or un-dropped there, or a title cleared from Continue
@@ -276,9 +282,8 @@ function weeks(rows: Noted[], now: number): Week[] {
   for (const row of rows) if (!row.undone && now - row.updated < 7 * 86400) by.set(row.person, [...(by.get(row.person) ?? []), row]);
   return [...by].map(([person, list]) => {
     const count = new Map<string, number>(); for (const row of list) count.set(row.device || 'A player app', (count.get(row.device || 'A player app') ?? 0) + 1);
-    const done = (row: Noted) => row.over ? finishedLong(row) : row.duration > 0 && row.position / row.duration >= FINISHED_AT;
-    return {person, plays: list.length, when: partOf(list.map(row => row.started)), streak: inARow(list, now), titles: new Set(list.map(row => row.item)).size, finished: new Set(list.filter(done).map(row => row.item)).size, devices: count.size, mostly: [...count].sort((a, b) => b[1] - a[1])[0][0], last: Math.max(...list.map(row => row.updated)),
-      seconds: list.reduce((sum, row) => sum + (row.parts ? played(partsOf(row)) : done(row) ? row.over || row.duration : row.duration && !row.over ? Math.min(row.position, row.duration) : row.position), 0)};
+    return {person, plays: list.length, when: partOf(list.map(row => row.started)), streak: inARow(list, now), titles: new Set(list.map(row => row.item)).size, finished: new Set(list.filter(finished).map(row => row.item)).size, devices: count.size, mostly: [...count].sort((a, b) => b[1] - a[1])[0][0], last: Math.max(...list.map(row => row.updated)),
+      seconds: list.reduce((sum, row) => sum + (row.parts ? played(partsOf(row)) : finished(row) ? row.over || row.duration : row.duration && !row.over ? Math.min(row.position, row.duration) : row.position), 0)};
   }).sort((a, b) => b.seconds - a.seconds);
 }
 /* Each person's week in brief, for their line on People ("6 h this week"); none for under a minute (only ticks, say). */
@@ -300,7 +305,22 @@ const Picture = ({url}: {url: string}) => <div className="posters" aria-hidden="
 /* One week of Activity as the Worker answers it (worker/api.ts): the week to now, or with `to`, an earlier one. `older`: where the
    next earlier week with anything in it ends; none, `oldest`: when the earliest thing kept is from. */
 interface Found {now: number; to?: number; older?: number; oldest?: number; sittings: Noted[]; downloads?: Fetched[]; unreported?: Unreported[]; watchlist?: Tapped[]; signins?: SignedIn[]}
-const linesOf = (found: Found, code: string, old = false) => [...found.sittings.map(row => told(row, found.now, code, found.sittings, old)), ...(found.downloads ?? []).map(row => downloaded(row, found.now, code, old)), ...(found.unreported ?? []).map(row => unreported(row, found.now, code, old)), ...(found.watchlist ?? []).map(row => tappedLine(row, found.now, code, old)), ...(found.signins ?? []).map(row => signedIn(row, found.now, old))].filter((play): play is Play => !!play).sort((a, b) => (b.stamp ?? 0) - (a.stamp ?? 0));
+/* A play that went on unreported (`after`) and the app's tick of that title on the same device are one line (owner, 11 Dec): a tick in
+   the sitting its reads came after (begun before the first of them, heard within the half hour before it or since: a later tick with
+   nothing played folds into it, api.ts, sittingsOf), or a tick alone from when they began to half an hour after the last. Those sittings' own lines go; the line says it was marked as watched. Without a tick it stays a line of its own, beside
+   any sitting that played long enough to show. (This week's counts still go by the sittings: weeks.) Never a sitting watched together. */
+const bare = (item: string) => item.toLowerCase().replace(/-/g, '');
+function playedOn(found: Found): {sittings: Noted[]; unreported: Unreported[]} {
+  const gone = new Set<Noted>(), unreported = (found.unreported ?? []).map(row => {
+    if (!row.after) return row;
+    const ticks = found.sittings.filter(sat => sat.person === row.person && sat.device === row.device && bare(sat.item) === bare(row.item) && ticked(sat) && !sat.undone && !sat.together
+      && ((sat.started <= row.at && sat.updated >= row.at - 1800) || (!partsOf(sat).length && sat.started >= row.at && sat.started <= row.last + 1800)));
+    for (const sat of ticks) gone.add(sat);
+    return ticks.length ? {...row, marked: true} : row;
+  });
+  return {sittings: found.sittings.filter(sat => !gone.has(sat)), unreported};
+}
+export const linesOf = (all: Found, code: string, old = false) => {const found = {...all, ...playedOn(all)}; return [...found.sittings.map(row => told(row, found.now, code, all.sittings, old)), ...(found.downloads ?? []).map(row => downloaded(row, found.now, code, old)), ...(found.unreported ?? []).map(row => unreported(row, found.now, code, old)), ...(found.watchlist ?? []).map(row => tappedLine(row, found.now, code, old)), ...(found.signins ?? []).map(row => signedIn(row, found.now, old))].filter((play): play is Play => !!play).sort((a, b) => (b.stamp ?? 0) - (a.stamp ?? 0));};
 /* A date in brief: "23 Nov". */
 const dated = (seconds: number) => new Date(seconds * 1000).toLocaleDateString(undefined, {day: 'numeric', month: 'short'});
 /* Whose the hub's Activity shows (learned:D-AC-2, owner 9 Dec): one pick of groups and people, everyone in any of them once; nothing

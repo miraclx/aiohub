@@ -167,7 +167,7 @@ export interface Levelling {total: number; done: number; home: number; suggest: 
 // holds as far as the hub read it. null for none.
 export interface SeeNow {list: string; name: string; count: number}
 /* `togetherOpen`: on the manager's view only, whether they turned watch together on (worker/together.ts, setOpen): shown, never changed there. */
-export interface Person {left?: number; togetherOpen?: boolean; historyOwed?: number; silent?: {device: string; since: number | null}[]; over?: boolean; made?: number; passkeys?: number; level?: Levelling | null; matching?: Matching | null; hearts?: {on: boolean; extra?: number; more?: boolean} | null; forYou?: Record<string, string>; forYouKinds?: Record<string, string>; pickedAt?: number; picking?: Picking; forYouDetail?: ForYouDetail; shelfAt?: number; shelfTiles?: {id: string; title: string; image: string; liked?: boolean}[]; seeNow?: SeeNow | null; played?: boolean; fetched?: boolean; moving?: 'mdblist' | 'here' | null; listsKept?: boolean; v?: number; ready?: boolean; history?: {username: string; again: boolean} | null; listsName?: string; id: string; name: string; groupId: string; joined: boolean; paused?: boolean; trakt: boolean; lists: boolean; rows: Row[] | null; picks?: Record<string, boolean>; settings: Overrides; can: {arrange: boolean; add: boolean; playback: boolean; limit?: boolean}; password: string; devices: Device[]}
+export interface Person {left?: number; togetherOpen?: boolean; historyOwed?: number; silent?: {device: string; since: number | null; partway?: boolean}[]; over?: boolean; made?: number; passkeys?: number; level?: Levelling | null; matching?: Matching | null; hearts?: {on: boolean; extra?: number; more?: boolean} | null; forYou?: Record<string, string>; forYouKinds?: Record<string, string>; pickedAt?: number; picking?: Picking; forYouDetail?: ForYouDetail; shelfAt?: number; shelfTiles?: {id: string; title: string; image: string; liked?: boolean}[]; seeNow?: SeeNow | null; played?: boolean; fetched?: boolean; moving?: 'mdblist' | 'here' | null; listsKept?: boolean; v?: number; ready?: boolean; history?: {username: string; again: boolean} | null; listsName?: string; id: string; name: string; groupId: string; joined: boolean; paused?: boolean; trakt: boolean; lists: boolean; rows: Row[] | null; picks?: Record<string, boolean>; settings: Overrides; can: {arrange: boolean; add: boolean; playback: boolean; limit?: boolean}; password: string; devices: Device[]}
 /* Someone in the hub who shared lists with it (worker/shared.ts): the row their lists make on everyone else's Home
    (`shared-by.<id>`), their name, and each list as it is served (`shared.<id>`), named and pictured. `by`: whose it is, told to
    the sharer themselves and to the manager only; `list`: which of their own lists each is (trakt-mine.<id> or trakt-liked.<id>),
@@ -1200,9 +1200,14 @@ export function suggestedFor(has: (id: string) => boolean, limit: Limit, lists: 
     // How many are held back only for want of an MDBList key.
     locked: lists ? 0 : SUGGESTED.filter(item => fits(item) && !has(item.id) && needsLists(item) === 'all').length};
 }
-/* When a title counts as finished, for the Worker and the site alike: played to FINISHED_AT of its listed length or, for a file
-   that runs longer than its listing, to NEAR_END of the furthest an earlier sitting of it had (worker/finished.ts). */
-export const FINISHED_AT = 0.9, NEAR_END = 0.95;
+/* When a title counts as finished, for the Worker and the site alike, the one line everywhere the hub decides it (learned:D-MK-1):
+   played to FINISHED_AT of its listed length, the line Trakt and MDBList already count a watch from (a stop at 80% on Trakt; AIOMetadata
+   marks MDBList at the first report from 80%), which the hub cannot move, so the hub, Trakt and MDBList mean the same by finished.
+   FINISHED_PCT is the same line as Trakt and MDBList are told it, in percent (a stop's `progress`, a paused spot: PAUSED_MOST).
+   For a file that runs longer than its listing: to NEAR_END of the furthest an earlier sitting of it had (worker/finished.ts). That
+   furthest point is where someone got to, not where the file ends, so the line stays near it; Trakt is held under FINISHED_PCT for
+   such a title until then (worker/front.ts, scrobble), so the two still agree. */
+export const FINISHED_AT = 0.8, FINISHED_PCT = Math.round(FINISHED_AT * 100), NEAR_END = 0.95;
 /* How long after a player was last heard from it still counts as on (Activity's Watching now, People's dot; worker/api.ts), in
    seconds. Playing, it reports every few seconds and is noted once a minute. Paused, it is noted once in ten minutes while it is
    awake; one on a sleeping Mac reports only as the Mac wakes, every 16 to 17 minutes (learned:L-CO-01). 45 minutes lets one such
@@ -1270,10 +1275,10 @@ export const actsOn = (why?: string | null) => why === MDBLIST_REFUSED || !!refu
 export const leftSaid = (name: string) => `${name} left the hub.`, LEFT_SAID = 'You left this hub. Whoever runs it can bring you back.';
 export const backSaid = (name: string) => `${name} is back. Their apps need to sign in again with the new app password, under Devices.`;
 /* `silent`: an app of theirs that stopped reporting plays (worker/api.ts, silentQuery): by device ("Strand · Mac"), when it last reported
-   one (unix seconds; null for never). `signin`: their apps failing to sign in (worker/front.ts, signInFailed): the first failure since
+   one (unix seconds; null for never); `partway`, one that reports a play and then goes on playing without sending its progress. `signin`: their apps failing to sign in (worker/front.ts, signInFailed): the first failure since
    the last good sign-in, and the latest (unix seconds). */
 export const SIGNIN_FOR = 1800, SIGNIN_LAST = 86400, SIGNIN_SAID = 'Their apps can’t sign in. Check their account on the streaming server.';
-export interface NeedPerson {id: string; name: string; left?: number; paused?: boolean; over?: boolean; made?: number; ready?: boolean; historyOwed?: number; silent?: {device: string; since: number | null}[]; signin?: {since: number; at: number};
+export interface NeedPerson {id: string; name: string; left?: number; paused?: boolean; over?: boolean; made?: number; ready?: boolean; historyOwed?: number; silent?: {device: string; since: number | null; partway?: boolean}[]; signin?: {since: number; at: number};
   history?: {again: boolean} | null; matching?: {on?: boolean; failing?: number | null; why?: string | null; until?: number} | null; level?: {failing?: number | null; why?: string | null} | null}
 /* A paused player still using up requests (worker/api.ts, `used`), by device; never what was playing. */
 export interface Left {person: string; device: string; since: number; used: number; now: number}
@@ -1300,7 +1305,9 @@ export function needsOf<P extends NeedPerson>(people: P[], left: Left[], now: nu
     if (person.over && !person.paused) add('limit', 'settings', 'Reached today’s limit.', true);
     for (const item of left) if (item.person === person.id) add(`paused ${item.device}`, 'devices', `${item.device ? item.device.replace(' · ', ' on ') : 'A player app'} has been paused for ${span(item.now - item.since)} and has used about ${roughly(item.used)} requests.`);
     // An app that plays without reporting (learned:L-DL-05): until it reports again. The date in UTC, as a notification says it too.
-    for (const item of person.silent ?? []) add(`silent ${item.device}`, 'devices', `Looks like they’re watching on ${item.device.replace(' · ', ' on ')}, but it isn’t sending their progress${item.since ? ` (none since ${new Date(item.since * 1000).toLocaleDateString('en-GB', {day: 'numeric', month: 'short', timeZone: 'UTC'})})` : ''}. Ask them to check it’s up to date.`);
+    // One that reports a play and then plays on without sending progress (`partway`): said so, as its own case.
+    for (const item of person.silent ?? []) add(`silent ${item.device}`, 'devices', item.partway ? `Looks like they’re watching on ${item.device.replace(' · ', ' on ')}, but it stops sending their progress partway through. Ask them to check it’s up to date.`
+      : `Looks like they’re watching on ${item.device.replace(' · ', ' on ')}, but it isn’t sending their progress${item.since ? ` (none since ${new Date(item.since * 1000).toLocaleDateString('en-GB', {day: 'numeric', month: 'short', timeZone: 'UTC'})})` : ''}. Ask them to check it’s up to date.`);
     // Their apps failing to sign in (worker/front.ts, signInFailed: refused by the server, or its brake), only once it keeps failing:
     // failures over SIGNIN_FOR with none good since, the last within SIGNIN_LAST. A good sign-in ends it.
     if (person.signin && person.signin.at - person.signin.since >= SIGNIN_FOR && time - person.signin.at < SIGNIN_LAST) add('signin', 'devices', SIGNIN_SAID);
@@ -1353,8 +1360,8 @@ export const hubReached = (when: string) => `The hub reached today’s budget. P
 /* The paused players still using up requests, from Activity's sittings (worker/api.ts, sittingsOf: `used` on those): only those still on. */
 export const leftOf = <T extends Heard & {used?: number; since?: number | null}>(sittings: T[], now: number): Left[] =>
   sittings.filter(play => heardNow(play, now, sittings)).flatMap(play => play.used && play.since ? [{person: play.person, device: play.device, since: play.since, used: play.used, now}] : []);
-/* The furthest a paused spot is sent as: Trakt and MDBList both take 80% for a watch. `spotAt`: how far in, as a spot to send. */
-export const PAUSED_MOST = 79.99;
+/* The furthest a paused spot is sent as: Trakt and MDBList both take FINISHED_PCT (80%) for a watch. `spotAt`: how far in, as a spot to send. */
+export const PAUSED_MOST = FINISHED_PCT - 0.01;
 export const spotAt = (pct: number) => Math.min(PAUSED_MOST, Math.max(1, pct));
 // Where to get an account. The first two are the site owner's referral links.
 export const signUp: Record<string, string> = {'TorBox': 'https://torbox.app/subscription?referral=79f669d0-a38c-4d10-96d7-52864fea5f1e', 'Real-Debrid': 'http://real-debrid.com/?id=14676327', 'AllDebrid': 'https://alldebrid.com/', 'Premiumize': 'https://www.premiumize.me/', 'Debrid-Link': 'https://debrid-link.com/', 'EasyDebrid': 'https://easydebrid.com/'};

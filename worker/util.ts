@@ -190,7 +190,7 @@ export const dayOf = (seconds: number) => new Date(seconds * 1000).toISOString()
    Such a title is finished by where earlier sittings got to, never by its share of the listed length: a sitting counts as
    finished from 95% of the furthest point reached before it began (sittings.reached), or when an app ticked it as watched.
    The limits, plainly: the hub only learns a file is longer once someone plays past the listed end, so before that a stop between
-   90% and 100% of the listed length still reads as finished; the first sitting to pass the listed length cannot know where the
+   80% (FINISHED_AT) and 100% of the listed length still reads as finished; the first sitting to pass the listed length cannot know where the
    end is, so it reads as stopped; and the furthest point reached is not always the end, so a sitting that gets as far as an
    earlier one that was given up partway reads as finished too. */
 export const pastListed = (length: number, at: number) => length > 0 && at > length + Math.max(30, length * 0.05);
@@ -213,7 +213,7 @@ const PLAYER_ROUTES: [RegExp, string][] = [
 const PLAYER_WORDS = new Set(['users', 'items', 'shows', 'sessions', 'system', 'branding', 'displaypreferences', 'userviews', 'useritems', 'library',
   'livetv', 'search', 'genres', 'studios', 'persons', 'artists', 'movies', 'collections', 'playlists', 'localization', 'mediasegments',
   'playback', 'quickconnect', 'startup', 'plugins', 'socket', 'aiostreams', 'web']);
-export const API_WORDS = new Set(['__report-tracks', 'account', 'activity', 'back', 'backup', 'groups', 'host', 'hub', 'join', 'keys', 'lists',
+export const API_WORDS = new Set(['__report-stops', '__report-tracks', 'account', 'activity', 'back', 'backup', 'groups', 'host', 'hub', 'join', 'keys', 'lists',
   'manifest', 'notice', 'open', 'passkey', 'people', 'previews', 'push', 'quick', 'restore', 'rows', 'services', 'signin', 'signout',
   'signup', 'state', 'streams', 'sync', 'together', 'trakt', 'uptime']);
 export function routeOf(path: string): string {

@@ -11,7 +11,7 @@
    before sync was last turned on goes only if they ticked earlier plays.
    Trakt's history takes finished watches only: a part-watched title goes to Trakt as a paused point (/scrobble/pause, under 80%,
    dated when it is sent), unless Trakt already holds a point for it. */
-import {MDBLIST_REFUSED, spotAt} from '../src/data';
+import {FINISHED_PCT, MDBLIST_REFUSED, spotAt} from '../src/data';
 import type {Env} from './util';
 import {getSecret, now} from './util';
 import {LINK, deliver, readPages, syncOn} from './trakt';
@@ -153,7 +153,9 @@ export async function plan(env: Env, hub: string, person: string, skip: Set<stri
     const all: Entry[] = []; let unknown = 0;
     for (const item of found) {
       const episode = item.Type === 'Episode', show = episode ? shows.get(item.SeriesId ?? '') : undefined, provider = (episode ? show : item)?.ProviderIds;
-      const data = item.UserData ?? {}, pct = Number(data.PlayedPercentage ?? 0), watched = !!data.Played, partway = !watched && pct >= 1 && pct < 80;
+      // Finished by the one line (learned:D-MK-1): ticked there, or played to FINISHED_PCT or more of it (a title left at 80% to 100%
+      // and not ticked was dropped before, as neither). Under it and from 1%, partway.
+      const data = item.UserData ?? {}, pct = Number(data.PlayedPercentage ?? 0), watched = !!data.Played || pct >= FINISHED_PCT, partway = !watched && pct >= 1;
       if (!watched && !partway) continue;
       const tmdb = Number(provider?.Tmdb);
       if (!(tmdb > 0) || (episode && (item.ParentIndexNumber == null || item.IndexNumber == null))) {unknown++; continue;}

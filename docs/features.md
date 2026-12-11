@@ -197,7 +197,10 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](conf
 - **Activity** shows what was watched: how far in, which parts were played, on which device and roughly where, and which
   version played ("1080p · 12.4 GB"), quietly beside the device, where the app said. Also downloads
   ("download stopped at about 40%"), plays an app never reported ("watched about 37 min", from how long its file was read),
-  watchlist adds, drops and clears made in the apps. It opens on the last week; scrolling to the end loads the week before,
+  plays an app went on with after it last sent their progress ("kept playing about 45 min without sending progress", from the first
+  read after that to the last; "· marked as watched" too when the app ticked it, which is its finish), watchlist adds, drops and clears
+  made in the apps. A title is finished from 80% of its listed length, as Trakt and MDBList count a watch (learned:D-MK-1); a sitting
+  the app ticked as watched always shows, however short. It opens on the last week; scrolling to the end loads the week before,
   back to the earliest note kept (it says since when). Its Show control picks any groups and people at once (Everyone with
   none picked): a search, then the groups, then the people, each with a tick box. A picked group is whoever is in it now; its
   people show ticked and greyed while it is picked, so to see only some of a group, unpick it and pick them. The picks show as
@@ -489,7 +492,8 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](conf
   limit."), or the hub's own ("The hub reached today's budget. Plays start again in about 2 hours."), sent once: not again while it stays, nor within a day of going.
   Besides the lines above: a person's app that stopped reporting plays ("Banks: Looks like they're watching on Strand on Mac, but it
   isn't sending their progress (none since 17 Nov). Ask them to check it's up to date.": plays it did not report on 3 days or more of the last week, and no report from it in that
-  week; until it reports again); old setups on a server still there after 30 days ("Old setups on Viren couldn't be removed yet. The
+  week; until it reports again), or that sends their progress and then plays on without it twice or more in a week ("... but it stops
+  sending their progress partway through.", learned:D-DL-2; until a week passes with fewer); old setups on a server still there after 30 days ("Old setups on Viren couldn't be removed yet. The
   hub keeps trying weekly; your keys may still be there."); "No backup downloaded in 7 days." (the database's own restore window); and a busy day, past 60% of the
   site's allowance, once a day (the bar on People says it on the page, so it is not a Needs a look line); and the hub's database past 70%
   of the rows it may read today on the Free plan ("AIOHub has used 72% of today's database allowance. If it runs out, apps and
