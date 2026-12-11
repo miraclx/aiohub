@@ -2630,16 +2630,18 @@ test('the rows address answers with IMDb ids from her Trakt, page by page, renew
 });
 test('Recently Watched is what each person watched, from whichever of Trakt, MDBList and their watching here they have, and nobody sees anyone else’s', async () => {
   const get = async url => {const answer = await fetch(url); return {status: answer.status, body: await answer.json().catch(() => null)};};
+  // (Their daily rows aside: a title finished in the tests before fills those at any hour, by the daily rule, learned:D-PK-6.)
+  const ownRows = config => rowsOf(config).filter(([id]) => !/\.foryou_/.test(id));
   const urlOf = (name, id) => playerOf(name)[1].config.catalogs.find(item => item.id === id).sourceUrl, hubId = sql('SELECT id FROM hubs')[0].id;
   // Trakt gone, her MDBList key still there: the Watchlist is her MDBList's now, at the same address; Recommended stays (worked
   // out from what she watched, further down); Recently Watched keeps its address.
-  assert.deepEqual(rowsOf(playerOf('Ada')[1].config), [['custom.aiohub_rows.all.watchlist', 'all', 'Watchlist', true], ['custom.aiohub_rows.movie.recommended', 'movie', 'Recommended Movies', true],
+  assert.deepEqual(ownRows(playerOf('Ada')[1].config), [['custom.aiohub_rows.all.watchlist', 'all', 'Watchlist', true], ['custom.aiohub_rows.movie.recommended', 'movie', 'Recommended Movies', true],
     ['custom.aiohub_rows.series.recommended', 'series', 'Recommended Shows', true], ['custom.aiohub_rows.all.history', 'all', 'Recently Watched', false]]);
   assert.equal(urlOf('Ada', 'custom.aiohub_rows.all.watchlist'), served[0].sourceUrl);
   // A Home of her own made before she had any account, so with no Watchlist on it: the Watchlist comes first, on.
   const plain = (await owner('GET', '/api/state')).body.hub, self = plain.people.find(person => person.id === 'ada');
   assert.equal((await owner('PUT', '/api/people/ada', {...self, rows: plain.rows})).status, 200); assert.deepEqual(await syncAll(), {state: 'ok'});
-  assert.deepEqual(rowsOf(playerOf('Ada')[1].config)[0], ['custom.aiohub_rows.all.watchlist', 'all', 'Watchlist', true]); assert.equal(playerOf('Ada')[1].config.catalogs[0].id, 'custom.aiohub_rows.all.watchlist');
+  assert.deepEqual(ownRows(playerOf('Ada')[1].config)[0], ['custom.aiohub_rows.all.watchlist', 'all', 'Watchlist', true]); assert.equal(playerOf('Ada')[1].config.catalogs[0].id, 'custom.aiohub_rows.all.watchlist');
   assert.equal((await owner('PUT', '/api/people/ada', {...self, rows: null, v: (await owner('GET', '/api/state')).body.hub.people.find(person => person.id === 'ada').v})).status, 200); assert.deepEqual(await syncAll(), {state: 'ok'});
   const adaWatched = urlOf('Ada', 'custom.aiohub_rows.all.history');
   assert.equal(adaWatched, served.find(item => item.id === 'custom.aiohub_rows.all.history').sourceUrl);
@@ -2667,11 +2669,11 @@ test('Recently Watched is what each person watched, from whichever of Trakt, MDB
   assert.equal((await at20(140)).length, 10); assert.deepEqual(await at20(160), []); assert.equal(lists.reads.length, 2);
   assert.deepEqual(sql("SELECT person, kind FROM rows_cache WHERE kind LIKE 'mdb%' ORDER BY kind"), [{person: 'ada', kind: 'mdb_history'}, {person: 'ada', kind: 'mdb_watchlist'}, {person: 'ada', kind: 'mdb_watchlist.2'}, {person: 'ada', kind: 'mdb_watchlist.3'}], 'each page kept on its own, and the end after the last');
   // Ben has neither. His first play here puts Recently Watched and the Recommended rows on his Home by itself, without anyone opening the site.
-  assert.deepEqual(rowsOf(playerOf('Ben')[1].config), []);
+  assert.deepEqual(ownRows(playerOf('Ben')[1].config), []);
   const bensSignin = (await owner('GET', '/api/people/ben/signin')).body, bensApp = JSON.parse((await raw('/Users/AuthenticateByName', '', {method: 'POST', body: JSON.stringify({Username: 'Ben', Pw: bensSignin.password})})).text);
   assert.equal((await raw('/Sessions/Playing', bensApp.AccessToken, {method: 'POST', body: JSON.stringify({ItemId: ITEM, PositionTicks: 0})})).status, 204);
-  for (let n = 0; n < 50 && !rowsOf(playerOf('Ben')[1].config).length; n++) await new Promise(resolve => setTimeout(resolve, 100));
-  assert.deepEqual(rowsOf(playerOf('Ben')[1].config), [['custom.aiohub_rows.movie.recommended', 'movie', 'Recommended Movies', true], ['custom.aiohub_rows.series.recommended', 'series', 'Recommended Shows', true], ['custom.aiohub_rows.all.history', 'all', 'Recently Watched', true]]);
+  for (let n = 0; n < 50 && !ownRows(playerOf('Ben')[1].config).length; n++) await new Promise(resolve => setTimeout(resolve, 100));
+  assert.deepEqual(ownRows(playerOf('Ben')[1].config), [['custom.aiohub_rows.movie.recommended', 'movie', 'Recommended Movies', true], ['custom.aiohub_rows.series.recommended', 'series', 'Recommended Shows', true], ['custom.aiohub_rows.all.history', 'all', 'Recently Watched', true]]);
   const benWatched = urlOf('Ben', 'custom.aiohub_rows.all.history');
   assert.notEqual(benWatched, adaWatched);
   sql("DELETE FROM plays WHERE person = 'ben'");
@@ -2707,7 +2709,7 @@ test('Recently Watched is what each person watched, from whichever of Trakt, MDB
   assert.ok(hers.length > 0 && hers.every(item => mine.includes(item.name)), JSON.stringify(hers));
   assert.ok(!hers.some(item => item.name === 'Toy Story'));
   assert.deepEqual(await syncAll(), {state: 'ok'});
-  assert.deepEqual(rowsOf(playerOf('Ada')[1].config), [['custom.aiohub_rows.movie.recommended', 'movie', 'Recommended Movies', true], ['custom.aiohub_rows.series.recommended', 'series', 'Recommended Shows', true], ['custom.aiohub_rows.all.history', 'all', 'Recently Watched', false]]);
+  assert.deepEqual(ownRows(playerOf('Ada')[1].config), [['custom.aiohub_rows.movie.recommended', 'movie', 'Recommended Movies', true], ['custom.aiohub_rows.series.recommended', 'series', 'Recommended Shows', true], ['custom.aiohub_rows.all.history', 'all', 'Recently Watched', false]]);
   // Her key back, as before.
   assert.deepEqual((await adaSite('POST', '/api/people/ada/mdblist', {key: 'ada-mdblist-key'})).body, {username: 'adalists'}); assert.deepEqual(await syncAll(), {state: 'ok'});
   lists.recent = {movies: [], shows: [], episodes: []}; lists.watchlist = [];
