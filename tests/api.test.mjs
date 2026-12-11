@@ -2918,13 +2918,13 @@ test('Watched titles: every stored shape at the hub, a group and a person reads 
 });
 /* The source graph as declared (src/graph.ts; docs/graph.md, step 4): which change remakes how much of a person's picks, the clocks,
    and every edge a change marks has its mark in the Worker (worker/graph.ts). */
-test('the source graph: a finished watch re-picks one place, 3 a day; a change of rows or settings re-picks all; a watchlist change or something new going on waits for the pick hour; leaving stops everything made for them, and coming back makes their setups again; a change with no edge remakes nothing; each mark is there', {skip: !process.features.typescript}, async () => {
+test('the source graph: a finished watch re-picks every place not kept, 3 a day; a change of rows or settings re-picks all; a watchlist change or something new going on waits for the pick hour; leaving stops everything made for them, and coming back makes their setups again; a change with no edge remakes nothing; each mark is there', {skip: !process.features.typescript}, async () => {
   const {NODES, edgeOf, hourOf, reached, waitsOf} = await import('../src/graph.ts');
   const how = (id, change) => {const edge = edgeOf(id, change); return edge && [edge.remakes, edge.most ?? null, !!edge.mark];};
-  assert.deepEqual(how('picks', 'finished'), ['one', 3, true]); assert.deepEqual(how('picks', 'rows'), ['all', null, true]);
+  assert.deepEqual(how('picks', 'finished'), ['all', 3, true]); assert.deepEqual(how('picks', 'rows'), ['all', null, true]);
   assert.deepEqual(how('picks', 'watchlist'), ['clock', null, false]); assert.deepEqual(how('picks', 'moments'), ['clock', null, false]); assert.deepEqual(how('picks', 'played'), ['clock', null, false]);
   // A finish reaches the picks and Up Next (unless Trakt hears of it), and nothing else; a watchlist change marks nothing but their activity's stamp.
-  assert.deepEqual(reached('finished').map(([id, edge]) => [id, edge.remakes]), [['ahead', 'all'], ['picks', 'one']]);
+  assert.deepEqual(reached('finished').map(([id, edge]) => [id, edge.remakes]), [['ahead', 'all'], ['picks', 'all']]);
   assert.deepEqual(reached('watchlist').filter(([, edge]) => edge.mark), []); assert.deepEqual(reached('watchlist').map(([id]) => id).sort(), ['history', 'kept', 'picks']);
   // A change with no edge to a node remakes nothing of it.
   for (const id of ['services', 'moments', 'everyone', 'titles', 'lists']) for (const change of ['finished', 'played', 'watchlist', 'rows', 'left', 'back']) assert.equal(edgeOf(id, change), undefined, `${id} on ${change}`);
@@ -3392,6 +3392,39 @@ test('picks: one pool scored by the order as a weight, about them and timely, ov
     assert.deepEqual(Object.values(arrange(three, ['p1', 'p2', 'p3', 'p4'], {p4: {...seen, keep: true}}).picks).map(pick => pick.key), ['because:b1', 'because:b2', 'pickup:x'], 'three of a kind at most, the kept one among them');}
   // Kept nothing and nothing over the bar: no place holds anything.
   assert.deepEqual(arrange([s('remember', 'p2', {A: 20, T: 0, Q: 3}), ...older.slice(0, 2)], OWN).picks, {});
+});
+/* After a finished watch (worker/foryou.ts, again): the places are filled again by the daily pick's own rule, over the day's pool and what
+   the finish brings, never one place by a rule of its own (owner, 11 Dec). */
+test('a finished watch works the daily rows out again by the daily rule: the day’s pool and the finish’s candidates, each place the best left, kept places as they are', {skip: !process.features.typescript}, async () => {
+  const {choose} = await bundled("export {choose} from './worker/foryou';"), PLACES = ['p1', 'p2', 'p3', 'p4', 'p5'], none = new Map();
+  // A candidate as the pick finds it: Q 3 (a full row of middling titles), K by the kind's place in the default order.
+  const c = (kind, key, A) => ({pick: {kind, key: `${kind}:${key}`, name: key, type: 'movie', serve: `foryou_${kind}_${key}`, parts: {A}}, titles: 20, quality: 0});
+  // The day: five rows over the bar, 57, 55, 51, 46 and 42, and one more (41) as an option; the day's pool as kept, places first.
+  const found = [c('series', 'r1', 30), c('ahead', 'r2', 30), c('because', 'r3', 28), c('pickup', 'r4', 25), c('crew', 'r5', 27), c('actor', 'r6', 24)];
+  const keys = picks => PLACES.map(place => picks[place]?.key ?? null), dayOf = (chosen, kept = {}) => [...PLACES.flatMap(place => chosen.picks[place] ?? kept[place] ? [chosen.picks[place] ?? kept[place]] : []), ...chosen.pool];
+  const daily = choose(found, PLACES, none);
+  assert.deepEqual([keys(daily.picks), PLACES.map(place => daily.picks[place].score), daily.pool.map(pick => pick.key)], [['series:r1', 'ahead:r2', 'because:r3', 'pickup:r4', 'crew:r5'], [57, 55, 51, 46, 42], ['actor:r6']]);
+  const day = dayOf(daily);
+  // Nothing new: the same Home, in the same order.
+  assert.deepEqual(keys(choose([], PLACES, none, {}, undefined, day).picks), keys(daily.picks));
+  // Its new candidate outscores the third row (54): it takes the third place, the rows under it move down one, and the one that goes is
+  // the lowest-scoring (crew:r5), not whatever held the bottom place before.
+  {const {picks, pool, all} = choose([c('because', 'new', 31)], PLACES, none, {}, undefined, day);
+    assert.deepEqual(keys(picks), ['series:r1', 'ahead:r2', 'because:new', 'because:r3', 'pickup:r4']); assert.equal(picks.p3.score, 54);
+    assert.deepEqual(pool.map(pick => pick.key), ['crew:r5', 'actor:r6'], 'the lowest-scoring row goes back among the options');
+    assert.equal(all.length, 7, 'the day’s log has the day’s pool and the new candidate');}
+  // One under all five (40, over the bar): nothing changes. (The rule before 11 Dec took 5 off what the bottom place held, so this one
+  // would have taken it.)
+  {const {picks, pool} = choose([c('because', 'low', 17)], PLACES, none, {}, undefined, day);
+    assert.deepEqual(keys(picks), keys(daily.picks)); assert.deepEqual(pool.map(pick => [pick.key, pick.score]), [['actor:r6', 41], ['because:low', 40]]);}
+  // What the finish changes of a row in the pool counts: a director's row about it now (A 35, 50) moves above the Pick back up row.
+  assert.deepEqual(keys(choose([c('crew', 'r5', 35)], PLACES, none, {}, undefined, day).picks), ['series:r1', 'ahead:r2', 'because:r3', 'crew:r5', 'pickup:r4']);
+  // A kept place stays as it is, whatever outscores it; the rest are filled around it, best first.
+  {const kept = {p3: {...daily.picks.p3, keep: true}}, held = choose(found, PLACES, none, kept), {picks} = choose([c('because', 'new', 31)], PLACES, none, kept, undefined, dayOf(held, kept));
+    assert.deepEqual(keys(picks), ['series:r1', 'ahead:r2', null, 'because:new', 'pickup:r4']); assert.ok(!('p3' in picks), 'the kept place is the caller’s to keep');}
+  // Three of a kind at most, as at the daily pick: a fourth Because is an option, never a row.
+  {const three = choose([c('because', 'x', 31), c('because', 'y', 30)], PLACES, none, {}, undefined, day);
+    assert.deepEqual(keys(three.picks), ['series:r1', 'ahead:r2', 'because:x', 'because:y', 'because:r3']); assert.equal(Object.values(three.picks).filter(pick => pick.kind === 'because').length, 3);}
 });
 test('kinds of pick: each kind switched at a level on its own, over the level above; a list saved before counts as that level\'s switches', {skip: !process.features.typescript}, async () => {
   const {registerHooks} = await import('node:module');

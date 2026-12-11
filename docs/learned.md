@@ -1156,6 +1156,28 @@ limits, NT notifications, ST the manager's Status page, WT watching together, AU
 - Code: `worker/rows.ts` (partlyOf, interestOf, HERE), `src/data.ts` (PARTLY, partOf, reasonOf), `worker/foryou.ts` (gathered,
   seeding, candidates), `src/home.tsx` (whyOf)
 
+### D-PK-6 A finished watch re-runs the daily rule
+- Decided: 11 Dec, by the owner ("why bottom? why special rules for separate rows? isn't it just a simple formula?").
+- Reason: until then a finish re-picked only the lowest place not kept, with what it held counted as shown once more (5 off), and
+  every other place stayed. A second rule beside the daily one: a new row that outscored the second place still went to the bottom,
+  and a candidate under every row on Home could still take the bottom place.
+- Rule: a finish fills every place not kept again by the daily pick's own rule (D-PK-1, D-PK-4: each place the best left, three of
+  a kind at most, kept places as they are), over the day's pool as kept (the places' picks, then the options) and the finish's own
+  candidates. Only the kinds a watched title seeds are worked out again (Because you watched, a film's series, a director, an
+  actor), as of when the day's pool was worked out (Pool `time`), so a row the finish did not touch scores as it did that morning
+  and keeps its order; a candidate found again stands for its own key's in the pool (what the finish changed of it counts). The
+  rest (Top 10, New to stream, the season, what is going on, their genres, Something different, Pick back up) is the day's pool
+  as it was until the next daily pick. Without a day's pool for the day their places were last filled for, the whole pool is worked
+  out again, as the daily pick does. What leaves their Home counts as lately picked. Unchanged: 3 a day at most, each of the last 30
+  titles once, nothing with every place kept.
+- Cost against the rule before: the run no longer reads a Top 10 chart, New to stream, the season, what is going on, the genres'
+  searches or Up Next and the show lookups of Pick back up; one more read (the day's pool). More of Home can move: a new row placed
+  third moves the third to fifth down one place (three places change, not one), and a row swapped in from the options without
+  Keep goes back where the rule puts it, as at the daily pick. One that scores under every row on Home changes nothing (before, it
+  could take the bottom place).
+- Code: `worker/foryou.ts` (again, choose, gathered, stayOf, FINISHED), `src/graph.ts` (picks, finished: remakes all),
+  `src/home.tsx` (againOf)
+
 ## The refresher
 
 ### L-RF-01 What the refresher answers a call

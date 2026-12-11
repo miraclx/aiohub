@@ -5130,24 +5130,32 @@ test('the order of the kinds is a weight: the best of every kind fills the place
   await repick(day + 75 * MIN); assert.notEqual(atOf(), at); assert.ok(placed().filter(pick => pick.kind === 'because').every(pick => pick.parts.K === 18));
   await setPerson('ada', me => {const {forYouOrder: _, forYouOff: _o, ...settings} = me.settings; return {settings};}); await cron(day + 80 * MIN); await settle(day + 85 * MIN);
 });
-test('a finished watch picks one row again within minutes, with what was just watched: the lowest not kept, once a title, a few times a day', async () => {
-  const day = DEC + 18 * 86400e3, fresh = () => JSON.parse(sql("SELECT fresh FROM foryou WHERE person = 'ada'")[0].fresh);
+test('a finished watch works her daily rows out again within minutes by the daily rule, over the day’s pool and what was just watched: kept places stay, once a title, a few times a day', async () => {
+  const day = DEC + 18 * 86400e3, fresh = () => JSON.parse(sql("SELECT fresh FROM foryou WHERE person = 'ada'")[0].fresh), poolNow = () => JSON.parse(sql("SELECT pool FROM foryou WHERE person = 'ada'")[0].pool);
   // (Because you watched alone, first in the order so her older watching clears too: three places, three of a kind at most. P2 is the
-  // lowest, P1 the one above it.)
+  // bottom one.)
   await setPerson('ada', me => ({settings: {...me.settings, forYouOff: only('because'), forYouOrder: ['because', 'series', 'ahead', 'pickup', 'remember', 'actor', 'crew', 'seasonal', 'new', 'top10', 'genres', 'different', 'talked']}})); await pickDay(day);
   const picking = async time => {for (let n = 0; n < 12 && fresh().due; n++) await cron(time + n * MIN);};
-  const [P1, P2] = Object.keys(picksOf('ada')).slice(-2), above = Object.keys(picksOf('ada')).slice(0, -2); assert.ok(P2, JSON.stringify(picksOf('ada')));
-  const before = picksOf('ada'), dueNow = async () => {for (let i = 0; i < 40 && !fresh().due; i++) await pause(150); return fresh().due;};
-  // She plays The Matrix to the end on her TV (95%): noted as finished, and the next run picks her lowest row again.
+  const places = Object.keys(picksOf('ada')), [P1, P2] = places.slice(-2); assert.ok(P2, JSON.stringify(picksOf('ada')));
+  const before = picksOf('ada'), dayPool = poolNow(), dueNow = async () => {for (let i = 0; i < 40 && !fresh().due; i++) await pause(150); return fresh().due;};
+  assert.equal(typeof dayPool.time, 'number', 'the daily pick keeps when its pool was worked out');
+  // Each place the best left, in Home order, as the daily pick fills them.
+  const bestFirst = picks => {const on = places.flatMap(place => picks[place] && !picks[place].keep ? [picks[place].score] : []); return on.every((score, n) => !n || on[n - 1] >= score);};
+  // She plays The Matrix to the end on her TV (95%): noted as finished, and the next run works her places out again.
   await say('/Sessions/Playing', {ItemId: MATRIX, PositionTicks: 0}, 700); await pause(400);
   await say('/Sessions/Playing/Stopped', {ItemId: MATRIX, PositionTicks: 5700e7}); assert.ok(await dueNow(), JSON.stringify(fresh()));
   fake.tmdb = []; await picking(day + 70 * MIN);
-  const after = picksOf('ada');
-  for (const place of [...above, P1]) assert.deepEqual(after[place], before[place], `only one row changes: ${JSON.stringify([P1, P2, before, after])}`);
-  assert.equal(after[P2].name, 'Because you watched The Matrix', JSON.stringify(after)); assert.equal(fresh().due, 0); assert.equal(fresh().at.length, 1);
+  const after = picksOf('ada'), placed = places.map(place => after[place]).filter(Boolean), had = new Set([...Object.values(before), ...dayPool.options].map(pick => pick.key));
+  // Its new row is on her Home where its score puts it; the rest come from the day's pool (nothing else is worked out again), best first,
+  // and what left her Home scored less than all that is on it.
+  assert.ok(placed.some(pick => pick.name === 'Because you watched The Matrix'), JSON.stringify(after)); assert.ok(bestFirst(after), JSON.stringify(after));
+  assert.ok(placed.every(pick => pick.name === 'Because you watched The Matrix' || had.has(pick.key)), JSON.stringify([before, after]));
+  const gone = Object.values(before).filter(pick => !placed.some(item => item.key === pick.key));
+  assert.equal(gone.length, 1, JSON.stringify([before, after])); assert.ok(placed.every(pick => pick.score >= gone[0].score), JSON.stringify([gone, after]));
+  assert.equal(fresh().due, 0); assert.equal(fresh().at.length, 1); assert.equal(poolNow().time, dayPool.time, 'as of when the day’s pool was worked out');
   assert.ok(fake.tmdb.length + fake.flix.length <= 22, `${fake.tmdb.length} calls`);
-  // What it held counts as lately picked; her apps get it as any pick, The Matrix Reloaded first.
-  assert.equal(JSON.parse(sql("SELECT before FROM foryou WHERE person = 'ada'")[0].before)[0], before[P2].key);
+  // What left counts as lately picked; her apps get the new row as any pick, The Matrix Reloaded first.
+  assert.equal(JSON.parse(sql("SELECT before FROM foryou WHERE person = 'ada'")[0].before)[0], gone[0].key);
   assert.equal(sql('SELECT hub FROM foryou_sync').length, 1); await settle(day + 75 * MIN);
   const row = fyOf('Ada').find(item => item.id === 'custom.aiohub_rows.movie.foryou_because_m603');
   assert.equal((await (await fetch(row.sourceUrl)).json()).metas[0].name, 'The Matrix Reloaded');
@@ -5155,11 +5163,11 @@ test('a finished watch picks one row again within minutes, with what was just wa
   const was = sql("SELECT picks, fresh FROM foryou WHERE person = 'ada'")[0];
   await say('/Sessions/Playing', {ItemId: MATRIX, PositionTicks: 0}, 700); await pause(400); await say('/Sessions/Playing/Stopped', {ItemId: MATRIX, PositionTicks: 5800e7}); await pause(800);
   await cron(day + 90 * MIN); assert.deepEqual(sql("SELECT picks, fresh FROM foryou WHERE person = 'ada'")[0], was);
-  // Another title, with her lowest row kept: the row above it is the one picked again.
+  // Another title, with her bottom row kept: it stays as it is, and the rest are filled again around it, best first.
   assert.equal((await place_(P2, {keep: true})).status, 200); const held = picksOf('ada');
   await say('/Sessions/Playing', {ItemId: OTHER, PositionTicks: 0}, 700); await pause(400); await say('/Sessions/Playing/Stopped', {ItemId: OTHER, PositionTicks: 5900e7}); assert.ok(await dueNow());
   await picking(day + 95 * MIN);
-  const now = picksOf('ada'); assert.deepEqual(now[P2], held[P2]); assert.equal(fresh().at.length, 2);
+  const now = picksOf('ada'); assert.deepEqual(now[P2], held[P2]); assert.equal(fresh().at.length, 2); assert.ok(bestFirst(now), JSON.stringify(now));
   assert.equal(now[P1].kind, 'because'); assert.notEqual(now[P1].key, held[P2].key);
   await settle(day + 100 * MIN);
   // A few a day at most: past that a finish is let go, and nothing changes.
@@ -5183,8 +5191,8 @@ test('a finished watch picks one row again within minutes, with what was just wa
 /* A change reaches only what the source graph declares (src/graph.ts; worker/graph.ts, spread): the edges into a person's picks. */
 test('a change re-picks only what the source graph says: her Home saved as it was, or her watchlist moved, re-picks nothing before the next day’s pick; her kinds of pick changed re-picks every place on the next run', async () => {
   const day = DEC + 18 * 86400e3, graph = (await (await fetch(`${BASE}/api/__test/graph`)).json()).nodes, edge = (node, on) => graph[node].edges.find(item => item.on === on);
-  // As declared: a finish one place, 3 a day (the test above); a save every place; the watchlist and what is going on wait for the pick hour.
-  assert.deepEqual([edge('picks', 'finished').remakes, edge('picks', 'finished').most, edge('picks', 'rows').remakes, edge('picks', 'watchlist').remakes, edge('picks', 'moments').remakes], ['one', 3, 'all', 'clock', 'clock']);
+  // As declared: a finish every place, 3 a day (the test above); a save every place; the watchlist and what is going on wait for the pick hour.
+  assert.deepEqual([edge('picks', 'finished').remakes, edge('picks', 'finished').most, edge('picks', 'rows').remakes, edge('picks', 'watchlist').remakes, edge('picks', 'moments').remakes], ['all', 3, 'all', 'clock', 'clock']);
   const row = () => sql("SELECT day, sig, picks, at FROM foryou WHERE person = 'ada'")[0], noted = () => sql("SELECT person FROM rows_cache WHERE kind = 'foryou_changed'").map(item => item.person);
   const picking = async from => {for (let n = 0; n < 6 && noted().length; n++) await cron(from + n * 5 * MIN);};
   await settle(day + 120 * MIN); const was = row();

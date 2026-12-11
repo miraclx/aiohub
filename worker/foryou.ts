@@ -7,9 +7,10 @@
    holds nothing, so it is on no Home in the apps; a quiet day still has one row (data.ts, FLOOR). Every pick keeps its parts and what
    it came from (`why`), which the site words as its reason.
    Once a day per person (a cron step after HOUR UTC, one person a run), and again within minutes of a change to their places, kinds of
-   pick or content limit, the pool is made and the places filled. Within minutes of a finished watch one place is picked again. The
-   picks are kept here (the foryou table), each day's pool also for 60 days (pick_days, for tuning: forget.ts lets it go), and become
-   catalogs in their own AIOMetadata setup at the next sync (native.ts), which this cron starts for their hub once its people are picked.
+   pick or content limit, the pool is made and the places filled. Within minutes of a finished watch the places are filled again by
+   the same rule, over the day's pool and what the finish brings (again, below). The picks are kept here (the foryou table), each
+   day's pool also for 60 days (pick_days, for tuning: forget.ts lets it go), and become catalogs in their own AIOMetadata setup at
+   the next sync (native.ts), which this cron starts for their hub once its people are picked.
    A pick names its row and says what fills it in the same catalog: a row the hub serves itself (rows.ts) whose catalog id carries
    what fills it, or a TMDB search (the season) or FlixPatrol Top 10 chart AIOMetadata runs. Nothing looks up "today's pick" when a
    row is read, so a setup that failed to save never shows a new name over an old list.
@@ -69,8 +70,9 @@ export interface Pick {
 /* Every other option of the day, three of a kind at most, in the order they would come (the places' own picks are not among them),
    and the kinds with nothing today and why: 'off', 'watching' (nothing watched to go on yet), 'none' (nothing left today).
    `went`: what the pick knew of what they had seen, as counts only (seen.ts: how many keys, and whether every account of theirs was in
-   it), so an odd pick can be explained afterwards. Never a title. */
-interface Pool {options?: Pick[]; none?: Record<string, string>; went?: {seen: number; whole: boolean}}
+   it), so an odd pick can be explained afterwards. Never a title. `time`: when its candidates were worked out (ms), which a finish's
+   are worked out as of (again). */
+interface Pool {options?: Pick[]; none?: Record<string, string>; went?: {seen: number; whole: boolean}; time?: number}
 const read = <T>(text: string | null | undefined, or: T): T => {try {return (JSON.parse(text ?? '') as T) ?? or;} catch {return or;}};
 /* The catalogs the hub serves for For you: foryou_because_m<TMDB film> or _s<show>, foryou_series_<TMDB collection>,
    foryou_crew_<TMDB person>, foryou_actor_<TMDB person>, foryou_genres_<TMDB genre> and foryou_different_<genre>, foryou_new_<country,
@@ -786,11 +788,17 @@ async function candidates(ask: Ask, their: Their, limit: Limit, off: string[], t
    orders (the bar is before it: data.ts, clears). `kept`:
    picks staying where they are, by place. `pool`: every other option, best first, PER_KIND of a kind at most (a kept pick among them),
    each with its parts, so the site can lay the day out again by another order and the Edit sheet offers them. `all`: every candidate,
-   scored, for the day's log (pick_days). */
-export function choose(found: Candidate[], places: string[], shown: Map<string, number>, kept: Record<string, Pick> = {}, order?: string[]): {picks: Record<string, Pick>; pool: Pick[]; all: Pick[]} {
+   scored, for the day's log (pick_days).
+   `day`: after a finished watch, the day's pool as kept (the places' picks, then the options), scored already: a candidate found now
+   stands for its own key's there, so what the finish changed of it counts, and the rest stay as the day's pick had them, in its order,
+   so what scores the same comes as it came then (again, below). */
+export function choose(found: Candidate[], places: string[], shown: Map<string, number>, kept: Record<string, Pick> = {}, order?: string[], day: Pick[] = []): {picks: Record<string, Pick>; pool: Pick[]; all: Pick[]} {
   const by = orderOf(order), count = new Map<string, number>(), held = new Set(Object.values(kept).map(pick => pick.key));
   for (const pick of Object.values(kept)) count.set(pick.kind, (count.get(pick.kind) ?? 0) + 1);
-  const all = found.map(item => {const pick = withQuality(item), F = -FRESH_LESS * Math.min(FRESH_DAYS, shown.get(pick.key) ?? 0); return scoreOf({...pick, parts: {...pick.parts, F: F || 0}}, by);}).sort((a, b) => b.score - a.score);
+  const fresh = found.map(item => {const pick = withQuality(item), F = -FRESH_LESS * Math.min(FRESH_DAYS, shown.get(pick.key) ?? 0); return {...pick, parts: {...pick.parts, F: F || 0}};});
+  const now = new Map<string, Pick>(), had = new Set(day.map(pick => pick.key));
+  for (const pick of fresh) if (!now.has(pick.key)) now.set(pick.key, pick);
+  const all = [...day.map(pick => now.get(pick.key) ?? pick), ...fresh.filter(pick => !had.has(pick.key))].map(pick => scoreOf(pick, by)).sort((a, b) => b.score - a.score);
   const options = all.filter(pick => {
     if (held.has(pick.key)) return false;
     const n = count.get(pick.kind) ?? 0; count.set(pick.kind, n + 1);
@@ -1035,6 +1043,12 @@ export async function forYou(env: Env, time: number): Promise<boolean> {
   if (writes.length) await env.DB.batch(writes);
   return writes.length > 0 || (!waiting.length && !fresh.length && await lookMore(env));
 }
+/* Places kept from a Home stay as they are, whatever the day, while their pick may still be used there (a kind switched off, a
+   content limit or a title left out lets it go, and the place is picked for as any other). By place. */
+function stayOf(item: Due, held: Record<string, Pick>, never: string[]): Record<string, Pick> {
+  const {limit} = item.settings, off = offOf(item.settings);
+  return Object.fromEntries(item.places.flatMap(place => {const pick = held[place]; return pick?.keep && allowed(pick, limit, off) && !(pick.seed && never.includes(pick.seed)) ? [[place, pick]] : [];}));
+}
 /* The pick itself, for the first of `waiting` whose watching can be read (PASSED of them tried): what they have seen brought up to
    date first, once a day (seen.ts: a run that asked anyone for it leaves the pick to the next), then their places filled and kept,
    with `writes`, and the note of their change let go. True when it did something; with nobody to pick for, `writes` are the
@@ -1048,17 +1062,14 @@ async function pickFor(env: Env, waiting: Due[], time: number, writes: D1Prepare
   if (got === 'reading') {if (writes.length) await env.DB.batch(writes); return true;}
   if (!next || !got) return false;
   const {limit, forYouOrder: order} = next.settings, off = offOf(next.settings), {ask, found, none, never, went, shown} = got;
-  // Places kept from a Home stay as they are, whatever the day, while their pick may still be used there (a kind switched off, a
-  // content limit or a title left out lets it go, and the place is picked for as any other).
-  const held = read<Record<string, Pick>>(next.before?.picks, {});
-  const stay = Object.fromEntries(next.places.flatMap(place => {const pick = held[place]; return pick?.keep && allowed(pick, limit, off) && !(pick.seed && never.includes(pick.seed)) ? [[place, pick]] : [];}));
+  const held = read<Record<string, Pick>>(next.before?.picks, {}), stay = stayOf(next, held, never);
   const chosen = choose(found, next.places, shown, stay, order);
   const picks: Record<string, Pick> = Object.fromEntries(next.places.flatMap(place => {const pick = stay[place] ?? chosen.picks[place]; return pick ? [[place, pick]] : [];}));
   // The rows of the places picked anew, to be made ahead as kept copies once their setup is saved (kept.ts, picked): never at the cost
   // of the pick. What a place was is its pick as it was sent, before any kind they switched off since (`off` only for the new picks).
   const catalogs = (of: Record<string, Pick>, without: string[]) => Object.fromEntries(next!.places.map(place => [place, placeCatalog(place, of, limit, without)]));
   const ahead = await picked(env, next.hub, next.person, catalogs(held, []), catalogs(picks, off)).catch(error => {console.error('picked', plain(error)); return null;});
-  await env.DB.batch([...writes, ...ask.writes, keepOf(env)(next, picks, {options: chosen.pool, none, went}), logged(env, next, picks, chosen.all), ...(differs(next, picks) ? [flag(env, next.hub)] : []), unnoted(env, next.hub, next.person),
+  await env.DB.batch([...writes, ...ask.writes, keepOf(env)(next, picks, {options: chosen.pool, none, went, time}), logged(env, next, picks, chosen.all), ...(differs(next, picks) ? [flag(env, next.hub)] : []), unnoted(env, next.hub, next.person),
     // A finished watch noted before their watching was read is in these picks already.
     env.DB.prepare("UPDATE foryou SET fresh = json_set(fresh, '$.due', 0) WHERE hub = ? AND person = ? AND json_extract(fresh, '$.due') BETWEEN 1 AND ?").bind(next.hub, next.person, started),
     // What was kept under rows_cache is let go after three days (answers past their keep go once a day: forget.ts).
@@ -1159,12 +1170,12 @@ async function dueHubs(env: Env, time: number): Promise<Set<string>> {
    and ratings are read with the run's other reads, in one batch. null when what they watched could not be read, 'reading' while a long list of it still is (that reading is the run's work): they are
    not picked for this run, rather than picked for as if they had watched nothing. */
 const TRIED = 'foryou_tried';
-const gather = (env: Env, item: Due, time: number) => gathered(env, item, time).catch(async error => {
+const gather = (env: Env, item: Due, time: number, only?: string[]) => gathered(env, item, time, only).catch(async error => {
   console.error('foryou', plain(error));
   await env.DB.prepare("INSERT INTO rows_cache (hub, person, kind, at, items) VALUES (?, ?, ?, ?, '[]') ON CONFLICT (hub, person, kind) DO UPDATE SET at = excluded.at").bind(item.hub, item.person, TRIED, now()).run();
   return null;
 });
-async function gathered(env: Env, item: Due, time: number) {
+async function gathered(env: Env, item: Due, time: number, only?: string[]) {
   const key = await getSecret<string>(env, item.hub, HUB, 'key:tmdb');
   // (TMDB's answers are read by key as the pick comes to them, a few waves of them: candidates.)
   // (With them, the last days' log of their picks, for fresh first: choose.)
@@ -1172,7 +1183,8 @@ async function gathered(env: Env, item: Due, time: number) {
   const [downs, ratings, going, days] = await env.DB.batch([downloadsOf(env, item.hub, item.person), ratingsOf(env, item.hub, item.person), env.DB.prepare('SELECT items FROM rows_cache WHERE hub = ? AND person = ? AND kind = ?').bind(item.hub, HUB, MOMENTS),
     env.DB.prepare('SELECT day, picks FROM pick_days WHERE hub = ? AND person = ? AND day < ? ORDER BY day DESC LIMIT ?').bind(item.hub, item.person, item.day, FRESH_DAYS)]);
   const ask = askFor(env, item.hub, key, CALLS), downloads = downs.results as Download[];
-  const {limit} = item.settings, off = offOf(item.settings), never = read<{seed: string}[]>(item.before?.never, []).map(left => left.seed);
+  // `only`: just these kinds are worked out (the rest as if switched off: after a finished watch, FINISHED).
+  const {limit} = item.settings, off = [...offOf(item.settings), ...only ? FOR_YOU_KINDS.map(kind => kind.id).filter(kind => !only.includes(kind)) : []], never = read<{seed: string}[]>(item.before?.never, []).map(left => left.seed);
   const following = new Set((!off.includes('pickup') ? await upNextOf(env, item.hub, item.person) : []).map(show => show.tmdb ?? 0));
   // Read as far back as DEEP titles, so older watching can seed a row too (a few pages of Trakt history, and every page of MDBList's: rows.ts).
   const watching = await watchedOf(env, item.hub, item.person, DEEP, undefined, ask.calls), watched: Item[] = watching.items;
@@ -1207,11 +1219,12 @@ async function gathered(env: Env, item: Due, time: number) {
 
 /* ---------- after a finished watch ---------- */
 /* `seen`: the titles finished lately (newest first), each of which counts once; `due`: when one was finished and not yet picked
-   from; `at`: when a row was picked again for one, so it happens at most FRESH times a day. */
+   from; `at`: when their places were worked out again for one, so it happens at most FRESH times a day. FINISHED: the kinds a title
+   they watched seeds (data.ts, Pick `seed`), the ones a finish can bring or change. */
 interface Fresh {seen?: string[]; due?: number; at?: number[]}
-const FRESH = NODES.picks.edges.find(edge => edge.on === 'finished')!.most!, SEEN = 30;
-/* A title someone played to the end (front.ts): the next run picks one of their For you rows again, so what they just watched can
-   come up within minutes. Only for someone picked for already; a title finished again counts no more. Over what was read only, so
+const FRESH = NODES.picks.edges.find(edge => edge.on === 'finished')!.most!, SEEN = 30, FINISHED = ['because', 'series', 'crew', 'actor'];
+/* A title someone played to the end (front.ts): the next run works their places out again (again, below), so what they just
+   watched can come up within minutes. Only for someone picked for already; a title finished again counts no more. Over what was read only, so
    a run or another report meanwhile is never undone. */
 export async function finished(env: Env, hub: string, person: string, title: string) {
   const row = await env.DB.prepare('SELECT fresh FROM foryou WHERE hub = ? AND person = ?').bind(hub, person).first<{fresh: string}>();
@@ -1227,24 +1240,36 @@ export async function unfinished(env: Env, hub: string, person: string, title: s
   if (!row || !was.seen?.includes(title)) return;
   await env.DB.prepare('UPDATE foryou SET fresh = ? WHERE hub = ? AND person = ? AND fresh = ?').bind(JSON.stringify({...was, seen: was.seen.filter(seen => seen !== title), ...(was.seen[0] === title ? {due: 0} : {})}), hub, person, row.fresh).run();
 }
-/* The run's step for someone who finished something: the lowest of their places not kept is picked again by the same rule (the
-   others stay and count as their kinds' picks), with what they just watched among the seeds. What it held counts as lately picked.
-   At most FRESH a day; past that, or with every place kept, the finish is let go. False when what they watched could not be read:
-   nothing is written, and they are looked at again the next run. */
+/* The run's step for someone who finished something: their places are filled again by the daily pick's own rule (choose; data.ts,
+   arrange) over the day's pool and what the finish brings, so each place takes the best left, kept places stay, and a row still among
+   the best keeps its order (what scores the same comes as it did). Only the kinds a title they watched seeds are worked out again
+   (FINISHED: its new candidates, such as "Because you watched" it, and what it changes of theirs already in the pool), as of when the
+   day's pool was (`time`), so nothing else moves for the hours since; the rest is the day's pool as kept. Without the day's pool
+   (none kept for the day their places were last filled for, as before 11 Dec 2026), the run works the whole pool out again, as the
+   daily pick does and as a finish did before: the same rule, at the cost of every kind's reads. What leaves their Home counts as
+   lately picked (learned:D-PK-6). At most FRESH a day; past that, or with every place kept, the finish is let go. False when what they
+   watched could not be read: nothing is written, and they are looked at again the next run. */
 async function again(env: Env, item: Due, time: number, writes: D1PreparedStatement[], keep: (item: Due, picks: Record<string, Pick>, pool?: Pool, recent?: string[]) => D1PreparedStatement, changed: (item: Due, picks: Record<string, Pick>) => boolean): Promise<boolean> {
   const was = read<Fresh>(item.before!.fresh, {}), today = (was.at ?? []).filter(at => at > now() - DAY), held = read<Record<string, Pick>>(item.before!.picks, {});
   const {limit, forYouOrder: order} = item.settings, off = offOf(item.settings);
-  const place = [...item.places].reverse().find(place => held[place] && !(held[place].keep && allowed(held[place], limit, off))), go = !!place && today.length < FRESH;
+  const go = item.places.some(place => !(held[place]?.keep && allowed(held[place], limit, off))) && today.length < FRESH;
   const done = env.DB.prepare('UPDATE foryou SET fresh = ? WHERE hub = ? AND person = ? AND fresh = ?').bind(JSON.stringify({...was, due: 0, at: go ? [now(), ...today] : today}), item.hub, item.person, item.before!.fresh);
   if (!go) {await env.DB.batch([...writes, done]); return true;}
-  const got = await gather(env, item, time);
+  // The day's pool: the places' picks, in Home order, then the options, as the day's pick (or a finish since) kept them.
+  const kept = await env.DB.prepare('SELECT day, pool FROM foryou WHERE hub = ? AND person = ?').bind(item.hub, item.person).first<{day: string; pool: string}>();
+  const pool = read<Pool>(kept?.pool, {}), whole = kept?.day !== item.day || !pool.options, from = whole ? time : pool.time ?? (item.before!.at ? item.before!.at * 1000 : time);
+  const got = await gather(env, item, from, whole ? undefined : FINISHED);
   if (got === 'reading') {if (writes.length) await env.DB.batch(writes); return true;}
   if (!got) return false;
-  const {ask, found, none, went, shown} = got, recent = lately(item.before, item.day);
-  // What it held counts as shown today too, so it gives way unless it is still the best.
-  const chosen = choose(found, item.places.filter(other => other === place || held[other]), new Map([...shown, [held[place!].key, (shown.get(held[place!].key) ?? 0) + 1]]), Object.fromEntries(item.places.filter(other => other !== place && held[other]).map(other => [other, held[other]])), order);
-  const pick = chosen.picks[place!], picks = pick ? {...held, [place!]: pick} : held, moved = !!pick && pick.key !== held[place!].key;
-  await env.DB.batch([...writes, ...ask.writes, keep(item, picks, {options: chosen.pool, none, went}, moved ? [held[place!].key, ...recent.filter(key => key !== held[place!].key)].slice(0, REMEMBER) : recent), logged(env, item, picks, chosen.all), done, ...(changed(item, picks) ? [flag(env, item.hub)] : [])]);
+  const {ask, found, never, went, shown} = got, stay = stayOf(item, held, never), recent = lately(item.before, item.day);
+  // (A title left out for good since, or a kind switched off or barred by their limit, is out of the day's pool too.)
+  const day = whole ? [] : [...item.places.flatMap(place => held[place] ? [held[place]] : []), ...pool.options!].map(({keep: _, ...pick}) => pick).filter(pick => allowed(pick, limit, off) && !(pick.seed && never.includes(pick.seed)));
+  const chosen = choose(found, item.places, shown, stay, order, day);
+  const picks: Record<string, Pick> = Object.fromEntries(item.places.flatMap(place => {const pick = stay[place] ?? chosen.picks[place]; return pick ? [[place, pick]] : [];}));
+  // Why a kind has nothing: as worked out now for the kinds worked out again, else as the day's pick found; none for a kind with any.
+  const lacked: Record<string, string> = got.none, none = Object.fromEntries(Object.entries<string>(whole ? lacked : {...pool.none, ...Object.fromEntries(Object.entries(lacked).filter(([kind]) => FINISHED.includes(kind)))}).filter(([kind]) => !chosen.all.some(pick => pick.kind === kind)));
+  const on = new Set(Object.values(picks).map(pick => pick.key)), gone = Object.values(held).map(pick => pick.key).filter(key => !on.has(key));
+  await env.DB.batch([...writes, ...ask.writes, keep(item, picks, {options: chosen.pool, none, went, time: from}, [...gone, ...recent.filter(key => !gone.includes(key))].slice(0, REMEMBER)), logged(env, item, picks, chosen.all), done, ...(changed(item, picks) ? [flag(env, item.hub)] : [])]);
   return true;
 }
 const keysOf = (picks: string) => Object.values(read<Record<string, Pick>>(picks, {})).map(pick => pick.key);

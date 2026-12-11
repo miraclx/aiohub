@@ -182,7 +182,8 @@ Trending stale for everyone at once, and nothing else.
      - **A clock input.** Unlike the other nodes, picks go stale with time alone: their timeliness changes daily (a release comes
        closer, a death recedes, a season starts). Stale at the pick hour, beside stale when an input is.
      - **Which input changes re-pick, and how much,** as declared edges with their limits, not "any input stale: remake": a finished
-       watch re-picks one place (`again`, 3 a day); a change of settings or places re-picks all (`changed`); a new moment or a watchlist
+       watch fills every place not kept again by the daily rule over the day's pool and its own candidates (`again`, 3 a day; one
+       place until 11 Dec: learned:D-PK-6); a change of settings or places re-picks all (`changed`); a new moment or a watchlist
        change waits for the daily pick (deliberate: a pick that moves under someone mid-evening is worse than one a day late). An input
        that did not change remakes nothing: a save that leaves what picks depend on as it was notes nothing, and a title finished
        again counts once.
@@ -208,7 +209,7 @@ Trending stale for everyone at once, and nothing else.
        before, so nothing reads or writes more.
      - **worker/steps.ts** is the background work's one list, each step with its node; index.ts walks it in the order it had.
      - **Background work** says, under "How often each runs", what each node's row waits for, from its declaration ("Waits for 5:00 AM
-       each day. A finished watch picks one row again (3 a day); ...").
+       each day. A finished watch works someone’s daily rows out again (3 a day); ...").
      - **Left as it was:** the picks' own edge to the setups (foryou.ts flags them where it keeps a pick that changes what the apps see,
        as before), and the jobs that are not nodes. `moved` is now the stamp of their activity, written by the change; the kept copies
        and the history copy compare their `made` with it, as they did.
@@ -223,7 +224,7 @@ Trending stale for everyone at once, and nothing else.
        the Trakt calls waiting) pass them by the same way.
      - **Tests:** api.test.mjs pins the declared edges, the clocks and that every edge a change marks has its mark; aiom.test.mjs pins
        that a save that changes nothing, or a watchlist that moved, re-picks nothing before the day's pick, and that a change of kinds
-       of pick re-picks every place on the next run (beside the finished watch's one place, 3 a day, pinned already).
+       of pick re-picks every place on the next run (beside the finished watch's places, 3 a day, pinned already).
 
 ## What it costs
 

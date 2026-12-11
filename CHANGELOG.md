@@ -4,6 +4,13 @@ Newest first. Dates are the commit dates on `main`.
 
 ## 2026-12-11
 
+- After someone finishes something, their daily rows are worked out again by the same rule as the daily pick (owner, 11 Dec): each
+  row the best left, the best highest, kept rows where they are. Before, only the bottom row not kept was picked again, so a new
+  "Because you watched" that beat the second row still went to the bottom. Now it goes where its score puts it and the rows under it
+  move down one; a row that scores under everything on their Home changes nothing. The run works out only what the finish can bring
+  (Because you watched, a series, a director, an actor) and takes the rest from the day's options, so it reads less than before.
+  Still up to three times a day, and a title finished again counts once. The row's sheet says so: "After you finish something, your
+  daily rows are worked out again, up to three times a day." learned:D-PK-6.
 - Needs a look, and its notifications, hold only what someone can do (owner, 11 Dec). A person's Trakt sync is a line only when Trakt
   wants them to sign in again, or when MDBList refuses their key. Trakt or MDBList not answering, or Trakt asking the hub to wait, is
   no longer "Their Trakt sync isn’t going through." after an hour, nor the MDBList key line: it goes by itself. Background work's
