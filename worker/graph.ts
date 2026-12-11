@@ -16,8 +16,9 @@ import {watchedMore} from './ahead';
 import {moved, voided} from './kept';
 
 /* Where it changed: the hub; whose (`person`), and what (`title`, a title finished); `traktHears`: their Trakt sync takes their plays,
-   so Trakt's own Up Next has the finish. */
-export interface Where {hub: string; person?: string; title?: string; traktHears?: boolean}
+   so Trakt's own Up Next has the finish. `when` (ms): when a title was finished; `later`: work to go on in the background of the request
+   that reported it (a finish's picks, worked out at once: foryou.ts, pickNow). */
+export interface Where {hub: string; person?: string; title?: string; traktHears?: boolean; when?: number; later?: (work: Promise<unknown>) => void}
 type Statements = (env: Env, at: Where) => D1PreparedStatement[];
 type Follow = (env: Env, at: Where) => Promise<unknown> | null;
 /* A change's own stamp, which the nodes that compare read: something they did moves their activity (kept_people.moved, and `changed`
@@ -29,8 +30,9 @@ const STAMPS: Partial<Record<Change, Statements>> = {
 /* Each node's mark, for the edges that say `mark`: a statement, or a follow when it reads first. */
 const MARKS: Partial<Record<NodeId, Partial<Record<Change, {write?: Statements; follow?: Follow}>>>> = {
   // A finish: every place not kept filled again by the daily rule (foryou.ts, finished and again: `fresh.due`, `most` a day, a title
-  // once); every place at a change of what they depend on (noteChanges: only those whose sig changed).
-  picks: {finished: {follow: (env, at) => at.person && at.title ? finished(env, at.hub, at.person, at.title) : null}, rows: {follow: (env, at) => noteChanges(env, at.hub)}},
+  // once), at once in the background of the request that reported it (pickNow), else by the cron; every place at a change of what
+  // they depend on (noteChanges: only those whose sig changed).
+  picks: {finished: {follow: (env, at) => at.person && at.title ? finished(env, at.hub, at.person, at.title, at.when, at.later) : null}, rows: {follow: (env, at) => noteChanges(env, at.hub)}},
   // Up Next and New for you looked up again on the next run (ahead.ts, watchedMore), unless Trakt hears of it.
   ahead: {finished: {follow: (env, at) => at.person && !at.traktHears ? watchedMore(env, at.hub, at.person) : null}},
   // The hub's setups flagged (foryou.ts, flag): saved by the page, else by the cron. Someone brought back has theirs made again with them.

@@ -33,7 +33,7 @@
    TMDB is asked with the hub's own key, and its answers are kept per hub, each as long as it is good (answers: source.ts, and SHAPES
    below): they are not personal.
    Workers Free allows about fifty outside calls and database queries per run, so a person's picking makes at most CALLS of them. */
-import {ABOUT_THEM, FOR_YOU_KINDS, PICKS_VERSION, PICK_MARGIN, PICK_ORDER, PICK_RUN, PER_KIND, POPULAR, TIMELY, arrange, clears, directorRow, isPlace, offOf, orderOf, partOf, recency, rowsOf, runAfter, runFrom, scoreOf, settingsOf} from '../src/data';
+import {ABOUT_THEM, FOR_YOU_KINDS, FRESH_FOR, PICKS_VERSION, PICK_MARGIN, PICK_ORDER, PICK_RUN, PER_KIND, POPULAR, TIMELY, arrange, clears, directorRow, isPlace, offOf, orderOf, partOf, recency, rowsOf, runAfter, runFrom, scoreOf, SEEDED, settingsOf, timelyAt} from '../src/data';
 import type {ForYouDetail, Limit, Parts, Picking, Row, Settings, Shown, Why} from '../src/data';
 import type {Env} from './util';
 import {FAILED, RESTS as STEP_RESTS, TESTING, getSecret, now, oldestFirst, plain, stayed} from './util';
@@ -791,14 +791,16 @@ async function candidates(ask: Ask, their: Their, limit: Limit, off: string[], t
    scored, for the day's log (pick_days).
    `day`: after a finished watch, the day's pool as kept (the places' picks, then the options), scored already: a candidate found now
    stands for its own key's there, so what the finish changed of it counts, and the rest stay as the day's pick had them, in its order,
-   so what scores the same comes as it came then (again, below). */
-export function choose(found: Candidate[], places: string[], shown: Map<string, number>, kept: Record<string, Pick> = {}, order?: string[], day: Pick[] = []): {picks: Record<string, Pick>; pool: Pick[]; all: Pick[]} {
+   so what scores the same comes as it came then (again, below).
+   `at` (unix seconds): when the day is laid out, for T of a row from a title just finished (data.ts, timelyAt), worked out here for
+   every candidate, the day's pool too, as F is: the rest of a candidate's parts are as of when it was found. */
+export function choose(found: Candidate[], places: string[], shown: Map<string, number>, kept: Record<string, Pick> = {}, order?: string[], day: Pick[] = [], at = now()): {picks: Record<string, Pick>; pool: Pick[]; all: Pick[]} {
   const by = orderOf(order), count = new Map<string, number>(), held = new Set(Object.values(kept).map(pick => pick.key));
   for (const pick of Object.values(kept)) count.set(pick.kind, (count.get(pick.kind) ?? 0) + 1);
   const fresh = found.map(item => {const pick = withQuality(item), F = -FRESH_LESS * Math.min(FRESH_DAYS, shown.get(pick.key) ?? 0); return {...pick, parts: {...pick.parts, F: F || 0}};});
-  const now = new Map<string, Pick>(), had = new Set(day.map(pick => pick.key));
-  for (const pick of fresh) if (!now.has(pick.key)) now.set(pick.key, pick);
-  const all = [...day.map(pick => now.get(pick.key) ?? pick), ...fresh.filter(pick => !had.has(pick.key))].map(pick => scoreOf(pick, by)).sort((a, b) => b.score - a.score);
+  const byKey = new Map<string, Pick>(), had = new Set(day.map(pick => pick.key));
+  for (const pick of fresh) if (!byKey.has(pick.key)) byKey.set(pick.key, pick);
+  const all = [...day.map(pick => byKey.get(pick.key) ?? pick), ...fresh.filter(pick => !had.has(pick.key))].map(pick => scoreOf(timelyAt(pick, at), by)).sort((a, b) => b.score - a.score);
   const options = all.filter(pick => {
     if (held.has(pick.key)) return false;
     const n = count.get(pick.kind) ?? 0; count.set(pick.kind, n + 1);
@@ -1035,11 +1037,17 @@ export async function forYou(env: Env, time: number): Promise<boolean> {
   // by hub and person, as a run remembers nothing), so they never hold up whoever comes after them.
   const over = new Set((await env.DB.prepare('SELECT hub, person FROM rows_cache WHERE kind = ? AND at > ?').bind(TRIED, now() - PASSED_FOR).all<{hub: string; person: string}>()).results.map(row => `${row.hub}/${row.person}`)), open = (item: Due) => item.places.length > 0 && !over.has(`${item.hub}/${item.person}`);
   const idle = due.filter(item => !item.places.length), waiting = [...queueOf(everyone, notes.results as {hub: string; person: string}[]), ...oldestFirst(due.filter(item => !item.changed), item => item.before?.at ?? 0)].filter(open);
-  const fresh = waiting.length ? [] : oldestFirst(everyone.filter(item => open(item) && read<Fresh>(item.before?.fresh, {}).due), item => read<Fresh>(item.before?.fresh, {}).due ?? 0);
+  // (One a request is working out at once is left to it while it holds it: pickNow.)
+  const fresh = waiting.length ? [] : oldestFirst(everyone.filter(item => {const one = read<Fresh>(item.before?.fresh, {}); return open(item) && one.due && !((one.held ?? 0) > now());}), item => read<Fresh>(item.before?.fresh, {}).due ?? 0);
   // The titles they left out for good are theirs to change, from their Home: never written here.
   const keep = keepOf(env), writes = idle.flatMap(item => [keep(item, {}), ...(differs(item, {}) ? [flag(env, item.hub)] : [])]);
   for (const item of fresh.slice(0, PASSED)) if (await again(env, item, time, writes, keep, differs)) return true;
   if (await pickFor(env, waiting, time, writes, started)) return true;
+  // Then, with nobody else to see to, one person whose row from a title just finished is fading has their day laid out again
+  // (fade: the day's pool alone, nothing asked of anyone), the one laid out longest ago first. It takes the run only when their
+  // places changed (their setups are then to be saved).
+  const fades = waiting.length || fresh.length ? [] : oldestFirst(everyone.filter(item => open(item) && !item.due && fading(item, Math.floor(time / 1000))), item => item.before?.at ?? 0);
+  if (fades.length) {const had = writes.length; if (await fade(env, fades[0], time, writes) || had) return true; writes.length = 0;}
   if (writes.length) await env.DB.batch(writes);
   return writes.length > 0 || (!waiting.length && !fresh.length && await lookMore(env));
 }
@@ -1063,7 +1071,7 @@ async function pickFor(env: Env, waiting: Due[], time: number, writes: D1Prepare
   if (!next || !got) return false;
   const {limit, forYouOrder: order} = next.settings, off = offOf(next.settings), {ask, found, none, never, went, shown} = got;
   const held = read<Record<string, Pick>>(next.before?.picks, {}), stay = stayOf(next, held, never);
-  const chosen = choose(found, next.places, shown, stay, order);
+  const chosen = choose(found, next.places, shown, stay, order, [], Math.floor(time / 1000));
   const picks: Record<string, Pick> = Object.fromEntries(next.places.flatMap(place => {const pick = stay[place] ?? chosen.picks[place]; return pick ? [[place, pick]] : [];}));
   // The rows of the places picked anew, to be made ahead as kept copies once their setup is saved (kept.ts, picked): never at the cost
   // of the pick. What a place was is its pick as it was sent, before any kind they switched off since (`off` only for the new picks).
@@ -1099,14 +1107,21 @@ const WAITS = 420, RESTS = [600, 1800, 3600, 10800, 21600], RESTING = 'resend_re
 export const unrested = (env: Env, hub: string) => env.DB.prepare('DELETE FROM rows_cache WHERE hub = ? AND person = ? AND kind = ?').bind(hub, SETUPS_OWNER, RESTING);
 export async function resend(env: Env, time: number, early: boolean): Promise<boolean> {
   const waiting = (await env.DB.prepare(`SELECT s.hub, s.tries, s.at, h.data, r.items AS rest FROM foryou_sync s LEFT JOIN hubs h ON h.id = s.hub LEFT JOIN rows_cache r ON r.hub = s.hub AND r.person = ?1 AND r.kind = ?2
-    WHERE coalesce(r.at, 0) <= ?3${early ? ' AND s.tries = 0' : ''} ORDER BY s.at`).bind(SETUPS_OWNER, RESTING, now()).all<{hub: string; tries: number; at: number; data: string | null; rest: string | null}>()).results;
+    WHERE coalesce(r.at, 0) <= ?3${early ? ' AND s.tries = 0' : ''} ORDER BY s.at`).bind(SETUPS_OWNER, RESTING, now()).all<Pending>()).results;
   if (!waiting.length) return early && await catchUp(env);
   const lately = waiting.filter(row => now() - row.at < WAITS), picking = lately.length ? await dueHubs(env, time) : new Set<string>();
   const pending = waiting.find(row => !(now() - row.at < WAITS && picking.has(row.hub)));
   if (!pending) return early && await catchUp(env);
+  await sendOne(env, pending);
+  return true;
+}
+interface Pending {hub: string; tries: number; at: number; data: string | null; rest: string | null}
+/* A flagged hub's setups saved (resend, above; at once after a finish: sendNow, below). False when other work on them was under way,
+   which leaves the flag for the next run. */
+async function sendOne(env: Env, pending: Pending): Promise<boolean> {
   // (Other work on its setups under way, a page's or the hub's own: left for the next run.)
   const got: Synced | null = pending.data ? await syncInTurn(env, {id: pending.hub, data: pending.data}, '', SYNC_BUDGET).catch(error => ({state: 'error', message: (error as Error).message})) : {state: 'ok'};
-  if (!got) return true;
+  if (!got) return false;
   // A change that reached the apps is told to the address the hub's manager set, if any (notice.ts).
   if (pending.data) await homeChanged(env, pending.hub, got);
   if (got.state !== 'ok') console.error('foryou sync', got.state, got.more ? 'more' : '', plain((got as {message?: string}).message));
@@ -1117,7 +1132,15 @@ export async function resend(env: Env, time: number, early: boolean): Promise<bo
     : env.DB.prepare('UPDATE foryou_sync SET tries = tries + ? WHERE hub = ? AND at = ?').bind(failed ? 1 : 0, pending.hub, pending.at),
   failed ? env.DB.prepare('INSERT INTO rows_cache (hub, person, kind, at, items) VALUES (?1, ?2, ?3, ?4, ?5) ON CONFLICT (hub, person, kind) DO UPDATE SET at = excluded.at, items = excluded.items').bind(pending.hub, SETUPS_OWNER, RESTING, now() + RESTS[rests - 1], JSON.stringify({n: rests}))
     : unrested(env, pending.hub)]);
-  return true;
+  return got.state === 'ok';
+}
+/* After a finish worked out at once (pickNow), the hub's setups saved at once too, as the cron's next run would (resend), unless the hub
+   rests after a try that failed or other work on its setups is under way: the cron then takes it as ever. Never held back for someone
+   still to be picked for (WAITS): a finish is one person's, and their own Home is what they are looking at. True when saved. */
+async function sendNow(env: Env, hub: string): Promise<boolean> {
+  const pending = await env.DB.prepare(`SELECT s.hub, s.tries, s.at, h.data, r.items AS rest FROM foryou_sync s LEFT JOIN hubs h ON h.id = s.hub LEFT JOIN rows_cache r ON r.hub = s.hub AND r.person = ?1 AND r.kind = ?2
+    WHERE s.hub = ?3 AND coalesce(r.at, 0) <= ?4`).bind(SETUPS_OWNER, RESTING, hub, now()).first<Pending>();
+  return !!pending && await sendOne(env, pending);
 }
 /* Setups catch up by themselves after an update. A new version can change what the hub writes to people's setups with nobody's
    stored settings changing (native.ts, SETUPS_VERSION); a hub nobody touches would keep the old setups until something else
@@ -1219,18 +1242,26 @@ async function gathered(env: Env, item: Due, time: number, only?: string[]) {
 
 /* ---------- after a finished watch ---------- */
 /* `seen`: the titles finished lately (newest first), each of which counts once; `due`: when one was finished and not yet picked
-   from; `at`: when their places were worked out again for one, so it happens at most FRESH times a day. FINISHED: the kinds a title
-   they watched seeds (a pick's `seed`), the ones a finish can bring or change. */
-interface Fresh {seen?: string[]; due?: number; at?: number[]}
-const FRESH = NODES.picks.edges.find(edge => edge.on === 'finished')!.most!, SEEN = 30, FINISHED = ['because', 'series', 'crew', 'actor'];
-/* A title someone played to the end (front.ts): the next run works their places out again (again, below), so what they just
-   watched can come up within minutes. Only for someone picked for already; a title finished again counts no more. Over what was
-   read only, so a run or another report meanwhile is never undone. */
-export async function finished(env: Env, hub: string, person: string, title: string) {
+   from; `at`: when their places were worked out again for one, so it happens at most FRESH times a day; `held`: the request that
+   noted the finish is working it out at once (pickNow, below) until then, so the cron leaves it alone meanwhile. FINISHED: the kinds
+   a title they watched seeds (a pick's `seed`; data.ts, SEEDED), the ones a finish can bring or change. */
+interface Fresh {seen?: string[]; due?: number; at?: number[]; held?: number}
+const FRESH = NODES.picks.edges.find(edge => edge.on === 'finished')!.most!, SEEN = 30, FINISHED = SEEDED;
+/* HOLD: how long a finish worked out at once is left to the request (its background work has 30 seconds at most). SEND_BY: the setups
+   are saved at once only when the pick was done within this long of the finish (ms); later, the cron's next run saves them. FADE_EVERY:
+   how often, at most, someone's places are laid out again while a row from a title they just finished fades (fade, below). */
+const HOLD = 60, SEND_BY = 15_000, FADE_EVERY = 3600;
+/* A title someone played to the end (front.ts): their places are worked out again (again, below), so what they just watched can come
+   up at once. Only for someone picked for already; a title finished again counts no more. Over what was read only, so a run or
+   another report meanwhile is never undone. `when` (ms): when it was finished. `later`: work to go on in the background of the
+   request that reported it; with it, the re-pick and the save of the setups are done there at once (pickNow), and without it, or
+   when that cannot be done, the next run of the cron does them, as it always did (learned:D-PK-7). */
+export async function finished(env: Env, hub: string, person: string, title: string, when = Date.now(), later?: (work: Promise<unknown>) => void) {
   const row = await env.DB.prepare('SELECT fresh FROM foryou WHERE hub = ? AND person = ?').bind(hub, person).first<{fresh: string}>();
   const was = read<Fresh>(row?.fresh, {});
   if (!row || was.seen?.includes(title)) return;
-  await env.DB.prepare('UPDATE foryou SET fresh = ? WHERE hub = ? AND person = ? AND fresh = ?').bind(JSON.stringify({...was, seen: [title, ...was.seen ?? []].slice(0, SEEN), due: now()}), hub, person, row.fresh).run();
+  const noted = await env.DB.prepare('UPDATE foryou SET fresh = ? WHERE hub = ? AND person = ? AND fresh = ?').bind(JSON.stringify({...was, seen: [title, ...was.seen ?? []].slice(0, SEEN), due: now()}), hub, person, row.fresh).run();
+  if (later && noted.meta.changes) later(pickNow(env, hub, person, when));
 }
 /* A title marked unwatched in an app (front.ts, unmarked): it no longer counts as finished lately, so finishing it again counts
    again; and when it was the latest finish, the pick it had coming is let go. Over what was read only, as above. */
@@ -1240,17 +1271,49 @@ export async function unfinished(env: Env, hub: string, person: string, title: s
   if (!row || !was.seen?.includes(title)) return;
   await env.DB.prepare('UPDATE foryou SET fresh = ? WHERE hub = ? AND person = ? AND fresh = ?').bind(JSON.stringify({...was, seen: was.seen.filter(seen => seen !== title), ...(was.seen[0] === title ? {due: 0} : {})}), hub, person, row.fresh).run();
 }
-/* The run's step for someone who finished something: their places are filled again by the daily pick's own rule (choose; data.ts,
+/* A finish worked out at once, in the background of the request that reported it (learned:D-PK-7): the re-pick a run of the cron would
+   make (again), then, when it changed what the apps see, the hub's setups saved, as the cron's next run would (sendNow). Only the
+   narrow re-pick, over the day's pool: someone due for the day's pick or a change, with no day's pool for today (the whole pool to
+   work out, every kind's reads), passed over lately, or with the finish before the pick hour (their places are still the day
+   before's), is left to the cron, as is everything a request cut off at its limits leaves undone (the finish stays due, and `held`
+   runs out). What it did: 'sent' (picked, and the setups saved), 'picked' (the setups left to the cron), 'same' (nothing the apps see
+   changed), 'cron' (left to the cron). */
+export async function pickNow(env: Env, hub: string, person: string, time: number): Promise<'sent' | 'picked' | 'same' | 'cron'> {
+  const began = Date.now(), [hubs, groups, people, kept, tried] = await env.DB.batch([env.DB.prepare('SELECT id, data FROM hubs WHERE id = ?').bind(hub), env.DB.prepare('SELECT hub, id, data FROM groups WHERE hub = ?').bind(hub),
+    env.DB.prepare('SELECT hub, id, grp, data FROM people WHERE hub = ? AND id = ? AND left_at = 0').bind(hub, person),
+    env.DB.prepare('SELECT hub, person, day, sig, picks, before, never, fresh, at FROM foryou WHERE hub = ? AND person = ?').bind(hub, person),
+    env.DB.prepare('SELECT 1 FROM rows_cache WHERE hub = ? AND person = ? AND kind = ? AND at > ?').bind(hub, person, TRIED, now() - PASSED_FOR)]);
+  const [item] = homesIn(env, time, hubs.results as HubRow[], groups.results as GroupRow[], people.results as PersonRow[], kept.results as KeptRow[]);
+  const fresh = read<Fresh>(item?.before?.fresh, {});
+  if (!item?.before || item.due || !item.places.length || tried.results.length || !fresh.due || (fresh.held ?? 0) > now() || item.day !== new Date(time).toISOString().slice(0, 10)) return 'cron';
+  // Claimed, over what was read: a run that took it meanwhile wins.
+  const claimed = JSON.stringify({...fresh, held: now() + HOLD});
+  if (!(await env.DB.prepare('UPDATE foryou SET fresh = ? WHERE hub = ? AND person = ? AND fresh = ?').bind(claimed, hub, person, item.before.fresh).run()).meta.changes) return 'cron';
+  const mine: Due = {...item, before: {...item.before, fresh: claimed}};
+  let flagged = false;
+  const got = await again(env, mine, time, [], keepOf(env), (one, picks) => (flagged = differs(one, picks)), true).catch(error => {console.error('foryou now', plain(error)); return false;});
+  // Not done here (the whole pool to work out, or what they watched could not be read): the cron's next run takes it.
+  if (got !== true) {
+    await env.DB.prepare("UPDATE foryou SET fresh = json_remove(fresh, '$.held') WHERE hub = ? AND person = ? AND fresh = ?").bind(hub, person, claimed).run();
+    return 'cron';
+  }
+  if (!flagged) return 'same';
+  return Date.now() - began <= SEND_BY && await sendNow(env, hub) ? 'sent' : 'picked';
+}
+/* The step for someone who finished something (the cron's, or at once from the request: pickNow): their places are filled again by
+   the daily pick's own rule (choose; data.ts,
    arrange) over the day's pool and what the finish brings, so each place takes the best left, kept places stay, and a row still among
    the best keeps its order (what scores the same comes as it did). Only the kinds a title they watched seeds are worked out again
    (FINISHED: its new candidates, such as "Because you watched" it, and what it changes of theirs already in the pool), as of when the
    day's pool was (`time`; a pool kept before 11 Dec 2026 has none: when their places were last filled), so nothing else moves for
-   the hours since; the rest is the day's pool as kept. Without the day's pool (none kept, or kept for another day than the one their
+   the hours since; the rest is the day's pool as kept. A row from a title they just finished is timely as of the run (`time`: choose,
+   and data.ts, timelyAt), so it can take the top place. Without the day's pool (none kept, or kept for another day than the one their
    places were last filled for), the run works the whole pool out again, as the daily pick does and as a finish did before: the same
-   rule, at the cost of every kind's reads. What leaves their Home counts as lately picked (learned:D-PK-6). At most FRESH a day; past that, or with every place kept, the finish is let go. False when what they
+   rule, at the cost of every kind's reads (never `atOnce`: false, for the cron). What leaves their Home counts as lately picked
+   (learned:D-PK-6). At most FRESH a day; past that, or with every place kept, the finish is let go. False when what they
    watched could not be read: nothing is written, and they are looked at again the next run. */
-async function again(env: Env, item: Due, time: number, writes: D1PreparedStatement[], keep: (item: Due, picks: Record<string, Pick>, pool?: Pool, recent?: string[]) => D1PreparedStatement, changed: (item: Due, picks: Record<string, Pick>) => boolean): Promise<boolean> {
-  const was = read<Fresh>(item.before!.fresh, {}), today = (was.at ?? []).filter(at => at > now() - DAY), held = read<Record<string, Pick>>(item.before!.picks, {});
+async function again(env: Env, item: Due, time: number, writes: D1PreparedStatement[], keep: (item: Due, picks: Record<string, Pick>, pool?: Pool, recent?: string[]) => D1PreparedStatement, changed: (item: Due, picks: Record<string, Pick>) => boolean, atOnce = false): Promise<boolean> {
+  const {held: _, ...was} = read<Fresh>(item.before!.fresh, {}), today = (was.at ?? []).filter(at => at > now() - DAY), held = read<Record<string, Pick>>(item.before!.picks, {});
   const {limit, forYouOrder: order} = item.settings, off = offOf(item.settings);
   const go = item.places.some(place => !(held[place]?.keep && allowed(held[place], limit, off))) && today.length < FRESH;
   const done = env.DB.prepare('UPDATE foryou SET fresh = ? WHERE hub = ? AND person = ? AND fresh = ?').bind(JSON.stringify({...was, due: 0, at: go ? [now(), ...today] : today}), item.hub, item.person, item.before!.fresh);
@@ -1258,19 +1321,49 @@ async function again(env: Env, item: Due, time: number, writes: D1PreparedStatem
   // The day's pool: the places' picks, in Home order, then the options, as the day's pick (or a finish since) kept them.
   const kept = await env.DB.prepare('SELECT day, pool FROM foryou WHERE hub = ? AND person = ?').bind(item.hub, item.person).first<{day: string; pool: string}>();
   const pool = read<Pool>(kept?.pool, {}), whole = kept?.day !== item.day || !pool.options, from = whole ? time : pool.time ?? (item.before!.at ? item.before!.at * 1000 : time);
+  if (whole && atOnce) return false;
   const got = await gather(env, item, from, whole ? undefined : FINISHED);
-  if (got === 'reading') {if (writes.length) await env.DB.batch(writes); return true;}
+  if (got === 'reading') {if (writes.length) await env.DB.batch(writes); return !atOnce;}
   if (!got) return false;
   const {ask, found, never, went, shown} = got, stay = stayOf(item, held, never), recent = lately(item.before, item.day);
-  // (A title left out for good since, or a kind switched off or barred by their limit, is out of the day's pool too.)
-  const day = whole ? [] : [...item.places.flatMap(place => held[place] ? [held[place]] : []), ...pool.options!].map(({keep: _, ...pick}) => pick).filter(pick => allowed(pick, limit, off) && !(pick.seed && never.includes(pick.seed)));
-  const chosen = choose(found, item.places, shown, stay, order, day);
+  const chosen = choose(found, item.places, shown, stay, order, dayOf(item, held, pool, never, whole), Math.floor(time / 1000));
   const picks: Record<string, Pick> = Object.fromEntries(item.places.flatMap(place => {const pick = stay[place] ?? chosen.picks[place]; return pick ? [[place, pick]] : [];}));
   // Why a kind has nothing: as worked out now for the kinds worked out again, else as the day's pick found; none for a kind with any.
   const lacked: Record<string, string> = got.none, none = Object.fromEntries(Object.entries<string>(whole ? lacked : {...pool.none, ...Object.fromEntries(Object.entries(lacked).filter(([kind]) => FINISHED.includes(kind)))}).filter(([kind]) => !chosen.all.some(pick => pick.kind === kind)));
-  const on = new Set(Object.values(picks).map(pick => pick.key)), gone = Object.values(held).map(pick => pick.key).filter(key => !on.has(key));
-  await env.DB.batch([...writes, ...ask.writes, keep(item, picks, {options: chosen.pool, none, went, time: from}, [...gone, ...recent.filter(key => !gone.includes(key))].slice(0, REMEMBER)), logged(env, item, picks, chosen.all), done, ...(changed(item, picks) ? [flag(env, item.hub)] : [])]);
+  await env.DB.batch([...writes, ...ask.writes, keep(item, picks, {options: chosen.pool, none, went, time: from}, wentOff(held, picks, recent)), logged(env, item, picks, chosen.all), done, ...(changed(item, picks) ? [flag(env, item.hub)] : [])]);
   return true;
+}
+/* The day's pool as kept (the places' picks, in Home order, then the options), less a title left out for good since, or a kind switched
+   off or barred by their limit; none when the whole pool is worked out again. */
+const dayOf = (item: Due, held: Record<string, Pick>, pool: Pool, never: string[], whole = false): Pick[] => whole ? [] : [...item.places.flatMap(place => held[place] ? [held[place]] : []), ...pool.options ?? []]
+  .map(({keep: _, ...pick}) => pick).filter(pick => allowed(pick, item.settings.limit, offOf(item.settings)) && !(pick.seed && never.includes(pick.seed)));
+/* What leaves their Home counts as lately picked, first. */
+const wentOff = (held: Record<string, Pick>, picks: Record<string, Pick>, recent: string[]) => {
+  const on = new Set(Object.values(picks).map(pick => pick.key)), gone = Object.values(held).map(pick => pick.key).filter(key => !on.has(key));
+  return [...gone, ...recent.filter(key => !gone.includes(key))].slice(0, REMEMBER);
+};
+/* Whether someone's places are to be laid out again as a row from a title they just finished fades (fade): one of their places, not
+   kept, holds such a row still timely as it was placed, and they were last laid out FADE_EVERY ago or more. */
+const fading = (item: Due, at: number) => !!item.before && at - (item.before.at ?? 0) >= FADE_EVERY
+  && Object.values(read<Record<string, Pick>>(item.before.picks, {})).some(pick => !pick.keep && SEEDED.includes(pick.kind) && (pick.parts?.T ?? 0) > 0);
+/* The day laid out again as a row from a title they just finished fades (learned:D-PK-7): no reads but the day's pool, nothing asked
+   of anyone, by the same rule (choose) at the run's time, so that row goes where its score now puts it, and a day after the finish
+   (T 0) where it would sit anyway. Its T only falls, so only a row on their Home can move (down, or off, an option taking its place);
+   the rest keep their scores. Written whatever came of it (the rows' T as of now, and when: so the next look is FADE_EVERY on, and
+   none once no row on their Home is still timely), with the setups flagged only when what the apps see changed. Without a day's pool
+   for the day their places were last filled for, nothing is done: the day's pick comes first. True when the places changed. */
+async function fade(env: Env, item: Due, time: number, writes: D1PreparedStatement[]): Promise<boolean> {
+  const kept = await env.DB.prepare('SELECT day, pool FROM foryou WHERE hub = ? AND person = ?').bind(item.hub, item.person).first<{day: string; pool: string}>();
+  const pool = read<Pool>(kept?.pool, {}), held = read<Record<string, Pick>>(item.before!.picks, {}), never = read<{seed: string}[]>(item.before!.never, []).map(left => left.seed);
+  if (kept?.day !== item.day || !pool.options) return false;
+  const stay = stayOf(item, held, never), chosen = choose([], item.places, new Map(), stay, item.settings.forYouOrder, dayOf(item, held, pool, never), Math.floor(time / 1000));
+  const picks: Record<string, Pick> = Object.fromEntries(item.places.flatMap(place => {const pick = stay[place] ?? chosen.picks[place]; return pick ? [[place, pick]] : [];}));
+  const moved = differs(item, picks);
+  // (Only over what was read: a finish or a pick meanwhile is never undone.)
+  const write = env.DB.prepare(`UPDATE foryou SET picks = ?, pool = ?, before = ?, at = ? WHERE hub = ? AND person = ? AND picks = ? AND fresh = ?`)
+    .bind(JSON.stringify(picks), JSON.stringify({...pool, options: chosen.pool}), JSON.stringify(wentOff(held, picks, lately(item.before, item.day))), now(), item.hub, item.person, item.before!.picks, item.before!.fresh);
+  await env.DB.batch([...writes, write, ...(moved ? [logged(env, item, picks, chosen.all), flag(env, item.hub)] : [])]);
+  return moved;
 }
 const keysOf = (picks: string) => Object.values(read<Record<string, Pick>>(picks, {})).map(pick => pick.key);
 /* The keys of the latest days' picks, newest first, for rotation (choose): a new day puts the last day's in front of what was kept;

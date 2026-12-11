@@ -3484,6 +3484,52 @@ test('picks: one pool scored by the order as a weight, about them and timely, ov
   // Kept nothing and nothing over the bar: no place holds anything.
   assert.deepEqual(arrange([s('remember', 'p2', {A: 20, T: 0, Q: 3}), ...older.slice(0, 2)], OWN).picks, {});
 });
+test('picks: a fresh watch is timely, 30 right after the finish and none a day on, smoothly; the row it seeds takes the first place over the day’s leaders and goes back where it would sit by the next day; three of a kind and the bar hold (learned:D-PK-7)', {skip: !process.features.typescript}, async () => {
+  const {registerHooks} = await import('node:module');
+  const hooks = registerHooks({load: (url, context, next) => url.endsWith('.json') ? {format: 'module', source: `export default ${readFileSync(new URL(url), 'utf8')}`, shortCircuit: true} : next(url, context)});
+  const {ABOUT_THEM, PICK_ORDER, SEEDED, TIMELY, arrange, clears, recency, scoreOf, timelyAt} = await import('../src/data.ts'); hooks.deregister();
+  const H = 3600, at = 1_796_706_000, tenth = n => Math.round(n * 10) / 10;
+  // The curve: 30 at the finish (and for one noted a moment after the run's time), 0 from a day on, falling all the way.
+  assert.deepEqual([-60, 0, 2, 6, 12, 18, 23.9, 24, 30].map(h => tenth(TIMELY.finished(h * H))), [30, 30, 29.5, 25.6, 15, 4.4, 0, 0, 0]);
+  const curve = Array.from({length: 49}, (_, n) => TIMELY.finished(n * H / 2)); assert.ok(curve.every((T, n) => !n || T <= curve[n - 1]), 'never rises');
+  assert.ok(curve.every((T, n) => !n || curve[n - 1] - T < 1.1), 'no step over a point in half an hour');
+  // Only for the kinds a watched title seeds, from a title watched (not one downloaded, saved or watched part of).
+  assert.deepEqual(SEEDED, ['because', 'series', 'crew', 'actor']);
+  const of = (kind, why, parts = {A: 35, Q: 5}) => timelyAt({kind, key: `${kind}:x`, why, parts}, at);
+  assert.deepEqual(SEEDED.map(kind => of(kind, {seen: at - 2 * H}).parts.T), [29.5, 29.5, 29.5, 29.5]);
+  assert.deepEqual(['downloaded', 'saved', 'partly'].map(how => of('because', {seen: at, how}).parts.T), [undefined, undefined, undefined]);
+  assert.equal(of('because', {}).parts.T, undefined, 'no time, no T');
+  assert.deepEqual(of('ahead', {seen: at}, {A: 40, T: 23}).parts, {A: 40, T: 23}, 'another kind keeps its own T');
+  // Worked out anew each time, never added to what was kept: a day on it is gone, whatever it was.
+  const once = of('because', {seen: at}); assert.equal(once.parts.T, 30); assert.equal(timelyAt(once, at + 25 * H).parts.T, undefined); assert.deepEqual(timelyAt(timelyAt(once, at + 6 * H), at + 6 * H), timelyAt(once, at + 6 * H));
+  // A and T split: A (about her) by the same time fades over a month and barely moves in a day; T is gone in a day.
+  assert.ok(35 * (recency(at - 24 * H, at) - recency(at - 0, at)) > -1.2);
+  // The owner's day of 8 Dec (the picks test above): two Befores of films on the watchlist lead at 87.7 and 87.
+  const s = (kind, key, parts, extra = {}) => scoreOf({kind, key: `${kind}:${key}`, parts, ...extra}, PICK_ORDER);
+  const day = [s('ahead', 'sand', {A: 40, T: 23, Q: 2.7}), s('ahead', 'heroes', {A: 40, T: 22, Q: 3}), s('because', 'a', {A: 33.4, Q: 5.1, F: -5}), s('pickup', 'x', {A: 30, Q: 4.8, F: -5}), s('seasonal', 'christmas', {T: 28, Q: 5.1}), s('crew', 'z', {A: 29.3, Q: 3.9, F: -5})];
+  const PLACES = ['p1', 'p2', 'p3', 'p4', 'p5'], fresh = (kind, h, A, Q) => scoreOf(timelyAt({kind, key: `${kind}:fresh`, why: {seen: at - h * H}, parts: {A: tenth(A(recency(at - h * H, at))), Q}}, at), PICK_ORDER);
+  const placeOf = pick => Object.values(arrange([...day, pick], PLACES).picks).findIndex(item => item.key === pick.key) + 1;
+  // Because you watched it, finished t hours ago: its score and place among that day's rows.
+  const because = h => fresh('because', h, r => ABOUT_THEM.because(undefined, r), 5.1), table = [0, 2, 6, 12, 24].map(h => [h, because(h).score, placeOf(because(h))]);
+  assert.deepEqual(table, [[0, 90.1, 1], [2, 89.5, 1], [6, 85.4, 3], [12, 74.5, 3], [24, 59, 3]]);
+  // A day on it sits where it would have without the finish being fresh: as a Because with no T.
+  const plain = scoreOf({kind: 'because', key: 'because:fresh', parts: {A: tenth(ABOUT_THEM.because(undefined, recency(at - 24 * H, at))), Q: 5.1}}, PICK_ORDER);
+  assert.deepEqual([because(24).score, placeOf(because(24))], [plain.score, placeOf(plain)]);
+  // Right after, the rows the title seeds come first; a day on, those of them that stay where they would anyway.
+  const all = h => Object.values(arrange([...day, fresh('because', h, r => ABOUT_THEM.because(undefined, r), 5.1), fresh('series', h, ABOUT_THEM.series, 2.7), fresh('crew', h, r => ABOUT_THEM.crew(r), 3.6), fresh('actor', h, r => ABOUT_THEM.actor(2, r), 3.5)], PLACES).picks).map(pick => pick.key);
+  assert.deepEqual(all(0), ['series:fresh', 'because:fresh', 'ahead:sand', 'ahead:heroes', 'crew:fresh']);
+  assert.deepEqual(all(24), ['ahead:sand', 'ahead:heroes', 'series:fresh', 'because:fresh', 'because:a']);
+  // Three of a kind at most still: four fresh Because rows, the fourth left out with places to spare.
+  const four = [1, 2, 3, 4].map(n => ({...fresh('because', n / 10, r => ABOUT_THEM.because(undefined, r), 5), key: `because:f${n}`}));
+  assert.deepEqual(Object.values(arrange(four, ['p1', 'p2', 'p3', 'p4', 'p5']).picks).map(pick => pick.key), ['because:f1', 'because:f2', 'because:f3']);
+  // The bar is before F, and T counts towards it as any T: a fresh row shown three days running still clears; one under the bar
+  // with T gone does not clear by F.
+  const shown = scoreOf({...timelyAt({kind: 'actor', key: 'actor:y', why: {seen: at - 30 * H}, parts: {A: 12, Q: 3, F: -15}}, at)}, PICK_ORDER);
+  assert.deepEqual([shown.parts.T, clears(shown)], [0, false]);
+  // Twelve hours on (T 15, a reason of its own): 44 before F, 29 after, and it still clears.
+  const fresher = scoreOf({...timelyAt({kind: 'actor', key: 'actor:y', why: {seen: at - 12 * H}, parts: {A: 12, Q: 3, F: -15}}, at)}, PICK_ORDER);
+  assert.deepEqual([fresher.parts.T, fresher.score, clears(fresher)], [15, 29, true]);
+});
 /* After a finished watch (worker/foryou.ts, again): the places are filled again by the daily pick's own rule, over the day's pool and what
    the finish brings, never one place by a rule of its own (owner, 11 Dec). */
 test('a finished watch works the daily rows out again by the daily rule: the day’s pool and the finish’s candidates, each place the best left, kept places as they are', {skip: !process.features.typescript}, async () => {
