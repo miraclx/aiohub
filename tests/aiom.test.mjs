@@ -177,7 +177,7 @@ const linkOf = ([file, , , by]) => by === 'name' ? `https://addon.test/play/k1/s
 const fileOf = path => {const at = new URL(path); return at.searchParams.get('torrent_name') ?? at.pathname.split('/').slice(3).map(decodeURIComponent).join('/');};
 // Her server's side, kept by title id: the versions in its own order (the first carries the title's own id, the rest an id of their
 // own, as AIOStreams gives them), the title's details, and her show lists. `asked`: each show list asked for, by show id.
-const VERSIONS = new Map(), SHOW_LISTS = new Map(), versionsSeen = {shows: [], streams: [], playbackBodies: []};
+const VERSIONS = new Map(), SHOW_LISTS = new Map(), versionsSeen = {shows: [], seasons: [], seasonLists: [], bytes: new Map(), streams: [], playbackBodies: []};
 for (const [title, show] of Object.entries(SHOWS)) {
   const id = packedId(2, show.tmdb), all = show.seasons.flatMap((names, at) => names.map((name, n) => ({season: at + 1, episode: n + 1, name}))), span = show.years[1] - show.years[0];
   SHOW_LISTS.set(id, all.map(({season, episode, name}, n) => ({Id: packedId(4, show.tmdb, season, episode), Type: 'Episode', Name: name, SeriesName: show.name, SeriesId: id, ParentIndexNumber: season, IndexNumber: episode, RunTimeTicks: show.runtime * 6e8, PremiereDate: `${show.years[0] + Math.round(span * n / Math.max(1, all.length - 1))}-03-01T00:00:00.0000000Z`})));
@@ -679,8 +679,16 @@ const standIn = async (request, answer) => {
       if (typeof down === 'number') return send(down, {});
       answer.writeHead(302, {location: source.Path}); return answer.end();
     }
-    const showList = /^\/Shows\/([^/?]+)\/Episodes/.exec(rest), listed = showList && SHOW_LISTS.get(decodeURIComponent(showList[1]));
-    if (listed) {versionsSeen.shows.push(decodeURIComponent(showList[1])); return send(200, {Items: listed, TotalRecordCount: listed.length});}
+    // A show's episodes, the whole list or one season's (Season=, as AIOMetadata 4.2.3 takes it), and its seasons: each list noted, by
+    // show (`shows`) and by show and season (`seasons`, 'all' for the whole list), with the bytes sent (`bytes`, by show).
+    const showList = /^\/Shows\/([^/?]+)\/(Episodes|Seasons)/.exec(rest), listed = showList && SHOW_LISTS.get(decodeURIComponent(showList[1]));
+    if (listed && showList[2] === 'Seasons') {const id = decodeURIComponent(showList[1]); versionsSeen.seasonLists.push(id); return send(200, {Items: [...new Set(listed.map(one => one.ParentIndexNumber))].map(n => ({Id: `${id}:${n}`, Type: 'Season', Name: n ? `Season ${n}` : 'Specials', IndexNumber: n, SeriesId: id}))});}
+    if (listed) {
+      const id = decodeURIComponent(showList[1]), query = new URLSearchParams(rest.split('?')[1] ?? ''), season = query.has('Season') ? Number(query.get('Season')) : null, Items = season === null ? listed : listed.filter(one => one.ParentIndexNumber === season);
+      const text = JSON.stringify({Items, TotalRecordCount: Items.length});
+      versionsSeen.shows.push(id); versionsSeen.seasons.push(`${id}:${season ?? 'all'}`); versionsSeen.bytes.set(id, (versionsSeen.bytes.get(id) ?? 0) + Buffer.byteLength(text));
+      answer.writeHead(200, {'content-type': 'application/json'}); return answer.end(text);
+    }
     // A heart made or taken away (a favourite), by either address apps use, as the live probes of AIOMetadata 4.1.0 found them:
     // only for a title the server has; kept by setup, and read back as UserData.IsFavorite on the title (below).
     // A show's rating, as apps drop one (Likes=false): noted with what it said.
@@ -1198,11 +1206,15 @@ test('the right file first: the versions likely to be another title go below the
     if (one.first) assert.ok(Math.max(...right) < Math.min(...wrong), `${one.what}: every wrong file below every right one`);
     assert.equal(sources[0].Id, one.id, `${one.what}: the first version carries the title’s own id`); assert.equal(new Set(sources.map(source => source.Id)).size, sources.length);
   }
-  // One look-up of each show's episode list, however many of its episodes were asked for.
-  for (const title of new Set(VERSION_CASES.map(one => one.show))) assert.equal(versionsSeen.shows.filter(id => id === SHOWS[title].id).length, 1, title);
+  // Of each show, its seasons listed once, and each season's episodes asked for once at most (an episode's own season's, and the first
+  // and last season's for the show's years), however many of its episodes were asked for; never the whole show's list.
+  for (const title of new Set(VERSION_CASES.map(one => one.show))) {
+    const id = SHOWS[title].id, asked = versionsSeen.seasons.filter(key => key.startsWith(`${id}:`));
+    assert.ok(asked.length >= 1 && new Set(asked).size === asked.length && !asked.includes(`${id}:all`), `${title}: ${asked}`); assert.equal(versionsSeen.seasonLists.filter(one => one === id).length, 1, title);
+  }
   // The title's own details carry its versions too: the same order, with no second look-up.
-  const dm = VERSION_CASES[0], server = VERSIONS.get(dm.id).sources, detail = JSON.parse((await raw(`/Users/${jf}/Items/${dm.id}`, token)).text);
-  assert.equal(fileOf(detail.MediaSources[0].Path), dm.versions[dm.first][0]); assert.equal(detail.MediaSources[0].Id, dm.id); assert.equal(versionsSeen.shows.filter(id => id === SHOWS[dm.show].id).length, 1);
+  const dm = VERSION_CASES[0], server = VERSIONS.get(dm.id).sources, lists = versionsSeen.shows.length, detail = JSON.parse((await raw(`/Users/${jf}/Items/${dm.id}`, token)).text);
+  assert.equal(fileOf(detail.MediaSources[0].Path), dm.versions[dm.first][0]); assert.equal(detail.MediaSources[0].Id, dm.id); assert.equal(versionsSeen.shows.length, lists);
   // The version moved first has the title's id, and the one that had it has the moved one's own: an app that plays the version
   // with the title's id (jellyfin-web) plays the right file.
   const [first, ...rest] = await offered(`/Items/${dm.id}/PlaybackInfo?UserId=${jf}`, {UserId: jf}), right = server.find(source => source.Path === first.Path), demoted = rest.find(source => source.Path === server[0].Path);
@@ -1515,6 +1527,35 @@ test('a look-up left by a request that was cut off fails no answer: the title is
   // A film's versions (its details looked up for a play) the same.
   const film = await offered(FILM_CASE.id, {'x-test-dead': '1'});
   assert.equal(film.status, 200, film.text.slice(0, 200)); assert.equal(files(film)[0], FILM_CASE.versions[FILM_CASE.first][0]);
+});
+/* An episode of a long show (learned:L-CO-04): its facts come from its own season's list, with the show's years from its first and last
+   seasons, never from the whole show's list (here 1,500 episodes shaped as AIOMetadata 4.2.3 lists them, about 4 MB). The versions
+   come as the whole list arranged them: one named with the show's first year (its season aired eleven years later) stays among the
+   right ones, one with a year the show never aired goes below. Another season's episode asks for that season's list alone. */
+test('an episode of a long show is looked up in its own season’s list, with the show’s years from its first and last seasons, never the whole show’s; its versions are arranged as the whole list arranged them', async () => {
+  const tmdb = 990130, show = packedId(2, tmdb), overview = 'The voyage goes on past the edge of the charted sea, où les cartes s’arrêtent, ここから先は誰も知らない. '.repeat(6);
+  const art = {SeriesPrimaryImageTag: 'a'.repeat(32), ParentBackdropItemId: show, ParentBackdropImageTags: ['b'.repeat(32)], ParentLogoItemId: show, ParentLogoImageTag: 'c'.repeat(32)};
+  const placeholder = (Id, Name) => ({Protocol: 'Http', Id, Path: '/jellyfin/placeholder.mp4', Type: 'Placeholder', Container: 'mp4', Name, IsRemote: true, ETag: Id, SupportsDirectStream: true, SupportsDirectPlay: true, SupportsTranscoding: false, VideoType: 'VideoFile', MediaAttachments: [], Formats: [], RequiredHttpHeaders: {}, MediaStreams: [{Type: 'Video', Index: 0, Codec: 'h264', IsDefault: true}]});
+  const list = Array.from({length: 1500}, (_, n) => {
+    const season = Math.floor(n / 60) + 1, episode = n % 60 + 1, Id = packedId(4, tmdb, season, episode);
+    return {Name: `Episode ${episode}`, SortName: `${String(episode).padStart(4, '0')} - Episode ${episode}`, Id, ServerId: 'd'.repeat(32), Etag: Id, Type: 'Episode', MediaType: 'Video', IsFolder: false, ParentId: `${show}:${season}`, SeasonId: `${show}:${season}`, SeriesId: show, SeriesName: 'Long Voyage', OriginalLanguage: 'en', OfficialRating: 'TV-14',
+      ParentIndexNumber: season, IndexNumber: episode, Overview: overview, PremiereDate: `${1998 + season}-0${1 + episode % 9}-01T00:00:00.0000000Z`, DateCreated: `${1998 + season}-01-01T00:00:00.0000000Z`, RunTimeTicks: 42 * 6e8, ProviderIds: {}, Tags: [],
+      ImageTags: {Primary: 'e'.repeat(32)}, BackdropImageTags: [], ImageBlurHashes: {}, ...art, UserData: {PlaybackPositionTicks: 0, PlayCount: 0, IsFavorite: false, Played: false, Key: Id, ItemId: Id}, LocationType: 'FileSystem', PrimaryImageAspectRatio: 1.7777777777777777,
+      CanDelete: false, CanDownload: true, LockedFields: [], LockData: false, EnableMediaSourceDisplay: true, MediaSources: [placeholder(Id, 'Streams load when played'), placeholder(`f${Id.slice(1)}`, 'Load the stream list')]};
+  });
+  const versions = ['Long.Voyage.1985.S12E30.720p.HDTV.mkv', 'Long.Voyage.1999.S12E30.1080p.WEB-DL.mkv', 'Long.Voyage.S12E30.1080p.WEB.mkv'], asked = packedId(4, tmdb, 12, 30), other = packedId(4, tmdb, 13, 1);
+  SHOW_LISTS.set(show, list);
+  for (const id of [asked, other]) VERSIONS.set(id, {item: {id}, sources: versions.map((file, n) => ({Id: n === 0 ? id : `ms${n}${id.slice(-6)}`, Name: `Version ${n + 1}`, Path: `https://addon.test/play/k1/${file}`, Protocol: 'Http', IsRemote: true, SupportsDirectPlay: true, Container: 'mkv', RunTimeTicks: 42 * 6e8}))});
+  const offered = async id => {const got = await raw(`/Items/${id}/PlaybackInfo?UserId=${jf}`, token, {method: 'POST', body: JSON.stringify({UserId: jf})}); assert.equal(got.status, 200, got.text.slice(0, 200)); return JSON.parse(got.text).MediaSources.map(source => fileOf(source.Path));};
+  const seasons = () => versionsSeen.seasons.filter(key => key.startsWith(`${show}:`)).map(key => key.slice(show.length + 1)).sort();
+  try {
+    assert.deepEqual(await offered(asked), [versions[1], versions[2], versions[0]]);
+    assert.deepEqual(seasons(), ['1', '12', '25']); assert.equal(versionsSeen.seasonLists.filter(id => id === show).length, 1);
+    const whole = Buffer.byteLength(JSON.stringify({Items: list, TotalRecordCount: list.length})), read = versionsSeen.bytes.get(show);
+    assert.ok(whole > 3e6 && read * 6 < whole, `${read} bytes read of ${whole}`);
+    assert.deepEqual(await offered(other), [versions[1], versions[2], versions[0]]);
+    assert.deepEqual(seasons(), ['1', '12', '13', '25']); assert.equal(versionsSeen.seasonLists.filter(id => id === show).length, 1);
+  } finally {SHOW_LISTS.delete(show); VERSIONS.delete(asked); VERSIONS.delete(other);}
 });
 /* The right file first, by the 4 Dec 2026 versions study (worker/versions.ts, reasons): its recorded lists, as its own code read
    them (tests/versions-study.json.gz: the 114 titles it was worked out on, the 65 fresh ones it was checked on, and the 54 titles
