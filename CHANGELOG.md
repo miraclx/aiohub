@@ -10,7 +10,10 @@ Newest first. Dates are the commit dates on `main`.
   Trakt line says what waits, once: "3 changes waiting for Trakt. They go by themselves.", or "Trakt isn’t answering just now. The hub
   tries again by itself." Trakt refusing someone's account (locked, over its limits, VIP only) is now told apart from not answering
   and said on their own page ("Trakt has locked this account. Trakt’s support can unlock it."); MDBList not answering is said there as
-  a wait. learned:D-ST-2.
+  a wait. Locked, or a list or the watchlist full, is told to that person on their devices ("Trakt isn’t taking your plays: your Trakt
+  account is locked."), a new kind with its own switch, never to the manager. Trakt refusing the hub's own app for half an hour is
+  the hub's own line under Needs a look, told as It needs you ("Trakt is refusing the hub’s Trakt app. Check its keys on trakt.tv.").
+  Calls Trakt refuses (403, 420, 423, 426), which are let go, are now logged by path and status. learned:D-ST-2.
 
 ## 2026-12-10
 
