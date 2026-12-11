@@ -172,14 +172,14 @@ export async function claim(env: Env, id: string, person: string, item: string, 
     WHERE id = ?1 AND ended = 0 AND (lead_person IS NULL OR (lead_person = ?2 AND lead_on = ?4) OR lead_at <= ?5 - ${LEAD_QUIET} OR (lead_stopped = 1 AND lead_at <= ?5 - ${LEAD_GRACE}))`).bind(id, person, item, on, at, stopped ? 1 : 0, moving ? 1 : 0).run();
   return got.meta.changes > 0;
 }
-/* A title the starter is told once a session isn't counted for some of them, by their content limit: "Common Side Effects isn’t counted
-   for Ben (over their content limit)." Once per title per session, whoever the next skip is. */
+/* A title the starter is told once a session isn't counted for some of them, by their content limit: "Common Side Effects: not marked
+   watched for Ben (content limit)." ("for Eniola and Banks (content limits)"). Once per title per session, whoever the next skip is. */
 export async function overLimit(env: Env, hub: string, session: Session, title: string, people: string[]) {
   if (!people.length || !title) return;
   const got = await env.DB.prepare("UPDATE together SET told = json_insert(told, '$[#]', ?2) WHERE id = ?1 AND NOT EXISTS (SELECT 1 FROM json_each(told) WHERE value = ?2)").bind(session.id, title).run();
   if (!got.meta.changes) return;
   const names = await Promise.all(people.map(person => nameOf(env, hub, person))), list = names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : names[0];
-  await tell(env, hub, session.starter, `${title} isn’t counted for ${list} (over ${names.length > 1 ? 'their content limits' : 'their content limit'}).`, 'together');
+  await tell(env, hub, session.starter, `${title}: not marked watched for ${list} (${names.length > 1 ? 'content limits' : 'content limit'}).`, 'together');
 }
 
 /* What a person's page shows (src/data.ts, Hub.together): whether they turned it on, the hub's other people who did, to pick from (names

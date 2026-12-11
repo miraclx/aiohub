@@ -1000,7 +1000,7 @@ limits, NT notifications, ST the manager's Status page, WT watching together, AU
     confirmations); the feature keeps its name, Watch together.
 - Amended 11 Dec, by the owner (later that day): the invite answered from its notification. Where a device shows a notification's
   buttons (Android, a computer) "Ada wants to watch together. Join?" has Join and Not now, which the site's service worker does from
-  there, as Leave: Join says "You joined Ada’s watch session", "What plays in it now counts for you too."; Not now closes quietly;
+  there, as Leave: Join says "You joined Ada’s watch session", "What they play now is marked watched for you too."; Not now closes quietly;
   failing either (signed out there, a person's page open beside the manager's, whose sign-in the worker has; the watch session over;
   answered already), it opens their page. An iPhone shows no buttons: a tap opens the page. Each answers that invite alone, with no id
   in the notification (the rule above): it holds the starter's name, as its line already says it, and the answer is the invite not

@@ -9,6 +9,10 @@ Newest first. Dates are the commit dates on `main`.
   closes quietly. Each answers that invite alone, never another one waiting beside it or a later one. When it can't be done (signed out
   on that device, the watch session over, or answered already), it opens their page instead. An iPhone shows no buttons, so a tap opens
   the page there, as before. learned:D-WT-1.
+- Watch together wording (owner, 11 Dec): "counted" was the hub's word, not a person's. The card says "What plays is marked watched for
+  everyone in it." and "Pick who you’re watching with. Once they join, what you play is marked watched for them too."; the starter is
+  told "Late Show: not marked watched for Ben (content limit)." ("for Eniola and Banks (content limits)"); Not me on a play that wasn't
+  shared with them says "That play wasn’t shared with you."
 - Watch together, a play refused (owner, 10 and 11 Dec): asking to play another title while watching together now also sends a
   notification to that person's devices (their "Your watch sessions" switch): "You're watching together with Ben", "Leave the watch
   session to play something else." Tapping it opens their page, where the bar has Leave. On Android and computers it has a Leave button

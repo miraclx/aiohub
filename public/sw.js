@@ -47,7 +47,7 @@ async function clicked(notification, action) {
   }
   if (data.act === 'invite' && (action === 'join' || action === 'no') && data.who) {
     if (!await ask(`/api/together/invite/${action}`, {from: data.who, before})) return show(open);
-    if (action === 'join') return said(`You joined ${data.who}’s watch session`, 'What plays in it now counts for you too.');
+    if (action === 'join') return said(`You joined ${data.who}’s watch session`, 'What they play now is marked watched for you too.');
     return;
   }
   return show(open);

@@ -2160,7 +2160,7 @@ async function routed(request: Request, env: Env, url: URL, ctx?: ExecutionConte
         if (!second && method === 'POST') {const session = await startTogether(env, hubId, me, body.people); return reply({id: session.id});}
         // Their own switch, "Let people invite me to watch together" (owner 10 Dec): off until they turn it on.
         if (second === 'open' && method === 'PUT') {if (typeof body.on !== 'boolean') bad(400, 'On or off?'); await openTogether(env, hubId, me, body.on as boolean); return reply({});}
-        if (second === 'notme' && method === 'POST') {const item = String(body.item ?? ''), started = Number(body.started); if (!item || !(started > 0)) bad(400, 'Which play?'); if (!await notMe(env, hubId, me, item, started)) bad(404, 'That play wasn’t counted for you.'); return reply({});}
+        if (second === 'notme' && method === 'POST') {const item = String(body.item ?? ''), started = Number(body.started); if (!item || !(started > 0)) bad(400, 'Which play?'); if (!await notMe(env, hubId, me, item, started)) bad(404, 'That play wasn’t shared with you.'); return reply({});}
         if (second && (third === 'join' || third === 'no') && method === 'POST') {
           // From a notification's Join or Not now (public/sw.js), which holds no id: the invite from whoever it named, begun before it was shown.
           if (second === 'invite' && (typeof body.from !== 'string' || !body.from || !(Number(body.before) > 0))) bad(400, 'Which invite?');
