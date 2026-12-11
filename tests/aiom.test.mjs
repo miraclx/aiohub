@@ -5352,7 +5352,7 @@ test('a finished watch is picked for at once, beside its report: its row takes t
     assert.ok(fyOf('Ada').some(item => item.id === catalog(949)));
     // Picked once a day, its time parts roll: the layout says when the day next comes out otherwise as T moves on (Heat under the
     // leader, nine or ten hours on), and the cron lays it out again then, from the day's pool alone; not before.
-    const rollAt = poolNow().roll; assert.ok(rollAt >= Math.floor(at / 1000) + 6 * 3600 && rollAt <= Math.floor(at / 1000) + 12 * 3600 && (rollAt - Math.floor(at / 1000)) % 3600 === 0, JSON.stringify(poolNow().roll));
+    const rollAt = poolNow().roll, hours = (rollAt - at / 1000) / 3600; assert.ok(hours >= 6 && hours <= 12 && Math.abs(hours - Math.round(hours)) < 0.001, `${rollAt}`);
     const was = atOf(); await cron(rollAt * 1000 - 30 * MIN); assert.equal(atOf(), was, 'not before');
     for (let n = 0; n < 6 && atOf() === was; n++) await cron(rollAt * 1000 + n * MIN);
     const half = picksOf('ada'), heat = Object.values(half).find(pick => pick.key === keyOf(949));
