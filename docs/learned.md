@@ -1203,12 +1203,36 @@ limits, NT notifications, ST the manager's Status page, WT watching together, AU
   group's: the hub's), in the list itself, nothing above the rows (the owner, 8 Dec: no box). A filled accent dot beside a row on
   there and not above; an outlined one beside a row moved (outside the longest run both keep in order), renamed (never a pick place,
   which takes its pick's name) or with its folders arranged (folders as known now on both sides: one saved under a picture that
-  has since moved is the same folder, learned:D-PX-1); the words on hover or a tap. Rows switched off there that the Home above
-  shows, and rows above that the Home does not hold at all, stand dimmed at their places ("Only on <Home>", "New on <Home>"), each
-  with Add here. A row from above can only be switched off below, never removed, so a row it lacks was added above later: nothing is
+  has since moved is the same folder, learned:D-PX-1); the words on hover or a tap. A row the Home above shows and this one has
+  switched off is greyed in its place like any switched-off row (D-HM-2), with an outlined dot, "Switched off here" (until 11 Dec a
+  dimmed "Only on <Home>" row with Add here). Rows above that the Home does not hold at all stand dimmed at their places ("New on
+  <Home>"), each with Add here. A row from above can only be switched off below, never removed, so a row it lacks was added above later: nothing is
   stored for it. "Reset to <Home>" is a quiet link in the header, only when there is something to reset (asked first, the old way
   back). Nothing on a Home that follows. The hub's own Home has its "Back to the starting Home" there too.
 - Code: `src/data.ts` (differences, addFrom), `src/home.tsx` (Ghost, RowCard), `src/pages.tsx`
+
+### D-HM-2 A switched-off row stays in the list, greyed, in its place
+- Decided: 11 Dec, by the owner: "it should be on the page.. in the home.. just turned off, so greyed out. this way nothing is
+  hidden".
+- History: until 3 Dec a Home's switched-off rows sat in a "Not on Home" section below the list. 2 Dec the owner found that section
+  beside Add row confusing ("what even is not on home atp? why is it special and diff from add row"), so on 3 Dec (f51c1f6) they
+  moved into Add row, under "Switched off", listed on the page only for someone who may not add rows. 11 Dec the owner found that not
+  intuitive either: a row's switch and its Remove looked like the same thing, and a row switched off vanished from where it was.
+  A two-state design drawn up that day (take a row off, and Add row lists it first, "Was on Home") was set aside for this one.
+- Reason: a row switched off is still part of this Home's layout. Seen in its place, nothing is hidden, its spot is kept and
+  visible, and the order can be planned before it is on. Add row then has one meaning: rows this Home doesn't have yet.
+- Rule: the Home list holds every row of the Home, on or off, in order; each line a drag handle, picture, name and switch (a pick
+  place too, after its pill). Off: greyed, switch off, still dragged and opened; it keeps its folders, their order and names, and
+  Shuffle, as `on: false`, the same as before (nothing migrated). The row's sheet has no Show on Home: the line's switch is the one.
+  Folders inside a row keep their own switches. Add row lists only rows the Home lacks; one it has, on or off, is dimmed there and
+  says "On Home" or "On the list, switched off". Remove is for a row added at this level only (a list, a ready-made or shared row, a
+  pick place added from Add row, never the five every Home starts with), in its sheet under "Just want it hidden? Use its switch
+  instead.": it leaves the list with its settings, Add row offers it again as new, nothing is asked, and the toast's Undo (six
+  seconds) puts it back where it was, as it was. Built-in rows, and rows from the Home above, have only their switch. "A picked row"
+  in Add row always adds a new place at the top (a switched-off one is switched on in the list). Someone who may arrange but not add
+  switches rows on and off the same way, in the same view. A Home that follows the one above becomes its own at a switch, as before.
+- Code: `src/home.tsx` (RowCard, removable, drop, markOf, withOne), `src/App.tsx` (useToast: Undo), `src/ui.tsx` (Toast),
+  `src/pages.tsx`, `tests/browser.mjs`
 
 ## Home rows and shared lists
 

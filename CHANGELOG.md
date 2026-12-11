@@ -4,6 +4,13 @@ Newest first. Dates are the commit dates on `main`.
 
 ## 2026-12-11
 
+- Home, switched-off rows (owner, 11 Dec): a row switched off now stays in the Home list where it is, greyed, with its switch off.
+  It can still be dragged, so the order can be planned, and opened; nothing is hidden. The "Switched off" part of Add row is gone
+  (and the list of them on the page for someone who may not add rows): Add row lists only rows the Home doesn't have. A row's sheet
+  no longer has Show on Home; the switch on its line is the one. Remove is only for rows someone added (built-in rows have just the
+  switch); it no longer asks first, and its toast has Undo, which puts the row back where it was with its settings. Its sheet says
+  "Just want it hidden? Use its switch instead." Picked rows have a switch like any row, and "A picked row" in Add row always adds
+  a new one at the top. learned:D-HM-2.
 - Watch together, answering an invite from the notification (owner, 11 Dec): on Android and computers, "Ada wants to watch together.
   Join?" now has Join and Not now buttons. Join joins from there and says "You joined Ada’s watch session"; Not now declines and
   closes quietly. Each answers that invite alone, never another one waiting beside it or a later one. When it can't be done (signed out
