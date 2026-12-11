@@ -29,7 +29,7 @@ import {DAILY_HOUR} from '../src/graph';
 import {TRAKT_REFUSED} from '../src/data';
 import {LINK, lively, read, traktPause} from './trakt';
 import type {Link, Target} from './trakt';
-import {NO_ANSWER, NO_SETUP, POINTS_PAGE, before, carry, history, ledger, listsPause, pointKey, remember, traktPoints, unmarks} from './carry';
+import {NO_ANSWER, NO_SETUP, POINTS_PAGE, before, carry, history, ledger, listsPause, mdblistFailed, pointKey, remember, traktPoints, unmarks} from './carry';
 import type {Failed, Noted, TraktPoint} from './carry';
 import {mdblist} from './mdblist';
 import {SAME, mdblistPlays, skippedOf, traktPlays} from './drift';
@@ -136,19 +136,19 @@ export async function toHome(env: Env, hub: string, person: string, since: {w: n
   more ||= names.length > TITLES;
   for (const t of names.slice(0, TITLES)) {
     const [kind, tmdb] = t.split('/') as ['movie' | 'show', string], has = await mdblistPlays(ask, {kind, tmdb: Number(tmdb), name: ''}, t); calls++;
-    if (!has) return {...NO_ANSWER.mdblist, calls};
+    if (!has) return {...mdblistFailed(ask), calls};
     // A title MDBList says it listed only part of is left alone rather than guessed at.
     for (const play of finished.filter(item => `${item.kind}/${item.ids.tmdb}` === t)) if (has !== 'long' && !has.some(held => (held.s == null ? held.t : `${held.t}:${held.s}:${held.e}`) === play.key.slice(2) && Math.abs(held.at - secs(play.at)) <= SAME)) send.push(play);
   }
   if (send.length) {
     calls++;
-    if ((await ask('/sync/watched', history(send))).status !== 200) return {...NO_ANSWER.mdblist, calls};
+    if ((await ask('/sync/watched', history(send))).status !== 200) return {...mdblistFailed(ask), calls};
     added += send.length; sent.push(...send.map(play => said(play)));
   }
   // Spots: Trakt's replaces MDBList's only when later (by more than a send takes) and somewhere else.
   if (points.length) {
     const theirs = await ask('/sync/playback'); calls++;
-    if (theirs.status !== 200 || !Array.isArray(theirs.body)) return {...NO_ANSWER.mdblist, calls};
+    if (theirs.status !== 200 || !Array.isArray(theirs.body)) return {...mdblistFailed(ask), calls};
     const held = new Map((theirs.body as TraktPoint[]).map(point => [pointKey(point), point]));
     for (const play of points.slice(0, TITLES)) {
       const there = held.get(play.key.slice(3));

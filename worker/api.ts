@@ -2,7 +2,7 @@
 // What reaches the streaming server goes through ./native.
 import {NO_ANSWER, carry, plan, sendingSince, synced} from './carry';
 import {skip, skippedOf} from './drift';
-import {ACCENTS, HUB_NEED, LEFT_SAID, MEMBER_KINDS, busySaid, hubNeedsOf, hubReached, inAbout, leftOf, needsOf as needsOfPeople, refusedOf, untilReset} from '../src/data';
+import {ACCENTS, HUB_NEED, LEFT_SAID, MEMBER_KINDS, busySaid, hubNeedsOf, hubReached, inAbout, leftOf, needsOf as needsOfPeople, actsOn, untilReset} from '../src/data';
 import {FOR_YOU_KINDS, PAUSED_HEARD, PICKABLE, SHELF_TITLES, WAS, current as currentRows, defaultAddons, defaultRows, defaultSettings, isPlace, PLACE_SHOWN, STARTING_BUDGET, AUDIO_MODES, SUBTITLE_MODES, WATCHED, labelNamed, pickable, storedWatched, slug, traktRows} from '../src/data';
 import type {Addon, Hub, Overrides, Row, Settings} from '../src/data';
 import {challenge, created, firstUse, signed} from './passkeys';
@@ -336,10 +336,10 @@ async function failoverShown(env: Env, hub: string, data: HubData, row: {failove
 const lookOf = (row: unknown) => {const {theme = 'auto', accent = 'violet'} = (row ?? {}) as {theme?: string; accent?: string}; return {theme, accent};};
 /* What a few of the state's reads are, by themselves too: Needs a look's notifications read the same (needsNow, below). */
 // Whether each person's Trakt is synced and how that stands; the daily look's own failing counts too (drift.ts): whichever has failed
-// longer is said, but Trakt refusing their account (src/data.ts, refusedOf) over all else, as their manager has to hear of it.
+// longer is said, but one someone has to act on (src/data.ts, actsOn: MDBList refusing their key, Trakt their account) over the other.
 const syncQuery = (env: Env, hub: string, person: string | null) => env.DB.prepare('SELECT y.person, y.matching, y.earlier, y.passed, y.good, y.failing, y.why, d.failing AS stale, d.why AS staleWhy FROM sync y LEFT JOIN drift d ON d.hub = y.hub AND d.person = y.person WHERE y.hub = ? AND y.person = coalesce(?, y.person)').bind(hub, person);
 type SyncRow = {person: string; matching: number; earlier: number; passed: number | null; good: number; failing: number | null; why: string | null; stale: number | null; staleWhy: string | null};
-const syncsOf = (rows: SyncRow[]) => new Map(rows.map(row => [row.person, row.stale && (!row.failing || row.stale < row.failing) && !refusedOf(row.why) ? {...row, failing: row.stale, why: row.staleWhy} : row]));
+const syncsOf = (rows: SyncRow[]) => new Map(rows.map(row => [row.person, row.stale && (actsOn(row.staleWhy) && !actsOn(row.why) || (!row.failing || row.stale < row.failing) && !actsOn(row.why)) ? {...row, failing: row.stale, why: row.staleWhy} : row]));
 // Until when Trakt asked the hub to wait (trakt.ts, traktPause); a wait over within seconds (WAIT_SAID) is not said.
 const pauseQuery = (env: Env) => env.DB.prepare('SELECT at FROM runs WHERE job = ? AND at > ? AND at - coalesce(since, 0) > ?').bind(PAUSE, now(), WAIT_SAID);
 // Bringing their places level (level.ts), while it is under way: counts only, never what.

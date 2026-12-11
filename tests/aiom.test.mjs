@@ -532,7 +532,8 @@ const standIn = async (request, answer) => {
   if (request.url.startsWith('/mdblist/sync/history/movie/tmdb/603')) return send(200, {plays: fake.watched.some(body => body.movies?.length) ? [{season_num: null}] : []});
   if (request.url.startsWith('/mdblist/sync/history/show/tmdb/1399')) return send(200, {plays: [{season_num: 1, episode_num: 1}]});
   if (request.url.startsWith('/mdblist/sync/playback')) return send(200, lists.playback ?? []);
-  if (request.url.startsWith('/mdblist/') && lists.refuse) return send(503, {});
+  // (`refuse`: true, a fault on its side; a status, that answer, as 401 for a key it refuses.)
+  if (request.url.startsWith('/mdblist/') && lists.refuse) return send(lists.refuse === true ? 503 : lists.refuse, {});
   const history = /^\/mdblist\/sync\/history\/(movie|show)\/tmdb\/(\d+)/.exec(request.url);
   if (history && lists.plays[`${history[1]}/${history[2]}`]) return send(200, {type: history[1], play_count: lists.plays[`${history[1]}/${history[2]}`].length, truncated: false, plays: lists.plays[`${history[1]}/${history[2]}`]});
   if (history) return send(200, {type: history[1], play_count: 0, truncated: false, plays: []});
@@ -2369,7 +2370,12 @@ test('once a day her Trakt and MDBList are compared over two weeks, a few steps 
   lists.refuse = true; await cron(day + 2 * DAY * 1e3);
   assert.deepEqual(sql('SELECT day, json_extract(work, \'$.tries\') AS tries FROM drift'), [{day: '2026-06-03', tries: 1}]);
   assert.deepEqual(missing(lookOf()), []);
-  lists.refuse = false; await cron(day + 2 * DAY * 1e3 + 300e3); await cron(day + 2 * DAY * 1e3 + 600e3);
+  // Not answering is said as that, which goes by itself; MDBList refusing her key (401) as that, which her manager is told of (src/data.ts,
+  // MDBLIST_REFUSED, needsOf), over the older not answering (worker/api.ts, syncsOf).
+  const why = async () => [sql("SELECT why FROM drift WHERE person = 'ada'")[0].why, (await owner('GET', '/api/state')).body.hub.people.find(person => person.id === 'ada').matching?.why];
+  assert.deepEqual(await why(), Array(2).fill('MDBList isn’t taking requests from your key right now. If this lasts a day, paste a new key.'));
+  lists.refuse = 401; await cron(day + 2 * DAY * 1e3 + 300e3); assert.deepEqual(await why(), Array(2).fill('MDBList refused this key. A new key from MDBList puts it right.'));
+  lists.refuse = false; await cron(day + 2 * DAY * 1e3 + 600e3); await cron(day + 2 * DAY * 1e3 + 900e3);
   assert.equal(sql('SELECT work FROM drift')[0].work, null); assert.deepEqual(missing(lookOf()), []);
 });
 test('once a day what she watched here and her MDBList lacks is sent by itself: once, with its name kept, never what she left out, and only after she played something', async () => {

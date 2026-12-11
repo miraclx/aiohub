@@ -7,7 +7,7 @@ import {waitsOf} from './graph';
 import type {NodeId} from './graph';
 import {Activity, daysAgo, heardNow, span, weeksInBrief} from './activity';
 import {TogetherBar, TogetherCard} from './together';
-import {LEFT_SAID, MEMBER_KINDS, backSaid, hubNeedsOf, hubReached, leftOf, needsOf, readsToday, refusedOf, roughly} from './data';
+import {LEFT_SAID, MDBLIST_REFUSED, MEMBER_KINDS, backSaid, hubNeedsOf, hubReached, leftOf, needsOf, readsToday, refusedOf, roughly} from './data';
 import type {Left, Need} from './data';
 import type {Noted} from './activity';
 import {DragDropProvider} from '@dnd-kit/react';
@@ -692,7 +692,9 @@ function SyncRows({part, page, person, mine, trakt, lists}: {part: 'trakt' | 'md
     // Trakt refusing the account itself (src/data.ts, TRAKT_REFUSED): said as it is, whatever else, never as Trakt not answering.
     : refusedOf(why) ? {dot: 'off', text: why}
     : (matching.until ?? 0) > time ? held ? {dot: 'wait', text: `${changes} Going at ${clock(matching.until! * 1000)}.`, waiting: true} : {dot: 'wait', text: toldToWait(matching.until!)}
-    : why.startsWith('MDBList') ? {dot: 'off', text: `MDBList isn’t accepting ${your} key. If that lasts a day, connect MDBList again.`}
+    // MDBList refusing their key (src/data.ts, MDBLIST_REFUSED); MDBList not answering is said as it is, and goes by itself.
+    : why === MDBLIST_REFUSED ? {dot: 'off', text: `MDBList isn’t accepting ${your} key. Connect MDBList again with a new one.`}
+    : why.startsWith('MDBList') ? {dot: 'wait', text: why}
     : stuck ? {dot: 'off', text: <>Trakt hasn’t answered since {day(since)}. {mine && <button type="button" className="link small" disabled={!!catching} onClick={() => void trakt.catchUp(true)}>Try again</button>}</>}
     : why.startsWith('Trakt') || (queued && !why) ? {dot: 'wait', text: `${held ? `${changes} ` : ''}Trakt isn’t answering. We’ll try again within the hour.`, waiting: !!held}
     : why ? {dot: 'wait', text: why}
