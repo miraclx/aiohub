@@ -13,7 +13,7 @@ import {KEEP, failingOf, healthKey, healthQuery, healthsOf, nextOf} from './tier
 import type {Healths, Side} from './tiers';
 import {NOTICE, NOTICE_PAGE, callNow, cleanAddress, changed as homeChanged} from './notice';
 import {copied, forgetHub, forgetSeats, notMe, reportTracks} from './front';
-import {Said, answer as answerTogether, end as endTogether, leave as leaveTogether, leaveNow, setOpen as openTogether, shownTo, start as startTogether} from './together';
+import {Said, answer as answerTogether, end as endTogether, invitedBy, leave as leaveTogether, leaveNow, setOpen as openTogether, shownTo, start as startTogether} from './together';
 import {ACCOUNT_REFUSED, APP_REFUSED, EARLIER, LINK, NEAR as WAIT_SAID, PAUSE, answered, brief, deliver, disconnect, forgetTrakt, keepLink, links, lookup, read, stopSending, syncOn, traktPause, waitingList} from './trakt';
 import type {Link} from './trakt';
 import {checkKey, hubAccount, keyOf, mdblist, type HubKey} from './mdblist';
@@ -2170,9 +2170,12 @@ async function routed(request: Request, env: Env, url: URL, ctx?: ExecutionConte
         if (!second && method === 'POST') {const session = await startTogether(env, hubId, me, body.people); return reply({id: session.id});}
         // Their own switch, "Let people invite me to watch together" (owner 10 Dec): off until they turn it on.
         if (second === 'open' && method === 'PUT') {if (typeof body.on !== 'boolean') bad(400, 'On or off?'); await openTogether(env, hubId, me, body.on as boolean); return reply({});}
-        if (second === 'notme' && method === 'POST') {const item = String(body.item ?? ''), started = Number(body.started); if (!item || !(started > 0)) bad(400, 'Which play?'); if (!await notMe(env, hubId, me, item, started)) bad(404, 'That play wasn’t counted for you.'); return reply({});}
+        if (second === 'notme' && method === 'POST') {const item = String(body.item ?? ''), started = Number(body.started); if (!item || !(started > 0)) bad(400, 'Which play?'); if (!await notMe(env, hubId, me, item, started)) bad(404, 'That play wasn’t shared with you.'); return reply({});}
         if (second && (third === 'join' || third === 'no') && method === 'POST') {
-          const got = await answerTogether(env, hubId, me, second, third === 'join');
+          // From a notification's Join or Not now (public/sw.js), which holds no id: the invite from whoever it named, begun before it was shown.
+          if (second === 'invite' && (typeof body.from !== 'string' || !body.from || !(Number(body.before) > 0))) bad(400, 'Which invite?');
+          const id = second === 'invite' ? await invitedBy(env, hubId, me, body.from as string, Number(body.before)) : second;
+          const got = await answerTogether(env, hubId, me, id, third === 'join');
           // What it counted before they joined is theirs too, from its start (front.ts, copied), once the page has its answer.
           if (got.joined) {if (ctx) ctx.waitUntil(logged('together', copied(env, hubId, got.session, me))); else await logged('together', copied(env, hubId, got.session, me));}
           return reply({});

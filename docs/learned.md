@@ -998,7 +998,19 @@ limits, NT notifications, ST the manager's Status page, WT watching together, AU
   - Leaving and ending are told, as in the Rule above.
   - The noun is "watch session" wherever "session" alone was said to people (the gate's version and its clip, Leave and End's
     confirmations); the feature keeps its name, Watch together.
-- Code: `worker/together.ts` (setOpen, shownTo, refusedPlay, leave, leaveNow, end), `worker/front.ts` (shared, apart, copied, notMe),
+- Amended 11 Dec, by the owner (later that day): the invite answered from its notification. Where a device shows a notification's
+  buttons (Android, a computer) "Ada wants to watch together. Join?" has Join and Not now, which the site's service worker does from
+  there, as Leave: Join says "You joined Ada’s watch session", "What they play now is marked watched for you too."; Not now closes quietly;
+  failing either (signed out there, a person's page open beside the manager's, whose sign-in the worker has; the watch session over;
+  answered already), it opens their page. An iPhone shows no buttons: a tap opens the page. Each answers that invite alone, with no id
+  in the notification (the rule above): it holds the starter's name, as its line already says it, and the answer is the invite not
+  answered yet, in a watch session still running, whose starter has that name and that began before the notification was shown (a
+  minute's leeway for the device's clock, as it is shown a moment after the session begins). Names are each one's in a hub and a
+  starter runs one watch session at a time, so that is the one it asked about: never another person's invite waiting beside it, and a
+  later one of the same starter only if begun within that minute (theirs, asking the same). The device's time alone ("the latest
+  invite begun before it was shown", as Leave goes by) would not do: a phone off for a while shows several invites at once, and the
+  latest would be answered for each. Two found (never, while names are each one's) answer none, and the page opens.
+- Code: `worker/together.ts` (setOpen, shownTo, start, invitedBy, refusedPlay, leave, leaveNow, end), `worker/front.ts` (shared, apart, copied, notMe),
   `worker/api.ts` (together, sittingsOf), `worker/push.ts` (Note, act), `public/sw.js` (clicked), `src/together.tsx`,
   `src/activity.tsx` (sharedOnce, DeviceLine, WhoMenu, PeoplePick), `migrations/0089_together.sql`,
   `migrations/0090_together_open.sql`, `tests/aiom.test.mjs`, `tests/api.test.mjs`, `tests/browser.mjs`

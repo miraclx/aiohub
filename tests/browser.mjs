@@ -1675,7 +1675,7 @@ await owner.reload(); await owner.locator('.show-open').waitFor();
   await invite.getByRole('button', {name: 'Join'}).click(); const bar = guest.locator('.together-bar').filter({hasText: 'Watching with Wren'});
   await bar.waitFor(); assert.equal(await bar.getByRole('button', {name: 'Leave'}).count(), 1); await shot(guest, '17-together-bar');
   for (const tab of ['devices', 'activity', 'you']) {await guest.goto(BASE + `/#/me/${tab}`); await bar.waitFor();}
-  await card.getByText('With Wren. What plays counts for everyone in it.', {exact: true}).waitFor(); await shot(guest, '17-together-card-in');
+  await card.getByText('With Wren. What plays is marked watched for everyone in it.', {exact: true}).waitFor(); await shot(guest, '17-together-card-in');
   await card.getByRole('button', {name: 'Leave'}).click(); await toast(guest).filter({hasText: 'You left the watch session'}).waitFor();
   await card.getByRole('heading', {name: 'Watch together', exact: true}).waitFor(); assert.equal(await bar.count(), 0, 'the bar goes with it');
   // Leave on a notification of hers (public/sw.js, where the device shows its buttons; worker/together.ts, refusedPlay): the site's own
@@ -1702,6 +1702,43 @@ await owner.reload(); await owner.locator('.show-open').waitFor();
     assert.equal(await plain.locator('.together-bar').count(), 0, 'no bar after');
     await worker.evaluate(async () => {for (const one of await self.registration.getNotifications()) one.close(); await self.registration.unregister();}); await plain.close();
     sqlLocal(`UPDATE together SET ended = unixepoch(), why = 'end' WHERE id = 'tg-sw'`);
+  }
+  // Join and Not now on an invite of hers (public/sw.js, where the device shows its buttons; worker/together.ts, start and invitedBy): the
+  // service worker answers that invite with her sign-in here, by the name its line says and when it was shown, no id. Not now closes
+  // quietly; Join says so, and her page has the bar after. Shown before that watch session began, or answered already, her page opens.
+  {
+    const asked = (id, when) => sqlLocal(`INSERT INTO together (id, hub, starter, started, moved) VALUES ('${id}', '${hubId}', 'wren', ${when}, ${when}); INSERT INTO together_people (together, hub, person, invited, joined, answered) VALUES ('${id}', '${hubId}', 'wren', ${when}, ${when}, ${when}), ('${id}', '${hubId}', 'ada', ${when}, 0, 0)`);
+    const hers = id => sqlLocal(`SELECT joined > 0 AS joined, answered > 0 AS answered FROM together_people WHERE together = '${id}' AND person = 'ada'`)[0].results[0];
+    const begun = Math.floor(Date.now() / 1000); asked('tg-inv', begun);
+    const context = guest.context(), plain = await context.newPage(); plain.on('pageerror', error => errors.push(error.message)); await context.grantPermissions(['notifications'], {origin: BASE});
+    await plain.goto(BASE + '/#/me/home'); await plain.locator('.together-bar.invite').getByText('Wren wants to watch together.', {exact: true}).waitFor();
+    // (Registered afresh: the one above was let go, though the context may still list it.)
+    const fresh = context.waitForEvent('serviceworker', {timeout: 10_000}).catch(() => null);
+    await plain.evaluate(() => navigator.serviceWorker.register('/sw.js').then(() => navigator.serviceWorker.ready));
+    const worker = await fresh ?? context.serviceWorkers().findLast(one => one.url().endsWith('/sw.js'));
+    const answering = (action, when) => worker.evaluate(async ([action, when]) => {
+      for (const one of await self.registration.getNotifications()) one.close();
+      // (As the push shows it: its buttons are the worker's own, ACTS.)
+      await self.registration.showNotification('Watch together', {body: 'Wren wants to watch together. Join?', data: {open: '#/me/you', act: 'invite', who: 'Wren'}, actions: ACTS.invite.map(([action, title]) => ({action, title}))});
+      const [shown] = await self.registration.getNotifications(), buttons = shown.actions.map(one => one.title);
+      // (The page it opens, noted: the worker's own show, which brings forward whichever tab of the site there is, held aside meanwhile.)
+      const real = show; let opened = null; show = async open => {opened = open;};
+      try {await clicked(when ? {data: shown.data, timestamp: when, close: () => shown.close()} : shown, action);} finally {show = real;}
+      return {buttons, opened, after: (await self.registration.getNotifications()).map(one => [one.title, one.body])};
+    }, [action, when]);
+    assert.deepEqual(await answering('join', (begun - 120) * 1000), {buttons: ['Join', 'Not now'], opened: '#/me/you', after: []}, 'shown before it began: not answered, her page opens');
+    assert.deepEqual(hers('tg-inv'), {joined: 0, answered: 0});
+    await plain.goto(BASE + '/#/me/home'); await plain.locator('.together-bar.invite').waitFor();
+    assert.deepEqual(await answering('no', 0), {buttons: ['Join', 'Not now'], opened: null, after: []}, 'Not now: closed quietly'); assert.deepEqual(hers('tg-inv'), {joined: 0, answered: 1});
+    await plain.goto(BASE + '/#/me/you'); await plain.reload(); await plain.locator('.together-card').getByRole('heading', {name: 'Watch together', exact: true}).waitFor(); assert.equal(await plain.locator('.together-bar.invite').count(), 0, 'the invite goes');
+    assert.deepEqual(await answering('join', 0), {buttons: ['Join', 'Not now'], opened: '#/me/you', after: []}, 'answered already: her page opens'); assert.deepEqual(hers('tg-inv'), {joined: 0, answered: 1});
+    sqlLocal(`UPDATE together SET ended = unixepoch(), why = 'end' WHERE id = 'tg-inv'`); asked('tg-inv2', Math.floor(Date.now() / 1000));
+    assert.deepEqual(await answering('join', 0), {buttons: ['Join', 'Not now'], opened: null, after: [['You joined Wren’s watch session', 'What they play now is marked watched for you too.']]}); assert.deepEqual(hers('tg-inv2'), {joined: 1, answered: 1});
+    await plain.goto(BASE + '/#/me/home'); await plain.reload(); await plain.locator('.together-bar').filter({hasText: 'Watching with Wren'}).waitFor();
+    await worker.evaluate(async () => {for (const one of await self.registration.getNotifications()) one.close(); await self.registration.unregister();}); await plain.close();
+    sqlLocal(`UPDATE together SET ended = unixepoch(), why = 'end' WHERE id = 'tg-inv2'`);
+    // (Her first tab may have heard of the join meanwhile: read again, with that watch session over.)
+    await guest.goto(BASE + '/#/me/you'); await guest.reload(); await card.getByRole('heading', {name: 'Watch together', exact: true}).waitFor();
   }
   // The pick: closed, "Pick people" and Start disabled (the standard disabled look); open, a search and Wren with her initial.
   const pick = card.locator('.show-pick'), panel = guest.getByRole('dialog', {name: 'Watch with'});
