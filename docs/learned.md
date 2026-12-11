@@ -270,6 +270,22 @@ limits, NT notifications, ST the manager's Status page, WT watching together, AU
 - Code: `worker/rows.ts` (SERVED, readAge, freshOf), `worker/trakt.ts` (refused, hold)
 - Re-check: Background work's "Trakt made the hub wait" over the next days, and the `trakt 429` lines by call.
 
+### L-TR-03 A late stop is dated when Trakt takes it
+- Tags: trakt
+- Seen: a stop carries no date (Trakt's API reference: scrobble), so Trakt dates the watch when the stop reaches it: one kept
+  through hours of faults lands hours after the watch ended. One sent again soon after it got through is not counted twice (409,
+  L-MK-01). A stop that met a fault (a 5xx, or no answer) may have got through all the same; one refused with a 429 never did.
+  The cron's stop for a player gone quiet is first sent half an hour or more after it was last seen, the end it carries.
+- Evidence: Trakt's API reference (scrobble, and history read by start_at and end_at); the outbox's code.
+- Confidence: read from documentation and source; not measured on an account.
+- Led to: a finished watch (a stop at 80% or more) that waited over two minutes goes to history dated when it ended. Every refusal
+  a 429: sent so. After a fault that may have got through, their history is read first (one read, only then), from a minute
+  before it ended to now, so a stop dated when it got through is found too: a play of it there, done and nothing sent; none, sent
+  so; the read not answered, kept and tried again. Within two minutes of its end it goes again as a stop (owner, 11 Dec).
+- Code: `worker/trakt.ts` (late, landed)
+- Re-check: whether Trakt's history shows a stop as soon as it takes it. A read that missed one just taken would add a second play;
+  the read usually comes minutes after the last stop sent, but a stop the cron made may be read in the same run.
+
 ### L-MD-01 An MDBList read can come back short
 - Tags: mdblist
 - Seen: a read of someone's watched titles gave 501 of 4,679.
