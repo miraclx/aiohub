@@ -176,8 +176,13 @@ section + section { margin-top: 44px; }
 .row-art .posters span, .row-art .covers.tall span { flex: 0 0 26px; width: 26px; border-radius: 5px; box-shadow: 0 0 0 2px var(--surface); aspect-ratio: 2 / 3; }
 .row-art :is(.posters, .covers.tall) span + span { margin-left: -12px; }
 .row-art .posters span:nth-child(n+4), .row-art .covers.tall span:nth-child(n+4) { display: none; }
-.row-art .covers:not(.tall) span { flex: 0 0 52px; width: 52px; border-radius: 5px; }
-.row-art .covers:not(.tall) span:nth-child(n+2) { display: none; }
+/* A collection's wide tiles, stacked as its posters would be (home.tsx, RowArt): up to three, each a step down and right of the one before,
+   in the same box as three posters, so a row of lists and a row of titles line up. One list is a stack of one. */
+.row-art .covers:not(.tall) { display: grid; justify-content: start; align-content: center; }
+.row-art .covers:not(.tall) span { grid-area: 1 / 1; width: 40px; aspect-ratio: 16 / 9; border-radius: 4px; box-shadow: 0 0 0 2px var(--surface); }
+.row-art .covers:not(.tall) span:nth-child(2) { margin: 8px 0 0 6px; }
+.row-art .covers:not(.tall) span:nth-child(3) { margin: 16px 0 0 12px; }
+.row-art .covers:not(.tall) span:nth-child(n+4) { display: none; }
 .row-text { flex: 1; min-width: 0; }
 .row-text h3 { font-size: 15px; margin: 0; }
 .row-text p { margin: 1px 0 0; color: var(--muted); font-size: 13px; }

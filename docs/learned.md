@@ -23,7 +23,8 @@ kept privately under the same ids.
 Ids: `L-` something learned, `D-` a decision by the owner; then the area (DL downloads, RP reports, MK watched marks, TR Trakt,
 MD MDBList, AM AIOMetadata, CF hosting, CO request and database cost, PL player state, PX pictures, AC Activity, FO failover, PK picks,
 HM Home editing, RW Home rows, SH lists shared with the hub, RF the refresher, SS subtitle sources, PE people in a hub, LM content
-limits, NT notifications, ST the manager's Status page, WT watching together, AU audio) and a number. Confidence: measured
+limits, NT notifications, ST the manager's Status page, WT watching together, AU audio, UI the words on the site and in
+notifications) and a number. Confidence: measured
 (seen in logs or the database, with how many cases), read from source, told by the owner, or inferred. Times are UTC, 2026.
 
 ## Downloads and file reads
@@ -657,7 +658,7 @@ limits, NT notifications, ST the manager's Status page, WT watching together, AU
 - Reason: ntfy asked the manager to install an app and subscribe to a topic before the hub could tell them anything, and a member had
   no way to be told at all. Every browser can show a site's own notifications (on an iPhone or iPad, the site added to the Home Screen
   and opened from there), with nothing else to install or run.
-- Rule: every manager notification (It acted, It needs you, and each new line under Needs a look) goes to each device the manager
+- Rule: every manager notification (Switched Servers, Needs a Look, and each new line under Needs a look) goes to each device the manager
   turned notifications on at, and to the ntfy (or Discord, Slack, any) address too if one is set, renamed on the card as where they
   "also" go. The site makes its own key pair on first need and keeps the private half sealed in the vault, so a copy of the site needs
   no setting. A device is kept per site sign-in, its push address sealed (a capability), and only a push service browsers use (Google's,
@@ -684,7 +685,8 @@ limits, NT notifications, ST the manager's Status page, WT watching together, AU
   80%, "You’ve used 80% of today’s limit.", the share used, rounded down; owner, 9 Dec: the words carry the number); reached it ("You’ve reached today’s limit. Plays start again in about
   6 hours.": a length of time, rounded to the hour, "in under an hour" below one, never a clock time, as the hub cannot be sure of the
   device's time zone; limits start again at 00:00 UTC); Trakt needs them to sign in again (opens their Accounts); an app of theirs stopped
-  reporting plays ("Strand stopped reporting plays. Check it’s up to date."). The last two are their own Needs a look lines, read in
+  reporting plays ("Looks like you’re watching on Strand, but it isn’t sending your progress. Check it’s up to date.", its switch "An
+  app isn’t sending your progress": D-UI-1). The last two are their own Needs a look lines, read in
   the same look as the manager's (no reads more). Each kind at most once a day for each person; the two limits once a UTC day; the other
   two once while they stay. Never while they are paused or after they left. Not to be added: anything about being paused by the manager
   (pausing stays neutral), about being brought back after leaving, or about what is out or new to watch (tracker apps do that).
@@ -1309,6 +1311,17 @@ limits, NT notifications, ST the manager's Status page, WT watching together, AU
   back). Nothing on a Home that follows. The hub's own Home has its "Back to the starting Home" there too.
 - Code: `src/data.ts` (differences, addFrom), `src/home.tsx` (Ghost, RowCard), `src/pages.tsx`
 
+### D-HM-2 A row's picture is what it holds in the apps
+- Decided: 11 Dec, by the owner, from a single shared list on a Home's arranging page drawn with the list's wide picture.
+- Rule: one rule for every row the site draws: its picture shows what the row contains in the apps, stacked the same way. A row of
+  titles (any one catalog; a single list added as a row of its own, shared or one's own, among them) shows its titles' posters. A
+  collection (My lists, Lists I liked, Shared by a name, a row of folders) shows its tiles as the apps show them, stacked as posters
+  are: up to three, overlapping, one tile a stack of one (styles.css, .row-art). A shared list as a row on the hub's or a group's Home,
+  whose own setups never hold one, has its posters asked of the setup of someone who follows that Home under its content limit, one who
+  shares no list first (worker/native.ts, previews); nothing says whose.
+- Code: `src/home.tsx` (RowArt, listsOf), `src/styles.css`, `worker/native.ts` (previews), `tests/aiom.test.mjs`, `tests/browser.mjs`
+- Home: [features.md](features.md), Home editing.
+
 ## Home rows and shared lists
 
 ### D-RW-1 Up Next is offered only where the app's own Next Up can't cover it
@@ -1462,7 +1475,7 @@ limits, NT notifications, ST the manager's Status page, WT watching together, AU
   never the manager. Each call of theirs Trakt answers so is noted by person (rows_cache `trakt-refused`, the status and when), and
   told while one came in the last day. The hub's look at their account answered so is also kept as their sync's reason, so their page
   says it (TRAKT_REFUSED; 426, VIP only, the same, told to nobody). Trakt refusing the hub's own app (403, its keys: the same for every
-  call, not one account) is the manager's: the hub's own line under Needs a look, told as It needs you ("Trakt is refusing the hub’s
+  call, not one account) is the manager's: the hub's own line under Needs a look, told as Needs a Look ("Trakt is refusing the hub’s
   Trakt app. Check its keys on trakt.tv."), once every call has been refused for half an hour, the last within the hour; a good answer
   from Trakt ends it. Not a 403 made in front of Trakt that says so (cf-mitigated). Background work says what waits for Trakt,
   once, on its Trakt group's line: "3 changes waiting for Trakt. They go by themselves." ("3 changes go to Trakt by themselves then."
@@ -1474,12 +1487,55 @@ limits, NT notifications, ST the manager's Status page, WT watching together, AU
   hub's own Trakt app or key (whoever runs the site), or Trakt's edge turning an address away; never one person. 420: the person (fewer
   items, or Trakt VIP). 423: the person, through Trakt's support. 426: the person (Trakt VIP), or the hub, if it calls something only
   VIP accounts may. 429 and 5xx: nobody; they go by themselves.
-- Not changed, for the owner: "Bringing in their history has stopped for now. It tries again by itself." (after a day, whatever the
-  cause, Trakt not answering included) and "Their history from before their setup was made again hasn’t reached it yet. The hub keeps
-  trying by itself." both say they put themselves right. A call Trakt refuses with 403, 420, 423 or 426 counts as taken and leaves the
+- Amended 11 Dec, by the owner: someone's history copy stopped for a day (whatever the cause, Trakt not answering included) and their
+  history not yet back in their apps after their setup was made again both put themselves right, so they left Needs a look and its
+  notification (before, "Bringing in their history has stopped for now. ..." and "Their history from before their setup was made again
+  hasn’t reached it yet. ..."). Background work says each, by name, on its Trakt and MDBList group, as it says Trakt not answering:
+  "Copying Ada’s watch history has stopped for now. It tries again by itself." and "Some of Ada’s history isn’t back in their apps yet.
+  It keeps trying by itself." (src/data.ts, backgroundNotes). Their own page says the second as "Some of your history isn’t back in your
+  apps yet. It keeps trying by itself."
+- Amended 11 Dec, by the owner: someone's apps that keep failing to sign in are the manager's to look at. Each time the hub's sign-in
+  for them is refused by their server, or its brake holds it (worker/front.ts, mint), it is noted by hub and person (rows_cache
+  `signin-failing`: the first failure since the last good sign-in, and the latest; a write at most every five minutes from each running
+  copy); a good sign-in lets it go. It is a line, and told, once failures span half an hour with none good since, the latest within a
+  day (SIGNIN_FOR, SIGNIN_LAST): "Their apps can’t sign in. Check their account on the streaming server." A single failure, or one brake
+  hit, is not. The app itself is told "Couldn’t sign in just now. Try again in a few minutes." (it was "The server behind this hub did
+  not accept the sign-in"). A sign-in to a setup kept ready on another listed server is neither noted nor lets it go.
+- A call Trakt refuses with 403, 420, 423 or 426 counts as taken and leaves the
   outbox (worker/trakt.ts, taken), so it is dropped; each is now logged ("trakt refused", the method, the path with no ids, the status)
   to see how often, before anything is changed.
 - Confidence: Trakt's statuses read from its API documentation, none yet seen in prod's logs; MDBList's as worker/mdblist.ts, checkKey,
   reads them.
-- Code: `src/data.ts` (needsOf, hubNeedsOf, TRAKT_REFUSED, MDBLIST_REFUSED, actsOn, MEMBER_KINDS), `worker/sync.ts` (match), `worker/trakt.ts` (heard, APP_REFUSED, ACCOUNT_REFUSED, attempt, REFUSING), `worker/members.ts`, `worker/needs.ts`, `tests/api.test.mjs`, `worker/carry.ts` (mdblistFailed), `worker/mdblist.ts`, `worker/drift.ts`, `worker/api.ts` (syncsOf), `src/pages.tsx` (Background, Trakt), `tests/aiom.test.mjs`, `tests/browser.mjs`
+- Code: `src/data.ts` (needsOf, hubNeedsOf, backgroundNotes, SIGNIN_SAID, TRAKT_REFUSED, MDBLIST_REFUSED, actsOn, MEMBER_KINDS), `worker/front.ts` (mint, signInFailed), `worker/sync.ts` (match), `worker/trakt.ts` (heard, APP_REFUSED, ACCOUNT_REFUSED, attempt, REFUSING), `worker/members.ts`, `worker/needs.ts`, `tests/api.test.mjs`, `worker/carry.ts` (mdblistFailed), `worker/mdblist.ts`, `worker/drift.ts`, `worker/api.ts` (syncsOf), `src/pages.tsx` (Background, Trakt), `tests/aiom.test.mjs`, `tests/browser.mjs`
 - Home: [features.md](features.md), For the manager (Needs a look, Background work).
+
+## Words on the site
+
+### D-UI-1 The house words: plain, and one word for one thing
+- Decided: 11 Dec, by the owner (a sweep of the words the hub's own build had let into what people read).
+- Reason: words that made sense inside the hub ("played here", "picked rows", "reporting plays", "next in line", "passes its check",
+  "count again", "interest", "the hub's budget", "the streaming server") reached people who never see the inside. A member read "here" as
+  this website, not their apps; "It acted" said nothing of what happened.
+- Rule: user-facing words (the site, the apps' messages, notifications) use these, everywhere, in the same change that adds a line:
+  - "here", meaning where someone watches: **your apps** ("Watched in your apps", "Trakt and your apps"). "Here" stays for this site.
+  - picked rows, For you places: **daily rows** ("A daily row", "Your daily rows also learn from what you watch on Trakt").
+  - counted, counts for, count again: **marked watched** (history), **allow** / **Allow again** (what someone left out of their daily
+    rows), **ranks higher** / **wins more often** (the order of kinds).
+  - reporting plays: **sending your progress** ("Looks like you’re watching on Strand, but it isn’t sending your progress.").
+  - interest (a download): **shapes suggestions** ("Downloads shape your daily rows, but are never marked watched ...").
+  - live, next in line, kept ready, passes its check: **in use**, **backup**, **ready**, **working** ("Backup · Ready", "Yeb is now in
+    use for Home: Midnight stopped answering.", "Yeb isn’t working: Home has one backup fewer.").
+  - the manager's notification titles: **Switched Servers** (it acted by itself) and **Needs a Look** (it needs them).
+  - Notification titles are in title case (Apple's Human Interface Guidelines; owner, 11 Dec): principal words capitalized; a, an,
+    the, and, but, or, for, nor, to, of, in, on, at, by and with lowercase unless first or last; no ending punctuation ("Daily Limit",
+    "Your Apps", "Notifications Are On", "A Test", "AIOHub: Needs a Look"). Their bodies stay sentence case, and so do the site's
+    headings and buttons. (Watch-session titles are D-WT-1's.)
+  - Bringing in history: **Copying watch history**.
+  - The database's reads: "AIOHub has used 72% of today’s database allowance."
+  - Never in a member's words: servers, the streaming server, debrid, the hub's daily budget (a member sees their own daily limit as
+    hours of watching a day), a setup made again. These stay in the manager's words where they are the manager's to act on.
+  - Kept, by the owner: "the hub" where people use it ("Shared with the hub", "Couldn’t reach the hub", "whoever runs the hub", Hub
+    code).
+- Style: plain, short, they/them for a person, never an em dash, never the hosting company's name, never "Smart".
+- Code: `src/data.ts` (PLACE_SHOWN, MEMBER_KINDS, needsOf, feedOf, aboutRow, pillOf), `src/home.tsx`, `src/settings.tsx`, `src/pages.tsx`, `src/push.tsx`, `src/graph.ts`, `worker/members.ts`, `worker/failover.ts`, `worker/front.ts`, `worker/push.ts`, `tests/browser.mjs`
+- Home: [features.md](features.md).

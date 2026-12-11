@@ -180,15 +180,30 @@ async function mint(env: Env, hub: string, person: string, jf: string, upstream:
   // A brake: AIOStreams allows only a few sign-ins per address, so one person gets at most two there in ten minutes, however often
   // it says no. Their own AIOMetadata setup has no such limit, so a few more are allowed (each device may need one after a change).
   // (A sign-in to a setup kept ready on another listed server, READY_SIGNIN, counts with theirs: the same six.)
-  const brake: [string, number][] = [[`mint:${hub}:${person}`, kind.startsWith(VIA) ? 6 : 2]];
-  if (await blocked(env, brake)) return null;
+  const brake: [string, number][] = [[`mint:${hub}:${person}`, kind.startsWith(VIA) ? 6 : 2]], own = !kind.startsWith(READY_SIGNIN);
+  if (await blocked(env, brake)) {if (own) await signInFailed(env, hub, person); return null;}
   await failed(env, brake);
   const answer = await fetch(`${upstream.base ?? env.UP_ORIGIN + MOUNT}/Users/AuthenticateByName`, {method: 'POST', headers: {'content-type': 'application/json', authorization: `MediaBrowser Client="AIOHub", Device="AIOHub", DeviceId="hub-${jf}", Version="1"`}, body: JSON.stringify({Username: upstream.user, Pw: upstream.pass})});
-  if (answer.status !== 200) return null;
+  if (answer.status !== 200) {if (own) await signInFailed(env, hub, person); return null;}
   const auth = await answer.text();
-  await (await putSecret(env, hub, person, kind, {...upstream, auth})).run();
+  await env.DB.batch([await putSecret(env, hub, person, kind, {...upstream, auth}), ...(own ? [signedIn(env, hub, person)] : [])]);
   return JSON.parse(auth) as Answer;
 }
+/* Their apps failing to sign in (mint, above: the server refused this person's sign-in, or the brake held it), kept by hub and person
+   (rows_cache SIGNIN_FAILING: `at` the latest failure, `since` the first since the last good sign-in), for the manager's Needs a look
+   (src/data.ts, needsOf: only once it keeps failing). Written at most once in SIGNIN_NOTE by each running copy, so an app asking again
+   and again costs a write now and then; a good sign-in (their own setup's, not one kept ready on another server) lets it go. Never
+   what the server said. */
+export const SIGNIN_FAILING = 'signin-failing';
+const SIGNIN_NOTE = 300_000, signInNoted = new Map<string, number>();
+async function signInFailed(env: Env, hub: string, person: string) {
+  const key = `${hub}/${person}`, at = Date.now();
+  if (at - (signInNoted.get(key) ?? 0) < SIGNIN_NOTE) return;
+  if (signInNoted.size > 2000) signInNoted.clear(); signInNoted.set(key, at);
+  await env.DB.prepare("INSERT INTO rows_cache (hub, person, kind, at, items) VALUES (?1, ?2, ?3, ?4, json_object('since', ?4)) ON CONFLICT (hub, person, kind) DO UPDATE SET at = excluded.at")
+    .bind(hub, person, SIGNIN_FAILING, Math.floor(at / 1000)).run().catch(() => null);
+}
+const signedIn = (env: Env, hub: string, person: string) => {signInNoted.delete(`${hub}/${person}`); return env.DB.prepare('DELETE FROM rows_cache WHERE hub = ? AND person = ? AND kind = ?').bind(hub, person, SIGNIN_FAILING);};
 /* An app's seat: who it is, and what holds for them now. `paused`: Pause playing, theirs or their group's, or they left the hub (api.ts,
    leave; their apps are signed out then, so this holds only for a seat a running copy still remembers): the gate alone (gateFor). */
 async function seatOf(env: Env, hub: string, id: string): Promise<Seat | null> {
@@ -1840,7 +1855,7 @@ async function letIn(env: Env, hub: string, person: {id: string; jf: string; nam
   const via = await getSecret<Upstream>(env, hub, person.id, VIA), kind = via ? VIA : 'upstream', upstream = via ?? await getSecret<Upstream>(env, hub, person.id, 'upstream');
   if (!upstream) return json(401, {Message: 'This profile is not ready to play yet'});
   const answer = upstream.auth ? JSON.parse(upstream.auth) as Answer : await mint(env, hub, person.id, person.jf, upstream, kind);
-  if (!answer) return json(502, {Message: 'The server behind this hub did not accept the sign-in'});
+  if (!answer) return json(502, {Message: 'Couldn’t sign in just now. Try again in a few minutes.'});
   const token = newToken('hub'), at = now();
   await env.DB.batch([
     ...(client.device ? [env.DB.prepare('DELETE FROM devices WHERE hub = ? AND person = ? AND device = ?').bind(hub, person.id, client.device)] : []),
