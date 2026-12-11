@@ -250,7 +250,11 @@ score  := K + A + T + Q + F, 100 at most; every pick keeps its parts and why (th
                     the hub counts it as seen)
           remember  30 - 4 a day since the death            talked  20 - a day since first in the news
           seasonal  28 in its heart (Christmas 1 to 25 Dec, Halloween 15 to 31 Oct), 14 in the rest of its window
-          top10, new  15            the kinds from what they watch  0 (their freshness is in A)
+          top10, new  15
+          because, series, crew, actor  from a title they finished (watched; not one downloaded, saved or watched part of), h hours
+                    ago: 15 (1 + cos(pi h / 24)), 0 from h 24: 30 right after, 29.5 at 2 h, 25.6 at 6, 15 at 12, 4.4 at 18
+                    (learned:D-PK-7). Worked out each time the day is laid out, never kept: A is how much it is about them and
+                    fades over a month (r), T is whether now is its moment and is gone in a day
   Q       3 x (how full: titles / 20, 1 at most, + mean vote / 10), 6 at most: a tiebreaker within a kind
   F       5 less for each of the last 3 days it was placed, for every pick (the day's log, pick_days): it only orders, the bar is
           before it, so a row shown three days running goes lower, never off Home
@@ -264,7 +268,12 @@ places := kept picks stay where they are, and count
           a place left over holds nothing: no catalog is sent for it, so no app lists it; the site says "Nothing good enough today"
           nothing over the bar at all (and nothing kept): the best Top 10 or New to stream takes the first place, one row on a quiet day
           a finished watch fills the places not kept again by this same rule (3 a day at most), over the day's pool (its picks, then
-             its options) and the finish's own candidates (Because you watched, a series, a director, an actor, as of the day's pick)
+             its options) and the finish's own candidates (Because you watched, a series, a director, an actor, as of the day's pick,
+             T as of the finish): at once, in the background of the report that said so, and its setups saved there too; what that
+             cannot do (the whole pool to work out, a finish before the pick hour, a request cut off) the next run does
+          while a row on their Home is still timely from a finish, the day is laid out again from the day's pool at most once an
+             hour (nothing asked of anyone), so it moves down as T falls; written each time, the setups saved only when the
+             places changed
 options := everything not placed, best first, 3 of a kind at most, kept for the Edit sheet (Use this instead, good enough or not)
 log     := each day's placed picks and every candidate with its parts and why, by hub, person and day, kept 60 days (forget.ts);
            a pick again the same day writes over the day
