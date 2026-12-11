@@ -826,6 +826,12 @@ limits, NT notifications, ST the manager's Status page, WT watching together, AU
   named as one with no language: "English", "Italian · Forced" (DisplayTitle, and Title where it had none); a label that says more (a
   release's) stays. So the tracks in the screenshot were most likely the file's own, not OpenSubtitles'. Confidence: inferred (the
   label matched, the app's text read); not yet seen in Strand after the change.
+- Amended 11 Dec (owner): a track from OpenSubtitles with no release's name came as AIOMetadata gives it, Title its language ("English",
+  "English 2" for a repeat) and label "English (external)", so by Strand's rule ("<language> - <Title> (<format>)", the language taken
+  off the Title's front, above) it showed without its source. It is now titled "OpenSubtitles" ("OpenSubtitles 2"), as SubSource's
+  are, so Strand should show "English - OpenSubtitles (srt)", and labelled "English · OpenSubtitles" with AIOMetadata's flags ("English
+  · OpenSubtitles 2 · Forced · SDH") for the apps that read the label. One with a release's name, and a file's own, stay as above.
+  Confidence: the rule from the 8 Dec sighting; not yet seen in Strand.
 - Code: `worker/front.ts` (trackNamed, trackSource, subsourceNamed, namedTracks)
 - Re-check: in Strand on a title with such a track (Cyberpunk's "English subrip" now "English"); and on the first play with a SubSource
   key, that its tracks read so.

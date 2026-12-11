@@ -1399,19 +1399,24 @@ test('SubSource’s subtitles come after everyone else’s, two of a language at
     assert.deepEqual(await ask(), {status: 200, text: plain});
   } finally {fake.streamAnswer = undefined;}
 });
-test('a subtitle track from SubSource is named so in the apps, as AIOMetadata names an external one: “English (SubSource)”, its Title “SubSource” (Strand shows “English - <Title>” and sorts by it), a repeat numbered “SubSource 2”, a release and its flags kept; OpenSubtitles’ stay as they were', async () => {
+test('a subtitle track from SubSource is named so in the apps, as AIOMetadata names an external one: “English (SubSource)”, its Title “SubSource” (Strand shows “English - <Title>” and sorts by it), a repeat numbered “SubSource 2”, a release and its flags kept; OpenSubtitles’ with no release titled “OpenSubtitles” the same way, one with a release as it was', async () => {
   const sub = (fields) => ({Type: 'Subtitle', Codec: 'subrip', IsTextSubtitleStream: true, IsExternal: true, ...fields});
   const id = packedId(1, 990311);
   // As AIOMetadata 4.2.3 names what the hub's address gave it (subtitles.ts, subtitleTitles): the language, the label, the flags.
   VERSIONS.set(id, {item: {id, name: 'Subtitled', year: 2026, runtime: 100}, sources: [{Id: id, Name: 'Version 1', Path: 'https://files.example/ss-1.mkv', Protocol: 'Http', IsRemote: true, Container: 'mkv', MediaStreams: [
     sub({Index: 2, Language: 'eng', Title: 'Film.2026.en', DisplayTitle: 'English - Film.2026.en'}), sub({Index: 3, Language: 'eng', Title: 'English', DisplayTitle: 'English (external)'}),
     sub({Index: 4, Language: 'eng', Title: 'SubSource', DisplayTitle: 'English - SubSource'}), sub({Index: 5, Language: 'eng', Title: 'SubSource (2)', DisplayTitle: 'English - SubSource (2) - SDH', IsHearingImpaired: true}),
-    sub({Index: 6, Language: 'eng', Title: 'SubSource · Film.2026.ENG', DisplayTitle: 'English - SubSource · Film.2026.ENG - Forced', IsForced: true})]}]});
+    sub({Index: 6, Language: 'eng', Title: 'SubSource · Film.2026.ENG', DisplayTitle: 'English - SubSource · Film.2026.ENG - Forced', IsForced: true}),
+    // OpenSubtitles' with no release (only her languages reach the app): repeats, flags, and one with no label at all.
+    sub({Index: 7, Language: 'eng', Title: 'English 2', DisplayTitle: 'English 2 - Forced - SDH (external)', IsForced: true, IsHearingImpaired: true}),
+    sub({Index: 8, Language: 'eng', Title: 'English 3', DisplayTitle: 'English 3 - AI translated (external)'}), sub({Index: 9, Language: 'eng', IsForced: true})]}]});
   try {
     const got = await raw(`/Items/${id}/PlaybackInfo?UserId=${jf}`, token, {method: 'POST', body: JSON.stringify({UserId: jf})}); assert.equal(got.status, 200);
     assert.deepEqual(JSON.parse(got.text).MediaSources[0].MediaStreams.map(stream => [stream.Index, stream.DisplayTitle, stream.Title]), [
-      [2, 'English - Film.2026.en', 'Film.2026.en'], [3, 'English (external)', 'English'], [4, 'English (SubSource)', 'SubSource'], [5, 'English - SDH (SubSource 2)', 'SubSource 2'],
-      [6, 'English - Film.2026.ENG - Forced (SubSource)', 'SubSource · Film.2026.ENG']]);
+      [2, 'English - Film.2026.en', 'Film.2026.en'], [3, 'English · OpenSubtitles', 'OpenSubtitles'], [4, 'English (SubSource)', 'SubSource'], [5, 'English - SDH (SubSource 2)', 'SubSource 2'],
+      [6, 'English - Film.2026.ENG - Forced (SubSource)', 'SubSource · Film.2026.ENG'],
+      // (Strand names a track "<language> - <Title> (<format>)": "English - OpenSubtitles (srt)".)
+      [7, 'English · OpenSubtitles 2 · Forced · SDH', 'OpenSubtitles 2'], [8, 'English · OpenSubtitles 3 · AI translated', 'OpenSubtitles 3'], [9, 'English · OpenSubtitles · Forced', 'OpenSubtitles']]);
   } finally {VERSIONS.delete(id);}
 });
 /* SubSource's add-on's own cue (worker/cue.ts; learned:D-SS-1): its name and version and a supporter's note at the start of each of its
