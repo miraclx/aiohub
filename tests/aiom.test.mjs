@@ -5247,7 +5247,7 @@ test('a finished watch works her daily rows out again within minutes by the dail
    TIMELY.finished): the report's clock is the test's (x-test-ago, ahead of the wall clock when negative), so the pick sees the day the
    cron runs below see. */
 test('a finished watch is picked for at once, beside its report: its row takes the first place and her setup is saved with no run of the cron; it moves down by the hour as it stops being fresh and a day on sits where it would anyway; 3 a day; what the report cannot do, the cron does', async () => {
-  const day = DEC + 18 * 86400e3, at = day + 10 * MIN, hubId = sql('SELECT id FROM hubs')[0].id, SEEDED = ['because', 'series', 'crew', 'actor'];
+  const day = DEC + 18 * 86400e3, at = day + 2 * MIN, end = day + 86400e3 - 25 * MIN, hubId = sql('SELECT id FROM hubs')[0].id, SEEDED = ['because', 'series', 'crew', 'actor'];
   const fresh = () => JSON.parse(sql("SELECT fresh FROM foryou WHERE person = 'ada'")[0].fresh), poolNow = () => JSON.parse(sql("SELECT pool FROM foryou WHERE person = 'ada'")[0].pool);
   const ago = time => Math.round((Date.now() - time) / 1000), keyOf = tmdb => `because:m${tmdb}`, catalog = tmdb => `custom.aiohub_rows.movie.foryou_because_m${tmdb}`;
   // Four films she has not finished here before, each with something to suggest.
@@ -5287,33 +5287,33 @@ test('a finished watch is picked for at once, beside its report: its row takes t
     const half = picksOf('ada'), heat = Object.values(half).find(pick => pick.key === keyOf(949));
     assert.equal(half[places[0]].key, lead.key, JSON.stringify(half)); assert.ok(heat && heat.parts.T > 14 && heat.parts.T < 16, JSON.stringify(heat)); assert.ok(bestFirst(half));
     await settle(at + 12 * 3600e3 + 10 * MIN);
-    // A day on (before the next day's pick): T gone, where its other parts put it; and no more looks after that.
-    const again = atOf(); for (let n = 0; n < 6 && atOf() === again; n++) await cron(day + 86400e3 - 7 * MIN + n * 10e3);
+    // A day on (`end`: 04:40 the next day, before that day's pick at five): T gone, where its other parts put it; and no more looks after that.
+    const again = atOf(); for (let n = 0; n < 6 && atOf() === again; n++) await cron(end + n * 10e3);
     const later = picksOf('ada'), settled = Object.values(later).find(pick => pick.key === keyOf(949));
-    assert.ok(settled && !settled.parts.T, JSON.stringify(settled)); assert.ok(bestFirst(later), JSON.stringify(later));
-    const still = atOf(); await cron(day + 86400e3 - 6 * MIN); assert.equal(atOf(), still, 'nothing fresh on her Home: not laid out again');
+    assert.ok(settled && !settled.parts.T, JSON.stringify(settled)); assert.ok(bestFirst(later), JSON.stringify(later)); assert.equal(sql("SELECT day FROM foryou WHERE person = 'ada'")[0].day, '2026-12-19', 'laid out again, not the next day’s pick');
+    const still = atOf(); await cron(end + 2 * MIN); assert.equal(atOf(), still, 'nothing fresh on her Home: not laid out again');
     // What a report cannot do here is the cron's, as before: with no day's pool kept, the whole pool is to be worked out, so the
     // finish waits for the next run.
     sql("UPDATE foryou SET pool = '{}' WHERE person = 'ada'"); const before = picksOf('ada');
     await finish(680, at + 13 * 3600e3); for (let n = 0; n < 40 && !fresh().due; n++) await pause(50); await pause(800);
     assert.ok(fresh().due > 0 && fresh().held === undefined, JSON.stringify(fresh())); assert.deepEqual(picksOf('ada'), before);
-    for (let n = 0; n < 6 && fresh().due; n++) await cron(day + 86400e3 - 5 * MIN + n * 10e3);
+    for (let n = 0; n < 6 && fresh().due; n++) await cron(end + 4 * MIN + n * 10e3);
     assert.equal(fresh().due, 0); assert.equal(fresh().at.length, 2); assert.ok(Object.values(picksOf('ada')).some(pick => pick.key === keyOf(680)), JSON.stringify(picksOf('ada')));
-    await settle(day + 86400e3 - 4 * MIN);
+    await settle(end + 6 * MIN);
     // With her hub's setups resting after a save that failed, the pick is still made at once; the save waits for the cron.
     sql(`INSERT INTO rows_cache (hub, person, kind, at, items) VALUES ('${hubId}', '#sync', 'resend_rest', unixepoch() + 600, '{"n":1}')`);
     await finish(13, at + 13.5 * 3600e3);
     for (let n = 0; n < 100 && !Object.values(picksOf('ada')).some(pick => pick.key === keyOf(13)); n++) await pause(50);
     assert.ok(Object.values(picksOf('ada')).some(pick => pick.key === keyOf(13)), JSON.stringify(picksOf('ada'))); assert.equal(fresh().at.length, 3);
     await pause(500); assert.equal(sql('SELECT hub FROM foryou_sync').length, 1, 'left for the cron'); assert.ok(!fyOf('Ada').some(item => item.id === catalog(13)));
-    sql("DELETE FROM rows_cache WHERE kind = 'resend_rest'"); await settle(day + 86400e3 - 3 * MIN); assert.ok(fyOf('Ada').some(item => item.id === catalog(13)));
+    sql("DELETE FROM rows_cache WHERE kind = 'resend_rest'"); await settle(end + 12 * MIN); assert.ok(fyOf('Ada').some(item => item.id === catalog(13)));
     // Three a day: a fourth finish is let go, at once too, and nothing changes or is sent.
     const capped = picksOf('ada'); await finish(155, at + 14 * 3600e3); for (let n = 0; n < 40 && fresh().due !== 0; n++) await pause(50); await pause(500);
     assert.deepEqual(picksOf('ada'), capped); assert.equal(fresh().due, 0); assert.equal(fresh().at.length, 3); assert.deepEqual(sql('SELECT hub FROM foryou_sync'), []);
   } finally {
     sql(`DELETE FROM rows_cache WHERE kind = 'resend_rest'; DELETE FROM plays WHERE item IN (${Object.values(ids).map(id => `'${id}'`).join(', ')}); DELETE FROM sittings WHERE item IN (${Object.values(ids).map(id => `'${id}'`).join(', ')}); UPDATE foryou SET fresh = '${keptFresh.replaceAll("'", "''")}' WHERE person = 'ada'`);
     for (const id of Object.values(ids)) delete HELD[id];
-    await setPerson('ada', me => {const {forYouOff: _, forYouOrder: _o, ...settings} = me.settings; return {settings};}); await settle(day + 86400e3 - 2 * MIN);
+    await setPerson('ada', me => {const {forYouOff: _, forYouOrder: _o, ...settings} = me.settings; return {settings};}); await settle(day + 86400e3 + 5 * MIN);
   }
 });
 /* A change reaches only what the source graph declares (src/graph.ts; worker/graph.ts, spread): the edges into a person's picks. */
