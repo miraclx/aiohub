@@ -129,7 +129,7 @@ By hub: its server id, and the last public answer, until the hub goes.
 1. **Versions.** The app's question goes to the server. Beside it the hub looks up length, years and episode
    names. Versions that look like another title go below the rest; none is removed. Two version ids may be exchanged so apps
    play the new first one. **The gate:** paused, past the day's limit (section 11), or in a watch session whose play holds it
-   (paused too; until two minutes after it stopped, or 15 minutes unheard) and asking for another title (learned:D-WT-1), the person is
+   (paused too; until a minute after it stopped, or 5 minutes unheard) and asking for another title (learned:D-WT-1), the person is
    offered one version, saying why. Once it is free, the first play asked for by anyone in the watch session (the versions or the file)
    takes it at that ask, and the rest are held from then; the gate and that claim decide by the same rule. The hub answers
    the versions and the file itself; a title's details (also when opened by its id, as Odin and the web app do) still come from the

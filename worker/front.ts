@@ -287,7 +287,8 @@ async function note(env: Env, hub: string, seat: Seat, kind: 'start' | 'progress
   const tally = `${key}/${seat.on}`;
   if (kind !== 'progress' || !paused) resting.delete(tally);
   else {if (resting.size > 5000) resting.clear(); const held = resting.get(tally); resting.set(tally, {n: (held?.n ?? 0) + 1, at: held?.at ?? when});}
-  if (!item || (kind === 'progress' && !turned && !jumped && !flipped && when - last < (paused ? PAUSED_EVERY : EVERY))) return;
+  if (!item) return;
+  if (kind === 'progress' && !turned && !jumped && !flipped && when - last < (paused ? PAUSED_EVERY : EVERY)) {if (paused && !counted) await stillThere(env, hub, seat, item, when); return;}
   if (noted.size > 5000) noted.clear(); noted.set(key, when);
   const stamp = Math.floor(when / 1000);
   let firstHere = false, started = kind === 'mark';
@@ -640,6 +641,17 @@ async function onTheirServer(seat: Seat, kind: 'start' | 'progress' | 'stop' | '
   if (kind !== 'mark' && (!finished || finishedOn.has(once))) return;
   if (finishedOn.size > 5000) finishedOn.clear(); finishedOn.add(once);
   await fetch(`${seat.base}/Users/${seat.upId}/PlayedItems/${encodeURIComponent(item)}?DatePlayed=${encodeURIComponent(new Date(at * 1000).toISOString())}`, {method: 'POST', headers: head}).then(done, () => null);
+}
+/* A paused play that counts for a watch session keeps it (together.ts, free: LEAD_QUIET is shorter than PAUSED_EVERY): a paused report
+   not noted says it is still there, once a minute at most per screen (per running copy), when this screen has it, for this title. */
+const alive = new Map<string, number>();
+async function stillThere(env: Env, hub: string, seat: Seat, item: string, when: number) {
+  const key = `${hub}/${seat.person}/${seat.on}`;
+  if (when - (alive.get(key) ?? 0) < EVERY) return;
+  if (alive.size > 5000) alive.clear(); alive.set(key, when);
+  const session = await sessionOf(env, hub, seat.person, now(), true);
+  if (!session || !leads(session, seat.person, seat.on) || !sameId(item, session.lead_item)) return;
+  await claim(env, session, inIt(await membersOf(env, session.id)), seat.person, item, seat.on, Math.floor(when / 1000), false, false);
 }
 async function shared(env: Env, hub: string, seat: Seat, kind: 'start' | 'progress' | 'stop' | 'mark', item: string, text: string, where: {place: string; net: string}, origin: string, when: number, paused: boolean, own: Outcome) {
   const session = await sessionOf(env, hub, seat.person, now(), true), at = Math.floor(when / 1000);
@@ -1291,8 +1303,8 @@ const gateSource = (origin: string, says: Says) => ({Protocol: 'Http', Id: GATE_
   Formats: [], RequiredHttpHeaders: {}, MediaStreams: gateStreams(says), DefaultAudioStreamIndex: 1});
 const GATE_PLAYS = new Set(['Movie', 'Episode', 'Video', 'MusicVideo']);
 /* Watching together is exclusive (owner, 9 Dec; learned:D-WT-1): while the session's play holds it (together.ts, free: until its screen
-   said it stopped two minutes ago, HANDOFF, or went 15 minutes unheard, LEAD_QUIET; paused, however long, it still holds, as a paused
-   app keeps reporting), someone in it, the starter included, who asks to play a different title, on any device, gets the gate's version
+   said it stopped a minute ago, HANDOFF, or went 5 minutes unheard, LEAD_QUIET; paused, however long, it still holds, as a paused
+   app keeps reporting: stillThere), someone in it, the starter included, who asks to play a different title, on any device, gets the gate's version
    alone, saying another screen is playing for their watch session and that leaving it lets them play something else (GATE_LINES). The
    same title (a show's other episodes too) goes on as usual, counted once (shared); so does anything from the screen playing it (a seek
    far, which Strand sends as a stop and a start again, the next episode, a title it moves on to). Once it is free, nothing is held,

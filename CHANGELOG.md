@@ -7,8 +7,8 @@ Newest first. Dates are the commit dates on `main`.
 - Watch together, one moment for the hand-over (11 Dec): when the playing screen stopped, another member's other title was let
   through at once, but the hub kept the old screen as the one that counts for five more minutes. A seek far (sent as a stop and a new
   start) or the next episode then made two titles play in one watch session, the second marked watched for nobody. Now the screen
-  that stopped keeps the watch session for two minutes, during which others stay held and it alone can go on; after that, or after 15
-  minutes with no word from its app, the next play anyone presses has it at once (taken when its versions are asked for), and
+  that stopped keeps the watch session for one minute, during which others stay held and it alone can go on; after that, or after 5
+  minutes with no word from its app (the slowest app reports about every minute, paused too), the next play anyone presses has it at once (taken when its versions are asked for), and
   everyone else, the old screen too, is held for other titles. Two pressing play at the same moment: one has it, the other is held.
   The gate and the claim now share one rule, so they can't disagree. A pause still holds, as a paused app keeps reporting.
   learned:D-WT-1.

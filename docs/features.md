@@ -197,8 +197,8 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](conf
   Watching and Next Up move), and their Trakt with their sync on. One play at a time: while it plays (paused too, however long),
   someone in the watch session who picks another title gets one version only, named "Another screen is playing for your watch
   session. Leave it to play something else.", which plays a 3 second clip saying so (the same title, the show's next episode and the
-  screen playing it go on). When it stops, its screen keeps the watch session for two minutes, so a seek or the next episode starting
-  carries on there; then, or once it has not been heard from for 15 minutes (the app gone), whoever presses play next has it at once,
+  screen playing it go on). When it stops, its screen keeps the watch session for a minute, so a seek or the next episode starting
+  carries on there; then, or once it has not been heard from for 5 minutes (the app gone), whoever presses play next has it at once,
   and everyone else, the screen that had it too, is held for other titles. Nothing is held once the watch session ends (by itself after
   45 minutes with nothing moving too). Pressing play on it also tells them on their devices, at most every ten minutes: "You're
   watching together with Ben", "Another screen is playing for your watch session. Leave it to play something else.", which opens their

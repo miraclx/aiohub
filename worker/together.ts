@@ -16,7 +16,7 @@ import type {Note} from './push';
 
 /* IDLE: nothing in it moving this long ends it. LONGEST: the most a session runs (autoplay overnight). HANDOFF and LEAD_QUIET: when the
    play that counts gives way (free, below). */
-export const IDLE = 45 * 60, LONGEST = 8 * 3600, HANDOFF = 2 * 60, LEAD_QUIET = 15 * 60;
+export const IDLE = 45 * 60, LONGEST = 8 * 3600, HANDOFF = 60, LEAD_QUIET = 5 * 60;
 export interface Session {id: string; hub: string; starter: string; started: number; ended: number; why: string | null; moved: number; lead_person: string | null; lead_item: string | null; lead_on: string | null; lead_at: number; lead_stopped: number; told: string}
 export class Said extends Error {constructor(public status: number, message: string) {super(message);}}
 /* When a session ends, or ended: its end, else IDLE after anything last moved in it (its start, before anything did), at most LONGEST. */
@@ -167,9 +167,10 @@ export async function end(env: Env, hub: string, person: string, id: string) {
 }
 /* The one moment the play that counts for the group gives way (learned:D-WT-1, amended 11 Dec): the gate (front.ts, apart) and the
    claim below decide by this alone, so they never disagree. Free when nothing has claimed it yet, whoever played it is no longer in it
-   (`members`: those in it now, inIt), it has not been heard from in LEAD_QUIET (the app went away without a stop: a paused app still
-   reports, at least every ten minutes, front.ts PAUSED_EVERY, so a pause keeps it), or its screen said it stopped HANDOFF ago (a seek
-   far, which Strand sends as a stop and a new start half a minute later, and the next episode starting, are well within it). Until then
+   (`members`: those in it now, inIt), it has not been heard from in LEAD_QUIET (the app went away without a stop: the slowest app seen, Strand
+   on a Mac, reports every 60 to 70 seconds, playing or paused, so that is four missed reports and a blip; a paused one keeps it, its
+   reports heard at least once a minute for this, front.ts stillThere), or its screen said it stopped HANDOFF ago (owner, 11 Dec: a seek
+   far, which Strand sends as a stop and a new start 30 to 40 seconds later, and the next episode starting, are within it). Until then
    its own screen alone goes on to anything; others are held to the same title. */
 export const free = (session: Session, time: number, members: string[]) => !session.lead_person || !members.includes(session.lead_person)
   || session.lead_at <= time - LEAD_QUIET || (!!session.lead_stopped && session.lead_at <= time - HANDOFF);
