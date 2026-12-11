@@ -44,3 +44,10 @@ export async function idle(most = 30_000) {
   if (SHIFT && !clocksAgree) {const [{at}] = query('SELECT unixepoch() AS at')[0].results; if (Math.abs(said.now - Date.now()) > 60_000 || Math.abs(at * 1000 - Date.now()) > 60_000) throw new Error(`clocks apart: ${said.now} ${at} ${Date.now()}`); clocksAgree = true;}
   return said.waited;
 }
+/* Waits out the last `most` seconds before midnight (UTC, by the run's clock, shifted or not), then a second or two: so a test that
+   writes "today" (a date, a day's counts) and reads it back as the Worker counts it then never straddles two days. The api and aiom
+   parts call it before every test, the browser part before each part of its run that does that. (learned:L-TS-01) */
+export async function offMidnight(most = 120) {
+  const left = 86400 - (Date.now() / 1000) % 86400;
+  if (left < most) await new Promise(done => setTimeout(done, (left + 2) * 1000));
+}

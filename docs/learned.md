@@ -24,7 +24,7 @@ Ids: `L-` something learned, `D-` a decision by the owner; then the area (DL dow
 MD MDBList, AM AIOMetadata, CF hosting, CO request and database cost, PL player state, PX pictures, AC Activity, FO failover, PK picks,
 HM Home editing, RW Home rows, SH lists shared with the hub, RF the refresher, SS subtitle sources, PE people in a hub, LM content
 limits, NT notifications, ST the manager's Status page, WT watching together, AU audio, UI the words on the site and in
-notifications) and a number. Confidence: measured
+notifications, TS the test suite) and a number. Confidence: measured
 (seen in logs or the database, with how many cases), read from source, told by the owner, or inferred. Times are UTC, 2026.
 
 ## Downloads and file reads
@@ -1646,3 +1646,46 @@ notifications) and a number. Confidence: measured
 - Style: plain, short, they/them for a person, never an em dash, never the hosting company's name, never "Smart".
 - Code: `src/data.ts` (PLACE_SHOWN, MEMBER_KINDS, needsOf, feedOf, aboutRow, pillOf), `src/home.tsx`, `src/settings.tsx`, `src/pages.tsx`, `src/push.tsx`, `src/graph.ts`, `worker/members.ts`, `worker/failover.ts`, `worker/front.ts`, `worker/push.ts`, `tests/browser.mjs`
 - Home: [features.md](features.md).
+
+## The test suite
+
+### L-TS-01 A test never rests on the wall clock or on the order things arrive in
+- Tags: tests, clocks, races
+- Seen: on 9 to 11 Dec the suite failed now and then with no change to the code, each time by a test that read the wall clock or
+  took the first answer to come for the last one:
+  - a timing bound in milliseconds (api, search's words and a long history) failed under load: the same work took three times as
+    long on the machine's slow cores (`taskpolicy -c background`) as on its fast ones;
+  - a wait Trakt asked for (Retry-After 1: about two seconds) ran out between two looks the test expected inside it on a run four times
+    slower than usual (aiom2, 11 Dec 14:00), and most tests after it failed on what it left behind;
+  - a film finished in a sync test was due a re-pick of her daily rows, which reads her Trakt; whether the cron made it there rested
+    on how many of her three a day the tests before had used, and on a slow run it did (aiom2, 11 Dec 14:28: Trakt read where the
+    test said nothing is, then her rows found already picked by the For you tests, 38 failures);
+  - a page saves 0.4 s after the last change: on a slow run the hub's Home was saved before the test kept it, on a quick one after, and
+    a later step put a row on either side of a pick place (browser, Home rows order);
+  - a line fetched by a read of its own was checked as soon as the page's first read had drawn (browser, Needs a look);
+  - the device to rename was the first in a list ordered by when each was last seen, to the second: two sign-ins in the same second
+    or in two came in either order (api, an episode kept where it was last reported from);
+  - two play reports 300 ms apart had their work after the answer overlap, so the copy counted for the other person began at the
+    second report (aiom4, watching together: 301 s off);
+  - "in about N hours" was worked out before a reload and compared with what the page drew after it, and the day's counts were written
+    for the day the part began (browser, busy day, near half hours and midnight); a shuffled row read "today" by the wall clock
+    (aiom, shuffle on any row).
+  - Not every failure listed then was one: "Home moves by itself" failed only after an earlier test had found the Worker not answering
+    for a minute, on runs where the machine was loaded.
+- Evidence: the kept logs of the failed runs (`kept/` beside the suite tool, 9 to 11 Dec) and suite-times.tsv; each fix run three times
+  in a row green, and the clock-dependent ones again with the run's clock shifted (AIOHUB_TEST_SHIFT, as a fraction of a day: before
+  the pick hour, and across midnight).
+- Confidence: measured (the logs; the timing on fast and slow cores); the overlapping reports and the re-pick's cap inferred from
+  the logs and the code.
+- Led to: the rule for every test: a time a test asserts on comes from the test's clock (a cron run's `time`, a report's x-test-ago,
+  a row read's x-test-ago, the shifted clock), never from a reading of the wall clock taken at another moment; a wait is for the thing
+  itself (a line, a saved row, the Worker's work after its answers: `idle`), never a pause of a guessed length or the first answer;
+  a list is picked from by what identifies the item, never by its place in an order that can tie; a cost is measured against a
+  yardstick measured beside it, never in milliseconds; a wait the code is told about (Trakt's) is made long enough for the test and
+  ended by the test, and a change the tests make behind the Worker's back is read again by it (tests/entry.ts); a finish's re-pick of
+  someone's daily rows, which reads their Trakt, is let go in a test about something else rather than left to the cap of three a day
+  that earlier tests may or may not have used; and no test straddles midnight (offMidnight: the api and aiom parts wait out the last two
+  minutes of a day before a test, the browser part the last five before each part that writes the day's counts). The clock-shift hook
+  works again (it threw on every request since the reads tracker read a property it did not have) and moves the browser's clock too.
+- Code: `tests/entry.ts` (shifted, the sql route), `tests/local.mjs` (offMidnight), `worker/trakt.ts` (forgetPause), `tests/browser.mjs`
+  (newContext, resetShown), `tests/api.test.mjs`, `tests/aiom.test.mjs`

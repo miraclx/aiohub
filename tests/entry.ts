@@ -20,6 +20,7 @@ import {needsTold} from '../worker/needs';
 import {NODES} from '../src/graph';
 import type {NodeId} from '../src/graph';
 import {marked} from '../worker/graph';
+import {forgetPause} from '../worker/trakt';
 // The settings a test set (/api/__test/vars), over the ones the run started the Worker with. Only these names.
 const SETTABLE = new Set(['DAILY_REQUESTS', 'KEPT', 'KEPT_MB', 'HISTORY_KB', 'SERVER_UPTIME', 'RUN_EVERY_MINUTE']);
 let vars: {DAILY_REQUESTS?: string; KEPT?: string; KEPT_MB?: string; HISTORY_KB?: string; SERVER_UPTIME?: string; RUN_EVERY_MINUTE?: string} = {};
@@ -60,7 +61,7 @@ function shifted(env: Env): Env {
     globalThis.Date = class extends Real {constructor(...args: unknown[]) {if (args.length) super(...(args as [number])); else super(Real.now() + shift);} static now() {return Real.now() + shift;}} as DateConstructor;
   }
   const late = (sql: string) => sql.replaceAll('unixepoch()', `(unixepoch() + ${shift / 1000})`).replaceAll("'now'", `'now', '+${shift / 1000} seconds'`), db = env.DB;
-  return {...env, DB: new Proxy(db, {get: (target, name) => name === 'prepare' ? (sql: string) => target.prepare(late(sql)) : name === 'exec' ? (sql: string) => target.exec(late(sql)) : Reflect.get(target, name).bind?.(target) ?? Reflect.get(target, name)})};
+  return {...env, DB: new Proxy(db, {get: (target, name) => name === 'prepare' ? (sql: string) => target.prepare(late(sql)) : name === 'exec' ? (sql: string) => target.exec(late(sql)) : (value => typeof value === 'function' ? value.bind(target) : value)(Reflect.get(target, name))})};
 }
 
 export default {
@@ -98,10 +99,11 @@ export default {
     }
     if (url.pathname !== '/api/__test/sql' || request.method !== 'POST') return new Response('Not found', {status: 404});
     // A change made here, behind the Worker's back, is read again: the daily counts each running copy keeps (worker/requests.ts),
-    // which kept copies are being asked for again (worker/kept.ts), and the server ids it knows (worker/util.ts), as a copy just started.
+    // which kept copies are being asked for again (worker/kept.ts), the server ids it knows (worker/util.ts), and whether Trakt asked
+    // the hub to wait (worker/trakt.ts: a wait a test ended, or began, here holds at once, not seconds later), as a copy just started.
     const sql = statements(await request.text());
     // (A change of the tables themselves, making one read-only and back, is not a change of what is in them: kept copies' tests.)
-    if (sql.some(text => !/^(select|alter table \w+ rename to|create view|drop view)\b/i.test(text))) {forgetTallies(); forgetKept(); forgetServerIds();}
+    if (sql.some(text => !/^(select|alter table \w+ rename to|create view|drop view)\b/i.test(text))) {forgetTallies(); forgetKept(); forgetServerIds(); forgetPause();}
     // All the statements in one batch, and each one's rows back, as `wrangler d1 execute --json` gives them.
     try {
       const done = await env.DB.batch(sql.map(text => env.DB.prepare(text)));
