@@ -368,7 +368,9 @@ await openWork(); await work.locator('.group-head p').getByText('Nobody has a sy
   outbox = 0; why = 'Trakt has locked this account. Trakt’s support can unlock it.'; await owner.reload(); await needs.getByText(said[2][0], {exact: true}).waitFor();
   assert.deepEqual((await lines())[0], ['Trakt has locked their account. Trakt’s support can unlock it.', `${to}/accounts`]);
   await openWork(); await group.nth(1).waitFor(); assert.ok(!(await group.nth(1).textContent()).includes('answering'), 'a refusal is not Trakt not answering');
-  until = 600; why = 'MDBList said no'; await owner.reload(); await needs.getByText(said[2][0], {exact: true}).waitFor(); assert.deepEqual((await lines())[0], ['MDBList isn’t accepting their key.', `${to}/accounts`]);
+  // (MDBList not answering is no line either; its refusing their key is.)
+  until = 600; why = 'MDBList isn’t taking requests from your key right now. If this lasts a day, paste a new key.'; await owner.reload(); await needs.getByText(said[2][0], {exact: true}).waitFor(); assert.deepEqual(await lines(), said, 'MDBList not answering is no line');
+  why = 'MDBList refused this key. A new key from MDBList puts it right.'; await owner.reload(); await needs.getByText(said[2][0], {exact: true}).waitFor(); assert.deepEqual((await lines())[0], ['MDBList isn’t accepting their key.', `${to}/accounts`]);
   await owner.unroute('**/api/state', waits); sqlLocal(`DELETE FROM sittings WHERE item LIKE 'left-%'`); sqlLocal(`DELETE FROM plays WHERE item LIKE 'left-%'`);
   await owner.goto(BASE + '/#/hub/status'); await owner.reload(); await needs.waitFor();
   // While it runs, the page reads the hub again every 30 seconds, so the bar moves without a reload; never while the page is
@@ -1045,9 +1047,14 @@ await traktRow.locator('.status-line').getByText('1 change waiting for Trakt. Tr
 // Three days of it: since when, and Try again.
 await syncIs(`failing = ${time() - 4 * 86400}, why = 'Trakt didn’t answer just now.'`);
 await traktRow.locator('.status-line').getByText(/^Trakt hasn’t answered since \w+\. Try again$/).waitFor(); await traktRow.getByRole('button', {name: 'Try again'}).waitFor(); assert.equal((await under()).length, 1); await both(guest, 'simple-09d-status-stopped-try-again', accountCards);
-// MDBList refusing her key: said, with what to do about it.
+// MDBList not answering: said as it is, a wait. MDBList refusing her key (401 or 403): said, with what to do about it. Trakt refusing
+// her account itself: said as Trakt says it, however long (learned:D-ST-2), never as Trakt not answering.
 await syncIs(`failing = ${time() - 3600}, why = 'MDBList isn’t taking requests from your key right now. If this lasts a day, paste a new key.'`);
-await traktRow.locator('.status-line').getByText('MDBList isn’t accepting your key. If that lasts a day, connect MDBList again.', {exact: true}).waitFor(); assert.equal((await under()).length, 1); await both(guest, 'simple-09e-status-mdblist-key', accountCards);
+await traktRow.locator('.status-line').getByText('MDBList isn’t taking requests from your key right now. If this lasts a day, paste a new key.', {exact: true}).waitFor(); assert.equal(await traktRow.locator('.status-line .dot.wait').count(), 1);
+await syncIs(`failing = ${time() - 3600}, why = 'MDBList refused this key. A new key from MDBList puts it right.'`);
+await traktRow.locator('.status-line').getByText('MDBList isn’t accepting your key. Connect MDBList again with a new one.', {exact: true}).waitFor(); assert.equal((await under()).length, 1); await both(guest, 'simple-09e-status-mdblist-key', accountCards);
+await syncIs(`failing = ${time() - 4 * 86400}, why = 'Trakt has locked this account. Trakt’s support can unlock it.'`);
+await traktRow.locator('.status-line').getByText('Trakt has locked this account. Trakt’s support can unlock it.', {exact: true}).waitFor(); assert.equal(await traktRow.locator('.status-line .dot.off').count(), 1);
 // Her Trakt sign-in lapsed (as the hub would say it; the login itself is sealed, so the answer is changed on its way to the page):
 // the Trakt card says to sign in again and offers Connect; the Sync card says it is paused and where to sign in, its switch not to be used.
 const lapsed = async route => {const response = await route.fetch(), body = await response.json(); body.hub.people[0].history.again = true; return route.fulfill({response, json: body});};

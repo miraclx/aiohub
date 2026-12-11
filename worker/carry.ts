@@ -11,7 +11,7 @@
    before sync was last turned on goes only if they ticked earlier plays.
    Trakt's history takes finished watches only: a part-watched title goes to Trakt as a paused point (/scrobble/pause, under 80%,
    dated when it is sent), unless Trakt already holds a point for it. */
-import {spotAt} from '../src/data';
+import {MDBLIST_REFUSED, spotAt} from '../src/data';
 import type {Env} from './util';
 import {getSecret, now} from './util';
 import {LINK, deliver, readPages, syncOn} from './trakt';
@@ -35,6 +35,9 @@ export const NO_ANSWER = {
   mdblist: {error: 'MDBList isn’t taking requests from your key right now. If this lasts a day, paste a new key.', status: 503},
   server: {error: 'Your player setup didn’t answer. Try again in a minute, or ask your manager.', status: 503},
 } satisfies Record<string, Failed>;
+/* Why a call to MDBList with someone's key failed, by its last answer (mdblist.ts, `last`): it refused the key (401 or 403), which
+   only a new key puts right and their manager is told of (src/data.ts, MDBLIST_REFUSED), or it did not answer, which goes by itself. */
+export const mdblistFailed = (ask: {last: number}): Failed => ask.last === 401 || ask.last === 403 ? {error: MDBLIST_REFUSED} : NO_ANSWER.mdblist;
 
 // A Worker may make about 50 calls per request, so each pass checks this many titles with MDBList, reads this many pages of Trakt
 // history, and sends this many paused points. FEW: how many titles (and points) a cron pass takes instead, and titles for someone whose Trakt is looked at in the same pass.
@@ -174,12 +177,12 @@ export async function plan(env: Env, hub: string, person: string, skip: Set<stri
       const asking = all.filter(entry => entry.lists === 'add'), titles = [...new Set(asking.map(entry => `${entry.kind}/${entry.ids.tmdb}`))], checked = new Set(titles.slice(0, want.few || link ? FEW : TITLES)), has = new Set<string>(), ask = mdblist(env, lists.key);
       for (const title of checked) {
         const answer = await ask(`/sync/history/${title.replace('/', '/tmdb/')}`);
-        if (answer.status !== 200) return NO_ANSWER.mdblist;
+        if (answer.status !== 200) return mdblistFailed(ask);
         for (const play of ((answer.body as {plays?: {season_num?: number; episode_num?: number}[]})?.plays ?? [])) has.add(title.startsWith('show') ? `${title}:${play.season_num}:${play.episode_num}` : title);
       }
       if (asking.some(entry => entry.pct != null && checked.has(`${entry.kind}/${entry.ids.tmdb}`))) {
         const answer = await ask('/sync/playback');
-        if (answer.status !== 200) return NO_ANSWER.mdblist;
+        if (answer.status !== 200) return mdblistFailed(ask);
         for (const point of (Array.isArray(answer.body) ? answer.body : []) as {type?: string; movie?: {ids?: {tmdb?: number}}; show?: {ids?: {tmdb?: number}}; episode?: {season?: number; number?: number}}[]) {
           if (point.type === 'movie' && point.movie?.ids?.tmdb) has.add(`movie/${point.movie.ids.tmdb}`);
           if (point.type === 'episode' && point.show?.ids?.tmdb) has.add(`show/${point.show.ids.tmdb}:${point.episode?.season}:${point.episode?.number}`);
