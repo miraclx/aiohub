@@ -207,14 +207,18 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](conf
   iPhone shows no buttons, so a tap opens the page there); the starter hears "Ben joined." While it runs, a slim bar on every page of theirs says "Watching with Ben" with Leave (the starter:
   End). The first play in it counts for everyone who joined, whatever it is and whoever presses play, titles changing as they go: their
   history here (with the same times, on the device it played on), their own server's resume point and watched marks (so their Continue
-  Watching and Next Up move), and their Trakt with their sync on. One play at a time: until it stops (paused too, however long),
-  someone in the watch session who picks another title gets one version only, named "Watching together with Ben. Leave the watch
-  session to play something else.", which plays a short clip saying so (the same title, the show's next episode and the screen playing
-  it go on; nothing is held once it stopped, or once the watch session ends, by itself after 45 minutes with nothing moving too). Pressing
-  play on it also tells them on their devices, at most every ten minutes: "You're watching together with Ben", "Leave the watch session
-  to play something else.", which opens their page; on Android and computers it has a Leave button that leaves from there (an iPhone
-  shows no buttons; a tap opens the page). Opening a title's page tells nothing. Someone playing the
-  same title on their own screen at the same time is counted once, from their own. Someone who joins late gets it from the start.
+  Watching and Next Up move), and their Trakt with their sync on. One play at a time: while it plays (paused too, however long),
+  someone in the watch session who picks another title gets one version only, named "Another screen is playing for your watch
+  session. Leave it to play something else.", which plays a 3 second clip saying so (the same title, the show's next episode and the
+  screen playing it go on). When it stops, its screen keeps the watch session for a minute, so a seek or the next episode starting
+  carries on there; then, or once it has not been heard from for 5 minutes (the app gone), whoever presses play next has it at once,
+  and everyone else, the screen that had it too, is held for other titles. Nothing is held once the watch session ends (by itself after
+  45 minutes with nothing moving too). Pressing play on it also tells them on their devices, at most every ten minutes: "Watch
+  together", "Ben is playing for your watch session. Leave it to play something else." (whoever's play holds it), which opens their
+  page; on Android and computers it has a Leave button that leaves from there (an iPhone
+  shows no buttons; a tap opens the page). Opening a title's page tells nothing. Someone playing
+  something on their own screen (the same title, or another their app played anyway) has only their own in their history while it
+  plays; once theirs stops, the watch session's play counts for them again, carrying on their own of the same title as one. Someone who joins late gets it from the start.
   A title someone's content limit doesn't let through isn't counted for them, and the starter is told once per title ("Ben is left out:
   Late Show is over their content limit."). It ends when the
   starter ends it, after 45 minutes with nothing playing in it, or after 8 hours; Leave ends it for one. Someone leaving is told to the

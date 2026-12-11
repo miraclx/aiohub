@@ -1865,20 +1865,23 @@ async function sittingsOf(env: Env, hub: string, person: string | undefined, tim
   const USED_FROM = 1000, OFTEN = 10, using = (row: Row) => !person && row.playing && row.paused && time - row.updated < 900 && row.pace >= OFTEN && row.reports >= USED_FROM;
   // Watched together (front.ts, shared; learned:D-WT-1): a sitting counted in a session says which shared play it was (`together`, the same
   // for each person's sitting of it) and who it was with (`with`: everyone it counted for, the session's starter first, then whoever
-  // played it, then the rest), and, where it was counted for this person rather than played by them, `counted` (their Not me).
+  // played it, then the rest), and, where it was counted for this person rather than played by them, `counted` (their Not me). One that
+  // carries on their own play of the title (front.ts, shared: on their own device, not the one it played on) is theirs too: no Not me.
   type Shared = {together: string | null; lead: string | null; lead_started: number | null};
-  const sessions = [...new Set(kept.map(row => (row as Row & Shared).together).filter((id): id is string => !!id))], withOf = new Map<string, string[]>(), starters = new Map<string, string>();
+  const sessions = [...new Set(kept.map(row => (row as Row & Shared).together).filter((id): id is string => !!id))], withOf = new Map<string, string[]>(), starters = new Map<string, string>(), playedOn = new Map<string, string>();
   if (sessions.length) {
-    const links = await env.DB.prepare('SELECT t.person, t.together, t.lead, t.item, t.lead_started, g.starter FROM together_plays t JOIN together g ON g.id = t.together WHERE t.hub = ?1 AND t.together IN (SELECT value FROM json_each(?2))').bind(hub, JSON.stringify(sessions))
-      .all<{person: string; together: string; lead: string; item: string; lead_started: number; starter: string}>();
-    for (const link of links.results) {const key = `${link.together}/${link.lead}/${link.item}/${link.lead_started}`; withOf.set(key, [...(withOf.get(key) ?? []), link.person]); starters.set(link.together, link.starter);}
+    const links = await env.DB.prepare(`SELECT t.person, t.together, t.lead, t.item, t.lead_started, g.starter, CASE WHEN t.person = t.lead THEN (SELECT x.device FROM sittings x WHERE x.hub = t.hub AND x.person = t.person AND x.item = t.item AND x.started = t.started) END AS device
+      FROM together_plays t JOIN together g ON g.id = t.together WHERE t.hub = ?1 AND t.together IN (SELECT value FROM json_each(?2))`).bind(hub, JSON.stringify(sessions))
+      .all<{person: string; together: string; lead: string; item: string; lead_started: number; starter: string; device: string | null}>();
+    for (const link of links.results) {const key = `${link.together}/${link.lead}/${link.item}/${link.lead_started}`; withOf.set(key, [...(withOf.get(key) ?? []), link.person]); starters.set(link.together, link.starter); if (link.device !== null) playedOn.set(key, link.device);}
   }
   const sharedOf = (row: Row & Shared) => {
     if (!row.together || !row.lead) return {};
     const key = `${row.together}/${row.lead}/${row.item}/${row.lead_started}`, starter = starters.get(row.together) ?? '', people = [...new Set(withOf.get(key) ?? [row.person])], rank = (id: string) => id === starter ? 0 : id === row.lead ? 1 : 2;
     // (A play left counted for nobody else, its one counted sitting given way to their own, is no shared play.)
     if (people.length < 2) return {};
-    return {together: key, with: people.sort((a, b) => rank(a) - rank(b) || a.localeCompare(b)), ...(row.lead !== row.person ? {counted: 1} : {})};
+    const counted = row.lead !== row.person && (!playedOn.has(key) || playedOn.get(key) === row.device);
+    return {together: key, with: people.sort((a, b) => rank(a) - rank(b) || a.localeCompare(b)), ...(counted ? {counted: 1} : {})};
   };
   return kept.map(row => {const {over, reached, undone, reports, pace: _, version, subtitles, together: __, lead: ___, lead_started: ____, ...bare} = row as typeof row & {over: number; reached: number; version: string | null; subtitles: string | null} & Shared, whole = {...bare, ...(version ? {version} : {}), ...(subtitles ? {subtitles} : {}), ...sharedOf(row as Row & Shared)}, rest = using(row) ? {...whole, used: reports} : whole; return undone ? {...rest, undone: 1} : over ? {...rest, over, reached} : {...rest, parts: shown(rest.parts, rest.duration)};});
 }
@@ -2179,7 +2182,7 @@ async function routed(request: Request, env: Env, url: URL, ctx?: ExecutionConte
         if (!second && method === 'POST') {const session = await startTogether(env, hubId, me, body.people); return reply({id: session.id});}
         // Their own switch, "Let people invite me to watch together" (owner 10 Dec): off until they turn it on.
         if (second === 'open' && method === 'PUT') {if (typeof body.on !== 'boolean') bad(400, 'On or off?'); await openTogether(env, hubId, me, body.on as boolean); return reply({});}
-        if (second === 'notme' && method === 'POST') {const item = String(body.item ?? ''), started = Number(body.started); if (!item || !(started > 0)) bad(400, 'Which play?'); if (!await notMe(env, hubId, me, item, started)) bad(404, 'That play wasn’t shared with you.'); return reply({});}
+        if (second === 'notme' && method === 'POST') {const item = String(body.item ?? ''), started = Number(body.started); if (!item || !(started > 0)) bad(400, 'Which play?'); const got = await notMe(env, hubId, me, item, started); if (got === 'theirs') bad(409, 'You played this yourself, so it stays in your history.'); if (!got) bad(404, 'That play wasn’t shared with you.'); return reply({});}
         if (second && (third === 'join' || third === 'no') && method === 'POST') {
           // From a notification's Join or Not now (public/sw.js), which holds no id: the invite from whoever it named, begun before it was shown.
           if (second === 'invite' && (typeof body.from !== 'string' || !body.from || !(Number(body.before) > 0))) bad(400, 'Which invite?');
