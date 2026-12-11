@@ -226,6 +226,8 @@ export const MEMBER_KINDS: readonly {id: string; title: string}[] = [
   {id: 'near', title: 'Nearing your daily limit'},
   {id: 'limit', title: 'Daily limit reached'},
   {id: 'trakt', title: 'Trakt needs you to sign in again'},
+  // Trakt refusing their own account (worker/trakt.ts, ACCOUNT_REFUSED: locked, or a list or the watchlist full), theirs alone to put right.
+  {id: 'refused', title: 'Trakt isn’t taking your plays'},
   {id: 'silent', title: 'An app stopped reporting plays'},
   // Watching together (worker/together.ts): asked to join one; and, for whoever started one, who joined and who a title isn't counted for.
   {id: 'invite', title: 'Asked to watch together'},
@@ -253,6 +255,8 @@ export interface Hub {
   busy?: {share: number; top: string; others?: number; assumed?: number};
   // The hub's database today, against the Free plan's reads (worker/reads.ts, readsOf): the manager's only, and only on the Free plan.
   reads?: {read: number; share: number; past: boolean};
+  /* Trakt refusing the hub's own app (worker/trakt.ts, APP_REFUSED; manager only): its first and last 403 since a good answer (hubNeedsOf). */
+  traktApp?: {since: number; at: number};
   /* Requests per hour of watching on this hub over its last seven days (worker/requests.ts, rateOf; 400 with too little watching
      to go on), for what a daily limit buys. */
   perHour?: number;
@@ -1236,14 +1240,18 @@ export function needsOf<P extends NeedPerson>(people: P[], left: Left[], now: nu
 /* The hub's own lines, nobody's (Needs a look on top, told as the rest: worker/needs.ts, under the hub): old setups on a server still
    there after 30 days (`late`, by host with the server's name: worker/native.ts, leaving), and no backup downloaded in BACKUP_EVERY (the
    last begun, else when the hub was made: a new hub is not asked at once). Its busy day is told too (busySaid), not shown here: the bar on
-   People says it. */
-export const BACKUP_EVERY = 30 * 86400;
+   People says it. And Trakt refusing the hub's own app (`traktApp`: worker/trakt.ts, APP_REFUSED, its first and last 403 since the last
+   good answer, unix seconds): only once every call has been refused for APP_FOR, the last within APP_LAST, so a refusal here and there
+   (one address turned away for a while) is never said (owner, 11 Dec: learned:D-ST-2). */
+export const BACKUP_EVERY = 30 * 86400, APP_FOR = 1800, APP_LAST = 3600;
+export const APP_SAID = 'Trakt is refusing the hub’s Trakt app. Check its keys on trakt.tv.';
 export interface HubNeed {key: string; text: string; to: string}
 export const lateSaid = (name: string) => `Old setups on ${name} couldn’t be removed yet. The hub keeps trying weekly; your keys may still be there.`;
-export function hubNeedsOf(hub: {late?: {host: string; name: string}[]; backupAt?: number | null; made?: number; reads?: {share: number; when: string} | null}, now: number): HubNeed[] {
+export function hubNeedsOf(hub: {late?: {host: string; name: string}[]; backupAt?: number | null; made?: number; reads?: {share: number; when: string} | null; traktApp?: {since: number; at: number} | null}, now: number): HubNeed[] {
   const time = now / 1000, out: HubNeed[] = [], last = hub.backupAt || hub.made || 0;
   // The hub's database past 70% of the reads it may make today (worker/reads.ts): first, as it stops everything when it runs out.
   if (hub.reads) out.push({key: 'reads', text: readsSaid(hub.reads.share, hub.reads.when), to: '#/hub/status'});
+  if (hub.traktApp && time - hub.traktApp.at < APP_LAST && hub.traktApp.at - hub.traktApp.since >= APP_FOR) out.push({key: 'trakt-app', text: APP_SAID, to: '#/hub/status'});
   for (const one of hub.late ?? []) out.push({key: `late ${one.host}`, text: lateSaid(one.name), to: '#/hub/status'});
   if (last && time - last > BACKUP_EVERY) out.push({key: 'backup', text: 'No backup downloaded in 30 days.', to: '#/hub/general'});
   return out;

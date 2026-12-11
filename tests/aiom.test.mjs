@@ -282,8 +282,10 @@ function traktAnswer(request, path, body, send, answer) {
   const [where, query] = path.split('?');
   // `down`: every read meets a fault on Trakt's side (a 503, which sets no wait), each noted as it is asked.
   if (request.method === 'GET' && trakt.down) {trakt.reads.push({where, query, auth}); return send(503, {});}
-  // `account`: every read of hers refused for her account itself, with that status (Trakt's 420, 423 or 426).
+  // `account`: every read of hers refused for her account itself, with that status (Trakt's 420, 423 or 426). `app`: every read refused
+  // for the hub's own app (403), as Trakt does once its keys are no longer taken.
   if (request.method === 'GET' && trakt.account) {trakt.reads.push({where, query, auth}); return send(trakt.account, {});}
+  if (request.method === 'GET' && trakt.app) {trakt.reads.push({where, query, auth}); return send(403, {});}
   if (request.method === 'GET' && where === '/sync/last_activities') {trakt.reads.push({where, auth}); return trakt.refuseReads ? tooMany(answer) : send(200, trakt.activity);}
   // Her calendars (New for you): new episodes of her shows, and films on her watchlist as they come out to watch at home, for the
   // days asked for, 33 at most as Trakt allows.
@@ -3564,9 +3566,10 @@ test('the cron keeps her in sync: one cheap look a turn, real work only when Tra
 });
 /* Needs a look holds only what someone can do (src/data.ts, needsOf; learned:D-ST-2), and so does what it tells the manager (worker/needs.ts):
    Trakt not answering her look, however long, is neither. Trakt refusing her account itself (worker/sync.ts, match: TRAKT_REFUSED) is
-   told apart from that and kept as her sync's reason, over the daily look's own older failing (worker/api.ts, syncsOf); who hears of
-   it is the owner's to decide, so it is neither yet. */
-test('Needs a look: Trakt not answering her look for hours is no line and nothing told; Trakt refusing her account is kept as that, not yet told', async () => {
+   told apart from that and kept as her sync's reason, over the daily look's own older failing (worker/api.ts, syncsOf), and noted for
+   her own notification (members.ts; api.test.mjs), never the manager's. Trakt refusing the hub's own app (403, worker/trakt.ts,
+   APP_REFUSED) for half an hour is the hub's own line, told to the manager once, and goes at Trakt's next good answer. */
+test('Needs a look: Trakt not answering her look for hours is no line and nothing told; Trakt refusing her account is kept as that for her alone; Trakt refusing the hub’s app is the hub’s line, told once', async () => {
   const look = async at => assert.equal((await fetch(`${BASE}/api/__test/step?name=needs&time=${at}`, {method: 'POST'})).status, 200);
   const due = () => sql("UPDATE sync SET checked = 0 WHERE person = 'ada'"), [ada] = sql("SELECT p.hub, p.name FROM people p JOIN hubs h ON h.id = p.hub WHERE p.id = 'ada' AND h.code = '" + hub.code + "'");
   const theirs = () => notified.calls.map(call => call.body).filter(line => line.startsWith(`${ada.name}: `)), state = async () => (await owner('GET', '/api/state')).body.hub.people.find(person => person.id === 'ada').matching;
@@ -3587,9 +3590,20 @@ test('Needs a look: Trakt not answering her look for hours is no line and nothin
     trakt.account = 423; due(); await cron(); trakt.account = 0;
     const LOCKED = 'Trakt has locked this account. Trakt’s support can unlock it.';
     assert.equal(sql("SELECT why FROM sync WHERE person = 'ada'")[0].why, LOCKED); assert.equal((await state()).why, LOCKED, 'over the daily look’s older failing');
-    at += 900_000; await look(at); assert.deepEqual(theirs(), [], 'not told until the owner decides who hears it');
+    assert.deepEqual(JSON.parse(sql(`SELECT items FROM rows_cache WHERE hub = '${ada.hub}' AND person = 'ada' AND kind = 'trakt-refused'`)[0].items), {status: 423}, 'noted for her own notification');
+    at += 900_000; await look(at); assert.deepEqual(theirs(), [], 'never the manager’s');
+    // Trakt refusing the hub's own app (403): not her account, so her sync says Trakt didn't answer; the hub's line once every call has
+    // been refused for half an hour (made so here), told once; gone at Trakt's next good answer.
+    const APP = 'Trakt is refusing the hub’s Trakt app. Check its keys on trakt.tv.', app = () => notified.calls.map(call => call.body).filter(line => line === APP);
+    sql("UPDATE sync SET failing = NULL, why = NULL WHERE person = 'ada'"); trakt.app = true; due(); await cron(); trakt.app = false;
+    assert.equal(sql("SELECT why FROM sync WHERE person = 'ada'")[0].why, 'Trakt didn’t answer just now.'); assert.equal(sql("SELECT count(*) AS n FROM runs WHERE job = 'trakt-403'")[0].n, 1);
+    at += 900_000; await look(at); assert.deepEqual(app(), [], 'not for a moment of it'); assert.equal((await owner('GET', '/api/state')).body.hub.traktApp?.at > 0, true);
+    // (The look's clock runs ahead of the Worker's here: its 403s put at the look's time.)
+    at += 900_000; sql(`UPDATE runs SET at = ${Math.floor(at / 1000)}, since = ${Math.floor(at / 1000) - 2000} WHERE job = 'trakt-403'`); await look(at); assert.deepEqual(app(), [APP], 'the hub’s own line, naming nobody');
+    at += 900_000; await look(at); assert.equal(app().length, 1, 'once');
+    due(); await cron(); assert.deepEqual(sql("SELECT job FROM runs WHERE job = 'trakt-403'"), [], 'a good answer clears it'); assert.equal((await owner('GET', '/api/state')).body.hub.traktApp, undefined);
   } finally {
-    trakt.down = false; trakt.account = 0; waited();
+    trakt.down = false; trakt.account = 0; trakt.app = false; waited(); sql(`DELETE FROM runs WHERE job = 'trakt-403'; DELETE FROM rows_cache WHERE kind = 'trakt-refused'`);
     sql(`${drift ? `UPDATE drift SET failing = ${drift.failing ?? 'NULL'}, why = ${drift.why ? `'${drift.why.replaceAll("'", "''")}'` : 'NULL'}` : 'DELETE FROM drift'} WHERE hub = '${ada.hub}' AND person = 'ada'; DELETE FROM rows_cache WHERE kind = 'needs'`);
     assert.equal((await owner('DELETE', '/api/host/notify')).status, 200);
   }

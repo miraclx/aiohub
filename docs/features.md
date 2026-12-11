@@ -446,7 +446,10 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](conf
   of the rows it may read today on the Free plan ("The hub's database has used 72% of what it may read today. If it runs out, apps and
   this site stop until the day starts again, in about 2 hours."), on top of Needs a look and told once a day. The hub looks every quarter hour at most, and only while
   notifications are on (a device, or an address); its first look notes what is there already. Background work has a line, Telling you what needs a look. Never what anyone
-  watches. An address kept before codes were asked for keeps working.
+  watches. An address kept before codes were asked for keeps working. Trakt refusing the hub's own app for half an hour is the hub's own line ("Trakt is
+  refusing the hub’s Trakt app. Check its keys on trakt.tv."); Trakt refusing a person's own account is told to that person, never the
+  manager ("Trakt isn’t taking your plays: your Trakt account is locked.", or "a list or your watchlist is full on Trakt"), with its
+  own switch, at most once a day (learned:D-ST-2).
 - **AIOStreams can't hold up Home.** A sync sends Home changes to AIOMetadata whether or not AIOStreams answers.
 - **One server for the apps.** The server the apps see stays the same through a move, and an app that checks the server is
   there gets its last answer while AIOStreams doesn't answer.

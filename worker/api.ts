@@ -14,7 +14,7 @@ import type {Healths, Side} from './tiers';
 import {NOTICE, NOTICE_PAGE, callNow, cleanAddress, changed as homeChanged} from './notice';
 import {copied, forgetHub, forgetSeats, notMe, reportTracks} from './front';
 import {Said, answer as answerTogether, end as endTogether, leave as leaveTogether, setOpen as openTogether, shownTo, start as startTogether} from './together';
-import {EARLIER, LINK, NEAR as WAIT_SAID, PAUSE, answered, brief, deliver, disconnect, forgetTrakt, keepLink, links, lookup, read, stopSending, syncOn, traktPause, waitingList} from './trakt';
+import {ACCOUNT_REFUSED, APP_REFUSED, EARLIER, LINK, NEAR as WAIT_SAID, PAUSE, answered, brief, deliver, disconnect, forgetTrakt, keepLink, links, lookup, read, stopSending, syncOn, traktPause, waitingList} from './trakt';
 import type {Link} from './trakt';
 import {checkKey, hubAccount, keyOf, mdblist, type HubKey} from './mdblist';
 import {dayHour} from './recs';
@@ -340,6 +340,9 @@ const lookOf = (row: unknown) => {const {theme = 'auto', accent = 'violet'} = (r
 const syncQuery = (env: Env, hub: string, person: string | null) => env.DB.prepare('SELECT y.person, y.matching, y.earlier, y.passed, y.good, y.failing, y.why, d.failing AS stale, d.why AS staleWhy FROM sync y LEFT JOIN drift d ON d.hub = y.hub AND d.person = y.person WHERE y.hub = ? AND y.person = coalesce(?, y.person)').bind(hub, person);
 type SyncRow = {person: string; matching: number; earlier: number; passed: number | null; good: number; failing: number | null; why: string | null; stale: number | null; staleWhy: string | null};
 const syncsOf = (rows: SyncRow[]) => new Map(rows.map(row => [row.person, row.stale && (actsOn(row.staleWhy) && !actsOn(row.why) || (!row.failing || row.stale < row.failing) && !actsOn(row.why)) ? {...row, failing: row.stale, why: row.staleWhy} : row]));
+// Trakt refusing the hub's own app (trakt.ts, APP_REFUSED): the first and last 403 since its last good answer, for the hub's own line.
+const appQuery = (env: Env) => env.DB.prepare('SELECT since, at FROM runs WHERE job = ?').bind(APP_REFUSED);
+const appOf = (rows: unknown[]) => (row => row?.since ? {since: row.since, at: row.at} : null)(rows[0] as {since: number | null; at: number} | undefined);
 // Until when Trakt asked the hub to wait (trakt.ts, traktPause); a wait over within seconds (WAIT_SAID) is not said.
 const pauseQuery = (env: Env) => env.DB.prepare('SELECT at FROM runs WHERE job = ? AND at > ? AND at - coalesce(since, 0) > ?').bind(PAUSE, now(), WAIT_SAID);
 // Bringing their places level (level.ts), while it is under way: counts only, never what.
@@ -365,10 +368,10 @@ const silentOf = (rows: unknown[]) => {
    the page says it. `time`: unix seconds. */
 /* `usage`, when given, gets each person's requests today against their daily limit (with what was added today), for their own notifications
    (members.ts). */
-export interface Usage {id: string; count: number; limit: number; paused: boolean; left: boolean}
+export interface Usage {id: string; count: number; limit: number; paused: boolean; left: boolean; refused?: number}
 export async function needsNow(env: Env, hub: {id: string; data: string}, time: number, usage?: Usage[]): Promise<{person: {id: string; name: string}; key: string; text: string; left?: true}[]> {
   const data = JSON.parse(hub.data) as HubData;
-  const [people, groups, ready, traktLinks, syncs, tolds, levels, owed, counts, silent, facts, readRows] = await env.DB.batch([
+  const [people, groups, ready, traktLinks, syncs, tolds, levels, owed, counts, silent, facts, readRows, appRows, refusedRows] = await env.DB.batch([
     env.DB.prepare('SELECT id, grp, name, data, joined, paused, version, created, left_at FROM people WHERE hub = ? ORDER BY created, id').bind(hub.id),
     env.DB.prepare('SELECT id, data FROM groups WHERE hub = ?').bind(hub.id),
     env.DB.prepare("SELECT DISTINCT owner FROM secrets WHERE hub = ? AND kind IN ('upstream', 'upstream-aiom')").bind(hub.id),
@@ -378,7 +381,11 @@ export async function needsNow(env: Env, hub: {id: string; data: string}, time: 
     env.DB.prepare("SELECT h.created, (SELECT at FROM rows_cache WHERE hub = h.id AND person = '#hub' AND kind = 'backup') AS backupAt, EXISTS (SELECT 1 FROM secrets WHERE hub = h.id AND kind >= 'left:' AND kind < 'left;') AS left, (SELECT items FROM rows_cache WHERE hub = h.id AND person = '#hub' AND kind = 'uptime') AS names FROM hubs h WHERE h.id = ?").bind(hub.id),
     // The database's reads today (reads.ts), for its line past 70%.
     readsQuery(env),
+    // Trakt refusing the hub's own app, for its line; and each person's own account in the last day (trakt.ts, ACCOUNT_REFUSED), for
+    // their own notification alone (members.ts).
+    appQuery(env), env.DB.prepare('SELECT person, items FROM rows_cache WHERE hub = ? AND kind = ? AND at > ?').bind(hub.id, ACCOUNT_REFUSED, time - 86400),
   ]);
+  const accountRefused = new Map((refusedRows.results as {person: string; items: string}[]).map(row => [row.person, Number((JSON.parse(row.items) as {status?: number}).status) || 0]));
   const persons = people.results as unknown as PersonRow[], linked = new Set((ready.results as {owner: string}[]).map(row => row.owner));
   const traktOf = env.TRAKT_CLIENT_ID ? await links(env, hub.id, traktLinks.results as {owner: string; value: string}[]) : {};
   const syncOf = syncsOf(syncs.results as SyncRow[]), told = (tolds.results[0] as {at: number} | undefined)?.at;
@@ -387,7 +394,7 @@ export async function needsNow(env: Env, hub: {id: string; data: string}, time: 
   const budget = budgetOf(env, data.budget), groupShares = new Map((groups.results as {id: string; data: string}[]).map(group => [group.id, (JSON.parse(group.data) as GroupData).settings?.dailyShare]));
   const limits = persons.map(row => ({id: row.id, limit: limitOf(shareOf((JSON.parse(row.data) as PersonData).settings?.dailyShare, groupShares.get(row.grp), data.defaults.dailyShare), budget)}));
   const spent = pastOf(counts.results as CountRow[], limits);
-  if (usage) {const by = new Map((counts.results as CountRow[]).filter(row => row.person).map(row => [row.person, row])); for (const [n, row] of persons.entries()) {const got = by.get(row.id); usage.push({id: row.id, count: got?.count ?? 0, limit: limits[n].limit ? limits[n].limit + (got?.extra ?? 0) : 0, paused: !!row.paused, left: !!row.left_at});}}
+  if (usage) {const by = new Map((counts.results as CountRow[]).filter(row => row.person).map(row => [row.person, row])); for (const [n, row] of persons.entries()) {const got = by.get(row.id); usage.push({id: row.id, count: got?.count ?? 0, limit: limits[n].limit ? limits[n].limit + (got?.extra ?? 0) : 0, paused: !!row.paused, left: !!row.left_at, ...(accountRefused.get(row.id) ? {refused: accountRefused.get(row.id)} : {})});}}
   const quiet = silentOf(silent.results);
   const shown = persons.map(row => {const link = traktOf[row.id], sync = syncOf.get(row.id); return {id: row.id, name: row.name, paused: !!row.paused, ...(row.left_at ? {left: row.left_at} : {}), made: row.created, ready: linked.has(row.id), over: spent.has(row.id), ...(quiet.has(row.id) ? {silent: quiet.get(row.id)} : {}),
     ...(owedOf.has(row.id) ? {historyOwed: owedOf.get(row.id)} : {}), history: link ? {again: link.again} : null, level: levelOf.get(row.id) ?? null,
@@ -401,7 +408,7 @@ export async function needsNow(env: Env, hub: {id: string; data: string}, time: 
   const when = inAbout(untilReset(time));
   return [...(reached ? [own(HUB_NEED, hubReached(when))] : []), ...(busy ? [own(`busy ${new Date(time * 1000).toISOString().slice(0, 10)}`, busySaid(busy, when))] : []),
     // (The database's line once a day, by the day, as the busy day's: reads.ts.)
-    ...hubNeedsOf({late, backupAt: fact?.backupAt, made: fact?.created, reads: (reads => reads?.past ? {share: reads.share, when} : null)(readsOf(env, readRows.results))}, time * 1000).map(one => own(one.key === 'reads' ? `reads ${new Date(time * 1000).toISOString().slice(0, 10)}` : one.key, one.text)),
+    ...hubNeedsOf({late, backupAt: fact?.backupAt, made: fact?.created, reads: (reads => reads?.past ? {share: reads.share, when} : null)(readsOf(env, readRows.results)), traktApp: appOf(appRows.results)}, time * 1000).map(one => own(one.key === 'reads' ? `reads ${new Date(time * 1000).toISOString().slice(0, 10)}` : one.key, one.text)),
     ...needsOfPeople(shown, leftOf(await sittingsOf(env, hub.id, undefined, time), time), time * 1000)];
 }
 /* What the page of someone who left the hub loads (leave, below): their name, how their page looks, and who runs the hub, so it says only
@@ -417,7 +424,7 @@ async function leftState(env: Env, who: Who & {person: string}) {
 }
 async function state(env: Env, who: Who) {
   const hub = who.hub, data = JSON.parse(hub.data) as HubData, mine = who.person;
-  const [groups, people, devices, owner, ready, keys, passkeys, traktLinks, listKeys, jobs, plays, picked, shelves, seeNows, syncs, waits, tolds, favs, passkeyCounts, levels, counts, rate, shares, trouble, kept, streamed, owedRows, silentRows, readRows, pushRows, ...queued] = await env.DB.batch([
+  const [groups, people, devices, owner, ready, keys, passkeys, traktLinks, listKeys, jobs, plays, picked, shelves, seeNows, syncs, waits, tolds, favs, passkeyCounts, levels, counts, rate, shares, trouble, kept, streamed, owedRows, silentRows, readRows, appRows, pushRows, ...queued] = await env.DB.batch([
     env.DB.prepare('SELECT id, name, data, version FROM groups WHERE hub = ? ORDER BY created, id').bind(hub.id),
     mine ? env.DB.prepare('SELECT id, grp, name, data, joined, paused, version, theme, accent FROM people WHERE hub = ? AND id = ?').bind(hub.id, mine) : env.DB.prepare('SELECT id, grp, name, data, joined, paused, version, created, left_at, together_open FROM people WHERE hub = ? ORDER BY created, id').bind(hub.id),
     mine ? env.DB.prepare('SELECT ref, person, app, name, seen, place, net FROM devices WHERE hub = ? AND person = ? ORDER BY seen DESC').bind(hub.id, mine) : env.DB.prepare('SELECT ref, person, app, name, seen, place, net FROM devices WHERE hub = ? ORDER BY seen DESC').bind(hub.id),
@@ -503,6 +510,8 @@ async function state(env: Env, who: Who) {
     mine ? env.DB.prepare('SELECT 1 WHERE 0') : silentQuery(env, hub.id, null),
     // The database's reads today on this whole copy (reads.ts), for the manager's Today card and Needs a look: one row.
     mine ? env.DB.prepare('SELECT 1 WHERE 0') : readsQuery(env),
+    // Trakt refusing the hub's own app (trakt.ts, APP_REFUSED), for the manager's Needs a look.
+    mine ? env.DB.prepare('SELECT 1 WHERE 0') : appQuery(env),
     // Notifications on the devices of whoever is signed in (push.ts): how many, and whether this one is among them. Counts only.
     env.DB.prepare('SELECT count(DISTINCT p.ref) AS n, coalesce(max(p.session = ?3), 0) AS here, max(CASE WHEN p.session = ?3 THEN p.off END) AS off, max(p.sent) AS last, count(DISTINCT CASE WHEN p.result != \'ok\' THEN p.ref END) AS failing FROM pushes p JOIN sessions s ON s.id = p.session AND s.expires > ?4 WHERE p.hub = ?1 AND p.person = ?2').bind(hub.id, mine ?? HUB_OWNER, who.session, now()),
     // Whose For you or Right now rows wait for their pick after a change, and what the time they are ready by goes on (foryou.ts,
@@ -580,6 +589,7 @@ async function state(env: Env, who: Who) {
       ...(mine ? {} : (busy => busy ? {busy} : {})(busyOf(env, counts.results as CountRow[], hub.id))),
       // The database's reads today against the Free plan's (reads.ts): for the manager only, and only on the Free plan.
       ...(mine ? {} : (reads => reads ? {reads} : {})(readsOf(env, readRows.results))),
+      ...(mine ? {} : (app => app ? {traktApp: app} : {})(appOf(appRows.results))),
       // The address called when Home changes is read from the vault for the manager's own session only: never for a person's,
       // the manager's view of a person's page included.
       ...(mine ? {manager: !!who.manager} : {jobs: jobsOf({...jobs.results[0] as Record<string, unknown>, leftDue: leaving.reduce((sum, one) => sum + one.count, 0), ...(told ? {traktUntil: told} : {}), ...(keptNow ? {keptAt: keptNow.made ? Math.floor(keptNow.made / 1000) : null, keptDue: keptNow.due} : {}), ...homesOf(env, hub.data, groups.results as unknown as GroupRow[], staying, picked.results as {person: string; day: string; sig: string}[])}, {forYouHour: pickHour(env), dailyHour: DAILY_HOUR, recsHour: dayHour(env), every: runEvery(env) / 1000}, typeof (jobs.results[0] as {noticeHost?: unknown}).noticeHost === 'string' ? await getSecret<string>(env, hub.id, HUB_OWNER, NOTICE) ?? '' : '')}),
