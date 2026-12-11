@@ -14,10 +14,9 @@ import {newId, now} from './util';
 import {pushTo} from './push';
 import type {Note} from './push';
 
-/* IDLE: nothing in it moving this long ends it. LONGEST: the most a session runs (autoplay overnight). LEAD_QUIET: the play that counts,
-   not heard from this long, gives way to the next one playing; LEAD_GRACE: once it said it stopped, its own screen goes on to the next
-   title first for this long (an episode's end, the next one starting). */
-export const IDLE = 45 * 60, LONGEST = 8 * 3600, LEAD_QUIET = 15 * 60, LEAD_GRACE = 5 * 60;
+/* IDLE: nothing in it moving this long ends it. LONGEST: the most a session runs (autoplay overnight). HANDOFF and LEAD_QUIET: when the
+   play that counts gives way (free, below). */
+export const IDLE = 45 * 60, LONGEST = 8 * 3600, HANDOFF = 60, LEAD_QUIET = 5 * 60;
 export interface Session {id: string; hub: string; starter: string; started: number; ended: number; why: string | null; moved: number; lead_person: string | null; lead_item: string | null; lead_on: string | null; lead_at: number; lead_stopped: number; told: string}
 export class Said extends Error {constructor(public status: number, message: string) {super(message);}}
 /* When a session ends, or ended: its end, else IDLE after anything last moved in it (its start, before anything did), at most LONGEST. */
@@ -61,20 +60,26 @@ export async function setOpen(env: Env, hub: string, person: string, on: boolean
 }
 
 /* A note on someone's devices, of one of their kinds (src/data.ts, MEMBER_KINDS: 'invite', 'together'). Managers get none as managers:
-   these go to the person's own sign-ins only. */
-const tell = (env: Env, hub: string, person: string, body: string, kind: 'invite' | 'together', more: Pick<Note, 'act' | 'who'> = {}) => pushTo(env, hub, person, {title: 'Watch together', body, open: '#/me/you', ttl: 3600, urgency: 'high', ...more}, undefined, kind);
+   these go to the person's own sign-ins only. Titled in title case, without a full stop, as Apple's guidelines have a notification's
+   title (owner, 11 Dec); the body is a sentence. */
+const tell = (env: Env, hub: string, person: string, body: string, kind: 'invite' | 'together', more: Pick<Note, 'act' | 'who'> = {}) => pushTo(env, hub, person, {title: 'Watch Together', body, open: '#/me/you', ttl: 3600, urgency: 'high', ...more}, undefined, kind);
 /* A play the gate refused them (front.ts, apart: a title's versions or its file asked for, never its page opened): they are told on their
-   devices, of their 'together' kind, whom they are watching with and that leaving lets them play something else. It opens their page,
+   devices, of their 'together' kind, as the other watch-session notes are, titled "Watch Together" (owner, 11 Dec: an iPhone shows a
+   title on one line, and "You’re watching together with Family TV" was cut short): whose play holds the session (`lead`, their name:
+   "Family TV is playing for your watch session. Leave it to play something else."), else what the gate says (GATE_LINES). It opens their page,
    whose bar has Leave; a device that shows a notification's buttons (Android, a computer; not an iPhone) has Leave on it too, which
    leaves from there (public/sw.js). At most once in PROMPT_EVERY for each person, by hub and person, across running copies (rows_cache,
    PROMPTED: only when it was last sent; one write a refused ask, and asks are refused only while someone tries another title). True
    when sent. */
 export const PROMPT_EVERY = 600, PROMPTED = 'together-prompt';
-export async function refusedPlay(env: Env, hub: string, person: string, names: string) {
+// What the gate says (owner, 11 Dec): in a held title's version (front.ts, apart), its clip (public/together.mp4) and this note.
+export const GATE_LINES: [string, string] = ['Another screen is playing for your watch session.', 'Leave it to play something else.'];
+export async function refusedPlay(env: Env, hub: string, person: string, lead: string) {
   const time = now(), got = await env.DB.prepare("INSERT INTO rows_cache (hub, person, kind, at, items) VALUES (?1, ?2, ?3, ?4, '') ON CONFLICT (hub, person, kind) DO UPDATE SET at = excluded.at WHERE rows_cache.at <= excluded.at - ?5")
     .bind(hub, person, PROMPTED, time, PROMPT_EVERY).run();
   if (!got.meta.changes) return false;
-  await pushTo(env, hub, person, {title: `You’re watching together with ${names}`, body: 'Leave the watch session to play something else.', open: '#/me/you', ttl: PROMPT_EVERY, urgency: 'high', act: 'leave'}, undefined, 'together');
+  const body = lead ? `${lead} is playing for your watch session. ${GATE_LINES[1]}` : GATE_LINES.join(' ');
+  await pushTo(env, hub, person, {title: 'Watch Together', body, open: '#/me/you', ttl: PROMPT_EVERY, urgency: 'high', act: 'leave'}, undefined, 'together');
   return true;
 }
 
@@ -164,13 +169,35 @@ export async function end(env: Env, hub: string, person: string, id: string) {
   const said = `${await nameOf(env, hub, person)} ended the watch session.`;
   await Promise.all(others.map(one => tell(env, hub, one, said, 'together')));
 }
-/* The play that counts for the group, claimed by a report (front.ts, shared): taken when it is this screen's already, when none is, or
-   when the one there went quiet (LEAD_QUIET) or said it stopped LEAD_GRACE ago. One statement, so two plays starting at once never both
-   lead. `moving`: this report says it is playing, which keeps the session from going idle. True when this play leads now. */
-export async function claim(env: Env, id: string, person: string, item: string, on: string, at: number, stopped: boolean, moving: boolean) {
-  const got = await env.DB.prepare(`UPDATE together SET lead_person = ?2, lead_item = ?3, lead_on = ?4, lead_at = ?5, lead_stopped = ?6, moved = CASE WHEN ?7 THEN max(moved, ?5) ELSE moved END
-    WHERE id = ?1 AND ended = 0 AND (lead_person IS NULL OR (lead_person = ?2 AND lead_on = ?4) OR lead_at <= ?5 - ${LEAD_QUIET} OR (lead_stopped = 1 AND lead_at <= ?5 - ${LEAD_GRACE}))`).bind(id, person, item, on, at, stopped ? 1 : 0, moving ? 1 : 0).run();
-  return got.meta.changes > 0;
+/* The one moment the play that counts for the group gives way (learned:D-WT-1, amended 11 Dec): the gate (front.ts, apart) and the
+   claim below decide by this alone, so they never disagree. Free when nothing has claimed it yet, whoever played it is no longer in it
+   (`members`: those in it now, inIt), it has not been heard from in LEAD_QUIET (the app went away without a stop: the slowest app seen, Strand
+   on a Mac, reports every 60 to 70 seconds, playing or paused, so that is four missed reports and a blip; a paused one keeps it, its
+   reports heard at least once a minute for this, front.ts stillThere), or its screen said it stopped HANDOFF ago (owner, 11 Dec: a seek
+   far, which Strand sends as a stop and a new start 30 to 40 seconds later, and the next episode starting, are within it). Until then
+   its own screen alone goes on to anything; others are held to the same title. */
+export const free = (session: Session, time: number, members: string[]) => !session.lead_person || !members.includes(session.lead_person)
+  || session.lead_at <= time - LEAD_QUIET || (!!session.lead_stopped && session.lead_at <= time - HANDOFF);
+// The screen whose play counts: that person on that device.
+export const leads = (session: Session, person: string, on: string) => session.lead_person === person && session.lead_on === on;
+/* The play that counts, claimed for this screen: taken when it is this screen's already, or when it is free. Claimed by a play's report
+   (front.ts, shared) and, once it is free, by a play asked for (its versions or its file: front.ts, apart), so the first to ask has it
+   from then and the rest are held. `stopped`: the report says it stopped, or the play is only asked for and not yet heard playing, so
+   it is free again HANDOFF from now unless it starts. `moving`: it says it is playing, which keeps the session from going idle.
+   Written only if the session is still as it was read (`session`, which is kept up to date): two screens claiming at once, one wins
+   and the other reads it again and is refused. True when this screen leads now. */
+export async function claim(env: Env, session: Session, members: string[], person: string, item: string, on: string, at: number, stopped: boolean, moving: boolean) {
+  for (let tries = 0; tries < 3; tries++) {
+    if (session.ended || (!leads(session, person, on) && !free(session, at, members))) return false;
+    const got = await env.DB.prepare(`UPDATE together SET lead_person = ?2, lead_item = ?3, lead_on = ?4, lead_at = ?5, lead_stopped = ?6, moved = CASE WHEN ?7 THEN max(moved, ?5) ELSE moved END
+      WHERE id = ?1 AND ended = 0 AND lead_person IS ?8 AND lead_on IS ?9 AND lead_at = ?10 AND lead_stopped = ?11 RETURNING *`)
+      .bind(session.id, person, item, on, at, stopped ? 1 : 0, moving ? 1 : 0, session.lead_person, session.lead_on, session.lead_at, session.lead_stopped).first<Session>();
+    if (got) {Object.assign(session, got); return true;}
+    const again = await env.DB.prepare('SELECT * FROM together WHERE id = ?').bind(session.id).first<Session>();
+    if (!again) return false;
+    Object.assign(session, again);
+  }
+  return false;
 }
 /* A title the starter is told once a session isn't counted for some of them, by their content limit: "Ben is left out: Common Side
    Effects is over their content limit." ("Eniola and Banks are left out: ... over their content limits"). Once per title per session, whoever the next skip is. */
