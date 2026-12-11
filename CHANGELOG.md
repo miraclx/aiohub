@@ -9,8 +9,43 @@ Newest first. Dates are the commit dates on `main`.
   (and the list of them on the page for someone who may not add rows): Add row lists only rows the Home doesn't have. A row's sheet
   no longer has Show on Home; the switch on its line is the one. Remove is only for rows someone added (built-in rows have just the
   switch); it no longer asks first, and its toast has Undo, which puts the row back where it was with its settings. Its sheet says
-  "Just want it hidden? Use its switch instead." Picked rows have a switch like any row, and "A picked row" in Add row always adds
-  a new one at the top. learned:D-HM-2.
+  "Just want it hidden? Use its switch instead." Daily rows have a switch like any row, and "A daily row" in Add row always adds
+  a new one at the top. learned:D-HM-3.
+- After someone finishes something, their daily rows are worked out again by the same rule as the daily pick (owner, 11 Dec): each
+  row the best left, the best highest, kept rows where they are. Before, only the bottom row not kept was picked again, so a new
+  "Because you watched" that beat the second row still went to the bottom. Now it goes where its score puts it and the rows under it
+  move down one; a row that scores under everything on their Home changes nothing; a row with nothing good enough that day is
+  filled if what they finished brings something that is. The run works out only what the finish can bring
+  (Because you watched, a series, a director, an actor) and takes the rest from the day's options, so it reads less than before.
+  Still up to three times a day, and a title finished again counts once. The row's sheet says so: "After you finish something, your
+  daily rows are worked out again, up to three times a day." learned:D-PK-6.
+- Subtitle names (owner, 11 Dec): a subtitle from OpenSubtitles without a release name now says where it came from in Strand too
+  ("English - OpenSubtitles"), as SubSource's do; other apps show "English · OpenSubtitles". learned:L-PL-06.
+- Subtitle names (owner, 9 Dec): Strand listed a file's own subtitles as "English subrip" and "Italian subrip Forced", as the
+  person's server labels them. They now read "English" and "Italian · Forced" in every app; a track whose name says more (a
+  release's) stays as it was. learned:L-PL-06.
+- Odin's live connection (its socket) now opens on Odin 1.2026.308, which signs it in by a header alone: the hub passed a socket on
+  without its sign-in, so the person's server refused every one, and each refusal could cost a fresh sign-in there (about 24 s). The
+  sign-in is now carried as on any request, as the person's own at their server, and nothing else of the app's; later Odin builds,
+  which sign in in the address, connect as before. learned:L-PL-07.
+- The hub's error lines in its Cloudflare log now say which kind of request each came with, in a fixed word (`versions`, `items`,
+  `stream`, `episodes`, `api:people`…), never an id, a hub code or an address: on 7 December they said "front" and nothing more,
+  and which route had failed had to be worked out from the request log by the second. A failure in the site's own API logged its
+  whole path, which could hold a person's id; it now logs that word too. Worked out only when a line is written. learned:L-CF-03,
+  PRIVACY.md.
+- Opening an episode of a long show costs the hub far less. Its own look-up for ordering the episode's versions (which are probably
+  another title) now asks the person's server for that episode's season, and the show's first and last seasons for the years it
+  aired, instead of the show's whole episode list, and keeps each season's for the next episode. On a show of 1,500 episodes (4.7 MB
+  as AIOMetadata lists them), the first episode opened reads 0.58 MB and takes about 1 ms of work instead of 4.7 MB and 11 ms; an
+  episode of another season then reads that season's list alone. The order is the same but in one way: a version is judged to carry
+  another episode's title against the titles of its own season only (in the versions study's 125 episode lists this changed one
+  version: a special's right file, which carried the title of season 1's first episode, is no longer moved down). learned:L-CO-04.
+- Trakt, a finished watch held up by faults (owner, 11 Dec): when sending a finished watch met a fault on Trakt's side, it may have
+  got through anyway. If it is still waiting two minutes after it ended, the hub now first looks at that person's Trakt history,
+  five minutes after the try that met the fault, so Trakt has had time to show it. If the watch is there, nothing more is sent. If
+  it isn't, it is added to their history dated when it ended, not when Trakt finally takes it (hours late after an outage). If
+  Trakt doesn't answer the look, the hub tries again later. A watch held up only because Trakt asked the hub to wait goes as before,
+  straight to history dated when it ended. learned:L-TR-03.
 - Watch together, answering an invite from the notification (owner, 11 Dec): on Android and computers, "Ada wants to watch together.
   Join?" now has Join and Not now buttons. Join joins from there and says "You joined Ada’s watch session"; Not now declines and
   closes quietly. Each answers that invite alone, never another one waiting beside it or a later one. When it can't be done (signed out
@@ -20,6 +55,32 @@ Newest first. Dates are the commit dates on `main`.
   everyone in it." and "Pick who you’re watching with. Once they join, what you play is marked watched for them too."; the starter is
   told "Ben is left out: Late Show is over their content limit." ("Eniola and Banks are left out: ... over their content limits."); Not me on a play that wasn't
   shared with them says "That play wasn’t shared with you."
+- Plain words (owner, 11 Dec): the hub's own words for things are replaced, on the site, in the apps' messages and in notifications, by
+  one house word each (learned:D-UI-1). "Played here" is "your apps" ("Trakt and your apps"). Picked rows are daily rows ("A daily
+  row", "Your daily rows also learn from what you watch on Trakt"). "Not picked from" is "Left out of your daily rows", with "Allow
+  again" (was "Count again"); "Higher in this list wins more often"; "Downloads shape your daily rows, but are never marked watched or
+  sent to Trakt or MDBList." An app that stopped reporting plays is "Looks like you’re watching on Strand, but it isn’t sending your
+  progress. Check it’s up to date." (its switch "An app isn’t sending your progress"; the manager's line "Looks like they’re watching on
+  Strand on Mac, but it isn’t sending their progress"). Servers: in use, backup, working ("Backup · Ready", "Yeb is now in use for
+  Home: Midnight stopped answering.", "Yeb isn’t working: Home has one backup fewer."); the manager's notification titles are Switched
+  Servers and Needs a Look (were It acted, It needs you); every notification title outside watch sessions is in title case
+  ("Daily Limit", "Your Apps", "Notifications Are On", "A Test"). "Bringing in history" is "Copying watch history"; the database line is
+  "AIOHub has used 72% of today’s database allowance." Members no longer read of servers, debrid or the hub's budget: their daily
+  limit shows as hours ("About 3 hours a day"), a profile still being set up says "It’s still being set up. If this lasts, let whoever
+  runs the hub know.", and their history not back yet says "Some of your history isn’t back in your apps yet. It keeps trying by
+  itself." A TV sign-in the server refuses says "Couldn’t sign in just now. Try again in a few minutes."
+- Someone's apps that keep failing to sign in (owner, 11 Dec): each sign-in their server refuses, or the hub's brake holds, is noted; once
+  it has failed for half an hour with none getting in since, Needs a look says "Their apps can’t sign in. Check their account on the
+  streaming server." and the manager is told. The next good sign-in ends it. learned:D-ST-2.
+- History copying stopped for a day, and history not yet back after a setup was made again, left Needs a look and its notifications
+  (owner, 11 Dec): both put themselves right. Background work says each, by name. learned:D-ST-2.
+- A row's picture is what it holds in the apps (owner, 11 Dec): a single list added as a row of its own (shared or not) shows its
+  titles' posters, as any row of titles; on the hub's or a group's Home its posters come from someone who follows that Home under its
+  content limit. A collection (My lists, Lists I liked, Shared by a name) shows its lists' pictures stacked as posters are, up to three.
+  learned:D-HM-2.
+- Backups (owner, 11 Dec): the card says "You last downloaded one 7 days ago." (or today, yesterday, "You haven’t downloaded one
+  yet."), not "Last one made", which read as the site making them. Needs a look asks for one after 7 days, not 30: "No backup downloaded
+  in 7 days.", in line with the database's own 7-day restore window.
 - Needs a look, and its notifications, hold only what someone can do (owner, 11 Dec). A person's Trakt sync is a line only when Trakt
   wants them to sign in again, or when MDBList refuses their key. Trakt or MDBList not answering, or Trakt asking the hub to wait, is
   no longer "Their Trakt sync isn’t going through." after an hour, nor the MDBList key line: it goes by itself. Background work's

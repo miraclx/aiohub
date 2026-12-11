@@ -2,7 +2,7 @@ import {useEffect, useRef, useState} from 'react';
 import type React from 'react';
 import {DragDropProvider} from '@dnd-kit/react';
 import {isSortableOperation, useSortable} from '@dnd-kit/react/sortable';
-import {FOR_YOU_KINDS, PICK_MARGIN, PLACE_SHOWN, SECTIONS, TRAKT_IDS, aboutRow, addFrom, arrange, clears, defaultRows, differences, folderFits, fromShare, isPlace, isShared, isSharedList, nextPlace, orderOf, partId, pillOf, reasonOf, runAfter, said as andOf, scoreOf, sharedListRow, sharedRow, shuffleSaid, sourceShown, suggestedFor, suggestionOf, tilesOf} from './data';
+import {FOR_YOU_KINDS, PICK_MARGIN, PLACE_SHOWN, SECTIONS, TRAKT_IDS, aboutRow, addFrom, arrange, clears, defaultRows, differences, folderFits, isPlace, isShared, isSharedList, nextPlace, orderOf, partId, pillOf, reasonOf, runAfter, said as andOf, scoreOf, sharedListRow, sharedRow, shuffleSaid, sourceShown, suggestedFor, suggestionOf, tilesOf} from './data';
 import type {Differences, ForYouDetail, Level, Limit, Picking, Row, Shared, Shown} from './data';
 import {Art, Confirm, Covers, NameField, Posters, Segments, Sheet, Switch, goingArt, goingOf} from './ui';
 import type {Said} from './ui';
@@ -13,11 +13,11 @@ export function Grip({handleRef, label}: {handleRef: (element: Element | null) =
 }
 // On a hub or group Home, a person's own row is a place kept for it: it fills for each person from their own accounts.
 const LATER: Record<string, string> = {
-  'recently-watched': 'Fills for each person from Trakt, MDBList or what they play here',
+  'recently-watched': 'Fills for each person from Trakt, MDBList or what they watch in their apps',
   'watchlist': 'Appears once someone connects Trakt or MDBList. With both, it is one list',
   'recommended-movies': 'Fills for each person from what they watch, and from Trakt', 'recommended-series': 'Fills for each person from what they watch, and from Trakt',
   // Up Next reaches only those whose app's own Next Up can't cover it (data.ts, nextFor).
-  'up-next': 'Shown only to people whose Trakt sync is off', 'new-for-you': 'Fills for each person from Trakt, or from what they watch here and their watchlist',
+  'up-next': 'Shown only to people whose Trakt sync is off', 'new-for-you': 'Fills for each person from Trakt, or from what they watch in their apps and their watchlist',
 };
 // On a hub or group Home a pick place is kept for each person too: what fills it is picked for them every day.
 const laterOf = (row: Row) => isPlace(row.id) ? `${PLACE_SHOWN.title} · ${EACH}` : LATER[row.id] ?? `${row.source} · Appears once someone connects Trakt`;
@@ -53,10 +53,10 @@ function pickOf(reason: string, kind: string, times?: Times, kept?: boolean) {
   const next = nextOf(times);
   return `${kind === 'popular' ? 'Popular titles · ' : reason ? `${reason.charAt(0).toUpperCase()}${reason.slice(1)} · ` : ''}${kept ? 'kept' : next === undefined ? 'picks again each day' : next ? `picks again ${atOf(next)}` : 'picks again soon'}`;
 }
-/* The same in the row's sheet, in a sentence. */
-function againOf(times?: Times) {
+/* The same in the row's sheet, in a sentence, and what a finished watch does (worker/foryou.ts, again: 3 a day). */
+function againOf(mine: boolean, times?: Times) {
   const next = nextOf(times), when = next === undefined ? 'Each day' : next ? atOf(next) : 'Soon';
-  return `${when.charAt(0).toUpperCase()}${when.slice(1)} it picks again, and it could be any kind, or nothing if nothing is good enough.`;
+  return `${when.charAt(0).toUpperCase()}${when.slice(1)} it picks again, and it could be any kind, or nothing if nothing is good enough. After ${mine ? 'you finish' : 'they finish'} something, ${mine ? 'your' : 'their'} daily rows are worked out again, up to three times a day.`;
 }
 const kindTitle = (kind: string) => FOR_YOU_KINDS.find(item => item.id === kind)?.title ?? 'Popular';
 /* When a title was watched, in the viewer's own days: "today", "on Tuesday", "on 3 Nov". */
@@ -150,18 +150,19 @@ function emptyOf(row: Row, limit: Limit, lists?: Folder[]) {
   const all = foldersOf(row, lists), fit = all?.filter(item => !row.covers || folderFits(row.id, item.image, limit));
   return !all?.length ? '' : !fit!.length ? 'Not shown under this content limit' : fit!.every(item => item.hidden) ? 'Every folder is hidden' : '';
 }
-/* A row's pictures: its folders as the player apps show them, without the hidden ones and the ones its content limit leaves out; a
-   row of one catalog, its posters. Someone else's shared lists show each list's own picture, wide (a blank one until it is worked
-   out), and so do a person's own lists, those that have one. A suggested row's folders are in small copies kept on this site
-   (listsOf); without any, posters. `all`: every one there is, to scroll through (the row's sheet); otherwise as many as the row's
-   line shows. */
+/* A row's pictures, by one rule: what the row holds in the player apps, stacked the same way (owner, 11 Dec). A row of titles (any
+   one catalog, a single list added as a row of its own among them, shared or not) shows its titles' posters. A collection (My lists,
+   Lists I liked, Shared by <name>, a row of folders) shows its tiles as the apps show them, without the hidden ones and the ones its
+   content limit leaves out: each list's own wide picture (a blank one until it is worked out), a suggested row's folders in small
+   copies kept on this site (listsOf); without any, posters. `all`: every one there is, to scroll through (the row's sheet); otherwise
+   as many as the row's line shows, stacked as its posters would be (styles.css, .row-art). */
 function RowArt({row, limit, lists, person, all}: {row: Row; limit: Limit; lists?: Folder[]; person?: string; all?: boolean}) {
-  const shown = foldersOf(row, lists)?.filter(item => !item.hidden && (fromShare(row.id) || item.image) && (!row.covers || folderFits(row.id, item.image, limit)));
-  return shown?.length || fromShare(row.id) ? <Covers items={shown ?? []} tall={!!suggestionOf(row.id)} all={all}/> : <Art row={row.covers ? {...row, covers: undefined} : row} person={person} all={all}/>;
+  const shown = foldersOf(row, lists)?.filter(item => !item.hidden && (isShared(row.id) || item.image) && (!row.covers || folderFits(row.id, item.image, limit)));
+  return shown?.length || isShared(row.id) ? <Covers items={shown ?? []} tall={!!suggestionOf(row.id)} all={all}/> : <Art row={row.covers ? {...row, covers: undefined} : row} person={person} all={all}/>;
 }
 /* A row of this Home: one line, to drag, switch on or off, or open (its sheet has the rest: every picture, what it is, its name,
    Remove for a row added). A row switched off stays where it is, greyed, its switch off, and can still be dragged and opened: nothing
-   is hidden (learned:D-HM-2). Where it comes from is said in grey before its kind: the account it is from, or "Yours" (lineOf, above). */
+   is hidden (learned:D-HM-3). Where it comes from is said in grey before its kind: the account it is from, or "Yours" (lineOf, above). */
 /* `mark`: how this row differs from the Home above, on a Home with its own changes (data.ts, differences): a filled dot for a row
    on here only, an outlined one for a row moved, renamed or arranged here; its words on hover, or on a tap of the dot.
    `place`: a pick place's number among those on this Home, as Kinds of pick numbers them (settings.tsx, ForYouEditor), in a pill
@@ -271,10 +272,10 @@ export function HomeEditor({rows, level, onChange, tag, pill, lists = [], needs 
     let timer = 0; const look = () => {if (!document.hidden) void onRefresh(); timer = window.setTimeout(look, AGAIN_EVERY);};
     timer = window.setTimeout(look, Math.max(1000, dueAt.current * 1000 - Date.now())); return () => window.clearTimeout(timer);
   }, [due, onRefresh]);
-  /* What a row of lists is made of, before this Home arranges it: someone's shared lists (or the one that is a row of its own), the
-     person's own lists, or a suggested row's parts. */
+  /* What a row of lists is made of, before this Home arranges it: someone's shared lists, the person's own lists, or a suggested
+     row's parts. A single list as a row of its own is a row of titles, not of lists: none. */
   const listsOf = (row: Row): Folder[] | undefined => {
-    if (fromShare(row.id)) return shared.filter(share => isSharedList(row.id) || share.id === row.id).flatMap(share => share.lists).filter(list => isShared(row.id) || list.id === row.id).map(list => ({id: list.id, title: list.title, image: list.cover || ''}));
+    if (isShared(row.id)) return shared.filter(share => share.id === row.id).flatMap(share => share.lists).map(list => ({id: list.id, title: list.title, image: list.cover || ''}));
     if (isShelf(row.id)) return times?.tiles?.filter(tile => !!tile.liked === (row.id === LIKED_ROW));
     const parts = suggestionOf(row.id)?.parts ?? [];
     return parts.length > 1 ? parts.map(({title, part, cover}) => ({id: partId(part), title, image: cover ?? ''})) : undefined;
@@ -288,7 +289,7 @@ export function HomeEditor({rows, level, onChange, tag, pill, lists = [], needs 
   const theirs = mine ? lists : [], picked = suggestedFor(id => rows.some(row => row.id === id), limit, listsOk, new Date(), level === 'own' ? because : {});
   /* Remove, in a row's sheet, for a row added at this level only (a pick place added from Add row too, beyond the ones every Home
      starts with): it leaves the list, with what was set for it, and Add row offers it again as new. Undo, on its toast, puts it back
-     as it was, where it was. A built-in row, or one from the Home above, has only its switch (learned:D-HM-2). */
+     as it was, where it was. A built-in row, or one from the Home above, has only its switch (learned:D-HM-3). */
   const removable = (row: Row) => canArrange && row.origin === level && (isPlace(row.id) ? !STARTING_PLACES.has(row.id) : !row.core);
   const drop = (row: Row) => {
     const at = rows.findIndex(item => item.id === row.id), name = placeName(row);
@@ -342,11 +343,11 @@ export function HomeEditor({rows, level, onChange, tag, pill, lists = [], needs 
     </DragDropProvider>
     {!on.length && <p className="empty">Nothing else on Home yet.{canArrange && rows.length ? ' Switch a row on to show it.' : canAdd ? ' Add a row to show one.' : ''}</p>}
     {adding && <Sheet title="Add a row" onClose={() => setAdding(false)}>
-      {/* A picked row first. Never "On Home" like the rest: each tap adds one more, at the top. */}
-      <ul className="picks compact quick-rows" aria-label="Picked rows"><li><button type="button" onClick={() => {
+      {/* A daily row first. Never "On Home" like the rest: each tap adds one more, at the top. */}
+      <ul className="picks compact quick-rows" aria-label="Daily rows"><li><button type="button" onClick={() => {
         const when = picking ? pickingWords(picking) : '';
-        onChange(withOne(), `Added a picked row${when ? `. ${when}` : ''}`); setAdding(false);
-      }}><span><strong>{placesOn ? 'Another picked row' : 'A picked row'}</strong><small>{mine ? 'The best of what’s picked for you each day, from what you watch and what’s going on in film. Empty on a day with nothing good enough' : 'The best of what’s picked for each person each day, from what they watch and what’s going on in film. Empty on a day with nothing good enough'}{placesOn ? ` · ${placesOn} on Home` : ''}</small></span></button></li></ul>
+        onChange(withOne(), `Added a daily row${when ? `. ${when}` : ''}`); setAdding(false);
+      }}><span><strong>{placesOn ? 'Another daily row' : 'A daily row'}</strong><small>{mine ? 'The best of what’s picked for you each day, from what you watch and what’s going on in film. Empty on a day with nothing good enough' : 'The best of what’s picked for each person each day, from what they watch and what’s going on in film. Empty on a day with nothing good enough'}{placesOn ? ` · ${placesOn} on Home` : ''}</small></span></button></li></ul>
       <form className="link-form" onSubmit={event => {
         event.preventDefault(); const text = link.trim(); if (!text) return;
         void find(text).then(add, (error: Error) => fail?.(error.message));
@@ -410,7 +411,7 @@ export function HomeEditor({rows, level, onChange, tag, pill, lists = [], needs 
       <div className="sheet-lead story">
         <p>This row takes one of the day’s best picks for {mine ? 'you' : 'them'}, from what {mine ? 'you' : 'they'} watch and what’s going on in film. Today it’s “{place.title}”{now && reasonOf(now, mine) ? `: ${reasonOf(now, mine)}` : ''}.</p>
         {reason && <p className="muted">{reason}</p>}
-        <p className="muted">{now?.keep ? `Kept: it stays “${place.title}” until you let it change.` : againOf(times)}</p>
+        <p className="muted">{now?.keep ? `Kept: it stays “${place.title}” until you let it change.` : againOf(mine, times)}</p>
         {/* Kept, the place holds this pick at the daily pick until let go; a kind switched off or a content limit still lets it go. */}
         {onPlace && <button type="button" className="ghost" onClick={() => closing(place.id, {keep: !now?.keep}, now?.keep ? 'It changes again from the next daily pick.' : 'Kept. It stays until you let it change.')}>{now?.keep ? 'Let it change again' : `Keep “${place.title}”`}</button>}
       </div>
