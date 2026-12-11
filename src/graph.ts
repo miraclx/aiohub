@@ -11,7 +11,7 @@
    `unshared` one no longer shared; `left` they left the hub, and `back` whoever runs it brought them back: worker/api.ts, leave), or a
    node made anew (its id). */
 export type Change = 'finished' | 'played' | 'watchlist' | 'rows' | 'accounts' | 'shared' | 'unshared' | 'left' | 'back' | NodeId;
-/* How much of a node a change makes again: `all` of it; `one` part of it (`most` a day, then nothing); `reading` only the parts that
+/* How much of a node a change makes again: `all` of it; `one` part of it; `most`: that many times a day at most, then nothing; `reading` only the parts that
    read what changed; `clock` nothing until its clock (it is read as it is when the node is next made); `stops` none of theirs at all,
    with what is kept of theirs left as it is, until another change lets it go on (someone who left: each step passes them by as it
    looks for who is due, by people.left_at: worker/util.ts, stayed). `after`: once it has been quiet that many seconds. `unless`: when
@@ -66,10 +66,10 @@ export const NODES: Record<NodeId, Node> = {
     waits: 'Waits for a day, a change to someone’s lists, or Check now.'},
   // A person's picks (worker/foryou.ts; learned:D-PK-1): every place from one pool, at the pick hour, and by these edges.
   picks: {scope: 'person', inputs: ['their activity', 'their accounts’ lists', 'their settings and places', 'what is going on', 'outside answers', 'the Top 10 charts'],
-    edges: [{on: 'finished', remakes: 'one', most: 3, mark: true}, {on: 'rows', remakes: 'all', unless: 'what their picks depend on is as it was', mark: true},
+    edges: [{on: 'finished', remakes: 'all', most: 3, mark: true}, {on: 'rows', remakes: 'all', unless: 'what their picks depend on is as it was', mark: true},
       {on: 'watchlist', remakes: 'clock'}, {on: 'moments', remakes: 'clock'}, {on: 'played', remakes: 'clock'}, {on: 'left', remakes: 'stops'}, {on: 'back', remakes: 'clock'}],
     clock: {hour: 5, env: 'FORYOU_HOUR'}, outputs: ['setups', 'kept'], calls: 22,
-    waits: 'Waits for {hour} each day. A finished watch picks one row again (3 a day); a change to someone’s rows, kinds of pick or limit picks all of theirs. A watchlist change or something new going on waits for the day’s picks.'},
+    waits: 'Waits for {hour} each day. A finished watch works someone’s daily rows out again (3 a day); a change to someone’s rows, kinds of pick or limit picks all of theirs. A watchlist change or something new going on waits for the day’s picks.'},
   // The ratings a content limit waits for (worker/limit.ts): twenty a run while a title waits.
   ratings: {scope: 'person', inputs: ['titles a Kids or Teens row is waiting on'], edges: [{on: 'left', remakes: 'stops'}, {on: 'back', remakes: 'all'}], outputs: ['kept'], calls: 20,
     waits: 'Waits for a title a Kids or Teens row can’t show yet. Looked up when nothing else is due, and every half hour on a busy day.'},
@@ -90,7 +90,7 @@ export const NODES: Record<NodeId, Node> = {
     waits: 'Waits for half an hour after someone watches or saves something, or a week. A few people at a time, at least every half hour while any is due.'},
   // The setups kept ready on the next servers in line (worker/native.ts, ready and homesReady).
   ready: {scope: 'hub', inputs: ['setups'], edges: [{on: 'setups', remakes: 'all'}, {on: 'left', remakes: 'stops'}], age: DAY, outputs: [], calls: 12,
-    waits: 'Waits for a change on the live server, or another server becoming next in line; a person’s Home also once a day. A few at a time.'},
+    waits: 'Waits for a change on the server in use, or another server becoming the backup; a person’s Home also once a day. A few at a time.'},
   // The refresher call (worker/notice.ts): one call when a change reached the apps.
   refresher: {scope: 'hub', inputs: ['setups that reached the apps'], edges: [{on: 'setups', remakes: 'all'}], outputs: [], calls: 1,
     waits: 'Waits for a Home change to reach the apps. A call that didn’t go through is tried once more on the next run.'},

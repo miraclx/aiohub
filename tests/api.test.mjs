@@ -81,6 +81,19 @@ const TITLES = {
     {Id: `${v}-ja`, Name: 'JA', DefaultAudioStreamIndex: 1, MediaStreams: [{Type: 'Video', Index: 0}, {Type: 'Audio', Index: 1, Language: 'eng'}, {Type: 'Audio', Index: 2, Language: 'ja'}]}].map(source => ({...source, Path: `https://streams.example/${source.Id}.mkv`, Protocol: 'Http', IsRemote: true, SupportsDirectPlay: true, Container: 'mkv', DefaultSubtitleStreamIndex: null}))}])),
   'film-gate': {Name: 'Lantern Road', Type: 'Movie', RunTimeTicks: 5400 * 1e7, MediaSources: ['1080p', '2160p'].map((name, n) => ({Id: `src${n}0000000000000000000000000000`, Name: name, Path: `https://streams.example/${n}.mkv`, Protocol: 'Http', IsRemote: true, SupportsDirectPlay: true, Container: 'mkv'}))},
 };
+/* A socket asked of a person's own AIOMetadata setup (/jellyfin/<setup>/socket), as a Jellyfin server takes one: signed in by a header
+   (Authorization or X-Emby-Authorization, Token="…") or in the address (api_key), the setup's own token only; else refused 401. Taken,
+   it says one thing (ForceKeepAlive, as Jellyfin's first message) and stays open. Each is kept (`sockets`: its path, the token it
+   carried and where, and every header it came with). */
+function socketAnswer(request, socket) {
+  const url = new URL(request.url, UP), uuid = /^\/jellyfin\/([0-9a-f-]{36})\/socket$/.exec(url.pathname)?.[1], home = uuid ? fake.homes.get(uuid) : null;
+  const inHeader = ['authorization', 'x-emby-authorization'].map(name => /Token="([^"]+)"/.exec(request.headers[name] ?? '')?.[1]).find(Boolean), inAddress = url.searchParams.get('api_key');
+  (fake.sockets ??= []).push({path: url.pathname, token: inHeader ?? inAddress ?? '', by: inHeader ? 'header' : inAddress ? 'address' : 'none', headers: {...request.headers}});
+  if (!home || !home.token || (inHeader ?? inAddress) !== home.token) {socket.end('HTTP/1.1 401 Unauthorized\r\ncontent-length: 0\r\nconnection: close\r\n\r\n'); return;}
+  const accept = createHash('sha1').update(request.headers['sec-websocket-key'] + '258EAFA5-E914-47DA-95CA-C5AB0DC85B11').digest('base64'), said = Buffer.from(JSON.stringify({MessageType: 'ForceKeepAlive', Data: 60}));
+  socket.write(`HTTP/1.1 101 Switching Protocols\r\nupgrade: websocket\r\nconnection: Upgrade\r\nsec-websocket-accept: ${accept}\r\n\r\n`);
+  socket.write(Buffer.concat([Buffer.from([0x81, said.length]), said])); socket.on('error', () => {});
+}
 http.createServer(async (request, answer) => {
   const send = (status, body) => {answer.writeHead(status, {'content-type': 'application/json'}); answer.end(JSON.stringify(body));};
   const chunks = []; for await (const chunk of request) chunks.push(chunk); const bytes = Buffer.concat(chunks), raw = bytes.toString();
@@ -174,7 +187,7 @@ http.createServer(async (request, answer) => {
   if (fake.refuseAll || /Token="([^"]+)"/.exec(request.headers.authorization ?? '')?.[1] !== fake.upValid) return send(401, {});
   if (request.url.startsWith('/jellyfin/Sessions/Playing')) return send(204, {});
   send(200, {Id: 'upstream-user-id', Name: 'x', Via: `${UP}/jellyfin/thing`});
-}).listen(STANDIN, '127.0.0.1').unref();
+}).on('upgrade', socketAnswer).listen(STANDIN, '127.0.0.1').unref();
 const owner = client(), stranger = client(), guest = client();
 // The hub's one AIOStreams setup; the hub's own Home setup on AIOMetadata (no app signs in to it, and it names no age rating);
 // a person's own setup there, by their name; a group's (it names an age rating, and nobody signs in to it either).
@@ -217,6 +230,17 @@ test('the servers are read under their new names, and under the earlier ones whe
   assert.deepEqual(origins({UP_ORIGIN: 'https://old.example', AIOM_ORIGIN: 'https://oldmeta.example', AIOSTREAMS_ORIGIN: 'https://new.example', AIOMETADATA_ORIGIN: 'https://newmeta.example'}), ['https://new.example', 'https://newmeta.example'], 'the new name wins');
   assert.deepEqual(origins({UP_ORIGIN: 'https://old.example', AIOSTREAMS_ORIGIN: 'https://new.example'}), ['https://new.example', undefined]);
   assert.deepEqual([undefined, 'https://play.example/', '', 'off', 'not an address'].map(WEB_PLAYER => webPlayer({WEB_PLAYER})), ['https://web.aiostreams.org', 'https://play.example', '', '', '']);
+});
+// An error line says which kind of request it came with (worker/util.ts, routeOf; learned:L-CF-03), in a word of the hub's own.
+test('an error line names the kind of request it came with by a word of its own, never anything taken from the path', {skip: !process.features.typescript}, async () => {
+  const {routeOf, API_WORDS} = await import('../worker/util.ts'), id = 'a142020000000f1bb2000c001e010000', dashed = 'a1420200-0000-0f1b-b200-0c001e010000';
+  assert.deepEqual([`/Items/${id}`, `/Users/u1/Items/${dashed}`, `/Items/${id}/PlaybackInfo`, `/Items/${id}/MediaSources`, '/Users/u1/Items', '/Items/Latest', '/Items/Resume', `/Videos/${id}/stream.mkv`,
+    `/Videos/${id}/${id}/Subtitles/3/0/Stream.srt`, `/Items/${id}/Images/Primary`, `/Shows/${dashed}/Episodes`, `/Shows/${dashed}/Seasons`, '/Shows/NextUp', '/Sessions/Playing/Progress', `/UserPlayedItems/${id}`,
+    `/Users/u1/FavoriteItems/${id}`, '/socket', '/System/Info/Public', '/Search/Hints', '/k7m2x9', '/abcdef/Items', `/${id}`, '/'].map(routeOf),
+  ['versions', 'versions', 'versions', 'versions', 'items', 'items', 'items', 'stream', 'subtitles', 'images', 'episodes', 'seasons', 'shows', 'reports', 'marks', 'marks', 'socket', 'system', 'search', 'other', 'other', 'other', 'other']);
+  assert.deepEqual(['/api/state', '/api/people/ada/signin', '/api/streams/t0k3n/manifest.json', '/api/k7m2x9', '/api/abcdef', '/api/__test/sql'].map(routeOf), ['api:state', 'api:people', 'api:streams', 'api:other', 'api:other', 'api:other']);
+  // Every first word the API goes by (api.ts) is a label of its own.
+  for (const [, word] of readFileSync('worker/api.ts', 'utf8').matchAll(/first === '([^']+)'/g)) assert.ok(API_WORDS.has(word), word);
 });
 test('nothing is readable signed out', async () => {
   assert.equal((await stranger('GET', '/api/state')).status, 401);
@@ -527,8 +551,15 @@ test('the player address: each person on their own AIOMetadata setup, one kept s
   assert.deepEqual(hubHome().config.collections, []); assert.equal(hubHome().config.apiKeys.mdblist, undefined);
   assert.ok(!hubHome().config.catalogs.some(item => item.source === 'mdblist'));
   assert.equal((await owner('GET', '/api/state')).body.hub.people.find(person => person.id === 'ada').ready, true);
+  // Her setup refusing the hub's sign-in for her (its app password not the one kept, here): the app is told plainly, with nothing of the
+  // server, and the failure is kept for the manager's Needs a look (front.ts, SIGNIN_FAILING); the next good sign-in lets it go.
+  {const config = playerOf('Ada L').config, kept = config.jellyfinAppPassword; config.jellyfinAppPassword = 'not-hers';
+    const refused = await stranger('POST', `${at}/Users/AuthenticateByName`, {Username: 'Ada L', Pw: player}, app('', 'd0')); config.jellyfinAppPassword = kept;
+    assert.deepEqual([refused.status, refused.body.Message], [502, 'Couldn’t sign in just now. Try again in a few minutes.']);
+    assert.deepEqual(sql("SELECT person, at = json_extract(items, '$.since') AS one FROM rows_cache WHERE kind = 'signin-failing'"), [{person: 'ada', one: 1}]);}
   const first = await stranger('POST', `${at}/Users/AuthenticateByName`, {Username: 'Ada L', Pw: player}, {...app(), 'x-test-city': 'Abuja', 'x-test-country': 'NG', 'x-test-net': 'Example Fibre, Inc.'});
   assert.equal(first.status, 200); assert.equal(first.body.User.Name, 'Ada L'); assert.match(first.body.AccessToken, /^hub/); assert.equal(fake.signIns, 1);
+  assert.deepEqual(sql("SELECT person FROM rows_cache WHERE kind = 'signin-failing'"), [], 'a good sign-in lets it go');
   // Her own setup's id and token never reach the app, and AIOStreams signed nobody in.
   const hers = [...fake.homes.entries()].find(([, made]) => made === playerOf('Ada L'))[0];
   assert.ok(!JSON.stringify(first.body).includes(hers) && !JSON.stringify(first.body).includes('aiom-token')); assert.equal(fake.upSignIns, 0);
@@ -1809,7 +1840,7 @@ test('Web Push as the RFCs say: a message sealed for one device (RFC 8291, its o
   const example = await encrypt(u('V2hlbiBJIGdyb3cgdXAsIEkgd2FudCB0byBiZSBhIHdhdGVybWVsb24'), u('BCVxsr7N_eNgVRqvHtD0zTZsEc6-VV-JvLexhqUzORcxaOzi6-AYWXvTBHm4bjyPjs7Vd8pZGH6SRpkNtoIAiw4'), u('BTBZMqHH6r4Tts7J_aSIgg'), {pair: {privateKey}, raw: asPublic}, u('DGv6ra1nlYgDCS1FRnbzlw'));
   assert.equal(b(example), 'DGv6ra1nlYgDCS1FRnbzlwAAEABBBP4z9KsN6nGRTbVYI_c7VJSPQTBtkgcy27mlmlMoZIIgDll6e3vCYLocInmYWAmS6TlzAC8wEqKK6PBru3jl7A_yl95bQpu6cVPTpK4Mqgkf1CXztLVBSt2Ks3oZwbuwXPXLWyouBWLVWGNWQexSgSxsj_Qulcy4a-fN');
   // Any message, with a key pair made for it alone: the device reads it back with its own keys, and two are never alike.
-  const device = deviceFor('unit'), text = JSON.stringify({title: 'It needs you', body: 'Ada left the hub.', open: '#/hub/status'});
+  const device = deviceFor('unit'), text = JSON.stringify({title: 'Needs a Look', body: 'Ada left the hub.', open: '#/hub/status'});
   const [one, two] = await Promise.all([1, 2].map(() => encrypt(new TextEncoder().encode(text), device.ecdh.getPublicKey(), device.auth)));
   const read = opened(Buffer.from(one), device); assert.equal(read.text, text); assert.equal(read.rs, 4096); assert.equal(read.keyid.length, 65);
   assert.notEqual(b(one), b(two)); assert.equal(opened(Buffer.from(two), device).text, text);
@@ -1846,7 +1877,7 @@ test('notifications on a device: the site’s key made once and kept sealed; a d
   const settle = async (from, n) => {for (let i = 0; i < 100 && pushed().length < from + n; i++) await new Promise(done => setTimeout(done, 50)); await new Promise(done => setTimeout(done, 300));};
   let from = pushed().length; assert.equal((await owner('PUT', '/api/push', {...phone.json, on: true})).status, 200); await settle(from, 1);
   const hello = pushed().slice(from); assert.deepEqual(hello.map(one => one.path), ['/notify/fcm.googleapis.com/fcm/send/owner-phone']);
-  assert.deepEqual(JSON.parse(opened(hello[0].body, phone).text), {title: 'Notifications are on', body: 'Your hub can reach you on this device.', open: '#/hub/status'});
+  assert.deepEqual(JSON.parse(opened(hello[0].body, phone).text), {title: 'Notifications Are On', body: 'Your hub can reach you on this device.', open: '#/hub/status'});
   assert.deepEqual([hello[0].headers.ttl, hello[0].headers.urgency], ['300', 'high']);
   // Once for each turning on: the same device sent again by the same sign-in is not told again, tap or not.
   from = pushed().length; for (const again of [{...phone.json, on: true}, phone.json]) assert.equal((await owner('PUT', '/api/push', again)).status, 200);
@@ -1859,7 +1890,7 @@ test('notifications on a device: the site’s key made once and kept sealed; a d
   const test_ = pushed().slice(from); assert.equal(test_.length, 1); assert.equal(test_[0].path, '/notify/fcm.googleapis.com/fcm/send/owner-phone');
   assert.deepEqual([test_[0].headers['content-encoding'], test_[0].headers['content-type'], test_[0].headers.ttl, test_[0].headers.urgency], ['aes128gcm', 'application/octet-stream', '300', 'high']);
   const claims = vapidOf(test_[0].headers.authorization, key, 'https://fcm.googleapis.com'); assert.equal(claims.sub, BASE); assert.ok(claims.exp > Date.now() / 1000 && claims.exp <= Date.now() / 1000 + 86400);
-  assert.deepEqual(JSON.parse(opened(test_[0].body, phone).text), {title: 'A test', body: 'This is how your hub’s notifications look.', open: '#/hub/status'});
+  assert.deepEqual(JSON.parse(opened(test_[0].body, phone).text), {title: 'A Test', body: 'This is how your hub’s notifications look.', open: '#/hub/status'});
   // When the last one was sent, for the card's line ("On · 1 device · Sent 12:04"), and that it went through.
   let shown = (await owner('GET', '/api/state')).body.hub.push; assert.ok(Math.abs(shown.last - Date.now() / 1000) < 60, JSON.stringify(shown)); assert.equal(shown.failing, undefined);
   // The manager's lines go to their devices (worker/failover.ts, send): a new line under Needs a look (worker/needs.ts), as it is said,
@@ -1874,7 +1905,7 @@ test('notifications on a device: the site’s key made once and kept sealed; a d
   try {
     sql(`UPDATE people SET left_at = unixepoch() WHERE hub = '${hubId}' AND id = 'ada'; UPDATE rows_cache SET at = at - 1000 WHERE hub = '${hubId}' AND kind = 'needs'`); await step();
     const told = pushed().slice(from).map(one => ({one, said: JSON.parse(opened(one.body, phone).text)})).filter(({said}) => said.body.endsWith('left the hub.'));
-    assert.equal(told.length, 1); assert.deepEqual(told[0].said, {title: 'It needs you', body: `${ada} left the hub.`, open: '#/hub/status'});
+    assert.equal(told.length, 1); assert.deepEqual(told[0].said, {title: 'Needs a Look', body: `${ada} left the hub.`, open: '#/hub/status'});
     assert.deepEqual([told[0].one.headers.ttl, told[0].one.headers.urgency], ['86400', 'high']); vapidOf(told[0].one.headers.authorization, key, 'https://fcm.googleapis.com');
   } finally {sql(`UPDATE people SET left_at = 0 WHERE hub = '${hubId}' AND id = 'ada'; DELETE FROM rows_cache WHERE hub = '${hubId}' AND kind = 'needs'; DELETE FROM sessions WHERE id = '${twice.id}'`);}
   // A device its push service no longer has (410, as for one that dropped it) is forgotten at the first send; one busy (429) is kept.
@@ -1897,7 +1928,7 @@ test('notifications on a device: the site’s key made once and kept sealed; a d
   // opening their own page; nothing to the manager's.
   const theirs = deviceFor('ada-phone'); from = pushed().length; assert.equal((await guest('PUT', '/api/push', {...theirs.json, on: true})).status, 200); await settle(from, 1);
   const theirHello = pushed().slice(from); assert.deepEqual(theirHello.map(one => one.path), ['/notify/fcm.googleapis.com/fcm/send/ada-phone']);
-  assert.deepEqual(JSON.parse(opened(theirHello[0].body, theirs).text), {title: 'Notifications are on', body: 'Your hub can reach you on this device.', open: '#/me'});
+  assert.deepEqual(JSON.parse(opened(theirHello[0].body, theirs).text), {title: 'Notifications Are On', body: 'Your hub can reach you on this device.', open: '#/me'});
   from = pushed().length; assert.equal((await guest('PUT', '/api/push', {...theirs.json, on: true})).status, 200); await settle(from, 1); assert.equal(pushed().length, from, 'told once');
   assert.deepEqual(sql("SELECT person FROM pushes WHERE person != '#hub'").map(one => one.person), ['ada']);
   assert.deepEqual(await pushOf(guest), {devices: 1, here: true}); assert.deepEqual(await pushOf(owner), {devices: 1, here: true});
@@ -1975,12 +2006,12 @@ test('a member’s own notifications, in words: nearing the daily limit (the sha
   const midnight = Date.UTC(2026, 11, 9) / 1000;
   const at = midnight + 17 * 3600 + 40 * 60, ada = {id: 'ada', count: 0, limit: 1000, needs: []}, said = lines => lines.map(line => [line.kind, line.key, line.title, line.body, line.open]);
   assert.deepEqual(said(linesOf({...ada, count: 799}, at)), []);
-  assert.deepEqual(said(linesOf({...ada, count: 800}, at)), [['near', 'near 2026-12-09', 'Daily limit', 'You’ve used 80% of today’s limit.', '#/me/you']]);
+  assert.deepEqual(said(linesOf({...ada, count: 800}, at)), [['near', 'near 2026-12-09', 'Daily Limit', 'You’ve used 80% of today’s limit.', '#/me/you']]);
   assert.equal(linesOf({...ada, count: 999}, at)[0].body, 'You’ve used 99% of today’s limit.', 'the share used, rounded down: never 100% short of the limit');
-  assert.deepEqual(said(linesOf({...ada, count: 1000}, at)), [['limit', 'limit 2026-12-09', 'Daily limit', 'You’ve reached today’s limit. Plays start again in about 6 hours.', '#/me/you']]);
+  assert.deepEqual(said(linesOf({...ada, count: 1000}, at)), [['limit', 'limit 2026-12-09', 'Daily Limit', 'You’ve reached today’s limit. Plays start again in about 6 hours.', '#/me/you']]);
   assert.equal(linesOf({...ada, count: 1000}, midnight + 23.5 * 3600)[0].body, 'You’ve reached today’s limit. Plays start again in under an hour.');
   assert.deepEqual(said(linesOf({...ada, limit: 0, count: 5000}, at)), [], 'no limit, nothing');
-  assert.deepEqual(said(linesOf({...ada, needs: ['trakt-again', 'silent Strand · Mac', 'limit', 'owed']}, at)), [['trakt', 'trakt-again', 'Trakt', 'Trakt needs you to sign in again.', '#/me/accounts'], ['silent', 'silent Strand · Mac', 'Your apps', 'Strand stopped reporting plays. Check it’s up to date.', '#/me/devices']]);
+  assert.deepEqual(said(linesOf({...ada, needs: ['trakt-again', 'silent Strand · Mac', 'limit', 'owed']}, at)), [['trakt', 'trakt-again', 'Trakt', 'Trakt needs you to sign in again.', '#/me/accounts'], ['silent', 'silent Strand · Mac', 'Your Apps', 'Looks like you’re watching on Strand, but it isn’t sending your progress. Check it’s up to date.', '#/me/devices']]);
   for (const away of [{paused: true}, {left: true}]) assert.deepEqual(linesOf({...ada, ...away, count: 1000, needs: ['trakt-again', 'silent Strand · Mac']}, at), [], JSON.stringify(away));
   // Trakt refusing her own account in the last day (worker/trakt.ts, ACCOUNT_REFUSED): locked, or a list or her watchlist full. Hers alone
   // (learned:D-ST-2); not another refusal, and not while Trakt wants her to sign in again, which says more.
@@ -2015,7 +2046,7 @@ test('a member is told on their devices: nearing their limit, then reaching it, 
     assert.equal((await owner('PUT', '/api/push/off', {off: ['near']})).status, 404, 'the manager’s lines have no kinds');
     const opened_ = (from, device, end) => pushed().slice(from).filter(one => one.path.endsWith(end)).map(one => ({said: JSON.parse(opened(one.body, device).text), ttl: one.headers.ttl}));
     const start = pushed().length; let from = start; sql(`INSERT INTO requests_people (day, hub, person, count, extra) VALUES ('${day}', '${hubId}', 'ada', 820, 0) ON CONFLICT DO UPDATE SET count = 820, extra = 0`); await step();
-    assert.deepEqual(opened_(from, phone, '/ada-member-phone'), [{said: {title: 'Daily limit', body: 'You’ve used 82% of today’s limit.', open: '#/me/you'}, ttl: '21600'}]);
+    assert.deepEqual(opened_(from, phone, '/ada-member-phone'), [{said: {title: 'Daily Limit', body: 'You’ve used 82% of today’s limit.', open: '#/me/you'}, ttl: '21600'}]);
     assert.deepEqual(opened_(from, laptopDevice, '/ada-member-laptop'), [], 'turned off on the laptop');
     from = pushed().length; await step(); assert.equal(pushed().length, from, 'once that day');
     sql(`UPDATE requests_people SET count = 1000 WHERE hub = '${hubId}' AND person = 'ada' AND day = '${day}'`); await step();
@@ -2205,6 +2236,43 @@ test('a person served by their own AIOMetadata setup never sees its id, its addr
   for (const path of ['/AIOStreams/Users', '/AIOStreams/Activity', '/AIOStreams/History/Export', '/AIOStreams/Token']) assert.equal((await raw(path, token)).status, 403, path);
   // Before anyone signs in the app asks the hub's AIOStreams server, which is whose id every server answer carries. It signed nobody in.
   assert.equal((await raw('/System/Info/Public')).text.includes('aiosserverid'), true); assert.equal(fake.upSignIns, before);
+});
+/* Opens a socket at the hub as an app does (`headers`: its own), and reads the first thing said on it: {status: 101, said} once it opens,
+   else {status} as answered. */
+const socketTo = (path, headers = {}) => new Promise((done, failed) => {
+  const asked = http.request(BASE + path, {headers: {connection: 'Upgrade', upgrade: 'websocket', 'sec-websocket-version': '13', 'sec-websocket-key': randomBytes(16).toString('base64'), ...headers}});
+  const timer = setTimeout(() => {asked.destroy(); failed(new Error(`no answer for ${path}`));}, 15_000);
+  asked.on('upgrade', (answer, socket, head) => {
+    let got = Buffer.from(head);
+    const read = more => {got = Buffer.concat([got, more]); if (got.length < 2 || got.length < 2 + (got[1] & 0x7f)) return; clearTimeout(timer); socket.destroy(); done({status: answer.statusCode, said: JSON.parse(got.subarray(2, 2 + (got[1] & 0x7f)).toString())});};
+    socket.on('data', read); socket.on('error', () => {}); read(Buffer.alloc(0));
+  });
+  asked.on('response', answer => {clearTimeout(timer); answer.resume(); done({status: answer.statusCode});});
+  asked.on('error', error => {clearTimeout(timer); failed(error);}); asked.end();
+});
+test('a socket reaches the person’s own server signed in as them, by a header alone (Odin 1.2026.308) or in its address, and carries nothing else of the app’s; a sign-in the hub does not know is refused', async () => {
+  const ben = (await owner('GET', '/api/state')).body.hub.people.find(person => person.id === 'ben'), pass = (await owner('GET', '/api/people/ben/signin')).body.password;
+  const uuid = [...fake.homes.entries()].find(([, made]) => made === playerOf('Benjamin'))[0], at = `/h/${hub.code}`;
+  const odin = token => ({'x-emby-authorization': `MediaBrowser Client="Odin", Device="Phone", DeviceId="odin-ws", Version="1.2026.308"${token ? `, Token="${token}"` : ''}`});
+  const signed = await stranger('POST', `${at}/Users/AuthenticateByName`, {Username: ben.name, Pw: pass}, odin()); assert.equal(signed.status, 200);
+  // (Its first request, which has the hub sign in at their server, by Authorization: the stand-in reads only that one outside a socket.)
+  const token = signed.body.AccessToken; assert.equal((await stranger('GET', `${at}/System/Info`, undefined, {authorization: odin(token)['x-emby-authorization']})).status, 200);
+  const signIns = fake.signIns, theirs = playerOf('Benjamin').token; fake.sockets = [];
+  // By the header alone, as Odin 1.2026.308 signs its socket in; then by the address, as later Odin does. Either reaches their server
+  // signed in with its own token, and opens: what it says comes through.
+  const byHeader = await socketTo(`${at}/socket`, {...odin(token), cookie: 'kept=1', origin: 'https://app.example', 'accept-language': 'it'});
+  assert.equal(byHeader.status, 101); assert.equal(byHeader.said.MessageType, 'ForceKeepAlive');
+  const byAddress = await socketTo(`${at}/socket?api_key=${token}&deviceId=odin-ws`);
+  assert.equal(byAddress.status, 101); assert.equal(byAddress.said.MessageType, 'ForceKeepAlive');
+  assert.deepEqual(fake.sockets.map(socket => [socket.path, socket.by, socket.token === theirs]), [[`/jellyfin/${uuid}/socket`, 'header', true], [`/jellyfin/${uuid}/socket`, 'address', true]]);
+  // The hub's own token never reaches their server, nor anything of the app's but its sign-in; and nobody was signed in anew there.
+  assert.ok(!JSON.stringify(fake.sockets).includes(token));
+  for (const name of ['cookie', 'origin', 'accept-language']) assert.equal(fake.sockets[0].headers[name], undefined, name);
+  assert.equal(fake.signIns, signIns);
+  // A sign-in the hub does not know: refused by the hub, in a header or in the address, and their server is not asked.
+  assert.equal((await socketTo(`${at}/socket`, odin('not-a-hub-token'))).status, 401);
+  assert.equal((await socketTo(`${at}/socket?api_key=not-a-hub-token`)).status, 401);
+  assert.equal(fake.sockets.length, 2); assert.equal(fake.signIns, signIns);
 });
 test('requests are counted per day, hub and app, and per person, never what; the manager hears past 60% of the site’s allowance (DAILY_REQUESTS; unset, the free plan’s 100,000, said as such), and nothing with it set to 0', async () => {
   // The test run counts every request, as one (worker/requests.ts); a real site counts one in twenty, as twenty.
@@ -2948,13 +3016,13 @@ test('Watched titles: every stored shape at the hub, a group and a person reads 
 });
 /* The source graph as declared (src/graph.ts; docs/graph.md, step 4): which change remakes how much of a person's picks, the clocks,
    and every edge a change marks has its mark in the Worker (worker/graph.ts). */
-test('the source graph: a finished watch re-picks one place, 3 a day; a change of rows or settings re-picks all; a watchlist change or something new going on waits for the pick hour; leaving stops everything made for them, and coming back makes their setups again; a change with no edge remakes nothing; each mark is there', {skip: !process.features.typescript}, async () => {
+test('the source graph: a finished watch re-picks every place not kept, 3 a day; a change of rows or settings re-picks all; a watchlist change or something new going on waits for the pick hour; leaving stops everything made for them, and coming back makes their setups again; a change with no edge remakes nothing; each mark is there', {skip: !process.features.typescript}, async () => {
   const {NODES, edgeOf, hourOf, reached, waitsOf} = await import('../src/graph.ts');
   const how = (id, change) => {const edge = edgeOf(id, change); return edge && [edge.remakes, edge.most ?? null, !!edge.mark];};
-  assert.deepEqual(how('picks', 'finished'), ['one', 3, true]); assert.deepEqual(how('picks', 'rows'), ['all', null, true]);
+  assert.deepEqual(how('picks', 'finished'), ['all', 3, true]); assert.deepEqual(how('picks', 'rows'), ['all', null, true]);
   assert.deepEqual(how('picks', 'watchlist'), ['clock', null, false]); assert.deepEqual(how('picks', 'moments'), ['clock', null, false]); assert.deepEqual(how('picks', 'played'), ['clock', null, false]);
   // A finish reaches the picks and Up Next (unless Trakt hears of it), and nothing else; a watchlist change marks nothing but their activity's stamp.
-  assert.deepEqual(reached('finished').map(([id, edge]) => [id, edge.remakes]), [['ahead', 'all'], ['picks', 'one']]);
+  assert.deepEqual(reached('finished').map(([id, edge]) => [id, edge.remakes]), [['ahead', 'all'], ['picks', 'all']]);
   assert.deepEqual(reached('watchlist').filter(([, edge]) => edge.mark), []); assert.deepEqual(reached('watchlist').map(([id]) => id).sort(), ['history', 'kept', 'picks']);
   // A change with no edge to a node remakes nothing of it.
   for (const id of ['services', 'moments', 'everyone', 'titles', 'lists']) for (const change of ['finished', 'played', 'watchlist', 'rows', 'left', 'back']) assert.equal(edgeOf(id, change), undefined, `${id} on ${change}`);
@@ -2978,6 +3046,16 @@ test('the source graph: a finished watch re-picks one place, 3 a day; a change o
   assert.deepEqual((await (await fetch(`${BASE}/api/__test/graph`)).json()).unmarked, []);
 });
 /* What the site works out for itself (src/data.ts), read as it is. */
+test('a history copy stopped for a day, or not yet back in their apps, is no Needs a look line and is told to nobody: Background work says each, by name (learned:D-ST-2)', {skip: !process.features.typescript}, async () => {
+  const {registerHooks} = await import('node:module');
+  const hooks = registerHooks({load: (url, context, next) => url.endsWith('.json') ? {format: 'module', source: `export default ${readFileSync(new URL(url), 'utf8')}`, shortCircuit: true} : next(url, context)});
+  const {needsOf, backgroundNotes} = await import('../src/data.ts'); hooks.deregister();
+  const now = Date.now(), t = Math.floor(now / 1000), ada = {id: 'ada', name: 'Ada', history: null, level: {failing: t - 90_000, why: 'Trakt didn’t answer just now.'}, historyOwed: t - 2 * 86400};
+  assert.deepEqual(needsOf([ada], [], now), []);
+  assert.deepEqual(backgroundNotes([ada], now), ['Copying Ada’s watch history has stopped for now. It tries again by itself.', 'Some of Ada’s history isn’t back in their apps yet. It keeps trying by itself.']);
+  // Under a day of failing it is not said at all; nor anything of someone who left.
+  assert.deepEqual(backgroundNotes([{...ada, level: {failing: t - 3600, why: 'x'}, historyOwed: undefined}], now), []); assert.deepEqual(backgroundNotes([{...ada, left: t}], now), []);
+});
 test('the Watchlist says Trakt and MDBList only where both fill it, and a season’s rows are offered by the day in UTC', {skip: !process.features.typescript}, async () => {
   const {registerHooks} = await import('node:module');
   const hooks = registerHooks({load: (url, context, next) => url.endsWith('.json') ? {format: 'module', source: `export default ${readFileSync(new URL(url), 'utf8')}`, shortCircuit: true} : next(url, context)});
@@ -3422,6 +3500,39 @@ test('picks: one pool scored by the order as a weight, about them and timely, ov
     assert.deepEqual(Object.values(arrange(three, ['p1', 'p2', 'p3', 'p4'], {p4: {...seen, keep: true}}).picks).map(pick => pick.key), ['because:b1', 'because:b2', 'pickup:x'], 'three of a kind at most, the kept one among them');}
   // Kept nothing and nothing over the bar: no place holds anything.
   assert.deepEqual(arrange([s('remember', 'p2', {A: 20, T: 0, Q: 3}), ...older.slice(0, 2)], OWN).picks, {});
+});
+/* After a finished watch (worker/foryou.ts, again): the places are filled again by the daily pick's own rule, over the day's pool and what
+   the finish brings, never one place by a rule of its own (owner, 11 Dec). */
+test('a finished watch works the daily rows out again by the daily rule: the day’s pool and the finish’s candidates, each place the best left, kept places as they are', {skip: !process.features.typescript}, async () => {
+  const {choose} = await bundled("export {choose} from './worker/foryou';"), PLACES = ['p1', 'p2', 'p3', 'p4', 'p5'], none = new Map();
+  // A candidate as the pick finds it: Q 3 (a full row of middling titles), K by the kind's place in the default order.
+  const c = (kind, key, A) => ({pick: {kind, key: `${kind}:${key}`, name: key, type: 'movie', serve: `foryou_${kind}_${key}`, parts: {A}}, titles: 20, quality: 0});
+  // The day: five rows over the bar, 57, 55, 51, 46 and 42, and one more (41) as an option; the day's pool as kept, places first.
+  const found = [c('series', 'r1', 30), c('ahead', 'r2', 30), c('because', 'r3', 28), c('pickup', 'r4', 25), c('crew', 'r5', 27), c('actor', 'r6', 24)];
+  const keys = picks => PLACES.map(place => picks[place]?.key ?? null), dayOf = (chosen, kept = {}) => [...PLACES.flatMap(place => chosen.picks[place] ?? kept[place] ? [chosen.picks[place] ?? kept[place]] : []), ...chosen.pool];
+  const daily = choose(found, PLACES, none);
+  assert.deepEqual([keys(daily.picks), PLACES.map(place => daily.picks[place].score), daily.pool.map(pick => pick.key)], [['series:r1', 'ahead:r2', 'because:r3', 'pickup:r4', 'crew:r5'], [57, 55, 51, 46, 42], ['actor:r6']]);
+  const day = dayOf(daily);
+  // Nothing new: the same Home, in the same order.
+  assert.deepEqual(keys(choose([], PLACES, none, {}, undefined, day).picks), keys(daily.picks));
+  // Its new candidate outscores the third row (54): it takes the third place, the rows under it move down one, and the one that goes is
+  // the lowest-scoring (crew:r5), not whatever held the bottom place before.
+  {const {picks, pool, all} = choose([c('because', 'new', 31)], PLACES, none, {}, undefined, day);
+    assert.deepEqual(keys(picks), ['series:r1', 'ahead:r2', 'because:new', 'because:r3', 'pickup:r4']); assert.equal(picks.p3.score, 54);
+    assert.deepEqual(pool.map(pick => pick.key), ['crew:r5', 'actor:r6'], 'the lowest-scoring row goes back among the options');
+    assert.equal(all.length, 7, 'the day’s log has the day’s pool and the new candidate');}
+  // One under all five (40, over the bar): nothing changes. (The rule before 11 Dec took 5 off what the bottom place held, so this one
+  // would have taken it.)
+  {const {picks, pool} = choose([c('because', 'low', 17)], PLACES, none, {}, undefined, day);
+    assert.deepEqual(keys(picks), keys(daily.picks)); assert.deepEqual(pool.map(pick => [pick.key, pick.score]), [['actor:r6', 41], ['because:low', 40]]);}
+  // What the finish changes of a row in the pool counts: a director's row about it now (A 35, 50) moves above the Pick back up row.
+  assert.deepEqual(keys(choose([c('crew', 'r5', 35)], PLACES, none, {}, undefined, day).picks), ['series:r1', 'ahead:r2', 'because:r3', 'crew:r5', 'pickup:r4']);
+  // A kept place stays as it is, whatever outscores it; the rest are filled around it, best first.
+  {const kept = {p3: {...daily.picks.p3, keep: true}}, held = choose(found, PLACES, none, kept), {picks} = choose([c('because', 'new', 31)], PLACES, none, kept, undefined, dayOf(held, kept));
+    assert.deepEqual(keys(picks), ['series:r1', 'ahead:r2', null, 'because:new', 'pickup:r4']); assert.ok(!('p3' in picks), 'the kept place is the caller’s to keep');}
+  // Three of a kind at most, as at the daily pick: a fourth Because is an option, never a row.
+  {const three = choose([c('because', 'x', 31), c('because', 'y', 30)], PLACES, none, {}, undefined, day);
+    assert.deepEqual(keys(three.picks), ['series:r1', 'ahead:r2', 'because:x', 'because:y', 'because:r3']); assert.equal(Object.values(three.picks).filter(pick => pick.kind === 'because').length, 3);}
 });
 test('kinds of pick: each kind switched at a level on its own, over the level above; a list saved before counts as that level\'s switches', {skip: !process.features.typescript}, async () => {
   const {registerHooks} = await import('node:module');

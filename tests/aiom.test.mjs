@@ -177,7 +177,7 @@ const linkOf = ([file, , , by]) => by === 'name' ? `https://addon.test/play/k1/s
 const fileOf = path => {const at = new URL(path); return at.searchParams.get('torrent_name') ?? at.pathname.split('/').slice(3).map(decodeURIComponent).join('/');};
 // Her server's side, kept by title id: the versions in its own order (the first carries the title's own id, the rest an id of their
 // own, as AIOStreams gives them), the title's details, and her show lists. `asked`: each show list asked for, by show id.
-const VERSIONS = new Map(), SHOW_LISTS = new Map(), versionsSeen = {shows: [], streams: [], playbackBodies: []};
+const VERSIONS = new Map(), SHOW_LISTS = new Map(), versionsSeen = {shows: [], seasons: [], seasonLists: [], bytes: new Map(), streams: [], playbackBodies: []};
 for (const [title, show] of Object.entries(SHOWS)) {
   const id = packedId(2, show.tmdb), all = show.seasons.flatMap((names, at) => names.map((name, n) => ({season: at + 1, episode: n + 1, name}))), span = show.years[1] - show.years[0];
   SHOW_LISTS.set(id, all.map(({season, episode, name}, n) => ({Id: packedId(4, show.tmdb, season, episode), Type: 'Episode', Name: name, SeriesName: show.name, SeriesId: id, ParentIndexNumber: season, IndexNumber: episode, RunTimeTicks: show.runtime * 6e8, PremiereDate: `${show.years[0] + Math.round(span * n / Math.max(1, all.length - 1))}-03-01T00:00:00.0000000Z`})));
@@ -679,8 +679,16 @@ const standIn = async (request, answer) => {
       if (typeof down === 'number') return send(down, {});
       answer.writeHead(302, {location: source.Path}); return answer.end();
     }
-    const showList = /^\/Shows\/([^/?]+)\/Episodes/.exec(rest), listed = showList && SHOW_LISTS.get(decodeURIComponent(showList[1]));
-    if (listed) {versionsSeen.shows.push(decodeURIComponent(showList[1])); return send(200, {Items: listed, TotalRecordCount: listed.length});}
+    // A show's episodes, the whole list or one season's (Season=, as AIOMetadata 4.2.3 takes it), and its seasons: each list noted, by
+    // show (`shows`) and by show and season (`seasons`, 'all' for the whole list), with the bytes sent (`bytes`, by show).
+    const showList = /^\/Shows\/([^/?]+)\/(Episodes|Seasons)/.exec(rest), listed = showList && SHOW_LISTS.get(decodeURIComponent(showList[1]));
+    if (listed && showList[2] === 'Seasons') {const id = decodeURIComponent(showList[1]); versionsSeen.seasonLists.push(id); return send(200, {Items: [...new Set(listed.map(one => one.ParentIndexNumber))].map(n => ({Id: `${id}:${n}`, Type: 'Season', Name: n ? `Season ${n}` : 'Specials', IndexNumber: n, SeriesId: id}))});}
+    if (listed) {
+      const id = decodeURIComponent(showList[1]), query = new URLSearchParams(rest.split('?')[1] ?? ''), season = query.has('Season') ? Number(query.get('Season')) : null, Items = season === null ? listed : listed.filter(one => one.ParentIndexNumber === season);
+      const text = JSON.stringify({Items, TotalRecordCount: Items.length});
+      versionsSeen.shows.push(id); versionsSeen.seasons.push(`${id}:${season ?? 'all'}`); versionsSeen.bytes.set(id, (versionsSeen.bytes.get(id) ?? 0) + Buffer.byteLength(text));
+      answer.writeHead(200, {'content-type': 'application/json'}); return answer.end(text);
+    }
     // A heart made or taken away (a favourite), by either address apps use, as the live probes of AIOMetadata 4.1.0 found them:
     // only for a title the server has; kept by setup, and read back as UserData.IsFavorite on the title (below).
     // A show's rating, as apps drop one (Likes=false): noted with what it said.
@@ -1198,11 +1206,15 @@ test('the right file first: the versions likely to be another title go below the
     if (one.first) assert.ok(Math.max(...right) < Math.min(...wrong), `${one.what}: every wrong file below every right one`);
     assert.equal(sources[0].Id, one.id, `${one.what}: the first version carries the title’s own id`); assert.equal(new Set(sources.map(source => source.Id)).size, sources.length);
   }
-  // One look-up of each show's episode list, however many of its episodes were asked for.
-  for (const title of new Set(VERSION_CASES.map(one => one.show))) assert.equal(versionsSeen.shows.filter(id => id === SHOWS[title].id).length, 1, title);
+  // Of each show, its seasons listed once, and each season's episodes asked for once at most (an episode's own season's, and the first
+  // and last season's for the show's years), however many of its episodes were asked for; never the whole show's list.
+  for (const title of new Set(VERSION_CASES.map(one => one.show))) {
+    const id = SHOWS[title].id, asked = versionsSeen.seasons.filter(key => key.startsWith(`${id}:`));
+    assert.ok(asked.length >= 1 && new Set(asked).size === asked.length && !asked.includes(`${id}:all`), `${title}: ${asked}`); assert.equal(versionsSeen.seasonLists.filter(one => one === id).length, 1, title);
+  }
   // The title's own details carry its versions too: the same order, with no second look-up.
-  const dm = VERSION_CASES[0], server = VERSIONS.get(dm.id).sources, detail = JSON.parse((await raw(`/Users/${jf}/Items/${dm.id}`, token)).text);
-  assert.equal(fileOf(detail.MediaSources[0].Path), dm.versions[dm.first][0]); assert.equal(detail.MediaSources[0].Id, dm.id); assert.equal(versionsSeen.shows.filter(id => id === SHOWS[dm.show].id).length, 1);
+  const dm = VERSION_CASES[0], server = VERSIONS.get(dm.id).sources, lists = versionsSeen.shows.length, detail = JSON.parse((await raw(`/Users/${jf}/Items/${dm.id}`, token)).text);
+  assert.equal(fileOf(detail.MediaSources[0].Path), dm.versions[dm.first][0]); assert.equal(detail.MediaSources[0].Id, dm.id); assert.equal(versionsSeen.shows.length, lists);
   // The version moved first has the title's id, and the one that had it has the moved one's own: an app that plays the version
   // with the title's id (jellyfin-web) plays the right file.
   const [first, ...rest] = await offered(`/Items/${dm.id}/PlaybackInfo?UserId=${jf}`, {UserId: jf}), right = server.find(source => source.Path === first.Path), demoted = rest.find(source => source.Path === server[0].Path);
@@ -1267,17 +1279,22 @@ test('subtitles offered at each play: only her languages from the subtitle sourc
   const mixed = film(990301, [[sub({Index: 2}), sub({Index: 3})], [sub({Index: 2, Language: 'eng', DisplayTitle: 'English subrip'}), sub({Index: 3, Codec: 'webvtt', IsExternal: true, Language: '[\u274c] [\u274c] opensubtitles ', Title: '[\u274c] [\u274c] OpenSubtitles - fetch failed'})], [sub({Index: 2, Codec: 'webvtt', IsExternal: true, Language: 'eng', Title: 'Subtitled.2026.en'}), sub({Index: 3, Codec: 'webvtt', IsExternal: true, Language: 'tur', Title: 'Subtitled.2026.tr'}), sub({Index: 4, Language: 'tur'})]]);
   const bare = film(990302, [[{Type: 'Video', Codec: 'h264'}, {Type: 'Audio', Codec: 'aac', Language: 'eng'}], [sub({Index: 2, Language: 'fre'})]]);
   // A first version whose own tracks hold English (not only for foreign lines), and a title with no versions at all.
-  const own = film(990303, [[sub({Index: 2, Language: 'eng', IsForced: false}), sub({Index: 3, Language: 'fre', IsForced: true})], [sub({Index: 2, Language: 'eng'})]]), empty = film(990304, []);
+  // (Its second version's own tracks as AIOMetadata labels them, by language, format and flag: "English subrip", "Italian subrip Forced";
+  // and one whose label says more, a release's.)
+  const own = film(990303, [[sub({Index: 2, Language: 'eng', IsForced: false}), sub({Index: 3, Language: 'fre', IsForced: true})], [sub({Index: 2, Language: 'eng', DisplayTitle: 'English subrip'}), sub({Index: 3, Language: 'ita', IsForced: true, DisplayTitle: 'Italian subrip Forced'}), sub({Index: 4, Language: 'eng', DisplayTitle: 'English subrip', Title: 'English - Signs & Songs'})]]), empty = film(990304, []);
   const before = sum(), play = id => raw(`/Items/${id}/PlaybackInfo?UserId=${jf}`, token, {method: 'POST', body: JSON.stringify({UserId: jf})});
   const got = await play(mixed); assert.equal(got.status, 200); assert.equal((await play(bare)).status, 200); assert.equal((await play(own)).status, 200);
   const nothing = await play(empty); assert.equal(nothing.status, 200); assert.deepEqual(JSON.parse(nothing.text).MediaSources, []);
   // Her languages are the hub's English: the Turkish one from a subtitle source and the failed one are left out; the file's own
   // Turkish track and the unnamed ones stay, each with its own Index.
   assert.deepEqual(JSON.parse(got.text).MediaSources.map(source => source.MediaStreams.map(stream => [stream.Index, stream.Language ?? '', stream.IsExternal])), [[[2, '', false], [3, '', false]], [[2, 'eng', false]], [[2, 'eng', true], [4, 'tur', false]]]);
-  // Each named as the apps show it (learned:L-PL-06): one with no language is not "subrip"; a name with its language stays; one from
-  // OpenSubtitles says so; a code alone is its language's name.
-  assert.deepEqual(JSON.parse(got.text).MediaSources.map(source => source.MediaStreams.map(stream => stream.DisplayTitle)), [['Unknown language', 'Unknown language'], ['English subrip'], ['English · Subtitled.2026.en · OpenSubtitles', 'Turkish']]);
-  assert.deepEqual(JSON.parse((await play(own)).text).MediaSources[0].MediaStreams.map(stream => [stream.DisplayTitle, stream.Title]), [['English', 'English'], ['French · Forced', 'French · Forced']]);
+  // Each named as the apps show it (learned:L-PL-06): one with no language is not "subrip"; nor is one whose label says its language
+  // and format alone (Strand shows that as it is); one from OpenSubtitles says so; a code alone is its language's name.
+  assert.deepEqual(JSON.parse(got.text).MediaSources.map(source => source.MediaStreams.map(stream => stream.DisplayTitle)), [['Unknown language', 'Unknown language'], ['English'], ['English · Subtitled.2026.en · OpenSubtitles', 'Turkish']]);
+  const ownNamed = JSON.parse((await play(own)).text).MediaSources.map(source => source.MediaStreams.map(stream => [stream.DisplayTitle, stream.Title]));
+  assert.deepEqual(ownNamed[0], [['English', 'English'], ['French · Forced', 'French · Forced']]);
+  // "English subrip" and "Italian subrip Forced" read as their language and flag; a label that says more (a release's title) stays.
+  assert.deepEqual(ownNamed[1], [['English', 'English'], ['Italian · Forced', 'Italian · Forced'], ['English subrip', 'English - Signs & Songs']]);
   assert.equal((await raw(`/Users/${jf}/Items/${mixed}`, token)).status, 200);
   let after = sum(); for (let i = 0; i < 50 && after.asked < before.asked + 5; i++) {await new Promise(done => setTimeout(done, 100)); after = sum();}
   assert.deepEqual(Object.fromEntries(Object.keys(before).map(key => [key, after[key] - before[key]])), {asked: 5, found: 1, failed: 1, none: 3, unlabelled: 1, itself: 2, empty: 1});
@@ -1394,19 +1411,24 @@ test('SubSource’s subtitles come after everyone else’s, two of a language at
     assert.deepEqual(await ask(), {status: 200, text: plain});
   } finally {fake.streamAnswer = undefined;}
 });
-test('a subtitle track from SubSource is named so in the apps, as AIOMetadata names an external one: “English (SubSource)”, its Title “SubSource” (Strand shows “English - <Title>” and sorts by it), a repeat numbered “SubSource 2”, a release and its flags kept; OpenSubtitles’ stay as they were', async () => {
+test('a subtitle track from SubSource is named so in the apps, as AIOMetadata names an external one: “English (SubSource)”, its Title “SubSource” (Strand shows “English - <Title>” and sorts by it), a repeat numbered “SubSource 2”, a release and its flags kept; OpenSubtitles’ with no release titled “OpenSubtitles” the same way, one with a release as it was', async () => {
   const sub = (fields) => ({Type: 'Subtitle', Codec: 'subrip', IsTextSubtitleStream: true, IsExternal: true, ...fields});
   const id = packedId(1, 990311);
   // As AIOMetadata 4.2.3 names what the hub's address gave it (subtitles.ts, subtitleTitles): the language, the label, the flags.
   VERSIONS.set(id, {item: {id, name: 'Subtitled', year: 2026, runtime: 100}, sources: [{Id: id, Name: 'Version 1', Path: 'https://files.example/ss-1.mkv', Protocol: 'Http', IsRemote: true, Container: 'mkv', MediaStreams: [
     sub({Index: 2, Language: 'eng', Title: 'Film.2026.en', DisplayTitle: 'English - Film.2026.en'}), sub({Index: 3, Language: 'eng', Title: 'English', DisplayTitle: 'English (external)'}),
     sub({Index: 4, Language: 'eng', Title: 'SubSource', DisplayTitle: 'English - SubSource'}), sub({Index: 5, Language: 'eng', Title: 'SubSource (2)', DisplayTitle: 'English - SubSource (2) - SDH', IsHearingImpaired: true}),
-    sub({Index: 6, Language: 'eng', Title: 'SubSource · Film.2026.ENG', DisplayTitle: 'English - SubSource · Film.2026.ENG - Forced', IsForced: true})]}]});
+    sub({Index: 6, Language: 'eng', Title: 'SubSource · Film.2026.ENG', DisplayTitle: 'English - SubSource · Film.2026.ENG - Forced', IsForced: true}),
+    // OpenSubtitles' with no release (only her languages reach the app): repeats, flags, and one with no label at all.
+    sub({Index: 7, Language: 'eng', Title: 'English 2', DisplayTitle: 'English 2 - Forced - SDH (external)', IsForced: true, IsHearingImpaired: true}),
+    sub({Index: 8, Language: 'eng', Title: 'English 3', DisplayTitle: 'English 3 - AI translated (external)'}), sub({Index: 9, Language: 'eng', IsForced: true})]}]});
   try {
     const got = await raw(`/Items/${id}/PlaybackInfo?UserId=${jf}`, token, {method: 'POST', body: JSON.stringify({UserId: jf})}); assert.equal(got.status, 200);
     assert.deepEqual(JSON.parse(got.text).MediaSources[0].MediaStreams.map(stream => [stream.Index, stream.DisplayTitle, stream.Title]), [
-      [2, 'English - Film.2026.en', 'Film.2026.en'], [3, 'English (external)', 'English'], [4, 'English (SubSource)', 'SubSource'], [5, 'English - SDH (SubSource 2)', 'SubSource 2'],
-      [6, 'English - Film.2026.ENG - Forced (SubSource)', 'SubSource · Film.2026.ENG']]);
+      [2, 'English - Film.2026.en', 'Film.2026.en'], [3, 'English · OpenSubtitles', 'OpenSubtitles'], [4, 'English (SubSource)', 'SubSource'], [5, 'English - SDH (SubSource 2)', 'SubSource 2'],
+      [6, 'English - Film.2026.ENG - Forced (SubSource)', 'SubSource · Film.2026.ENG'],
+      // (Strand names a track "<language> - <Title> (<format>)": "English - OpenSubtitles (srt)".)
+      [7, 'English · OpenSubtitles 2 · Forced · SDH', 'OpenSubtitles 2'], [8, 'English · OpenSubtitles 3 · AI translated', 'OpenSubtitles 3'], [9, 'English · OpenSubtitles · Forced', 'OpenSubtitles']]);
   } finally {VERSIONS.delete(id);}
 });
 /* SubSource's add-on's own cue (worker/cue.ts; learned:D-SS-1): its name and version and a supporter's note at the start of each of its
@@ -1505,6 +1527,35 @@ test('a look-up left by a request that was cut off fails no answer: the title is
   // A film's versions (its details looked up for a play) the same.
   const film = await offered(FILM_CASE.id, {'x-test-dead': '1'});
   assert.equal(film.status, 200, film.text.slice(0, 200)); assert.equal(files(film)[0], FILM_CASE.versions[FILM_CASE.first][0]);
+});
+/* An episode of a long show (learned:L-CO-04): its facts come from its own season's list, with the show's years from its first and last
+   seasons, never from the whole show's list (here 1,500 episodes shaped as AIOMetadata 4.2.3 lists them, about 4 MB). The versions
+   come as the whole list arranged them: one named with the show's first year (its season aired eleven years later) stays among the
+   right ones, one with a year the show never aired goes below. Another season's episode asks for that season's list alone. */
+test('an episode of a long show is looked up in its own season’s list, with the show’s years from its first and last seasons, never the whole show’s; its versions are arranged as the whole list arranged them', async () => {
+  const tmdb = 990130, show = packedId(2, tmdb), overview = 'The voyage goes on past the edge of the charted sea, où les cartes s’arrêtent, ここから先は誰も知らない. '.repeat(6);
+  const art = {SeriesPrimaryImageTag: 'a'.repeat(32), ParentBackdropItemId: show, ParentBackdropImageTags: ['b'.repeat(32)], ParentLogoItemId: show, ParentLogoImageTag: 'c'.repeat(32)};
+  const placeholder = (Id, Name) => ({Protocol: 'Http', Id, Path: '/jellyfin/placeholder.mp4', Type: 'Placeholder', Container: 'mp4', Name, IsRemote: true, ETag: Id, SupportsDirectStream: true, SupportsDirectPlay: true, SupportsTranscoding: false, VideoType: 'VideoFile', MediaAttachments: [], Formats: [], RequiredHttpHeaders: {}, MediaStreams: [{Type: 'Video', Index: 0, Codec: 'h264', IsDefault: true}]});
+  const list = Array.from({length: 1500}, (_, n) => {
+    const season = Math.floor(n / 60) + 1, episode = n % 60 + 1, Id = packedId(4, tmdb, season, episode);
+    return {Name: `Episode ${episode}`, SortName: `${String(episode).padStart(4, '0')} - Episode ${episode}`, Id, ServerId: 'd'.repeat(32), Etag: Id, Type: 'Episode', MediaType: 'Video', IsFolder: false, ParentId: `${show}:${season}`, SeasonId: `${show}:${season}`, SeriesId: show, SeriesName: 'Long Voyage', OriginalLanguage: 'en', OfficialRating: 'TV-14',
+      ParentIndexNumber: season, IndexNumber: episode, Overview: overview, PremiereDate: `${1998 + season}-0${1 + episode % 9}-01T00:00:00.0000000Z`, DateCreated: `${1998 + season}-01-01T00:00:00.0000000Z`, RunTimeTicks: 42 * 6e8, ProviderIds: {}, Tags: [],
+      ImageTags: {Primary: 'e'.repeat(32)}, BackdropImageTags: [], ImageBlurHashes: {}, ...art, UserData: {PlaybackPositionTicks: 0, PlayCount: 0, IsFavorite: false, Played: false, Key: Id, ItemId: Id}, LocationType: 'FileSystem', PrimaryImageAspectRatio: 1.7777777777777777,
+      CanDelete: false, CanDownload: true, LockedFields: [], LockData: false, EnableMediaSourceDisplay: true, MediaSources: [placeholder(Id, 'Streams load when played'), placeholder(`f${Id.slice(1)}`, 'Load the stream list')]};
+  });
+  const versions = ['Long.Voyage.1985.S12E30.720p.HDTV.mkv', 'Long.Voyage.1999.S12E30.1080p.WEB-DL.mkv', 'Long.Voyage.S12E30.1080p.WEB.mkv'], asked = packedId(4, tmdb, 12, 30), other = packedId(4, tmdb, 13, 1);
+  SHOW_LISTS.set(show, list);
+  for (const id of [asked, other]) VERSIONS.set(id, {item: {id}, sources: versions.map((file, n) => ({Id: n === 0 ? id : `ms${n}${id.slice(-6)}`, Name: `Version ${n + 1}`, Path: `https://addon.test/play/k1/${file}`, Protocol: 'Http', IsRemote: true, SupportsDirectPlay: true, Container: 'mkv', RunTimeTicks: 42 * 6e8}))});
+  const offered = async id => {const got = await raw(`/Items/${id}/PlaybackInfo?UserId=${jf}`, token, {method: 'POST', body: JSON.stringify({UserId: jf})}); assert.equal(got.status, 200, got.text.slice(0, 200)); return JSON.parse(got.text).MediaSources.map(source => fileOf(source.Path));};
+  const seasons = () => versionsSeen.seasons.filter(key => key.startsWith(`${show}:`)).map(key => key.slice(show.length + 1)).sort();
+  try {
+    assert.deepEqual(await offered(asked), [versions[1], versions[2], versions[0]]);
+    assert.deepEqual(seasons(), ['1', '12', '25']); assert.equal(versionsSeen.seasonLists.filter(id => id === show).length, 1);
+    const whole = Buffer.byteLength(JSON.stringify({Items: list, TotalRecordCount: list.length})), read = versionsSeen.bytes.get(show);
+    assert.ok(whole > 3e6 && read * 6 < whole, `${read} bytes read of ${whole}`);
+    assert.deepEqual(await offered(other), [versions[1], versions[2], versions[0]]);
+    assert.deepEqual(seasons(), ['1', '12', '13', '25']); assert.equal(versionsSeen.seasonLists.filter(id => id === show).length, 1);
+  } finally {SHOW_LISTS.delete(show); VERSIONS.delete(asked); VERSIONS.delete(other);}
 });
 /* The right file first, by the 4 Dec 2026 versions study (worker/versions.ts, reasons): its recorded lists, as its own code read
    them (tests/versions-study.json.gz: the 114 titles it was worked out on, the 65 fresh ones it was checked on, and the 54 titles
@@ -2179,6 +2230,62 @@ test('while Trakt keeps refusing, calls wait in order: a stop ends a waiting pau
   assert.deepEqual(sent[1].body, ticked); assert.deepEqual(sent[1].body.shows[0].seasons, [{number: 1, episodes: [{number: 2, watched_at: ticked.shows[0].seasons[0].episodes[0].watched_at}]}]);
   assert.deepEqual(waiting(), []); await cron(); await pause(500); assert.equal(trakt.calls.length, 2);
 });
+test('a finished watch kept after a fault that may have reached Trakt, and long over: her history is read first, five minutes after that try; there, nothing is sent; not there, it goes to history at the time it ended; not read, it waits; only 429s, or within two minutes, as before', async () => {
+  // Each a stop at 80% or more kept an hour ago (worker/trakt.ts, late). `doubt`: when the latest try that met a fault on Trakt's
+  // side was (1: long ago), so it may have got through, and Trakt dates a stop when it takes it.
+  const hour = Math.floor(Date.now() / 1000) - 3600, at = time => new Date(time * 1000).toISOString();
+  const film = tmdb => ({movie: {ids: {tmdb, imdb: `tt${tmdb}00`}}}), episode = number => ({show: {ids: {tmdb: 88410, imdb: 'tt8841000'}}, episode: {season: 1, number}});
+  const keep = (item, target, doubt, made = hour) => sql(`INSERT INTO trakt_outbox (hub, person, item, kind, path, body, made, tries, next, doubt) SELECT id, 'ada', 'late:${item}', 'stop', '/scrobble/stop', '${JSON.stringify({...target, progress: 92})}', ${made}, 3, 0, ${doubt} FROM hubs`);
+  const looks = () => trakt.reads.filter(read => /^\/sync\/history\/(movies|episodes)$/.test(read.where));
+  const run = async () => {trakt.calls = []; trakt.reads = []; await cron(); await pause(500); return trakt.calls.map(({path, body}) => ({path, body}));};
+  const before = trakt.added.length;
+  // Its stop got through after all, dated by Trakt half an hour after it ended (as the cron's stop for a player gone quiet is
+  // first sent): found, so nothing is sent and it is done.
+  keep('a', film(88401), 1); trakt.added.push({id: ++trakt.playId, watched_at: at(hour + 1800), action: 'scrobble', type: 'movie', movie: film(88401).movie});
+  assert.deepEqual(await run(), [], 'on Trakt already: nothing sent'); assert.deepEqual(waiting(), []);
+  assert.deepEqual(looks().map(read => read.where), ['/sync/history/movies'], 'one read');
+  assert.ok(looks()[0].query.startsWith(`start_at=${encodeURIComponent(at(hour - 60))}&end_at=`), looks()[0].query);
+  // Not there: another episode of the show in that time, and this one a day before, are not it. It goes to history dated when
+  // it ended, never as a stop Trakt would date now.
+  keep('b', episode(2), 1);
+  trakt.added.push({id: ++trakt.playId, watched_at: at(hour + 600), action: 'scrobble', type: 'episode', episode: {season: 1, number: 3}, show: episode(2).show},
+    {id: ++trakt.playId, watched_at: at(hour - 86400), action: 'scrobble', type: 'episode', episode: {season: 1, number: 2}, show: episode(2).show});
+  assert.deepEqual(await run(), [{path: '/sync/history', body: {shows: [{ids: episode(2).show.ids, seasons: [{number: 1, episodes: [{number: 2, watched_at: at(hour)}]}]}]}}]);
+  assert.deepEqual(waiting(), []); assert.deepEqual(looks().map(read => read.where), ['/sync/history/episodes']);
+  // The read meets a fault: nothing is sent, and it waits to be tried again like any call Trakt did not take; next time, read
+  // again, and not there, it goes to history.
+  keep('c', film(88403), 1); trakt.failReads = 1;
+  assert.deepEqual(await run(), [], 'not read: nothing sent'); assert.deepEqual(waiting(), [{kind: 'stop', path: '/scrobble/stop'}]);
+  assert.deepEqual(sql("SELECT tries, doubt, next > unixepoch() AS later FROM trakt_outbox WHERE item = 'late:c'"), [{tries: 4, doubt: 1, later: 1}]); assert.equal(trakt.failReads, 0);
+  sql("UPDATE trakt_outbox SET next = 0 WHERE item = 'late:c'");
+  assert.deepEqual(await run(), [{path: '/sync/history', body: {movies: [{ids: film(88403).movie.ids, watched_at: at(hour)}]}}]); assert.deepEqual(waiting(), []); assert.equal(looks().length, 1);
+  // Only 429s (it never reached Trakt): to history dated when it ended, with no read, as before.
+  keep('d', film(88404), 0);
+  assert.deepEqual(await run(), [{path: '/sync/history', body: {movies: [{ids: film(88404).movie.ids, watched_at: at(hour)}]}}]); assert.deepEqual(looks(), []); assert.deepEqual(waiting(), []);
+  // After a fault but within two minutes of its end: again as the stop it is (Trakt does not count one twice), with no read.
+  const near = row => Math.abs(row.doubt - Date.now() / 1000) < 30, row = item => sql(`SELECT tries, doubt, next FROM trakt_outbox WHERE item = 'late:${item}'`)[0];
+  keep('e', film(88405), 1, Math.floor(Date.now() / 1000) - 30); trakt.stop = 503;
+  assert.deepEqual(await run(), [{path: '/scrobble/stop', body: {...film(88405), progress: 92}}]); assert.deepEqual(looks(), []); trakt.stop = 201;
+  // That stop met a fault (503): kept, noted as tried now. Long over by its next try, and its last try a minute ago: not read
+  // yet, so the read cannot miss what that try did; left untried until five minutes after it. At six minutes: read, not there,
+  // to history dated when it ended.
+  assert.deepEqual(waiting(), [{kind: 'stop', path: '/scrobble/stop'}]); assert.ok(near(row('e')), JSON.stringify(row('e')));
+  sql(`UPDATE trakt_outbox SET made = ${hour}, doubt = unixepoch() - 60, next = 0 WHERE item = 'late:e'`); const tries = row('e').tries;
+  assert.deepEqual(await run(), [], 'a minute after: nothing sent'); assert.deepEqual(looks(), [], 'nor read');
+  assert.deepEqual(waiting(), [{kind: 'stop', path: '/scrobble/stop'}]); assert.equal(row('e').tries, tries, 'untried'); assert.equal(row('e').next - row('e').doubt, 300);
+  sql("UPDATE trakt_outbox SET doubt = unixepoch() - 360, next = 0 WHERE item = 'late:e'");
+  assert.deepEqual(await run(), [{path: '/sync/history', body: {movies: [{ids: film(88405).movie.ids, watched_at: at(hour)}]}}]); assert.equal(looks().length, 1); assert.deepEqual(waiting(), []);
+  // The cron's stop for a player gone quiet an hour ago meets a fault as it is first sent: kept, noted as tried now, and not read
+  // in the next run. Five minutes on, read: it got through, dated when Trakt took it, so nothing more is sent.
+  sql(`INSERT INTO plays (hub, person, item, title, position, duration, updated, ids, scrobbled) SELECT id, 'ada', 'late-f', 'Late F', 5400, 6000, ${hour}, '${JSON.stringify(film(88406))}', 'playing' FROM hubs`); trakt.stop = 503;
+  assert.deepEqual(await run(), [{path: '/scrobble/stop', body: {...film(88406), progress: 90}}]); trakt.stop = 201;
+  const quiet = sql("SELECT made, doubt FROM trakt_outbox WHERE item = 'late-f'")[0]; assert.equal(quiet.made, hour); assert.ok(near(quiet), JSON.stringify(quiet));
+  sql("UPDATE trakt_outbox SET next = 0 WHERE item = 'late-f'"); assert.deepEqual(await run(), []); assert.deepEqual(looks(), [], 'not read so soon');
+  trakt.added.push({id: ++trakt.playId, watched_at: at(quiet.doubt), action: 'scrobble', type: 'movie', movie: film(88406).movie});
+  sql("UPDATE trakt_outbox SET doubt = doubt - 300, next = 0 WHERE item = 'late-f'");
+  assert.deepEqual(await run(), [], 'on Trakt: nothing sent'); assert.equal(looks().length, 1); assert.deepEqual(waiting(), []);
+  sql("DELETE FROM plays WHERE item = 'late-f'"); trakt.added.splice(before); trakt.calls = []; trakt.reads = [];
+});
 test('a start that had to wait is sent as the title is by then: still playing, with how far in it has got; paused since, as a pause; stopped since, not at all; a short wait is sat out without the cron', async () => {
   const film = {movie: {ids: {tmdb: 550, imdb: 'tt0137523'}}}, held = () => sql("SELECT at FROM runs WHERE job = 'trakt-pause' AND at > unixepoch()");
   const state = () => sql(`SELECT scrobbled FROM plays WHERE item = '${LEFT}'`)[0].scrobbled;
@@ -2630,16 +2737,18 @@ test('the rows address answers with IMDb ids from her Trakt, page by page, renew
 });
 test('Recently Watched is what each person watched, from whichever of Trakt, MDBList and their watching here they have, and nobody sees anyone else’s', async () => {
   const get = async url => {const answer = await fetch(url); return {status: answer.status, body: await answer.json().catch(() => null)};};
+  // (Their daily rows aside: a title finished in the tests before fills those at any hour, by the daily rule, learned:D-PK-6.)
+  const ownRows = config => rowsOf(config).filter(([id]) => !/\.foryou_/.test(id));
   const urlOf = (name, id) => playerOf(name)[1].config.catalogs.find(item => item.id === id).sourceUrl, hubId = sql('SELECT id FROM hubs')[0].id;
   // Trakt gone, her MDBList key still there: the Watchlist is her MDBList's now, at the same address; Recommended stays (worked
   // out from what she watched, further down); Recently Watched keeps its address.
-  assert.deepEqual(rowsOf(playerOf('Ada')[1].config), [['custom.aiohub_rows.all.watchlist', 'all', 'Watchlist', true], ['custom.aiohub_rows.movie.recommended', 'movie', 'Recommended Movies', true],
+  assert.deepEqual(ownRows(playerOf('Ada')[1].config), [['custom.aiohub_rows.all.watchlist', 'all', 'Watchlist', true], ['custom.aiohub_rows.movie.recommended', 'movie', 'Recommended Movies', true],
     ['custom.aiohub_rows.series.recommended', 'series', 'Recommended Shows', true], ['custom.aiohub_rows.all.history', 'all', 'Recently Watched', false]]);
   assert.equal(urlOf('Ada', 'custom.aiohub_rows.all.watchlist'), served[0].sourceUrl);
   // A Home of her own made before she had any account, so with no Watchlist on it: the Watchlist comes first, on.
   const plain = (await owner('GET', '/api/state')).body.hub, self = plain.people.find(person => person.id === 'ada');
   assert.equal((await owner('PUT', '/api/people/ada', {...self, rows: plain.rows})).status, 200); assert.deepEqual(await syncAll(), {state: 'ok'});
-  assert.deepEqual(rowsOf(playerOf('Ada')[1].config)[0], ['custom.aiohub_rows.all.watchlist', 'all', 'Watchlist', true]); assert.equal(playerOf('Ada')[1].config.catalogs[0].id, 'custom.aiohub_rows.all.watchlist');
+  assert.deepEqual(ownRows(playerOf('Ada')[1].config)[0], ['custom.aiohub_rows.all.watchlist', 'all', 'Watchlist', true]); assert.equal(playerOf('Ada')[1].config.catalogs[0].id, 'custom.aiohub_rows.all.watchlist');
   assert.equal((await owner('PUT', '/api/people/ada', {...self, rows: null, v: (await owner('GET', '/api/state')).body.hub.people.find(person => person.id === 'ada').v})).status, 200); assert.deepEqual(await syncAll(), {state: 'ok'});
   const adaWatched = urlOf('Ada', 'custom.aiohub_rows.all.history');
   assert.equal(adaWatched, served.find(item => item.id === 'custom.aiohub_rows.all.history').sourceUrl);
@@ -2667,11 +2776,11 @@ test('Recently Watched is what each person watched, from whichever of Trakt, MDB
   assert.equal((await at20(140)).length, 10); assert.deepEqual(await at20(160), []); assert.equal(lists.reads.length, 2);
   assert.deepEqual(sql("SELECT person, kind FROM rows_cache WHERE kind LIKE 'mdb%' ORDER BY kind"), [{person: 'ada', kind: 'mdb_history'}, {person: 'ada', kind: 'mdb_watchlist'}, {person: 'ada', kind: 'mdb_watchlist.2'}, {person: 'ada', kind: 'mdb_watchlist.3'}], 'each page kept on its own, and the end after the last');
   // Ben has neither. His first play here puts Recently Watched and the Recommended rows on his Home by itself, without anyone opening the site.
-  assert.deepEqual(rowsOf(playerOf('Ben')[1].config), []);
+  assert.deepEqual(ownRows(playerOf('Ben')[1].config), []);
   const bensSignin = (await owner('GET', '/api/people/ben/signin')).body, bensApp = JSON.parse((await raw('/Users/AuthenticateByName', '', {method: 'POST', body: JSON.stringify({Username: 'Ben', Pw: bensSignin.password})})).text);
   assert.equal((await raw('/Sessions/Playing', bensApp.AccessToken, {method: 'POST', body: JSON.stringify({ItemId: ITEM, PositionTicks: 0})})).status, 204);
-  for (let n = 0; n < 50 && !rowsOf(playerOf('Ben')[1].config).length; n++) await new Promise(resolve => setTimeout(resolve, 100));
-  assert.deepEqual(rowsOf(playerOf('Ben')[1].config), [['custom.aiohub_rows.movie.recommended', 'movie', 'Recommended Movies', true], ['custom.aiohub_rows.series.recommended', 'series', 'Recommended Shows', true], ['custom.aiohub_rows.all.history', 'all', 'Recently Watched', true]]);
+  for (let n = 0; n < 50 && !ownRows(playerOf('Ben')[1].config).length; n++) await new Promise(resolve => setTimeout(resolve, 100));
+  assert.deepEqual(ownRows(playerOf('Ben')[1].config), [['custom.aiohub_rows.movie.recommended', 'movie', 'Recommended Movies', true], ['custom.aiohub_rows.series.recommended', 'series', 'Recommended Shows', true], ['custom.aiohub_rows.all.history', 'all', 'Recently Watched', true]]);
   const benWatched = urlOf('Ben', 'custom.aiohub_rows.all.history');
   assert.notEqual(benWatched, adaWatched);
   sql("DELETE FROM plays WHERE person = 'ben'");
@@ -2707,7 +2816,7 @@ test('Recently Watched is what each person watched, from whichever of Trakt, MDB
   assert.ok(hers.length > 0 && hers.every(item => mine.includes(item.name)), JSON.stringify(hers));
   assert.ok(!hers.some(item => item.name === 'Toy Story'));
   assert.deepEqual(await syncAll(), {state: 'ok'});
-  assert.deepEqual(rowsOf(playerOf('Ada')[1].config), [['custom.aiohub_rows.movie.recommended', 'movie', 'Recommended Movies', true], ['custom.aiohub_rows.series.recommended', 'series', 'Recommended Shows', true], ['custom.aiohub_rows.all.history', 'all', 'Recently Watched', false]]);
+  assert.deepEqual(ownRows(playerOf('Ada')[1].config), [['custom.aiohub_rows.movie.recommended', 'movie', 'Recommended Movies', true], ['custom.aiohub_rows.series.recommended', 'series', 'Recommended Shows', true], ['custom.aiohub_rows.all.history', 'all', 'Recently Watched', false]]);
   // Her key back, as before.
   assert.deepEqual((await adaSite('POST', '/api/people/ada/mdblist', {key: 'ada-mdblist-key'})).body, {username: 'adalists'}); assert.deepEqual(await syncAll(), {state: 'ok'});
   lists.recent = {movies: [], shows: [], episodes: []}; lists.watchlist = [];
@@ -2988,6 +3097,18 @@ test('lists shared with the hub: hers alone to share, her own or ones she liked;
   } finally {await idle(); sql("DELETE FROM shared_lists WHERE hub = 'elsewhere'; DELETE FROM requests WHERE hub = 'elsewhere'; DELETE FROM requests_people WHERE hub = 'elsewhere'; DELETE FROM secrets WHERE hub = 'elsewhere'; DELETE FROM rows_keys WHERE hub = 'elsewhere'; DELETE FROM people WHERE hub = 'elsewhere'; DELETE FROM groups WHERE hub = 'elsewhere'; DELETE FROM hubs WHERE id = 'elsewhere'");}
   // Renamed too on Dot's Home, where it was not given a name of its own.
   await syncAll(); assert.equal(listRow(mineId).name, 'Heist nights, extended');
+  // A list as a row of its own on the hub's Home is a row of titles in the apps, so the site pictures it by its posters as any row
+  // (src/home.tsx, RowArt). The hub's setup never holds it: its posters are asked of the setup of someone who follows that Home under
+  // its content limit (not Ben, under Kids; not Dot, with a Home of her own), and kept like the rest.
+  {
+    const hubNow = (await owner('GET', '/api/state')).body.hub, was = hubNow.rows, key = `shared.${mineId}`;
+    assert.equal((await owner('PUT', '/api/hub', {...hubNow, rows: [{id: key, title: 'Heist nights', kind: 'List', source: 'Shared by Ada', origin: 'hub', on: true}, ...was]})).status, 200); await syncAll();
+    fake.catalogs = []; const posters = (await owner('GET', '/api/previews')).body.rows[key], via = fake.catalogs.splice(0).filter(one => one.endsWith(`.list_shared_${mineId}`));
+    assert.equal(via.length, 1, 'asked once'); assert.equal(posters?.length, 2); assert.equal(posters[0].split('/')[3], via[0].split('/')[0], 'from that setup');
+    assert.ok(![playerOf('Ben')[0], playerOf('Dot')[0]].includes(via[0].split('/')[0]), 'someone who follows the hub’s Home, under its limit');
+    fake.catalogs = []; assert.deepEqual((await owner('GET', '/api/previews')).body.rows[key], posters); assert.deepEqual(fake.catalogs.filter(one => one.includes('list_shared_')), [], 'then kept');
+    const back = (await owner('GET', '/api/state')).body.hub; assert.equal((await owner('PUT', '/api/hub', {...back, rows: was})).status, 200); await syncAll();
+  }
   // One list shared no more: its tile goes from everyone's row, and the hub's setups are due to be brought in step.
   sql('DELETE FROM foryou_sync'); assert.equal((await shareAs(adaSite, 'ada', 'trakt-mine.501', false)).status, 200);
   assert.deepEqual((await sharedTo(dot))[0].lists.map(list => list.title), ['Liked one']); assert.deepEqual(sql('SELECT hub FROM foryou_sync'), [{hub: hubId}]);
@@ -4396,7 +4517,7 @@ test('pick places: five through each person’s Home, on their own setups only, 
   // A place saved with a Home keeps no name of its own, whichever id it has.
   const hubNow = (await owner('GET', '/api/state')).body.hub;
   assert.equal((await owner('PUT', '/api/hub', {...hubNow, rows: [{id: 'for-you-1', title: 'Mine now', kind: 'For you', source: 'Picked daily', origin: 'hub', on: true, core: true}, ...hubNow.rows]})).status, 200);
-  assert.equal((await owner('GET', '/api/state')).body.hub.rows[0].title, 'Picked for you');
+  assert.equal((await owner('GET', '/api/state')).body.hub.rows[0].title, 'Daily row');
   assert.equal((await owner('PUT', '/api/hub', {...(await owner('GET', '/api/state')).body.hub, rows: hubNow.rows})).status, 200); assert.deepEqual(await syncAll(), {state: 'ok'});
 });
 test('once a day after five (UTC) each person is picked for, one a run, and then a run of its own brings their setups in step', async () => {
@@ -5130,24 +5251,32 @@ test('the order of the kinds is a weight: the best of every kind fills the place
   await repick(day + 75 * MIN); assert.notEqual(atOf(), at); assert.ok(placed().filter(pick => pick.kind === 'because').every(pick => pick.parts.K === 18));
   await setPerson('ada', me => {const {forYouOrder: _, forYouOff: _o, ...settings} = me.settings; return {settings};}); await cron(day + 80 * MIN); await settle(day + 85 * MIN);
 });
-test('a finished watch picks one row again within minutes, with what was just watched: the lowest not kept, once a title, a few times a day', async () => {
-  const day = DEC + 18 * 86400e3, fresh = () => JSON.parse(sql("SELECT fresh FROM foryou WHERE person = 'ada'")[0].fresh);
+test('a finished watch works her daily rows out again within minutes by the daily rule, over the day’s pool and what was just watched: kept places stay, once a title, a few times a day', async () => {
+  const day = DEC + 18 * 86400e3, fresh = () => JSON.parse(sql("SELECT fresh FROM foryou WHERE person = 'ada'")[0].fresh), poolNow = () => JSON.parse(sql("SELECT pool FROM foryou WHERE person = 'ada'")[0].pool);
   // (Because you watched alone, first in the order so her older watching clears too: three places, three of a kind at most. P2 is the
-  // lowest, P1 the one above it.)
+  // bottom one.)
   await setPerson('ada', me => ({settings: {...me.settings, forYouOff: only('because'), forYouOrder: ['because', 'series', 'ahead', 'pickup', 'remember', 'actor', 'crew', 'seasonal', 'new', 'top10', 'genres', 'different', 'talked']}})); await pickDay(day);
   const picking = async time => {for (let n = 0; n < 12 && fresh().due; n++) await cron(time + n * MIN);};
-  const [P1, P2] = Object.keys(picksOf('ada')).slice(-2), above = Object.keys(picksOf('ada')).slice(0, -2); assert.ok(P2, JSON.stringify(picksOf('ada')));
-  const before = picksOf('ada'), dueNow = async () => {for (let i = 0; i < 40 && !fresh().due; i++) await pause(150); return fresh().due;};
-  // She plays The Matrix to the end on her TV (95%): noted as finished, and the next run picks her lowest row again.
+  const places = Object.keys(picksOf('ada')), [P1, P2] = places.slice(-2); assert.ok(P2, JSON.stringify(picksOf('ada')));
+  const before = picksOf('ada'), dayPool = poolNow(), dueNow = async () => {for (let i = 0; i < 40 && !fresh().due; i++) await pause(150); return fresh().due;};
+  assert.equal(typeof dayPool.time, 'number', 'the daily pick keeps when its pool was worked out');
+  // Each place the best left, in Home order, as the daily pick fills them.
+  const bestFirst = picks => {const on = places.flatMap(place => picks[place] && !picks[place].keep ? [picks[place].score] : []); return on.every((score, n) => !n || on[n - 1] >= score);};
+  // She plays The Matrix to the end on her TV (95%): noted as finished, and the next run works her places out again.
   await say('/Sessions/Playing', {ItemId: MATRIX, PositionTicks: 0}, 700); await pause(400);
   await say('/Sessions/Playing/Stopped', {ItemId: MATRIX, PositionTicks: 5700e7}); assert.ok(await dueNow(), JSON.stringify(fresh()));
   fake.tmdb = []; await picking(day + 70 * MIN);
-  const after = picksOf('ada');
-  for (const place of [...above, P1]) assert.deepEqual(after[place], before[place], `only one row changes: ${JSON.stringify([P1, P2, before, after])}`);
-  assert.equal(after[P2].name, 'Because you watched The Matrix', JSON.stringify(after)); assert.equal(fresh().due, 0); assert.equal(fresh().at.length, 1);
+  const after = picksOf('ada'), placed = places.map(place => after[place]).filter(Boolean), had = new Set([...Object.values(before), ...dayPool.options].map(pick => pick.key));
+  // Its new row is on her Home where its score puts it; the rest come from the day's pool (nothing else is worked out again), best first,
+  // and what left her Home scored less than all that is on it.
+  assert.ok(placed.some(pick => pick.name === 'Because you watched The Matrix'), JSON.stringify(after)); assert.ok(bestFirst(after), JSON.stringify(after));
+  assert.ok(placed.every(pick => pick.name === 'Because you watched The Matrix' || had.has(pick.key)), JSON.stringify([before, after]));
+  const gone = Object.values(before).filter(pick => !placed.some(item => item.key === pick.key));
+  assert.equal(gone.length, 1, JSON.stringify([before, after])); assert.ok(placed.every(pick => pick.score >= gone[0].score), JSON.stringify([gone, after]));
+  assert.equal(fresh().due, 0); assert.equal(fresh().at.length, 1); assert.equal(poolNow().time, dayPool.time, 'as of when the day’s pool was worked out');
   assert.ok(fake.tmdb.length + fake.flix.length <= 22, `${fake.tmdb.length} calls`);
-  // What it held counts as lately picked; her apps get it as any pick, The Matrix Reloaded first.
-  assert.equal(JSON.parse(sql("SELECT before FROM foryou WHERE person = 'ada'")[0].before)[0], before[P2].key);
+  // What left counts as lately picked; her apps get the new row as any pick, The Matrix Reloaded first.
+  assert.equal(JSON.parse(sql("SELECT before FROM foryou WHERE person = 'ada'")[0].before)[0], gone[0].key);
   assert.equal(sql('SELECT hub FROM foryou_sync').length, 1); await settle(day + 75 * MIN);
   const row = fyOf('Ada').find(item => item.id === 'custom.aiohub_rows.movie.foryou_because_m603');
   assert.equal((await (await fetch(row.sourceUrl)).json()).metas[0].name, 'The Matrix Reloaded');
@@ -5155,11 +5284,11 @@ test('a finished watch picks one row again within minutes, with what was just wa
   const was = sql("SELECT picks, fresh FROM foryou WHERE person = 'ada'")[0];
   await say('/Sessions/Playing', {ItemId: MATRIX, PositionTicks: 0}, 700); await pause(400); await say('/Sessions/Playing/Stopped', {ItemId: MATRIX, PositionTicks: 5800e7}); await pause(800);
   await cron(day + 90 * MIN); assert.deepEqual(sql("SELECT picks, fresh FROM foryou WHERE person = 'ada'")[0], was);
-  // Another title, with her lowest row kept: the row above it is the one picked again.
+  // Another title, with her bottom row kept: it stays as it is, and the rest are filled again around it, best first.
   assert.equal((await place_(P2, {keep: true})).status, 200); const held = picksOf('ada');
   await say('/Sessions/Playing', {ItemId: OTHER, PositionTicks: 0}, 700); await pause(400); await say('/Sessions/Playing/Stopped', {ItemId: OTHER, PositionTicks: 5900e7}); assert.ok(await dueNow());
   await picking(day + 95 * MIN);
-  const now = picksOf('ada'); assert.deepEqual(now[P2], held[P2]); assert.equal(fresh().at.length, 2);
+  const now = picksOf('ada'); assert.deepEqual(now[P2], held[P2]); assert.equal(fresh().at.length, 2); assert.ok(bestFirst(now), JSON.stringify(now));
   assert.equal(now[P1].kind, 'because'); assert.notEqual(now[P1].key, held[P2].key);
   await settle(day + 100 * MIN);
   // A few a day at most: past that a finish is let go, and nothing changes.
@@ -5183,8 +5312,8 @@ test('a finished watch picks one row again within minutes, with what was just wa
 /* A change reaches only what the source graph declares (src/graph.ts; worker/graph.ts, spread): the edges into a person's picks. */
 test('a change re-picks only what the source graph says: her Home saved as it was, or her watchlist moved, re-picks nothing before the next day’s pick; her kinds of pick changed re-picks every place on the next run', async () => {
   const day = DEC + 18 * 86400e3, graph = (await (await fetch(`${BASE}/api/__test/graph`)).json()).nodes, edge = (node, on) => graph[node].edges.find(item => item.on === on);
-  // As declared: a finish one place, 3 a day (the test above); a save every place; the watchlist and what is going on wait for the pick hour.
-  assert.deepEqual([edge('picks', 'finished').remakes, edge('picks', 'finished').most, edge('picks', 'rows').remakes, edge('picks', 'watchlist').remakes, edge('picks', 'moments').remakes], ['one', 3, 'all', 'clock', 'clock']);
+  // As declared: a finish every place, 3 a day (the test above); a save every place; the watchlist and what is going on wait for the pick hour.
+  assert.deepEqual([edge('picks', 'finished').remakes, edge('picks', 'finished').most, edge('picks', 'rows').remakes, edge('picks', 'watchlist').remakes, edge('picks', 'moments').remakes], ['all', 3, 'all', 'clock', 'clock']);
   const row = () => sql("SELECT day, sig, picks, at FROM foryou WHERE person = 'ada'")[0], noted = () => sql("SELECT person FROM rows_cache WHERE kind = 'foryou_changed'").map(item => item.person);
   const picking = async from => {for (let n = 0; n < 6 && noted().length; n++) await cron(from + n * 5 * MIN);};
   await settle(day + 120 * MIN); const was = row();
@@ -9302,7 +9431,7 @@ test('a copy a setup made again did not take in is owed to it: never replaced by
     // Resting, and due by the day otherwise: still not copied over.
     sql("UPDATE server_history SET at = at - 172800000 WHERE person = 'dan'"); changedAgo('dan', 31 * minute);
     const resting = copyOf('dan').body; assert.deepEqual((await copyRuns(uuid, 1)).filter(call => call.endsWith(uuid)), [], 'resting'); assert.equal(copyOf('dan').body, resting);
-    // Owed over a day: said on their page (and under Needs a look).
+    // Owed over a day: said on their page (and in Background work, never under Needs a look: learned:D-ST-2).
     sql(`UPDATE server_history SET owed = ${Date.now() - 2 * 86_400_000} WHERE person = 'dan'`); assert.ok(await shown() > 0);
     // Taken in: paid, and the copy is made again as ever, now of all of it.
     fake.importRefuse = 0; sql("UPDATE server_history SET retry = 0 WHERE person = 'dan'"); await copyRuns(uuid);
@@ -9718,7 +9847,7 @@ test('Home moves by itself only when the apps fail, its own check fails twice a 
     // Said once: the card, and one line to the address, naming servers and counting people.
     assert.deepEqual(hub.failover.moved, {at: Math.floor(at / 1000), from: UP_HOST(), to: TWO_HOST(), people: 3});
     assert.equal(notified.calls.length, 1); const [call] = notified.calls;
-    assert.equal(call.path, '/notify/ntfy.sh/hub-alerts-test'); assert.equal(call.headers.title, 'AIOHub: It acted'); assert.equal(call.body, `Moved to ${TWO_HOST()}: ${UP_HOST()} stopped answering for 3 people.`);
+    assert.equal(call.path, '/notify/ntfy.sh/hub-alerts-test'); assert.equal(call.headers.title, 'AIOHub: Switched Servers'); assert.equal(call.body, `${TWO_HOST()} is now in use for Home: ${UP_HOST()} stopped answering for 3 people.`);
     assert.deepEqual(hub.failover.notify, {address: 'https://ntfy.sh/hub-alerts-test', host: 'ntfy.sh', at: Math.floor(at / 1000), result: 'ok'});
   } finally {fake.dead.delete('one:aiom');}
   sql(`UPDATE hubs SET data = json_set(data, '$.homesAlso', json('[{"url":"${UP}"}]')); DELETE FROM secrets WHERE kind = 'aiom@${THIRD_HOST}'; UPDATE rows_cache SET items = (SELECT json_group_array(value) FROM json_each(rows_cache.items) WHERE value != '${THIRD}') WHERE kind = 'home-behind'; DELETE FROM rows_cache WHERE kind = 'home-behind' AND items = '[]'`);
@@ -9735,7 +9864,7 @@ test('Home moves by itself only when the apps fail, its own check fails twice a 
   try {
     for (let n = 0; n < 2; n++) {at += 60_000; failingAt(at, 2); assert.equal(await trigger(at), n === 1);}
     assert.equal((await shownHomes()).metaUrl, UP); for (const name of everyone) assert.equal(aiomOf(name).at, UP, name);
-    assert.deepEqual(lines().slice(1), [`Moved to ${UP_HOST()}: ${TWO_HOST()} stopped answering for 2 people.`]);
+    assert.deepEqual(lines().slice(1), [`${UP_HOST()} is now in use for Home: ${TWO_HOST()} stopped answering for 2 people.`]);
   } finally {fake.dead.delete('two:aiom');}
   assert.equal((await syncedAll()).state, 'ok');
   // On and off: that one failing again moves it again, but the same line is not said twice in six hours.
@@ -9754,17 +9883,17 @@ test('Home: with no other server passing nothing moves, It needs you is said onc
   try {
     for (let n = 0; n < 3; n++, at += 60_000) {failingAt(at, 3); assert.equal(await trigger(at), false);}
     const line = `No other Home server answered, so everyone is still on ${UP_HOST()}. Add another one to the list.`;
-    assert.equal((await shownHomes()).metaUrl, UP); assert.deepEqual(lines().slice(before), [line], 'once'); assert.equal(notified.calls.at(-1).headers.title, 'AIOHub: It needs you');
+    assert.equal((await shownHomes()).metaUrl, UP); assert.deepEqual(lines().slice(before), [line], 'once'); assert.equal(notified.calls.at(-1).headers.title, 'AIOHub: Needs a Look');
     assert.deepEqual((await shownHomes()).failover.needs, [line]);
   } finally {fake.dead.delete('one:aiom'); fake.dead.delete('two:aiom');}
   // It answers: that line goes. The one that failed when asked stays greyed, and less cover, until its own check passes (worker/tiers.ts).
-  assert.equal(await trigger(at), false); assert.deepEqual((await shownHomes()).failover.needs, [`${TWO_HOST()} no longer passes its check: Home has nowhere else to go.`]);
+  assert.equal(await trigger(at), false); assert.deepEqual((await shownHomes()).failover.needs, [`${TWO_HOST()} isn’t working: Home has no backup left.`]);
   assert.equal((await shownHomes()).homesAlso[0].failing.why, 'no answer');
   // Nobody using it: no app failing to count, its own check failing twice (five minutes apart, as runs come) moves it.
   sql(`DELETE FROM server_people; UPDATE devices SET seen = 0`); fake.dead.add('one:aiom');
   try {
     at += 60_000; assert.equal(await trigger(at), false); at += 300_000; assert.equal(await trigger(at), true);
-    assert.equal((await shownHomes()).metaUrl, TWO); assert.equal(lines().at(-1), `Moved to ${TWO_HOST()}: ${UP_HOST()} stopped answering.`);
+    assert.equal((await shownHomes()).metaUrl, TWO); assert.equal(lines().at(-1), `${TWO_HOST()} is now in use for Home: ${UP_HOST()} stopped answering.`);
     assert.equal((await shownHomes()).failover.moved.people, 0);
   } finally {fake.dead.delete('one:aiom');}
   await calmed();
@@ -9906,8 +10035,8 @@ test('Streams: nothing moves, but lookups failing on the first with its own chec
   fake.dead.add(`${side}:aios`);
   try {
     for (let n = 0; n < 3; n++, at += 60_000) {failingAt(at, 1, 'aiostreams'); assert.equal(await trigger(at), false);}
-    const line = `Streams are coming from ${host(OTHER)}: ${host(streamsOn)} stopped answering.`;
-    assert.deepEqual(lines().slice(before), [line], 'once'); assert.equal(notified.calls.at(-1).headers.title, 'AIOHub: It acted');
+    const line = `${host(OTHER)} is now in use for streams: ${host(streamsOn)} stopped answering.`;
+    assert.deepEqual(lines().slice(before), [line], 'once'); assert.equal(notified.calls.at(-1).headers.title, 'AIOHub: Switched Servers');
     const hub = await shownHomes(); assert.equal(hub.hostUrl || UP, streamsOn, 'nothing moved'); assert.deepEqual(hub.failover.streams, {from: host(OTHER), since: Math.floor(AT(2) / 1000), was: host(streamsOn)});
   } finally {fake.dead.delete(`${side}:aios`);}
   // It answers again: the card no longer says so.
@@ -9930,8 +10059,8 @@ test('Streams: nothing moves, but lookups failing on the first with its own chec
     assert.equal(lines().length, before + 2); assert.equal((await shownHomes()).failover?.needs, undefined, 'once is a blip'); assert.equal((await shownHomes()).streamsAlso[0].failing, undefined);
     asked = fake.asked.length; assert.equal(await trigger(hour + 1_800_000), false); assert.ok(!fake.asked.slice(asked).some(call => call.startsWith(`${other}:aios`)), 'not again within the hour');
     assert.equal(await trigger(hour + 3_600_000), false);
-    const line = `${host(OTHER)} no longer passes its check: Streams have nowhere else to go.`;
-    assert.deepEqual(lines().slice(before + 2), [line], 'once'); assert.equal(notified.calls.at(-1).headers.title, 'AIOHub: It needs you'); assert.deepEqual((await shownHomes()).failover.needs, [line]);
+    const line = `${host(OTHER)} isn’t working: Streams have no backup left.`;
+    assert.deepEqual(lines().slice(before + 2), [line], 'once'); assert.equal(notified.calls.at(-1).headers.title, 'AIOHub: Needs a Look'); assert.deepEqual((await shownHomes()).failover.needs, [line]);
     assert.deepEqual((await shownHomes()).streamsAlso[0].failing, {since: Math.floor(hour / 1000), why: 'no answer'});
     assert.equal(await trigger(hour + 7_200_000), false); assert.deepEqual(lines().slice(before + 2), [line], 'not said again');
   } finally {fake.dead.delete(`${other}:aios`);}
@@ -9979,8 +10108,8 @@ test('tiered readiness: only the next in line is made ready, one standing by hol
       const hub = await shownHomes();
       assert.deepEqual(await order(), [[THREE, 'next', null], [TWO, 'standby', 'no answer']]); assert.equal(hub.homesAlso[1].failing.since, Math.floor((at - 3_600_000) / 1000));
       assert.equal(JSON.parse(sql("SELECT data FROM hubs WHERE id = 'tier-other'")[0].data).homesAlso[0].url, TWO);
-      assert.deepEqual(lines().slice(sent), [`${TWO_HOST()} no longer passes its check: Home has one server fewer to go to.`], 'said once');
-      assert.deepEqual(hub.failover.needs, [`${TWO_HOST()} no longer passes its check: Home has one server fewer to go to.`]);
+      assert.deepEqual(lines().slice(sent), [`${TWO_HOST()} isn’t working: Home has one backup fewer.`], 'said once');
+      assert.deepEqual(hub.failover.needs, [`${TWO_HOST()} isn’t working: Home has one backup fewer.`]);
       assert.deepEqual(homesBehind().map(row => [row.person, JSON.parse(row.items)]), everyone.map(name => [name, [THREE]]));
       await homesNow(); for (const name of everyone) {assert.equal(fake.homes.get(readyOn(THREE, name)?.uuid)?.server, 'three', name); assert.ok(readyOn(TWO, name)?.uuid, `${name}: kept on the second`);}
       assert.equal((await shownHomes()).homesAlso[0].ready, true);
@@ -10033,7 +10162,7 @@ test('notifications: one address, https only, proved by a code sent there before
   assert.equal((await owner('DELETE', '/api/host/notify')).status, 200); sql("DELETE FROM attempts WHERE key LIKE 'notify%'");
   notified.calls = []; let sent = await code_(ADDRESS); assert.equal(sent.status, 200); assert.match(sent.body.proof, /^\d+\.\S+$/);
   assert.equal(notified.calls.length, 1); const [codeCall] = notified.calls, code = codeSent();
-  assert.deepEqual([codeCall.path, codeCall.headers.title, codeCall.body], ['/notify/ntfy.sh/hub-code-test', 'AIOHub: Your code', `Your hub’s code is ${code}. Type it on the hub’s page to turn notifications on.`]);
+  assert.deepEqual([codeCall.path, codeCall.headers.title, codeCall.body], ['/notify/ntfy.sh/hub-code-test', 'AIOHub: Your Code', `Your hub’s code is ${code}. Type it on the hub’s page to turn notifications on.`]);
   assert.deepEqual(sql("SELECT value FROM secrets WHERE kind = 'key:notify'"), [], 'nothing kept before the code comes back'); assert.equal((await shownHomes()).failover?.notify, undefined);
   const wrong = code === '000000' ? '111111' : '000000';
   for (const [body, said] of [[{address: ADDRESS}, /Send a code there first/], [{address: ADDRESS, code: wrong, proof: sent.body.proof}, /isn’t right/], [{address: 'https://ntfy.sh/another-topic', code, proof: sent.body.proof}, /isn’t right/],
@@ -10055,7 +10184,7 @@ test('notifications: one address, https only, proved by a code sent there before
   const put = address => {sql("DELETE FROM attempts WHERE key LIKE 'notify%'"); return notifyAt(address);}, test_ = async () => (await owner('POST', '/api/host/notify/test', {})).body, line = 'A test from your hub. Its notifications come here.';
   for (const [address, said] of [['http://ntfy.sh/x', /https/], ['https://localhost/x', /public website name/], ['not an address', /not a web address/]]) {const got = await put(address); assert.equal(got.status, 400, address); assert.match(got.body.message, said);}
   for (const [address, path, type, body, title] of [
-    ['https://ntfy.sh/hub-alerts-test', '/notify/ntfy.sh/hub-alerts-test', 'text/plain; charset=utf-8', line, 'AIOHub: A test'],
+    ['https://ntfy.sh/hub-alerts-test', '/notify/ntfy.sh/hub-alerts-test', 'text/plain; charset=utf-8', line, 'AIOHub: A Test'],
     ['https://discord.com/api/webhooks/123/abc', '/notify/discord.com/api/webhooks/123/abc', 'application/json', JSON.stringify({content: line})],
     ['https://hooks.slack.com/services/T0/B0/xyz', '/notify/hooks.slack.com/services/T0/B0/xyz', 'application/json', JSON.stringify({text: line})],
     ['https://alerts.example.org/hook', '/notify/alerts.example.org/hook', 'text/plain; charset=utf-8', line],
@@ -10097,7 +10226,7 @@ test('Needs a look told: each new line sent once to the notification address, na
     assert.ok(Object.keys(JSON.parse(sql("SELECT items FROM rows_cache WHERE kind = 'needs'")[0].items).told).includes(`${two.id} limit`));
     past(9); at += 60_000; await look(at); assert.deepEqual(limits(), [], 'not before its quarter hour');
     at += 900_000; await look(at); assert.deepEqual(limits(), [`${one.name}: Reached today’s limit.`]); assert.ok(!notified.calls.some(call => call.body.startsWith(`${two.name}: `)), 'what was there at first is never told');
-    const [call] = notified.calls.filter(one_ => one_.body.endsWith('limit.')); assert.deepEqual([call.path, call.headers.title], ['/notify/ntfy.sh/needs-test', 'AIOHub: It needs you']);
+    const [call] = notified.calls.filter(one_ => one_.body.endsWith('limit.')); assert.deepEqual([call.path, call.headers.title], ['/notify/ntfy.sh/needs-test', 'AIOHub: Needs a Look']);
     // (Nothing any line says is what anyone watched: no title held here is in any.)
     const titles = sql('SELECT DISTINCT title FROM plays WHERE length(title) > 3').map(row => row.title);
     for (const line of notified.calls.map(one_ => one_.body)) for (const title of titles) assert.ok(!line.includes(title), line);
@@ -10134,7 +10263,7 @@ test('Needs a look told: the hub at its daily budget is one line of its own, nam
     // At it: told once, the line alone.
     sql(`UPDATE requests SET count = 100 WHERE day = '${day}' AND hub = '${id}'`);
     at += 900_000; await look(at); assert.equal(lines().length, 1); assert.match(lines()[0], LINE);
-    const [call] = notified.calls.filter(one => LINE.test(one.body)); assert.deepEqual([call.path, call.headers.title], ['/notify/ntfy.sh/needs-hub-test', 'AIOHub: It needs you']);
+    const [call] = notified.calls.filter(one => LINE.test(one.body)); assert.deepEqual([call.path, call.headers.title], ['/notify/ntfy.sh/needs-hub-test', 'AIOHub: Needs a Look']);
     assert.ok(Object.keys(JSON.parse(sql("SELECT items FROM rows_cache WHERE kind = 'needs'")[0].items).told).includes('#hub budget'));
     notified.calls = []; at += 900_000; await look(at); assert.deepEqual(lines(), [], 'not again while it stays');
     // A tenth more for today: the line goes, and nothing is sent.
@@ -10154,8 +10283,8 @@ test('Needs a look told: a busy day once a day, old setups still there past 30 d
   const [{id, created}] = sql(`SELECT id, created FROM hubs WHERE code = '${hub.code}'`), [one] = sql(`SELECT id, name FROM people WHERE hub = '${id}' ORDER BY created, id LIMIT 1`), day = new Date().toISOString().slice(0, 10);
   const backup = sql(`SELECT at, items FROM rows_cache WHERE hub = '${id}' AND person = '#hub' AND kind = 'backup'`)[0];
   let at = Date.now(); const s = Math.floor(at / 1000), DAY = 86_400, utc = t => new Date(t * 1000).toLocaleDateString('en-GB', {day: 'numeric', month: 'short', timeZone: 'UTC'});
-  const LATE = 'Old setups on 127.0.0.1:9 couldn’t be removed yet. The hub keeps trying weekly; your keys may still be there.', BACKUP = 'No backup downloaded in 30 days.';
-  const SILENT = `${one.name}: Strand on Mac hasn’t reported plays since ${utc(s - 20 * DAY)}. Ask them to check Strand is up to date.`;
+  const LATE = 'Old setups on 127.0.0.1:9 couldn’t be removed yet. The hub keeps trying weekly; your keys may still be there.', BACKUP = 'No backup downloaded in 7 days.';
+  const SILENT = `${one.name}: Looks like they’re watching on Strand on Mac, but it isn’t sending their progress (none since ${utc(s - 20 * DAY)}). Ask them to check it’s up to date.`;
   const said = () => notified.calls.map(call => call.body), busy = () => said().filter(line => line.startsWith('Busy day:'));
   sql(`DELETE FROM rows_cache WHERE kind = 'needs'; DELETE FROM requests WHERE day = '${day}'`); assert.equal((await owner('DELETE', '/api/host/notify')).status, 200);
   try {
@@ -10177,6 +10306,15 @@ test('Needs a look told: a busy day once a day, old setups still there past 30 d
     for (const line of [LATE, BACKUP, SILENT]) assert.ok(said().includes(line), `${line}\n${said().join('\n')}`);
     // (What she played is in none of them.)
     assert.ok(!said().some(line => line.includes('Quiet Title')));
+    // Her apps failing to sign in (front.ts, SIGNIN_FAILING): one failure, or failures within half an hour, are no line; failing for half an
+    // hour and more with none good since is, under her name on the page and told; a good sign-in (the row let go) ends it.
+    {const SIGNIN = `${one.name}: Their apps can’t sign in. Check their account on the streaming server.`, mine = () => sql(`SELECT 1 FROM rows_cache WHERE hub = '${id}' AND person = '${one.id}' AND kind = 'signin-failing'`);
+      const failing = (since, last) => sql(`INSERT INTO rows_cache (hub, person, kind, at, items) VALUES ('${id}', '${one.id}', 'signin-failing', ${last}, '{"since":${since}}') ON CONFLICT (hub, person, kind) DO UPDATE SET at = excluded.at, items = excluded.items`);
+      const signin = async () => (await owner('GET', '/api/state')).body.hub.people.find(person => person.id === one.id).signin;
+      let t = Math.floor(at / 1000); failing(t - 1700, t - 30); notified.calls = []; at += 900_000; await look(at); assert.ok(!said().includes(SIGNIN), 'within half an hour: not yet');
+      t = Math.floor(at / 1000); failing(t - 1900, t - 30); await look(at += 900_000); assert.deepEqual(said().filter(line => line === SIGNIN), [SIGNIN], said().join('\n'));
+      assert.deepEqual(await signin(), {since: t - 1900, at: t - 30}); sql(`DELETE FROM rows_cache WHERE hub = '${id}' AND person = '${one.id}' AND kind = 'signin-failing'`);
+      assert.equal(await signin(), undefined); assert.deepEqual(mine(), []);}
     notified.calls = []; at += 900_000; await look(at); assert.deepEqual(said().filter(line => [LATE, BACKUP, SILENT].includes(line) || line.startsWith('Busy day:')), [], 'not again while they stay');
     // The next day the busy day is told again (once a day); the rest stay and are not.
     // (Looked at twice a day meanwhile, as the cron does at least: a line not seen for a day is new again.)
@@ -10200,7 +10338,7 @@ test('the hub’s database past 70% of today’s reads: on Needs a look and Toda
   const look = async at => assert.equal((await fetch(`${BASE}/api/__test/step?name=needs&time=${at}`, {method: 'POST'})).status, 200);
   const vars = set => fetch(`${BASE}/api/__test/vars`, {method: 'POST', body: JSON.stringify(set)}), day = new Date().toISOString().slice(0, 10);
   const setRead = n => sql(`INSERT INTO runs (job, at, count, since) VALUES ('reads:${day}', 1, ${n}, 0) ON CONFLICT (job) DO UPDATE SET count = excluded.count`);
-  const reads = async () => (await owner('GET', '/api/state')).body.hub.reads, said = () => notified.calls.map(call => call.body).filter(line => line.startsWith('The hub’s database'));
+  const reads = async () => (await owner('GET', '/api/state')).body.hub.reads, said = () => notified.calls.map(call => call.body).filter(line => line.startsWith('AIOHub has used'));
   const was = sql(`SELECT count FROM runs WHERE job = 'reads:${day}'`)[0]?.count ?? 0;
   sql("DELETE FROM rows_cache WHERE kind = 'needs'"); assert.equal((await owner('DELETE', '/api/host/notify')).status, 200);
   try {
@@ -10211,7 +10349,7 @@ test('the hub’s database past 70% of today’s reads: on Needs a look and Toda
     at += 900_000; await look(at); assert.deepEqual(said(), []);
     // Past it: on the page as a line, and told once.
     setRead(3_600_000); const past = await reads(); assert.ok(past.past && past.share >= 72, JSON.stringify(past));
-    at += 900_000; await look(at); assert.equal(said().length, 1); assert.match(said()[0], /^The hub’s database has used 7\d% of what it may read today\. If it runs out, apps and this site stop until the day starts again, in (under an hour|about an hour|about \d+ hours)\.$/);
+    at += 900_000; await look(at); assert.equal(said().length, 1); assert.match(said()[0], /^AIOHub has used 7\d% of today’s database allowance\. If it runs out, apps and this site stop until the day starts again, in (under an hour|about an hour|about \d+ hours)\.$/);
     notified.calls = []; at += 900_000; await look(at); assert.deepEqual(said(), [], 'not again that day');
     // A larger plan (DAILY_REQUESTS over the Free plan's), or warnings off: nothing said at all.
     await vars({DAILY_REQUESTS: '10000000'}); assert.equal(await reads(), undefined);

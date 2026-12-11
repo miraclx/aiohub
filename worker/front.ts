@@ -10,7 +10,7 @@ import type {AudioMode, SubtitleMode} from '../src/data';
 import type {Env} from './util';
 import {FINISHED, endedOver} from './finished';
 import {uncued} from './cue';
-import {MOUNT, TESTING, blocked, borrowed, failed, getSecret, guesses, logged, newId, newToken, now, outward, outwardPairs, pastListed, putSecret, same, seal, serverIdFor, sha, swap, swapAll, unseal} from './util';
+import {MOUNT, TESTING, blocked, borrowed, failed, getSecret, guesses, logged, loggedOn, newId, newToken, now, outward, outwardPairs, pastListed, putSecret, same, seal, serverIdFor, sha, swap, swapAll, unseal} from './util';
 import type {Call, Clear, Target, Undo} from './trakt';
 import {LINK, brief, briefEnd, deliver, history, playedOf, progressOf, queue, soon, syncOn} from './trakt';
 import {history as historyOf, remember, unmark} from './carry';
@@ -25,7 +25,7 @@ import {spread} from './graph';
 import {where as whereKey} from './places';
 import {budgetOf, charge, countAs, counting, exact, hubKnown, hubPast, known as knownCount, limitOf, past, shareOf, whole} from './requests';
 import type {Facts, Kin, Listed, Pair, Source} from './versions';
-import {arranged, canonical, episodeFacts, exchanged, itemFacts, sameId} from './versions';
+import {airedYears, arranged, canonical, episodeFacts, exchanged, itemFacts, sameId} from './versions';
 import {filmMarks, segmentsOf} from './skips';
 import {unpacked} from './here';
 import {fitting} from './limit';
@@ -180,15 +180,30 @@ async function mint(env: Env, hub: string, person: string, jf: string, upstream:
   // A brake: AIOStreams allows only a few sign-ins per address, so one person gets at most two there in ten minutes, however often
   // it says no. Their own AIOMetadata setup has no such limit, so a few more are allowed (each device may need one after a change).
   // (A sign-in to a setup kept ready on another listed server, READY_SIGNIN, counts with theirs: the same six.)
-  const brake: [string, number][] = [[`mint:${hub}:${person}`, kind.startsWith(VIA) ? 6 : 2]];
-  if (await blocked(env, brake)) return null;
+  const brake: [string, number][] = [[`mint:${hub}:${person}`, kind.startsWith(VIA) ? 6 : 2]], own = !kind.startsWith(READY_SIGNIN);
+  if (await blocked(env, brake)) {if (own) await signInFailed(env, hub, person); return null;}
   await failed(env, brake);
   const answer = await fetch(`${upstream.base ?? env.UP_ORIGIN + MOUNT}/Users/AuthenticateByName`, {method: 'POST', headers: {'content-type': 'application/json', authorization: `MediaBrowser Client="AIOHub", Device="AIOHub", DeviceId="hub-${jf}", Version="1"`}, body: JSON.stringify({Username: upstream.user, Pw: upstream.pass})});
-  if (answer.status !== 200) return null;
+  if (answer.status !== 200) {if (own) await signInFailed(env, hub, person); return null;}
   const auth = await answer.text();
-  await (await putSecret(env, hub, person, kind, {...upstream, auth})).run();
+  await env.DB.batch([await putSecret(env, hub, person, kind, {...upstream, auth}), ...(own ? [signedIn(env, hub, person)] : [])]);
   return JSON.parse(auth) as Answer;
 }
+/* Their apps failing to sign in (mint, above: the server refused this person's sign-in, or the brake held it), kept by hub and person
+   (rows_cache SIGNIN_FAILING: `at` the latest failure, `since` the first since the last good sign-in), for the manager's Needs a look
+   (src/data.ts, needsOf: only once it keeps failing). Written at most once in SIGNIN_NOTE by each running copy, so an app asking again
+   and again costs a write now and then; a good sign-in (their own setup's, not one kept ready on another server) lets it go. Never
+   what the server said. */
+export const SIGNIN_FAILING = 'signin-failing';
+const SIGNIN_NOTE = 300_000, signInNoted = new Map<string, number>();
+async function signInFailed(env: Env, hub: string, person: string) {
+  const key = `${hub}/${person}`, at = Date.now();
+  if (at - (signInNoted.get(key) ?? 0) < SIGNIN_NOTE) return;
+  if (signInNoted.size > 2000) signInNoted.clear(); signInNoted.set(key, at);
+  await env.DB.prepare("INSERT INTO rows_cache (hub, person, kind, at, items) VALUES (?1, ?2, ?3, ?4, json_object('since', ?4)) ON CONFLICT (hub, person, kind) DO UPDATE SET at = excluded.at")
+    .bind(hub, person, SIGNIN_FAILING, Math.floor(at / 1000)).run().catch(() => null);
+}
+const signedIn = (env: Env, hub: string, person: string) => {signInNoted.delete(`${hub}/${person}`); return env.DB.prepare('DELETE FROM rows_cache WHERE hub = ? AND person = ? AND kind = ?').bind(hub, person, SIGNIN_FAILING);};
 /* An app's seat: who it is, and what holds for them now. `paused`: Pause playing, theirs or their group's, or they left the hub (api.ts,
    leave; their apps are signed out then, so this holds only for a seat a running copy still remembers): the gate alone (gateFor). */
 async function seatOf(env: Env, hub: string, id: string): Promise<Seat | null> {
@@ -1371,7 +1386,8 @@ function ofGate(body: string) {
 /* The right file first (versions.ts): in the versions an app is offered for a film or an episode (PlaybackInfo, MediaSources and
    the title's own details), the ones that are probably another title go below the rest. What decides it comes from one look-up
    per title, asked of the person's own server beside the app's own request and kept an hour in each running copy: an episode's
-   show's episode list (the show's id is worked out from the episode's, here.ts), or a film's details. A title's details answer
+   season's episode list, with its show's years (the show's id and the season are worked out from the episode's, here.ts; factsFor),
+   or a film's details. A title's details answer
    holds a film's facts itself. When the look-up fails, or takes more than LATE_FACTS beyond the server's answer, the versions go
    on as they came (the look-up still finishes, for next time). Never for a paused person, or one watching together elsewhere
    (apart): they are offered the gate alone (gateFor, gated). What a look-up found is kept KEEP_FACTS, and that it found nothing
@@ -1379,12 +1395,12 @@ function ofGate(body: string) {
 const VERSIONS = /^\/(?:users\/[^/]+\/)?items\/([\w-]{1,80})(\/playbackinfo|\/mediasources)?$/i, LATE_FACTS = 1500, KEEP_FACTS = 3_600_000, RETRY_FACTS = 300_000, LOOKING = 10_000;
 const kept = new Map<string, {at: number; value: unknown}>(), looking = new Map<string, {at: number; got: Promise<unknown>}>();
 /* What a packed id is (here.ts): 1 a film, 2 a show, 4 an episode; 0 for any other id. An episode's show has the same id with its
-   kind and its season and episode taken off. */
-function packedKind(id: string): {kind: number; show: string} {
+   kind and its season and episode taken off; `season` is the season it names (null: none, or not an episode). */
+function packedKind(id: string): {kind: number; show: string; season: number | null} {
   const hex = id.toLowerCase().replace(/-/g, '');
-  if (!/^a1[0-9a-f]{30}$/.test(hex)) return {kind: 0, show: ''};
-  const kind = parseInt(hex[2], 16), show = `a1${(2 << 4 | parseInt(hex[3], 16)).toString(16)}${hex.slice(4, 18)}ffffffff${hex.slice(26)}`;
-  return {kind, show: kind === 4 ? `${show.slice(0, 8)}-${show.slice(8, 12)}-${show.slice(12, 16)}-${show.slice(16, 20)}-${show.slice(20)}` : ''};
+  if (!/^a1[0-9a-f]{30}$/.test(hex)) return {kind: 0, show: '', season: null};
+  const kind = parseInt(hex[2], 16), show = `a1${(2 << 4 | parseInt(hex[3], 16)).toString(16)}${hex.slice(4, 18)}ffffffff${hex.slice(26)}`, season = parseInt(hex.slice(18, 22), 16);
+  return {kind, show: kind === 4 ? `${show.slice(0, 8)}-${show.slice(8, 12)}-${show.slice(12, 16)}-${show.slice(16, 20)}-${show.slice(20)}` : '', season: kind === 4 && season !== 0xffff ? season : null};
 }
 /* One look-up per person and title, shared by requests that arrive together. What it found is kept (one that found nothing, or
    failed, is asked again after RETRY_FACTS), never the look-up itself: a request that joins one another request began waits for
@@ -1410,18 +1426,40 @@ function lookUp<T>(seat: Seat, key: string, ask: () => Promise<T | null>): Promi
 /* (The tests' way to leave, for this person and title, a look-up begun by a request that has since been cut off: it rejects as
    such a one does, and no answer is kept. learned:L-CF-03) */
 function deadLookUps(seat: Seat, item: string) {
-  const {kind, show} = packedKind(item), title = kind === 4 ? show : item, dead = Promise.reject(new Error('This promise was created by a request that has since ended, so it can never settle'));
+  const {kind, show, season} = packedKind(item), title = kind === 4 ? show : item, dead = Promise.reject(new Error('This promise was created by a request that has since ended, so it can never settle'));
   dead.catch(() => undefined);
-  for (const key of [`e:${item.toLowerCase()}`, `f:${item.toLowerCase()}`, show, KIN(title)].filter(Boolean)) {const at = `${seat.hub}/${seat.person}/${key}`; kept.delete(at); looking.set(at, {at: Date.now(), got: dead});}
+  for (const key of [`e:${item.toLowerCase()}`, `f:${item.toLowerCase()}`, show, ...(show && season !== null ? [`${show}:${season}`, `${show}:seasons`] : []), KIN(title)].filter(Boolean)) {const at = `${seat.hub}/${seat.person}/${key}`; kept.delete(at); looking.set(at, {at: Date.now(), got: dead});}
 }
-/* The facts for a title an app asks for. undefined: none are looked up here (a details answer holds a film's facts itself). */
+/* The facts for a title an app asks for. undefined: none are looked up here (a details answer holds a film's facts itself).
+   An episode's come from its own season's list, asked of their server by the season's number (Season=, which AIOMetadata 4.2.3
+   takes as Jellyfin does), never from the whole show's: a long show's is megabytes, read and parsed in the request
+   (learned:L-CO-04). Its other titles are its season's; the show's years are still the whole show's, from the first and the last
+   season (1 and up, as its Seasons list names them) that says when it aired, trying EDGE_TRIES of each end at most: what the whole
+   list said while the seasons aired in their order. Each season's list is kept by itself, as the show's was (lookUp), and so are the
+   Seasons list and what was worked out for the episode. An episode whose id names no season, that its season's list does not hold,
+   or whose show's seasons or years these do not give, is looked up in the show's whole list, as before. */
+const EDGE_TRIES = 3;
 function factsFor(seat: Seat, item: string, playback: boolean): Promise<Facts | null> | undefined {
-  const {kind, show} = packedKind(item), ask = (path: string) => fetch(`${seat.base}${path}`, {headers: {accept: 'application/json', authorization: asPerson(seat)}}).then(answer => answer.ok ? answer.json() : null);
-  // The show's list is kept, and so is what it says of each episode asked for (working that out takes a couple of milliseconds
-  // on a show of a thousand episodes).
-  if (kind === 4) return lookUp(seat, `e:${item.toLowerCase()}`, () => lookUp(seat, show, async () => ((await ask(`/Shows/${encodeURIComponent(show)}/Episodes?UserId=${encodeURIComponent(seat.upId)}`)) as {Items?: Listed[]} | null)?.Items
-    ?.map(({Id, Name, SeriesName, ParentIndexNumber, IndexNumber, RunTimeTicks, PremiereDate, OriginalLanguage}) => ({Id, Name, SeriesName, ParentIndexNumber, IndexNumber, RunTimeTicks, PremiereDate, OriginalLanguage})) ?? null)
-    .then(list => list ? episodeFacts(list, item) : null));
+  const {kind, show, season} = packedKind(item), ask = (path: string) => fetch(`${seat.base}${path}`, {headers: {accept: 'application/json', authorization: asPerson(seat)}}).then(answer => answer.ok ? answer.json() : null);
+  if (kind === 4) {
+    const shows = `/Shows/${encodeURIComponent(show)}`, user = `UserId=${encodeURIComponent(seat.upId)}`;
+    // What is kept of a list: these fields of each episode alone.
+    const listed = async (path: string): Promise<Listed[] | null> => ((await ask(path)) as {Items?: Listed[]} | null)?.Items
+      ?.map(({Id, Name, SeriesName, ParentIndexNumber, IndexNumber, RunTimeTicks, PremiereDate, OriginalLanguage}) => ({Id, Name, SeriesName, ParentIndexNumber, IndexNumber, RunTimeTicks, PremiereDate, OriginalLanguage})) ?? null;
+    // A season's list holds that season alone, whatever the server sent back (one that does not take Season= sends the whole show's).
+    const seasonOf = (n: number) => lookUp(seat, `${show}:${n}`, async () => (await listed(`${shows}/Episodes?${user}&Season=${n}`))?.filter(episode => episode.ParentIndexNumber === n) ?? null);
+    const whole = () => lookUp(seat, show, () => listed(`${shows}/Episodes?${user}`)).then(list => list ? episodeFacts(list, item) : null);
+    return lookUp(seat, `e:${item.toLowerCase()}`, async () => {
+      if (season === null) return whole();
+      const [own, numbers] = await Promise.all([seasonOf(season), lookUp(seat, `${show}:seasons`, async () => ((await ask(`${shows}/Seasons?${user}`)) as {Items?: {IndexNumber?: unknown}[]} | null)?.Items
+        ?.map(one => one.IndexNumber).filter((n): n is number => Number.isInteger(n)) ?? null)]);
+      if (!own?.some(episode => sameId(episode.Id, item)) || !numbers) return whole();
+      const aired = [...new Set(numbers.filter(n => n >= 1))].sort((a, b) => a - b);
+      const edge = async (order: number[]) => {for (const n of order.slice(0, EDGE_TRIES)) {const years = airedYears(n === season ? own : await seasonOf(n) ?? []); if (years) return years;} return null;};
+      const [first, last] = await Promise.all([edge(aired), edge([...aired].reverse())]);
+      return first && last ? episodeFacts(own, item, '', [first[0], last[1]]) : whole();
+    });
+  }
   if (!playback || kind === 2) return undefined;
   // A film's details usually pass through here just before a play, and leave its facts behind (rightFirst), so this call is made
   // only when they did not.
@@ -1658,8 +1696,10 @@ function startingSubtitles(text: string, seat: Pick<Seat, 'subs' | 'audio' | 'mo
 /* A subtitle track's name, for one whose name says no language (learned:L-PL-06): AIOMetadata names a file's own track by its raw
    language and format, so one with no language is "subrip", and a code is "eng subrip"; Strand shows that as it is. Such a track is
    named the language's name, what its own title says beside the format, where it came from, and its flags: "English · OpenSubtitles",
-   "Unknown language · Forced". A track whose name says its language already (AIOMetadata's for one from OpenSubtitles, "English
-   (external)", or a release's) is left as it is. DisplayTitle is what apps show; Title is filled only where there is none.
+   "Unknown language · Forced". So is a file's own track whose name says its language, its format and Forced and nothing more
+   ("English subrip", "Italian subrip Forced"): "English", "Italian · Forced". One from OpenSubtitles with no release's name
+   (AIOMetadata's "English (external)") is "English · OpenSubtitles", its Title "OpenSubtitles". A track whose name says more beside
+   its language (a release's) is left as it is. DisplayTitle is what apps show; Title is filled only where there is none.
    Where a track came from: a file's own, or a subtitle source's (external): SubSource's when its title starts with SubSource's name
    (the hub's streams address puts it there: streams.ts, arranged; learned:D-SS-1), else OpenSubtitles'. SubSource's name is taken out
    of where AIOMetadata put it and said at the end, as AIOMetadata says "(external)": "English (SubSource)", "English 2 (SubSource)",
@@ -1695,11 +1735,26 @@ export function trackNamed<T extends Named>(track: T): T {
   if (track?.Type !== 'Subtitle') return track;
   const code = String(track.Language ?? '').split(/[-_]/)[0], language = languageName(String(track.Language ?? '')), from = trackSource(track);
   if (from === 'SubSource') return subsourceNamed(track, language);
-  const shown = `${track.DisplayTitle ?? ''} ${track.Title ?? ''}`;
+  const shown = `${track.DisplayTitle ?? ''} ${track.Title ?? ''}`, said = language ? new RegExp(`\\b${language.replace(/[^a-z ]/gi, '')}\\b`, 'i') : null;
+  // What a name says beyond its language (name or code), its format and Forced.
+  const more = (text: string) => beyond(said ? text.replace(new RegExp(said, 'gi'), ' ') : text, code).replace(/\bforced\b/gi, ' ').trim();
+  // A subtitle source's track with no release's name, as AIOMetadata gives it (subtitles.ts, subtitleTitles: its Title the language,
+  // "English 2" for a repeat; its label "English (external)", "English - Forced (external)"): titled "OpenSubtitles" ("OpenSubtitles 2"),
+  // as SubSource's are, since Strand names a track "<language> - <Title> (<format>)"; named "English · OpenSubtitles" with its flags.
+  const display = typeof track.DisplayTitle === 'string' ? track.DisplayTitle.trim() : '', title = typeof track.Title === 'string' ? track.Title.trim() : '';
+  if (from === 'OpenSubtitles' && !shown.includes('\u274c') && (/\(external\)$/i.test(display) || (!display && !more(title.replace(/\s\d+$/, ''))))) {
+    const repeat = /\s(\d+)$/.exec(title)?.[1], titled = repeat ? `OpenSubtitles ${repeat}` : 'OpenSubtitles';
+    const flags = display ? display.replace(/\s*\(external\)$/i, '').split(' - ').slice(1).map(part => part.trim()).filter(Boolean)
+      : [track.IsForced === true ? 'Forced' : '', track.IsHearingImpaired === true ? 'SDH' : ''].filter(Boolean);
+    return {...track, DisplayTitle: [language || 'Unknown language', titled, ...flags].join(' · '), Title: titled};
+  }
+  // A file's own track as AIOMetadata labels it, by its language, format and flag alone ("English subrip", "Italian subrip Forced":
+  // jellyfin/streams.ts), which Strand shows as it is: named as one whose name says no language.
+  const bare = track.IsExternal !== true && !more(shown);
   // Named already: its language's name is in it, or, with no language known, anything beyond the format.
-  if (language ? new RegExp(`\\b${language.replace(/[^a-z ]/gi, '')}\\b`, 'i').test(shown) : beyond(shown, code)) return track;
-  // Its own title as it is, where it says more than the format and the code (a release's name keeps its dots).
-  const own = typeof track.Title === 'string' && beyond(track.Title, code) ? track.Title.trim() : '';
+  if (!bare && (said ? said.test(shown) : beyond(shown, code))) return track;
+  // Its own title as it is, where it says more than that (a release's name keeps its dots).
+  const own = typeof track.Title === 'string' && more(track.Title) ? track.Title.trim() : '';
   const name = [language || 'Unknown language', own, from, track.IsForced === true && !/forced/i.test(own) ? 'Forced' : '',
     track.IsHearingImpaired === true && !/\bsdh\b/i.test(own) ? 'SDH' : ''].filter(Boolean).join(' · ');
   return {...track, DisplayTitle: name, ...(typeof track.Title === 'string' && track.Title.trim() ? {} : {Title: name})};
@@ -1800,7 +1855,7 @@ async function letIn(env: Env, hub: string, person: {id: string; jf: string; nam
   const via = await getSecret<Upstream>(env, hub, person.id, VIA), kind = via ? VIA : 'upstream', upstream = via ?? await getSecret<Upstream>(env, hub, person.id, 'upstream');
   if (!upstream) return json(401, {Message: 'This profile is not ready to play yet'});
   const answer = upstream.auth ? JSON.parse(upstream.auth) as Answer : await mint(env, hub, person.id, person.jf, upstream, kind);
-  if (!answer) return json(502, {Message: 'The server behind this hub did not accept the sign-in'});
+  if (!answer) return json(502, {Message: 'Couldn’t sign in just now. Try again in a few minutes.'});
   const token = newToken('hub'), at = now();
   await env.DB.batch([
     ...(client.device ? [env.DB.prepare('DELETE FROM devices WHERE hub = ? AND person = ? AND device = ?').bind(hub, person.id, client.device)] : []),
@@ -1852,6 +1907,8 @@ export async function front(request: Request, site: Env, ctx: ExecutionContext, 
   if (counting(request)) countAs(request, hub, held?.app);
   if (held) {charge(request, hub, held.person, exact(held.limit, knownCount(hub, held.person, held.limit))); whole(request, exact(held.cap, hubKnown(hub, held.cap)));}
   const lower = path.toLowerCase(), base = `${url.origin}/h/${code}`, started = Date.now(), reading = request.method === 'GET' || request.method === 'HEAD';
+  // What this request's work after the answer logs says which kind of request it came with (util.ts, routeOf).
+  const logged = (what: string, work: Promise<unknown>) => loggedOn(what, work, lower);
   // Things the hub answers itself.
   // Player apps link Quick Connect to Jellyfin's web page (/web/#/quickconnect?code=…). Here the site asks who the TV is for: the
   // browser keeps the part after # through the redirect, and the hub code rides along.
@@ -1951,7 +2008,13 @@ export async function front(request: Request, site: Env, ctx: ExecutionContext, 
     const headers = new Headers(), inbound: [string, string][] = live ? [[token, live.up], [live.jf, live.upId]] : [];
     for (const name of [...AUTH_HEADERS, 'content-type', 'accept', 'user-agent', 'range', 'accept-language']) {const value = request.headers.get(name); if (value) headers.set(name, swap(value, AUTH_HEADERS.includes(name) ? inbound : []));}
     const target = (live?.base ?? env.UP_ORIGIN + MOUNT) + (at ?? swap(forward, inbound) + swap(search, inbound));
-    if (request.headers.get('upgrade')?.toLowerCase() === 'websocket') return fetch(target, {headers: {upgrade: 'websocket'}});
+    // A socket (/socket): its sign-in carried as any request's, in the address or in a header (Odin 1.2026.308 signs one in by header
+    // alone), and nothing else of the app's.
+    if (request.headers.get('upgrade')?.toLowerCase() === 'websocket') {
+      const signed = new Headers({upgrade: 'websocket'});
+      for (const name of AUTH_HEADERS) {const value = headers.get(name); if (value) signed.set(name, value);}
+      return fetch(target, {headers: signed});
+    }
     return fetch(target, {method: request.method, headers, body: body === undefined ? undefined : swap(body, inbound), redirect: 'manual', signal});
   };
   // How the server answered, for the Servers card (servers.ts), by the server the call went to. Kept going after an app that stopped

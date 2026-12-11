@@ -23,7 +23,8 @@ kept privately under the same ids.
 Ids: `L-` something learned, `D-` a decision by the owner; then the area (DL downloads, RP reports, MK watched marks, TR Trakt,
 MD MDBList, AM AIOMetadata, CF hosting, CO request and database cost, PL player state, PX pictures, AC Activity, FO failover, PK picks,
 HM Home editing, RW Home rows, SH lists shared with the hub, RF the refresher, SS subtitle sources, PE people in a hub, LM content
-limits, NT notifications, ST the manager's Status page, WT watching together, AU audio) and a number. Confidence: measured
+limits, NT notifications, ST the manager's Status page, WT watching together, AU audio, UI the words on the site and in
+notifications) and a number. Confidence: measured
 (seen in logs or the database, with how many cases), read from source, told by the owner, or inferred. Times are UTC, 2026.
 
 ## Downloads and file reads
@@ -270,6 +271,23 @@ limits, NT notifications, ST the manager's Status page, WT watching together, AU
 - Code: `worker/rows.ts` (SERVED, readAge, freshOf), `worker/trakt.ts` (refused, hold)
 - Re-check: Background work's "Trakt made the hub wait" over the next days, and the `trakt 429` lines by call.
 
+### L-TR-03 A late stop is dated when Trakt takes it
+- Tags: trakt
+- Seen: a stop carries no date (Trakt's API reference: scrobble), so Trakt dates the watch when the stop reaches it: one kept
+  through hours of faults lands hours after the watch ended. One sent again soon after it got through is not counted twice (409,
+  L-MK-01). A stop that met a fault (a 5xx, or no answer) may have got through all the same; one refused with a 429 never did.
+  The cron's stop for a player gone quiet is first sent half an hour or more after it was last seen, the end it carries.
+- Evidence: Trakt's API reference (scrobble, and history read by start_at and end_at); the outbox's code.
+- Confidence: read from documentation and source; not measured on an account.
+- Led to: a finished watch (a stop at 80% or more) that waited over two minutes goes to history dated when it ended. Every refusal
+  a 429: sent so. After a fault that may have got through, their history is read first (one read, only then), from a minute
+  before it ended to now, so a stop dated when it got through is found too: a play of it there, done and nothing sent; none, sent
+  so; the read not answered, kept and tried again. Within two minutes of its end it goes again as a stop (owner, 11 Dec).
+  Whether Trakt's history shows a stop the moment it takes it is not known, and a read that missed one just taken would add a
+  second play. So the read waits until five minutes after the latest try that met a fault (the outbox's `doubt` keeps when that
+  was); until then the call is left untried in its place (owner, 11 Dec).
+- Code: `worker/trakt.ts` (late, LOOK_AFTER, landed)
+
 ### L-MD-01 An MDBList read can come back short
 - Tags: mdblist
 - Seen: a read of someone's watched titles gave 501 of 4,679.
@@ -452,8 +470,9 @@ limits, NT notifications, ST the manager's Status page, WT watching together, AU
   functions, before and after), 3.7 MB plain from 21 ms and a 44 MB peak to 7 ms and 7 MB, 13 MB with versions from 99 ms and 145 MB
   to 23 ms and 25 MB, the answer byte for byte the same. And what the app is told when the hub itself fails a request no longer
   blames the server behind it ("The server behind this hub did not answer", which all 16 of these said): "Something went wrong here.
-  Try again in a moment."
-- Code: `worker/front.ts` (rightFirst, lookUp, fetched), `worker/util.ts` (borrowed, vaultKey), `worker/kept.ts` (ownViews,
+  Try again in a moment." The hub's error lines on a request say which kind of request it was, in a word of the hub's own (versions,
+  items, api:people…), never anything of its path, since these said only "front".
+- Code: `worker/front.ts` (rightFirst, lookUp, fetched), `worker/util.ts` (borrowed, vaultKey, routeOf, loggedOn), `worker/kept.ts` (ownViews,
   sharedViews, together, movedNow), `worker/search.ts` (wordsKept, warm, keyOf, searchFor), `worker/trakt.ts` (read, deliver),
   `worker/servers.ts` (mark), `worker/rows.ts` (openedBy), `worker/index.ts`
 
@@ -550,6 +569,30 @@ limits, NT notifications, ST the manager's Status page, WT watching together, AU
   `migrations/0085_plays_person_recent.sql`, `worker/native.ts` (WHO_PLAYED), `migrations/0087_fetches_titled.sql`, `worker/api.ts`
   (activity, `last`), `worker/servers.ts` (countStreams)
 
+### L-CO-04 An episode's facts come from its season's list, not the whole show's
+- Tags: cost, cloudflare, versions, aiometadata
+- Seen: to order an episode's versions (versions.ts), the hub asked the person's server for the show's whole episode list
+  (`GET /Shows/{id}/Episodes`) and parsed it in the request; kept an hour in each running copy for each person, so the first episode a
+  person opened of a show in each copy each hour carried it. AIOMetadata 4.2.3 lists every episode whole (its overview, art, user
+  data and two placeholder versions; it does not read `Fields=`), about 3 KB an episode: a show of 1,200 episodes or more (as in
+  L-CF-03) is a list of 4 MB or more. That route takes `Season=` (a number) and `SeasonId=`, and ignores `SeasonNumber=`; its
+  `/Shows/{id}/Seasons` names the seasons, with no dates.
+  Measured offline on the Worker's own functions, with 1,500 episodes shaped as AIOMetadata builds them (4.7 MB), what the look-up
+  does in a request (parse, keep the few fields it needs, work out the episode's facts): 11 ms (median on a laptop) and about 7 MB
+  held before; with the Seasons list and three seasons of 60 episodes (the episode's own, the first and the last), 0.58 MB read, 1.1 ms
+  and under 1 MB; an episode of another season after it, 0.19 MB and 0.7 ms. With seasons of 200 episodes, 1.25 MB and 2.2 ms.
+  Other titles from other seasons decided one version in the versions study's 125 episode lists: a special (an unaired pilot) whose
+  right file carries the title of season 1's first episode, which that title had moved down. A season's own years would have been
+  wrong: 109 versions in 49 of those lists name the show's first year, which in a later season would read as another show's.
+- Evidence: AIOMetadata 4.2.3's source (`addon/lib/jellyfin/index.ts`, its Episodes and Seasons routes; `items.ts`, buildEpisode),
+  read 11 Dec; the offline measure (above); `tests/versions-study.json.gz` read with episodeFacts' rules; the aiom test of a long show.
+- Confidence: read from source; measured offline (the local runtime counts no CPU per request).
+- Led to: an episode's facts come from its season's list (`Season=`), and its other titles are that season's; the show's years are
+  still the whole show's, from the first and the last season (1 and up) whose episodes say when they aired, as the whole list gave
+  them while seasons aired in their order. Each list is kept by hub, person, show and season. The whole list is asked for only for an
+  episode whose id names no season, that its season's list does not hold, or whose show's seasons or years these do not give.
+- Code: `worker/front.ts` (factsFor, packedKind), `worker/versions.ts` (episodeFacts, airedYears)
+
 ### D-CO-1 The hub's daily budget is a cap
 - Decided: 7 Dec, by the owner.
 - Reason: the budget only sized each person's share, and shares may add up past 100% on purpose, so nothing held the hub's own
@@ -615,7 +658,7 @@ limits, NT notifications, ST the manager's Status page, WT watching together, AU
 - Reason: ntfy asked the manager to install an app and subscribe to a topic before the hub could tell them anything, and a member had
   no way to be told at all. Every browser can show a site's own notifications (on an iPhone or iPad, the site added to the Home Screen
   and opened from there), with nothing else to install or run.
-- Rule: every manager notification (It acted, It needs you, and each new line under Needs a look) goes to each device the manager
+- Rule: every manager notification (Switched Servers, Needs a Look, and each new line under Needs a look) goes to each device the manager
   turned notifications on at, and to the ntfy (or Discord, Slack, any) address too if one is set, renamed on the card as where they
   "also" go. The site makes its own key pair on first need and keeps the private half sealed in the vault, so a copy of the site needs
   no setting. A device is kept per site sign-in, its push address sealed (a capability), and only a push service browsers use (Google's,
@@ -642,7 +685,8 @@ limits, NT notifications, ST the manager's Status page, WT watching together, AU
   80%, "You’ve used 80% of today’s limit.", the share used, rounded down; owner, 9 Dec: the words carry the number); reached it ("You’ve reached today’s limit. Plays start again in about
   6 hours.": a length of time, rounded to the hour, "in under an hour" below one, never a clock time, as the hub cannot be sure of the
   device's time zone; limits start again at 00:00 UTC); Trakt needs them to sign in again (opens their Accounts); an app of theirs stopped
-  reporting plays ("Strand stopped reporting plays. Check it’s up to date."). The last two are their own Needs a look lines, read in
+  reporting plays ("Looks like you’re watching on Strand, but it isn’t sending your progress. Check it’s up to date.", its switch "An
+  app isn’t sending your progress": D-UI-1). The last two are their own Needs a look lines, read in
   the same look as the manager's (no reads more). Each kind at most once a day for each person; the two limits once a UTC day; the other
   two once while they stay. Never while they are paused or after they left. Not to be added: anything about being paused by the manager
   (pausing stays neutral), about being brought back after leaving, or about what is out or new to watch (tracker apps do that).
@@ -816,8 +860,42 @@ limits, NT notifications, ST the manager's Status page, WT watching together, AU
   OpenSubtitles", "French · Forced"). DisplayTitle always, Title where it had none. A name with its language stays as it is. Since
   SubSource (D-SS-1) a subtitle source's track is OpenSubtitles' unless the hub marked it SubSource's; SubSource's are named in
   AIOMetadata's way with the source where it says "(external)": "English (SubSource)", "English - <release> (SubSource)". Its Title is "SubSource", "SubSource 2" or "SubSource · <release>": Strand shows "<language> - <Title>" with the language taken off the Title's front, and sorts by Title (seen 8 Dec: a Title of "English 2 (SubSource)" read "English - 2 (SubSource)" and sorted above the file's own tracks). The add-on server puts a cue of its own at the start of each file (its name, version and a supporter's note, seen 8 Dec); the hub takes it out (D-SS-1, Cue).
+- Amended 11 Dec: Strand showed a title's tracks as "English subrip" and "Italian subrip Forced" (the owner's screenshot, 9 Dec,
+  Cyberpunk). That is AIOMetadata 4.2.3's label for a file's own track word for word (jellyfin/streams.ts: its language as AIOStreams
+  read it, the format, and Forced, joined by spaces); its label for a subtitle source's track is "English (external)" or "English -
+  <release>", never with the format. Strand 1.0.4 (Mac) holds no "subrip" and no "Forced" of its own beside its player's "[Forced]"
+  and its "Forced Only" setting (its program's text, read 11 Dec), so the words were the server's: Strand shows a file's own track's
+  DisplayTitle as it is (and for a subtitle source's builds "<language> - <Title> (<format>)", above). The hub had left the label
+  because it held the language's name. Now a file's own track whose label says its language, its format and Forced and nothing more is
+  named as one with no language: "English", "Italian · Forced" (DisplayTitle, and Title where it had none); a label that says more (a
+  release's) stays. So the tracks in the screenshot were most likely the file's own, not OpenSubtitles'. Confidence: inferred (the
+  label matched, the app's text read); not yet seen in Strand after the change.
+- Amended 11 Dec (owner): a track from OpenSubtitles with no release's name came as AIOMetadata gives it, Title its language ("English",
+  "English 2" for a repeat) and label "English (external)", so by Strand's rule ("<language> - <Title> (<format>)", the language taken
+  off the Title's front, above) it showed without its source. It is now titled "OpenSubtitles" ("OpenSubtitles 2"), as SubSource's
+  are, so Strand should show "English - OpenSubtitles (srt)", and labelled "English · OpenSubtitles" with AIOMetadata's flags ("English
+  · OpenSubtitles 2 · Forced · SDH") for the apps that read the label. One with a release's name, and a file's own, stay as above.
+  Confidence: the rule from the 8 Dec sighting; not yet seen in Strand.
 - Code: `worker/front.ts` (trackNamed, trackSource, subsourceNamed, namedTracks)
-- Re-check: in Strand on a title with such a track; and on the first play with a SubSource key, that its tracks read so.
+- Re-check: in Strand on a title with such a track (Cyberpunk's "English subrip" now "English"); and on the first play with a SubSource
+  key, that its tracks read so.
+
+### L-PL-07 Odin 1.2026.308 signs its socket in by a header alone
+- Tags: players, sockets, odin, aiom
+- Seen: every `/socket` upgrade from Odin 1.2026.308 that got an answer was refused 401 (8 on the live hub, 32 on the test hub, 6 Dec);
+  its sockets carried the sign-in only in a header (X-Emby-Authorization or Authorization, `Token="..."`), and the hub passed a socket
+  on with nothing but `upgrade: websocket`, so their server saw no sign-in. Odin 1.2026.329 and .343 put the sign-in in the socket's
+  address (`api_key`), which the hub already swapped, and theirs opened. On a 401 the hub drops the remembered sign-in and may sign in
+  at their server again (`reach`), so each refused socket may have cost one: the live 401s took about 24 s (median) against 0.3 s on
+  the test hub. Not verified. AIOMetadata 4.2.3 takes a socket's sign-in from Authorization or X-Emby-Authorization, X-Emby-Token,
+  X-MediaBrowser-Token, or `api_key`/`ApiKey` in the address (jellyfin/socket.ts), as any request's.
+- Evidence: request logs, 5 to 9 Dec (private evidence under this id); AIOMetadata's source, 4.2.3 (read 11 Dec, the copy kept privately).
+- Confidence: measured (the 401s, which Odin builds, where the sign-in was); the cause read from the hub's code; the cost inferred.
+- Led to: a socket's sign-in headers are carried as any request's are, the hub's token swapped for the person's own at their server
+  (front.ts, send), and nothing else of the app's (no cookie, origin or language). The hub's token never reaches their server.
+  A socket with a sign-in the hub does not know is still refused 401 by the hub, their server not asked.
+- Code: `worker/front.ts` (send)
+- Re-check: the next Odin 1.2026.308 session in the logs: its sockets open (no 401), and no sign-in at their server follows one.
 
 ### D-SS-1 SubSource subtitles, with the hub's key, beside OpenSubtitles
 - Decided: 8 Dec, by the owner (approved the shape and has a key; he pastes it himself after deploy).
@@ -1168,6 +1246,29 @@ limits, NT notifications, ST the manager's Status page, WT watching together, AU
 - Code: `worker/rows.ts` (partlyOf, interestOf, HERE), `src/data.ts` (PARTLY, partOf, reasonOf), `worker/foryou.ts` (gathered,
   seeding, candidates), `src/home.tsx` (whyOf)
 
+### D-PK-6 A finished watch re-runs the daily rule
+- Decided: 11 Dec, by the owner ("why bottom? why special rules for separate rows? isn't it just a simple formula?").
+- Reason: until then a finish re-picked only the lowest place not kept, with what it held counted as shown once more (5 off), and
+  every other place stayed. A second rule beside the daily one: a new row that outscored the second place still went to the bottom,
+  and a candidate under every row on Home could still take the bottom place.
+- Rule: a finish fills every place not kept again by the daily pick's own rule (D-PK-1, D-PK-4: each place the best left, three of
+  a kind at most, kept places as they are), over the day's pool as kept (the places' picks, then the options) and the finish's own
+  candidates. Only the kinds a watched title seeds are worked out again (Because you watched, a film's series, a director, an
+  actor), as of when the day's pool was worked out (Pool `time`), so a row the finish did not touch scores as it did that morning
+  and keeps its order; a candidate found again stands for its own key's in the pool (what the finish changed of it counts). The
+  rest (Top 10, New to stream, the season, what is going on, their genres, Something different, Pick back up) is the day's pool
+  as it was until the next daily pick. Without a day's pool for the day their places were last filled for, the whole pool is worked
+  out again, as the daily pick does. What leaves their Home counts as lately picked. Unchanged: 3 a day at most, each of the last 30
+  titles once, nothing with every place kept.
+- Cost against the rule before: the run no longer reads a Top 10 chart, New to stream, the season, what is going on, the genres'
+  searches or Up Next and the show lookups of Pick back up; one more read (the day's pool). More of Home can move: a new row placed
+  third moves the third to fifth down one place (three places change, not one), and a row swapped in from the options without
+  Keep goes back where the rule puts it, as at the daily pick. One that scores under every row on Home changes nothing (before, it
+  could take the bottom place). A place with nothing good enough is filled when the finish brings something that is (before, a
+  finish passed over a place with nothing, so a Home with nothing picked stayed empty until the next daily pick).
+- Code: `worker/foryou.ts` (again, choose, gathered, stayOf, FINISHED), `src/graph.ts` (picks, finished: remakes all),
+  `src/home.tsx` (againOf)
+
 ## The refresher
 
 ### L-RF-01 What the refresher answers a call
@@ -1204,14 +1305,25 @@ limits, NT notifications, ST the manager's Status page, WT watching together, AU
   there and not above; an outlined one beside a row moved (outside the longest run both keep in order), renamed (never a pick place,
   which takes its pick's name) or with its folders arranged (folders as known now on both sides: one saved under a picture that
   has since moved is the same folder, learned:D-PX-1); the words on hover or a tap. A row the Home above shows and this one has
-  switched off is greyed in its place like any switched-off row (D-HM-2), with an outlined dot, "Switched off here" (until 11 Dec a
+  switched off is greyed in its place like any switched-off row (D-HM-3), with an outlined dot, "Switched off here" (until 11 Dec a
   dimmed "Only on <Home>" row with Add here). Rows above that the Home does not hold at all stand dimmed at their places ("New on
-  <Home>"), each with Add here. A row from above can only be switched off below, never removed, so a row it lacks was added above later: nothing is
-  stored for it. "Reset to <Home>" is a quiet link in the header, only when there is something to reset (asked first, the old way
+  <Home>"), each with Add here. A row from above can only be switched off below, never removed, so a row it lacks was added above
+  later: nothing is stored for it. "Reset to <Home>" is a quiet link in the header, only when there is something to reset (asked first, the old way
   back). Nothing on a Home that follows. The hub's own Home has its "Back to the starting Home" there too.
 - Code: `src/data.ts` (differences, addFrom), `src/home.tsx` (Ghost, RowCard), `src/pages.tsx`
 
-### D-HM-2 A switched-off row stays in the list, greyed, in its place
+### D-HM-2 A row's picture is what it holds in the apps
+- Decided: 11 Dec, by the owner, from a single shared list on a Home's arranging page drawn with the list's wide picture.
+- Rule: one rule for every row the site draws: its picture shows what the row contains in the apps, stacked the same way. A row of
+  titles (any one catalog; a single list added as a row of its own, shared or one's own, among them) shows its titles' posters. A
+  collection (My lists, Lists I liked, Shared by a name, a row of folders) shows its tiles as the apps show them, stacked as posters
+  are: up to three, overlapping, one tile a stack of one (styles.css, .row-art). A shared list as a row on the hub's or a group's Home,
+  whose own setups never hold one, has its posters asked of the setup of someone who follows that Home under its content limit, one who
+  shares no list first (worker/native.ts, previews); nothing says whose.
+- Code: `src/home.tsx` (RowArt, listsOf), `src/styles.css`, `worker/native.ts` (previews), `tests/aiom.test.mjs`, `tests/browser.mjs`
+- Home: [features.md](features.md), Home editing.
+
+### D-HM-3 A switched-off row stays in the list, greyed, in its place
 - Decided: 11 Dec, by the owner: "it should be on the page.. in the home.. just turned off, so greyed out. this way nothing is
   hidden".
 - History: until 3 Dec a Home's switched-off rows sat in a "Not on Home" section below the list. 2 Dec the owner found that section
@@ -1228,11 +1340,12 @@ limits, NT notifications, ST the manager's Status page, WT watching together, AU
   says "On Home" or "On the list, switched off". Remove is for a row added at this level only (a list, a ready-made or shared row, a
   pick place added from Add row, never the five every Home starts with), in its sheet under "Just want it hidden? Use its switch
   instead.": it leaves the list with its settings, Add row offers it again as new, nothing is asked, and the toast's Undo (six
-  seconds) puts it back where it was, as it was. Built-in rows, and rows from the Home above, have only their switch. "A picked row"
+  seconds) puts it back where it was, as it was. Built-in rows, and rows from the Home above, have only their switch. "A daily row"
   in Add row always adds a new place at the top (a switched-off one is switched on in the list). Someone who may arrange but not add
   switches rows on and off the same way, in the same view. A Home that follows the one above becomes its own at a switch, as before.
 - Code: `src/home.tsx` (RowCard, removable, drop, markOf, withOne), `src/App.tsx` (useToast: Undo), `src/ui.tsx` (Toast),
   `src/pages.tsx`, `tests/browser.mjs`
+- Home: [features.md](features.md), Home and rows.
 
 ## Home rows and shared lists
 
@@ -1387,7 +1500,7 @@ limits, NT notifications, ST the manager's Status page, WT watching together, AU
   never the manager. Each call of theirs Trakt answers so is noted by person (rows_cache `trakt-refused`, the status and when), and
   told while one came in the last day. The hub's look at their account answered so is also kept as their sync's reason, so their page
   says it (TRAKT_REFUSED; 426, VIP only, the same, told to nobody). Trakt refusing the hub's own app (403, its keys: the same for every
-  call, not one account) is the manager's: the hub's own line under Needs a look, told as It needs you ("Trakt is refusing the hub’s
+  call, not one account) is the manager's: the hub's own line under Needs a look, told as Needs a Look ("Trakt is refusing the hub’s
   Trakt app. Check its keys on trakt.tv."), once every call has been refused for half an hour, the last within the hour; a good answer
   from Trakt ends it. Not a 403 made in front of Trakt that says so (cf-mitigated). Background work says what waits for Trakt,
   once, on its Trakt group's line: "3 changes waiting for Trakt. They go by themselves." ("3 changes go to Trakt by themselves then."
@@ -1399,12 +1512,55 @@ limits, NT notifications, ST the manager's Status page, WT watching together, AU
   hub's own Trakt app or key (whoever runs the site), or Trakt's edge turning an address away; never one person. 420: the person (fewer
   items, or Trakt VIP). 423: the person, through Trakt's support. 426: the person (Trakt VIP), or the hub, if it calls something only
   VIP accounts may. 429 and 5xx: nobody; they go by themselves.
-- Not changed, for the owner: "Bringing in their history has stopped for now. It tries again by itself." (after a day, whatever the
-  cause, Trakt not answering included) and "Their history from before their setup was made again hasn’t reached it yet. The hub keeps
-  trying by itself." both say they put themselves right. A call Trakt refuses with 403, 420, 423 or 426 counts as taken and leaves the
+- Amended 11 Dec, by the owner: someone's history copy stopped for a day (whatever the cause, Trakt not answering included) and their
+  history not yet back in their apps after their setup was made again both put themselves right, so they left Needs a look and its
+  notification (before, "Bringing in their history has stopped for now. ..." and "Their history from before their setup was made again
+  hasn’t reached it yet. ..."). Background work says each, by name, on its Trakt and MDBList group, as it says Trakt not answering:
+  "Copying Ada’s watch history has stopped for now. It tries again by itself." and "Some of Ada’s history isn’t back in their apps yet.
+  It keeps trying by itself." (src/data.ts, backgroundNotes). Their own page says the second as "Some of your history isn’t back in your
+  apps yet. It keeps trying by itself."
+- Amended 11 Dec, by the owner: someone's apps that keep failing to sign in are the manager's to look at. Each time the hub's sign-in
+  for them is refused by their server, or its brake holds it (worker/front.ts, mint), it is noted by hub and person (rows_cache
+  `signin-failing`: the first failure since the last good sign-in, and the latest; a write at most every five minutes from each running
+  copy); a good sign-in lets it go. It is a line, and told, once failures span half an hour with none good since, the latest within a
+  day (SIGNIN_FOR, SIGNIN_LAST): "Their apps can’t sign in. Check their account on the streaming server." A single failure, or one brake
+  hit, is not. The app itself is told "Couldn’t sign in just now. Try again in a few minutes." (it was "The server behind this hub did
+  not accept the sign-in"). A sign-in to a setup kept ready on another listed server is neither noted nor lets it go.
+- A call Trakt refuses with 403, 420, 423 or 426 counts as taken and leaves the
   outbox (worker/trakt.ts, taken), so it is dropped; each is now logged ("trakt refused", the method, the path with no ids, the status)
   to see how often, before anything is changed.
 - Confidence: Trakt's statuses read from its API documentation, none yet seen in prod's logs; MDBList's as worker/mdblist.ts, checkKey,
   reads them.
-- Code: `src/data.ts` (needsOf, hubNeedsOf, TRAKT_REFUSED, MDBLIST_REFUSED, actsOn, MEMBER_KINDS), `worker/sync.ts` (match), `worker/trakt.ts` (heard, APP_REFUSED, ACCOUNT_REFUSED, attempt, REFUSING), `worker/members.ts`, `worker/needs.ts`, `tests/api.test.mjs`, `worker/carry.ts` (mdblistFailed), `worker/mdblist.ts`, `worker/drift.ts`, `worker/api.ts` (syncsOf), `src/pages.tsx` (Background, Trakt), `tests/aiom.test.mjs`, `tests/browser.mjs`
+- Code: `src/data.ts` (needsOf, hubNeedsOf, backgroundNotes, SIGNIN_SAID, TRAKT_REFUSED, MDBLIST_REFUSED, actsOn, MEMBER_KINDS), `worker/front.ts` (mint, signInFailed), `worker/sync.ts` (match), `worker/trakt.ts` (heard, APP_REFUSED, ACCOUNT_REFUSED, attempt, REFUSING), `worker/members.ts`, `worker/needs.ts`, `tests/api.test.mjs`, `worker/carry.ts` (mdblistFailed), `worker/mdblist.ts`, `worker/drift.ts`, `worker/api.ts` (syncsOf), `src/pages.tsx` (Background, Trakt), `tests/aiom.test.mjs`, `tests/browser.mjs`
 - Home: [features.md](features.md), For the manager (Needs a look, Background work).
+
+## Words on the site
+
+### D-UI-1 The house words: plain, and one word for one thing
+- Decided: 11 Dec, by the owner (a sweep of the words the hub's own build had let into what people read).
+- Reason: words that made sense inside the hub ("played here", "picked rows", "reporting plays", "next in line", "passes its check",
+  "count again", "interest", "the hub's budget", "the streaming server") reached people who never see the inside. A member read "here" as
+  this website, not their apps; "It acted" said nothing of what happened.
+- Rule: user-facing words (the site, the apps' messages, notifications) use these, everywhere, in the same change that adds a line:
+  - "here", meaning where someone watches: **your apps** ("Watched in your apps", "Trakt and your apps"). "Here" stays for this site.
+  - picked rows, For you places: **daily rows** ("A daily row", "Your daily rows also learn from what you watch on Trakt").
+  - counted, counts for, count again: **marked watched** (history), **allow** / **Allow again** (what someone left out of their daily
+    rows), **ranks higher** / **wins more often** (the order of kinds).
+  - reporting plays: **sending your progress** ("Looks like you’re watching on Strand, but it isn’t sending your progress.").
+  - interest (a download): **shapes suggestions** ("Downloads shape your daily rows, but are never marked watched ...").
+  - live, next in line, kept ready, passes its check: **in use**, **backup**, **ready**, **working** ("Backup · Ready", "Yeb is now in
+    use for Home: Midnight stopped answering.", "Yeb isn’t working: Home has one backup fewer.").
+  - the manager's notification titles: **Switched Servers** (it acted by itself) and **Needs a Look** (it needs them).
+  - Notification titles are in title case (Apple's Human Interface Guidelines; owner, 11 Dec): principal words capitalized; a, an,
+    the, and, but, or, for, nor, to, of, in, on, at, by and with lowercase unless first or last; no ending punctuation ("Daily Limit",
+    "Your Apps", "Notifications Are On", "A Test", "AIOHub: Needs a Look"). Their bodies stay sentence case, and so do the site's
+    headings and buttons. (Watch-session titles are D-WT-1's.)
+  - Bringing in history: **Copying watch history**.
+  - The database's reads: "AIOHub has used 72% of today’s database allowance."
+  - Never in a member's words: servers, the streaming server, debrid, the hub's daily budget (a member sees their own daily limit as
+    hours of watching a day), a setup made again. These stay in the manager's words where they are the manager's to act on.
+  - Kept, by the owner: "the hub" where people use it ("Shared with the hub", "Couldn’t reach the hub", "whoever runs the hub", Hub
+    code).
+- Style: plain, short, they/them for a person, never an em dash, never the hosting company's name, never "Smart".
+- Code: `src/data.ts` (PLACE_SHOWN, MEMBER_KINDS, needsOf, feedOf, aboutRow, pillOf), `src/home.tsx`, `src/settings.tsx`, `src/pages.tsx`, `src/push.tsx`, `src/graph.ts`, `worker/members.ts`, `worker/failover.ts`, `worker/front.ts`, `worker/push.ts`, `tests/browser.mjs`
+- Home: [features.md](features.md).
