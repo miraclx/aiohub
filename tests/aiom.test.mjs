@@ -1293,14 +1293,48 @@ test('subtitles offered at each play: only her languages from the subtitle sourc
   assert.deepEqual(JSON.parse(got.text).MediaSources.map(source => source.MediaStreams.map(stream => stream.DisplayTitle)), [['Unknown language', 'Unknown language'], ['English'], ['English · Subtitled.2026.en · OpenSubtitles', 'Turkish']]);
   const ownNamed = JSON.parse((await play(own)).text).MediaSources.map(source => source.MediaStreams.map(stream => [stream.DisplayTitle, stream.Title]));
   assert.deepEqual(ownNamed[0], [['English', 'English'], ['French · Forced', 'French · Forced']]);
-  // "English subrip" and "Italian subrip Forced" read as their language and flag; a label that says more (a release's title) stays.
-  assert.deepEqual(ownNamed[1], [['English', 'English'], ['Italian · Forced', 'Italian · Forced'], ['English subrip', 'English - Signs & Songs']]);
+  // "English subrip" and "Italian subrip Forced" read as their language and flag; one so labelled whose Title says more reads by that
+  // title, its Title kept (learned:L-PL-08).
+  assert.deepEqual(ownNamed[1], [['English', 'English'], ['Italian · Forced', 'Italian · Forced'], ['English · Signs & Songs', 'English - Signs & Songs']]);
   assert.equal((await raw(`/Users/${jf}/Items/${mixed}`, token)).status, 200);
   let after = sum(); for (let i = 0; i < 50 && after.asked < before.asked + 5; i++) {await new Promise(done => setTimeout(done, 100)); after = sum();}
   assert.deepEqual(Object.fromEntries(Object.keys(before).map(key => [key, after[key] - before[key]])), {asked: 5, found: 1, failed: 1, none: 3, unlabelled: 1, itself: 2, empty: 1});
   // Counts only: the table holds no title, item or track.
   assert.deepEqual(sql("SELECT name FROM pragma_table_info('subtitles')").map(row => row.name), ['hub', 'person', 'hour', 'asked', 'found', 'failed', 'none', 'unlabelled', 'itself', 'empty']);
   VERSIONS.delete(mixed); VERSIONS.delete(bare); VERSIONS.delete(own); VERSIONS.delete(empty);
+});
+/* A file's own tracks as AIOMetadata labels them from AIOStreams' reading of the file, an anime release's (learned:L-PL-08, L-PL-04;
+   the owner, 11 Dec, Attack on Titan S01E03 in Strand): "English ass Forced" titled "Full" (its forced flag a mislabel) and "English ass"
+   titled "Signs-Songs"; and labels with other formats, as FFmpeg names them. */
+test('a file’s own subtitle tracks labelled by language and format alone read by their title in every format (“English ass Forced”, Title “Full”, is “English · Full”); the full lines start when the audio is not hers, the signs and songs when it is; Strand is not shown the file’s own tracks it reads from the file itself, every other app is, and the choice kept is the same', async () => {
+  const sub = (fields) => ({Type: 'Subtitle', IsTextSubtitleStream: true, IsExternal: false, ...fields});
+  const ownTracks = [sub({Index: 2, Codec: 'ass', Language: 'eng', Title: 'Full', IsForced: true, IsDefault: true, DisplayTitle: 'English ass Forced'}), sub({Index: 3, Codec: 'ass', Language: 'eng', Title: 'Signs-Songs', DisplayTitle: 'English ass'}),
+    sub({Index: 4, Codec: 'hdmv_pgs_subtitle', Language: 'eng', DisplayTitle: 'English hdmv_pgs_subtitle'}), sub({Index: 5, Codec: 'dvd_subtitle', Language: 'fre', IsForced: true, DisplayTitle: 'French dvd_subtitle Forced'}),
+    sub({Index: 6, Codec: 'ssa', Language: 'ger', Title: 'German [Songs]', DisplayTitle: 'German ssa'}), sub({Index: 7, Codec: 'webvtt', Language: 'spa', DisplayTitle: 'Spanish webvtt'}),
+    sub({Index: 8, Codec: 'subrip', IsExternal: true, Language: 'eng', Title: 'Attack.on.Titan.S01E03', DisplayTitle: 'English - Attack.on.Titan.S01E03', DeliveryMethod: 'External', DeliveryUrl: '/Videos/x/y/Subtitles/8/0/Stream.srt'})];
+  const film = (tmdb, audio) => {const id = packedId(1, tmdb); VERSIONS.set(id, {item: {id, name: 'Titans', year: 2013, runtime: 24}, sources: [{Id: id, Name: 'Version 1', Path: `https://files.example/titans-${tmdb}.mkv`, Protocol: 'Http', IsRemote: true, Container: 'mkv', DefaultAudioStreamIndex: 1, MediaStreams: [{Type: 'Video', Index: 0, Codec: 'hevc'}, {Type: 'Audio', Index: 1, Codec: 'flac', Language: audio}, ...structuredClone(ownTracks)]}]}); return id;};
+  const japanese = film(990321, 'jpn'), english = film(990322, 'eng');
+  const signin = (await owner('GET', '/api/people/ada/signin')).body;
+  const strand = JSON.parse((await raw('/Users/AuthenticateByName', '', {method: 'POST', body: JSON.stringify({Username: signin.username, Pw: signin.password}), headers: {authorization: 'MediaBrowser Client="Strand", Device="Mac", DeviceId="subs-strand"'}})).text).AccessToken;
+  const play = (id, as = token) => raw(`/Items/${id}/PlaybackInfo?UserId=${jf}`, as, {method: 'POST', body: JSON.stringify({UserId: jf}), headers: as === token ? {} : {authorization: `MediaBrowser Client="Strand", Device="Mac", DeviceId="subs-strand", Token="${as}"`}});
+  const kept = id => sql(`SELECT json_extract(items, '$.ou') AS ou FROM rows_cache WHERE kind LIKE 'size:%' AND person = 'ada' AND json_extract(items, '$.t') = '${id}'`)[0]?.ou;
+  try {
+    const got = await play(japanese); assert.equal(got.status, 200);
+    const [source] = JSON.parse(got.text).MediaSources;
+    assert.deepEqual(source.MediaStreams.filter(stream => stream.Type === 'Subtitle').map(stream => [stream.Index, stream.DisplayTitle, stream.Title]), [
+      [2, 'English · Full', 'Full'], [3, 'English · Signs-Songs', 'Signs-Songs'], [4, 'English', 'English'], [5, 'French · Forced', 'French · Forced'],
+      [6, 'German · Songs', 'German [Songs]'], [7, 'Spanish', 'Spanish'], [8, 'English - Attack.on.Titan.S01E03', 'Attack.on.Titan.S01E03']]);
+    // Her Subtitles (Smart), with Japanese audio: the full lines, the track flagged forced by mistake; with English audio, the signs and songs.
+    assert.equal(source.DefaultSubtitleStreamIndex, 2);
+    assert.equal(JSON.parse((await play(english)).text).MediaSources[0].DefaultSubtitleStreamIndex, 3);
+    // Strand: the file's own subtitle tracks left out (it lists them from the file), the subtitle source's and every other track as
+    // they were, each Index its own; what was chosen is kept the same as for any app.
+    await idle(); const chosen = kept(japanese); assert.match(chosen ?? '', /^English · Full /);
+    const seen = await play(japanese, strand); assert.equal(seen.status, 200);
+    const [shown] = JSON.parse(seen.text).MediaSources;
+    assert.deepEqual(shown.MediaStreams.map(stream => [stream.Type, stream.Index]), [['Video', 0], ['Audio', 1], ['Subtitle', 8]]);
+    assert.equal(shown.DefaultSubtitleStreamIndex, 2); await idle(); assert.equal(kept(japanese), chosen);
+  } finally {VERSIONS.delete(japanese); VERSIONS.delete(english);}
 });
 // SubSource (learned:D-SS-1): AIOStreams' own subsource preset (v2.38.1) beside OpenSubtitles, with the hub's key, in each person's subtitle
 // languages; nothing of it without a key, nor on a server that does not offer it; the key in no answer and no log line.
@@ -1478,6 +1512,51 @@ test('SubSource’s add-on’s own cue (its name, version and a supporter’s no
   await idle(); const log = readFileSync(process.env.AIOHUB_LOG, 'utf8').slice(logFrom), own = log.split('\n').filter(line => !line.startsWith('[wrangler:info]')).join('\n');
   for (const said of [...CUE, FIRST, 'Advertise', 'At home']) assert.ok(!log.includes(said), said);
   for (const said of ['/Subtitles/', id]) assert.ok(!own.includes(said), said);
+});
+/* Vector drawings in subtitle files (worker/cue.ts, undrawn; learned:L-PL-08): an anime release's sign, as the owner saw it in Strand
+   (11 Dec, Attack on Titan S01E03): a drawn box ({\p1}, its commands and points) behind the sign's words. AIOMetadata hands an app a
+   subtitle source's ASS file as it is when the app asks for ASS, else as SRT, WebVTT or Jellyfin's JSON with the {...} blocks taken out
+   and the drawing's commands left in (4.2.3, subtitles.ts, parseAssCues), each as below. */
+test('vector drawings are taken out of the subtitle files the apps fetch, in ASS (the drawn event’s line), SRT and WebVTT (the cue) and Jellyfin’s JSON (the event), the sign’s words and the dialogue byte for byte; a line mixing a drawing and words, a Comment, and a file with none come as they were; with SubSource’s cue too, both go', async () => {
+  const id = packedId(1, 990313), file = (index, format) => `/Videos/${id}/${id}/Subtitles/${index}/0/Stream.${format}`, bytes = text => Buffer.from(text, 'utf8');
+  const BOX = 'm -217.5 -319.5 l -217.5 -319.5 l 217.5 -319.5 l 217.5 319.5 l -217.5 319.5', SIGN = ['Currently Disclosable Information', 'Three-dimensional Maneuver Device Training②'], SAID = 'Eren, if you fall from up there, it’s over. I’m 5 m away.';
+  const head = '﻿[Script Info]\r\nTitle: Attack on Titan S01E03\r\nScriptType: v4.00+\r\nPlayResX: 1920\r\nPlayResY: 1080\r\n\r\n[V4+ Styles]\r\nFormat: Name, Fontname, Fontsize, PrimaryColour\r\nStyle: Default,Arial,64,&H00FFFFFF\r\nStyle: Sign,Arial,48,&H00FFFFFF\r\n\r\n[Events]\r\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\r\n';
+  const drawn = `Dialogue: 1,0:03:10.01,0:03:14.68,Sign,,0,0,0,,{\\an7\\pos(960,540)\\bord0\\shad0\\c&H2B3A4C&\\p1}${BOX}\r\n`, closed = `Dialogue: 1,0:03:10.01,0:03:14.68,Sign,,0,0,0,,{\\p1}m 0 0 l 1920 0 l 1920 1080{\\p0}\r\n`;
+  const rest = `Dialogue: 2,0:03:10.01,0:03:14.68,Sign,,0,0,0,,{\\an8\\pos(960,230)\\fs48}${SIGN[0]}\\N{\\fs36}${SIGN[1]}\r\nComment: 0,0:03:10.01,0:03:14.68,Sign,,0,0,0,,{\\p1}m 0 0 l 4 4 l 8 0\r\nDialogue: 3,0:03:12.00,0:03:13.00,Sign,,0,0,0,,{\\p1}m 0 0 l 9 9{\\p0}Wall Rose\r\nDialogue: 0,0:03:15.10,0:03:17.40,Default,,0,0,0,,{\\i1}${SAID}{\\i0}\r\n`;
+  const ass = (box = true) => `${head}${box ? drawn + closed : ''}${rest}`;
+  // As AIOMetadata converts that script: the {...} blocks gone, \N a line break, the drawing's commands left as words.
+  const srt = (box = true, nl = '\n') => [...(box ? [`1${nl}00:03:10,010 --> 00:03:14,680${nl}${BOX}${nl}`, `2${nl}00:03:10,010 --> 00:03:14,680${nl}m 0 0 l 1920 0 l 1920 1080${nl}`] : []), `3${nl}00:03:10,010 --> 00:03:14,680${nl}${SIGN.join(nl)}${nl}`, `4${nl}00:03:12,000 --> 00:03:13,000${nl}m 0 0 l 9 9Wall Rose${nl}`, `5${nl}00:03:15,100 --> 00:03:17,400${nl}${SAID}${nl}`].join(nl);
+  const vtt = (box = true) => `WEBVTT\n\n${srt(box).replace(/(\d\d),(\d{3})/g, '$1.$2')}`;
+  const events = box => [...(box ? [{Id: '1', Text: BOX, StartPositionTicks: 1_900_100_000, EndPositionTicks: 1_946_800_000}, {Id: '2', Text: `${SIGN[0]}\nm 0 0 l 1920 0 l 1920 1080`, StartPositionTicks: 1_900_100_000, EndPositionTicks: 1_946_800_000}] : [{Id: '2', Text: SIGN[0], StartPositionTicks: 1_900_100_000, EndPositionTicks: 1_946_800_000}]), {Id: '5', Text: SAID, StartPositionTicks: 1_951_000_000, EndPositionTicks: 1_974_000_000}];
+  const json = box => JSON.stringify({TrackEvents: events(box)});
+  // A cue mixing the words with a drawing line keeps the words; and SubSource's own cue first, as its files come (cue.ts).
+  const mixed = `1\n00:00:01,000 --> 00:00:02,000\nWall Maria\nm 0 0 l 5 5 l 10 0\n\n${srt(false)}`, cued = `1\n00:00:00,000 --> 00:00:08,000\n• SubSource Subtitles v1.4.2 •\n\n${srt()}`;
+  const ASS = 'text/x-ssa; charset=utf-8', SRT = 'application/x-subrip; charset=utf-8', VTT = 'text/vtt; charset=utf-8', JSON_TYPE = 'application/json; charset=utf-8';
+  fake.subtitleFiles = {
+    [file(20, 'ass')]: {type: ASS, body: bytes(ass())}, [file(21, 'srt')]: {type: SRT, body: bytes(srt(true, '\r\n'))}, [file(22, 'vtt')]: {type: VTT, body: bytes(vtt())}, [file(23, 'js')]: {type: JSON_TYPE, body: bytes(json(true))},
+    [file(24, 'srt')]: {type: SRT, body: bytes(mixed)}, [file(25, 'srt')]: {type: SRT, body: bytes(cued)},
+    [file(26, 'ass')]: {type: ASS, body: bytes(ass(false))}, [file(27, 'srt')]: {type: SRT, body: bytes(srt(false))},
+  };
+  const logFrom = readFileSync(process.env.AIOHUB_LOG, 'utf8').length;
+  const fetched = async (index, format) => {const got = await fetch(`${BASE}${at()}${file(index, format)}?api_key=${token}`, {headers: app(token)}); return {status: got.status, type: got.headers.get('content-type'), etag: got.headers.get('etag'), body: Buffer.from(await got.arrayBuffer())};};
+  try {
+    // The drawn events and cues gone; the sign's words, the mixed event, the Comment and the dialogue exactly as they were (the
+    // byte-order mark, the line breaks and each cue's number kept).
+    const cleaned = {20: ass(false), 21: srt(false, '\r\n'), 22: vtt(false), 23: json(false), 24: `1\n00:00:01,000 --> 00:00:02,000\nWall Maria\n\n${srt(false)}`, 25: srt(false)};
+    for (const [index, format] of [[20, 'ass'], [21, 'srt'], [22, 'vtt'], [23, 'js'], [24, 'srt'], [25, 'srt']]) {
+      const got = await fetched(index, format), text = got.body.toString('utf8');
+      assert.equal(got.status, 200, `${index}`); assert.equal(got.type, fake.subtitleFiles[file(index, format)].type); assert.equal(got.etag, null, `${index}: the file changed`);
+      assert.deepEqual(got.body, bytes(cleaned[index]), `${index}.${format}`);
+      assert.ok(!text.includes('-217.5') && !text.includes('l 1920 0'), `${index}`); assert.ok(text.includes(SIGN[0]) && text.includes(SAID), `${index}`);
+    }
+    // Without a drawing (a dialogue that says "m" and a number among its words, too): byte for byte.
+    for (const [index, format] of [[26, 'ass'], [27, 'srt']]) {
+      const got = await fetched(index, format);
+      assert.equal(got.status, 200); assert.deepEqual(got.body, fake.subtitleFiles[file(index, format)].body, `${index}.${format}`); assert.ok(got.etag);
+    }
+  } finally {fake.subtitleFiles = undefined;}
+  await idle(); const log = readFileSync(process.env.AIOHUB_LOG, 'utf8').slice(logFrom);
+  for (const said of [SIGN[0], SAID, '-217.5']) assert.ok(!log.includes(said), said);
 });
 // The right file first, with what TMDB lists under the show's own name and her languages (front.ts, kinOf; versions.ts): one TMDB
 // search a show, asked when it is first opened and kept by hub and show, so no later play asks TMDB.

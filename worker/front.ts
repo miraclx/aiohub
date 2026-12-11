@@ -9,7 +9,7 @@ import {AUDIO_MODES, CERTS, FINISHED_AT, FINISHED_PCT, LANGUAGES, MARKS, NEAR_EN
 import type {AudioMode, SubtitleMode} from '../src/data';
 import type {Env} from './util';
 import {FINISHED, endedOver} from './finished';
-import {uncued} from './cue';
+import {uncued, undrawn} from './cue';
 import {MOUNT, TESTING, blocked, borrowed, failed, getSecret, guesses, logged, loggedOn, newId, newToken, now, outward, outwardPairs, pastListed, putSecret, same, seal, serverIdFor, sha, swap, swapAll, unseal} from './util';
 import type {Call, Clear, Target, Undo} from './trakt';
 import {LINK, brief, briefEnd, briefRun, deliver, history, playedOf, progressOf, queue, soon, syncOn} from './trakt';
@@ -1801,7 +1801,11 @@ function startingSubtitles(text: string, seat: Pick<Seat, 'subs' | 'audio' | 'mo
    language and format, so one with no language is "subrip", and a code is "eng subrip"; Strand shows that as it is. Such a track is
    named the language's name, what its own title says beside the format, where it came from, and its flags: "English · OpenSubtitles",
    "Unknown language · Forced". So is a file's own track whose name says its language, its format and Forced and nothing more
-   ("English subrip", "Italian subrip Forced"): "English", "Italian · Forced". One from OpenSubtitles with no release's name
+   ("English subrip", "Italian subrip Forced"): "English", "Italian · Forced"; and one so labelled whose Title says more, by that title
+   ("English ass Forced", Title "Full": "English · Full"; learned:L-PL-08), Forced said only where the title says neither forced nor
+   full lines (a release's forced flag on its full track is a mislabel: learned:L-PL-04). The formats are every subtitle codec's name
+   (FFmpeg's, as AIOStreams reads a file's tracks and AIOMetadata puts them in the label) and AIOMetadata's own words for them (srt,
+   vtt, sup, smi; subrip, webvtt, ass). One from OpenSubtitles with no release's name
    (AIOMetadata's "English (external)") is "English · OpenSubtitles", its Title "OpenSubtitles". A track whose name says more beside
    its language (a release's) is left as it is. DisplayTitle is what apps show; Title is filled only where there is none.
    Where a track came from: a file's own, or a subtitle source's (external): SubSource's when its title starts with SubSource's name
@@ -1809,7 +1813,7 @@ function startingSubtitles(text: string, seat: Pick<Seat, 'subs' | 'audio' | 'mo
    of where AIOMetadata put it and said at the end, as AIOMetadata says "(external)": "English (SubSource)", "English 2 (SubSource)",
    "English - <release> - SDH (SubSource)"; its Title is the release's name, else that. */
 type Named = {Type?: unknown; IsExternal?: unknown; Language?: unknown; Title?: unknown; DisplayTitle?: unknown; IsForced?: unknown; IsHearingImpaired?: unknown};
-const FORMATS = /\b(subrip|srt|ass|ssa|webvtt|vtt|pgs|pgssub|hdmv_pgs_subtitle|dvdsub|dvd_subtitle|vobsub|mov_text|tx3g|ttml|subtitles?|external|und|unknown)\b/gi;
+const FORMATS = /\b(subrip|srt|ass|ssa|webvtt|vtt|pgs|pgssub|hdmv_pgs_subtitle|hdmv_text_subtitle|dvdsub|dvd_subtitle|dvb_subtitle|dvb_teletext|vobsub|sup|smi|sami|mov_text|tx3g|ttml|xsub|microdvd|eia_608|jacosub|realtext|subviewer1?|mpl2|vplayer|pjs|arib_caption|subtitles?|external|und|unknown)\b/gi;
 // (Intl's names for the codes LANGUAGES does not list, made at first use: a runtime without them names those by the table alone.)
 let spoken: Intl.DisplayNames | null | undefined;
 export function languageName(code: string): string {
@@ -1852,16 +1856,33 @@ export function trackNamed<T extends Named>(track: T): T {
       : [track.IsForced === true ? 'Forced' : '', track.IsHearingImpaired === true ? 'SDH' : ''].filter(Boolean);
     return {...track, DisplayTitle: [language || 'Unknown language', titled, ...flags].join(' · '), Title: titled};
   }
-  // A file's own track as AIOMetadata labels it, by its language, format and flag alone ("English subrip", "Italian subrip Forced":
-  // jellyfin/streams.ts), which Strand shows as it is: named as one whose name says no language.
-  const bare = track.IsExternal !== true && !more(shown);
+  // A file's own track as AIOMetadata labels it, by its language, format and flag alone ("English subrip", "Italian subrip Forced",
+  // "English ass Forced": jellyfin/streams.ts), which Strand shows as it is: named as one whose name says no language, with its Title
+  // where that says more ("Full").
+  const bare = track.IsExternal !== true && !more(display || title);
   // Named already: its language's name is in it, or, with no language known, anything beyond the format.
   if (!bare && (said ? said.test(shown) : beyond(shown, code))) return track;
-  // Its own title as it is, where it says more than that (a release's name keeps its dots).
-  const own = typeof track.Title === 'string' && more(track.Title) ? track.Title.trim() : '';
-  const name = [language || 'Unknown language', own, from, track.IsForced === true && !/forced/i.test(own) ? 'Forced' : '',
+  // Its own title as it is, where it says more than that (a release's name keeps its dots), without its language in front and the
+  // brackets round the rest ("English [Full]" is "Full").
+  const own = title && more(title) ? (language ? title.replace(new RegExp(`^${language.replace(/[^a-z ]/gi, '')}\\b[\\s\\-–:·|,]*`, 'i'), '') : title).replace(/^[[(]([^\])]*)[\])]$/, '$1').trim() || title : '';
+  const name = [language || 'Unknown language', own, from, track.IsForced === true && !/forced/i.test(own) && !FULL_LINES.test(own) ? 'Forced' : '',
     track.IsHearingImpaired === true && !/\bsdh\b/i.test(own) ? 'SDH' : ''].filter(Boolean).join(' · ');
   return {...track, DisplayTitle: name, ...(typeof track.Title === 'string' && track.Title.trim() ? {} : {Title: name})};
+}
+/* A file's own subtitle tracks left out of what Strand is shown (learned:L-PL-08). Strand lists the server's subtitle tracks under
+   "Downloaded" and fetches each as a file (/Videos/<id>/<version>/Subtitles/<index>/Stream.<its codec>), beside the file's own tracks
+   that its player reads from the file itself ("In this file"). AIOMetadata 4.2.3 has no file for a file's own track (jellyfin/index.ts,
+   subtitleHandler: only the external ones, from their index on; seen: Strand's Stream.ass, 404, 11 Dec), so in Strand each was a second,
+   broken entry for a track it already lists ("English ass", "English ass Forced" beside "English [Full]", "English [Signs-Songs]").
+   Only for Strand (by the app's name as it signed in), only a version's subtitle tracks that are not external; every other track,
+   every Index and DefaultSubtitleStreamIndex stay as they are (Strand does not read the last: learned:L-PL-08). */
+const STRAND = /^strand\b/i;
+function ownSubtitlesOut(text: string) {
+  let answer: {MediaSources?: unknown; MediaStreams?: unknown}; try {answer = JSON.parse(text);} catch {return text;}
+  const kept = (list: unknown) => Array.isArray(list) ? list.filter(track => !(track?.Type === 'Subtitle' && track.IsExternal !== true)) : list;
+  if (Array.isArray(answer?.MediaSources)) for (const source of answer.MediaSources as {MediaStreams?: unknown}[]) if (source && typeof source === 'object') source.MediaStreams = kept(source.MediaStreams);
+  if (answer && Array.isArray(answer.MediaStreams)) answer.MediaStreams = kept(answer.MediaStreams);
+  return JSON.stringify(answer);
 }
 // Every version's subtitle tracks named (trackNamed), and the answer's own list of them.
 function namedTracks(text: string) {
@@ -2397,9 +2418,10 @@ export async function front(request: Request, site: Env, ctx: ExecutionContext, 
     pictures.set(picture, {location, until: Date.now() + 3_600_000}); out.set('cache-control', PICTURE_KEEP);
     return new Response(null, {status: 302, headers: out});
   }
-  // A subtitle file from AIOMetadata: SubSource's add-on's own cue taken out (cue.ts, uncued); any other as it came, byte for byte.
+  // A subtitle file from AIOMetadata: SubSource's add-on's own cue taken out (cue.ts, uncued), and any file's vector drawings, which a
+  // player that reads ASS as plain lines prints as coordinates (undrawn; learned:L-PL-08); else as it came, byte for byte.
   if (live?.kind === VIA && request.method === 'GET' && upstream.status === 200 && SUBTITLE_FILE.test(lower)) {
-    const file = await upstream.arrayBuffer(), cleaned = uncued(file);
+    const file = await upstream.arrayBuffer(), uncue = uncued(file), cleaned = undrawn(uncue ?? file) ?? uncue;
     if (cleaned) for (const name of ['etag', 'last-modified', 'content-range', 'accept-ranges']) out.delete(name);
     out.set('x-hub-total-ms', String(Date.now() - started));
     return new Response(cleaned ?? file, {status: 200, headers: out});
@@ -2470,6 +2492,9 @@ export async function front(request: Request, site: Env, ctx: ExecutionContext, 
   if (live && request.method === 'GET' && upstream.status === 200 && type.includes('json') && USER.test(lower)) text = subtitled(text, live);
   // Each version's size, as the app was given it, for how far a download of it got, and each said in brief for Activity (see sized).
   if (asked && live && !gateSays && upstream.status === 200 && type.includes('json') && (text.includes('"Size"') || text.includes('"MediaStreams"'))) {const given = text; ctx.waitUntil(logged('sized', sized(env, live, asked[1], given)));}
+  // Strand reads a file's own subtitle tracks from the file ("In this file"): the server's list of them is left out for it, after the
+  // choice above was made and kept (ownSubtitlesOut; learned:L-PL-08).
+  if (asked && live && !gateSays && upstream.status === 200 && type.includes('json') && STRAND.test(live.app) && text.includes('"MediaStreams"')) text = ownSubtitlesOut(text);
   // A film's intro and credits times, when the server had none (see withSkips).
   if (segments && live && upstream.ok && type.includes('json')) {const filled = await withSkips(env, ctx, path.split('/')[2], url, text); if (filled !== text) {text = filled; out.delete('etag'); out.delete('last-modified');}}
   // Where a list ends (kept.ts, ended); and unwatched across every library as asked (unwatchedOnly).

@@ -97,3 +97,92 @@ export function uncued(bytes: ArrayBuffer): Uint8Array | null {
   let to = 0; for (const part of kept) {out.set(part, to); to += part.length;}
   return out;
 }
+
+/* Vector drawings taken out of subtitle files (learned:L-PL-08). An ASS sign is often drawn: a Dialogue event in drawing mode ({\p1}
+   to {\p4}) whose text is a shape's commands and points ("m -217.5 -319.5 l -217.5 -319.5 l ..."), a box or a mask behind the sign's
+   words. libass draws it; a player that turns ASS into plain lines prints the commands. AIOMetadata does that itself for an app that
+   asks a subtitle source's ASS file as SRT, WebVTT or Jellyfin's JSON (4.2.3, jellyfin/subtitles.ts: parseAssCues takes the {...}
+   blocks out and keeps the rest, the drawing's commands with it), and Strand asks those as SRT or WebVTT; an app that asks for ASS gets
+   the script as it was. So, in every subtitle file passed on from AIOMetadata (front.ts, beside uncued):
+   - ASS and SSA: a Dialogue event with nothing to read but a drawing (its text, out of drawing mode and without {...} blocks and \N,
+     \n, \h, is empty, or is itself only drawing commands) is taken out, its line with it;
+   - SRT and WebVTT: a cue line that is only drawing commands is taken out, and a cue left with no line is taken out whole (its timing
+     line and the blank lines after it);
+   - Jellyfin's JSON: the same, by its events' Text.
+   Drawing commands: m, n, l, b, s, p and c with their numbers; a line counts only when it starts with m and holds at least four numbers
+   (a move and one point more), so no words are ever mistaken for one. Everything else is the file's own, byte for byte: a cue's
+   numbering is left as it was (players read the time), and a line that mixes a drawing and words stays. A file not in UTF-8, or with
+   no drawing, is passed on as it came (null). The whole file is read (AIOMetadata sends at most 5 MB). Nothing of a file is logged. */
+const COMMAND = /^[mnlbspc]$/, NUMBER = /^-?\d+(?:\.\d+)?$/;
+export function drawingOnly(text: string): boolean {
+  const words = text.replace(/<[^>]*>/g, ' ').trim().split(/\s+/);
+  return words[0] === 'm' && words.every(word => COMMAND.test(word) || NUMBER.test(word)) && words.filter(word => NUMBER.test(word)).length >= 4;
+}
+// An ASS event's text with nothing to read but a drawing: what is left out of drawing mode, its {...} blocks and breaks taken out.
+export function assDrawn(text: string): boolean {
+  let mode = 0, drew = false, shown = '';
+  for (const part of text.split(/(\{[^}]*\})/)) {
+    if (part.startsWith('{') && part.endsWith('}')) {for (const got of part.matchAll(/\\p(\d+)/g)) mode = Number(got[1]); continue;}
+    if (mode > 0) {if (part.trim()) drew = true;} else shown += part;
+  }
+  const left = shown.replace(/\\[Nnh]/g, ' ').trim();
+  return left ? drawingOnly(left) : drew;
+}
+const lineBreak = /\r\n|\r|\n/;
+function undrawnText(text: string): string | null {
+  // ASS and SSA: by each Dialogue's text field, as the Format line names it (else the tenth).
+  if (/^\uFEFF?\s*\[Script Info\]/i.test(text) || /^\[V4\+? Styles\]/im.test(text)) {
+    let field = 9, gone = false, out = '';
+    for (const {at, end, line} of lines(text, 0)) {
+      const format = /^\s*Format:\s*(.*)$/i.exec(line);
+      if (format) {const found = format[1].split(',').map(one => one.trim().toLowerCase()).indexOf('text'); if (found >= 0) field = found;}
+      const dialogue = /^\s*Dialogue:\s*(.*)$/i.exec(line), parts = dialogue?.[1].split(',');
+      if (parts && parts.length > field && assDrawn(parts.slice(field).join(','))) {gone = true; continue;}
+      out += text.slice(at, end);
+    }
+    return gone ? out : null;
+  }
+  // SRT and WebVTT: blocks parted by blank lines; in a cue (a block with a timing line), the lines after its timing.
+  let gone = false, out = '', block: {at: number; end: number; line: string}[] = [];
+  const flush = (blank: string) => {
+    if (!block.length) {out += blank; return;}
+    const arrow = block.findIndex(one => one.line.includes('-->')), cue = arrow >= 0 && !/^(WEBVTT|NOTE|STYLE|REGION)\b/.test(block[0].line);
+    const kept = cue ? block.filter((one, n) => n <= arrow || !drawingOnly(one.line)) : block;
+    if (kept.length < block.length) gone = true;
+    // A cue left with no line of its own goes whole, the blank lines after it with it.
+    if (cue && kept.length === arrow + 1) {block = []; return;}
+    out += kept.map(one => text.slice(one.at, one.end)).join('') + blank; block = [];
+  };
+  let blank = '';
+  for (const one of lines(text, 0)) {
+    if (!one.line.trim()) {blank += text.slice(one.at, one.end); continue;}
+    if (blank || !block.length) {flush(blank); blank = '';}
+    block.push(one);
+  }
+  flush(blank);
+  return gone ? out : null;
+}
+/* A subtitle file as an app fetched it, without its drawings (above); null when it has none (pass the file on as it came). */
+export function undrawn(bytes: ArrayBuffer | Uint8Array): Uint8Array | null {
+  const all = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+  let text: string; try {text = new TextDecoder('utf-8', {fatal: true, ignoreBOM: true}).decode(all);} catch {return null;}
+  // (No "m" and a number anywhere, as every drawing starts: nothing to look at.)
+  if (!/m\s+-?\d/.test(text)) return null;
+  const start = text.replace(/^\uFEFF/, '').trimStart();
+  if (start.startsWith('{')) {
+    let answer: {TrackEvents?: {Text?: unknown}[]};
+    try {answer = JSON.parse(text.replace(/^\uFEFF/, ''));} catch {return null;}
+    if (!Array.isArray(answer?.TrackEvents)) return null;
+    let gone = false;
+    const events = answer.TrackEvents.flatMap(event => {
+      if (typeof event?.Text !== 'string') return [event];
+      const said = event.Text.split(lineBreak), kept = said.filter(line => !drawingOnly(line));
+      if (kept.length === said.length) return [event];
+      gone = true;
+      return kept.some(line => line.trim()) ? [{...event, Text: kept.join('\n')}] : [];
+    });
+    return gone ? new TextEncoder().encode(JSON.stringify({...answer, TrackEvents: events})) : null;
+  }
+  const out = undrawnText(text);
+  return out === null ? null : new TextEncoder().encode(out);
+}
