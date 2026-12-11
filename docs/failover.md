@@ -307,10 +307,10 @@ people; never who, never what they watch. Nothing to configure: the rule is the 
 - **In the minutes before a Home switch:** with a Home list, everything as usual, from the next server's copy of their setup where the hub
   has no copy of its own; what they watched shows only where the hub has a copy (their history reaches that server at the switch), and a
   tick or a heart fails until then. Without one, their last good Home and titles opened lately.
-- **If every Streams server fails:** a placeholder naming the hub: "Your hub can't reach a stream source right now. Try again in a
-  few minutes."
-- **On their own page,** only what touches them: "Your history from before your setup was made again hasn't reached it yet. The hub
-  keeps trying by itself." (built).
+- **If every Streams server fails:** a title has no versions to play until one answers. The hub has no words of its own there (it
+  answers the server with an error, worker/streams.ts), so the app shows what it shows for a title with none.
+- **On their own page,** only what touches them: "Some of your history isn’t back in your apps yet. It keeps trying by itself."
+  (src/pages.tsx; their manager sees it on their page and under Background work).
 
 ## Beside AIOManager
 

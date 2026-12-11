@@ -1,11 +1,11 @@
 # What happens, step by step
 
-[How it works](how-it-works.md) is the overview; [Rows](rows.md) is what each row is made of. Read from the code at `7462cc6`.
+[How it works](how-it-works.md) is the overview; [Rows](rows.md) is what each row is made of. First read from the code at `7462cc6` (3 Dec) and kept with each change since; checked against `4d85986` (11 Dec) for the lines a docs audit found stale.
 
 [1 Home](#1-an-app-opens-home) · [2 Posters](#2-a-poster) · [3 Sign-in](#3-an-app-signs-in) · [4 Playing](#4-a-title-is-opened-and-played) ·
 [5 Finished, saved](#5-finished-ticked-saved-dropped-downloaded) · [6 Sync](#6-trakt-and-mdblist-side-by-side) ·
-[7 Changes](#7-someone-changes-a-setting-or-a-row) · [8 The day](#8-the-day) · [9 Picks](#9-a-for-you-or-right-now-pick) ·
-[10 Down](#10-something-is-down) · [11 Budget](#11-the-daily-budget) · [12 Limits](#12-content-limits)
+[7 Changes](#7-someone-changes-a-setting-or-a-row) · [8 The day](#8-the-day) · [9 Picks](#9-a-pick) ·
+[10 Down](#10-something-is-down) · [11 Budget](#11-the-daily-budget) · [12 Limits](#12-content-limits) · [13 Backup](#13-a-backup) · [14 History](#14-a-persons-history-kept-and-taken-along)
 
 **Words.** *Here*: the hub's own database. *Setup*: a person's own AIOMetadata. *Trakt sync*, *MDBList sync*, *Sync my watchlist
 too*: a person's three switches, off until turned on. *Nearest level*: their own setting, else their group's, else the hub's. *A copy*: one running copy of the Worker; what it
@@ -187,6 +187,11 @@ either way. With MDBList sync on, the setup is told to pass plays and saves to M
    last wait ended, up to an hour. Kept in the database, so every running copy sees it. Nothing is tried before it ends: calls
    made meanwhile wait here, each with its own time, and go in order after. A wait ending within 20 seconds is sat out in the
    request (10 on later tries); one within 4 minutes, by the run under way. Background work and the person's page say until when.
+5. A finished watch (a stop at the finished line) kept over **2 minutes** goes to their history dated when it ended, not as a stop
+   (Trakt dates a stop when it takes it). Every refusal a 429: sent so. After a fault that may have got through (`doubt`), their
+   Trakt history for that title is **read first**, from a minute before the end to now, once, **5 minutes** after that try: a play
+   there, done and nothing sent; none, sent; not answered, kept and tried again. Only whether it was there is used; nothing is kept.
+   Within 2 minutes of its end it goes again as the stop it is (learned:L-TR-03; worker/trakt.ts, late, landed).
 
 **Rules:** a tick covers 3,000 episodes at most. A player silent **30 minutes** is stopped for Trakt where it was; a file longer than
 listed that its sitting did not finish (95% of the furthest an earlier one got to) is stopped under 80%, so Trakt keeps a spot and counts no watch,
@@ -252,7 +257,7 @@ flowchart LR
 
 **Rules:** 30 AIOMetadata calls a sync from a page, 16 from the hub itself (a move: 3 a setup); 2 setups at once; a page goes round 9 times at most. A page waits
 about 4 seconds for a sync under way, then goes ahead. After an update the cron resends one hub every other run. Refresh call:
-one per 5 minutes, 5 seconds, one retry.
+at once after each resend that wrote a setup (one made while an app waits, by the next cron run), 5 seconds, one retry at the next turn.
 
 **Kept:** settings, and each setup's id, password (encrypted) and fingerprint, by hub, group or person, until removed; row previews 1 hour by hub, viewer and row.
 A setup left behind: its server, id and password (encrypted), 30 days; then only its server and since when, 30 days more.
@@ -436,7 +441,7 @@ ratings and paused spots all are (MDBList sync brings back watched marks only), 
    days from the switch. Short: what the new setup holds is put
    together with the copy, and the copy is sent there again (3 calls); taken in, it is checked the next run. Not taken: an hour on.
    Every send is a try: after three, a day's rest, then two, four, up to a week, so a setup that takes it in and stays short (a title
-   its server cannot take) is not sent it every run. Neither a copy nor a setup left behind: nothing to bring over. Owed over a day: said on their page and under Needs a look. Either way,
+   its server cannot take) is not sent it every run. Neither a copy nor a setup left behind: nothing to bring over. Owed over a day: said on their page and under Background work (never a Needs a look line, nor told: it puts itself right; learned:D-ST-2). Either way,
    bringing their places level (level.ts) adds what the hub knows was watched since.
 
 **Rules:** the import only adds (the newer state of a title wins, a viewing is never added twice) and sends nothing to Trakt or MDBList.

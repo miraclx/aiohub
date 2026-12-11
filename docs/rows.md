@@ -296,7 +296,7 @@ log     := each day's placed picks and every candidate with its parts and why, b
                 a Trakt read first, the look at what is going on (a ceiling: a run left may still pick)
                 a run that threw, a rest after it, someone passed over (an hour), or a time later than first said: "taking longer",
                 the time moved on; never a time gone by
-                on their Home: "Picked for you · Being picked, ready by 9:45 PM" (the viewer's own time), in the row's sheet, and in
+                on their Home, under "Today's pick" (its pill "Row 2"): "Being picked, ready by 9:45 PM" (the viewer's own time), in the row's sheet, and in
                 Add row's toast; the page reads the hub again at that time, then each minute until it is filled, only while shown
 ```
 
