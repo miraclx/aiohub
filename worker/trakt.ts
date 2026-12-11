@@ -427,14 +427,19 @@ const STALE = 300, WEEK = 7 * DAY, SOON = [2, 5], LATER = 240, BATCH = 8, UNDOS 
 // (A wait no longer than NEAR is over within seconds, so pages do not say it: api.ts.)
 export const NEAR = 20;
 const wait = (tries: number, after: number) => Math.max(SOON[tries] ?? LATER, after);
-/* A finished watch that had to wait is added to history at the time it ended: a late stop would be stamped when it got through.
-   Only when every refusal was a 429 (it never reached Trakt). After a fault that may have got through, it goes again as a stop,
-   which Trakt does not count twice. */
-function late(call: {kind: string; path: string; body: Record<string, unknown>; made: number; doubt: number}): [string, unknown] {
-  if (call.kind !== 'stop' || call.doubt || Number(call.body.progress) < 80 || now() - call.made < 120) return [call.path, call.body];
-  const {progress: _, ...target} = call.body;
-  return ['/sync/history', history(target as unknown as Target, new Date(call.made * 1000).toISOString())];
+/* A finished watch that had to wait over two minutes is added to history at the time it ended: a late stop would be stamped when
+   it got through (Trakt dates a scrobble when it takes it), hours late after an outage. Sent so when every refusal was a 429 (it
+   never reached Trakt). After a fault that may have got through (`doubt`: when the latest such try was), Trakt's history is read
+   first (`look`, true: landed), once LOOK_AFTER has passed since that try (flush): a play of it there, done and nothing sent;
+   none, sent so too; not read, kept and tried again like any call Trakt did not take.
+   Within two minutes of its end it goes again as the stop it is, which Trakt does not count twice (learned:L-TR-03). */
+const LOOK_AFTER = 300;
+function late(call: {kind: string; path: string; body: Record<string, unknown>; made: number; doubt: number}): [string, unknown, boolean] {
+  if (call.kind !== 'stop' || Number(call.body.progress) < 80 || now() - call.made < 120) return [call.path, call.body, false];
+  return ['/sync/history', history(targetOf(call.body), new Date(call.made * 1000).toISOString()), !!call.doubt];
 }
+// The film or episode a scrobble is of: its body without how far in.
+const targetOf = ({progress: _, ...target}: Record<string, unknown>) => target as unknown as Target;
 /* Sends one call as this person, or keeps it to send later. 'off' when they are not connected, or when the call tells of
    watching and their sync is off (asked here, in the one question below, so no caller can get past it); 'kept' when it waits.
    `made` is when it happened, if that was a while ago.
@@ -479,7 +484,7 @@ async function deliverNow(env: Env, hub: string, person: string, item: string, c
   const got = await once(env, hub, person, call.kind, call.path, call.body);
   if (got.status === null) return 'off';
   if (taken(got.status)) return 'sent';
-  await keep(1, now() + wait(0, got.after), got.status === 429 ? 0 : 1).run();
+  await keep(1, now() + wait(0, got.after), got.status === 429 ? 0 : now()).run();
   return 'kept';
 }
 /* Several calls of one kind kept at once, to go out over the runs that follow: a whole show marked unwatched is one removal for
@@ -525,21 +530,35 @@ async function unpause(env: Env, hub: string, person: string, path: string, body
   await env.DB.prepare("DELETE FROM rows_cache WHERE hub = ? AND person = ? AND kind = 'playback'").bind(hub, person).run();
   return last;
 }
+/* Their Trakt plays of this film or episode between two times (GET /sync/history/movies or /episodes with start_at and end_at, as
+   Trakt's API reference gives it, every page of it: a whole show ticked around then is that many plays at one moment), and
+   whether Trakt has more than was read. null when Trakt did not answer. */
+type Played = {id?: number; watched_at?: string; type?: string; movie?: {ids?: {tmdb?: number | null; imdb?: string | null}}; show?: {ids?: {tmdb?: number | null; imdb?: string | null}}; episode?: {season?: number; number?: number}};
+async function playsOf(env: Env, hub: string, person: string, target: Target, from: number, to: number): Promise<{plays: Played[]; more: boolean} | null> {
+  const day = (at: number) => encodeURIComponent(new Date(at * 1000).toISOString()), film = 'movie' in target, ids = film ? target.movie.ids : target.show.ids;
+  const read = await readPages<Played>(env, hub, person, `/sync/history/${film ? 'movies' : 'episodes'}?start_at=${day(from)}&end_at=${day(to)}`, {limit: 100, pages: 4}), got = read?.items;
+  if (!got || read.failed) return null;
+  const same = (theirs?: {tmdb?: number | null; imdb?: string | null}) => (!!ids.tmdb && theirs?.tmdb === ids.tmdb) || (!!ids.imdb && theirs?.imdb === ids.imdb);
+  return {plays: got.filter(play => Number.isSafeInteger(play.id) && (film ? play.type === 'movie' && same(play.movie?.ids) : play.type === 'episode' && same(play.show?.ids) && play.episode?.season === target.episode.season && play.episode?.number === target.episode.number)), more: read.more};
+}
 /* The play a tick made here added to their Trakt history, as its history id: the one of this film or episode watched within
-   TICK_NEAR seconds of when the hub sent the tick (the nearest, of that kind of history a minute and a half either side; GET
-   /sync/history/movies or /episodes with start_at and end_at, as Trakt's API reference gives it).
+   TICK_NEAR seconds of when the hub sent the tick (the nearest, of that kind of history a minute and a half either side).
    0 when Trakt has none; null when Trakt did not answer. */
 const TICK_NEAR = 30;
-type Played = {id?: number; watched_at?: string; type?: string; movie?: {ids?: {tmdb?: number | null; imdb?: string | null}}; show?: {ids?: {tmdb?: number | null; imdb?: string | null}}; episode?: {season?: number; number?: number}};
 async function ticked(env: Env, hub: string, person: string, target: Target, sent: number): Promise<number | null> {
-  const day = (at: number) => encodeURIComponent(new Date(at * 1000).toISOString()), film = 'movie' in target, ids = film ? target.movie.ids : target.show.ids;
-  // (Every page of it: a whole show ticked around then is that many plays at one moment.)
-  const read = await readPages<Played>(env, hub, person, `/sync/history/${film ? 'movies' : 'episodes'}?start_at=${day(sent - 90)}&end_at=${day(sent + 90)}`, {limit: 100, pages: 4}), got = read?.items;
-  if (!got || read.failed) return null;
-  const same = (theirs?: {tmdb?: number | null; imdb?: string | null}) => (!!ids.tmdb && theirs?.tmdb === ids.tmdb) || (!!ids.imdb && theirs?.imdb === ids.imdb), off = (play: Played) => Math.abs(Date.parse(play.watched_at ?? '') / 1000 - sent);
-  const plays = got.filter(play => Number.isSafeInteger(play.id) && off(play) <= TICK_NEAR && (film ? play.type === 'movie' && same(play.movie?.ids) : play.type === 'episode' && same(play.show?.ids) && play.episode?.season === target.episode.season && play.episode?.number === target.episode.number));
+  const got = await playsOf(env, hub, person, target, sent - 90, sent + 90);
+  if (!got) return null;
+  const off = (play: Played) => Math.abs(Date.parse(play.watched_at ?? '') / 1000 - sent);
   // (Not among those read, with more to read, is not known: asked again, as when Trakt does not answer.)
-  return plays.sort((a, b) => off(a) - off(b))[0]?.id ?? (read.more ? null : 0);
+  return got.plays.filter(play => off(play) <= TICK_NEAR).sort((a, b) => off(a) - off(b))[0]?.id ?? (got.more ? null : 0);
+}
+/* Whether a finished watch kept after a fault (late) is on their Trakt history all the same: a play of it from a minute before it
+   ended (`made`) to now. A stop that got through is dated when Trakt took it, which may be long after the end (the cron's stop for
+   a player gone quiet is first sent half an hour or more after it was last seen: sweep), and a history add when it ended. One read,
+   only for such a call. null when Trakt did not answer, or had more than was read and none of it was this. */
+async function landed(env: Env, hub: string, person: string, target: Target, made: number): Promise<boolean | null> {
+  const got = await playsOf(env, hub, person, target, made - 60, now() + 60);
+  return got && (got.plays.length ? true : got.more ? null : false);
 }
 /* A line in their list of what was synced (the `sent` ledger, as carry.ts remembers one) for a tick taken back: r: its play was
    removed from Trakt, rn: Trakt had no such play so nothing was removed, rw: Trakt never answered, so nothing was removed. */
@@ -622,13 +641,14 @@ export async function flush(env: Env, only?: {hub: string; person: string}, most
   let undos = 0, calls = 0;
   const before = patience.calls, spent = () => calls + patience.calls - before;
   // What became of a call (one row's, or several sent as one): done, or kept to try again, with the rest of that person's line.
-  const settle = async (group: Waiting[], got: {status: number | null; after: number}, body?: unknown) => {
+  // (`wrote`: false when Trakt was only read, so nothing was sent that may have got through: `doubt` stays as it was.)
+  const settle = async (group: Waiting[], got: {status: number | null; after: number}, body?: unknown, wrote = true) => {
     // Taken now, later than the app was answered: what the hub reads from Trakt for their Home (rows.ts) moves with it (kept.ts).
     if (got.status === null || taken(got.status)) {await env.DB.batch([env.DB.prepare('DELETE FROM trakt_outbox WHERE id IN (SELECT value FROM json_each(?))').bind(ids(group)), ...(got.status === null ? [] : marks(env, 'played', {hub: group[0].hub, person: group[0].person}))]); return;}
     stuck.add(`${group[0].hub}/${group[0].person}`);
     // (`body` again: an 'untick' that found its play keeps the play's id.)
     await env.DB.batch(group.map(row => env.DB.prepare('UPDATE trakt_outbox SET tries = tries + 1, next = ?, doubt = max(doubt, ?), body = ? WHERE id = ?')
-      .bind(now() + wait(row.tries, got.after), got.status === 429 ? 0 : 1, row.kind === 'untick' ? JSON.stringify(body) : row.body, row.id)));
+      .bind(now() + wait(row.tries, got.after), got.status === 429 || !wrote ? 0 : now(), row.kind === 'untick' ? JSON.stringify(body) : row.body, row.id)));
   };
   // Put back as it was, untried: due again, in its place.
   const release = (group: Waiting[]) => group.length ? env.DB.batch(group.map(row => env.DB.prepare('UPDATE trakt_outbox SET next = ? WHERE id = ?').bind(row.next, row.id))) : null;
@@ -697,8 +717,14 @@ export async function flush(env: Env, only?: {hub: string; person: string}, most
       if (row.kind === 'start' && !going && (play || age > STALE)) {await done.run(); continue;}
       if (going && typeof sent.progress === 'number' && (row.kind === 'start' || play!.scrobbled === 'paused')) {const progress = progressOf(play!.position, play!.duration), stays = play!.scrobbled === 'paused'; to = stays ? '/scrobble/pause' : '/scrobble/start'; sent = {...sent, progress: stays && play!.over ? Math.min(PAUSED_MOST, progress) : progress};}
     }
-    const [path, body] = late({...row, path: to, body: sent}), got = await once(env, row.hub, row.person, row.kind, path, body as Record<string, unknown>, patience); calls++;
-    await settle([row], got, body);
+    // (A finished watch kept after a fault and long over: Trakt's history is read first, and it is sent only if not there: late.)
+    // Not read until LOOK_AFTER has passed since the last try that may have got through (`doubt`), so what that try did shows in
+    // their history: left untried till then, in its place in their line.
+    const [path, body, look] = late({...row, path: to, body: sent});
+    if (look && now() - row.doubt < LOOK_AFTER) {stuck.add(who); await env.DB.prepare('UPDATE trakt_outbox SET next = ? WHERE id = ?').bind(row.doubt + LOOK_AFTER, row.id).run(); continue;}
+    const seen = look ? await landed(env, row.hub, row.person, targetOf(sent), row.made) : false;
+    const got = seen === null ? await held(env, row.hub, row.person) : seen ? {status: 200, after: 0} : await once(env, row.hub, row.person, row.kind, path, body as Record<string, unknown>, patience); calls++;
+    await settle([row], got, body, seen !== null);
   }
   const left = only ? env.DB.prepare('SELECT 1 FROM trakt_outbox WHERE hub = ? AND person = ? LIMIT 1').bind(only.hub, only.person) : env.DB.prepare('SELECT 1 FROM trakt_outbox LIMIT 1');
   return !!await left.first();
