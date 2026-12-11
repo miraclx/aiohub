@@ -13,6 +13,16 @@ Newest first. Dates are the commit dates on `main`.
   on the entry. A finish lands on the entry where it finished; Not me on a split entry takes that entry alone; Trakt still hears one
   play (a few minutes after a split are not "too little to count"). A watch session left with only its starter now ends by itself then,
   telling nobody more (they were just told who left). learned:D-WT-1.
+- Watching together, who is playing (owner, 11 Dec): when the play that counts becomes someone else's (the first play, or another
+  screen taking over once it was free) or another title (a film or show, not the next episode), everyone else in the watch session
+  gets "Ben is playing Blade Runner for your watch session." ("Late Show S1 E3" for an episode). Never for a pause, a seek, the next
+  episode or the same screen starting again; at most once in 5 minutes each; no buttons, a tap opens their page. learned:D-WT-1.
+- Watching together, Not me is a real undo (owner, 11 Dec): it took the play off their history here and their Trakt, but left their
+  own server as the session had left it, so their apps still showed the title watched, or resumed from where the others stopped, and
+  Next Up had moved on. Now their server is put back too: the watched mark the session set goes, unless they had it watched before (a
+  rewatch keeps its mark and their earlier history), and where it was left goes back to where it was before the session wrote it
+  (noted then), or is cleared. Only when nothing of the title was played after it, so on a split play Not me on an earlier stretch
+  touches nothing there. Their MDBList follows their server. learned:D-WT-1, learned:D-MD-A.
 - Home, switched-off rows (owner, 11 Dec): a row switched off now stays in the Home list where it is, greyed, with its switch off.
   It can still be dragged, so the order can be planned, and opened; nothing is hidden. The "Switched off" part of Add row is gone
   (and the list of them on the page for someone who may not add rows): Add row lists only rows the Home doesn't have. A row's sheet

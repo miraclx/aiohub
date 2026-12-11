@@ -19,7 +19,7 @@ import type {Note} from './push';
 /* IDLE: nothing in it moving this long ends it. LONGEST: the most a session runs (autoplay overnight). HANDOFF and LEAD_QUIET: when the
    play that counts gives way (free, below). */
 export const IDLE = 45 * 60, LONGEST = 8 * 3600, HANDOFF = 60, LEAD_QUIET = 5 * 60;
-export interface Session {id: string; hub: string; starter: string; started: number; ended: number; why: string | null; moved: number; lead_person: string | null; lead_item: string | null; lead_on: string | null; lead_at: number; lead_stopped: number; told: string}
+export interface Session {id: string; hub: string; starter: string; started: number; ended: number; why: string | null; moved: number; lead_person: string | null; lead_item: string | null; lead_on: string | null; lead_at: number; lead_stopped: number; told: string; said: string}
 export class Said extends Error {constructor(public status: number, message: string) {super(message);}}
 /* When a session ends, or ended: its end, else IDLE after anything last moved in it (its start, before anything did), at most LONGEST. */
 export const endOf = (session: Session) => session.ended || Math.min(Math.max(session.started, session.moved) + IDLE, session.started + LONGEST);
@@ -83,10 +83,12 @@ const tell = (env: Env, hub: string, person: string, body: string, kind: 'invite
 export const PROMPT_EVERY = 600, PROMPTED = 'together-prompt';
 // What the gate says (owner, 11 Dec): in a held title's version (front.ts, apart), its clip (public/together.mp4) and this note.
 export const GATE_LINES: [string, string] = ['Another screen is playing for your watch session.', 'Leave it to play something else.'];
+/* Whether a note of this `kind` may go to someone now, at most once in `every` seconds, by hub and person, across running copies
+   (rows_cache: only when it was last sent). Taken as it is asked: true once, until `every` has passed. */
+const due = async (env: Env, hub: string, person: string, kind: string, every: number) => !!(await env.DB.prepare("INSERT INTO rows_cache (hub, person, kind, at, items) VALUES (?1, ?2, ?3, ?4, '') ON CONFLICT (hub, person, kind) DO UPDATE SET at = excluded.at WHERE rows_cache.at <= excluded.at - ?5")
+  .bind(hub, person, kind, now(), every).run()).meta.changes;
 export async function refusedPlay(env: Env, hub: string, person: string, lead: string) {
-  const time = now(), got = await env.DB.prepare("INSERT INTO rows_cache (hub, person, kind, at, items) VALUES (?1, ?2, ?3, ?4, '') ON CONFLICT (hub, person, kind) DO UPDATE SET at = excluded.at WHERE rows_cache.at <= excluded.at - ?5")
-    .bind(hub, person, PROMPTED, time, PROMPT_EVERY).run();
-  if (!got.meta.changes) return false;
+  if (!await due(env, hub, person, PROMPTED, PROMPT_EVERY)) return false;
   const body = lead ? `${lead} is playing for your watch session. ${GATE_LINES[1]}` : GATE_LINES.join(' ');
   await pushTo(env, hub, person, {title: 'Watch Together', body, open: '#/me/you', ttl: PROMPT_EVERY, urgency: 'high', act: 'leave'}, undefined, 'together');
   return true;
@@ -216,6 +218,28 @@ export async function claim(env: Env, session: Session, members: string[], perso
     Object.assign(session, again);
   }
   return false;
+}
+/* Who is playing, told (owner, 11 Dec): when the play that counts becomes another's (another person or screen: the first play of the
+   watch session, or one taking over once it was free) or another title (another film or show: never the next episode of the same show),
+   everyone else still in it (`others`, those it can be counted for) gets "Ada is playing Blade Runner for your watch session." ("Late
+   Show S1 E3" for an episode). Never for a pause, a seek, the next episode or its own screen starting it again: `said` keeps what was
+   last told (person, screen, title, film or show), so only a change says anything, written only if still as read, so two reports at once
+   tell once. Of their 'together' kind, no buttons, opening their page; at most once in PLAYING_EVERY for each person. Called by the
+   play's report once it leads (front.ts, shared), so its title is known. */
+export const PLAYING_EVERY = 300, PLAYING = 'together-playing';
+export async function nowPlaying(env: Env, hub: string, session: Session, person: string, on: string, item: string, others: string[]) {
+  const was = session.said.split('\n');
+  if (was[0] === person && was[1] === on && was[2] === item) return;
+  const play = await env.DB.prepare('SELECT title, detail, art FROM plays WHERE hub = ? AND person = ? AND item = ?').bind(hub, person, item).first<{title: string; detail: string; art: string}>();
+  if (!play) return;
+  const show = play.art || item, said = [person, on, item, show].join('\n');
+  if (!(await env.DB.prepare('UPDATE together SET said = ? WHERE id = ? AND said = ?').bind(said, session.id, session.said).run()).meta.changes) return;
+  const same = was[0] === person && was[1] === on && was[3] === show;
+  session.said = said;
+  if (same || !others.length) return;
+  const season = /Season (\d+)/.exec(play.detail)?.[1], episode = /Episode (\d+)/.exec(play.detail)?.[1];
+  const body = `${await nameOf(env, hub, person)} is playing ${season && episode ? `${play.title} S${season} E${episode}` : play.title} for your watch session.`;
+  for (const one of others) if (await due(env, hub, one, PLAYING, PLAYING_EVERY)) await tell(env, hub, one, body, 'together');
 }
 /* A title the starter is told once a session isn't counted for some of them, by their content limit: "Ben is left out: Common Side
    Effects is over their content limit." ("Eniola and Banks are left out: ... over their content limits"). Once per title per session, whoever the next skip is. */
