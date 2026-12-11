@@ -95,14 +95,20 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](conf
   the list wins more often; drag to reorder, switch a kind off (its place keeps its weight), Reset order. Each kind's switch is set
   on its own, for the hub, a group or one person: someone who switches one kind still follows the hub or their group for every
   other, and each line says where its switch is from, with its own reset.
+- **The order stays true through the day.** Rows are picked once a day, but what makes a row timely moves with the clock: a release
+  comes nearer, a fresh watch fades, the season's heart begins. When that would change the order, Home is laid out again from the
+  day's rows, at most once an hour, with nothing looked up. A row swapped in by hand stays until the next pick.
 - **A pick is theirs to change.** Keep it, swap it for one of the day's other options (best first, each with why, those good
   enough first), or ask never to be picked for from a title or a person again. A row with nothing good enough today says so.
 - **A change is picked in the next run.** A daily row added, or kinds or a limit changed, is picked within minutes,
   ahead of the rest of the background work. The row says when it is ready by, in the viewer's own time, as Add row's toast does,
   says so if it is taking longer, and fills where it is without a reload.
-- **After they finish something.** Within minutes, their daily rows are worked out again by the same rule, from the day's options
-  and what the finish brings (a new "Because you watched", a series or a director's row about it), so it can come up straight away:
-  each row the best left, the best highest, kept rows where they are. Up to three times a day; a title finished again counts once.
+- **After they finish something.** Right away, their daily rows are worked out again by the same rule, from the day's options
+  and what the finish brings (a new "Because you watched", a series or a director's row about it), and their apps' Home is sent
+  the new rows within seconds: each row the best left, the best highest, kept rows where they are. What they just finished counts
+  as timely, so its row comes first, above the day's usual leaders; as the day goes on it moves down, and by the next day it sits
+  where it normally would. At most two rows come from one title, so the rest of Home stays varied. Up to three times a day; a title finished again counts once. When the hub can't do it at once (late at
+  night before the day's picks, say), it happens within minutes, as before.
 - **Rows that turn.** Recommended and Because you watched show a different part of their first page four times a day, so the
   same titles don't always lead. Nothing is added or removed.
 - **Services.** One row, a folder per streaming service, films and shows in turn. Many folders start with what is on top there,

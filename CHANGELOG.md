@@ -23,6 +23,20 @@ Newest first. Dates are the commit dates on `main`.
   rewatch keeps its mark and their earlier history), and where it was left goes back to where it was before the session wrote it
   (noted then), or is cleared. Only when nothing of the title was played after it, so on a split play Not me on an earlier stretch
   touches nothing there. Their MDBList follows their server. learned:D-WT-1, learned:D-MD-A.
+- Right after someone finishes something, their daily rows are worked out again at once, and the new rows are sent to their
+  apps' Home within seconds (owner, 11 Dec: "right after you finish something you're back on Home deciding what next"). Before,
+  that waited for the background work's next run and the run after it, 5 to 10 minutes. When it can't be done at once (late at
+  night before the day's picks, say), it happens within minutes, as before. What they just finished now counts as timely, so its
+  row ("Because you watched", More from its series, its director or an actor in it) comes first, above the day's usual leaders,
+  and moves down as the day goes on: by the next day it sits where it normally would. Still up to three times a day, and a title
+  finished again counts once. When each app shows the new rows is up to the app (Nuvio with a refresher, within a minute).
+- Daily rows are picked once a day, but what makes a row timely now rolls with the clock (owner, 11 Dec: "be true to the order"): a
+  release coming nearer, someone remembered or in the news, the season's heart, a fresh watch fading. When that would change the
+  order, Home is laid out again from the day's rows, at most once an hour, with nothing looked up, and the apps are sent it only
+  when the rows changed. On the days logged on 8 and 9 Dec that is 1 or 2 people of 12 a day. A row swapped in by hand stays until
+  the next pick.
+- At most two daily rows come from one title they watched ("Because you watched", More from its series, its director, an actor in
+  it): the third place goes to the next best row. Everyone's rows are picked again once with these. learned:D-PK-7.
 - Home, switched-off rows (owner, 11 Dec): a row switched off now stays in the Home list where it is, greyed, with its switch off.
   It can still be dragged, so the order can be planned, and opened; nothing is hidden. The "Switched off" part of Add row is gone
   (and the list of them on the page for someone who may not add rows): Add row lists only rows the Home doesn't have. A row's sheet

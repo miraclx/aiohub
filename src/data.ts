@@ -118,10 +118,13 @@ export interface Device {id: string; app: string; name: string; seen: string; pl
    season's film they played); `out`: the day it is about (a release in their country, the season's holiday), YYYY-MM-DD; `where`: a
    release's day is not their country's (none listed for it, or no country known for them), so it is TMDB's own date for the film, and
    this is the country listed with that day (two letters, lower case; the US first), said with it; `n`: how
-   many of theirs (titles on their watchlist in a chart, films of someone remembered they saw). `parts` and `score`: how it scored
+   many of theirs (titles on their watchlist in a chart, films of someone remembered they saw); `since`: when someone in the news was
+   first in it (unix seconds), for its T as the day goes on (timelyAt). `parts` and `score`: how it scored
    (scoreOf), kept so the site can lay the day out again by another order without asking anything. */
-export interface Why {title?: string; seen?: number; who?: string; more?: number; how?: 'downloaded' | 'played' | 'saved' | 'partly'; list?: true; had?: string[]; out?: string; where?: string; n?: number}
-export interface Shown {key: string; kind: string; name: string; why?: Why; seed?: string; keep?: boolean; parts?: Partial<Parts>; score?: number}
+export interface Why {title?: string; seen?: number; who?: string; more?: number; how?: 'downloaded' | 'played' | 'saved' | 'partly'; list?: true; had?: string[]; out?: string; where?: string; n?: number; since?: number}
+/* `from`: the title a row from what they watched goes on ('m603'), where that is not its `seed` (More with an actor, whose seed is the
+   actor: the newest title of theirs the actor is in), for the cap of PER_TITLE rows a title (arrange). */
+export interface Shown {key: string; kind: string; name: string; why?: Why; seed?: string; from?: string; keep?: boolean; parts?: Partial<Parts>; score?: number}
 /* A person's For you today (foryou.ts): each place's pick, the other options from the day's pick, the kinds with nothing today and
    why ('off', 'watching', 'none'), and the titles they never want picked from again. */
 export interface ForYouDetail {places: Record<string, Shown>; options: Shown[]; none: Record<string, string>; never: {seed: string; title: string}[]}
@@ -887,7 +890,7 @@ export function orderOf(saved: string[] = []): string[] {
    by an order being edited, asking nothing):
    K  the kind's place in the order (weightOf), 0 to 24;
    A  how much it is about them: their watchlist, a series or people they watch, what they watched lately, 0 to 40;
-   T  how timely it is: a release or a death near, the season, this week's chart, 0 to 30;
+   T  how timely it is: a release or a death near, the season, this week's chart, a title they just finished, 0 to 30;
    Q  how good the row is: how full, how well rated, 0 to 6 (a tiebreaker within a kind, never a reason on its own);
    F  fresh first: 5 less for each of the last three days it was shown, for every pick. It only orders: the bar is checked on the
       score before it (clears), so a row is never off Home for having been shown. */
@@ -944,18 +947,61 @@ export const TIMELY = {
   season: (heart: boolean) => heart ? 28 : 14,
   // This week's Top 10, what is new to stream this month: the bar's reason, no more.
   chart: () => 15,
+  // A row from a title they finished `ago` seconds ago (learned:D-PK-7): right after, as timely as anything is (30, a release on its
+  // day), fading smoothly (half a cosine) to none FRESH_FOR after, so the next day it sits where it would anyway. 29.5 two hours on,
+  // 25.6 at six, 15 at twelve.
+  finished: (ago: number) => ago >= FRESH_FOR ? 0 : 15 * (1 + Math.cos(Math.PI * Math.max(0, ago) / FRESH_FOR)),
 };
-// A director's row: "Denis Villeneuve, director of Dune"; over NAMED characters with their surname alone; still over, "More from" them.
+/* The kinds a title they watched seeds (a pick's `seed`): the ones a finish can bring, and the ones a fresh watch makes timely. */
+export const SEEDED = ['because', 'series', 'crew', 'actor'];
+/* How long a finished title stays timely (TIMELY.finished), in seconds: about a day. */
+export const FRESH_FOR = 86400;
+/* The seasons (MM-DD, inclusive) and the TMDB keyword behind each, checked on themoviedb.org on 2026-11-22. `heart`: from when it is
+   most timely, to its holiday (`day`). */
+export const SEASONS = [{id: 'christmas', name: 'Christmas movies', from: '11-15', to: '12-31', heart: '12-01', day: '12-25', keyword: '207317'}, {id: 'halloween', name: 'Halloween movies', from: '10-01', to: '11-01', heart: '10-15', day: '10-31', keyword: '3335'}];
+export type Season = typeof SEASONS[number];
+// Whether a day (YYYY-MM-DD) is in the season's heart (TIMELY.season).
+export const inHeart = (season: Season, day: string) => day.slice(5) >= season.heart && day.slice(5) <= season.day;
+const isoAt = (at: number) => new Date(at * 1000).toISOString().slice(0, 10);
+export const daysFrom = (day: string, to: string) => Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${day}T00:00:00Z`)) / 86_400_000);
+/* T of a pick at `at` (unix seconds), from what the pick says of itself (learned:D-PK-7: picked once a day, its time parts roll). The
+   rest of a pick (K, A, Q, F) is worked out when its candidates are found, once a day and at a finish; T moves with the clock, so it is
+   worked out each time the day is laid out (foryou.ts, choose), never kept from an earlier one:
+   - a row a title they finished seeds (SEEDED; `why.seen`, when they watched it; not one only downloaded, saved or watched part of):
+     TIMELY.finished, by the hours since. These kinds have no other T, so nothing is counted twice. A, by the same time, is how much
+     the title is about them and fades over a month (recency); T is whether now is its moment, and is gone in a day;
+   - a big release (`why.out`, its day where they watch): TIMELY.ahead, by the days to it, with its A;
+   - someone remembered (`why.seen`, when they died): TIMELY.death; someone in the news (`why.since`): TIMELY.news;
+   - the season (by its key): TIMELY.season, by whether the day is in its heart;
+   - anything else (a Top 10, New to stream, a pick made before it said what its T goes by): as it is. */
+export function timelyAt<T extends {kind: string; key?: string; why?: Why; parts?: Partial<Parts>}>(pick: T, at: number): T {
+  const why = pick.why ?? {}, {T: was, ...parts} = pick.parts ?? {}, days = (from: number) => (at - from) / 86400;
+  const season = pick.kind === 'seasonal' ? SEASONS.find(item => pick.key === `seasonal:${item.id}`) : undefined;
+  const T = SEEDED.includes(pick.kind) ? (why.seen && !why.how ? TIMELY.finished(at - why.seen) : 0)
+    : pick.kind === 'ahead' && why.out ? TIMELY.ahead(daysFrom(isoAt(at), why.out), parts.A ?? 0)
+    : pick.kind === 'remember' && why.seen ? TIMELY.death(days(why.seen))
+    : pick.kind === 'talked' && why.since ? TIMELY.news(days(why.since))
+    : season ? TIMELY.season(inHeart(season, isoAt(at)))
+    : was;
+  const rounded = T === undefined ? undefined : Math.round(T * 10) / 10;
+  return {...pick, parts: rounded ? {...parts, T: rounded} : parts};
+}
+/* A big release over for them at `at`: past its day where they watch and no longer timely (day 17), as a day's pick leaves it out
+   (foryou.ts, goingFrom). */
+export const overAt = (pick: {kind: string; why?: Why}, at: number) => pick.kind === 'ahead' && !!pick.why?.out && daysFrom(isoAt(at), pick.why.out) < 0 && !TIMELY.release(daysFrom(isoAt(at), pick.why.out));// A director's row: "Denis Villeneuve, director of Dune"; over NAMED characters with their surname alone; still over, "More from" them.
 const NAMED = 40;
 export const directorRow = (who: string, title: string) => [`${who}, director of ${title}`, `${who.split(' ').at(-1)}, director of ${title}`].find(name => name.length <= NAMED) ?? `More from ${who}`;
 // BAR: the least a pick is used at (before F), with a reason of its own (A or T) of REASON at least. PER_KIND: of a kind among someone's
 // places, as many as the day's options keep of a kind (foryou.ts, choose).
-export const BAR = 40, REASON = 15, PER_KIND = 3;
+// PER_TITLE: of the rows from one title they watched (Because you watched, its film series, its director, an actor in it), on their
+// Home at once (arrange; owner, 11 Dec).
+export const BAR = 40, REASON = 15, PER_KIND = 3, PER_TITLE = 2;
 /* How picks are scored and chosen (scoreOf, arrange, the candidates in worker/foryou.ts), as a number in each person's pick signature
    (foryou.ts, placesOf): bumped with a change to them, it makes every Home a change, re-picked once through the changes queue, one
    person a run (learned:D-PK-3). 2: the one pool of 8 Dec 2026. 3: the vetted formula of 9 Dec 2026 (the bar before F, F on every row,
-   each place the best, a release with nothing of theirs 20 at most, a Before row over at T 0 or once its film is seen, series slots). */
-export const PICKS_VERSION = 3;
+   each place the best, a release with nothing of theirs 20 at most, a Before row over at T 0 or once its film is seen, series slots).
+   4: a title just finished is timely (TIMELY.finished), every T rolls with the clock (timelyAt), two rows a title (11 Dec 2026). */
+export const PICKS_VERSION = 4;
 const tenth = (n: number) => Math.round(n * 10) / 10;
 export function scoreOf<T extends {kind: string; parts?: Partial<Parts>}>(pick: T, order: string[]): T & {parts: Parts; score: number} {
   const {A = 0, T = 0, Q = 0, F = 0} = pick.parts ?? {}, K = weightOf(order, pick.kind);
@@ -969,26 +1015,30 @@ export const clears = (pick: {score?: number; parts?: Partial<Parts>}) => (pick.
 export const FLOOR = ['top10', 'new'];
 // The film series a pick is of ('' for none): a Before row's and a More from row's of the same series are one pick.
 const seriesOf = (pick: {serve?: string}) => /^foryou_(?:before_upnext|series)_(\d+)/.exec(pick.serve ?? '')?.[1] ?? '';
-type Placeable = {kind: string; key: string; serve?: string; why?: Why; parts?: Partial<Parts>; score?: number};
+type Placeable = {kind: string; key: string; serve?: string; why?: Why; seed?: string; from?: string; parts?: Partial<Parts>; score?: number};
+/* The title a row from what they watched goes on ('m603'), for PER_TITLE: its `from`, else its seed for the kinds a title seeds; ''
+   for any other row. */
+export const titleOf = (pick: {kind: string; seed?: string; from?: string}) => pick.from ?? (SEEDED.includes(pick.kind) && pick.kind !== 'actor' ? pick.seed ?? '' : '');
 /* The day's picks put in their places (foryou.ts picks with it; the site lays the day out again with it):
    1. a kept pick stays where it is, and counts for its kind and its film series;
    2. what is under the bar goes; one pick a key; a Before row and a More from row of one film series are one, the higher (a More from
       row keeps the Before row's release day and watchlist with its own reason);
-   3. PER_KIND of a kind at most;
+   3. PER_KIND of a kind at most, and PER_TITLE from one title they watched (titleOf: the third goes to the next best that clears);
    4. each place, in Home order, takes the best left (learned:D-PK-2): no rule on which kind sits next to which;
    5. a place left over holds nothing, so it is on no Home in the apps. With nothing over the bar at all, the best Top 10 or New to
       stream (FLOOR) still takes the first place: a quiet day has one row.
    `found`: scored (scoreOf), the kinds switched off and what the content limit bars already out; `places`: all of them, in Home order;
    `kept`: those that stay, by place. `left`: every other option, best first. */
 export function arrange<T extends Placeable>(found: T[], places: string[], kept: Record<string, Placeable> = {}): {picks: Record<string, T>; left: T[]} {
-  const held = Object.values(kept), taken = new Set(held.map(pick => pick.key)), count = new Map<string, number>(), series = new Set(held.map(seriesOf).filter(Boolean));
-  for (const pick of held) count.set(pick.kind, (count.get(pick.kind) ?? 0) + 1);
+  const held = Object.values(kept), taken = new Set(held.map(pick => pick.key)), count = new Map<string, number>(), series = new Set(held.map(seriesOf).filter(Boolean)), titles = new Map<string, number>();
+  for (const pick of held) {count.set(pick.kind, (count.get(pick.kind) ?? 0) + 1); const title = titleOf(pick); if (title) titles.set(title, (titles.get(title) ?? 0) + 1);}
   const best = [...found].sort((a, b) => (b.score ?? 0) - (a.score ?? 0)), pool: T[] = [], keys = new Set(taken);
   for (const pick of best) {
     if (keys.has(pick.key) || !clears(pick)) continue;
     keys.add(pick.key);
-    const of = seriesOf(pick), n = count.get(pick.kind) ?? 0;
-    if ((of && series.has(of)) || n >= PER_KIND) continue;
+    const of = seriesOf(pick), n = count.get(pick.kind) ?? 0, title = titleOf(pick), m = title ? titles.get(title) ?? 0 : 0;
+    if ((of && series.has(of)) || n >= PER_KIND || m >= PER_TITLE) continue;
+    if (title) titles.set(title, m + 1);
     const other = of ? best.find(item => item.kind === 'ahead' && pick.kind === 'series' && seriesOf(item) === of) : undefined;
     if (of) series.add(of);
     count.set(pick.kind, n + 1);

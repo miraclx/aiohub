@@ -328,9 +328,18 @@ pace yesterday's three days ran at.
 5. **The app asks.** A pick is a search or chart the setup runs, or a row the hub serves by its id. No pick (nothing good enough
    today), or one the [limit](#12-content-limits) bars: no catalog is sent for the place, so no app lists it.
 6. **After a finish**, the places not kept are filled again by the same rule, over the day's pool and the finish's own candidates
-   (worked out as of the day's pick; without a day's pool, the whole pool is worked out again). Kept places stay.
+   (worked out as of the day's pick; without a day's pool, the whole pool is worked out again). Kept places stay. This is done at
+   once, in the background of the report that said it was finished, and the hub's setups are saved there too, so the new rows
+   are sent within seconds. When the report cannot (the whole pool to work out, a finish before the pick hour, a hub resting
+   after a failed save, the request cut off at its limits), the next runs do it, as before: within one run, the setups the run
+   after. A row from a title just finished is timely (T 30, none a day on), so it can take the first place.
+7. **Picked once a day, time parts roll.** T (a fresh watch, a release coming nearer, someone remembered or in the news, the
+   season's heart) is worked out for the time the day is laid out. Each layout notes the first hour on at which T would fill the
+   places otherwise; the cron lays the day out again then, from the day's pool, nothing asked of anyone, and saves the setups only
+   if the places changed. Two rows of one title they watched at most. [Why](learned.md) (D-PK-7).
 
-**Rules:** 3 re-picks in 24 hours, each of the last 30 titles once. 2 people tried a run. 20 titles can be left out for good. A flag
+**Rules:** 3 re-picks in 24 hours, each of the last 30 titles once; a finish is the report's for 60 seconds, then the cron's; the setups
+are saved at once only within 15 seconds of the finish; a day is laid out again as T rolls at most once an hour, only when its last layout said the places would change. 2 people tried a run. 20 titles can be left out for good. A flag
 is tried 12 times; one that fails rests the hub 10 min, then 30 min, 1 h, 3 h, 6 h, whatever flags it meanwhile. What is going on is tried again in an hour if TMDB or Wikidata fails; a Services and Genres round, for the folders something was missing for, three times a day at most, on what the round shares as it was read (what did not answer is asked again).
 
 **Kept:** picks, options and left-out titles by hub and person until replaced; each day's picks and candidates by hub, person and day, 60 days; TMDB answers by hub and key (no date in it: a search's dates are how far they are from today), each used as long as it is good (an id 90 days; a rating, a film's series, genres and directors 30; a film series 14; someone's films and recommendations 3; a show until its next episode's day, 1 to 3; searches, Top 10, what is coming and who is popular 20 hours; the week's trending 12), or until the hub is updated to keep more of them; read by key, never all at once; the last good one stands in while TMDB does not answer, for 30 days (an id or a rating 90; a Top 10 4, who is popular 2, a service's parts 7, a genre's 14), then deleted; what is on, by hub, until it ends;
