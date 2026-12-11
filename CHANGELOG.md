@@ -27,8 +27,6 @@ Newest first. Dates are the commit dates on `main`.
   titles' posters, as any row of titles; on the hub's or a group's Home its posters come from someone who follows that Home under its
   content limit. A collection (My lists, Lists I liked, Shared by a name) shows its lists' pictures stacked as posters are, up to three.
   learned:D-HM-2.
-- A row's sheet on the Home page no longer has its own Show on Home switch (owner, 11 Dec): the row's switch on its line is the one,
-  and beside Remove the sheet now says "Just want it hidden? Use its switch instead."
 - Needs a look, and its notifications, hold only what someone can do (owner, 11 Dec). A person's Trakt sync is a line only when Trakt
   wants them to sign in again, or when MDBList refuses their key. Trakt or MDBList not answering, or Trakt asking the hub to wait, is
   no longer "Their Trakt sync isn’t going through." after an hour, nor the MDBList key line: it goes by itself. Background work's
