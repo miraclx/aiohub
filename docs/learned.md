@@ -819,6 +819,23 @@ limits, NT notifications, ST the manager's Status page, WT watching together, AU
 - Code: `worker/front.ts` (trackNamed, trackSource, subsourceNamed, namedTracks)
 - Re-check: in Strand on a title with such a track; and on the first play with a SubSource key, that its tracks read so.
 
+### L-PL-07 Odin 1.2026.308 signs its socket in by a header alone
+- Tags: players, sockets, odin, aiom
+- Seen: every `/socket` upgrade from Odin 1.2026.308 that got an answer was refused 401 (8 on the live hub, 32 on the test hub, 6 Dec);
+  its sockets carried the sign-in only in a header (X-Emby-Authorization or Authorization, `Token="..."`), and the hub passed a socket
+  on with nothing but `upgrade: websocket`, so their server saw no sign-in. Odin 1.2026.329 and .343 put the sign-in in the socket's
+  address (`api_key`), which the hub already swapped, and theirs opened. On a 401 the hub drops the remembered sign-in and may sign in
+  at their server again (`reach`), so each refused socket may have cost one: the live 401s took about 24 s (median) against 0.3 s on
+  the test hub. Not verified. AIOMetadata 4.2.3 takes a socket's sign-in from Authorization or X-Emby-Authorization, X-Emby-Token,
+  X-MediaBrowser-Token, or `api_key`/`ApiKey` in the address (jellyfin/socket.ts), as any request's.
+- Evidence: request logs, 5 to 9 Dec (private evidence under this id); AIOMetadata's source, 4.2.3 (read 11 Dec, the copy kept privately).
+- Confidence: measured (the 401s, which Odin builds, where the sign-in was); the cause read from the hub's code; the cost inferred.
+- Led to: a socket's sign-in headers are carried as any request's are, the hub's token swapped for the person's own at their server
+  (front.ts, send), and nothing else of the app's (no cookie, origin or language). The hub's token never reaches their server.
+  A socket with a sign-in the hub does not know is still refused 401 by the hub, their server not asked.
+- Code: `worker/front.ts` (send)
+- Re-check: the next Odin 1.2026.308 session in the logs: its sockets open (no 401), and no sign-in at their server follows one.
+
 ### D-SS-1 SubSource subtitles, with the hub's key, beside OpenSubtitles
 - Decided: 8 Dec, by the owner (approved the shape and has a key; he pastes it himself after deploy).
 - Reason: OpenSubtitles alone misses some titles and languages; AIOStreams ships a SubSource preset, so nothing new is hosted.
