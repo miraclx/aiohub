@@ -199,7 +199,7 @@ export async function match(env: Env, time: number): Promise<boolean> {
   const heard = {pages: 0, status: 0}, activity = await read<Activity>(env, hub, person, '/sync/last_activities', heard);
   if (!activity || typeof activity !== 'object') {
     // Trakt turned the hub away (looked at again once the wait it asked for is over), or did not answer, or their login lapsed, or
-    // it refused their account itself (TRAKT_REFUSED: the one of these their manager is told of, src/data.ts, needsOf), each looked
+    // it refused their account itself (TRAKT_REFUSED, src/data.ts: kept as that, never as not answering), each looked
     // at again in an hour: nobody else this run. (A little later for someone not about: their turns come less often.)
     const link = await getSecret<Link>(env, hub, person, LINK);
     await failed(!link || link.again ? NOT_SIGNED_IN : TRAKT_REFUSED[heard.status]?.why ?? NO_ANSWER.trakt.error, (await traktPause(env) || at + WAIT) - EVERY);

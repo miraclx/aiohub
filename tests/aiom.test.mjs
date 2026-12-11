@@ -3563,9 +3563,10 @@ test('the cron keeps her in sync: one cheap look a turn, real work only when Tra
   due(); await cron(); assert.equal(sql("SELECT failing FROM sync WHERE person = 'ada'")[0].failing, null, 'a good look clears it');
 });
 /* Needs a look holds only what someone can do (src/data.ts, needsOf; learned:D-ST-2), and so does what it tells the manager (worker/needs.ts):
-   Trakt not answering her look, however long, is neither; Trakt refusing her account itself (worker/sync.ts, match: TRAKT_REFUSED) is
-   both, said over the daily look's own older failing (worker/api.ts, syncsOf). */
-test('Needs a look: Trakt not answering her look for hours is no line and nothing told; Trakt refusing her account is a line, told once', async () => {
+   Trakt not answering her look, however long, is neither. Trakt refusing her account itself (worker/sync.ts, match: TRAKT_REFUSED) is
+   told apart from that and kept as her sync's reason, over the daily look's own older failing (worker/api.ts, syncsOf); who hears of
+   it is the owner's to decide, so it is neither yet. */
+test('Needs a look: Trakt not answering her look for hours is no line and nothing told; Trakt refusing her account is kept as that, not yet told', async () => {
   const look = async at => assert.equal((await fetch(`${BASE}/api/__test/step?name=needs&time=${at}`, {method: 'POST'})).status, 200);
   const due = () => sql("UPDATE sync SET checked = 0 WHERE person = 'ada'"), [ada] = sql("SELECT p.hub, p.name FROM people p JOIN hubs h ON h.id = p.hub WHERE p.id = 'ada' AND h.code = '" + hub.code + "'");
   const theirs = () => notified.calls.map(call => call.body).filter(line => line.startsWith(`${ada.name}: `)), state = async () => (await owner('GET', '/api/state')).body.hub.people.find(person => person.id === 'ada').matching;
@@ -3580,14 +3581,13 @@ test('Needs a look: Trakt not answering her look for hours is no line and nothin
     assert.equal(sql("SELECT why FROM sync WHERE person = 'ada'")[0].why, 'Trakt didn’t answer just now.');
     sql("UPDATE sync SET failing = unixepoch() - 5 * 3600 WHERE person = 'ada'"); assert.equal((await state()).why, 'Trakt didn’t answer just now.');
     at += 900_000; await look(at); assert.deepEqual(theirs(), [], 'not answering is nothing to do');
-    // Trakt refusing her account (locked: 423), with the daily look failing for longer still, as Trakt not answering: the refusal is said,
-    // and told once.
+    // Trakt refusing her account (locked: 423), with the daily look failing for longer still, as Trakt not answering: the refusal is
+    // kept and said as that (her page says it), and nobody is told yet.
     sql(`INSERT INTO drift (hub, person, day, failing, why) VALUES ('${ada.hub}', 'ada', '', unixepoch() - 9 * 86400, 'Trakt didn’t answer just now.') ON CONFLICT (hub, person) DO UPDATE SET failing = excluded.failing, why = excluded.why`);
     trakt.account = 423; due(); await cron(); trakt.account = 0;
     const LOCKED = 'Trakt has locked this account. Trakt’s support can unlock it.';
     assert.equal(sql("SELECT why FROM sync WHERE person = 'ada'")[0].why, LOCKED); assert.equal((await state()).why, LOCKED, 'over the daily look’s older failing');
-    at += 900_000; await look(at); assert.deepEqual(theirs(), [`${ada.name}: Trakt has locked their account. Trakt’s support can unlock it.`]);
-    at += 900_000; await look(at); assert.equal(theirs().length, 1, 'once');
+    at += 900_000; await look(at); assert.deepEqual(theirs(), [], 'not told until the owner decides who hears it');
   } finally {
     trakt.down = false; trakt.account = 0; waited();
     sql(`${drift ? `UPDATE drift SET failing = ${drift.failing ?? 'NULL'}, why = ${drift.why ? `'${drift.why.replaceAll("'", "''")}'` : 'NULL'}` : 'DELETE FROM drift'} WHERE hub = '${ada.hub}' AND person = 'ada'; DELETE FROM rows_cache WHERE kind = 'needs'`);
