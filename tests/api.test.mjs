@@ -1982,6 +1982,11 @@ test('a member’s own notifications, in words: nearing the daily limit (the sha
   assert.deepEqual(said(linesOf({...ada, limit: 0, count: 5000}, at)), [], 'no limit, nothing');
   assert.deepEqual(said(linesOf({...ada, needs: ['trakt-again', 'silent Strand · Mac', 'limit', 'owed']}, at)), [['trakt', 'trakt-again', 'Trakt', 'Trakt needs you to sign in again.', '#/me/accounts'], ['silent', 'silent Strand · Mac', 'Your apps', 'Strand stopped reporting plays. Check it’s up to date.', '#/me/devices']]);
   for (const away of [{paused: true}, {left: true}]) assert.deepEqual(linesOf({...ada, ...away, count: 1000, needs: ['trakt-again', 'silent Strand · Mac']}, at), [], JSON.stringify(away));
+  // Trakt refusing her own account in the last day (worker/trakt.ts, ACCOUNT_REFUSED): locked, or a list or her watchlist full. Hers alone
+  // (learned:D-ST-2); not another refusal, and not while Trakt wants her to sign in again, which says more.
+  assert.deepEqual(said(linesOf({...ada, refused: 423}, at)), [['refused', 'refused 423', 'Trakt', 'Trakt isn’t taking your plays: your Trakt account is locked.', '#/me/accounts']]);
+  assert.deepEqual(said(linesOf({...ada, refused: 420}, at)).map(line => line[3]), ['Trakt isn’t taking your plays: a list or your watchlist is full on Trakt.']);
+  assert.deepEqual(said(linesOf({...ada, refused: 426}, at)), []); assert.deepEqual(said(linesOf({...ada, refused: 423, needs: ['trakt-again']}, at)).map(line => line[0]), ['trakt']);
   assert.ok(linesOf({...ada, count: 1000, needs: ['trakt-again', 'silent Strand · Mac']}, at).every(line => !/\d{1,2}:\d\d|paus|back|episode/i.test(line.body)), 'no clock time, nothing of pausing, coming back or new episodes');
   // Each kind once a day: told, a line is not sent again while it stays; a kind is not sent within a day of its last; a limit's key is its day.
   let kept = {}; const step = (lines, time) => {const got = pick(lines, kept, time); kept = got.kept; return got.send.map(line => `${line.person} ${line.key}`);};
@@ -2017,10 +2022,16 @@ test('a member is told on their devices: nearing their limit, then reaching it, 
     const reached = [...opened_(from, phone, '/ada-member-phone'), ...opened_(from, laptopDevice, '/ada-member-laptop')];
     assert.equal(reached.length, 2, 'both devices have it on'); for (const one of reached) assert.match(one.said.body, /^You’ve reached today’s limit\. Plays start again in (under an hour|about an hour|about \d{1,2} hours)\.$/);
     from = pushed().length; await step(); assert.equal(pushed().length, from, 'once that day');
+    // Trakt refusing her account (noted by worker/trakt.ts, ACCOUNT_REFUSED, as a call of hers is answered 423): told on her devices,
+    // once; never the manager (learned:D-ST-2).
+    sql(`INSERT INTO rows_cache (hub, person, kind, at, items) VALUES ('${hubId}', 'ada', 'trakt-refused', unixepoch(), '{"status":423}') ON CONFLICT (hub, person, kind) DO UPDATE SET at = excluded.at, items = excluded.items`); await step();
+    const locked = {said: {title: 'Trakt', body: 'Trakt isn’t taking your plays: your Trakt account is locked.', open: '#/me/accounts'}, ttl: '86400'};
+    assert.deepEqual([...opened_(from, phone, '/ada-member-phone'), ...opened_(from, laptopDevice, '/ada-member-laptop')], [locked, locked]);
+    from = pushed().length; await step(); assert.equal(pushed().length, from, 'once');
     // Her lines went to her devices alone; the manager's own lines (with nowhere to go: no device, no address) went nowhere.
     assert.ok(pushed().slice(start).every(one => one.path.includes('/ada-member-')), pushed().slice(start).map(one => one.path).join(' '));
   } finally {
-    sql(`UPDATE hubs SET data = '${was.replace(/'/g, "''")}', version = version + 1 WHERE id = '${hubId}'; UPDATE people SET data = '${wasAda.replace(/'/g, "''")}' WHERE hub = '${hubId}' AND id = 'ada'; DELETE FROM requests_people WHERE hub = '${hubId}'; DELETE FROM rows_cache WHERE hub = '${hubId}' AND kind = 'needs'; DELETE FROM sessions WHERE id = '${laptop.id}'`);
+    sql(`UPDATE hubs SET data = '${was.replace(/'/g, "''")}', version = version + 1 WHERE id = '${hubId}'; UPDATE people SET data = '${wasAda.replace(/'/g, "''")}' WHERE hub = '${hubId}' AND id = 'ada'; DELETE FROM requests_people WHERE hub = '${hubId}'; DELETE FROM rows_cache WHERE hub = '${hubId}' AND kind IN ('needs', 'trakt-refused'); DELETE FROM sessions WHERE id = '${laptop.id}'`);
     await guest('DELETE', '/api/push');
   }
 });

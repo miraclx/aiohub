@@ -48,6 +48,23 @@ function counted(hub: string) {
 /* Trakt said too many requests (429): what tells who refused is noted, and nothing that tells whose call it was. Trakt's own
    limiter names its limit in x-ratelimit and says how long to wait; a refusal made in front of it (Trakt is behind Cloudflare)
    may say neither. Headers that could name anyone are noted only as there or not. */
+const REFUSING = new Set([403, 420, 423, 426]);
+/* Whom Trakt refuses, from its answers (learned:D-ST-2). A 403 is Trakt refusing the hub's own app (its keys), the same for every call:
+   noted for the whole copy (APP_REFUSED in `runs`: `since` the first of a run of them, `at` the last), and forgotten at a good answer
+   (each running copy asks the database that at once after a 403 of its own, else at most every CLEARED ms, so a good answer costs
+   nothing most of the time). Not one made in
+   front of Trakt, which says so (cf-mitigated). 420 (a list or the watchlist full) and 423 (the account locked) are Trakt refusing that
+   person's own account: noted by person (rows_cache, ACCOUNT_REFUSED: the status, and when) for their own notification (members.ts).
+   What each is said as, and when: src/data.ts (hubNeedsOf, appRefused); worker/members.ts. */
+export const APP_REFUSED = 'trakt-403', ACCOUNT_REFUSED = 'trakt-refused';
+const CLEARED = 600_000;
+let cleared = 0, forbidden = false;
+async function heard(env: Env, answer: Response | null, hub = '', person = '') {
+  if (!answer || answer === HELD) return;
+  if (answer.status === 403 && !answer.headers.has('cf-mitigated')) {forbidden = true; await env.DB.prepare('INSERT INTO runs (job, at, since) VALUES (?1, ?2, ?2) ON CONFLICT (job) DO UPDATE SET at = excluded.at, since = coalesce(runs.since, excluded.since)').bind(APP_REFUSED, now()).run();}
+  else if ((answer.status === 420 || answer.status === 423) && person) await env.DB.prepare('INSERT INTO rows_cache (hub, person, kind, at, items) VALUES (?, ?, ?, ?, ?) ON CONFLICT (hub, person, kind) DO UPDATE SET at = excluded.at, items = excluded.items').bind(hub, person, ACCOUNT_REFUSED, now(), JSON.stringify({status: answer.status})).run();
+  else if (answer.ok && (forbidden || Date.now() - cleared > CLEARED)) {cleared = Date.now(); forbidden = false; await env.DB.prepare('DELETE FROM runs WHERE job = ?').bind(APP_REFUSED).run();}
+}
 const where = (path: string) => path.split('?')[0].replace(/^\/shows\/[^/]+/, '/shows/:id').replace(/\/\d+(?=\/|$)/g, '/:n');
 function refused(verb: string, path: string, answer: Response, hub: string) {
   const has = (name: string) => answer.headers.has(name) ? 'yes' : 'no';
@@ -112,6 +129,7 @@ async function hold(env: Env, answer: Response): Promise<number> {
 export async function lookup(env: Env, path: string): Promise<{status: number; body: unknown}> {
   if (await traktPause(env)) return {status: 429, body: null};
   const answer = await fetch(api(env) + path, {headers: head(env)}).catch(() => null);
+  await heard(env, answer);
   if (answer?.status === 429) {refused('GET', path, answer, ''); await hold(env, answer);}
   return {status: answer?.status ?? 0, body: answer?.ok ? await answer.json().catch(() => null) : null};
 }
@@ -287,6 +305,10 @@ async function attempt(env: Env, hub: string, person: string, path: string, body
   }
   // Only the path and Trakt's answer are noted, never who or what.
   if (answer !== HELD && !taken(answer?.status ?? 0)) console.error('trakt send', path, answer?.status ?? 0, answer?.headers.get('retry-after') ?? '');
+  // Refused for the account or the hub's app (403, 420, 423, 426: src/data.ts, TRAKT_REFUSED): counted as taken, so the call is let go
+  // and nothing of it reaches Trakt. Each noted, by its path with no ids and the status alone, to see how often (learned:D-ST-2).
+  if (answer && answer !== HELD && REFUSING.has(answer.status)) console.error('trakt refused', method, where(path), answer.status);
+  await heard(env, answer ?? null, hub, person);
   return {status: answer?.status ?? 0, after: answer?.status === 429 ? await paused() : 0, reply: answer};
 }
 export const send = async (env: Env, hub: string, person: string, path: string, body: unknown) => (await attempt(env, hub, person, path, body)).status;
@@ -332,6 +354,7 @@ async function reads<T>(env: Env, hub: string, person: string, path: string, pag
   if (answer?.status === 401) {token = await access(env, hub, person, token); if (!token) return null; answer = await get(token);}
   if (answer === HELD) {paging.status = 429; return null;}
   paging.status = answer?.status ?? 0;
+  await heard(env, answer, hub, person);
   if (!answer?.ok) console.error('trakt read', path.split('?')[0].replace(/^\/shows\/[^/]+/, '/shows/:id'), answer?.status ?? 0, answer?.headers.get('x-ratelimit') ?? '', answer?.headers.get('retry-after') ?? '');
   // Told to wait: nothing more goes to Trakt before then, of anyone's (traktPause).
   if (answer?.status === 429) {refused('GET', path, answer, hub); await hold(env, answer);}

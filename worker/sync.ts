@@ -26,9 +26,10 @@
 import type {Env} from './util';
 import {getSecret, now} from './util';
 import {DAILY_HOUR} from '../src/graph';
+import {TRAKT_REFUSED} from '../src/data';
 import {LINK, lively, read, traktPause} from './trakt';
 import type {Link, Target} from './trakt';
-import {NO_ANSWER, NO_SETUP, POINTS_PAGE, before, carry, history, ledger, listsPause, pointKey, remember, traktPoints, unmarks} from './carry';
+import {NO_ANSWER, NO_SETUP, POINTS_PAGE, before, carry, history, ledger, listsPause, mdblistFailed, pointKey, remember, traktPoints, unmarks} from './carry';
 import type {Failed, Noted, TraktPoint} from './carry';
 import {mdblist} from './mdblist';
 import {SAME, mdblistPlays, skippedOf, traktPlays} from './drift';
@@ -135,19 +136,19 @@ export async function toHome(env: Env, hub: string, person: string, since: {w: n
   more ||= names.length > TITLES;
   for (const t of names.slice(0, TITLES)) {
     const [kind, tmdb] = t.split('/') as ['movie' | 'show', string], has = await mdblistPlays(ask, {kind, tmdb: Number(tmdb), name: ''}, t); calls++;
-    if (!has) return {...NO_ANSWER.mdblist, calls};
+    if (!has) return {...mdblistFailed(ask), calls};
     // A title MDBList says it listed only part of is left alone rather than guessed at.
     for (const play of finished.filter(item => `${item.kind}/${item.ids.tmdb}` === t)) if (has !== 'long' && !has.some(held => (held.s == null ? held.t : `${held.t}:${held.s}:${held.e}`) === play.key.slice(2) && Math.abs(held.at - secs(play.at)) <= SAME)) send.push(play);
   }
   if (send.length) {
     calls++;
-    if ((await ask('/sync/watched', history(send))).status !== 200) return {...NO_ANSWER.mdblist, calls};
+    if ((await ask('/sync/watched', history(send))).status !== 200) return {...mdblistFailed(ask), calls};
     added += send.length; sent.push(...send.map(play => said(play)));
   }
   // Spots: Trakt's replaces MDBList's only when later (by more than a send takes) and somewhere else.
   if (points.length) {
     const theirs = await ask('/sync/playback'); calls++;
-    if (theirs.status !== 200 || !Array.isArray(theirs.body)) return {...NO_ANSWER.mdblist, calls};
+    if (theirs.status !== 200 || !Array.isArray(theirs.body)) return {...mdblistFailed(ask), calls};
     const held = new Map((theirs.body as TraktPoint[]).map(point => [pointKey(point), point]));
     for (const play of points.slice(0, TITLES)) {
       const there = held.get(play.key.slice(3));
@@ -195,12 +196,13 @@ export async function match(env: Env, time: number): Promise<boolean> {
   const good = (stamps: Stamps) => set('stamps = ?, good = ?, checked = ?, failing = NULL, why = NULL', JSON.stringify(stamps), at, at);
   // Calls of theirs still waiting for Trakt: Trakt would look behind. Looked at again on their next turn.
   if (await env.DB.prepare('SELECT 1 FROM trakt_outbox WHERE hub = ? AND person = ? LIMIT 1').bind(hub, person).first()) {await set('checked = ?', at); return false;}
-  const activity = await read<Activity>(env, hub, person, '/sync/last_activities');
+  const heard = {pages: 0, status: 0}, activity = await read<Activity>(env, hub, person, '/sync/last_activities', heard);
   if (!activity || typeof activity !== 'object') {
-    // Trakt turned the hub away (looked at again once the wait it asked for is over), or did not answer, or their login lapsed
-    // (in an hour): nobody else this run. (A little later for someone not about: their turns come less often.)
+    // Trakt turned the hub away (looked at again once the wait it asked for is over), or did not answer, or their login lapsed, or
+    // it refused their account itself (TRAKT_REFUSED, src/data.ts: kept as that, never as not answering), each looked
+    // at again in an hour: nobody else this run. (A little later for someone not about: their turns come less often.)
     const link = await getSecret<Link>(env, hub, person, LINK);
-    await failed(!link || link.again ? NOT_SIGNED_IN : NO_ANSWER.trakt.error, (await traktPause(env) || at + WAIT) - EVERY);
+    await failed(!link || link.again ? NOT_SIGNED_IN : TRAKT_REFUSED[heard.status]?.why ?? NO_ANSWER.trakt.error, (await traktPause(env) || at + WAIT) - EVERY);
     return false;
   }
   const current = stampsOf(activity), kept = who.stamps ? JSON.parse(who.stamps) as Stamps : null;
