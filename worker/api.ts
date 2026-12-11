@@ -13,6 +13,7 @@ import {KEEP, failingOf, healthKey, healthQuery, healthsOf, nextOf} from './tier
 import type {Healths, Side} from './tiers';
 import {NOTICE, NOTICE_PAGE, callNow, cleanAddress, changed as homeChanged} from './notice';
 import {copied, forgetHub, forgetSeats, notMe, reportTracks, SIGNIN_FAILING} from './front';
+import {reportStops} from './stops';
 import {Said, answer as answerTogether, end as endTogether, invitedBy, leave as leaveTogether, leaveNow, setOpen as openTogether, shownTo, start as startTogether} from './together';
 import {ACCOUNT_REFUSED, APP_REFUSED, EARLIER, LINK, NEAR as WAIT_SAID, PAUSE, answered, brief, deliver, disconnect, forgetTrakt, keepLink, links, lookup, read, stopSending, syncOn, traktPause, waitingList} from './trakt';
 import type {Link} from './trakt';
@@ -21,7 +22,7 @@ import {dayHour} from './recs';
 import {pass, turnEvery} from './sync';
 import {SUGGEST, offered, offeredKeys, start as startLevel} from './level';
 import {clearFound, forgetHearts, foundOf, heartsOn, mayHeart, noteHearts, turnHearts} from './hearts';
-import {PLAYED, SEE_NOW, forgetWatchlist, interestRule, rows, seeNowIn} from './rows';
+import {PLAYED, PLAYED_ON, SEE_NOW, forgetWatchlist, interestRule, rows, seeNowIn} from './rows';
 import {SEE_NOW_NAME, keepSeeNow, makeList} from './seenow';
 import {PAIRS, copy, forgetShown, moving, saves, shown} from './places';
 import {forgetMarks, sendsMoves} from './listmoves';
@@ -351,17 +352,27 @@ const levelQuery = (env: Env, hub: string, person: string | null) => env.DB.prep
 const owedQuery = (env: Env, hub: string, person: string | null) => env.DB.prepare('SELECT person, owed FROM server_history WHERE hub = ? AND owed > 0 AND owed < ? AND person = coalesce(?, person)').bind(hub, Date.now() - 86_400_000, person);
 /* An app that stopped reporting plays (Needs a look, src/data.ts, needsOf): by person and device, one with plays it did not report
    (rows.ts, interestRule and PLAYED: learned:D-DL-2) on SILENT_DAYS UTC days or more of the last week, and no play report from that device
-   in it (a tick alone is no play report); with when it last sent one (`heard`, null for never). The manager's only: whose, never what. */
-const SILENT_DAYS = 3, SILENT_WEEK = 7 * 86400;
-const silentQuery = (env: Env, hub: string, person: string | null, time = now()) => env.DB.prepare(`SELECT f.person, f.device, (SELECT max(s.updated) FROM sittings s WHERE s.hub = f.hub AND s.person = f.person AND s.device = f.device AND s.undone = 0 AND coalesce(s.parts, '') <> 'marked') AS heard
-  FROM fetches f WHERE f.hub = ?1 AND f.person = coalesce(?2, f.person) AND f.at > ?3 AND f.device <> '' AND f.title IS NOT NULL AND ${interestRule('?4')} AND ${PLAYED}
-  GROUP BY f.person, f.device HAVING count(DISTINCT f.at / 86400) >= ${SILENT_DAYS} AND coalesce(heard, 0) <= ?3`).bind(hub, person, time - SILENT_WEEK, time - 120);
+   in it (a tick alone is no play report); with when it last sent one (`heard`, null for never). The manager's only: whose, never what.
+   Its own case (`partway`, learned:D-DL-2 as widened 11 Dec): an app that reports a play, then goes on playing without sending its
+   progress (rows.ts, PLAYED_ON), PARTWAY_PLAYS times or more in the last week, on any days: it reports, so the rule above never finds it,
+   and waiting for three days says nothing more. Two, not one: once can be a fluke (a long pause, L-RP-02); twice in a week is the app.
+   It stands while that holds, and goes once a week passes with fewer. Said as stopping partway, not as sending nothing. */
+const SILENT_DAYS = 3, SILENT_WEEK = 7 * 86400, PARTWAY_PLAYS = 2;
+const silentQuery = (env: Env, hub: string, person: string | null, time = now()) => env.DB.prepare(`SELECT f.person, f.device, (SELECT max(s.updated) FROM sittings s WHERE s.hub = f.hub AND s.person = f.person AND s.device = f.device AND s.undone = 0 AND coalesce(s.parts, '') <> 'marked') AS heard, 0 AS partway
+  FROM fetches f WHERE f.hub = ?1 AND f.person = coalesce(?2, f.person) AND f.at > ?3 AND f.device <> '' AND f.title IS NOT NULL AND ${interestRule('?4')} AND ${PLAYED} AND NOT ${PLAYED_ON}
+  GROUP BY f.person, f.device HAVING count(DISTINCT f.at / 86400) >= ${SILENT_DAYS} AND coalesce(heard, 0) <= ?3
+  UNION ALL SELECT f.person, f.device, NULL AS heard, 1 AS partway FROM fetches f WHERE f.hub = ?1 AND f.person = coalesce(?2, f.person) AND f.at > ?3 AND f.device <> '' AND f.title IS NOT NULL AND f.asked = 0 AND ${PLAYED_ON}
+  GROUP BY f.person, f.device HAVING count(*) >= ${PARTWAY_PLAYS}`).bind(hub, person, time - SILENT_WEEK, time - 120);
 // Someone's apps failing to sign in lately (front.ts, SIGNIN_FAILING), for the manager's Needs a look: when it began and last failed, never why.
 const signinQuery = (env: Env, hub: string, time = now()) => env.DB.prepare("SELECT person, at, json_extract(items, '$.since') AS since FROM rows_cache WHERE hub = ? AND kind = ? AND at > ?").bind(hub, SIGNIN_FAILING, time - SIGNIN_LAST);
 const signinOf = (rows: unknown[]) => new Map((rows as {person: string; at: number; since: number | null}[]).map(row => [row.person, {since: Number(row.since) || row.at, at: row.at}]));
+// (A device found by both: sending nothing is said, as it says more.)
 const silentOf = (rows: unknown[]) => {
-  const by = new Map<string, {device: string; since: number | null}[]>();
-  for (const row of rows as {person: string; device: string; heard: number | null}[]) by.set(row.person, [...by.get(row.person) ?? [], {device: row.device, since: row.heard ?? null}]);
+  const by = new Map<string, {device: string; since: number | null; partway?: true}[]>();
+  for (const row of [...rows as {person: string; device: string; heard: number | null; partway: number}[]].sort((a, b) => a.partway - b.partway)) {
+    const had = by.get(row.person) ?? [];
+    if (!had.some(one => one.device === row.device)) by.set(row.person, [...had, {device: row.device, since: row.heard ?? null, ...(row.partway ? {partway: true as const} : {})}]);
+  }
   return by;
 };
 /* Needs a look for a hub as its manager's page has it (src/data.ts, needsOf: the one rule), read for its notifications (needs.ts): each
@@ -1836,7 +1847,7 @@ async function sittingsOf(env: Env, hub: string, person: string | undefined, tim
   // `version`: the version it played, in brief ("1080p · 12.4 GB"; front.ts, versionOf), when known; `subtitles`, the subtitle it started
   // with as the hub chose it, said ("English · Full (Always)"; front.ts, subtitlePick), when known.
   const rows = await env.DB.prepare(`SELECT s.person, s.item, s.started, p.title, p.detail, s.position, p.duration, s.device, s.playing, s.paused, s.since, s.updated, p.art, s.place, s.net, s.parts, s.pauses, s.idle, p.over, s.reached, s.undone, s.reports, s.pace, s.version, s.subtitles, t.together, t.lead, t.lead_started FROM sittings s JOIN plays p ON p.hub = s.hub AND p.person = s.person AND p.item = s.item LEFT JOIN together_plays t ON t.hub = s.hub AND t.person = s.person AND t.item = s.item AND t.started = s.started WHERE s.hub = ?1 AND s.updated > ?2 AND s.updated <= ?3 ${within(whose, 's.person', 4)} ORDER BY s.updated DESC LIMIT 1000`).bind(...(whose ? [hub, to - WEEK, upto, whoseOf(whose)] : [hub, to - WEEK, upto])).all();
-  // One with too little played is left out once it is over (see brief); while it may still be playing, it shows.
+  // One with too little played is left out once it is over (see brief); while it may still be playing, it shows; and when an app ticked it.
   // A title marked unwatched after it was played is a line of its own (front.ts, unmarked: `undone`), always shown.
   // A stretch in which nothing was played, the player only opened again where it was left (the app back from sleep, paused on
   // the same spot), is no new viewing: it is folded into the one before it on that title and device, which keeps when it was
@@ -1848,7 +1859,8 @@ async function sittingsOf(env: Env, hub: string, person: string | undefined, tim
     if (before && !before.undone && idle(row) && Math.abs(row.position - before.position) <= 5) {Object.assign(before, {updated: Math.max(before.updated, row.updated), playing: row.playing, paused: row.paused, reopened: row.started, reports: before.reports + row.reports, pace: row.pace}); continue;}
     prior.set(key, row); folded.push(row);
   }
-  const kept = folded.sort((a, b) => b.updated - a.updated).filter(row => row.undone || (row.playing && time - row.updated < (row.paused ? PAUSED_HEARD : 900)) || !brief(row, row.duration));
+  // One an app ticked as watched is never left out as brief: the app said it was finished (owner, 11 Dec), and the page says so.
+  const kept = folded.sort((a, b) => b.updated - a.updated).filter(row => row.undone || (row.playing && time - row.updated < (row.paused ? PAUSED_HEARD : 900)) || !brief(row, row.duration) || (row.parts ?? '').split(' ').includes('marked'));
   // `over` and `reached` go only with a title known to run longer than listed (front.ts, note): how far any report of it got,
   // and how far it had been reached before this sitting began. The page draws and words such a sitting by those.
   // The parts played are kept as the reports went (front.ts, watched). For a title not known to run longer than listed they are
@@ -2112,13 +2124,15 @@ async function routed(request: Request, env: Env, url: URL, ctx?: ExecutionConte
         const share = Math.min(1, (row.furthest + 1) / row.size!);
         return share >= DONE ? {} : time - row.last < QUIET ? {started: 1} : {stopped: Math.round(share * 10) * 10};
       };
-      const fetched = await env.DB.prepare(`SELECT f.person, f.item, f.at, f.last, f.reads, f.title, f.detail, f.art, f.device, f.place, f.net, f.furthest, f.open, f.size, f.version, ${PLAYED} AS played FROM fetches f WHERE f.hub = ?1 AND f.at > ?2 AND f.at <= ?5 AND f.title IS NOT NULL ${within(whose, 'f.person', 4)}
+      const fetched = await env.DB.prepare(`SELECT f.person, f.item, f.at, f.last, f.reads, f.title, f.detail, f.art, f.device, f.place, f.net, f.furthest, f.open, f.size, f.version, ${PLAYED} AS played, ${PLAYED_ON} AS after, f.after_at FROM fetches f WHERE f.hub = ?1 AND f.at > ?2 AND f.at <= ?5 AND f.title IS NOT NULL ${within(whose, 'f.person', 4)}
         AND ${interestRule('?3')} ORDER BY f.at DESC LIMIT 200`)
-        .bind(who.hub.id, from, time - 120, whoseOf(whose), upto).all<{person: string; item: string; at: number; last: number; reads: number; title: string; detail: string; art: string | null; device: string; place: string | null; net: string | null; furthest: number | null; open: number; size: number | null; version: string | null; played: number}>();
+        .bind(who.hub.id, from, time - 120, whoseOf(whose), upto).all<{person: string; item: string; at: number; last: number; reads: number; title: string; detail: string; art: string | null; device: string; place: string | null; net: string | null; furthest: number | null; open: number; size: number | null; version: string | null; played: number; after: number; after_at: number}>();
       const downs = {results: fetched.results.filter(row => !row.played)};
       // A play the app did not report: when its file was first and last read (how long it was watched, about), the device, where,
-      // and the version when known. No position and no finish: nothing more was heard (learned:D-DL-C).
-      const unreported = fetched.results.filter(row => row.played).map(({person, item, at, last, title, detail, art, device, place, net, version}) => ({person, item, at, last, title, detail, art, device, place, net, ...(version ? {version} : {})}) as Record<string, unknown>);
+      // and the version when known. No position and no finish: nothing more was heard (learned:D-DL-C). One that went on after the title's
+      // last report (rows.ts, PLAYED_ON: `after`) runs from the first read since that report; the page makes one line of it and the
+      // app's tick of that title, where there is one (src/activity.tsx, unreported).
+      const unreported = fetched.results.filter(row => row.played).map(({person, item, at, last, title, detail, art, device, place, net, version, after, after_at}) => ({person, item, at: after ? after_at : at, last, title, detail, art, device, place, net, ...(version ? {version} : {}), ...(after ? {after: 1} : {})}) as Record<string, unknown>);
       // When each person last played or ticked anything (plays keeps one row per person and title, for good; sittings go after
       // half a year): the People page says how long ago that was. Scoped like the rest, and only for the answer that carries it (this
       // week, the whole hub's or a person's own). Asked of each person with the people, their newest play by their own plays
@@ -2158,7 +2172,7 @@ async function routed(request: Request, env: Env, url: URL, ctx?: ExecutionConte
         standing.set(key, tap);
       }
       const watchlist = taps.results.filter(tap => !dropped.has(tap) && tap.title && tap.at > from).slice(0, 200);
-      const downloads = downs.results.map(({last, reads, furthest, open, size, version, played: _, ...row}) => ({...row, ...(version ? {version} : {}), ...endOf({last, reads, furthest, open, size})}));
+      const downloads = downs.results.map(({last, reads, furthest, open, size, version, played: _, after: __, after_at: ___, ...row}) => ({...row, ...(version ? {version} : {}), ...endOf({last, reads, furthest, open, size})}));
       // What is kept from before this week, in the same scope: the newest of it, or with none, the earliest of all.
       const mine = within(whose, 'person', 3), kept = await env.DB.prepare(`SELECT max(at) AS older, (SELECT min(at) FROM (
         SELECT min(updated) AS at FROM sittings WHERE hub = ?1 ${mine} UNION ALL SELECT min(at) FROM fetches WHERE hub = ?1 AND title IS NOT NULL ${mine}
@@ -2173,6 +2187,9 @@ async function routed(request: Request, env: Env, url: URL, ctx?: ExecutionConte
     // TEMPORARY, until 17 Dec 2026 (front.ts, heardTracks, which says how to remove it): what the hub's apps report of the tracks they
     // play, as counts. The manager's own sign-in only; linked from nowhere on the site.
     if (first === '__report-tracks' && method === 'GET') {if (who.person) bad(403, 'Only whoever runs the hub can see that.'); return reply(await reportTracks(env, who.hub.id));}
+    // TEMPORARY, until 15 Jan 2027 (stops.ts, which says how to remove it): where stops between 70% and 95% land and what came next, as
+    // counts. The manager's own sign-in only; linked from nowhere on the site.
+    if (first === '__report-stops' && method === 'GET') {if (who.person) bad(403, 'Only whoever runs the hub can see that.'); return reply(await reportStops(env, who.hub.id));}
     // Watching together (together.ts; learned:D-WT-1): a person's own, from their page. Start, Join or Not now, Leave, End; Not me on a
     // play counted for them.
     if (first === 'together') {

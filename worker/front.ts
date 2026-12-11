@@ -5,7 +5,7 @@
 // untouched, so video and artwork go straight from the device to where they are kept and never through here. (Some
 // poster links point at the AIOStreams host's public image cache; they carry no sign-in.)
 // Taking a token away (sign-out, pause) reaches every running copy of the Worker within about twenty seconds.
-import {AUDIO_MODES, CERTS, FINISHED_AT, LANGUAGES, MARKS, NEAR_END, PAUSED_HEARD, PAUSED_MOST, SUBTITLE_MODES, inAbout, slug, untilReset} from '../src/data';
+import {AUDIO_MODES, CERTS, FINISHED_AT, FINISHED_PCT, LANGUAGES, MARKS, NEAR_END, PAUSED_HEARD, PAUSED_MOST, SUBTITLE_MODES, inAbout, slug, untilReset} from '../src/data';
 import type {AudioMode, SubtitleMode} from '../src/data';
 import type {Env} from './util';
 import {FINISHED, endedOver} from './finished';
@@ -326,11 +326,12 @@ async function note(env: Env, hub: string, seat: Seat, kind: 'start' | 'progress
   // The sitting this report carries on (see sitting, below), and how far the title had been reached before that sitting began:
   // for a new one, as far as it is known to run now.
   const goes = latest && stamp - latest.updated <= (latest.paused && kind === 'progress' && paused ? PAUSED_HEARD : APART) ? latest : null, reached = goes ? goes.reached : had;
-  // Played to 90% or more (as Activity says finished), a title can bring new For you picks: by its show for an episode (its art).
+  // Played to FINISHED_AT or more (80%, as Activity says finished, and as Trakt and MDBList count a watch: learned:D-MK-1), a title can
+  // bring new For you picks: by its show for an episode (its art).
   // A tick without playing is not a watch here. One that runs longer than listed (`over`) is never finished by its share of the
   // listed length, or a file twice as long would be finished halfway: only from 95% of where earlier sittings got to, and so
   // not at all in the first sitting to pass the listed length, which cannot know where the end is.
-  // The hub only learns a file is longer once someone plays past the listed end: until then, a stop between 90% and 100% of the
+  // The hub only learns a file is longer once someone plays past the listed end: until then, a stop between 80% and 100% of the
   // listed length still counts as finished.
   const done = (length: number, at: number, art: string, over: number) => kind !== 'start' && kind !== 'mark' && (over ? reached > 0 && at >= reached * NEAR_END : length > 0 && at >= length * FINISHED_AT) ? art || item : '';
   let ended = '';
@@ -391,7 +392,7 @@ async function note(env: Env, hub: string, seat: Seat, kind: 'start' | 'progress
   if (seat.scrobble) await scrobble(env, hub, seat, kind, item, position, paused, jumped, !!latest && stamp - latest.updated <= 60);
   // Started, from their see-now list: it leaves the list, with Trakt sync on (seenow.ts). Once a sitting, so nothing is read before.
   if (started && seat.scrobble) await logged('see now', begun(env, hub, seat.person, item));
-  // Once per title here in each running copy: the credits report every minute past 90%.
+  // Once per title here in each running copy: the credits report every minute past FINISHED_AT.
   if (ended && !ends.has(`${hub}/${seat.person}/${ended}`)) {if (ends.size > 5000) ends.clear(); ends.add(`${hub}/${seat.person}/${ended}`); await spread(env, 'finished', {hub, person: seat.person, title: ended, traktHears: !!seat.trakt && !!seat.scrobble, when, later});}
   // Their first play here: Recently Watched now has something in it, so their Home gets it without waiting for the site to be opened.
   // Not for someone with Trakt connected to the hub: theirs was there already.
@@ -406,7 +407,7 @@ async function note(env: Env, hub: string, seat: Seat, kind: 'start' | 'progress
    that moved on by about the time that passed (up to twice it, plus 20 s, for faster playback and late reports) was played, and
    anything else was a jump forward or back: the next part starts where it landed. The report just before this one, where this
    running copy saw it, is a step in between, so a jump loses at most the seconds between two reports, not a minute.
-   On the title's own row (plays), a rewatch starts over: a start near the beginning of a title last left at 90% or more, or of one
+   On the title's own row (plays), a rewatch starts over: a start near the beginning of a title last left at FINISHED_AT or more, or of one
    not heard from in a week. A sitting (`own`) never does: watching again is a sitting of its own. A start sent again mid-play, as
    some apps do, keeps what is there.
    Parts are kept as far as the reports went, past the listed length too. Activity cuts them off at the listed length for a title
@@ -583,8 +584,9 @@ async function scrobble(env: Env, hub: string, seat: Seat, kind: 'start' | 'prog
     : kind !== 'stop' || progress >= 1 ? {kind: want === 'playing' ? 'start' as const : want === 'paused' ? 'pause' as const : 'stop' as const, path: `/scrobble/${want === 'playing' ? 'start' : want === 'paused' ? 'pause' : 'stop'}`, body: {...target, progress: said}} : null;
   const got = call ? await deliver(env, hub, seat.person, item, call) : 'sent';
   if (got === 'off') return;
-  // A stop at 80% or more is a watch on Trakt's side, as is a tick: remembered as such, so a tick straight after adds nothing.
-  const kept = kind === 'mark' || (kind === 'stop' && said >= 80) ? 'watched' : want;
+  // A stop at FINISHED_PCT (80%) or more is a watch on Trakt's side, as is a tick: remembered as such, so a tick straight after adds
+  // nothing. (The quiet-play sweep records its stop the same way: trakt.ts, sweep.)
+  const kept = kind === 'mark' || (kind === 'stop' && said >= FINISHED_PCT) ? 'watched' : want;
   // A start over nothing still going keeps when Trakt last counted the title as watched, if it had (see above); else nothing.
   const fresh = kept === 'playing' && !live;
   await env.DB.prepare(`UPDATE plays SET scrobbled = ?, scrobbled_at = ?${fresh ? ', scrobbled_was = ?' : ''} WHERE hub = ? AND person = ? AND item = ?`).bind(kept, now(), ...(fresh ? [state === 'watched' ? row.scrobbled_at : null] : []), hub, seat.person, item).run();
@@ -1127,6 +1129,9 @@ function reachOf(range: string | null): {reach: number; open: boolean} {
 // (A title's id in its one form, learned:L-AM-07: here.ts, canonical.)
 const idOf = (id: string) => canonical(id).toLowerCase().replace(/-/g, '');
 const sourceOf = (id: string) => /^\w{1,80}$/.test(idOf(id)) ? idOf(id) : '';
+/* When a title last had a play report from this person, on any device (its latest sitting's last report; a tick alone is no report),
+   as SQL over the three parameters named: by the index sittings_title (migration 0081), so it reads that title's sittings alone. */
+const lastReport = (hub: string, person: string, item: string) => `(SELECT max(s.updated) FROM sittings s WHERE s.hub = ${hub} AND s.person = ${person} AND CAST(replace(lower(s.item), '-', '') AS TEXT) = CAST(${item} AS TEXT) AND s.undone = 0 AND coalesce(s.parts, '') <> 'marked')`;
 async function fetched(env: Env, hub: string, seat: Seat, id: string, asked: boolean, when: number, where: {place: string; net: string}, range: string | null, source: string) {
   const item = idOf(id), key = `${hub}/${seat.person}/${item}/${seat.on}/${asked ? 1 : 0}`, stamp = Math.floor(when / 1000), whole = fromStart(range), {reach, open} = reachOf(range);
   const known = fetchedAt.get(key);
@@ -1136,7 +1141,11 @@ async function fetched(env: Env, hub: string, seat: Seat, id: string, asked: boo
     const step = known.size / 20;
     if (Math.floor(reach / step) === Math.floor(known.furthest / step) && stamp - known.wrote < FOLLOW) return;
     Object.assign(known, {furthest: reach, wrote: stamp});
-    await env.DB.prepare('UPDATE fetches SET open = CASE WHEN ?1 > furthest THEN ?2 ELSE open END, furthest = max(furthest, ?1), last = max(last, ?3) WHERE hub = ?4 AND person = ?5 AND item = ?6 AND device = ?7 AND furthest IS NOT NULL')
+    const reported = lastReport('?4', '?5', '?6');
+    await env.DB.prepare(`UPDATE fetches SET open = CASE WHEN ?1 > furthest THEN ?2 ELSE open END, furthest = max(furthest, ?1), last = max(last, ?3),
+      after_at = CASE WHEN ${reported} >= at - 600 AND ?3 > ${reported} THEN CASE WHEN after_at > ${reported} THEN after_at ELSE ?3 END ELSE 0 END,
+      after_reads = CASE WHEN ${reported} >= at - 600 AND ?3 > ${reported} THEN CASE WHEN after_at > ${reported} THEN after_reads + 1 ELSE 1 END ELSE 0 END
+      WHERE hub = ?4 AND person = ?5 AND item = ?6 AND device = ?7 AND furthest IS NOT NULL`)
       .bind(reach, open ? 1 : 0, stamp, hub, seat.person, item, seat.on).run();
     return;
   }
@@ -1144,10 +1153,16 @@ async function fetched(env: Env, hub: string, seat: Seat, id: string, asked: boo
   // before reads were counted (`reads` 0) is left uncounted to its end, so it keeps the rule it began under; one from before how
   // far it was read was noted (`furthest` NULL) likewise. The size is the version asked for, else the title's only version, as
   // the app was last told them (sized); one not known as the fetch began is taken from the next read that finds it.
-  const fresh = `(excluded.at - fetches.last > ${SAME_FETCH} OR fetches.at = 0)`;
-  const row = await env.DB.prepare(`INSERT INTO fetches (hub, person, item, device, at, last, asked, place, net, reads, whole, furthest, open, size, version) VALUES (?1, ?2, ?3, ?4, ?5, ?5, ?6, ?7, ?8, 1, ?9, ?10, ?11,
+  // Reads after the title's last report (migration 0094; rows.ts, PLAYED_ON): counted from the first read since that report, while it
+  // came within this fetch; a report since starts them again, and a read before one, or with none in the fetch, sets them to none.
+  const fresh = `(excluded.at - fetches.last > ${SAME_FETCH} OR fetches.at = 0)`, reported = lastReport('?1', '?2', '?3');
+  const after = `${reported} >= CASE WHEN ${fresh} THEN excluded.at ELSE fetches.at END - 600 AND excluded.last > ${reported}`, still = `NOT ${fresh} AND fetches.after_at > ${reported}`;
+  const row = await env.DB.prepare(`INSERT INTO fetches (hub, person, item, device, at, last, asked, place, net, reads, whole, furthest, open, size, version, after_at, after_reads) VALUES (?1, ?2, ?3, ?4, ?5, ?5, ?6, ?7, ?8, 1, ?9, ?10, ?11,
     (SELECT coalesce(json_extract(c.items, '$.s."' || ?12 || '"'), json_extract(c.items, '$.one')) FROM rows_cache c WHERE c.hub = ?1 AND c.person = ?2 AND c.kind = 'size:' || ?3),
-    (SELECT coalesce(json_extract(c.items, '$.d."' || ?12 || '"'), json_extract(c.items, '$.od')) FROM rows_cache c WHERE c.hub = ?1 AND c.person = ?2 AND c.kind = 'size:' || ?3)) ON CONFLICT (hub, person, item, device) DO UPDATE SET
+    (SELECT coalesce(json_extract(c.items, '$.d."' || ?12 || '"'), json_extract(c.items, '$.od')) FROM rows_cache c WHERE c.hub = ?1 AND c.person = ?2 AND c.kind = 'size:' || ?3),
+    CASE WHEN ${reported} >= ?5 - 600 AND ?5 > ${reported} THEN ?5 ELSE 0 END, CASE WHEN ${reported} >= ?5 - 600 AND ?5 > ${reported} THEN 1 ELSE 0 END) ON CONFLICT (hub, person, item, device) DO UPDATE SET
+    after_at = CASE WHEN ${after} THEN CASE WHEN ${still} THEN fetches.after_at ELSE excluded.last END ELSE 0 END,
+    after_reads = CASE WHEN ${after} THEN CASE WHEN ${still} THEN fetches.after_reads + 1 ELSE 1 END ELSE 0 END,
     version = CASE WHEN ${fresh} THEN excluded.version ELSE coalesce(fetches.version, excluded.version) END,
     place = CASE WHEN ${fresh} THEN excluded.place ELSE fetches.place END, net = CASE WHEN ${fresh} THEN excluded.net ELSE fetches.net END,
     at = CASE WHEN ${fresh} THEN excluded.at ELSE fetches.at END, asked = CASE WHEN ${fresh} THEN excluded.asked ELSE max(fetches.asked, excluded.asked) END,
