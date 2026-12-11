@@ -28,8 +28,8 @@
    server's own checks are the site's (tiers.ts), not the hub's.
    Notifications (send, below): to the manager's devices (Web Push, push.ts: each device they turned notifications on at), and to one address
    they may paste besides (the vault, the hub's own, NOTIFY: an ntfy topic is a capability). ntfy, a Discord webhook and a Slack webhook are
-   sent their own shape; anything else gets the line as plain text. Two kinds: It acted,
-   It needs you. The same line is not sent again within QUIET, so a server failing on and off cannot send a burst. A line names servers and
+   sent their own shape; anything else gets the line as plain text. Two kinds: Switched servers
+   (it acted), Needs a look (it needs the manager). The same line is not sent again within QUIET, so a server failing on and off cannot send a burst. A line names servers and
    counts people; never who, never what they watch. The address is never logged; a failure is logged as its status's class. */
 import type {Env} from './util';
 import {TESTING, getSecret, hosted, logged, now, plain} from './util';
@@ -83,10 +83,10 @@ export function namer(items: unknown): (url: string) => string {
   try {for (const one of JSON.parse(String(items ?? '[]')) as {host?: string; name?: string}[]) if (one?.host && one.name) names.set(one.host, one.name);} catch {/* none */}
   return url => {const host = hostOf(url); return names.get(host.toLowerCase()) ?? host;};
 }
-/* Needs a look, for the card and It needs you alike: only what the manager can do something about. */
+/* Needs a look, for the card and its notification alike: only what the manager can do something about. */
 const nowhereLine = (side: Side, inUse: string) => side === 'home' ? `No other Home server answered, so everyone is still on ${inUse}. Add another one to the list.`
   : `No other Streams server answered, and ${inUse} isn’t answering either. Add another one to the list.`;
-const coverLine = (side: Side, name: string, left: number) => `${name} no longer passes its check: ${side === 'home' ? 'Home has' : 'Streams have'} ${left ? 'one server fewer to go to' : 'nowhere else to go'}.`;
+const coverLine = (side: Side, name: string, left: number) => `${name} isn’t working: ${side === 'home' ? 'Home has' : 'Streams have'} ${left ? 'one backup fewer' : 'no backup left'}.`;
 export function needsOf(site: Env, data: HubData, kept: Kept, healths: Healths, name: (url: string) => string = hostOf): string[] {
   const {meta, up, homes, streams} = listsOf(hosted(site, data), data), out: string[] = [];
   if (kept.nowhere?.home && homes.length) out.push(nowhereLine('home', name(meta)));
@@ -110,10 +110,10 @@ export function shaped(address: string, title: string, line: string): {headers: 
   if (host === 'ntfy.sh' || host.startsWith('ntfy.')) return {headers: {'content-type': 'text/plain; charset=utf-8', title}, body: line};
   return {headers: {'content-type': 'text/plain; charset=utf-8'}, body: line};
 }
-const TITLES = {acted: 'AIOHub: It acted', needs: 'AIOHub: It needs you', test: 'AIOHub: A test', code: 'AIOHub: Your code'};
+const TITLES = {acted: 'AIOHub: Switched servers', needs: 'AIOHub: Needs a look', test: 'AIOHub: A test', code: 'AIOHub: Your code'};
 /* On a device (push.ts) each kind is titled as it is elsewhere, without the site's name (the device shows whose it is), opens Hub, Status
-   (Needs a look is on top there), and waits a day for a device that is off; It needs you wakes one sooner. */
-const PUSHED: Record<'acted' | 'needs', Omit<Note, 'body'>> = {acted: {title: 'It acted', open: '#/hub/status', ttl: 86400, urgency: 'normal'}, needs: {title: 'It needs you', open: '#/hub/status', ttl: 86400, urgency: 'high'}};
+   (Needs a look is on top there), and waits a day for a device that is off; Needs a look wakes one sooner. */
+const PUSHED: Record<'acted' | 'needs', Omit<Note, 'body'>> = {acted: {title: 'Switched servers', open: '#/hub/status', ttl: 86400, urgency: 'normal'}, needs: {title: 'Needs a look', open: '#/hub/status', ttl: 86400, urgency: 'high'}};
 /* One line sent to the manager: to each of their devices with notifications on (push.ts), and to the hub's address if they set one. What
    the address answered ('ok', the status's class: '4xx', or 'none': no answer); with no address, 'push' when a device was sent it; 'off'
    with neither. Never throws, and says nothing of the address or the devices. (NOTIFY_VIA: only the local test run sets it, and only there
@@ -272,7 +272,7 @@ async function look(site: Env, hub: HubRow, kept: Kept, marks: Marks, at: number
             healths[healthKey('home', meta)] = {n: kept.home.n, first: kept.home.first, at, why: own.why === 'refused' ? 'refused' : 'no answer', failing: kept.home.first}; fell.add(healthKey('home', meta));
             delete kept.home; if (kept.nowhere) delete kept.nowhere.home;
             kept.moved = {at, from: hostOf(meta), to: hostOf(to), people: used ? failing : 0};
-            says.push({kind: 'acted', key: `moved ${to}`, line: `Moved to ${name(to)}: ${name(meta)} stopped answering${used ? ` for ${people(failing)}` : ''}.`});
+            says.push({kind: 'acted', key: `moved ${to}`, line: `${name(to)} is now in use for Home: ${name(meta)} stopped answering${used ? ` for ${people(failing)}` : ''}.`});
           }
         } else {
           (kept.nowhere ??= {}).home ??= at;
@@ -295,7 +295,7 @@ async function look(site: Env, hub: HubRow, kept: Kept, marks: Marks, at: number
         const next = list.find((_, n) => tried[n].passed), name = await named();
         if (next) {
           kept.streams.from = hostOf(next);
-          says.push({kind: 'acted', key: `streams ${hostOf(next)}`, line: `Streams are coming from ${name(next)}: ${name(up)} stopped answering.`});
+          says.push({kind: 'acted', key: `streams ${hostOf(next)}`, line: `${name(next)} is now in use for streams: ${name(up)} stopped answering.`});
         } else {
           (kept.nowhere ??= {}).streams ??= at;
           says.push({kind: 'needs', key: `nowhere streams ${up}`, line: nowhereLine('streams', name(up))});

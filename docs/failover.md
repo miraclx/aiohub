@@ -108,9 +108,9 @@ to it, and if it fails the hub moves on.
   (servers.ts, tally, under AIOStreams, with a keyed mark per person and minute), evidence for step 4.
 - **Said (built, 7 December, step 4: failover.ts).** Nothing is moved for Streams, so nothing is decided: only reported. With lookups
   failing on the first lately (any person's marks), its own check (the manifest with the hub's setup there, as check.ts asks it) is made
-  each run, and failing twice a minute apart says lookups have come from the first listed server that passes: "Streams are coming from
-  backup.example: streams.example stopped answering." once, and on the card under Streams until the first passes again ("Streams have
-  come from backup.example since 19:20: streams.example stopped answering."). None passing: It needs you.
+  each run, and failing twice a minute apart says lookups have come from the first listed server that passes: "backup.example is now in
+  use for streams: streams.example stopped answering." once, and on the card under Streams until the first passes again ("Streams have
+  used backup.example since 19:20: streams.example stopped answering."). None passing: Needs a look.
 - Fixed alongside: an AIOStreams save never holds up anything of AIOMetadata's (the two steps of a sync run side by side, and a
   person's setup names the hub, not the server or their variant); hand edits in AIOStreams' own Advanced page are carried to each
   server, and to a new one on a move, as AIOMetadata moves carry them.
@@ -218,8 +218,8 @@ Your hub stands on two outside services, each with a list. The top one is live. 
 and if the top one fails, the hub moves everyone there by itself and tells you.
 
 Home and posters  AIOMetadata                                  Drag to reorder. The top one is live.
-  ⋮⋮ Yeb          Moved here at 19:42: Midnight stopped answering · 99.88% up over 30 days      ›
-  ⋮⋮ Viren        Next in line · Getting ready: 7 of 12 · 98.2% up over 30 days                ›
+  ⋮⋮ Yeb          In use since 19:42: Midnight stopped answering · 99.88% up over 30 days       ›
+  ⋮⋮ Viren        Backup · Getting ready: 7 of 12 · 98.2% up over 30 days                      ›
   ⋮⋮ Elf          Standing by · still set up for 12 people until 15 Dec, then cleared         ›
   ⋮⋮ Midnight     Not answering since 19:40   (greyed)                                          ›
      Nova         Leaving · removing setups, 9 of 12 done   (greyed, no grip)
@@ -228,7 +228,7 @@ Home and posters  AIOMetadata                                  Drag to reorder. 
   [Add a server]
 Streams  AIOStreams                                            Drag to reorder. The top one is live.
   ⋮⋮ streams.example        In use · Working                                                 ›
-  ⋮⋮ backup.example         Next in line · Ready (2 sources not offered there)               ›
+  ⋮⋮ backup.example         Backup · Ready (2 sources not offered there)                     ›
   ⋮⋮ spare.example          Standing by                                                      ›
 Your keys are kept on Yeb, streams.example, Viren and backup.example; on Elf until 15 Dec; and on Midnight until the old setups
 there are removed.
@@ -240,7 +240,7 @@ stay (api.ts, keptUntil: only while the hub still holds some there); the keys li
 keysLine), where it read "on the live server and the next in line" through that week; old setups are a line under their list by the
 server's name, not a note on its row (on the live row they read as its fault); "History brought over" is the last move's, shown while some
 are still coming and for a day after the last arrived (it read on for 30 days); and a 401 to a removal counts as gone, as a read takes it
-(native.ts, removed: seven left on a server that no longer held them were "still to be removed" for good). "Moved here at 19:42: Midnight stopped answering" is the top row's status for a
+(native.ts, removed: seven left on a server that no longer held them were "still to be removed" for good). "In use since 19:42: Midnight stopped answering" is the top row's status for a
 day after a move by itself, then plain In use. Remove asks first ("Remove Viren? Everyone's setups there are removed, and it stops standing
 by."); a removed server drops to the bottom, greyed, "Leaving · removing setups, 9 of 12 done" (or "saving history first" while one waits
 for its history to be read), until none is left there, when its note goes from the hub's failover record too (api.ts, failoverShown, as
@@ -275,10 +275,10 @@ requests there use it; other running copies within the minute, as before.
   setup).
 - **Needs a look (built)**, above the lists, only when the manager can act: "No other Home server answered, so everyone is still on
   midnight.example. Add another one to the list."; "No other Streams server answered, and streams.example isn't answering either. Add
-  another one to the list."; "backup.example no longer passes its check: Streams have nowhere else to go." (or "one server fewer to go to"
-  when another listed one still passes); history not arrived after a day (built).
+  another one to the list."; "backup.example isn’t working: Streams have no backup left." (or "one backup fewer"
+  when another listed one still passes). (History not arrived after a day is said in Background work instead, since 11 Dec.)
 - **Each listed server's own check (built; tiered 7 December):** once an hour per distinct server for the whole site (tiered readiness,
-  above). One failing two in a row is failing: greyed on its row, sunk below the first that passes, Needs a look, and It needs you once.
+  above). One failing two in a row is failing: greyed on its row, sunk below the first that passes, Needs a look, and its notification once.
 - **Background work** has a row while a list is kept, Watching servers.
 
 **Notifications (built, 7 December; on devices, 9 December):** each line goes to every device where the manager turned notifications on
@@ -293,9 +293,9 @@ before this keeps working. ntfy (ntfy.sh, or a host starting
 `ntfy.`) gets the line as plain text with its kind as a Title; a Discord webhook (discord.com/api/webhooks/...) `{content}`; a Slack webhook
 (hooks.slack.com/...) `{text}`; anything else the plain line. Two kinds only, each one line, and the same line is not sent again within six
 hours, so a server failing on and off cannot send a burst (a move each way is two lines at most in six hours):
-- **It acted:** "Moved to other.example: midnight.example stopped answering for 3 people." (with nobody using it, "...stopped
-  answering.") / "Streams are coming from backup.example: streams.example stopped answering."
-- **It needs you:** the Needs a look lines above.
+- **Switched servers:** "other.example is now in use for Home: midnight.example stopped answering for 3 people." (with nobody using it,
+  "...stopped answering.") / "backup.example is now in use for streams: streams.example stopped answering."
+- **Needs a look:** the Needs a look lines above.
 
 A line carries no clock time: the hub does not know the manager's time zone, and a notification shows when it came. Nor does it wait for
 the history ("History brought over for everyone"), which takes minutes after the switch; the card says it. Names servers and counts

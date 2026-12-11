@@ -1,7 +1,7 @@
 import {Fragment, useEffect, useRef, useState} from 'react';
 import type {KeyboardEvent, ReactNode} from 'react';
 import {QRCodeSVG} from 'qrcode.react';
-import {ACCENTS, SAMPLE, defaultAddons, startsOn, switchesOf, TROUBLE_QUIET, FOR_YOU_KINDS, said, budgetOf, shareLimit, KEEPS_ROWS, isPlace, orderOf, allServices, signUp, defaultRows, defaultSettings, groupRows, isTrakt, newPerson, placed, TRAKT_IDS, withKids, withForYou, withWaiting, hasOwnHome, onceOn, quietOf, sharesOn, personRows, current, fromShare, linkedOf, needOf, resolve, slug, traktRows, pillOf, SHELF_TITLES, watchedReach, watchedTitles, rowsOf, sharesFor} from './data';
+import {ACCENTS, SAMPLE, backgroundNotes, defaultAddons, startsOn, switchesOf, TROUBLE_QUIET, FOR_YOU_KINDS, said, budgetOf, shareLimit, KEEPS_ROWS, isPlace, orderOf, allServices, signUp, defaultRows, defaultSettings, groupRows, isTrakt, newPerson, placed, TRAKT_IDS, withKids, withForYou, withWaiting, hasOwnHome, onceOn, quietOf, sharesOn, personRows, current, fromShare, linkedOf, needOf, resolve, slug, traktRows, pillOf, SHELF_TITLES, watchedReach, watchedTitles, rowsOf, sharesFor} from './data';
 import type {Accent, Device, Group, Hub, Person, Row, Settings} from './data';
 import {waitsOf} from './graph';
 import type {NodeId} from './graph';
@@ -148,7 +148,7 @@ function NeedsLook({needs, hub, servers = [], live, toast, update}: {needs: Need
 /* Someone who left the hub (worker/api.ts, leave), on their Needs a look line and their page: Bring back turns their access on again
    (playing, syncing, the background work), and says their apps sign in again, as their app password was replaced as they left; Remove,
    where it is given `update`, is today's remove, asked first. The manager's alone. */
-const REMOVE_SAID = 'Their Home, connections, sign-in and devices are deleted, with what they watched here: their history and Activity. Adding them again starts them fresh. Nothing is removed from their own Trakt or MDBList.';
+const REMOVE_SAID = 'Their Home, connections, sign-in and devices are deleted, with what they watched in their apps: their history and Activity. Adding them again starts them fresh. Nothing is removed from their own Trakt or MDBList.';
 function LeftActions({person, live, toast, update}: {person: {id: string; name: string}; live: Live; toast: Toast; update?: PageProps['update']}) {
   const [busy, setBusy] = useState(false), [removing, setRemoving] = useState(false);
   return <><button type="button" className="ghost small" disabled={busy} aria-label={`Bring ${person.name} back`} onClick={() => {setBusy(true); void live.call('POST', `/api/people/${person.id}/back`, {}).then(() => {toast(backSaid(person.name)); return live.reload();}, fail(toast)).finally(() => setBusy(false));}}>Bring back</button>
@@ -267,7 +267,7 @@ function Devices({page, person, mine}: {page: PageProps; person: Person; mine: b
   return <section>
     <div className="section-head"><div><h2>Devices</h2><p className="muted">Any Jellyfin app works: on a phone, a TV or a laptop.</p></div></div>
     {/* Only whoever runs the hub can open Hub, Sources: on someone's own page (but not in a tab held beside the manager's) the fix is said as theirs. */}
-    {!person.ready && <div className="notice"><span>{mine ? 'Your' : `${person.name}’s`} profile can’t sign in to a player app yet. It is being set up on the streaming server; {mine && !page.hub.manager ? 'if this stays, whoever runs the hub needs to check its debrid account.' : 'if this stays, check that a debrid account is connected under Hub, Sources.'}</span></div>}
+    {!person.ready && <div className="notice"><span>{mine ? 'Your' : `${person.name}’s`} profile can’t sign in to a player app yet. {mine && !page.hub.manager ? 'It’s still being set up. If this lasts, let whoever runs the hub know.' : 'It is being set up on the streaming server; if this stays, check that a debrid account is connected under Hub, Sources.'}</span></div>}
     <h3 className="sub first">Sign in to an app</h3>
     <dl className="card creds">
       <div><dt>Server</dt><dd><code>{`${location.origin}/h/${page.hub.code}`}</code><button type="button" className="ghost small" onClick={copy(`${location.origin}/h/${page.hub.code}`)}>Copy</button></dd></div>
@@ -320,7 +320,8 @@ function Accounts({page, person, mine}: {page: PageProps; person: Person; mine: 
       <MdbList page={page} person={person} mine={mine} sync={lists}>{linked && <SyncRows part="mdblist" {...sync}/>}</MdbList>
     </ul>
     {linked && <SyncRows part="foot" {...sync}/>}
-    <p className="muted small foot">Streams play through the shared {resolve(hub, group, person).values.debrid} account. Nothing to set up.</p>
+    {/* A member is not told which service streams come through (no servers or debrid in their words: owner, 11 Dec). */}
+    <p className="muted small foot">{mine && !hub.manager ? 'Streams are taken care of by whoever runs the hub. Nothing to set up.' : `Streams play through the shared ${resolve(hub, group, person).values.debrid} account. Nothing to set up.`}</p>
   </section>;
 }
 /* Trakt: one connection, the hub's own. Connecting gives the Trakt rows on Home and nothing else. Connecting is Trakt's own
@@ -407,8 +408,8 @@ function Trakt({page, person, mine, children}: {page: PageProps; person: Person;
   //   fill), which knows what was watched anywhere.
   // - Only their Trakt lists need Trakt. The Watchlist comes with MDBList alone too, Recommended is worked out from what was
   //   watched, and Recently Watched from MDBList or here.
-  const gains = [`Picked rows also learn from what ${mine ? 'you’ve' : 'they’ve'} watched on Trakt.`,
-    `Up Next and New for you follow ${their} Trakt, so they count what ${mine ? 'you' : 'they'} watch anywhere.`, `Adds ${their} Trakt lists to Home.`];
+  const gains = [`${mine ? 'Your' : 'Their'} daily rows also learn from what ${mine ? 'you' : 'they'} watch on Trakt.`,
+    `Up Next and New for you follow ${their} Trakt, so they include what ${mine ? 'you' : 'they'} watch anywhere.`, `Adds ${their} Trakt lists to Home.`];
   // Once they have joined, their accounts are theirs alone: their manager sees who it is connected as, and no buttons.
   const on = !!link && !link.again, shown = !mine && person.joined;
   // Saved once the hub answers; the apps catch up in the background.
@@ -717,7 +718,7 @@ function SyncRows({part, page, person, mine, trakt, lists}: {part: 'trakt' | 'md
   if (part === 'foot') return !anySync && !person.level && !person.historyOwed ? null : <div className="card settings sync-card">
     {person.level && <Levelling level={person.level} mine={mine} person={person} page={page}/>}
     {/* Their history, kept by the hub, owed for over a day to their setup made again (worker/history.ts). */}
-    {!!person.historyOwed && <p className="status-line"><span className="dot wait" aria-hidden="true"/><span>{`${mine ? 'Your' : 'Their'} history from before ${mine ? 'your' : 'their'} setup was made again hasn’t reached it yet, since ${new Date(person.historyOwed * 1000).toLocaleDateString(undefined, {day: 'numeric', month: 'short'})}. The hub keeps trying by itself.`}</span></p>}
+    {!!person.historyOwed && <p className="status-line"><span className="dot wait" aria-hidden="true"/><span>{mine ? 'Some of your history isn’t back in your apps yet. It keeps trying by itself.' : `Some of their history isn’t back in their apps yet, since ${new Date(person.historyOwed * 1000).toLocaleDateString(undefined, {day: 'numeric', month: 'short'})}. It keeps trying by itself.`}</span></p>}
     {anySync && <div className="setting column sync-foot">
       <details><summary>What sync does</summary>
         <p>Watch, mark watched or unwatched, add to or take off {your} watchlist, drop or un-drop a show, or clear something from Continue Watching in any app: {reaches}.</p>
@@ -802,13 +803,13 @@ function Levelling({level, mine, person, page}: {level: NonNullable<Person['leve
   useCatchingUp(page.hub, page.live);
   const share = level.total ? Math.min(100, Math.round(level.done / level.total * 100)) : 0, count = (n: number) => n.toLocaleString();
   return <div className="setting column sync-row levelling" role="status">
-    <h3>Bringing in {mine ? 'your' : 'their'} history</h3>
+    <h3>Copying {mine ? 'your' : 'their'} watch history</h3>
     <p>{copying(mine, person)} Nothing is removed. {mine ? 'You' : 'They'} can keep watching.</p>
     <span className="bar" role="progressbar" aria-valuenow={share} aria-valuemin={0} aria-valuemax={100} aria-label={`${share}% done`}><i style={{width: `${share}%`}}/></span>
     <p className="quiet">{level.total ? `${count(level.done)} of ${count(level.total)} done` : 'Getting started'}</p>
     {level.failing && level.why ? <p className="status-line"><span className="dot wait" aria-hidden="true"/><span>{level.why}</span></p> : null}
-    {level.suggest && !person.lists && <p className="quiet">{person.listsKept ? `Turning on MDBList sync above would finish this sooner. MDBList also keeps ${mine ? 'your' : 'their'} watched marks if the hub ever moves to another server.`
-      : `Connecting MDBList above would finish this sooner. It also keeps ${mine ? 'your' : 'their'} watched marks if the hub ever moves to another server.`}</p>}
+    {level.suggest && !person.lists && <p className="quiet">{person.listsKept ? `Turning on MDBList sync above would finish this sooner. MDBList keeps a copy of ${mine ? 'your' : 'their'} watched marks too.`
+      : `Connecting MDBList above would finish this sooner. MDBList keeps a copy of ${mine ? 'your' : 'their'} watched marks too.`}</p>}
   </div>;
 }
 /* The MDBList card: Connect gives its rows; its switch sits under it (SyncRows). Optional and free. Connecting saves their own key (checked
@@ -827,7 +828,7 @@ function MdbList({page, person, mine, sync, children}: {page: PageProps; person:
   // For you: what they watched on MDBList is read with their own key only while Trakt is not connected to the hub (rows.ts,
   // fill: Recently Watched is Trakt's then, and MDBList's history is not asked for), whether MDBList sync is on or off.
   const gains = [`Adds ${their} MDBList watchlist to Watchlist, and ${their} MDBList lists to My lists and Add row.`,
-    `Picked rows also learn from what ${mine ? 'you’ve' : 'they’ve'} watched on MDBList, while Trakt isn’t connected.`, `Rows can hide what ${mine ? 'you’ve' : 'they’ve'} watched, once MDBList sync is on.`];
+    `${mine ? 'Your' : 'Their'} daily rows also learn from what ${mine ? 'you' : 'they'} watch on MDBList, while Trakt isn’t connected.`, `Rows can hide what ${mine ? 'you’ve' : 'they’ve'} watched, once MDBList sync is on.`];
   // Once they have joined, their accounts are theirs alone: their manager sees who it is connected as, and no buttons.
   if (!mine && person.joined) return <li className="stacked"><div className="account-row"><div><h3>MDBList <span className="free">Free</span></h3>{connected ? <Who name={person.listsName ?? ''}/> : <p className="who">Not connected</p>}</div></div>{children}</li>;
   const save = () => {
@@ -910,7 +911,7 @@ function PersonSections({page, person, tab, mine, base = `/person/${person.id}`}
       // Their Home as it would be following their group's (the hub's, where the group follows it), to say how theirs differs.
       above={hasOwnHome(person) ? {rows: rowsOf(null, groupRows(hub, group), linkedOf(hub, person), undefined, sharesFor(hub.shared)), name: group.rows ? `the ${group.name} group’s Home` : 'the hub’s Home'} : undefined}/>}
     {tab === 'home' && <ForYouEditor {...props} never={person.forYouDetail?.never} detail={person.forYouDetail} places={rows.filter(row => row.on && isPlace(row.id)).map(row => row.id)}
-      onForget={item => void page.live.call('POST', `/api/people/${person.id}/foryou/never`, {seed: item.seed}).then(() => toast(`“${item.title}” counts again from the next pick`), fail(toast)).then(() => page.live.reload())}/>}
+      onForget={item => void page.live.call('POST', `/api/people/${person.id}/foryou/never`, {seed: item.seed}).then(() => toast(`“${item.title}” can come back in ${mine ? 'your' : 'their'} daily rows`), fail(toast)).then(() => page.live.reload())}/>}
     {tab === 'home' && (!mine || person.can.playback) && <HomeHint playback={`#${base}/playback`}/>}
     {tab === 'playback' && <PlaybackEditor {...props} kept={!!person.lists} reach={watchedReach(person)} limitSet={mine && !person.can.limit}/>}
     {tab === 'sources' && <SourcesEditor {...props}/>}
@@ -986,7 +987,7 @@ export function PersonPage(page: PageProps & {id: string; tab: string}) {
         <button className="primary" disabled={!name.trim()}>Create copy</button>
       </form>
     </Sheet>}
-    {removing && <Confirm title={`Remove ${person.name}?`} body="Their Home, connections, sign-in and devices are deleted, with what they watched here: their history and Activity. Adding them again starts them fresh. Nothing is removed from their own Trakt or MDBList." action="Remove" onClose={() => setRemoving(false)} onYes={() => {update(next => {next.people = next.people.filter(item => item.id !== id);}); toast(`${person.name} removed`); go('/');}}/>}
+    {removing && <Confirm title={`Remove ${person.name}?`} body="Their Home, connections, sign-in and devices are deleted, with what they watched in their apps: their history and Activity. Adding them again starts them fresh. Nothing is removed from their own Trakt or MDBList." action="Remove" onClose={() => setRemoving(false)} onYes={() => {update(next => {next.people = next.people.filter(item => item.id !== id);}); toast(`${person.name} removed`); go('/');}}/>}
   </>;
 }
 
@@ -1105,7 +1106,7 @@ function Advanced({live, toast}: {live: Live; toast: Toast}) {
 /* ---------- a backup (worker/backup.ts reads and writes it; src/backup.ts seals and opens it, here in the browser) ---------- */
 // What each part of a backup is, as the page says how far it has got.
 const BACKUP_PARTS: Record<string, string> = {groups: 'groups', people: 'people', 'people:own': 'people', secrets: 'keys', 'secrets:own': 'keys', plays: 'Activity', sittings: 'Activity', fetches: 'Activity',
-  watchlist_taps: 'Activity', sent: 'what was synced', hearts: 'what was synced', drops: 'what was synced', shared_lists: 'shared lists', 'foryou:never': 'picked rows'};
+  watchlist_taps: 'Activity', sent: 'what was synced', hearts: 'what was synced', drops: 'what was synced', shared_lists: 'shared lists', 'foryou:never': 'daily rows'};
 const saveFile = (text: string, name: string) => {const url = URL.createObjectURL(new Blob([text], {type: 'application/octet-stream'})), link = document.createElement('a'); link.href = url; link.download = name; document.body.append(link); link.click(); link.remove(); window.setTimeout(() => URL.revokeObjectURL(url), 10_000);};
 /* Hub, General: when the last one was made, and a way to make one. */
 function BackupCard({hub, live, toast}: {hub: Hub; live: Live; toast: Toast}) {
@@ -1227,7 +1228,7 @@ function forYouJob(jobs: NonNullable<Hub['jobs']>, now: number, time: (ms: numbe
   const start = Date.parse(`${new Date(now).toISOString().slice(0, 10)}T${String(jobs.forYouHour).padStart(2, '0')}:00:00Z`), picked = jobs.picked ?? 0, everyone = jobs.everyone ?? 0;
   // `picked`: the Homes with nothing left to pick (worker/foryou.ts, homesOf), so some may wait at any hour: someone's rows were changed.
   const done = picked >= everyone, waiting = !done;
-  return {name: 'Picked rows', line: 'Picks your picked rows each day, after reading all you’ve watched, and keeps each day’s picks 60 days to tune them.', every: waits, last: `${ran(jobs.pickedAt ?? null)}${!everyone ? '' : waiting ? ` · ${farOf(jobs)}` : now >= start ? ` · ${everyone} of ${everyone} picked today` : ''}`,
+  return {name: 'Daily rows', line: 'Picks your daily rows each day, after reading all you’ve watched, and keeps each day’s picks 60 days to tune them.', every: waits, last: `${ran(jobs.pickedAt ?? null)}${!everyone ? '' : waiting ? ` · ${farOf(jobs)}` : now >= start ? ` · ${everyone} of ${everyone} picked today` : ''}`,
     next: waiting ? 'under way' : jobs.syncing ? 'updating apps' : `next run ${day(done || now >= start ? start + DAY_MS : start)}`, busy: waiting};
 }
 /* Hub, Status (owner, 9 Dec: learned:D-ST-1): what needs a look first (people and servers, one card), then Today (what the hub used
@@ -1277,7 +1278,7 @@ function Background({hub, live}: {hub: Hub; live: Live}) {
     // Called at once (the refresher makes one run a minute however many calls come: learned:L-RF-02); one marked while an app waited,
     // or a failed call's one more try (a minute on at least), is made by a run.
     // A person's copies of their Home are made again behind (worker/kept.ts) once what they watched, or a setup just saved, has settled.
-    ...(jobs.keptDue === undefined ? [] : [{name: 'Homes kept ready', line: 'Makes a fresh copy of a Home after something on it changes, so it’s there when an app opens.', every: waits('kept'), last: ran(jobs.keptAt ?? null),
+    ...(jobs.keptDue === undefined ? [] : [{name: 'Homes ready to open', line: 'Makes a fresh copy of a Home after something on it changes, so it’s there when an app opens.', every: waits('kept'), last: ran(jobs.keptAt ?? null),
       next: jobs.keptDue ? `${jobs.keptDue} ${jobs.keptDue === 1 ? 'Home' : 'Homes'} to do · ${soon}` : 'when something changes'}]),
     (notice => {
       const turn = notice?.again ? Math.max(next, Math.ceil((notice.at + 60) * 1000 / step) * step) : next;
@@ -1293,13 +1294,13 @@ function Background({hub, live}: {hub: Hub; live: Live}) {
     ...(jobs.leftDue === undefined ? [] : [{name: 'Leaving old servers', line: 'Removes the setups left on a server the hub moved away from.', every: 'Once a day for each, for up to 30 days. A person’s own waits until their history is on the new server, and their 30 days start then.', last: ran(jobs.leftAt ?? null),
       next: jobs.leftDue ? `${jobs.leftDue} to remove · ${soon}` : 'after a move'}]),
     // The hub's AIOStreams setup given to the other Streams servers listed (worker/native.ts, ready): only while some are listed.
-    ...(!hub.streamsAlso?.length ? [] : [{name: 'Keeping streams ready', line: 'Keeps the stream setup on the next in line the same as the live one, so it can answer when that one fails.', every: waits('ready'), last: ran(jobs.streamsAt ?? null),
+    ...(!hub.streamsAlso?.length ? [] : [{name: 'Keeping streams ready', line: 'Keeps the stream setup on the backup the same as the one in use, so it can answer when that one fails.', every: waits('ready'), last: ran(jobs.streamsAt ?? null),
       next: jobs.streamsBehind ? `${jobs.streamsBehind} getting ready · ${soon}` : 'after a change'}]),
     // Each person's setup kept on the other Home servers listed (worker/native.ts, homesReady): only while some are listed.
-    ...(!hub.homesAlso?.length ? [] : [{name: 'Keeping Homes ready', line: 'Keeps everyone’s Home setup on the next in line the same as the live one, so the hub can move everyone there at once.', every: waits('ready'), last: ran(jobs.homesAt ?? null),
+    ...(!hub.homesAlso?.length ? [] : [{name: 'Keeping Homes ready', line: 'Keeps everyone’s Home setup on the backup the same as the one in use, so the hub can move everyone there at once.', every: waits('ready'), last: ran(jobs.homesAt ?? null),
       next: jobs.homesDue ? `${jobs.homesDue} ${jobs.homesDue === 1 ? 'person' : 'people'} getting ready · ${soon}` : 'after a change'}]),
     // The servers in use checked, Home moved by itself, Streams reported (worker/failover.ts): only while a list exists.
-    ...(!hub.streamsAlso?.length && !hub.homesAlso?.length ? [] : [{name: 'Watching servers', line: 'Checks the live servers, and every listed server once an hour. Moves Home to the next in line when the live one stops answering, and says when streams come from another.', every: `${(jobs.every ?? 300) <= 60 ? 'Every minute' : `Every ${Math.round((jobs.every ?? 300) / 60)} minutes, and every minute while apps are failing`}. Each server on the lists once an hour.`, last: ran(jobs.last ?? null),
+    ...(!hub.streamsAlso?.length && !hub.homesAlso?.length ? [] : [{name: 'Watching servers', line: 'Checks the servers in use, and every listed server once an hour. Moves Home to the backup when the one in use stops answering, and says when streams use another.', every: `${(jobs.every ?? 300) <= 60 ? 'Every minute' : `Every ${Math.round((jobs.every ?? 300) / 60)} minutes, and every minute while apps are failing`}. Each server on the lists once an hour.`, last: ran(jobs.last ?? null),
       next: soon}]),
     // A new line under Needs a look told to the manager (worker/needs.ts): only while notifications are on, on a device or at an address.
     ...(!hub.failover?.notify && !hub.push ? [] : [{name: 'Telling you what needs a look', line: 'Sends you one notification when something new lands under Needs a look, naming the person.', every: 'Every 15 minutes at most, while notifications are on.', last: ran(jobs.needsAt ?? null), next: soon}]),
@@ -1311,20 +1312,20 @@ function Background({hub, live}: {hub: Hub; live: Live}) {
     // full as it begins: worker/trakt.ts, hold). A short wait, which comes several times on a usual day, is said on the group's line
     // (until when) and leaves Background work folded (owner, 9 Dec: learned:D-ST-1).
     // (What waits for Trakt is said once, on the group's line, below.)
-    {name: 'Trakt sync: here to Trakt', line: 'Tells Trakt what you watch as you watch it, and once a day sends anything that didn’t get there.', every: `As each person plays, ${paceOf(jobs.every)}, and the daily send from ${time(start)}.`, last: ran(jobs.last), next: soon,
+    {name: 'Trakt sync: apps to Trakt', line: 'Tells Trakt what you watch as you watch it, and once a day sends anything that didn’t get there.', every: `As each person plays, ${paceOf(jobs.every)}, and the daily send from ${time(start)}.`, last: ran(jobs.last), next: soon,
       look: !!waited?.warn},
     // Trakt sync (worker/sync.ts): in the same background run, one person each run, so each is looked at about every 20 minutes
     // while they use their apps (hourly otherwise), or longer once more than four people sync (the hub says how long; never how many).
-    ...(hub.scrobble ? [{name: 'Trakt sync: Trakt to here', line: `Every ${hub.syncEvery ?? 20} minutes while you’re using your apps, and hourly otherwise, brings in what you watched in other Trakt apps.`, every: 'One person at a time, so it takes longer once more than four people sync.', last: jobs.matching ? `${ran(jobs.matched ?? null)} · ${jobs.matching} ${jobs.matching === 1 ? 'person' : 'people'}` : 'Nobody has it on yet',
+    ...(hub.scrobble ? [{name: 'Trakt sync: Trakt to apps', line: `Every ${hub.syncEvery ?? 20} minutes while you’re using your apps, and hourly otherwise, brings in what you watched in other Trakt apps.`, every: 'One person at a time, so it takes longer once more than four people sync.', last: jobs.matching ? `${ran(jobs.matched ?? null)} · ${jobs.matching} ${jobs.matching === 1 ? 'person' : 'people'}` : 'Nobody has it on yet',
       next: jobs.matching ? soon : 'once someone turns it on'}] : []),
     {name: 'Keeping Trakt and MDBList matched', line: 'Once a day, copies between Trakt and MDBList what one has and the other is missing.', every: `Every day at ${time(start)}.`, last: ran(jobs.ran), next: jobs.checking ? 'under way' : `next run ${day(daily)}`},
     // What was watched here and a person's MDBList lacks (worker/sync.ts, leftovers): once a day each, for whoever has MDBList
     // sync on and played something since.
-    {name: 'Filling gaps in MDBList', line: 'Once a day, sends MDBList anything you watched here that it missed.', every: `Every day from ${time(start)}.`, last: jobs.listers ? ran(jobs.listed ?? null) : 'Nobody has MDBList sync on yet',
+    {name: 'Filling gaps in MDBList', line: 'Once a day, sends MDBList anything you watched in your apps that it missed.', every: `Every day from ${time(start)}.`, last: jobs.listers ? ran(jobs.listed ?? null) : 'Nobody has MDBList sync on yet',
       next: jobs.listers ? `next run ${day(jobs.listed && new Date(jobs.listed * 1000).toISOString().slice(0, 10) === new Date(now).toISOString().slice(0, 10) ? start + DAY_MS : Math.max(start, next))}` : 'once someone does'},
     // Bringing a person's places level (worker/level.ts): once, when a sync is turned on or their setup moves to another server,
     // a little each run that nothing else needs, one person at a time.
-    {name: 'Bringing in history', line: 'Once, when you turn a sync on, copies your whole history so every place starts the same.', every: 'Also after a move to another AIOMetadata server. One person at a time, a little each run.', last: `${ran(jobs.levelAt ?? null)}${jobs.levelling ? ` · ${jobs.levelling} ${jobs.levelling === 1 ? 'person' : 'people'} under way` : ''}`,
+    {name: 'Copying watch history', line: 'Once, when you turn a sync on, copies your whole history so every place starts the same.', every: 'Also after a move to another AIOMetadata server. One person at a time, a little each run.', last: `${ran(jobs.levelAt ?? null)}${jobs.levelling ? ` · ${jobs.levelling} ${jobs.levelling === 1 ? 'person' : 'people'} under way` : ''}`,
       next: jobs.levelling ? soon : 'when someone turns a sync on'},
     // A copy of each person's history on their own server (worker/history.ts), for everyone with a setup of their own: a first copy at once,
     // then half an hour after something of theirs changed and weekly regardless, a few people a run; used only when their setup has to be
@@ -1363,7 +1364,7 @@ function Background({hub, live}: {hub: Hub; live: Live}) {
     // Once a week, which titles the ready-made worlds and studios rows hold (worker/suggest.ts), for "Because you watched" in Add row.
     // Once a day, what is going on in film (worker/moments.ts), for everyone's Right now row: TMDB with the hub's key, Wikidata and
     // Wikipedia's page counts with none. Nothing anyone watches is read or sent.
-    {name: 'What’s going on in film', line: 'Looks up big releases and who is being remembered, for the picked rows.', every: waits('moments'), last: `${ran(jobs.momentsAt ?? null)}${picks?.busy && jobs.momentsAt ? ` · on ${farOf(jobs)}` : ''}`, next: !hub.tmdb ? 'once the hub has a TMDB key' : picks?.busy && jobs.momentsAt ? 'being picked for' : undefined},
+    {name: 'What’s going on in film', line: 'Looks up big releases and who is being remembered, for the daily rows.', every: waits('moments'), last: `${ran(jobs.momentsAt ?? null)}${picks?.busy && jobs.momentsAt ? ` · on ${farOf(jobs)}` : ''}`, next: !hub.tmdb ? 'once the hub has a TMDB key' : picks?.busy && jobs.momentsAt ? 'being picked for' : undefined},
     // Once a day, what each service's and each genre's folder lists (worker/services.ts), from TMDB with the hub's key (a genre's once a
     // week) and public charts and lists: a few folders a run, only those some Home shows.
     // With the folders the last day's round made without every source answering (worker/services.ts, `missed`).
@@ -1387,9 +1388,12 @@ function Background({hub, live}: {hub: Hub; live: Live}) {
     {name: 'Trakt and MDBList', state: (jobs.traktUntil ?? 0) * 1000 > now ? `Trakt asked us to wait until ${time(jobs.traktUntil! * 1000)}. ${jobs.waiting ? `${changes(jobs.waiting)} go to Trakt by themselves then.` : 'Nothing goes to Trakt before then.'}`
       : jobs.waiting ? `${changes(jobs.waiting)} waiting for Trakt. They go by themselves.`
       : unanswered ? 'Trakt isn’t answering just now. The hub tries again by itself.'
-      : levels.length ? `Bringing in history for ${levels.length} ${levels.length === 1 ? 'person' : 'people'}.`
-      : jobs.matching || jobs.listers ? 'Everything is up to date.' : 'Nobody has a sync on yet.', rows: syncing},
-    {name: 'Rows', state: picks?.busy ? `Picked rows: ${farOf(jobs)}.` : 'Everyone’s rows are up to date.', rows},
+      : levels.length ? `Copying watch history for ${levels.length} ${levels.length === 1 ? 'person' : 'people'}.`
+      : jobs.matching || jobs.listers ? 'Everything is up to date.' : 'Nobody has a sync on yet.', rows: syncing,
+      // Someone's history copy stopped for now, or not yet back in their apps: they put themselves right, so they are said here, a line
+      // each, and never under Needs a look (src/data.ts, backgroundNotes; owner, 11 Dec: learned:D-ST-2).
+      notes: backgroundNotes(hub.people, now)},
+    {name: 'Rows', state: picks?.busy ? `Daily rows: ${farOf(jobs)}.` : 'Everyone’s rows are up to date.', rows},
   ];
   // The summary, always shown: how many jobs need a look (a row flagged `look`, marked with a dot below), else falling behind (the
   // warning above the jobs), else all on time; and when the last run was. Folded, the jobs that need a look and the two warnings are
@@ -1422,12 +1426,12 @@ function Background({hub, live}: {hub: Hub; live: Live}) {
       {!runs.warn && runs.line && <p className="muted small background-day" title={runs.count}>{runs.line}</p>}
       {behind}
       {traktLine}
-      {levels.length > 0 && <div className="card levels"><h3>Bringing in history</h3>
+      {levels.length > 0 && <div className="card levels"><h3>Copying watch history</h3>
         <ul>{levels.map(person => {const level = person.level!, share = level.total ? Math.min(100, Math.round(level.done / level.total * 100)) : 0;
           return <li key={person.id}><div className="level-head"><span>{person.name}</span><span className="muted small">{level.total ? `${count(level.done)} of ${count(level.total)}` : 'Getting started'}</span></div>
             <span className="bar" role="progressbar" aria-valuenow={share} aria-valuemin={0} aria-valuemax={100} aria-label={`${person.name}: ${share}% done`}><i style={{width: `${share}%`}}/></span></li>;})}</ul></div>}
       {groups.map(group => <div key={group.name} className="job-group">
-        <div className="group-head"><h3>{group.name}</h3><p className="muted small">{group.state}</p></div>
+        <div className="group-head"><h3>{group.name}</h3><p className="muted small">{group.state}</p>{'notes' in group && group.notes?.map(note => <p key={note} className="muted small group-note">{note}</p>)}</div>
         <ul className="accounts jobs">{group.rows.map(jobRow)}</ul>
       </div>)}
       <button type="button" className="link small" aria-expanded={often} onClick={() => setOften(!often)}>{often ? 'Hide how often each runs' : 'How often each runs'}</button>
@@ -1572,8 +1576,8 @@ function lastCall(notice: {at: number; result: string | null} | null | undefined
    the refresh address, each a card. */
 type Side = 'home' | 'streams';
 const SIDES = {
-  home: {title: 'Home and posters', server: 'aiometadata', name: 'AIOMetadata', at: '/api/host/homes', order: 'Drag to reorder. The top one is live.', added: 'Added to the end of the list.', made: 'Picking one checks it first, then adds it to the end of the list.', gone: 'Everyone’s setups there are removed, and it stops standing by.'},
-  streams: {title: 'Streams', server: 'aiostreams', name: 'AIOStreams', at: '/api/host/streams', order: 'Drag to reorder. The top one is live.', added: 'Added to the end of the list.', made: 'Picking one checks it first, then adds it to the end of the list.', gone: 'The hub’s setup there is removed, and it stops standing by.'},
+  home: {title: 'Home and posters', server: 'aiometadata', name: 'AIOMetadata', at: '/api/host/homes', order: 'Drag to reorder. The top one is in use.', added: 'Added to the end of the list.', made: 'Picking one checks it first, then adds it to the end of the list.', gone: 'Everyone’s setups there are removed, and it stops standing by.'},
+  streams: {title: 'Streams', server: 'aiostreams', name: 'AIOStreams', at: '/api/host/streams', order: 'Drag to reorder. The top one is in use.', added: 'Added to the end of the list.', made: 'Picking one checks it first, then adds it to the end of the list.', gone: 'The hub’s setup there is removed, and it stops standing by.'},
 } as const;
 /* Public servers' uptime (worker/uptime.ts), asked once when the card opens; null until it answers, and in the preview, which asks nothing
    outside its own made-up hub. A server is named as the tracker names it, else by its host (nameOf). */
@@ -1593,7 +1597,7 @@ function Servers({hub, live, toast}: {hub: Hub; live: Live; toast: Toast}) {
   useEffect(() => {const timer = window.setInterval(() => setNow(Date.now()), 30_000); return () => window.clearInterval(timer);}, []);
   const list = (side: Side) => <ServerList side={side} hub={hub} live={live} toast={toast} now={now} uptimes={uptimes}/>;
   return <section className="servers" id="servers">
-    <div className="section-head"><div><h2>Servers</h2><p className="muted">Your hub stands on two outside services, each with a list. The top one is live. The next in line is kept ready, and if the top one fails, the hub moves everyone there by itself and tells you.</p></div></div>
+    <div className="section-head"><div><h2>Servers</h2><p className="muted">Your hub stands on two outside services, each with a list. The top one is in use. The first working one below it is the backup, kept ready: if the top one fails, the hub moves everyone there by itself and tells you.</p></div></div>
     {list('home')}
     {list('streams')}
     <p className="muted small keys-line">{keysLine(hub, uptimes, now)}</p>
@@ -1619,18 +1623,18 @@ function keysLine(hub: Hub, uptimes: Uptimes | null, now: number) {
 type Listed = NonNullable<Hub['homesAlso']>[number] & {missing?: string[]};
 const DAY_S = 86_400;
 function stateOf(hub: Hub, side: Side, url: string, one: Listed | null, now: number, named: (url: string) => string): {dot: string; text: string; off?: boolean} {
-  if (one?.failing) return {dot: 'bad', off: true, text: `${one.failing.why === 'refused' ? 'Not passing its checks' : 'Not answering'} since ${clock(one.failing.since * 1000)}`};
+  if (one?.failing) return {dot: 'bad', off: true, text: `${one.failing.why === 'refused' ? 'Not working' : 'Not answering'} since ${clock(one.failing.since * 1000)}`};
   if (one) {
     // (Kept ready a week after it stopped being the next in line: worker/api.ts, keptUntil.)
     // Setups kept there for now: how many, and until when they are removed (owner, 9 Dec: "ready until" did not say they exist).
     if (one.role !== 'next') return {dot: 'off', text: one.until && one.until * 1000 > now ? `Standing by · still set up for ${one.people ? `${one.people} ${one.people === 1 ? 'person' : 'people'}` : 'the hub'} until ${dayOf(one.until)}, then cleared` : 'Standing by'};
-    if (one.ready) return {dot: 'ok', text: `Next in line · Ready${side === 'streams' ? offeredNote(hub, one.missing ?? []) : ''}`};
-    if (one.refused) return {dot: 'bad', text: 'Next in line · Didn’t accept the hub’s setup yet. The hub tries again every few minutes.'};
-    return {dot: 'wait', text: side === 'streams' ? `Next in line · Getting ready${offeredNote(hub, one.missing ?? [])}` : `Next in line · Getting ready: ${one.done ?? 0} of ${one.of ?? 0}`};
+    if (one.ready) return {dot: 'ok', text: `Backup · Ready${side === 'streams' ? offeredNote(hub, one.missing ?? []) : ''}`};
+    if (one.refused) return {dot: 'bad', text: 'Backup · Didn’t accept the hub’s setup yet. The hub tries again every few minutes.'};
+    return {dot: 'wait', text: side === 'streams' ? `Backup · Getting ready${offeredNote(hub, one.missing ?? [])}` : `Backup · Getting ready: ${one.done ?? 0} of ${one.of ?? 0}`};
   }
   const failing = hub.failover?.failing?.find(item => item.side === side && item.url === url), moved = hub.failover?.moved;
   if (failing) return {dot: 'bad', text: `In use · Didn’t answer the hub’s check at ${clock((failing.at ?? 0) * 1000)}`};
-  if (side === 'home' && moved && !moved.of && now / 1000 - moved.at < DAY_S) return {dot: 'ok', text: `Moved here at ${clock(moved.at * 1000)}: ${moved.from} stopped answering`};
+  if (side === 'home' && moved && !moved.of && now / 1000 - moved.at < DAY_S) return {dot: 'ok', text: `In use since ${clock(moved.at * 1000)}: ${moved.from} stopped answering`};
   const state = serverState(hub, SIDES[side].server, now);
   return {dot: state.dot, text: `In use · ${state.text}`};
 }
@@ -1639,7 +1643,7 @@ function stateOf(hub: Hub, side: Side, url: string, one: Listed | null, now: num
 function streamsLine({since, asked, failed, none}: NonNullable<Hub['streams']>): string {
   const day = new Date(`${since}T12:00:00Z`).toLocaleDateString(undefined, {day: 'numeric', month: 'short'}), times = (n: number) => n === 1 ? 'once' : `${n} times`;
   return [`Since ${day}, apps asked for versions ${times(asked)}.`,
-    failed ? `AIOStreams gave none ${times(failed)} for titles played here before.` : 'AIOStreams never failed to answer.',
+    failed ? `AIOStreams gave none ${times(failed)} for titles someone here has played before.` : 'AIOStreams never failed to answer.',
     none ? `${times(none)[0].toUpperCase()}${times(none).slice(1)} it had none for a title nobody here has played, which may have none anywhere.` : ''].filter(Boolean).join(' ');
 }
 /* One side's list. Each change is saved at once; making another the top first asks before it does; removing one asks too. */
@@ -1658,7 +1662,7 @@ function ServerList({side, hub, live, toast, now, uptimes}: {side: Side; hub: Hu
   const makeFirst = ({url, rest}: {url: string; rest: string[]}) => {
     setFirst(null); setBusy(true);
     void live.call('PUT', '/api/host', {aiostreams: side === 'streams' ? url : hub.hostUrl, aiometadata: side === 'home' ? url : hub.metaUrl ?? ''}).then(async () => {
-      toast(`${named(url)} is live now`); live.apps();
+      toast(`${named(url)} is in use now`); live.apps();
       if (rest.join(' ') !== urls.filter(one => one !== url).join(' ')) await live.call('PUT', what.at, {list: rest}).catch((error: Error) => toast(error.message, true));
       return live.reload();
     }, (error: Error) => toast(error.message, true)).finally(() => setBusy(false));
@@ -1731,7 +1735,7 @@ function ServerSheet({side, hub, url, name, at, state, up, left, onRemove, onClo
   return <Sheet title={name} onClose={onClose}>
     <dl className="server-facts">
       <dt>Address</dt><dd>{url}</dd>
-      <dt>{at === 0 ? 'Live' : one?.role === 'next' ? 'Next in line' : 'Standing by'}</dt><dd>{state.text}</dd>
+      <dt>{at === 0 ? 'In use' : one?.role === 'next' ? 'Backup' : 'Standing by'}</dt><dd>{state.text}</dd>
       {side === 'home' && one?.role === 'next' && <><dt>People ready there</dt><dd>{(one.of ?? 0) ? `${Math.min(one.done ?? 0, one.of ?? 0)} of ${peopleCount(one.of ?? 0)}` : 'Nobody has a Home yet'}</dd></>}
       {side === 'streams' && <><dt>Sources</dt><dd>{sourcesLine(hub, at ? one?.missing ?? [] : hub.missing ?? [])}</dd></>}
       {/* With the hub's SubSource key: whether this server has SubSource (worker/api.ts, subsourceKey). */}
@@ -1739,7 +1743,7 @@ function ServerSheet({side, hub, url, name, at, state, up, left, onRemove, onClo
       <dt>Uptime</dt><dd>{up ? `${percent(up.d30)} over the last 30 days` : 'The uptime tracker doesn’t list it'}</dd>
       {left && <><dt>Old setups</dt><dd>{leavingLine([left], () => name)}</dd></>}
     </dl>
-    {at === 0 ? <p className="muted small">This is the live one, so it can’t be removed. Move another to the top first.</p>
+    {at === 0 ? <p className="muted small">This one is in use, so it can’t be removed. Move another to the top first.</p>
       : <div className="split"><button type="button" className="ghost" onClick={onRemove}>Remove</button></div>}
   </Sheet>;
 }
@@ -1775,7 +1779,7 @@ function PublicServers({live, got: given, side = 'home', current = '', taken = [
 function actedLine(hub: Hub, id: keyof typeof SERVER_NAMES, named: (url: string) => string) {
   const moved = hub.failover?.moved, streams = hub.failover?.streams;
   if (id === 'aiometadata' && moved?.of) return `Moving everyone to ${moved.to}: ${moved.done ?? 0} of ${peopleCount(moved.of)} so far.`;
-  return id === 'aiostreams' && streams ? `Streams have come from ${streams.from} since ${clock(streams.since * 1000)}: ${streams.was} stopped answering.` : '';
+  return id === 'aiostreams' && streams ? `Streams have used ${streams.from} since ${clock(streams.since * 1000)}: ${streams.was} stopped answering.` : '';
 }
 /* How many of the hub's sources a listed Streams server does not offer (worker/api.ts, setStreams). */
 const notOffered = (hub: Hub, missing: string[]) => missing.filter(id => id === 'library' || hub.defaults.sources.includes(id)).length;

@@ -4,7 +4,8 @@
    - limit: at it: "You’ve reached today’s limit. Plays start again in about 6 hours." A length of time, never a clock time (src/data.ts, inAbout,
      as everywhere the reset is said): the hub cannot be sure of a device's time zone. Limits start again at 00:00 UTC (requests.ts).
    - trakt: Trakt asked them to sign in again (the Needs a look line 'trakt-again'): opens their Accounts.
-   - silent: an app of theirs stopped reporting plays (the line `silent <device>`): "Strand stopped reporting plays. Check it’s up to date."
+   - silent: an app of theirs stopped reporting plays (the line `silent <device>`): "Looks like you’re watching on Strand, but it isn’t sending
+     your progress. Check it’s up to date."
    - refused: Trakt refused their own account in the last day (`refused`, its status: trakt.ts, ACCOUNT_REFUSED), so it isn't taking their
      plays: locked (423), or a list or their watchlist full (420). Theirs alone to put right, so them alone (owner, 11 Dec: learned:D-ST-2).
    Not while they are paused or have left (nothing of theirs runs then), and never about either. Each kind at most once a day for each
@@ -25,7 +26,7 @@ export function linesOf(person: Facts, time: number): Line[] {
   else if (person.limit > 0 && person.count >= person.limit * NEAR) line('near', `near ${day(time)}`, 'Daily limit', `You’ve used ${Math.floor(person.count / person.limit * 100)}% of today’s limit.`, '#/me/you');
   if (person.needs.includes('trakt-again')) line('trakt', 'trakt-again', 'Trakt', 'Trakt needs you to sign in again.', '#/me/accounts');
   else if (person.refused && REFUSED_SAID[person.refused]) line('refused', `refused ${person.refused}`, 'Trakt', REFUSED_SAID[person.refused], '#/me/accounts');
-  for (const need of person.needs) if (need.startsWith('silent ')) {const device = need.slice(7), app = device.split(' · ')[0] || 'An app'; line('silent', need, 'Your apps', `${app} stopped reporting plays. Check it’s up to date.`, '#/me/devices');}
+  for (const need of person.needs) if (need.startsWith('silent ')) {const device = need.slice(7), app = device.split(' · ')[0] || 'one of your apps'; line('silent', need, 'Your apps', `Looks like you’re watching on ${app}, but it isn’t sending your progress. Check it’s up to date.`, '#/me/devices');}
   return out;
 }
 /* What is kept between looks, by person and key (`told`) and by person and kind (`last`). */

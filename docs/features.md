@@ -26,6 +26,9 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](conf
   follows their group's, and a group's the hub's, until something on it is changed; it then says so, with the way back: "Go
   back to Family's Home" for a person, "Use the hub's Home again" for a group, and for the hub's own "Back to the starting
   Home", the one a new hub starts with, after saying what it replaces.
+- **Each row pictured as it is in the apps.** A row of titles, a single list added as a row included, shows its posters; a collection
+  (My lists, Lists I liked, Shared by a name, a row of folders) shows its tiles' pictures as the apps do, stacked the same way, up to
+  three (learned:D-HM-2).
 - **What differs from the Home above.** A person's Home of their own, or a group's, shows how it differs from the one it would
   follow in the list itself. A filled dot beside a row added or switched on there, an outlined one beside a row moved, renamed or with
   its folders arranged there; its words on hover or a tap ("Moved here", "Renamed from Trending Movies"). A row only the Home above
@@ -33,10 +36,10 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](conf
   Family group's Home"), each with Add here. "Reset to the hub's Home" sits beside "Drag to reorder", only when there is something to
   reset (asked first). Worked out on the site from the two Homes; nothing more is kept. A Home that follows the one above says none of it.
 - **Opens at once.** The hub answers an app from the last good copy of that person's Home and asks for a fresh one behind it.
-  After they watch, tick, save, drop or change a setting, the app waits for the new answer, so nothing looks undone. A picked row
+  After they watch, tick, save, drop or change a setting, the app waits for the new answer, so nothing looks undone. A daily row
   just picked is made ahead too, once its pick reaches their setup, so its first open is from a copy as well.
 - **There while AIOMetadata is down.** The last good copy stands in, up to three days old, and the Servers card says so.
-  Background work has a line, Homes kept ready. (`KEPT` set to `off` turns kept copies off.)
+  Background work has a line, Homes ready to open. (`KEPT` set to `off` turns kept copies off.)
 - **Titles opened lately open while AIOMetadata is down.** Continue Watching, Next Up, and the page, seasons and episodes of a
   title the person opened in the last three days are kept as their server last gave them, and stand in only when it fails; while
   it answers, the app always gets its fresh answer. Where they got to in a title is the latest the hub heard. Nothing new plays
@@ -65,7 +68,7 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](conf
   downloads, as one set per person that every row suggesting something new leaves out. Known by IMDb or TMDB id alike.
 - **Watched titles** is one choice under Playback (the hub's, a group's or their own): left out of suggestions, left out
   everywhere, or shown everywhere. Rows for an occasion or a chart (a season, a Top 10, a big release, someone remembered) always show everything.
-- **Picked rows.** Rows the hub fills daily for each person with the best of everything it could show them, from what they watch
+- **Daily rows.** Rows the hub fills daily for each person with the best of everything it could show them, from what they watch
   and what is going on in film: More from a movie series, Before a big release, Because you watched or downloaded, Pick back up,
   Remembering someone, More with an actor, a director's films ("Denis Villeneuve, director of Dune"), the season, New to stream, a
   Top 10 where they watch, their genres, Something different. Each is scored by how much it is about them (their watchlist, a series
@@ -73,8 +76,8 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](conf
   kind's place in the order. Only one good enough is shown, the best highest, never two of a kind side by side; a row with nothing
   good enough that day is left off Home in the apps. A quiet day still has one row: this week's Top 10 or what is new to stream.
   Each says why it is there ("On your watchlist · you've seen Dune and Dune: Part Two · out 15 Dec").
-- **Five places.** A new Home has two picked rows right after Watchlist, then one each after Trending Shows, Genres and Top Rated
-  Shows. Add row adds another ("A picked row"); Remove switches one off. On the site each has a pill where other rows have their
+- **Five places.** A new Home has two daily rows right after Watchlist, then one each after Trending Shows, Genres and Top Rated
+  Shows. Add row adds another ("A daily row"); Remove switches one off. On the site each has a pill where other rows have their
   switch, with the number Kinds of pick uses: "Picked · Row 2" on a row named by its pick ("Remembering Michael Caine"), so it is told
   from the rest; "Row 2" on one titled "Today's pick" (on a hub's or group's Home, or a person's with nothing today, which reads
   "Nothing good enough today").
@@ -82,12 +85,12 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](conf
   until switched on under Kinds of pick.
 - **Kinds of pick.** One list under the rows: each kind in order, what it gives today and why, and which row holds it (a kind in
   two rows names each row's pick beside its number: "Row 1 Before Dune: Part Three", "Row 3 Before Avengers: Doomsday"). Higher in
-  the list counts for more; drag to reorder, switch a kind off (its place keeps its weight), Reset order. Each kind's switch is set
+  the list wins more often; drag to reorder, switch a kind off (its place keeps its weight), Reset order. Each kind's switch is set
   on its own, for the hub, a group or one person: someone who switches one kind still follows the hub or their group for every
   other, and each line says where its switch is from, with its own reset.
 - **A pick is theirs to change.** Keep it, swap it for one of the day's other options (best first, each with why, those good
   enough first), or ask never to be picked for from a title or a person again. A row with nothing good enough today says so.
-- **A change is picked in the next run.** A picked row added, or kinds or a limit changed, is picked within minutes,
+- **A change is picked in the next run.** A daily row added, or kinds or a limit changed, is picked within minutes,
   ahead of the rest of the background work. The row says when it is ready by, in the viewer's own time, as Add row's toast does,
   says so if it is taking longer, and fills where it is without a reload.
 - **Rows that turn.** Recommended and Because you watched show a different part of their first page four times a day, so the
@@ -115,7 +118,7 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](conf
   can add them to a person's Home, a group's or the hub's, where they reach everyone who follows it. The sharer sees each of their
   lists once: one already in their My lists or Lists I liked is left out of the shared row on their Home. A list no longer
   shared leaves every Home that had it.
-- **The hub's and a group's Home** show in their picked rows what is going on that is good enough for anyone, with its posters, and
+- **The hub's and a group's Home** show in their daily rows what is going on that is good enough for anyone, with its posters, and
   say each person's own picks may come first.
 
 ## Search
@@ -208,7 +211,7 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](conf
   tooltip, and pressed, a small menu of everyone in it, each a link to their Activity (its ⋯ is the place and quality alone). On
   someone's own, their line says "with Ada" (a link to Ada's Activity on the manager's view); Not me, in its ⋯, takes a play counted for
   them off their history here and off their Trakt. learned:D-WT-1.
-- **Downloads and unreported plays count as interest**, never as watched: they seed picked rows and Recommended, and nothing
+- **Downloads and unreported plays shape suggestions**, never marked watched: they seed daily rows and Recommended, and nothing
   downloaded or played without a report is marked watched or sent to Trakt or MDBList.
 - **Connect** Trakt or MDBList, on the Accounts page, and the hub only reads: it fills their rows and sends nothing.
   (Trakt is offered only where the copy has its own Trakt app, `TRAKT_CLIENT_ID`.)
@@ -216,7 +219,7 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](conf
   (their Trakt watchlist shows as saved in their apps).
 - **What syncs.** Watch, mark watched or unwatched, save or un-save, drop or un-drop a show, or clear Continue Watching in any
   app, and each account whose sync is on gets it. A tick reaches Trakt only once their own server has taken it.
-- **Bringing in their history.** Turning a sync on, or a server move, brings every connected place level once, in the
+- **Copying their watch history.** Turning a sync on, or a server move, brings every connected place level once, in the
   background, with a bar on their page. It only adds. Earlier plays go to Trakt only if they say Add them, and only the ones
   still ticked in the list: one they untick is left off Trakt for good and never offered again. With every one unticked, the button
   is Leave these off: all of them left off for good, nothing sent. An episode with no date of its own goes to Trakt dated by its
@@ -346,16 +349,16 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](conf
   Send a test for the address) and Change. Refresh address: "On · host · Last called 12:01" and Change, while the last call went
   through; otherwise how it went, with Call it now and Change. Servers and Needs a look are already that short.
 - **Servers card**, under Hub, Status: "Your hub stands on two outside services, each with a list." A list for each side, Home and
-  posters (AIOMetadata) and Streams (AIOStreams), the same shape, and the place is the role: the top one is live; the first server under
-  it that is not failing is the next in line, the only one kept ready ("Next in line · Getting ready: 7 of 12", "Next in line · Ready");
+  posters (AIOMetadata) and Streams (AIOStreams), the same shape, and the place is the role: the top one is in use; the first server under
+  it that is not failing is the backup, the only one kept ready ("Backup · Getting ready: 7 of 12", "Backup · Ready");
   everything further down is "Standing by", with nothing made there. A server whose checks failed twice in a row, or that failed as the
-  hub tried to move there, is greyed wherever it sits ("Not answering since 19:42", "Not passing its checks since 14:05") and sinks below
+  hub tried to move there, is greyed wherever it sits ("Not answering since 19:42", "Not working since 14:05") and sinks below
   the first one that passes; nothing climbs back by itself. Each listed server is checked once an hour, once for the whole site. Rows
   are named as the uptime tracker names the server (Yeb, Midnight, Viren), with its uptime over 30 days; the address is in its detail.
-  For a day after the hub moved Home by itself, the top row says why ("Moved here at 19:42: Yeb stopped answering"). As Home's rows:
+  For a day after the hub moved Home by itself, the top row says why ("In use since 19:42: Yeb stopped answering"). As Home's rows:
   the grip is the one way to reorder (pointer, touch or keyboard), and tapping a row opens it (address, place, uptime, people ready there,
   or for Streams which sources it offers: "Offers all 5 sources your hub uses", "4 of 5 sources (Torrentio isn't offered)"). The top is
-  the live one: a new top is, for Home, the move, asked first ("Move everyone to Yeb now?", "Ready for 8 of 12 people. Midnight stays live
+  the one in use: a new top is, for Home, the move, asked first ("Move everyone to Yeb now?", "Ready for 8 of 12 people. Midnight stays live
   for the other 4 until theirs is ready, a few minutes. History follows within minutes, and Midnight stands by next."); for Streams only
   the order each title's versions are asked in, done at once. Remove asks first ("Remove Viren? Everyone's setups there are removed, and
   it stops standing by."); the server then sits at the bottom, greyed, "Leaving · removing setups, 9 of 12 done" (or "saving history
@@ -399,8 +402,8 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](conf
   theirs there at once, sends their settings first to anyone whose setup there missed a change, and then fills each one's history
   from the server they left and the hub's copy. The server left goes to the top of the list, setups kept. Setups on a listed
   server are never removed; taken off the list, they are removed as old ones are, once their history is read. The card says
-  "Also ready", or "Getting ready" with how many people's are. A server that stopped being next in line says "Standing by · ready
-  until 15 Dec" for the week its setups stay. The keys line names where keys are: the live servers, the next in line, any still in
+  "Also ready", or "Getting ready" with how many people's are. A server that stopped being the backup says "Standing by · ready
+  until 15 Dec" for the week its setups stay. The keys line names where keys are: the servers in use, the backups, any still in
   their week, and any with old setups still to be removed. Old setups are said under their list, by the server's name, never on its
   row; one its server answers 401 for (it no longer holds it) counts as removed.
 - **A listed server that turns the setup down.** A Streams or Home server on a list that refuses the hub's setup (an answer, not
@@ -439,19 +442,20 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](conf
   the address's line with Send a test; Change beside, the rest behind it. Nothing set up, it shows how to set it up.
   **Members** turn them on under You (offered once after joining too: "Turn on notifications on this device?", with Not now), and get
   their own (learned:D-NT-2), each with a switch on each device: "You’ve used 80% of today’s limit." (from 80%), "You’ve reached today’s
-  limit. Plays start again in about 6 hours." (how long, never a clock time), "Trakt needs you to sign in again.", and "Strand stopped
-  reporting plays. Check it’s up to date."; and watching together's two (learned:D-WT-1): Asked to watch together, and Your watch
+  limit. Plays start again in about 6 hours." (how long, never a clock time), "Trakt needs you to sign in again.", and "Looks like you’re
+  watching on Strand, but it isn’t sending your progress. Check it’s up to date."; and watching together's two (learned:D-WT-1): Asked to watch together, and Your watch
   sessions (who joined or left the one they started, a title not counted for someone, the starter ending it, and a play refused while
   in one). Each at most once a day; never while paused or after leaving. Their manager sees on their
-  Settings only on how many devices they have them on ("On 2 devices", or "Off"). For the manager, one line when the hub acted by itself or needs the manager, the same one at most once in six hours:
+  Settings only on how many devices they have them on ("On 2 devices", or "Off"). For the manager, one line when the hub acted by itself (titled Switched servers: "Yeb is now in use for Home: Midnight
+  stopped answering for 3 people.") or needs the manager (titled Needs a look), the same one at most once in six hours:
   servers named and people counted. And one line for each new line under Needs a look, naming the person ("Ada: Reached today's
   limit."), or the hub's own ("The hub reached today's budget. Plays start again in about 2 hours."), sent once: not again while it stays, nor within a day of going.
-  Besides the lines above: a person's app that stopped reporting plays ("Banks: Strand on Mac hasn't reported plays since 17 Nov.
-  Ask them to check Strand is up to date.": plays it did not report on 3 days or more of the last week, and no report from it in that
+  Besides the lines above: a person's app that stopped reporting plays ("Banks: Looks like they're watching on Strand on Mac, but it
+  isn't sending their progress (none since 17 Nov). Ask them to check it's up to date.": plays it did not report on 3 days or more of the last week, and no report from it in that
   week; until it reports again); old setups on a server still there after 30 days ("Old setups on Viren couldn't be removed yet. The
   hub keeps trying weekly; your keys may still be there."); "No backup downloaded in 30 days."; and a busy day, past 60% of the
   site's allowance, once a day (the bar on People says it on the page, so it is not a Needs a look line); and the hub's database past 70%
-  of the rows it may read today on the Free plan ("The hub's database has used 72% of what it may read today. If it runs out, apps and
+  of the rows it may read today on the Free plan ("AIOHub has used 72% of today's database allowance. If it runs out, apps and
   this site stop until the day starts again, in about 2 hours."), on top of Needs a look and told once a day. The hub looks every quarter hour at most, and only while
   notifications are on (a device, or an address); its first look notes what is there already. Background work has a line, Telling you what needs a look. Never what anyone
   watches. An address kept before codes were asked for keeps working. Trakt refusing the hub's own app for half an hour is the hub's own line ("Trakt is
@@ -466,7 +470,7 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](conf
 - **A kept copy of each history.** For everyone, made at once, then half an hour after something of theirs changed and weekly
   regardless, a few people a run, locked with the site's own key, never replaced by a smaller answer. If a new setup didn't take it
   in, it is sent again by itself. Background work: Keeping history safe.
-- **When TMDB is down**, picked rows, Recommended, Up Next and the Services folders go on its last answers, up to a month
+- **When TMDB is down**, daily rows, Recommended, Up Next and the Services folders go on its last answers, up to a month
   old. Each answer is kept as long as it is good, so TMDB is asked far less.
 - **Changes always land.** A change saved on the site reaches the apps even if the page was closed or AIOMetadata was down: the
   hub sends it, trying again less often while it can't. After an update, setups are brought up to date by themselves.
@@ -480,11 +484,16 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](conf
 ## For the manager
 
 - **Needs a look**, on top of People and of Hub, Status (with the servers' lines there), only when there is something to do: Trakt to
-  sign in to again, MDBList refusing someone's key, history not in for a day, a profile no app can sign in to, a paused player
+  sign in to again, MDBList refusing someone's key, a profile no app can sign in to, someone's apps failing to sign in for half an
+  hour with none getting in since ("Their apps can’t sign in. Check their account on the streaming server.", gone with the next good
+  sign-in; the apps are told "Couldn’t sign in just now. Try again in a few minutes."), a paused player
   using requests, someone who reached today's limit (with Add 10% today), someone who left the hub (with Bring back and Remove), and
   first, the hub at its daily budget (with Add 10% today for the hub). One rule for the page and for the notifications that tell of each new line.
   Trakt or MDBList not answering, or Trakt asking the hub to wait, is never a line however long it lasts: it goes by itself, and
-  Background work says what waits for Trakt (learned:D-ST-2).
+  Background work says what waits for Trakt (learned:D-ST-2). Nor is someone's history: copying it stopped for a day, or not yet back
+  in their apps after their setup was made again. Both put themselves right; Background work says each, by name, on its Trakt and MDBList
+  group ("Copying Ada’s watch history has stopped for now. It tries again by itself.", "Some of Ada’s history isn’t back in their apps
+  yet. It keeps trying by itself.") (owner, 11 Dec).
 - **Background work**, under Hub, Status: how it all stands in one line ("All 20 jobs on time · last ran at 12:04"), and behind Show
   jobs every job the hub runs by itself in three groups, each with when it last ran, when it runs next and how far it is ("4 of 11
   Homes"). It names a ready-made list gone or nearly empty. A job needs a look when its last call to the refresh address didn't go
