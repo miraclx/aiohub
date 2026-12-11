@@ -947,7 +947,7 @@ limits, NT notifications, ST the manager's Status page, WT watching together, AU
 - Rule: a session is its starter, the people who joined (asked from the starter's page; each joins on their own page) and a start and an
   end. Any title counts, titles changing as they go. One play counts for the group at a time: the first one asked for or playing once it
   is free; it keeps that place while it is heard from, and its own screen goes on to anything. It is free (one rule, amended 11 Dec,
-  below) when its screen said it stopped 2 minutes ago, or it has not been heard from in 15 minutes, or whoever played it left. One play
+  below) when its screen said it stopped 1 minute ago, or it has not been heard from in 5 minutes, or whoever played it left. One play
   at a time (owner, later on 9 Dec, replacing "another play is theirs alone"): until it is free (paused too, however long: amended 11
   Dec, below), someone in the session, the starter included, who asks to play a different title on any device gets the gate's version
   alone (as a pause or a spent limit does): "Another screen is playing for your watch session. Leave it to play something else." (its
@@ -986,7 +986,7 @@ limits, NT notifications, ST the manager's Status page, WT watching together, AU
   - A pause keeps the hold. It held only while the play had moved in the last 5 minutes, and a paused report moves nothing, so pausing
     for 5 minutes, playing another title and going back made two plays where the session means one. Now it holds until the play stops,
     they or whoever played it leave, the starter ends it, or the session idles out (45 minutes with nothing moving: kept, and then the one
-    end for an app gone without a stop; since the hand-over amendment below, 15 minutes with no report frees it, a pause still reporting).
+    end for an app gone without a stop; since the hand-over amendment below, 5 minutes with no report frees it, a pause still reporting).
   - A play refused tells them. When the gate refuses an actual play (a title's versions or its file asked for; never its page opened,
     nor a title opened by its id), that person's devices with "Your watch sessions" on get "You're watching together with Ben", "Leave
     the watch session to play something else.", opening their page, whose bar has Leave. Where a device shows a notification's buttons
@@ -1015,10 +1015,13 @@ limits, NT notifications, ST the manager's Status page, WT watching together, AU
   stop for a seek far, and apps stop then start between episodes, then ask again 30 to 40 seconds later; twice that night (01:42 and
   01:52) the lead screen stopped, another member's different title was let through 9 seconds later without taking the place, and the
   lead screen started again: two titles in one session, the second counted for nobody. Now both decide by one rule (together.ts, free):
-  after a stop, the lead's screen keeps the session for 2 minutes (HANDOFF, in place of the 5), others held and that screen alone going
-  on; then, or after 15 minutes with no report at all (the app gone; a paused app still reports, at least every 10 minutes, so a pause
-  keeps it), the block lifts and the next play takes the place at once. The place is now taken at the ask, not only at the first
-  report: the gate claims it for a play's versions or file asked once it is free (held as "not yet playing", so it lapses 2 minutes on
+  after a stop, the lead's screen keeps the session for 1 minute (HANDOFF, in place of the 5; owner's choice), others held and that
+  screen alone going on; then, or after 5 minutes with no report at all (LEAD_QUIET, was 15; owner's choice: the slowest app seen,
+  Strand on a Mac, reports every 60 to 70 seconds, playing or paused, so that is about four missed reports and a blip), the block lifts
+  and the next play takes the place at once. A paused app's reports are noted only every 10 minutes, so one not noted still refreshes
+  the place, once a minute at most, when its screen has it (front.ts, stillThere): a pause keeps it. The session's own idle end (45
+  minutes with nothing moving) is unchanged. The place is now taken at the ask, not only at the first
+  report: the gate claims it for a play's versions or file asked once it is free (held as "not yet playing", so it lapses 1 minute on
   if the play never starts; a title's page takes nothing), and from then everyone else, the screen that had it too, is held for other
   titles. The claim writes only if the session is as it was read, so of two asking at once one takes it and the other is refused at
   once. What is left: a play that does not ask the hub (a link the app kept) plays on, counted for them alone, until its next ask.
