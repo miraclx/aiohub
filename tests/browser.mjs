@@ -1785,7 +1785,8 @@ await owner.reload(); await owner.locator('.show-open').waitFor();
   assert.match(await hers.locator('.on-device').innerText(), /^Odin · Living room · with Wren/); assert.equal(await hers.locator('.on-device a.whose').getAttribute('href'), '#/person/wren/activity');
   await keep(hers, 'activity-together-own-manager-phone');
   // Ada's own page: "with Wren", plain (her page opens nobody else's), and Not me in its ⋯.
-  await guest.goto(BASE + '/#/me/activity'); const mine = guest.locator('.feed li', {hasText: 'Shared Evening'}); await mine.waitFor();
+  // (Read again: her page was last read while Wren was off, and Wren's name reaches it only from a read made since she is on.)
+  await guest.goto(BASE + '/#/me/activity'); await guest.reload(); const mine = guest.locator('.feed li', {hasText: 'Shared Evening'}); await mine.waitFor();
   assert.match(await mine.locator('.on-device').innerText(), /^Odin · Living room · with Wren/); assert.equal(await mine.locator('.on-device a').count(), 0);
   await mine.getByRole('button', {name: 'Show details'}).click(); await shot(guest, '17-together-own'); await keep(mine, 'activity-together-own-phone');
   assert.equal((await mine.locator('.device-more').innerText()).replace(/\s+/g, ' ').trim(), 'Lagos, NG · Example Fibre · Not me');
