@@ -272,7 +272,7 @@ const resting = new Map<string, {n: number; at: number}>(), PACE = 900;
 /* What a noted report did (for watching together: shared, below): the sitting it went to (`started`), whether that sitting is new, and the
    title or show it finished ('' if none). Nothing when it was not noted. */
 interface Outcome {started: number; fresh: boolean; ended: string}
-async function note(env: Env, hub: string, seat: Seat, kind: 'start' | 'progress' | 'stop' | 'mark', text: string, where: {place: string; net: string}, origin: string, when = Date.now(), asked?: Called | null, counted = false): Promise<Outcome | undefined> {
+async function note(env: Env, hub: string, seat: Seat, kind: 'start' | 'progress' | 'stop' | 'mark', text: string, where: {place: string; net: string}, origin: string, when = Date.now(), asked?: Called | null, counted = false, later?: (work: Promise<unknown>) => void): Promise<Outcome | undefined> {
   let report: {ItemId?: string; PositionTicks?: number; IsPaused?: boolean; MediaSourceId?: unknown; AudioStreamIndex?: unknown; SubtitleStreamIndex?: unknown};
   try {report = JSON.parse(text);} catch {return;}
   const item = canonical(String(report.ItemId ?? '').slice(0, 200)), key = `${hub}/${seat.person}/${item}`, last = noted.get(key) ?? 0, paused = report.IsPaused === true;
@@ -374,7 +374,7 @@ async function note(env: Env, hub: string, seat: Seat, kind: 'start' | 'progress
   // Started, from their see-now list: it leaves the list, with Trakt sync on (seenow.ts). Once a sitting, so nothing is read before.
   if (started && seat.scrobble) await logged('see now', begun(env, hub, seat.person, item));
   // Once per title here in each running copy: the credits report every minute past 90%.
-  if (ended && !ends.has(`${hub}/${seat.person}/${ended}`)) {if (ends.size > 5000) ends.clear(); ends.add(`${hub}/${seat.person}/${ended}`); await spread(env, 'finished', {hub, person: seat.person, title: ended, traktHears: !!seat.trakt && !!seat.scrobble});}
+  if (ended && !ends.has(`${hub}/${seat.person}/${ended}`)) {if (ends.size > 5000) ends.clear(); ends.add(`${hub}/${seat.person}/${ended}`); await spread(env, 'finished', {hub, person: seat.person, title: ended, traktHears: !!seat.trakt && !!seat.scrobble, when, later});}
   // Their first play here: Recently Watched now has something in it, so their Home gets it without waiting for the site to be opened.
   // Not for someone with Trakt connected to the hub: theirs was there already.
   if (firstHere && !seat.trakt) {const found = await env.DB.prepare('SELECT id, data FROM hubs WHERE id = ?').bind(hub).first<{id: string; data: string}>(); if (found) await syncInTurn(env, found, origin, undefined, true).then(got => homeChanged(env, found.id, got, false)).catch(() => null);}
@@ -1941,11 +1941,13 @@ export async function front(request: Request, site: Env, ctx: ExecutionContext, 
   if (seat && body && lower.startsWith('/sessions/playing') && ofGate(body)) return new Response(null, {status: 204, headers: CORS});
   if (seat && body && REPORTS[lower]) ctx.waitUntil(logged('listen', listen(env, hub, seat, REPORTS[lower], body)));
   if (seat && request.method === 'POST' && /^\/items\/[^/]+\/playbackinfo$/.test(lower)) ctx.waitUntil(logged('listen', listen(env, hub, seat, 'playbackinfo', body ?? '', url.searchParams)));
-  if (seat && body && REPORTS[lower]) ctx.waitUntil(logged('note', note(env, hub, seat, REPORTS[lower], body, whereOf(request, env), url.origin, whenOf(request, env))));
+  // (A finish it notes has its picks worked out at once beside it, in the background too: foryou.ts, pickNow.)
+  const pickNow = (work: Promise<unknown>) => ctx.waitUntil(logged('picks now', work));
+  if (seat && body && REPORTS[lower]) ctx.waitUntil(logged('note', note(env, hub, seat, REPORTS[lower], body, whereOf(request, env), url.origin, whenOf(request, env), undefined, false, pickNow)));
   // The older reports, as the Sessions ones (see legacyReport).
   const legacy = seat && !reading ? LEGACY.exec(path) : null, older = legacy ? legacyReport(request.method, legacy, url, body) : null;
   if (seat && older && (ofGate(older.text) || sameId(MEDIASOURCEID(url), GATE_ID))) return new Response(null, {status: 204, headers: CORS});
-  if (seat && older) ctx.waitUntil(logged('note', note(env, hub, seat, older.kind, older.text, whereOf(request, env), url.origin, whenOf(request, env))));
+  if (seat && older) ctx.waitUntil(logged('note', note(env, hub, seat, older.kind, older.text, whereOf(request, env), url.origin, whenOf(request, env), undefined, false, pickNow)));
   const forward = legacy && seat?.kind === VIA ? path.replace(/^\/users\/[^/]+/i, '') : path;
   // AIOMetadata's libraries are its catalog rows, so "watched, in this library" only covers what the row shows today. In a real
   // Jellyfin server a library holds everything, which is what history readers (Trakt's own Jellyfin sync) rely on: they ask

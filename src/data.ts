@@ -887,7 +887,7 @@ export function orderOf(saved: string[] = []): string[] {
    by an order being edited, asking nothing):
    K  the kind's place in the order (weightOf), 0 to 24;
    A  how much it is about them: their watchlist, a series or people they watch, what they watched lately, 0 to 40;
-   T  how timely it is: a release or a death near, the season, this week's chart, 0 to 30;
+   T  how timely it is: a release or a death near, the season, this week's chart, a title they just finished, 0 to 30;
    Q  how good the row is: how full, how well rated, 0 to 6 (a tiebreaker within a kind, never a reason on its own);
    F  fresh first: 5 less for each of the last three days it was shown, for every pick. It only orders: the bar is checked on the
       score before it (clears), so a row is never off Home for having been shown. */
@@ -944,7 +944,24 @@ export const TIMELY = {
   season: (heart: boolean) => heart ? 28 : 14,
   // This week's Top 10, what is new to stream this month: the bar's reason, no more.
   chart: () => 15,
+  // A row from a title they finished `ago` seconds ago (learned:D-PK-7): right after, as timely as anything is (30, a release on its
+  // day), fading smoothly (half a cosine) to none FRESH_FOR after, so the next day it sits where it would anyway. 29.5 two hours on,
+  // 25.6 at six, 15 at twelve.
+  finished: (ago: number) => ago >= FRESH_FOR ? 0 : 15 * (1 + Math.cos(Math.PI * Math.max(0, ago) / FRESH_FOR)),
 };
+/* The kinds a title they watched seeds (a pick's `seed`): the ones a finish can bring, and the ones a fresh watch makes timely. */
+export const SEEDED = ['because', 'series', 'crew', 'actor'];
+/* How long a finished title stays timely (TIMELY.finished), in seconds: about a day. */
+export const FRESH_FOR = 86400;
+/* T of a pick at `at` (unix seconds): for one a title they finished seeds (SEEDED; `why.seen`, when they watched it; not one only
+   downloaded, saved or watched part of), by how long ago; any other as it is. Worked out each time the day is laid out (foryou.ts,
+   choose), as F is, never kept from an earlier one: these kinds have no other T, so nothing is counted twice. A, by the same time,
+   is how much the title is about them and fades over a month (recency); T is whether now is its moment, and is gone in a day. */
+export function timelyAt<T extends {kind: string; why?: Why; parts?: Partial<Parts>}>(pick: T, at: number): T {
+  if (!SEEDED.includes(pick.kind)) return pick;
+  const T = pick.why?.seen && !pick.why.how ? Math.round(TIMELY.finished(at - pick.why.seen) * 10) / 10 : 0, {T: _, ...parts} = pick.parts ?? {};
+  return {...pick, parts: T ? {...parts, T} : parts};
+}
 // A director's row: "Denis Villeneuve, director of Dune"; over NAMED characters with their surname alone; still over, "More from" them.
 const NAMED = 40;
 export const directorRow = (who: string, title: string) => [`${who}, director of ${title}`, `${who.split(' ').at(-1)}, director of ${title}`].find(name => name.length <= NAMED) ?? `More from ${who}`;
@@ -954,8 +971,9 @@ export const BAR = 40, REASON = 15, PER_KIND = 3;
 /* How picks are scored and chosen (scoreOf, arrange, the candidates in worker/foryou.ts), as a number in each person's pick signature
    (foryou.ts, placesOf): bumped with a change to them, it makes every Home a change, re-picked once through the changes queue, one
    person a run (learned:D-PK-3). 2: the one pool of 8 Dec 2026. 3: the vetted formula of 9 Dec 2026 (the bar before F, F on every row,
-   each place the best, a release with nothing of theirs 20 at most, a Before row over at T 0 or once its film is seen, series slots). */
-export const PICKS_VERSION = 3;
+   each place the best, a release with nothing of theirs 20 at most, a Before row over at T 0 or once its film is seen, series slots).
+   4: a title just finished is timely (TIMELY.finished, 11 Dec 2026). */
+export const PICKS_VERSION = 4;
 const tenth = (n: number) => Math.round(n * 10) / 10;
 export function scoreOf<T extends {kind: string; parts?: Partial<Parts>}>(pick: T, order: string[]): T & {parts: Parts; score: number} {
   const {A = 0, T = 0, Q = 0, F = 0} = pick.parts ?? {}, K = weightOf(order, pick.kind);
