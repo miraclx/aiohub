@@ -788,10 +788,10 @@ export const POPULAR: Record<'movie' | 'series', Record<string, string>> = {
 };
 /* Pick places: rows on a Home the hub fills for each person every day with the best of what it picked for them (foryou.ts on the
    Worker), only where each person's apps sign in to their own AIOMetadata setup. A place has no name of its own (its pick names it),
-   holds nothing on a day with nothing good enough, and is then on no Home in the apps (arrange, below); Remove only switches it off,
-   and Add row brings one back or adds one more. The ids of the two kinds of place there were until 8 Dec 2026 (`for-you-N`, and
-   `right-now`, `right-now-N`) are kept as they are, so no Home, setup or kept copy needs a rewrite: both are pick places now, alike
-   (learned:D-PK-1). `isNow` only tells the old families apart. */
+   holds nothing on a day with nothing good enough, and is then on no Home in the apps (arrange, below); its switch takes it off Home
+   in its place, Add row adds one more at the top, and one added so can be removed (home.tsx, removable). The ids of the two kinds of
+   place there were until 8 Dec 2026 (`for-you-N`, and `right-now`, `right-now-N`) are kept as they are, so no Home, setup or kept
+   copy needs a rewrite: both are pick places now, alike (learned:D-PK-1). `isNow` only tells the old families apart. */
 export const PLACE = /^for-you-(\d{1,2})$/;
 export const NOW = 'right-now';
 export const NOW_PLACE = /^right-now(?:-(\d{1,2}))?$/;

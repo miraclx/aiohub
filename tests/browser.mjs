@@ -697,10 +697,10 @@ assert.equal(await owner.evaluate(async before => {const hub = (await (await fet
 await owner.goto(BASE + '/#/hub'); await owner.reload(); await owner.locator('.rows .row.later', {hasText: 'Watchlist'}).getByText('Appears once someone connects Trakt or MDBList. With both, it is one list').waitFor();
 await owner.locator('.rows .row.later', {hasText: 'Recommended Movies'}).getByText('Fills for each person from what they watch, and from Trakt').waitFor();
 await owner.locator('.rows .row.later', {hasText: 'Recently Watched'}).getByText('Fills for each person from Trakt, MDBList or what they play here').waitFor();
-// All six, Recently Watched among those on Home (it is on by default); the ones off are at the top of Add row. The five pick places
-// are kept the same way (this Home was saved without any, so they take the places they are given).
+// All six, Recently Watched among those on Home (it is on by default); the ones off are greyed in their places, switched off (below).
+// The five pick places are kept the same way (this Home was saved without any, so they take the places they are given).
 // (A pick place says what is going on once the hub has said: below.)
-assert.deepEqual((await owner.locator('.rows .row.later h3').allTextContents()).filter(name => name !== 'Today’s pick'), ['Watchlist', 'Recommended Movies', 'Recommended Shows', 'Recently Watched']);
+assert.deepEqual((await owner.locator('.rows .row.later:not(.off) h3').allTextContents()).filter(name => name !== 'Today’s pick'), ['Watchlist', 'Recommended Movies', 'Recommended Shows', 'Recently Watched']);
 assert.equal(await owner.locator('.rows .row h3', {hasText: /^Today’s pick$/}).count(), 5);
 // (On a hub's Home a pick place has no one pick to be named by: "Today's pick", its pill "Row 1" as Kinds of pick numbers it.)
 assert.deepEqual(await owner.locator('.rows .row[data-place] .mark.picked').allTextContents(), ['Row 1', 'Row 2', 'Row 3', 'Row 4', 'Row 5']);
@@ -716,11 +716,18 @@ assert.deepEqual(await owner.locator('.rows .row[data-place] .mark.picked').allT
   await says({now: null, going: [{key: 'new:each', kind: 'new', name: 'New to stream', each: true, parts: {T: 15}, posters: []}]}); await row.getByText('New to stream · Where each person watches').waitFor();
   await says({now: null, going: []}); await row.getByText('Each person’s best pick of the day, from what they watch and what’s going on in film').waitFor(); assert.equal(await row.locator('.posters').count(), 0); await shot(owner, 'now-3-hub-nothing');
   await says({now: null, going: [], barred: true}); await row.getByText('Nothing that’s going on is known to fit this content limit').waitFor(); await shot(owner, 'now-4-barred'); await says();}
-assert.equal(await owner.getByText('Not on Home').count(), 0); assert.equal(await owner.locator('.off-rows').count(), 0, 'nothing of it on the page for someone who adds rows');
-await owner.getByRole('button', {name: '+ Add row'}).click(); const offSheet = owner.getByRole('dialog', {name: 'Add a row'}); await offSheet.locator('.switched-off li').first().waitFor();
-assert.equal(await offSheet.locator('.sheet-sub').first().textContent(), 'Switched off'); {const y = async locator => (await locator.boundingBox()).y; assert.ok(await y(offSheet.getByRole('button', {name: /^Another picked row/})) < await y(offSheet.locator('.sheet-sub').first()), 'a picked row on top, above what is switched off');} assert.deepEqual(await offSheet.locator('.switched-off strong').allTextContents(), ['Up Next', 'New for you', 'Popular Movies', 'Popular Shows']);
-await offSheet.locator('.switched-off li', {hasText: 'New for you'}).getByText('Fills for each person from Trakt, or from what they watch here and their watchlist').waitFor();
-if (shots) for (const [width, height] of [[390, 844], [1280, 900]]) {await owner.setViewportSize({width, height}); await owner.waitForTimeout(300); await owner.screenshot({path: `${shots}/home-1-switched-off-${width}.png`});}
+// Rows switched off stay in the list where they are, greyed, their switch off, with their grip to plan the order (learned:D-HM-2):
+// no section of their own, on the page or in Add row.
+assert.equal(await owner.getByText('Not on Home').count(), 0); assert.equal(await owner.locator('.off-rows').count(), 0);
+assert.deepEqual((await owner.locator('.rows .row.off h3').allTextContents()).sort(), ['New for you', 'Popular Movies', 'Popular Shows', 'Up Next']);
+for (const name of ['Up Next', 'Popular Movies']) {const line = owner.locator('.rows .row.off', {has: owner.locator('h3', {hasText: new RegExp(`^${name}$`)})});
+  assert.equal(await line.getByRole('switch', {name: `Show ${name} on Home`}).getAttribute('aria-checked'), 'false'); await line.getByRole('button', {name: `Move ${name}`}).waitFor();}
+await owner.locator('.rows .row.off', {hasText: 'New for you'}).getByText('Fills for each person from Trakt, or from what they watch here and their watchlist').waitFor();
+if (shots) {await owner.locator('.rows .row.off', {hasText: 'Popular Movies'}).scrollIntoViewIfNeeded(); for (const [width, height] of [[390, 844], [1280, 900]]) {await owner.setViewportSize({width, height}); await owner.waitForTimeout(300); await owner.screenshot({path: `${shots}/home-1-off-in-place-${width}.png`});}}
+await owner.setViewportSize({width: 390, height: 844});
+await owner.getByRole('button', {name: '+ Add row'}).click(); const offSheet = owner.getByRole('dialog', {name: 'Add a row'}); await offSheet.getByRole('button', {name: /^Another picked row/}).waitFor();
+assert.equal(await offSheet.locator('.switched-off').count(), 0); assert.equal(await offSheet.getByText('Switched off', {exact: true}).count(), 0, 'Add row is for rows not on the list');
+if (shots) for (const [width, height] of [[390, 844], [1280, 900]]) {await owner.setViewportSize({width, height}); await owner.waitForTimeout(300); await owner.screenshot({path: `${shots}/home-1-add-row-${width}.png`});}
 await owner.setViewportSize({width: 390, height: 844}); await offSheet.getByRole('button', {name: 'Close'}).click();
 // Any row can be renamed from its Edit sheet: only the name changes, and it can be put back.
 const rename = async (from, to) => {
@@ -744,8 +751,9 @@ await rename('Top Rated Movies', 'Best Films'); await rename('Best Films', 'Top 
 }
 await owner.setViewportSize({width: 390, height: 844}); await shot(owner, '5c-hub-home');
 // A group's Home with its own changes says how it differs from the hub's in the list itself (home.tsx; data.ts, differences): a dot beside a
-// row renamed or moved there (its words on hover or a tap); a row only the hub's shows, and one the hub added after the group went its own
-// way, each a dimmed row at its place with Add here; and a quiet Reset in the header. Nothing above the rows. A Home that follows says none.
+// row renamed or moved there (its words on hover or a tap); a row switched off there that the hub's shows, greyed in its place like any
+// switched-off row, its dot saying so; one the hub added after the group went its own way, a dimmed row at its place with Add here; and a
+// quiet Reset in the header. Nothing above the rows. A Home that follows says none.
 {
   const kept = sqlLocal('SELECT id, data FROM hubs LIMIT 1')[0].results[0], groupRow = name => owner.locator('.rows .row', {has: owner.locator('h3', {hasText: new RegExp(`^${name}$`)})});
   const reset = owner.locator('.section-head').getByRole('button', {name: 'Reset to the hub’s Home'}), ghost = name => owner.locator('.rows .row.ghost', {has: owner.locator('h3', {hasText: new RegExp(`^${name}$`)})});
@@ -755,21 +763,21 @@ await owner.setViewportSize({width: 390, height: 844}); await shot(owner, '5c-hu
     const dot = groupRow('Best Films').getByRole('button', {name: 'Renamed from Top Rated Movies'}); assert.equal(await dot.getAttribute('title'), 'Renamed from Top Rated Movies'); assert.equal(await dot.getAttribute('class'), 'diff changed');
     await dot.click(); await groupRow('Best Films').locator('.diff-word').getByText('Renamed from Top Rated Movies', {exact: true}).waitFor(); assert.equal(await dot.getAttribute('aria-expanded'), 'true');
     await dot.click(); await groupRow('Best Films').locator('.diff-word').waitFor({state: 'detached'});
-    // Switched off here: a dimmed row where it was, only on the hub's Home, no switch.
+    // Switched off here: greyed where it was, its switch off, its dot saying so.
     await owner.getByRole('switch', {name: 'Show Trending Shows on Home'}).click(); await toast(owner).filter({hasText: '“Trending Shows” is off Home'}).waitFor();
-    await ghost('Trending Shows').getByText('Only on the hub’s Home', {exact: true}).waitFor(); assert.equal(await ghost('Trending Shows').getByRole('switch').count(), 0);
+    await groupRow('Trending Shows').and(owner.locator('.row.off')).getByRole('button', {name: 'Switched off here'}).waitFor(); assert.equal(await groupRow('Trending Shows').getByRole('switch').getAttribute('aria-checked'), 'false');
     {const names = await owner.locator('.rows > li h3').allTextContents(); assert.equal(names[names.indexOf('Trending Shows') - 1], 'Trending Movies', 'at its place');}
     // The hub adds a row; the group's Home, its own, shows it at its place to add.
     const hubSaid = await owner.evaluate(async () => {const hub = (await (await fetch('/api/state')).json()).hub; const at = hub.rows.findIndex(row => row.id === 'trending-series');
       return (await fetch('/api/hub', {method: 'PUT', headers: {'content-type': 'application/json'}, body: JSON.stringify({...hub, rows: [...hub.rows.slice(0, at + 1), {id: 'sg.bond', title: 'James Bond', kind: 'Movies, in order', source: 'TMDB', origin: 'hub', on: true}, ...hub.rows.slice(at + 1)]})})).status;});
-    assert.equal(hubSaid, 200); await owner.reload(); await ghost('James Bond').getByText('New on the hub’s Home', {exact: true}).waitFor(); assert.equal(await owner.locator('.rows .row.ghost').count(), 2);
-    if (shots) {const calm = await owner.addStyleTag({content: '.toast { visibility: hidden !important; }'}); await ghost('Trending Shows').scrollIntoViewIfNeeded(); await shot(owner, 'differences-1-group'); await wide(owner, 'differences-1-group-wide'); await calm.evaluate(node => node.remove());}
+    assert.equal(hubSaid, 200); await owner.reload(); await ghost('James Bond').getByText('New on the hub’s Home', {exact: true}).waitFor(); assert.equal(await owner.locator('.rows .row.ghost').count(), 1);
+    if (shots) {const calm = await owner.addStyleTag({content: '.toast { visibility: hidden !important; }'}); await groupRow('Trending Shows').scrollIntoViewIfNeeded(); await shot(owner, 'differences-1-group'); await wide(owner, 'differences-1-group-wide'); await calm.evaluate(node => node.remove());}
     await ghost('James Bond').getByRole('button', {name: 'Add James Bond here'}).click(); await toast(owner).filter({hasText: 'Added “James Bond”'}).waitFor(); await ghost('James Bond').waitFor({state: 'detached'}); await groupRow('James Bond').waitFor();
     let saved = []; for (let n = 0; n < 60 && !saved.includes('sg.bond'); n++) {saved = await owner.evaluate(async () => (await (await fetch('/api/state')).json()).hub.groups.find(group => group.id === 'family').rows.map(row => row.id)); if (!saved.includes('sg.bond')) await owner.waitForTimeout(250);}
     // Right after the row before it on the hub's Home as shown: the pick place that follows Trending Shows there.
     assert.deepEqual(saved.slice(saved.indexOf('sg.bond') - 2, saved.indexOf('sg.bond') + 1).map(id => id.replace(/^for-you-\d+$/, 'place')), ['trending-series', 'place', 'sg.bond']);
-    // Add here on a row only the hub's shows switches it back on where it is.
-    await ghost('Trending Shows').getByRole('button', {name: 'Add Trending Shows here'}).click(); await toast(owner).filter({hasText: '“Trending Shows” is on Home'}).waitFor(); await groupRow('Trending Shows').getByRole('switch').waitFor();
+    // Its switch puts it back on where it is.
+    await groupRow('Trending Shows').getByRole('switch').click(); await toast(owner).filter({hasText: '“Trending Shows” is on Home'}).waitFor(); await groupRow('Trending Shows').and(owner.locator('.row:not(.off)')).waitFor();
     // Reset asks first, as going back to the hub's Home always did; then there is nothing to say.
     await reset.click(); const asked = owner.getByRole('dialog', {name: 'Use the hub’s Home again?'}); await asked.getByRole('button', {name: 'Use the hub’s Home again'}).click();
     await toast(owner).filter({hasText: 'Back to the hub’s Home'}).waitFor(); await reset.waitFor({state: 'detached'}); assert.equal(await owner.locator('.rows .diff, .rows .ghost').count(), 0);
@@ -1113,7 +1121,7 @@ sqlLocal("DELETE FROM secrets WHERE owner = 'ada' AND kind = 'trakt'");
 await trakt.getByRole('button', {name: 'Manage Trakt'}).click(); await trakt.getByRole('button', {name: 'Disconnect', exact: true}).click(); await guest.getByRole('heading', {name: 'Disconnect Trakt?'}).waitFor(); await guest.getByRole('button', {name: 'Cancel'}).click(); await trakt.getByText('Connected as adatrakt').waitFor();
 // With Trakt connected, Recently Watched is on Home right after Watchlist. Switching any row makes her Home her own.
 // (The picked rows, two of them right after Watchlist, aside.)
-await guest.goto(BASE + '/#/me/home'); const onHome = guest.locator('.rows .row:not(.fixed):not([data-place]):not(.ghost) h3');
+await guest.goto(BASE + '/#/me/home'); const onHome = guest.locator('.rows .row:not(.fixed):not([data-place]):not(.ghost):not(.off) h3');
 // One rule for where a row comes from. A row from her own account or watching says so in a pill, and its line says only what
 // it holds; a row from a public source names it in plain text after its kind, and has no pill. Never both.
 assert.deepEqual((await onHome.allTextContents()).slice(0, 4), ['Watchlist', 'Recommended Movies', 'Recommended Shows', 'Recently Watched']); assert.deepEqual((await guest.locator('.rows li .whence').allTextContents()).slice(0, 4), ['Your Trakt', 'From your activity', 'From your activity', 'From your activity']);
@@ -1131,14 +1139,15 @@ if (shots) for (const [width, height] of [[390, 844], [1280, 900]]) {await guest
 await closeSheet(); assert.equal(await aboutOf('Recommended Movies'), 'Movies Trakt recommends for you, mixed with movies like the ones you watched or downloaded lately. What both suggest comes first. What you watched, downloaded or have on a watchlist is left out.');
 await closeSheet(); // Her Trakt sync is off, so Trakt does not hear of what she watches here: the row says it takes both.
 assert.equal(await aboutOf('Recently Watched'), 'What you watched lately, newest first, each show once. From your Trakt history and what you finished here.'); await closeSheet();
-// The rows that start off (Up Next, New for you) have no Edit until they are on Home: in Add row, switched off, each says the same
-// line. With her Trakt sync off, each also says what her watching here adds to Trakt's own.
-const addSheet = guest.getByRole('dialog', {name: 'Add a row'}), openAdd = async () => {await guest.getByRole('button', {name: '+ Add row'}).click(); await addSheet.waitFor();}, offRow = name => addSheet.locator('.switched-off li', {hasText: name});
-await openAdd();
-assert.equal(await offRow('New for you').locator('small').textContent(), 'From your Trakt: new episodes of shows you watch and watchlist movies out on disc or to stream, as Trakt dates them, newest first. A title leaves once you start it. What only your watching here knows of is added, and shows you downloaded here, checked once a day.');
-for (const size of SIZES) await looked(guest, '7-new-for-you-trakt', ...size, offRow('New for you'));
-assert.equal(await offRow('Up Next').locator('small').textContent(), 'From your Trakt: shows with an episode you haven’t watched yet, the ones you watched most lately first. Shows only your watching here knows of come after.');
-if (shots) for (const [width, height] of [[390, 844], [1280, 900]]) {await guest.setViewportSize({width, height}); await guest.waitForTimeout(300); await guest.screenshot({path: `${shots}/home-2-switched-off-own-${width}.png`});} await guest.setViewportSize({width: 390, height: 844});
+// The rows that start off (Up Next, New for you) are in the list, greyed, switched off, and open like any row: their sheet says the
+// same line. With her Trakt sync off, each also says what her watching here adds to Trakt's own.
+const addSheet = guest.getByRole('dialog', {name: 'Add a row'}), openAdd = async () => {await guest.getByRole('button', {name: '+ Add row'}).click(); await addSheet.waitFor();}, offRow = name => guest.locator('.rows .row.off', {has: guest.locator('h3', {hasText: new RegExp(`^${name}$`)})});
+await offRow('Up Next').waitFor(); if (shots) {await offRow('Up Next').scrollIntoViewIfNeeded(); for (const [width, height] of [[390, 844], [1280, 900]]) {await guest.setViewportSize({width, height}); await guest.waitForTimeout(300); await guest.screenshot({path: `${shots}/home-2-off-in-place-own-${width}.png`});} await guest.setViewportSize({width: 390, height: 844});}
+assert.equal(await aboutOf('New for you'), 'From your Trakt: new episodes of shows you watch and watchlist movies out on disc or to stream, as Trakt dates them, newest first. A title leaves once you start it. What only your watching here knows of is added, and shows you downloaded here, checked once a day.');
+for (const size of SIZES) await looked(guest, '7-new-for-you-trakt', ...size, guest.locator('dialog.sheet .about-row'));
+await closeSheet(); assert.equal(await aboutOf('Up Next'), 'From your Trakt: shows with an episode you haven’t watched yet, the ones you watched most lately first. Shows only your watching here knows of come after.');
+// Its sheet has no Show on Home: the line's switch is the one. A built-in row has no Remove.
+assert.equal(await guest.locator('dialog.sheet').getByRole('switch', {name: /on Home$/}).count(), 0); assert.equal(await guest.locator('dialog.sheet').getByRole('button', {name: 'Remove'}).count(), 0);
 await closeSheet();
 // A Home follows its group's until a change is made on it, and says nothing of its own until then.
 const savedMe = async (test, what) => {for (let i = 0; i < 60; i++) {const me = (await guest.evaluate(async () => (await (await fetch('/api/state')).json()).hub.people[0])); if (test(me)) return me; await guest.waitForTimeout(250);} assert.fail(`not saved: ${what}`);};
@@ -1149,14 +1158,16 @@ assert.equal((await savedMe(() => true)).rows, null); assert.equal(await ownNoti
 // next one makes it a Home of her own, with nothing kept the old way.
 sqlLocal("UPDATE people SET data = json_set(data, '$.picks', json('{\"recently-watched\":false}')), version = version + 1 WHERE id = 'ada'");
 await guest.reload(); await ownNotice.waitFor(); await toFamily.waitFor(); assert.deepEqual((await onHome.allTextContents()).slice(0, 3), ['Watchlist', 'Recommended Movies', 'Recommended Shows']); assert.ok(!(await onHome.allTextContents()).includes('Recently Watched'));
-// Her group follows the hub's Home, so that is the one hers is told apart from: a row only it shows, dimmed at its place, to add here.
-assert.equal(await toFamily.textContent(), 'Reset to the hub’s Home'); assert.equal(await guest.locator('.rows .diff').count(), 0, 'no row of hers differs');
-{const ghost = guest.locator('.rows .row.ghost'); assert.deepEqual(await ghost.locator('h3').allTextContents(), ['Recently Watched']); await ghost.getByText('Only on the hub’s Home', {exact: true}).waitFor(); await ghost.getByRole('button', {name: 'Add Recently Watched here'}).waitFor();}
+// Her group follows the hub's Home, so that is the one hers is told apart from: a row it shows and hers has off, greyed at its place,
+// its dot saying so.
+assert.equal(await toFamily.textContent(), 'Reset to the hub’s Home'); assert.equal(await guest.locator('.rows .row.ghost').count(), 0);
+assert.deepEqual(await guest.locator('.rows .diff').evaluateAll(dots => dots.map(dot => [dot.closest('li').querySelector('h3').textContent, dot.getAttribute('aria-label')])), [['Recently Watched', 'Switched off here']]); await offRow('Recently Watched').waitFor();
 await shot(guest, 'home-3-kept-choice');
 await guest.getByRole('switch', {name: 'Show Recommended Shows on Home'}).click(); await toast(guest).filter({hasText: '“Recommended Shows” is off Home'}).waitFor();
 const converted = await savedMe(me => me.rows, 'a Home of her own'); assert.equal(converted.picks, undefined); assert.deepEqual(converted.rows.filter(row => ['recently-watched', 'recommended-series'].includes(row.id)).map(row => row.on), [false, false]);
-// One tap in Add row puts it back where it was.
-await openAdd(); await offRow('Recommended Shows').getByRole('button').click(); await toast(guest).filter({hasText: '“Recommended Shows” is on Home'}).waitFor(); await addSheet.waitFor({state: 'detached'});
+// Switched off, it stays where it was, greyed; its switch puts it back on there. Add row does not offer it.
+{const names = await guest.locator('.rows .row:not(.fixed):not([data-place]) h3').allTextContents(); assert.equal(names[names.indexOf('Recommended Shows') - 1], 'Recommended Movies', 'in its place');}
+await offRow('Recommended Shows').getByRole('switch').click(); await toast(guest).filter({hasText: '“Recommended Shows” is on Home'}).waitFor();
 assert.deepEqual((await onHome.allTextContents()).slice(0, 3), ['Watchlist', 'Recommended Movies', 'Recommended Shows']); await savedMe(me => me.rows?.find(row => row.id === 'recommended-series').on, 'back on');
 // Back to the group's Home, asked first: her own changes go, and what was kept the old way with them.
 await toFamily.click(); await guest.getByRole('heading', {name: 'Go back to Family’s Home?'}).waitFor(); await shot(guest, 'home-4-go-back'); await guest.getByRole('dialog').getByRole('button', {name: 'Go back to Family’s Home'}).click(); await toast(guest).filter({hasText: 'Back to Family’s Home'}).waitFor();
@@ -1241,7 +1252,7 @@ await shareSheet.getByRole('button', {name: 'Close'}).click(); await sharing.get
 assert.equal(await owner.evaluate(async () => {const hub = (await (await fetch('/api/state')).json()).hub; return (await fetch('/api/people/lu', {method: 'PUT', headers: {'content-type': 'application/json'}, body: JSON.stringify({name: 'Lu', groupId: hub.groups[0].id, rows: null, settings: {}, can: {arrange: true, add: true, playback: false}, trakt: false, lists: false})})).status;}), 200);
 await owner.goto(BASE + '/#/person/lu/home'); await owner.reload();
 await owner.getByRole('button', {name: '+ Add row'}).click(); const luSheet = owner.getByRole('dialog', {name: 'Add a row'}); await luSheet.getByRole('heading', {name: 'Shared in this hub'}).waitFor();
-assert.equal(await owner.locator('.rows .row', {hasText: 'Shared by Ada'}).count(), 0); assert.equal(await luSheet.locator('.switched-off li', {hasText: 'Shared by'}).count(), 0);
+assert.equal(await owner.locator('.rows .row', {hasText: 'Shared by Ada'}).count(), 0);
 const ofAda = luSheet.locator('.pick-section', {has: owner.getByRole('heading', {name: 'Ada', exact: true})}); assert.deepEqual(await ofAda.locator('strong').allTextContents(), ['All of Ada’s lists, as a collection', 'Heist nights']);
 await ofAda.getByRole('button', {name: /^All of Ada’s lists, as a collection\s*1 list, a folder for each$/}).click(); await toast(owner).filter({hasText: 'Added “Shared by Ada”'}).waitFor();
 const luRow = owner.locator('.rows .row', {hasText: 'Shared by Ada'}); await luRow.waitFor(); assert.equal(await luRow.locator('.row-art .covers span').count(), 1, 'a wide tile a list'); assert.equal(await luRow.locator('.posters').count(), 0);
@@ -1276,24 +1287,34 @@ if (shots) {
   }
   for (const theme of ['dark', 'light']) await looked(owner, 'switch-list', theme, 390, 844, owner.locator('ol.rows'));
 }
-// Shuffle (learned:D-RW-2; data.ts, shuffleSaid): off to start, one switch beside Show on Home and alike, its one line saying how; on, kept on
-// the row; off again, gone from it.
+// Shuffle (learned:D-RW-2; data.ts, shuffleSaid): off to start, one switch drawn like the row's own in the list, its one line saying how; on,
+// kept on the row; off again, gone from it. (The sheet has no Show on Home: the line's switch is the one.)
 await luList.getByRole('button', {name: 'Edit'}).click(); const luListSheet = owner.getByRole('dialog', {name: 'Sunday westerns'}), shuffle = luListSheet.getByRole('switch', {name: 'Shuffle Sunday westerns'});
 assert.equal(await luListSheet.getByRole('radiogroup').count(), 0, 'no two-way choice'); assert.equal(await shuffle.getAttribute('aria-checked'), 'false');
-assert.deepEqual(await luListSheet.locator('.show-row').evaluateAll(all => all.map(row => [row.querySelector('strong').textContent, row.querySelector('small')?.textContent ?? ''])), [['Shuffle', 'A new order each day.'], ['Show on Home', '']]);
+assert.deepEqual(await luListSheet.locator('.show-row').evaluateAll(all => all.map(row => [row.querySelector('strong').textContent, row.querySelector('small')?.textContent ?? ''])), [['Shuffle', 'A new order each day.']]);
 await luListSheet.getByText('A Trakt list someone here shared with the hub. If they stop sharing it, it goes.', {exact: true}).waitFor();
-// Both switches drawn alike: the same size, a white knob, the accent's track when on.
-const switches = await luListSheet.locator('.switch').evaluateAll(all => all.map(one => {const knob = getComputedStyle(one.querySelector('span')), track = getComputedStyle(one); return [one.getBoundingClientRect().width, knob.backgroundColor, track.backgroundColor];}));
+// Both switches drawn alike, the sheet's (off) and the row's in the list (on): the same size, a white knob, the accent's track when on.
+const drawnSwitch = one => {const knob = getComputedStyle(one.querySelector('span')), track = getComputedStyle(one); return [one.getBoundingClientRect().width, knob.backgroundColor, track.backgroundColor];};
+const switches = [await luListSheet.locator('.switch').evaluate(drawnSwitch), await luList.getByRole('switch').evaluate(drawnSwitch)];
 assert.equal(switches[0][1], 'rgb(255, 255, 255)'); assert.deepEqual(switches.map(([width, knob]) => [width, knob]), [switches[0].slice(0, 2), switches[0].slice(0, 2)]); assert.notEqual(switches[0][2], switches[1][2], 'off and on tracks differ');
 await shuffle.click(); await toast(owner).filter({hasText: '“Sunday westerns” is shuffled'}).waitFor(); assert.equal(await shuffle.getAttribute('aria-checked'), 'true');
 assert.equal(sharedOf(await luSaved(lu => sharedOf(lu, 'shared.')?.shuffle, 'shuffled'), 'shared.').shuffle, true); await shot(owner, 'home-8b-shuffled');
 await shuffle.click(); await toast(owner).filter({hasText: '“Sunday westerns” is in its own order'}).waitFor(); assert.equal(sharedOf(await luSaved(lu => !sharedOf(lu, 'shared.')?.shuffle, 'not shuffled'), 'shared.').shuffle, undefined);
 await shuffle.click(); await toast(owner).filter({hasText: '“Sunday westerns” is shuffled'}).waitFor(); await luSaved(lu => sharedOf(lu, 'shared.')?.shuffle, 'shuffled again'); await luListSheet.getByRole('button', {name: 'Close'}).click();
+// Remove, for a row added here (learned:D-HM-2): in its sheet, with a line that points to the switch, and nothing asked. It leaves the
+// list; Undo on its toast puts it back where it was, as it was (still shuffled).
+{const names = () => owner.locator('.rows .row:not(.fixed) h3').allTextContents(), before = await names();
+  await luList.getByRole('button', {name: 'Edit'}).click(); await luListSheet.getByText('Just want it hidden? Use its switch instead.', {exact: true}).waitFor();
+  if (shots) for (const [width, height] of [[390, 844], [1280, 900]]) {await owner.setViewportSize({width, height}); await owner.waitForTimeout(300); await owner.screenshot({path: `${shots}/home-8c-remove-${width}.png`});} await owner.setViewportSize({width: 390, height: 844});
+  await luListSheet.getByRole('button', {name: 'Remove'}).click(); const removed = toast(owner).filter({hasText: 'Removed “Sunday westerns”.'}); await removed.waitFor(); await luList.waitFor({state: 'detached'});
+  assert.equal(await owner.getByRole('dialog').count(), 0, 'nothing asked'); await luSaved(lu => !sharedOf(lu, 'shared.'), 'removed');
+  if (shots) await shot(owner, 'home-8d-removed-undo');
+  await removed.getByRole('button', {name: 'Undo'}).click(); await toast(owner).filter({hasText: '“Sunday westerns” is back'}).waitFor(); await luList.waitFor();
+  assert.deepEqual(await names(), before, 'where it was'); assert.equal(sharedOf(await luSaved(lu => sharedOf(lu, 'shared.'), 'back'), 'shared.').shuffle, true);}
 await guest.goto(BASE + '/#/me/home'); await guest.locator('.rows li').first().waitFor(); assert.equal(await guest.locator('.rows li', {hasText: 'Shared by'}).count(), 0); await openAdd(); assert.equal(await addSheet.getByRole('heading', {name: 'Shared in this hub'}).count(), 0); await closeSheet();
 // The hub's Home: Add row offers what was shared there too, everyone's (learned:D-SH-1), and Up Next says whom it reaches (learned:D-RW-1).
-await owner.goto(BASE + '/#/hub'); await owner.reload(); await owner.getByRole('button', {name: '+ Add row'}).click();
+await owner.goto(BASE + '/#/hub'); await owner.reload(); await owner.locator('.rows .row.off', {hasText: 'Up Next'}).getByText('Shown only to people whose Trakt sync is off').waitFor(); await owner.getByRole('button', {name: '+ Add row'}).click();
 const hubSheet = owner.getByRole('dialog', {name: 'Add a row'}); await hubSheet.getByRole('heading', {name: 'Shared in this hub'}).waitFor();
-await hubSheet.locator('.switched-off li', {hasText: 'Up Next'}).getByText('Shown only to people whose Trakt sync is off').waitFor();
 await hubSheet.locator('.pick-section', {has: owner.getByRole('heading', {name: 'Ada', exact: true})}).getByRole('button', {name: /^All of Ada’s lists, as a collection/}).click(); await toast(owner).filter({hasText: 'Added “Shared by Ada”'}).waitFor();
 const hubShared = owner.locator('.rows .row', {hasText: 'Shared by Ada'}); await hubShared.getByText('Collection · 2 lists · Trakt').waitFor(); assert.equal(await hubShared.locator('.row-art .covers span').count(), 2, 'a wide tile a list');
 const hubRows = async () => owner.evaluate(async () => (await (await fetch('/api/state')).json()).hub.rows.map(row => row.id));
@@ -1362,7 +1383,7 @@ assert.deepEqual(await rows(), [TRAKT_SYNC, MDB_SYNC]); assert.deepEqual(await s
 await both(guest, 'simple-08a-both-connected-all-off', accountCards);
 // With Trakt and MDBList both connected there is still one Watchlist, and it says it comes from both.
 await guest.goto(BASE + '/#/me/home'); await guest.locator('.rows li', {hasText: 'Watchlist'}).getByText('Your Trakt and MDBList', {exact: true}).waitFor();
-assert.equal((await onHome.allTextContents()).filter(name => name.startsWith('Watchlist')).length, 1); await openAdd(); assert.equal(await addSheet.locator('.switched-off strong', {hasText: /^Watchlist/}).count(), 0); await closeSheet();
+assert.equal((await onHome.allTextContents()).filter(name => name.startsWith('Watchlist')).length, 1); assert.equal(await guest.locator('.rows .row h3', {hasText: /^Watchlist/}).count(), 1, 'none other switched off');
 await both(guest, '12c-one-watchlist', guest.locator('.rows li', {hasText: 'Watchlist'}));
 await guest.goto(BASE + '/#/me/accounts');
 // Turning it on copies what was watched here that MDBList lacks, a pass at a time, then switches; meanwhile one calm line.
@@ -1487,7 +1508,7 @@ await owner.unroute('**/api/state', forChi); await owner.unroute('**/api/people/
 await owner.goto(BASE + '/#/person/ada/home'); await owner.reload();
 // Her manager's view of her rows says whose account each comes from in their words ("Their Trakt"), never "Your".
 await owner.locator('.rows .whence').filter({hasText: /^Their Trakt/}).first().waitFor(); assert.equal(await owner.locator('.rows .whence').filter({hasText: /^(Your |What you|From your)/}).count(), 0);
-const keyed = await adding(owner, '6e-add-row-with-key'), young = keyed.locator('details.pick-section'); assert.equal(await keyed.locator('.switched-off .tag').filter({hasText: /^(Your |What you)/}).count(), 0);
+const keyed = await adding(owner, '6e-add-row-with-key'), young = keyed.locator('details.pick-section'); assert.equal(await keyed.locator('.tag').filter({hasText: /^(Your |What you)/}).count(), 0);
 assert.equal(await young.locator('summary').textContent(), 'For children 4'); assert.equal(await young.evaluate(fold => fold.open), false);
 assert.equal(await keyed.locator('.pick-section').last().locator('summary').count(), 1, 'for children comes last');
 await keyed.getByRole('button', {name: /^Star Wars/}).waitFor(); await keyed.getByText('Their own Trakt and MDBList lists stay private', {exact: false}).waitFor();
@@ -2588,9 +2609,9 @@ letGo(); await apps.filter({hasText: 'AIOStreams did not answer'}).waitFor(); aw
 await owner.unroute('**/api/sync'); await apps.click(); assert.equal(await apps.count(), 0, 'a note goes when tapped');
 await toggle('Add their own rows'); for (let i = 0; i < 40 && (await can()).add !== was.add; i++) await owner.waitForTimeout(150);
 assert.deepEqual(await can(), was);
-// Picked rows: five on every Home. Add row offers another, saying how many are on Home. Someone who arranges but cannot add can
-// remove one and bring it back on the page, where the rows switched off are listed for them.
-await guest.reload(); const places = guest.locator('.rows .row[data-place]'); await places.first().waitFor(); assert.equal(await places.count(), 5);
+// Picked rows: five on every Home. Add row offers another, saying how many are on Home. Someone who arranges but cannot add switches
+// one off and on again in its place, as anyone does (learned:D-HM-2).
+await guest.reload(); const places = guest.locator('.rows .row[data-place]:not(.off)'); await places.first().waitFor(); assert.equal(await places.count(), 5);
 const offered = await adding(guest, '6f-add-row-for-you');
 await offered.getByRole('button', {name: /^Another picked row\s*The best of what’s picked for you each day, from what you watch and what’s going on in film\. Empty on a day with nothing good enough · 5 on Home$/}).waitFor();
 // It is the first thing in the sheet, above the link field and every list; at 390 px nothing is wider than the page.
@@ -2600,14 +2621,17 @@ await offered.getByRole('button', {name: /^Another picked row\s*The best of what
   assert.equal(await offered.locator('.quick-rows').evaluate(list => [...list.querySelectorAll('button')].some(button => button.scrollWidth > button.clientWidth) || document.documentElement.scrollWidth > innerWidth), false, 'nothing wider than the page');} await offered.getByRole('button', {name: 'Close'}).click();
 await toggle('Add their own rows'); for (let i = 0; i < 40 && (await can()).add; i++) await owner.waitForTimeout(150);
 await guest.reload(); await places.first().waitFor(); assert.equal(await guest.getByRole('button', {name: '+ Add row'}).count(), 0);
-const before = await adaV(); await places.first().getByRole('button', {name: /^(Edit|About) /}).click(); await guest.locator('dialog.sheet').getByRole('button', {name: 'Remove'}).click(); await toast(guest).filter({hasText: 'Removed a picked row'}).waitFor(); assert.equal(await places.count(), 4);
-// (The removal is saved before it is shown again: the page sends a change a moment after it is made, and one undone within that
-// moment is no change at all, with nothing to save.)
-for (let i = 0; i < 40 && (await adaV()) <= before; i++) await guest.waitForTimeout(150); assert.ok((await adaV()) > before, 'the removal is saved');
-// (Off Home it is listed by what it holds today, or as a picked row; its line says it is a picked row.)
-const asleep = guest.locator('.off-rows .switched-off li', {has: guest.locator('small', {hasText: /^Picked for you · /})}), holding = await asleep.locator('strong').textContent(); assert.ok(holding);
-assert.equal(await guest.locator('.off-rows h3').textContent(), 'Switched off'); await guest.locator('.off-rows').scrollIntoViewIfNeeded(); await shot(guest, 'home-9-switched-off-page');
-await asleep.getByRole('button').click(); await toast(guest).filter({hasText: `“${holding}” is on Home`}).waitFor();
+// A built-in pick place has no Remove in its sheet: its switch is the way off.
+const before = await adaV(), firstPlace = await guest.locator('.rows .row[data-place]').first().getAttribute('data-place'), asleep = guest.locator(`.rows .row[data-place="${firstPlace}"]`);
+await asleep.getByRole('button', {name: /^(Edit|About) /}).dispatchEvent('click'); assert.equal(await guest.locator('dialog.sheet').getByRole('button', {name: 'Remove'}).count(), 0); await guest.locator('dialog.sheet').getByRole('button', {name: 'Close'}).click();
+await asleep.getByRole('switch').click(); await toast(guest).filter({hasText: 'is off Home'}).waitFor(); assert.equal(await places.count(), 4);
+// Off, it stays where it was, greyed, its switch there to put it back.
+await guest.locator('.rows .row[data-place].off').waitFor(); assert.equal(await guest.locator('.rows .row[data-place]').first().getAttribute('data-place'), firstPlace, 'in its place');
+// (Saved before it is switched on again: the page sends a change a moment after it is made, and one undone within that moment is no
+// change at all, with nothing to save.)
+for (let i = 0; i < 40 && (await adaV()) <= before; i++) await guest.waitForTimeout(150); assert.ok((await adaV()) > before, 'switching off is saved');
+await asleep.scrollIntoViewIfNeeded(); await shot(guest, 'home-9-switched-off-member');
+await asleep.getByRole('switch').click(); await toast(guest).filter({hasText: 'is on Home'}).waitFor();
 assert.equal(await places.count(), 5); await guest.unroute('**/api/state');
 // Saved with all five on. Her saves moved her version on, so the manager's page reads it again before the next change.
 for (let i = 0; i < 40 && !(await placesSaved(before)); i++) await owner.waitForTimeout(150);
@@ -3179,15 +3203,15 @@ await nobody.getByText('It signs in as Ada Two in a few seconds.', {exact: true}
   await into('ben', 'Ben'); await sample.getByRole('button', {name: 'Back to manager'}).waitFor(); await credit(sample); await snap('person-home');
   // Picks say why they were picked, and the title playing shows on their own Activity only.
   await sample.getByText(/ · (picks again|kept)/).first().waitFor(); assert.equal(await sample.locator('.preview-bar a').count(), 0, await sample.locator('.preview-bar').innerHTML());
-  await rowSwitch('Trending Movies').click(); await said('Trending Movies'); const offNow = async name => {await sample.getByRole('button', {name: '+ Add row'}).click(); await sample.locator('.switched-off li', {hasText: name}).waitFor(); await sample.getByRole('dialog').getByRole('button', {name: 'Close'}).click();};
-  // Ben may not add rows: what is off is on his own page.
-  await sample.locator('.off-rows .switched-off li', {hasText: 'Trending Movies'}).waitFor(); assert.equal(await sample.getByRole('button', {name: '+ Add row'}).count(), 0); await sample.waitForTimeout(700);
+  await rowSwitch('Trending Movies').click(); await said('Trending Movies'); const offNow = async name => {await sample.locator('.rows .row.off', {has: sample.locator('h3', {hasText: new RegExp(`^${name}$`)})}).waitFor(); assert.equal(await rowSwitch(name).getAttribute('aria-checked'), 'false');};
+  // Ben may not add rows: what is off stays in his list, greyed, its switch off, as for anyone.
+  await offNow('Trending Movies'); assert.equal(await sample.getByRole('button', {name: '+ Add row'}).count(), 0); await sample.waitForTimeout(700);
   await sample.goto(`${BASE}/?sample#/me/activity`); await sample.getByText('Paper Kites').first().waitFor(); assert.equal(await sample.getByText('Harbor Lights').count(), 1, 'only their own watching'); assert.equal(await sample.getByRole('heading', {name: 'This week', exact: true}).count(), 1); assert.equal(await sample.locator('.feed.week li').count(), 1, 'their own week alone');
   // Connecting Trakt goes through the real page's steps, with Trakt itself pretended: connected, then asked about sync.
   await sample.goto(`${BASE}/?sample#/me/accounts`); await sample.locator('li', {has: sample.getByRole('heading', {name: 'Trakt Free'})}).getByRole('button', {name: 'Connect'}).click(); await said('Trakt connected as ben_watches');
   await sample.locator('.sync-card').getByText('Recommended').waitFor(); await sample.getByRole('switch', {name: 'Trakt sync'}).click(); await said('Trakt sync is on'); await sample.locator('.sync-card').getByText(/^Last checked /).waitFor();
   await sample.getByRole('button', {name: 'Back to manager'}).click(); await sample.getByText('Add someone to Family').waitFor();
-  await at('/person/ben'); await sample.locator('.rows .row').first().waitFor(); await offNow('Trending Movies'); assert.equal(await sample.locator('.rows').getByRole('switch', {name: 'Show Trending Movies on Home'}).count(), 0);
+  await at('/person/ben'); await sample.locator('.rows .row').first().waitFor(); await offNow('Trending Movies');
   await sample.reload(); await offNow('Trending Movies'); await at('/person/ben/accounts'); await sample.locator('.who', {hasText: 'ben_watches'}).waitFor();
   // The other way round: what the manager changes shows on the person's own page. Ben's name, and Eve allowed to change playback.
   await at('/person/ben/settings'); await sample.getByLabel('Name', {exact: true}).fill('Benji'); await sample.getByLabel('Name', {exact: true}).press('Enter'); await said('Renamed'); await sample.waitForTimeout(700);
