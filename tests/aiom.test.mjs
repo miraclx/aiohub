@@ -8625,8 +8625,8 @@ const pushRead = (bytes, device) => {
 };
 const untilSo = async (check, what) => {for (let i = 0; i < 80; i++) {const got = await check(); if (got) return got; await pause(150);} assert.fail(what);};
 // Titles of their own for these tests, by TMDB id: films PG, and a show Ben's limit (Kids) does not let through.
-const TG = {mine: packedId(1, 90008), led: packedId(1, 90009), film: packedId(1, 90001), other: packedId(1, 90003), same: packedId(1, 90004), pg: packedId(1, 90005), late: packedId(1, 90006), show: packedId(2, 90002), ep1: packedId(4, 90002, 1, 1), ep2: packedId(4, 90002, 1, 2)};
-Object.assign(HELD, {[TG.mine]: {Id: TG.mine, Type: 'Movie', Name: 'Her Stream', ProviderIds: {Tmdb: '90008'}}, [TG.led]: {Id: TG.led, Type: 'Movie', Name: 'His Lead', ProviderIds: {Tmdb: '90009'}},
+const TG = {mine: packedId(1, 90008), led: packedId(1, 90009), both: packedId(1, 90013), film: packedId(1, 90001), other: packedId(1, 90003), same: packedId(1, 90004), pg: packedId(1, 90005), late: packedId(1, 90006), show: packedId(2, 90002), ep1: packedId(4, 90002, 1, 1), ep2: packedId(4, 90002, 1, 2)};
+Object.assign(HELD, {[TG.mine]: {Id: TG.mine, Type: 'Movie', Name: 'Her Stream', ProviderIds: {Tmdb: '90008'}}, [TG.led]: {Id: TG.led, Type: 'Movie', Name: 'His Lead', ProviderIds: {Tmdb: '90009'}}, [TG.both]: {Id: TG.both, Type: 'Movie', Name: 'On Both', ProviderIds: {Tmdb: '90013'}},
   [TG.film]: {Id: TG.film, Type: 'Movie', Name: 'Shared Film', ProviderIds: {Tmdb: '90001'}}, [TG.other]: {Id: TG.other, Type: 'Movie', Name: 'Her Own Film', ProviderIds: {Tmdb: '90003'}},
   [TG.same]: {Id: TG.same, Type: 'Movie', Name: 'Both Screens', ProviderIds: {Tmdb: '90004'}}, [TG.pg]: {Id: TG.pg, Type: 'Movie', Name: 'After He Left', ProviderIds: {Tmdb: '90005'}},
   [TG.late]: {Id: TG.late, Type: 'Movie', Name: 'Before He Joined', ProviderIds: {Tmdb: '90006'}},
@@ -8833,7 +8833,7 @@ test('watching together hands over at one moment: the lead stopping keeps its sc
     sql(`UPDATE together SET ended = unixepoch() WHERE hub = '${hubId}' AND ended = 0; DELETE FROM sessions WHERE id IN ('${ada.id}', '${ben.id}')`); tgDone();
   }
 });
-test('watching together, a member on another title: while her own play of another title goes (a stream the hub could not stop), the session’s play is not put in her history beside it; once hers stops, its next reports count for her from then; hers is hers alone', async () => {
+test('watching together, a member on a play of her own: while her own play goes, whatever the title (a stream the hub could not stop), the session’s play is not put in her history beside it; once hers stops, its next reports count for her from then; hers is hers alone; of the same title, one sitting, hers carried on', async () => {
   const hubId = await tgReady(), ada = siteAs('ada'), ben = siteAs('ben');
   try {
     const id = (await ben.ask('POST', '/api/together', {people: ['ada']})).body.id; assert.equal((await ada.ask('POST', `/api/together/${id}/join`, {})).status, 200);
@@ -8854,6 +8854,19 @@ test('watching together, a member on another title: while her own play of anothe
     const hers = await untilSo(() => sittingsOf('ada', TG.led).find(row => row.position === 1200), 'counted for her once hers stopped');
     assert.ok(Math.abs(hers.started - (Math.floor(Date.now() / 1000) - 2100)) < 30, 'from his first report after hers stopped'); assert.equal(hers.device, 'Test · TV');
     assert.deepEqual(linksOf(TG.led).map(row => [row.person, row.lead]), [['ada', 'ben'], ['ben', 'ben']]); assert.deepEqual(linksOf(TG.mine), []);
+    // The same title: Ben's TV plays it, Ada plays it herself on her phone a moment later, stops partway, and his goes on to the end.
+    // One sitting of it for her: her own, carried on by his reports once hers stopped, joined to the session from then.
+    await benSays('/Sessions/Playing', {ItemId: TG.both, PositionTicks: 0}, 1500); await pause(300);
+    await say('/Sessions/Playing', {ItemId: TG.both, PositionTicks: 0}, 1490); await pause(300);
+    await say('/Sessions/Playing/Progress', {ItemId: TG.both, PositionTicks: 300e7}, 1200); await pause(300);
+    await benSays('/Sessions/Playing/Progress', {ItemId: TG.both, PositionTicks: 300e7}, 1190); await pause(300);
+    await say('/Sessions/Playing/Stopped', {ItemId: TG.both, PositionTicks: 400e7}, 1100); await pause(300);
+    await benSays('/Sessions/Playing/Progress', {ItemId: TG.both, PositionTicks: 900e7}, 900); await pause(300);
+    await benSays('/Sessions/Playing/Stopped', {ItemId: TG.both, PositionTicks: 5820e7}, 600);
+    const one = await untilSo(() => sittingsOf('ada', TG.both).find(row => row.position === 5820), 'his end reached her sitting');
+    assert.deepEqual(sittingsOf('ada', TG.both).map(row => [row.device, row.position]), [['Test · Phone', 5820]], 'one sitting, hers');
+    assert.ok(Math.abs(one.started - (Math.floor(Date.now() / 1000) - 1490)) < 30, 'begun when she began');
+    assert.deepEqual(linksOf(TG.both).map(row => [row.person, row.lead]), [['ada', 'ben'], ['ben', 'ben']]);
   } finally {
     sql(`UPDATE together SET ended = unixepoch() WHERE hub = '${hubId}' AND ended = 0; DELETE FROM sessions WHERE id IN ('${ada.id}', '${ben.id}')`); tgDone();
   }

@@ -961,11 +961,12 @@ limits, NT notifications, ST the manager's Status page, WT watching together, AU
   "Wait for streams when a title opens" is on (off unless the server's owner turned it on for everyone; the hub never sets it), or it
   has them already (AIOMetadata 4.2.3's source, read 10 Dec). So behind either gate the hub leaves MediaSources out of the fields it
   passes on, and no stream is looked up for a title held. Nothing
-  is held once it is free, the session is over (ended, or 45 minutes with nothing in it moving), or they left. A play that still gets
-  through (an app that plays without asking) is theirs alone, and while it goes (heard in the last 5 minutes, not stopped) the session's
-  play is not counted for them: they are watching something else, and their history would hold both (owner, 11 Dec). Once theirs stops
-  or goes quiet, the session's play counts for them again from its next report. Someone whose own play of the same title is going is counted from their own, once (a
-  moment counted for them before it goes). Counted from the session's start for everyone who
+  is held once it is free, the session is over (ended, or 45 minutes with nothing in it moving), or they left. A play of their own is
+  theirs alone, and one rule, whatever its title (owner, 11 Dec): while it goes (heard in the last 5 minutes, not stopped) the session's
+  play is not counted for them, as they are watching that (a stream the hub could not stop would otherwise put both titles in their
+  history). Once theirs stops or goes quiet, the session's play counts for them again from its next report; of the same title, that
+  carries on their own sitting of it (one sitting, not two), joined to the session from then, so Not me would take it off whole. A
+  session's copy begun a moment before their own play of the same title goes, when it was too little to count, as before. Counted from the session's start for everyone who
   joined, however late. What counting writes for each: their history here (each report noted again as theirs, same times, the device it
   played on), the same report sent on to their own server with a finish ticked there (so their Continue Watching and Next Up move), their
   Trakt with their sync on as their own play goes; a late join copies what was counted so far (a finish ticked and sent to Trakt dated when
