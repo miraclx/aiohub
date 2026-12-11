@@ -202,8 +202,8 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](conf
   to play something else.", which opens their page; on Android and computers it has a Leave button that leaves from there (an iPhone
   shows no buttons; a tap opens the page). Opening a title's page tells nothing. Someone playing the
   same title on their own screen at the same time is counted once, from their own. Someone who joins late gets it from the start.
-  A title someone's content limit doesn't let through isn't counted for them, and the starter is told once per title ("Late Show: not
-  marked watched for Ben (content limit)."). It ends when the
+  A title someone's content limit doesn't let through isn't counted for them, and the starter is told once per title ("Ben is left out:
+  Late Show is over their content limit."). It ends when the
   starter ends it, after 45 minutes with nothing playing in it, or after 8 hours; Leave ends it for one. Someone leaving is told to the
   starter ("Ben left."), and the starter ending it to everyone else in it ("Ada ended the watch session."); an end by itself says
   nothing. One at a time each: an invite
