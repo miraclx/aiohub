@@ -2406,7 +2406,7 @@ const opened = async (page, side, n) => {await serverRows(page, side).nth(n).get
 // (or one of their own, 12 characters or more); offered again before Delete this hub. Made and restored in tests/aiom.test.mjs.
 {
   await owner.goto(BASE + '/#/hub/general'); const card = owner.locator('section', {has: owner.getByRole('heading', {name: 'Backup', exact: true})});
-  await card.getByText('None made yet.').waitFor(); for (const [theme, width, height] of SIZES) await looked(owner, 'b24-backup-card', theme, width, height, card);
+  await card.getByText('You haven’t downloaded one yet.').waitFor(); for (const [theme, width, height] of SIZES) await looked(owner, 'b24-backup-card', theme, width, height, card);
   await card.getByRole('button', {name: 'Download'}).click(); const sheet = owner.getByRole('dialog', {name: 'Download a backup'}), phrase = sheet.getByLabel('Passphrase');
   assert.equal((await phrase.inputValue()).split(' ').length, 8); assert.ok(await sheet.getByRole('button', {name: 'Download'}).isDisabled(), 'not without the password');
   await phrase.fill('too short'); await sheet.getByText('Use at least 12 characters.', {exact: false}).waitFor();

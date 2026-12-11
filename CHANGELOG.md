@@ -27,6 +27,9 @@ Newest first. Dates are the commit dates on `main`.
   titles' posters, as any row of titles; on the hub's or a group's Home its posters come from someone who follows that Home under its
   content limit. A collection (My lists, Lists I liked, Shared by a name) shows its lists' pictures stacked as posters are, up to three.
   learned:D-HM-2.
+- Backups (owner, 11 Dec): the card says "You last downloaded one 7 days ago." (or today, yesterday, "You haven’t downloaded one
+  yet."), not "Last one made", which read as the site making them. Needs a look asks for one after 7 days, not 30: "No backup downloaded
+  in 7 days.", in line with the database's own 7-day restore window.
 - Needs a look, and its notifications, hold only what someone can do (owner, 11 Dec). A person's Trakt sync is a line only when Trakt
   wants them to sign in again, or when MDBList refuses their key. Trakt or MDBList not answering, or Trakt asking the hub to wait, is
   no longer "Their Trakt sync isn’t going through." after an hour, nor the MDBList key line: it goes by itself. Background work's
