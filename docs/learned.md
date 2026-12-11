@@ -1177,7 +1177,8 @@ limits, NT notifications, ST the manager's Status page, WT watching together, AU
   places, kinds of pick or limit changed were re-picked, as only those were in what a pick depends on (its sig).
 - Rule: how picks are scored is a number (PICKS_VERSION) in every person's sig, so bumping it makes every Home a change, picked through
   the changes queue one person a run, as any change is. Bump it with any change to scoring, choosing or candidates. Set to 2 on 8 Dec,
-  so the next deploy re-picks everyone once, those still on picks from before the redesign among them; 3 on 9 Dec (D-PK-4).
+  so the next deploy re-picks everyone once, those still on picks from before the redesign among them; 3 on 9 Dec (D-PK-4); 4 on
+  11 Dec (D-PK-7).
 - Code: `src/data.ts` (PICKS_VERSION), `worker/foryou.ts` (placesOf)
 
 ### D-PK-2 The owner's answers to the picks design
@@ -1249,6 +1250,47 @@ limits, NT notifications, ST the manager's Status page, WT watching together, AU
   finish passed over a place with nothing, so a Home with nothing picked stayed empty until the next daily pick).
 - Code: `worker/foryou.ts` (again, choose, gathered, stayOf, FINISHED), `src/graph.ts` (picks, finished: remakes all),
   `src/home.tsx` (againOf)
+
+### D-PK-7 A finish is picked for at once, and a fresh watch is timely
+- Decided: 11 Dec, by the owner ("right after you finish something you're back on Home deciding what next: that's the headspace";
+  "bottom of the home screen is ehhh"; "be true to the order").
+- Reason: after D-PK-6 a finish was worked out by the next run of the cron (every 5 minutes) and its setups saved in the run after,
+  so the new rows reached the apps 5 to 10 minutes later, when the person had usually chosen already. And a row from what they had
+  just finished scored as any row of theirs from that week (Because about 60): under the day's leaders (Before rows of films on
+  their watchlist, 77 to 88), so it went third or lower.
+- Rule: (1) At once: the report that says a title was finished works the re-pick out in its own background work, the same narrow
+  re-pick a run made (D-PK-6), and when what the apps see changed, saves the hub's setups there too, as the cron's resend would.
+  The finish is the report's for 60 seconds (`held`); whatever it cannot do stays the cron's, as before: someone due for the day's
+  pick or a change, no day's pool for today (the whole pool to work out, every kind's reads), a finish before the pick hour (their
+  places are still the day before's), someone passed over lately, a hub resting after a failed save, a pick that took over 15
+  seconds (the save is left), and a request cut off at its limits (the finish stays due). Unchanged: 3 a day, a title once,
+  nothing with every place kept. Watching together, a finish counted for the others in the session is theirs by the cron, as before.
+  (2) Timely: T for a row a title they finished seeds (Because you watched, a film series, a director, an actor), from a title
+  watched (not downloaded, saved or watched part of): 15 (1 + cos(pi h / 24)) h hours after the finish, 0 from a day on. 30 right
+  after, as timely as a release on its day; 29.5 at 2 h, 25.6 at 6, 15 at 12, 4.4 at 18. Worked out each time the day is laid
+  out, as F is, never kept: these kinds have no other T, so nothing counts twice. A, worked out from the same time, is how much the
+  title is about them and fades over a month (a day costs about a point of 35); T is whether now is its moment and is gone in a
+  day. The bar (before F, A or T 15) and three of a kind hold as they were. (3) While a row on their Home is still timely from a
+  finish, the day is laid out again from the day's pool (nothing asked of anyone) at most once an hour, so the row moves down as
+  T falls and a day on sits where it would anyway; the setups are saved only when the places changed. PICKS_VERSION 4 re-picks
+  everyone once (D-PK-3).
+- Measured, on the local stand-ins (tests/aiom.test.mjs, the two finish tests): the report's own background work had her picks
+  written 0.40 s after the stop report and her setup saved with the new row 0.42 s after it, with no run of the cron. The cron's way
+  took 0.18 s for the run that re-picks and 0.19 s for the run that saves, but each waits for its run: the next one (every 5
+  minutes, so 0 to 5 minutes) and then the one after (5 more): 5 to 10 minutes from the finish to the apps' setups, about 7.5 on
+  average. Not measured: the request's CPU time (the local runtime counts none); the work is the cron's own narrow re-pick and save,
+  and anything cut off falls back to the cron.
+- The score, the owner's day of 8 Dec (two Befores of films on the watchlist lead at 87.7 and 87, then Because 53.5, Pick back up
+  47.8, Christmas 43.1, a director 40.2), with Because you watched a film finished t hours earlier (A 35 by how recent, Q 5.1): 0 h
+  90.1, place 1; 2 h 89.5, place 1; 6 h 85.4, place 3; 12 h 74.5, place 3; 24 h 59.0, place 3 (where it sits with no T). Its More
+  from row, when the film is of a series, 91.7 right after (place 1, the Because second). All four kinds at once right after: 3 of
+  the 5 places are from the one title (series, Because, director), a day on 2 (series, Because), as without T.
+- What is still the apps' own: when an app reads Home again. The hub's part ends when the setup is saved and the refresher, if the
+  manager set one, is called (Nuvio: the refresher makes one run a minute, L-RF-02). Odin asks for its libraries as it opens and
+  refreshes Home now and then while open (L-CO-01, L-PL-05); nothing is known of when Strand reads Home again.
+- Code: `worker/foryou.ts` (finished, pickNow, again, fade, fading, sendNow, sendOne, choose), `src/data.ts` (TIMELY.finished,
+  timelyAt, SEEDED, FRESH_FOR, PICKS_VERSION), `worker/graph.ts` (Where: when, later), `worker/front.ts` (note: pickNow),
+  `src/graph.ts` (picks: waits)
 
 ## The refresher
 
