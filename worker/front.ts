@@ -29,7 +29,7 @@ import {arranged, canonical, episodeFacts, exchanged, itemFacts, sameId} from '.
 import {filmMarks, segmentsOf} from './skips';
 import {unpacked} from './here';
 import {fitting} from './limit';
-import {GATE_LINES, claim, free, inIt, leads, membersOf, overLimit, refusedPlay, sessionOf} from './together';
+import {GATE_LINES, LEAD_QUIET, claim, free, inIt, leads, membersOf, overLimit, refusedPlay, sessionOf} from './together';
 import type {Session} from './together';
 import {HEDGE, askedOf, forgetSearch, searchFor, warm} from './search';
 import type {Server} from './servers';
@@ -595,7 +595,8 @@ async function idsOf(env: Env, hub: string, seat: Seat, item: string): Promise<s
    free, in together.ts); each report of it that is noted (above: on start, on stop, once a minute between) is noted again as each other
    person in it, as if their own app had sent it (`counted`): their sittings and their title here, their Trakt as theirs goes (scrobble, with their sync on), and the
    same report sent on to their own server, so their resume point and watched marks move (a finish is ticked there, dated when it
-   ended). The device it was on is the one it played on. Anything else anyone plays meanwhile is theirs alone. Someone whose own play
+   ended). The device it was on is the one it played on. Anything else anyone plays meanwhile is theirs alone, and while it goes it is
+   what they watch: the session's play is not counted for them meanwhile (ownNow). Someone whose own play
    of that same title is going at the same time is counted from their own, once. Someone whose content limit does not let the title
    through is not counted for it, and the starter is told once a session a title (overLimit). Each sitting counted is linked to its
    session and the play it came from (together_plays), so Activity can say who it was with. */
@@ -630,6 +631,14 @@ async function fits(env: Env, hub: string, person: string, item: string, session
 /* A sitting of their own (not one counted for them) of this title over this stretch of time. */
 const ownOf = (env: Env, hub: string, person: string, item: string, from: number, to: number) => env.DB.prepare(`SELECT 1 FROM sittings s WHERE s.hub = ?1 AND s.person = ?2 AND s.item = ?3 AND s.undone = 0 AND s.updated > ?4 AND s.started < ?5
   AND NOT EXISTS (SELECT 1 FROM together_plays t WHERE t.hub = s.hub AND t.person = s.person AND t.item = s.item AND t.started = s.started AND t.lead != t.person) LIMIT 1`).bind(hub, person, item, from, to).first();
+/* Whether someone in a session is on a play of their own as the session's play is reported (one read, over the hub's recent sittings):
+   of this same title over the last 15 minutes (as ownOf: theirs counts, once), or of another title still going, heard in LEAD_QUIET and
+   not stopped (owner, 11 Dec: a stream the hub could not stop, as one an app plays without asking; they are watching something else,
+   and the session's play is not put in their history beside it). Once theirs stops or goes quiet, the session's play counts for them
+   again from its next report. A sitting counted for them by a session is not their own. */
+const ownNow = (env: Env, hub: string, person: string, item: string, at: number) => env.DB.prepare(`SELECT 1 FROM sittings s WHERE s.hub = ?1 AND s.updated > ?4 - 900 AND s.person = ?2 AND s.undone = 0 AND s.started < ?4 + 1
+  AND (s.item = ?3 OR (s.playing = 1 AND s.updated > ?4 - ${LEAD_QUIET}))
+  AND NOT EXISTS (SELECT 1 FROM together_plays t WHERE t.hub = s.hub AND t.person = s.person AND t.item = s.item AND t.started = s.started AND t.lead != t.person) LIMIT 1`).bind(hub, person, item, at).first();
 const linked = (env: Env, hub: string, person: string, item: string, started: number, session: string, lead: string, leadStarted: number) =>
   env.DB.prepare('INSERT OR IGNORE INTO together_plays (hub, person, item, started, together, lead, lead_started) VALUES (?, ?, ?, ?, ?, ?, ?)').bind(hub, person, item, started, session, lead, leadStarted);
 /* Their own server told as their app would tell it: the report, and a finish ticked as watched with when it ended. */
@@ -671,7 +680,7 @@ async function shared(env: Env, hub: string, seat: Seat, kind: 'start' | 'progre
   let any = own.fresh;
   for (const person of others) {
     if (!await fits(env, hub, person, item, session.id)) {over.push(person); continue;}
-    if (await ownOf(env, hub, person, item, at - 900, at + 1)) continue;
+    if (await ownNow(env, hub, person, item, at)) continue;
     const theirs = await seatFor(env, hub, person, seat.on, seat.app);
     if (!theirs) continue;
     const got = await note(env, hub, theirs, kind, text, where, origin, when, undefined, true);

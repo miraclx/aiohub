@@ -12,6 +12,9 @@ Newest first. Dates are the commit dates on `main`.
   everyone else, the old screen too, is held for other titles. Two pressing play at the same moment: one has it, the other is held.
   The gate and the claim now share one rule, so they can't disagree. A pause still holds, as a paused app keeps reporting.
   learned:D-WT-1.
+- Watch together, a member on another title (owner, 11 Dec): someone whose app plays a different title anyway (a stream the hub
+  couldn't stop) no longer gets the watch session's title in their history beside it while theirs plays. Once theirs stops, or has
+  not been heard from for 5 minutes, the session's title counts for them again from then. learned:D-WT-1.
 - Watch together wording (owner, 11 Dec): the gate's version, its clip and the notification now say "Another screen is playing for
   your watch session. Leave it to play something else." The clip is 3 seconds, not 8.
 

@@ -962,7 +962,9 @@ limits, NT notifications, ST the manager's Status page, WT watching together, AU
   has them already (AIOMetadata 4.2.3's source, read 10 Dec). So behind either gate the hub leaves MediaSources out of the fields it
   passes on, and no stream is looked up for a title held. Nothing
   is held once it is free, the session is over (ended, or 45 minutes with nothing in it moving), or they left. A play that still gets
-  through (an app that plays without asking) is theirs alone. Someone whose own play of the same title is going is counted from their own, once (a
+  through (an app that plays without asking) is theirs alone, and while it goes (heard in the last 5 minutes, not stopped) the session's
+  play is not counted for them: they are watching something else, and their history would hold both (owner, 11 Dec). Once theirs stops
+  or goes quiet, the session's play counts for them again from its next report. Someone whose own play of the same title is going is counted from their own, once (a
   moment counted for them before it goes). Counted from the session's start for everyone who
   joined, however late. What counting writes for each: their history here (each report noted again as theirs, same times, the device it
   played on), the same report sent on to their own server with a finish ticked there (so their Continue Watching and Next Up move), their
