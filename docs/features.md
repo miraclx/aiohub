@@ -221,13 +221,16 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](conf
   plays; once theirs stops, the watch session's play counts for them again, carrying on their own of the same title as one. Someone who joins late gets it from the start.
   A title someone's content limit doesn't let through isn't counted for them, and the starter is told once per title ("Ben is left out:
   Late Show is over their content limit."). It ends when the
-  starter ends it, after 45 minutes with nothing playing in it, or after 8 hours; Leave ends it for one. Someone leaving is told to the
-  starter ("Ben left."), and the starter ending it to everyone else in it ("Ada ended the watch session."); an end by itself says
-  nothing. One at a time each: an invite
+  starter ends it, after 45 minutes with nothing playing in it, after 8 hours, or as soon as only the starter is left in it; Leave
+  ends it for one. Someone leaving is told to the starter ("Ben left."), and the starter ending it to everyone else in it ("Ada ended
+  the watch session."); an end by itself says nothing. An Activity entry names exactly who was there for that stretch: when someone
+  leaves or the watch session ends, every entry of it closes then, and a play that goes on is a new entry, from where the last one
+  ended, with whoever is still in it (or nobody, once it is over); the one who left has their entry end there. Joining late splits
+  nothing: their name is simply on the entry. One at a time each: an invite
   while in one says "Join Ada instead?". On Activity a shared play is one line on everyone's: "Ada +1" is one button, the names in its
   tooltip, and pressed, a small menu of everyone in it, each a link to their Activity (its ⋯ is the place and quality alone). On
   someone's own, their line says "with Ada" (a link to Ada's Activity on the manager's view); Not me, in its ⋯, takes a play counted for
-  them off their history here and off their Trakt. learned:D-WT-1.
+  them off their history here and off their Trakt; on an entry split as above, that entry alone. learned:D-WT-1.
 - **Downloads and unreported plays shape suggestions**, never marked watched: they seed daily rows and Recommended, and nothing
   downloaded or played without a report is marked watched or sent to Trakt or MDBList.
 - **Connect** Trakt or MDBList, on the Accounts page, and the hub only reads: it fills their rows and sends nothing.

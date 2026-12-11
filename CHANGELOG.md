@@ -4,6 +4,15 @@ Newest first. Dates are the commit dates on `main`.
 
 ## 2026-12-11
 
+- Watching together, Activity (owner, 11 Dec): an entry now names exactly who was there for that stretch. Before, an entry carried
+  on whoever had been in the watch session: a film watched on after End (01:36 to 03:02, the watch session ended at 02:12) said "with
+  Family TV" all the way, as did one where Family TV joined and left within seconds. Now, when someone leaves or the watch session
+  ends (End, 45 minutes with nothing playing, 8 hours), every entry tied to it closes at that moment, for everyone in it, and a play
+  that goes on becomes a new entry from where the last one ended, with whoever is still in it, or nobody once it is over. The one who
+  left has their entry end when they left. Joining late splits nothing: a late joiner counts from the start, so their name is simply
+  on the entry. A finish lands on the entry where it finished; Not me on a split entry takes that entry alone; Trakt still hears one
+  play (a few minutes after a split are not "too little to count"). A watch session left with only its starter now ends by itself then,
+  telling nobody more (they were just told who left). learned:D-WT-1.
 - Home, switched-off rows (owner, 11 Dec): a row switched off now stays in the Home list where it is, greyed, with its switch off.
   It can still be dragged, so the order can be planned, and opened; nothing is hidden. The "Switched off" part of Add row is gone
   (and the list of them on the page for someone who may not add rows): Add row lists only rows the Home doesn't have. A row's sheet

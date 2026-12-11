@@ -1012,6 +1012,8 @@ notifications) and a number. Confidence: measured
   The details are the place and the version alone (owner, 10 Dec): whom a play watched together was with is said on the line, never in
   the ⋯ (on everyone's, the "Ada +1" button and its menu; on someone's own, "with Ada" after the device, a link to Ada's Activity where
   the reader can open it, the manager's view). Not me, on a play counted for whoever is looking, stays last in the details unfolded.
+  Whom a line names is exactly who was there for that stretch (owner, 11 Dec; D-WT-1): someone leaving or the watch session ending
+  splits a play into two lines, the second with whoever was left, or nobody.
 - Code: `src/activity.tsx` (shortDevice, DeviceName, DeviceLine, WhoMenu), `src/styles.css`
 
 ## Watching together
@@ -1115,8 +1117,23 @@ notifications) and a number. Confidence: measured
   is not known, or is their own other screen). The same day (owner, Apple's guidelines: a notification's title in title case, no
   full stop; its body a sentence) every watch-session notification's title is so: "Watch Together", and the service worker's "You Left
   the Watch Session" and "You Joined Ada’s Watch Session"; the bodies are unchanged.
-- Code: `worker/together.ts` (free, leads, claim, setOpen, shownTo, start, invitedBy, refusedPlay, leave, leaveNow, end), `worker/front.ts` (shared, apart, copied, notMe),
-  `worker/api.ts` (together, sittingsOf), `worker/push.ts` (Note, act), `public/sw.js` (clicked), `src/together.tsx`,
+- Amended 11 Dec, by the owner (a bug seen on prod): an entry names exactly who was there for that stretch. Miraculous's Blade Runner
+  entry ran 01:36 to 03:02 "with Family TV", though the watch session ended at 02:12 (End): a play went on as the same sitting, so its
+  entry kept the session's people; and a later watch session of his had Family TV join and leave within 7 seconds and ran on with only
+  him. Now every change of who is there splits: when someone leaves, or the watch session ends (End, 45 minutes with nothing moving,
+  8 hours, or left alone), every sitting tied to it is closed at that moment for everyone in it (`sittings.cut`, together.ts cut), and a
+  closed one is never carried on: a play that goes on becomes a new entry, from where the last one was heard (its parts begin there,
+  as reached as it was), with whoever is still in it from then (counted as any play is: shared), or nobody once it is over. The
+  leaver's own copied entry ends when they left, and a closed entry is never shown as playing. Joining late does not split (a late
+  joiner counts from the session's start, as before, since they were there): their name is simply on the entry. One entry, one stretch,
+  one set of people; Activity shows the stretches in order. A finish lands on the entry where it finished; Not me on a split entry
+  takes that entry alone (as it always took one sitting); Trakt and their server hear the play as before, and a short stretch after a
+  split is no brief play there (`sittings.follows`, trakt.ts briefRun: what it carries on from counts with it). A watch session left
+  with only its starter ends by itself at that moment (why 'alone'), telling nobody: the starter was just told "Ben left.", and their
+  play goes on as their own entry. What is left: a person rejoining after leaving is copied from the start again, as any late joiner;
+  someone removed from the hub mid-session takes their links with them, splitting nothing.
+- Code: `worker/together.ts` (free, leads, claim, setOpen, shownTo, start, invitedBy, refusedPlay, leave, leaveNow, end, cut, settle), `worker/front.ts` (note, shared, apart, copied, notMe),
+  `worker/trakt.ts` (briefRun), `migrations/0091_sittings_cut.sql`, `worker/api.ts` (together, sittingsOf), `worker/push.ts` (Note, act), `public/sw.js` (clicked), `src/together.tsx`,
   `src/activity.tsx` (sharedOnce, DeviceLine, WhoMenu, PeoplePick), `migrations/0089_together.sql`,
   `migrations/0090_together_open.sql`, `tests/aiom.test.mjs`, `tests/api.test.mjs`, `tests/browser.mjs`
 - Home: [features.md](features.md), History and tracking (Watch together).
