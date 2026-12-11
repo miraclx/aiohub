@@ -221,8 +221,8 @@ export async function claim(env: Env, session: Session, members: string[], perso
 }
 /* Who is playing, told (owner, 11 Dec): when the play that counts becomes another's (another person or screen: the first play of the
    watch session, or one taking over once it was free) or another title (another film or show: never the next episode of the same show),
-   everyone else still in it (`others`, those it can be counted for) gets "Ada is playing Blade Runner for your watch session." ("Late
-   Show S1 E3" for an episode). Never for a pause, a seek, the next episode or its own screen starting it again: `said` keeps what was
+   everyone else still in it (`others`, those it can be counted for) gets "Now playing: Blade Runner, on Ada’s screen." ("Now playing:
+   Late Show S1 E3, on Ada’s screen." for an episode; the owner's words, 11 Dec). Never for a pause, a seek, the next episode or its own screen starting it again: `said` keeps what was
    last told (person, screen, title, film or show), so only a change says anything, written only if still as read, so two reports at once
    tell once. Of their 'together' kind, no buttons, opening their page; at most once in PLAYING_EVERY for each person. Called by the
    play's report once it leads (front.ts, shared), so its title is known. */
@@ -238,7 +238,7 @@ export async function nowPlaying(env: Env, hub: string, session: Session, person
   session.said = said;
   if (same || !others.length) return;
   const season = /Season (\d+)/.exec(play.detail)?.[1], episode = /Episode (\d+)/.exec(play.detail)?.[1];
-  const body = `${await nameOf(env, hub, person)} is playing ${season && episode ? `${play.title} S${season} E${episode}` : play.title} for your watch session.`;
+  const body = `Now playing: ${season && episode ? `${play.title} S${season} E${episode}` : play.title}, on ${await nameOf(env, hub, person)}’s screen.`;
   for (const one of others) if (await due(env, hub, one, PLAYING, PLAYING_EVERY)) await tell(env, hub, one, body, 'together');
 }
 /* A title the starter is told once a session isn't counted for some of them, by their content limit: "Ben is left out: Common Side

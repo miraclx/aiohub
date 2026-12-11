@@ -1136,7 +1136,7 @@ notifications) and a number. Confidence: measured
 - Amended 11 Dec, by the owner (later that day), two changes:
   - Who is playing is told. When the play that counts becomes another's (another person or screen: the session's first play, or one
     taking over once it was free) or another title (another film or show; never the next episode of the same show), everyone else still
-    in it whom the title is counted for gets "Ben is playing Blade Runner for your watch session." ("Late Show S1 E3" for an episode),
+    in it whom the title is counted for gets "Now playing: Blade Runner, on Ben’s screen." ("Now playing: Late Show S1 E3, on Ben’s screen." for an episode; the owner's words),
     titled "Watch Together", of their "Your watch sessions" kind, no buttons, a tap opening their page. Never for a pause, a seek, the
     next episode or its own screen starting it again (`together.said` keeps what was last told: person, screen, title, film or show);
     at most once in 5 minutes for each person. Told at the play's report once it leads, so its title is known.
