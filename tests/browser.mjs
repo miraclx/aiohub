@@ -1720,6 +1720,8 @@ await owner.reload(); await owner.locator('.show-open').waitFor();
     await plain.goto(BASE + '/#/me/home'); await plain.reload(); await plain.locator('.together-bar').filter({hasText: 'Watching with Wren'}).waitFor();
     await worker.evaluate(async () => {for (const one of await self.registration.getNotifications()) one.close(); await self.registration.unregister();}); await plain.close();
     sqlLocal(`UPDATE together SET ended = unixepoch(), why = 'end' WHERE id = 'tg-inv2'`);
+    // (Her first tab may have heard of the join meanwhile: read again, with that watch session over.)
+    await guest.goto(BASE + '/#/me/you'); await guest.reload(); await card.getByRole('heading', {name: 'Watch together', exact: true}).waitFor();
   }
   // The pick: closed, "Pick people" and Start disabled (the standard disabled look); open, a search and Wren with her initial.
   const pick = card.locator('.show-pick'), panel = guest.getByRole('dialog', {name: 'Watch with'});
