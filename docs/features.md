@@ -202,7 +202,8 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](conf
   to play something else.", which opens their page; on Android and computers it has a Leave button that leaves from there (an iPhone
   shows no buttons; a tap opens the page). Opening a title's page tells nothing. Someone playing the
   same title on their own screen at the same time is counted once, from their own. Someone who joins late gets it from the start.
-  A title someone's content limit doesn't let through isn't counted for them, and the starter is told once per title. It ends when the
+  A title someone's content limit doesn't let through isn't counted for them, and the starter is told once per title ("Late Show: not
+  marked watched for Ben (content limit)."). It ends when the
   starter ends it, after 45 minutes with nothing playing in it, or after 8 hours; Leave ends it for one. Someone leaving is told to the
   starter ("Ben left."), and the starter ending it to everyone else in it ("Ada ended the watch session."); an end by itself says
   nothing. One at a time each: an invite
@@ -443,7 +444,7 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](conf
   their own (learned:D-NT-2), each with a switch on each device: "You’ve used 80% of today’s limit." (from 80%), "You’ve reached today’s
   limit. Plays start again in about 6 hours." (how long, never a clock time), "Trakt needs you to sign in again.", and "Strand stopped
   reporting plays. Check it’s up to date."; and watching together's two (learned:D-WT-1): Asked to watch together, and Your watch
-  sessions (who joined or left the one they started, a title not counted for someone, the starter ending it, and a play refused while
+  sessions (who joined or left the one they started, a title not marked watched for someone, the starter ending it, and a play refused while
   in one). Each at most once a day; never while paused or after leaving. Their manager sees on their
   Settings only on how many devices they have them on ("On 2 devices", or "Off"). For the manager, one line when the hub acted by itself or needs the manager, the same one at most once in six hours:
   servers named and people counted. And one line for each new line under Needs a look, naming the person ("Ada: Reached today's
