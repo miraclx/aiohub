@@ -104,7 +104,7 @@ export function ThisDevice({hub, live, toast, who = ''}: {hub: Hub; live: Live; 
     {support === 'home' && <p className="small push-home">To get notifications on this {device()}: tap Share, then Add to Home Screen, then open the hub from there.</p>}
     {support === 'no' && <p className="muted small">This browser can’t show notifications from the hub. Another browser on this device may.</p>}
     {support === 'yes' && allowed === 'denied' && <p className="warn small push-blocked">{blockedLine((hub.serverName ?? '').trim() || 'AIOHub')}</p>}
-    {support === 'yes' && allowed !== 'denied' && <Setting title="This device" hint={who ? 'When someone asks you to watch together, when you’re near or at your daily limit, when Trakt needs you to sign in again, and when an app isn’t sending your progress.' : 'Get them here, as the device’s own notifications.'}><button type="button" className="primary small" disabled={busy} onClick={turn}>{busy ? 'Turning on…' : 'Turn on notifications'}</button></Setting>}
+    {support === 'yes' && allowed !== 'denied' && <Setting title="This device" hint={who ? 'When someone asks you to watch together, when you’re near or at your daily limit, when Trakt needs you to sign in again, when an app isn’t sending your progress, and when a player is left paused.' : 'Get them here, as the device’s own notifications.'}><button type="button" className="primary small" disabled={busy} onClick={turn}>{busy ? 'Turning on…' : 'Turn on notifications'}</button></Setting>}
     {elsewhere}
   </div>;
 }

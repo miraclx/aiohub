@@ -482,9 +482,11 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](conf
   **Members** turn them on under You (offered once after joining too: "Turn on notifications on this device?", with Not now), and get
   their own (learned:D-NT-2), each with a switch on each device: "You’ve used 80% of today’s limit." (from 80%), "You’ve reached today’s
   limit. Plays start again in about 6 hours." (how long, never a clock time), "Trakt needs you to sign in again.", and "Looks like you’re
-  watching on Strand, but it isn’t sending your progress. Check it’s up to date."; and watching together's two (learned:D-WT-1): Asked to watch together, and Your watch
+  watching on Strand, but it isn’t sending your progress. Check it’s up to date."; a player of theirs left paused and still using up
+  requests, when the manager's line about it holds ("Strand on your Mac has been paused for 4 hours. Leave the player to save your daily
+  limit; you’ll pick up where you left off.", its switch A player left paused; never a sleeping Mac waking now and then); and watching together's two (learned:D-WT-1): Asked to watch together, and Your watch
   sessions (who joined or left the one they started, a title not marked watched for someone, the starter ending it, and a play refused while
-  in one), titled "Watch Together". The four above at most once a day each; watching together's as each happens (an invite, a join or
+  in one), titled "Watch Together". The ones above at most once a day each (a paused player once for each device while it stays); watching together's as each happens (an invite, a join or
   leave, an end), and a refused play at most once in ten minutes; never while paused or after leaving. Their manager sees on their
   Settings only on how many devices they have them on ("On 2 devices", or "Off"). For the manager, one line when the hub acted by itself (titled Switched Servers: "Yeb is now in use for Home: Midnight
   stopped answering for 3 people.") or needs the manager (titled Needs a Look), the same one at most once in six hours:

@@ -382,8 +382,9 @@ const silentOf = (rows: unknown[]) => {
    the gate goes by), as the hub's own line (person HUB_OWNER, no name), said with how long until the reset from `time` (inAbout), as
    the page says it. `time`: unix seconds. */
 /* `usage`, when given, gets each person's requests today against their daily limit (with what was added today), for their own notifications
-   (members.ts). */
-export interface Usage {id: string; count: number; limit: number; paused: boolean; left: boolean; refused?: number}
+   (members.ts); and their paused players the manager's lines say use up requests (`players`, by device, with when each was paused), the
+   same ones, so a member is told of theirs by the one rule (owner, 12 Dec: learned:D-NT-2). Within this hub's look, by person. */
+export interface Usage {id: string; count: number; limit: number; paused: boolean; left: boolean; refused?: number; players?: {device: string; since: number}[]}
 export async function needsNow(env: Env, hub: {id: string; data: string}, time: number, usage?: Usage[]): Promise<{person: {id: string; name: string}; key: string; text: string; left?: true}[]> {
   const data = JSON.parse(hub.data) as HubData;
   const [people, groups, ready, traktLinks, syncs, tolds, levels, owed, counts, silent, facts, readRows, appRows, refusedRows, signins] = await env.DB.batch([
@@ -422,11 +423,12 @@ export async function needsNow(env: Env, hub: {id: string; data: string}, time: 
   const fact = facts.results[0] as {created: number; backupAt: number | null; left: number; names: string | null} | undefined, name = namer(fact?.names);
   const late = fact?.left ? [...new Set((await leftShown(env, hub.id)).filter(one => one.late).map(one => one.host))].map(host => ({host, name: name(`https://${host}`)})) : [];
   const busy = busyOf(env, counts.results as CountRow[], hub.id), own = (key: string, text: string) => ({person: {id: HUB_OWNER, name: ''}, key, text});
-  const when = inAbout(untilReset(time));
+  const when = inAbout(untilReset(time)), left = leftOf(await sittingsOf(env, hub.id, undefined, time), time);
+  if (usage) for (const one of usage) {const mine = left.filter(item => item.person === one.id); if (mine.length) one.players = mine.map(item => ({device: item.device, since: item.since}));}
   return [...(reached ? [own(HUB_NEED, hubReached(when))] : []), ...(busy ? [own(`busy ${new Date(time * 1000).toISOString().slice(0, 10)}`, busySaid(busy, when))] : []),
     // (The database's line once a day, by the day, as the busy day's: reads.ts.)
     ...hubNeedsOf({late, backupAt: fact?.backupAt, made: fact?.created, reads: (reads => reads?.past ? {share: reads.share, when} : null)(readsOf(env, readRows.results)), traktApp: appOf(appRows.results)}, time * 1000).map(one => own(one.key === 'reads' ? `reads ${new Date(time * 1000).toISOString().slice(0, 10)}` : one.key, one.text)),
-    ...needsOfPeople(shown, leftOf(await sittingsOf(env, hub.id, undefined, time), time), time * 1000)];
+    ...needsOfPeople(shown, left, time * 1000)];
 }
 /* What the page of someone who left the hub loads (leave, below): their name, how their page looks, and who runs the hub, so it says only
    that they left and that whoever runs it can bring them back. Nothing else of theirs or the hub's: no group, Home, devices or accounts.
