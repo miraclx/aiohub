@@ -232,7 +232,8 @@ export const MEMBER_KINDS: readonly {id: string; title: string}[] = [
   // Trakt refusing their own account (worker/trakt.ts, ACCOUNT_REFUSED: locked, or a list or the watchlist full), theirs alone to put right.
   {id: 'refused', title: 'Trakt isn’t taking your plays'},
   {id: 'silent', title: 'An app isn’t sending your progress'},
-  // A player of theirs left paused and still reporting, using up their day (worker/members.ts, `paused`; owner, 12 Dec: learned:D-NT-2).
+  // A player of theirs left paused and still reporting that would use up the rest of their daily limit (worker/members.ts, `paused`; owner,
+  // 12 Dec: learned:D-NT-2).
   {id: 'paused', title: 'A player left paused'},
   // Watching together (worker/together.ts): asked to join one; and their watch session: for whoever started it, who joined or left and who a
   // title isn't counted for; for everyone else in it, that the starter ended it; for anyone in it, a play refused while it runs, and how to leave.

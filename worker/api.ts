@@ -2,9 +2,10 @@
 // What reaches the streaming server goes through ./native.
 import {NO_ANSWER, carry, plan, sendingSince, synced} from './carry';
 import {skip, skippedOf} from './drift';
-import {ACCENTS, HUB_NEED, LEFT_SAID, MEMBER_KINDS, busySaid, hubNeedsOf, hubReached, inAbout, leftOf, needsOf as needsOfPeople, actsOn, untilReset, SIGNIN_LAST} from '../src/data';
+import {ACCENTS, HUB_NEED, LEFT_SAID, MEMBER_KINDS, busySaid, heardNow, hubNeedsOf, hubReached, inAbout, leftOf, needsOf as needsOfPeople, actsOn, untilReset, SIGNIN_LAST} from '../src/data';
 import {FOR_YOU_KINDS, PAUSED_HEARD, PICKABLE, SHELF_TITLES, WAS, current as currentRows, defaultAddons, defaultRows, defaultSettings, isPlace, PLACE_SHOWN, STARTING_BUDGET, AUDIO_MODES, SUBTITLE_MODES, WATCHED, labelNamed, pickable, storedWatched, slug, traktRows} from '../src/data';
 import type {Addon, Hub, Overrides, Row, Settings} from '../src/data';
+import type {Player} from './members';
 import {challenge, created, firstUse, signed} from './passkeys';
 import type {Scope} from './passkeys';
 import {BEHIND, HOME_BEHIND, HUB_OWNER, SUBSOURCE, REFUSED, REFUSED_SAYS, SETUPS, SETUPS_OWNER, SETUPS_VERSION, behindAll, leftShown, previews, refusedKind, readyNext, removePlayers, syncInTurn, tryServer, unlisted, unlistedHome} from './native';
@@ -382,9 +383,10 @@ const silentOf = (rows: unknown[]) => {
    the gate goes by), as the hub's own line (person HUB_OWNER, no name), said with how long until the reset from `time` (inAbout), as
    the page says it. `time`: unix seconds. */
 /* `usage`, when given, gets each person's requests today against their daily limit (with what was added today), for their own notifications
-   (members.ts); and their paused players the manager's lines say use up requests (`players`, by device, with when each was paused), the
-   same ones, so a member is told of theirs by the one rule (owner, 12 Dec: learned:D-NT-2). Within this hub's look, by person. */
-export interface Usage {id: string; count: number; limit: number; paused: boolean; left: boolean; refused?: number; players?: {device: string; since: number}[]}
+   (members.ts); and their players left paused and still reporting often (`players`, by device: when each was paused, last heard, and the
+   reports in this pause), as the manager's lines find them but from the first report, not from USED_FROM: theirs is weighed against what
+   is left of their own limit (owner, 12 Dec: learned:D-NT-2). Within this hub's look, by person. */
+export interface Usage {id: string; count: number; limit: number; paused: boolean; left: boolean; refused?: number; players?: Player[]}
 export async function needsNow(env: Env, hub: {id: string; data: string}, time: number, usage?: Usage[]): Promise<{person: {id: string; name: string}; key: string; text: string; left?: true}[]> {
   const data = JSON.parse(hub.data) as HubData;
   const [people, groups, ready, traktLinks, syncs, tolds, levels, owed, counts, silent, facts, readRows, appRows, refusedRows, signins] = await env.DB.batch([
@@ -423,8 +425,9 @@ export async function needsNow(env: Env, hub: {id: string; data: string}, time: 
   const fact = facts.results[0] as {created: number; backupAt: number | null; left: number; names: string | null} | undefined, name = namer(fact?.names);
   const late = fact?.left ? [...new Set((await leftShown(env, hub.id)).filter(one => one.late).map(one => one.host))].map(host => ({host, name: name(`https://${host}`)})) : [];
   const busy = busyOf(env, counts.results as CountRow[], hub.id), own = (key: string, text: string) => ({person: {id: HUB_OWNER, name: ''}, key, text});
-  const when = inAbout(untilReset(time)), left = leftOf(await sittingsOf(env, hub.id, undefined, time), time);
-  if (usage) for (const one of usage) {const mine = left.filter(item => item.person === one.id); if (mine.length) one.players = mine.map(item => ({device: item.device, since: item.since}));}
+  const when = inAbout(untilReset(time)), sittings = await sittingsOf(env, hub.id, undefined, time, time, null, !!usage), left = leftOf(sittings, time);
+  // (`since`, when the pause began, rides on each row as the page has it, untyped here as in leftOf.)
+  if (usage) for (const one of usage) {const mine = sittings.map(play => ({...play, since: Number((play as {since?: number}).since) || 0})).filter(play => play.person === one.id && play.often && play.since && heardNow(play, time, sittings)); if (mine.length) one.players = mine.map(play => ({device: play.device, since: play.since, heard: play.updated, reports: play.often!}));}
   return [...(reached ? [own(HUB_NEED, hubReached(when))] : []), ...(busy ? [own(`busy ${new Date(time * 1000).toISOString().slice(0, 10)}`, busySaid(busy, when))] : []),
     // (The database's line once a day, by the day, as the busy day's: reads.ts.)
     ...hubNeedsOf({late, backupAt: fact?.backupAt, made: fact?.created, reads: (reads => reads?.past ? {share: reads.share, when} : null)(readsOf(env, readRows.results)), traktApp: appOf(appRows.results)}, time * 1000).map(one => own(one.key === 'reads' ? `reads ${new Date(time * 1000).toISOString().slice(0, 10)}` : one.key, one.text)),
@@ -1842,7 +1845,7 @@ const alone = (whose: Whose) => !!whose && !whose.groups.length && whose.people.
 const within = (whose: Whose, column: string, n: number) => !whose ? '' : alone(whose) ? `AND ${column} = ?${n}`
   : `AND ${column} IN (SELECT value FROM json_each(?${n}, '$.p') UNION SELECT id FROM people WHERE hub = ?1 AND grp IN (SELECT value FROM json_each(?${n}, '$.g')))`;
 const whoseOf = (whose: Whose) => !whose ? '' : alone(whose) ? whose.people[0] : JSON.stringify({p: whose.people, g: whose.groups});
-async function sittingsOf(env: Env, hub: string, person: string | undefined, time: number, to = time, whose: Whose = person ? {people: [person], groups: []} : null) {
+async function sittingsOf(env: Env, hub: string, person: string | undefined, time: number, to = time, whose: Whose = person ? {people: [person], groups: []} : null, often = false) {
   // The manager sees everyone (`person` unset), or whose they asked for; an invited person sees only themselves. Each sitting of the
   // week to `to` (front.ts), with its title; the week to now with no end (a report's time is the app's request's, never checked
   // against the clock here).
@@ -1880,7 +1883,9 @@ async function sittingsOf(env: Env, hub: string, person: string | undefined, tim
   // pause (front.ts, note). Said from USED_FROM, and only while it still reports often: OFTEN of them in the last quarter hour
   // or so (one a minute gives 15, one every ten seconds 90), and heard within it. A sleeping Mac wakes to report once every 16
   // or 17 minutes: one a wake, so it stops being said at its first.
-  const USED_FROM = 1000, OFTEN = 10, using = (row: Row) => !person && row.playing && row.paused && time - row.updated < 900 && row.pace >= OFTEN && row.reports >= USED_FROM;
+  // `often` (asked by needsNow alone, never Activity's page): the reports of every paused player reporting that often, with no USED_FROM,
+  // for its person's own notification, which weighs them against what is left of their daily limit (members.ts, `paused`).
+  const USED_FROM = 1000, OFTEN = 10, reporting = (row: Row) => !!row.playing && !!row.paused && time - row.updated < 900 && row.pace >= OFTEN, using = (row: Row) => !person && reporting(row) && row.reports >= USED_FROM;
   // Watched together (front.ts, shared; learned:D-WT-1): a sitting counted in a session says which shared play it was (`together`, the same
   // for each person's sitting of it) and who it was with (`with`: everyone it counted for, the session's starter first, then whoever
   // played it, then the rest), and, where it was counted for this person rather than played by them, `counted` (their Not me). One that
@@ -1901,7 +1906,7 @@ async function sittingsOf(env: Env, hub: string, person: string | undefined, tim
     const counted = row.lead !== row.person && (!playedOn.has(key) || playedOn.get(key) === row.device);
     return {together: key, with: people.sort((a, b) => rank(a) - rank(b) || a.localeCompare(b)), ...(counted ? {counted: 1} : {})};
   };
-  return kept.map(row => {const {over, reached, undone, reports, pace: _, cut: _cut, version, subtitles, together: __, lead: ___, lead_started: ____, ...bare} = row as typeof row & {over: number; reached: number; version: string | null; subtitles: string | null} & Shared, whole = {...bare, ...(version ? {version} : {}), ...(subtitles ? {subtitles} : {}), ...sharedOf(row as Row & Shared)}, rest = using(row) ? {...whole, used: reports} : whole; return undone ? {...rest, undone: 1} : over ? {...rest, over, reached} : {...rest, parts: shown(rest.parts, rest.duration)};});
+  return kept.map(row => {const {over, reached, undone, reports, pace: _, cut: _cut, version, subtitles, together: __, lead: ___, lead_started: ____, ...bare} = row as typeof row & {over: number; reached: number; version: string | null; subtitles: string | null} & Shared, whole = {...bare, ...(version ? {version} : {}), ...(subtitles ? {subtitles} : {}), ...sharedOf(row as Row & Shared)}, rest = {...whole, ...(using(row) ? {used: reports} : {}), ...(often && reporting(row) ? {often: reports} : {})}; return undone ? {...rest, undone: 1} : over ? {...rest, over, reached} : {...rest, parts: shown(rest.parts, rest.duration)};});
 }
 /* ---------- backups (backup.ts) ---------- */
 /* A backup is begun with the manager's password again, as Advanced is: it holds the hub's keys and everyone's app passwords. It answers
