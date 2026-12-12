@@ -8,13 +8,22 @@
      your progress. Check it’s up to date."
    - refused: Trakt refused their own account in the last day (`refused`, its status: trakt.ts, ACCOUNT_REFUSED), so it isn't taking their
      plays: locked (423), or a list or their watchlist full (420). Theirs alone to put right, so them alone (owner, 11 Dec: learned:D-ST-2).
+   - paused: a player of theirs left paused and still reporting often, the manager's own line `paused <device>` (src/data.ts, needsOf, from
+     api.ts's `used`: the same rule, so a sleeping Mac, waking to report once in a while, is never said), keyed by device as `silent` is:
+     "Strand on your Mac has been paused for 4 hours. Leave the player to save your daily limit; you’ll pick up where you left off." Leave
+     the player, not close the app: only the player screen reports (owner, 12 Dec: learned:D-NT-2). How long in whole hours, or minutes
+     under one (src/data.ts, spanSaid). With no daily limit of theirs, nothing to save is named (learned:D-UI-1: never the hub's budget).
    Not while they are paused or have left (nothing of theirs runs then), and never about either. Each kind at most once a day for each
-   person (by `last`, the kind's last send); the two limits once a UTC day (their key holds the day); the other two once while they stay,
+   person (by `last`, the kind's last send); the two limits once a UTC day (their key holds the day); the others once while they stay,
    as Needs a look lines are told, and again only a day after going. Pure: what to send, and what is kept, from what is given. */
-import {inAbout, untilReset} from '../src/data';
+import {inAbout, spanSaid, untilReset} from '../src/data';
 export const NEAR = 0.8, DAY = 86400;
-export interface Facts {id: string; count: number; limit: number; paused?: boolean; left?: boolean; needs: string[]; refused?: number}
-export interface Line {person: string; kind: 'near' | 'limit' | 'trakt' | 'silent' | 'refused'; key: string; title: string; body: string; open: string}
+/* `players`: their players left paused and still reporting often (api.ts, needsNow: the manager's `paused <device>` lines), by device, with
+   when each was paused (unix seconds). */
+export interface Facts {id: string; count: number; limit: number; paused?: boolean; left?: boolean; needs: string[]; refused?: number; players?: {device: string; since: number}[]}
+export interface Line {person: string; kind: 'near' | 'limit' | 'trakt' | 'silent' | 'refused' | 'paused'; key: string; title: string; body: string; open: string}
+// A paused player's device as a member reads it: "Strand · Mac" is "Strand on your Mac"; no device, "One of your apps".
+const yourDevice = (device: string) => {const [app, on] = device.split(' · '); return !device ? 'One of your apps' : on ? `${app || 'An app'} on your ${on}` : app;};
 // What Trakt refusing their account is said as, by its status.
 export const REFUSED_SAID: Record<number, string> = {423: 'Trakt isn’t taking your plays: your Trakt account is locked.', 420: 'Trakt isn’t taking your plays: a list or your watchlist is full on Trakt.'};
 const day = (time: number) => new Date(time * 1000).toISOString().slice(0, 10);
@@ -27,6 +36,7 @@ export function linesOf(person: Facts, time: number): Line[] {
   if (person.needs.includes('trakt-again')) line('trakt', 'trakt-again', 'Trakt', 'Trakt needs you to sign in again.', '#/me/accounts');
   else if (person.refused && REFUSED_SAID[person.refused]) line('refused', `refused ${person.refused}`, 'Trakt', REFUSED_SAID[person.refused], '#/me/accounts');
   for (const need of person.needs) if (need.startsWith('silent ')) {const device = need.slice(7), app = device.split(' · ')[0] || 'one of your apps'; line('silent', need, 'Your Apps', `Looks like you’re watching on ${app}, but it isn’t sending your progress. Check it’s up to date.`, '#/me/devices');}
+  for (const player of person.players ?? []) line('paused', `paused ${player.device}`, 'Your Apps', `${yourDevice(player.device)} has been paused for ${spanSaid(time - player.since)}. ${person.limit > 0 ? 'Leave the player to save your daily limit' : 'Leave the player while you’re away'}; you’ll pick up where you left off.`, '#/me/devices');
   return out;
 }
 /* What is kept between looks, by person and key (`told`) and by person and kind (`last`). */

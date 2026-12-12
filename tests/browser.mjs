@@ -861,12 +861,12 @@ await guest.getByLabel('Password', {exact: true}).filter({hasText: password}).wa
   await guest.reload(); const offered = guest.locator('.push-offer'); await offered.getByText('Turn on notifications on this device?', {exact: true}).waitFor();
   await offered.getByRole('button', {name: 'Not now'}).click(); await offered.waitFor({state: 'detached'}); await guest.reload(); await guest.locator('.person-head').waitFor(); assert.equal(await offered.count(), 0, 'put away on this device');
   await guest.goto(BASE + '/#/me/you'); const mine = guest.locator('.push-device');
-  await mine.getByText('When someone asks you to watch together, when you’re near or at your daily limit, when Trakt needs you to sign in again, and when an app isn’t sending your progress.', {exact: true}).waitFor();
+  await mine.getByText('When someone asks you to watch together, when you’re near or at your daily limit, when Trakt needs you to sign in again, when an app isn’t sending your progress, and when a player is left paused.', {exact: true}).waitFor();
   notifications.length = 0; await mine.getByRole('button', {name: 'Turn on notifications'}).click(); await toast(guest).filter({hasText: 'Notifications are on for this device'}).waitFor();
   const toAda = () => notifications.filter(one => one.url.endsWith('/browser-ada'));
   for (let i = 0; i < 100 && !toAda().length; i++) await new Promise(done => setTimeout(done, 50));
   await new Promise(done => setTimeout(done, 300)); assert.equal(toAda().length, 1, 'hers, one at once');
-  const kinds = ['Nearing your daily limit', 'Daily limit reached', 'Trakt needs you to sign in again', 'Trakt isn’t taking your plays', 'An app isn’t sending your progress', 'Asked to watch together', 'Your watch sessions'];
+  const kinds = ['Nearing your daily limit', 'Daily limit reached', 'Trakt needs you to sign in again', 'Trakt isn’t taking your plays', 'An app isn’t sending your progress', 'A player left paused', 'Asked to watch together', 'Your watch sessions'];
   for (const kind of kinds) assert.equal(await mine.getByRole('switch', {name: kind}).getAttribute('aria-checked'), 'true', kind);
   assert.equal(sqlLocal("SELECT count(*) AS n FROM pushes WHERE person = 'ada'")[0].results[0].n, 1);
   if (shots) await mine.screenshot({path: `${shots}/real-11b-member-push.png`});

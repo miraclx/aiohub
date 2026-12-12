@@ -232,6 +232,8 @@ export const MEMBER_KINDS: readonly {id: string; title: string}[] = [
   // Trakt refusing their own account (worker/trakt.ts, ACCOUNT_REFUSED: locked, or a list or the watchlist full), theirs alone to put right.
   {id: 'refused', title: 'Trakt isn’t taking your plays'},
   {id: 'silent', title: 'An app isn’t sending your progress'},
+  // A player of theirs left paused and still reporting, using up their day (worker/members.ts, `paused`; owner, 12 Dec: learned:D-NT-2).
+  {id: 'paused', title: 'A player left paused'},
   // Watching together (worker/together.ts): asked to join one; and their watch session: for whoever started it, who joined or left and who a
   // title isn't counted for; for everyone else in it, that the starter ended it; for anyone in it, a play refused while it runs, and how to leave.
   {id: 'invite', title: 'Asked to watch together'},
@@ -1227,6 +1229,9 @@ export const span = (seconds: number, most: 'min' | 'h' | 'days' = 'days') => {
   const hours = Math.round(seconds / 3600), days = Math.round(seconds / 86400);
   return most === 'min' || minutesOf(seconds) < 60 ? `${minutesOf(seconds)} min` : most === 'h' || hours < 24 ? `${hours} h` : `${days} ${days === 1 ? 'day' : 'days'}`;
 };
+/* The same length in words, in a sentence to a member (worker/members.ts, a paused player): minutes under an hour, as span has them, else
+   whole hours however many ("45 minutes", "1 hour", "30 hours"). */
+export const spanSaid = (seconds: number) => {const minutes = minutesOf(seconds), hours = Math.round(seconds / 3600); return minutes < 60 ? `${minutes} ${minutes === 1 ? 'minute' : 'minutes'}` : `${hours} ${hours === 1 ? 'hour' : 'hours'}`;};
 /* A count as it is said when it is an estimate: two figures past a hundred. */
 export const roughly = (count: number) => (count < 100 ? count : Number(count.toPrecision(2))).toLocaleString('en-US');
 

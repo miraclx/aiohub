@@ -765,7 +765,7 @@ notifications, TS the test suite) and a number. Confidence: measured
 - Code: `worker/push.ts`, `worker/failover.ts` (send, PUSHED), `worker/needs.ts`, `worker/api.ts` (push routes, manifest), `src/push.tsx`, `src/data.ts` (MEMBER_KINDS), `public/sw.js`, `migrations/0088_signins_push.sql`
 - Home: [features.md](features.md), Notifications; [PRIVACY.md](../PRIVACY.md), Notifications.
 
-### D-NT-2 What a member is told: their daily limit, Trakt, an app gone quiet; nothing else
+### D-NT-2 What a member is told: their daily limit, Trakt, an app gone quiet, a player left paused; nothing else
 - Decided: 9 Dec, by the owner.
 - Rule: four kinds (a fifth since 11 Dec: Trakt refusing their own account, learned:D-ST-2), each with a switch of its own on each device (all on when the device is turned on): nearing their daily limit (at
   80%, "You’ve used 80% of today’s limit.", the share used, rounded down; owner, 9 Dec: the words carry the number); reached it ("You’ve reached today’s limit. Plays start again in about
@@ -778,7 +778,15 @@ notifications, TS the test suite) and a number. Confidence: measured
   (pausing stays neutral), about being brought back after leaving, or about what is out or new to watch (tracker apps do that).
   They are offered under You (Turn on notifications) and once after joining ("Turn on notifications on this device?", Not now puts it
   away on that device); their manager sees on their page only on how many devices notifications are on, never which (learned:D-PE-2).
-- Code: `worker/members.ts`, `worker/needs.ts`, `worker/push.ts` (pushTo, turnedOff), `src/data.ts` (MEMBER_KINDS), `src/push.tsx` (ThisDevice, PushOffer)
+- Amended 12 Dec, by the owner: a paused player's person is told too; "leave the player", not "close the app": only the player screen
+  reports. When the manager's line holds (a player left paused and still reporting often, past USED_FROM reports: worker/api.ts,
+  sittingsOf, `used`), its person gets "Strand on your Mac has been paused for 4 hours. Leave the player to save your daily limit;
+  you’ll pick up where you left off." (title "Your Apps", opens their Devices, its switch "A player left paused"), keyed by device as an
+  app gone quiet is, so once while it stays, one of the kind a day. How long in whole hours, minutes under one. With no daily limit of
+  theirs it says "Leave the player while you’re away" instead (D-UI-1: never the hub's budget in a member's words). A sleeping Mac,
+  waking to report now and then, is never said, as the manager's line is not. Kept an hour at the push service: told later, the player
+  may be closed. This is their player paused, never them paused by the manager, which stays unsaid.
+- Code: `worker/members.ts`, `worker/needs.ts`, `worker/api.ts` (needsNow, Usage `players`), `worker/push.ts` (pushTo, turnedOff), `src/data.ts` (MEMBER_KINDS, spanSaid), `src/push.tsx` (ThisDevice, PushOffer)
 - Home: [features.md](features.md), Notifications; [PRIVACY.md](../PRIVACY.md), Notifications.
 
 ## People in a hub
