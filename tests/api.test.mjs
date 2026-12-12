@@ -168,8 +168,17 @@ http.createServer(async (request, answer) => {
     const [, uuid, rest] = jf, home = fake.homes.get(uuid); if (!home) return send(404, {});
     if (rest === '/Users/AuthenticateByName') {
       if (!home.config.jellyfinAppPassword || body.Username !== home.config.jellyfinUserName || body.Pw !== home.config.jellyfinAppPassword) return send(401, {});
-      fake.signIns++; home.token = `aiom-token-${fake.signIns}`;
+      fake.signIns++; home.token = `aiom-token-${fake.signIns}`; (home.given ??= new Set()).add(home.token);
       return send(200, {AccessToken: home.token, ServerId: uuid, User: {Id: uuid, Name: home.config.jellyfinUserName, ServerId: uuid, Configuration: {...USER_CONFIGURATION}}, SessionInfo: {UserId: uuid, Id: uuid.replace(/-/g, '')}});
+    }
+    // TEMPORARY (worker/look.ts, to 15 Jan 2027): a person's server's word on a show, for the manager's look at it (`fake.look`, set by its
+    // test alone): any token it gave out holds, as a real server's do (the look uses the hub's kept one, never a new one).
+    if (fake.look && request.method === 'GET' && /^\/(Shows\/|Users\/[^/]+\/Items\/Resume)/.test(rest)) {
+      if (fake.refuseAll || !home.given?.has(/Token="([^"]+)"/.exec(request.headers.authorization ?? '')?.[1])) return send(401, {});
+      const asked = new URL(rest, UP), list = Items => send(200, {Items, TotalRecordCount: Items.length, StartIndex: 0});
+      if (asked.pathname === `/Shows/${fake.look.series}/Episodes`) return list(fake.look.episodes);
+      if (asked.pathname === `/Users/${uuid}/Items/Resume`) return list(fake.look.resume);
+      if (asked.pathname === '/Shows/NextUp') return list(fake.look.nextUp.filter(item => !asked.searchParams.get('SeriesId') || item.SeriesId === asked.searchParams.get('SeriesId')));
     }
     if (fake.refuseAll || /Token="([^"]+)"/.exec(request.headers.authorization ?? '')?.[1] !== home.token) return send(401, {});
     if (rest === '/System/Info') return send(200, {Id: uuid, ServerName: 'AIOMetadata', LocalAddress: `${UP}/jellyfin/${uuid}`});
@@ -2923,6 +2932,48 @@ test('where stops land (TEMPORARY, to 15 Jan 2027: worker/stops.ts): per hub, st
     assert.ok(!/st-|Stops|ada/.test(answer), 'counts only');
     assert.equal((await guest('GET', '/api/__report-stops')).status, 403, 'the manager’s alone');
   } finally {sql("DELETE FROM sittings WHERE item LIKE 'st-%'; DELETE FROM plays WHERE item LIKE 'st-%'");}
+});
+test('a look at a person’s own server (TEMPORARY, to 15 Jan 2027: worker/look.ts): a show’s episodes, Continue Watching and Next Up as their server says, names and numbers only, read with the kept sign-in, GETs only, nothing written, the manager’s alone', async () => {
+  const hubId = sql('SELECT id FROM hubs')[0].id, t = Math.floor(Date.now() / 1000), home = playerOf('Ada L'), uuid = [...fake.homes].find(([, one]) => one === home)[0];
+  // Her apps signed in at least once, so a sign-in is kept for her (as for anyone who played).
+  assert.equal((await stranger('POST', `/h/${hub.code}/Users/AuthenticateByName`, {Username: 'Ada L', Pw: player}, {authorization: 'MediaBrowser Client="Test", Device="TV", DeviceId="look-1"'})).status, 200);
+  const ep = (n, data, runtime = 2400) => ({Id: `lk-${n}`, Name: `Look ${n}`, Type: 'Episode', SeriesName: 'Lookout Quay', SeriesId: 'show-look', ParentIndexNumber: 1, IndexNumber: n, ...(runtime ? {RunTimeTicks: runtime * 1e7} : {}), UserData: data});
+  fake.look = {series: 'show-look',
+    episodes: [ep(3, {Played: true, PlayedPercentage: 0, PlaybackPositionTicks: 0, PlayCount: 1, LastPlayedDate: '2026-12-10T21:00:00Z'}), ep(1, {Played: true, PlaybackPositionTicks: 0}),
+      ep(2, {Played: false, PlayedPercentage: 41.5, PlaybackPositionTicks: 996 * 1e7, LastPlayedDate: '2026-12-09T20:00:00Z'}, 0)],
+    resume: [{Id: 'film-other', Name: 'Other Film', Type: 'Movie', UserData: {PlaybackPositionTicks: 60 * 1e7}}, ep(2, {Played: false, PlayedPercentage: 41.5, PlaybackPositionTicks: 996 * 1e7}, 0)],
+    nextUp: [ep(4, {Played: false}), {...ep(1, {}), Id: 'other-1', SeriesId: 'show-other', SeriesName: 'Elsewhere'}]};
+  sql(`INSERT INTO plays (hub, person, item, title, detail, position, duration, updated, art) VALUES ('${hubId}', 'ada', 'lk-3', 'Lookout Quay', 'Season 1 · Episode 3', 2400, 2400, ${t - 10}, 'show-look'),
+    ('${hubId}', 'ada', 'lk-old', 'Lookout Quay Again', 'Movie', 10, 100, ${t}, '')`);
+  const kept = () => JSON.stringify([sql("SELECT kind, value FROM secrets WHERE owner = 'ada' ORDER BY kind"), sql("SELECT * FROM plays WHERE item LIKE 'lk-%' ORDER BY item"), sql("SELECT * FROM sittings WHERE item LIKE 'lk-%'"), sql("SELECT * FROM rows_cache WHERE person = 'ada' ORDER BY kind")]);
+  try {
+    await idle(); const before = kept(), signIns = fake.signIns, from = fake.asked.length;
+    const got = await owner('GET', '/api/__look?person=Ada%20L&title=lookout%20quay');
+    assert.equal(got.status, 200);
+    const mine = fake.asked.slice(from).filter(call => call.includes(`/jellyfin/${uuid}/`));
+    assert.deepEqual(mine.map(call => call.split(' ')[0]), ['GET', 'GET', 'GET', 'GET'], 'four reads of her server, and nothing else asked of it');
+    assert.deepEqual({...got.body, asked: undefined}, {person: 'Ada L', title: 'Lookout Quay', kind: 'show', others: ['Lookout Quay Again'], server: 'their own', signedIn: true, asked: undefined, show: 'Lookout Quay',
+      episodes: [
+        {season: 1, episode: 1, name: 'Look 1', runTime: 2400, played: true, playedPercentage: null, position: 0, lastPlayed: null, playCount: null},
+        {season: 1, episode: 2, name: 'Look 2', runTime: null, played: false, playedPercentage: 41.5, position: 996, lastPlayed: '2026-12-09T20:00:00Z', playCount: null},
+        {season: 1, episode: 3, name: 'Look 3', runTime: 2400, played: true, playedPercentage: 0, position: 0, lastPlayed: '2026-12-10T21:00:00Z', playCount: 1}],
+      continueWatching: {listed: 2, at: [{place: 2, season: 1, episode: 2, name: 'Look 2', runTime: null, played: false, playedPercentage: 41.5, position: 996, lastPlayed: null, playCount: null}]},
+      nextUp: {listed: 2, at: [{place: 1, season: 1, episode: 4, name: 'Look 4'}]}, nextUpForShow: [{season: 1, episode: 4, name: 'Look 4'}]});
+    assert.deepEqual(got.body.asked, {episodes: 200, continueWatching: 200, nextUp: 200, nextUpForShow: 200});
+    // Names and numbers only: no id of a title, a setup or a server, no token, no address.
+    const said = JSON.stringify(got.body); for (const secret of ['lk-', 'show-look', uuid, 'aiom-token', hubId, 'jellyfin', 'http']) assert.ok(!said.includes(secret), secret);
+    // A name said whole wins over a newer one that holds it (above); said in part, the newest holding it, by her id as well.
+    assert.deepEqual(['kind', 'title'].map(field => got.body[field]), ['show', 'Lookout Quay']);
+    const film = (await owner('GET', '/api/__look?person=ada&title=lookout')).body; assert.deepEqual([film.kind, film.title, film.others], ['film', 'Lookout Quay Again', ['Lookout Quay']]);
+    // Refused, it says so and signs in to nothing.
+    fake.refuseAll = true;
+    try {const refused = await owner('GET', '/api/__look?person=ada&title=lookout%20quay'); assert.deepEqual([refused.status, refused.body.refused, refused.body.asked], [200, true, {episodes: 401, continueWatching: 401, nextUp: 401, nextUpForShow: 401}]);}
+    finally {fake.refuseAll = false;}
+    assert.equal(fake.signIns, signIns, 'no new sign-in made'); assert.deepEqual([...new Set(fake.asked.slice(from).filter(call => call.includes(`/jellyfin/${uuid}/`)).map(call => call.split(' ')[0]))], ['GET'], 'only reads'); await idle(); assert.equal(kept(), before, 'nothing written');
+    assert.equal((await owner('GET', '/api/__look?person=nobody&title=lookout')).status, 404);
+    assert.equal((await owner('GET', '/api/__look?person=ada&title=nothing-called-this')).status, 404);
+    assert.equal((await guest('GET', '/api/__look?person=ada&title=lookout')).status, 403, 'the manager’s alone, not Ada’s own sign-in');
+  } finally {delete fake.look; sql("DELETE FROM plays WHERE item LIKE 'lk-%'");}
 });
 test('the hub’s daily budget is a cap: at it, everyone’s new plays wait for the reset, whatever is left of their own share, browsing still answers; Add 10% today for the hub lets plays through; the reset clears it; no budget, no cap', async () => {
   sql('DELETE FROM requests; DELETE FROM requests_people'); await vars({});

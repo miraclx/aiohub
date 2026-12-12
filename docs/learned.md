@@ -318,6 +318,8 @@ notifications, TS the test suite) and a number. Confidence: measured
 - To confirm (TEMPORARY, to 8 Jan 2027, readable until 15 Jan): per hub, counts of stops between 70% and 95% and what came next (the next
   episode within 30 minutes, or the same title carried on within 7 days), worked out from the sittings kept anyway (worker/stops.ts,
   GET /api/__report-stops, the manager's). Later, not now: the credits start (MediaSegments' Outro) could only move "finished" earlier.
+- To look (TEMPORARY, to 15 Jan 2027): what a member's own server says of one title (watched marks, percent, resume point, Continue
+  Watching, Next Up), read as them with the hub's kept sign-in, GETs only, nothing kept (worker/look.ts, GET /api/__look, the manager's).
 - Overrules: 90% (FINISHED_AT 0.9) and the stand-in pages' 100%.
 - Code: `src/data.ts` (FINISHED_AT, FINISHED_PCT, PAUSED_MOST), `worker/finished.ts`, `worker/front.ts` (note, watched, scrobble, countPast), `worker/trakt.ts` (sweep, late, briefEnd, brief), `worker/kept.ts` (resumed), `worker/carry.ts` (plan), `worker/places.ts` (fromPoint), `src/activity.tsx`, `worker/stops.ts`, `tests/aiom.test.mjs`, `tests/api.test.mjs`
 
