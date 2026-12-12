@@ -1807,7 +1807,8 @@ notifications, TS the test suite) and a number. Confidence: measured
   own app, 423 their account locked, 420 a list or their watchlist full). Before, these counted as taken and left the outbox, and Trakt
   kept differing from the hub and their server for good. Now each is kept with its status (`held`, migration 0095); it is never let go
   after a week, as a call Trakt did not answer is; tried as any other on its first day, then once a day, and at once when Trakt takes
-  the hub's calls again (403) or a removal from that list lands (420). A stop goes to history at the time it ended, as any late stop.
+  the hub's calls again (403) or a removal from that list lands (420). A call that waited behind one held, never tried, is not let
+  go for its age either: it is tried once its turn comes, and let go only if Trakt then does not take it for a week's age. A stop goes to history at the time it ended, as any late stop.
   A call held for a full list stands aside, so the plays behind it go on; a removal from that list takes the same titles out of the
   held add, so it never puts back what was taken off after it. One held for the hub's app or a locked account holds the person's line
   in its order, as everything of theirs is refused alike. A look at their history (sync.ts, drift.ts, level.ts) does not wait for a
