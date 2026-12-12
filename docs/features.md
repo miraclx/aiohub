@@ -546,6 +546,8 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](conf
   is said on the Trakt group's line ("Trakt asked us to wait until 2:40 PM.") and leaves the jobs folded. The same line says, once,
   what waits for Trakt: "3 changes waiting for Trakt. They go by themselves.", "3 changes go to Trakt by themselves then." during a
   wait, or, with nothing waiting but someone's look Trakt did not answer, "Trakt isn’t answering just now. The hub tries again by itself."
+  Changes Trakt refused for someone's own account or the hub's app are kept until Trakt takes them and are not in that count: they
+  do not go by themselves, and the person's own page says why (learned:D-ST-2).
   Above the jobs, what yesterday meant ("Background work kept up yesterday, with room to spare.", "only just kept up", or "fell behind
   yesterday: syncs and rows came later.", the runs that had work on hover); in its place, when it is falling behind: "The background work is falling behind: it had work in 8 of every 10 runs for 3 days.
   Running it every minute (RUN_EVERY_MINUTE) lets it keep up." (once it runs every minute and is still over, a second copy of the site

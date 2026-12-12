@@ -4,6 +4,10 @@ Newest first. Dates are the commit dates on `main`.
 
 ## 2026-12-12
 
+- Trakt: a change Trakt refuses because the person's account is locked, a list or their watchlist is full, or the hub's own Trakt app
+  is refused, is now kept and sent once Trakt takes it, however long that is, instead of being dropped. A finished watch keeps the
+  time it ended. A full watchlist holds back only the adds to it; plays go on. Their page says why, with how many changes wait.
+  learned:D-ST-2.
 - Servers: an old setup left on a server that later became next in line on the list is now removed like any other old setup, and
   counted on the Servers card until it is. It was kept for a reuse that was never built. learned:D-FO-2.
 - Notifications: a member with a daily limit is now told when a player of theirs, left paused and still reporting, would use up the
