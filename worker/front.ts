@@ -1517,9 +1517,13 @@ function ofGate(body: string) {
    holds a film's facts itself. When the look-up fails, or takes more than LATE_FACTS beyond the server's answer, the versions go
    on as they came (the look-up still finishes, for next time). Never for a paused person, or one watching together elsewhere
    (apart): they are offered the gate alone (gateFor, gated). What a look-up found is kept KEEP_FACTS, and that it found nothing
-   RETRY_FACTS; one under way is joined by requests that come while it is, for LOOKING from its start at most (lookUp). */
+   RETRY_FACTS; one under way is joined by requests that come while it is, for LOOKING from its start at most (lookUp). Each is the
+   server's that was asked, kept by its host (factsAt): versions a setup kept ready on the next server gave (step 5, `from`) are ordered
+   by what that server says, asked there, as the one in use fails them; and what the one in use failed to find in those minutes is
+   never the next's answer after the switch. (The same ids hold across servers, learned:L-AM-02; what each found does not.) */
 const VERSIONS = /^\/(?:users\/[^/]+\/)?items\/([\w-]{1,80})(\/playbackinfo|\/mediasources)?$/i, LATE_FACTS = 1500, KEEP_FACTS = 3_600_000, RETRY_FACTS = 300_000, LOOKING = 10_000;
 const kept = new Map<string, {at: number; value: unknown}>(), looking = new Map<string, {at: number; got: Promise<unknown>}>();
+const factsAt = (seat: Seat, key: string) => `${seat.hub}/${seat.person}/${hostOf(seat.base)}/${key}`;
 /* What a packed id is (here.ts): 1 a film, 2 a show, 4 an episode; 0 for any other id. An episode's show has the same id with its
    kind and its season and episode taken off; `season` is the season it names (null: none, or not an episode). */
 function packedKind(id: string): {kind: number; show: string; season: number | null} {
@@ -1533,7 +1537,7 @@ function packedKind(id: string): {kind: number; show: string; season: number | n
    it through borrowed (util.ts), and should it fail or not come by LOOKING from its start, as one whose request was cut off
    (learned:L-CF-03), looks up itself. A look-up begun over LOOKING ago is not joined. */
 function lookUp<T>(seat: Seat, key: string, ask: () => Promise<T | null>): Promise<T | null> {
-  const at = `${seat.hub}/${seat.person}/${key}`, time = Date.now(), known = kept.get(at), under = looking.get(at);
+  const at = factsAt(seat, key), time = Date.now(), known = kept.get(at), under = looking.get(at);
   if (known && time - known.at < (known.value ? KEEP_FACTS : RETRY_FACTS)) return Promise.resolve(known.value as T | null);
   const mine = () => {
     const got: Promise<T | null> = ask().catch(() => null).then(value => {
@@ -1554,7 +1558,7 @@ function lookUp<T>(seat: Seat, key: string, ask: () => Promise<T | null>): Promi
 function deadLookUps(seat: Seat, item: string) {
   const {kind, show, season} = packedKind(item), title = kind === 4 ? show : item, dead = Promise.reject(new Error('This promise was created by a request that has since ended, so it can never settle'));
   dead.catch(() => undefined);
-  for (const key of [`e:${item.toLowerCase()}`, `f:${item.toLowerCase()}`, show, ...(show && season !== null ? [`${show}:${season}`, `${show}:seasons`] : []), KIN(title)].filter(Boolean)) {const at = `${seat.hub}/${seat.person}/${key}`; kept.delete(at); looking.set(at, {at: Date.now(), got: dead});}
+  for (const key of [`e:${item.toLowerCase()}`, `f:${item.toLowerCase()}`, show, ...(show && season !== null ? [`${show}:${season}`, `${show}:seasons`] : []), KIN(title)].filter(Boolean)) {const at = factsAt(seat, key); kept.delete(at); looking.set(at, {at: Date.now(), got: dead});}
 }
 /* The facts for a title an app asks for. undefined: none are looked up here (a details answer holds a film's facts itself).
    An episode's come from its own season's list, asked of their server by the season's number (Season=, which AIOMetadata 4.2.3
@@ -1969,10 +1973,10 @@ async function rightFirst(env: Env, seat: Seat, item: string, text: string, name
   // (A look-up that fails, as one another request began can when that request is cut off, is a look-up with nothing: it never
   // fails the answer. learned:L-CF-03)
   const known = (facts ? await Promise.race([facts.catch(() => null), late]) : undefined) ?? itemFacts(answer);
-  // Not arranged (no facts in time: their server failing them, step 5, or slow): in the server's order, but each by the id an exchange kept
+  // Not arranged (no facts in time: the server that answered failing them, or slow): in the server's order, but each by the id an exchange kept
   // for the title says, as a play of one is turned back by it (front, pairOf); else a play by its own id would be another version's.
   if (!known) {const held = pair ?? await pairOf(env, seat, item); return held ? JSON.stringify({...answer, MediaSources: sources.map(source => typeof source.Id === 'string' ? {...source, Id: exchanged(held, source.Id)} : source)}) : text;}
-  if (!facts && answer.Type === 'Movie') {if (kept.size > 500) kept.clear(); kept.set(`${seat.hub}/${seat.person}/f:${item.toLowerCase()}`, {at: Date.now(), value: known});}
+  if (!facts && answer.Type === 'Movie') {if (kept.size > 500) kept.clear(); kept.set(factsAt(seat, `f:${item.toLowerCase()}`), {at: Date.now(), value: known});}
   const reader = seat.audio.length ? {audio: seat.audio, subtitles: seat.subs, marks: Object.values(MARKS)} : undefined;
   const got = arranged(sources, known, item, kin ? await Promise.race([kin.catch(() => null), late]) : null, reader);
   await keepPair(env, seat, item, got.pair);
@@ -2130,7 +2134,7 @@ export async function front(request: Request, site: Env, ctx: ExecutionContext, 
   // PlaybackInfo body.
   const asked = seat && !gateSays ? VERSIONS.exec(path) : null, streamed = seat && !asked ? FETCH.exec(lower) : null, title = asked?.[1] ?? streamed?.[1] ?? streamed?.[2] ?? '';
   if (asked && seat && TESTING(env) && request.headers.get('x-test-dead')) deadLookUps(seat, asked[1]);
-  const facts = asked && seat ? factsFor(seat, asked[1], !!asked[2]) : undefined, kin = asked && seat ? kinOf(env, seat, asked[1]) : undefined;
+  let facts = asked && seat ? factsFor(seat, asked[1], !!asked[2]) : undefined, kin = asked && seat ? kinOf(env, seat, asked[1]) : undefined;
   if (facts) ctx.waitUntil(facts.catch(() => null));
   if (kin) ctx.waitUntil(logged('kin', kin));
   let pair: Pair | null = null, named = '', version = '';
@@ -2391,6 +2395,13 @@ export async function front(request: Request, site: Env, ctx: ExecutionContext, 
   }
   try {reached ??= await reachNow();} catch (error) {await touch(); throw error;}
   const {live} = reached;
+  // Versions a setup kept ready gave, as their server failed them (step 5): ordered, and their audio picked, by what that server says,
+  // asked there (factsAt), not by theirs, which failed them too.
+  if (asked && live?.from) {
+    facts = factsFor(live, asked[1], !!asked[2]); kin = kinOf(env, live, asked[1]);
+    if (facts) ctx.waitUntil(facts.catch(() => null));
+    if (kin) ctx.waitUntil(logged('kin', kin));
+  }
   let {upstream} = reached;
   // A single title asked for by a version's Id, which their server does not know (asTitle): asked again as the title it belongs to.
   const single = live && request.method === 'GET' && upstream.status === 404 ? ONE_ITEM.exec(lower) : null, lookedUp = single && live ? await asTitle(env, live, path.split('/').pop()!) : null;
