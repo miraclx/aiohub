@@ -294,7 +294,7 @@ below have the runs between.
 
 A change goes ahead of everything but the setups owed (step 2; Trakt's own calls owed go at step 1), so the time the site gives
 holds: the next run, then two for each change ahead of it (oldest first, as noted by the save that made it): step 4 never takes two
-runs in a row, and a change has four runs at most, whatever came of them. The day's turns keep their place at step 9. [The time and its rules](rows.md#5-picked-rows-one-pool-for-each-person-each-day).
+runs in a row, and a change has four runs at most, whatever came of them. The day's turns keep their place at step 9. [The time and its rules](rows.md#5-daily-rows-one-pool-for-each-person-each-day).
 
 **Fair order.** Every step that works one person a run takes, of those due, whoever it served longest ago, whatever their hub
 (steps 5, 6, 7, 9, 10, 11, 12, 15, 16, the lists rows and the history copies; ties go by hub and who was added first). On a day
@@ -322,10 +322,10 @@ pace yesterday's three days ran at.
 ## 9. A pick
 
 1. **What is going on** is looked up for the hub: films (with each one's day in cinemas by country), then people on the next run.
-   The hub's and a group's Home on the site show what of it clears the bar in their pick places, and the kinds, from what is kept. [What it takes](rows.md#5-picked-rows-one-pool-for-each-person-each-day).
+   The hub's and a group's Home on the site show what of it clears the bar in their pick places, and the kinds, from what is kept. [What it takes](rows.md#5-daily-rows-one-pool-for-each-person-each-day).
 2. **Interest is read**: Trakt, MDBList, Here, downloads. An account that never answered: no pick, again in an hour. A long
    MDBList list is read over several runs first.
-3. **Candidates** are worked out with TMDB and their watchlist, each scored, and **places filled**, the best highest, [by one rule](rows.md#5-picked-rows-one-pool-for-each-person-each-day). Kept places stay. Every other
+3. **Candidates** are worked out with TMDB and their watchlist, each scored, and **places filled**, the best highest, [by one rule](rows.md#5-daily-rows-one-pool-for-each-person-each-day). Kept places stay. Every other
    option (three of a kind at most) is kept with its parts, for the Edit sheet and for the page to lay out again by another order;
    the day's every candidate is logged (pick_days, 60 days).
 4. **If a pick changed, the hub is flagged** and its setups saved within the next runs. One flagged under 7 minutes ago waits for
