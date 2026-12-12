@@ -10,7 +10,7 @@ The hub knows everyone it looks after and what's worth watching, and keeps it al
 This page says where AIOHub is going; not all of it is built.
 
 - **Built:** a Home is there when the app opens (kept copies, which also stand in while AIOMetadata is down); one set of what
-  each person has seen, and one choice, Watched titles, for what is done with it everywhere; picked rows, one pool of everything
+  each person has seen, and one choice, Watched titles, for what is done with it everywhere; daily rows, one pool of everything
   that could be shown, scored and placed by one rule, each saying why; Services, and the Genres folders with a TMDB theme, made from several sources, each with a stand-in; Trending, Top Rated,
   Popular and Learning Corner made once for the hub and limit, each with a stand-in;
   a hub can move to another AIOMetadata or AIOStreams server, even one that is down, taking each person's history along (from a
