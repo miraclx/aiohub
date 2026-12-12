@@ -9,7 +9,7 @@
    is about, the same however its words change), so it is never sent again while it stays, nor within a day of going if it comes back.
    The first look at a hub (no row yet) notes what is there and sends nothing: those lines are not new, and are on the page already.
    A member with notifications on a device is told their own lines in the same look (members.ts: their daily limit near or reached,
-   Trakt to sign in to again, an app that stopped reporting plays, a player of theirs left paused and still using up requests), each kind
+   Trakt to sign in to again, an app that stopped reporting plays, a player of theirs left paused that would use up the rest of their limit), each kind
    at most once a day, to the devices with that kind on.
    Where it runs: the cron, beside the steps (index.ts), only for hubs whose manager has notifications on (a device of theirs with Web
    Push, push.ts, or a confirmed notification address), or a member a device, a hub's turn every EVERY

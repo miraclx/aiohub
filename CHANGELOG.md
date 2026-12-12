@@ -4,10 +4,10 @@ Newest first. Dates are the commit dates on `main`.
 
 ## 2026-12-12
 
-- Notifications: a member is now told when a player of theirs has been left paused and is still using up their day, as their manager
-  is: "Strand on your Mac has been paused for 4 hours. Leave the player to save your daily limit; you’ll pick up where you left off."
-  Once for each device while it stays paused, with a switch of its own, A player left paused. A Mac asleep with a player open is not
-  said. learned:D-NT-2.
+- Notifications: a member with a daily limit is now told when a player of theirs, left paused and still reporting, would use up the
+  rest of today's limit before it starts again: "Strand on your Mac has been paused for 4 hours. Leave the player to save your daily
+  limit; you’ll pick up where you left off." After 15 minutes paused at the earliest, once for each device while it stays paused, with a
+  switch of its own, A player left paused. A Mac asleep with a player open is not said. learned:D-NT-2.
 - Versions: during the few minutes a Home server is failing, before everyone is moved to the next one, a title's versions still come
   with the right file first, and they stay that way right after the move. Until now they could come in the server's own order then.
   learned:L-AM-02.
