@@ -733,6 +733,9 @@ notifications, TS the test suite) and a number. Confidence: measured
   401 or 404: learned:L-AM-05). From 30 days the Servers card says "couldn't be removed yet. The hub keeps trying weekly; your keys may
   still be there", and Needs a look says it once ("Old setups on <server> couldn't be removed yet..."), sent as its lines are. One given
   up on before this (no password) can't be tried and goes as before.
+- Amended 12 Dec (failover leftovers, #4): an old setup on a server that is now next in line on the hub's list is removed like any other.
+  It was kept for a reuse never built, so it was neither used nor removed and left two setups per person on someone else's server; the
+  one kept ready there is made afresh, and a person's own still waits for its history to be read first (`hold`).
 - Overrules: the 30-day give-up (native.ts, leaving, until 8 Dec).
 - Code: `worker/native.ts` (leaving, LATE_EVERY, leftShown), `src/pages.tsx` (leavingLine)
 - Home: [failover.md](failover.md), Decided.
