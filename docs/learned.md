@@ -782,8 +782,8 @@ notifications, TS the test suite) and a number. Confidence: measured
   reports. When the manager's line holds (a player left paused and still reporting often, past USED_FROM reports: worker/api.ts,
   sittingsOf, `used`), its person gets "Strand on your Mac has been paused for 4 hours. Leave the player to save your daily limit;
   you’ll pick up where you left off." (title "Your Apps", opens their Devices, its switch "A player left paused"), keyed by device as an
-  app gone quiet is, so once while it stays, one of the kind a day. How long in whole hours, minutes under one. With no daily limit of
-  theirs it says "Leave the player while you’re away" instead (D-UI-1: never the hub's budget in a member's words). A sleeping Mac,
+  app gone quiet is, so once while it stays, one of the kind a day. How long in whole hours, minutes under one. Only to someone with a
+  daily limit: with none, nothing of theirs is used up (D-UI-1: never the hub's budget in a member's words). A sleeping Mac,
   waking to report now and then, is never said, as the manager's line is not. Kept an hour at the push service: told later, the player
   may be closed. This is their player paused, never them paused by the manager, which stays unsaid.
 - Code: `worker/members.ts`, `worker/needs.ts`, `worker/api.ts` (needsNow, Usage `players`), `worker/push.ts` (pushTo, turnedOff), `src/data.ts` (MEMBER_KINDS, spanSaid), `src/push.tsx` (ThisDevice, PushOffer)

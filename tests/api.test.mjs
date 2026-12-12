@@ -2103,13 +2103,13 @@ test('a member’s own notifications, in words: nearing the daily limit (the sha
   kept = {}; assert.deepEqual(step([...linesOf({...ada, count: 900}, at), ...linesOf({...ada, id: 'ben', count: 900}, at)], at), ['ada near 2026-12-09', 'ben near 2026-12-09']);
   // A player of hers left paused and still reporting often (the manager's `paused <device>` line: api.ts, needsNow, `players`), by device:
   // its app on her device, how long in whole hours (minutes under one), and to leave the player, not close the app (owner, 12 Dec:
-  // learned:D-NT-2). With no daily limit of hers, none is named; never while she is paused or after leaving.
+  // learned:D-NT-2). Only with a daily limit of hers; never while she is paused or after leaving.
   const left = (since, device = 'Strand · Mac', more = {}) => linesOf({...ada, ...more, players: [{device, since}]}, at);
   assert.deepEqual(said(left(at - 4 * 3600)), [['paused', 'paused Strand · Mac', 'Your Apps', 'Strand on your Mac has been paused for 4 hours. Leave the player to save your daily limit; you’ll pick up where you left off.', '#/me/devices']]);
   assert.deepEqual([left(at - 3600), left(at - 5399), left(at - 30 * 3600), left(at - 45 * 60), left(at - 60)].map(lines => lines[0].body.split('. ')[0]),
     ['Strand on your Mac has been paused for 1 hour', 'Strand on your Mac has been paused for 1 hour', 'Strand on your Mac has been paused for 30 hours', 'Strand on your Mac has been paused for 45 minutes', 'Strand on your Mac has been paused for 1 minute']);
   assert.deepEqual([left(at - 7200, ''), left(at - 7200, 'Strand'), left(at - 7200, ' · iPad')].map(lines => lines[0].body.split('. ')[0]), ['One of your apps has been paused for 2 hours', 'Strand has been paused for 2 hours', 'An app on your iPad has been paused for 2 hours']);
-  assert.equal(left(at - 7200, 'Strand · Mac', {limit: 0})[0].body, 'Strand on your Mac has been paused for 2 hours. Leave the player while you’re away; you’ll pick up where you left off.');
+  assert.equal(left(at - 7200, 'Strand · Mac', {limit: 0}).length, 0, 'no daily limit: nothing of theirs is used up');
   for (const away of [{paused: true}, {left: true}]) assert.deepEqual(left(at - 7200, 'Strand · Mac', away), [], JSON.stringify(away));
   // Once a day for each device: not again while it stays paused; another device's the day after (one of a kind a day, as `silent`).
   kept = {}; const two = linesOf({...ada, players: [{device: 'Strand · Mac', since: at - 4 * 3600}, {device: 'Infuse · iPhone', since: at - 3 * 3600}]}, at);

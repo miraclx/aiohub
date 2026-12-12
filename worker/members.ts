@@ -12,7 +12,8 @@
      api.ts's `used`: the same rule, so a sleeping Mac, waking to report once in a while, is never said), keyed by device as `silent` is:
      "Strand on your Mac has been paused for 4 hours. Leave the player to save your daily limit; you’ll pick up where you left off." Leave
      the player, not close the app: only the player screen reports (owner, 12 Dec: learned:D-NT-2). How long in whole hours, or minutes
-     under one (src/data.ts, spanSaid). With no daily limit of theirs, nothing to save is named (learned:D-UI-1: never the hub's budget).
+     under one (src/data.ts, spanSaid). Only to someone with a daily limit: with none, nothing of theirs is used up, and the hub's budget is never
+     theirs to hear of (learned:D-UI-1); the manager's line says it.
    Not while they are paused or have left (nothing of theirs runs then), and never about either. Each kind at most once a day for each
    person (by `last`, the kind's last send); the two limits once a UTC day (their key holds the day); the others once while they stay,
    as Needs a look lines are told, and again only a day after going. Pure: what to send, and what is kept, from what is given. */
@@ -36,7 +37,7 @@ export function linesOf(person: Facts, time: number): Line[] {
   if (person.needs.includes('trakt-again')) line('trakt', 'trakt-again', 'Trakt', 'Trakt needs you to sign in again.', '#/me/accounts');
   else if (person.refused && REFUSED_SAID[person.refused]) line('refused', `refused ${person.refused}`, 'Trakt', REFUSED_SAID[person.refused], '#/me/accounts');
   for (const need of person.needs) if (need.startsWith('silent ')) {const device = need.slice(7), app = device.split(' · ')[0] || 'one of your apps'; line('silent', need, 'Your Apps', `Looks like you’re watching on ${app}, but it isn’t sending your progress. Check it’s up to date.`, '#/me/devices');}
-  for (const player of person.players ?? []) line('paused', `paused ${player.device}`, 'Your Apps', `${yourDevice(player.device)} has been paused for ${spanSaid(time - player.since)}. ${person.limit > 0 ? 'Leave the player to save your daily limit' : 'Leave the player while you’re away'}; you’ll pick up where you left off.`, '#/me/devices');
+  for (const player of person.limit > 0 ? person.players ?? [] : []) line('paused', `paused ${player.device}`, 'Your Apps', `${yourDevice(player.device)} has been paused for ${spanSaid(time - player.since)}. Leave the player to save your daily limit; you’ll pick up where you left off.`, '#/me/devices');
   return out;
 }
 /* What is kept between looks, by person and key (`told`) and by person and kind (`last`). */
