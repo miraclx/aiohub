@@ -989,14 +989,15 @@ notifications, TS the test suite) and a number. Confidence: measured
   only); AIOMetadata 4.2.3 and AIOStreams source (the copies kept privately).
 - Confidence: measured for the 404, the reports and the hub's choice; read from source for AIOMetadata; inferred from its program text
   for Strand's rules (none was run); the drawing told by the owner, its file not seen.
-- Led to: every subtitle file the hub passes on has its drawings taken out (cue.ts, undrawn): an ASS Dialogue with nothing to read but
-  a drawing, an SRT or WebVTT cue line that is only drawing commands (a cue left empty goes whole), a JSON event the same; all else
-  byte for byte. A file's own track labelled by language and format alone reads by its Title ("English · Full", "English ·
+- Led to: every subtitle file the hub passes on converted to plain text has its drawings taken out (cue.ts, undrawn): an SRT or
+  WebVTT cue line that is only drawing commands (a cue left empty goes whole), a JSON event the same; all else byte for byte. An ASS
+  file passes as it came (amended 12 Dec, owner's "why": at first ASS Dialogues that were only a drawing went too, but an app that
+  asks for ASS draws them with libass, so taking them out removed a release's styling and fixed nothing). A file's own track labelled by language and format alone reads by its Title ("English · Full", "English ·
   Signs-Songs"), Forced said only where the title says neither forced nor full lines, for every subtitle format FFmpeg names. Strand is
   no longer shown the file's own subtitle tracks in the server's list (it lists them from the file, and could not fetch them). The
   hub's DefaultSubtitleStreamIndex stays as chosen: no clean copy of a file's own track exists to point it at (the hub cannot read
   a track out of a remote file), and Strand does not read it. For the file's own drawings in Strand: its "Keep original ASS styling".
-- Code: `worker/cue.ts` (undrawn, assDrawn, drawingOnly), `worker/front.ts` (trackNamed, FORMATS, ownSubtitlesOut, STRAND),
+- Code: `worker/cue.ts` (undrawn, drawingOnly), `worker/front.ts` (trackNamed, FORMATS, ownSubtitlesOut, STRAND),
   `tests/aiom.test.mjs`
 - Re-check: in Strand, the same episode with "Keep original ASS styling" on (the sign drawn, no coordinates); its menu without
   "English ass"; a subtitle source's ASS file with a drawing reads clean; after a Strand update, whether it reads the server's

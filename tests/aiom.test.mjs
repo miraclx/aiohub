@@ -1517,7 +1517,7 @@ test('SubSource’s add-on’s own cue (its name, version and a supporter’s no
    (11 Dec, Attack on Titan S01E03): a drawn box ({\p1}, its commands and points) behind the sign's words. AIOMetadata hands an app a
    subtitle source's ASS file as it is when the app asks for ASS, else as SRT, WebVTT or Jellyfin's JSON with the {...} blocks taken out
    and the drawing's commands left in (4.2.3, subtitles.ts, parseAssCues), each as below. */
-test('vector drawings are taken out of the subtitle files the apps fetch, in ASS (the drawn event’s line), SRT and WebVTT (the cue) and Jellyfin’s JSON (the event), the sign’s words and the dialogue byte for byte; a line mixing a drawing and words, a Comment, and a file with none come as they were; with SubSource’s cue too, both go', async () => {
+test('vector drawings are taken out of the subtitle files converted to plain text, SRT and WebVTT (the cue) and Jellyfin’s JSON (the event), the sign’s words and the dialogue byte for byte; an ASS file, which the app draws, a line mixing a drawing and words, and a file with none come as they were; with SubSource’s cue too, both go', async () => {
   const id = packedId(1, 990313), file = (index, format) => `/Videos/${id}/${id}/Subtitles/${index}/0/Stream.${format}`, bytes = text => Buffer.from(text, 'utf8');
   const BOX = 'm -217.5 -319.5 l -217.5 -319.5 l 217.5 -319.5 l 217.5 319.5 l -217.5 319.5', SIGN = ['Currently Disclosable Information', 'Three-dimensional Maneuver Device Training②'], SAID = 'Eren, if you fall from up there, it’s over. I’m 5 m away.';
   const head = '﻿[Script Info]\r\nTitle: Attack on Titan S01E03\r\nScriptType: v4.00+\r\nPlayResX: 1920\r\nPlayResY: 1080\r\n\r\n[V4+ Styles]\r\nFormat: Name, Fontname, Fontsize, PrimaryColour\r\nStyle: Default,Arial,64,&H00FFFFFF\r\nStyle: Sign,Arial,48,&H00FFFFFF\r\n\r\n[Events]\r\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\r\n';
@@ -1540,17 +1540,18 @@ test('vector drawings are taken out of the subtitle files the apps fetch, in ASS
   const logFrom = readFileSync(process.env.AIOHUB_LOG, 'utf8').length;
   const fetched = async (index, format) => {const got = await fetch(`${BASE}${at()}${file(index, format)}?api_key=${token}`, {headers: app(token)}); return {status: got.status, type: got.headers.get('content-type'), etag: got.headers.get('etag'), body: Buffer.from(await got.arrayBuffer())};};
   try {
-    // The drawn events and cues gone; the sign's words, the mixed event, the Comment and the dialogue exactly as they were (the
-    // byte-order mark, the line breaks and each cue's number kept).
-    const cleaned = {20: ass(false), 21: srt(false, '\r\n'), 22: vtt(false), 23: json(false), 24: `1\n00:00:01,000 --> 00:00:02,000\nWall Maria\n\n${srt(false)}`, 25: srt(false)};
-    for (const [index, format] of [[20, 'ass'], [21, 'srt'], [22, 'vtt'], [23, 'js'], [24, 'srt'], [25, 'srt']]) {
+    // The drawn cues and events gone; the sign's words, the mixed cue and the dialogue exactly as they were (the line breaks and each
+    // cue's number kept).
+    const cleaned = {21: srt(false, '\r\n'), 22: vtt(false), 23: json(false), 24: `1\n00:00:01,000 --> 00:00:02,000\nWall Maria\n\n${srt(false)}`, 25: srt(false)};
+    for (const [index, format] of [[21, 'srt'], [22, 'vtt'], [23, 'js'], [24, 'srt'], [25, 'srt']]) {
       const got = await fetched(index, format), text = got.body.toString('utf8');
       assert.equal(got.status, 200, `${index}`); assert.equal(got.type, fake.subtitleFiles[file(index, format)].type); assert.equal(got.etag, null, `${index}: the file changed`);
       assert.deepEqual(got.body, bytes(cleaned[index]), `${index}.${format}`);
       assert.ok(!text.includes('-217.5') && !text.includes('l 1920 0'), `${index}`); assert.ok(text.includes(SIGN[0]) && text.includes(SAID), `${index}`);
     }
-    // Without a drawing (a dialogue that says "m" and a number among its words, too): byte for byte.
-    for (const [index, format] of [[26, 'ass'], [27, 'srt']]) {
+    // The ASS script with its drawings (an app that asks for ASS draws them: the box, the closed shape, the drawn event with words),
+    // and files without a drawing (a dialogue that says "m" and a number among its words, too): byte for byte.
+    for (const [index, format] of [[20, 'ass'], [26, 'ass'], [27, 'srt']]) {
       const got = await fetched(index, format);
       assert.equal(got.status, 200); assert.deepEqual(got.body, fake.subtitleFiles[file(index, format)].body, `${index}.${format}`); assert.ok(got.etag);
     }
