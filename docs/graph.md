@@ -9,7 +9,7 @@ that each ship alone. Marked **(built)** where it is.
 Two layers, wired by hand.
 
 - **What makes a row's titles.** Three makers:
-  - The hub, for the picked rows, Recommended, and the Services and Genres blends. Their outside answers (TMDB, FlixPatrol)
+  - The hub, for the daily rows, Recommended, and the Services and Genres blends. Their outside answers (TMDB, FlixPatrol)
     are sources already (worker/source.ts, **built**): each with an age, a last good copy, ways to be made, kept per hub and
     shared by everyone in it.
   - Trakt and MDBList pages, for Watchlist, Recently Watched, Up Next and New for you: kept per person, each with its age. A row
@@ -57,7 +57,7 @@ Trending stale for everyone at once, and nothing else.
 ## In what order
 
 1. **Each kept copy says what it depends on (built).** When a copy is kept, the hub notes whether its row reads the person's activity:
-   their own lists, the hub's personal rows (Recommended, the picked rows, New for you, Up Next, Recently Watched), and every row when
+   their own lists, the hub's personal rows (Recommended, the daily rows, New for you, Up Next, Recently Watched), and every row when
    Watched titles leaves them out everywhere. A move of theirs sets aside and remakes only those; the rest stay answered at once and
    are asked again behind on age, as now. Smallest step; the served layer of the graph. Gains: Home instant after watching; fewer
    remakes. As built (kept.ts, `acts`; 7 Dec): everybody's rows are named by their catalog or folder (native.ts, everybodys), and any
