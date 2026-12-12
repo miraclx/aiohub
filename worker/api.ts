@@ -14,7 +14,7 @@ import type {Healths, Side} from './tiers';
 import {NOTICE, NOTICE_PAGE, callNow, cleanAddress, changed as homeChanged} from './notice';
 import {copied, forgetHub, forgetSeats, notMe, reportTracks, SIGNIN_FAILING} from './front';
 import {reportStops} from './stops';
-import {look} from './look';
+import {leftBehind, look} from './look';
 import {Said, answer as answerTogether, end as endTogether, invitedBy, leave as leaveTogether, leaveNow, setOpen as openTogether, shownTo, start as startTogether} from './together';
 import {ACCOUNT_REFUSED, APP_REFUSED, EARLIER, LINK, NEAR as WAIT_SAID, PAUSE, answered, brief, deliver, disconnect, forgetTrakt, keepLink, links, lookup, read, stopSending, syncOn, traktPause, waitingList} from './trakt';
 import type {Link} from './trakt';
@@ -2195,10 +2195,11 @@ async function routed(request: Request, env: Env, url: URL, ctx?: ExecutionConte
     // counts. The manager's own sign-in only; linked from nowhere on the site.
     if (first === '__report-stops' && method === 'GET') {if (who.person) bad(403, 'Only whoever runs the hub can see that.'); return reply(await reportStops(env, who.hub.id));}
     // TEMPORARY, until 15 Jan 2027 (look.ts, which says how to remove it): what a person's own server says of one title (its episodes'
-    // watched marks, resume points, Continue Watching and Next Up), read as them, GETs only. The manager's own sign-in only; linked from
-    // nowhere on the site.
+    // watched marks, resume points, Continue Watching and Next Up), read as them, GETs only; with left=1, the hub's setups left behind as
+    // leaving() weighs them, never a uuid or password. The manager's own sign-in only; linked from nowhere on the site.
     if (first === '__look' && method === 'GET') {
       if (who.person) bad(403, 'Only whoever runs the hub can see that.');
+      if (url.searchParams.get('left') === '1') return reply(await leftBehind(env, who.hub));
       const got = await look(env, who.hub.id, (url.searchParams.get('person') ?? '').trim().slice(0, 200), (url.searchParams.get('title') ?? '').trim().slice(0, 200));
       return typeof got === 'string' ? bad(404, got) : reply(got);
     }
