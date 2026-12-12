@@ -1476,25 +1476,21 @@ export async function removePlayers(site: Env, hub: {id: string; data: string}):
    is kept and it is tried once a week (LATE_EVERY) until the server confirms it gone, marked `late` from then, which Needs a look says once
    (api.ts, needsNow). One given up on before that (`gaveUp`, no password) can't be tried, and goes as it did. A person's own setup left at a switch waits (`hold`) until their history is seen on
    the new one (history.ts, verify), however long that takes: it is the one place that may still hold what the copy lacks. Then its
-   LEAVE_FOR counts from that moment. A person's own on the Home server next in line on their hub's list (docs/failover.md, Home) is not
-   removed at all while it is: it may be the one place that holds what they had there. Answers whether it called anyone (the run's step: index.ts). */
+   LEAVE_FOR counts from that moment. One left on a server that is now next in line on their hub's list (docs/failover.md, Home) goes as any
+   other: the one kept ready there is made afresh, and what the old one held waits for its history first as above (`hold`), so keeping it
+   saved nothing and left two setups on someone else's server (failover leftovers 12 Dec, #4; learned:D-FO-2). Answers whether it called anyone (the run's step: index.ts). */
 const LEAVING = 4;
 export async function leaving(env: Env, time = now()): Promise<boolean> {
   // By a range on kind ('left:' up to 'left;', the next character), so the secrets_kind index answers it: a prefix by substr read the
   // whole table every run (572 rows at 100 people, measured; .private scale-20261205).
-  // (With whether the person is still here: one held for someone removed since goes as any other. And the Home servers their hub lists.)
-  const rows = (await env.DB.prepare("SELECT s.hub, s.owner, s.kind, s.value, EXISTS (SELECT 1 FROM people p WHERE p.hub = s.hub AND p.id = s.owner) AS here, json_extract(h.data, '$.homesAlso') AS homes FROM secrets s LEFT JOIN hubs h ON h.id = s.hub WHERE s.kind >= ? AND s.kind < ?").bind(LEFT, `${LEFT.slice(0, -1)};`).all<{hub: string; owner: string; kind: string; value: string; here: number; homes: string | null}>()).results;
+  // (With whether the person is still here: one held for someone removed since goes as any other.)
+  const rows = (await env.DB.prepare("SELECT s.hub, s.owner, s.kind, s.value, EXISTS (SELECT 1 FROM people p WHERE p.hub = s.hub AND p.id = s.owner) AS here FROM secrets s WHERE s.kind >= ? AND s.kind < ?").bind(LEFT, `${LEFT.slice(0, -1)};`).all<{hub: string; owner: string; kind: string; value: string; here: number}>()).results;
   const due: {row: typeof rows[number]; left: Left}[] = [], writes: D1PreparedStatement[] = [];
-  // (Only on the next in line, tiers.ts: on a server standing by nothing of theirs is kept.)
-  const healths: Healths = rows.length ? healthsOf((await healthQuery(env).first<{items: string}>())?.items) : {};
-  const listed = (row: typeof rows[number], at: string) => {try {return nextOf(healths, 'home', (JSON.parse(row.homes ?? '[]') as {url?: string}[]).map(one => String(one?.url ?? ''))) === at;} catch {return false;}};
   for (const row of rows) {
     const left = await unseal<Left>(env, `${row.hub}/${row.owner}/${row.kind}`, row.value), forget = env.DB.prepare('DELETE FROM secrets WHERE hub = ? AND owner = ? AND kind = ?').bind(row.hub, row.owner, row.kind);
     if (!left || (left.gaveUp && time - left.gaveUp > LEAVE_FOR)) writes.push(forget);
     // Held while their history is not yet seen on their new setup: not tried, not given up on (history.ts, verify lets it go).
     else if (left.hold && row.here) continue;
-    // A person's own on the Home server next in line: kept while it is, neither tried nor given up on.
-    else if (left.kind === PLAYER && row.here && listed(row, left.at)) continue;
     else if (!left.gaveUp && left.next <= time && due.length < LEAVING) due.push({row, left});
   }
   const done = await inTurn(due.map(({left}) => () => removed(env, left.kind, left)), 2);
@@ -1688,11 +1684,11 @@ export async function readyNext(env: Env, hub: string, side: 'home' | 'streams',
 /* The setups left behind, for the manager (the Servers card, Background work): by server, how many are still to be removed, of those how
    many have been for over LEAVE_FOR (`late`: tried weekly now), and how many were given up on before 8 Dec; and the AIOStreams setup kept
    while a move finishes counts as one to be removed. Nothing but hosts and counts. */
-export async function leftShown(env: Env, hub: string, homes: string[] = []) {
+export async function leftShown(env: Env, hub: string) {
   const by = new Map<string, {side: 'home' | 'streams'; host: string; count: number; gaveUp: number; held: number; late: number}>(), all = await setupsOf(env, hub, true);
-  // (A person's own on the Home server next in line is kept while it is: leaving. `held`: those waiting for their history to be read.)
+  // (`held`: those waiting for their history to be read.)
   // By side as well as host: one host may serve both (an AIOStreams setup is the hub's 'players'; the rest are Home's).
-  for (const one of all.filter(one => !(one.kind === PLAYER && homes.includes(one.at)))) {
+  for (const one of all) {
     const host = hostOf(one.at), side = one.kind === 'players' ? 'streams' as const : 'home' as const, seen = by.get(`${side} ${host}`) ?? {side, host, count: 0, gaveUp: 0, held: 0, late: 0}, left = one.setup as Partial<Left> | null;
     if (left) {seen.count++; if (left.hold) seen.held++; if (left.late) seen.late++;} else seen.gaveUp++;
     by.set(`${side} ${host}`, seen);
