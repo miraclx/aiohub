@@ -254,6 +254,32 @@ notifications, TS the test suite) and a number. Confidence: measured
   same 80% (D-MK-1).
 - Code: `worker/front.ts` (scrobble), `src/data.ts` (PAUSED_MOST), `worker/trakt.ts`
 
+### L-MK-02 A new show's later episodes can have no listed length for weeks
+- Tags: aiom, activity, finished
+- Seen: a show in its first season listed its first three episodes with a runtime and the five after them with none
+  (RunTimeTicks absent from the episode's own page and from the season's list), though those had aired 3 to 7 weeks before. A member
+  played all five whole in one evening (each sitting 44 to 49 minutes, the episodes' end): the hub had noted a length of 0 for each,
+  so Activity said nothing at the end of the lines and none was ever finished (finished.ts needs a length), as the length was read
+  only at a title's first report and never again.
+- Seen too: the versions the person's server offers for those episodes (PlaybackInfo) do say a length: AIOMetadata gives each version
+  the file's own length when the stream addon reported one, else the listing's, and judges a watch (its MDBList mark) at 80% of the
+  player's reported length, else the file's, else the listing's (its playstate.ts, resolvePlaying; Nuvio reports no length but names
+  the version). Versions of one episode differ by a minute or two, and the listing can be well off the files: 51 min listed against
+  46 to 47 min files for the episode before them.
+- Evidence: 11 Dec, prod (read only, the plays and sittings of those episodes); 12 Dec, the same episodes looked up as the test hub's
+  Guest through the hub: still no runtime listed for the five, the first three listed; 9 to 16 of the 19 to 23 versions offered for
+  each of the five had a length, and each prod sitting's last position was about 99% to 100% of the most common one there. Not checked: whether TMDB
+  itself has a runtime (AIOMetadata takes its episode runtimes from its metadata source).
+- Confidence: measured, one show, five episodes; AIOMetadata's order read from source (as kept 9 Dec).
+- Led to: while a title's noted length is 0, its listing is read once more by the report that opens each sitting, and with none there
+  the length of the version the report names is taken, as the app was given it (front.ts, note and sized); the length is kept once
+  there is one, and never replaced. Until then Activity says where it stopped or paused as a time and never "finished"
+  (src/activity.tsx, told). Rows already at 0 fill in at their next sitting, and Activity then draws and finishes the sittings
+  before it by that length too; the plays row, Trakt and picks only count the sittings from then on. The hub still goes by the listing
+  first where there is one, the server by the file: they can disagree on finished for a stop between the two lines (not built:
+  owner's call).
+- Code: `worker/front.ts` (note, sized), `src/activity.tsx` (told), `tests/api.test.mjs`
+
 ### D-MK-1 One finished line: 80% of the listed length, Trakt's and MDBList's
 - Decided: 11 Dec, by the owner (option d of the evaluation that day, on a quiet-play sweep's stop of an episode at 88.9% that Trakt
   counted and the hub did not).

@@ -317,8 +317,6 @@ async function note(env: Env, hub: string, seat: Seat, kind: 'start' | 'progress
     ...(tracking ? [env.DB.prepare("SELECT json_extract(items, '$.a') AS a, json_extract(items, '$.oa') AS oa FROM rows_cache WHERE hub = ? AND person = ? AND kind = 'size:' || ?").bind(hub, seat.person, idOf(item))] : [])]);
   const tracks = tracking ? [heardTracks(env, hub, seat, kind as 'start' | 'progress' | 'stop', report, (gave?.results[0] ?? null) as {a: string | null; oa: string | null} | null, when)] : [];
   const known = (found.results[0] ?? null) as Noted | null, latest = (sat.results[0] ?? null) as (Noted & {started: number; reached: number; device: string; cut: number}) | null;
-  // A tick leaves a title at its end: the listed one, or the furthest point reached for a file that runs longer than listed.
-  const position = kind === 'mark' ? (known?.over || known?.duration) ?? 0 : Math.max(0, Math.round(Number(report.PositionTicks ?? 0) / 1e7)), playing = kind === 'stop' || kind === 'mark' ? 0 : 1;
   // A file that runs longer than its listing (util.ts, pastListed): a report past the listed length by more than the margin says
   // so, and from then on the furthest second any report reached is kept (plays.over) and moved on as later ones go further. The
   // listed length itself stays as stored. `had`: how far it was known to run before this report. A tick is not a position.
@@ -329,6 +327,24 @@ async function note(env: Env, hub: string, seat: Seat, kind: 'start' | 'progress
   // from where that one ended, as reached as that one was.
   const near = !!latest && stamp - latest.updated <= (latest.paused && kind === 'progress' && paused ? PAUSED_HEARD : APART);
   const goes = near && !latest!.cut ? latest : null, after = near && latest!.cut ? latest : null, reached = goes ? goes.reached : after ? after.reached : had;
+  // The title's listed length as noted (plays.duration), 0 while its listing had none: a new show's later episodes can have no
+  // runtime yet when first played (learned:L-MK-02), and with none a sitting is never drawn, nor finished. While it is 0, the listing
+  // is read once more by the report that opens a sitting (not a stop, which opens none), and the length kept once it has one. There,
+  // and not at the stop: every report after it in that sitting is drawn and finished by it, the credits' ones too, and a stop may
+  // never come (an app that goes quiet). Once a sitting at most, and only while 0: a known length is never replaced. A row that will
+  // be looked up anyway (`looked` false: first noted, or from before pictures were kept, below) is not read twice.
+  const looked = known && (known.art || kind !== 'start');
+  let length = known?.duration ?? 0;
+  if (looked && !length && !goes && kind !== 'stop') length = Math.round(Number((asked ?? await calledBy(seat, item))?.about.RunTimeTicks ?? 0) / 1e7);
+  // Still none listed: the length of the version it plays, as their server gave it to the app (sized: `r`, by the version the report
+  // names; `or`, the only one, when it names none), the length AIOMetadata itself judges a watch by (learned:L-MK-02). Read by every
+  // noted report while there is none (a read here, nothing asked of their server): the versions are kept as the app is given them,
+  // just before it starts, so its first report can come before they are.
+  const source = typeof report.MediaSourceId === 'string' ? sourceOf(report.MediaSourceId) : '';
+  const filed = async () => Math.round(Number((await env.DB.prepare(`SELECT CASE WHEN ?4 <> '' THEN json_extract(items, '$.r."' || ?4 || '"') ELSE json_extract(items, '$.or') END AS r FROM rows_cache WHERE hub = ?1 AND person = ?2 AND kind = 'size:' || ?3`).bind(hub, seat.person, idOf(item), source).first<{r: unknown}>())?.r) || 0);
+  if (looked && !length) length = await filed();
+  // A tick leaves a title at its end: the listed one, or the furthest point reached for a file that runs longer than listed.
+  const position = kind === 'mark' ? known?.over || length : Math.max(0, Math.round(Number(report.PositionTicks ?? 0) / 1e7)), playing = kind === 'stop' || kind === 'mark' ? 0 : 1;
   // Played to FINISHED_AT or more (80%, as Activity says finished, and as Trakt and MDBList count a watch: learned:D-MK-1), a title can
   // bring new For you picks: by its show for an episode (its art).
   // A tick without playing is not a watch here. One that runs longer than listed (`over`) is never finished by its share of the
@@ -340,7 +356,7 @@ async function note(env: Env, hub: string, seat: Seat, kind: 'start' | 'progress
   let ended = '';
   // Since when it has been as it is now: kept while a paused (or playing) title stays so, started again on any change.
   const pausedNow = kind === 'progress' && paused ? 1 : 0, since = known && kind === 'progress' && known.paused === pausedNow && known.since ? known.since : stamp;
-  const {parts, pauses, idle} = watched(known && {...known, over: far(known.duration, position)}, kind, position, pausedNow, stamp, before && kind !== 'start' ? before : undefined);
+  const {parts, pauses, idle} = watched(known && {...known, duration: length, over: far(length, position)}, kind, position, pausedNow, stamp, before && kind !== 'start' ? before : undefined);
   // Activity shows each sitting as its own play: watched last night, again today and again tonight is three. A report carries on
   // this device's latest sitting with the title while that was heard from in the last half hour, whatever came between: jumps
   // around, a stop and a start again a minute later, a start sent twice. A paused player that keeps reporting is heard every ten
@@ -348,8 +364,8 @@ async function note(env: Env, hub: string, seat: Seat, kind: 'start' | 'progress
   // more than PAUSED_HEARD apart. One that goes quiet while paused and carries on hours later starts another. Another device
   // has its own. (Apps make a new PlaySessionId each time the player opens, so it says nothing about a sitting.)
   // The version the app plays, said in brief (sized, versionOf), as the sitting keeps it for Activity: the one the report names
-  // (MediaSourceId), or the title's only one when it names none; kept as it was when not known. Not for a tick.
-  const titled = kind === 'mark' ? '' : idOf(item), source = typeof report.MediaSourceId === 'string' ? sourceOf(report.MediaSourceId) : '';
+  // (MediaSourceId: `source`, above), or the title's only one when it names none; kept as it was when not known. Not for a tick.
+  const titled = kind === 'mark' ? '' : idOf(item);
   // With it, the subtitle it starts with as chosen for them, said (subtitlePick: `u`, `ou`), kept the same way.
   const version = (hub: string, person: string, title: string, named: string, by = 'd', one = 'od') => `(SELECT CASE WHEN ${named} <> '' THEN json_extract(c.items, '$.${by}."' || ${named} || '"') ELSE json_extract(c.items, '$.${one}') END FROM rows_cache c WHERE c.hub = ${hub} AND c.person = ${person} AND c.kind = 'size:' || ${title})`;
   // (After a cut, a second later at least, as its start is its key.)
@@ -383,16 +399,18 @@ async function note(env: Env, hub: string, seat: Seat, kind: 'start' | 'progress
   // Played or ticked here again, a title marked unwatched before (unmarked, below) is watched again: `unwatched` goes back to 0.
   // Rows from before pictures were kept are looked up once more, on their next start.
   // (`over` only ever grows, whichever of two reports that arrive at once is written last.)
-  if (known && (known.art || kind !== 'start')) {const over = far(known.duration, position); await env.DB.batch([env.DB.prepare('UPDATE plays SET position = ?, playing = ?, paused = ?, since = ?, device = ?, updated = ?, place = ?, net = ?, parts = ?, pauses = ?, idle = ?, over = max(over, ?), unwatched = 0 WHERE hub = ? AND person = ? AND item = ?').bind(position, playing, pausedNow, since, seat.on, stamp, where.place, where.net, parts, pauses, idle, over, hub, seat.person, item), ...sitting(known.duration, position, over), ...tidy]); ended = done(known.duration, position, known.art, over);}
+  // (A length is only ever filled in where there was none: `duration` stays whatever two reports at once write.)
+  if (looked) {const over = far(length, position); await env.DB.batch([env.DB.prepare('UPDATE plays SET position = ?, playing = ?, paused = ?, since = ?, device = ?, updated = ?, place = ?, net = ?, parts = ?, pauses = ?, idle = ?, over = max(over, ?), duration = CASE WHEN duration > 0 THEN duration ELSE ? END, unwatched = 0 WHERE hub = ? AND person = ? AND item = ?').bind(position, playing, pausedNow, since, seat.on, stamp, where.place, where.net, parts, pauses, idle, over, length, hub, seat.person, item), ...sitting(length, position, over), ...tidy]); ended = done(length, position, known.art, over);}
   else {
     // First report for this title: ask AIOStreams what it is called, as this person.
     const called = asked ?? await calledBy(seat, item);
     if (!called) return;
     const {about, title, detail, art} = called;
     const first = !await env.DB.prepare('SELECT 1 FROM plays WHERE hub = ? AND person = ? LIMIT 1').bind(hub, seat.person).first();
-    // (A row kept from before pictures were is not new: its listed length stays, and so does how far it is known to run.)
-    const length = Math.round(Number(about.RunTimeTicks ?? 0) / 1e7), at = kind === 'mark' ? length : position, over = far(known?.duration ?? length, at);
-    await env.DB.batch([env.DB.prepare('INSERT INTO plays (hub, person, item, title, detail, position, duration, device, playing, updated, art, place, net, paused, since, parts, pauses, idle, over) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (hub, person, item) DO UPDATE SET position = excluded.position, playing = excluded.playing, paused = excluded.paused, since = excluded.since, device = excluded.device, updated = excluded.updated, art = excluded.art, place = excluded.place, net = excluded.net, parts = excluded.parts, pauses = excluded.pauses, idle = excluded.idle, over = max(plays.over, excluded.over), unwatched = 0')
+    // (A row kept from before pictures were is not new: its listed length stays, and so does how far it is known to run. One with
+    // none yet takes the listing's, or the version's, as above.)
+    length ||= Math.round(Number(about.RunTimeTicks ?? 0) / 1e7) || await filed(); const at = kind === 'mark' ? length : position, over = far(length, at);
+    await env.DB.batch([env.DB.prepare('INSERT INTO plays (hub, person, item, title, detail, position, duration, device, playing, updated, art, place, net, paused, since, parts, pauses, idle, over) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (hub, person, item) DO UPDATE SET position = excluded.position, playing = excluded.playing, paused = excluded.paused, since = excluded.since, device = excluded.device, updated = excluded.updated, art = excluded.art, place = excluded.place, net = excluded.net, parts = excluded.parts, pauses = excluded.pauses, idle = excluded.idle, over = max(plays.over, excluded.over), duration = CASE WHEN plays.duration > 0 THEN plays.duration ELSE excluded.duration END, unwatched = 0')
       .bind(hub, seat.person, item, title.slice(0, 200), detail.slice(0, 120), at, length, seat.on, playing, stamp, art, where.place, where.net, pausedNow, stamp, parts, pauses, idle, over), ...sitting(length, at, over), ...tidy]);
     firstHere = first; ended = done(length, at, art, over);
   }
@@ -1242,7 +1260,9 @@ async function fetched(env: Env, hub: string, seat: Seat, id: string, asked: boo
    A version with no Size, or none that makes sense, is not known. Written only when the answer says something this copy has not
    written in the last hour; gone after a week.
    With them, each version said in brief (`d`, by its id; `od` for the single version, as `one`), which a sitting that plays it
-   keeps for Activity (note, `version`): versionOf. */
+   keeps for Activity (note, `version`): versionOf. And each version's length in seconds (`r`, by its id; `or` for the single version),
+   as its RunTimeTicks says: AIOMetadata gives the file's own when the stream addon reported one, else the listing's (learned:L-MK-02).
+   It is what a title with no listed length takes (note). */
 const sizesAt = new Map<string, {items: string; at: number}>();
 /* A version in brief, for Activity: its resolution and its size ("1080p · 12.4 GB", "2160p", "3.1 GB"). The resolution from its
    video track's width and height (a wide film 1920x800 is 1080p), else one its label names (1080p, 4K); never anything else of
@@ -1260,11 +1280,12 @@ async function sized(env: Env, seat: Seat, id: string, text: string) {
   let sources: unknown;
   try {sources = (JSON.parse(text) as {MediaSources?: unknown})?.MediaSources;} catch {return;}
   if (!Array.isArray(sources) || !sources.length) return;
-  const s: Record<string, number> = {}, d: Record<string, string> = {}, u: Record<string, string> = {}, a: Record<string, (number | null)[]> = {}, v: string[] = [], wanted = wantedOf(seat);
-  for (const source of sources as {Id?: unknown; Size?: unknown; Name?: unknown; MediaStreams?: unknown; DefaultAudioStreamIndex?: unknown; DefaultSubtitleStreamIndex?: unknown}[]) {
-    const at = typeof source?.Id === 'string' ? sourceOf(source.Id) : '', size = Number(source?.Size), said = at ? versionOf(source) : '';
+  const s: Record<string, number> = {}, d: Record<string, string> = {}, u: Record<string, string> = {}, a: Record<string, (number | null)[]> = {}, r: Record<string, number> = {}, v: string[] = [], wanted = wantedOf(seat);
+  for (const source of sources as {Id?: unknown; Size?: unknown; Name?: unknown; MediaStreams?: unknown; DefaultAudioStreamIndex?: unknown; DefaultSubtitleStreamIndex?: unknown; RunTimeTicks?: unknown}[]) {
+    const at = typeof source?.Id === 'string' ? sourceOf(source.Id) : '', size = Number(source?.Size), said = at ? versionOf(source) : '', runs = Math.round(Number(source?.RunTimeTicks) / 1e7);
     if (at) v.push(at);
     if (at && Number.isSafeInteger(size) && size > 0) s[at] = size;
+    if (at && runs > 0) r[at] = runs;
     if (said) d[at] = said;
     // The subtitle it starts with, said (subtitlePick), for the sitting that plays it.
     const subs = at && source ? subtitlePick(source, seat.mode, wanted).said : ''; if (subs) u[at] = subs;
@@ -1278,13 +1299,14 @@ async function sized(env: Env, seat: Seat, id: string, text: string) {
   // `v`: every version's Id as the app was shown it, and `t` the title's own as it asked, for a single-item lookup by a version's Id (see
   // asTitle).
   const oa = single ? Object.values(a)[0] ?? null : null, aa = Object.keys(a).length ? {a} : {};
-  const uu = Object.keys(u).length ? {u} : {}, item = idOf(id), items = JSON.stringify({s, d, ...uu, ...aa, v, t: id, ...(one ? {one} : {}), ...(od ? {od} : {}), ...(ou ? {ou} : {}), ...(oa ? {oa} : {})}), key = `${seat.hub}/${seat.person}/${item}`, known = sizesAt.get(key);
+  const or = single ? Object.values(r)[0] ?? null : null, rr = Object.keys(r).length ? {r} : {};
+  const uu = Object.keys(u).length ? {u} : {}, item = idOf(id), items = JSON.stringify({s, d, ...uu, ...aa, ...rr, v, t: id, ...(one ? {one} : {}), ...(od ? {od} : {}), ...(ou ? {ou} : {}), ...(oa ? {oa} : {}), ...(or ? {or} : {})}), key = `${seat.hub}/${seat.person}/${item}`, known = sizesAt.get(key);
   if (known && known.items === items && Date.now() - known.at < 3_600_000) return;
   if (sizesAt.size > 5000) sizesAt.clear();
   sizesAt.set(key, {items, at: Date.now()});
   const tidy = Math.random() < 0.02 ? [env.DB.prepare("DELETE FROM rows_cache WHERE hub = ? AND kind LIKE 'size:%' AND at < ?").bind(seat.hub, now() - 7 * 86400)] : [];
   await env.DB.batch([env.DB.prepare("INSERT INTO rows_cache (hub, person, kind, at, items) VALUES (?1, ?2, 'size:' || ?3, ?4, ?5) ON CONFLICT (hub, person, kind) DO UPDATE SET at = excluded.at, items = json_patch(rows_cache.items, ?6)")
-    .bind(seat.hub, seat.person, item, now(), items, JSON.stringify({s, d, ...uu, ...aa, v, t: id, one, od, ou, ...(Date.now() < TRACKS_UNTIL ? {oa} : {})})), ...tidy]);
+    .bind(seat.hub, seat.person, item, now(), items, JSON.stringify({s, d, ...uu, ...aa, ...rr, v, t: id, one, od, ou, or, ...(Date.now() < TRACKS_UNTIL ? {oa} : {})})), ...tidy]);
 }
 /* A single title asked for by Id (GET /Items/{id}, /Users/{id}/Items/{id}) that their server answered 404 (learned:L-PL-05): what the Id
    was, said in the log without the Id (a short hash of it, so repeats can be told apart): one of a title's versions as the app was shown
