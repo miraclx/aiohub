@@ -14,7 +14,7 @@ function client() {
 import http from 'node:http';
 import net from 'node:net';
 import {execFileSync} from 'node:child_process';
-import {createDecipheriv, createECDH, createHash, createPublicKey, hkdfSync, randomBytes, verify} from 'node:crypto';
+import {createCipheriv, createDecipheriv, createECDH, createHash, createPublicKey, hkdfSync, randomBytes, verify} from 'node:crypto';
 import {readFileSync, readdirSync} from 'node:fs';
 import {PORT, STANDIN, UP, idle, offMidnight, query} from './local.mjs';
 // No test straddles midnight (learned:L-TS-01).
@@ -2974,6 +2974,34 @@ test('a look at a person’s own server (TEMPORARY, to 15 Jan 2027: worker/look.
     assert.equal((await owner('GET', '/api/__look?person=ada&title=nothing-called-this')).status, 404);
     assert.equal((await guest('GET', '/api/__look?person=ada&title=lookout')).status, 403, 'the manager’s alone, not Ada’s own sign-in');
   } finally {delete fake.look; sql("DELETE FROM plays WHERE item LIKE 'lk-%'");}
+});
+test('the setups left behind, as leaving() weighs them (TEMPORARY, to 15 Jan 2027: worker/look.ts, left=1): owner by name, kind, host, dates, tries and flags, the branch that holds each, never a uuid or password, nothing written, the manager’s alone', async () => {
+  const hubId = sql('SELECT id FROM hubs')[0].id, time = Math.floor(Date.now() / 1000), was = sql(`SELECT data FROM hubs WHERE id = '${hubId}'`)[0].data;
+  // Sealed as the hub seals (tests/local.vars, VAULT_KEY), so the Worker opens them as its own.
+  const vault = createHash('sha256').update('local-test-vault-key').digest(), seal = (where, value) => {const iv = randomBytes(12), shut = createCipheriv('aes-256-gcm', vault, iv); shut.setAAD(Buffer.from(where)); const data = Buffer.concat([shut.update(JSON.stringify(value)), shut.final()]); return `v1.${Buffer.concat([iv, data, shut.getAuthTag()]).toString('base64url')}`;};
+  const put = (owner, uuid, value) => sql(`INSERT INTO secrets (hub, owner, kind, value) VALUES ('${hubId}', '${owner}', 'left:${uuid}', '${seal(`${hubId}/${owner}/left:${uuid}`, {uuid, password: `pw-${uuid}`, tries: 0, ...value})}')`);
+  const NEXT = 'http://next-home.example', OLD = 'http://old-home.example';
+  put('#hub', 'lf-hub-0000', {at: OLD, kind: 'catalogs', since: time - 86_400, next: time + 3600, tries: 1});
+  put('ada', 'lf-held-000', {at: OLD, kind: 'aiom', since: time - 86_400, next: 0, hold: true, read: true});
+  put('ada', 'lf-next-000', {at: NEXT, kind: 'aiom', since: time - 86_400, next: 0});
+  put('ada', 'lf-due-0000', {at: OLD, kind: 'aiom', since: time - 40 * 86_400, next: 0, tries: 31, late: time - 9 * 86_400});
+  put('gone-person', 'lf-gone-000', {at: OLD, kind: 'aiom', since: time - 86_400, next: 0, hold: true, password: '', uuid: '', gaveUp: time - 3600});
+  sql(`UPDATE hubs SET data = json_set(data, '$.homesAlso', json('[{"url": "${NEXT}"}]')) WHERE id = '${hubId}'`);
+  try {
+    const before = JSON.stringify(sql("SELECT owner, kind, value FROM secrets WHERE kind LIKE 'left:%' ORDER BY owner, kind")), got = await owner('GET', '/api/__look?left=1');
+    assert.equal(got.status, 200);
+    assert.deepEqual([got.body.homesListed, got.body.listIncludesInUse, got.body.nextHomeByLeaving, got.body.nextHomeByPage], [['next-home.example'], false, 'next-home.example', 'next-home.example']);
+    const mine = got.body.setups.filter(one => one.host === 'old-home.example' || one.host === 'next-home.example').map(({since, next, late, gaveUp, ...rest}) => ({...rest, dated: [since, next, late, gaveUp].map(one => one === null ? null : typeof one)}));
+    assert.deepEqual(mine, [
+      {owner: 'hub', kind: 'catalogs', host: 'old-home.example', tries: 1, hold: false, read: false, here: false, keptAsNext: false, holding: 'notYet', dated: ['string', 'string', null, null]},
+      {owner: 'Ada L', kind: 'aiom', host: 'old-home.example', tries: 31, hold: false, read: false, here: true, keptAsNext: false, holding: 'due', dated: ['string', null, 'string', null]},
+      {owner: 'Ada L', kind: 'aiom', host: 'old-home.example', tries: 0, hold: true, read: true, here: true, keptAsNext: false, holding: 'hold', dated: ['string', null, null, null]},
+      {owner: 'Ada L', kind: 'aiom', host: 'next-home.example', tries: 0, hold: false, read: false, here: true, keptAsNext: true, holding: 'keptAsNext', dated: ['string', null, null, null]},
+      {owner: '(no longer in the hub)', kind: 'aiom', host: 'old-home.example', tries: 0, hold: true, read: false, here: false, keptAsNext: false, holding: 'gaveUp', dated: ['string', null, null, 'string']}]);
+    const said = JSON.stringify(got.body); for (const secret of ['lf-', 'pw-', 'password', 'uuid', hubId, 'http']) assert.ok(!said.includes(secret), secret);
+    assert.equal(JSON.stringify(sql("SELECT owner, kind, value FROM secrets WHERE kind LIKE 'left:%' ORDER BY owner, kind")), before, 'nothing written');
+    assert.equal((await guest('GET', '/api/__look?left=1')).status, 403, 'the manager’s alone');
+  } finally {sql(`DELETE FROM secrets WHERE kind LIKE 'left:lf-%'; UPDATE hubs SET data = '${was.replaceAll("'", "''")}' WHERE id = '${hubId}'`);}
 });
 test('the hub’s daily budget is a cap: at it, everyone’s new plays wait for the reset, whatever is left of their own share, browsing still answers; Add 10% today for the hub lets plays through; the reset clears it; no budget, no cap', async () => {
   sql('DELETE FROM requests; DELETE FROM requests_people'); await vars({});

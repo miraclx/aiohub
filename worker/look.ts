@@ -6,12 +6,19 @@
    apps ask for it, and for the show alone), or a film's own UserData. Only the sign-in already kept for them is used: none is made, so
    their sign-ins' brake and the vault are untouched, and a refused one is said, not renewed. Nothing is kept, written or logged; the
    answer holds names, numbers and dates only (never an id, a token, an address or a setup).
+   With left=1 instead (12 Dec: seven old setups on one server not tried since 6 Dec): every setup of the hub left
+   behind (native.ts, Left: `left:` in the vault), as leaving() would weigh it now, and which of its branches holds it: its owner's name
+   ('hub' for the hub's own), kind, server host, dates, tries and flags, whether the owner is still here, and whether it is on the Home
+   server next in line (leaving's `listed`). Never its uuid or password. Read only, as the rest.
    Remove after LOOK_UNTIL (15 Jan 2027, with __report-stops): this file, its route in api.ts ('__look'), its word in util.ts
-   (API_WORDS), its stand-in answers and its test (tests/api.test.mjs, "a look at a person's own server"). Nothing is stored, so nothing
-   is to be deleted. */
+   (API_WORDS), its stand-in answers and its two tests (tests/api.test.mjs, "a look at a person's own server", "the setups left
+   behind, as leaving() weighs them"). Nothing is stored, so nothing is to be deleted. */
 import type {Env} from './util';
-import {MOUNT, unseal} from './util';
+import {MOUNT, now, unseal} from './util';
 import {canonical} from './versions';
+import {HUB_OWNER, LEAVE_FOR, LEFT, PLAYER} from './native';
+import type {Left} from './native';
+import {healthQuery, healthsOf, nextOf} from './tiers';
 
 export const LOOK_UNTIL = Date.UTC(2027, 0, 15);
 const VIA = 'upstream-aiom', WAIT = 10_000, MOST = 200, SAFE = /^[\w-]{1,80}$/;
@@ -75,4 +82,30 @@ export async function look(env: Env, hub: string, asked: string, title: string):
   answer.nextUp = nextRow && {listed: nextRow.length, at: nextRow.map((item, n) => ({item, n})).filter(({item}) => mine(item)).map(({item, n}) => ({place: n + 1, ...which(item), name: word(item.Name)}))};
   if (kind === 'show') answer.nextUpForShow = nextShow && nextShow.filter(mine).map(item => ({...which(item), name: word(item.Name)}));
   return answer;
+}
+
+/* The hub's setups left behind, each as leaving() (native.ts) would weigh it at this moment: `holding` is the branch it takes, in its
+   order: 'forgotten' (unreadable, or given up on over LEAVE_FOR ago: deleted on the next run), 'hold' (their history not yet seen on the
+   new setup), 'keptAsNext' (a person's own on the Home server next in line), 'gaveUp' (no password: never tried), 'notYet' (`next` still
+   ahead), 'due' (tried on the next run, LEAVING at most a run across every hub). Beside it, the next Home server as leaving() reads the
+   list (the hub's homesAlso as it is) and as the manager's page does (api.ts, state: without the one in use), by host. */
+export async function leftBehind(env: Env, hub: {id: string; data: string}, time = now()) {
+  const data = JSON.parse(hub.data) as {metaUrl?: string; homesAlso?: {url?: string}[]}, listed = (data.homesAlso ?? []).map(one => String(one?.url ?? '')), inUse = data.metaUrl || env.AIOM_ORIGIN || '';
+  const [rows, health, run] = await env.DB.batch([
+    env.DB.prepare(`SELECT s.owner, s.kind, s.value, EXISTS (SELECT 1 FROM people p WHERE p.hub = s.hub AND p.id = s.owner) AS here, coalesce((SELECT name FROM people p WHERE p.hub = s.hub AND p.id = s.owner), (SELECT name FROM groups g WHERE g.hub = s.hub AND g.id = s.owner)) AS name
+      FROM secrets s WHERE s.hub = ?1 AND s.kind >= ?2 AND s.kind < ?3 ORDER BY s.owner, s.kind`).bind(hub.id, LEFT, `${LEFT.slice(0, -1)};`),
+    healthQuery(env), env.DB.prepare("SELECT at, count FROM runs WHERE job = 'leaving'")]);
+  const healths = healthsOf((health.results[0] as {items?: string} | undefined)?.items), byLeaving = nextOf(healths, 'home', listed), byPage = nextOf(healths, 'home', listed.filter(url => url !== inUse));
+  const host = (url: unknown) => {try {return new URL(String(url)).host;} catch {return '';}}, date = (at: unknown) => typeof at === 'number' && at > 0 ? new Date(at * 1000).toISOString() : null;
+  const setups = [];
+  for (const row of rows.results as {owner: string; kind: string; value: string; here: number; name: string | null}[]) {
+    const left = await unseal<Left>(env, `${hub.id}/${row.owner}/${row.kind}`, row.value), here = !!row.here, keptAsNext = !!left && byLeaving === left.at;
+    const holding = !left || (left.gaveUp && time - left.gaveUp > LEAVE_FOR) ? 'forgotten' : left.hold && here ? 'hold' : left.kind === PLAYER && here && keptAsNext ? 'keptAsNext'
+      : left.gaveUp ? 'gaveUp' : left.next > time ? 'notYet' : 'due';
+    setups.push({owner: row.owner === HUB_OWNER ? 'hub' : row.name ?? '(no longer in the hub)', kind: left?.kind ?? null, host: left ? host(left.at) : null, since: date(left?.since), next: date(left?.next),
+      tries: left?.tries ?? null, hold: !!left?.hold, read: !!left?.read, late: date(left?.late), gaveUp: date(left?.gaveUp), here, keptAsNext, holding});
+  }
+  const last = run.results[0] as {at: number; count: number} | undefined;
+  return {now: date(time), inUse: host(inUse), homesListed: listed.map(host), listIncludesInUse: listed.includes(inUse), nextHomeByLeaving: host(byLeaving) || null, nextHomeByPage: host(byPage) || null,
+    leavingLastCalledAnyone: last ? {at: date(last.at), runs: last.count} : null, setups};
 }
