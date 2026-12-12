@@ -2,6 +2,12 @@
 
 Newest first. Dates are the commit dates on `main`.
 
+## 2026-12-12
+
+- Subtitles: an ASS subtitle file now always reaches the app exactly as it came, drawn signs included. Apps that ask for ASS draw those
+  shapes properly; the drawings are still taken out of subtitles converted to SRT, WebVTT or Jellyfin's JSON, where they could only
+  show as numbers. learned:L-PL-08.
+
 ## 2026-12-11
 
 - Subtitles (owner, 11 Dec, Attack on Titan in Strand): a drawn sign no longer shows as a wall of numbers in subtitles from a subtitle

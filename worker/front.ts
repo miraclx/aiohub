@@ -2418,8 +2418,8 @@ export async function front(request: Request, site: Env, ctx: ExecutionContext, 
     pictures.set(picture, {location, until: Date.now() + 3_600_000}); out.set('cache-control', PICTURE_KEEP);
     return new Response(null, {status: 302, headers: out});
   }
-  // A subtitle file from AIOMetadata: SubSource's add-on's own cue taken out (cue.ts, uncued), and any file's vector drawings, which a
-  // player that reads ASS as plain lines prints as coordinates (undrawn; learned:L-PL-08); else as it came, byte for byte.
+  // A subtitle file from AIOMetadata: SubSource's add-on's own cue taken out (cue.ts, uncued), and, in a file converted to SRT, WebVTT or
+  // JSON, the vector drawings the app would print as coordinates (undrawn; an ASS file stays as it is; learned:L-PL-08); else as it came.
   if (live?.kind === VIA && request.method === 'GET' && upstream.status === 200 && SUBTITLE_FILE.test(lower)) {
     const file = await upstream.arrayBuffer(), uncue = uncued(file), cleaned = undrawn(uncue ?? file) ?? uncue;
     if (cleaned) for (const name of ['etag', 'last-modified', 'content-range', 'accept-ranges']) out.delete(name);

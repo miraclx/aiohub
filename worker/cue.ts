@@ -98,17 +98,16 @@ export function uncued(bytes: ArrayBuffer): Uint8Array | null {
   return out;
 }
 
-/* Vector drawings taken out of subtitle files (learned:L-PL-08). An ASS sign is often drawn: a Dialogue event in drawing mode ({\p1}
-   to {\p4}) whose text is a shape's commands and points ("m -217.5 -319.5 l -217.5 -319.5 l ..."), a box or a mask behind the sign's
-   words. libass draws it; a player that turns ASS into plain lines prints the commands. AIOMetadata does that itself for an app that
-   asks a subtitle source's ASS file as SRT, WebVTT or Jellyfin's JSON (4.2.3, jellyfin/subtitles.ts: parseAssCues takes the {...}
-   blocks out and keeps the rest, the drawing's commands with it), and Strand asks those as SRT or WebVTT; an app that asks for ASS gets
-   the script as it was. So, in every subtitle file passed on from AIOMetadata (front.ts, beside uncued):
-   - ASS and SSA: a Dialogue event with nothing to read but a drawing (its text, out of drawing mode and without {...} blocks and \N,
-     \n, \h, is empty, or is itself only drawing commands) is taken out, its line with it;
+/* Vector drawings taken out of the subtitle files converted to plain text (learned:L-PL-08). An ASS sign is often drawn: a Dialogue
+   event in drawing mode ({\p1} to {\p4}) whose text is a shape's commands and points ("m -217.5 -319.5 l -217.5 -319.5 l ..."), a box
+   or a mask behind the sign's words. libass draws it; a plain-text format can't. AIOMetadata converts a subtitle source's ASS file when
+   an app asks for it as SRT, WebVTT or Jellyfin's JSON (4.2.3, jellyfin/subtitles.ts: parseAssCues takes the {...} blocks out and keeps
+   the rest, the drawing's commands with it), and Strand asks those as SRT or WebVTT: the app prints the commands over the picture. So,
+   in every subtitle file passed on from AIOMetadata (front.ts, beside uncued):
    - SRT and WebVTT: a cue line that is only drawing commands is taken out, and a cue left with no line is taken out whole (its timing
      line and the blank lines after it);
-   - Jellyfin's JSON: the same, by its events' Text.
+   - Jellyfin's JSON: the same, by its events' Text;
+   - ASS and SSA: passed on as they came. An app that asks for ASS draws the shapes as the release meant them.
    Drawing commands: m, n, l, b, s, p and c with their numbers; a line counts only when it starts with m and holds at least four numbers
    (a move and one point more), so no words are ever mistaken for one. Everything else is the file's own, byte for byte: a cue's
    numbering is left as it was (players read the time), and a line that mixes a drawing and words stays. A file not in UTF-8, or with
@@ -118,30 +117,10 @@ export function drawingOnly(text: string): boolean {
   const words = text.replace(/<[^>]*>/g, ' ').trim().split(/\s+/);
   return words[0] === 'm' && words.every(word => COMMAND.test(word) || NUMBER.test(word)) && words.filter(word => NUMBER.test(word)).length >= 4;
 }
-// An ASS event's text with nothing to read but a drawing: what is left out of drawing mode, its {...} blocks and breaks taken out.
-export function assDrawn(text: string): boolean {
-  let mode = 0, drew = false, shown = '';
-  for (const part of text.split(/(\{[^}]*\})/)) {
-    if (part.startsWith('{') && part.endsWith('}')) {for (const got of part.matchAll(/\\p(\d+)/g)) mode = Number(got[1]); continue;}
-    if (mode > 0) {if (part.trim()) drew = true;} else shown += part;
-  }
-  const left = shown.replace(/\\[Nnh]/g, ' ').trim();
-  return left ? drawingOnly(left) : drew;
-}
 const lineBreak = /\r\n|\r|\n/;
 function undrawnText(text: string): string | null {
-  // ASS and SSA: by each Dialogue's text field, as the Format line names it (else the tenth).
-  if (/^\uFEFF?\s*\[Script Info\]/i.test(text) || /^\[V4\+? Styles\]/im.test(text)) {
-    let field = 9, gone = false, out = '';
-    for (const {at, end, line} of lines(text, 0)) {
-      const format = /^\s*Format:\s*(.*)$/i.exec(line);
-      if (format) {const found = format[1].split(',').map(one => one.trim().toLowerCase()).indexOf('text'); if (found >= 0) field = found;}
-      const dialogue = /^\s*Dialogue:\s*(.*)$/i.exec(line), parts = dialogue?.[1].split(',');
-      if (parts && parts.length > field && assDrawn(parts.slice(field).join(','))) {gone = true; continue;}
-      out += text.slice(at, end);
-    }
-    return gone ? out : null;
-  }
+  // ASS and SSA: the app draws them (above).
+  if (/^\uFEFF?\s*\[Script Info\]/i.test(text) || /^\[V4\+? Styles\]/im.test(text)) return null;
   // SRT and WebVTT: blocks parted by blank lines; in a cue (a block with a timing line), the lines after its timing.
   let gone = false, out = '', block: {at: number; end: number; line: string}[] = [];
   const flush = (blank: string) => {
