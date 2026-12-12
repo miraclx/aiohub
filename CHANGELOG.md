@@ -4,6 +4,8 @@ Newest first. Dates are the commit dates on `main`.
 
 ## 2026-12-12
 
+- Servers: an old setup left on a server that later became next in line on the list is now removed like any other old setup, and
+  counted on the Servers card until it is. It was kept for a reuse that was never built. learned:D-FO-2.
 - Notifications: a member with a daily limit is now told when a player of theirs, left paused and still reporting, would use up the
   rest of today's limit before it starts again: "Strand on your Mac has been paused for 4 hours. Leave the player to save your daily
   limit; you’ll pick up where you left off." After 15 minutes paused at the earliest, once for each device while it stays paused, with a

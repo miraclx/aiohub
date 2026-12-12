@@ -3042,14 +3042,14 @@ test('the setups left behind, as leaving() weighs them (TEMPORARY, to 15 Jan 202
   try {
     const before = JSON.stringify(sql("SELECT owner, kind, value FROM secrets WHERE kind LIKE 'left:%' ORDER BY owner, kind")), got = await owner('GET', '/api/__look?left=1');
     assert.equal(got.status, 200);
-    assert.deepEqual([got.body.homesListed, got.body.listIncludesInUse, got.body.nextHomeByLeaving, got.body.nextHomeByPage], [['next-home.example'], false, 'next-home.example', 'next-home.example']);
+    assert.deepEqual([got.body.homesListed, got.body.listIncludesInUse, got.body.nextHome], [['next-home.example'], false, 'next-home.example']);
     const mine = got.body.setups.filter(one => one.host === 'old-home.example' || one.host === 'next-home.example').map(({since, next, late, gaveUp, ...rest}) => ({...rest, dated: [since, next, late, gaveUp].map(one => one === null ? null : typeof one)}));
     assert.deepEqual(mine, [
-      {owner: 'hub', kind: 'catalogs', host: 'old-home.example', tries: 1, hold: false, read: false, here: false, keptAsNext: false, holding: 'notYet', dated: ['string', 'string', null, null]},
-      {owner: 'Ada L', kind: 'aiom', host: 'old-home.example', tries: 31, hold: false, read: false, here: true, keptAsNext: false, holding: 'due', dated: ['string', null, 'string', null]},
-      {owner: 'Ada L', kind: 'aiom', host: 'old-home.example', tries: 0, hold: true, read: true, here: true, keptAsNext: false, holding: 'hold', dated: ['string', null, null, null]},
-      {owner: 'Ada L', kind: 'aiom', host: 'next-home.example', tries: 0, hold: false, read: false, here: true, keptAsNext: true, holding: 'keptAsNext', dated: ['string', null, null, null]},
-      {owner: '(no longer in the hub)', kind: 'aiom', host: 'old-home.example', tries: 0, hold: true, read: false, here: false, keptAsNext: false, holding: 'gaveUp', dated: ['string', null, null, 'string']}]);
+      {owner: 'hub', kind: 'catalogs', host: 'old-home.example', tries: 1, hold: false, read: false, here: false, holding: 'notYet', dated: ['string', 'string', null, null]},
+      {owner: 'Ada L', kind: 'aiom', host: 'old-home.example', tries: 31, hold: false, read: false, here: true, holding: 'due', dated: ['string', null, 'string', null]},
+      {owner: 'Ada L', kind: 'aiom', host: 'old-home.example', tries: 0, hold: true, read: true, here: true, holding: 'hold', dated: ['string', null, null, null]},
+      {owner: 'Ada L', kind: 'aiom', host: 'next-home.example', tries: 0, hold: false, read: false, here: true, holding: 'due', dated: ['string', null, null, null]},
+      {owner: '(no longer in the hub)', kind: 'aiom', host: 'old-home.example', tries: 0, hold: true, read: false, here: false, holding: 'gaveUp', dated: ['string', null, null, 'string']}]);
     const said = JSON.stringify(got.body); for (const secret of ['lf-', 'pw-', 'password', 'uuid', hubId, 'http']) assert.ok(!said.includes(secret), secret);
     assert.equal(JSON.stringify(sql("SELECT owner, kind, value FROM secrets WHERE kind LIKE 'left:%' ORDER BY owner, kind")), before, 'nothing written');
     assert.equal((await guest('GET', '/api/__look?left=1')).status, 403, 'the manager’s alone');
