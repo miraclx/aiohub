@@ -585,7 +585,7 @@ async function state(env: Env, who: Who) {
   // removed, and how many could not be (native.ts, leftShown). Background work's count to remove is the same one (a setup kept on a
   // listed Home server is neither).
   const healths = healthsOf((jobs.results[0] as {health?: string}).health), nextHome = nextOf(healths, 'home', (data.homesAlso ?? []).map(one => one.url).filter(url => url !== (data.metaUrl || env.AIOM_ORIGIN)));
-  const leaving = !mine && Number((jobs.results[0] as {leftDue?: number}).leftDue) ? await leftShown(env, hub.id, nextHome ? [nextHome] : []) : [];
+  const leaving = !mine && Number((jobs.results[0] as {leftDue?: number}).leftDue) ? await leftShown(env, hub.id) : [];
   // Where setups are still kept a week after their server stopped being the next in line (keptUntil).
   const kept_ = keptOf((jobs.results[0] as {failover?: string | null}).failover), held: Held = {standing: kept_.standing, cleared: kept_.cleared, hosts: heldBy((jobs.results[0] as {readyHosts?: string}).readyHosts)};
   return {

@@ -4,6 +4,8 @@ Newest first. Dates are the commit dates on `main`.
 
 ## 2026-12-12
 
+- Servers: an old setup left on a server that later became next in line on the list is now removed like any other old setup, and
+  counted on the Servers card until it is. It was kept for a reuse that was never built. learned:D-FO-2.
 - Versions: during the few minutes a Home server is failing, before everyone is moved to the next one, a title's versions still come
   with the right file first, and they stay that way right after the move. Until now they could come in the server's own order then.
   learned:L-AM-02.

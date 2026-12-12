@@ -86,26 +86,25 @@ export async function look(env: Env, hub: string, asked: string, title: string):
 
 /* The hub's setups left behind, each as leaving() (native.ts) would weigh it at this moment: `holding` is the branch it takes, in its
    order: 'forgotten' (unreadable, or given up on over LEAVE_FOR ago: deleted on the next run), 'hold' (their history not yet seen on the
-   new setup), 'keptAsNext' (a person's own on the Home server next in line), 'gaveUp' (no password: never tried), 'notYet' (`next` still
-   ahead), 'due' (tried on the next run, LEAVING at most a run across every hub). Beside it, the next Home server as leaving() reads the
-   list (the hub's homesAlso as it is) and as the manager's page does (api.ts, state: without the one in use), by host. */
+   new setup), 'gaveUp' (no password: never tried), 'notYet' (`next` still ahead), 'due' (tried on the next run, LEAVING at most a run
+   across every hub). Beside it, the next Home server as the manager's page has it (api.ts, state: without the one in use), by host. */
 export async function leftBehind(env: Env, hub: {id: string; data: string}, time = now()) {
   const data = JSON.parse(hub.data) as {metaUrl?: string; homesAlso?: {url?: string}[]}, listed = (data.homesAlso ?? []).map(one => String(one?.url ?? '')), inUse = data.metaUrl || env.AIOM_ORIGIN || '';
   const [rows, health, run] = await env.DB.batch([
     env.DB.prepare(`SELECT s.owner, s.kind, s.value, EXISTS (SELECT 1 FROM people p WHERE p.hub = s.hub AND p.id = s.owner) AS here, coalesce((SELECT name FROM people p WHERE p.hub = s.hub AND p.id = s.owner), (SELECT name FROM groups g WHERE g.hub = s.hub AND g.id = s.owner)) AS name
       FROM secrets s WHERE s.hub = ?1 AND s.kind >= ?2 AND s.kind < ?3 ORDER BY s.owner, s.kind`).bind(hub.id, LEFT, `${LEFT.slice(0, -1)};`),
     healthQuery(env), env.DB.prepare("SELECT at, count FROM runs WHERE job = 'leaving'")]);
-  const healths = healthsOf((health.results[0] as {items?: string} | undefined)?.items), byLeaving = nextOf(healths, 'home', listed), byPage = nextOf(healths, 'home', listed.filter(url => url !== inUse));
+  const healths = healthsOf((health.results[0] as {items?: string} | undefined)?.items), byPage = nextOf(healths, 'home', listed.filter(url => url !== inUse));
   const host = (url: unknown) => {try {return new URL(String(url)).host;} catch {return '';}}, date = (at: unknown) => typeof at === 'number' && at > 0 ? new Date(at * 1000).toISOString() : null;
   const setups = [];
   for (const row of rows.results as {owner: string; kind: string; value: string; here: number; name: string | null}[]) {
-    const left = await unseal<Left>(env, `${hub.id}/${row.owner}/${row.kind}`, row.value), here = !!row.here, keptAsNext = !!left && byLeaving === left.at;
-    const holding = !left || (left.gaveUp && time - left.gaveUp > LEAVE_FOR) ? 'forgotten' : left.hold && here ? 'hold' : left.kind === PLAYER && here && keptAsNext ? 'keptAsNext'
+    const left = await unseal<Left>(env, `${hub.id}/${row.owner}/${row.kind}`, row.value), here = !!row.here;
+    const holding = !left || (left.gaveUp && time - left.gaveUp > LEAVE_FOR) ? 'forgotten' : left.hold && here ? 'hold'
       : left.gaveUp ? 'gaveUp' : left.next > time ? 'notYet' : 'due';
     setups.push({owner: row.owner === HUB_OWNER ? 'hub' : row.name ?? '(no longer in the hub)', kind: left?.kind ?? null, host: left ? host(left.at) : null, since: date(left?.since), next: date(left?.next),
-      tries: left?.tries ?? null, hold: !!left?.hold, read: !!left?.read, late: date(left?.late), gaveUp: date(left?.gaveUp), here, keptAsNext, holding});
+      tries: left?.tries ?? null, hold: !!left?.hold, read: !!left?.read, late: date(left?.late), gaveUp: date(left?.gaveUp), here, holding});
   }
   const last = run.results[0] as {at: number; count: number} | undefined;
-  return {now: date(time), inUse: host(inUse), homesListed: listed.map(host), listIncludesInUse: listed.includes(inUse), nextHomeByLeaving: host(byLeaving) || null, nextHomeByPage: host(byPage) || null,
+  return {now: date(time), inUse: host(inUse), homesListed: listed.map(host), listIncludesInUse: listed.includes(inUse), nextHome: host(byPage) || null,
     leavingLastCalledAnyone: last ? {at: date(last.at), runs: last.count} : null, setups};
 }
