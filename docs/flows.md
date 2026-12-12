@@ -48,7 +48,7 @@ for one left at its end. PlaybackInfo and streams are never answered from these 
 | What changes a Home | What a copy from before it is good for |
 |---|---|
 | 5 minutes pass | used at once, asked for again behind |
-| They watch (a stop, and once a minute while the spot moves on a device), a call to Trakt goes through later, tick, un-tick, save, drop, clear, or change anything else from an app; the hub ticks, hearts or drops on their setup or adds to their MDBList | a row that follows what they do (Recommended, picked rows, all films and shows, what's coming up, any row not known to be everybody's; every row while their Watched titles leaves watched titles out everywhere): the app waits for the answer; only a stand-in. So is one asked for within a minute after. Everybody's rows (Trending, Top Rated, Popular, the Services, Genres and Mixed Genre folders) and the libraries: used at once, and asked for again behind so the marks on their titles catch up by the next open |
+| They watch (a stop, and once a minute while the spot moves on a device), a call to Trakt goes through later, tick, un-tick, save, drop, clear, or change anything else from an app; the hub ticks, hearts or drops on their setup or adds to their MDBList | a row that follows what they do (Recommended, daily rows, all films and shows, what's coming up, any row not known to be everybody's; every row while their Watched titles leaves watched titles out everywhere): the app waits for the answer; only a stand-in. So is one asked for within a minute after. Everybody's rows (Trending, Top Rated, Popular, the Services, Genres and Mixed Genre folders) and the libraries: used at once, and asked for again behind so the marks on their titles catch up by the next open |
 | Their setup is saved: a setting, a row, a pick of the day, an update, a server change | nothing; and for a minute after, nothing is kept, as AIOMetadata may still answer by the old one |
 | Their content limit changes (their own, their group's, the hub's, another group) | nothing, from the save itself |
 | A list is shared no more, Trakt or MDBList is disconnected | nothing: every copy it could be in is deleted |
@@ -80,7 +80,7 @@ list of libraries has it. Never a row of everybody's, Recommended, a pick place,
 anything but the list of libraries; nothing is left out when the notes are not read in time.
 
 **Rules:** hub lookup remembered 1 minute, then used up to 10 while read again beside the request. Sign-in remembered 20 seconds.
-Row age: Up Next, Recently Watched 5 minutes; Watchlist 10; Recommended, New for you, Trakt lists 15; picked rows 1 hour. The setup is told
+Row age: Up Next, Recently Watched 5 minutes; Watchlist 10; Recommended, New for you, Trakt lists 15; daily rows 1 hour. The setup is told
 the same times. A row asked for is answered from the pages kept of Trakt's and MDBList's lists, however old; one past its age is
 read again behind (once at a time for a person and list in a running copy), and the next ask has it. A page never read is read
 while asked; New for you, until every calendar it asked for has answered once. Long lists: 100 titles a read, 10 pages, 4 reads an ask. MDBList's watched list: 4 reads an ask, kept longer the more
@@ -277,7 +277,7 @@ below have the runs between.
 | 1 | Outbox, silent players *(always)* | every run | 8 sends, 4 stops, 30 seconds of waiting |
 | 2 | Flagged hubs, else an update's resend | first try of each | one hub, 16 AIOMetadata calls |
 | 3 | Refresh call *(always)* | if one is due | 1 call |
-| 4 | A change to someone's picked rows | the oldest change waiting, at any hour; first their Trakt read when due, or the look at what is going on when due today | 22 calls |
+| 4 | A change to someone's daily rows | the oldest change waiting, at any hour; first their Trakt read when due, or the look at what is going on when due today | 22 calls |
 | 5 | Trakt to home, Trakt catch-up | each 20 minutes while they are about, else each hour; none while Trakt asked the hub to wait; catch-up from 04:00 | about 8 calls to their setup, or 5 MDBList titles |
 | 6 | Sync my watchlist too | as step 5 | 4 changes, 12 titles |
 | 7 | Drift | from 04:00, each person once | 6 calls, 10 Trakt pages in all; copying: 12 reads, 5 MDBList titles |
@@ -294,7 +294,7 @@ below have the runs between.
 
 A change goes ahead of everything but the setups owed (step 2; Trakt's own calls owed go at step 1), so the time the site gives
 holds: the next run, then two for each change ahead of it (oldest first, as noted by the save that made it): step 4 never takes two
-runs in a row, and a change has four runs at most, whatever came of them. The day's turns keep their place at step 9. [The time and its rules](rows.md#5-picked-rows-one-pool-for-each-person-each-day).
+runs in a row, and a change has four runs at most, whatever came of them. The day's turns keep their place at step 9. [The time and its rules](rows.md#5-daily-rows-one-pool-for-each-person-each-day).
 
 **Fair order.** Every step that works one person a run takes, of those due, whoever it served longest ago, whatever their hub
 (steps 5, 6, 7, 9, 10, 11, 12, 15, 16, the lists rows and the history copies; ties go by hub and who was added first). On a day
@@ -322,10 +322,10 @@ pace yesterday's three days ran at.
 ## 9. A pick
 
 1. **What is going on** is looked up for the hub: films (with each one's day in cinemas by country), then people on the next run.
-   The hub's and a group's Home on the site show what of it clears the bar in their pick places, and the kinds, from what is kept. [What it takes](rows.md#5-picked-rows-one-pool-for-each-person-each-day).
+   The hub's and a group's Home on the site show what of it clears the bar in their pick places, and the kinds, from what is kept. [What it takes](rows.md#5-daily-rows-one-pool-for-each-person-each-day).
 2. **Interest is read**: Trakt, MDBList, Here, downloads. An account that never answered: no pick, again in an hour. A long
    MDBList list is read over several runs first.
-3. **Candidates** are worked out with TMDB and their watchlist, each scored, and **places filled**, the best highest, [by one rule](rows.md#5-picked-rows-one-pool-for-each-person-each-day). Kept places stay. Every other
+3. **Candidates** are worked out with TMDB and their watchlist, each scored, and **places filled**, the best highest, [by one rule](rows.md#5-daily-rows-one-pool-for-each-person-each-day). Kept places stay. Every other
    option (three of a kind at most) is kept with its parts, for the Edit sheet and for the page to lay out again by another order;
    the day's every candidate is logged (pick_days, 60 days).
 4. **If a pick changed, the hub is flagged** and its setups saved within the next runs. One flagged under 7 minutes ago waits for

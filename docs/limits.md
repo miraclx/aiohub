@@ -74,7 +74,7 @@ paid plan set it to what the plan allows (`setup.mjs` asks); `0` turns the warni
 
 ### What the picks cost
 
-The picks (one pool and five places since 8 December: rows.md, Picked rows) are measured with the local scale harness, as each step
+The picks (one pool and five places since 8 December: rows.md, Daily rows) are measured with the local scale harness, as each step
 of the source graph was (graph.md): one hub, a third of people with Trakt and MDBList sync, 100 plays of history each (a third films,
 the rest episodes, over half a year), 5-minute runs, day 1, everyone without a limit, AIOMetadata asking each person's rows as their
 Home opens. Before is the code of 8 December (a3b4e5e), after is the same with a pick reading a person's plays once (e99bacc,
