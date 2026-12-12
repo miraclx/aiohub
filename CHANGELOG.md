@@ -4,6 +4,9 @@ Newest first. Dates are the commit dates on `main`.
 
 ## 2026-12-12
 
+- Versions: during the few minutes a Home server is failing, before everyone is moved to the next one, a title's versions still come
+  with the right file first, and they stay that way right after the move. Until now they could come in the server's own order then.
+  learned:L-AM-02.
 - Activity: an episode whose length is not listed yet now says where it stopped or paused as a time, such as "stopped at 48:40",
   instead of nothing. It never says finished without a length. A new show's later episodes can go weeks without one.
   learned:L-MK-02.

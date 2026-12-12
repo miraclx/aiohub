@@ -34,7 +34,7 @@ towards moving, and never undoes its own move by itself.
 | --- | --- | --- |
 | What the hub keeps there | a setup for each person (Home, sign-in, history) and the hub's own | one setup for the hub, a variant per person who differs |
 | State only there | each person's history (copied here, built) | none: rebuilt from the hub's settings on each save |
-| Down, apps get | last good Home, Continue Watching, Next Up, titles opened lately (kept copies, built); with a Home list, everything else read, play too, from the next listed server (step 5, built); without one, nothing else, no play | Home as usual; play gets nothing |
+| Down, apps get | last good Home, Continue Watching, Next Up, titles opened lately (kept copies, built); with a Home list, everything else read, play too, from the next listed server (step 5, built); without one, nothing else, no play | Home as usual; play gets nothing. Someone with no Home setup of their own yet (a new person, or anyone on a hub with no TMDB key) reaches AIOStreams directly: with it down, their apps get nothing until it answers |
 | The hub sees it fail | the apps' calls pass through it (servers.ts, built) | every stream lookup passes through it (streams.ts, built) |
 
 So: AIOStreams, which holds nothing of anyone's, is ready everywhere and chosen **per request**. AIOMetadata, which holds each
@@ -82,7 +82,11 @@ next in line holds everyone's setup, and so their keys (tiered readiness, above)
 
 Any listed server has **Use this one now** (built: the switch below, by hand): to go back after an automatic move, before a server's announced
 maintenance, or away from one that is slow without failing. A server chosen by hand is simply the one in use: the same rule applies
-to it, and if it fails the hub moves on.
+to it, and if it fails the hub moves on. A move by hand is not one "by itself": it clears the record of the last automatic move, so the
+card no longer says the hub moved there by itself, and no "Moving everyone" line follows it. It notes no time of its own, so for about
+three minutes after it, app failures marked on the server left still count as failures of the new one (step 4 cannot tell them apart:
+the marks name the kind of server, not which). That only brings extra checks of the new server, one call each; the hub still moves only
+if the new server fails its own check twice, so it is never a wrong move.
 
 ## Streams: chosen per request (no downtime) (built, 7 December)
 
@@ -183,6 +187,7 @@ for the address and the sign-in.
   lost if the server in use comes back. Not pictures: posters go to the hub's own Home setup by a redirect made with no call, so there is
   no failure to see, and sending them to a person's copy would hand the app that copy's address. Not video: a version's stream has its
   kept address (the stream stand-in), and a version the copy gives keeps its address the same way, so play goes on. Nor a live connection.
+  So in those minutes a poster the app has not shown before can be blank (left on purpose, below).
 - **What counts as failing:** no answer, a 5xx, or a 404 on a route every such server has (the libraries, Continue Watching, Next Up, the
   newest, server and user info: how the 2 December outage answered). That is the tally's own failure (servers.ts, judge), one meaning. A
   404 elsewhere (a title that is gone), a 401 (signed in again first, as ever; a sign-in refused is not the server's trouble, and the
@@ -198,6 +203,10 @@ for the address and the sign-in.
 - **Shown as theirs:** the answer is rewritten as the one in use's is (its address to the hub's, its user id to theirs, its sign-in to the
   app's, its server id to the hub's), so the app sees the same ids and the same server; `x-hub-from: ready` says where it came from.
   Never kept as a copy of theirs (those are the server in use's); a version's address is kept as any is, so a play of it works.
+- **A title's versions in the right order:** the right file first (versions.ts) needs a few facts about the title, asked of a server. When
+  the next server gave the versions, they are asked there too, since theirs is failing them as well; each server's are kept by that server
+  (front.ts, factsAt), so what theirs failed to find in those minutes never stands in for the server they are on after the switch.
+  learned:L-AM-02.
 - **Sign-in there:** made the first time it is needed, with their Jellyfin user name and app password (the copy holds both), kept as their
   own is (the vault, `upstream-aiom@<host>`, by hub and person) and remembered by each running copy 20 seconds; within their sign-in brake
   (six in ten minutes, shared); one turned away there is made again once; a refusal there never reaches the app. It goes with the server
@@ -306,7 +315,12 @@ people; never who, never what they watch. Nothing to configure: the rule is the 
 - **Nothing, almost always.** Home is there, places are kept, plays keep coming.
 - **In the minutes before a Home switch:** with a Home list, everything as usual, from the next server's copy of their setup where the hub
   has no copy of its own; what they watched shows only where the hub has a copy (their history reaches that server at the switch), and a
-  tick or a heart fails until then. Without one, their last good Home and titles opened lately.
+  tick or a heart fails until then. Without one, their last good Home and titles opened lately. With or without one, posters and
+  backdrops the app has not already shown can be blank until the switch; ones it has shown still show. Left on purpose: it lasts minutes,
+  a few times in a bad week, and covering it would mean a second set of the hub's own Home setups kept ready and a check on every
+  picture, the busiest thing the hub answers. Not checked: whether an app keeps the hub's redirect for a picture (it says it may for a
+  day) after it has let the picture itself go, and so asks the server that failed after the switch. Looked at again if a real outage
+  shows blank Homes.
 - **If every Streams server fails:** a title has no versions to play until one answers. The hub has no words of its own there (it
   answers the server with an error, worker/streams.ts), so the app shows what it shows for a title with none.
 - **On their own page,** only what touches them: "Some of your history isn’t back in your apps yet. It keeps trying by itself."

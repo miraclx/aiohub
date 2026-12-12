@@ -402,8 +402,11 @@ notifications, TS the test suite) and a number. Confidence: measured
 - Seen: during the 2 Dec outage, 404 on routes every server has. The same title ids hold across two 4.2 servers (7 Dec).
 - Evidence: logs, 2 Dec; two servers read side by side, 7 Dec.
 - Confidence: measured.
-- Led to: a 404 on a route every server has is a failure (a list's 404 is put aside); the next server can answer unchanged.
-- Code: `worker/servers.ts` (judge)
+- Led to: a 404 on a route every server has is a failure (a list's 404 is put aside); the next server can answer unchanged. Only the
+  ids hold: what a server said, or failed to say, about a title is kept as that server's. The facts that order a title's versions (the
+  right file first) are asked of the server that gave them, the next one while the one in use fails, and kept by server, so a look-up
+  failed in the minutes before a switch is never used after it (12 Dec, from reading the code; the aiom test of step 5 asserts the order).
+- Code: `worker/servers.ts` (judge), `worker/front.ts` (factsAt, lookUp)
 - Home: [failover.md](failover.md).
 
 ### L-AM-03 Extra subtitles come with the first version only

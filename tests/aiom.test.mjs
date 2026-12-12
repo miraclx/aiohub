@@ -10400,13 +10400,14 @@ test('Home per request: a read the server in use fails (hanging up, a 5xx, a 404
   assert.ok(there?.uuid && there.client && there.uuid !== mine.uuid, 'kept ready there, with her app password');
   const home = ['/UserViews', `/Users/${jf}/Items?ParentId=${LIB}&Limit=20`], title = `/Users/${jf}/Items/${dm.id}`;
   const versions = (headers = {}) => adaAsks(`/Items/${dm.id}/PlaybackInfo?UserId=${jf}`, {method: 'POST', body: JSON.stringify({UserId: jf}), headers});
-  const sources = text => JSON.parse(text).MediaSources.map(one => one.Path).sort(), titled = text => {const {Id, Name, Type, ServerId} = JSON.parse(text); return {Id, Name, Type, ServerId};};
+  const sources = text => JSON.parse(text).MediaSources.map(one => one.Path), titled = text => {const {Id, Name, Type, ServerId} = JSON.parse(text); return {Id, Name, Type, ServerId};};
   const twoCalls = from => fake.asked.slice(from).filter(call => call.startsWith('two:aiom'));
   const signedThere = () => vaultNow().find(row => row.owner === 'ada' && row.kind === `upstream-aiom@${HOST}`)?.value;
   // All well: hers answers, and nothing is asked of the second or read for it.
   let from = fake.asked.length; const was = {};
   for (const path of [...home, title]) {const got = await adaAsks(path); assert.deepEqual([got.status, got.from], [200, null], path); was[path] = got.text;}
-  const given = await versions(); assert.deepEqual([given.status, given.from], [200, null]);
+  // (x-test-dead: a look-up hers failed for this title in a test before, kept a few minutes as found nothing, RETRY_FACTS, is not there.)
+  const given = await versions({'x-test-dead': '1'}); assert.deepEqual([given.status, given.from], [200, null]); assert.equal(fileOf(sources(given.text)[0]), dm.versions[dm.first][0], 'the right file first');
   assert.deepEqual(twoCalls(from), []); assert.equal(signedThere(), undefined); await noCopies();
   const signIns = fake.signIns; from = fake.asked.length;
   const cases = [['hanging up', () => fake.dead.add('one:aiom'), () => fake.dead.delete('one:aiom')], ['a 503', () => {fake.sick = {one: 503};}, () => {fake.sick = null;}],
@@ -10423,7 +10424,9 @@ test('Home per request: a read the server in use fails (hanging up, a 5xx, a 404
         for (const secret of [there.uuid, there.uuid.replace(/-/g, ''), `aiom-token-${there.uuid}`, TWO, there.client]) assert.ok(!got.text.includes(secret), `${how}: ${path} holds ${secret}`);
       }
       sql("DELETE FROM rows_cache WHERE kind LIKE 'stream:%'");
-      const got = await versions(hedge); assert.deepEqual([got.status, got.from], [200, 'ready'], how); assert.deepEqual(sources(got.text), sources(given.text), how);
+      // Its versions in the order hers gives them, the right file first: ordered by what that server says, asked there, never by hers, which
+      // fails that look-up too (front.ts, factsAt). (x-test-dead: what this running copy found for the title before is not there to stand in.)
+      const got = await versions({...hedge, 'x-test-dead': '1'}); assert.deepEqual([got.status, got.from], [200, 'ready'], how); assert.deepEqual(sources(got.text), sources(given.text), how);
       // Its versions' addresses are kept as hers are: her app's play of one goes there while her server fails, and nothing is asked of the second.
       await idle(); const asked = fake.asked.length, [first] = JSON.parse(got.text).MediaSources, play = await adaAsks(`/Videos/${dm.id}/stream.mkv?mediaSourceId=${first.Id}&static=true`, {headers: {'x-test-wait': '1500'}});
       assert.deepEqual([play.status, play.location], [302, first.Path], how); assert.deepEqual(twoCalls(asked), [], how);
@@ -10504,6 +10507,14 @@ test('Home per request: a read the server in use fails (hanging up, a 5xx, a 404
   assert.equal((await owner('PUT', '/api/host/homes', {list: [TWO]})).status, 200); await homesNow(); assert.deepEqual(homesBehind(), []);
   sql("DELETE FROM attempts WHERE key LIKE 'mint:%'"); await noCopies();
   fake.sick = {one: 503}; try {assert.equal((await adaAsks('/UserViews')).from, 'ready', 'listed again: asked there at once');} finally {fake.sick = null;}
+  // Just after a switch there, a title opened in those minutes still comes with the right file first: what hers failed to find then (kept a
+  // few minutes, RETRY_FACTS) is hers alone, never the answer of the server she is on now. (Hers hangs until after the copy answered, and
+  // its look-up is over before the switch: idle.)
+  fake.sick = {one: 'hang'}; fake.sickFor = 4000;
+  try {const got = await versions({'x-test-hedge': '1500', 'x-test-dead': '1'}); assert.deepEqual([got.status, got.from], [200, 'ready']); assert.deepEqual(sources(got.text), sources(given.text), 'in the gap');}
+  finally {fake.sick = null; fake.sickFor = undefined;}
+  await idle(); assert.equal((await homeOn(TWO)).status, 200); assert.equal((await syncedAll()).state, 'ok');
+  const switched = await versions(); assert.deepEqual([switched.status, switched.from], [200, null]); assert.deepEqual(sources(switched.text), sources(given.text), 'just after the switch');
   await idle(); sql(`DELETE FROM server_minutes WHERE minute >= ${Math.floor(Date.now() / 60_000) * 60 - 120}`); await noCopies(); await calmed();
 });
 test('Streams: nothing moves, but lookups failing on the first with its own check failing twice a minute apart are said once as coming from the next that passes, on the card until it answers; with none passing, It needs you; a listed server failing its hourly check twice in a row is less cover, greyed and said once, once a blip', async () => {
