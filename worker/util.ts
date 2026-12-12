@@ -213,7 +213,7 @@ const PLAYER_ROUTES: [RegExp, string][] = [
 const PLAYER_WORDS = new Set(['users', 'items', 'shows', 'sessions', 'system', 'branding', 'displaypreferences', 'userviews', 'useritems', 'library',
   'livetv', 'search', 'genres', 'studios', 'persons', 'artists', 'movies', 'collections', 'playlists', 'localization', 'mediasegments',
   'playback', 'quickconnect', 'startup', 'plugins', 'socket', 'aiostreams', 'web']);
-export const API_WORDS = new Set(['__report-stops', '__report-tracks', 'account', 'activity', 'back', 'backup', 'groups', 'host', 'hub', 'join', 'keys', 'lists',
+export const API_WORDS = new Set(['__look', '__report-stops', '__report-tracks', 'account', 'activity', 'back', 'backup', 'groups', 'host', 'hub', 'join', 'keys', 'lists',
   'manifest', 'notice', 'open', 'passkey', 'people', 'previews', 'push', 'quick', 'restore', 'rows', 'services', 'signin', 'signout',
   'signup', 'state', 'streams', 'sync', 'together', 'trakt', 'uptime']);
 export function routeOf(path: string): string {

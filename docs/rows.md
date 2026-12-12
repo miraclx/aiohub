@@ -218,7 +218,7 @@ The MDBList lists under them and under the folders := asked with the hub's MDBLi
                                       gone (404, 403) or under 10 titles ⟶ named under Background work
 ```
 
-## 5. Picked rows: one pool, for each person each day
+## 5. Daily rows: one pool, for each person each day
 
 Every pick place on a Home (`right-now`, `for-you-1`… as kept; all alike since 8 Dec 2026) takes one of the day's best picks for that
 person. Every kind offers what it has, each candidate is scored, and the best over the bar fill the places, each the best left
