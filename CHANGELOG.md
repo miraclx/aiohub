@@ -4,6 +4,13 @@ Newest first. Dates are the commit dates on `main`.
 
 ## 2026-12-12
 
+- Activity: an episode whose length is not listed yet now says where it stopped or paused as a time, such as "stopped at 48:40",
+  instead of nothing. It never says finished without a length. A new show's later episodes can go weeks without one.
+  learned:L-MK-02.
+- Watched: when an episode has no listed length, the hub now takes it from the version being played, as the app was given it,
+  and looks the listing up again each time someone sits down to play it. Once it has a length, those plays are drawn, finished and
+  counted as watched like any other, earlier plays of it included on Activity. A length the hub already has is never changed.
+  learned:L-MK-02.
 - Subtitles: an ASS subtitle file now always reaches the app exactly as it came, drawn signs included. Apps that ask for ASS draw those
   shapes properly; the drawings are still taken out of subtitles converted to SRT, WebVTT or Jellyfin's JSON, where they could only
   show as numbers. learned:L-PL-08.

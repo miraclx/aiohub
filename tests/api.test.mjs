@@ -48,6 +48,12 @@ const TITLES = {
   // Listed at 11 minutes; its file holds more (two segments), as the reports for it below show.
   'show-9': {Name: 'Salt Roads', Type: 'Series'},
   'ep-short': {Name: 'Two Shorts', Type: 'Episode', SeriesName: 'Tiny Tales', SeriesId: 'show-4', ParentIndexNumber: 1, IndexNumber: 2, RunTimeTicks: 660 * 1e7},
+  // A new show's later episode with no runtime listed yet (learned:L-MK-02); the test below gives it one partway. The two after it
+  // are noted from before pictures were kept (no art) and are listed at 30 minutes.
+  'ep-unlisted': {Name: 'Late Listing', Type: 'Episode', SeriesName: 'Open Front', SeriesId: 'show-lr', ParentIndexNumber: 1, IndexNumber: 4},
+  // Another with none listed, whose versions say their length as AIOMetadata gives it (the file's own, from the stream addon).
+  'ep-filed': {Name: 'Filed Length', Type: 'Episode', SeriesName: 'Open Front', SeriesId: 'show-lr', ParentIndexNumber: 1, IndexNumber: 7, MediaSources: [['fl-a', 2677], ['fl-b', 2744]].map(([Id, seconds]) => ({Id, Name: Id, RunTimeTicks: seconds * 1e7, MediaStreams: [{Type: 'Video', Width: 1920, Height: 1080}], Path: `https://streams.example/${Id}.mkv`, Protocol: 'Http', IsRemote: true, SupportsDirectPlay: true, Container: 'mkv'}))},
+  ...Object.fromEntries(['ep-noart-0', 'ep-noart-k'].map((id, n) => [id, {Name: `Old Note ${n}`, Type: 'Episode', SeriesName: 'Open Front', SeriesId: 'show-lr', ParentIndexNumber: 1, IndexNumber: 5 + n, RunTimeTicks: 1800 * 1e7}])),
   // Strand on a Mac that reports a play, then plays on without sending its progress (learned:D-DL-2 as widened 11 Dec): 41-minute episodes.
   ...Object.fromEntries([1, 2, 3, 4].map(n => [`e${n}-ep`, {Name: `Part ${n}`, Type: 'Episode', SeriesName: 'Quiet Strand', SeriesId: 'show-qs', ParentIndexNumber: 1, IndexNumber: n, RunTimeTicks: 2460 * 1e7}])),
   // A film with two versions, in its details and in its PlaybackInfo and MediaSources (the paused gate, below).
@@ -773,6 +779,54 @@ test('the player address: each person on their own AIOMetadata setup, one kept s
   // Only for the person who played it, and nothing changes for a title that never passed its listed length.
   assert.deepEqual(sql('SELECT item, over FROM plays WHERE over > 0'), [{item: 'ep-short', over: 1041}]); assert.equal(sql("SELECT count(*) AS n FROM sittings WHERE item != 'ep-short' AND reached != 0")[0].n, 0);
   assert.ok((await owner('GET', '/api/activity')).body.sittings.filter(row => row.item !== 'ep-short').every(row => !('over' in row) && !('reached' in row)));
+  // A title with no listed length yet (learned:L-MK-02): a new show's later episode, played whole. With none, Activity has no bar and
+  // says where it stopped as a time, and it is never finished. Its listing is read once more by the report that opens each sitting,
+  // not by the ones that carry it on: a runtime listed partway through a sitting is taken by the next one, and kept from then on,
+  // even should the listing say otherwise later.
+  const {linesOf} = await bundled("export {linesOf} from './src/activity';"), {FINISHED} = await bundled("export {FINISHED} from './worker/finished';");
+  const unlisted = () => sql("SELECT position, duration, parts, over FROM plays WHERE item = 'ep-unlisted'")[0], isDone = () => sql(`SELECT count(*) AS n FROM plays WHERE item = 'ep-unlisted' AND ${FINISHED}`)[0].n === 1;
+  const lineOf = async () => {const got = (await owner('GET', '/api/activity')).body; return linesOf({...got, sittings: got.sittings.filter(row => row.item === 'ep-unlisted')}, hub.code).filter(line => line.title === 'Open Front').map(line => line.detail);};
+  const late = async (path, body, seconds) => {
+    const sent = Math.floor(Date.now() / 1000); await ago(path, {ItemId: 'ep-unlisted', ...body}, seconds);
+    for (let i = 0; i < 30; i++) {const row = sql("SELECT * FROM sittings WHERE item = 'ep-unlisted' ORDER BY updated DESC")[0]; if (row && row.updated >= sent - seconds - 1) return row; await new Promise(done => setTimeout(done, 100));}
+    assert.fail(`a report from ${seconds} s ago was not noted`);
+  };
+  try {
+    // (Ten minutes between reports: further apart, the time between is not taken as played.)
+    const plays = async (from, to, end) => {for (let at = from; at <= to; at += 600) await late('/Sessions/Playing/Progress', {PositionTicks: at * 1e7}, end + to - at);};
+    await late('/Sessions/Playing', {PositionTicks: 0}, 20000); await plays(600, 1200, 18800);
+    TITLES['ep-unlisted'].RunTimeTicks = 2950 * 1e7;
+    await plays(1800, 2400, 17600); await late('/Sessions/Playing/Progress', {PositionTicks: 2920e7}, 17080); await late('/Sessions/Playing/Stopped', {PositionTicks: 2920e7}, 17070);
+    assert.deepEqual([unlisted(), isDone()], [{position: 2920, duration: 0, parts: '0-2920', over: 0}, false], 'read once, at the sitting\'s first report');
+    assert.deepEqual(await lineOf(), ['Season 1 · Episode 4 · stopped at 48:40'], 'no bar: where it stopped, as a time; never finished');
+    // The next sitting reads it and keeps it: drawn and finished by it, and started over, as a rewatch of one left at its end is.
+    await late('/Sessions/Playing', {PositionTicks: 0}, 10000);
+    assert.deepEqual(unlisted(), {position: 0, duration: 2950, parts: '0-0', over: 0});
+    await plays(600, 2400, 7600); await late('/Sessions/Playing/Stopped', {PositionTicks: 2400e7}, 7590);
+    assert.deepEqual([unlisted(), isDone()], [{position: 2400, duration: 2950, parts: '0-2400', over: 0}, true]);
+    // Activity draws every sitting of it by the title's length, so the first, at 99% of it, now reads as finished too.
+    assert.deepEqual(await lineOf(), ['Season 1 · Episode 4 · finished', 'Season 1 · Episode 4 · finished']);
+    // Known now: never read again, nor replaced.
+    TITLES['ep-unlisted'].RunTimeTicks = 1000 * 1e7;
+    await late('/Sessions/Playing', {PositionTicks: 0}, 3000); await late('/Sessions/Playing/Stopped', {PositionTicks: 300e7}, 2700);
+    assert.equal(unlisted().duration, 2950);
+    // A row noted with no length from before pictures were kept is looked up on its next start, as it always was: that fills in a missing
+    // length too (the insert's ON CONFLICT), and keeps one it had.
+    const stamp = Math.floor(Date.now() / 1000) - 50000;
+    sql(`INSERT INTO plays (hub, person, item, title, detail, position, duration, updated, art) VALUES ('${sql('SELECT id FROM hubs')[0].id}', 'ada', 'ep-noart-0', 'Open Front', 'Season 1 · Episode 5', 100, 0, ${stamp}, ''), ('${sql('SELECT id FROM hubs')[0].id}', 'ada', 'ep-noart-k', 'Open Front', 'Season 1 · Episode 6', 100, 1200, ${stamp}, '')`);
+    for (const id of ['ep-noart-0', 'ep-noart-k']) await ago('/Sessions/Playing', {ItemId: id, PositionTicks: 0}, 1000);
+    let old; for (let i = 0; i < 30 && (old = sql("SELECT item, duration, art FROM plays WHERE item LIKE 'ep-noart-%' ORDER BY item")).some(row => !row.art); i++) await new Promise(done => setTimeout(done, 100));
+    assert.deepEqual(old, [{item: 'ep-noart-0', duration: 1800, art: 'show-lr'}, {item: 'ep-noart-k', duration: 1200, art: 'show-lr'}]);
+    // None listed, but the versions the app was given say theirs: the one it plays gives the length (AIOMetadata judges a watch by it
+    // too), kept from then on as a listed one is.
+    await ago('/Items/ep-filed/PlaybackInfo', {}, 2000);
+    for (let i = 0; i < 50 && !sql("SELECT 1 FROM rows_cache WHERE kind = 'size:epfiled'").length; i++) await new Promise(done => setTimeout(done, 100));
+    assert.deepEqual(JSON.parse(sql("SELECT items FROM rows_cache WHERE kind = 'size:epfiled'")[0].items).r, {fla: 2677, flb: 2744});
+    const filed = () => sql("SELECT position, duration, over FROM plays WHERE item = 'ep-filed'")[0];
+    await ago('/Sessions/Playing', {ItemId: 'ep-filed', MediaSourceId: 'fl-b', PositionTicks: 0}, 1900);
+    for (let i = 0; i < 30 && !filed(); i++) await new Promise(done => setTimeout(done, 100));
+    assert.deepEqual(filed(), {position: 0, duration: 2744, over: 0});
+  } finally {TITLES['ep-unlisted'].RunTimeTicks = undefined; sql("DELETE FROM sittings WHERE item = 'ep-unlisted' OR item LIKE 'ep-noart-%' OR item = 'ep-filed'; DELETE FROM plays WHERE item = 'ep-unlisted' OR item LIKE 'ep-noart-%' OR item = 'ep-filed'; DELETE FROM rows_cache WHERE kind = 'size:epfiled'");}
   // A title's file fetched with no play to go with it shows on Activity as a download; one that goes with a sitting, however short, does not.
   const pull = (path, ago = 0) => stranger('GET', `${at}${path}`, undefined, {...app(first.body.AccessToken), 'x-test-ago': String(ago)});
   const downs = async () => (await owner('GET', '/api/activity')).body.downloads, rows = n => {for (let i = 0; i < 30 && sql('SELECT count(*) AS n FROM fetches WHERE title IS NOT NULL')[0].n < n; i++) execFileSync('sleep', ['0.1']);};
@@ -2835,6 +2889,16 @@ test('one finished line (learned:D-MK-1): 80% of the listed length is finished i
     const lines = linesOf({now: t, sittings: [sitting('fl-80', 4800), sitting('fl-79', 4782), sitting('fl-89', 5340)]}, hub.code);
     assert.deepEqual(lines.map(line => [line.title, line.detail, line.progress]).sort(), [['Line fl-79', 'Movie · stopped at 79%', 80], ['Line fl-80', 'Movie · finished', undefined], ['Line fl-89', 'Movie · finished', undefined]]);
   } finally {sql("DELETE FROM plays WHERE item LIKE 'fl-%'");}
+});
+test('a title with no listed length yet (learned:L-MK-02): Activity says where it stopped or paused as a time, never finished; a tick as one', async () => {
+  const {linesOf} = await bundled("export {linesOf} from './src/activity';"), t = 1_800_000_000;
+  const sitting = (item, fields) => ({person: 'ada', item, started: t - 9000, title: `Line ${item}`, detail: 'Episode', position: 2920, duration: 0, device: 'Test · TV', playing: 0, updated: t - 6000, parts: '0-2920', ...fields});
+  const said = sittings => Object.fromEntries(linesOf({now: t, sittings}, hub.code).map(line => [line.title, [line.detail, line.parts, line.progress]]));
+  assert.deepEqual(said([sitting('nl-stop', {}), sitting('nl-paused', {playing: 1, paused: 1, position: 1873, parts: '0-1873'}), sitting('nl-ticked', {parts: '0-2920 marked'}), sitting('nl-none', {position: 0, parts: '0-0'}),
+    // With a length, as before: a bar, so no time for a pause; a share for a stop.
+    sitting('nl-listed', {duration: 3000, playing: 1, paused: 1, position: 1873, parts: '0-1873'}), sitting('nl-listed-stop', {duration: 6000})]), {
+    'Line nl-stop': ['Episode · stopped at 48:40', undefined, undefined], 'Line nl-paused': ['Episode · paused at 31:13', undefined, undefined], 'Line nl-ticked': ['Episode · marked as watched', undefined, undefined],
+    'Line nl-none': ['Episode', undefined, undefined], 'Line nl-listed': ['Episode · paused', [[0, 1873 / 3000 * 100]], 62], 'Line nl-listed-stop': ['Episode · stopped at 49%', [[0, 2920 / 6000 * 100]], 49]});
 });
 test('where stops land (TEMPORARY, to 15 Jan 2027: worker/stops.ts): per hub, stops between 70% and 95% by band, kind, how they ended and what came next, counts only, the manager’s alone', async () => {
   const hubId = sql('SELECT id FROM hubs')[0].id, t = Math.floor(Date.now() / 1000), counts = async () => {const got = await owner('GET', '/api/__report-stops'); assert.equal(got.status, 200); assert.deepEqual([got.body.from, got.body.to, got.body.until], ['2026-12-11', '2027-01-08', '2027-01-15']); return got.body.counts;};
