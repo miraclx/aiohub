@@ -23,7 +23,7 @@ kept privately under the same ids.
 Ids: `L-` something learned, `D-` a decision by the owner; then the area (DL downloads, RP reports, MK watched marks, TR Trakt,
 MD MDBList, AM AIOMetadata, CF hosting, CO request and database cost, PL player state, PX pictures, AC Activity, FO failover, PK picks,
 HM Home editing, RW Home rows, SH lists shared with the hub, RF the refresher, SS subtitle sources, PE people in a hub, LM content
-limits, NT notifications, ST the manager's Status page, WT watching together, AU audio, UI the words on the site and in
+limits, NT notifications, ST the manager's Status page, WT watching together, PB playback across someone's devices, AU audio, UI the words on the site and in
 notifications, TS the test suite) and a number. Confidence: measured
 (seen in logs or the database, with how many cases), read from source, told by the owner, or inferred. Times are UTC, 2026.
 
@@ -240,6 +240,37 @@ notifications, TS the test suite) and a number. Confidence: measured
 - Led to: a report the server fails (or does not answer within 5 s) is answered 204, as Jellyfin answers it, and sent on
   once more by the hub ([flows.md](flows.md), 4).
 - Code: `worker/front.ts` (REPORT_WAIT)
+
+### D-PB-1 The last screen you used wins
+- Decided: 14 Dec, by the owner ("go, just build it"), after the evaluation of 13 Dec of one person on two devices, one left paused
+  ("The ideal" there, as written).
+- Reason: where someone is in a title was the last report from any of their devices. A player left open and paused on one (Odin
+  reports every 5 to 6 s while paused, Strand on a Mac every 11 s to 2.5 min) kept saying its old spot while another device played on,
+  so the hub's row, Trakt and their own server went back and forth between the two. Their server keeps one resume point a person and
+  title, the newest report's, with no guard by device or time (AIOMetadata 4.2.3, read 13 Dec), so it was sent back to the paused spot,
+  with a fresh last-played time, and told MDBList a pause there; a finish on the other device was undone (Continue Watching showing it
+  again from the old spot; a second watch or a paused spot on Trakt from the old device's stop). A watch session kept the paused
+  device as its play and fed the others its old spot.
+- Evidence: the code and AIOMetadata 4.2.3's source, read 13 Dec; prod 18 Nov to 13 Dec, read only: 7 pairs of one person's devices on
+  one title at once, all peeks of 0 to 9 s on the second: the harmful case not seen yet, and exactly what the owner did on 13 Dec (Odin
+  paused on a Mac, on to the phone). The evaluation is kept privately under this id.
+- Rule: a report from a device is an action (a start; playing, its position moving; a pause or carrying on; a seek, paused or playing;
+  a tick), a heartbeat (paused, within a second of where that device last said, and paused when it said it), or a stop. The title
+  follows the device that last acted on it (`plays.screen`, the device's sign-in, never its name). From that device, everything goes
+  on as before: with one device nothing changes. A heartbeat from another device only keeps that device's own sitting alive (Activity,
+  its 45 minutes, A player left paused, the day's requests): it does not touch the title's row, is not told to Trakt, and is not passed
+  to their server, the hub answering the app itself (204), as for a clip's reports (L-MK-03). Its stop (once it has a sitting of the title) ends only its own sitting, where
+  it was (only a watch session that device's play holds is let go by it). Anything it does (carrying on, a seek, a play) is an
+  action, and the title follows it again from that report. A peek keeps the brief rule (the title follows it, its earlier spot put
+  back). Decided from the database (the title's row and that device's latest sitting), never one running copy's memory, as two
+  devices can reach two copies: one read, for a paused report or a stop only; a report playing is an action wherever it comes from.
+  Rows from before follow the device by its name until a device acts.
+- Not covered: two devices of one person both playing the same title at once (rare: the last action wins, as before); what their
+  server does beyond what passes through the hub (its own dashboard); apps that send nothing while paused (Nuvio, Streamyfin) send no
+  heartbeats, so nothing changes for them. A watch session's play stays on the paused device until it stops or the session ends (moving
+  it to the device in hand is the watch-session evaluation's, not built).
+- Code: `worker/front.ts` (stepOf, note, front), `migrations/0097_screens.sql`, `tests/aiom.test.mjs`
+- Home: [players.md](players.md), [flows.md](flows.md) (4).
 
 ## Watched marks, Trakt and MDBList
 
@@ -1361,8 +1392,29 @@ notifications, TS the test suite) and a number. Confidence: measured
     session left it, else to where the server had it, else to where the latest play left here stopped, else none. Its one Trakt play
     goes as before (by when it was told, so earlier plays stay). Their MDBList follows their server. On a split play, Not me on an
     earlier stretch touches only that entry here and nothing on their server.
+- Amended 14 Dec, by the owner ("go, just build it"), four changes. The gate, Leave, the hand-over 1 minute after a stop, and whoever
+  plays next taking over once it is free, are as they were.
+  - A pause counts on every app. A play left paused freed the session 5 minutes after it was last heard (LEAD_QUIET), so a pause held
+    only on an app that keeps reporting while paused. Nuvio sends its pause and then nothing (prod, read only: 27 of 27 Nuvio sittings
+    left paused were never heard from again), so a Nuvio pause let another title through 5 minutes on. Now a play whose last word was
+    "paused" holds until its screen says it stopped, or the session ends (45 minutes with nothing moving, or 8 hours); LEAD_QUIET is
+    only for a play last heard playing (an app gone mid-play). Kept in the database (`together.lead_paused`), as two requests can reach
+    two running copies.
+  - Joining hands nothing over. Any report could claim a free session, so a play of someone's own already going when they joined (or
+    when the starter began it) took the session by its next progress report. Now only a play started takes it: its start report, or
+    its versions or file asked for (the gate's claim); a progress report only keeps it for the screen that has it, as a stop or a tick
+    only ends it there.
+  - Whoever takes it is told too. "Now playing" went to the others only; now the person whose play it became (another person or
+    screen: the session's first play, or one taking over) gets "You’re playing for your watch session with Ada and Ben." (those it is
+    counted for), titled "Watch Together", of their "Your watch sessions" kind, by the same rule: once per change (`said`), never for
+    their own screen moving to another title or episode, at most once in 5 minutes (kept apart from the "Now playing" one).
+  - A screen is the device's sign-in, not its name. The play's screen was its app and device name, and two of one person's devices
+    can share a name (on prod, 14 Dec: three such pairs, of two people), so either was taken for the other:
+    let through to another title while the first held the session. Now the lead is the device's sign-in as the site shows and removes
+    it by (`devices.ref`), in every check; the name stays for what people read. A person's sittings are told apart the same way
+    (`sittings.screen`), so two devices of one name are two entries (learned:D-PB-1 needs that too).
 - Code: `worker/together.ts` (free, leads, claim, setOpen, shownTo, start, invitedBy, refusedPlay, leave, leaveNow, end, cut, settle, nowPlaying), `worker/front.ts` (note, shared, apart, copied, notMe, putBack, wasOf),
-  `worker/trakt.ts` (briefRun), `migrations/0091_sittings_cut.sql`, `migrations/0092_together_said.sql`, `migrations/0093_together_was.sql`, `worker/api.ts` (together, sittingsOf), `worker/push.ts` (Note, act), `public/sw.js` (clicked), `src/together.tsx`,
+  `worker/trakt.ts` (briefRun), `migrations/0091_sittings_cut.sql`, `migrations/0092_together_said.sql`, `migrations/0093_together_was.sql`, `migrations/0097_screens.sql`, `worker/api.ts` (together, sittingsOf), `worker/push.ts` (Note, act), `public/sw.js` (clicked), `src/together.tsx`,
   `src/activity.tsx` (sharedOnce, DeviceLine, WhoMenu, PeoplePick), `migrations/0089_together.sql`,
   `migrations/0090_together_open.sql`, `tests/aiom.test.mjs`, `tests/api.test.mjs`, `tests/browser.mjs`
 - Home: [features.md](features.md), History and tracking (Watch together).

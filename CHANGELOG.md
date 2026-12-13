@@ -2,6 +2,18 @@
 
 Newest first. Dates are the commit dates on `main`.
 
+## 2026-12-14
+
+- Watch together: a pause now holds the watch session on every app. Nuvio says nothing more once paused, so its pause let another title
+  through after 5 minutes; now a paused play holds until its screen stops or the watch session ends by itself. A play already going
+  when someone joins no longer takes the watch session: only a play started after that does. Whoever's play becomes the watch
+  session's is told too: "You’re playing for your watch session with Ada and Ben." And two of someone's devices with the same name
+  are now two screens, each held or let through on its own. learned:D-WT-1.
+- Playing on two devices: the last one you used wins. A player left paused on one device while you go on on another no longer sends
+  your Continue Watching, Trakt or your own server back to where it sits, and no longer undoes a finish there; its stop goes no further
+  than its own line on Activity. Pressing play or seeking on it takes the title back to it. With one device nothing changes.
+  learned:D-PB-1.
+
 ## 2026-12-13
 
 - Home: every Home is now kept as its changes to the Home above, part by part, the same way settings are. A row's switch, name, place

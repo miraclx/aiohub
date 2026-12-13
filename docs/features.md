@@ -218,13 +218,16 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](conf
   now; on Android and computers the notification has Join and Not now too, which answer that invite from there (Join says "You joined
   Ada’s watch session"; Not now closes quietly; when it can't be done, as signed out there or the watch session over, the page opens; an
   iPhone shows no buttons, so a tap opens the page there); the starter hears "Ben joined." While it runs, a slim bar on every page of theirs says "Watching with Ben" with Leave (the starter:
-  End). The first play in it counts for everyone who joined, whatever it is and whoever presses play, titles changing as they go: their
+  End). The first play started in it counts for everyone who joined, whatever it is and whoever presses play, titles changing as they
+  go (a play already going when someone joins takes nothing until a play is started): their
   history here (with the same times, on the device it played on), their own server's resume point and watched marks (so their Continue
   Watching and Next Up move), and their Trakt with their sync on. One play at a time: while it plays (paused too, however long),
   someone in the watch session who picks another title gets one version only, named "Another screen is playing for your watch
   session. Leave it to play something else.", which plays a 3 second clip saying so (the same title, the show's next episode and the
-  screen playing it go on). When it stops, its screen keeps the watch session for a minute, so a seek or the next episode starting
-  carries on there; then, or once it has not been heard from for 5 minutes (the app gone), whoever presses play next has it at once,
+  screen playing it go on; a screen is the device's sign-in, so two of someone's devices with the same name are two screens). A pause
+  holds it on every app, the ones that say nothing more while paused too, until that screen stops or the watch session ends. When it
+  stops, its screen keeps the watch session for a minute, so a seek or the next episode starting carries on there; then, or once a
+  play last heard playing has not been heard from for 5 minutes (the app gone), whoever presses play next has it at once,
   and everyone else, the screen that had it too, is held for other titles. Nothing is held once the watch session ends (by itself after
   45 minutes with nothing moving too). Pressing play on it also tells them on their devices, at most every ten minutes: "Watch
   Together", "Ben is playing for your watch session. Leave it to play something else." (whoever's play holds it), which opens their
@@ -247,7 +250,12 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](conf
   title watched before keeps it), and where it was left goes back to where it was before (their MDBList follows their server); on an
   entry split as above, that entry alone. When the play that counts changes hands or title, everyone else in it is told whose it is
   ("Now playing: Blade Runner, on Ben’s screen.", an episode as "Now playing: Late Show S1 E3, on Ben’s screen."; never for a pause, a seek or the next
-  episode; at most once in 5 minutes). learned:D-WT-1.
+  episode; at most once in 5 minutes), and whoever it became is told it is theirs ("You’re playing for your watch session with Ada and
+  Ben."; not when their own screen just moves to another title). learned:D-WT-1.
+- **The last screen you used wins.** Someone who leaves a player paused on one device and goes on on another has the title follow
+  what they did last: the paused player, still open and only saying so, never sends their Continue Watching, Trakt or their own server
+  back to where it sits, and its stop goes no further than its own entry on Activity. Pressing play, pausing again or seeking there
+  takes the title back to it. With one device nothing changes. learned:D-PB-1.
 - **Downloads and unreported plays shape suggestions**, never marked watched: they seed daily rows and Recommended, and nothing
   downloaded or played without a report is marked watched or sent to Trakt or MDBList.
 - **Connect** Trakt or MDBList, on the Accounts page, and the hub only reads: it fills their rows and sends nothing.
@@ -490,8 +498,8 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](conf
   often, paused 15 minutes or more, that at the pace of this pause would use up the rest of their daily limit before it starts again
   ("Strand on your Mac has been paused for 4 hours. Leave the player to save your daily limit; you’ll pick up where you left off.", its
   switch A player left paused; only with a daily limit and not past it; never a sleeping Mac waking now and then); and watching together's two (learned:D-WT-1): Asked to watch together, and Your watch
-  sessions (who joined or left the one they started, a title not marked watched for someone, the starter ending it, and a play refused while
-  in one), titled "Watch Together". The ones above at most once a day each (a paused player once for each device while it stays); watching together's as each happens (an invite, a join or
+  sessions (who joined or left the one they started, a title not marked watched for someone, the starter ending it, a play refused while
+  in one, whose play it is now, and that it is theirs once they take it), titled "Watch Together". The ones above at most once a day each (a paused player once for each device while it stays); watching together's as each happens (an invite, a join or
   leave, an end), and a refused play at most once in ten minutes; never while paused or after leaving. Their manager sees on their
   Settings only on how many devices they have them on ("On 2 devices", or "Off"). For the manager, one line when the hub acted by itself (titled Switched Servers: "Yeb is now in use for Home: Midnight
   stopped answering for 3 people.") or needs the manager (titled Needs a Look), the same one at most once in six hours:

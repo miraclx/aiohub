@@ -81,6 +81,11 @@ What this means for the hub:
   those out of every subtitle file it passes on (a subtitle source's, in ASS, SRT, WebVTT or Jellyfin's JSON), so an app that reads
   ASS as plain lines never prints the coordinates. A file's own track is read by the player from the file: in Strand, turn on "Keep
   original ASS styling" to have those drawn.
+- **A player left paused on another device** (learned:D-PB-1): Odin and Strand go on reporting while paused, so one left open on a Mac
+  while the phone plays on would keep sending the title back to its spot (their server keeps one resume point a title, the newest
+  report's). The title follows the device that last acted on it; a paused report from another device, where that device last was,
+  is answered by the hub and goes no further, and so does its stop. Nuvio and Streamyfin send nothing while paused, so nothing changes
+  for them; in a watch session their pause holds its play all the same until it stops (learned:D-WT-1).
 - **The gate:** a paused person, one past today's limit, or one watching together who opens another title while the session's play
   is live, is offered one version named with the message (on the title's page too). No app shows a
   refusal well (one shows no versions, one says no streams, one crashes), so playing it plays a clip of the message (8 s; watching

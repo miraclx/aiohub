@@ -129,9 +129,11 @@ By hub: its server id, and the last public answer, until the hub goes.
 1. **Versions.** The app's question goes to the server. Beside it the hub looks up length, years and episode
    names. Versions that look like another title go below the rest; none is removed. Two version ids may be exchanged so apps
    play the new first one. **The gate:** paused, past the day's limit (section 11), or in a watch session whose play holds it
-   (paused too; until a minute after it stopped, or 5 minutes unheard) and asking for another title (learned:D-WT-1), the person is
-   offered one version, saying why. Once it is free, the first play asked for by anyone in the watch session (the versions or the file)
-   takes it at that ask, and the rest are held from then; the gate and that claim decide by the same rule. The hub answers
+   (paused too, until its screen stops, on every app; until a minute after it stopped; or a play last heard playing, 5 minutes unheard)
+   and asking for another title (learned:D-WT-1), the person is offered one version, saying why. Once it is free, the first play started
+   by anyone in the watch session (its versions or its file asked for, or its start report; never a play already going, by its
+   progress) takes it, and the rest are held from then; the gate and that claim decide by the same rule. Its screen is the device's
+   sign-in, never its name. The hub answers
    the versions and the file itself; a title's details (also when opened by its id, as Odin and the web app do) still come from the
    server, with the gate's version in place of its own, and the server is not asked for versions (MediaSources is left out of the
    fields an app asks for). Nothing is looked up or ordered for it. A show, a season or a row is browsing and is not touched by watch
@@ -143,7 +145,11 @@ By hub: its server id, and the last public answer, until the hub goes.
    server's redirect is passed on, so video goes straight to the device. Each version's address from the versions answer is
    kept; when the server answers a version's stream with a 404 or 5xx, or not in 5 seconds (it forgot its versions on a
    restart), the app is sent to the kept address instead. A 401 or 403 goes back as it came.
-5. **Reports** go to the server, and are noted Here beside it.
+5. **Reports** go to the server, and are noted Here beside it. The title follows the device that last acted on it (learned:D-PB-1):
+   a paused report from another of the person's devices, within a second of where that device last said and still paused (a player
+   only left open), or that device's stop, is answered 204 by the hub and kept on that device's own sitting alone: not the title's
+   state, not Trakt, not the server. One database read for each paused report or stop; anything that device does (carrying on, a
+   seek, a play) is sent on as any report, and the title follows it again.
 
 **Rules:** title facts: waited for 1.5 seconds beyond the server, kept 1 hour a copy (none found: 5 minutes), a look-up under way shared by requests for up to 10 seconds; a look-up that fails or is late leaves the versions in the server's order, and never fails the answer. IntroDB: 2 seconds. Progress is noted once a minute, every 10 minutes while paused, at once for a pause or carrying on (and, with
 Trakt sync on, a jump of over a minute). A report within 30 minutes of the last, on the same device, is the same sitting; within 45 while it stays paused. A paused title
