@@ -4,6 +4,10 @@ Newest first. Dates are the commit dates on `main`.
 
 ## 2026-12-13
 
+- Watched: playing the short clip the hub shows in place of a title (paused, past the daily limit, or held by a watch session) no longer
+  marks that title watched. Strand ticks any file it plays to the end, the clip too, and the hub took that as the person's own tick,
+  here, on Trakt and on MDBList. Now what that device sends about the title for 10 minutes after the clip (its play reports and ticks)
+  belongs to the clip and is dropped, until it is given the title's own versions or file. A tick after that counts as before. learned:L-MK-03.
 - Trakt: a change Trakt refuses because the person's account is locked, a list or their watchlist is full, or the hub's own Trakt app
   is refused, is now kept and sent once Trakt takes it, however long that is, instead of being dropped. A finished watch keeps the
   time it ended. A full watchlist holds back only the adds to it; plays go on. Their page says why, with how many changes wait.

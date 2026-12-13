@@ -174,6 +174,7 @@ either way. With MDBList sync on, the setup is told to pass plays and saves to M
 | Drop, un-drop (show) | Activity | dropped shows; un-drop only if the hub sent the drop |
 | Clear from Continue Watching | Activity | that paused spot removed |
 | Download, or a play the app never reported | interest, never watched | nothing |
+| Anything a device sends of a title within 10 minutes of being handed the gate's clip for it, until it is given the title's versions or file (learned:L-MK-03) | nothing: answered 204, not sent to the server | nothing |
 
 **The outbox** holds a call Trakt did not take:
 

@@ -280,6 +280,42 @@ notifications, TS the test suite) and a number. Confidence: measured
   owner's call).
 - Code: `worker/front.ts` (note, sized), `src/activity.tsx` (told), `tests/api.test.mjs`
 
+### L-MK-03 An app marks the file it played to its end watched, the gate's clip too
+- Tags: mdblist, trakt, players, reports, aiom
+- Seen (13 Dec, staged with the owner, a bug on prod): with their own account paused, the owner pressed play on a film in Strand on a
+  Mac. The hub answered with the pause's version, which plays an 8 second clip (front.ts, gateFor). Strand played the clip to its end,
+  then sent a tick of the film (PlayedItems), as it does at the end of any file it plays. The hub took it as the person's own tick: the
+  film's play row at its full length, Trakt told 'watched', a sitting with parts 'marked' from that Mac; their server took the tick too,
+  so MDBList had it watched at the same second. Any clip the gate serves in place of a title does this (the pause's, the daily
+  limit's, watching together's), since each is a version of that title as far as the app knows.
+- Seen too (prod, read only, 7 to 13 Dec): on 11 Dec a watch-together clip's reports (a start, progress and a stop, none naming the
+  gate's version) were noted as the owner's play of the held episode, adding a stretch of 0 to 6 s to their sitting, and a UserData
+  post from the same Mac 26 s after the clip reached their server. On 8 Dec, past the daily limit mid-play, Strand's reads of an
+  episode were sent to the limit's clip for about 5 minutes; the reports then were dropped by the gate, but Strand kept the clip's run
+  as the episode's resume point in its own state (L-PL-01), and the real play resumed 2 min 42 s in. No other false tick: every mark
+  from 30 Nov to 13 Dec came after a real play of the same title on the same device (no clip existed before 30 Nov; pauses are not kept
+  over time, so 30 Nov to 7 Dec rests on the database alone).
+- Evidence: the owner's report and prod's database (plays, sittings, Trakt's record) for 13 Dec; Workers logs 7 to 13 Dec (the clips'
+  addresses, marks and reports per person) with the database, kept privately under this id.
+- Confidence: measured, one staged case of a tick; two of clip reports and a UserData post getting through. Which apps tick at a file's
+  end besides Strand is not known.
+- Led to (13 Dec, a bug seen on prod): a clip served in place of a title is not that title. When the gate hands a device its version for
+  a title (the title's versions answered with it, or its file sent to the clip), that is kept by hub, person, device (its sign-in) and
+  title in the database (`clips`), so whichever running copy the next request reaches knows it. While it is fresh, that device's reports
+  of the title (start, progress, stop, the older PlayingItems ones) and its marks of it (PlayedItems either way, a UserData saying
+  Played or a spot, Up to Here Watched) are the clip's, the gate lifted or not: answered 204 and dropped, never noted, told to Trakt, or
+  sent on to their server (whose AIOMetadata marks MDBList at 80% of what the app plays, here the clip's seconds, L-MK-01). Fresh is 10
+  minutes from the clip served or last heard (CLIP_HOLD): the clips run 3 and 8 seconds and an app ticks within seconds of a file's end;
+  the slowest app reports every 60 to 70 seconds (L-RP-01), so a slow start, a stall or a late tick is well inside it, and a clip left
+  paused keeps it fresh by its own reports. It ends at once when that device is given the title's versions from their server or reads
+  its file there (a real play: its reports count); else a tick 10 minutes after the clip was last heard is theirs. A report naming a
+  version of the title's own (neither the gate's nor the title's id) is a real play and is not looked up; any other report, and any mark,
+  costs one read by key. Not covered: an app that plays the gate's version from a title's details without asking for its versions or
+  file (none seen), and an app's own resume point kept from a clip (the 8 Dec case: the app's state, never sent).
+- Code: `worker/front.ts` (clipServed, clipHeard, clipsGone, clipOwn, clipAsked, gateFor), `migrations/0096_clips.sql`, `worker/backup.ts`,
+  `worker/api.ts`, `tests/aiom.test.mjs`
+- Home: [players.md](players.md).
+
 ### D-MK-1 One finished line: 80% of the listed length, Trakt's and MDBList's
 - Decided: 11 Dec, by the owner (option d of the evaluation that day, on a quiet-play sweep's stop of an episode at 88.9% that Trakt
   counted and the hub did not).
