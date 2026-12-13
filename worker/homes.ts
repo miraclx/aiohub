@@ -11,7 +11,7 @@
    what each level means is the same, so a page open meanwhile can still save.
    A read-only list of each Home's changed parts, for the manager to go through once (data.ts, changedParts), is scripts/homes.mjs. */
 import type {Env} from './util';
-import {PICK_ORDER, START, changesFrom, groupHome, homeAt, hubHome, ordered, placesFrom, settingsOf, sharesFor, withKids} from '../src/data';
+import {PICK_ORDER, START, changesFrom, groupHome, homeAt, hubHome, ordered, personBase, placesFrom, settingsOf, sharesFor, withKids} from '../src/data';
 import type {HomeChange, Kept, Row, Settings} from '../src/data';
 import {sharesFrom, sharesQuery} from './shared';
 
@@ -22,36 +22,47 @@ function placed(settings: Partial<Settings> | undefined, above: string[]): Parti
   if (!settings || settings.forYouPlaces || settings.forYouOrder === undefined) return null;
   return {...settings, forYouPlaces: placesFrom(settings, above)};
 }
-/* The hub's Homes, each kept as its changes where it was not yet. Returns the hub's data as it now is, for a save to go on from. */
-export async function settle(env: Env, hub: string, data: string): Promise<string> {
-  const top = parsed(data);
-  const [groupRows, personRows] = await env.DB.batch([env.DB.prepare('SELECT id, data FROM groups WHERE hub = ?').bind(hub), env.DB.prepare('SELECT id, grp, data FROM people WHERE hub = ?').bind(hub)]);
-  const groups = (groupRows.results as {id: string; data: string}[]).map(row => ({id: row.id, data: parsed(row.data)}));
-  const people = (personRows.results as {id: string; grp: string; data: string}[]).map(row => ({id: row.id, grp: row.grp, data: parsed(row.data)}));
-  const due = (level: Level, settings?: Partial<Settings>) => !level.home || !!settings && !settings.forYouPlaces && settings.forYouOrder !== undefined;
-  if (!due(top, top.defaults) && !groups.some(group => due(group.data, group.data.settings)) && !people.some(person => due(person.data, person.data.settings))) return data;
-  const shares = sharesFor(sharesFrom((await sharesQuery(env, hub).all()).results)), writes: D1PreparedStatement[] = [];
-  // Everything is worked out from the Homes as they are read now, above first, before anything is written.
+/* Whether a level still holds a Home or an order of kinds kept whole, not yet kept as its changes (the hub's settings are `defaults`). */
+export const unsettled = (data: string) => {const level = parsed(data), settings = level.settings ?? level.defaults; return !level.home || !!settings && !settings.forYouPlaces && settings.forYouOrder !== undefined;};
+/* Whether any level in the hub is still to be kept as its changes, in one small read: settle reads everything only then. */
+const WHOLE = (table: string) => `SELECT count(*) FROM ${table} WHERE hub = ?1 AND (json_type(data, '$.home') IS NULL OR (json_type(data, '$.settings.forYouOrder') IS NOT NULL AND json_type(data, '$.settings.forYouPlaces') IS NULL))`;
+export const unsettledIn = async (env: Env, hub: string, data: string) => unsettled(data) || !!(await env.DB.prepare(`SELECT (${WHOLE('groups')}) + (${WHOLE('people')}) AS n`).bind(hub).first<{n: number}>())?.n;
+/* The hub's Homes, each kept as its changes where it was not yet. Everything is read afresh here, and each row written only while it is
+   as it was read (`AND data = ?`), so a save or the cron writing the same row meanwhile is never undone: then it is all read and worked
+   out again, a few times at most. Returns the hub's data as it now is, for a save to go on from. */
+export async function settle(env: Env, hub: string): Promise<string> {
+  for (let round = 0; ; round++) {
+    const [hubRows, groupRows, personRows] = await env.DB.batch([env.DB.prepare('SELECT data FROM hubs WHERE id = ?').bind(hub), env.DB.prepare('SELECT id, data FROM groups WHERE hub = ?').bind(hub), env.DB.prepare('SELECT id, grp, data FROM people WHERE hub = ?').bind(hub)]);
+    const data = (hubRows.results[0] as {data: string}).data, writes = await settled(env, hub, data, groupRows.results as {id: string; data: string}[], personRows.results as {id: string; grp: string; data: string}[]);
+    if (!writes.length) return data;
+    const done = await env.DB.batch(writes.map(write => write.statement));
+    if (done.every(result => result.meta.changes === 1)) return writes.find(write => write.hub)?.data ?? data;
+    if (round === 2) return (await env.DB.prepare('SELECT data FROM hubs WHERE id = ?').bind(hub).first<{data: string}>())!.data;
+  }
+}
+/* What settle writes, from the rows as read: each level not kept as its changes yet, worked out above first, before anything is written. */
+async function settled(env: Env, hub: string, data: string, groupRows: {id: string; data: string}[], personRows: {id: string; grp: string; data: string}[]) {
+  const top = parsed(data), groups = groupRows.map(row => ({...row, level: parsed(row.data)})), people = personRows.map(row => ({...row, level: parsed(row.data)}));
+  if (!unsettled(data) && !groups.some(group => unsettled(group.data)) && !people.some(person => unsettled(person.data))) return [];
+  const shares = sharesFor(sharesFrom((await sharesQuery(env, hub).all()).results)), writes: {statement: D1PreparedStatement; hub?: true; data?: string}[] = [];
   const start = START(), hubChanges = changesFrom(top, start), hubRows = homeAt(start, hubChanges), hubOrder = ordered([...PICK_ORDER], placesFrom(top.defaults, [...PICK_ORDER]));
-  const above = new Map(groups.map(group => {const settings = settingsOf(top.defaults, group.data.settings), kids = settings.limit === 'kids';
-    return [group.id, {rows: groupHome(group.data, hubRows, kids), base: withKids(hubRows, kids), kids, order: settings.forYouOrder ?? [], settings: group.data.settings}];}));
-  const next = {...top, ...(top.home ? {} : {home: hubChanges}), ...(placed(top.defaults, [...PICK_ORDER]) ? {defaults: placed(top.defaults, [...PICK_ORDER])} : {})};
+  const above = new Map(groups.map(group => {const settings = settingsOf(top.defaults, group.level.settings), kids = settings.limit === 'kids';
+    return [group.id, {rows: groupHome(group.level, hubRows, kids), base: withKids(hubRows, kids), kids, order: settings.forYouOrder ?? [], settings: group.level.settings}];}));
   for (const group of groups) {
-    const it = above.get(group.id)!, settings = placed(group.data.settings, hubOrder);
-    if (!due(group.data, group.data.settings)) continue;
-    writes.push(env.DB.prepare('UPDATE groups SET data = ? WHERE hub = ? AND id = ?').bind(JSON.stringify({...group.data, ...(group.data.home ? {} : {home: changesFrom(group.data, it.base, {kids: it.kids})}), ...(settings ? {settings} : {})}), hub, group.id));
+    if (!unsettled(group.data)) continue;
+    const it = above.get(group.id)!, settings = placed(group.level.settings, hubOrder);
+    writes.push({statement: env.DB.prepare('UPDATE groups SET data = ? WHERE hub = ? AND id = ? AND data = ?').bind(JSON.stringify({...group.level, ...(group.level.home ? {} : {home: changesFrom(group.level, it.base, {kids: it.kids})}), ...(settings ? {settings} : {})}), hub, group.id, group.data)});
   }
   for (const person of people) {
-    if (!due(person.data, person.data.settings)) continue;
-    const it = above.get(person.grp), rows: Row[] = it?.rows ?? hubRows, settings = settingsOf(top.defaults, it?.settings, person.data.settings), kids = settings.limit === 'kids';
-    const home: HomeChange[] = person.data.home ?? changesFrom(person.data, withKids(rows, kids), {kids, own: true, has: {trakt: !!person.data.trakt, lists: !!person.data.lists, watched: false}, shares});
-    const own = placed(person.data.settings, it?.order ?? hubOrder);
-    writes.push(env.DB.prepare('UPDATE people SET data = ? WHERE hub = ? AND id = ?').bind(JSON.stringify({...person.data, home, ...(own ? {settings: own} : {})}), hub, person.id));
+    if (!unsettled(person.data)) continue;
+    const it = above.get(person.grp), rows: Row[] = it?.rows ?? hubRows, settings = settingsOf(top.defaults, it?.settings, person.level.settings), kids = settings.limit === 'kids';
+    const home: HomeChange[] = person.level.home ?? changesFrom(person.level, personBase(rows, kids), {kids, own: true, has: {trakt: !!person.level.trakt, lists: !!person.level.lists, watched: false}, shares});
+    const own = placed(person.level.settings, it?.order ?? hubOrder);
+    writes.push({statement: env.DB.prepare('UPDATE people SET data = ? WHERE hub = ? AND id = ? AND data = ?').bind(JSON.stringify({...person.level, home, ...(own ? {settings: own} : {})}), hub, person.id, person.data)});
   }
-  const out = JSON.stringify(next);
-  if (out !== data) writes.push(env.DB.prepare('UPDATE hubs SET data = ? WHERE id = ?').bind(out, hub));
-  if (writes.length) await env.DB.batch(writes);
-  return out;
+  const next = JSON.stringify({...top, ...(top.home ? {} : {home: hubChanges}), ...(placed(top.defaults, [...PICK_ORDER]) ? {defaults: placed(top.defaults, [...PICK_ORDER])} : {})});
+  if (next !== data) writes.push({statement: env.DB.prepare('UPDATE hubs SET data = ? WHERE id = ? AND data = ?').bind(next, hub, data), hub: true, data: next});
+  return writes;
 }
 /* The Home above a person, put together (src/data.ts, groupHome): their group's on the hub's, under the group's Kids limit with the rows
    for children. `aboves` keeps each group's for one pass over many people. */

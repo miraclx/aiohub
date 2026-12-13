@@ -2,7 +2,7 @@ import {useEffect, useRef, useState} from 'react';
 import type React from 'react';
 import {DragDropProvider} from '@dnd-kit/react';
 import {isSortableOperation, useSortable} from '@dnd-kit/react/sortable';
-import {FOR_YOU_KINDS, PICK_MARGIN, PLACE_SHOWN, SECTIONS, TRAKT_IDS, aboutRow, arrange, clears, defaultRows, folderFits, isPlace, isShared, isSharedList, nextPlace, orderOf, partId, pillOf, reasonOf, runAfter, said as andOf, placedAfter, put, kept, scoreOf, sets, sharedListRow, sharedRow, shuffleSaid, sourceShown, suggestedFor, suggestionOf, tilesOf} from './data';
+import {FOR_YOU_KINDS, PICK_MARGIN, PLACE_SHOWN, SECTIONS, TRAKT_IDS, aboutRow, arrange, clears, defaultRows, folderFits, isPlace, isShared, isSharedList, nextPlace, orderOf, partId, pillOf, reasonOf, runAfter, said as andOf, anyChange, placedAfter, put, kept, scoreOf, sets, sharedListRow, sharedRow, shuffleSaid, sourceShown, suggestedFor, suggestionOf, tilesOf} from './data';
 import type {FolderChange, ForYouDetail, HomeChange, Level, Limit, Picking, RowPart as Part, Row, Shared, Shown} from './data';
 import {Art, Confirm, Covers, FromPill, NameField, Posters, Segments, Sheet, Switch, goingArt, goingOf} from './ui';
 import type {Said, Scope} from './ui';
@@ -326,7 +326,7 @@ export function HomeEditor({rows, level, changes, base, onChanges, from, scope, 
   // Each pick place on Home by its number, as Kinds of pick says which kind fills which (settings.tsx, ForYouEditor).
   const numbered = on.filter(row => isPlace(row.id)).map(row => row.id);
   // Everything at once: a quiet link in the header, only while this Home has a change of its own (asked first).
-  const resetLabel = !onFollow || !changes.length ? undefined : above ? `Reset to ${above}` : followLabel;
+  const resetLabel = !onFollow || !anyChange(changes) ? undefined : above ? `Reset to ${above}` : followLabel;
   // Under a content limit the rows for children come first, open; without one they wait folded at the end.
   const sections = [...SECTIONS].sort((a, b) => limit === 'all' ? 0 : Number(b.id === 'children') - Number(a.id === 'children'))
     .map(section => ({...section, items: picked.picks.filter(item => item.section === section.id)})).filter(section => section.items.length);

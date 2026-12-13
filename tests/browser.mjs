@@ -30,7 +30,7 @@ const homeIn = (hub, who) => {
   if (!who) return data.hubHome(hub);
   if (!('groupId' in who)) return data.groupChanges(hub, who).length ? data.groupRows(hub, who) : null;
   const changes = data.ownChanges(hub, who), kids = data.linkedOf(hub, who).kids;
-  return changes.length ? data.homeAt(data.withKids(data.groupRows(hub, hub.groups.find(group => group.id === who.groupId)), !!kids), changes) : null;
+  return changes.length ? data.homeAt(data.personBase(data.groupRows(hub, hub.groups.find(group => group.id === who.groupId)), !!kids), changes) : null;
 };
 // The state's hub with each Home put together (homeIn) as `rows`, as the tests read them.
 const asRead = hub => ({...hub, rows: homeIn(hub), groups: hub.groups.map(group => ({...group, rows: homeIn(hub, group)})), people: hub.people.map(person => ({...person, rows: homeIn(hub, person)}))});

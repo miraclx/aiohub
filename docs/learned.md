@@ -1600,10 +1600,15 @@ notifications, TS the test suite) and a number. Confidence: measured
   pill for both on its line (src/settings.tsx, ForYouEditor).
 - Kept before: each copy (`rows`, `picks`, a whole `forYouOrder`) is turned into its changes once, against the Home above as it is
   then: what is the same follows from then on, what differs is kept as changed, so nothing anyone's apps get differs on the day (a row
-  on above that a copy never held is kept off there). Until it is kept, every read works it out the same way from the copy. It is
-  kept before the first save in the hub after that, every Home in the hub at once (worker/homes.ts, settle): no migration can put two
-  Homes side by side. The copy stays beside the changes, as it was. A page or app that still sends a Home whole is taken as that Home's
-  changes against the Home above. Some differences nobody chose show as changed (a copy kept a place or a name from before a change
+  on above that a copy never held is kept off there). Until it is kept, every read works it out the same way from the copy, as rowsOf
+  read it before: the rows for children a group has for its own Kids limit reach only those in it under that limit, as before (unless
+  the group's copy held them, or it switched or named them since); pick places a copy never held go where withForYou put them then,
+  for each person after the rows that can be filled for them. It is kept when the hub's page is first read after that, and before any
+  save in the hub, every Home in the hub at once (worker/homes.ts, settle): no migration can put two Homes side by side. Each row is read
+  afresh and written only while it is as read, so nothing written meanwhile by a save or the cron is undone. The copy stays beside the
+  changes, as it was. A page or app that still sends a Home whole is taken as that Home's changes against the Home above; one that
+  sends changes worked out from a copy not kept so yet is refused, and reads the hub again. A row added at two levels is the lower one's,
+  as it added it. Some differences nobody chose show as changed (a copy kept a place or a name from before a change
   above); scripts/homes.mjs lists every Home's changed parts for the manager to read through once and reset what nobody chose.
 - Kept as it was (flagged 13 Dec): a list's tiles a copy never placed, where the Home above placed one, keep that place (where the copy
   left them among the rest cannot be said without the lists); Up Next a person had on stays on for them as their own choice.

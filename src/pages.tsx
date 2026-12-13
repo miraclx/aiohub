@@ -1,7 +1,7 @@
 import {Fragment, useEffect, useRef, useState} from 'react';
 import type {KeyboardEvent, ReactNode} from 'react';
 import {QRCodeSVG} from 'qrcode.react';
-import {ACCENTS, SAMPLE, backgroundNotes, defaultAddons, startsOn, switchesOf, TROUBLE_QUIET, FOR_YOU_KINDS, said, budgetOf, shareLimit, KEEPS_ROWS, isPlace, orderOf, allServices, signUp, defaultRows, defaultSettings, groupRows, isTrakt, newPerson, placed, TRAKT_IDS, withKids, withForYou, START, groupChanges, hubChanges, hubHome, ownChanges, placedAfter, whence, onceOn, quietOf, sharesOn, personRows, fromShare, linkedOf, needOf, resolve, slug, traktRows, pillOf, SHELF_TITLES, watchedReach, watchedTitles} from './data';
+import {ACCENTS, SAMPLE, backgroundNotes, defaultAddons, startsOn, switchesOf, TROUBLE_QUIET, FOR_YOU_KINDS, said, budgetOf, shareLimit, KEEPS_ROWS, isPlace, orderOf, allServices, signUp, defaultRows, defaultSettings, groupRows, isTrakt, newPerson, placed, TRAKT_IDS, withKids, withForYou, START, anyChange, groupChanges, hubChanges, hubHome, ownChanges, placedAfter, whence, onceOn, quietOf, sharesOn, personRows, fromShare, linkedOf, needOf, resolve, slug, traktRows, pillOf, SHELF_TITLES, watchedReach, watchedTitles} from './data';
 import type {Accent, Device, Group, HomeChange, Hub, Level, Person, Settings} from './data';
 import {waitsOf} from './graph';
 import type {NodeId} from './graph';
@@ -216,7 +216,7 @@ export function PeoplePage(page: PageProps) {
         <ul className="people">{people.map(person => <li key={person.id}><a href={`#/person/${person.id}`}>
           <Avatar name={person.name}/>
           {(() => {const using = person.joined || person.devices.length > 0 || !!lastOf(seen, person.id), now = !person.left && !person.paused && !group.paused && using && seen ? lately(seen, person.id) : null; return <>
-            <span className="person-text"><strong>{person.name}</strong><small>{person.left ? 'Left' : person.paused || group.paused ? 'Paused' : person.over ? 'Past today’s limit' : !using ? 'Hasn’t joined yet' : !now ? '\u00a0' : !person.devices.length && !lastOf(seen, person.id) ? 'Joined · no app yet' : `${now.text}${seen?.week[person.id] ? ` · ${seen.week[person.id]}` : ''}${ownChanges(hub, person).length || Object.keys(person.settings).length ? ' · personalized' : ''}`}</small></span>
+            <span className="person-text"><strong>{person.name}</strong><small>{person.left ? 'Left' : person.paused || group.paused ? 'Paused' : person.over ? 'Past today’s limit' : !using ? 'Hasn’t joined yet' : !now ? '\u00a0' : !person.devices.length && !lastOf(seen, person.id) ? 'Joined · no app yet' : `${now.text}${seen?.week[person.id] ? ` · ${seen.week[person.id]}` : ''}${anyChange(ownChanges(hub, person)) || Object.keys(person.settings).length ? ' · personalized' : ''}`}</small></span>
             {now?.dot && <span className={`dot ${now.dot}`} aria-hidden="true"/>}</>;})()}
         </a></li>)}
           <li><button type="button" className="add-person" onClick={() => {setAdding(group.id); setName(''); setFrom('');}}><span className="avatar plus" aria-hidden="true">+</span><span className="person-text"><strong>Add someone to {group.name}</strong></span></button></li>
@@ -920,7 +920,7 @@ function PersonSections({page, person, tab, mine, base = `/person/${person.id}`}
       onPlace={(place, asked, note) => void page.live.call('POST', `/api/people/${person.id}/foryou/${place}`, asked).then(() => toast(note), fail(toast)).then(() => page.live.reload())}
       onCheckLists={() => ask('shelf', mine ? 'Checking your lists. Your apps have them in a few minutes.' : 'Checking their lists. Their apps have them in a few minutes.')}
       onFollow={canArrange ? () => edit(target => {target.home = [];}, `Back to ${group.name}’s Home`) : undefined} followLabel={`Go back to ${group.name}’s Home`}
-      above={above[1][1].length ? `the ${group.name} group’s Home` : 'the hub’s Home'}/>}
+      above={anyChange(above[1][1]) ? `the ${group.name} group’s Home` : 'the hub’s Home'}/>}
     {tab === 'home' && <ForYouEditor {...props} never={person.forYouDetail?.never} detail={person.forYouDetail} places={rows.filter(row => row.on && isPlace(row.id)).map(row => row.id)}
       onForget={item => void page.live.call('POST', `/api/people/${person.id}/foryou/never`, {seed: item.seed}).then(() => toast(`“${item.title}” can come back in ${mine ? 'your' : 'their'} daily rows`), fail(toast)).then(() => page.live.reload())}/>}
     {tab === 'home' && (!mine || person.can.playback) && <HomeHint playback={`#${base}/playback`}/>}
@@ -1009,7 +1009,7 @@ export function GroupPage(page: PageProps & {id: string; tab: string}) {
   const group = hub.groups.find(item => item.id === id);
   if (!group) return <p className="empty">This group is gone. <a className="link" href="#/">Back to people</a></p>;
   const edit = (change: (group: Group) => void, note: string, undo?: () => void) => {update(next => change(next.groups.find(item => item.id === id)!)); toast(note, false, undo);};
-  const members = hub.people.filter(person => person.groupId === id), custom = members.filter(person => ownChanges(hub, person).length || Object.keys(person.settings).length).length;
+  const members = hub.people.filter(person => person.groupId === id), custom = members.filter(person => anyChange(ownChanges(hub, person)) || Object.keys(person.settings).length).length;
   const props = editor(page, group);
   return <GroupView {...page} group={group} members={members} custom={custom} props={props} removing={removing} setRemoving={setRemoving} edit={edit}/>;
 }
@@ -1056,7 +1056,7 @@ function GroupView(page: PageProps & {id: string; tab: string; group: Group; mem
 const BACK_TO_START = 'The hub’s Home is replaced by the one a new hub starts with: its rows, in their order, with their names and folders. Rows added here go, and rows switched off come back on as they first were. Groups and people who follow the hub’s Home see it too; a Home with its own changes keeps them.';
 export function HubPage(page: PageProps & {tab: string}) {
   const {hub, update, toast, tab} = page, props = editor(page);
-  const following = hub.groups.filter(group => !groupChanges(hub, group).length).length;
+  const following = hub.groups.filter(group => !anyChange(groupChanges(hub, group))).length;
   return <>
     <a className="back" href="#/">← People</a>
     <div className="page-head"><h1>Hub</h1><p className="muted">What every group starts with, where things play from, and the hub’s own setup. A group or a person can change anything for themselves.</p></div>

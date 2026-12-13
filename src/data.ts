@@ -15,7 +15,12 @@ export interface Cover {title: string; image: string; hidden?: boolean}
 export interface Tile {id: string; title?: string; hidden?: boolean; after?: string | null}
 /* `shuffle`: a row shown shuffled on this Home (shuffleSaid, below), not in its own order. Inherited like the rest of a row: a Home that
    follows another shows it as that one does. */
-export interface Row {id: string; title: string; kind: string; source: string; origin: Level; on: boolean; core?: boolean; covers?: Cover[]; tiles?: Tile[]; shuffle?: true;
+/* `auto`: a pick place a Home kept whole before 13 Dec 2026 never held, put where withForYou puts one, as that Home was read then; the
+   rows for children go where they would have gone before it was put there (withKids), and a person's goes where the rows that can be
+   filled for them put it (rowsOf). */
+/* `young`: a row for children put in for the Kids limit of the Home it is on (withKids), never changed there: someone it reaches who is
+   not under the Kids limit has none of it (rowsOf). */
+export interface Row {id: string; title: string; kind: string; source: string; origin: Level; on: boolean; core?: boolean; covers?: Cover[]; tiles?: Tile[]; shuffle?: true; auto?: true; young?: true;
   /* Site only, never saved: on a person's Home, the kind of today's For you pick in this place (FOR_YOU_KINDS id, or 'popular'). */
   pick?: string}
 export interface Template {name: string; description: string}
@@ -622,7 +627,7 @@ export function sharesOn(rows: Row[], shared: Shared[] | undefined): Row[] {
    - `folders`: a folder's place, name and switch, known by its picture (a collection's folder) or its list's or part's id (tiles).
    An entry that sets nothing follows wholly, and is not kept. */
 export interface FolderChange {id: string; after?: string | null; title?: string; hidden?: boolean}
-export interface HomeChange {id: string; added?: Row; on?: boolean; title?: string; shuffle?: boolean; after?: string | null; folders?: FolderChange[]}
+export interface HomeChange {id: string; added?: Row; on?: boolean; title?: string; shuffle?: boolean; after?: string | null; folders?: FolderChange[]; auto?: true}
 /* A level's Home as stored: its changes (`home`) since 13 Dec 2026. Before that, a whole copy (`rows`), or for a person following the
    Home above, the rows they switched (`picks`, until 3 Dec). The copy is kept as it was; a level with `home` never reads it again. */
 export interface Kept {rows?: Row[] | null; home?: HomeChange[]; picks?: Record<string, boolean>}
@@ -667,7 +672,9 @@ export function movesFrom(target: string[], base: string[]): {id: string; after:
 }
 /* A Home as every level reads it: its rows under today's ids (current), each of a person's own rows in its place (placed, without the
    names said twice) and the pick places (withForYou). A copy kept before is read the same way, so the two compare row by row. */
-const whole = (rows: Row[]) => withForYou(placeAll(rows));
+const whole = (rows: Row[]) => auto(rows, withForYou(placeAll(rows)));
+/* A copy that held no pick place (for-you-N) had them put in by withForYou as it was read: those are `auto` (Row). */
+const auto = (copy: Row[], rows: Row[]) => copy.some(row => PLACE.test(row.id)) ? rows : rows.map(row => isPlace(row.id) && !copy.some(item => item.id === row.id) ? {...row, auto: true as const} : row);
 /* The starting Home (defaultRows), which the hub's Home is kept against. */
 export const START = () => whole(defaultRows());
 /* Tiles kept in their order before 13 Dec 2026 (each first of the rest), as places: each right after the one before it. */
@@ -701,13 +708,18 @@ function changedBy(row: Row, change: HomeChange): Row {
   if (change.title !== undefined && !isPlace(row.id)) {out.title = change.title; if (isSharedList(row.id)) out.tiles = [{id: row.id, title: change.title}];}
   if (change.shuffle === true) out.shuffle = true; else if (change.shuffle === false) delete out.shuffle;
   if (change.folders?.length) {if (COLLECTION.has(row.id)) out.covers = coversAt(row, change.folders); else out.tiles = tilesAt(row.tiles, change.folders);}
+  if (change.auto) out.auto = true;
+  // Switched, named, shuffled or arranged on this Home, a row for children is its own (young, Row); its place alone is where the Kids
+  // limit puts it on a Home read as it was kept (withKids), not a choice.
+  if (Object.keys(change).some(key => !['id', 'auto', 'after'].includes(key))) delete out.young;
   return out;
 }
-/* A Home: `base`, the Home above put together, with this level's changes. A row added here without a place comes last. */
+/* A Home: `base`, the Home above put together, with this level's changes. A row added here without a place comes last. A row added here
+   that a Home above added since (or a daily row under the same id) is this Home's own, as added here: it wins (ownOn reads it so). */
 export function homeAt(base: Row[], changes: HomeChange[] = []): Row[] {
-  const by = new Map(changes.map(change => [change.id, change])), held = new Set(base.map(row => row.id)), end = base.at(-1)?.id ?? null;
+  const by = new Map(changes.map(change => [change.id, change])), end = base.at(-1)?.id ?? null;
   // (A row of a person's own lists added under the name it had before is read under today's: renamed.)
-  const added = changes.filter(change => change.added && !held.has(change.id)).map(change => ({...change.added!, id: change.id})).map(row => SHELF_WAS[row.id] === row.title ? {...row, title: SHELF_TITLES[row.id]} : row);
+  const added = changes.filter(change => change.added).map(change => ({...change.added!, id: change.id})).map(row => SHELF_WAS[row.id] === row.title ? {...row, title: SHELF_TITLES[row.id]} : row);
   const rows = new Map([...base, ...added].map(row => [row.id, row]));
   const moves = changes.filter(change => change.after !== undefined || change.added).map(change => ({id: change.id, after: change.after !== undefined ? change.after : end}));
   return ordered([...rows.keys()], moves).map(id => {const row = rows.get(id)!, change = by.get(id); return change ? changedBy(row, change) : row;});
@@ -742,11 +754,12 @@ export function changesOf(copy: Row[], base: Row[]): HomeChange[] {
   const out: HomeChange[] = [];
   for (const {pick: _, ...row} of copy) {
     const was = above.get(row.id), after = places.get(row.id);
-    if (!was) {out.push({id: row.id, added: {...row, ...(row.tiles ? {tiles: chainOf(row.tiles)} : {})}, after: after ?? null}); continue;}
+    if (!was) {const {young: _y, auto: _a, ...own} = row; out.push({id: row.id, added: {...own, ...(row.tiles ? {tiles: chainOf(row.tiles)} : {})}, after: after ?? null}); continue;}
     const change: HomeChange = {id: row.id, ...(after !== undefined ? {after} : {})};
     if (row.on !== was.on) change.on = row.on;
     if (!isPlace(row.id) && nameOf(row) !== nameOf(was)) change.title = nameOf(row) || row.title;
     if (!!row.shuffle !== !!was.shuffle) change.shuffle = !!row.shuffle;
+    if (row.auto && !was.auto) change.auto = true;
     const folders = isSharedList(row.id) ? [] : foldersChanged(row, was);
     if (folders.length) change.folders = folders;
     if (Object.keys(change).length > 1) out.push(change);
@@ -758,7 +771,7 @@ export function changesOf(copy: Row[], base: Row[]): HomeChange[] {
    switched on is not kept; under the Kids limit the rows for children it lacks come last, off; and each of their own rows it lacks
    too, the Watchlist first and on, the rest last and off. */
 function ownCopy(rows: Row[], kids: boolean): Row[] {
-  const out = withForYou(current(rows).filter(row => !(isShared(row.id) && row.core && !row.on)));
+  const kept = current(rows).filter(row => !(isShared(row.id) && row.core && !row.on)), out = auto(kept, withForYou(kept));
   if (kids) for (const row of kidsRows()) if (!out.some(item => item.id === row.id)) out.push({...row, on: false});
   for (const row of traktRows()) if (!out.some(item => item.id === row.id)) {if (row.id === 'watchlist') out.unshift(row); else out.push({...row, on: false});}
   return out;
@@ -773,7 +786,11 @@ export function changesFrom(kept: Kept | null | undefined, base: Row[], how: {ki
   if (kept.home) return kept.home;
   if (kept.rows) {
     const copy = how.own ? ownCopy(kept.rows, !!how.kids) : withKids(whole(kept.rows), !!how.kids), out = changesOf(copy, base), next = copy.find(row => row.id === 'up-next');
-    if (how.own && next?.on) {const at = out.find(change => change.id === 'up-next'); if (at) at.on = true; else out.push({id: 'up-next', on: true});}
+    const pin = (id: string, on: boolean) => {const at = out.find(change => change.id === id); if (at) at.on = on; else out.push({id, on});};
+    if (how.own && next?.on) pin('up-next', true);
+    // A group under the Kids limit whose copy held the rows for children held them for everyone in it, whatever their own limit: its
+    // own. Those it did not hold are put in for each person under the Kids limit, as before (withKids; groupHome, `forPerson`).
+    if (!how.own && how.kids) for (const row of current(kept.rows)) if (KIDS_IDS.has(row.id)) pin(row.id, row.on);
     return out;
   }
   if (!how.own || !kept.picks) return [];
@@ -786,18 +803,26 @@ export function changesFrom(kept: Kept | null | undefined, base: Row[], how: {ki
 /* The hub's Home: the starting Home with the hub's changes. */
 export const hubHome = (hub: Kept) => {const start = START(); return homeAt(start, changesFrom(hub, start));};
 /* A group's Home: the hub's (`top`, put together) with the group's changes; with none, the hub's. Under the Kids limit (`kids`, the
-   group's) the rows for children are in it as the group's own Home shows them (withKids), so they can be changed there too. */
+   group's) the rows for children are in it as the group's own Home shows them (withKids), so they can be changed there too; those it
+   did not change reach only those in it under the Kids limit (young, Row; rowsOf). */
 export const groupHome = (group: Kept | null | undefined, top: Row[], kids = false) => {const base = withKids(top, kids); return homeAt(base, changesFrom(group, base, {kids}));};
+/* The Home above as it reaches one person, their own changes kept against it: the rows for children their group has only for its own
+   Kids limit (young) for someone under it, put in for them where the group has none (withKids). */
+export const personBase = (above: Row[], kids: boolean) => withKids(above.filter(row => !row.young || kids), kids);
 /* A person's rows: their group's Home (`above`, put together; the hub's, where the group changed nothing) with their own changes, and
    of it what can be filled for them. Under the Kids limit the rows for children come too, right after their own rows (withKids),
    unless a Home above has them. `shares`: every list shared in their hub, as rows (sharesFor). A shared row is on a Home only where
    it was added, to theirs or to the hub's or their group's; one no longer shared leaves, wherever it was (learned:D-SH-1). Up Next from
    the Home above reaches only someone it is offered to (nextFor); switched on by them, it stays. */
 export function rowsOf(own: Kept | null | undefined, above: Row[], has: Linked, shares: Row[] = []): Row[] {
-  const offered = new Map(shares.map(row => [row.id, row])), base = withKids(above, !!has.kids), changes = changesFrom(own, base, {kids: !!has.kids, own: true, has, shares});
+  const offered = new Map(shares.map(row => [row.id, row])), base = personBase(above, !!has.kids), changes = changesFrom(own, base, {kids: !!has.kids, own: true, has, shares});
   const theirs = changes.some(change => change.id === 'up-next' && (change.on ?? change.added?.on));
   const fits = (row: Row) => (!TRAKT_IDS.has(row.id) || reaches(row.id, has)) && (!fromShare(row.id) || offered.has(row.id)) && (row.id !== 'up-next' || nextFor(has) || theirs);
-  return named(homeAt(base, changes).filter(fits).map(row => fromShare(row.id) ? sharedNow(row, offered.get(row.id)!) : row));
+  const out = homeAt(base, changes).filter(fits), placed = new Set(changes.filter(change => change.auto).map(change => change.id));
+  // Pick places their own copy never held were put in, until 13 Dec 2026, after the rows that can be filled for them (withForYou): with
+  // no Watchlist for them, last.
+  const laid = placed.size && !out.some(row => row.id === 'watchlist') ? withForYou(out.filter(row => !placed.has(row.id))) : out;
+  return named(laid.map(row => fromShare(row.id) ? sharedNow(row, offered.get(row.id)!) : row));
 }
 /* One row's or folder's entry with `change` made (from a bare one where it has none); one left setting nothing is not kept, so that part
    follows the Home above wholly again (data.ts, HomeChange). */
@@ -817,7 +842,10 @@ export function placedAfter<T extends {id: string; after?: string | null}>(list:
    changes set it, else the hub, whose starting Home it is. `part`: a part of the row; without one, any of it, or the row itself
    where it was added there. */
 export type RowPart = 'on' | 'title' | 'shuffle' | 'after' | {folder: string};
-export const sets = (change: HomeChange | undefined, part?: RowPart) => !!change && (part === undefined || (typeof part === 'string' ? change[part] !== undefined : !!change.folders?.some(folder => folder.id === part.folder)));
+/* Whether an entry changes anything a person sees as changed (`auto` alone is how a copy was read: Row). */
+export const seen = (change: HomeChange) => Object.keys(change).some(key => key !== 'id' && key !== 'auto');
+export const anyChange = (changes: HomeChange[]) => changes.some(seen);
+export const sets = (change: HomeChange | undefined, part?: RowPart) => !!change && (part === undefined ? seen(change) : (typeof part === 'string' ? change[part] !== undefined : !!change.folders?.some(folder => folder.id === part.folder)));
 export const whence = (levels: [Level, HomeChange[]][], id: string, part?: RowPart): Level => [...levels].reverse().find(([, changes]) => sets(changes.find(change => change.id === id), part))?.[0] ?? 'hub';
 /* Whether a row of a Home added at its own level is on: the two rows of a person's own lists are only ever added there (worker/shelf.ts). */
 export const ownOn = (kept: Kept, ids: string[]) => kept.home ? kept.home.some(change => ids.includes(change.id) && (change.on ?? change.added?.on)) : !!kept.rows?.some(row => ids.includes(row.id) && row.on);
@@ -941,11 +969,12 @@ export const folderFits = (row: string, image: string, limit: Limit, kind?: Kind
 export const KIDS_IDS = new Set(['sg.kids-channels', 'sg.animation-studios']);
 /* A Home's rows with the rows for children added, under the Kids limit, where the Home does not have them already. */
 export const withKids = (rows: Row[], kids: boolean) => {
-  const young = kids ? kidsRows().filter(row => !rows.some(item => item.id === row.id)) : [], first = rows.findIndex(row => !TRAKT_IDS.has(row.id)), out = [...rows];
+  // (Before any pick place a copy never held: auto, Row. They were put in after these, as it was read.)
+  const young = kids ? kidsRows().filter(row => !rows.some(item => item.id === row.id)) : [], first = rows.findIndex(row => !TRAKT_IDS.has(row.id) && !row.auto), out = [...rows];
   out.splice(first < 0 ? out.length : first, 0, ...young);
   return out;
 };
-const kidsRows = (): Row[] => [...KIDS_IDS].map(id => suggestionOf(id)!).map(item => ({id: item.id, title: item.title, kind: item.kind, source: item.source, origin: 'hub', on: true}));
+const kidsRows = (): Row[] => [...KIDS_IDS].map(id => suggestionOf(id)!).map(item => ({id: item.id, title: item.title, kind: item.kind, source: item.source, origin: 'hub', on: true, young: true}));
 /* What "popular" asks TMDB, for the Popular rows and for what a For you place holds until its first pick (worker/foryou.ts): the most
    popular among what is new, films out in the last six months with a hundred votes and shows with an episode in the last month.
    (Talk, news and soaps are left out: a new episode most weekdays keeps them high on TMDB, yet Trakt's Trending, what people's
@@ -1605,7 +1634,7 @@ export const groupRows = (hub: Hub, group: Group | undefined) => groupHome(group
    it reaches them (withKids). */
 export const hubChanges = (hub: Hub) => changesFrom(hub, START());
 export const groupChanges = (hub: Hub, group: Group | undefined) => {const kids = settingsOf(hub.defaults, group?.settings).limit === 'kids', base = withKids(hubHome(hub), kids); return changesFrom(group, base, {kids});};
-export const ownChanges = (hub: Hub, person: Person) => {const has = linkedOf(hub, person); return changesFrom(person, withKids(groupRows(hub, hub.groups.find(item => item.id === person.groupId)), !!has.kids), {kids: !!has.kids, own: true, has, shares: sharesFor(hub.shared)});};
+export const ownChanges = (hub: Hub, person: Person) => {const has = linkedOf(hub, person); return changesFrom(person, personBase(groupRows(hub, hub.groups.find(item => item.id === person.groupId)), !!has.kids), {kids: !!has.kids, own: true, has, shares: sharesFor(hub.shared)});};
 // Trakt rows come with either Trakt connection: the hub's own (history), or the older one made through AIOMetadata (trakt).
 export const hasTrakt = (person: Person) => person.trakt || (!!person.history && !person.history.again);
 // MDBList rows come with their own key saved, whether or not progress is kept there.

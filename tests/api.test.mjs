@@ -15,7 +15,7 @@ import http from 'node:http';
 import net from 'node:net';
 import {execFileSync} from 'node:child_process';
 import {createCipheriv, createDecipheriv, createECDH, createHash, createPublicKey, hkdfSync, randomBytes, verify} from 'node:crypto';
-import {readFileSync, readdirSync} from 'node:fs';
+import {readFileSync, readdirSync, writeFileSync} from 'node:fs';
 import {PORT, STANDIN, UP, idle, offMidnight, query} from './local.mjs';
 // No test straddles midnight (learned:L-TS-01).
 beforeEach(() => offMidnight());
@@ -3242,6 +3242,22 @@ test('a Home kept with folder pictures from before they were pinned saves with a
   assert.equal((await owner('PUT', '/api/hub', {...hubNow, rows: [many(90), ...hubNow.rows], v: hubNow.v + 1})).status, 200);
   sql(`UPDATE hubs SET data = ${q(JSON.parse(hubWas))}, version = version + 1; UPDATE people SET data = ${q(JSON.parse(adaWas))}, version = version + 1 WHERE id = 'ada'; UPDATE groups SET data = ${q(JSON.parse(groupWas))}, version = version + 1 WHERE id = '${grp}'`);
 });
+/* A page works only on Homes kept as their changes (worker/api.ts, unread; worker/homes.ts): one sent as changes worked out on the page from
+   a copy not kept so yet is refused, as the Home above on that page may hold what the hub never saved; reading the hub again keeps it. */
+test('a group’s Home sent as changes from a copy not kept as its changes yet is refused; read again, the hub keeps every Home so, and the next save is taken', async () => {
+  const group = sql('SELECT id, name, data FROM groups ORDER BY created LIMIT 1')[0], q = value => `'${JSON.stringify(value).replaceAll("'", "''")}'`;
+  try {
+    sql(`UPDATE groups SET data = json_remove(data, '$.home') WHERE id = '${group.id}'`);
+    const stale = (await owner('GET', '/api/state')).body.hub.groups.find(item => item.id === group.id);
+    assert.ok(Array.isArray(stale.home), 'kept as its changes before the page reads it');
+    sql(`UPDATE groups SET data = json_remove(data, '$.home') WHERE id = '${group.id}'`);
+    const sent = {name: stale.name, rows: stale.rows, home: [{id: 'top-movies', on: false}], settings: stale.settings, v: stale.v};
+    assert.deepEqual(await owner('PUT', `/api/groups/${group.id}`, sent), {status: 409, body: {message: 'This changed somewhere else. The page has been refreshed.'}});
+    const again = (await owner('GET', '/api/state')).body.hub.groups.find(item => item.id === group.id);
+    assert.equal((await owner('PUT', `/api/groups/${group.id}`, {...sent, home: [...again.home, {id: 'top-movies', on: false}], v: again.v})).status, 200);
+    assert.deepEqual(JSON.parse(sql(`SELECT data FROM groups WHERE id = '${group.id}'`)[0].data).home.at(-1), {id: 'top-movies', on: false});
+  } finally {sql(`UPDATE groups SET data = ${q(JSON.parse(group.data))} WHERE id = '${group.id}'`);}
+});
 test('removing a person removes their sign-in', async () => {
   const theirs = () => sql("SELECT (SELECT count(*) FROM sittings WHERE person = 'ada') + (SELECT count(*) FROM fetches WHERE person = 'ada') + (SELECT count(*) FROM watchlist_taps WHERE person = 'ada') AS n")[0].n;
   assert.ok(theirs() > 0); assert.equal((await owner('DELETE', '/api/people/ada')).status, 200); assert.equal(theirs(), 0, 'and what they watched');
@@ -3756,6 +3772,65 @@ test('a Home kept whole is read as its changes: each part the same follows, each
   const copied = {...shares[0], tiles: [{id: 'shared.c', title: 'Cee'}, {id: 'gone'}, {id: 'shared.b'}]}, back = homeAt([baseRow], changesOf([copied], [baseRow]))[0];
   assert.deepEqual(tilesOf(lists, back.tiles).map(list => [list.id, list.title, list.hidden]), [['shared.c', 'Cee', false], ['shared.b', 'B', false], ['shared.d', 'D', false]]);
   assert.equal(current([{id: 'trakt-lists', title: 'My Trakt lists', kind: 'Collection', source: 'Trakt', origin: 'own', on: true}])[0].title, 'My lists');
+});
+/* What the review of 13 Dec found in reading Homes as their changes (learned:D-HM-1), each read as rowsOf read it before. */
+test('Homes as their changes, read as before: the rows for children follow each person’s own limit; pick places a copy never held go where they went; a row added at two levels is the lower one’s', {skip: !process.features.typescript}, async () => {
+  const {registerHooks} = await import('node:module');
+  const hooks = registerHooks({load: (url, context, next) => url.endsWith('.json') ? {format: 'module', source: `export default ${readFileSync(new URL(url), 'utf8')}`, shortCircuit: true} : next(url, context)});
+  const {changesFrom, defaultRows, groupHome, homeAt, hubHome, isPlace, ownOn, personBase, rowsOf} = await import('../src/data.ts'); hooks.deregister();
+  const on = rows => rows.filter(row => row.on).map(row => row.id), KIDS = ['sg.kids-channels', 'sg.animation-studios'], top = hubHome({rows: defaultRows()});
+  // A group under the Kids limit, following the hub's: someone in it whose own limit is not Kids gets no rows for children; someone
+  // under it gets them, where the Kids limit puts them.
+  const kidsGroup = groupHome(null, top, true), grown = {trakt: true, lists: false, watched: true, kids: false}, young = {...grown, kids: true};
+  assert.ok(KIDS.every(id => kidsGroup.some(row => row.id === id && row.on)), 'on the group’s own Home');
+  assert.deepEqual(on(rowsOf(null, kidsGroup, grown)).filter(id => KIDS.includes(id)), []); assert.deepEqual(on(rowsOf(null, kidsGroup, young)).slice(2, 4), KIDS);
+  // Kept as their changes (worker/homes.ts), the same: nothing of the rows for children is theirs.
+  assert.deepEqual(changesFrom({rows: null}, personBase(kidsGroup, false), {own: true}), []);
+  // A Kids group's copy that held them held them for everyone in it, as before; one switched off there is off for everyone.
+  const copy = defaultRows().map(row => ({...row})); copy.splice(2, 0, {id: 'sg.kids-channels', title: 'Kids’ Channels', kind: 'Collection', source: 'TMDB', origin: 'group', on: true}, {id: 'sg.animation-studios', title: 'Animation Studios', kind: 'Collection', source: 'TMDB', origin: 'group', on: false});
+  const held = groupHome({rows: copy}, top, true);
+  assert.deepEqual(rowsOf(null, held, grown).filter(row => KIDS.includes(row.id)).map(row => [row.id, row.on]), [['sg.kids-channels', true], ['sg.animation-studios', false]]);
+  // Pick places a Home kept whole never held: put in after the rows that can be filled for each person, as withForYou put them then.
+  // The hub's copy without them, for someone under the Kids limit: the places after the Watchlist, the rows for children after their own rows.
+  const bare = defaultRows().filter(row => !isPlace(row.id));
+  assert.deepEqual(on(rowsOf(null, hubHome({rows: bare}), young)), ['new-for-you', 'watchlist', 'right-now', 'for-you-1', 'recommended-movies', 'recommended-series', ...KIDS, 'trending-movies', 'trending-series', 'for-you-2', 'movies-by-service', 'movies-by-genre', 'for-you-3', 'top-movies', 'top-series', 'for-you-4', 'mixed-genre', 'recently-watched']);
+  // Their own copy without them, and no Watchlist they can have: the first place after Trending Shows, two last, as before.
+  const theirs = {trakt: false, lists: false, watched: true}, laid = on(rowsOf({rows: bare}, top, theirs));
+  assert.deepEqual(laid, ['new-for-you', 'recommended-movies', 'recommended-series', 'trending-movies', 'trending-series', 'right-now', 'movies-by-service', 'movies-by-genre', 'for-you-1', 'top-movies', 'top-series', 'for-you-2', 'mixed-genre', 'recently-watched', 'for-you-3', 'for-you-4']);
+  // A row added at two levels: added on by them, then added off on their group's Home, it is theirs, on; the same in ownOn.
+  const list = {id: 'tmdb.list.7', title: 'Mine', kind: 'List', source: 'TMDB', origin: 'own', on: true}, group = {home: [{id: list.id, added: {...list, origin: 'group', on: false}, after: null}]};
+  const mine = {home: [{id: list.id, added: list, after: 'watchlist'}]}, both = homeAt(groupHome(group, top), mine.home);
+  assert.deepEqual([both.find(row => row.id === list.id).on, both.find(row => row.id === list.id).origin, ownOn(mine, [list.id])], [true, 'own', true]);
+  assert.equal(both[both.findIndex(row => row.id === 'watchlist') + 1].id, list.id, 'where they put it');
+  // A daily row they added under an id the hub later adds too: theirs, as they added it.
+  const place = {id: 'for-you-5', title: 'Daily row', kind: 'Daily row', source: 'New each day', origin: 'own', on: true, core: true};
+  const hubPlace = hubHome({home: [{id: 'for-you-5', added: {...place, origin: 'hub', on: false}, after: 'mixed-genre'}]});
+  assert.equal(rowsOf({home: [{id: 'for-you-5', added: place, after: null}]}, hubPlace, grown).find(row => row.id === 'for-you-5').on, true);
+});
+/* Kept as their changes once (worker/homes.ts, settle): never over what another save or the cron wrote meanwhile. */
+test('settle reads every Home afresh and writes each only while it is as it was read: a write meanwhile is kept, and it is worked out again', {skip: !process.features.typescript}, async () => {
+  const {run, env} = await memoryDb(), {settle} = await bundled("export {settle} from './worker/homes';"), {defaultRows, defaultSettings} = await bundled("export {defaultRows, defaultSettings} from './src/data';");
+  const q = value => JSON.stringify(value), rows = defaultRows().map(row => row.id === 'top-movies' ? {...row, title: 'Best Films'} : row);
+  run('INSERT INTO hubs (id, code, owner, data, created) VALUES (?, ?, ?, ?, 0)', ['h', 'c', 'o', q({rows, defaults: defaultSettings(), metaUrl: 'one'})]);
+  run('INSERT INTO groups (hub, id, name, data, created) VALUES (?, ?, ?, ?, 0)', ['h', 'g', 'G', q({rows: null, settings: {}})]);
+  run('INSERT INTO people (hub, id, grp, name, data, jf, invite, created) VALUES (?, ?, ?, ?, ?, ?, ?, 0)', ['h', 'p', 'g', 'P', q({rows: null, settings: {}, can: {}}), 'j', 'i']);
+  // The cron moves the hub to another server, and a save changes the person, between settle's read and its write: once.
+  const batch = env.DB.batch; let meddled = false;
+  env.DB.batch = async list => {if (!meddled && list.some(one => /^UPDATE/.test(one.sql))) {meddled = true; run("UPDATE hubs SET data = json_set(data, '$.metaUrl', 'two'), version = version + 1 WHERE id = 'h'", []); run("UPDATE people SET data = json_set(data, '$.settings.quality', 'best') WHERE id = 'p'", []);} return batch(list);};
+  const out = JSON.parse(await settle(env, 'h')), stored = table => JSON.parse(run(`SELECT data FROM ${table}`, []).results[0].data);
+  assert.ok(meddled); assert.equal(stored('hubs').metaUrl, 'two', 'the cron’s write kept'); assert.equal(out.metaUrl, 'two', 'what the save goes on from');
+  assert.deepEqual(stored('hubs').home, [{id: 'top-movies', title: 'Best Films'}]); assert.deepEqual(stored('people').settings, {quality: 'best'}, 'the save’s write kept');
+  assert.deepEqual([stored('people').home, stored('groups').home], [[], []]); assert.equal(run('SELECT version FROM hubs', []).results[0].version, 2, 'settle moves no version');
+  // Nothing left: nothing read twice, nothing written.
+  env.DB.batch = async list => {assert.ok(!list.some(one => /^UPDATE/.test(one.sql)), 'nothing written'); return batch(list);}; await settle(env, 'h');
+});
+/* The owner's list of every Home's changed parts (scripts/homes.mjs), with the lists shared in the hub. */
+test('the list of each Home’s changed parts names a shared row switched on before 3 Dec, as the hub keeps it', async () => {
+  const file = `${process.env.TMPDIR ?? '/tmp'}/homes-${process.pid}.json`, level = (kind, id, name, grp, data) => ({level: kind, hub: 'h', id, name, grp, data: JSON.stringify(data)});
+  writeFileSync(file, JSON.stringify([{results: [level('hub', '', '', '', {rows: null, defaults: {}}), level('group', 'g', 'G', '', {rows: null, settings: {}}),
+    level('person', 'p', 'Pat', 'g', {rows: null, picks: {'shared-by.aaaaaaaaaaaa': true, 'recently-watched': false}, settings: {}}), level('share', 'bbbbbbbbbbbb', 'Zed', 'aaaaaaaaaaaa', {person: 'z', name: 'Heist', at: 1})]}]));
+  const said = execFileSync('node', ['scripts/homes.mjs', file], {encoding: 'utf8'});
+  assert.match(said, /Pat, against G’s\n {2}“Recently Watched”: switched off\n {2}“Shared by Zed”: added here/);
 });
 /* Kinds of pick: each kind's place is the level's own or follows the order above, as a Home's rows (src/data.ts, placesFrom, orderAt). */
 test('kinds of pick in order: a kind placed at a level stays there, the rest follow the order above, and a whole order kept before is read as its places', {skip: !process.features.typescript}, async () => {
