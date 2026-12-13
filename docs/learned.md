@@ -1092,6 +1092,24 @@ notifications, TS the test suite) and a number. Confidence: measured
   "English ass"; a subtitle source's ASS file with a drawing reads clean; after a Strand update, whether it reads the server's
   default tracks.
 
+### L-PL-09 A play finished in Strand reaches Trakt once and MDBList once
+- Tags: players, strand, trakt, mdblist
+- Seen: every play finished in Strand from 27 Nov to 12 Dec left one entry in the person's Trakt history, within a minute of
+  the hub's stop (a scrobble, or a history add dated at the end when the stop went late, learned:L-TR-03, or the daily copy),
+  and one mark in their MDBList history, 1 to 20 minutes before the end (AIOMetadata's first report at 80% or more,
+  learned:L-MK-01). None had a second entry at or near the finish. A replay or a skim to the end of one already watched added
+  nothing to either. Trakt turns away a second stop of the same title within its window (409), so a stop Strand might also send
+  would not show. But in the 11 finishes the hub sent late as a history add, a stop from Strand would have stood beside it as a
+  scrobble, and there was none. Trakt watchlist adds with no app tap through the hub appeared from 5 Dec (5 adds), which fits Strand
+  writing the Trakt watchlist itself. Watch history is untouched by it.
+- Evidence: 13 Dec, read-only: the hub's sittings (37 Strand sittings at 80% or more, 34 first finishes) against the person's
+  Trakt history since 27 Nov (48 entries) and MDBList per-title history. Raw evidence kept privately under this id.
+- Confidence: measured, 34 finishes on one account. Final unless Strand's own Trakt scrobbling or MDBList tracking is turned on
+  (recheck then: a second entry would show at the finish beside the hub's).
+- Led to: nothing to change. The hub stays the only sender of plays to Trakt, MDBList marks stay with the server, and the hub
+  does not dedupe.
+- Code: `worker/trakt.ts` (late, deliver), `worker/carry.ts`, `worker/front.ts`
+
 ### D-SS-1 SubSource subtitles, with the hub's key, beside OpenSubtitles
 - Decided: 8 Dec, by the owner (approved the shape and has a key; he pastes it himself after deploy).
 - Reason: OpenSubtitles alone misses some titles and languages; AIOStreams ships a SubSource preset, so nothing new is hosted.
