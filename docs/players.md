@@ -15,6 +15,7 @@ Each fact's evidence, confidence and what it led to is its entry in [learned.md]
 | Drop / un-drop | `POST /Users/{u}/Items/{id}/Rating?Likes=false`, `Likes=true` or `DELETE` | | | | |
 | Clear from Continue Watching | `POST /Users/{u}/Items/{id}/UserData` | `POST /UserItems/{id}/UserData` | | | |
 | Save to the watchlist | its Favorite sent nothing to the hub (learned:L-PL-01); its Watchlist goes to its own MDBList link | its heart is `FavoriteItems` | its "+" is its own library: nothing reaches the hub, Trakt or MDBList (learned:L-PL-03) | | |
+| At the end of a file | ticks it watched (`PlayedItems`), the gate's clip too (learned:L-MK-03); a run of a clip in place of a title can stay its resume point in its own state | | | | |
 | After a long pause | reports can stop, with no stop sent; the finish arrives as a tick (`PlayedItems`); playing on reads the file with no reports (learned:L-DL-05) | keeps reporting | | | |
 | Skip credits on a film | its own button; asked the hub for no markers on the one film tried | asks `MediaSegments` as the film opens | | | |
 | Next episode | a 30 s countdown that starts the next one, with its own preload: a 64 KB read of its start, one near its end minutes later (learned:L-DL-03) | | | | |
@@ -82,7 +83,10 @@ What this means for the hub:
   original ASS styling" to have those drawn.
 - **The gate:** a paused person, one past today's limit, or one watching together who opens another title while the session's play
   is live, is offered one version named with the message (on the title's page too). No app shows a
-  refusal well (one shows no versions, one says no streams, one crashes), so playing it plays an 8 s clip of the message.
+  refusal well (one shows no versions, one says no streams, one crashes), so playing it plays a clip of the message (8 s; watching
+  together's 3 s). A clip is not the title (learned:L-MK-03): for 10 minutes after it was handed to a device, or until that device is
+  given the title's own versions or file, that device's reports of the title and its ticks of it (Strand ticks the clip at its end) are
+  answered and dropped.
 - **The first version plays by itself** in most apps, so the hub orders versions (worker/versions.ts): probably another
   title below the rest, then one the person can follow first (their audio, or a subtitle in their languages), among
   those ready to play the same way, as AIOStreams, Comet and Umbrella put cached files first (one still to be fetched

@@ -2112,6 +2112,108 @@ test('with sync on, nothing of the paused gate reaches Trakt or her plays: from 
   assert.deepEqual(trakt.calls, []); assert.deepEqual(kept(), before);
   sql("DELETE FROM devices WHERE device = 'gate-aiom'");
 });
+/* A clip served in place of a title is not that title (learned:L-MK-03; 13 Dec, on prod: Strand played the pause's clip to its end and
+   then ticked the film, which the hub took as the person's own tick, on Trakt and MDBList too). */
+test('a clip served in place of a title is not that title (learned:L-MK-03): paused, or past the daily limit, the device handed the clip for a film has its reports and marks of it that follow answered and dropped, the gate lifted or not (PlayedItems both ways, a UserData saying Played or a spot, Up to Here Watched, a report at the clip’s end naming no version or the film itself, in either id form, the older PlayingItems): nothing noted, sent to Trakt or to her server; another title on it, and the film on another device, count; once its versions or file are asked for there, its play counts, and a tick ten minutes after the clip counts', async () => {
+  const GATE = '6a7e0000000000000000000000000000', CLIPPED = packedId(1, 27206), OTHER_TITLE = packedId(1, 27207), day = new Date().toISOString().slice(0, 10), hubId = sql(`SELECT id FROM hubs WHERE code = '${hub.code}'`)[0].id;
+  Object.assign(HELD, {[CLIPPED]: {Id: CLIPPED, Type: 'Movie', Name: 'Clipped Film', RunTimeTicks: 6240e7, ProviderIds: {Tmdb: '27206', Imdb: 'tt1375667'}}, [OTHER_TITLE]: {Id: OTHER_TITLE, Type: 'Movie', Name: 'Not Clipped', RunTimeTicks: 6000e7, ProviderIds: {Tmdb: '27207'}}});
+  const paused = async on => {const ada = (await owner('GET', '/api/state')).body.hub.people.find(person => person.id === 'ada'); assert.equal((await owner('PUT', '/api/people/ada', {name: ada.name, groupId: ada.groupId, rows: ada.rows, settings: ada.settings, can: ada.can, paused: on, trakt: ada.trakt, lists: ada.lists, v: ada.v})).status, 200);};
+  // Her apps, each a Strand on a Mac of its own (signed in afresh, so each is its own device).
+  const pw = (await owner('GET', '/api/people/ada/signin')).body.password;
+  const strand = async n => {
+    const head = `MediaBrowser Client="Strand", Device="Clip ${n}", DeviceId="clip-aiom-${n}"`, signed = JSON.parse((await raw('/Users/AuthenticateByName', '', {method: 'POST', body: JSON.stringify({Username: 'Ada', Pw: pw}), headers: {authorization: head}})).text);
+    return {on: `Strand · Clip ${n}`, ask: (method, path, body) => raw(path, signed.AccessToken, {method, ...(body === undefined ? {} : {body: JSON.stringify(body)}), headers: {authorization: `${head}, Token="${signed.AccessToken}"`}})};
+  };
+  // (Her server's answer for a title it has no versions of has none: never the gate's.)
+  const versions = async (app, item = CLIPPED) => JSON.parse((await app.ask('POST', `/Items/${item}/PlaybackInfo?UserId=${jf}`, {DeviceProfile: {}})).text).MediaSources ?? [];
+  // What is kept of the film here, and what reached her server and Trakt of it.
+  const kept = () => sql(`SELECT (SELECT count(*) FROM plays WHERE item = '${CLIPPED}') AS plays, (SELECT count(*) FROM sittings WHERE item = '${CLIPPED}') AS sittings, (SELECT count(*) FROM trakt_outbox WHERE person = 'ada') AS waiting`)[0];
+  const reached = () => ({reports: (fake.reported ?? []).length, ticks: fake.ticks.filter(tick => tick.id === CLIPPED).length, spots: fake.positions.filter(spot => spot.id === CLIPPED).length});
+  const until = async (check, what) => {for (let i = 0; i < 80; i++) {if (await check()) return; await pause(150);} assert.fail(what);};
+  const clips = () => sql(`SELECT device, item FROM clips WHERE hub = '${hubId}' AND person = 'ada'`);
+  // Everything an app sends of a title it played to its end, each answered 204 as their server answers a report, and dropped.
+  const theClips = async app => {
+    for (const [method, path, body] of [
+      ['POST', '/Sessions/Playing', {ItemId: CLIPPED, PositionTicks: 0, PlayMethod: 'DirectPlay'}],
+      ['POST', '/Sessions/Playing/Progress', {ItemId: CLIPPED, PositionTicks: 8e7, MediaSourceId: CLIPPED}],
+      ['POST', `/Users/${jf}/PlayingItems/${CLIPPED}/Progress?PositionTicks=80000000`, {}],
+      ['POST', '/Sessions/Playing/Stopped', {ItemId: CLIPPED.replace(/-/g, '').replace(/010000$/, '000000'), PositionTicks: 8e7}],
+      ['DELETE', `/Users/${jf}/PlayingItems/${CLIPPED}?PositionTicks=80000000`],
+      ['POST', `/Users/${jf}/PlayedItems/${CLIPPED}`, {}],
+      ['POST', `/UserPlayedItems/${CLIPPED}?userId=${jf}`, {}],
+      ['POST', `/Users/${jf}/Items/${CLIPPED}/UserData`, {Played: true}],
+      ['POST', `/UserItems/${CLIPPED}/UserData`, {PlaybackPositionTicks: 8e7}],
+      ['POST', `/AIOStreams/PlayedUpTo/${CLIPPED}`, {}],
+    ]) assert.equal((await app.ask(method, path, body)).status, 204, `${method} ${path}`);
+  };
+  // (Her Trakt connected and her sync on, as the tests before leave it.)
+  if (!(await matchingOf())?.on) {await connect(); await syncOn();}
+  await idle(); trakt.calls = []; const before = kept(), was = reached();
+  try {
+    // Paused: the film's versions are the gate's alone, and that it was handed to this Mac is kept.
+    await paused(true);
+    const mac = await strand(1);
+    const gate = await versions(mac); assert.deepEqual(gate.map(source => source.Id), [GATE]); assert.ok(gate[0].Path.endsWith('/api/gate.mp4'));
+    assert.deepEqual(clips(), [{device: sql("SELECT id FROM devices WHERE device = 'clip-aiom-1'")[0].id, item: CLIPPED.replace(/-/g, '')}]);
+    // The clip played to its end while she is still paused: Strand ticks the film. Answered, and dropped.
+    assert.equal((await mac.ask('POST', `/Users/${jf}/PlayedItems/${CLIPPED}`, {})).status, 204);
+    // No longer paused, the Mac is still on the clip: everything it sends of the film is the clip's.
+    await paused(false);
+    await theClips(mac);
+    await idle(); await pause(500);
+    assert.deepEqual(kept(), before, 'nothing noted'); assert.deepEqual(reached(), was, 'nothing sent on to her server'); assert.deepEqual(trakt.calls, [], 'nor to Trakt');
+    // Another title on that Mac counts, and so does the film on another device of hers.
+    assert.equal((await mac.ask('POST', '/Sessions/Playing', {ItemId: OTHER_TITLE, PositionTicks: 0})).status, 204);
+    const phone = await strand(2);
+    assert.equal((await phone.ask('POST', '/Sessions/Playing', {ItemId: CLIPPED, PositionTicks: 0})).status, 204);
+    await until(() => sql(`SELECT count(*) AS n FROM sittings WHERE item IN ('${CLIPPED}', '${OTHER_TITLE}')`)[0].n === 2, 'both noted');
+    assert.deepEqual(sql(`SELECT item, device FROM sittings WHERE item IN ('${CLIPPED}', '${OTHER_TITLE}') ORDER BY item`).map(row => [row.item, row.device]).sort(), [[CLIPPED, 'Strand · Clip 2'], [OTHER_TITLE, 'Strand · Clip 1']].sort());
+    assert.equal(reached().reports, was.reports + 2);
+    // The Mac asks for the film's versions and is given hers: its play counts from here (its start, and the tick at its end).
+    assert.deepEqual((await versions(mac)).some(source => source.Id === GATE), false);
+    await until(() => !clips().length, 'the clip is over');
+    const sent = reached().reports;
+    assert.equal((await mac.ask('POST', '/Sessions/Playing', {ItemId: CLIPPED, PositionTicks: 0})).status, 204);
+    await until(() => sql(`SELECT device FROM plays WHERE item = '${CLIPPED}'`)[0]?.device === 'Strand · Clip 1', 'its real play noted');
+    assert.equal(reached().reports, sent + 1, 'and sent on to her server');
+
+    // Past the daily limit (a hub budget of 100, a share of 5%, all 5 used): the limit's clip, handed to a third Mac by its file this time.
+    const data = sql(`SELECT data FROM hubs WHERE id = '${hubId}'`)[0].data, hers = sql(`SELECT data FROM people WHERE hub = '${hubId}' AND id = 'ada'`)[0].data;
+    sql(`UPDATE hubs SET data = json_set(data, '$.budget', 100) WHERE id = '${hubId}'; UPDATE people SET data = json_set(data, '$.settings.dailyShare', 5) WHERE hub = '${hubId}' AND id = 'ada'`);
+    sql(`INSERT INTO requests_people (day, hub, person, count) VALUES ('${day}', '${hubId}', 'ada', 5) ON CONFLICT (day, hub, person) DO UPDATE SET count = 5`);
+    let spent;
+    try {
+      spent = await strand(3);
+      const file = await spent.ask('GET', `/Videos/${CLIPPED}/stream?static=true`); assert.equal(file.status, 302); assert.ok(file.location.endsWith('/api/limit.mp4'), file.location);
+      assert.equal(clips().length, 1);
+      // Still past it, the tick at the clip's end: dropped.
+      assert.equal((await spent.ask('POST', `/Users/${jf}/Items/${CLIPPED}/UserData`, {Played: true})).status, 204);
+    } finally {sql(`UPDATE hubs SET data = '${data.replaceAll("'", "''")}' WHERE id = '${hubId}'; UPDATE people SET data = '${hers.replaceAll("'", "''")}' WHERE hub = '${hubId}' AND id = 'ada'; DELETE FROM requests_people WHERE hub = '${hubId}' AND person = 'ada'`);}
+    // (Her saved person again, so every running copy reads her limit anew: forgetSeats.)
+    await paused(false);
+    // The limit lifted (another title's versions are hers again, which ends nothing of the film's clip): the clip's own still dropped.
+    assert.deepEqual((await versions(spent, OTHER_TITLE)).some(source => source.Id === GATE), false);
+    // (Trakt told of the real plays above first: the outbox sends one call at a time.)
+    await until(() => !sql("SELECT count(*) AS n FROM trakt_outbox WHERE person = 'ada'")[0].n, 'Trakt told of the plays'); await idle();
+    trakt.calls = []; const ticks = reached().ticks;
+    assert.equal((await spent.ask('POST', `/Users/${jf}/PlayedItems/${CLIPPED}`, {})).status, 204);
+    assert.equal((await spent.ask('POST', '/Sessions/Playing/Stopped', {ItemId: CLIPPED, PositionTicks: 8e7})).status, 204);
+    await idle(); await pause(500);
+    assert.equal(reached().ticks, ticks); assert.deepEqual(trakt.calls, []);
+    assert.equal(sql(`SELECT count(*) AS n FROM sittings WHERE item = '${CLIPPED}' AND device = 'Strand · Clip 3'`)[0].n, 0);
+    // Ten minutes after the clip was last heard, a tick of the film from that Mac is hers: noted, sent on to her server and to Trakt.
+    sql(`UPDATE clips SET at = at - 601 WHERE hub = '${hubId}' AND person = 'ada'`);
+    assert.equal((await spent.ask('POST', `/Users/${jf}/PlayedItems/${CLIPPED}`, {})).status, 200);
+    await heard(1);
+    assert.equal(reached().ticks, ticks + 1);
+    assert.deepEqual(sql(`SELECT parts FROM sittings WHERE item = '${CLIPPED}' AND device = 'Strand · Clip 3'`), [{parts: 'marked'}]);
+    assert.ok(trakt.calls.some(call => call.path === '/sync/history' && JSON.stringify(call.body).includes('27206')), JSON.stringify(trakt.calls));
+  } finally {
+    await idle();
+    sql(`DELETE FROM clips WHERE person = 'ada'; DELETE FROM devices WHERE device LIKE 'clip-aiom-%'; DELETE FROM plays WHERE item IN ('${CLIPPED}', '${OTHER_TITLE}'); DELETE FROM sittings WHERE item IN ('${CLIPPED}', '${OTHER_TITLE}'); DELETE FROM trakt_outbox WHERE person = 'ada'`);
+    trakt.calls = [];
+  }
+});
 test('an episode opened, run to the end and left within two minutes (seen it already) is no watch: Trakt hears it start and then pause, never a stop or a tick; on Activity only the app’s tick shows (a ticked sitting is never left out as too short: owner, 11 Dec)', async () => {
   // A sitting of its own (the one above was over an hour ago), and Trakt not yet told this one was watched.
   const data = HELD[EP3].UserData, ticks = fake.ticks.length, was = sql(`SELECT position, playing, updated, scrobbled, scrobbled_at, parts FROM plays WHERE item = '${EP3}'`)[0], value = v => v == null ? 'NULL' : typeof v === 'number' ? v : `'${v}'`;
@@ -9224,6 +9326,40 @@ test('watching together is one play at a time: while the session’s play holds 
     sql(`UPDATE together SET ended = unixepoch() WHERE hub = '${hubId}' AND ended = 0; DELETE FROM sessions WHERE id IN ('${ada.id}', '${ben.id}')`); tgDone();
   }
 });
+test('a clip served in place of a title is not that title (learned:L-MK-03), watching together: Ada’s phone handed the gate’s clip for her own film while Ben’s episode holds the session, its reports of the film (bare, at the clip’s end) and its marks (PlayedItems, a UserData saying Played) are answered and dropped, while held and once the session ended: nothing noted, sent to Trakt or to her server; given the film’s versions, her play counts', async () => {
+  const hubId = await tgReady(), ada = siteAs('ada'), ben = siteAs('ben'), GATE = '6a7e0000000000000000000000000000', HERS = packedId(1, 90031);
+  HELD[HERS] = {Id: HERS, Type: 'Movie', Name: 'Her Clipped Film', RunTimeTicks: 6000e7, ProviderIds: {Tmdb: '90031'}};
+  const offered = async item => {const got = await raw(`/Items/${item}/PlaybackInfo`, token, {method: 'POST', body: '{}'}); try {return JSON.parse(got.text).MediaSources?.[0] ?? null;} catch {return null;}};
+  const kept = () => sql(`SELECT (SELECT count(*) FROM plays WHERE item = '${HERS}') AS plays, (SELECT count(*) FROM sittings WHERE item = '${HERS}') AS sittings, (SELECT count(*) FROM together_plays WHERE item = '${HERS}') AS shared`)[0];
+  const reached = () => ({reports: (fake.reported ?? []).length, ticks: fake.ticks.filter(tick => tick.id === HERS).length});
+  const theClips = async () => {
+    for (const [path, body] of [['/Sessions/Playing', {ItemId: HERS, PositionTicks: 0}], ['/Sessions/Playing/Progress', {ItemId: HERS, PositionTicks: 3e7}], ['/Sessions/Playing/Stopped', {ItemId: HERS, PositionTicks: 3e7}],
+      [`/Users/${jf}/PlayedItems/${HERS}`, {}], [`/Users/${jf}/Items/${HERS}/UserData`, {Played: true}]]) assert.equal((await say(path, body)).status, 204, path);
+  };
+  try {
+    const id = (await ada.ask('POST', '/api/together', {people: ['ben']})).body.id; assert.equal((await ben.ask('POST', `/api/together/${id}/join`, {})).status, 200);
+    await benSays('/Sessions/Playing', {ItemId: TG.ep1, PositionTicks: 0});
+    for (let i = 0; i < 80 && sql(`SELECT lead_item FROM together WHERE id = '${id}'`)[0].lead_item !== TG.ep1; i++) await pause(150);
+    // Her film asked for on her phone: the gate's version, playing watching together's 3 s clip.
+    const held = await offered(HERS); assert.equal(held?.Id, GATE); assert.ok(held.Path.endsWith('/api/together.mp4'), held.Path);
+    await idle(); trakt.calls = []; const before = kept(), was = reached();
+    // Her app plays it to its end and ticks the film: the clip's, all of it.
+    await theClips();
+    // The session ended (the gate lifted), her app still sends what it does at the end of the clip: the clip's too.
+    assert.equal((await ada.ask('POST', `/api/together/${id}/end`, {})).status, 200);
+    await theClips();
+    await idle(); await pause(500);
+    assert.deepEqual(kept(), before, 'nothing noted, for her or the session'); assert.deepEqual(reached(), was, 'nothing sent on to her server');
+    assert.deepEqual(trakt.calls.filter(call => JSON.stringify(call.body ?? '').includes('90031')), [], 'nor to Trakt');
+    // Given the film's versions, her play of it counts.
+    assert.notEqual((await offered(HERS))?.Id, GATE);
+    for (let i = 0; i < 80 && sql(`SELECT count(*) AS n FROM clips WHERE person = 'ada'`)[0].n; i++) await pause(150);
+    assert.equal((await say('/Sessions/Playing', {ItemId: HERS, PositionTicks: 0})).status, 204); await idle();
+    assert.equal(kept().sittings, 1); assert.equal(reached().reports, was.reports + 1);
+  } finally {
+    sql(`UPDATE together SET ended = unixepoch() WHERE hub = '${hubId}' AND ended = 0; DELETE FROM sessions WHERE id IN ('${ada.id}', '${ben.id}'); DELETE FROM clips WHERE person = 'ada'; DELETE FROM plays WHERE item = '${HERS}'; DELETE FROM sittings WHERE item = '${HERS}'; DELETE FROM trakt_outbox WHERE person = 'ada'`); tgDone();
+  }
+});
 test('watching together hands over at one moment: the lead stopping keeps its screen the session for a minute (another member’s other title held, its own restart and next title let through), then the next play asked for by anyone leads at once and everyone else, the old screen too, is held; two asking at once, one leads and the other is held; 5 minutes unheard frees it, a pause that still reports does not (its reports not noted still keep it)', async () => {
   const hubId = await tgReady(), ada = siteAs('ada'), ben = siteAs('ben'), GATE = '6a7e0000000000000000000000000000';
   const offered = async (asks, item) => {const got = await asks(`/Items/${item}/PlaybackInfo`, {}); try {return JSON.parse(got.text).MediaSources?.[0]?.Id ?? null;} catch {return null;}};
@@ -10970,7 +11106,7 @@ test('a backup: the manager’s part holds the hub, and what only a person may s
   assert.ok(backup.tables.people.rows.some(row => row.id === 'ada' && row.pass === undefined));
   // Whether someone left the hub goes with them (migrations/0086_leaving.sql): restored, they are still away.
   assert.ok(backup.tables.people.rows.every(row => typeof row.left_at === 'number')); assert.ok(backup.tables.secrets.rows.some(row => row.kind === 'key:tmdb' && row.value === 'good-tmdb-key'));
-  assert.ok(backup.tables.secrets.rows.some(row => row.owner === 'ada' && row.kind === 'signin' && row.value.password)); assert.equal(backup.hub.server, 'aiosserverid'); assert.ok(backup.schema.startsWith('0095'));
+  assert.ok(backup.tables.secrets.rows.some(row => row.owner === 'ada' && row.kind === 'signin' && row.value.password)); assert.equal(backup.hub.server, 'aiosserverid'); assert.ok(backup.schema.startsWith('0096'));
   assert.ok((await owner('GET', '/api/state')).body.hub.jobs.backupAt > 0, 'when it was made, for General');
   // Sealed with the passphrase: it opens with that alone; not with another, a byte changed, cut short, or from a newer version.
   const file = await seal(PHRASE, backup), sealed = JSON.parse(file); assert.ok(!file.includes(PLANTED) && !file.includes('good-tmdb-key'));

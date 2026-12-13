@@ -1355,7 +1355,9 @@ async function withSkips(env: Env, ctx: ExecutionContext, id: string, url: URL, 
    reached (wrangler.jsonc runs the Worker first only under /h/ and /api/). Deliberately unbothered: no reason, no blame, nobody to
    chase; it just isn't on right now. Nothing of it is asked of their server, and nothing is noted from it: a playback report from
    a paused person, or one naming the gate's version or play, is answered and dropped (no play, sitting, fetch, Trakt or MDBList,
-   and their server never hears it, so no resume point moves). Someone past today's daily limit (requests.ts) meets the same gate,
+   and their server never hears it, so no resume point moves). The clip handed over for a title is kept a while, so that device's
+   reports and marks of the title that follow are dropped as well, the gate lifted or not (clipServed). Someone past today's daily
+   limit (requests.ts) meets the same gate,
    in words of its own (spent, below), and a clip of its own (public/limit.mp4, at /api/limit.mp4), until the count starts again at 00:00
    UTC or the manager adds to their limit for today (requests.ts, `extra`); a pause, when both apply, says its own. The hub at its daily
    budget (requests.ts, hubPast) gates everyone on it with the same words and clip, until the reset or the manager adds to the hub's. A download is still refused outright, so nobody keeps the clip as
@@ -1507,6 +1509,65 @@ function gateFor(url: URL, lower: string, says: Says): Response | null {
 /* A report of a play of the gate's version, from someone no longer paused (the app may still be on it): dropped all the same. */
 function ofGate(body: string) {
   try {const report = JSON.parse(body) as {MediaSourceId?: unknown; PlaySessionId?: unknown}; return sameId(report?.MediaSourceId, GATE_ID) || (typeof report?.PlaySessionId === 'string' && report.PlaySessionId.startsWith(GATE_PLAY));} catch {return false;}
+}
+/* A clip served in place of a title is not that title (learned:L-MK-03; 13 Dec, a bug seen on prod: Strand played the pause's clip to
+   its end and then marked the title watched, which the hub took as the person's own tick, and sent on to Trakt and MDBList). When the
+   gate hands a device its version for a title (the title's versions answered with it, or its file sent to the clip: gateFor; or an app
+   still on the gate's version once the gate lifted), that is kept by hub, person, device (its sign-in) and title in the database
+   (`clips`, migrations/0096), so whichever running copy the app's next request reaches knows it. While it is fresh, that device's
+   reports of that title (start, progress, stop, and the older PlayingItems ones) and its marks of it (PlayedItems, a UserData saying
+   Played or a spot, Up to Here Watched) are the clip's: answered 204 and dropped (clipOwn), never noted, told to Trakt, or sent on to
+   their server (whose AIOMetadata marks MDBList at the first report from 80% of what the app plays: here the clip's few seconds).
+   Fresh (CLIP_HOLD): 10 minutes from the clip served or last heard. The clips run 3 and 8 seconds, and an app that marks at the end of
+   a file marks within seconds of it; the slowest app reports every 60 to 70 seconds (Strand on a Mac, learned:L-RP-01), so a slow
+   start, a stall or a late mark is well inside it; a clip left paused keeps it fresh by its reports (clipHeard: each one the hub drops,
+   written at most once a minute per running copy). It ends at once when that device asks for the title's versions and is given their
+   server's, or reads its file from there (a real play, whose reports count: clipsGone), else 10 minutes after the clip was last heard:
+   a tick of the title from then is theirs, and counts. A report naming a version of the title's own (its MediaSourceId neither the
+   gate's nor the title's id) came from versions their server gave, a real play, so nothing is read for it; any other report, and any
+   mark, costs one read by key.
+   Not covered: an app that plays the gate's version from a title's details without asking for its versions or its file (none seen:
+   Strand and Odin ask for its versions, Nuvio reads its file). */
+const CLIP_HOLD = 600, CLIP_HEARD = 60_000, clipsHeard = new Map<string, number>();
+// (Written at most once a minute for one clip: an app whose file reads the gate sends to the clip reads it in hundreds of parts.)
+async function clipServed(env: Env, hub: string, person: string, device: string, item: string) {
+  const at = now();
+  await env.DB.batch([env.DB.prepare('DELETE FROM clips WHERE hub = ? AND person = ? AND at < ?').bind(hub, person, at - CLIP_HOLD),
+    env.DB.prepare('INSERT INTO clips (hub, person, device, item, at) VALUES (?, ?, ?, ?, ?) ON CONFLICT (hub, person, device, item) DO UPDATE SET at = excluded.at WHERE clips.at < excluded.at - 60').bind(hub, person, device, idOf(item), at)]);
+}
+// (A report or a mark of a clip still fresh keeps it so: a clip left paused reports on.)
+async function clipHeard(env: Env, hub: string, person: string, device: string, item: string) {
+  const key = `${hub}/${person}/${device}/${idOf(item)}`, time = Date.now();
+  if (time - (clipsHeard.get(key) ?? 0) < CLIP_HEARD) return;
+  if (clipsHeard.size > 2000) clipsHeard.clear();
+  clipsHeard.set(key, time);
+  await env.DB.prepare('UPDATE clips SET at = ?5 WHERE hub = ?1 AND person = ?2 AND device = ?3 AND item = ?4 AND at > ?5 - ?6 AND at < ?5').bind(hub, person, device, idOf(item), now(), CLIP_HOLD).run();
+}
+// (Their server's versions given to that device for the title: a real play from here on.)
+const clipsGone = (env: Env, hub: string, person: string, device: string, item: string) => env.DB.prepare('DELETE FROM clips WHERE hub = ? AND person = ? AND device = ? AND item = ?').bind(hub, person, device, idOf(item)).run();
+async function clipOwn(env: Env, hub: string, person: string, device: string, item: string): Promise<boolean> {
+  const row = await env.DB.prepare('SELECT at FROM clips WHERE hub = ? AND person = ? AND device = ? AND item = ?').bind(hub, person, device, idOf(item)).first<{at: number}>().catch(() => null);
+  return !!row && row.at > now() - CLIP_HOLD;
+}
+// The title a report names (ItemId), '' for none.
+function reportOf(text: string | undefined): {item: string; source: unknown} {
+  try {const report = JSON.parse(text || '{}') as {ItemId?: unknown; MediaSourceId?: unknown}; return {item: typeof report?.ItemId === 'string' ? report.ItemId : '', source: report?.MediaSourceId};} catch {return {item: '', source: undefined};}
+}
+/* The title a report or a mark from an app is of, as clipOwn reads it; '' for any other request, and for a report naming a version of
+   the title's own (above). `older`: an older PlayingItems report, as the Sessions ones (legacyReport). */
+function clipAsked(method: string, path: string, lower: string, body: string | undefined, older: {text: string} | null): string {
+  if (REPORTS[lower] || older) {
+    const {item, source} = reportOf(REPORTS[lower] ? body : older!.text);
+    return !/^[\w-]{1,80}$/.test(item) || (typeof source === 'string' && source && !sameId(source, GATE_ID) && !sameId(source, item)) ? '' : item;
+  }
+  if (method !== 'POST') return '';
+  const mark = PLAYED.exec(path) ?? UP_TO.exec(path);
+  if (mark) return mark[1];
+  const data = USERDATA.exec(path);
+  if (!data) return '';
+  let sent: Record<string, unknown>;
+  try {sent = JSON.parse(body || '{}');} catch {return '';}
+  return sent && typeof sent === 'object' && ((sent.Played ?? sent.played) === true || (sent.PlaybackPositionTicks ?? sent.playbackPositionTicks) != null) ? data[1] : '';
 }
 
 /* The right file first (versions.ts): in the versions an app is offered for a film or an episode (PlaybackInfo, MediaSources and
@@ -2102,22 +2163,49 @@ export async function front(request: Request, site: Env, ctx: ExecutionContext, 
     if (lower === '/sessions/logout') {seats.delete(id); await env.DB.prepare('DELETE FROM devices WHERE id = ?').bind(id).run(); return new Response(null, {status: 204, headers: CORS});}
     // Paused, past today's limit, or watching together elsewhere: the gate (see gateFor), answered here, before anything is noted or
     // asked of their server. (A title's details are asked of it, and given the gate's version alone: gated, below.)
-    if (gateSays) {const gate = gateFor(url, lower, gateSays); if (gate) return gate;}
+    // A clip handed over for a title (its versions, or its file sent to the clip) is kept, before the answer, so that device's reports
+    // and marks of the title that follow are the clip's (clipOwn); a report the gate drops keeps a clip of its title fresh (clipHeard).
+    if (gateSays) {
+      const gate = gateFor(url, lower, gateSays);
+      if (gate) {
+        const clip = gate.status === 200 && GATE_ANSWER.test(lower) ? /items\/([\w-]{1,80})\//.exec(lower)?.[1] : gate.status === 302 ? FETCH.exec(lower)?.[1] : '';
+        if (clip) await clipServed(env, hub, seat.person, id, clip).catch(() => null);
+        const heard = gate.status === 204 && !reading ? LEGACY.exec(path)?.[1] ?? (REPORTS[lower] ? reportOf(await request.text().catch(() => '')).item : '') : '';
+        if (heard) ctx.waitUntil(logged('clips', clipHeard(env, hub, seat.person, id, heard)));
+        return gate;
+      }
+    }
     // The gate's version played from an app still holding it after the pause (or the day) ended: the clip again, never their server.
-    if (sameId(MEDIASOURCEID(url), GATE_ID) && FETCH.exec(lower)?.[1]) return new Response(null, {status: 302, headers: {...CORS, 'cache-control': 'no-store', location: url.origin + GATE_CLIP}});
+    if (sameId(MEDIASOURCEID(url), GATE_ID) && FETCH.exec(lower)?.[1]) {
+      await clipServed(env, hub, seat.person, id, FETCH.exec(lower)![1]!).catch(() => null);
+      return new Response(null, {status: 302, headers: {...CORS, 'cache-control': 'no-store', location: url.origin + GATE_CLIP}});
+    }
     if (seat.kind === VIA && AIOM_PRIVATE.test(lower)) return json(403, {Message: 'Not available here'});
     if (now() - seat.seen > SEEN_EVERY) {const where = whereOf(request, env); seat.seen = now(); ctx.waitUntil(logged('seen', env.DB.prepare('UPDATE devices SET seen = ?, place = ?, net = ? WHERE id = ?').bind(seat.seen, where.place, where.net, id).run()));}
   }
   let body = reading ? undefined : await request.text();
-  if (seat && body && lower.startsWith('/sessions/playing') && ofGate(body)) return new Response(null, {status: 204, headers: CORS});
+  if (seat && body && lower.startsWith('/sessions/playing') && ofGate(body)) {
+    const {item} = reportOf(body);
+    if (item) ctx.waitUntil(logged('clips', clipHeard(env, hub, seat.person, id, item)));
+    return new Response(null, {status: 204, headers: CORS});
+  }
+  // The older reports, as the Sessions ones (see legacyReport).
+  const legacy = seat && !reading ? LEGACY.exec(path) : null, older = legacy ? legacyReport(request.method, legacy, url, body) : null;
+  if (seat && legacy && older && (ofGate(older.text) || sameId(MEDIASOURCEID(url), GATE_ID))) {
+    ctx.waitUntil(logged('clips', clipHeard(env, hub, seat.person, id, legacy[1])));
+    return new Response(null, {status: 204, headers: CORS});
+  }
+  // A report or a mark of a title whose clip this device was just handed: the clip's, answered and dropped (see clipServed).
+  const clipItem = seat && !reading ? clipAsked(request.method, path, lower, body, older) : '';
+  if (seat && clipItem && await clipOwn(env, hub, seat.person, id, clipItem)) {
+    ctx.waitUntil(logged('clips', clipHeard(env, hub, seat.person, id, clipItem)));
+    return new Response(null, {status: 204, headers: CORS});
+  }
   if (seat && body && REPORTS[lower]) ctx.waitUntil(logged('listen', listen(env, hub, seat, REPORTS[lower], body)));
   if (seat && request.method === 'POST' && /^\/items\/[^/]+\/playbackinfo$/.test(lower)) ctx.waitUntil(logged('listen', listen(env, hub, seat, 'playbackinfo', body ?? '', url.searchParams)));
   // (A finish it notes has its picks worked out at once beside it, in the background too: foryou.ts, pickNow.)
   const pickNow = (work: Promise<unknown>) => ctx.waitUntil(logged('picks now', work));
   if (seat && body && REPORTS[lower]) ctx.waitUntil(logged('note', note(env, hub, seat, REPORTS[lower], body, whereOf(request, env), url.origin, whenOf(request, env), undefined, false, pickNow)));
-  // The older reports, as the Sessions ones (see legacyReport).
-  const legacy = seat && !reading ? LEGACY.exec(path) : null, older = legacy ? legacyReport(request.method, legacy, url, body) : null;
-  if (seat && older && (ofGate(older.text) || sameId(MEDIASOURCEID(url), GATE_ID))) return new Response(null, {status: 204, headers: CORS});
   if (seat && older) ctx.waitUntil(logged('note', note(env, hub, seat, older.kind, older.text, whereOf(request, env), url.origin, whenOf(request, env), undefined, false, pickNow)));
   const forward = legacy && seat?.kind === VIA ? path.replace(/^\/users\/[^/]+/i, '') : path;
   // AIOMetadata's libraries are its catalog rows, so "watched, in this library" only covers what the row shows today. In a real
@@ -2138,6 +2226,9 @@ export async function front(request: Request, site: Env, ctx: ExecutionContext, 
   // it was shown is turned back into the server's Id (an exchange made earlier, see keepPair), in the address and in a
   // PlaybackInfo body.
   const asked = seat && !gateSays ? VERSIONS.exec(path) : null, streamed = seat && !asked ? FETCH.exec(lower) : null, title = asked?.[1] ?? streamed?.[1] ?? streamed?.[2] ?? '';
+  // Their server's versions asked for by that device, or the title's file read from there: a clip it was handed for the title is over
+  // (clipsGone).
+  if (seat && title && (asked?.[2] || streamed)) ctx.waitUntil(logged('clips', clipsGone(env, hub, seat.person, id, title)));
   if (asked && seat && TESTING(env) && request.headers.get('x-test-dead')) deadLookUps(seat, asked[1]);
   let facts = asked && seat ? factsFor(seat, asked[1], !!asked[2]) : undefined, kin = asked && seat ? kinOf(env, seat, asked[1]) : undefined;
   if (facts) ctx.waitUntil(facts.catch(() => null));
