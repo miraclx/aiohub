@@ -4,7 +4,9 @@ import {NO_ANSWER, carry, plan, sendingSince, synced} from './carry';
 import {skip, skippedOf} from './drift';
 import {ACCENTS, HUB_NEED, LEFT_SAID, MEMBER_KINDS, busySaid, heardNow, hubNeedsOf, hubReached, inAbout, leftOf, needsOf as needsOfPeople, actsOn, untilReset, SIGNIN_LAST} from '../src/data';
 import {FOR_YOU_KINDS, PAUSED_HEARD, PICKABLE, SHELF_TITLES, WAS, current as currentRows, defaultAddons, defaultRows, defaultSettings, isPlace, PLACE_SHOWN, STARTING_BUDGET, AUDIO_MODES, SUBTITLE_MODES, WATCHED, labelNamed, pickable, storedWatched, slug, traktRows} from '../src/data';
-import type {Addon, Hub, Overrides, Row, Settings} from '../src/data';
+import {PICK_ORDER, START, changesFrom, groupHome, hubHome, movesFrom, orderOf, ownOn, settingsOf, sharesFor, withKids} from '../src/data';
+import type {Addon, FolderChange, HomeChange, Hub, Kept, Overrides, Row, Settings} from '../src/data';
+import {settle} from './homes';
 import type {Player} from './members';
 import {challenge, created, firstUse, signed} from './passkeys';
 import type {Scope} from './passkeys';
@@ -93,9 +95,58 @@ function cleanRows(value: unknown, kept?: Row[] | null): Row[] | null {
     // Shown shuffled on this Home: any row (learned:D-RW-2; native.ts, mixedBy).
     if (item.shuffle === true) row.shuffle = true;
     if (item.covers !== undefined) row.covers = fits(item.covers, id, 'covers') ? item.covers.map(cover => ({title: text(cover?.title, 120, 'Folder name'), image: text(cover.image, 400, 'Folder'), ...(cover.hidden === true ? {hidden: true} : {})})) : bad(400, 'Folders are not valid');
-    if (item.tiles !== undefined) row.tiles = fits(item.tiles, id, 'tiles') ? item.tiles.map(tile => ({id: text(tile?.id, 120, 'Folder'), ...(tile.title !== undefined ? {title: text(tile.title, 120, 'Folder name')} : {}), ...(tile.hidden === true ? {hidden: true} : {})})) : bad(400, 'Folders are not valid');
+    if (item.tiles !== undefined) row.tiles = fits(item.tiles, id, 'tiles') ? item.tiles.map(tile => ({id: text(tile?.id, 120, 'Folder'), ...(tile.title !== undefined ? {title: text(tile.title, 120, 'Folder name')} : {}), ...(tile.hidden === true ? {hidden: true} : {}),
+      // Its place on a Home kept as its changes (src/data.ts, Tile).
+      ...(tile.after !== undefined ? {after: tile.after === null ? null : text(tile.after, 120, 'Folder')} : {})})) : bad(400, 'Folders are not valid');
     return row;
   }));
+}
+/* A Home's changes as sent (src/data.ts, HomeChange): each row once; a row added here is cleaned as any row is (cleanRows). */
+const bool = (value: unknown, what: string) => typeof value === 'boolean' ? value : bad(400, `${what} is not valid`);
+const placeOf = (value: unknown) => value === null ? null : text(value, 400, 'Row');
+function cleanHome(value: unknown, kept?: HomeChange[]): HomeChange[] {
+  if (!Array.isArray(value) || value.length > 300) bad(400, 'Home is not valid');
+  const seen = new Set<string>();
+  return (value as Record<string, unknown>[]).map(item => {
+    const id = text(item?.id, 400, 'Row'); if (seen.has(id)) bad(400, 'A row is listed twice'); seen.add(id);
+    const out: HomeChange = {id};
+    // (A row added here may hold as many folders as it was kept with: cleanRows, kept.)
+    if (item.added !== undefined) {const held = kept?.find(change => change.id === id)?.added, [row] = cleanRows([{...(item.added && typeof item.added === 'object' ? item.added : bad(400, 'Row is not valid')), id}], held && [held]) ?? []; if (row) out.added = row;}
+    if (item.on !== undefined) out.on = bool(item.on, 'Row');
+    if (item.title !== undefined) out.title = text(item.title, 160, 'Row title');
+    if (item.shuffle !== undefined) out.shuffle = bool(item.shuffle, 'Row');
+    if (item.after !== undefined) out.after = placeOf(item.after);
+    if (item.folders !== undefined) out.folders = Array.isArray(item.folders) && item.folders.length <= 120 ? (item.folders as Record<string, unknown>[]).map(folder => {
+      const each: FolderChange = {id: text(folder?.id, 400, 'Folder')};
+      if (folder.after !== undefined) each.after = placeOf(folder.after);
+      if (folder.title !== undefined) each.title = text(folder.title, 120, 'Folder name');
+      if (folder.hidden !== undefined) each.hidden = bool(folder.hidden, 'Folder');
+      return each;
+    }) : bad(400, 'Folders are not valid');
+    return out;
+  });
+}
+// The same value whatever order its keys came in, to tell a Home sent back as it came from one changed.
+const asValue = (value: unknown): string => JSON.stringify(value, (_, item) => item && typeof item === 'object' && !Array.isArray(item) ? Object.fromEntries(Object.entries(item).sort(([a], [b]) => a < b ? -1 : 1)) : item);
+/* What a save leaves a level's Home as (learned:D-HM-1): its changes as sent (`home`). From a page or app that sends a Home whole, as
+   before 13 Dec 2026 (`rows`, and a person's `picks`), that Home is taken as its changes against the Home above as it is now, where it
+   differs from the copy kept (sent back as it came, it changes nothing); the copy is kept as sent, as before. Else as kept. A save that
+   sends both is read by whichever of them changed. `turned`: the copy sent, as changes (changesFrom). */
+async function homeOf(body: Body, before: Kept | null, rows: Row[] | null, picks: Record<string, boolean> | undefined, turned: (sent: Kept) => HomeChange[] | Promise<HomeChange[]>): Promise<HomeChange[] | undefined> {
+  const home = body.home === undefined ? undefined : cleanHome(body.home, before?.home);
+  const was = before?.home && (() => {try {return cleanHome(before.home, before.home);} catch {return before.home;}})();
+  if (home && asValue(home) !== asValue(was ?? null)) return home;
+  const sent = JSON.stringify(rows) !== JSON.stringify(before?.rows ? currentRows(before.rows) : null) || JSON.stringify(picks ?? null) !== JSON.stringify(before?.picks ?? null);
+  return sent ? await turned({rows, picks}) : before?.home ?? home;
+}
+/* A level's places in the order of kinds as saved, by whichever was changed: the places sent; or, from a page or app that sends the whole
+   order as before 13 Dec 2026, that order as places on the order above (`above`: placesFrom), none where it was taken away; else the
+   places kept (a page loaded before they were kept sends none). */
+function placesOf(settings: Overrides, before: Overrides | undefined, above: () => string[]): Overrides {
+  if (settings.forYouPlaces !== undefined && asValue(settings.forYouPlaces) !== asValue(before?.forYouPlaces ?? null)) return settings;
+  if (asValue(settings.forYouOrder ?? null) !== asValue(before?.forYouOrder ?? null)) return {...settings, forYouPlaces: settings.forYouOrder === undefined ? [] : movesFrom(orderOf(settings.forYouOrder), above())};
+  const {forYouPlaces: _, ...rest} = settings;
+  return before?.forYouPlaces ? {...rest, forYouPlaces: before.forYouPlaces} : rest;
 }
 const CHECK: {[K in keyof Settings]-?: (value: unknown) => Settings[K]} = {
   quality: value => oneOf(value, ['saver', 'balanced', 'best'] as const, 'Quality'),
@@ -122,13 +173,16 @@ const CHECK: {[K in keyof Settings]-?: (value: unknown) => Settings[K]} = {
   forYouOff: value => list(value, 20, 20, 'For you').filter(id => FOR_YOU_KINDS.some(kind => kind.id === id)),
   forYouOn: value => list(value, 20, 20, 'For you').filter(id => FOR_YOU_KINDS.some(kind => kind.id === id && kind.ask)),
   forYouOrder: value => [...new Set(list(value, 20, 20, 'For you').filter(id => FOR_YOU_KINDS.some(kind => kind.id === id)))],
+  // Each kind placed at this level, right after another (null: first): src/data.ts, placesFrom. Kept when empty: it follows then.
+  forYouPlaces: value => Array.isArray(value) && value.length <= 40 ? (value as Record<string, unknown>[]).filter(place => FOR_YOU_KINDS.some(kind => kind.id === place?.id))
+    .map(place => ({id: place.id as string, after: FOR_YOU_KINDS.some(kind => kind.id === place.after) ? place.after as string : null})) : bad(400, 'For you is not valid'),
   forYouBecause: value => oneOf(value, ['lately', 'any'] as const, 'For you'),
   // A ready-made label by its name (an earlier name is saved as today's), or text of the manager's own. `custom` is kept as sent:
   // without it, text is as a hub saved it before the ready-made labels (src/data.ts, Label).
   formatter: value => labelNamed(value) ?? (!value || typeof value !== 'object' || Array.isArray(value) ? bad(400, 'Stream label is not valid')
     : {name: text((value as Record<string, unknown>).name, 20_000, 'Stream label'), description: text((value as Record<string, unknown>).description, 20_000, 'Stream label'), ...((value as Record<string, unknown>).custom === true ? {custom: true as const} : {})}),
 };
-const LATER = new Set<keyof Settings>(['ageBadge', 'subtitleMode', 'audioMode', 'dailyShare', 'forYouKinds', 'forYouOff', 'forYouOn', 'forYouOrder', 'forYouBecause']);
+const LATER = new Set<keyof Settings>(['ageBadge', 'subtitleMode', 'audioMode', 'dailyShare', 'forYouKinds', 'forYouOff', 'forYouOn', 'forYouOrder', 'forYouPlaces', 'forYouBecause']);
 function cleanSettings(value: unknown, whole: boolean): Overrides {
   if (!value || typeof value !== 'object' || Array.isArray(value)) bad(400, 'Settings are not valid');
   const out: Record<string, unknown> = {};
@@ -147,10 +201,11 @@ const cleanPassword = (value: unknown) => typeof value === 'string' && value.len
 /* ---------- rows as stored ---------- */
 // `streamsAlso`: the other Streams servers listed, in order, each with the sources it does not offer (setStreams). `homesAlso`: the other
 // Home (AIOMetadata) servers listed, in order (setHomes).
-interface HubData {hostUrl: string; serverName?: string; budget?: number; metaUrl?: string; missing?: string[]; streamsAlso?: {url: string; missing: string[]}[]; homesAlso?: {url: string}[]; services: string[]; addons: Addon[]; defaults: Settings; rows: Row[]; order?: string[]}
-interface GroupData {rows: Row[] | null; settings: Overrides; paused?: boolean}
-// picks: rows they switched on or off before any change made a Home of their own (see rowsOf in data.ts); read, and no longer made.
-interface PersonData {rows: Row[] | null; picks?: Record<string, boolean>; settings: Overrides; can: {arrange: boolean; add: boolean; playback: boolean; limit?: boolean}; trakt: boolean; lists: boolean}
+interface HubData {hostUrl: string; serverName?: string; budget?: number; metaUrl?: string; missing?: string[]; streamsAlso?: {url: string; missing: string[]}[]; homesAlso?: {url: string}[]; services: string[]; addons: Addon[]; defaults: Settings; rows: Row[]; home?: HomeChange[]; order?: string[]}
+// home: the level's changes to the Home above (src/data.ts, HomeChange); rows, the copy it kept before 13 Dec 2026, kept as it was.
+interface GroupData {rows: Row[] | null; home?: HomeChange[]; settings: Overrides; paused?: boolean}
+// picks: rows they switched on or off before any change made a Home of their own, until 3 Dec 2026 (src/data.ts, changesFrom).
+interface PersonData {rows: Row[] | null; home?: HomeChange[]; picks?: Record<string, boolean>; settings: Overrides; can: {arrange: boolean; add: boolean; playback: boolean; limit?: boolean}; trakt: boolean; lists: boolean}
 interface HubRow {id: string; code: string; owner: string; data: string; version: number}
 interface GroupRow {id: string; name: string; data: string; version: number}
 interface PersonRow {id: string; grp: string; name: string; data: string; joined: number; paused: number; version: number; created?: number; left_at?: number; together_open?: number}
@@ -602,7 +657,7 @@ async function state(env: Env, who: Who) {
       ...(mine || !data.streamsAlso?.length ? {} : {streamsAlso: (data.streamsAlso ?? []).map(one => {const tier = tierOf(healths, 'streams', (data.streamsAlso ?? []).map(other => other.url), one.url, held), ready = tier.role === 'next' && !behindOf((jobs.results[0] as {streamsBehind?: string}).streamsBehind).includes(one.url); return {url: one.url, missing: one.missing ?? [], ready, ...tier, ...(tier.role === 'next' && !ready && behindOf((jobs.results[0] as {refused?: string}).refused).includes(refusedKind('streams', one.url)) ? {refused: true} : {})};})}),
       // The other Home servers listed, for the manager: for each, how many of the people with a setup in use have theirs kept there in step
       // (native.ts, homesReady), of how many; one not ready that keeps refusing them says so (`refused`).
-      ...(mine || !data.homesAlso?.length ? {} : {homesAlso: homesShown(data, jobs.results[0] as {homesBehind?: string; homesPeople?: number; refused?: string}, healths, held)}), traktLink: env.AIOM_ORIGIN || data.metaUrl ? `${data.metaUrl || env.AIOM_ORIGIN}/api/auth/trakt/authorize` : '', services: data.services, addons: data.addons, defaults: data.defaults, rows: data.rows, v: hub.version, tmdb: keys.results.some(row => (row as {kind: string}).kind === 'key:tmdb'), mdblist: keys.results.some(row => (row as {kind: string}).kind === 'key:mdblist'), subsource: keys.results.some(row => (row as {kind: string}).kind === 'key:subsource'),
+      ...(mine || !data.homesAlso?.length ? {} : {homesAlso: homesShown(data, jobs.results[0] as {homesBehind?: string; homesPeople?: number; refused?: string}, healths, held)}), traktLink: env.AIOM_ORIGIN || data.metaUrl ? `${data.metaUrl || env.AIOM_ORIGIN}/api/auth/trakt/authorize` : '', services: data.services, addons: data.addons, defaults: data.defaults, rows: data.rows, ...(data.home ? {home: data.home} : {}), v: hub.version, tmdb: keys.results.some(row => (row as {kind: string}).kind === 'key:tmdb'), mdblist: keys.results.some(row => (row as {kind: string}).kind === 'key:mdblist'), subsource: keys.results.some(row => (row as {kind: string}).kind === 'key:subsource'),
       ...(account === null ? {} : {mdblistAccount: account}), scrobble: !!env.TRAKT_CLIENT_ID, traktClient: env.TRAKT_CLIENT_ID ?? '',
       // The web player the Devices page links to (WEB_PLAYER, util.ts), '' for none.
       webPlayer: webPlayer(env),
@@ -664,7 +719,9 @@ async function state(env: Env, who: Who) {
 type Body = Record<string, unknown>;
 const versioned = (changes: number) => {if (!changes) bad(409, 'This changed somewhere else. The page has been refreshed.');};
 async function saveHub(env: Env, who: Who, body: Body) {
-  const was = JSON.parse(who.hub.data) as HubData, data: HubData = {
+  // Every Home in the hub as its changes first (homes.ts), so a change made now reaches whoever follows it.
+  const was = JSON.parse(await settle(env, who.hub.id, who.hub.data)) as HubData, rows = cleanRows(body.rows ?? was.rows, was.rows) ?? bad(400, 'Home rows are needed');
+  const defaults = placesOf(cleanSettings(body.defaults, true), was.defaults, () => [...PICK_ORDER]) as Settings, data: HubData = {
     // Which servers the hub uses is changed on its own, after they have been checked; never as part of a page save.
     hostUrl: was.hostUrl, metaUrl: was.metaUrl, missing: was.missing, streamsAlso: was.streamsAlso, homesAlso: was.homesAlso,
     // Accounts are added and removed with their key, one at a time, never as part of a page save.
@@ -674,7 +731,7 @@ async function saveHub(env: Env, who: Who, body: Body) {
     // The hub's own daily budget (requests.ts, budgetOf): a number of requests a day; 0 or empty for none.
     budget: body.budget === undefined ? was.budget : body.budget === null || body.budget === '' || body.budget === 0 ? undefined
       : typeof body.budget === 'number' && Number.isInteger(body.budget) && body.budget > 0 && body.budget <= 100_000_000 ? body.budget : bad(400, 'Daily budget is a whole number of requests'),
-    addons: cleanAddons(body.addons), defaults: cleanSettings(body.defaults, true) as Settings, rows: cleanRows(body.rows, was.rows) ?? bad(400, 'Home rows are needed'),
+    addons: cleanAddons(body.addons), defaults, rows, home: await homeOf(body, was, rows, undefined, sent => changesFrom(sent, START())) ?? [],
     // The order groups are shown in. Groups not named yet go after the rest, oldest first.
     order: Array.isArray(body.order) ? body.order.filter((id): id is string => typeof id === 'string').slice(0, 40).map(id => id.slice(0, 40)) : was.order,
   };
@@ -682,8 +739,12 @@ async function saveHub(env: Env, who: Who, body: Body) {
   versioned(done.meta.changes); forgetHub(who.hub.code); forgetSeats(who.hub.id); return {v: Number(body.v) + 1};
 }
 async function saveGroup(env: Env, who: Who, id: string, body: Body) {
+  const top = JSON.parse(await settle(env, who.hub.id, who.hub.data)) as HubData;
   const kept = body.v === undefined ? null : await env.DB.prepare('SELECT data FROM groups WHERE hub = ? AND id = ?').bind(who.hub.id, id).first<{data: string}>();
-  const data: GroupData = {rows: cleanRows(body.rows, kept && (JSON.parse(kept.data) as GroupData).rows), settings: cleanSettings(body.settings ?? {}, false), ...(flag(body.paused) ? {paused: true} : {})}, name = cleanName(body.name);
+  const before = kept && JSON.parse(kept.data) as GroupData, rows = cleanRows(body.rows, before?.rows), settings = placesOf(cleanSettings(body.settings ?? {}, false), before?.settings, () => settingsOf(top.defaults).forYouOrder ?? []);
+  // Its Home as its changes to the hub's (src/data.ts, groupHome); under the Kids limit the rows for children are in it.
+  const kids = settingsOf(top.defaults, settings).limit === 'kids', home = await homeOf(body, before, rows, undefined, sent => changesFrom(sent, withKids(hubHome(top), kids), {kids}));
+  const data: GroupData = {rows, ...(home ? {home} : {}), settings, ...(flag(body.paused) ? {paused: true} : {})}, name = cleanName(body.name);
   if (body.v === undefined) {
     if ((await env.DB.prepare('SELECT COUNT(*) AS n FROM groups WHERE hub = ?').bind(who.hub.id).first<{n: number}>())!.n >= 40) bad(400, 'That is the most groups a hub can have');
     await env.DB.prepare('INSERT INTO groups (hub, id, name, data, created) VALUES (?, ?, ?, ?, ?)').bind(who.hub.id, cleanId(id), name, JSON.stringify(data), now()).run().catch(() => bad(409, 'A group with that name already exists'));
@@ -700,28 +761,32 @@ async function removeGroup(env: Env, who: Who, id: string) {
 }
 const inviteLink = (origin: string, token: string) => `${origin}/#/join/${token}`;
 async function savePerson(env: Env, who: Who, id: string, body: Body) {
-  const hub = who.hub.id, current = await env.DB.prepare('SELECT id, grp, name, data, joined, paused, version FROM people WHERE hub = ? AND id = ?').bind(hub, id).first<PersonRow>();
-  const name = cleanName(body.name), rows = cleanRows(body.rows, current && (JSON.parse(current.data) as PersonData).rows), settings = cleanSettings(body.settings ?? {}, false);
+  const hub = who.hub.id, top = JSON.parse(await settle(env, hub, who.hub.data)) as HubData;
+  const current = await env.DB.prepare('SELECT id, grp, name, data, joined, paused, version FROM people WHERE hub = ? AND id = ?').bind(hub, id).first<PersonRow>(), was = current ? JSON.parse(current.data) as PersonData : null;
+  const grp = current && who.person ? current.grp : text(body.groupId, 40, 'Group'), group = await env.DB.prepare('SELECT data FROM groups WHERE hub = ? AND id = ?').bind(hub, grp).first<{data: string}>();
+  const theirs = group ? JSON.parse(group.data) as GroupData : null, groupKids = settingsOf(top.defaults, theirs?.settings).limit === 'kids', above = groupHome(theirs, hubHome(top), groupKids);
+  const name = cleanName(body.name), rows = cleanRows(body.rows, was?.rows), settings = placesOf(cleanSettings(body.settings ?? {}, false), was?.settings, () => settingsOf(top.defaults, theirs?.settings).forYouOrder ?? []);
+  // Their Home as their changes to their group's (src/data.ts, rowsOf); a Home sent whole is read as rowsOf read it before.
+  const picks = body.picks === undefined ? was?.picks : cleanPicks(body.picks), kids = settingsOf(top.defaults, theirs?.settings, settings).limit === 'kids';
+  const turned = async (sent: Kept) => changesFrom(sent, withKids(above, kids), {kids, own: true, has: {trakt: !!was?.trakt, lists: !!was?.lists, watched: false}, shares: sent.picks ? sharesFor(sharesFrom((await sharesQuery(env, hub).all()).results)) : []});
+  const home = await homeOf(body, was, rows, picks, turned);
   if (who.person) {
     // An invited person changes only themselves, and only what the manager allowed.
     if (who.person !== id || !current) bad(403, 'Not allowed');
     // Their name is their sign-in name too (signIn, the apps'), and how the hub knows them on every page: the manager's to set, as the daily
     // limit is. One sent as it is changes nothing.
     if (name !== current!.name) bad(403, 'Your name is set by whoever runs the hub');
-    const before = JSON.parse(current!.data) as PersonData, next: PersonData = {...before};
-    // (What they sent is under today's row ids; what was kept may be under ones from before, which is no change of theirs.)
-    if (JSON.stringify(rows) !== JSON.stringify(before.rows && currentRows(before.rows))) {
+    const before = was!, next: PersonData = {...before};
+    // Any change of their Home is arranging. A row added that is on no Home above, and is no daily row (a pick place is the hub's, not a
+    // row of their own: adding, moving or switching one is arranging), is adding. (What they sent whole is under today's row ids;
+    // what was kept may be under ones from before, which is no change of theirs.)
+    if (JSON.stringify(home ?? null) !== JSON.stringify(before.home ?? null) || JSON.stringify(rows) !== JSON.stringify(before.rows && currentRows(before.rows)) || JSON.stringify(picks ?? null) !== JSON.stringify(before.picks ?? null)) {
       if (!before.can.arrange) bad(403, 'Arranging Home is turned off for you');
-      if (rows && !before.can.add) {
-        const group = await env.DB.prepare('SELECT data FROM groups WHERE hub = ? AND id = ?').bind(hub, current!.grp).first<{data: string}>();
-        const known = new Set([...TRAKT_ROWS, ...Object.keys(before.picks ?? {}), ...(before.rows ?? []).map(row => row.id), ...((JSON.parse(group!.data) as GroupData).rows ?? (JSON.parse(who.hub.data) as HubData).rows).map(row => row.id)]);
-        // A For you place is the hub's, not a row of their own: moving or switching one is arranging.
-        if (rows.some(row => !known.has(row.id) && !isPlace(row.id))) bad(403, 'Adding rows is turned off for you');
-      }
-      next.rows = rows;
+      const known = new Set([...TRAKT_ROWS, ...(before.home ?? []).filter(change => change.added).map(change => change.id), ...(before.rows ?? []).map(row => row.id), ...withKids(above, kids).map(row => row.id)]);
+      if (!before.can.add && (home ?? []).some(change => change.added && !known.has(change.id) && !isPlace(change.id))) bad(403, 'Adding rows is turned off for you');
+      next.rows = rows; if (home) next.home = home;
+      if (picks) next.picks = picks; else delete next.picks;
     }
-    const picks = body.picks === undefined ? before.picks : cleanPicks(body.picks);
-    if (JSON.stringify(picks) !== JSON.stringify(before.picks)) {if (!before.can.arrange) bad(403, 'Arranging Home is turned off for you'); next.picks = picks;}
     // (A label still stored under the name it had for a day reads as today's name, so sending it back is no change.)
     const held = typeof before.settings.formatter === 'string' ? {...before.settings, formatter: labelNamed(before.settings.formatter) ?? before.settings.formatter} : before.settings;
     if (JSON.stringify(settings) !== JSON.stringify(held)) {
@@ -737,10 +802,9 @@ async function savePerson(env: Env, who: Who, id: string, body: Body) {
     const done = await env.DB.prepare('UPDATE people SET name = ?, login = ?, data = ?, version = version + 1 WHERE hub = ? AND id = ? AND version = ?').bind(name, slug(name), JSON.stringify(next), hub, id, Number(body.v)).run().catch(() => bad(409, TAKEN));
     versioned(done.meta.changes); forgetSeats(hub, id); return {v: Number(body.v) + 1};
   }
-  const can = body.can as Record<string, unknown> | undefined, grp = text(body.groupId, 40, 'Group');
-  const was = current ? JSON.parse(current.data) as PersonData : null;
+  const can = body.can as Record<string, unknown> | undefined;
   // Adding a row changes Home, so it goes with arranging, as the content limit goes with playback.
-  const data: PersonData = {rows, ...(body.picks !== undefined ? {picks: cleanPicks(body.picks)} : was?.picks ? {picks: was.picks} : {}), settings, can: {arrange: flag(can?.arrange), add: flag(can?.arrange) && flag(can?.add), playback: flag(can?.playback), limit: flag(can?.playback) && flag(can?.limit)},
+  const data: PersonData = {rows, ...(home ? {home} : {}), ...(picks ? {picks} : {}), settings, can: {arrange: flag(can?.arrange), add: flag(can?.arrange) && flag(can?.add), playback: flag(can?.playback), limit: flag(can?.playback) && flag(can?.limit)},
     // Connections are made and undone on their own, after a check; a page save never changes them.
     trakt: was?.trakt ?? false, lists: was?.lists ?? false};
   if (!await env.DB.prepare('SELECT 1 FROM groups WHERE hub = ? AND id = ?').bind(hub, grp).first()) bad(400, 'That group is gone');
@@ -776,11 +840,12 @@ const savePersonData = (env: Env, hub: string, id: string, next: PersonData) => 
 const hasSecret = async (env: Env, hub: string, id: string, kind: string) => !!await env.DB.prepare('SELECT 1 FROM secrets WHERE hub = ? AND owner = ? AND kind = ?').bind(hub, id, kind).first();
 /* Trakt connected to the hub, and Trakt has not asked for it to be connected again. */
 const tracked = async (env: Env, hub: string, id: string) => !!env.TRAKT_CLIENT_ID && !((await getSecret<{again?: boolean}>(env, hub, id, LINK)) ?? {again: true}).again;
-/* Trakt rows on or off. Someone with a Home of their own gets the rows added at the top. None of them needs Trakt any more
-   (Up Next and New for you are worked out from what they watch here without it: ahead.ts), so with Trakt off they stay where
-   they are. */
+/* Trakt rows on or off. A Home kept whole, as before 13 Dec 2026, gets the rows added at the top; a Home kept as its changes has them
+   in their places already, following the Home above (src/data.ts, placed). None of them needs Trakt any more (Up Next and New for
+   you are worked out from what they watch here without it: ahead.ts), so with Trakt off they stay where they are. */
 function withTraktRows(data: PersonData, on: boolean): PersonData {
-  const shipped = traktRows(), rows = data.rows && currentRows(data.rows);
+  const shipped = traktRows(), rows = !data.home && data.rows && currentRows(data.rows);
+  if (data.home) return {...data, trakt: on};
   return {...data, trakt: on, rows: rows ? on ? [...shipped.filter(item => !rows.some(row => row.id === item.id)), ...rows] : rows : null};
 }
 /* Checks a person's own password. People who joined before the two passwords were split are checked against the old shared one. */
@@ -1041,7 +1106,7 @@ async function personAction(request: Request, env: Env, who: Who, id: string, ac
     // Their My lists row is worked out once a day (shelf.ts). A list added, removed or renamed since, seen here at no extra
     // cost, has it worked out again on the next run; only from a whole answer with an account connected, so Trakt or MDBList
     // not answering (or Trakt wanting connecting again) never looks like a change.
-    if (whole && wantsShelf((JSON.parse(row.data) as PersonData).rows) && (await tracked(env, hub, id) || !!(await getSecret<{key?: string}>(env, hub, id, 'mdblist'))?.key)) {
+    if (whole && wantsShelf(JSON.parse(row.data) as PersonData) && (await tracked(env, hub, id) || !!(await getSecret<{key?: string}>(env, hub, id, 'mdblist'))?.key)) {
       const kept = await env.DB.prepare('SELECT at, items FROM rows_cache WHERE hub = ? AND person = ? AND kind = ?').bind(hub, id, SHELF).first<{at: number; items: string}>();
       const listed = JSON.stringify(shelved(tiles).map(item => [item.id, item.title]));
       if (!kept || (kept.at && JSON.stringify(shelfFrom(kept.items).map(item => [item.id, item.title])) !== listed)) await shelfAgain(env, hub, id);
@@ -1108,7 +1173,7 @@ async function personAction(request: Request, env: Env, who: Who, id: string, ac
   }
   if (action === 'shelf' && request.method === 'POST') {
     // "Check my lists now", from the My lists row: worked out again on the next run. Once a minute at most, by hub and person.
-    if (!wantsShelf((JSON.parse(row.data) as PersonData).rows)) bad(409, 'Neither lists row is on this Home.');
+    if (!wantsShelf(JSON.parse(row.data) as PersonData)) bad(409, 'Neither lists row is on this Home.');
     const kept = await env.DB.prepare('SELECT at FROM rows_cache WHERE hub = ? AND person = ? AND kind = ?').bind(hub, id, SHELF).first<{at: number}>();
     if (kept?.at && now() - kept.at < 60) bad(429, 'The lists were just checked. Try again in a minute.');
     await shelfAgain(env, hub, id);

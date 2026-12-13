@@ -27,7 +27,9 @@
    watchlist; what is left is looked up on the next runs. A film's day, once it is out, is kept and not asked for again.
    Only for someone with either row on a Home of theirs; taken off, what was kept goes. */
 import {rowsOf} from '../src/data';
-import type {Row, Settings} from '../src/data';
+import type {Kept, Row, Settings} from '../src/data';
+import {aboves} from './homes';
+import type {Level} from './homes';
 import type {Env} from './util';
 import {getSecret, now, oldestFirst, plain} from './util';
 import {NODES} from '../src/graph';
@@ -117,13 +119,13 @@ const film = homeOf;
    or finished something since: first), whatever their hub (util.ts, oldestFirst). True when there was one, or when what was kept
    for someone who no longer needs it was let go. */
 export async function ahead(env: Env, all: Scan): Promise<boolean> {
-  const time = now(), off: D1PreparedStatement[] = [], due: {hub: string; person: string; at: number}[] = [];
+  const time = now(), off: D1PreparedStatement[] = [], due: {hub: string; person: string; at: number}[] = [], above = aboves();
   for (const row of all.people) {
     const top = all.tops.get(row.hub), group = all.groups.find(item => item.hub === row.hub && item.id === row.grp), who = `${row.hub}/${row.id}`, before = all.kept.get(`${who}/${AHEAD}`);
     if (!top || !group) continue;
-    const theirs = JSON.parse(group.data) as {rows: Row[] | null; settings: Partial<Settings>}, own = JSON.parse(row.data) as {rows: Row[] | null; picks?: Record<string, boolean>};
+    const theirs = JSON.parse(group.data) as Level, own = JSON.parse(row.data) as Kept;
     // Is either on their Home, whatever they have watched so far; and, with Trakt connected, is there anything Trakt may not know of.
-    const on = (!all.linked.has(who) || all.keyed.has(who) || !all.synced.has(who) || all.fetched.has(who)) && rowsOf(own.rows, theirs.rows ?? top.rows, {trakt: all.linked.has(who), synced: all.synced.has(who), lists: true, watched: true}, own.picks).some(item => item.on && (item.id === 'up-next' || item.id === 'new-for-you'));
+    const on = (!all.linked.has(who) || all.keyed.has(who) || !all.synced.has(who) || all.fetched.has(who)) && rowsOf(own, above(`${row.hub}/${row.grp}`, top, theirs), {trakt: all.linked.has(who), synced: all.synced.has(who), lists: true, watched: true}).some(item => item.on && (item.id === 'up-next' || item.id === 'new-for-you'));
     if (on && (!before || time - before.at >= DAY)) due.push({hub: row.hub, person: row.id, at: before?.at ?? 0});
     if (!on && before) off.push(env.DB.prepare('DELETE FROM rows_cache WHERE hub = ? AND person = ? AND kind = ?').bind(row.hub, row.id, AHEAD));
   }

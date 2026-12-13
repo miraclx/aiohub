@@ -75,9 +75,12 @@ export async function call<T = Record<string, unknown>>(method: string, path: st
   return (data ?? {}) as T;
 }
 
-const hubBody = (hub: Hub) => ({hostUrl: hub.hostUrl, serverName: hub.serverName ?? "", budget: hub.budget ?? 0, addons: hub.addons, defaults: hub.defaults, rows: hub.rows, order: hub.groups.map(group => group.id)});
-const groupBody = (group: Group) => ({name: group.name, rows: group.rows, settings: group.settings, paused: !!group.paused});
-const personBody = (person: Person) => ({name: person.name, groupId: person.groupId, rows: person.rows, picks: person.picks ?? null, settings: person.settings, can: person.can, paused: !!person.paused, trakt: person.trakt, lists: person.lists});
+/* A Home goes as its changes (`home`, data.ts HomeChange) once it has them; the copy kept before (`rows`, `picks`) goes back as it came,
+   and the hub keeps it as it was (worker/api.ts, homeSent). */
+const homeOf = (level: {home?: unknown}) => level.home === undefined ? {} : {home: level.home};
+const hubBody = (hub: Hub) => ({hostUrl: hub.hostUrl, serverName: hub.serverName ?? "", budget: hub.budget ?? 0, addons: hub.addons, defaults: hub.defaults, rows: hub.rows, ...homeOf(hub), order: hub.groups.map(group => group.id)});
+const groupBody = (group: Group) => ({name: group.name, rows: group.rows, ...homeOf(group), settings: group.settings, paused: !!group.paused});
+const personBody = (person: Person) => ({name: person.name, groupId: person.groupId, rows: person.rows, ...homeOf(person), picks: person.picks ?? null, settings: person.settings, can: person.can, paused: !!person.paused, trakt: person.trakt, lists: person.lists});
 const differs = (a: unknown, b: unknown) => JSON.stringify(a) !== JSON.stringify(b);
 export interface Job {method: string; path: string; body?: Record<string, unknown>; kind: 'hub' | 'group' | 'person' | 'me'; id: string; gone?: boolean}
 /* What has to be sent to turn the saved hub into the one on screen. Groups are made before the people in them, and emptied before they go. */

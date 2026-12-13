@@ -5,7 +5,8 @@ import assert from 'node:assert/strict';
 import http from 'node:http';
 import {PORT, SHIFT, STANDIN, UP, offMidnight, query} from './local.mjs';
 import {createECDH, createHash, randomBytes} from 'node:crypto';
-import {mkdirSync} from 'node:fs';
+import {mkdirSync, readFileSync} from 'node:fs';
+import {registerHooks} from 'node:module';
 // A stand-in answer for a request the page gave up on (a reload, or the stand-in taken away mid-request) has nowhere to go: not a failure.
 process.on('unhandledRejection', error => {if (!/Route is already handled/.test(String(error?.message))) throw error;});
 const BASE = process.env.BASE ?? `http://localhost:${PORT}`, shots = process.argv[3];
@@ -21,6 +22,19 @@ const shownNow = () => SHIFT ? Date.now() : 0;
 const open = async () => {const context = await newContext({viewport: {width: 390, height: 844}, colorScheme: 'dark'}), page = await context.newPage(); page.on('pageerror', error => errors.push(error.message)); return page;};
 const shot = async (page, name) => {if (shots) await page.screenshot({path: `${shots}/real-${name}.png`, fullPage: true});};
 const toast = page => page.locator('.toast span');
+/* A Home as the hub reads it, put together from each level's changes (src/data.ts; learned:D-HM-1): the hub's, a group's or a person's
+   whole, as a copy kept before 13 Dec 2026 held it; null for a group or person that changes nothing of the Home above. `hub`: the state's
+   hub as the page has it. */
+const data = await (async () => {const hooks = registerHooks({load: (url, context, next) => url.endsWith('.json') ? {format: 'module', source: `export default ${readFileSync(new URL(url), 'utf8')}`, shortCircuit: true} : next(url, context)}); try {return await import('../src/data.ts');} finally {hooks.deregister();}})();
+const homeIn = (hub, who) => {
+  if (!who) return data.hubHome(hub);
+  if (!('groupId' in who)) return data.groupChanges(hub, who).length ? data.groupRows(hub, who) : null;
+  const changes = data.ownChanges(hub, who), kids = data.linkedOf(hub, who).kids;
+  return changes.length ? data.homeAt(data.withKids(data.groupRows(hub, hub.groups.find(group => group.id === who.groupId)), !!kids), changes) : null;
+};
+// The state's hub with each Home put together (homeIn) as `rows`, as the tests read them.
+const asRead = hub => ({...hub, rows: homeIn(hub), groups: hub.groups.map(group => ({...group, rows: homeIn(hub, group)})), people: hub.people.map(person => ({...person, rows: homeIn(hub, person)}))});
+const stateOf = async page => asRead((await page.evaluate(async () => (await fetch('/api/state')).json())).hub);
 // When the day starts again (00:00 UTC), as the site says it everywhere (src/data.ts, inAbout): how long until then, under an hour and then
 // to the nearest hour, never a clock time. `resetSaid`: a line with that in place of RESET, as a pattern taking the words a minute either
 // side of now, so a page drawn just before or after a half hour still matches (`whole`: the line is all the text).
@@ -754,10 +768,11 @@ const rename = async (from, to) => {
   await owner.locator('.rows .row h3', {hasText: new RegExp(`^${to}$`)}).waitFor();
 };
 await rename('Top Rated Movies', 'Best Films'); await rename('Best Films', 'Top Rated Movies');
-// (The page saves a change 0.4 s after the last one, with the Home as shown, its pick places in theirs. That save is waited for, so the
-// Home kept below is the same on every run: before, a slow run kept it saved and a quick one kept it as it was before the renames.)
-{const saved = () => {const rows = JSON.parse(sqlLocal('SELECT data FROM hubs LIMIT 1')[0].results[0].data).rows.map(row => [row.id, row.title]); return rows.some(([id]) => /^for-you-\d+$/.test(id)) && rows.some(([, title]) => title === 'Top Rated Movies') && !rows.some(([, title]) => title === 'Best Films');};
-  for (let n = 0; n < 100 && !saved(); n++) await owner.waitForTimeout(100); assert.ok(saved(), 'the renames are saved');}
+// (The page saves a change 0.4 s after the last one, as the hub's changes to the starting Home: a name back to the starting one is no
+// change, so a rename and its undoing in that moment save nothing at all. Whatever was sent is waited for, so the Home kept below is
+// the same on every run.)
+{const saved = () => !(JSON.parse(sqlLocal('SELECT data FROM hubs LIMIT 1')[0].results[0].data).home ?? []).some(change => change.id === 'top-movies' && change.title);
+  await owner.waitForTimeout(900); for (let n = 0; n < 100 && !saved(); n++) await owner.waitForTimeout(100); assert.ok(saved(), 'the renames are saved');}
 // The hub's Home goes back to the one a new hub starts with, after a confirm that says what is replaced; then it says nothing more,
 // after a reload too (what was saved is that Home, as it was made). One meaning a level: a group's goes back to the hub's.
 {
@@ -771,39 +786,62 @@ await rename('Top Rated Movies', 'Best Films'); await rename('Best Films', 'Top 
   } finally {sqlLocal(`UPDATE hubs SET data = '${kept.data.replaceAll("'", "''")}' WHERE id = '${kept.id}'`); await owner.reload(); await owner.locator('.rows .row').first().waitFor();}
 }
 await owner.setViewportSize({width: 390, height: 844}); await shot(owner, '5c-hub-home');
-// A group's Home with its own changes says how it differs from the hub's in the list itself (home.tsx; data.ts, differences): a dot beside a
-// row renamed or moved there (its words on hover or a tap); a row switched off there that the hub's shows, greyed in its place like any
-// switched-off row, its dot saying so; one the hub added after the group went its own way, a dimmed row at its place with Add here; and a
-// quiet Reset in the header. Nothing above the rows. A Home that follows says none.
+// A group's Home is kept as its changes to the hub's, part by part (home.tsx; data.ts, HomeChange; learned:D-HM-1). Each row's pill says
+// whose it follows ("Everyone") or, changed here, "Changed · reset"; in its sheet, so do its name and Shuffle. A change on the hub's Home
+// reaches the group's where it did not change that part, and never where it did; a row added on the hub's simply arrives in its place.
+// A row's reset makes it follow again; Reset in the header does it all at once, asked first. Nothing above the rows.
 {
-  const kept = sqlLocal('SELECT id, data FROM hubs LIMIT 1')[0].results[0], groupRow = name => owner.locator('.rows .row', {has: owner.locator('h3', {hasText: new RegExp(`^${name}$`)})});
-  const reset = owner.locator('.section-head').getByRole('button', {name: 'Reset to the hub’s Home'}), ghost = name => owner.locator('.rows .row.ghost', {has: owner.locator('h3', {hasText: new RegExp(`^${name}$`)})});
+  const kept = sqlLocal('SELECT id, data FROM hubs LIMIT 1')[0].results[0], keptGroup = sqlLocal("SELECT data FROM groups WHERE id = 'family'")[0].results[0];
+  const groupRow = name => owner.locator('.rows .row', {has: owner.locator('h3', {hasText: new RegExp(`^${name}$`)})}), pill = name => groupRow(name).locator('.row-name .from');
+  const reset = owner.locator('.section-head').getByRole('button', {name: 'Reset to the hub’s Home'}), family = async () => (await stateOf(owner)).groups.find(group => group.id === 'family');
+  const familySaved = async (test, what) => {for (let n = 0; n < 60; n++) {const group = await family(); if (test(group)) return group; await owner.waitForTimeout(250);} assert.fail(`not saved: ${what}`);};
   try {
-    await owner.goto(BASE + '/#/group/family/home'); await owner.reload(); await groupRow('Top Rated Movies').waitFor(); assert.equal(await reset.count(), 0, 'following the hub’s: nothing');
+    await owner.goto(BASE + '/#/group/family/home'); await owner.reload(); await groupRow('Top Rated Movies').waitFor(); assert.equal(await reset.count(), 0, 'following the hub’s: nothing to reset');
+    assert.equal(await pill('Top Rated Movies').textContent(), 'Everyone'); assert.equal(await pill('Top Rated Movies').evaluate(node => node.tagName), 'SPAN');
     await rename('Top Rated Movies', 'Best Films'); await reset.waitFor(); assert.equal(await owner.locator('.notice').count(), 0, 'nothing above the rows');
-    const dot = groupRow('Best Films').getByRole('button', {name: 'Renamed from Top Rated Movies'}); assert.equal(await dot.getAttribute('title'), 'Renamed from Top Rated Movies'); assert.equal(await dot.getAttribute('class'), 'diff changed');
-    await dot.click(); await groupRow('Best Films').locator('.diff-word').getByText('Renamed from Top Rated Movies', {exact: true}).waitFor(); assert.equal(await dot.getAttribute('aria-expanded'), 'true');
-    await dot.click(); await groupRow('Best Films').locator('.diff-word').waitFor({state: 'detached'});
-    // Switched off here: greyed where it was, its switch off, its dot saying so.
+    await pill('Best Films').getByText('Changed · reset', {exact: true}).waitFor(); assert.equal(await owner.locator('.rows .diff, .rows .ghost').count(), 0, 'no dots, no rows to add here');
+    // In its sheet: its name changed here, its Shuffle following the hub's.
+    await groupRow('Best Films').getByRole('button', {name: 'Edit Best Films'}).click(); const sheet = owner.getByRole('dialog', {name: 'Best Films'});
+    await sheet.locator('h3.sheet-sub', {hasText: /^Name/}).getByRole('button', {name: 'Reset Name to Everyone'}).waitFor();
+    assert.equal(await sheet.locator('.show-row .name-line .from').textContent(), 'Everyone'); await sheet.getByRole('button', {name: 'Close'}).click();
+    // Switched off here: greyed where it was, its switch off, its pill saying so.
     await owner.getByRole('switch', {name: 'Show Trending Shows on Home'}).click(); await toast(owner).filter({hasText: '“Trending Shows” is off Home'}).waitFor();
-    await groupRow('Trending Shows').and(owner.locator('.row.off')).getByRole('button', {name: 'Switched off here'}).waitFor(); assert.equal(await groupRow('Trending Shows').getByRole('switch').getAttribute('aria-checked'), 'false');
+    await groupRow('Trending Shows').and(owner.locator('.row.off')).locator('.row-name .from', {hasText: 'Changed · reset'}).waitFor(); assert.equal(await groupRow('Trending Shows').getByRole('switch').getAttribute('aria-checked'), 'false');
     {const names = await owner.locator('.rows > li h3').allTextContents(); assert.equal(names[names.indexOf('Trending Shows') - 1], 'Trending Movies', 'at its place');}
-    // The hub adds a row; the group's Home, its own, shows it at its place to add.
-    const hubSaid = await owner.evaluate(async () => {const hub = (await (await fetch('/api/state')).json()).hub; const after = hub.rows.findIndex(row => row.id === 'trending-series'), at = after + (/^for-you-\d+$/.test(hub.rows[after + 1]?.id) ? 1 : 0);
-      return (await fetch('/api/hub', {method: 'PUT', headers: {'content-type': 'application/json'}, body: JSON.stringify({...hub, rows: [...hub.rows.slice(0, at + 1), {id: 'sg.bond', title: 'James Bond', kind: 'Movies, in order', source: 'TMDB', origin: 'hub', on: true}, ...hub.rows.slice(at + 1)]})})).status;});
-    assert.equal(hubSaid, 200); await owner.reload(); await ghost('James Bond').getByText('New on the hub’s Home', {exact: true}).waitFor(); assert.equal(await owner.locator('.rows .row.ghost').count(), 1);
-    if (shots) {const calm = await owner.addStyleTag({content: '.toast { visibility: hidden !important; }'}); await groupRow('Trending Shows').scrollIntoViewIfNeeded(); await shot(owner, 'differences-1-group'); await wide(owner, 'differences-1-group-wide'); await calm.evaluate(node => node.remove());}
-    await ghost('James Bond').getByRole('button', {name: 'Add James Bond here'}).click(); await toast(owner).filter({hasText: 'Added “James Bond”'}).waitFor(); await ghost('James Bond').waitFor({state: 'detached'}); await groupRow('James Bond').waitFor();
-    let saved = []; for (let n = 0; n < 60 && !saved.includes('sg.bond'); n++) {saved = await owner.evaluate(async () => (await (await fetch('/api/state')).json()).hub.groups.find(group => group.id === 'family').rows.map(row => row.id)); if (!saved.includes('sg.bond')) await owner.waitForTimeout(250);}
-    // Right after the row before it on the hub's Home as shown: the pick place that follows Trending Shows there (the hub added it
-    // after that place, kept with the hub's Home since the renames above were saved).
-    assert.deepEqual(saved.slice(saved.indexOf('sg.bond') - 2, saved.indexOf('sg.bond') + 1).map(id => id.replace(/^for-you-\d+$/, 'place')), ['trending-series', 'place', 'sg.bond']);
-    // Its switch puts it back on where it is.
+    const changed = await familySaved(group => group.home?.length === 2, 'its two changes');
+    assert.deepEqual(changed.home, [{id: 'top-movies', title: 'Best Films'}, {id: 'trending-series', on: false}], 'only the parts changed here');
+    // The hub renames both rows, switches Trending Shows off and on again in passing, and adds a row after Trending Shows: the group keeps
+    // its own name for Top Rated Movies, takes the hub's for Trending Movies, and gets the new row in its place, following the hub's.
+    const hub = (await owner.evaluate(async () => (await fetch('/api/state')).json())).hub;
+    const home = [...hub.home ?? [], {id: 'top-movies', title: 'Top Films'}, {id: 'trending-movies', title: 'Hot Films'}, {id: 'sg.bond', added: {id: 'sg.bond', title: 'James Bond', kind: 'Movies, in order', source: 'TMDB', origin: 'hub', on: true}, after: 'trending-series'}];
+    assert.equal(await owner.evaluate(async body => (await fetch('/api/hub', {method: 'PUT', headers: {'content-type': 'application/json'}, body: JSON.stringify(body)})).status, {...hub, home: home.filter((change, n) => home.findLastIndex(each => each.id === change.id) === n)}), 200);
+    await owner.reload(); await groupRow('James Bond').waitFor(); await groupRow('Best Films').waitFor(); await groupRow('Hot Films').waitFor();
+    assert.equal(await groupRow('Top Films').count(), 0, 'its own name is never the hub’s'); assert.equal(await pill('James Bond').textContent(), 'Everyone'); assert.equal(await pill('Hot Films').textContent(), 'Everyone');
+    {const names = await owner.locator('.rows > li h3').allTextContents(); assert.equal(names[names.indexOf('James Bond') - 1], 'Trending Shows', 'right after the row it was put after');}
+    if (shots) {const calm = await owner.addStyleTag({content: '.toast { visibility: hidden !important; }'}); await groupRow('Trending Shows').scrollIntoViewIfNeeded(); await shot(owner, 'changed-or-following-1-group'); await wide(owner, 'changed-or-following-1-group-wide'); await calm.evaluate(node => node.remove());}
+    // Dragging one row places that row alone: right after the row now before it; nothing else moves or changes.
+    const shownBefore = await owner.locator('.rows > li h3').allTextContents();
+    await owner.setViewportSize({width: 390, height: 2000}); await owner.locator('.rows').evaluate(list => window.scrollTo(0, list.getBoundingClientRect().top + window.scrollY - 450));
+    {const [from, to] = [await groupRow('James Bond').getByRole('button', {name: 'Move James Bond'}).boundingBox(), await owner.locator('.rows .row:not(.fixed)').first().boundingBox()];
+      await owner.mouse.move(from.x + from.width / 2, from.y + from.height / 2); await owner.mouse.down();
+      for (let step = 1; step <= 12; step++) {await owner.mouse.move(from.x + from.width / 2, from.y + (to.y + 4 - from.y) * step / 12); await owner.waitForTimeout(30);}
+      await owner.mouse.up(); await toast(owner).filter({hasText: 'Order saved'}).waitFor(); await owner.setViewportSize({width: 390, height: 844});}
+    const moved = await familySaved(group => group.home?.some(change => change.id === 'sg.bond'), 'one row placed');
+    assert.deepEqual(moved.home.map(change => change.id), ['top-movies', 'trending-series', 'sg.bond']); const placed = moved.home.find(change => change.id === 'sg.bond');
+    assert.deepEqual(Object.keys(placed), ['id', 'after']);
+    {const names = await owner.locator('.rows > li h3').allTextContents(), others = list => list.filter(name => name !== 'James Bond'), anchor = (await family()).rows.find(row => row.id === placed.after);
+      assert.notEqual(names.indexOf('James Bond'), shownBefore.indexOf('James Bond'), 'moved'); assert.deepEqual(others(names), others(shownBefore), 'nothing else moved');
+      assert.equal(names[names.indexOf('James Bond') - 1], placed.after === null ? 'Continue watching and Upcoming' : /^(for-you|right-now)/.test(anchor.id) ? 'Today’s pick' : anchor.title, 'right after the row it was put after');}
+    await pill('James Bond').getByText('Changed · reset', {exact: true}).waitFor();
+    // A row's reset: it follows the hub's again, wholly, its name the hub's now.
+    await pill('Best Films').click(); await toast(owner).filter({hasText: '“Best Films” follows Everyone again'}).waitFor(); await groupRow('Top Films').waitFor(); assert.equal(await pill('Top Films').textContent(), 'Everyone');
+    // Its switch puts Trending Shows back on where it is: switched here, so still changed.
     await groupRow('Trending Shows').getByRole('switch').click(); await toast(owner).filter({hasText: '“Trending Shows” is on Home'}).waitFor(); await groupRow('Trending Shows').and(owner.locator('.row:not(.off)')).waitFor();
-    // Reset asks first, as going back to the hub's Home always did; then there is nothing to say.
+    // Reset asks first, as going back to the hub's Home always did; then every row follows it, and there is nothing to reset.
     await reset.click(); const asked = owner.getByRole('dialog', {name: 'Use the hub’s Home again?'}); await asked.getByRole('button', {name: 'Use the hub’s Home again'}).click();
-    await toast(owner).filter({hasText: 'Back to the hub’s Home'}).waitFor(); await reset.waitFor({state: 'detached'}); assert.equal(await owner.locator('.rows .diff, .rows .ghost').count(), 0);
-  } finally {sqlLocal(`UPDATE hubs SET data = '${kept.data.replaceAll("'", "''")}' WHERE id = '${kept.id}'`); await owner.goto(BASE + '/#/hub'); await owner.reload(); await owner.locator('.rows .row').first().waitFor();}
+    await toast(owner).filter({hasText: 'Back to the hub’s Home'}).waitFor(); await reset.waitFor({state: 'detached'}); assert.equal(await owner.locator('.rows .row-name .from.own').count(), 0);
+    assert.deepEqual((await familySaved(group => group.home?.length === 0, 'following')).rows, null);
+  } finally {sqlLocal(`UPDATE hubs SET data = '${kept.data.replaceAll("'", "''")}' WHERE id = '${kept.id}'`); sqlLocal(`UPDATE groups SET data = '${keptGroup.data.replaceAll("'", "''")}' WHERE id = 'family'`); await owner.goto(BASE + '/#/hub'); await owner.reload(); await owner.locator('.rows .row').first().waitFor();}
 }
 await owner.goto(BASE + '/#/'); await owner.getByText('Add someone to Family').waitFor(); await shot(owner, '6-people');
 await credit(owner, true);
@@ -1172,31 +1210,36 @@ await closeSheet(); assert.equal(await aboutOf('Up Next'), 'From your Trakt: sho
 assert.equal(await guest.locator('dialog.sheet').getByRole('switch', {name: /on Home$/}).count(), 0); assert.equal(await guest.locator('dialog.sheet').getByRole('button', {name: 'Remove'}).count(), 0);
 await closeSheet();
 // A Home follows its group's until a change is made on it, and says nothing of its own until then.
-const savedMe = async (test, what) => {for (let i = 0; i < 60; i++) {const me = (await guest.evaluate(async () => (await (await fetch('/api/state')).json()).hub.people[0])); if (test(me)) return me; await guest.waitForTimeout(250);} assert.fail(`not saved: ${what}`);};
+// (Her Home as the hub reads it, put together from its changes, as `rows`: homeIn.)
+const savedMe = async (test, what) => {for (let i = 0; i < 60; i++) {const me = (await stateOf(guest)).people[0]; if (test(me)) return me; await guest.waitForTimeout(250);} assert.fail(`not saved: ${what}`);};
 // What differs from the Home above is said in the list (home.tsx), with Reset in the header: the way back to her group's.
 const toFamily = guest.locator('.section-head').getByRole('button', {name: /^Reset to the /}), ownNotice = toFamily;
 assert.equal((await savedMe(() => true)).rows, null); assert.equal(await ownNotice.count(), 0);
-// Where a switch was kept on top of the group's Home instead (until 2026-12-03), it looks as it did, and says it has changes. The
-// next one makes it a Home of her own, with nothing kept the old way.
-sqlLocal("UPDATE people SET data = json_set(data, '$.picks', json('{\"recently-watched\":false}')), version = version + 1 WHERE id = 'ada'");
+// Where a switch was kept on top of the group's Home instead (until 2026-12-03), it looks as it did, and says it has changes: read as
+// her changes (data.ts, changesFrom), and kept as them at the next save, with what was kept the old way left as it was.
+sqlLocal("UPDATE people SET data = json_remove(json_set(data, '$.picks', json('{\"recently-watched\":false}')), '$.home'), version = version + 1 WHERE id = 'ada'");
 await guest.reload(); await ownNotice.waitFor(); await toFamily.waitFor(); assert.deepEqual((await onHome.allTextContents()).slice(0, 3), ['Watchlist', 'Recommended Movies', 'Recommended Shows']); assert.ok(!(await onHome.allTextContents()).includes('Recently Watched'));
-// Her group follows the hub's Home, so that is the one hers is told apart from: a row it shows and hers has off, greyed at its place,
-// its dot saying so.
-assert.equal(await toFamily.textContent(), 'Reset to the hub’s Home'); assert.equal(await guest.locator('.rows .row.ghost').count(), 0);
-assert.deepEqual(await guest.locator('.rows .diff').evaluateAll(dots => dots.map(dot => [dot.closest('li').querySelector('h3').textContent, dot.getAttribute('aria-label')])), [['Recently Watched', 'Switched off here']]); await offRow('Recently Watched').waitFor();
+// Her group follows the hub's Home, so each row she has not changed says it follows Everyone's; the one she switched off is greyed at
+// its place, its pill saying it was changed here.
+assert.equal(await toFamily.textContent(), 'Reset to the hub’s Home'); assert.equal(await guest.locator('.rows .row.ghost, .rows .diff').count(), 0);
+assert.deepEqual(await guest.locator('.rows .row-name').evaluateAll(lines => lines.map(line => [line.querySelector('h3').textContent, line.querySelector('.from').textContent]).filter(([, pill]) => pill !== 'Everyone')), [['Recently Watched', 'Changed · reset']]); await offRow('Recently Watched').waitFor();
+assert.ok(await guest.locator('.rows .row-name .from', {hasText: /^Everyone$/}).count() > 5, 'the rest follow Everyone');
 await shot(guest, 'home-3-kept-choice');
 await guest.getByRole('switch', {name: 'Show Recommended Shows on Home'}).click(); await toast(guest).filter({hasText: '“Recommended Shows” is off Home'}).waitFor();
-const converted = await savedMe(me => me.rows, 'a Home of her own'); assert.equal(converted.picks, undefined); assert.deepEqual(converted.rows.filter(row => ['recently-watched', 'recommended-series'].includes(row.id)).map(row => row.on), [false, false]);
+const converted = await savedMe(me => me.home?.length === 2, 'her changes'); assert.deepEqual(converted.picks, {'recently-watched': false}, 'kept as it was'); assert.deepEqual(converted.rows.filter(row => ['recently-watched', 'recommended-series'].includes(row.id)).map(row => row.on), [false, false]);
+assert.deepEqual(converted.home, [{id: 'recently-watched', on: false}, {id: 'recommended-series', on: false}], 'only what she switched');
 // Switched off, it stays where it was, greyed; its switch puts it back on there. Add row does not offer it.
 {const names = await guest.locator('.rows .row:not(.fixed):not([data-place]) h3').allTextContents(); assert.equal(names[names.indexOf('Recommended Shows') - 1], 'Recommended Movies', 'in its place');}
 await offRow('Recommended Shows').getByRole('switch').click(); await toast(guest).filter({hasText: '“Recommended Shows” is on Home'}).waitFor();
 assert.deepEqual((await onHome.allTextContents()).slice(0, 3), ['Watchlist', 'Recommended Movies', 'Recommended Shows']); await savedMe(me => me.rows?.find(row => row.id === 'recommended-series').on, 'back on');
+// Switched here, it is still hers to reset, as a setting set to what the level above has is (ui.tsx, FromPill).
+await guest.locator('.rows .row', {has: guest.locator('h3', {hasText: /^Recommended Shows$/})}).locator('.row-name .from', {hasText: 'Changed · reset'}).waitFor();
 // Back to the group's Home, asked first: her own changes go, and what was kept the old way with them.
 await toFamily.click(); await guest.getByRole('heading', {name: 'Go back to Family’s Home?'}).waitFor(); await shot(guest, 'home-4-go-back'); await guest.getByRole('dialog').getByRole('button', {name: 'Go back to Family’s Home'}).click(); await toast(guest).filter({hasText: 'Back to Family’s Home'}).waitFor();
-assert.equal(await ownNotice.count(), 0); assert.equal((await savedMe(me => me.rows === null, 'following')).picks, undefined); assert.equal((await onHome.allTextContents())[3], 'Recently Watched');
+assert.equal(await ownNotice.count(), 0); assert.deepEqual((await savedMe(me => me.rows === null, 'following')).home, []); assert.equal((await onHome.allTextContents())[3], 'Recently Watched');
 // Switching a single row is a change like any other.
 await guest.getByRole('switch', {name: 'Show Recently Watched on Home'}).click(); await toast(guest).filter({hasText: '“Recently Watched” is off Home'}).waitFor(); await ownNotice.waitFor();
-const changed = await savedMe(me => me.rows, 'her own'); assert.equal(changed.rows.find(row => row.id === 'recently-watched').on, false); assert.equal(changed.picks, undefined); await shot(guest, '13d-recently-watched-off');
+const changed = await savedMe(me => me.rows, 'her own'); assert.equal(changed.rows.find(row => row.id === 'recently-watched').on, false); assert.deepEqual(changed.home, [{id: 'recently-watched', on: false}]); await shot(guest, '13d-recently-watched-off');
 // Dragged to the top, a row lands under the fixed first one, and the rows that are off keep their places.
 await guest.setViewportSize({width: 390, height: 2000}); await guest.locator('.rows').evaluate(list => window.scrollTo(0, list.getBoundingClientRect().top + window.scrollY - 450));
 {const [from, to] = [await guest.getByRole('button', {name: 'Move Recommended Shows'}).boundingBox(), await guest.locator('.rows .row:not(.fixed)').first().boundingBox()];
@@ -1204,6 +1247,8 @@ await guest.setViewportSize({width: 390, height: 2000}); await guest.locator('.r
   for (let step = 1; step <= 12; step++) {await guest.mouse.move(from.x + from.width / 2, from.y + (to.y + 4 - from.y) * step / 12); await guest.waitForTimeout(30);}
   await guest.mouse.up(); await toast(guest).filter({hasText: 'Order saved'}).waitFor();}
 const dragged = await savedMe(me => me.rows[0].id === 'recommended-series', 'dragged to the top'); assert.equal(dragged.rows.findIndex(row => row.id === 'recently-watched'), changed.rows.findIndex(row => row.id === 'recently-watched'));
+// Only the row dragged is placed (first); every other row keeps following her group's order.
+assert.deepEqual(dragged.home, [{id: 'recently-watched', on: false}, {id: 'recommended-series', after: null}]);
 assert.deepEqual((await guest.locator('.rows .row:not([data-place]):not(.ghost) h3').allTextContents()).slice(0, 4), ['Continue watching and Upcoming', 'Recommended Shows', 'Watchlist', 'Recommended Movies']); await guest.setViewportSize({width: 390, height: 844}); await shot(guest, 'home-5-dragged');
 // Add row on her own Home: her own Trakt lists first (five, then the rest on asking), then the ready-made rows in labelled sections.
 // Picking one makes it a row of her own.
@@ -1228,7 +1273,7 @@ await sheet.getByRole('button', {name: /^Heist nights/}).click(); await toast(gu
 // Her own Trakt list: the account pill, which wins over "Yours" (a row she added that is not from an account keeps that).
 assert.equal((await onHome.allTextContents())[0], 'Heist nights'); assert.equal(await guest.locator('.rows .row:not(.fixed)').first().locator('.row-text p').textContent(), 'Your TraktList · 12 titles');
 const mine = (await savedMe(me => me.rows?.[0].id === 'trakt-mine.501', 'her list')).rows[0];
-assert.deepEqual([mine.id, mine.origin], ['trakt-mine.501', 'own']);
+assert.deepEqual([mine.id, mine.origin], ['trakt-mine.501', 'own']); await guest.locator('.rows .row', {has: guest.locator('h3', {hasText: /^Heist nights$/})}).getByRole('button', {name: 'Remove Heist nights'}).getByText('Added · remove').waitFor();
 // Already on Home, it stays in its place, dimmed and saying so; so does a ready-made row once added.
 await guest.getByRole('button', {name: '+ Add row'}).click(); sheet = guest.getByRole('dialog', {name: 'Add a row'}); await sheet.getByRole('button', {name: /^Heist nights\s*Your Trakt\s*On Home$/}).and(guest.locator(':disabled')).waitFor();
 await sheet.getByRole('button', {name: /^Pixar/}).click(); await toast(guest).filter({hasText: 'Added “Pixar”'}).waitFor();
@@ -1284,15 +1329,15 @@ const sharedArt = count => async route => {const got = await route.fetch(), body
   await route.fulfill({response: got, json: body}).catch(() => {});};
 const luRow = owner.locator('.rows .row', {hasText: 'Shared by Ada'}); await luRow.waitFor(); assert.equal(await luRow.locator('.row-art .covers span').count(), 1, 'a wide tile a list'); assert.equal(await luRow.locator('.posters').count(), 0);
 assert.equal(await luRow.locator('.whence').count(), 0, 'not a row of her own making'); await shot(owner, '6f-shared-row-on');
-const luSaved = async (test, what) => {for (let i = 0; i < 60; i++) {const lu = await owner.evaluate(async () => (await (await fetch('/api/state')).json()).hub.people.find(person => person.id === 'lu')); if (test(lu)) return lu; await owner.waitForTimeout(250);} assert.fail(`not saved: ${what}`);};
+const luSaved = async (test, what) => {for (let i = 0; i < 60; i++) {const lu = (await stateOf(owner)).people.find(person => person.id === 'lu'); if (test(lu)) return lu; await owner.waitForTimeout(250);} assert.fail(`not saved: ${what}`);};
 const luHome = await luSaved(lu => lu.rows, 'a Home of her own'); assert.equal(luHome.picks, undefined); const sharedOf = (lu, start) => lu.rows?.find(row => row.id.startsWith(start));
 if (shots) {const state = sharedArt(1); await owner.route('**/api/state', state); await owner.reload(); await luRow.locator('.row-art .covers span').first().waitFor();
   for (const [width, height] of [[390, 844], [1280, 900]]) {await owner.setViewportSize({width, height}); await luRow.scrollIntoViewIfNeeded(); await owner.waitForTimeout(300); await owner.screenshot({path: `${shots}/row-art-shared-1-${width}.png`});}
   await owner.unroute('**/api/state', state); await owner.setViewportSize({width: 390, height: 844}); await owner.reload(); await luRow.waitFor();}
 assert.match(sharedOf(luHome, 'shared-by.').id, /^shared-by\.[a-f0-9]{12}$/); assert.equal(sharedOf(luHome, 'shared-by.').core, undefined);
-// Her own rows that wait for an account are kept in what is saved, where her group's Home has them, though not shown yet.
-assert.equal(luHome.rows[0].id, 'watchlist'); assert.equal(await owner.locator('.rows .row:not(.fixed) h3').first().textContent(), 'Shared by Ada');
-await owner.locator('.rows .row', {hasText: 'Shared by Ada'}).getByRole('button', {name: 'Added here'}).waitFor();
+// Kept as the one change on her Home: a row added here, first; her own rows that wait for an account follow her group's Home.
+assert.deepEqual(luHome.home.map(change => [change.id.replace(/\.[a-f0-9]{12}$/, ''), change.after]), [['shared-by', null]]); assert.equal(luHome.rows[0].id, sharedOf(luHome, 'shared-by.').id); assert.equal(await owner.locator('.rows .row:not(.fixed) h3').first().textContent(), 'Shared by Ada');
+await owner.locator('.rows .row', {hasText: 'Shared by Ada'}).getByRole('button', {name: 'Remove Shared by Ada'}).getByText('Added · remove', {exact: true}).waitFor();
 await owner.locator('.section-head').getByRole('button', {name: 'Reset to the hub’s Home'}).waitFor();
 // A second list she shares is a second tile of the same row; none on her own Home, which never offers her own.
 await sharing.locator('.share-open').click(); await shareSheet.getByRole('switch', {name: 'Share Sunday westerns with the hub'}).click(); await toast(guest).filter({hasText: 'Shared “Sunday westerns” with the hub'}).waitFor();
@@ -1303,7 +1348,8 @@ await luRow.getByRole('button', {name: 'Edit'}).click(); const luFolders = owner
 await luFolders.getByRole('switch', {name: 'Show Sunday westerns in this row'}).click(); await toast(owner).filter({hasText: '“Sunday westerns” is hidden'}).waitFor();
 await luFolders.getByLabel('Name of Heist nights').fill('Capers'); await luFolders.getByLabel('Name of Heist nights').press('Enter'); await toast(owner).filter({hasText: 'Renamed'}).waitFor();
 if (shots) for (const [width, height] of [[390, 844], [1280, 900]]) {await owner.setViewportSize({width, height}); await owner.waitForTimeout(300); await owner.screenshot({path: `${shots}/home-6-shared-folders-${width}.png`});} await owner.setViewportSize({width: 390, height: 844});
-{const {tiles} = sharedOf(await luSaved(lu => sharedOf(lu, 'shared-by.').tiles?.[0]?.title === 'Capers', 'its folders'), 'shared-by.'); assert.deepEqual(tiles.map(({title, hidden}) => [title, hidden]), [['Capers', undefined], [undefined, true]]);}
+{const {tiles} = sharedOf(await luSaved(lu => sharedOf(lu, 'shared-by.')?.tiles?.some(tile => tile.title === 'Capers'), 'its folders'), 'shared-by.'); assert.deepEqual(tiles.map(({title, hidden}) => [title, hidden]).sort(), [['Capers', undefined], [undefined, true]].sort());}
+assert.deepEqual(await luFolders.locator('.folders input').evaluateAll(all => all.map(one => one.value)), ['Capers', 'Sunday westerns'], 'in their places');
 await luFolders.getByRole('button', {name: 'Close'}).click();
 await owner.getByRole('button', {name: '+ Add row'}).click(); await ofAda.getByRole('button', {name: /^All of Ada’s lists.*On Home$/}).and(owner.locator(':disabled')).waitFor(); await ofAda.scrollIntoViewIfNeeded(); await shot(owner, 'home-7-add-shared');
 await ofAda.getByRole('button', {name: /^Sunday westerns\s*List, as a row of its own$/}).click(); await toast(owner).filter({hasText: 'Added “Sunday westerns”'}).waitFor();
@@ -1358,14 +1404,14 @@ await hubList.locator('.row-art .posters').waitFor(); assert.equal(await hubList
 if (shots) {
   // (Screenshots only: the lists' pictures and the list's posters as a hub with them has them, from the site's own art, and a third list.)
   const posters = ['aardman-6c0d3df1', 'cartoon-network-28a94c0c', 'dreamworks-4db7f7db', 'illumination-a0077e91', 'disney-animation-97158fdc'].map(name => `${BASE}/art/kometa/poster-${name}.jpg`);
-  let listId; for (let i = 0; i < 60 && !listId; i++) {listId = await owner.evaluate(async () => (await (await fetch('/api/state')).json()).hub.rows.find(row => row.id.startsWith('shared.'))?.id); if (!listId) await owner.waitForTimeout(250);}
+  let listId; for (let i = 0; i < 60 && !listId; i++) {listId = (await stateOf(owner)).rows.find(row => row.id.startsWith('shared.'))?.id; if (!listId) await owner.waitForTimeout(250);}
   const state = sharedArt(3), art = async route => {const got = await route.fetch(), body = await got.json(); await route.fulfill({response: got, json: {...body, rows: {...body.rows, ...(listId ? {[listId]: posters} : {})}}}).catch(() => {});};
   await owner.route('**/api/state', state); await owner.route('**/api/previews*', art); await owner.reload();
   await hubShared.getByText('Collection · 3 lists · Trakt').waitFor(); await hubList.locator('.posters span:not(.blank)').first().waitFor();
   for (const [width, height] of [[390, 844], [1280, 900]]) {await owner.setViewportSize({width, height}); await hubShared.scrollIntoViewIfNeeded(); await owner.waitForTimeout(300); await owner.screenshot({path: `${shots}/row-art-shared-3-and-list-${width}.png`});}
   await owner.unroute('**/api/state', state); await owner.unroute('**/api/previews*', art); await owner.setViewportSize({width: 390, height: 844}); await owner.reload(); await hubShared.waitFor();
 }
-const hubRows = async () => owner.evaluate(async () => (await (await fetch('/api/state')).json()).hub.rows.map(row => row.id));
+const hubRows = async () => (await stateOf(owner)).rows.map(row => row.id);
 for (let i = 0; i < 60 && !(await hubRows()).some(id => id.startsWith('shared-by.')); i++) await owner.waitForTimeout(250); assert.ok((await hubRows()).some(id => id.startsWith('shared-by.')), 'saved on the hub’s Home');
 // Shuffle on any row of the hub's Home, each kind with its own line (data.ts, shuffleSaid): Trending (the hub's), a row of folders, a pick
 // place; saved on the hub's row and taken off again.
@@ -1376,7 +1422,7 @@ const hubShuffle = async (row, line) => {
   assert.equal(await shuffle.getAttribute('aria-checked'), 'false', row); assert.equal(await sheet.locator('.show-row', {has: owner.getByRole('switch', {name: /^Shuffle /})}).locator('small').textContent(), line, row);
   return {sheet, shuffle};
 };
-const hubSaved = async (title, want) => {for (let i = 0; i < 60; i++) {const rows = await owner.evaluate(async () => (await (await fetch('/api/state')).json()).hub.rows); if (rows.some(row => row.title === title && !!row.shuffle === want)) return; await owner.waitForTimeout(250);} assert.fail(`${title}: shuffle ${want} not saved`);};
+const hubSaved = async (title, want) => {for (let i = 0; i < 60; i++) {const {rows} = await stateOf(owner); if (rows.some(row => row.title === title && !!row.shuffle === want)) return; await owner.waitForTimeout(250);} assert.fail(`${title}: shuffle ${want} not saved`);};
 {
   const {sheet, shuffle} = await hubShuffle('Trending Movies', 'A new order each day.');
   await shuffle.click(); await toast(owner).filter({hasText: '“Trending Movies” is shuffled'}).waitFor(); await hubSaved('Trending Movies', true);
@@ -1391,7 +1437,7 @@ await shareSheet.getByRole('button', {name: 'Close'}).click(); await sharing.get
 await owner.reload(); await owner.getByRole('button', {name: '+ Add row'}).waitFor(); assert.equal(await owner.getByText('Shared by Ada').count(), 0); assert.equal(await luList.count(), 0);
 // Gone from the hub's Home as from Lu's (kept there by id only until the hub's Home is next saved: taken off here by hand).
 await owner.goto(BASE + '/#/hub'); await owner.reload(); await owner.getByRole('button', {name: '+ Add row'}).waitFor(); assert.equal(await hubShared.count(), 0);
-assert.equal(await owner.evaluate(async () => {const hub = (await (await fetch('/api/state')).json()).hub; return (await fetch('/api/hub', {method: 'PUT', headers: {'content-type': 'application/json'}, body: JSON.stringify({...hub, rows: hub.rows.filter(row => !row.id.startsWith('shared'))})})).status;}), 200);
+assert.equal(await owner.evaluate(async () => {const hub = (await (await fetch('/api/state')).json()).hub; return (await fetch('/api/hub', {method: 'PUT', headers: {'content-type': 'application/json'}, body: JSON.stringify({...hub, home: (hub.home ?? []).filter(change => !change.id.startsWith('shared'))})})).status;}), 200);
 assert.equal(await owner.evaluate(async () => (await fetch('/api/people/lu', {method: 'DELETE'})).status), 200);
 await guest.goto(BASE + '/#/me/accounts'); await trakt.getByText('Connected as adatrakt').waitFor();
 // The see-now list (worker/seenow.ts, learned:D-RW-3): one line on the Trakt card of her own Accounts page, off to start with. Choose
@@ -2645,7 +2691,7 @@ const can = async () => owner.evaluate(async () => (await (await fetch('/api/sta
 // Whether her saved rows hold five pick places, all on, in a save made after `since` (her version then): her Home holds five from
 // the start, so only a later save says the one she removed and showed again was kept.
 const adaV = async () => owner.evaluate(async () => (await (await fetch('/api/state')).json()).hub.people.find(person => person.id === 'ada').v);
-const placesSaved = async since => owner.evaluate(async since => {const ada = (await (await fetch('/api/state')).json()).hub.people.find(person => person.id === 'ada'); return ada.v > since && ada.rows?.filter(row => /^(for-you-|right-now)/.test(row.id) && row.on).length === 5;}, since);
+const placesSaved = async since => {const ada = (await stateOf(owner)).people.find(person => person.id === 'ada'); return ada.v > since && ada.rows?.filter(row => /^(for-you-|right-now)/.test(row.id) && row.on).length === 5;};
 const was = await can(), apps = owner.locator('.toast .apps'), toggle = name => owner.getByRole('switch', {name}).click();
 let letGo, answer = {state: 'ok'}, syncs = 0;
 await owner.route('**/api/sync', async route => {syncs++; await new Promise(done => {letGo = done;}); await route.fulfill({status: 200, contentType: 'application/json', body: JSON.stringify(answer)});});
@@ -2711,7 +2757,7 @@ assert.deepEqual(await can(), was);
 // key, New for you says the watchlist counts too. Services and Genres say what order their titles are in: the lists'
 // own, or under a content limit, for a service, the most popular on TMDB.
 const plainly = (extra = {}) => async route => {const response = await route.fetch(), body = await response.json(), me = body.hub.people[0];
-  Object.assign(me, {history: null, trakt: false, lists: false, listsKept: false, played: true, matching: null, hearts: null, rows: null, picks: {}, ...extra}); await route.fulfill({response, json: body}).catch(() => {});};
+  Object.assign(me, {history: null, trakt: false, lists: false, listsKept: false, played: true, matching: null, hearts: null, rows: null, picks: {}, home: [], ...extra}); await route.fulfill({response, json: body}).catch(() => {});};
 const saidOff = async name => [await offRow(name).locator('.whence').textContent(), await saidIn(name)];
 const GENRES_MIXED = 'A tile for each genre or theme, movies and shows in turn. Most start with a public list mixed with TMDB’s most popular and well rated in that genre, the list counting twice, worked out once a day. The rest, and what comes after, is the list in its own order, or TMDB’s most popular first. Some have only movies, or only shows.';
 const GENRES_SAY = 'A tile for each genre or theme. Each opens the movies and shows in it, in turn, in the order their source has them: a public list’s, or TMDB’s most popular first. Some have only movies, or only shows.';
@@ -2756,7 +2802,8 @@ const KINDS_TODAY = [['More from a movie series', 'More from The Dark Knight · 
   ['Seasonal', 'From the next pick', ''], ['New to stream', 'Too little new out to stream', ''], ['Top 10', 'Movies on Netflix in Nigeria · this week in Nigeria', ''],
   ['Your genres', 'Drama · most of what you watch lately is Drama', ''], ['Something different', 'Western · a change from the usual', ''], ['Someone in the news', 'Off', '']];
 const forYouState = shelf => async route => {const response = await route.fetch(), body = await response.json(), me = body.hub.people[0]; body.hub.forYouHour = 5;
-  Object.assign(me, {...(shelf ? {rows: [shelfRow, likedRow, ...me.rows.map(row => row.id === 'new-for-you' ? {...row, on: true} : row)], shelfAt: hourAgo, shelfTiles} : {}), pickedAt: hourAgo, forYouDetail, forYou: Object.fromEntries(Object.entries(forYouDetail.places).map(([place, pick]) => [place, pick.name])), forYouKinds: Object.fromEntries(Object.entries(forYouDetail.places).map(([place, pick]) => [place, pick.kind]))});
+  // (Her two rows of lists, added on her Home, first; New for you switched on there: as her changes, data.ts HomeChange.)
+  Object.assign(me, {...(shelf ? {home: [...(me.home ?? []).filter(change => !['trakt-lists', 'trakt-liked-lists', 'new-for-you'].includes(change.id)), {id: 'trakt-lists', added: shelfRow, after: null}, {id: 'trakt-liked-lists', added: likedRow, after: 'trakt-lists'}, {id: 'new-for-you', on: true}], shelfAt: hourAgo, shelfTiles} : {}), pickedAt: hourAgo, forYouDetail, forYou: Object.fromEntries(Object.entries(forYouDetail.places).map(([place, pick]) => [place, pick.name])), forYouKinds: Object.fromEntries(Object.entries(forYouDetail.places).map(([place, pick]) => [place, pick.kind]))});
   await route.fulfill({response, json: body}).catch(() => {});};
 await guest.route('**/api/state', forYouState(true));
 const askedNow = [];
@@ -2841,7 +2888,8 @@ assert.equal(await guest.locator('dialog.sheet .about-row').textContent(), 'Your
   await inside.getByRole('switch', {name: 'Show Rainy days in this row'}).click(); await toast(guest).filter({hasText: '“Rainy days” is hidden'}).waitFor(); // (Before it is sent: the made-up state read again after that has it shown.)
   assert.equal(await rowOf('My lists').locator('.row-art .covers span').count(), 1); await inside.scrollIntoViewIfNeeded(); await shot(guest, 'home-10-my-lists-folders');
   for (let i = 0; i < 40 && !sent.length; i++) await guest.waitForTimeout(150);
-  assert.deepEqual(sent.at(-1)?.rows.find(row => row.id === 'trakt-lists').tiles, [{id: 'trakt-mine.501'}, {id: 'trakt-mine.502', hidden: true}]);}
+  // Only the list switched: one folder of the row changed (data.ts, FolderChange).
+  assert.deepEqual(sent.at(-1)?.home.find(change => change.id === 'trakt-lists').folders, [{id: 'trakt-mine.502', hidden: true}]);}
 await guest.getByRole('button', {name: 'Check my lists now'}).click(); await toast(guest).filter({hasText: 'Checking your lists. Your apps have them in a few minutes.'}).waitFor();
 assert.deepEqual(askedNow, [['/api/people/ada/foryou/for-you-1', {use: 'top10:movie'}], ['/api/people/ada/foryou/for-you-1', {keep: true}], ['/api/people/ada/foryou/for-you-2', {never: true}], ['/api/people/ada/shelf', {}]]);
 await guest.unrouteAll({behavior: 'wait'}); await guest.reload(); await guest.locator('.rows li').first().waitFor(); assert.equal(await rowOf('My lists').count(), 0);
@@ -2854,8 +2902,8 @@ const adaGroup = await owner.evaluate(async () => {const hub = (await (await fet
 const saved = async (check, what) => {let got; for (let i = 0; i < 40 && !check(got = await adaSettings()); i++) await owner.waitForTimeout(150); assert.ok(check(got), `${what}: ${JSON.stringify(got)}`);};
 await guest.reload(); await rowOf('Because you watched Inception').getByRole('button', {name: 'Edit'}).click(); await placeSheet.getByRole('button', {name: 'Less “Because you watched”'}).click();
 await toast(guest).filter({hasText: 'Because you watched moves down. Picks change in a few minutes.'}).waitFor();
-// (One order of all the kinds.)
-await saved(got => got.forYouOrder?.join() === 'series,ahead,pickup,because,remember,actor,crew,seasonal,new,top10,genres,different,talked', 'one step down');
+// (One order of all the kinds, each kind's place her own or her group's: only this one is placed, after the one below it.)
+await saved(got => JSON.stringify(got.forYouPlaces) === JSON.stringify([{id: 'because', after: 'pickup'}]), 'one step down');
 // One list under the rows, Kinds of pick, in its order (a weight): what each kind gives today and why, which rows it is on.
 const kindsSet = guest.locator('.for-you-set'), card = () => kindsSet.locator('.kinds-card');
 const lines = () => card().locator('ol.kinds > li').evaluateAll(items => items.map(item => [item.querySelector('strong').textContent, item.querySelector('.kind-open .give')?.textContent.replace(/^ · /, '') ?? item.querySelector('small')?.textContent ?? '', [...item.querySelectorAll('.mark')].map(mark => mark.textContent).join()]));
@@ -2887,24 +2935,24 @@ const [from, to] = [await grip.boundingBox(), await top.boundingBox()];
 await guest.mouse.move(from.x + from.width / 2, from.y + from.height / 2); await guest.mouse.down();
 for (let step = 1; step <= 12; step++) {await guest.mouse.move(from.x + from.width / 2, from.y + (to.y + 4 - from.y) * step / 12); await guest.waitForTimeout(30);}
 await guest.mouse.up(); await guest.setViewportSize({width: 390, height: 844});
-await saved(got => got.forYouOrder?.[0] === 'crew', 'dragged to the top');
+await saved(got => JSON.stringify(got.forYouPlaces) === JSON.stringify([{id: 'because', after: 'pickup'}, {id: 'crew', after: null}]), 'dragged to the top: that kind alone placed');
 const marks = async () => Object.fromEntries((await lines()).filter(line => line[2]).map(line => [line[0], line[2]]));
 assert.deepEqual(await marks(), {'Remembering someone': 'Row 1', 'Because you watched': 'Row 2,Row 5', 'More from a movie series': 'Row 3 · kept', 'More from a director': 'Row 4'});
-// Each kind's switch is her own on its own: Because you watched switched off is kept as that one switch, and says it was changed here;
-// every other kind says where it is from and follows it.
+// Each kind is her own on its own, its switch and its place (learned:D-HM-1): Because you watched switched off is kept as that one switch;
+// it and More from a director, placed here, say they were changed here; every other kind says where it is from and follows it.
 await kinds.getByRole('switch', {name: 'Because you watched'}).click(); await saved(got => got.forYouKinds?.because === false && Object.keys(got.forYouKinds).length === 1 && !('forYouOff' in got), 'because off');
 assert.equal((await marks())['Because you watched'], undefined); assert.deepEqual((await lines()).find(line => line[0] === 'Because you watched')[1], 'Off');
 const changedHere = () => kindsSet.locator('ol.kinds button.from.own').evaluateAll(all => all.map(one => one.getAttribute('aria-label')));
-assert.deepEqual(await changedHere(), [`Reset Because you watched to ${adaGroup}`]);
-assert.equal(await kindsSet.locator('ol.kinds span.from').count(), 12); await kindsSet.locator('ol.kinds li', {hasText: 'Your genres'}).locator('span.from').getByText('Everyone', {exact: true}).waitFor();
+assert.deepEqual(await changedHere(), [`Reset More from a director to ${adaGroup}`, `Reset Because you watched to ${adaGroup}`]); assert.equal(await kindsSet.locator('.kinds-head .from').count(), 0, 'no pill for the whole order');
+assert.equal(await kindsSet.locator('ol.kinds span.from').count(), 11); await kindsSet.locator('ol.kinds li', {hasText: 'Your genres'}).locator('span.from').getByText('Everyone', {exact: true}).waitFor();
 // The hub switches Your genres off: it reaches her, though she changed another kind; hers stays as she set it.
 const hubKinds = kinds => owner.evaluate(async kinds => {const hub = (await (await fetch('/api/state')).json()).hub, {forYouKinds: _, ...defaults} = hub.defaults; return (await fetch('/api/hub', {method: 'PUT', headers: {'content-type': 'application/json'}, body: JSON.stringify({...hub, defaults: {...defaults, ...(kinds ? {forYouKinds: kinds} : {})}})})).status;}, kinds);
 assert.equal(await hubKinds({genres: false}), 200); await guest.reload(); await card().scrollIntoViewIfNeeded();
 await card().locator('ol.kinds li', {hasText: 'Your genres'}).getByText('Off', {exact: true}).waitFor();
-assert.deepEqual((await lines()).find(line => line[0] === 'Because you watched')[1], 'Off'); assert.deepEqual(await changedHere(), [`Reset Because you watched to ${adaGroup}`]);
-// Its own reset: Because you watched follows again, and nothing of hers is kept for the kinds.
+assert.deepEqual((await lines()).find(line => line[0] === 'Because you watched')[1], 'Off'); assert.deepEqual(await changedHere(), [`Reset More from a director to ${adaGroup}`, `Reset Because you watched to ${adaGroup}`]);
+// Its own reset: Because you watched follows again, its switch and its place; More from a director stays where she put it.
 await kindsSet.getByRole('button', {name: `Reset Because you watched to ${adaGroup}`}).click(); await toast(guest).filter({hasText: `Because you watched follows ${adaGroup} again`}).waitFor();
-await saved(got => !('forYouKinds' in got) && !('forYouOff' in got), 'because follows'); assert.deepEqual(await changedHere(), []);
+await saved(got => !('forYouKinds' in got) && !('forYouOff' in got) && JSON.stringify(got.forYouPlaces) === JSON.stringify([{id: 'crew', after: null}]), 'because follows'); assert.deepEqual(await changedHere(), [`Reset More from a director to ${adaGroup}`]);
 assert.equal(await hubKinds(null), 200); await guest.reload(); await card().scrollIntoViewIfNeeded();
 await card().getByRole('switch', {name: 'Top 10'}).click(); await saved(got => got.forYouKinds?.top10 === false, 'Top 10 off');
 // Where Because you watched looks is no longer a choice: the day's rotation gives older watching its turn.
@@ -2913,9 +2961,9 @@ if (shots) {const hidden = await guest.addStyleTag({content: '.toast { visibilit
   await guest.locator('.setting', {hasText: 'Left out of your daily rows'}).screenshot({path: `${shots}/real-19b-not-picked-from-${width < 600 ? 'phone' : 'wide'}.png`});} await hidden.evaluate(element => element.remove()); await guest.setViewportSize({width: 390, height: 844});}
 await guest.locator('.setting', {hasText: 'Left out of your daily rows'}).getByRole('button', {name: 'Allow again'}).click(); await toast(guest).filter({hasText: '“Pulp Fiction” can come back in your daily rows'}).waitFor();
 assert.deepEqual(askedNow, [['/api/people/ada/foryou/never', {seed: 'm680'}]]);
-// The order has its own reset, which leaves the switches as they are; Top 10 then has its own.
-await kindsSet.getByRole('button', {name: `Reset order to ${adaGroup}`}).click(); await saved(got => !('forYouOrder' in got) && !('forYouBecause' in got) && got.forYouKinds?.top10 === false, 'order reset');
-assert.equal(await kindsSet.getByRole('button', {name: /^Reset order/}).count(), 0); await kindsSet.locator('.kinds-head').getByText(/^Order from /).waitFor();
+// Each kind has its own reset, which leaves the others as they are: More from a director follows its group's place again; Top 10 then.
+await kindsSet.getByRole('button', {name: `Reset More from a director to ${adaGroup}`}).click(); await saved(got => !got.forYouPlaces?.length && got.forYouKinds?.top10 === false, 'its place follows');
+assert.equal(await kindsSet.locator('ol.kinds li').first().locator('strong').textContent(), 'More from a movie series', 'back in her group’s order');
 await kindsSet.getByRole('button', {name: `Reset Top 10 to ${adaGroup}`}).click(); await saved(got => !('forYouKinds' in got) && !('forYouOff' in got), 'Top 10 reset');
 await guest.unrouteAll({behavior: 'wait'}); await guest.reload(); await guest.locator('.rows li').first().waitFor();
 // The manager's Background work: a Trakt lists row asked for again (0) is under way, never "next run 1 Jan 1970". (Going to the
@@ -3064,7 +3112,7 @@ await nobody.getByText('It signs in as Ada Two in a few seconds.', {exact: true}
 // again after a reload. (The prod report of 4 Dec: nothing seen after the tap, nothing saved.)
 {
   for (const page of [owner, guest]) {await page.unroute('**/api/state'); await page.unroute('**/api/previews*');}
-  const savedOf = async (page, of) => (of(await page.evaluate(async () => (await (await fetch('/api/state')).json()).hub)) ?? []).filter(row => row.on).map(row => row.id);
+  const savedOf = async (page, of) => (of(await stateOf(page)) ?? []).filter(row => row.on).map(row => row.id);
   const placesOn = page => page.locator('.rows .row[data-place]');
   for (const [page, where, of] of [[owner, '/#/hub', hub => hub.rows], [owner, '/#/group/family', hub => hub.groups.find(group => group.id === 'family').rows],
     [owner, '/#/person/ada/home', hub => hub.people.find(person => person.id === 'ada').rows], [guest, '/#/me/home', hub => hub.people[0].rows]]) {
@@ -3095,7 +3143,7 @@ await nobody.getByText('It signs in as Ada Two in a few seconds.', {exact: true}
   // added holding a season of its own.)
   const ago = Math.floor(Date.now() / 1000) - 3600, held = {key: 'remember:11', kind: 'remember', name: 'Remembering Ada Vale', why: {title: 'Ada Vale', seen: ago}, seed: 'p11', parts: {K: 16, A: 0, T: 26, Q: 4, F: 0}, score: 46};
   const told = (options, {at, fill} = {}) => async route => {const response = await route.fetch(), body = await response.json(), me = body.hub.people[0]; body.hub.forYouHour = 5;
-    const places = (me.rows ?? []).filter(row => row.on && /^(right-now|for-you)/.test(row.id)).map(row => row.id), added = places.filter(id => id !== 'right-now' && !/^for-you-[1-4]$/.test(id)), more = fill ? added.map((id, n) => [id, {key: `seasonal:${n}`, kind: 'seasonal', name: `Christmas movies ${n + 1}`}]) : [];
+    const places = (homeIn(body.hub, me) ?? []).filter(row => row.on && /^(right-now|for-you)/.test(row.id)).map(row => row.id), added = places.filter(id => id !== 'right-now' && !/^for-you-[1-4]$/.test(id)), more = fill ? added.map((id, n) => [id, {key: `seasonal:${n}`, kind: 'seasonal', name: `Christmas movies ${n + 1}`}]) : [];
     Object.assign(me, {pickedAt: ago, forYouDetail: {places: {'right-now': held, ...Object.fromEntries(more)}, options, none: {}, never: []}, forYou: {'right-now': held.name, ...Object.fromEntries(more.map(([id, pick]) => [id, pick.name]))},
       forYouKinds: {'right-now': 'remember', ...Object.fromEntries(more.map(([id]) => [id, 'seasonal']))}, picking: at ? {due: true, at, places: places.filter(id => !added.includes(id))} : {at: Math.floor(Date.now() / 1000) + 600, places}}); await route.fulfill({response, json: body}).catch(() => {});};
   const waiting = guest.locator('.rows .row[data-place]').filter({hasNotText: held.name});

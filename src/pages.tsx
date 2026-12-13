@@ -1,8 +1,8 @@
 import {Fragment, useEffect, useRef, useState} from 'react';
 import type {KeyboardEvent, ReactNode} from 'react';
 import {QRCodeSVG} from 'qrcode.react';
-import {ACCENTS, SAMPLE, backgroundNotes, defaultAddons, startsOn, switchesOf, TROUBLE_QUIET, FOR_YOU_KINDS, said, budgetOf, shareLimit, KEEPS_ROWS, isPlace, orderOf, allServices, signUp, defaultRows, defaultSettings, groupRows, isTrakt, newPerson, placed, TRAKT_IDS, withKids, withForYou, withWaiting, hasOwnHome, onceOn, quietOf, sharesOn, personRows, current, fromShare, linkedOf, needOf, resolve, slug, traktRows, pillOf, SHELF_TITLES, watchedReach, watchedTitles, rowsOf, sharesFor} from './data';
-import type {Accent, Device, Group, Hub, Person, Row, Settings} from './data';
+import {ACCENTS, SAMPLE, backgroundNotes, defaultAddons, startsOn, switchesOf, TROUBLE_QUIET, FOR_YOU_KINDS, said, budgetOf, shareLimit, KEEPS_ROWS, isPlace, orderOf, allServices, signUp, defaultRows, defaultSettings, groupRows, isTrakt, newPerson, placed, TRAKT_IDS, withKids, withForYou, START, groupChanges, hubChanges, hubHome, ownChanges, placedAfter, whence, onceOn, quietOf, sharesOn, personRows, fromShare, linkedOf, needOf, resolve, slug, traktRows, pillOf, SHELF_TITLES, watchedReach, watchedTitles} from './data';
+import type {Accent, Device, Group, HomeChange, Hub, Level, Person, Settings} from './data';
 import {waitsOf} from './graph';
 import type {NodeId} from './graph';
 import {Activity, daysAgo, heardNow, span, weeksInBrief} from './activity';
@@ -68,13 +68,21 @@ function editor({hub, update, toast, live}: PageProps, group?: Group, person?: P
       delete own.forYouOff; delete own.forYouOn;
       if (Object.keys(kinds).length) own.forYouKinds = kinds; else delete own.forYouKinds;
     }); toast(note);},
+    // This level's places in the order of kinds, kept even when empty: it then follows the order above for every kind (data.ts, placesFrom).
+    placeKinds: (places, note) => {update(next => {(target(next) as Partial<Settings>).forYouPlaces = places;}); toast(note);},
+    resetKind: (id, places, note) => {update(next => {
+      const own = target(next) as Partial<Settings>, kinds = switchesOf(own);
+      delete kinds[id]; delete own.forYouOff; delete own.forYouOn;
+      if (Object.keys(kinds).length) own.forYouKinds = kinds; else delete own.forYouKinds;
+      own.forYouPlaces = places;
+    }); toast(note);},
   };
 }
 function copyOf(hub: Hub, source: Person, name: string, groupId = source.groupId): Person {
   const copy = newPerson(hub, name, groupId);
-  // Layout, settings and permissions come along. Connections, sign-in and devices never do.
-  const rows = source.rows ?? (hasOwnHome(source) ? personRows(hub, source) : null);
-  copy.rows = rows ? rows.filter(row => !TRAKT_IDS.has(row.id) && !isTrakt(row) && !row.source.endsWith('your list')) : null;
+  // Their Home's changes, settings and permissions come along. Connections, sign-in and devices never do, nor what their own accounts
+  // fill (their own rows and lists).
+  copy.home = ownChanges(hub, source).filter(change => !TRAKT_IDS.has(change.id) && !(change.added && (isTrakt(change.added) || change.added.source.endsWith('your list'))));
   copy.settings = structuredClone(source.settings); copy.can = {...source.can};
   return copy;
 }
@@ -208,7 +216,7 @@ export function PeoplePage(page: PageProps) {
         <ul className="people">{people.map(person => <li key={person.id}><a href={`#/person/${person.id}`}>
           <Avatar name={person.name}/>
           {(() => {const using = person.joined || person.devices.length > 0 || !!lastOf(seen, person.id), now = !person.left && !person.paused && !group.paused && using && seen ? lately(seen, person.id) : null; return <>
-            <span className="person-text"><strong>{person.name}</strong><small>{person.left ? 'Left' : person.paused || group.paused ? 'Paused' : person.over ? 'Past today’s limit' : !using ? 'Hasn’t joined yet' : !now ? '\u00a0' : !person.devices.length && !lastOf(seen, person.id) ? 'Joined · no app yet' : `${now.text}${seen?.week[person.id] ? ` · ${seen.week[person.id]}` : ''}${hasOwnHome(person) || Object.keys(person.settings).length ? ' · personalized' : ''}`}</small></span>
+            <span className="person-text"><strong>{person.name}</strong><small>{person.left ? 'Left' : person.paused || group.paused ? 'Paused' : person.over ? 'Past today’s limit' : !using ? 'Hasn’t joined yet' : !now ? '\u00a0' : !person.devices.length && !lastOf(seen, person.id) ? 'Joined · no app yet' : `${now.text}${seen?.week[person.id] ? ` · ${seen.week[person.id]}` : ''}${ownChanges(hub, person).length || Object.keys(person.settings).length ? ' · personalized' : ''}`}</small></span>
             {now?.dot && <span className={`dot ${now.dot}`} aria-hidden="true"/>}</>;})()}
         </a></li>)}
           <li><button type="button" className="add-person" onClick={() => {setAdding(group.id); setName(''); setFrom('');}}><span className="avatar plus" aria-hidden="true">+</span><span className="person-text"><strong>Add someone to {group.name}</strong></span></button></li>
@@ -237,7 +245,7 @@ export function PeoplePage(page: PageProps) {
         event.preventDefault(); const text = name.trim(); if (!text) return;
         let id = slug(text); while (hub.groups.some(item => item.id === id)) id += '-2';
         const source = hub.groups.find(item => item.id === from);
-        update(next => {next.groups.push({id, name: text, rows: source?.rows ? structuredClone(source.rows) : null, settings: source ? structuredClone(source.settings) : {}});});
+        update(next => {next.groups.push({id, name: text, rows: null, home: source ? structuredClone(groupChanges(hub, source)) : [], settings: source ? structuredClone(source.settings) : {}});});
         setGrouping(false); toast(`${text} added`); go(`/group/${id}`);
       }}>
         <label htmlFor="group-name">Name</label><input id="group-name" value={name} onChange={event => setName(event.target.value)} autoFocus autoComplete="off" placeholder="e.g. Cousins"/>
@@ -878,6 +886,8 @@ function PersonSections({page, person, tab, mine, base = `/person/${person.id}`}
   const {hub, update, toast} = page, group = hub.groups.find(item => item.id === person.groupId)!, own = useOwnPicks(page, person, mine);
   const edit = (change: (person: Person) => void, note: string, undo?: () => void) => {update(next => change(next.people.find(item => item.id === person.id)!)); toast(note, false, undo);};
   const props = editor(page, group, person, mine), rows = personRows(hub, person), order = props.resolved.values.forYouOrder;
+  // Their Home's changes, and the levels above with theirs, for each part's pill (home.tsx; data.ts, whence).
+  const changes = ownChanges(hub, person), groupHome = groupRows(hub, group), above: [Level, HomeChange[]][] = [['hub', hubChanges(hub)], ['group', groupChanges(hub, group)]];
   // Adding a row changes Home, which the hub allows only with arranging on too (someone saved before that was enforced may have add alone).
   const canArrange = !mine || person.can.arrange, canAdd = !mine || person.can.arrange && person.can.add;
   // Work their Home asks the hub for on the next run; the page reads again either way, so the row says where it stands.
@@ -899,21 +909,18 @@ function PersonSections({page, person, tab, mine, base = `/person/${person.id}`}
       needs={needs} accounts={`#${base}/accounts`}
       lists={own.lists}
       because={own.because} limit={props.resolved.values.limit} listsOk={!!hub.mdblist || person.lists} keyHint={mine ? 'Your own MDBList key, under Accounts, works too.' : <>It goes under <a className="link" href="#/hub/home">Hub, Home</a>.</>}
-      onChange={(next: Row[], note, undo) => edit(target => {
-        // Any change makes this Home their own, all of it as they see it (and as it would be with what they have yet to connect).
-        target.rows = withWaiting(next, target.rows ? current(target.rows) : placed(groupRows(hub, group)), has); delete target.picks;
-      }, note, undo)}
+      // Their changes to their group's Home (learned:D-HM-1): what they did not change follows it, part by part.
+      changes={changes} base={groupHome} onChanges={(next, note, undo) => edit(target => {target.home = next;}, note, undo)} scope={props.scope} from={(id, part) => whence(above, id, part)}
       onMute={kind => props.switchKind(kind, false, `${FOR_YOU_KINDS.find(item => item.id === kind)?.title ?? 'That kind'} won’t be picked`)}
       // "Less" from a row: that kind one step down the order of kinds (a little less weight), so it is picked a little less from the next pick.
       order={props.resolved.values.forYouOrder ?? []} onLess={kind => {const all = orderOf(order), at = all.indexOf(kind);
-        props.set('forYouOrder', moved(all, at, at + 1), `${FOR_YOU_KINDS.find(item => item.id === kind)?.title ?? 'That kind'} moves down. Picks change in a few minutes.`);}}
+        props.placeKinds(placedAfter(props.resolved.places, kind, all[at + 1], at ? all[at - 1] : null), `${FOR_YOU_KINDS.find(item => item.id === kind)?.title ?? 'That kind'} moves down. Picks change in a few minutes.`);}}
       times={hub.forYouHour !== undefined ? {hour: hub.forYouHour, pickedAt: person.pickedAt, shelfAt: person.shelfAt, tiles: person.shelfTiles, picking: person.picking} : undefined} shared={once} notes={quietOf(rows, has, once, mine)} onRefresh={page.live.reload}
       forYou={person.forYouDetail}
       onPlace={(place, asked, note) => void page.live.call('POST', `/api/people/${person.id}/foryou/${place}`, asked).then(() => toast(note), fail(toast)).then(() => page.live.reload())}
       onCheckLists={() => ask('shelf', mine ? 'Checking your lists. Your apps have them in a few minutes.' : 'Checking their lists. Their apps have them in a few minutes.')}
-      onFollow={hasOwnHome(person) && canArrange ? () => edit(target => {target.rows = null; delete target.picks;}, `Back to ${group.name}’s Home`) : undefined} followLabel={`Go back to ${group.name}’s Home`}
-      // Their Home as it would be following their group's (the hub's, where the group follows it), to say how theirs differs.
-      above={hasOwnHome(person) ? {rows: rowsOf(null, groupRows(hub, group), linkedOf(hub, person), undefined, sharesFor(hub.shared)), name: group.rows ? `the ${group.name} group’s Home` : 'the hub’s Home'} : undefined}/>}
+      onFollow={canArrange ? () => edit(target => {target.home = [];}, `Back to ${group.name}’s Home`) : undefined} followLabel={`Go back to ${group.name}’s Home`}
+      above={above[1][1].length ? `the ${group.name} group’s Home` : 'the hub’s Home'}/>}
     {tab === 'home' && <ForYouEditor {...props} never={person.forYouDetail?.never} detail={person.forYouDetail} places={rows.filter(row => row.on && isPlace(row.id)).map(row => row.id)}
       onForget={item => void page.live.call('POST', `/api/people/${person.id}/foryou/never`, {seed: item.seed}).then(() => toast(`“${item.title}” can come back in ${mine ? 'your' : 'their'} daily rows`), fail(toast)).then(() => page.live.reload())}/>}
     {tab === 'home' && (!mine || person.can.playback) && <HomeHint playback={`#${base}/playback`}/>}
@@ -1002,7 +1009,7 @@ export function GroupPage(page: PageProps & {id: string; tab: string}) {
   const group = hub.groups.find(item => item.id === id);
   if (!group) return <p className="empty">This group is gone. <a className="link" href="#/">Back to people</a></p>;
   const edit = (change: (group: Group) => void, note: string, undo?: () => void) => {update(next => change(next.groups.find(item => item.id === id)!)); toast(note, false, undo);};
-  const members = hub.people.filter(person => person.groupId === id), custom = members.filter(person => hasOwnHome(person) || Object.keys(person.settings).length).length;
+  const members = hub.people.filter(person => person.groupId === id), custom = members.filter(person => ownChanges(hub, person).length || Object.keys(person.settings).length).length;
   const props = editor(page, group);
   return <GroupView {...page} group={group} members={members} custom={custom} props={props} removing={removing} setRemoving={setRemoving} edit={edit}/>;
 }
@@ -1020,9 +1027,10 @@ function GroupView(page: PageProps & {id: string; tab: string; group: Group; mem
     <a className="back" href="#/">← People</a>
     <div className="page-head"><h1>{group.name}</h1><p className="muted">Everyone in this group starts here. {members.length} {members.length === 1 ? 'person' : 'people'}{custom ? `, ${custom} with their own changes` : ''}.</p></div>
     <Tabs base={`/group/${id}`} tab={tab} tabs={[['home', 'Home'], ['playback', 'Playback'], ['sources', 'Sources'], ['activity', 'Activity'], ['settings', 'Settings']]}/>
-    {tab === 'home' && <HomeEditor find={link => page.live.call('POST', '/api/lists', {link})} fail={page.toast} level="group" limit={props.resolved.values.limit} listsOk={!!hub.mdblist} keyHint={<>It goes under <a className="link" href="#/hub/home">Hub, Home</a>.</>} rows={withForYou(withKids(placed(sharesOn(groupRows(hub, group), hub.shared)), props.resolved.values.limit === 'kids'))} shared={hub.shared} person={key} order={props.resolved.values.forYouOrder} tag={row => row.origin === 'group' ? 'This group' : undefined} onChange={(rows, note, undo) => edit(target => {target.rows = rows;}, note, undo)}
-      onFollow={group.rows ? () => edit(target => {target.rows = null;}, 'Back to the hub’s Home') : undefined} followLabel="Use the hub’s Home again"
-      above={group.rows ? {rows: withForYou(withKids(placed(sharesOn(hub.rows, hub.shared)), props.resolved.values.limit === 'kids')), name: 'the hub’s Home'} : undefined}/>}
+    {tab === 'home' && <HomeEditor find={link => page.live.call('POST', '/api/lists', {link})} fail={page.toast} level="group" limit={props.resolved.values.limit} listsOk={!!hub.mdblist} keyHint={<>It goes under <a className="link" href="#/hub/home">Hub, Home</a>.</>} rows={withForYou(withKids(placed(sharesOn(groupRows(hub, group), hub.shared)), props.resolved.values.limit === 'kids'))} shared={hub.shared} person={key} order={props.resolved.values.forYouOrder} tag={row => row.origin === 'group' ? 'This group' : undefined}
+      // The group's changes to the hub's Home (learned:D-HM-1).
+      changes={groupChanges(hub, group)} base={hubHome(hub)} onChanges={(home, note, undo) => edit(target => {target.home = home;}, note, undo)} scope={props.scope} from={(row, part) => whence([['hub', hubChanges(hub)]], row, part)}
+      onFollow={() => edit(target => {target.home = [];}, 'Back to the hub’s Home')} followLabel="Use the hub’s Home again" above="the hub’s Home"/>}
     {tab === 'home' && <><ForYouEditor {...props} going={goingOf(key).going} goingOff={goingOf(key).off} places={withForYou(withKids(placed(groupRows(hub, group)), props.resolved.values.limit === 'kids')).filter(row => row.on && isPlace(row.id)).map(row => row.id)}/><HomeHint playback={`#/group/${id}/playback`}/></>}
     {tab === 'playback' && <PlaybackEditor {...props}/>}
     {tab === 'sources' && <SourcesEditor {...props}/>}
@@ -1032,7 +1040,7 @@ function GroupView(page: PageProps & {id: string; tab: string; group: Group; mem
         <Setting title="Name"><NameField label="Group name" value={group.name} onSave={value => edit(target => {target.name = value;}, 'Renamed')}/></Setting>
         <Setting title="Pause playing" hint={group.paused ? `Nobody in ${group.name} can start anything. They can still browse and search. Something already playing runs to its end.` : 'Everyone in this group can still browse and search, but nothing new plays. Their history, settings and devices stay as they are.'}><Switch label="Pause playing for the group" checked={!!group.paused} onChange={value => edit(target => {target.paused = value;}, value ? `${group.name} is paused` : `${group.name} can play again`)}/></Setting>
         <DailyLimit {...props}/>
-        <Setting title="Make a copy" hint="A new group with the same Home, playback and sources. No people."><button type="button" className="ghost small" onClick={() => {let next = slug(`${group.name} copy`); while (hub.groups.some(item => item.id === next)) next += '-2'; update(draft => {draft.groups.push({id: next, name: `${group.name} copy`, rows: structuredClone(group.rows), settings: structuredClone(group.settings)});}); toast('Group copied'); go(`/group/${next}/settings`);}}>Copy</button></Setting>
+        <Setting title="Make a copy" hint="A new group with the same Home, playback and sources. No people."><button type="button" className="ghost small" onClick={() => {let next = slug(`${group.name} copy`); while (hub.groups.some(item => item.id === next)) next += '-2'; update(draft => {draft.groups.push({id: next, name: `${group.name} copy`, rows: null, home: structuredClone(groupChanges(hub, group)), settings: structuredClone(group.settings)});}); toast('Group copied'); go(`/group/${next}/settings`);}}>Copy</button></Setting>
       </div>
       <button type="button" className="danger" disabled={!!members.length || hub.groups.length < 2} onClick={() => setRemoving(true)}>Remove this group</button>
       {hub.groups.length < 2 ? <p className="muted small">It’s the hub’s only group, and a hub needs one. Add another group first.</p> : !!members.length && <p className="muted small">Move or remove its people first.</p>}
@@ -1045,20 +1053,20 @@ function GroupView(page: PageProps & {id: string; tab: string; group: Group; mem
 /* The Home a new hub starts with (defaultRows), and whether the hub's own differs from it: then it can go back to it, after a
    confirm that says what is replaced. One meaning per level: the hub goes back to the starting Home, a group to the hub's, a person
    to their group's. */
-const bareRows = (rows: Row[]) => JSON.stringify(rows.map(({pick: _, ...row}) => row));
-const fromStart = (rows: Row[]) => bareRows(rows) !== bareRows(defaultRows());
 const BACK_TO_START = 'The hub’s Home is replaced by the one a new hub starts with: its rows, in their order, with their names and folders. Rows added here go, and rows switched off come back on as they first were. Groups and people who follow the hub’s Home see it too; a Home with its own changes keeps them.';
 export function HubPage(page: PageProps & {tab: string}) {
   const {hub, update, toast, tab} = page, props = editor(page);
-  const following = hub.groups.filter(group => !group.rows).length;
+  const following = hub.groups.filter(group => !groupChanges(hub, group).length).length;
   return <>
     <a className="back" href="#/">← People</a>
     <div className="page-head"><h1>Hub</h1><p className="muted">What every group starts with, where things play from, and the hub’s own setup. A group or a person can change anything for themselves.</p></div>
     <Tabs base="/hub" tab={tab} tabs={[['home', 'Home'], ['playback', 'Playback'], ['sources', 'Sources'], ['status', 'Status'], ['general', 'General']]}/>
     {/* The two keys the rows are built from sit above them (Catalogs). What the MDBList one adds is said there, so nothing
         below repeats it. */}
-    {tab === 'home' && <><Catalogs hub={hub} live={page.live} toast={toast}/><HomeEditor find={link => page.live.call('POST', '/api/lists', {link})} fail={page.toast} level="hub" limit={hub.defaults.limit} listsOk={!!hub.mdblist} keyHint="It goes under Catalogs, above the rows." rows={withForYou(placed(sharesOn(hub.rows, hub.shared)))} shared={hub.shared} order={props.resolved.values.forYouOrder} tag={() => undefined} onChange={(rows, note, undo) => {update(next => {next.rows = rows;}); toast(note, false, undo);}}
-      onFollow={fromStart(hub.rows) ? () => {update(next => {next.rows = defaultRows();}); toast('Back to the starting Home');} : undefined} followLabel="Back to the starting Home" followBody={BACK_TO_START}/><p className="muted small foot">{following} of {hub.groups.length} groups follow this Home.</p><ForYouEditor {...props} going={goingOf('').going} goingOff={goingOf('').off} places={withForYou(placed(hub.rows)).filter(row => row.on && isPlace(row.id)).map(row => row.id)}/><HomeHint playback="#/hub/playback"/></>}
+    {tab === 'home' && <><Catalogs hub={hub} live={page.live} toast={toast}/><HomeEditor find={link => page.live.call('POST', '/api/lists', {link})} fail={page.toast} level="hub" limit={hub.defaults.limit} listsOk={!!hub.mdblist} keyHint="It goes under Catalogs, above the rows." rows={withForYou(placed(sharesOn(hubHome(hub), hub.shared)))} shared={hub.shared} order={props.resolved.values.forYouOrder} tag={() => undefined}
+      // The hub's changes to the starting Home (learned:D-HM-1).
+      changes={hubChanges(hub)} base={START()} onChanges={(home, note, undo) => {update(next => {next.home = home;}); toast(note, false, undo);}} scope={props.scope} from={() => 'hub'}
+      onFollow={() => {update(next => {next.home = [];}); toast('Back to the starting Home');}} followLabel="Back to the starting Home" followBody={BACK_TO_START}/><p className="muted small foot">{following} of {hub.groups.length} groups follow this Home.</p><ForYouEditor {...props} going={goingOf('').going} goingOff={goingOf('').off} places={withForYou(placed(hubHome(hub))).filter(row => row.on && isPlace(row.id)).map(row => row.id)}/><HomeHint playback="#/hub/playback"/></>}
     {tab === 'playback' && <PlaybackEditor {...props}/>}
     {tab === 'sources' && <SourcesEditor {...props}/>}
     {/* Status: how it all stands and what needs a look, with today's use and the daily budget (it was called Health until 9 Dec;
@@ -2060,7 +2068,7 @@ export function SetupPage({hub, go, update, toast, live, signedIn, needCode, lin
       const person = newPerson({...hub, people: []}, text, group.id);
       const finish = () => {
         update(next => {
-          next.defaults = {...defaultSettings(), quality, debrid: service}; next.rows = defaultRows(); next.groups = [group]; next.people = [person];
+          next.defaults = {...defaultSettings(), quality, debrid: service}; next.rows = defaultRows(); next.home = []; next.groups = [group]; next.people = [person];
         });
         toast('You’re set up'); go(`/person/${person.id}/settings`);
       };

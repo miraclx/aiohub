@@ -22,26 +22,30 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](conf
 
 ![A person's Home on the hub's website](images/home.png)
 
-- **A Home of their own.** Rows they can rename, reorder, switch off or add, on the Home tab of their page. A person's Home
-  follows their group's, and a group's the hub's, until something on it is changed; it then says so, with the way back: "Go
-  back to Family's Home" for a person, "Use the hub's Home again" for a group, and for the hub's own "Back to the starting
-  Home", the one a new hub starts with, after saying what it replaces.
+- **A Home of their own, kept as its changes.** Rows they can rename, reorder, switch off, shuffle or add, and folders they can
+  rename, reorder or hide, on the Home tab of their page. A person's Home is their group's with their own changes, a group's the
+  hub's with the group's, and the hub's the starting Home with the hub's. Each part follows the Home above on its own until it is
+  changed here: a row's switch, name, place and Shuffle, and each folder's place, name and switch. A change above reaches every Home
+  that has not changed that part, and never one that has. Dragging a row places that row alone, right after the row now before it;
+  every other row keeps the order above. "Reset to the hub's Home" (a group's), "Reset to Family's Home" (a person's) and "Back to the
+  starting Home" (the hub's) put all of it back at once, after asking (learned:D-HM-1).
 - **Every row in its place, on or off.** The Home list holds all of a Home's rows in order: a drag handle, a picture, the name and
   a switch on each line. A row switched off stays where it is, greyed, and can still be dragged, so the order can be planned before
   it is on; nothing is hidden. Its folders, their order and names, and Shuffle are kept as they were. Add row lists only rows the
   Home doesn't have yet (one there already, on or off, is dimmed and says so). A row someone added (a list, a ready-made or shared
-  row, an extra daily row) can also be removed from its sheet, under the line "Just want it hidden? Use its switch instead.": it
+  row, an extra daily row) says "Added · remove" on its line, and can also be removed from its sheet, under the line "Just want it
+  hidden? Use its switch instead.": it
   leaves the list, and Add row offers it again as new. Nothing is asked; the toast has Undo, which puts it back where it was, as it
   was. Built-in rows have only their switch. Someone who may arrange but not add rows switches rows on and off the same way.
 - **Each row pictured as it is in the apps.** A row of titles, a single list added as a row included, shows its posters; a collection
   (My lists, Lists I liked, Shared by a name, a row of folders) shows its tiles' pictures as the apps do, stacked the same way, up to
   three (learned:D-HM-2).
-- **What differs from the Home above.** A person's Home of their own, or a group's, shows how it differs from the one it would
-  follow in the list itself. A filled dot beside a row added or switched on there, an outlined one beside a row moved, renamed or with
-  its folders arranged there; its words on hover or a tap ("Moved here", "Renamed from Trending Movies"). A row the Home above
-  shows and this one has switched off is greyed in its place like any row switched off, its dot saying "Switched off here". One
-  added there after this Home went its own way stands dimmed at its place ("New on the Family group's Home"), with Add here. "Reset to the hub's Home" sits beside "Drag to reorder", only when there is something to
-  reset (asked first). Worked out on the site from the two Homes; nothing more is kept. A Home that follows the one above says none of it.
+- **Changed or following, as a setting.** Each row says on its line whose it follows ("Everyone", or the group's name), or "Changed ·
+  reset" once anything of it was changed on this Home; reset makes that row follow again, wholly. In its sheet so do its Name, its
+  Shuffle and each of its folders. On the hub's Home a part says "Changed · reset" only while it differs from the starting Home. A row
+  added above simply arrives in its place. "Reset to …" sits beside "Drag to reorder", only while this Home has a change of its own.
+  Homes kept whole before 13 Dec 2026 were each turned into their changes once, against the Home above as it was then, so nothing
+  changed in anyone's apps; `node scripts/homes.mjs` lists every Home's changed parts, for the manager to read through once.
 - **Opens at once.** The hub answers an app from the last good copy of that person's Home and asks for a fresh one behind it.
   After they watch, tick, save, drop or change a setting, the app waits for the new answer, so nothing looks undone. A daily row
   just picked is made ahead too, once its pick reaches their setup, so its first open is from a copy as well.
@@ -92,9 +96,9 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](conf
   until switched on under Kinds of pick.
 - **Kinds of pick.** One list under the rows: each kind in order, what it gives today and why, and which row holds it (a kind in
   two rows names each row's pick beside its number: "Row 1 Before Dune: Part Three", "Row 3 Before Avengers: Doomsday"). Higher in
-  the list wins more often; drag to reorder, switch a kind off (its place keeps its weight), Reset order. Each kind's switch is set
-  on its own, for the hub, a group or one person: someone who switches one kind still follows the hub or their group for every
-  other, and each line says where its switch is from, with its own reset.
+  the list wins more often; drag to reorder, switch a kind off (its place keeps its weight). Each kind's place and switch are set on
+  their own, for the hub, a group or one person, as a Home's rows are: dragging one kind places that kind alone, someone who changes
+  one kind still follows the hub or their group for every other, and each line says where it is from, or "Changed · reset".
 - **The order stays true through the day.** Rows are picked once a day, but what makes a row timely moves with the clock: a release
   comes nearer, a fresh watch fades, the season's heart begins. When that would change the order, Home is laid out again from the
   day's rows, at most once an hour, with nothing looked up. A row swapped in by hand stays until the next pick.

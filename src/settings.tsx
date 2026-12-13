@@ -4,7 +4,7 @@ import {DragDropProvider} from '@dnd-kit/react';
 import {isSortableOperation, useSortable} from '@dnd-kit/react/sortable';
 import type {Live} from './live';
 import {resetIn} from './live';
-import {FOR_YOU_KINDS, LABEL_EXAMPLES, startsOn, LANGUAGES, MARKS, allServices, budgetOf, defaultAddons, defaultSettings, arrange, labelKind, labelText, offOf, orderOf, reasonOf, said, scoreOf, shareLimit, signUp, storedWatched, subtitleLanguage, watchedTitles} from './data';
+import {FOR_YOU_KINDS, LABEL_EXAMPLES, startsOn, LANGUAGES, MARKS, allServices, budgetOf, defaultAddons, defaultSettings, arrange, labelKind, labelText, offOf, orderOf, placedAfter, reasonOf, said, scoreOf, shareLimit, signUp, storedWatched, subtitleLanguage, watchedTitles} from './data';
 import type {AudioMode, ForYouDetail, Hub, Label, Reach, Resolved, Settings, Shown, SubtitleMode, Watched} from './data';
 import {Chips, Confirm, FromPill, Segments, Setting, Switch, hash} from './ui';
 import type {Scope, Toast} from './ui';
@@ -14,8 +14,12 @@ export interface EditorProps {
   hub: Hub; resolved: Resolved; scope: Scope; mine?: boolean;
   set: <K extends keyof Settings>(key: K, value: Settings[K], note?: string) => void;
   reset: (key: keyof Settings) => void;
-  /* One kind of pick switched at this level (true or false), or back to the level above's (null): data.ts, switchesOf. */
+  /* One kind of pick switched at this level (true or false), or back to the level above's (null): data.ts, switchesOf. `placeKinds`: this
+     level's places in the order of kinds, as they now are (Settings, forYouPlaces); `resetKind`, a kind's switch and place both back to
+     the level above's, with this level's places as they are then. */
   switchKind: (id: string, on: boolean | null, note: string) => void;
+  placeKinds: (places: {id: string; after: string | null}[], note: string) => void;
+  resetKind: (id: string, places: {id: string; after: string | null}[], note: string) => void;
   update: (change: (hub: Hub) => void) => void; toast: Toast;
   live: Live;
   /* On a person's own page: whether their MDBList sync is on, which Watched titles' "Left out everywhere" goes by beyond the rows
@@ -353,15 +357,13 @@ function noneOf(kind: string, code: string, words: Words) {
    it would give now and which rows it is on, worked out here as the order or a switch changes, from what the hub already has (nothing is
    asked of it): on a person's page their day's picks and options (foryou.ts), each with how it scored; on the hub's or a group's, what is
    going on there (`going`, foryou.ts goingHere), and the kinds from what someone watches say they are each person's. Set for the hub or a
-   group, or changed for one person, like any setting: one order (forYouOrder), with its own reset, and each kind's switch on its own
-   (forYouKinds, data.ts switchesOf): each line says where its switch is from and can go back to it, so someone who switches one kind
-   follows the level above for the rest. On a person's page also the titles they left out for good, each of which can be allowed again.
+   group, or changed for one person, each kind on its own, as a Home's rows are (learned:D-HM-1): its switch (forYouKinds, data.ts
+   switchesOf) and its place (forYouPlaces: dragging one kind places that kind alone, right after the one now before it). Each line's
+   pill says where the kind follows, or "Changed · reset" where its switch or its place was changed at this level, and reset puts both
+   back, so someone who changes one kind follows the level above for the rest. On a person's page also the titles they left out for good, each of which can be allowed again.
    (Where Because you watched looked, forYouBecause, is retired: a value saved before is kept and changes nothing.) */
-export function ForYouEditor({resolved: {values, from, kinds}, scope, set, reset, switchKind, mine, never = [], onForget, detail, going, goingOff = [], places = []}: EditorProps & {never?: {seed: string; title: string}[]; onForget?: (item: {seed: string; title: string}) => void; detail?: ForYouDetail; going?: (Shown & {each?: true})[]; goingOff?: string[]; places?: string[]}) {
+export function ForYouEditor({resolved: {values, kinds, places: placesHere, placedAt}, scope, switchKind, placeKinds, resetKind, mine, never = [], onForget, detail, going, goingOff = [], places = []}: EditorProps & {never?: {seed: string; title: string}[]; onForget?: (item: {seed: string; title: string}) => void; detail?: ForYouDetail; going?: (Shown & {each?: true})[]; goingOff?: string[]; places?: string[]}) {
   const order = orderOf(values.forYouOrder), off = offOf(values);
-  // The order is one setting with its own reset (the retired forYouBecause goes with it); each kind's switch has its own (kindFrom).
-  const parent = scope.level === 'own' ? scope.names.group : scope.level === 'group' ? scope.names.hub : 'default';
-  const orderHere = scope.level === 'hub' ? (values.forYouOrder ?? []).length > 0 : from.forYouOrder === scope.level;
   const kind = (id: string) => FOR_YOU_KINDS.find(item => item.id === id)!, person = scope.level === 'own';
   const words: Words = mine ? {you: 'you', your: 'your', youve: 'you’ve', them: 'you', watched: 'watched or downloaded'} : person ? {you: 'they', your: 'their', youve: 'they’ve', them: 'them', watched: 'watched or downloaded'} : {you: 'they', your: 'their', youve: 'they’ve', them: 'them', watched: 'watched'};
   // What each row would hold, scored by the order as it is now: a person's picks and options, else what is going on here; kept rows stay.
@@ -378,22 +380,25 @@ export function ForYouEditor({resolved: {values, from, kinds}, scope, set, reset
       none: mineOnly || best || (going && goingOff.includes(id)) ? undefined : detail || going ? noneOf(id, code ?? 'none', words) : undefined,
       rows: places.filter(place => holds(place)?.kind === id).map(place => ({row: `${number(place)}${kept(place) ? ' · kept' : ''}`, give: giveOf(holds(place)!, kind(id).title, words)}))};
   };
-  const save = (next: string[]) => set('forYouOrder', next, 'Order saved');
   const toggle = (id: string, on: boolean) => switchKind(id, on, on ? `${kind(id).title} can be picked` : `${kind(id).title} won’t be picked`);
-  // Where a kind's switch is from: at the hub, changed from how it starts; below it, the hub's or the group's, or changed here.
-  const kindFrom = (id: string) => <FromPill title={kind(id).title} from={kinds[id]} scope={scope} changed={!off.includes(id) !== startsOn(id)}
-    onReset={() => switchKind(id, null, scope.level === 'hub' ? `${kind(id).title} back to the default` : `${kind(id).title} follows ${parent} again`)}/>;
+  // Where a kind is from, its switch or its place: at the hub, changed from how it starts; below it, the hub's or the group's, or changed
+  // here. Its reset puts both back; any kind placed right after it here goes after the one before it.
+  const kindFrom = (id: string) => {
+    const at = order.indexOf(id), before = at > 0 ? order[at - 1] : null, back = placesHere.filter(place => place.id !== id).map(place => place.after === id ? {...place, after: before} : place);
+    return <FromPill title={kind(id).title} from={kinds[id]} scope={scope} changed={!off.includes(id) !== startsOn(id) || placedAt[id] === 'hub'}
+      onReset={() => resetKind(id, back, scope.level === 'hub' ? `${kind(id).title} is as it starts again` : `${kind(id).title} follows ${scope.level === 'own' ? scope.names.group : scope.names.hub} again`)}/>;
+  };
   // Daily rows with nothing good enough today, on a person's page.
   const empty = detail && places.filter(place => !holds(place)).map(number);
   return <div className="for-you-set">
-    <h3 className="sub kinds-head">Kinds of pick{orderHere ? <button type="button" className="from own" onClick={() => {reset('forYouOrder'); if (values.forYouBecause && scope.level !== 'hub') reset('forYouBecause');}} aria-label={`Reset order to ${parent}`}>Order changed · Reset order</button>
-      : scope.level !== 'hub' && <span className="from">Order from {from.forYouOrder === 'group' ? scope.names.group : scope.names.hub}</span>}</h3>
+    <h3 className="sub kinds-head">Kinds of pick</h3>
     <div className="card kinds-card">
       <p className="muted lead">{`Each day every kind below offers its best for ${person ? words.them : 'each person'}, and the best of all fill the daily rows, the best highest, three of a kind at most. Higher in this list wins more often, though a strong reason can still win: on ${person ? words.your : 'their'} watchlist, out this week, watched lately. A row with nothing good enough that day is left off Home.`}</p>
       <DragDropProvider onDragEnd={event => {
         if (event.canceled || !isSortableOperation(event.operation) || !event.operation.source) return;
+        // Only the kind dragged is placed here, right after the one now before it.
         const was = order.indexOf(String(event.operation.source.id)), to = event.operation.source.index;
-        if (was >= 0 && was !== to) save(moved(order, was, to));
+        if (was >= 0 && was !== to) {const next = moved(order, was, to); placeKinds(placedAfter(placesHere, order[was], to ? next[to - 1] : null, was ? order[was - 1] : null), 'Order saved');}
       }}><ol className="kinds" aria-label="Kinds of pick, in order">{order.map((id, index) => <KindLine key={id} line={lineOf(id)} index={index} onSwitch={on => toggle(id, on)} from={kindFrom(id)}/>)}</ol></DragDropProvider>
       <p className="muted small foot">{`${empty?.length ? `${said(empty)} ${empty.length === 1 ? 'has' : 'have'} nothing good enough today, so ${empty.length === 1 ? 'it’s' : 'they’re'} off Home. ` : ''}Downloads shape ${words.your} daily rows, but are never marked watched or sent to Trakt or MDBList.`}</p>
     </div>

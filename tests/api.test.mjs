@@ -525,8 +525,9 @@ test('the player address: each person on their own AIOMetadata setup, one kept s
   const changed = hubHome().config; assert.equal(changed.keptByTheServer, true);
   // Trending is Trakt's chart: switched off, it leaves the setup.
   assert.ok(!changed.catalogs.some(row => row.id === 'trakt.trending.shows' || row.name === 'Hot Shows'));
-  // Ben follows the hub's Home, so the row leaves his setup too; Ada has a Home of her own, which keeps it.
-  assert.ok(!playerOf('Benjamin').config.catalogs.some(row => /^(trakt\.trending\.shows|custom\.aiohub_rows\.series\.trending)$/.test(row.id))); assert.ok(playerOf('Ada L').config.catalogs.some(row => row.id === 'custom.aiohub_rows.series.trending' && row.name === 'Trending Shows'));
+  // Ben follows the hub's Home, so the row leaves his setup too; so does Ada's: her Home has changes of its own, but not of that row,
+  // which follows the hub's (learned:D-HM-1).
+  for (const name of ['Benjamin', 'Ada L']) assert.ok(!playerOf(name).config.catalogs.some(row => /^(trakt\.trending\.shows|custom\.aiohub_rows\.series\.trending)$/.test(row.id)), name);
   // The collection rows need an MDBList key. Without one they stay out; with one they travel as folders over lists, each placed
   // after the plain row above it, to the hub's Home and to each person's own setup.
   assert.deepEqual(changed.collections, []); assert.deepEqual(playerOf('Benjamin').config.collections, []); assert.equal((await owner('GET', '/api/state')).body.hub.mdblist, false);
@@ -1356,15 +1357,15 @@ test('what a group or a person changes for themselves reaches the players as the
   const later = (await owner('GET', '/api/state')).body.hub;
   assert.equal((await owner('PUT', '/api/hub', {...later, addons: later.addons.filter(item => item.id !== 'custom-9x'), defaults: {...later.defaults, sources: later.defaults.sources.filter(item => item !== 'custom-9x')}})).status, 200);
   assert.deepEqual((await owner('POST', '/api/sync', {})).body, {state: 'ok'}); assert.ok(!players().presets.some(item => item.options.manifestUrl === 'https://example.org/manifest.json'));
-  // The group gets a Home of its own: it reaches the group's setup and whoever in the group follows it (Ben; Ada keeps her own
-  // Home), with no setup more. Following the defaults again removes the group's setup.
+  // The group switches a row off on its Home: it reaches the group's setup and whoever in the group has not changed that row (Ben, and
+  // Ada, whose own changes are of other rows: learned:D-HM-1), with no setup more. Following the defaults again removes the group's setup.
   const rows = hub.rows.map(row => row.id === 'top-movies' ? {...row, on: false} : row), saved = (await owner('GET', '/api/state')).body.hub.groups[0];
   // (A person's is the hub's row, not sent while off; the hub's own setup and a group's, used by no app, keep AIOMetadata's, off in place.)
   const top = home => home.config.catalogs.find(row => /^(tmdb\.top_rated|custom\.aiohub_rows\.movie\.top_rated)$/.test(row.id) && row.type === 'movie')?.enabled ?? false;
   assert.deepEqual([top(groupHomes()[0]), top(playerOf('Benjamin')), top(playerOf('Ada L')), top(hubHome())], [true, true, true, true]);
   assert.equal((await owner('PUT', `/api/groups/${group.id}`, {name: group.name, rows, settings: saved.settings, v: saved.v})).status, 200);
   const homes = fake.homes.size; assert.deepEqual((await owner('POST', '/api/sync', {})).body, {state: 'ok'}); assert.equal(fake.homes.size, homes);
-  assert.deepEqual([top(groupHomes()[0]), top(playerOf('Benjamin')), top(playerOf('Ada L')), top(hubHome())], [false, false, true, true]);
+  assert.deepEqual([top(groupHomes()[0]), top(playerOf('Benjamin')), top(playerOf('Ada L')), top(hubHome())], [false, false, false, true]);
   assert.ok(!players().variants.some(item => item.script.includes('manifestUrl')));
   const again = (await owner('GET', '/api/state')).body.hub.groups[0];
   assert.equal((await owner('PUT', `/api/groups/${group.id}`, {name: group.name, rows: null, settings: {}, v: again.v})).status, 200);
@@ -3376,12 +3377,13 @@ test('a shared list on the hub’s or a group’s Home reaches everyone followin
   const who = (name, group, extra = {}) => ({...newPerson(hub, name, group), ...extra}), ben = who('Ben', 'g'), dot = who('Dot', 'f'), ada = who('Ada', 'g', {id: 'ada', history: {username: 'a', again: false}});
   const sharedOf = (person, on = hub) => personRows(on, person).filter(row => /^shared/.test(row.id)).map(row => [row.id, row.title, row.kind, row.on]);
   // Ben follows the hub's Home: the collection, counted as it is now. Dot follows her group's: the list. A Home made their own keeps it.
-  assert.deepEqual(sharedOf(ben), [[ADA, 'Shared by Ada', 'Collection · 2 lists', true]]); assert.deepEqual(sharedOf(dot), [[LIKED, 'Liked one', 'List', true]]);
+  // (Her group's Home was kept whole without the hub's collection: read as its changes, that row is there, off: learned:D-HM-1.)
+  assert.deepEqual(sharedOf(ben), [[ADA, 'Shared by Ada', 'Collection · 2 lists', true]]); assert.deepEqual(sharedOf(dot), [[LIKED, 'Liked one', 'List', true], [ADA, 'Shared by Ada', 'Collection · 2 lists', false]]);
   const benOwn = who('Ben', 'g', {rows: personRows(hub, ben)}); assert.deepEqual(sharedOf(benOwn), sharedOf(ben));
   // One list unshared: the collection keeps the other, the row that was that list goes. Nothing shared: gone from every Home, the
   // hub's and the group's as the site shows them too.
   const one = {...hub, shared: [{...shared[0], lists: [shared[0].lists[0]]}]};
-  assert.deepEqual(sharedOf(ben, one), [[ADA, 'Shared by Ada', 'Collection · 1 list', true]]); assert.deepEqual(sharedOf(dot, one), []);
+  assert.deepEqual(sharedOf(ben, one), [[ADA, 'Shared by Ada', 'Collection · 1 list', true]]); assert.deepEqual(sharedOf(dot, one), [[ADA, 'Shared by Ada', 'Collection · 1 list', false]]);
   for (const person of [ben, dot, benOwn]) assert.deepEqual(sharedOf(person, {...hub, shared: undefined}), [], person.name);
   assert.deepEqual(sharesOn(hub.rows, undefined).filter(row => /^shared/.test(row.id)), []); assert.equal(sharesOn(hub.rows, shared)[0].kind, 'Collection · 2 lists');
   // Never another hub's: the same ids shared elsewhere are not this hub's, so the row is on nobody's Home here.
@@ -3408,7 +3410,7 @@ test('a shared list on the hub’s or a group’s Home reaches everyone followin
 test('Up Next is offered only with Trakt connected and its sync off; switched on it stays, saying when the app’s own Next Up covers it; from the Home above it reaches only those it is offered to', {skip: !process.features.typescript}, async () => {
   const {registerHooks} = await import('node:module');
   const hooks = registerHooks({load: (url, context, next) => url.endsWith('.json') ? {format: 'module', source: `export default ${readFileSync(new URL(url), 'utf8')}`, shortCircuit: true} : next(url, context)});
-  const {defaultRows, defaultSettings, linkedOf, newPerson, personRows, placed, quietOf, rowsOf, withWaiting} = await import('../src/data.ts'); hooks.deregister();
+  const {defaultRows, defaultSettings, hubHome, linkedOf, newPerson, personRows, quietOf, rowsOf} = await import('../src/data.ts'); hooks.deregister();
   const on = rows => rows.map(row => row.id === 'up-next' ? {...row, on: true} : row), hub = {rows: defaultRows(), defaults: defaultSettings(), groups: [{id: 'g', name: 'G', rows: null, settings: {}}], people: []};
   const who = (extra = {}, at = hub) => ({...newPerson(at, 'Ada', 'g'), ...extra}), upNext = (person, at = hub) => personRows(at, person).find(row => row.id === 'up-next');
   // (Without Trakt, once they played something here: no row of their own is filled before.)
@@ -3427,12 +3429,11 @@ test('Up Next is offered only with Trakt connected and its sync off; switched on
   const hubOn = {...hub, rows: on(hub.rows)};
   assert.equal(upNext(who(none, hubOn), hubOn), undefined); assert.equal(upNext(who(synced, hubOn), hubOn), undefined); assert.equal(upNext(who(trakt, hubOn), hubOn).on, true);
   assert.equal(upNext(who({...none, picks: {'up-next': true}}, hubOn), hubOn).on, true);
-  // A Home made their own from it (the site saves what they see, and what waits as the Home above had it): off for those not offered
-  // it, as it was for those who are.
-  const saved = extra => {const person = who(extra, hubOn); return withWaiting(personRows(hubOn, person), placed(hubOn.rows), linkedOf(hubOn, person)).find(row => row.id === 'up-next')?.on;};
-  assert.deepEqual([saved(none), saved(synced), saved(trakt)], [false, false, true]);
+  // A Home with changes of its own elsewhere still follows the Home above for Up Next: it reaches only those it is offered to.
+  const saved = extra => upNext(who({...extra, home: [{id: 'trending-movies', on: false}]}, hubOn), hubOn)?.on;
+  assert.deepEqual([saved(none), saved(synced), saved(trakt)], [undefined, undefined, true]);
   // The Worker's own (rowsOf, as native.ts and ahead.ts call it): the same.
-  const sent = has => rowsOf(null, hubOn.rows, {lists: false, watched: true, ...has}).find(row => row.id === 'up-next')?.on;
+  const sent = has => rowsOf(null, hubHome(hubOn), {lists: false, watched: true, ...has}).find(row => row.id === 'up-next')?.on;
   assert.deepEqual([sent({trakt: true}), sent({trakt: true, synced: true}), sent({trakt: false})], [true, undefined, undefined]);
 });
 test('the lists under the ready-made folders and rows are checked once a week with the hub’s MDBList key, a few a run, and those gone or nearly empty are named', {skip: !process.features.typescript}, async () => {
@@ -3675,38 +3676,107 @@ test('Up Next goes by the furthest episode finished: a rewatch of an early one, 
     assert.deepEqual(watched.here.shows.map(item => [item.done, item.doneAt]), [[30005, day(21)], [30005, day(12)]]);
   } finally {globalThis.fetch = was;}
 });
-/* A Home with its own changes against the Home above (src/data.ts, differences), as the editor marks it: worked out from the two lists. */
-test('Home differences: added, switched on, gone above, moved, renamed, arranged, only above, and new above since; a pick place’s name is never a rename; add here lands after the row before it', {skip: !process.features.typescript}, async () => {
+/* A Home kept as its changes to the Home above (src/data.ts, HomeChange; learned:D-HM-1), as the site and the Worker both put it together. */
+test('Home as its changes: a change above reaches each Home below that did not change that part and never one that did; one row dragged is that row alone; a row reset follows again', {skip: !process.features.typescript}, async () => {
   const {registerHooks} = await import('node:module');
   const hooks = registerHooks({load: (url, context, next) => url.endsWith('.json') ? {format: 'module', source: `export default ${readFileSync(new URL(url), 'utf8')}`, shortCircuit: true} : next(url, context)});
-  const {addFrom, current, differences} = await import('../src/data.ts'); hooks.deregister();
-  const r = (id, extra = {}) => ({id, title: id.toUpperCase(), kind: 'Movies', source: 'TMDB', origin: 'hub', on: true, ...extra}), ids = rows => rows.map(row => row.id);
-  const above = [r('a'), r('b'), r('c'), r('d'), r('e'), r('f', {on: false}), r('for-you-1'), r('new'), r('off', {on: false}), r('g')];
-  // b and a swapped (one of two said moved: here the later); c renamed; d off here; e's folders arranged; f switched on; mine added here; old gone above; for-you-1 named by its pick.
-  const here = [r('b'), r('a'), r('c', {title: 'SEE'}), r('d', {on: false}), r('e', {tiles: [{id: 'x', hidden: true}]}), r('f'), r('mine', {origin: 'group'}), r('old'), r('for-you-1', {title: 'Before Dune'}), r('g')];
-  const got = differences(here, above, 'group', 'the hub’s Home');
-  assert.deepEqual(got.marks, {a: {added: false, says: 'Moved here'}, c: {added: false, says: 'Renamed from C'}, e: {added: false, says: 'Folders arranged here'}, f: {added: true, says: 'Switched on here'},
-    mine: {added: true, says: 'Added here'}, old: {added: true, says: 'No longer on the hub’s Home'}});
-  assert.deepEqual(ids(got.only), ['d']); assert.deepEqual(ids(got.fresh), ['new'], 'a row off above is nothing new'); assert.equal(got.count, 7, 'the marks and the row only above; new above is not a change here');
-  // One row moved far down is the one said moved, not all it passed.
-  assert.deepEqual(Object.keys(differences([r('b'), r('c'), r('d'), r('a')], [r('a'), r('b'), r('c'), r('d')], 'own', 'x').marks), ['a']);
-  // A person's row from their group's Home that the group has since dropped: not theirs, so not said added.
-  assert.deepEqual(differences([r('x', {origin: 'group'}), r('y', {origin: 'own'})], [], 'own', 'the Family group’s Home').marks, {x: {added: true, says: 'No longer on the Family group’s Home'}, y: {added: true, says: 'Added here'}});
-  // Moved and renamed, both said; the same Home says nothing.
-  assert.deepEqual(differences([r('a'), r('c'), r('b', {title: 'BEE'})], [r('a'), r('b'), r('c')], 'own', 'x').marks, {b: {added: false, says: 'Moved here · Renamed from B'}});
-  assert.deepEqual(differences(above, above, 'own', 'x'), {marks: {}, only: [], fresh: [], count: 0});
-  // A Home saved before the pictures moved (public/art) names its folders by the old pictures: the same folders, not arranged here,
-  // whether it was read as it is now (current) or not; folders it did arrange are still said.
-  const genres = JSON.parse(readFileSync('src/collections.json', 'utf8')).find(item => item.row === 'movies-by-genre').folders;
-  const now = genres.map(({title, image}) => ({title, image})), then = genres.map(({title, image, was, titles}) => ({title: titles?.[0] ?? title, image: was?.at(-1) ?? image}));
-  assert.ok(then.every((cover, n) => cover.image !== now[n].image), 'every folder had another picture');
-  const g = covers => r('movies-by-genre', {kind: 'Collection', covers});
-  assert.deepEqual(differences([g(then)], [g(now)], 'group', 'x').marks, {}); assert.deepEqual(differences([g(now)], [g(then)], 'own', 'x').marks, {});
-  assert.deepEqual(differences(current([g(then)]), current([g(now)]), 'group', 'x').marks, {});
-  assert.deepEqual(differences([g([...then].reverse())], [g(now)], 'group', 'x').marks, {'movies-by-genre': {added: false, says: 'Folders arranged here'}});
-  // Add here: after the nearest row before it above that this Home holds (off ones count), else first; on.
-  assert.deepEqual(ids(addFrom(here, above, r('new'))), ['b', 'a', 'c', 'd', 'e', 'f', 'mine', 'old', 'for-you-1', 'new', 'g']);
-  assert.deepEqual(ids(addFrom([r('z')], [r('n'), r('z')], r('n', {on: false}))), ['n', 'z']); assert.equal(addFrom([r('z')], [r('n'), r('z')], r('n', {on: false}))[0].on, true);
+  const {START, changedParts, groupHome, homeAt, hubHome, ordered, placedAfter, put, rowsOf, sets, whence} = await import('../src/data.ts'); hooks.deregister();
+  const ids = rows => rows.map(row => row.id), row = (rows, id) => rows.find(item => item.id === id), has = {trakt: true, lists: false, watched: true};
+  // The hub renames Trending Movies; the group switches Top Rated Shows off and renames Trending Movies its own way; Ada moves Genres first.
+  const hub = {home: [{id: 'trending-movies', title: 'Hot Films'}]}, group = {home: [{id: 'top-series', on: false}, {id: 'trending-movies', title: 'Films Now'}]}, ada = {home: [{id: 'movies-by-genre', after: null}]};
+  const theirs = (h = hub, g = group, a = ada) => rowsOf(a, groupHome(g, hubHome(h)), has);
+  assert.equal(row(theirs(), 'trending-movies').title, 'Films Now'); assert.equal(row(theirs(), 'top-series').on, false); assert.equal(theirs()[0].id, 'movies-by-genre');
+  // Above: the hub renames Top Rated Movies and Top Rated Shows, switches Popular Movies on, moves Trending Shows to the top and adds a row
+  // after Trending Movies. What the group and Ada did not change reaches them; what they changed never does.
+  const later = {home: [...hub.home, {id: 'top-movies', title: 'Top Films'}, {id: 'top-series', title: 'Top Shows'}, {id: 'popular-movies', on: true}, {id: 'trending-series', after: null}, {id: 'sg.bond', added: {id: 'sg.bond', title: 'James Bond', kind: 'Movies, in order', source: 'TMDB', origin: 'hub', on: true}, after: 'trending-movies'}]};
+  const now = theirs(later);
+  assert.equal(row(now, 'top-movies').title, 'Top Films'); assert.equal(row(now, 'popular-movies').on, true); assert.equal(row(now, 'trending-movies').title, 'Films Now', 'the group’s own name');
+  assert.deepEqual([row(now, 'top-series').title, row(now, 'top-series').on], ['Top Shows', false], 'renamed above, still off as the group has it');
+  assert.deepEqual(ids(now).slice(0, 2), ['movies-by-genre', 'trending-series'], 'her own first; the hub’s move after it'); assert.equal(ids(now)[ids(now).indexOf('trending-movies') + 1], 'sg.bond', 'new above, in its place');
+  // One row dragged is that row alone: only its entry changes, and every other row keeps the order above.
+  const base = groupHome(group, hubHome(later)), before = rowsOf({home: []}, base, has), at = ids(before).indexOf('top-movies');
+  const dragged = placedAfter([], 'top-movies', 'watchlist', before[at - 1].id), after = rowsOf({home: dragged}, base, has);
+  assert.deepEqual(dragged, [{id: 'top-movies', after: 'watchlist'}]); assert.deepEqual(ids(after).filter(id => id !== 'top-movies'), ids(before).filter(id => id !== 'top-movies')); assert.equal(ids(after)[ids(after).indexOf('watchlist') + 1], 'top-movies');
+  // Dragged again: still the one entry, the latest; one placed right after it moves where it was, so nothing else moves.
+  const both = placedAfter(placedAfter(dragged, 'top-series', 'top-movies', 'top-movies'), 'top-movies', null, 'watchlist'), shown = rowsOf({home: both}, base, has);
+  assert.deepEqual(both, [{id: 'top-series', after: 'watchlist'}, {id: 'top-movies', after: null}]); assert.equal(ids(shown)[0], 'top-movies'); assert.equal(ids(shown)[ids(shown).indexOf('watchlist') + 1], 'top-series');
+  // Of two placed after the same row, the later is nearer; one after a row that is not here keeps its own place.
+  assert.deepEqual(ordered(['a', 'b', 'c', 'd'], [{id: 'c', after: 'a'}, {id: 'd', after: 'a'}]), ['a', 'd', 'c', 'b']); assert.deepEqual(ordered(['a', 'b', 'c'], [{id: 'b', after: 'gone'}]), ['a', 'b', 'c']);
+  // Reset: a row's entry dropped (or one part of it) follows the Home above again, wholly, including what changed there since.
+  const g2 = {home: put(group.home, 'trending-movies', was => ({...was, title: undefined}))}; assert.deepEqual(g2.home, [{id: 'top-series', on: false}]);
+  assert.equal(row(theirs(later, g2), 'trending-movies').title, 'Hot Films'); assert.deepEqual(put([{id: 'x', on: false}], 'x', was => ({...was, on: undefined})), [], 'nothing left set: not kept');
+  // Folders: each its own; the hub hides one and renames another, the group moved a third; all three as each level has them.
+  const shipped = row(START(), 'movies-by-genre').covers.map(cover => cover.image), [f1, f2, f3] = shipped;
+  const hubF = {home: [{id: 'movies-by-genre', folders: [{id: f1, hidden: true}, {id: f2, title: 'Two'}]}]}, groupF = {home: [{id: 'movies-by-genre', folders: [{id: f3, after: null}, {id: f2, title: 'Mine'}]}]};
+  const covers = row(groupHome(groupF, hubHome(hubF)), 'movies-by-genre').covers;
+  assert.deepEqual(covers.slice(0, 3).map(cover => [cover.image, cover.title, !!cover.hidden]), [[f3, covers[0].title, false], [f1, covers[1].title, true], [f2, 'Mine', false]]); assert.equal(covers.length, shipped.length);
+  // Where each part is from, for its pill: the nearest level that set it, else the hub (as the starting Home).
+  const levels = [['hub', later.home], ['group', group.home]];
+  assert.deepEqual([whence(levels, 'trending-movies', 'title'), whence(levels, 'top-movies', 'title'), whence(levels, 'top-movies', 'on'), whence(levels, 'sg.bond'), whence(levels, 'top-series')], ['group', 'hub', 'hub', 'hub', 'group']);
+  assert.ok(sets({id: 'a', folders: [{id: 'f', hidden: true}]}, {folder: 'f'})); assert.ok(!sets({id: 'a', on: false}, 'title'));
+  // A Home's changed parts in words, for the manager (scripts/homes.mjs).
+  assert.deepEqual(changedParts(group.home, hubHome(hub)), ['“Top Rated Shows”: switched off', '“Films Now”: named “Films Now” (above: “Hot Films”)']);
+  assert.deepEqual(changedParts([{id: 'tmdb.list.1', added: {id: 'tmdb.list.1', title: 'Mine', kind: 'List', source: 'TMDB', origin: 'own', on: false}, after: null}], START()), ['“Mine”: added here, switched off']);
+});
+/* Homes kept whole until 13 Dec 2026 (rows, picks), read as their changes against the Home above as it is (src/data.ts, changesFrom). */
+test('a Home kept whole is read as its changes: each part the same follows, each that differs is changed, and put together it is what it was', {skip: !process.features.typescript}, async () => {
+  const {registerHooks} = await import('node:module');
+  const hooks = registerHooks({load: (url, context, next) => url.endsWith('.json') ? {format: 'module', source: `export default ${readFileSync(new URL(url), 'utf8')}`, shortCircuit: true} : next(url, context)});
+  const {START, changesFrom, changesOf, current, defaultRows, groupHome, homeAt, hubHome, placed, rowsOf, sharesFor, tilesOf, withForYou} = await import('../src/data.ts'); hooks.deregister();
+  // Many made-up copies against many Homes above (seeded): put together again, each is the copy, row for row, any row it lacked off.
+  let seed = 11; const rnd = () => (seed = seed * 16807 % 2147483647) / 2147483647, shuffled = list => [...list].sort(() => rnd() - .5);
+  const whole = rows => JSON.parse(JSON.stringify(withForYou(placed(rows)).map(({pick: _, ...item}) => item)));
+  for (let n = 0; n < 200; n++) {
+    const above = homeAt(START(), changesFrom({rows: shuffled(defaultRows()).map(item => rnd() < .2 ? {...item, on: !item.on} : item)}, START()));
+    const copy = [...shuffled(above.slice(0, 8)), ...above.slice(8)].map(item => rnd() < .15 ? {...item, title: `${item.title} 2`} : rnd() < .1 ? {...item, shuffle: true} : item).filter(() => rnd() > .1);
+    if (rnd() < .5) copy.splice(Math.floor(rnd() * copy.length), 0, {id: `tmdb.list.${n}`, title: 'L', kind: 'List', source: 'TMDB', origin: 'group', on: true});
+    const changes = changesOf(whole(copy), above), back = homeAt(above, changes), kept = whole(copy);
+    assert.deepEqual(JSON.parse(JSON.stringify(back.filter(item => kept.some(each => each.id === item.id)))).map(item => ({...item, title: item.title})), kept, `case ${n}`);
+    assert.ok(back.filter(item => !kept.some(each => each.id === item.id)).every(item => !item.on), 'a row it lacked is off');
+  }
+  // A group's copy the same as the hub's: nothing changed, all of it follows.
+  const top = hubHome({rows: defaultRows()}); assert.deepEqual(changesFrom({rows: defaultRows()}, top), []);
+  // A person's copy is read as rowsOf read it: their own rows it lacks come back (the Watchlist first and on, the rest last and off), the
+  // rows for children last and off under the Kids limit, Up Next on stays on for them whatever their Trakt sync, and a shared collection
+  // given to every Home then and never switched on is not kept.
+  const has = {trakt: true, lists: true, watched: true, synced: true, kids: true}, copy = defaultRows().filter(item => !['watchlist', 'recently-watched'].includes(item.id)).map(item => item.id === 'up-next' ? {...item, on: true} : item);
+  const shares = sharesFor([{id: 'shared-by.aaaaaaaaaaaa', from: 'Ada', lists: [{id: 'shared.bbbbbbbbbbbb', title: 'Heist'}]}]);
+  const rows = rowsOf({rows: [...copy, {...shares[0], on: false, core: true}]}, top, has, shares);
+  assert.equal(rows[0].id, 'watchlist');
+  assert.deepEqual(rows.filter(item => ['sg.kids-channels', 'sg.animation-studios', 'recently-watched'].includes(item.id)).map(item => item.on), [false, false, false]);
+  assert.equal(rows.find(item => item.id === 'up-next')?.on, true, 'kept on, though their sync is on'); assert.equal(rows.some(item => item.id === 'shared-by.aaaaaaaaaaaa'), false);
+  // Kept as its changes, it is the same: what the Worker keeps once (worker/homes.ts) reads as what it read before.
+  const kept = changesFrom({rows: [...copy, {...shares[0], on: false, core: true}]}, (await import('../src/data.ts')).withKids(top, true), {kids: true, own: true, has, shares});
+  assert.deepEqual(rowsOf({home: kept}, top, has, shares), rows); assert.deepEqual(kept.find(change => change.id === 'up-next'), {id: 'up-next', on: true});
+  // Picks kept on top of the Home above (until 3 Dec): the rows they switched, and a shared collection switched on, added at the end.
+  const picked = changesFrom({rows: null, picks: {'recently-watched': false, 'shared-by.aaaaaaaaaaaa': true}}, top, {own: true, has, shares});
+  assert.deepEqual(picked.map(change => [change.id, change.on ?? change.added?.on, change.after]), [['recently-watched', false, undefined], ['shared-by.aaaaaaaaaaaa', true, top.at(-1).id]]);
+  // A shared collection's folders kept whole: put together, laid out as before (tilesOf), those the copy did not name shown under their own names.
+  const lists = [{id: 'shared.b', title: 'B'}, {id: 'shared.c', title: 'C'}, {id: 'shared.d', title: 'D'}], baseRow = {...shares[0], tiles: [{id: 'shared.d', hidden: true, after: null}]};
+  const copied = {...shares[0], tiles: [{id: 'shared.c', title: 'Cee'}, {id: 'gone'}, {id: 'shared.b'}]}, back = homeAt([baseRow], changesOf([copied], [baseRow]))[0];
+  assert.deepEqual(tilesOf(lists, back.tiles).map(list => [list.id, list.title, list.hidden]), [['shared.c', 'Cee', false], ['shared.b', 'B', false], ['shared.d', 'D', false]]);
+  assert.equal(current([{id: 'trakt-lists', title: 'My Trakt lists', kind: 'Collection', source: 'Trakt', origin: 'own', on: true}])[0].title, 'My lists');
+});
+/* Kinds of pick: each kind's place is the level's own or follows the order above, as a Home's rows (src/data.ts, placesFrom, orderAt). */
+test('kinds of pick in order: a kind placed at a level stays there, the rest follow the order above, and a whole order kept before is read as its places', {skip: !process.features.typescript}, async () => {
+  const {registerHooks} = await import('node:module');
+  const hooks = registerHooks({load: (url, context, next) => url.endsWith('.json') ? {format: 'module', source: `export default ${readFileSync(new URL(url), 'utf8')}`, shortCircuit: true} : next(url, context)});
+  const {PICK_ORDER, defaultSettings, newPerson, orderAt, placesFrom, resolve, settingsOf} = await import('../src/data.ts'); hooks.deregister();
+  const order = (...levels) => settingsOf(...levels).forYouOrder;
+  assert.deepEqual(order(defaultSettings()), PICK_ORDER);
+  // The hub puts Top 10 first; the group puts Seasonal first: the group has both, Seasonal before Top 10; a person who placed Genres first has all three.
+  const hub = {...defaultSettings(), forYouPlaces: [{id: 'top10', after: null}]}, group = {forYouPlaces: [{id: 'seasonal', after: null}]}, own = {forYouPlaces: [{id: 'genres', after: null}]};
+  assert.deepEqual(order(hub, group).slice(0, 2), ['seasonal', 'top10']); assert.deepEqual(order(hub, group, own).slice(0, 3), ['genres', 'seasonal', 'top10']);
+  // A whole order kept before at the group: read as its places on the hub's as it is now, the same order.
+  const whole = ['different', ...PICK_ORDER.filter(kind => kind !== 'different')], kept = {forYouOrder: whole};
+  assert.deepEqual(order(defaultSettings(), kept), whole); assert.deepEqual(placesFrom(kept, PICK_ORDER), [{id: 'different', after: null}]);
+  // Kept as places, a change of the hub's order reaches the group for each kind it did not place.
+  const placed = {forYouPlaces: placesFrom(kept, PICK_ORDER)}, moved = {...defaultSettings(), forYouPlaces: [{id: 'talked', after: 'series'}]};
+  assert.deepEqual(order(moved, placed).slice(0, 3), ['different', 'series', 'talked']); assert.deepEqual(orderAt([moved, {forYouPlaces: []}]).slice(0, 2), ['series', 'talked'], 'empty: following every kind');
+  // Where each kind is from, its switch or its place, whichever was set nearest; and this level's places, for its pills.
+  const at = {defaults: hub, groups: [{id: 'g', name: 'G', rows: null, settings: {...group, forYouKinds: {crew: false}}}], people: []}, person = {...newPerson(at, 'Ada', 'g'), settings: own};
+  const {kinds, places, placedAt} = resolve(at, at.groups[0], person);
+  assert.deepEqual([kinds.genres, kinds.seasonal, kinds.top10, kinds.crew, kinds.because], ['own', 'group', 'hub', 'group', 'hub']); assert.deepEqual(places, own.forYouPlaces); assert.equal(placedAt.top10, 'hub');
 });
 test('picks: one pool scored by the order as a weight, about them and timely, over a bar before F, each place the best left, three of a kind at most (the 8 Dec replay, the 9 Dec vet); an order saved before carries over', {skip: !process.features.typescript}, async () => {
   const {registerHooks} = await import('node:module');

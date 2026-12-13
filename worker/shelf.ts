@@ -14,6 +14,8 @@
 import type {Env} from './util';
 import {getSecret, now, oldestFirst} from './util';
 import {NODES} from '../src/graph';
+import {ownOn} from '../src/data';
+import type {Kept} from '../src/data';
 import {LINK, read, readPages} from './trakt';
 import {likedLists, mdblist} from './mdblist';
 import type {Mdb} from './mdblist';
@@ -55,8 +57,8 @@ type Listed = {movie?: Media; show?: Media};
 export function shelfFrom(items: string | null | undefined): Shelf[] {
   try {return items ? JSON.parse(items) as Shelf[] : [];} catch {return [];}
 }
-/* Whether someone's own Home has either row on. */
-export const wantsShelf = (rows: {id: string; on: boolean}[] | null | undefined) => !!rows?.some(row => (row.id === SHELF_ROW || row.id === LIKED_ROW) && row.on);
+/* Whether someone's own Home has either row on: both are only ever added on a person's own Home (src/data.ts, ownOn). */
+export const wantsShelf = (kept: Kept | null | undefined) => !!kept && ownOn(kept, [SHELF_ROW, LIKED_ROW]);
 
 /* Lists as MDBList gives them (a bare array from /lists/user; {lists: [...]} from /lists/liked), each with the kind of title it
    holds: `mediatype` movie or show, else both. null when the answer is neither shape. */
@@ -165,8 +167,8 @@ export async function refreshShelf(env: Env, people: {hub: string; id: string; d
   const shares = new Set((sharing.results as {hub: string; person: string}[]).map(row => `${row.hub}/${row.person}`));
   // Whoever's lists were worked out longest ago first (never: first), whatever their hub (util.ts, oldestFirst).
   const [next] = oldestFirst(people.filter(row => {
-    let rows: {id: string; on: boolean}[] | null = null; try {rows = (JSON.parse(row.data) as {rows?: {id: string; on: boolean}[] | null}).rows ?? null;} catch {rows = null;}
-    return (wantsShelf(rows) || shares.has(`${row.hub}/${row.id}`)) && time - (held.get(`${row.hub}/${row.id}`)?.at ?? 0) >= DAY;
+    let kept: Kept | null = null; try {kept = JSON.parse(row.data) as Kept;} catch {kept = null;}
+    return (wantsShelf(kept) || shares.has(`${row.hub}/${row.id}`)) && time - (held.get(`${row.hub}/${row.id}`)?.at ?? 0) >= DAY;
   }), row => held.get(`${row.hub}/${row.id}`)?.at ?? 0);
   if (!next) return false;
   const before = shelfFrom(held.get(`${next.hub}/${next.id}`)?.items), got = await shelfOf(env, next.hub, next.id, before).catch(() => null);

@@ -3384,7 +3384,8 @@ test('shuffle on any row: one the hub serves comes from its shuffled address, wh
   const pages = async (url, ago = '0') => {const out = []; for (let skip = 0; skip < 200; skip += 20) {const got = (await (await fetch(skip ? url.replace(/\.json$/, `/skip=${skip}.json`) : url, {headers: {'x-test-ago': dated(ago)}})).json()).metas; out.push(...got.map(item => item.id)); if (got.length < 20) break;} return out;};
   const ids = (who, id, ago, type = 'all') => pages(urlOf(who, type, id), ago);
   const rowsOf = who => sql(`SELECT data FROM people WHERE id = '${who}'`)[0].data, had = {ada: rowsOf('ada'), ben: rowsOf('ben')}, group = sql("SELECT g.id, g.data FROM groups g JOIN people p ON p.grp = g.id AND p.hub = g.hub WHERE p.id = 'ada'")[0];
-  const setRows = (who, rows) => sql(`UPDATE people SET data = json_set(data, '$.rows', json('${JSON.stringify(rows).replaceAll("'", "''")}')) WHERE id = '${who}'`);
+  // (A Home kept whole, as before 13 Dec 2026: read as its changes until a save keeps it so, learned:D-HM-1.)
+  const setRows = (who, rows) => sql(`UPDATE people SET data = json_remove(json_set(data, '$.rows', json('${JSON.stringify(rows).replaceAll("'", "''")}')), '$.home') WHERE id = '${who}'`);
   const mine = shuffle => ({id: 'trakt-mine.501', title: 'Heist nights', kind: 'List', source: 'Trakt · your list', origin: 'own', on: true, ...(shuffle ? {shuffle: true} : {})});
   const SHUFFLED = new Set(['watchlist', 'trending-movies', 'movies-by-service', 'mixed-genre']), award = {id: 'mdblist.4242.movie', title: 'Award winners', kind: 'List', source: 'MDBList · your list', origin: 'own', on: true, shuffle: true};
   try {
@@ -3439,7 +3440,7 @@ test('shuffle on any row: one the hub serves comes from its shuffled address, wh
     // Off: the plain address again, and the list's order.
     setRows('ada', [mine(false)]); await syncAll(); assert.ok(!urlOf('Ada', 'all', 'list_mine_501').includes('/shuffled/')); assert.deepEqual(await ids('Ada', 'list_mine_501'), inOrder);
     // Following her group's Home (none of her own): as that Home says.
-    sql(`UPDATE people SET data = json_set(data, '$.rows', json('null')) WHERE id = 'ada'; UPDATE groups SET data = json_set(data, '$.rows', json('${JSON.stringify([mine(true)])}')) WHERE id = '${group.id}' AND hub = '${hubId}'`);
+    sql(`UPDATE people SET data = json_remove(json_set(data, '$.rows', json('null')), '$.home') WHERE id = 'ada'; UPDATE groups SET data = json_remove(json_set(data, '$.rows', json('${JSON.stringify([mine(true)])}')), '$.home') WHERE id = '${group.id}' AND hub = '${hubId}'`);
     await syncAll(); assert.deepEqual(await ids('Ada', 'list_mine_501'), today, 'her group’s choice reaches her');
     // Shared with the hub: her shuffle is hers. Ben sees it in the list's order until his own Home says otherwise, then in his own.
     assert.equal((await adaSite('POST', '/api/people/ada/share', {list: 'trakt-mine.501', on: true})).status, 200);
@@ -3477,7 +3478,7 @@ test('the see-now list: one of her own Trakt lists, hers to pick on her own page
   try {
     // Her Home with My lists on, its lists as the cron last worked them out.
     sql("DELETE FROM rows_cache WHERE person = 'ada' AND (kind LIKE 'list_mine_%' OR kind LIKE '%watchlist%' OR kind IN ('lists', 'shelf'))");
-    sql(`UPDATE people SET data = json_set(data, '$.rows', json('${JSON.stringify([{id: 'watchlist', title: 'Watchlist', kind: 'List', source: 'Trakt', origin: 'own', on: true}, {id: 'trakt-lists', title: 'My lists', kind: 'Collection · 2 lists', source: 'Trakt · your lists', origin: 'own', on: true}])}')) WHERE id = 'ada'`);
+    sql(`UPDATE people SET data = json_remove(json_set(data, '$.rows', json('${JSON.stringify([{id: 'watchlist', title: 'Watchlist', kind: 'List', source: 'Trakt', origin: 'own', on: true}, {id: 'trakt-lists', title: 'My lists', kind: 'Collection · 2 lists', source: 'Trakt · your lists', origin: 'own', on: true}])}')), '$.home') WHERE id = 'ada'`);
     sql(`INSERT INTO rows_cache (hub, person, kind, at, items) VALUES ('${hubId}', 'ada', 'shelf', unixepoch(), '${JSON.stringify([{id: 'trakt-mine.501', title: 'Heist nights', first: '', cover: ''}, {id: 'mdblist-mine.4242.movie', title: 'Award winners', first: '', cover: ''}])}')`);
     await syncAll();
     const tiles = () => collectionsOf('Ada').find(item => item.id === 'aiohub-trakt-lists')?.folders.map(folder => folder.title), url = catalogsOf('Ada').find(item => item.id === 'custom.aiohub_rows.all.watchlist').sourceUrl;
@@ -4611,8 +4612,9 @@ test('a Home kept as two rows of folders, films and shows, reaches the apps as o
   const before = JSON.parse(readFileSync('tests/collections-before.json', 'utf8')).slice(0, 4).map(item => ({id: item.row, title: item.title, kind: 'Collection', source: `${item.folders.length} folders`, origin: 'hub', on: true, core: true, covers: item.folders}));
   const rows = JSON.parse(was.data).rows, two = [...rows.filter(row => !/-by-(service|genre)$/.test(row.id)), ...before], hidden = before.map(row => row.id === 'movies-by-service' ? {...row, on: false} : row.id === 'shows-by-service' ? {...row, title: 'Where to watch'} : row);
   assert.equal((await owner('PUT', '/api/keys/mdblist', {key: 'ada-mdblist-key'})).status, 200);
-  set('hubs', '1 = 1', {...JSON.parse(was.data), rows: two}); set('people', "id = 'ada'", {...JSON.parse(ada), rows: [...hidden, ...rows.slice(0, 2)]});
-  assert.equal((await owner('PUT', '/api/groups/halves', {name: 'Halves', rows: null, settings: {limit: 'teen'}, paused: false})).status, 200); sql(`UPDATE groups SET data = ${q({...JSON.parse(sql("SELECT data FROM groups WHERE id = 'halves'")[0].data), rows: before})} WHERE id = 'halves'`);
+  // (Each kept whole, as before 13 Dec 2026: read as its changes until a save keeps it so, learned:D-HM-1.)
+  set('hubs', '1 = 1', {...JSON.parse(was.data), rows: two, home: undefined}); set('people', "id = 'ada'", {...JSON.parse(ada), rows: [...hidden, ...rows.slice(0, 2)], home: undefined});
+  assert.equal((await owner('PUT', '/api/groups/halves', {name: 'Halves', rows: null, settings: {limit: 'teen'}, paused: false})).status, 200); sql(`UPDATE groups SET data = ${q({...JSON.parse(sql("SELECT data FROM groups WHERE id = 'halves'")[0].data), rows: before, home: undefined})} WHERE id = 'halves'`);
   // As these setups were left by the version before: a row of shows, the hub's, beside one someone made there themselves.
   for (const [, home] of fake.homes) home.config.collections = [{id: 'ab905154-40cc-4ba5-8d0a-8d1c01ca0a45', title: 'Shows by Service', folders: []}, {id: 'theirs', title: 'Their own', folders: []}];
   assert.deepEqual(await syncAll(), {state: 'ok'});
@@ -4673,6 +4675,51 @@ const picked = async (person, time) => {
 const setPerson = async (id, change) => {const me = (await owner('GET', '/api/state')).body.hub.people.find(item => item.id === id);
   const got = await owner('PUT', `/api/people/${id}`, {name: me.name, groupId: me.groupId, rows: me.rows, picks: me.picks, settings: me.settings, can: me.can, paused: me.paused, trakt: me.trakt, lists: me.lists, v: me.v, ...change(me)}); assert.equal(got.status, 200, JSON.stringify(got.body));};
 const KINDS = ['because', 'series', 'pickup', 'actor', 'crew', 'genres', 'different', 'seasonal', 'top10', 'new'], only = (...kinds) => KINDS.filter(kind => !kinds.includes(kind));
+/* Homes kept whole before 13 Dec 2026 (worker/homes.ts; learned:D-HM-1): each is kept as its changes once, at the first save in the hub,
+   against the Home above as it is then, with the copy left as it was. Every app gets what it got; then a change on the hub's Home reaches
+   whoever did not change that part, and never whoever did. */
+test('Homes kept whole turn into their changes at the first save: each app as before, each copy kept, and a change above reaching only those who follow that part', {skip: !process.features.typescript}, async () => {
+  const {registerHooks} = await import('node:module');
+  const hooks = registerHooks({load: (url, context, next) => url.endsWith('.json') ? {format: 'module', source: `export default ${readFileSync(new URL(url), 'utf8')}`, shortCircuit: true} : next(url, context)});
+  const {hubHome, settingsOf, withKids} = await import('../src/data.ts'); hooks.deregister();
+  const q = value => `'${JSON.stringify(value).replaceAll("'", "''")}'`, grp = sql("SELECT grp FROM people WHERE id = 'ada'")[0].grp, hisGroup = sql("SELECT grp FROM people WHERE id = 'ben'")[0].grp;
+  const was = {hub: sql('SELECT data FROM hubs')[0].data, group: sql(`SELECT data FROM groups WHERE id = '${grp}'`)[0].data, his: sql(`SELECT data FROM groups WHERE id = '${hisGroup}'`)[0].data, ada: sql("SELECT data FROM people WHERE id = 'ada'")[0].data, ben: sql("SELECT data FROM people WHERE id = 'ben'")[0].data};
+  const without = (data, more = {}) => {const {home: _, ...rest} = JSON.parse(data); return {...rest, ...more};};
+  const named = (rows, id, change) => rows.map(row => row.id === id ? {...row, ...change} : row), names = who => playerOf(who)[1].config.catalogs.filter(item => item.enabled !== false).map(item => item.name);
+  try {
+    // As kept before: the hub's Home a copy (Trending Movies renamed), Ada's group's a copy of it (Top Rated Shows off), Ada's a copy of
+    // that (Top Rated Movies renamed, Popular Movies on); Ben follows his group's, which follows the hub's, or is Ada's.
+    const hubCopy = named(hubHome(JSON.parse(was.hub)), 'trending-movies', {title: 'Hot Films'}), groupCopy = named(hubCopy, 'top-series', {on: false});
+    const kids = settingsOf(JSON.parse(was.hub).defaults, JSON.parse(was.group).settings, JSON.parse(was.ada).settings).limit === 'kids';
+    const adaCopy = named(named(withKids(groupCopy, kids), 'top-movies', {title: 'Ada Films'}), 'popular-movies', {on: true});
+    sql(`UPDATE hubs SET data = ${q(without(was.hub, {rows: hubCopy}))}`); sql(`UPDATE groups SET data = ${q(without(was.group, {rows: groupCopy}))} WHERE id = '${grp}'`);
+    if (hisGroup !== grp) sql(`UPDATE groups SET data = ${q(without(was.his, {rows: null}))} WHERE id = '${hisGroup}'`);
+    sql(`UPDATE people SET data = ${q(without(was.ada, {rows: adaCopy, picks: undefined}))} WHERE id = 'ada'`); sql(`UPDATE people SET data = ${q(without(was.ben, {rows: null, picks: undefined}))} WHERE id = 'ben'`);
+    assert.deepEqual(await syncAll(), {state: 'ok'}); const before = {ada: names('Ada'), ben: names('Ben')};
+    assert.ok(before.ada.includes('Ada Films') && before.ada.includes('Hot Films') && !before.ada.includes('Top Rated Shows') && before.ada.includes('Popular Movies'), JSON.stringify(before.ada));
+    // A save that changes nothing: every Home in the hub is kept as its changes first.
+    await setPerson('ben', () => ({}));
+    const now = {hub: JSON.parse(sql('SELECT data FROM hubs')[0].data), group: JSON.parse(sql(`SELECT data FROM groups WHERE id = '${grp}'`)[0].data), his: JSON.parse(sql(`SELECT data FROM groups WHERE id = '${hisGroup}'`)[0].data), ada: JSON.parse(sql("SELECT data FROM people WHERE id = 'ada'")[0].data), ben: JSON.parse(sql("SELECT data FROM people WHERE id = 'ben'")[0].data)};
+    assert.deepEqual([now.hub.rows, now.group.rows, now.ada.rows, now.ben.rows], [hubCopy, groupCopy, adaCopy, null], 'each copy as it was');
+    assert.ok(now.hub.home.some(change => change.id === 'trending-movies' && change.title === 'Hot Films'));
+    assert.deepEqual(now.group.home, [{id: 'top-series', on: false}]); assert.deepEqual(now.ada.home, [{id: 'top-movies', title: 'Ada Films'}, {id: 'popular-movies', on: true}]); assert.deepEqual(now.ben.home, []);
+    assert.deepEqual(await syncAll(), {state: 'ok'}); assert.deepEqual({ada: names('Ada'), ben: names('Ben')}, before, 'what each app gets is the same');
+    // The hub renames Top Rated Movies and Top Rated Shows and switches Trending Shows off: Ada keeps her own name, the group its Top Rated
+    // Shows off; the rest reaches both.
+    const hub = (await owner('GET', '/api/state')).body.hub;
+    assert.equal((await owner('PUT', '/api/hub', {...hub, home: [...hub.home.filter(change => !['top-movies', 'top-series', 'trending-series'].includes(change.id)), {id: 'top-movies', title: 'Top Films'}, {id: 'top-series', title: 'Top Shows'}, {id: 'trending-series', on: false}], order: hub.groups.map(group => group.id)})).status, 200);
+    assert.deepEqual(await syncAll(), {state: 'ok'}); const after = {ada: names('Ada'), ben: names('Ben')};
+    assert.ok(after.ada.includes('Ada Films') && !after.ada.includes('Top Films'), 'her own name, never the hub’s'); assert.ok(after.ben.includes('Top Films'), 'Ben follows it');
+    assert.ok(!after.ada.includes('Top Shows'), 'off as her group has it'); assert.ok(after.ben.includes('Top Shows') === (hisGroup !== grp), 'his group’s, renamed above');
+    for (const who of ['ada', 'ben']) {assert.ok(!after[who].includes('Trending Shows'), `${who}: off as the hub has it`); assert.ok(after[who].includes('Hot Films'), who);}
+    // A row's reset: it follows again, and the hub's name reaches her.
+    await setPerson('ada', me => ({home: me.home.filter(change => change.id !== 'top-movies')})); assert.deepEqual(await syncAll(), {state: 'ok'}); assert.ok(names('Ada').includes('Top Films'));
+  } finally {
+    sql(`UPDATE hubs SET data = ${q(JSON.parse(was.hub))}`); sql(`UPDATE groups SET data = ${q(JSON.parse(was.his))} WHERE id = '${hisGroup}'`); sql(`UPDATE groups SET data = ${q(JSON.parse(was.group))} WHERE id = '${grp}'`);
+    for (const who of ['ada', 'ben']) sql(`UPDATE people SET data = ${q(JSON.parse(was[who]))} WHERE id = '${who}'`);
+    await syncAll();
+  }
+});
 test('pick places: five through each person’s Home, on their own setups only, each switched off like a Trakt row; one with no pick holds nothing and is sent to no app', async () => {
   assert.ok(!('front' in (await owner('GET', '/api/state')).body.hub), 'no setting decides it: every hub runs this way');
   // Before anything is picked a place holds nothing, so it is in no app (until 8 Dec 2026 it held something popular: learned:D-PK-1).

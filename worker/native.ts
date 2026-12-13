@@ -1,9 +1,11 @@
 // The hub's own setup on the streaming server (AIOStreams): created once per hub, then kept in step with what the site holds.
 // The hub only ever talks to a setup it created itself, whose id and password it keeps in the vault. Nothing here names an id in an
 // error or a log line. Each request shape was proven by script against a live server first.
-import {CERTS, LANGUAGES, POPULAR, current, folderFits, isPlace, isShared, isSharedList, labelText, offOf, onceOn, partId, rowsOf, serviceOf, settingsOf, sharesFor, suggestionOf, tilesOf, watchedTitles, withKids} from '../src/data';
+import {CERTS, LANGUAGES, POPULAR, current, hubHome, folderFits, isPlace, isShared, isSharedList, labelText, offOf, onceOn, partId, rowsOf, serviceOf, settingsOf, sharesFor, suggestionOf, tilesOf, watchedTitles, withKids} from '../src/data';
 import {start as startLevel, startAll} from './level';
-import type {Addon, Kind, Limit, Part, Row, Settings, Shared} from '../src/data';
+import type {Addon, HomeChange, Kept, Kind, Limit, Part, Row, Settings, Shared} from '../src/data';
+import {homeAbove} from './homes';
+import type {Level} from './homes';
 import type {Env} from './util';
 import {MOUNT, gate, getSecret, hosted, inTurn, newToken, now, plain, putSecret, seal, sha, stayed, unseal} from './util';
 import {keyOf, type HubKey} from './mdblist';
@@ -45,7 +47,7 @@ const HOME = 'h01', ADDON = `${HOME}e3b0`;
 interface Home {uuid: string; password: string; at?: string; enc?: string; sent?: string}
 // `streamsAlso`: the other Streams servers listed, in order, each with the sources it does not offer (api.ts, setStreams). `homesAlso`: the
 // other Home (AIOMetadata) servers listed, in order (api.ts, setHomes).
-interface HubData {hostUrl?: string; metaUrl?: string; missing?: string[]; streamsAlso?: Also[]; homesAlso?: {url: string}[]; services: string[]; addons: Addon[]; defaults: Settings; rows: Row[]}
+interface HubData {hostUrl?: string; metaUrl?: string; missing?: string[]; streamsAlso?: Also[]; homesAlso?: {url: string}[]; services: string[]; addons: Addon[]; defaults: Settings; rows: Row[]; home?: HomeChange[]}
 interface Also {url: string; missing?: string[]}
 interface Persona {id: string; name: string; [key: string]: unknown}
 interface Preset {type: string; instanceId: string; enabled: boolean; options: Record<string, unknown>}
@@ -989,32 +991,33 @@ export async function previews(site: Env, hub: {id: string; data: string}, perso
   const picks = picked.results[0] ? JSON.parse((picked.results[0] as {picks: string}).picks) as Record<string, Pick> : undefined;
   let off: string[] = [];
   const vault: Vault = new Map((secrets.results as {owner: string; kind: string; value: string}[]).map(row => [`${row.owner}/${row.kind}`, row.value]));
-  // A person's rows come from whichever Home setup they are on: their own, their group's, or the hub's.
-  let rows = data.rows, owners = [HUB_OWNER], served: Served | null = null, trakt = false, limit: Limit = 'all';
+  // A person's rows come from whichever Home setup they are on: their own, their group's, or the hub's, each put together from the
+  // changes of each level (src/data.ts, rowsOf; homes.ts).
+  let rows = hubHome(data), owners = [HUB_OWNER], served: Served | null = null, trakt = false, limit: Limit = 'all';
   if (person) {
     const row = found.results[0] as {mine: string; grp: string; theirs: string} | undefined;
     if (!row) return {rows: {}};
-    const mine = JSON.parse(row.mine) as {rows: Row[] | null; trakt?: boolean; picks?: Record<string, boolean>; settings?: Partial<Settings>}, theirs = JSON.parse(row.theirs) as {rows: Row[] | null; settings?: Partial<Settings>}, shared = theirs.rows ?? data.rows;
+    const mine = JSON.parse(row.mine) as Kept & {trakt?: boolean; settings?: Partial<Settings>}, theirs = JSON.parse(row.theirs) as Level, shared = homeAbove(data, theirs);
     // Their own setup is made under their content limit (see plainOf): the rows are looked up as it holds them.
     limit = {...data.defaults, ...theirs.settings, ...mine.settings}.limit ?? 'all';
     off = offOf(settingsOf(data.defaults, theirs.settings, mine.settings));
     const viaHub = !!env.TRAKT_CLIENT_ID && !((await held<{again?: boolean}>(env, vault, hub.id, person, LINK)) ?? {again: true}).again;
     // Only where the row is (its catalog id) matters here, never the address itself.
     served = vault.has(`${person}/${ROWS}`) ? {at: 'https://hub.invalid', trakt: viaHub, lists: vault.has(`${person}/mdblist`)} : null; trakt = !!mine.trakt;
-    rows = rowsOf(mine.rows, shared, {trakt: trakt || viaHub, lists: vault.has(`${person}/mdblist`), watched: viaHub || vault.has(`${person}/mdblist`) || !!(plays.results[0] as {played?: number} | undefined)?.played, interest: !!(plays.results[0] as {fetched?: number} | undefined)?.fetched, synced: !!(plays.results[0] as {synced?: number} | undefined)?.synced, kids: {...data.defaults, ...theirs.settings, ...mine.settings}.limit === 'kids'}, mine.picks, sharesFor(sharesFrom(shares.results))); owners = [person, groupOwner(row.grp), HUB_OWNER];
+    rows = rowsOf(mine, shared, {trakt: trakt || viaHub, lists: vault.has(`${person}/mdblist`), watched: viaHub || vault.has(`${person}/mdblist`) || !!(plays.results[0] as {played?: number} | undefined)?.played, interest: !!(plays.results[0] as {fetched?: number} | undefined)?.fetched, synced: !!(plays.results[0] as {synced?: number} | undefined)?.synced, kids: {...data.defaults, ...theirs.settings, ...mine.settings}.limit === 'kids'}, sharesFor(sharesFrom(shares.results))); owners = [person, groupOwner(row.grp), HUB_OWNER];
   }
   // A group's Home as someone in it starts with: from the group's own setup while it differs from the hub's (see homes in syncPlayers).
   const theirs = grouped.results[0] as {data: string} | undefined;
   if (!person && theirs) {
-    const own = JSON.parse(theirs.data) as {rows: Row[] | null; settings?: Partial<Settings>};
+    const own = JSON.parse(theirs.data) as Level;
     limit = {...data.defaults, ...own.settings}.limit ?? 'all'; off = offOf(settingsOf(data.defaults, own.settings));
-    rows = withKids(own.rows ?? data.rows, {...data.defaults, ...own.settings}.limit === 'kids'); owners = [groupOwner(group!), HUB_OWNER];
+    rows = withKids(homeAbove(data, own), {...data.defaults, ...own.settings}.limit === 'kids'); owners = [groupOwner(group!), HUB_OWNER];
   }
   // Right now is worked out for the hub, so its Home and a group's show it too (foryou.ts, goingHere): from what is kept, no calls.
   let shownNow: Omit<Previews, 'rows'> = {};
   if (!person) {
     if (!theirs) {limit = data.defaults.limit ?? 'all'; off = offOf(settingsOf(data.defaults));}
-    const order = (theirs ? {...data.defaults, ...(JSON.parse(theirs.data) as {settings?: Partial<Settings>}).settings} : data.defaults).forYouOrder;
+    const order = settingsOf(data.defaults, theirs ? (JSON.parse(theirs.data) as {settings?: Partial<Settings>}).settings : undefined).forYouOrder;
     const got = await goingHere(env, hub.id, momentsOf((going.results[0] as {items?: string} | undefined)?.items), limit, off, order, theirs ? group : undefined);
     const said = (pick: Going): Said => ({name: pick.name, kind: pick.kind, key: pick.key, ...(pick.why ? {why: pick.why} : {}), ...(pick.parts ? {parts: pick.parts, score: pick.score} : {}), ...(pick.each ? {each: true} : {}), posters: pick.posters});
     shownNow = {now: got.pick && said(got.pick), going: got.going.map(said), off, ...(got.barred ? {barred: true} : {})};
@@ -1029,8 +1032,12 @@ export async function previews(site: Env, hub: {id: string; data: string}, perso
      left out of their Home (data.ts, onceOn). Kept under this Home as its other rows are. Its titles are what the row shows anyway,
      and nothing says whose setup it was. */
   const lone = person ? [] : rows.filter(row => row.on && isSharedList(row.id)).slice(0, 4);
+  // (A Home that has these rows as the one above has them: none of them changed there (src/data.ts, HomeChange), or, not yet kept as its
+  // changes, no copy of its own. Each id is a shared list's, so it is written into the query as it is.)
+  const ids = lone.map(row => row.id).filter(id => isSharedList(id)).map(id => `'${id}'`).join(', ') || "''";
+  const FOLLOWS = (level: string) => `(CASE WHEN json_type(${level}.data, '$.home') = 'array' THEN NOT EXISTS (SELECT 1 FROM json_each(${level}.data, '$.home') e WHERE json_extract(e.value, '$.id') IN (${ids})) ELSE json_extract(${level}.data, '$.rows') IS NULL END)`;
   const stand = lone.length ? await env.DB.prepare(`SELECT p.id, s.value FROM people p JOIN groups g ON g.hub = p.hub AND g.id = p.grp JOIN secrets s ON s.hub = p.hub AND s.owner = p.id AND s.kind = ?2
-    WHERE p.hub = ?1 AND p.left_at = 0 AND json_extract(p.data, '$.rows') IS NULL AND (CASE WHEN ?3 = '' THEN json_extract(g.data, '$.rows') IS NULL ELSE g.id = ?3 END)
+    WHERE p.hub = ?1 AND p.left_at = 0 AND ${FOLLOWS('p')} AND (CASE WHEN ?3 = '' THEN ${FOLLOWS('g')} ELSE g.id = ?3 END)
     AND coalesce(json_extract(p.data, '$.settings.limit'), json_extract(g.data, '$.settings.limit'), ?4) = ?5
     ORDER BY EXISTS (SELECT 1 FROM shared_lists x WHERE x.hub = p.hub AND x.person = p.id), p.created, p.id LIMIT 1`).bind(hub.id, PLAYER, theirs ? group ?? '' : '', data.defaults.limit ?? 'all', limit).first<{id: string; value: string}>().catch(() => null) : null;
   const standIn = stand ? await unseal<Catalogs>(env, `${hub.id}/${stand.id}/${PLAYER}`, stand.value) : null;
@@ -1159,7 +1166,7 @@ async function setups(site: Env, hub: {id: string; data: string}, origin: string
   for (const name of data.services) {const account = SERVICE[name] ? await held<string>(env, vault, hub.id, HUB_OWNER, `debrid:${name}`) : null; if (account) accounts.set(name, account);}
   const key = accounts.get(service);
   if (!key) return {state: 'needs-key', message: `Connect ${service} under Hub, Sources, so there is something to play from.`, others: `Nothing can play yet: whoever runs the hub needs to connect ${service}.`};
-  const top: Want = {rows: data.rows, settings: settingsOf(data.defaults)}, watching = new Map<string, string>();
+  const top: Want = {rows: hubHome(data), settings: settingsOf(data.defaults)}, watching = new Map<string, string>();
   // A key kept while its person moves where progress is kept (places.ts) records nothing and hides nothing: they are still on Here,
   // or on their way back to it, and ticks Here then never echo into MDBList.
   for (const name of vault.keys()) if (name.endsWith('/mdblist')) {const owner = name.slice(0, -8), own = await held<{key: string; moving?: string}>(env, vault, hub.id, owner, 'mdblist'); if (own?.key && !own.moving) watching.set(owner, own.key);}
@@ -1185,15 +1192,15 @@ async function setups(site: Env, hub: {id: string; data: string}, origin: string
     streamed.set(row.id, stream); minted.push(...stream.writes);
   }
   if (minted.length) await env.DB.batch(minted);
-  const groups = (groupRows.results as {id: string; name: string; data: string}[]).map(row => {const own = JSON.parse(row.data) as {rows: Row[] | null; settings: Partial<Settings>}; return {id: row.id, name: row.name, want: {rows: own.rows ?? top.rows, settings: settingsOf(top.settings, own.settings), art: rowsAt} as Want};});
+  const groups = (groupRows.results as {id: string; name: string; data: string}[]).map(row => {const own = JSON.parse(row.data) as Level & {settings: Partial<Settings>}; return {id: row.id, name: row.name, want: {rows: homeAbove(data, own), settings: settingsOf(top.settings, own.settings), art: rowsAt} as Want};});
   // (`synced`: their Trakt sync is on, for Up Next from the Home above: data.ts, nextFor.)
   const people = (personRows.results as {id: string; grp: string; name: string; data: string; jf: string; synced: number; left_at: number}[]).map(row => {
-    const own = JSON.parse(row.data) as {rows: Row[] | null; settings: Partial<Settings>; trakt?: boolean; picks?: Record<string, boolean>; lists?: boolean}, group = groups.find(item => item.id === row.grp), above = group?.want ?? top;
+    const own = JSON.parse(row.data) as Kept & {settings: Partial<Settings>; trakt?: boolean; lists?: boolean}, group = groups.find(item => item.id === row.grp), above = group?.want ?? top;
     // Their key records and hides only while progress is kept in MDBList; with progress Here it is kept just to read their lists, on
     // their own setup.
     const at = served.get(row.id), hubTrakt = viaHub.has(row.id) && !!at, lists = own.lists ? watching.get(row.id) ?? null : null, reads = own.lists ? null : watching.get(row.id) ?? null;
     // Someone with Trakt or MDBList connected and no Home of their own gets those rows above the shared ones.
-    const rows = rowsOf(own.rows, above.rows, {trakt: hubTrakt, lists: keyed.has(row.id), watched: hubTrakt || keyed.has(row.id) || played.has(row.id), interest: fetched.has(row.id), synced: !!row.synced, kids: {...above.settings, ...own.settings}.limit === 'kids'}, own.picks, sharesFor(shares));
+    const rows = rowsOf(own, above.rows, {trakt: hubTrakt, lists: keyed.has(row.id), watched: hubTrakt || keyed.has(row.id) || played.has(row.id), interest: fetched.has(row.id), synced: !!row.synced, kids: {...above.settings, ...own.settings}.limit === 'kids'}, sharesFor(shares));
     // A row of their own shared lists, from the Home above, holds only what their own lists rows there do not (data.ts, onceOn).
     return {id: row.id, name: row.name, want: {art: rowsAt, rows, settings: settingsOf(above.settings, own.settings), lists, reads, served: at ? {at, trakt: hubTrakt, lists: keyed.has(row.id), own: !!(lists || reads), services} : null, picks: forYou.get(row.id), shelf: tiled(row.id), shares: onceOn(shares, row.id, rows, hubTrakt ? tiled(row.id) : [], hubTrakt ? seeNow.get(row.id) : undefined)} as Want, tracks: !!lists, jf: row.jf, streams: streamed.get(row.id)!.address, left: !!row.left_at};
   });

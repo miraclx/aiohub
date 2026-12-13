@@ -34,7 +34,9 @@
    below): they are not personal.
    Workers Free allows about fifty outside calls and database queries per run, so a person's picking makes at most CALLS of them. */
 import {ABOUT_THEM, FOR_YOU_KINDS, PICKS_VERSION, SEASONS, daysFrom, inHeart, overAt, PICK_MARGIN, PICK_ORDER, PICK_RUN, PER_KIND, POPULAR, TIMELY, arrange, clears, directorRow, isPlace, offOf, orderOf, partOf, recency, rowsOf, runAfter, runFrom, scoreOf, SEEDED, settingsOf, timelyAt} from '../src/data';
-import type {ForYouDetail, Limit, Parts, Picking, Row, Season, Settings, Shown, Why} from '../src/data';
+import type {ForYouDetail, Kept as DataKept, Limit, Parts, Picking, Row, Season, Settings, Shown, Why} from '../src/data';
+import {aboves, homeAbove} from './homes';
+import type {Level} from './homes';
 import type {Env} from './util';
 import {FAILED, RESTS as STEP_RESTS, TESTING, getSecret, now, oldestFirst, plain, stayed} from './util';
 import {RENEW_AFTER, TMDB_OWNER, fresh, get, keyOf, peek, read as readAnswers, source, undated} from './source';
@@ -838,11 +840,11 @@ const logged = (env: Env, item: {hub: string; person: string; day: string}, pick
   ON CONFLICT (hub, person, day) DO UPDATE SET at = excluded.at, picks = excluded.picks, pool = excluded.pool`).bind(item.hub, item.person, item.day, now(), JSON.stringify(Object.fromEntries(Object.entries(picks).map(([place, pick]) => [place, logOf(pick)]))), JSON.stringify(all.map(logOf)));
 
 /* ---------- the daily step ---------- */
-interface PersonData {rows: Row[] | null; picks?: Record<string, boolean>; settings: Partial<Settings>}
+interface PersonData extends DataKept {settings: Partial<Settings>}
 /* A person's For you places that are on, in Home order, and what their picks depend on. The order of the kinds counts only once
    changed, so a sig kept from before it could be still matches. Last, how picks are scored (PICKS_VERSION): a new one re-picks everyone. */
 export function placesOf(own: PersonData, shared: Row[], settings: Settings) {
-  const places = rowsOf(own.rows, shared, {trakt: false, lists: false, watched: false, kids: settings.limit === 'kids'}, own.picks).filter(row => row.on && isPlace(row.id)).map(row => row.id);
+  const places = rowsOf(own, shared, {trakt: false, lists: false, watched: false, kids: settings.limit === 'kids'}).filter(row => row.on && isPlace(row.id)).map(row => row.id);
   // ('lately' stands where the retired forYouBecause was, so a sig kept from before still matches. The order only once changed, so
   // nobody who left it alone is picked for again when the kinds went into one order.)
   const order = orderOf(settings.forYouOrder), changed = order.join() !== PICK_ORDER.join();
@@ -858,11 +860,11 @@ const isDue = (before: {day: string; sig: string} | undefined, sig: string, day:
 /* How far the picks are for one hub, for the site: the Homes with a place to pick for, and those with nothing left to pick. */
 export function homesOf(env: Env, hub: string, groups: {id: string; data: string}[], people: {id: string; grp: string; data: string}[], kept: {person: string; day: string; sig: string}[]): {picked: number; everyone: number} {
   const date = new Date(now() * 1000), day = date.toISOString().slice(0, 10), picking = date.getUTCHours() >= pickHour(env), top = JSON.parse(hub) as {rows: Row[]; defaults: Settings}, had = new Map(kept.map(row => [row.person, row]));
-  const of = new Map(groups.map(row => [row.id, JSON.parse(row.data) as {rows: Row[] | null; settings: Partial<Settings>}])), out = {picked: 0, everyone: 0};
+  const of = new Map(groups.map(row => [row.id, JSON.parse(row.data) as Level & {settings: Partial<Settings>}])), out = {picked: 0, everyone: 0}, above = aboves();
   for (const row of people) {
     const theirs = of.get(row.grp), own = JSON.parse(row.data) as PersonData;
     if (!theirs) continue;
-    const {places, sig} = placesOf(own, theirs.rows ?? top.rows, settingsOf(top.defaults, theirs.settings, own.settings));
+    const {places, sig} = placesOf(own, above(row.grp, top, theirs), settingsOf(top.defaults, theirs.settings, own.settings));
     if (places.length) {out.everyone++; if (!isDue(had.get(row.id), sig, day, picking)) out.picked++;}
   }
   return out;
@@ -876,12 +878,12 @@ function homesIn(env: Env, time: number, hubs: HubRow[], groups: GroupRow[], peo
   // hub's setups still waiting to be brought in step are seen to at any hour. A change before HOUR is picked for as of the day it
   // was last picked, so the day's own picking still comes at HOUR.
   const date = new Date(time), day = date.toISOString().slice(0, 10), picking = date.getUTCHours() >= pickHour(env);
-  const hubData = new Map(hubs.map(row => [row.id, row])), had = new Map(kept.map(row => [`${row.hub}/${row.person}`, row]));
+  const hubData = new Map(hubs.map(row => [row.id, row])), had = new Map(kept.map(row => [`${row.hub}/${row.person}`, row])), above = aboves();
   return people.flatMap(row => {
     const hub = hubData.get(row.hub), group = groups.find(item => item.hub === row.hub && item.id === row.grp);
     if (!hub || !group) return [];
-    const top = JSON.parse(hub.data) as {rows: Row[]; defaults: Settings}, theirs = JSON.parse(group.data) as {rows: Row[] | null; settings: Partial<Settings>}, own = JSON.parse(row.data) as PersonData;
-    const settings = settingsOf(top.defaults, theirs.settings, own.settings), {places, sig} = placesOf(own, theirs.rows ?? top.rows, settings), before = had.get(`${row.hub}/${row.id}`);
+    const top = JSON.parse(hub.data) as {rows: Row[]; defaults: Settings}, theirs = JSON.parse(group.data) as Level & {settings: Partial<Settings>}, own = JSON.parse(row.data) as PersonData;
+    const settings = settingsOf(top.defaults, theirs.settings, own.settings), {places, sig} = placesOf(own, above(`${row.hub}/${row.grp}`, top, theirs), settings), before = had.get(`${row.hub}/${row.id}`);
     const due = isDue(before, sig, day, picking);
     return [{hub: row.hub, person: row.id, places, sig, settings, before, day: picking || !before ? day : before.day, due, changed: due && (!before || before.sig !== sig)}];
   });
@@ -1196,8 +1198,8 @@ async function dueHubs(env: Env, time: number): Promise<Set<string>> {
   for (const row of people.results as {hub: string; id: string; grp: string; data: string}[]) {
     const hub = (hubs.results as {id: string; data: string}[]).find(item => item.id === row.hub), group = (groups.results as {hub: string; id: string; data: string}[]).find(item => item.hub === row.hub && item.id === row.grp);
     if (!hub || !group) continue;
-    const top = JSON.parse(hub.data) as {rows: Row[]; defaults: Settings}, theirs = JSON.parse(group.data) as {rows: Row[] | null; settings: Partial<Settings>}, own = JSON.parse(row.data) as PersonData;
-    const {places, sig} = placesOf(own, theirs.rows ?? top.rows, settingsOf(top.defaults, theirs.settings, own.settings)), before = had.get(`${row.hub}/${row.id}`);
+    const top = JSON.parse(hub.data) as {rows: Row[]; defaults: Settings}, theirs = JSON.parse(group.data) as Level & {settings: Partial<Settings>}, own = JSON.parse(row.data) as PersonData;
+    const {places, sig} = placesOf(own, homeAbove(top, theirs), settingsOf(top.defaults, theirs.settings, own.settings)), before = had.get(`${row.hub}/${row.id}`);
     // Only someone with a place to pick for: anyone else is done in passing, and changes nothing in the apps.
     if (places.length && isDue(before, sig, day, picking)) out.add(row.hub);
   }

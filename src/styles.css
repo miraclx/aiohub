@@ -198,21 +198,17 @@ section + section { margin-top: 44px; }
 /* How a row differs from the Home above (home.tsx, RowCard): filled, on here only; outlined, moved, renamed or arranged here. A tap
    target larger than the dot, above the row's own button. */
 .row-name h3 { display: inline; }
-.diff { position: relative; z-index: 1; display: inline-grid; place-items: center; width: 22px; height: 22px; margin: -6px 0 -6px 1px; vertical-align: middle; border-radius: 50%; }
-.diff::before { content: ""; width: 8px; height: 8px; border-radius: 50%; box-sizing: border-box; }
-.diff.added::before { background: var(--accent); }
-.diff.changed::before { border: 1.5px solid var(--accent); }
-.diff-word { display: block; font-size: 12px; font-weight: 500; color: var(--muted); }
+/* A part's pill on a Home (home.tsx: whose it follows, or changed here), as a setting's (.from). */
+.row-name { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; min-width: 0; }
+.row-name .from, .name-line .from, .sheet-sub .from { position: relative; z-index: 1; font-size: 11px; }
+.name-line { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.sheet-sub .from { margin-left: 8px; vertical-align: 1px; }
+.folders li .from { flex: none; }
 /* A pick place's number where other rows have their switch, in the pill Kinds of pick uses (.mark). */
 .row > .mark.picked { flex-shrink: 0; }
 /* On a phone, in two lines about a switch's width, so the row's name keeps its room. */
 @media (max-width: 520px) { .row > .mark.picked { display: grid; justify-items: center; min-width: 52px; padding: 3px 8px; border-radius: 12px; line-height: 1.25; } .row > .mark.picked .sep { display: none; } }
 /* A row the Home above shows and this one does not, at its place (home.tsx, Ghost): dimmed, its name muted, Add here at its end. */
-.row.ghost { background: color-mix(in srgb, var(--surface) 45%, transparent); padding-right: 14px; }
-.row.ghost .grip-space { width: 36px; flex-shrink: 0; }
-.row.ghost .row-text h3 { color: var(--muted); font-weight: 550; }
-.row.ghost .row-text p { color: var(--muted); font-weight: 400; }
-.row.ghost .add-here { flex-shrink: 0; font-size: 14px; }
 /* Reset to the Home above, beside "Drag to reorder.": there when there is something to reset, never loud. */
 .section-head .link.quiet { font-weight: 500; font-size: inherit; }
 /* In a row's sheet: every picture, to scroll through sideways. */

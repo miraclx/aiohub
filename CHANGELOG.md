@@ -4,6 +4,15 @@ Newest first. Dates are the commit dates on `main`.
 
 ## 2026-12-13
 
+- Home: every Home is now kept as its changes to the Home above, part by part, the same way settings are. A row's switch, name, place
+  and Shuffle, and each folder's place, name and switch, follow the hub's or the group's Home until changed on this one; each row
+  says whose it follows ("Everyone", or the group's name) or "Changed · reset", and so do its name, Shuffle and folders in its sheet.
+  A change on the hub's or a group's Home now reaches every Home that has not changed that part: a row added there simply arrives,
+  where before a Home with any change of its own heard nothing more. Dragging a row moves that row alone. A row added on a Home says
+  "Added · remove". The dots and their words ("Moved here", "Renamed from", "Switched off here") and the dimmed "New on" rows are gone.
+  Kinds of pick work the same way: each kind's place is the level's own or follows the order above. Homes saved before were each
+  turned into their changes once, so nothing changed in anyone's apps today; a few parts nobody chose may say "Changed", and
+  `node scripts/homes.mjs` lists them to reset. learned:D-HM-1.
 - Trakt: a change Trakt refuses because the person's account is locked, a list or their watchlist is full, or the hub's own Trakt app
   is refused, is now kept and sent once Trakt takes it, however long that is, instead of being dropped. A finished watch keeps the
   time it ended. A full watchlist holds back only the adds to it; plays go on. Their page says why, with how many changes wait.

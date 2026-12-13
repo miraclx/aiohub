@@ -1399,7 +1399,8 @@ notifications, TS the test suite) and a number. Confidence: measured
 - Reason: L-PK-01. A pick should be personal, timely and able to say why it is there (docs/vision.md, Remarkable picks); a fixed
   order of kinds with a cross-kind re-sort was none of these.
 - Rule: every pick place is alike (`right-now`, `for-you-N` kept as ids). Every candidate of every kind goes in one pool and is scored:
-  K, the kind's place in the manager's one order as a weight (two a place, 24 to 0); A, how much it is about them (their watchlist, a
+  K, the kind's place in the one order of kinds as a weight (two a place, 24 to 0; since 13 Dec each kind's place set at the hub, a
+  group or a person, following the order above where it was not: learned:D-HM-1); A, how much it is about them (their watchlist, a
   series or people they watch, what they watched or downloaded lately, by how recent); T, how timely (days to a release in their
   country, since a death, the season's heart, this week's chart); Q, how good the row is; F, five less for each of the last three
   days a pick was shown. Used only at 40 and over before F with A or T at 15 at least; three of a kind at most; one per film series;
@@ -1570,21 +1571,46 @@ notifications, TS the test suite) and a number. Confidence: measured
 
 ## Home editing
 
-### D-HM-1 A Home of its own says how it differs, lightly
-- Decided: 8 Dec, by the owner (the light version of the differences view; "New above" from the rows study of that day).
-- Reason: a person's or group's Home with its own changes said only "This Home has its own changes", so nobody could tell what was
-  theirs, and a row added above after a Home went its own way never reached it, unnoticed.
-- Rule: each Home against the one it would follow only (a person's: their group's, or the hub's where the group follows it; a
-  group's: the hub's), in the list itself, nothing above the rows (the owner, 8 Dec: no box). A filled accent dot beside a row on
-  there and not above; an outlined one beside a row moved (outside the longest run both keep in order), renamed (never a pick place,
-  which takes its pick's name) or with its folders arranged (folders as known now on both sides: one saved under a picture that
-  has since moved is the same folder, learned:D-PX-1); the words on hover or a tap. A row the Home above shows and this one has
-  switched off is greyed in its place like any switched-off row (D-HM-3), with an outlined dot, "Switched off here" (until 11 Dec a
-  dimmed "Only on <Home>" row with Add here). Rows above that the Home does not hold at all stand dimmed at their places ("New on
-  <Home>"), each with Add here. A row from above can only be switched off below, never removed, so a row it lacks was added above
-  later: nothing is stored for it. "Reset to <Home>" is a quiet link in the header, only when there is something to reset (asked first, the old way
-  back). Nothing on a Home that follows. The hub's own Home has its "Back to the starting Home" there too.
-- Code: `src/data.ts` (differences, addFrom), `src/home.tsx` (Ghost, RowCard), `src/pages.tsx`
+### D-HM-1 Changed or following: a Home is kept as its changes, part by part
+- Decided: 13 Dec, by the owner ("if an object does the changie changie, then it's 'changed'; if a parent does, it just points at the
+  parent. Order, rename, shuffle, enable/disable: make a consistent story"; the changed-or-following design of that day, its three
+  answers yes). It replaces the rule of 8 Dec, below.
+- History: from 3 Dec (f51c1f6) a group's or person's Home was a whole copy once anything on it changed (until then a person's switches
+  were kept on top of the Home above as `picks`), and the hub's a copy of the starting Home. 8 Dec (the light version of the
+  differences view): the copy said how it differed from the Home above in its list, a filled dot beside a row added or switched on
+  there, an outlined one beside a row moved, renamed or with its folders arranged ("Moved here", "Folders arranged here", "Renamed
+  from", "Switched off here"), and rows added above since stood dimmed "New on <Home>" with Add here. A copy heard nothing from above:
+  a Home copied 3 to 7 Dec kept two places the hub changed on 7 Dec, and both dots said they were changed on that Home, which nobody
+  did there.
+- Reason: Settings already told this story (src/ui.tsx, FromPill): each setting follows the level above, named on its pill, until it is
+  set at this level ("Changed · reset"). A Home had a second story, whole, that neither reached nor said what reached it.
+- Rule: every Home is the one above it with this level's changes: the hub's on the starting Home (defaultRows), a group's on the hub's,
+  a person's on their group's. Each part is changed here or follows on its own: a row's switch, name, place and Shuffle, and each
+  folder's place, name and switch (a collection's by its picture, a list's or part's by its id). A change above reaches every Home
+  below that has not changed that part, and never one that has; their setups follow as any change above does. A place is kept as
+  "right after <the row before it>" (first: at the top), so dragging one row changes that row alone and every other keeps the order
+  above; one placed right after a row dragged away goes after the row that was before it, so nothing else moves; of two placed after
+  the same row the later is nearer. A row added at a level is that level's own, whole. Every pill as a setting's: following, the
+  name of whose it follows ("Everyone" for the hub's or the starting Home's, the group's name for a group's); changed here, "Changed
+  · reset", and reset makes that part follow again; at the hub, "Changed · reset" back to the starting Home while it differs, nothing
+  while it does not (a value set back to the starting one is not kept). On each row's line for all of it, and in its sheet on Name,
+  Shuffle and each folder; a row added here says "Added · remove" (learned:D-HM-3). "Reset to <Home>" in the header puts all of it
+  back at once, asked first. No dots, no dimmed rows: a row added above simply arrives in its place, as a setting changed above does.
+  The kinds of pick are one order the same way: each kind's place (and switch) changed at a level or following the order above, one
+  pill for both on its line (src/settings.tsx, ForYouEditor).
+- Kept before: each copy (`rows`, `picks`, a whole `forYouOrder`) is turned into its changes once, against the Home above as it is
+  then: what is the same follows from then on, what differs is kept as changed, so nothing anyone's apps get differs on the day (a row
+  on above that a copy never held is kept off there). Until it is kept, every read works it out the same way from the copy. It is
+  kept before the first save in the hub after that, every Home in the hub at once (worker/homes.ts, settle): no migration can put two
+  Homes side by side. The copy stays beside the changes, as it was. A page or app that still sends a Home whole is taken as that Home's
+  changes against the Home above. Some differences nobody chose show as changed (a copy kept a place or a name from before a change
+  above); scripts/homes.mjs lists every Home's changed parts for the manager to read through once and reset what nobody chose.
+- Kept as it was (flagged 13 Dec): a list's tiles a copy never placed, where the Home above placed one, keep that place (where the copy
+  left them among the rest cannot be said without the lists); Up Next a person had on stays on for them as their own choice.
+- Code: `src/data.ts` (HomeChange, homeAt, ordered, movesFrom, changesOf, changesFrom, hubHome, groupHome, rowsOf, whence, put,
+  placedAfter, changedParts, placesFrom, orderAt, tilesOf), `src/home.tsx` (HomeEditor, RowCard, FolderItem, ShuffleRow),
+  `src/settings.tsx` (ForYouEditor), `src/ui.tsx` (FromPill), `src/pages.tsx`, `worker/homes.ts`, `worker/api.ts` (cleanHome, homeOf,
+  placesOf), `scripts/homes.mjs`, `tests/api.test.mjs`, `tests/aiom.test.mjs`, `tests/browser.mjs`
 
 ### D-HM-2 A row's picture is what it holds in the apps
 - Decided: 11 Dec, by the owner, from a single shared list on a Home's arranging page drawn with the list's wide picture.
@@ -1616,8 +1642,10 @@ notifications, TS the test suite) and a number. Confidence: measured
   instead.": it leaves the list with its settings, Add row offers it again as new, nothing is asked, and the toast's Undo (six
   seconds) puts it back where it was, as it was. Built-in rows, and rows from the Home above, have only their switch. "A daily row"
   in Add row always adds a new place at the top (a switched-off one is switched on in the list). Someone who may arrange but not add
-  switches rows on and off the same way, in the same view. A Home that follows the one above becomes its own at a switch, as before.
-- Code: `src/home.tsx` (RowCard, removable, drop, markOf, withOne), `src/App.tsx` (useToast: Undo), `src/ui.tsx` (Toast),
+  switches rows on and off the same way, in the same view. Amended 13 Dec, by the owner (learned:D-HM-1): a row added at this level is
+  the one with "Added · remove" on its pill, Remove in its sheet as before; a switch is a change of that row alone, the rest of the Home
+  following the one above.
+- Code: `src/home.tsx` (RowCard, removable, drop, partPill, withOne), `src/App.tsx` (useToast: Undo), `src/ui.tsx` (Toast),
   `src/pages.tsx`, `tests/browser.mjs`
 - Home: [features.md](features.md), Home and rows.
 
@@ -1632,7 +1660,9 @@ notifications, TS the test suite) and a number. Confidence: measured
   off; anyone who has it on keeps it, to switch off, and once their sync is on it says "Your app's Next Up covers this now." On the
   hub's or a group's Home it says "Shown only to people whose Trakt sync is off", and with it on there it reaches only them; a Home
   made someone's own from one keeps it off for anyone else. Switched on the old way, as a choice on top of the Home above, it stays.
-- Code: `src/data.ts` (nextFor, rowsOf, personRows, quietOf, withWaiting), `src/pages.tsx` (PersonSections), `src/home.tsx` (LATER),
+  Amended 13 Dec, by the owner (learned:D-HM-1): Up Next follows the Home above like any part, reaching only those it is offered to,
+  unless switched on at their own level; a Home kept whole before that had it on keeps it on for them.
+- Code: `src/data.ts` (nextFor, rowsOf, personRows, quietOf, changesFrom), `src/pages.tsx` (PersonSections), `src/home.tsx` (LATER),
   `worker/native.ts` (setups, previews), `worker/ahead.ts`
 
 ### D-RW-2 Shuffle is how a Home shows a row: any row, one switch
@@ -1640,7 +1670,8 @@ notifications, TS the test suite) and a number. Confidence: measured
 - Reason: whether a row comes in its own order or shuffled is a choice about how a Home shows it, not something of the row's; a
   sharer should not decide it for everyone who adds their list. Two choices on a few rows was more than it needed.
 - Rule: every row's sheet (a pick place's too) has Shuffle, a switch like Show on Home with one line under it, kept on the row as
-  `shuffle: true` and inherited as every row setting is; the sharer's choice never reaches anyone else. What the setup holds decides:
+  `shuffle: true` and inherited as every row setting is (since 13 Dec, by the owner, a part changed or following on its own, off below a
+  Home that has it on kept as switched off there: learned:D-HM-1); the sharer's choice never reaches anyone else. What the setup holds decides:
   - A row the hub serves (Watchlist, Recently Watched, Recommended, Up Next, New for you, a pick it fills, their lists and shared
     ones, My lists' and Lists I liked's Trakt lists, Trending, Top Rated, Popular, and the folders the hub makes in Services, Genres
     and Mixed Genre) is asked for at its shuffled address (rows.ts, SHUFFLED), so nothing is read to know. It comes whole, in one

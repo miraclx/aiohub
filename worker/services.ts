@@ -31,6 +31,8 @@ import {getSecret, now} from './util';
 import {NODES, hourOf} from '../src/graph';
 import {SERVICE_COUNTRY, current, rowsOf} from '../src/data';
 import type {Limit, Row, Settings} from '../src/data';
+import {aboves} from './homes';
+import type {Level} from './homes';
 import {blend, followed, inTurns, legOf, themed, unsure} from './blend';
 import type {Charted, Kind, Leg, Placed} from './blend';
 import {CHARTS_OF, askFor, flag, flix, readAhead, searchPath, tmdb} from './foryou';
@@ -115,11 +117,11 @@ export const madeIn = (text: string | null | undefined) => new Set(read<Round>(t
 async function wanted(env: Env, hub: string, data: string): Promise<string[]> {
   const top = JSON.parse(data) as {rows: Row[]; defaults: Settings};
   const [groups, people, keys] = await env.DB.batch([env.DB.prepare('SELECT id, data FROM groups WHERE hub = ?').bind(hub), env.DB.prepare('SELECT id, grp, data FROM people WHERE hub = ?').bind(hub), env.DB.prepare("SELECT owner FROM secrets WHERE hub = ? AND kind IN ('mdblist', 'key:mdblist')").bind(hub)]);
-  const of = new Map((groups.results as {id: string; data: string}[]).map(row => [row.id, JSON.parse(row.data) as {rows: Row[] | null; settings?: Partial<Settings>}])), readers = new Set((keys.results as {owner: string}[]).map(row => row.owner)), on = new Set<string>();
+  const above = aboves(), of = new Map((groups.results as {id: string; data: string}[]).map(row => [row.id, JSON.parse(row.data) as Level])), readers = new Set((keys.results as {owner: string}[]).map(row => row.owner)), on = new Set<string>();
   for (const row of people.results as {id: string; grp: string; data: string}[]) {
-    const own = JSON.parse(row.data) as {rows: Row[] | null; settings?: Partial<Settings>; picks?: Record<string, boolean>}, theirs = of.get(row.grp), limit: Limit = own.settings?.limit ?? theirs?.settings?.limit ?? top.defaults.limit ?? 'all';
+    const own = JSON.parse(row.data) as Level, theirs = of.get(row.grp), limit: Limit = own.settings?.limit ?? theirs?.settings?.limit ?? top.defaults.limit ?? 'all';
     if (limit !== 'all' || !(readers.has(HUB) || readers.has(row.id))) continue;
-    const rows = current(rowsOf(own.rows, theirs?.rows ?? top.rows, {trakt: false, lists: false, watched: false}, own.picks));
+    const rows = current(rowsOf(own, above(row.grp, top, theirs), {trakt: false, lists: false, watched: false}));
     for (const [id, of] of [[ROW, SERVICES], [GENRES, GENRE]] as [string, Record<string, {image: string}>][]) {
       const home = rows.find(item => item.id === id && item.on), hidden = new Set((home?.covers ?? []).filter(cover => cover.hidden).map(cover => cover.image));
       for (const one of home ? Object.keys(of) : []) if (!hidden.has(of[one].image)) on.add(one);

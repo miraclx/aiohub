@@ -25,7 +25,9 @@
    key only, and its answers are kept per hub with For you's (source.ts; they are not personal). A run makes at most CALLS calls;
    under a limit what is left to look up is done on the next runs. */
 import {rowsOf, watchedTitles} from '../src/data';
-import type {Limit, Row, Settings} from '../src/data';
+import type {Kept, Limit, Row, Settings} from '../src/data';
+import {aboves} from './homes';
+import type {Level} from './homes';
 import type {Env} from './util';
 import {getSecret, now, oldestFirst, plain} from './util';
 import {NODES, hourOf} from '../src/graph';
@@ -99,16 +101,16 @@ export const dayHour = (env: Env) => hourOf('recs', env);
    due. True when there was one, or when rows kept for Homes that no longer have them were let go (so the run does nothing more). */
 export async function recommend(env: Env, when: number, all?: Scan): Promise<boolean> {
   if (new Date(when).getUTCHours() < dayHour(env)) return false;
-  const {tops, groups, people, kept} = all ?? await scan(env), time = now();
+  const {tops, groups, people, kept} = all ?? await scan(env), time = now(), above = aboves();
   const due: {hub: string; person: string; limit: Limit; shown: boolean; at: number}[] = [];
   const off: D1PreparedStatement[] = [];
   for (const row of people) {
     const top = tops.get(row.hub), group = groups.find(item => item.hub === row.hub && item.id === row.grp);
     if (!top || !group) continue;
-    const theirs = JSON.parse(group.data) as {rows: Row[] | null; settings: Partial<Settings>}, own = JSON.parse(row.data) as {rows: Row[] | null; picks?: Record<string, boolean>; settings: Partial<Settings>};
+    const theirs = JSON.parse(group.data) as Level & {settings: Partial<Settings>}, own = JSON.parse(row.data) as Kept & {settings: Partial<Settings>};
     const settings = {...top.defaults, ...theirs.settings, ...own.settings}, limit = settings.limit ?? 'all', shown = watchedTitles(settings) === 'shown', before = kept.get(`${row.hub}/${row.id}/${RECS}`);
     // Whether either row is on their Home, whatever accounts they have: without anything watched there is simply nothing to keep.
-    const on = rowsOf(own.rows, theirs.rows ?? top.rows, {trakt: true, lists: true, watched: true}, own.picks).some(item => item.on && (item.id === 'recommended-movies' || item.id === 'recommended-series'));
+    const on = rowsOf(own, above(`${row.hub}/${row.grp}`, top, theirs), {trakt: true, lists: true, watched: true}).some(item => item.on && (item.id === 'recommended-movies' || item.id === 'recommended-series'));
     if (on && (!before || time - before.at >= DAY || (before.made ?? 'all') !== limit || !!before.shown !== shown)) due.push({hub: row.hub, person: row.id, limit, shown, at: before?.at ?? 0});
     // Both rows taken off their Home: what was kept for them goes, and is not worked out again.
     if (!on && before) off.push(env.DB.prepare('DELETE FROM rows_cache WHERE hub = ? AND person = ? AND kind = ?').bind(row.hub, row.id, RECS));

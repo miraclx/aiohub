@@ -2,10 +2,10 @@ import {useEffect, useRef, useState} from 'react';
 import type React from 'react';
 import {DragDropProvider} from '@dnd-kit/react';
 import {isSortableOperation, useSortable} from '@dnd-kit/react/sortable';
-import {FOR_YOU_KINDS, PICK_MARGIN, PLACE_SHOWN, SECTIONS, TRAKT_IDS, aboutRow, addFrom, arrange, clears, defaultRows, differences, folderFits, isPlace, isShared, isSharedList, nextPlace, orderOf, partId, pillOf, reasonOf, runAfter, said as andOf, scoreOf, sharedListRow, sharedRow, shuffleSaid, sourceShown, suggestedFor, suggestionOf, tilesOf} from './data';
-import type {Differences, ForYouDetail, Level, Limit, Picking, Row, Shared, Shown} from './data';
-import {Art, Confirm, Covers, NameField, Posters, Segments, Sheet, Switch, goingArt, goingOf} from './ui';
-import type {Said} from './ui';
+import {FOR_YOU_KINDS, PICK_MARGIN, PLACE_SHOWN, SECTIONS, TRAKT_IDS, aboutRow, arrange, clears, defaultRows, folderFits, isPlace, isShared, isSharedList, nextPlace, orderOf, partId, pillOf, reasonOf, runAfter, said as andOf, placedAfter, put, kept, scoreOf, sets, sharedListRow, sharedRow, shuffleSaid, sourceShown, suggestedFor, suggestionOf, tilesOf} from './data';
+import type {FolderChange, ForYouDetail, HomeChange, Level, Limit, Picking, RowPart as Part, Row, Shared, Shown} from './data';
+import {Art, Confirm, Covers, FromPill, NameField, Posters, Segments, Sheet, Switch, goingArt, goingOf} from './ui';
+import type {Said, Scope} from './ui';
 
 type Pick = {id: string; title: string; kind: string; source: string};
 export function Grip({handleRef, label}: {handleRef: (element: Element | null) => void; label: string}) {
@@ -138,13 +138,6 @@ function foldersOf(row: Row, lists?: Folder[]): Folder[] | undefined {
   const all = defaultRows().find(item => item.id === row.id)?.covers ?? [];
   return [...row.covers, ...all.filter(cover => !row.covers!.some(item => item.image === cover.image))].map(({title, image, hidden}) => ({id: image, title, image, hidden}));
 }
-/* What a row keeps of its folders as arranged. Names that are still the lists' own are not kept, so they follow theirs; what was
-   chosen for a list that is gone for now is kept for when it is back. */
-function arranged(row: Row, next: Folder[], lists: Folder[] = []): Partial<Row> {
-  if (row.covers) return {covers: next.map(({title, image, hidden}) => ({title, image, ...(hidden ? {hidden} : {})}))};
-  const own = new Map(lists.map(list => [list.id, list.title]));
-  return {tiles: [...next.map(({id, title, hidden}) => ({id, ...(title !== own.get(id) ? {title} : {}), ...(hidden ? {hidden} : {})})), ...(row.tiles ?? []).filter(tile => !own.has(tile.id))].slice(0, 80)};
-}
 /* Why a row of folders shows nothing, where it does: none suits the content limit, or all are hidden on this Home. */
 function emptyOf(row: Row, limit: Limit, lists?: Folder[]) {
   const all = foldersOf(row, lists), fit = all?.filter(item => !row.covers || folderFits(row.id, item.image, limit));
@@ -163,12 +156,12 @@ function RowArt({row, limit, lists, person, all}: {row: Row; limit: Limit; lists
 /* A row of this Home: one line, to drag, switch on or off, or open (its sheet has the rest: every picture, what it is, its name,
    Remove for a row added). A row switched off stays where it is, greyed, its switch off, and can still be dragged and opened: nothing
    is hidden (learned:D-HM-3). Where it comes from is said in grey before its kind: the account it is from, or "Yours" (lineOf, above). */
-/* `mark`: how this row differs from the Home above, on a Home with its own changes (data.ts, differences): a filled dot for a row
-   on here only, an outlined one for a row moved, renamed or arranged here; its words on hover, or on a tap of the dot.
+/* `from`: the row's pill, as a setting's (ui.tsx, FromPill): whose it follows, "Changed · reset" where any part of it was changed on
+   this Home, "Added · remove" where it was added here (learned:D-HM-1).
    `place`: a pick place's number among those on this Home, as Kinds of pick numbers them (settings.tsx, ForYouEditor), in a pill
    before its switch. It tells a row named by its pick ("Remembering Michael Caine") from the rest. */
-function RowCard({row, index, tag, pill, locked, later, held, person, limit = 'all', times, lists, kept, reason = '', waiting, mark, place, onToggle, onOpen}: {row: Row; index: number; tag?: string; pill?: string; locked: boolean; later?: boolean; held?: Held; person?: string; limit?: Limit; times?: Times; lists?: Folder[]; kept?: boolean; reason?: string; waiting?: string; mark?: Differences['marks'][string]; place?: number; onToggle: () => void; onOpen: () => void}) {
-  const none = emptyOf(row, limit, lists), sortable = useSortable({id: row.id, index, disabled: locked}), [word, setWord] = useState(false);
+function RowCard({row, index, tag, pill, locked, later, held, person, limit = 'all', times, lists, kept, reason = '', waiting, from, place, onToggle, onOpen}: {row: Row; index: number; tag?: string; pill?: string; locked: boolean; later?: boolean; held?: Held; person?: string; limit?: Limit; times?: Times; lists?: Folder[]; kept?: boolean; reason?: string; waiting?: string; from?: React.ReactNode; place?: number; onToggle: () => void; onOpen: () => void}) {
+  const none = emptyOf(row, limit, lists), sortable = useSortable({id: row.id, index, disabled: locked});
   // Rows that are always current (the watchlist, lists, Recently Watched) say nothing of times.
   // A pick place is named by today's pick, and says why it is there (reasonOf): the pick is today's, not the row's.
   // A row whose account is said (pill) does not say it twice (lineOf).
@@ -180,7 +173,7 @@ function RowCard({row, index, tag, pill, locked, later, held, person, limit = 'a
     <button type="button" className="row-open" aria-label={`${locked ? 'About' : 'Edit'} ${name}`} onClick={onOpen}>
       <span className="row-art" aria-hidden="true">{going ? !!going.posters.length && <Posters seed={goingArt(going.key)} person={person}/> : !later && !none && <RowArt row={row} limit={limit} lists={lists} person={person}/>}</span>
     </button>
-    <div className="row-text">{mark ? <div className="row-name"><h3>{name}</h3><button type="button" className={`diff ${mark.added ? 'added' : 'changed'}`} title={mark.says} aria-label={mark.says} aria-expanded={word} onClick={() => setWord(!word)}/>{word && <small className="diff-word">{mark.says}</small>}</div> : <h3>{name}</h3>}<p>{said && <em className="whence">{said}</em>}<span>{held ? heldLine(held) : later ? laterOf(row) : none || line}</span></p></div>
+    <div className="row-text">{from ? <div className="row-name"><h3>{name}</h3>{from}</div> : <h3>{name}</h3>}<p>{said && <em className="whence">{said}</em>}<span>{held ? heldLine(held) : later ? laterOf(row) : none || line}</span></p></div>
     {place && <em className="mark picked">{row.pick ? <><span>Daily</span><span className="sep"> · </span></> : null}<span>Row {place}</span></em>}
     {!locked && <Switch checked={row.on} onChange={onToggle} label={`Show ${name} on Home`}/>}
     <span className="row-more" aria-hidden="true">›</span>
@@ -190,25 +183,27 @@ function RowCard({row, index, tag, pill, locked, later, held, person, limit = 'a
    "Daily · Row 1" (the house word for these rows, learned:D-UI-1). Where it has no pick to name it (a hub's or a group's Home, a
    person's place with nothing today) it is "Today's pick" and its pill "Row 1": never the day said twice on one line. The pill's
    number is the one Kinds of pick uses. */
-/* The pick places every Home starts with (data.ts, withForYou): built in, so only switched; one added from Add row can be removed. */
-const STARTING_PLACES = new Set(['right-now', 'for-you-1', 'for-you-2', 'for-you-3', 'for-you-4']);
 // In Add row, a row this Home has, switched off in its list.
 const OFF_HERE = 'On the list, switched off';
 const TODAYS = 'Today’s pick', placeName = (row: Row) => isPlace(row.id) && !row.pick ? TODAYS : row.title;
 /* The rows the player puts first, above everything here: not the hub's to move or switch off. */
 const FirstRow = () => <li className="row locked fixed"><div className="row-text"><h3>Continue watching and Upcoming</h3><p><span>Always first. The player adds these itself.</span></p></div></li>;
-function FolderItem({folder, index, onRename, onHide}: {folder: Folder; index: number; onRename: (title: string) => void; onHide: (hidden: boolean) => void}) {
+function FolderItem({folder, index, from, onRename, onHide}: {folder: Folder; index: number; from?: React.ReactNode; onRename: (title: string) => void; onHide: (hidden: boolean) => void}) {
   const sortable = useSortable({id: folder.id, index});
   return <li ref={sortable.ref} className={`${sortable.isDragging ? 'dragging' : ''}${folder.hidden ? ' hidden-folder' : ''}`}>
-    <Grip handleRef={sortable.handleRef} label={`Move ${folder.title}`}/><span className="folder-art" style={folder.image ? {backgroundImage: `url(${folder.image})`} : undefined}/><NameField label={`Name of ${folder.title}`} value={folder.title} onSave={onRename}/>
+    <Grip handleRef={sortable.handleRef} label={`Move ${folder.title}`}/><span className="folder-art" style={folder.image ? {backgroundImage: `url(${folder.image})`} : undefined}/><NameField label={`Name of ${folder.title}`} value={folder.title} onSave={onRename}/>{from}
     <Switch checked={!folder.hidden} label={`Show ${folder.title} in this row`} onChange={on => onHide(!on)}/>
   </li>;
 }
 export function moved<T>(list: T[], from: number, to: number) {const next = [...list]; const [item] = next.splice(from, 1); next.splice(to, 0, item); return next;}
-
 export interface HomeProps {
-  /* `undo`, with a change that can be undone (a row removed): the toast offers it (ui.tsx, Toast). */
-  rows: Row[]; level: Level; onChange: (rows: Row[], note: string, undo?: () => void) => void;
+  /* The Home as it is (`rows`), this level's changes to the Home above (`changes`, data.ts HomeChange) and what changing it sends them
+     to; `base`, the Home above put together (the starting Home, for the hub's), against which the hub's own parts are said changed.
+     `undo`, with a change that can be undone (a row removed): the toast offers it (ui.tsx, Toast). */
+  rows: Row[]; level: Level; changes: HomeChange[]; base: Row[]; onChanges: (changes: HomeChange[], note: string, undo?: () => void) => void;
+  /* Each part's pill, as a setting's (ui.tsx, FromPill): `from`, where a part this Home has not changed is from (data.ts, whence), named
+     by `scope`. */
+  from: (id: string, part?: Part) => Level; scope: Scope;
   tag: (row: Row) => string | undefined; lists?: Pick[];
   /* On a person's own Home: the pill of a row that comes from their own account or watching (pillOf). */
   pill?: (row: Row) => string | undefined;
@@ -237,16 +232,24 @@ export interface HomeProps {
   times?: Times; forYou?: ForYouDetail; onPlace?: (place: string, asked: {use?: string; keep?: boolean; never?: boolean}, note: string) => void; onCheckLists?: () => void;
   // Reads the page again (a place being picked fills in place, without a reload).
   onRefresh?: () => unknown;
-  /* On a Home with its own changes, below the hub's: the Home above it as this one would be if it followed it, and that Home's name
-     ("the hub’s Home", "the Family group’s Home"). It says how this one differs (data.ts, differences); Reset is onFollow. */
-  above?: {rows: Row[]; name: string};
+  /* Below the hub's: the name of the Home above ("the hub’s Home", "the Family group’s Home"), for its Reset (onFollow). */
+  above?: string;
 }
-export function HomeEditor({rows, level, onChange, tag, pill, lists = [], needs = [], accounts, followLabel, onFollow, followBody, canAdd = true, canArrange = true, mine = false, addHint, person, find, fail, limit = 'all', listsOk = true, because = {}, keyHint, onMute, onLess, order = [], times, shared = [], notes = {}, forYou, onPlace, onCheckLists, onRefresh, above}: HomeProps) {
+export function HomeEditor({rows, level, changes, base, onChanges, from, scope, tag, pill, lists = [], needs = [], accounts, followLabel, onFollow, followBody, canAdd = true, canArrange = true, mine = false, addHint, person, find, fail, limit = 'all', listsOk = true, because = {}, keyHint, onMute, onLess, order = [], times, shared = [], notes = {}, forYou, onPlace, onCheckLists, onRefresh, above}: HomeProps) {
   const [adding, setAdding] = useState(false), [allLists, setAllLists] = useState(false), [link, setLink] = useState(''), [arranging, setArranging] = useState<string | null>(null);
   const on = rows.filter(row => row.on);
-  const set = (id: string, next: Partial<Row>, note: string) => onChange(rows.map(row => row.id === id ? {...row, ...next} : row), note);
-  // The rows as they are now, for an Undo pressed after the page has moved on.
-  const latest = useRef(rows); latest.current = rows;
+  /* A part of a row changed here. On the hub's Home a value the same as the starting Home's is not kept: as a setting at the hub, it is
+     only changed while it differs (settings.tsx, fromDefault). */
+  const set = (id: string, change: (was: HomeChange) => HomeChange, note: string) => onChanges(put(changes, id, was => level === 'hub' ? startless(id, change(was)) : change(was)), note);
+  const startless = (id: string, change: HomeChange): HomeChange => {
+    const was = base.find(row => row.id === id), covers = was && foldersOf(was), same = (folder: FolderChange) => covers?.find(item => item.id === folder.id);
+    if (!was || change.added) return change;
+    return {...change, on: change.on === was.on ? undefined : change.on, title: change.title === was.title ? undefined : change.title, shuffle: change.shuffle === !!was.shuffle ? undefined : change.shuffle,
+      folders: change.folders?.flatMap(folder => {const next = kept({...folder, title: folder.title === same(folder)?.title ? undefined : folder.title, hidden: folder.hidden === !!same(folder)?.hidden ? undefined : folder.hidden}); return next ? [next] : [];})};
+  };
+  const entry = (id: string) => changes.find(change => change.id === id);
+  // This level's changes as they are now, for an Undo pressed after the page has moved on.
+  const latest = useRef(changes); latest.current = changes;
   // Following the Home above again throws work away: it asks first. Removing a row does not ask: its toast has Undo.
   const [following, setFollowing] = useState(false), [placeOpen, setPlaceOpen] = useState<string | null>(null);
   const place = rows.find(row => row.id === placeOpen), placeKind = FOR_YOU_KINDS.find(item => item.id === place?.pick), now = place && forYou?.places[place.id];
@@ -257,8 +260,8 @@ export function HomeEditor({rows, level, onChange, tag, pill, lists = [], needs 
     .sort((a, b) => Number(clears(b)) - Number(clears(a)) || b.score - a.score).slice(0, 5), none = Object.entries(forYou?.none ?? {});
   const closing = (place: string, asked: {use?: string; keep?: boolean; never?: boolean}, note: string) => {setPlaceOpen(null); onPlace?.(place, asked, note);};
   const apps = mine ? 'Your apps have it in a few minutes.' : 'Their apps have it in a few minutes.';
-  // Home with one more pick place, new, at the top (one switched off stays in its place in the list, to switch on there).
-  const withOne = (): Row[] => [{...nextPlace(rows), origin: level}, ...rows];
+  // One more pick place, new, at the top (one switched off stays in its place in the list, to switch on there): added here.
+  const withOne = (): HomeChange[] => {const row = {...nextPlace(rows), origin: level}; return [...changes, {id: row.id, added: row, after: null}];};
   // On a person's own Home, what a place with nothing in it says: being picked (a change of theirs waits on it, or the hub has yet to
   // see it, just added: when it is ready by), nothing good enough today (it was there at their last pick), or ready soon. undefined
   // for any other row.
@@ -281,42 +284,49 @@ export function HomeEditor({rows, level, onChange, tag, pill, lists = [], needs 
     const parts = suggestionOf(row.id)?.parts ?? [];
     return parts.length > 1 ? parts.map(({title, part, cover}) => ({id: partId(part), title, image: cover ?? ''})) : undefined;
   };
-  const arrange = (row: Row, next: Folder[], note: string) => set(row.id, arranged(row, next, listsOf(row)), note);
+  // A folder's place, name or switch changed here (data.ts, FolderChange).
+  const folderSet = (row: Row, key: string, change: (was: FolderChange) => FolderChange, note: string) => set(row.id, was => ({...was, folders: put(was.folders ?? [], key, change)}), note);
+  // Added at the top, this Home's own.
   function add(item: Pick) {
     if (rows.some(row => row.id === item.id)) return;
-    onChange([{...item, origin: level, on: true}, ...rows], `Added “${item.title}”`); setAdding(false); setLink('');
+    onChanges([...changes.filter(change => change.id !== item.id), {id: item.id, added: {...item, origin: level, on: true}, after: null}], `Added “${item.title}”`); setAdding(false); setLink('');
   }
   // A person's own lists are offered to them alone, on their own Home: never on a hub or group Home, nor to their manager.
   const theirs = mine ? lists : [], picked = suggestedFor(id => rows.some(row => row.id === id), limit, listsOk, new Date(), level === 'own' ? because : {});
-  /* Remove, in a row's sheet, for a row added at this level only (a pick place added from Add row too, beyond the ones every Home
-     starts with): it leaves the list, with what was set for it, and Add row offers it again as new. Undo, on its toast, puts it back
-     as it was, where it was. A built-in row, or one from the Home above, has only its switch (learned:D-HM-3). */
-  const removable = (row: Row) => canArrange && row.origin === level && (isPlace(row.id) ? !STARTING_PLACES.has(row.id) : !row.core);
+  /* Remove, in a row's sheet and on its pill ("Added · remove"), for a row added at this level only (a pick place added from Add row
+     too, never the ones every Home starts with): it leaves the list, with what was set for it, and Add row offers it again as new. Any
+     placed right after it goes after the row before it. Undo, on its toast, puts it back as it was, where it was. A built-in row, or
+     one from the Home above, has only its switch (learned:D-HM-3). */
+  const removable = (row: Row) => canArrange && !!entry(row.id)?.added;
   const drop = (row: Row) => {
-    const at = rows.findIndex(item => item.id === row.id), name = placeName(row);
+    const at = rows.findIndex(item => item.id === row.id), before = at > 0 ? rows[at - 1].id : null, was = entry(row.id)!, name = placeName(row);
     setArranging(null); setPlaceOpen(null);
-    onChange(rows.filter(item => item.id !== row.id), `Removed “${name}”.`, () => {
+    onChanges(changes.filter(item => item.id !== row.id).map(item => item.after === row.id ? {...item, after: before} : item), `Removed “${name}”.`, () => {
       const now = latest.current;
-      if (!now.some(item => item.id === row.id)) onChange([...now.slice(0, at), row, ...now.slice(at)], `“${name}” is back`);
+      if (!now.some(item => item.id === row.id)) onChanges([...now, was], `“${name}” is back`);
     });
+  };
+  /* The pills (learned:D-HM-1): a row's on its line, for all of it; in its sheet, its name's, its Shuffle's and each folder's. Changed
+     here: "Changed · reset", and reset makes it follow the Home above again; else the name of whose it follows (at the hub, nothing
+     while it is as it starts). A row added here: "Added · remove". Nothing for someone who may not arrange this Home. */
+  const whose = (id: string, part?: Part) => from(id, part) === 'group' ? scope.names.group : scope.names.hub;
+  const reset = (row: Row, part: Part | undefined, note: string) => {
+    const name = placeName(row), now = level === 'hub' ? 'is as it starts again' : `follows ${whose(row.id, part)} again`;
+    onChanges(part === undefined ? changes.filter(change => change.id !== row.id) : put(changes, row.id, was => typeof part === 'string' ? {...was, [part]: undefined} : {...was, folders: (was.folders ?? []).filter(folder => folder.id !== part.folder)}), `${note || `“${name}”`} ${now}`);
+  };
+  const partPill = (row: Row, part?: Part, note = '') => {
+    const own = entry(row.id), here = sets(own, part), title = typeof part === 'object' ? note : part === 'title' ? 'Name' : part === 'shuffle' ? 'Shuffle' : placeName(row);
+    if (!canArrange || own?.added && part !== undefined) return null;
+    if (own?.added) return <button type="button" className="from own" aria-label={`Remove ${placeName(row)}`} onClick={() => drop(row)}>Added · remove</button>;
+    return <FromPill title={title} from={here ? level : from(row.id, part)} scope={scope} changed={here} onReset={() => reset(row, part, typeof part === 'object' ? `“${note}”` : part ? `${title} of “${placeName(row)}”` : '')}/>;
   };
   const removal = (row: Row) => removable(row) && <div className="remove-row"><button type="button" className="ghost risky remove" onClick={() => drop(row)}>Remove</button><p className="muted small">Just want it hidden? Use its switch instead.</p></div>;
   const nows = nowsOf(rows, level, person, order), strip = (row: Row) => nows?.[row.id]?.now?.posters.length ? <div className="strip"><Posters seed={goingArt(nows[row.id].now!.key)} person={person}/></div> : !placeHeld(row, level) && !emptyOf(row, limit, listsOf(row)) && <div className="strip"><RowArt row={row} limit={limit} lists={listsOf(row)} person={person} all/></div>;
   const folder = rows.find(row => row.id === arranging), inside = folder && foldersOf(folder, listsOf(folder)), placesOn = rows.filter(row => isPlace(row.id) && row.on).length;
   // Each pick place on Home by its number, as Kinds of pick says which kind fills which (settings.tsx, ForYouEditor).
   const numbered = on.filter(row => isPlace(row.id)).map(row => row.id);
-  // How this Home differs from the one above, where it has its own changes; nothing where it follows it.
-  const diff = above && differences(rows, above.rows, level, above.name);
-  /* Where a Home has its own changes, they are said in the list itself (learned:D-HM-1): dots on its rows (RowCard), and ghost rows at
-     their places for rows added above since this one went its own way, each with Add here. A row new above takes its place after the
-     nearest row before it there (addFrom). Reset is a quiet link in the header, only when there is something to reset. */
-  const only = new Set(diff?.only.map(row => row.id)), fresh = new Set(diff?.fresh.map(row => row.id));
-  /* Every row of this Home, on or off, in its place, and a ghost for each row new above. A row on above and switched off here is
-     greyed in its place like any switched-off row, its dot saying so: its switch puts it back on. */
-  const listed = above && diff ? diff.fresh.reduce((list, row) => addFrom(list, above.rows, row), rows) : rows;
-  const addHere = (row: Row) => onChange(addFrom(rows, above!.rows, row), `Added “${placeName(row)}”`);
-  const markOf = (row: Row) => diff?.marks[row.id] ?? (only.has(row.id) ? {added: false, says: 'Switched off here'} : undefined);
-  const resetLabel = !onFollow ? undefined : above ? diff && (diff.count || diff.fresh.length) ? `Reset to ${above.name}` : undefined : followLabel;
+  // Everything at once: a quiet link in the header, only while this Home has a change of its own (asked first).
+  const resetLabel = !onFollow || !changes.length ? undefined : above ? `Reset to ${above}` : followLabel;
   // Under a content limit the rows for children come first, open; without one they wait folded at the end.
   const sections = [...SECTIONS].sort((a, b) => limit === 'all' ? 0 : Number(b.id === 'children') - Number(a.id === 'children'))
     .map(section => ({...section, items: picked.picks.filter(item => item.section === section.id)})).filter(section => section.items.length);
@@ -330,16 +340,16 @@ export function HomeEditor({rows, level, onChange, tag, pill, lists = [], needs 
   };
   return <section>
     <div className="section-head"><div><h2>Home</h2><p className="muted">{mine ? 'What you see first when you open the player.' : level === 'own' ? 'What they see first when they open the player.' : 'The Home everyone here starts with.'}{canArrange ? ' Drag to reorder.' : ''}{resetLabel && <> <button type="button" className="link quiet" onClick={() => setFollowing(true)}>{resetLabel}</button></>}</p></div>{canAdd ? <button type="button" className="primary" onClick={() => {setAllLists(false); setAdding(true);}}>+ Add row</button> : addHint && <p className="muted small add-hint">{addHint}</p>}</div>
-    {following && onFollow && <Confirm title={`${followLabel}?`} body={followBody ?? 'This Home’s own changes are dropped: the order, which rows are on, rows added here and any new names. It shows the Home above it again, and follows its changes from then on.'} action={followLabel ?? 'Follow again'} onYes={() => {setFollowing(false); onFollow();}} onClose={() => setFollowing(false)}/>}
+    {following && onFollow && <Confirm title={`${followLabel}?`} body={followBody ?? 'This Home’s own changes are dropped: the places, which rows are on, rows added here, new names, Shuffle and folders. It shows the Home above it again, and follows its changes from then on.'} action={followLabel ?? 'Follow again'} onYes={() => {setFollowing(false); onFollow();}} onClose={() => setFollowing(false)}/>}
     <DragDropProvider onDragEnd={event => {
       if (event.canceled || !canArrange || !isSortableOperation(event.operation) || !event.operation.source) return;
-      // Rows switched off are dragged like the rest: the order can be planned before they are on.
-      const from = rows.findIndex(row => row.id === String(event.operation.source!.id)), to = event.operation.source.index;
-      if (from >= 0 && from !== to) onChange(moved(rows, from, to), 'Order saved');
+      // Rows switched off are dragged like the rest: the order can be planned before they are on. Only the row dragged is placed here,
+      // right after the row now before it (data.ts, HomeChange `after`).
+      const at = rows.findIndex(row => row.id === String(event.operation.source!.id)), to = event.operation.source.index;
+      if (at >= 0 && at !== to) {const next = moved(rows, at, to); onChanges(placedAfter(changes, rows[at].id, to ? next[to - 1].id : null, at ? rows[at - 1].id : null), 'Order saved');}
     }}>
-      <ol className="rows"><FirstRow/>{listed.map(row => fresh.has(row.id) ? <Ghost key={row.id} name={placeName(row)} says={`New on ${above!.name}`} onAdd={canArrange ? () => addHere(row) : undefined}/>
-        : <RowCard key={row.id} row={row} index={rows.indexOf(row)} tag={tag(row)} pill={pill?.(row)} locked={!canArrange} later={placeHeld(row, level)} held={nows?.[row.id]} person={person} limit={limit} times={times} lists={listsOf(row)} kept={!!forYou?.places[row.id]?.keep} reason={forYou?.places[row.id] ? reasonOf(forYou.places[row.id], mine) : ''} waiting={waitingOf(row, true) ?? notes[row.id]} mark={markOf(row)} place={numbered.indexOf(row.id) + 1 || undefined}
-        onToggle={() => set(row.id, {on: !row.on}, row.on ? `“${placeName(row)}” is off Home` : `“${placeName(row)}” is on Home`)}
+      <ol className="rows"><FirstRow/>{rows.map(row => <RowCard key={row.id} row={row} index={rows.indexOf(row)} tag={tag(row)} pill={pill?.(row)} locked={!canArrange} later={placeHeld(row, level)} held={nows?.[row.id]} person={person} limit={limit} times={times} lists={listsOf(row)} kept={!!forYou?.places[row.id]?.keep} reason={forYou?.places[row.id] ? reasonOf(forYou.places[row.id], mine) : ''} waiting={waitingOf(row, true) ?? notes[row.id]} from={partPill(row)} place={numbered.indexOf(row.id) + 1 || undefined}
+        onToggle={() => set(row.id, was => ({...was, on: !row.on}), row.on ? `“${placeName(row)}” is off Home` : `“${placeName(row)}” is on Home`)}
         onOpen={() => isPlace(row.id) && canArrange && row.pick && (onMute || onPlace) ? setPlaceOpen(row.id) : setArranging(row.id)}/>)}</ol>
     </DragDropProvider>
     {!on.length && <p className="empty">Nothing else on Home yet.{canArrange && rows.length ? ' Switch a row on to show it.' : canAdd ? ' Add a row to show one.' : ''}</p>}
@@ -347,7 +357,7 @@ export function HomeEditor({rows, level, onChange, tag, pill, lists = [], needs 
       {/* A daily row first. Never "On Home" like the rest: each tap adds one more, at the top. */}
       <ul className="picks compact quick-rows" aria-label="Daily rows"><li><button type="button" onClick={() => {
         const when = picking ? pickingWords(picking) : '';
-        onChange(withOne(), `Added a daily row${when ? `. ${when}` : ''}`); setAdding(false);
+        onChanges(withOne(), `Added a daily row${when ? `. ${when}` : ''}`); setAdding(false);
       }}><span><strong>{placesOn ? 'Another daily row' : 'A daily row'}</strong><small>{mine ? 'The best of what’s picked for you each day, from what you watch and what’s going on in film. Empty on a day with nothing good enough' : 'The best of what’s picked for each person each day, from what they watch and what’s going on in film. Empty on a day with nothing good enough'}{placesOn ? ` · ${placesOn} on Home` : ''}</small></span></button></li></ul>
       <form className="link-form" onSubmit={event => {
         event.preventDefault(); const text = link.trim(); if (!text) return;
@@ -391,18 +401,19 @@ export function HomeEditor({rows, level, onChange, tag, pill, lists = [], needs 
           <p className="muted">Someone’s own picks can come first: a release on their watchlist, a series they’ve seen some of, what they watched lately. Their own content limit and kinds of pick count.</p></div>
         : held ? <p className="muted sheet-lead">{heldLine(held)}.</p> : null)(nows?.[folder.id]) ?? (aboutRow(folder, mine, limit) ? <p className="muted sheet-lead about-row">{aboutRow(folder, mine, limit)}</p>
         : <p className="muted sheet-lead">{placeHeld(folder, level) || isPlace(folder.id) ? waitingOf(folder) ?? laterOf(folder) : lineOf(folder, limit, pill?.(folder))}</p>)}
-      {canArrange && !isPlace(folder.id) && <><h3 className="sheet-sub first">Name</h3><NameField label="Name of this row" value={folder.title} onSave={title => set(folder.id, {title, ...(isSharedList(folder.id) ? {tiles: [{id: folder.id, title}]} : {})}, `Renamed to “${title}”`)}/></>}
+      {canArrange && !isPlace(folder.id) && <><h3 className="sheet-sub first">Name{partPill(folder, 'title')}</h3><NameField label="Name of this row" value={folder.title} onSave={title => set(folder.id, was => ({...was, title}), `Renamed to “${title}”`)}/></>}
       {/* Checked once a day; a list added or renamed since can be brought in at once. */}
       {canArrange && isShelf(folder.id) && onCheckLists && <><h3 className="sheet-sub">Lists</h3><p className="sheet-lead">Checked once a day for lists added, removed or renamed on {['MDBList', 'Trakt and MDBList'].find(name => name === folder.source.split(' · ')[0]) ?? 'Trakt'}.</p>
         <button type="button" className="ghost" onClick={() => {setArranging(null); onCheckLists();}}>{mine ? 'Check my lists now' : 'Check their lists now'}</button></>}
       {canArrange && !!inside?.length && !isSharedList(folder.id) && <><h3 className="sheet-sub">Folders</h3><p className="muted sheet-lead">Drag to choose what comes first. Tap a name to change it here. Switch one off to hide it. Inside a folder, titles {folder.shuffle ? 'come shuffled' : 'keep the list’s own order'}.{isShelf(folder.id) || isShared(folder.id) ? ' A new list comes last.' : ''}</p>
       <DragDropProvider onDragEnd={event => {
         if (event.canceled || !isSortableOperation(event.operation) || !event.operation.source) return;
-        const from = inside.findIndex(item => item.id === String(event.operation.source!.id)), to = event.operation.source.index;
-        if (from >= 0 && from !== to) arrange(folder, moved(inside, from, to), 'Order saved');
-      }}><ol className="folders">{inside.map((item, index) => <FolderItem key={item.id} folder={item} index={index} onRename={title => arrange(folder, inside.map(each => each.id === item.id ? {...each, title} : each), 'Renamed')}
-        onHide={hidden => arrange(folder, inside.map(each => each.id === item.id ? {...each, hidden} : each), hidden ? `“${item.title}” is hidden` : `“${item.title}” is shown`)}/>)}</ol></DragDropProvider></>}
-      {canArrange && <ShuffleRow row={folder} onChange={shuffle => set(folder.id, {shuffle: shuffle || undefined}, shuffle ? `“${placeName(folder)}” is shuffled` : `“${placeName(folder)}” is in its own order`)}/>}
+        // As rows are: only the folder dragged is placed here, right after the one now before it.
+        const at = inside.findIndex(item => item.id === String(event.operation.source!.id)), to = event.operation.source.index;
+        if (at >= 0 && at !== to) {const next = moved(inside, at, to); set(folder.id, was => ({...was, folders: placedAfter(was.folders ?? [], inside[at].id, to ? next[to - 1].id : null, at ? inside[at - 1].id : null)}), 'Order saved');}
+      }}><ol className="folders">{inside.map((item, index) => <FolderItem key={item.id} folder={item} index={index} from={partPill(folder, {folder: item.id}, item.title)} onRename={title => folderSet(folder, item.id, was => ({...was, title}), 'Renamed')}
+        onHide={hidden => folderSet(folder, item.id, was => ({...was, hidden}), hidden ? `“${item.title}” is hidden` : `“${item.title}” is shown`)}/>)}</ol></DragDropProvider></>}
+      {canArrange && <ShuffleRow row={folder} from={partPill(folder, 'shuffle')} onChange={shuffle => set(folder.id, was => ({...was, shuffle}), shuffle ? `“${placeName(folder)}” is shuffled` : `“${placeName(folder)}” is in its own order`)}/>}
       {removal(folder)}
     </Sheet>}
     {place && <Sheet title={PLACE_SHOWN.title} onClose={() => setPlaceOpen(null)}>
@@ -433,7 +444,7 @@ export function HomeEditor({rows, level, onChange, tag, pill, lists = [], needs 
           {placeKind && (by.indexOf(placeKind.id) < by.length - 1 && onLess ? <button type="button" className="ghost" onClick={() => {setPlaceOpen(null); onLess(placeKind.id);}}>Less “{placeKind.title}”</button>
             : onMute && <button type="button" className="ghost" onClick={() => {setPlaceOpen(null); onMute(placeKind.id);}}>Don’t pick “{placeKind.title}”</button>)}
         </div></>}
-      {canArrange && <ShuffleRow row={place} onChange={shuffle => set(place.id, {shuffle: shuffle || undefined}, shuffle ? 'This row is shuffled' : 'This row is in its own order')}/>}
+      {canArrange && <ShuffleRow row={place} from={partPill(place, 'shuffle')} onChange={shuffle => set(place.id, was => ({...was, shuffle}), shuffle ? 'This row is shuffled' : 'This row is in its own order')}/>}
       <p className="muted small note">The kinds of pick and their order are under Kinds of pick, below the rows.</p>
       {removal(place)}
     </Sheet>}
@@ -442,15 +453,8 @@ export function HomeEditor({rows, level, onChange, tag, pill, lists = [], needs 
 
 /* Shuffle, in a row's sheet (learned:D-RW-2): any row, the stored `shuffle` and inherited as the rest of it, a switch with one line of
    how (data.ts, shuffleSaid). */
-function ShuffleRow({row, onChange}: {row: Row; onChange: (shuffle: boolean) => void}) {
-  return <div className="show-row"><span><strong>Shuffle</strong><small className="muted">{shuffleSaid(row.id)}</small></span><Switch checked={!!row.shuffle} label={`Shuffle ${placeName(row)}`} onChange={onChange}/></div>;
-}
-
-/* A row the Home above shows and this one does not (only there, or new there since this Home went its own way), at its place among
-   the rows, dimmed: what it is, and Add here for someone who may arrange. Not dragged, not switched. */
-function Ghost({name, says, onAdd}: {name: string; says: string; onAdd?: () => void}) {
-  return <li className="row ghost"><span className="grip-space" aria-hidden="true"/><div className="row-text"><h3>{name}</h3><p><span>{says}</span></p></div>
-    {onAdd && <button type="button" className="link add-here" aria-label={`Add ${name} here`} onClick={onAdd}>Add here</button>}</li>;
+function ShuffleRow({row, from, onChange}: {row: Row; from?: React.ReactNode; onChange: (shuffle: boolean) => void}) {
+  return <div className="show-row"><span>{from ? <span className="name-line"><strong>Shuffle</strong>{from}</span> : <strong>Shuffle</strong>}<small className="muted">{shuffleSaid(row.id)}</small></span><Switch checked={!!row.shuffle} label={`Shuffle ${placeName(row)}`} onChange={onChange}/></div>;
 }
 
 /* The order groups are listed in, by dragging. */

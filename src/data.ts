@@ -9,8 +9,10 @@ export type Level = 'hub' | 'group' | 'own';
 export interface Cover {title: string; image: string; hidden?: boolean}
 /* What a Home chose for one folder of a row whose folders are not its own (a person's lists, lists shared with the hub, a suggested
    row): known by the list's or the part's id, so a list that goes and comes back is as it was left. In the order chosen; `title`
-   only where it was renamed here. */
-export interface Tile {id: string; title?: string; hidden?: boolean}
+   only where it was renamed here. `after`, as a Home is put together (homeAt, below): its place, right after that list or part (null:
+   first); without it, it keeps its place among the rest. A Home kept before 13 Dec 2026 holds them in its order instead, each after
+   the one before it, and is read so (chainOf). */
+export interface Tile {id: string; title?: string; hidden?: boolean; after?: string | null}
 /* `shuffle`: a row shown shuffled on this Home (shuffleSaid, below), not in its own order. Inherited like the rest of a row: a Home that
    follows another shows it as that one does. */
 export interface Row {id: string; title: string; kind: string; source: string; origin: Level; on: boolean; core?: boolean; covers?: Cover[]; tiles?: Tile[]; shuffle?: true;
@@ -102,8 +104,12 @@ export interface Settings {
   forYouOff?: string[];
   // Kinds that are off until asked for (FOR_YOU_KINDS, `ask`) and were: stored and read as forYouOff is, switched on.
   forYouOn?: string[];
-  // The kinds of pick in the order they count for (orderOf). Missing or empty: FOR_YOU_ORDER.
+  // The kinds of pick in the order they count for (orderOf). In settings put together (settingsOf): the whole order, every level's
+  // places in it. As stored, from before 13 Dec 2026: the whole order as this level set it, read once as its places (placesFrom).
   forYouOrder?: string[];
+  // Each kind whose place was changed at this level: right after that kind (null: first), the latest last. Every other kind follows
+  // the order above (learned:D-HM-1). Empty: this level follows it all; missing, forYouOrder above is read as its places.
+  forYouPlaces?: {id: string; after: string | null}[];
   // Retired: where Because you watched looked ('lately' or 'any'). Still accepted where it was saved; it changes nothing now (the
   // daily rotation gives older watching its turn).
   forYouBecause?: 'lately' | 'any';
@@ -167,7 +173,7 @@ export interface Levelling {total: number; done: number; home: number; suggest: 
 // holds as far as the hub read it. null for none.
 export interface SeeNow {list: string; name: string; count: number}
 /* `togetherOpen`: on the manager's view only, whether they turned watch together on (worker/together.ts, setOpen): shown, never changed there. */
-export interface Person {left?: number; togetherOpen?: boolean; historyOwed?: number; silent?: {device: string; since: number | null; partway?: boolean}[]; over?: boolean; made?: number; passkeys?: number; level?: Levelling | null; matching?: Matching | null; hearts?: {on: boolean; extra?: number; more?: boolean} | null; forYou?: Record<string, string>; forYouKinds?: Record<string, string>; pickedAt?: number; picking?: Picking; forYouDetail?: ForYouDetail; shelfAt?: number; shelfTiles?: {id: string; title: string; image: string; liked?: boolean}[]; seeNow?: SeeNow | null; played?: boolean; fetched?: boolean; moving?: 'mdblist' | 'here' | null; listsKept?: boolean; v?: number; ready?: boolean; history?: {username: string; again: boolean} | null; listsName?: string; id: string; name: string; groupId: string; joined: boolean; paused?: boolean; trakt: boolean; lists: boolean; rows: Row[] | null; picks?: Record<string, boolean>; settings: Overrides; can: {arrange: boolean; add: boolean; playback: boolean; limit?: boolean}; password: string; devices: Device[]}
+export interface Person {left?: number; togetherOpen?: boolean; historyOwed?: number; silent?: {device: string; since: number | null; partway?: boolean}[]; over?: boolean; made?: number; passkeys?: number; level?: Levelling | null; matching?: Matching | null; hearts?: {on: boolean; extra?: number; more?: boolean} | null; forYou?: Record<string, string>; forYouKinds?: Record<string, string>; pickedAt?: number; picking?: Picking; forYouDetail?: ForYouDetail; shelfAt?: number; shelfTiles?: {id: string; title: string; image: string; liked?: boolean}[]; seeNow?: SeeNow | null; played?: boolean; fetched?: boolean; moving?: 'mdblist' | 'here' | null; listsKept?: boolean; v?: number; ready?: boolean; history?: {username: string; again: boolean} | null; listsName?: string; id: string; name: string; groupId: string; joined: boolean; paused?: boolean; trakt: boolean; lists: boolean; rows: Row[] | null; home?: HomeChange[]; picks?: Record<string, boolean>; settings: Overrides; can: {arrange: boolean; add: boolean; playback: boolean; limit?: boolean}; password: string; devices: Device[]}
 /* Someone in the hub who shared lists with it (worker/shared.ts): the row their lists make on everyone else's Home
    (`shared-by.<id>`), their name, and each list as it is served (`shared.<id>`), named and pictured. `by`: whose it is, told to
    the sharer themselves and to the manager only; `list`: which of their own lists each is (trakt-mine.<id> or trakt-liked.<id>),
@@ -206,13 +212,16 @@ export function onceOn(shared: Shared[] | undefined, person: string, rows: Row[]
   if (seeNow) shown.add(seeNow);
   return (shared ?? []).map(share => share.by !== person ? share : {...share, lists: share.lists.filter(list => !list.list || !shown.has(list.list))});
 }
-/* A row's folders as this Home has them: in its order, under its names, hidden or not. A list it has not seen yet comes last, shown. */
+/* A row's folders as this Home has them, `tiles` as put together (homeAt): in their own order, each one placed on some Home right after
+   the one it was put after (ordered), under its names, hidden or not. A list nobody placed keeps its place among the rest; one new comes
+   last, shown. */
 export function tilesOf<T extends {id: string; title: string}>(lists: T[], tiles: Tile[] = []): (T & {hidden: boolean})[] {
-  const left = new Map(lists.map(list => [list.id, list])), out: (T & {hidden: boolean})[] = [];
-  for (const {id, title, hidden} of tiles) {const list = left.get(id); if (list) {left.delete(id); out.push({...list, title: title || list.title, hidden: !!hidden});}}
-  return [...out, ...[...left.values()].map(list => ({...list, hidden: false}))];
+  const by = new Map(lists.map(list => [list.id, list])), said = new Map(tiles.map(tile => [tile.id, tile]));
+  return ordered(lists.map(list => list.id), tiles).map(id => {const list = by.get(id)!, tile = said.get(id); return {...list, title: tile?.title || list.title, hidden: !!tile?.hidden};});
 }
-export interface Group {v?: number; id: string; name: string; rows: Row[] | null; settings: Overrides; paused?: boolean}
+/* `home`: the group's changes to the hub's Home (HomeChange, below); `rows`, the whole copy it kept before 13 Dec 2026, kept as it was
+   and read only where it has no `home` yet (changesFrom). */
+export interface Group {v?: number; id: string; name: string; rows: Row[] | null; home?: HomeChange[]; settings: Overrides; paused?: boolean}
 export interface Addon {id: string; name: string; note: string; locked?: boolean; custom?: boolean; url?: string}
 /* Player apps known to keep their own copy of the Home rows, by the app name a device shows under Devices (matched whatever
    the case). A label only: a quiet line beside such a device says so. No behaviour hangs off it. */
@@ -370,7 +379,7 @@ export interface Hub {
   // server it moved to (`done` of `of` switched while some are still to be), where streams come from while the first fails, Needs a look's
   // lines, the servers whose own check is failing (`failing`: the one in use, with the last time; a listed one's hourly check, `hourly`),
   // and where notifications go with how the last one went.
-  failover?: {moved?: {at: number; from: string; to: string; people: number; done?: number; of?: number}; streams?: {from: string; since: number; was: string}; needs?: string[]; failing?: {side: 'home' | 'streams'; url: string; at?: number}[]; leaving?: {side: 'home' | 'streams'; url: string; left: number; of: number; held?: true}[]; notify?: {address: string; host: string; at: number; result: string | null}}; traktLink?: string; name: string; code: string; hostUrl: string; services: string[]; addons: Addon[]; defaults: Settings; rows: Row[]; groups: Group[]; people: Person[];
+  failover?: {moved?: {at: number; from: string; to: string; people: number; done?: number; of?: number}; streams?: {from: string; since: number; was: string}; needs?: string[]; failing?: {side: 'home' | 'streams'; url: string; at?: number}[]; leaving?: {side: 'home' | 'streams'; url: string; left: number; of: number; held?: true}[]; notify?: {address: string; host: string; at: number; result: string | null}}; traktLink?: string; name: string; code: string; hostUrl: string; services: string[]; addons: Addon[]; defaults: Settings; rows: Row[]; home?: HomeChange[]; groups: Group[]; people: Person[];
   me: {name: string; theme: 'dark' | 'light' | 'auto'; accent?: Accent; passkeys: {id: string; name: string; added: string}[]};
 }
 
@@ -585,10 +594,11 @@ export function named(rows: Row[]): Row[] {
 /* A Home's rows with each of a person's own rows in its place: where this Home put it, else right after the one before it in
    traktRows() (the first at the top). A hub or group Home keeps them even though only someone they can be filled for gets them:
    that is how the manager places them and chooses whether each starts on. */
-export function placed(rows: Row[]): Row[] {
+export const placed = (rows: Row[]): Row[] => named(placeAll(rows));
+function placeAll(rows: Row[]): Row[] {
   const out = [...current(rows)], all = traktRows();
   all.forEach((row, n) => {if (!out.some(item => item.id === row.id)) out.splice(n ? out.findIndex(item => item.id === all[n - 1].id) + 1 : 0, 0, {...row, origin: 'hub'});});
-  return named(out);
+  return out;
 }
 /* A row of what someone here shared, as it stands now: whose it is and how many lists, and the name it came with unless it was
    renamed on this Home (a collection's name, by not starting with "Shared by"; a list's, by its tile). `core` is from when every
@@ -600,78 +610,230 @@ export function sharesOn(rows: Row[], shared: Shared[] | undefined): Row[] {
   const offered = new Map(sharesFor(shared).map(row => [row.id, row]));
   return rows.filter(row => !fromShare(row.id) || offered.has(row.id)).map(row => fromShare(row.id) ? sharedNow(row, offered.get(row.id)!) : row);
 }
-/* A person's rows: their own Home if they made one, else the Home above with the rows that can be filled for them. Any change makes
-   it a Home of their own (src/pages.tsx). `picks`: until 2026-12-03 switching some rows was kept as a choice on top of the Home
-   above instead; where one is still kept it is read as it was, and becomes a Home of their own at the next change (hasOwnHome).
-   A row they gain after making a Home of their own comes at its end, off; the Watchlist at the top, on.
-   `shares`: every list shared in their hub, as rows (sharesFor). None is on a Home until it is added, to theirs or to the hub's or
-   their group's Home they follow; one no longer shared leaves, wherever it was (learned:D-SH-1).
-   Up Next from the Home above reaches only someone it is offered to (nextFor); switched on by them it stays, as on a Home of their own. */
-export function rowsOf(own: Row[] | null, shared: Row[], has: Linked, picks?: Record<string, boolean>, shares: Row[] = []): Row[] {
-  const offered = new Map(shares.map(row => [row.id, row]));
-  const fits = (row: Row) => (!TRAKT_IDS.has(row.id) || reaches(row.id, has)) && (!fromShare(row.id) || offered.has(row.id)), chosen = currentPicks(picks, has);
-  const now = (row: Row) => fromShare(row.id) ? sharedNow(row, offered.get(row.id)!) : row;
-  // Under the Kids limit the rows for children come too (see KIDS_IDS), unless this Home has them already.
-  if (own) {
-    // A collection of shared lists that is `core` and off was given to this Home and never switched on: not kept.
-    const out = withForYou(current(own).filter(row => fits(row) && !(isShared(row.id) && row.core && !row.on))).map(now);
-    if (has.kids) for (const row of kidsRows()) if (!out.some(item => item.id === row.id)) out.push({...row, on: false});
-    // The Watchlist, gained with a first account, comes first and on, as a watchlist always did.
-    for (const row of traktRows()) if (reaches(row.id, has) && !out.some(item => item.id === row.id)) {if (row.id === 'watchlist') out.unshift(row); else out.push({...row, on: false});}
-    return named(out);
+/* ---------- a Home kept as its changes (learned:D-HM-1) ---------- */
+/* Every Home is the one above it with this level's changes: the hub's on the starting Home (START), a group's on the hub's, a person's
+   on their group's (the hub's, where the group changed nothing). Each part of a row is changed here or follows the Home above on its
+   own, as a setting does: on or off, its name, its place and Shuffle, and each of its folders' place, name and switch. A change above
+   reaches every Home below that has not changed that part, and never one that has.
+   - `after`: a place changed here, right after that row (null: first), so dragging one row changes that row alone, and every other
+     keeps the order above. A row moved again is the latest moved (ordered).
+   - `added`: a row added here, whole: this Home's own (a list, a shared row, a ready-made row, a daily row from Add row). Removing it
+     drops the entry. Its other fields change it as they change any row.
+   - `folders`: a folder's place, name and switch, known by its picture (a collection's folder) or its list's or part's id (tiles).
+   An entry that sets nothing follows wholly, and is not kept. */
+export interface FolderChange {id: string; after?: string | null; title?: string; hidden?: boolean}
+export interface HomeChange {id: string; added?: Row; on?: boolean; title?: string; shuffle?: boolean; after?: string | null; folders?: FolderChange[]}
+/* A level's Home as stored: its changes (`home`) since 13 Dec 2026. Before that, a whole copy (`rows`), or for a person following the
+   Home above, the rows they switched (`picks`, until 3 Dec). The copy is kept as it was; a level with `home` never reads it again. */
+export interface Kept {rows?: Row[] | null; home?: HomeChange[]; picks?: Record<string, boolean>}
+type Move = {id: string; after?: string | null};
+/* An order: `natural` with each of `moves` put right after the one it names (null: first). Moves are taken in turn, so of two after the
+   same one the later is nearer to it; one after a row that moves too waits for that row. One after a row not here is after where that
+   row was put, where it was moved too, else it keeps its natural place; so does one in a loop. Only ids in `natural` come out. */
+export function ordered(natural: string[], moves: Move[] = []): string[] {
+  const known = new Set(natural), last = new Map<string, string | null>();
+  for (const move of moves) if (move.after !== undefined) {last.delete(move.id); last.set(move.id, move.after);}
+  const anchor = (after: string | null): string | null | undefined => {
+    for (const seen = new Set<string>(); after !== null && !known.has(after);) {
+      if (seen.has(after) || !last.has(after)) return undefined;
+      seen.add(after); after = last.get(after)!;
+    }
+    return after;
+  };
+  const out = natural.filter(id => !last.has(id));
+  const back = (id: string) => {const n = natural.indexOf(id); let at = 0; for (let k = n - 1; k >= 0; k--) {const i = out.indexOf(natural[k]); if (i >= 0) {at = i + 1; break;}} out.splice(at, 0, id);};
+  let left = [...last].filter(([id]) => known.has(id)).map(([id, after]) => ({id, after: anchor(after)}));
+  while (left.length) {
+    const wait: typeof left = [];
+    for (const move of left) {
+      if (move.after === undefined) back(move.id);
+      else if (move.after === null) out.unshift(move.id);
+      else {const at = out.indexOf(move.after); if (at >= 0) out.splice(at + 1, 0, move.id); else wait.push(move);}
+    }
+    if (wait.length === left.length) {wait.forEach(move => back(move.id)); break;}
+    left = wait;
   }
-  const above = withForYou(withKids(placed(shared), !!has.kids)).filter(row => fits(row) && (row.id !== 'up-next' || nextFor(has) || chosen[row.id] === true)).map(now);
-  return named([...above, ...shares.filter(row => isShared(row.id) && chosen[row.id] && !above.some(item => item.id === row.id))].map(row => pickable(row.id) && chosen[row.id] !== undefined ? {...row, on: chosen[row.id]} : row));
-}
-/* Whether a person's Home is their own, not the Home above: a change was made on it, kept whole or (before) as picks. */
-export const hasOwnHome = (person: {rows: Row[] | null; picks?: Record<string, boolean>}) => !!person.rows || !!Object.keys(person.picks ?? {}).length;
-/* A person's changed Home as it is saved: with the rows of `before` that wait for an account or for watching of theirs (so are not
-   shown yet) each kept after the row it followed, so one comes where the Home above had it, on or off as it was; but Up Next not
-   offered to them (`has`: nextFor) off, whatever the Home above had, so making a Home their own never switches it on for them. */
-export function withWaiting(rows: Row[], before: Row[], has?: Linked): Row[] {
-  const out = [...rows];
-  before.forEach((row, n) => {
-    if (!TRAKT_IDS.has(row.id) || out.some(item => item.id === row.id)) return;
-    out.splice(before.slice(0, n).reduce((at, item) => {const found = out.findIndex(each => each.id === item.id); return found < 0 ? at : found + 1;}, 0), 0, row.id === 'up-next' && has && !nextFor(has) ? {...row, on: false} : row);
-  });
   return out;
 }
-/* How a Home with its own changes differs from the Home above it (a person's from their group's or the hub's, a group's from the
-   hub's), as its editor shows it, worked out on the site from the two lists alone: nothing is kept for it. `level`: this Home's.
-   - `marks`: rows on here and not on above (`added`: added here, switched on here, or gone from above since), and rows on in both
-     that were moved here (outside the longest run both keep in the same order), renamed here (a pick place takes its pick's name, so
-     never), or whose folders were arranged here; each with its words.
-   - `only`: rows on above and switched off here. A row from above can only be switched off below, never removed (home.tsx, removal).
-   - `fresh`: rows on above that this Home does not hold at all. Since none was removed here, each was added there after this Home
-     went its own way, which it never hears of by itself.
-   - `count`: the marks and `only`, what Reset puts back. `fresh` is not counted: nothing was changed here. (learned:D-HM-1) */
-export interface Differences {marks: Record<string, {added: boolean; says: string}>; only: Row[]; fresh: Row[]; count: number}
-export function differences(here: Row[], above: Row[], level: Level, name: string): Differences {
-  const there = new Map(above.map(row => [row.id, row])), held = new Map(here.map(row => [row.id, row])), marks: Differences['marks'] = {};
-  const both = here.filter(row => row.on && there.get(row.id)?.on).map(row => row.id);
-  // Where each of those is above, in their order here; the longest rising run stays put.
-  const at = new Map(above.filter(row => both.includes(row.id)).map((row, n) => [row.id, n])), seq = both.map(id => at.get(id)!);
+/* The fewest places that turn `base` into `target`: the longest run both keep in the same order stays, and each other one is put right
+   after the one before it in `target` (an id only in `target` too). For a Home, or an order of kinds, kept whole until 13 Dec 2026. */
+export function movesFrom(target: string[], base: string[]): {id: string; after: string | null}[] {
+  const at = new Map(base.map((id, n) => [id, n])), both = target.filter(id => at.has(id)), seq = both.map(id => at.get(id)!);
   const runs = seq.map(() => 1), back = seq.map(() => -1);
   seq.forEach((value, i) => {for (let j = 0; j < i; j++) if (seq[j] < value && runs[j] + 1 > runs[i]) {runs[i] = runs[j] + 1; back[i] = j;}});
   const stays = new Set<string>();
   for (let i = runs.length ? runs.indexOf(Math.max(...runs)) : -1; i >= 0; i = back[i]) stays.add(both[i]);
-  // Folders as they are known now on both sides (foldersNow): a Home saved before a picture moved names it as it was then
-  // (public/art; learned:D-PX-1), which is no arranging of its own.
-  const folders = (row: Row) => JSON.stringify([row.covers && COLLECTION.has(row.id) ? foldersNow(row.id, row.covers) : row.covers ?? null, row.tiles ?? null]);
-  for (const row of here.filter(item => item.on)) {
-    const was = there.get(row.id);
-    if (!was?.on) {marks[row.id] = {added: true, says: was ? 'Switched on here' : row.origin === level ? 'Added here' : `No longer on ${name}`}; continue;}
-    const says = [stays.has(row.id) ? '' : 'Moved here', !isPlace(row.id) && was.title !== row.title ? `Renamed from ${was.title}` : '', folders(row) !== folders(was) ? 'Folders arranged here' : ''].filter(Boolean);
-    if (says.length) marks[row.id] = {added: false, says: says.join(' · ')};
-  }
-  const only = above.filter(row => row.on && held.has(row.id) && !held.get(row.id)!.on), fresh = above.filter(row => row.on && !held.has(row.id));
-  return {marks, only, fresh, count: Object.keys(marks).length + only.length};
+  return target.flatMap((id, n) => stays.has(id) ? [] : [{id, after: n ? target[n - 1] : null}]);
 }
-/* A Home with a row from the Home above added: right after the nearest row before it there that this Home holds, else first. */
-export function addFrom(here: Row[], above: Row[], row: Row): Row[] {
-  const before = above.slice(0, above.findIndex(item => item.id === row.id)).reverse().find(item => here.some(each => each.id === item.id));
-  const at = before ? here.findIndex(item => item.id === before.id) + 1 : 0;
-  return [...here.slice(0, at), {...row, on: true}, ...here.slice(at)];
+/* A Home as every level reads it: its rows under today's ids (current), each of a person's own rows in its place (placed, without the
+   names said twice) and the pick places (withForYou). A copy kept before is read the same way, so the two compare row by row. */
+const whole = (rows: Row[]) => withForYou(placeAll(rows));
+/* The starting Home (defaultRows), which the hub's Home is kept against. */
+export const START = () => whole(defaultRows());
+/* Tiles kept in their order before 13 Dec 2026 (each first of the rest), as places: each right after the one before it. */
+export const chainOf = (tiles: Tile[] = []): Tile[] => tiles.map((tile, n) => ({...tile, after: n ? tiles[n - 1].id : null}));
+/* A collection's folders, every one, in the row's order: as it has them (foldersNow), then any it was saved without, in their shipped
+   order and shown, as the apps get them (worker/native.ts, foldersOf). */
+const coversAll = (row: Row): Cover[] => {const now = foldersNow(row.id, row.covers ?? []); return [...now, ...coversOf(row.id).filter(cover => !now.some(item => item.image === cover.image))];};
+// A folder known by a picture it had before is the same folder (learned:D-PX-1).
+const coverKey = (row: string, image: string) => folderOf(row, image)?.image ?? pinned(image);
+function coversAt(row: Row, folders: FolderChange[]): Cover[] {
+  const all = coversAll(row), by = new Map(all.map(cover => [cover.image, cover])), key = (id: string | null | undefined) => id ? coverKey(row.id, id) : id;
+  const said = new Map(folders.map(folder => [key(folder.id)!, folder]));
+  return ordered(all.map(cover => cover.image), folders.map(folder => ({id: key(folder.id)!, after: key(folder.after)}))).map(image => {
+    const cover = by.get(image)!, change = said.get(image), hidden = change?.hidden ?? cover.hidden;
+    return {title: change?.title ?? cover.title, image, ...(hidden ? {hidden: true} : {})};
+  });
+}
+/* A row's tiles with this level's changes on those of the Home above: a tile placed here is the latest placed (tilesOf lays them out). */
+function tilesAt(tiles: Tile[] = [], folders: FolderChange[]): Tile[] {
+  let out = [...tiles];
+  for (const folder of folders) {
+    const at = out.findIndex(tile => tile.id === folder.id), next: Tile = {...(at >= 0 ? out[at] : {}), ...folder};
+    out = folder.after !== undefined ? [...out.filter(tile => tile.id !== folder.id), next] : at >= 0 ? out.map((tile, n) => n === at ? next : tile) : [...out, next];
+  }
+  return out;
+}
+function changedBy(row: Row, change: HomeChange): Row {
+  const out: Row = {...row};
+  if (change.on !== undefined) out.on = change.on;
+  // A pick place is named by its pick; a shared list as a row of its own keeps its name on its tile (sharedNow).
+  if (change.title !== undefined && !isPlace(row.id)) {out.title = change.title; if (isSharedList(row.id)) out.tiles = [{id: row.id, title: change.title}];}
+  if (change.shuffle === true) out.shuffle = true; else if (change.shuffle === false) delete out.shuffle;
+  if (change.folders?.length) {if (COLLECTION.has(row.id)) out.covers = coversAt(row, change.folders); else out.tiles = tilesAt(row.tiles, change.folders);}
+  return out;
+}
+/* A Home: `base`, the Home above put together, with this level's changes. A row added here without a place comes last. */
+export function homeAt(base: Row[], changes: HomeChange[] = []): Row[] {
+  const by = new Map(changes.map(change => [change.id, change])), held = new Set(base.map(row => row.id)), end = base.at(-1)?.id ?? null;
+  // (A row of a person's own lists added under the name it had before is read under today's: renamed.)
+  const added = changes.filter(change => change.added && !held.has(change.id)).map(change => ({...change.added!, id: change.id})).map(row => SHELF_WAS[row.id] === row.title ? {...row, title: SHELF_TITLES[row.id]} : row);
+  const rows = new Map([...base, ...added].map(row => [row.id, row]));
+  const moves = changes.filter(change => change.after !== undefined || change.added).map(change => ({id: change.id, after: change.after !== undefined ? change.after : end}));
+  return ordered([...rows.keys()], moves).map(id => {const row = rows.get(id)!, change = by.get(id); return change ? changedBy(row, change) : row;});
+}
+/* A row's name as it reads: a shared collection named for its sharer follows their name, a shared list as a row of its own its list's. */
+const nameOf = (row: Row) => isSharedList(row.id) ? row.tiles?.[0]?.title ?? '' : isShared(row.id) && row.title.startsWith('Shared by ') ? '' : row.title;
+function foldersChanged(row: Row, was: Row): FolderChange[] {
+  if (COLLECTION.has(row.id)) {
+    const mine = coversAll(row), theirs = new Map(coversAll(was).map(cover => [cover.image, cover]));
+    const places = new Map(movesFrom(mine.map(cover => cover.image), [...theirs.keys()]).map(move => [move.id, move.after]));
+    return mine.flatMap(cover => {
+      const before = theirs.get(cover.image), change: FolderChange = {id: cover.image, ...(places.has(cover.image) ? {after: places.get(cover.image)} : {})};
+      if (cover.title !== before?.title) change.title = cover.title;
+      if (!!cover.hidden !== !!before?.hidden) change.hidden = !!cover.hidden;
+      return Object.keys(change).length > 1 ? [change] : [];
+    });
+  }
+  // A tile the copy never held is as the list is, shown and under its own name; where it stands among the rest the copy did not say.
+  const theirs = new Map((was.tiles ?? []).map(tile => [tile.id, tile])), mine = chainOf(row.tiles);
+  return [...mine, ...[...theirs.values()].filter(tile => !mine.some(item => item.id === tile.id)).map(({id}) => ({id}) as Tile)].flatMap(tile => {
+    const before = theirs.get(tile.id), held = mine.includes(tile), change: FolderChange = {id: tile.id, ...(held && before?.after !== tile.after ? {after: tile.after} : {})};
+    if ((tile.title ?? '') !== (before?.title ?? '')) change.title = tile.title ?? '';
+    if (!!tile.hidden !== !!before?.hidden) change.hidden = !!tile.hidden;
+    return Object.keys(change).length > 1 ? [change] : [];
+  });
+}
+/* A Home kept whole (`copy`, read as every Home is: whole) as its changes to `base`: each part that is the same follows from now on,
+   each that differs is kept as changed here (learned:D-HM-1). Put together again (homeAt) they give the copy back, with any row on
+   above that the copy did not hold there, off. */
+export function changesOf(copy: Row[], base: Row[]): HomeChange[] {
+  const above = new Map(base.map(row => [row.id, row])), places = new Map(movesFrom(copy.map(row => row.id), base.map(row => row.id)).map(move => [move.id, move.after]));
+  const out: HomeChange[] = [];
+  for (const {pick: _, ...row} of copy) {
+    const was = above.get(row.id), after = places.get(row.id);
+    if (!was) {out.push({id: row.id, added: {...row, ...(row.tiles ? {tiles: chainOf(row.tiles)} : {})}, after: after ?? null}); continue;}
+    const change: HomeChange = {id: row.id, ...(after !== undefined ? {after} : {})};
+    if (row.on !== was.on) change.on = row.on;
+    if (!isPlace(row.id) && nameOf(row) !== nameOf(was)) change.title = nameOf(row) || row.title;
+    if (!!row.shuffle !== !!was.shuffle) change.shuffle = !!row.shuffle;
+    const folders = isSharedList(row.id) ? [] : foldersChanged(row, was);
+    if (folders.length) change.folders = folders;
+    if (Object.keys(change).length > 1) out.push(change);
+  }
+  for (const row of base) if (row.on && !copy.some(item => item.id === row.id)) out.push({id: row.id, on: false});
+  return out;
+}
+/* A person's Home kept whole, read as rowsOf read it until 13 Dec 2026: a shared collection given to every Home then and never
+   switched on is not kept; under the Kids limit the rows for children it lacks come last, off; and each of their own rows it lacks
+   too, the Watchlist first and on, the rest last and off. */
+function ownCopy(rows: Row[], kids: boolean): Row[] {
+  const out = withForYou(current(rows).filter(row => !(isShared(row.id) && row.core && !row.on)));
+  if (kids) for (const row of kidsRows()) if (!out.some(item => item.id === row.id)) out.push({...row, on: false});
+  for (const row of traktRows()) if (!out.some(item => item.id === row.id)) {if (row.id === 'watchlist') out.unshift(row); else out.push({...row, on: false});}
+  return out;
+}
+/* A level's changes: as kept, else worked out from what it kept before 13 Dec 2026 against the Home above as it is now (changesOf),
+   the same answer each time until they are kept (worker/homes.ts, settle). `kids`: whether the level is under the Kids limit, so its
+   copy is read with the rows for children as it was (withKids); `own`: a person's, with what they have connected (picks kept before
+   3 Dec named rows of before) and the lists shared in the hub, as rows (sharesFor). Up Next a person had on stays on for them, as it
+   did on a Home of their own (nextFor). */
+export function changesFrom(kept: Kept | null | undefined, base: Row[], how: {kids?: boolean; own?: boolean; has?: Linked; shares?: Row[]} = {}): HomeChange[] {
+  if (!kept) return [];
+  if (kept.home) return kept.home;
+  if (kept.rows) {
+    const copy = how.own ? ownCopy(kept.rows, !!how.kids) : withKids(whole(kept.rows), !!how.kids), out = changesOf(copy, base), next = copy.find(row => row.id === 'up-next');
+    if (how.own && next?.on) {const at = out.find(change => change.id === 'up-next'); if (at) at.on = true; else out.push({id: 'up-next', on: true});}
+    return out;
+  }
+  if (!how.own || !kept.picks) return [];
+  const chosen = currentPicks(kept.picks, how.has ?? {trakt: false, lists: false, watched: false}), out: HomeChange[] = [];
+  for (const row of base) if (pickable(row.id) && chosen[row.id] !== undefined && (chosen[row.id] !== row.on || row.id === 'up-next' && chosen[row.id])) out.push({id: row.id, on: chosen[row.id]});
+  let end = base.at(-1)?.id ?? null;
+  for (const row of how.shares ?? []) if (isShared(row.id) && chosen[row.id] && !base.some(item => item.id === row.id)) {out.push({id: row.id, added: row, after: end}); end = row.id;}
+  return out;
+}
+/* The hub's Home: the starting Home with the hub's changes. */
+export const hubHome = (hub: Kept) => {const start = START(); return homeAt(start, changesFrom(hub, start));};
+/* A group's Home: the hub's (`top`, put together) with the group's changes; with none, the hub's. Under the Kids limit (`kids`, the
+   group's) the rows for children are in it as the group's own Home shows them (withKids), so they can be changed there too. */
+export const groupHome = (group: Kept | null | undefined, top: Row[], kids = false) => {const base = withKids(top, kids); return homeAt(base, changesFrom(group, base, {kids}));};
+/* A person's rows: their group's Home (`above`, put together; the hub's, where the group changed nothing) with their own changes, and
+   of it what can be filled for them. Under the Kids limit the rows for children come too, right after their own rows (withKids),
+   unless a Home above has them. `shares`: every list shared in their hub, as rows (sharesFor). A shared row is on a Home only where
+   it was added, to theirs or to the hub's or their group's; one no longer shared leaves, wherever it was (learned:D-SH-1). Up Next from
+   the Home above reaches only someone it is offered to (nextFor); switched on by them, it stays. */
+export function rowsOf(own: Kept | null | undefined, above: Row[], has: Linked, shares: Row[] = []): Row[] {
+  const offered = new Map(shares.map(row => [row.id, row])), base = withKids(above, !!has.kids), changes = changesFrom(own, base, {kids: !!has.kids, own: true, has, shares});
+  const theirs = changes.some(change => change.id === 'up-next' && (change.on ?? change.added?.on));
+  const fits = (row: Row) => (!TRAKT_IDS.has(row.id) || reaches(row.id, has)) && (!fromShare(row.id) || offered.has(row.id)) && (row.id !== 'up-next' || nextFor(has) || theirs);
+  return named(homeAt(base, changes).filter(fits).map(row => fromShare(row.id) ? sharedNow(row, offered.get(row.id)!) : row));
+}
+/* One row's or folder's entry with `change` made (from a bare one where it has none); one left setting nothing is not kept, so that part
+   follows the Home above wholly again (data.ts, HomeChange). */
+export const kept = <T extends {id: string}>(item: T): T | null => {const out = Object.fromEntries(Object.entries(item).filter(([key, value]) => value !== undefined && !(key === 'folders' && !(value as unknown as unknown[]).length))) as T; return Object.keys(out).length > 1 ? out : null;};
+export function put<T extends {id: string}>(list: T[], id: string, change: (was: T) => T): T[] {
+  const at = list.findIndex(item => item.id === id), next = kept(change(at >= 0 ? list[at] : {id} as T));
+  return !next ? list.filter(item => item.id !== id) : at >= 0 ? list.map((item, n) => n === at ? next : item) : [...list, next];
+}
+/* One row, folder or kind put right after `after` (null: first), as the latest placed (data.ts, ordered). Any placed right after it at
+   this level goes after the one that was before it (`before`), so nothing else moves. */
+export function placedAfter<T extends {id: string; after?: string | null}>(list: T[], id: string, after: string | null, before: string | null): T[] {
+  const was = list.find(item => item.id === id) ?? {id} as T;
+  return [...list.filter(item => item.id !== id).map(item => item.after === id ? {...item, after: before} : item), {...was, after}];
+}
+
+/* Where a part of a Home's row is from, for its pill (home.tsx): the nearest of `levels` (those above this Home, the hub's first) whose
+   changes set it, else the hub, whose starting Home it is. `part`: a part of the row; without one, any of it, or the row itself
+   where it was added there. */
+export type RowPart = 'on' | 'title' | 'shuffle' | 'after' | {folder: string};
+export const sets = (change: HomeChange | undefined, part?: RowPart) => !!change && (part === undefined || (typeof part === 'string' ? change[part] !== undefined : !!change.folders?.some(folder => folder.id === part.folder)));
+export const whence = (levels: [Level, HomeChange[]][], id: string, part?: RowPart): Level => [...levels].reverse().find(([, changes]) => sets(changes.find(change => change.id === id), part))?.[0] ?? 'hub';
+/* Whether a row of a Home added at its own level is on: the two rows of a person's own lists are only ever added there (worker/shelf.ts). */
+export const ownOn = (kept: Kept, ids: string[]) => kept.home ? kept.home.some(change => ids.includes(change.id) && (change.on ?? change.added?.on)) : !!kept.rows?.some(row => ids.includes(row.id) && row.on);
+/* A Home's changed parts in words, for the manager to read through once it was turned into its changes (scripts/homes.mjs): each row
+   added here, and each part of a row changed here. `base`: the Home above, put together. */
+export function changedParts(changes: HomeChange[], base: Row[]): string[] {
+  const at = homeAt(base, changes), was = new Map(base.map(row => [row.id, row])), title = (id: string) => {const row = at.find(item => item.id === id) ?? was.get(id); return isPlace(id) ? `${PLACE_SHOWN.title} (${id})` : `“${row?.title ?? id}”`;};
+  const placeOf = (after: string | null) => after === null ? 'first' : `after ${title(after)}`;
+  return changes.flatMap(change => {
+    if (change.added && !was.has(change.id)) return [`${title(change.id)}: added here${(change.on ?? change.added.on) ? '' : ', switched off'}`];
+    const before = was.get(change.id), folder = (id: string) => before?.covers?.find(cover => cover.image === coverKey(change.id, id))?.title ?? id;
+    const parts = [change.on === undefined ? '' : change.on ? 'switched on' : 'switched off', change.title === undefined ? '' : `named “${change.title}” (above: “${before?.title ?? ''}”)`,
+      change.shuffle === undefined ? '' : change.shuffle ? 'shuffled' : 'in its own order', change.after === undefined ? '' : `placed ${placeOf(change.after)}`,
+      ...(change.folders ?? []).map(item => `folder “${folder(item.id)}” ${[item.after === undefined ? '' : `placed ${item.after === null ? 'first' : `after “${folder(item.after)}”`}`, item.title === undefined ? '' : `named “${item.title}”`, item.hidden === undefined ? '' : item.hidden ? 'hidden' : 'shown'].filter(Boolean).join(', ')}`)].filter(Boolean);
+    return parts.length ? [`${title(change.id)}: ${parts.join('; ')}`] : [];
+  });
 }
 /* Collection folders under a content limit, known by their row and cover, and by what they open: a folder may be let in for its
    films alone, or its shows. Kids get only the folders made for children: the others are filtered title by title after fetching, so
@@ -861,9 +1023,14 @@ export const startsOn = (id: string) => !FOR_YOU_KINDS.find(kind => kind.id === 
 export function settingsOf(...levels: (Partial<Settings> | undefined)[]): Settings {
   const switches: Record<string, boolean> = Object.assign({}, ...levels.map(level => switchesOf(level)));
   const on = (id: string) => switches[id] ?? startsOn(id);
-  return {...Object.assign({}, ...levels) as Settings, forYouKinds: Object.fromEntries(FOR_YOU_KINDS.map(kind => [kind.id, on(kind.id)])),
+  return {...Object.assign({}, ...levels) as Settings, forYouOrder: orderAt(levels), forYouKinds: Object.fromEntries(FOR_YOU_KINDS.map(kind => [kind.id, on(kind.id)])),
     forYouOff: FOR_YOU_KINDS.filter(kind => !kind.ask && !on(kind.id)).map(kind => kind.id), forYouOn: FOR_YOU_KINDS.filter(kind => kind.ask && on(kind.id)).map(kind => kind.id)};
 }
+/* One level's places in the order of kinds: as kept (forYouPlaces), else from the whole order it kept before 13 Dec 2026 (forYouOrder)
+   against the order above as it is now (movesFrom), the same every time until they are kept (worker/homes.ts). The order is each
+   level's places on the one above, from PICK_ORDER (learned:D-HM-1). */
+export const placesFrom = (level: Partial<Settings> | undefined, above: string[]): {id: string; after: string | null}[] => level?.forYouPlaces ?? (level?.forYouOrder !== undefined ? movesFrom(orderOf(level.forYouOrder), above) : []);
+export const orderAt = (levels: (Partial<Settings> | undefined)[]) => levels.reduce<string[]>((order, level) => ordered(order, placesFrom(level, order)), [...PICK_ORDER]);
 /* The kinds not picked from: those switched off, and those off until asked for that nobody asked for. */
 export const offOf = (settings: {forYouOff?: string[]; forYouOn?: string[]}): string[] => [...new Set([...settings.forYouOff ?? [], ...FOR_YOU_KINDS.filter(kind => kind.ask && !settings.forYouOn?.includes(kind.id)).map(kind => kind.id)])];
 /* The one order of the kinds, nobody having changed it: finishing something of theirs, then what is about to happen, then what they
@@ -1416,15 +1583,29 @@ export type Accent = typeof ACCENTS[number];
 /* A share of the budget as requests a day (worker/requests.ts, limitOf): at least one; 0 without a share or a budget. */
 export const shareLimit = (share: number, budget: number) => share > 0 && budget > 0 ? Math.max(1, Math.round(share * budget / 100)) : 0;
 /* `kinds`: where each kind of pick's switch is from, as `from` is for each setting (switchesOf): the nearest level that switched it. */
-export interface Resolved {values: Settings; from: Record<keyof Settings, Level>; kinds: Record<string, Level>}
+/* `kinds`: where each kind of pick is from, its switch or its place, whichever was set nearest; `places`, this level's places in their
+   order (placesFrom), and `placedAt`, the level each kind's place was set at, where any was. */
+export interface Resolved {values: Settings; from: Record<keyof Settings, Level>; kinds: Record<string, Level>; places: {id: string; after: string | null}[]; placedAt: Record<string, Level>}
 export function resolve(hub: Hub, group?: Group, person?: Person): Resolved {
   const values = settingsOf(hub.defaults, group?.settings, person?.settings);
   const from = {} as Record<keyof Settings, Level>, mine = switchesOf(person?.settings), theirs = switchesOf(group?.settings);
   for (const key of Object.keys({...defaultSettings(), ...hub.defaults}) as (keyof Settings)[]) from[key] = person && key in person.settings ? 'own' : group && key in group.settings ? 'group' : 'hub';
-  const kinds = Object.fromEntries(FOR_YOU_KINDS.map(kind => [kind.id, person && kind.id in mine ? 'own' : group && kind.id in theirs ? 'group' : 'hub'])) as Record<string, Level>;
-  return {values, from, kinds};
+  // Each level's places in the order of kinds (placesFrom); a kind is from the nearest level that switched it or placed it.
+  const levels: [Level, Partial<Settings> | undefined][] = [['hub', hub.defaults], ...(group || person ? [['group', group?.settings] as [Level, Partial<Settings> | undefined]] : []), ...(person ? [['own', person.settings] as [Level, Partial<Settings> | undefined]] : [])];
+  let order = [...PICK_ORDER], places: {id: string; after: string | null}[] = [];
+  const placedAt: Record<string, Level> = {};
+  for (const [level, settings] of levels) {places = placesFrom(settings, order); order = ordered(order, places); for (const place of places) placedAt[place.id] = level;}
+  const rank = (level?: Level) => level ? ['hub', 'group', 'own'].indexOf(level) : -1, switched = (id: string): Level | undefined => person && id in mine ? 'own' : group && id in theirs ? 'group' : undefined;
+  const kinds = Object.fromEntries(FOR_YOU_KINDS.map(kind => [kind.id, rank(placedAt[kind.id]) > rank(switched(kind.id)) ? placedAt[kind.id] : switched(kind.id) ?? 'hub'])) as Record<string, Level>;
+  return {values, from, kinds, places, placedAt};
 }
-export const groupRows = (hub: Hub, group: Group) => group.rows ?? hub.rows;
+/* A group's Home put together (groupHome) on the hub's, as the site shows and edits it. */
+export const groupRows = (hub: Hub, group: Group | undefined) => groupHome(group, hubHome(hub), settingsOf(hub.defaults, group?.settings).limit === 'kids');
+/* Each level's changes as the site edits them (changesFrom): the hub's, a group's and a person's, the last on their group's Home as
+   it reaches them (withKids). */
+export const hubChanges = (hub: Hub) => changesFrom(hub, START());
+export const groupChanges = (hub: Hub, group: Group | undefined) => {const kids = settingsOf(hub.defaults, group?.settings).limit === 'kids', base = withKids(hubHome(hub), kids); return changesFrom(group, base, {kids});};
+export const ownChanges = (hub: Hub, person: Person) => {const has = linkedOf(hub, person); return changesFrom(person, withKids(groupRows(hub, hub.groups.find(item => item.id === person.groupId)), !!has.kids), {kids: !!has.kids, own: true, has, shares: sharesFor(hub.shared)});};
 // Trakt rows come with either Trakt connection: the hub's own (history), or the older one made through AIOMetadata (trakt).
 export const hasTrakt = (person: Person) => person.trakt || (!!person.history && !person.history.again);
 // MDBList rows come with their own key saved, whether or not progress is kept there.
@@ -1464,7 +1645,7 @@ const fromOf = (id: string, person: Person): string | undefined => id === 'recen
   : id === 'up-next' || id === 'new-for-you' ? (hasTrakt(person) && !hubTrakt(person) ? 'Trakt' : feedOf(person))
   : SHELF_TITLES[id] ? (hubTrakt(person) ? hasLists(person) ? 'Trakt and MDBList' : 'Trakt' : hasLists(person) ? 'MDBList' : 'Trakt') : undefined;
 /* As their page shows them: Up Next switched off is listed (in Add row) only where it is offered (nextFor). */
-export const personRows = (hub: Hub, person: Person) => {const has = linkedOf(hub, person); return rowsOf(person.rows, groupRows(hub, hub.groups.find(item => item.id === person.groupId)!), has, person.picks, sharesFor(hub.shared))
+export const personRows = (hub: Hub, person: Person) => {const has = linkedOf(hub, person); return rowsOf(person, groupRows(hub, hub.groups.find(item => item.id === person.groupId)), has, sharesFor(hub.shared))
   .filter(row => row.id !== 'up-next' || row.on || nextFor(has)).map(row => fromOf(row.id, person) ? {...row, source: fromOf(row.id, person)!} : isPlace(row.id) && person.forYou?.[row.id] ? {...row, title: person.forYou[row.id], pick: person.forYouKinds?.[row.id] ?? 'popular'} : row);};
 /* A quiet line for a row on someone's Home that is there and adds nothing now: Up Next while their Trakt sync is on (nextFor), and a
    row of their own shared lists whose every list their own lists rows there show already (`once`: the lists as onceOn left them).
