@@ -2833,6 +2833,11 @@ test('audio, per person and inherited: each version starts on the title’s orig
   // your language: Japanese audio gets the full English lines; the English dub, with no Japanese track, keeps its own and gets none (it has
   // no forced lines); Italian and French, with no Japanese, keep the file's French and get English lines.
   assert.deepEqual(await starts(app), {DUAL: [2, 4], DUB: [1, -1], OTHER: [2, 3], JA: [2, null]});
+  // The file's own default mark moves with it, so an app that starts on the marked track (Odin, on No Preference) starts on the same
+  // one: the chosen track alone is marked. A version with one track, or with none in the language, is left as it came.
+  {const got = await ask(app, `/Items/film-audio/PlaybackInfo?UserId=${app.me}`, 'POST', {DeviceProfile: {}});
+    assert.deepEqual(got.body.MediaSources.map(source => source.MediaStreams.filter(track => track.Type === 'Audio').map(track => [track.Index, track.IsDefault ?? null])),
+      [[[1, false], [2, true]], [[1, null]], [[1, null], [2, null]], [[1, false], [2, true]]]);}
   // A title's details carry its versions too: the same choice there.
   const details = await ask(app, `/Users/${app.me}/Items/film-audio`); assert.equal(details.status, 200);
   assert.deepEqual(details.body.MediaSources.map(source => source.DefaultAudioStreamIndex), [2, 1, 2, 2]);

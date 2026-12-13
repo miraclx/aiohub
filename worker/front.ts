@@ -1723,7 +1723,7 @@ const USER = /^\/users(\/[^/]+)?$/;
    ("English · Full"), or none and why, then the mode's reason in brackets ("(Always)"); '' for As the file says, where nothing is chosen,
    and for a version with no subtitles.
    Whether a track holds every line or only the forced ones is read from its name first, then its flag (forcedOnly). */
-type Track = {Type?: unknown; Index?: unknown; Language?: unknown; IsForced?: unknown; Title?: unknown; DisplayTitle?: unknown};
+type Track = {Type?: unknown; Index?: unknown; Language?: unknown; IsForced?: unknown; IsDefault?: unknown; Title?: unknown; DisplayTitle?: unknown};
 /* Releases mislabel the forced flag (learned:L-PL-04: "English - Full (Forced)" flagged forced beside "English - Signs-Songs" not):
    a name saying full, dialogue or SDH holds every line; one saying signs, songs, forced or foreign parts only the forced ones; a name
    saying neither, its flag. The name is its Title, else the label the server made of it (DisplayTitle). */
@@ -1811,7 +1811,12 @@ function startingAudio(text: string, seat: Pick<Seat, 'audio' | 'sound'>, origin
   for (const source of answer.MediaSources as Record<string, unknown>[]) {
     if (!source || typeof source !== 'object') continue;
     const at = audioPick(source, seat.sound, original, seat.audio);
-    if (at !== undefined && at !== source.DefaultAudioStreamIndex) {source.DefaultAudioStreamIndex = at; changed = true;}
+    if (at === undefined) continue;
+    if (at !== source.DefaultAudioStreamIndex) {source.DefaultAudioStreamIndex = at; changed = true;}
+    // The file's own default mark moves to it too (IsDefault on its audio tracks): an app that starts on the track the file marks,
+    // as Odin does with its Preferred audio on No Preference, starts on the same one as an app that reads DefaultAudioStreamIndex
+    // (owner, 13 Dec: Odin played a film's Italian dub, marked default in the file, where Strand played its original English).
+    for (const track of source.MediaStreams as Track[]) if (track?.Type === 'Audio' && typeof track.Index === 'number' && track.IsDefault !== (track.Index === at)) {track.IsDefault = track.Index === at; changed = true;}
   }
   return changed ? JSON.stringify(answer) : text;
 }

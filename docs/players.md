@@ -60,8 +60,8 @@ What this means for the hub:
   subtitle that mode starts with (`DefaultSubtitleStreamIndex`), which their AIOMetadata leaves unset. Strand 1.0.4 reads neither
   (learned:L-PL-08); which other apps follow either is not known, and an app with a subtitle setting of its own may keep it. Re-check in each app with a film in
   another language, on Smart and then on Never.
-- **Which audio plays** (learned:D-AU-1, unverified in the apps): each version is given the track the person's Audio setting calls for
-  (`DefaultAudioStreamIndex`: the title's original language by default, from its `OriginalLanguage` or TMDB's), over the track 1
+- **Which audio plays** (learned:D-AU-1; Strand and Odin seen 13 Dec): each version is given the track the person's Audio setting calls for
+  (`DefaultAudioStreamIndex`, and the file's own default mark, `IsDefault`, moved to it: the title's original language by default, from its `OriginalLanguage` or TMDB's), over the track 1
   AIOMetadata gives every version, and its starting subtitle is then picked against that track. An app that plays the server's
   default track follows it; one with an audio choice of its own may keep that. Re-check in each app with a dual-audio anime film.
 - **Subtitle names** (learned:L-PL-06): a track whose name says no language (AIOMetadata names a file's own track by its format:

@@ -2,6 +2,12 @@
 
 Newest first. Dates are the commit dates on `main`.
 
+## 2026-12-13
+
+- Audio: Odin now starts a film on the same audio track as Strand, the one your Audio setting picks (the original language unless you
+  chose otherwise), when Odin's own Preferred audio is on No Preference. Before, Odin took the track the file marked as its default,
+  such as a dub. learned:D-AU-1.
+
 ## 2026-12-12
 
 - Servers: an old setup left on a server that later became next in line on the list is now removed like any other old setup, and

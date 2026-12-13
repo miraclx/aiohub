@@ -901,7 +901,13 @@ notifications, TS the test suite) and a number. Confidence: measured
   which goes by that track (subtitlePick reads DefaultAudioStreamIndex).
 - Code: `worker/front.ts` (startingAudio, audioPick, originalFor, languageKey), `worker/versions.ts` (Facts.original, Kin.language),
   `src/settings.tsx` (AudioMode), `src/data.ts` (AUDIO_MODES), `tests/api.test.mjs`
-- Re-check: which apps play the server's default audio track (like L-PL-02, none tried); after an AIOMetadata update (it may pick itself).
+- Amended 13 Dec, by the owner: seen in the apps on Blade Runner 2099 (an Italian dub marked default in the file, the original
+  English second). Strand started on English: it reads DefaultAudioStreamIndex. Odin started on Italian with its own Preferred audio on
+  No Preference: it starts on the track the file marks default (IsDefault); on Original it started on English. So the file's default
+  mark moves with the choice: the chosen track alone is marked IsDefault in each version the hub picks a track for, and an app that
+  goes by the mark starts where the person's Audio setting says. A version left as it came (one track, none in the language, the
+  file's own choice) keeps its marks. An app's own audio setting, set to anything but No Preference, still wins in that app.
+- Re-check: Odin on No Preference with the same film (English expected); Nuvio, not yet tried; after an AIOMetadata update (it may pick itself).
 - Home: [features.md](features.md), Playback (Which audio plays).
 
 ### L-PL-03 Nuvio's "+" is its own library
