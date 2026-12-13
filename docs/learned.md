@@ -1808,9 +1808,22 @@ notifications, TS the test suite) and a number. Confidence: measured
   day (SIGNIN_FOR, SIGNIN_LAST): "Their apps can’t sign in. Check their account on the streaming server." A single failure, or one brake
   hit, is not. The app itself is told "Couldn’t sign in just now. Try again in a few minutes." (it was "The server behind this hub did
   not accept the sign-in"). A sign-in to a setup kept ready on another listed server is neither noted nor lets it go.
-- A call Trakt refuses with 403, 420, 423 or 426 counts as taken and leaves the
-  outbox (worker/trakt.ts, taken), so it is dropped; each is now logged ("trakt refused", the method, the path with no ids, the status)
-  to see how often, before anything is changed.
+- Amended 12 Dec, by the owner ("isn't the ultimate goal to be consistent?"): a call Trakt refuses for something someone can put right
+  is held, never dropped, so what was played or changed here reaches Trakt, late if need be (worker/trakt.ts, HOLDS: 403 the hub's
+  own app, 423 their account locked, 420 a list or their watchlist full). Before, these counted as taken and left the outbox, and Trakt
+  kept differing from the hub and their server for good. Now each is kept with its status (`held`, migration 0095); it is never let go
+  after a week, as a call Trakt did not answer is; tried as any other on its first day, then once a day, and at once when Trakt takes
+  the hub's calls again (403) or a removal from that list lands (420). A call that waited behind one held, never tried, is not let
+  go for its age either: it is tried once its turn comes, and let go only if Trakt then does not take it for a week's age. A stop goes to history at the time it ended, as any late stop.
+  A call held for a full list stands aside, so the plays behind it go on; a removal from that list takes the same titles out of the
+  held add, so it never puts back what was taken off after it. One held for the hub's app or a locked account holds the person's line
+  in its order, as everything of theirs is refused alike. A look at their history (sync.ts, drift.ts, level.ts) does not wait for a
+  list change held for a full list; the look at their watchlist (hearts.ts) waits for it, as it does for any call. Their page says why,
+  with how many wait ("2 changes waiting for Trakt. Trakt has locked this account. Trakt’s support can unlock it."; for the hub's app,
+  "... They go once Trakt takes the hub’s calls again."); the manager's Background work count leaves held calls out, as they do not go
+  by themselves. 426 (VIP only) is still let go: nothing the hub sends needs VIP. Trakt asking them to sign in again is not held here:
+  the outbox lets those calls go, and once they sign in again the plays are offered (level.ts, the offer), as before.
+  Each refusal is still logged ("trakt refused", the method, the path with no ids, the status).
 - Confidence: Trakt's statuses read from its API documentation, none yet seen in prod's logs; MDBList's as worker/mdblist.ts, checkKey,
   reads them.
 - Code: `src/data.ts` (needsOf, hubNeedsOf, backgroundNotes, SIGNIN_SAID, TRAKT_REFUSED, MDBLIST_REFUSED, actsOn, MEMBER_KINDS), `worker/front.ts` (mint, signInFailed), `worker/sync.ts` (match), `worker/trakt.ts` (heard, APP_REFUSED, ACCOUNT_REFUSED, attempt, REFUSING), `worker/members.ts`, `worker/needs.ts`, `tests/api.test.mjs`, `worker/carry.ts` (mdblistFailed), `worker/mdblist.ts`, `worker/drift.ts`, `worker/api.ts` (syncsOf), `src/pages.tsx` (Background, Trakt), `tests/aiom.test.mjs`, `tests/browser.mjs`

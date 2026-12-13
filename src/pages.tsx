@@ -7,7 +7,7 @@ import {waitsOf} from './graph';
 import type {NodeId} from './graph';
 import {Activity, daysAgo, heardNow, span, weeksInBrief} from './activity';
 import {TogetherBar, TogetherCard} from './together';
-import {LEFT_SAID, MDBLIST_REFUSED, MEMBER_KINDS, backSaid, hubNeedsOf, hubReached, leftOf, needsOf, readsToday, refusedOf, roughly} from './data';
+import {LEFT_SAID, MDBLIST_REFUSED, MEMBER_KINDS, TRAKT_REFUSED, backSaid, hubNeedsOf, hubReached, leftOf, needsOf, readsToday, refusedOf, roughly} from './data';
 import type {Left, Need} from './data';
 import type {Noted} from './activity';
 import {DragDropProvider} from '@dnd-kit/react';
@@ -690,6 +690,10 @@ function SyncRows({part, page, person, mine, trakt, lists}: {part: 'trakt' | 'md
     : link?.again ? matching.on ? {dot: 'off', text: mine ? 'Paused. Sign in to Trakt again, above.' : 'Paused until they sign in to Trakt again.'} : null
     : catching && (catching.total || catching.sent) ? {dot: 'wait', text: `Catching up. ${keep}`}
     : !matching.on ? null
+    // Changes of theirs Trakt refused and holds until it takes them (worker/trakt.ts, HOLDS): their account (TRAKT_REFUSED), said as
+    // it is, with how many wait; the hub's own app, which is the manager's to put right (its own line under Needs a look).
+    : matching.refusing && TRAKT_REFUSED[matching.refusing] ? {dot: 'off', text: `${changes} ${TRAKT_REFUSED[matching.refusing].why}`, waiting: true}
+    : matching.refusing === 403 ? {dot: 'wait', text: `${changes} They go once Trakt takes the hub’s calls again.`, waiting: true}
     // Trakt refusing the account itself (src/data.ts, TRAKT_REFUSED): said as it is, whatever else, never as Trakt not answering.
     : refusedOf(why) ? {dot: 'off', text: why}
     : (matching.until ?? 0) > time ? held ? {dot: 'wait', text: `${changes} Going at ${clock(matching.until! * 1000)}.`, waiting: true} : {dot: 'wait', text: toldToWait(matching.until!)}

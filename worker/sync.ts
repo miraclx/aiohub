@@ -27,7 +27,7 @@ import type {Env} from './util';
 import {getSecret, now} from './util';
 import {DAILY_HOUR} from '../src/graph';
 import {TRAKT_REFUSED} from '../src/data';
-import {LINK, lively, read, traktPause} from './trakt';
+import {LINK, lively, outboxBehind, read, traktPause} from './trakt';
 import type {Link, Target} from './trakt';
 import {NO_ANSWER, NO_SETUP, POINTS_PAGE, before, carry, history, ledger, listsPause, mdblistFailed, pointKey, remember, traktPoints, unmarks} from './carry';
 import type {Failed, Noted, TraktPoint} from './carry';
@@ -195,7 +195,7 @@ export async function match(env: Env, time: number): Promise<boolean> {
   const failed = (why: string, next = at) => set('failing = coalesce(failing, ?), why = ?, checked = ?', at, why, next);
   const good = (stamps: Stamps) => set('stamps = ?, good = ?, checked = ?, failing = NULL, why = NULL', JSON.stringify(stamps), at, at);
   // Calls of theirs still waiting for Trakt: Trakt would look behind. Looked at again on their next turn.
-  if (await env.DB.prepare('SELECT 1 FROM trakt_outbox WHERE hub = ? AND person = ? LIMIT 1').bind(hub, person).first()) {await set('checked = ?', at); return false;}
+  if (await env.DB.prepare(`SELECT ${outboxBehind('?1', '?2')} AS behind`).bind(hub, person).first<{behind: number}>().then(row => !!row?.behind)) {await set('checked = ?', at); return false;}
   const heard = {pages: 0, status: 0}, activity = await read<Activity>(env, hub, person, '/sync/last_activities', heard);
   if (!activity || typeof activity !== 'object') {
     // Trakt turned the hub away (looked at again once the wait it asked for is over), or did not answer, or their login lapsed, or

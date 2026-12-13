@@ -63,7 +63,8 @@ async function heard(env: Env, answer: Response | null, hub = '', person = '') {
   if (!answer || answer === HELD) return;
   if (answer.status === 403 && !answer.headers.has('cf-mitigated')) {forbidden = true; await env.DB.prepare('INSERT INTO runs (job, at, since) VALUES (?1, ?2, ?2) ON CONFLICT (job) DO UPDATE SET at = excluded.at, since = coalesce(runs.since, excluded.since)').bind(APP_REFUSED, now()).run();}
   else if ((answer.status === 420 || answer.status === 423) && person) await env.DB.prepare('INSERT INTO rows_cache (hub, person, kind, at, items) VALUES (?, ?, ?, ?, ?) ON CONFLICT (hub, person, kind) DO UPDATE SET at = excluded.at, items = excluded.items').bind(hub, person, ACCOUNT_REFUSED, now(), JSON.stringify({status: answer.status})).run();
-  else if (answer.ok && (forbidden || Date.now() - cleared > CLEARED)) {cleared = Date.now(); forbidden = false; await env.DB.prepare('DELETE FROM runs WHERE job = ?').bind(APP_REFUSED).run();}
+  // (Calls held for the hub's app, 403, go now: Trakt takes its calls again.)
+  else if (answer.ok && (forbidden || Date.now() - cleared > CLEARED)) {cleared = Date.now(); forbidden = false; await env.DB.batch([env.DB.prepare('DELETE FROM runs WHERE job = ?').bind(APP_REFUSED), env.DB.prepare('UPDATE trakt_outbox SET next = 0 WHERE held = 403 AND next > ?').bind(now() + CLAIM)]);}
 }
 const where = (path: string) => path.split('?')[0].replace(/^\/shows\/[^/]+/, '/shows/:id').replace(/\/\d+(?=\/|$)/g, '/:n');
 function refused(verb: string, path: string, answer: Response, hub: string) {
@@ -151,8 +152,17 @@ export const lively = (hub: string, person: string, time: string) => `(EXISTS (S
   OR EXISTS (SELECT 1 FROM sync ly WHERE ly.hub = ${hub} AND ly.person = ${person} AND max(${latest('ly.stamps')}) > ${time} - ${LIVELY}))`;
 
 /* Whether Trakt is done with a call: taken, already had (409), or refused for good (it does not know the title). Not done: no
-   answer, too many calls (429) or a fault on its side; the outbox tries again. */
-export const taken = (status: number | null) => status !== null && status !== 0 && status !== 401 && status !== 429 && status < 500;
+   answer, too many calls (429) or a fault on its side; the outbox tries again. Nor one refused for something someone can put
+   right (HOLDS): kept until Trakt takes it. */
+export const taken = (status: number | null) => status !== null && status !== 0 && status !== 401 && status !== 429 && status < 500 && !HOLDS.has(status);
+/* Refusals the outbox holds on to (learned:D-ST-2, amended 12 Dec: what was played here reaches Trakt, late if need be, never
+   dropped): 403 the hub's own Trakt app (its keys), 423 their account locked, 420 a list or their watchlist full. Each is put right
+   by someone (the hub's keys, Trakt's support, fewer items or Trakt VIP), so the call is kept (`held`, its status) and never let go
+   after a week; tried as any other for its first day, then once a day, and at once when Trakt takes the hub's calls again (403:
+   heard) or a removal from that list lands (420: room). A call held for a full list stands aside: the rest of their line goes on
+   past it, as nothing else is refused for it. One held for the hub's app or a locked account holds their line in its order, as
+   everything of theirs is refused alike. 426 (VIP only) is not here: nothing the hub sends needs VIP, so it is let go. */
+const HOLDS = new Set([403, 420, 423]);
 
 /* ---------- connecting ---------- */
 /* A login finished on the person's page (see api.ts, 'link'). Anything left from the older code flow goes with it. */
@@ -307,8 +317,8 @@ async function attempt(env: Env, hub: string, person: string, path: string, body
   }
   // Only the path and Trakt's answer are noted, never who or what.
   if (answer !== HELD && !taken(answer?.status ?? 0)) console.error('trakt send', path, answer?.status ?? 0, answer?.headers.get('retry-after') ?? '');
-  // Refused for the account or the hub's app (403, 420, 423, 426: src/data.ts, TRAKT_REFUSED): counted as taken, so the call is let go
-  // and nothing of it reaches Trakt. Each noted, by its path with no ids and the status alone, to see how often (learned:D-ST-2).
+  // Refused for the account or the hub's app (403, 420, 423, 426: src/data.ts, TRAKT_REFUSED): held but for 426 (HOLDS). Each
+  // noted, by its path with no ids and the status alone, to see how often (learned:D-ST-2).
   if (answer && answer !== HELD && REFUSING.has(answer.status)) console.error('trakt refused', method, where(path), answer.status);
   await heard(env, answer ?? null, hub, person);
   return {status: answer?.status ?? 0, after: answer?.status === 429 ? await paused() : 0, reply: answer};
@@ -392,7 +402,7 @@ export const progressOf = (position: number, duration: number) => Math.min(100, 
 
 /* ---------- the outbox ---------- */
 /* A call Trakt did not take is kept and tried again: twice within the next seconds, then by the cron every five minutes, for up
-   to a week. While the hub waits for Trakt (a 429: traktPause, above), nothing of anyone's is sent before then. Per title, any newer call ends a start or pause still waiting (a newer one replaces it, a stop or tick makes it
+   to a week; one Trakt refused for something someone can put right (HOLDS, above) until it lands. While the hub waits for Trakt (a 429: traktPause, above), nothing of anyone's is sent before then. Per title, any newer call ends a start or pause still waiting (a newer one replaces it, a stop or tick makes it
    pointless); stops and ticks are kept until Trakt has them. A start or pause that has waited over a minute is sent as the title is
    by then, if it is still being watched, and let go if it is not (flush): a start is never sent after its stop. When the wait
    ends within seconds it is sat out within the request (soon); a longer one ends at a cron run (or the one under way, waitOut),
@@ -421,7 +431,7 @@ export interface Clear {find: Target}
 /* What an 'untick' keeps: the film or episode (`find`), when the hub sent its tick (`tick`), and what their list of what was
    synced calls it (`note`: a key of its own, the title and which episode). `play`: the history id of the play, once found. */
 export interface Undo {find: Target; tick: number; note: {key: string; title: string; detail: string}; play?: number}
-interface Waiting {id: number; hub: string; person: string; item: string; kind: Call['kind']; path: string; body: string; made: number; tries: number; next: number; doubt: number; synced: number | null}
+interface Waiting {id: number; hub: string; person: string; item: string; kind: Call['kind']; path: string; body: string; made: number; tries: number; next: number; doubt: number; held: number | null; synced: number | null}
 // UNDOS: how many 'untick' and 'clear' calls one run tries. Each is a read and a write with their own queries, about twice any other call.
 // NEAR: the longest wait Trakt asks for that is sat out within the request (soon). FRESH: a start or pause that has waited longer
 // is sent as the title is by then (flush). HEARD: how lately a title must have been heard from to still count as being watched.
@@ -429,6 +439,31 @@ const STALE = 300, WEEK = 7 * DAY, SOON = [2, 5], LATER = 240, BATCH = 8, UNDOS 
 // (A wait no longer than NEAR is over within seconds, so pages do not say it: api.ts.)
 export const NEAR = 20;
 const wait = (tries: number, after: number) => Math.max(SOON[tries] ?? LATER, after);
+/* When a call not taken is tried next: as above, or once a day for one held (HOLDS) that has waited a day. */
+const nextTry = (made: number, tries: number, after: number, held: number | null) => now() + (held && now() - made > DAY ? DAY : wait(tries, after));
+const holding = (status: number | null) => status !== null && HOLDS.has(status) ? status : null;
+/* Whether a look at their history (sync.ts, drift.ts, level.ts) waits for what of theirs is in the outbox: a call not there yet
+   would look missing. Not for a list change held for a full list (420): no part of what they watched, and it may wait for days.
+   The look at their watchlist (hearts.ts) waits for any call, as it always did. `hub` and `person`: the columns to match. */
+export const outboxBehind = (hub: string, person: string) =>
+  `EXISTS (SELECT 1 FROM trakt_outbox o WHERE o.hub = ${hub} AND o.person = ${person} AND NOT (coalesce(o.held, 0) = 420 AND o.kind IN ('heart', 'unheart', 'drop', 'undrop', 'unlist')))`;
+/* A removal from a list Trakt took (an 'unheart' from their watchlist, an 'undrop' from their dropped shows): an add to that list
+   held for a full list (420: a 'heart', a 'drop') loses the titles it removed, so it never puts one back once it lands, and what is
+   left of it is due now, as there may be room. A title is the same by any id the two share. */
+const ADDS: Partial<Record<Call['kind'], Call['kind']>> = {unheart: 'heart', undrop: 'drop'};
+async function room(env: Env, hub: string, person: string, kind: Call['kind'], body: unknown) {
+  const adds = ADDS[kind];
+  if (!adds || !body || typeof body !== 'object' || !lists(body as Record<string, unknown>)) return;
+  const rows = (await env.DB.prepare('SELECT id, body FROM trakt_outbox WHERE hub = ? AND person = ? AND kind = ? AND held = 420').bind(hub, person, adds).all<{id: number; body: string}>()).results;
+  if (!rows.length) return;
+  type Entry = {ids?: Record<string, unknown>};
+  const named = (entry: Entry) => Object.entries(entry?.ids ?? {}).filter(([, id]) => id !== null && id !== undefined && id !== '').map(([kind, id]) => `${kind}:${id}`);
+  const gone = new Set(Object.values(body as Record<string, Entry[]>).flatMap(list => list.flatMap(named)));
+  await env.DB.batch(rows.map(row => {
+    const left = Object.fromEntries(Object.entries(JSON.parse(row.body) as Record<string, Entry[]>).map(([key, list]) => [key, list.filter(entry => !named(entry).some(id => gone.has(id)))] as const).filter(([, list]) => list.length));
+    return Object.keys(left).length ? env.DB.prepare('UPDATE trakt_outbox SET body = ?, next = min(next, ?) WHERE id = ?').bind(JSON.stringify(left), now(), row.id) : env.DB.prepare('DELETE FROM trakt_outbox WHERE id = ?').bind(row.id);
+  }));
+}
 /* A finished watch that had to wait over two minutes is added to history at the time it ended: a late stop would be stamped when
    it got through (Trakt dates a scrobble when it takes it), hours late after an outage. Sent so when every refusal was a 429 (it
    never reached Trakt). After a fault that may have got through (`doubt`: when the latest such try was), Trakt's history is read
@@ -465,8 +500,8 @@ export async function deliver(env: Env, hub: string, person: string, item: strin
   } finally {if (lines.get(who) === mine) lines.delete(who); over();}
 }
 async function deliverNow(env: Env, hub: string, person: string, item: string, call: Call, made: number, behind: boolean): Promise<'sent' | 'kept' | 'off'> {
-  const keep = (tries: number, next: number, doubt: number) => env.DB.prepare('INSERT INTO trakt_outbox (hub, person, item, kind, path, body, made, tries, next, doubt) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
-    .bind(hub, person, item, call.kind, call.path, JSON.stringify(call.body), made, tries, next, doubt);
+  const keep = (tries: number, next: number, doubt: number, held: number | null = null) => env.DB.prepare('INSERT INTO trakt_outbox (hub, person, item, kind, path, body, made, tries, next, doubt, held) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+    .bind(hub, person, item, call.kind, call.path, JSON.stringify(call.body), made, tries, next, doubt, held);
   const ended = env.DB.prepare("DELETE FROM trakt_outbox WHERE hub = ? AND person = ? AND item = ? AND kind IN ('start', 'pause')").bind(hub, person, item);
   // Whether anything of theirs is waiting already, and whether the hub waits for Trakt (traktPause): one question.
   const line = await env.DB.prepare('SELECT (SELECT 1 FROM trakt_outbox WHERE hub = ?1 AND person = ?2 LIMIT 1) AS queued, (SELECT at FROM runs WHERE job = ?3 AND at > ?4) AS until, (SELECT matching FROM sync WHERE hub = ?1 AND person = ?2) AS synced')
@@ -485,8 +520,8 @@ async function deliverNow(env: Env, hub: string, person: string, item: string, c
   // (An 'untick' found its play and could not remove it: the play's id is kept with it, so the next try does not look again.)
   const got = await once(env, hub, person, call.kind, call.path, call.body);
   if (got.status === null) return 'off';
-  if (taken(got.status)) return 'sent';
-  await keep(1, now() + wait(0, got.after), got.status === 429 ? 0 : now()).run();
+  if (taken(got.status)) {if (got.status! < 300) await room(env, hub, person, call.kind, call.body); return 'sent';}
+  await keep(1, now() + wait(0, got.after), got.status === 429 ? 0 : now(), holding(got.status)).run();
   return 'kept';
 }
 /* Several calls of one kind kept at once, to go out over the runs that follow: a whole show marked unwatched is one removal for
@@ -632,7 +667,8 @@ export async function flush(env: Env, only?: {hub: string; person: string}, most
   // as long as Trakt holds reads off (undo), and what is being watched now is told apart from it.
   const LIVE = "('start', 'pause', 'stop')";
   // Not for someone who left the hub: theirs waits, as it was, until they are back (util.ts, stayed).
-  const first = `next <= ?1 AND ${stayed('t.hub', 't.person')} AND NOT EXISTS (SELECT 1 FROM trakt_outbox o WHERE o.hub = t.hub AND o.person = t.person AND o.id < t.id AND o.next > ?1 AND NOT (o.kind IN ('untick', 'clear') AND t.kind IN ${LIVE}))`;
+  // Nor behind one held for a full list (HOLDS, 420): nothing else is refused for it.
+  const first = `next <= ?1 AND ${stayed('t.hub', 't.person')} AND NOT EXISTS (SELECT 1 FROM trakt_outbox o WHERE o.hub = t.hub AND o.person = t.person AND o.id < t.id AND o.next > ?1 AND coalesce(o.held, 0) <> 420 AND NOT (o.kind IN ('untick', 'clear') AND t.kind IN ${LIVE}))`;
   const synced = '(SELECT matching FROM sync y WHERE y.hub = t.hub AND y.person = t.person) AS synced';
   // What is being watched now goes first, whoever's it is: it is what shows on Trakt this minute. The rest in the order it came.
   // (More rows than calls, so calls that go together are seen together.)
@@ -646,11 +682,17 @@ export async function flush(env: Env, only?: {hub: string; person: string}, most
   // (`wrote`: false when Trakt was only read, so nothing was sent that may have got through: `doubt` stays as it was.)
   const settle = async (group: Waiting[], got: {status: number | null; after: number}, body?: unknown, wrote = true) => {
     // Taken now, later than the app was answered: what the hub reads from Trakt for their Home (rows.ts) moves with it (kept.ts).
-    if (got.status === null || taken(got.status)) {await env.DB.batch([env.DB.prepare('DELETE FROM trakt_outbox WHERE id IN (SELECT value FROM json_each(?))').bind(ids(group)), ...(got.status === null ? [] : marks(env, 'played', {hub: group[0].hub, person: group[0].person}))]); return;}
-    stuck.add(`${group[0].hub}/${group[0].person}`);
+    if (got.status === null || taken(got.status)) {
+      await env.DB.batch([env.DB.prepare('DELETE FROM trakt_outbox WHERE id IN (SELECT value FROM json_each(?))').bind(ids(group)), ...(got.status === null ? [] : marks(env, 'played', {hub: group[0].hub, person: group[0].person}))]);
+      if (got.status !== null && got.status < 300) await room(env, group[0].hub, group[0].person, group[0].kind, body ?? merged(group.map(one => JSON.parse(one.body) as Record<string, unknown>)));
+      return;
+    }
+    // (Refused for a full list, nothing else of theirs waits for it: the rest of their line goes on, as `first` lets it.)
+    const held = holding(got.status);
+    if (held !== 420) stuck.add(`${group[0].hub}/${group[0].person}`);
     // (`body` again: an 'untick' that found its play keeps the play's id.)
-    await env.DB.batch(group.map(row => env.DB.prepare('UPDATE trakt_outbox SET tries = tries + 1, next = ?, doubt = max(doubt, ?), body = ? WHERE id = ?')
-      .bind(now() + wait(row.tries, got.after), got.status === 429 || !wrote ? 0 : now(), row.kind === 'untick' ? JSON.stringify(body) : row.body, row.id)));
+    await env.DB.batch(group.map(row => env.DB.prepare('UPDATE trakt_outbox SET tries = tries + 1, next = ?, doubt = max(doubt, ?), body = ?, held = coalesce(?, held) WHERE id = ?')
+      .bind(nextTry(row.made, row.tries, got.after, held ?? row.held), got.status === 429 || !wrote ? 0 : now(), row.kind === 'untick' ? JSON.stringify(body) : row.body, held, row.id)));
   };
   // Put back as it was, untried: due again, in its place.
   const release = (group: Waiting[]) => group.length ? env.DB.batch(group.map(row => env.DB.prepare('UPDATE trakt_outbox SET next = ? WHERE id = ?').bind(row.next, row.id))) : null;
@@ -670,10 +712,10 @@ export async function flush(env: Env, only?: {hub: string; person: string}, most
     const age = now() - row.made;
     // The calls of theirs straight after it in their line that go with it (MERGE).
     let group = [row], load = MERGE.has(row.kind) ? weight(JSON.parse(row.body)) : 0;
-    if (MERGE.has(row.kind) && age <= WEEK && lists(JSON.parse(row.body))) for (const other of list.slice(at + 1)) {
+    if (MERGE.has(row.kind) && (age <= WEEK || row.held) && lists(JSON.parse(row.body))) for (const other of list.slice(at + 1)) {
       if (`${other.hub}/${other.person}` !== who) continue;
       const body = JSON.parse(other.body) as Record<string, unknown>;
-      if (other.kind !== row.kind || other.path !== row.path || group.length >= MERGE_ROWS || now() - other.made > WEEK || !lists(body) || load + weight(body) > MERGE_MOST) break;
+      if (other.kind !== row.kind || other.path !== row.path || group.length >= MERGE_ROWS || (now() - other.made > WEEK && !other.held) || !lists(body) || load + weight(body) > MERGE_MOST) break;
       group.push(other); load += weight(body);
     }
     // Claimed first, so the cron and a request at the same moment never both send it. Of several, those claimed up to the first
@@ -685,8 +727,10 @@ export async function flush(env: Env, only?: {hub: string; person: string}, most
     for (const one of group) gone.add(one.id);
     if (!group.length) continue;
     const done = env.DB.prepare('DELETE FROM trakt_outbox WHERE id = ?').bind(row.id);
-    // Let go. A tick taken back that Trakt never answered for says so on their page, this once: nothing was removed.
-    if (age > WEEK) {
+    // Let go. A tick taken back that Trakt never answered for says so on their page, this once: nothing was removed. Never one
+    // held (HOLDS): it waits for Trakt to take it. Nor one never tried (it waited behind one held, in their line): it is tried first,
+    // and let go only if Trakt then does not take it.
+    if (age > WEEK && !row.held && row.tries > 0) {
       console.error('trakt outbox let go', row.kind, row.tries);
       await env.DB.batch([...(row.kind === 'untick' ? [said(env, row.hub, row.person, 'rw', (JSON.parse(row.body) as Undo).note)] : []), done]); continue;
     }

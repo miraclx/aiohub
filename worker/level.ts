@@ -33,7 +33,7 @@
 import type {Env} from './util';
 import {FINISHED} from './finished';
 import {getSecret, now} from './util';
-import {EARLIER, LINK, deliver, read, readPages, traktPause} from './trakt';
+import {EARLIER, LINK, deliver, outboxBehind, read, readPages, traktPause} from './trakt';
 import type {Link} from './trakt';
 import {NO_ANSWER, before, claim, ledger, letGo, moves, rememberAll, sendingSince, unmarks} from './carry';
 import {mdblist, watchedPage} from './mdblist';
@@ -400,7 +400,7 @@ export async function level(env: Env): Promise<boolean> {
 async function step(env: Env, hub: string, person: string, work: Work, row: {total: number; done: number; lists: number}, keep: (sets: string, ...values: unknown[]) => D1PreparedStatement): Promise<boolean> {
   const at = now(), places = await placesOf(env, hub, person, !!row.lists);
   // A call of theirs still waiting for Trakt: Trakt would look behind, and a batch would only queue behind it. Next run.
-  if ((places.trakt || places.traktHeld) && await env.DB.prepare('SELECT 1 FROM trakt_outbox WHERE hub = ? AND person = ? LIMIT 1').bind(hub, person).first()) {await keep('at = ?, next = ?', at, at + AGAIN).run(); return false;}
+  if ((places.trakt || places.traktHeld) && await env.DB.prepare(`SELECT ${outboxBehind('?1', '?2')} AS behind`).bind(hub, person).first<{behind: number}>().then(row => !!row?.behind)) {await keep('at = ?, next = ?', at, at + AGAIN).run(); return false;}
   work.titles ??= {}; work.alias ??= {}; work.seen ??= {}; work.began ??= at;
   let calls = 0, done = row.done, total = row.total, fault: string | null = null, until = 0, planned = false;
   if (!work.step) {

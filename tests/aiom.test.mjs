@@ -340,6 +340,9 @@ function traktAnswer(request, path, body, send, answer) {
   // A list of hers, or one she liked, that is not there (deleted, or made private, on Trakt): 404, as Trakt answers.
   if (request.method === 'GET' && /^\/(users\/me\/)?lists\/\d+\/items$/.test(where)) {trakt.reads.push({where, query, auth}); return send(404, {});}
   if (trakt.refuse > 0) {trakt.refuse--; trakt.refused.push({path, body}); return tooMany(answer);}
+  // `refusing`: writes refused for her account or the hub's own app, with that status (403, 420 or 423), each noted in `refused`;
+  // with `only`, just the writes to that path (a full watchlist refuses adds to it, nothing else).
+  if (request.method !== 'GET' && trakt.refusing && (!trakt.refusing.only || trakt.refusing.only === path)) {trakt.refused.push({path, body}); return send(trakt.refusing.status, {});}
   // `hold`: the next history write is held that long before Trakt takes it, as one slow to arrive (a new connection, a busy line).
   if (trakt.hold > 0 && path === '/sync/history') {const ms = trakt.hold; trakt.hold = 0; return new Promise(done => setTimeout(done, ms)).then(() => traktAnswer(request, path, body, send, answer));}
   if (trakt.pace && Date.now() - trakt.lastWrite < trakt.pace) {trakt.refused.push({path, body}); return tooMany(answer);}
@@ -2321,6 +2324,46 @@ test('while Trakt keeps refusing, calls wait in order: a stop ends a waiting pau
   assert.deepEqual(sent[0].body.movies.map(({ids}) => ids), [{tmdb: 27205, imdb: 'tt1375666'}]); assert.ok(Math.abs(Date.parse(sent[0].body.movies[0].watched_at) - (Date.now() - 3600_000)) < 120_000);
   assert.deepEqual(sent[1].body, ticked); assert.deepEqual(sent[1].body.shows[0].seasons, [{number: 1, episodes: [{number: 2, watched_at: ticked.shows[0].seasons[0].episodes[0].watched_at}]}]);
   assert.deepEqual(waiting(), []); await cron(); await pause(500); assert.equal(trakt.calls.length, 2);
+});
+test('a call Trakt refuses for something someone can put right is held until it lands, never let go: a locked account holds her line in order, tried once a day after the first; a full watchlist holds only its add, and a removal from it takes its titles out; the hub’s app refused, the same; her page says why, the manager’s count leaves them out', async () => {
+  const day = 86400, film = n => ({ids: {tmdb: 9100 + n, imdb: `tt91000${n}`}}), stamp = new Date(Date.now() - 3600_000).toISOString();
+  const keep = (item, kind, path, body) => sql(`INSERT INTO trakt_outbox (hub, person, item, kind, path, body, made, tries, next, doubt) SELECT id, 'ada', '${item}', '${kind}', '${path}', '${JSON.stringify(body)}', unixepoch() - 3600, 0, 0, 0 FROM hubs`);
+  const rows = () => sql('SELECT item, held, tries, next - unixepoch() AS due FROM trakt_outbox ORDER BY id');
+  const run = async () => {trakt.calls = []; trakt.refused = []; await cron(); await pause(500); return {sent: trakt.calls.map(call => call.path), refused: trakt.refused.map(call => call.path)};};
+  const mine = async () => (await owner('GET', '/api/state')).body.hub;
+  const ada = hub => hub.people.find(person => person.id === 'ada').matching;
+  const tick = n => ({movies: [{...film(n), watched_at: stamp}]});
+  const added = trakt.added.length, dropped = trakt.hidden.dropped.length;
+  // Her account locked (423): the first in her line is held, the one behind it waits untried, in order.
+  trakt.refusing = {status: 423}; keep('held:a', 'mark', '/sync/history', tick(1)); keep('held:b', 'drop', '/users/hidden/dropped', {shows: [{ids: {tmdb: 9150}}]});
+  assert.deepEqual(await run(), {sent: [], refused: ['/sync/history']});
+  let [first, second] = rows(); assert.equal(first.held, 423); assert.ok(first.due <= 300, `tried again within minutes on its first day: ${first.due}`); assert.deepEqual([second.held, second.tries], [null, 0]);
+  let hub = await mine(); assert.equal(ada(hub).refusing, 423); assert.equal(ada(hub).queued, 2); assert.equal(hub.jobs.waiting, 1, 'the manager’s count: only the one not held');
+  // A week on, still locked: never let go, and tried once a day.
+  sql(`UPDATE trakt_outbox SET made = made - 8 * ${day}, next = 0`);
+  assert.deepEqual(await run(), {sent: [], refused: ['/sync/history']}); [first] = rows(); assert.equal(first.held, 423); assert.ok(Math.abs(first.due - day) < 60, `a day: ${first.due}`);
+  assert.deepEqual(rows().map(row => row.item), ['held:a', 'held:b'], 'nothing let go');
+  // Unlocked: both go, in order, the tick with its own time.
+  trakt.refusing = null; sql('UPDATE trakt_outbox SET next = 0');
+  assert.deepEqual((await run()).sent, ['/sync/history', '/users/hidden/dropped']); assert.deepEqual(rows(), []);
+  assert.deepEqual(trakt.added.slice(-1).map(play => [play.movie.ids.tmdb, play.watched_at]), [[9101, stamp.replace(/\.\d+Z$/, '.000Z')]]);
+  // Her watchlist full (420): the add is held, and steps aside: a tick behind it goes in the same run.
+  trakt.refusing = {status: 420, only: '/sync/watchlist'};
+  keep('heart:x', 'heart', '/sync/watchlist', {movies: [film(3), film(4)]}); keep('held:c', 'mark', '/sync/history', tick(5));
+  assert.deepEqual(await run(), {sent: ['/sync/history'], refused: ['/sync/watchlist']}); assert.deepEqual(rows().map(row => [row.item, row.held]), [['heart:x', 420]]);
+  assert.equal(ada(await mine()).refusing, 420);
+  // She takes one of the two off: the removal goes, the held add loses that title and is due at once (there may be room now).
+  sql(`UPDATE trakt_outbox SET next = unixepoch() + ${day}`); keep('heart:y', 'unheart', '/sync/watchlist/remove', {movies: [{ids: {imdb: 'tt910003'}}]});
+  assert.deepEqual((await run()).sent, ['/sync/watchlist/remove']);
+  assert.deepEqual(sql("SELECT body, next <= unixepoch() AS now FROM trakt_outbox").map(row => [JSON.parse(row.body), row.now]), [[{movies: [film(4)]}, 1]]);
+  trakt.refusing = null; trakt.calls = []; await cron(); await pause(500);
+  assert.deepEqual(trakt.calls.map(call => [call.path, call.body]), [['/sync/watchlist', {movies: [film(4)]}]]); assert.deepEqual(rows(), []);
+  // Trakt refusing the hub's own app (403): held as well, in order; her page says it goes once Trakt takes the hub's calls again.
+  trakt.refusing = {status: 403}; keep('held:d', 'mark', '/sync/history', tick(6));
+  assert.deepEqual((await run()).refused, ['/sync/history']); assert.deepEqual(rows().map(row => row.held), [403]); assert.equal(ada(await mine()).refusing, 403);
+  sql(`UPDATE trakt_outbox SET made = made - 8 * ${day}, next = 0`); trakt.refusing = null;
+  assert.deepEqual((await run()).sent, ['/sync/history']); assert.deepEqual(rows(), []);
+  sql("DELETE FROM runs WHERE job = 'trakt-403'"); sql("DELETE FROM rows_cache WHERE kind = 'trakt-refused'"); trakt.added.splice(added); trakt.hidden.dropped.splice(dropped); trakt.calls = []; trakt.refused = [];
 });
 test('a finished watch kept after a fault that may have reached Trakt, and long over: her history is read first, five minutes after that try; there, nothing is sent; not there, it goes to history at the time it ended; not read, it waits; only 429s, or within two minutes, as before', async () => {
   // Each a stop at 80% or more kept an hour ago (worker/trakt.ts, late). `doubt`: when the latest try that met a fault on Trakt's
@@ -10880,7 +10923,7 @@ test('a backup: the manager’s part holds the hub, and what only a person may s
   assert.ok(backup.tables.people.rows.some(row => row.id === 'ada' && row.pass === undefined));
   // Whether someone left the hub goes with them (migrations/0086_leaving.sql): restored, they are still away.
   assert.ok(backup.tables.people.rows.every(row => typeof row.left_at === 'number')); assert.ok(backup.tables.secrets.rows.some(row => row.kind === 'key:tmdb' && row.value === 'good-tmdb-key'));
-  assert.ok(backup.tables.secrets.rows.some(row => row.owner === 'ada' && row.kind === 'signin' && row.value.password)); assert.equal(backup.hub.server, 'aiosserverid'); assert.ok(backup.schema.startsWith('0094'));
+  assert.ok(backup.tables.secrets.rows.some(row => row.owner === 'ada' && row.kind === 'signin' && row.value.password)); assert.equal(backup.hub.server, 'aiosserverid'); assert.ok(backup.schema.startsWith('0095'));
   assert.ok((await owner('GET', '/api/state')).body.hub.jobs.backupAt > 0, 'when it was made, for General');
   // Sealed with the passphrase: it opens with that alone; not with another, a byte changed, cut short, or from a newer version.
   const file = await seal(PHRASE, backup), sealed = JSON.parse(file); assert.ok(!file.includes(PLANTED) && !file.includes('good-tmdb-key'));
