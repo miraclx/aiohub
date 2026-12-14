@@ -43,8 +43,9 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](conf
   shows blank cards in their place, as a switched-off row does, so every name lines up.
 - **Continue Watching, Next Up and Upcoming, seen.** The player puts these first on everyone's Home itself, each app its own way
   (the apps can show Next Up inside Continue Watching, a setting in Odin; Upcoming is its own row), so they can't be moved, renamed, shuffled or switched off: one locked, greyed entry, first. On a
-  person's Home it opens like any row: one sheet with the three as sections, what they started, the next episode of each show they
-  watch, and what's coming out soon (new episodes of their shows, films on their watchlist, with the day each comes out), read from
+  person's Home it opens like any row: one sheet with the three as shelves of poster cards, as the player's own Home has them, each
+  named with its count: what they started (how far in, with a thin bar), the next episode of each show they watch, and what's
+  coming out soon (new episodes of their shows, films on their watchlist, the day each comes out on its poster), read from
   that person's own server as the hub's kept sign-in for them reads it, only when opened; the entry then shows their posters. Nothing
   is kept, and no new sign-in is made; without a kept sign-in, or with one their server turns away, it says so. The manager can open
   anyone's; a person, only their own. On the hub's and a group's Home it is the same line, without posters: they are each person's

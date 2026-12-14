@@ -1861,8 +1861,15 @@ notifications, GR the source graph, TS the test suite) and a number. Confidence:
   ask; nothing kept), an upcoming title with the day it comes out; the entry's line then shows the posters of what it holds, Continue
   Watching's first. The hub's and a group's Home: the same line, no posters ("each person's own"). The hub's own Up Next (D-RW-1) is
   unchanged.
+- Amended 14 Dec, by the owner (make it look like the player's own Home): the sheet's three sections are shelves, each a row of
+  poster cards (the poster, the name on one line, "S1 · E8" and how far in), named with its count ("Continue Watching · 5"), under
+  one short lead; a thin bar under a Continue Watching poster where how far in and the length are known; Upcoming's day a chip on
+  the poster ("8 Jan"). A shelf scrolls sideways on a phone and wraps into a grid in a wider sheet; an empty, unread or unknown one
+  keeps its place with blank cards, and says why. Each card's whole text (the episode's name too) is its title and label. What is
+  read and the entry's line are unchanged.
 - Code: `worker/approws.ts` (seatOf, appRows; look.ts reads its seat from it), `worker/api.ts` ('firstrows'), `src/home.tsx` (FirstRow,
-  AppRow, AppSheet), `src/pages.tsx`, `src/sample/fake.ts`, `tests/api.test.mjs`, `tests/browser.mjs`
+  AppRow, AppSheet, SeenCard), `src/ui.tsx` (Sheet, wide), `src/styles.css` (.shelf), `src/pages.tsx`, `src/sample/fake.ts`,
+  `tests/api.test.mjs`, `tests/browser.mjs`
 - Home: [features.md](features.md), Home and rows.
 
 ## Home rows and shared lists
