@@ -186,8 +186,42 @@ function RowCard({row, index, tag, pill, locked, later, held, person, limit = 'a
 // In Add row, a row this Home has, switched off in its list.
 const OFF_HERE = 'On the list, switched off';
 const TODAYS = 'Today’s pick', placeName = (row: Row) => isPlace(row.id) && !row.pick ? TODAYS : row.title;
-/* The rows the player puts first, above everything here: not the hub's to move or switch off. */
-const FirstRow = () => <li className="row locked fixed"><div className="row-text"><h3>Continue watching and Upcoming</h3><p><span>Always first. The player adds these itself.</span></p></div></li>;
+/* The rows the player puts first, above everything here: not the hub's to move or switch off. On the hub's and a group's Home, one
+   line: they are each person's own. On a person's Home, each is a row of its own (AppRow, below; learned:D-HM-4). */
+const FirstRow = () => <li className="row locked fixed"><div className="row-text"><h3>Continue Watching and Next Up</h3><p><span>Always first, and each person’s own. The player adds these itself.</span></p></div></li>;
+/* Continue Watching and Next Up on a person's Home (learned:D-HM-4): locked and greyed, as the player makes them itself (no switch, no
+   name, no Shuffle, no moving), but opened like any row, to see what they hold now: read from the person's own server only then
+   (worker/approws.ts), and their posters on the line once read. */
+// `art`: the id of its picture, as the hub answers; `poster`: its address on this site, made from it (pages.tsx).
+export interface Seen {name: string; season?: number; episode?: number; title?: string; at?: number; runTime?: number; art?: string; poster?: string}
+export interface AppRowsRead {signedIn: boolean; refused?: boolean; continueWatching: Seen[] | null; nextUp: Seen[] | null}
+type AppRowId = 'continueWatching' | 'nextUp';
+const APP_ROWS: {id: AppRowId; title: string}[] = [{id: 'continueWatching', title: 'Continue Watching'}, {id: 'nextUp', title: 'Next Up'}];
+const Pictures = ({urls}: {urls: string[]}) => <div className="posters" aria-hidden="true">{urls.map((url, n) => <span key={n} className={url ? '' : 'blank'} style={url ? {backgroundImage: `url(${JSON.stringify(url)})`} : undefined}/>)}</div>;
+function AppRow({title, posters, onOpen}: {title: string; posters?: string[]; onOpen: () => void}) {
+  return <li className="row locked fixed app-row"><button type="button" className="row-open" aria-label={`About ${title}`} onClick={onOpen}>
+    <span className="row-art" aria-hidden="true">{posters?.length ? <Pictures urls={posters}/> : <Posters seed={title} blank/>}</span></button>
+    <div className="row-text"><h3>{title}</h3><p><span>Always first. The player adds it itself.</span></p></div><span className="row-more" aria-hidden="true">›</span></li>;
+}
+// A time into a title, as a player says it: 1:05, 42:10, 1:02:03.
+const intoOf = (seconds: number) => {const h = Math.floor(seconds / 3600), m = Math.floor(seconds / 60) % 60, s = Math.floor(seconds % 60), two = (n: number) => String(n).padStart(2, '0'); return h ? `${h}:${two(m)}:${two(s)}` : `${m}:${two(s)}`;};
+const seenLine = (item: Seen, resume: boolean) => [item.season !== undefined && item.episode !== undefined ? `Season ${item.season} · Episode ${item.episode}` : '', item.title ?? '', resume && item.at ? `${intoOf(item.at)} in` : ''].filter(Boolean).join(' · ');
+function AppSheet({id, title, mine, read, reading, error, onClose}: {id: AppRowId; title: string; mine: boolean; read?: AppRowsRead; reading: boolean; error?: string; onClose: () => void}) {
+  const your = mine ? 'your' : 'their', list = read?.[id];
+  const lead = id === 'continueWatching' ? `What ${mine ? 'you’ve' : 'they’ve'} started and not finished, as ${your} own server has it now.` : `The next episode of each show ${mine ? 'you’re' : 'they’re'} watching, as ${your} own server has it now.`;
+  return <Sheet title={title} onClose={onClose}>
+    <p className="muted sheet-lead">{lead} The player adds this row itself, first on Home, so it can’t be moved, renamed or switched off.</p>
+    {reading && !read ? <p className="muted" role="status">Reading {your} server…</p>
+      : error ? <p className="muted">{error}</p>
+      : !read ? null
+      : !read.signedIn ? <p className="muted">The hub isn’t signed in to {your} server yet, so it can’t look. It is once {mine ? 'you sign' : 'they sign'} in to an app with this hub.</p>
+      : read.refused ? <p className="muted">{mine ? 'Your' : 'Their'} server turned the hub’s sign-in away, so it can’t look right now.</p>
+      : !list ? <p className="muted">Couldn’t read this just now. Try again in a moment.</p>
+      : !list.length ? <p className="empty">Nothing in it right now.</p>
+      : <ul className="feed plays app-titles">{list.map((item, n) => <li key={n}><span className="thumb">{item.poster ? <Pictures urls={[item.poster]}/> : <Posters seed={item.name}/>}</span>
+        <div><strong className="title">{item.name}</strong>{seenLine(item, id === 'continueWatching') && <small>{seenLine(item, id === 'continueWatching')}</small>}</div></li>)}</ul>}
+  </Sheet>;
+}
 function FolderItem({folder, index, from, onRename, onHide}: {folder: Folder; index: number; from?: React.ReactNode; onRename: (title: string) => void; onHide: (hidden: boolean) => void}) {
   const sortable = useSortable({id: folder.id, index});
   return <li ref={sortable.ref} className={`${sortable.isDragging ? 'dragging' : ''}${folder.hidden ? ' hidden-folder' : ''}`}>
@@ -220,6 +254,8 @@ export interface HomeProps {
   notes?: Record<string, string>;
   /* Whose Home this is, when it is a person's: their own rows' posters show only here. */
   person?: string;
+  /* On a person's Home: reads Continue Watching and Next Up from their own server, when one is opened (AppRow; learned:D-HM-4). */
+  appRows?: () => Promise<AppRowsRead>;
   /* On a real hub: looks a pasted link up, and only what really reaches the player apps is offered. */
   find: (link: string) => Promise<Pick>; fail?: (text: string) => void;
   /* The content limit this Home is seen under, whether MDBList lists can be read for it, and (a person's own Home, in their own
@@ -235,8 +271,15 @@ export interface HomeProps {
   /* Below the hub's: the name of the Home above ("the hub’s Home", "the Family group’s Home"), for its Reset (onFollow). */
   above?: string;
 }
-export function HomeEditor({rows, level, changes, base, onChanges, from, scope, tag, pill, lists = [], needs = [], accounts, followLabel, onFollow, followBody, canAdd = true, canArrange = true, mine = false, addHint, person, find, fail, limit = 'all', listsOk = true, because = {}, keyHint, onMute, onLess, order = [], times, shared = [], notes = {}, forYou, onPlace, onCheckLists, onRefresh, above}: HomeProps) {
+export function HomeEditor({rows, level, changes, base, onChanges, from, scope, tag, pill, lists = [], needs = [], accounts, followLabel, onFollow, followBody, canAdd = true, canArrange = true, mine = false, addHint, person, appRows, find, fail, limit = 'all', listsOk = true, because = {}, keyHint, onMute, onLess, order = [], times, shared = [], notes = {}, forYou, onPlace, onCheckLists, onRefresh, above}: HomeProps) {
   const [adding, setAdding] = useState(false), [allLists, setAllLists] = useState(false), [link, setLink] = useState(''), [arranging, setArranging] = useState<string | null>(null);
+  // Continue Watching or Next Up opened, and what was read for both (one read answers both; each opening reads again).
+  const [appOpen, setAppOpen] = useState<AppRowId | null>(null), [appRead, setAppRead] = useState<{read?: AppRowsRead; reading: boolean; error?: string}>({reading: false});
+  const openApp = (id: AppRowId) => {
+    setAppOpen(id); if (!appRows) return;
+    setAppRead(was => ({...was, reading: true, error: undefined}));
+    void appRows().then(read => setAppRead({read, reading: false}), (error: Error) => setAppRead(was => ({...was, reading: false, error: error.message})));
+  };
   const on = rows.filter(row => row.on);
   /* A part of a row changed here. On the hub's Home a value the same as the starting Home's is not kept: as a setting at the hub, it is
      only changed while it differs (settings.tsx, fromDefault). */
@@ -348,11 +391,12 @@ export function HomeEditor({rows, level, changes, base, onChanges, from, scope, 
       const at = rows.findIndex(row => row.id === String(event.operation.source!.id)), to = event.operation.source.index;
       if (at >= 0 && at !== to) {const next = moved(rows, at, to); onChanges(placedAfter(changes, rows[at].id, to ? next[to - 1].id : null, at ? rows[at - 1].id : null), 'Order saved');}
     }}>
-      <ol className="rows"><FirstRow/>{rows.map(row => <RowCard key={row.id} row={row} index={rows.indexOf(row)} tag={tag(row)} pill={pill?.(row)} locked={!canArrange} later={placeHeld(row, level)} held={nows?.[row.id]} person={person} limit={limit} times={times} lists={listsOf(row)} kept={!!forYou?.places[row.id]?.keep} reason={forYou?.places[row.id] ? reasonOf(forYou.places[row.id], mine) : ''} waiting={waitingOf(row, true) ?? notes[row.id]} from={partPill(row)} place={numbered.indexOf(row.id) + 1 || undefined}
+      <ol className="rows">{appRows ? APP_ROWS.map(app => <AppRow key={app.id} title={app.title} posters={appRead.read?.[app.id]?.map(item => item.poster ?? '')} onOpen={() => openApp(app.id)}/>) : <FirstRow/>}{rows.map(row => <RowCard key={row.id} row={row} index={rows.indexOf(row)} tag={tag(row)} pill={pill?.(row)} locked={!canArrange} later={placeHeld(row, level)} held={nows?.[row.id]} person={person} limit={limit} times={times} lists={listsOf(row)} kept={!!forYou?.places[row.id]?.keep} reason={forYou?.places[row.id] ? reasonOf(forYou.places[row.id], mine) : ''} waiting={waitingOf(row, true) ?? notes[row.id]} from={partPill(row)} place={numbered.indexOf(row.id) + 1 || undefined}
         onToggle={() => set(row.id, was => ({...was, on: !row.on}), row.on ? `“${placeName(row)}” is off Home` : `“${placeName(row)}” is on Home`)}
         onOpen={() => isPlace(row.id) && canArrange && row.pick && (onMute || onPlace) ? setPlaceOpen(row.id) : setArranging(row.id)}/>)}</ol>
     </DragDropProvider>
     {!on.length && <p className="empty">Nothing else on Home yet.{canArrange && rows.length ? ' Switch a row on to show it.' : canAdd ? ' Add a row to show one.' : ''}</p>}
+    {appOpen && <AppSheet id={appOpen} title={APP_ROWS.find(app => app.id === appOpen)!.title} mine={mine} read={appRead.read} reading={appRead.reading} error={appRead.error} onClose={() => setAppOpen(null)}/>}
     {adding && <Sheet title="Add a row" onClose={() => setAdding(false)}>
       {/* A daily row first. Never "On Home" like the rest: each tap adds one more, at the top. */}
       <ul className="picks compact quick-rows" aria-label="Daily rows"><li><button type="button" onClick={() => {

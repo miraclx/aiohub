@@ -12,19 +12,20 @@
    server next in line (leaving's `listed`). Never its uuid or password. Read only, as the rest.
    Remove after LOOK_UNTIL (15 Jan 2027, with __report-stops): this file, its route in api.ts ('__look'), its word in util.ts
    (API_WORDS), its stand-in answers and its two tests (tests/api.test.mjs, "a look at a person's own server", "the setups left
-   behind, as leaving() weighs them"). Nothing is stored, so nothing is to be deleted. */
+   behind, as leaving() weighs them"). Nothing is stored, so nothing is to be deleted. Its title look is covered for good by a person's
+   Home since 14 Dec: Continue Watching and Next Up open there, read the same way (approws.ts, which this file reads its seat from). */
 import type {Env} from './util';
-import {MOUNT, now, unseal} from './util';
+import {now, unseal} from './util';
+import {personQuery, seatOf} from './approws';
+import type {Item, Person} from './approws';
 import {canonical} from './versions';
 import {HUB_OWNER, LEAVE_FOR, LEFT, PLAYER} from './native';
 import type {Left} from './native';
 import {healthQuery, healthsOf, nextOf} from './tiers';
 
 export const LOOK_UNTIL = Date.UTC(2027, 0, 15);
-const VIA = 'upstream-aiom', WAIT = 10_000, MOST = 200, SAFE = /^[\w-]{1,80}$/;
-interface Kept {base?: string; auth?: string}
+const MOST = 200, SAFE = /^[\w-]{1,80}$/;
 interface UserData {Played?: boolean; PlayedPercentage?: number; PlaybackPositionTicks?: number; LastPlayedDate?: string; PlayCount?: number}
-interface Item {Id?: string; Name?: string; Type?: string; SeriesId?: string; SeriesName?: string; ParentIndexNumber?: number; IndexNumber?: number; RunTimeTicks?: number; UserData?: UserData}
 const key = (id: unknown) => typeof id === 'string' ? canonical(id).toLowerCase().replace(/-/g, '') : '';
 const seconds = (ticks: unknown) => typeof ticks === 'number' && Number.isFinite(ticks) ? Math.round(ticks / 1e7) : null;
 const word = (text: unknown) => typeof text === 'string' ? text.slice(0, 200) : null;
@@ -36,8 +37,7 @@ const marks = (data: UserData | undefined) => ({played: data?.Played === true, p
 /* The person, by id or exact name (either case); a string says why there is no answer. */
 export async function look(env: Env, hub: string, asked: string, title: string): Promise<Record<string, unknown> | string> {
   if (!asked || !title) return 'Say whose (person) and which title (title).';
-  const people = (await env.DB.prepare("SELECT p.id, p.name, p.jf, s.value, m.value AS via FROM people p LEFT JOIN secrets s ON s.hub = p.hub AND s.owner = p.id AND s.kind = 'upstream' LEFT JOIN secrets m ON m.hub = p.hub AND m.owner = p.id AND m.kind = ?3 WHERE p.hub = ?1 AND (p.id = ?2 OR lower(p.name) = lower(?2)) LIMIT 2")
-    .bind(hub, asked, VIA).all<{id: string; name: string; jf: string; value: string | null; via: string | null}>()).results;
+  const people = (await env.DB.prepare(personQuery('p.id = ?2 OR lower(p.name) = lower(?2)')).bind(hub, asked).all<Person>()).results;
   if (people.length !== 1) return people.length ? 'More than one person goes by that name: use their id.' : 'No one in this hub by that id or name.';
   const [who] = people;
   // The newest of their plays named just that (either case), else the newest whose name holds it: an episode's show (its id is the
@@ -49,18 +49,10 @@ export async function look(env: Env, hub: string, asked: string, title: string):
   const others = [...new Set(plays.map(play => play.title))].filter(name => name !== found.title);
   const kind: 'show' | 'film' = found.episode ? 'show' : 'film', id = found.episode ? found.art : found.item;
   const base = {person: who.name, title: found.title, kind, ...(others.length ? {others} : {})};
-  // Their kept sign-in, as their apps' seat uses it (front.ts, seatOf), never a new one.
-  const where = who.via ? VIA : 'upstream', kept = await unseal<Kept>(env, `${hub}/${who.id}/${where}`, who.via ?? who.value);
-  const auth = kept?.auth ? JSON.parse(kept.auth) as {AccessToken?: string; User?: {Id?: string}} : null;
-  if (!auth?.AccessToken || !auth.User?.Id) return {...base, server: where === VIA ? 'their own' : 'AIOStreams', signedIn: false};
-  const server = kept!.base ?? env.UP_ORIGIN + MOUNT, user = auth.User.Id, head = {accept: 'application/json', authorization: `MediaBrowser Client="AIOHub", Device="AIOHub", DeviceId="hub-${who.jf}", Version="1", Token="${auth.AccessToken}"`};
-  const statuses: Record<string, number> = {};
-  const ask = async <T>(name: string, path: string): Promise<T | null> => {
-    const got = await fetch(`${server}${path}`, {headers: head, signal: AbortSignal.timeout(WAIT)}).catch(() => null);
-    statuses[name] = got?.status ?? 0;
-    if (!got?.ok) {await got?.body?.cancel(); return null;}
-    return await got.json().catch(() => null) as T | null;
-  };
+  // Their kept sign-in, as their apps' seat uses it (approws.ts, seatOf), never a new one.
+  const seat = await seatOf(env, hub, who), {where, statuses} = seat, ask = seat.ask!;
+  if (!seat.ask) return {...base, server: where, signedIn: false};
+  const user = seat.user!;
   const query = (fields: Record<string, string>) => new URLSearchParams({UserId: user, EnableUserData: 'true', ...fields}).toString();
   const mine = (item: Item) => kind === 'show' ? key(item.SeriesId) === key(id) : key(item.Id) === key(id);
   const [listed, resume, row, show] = await Promise.all([
@@ -68,7 +60,7 @@ export async function look(env: Env, hub: string, asked: string, title: string):
     ask<{Items?: Item[]}>('continueWatching', `/Users/${encodeURIComponent(user)}/Items/Resume?${new URLSearchParams({Limit: String(MOST), IncludeItemTypes: 'Movie,Episode', EnableUserData: 'true'})}`),
     ask<{Items?: Item[]}>('nextUp', `/Shows/NextUp?${query({Limit: String(MOST)})}`),
     kind === 'show' ? ask<{Items?: Item[]}>('nextUpForShow', `/Shows/NextUp?${query({SeriesId: id})}`) : Promise.resolve(null)]);
-  const answer: Record<string, unknown> = {...base, server: where === VIA ? 'their own' : 'AIOStreams', signedIn: true, asked: statuses};
+  const answer: Record<string, unknown> = {...base, server: where, signedIn: true, asked: statuses};
   if (Object.values(statuses).every(status => status === 401)) return {...answer, refused: true};
   const placed = (list: {Items?: Item[]} | null) => Array.isArray(list?.Items) ? list!.Items : null;
   if (kind === 'show') {

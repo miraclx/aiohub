@@ -1804,7 +1804,28 @@ notifications, GR the source graph, TS the test suite) and a number. Confidence:
   `src/pages.tsx`, `tests/browser.mjs`
 - Home: [features.md](features.md), Home and rows.
 
+### D-HM-4 Continue Watching and Next Up are shown on a person's Home, read from their server when opened
+- Decided: 14 Dec, by the owner: "actually show the rows, can't be turned off of course, just greyed out, can still click fosho.. and
+  see the actual posters in them? ... so i get some vis and not have to ask". Asked after a watch session, whether a title was in a
+  member's Continue Watching could only be answered by the manager's temporary look (worker/look.ts, __look).
+- Reason: the player makes these two rows itself, first on every Home, from what the person's own server holds, so the hub can't
+  arrange them; a line with no pictures said they exist and nothing of what is in them. Read when opened, they answer that question
+  on the page, for the manager and for each person, at two reads of their server per opening and nothing kept.
+- Rule: on a person's Home (the manager's view of them, and their own page) the line "Continue watching and Upcoming" is two rows,
+  "Continue Watching" and "Next Up" (the apps' names: the hub's own Up Next is another row, D-RW-1), first, locked and greyed (no grip,
+  switch, name or Shuffle), each opening a sheet. Opening one reads both, as that person, with the sign-in the hub keeps for them as
+  their apps' seat uses it (never a new one; the sign-ins' brake untouched): /Users/{id}/Items/Resume and /Shows/NextUp, 20 of each,
+  as the apps ask. Each title by name (an episode by its show, its season, number and own name), how far in for Continue Watching, and
+  its picture as Activity draws it (a show's for an episode); the row's line then shows those posters. No sign-in kept, a refused
+  one, a row that could not be read, or an empty one: each said in a line. Nothing is kept, written or logged; the answer holds no
+  token, address or setup. The manager may read anyone's in the hub; a person only their own (api.ts, 'firstrows'). On the hub's and
+  a group's Home, one locked line, "Continue Watching and Next Up", "Always first, and each person’s own".
+- Code: `worker/approws.ts` (seatOf, appRows; look.ts reads its seat from it), `worker/api.ts` ('firstrows'), `src/home.tsx` (FirstRow,
+  AppRow, AppSheet), `src/pages.tsx`, `src/sample/fake.ts`, `tests/api.test.mjs`, `tests/browser.mjs`
+- Home: [features.md](features.md), Home and rows.
+
 ## Home rows and shared lists
+
 
 ### D-RW-1 Up Next is offered only where the app's own Next Up can't cover it
 - Decided: 8 Dec, by the owner.
