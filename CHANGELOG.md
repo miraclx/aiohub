@@ -6,6 +6,9 @@ Newest first. Dates are the commit dates on `main`.
 
 - Every row on a Home keeps the place for its pictures. A row with nothing to show there, such as one each person fills for
   themselves on the hub's Home, shows blank cards, as a switched-off row does, so every name lines up. learned:D-HM-2.
+- Continue Watching, Next Up and Upcoming are one locked entry first on Home, as the player adds them itself, each app its own way,
+  so the rows you arrange stay where they are. On a person's Home it opens one sheet with the three, read from their own server at
+  that moment: what they started, the next episode of each show, and what's coming out soon with the day it does. learned:D-HM-4.
 - Activity keeps up while someone is watching: with something playing and the page in view, it brings itself up to date every
   minute, so Watching now moves on without a reload. Earlier weeks you scrolled to and anything you opened stay as they are; it
   stops while the page is out of sight, and once nothing is playing. learned:D-AC-4.

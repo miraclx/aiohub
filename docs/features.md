@@ -41,12 +41,14 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](conf
   (My lists, Lists I liked, Shared by a name, a row of folders) shows its tiles' pictures as the apps do, stacked the same way, up to
   three (learned:D-HM-2). A row with nothing to picture here (one each person fills for themselves, a daily row with no posters yet)
   shows blank cards in their place, as a switched-off row does, so every name lines up.
-- **Continue Watching and Next Up, seen.** The player puts these two rows first on everyone's Home itself, so they can't be moved,
-  renamed, shuffled or switched off. On a person's Home they are two rows of the list, first, greyed, that open like any row: what
-  each holds now, read from that person's own server as the hub's kept sign-in for them reads it, only when one is opened (titles,
-  which episode and how far in, with their pictures, which then show on the row's line). Nothing is kept, and no new sign-in is made;
-  without a kept sign-in, or with one their server turns away, it says so. The manager can open anyone's; a person, only their own.
-  On the hub's and a group's Home they stay one line, "Continue Watching and Next Up": they are each person's own (learned:D-HM-4).
+- **Continue Watching, Next Up and Upcoming, seen.** The player puts these first on everyone's Home itself, each app its own way
+  (the apps can show Next Up inside Continue Watching, a setting in Odin; Upcoming is its own row), so they can't be moved, renamed, shuffled or switched off: one locked, greyed entry, first. On a
+  person's Home it opens like any row: one sheet with the three as sections, what they started, the next episode of each show they
+  watch, and what's coming out soon (new episodes of their shows, films on their watchlist, with the day each comes out), read from
+  that person's own server as the hub's kept sign-in for them reads it, only when opened; the entry then shows their posters. Nothing
+  is kept, and no new sign-in is made; without a kept sign-in, or with one their server turns away, it says so. The manager can open
+  anyone's; a person, only their own. On the hub's and a group's Home it is the same line, without posters: they are each person's
+  own (learned:D-HM-4).
 - **Changed or following, as a setting.** Each row says on its line whose it follows ("Everyone", or the group's name), or "Changed ·
   reset" once anything of it was changed on this Home; reset makes that row follow again, wholly. In its sheet so do its Name, its
   Shuffle and each of its folders. On the hub's Home a part says "Changed · reset" only while it differs from the starting Home. A row

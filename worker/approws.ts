@@ -1,9 +1,10 @@
-/* The two rows the player puts first on a person's Home, Continue Watching and Next Up (learned:D-HM-4): the player makes them
+/* The rows the player puts first on a person's Home, from the three lists their server keeps: Continue Watching, Next Up and
+   Upcoming (learned:D-HM-4; the apps can show Next Up inside Continue Watching, a setting in Odin; Upcoming is its own row): the player makes them
    itself, from what their own server holds, so the hub cannot arrange them, only show them. Read when someone opens one on the site
    (src/home.tsx, AppRows), as that person, with the sign-in the hub keeps for them as their apps' seat uses it (front.ts, seatOf):
-   none is made, so their sign-ins' brake and the vault are untouched, and a refused one is said, not renewed. Two GETs, the rows as
-   the apps ask for them (/Users/{id}/Items/Resume and /Shows/NextUp, LISTED each); nothing is kept, written or logged. The answer
-   holds each title's name, which episode, how far in, and the id of its picture (a show's for an episode, as Activity draws it):
+   none is made, so their sign-ins' brake and the vault are untouched, and a refused one is said, not renewed. Three GETs, the lists as
+   the apps ask for them (/Users/{id}/Items/Resume, /Shows/NextUp and /Shows/Upcoming, LISTED each); nothing is kept, written or logged. The answer
+   holds each title's name, which episode, how far in, the day it comes out (Upcoming), and the id of its picture (a show's for an episode, as Activity draws it):
    never a token, an address or a setup. Whose: a person's own, or the manager's for anyone in their hub (api.ts, 'firstrows'). */
 import type {Env} from './util';
 import {MOUNT, unseal} from './util';
@@ -12,7 +13,7 @@ export const VIA = 'upstream-aiom';
 // How long a read may take, and how many of each row are asked for: as many as the apps ask for (tests/aiom.test.mjs, pagesOf).
 const WAIT = 10_000, LISTED = 20, SAFE = /^[\w-]{1,80}$/;
 interface Kept {base?: string; auth?: string}
-export interface Item {Id?: string; Name?: string; Type?: string; SeriesId?: string; SeriesName?: string; ParentIndexNumber?: number; IndexNumber?: number; RunTimeTicks?: number;
+export interface Item {Id?: string; Name?: string; Type?: string; SeriesId?: string; SeriesName?: string; ParentIndexNumber?: number; IndexNumber?: number; RunTimeTicks?: number; PremiereDate?: string;
   UserData?: {Played?: boolean; PlayedPercentage?: number; PlaybackPositionTicks?: number; LastPlayedDate?: string; PlayCount?: number}}
 export interface Person {id: string; name: string; jf: string; value: string | null; via: string | null}
 // A person of the hub with the sign-ins kept for them, by any condition on `p` (look.ts: by id or name; here: by id).
@@ -36,30 +37,32 @@ export async function seatOf(env: Env, hub: string, who: Person): Promise<Seat> 
   return {where, user: auth.User.Id, ask, statuses};
 }
 
-/* One title of a row: its name (an episode's show), which episode and its own name, how far in (seconds) and how long, and its picture's id. */
-export interface Shown {name: string; season?: number; episode?: number; title?: string; at?: number; runTime?: number; art?: string}
+/* One title of a row: its name (an episode's show), which episode and its own name, how far in (seconds) and how long, the day it
+   comes out (`out`, YYYY-MM-DD, from its PremiereDate: for Upcoming), and its picture's id. */
+export interface Shown {name: string; season?: number; episode?: number; title?: string; at?: number; runTime?: number; out?: string; art?: string}
 /* `signedIn` false: no sign-in kept for them, so nothing could be read. `refused`: their server turned the kept one away. A row that
    could not be read is null (one refused or failed alone), else what it holds, in its own order. */
-export interface AppRows {signedIn: boolean; refused?: true; continueWatching: Shown[] | null; nextUp: Shown[] | null}
+export interface AppRows {signedIn: boolean; refused?: true; continueWatching: Shown[] | null; nextUp: Shown[] | null; upcoming: Shown[] | null}
 const number = (value: unknown) => typeof value === 'number' && Number.isFinite(value) ? value : undefined;
 const text = (value: unknown) => typeof value === 'string' && value.trim() ? value.trim().slice(0, 200) : undefined;
-function shown(item: Item): Shown | null {
+function shown(item: Item, dated = false): Shown | null {
   const episode = item.Type === 'Episode', name = text(episode ? item.SeriesName : item.Name) ?? text(item.Name);
   if (!name) return null;
-  const at = number(item.UserData?.PlaybackPositionTicks), length = number(item.RunTimeTicks), art = [episode ? item.SeriesId : undefined, item.Id].find(id => typeof id === 'string' && SAFE.test(id));
+  const at = number(item.UserData?.PlaybackPositionTicks), length = number(item.RunTimeTicks), out = dated ? /^\d{4}-\d{2}-\d{2}/.exec(text(item.PremiereDate) ?? '')?.[0] : undefined, art = [episode ? item.SeriesId : undefined, item.Id].find(id => typeof id === 'string' && SAFE.test(id));
   return {name, ...(episode ? {season: number(item.ParentIndexNumber), episode: number(item.IndexNumber), title: text(item.Name)} : {}),
-    ...(at ? {at: Math.round(at / 1e7)} : {}), ...(length ? {runTime: Math.round(length / 1e7)} : {}), ...(art ? {art} : {})};
+    ...(at ? {at: Math.round(at / 1e7)} : {}), ...(length ? {runTime: Math.round(length / 1e7)} : {}), ...(out ? {out} : {}), ...(art ? {art} : {})};
 }
 /* null: nobody in this hub by that id. */
 export async function appRows(env: Env, hub: string, person: string): Promise<AppRows | null> {
   const found = (await env.DB.prepare(personQuery('p.id = ?2')).bind(hub, person).all<Person>()).results;
   if (found.length !== 1) return null;
   const seat = await seatOf(env, hub, found[0]);
-  if (!seat.ask) return {signedIn: false, continueWatching: null, nextUp: null};
+  if (!seat.ask) return {signedIn: false, continueWatching: null, nextUp: null, upcoming: null};
   const user = encodeURIComponent(seat.user!);
-  const [resume, next] = await Promise.all([
+  const [resume, next, soon] = await Promise.all([
     seat.ask<{Items?: Item[]}>('continueWatching', `/Users/${user}/Items/Resume?${new URLSearchParams({Limit: String(LISTED), IncludeItemTypes: 'Movie,Episode', EnableUserData: 'true'})}`),
-    seat.ask<{Items?: Item[]}>('nextUp', `/Shows/NextUp?${new URLSearchParams({UserId: seat.user!, Limit: String(LISTED), EnableUserData: 'true'})}`)]);
-  const listOf = (got: {Items?: Item[]} | null) => Array.isArray(got?.Items) ? got!.Items.map(shown).filter((item): item is Shown => !!item) : null;
-  return {signedIn: true, ...(Object.values(seat.statuses).every(status => status === 401) ? {refused: true as const} : {}), continueWatching: listOf(resume), nextUp: listOf(next)};
+    seat.ask<{Items?: Item[]}>('nextUp', `/Shows/NextUp?${new URLSearchParams({UserId: seat.user!, Limit: String(LISTED), EnableUserData: 'true'})}`),
+    seat.ask<{Items?: Item[]}>('upcoming', `/Shows/Upcoming?${new URLSearchParams({UserId: seat.user!, Limit: String(LISTED), EnableUserData: 'true'})}`)]);
+  const listOf = (got: {Items?: Item[]} | null, dated = false) => Array.isArray(got?.Items) ? got!.Items.map(item => shown(item, dated)).filter((item): item is Shown => !!item) : null;
+  return {signedIn: true, ...(Object.values(seat.statuses).every(status => status === 401) ? {refused: true as const} : {}), continueWatching: listOf(resume), nextUp: listOf(next), upcoming: listOf(soon, true)};
 }
