@@ -2,6 +2,16 @@
 
 Newest first. Dates are the commit dates on `main`.
 
+## 2026-12-15
+
+- Watching together, a stop lets go at once. When the play leading your watch session stops, whoever presses play next has it
+  straight away. It used to stay with that screen for a minute, so someone switching to their own pick got the watch-together clip
+  if they tried in that minute, and every switch seen was tried 3 to 5 seconds after the stop. The screen that stopped is never held
+  if it carries on within a minute (a seek, the next episode): it keeps the watch session if nobody else started something meanwhile,
+  otherwise its play counts for that person alone. Opening a title, or an app asking for its versions, no longer counts as playing at
+  all: only a play leads. Moving a film to another of your screens now carries the watch session over at once (it counted for nobody
+  before) and tells nobody, and every change of who’s playing is told, however soon after the last. learned:D-WT-1.
+
 ## 2026-12-14
 
 - Watching together, a title’s page left open no longer keeps someone else from playing. Odin asks for a title’s versions as its page

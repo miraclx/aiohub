@@ -1509,7 +1509,29 @@ notifications, GR the source graph, TS the test suite) and a number. Confidence:
   - Every real switch is told: another person, another screen or another title (`said` still keeps the next episode, a seek and the
     same screen starting again silent). The 5 minutes between two such notes went; 20 seconds is left for each person, for each of the
     two notes, only against a burst (titles tried one after another). The refused play's 10 minutes are as they were.
-- Code: `worker/together.ts` (free, leads, claim, setOpen, shownTo, start, invitedBy, refusedPlay, leave, leaveNow, end, cut, settle, nowPlaying), `worker/front.ts` (note, shared, apart, copied, notMe, putBack, wasOf),
+- Amended 14 Dec, by the owner ("only a play leads", after an eval of the hand-over against prod's logs of 11 to 14 Dec), four changes.
+  A pause holding until it stops, LEAD_QUIET (5 minutes, for a play last heard playing), the 45 minutes, the 8 hours, and the held
+  version's answers and words are as they were.
+  - Asking never leads. A title's versions asked (PlaybackInfo) never claim, renew or change the watch session; the loose hold of the
+    same day (`together.lead_stopped` 2, ASKED) went, and with it "a loose hold's stop or tick counts for nobody". What leads is a play:
+    a start report, or the title's file read through the hub (a firm claim, as before); a progress report, playing or paused, keeps it
+    only for the screen that has it, so joining still hands nothing over. An ask is still checked against whoever leads: another title
+    is held only while someone actually leads. A row left with `lead_stopped` 2 reads as a stop, so free.
+  - A stop lets go at once. The minute after a stop (HANDOFF) went: anyone's play takes it as soon as the lead says it stopped. In the
+    one session in the logs, all three deliberate switches were first tried 3.5 to 5 s after the other's stop, were given the clip,
+    and got through only 101, 187 and 354 s on; 20 s would still have clipped each first try.
+  - Carrying on is the same play. The screen that led the session with a title, asking for it or another episode of its show within
+    1 minute (CARRY_ON) of its last report of it, is never held (its versions, its file, its page) and says nothing. It keeps the
+    session if nobody else's play took it meanwhile; else it plays on counted for that person alone, never taking it back, and they
+    had "Ben is playing ..." from the takeover itself. In the logs a screen's own restart after a stop (a seek far in Strand) came
+    within 43 s (16 of 53 stops), the next episode within 30 s (every one in D1 but 4 of Strand's, chosen by hand 7 to 9 minutes on),
+    and a deliberate reopening 2 to 6 minutes on, which is a new play. Led: one of that screen's sittings of the title or show is the
+    lead of a link of this session (together_plays, lead_started). Fixed on the way: a film moved to another screen within the minute
+    counted for nobody, as its start was refused and its progress never took the lead; now its start takes it at once.
+  - Notes. The same person moving the same title or show to another of their screens tells nobody (it said "... on another screen.");
+    "You’re leading ..." goes only to whoever took it from another person (not for their own other screen: they led already). Every
+    change is told, the 20 seconds gone: only a real start leads now, so nothing comes in bursts. A refused play's 10 minutes stay.
+- Code: `worker/together.ts` (free, leads, claim, setOpen, shownTo, start, invitedBy, refusedPlay, leave, leaveNow, end, cut, settle, nowPlaying), `worker/front.ts` (note, shared, apart, carriesOn, stillThere, copied, notMe, putBack, wasOf),
   `worker/trakt.ts` (briefRun), `migrations/0091_sittings_cut.sql`, `migrations/0092_together_said.sql`, `migrations/0093_together_was.sql`, `migrations/0097_screens.sql`, `worker/api.ts` (together, sittingsOf), `worker/push.ts` (Note, act), `public/sw.js` (clicked), `src/together.tsx`,
   `src/activity.tsx` (sharedOnce, DeviceLine, WhoMenu, PeoplePick), `migrations/0089_together.sql`,
   `migrations/0090_together_open.sql`, `tests/aiom.test.mjs`, `tests/api.test.mjs`, `tests/browser.mjs`
