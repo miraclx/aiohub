@@ -237,13 +237,13 @@ function AppSheet({mine, read, reading, error, onClose}: {mine: boolean; read?: 
   // What was read last stays while it is read again.
   const your = mine ? 'your' : 'their', shown = !error && read?.signedIn && !read.refused ? read : undefined;
   const blank = (id: AppRowId, say?: string) => <div className="shelf-empty"><Posters seed={id} blank/>{say && <p className="muted"><span>{say}</span></p>}</div>;
-  const shelf = (id: AppRowId, list: Seen[] | null) => !list ? blank(id, "Couldn't read this just now.") : !list.length ? blank(id, 'Nothing here now.')
+  const shelf = (id: AppRowId, list: Seen[] | null) => !list ? blank(id, 'Couldn’t read this just now.') : !list.length ? blank(id, 'Nothing here now.')
     : <ul className="shelf">{list.map((item, n) => <SeenCard key={n} item={item} resume={id === 'continueWatching'}/>)}</ul>;
   const status = reading && !read ? <p className="muted" role="status">Reading {your} server…</p>
     : error ? <p className="muted">{error}</p>
     : !read ? null
-    : !read.signedIn ? <p className="muted">The hub isn't signed in to {your} server yet. It is once {mine ? 'you sign' : 'they sign'} in to an app with this hub.</p>
-    : read.refused ? <p className="muted">{mine ? 'Your' : 'Their'} server turned the hub's sign-in away just now.</p>
+    : !read.signedIn ? <p className="muted">The hub isn’t signed in to {your} server yet. It is once {mine ? 'you sign' : 'they sign'} in to an app with this hub.</p>
+    : read.refused ? <p className="muted">{mine ? 'Your' : 'Their'} server turned the hub’s sign-in away just now.</p>
     : null;
   return <Sheet title={FIRST} onClose={onClose} wide>
     <p className="muted sheet-lead">As {your} server has them now. The player puts these first.</p>
