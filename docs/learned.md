@@ -1018,7 +1018,14 @@ notifications, GR the source graph, TS the test suite) and a number. Confidence:
   mark moves with the choice: the chosen track alone is marked IsDefault in each version the hub picks a track for, and an app that
   goes by the mark starts where the person's Audio setting says. A version left as it came (one track, none in the language, the
   file's own choice) keeps its marks. An app's own audio setting, set to anything but No Preference, still wins in that app.
-- Re-check: Odin on No Preference with the same film (English expected); Nuvio, not yet tried; after an AIOMetadata update (it may pick itself).
+- Corrected 14 Dec, by what the apps did: Strand does not go by the hub's pick. It plays the file itself and reads its tracks and their
+  marks from it (its audio menu shows the file's own [Default] on both tracks where the hub marked one), so DefaultAudioStreamIndex and
+  IsDefault from the hub change nothing there. Its own Audio Language decides: a named language is matched by the tracks' languages;
+  "Original" is the file's own default track (Italian on Blade Runner 2099 S1E8, German on Attack on Titan S1E6, both dubs marked
+  default); its Anime Audio set to Sub plays Japanese (it looks anime up itself, on TMDB and Trakt). English on Blade Runner on 13 Dec was
+  its own English setting. Odin goes by the hub's pick: on No Preference it played English on Blade Runner 2099 S1E8 and Japanese on
+  Attack on Titan S1E6, as picked, which closes the Odin re-check. For Strand: Audio Language English, Anime Audio Sub (the owner's).
+- Re-check: Nuvio, not yet tried; after an AIOMetadata update (it may pick itself; their server reported 4.3.1 on 14 Dec).
 - Home: [features.md](features.md), Playback (Which audio plays).
 
 ### L-PL-03 Nuvio's "+" is its own library
@@ -1457,6 +1464,11 @@ notifications, GR the source graph, TS the test suite) and a number. Confidence:
     let through to another title while the first held the session. Now the lead is the device's sign-in as the site shows and removes
     it by (`devices.ref`), in every check; the name stays for what people read. A person's sittings are told apart the same way
     (`sittings.screen`), so two devices of one name are two entries (learned:D-PB-1 needs that too).
+- Fixed 14 Dec (seen on prod by the owner): a play counted for someone said whom it was with only once their server had answered. Theo
+  read his own Activity about 3 seconds into Nora's play and his line had no "with Nora": the copy's sitting was written,
+  then the hub asked his server for its word on the title (wasOf) and only then linked his copy and the play to the session, and Activity
+  names those with a play from its links (two at least). Both links are now written with the copy's sitting, before their server is
+  asked anything; what their server said is added to their link after (`was_played`, `was_at`), as it was.
 - Code: `worker/together.ts` (free, leads, claim, setOpen, shownTo, start, invitedBy, refusedPlay, leave, leaveNow, end, cut, settle, nowPlaying), `worker/front.ts` (note, shared, apart, copied, notMe, putBack, wasOf),
   `worker/trakt.ts` (briefRun), `migrations/0091_sittings_cut.sql`, `migrations/0092_together_said.sql`, `migrations/0093_together_was.sql`, `migrations/0097_screens.sql`, `worker/api.ts` (together, sittingsOf), `worker/push.ts` (Note, act), `public/sw.js` (clicked), `src/together.tsx`,
   `src/activity.tsx` (sharedOnce, DeviceLine, WhoMenu, PeoplePick), `migrations/0089_together.sql`,

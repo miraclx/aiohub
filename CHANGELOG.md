@@ -4,6 +4,8 @@ Newest first. Dates are the commit dates on `main`.
 
 ## 2026-12-14
 
+- Watching together, someone's own Activity says whom a play counted for them is with from its first moment. It could take a few
+  seconds, while the hub asked their server about the title, and a look in those seconds showed the play without "with". learned:D-WT-1.
 - Your Watchlist, Recently Watched, Up Next and your For you rows (Right now too) are up to date every time you open Home. The hub
   had told AIOMetadata to keep its answer for these rows for 5 minutes to an hour, so something you just watched or added could take
   that long to show even though the hub already knew. These rows are now asked of the hub at every open. Recommended, New for you,
