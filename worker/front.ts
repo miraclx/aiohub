@@ -792,8 +792,15 @@ async function shared(env: Env, hub: string, seat: Seat, kind: 'start' | 'progre
     const theirs = await seatFor(env, hub, person, seat.on, seat.app, seat.screen);
     if (!theirs) continue;
     const got = await note(env, hub, theirs, kind, text, where, origin, when, undefined, true);
-    // (A sitting new to them: their server's word on the title noted first, before this report reaches it: wasOf.)
-    if (got?.fresh || got?.joined) {any = true; await linked(env, hub, person, item, got.started, session.id, seat.person, own.started, got.fresh ? await wasOf(env, theirs, item, session.id) : undefined).run();}
+    // Both links are written first, before their server is asked anything: their Activity, read at any moment of the play, says whom it
+    // is with (api.ts, sharedOf, needs both; owner, 14 Dec: read in its first seconds, it did not). Then, for a sitting new to them, their
+    // server's word on the title, noted before this report reaches it (wasOf), kept on their link.
+    if (got?.fresh || got?.joined) {
+      any = true;
+      await env.DB.batch([linked(env, hub, person, item, got.started, session.id, seat.person, own.started), linked(env, hub, seat.person, item, own.started, session.id, seat.person, own.started)]);
+      const was = got.fresh ? await wasOf(env, theirs, item, session.id) : null;
+      if (was && was.played !== null) await env.DB.prepare('UPDATE together_plays SET was_played = ?, was_at = ? WHERE hub = ? AND person = ? AND item = ? AND started = ? AND was_played IS NULL').bind(was.played, was.at, hub, person, item, got.started).run();
+    }
     await onTheirServer(theirs, kind, text, item, at, got?.ended ?? '');
   }
   if (any) await linked(env, hub, seat.person, item, own.started, session.id, seat.person, own.started).run();

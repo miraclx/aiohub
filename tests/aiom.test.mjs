@@ -632,6 +632,8 @@ const standIn = async (request, answer) => {
     if (rest.includes(GONE)) return send(404, {});
     // What a Home is made of, for the kept copies' tests (homeOf): `homeWait` late, or `homeDown`: cut off, a page, or that status.
     if (fake.postWait && request.method === 'POST') await new Promise(done => setTimeout(done, fake.postWait));
+    // `onAsk`: told of each call as it comes, before it is answered (what the hub had written by then).
+    fake.onAsk?.(request.method, rest);
     const homes = fake.home && request.method === 'GET' ? fake.home(rest, uuid, request.headers) : undefined;
     if (homes !== undefined) {
       fake.homeAsked.push(rest); const down = typeof fake.homeDown === 'function' ? fake.homeDown(rest, uuid) : fake.homeDown; if (fake.homeWait) await new Promise(done => setTimeout(done, fake.homeWait));
@@ -9352,7 +9354,7 @@ const tgReady = async () => {
   // (Their servers answer as themselves, not with the Home the kept copies' tests stand in: put back after, tgDone.)
   tgHome ??= {was: fake.home}; fake.home = undefined;
   // (And none of their servers held down or slowed by a test before that stopped midway.)
-  Object.assign(fake, {homeDown: null, homeWait: 0, postWait: 0, sick: undefined, lost: false, idsDown: false, refuseAll: false, reportDown: undefined, streamDown: undefined, viewsHang: false, body: null, empty: false});
+  Object.assign(fake, {onAsk: undefined, homeDown: null, homeWait: 0, postWait: 0, sick: undefined, lost: false, idsDown: false, refuseAll: false, reportDown: undefined, streamDown: undefined, viewsHang: false, body: null, empty: false});
   await connect(); if (!(await matchingOf()).on) await syncOn();
   sql(`DELETE FROM secrets WHERE owner = 'ben' AND kind = 'trakt'; INSERT INTO rows_cache (hub, person, kind, at, items) VALUES ('${hubId}', 'ben', 'certs', 0, '{"certs":{"m90001":"US:PG;@US","m90003":"US:PG;@US","m90004":"US:PG;@US","m90005":"US:PG;@US","m90006":"US:PG;@US","m90007":"US:PG;@US","m90021":"US:PG;@US","m90022":"US:PG;@US","m90023":"US:PG;@US","m90024":"US:PG;@US","s90002":"US:TV-MA;@US"},"ids":{},"want":[],"miss":{}}')
     ON CONFLICT (hub, person, kind) DO UPDATE SET items = json_set(rows_cache.items, '$.certs.m90001', 'US:PG;@US', '$.certs.m90003', 'US:PG;@US', '$.certs.m90004', 'US:PG;@US', '$.certs.m90005', 'US:PG;@US', '$.certs.m90006', 'US:PG;@US', '$.certs.m90007', 'US:PG;@US', '$.certs.m90021', 'US:PG;@US', '$.certs.m90022', 'US:PG;@US', '$.certs.m90023', 'US:PG;@US', '$.certs.m90024', 'US:PG;@US', '$.certs.s90002', 'US:TV-MA;@US')`);
@@ -9378,6 +9380,9 @@ test('watching together: once Ben joins Ada’s session, his play counts for her
     const done = async ms => {await idle(); await pause(ms);};
     sql(`UPDATE together SET started = started - 14400, moved = unixepoch() WHERE id = '${id}'`);
     trakt.calls = []; fake.ticks = [];
+    // Both links are written before her server is first asked of the film (front.ts, shared; owner, 14 Dec): her Activity, read at any
+    // moment of the play, says whom it is with.
+    const linkedAtAsk = []; fake.onAsk = (method, path) => {if (method === 'GET' && path.endsWith(`/${TG.film}/UserData`)) linkedAtAsk.push(linksOf(TG.film).map(row => row.person).join(' '));};
     // Ben plays a film on his TV, the first play of the session: it counts for Ada. Meanwhile Ada plays one of her own on her phone, begun
     // after his last report but his stop (her own other title while it goes: the test after the hand-over's): hers alone.
     await benSays('/Sessions/Playing', {ItemId: TG.film, PositionTicks: 0}, 9000); await done(300);
@@ -9390,6 +9395,7 @@ test('watching together: once Ben joins Ada’s session, his play counts for her
     assert.deepEqual({...hers, person: 'x'}, {...his, person: 'x'}, 'the same sitting: its times, his TV, what was played');
     assert.equal(hers.device, 'Test · TV');
     assert.deepEqual(linksOf(TG.film).map(row => [row.person, row.lead, row.together, row.lead_started]), [['ada', 'ben', id, his.started], ['ben', 'ben', id, his.started]]);
+    fake.onAsk = undefined; assert.equal(linkedAtAsk[0], 'ada ben', 'both linked before her server was asked');
     // Her own server: his reports as hers, and the finish ticked, dated when it ended.
     const tick = await untilSo(() => fake.ticks.find(one => one.id === TG.film), 'ticked on her server');
     assert.ok(Math.abs(Date.parse(tick.at) / 1000 - (Math.floor(Date.now() / 1000) - 8300)) < 30, tick.at);

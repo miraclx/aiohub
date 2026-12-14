@@ -184,7 +184,8 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](conf
   default; for a person, a group or the whole hub. Each version of a title starts on that track: the language the title was made in
   (Japanese for most anime), else the file's default; or the first of the person's audio languages the file has, else the original
   language. Versions stay in their order. The subtitle each version starts with then goes by that audio: Japanese audio with "When the
-  audio isn't in your language" starts with English subtitles, an English dub starts with none. Some apps keep a choice of their own.
+  audio isn't in your language" starts with English subtitles, an English dub starts with none. Some apps keep a choice of their own:
+  Strand goes by its own Audio Language only (English, with Anime Audio on Sub, is the closest to Original; learned:D-AU-1).
 - **When subtitles come on**, under Playback, Subtitles: "When the audio isn't in your language" (the default), Always, Only forced
   lines, Never, or As the file says; for a person, a group or the whole hub. The apps are told it with the person's language, and
   each version of a title starts with the subtitle it calls for. Some apps keep a choice of their own (Players, Subtitles on or off).
