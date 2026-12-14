@@ -436,6 +436,8 @@ textarea:focus, select:focus { outline: 2px solid var(--accent); outline-offset:
 button.from.own { background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--accent); min-height: 22px; }
 button.from.own:hover { text-decoration: underline; }
 .row.locked { padding-left: 16px; }
+/* Among rows that can be moved, the first (locked) row keeps their grip’s place too (2px + 36px grip + 10px gap), so every title lines up. */
+.rows:has(.grip) > .row.locked { padding-left: 48px; }
 .sheet-lead { margin-bottom: 16px; }
 .picks button:disabled { opacity: .55; cursor: default; background: var(--surface); }
 /* A row that waits for an account: greyed like one that cannot be picked, with the way to connect beside it. */
