@@ -228,15 +228,15 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](conf
   of their hub in the same control as Activity's Show (chips, a search, initials; whom they asked last time already picked) and
   presses Start. Each is asked on their devices ("Ada wants to watch together. Join?"), and a tap opens their page with Join and Not
   now; on Android and computers the notification has Join and Not now too, which answer that invite from there (Join says "You joined
-  Ada’s watch session"; Not now closes quietly; when it can't be done, as signed out there or the watch session over, the page opens; an
+  Ada’s watch session", "What Ada plays now counts for you too."; Not now closes quietly; when it can't be done, as signed out there or the watch session over, the page opens; an
   iPhone shows no buttons, so a tap opens the page there); the starter hears "Ben joined." While it runs, a slim bar on every page of theirs says "Watching with Ben" with Leave (the starter:
   End). The first play started in it counts for everyone who joined, whatever it is and whoever presses play, titles changing as they
   go (a play already going when someone joins takes nothing until a play is started): their
   history here (with the same times, on the device it played on), their own server's resume point and watched marks (so their Continue
   Watching and Next Up move), and their Trakt with their sync on. One play at a time: while it plays (paused too, however long),
-  someone in the watch session who picks another title gets one version only, named for whose play it is ("Ben is playing for your
-  watch session. Leave it to play something else.", or "Your other screen is playing ..." for a device of their own), which plays a 3
-  second clip saying another screen is playing (the same title, the show's next episode and the screen playing it go on; a screen is
+  someone in the watch session who picks another title gets one version only, named for who leads it ("Ben is leading your watch
+  session." and "Leave the session to play something else.", or "Your other screen is leading ..." for a device of their own), which
+  plays a 3 second clip saying another screen is playing (the same title, the show's next episode and the screen playing it go on; a screen is
   the device's sign-in, so two of someone's devices with the same name are two screens). A title's page that is only open holds
   nothing: an app asking for its versions as the page loads (Odin does, and again while it stays open) has the watch session only
   loosely, so anyone else's page shows its own versions and anyone else's play takes it at once, until a play actually
@@ -246,13 +246,13 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](conf
   play last heard playing has not been heard from for 5 minutes (the app gone), whoever presses play next has it at once,
   and everyone else, the screen that had it too, is held for other titles. Nothing is held once the watch session ends (by itself after
   45 minutes with nothing moving too). Pressing play on it also tells them on their devices, at most every ten minutes: "Watch
-  Together", "Ben is playing for your watch session. Leave it to play something else." (the version's own words), which opens their
+  Together", "Ben is leading your watch session. Leave the session to play something else." (the version's own words), which opens their
   page; on Android and computers it has a Leave button that leaves from there (an iPhone
   shows no buttons; a tap opens the page). Opening a title's page tells nothing. Someone playing
   something on their own screen (the same title, or another their app played anyway) has only their own in their history while it
   plays; once theirs stops, the watch session's play counts for them again, carrying on their own of the same title as one. Someone who joins late gets it from the start.
-  A title someone's content limit doesn't let through isn't counted for them, and the starter is told once per title ("Ben is left out:
-  Late Show is over their content limit."). It ends when the
+  A title someone's content limit doesn't let through isn't counted for them, and the starter is told once per title ("Late Show
+  won’t count for Ben: it’s over their content limit."). It ends when the
   starter ends it, after 45 minutes with nothing playing in it, after 8 hours, or as soon as only the starter is left in it; Leave
   ends it for one. Someone leaving is told to the starter ("Ben left."), and the starter ending it to everyone else in it ("Ada ended
   the watch session."); an end by itself says nothing. An Activity entry names exactly who was there for that stretch: when someone
@@ -265,9 +265,9 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](conf
   them off their history here and off their Trakt, and puts their own server back: the watched mark it set goes (not on a rewatch: a
   title watched before keeps it), and where it was left goes back to where it was before (their MDBList follows their server); on an
   entry split as above, that entry alone. When the play that counts changes hands or title, everyone else in it is told whose it is
-  ("Now playing: Blade Runner, on Ben’s screen.", an episode as "Now playing: Late Show S1 E3, on Ben’s screen."; never for a pause, a seek or the next
-  episode; at most once in 5 minutes), and whoever it became is told it is theirs ("You’re playing for your watch session with Ada and
-  Ben."; not when their own screen just moves to another title). learned:D-WT-1.
+  ("Ben is playing Blade Runner.", an episode as "Ben is playing Late Show S1 E3."; never for a pause, a seek or the next episode;
+  every real switch, at most one note in 20 seconds against a burst), and whoever it became is told they lead it ("You’re leading your
+  watch session with Ada and Ben."; not when their own screen just moves to another title). learned:D-WT-1.
 - **The last screen you used wins.** Someone who leaves a player paused on one device and goes on on another has the title follow
   what they did last: the paused player, still open and only saying so, never sends their Continue Watching, Trakt or their own server
   back to where it sits, and its stop goes no further than its own entry on Activity. Pressing play, pausing again or seeking there

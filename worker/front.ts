@@ -783,6 +783,9 @@ async function shared(env: Env, hub: string, seat: Seat, kind: 'start' | 'progre
   // counts only for the title it plays. (A play asked for takes it too: apart. Its versions alone hold it loosely, together.ts ASKED: any
   // start takes it from there, and its own screen's report, playing or paused, holds it firmly.)
   if (kind !== 'start' && !leads(session, seat.person, seat.screen)) return;
+  // (Its screen only asked for a title's versions, and nothing was heard playing since: its stop or tick is no play of the session's,
+  // counted for nobody and sent to no one's server, and it stays loose. together.ts, ASKED.)
+  if ((kind === 'stop' || kind === 'mark') && session.lead_stopped === ASKED) return;
   const members = inIt(await membersOf(env, session.id));
   if (kind === 'mark' ? item !== session.lead_item : !await claim(env, session, members, seat.person, item, seat.screen, at, kind === 'stop', kind === 'start' || (kind === 'progress' && !paused), kind === 'progress' && paused)) return;
   const others = members.filter(person => person !== seat.person), over: string[] = [], fit: string[] = [];
@@ -1438,8 +1441,8 @@ interface Clip {path: string; video: number; audio: number; whole: number; secon
 interface Says {lines: [string, string]; video: string; audio: string; clip: Clip; together?: true}
 export const GATE_CLIP = '/api/gate.mp4', LIMIT_CLIP = '/api/limit.mp4', TOGETHER_CLIP = '/api/together.mp4';
 const CLIPS: Record<string, Clip> = {[GATE_CLIP]: {path: GATE_CLIP, video: 36943, audio: 2279, whole: 45954, seconds: 8}, [LIMIT_CLIP]: {path: LIMIT_CLIP, video: 36319, audio: 2279, whole: 45330, seconds: 8},
-  // Watching together's (apart): what the gate says (together.ts, GATE_LINES), "Another screen is playing / for your watch session. / Leave
-  // it to play something else.", one fixed video for everyone, while the version's name says whose play holds it (heldBy); made as limit.mp4 was (one 1280x720 frame drawn by headless Chrome, 700 50.7px/1.25 Helvetica Neue, #fff
+  // Watching together's (apart): the gate's words of 11 Dec, "Another screen is playing / for your watch session. / Leave it to play
+  // something else.", one fixed video for everyone, kept as made while the version's name says who leads it (together.ts, heldBy); made as limit.mp4 was (one 1280x720 frame drawn by headless Chrome, 700 50.7px/1.25 Helvetica Neue, #fff
   // on #0f1113, three centred lines; at 25 fps, libx264 -tune stillimage -crf 30 Main 3.1, silent AAC 48 kHz stereo, the x264 settings
   // the same as before, read from its header), made again on 11 Dec with these words and 3 s long, not 8: about 19 KB.
   [TOGETHER_CLIP]: {path: TOGETHER_CLIP, video: 38776, audio: 2295, whole: 50989, seconds: 3}};

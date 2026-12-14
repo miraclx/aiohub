@@ -1843,7 +1843,7 @@ await owner.reload(); await owner.locator('.show-open').waitFor();
     await plain.evaluate(() => navigator.serviceWorker.ready);
     const leaving = when => worker.evaluate(async when => {
       for (const one of await self.registration.getNotifications()) one.close();
-      await self.registration.showNotification('Watch Together', {body: 'Wren is playing for your watch session. Leave it to play something else.', data: {open: '#/me/you', act: 'leave'}, actions: [{action: 'leave', title: 'Leave'}]});
+      await self.registration.showNotification('Watch Together', {body: 'Wren is leading your watch session. Leave the session to play something else.', data: {open: '#/me/you', act: 'leave'}, actions: [{action: 'leave', title: 'Leave'}]});
       const [shown] = await self.registration.getNotifications();
       // (`when`: as if shown then.)
       await clicked(when ? {data: shown.data, timestamp: when, close: () => shown.close()} : shown, 'leave');
@@ -1887,7 +1887,7 @@ await owner.reload(); await owner.locator('.show-open').waitFor();
     await plain.goto(BASE + '/#/me/you'); await plain.reload(); await plain.locator('.together-card').getByRole('heading', {name: 'Watch together', exact: true}).waitFor(); assert.equal(await plain.locator('.together-bar.invite').count(), 0, 'the invite goes');
     assert.deepEqual(await answering('join', shownNow()), {buttons: ['Join', 'Not now'], opened: '#/me/you', after: []}, 'answered already: her page opens'); assert.deepEqual(hers('tg-inv'), {joined: 0, answered: 1});
     sqlLocal(`UPDATE together SET ended = unixepoch(), why = 'end' WHERE id = 'tg-inv'`); asked('tg-inv2', Math.floor(Date.now() / 1000));
-    assert.deepEqual(await answering('join', shownNow()), {buttons: ['Join', 'Not now'], opened: null, after: [['You Joined Wren’s Watch Session', 'What they play now is marked watched for you too.']]}); assert.deepEqual(hers('tg-inv2'), {joined: 1, answered: 1});
+    assert.deepEqual(await answering('join', shownNow()), {buttons: ['Join', 'Not now'], opened: null, after: [['You Joined Wren’s Watch Session', 'What Wren plays now counts for you too.']]}); assert.deepEqual(hers('tg-inv2'), {joined: 1, answered: 1});
     await plain.goto(BASE + '/#/me/home'); await plain.reload(); await plain.locator('.together-bar').filter({hasText: 'Watching with Wren'}).waitFor();
     await worker.evaluate(async () => {for (const one of await self.registration.getNotifications()) one.close(); await self.registration.unregister();}); await plain.close();
     sqlLocal(`UPDATE together SET ended = unixepoch(), why = 'end' WHERE id = 'tg-inv2'`);

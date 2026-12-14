@@ -75,19 +75,20 @@ const tell = (env: Env, hub: string, person: string, body: string, kind: 'invite
 /* A play the gate refused them (front.ts, apart: a title's versions or its file asked for, never its page opened): they are told on their
    devices, of their 'together' kind, as the other watch-session notes are, titled "Watch Together" (owner, 11 Dec: an iPhone shows a
    title on one line, and "You’re watching together with Family TV" was cut short), in the words of the version they were given (`lines`,
-   heldBy): "Family TV is playing for your watch session. Leave it to play something else.", "Your other screen is ..." for their own other
-   screen. It opens their page, whose bar has Leave; a device that shows a notification's buttons (Android, a computer; not an iPhone) has
-   Leave on it too, which leaves from there (public/sw.js). At most once in PROMPT_EVERY for each person, by hub and person, across running
-   copies (rows_cache, PROMPTED: only when it was last sent; one write a refused ask, and asks are refused only while someone tries
-   another title). True when sent. */
+   heldBy): "Family TV is leading your watch session. Leave the session to play something else.", "Your other screen is leading ..." for
+   their own other screen. It opens their page, whose bar has Leave; a device that shows a notification's buttons (Android, a computer;
+   not an iPhone) has Leave on it too, which leaves from there (public/sw.js). At most once in PROMPT_EVERY for each person, by hub and
+   person, across running copies (rows_cache, PROMPTED: only when it was last sent; one write a refused ask, and asks are refused only
+   while someone tries another title). True when sent. */
 export const PROMPT_EVERY = 600, PROMPTED = 'together-prompt';
-/* What the gate says (owner, 11 Dec), in a held title's version (front.ts, apart: its name, and its video and audio tracks' names) and in
-   this note; its clip (public/together.mp4) keeps these words, one fixed video for everyone. The version and the note name whoever holds
-   the session (owner, 14 Dec, heldBy): "Ben is playing for your watch session." for another person in it (members see each other's
-   names on their pages), "Your other screen is playing ..." for their own other device; these words only when that is not known. */
-export const GATE_LINES: [string, string] = ['Another screen is playing for your watch session.', 'Leave it to play something else.'];
+/* What the gate says (owner, 11 Dec; "leading", 14 Dec), in a held title's version (front.ts, apart: its name, and its video and audio
+   tracks' names) and in this note. The version and the note name whoever holds the session (owner, 14 Dec, heldBy): "Ben is leading
+   your watch session." for another person in it (members see each other's names on their pages), "Your other screen is leading ..."
+   for their own other device; these words only when that is not known. Its clip (public/together.mp4) is one fixed video for everyone,
+   made with the words of 11 Dec ("Another screen is playing for your watch session. Leave it to play something else."), kept as it is. */
+export const GATE_LINES: [string, string] = ['Another screen is leading your watch session.', 'Leave the session to play something else.'];
 export const OWN_SCREEN = 'Your other screen';
-export const heldBy = (who: string): [string, string] => who ? [`${who} is playing for your watch session.`, GATE_LINES[1]] : GATE_LINES;
+export const heldBy = (who: string): [string, string] => who ? [`${who} is leading your watch session.`, GATE_LINES[1]] : GATE_LINES;
 /* Whether a note of this `kind` may go to someone now, at most once in `every` seconds, by hub and person, across running copies
    (rows_cache: only when it was last sent). Taken as it is asked: true once, until `every` has passed. */
 const due = async (env: Env, hub: string, person: string, kind: string, every: number) => !!(await env.DB.prepare("INSERT INTO rows_cache (hub, person, kind, at, items) VALUES (?1, ?2, ?3, ?4, '') ON CONFLICT (hub, person, kind) DO UPDATE SET at = excluded.at WHERE rows_cache.at <= excluded.at - ?5")
@@ -198,8 +199,9 @@ export async function end(env: Env, hub: string, person: string, id: string) {
    Odin asks for a title's versions as its page loads, and asks again while it stays open: on prod (14 Dec, 23:01) a page left open on
    one profile held the session for two minutes against another profile on the same Mac pressing play, served the clip four times. So
    an ask holds loosely: free to everyone (free, below), so any other screen's ask, file or start takes it at once; its own screen's next
-   report says what it is (a start or a progress report, playing or paused, holds firmly; a stop leaves it loose, as nothing was heard
-   playing), as does its file read through the hub (front.ts, apart: claimed as playing). A new value in the column, not a new column:
+   report says what it is (a start or a progress report, playing or paused, holds firmly; a stop or a tick from it is counted for nobody
+   and leaves it loose, as nothing was heard playing: front.ts, shared), as does its file read through the hub (front.ts, apart: claimed
+   as playing). A new value in the column, not a new column:
    the claim's compare-and-set already reads it. */
 export const ASKED = 2;
 /* The one moment the play that counts for the group gives way (learned:D-WT-1, amended 11 and 14 Dec): the gate (front.ts, apart) and
@@ -221,14 +223,14 @@ export const leads = (session: Session, person: string, screen: string) => sessi
    once it is free (its start report: front.ts, shared; or its versions or its file asked for: front.ts, apart), so the first to start has
    it from then and the rest are held; a progress report only keeps it for the screen that has it, so a play already going when someone
    joins never takes the session (owner, 14 Dec). `stopped`: true when the report says it stopped, so it is free again HANDOFF from now
-   unless it starts; ASKED when only its versions were asked for (a loose hold, above), as is a stop heard while it holds loosely.
+   unless it starts; ASKED when only its versions were asked for (a loose hold, above).
    `moving`: it says it is playing, which keeps the session from going idle. `paused`: it says it is paused, so it holds until it stops
    (free). Written only if the session is still as it was read (`session`, which is kept up to date): two screens claiming at once, one
    wins and the other reads it again, and is refused unless the winner holds loosely. True when this screen leads now. */
 export async function claim(env: Env, session: Session, members: string[], person: string, item: string, screen: string, at: number, stopped: boolean | typeof ASKED, moving: boolean, paused = false) {
   for (let tries = 0; tries < 3; tries++) {
     if (session.ended || (!leads(session, person, screen) && !free(session, at, members))) return false;
-    const hold = stopped === ASKED || (stopped && session.lead_stopped === ASKED && leads(session, person, screen)) ? ASKED : stopped ? 1 : 0;
+    const hold = stopped === ASKED ? ASKED : stopped ? 1 : 0;
     const got = await env.DB.prepare(`UPDATE together SET lead_person = ?2, lead_item = ?3, lead_on = ?4, lead_at = ?5, lead_stopped = ?6, lead_paused = ?12, moved = CASE WHEN ?7 THEN max(moved, ?5) ELSE moved END
       WHERE id = ?1 AND ended = 0 AND lead_person IS ?8 AND lead_on IS ?9 AND lead_at = ?10 AND lead_stopped = ?11 AND lead_paused = ?13 RETURNING *`)
       .bind(session.id, person, item, screen, at, hold, moving ? 1 : 0, session.lead_person, session.lead_on, session.lead_at, session.lead_stopped, paused && !hold ? 1 : 0, session.lead_paused ?? 0).first<Session>();
@@ -239,16 +241,18 @@ export async function claim(env: Env, session: Session, members: string[], perso
   }
   return false;
 }
-/* Who is playing, told (owner, 11 Dec): when the play that counts becomes another's (another person or screen: the first play of the
-   watch session, or one taking over once it was free) or another title (another film or show: never the next episode of the same show),
-   everyone else still in it (`others`, those it can be counted for) gets "Now playing: Blade Runner, on Ada’s screen." ("Now playing:
-   Late Show S1 E3, on Ada’s screen." for an episode; the owner's words, 11 Dec). Whoever it became (owner, 14 Dec), another person or
-   screen taking it, is told too: "You’re playing for your watch session with Ben and Cyn." (never for their own screen moving to another
-   title: they did that). Never for a pause, a seek, the next episode or its own screen starting it again: `said` keeps what was
-   last told (person, screen, title, film or show), so only a change says anything, written only if still as read, so two reports at once
-   tell once. Of their 'together' kind, no buttons, opening their page; at most once in PLAYING_EVERY for each person, for each of the
-   two notes. Called by the play's report once it leads (front.ts, shared), so its title is known. */
-export const PLAYING_EVERY = 300, PLAYING = 'together-playing', PLAYING_YOU = 'together-playing-you';
+/* Who is playing, told (owner, 11 Dec; words and every switch, 14 Dec): when the play that counts becomes another's (another person or
+   screen: the first play of the watch session, or one taking over once it was free) or another title (another film or show: never the
+   next episode of the same show), everyone else still in it (`others`, those it can be counted for) gets "Ada is playing Blade Runner."
+   ("Ada is playing Late Show S1 E3." for an episode; "... on another screen." when only her screen changed, the title the same, so the
+   line says what is new). Whoever it became (owner, 14 Dec), another person or screen taking it, is told too: "You’re leading your watch
+   session with Ben and Cyn." (never for their own screen moving to another title: they did that). Never for a pause, a seek, the next
+   episode or its own screen starting it again: `said` keeps what was last told (person, screen, title, film or show), so only a change
+   says anything, written only if still as read, so two reports at once tell once. Every real switch is told (owner, 14 Dec: it was at
+   most once in 5 minutes, so a second switch went unsaid); PLAYING_EVERY is only a floor against a burst (titles tried one after another
+   within seconds), for each person, for each of the two notes. Of their 'together' kind, no buttons, opening their page. Called by the
+   play's report once it leads (front.ts, shared), so its title is known. */
+export const PLAYING_EVERY = 20, PLAYING = 'together-playing', PLAYING_YOU = 'together-playing-you';
 export async function nowPlaying(env: Env, hub: string, session: Session, person: string, screen: string, item: string, others: string[]) {
   const was = session.said.split('\n');
   if (was[0] === person && was[1] === screen && was[2] === item) return;
@@ -256,24 +260,25 @@ export async function nowPlaying(env: Env, hub: string, session: Session, person
   if (!play) return;
   const show = play.art || item, said = [person, screen, item, show].join('\n');
   if (!(await env.DB.prepare('UPDATE together SET said = ? WHERE id = ? AND said = ?').bind(said, session.id, session.said).run()).meta.changes) return;
-  const own = was[0] === person && was[1] === screen, same = own && was[3] === show;
+  const own = was[0] === person && was[1] === screen, same = own && was[3] === show, moved = was[0] === person && was[1] !== screen && was[2] === item;
   session.said = said;
   if (same || !others.length) return;
   const season = /Season (\d+)/.exec(play.detail)?.[1], episode = /Episode (\d+)/.exec(play.detail)?.[1];
-  const body = `Now playing: ${season && episode ? `${play.title} S${season} E${episode}` : play.title}, on ${await nameOf(env, hub, person)}’s screen.`;
+  const body = `${await nameOf(env, hub, person)} is playing ${season && episode ? `${play.title} S${season} E${episode}` : play.title}${moved ? ' on another screen' : ''}.`;
   for (const one of others) if (await due(env, hub, one, PLAYING, PLAYING_EVERY)) await tell(env, hub, one, body, 'together');
-  if (!own && await due(env, hub, person, PLAYING_YOU, PLAYING_EVERY)) await tell(env, hub, person, `You’re playing for your watch session with ${listed(await Promise.all(others.map(one => nameOf(env, hub, one))))}.`, 'together');
+  if (!own && await due(env, hub, person, PLAYING_YOU, PLAYING_EVERY)) await tell(env, hub, person, `You’re leading your watch session with ${listed(await Promise.all(others.map(one => nameOf(env, hub, one))))}.`, 'together');
 }
 // Names as said in a line: "Ben", "Ben and Cyn", "Ben, Cyn and Dee".
 const listed = (names: string[]) => names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : names[0] ?? '';
-/* A title the starter is told once a session isn't counted for some of them, by their content limit: "Ben is left out: Common Side
-   Effects is over their content limit." ("Priya and Jonah are left out: ... over their content limits"). Once per title per session, whoever the next skip is. */
+/* A title the starter is told once a session isn't counted for some of them, by their content limit (owner's words, 14 Dec): "Dune won’t
+   count for Ben: it’s over their content limit." ("Dune won’t count for Ben and Cyn: it’s over their content limits."). Once per title
+   per session, whoever the next skip is. */
 export async function overLimit(env: Env, hub: string, session: Session, title: string, people: string[]) {
   if (!people.length || !title) return;
   const got = await env.DB.prepare("UPDATE together SET told = json_insert(told, '$[#]', ?2) WHERE id = ?1 AND NOT EXISTS (SELECT 1 FROM json_each(told) WHERE value = ?2)").bind(session.id, title).run();
   if (!got.meta.changes) return;
   const names = await Promise.all(people.map(person => nameOf(env, hub, person))), list = listed(names);
-  await tell(env, hub, session.starter, `${list} ${names.length > 1 ? 'are' : 'is'} left out: ${title} is over their content ${names.length > 1 ? 'limits' : 'limit'}.`, 'together');
+  await tell(env, hub, session.starter, `${title} won’t count for ${list}: it’s over their content ${names.length > 1 ? 'limits' : 'limit'}.`, 'together');
 }
 
 /* What a person's page shows (src/data.ts, Hub.together): whether they turned it on, the hub's other people who did, to pick from (names

@@ -251,7 +251,7 @@ export const MEMBER_KINDS: readonly {id: string; title: string}[] = [
   {id: 'paused', title: 'A player left paused'},
   // Watching together (worker/together.ts): asked to join one; and their watch session: for whoever started it, who joined or left and who a
   // title isn't counted for; for everyone else in it, that the starter ended it; for anyone in it, a play refused while it runs, and how to leave,
-  // whose play it is now ("Now playing"), and that it is theirs once they take it.
+  // whose play it is now ("Ada is playing ..."), and that they lead it once they take it.
   {id: 'invite', title: 'Asked to watch together'},
   {id: 'together', title: 'Your watch sessions'},
 ];

@@ -9,8 +9,13 @@ Newest first. Dates are the commit dates on `main`.
   another pressing play, which was given the watch-together clip for about two minutes. Now a page holds it only loosely: anyone else
   in the watch session can open another title and play it at once. It holds firmly once something actually plays there, and a
   minute after a play stops, as before, so a seek or the next episode carries on. The version you’re given while it’s held now says
-  whose play it is: "Ben is playing for your watch session.", or "Your other screen is playing for your watch session." when it’s a
-  device of yours. learned:D-WT-1.
+  who leads it: "Ben is leading your watch session.", or "Your other screen is leading your watch session." when it’s a device of
+  yours, then "Leave the session to play something else." learned:D-WT-1.
+- Watching together says who is leading. Whoever takes the watch session hears "You’re leading your watch session with Ada.", and
+  everyone else "Ada is playing Blade Runner." each time it really changes: another person, another screen or another title, never
+  the next episode or a seek. It was at most one note in 5 minutes, so a second switch went unsaid. The starter hears "Dune won’t count
+  for Ben: it’s over their content limit.", and joining from the notification says "What Ada plays now counts for you too."
+  learned:D-WT-1.
 - Continue Watching, Next Up and Upcoming look like the player's own Home when you open them: three shelves of posters, each
   named with how many it holds. A card shows the show or film, its season and episode, and for Continue Watching how far in, with
   a thin bar under the poster. An upcoming title has the day it comes out on its poster. On a phone a shelf scrolls sideways; on a

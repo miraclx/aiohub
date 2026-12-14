@@ -1483,21 +1483,32 @@ notifications, GR the source graph, TS the test suite) and a number. Confidence:
   names those with a play from its links (two at least). Both links are now written with the copy's sitting, before their server is
   asked anything; what their server said is added to their link after (`was_played`, `was_at`), as it was.
 - Amended 14 Dec, by the owner (a bug seen on prod, 23:01): a title's versions asked hold it loosely, and the held version names
-  whose play it is. Nora and Family TV, each in Odin on the same Mac, had Attack on Titan and The Gentlemen open at about the same
+  who leads it. Nora and Family TV, each in Odin on the same Mac, had Attack on Titan and The Gentlemen open at about the same
   moment, neither playing. Odin asks for a title's versions (PlaybackInfo) as its page loads and again while it stays open; the gate
   claimed the session for that ask, and each ask renewed the claim, so a page left open held it: Family TV pressing play was served the
   clip four times in 20 seconds, and it freed about two minutes on. This rule's "a page opened takes nothing" had not reached a page
   whose app asks for versions. Now an ask holds loosely (`together.lead_stopped` 2, together.ts ASKED; a new value, no new column):
   free to everyone, so another screen's ask or file, or any start report, takes it at once, and nothing is held against anyone (their
   pages and plays alike). It holds firmly once something plays: a start report, a progress report playing or paused, or the title's
-  file read through the hub. A stop heard while it holds loosely leaves it loose. After a real play stops, its screen keeps the
-  session for 1 minute as before (a seek in Strand, the next episode), and its own asks within that minute change nothing, so a
-  page open there does not stretch it. The held version (its name, and its video and audio tracks') says "Ben is playing for your watch
-  session." for another person in it, "Your other screen is playing for your watch session." for their own other device, with "Leave
-  it to play something else." after, on a held title's page and a refused play alike, as the refused play's notification says it (the
-  gate's words only when the name is not known). Those in a session see each other's names on their pages already, so a page's
-  version may name them too. The clip stays one fixed video, saying another screen is playing. A held answer is never kept by the app
-  as their server's (no-store, its server's etag dropped); none is kept by the hub.
+  file read through the hub. A stop or a tick from its screen while it holds loosely is no play of the session's: counted for
+  nobody, sent to no one's server, and it stays loose. After a real play stops, its screen keeps the session for 1 minute as before (a
+  seek in Strand, the next episode), and its own asks within that minute change nothing, so a page open there does not stretch it. The
+  held version names who leads it, on a held title's page and a refused play alike, as the refused play's notification says it (the
+  gate's words only when the name is not known). Those in a session see each other's names on their pages already, so a page's version
+  may name them too. A held answer is never kept by the app as their server's (no-store, its server's etag dropped); none is kept by
+  the hub.
+- Amended 14 Dec, by the owner (the same evening), the words and every switch told:
+  - "Leading", not "playing for". The held version (its name, and its video and audio tracks') and the refused play's notification:
+    "Ben is leading your watch session." ("Your other screen is leading ..." for their own other device; "Another screen is leading
+    ..." when the name is not known), then "Leave the session to play something else.". Whoever takes it: "You’re leading your watch
+    session with Ada and Ben.". The others: "Ben is playing Blade Runner." ("Ben is playing Late Show S1 E3."; "... on another screen."
+    when only the screen changed). The starter, of a content limit: "Late Show won’t count for Ben: it’s over their content limit."
+    ("... for Ben and Cyn: it’s over their content limits."). Join from the notification: "What Ada plays now counts for you too.". The
+    clip (public/together.mp4) is one fixed video and keeps the words of 11 Dec ("Another screen is playing for your watch session.
+    Leave it to play something else."); not made again.
+  - Every real switch is told: another person, another screen or another title (`said` still keeps the next episode, a seek and the
+    same screen starting again silent). The 5 minutes between two such notes went; 20 seconds is left for each person, for each of the
+    two notes, only against a burst (titles tried one after another). The refused play's 10 minutes are as they were.
 - Code: `worker/together.ts` (free, leads, claim, setOpen, shownTo, start, invitedBy, refusedPlay, leave, leaveNow, end, cut, settle, nowPlaying), `worker/front.ts` (note, shared, apart, copied, notMe, putBack, wasOf),
   `worker/trakt.ts` (briefRun), `migrations/0091_sittings_cut.sql`, `migrations/0092_together_said.sql`, `migrations/0093_together_was.sql`, `migrations/0097_screens.sql`, `worker/api.ts` (together, sittingsOf), `worker/push.ts` (Note, act), `public/sw.js` (clicked), `src/together.tsx`,
   `src/activity.tsx` (sharedOnce, DeviceLine, WhoMenu, PeoplePick), `migrations/0089_together.sql`,
