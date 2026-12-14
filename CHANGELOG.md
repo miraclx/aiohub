@@ -2,6 +2,13 @@
 
 Newest first. Dates are the commit dates on `main`.
 
+## 2026-12-15
+
+- The short clips a title plays instead, when it isn’t playing right now, when today’s limit is reached, or while another screen leads
+  your watch session, have a new look: the hub’s dark theme with its icon, the message in bold and what to do next in grey below it,
+  6 seconds each. The watch-session clip now says what its version says: "Another screen is leading your watch session. Leave the
+  session to play something else." Each clip is made from the same words the hub shows, so the two can’t drift apart. learned:D-WT-1.
+
 ## 2026-12-14
 
 - Watching together, a title’s page left open no longer keeps someone else from playing. Odin asks for a title’s versions as its page

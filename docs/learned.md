@@ -336,13 +336,14 @@ notifications, GR the source graph, TS the test suite) and a number. Confidence:
   of the title (start, progress, stop, the older PlayingItems ones) and its marks of it (PlayedItems either way, a UserData saying
   Played or a spot, Up to Here Watched) are the clip's, the gate lifted or not: answered 204 and dropped, never noted, told to Trakt, or
   sent on to their server (whose AIOMetadata marks MDBList at 80% of what the app plays, here the clip's seconds, L-MK-01). Fresh is 10
-  minutes from the clip served or last heard (CLIP_HOLD): the clips run 3 and 8 seconds and an app ticks within seconds of a file's end;
+  minutes from the clip served or last heard (CLIP_HOLD): the clips run 6 seconds (3 and 8 until 14 Dec) and an app ticks within seconds of a file's end;
   the slowest app reports every 60 to 70 seconds (L-RP-01), so a slow start, a stall or a late tick is well inside it, and a clip left
   paused keeps it fresh by its own reports. It ends at once when that device is given the title's versions from their server or reads
   its file there (a real play: its reports count); else a tick 10 minutes after the clip was last heard is theirs. A report naming a
   version of the title's own (neither the gate's nor the title's id) is a real play and is not looked up; any other report, and any mark,
   costs one read by key. Not covered: an app that plays the gate's version from a title's details without asking for its versions or
   file (none seen), and an app's own resume point kept from a clip (the 8 Dec case: the app's state, never sent).
+- The clips: made by `scripts/clips.mjs` from `worker/clips.json` (14 Dec), all three 6 s; the version’s words come from the same file.
 - Code: `worker/front.ts` (clipServed, clipHeard, clipsGone, clipOwn, clipAsked, gateFor), `migrations/0096_clips.sql`, `worker/backup.ts`,
   `worker/api.ts`, `tests/aiom.test.mjs`
 - Home: [players.md](players.md).
@@ -1506,6 +1507,10 @@ notifications, GR the source graph, TS the test suite) and a number. Confidence:
     ("... for Ben and Cyn: it’s over their content limits."). Join from the notification: "What Ada plays now counts for you too.". The
     clip (public/together.mp4) is one fixed video and keeps the words of 11 Dec ("Another screen is playing for your watch session.
     Leave it to play something else."); not made again.
+  - The clips made again the same night (owner, 14 Dec): gate.mp4, limit.mp4 and together.mp4 are made by `scripts/clips.mjs` from
+    `worker/clips.json`, which holds each clip’s two lines; the Worker reads the version’s words from the same file, so they can’t
+    drift (a test fails if a clip isn’t the one made from them). together.mp4 now says "Another screen is leading your watch
+    session. Leave the session to play something else." All three are 6 s, in the hub’s dark theme with its icon above the words.
   - Every real switch is told: another person, another screen or another title (`said` still keeps the next episode, a seek and the
     same screen starting again silent). The 5 minutes between two such notes went; 20 seconds is left for each person, for each of the
     two notes, only against a burst (titles tried one after another). The refused play's 10 minutes are as they were.

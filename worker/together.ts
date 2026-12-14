@@ -15,6 +15,7 @@ import type {Env} from './util';
 import {newId, now} from './util';
 import {pushTo} from './push';
 import type {Note} from './push';
+import made from './clips.json';
 
 /* IDLE: nothing in it moving this long ends it. LONGEST: the most a session runs (autoplay overnight). HANDOFF and LEAD_QUIET: when the
    play that counts gives way (free, below). */
@@ -84,9 +85,9 @@ export const PROMPT_EVERY = 600, PROMPTED = 'together-prompt';
 /* What the gate says (owner, 11 Dec; "leading", 14 Dec), in a held title's version (front.ts, apart: its name, and its video and audio
    tracks' names) and in this note. The version and the note name whoever holds the session (owner, 14 Dec, heldBy): "Ben is leading
    your watch session." for another person in it (members see each other's names on their pages), "Your other screen is leading ..."
-   for their own other device; these words only when that is not known. Its clip (public/together.mp4) is one fixed video for everyone,
-   made with the words of 11 Dec ("Another screen is playing for your watch session. Leave it to play something else."), kept as it is. */
-export const GATE_LINES: [string, string] = ['Another screen is leading your watch session.', 'Leave the session to play something else.'];
+   for their own other device; these words only when that is not known. They are its clip's (public/together.mp4, one fixed video for
+   everyone), read from worker/clips.json, which the clip is made from (scripts/clips.mjs). */
+export const GATE_LINES = made.clips.together.lines as [string, string];
 export const OWN_SCREEN = 'Your other screen';
 export const heldBy = (who: string): [string, string] => who ? [`${who} is leading your watch session.`, GATE_LINES[1]] : GATE_LINES;
 /* Whether a note of this `kind` may go to someone now, at most once in `every` seconds, by hub and person, across running copies

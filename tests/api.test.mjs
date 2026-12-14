@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import {beforeEach, test} from 'node:test';
 import labels from '../src/labels.json' with {type: 'json'};
+import clipsMade from '../worker/clips.json' with {type: 'json'};
 const BASE = process.env.BASE ?? `http://127.0.0.1:${PORT}`;
 function client() {
   let cookie = '';
@@ -1081,7 +1082,7 @@ test('the player address: each person on their own AIOMetadata setup, one kept s
 test('paused, a person or their whole group is offered one version that says it is not playing right now, plays a short clip saying the same, and nothing of it is noted or asked of their server', async () => {
   const at = `/h/${hub.code}`, SAYS = 'Not playing right now. Try again later.', CLIP = `${BASE}/api/gate.mp4`, GATE = '6a7e0000000000000000000000000000';
   // The clip is one of the site's files, handed out by the Worker (/api/gate.mp4), which serves a part of it when a part is
-  // asked for (Range), as iPhone players expect; the site's file server would send the whole file. It is 46 KB.
+  // asked for (Range), as iPhone players expect; the site's file server would send the whole file. It is about 34 KB.
   const file = readFileSync(new URL('../public/gate.mp4', import.meta.url));
   assert.ok(file.length > 10_000 && file.length < 300_000, `${file.length} bytes`); assert.equal(file.subarray(4, 8).toString(), 'ftyp');
   const clip = await fetch(CLIP); assert.equal(clip.status, 200); assert.equal(clip.headers.get('content-type'), 'video/mp4');
@@ -1101,7 +1102,8 @@ test('paused, a person or their whole group is offered one version that says it 
   // What a paused person's app is offered, wherever it looks: the one version, named with the message, playing the clip.
   const offered = sources => {
     assert.equal(sources.length, 1); const [gate] = sources;
-    assert.deepEqual([gate.Id, gate.Name, gate.Path, gate.DirectStreamUrl, gate.Protocol, gate.IsRemote, gate.Container, gate.SupportsDirectPlay, gate.RunTimeTicks], [GATE, SAYS.replace('. ', '.\n'), CLIP, CLIP, 'Http', true, 'mp4', true, 8e7]);
+    assert.deepEqual([gate.Id, gate.Name, gate.Path, gate.DirectStreamUrl, gate.Protocol, gate.IsRemote, gate.Container, gate.SupportsDirectPlay, gate.RunTimeTicks], [GATE, SAYS.replace('. ', '.\n'), CLIP, CLIP, 'Http', true, 'mp4', true, clipsMade.clips.gate.seconds * 1e7]);
+    assert.equal(clipsMade.clips.gate.seconds, 6);
     assert.deepEqual(gate.MediaStreams.map(stream => [stream.Type, stream.Codec, stream.Index]), [['Video', 'h264', 0], ['Audio', 'aac', 1]]);
     assert.deepEqual([gate.MediaStreams[0].Width, gate.MediaStreams[0].Height], [1280, 720]);
   };
@@ -4740,6 +4742,30 @@ test('a running copy’s first read of search’s words, and reading a long hist
   // tests is often loaded (a thread's CPU time on a loaded machine, or on a slower core, was over twice a quiet one's, 11 Dec), and the
   // yardstick, measured beside the work, slows with it.
   assert.ok(words.times < 8 && read.times < 16, JSON.stringify({words, read}));
+});
+/* The gate's clips (public/*.mp4) and their words (worker/clips.json), which the Worker reads for the versions it offers: each file is
+   the one scripts/clips.mjs made from the words, the length and the design there now, and carries no name or note. Checked on this
+   checkout, and on a copy whose words changed without the clip made again, and one whose clip was swapped by hand. (No Chrome or
+   ffmpeg: the script records what it made, and this reads it.) */
+test('the gate’s clips are the ones made from their words: words changed without the clips made again, or a clip swapped, fails', async () => {
+  const {check} = await import('../scripts/clips.mjs'), {mkdtempSync, mkdirSync, copyFileSync, writeFileSync, rmSync} = await import('node:fs'), {tmpdir} = await import('node:os'), {join} = await import('node:path');
+  const here = new URL('..', import.meta.url).pathname, names = Object.keys(clipsMade.clips);
+  assert.deepEqual(check(here), []);
+  assert.deepEqual(names, ['gate', 'limit', 'together']);
+  for (const name of names) assert.equal(clipsMade.clips[name].seconds, 6, name);
+  const root = mkdtempSync(join(tmpdir(), 'clips-'));
+  try {
+    mkdirSync(join(root, 'worker')); mkdirSync(join(root, 'public'));
+    for (const file of ['favicon.svg', ...names.map(name => `${name}.mp4`)]) copyFileSync(join(here, 'public', file), join(root, 'public', file));
+    const words = change => writeFileSync(join(root, 'worker', 'clips.json'), JSON.stringify(change(structuredClone(clipsMade))));
+    words(made => made); assert.deepEqual(check(root), []);
+    words(made => {made.clips.together.lines[1] = 'Leave it to play something else.'; return made;});
+    assert.deepEqual(check(root), ["worker/clips.json: together's words, length or design changed since its clip was made: run node scripts/clips.mjs"]);
+    words(made => {made.design.headline.size = 60; return made;});
+    assert.equal(check(root).length, 3);
+    words(made => made); copyFileSync(join(here, 'public', 'limit.mp4'), join(root, 'public', 'gate.mp4'));
+    assert.deepEqual(check(root), ['public/gate.mp4 is not the clip worker/clips.json says was made: run node scripts/clips.mjs']);
+  } finally {rmSync(root, {recursive: true, force: true});}
 });
 /* The learned-behaviour corpus (docs/learned.md; tests/learned.mjs): every id cited is an entry, and every file an entry's Code
    names is there. Checked on this checkout, and on a made-up one where a citation dangles and an entry names a file gone. */

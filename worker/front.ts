@@ -28,6 +28,7 @@ import type {Facts, Kin, Listed, Pair, Source} from './versions';
 import {airedYears, arranged, canonical, episodeFacts, exchanged, itemFacts, sameId} from './versions';
 import {filmMarks, segmentsOf} from './skips';
 import {unpacked} from './here';
+import made from './clips.json';
 import {fitting} from './limit';
 import {ASKED, LEAD_QUIET, OWN_SCREEN, claim, free, heldBy, inIt, leads, membersOf, nowPlaying, overLimit, refusedPlay, sessionOf} from './together';
 import type {Session} from './together';
@@ -1423,35 +1424,30 @@ async function withSkips(env: Env, ctx: ExecutionContext, id: string, url: URL, 
    budget (requests.ts, hubPast) gates everyone on it with the same words and clip, until the reset or the manager adds to the hub's. A download is still refused outright, so nobody keeps the clip as
    the title. A whole-file play (`static=true`) cannot be told from a download as it is asked for (see fetched), so it gets the
    clip like any play.
-   The clip: one 1280x720 frame of the message, white on near-black in Helvetica Neue, drawn by headless Chrome (the ffmpeg at
-   hand has no drawtext), then 8 s of it at 25 fps, H.264 Main 3.1 with a silent stereo AAC track, about 46 KB:
-   ffmpeg -loop 1 -framerate 25 -i gate.png -f lavfi -i anullsrc=channel_layout=stereo:sample_rate=48000 -t 8 -map 0:v -map 1:a
-     -c:v libx264 -preset veryslow -tune stillimage -profile:v main -level 3.1 -pix_fmt yuv420p -r 25 -g 50 -keyint_min 50
-     -sc_threshold 0 -crf 26 -maxrate 400k -bufsize 800k -c:a aac -b:a 48k -ac 2 -ar 48000 -movflags +faststart -map_metadata -1 gate.mp4
-   limit.mp4 the same way (7 Dec 2026), "Today's limit is reached. Try again later.", the frame drawn as gate.mp4's was (700 50.7px Helvetica
-   Neue, #0f1113, matched to its frame), about 45 KB. The bit rates below are what ffprobe says of each; made again, they are read again. */
+   The clips (gate.mp4, limit.mp4, together.mp4; 14 Dec 2026): each 6 s of one 1280x720 frame in the hub's dark theme, its icon above
+   the two lines, with a silent stereo AAC track, made by scripts/clips.mjs from worker/clips.json, which holds their words, their
+   length and the bit rates ffprobe reads of each; the words below are read from it too, so a version and its clip say the same. */
 const PLAYS = /\/playbackinfo|\/mediasources|\/download|^\/(videos|audio)\//;
 /* What the gate says: in the version's name (two lines), the video track's and the audio track's names, and a refusal's message.
    Paused: the words above. Past today's limit (requests.ts, limitOf): that, and how long until it starts again ("Back in about 2
-   hours": src/data.ts, inAbout), the same wherever the app is; its clip says "Today's limit is reached. Try again later." (the manager
+   hours": src/data.ts, inAbout), the same wherever the app is; its clip says "Today’s limit is reached. Try again later." (the manager
    may add to it before then). `clip`: which, with its bit rates (video, audio, whole). */
 interface Clip {path: string; video: number; audio: number; whole: number; seconds: number}
 // (`together`: watching together's, whose lines name whoever's play holds the session (together.ts, heldBy), as the note a refused play
 // sends says them: together.ts, refusedPlay.)
 interface Says {lines: [string, string]; video: string; audio: string; clip: Clip; together?: true}
 export const GATE_CLIP = '/api/gate.mp4', LIMIT_CLIP = '/api/limit.mp4', TOGETHER_CLIP = '/api/together.mp4';
-const CLIPS: Record<string, Clip> = {[GATE_CLIP]: {path: GATE_CLIP, video: 36943, audio: 2279, whole: 45954, seconds: 8}, [LIMIT_CLIP]: {path: LIMIT_CLIP, video: 36319, audio: 2279, whole: 45330, seconds: 8},
-  // Watching together's (apart): the gate's words of 11 Dec, "Another screen is playing / for your watch session. / Leave it to play
-  // something else.", one fixed video for everyone, kept as made while the version's name says who leads it (together.ts, heldBy); made as limit.mp4 was (one 1280x720 frame drawn by headless Chrome, 700 50.7px/1.25 Helvetica Neue, #fff
-  // on #0f1113, three centred lines; at 25 fps, libx264 -tune stillimage -crf 30 Main 3.1, silent AAC 48 kHz stereo, the x264 settings
-  // the same as before, read from its header), made again on 11 Dec with these words and 3 s long, not 8: about 19 KB.
-  [TOGETHER_CLIP]: {path: TOGETHER_CLIP, video: 38776, audio: 2295, whole: 50989, seconds: 3}};
-const PAUSED: Says = {lines: ['Not playing right now.', 'Try again later.'], video: 'Not playing right now', audio: 'Try again later', clip: CLIPS[GATE_CLIP]};
+// Each clip as worker/clips.json has it (watching together's, apart: one fixed video for everyone, while the version's name says who
+// leads: together.ts, heldBy).
+const clipOf = (path: string, {video, audio, whole, seconds}: Omit<Clip, 'path'>): Clip => ({path, video, audio, whole, seconds});
+const CLIPS: Record<string, Clip> = {[GATE_CLIP]: clipOf(GATE_CLIP, made.clips.gate), [LIMIT_CLIP]: clipOf(LIMIT_CLIP, made.clips.limit), [TOGETHER_CLIP]: clipOf(TOGETHER_CLIP, made.clips.together)};
+const [NOT_NOW, LATER] = made.clips.gate.lines, LIMIT_REACHED = made.clips.limit.lines[0];
+const PAUSED: Says = {lines: [NOT_NOW, LATER], video: NOT_NOW.slice(0, -1), audio: LATER.slice(0, -1), clip: CLIPS[GATE_CLIP]};
 function spent(): Says {
   const back = `Back ${inAbout(untilReset(Date.now() / 1000))}`;
-  return {lines: ['Today’s limit is reached.', `${back}.`], video: 'Today’s limit is reached', audio: back, clip: CLIPS[LIMIT_CLIP]};
+  return {lines: [LIMIT_REACHED, `${back}.`], video: LIMIT_REACHED.slice(0, -1), audio: back, clip: CLIPS[LIMIT_CLIP]};
 }
-/* A clip (`path`: GATE_CLIP or LIMIT_CLIP), with a part of it when a part is asked for (Range: bytes=a-b, a-, -n), as players that stream
+/* A clip (`path`: GATE_CLIP, LIMIT_CLIP or TOGETHER_CLIP), with a part of it when a part is asked for (Range: bytes=a-b, a-, -n), as players that stream
    mp4 expect. */
 export const isClip = (path: string) => path in CLIPS;
 export async function gateClip(request: Request, env: Env, path = GATE_CLIP): Promise<Response> {
@@ -1585,7 +1581,7 @@ function ofGate(body: string) {
    reports of that title (start, progress, stop, and the older PlayingItems ones) and its marks of it (PlayedItems, a UserData saying
    Played or a spot, Up to Here Watched) are the clip's: answered 204 and dropped (clipOwn), never noted, told to Trakt, or sent on to
    their server (whose AIOMetadata marks MDBList at the first report from 80% of what the app plays: here the clip's few seconds).
-   Fresh (CLIP_HOLD): 10 minutes from the clip served or last heard. The clips run 3 and 8 seconds, and an app that marks at the end of
+   Fresh (CLIP_HOLD): 10 minutes from the clip served or last heard. The clips run 6 seconds, and an app that marks at the end of
    a file marks within seconds of it; the slowest app reports every 60 to 70 seconds (Strand on a Mac, learned:L-RP-01), so a slow
    start, a stall or a late mark is well inside it; a clip left paused keeps it fresh by its reports (clipHeard: each one the hub drops,
    written at most once a minute per running copy). It ends at once when that device asks for the title's versions and is given their

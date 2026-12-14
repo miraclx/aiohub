@@ -9462,7 +9462,7 @@ test('watching together is one play at a time: while the session’s play holds 
     await benSays('/Sessions/Playing', {ItemId: TG.ep1, PositionTicks: 0}); await untilSo(() => sql(`SELECT lead_item FROM together WHERE id = '${id}'`)[0].lead_item === TG.ep1, 'his play leads');
     const held = await offered(adaAsks, TG.other); assert.equal(held?.Id, GATE, 'another title, for the starter too');
     assert.equal(held.Name, `${nameIs('ben')} is leading your watch session.\nLeave the session to play something else.`); assert.ok(held.Path.endsWith('/api/together.mp4'), held.Path); assert.equal(held.MediaStreams[0].Title, `${nameIs('ben')} is leading your watch session`);
-    assert.equal(held.MediaStreams[1].Title, 'Leave the session to play something else'); assert.equal(held.RunTimeTicks, 3e7, 'its clip runs 3 s');
+    assert.equal(held.MediaStreams[1].Title, 'Leave the session to play something else'); assert.equal(held.RunTimeTicks, 6e7, 'its clip runs 6 s');
     const file = await raw(`/Videos/${TG.other}/stream?static=true`, token); assert.equal(file.status, 302); assert.ok(file.location.endsWith('/api/together.mp4'), file.location);
     // The clip is the site's own, served whole and in parts as the others are.
     const clip = await fetch(file.location, {headers: {range: 'bytes=0-99'}}); assert.equal(clip.status, 206); assert.equal(clip.headers.get('content-type'), 'video/mp4'); assert.equal((await clip.arrayBuffer()).byteLength, 100);

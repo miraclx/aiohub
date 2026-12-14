@@ -1,0 +1,31 @@
+{
+  "design": {
+    "version": 1,
+    "width": 1280,
+    "height": 720,
+    "fps": 25,
+    "font": "Helvetica Neue",
+    "background": "#0d0e12",
+    "icon": 84,
+    "headline": {
+      "weight": 700,
+      "face": "HelveticaNeue-Bold",
+      "size": 58,
+      "lineHeight": 1.18,
+      "color": "#f1f0ec"
+    },
+    "next": {
+      "weight": 500,
+      "face": "HelveticaNeue-Medium",
+      "size": 36,
+      "lineHeight": 1.3,
+      "color": "#9a9daa"
+    }
+  },
+  "tools": "ffmpeg version 9.0.1, Chrome 158.0.8127.108",
+  "clips": {
+    "gate": {"lines":["Not playing right now.","Try again later."],"seconds":6,"made":"aabea031cda6e3cb8d308839a0cf2d0e02a179229e912dd1069573ca9c3dbe71","bytes":34187,"sha256":"d08bfaec04276d913304f0a9705b4b0b6da8c984ad0a5b946c20663424f53031","video":37658,"audio":2255,"whole":45582},
+    "limit": {"lines":["Today’s limit is reached.","Try again later."],"seconds":6,"made":"fbf797d71711ce041320bd2705d2960cf44a8fb9dddda51b83ed07d2a8ccbf9b","bytes":35753,"sha256":"ce5769533c18cfdef1f4f10f5153c7ebc0b7b700dd2a7c36e44d16ea416efee2","video":39746,"audio":2255,"whole":47670},
+    "together": {"lines":["Another screen is leading your watch session.","Leave the session to play something else."],"seconds":6,"made":"fda65a225950d13acf8f092cd507d96d2646be43acb008cab64c4efaabac4063","bytes":61092,"sha256":"8847a58498f16cc57be69e8cec642ca4b6db13d50eb29f02ab7d8c4c3246a672","video":73532,"audio":2255,"whole":81456}
+  }
+}
