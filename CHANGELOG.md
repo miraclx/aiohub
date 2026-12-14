@@ -4,6 +4,13 @@ Newest first. Dates are the commit dates on `main`.
 
 ## 2026-12-14
 
+- Watching together, a title’s page left open no longer keeps someone else from playing. Odin asks for a title’s versions as its page
+  opens and again while it stays open, and the hub took that as a play, so a page open on one profile held the watch session against
+  another pressing play, which was given the watch-together clip for about two minutes. Now a page holds it only loosely: anyone else
+  in the watch session can open another title and play it at once. It holds firmly once something actually plays there, and a
+  minute after a play stops, as before, so a seek or the next episode carries on. The version you’re given while it’s held now says
+  whose play it is: "Ben is playing for your watch session.", or "Your other screen is playing for your watch session." when it’s a
+  device of yours. learned:D-WT-1.
 - Every row on a Home keeps the place for its pictures. A row with nothing to show there, such as one each person fills for
   themselves on the hub's Home, shows blank cards, as a switched-off row does, so every name lines up. learned:D-HM-2.
 - Continue Watching, Next Up and Upcoming are one locked entry first on Home, as the player adds them itself, each app its own way,

@@ -233,15 +233,19 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](conf
   go (a play already going when someone joins takes nothing until a play is started): their
   history here (with the same times, on the device it played on), their own server's resume point and watched marks (so their Continue
   Watching and Next Up move), and their Trakt with their sync on. One play at a time: while it plays (paused too, however long),
-  someone in the watch session who picks another title gets one version only, named "Another screen is playing for your watch
-  session. Leave it to play something else.", which plays a 3 second clip saying so (the same title, the show's next episode and the
-  screen playing it go on; a screen is the device's sign-in, so two of someone's devices with the same name are two screens). A pause
+  someone in the watch session who picks another title gets one version only, named for whose play it is ("Ben is playing for your
+  watch session. Leave it to play something else.", or "Your other screen is playing ..." for a device of their own), which plays a 3
+  second clip saying another screen is playing (the same title, the show's next episode and the screen playing it go on; a screen is
+  the device's sign-in, so two of someone's devices with the same name are two screens). A title's page that is only open holds
+  nothing: an app asking for its versions as the page loads (Odin does, and again while it stays open) has the watch session only
+  loosely, so anyone else's page shows its own versions and anyone else's play takes it at once, until a play actually
+  starts there. A pause
   holds it on every app, the ones that say nothing more while paused too, until that screen stops or the watch session ends. When it
   stops, its screen keeps the watch session for a minute, so a seek or the next episode starting carries on there; then, or once a
   play last heard playing has not been heard from for 5 minutes (the app gone), whoever presses play next has it at once,
   and everyone else, the screen that had it too, is held for other titles. Nothing is held once the watch session ends (by itself after
   45 minutes with nothing moving too). Pressing play on it also tells them on their devices, at most every ten minutes: "Watch
-  Together", "Ben is playing for your watch session. Leave it to play something else." (whoever's play holds it), which opens their
+  Together", "Ben is playing for your watch session. Leave it to play something else." (the version's own words), which opens their
   page; on Android and computers it has a Leave button that leaves from there (an iPhone
   shows no buttons; a tap opens the page). Opening a title's page tells nothing. Someone playing
   something on their own screen (the same title, or another their app played anyway) has only their own in their history while it
