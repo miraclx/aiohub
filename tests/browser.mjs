@@ -2909,7 +2909,7 @@ const kindsSet = guest.locator('.for-you-set'), card = () => kindsSet.locator('.
 const lines = () => card().locator('ol.kinds > li').evaluateAll(items => items.map(item => [item.querySelector('strong').textContent, item.querySelector('.kind-open .give')?.textContent.replace(/^ · /, '') ?? item.querySelector('small')?.textContent ?? '', [...item.querySelectorAll('.mark')].map(mark => mark.textContent).join()]));
 await card().scrollIntoViewIfNeeded();
 await card().getByText('Each day every kind below offers its best for you, and the best of all fill the daily rows, the best highest, three of a kind at most. Higher in this list wins more often, though a strong reason can still win: on your watchlist, out this week, watched lately. A row with nothing good enough that day is left off Home.', {exact: true}).waitFor();
-const DATE = '(\\d{1,2} [A-Z][a-z]{2}|[A-Z][a-z]{2} \\d{1,2})', day = text => text.replace(/ on [A-Z][a-z]+day| on \d+ [A-Z][a-z]{2}| on [A-Z][a-z]{2} \d+| yesterday| today/g, ' on DAY').replace(new RegExp(`(out|died) ${DATE}$`), '$1 DATE');
+const DATE = '(\\d{1,2} [A-Z][a-z]{2}(?: \\d{4})?|[A-Z][a-z]{2} \\d{1,2}(?:, \\d{4})?)', day = text => text.replace(/ on [A-Z][a-z]+day| on \d+ [A-Z][a-z]{2}| on [A-Z][a-z]{2} \d+| yesterday| today/g, ' on DAY').replace(new RegExp(`(out|died) ${DATE}$`), '$1 DATE');
 assert.deepEqual((await lines()).map(line => [line[0], day(line[1]), line[2]]), KINDS_TODAY);
 // A kind in two rows names each row's pick beside its number, one a line, so the second is as readable as the first; a kind in one
 // row keeps its pick after its name.
