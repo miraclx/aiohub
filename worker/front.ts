@@ -12,7 +12,7 @@ import {FINISHED, endedOver} from './finished';
 import {uncued, undrawn} from './cue';
 import {MOUNT, TESTING, blocked, borrowed, failed, getSecret, guesses, logged, loggedOn, newId, newToken, now, outward, outwardPairs, pastListed, putSecret, same, seal, serverIdFor, sha, swap, swapAll, unseal} from './util';
 import type {Call, Clear, Target, Undo} from './trakt';
-import {LINK, brief, briefEnd, briefRun, deliver, history, playedOf, progressOf, queue, soon, syncOn} from './trakt';
+import {LINK, brief, briefEnd, briefRun, deliver, history, nextReads, playedOf, progressOf, queue, soon, syncOn, taking} from './trakt';
 import {history as historyOf, remember, unmark} from './carry';
 import {heartKey, noteHeart} from './hearts';
 import {STARTED, forgetWatchlist, recheck} from './rows';
@@ -653,7 +653,8 @@ async function scrobble(env: Env, hub: string, seat: Seat, kind: 'start' | 'prog
   const said = held ? Math.min(PAUSED_MOST, progress) : progress;
   const call = kind === 'mark' ? {kind, path: '/sync/history', body: history(target, new Date().toISOString())}
     : kind !== 'stop' || progress >= 1 ? {kind: want === 'playing' ? 'start' as const : want === 'paused' ? 'pause' as const : 'stop' as const, path: `/scrobble/${want === 'playing' ? 'start' : want === 'paused' ? 'pause' : 'stop'}`, body: {...target, progress: said}} : null;
-  const got = call ? await deliver(env, hub, seat.person, item, call) : 'sent';
+  // (`took`: a finish Trakt took has their Up Next read only once what Trakt was told is noted, below: trakt.ts, Took.)
+  const took = taking(), got = call ? await deliver(env, hub, seat.person, item, call, now(), took) : 'sent';
   if (got === 'off') return;
   // A stop at FINISHED_PCT (80%) or more is a watch on Trakt's side, as is a tick: remembered as such, so a tick straight after adds
   // nothing. (The quiet-play sweep records its stop the same way: trakt.ts, sweep.)
@@ -662,6 +663,7 @@ async function scrobble(env: Env, hub: string, seat: Seat, kind: 'start' | 'prog
   const fresh = kept === 'playing' && !live;
   await env.DB.prepare(`UPDATE plays SET scrobbled = ?, scrobbled_at = ?${fresh ? ', scrobbled_was = ?' : ''} WHERE hub = ? AND person = ? AND item = ?`).bind(kept, now(), ...(fresh ? [state === 'watched' ? row.scrobbled_at : null] : []), hub, seat.person, item).run();
   if (got === 'kept') await soon(env, hub, seat.person);
+  await nextReads(env, took);
 }
 /* What Trakt knows a title by, asked of the person's own server once and kept with the play ('' when there is nothing usable).
    A film by its own ids; an episode by its show's, with its season and number (AIOMetadata episodes carry no ids of their own). */

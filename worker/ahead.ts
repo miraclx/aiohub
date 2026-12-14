@@ -37,7 +37,7 @@ import {downloadsOf, goneKey, hiddenShows, interestOf, keysOf, listedApart, nth,
 import type {Download, Fresh, Item, Opened, Seen, Watching} from './rows';
 import {FIND_OF, SHOW_OF, TMDB_OWNER, answered, askFor, readAhead, show, tmdb} from './foryou';
 import type {Ask} from './foryou';
-import {AHEAD, dayHour, marked, recommend, scan} from './recs';
+import {AHEAD, dayHour, marked, recommend, scan, unmarked} from './recs';
 import type {Scan} from './recs';
 import {found, ratingsIn} from './limit';
 
@@ -126,8 +126,9 @@ export async function ahead(env: Env, all: Scan, early = false): Promise<boolean
   const time = now(), off: D1PreparedStatement[] = [], due: {hub: string; person: string; at: number}[] = [], above = aboves();
   for (const row of all.people) {
     const top = all.tops.get(row.hub), group = all.groups.find(item => item.hub === row.hub && item.id === row.grp), who = `${row.hub}/${row.id}`, before = all.kept.get(`${who}/${AHEAD}`);
-    // (`early`: before the day's hour, only someone marked: nightly.)
-    if (!top || !group || (early && before?.at !== 0)) continue;
+    // (A mark it cannot take is let go: recs.ts, marked. `early`: before the day's hour, only someone marked: nightly.)
+    if (!top || !group) {if (before?.at === 0) off.push(unmarked(env, row.hub, row.id, AHEAD)); continue;}
+    if (early && before?.at !== 0) continue;
     const theirs = JSON.parse(group.data) as Level, own = JSON.parse(row.data) as Kept;
     // Is either on their Home, whatever they have watched so far; and, with Trakt connected, is there anything Trakt may not know of.
     const on = (!all.linked.has(who) || all.keyed.has(who) || !all.synced.has(who) || all.fetched.has(who)) && rowsOf(own, above(`${row.hub}/${row.grp}`, top, theirs), {trakt: all.linked.has(who), synced: all.synced.has(who), lists: true, watched: true}).some(item => item.on && (item.id === 'up-next' || item.id === 'new-for-you'));

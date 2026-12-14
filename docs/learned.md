@@ -2016,11 +2016,19 @@ notifications, GR the source graph, TS the test suite) and a number. Confidence:
   lists, so it did not help either.
 - Rule:
   - Up Next after a finish, Trakt connected: Trakt's 2xx for an episode's stop at 80% or more (at once, or late from the outbox)
-    reads Up Next's one page there and then. One Trakt call a finish, only where a page is kept already (someone whose Up Next
-    was never asked for has nothing read), under Trakt's wait and refusals as any read.
+    has Up Next's one page read: once a person, at the end of the try that sent it (after every call of that try), and only after
+    what Trakt was told is noted, so an app's tick straight after the stop finds the title told as watched and adds no second
+    play. Never sharing a read begun before it. One Trakt call a finish, counted with the try's calls (none once the try made its
+    own: BATCH), only where a page is kept already (someone whose Up Next was never asked for has nothing read), under Trakt's
+    wait and refusals as any read; a read that fails leaves the page and its time as they were.
+  - Not known: whether Trakt's Up Next has the finish the moment Trakt answers the stop (it is worked out on Trakt's side; nothing
+    here or in Trakt's reference says how soon). So the page read is kept as if a minute short of its age: the next ask after a
+    minute reads it again behind, and a Trakt that lagged is put right within a minute rather than the page's five (and AIOMetadata's
+    own five after it).
   - A change declared direct is taken at any hour: before the day's hour (04:00, RECS_HOUR) the Recommended and Up Next step takes
     whoever a change marked (a finish Trakt does not hear of; a save that moved their content limit or Watched titles), found by one
-    look by kind, and nobody else.
+    look by kind (of people still in the hub), and nobody else; a mark the step cannot take (their hub's or group's Home not found)
+    is let go, so no run before the hour reads everyone for it again.
   - Their activity is stamped (`played`) for a call Trakt took late only when it changed a list a row is made from (history,
     watchlist, dropped shows, a list of theirs). A start, pause or stop, or a spot cleared, changes what Trakt shows them watching
     and its paused spots, which no row reads, and the app's own report stamped their activity as it came.
@@ -2035,7 +2043,7 @@ notifications, GR the source graph, TS the test suite) and a number. Confidence:
   hub makes anew reaches a kept copy only at the next open past its age, behind AIOMetadata's cacheTTL.
 - Code: `src/graph.ts` (Edge `tick`, Node `by` and `cache`; pages on `played`, recs on `rows`, shelf on `mylists`, setups on
   `picks`, `shelf`, `services`), `worker/graph.ts` (MARKS, Where), `worker/rows.ts` (nextAgain, pageDue), `worker/trakt.ts`
-  (LISTED, told), `worker/recs.ts` (marked, limitsMoved, recsDue), `worker/ahead.ts` (nightly), `worker/shelf.ts` (shelfDue,
+  (LISTED, told, Took, nextReads, read `fresh`), `worker/front.ts` (scrobble), `worker/recs.ts` (marked, unmarked, limitsMoved, recsDue), `worker/ahead.ts` (nightly), `worker/shelf.ts` (shelfDue,
   shelfAgain), `tests/api.test.mjs`, `tests/aiom.test.mjs`
 
 ## The test suite

@@ -30,7 +30,7 @@ import type {Kept, Limit, Row, Settings} from '../src/data';
 import {aboves} from './homes';
 import type {Level} from './homes';
 import type {Env} from './util';
-import {getSecret, now, oldestFirst, plain, stayed} from './util';
+import {getSecret, now, oldestFirst, plain} from './util';
 import {NODES, hourOf} from '../src/graph';
 import {INTEREST, downloadsOf, hiddenIn, hiddenKept, hiddenShows, interestOf, interestRule, keysOf, listedOf, watchedOf} from './rows';
 import type {Download, Interest} from './rows';
@@ -98,8 +98,11 @@ export async function scan(env: Env): Promise<Scan> {
 export const dayHour = (env: Env) => hourOf('recs', env);
 /* Before that hour the two steps take only whoever a change marked (their row kept at 0: limitsMoved, below; ahead.ts, watchedMore),
    so a finish or another content limit does not wait for it (learned:D-GR-1). One look by kind (rows_cache_kind) tells whether there
-   is anyone; nobody who left counts. */
-export const marked = async (env: Env) => !!await env.DB.prepare(`SELECT 1 FROM rows_cache c WHERE c.kind IN (?, ?) AND c.at = 0 AND ${stayed('c.hub', 'c.person')} LIMIT 1`).bind(RECS, AHEAD).first();
+   is anyone: someone still in the hub (a row of someone gone or away is never taken, so it never counts). A mark the step cannot take
+   (their hub's or group's Home not found) is let go (unmarked), so no run before the hour reads everyone for it again. */
+export const marked = async (env: Env) => !!await env.DB.prepare('SELECT 1 FROM rows_cache c JOIN people p ON p.hub = c.hub AND p.id = c.person AND p.left_at = 0 WHERE c.kind IN (?, ?) AND c.at = 0 LIMIT 1').bind(RECS, AHEAD).first();
+/* A mark let go: due as any row a day old (at 1), at the day's hour, never before it. */
+export const unmarked = (env: Env, hub: string, person: string, kind: string) => env.DB.prepare('UPDATE rows_cache SET at = 1 WHERE hub = ? AND person = ? AND kind = ? AND at = 0').bind(hub, person, kind);
 /* What a person's Recommended rows are made under: their content limit and whether Watched titles is Shown everywhere, from the
    hub's, their group's and their own settings. */
 const madeUnder = (defaults: Settings, theirs: Partial<Settings> | undefined, own: Partial<Settings> | undefined) => {
@@ -134,10 +137,10 @@ export async function recommend(env: Env, when: number, all?: Scan, early = fals
   const due: {hub: string; person: string; limit: Limit; shown: boolean; at: number}[] = [];
   const off: D1PreparedStatement[] = [];
   for (const row of people) {
-    const top = tops.get(row.hub), group = groups.find(item => item.hub === row.hub && item.id === row.grp);
-    if (!top || !group) continue;
+    const top = tops.get(row.hub), group = groups.find(item => item.hub === row.hub && item.id === row.grp), before = kept.get(`${row.hub}/${row.id}/${RECS}`);
+    if (!top || !group) {if (before?.at === 0) off.push(unmarked(env, row.hub, row.id, RECS)); continue;}
     const theirs = JSON.parse(group.data) as Level & {settings: Partial<Settings>}, own = JSON.parse(row.data) as Kept & {settings: Partial<Settings>};
-    const {limit, shown} = madeUnder(top.defaults, theirs.settings, own.settings), before = kept.get(`${row.hub}/${row.id}/${RECS}`);
+    const {limit, shown} = madeUnder(top.defaults, theirs.settings, own.settings);
     if (early && before?.at !== 0) continue;
     // Whether either row is on their Home, whatever accounts they have: without anything watched there is simply nothing to keep.
     const on = rowsOf(own, above(`${row.hub}/${row.grp}`, top, theirs), {trakt: true, lists: true, watched: true}).some(item => item.on && (item.id === 'recommended-movies' || item.id === 'recommended-series'));

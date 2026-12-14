@@ -496,14 +496,20 @@ export function partlyOf(plays: Play[]): (Item & {at: number; share: number})[] 
    never what the hub adds or works out itself (For you's Pick back up asks TMDB about those shows itself). */
 export const upNextOf = async (env: Env, hub: string, person: string) => await linkOf(env, hub, person) ? itemsOf(env, hub, person, SERVED['up-next'], 50) : [];
 /* Their Up Next read again now, after Trakt took an episode as finished (worker/graph.ts, `played` on their pages; learned:D-GR-1):
-   one call, as an ask past its age would make, so the first open after the finish has it, where it used to answer what was kept
-   and read Trakt behind (and AIOMetadata then kept that old answer for the row's time). Only a page kept already: someone whose Up
-   Next was never asked for has nothing read for a row they may not have. Trakt not answering, waiting, or wanting connecting again:
-   as for any read (trakt.ts, read), the page kept stays and is read again on the next ask. */
+   one call, read after every call of the try that sent the finish (trakt.ts, nextReads), never sharing a read begun before it
+   (trakt.ts, read: `fresh`), so the first open after the finish has it, where it used to answer what was kept and read Trakt
+   behind (and AIOMetadata then kept that old answer for the row's time). Only a page kept already: someone whose Up Next was never
+   asked for has nothing read for a row they may not have. Kept as read AGAIN seconds before it is past its age, so the next ask
+   after that reads it behind once more: should Trakt's Up Next lag its own answer to the finish (not known: learned:D-GR-1), that
+   is put right within a minute, not five. Trakt not answering, waiting, or wanting connecting again: the page and its time stay
+   exactly as they were. */
+const AGAIN = 60;
 export async function nextAgain(env: Env, hub: string, person: string) {
   const row = SERVED['up-next'], kind = row.cache ?? row.kind;
-  const kept = heldOf((await env.DB.prepare('SELECT kind, at, items FROM rows_cache WHERE hub = ? AND person = ? AND kind = ?').bind(hub, person, kind).all<{kind: string; at: number; items: string}>()).results).get(kind);
-  if (kept) await readPage(env, hub, person, row, 1, [kind], kept);
+  if (!await env.DB.prepare('SELECT 1 FROM rows_cache WHERE hub = ? AND person = ? AND kind = ?').bind(hub, person, kind).first()) return;
+  const got = await read<Answer>(env, hub, person, ASK.next, {pages: 0, fresh: true});
+  if (!Array.isArray(got)) return;
+  await env.DB.prepare('UPDATE rows_cache SET at = ?, items = ? WHERE hub = ? AND person = ? AND kind = ?').bind(now() - readAge(row) + AGAIN, JSON.stringify(ITEMS.next(got)), hub, person, kind).run();
 }
 /* A page of theirs a change made here moved, due to be read again on the next ask (worker/graph.ts, `played` on their pages): their
    hidden shows, after a show dropped or un-dropped (front.ts, listmoves.ts) or one Trakt says changed (sync.ts); their history, after

@@ -336,8 +336,9 @@ export async function sendFor<T>(env: Env, hub: string, person: string, path: st
    bytes (by what Trakt says its length is, else by its text) is not parsed: null, with `over` set. A Worker on the Free plan
    has about ten milliseconds of processor time a run, and parsing megabytes would end the run. */
 /* `paging`, when given, hears how many pages Trakt has, and the answer's status (`status`: 0 for no answer), so a reader can tell a
-   list that is not there (404) from one Trakt did not give just now. */
-export async function read<T>(env: Env, hub: string, person: string, path: string, paging?: {pages: number; most?: number; over?: boolean; status?: number}): Promise<T | null> {
+   list that is not there (404) from one Trakt did not give just now. `fresh`: never the answer of a read begun before this was
+   asked (one that began before what it must see, as a finish Trakt just took: rows.ts, nextAgain); others may still share it. */
+export async function read<T>(env: Env, hub: string, person: string, path: string, paging?: {pages: number; most?: number; over?: boolean; status?: number; fresh?: boolean}): Promise<T | null> {
   // The same read of the same person's asked for again while it is under way (a Home opening asks for several rows at once, and
   // each finds the same kept page stale) is one call to Trakt: the others wait for its answer. Within one running copy of the
   // Worker; another copy asking at the same moment still makes its own.
@@ -346,7 +347,7 @@ export async function read<T>(env: Env, hub: string, person: string, path: strin
   // read is the one shared from then on: Workers tie a call to the request that made it, and one given up on by its asker, or cut
   // off, may never answer the others nor let go of its place here: borrowed, util.ts, learned:L-CF-03.)
   const share = () => {const made = readOnce<T>(env, hub, person, path, paging?.most).finally(() => {if (reading.get(key)?.made === made) reading.delete(key);}); if (reading.size > 500) reading.clear(); reading.set(key, {at: Date.now(), made}); return made;};
-  const shared = under && Date.now() - under.at < SHARED ? await borrowed(under.made, under.at + SHARED - Date.now()) : undefined;
+  const shared = !paging?.fresh && under && Date.now() - under.at < SHARED ? await borrowed(under.made, under.at + SHARED - Date.now()) : undefined;
   const got = (shared ? shared.value : await share()) as Read<T>;
   if (paging) {paging.pages = got.pages; paging.status = got.status; if (got.over) paging.over = true;}
   return got.value;
@@ -489,18 +490,23 @@ const targetOf = ({progress: _, ...target}: Record<string, unknown>) => target a
    that runs past LINE_WAIT is given up on (Workers tie a call to the request that made it, and one given up on by its asker may
    never answer, nor settle should its request be cut off: borrowed, util.ts, learned:L-CF-03). */
 const lines = new Map<string, Promise<void>>(), LINE_WAIT = 15;
-export async function deliver(env: Env, hub: string, person: string, item: string, call: Call, made = now()): Promise<'sent' | 'kept' | 'off'> {
-  const who = `${hub}/${person}`, before = lines.get(who);
-  let over = () => {};
-  const mine = new Promise<void>(done => {over = done;});
+/* `took`: told of the calls this made and of a finish Trakt took (Took, below), for a caller that reads Up Next itself once it has
+   noted what Trakt was told (front.ts, scrobble; sweep). Without it, a finish taken here (one kept before, sent behind this) has Up
+   Next read once their line is let go. */
+export async function deliver(env: Env, hub: string, person: string, item: string, call: Call, made = now(), took?: Took): Promise<'sent' | 'kept' | 'off'> {
+  const who = `${hub}/${person}`, before = lines.get(who), mine = took ?? taking();
+  let over = () => {}, got: 'sent' | 'kept' | 'off';
+  const line = new Promise<void>(done => {over = done;});
   if (lines.size > 500 && !before) lines.clear();
-  lines.set(who, mine);
+  lines.set(who, line);
   try {
     if (before) await borrowed(before, LINE_WAIT * 1000);
-    return await deliverNow(env, hub, person, item, call, made, !!before);
-  } finally {if (lines.get(who) === mine) lines.delete(who); over();}
+    got = await deliverNow(env, hub, person, item, call, made, !!before, mine);
+  } finally {if (lines.get(who) === line) lines.delete(who); over();}
+  if (!took) await nextReads(env, mine);
+  return got;
 }
-async function deliverNow(env: Env, hub: string, person: string, item: string, call: Call, made: number, behind: boolean): Promise<'sent' | 'kept' | 'off'> {
+async function deliverNow(env: Env, hub: string, person: string, item: string, call: Call, made: number, behind: boolean, took: Took): Promise<'sent' | 'kept' | 'off'> {
   const keep = (tries: number, next: number, doubt: number, held: number | null = null) => env.DB.prepare('INSERT INTO trakt_outbox (hub, person, item, kind, path, body, made, tries, next, doubt, held) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
     .bind(hub, person, item, call.kind, call.path, JSON.stringify(call.body), made, tries, next, doubt, held);
   const ended = env.DB.prepare("DELETE FROM trakt_outbox WHERE hub = ? AND person = ? AND item = ? AND kind IN ('start', 'pause')").bind(hub, person, item);
@@ -516,14 +522,14 @@ async function deliverNow(env: Env, hub: string, person: string, item: string, c
   // Something already waiting for them: this one goes behind it, and the line is tried now.
   if (line?.queued) {
     await env.DB.batch([ended, keep(0, 0, 0)]);
-    return await flush(env, {hub, person}) ? 'kept' : 'sent';
+    return await flush(env, {hub, person}, BATCH, {left: 0, calls: 0}, took) ? 'kept' : 'sent';
   }
   // (An 'untick' found its play and could not remove it: the play's id is kept with it, so the next try does not look again.)
-  // Taken at once, while the app's report is still being handled: nothing of theirs is stamped (the report did that), but a finish
-  // has their Up Next read again (told).
-  const got = await once(env, hub, person, call.kind, call.path, call.body);
+  // Taken at once, while the app's report is still being handled: nothing of theirs is stamped (the report did that). A finish is
+  // told to the caller (`took`), never read here: their line is still held, and what Trakt was told is not noted yet (front.ts).
+  const got = await once(env, hub, person, call.kind, call.path, call.body); took.calls++;
   if (got.status === null) return 'off';
-  if (taken(got.status)) {if (got.status! < 300) {await room(env, hub, person, call.kind, call.body); await follow(env, 'played', {...told(call.kind, call.body), hub, person, stamp: false});} return 'sent';}
+  if (taken(got.status)) {if (got.status! < 300) {await room(env, hub, person, call.kind, call.body); if (told(call.kind, call.body).finish) took.finished.set(`${hub}/${person}`, {hub, person});} return 'sent';}
   await keep(1, now() + wait(0, got.after), got.status === 429 ? 0 : now(), holding(got.status)).run();
   return 'kept';
 }
@@ -634,6 +640,20 @@ async function undo(env: Env, hub: string, person: string, path: string, body: U
    episode, FINISHED_PCT or more, as a stop or as the history add a late one becomes: late) has their Up Next read again (`finish`).
    `status`: Trakt's answer (2xx for a finish; none known yet: as taken). */
 const LISTED = new Set<Call['kind']>(['mark', 'unwatch', 'untick', 'heart', 'unheart', 'drop', 'undrop', 'unlist']);
+/* What a try sent (`calls`, the outside calls it made) and whose finishes Trakt took in it (`finished`, by hub and person). Their
+   Up Next is read once a person, after every call of the try, and after whoever sent the finish noted what Trakt was told: a tick
+   that comes meanwhile finds the title told as watched and adds no second play (front.ts, scrobble). */
+export interface Took {finished: Map<string, {hub: string; person: string}>; calls: number}
+export const taking = (): Took => ({finished: new Map(), calls: 0});
+/* Their Up Next read again for each finish in `took` (worker/graph.ts, `played` on their pages: rows.ts, nextAgain), one call each,
+   counted with the try's: none once it has made `most`, the next ask reading it behind as before. */
+export async function nextReads(env: Env, took: Took, most = Infinity) {
+  for (const {hub, person} of took.finished.values()) {
+    if (took.calls >= most) break;
+    took.calls++; await follow(env, 'played', {hub, person, finish: true, stamp: false});
+  }
+  took.finished.clear();
+}
 const told = (kind: Call['kind'], body: Record<string, unknown>, status = 200): Omit<Where, 'hub'> => ({
   ...(LISTED.has(kind) ? {} : {stamp: false as const}),
   ...(kind === 'stop' && status >= 200 && status < 300 && 'episode' in body && Number(body.progress) >= FINISHED_PCT ? {finish: true} : {})});
@@ -674,7 +694,7 @@ function missing(answer: unknown, bodies: Record<string, unknown>[]) {
 /* Tries what is waiting and due, oldest first: one person's, or everyone's (the cron). Whether anything is left waiting.
    `most`: how many calls this try may send, a call that carried several counted once, and a short wait's second try (attempt)
    counted too. `patience`: how long it may sit out the short waits Trakt asks for, all told (none: it leaves them, as it always did). */
-export async function flush(env: Env, only?: {hub: string; person: string}, most = BATCH, patience: Patience = {left: 0, calls: 0}) {
+export async function flush(env: Env, only?: {hub: string; person: string}, most = BATCH, patience: Patience = {left: 0, calls: 0}, took?: Took) {
   // A call waits while one before it for the same person is not due yet, or is being sent: their calls stay in order.
   // Not behind a tick being taken back, though, when it is a start, pause or stop: that one reads Trakt first, so it can wait
   // as long as Trakt holds reads off (undo), and what is being watched now is told apart from it.
@@ -691,18 +711,18 @@ export async function flush(env: Env, only?: {hub: string; person: string}, most
   const stuck = new Set<string>(), gone = new Set<number>(), list = (await due.all<Waiting>()).results, ids = (group: Waiting[]) => JSON.stringify(group.map(row => row.id));
   let undos = 0, calls = 0;
   const before = patience.calls, spent = () => calls + patience.calls - before;
-  // Whose Up Next this try read again after a finish: once a person, however many of their finishes land in it (after an outage).
-  const nexted = new Set<string>();
+  // Whose finishes Trakt took in this try: their Up Next is read at its end, once a person, after every call (nextReads), by this
+  // try, or by whoever passed `took` (deliver).
+  const mine = took ?? taking();
   // What became of a call (one row's, or several sent as one): done, or kept to try again, with the rest of that person's line.
   // (`wrote`: false when Trakt was only read, so nothing was sent that may have got through: `doubt` stays as it was.)
   const settle = async (group: Waiting[], got: {status: number | null; after: number}, body?: unknown, wrote = true) => {
     // Taken now, later than the app was answered: a list the hub reads from Trakt for their Home (rows.ts) moved, so their activity
     // is stamped and the copies that follow it are made again (kept.ts); a finish has their Up Next read again (told, LISTED).
     if (got.status === null || taken(got.status)) {
-      const at: Where = {...told(group[0].kind, JSON.parse(group[0].body) as Record<string, unknown>, got.status ?? 0), hub: group[0].hub, person: group[0].person}, who = `${at.hub}/${at.person}`;
-      if (at.finish && nexted.has(who)) delete at.finish; else if (at.finish) nexted.add(who);
+      const at: Where = {...told(group[0].kind, JSON.parse(group[0].body) as Record<string, unknown>, got.status ?? 0), hub: group[0].hub, person: group[0].person};
       await env.DB.batch([env.DB.prepare('DELETE FROM trakt_outbox WHERE id IN (SELECT value FROM json_each(?))').bind(ids(group)), ...(got.status === null ? [] : marks(env, 'played', at))]);
-      if (got.status !== null && got.status < 300) {await room(env, group[0].hub, group[0].person, group[0].kind, body ?? merged(group.map(one => JSON.parse(one.body) as Record<string, unknown>))); await follow(env, 'played', at);}
+      if (got.status !== null && got.status < 300) {await room(env, group[0].hub, group[0].person, group[0].kind, body ?? merged(group.map(one => JSON.parse(one.body) as Record<string, unknown>))); if (at.finish) mine.finished.set(`${group[0].hub}/${group[0].person}`, {hub: group[0].hub, person: group[0].person});}
       return;
     }
     // (Refused for a full list, nothing else of theirs waits for it: the rest of their line goes on, as `first` lets it.)
@@ -790,6 +810,8 @@ export async function flush(env: Env, only?: {hub: string; person: string}, most
     const got = seen === null ? await held(env, row.hub, row.person) : seen ? {status: 200, after: 0} : await once(env, row.hub, row.person, row.kind, path, body as Record<string, unknown>, patience); calls++;
     await settle([row], got, body, seen !== null);
   }
+  mine.calls += spent();
+  if (!took) await nextReads(env, mine, most);
   const left = only ? env.DB.prepare('SELECT 1 FROM trakt_outbox WHERE hub = ? AND person = ? LIMIT 1').bind(only.hub, only.person) : env.DB.prepare('SELECT 1 FROM trakt_outbox LIMIT 1');
   return !!await left.first();
 }
@@ -868,7 +890,7 @@ export async function sweep(env: Env) {
   const rows = (await env.DB.prepare(`SELECT hub, person, item, position, duration, over, ids, updated, scrobbled_was, (SELECT matching FROM sync y WHERE y.hub = plays.hub AND y.person = plays.person) AS synced FROM plays WHERE scrobbled IN ('playing', 'paused') AND updated < ? AND ${stayed('plays.hub', 'plays.person')} ORDER BY updated LIMIT ?`).bind(now() - QUIET, SWEEP)
     .all<{hub: string; person: string; item: string; position: number; duration: number; over: number; ids: string | null; updated: number; scrobbled_was: number | null; synced: number | null}>()).results;
   // (Trakt takes one write a second from a person: attempt paces them. Short waits it asks for are sat out, up to RUN_WAIT all told.)
-  const patience: Patience = {left: RUN_WAIT, calls: 0};
+  const patience: Patience = {left: RUN_WAIT, calls: 0}, took = taking();
   for (const row of rows) {
     if (!row.synced) {await env.DB.prepare('UPDATE plays SET scrobbled = NULL WHERE hub = ? AND person = ? AND item = ?').bind(row.hub, row.person, row.item).run(); continue;}
     const target = row.ids ? JSON.parse(row.ids) as Target : null;
@@ -879,8 +901,8 @@ export async function sweep(env: Env) {
     const far = row.duration ? progressOf(row.position, row.duration) : 0, progress = row.over && !endedOver(sat) ? Math.min(PAUSED_MOST, far) : far;
     // One with too little played ends as any such sitting does (briefEnd): no stop, a pause that takes "watching now" away.
     const short = !!sat && await briefRun(env, row.hub, row.person, row.item, sat, row.duration);
-    const got = target && short && row.duration ? await deliver(env, row.hub, row.person, row.item, {kind: 'pause', path: '/scrobble/pause', body: {...target, progress: await briefEnd(env, row.hub, row.person, row.item, sat!.started, row.position, row.duration)}}, row.updated)
-      : target && !short && progress >= 1 ? await deliver(env, row.hub, row.person, row.item, {kind: 'stop', path: '/scrobble/stop', body: {...target, progress}}, row.updated) : null;
+    const got = target && short && row.duration ? await deliver(env, row.hub, row.person, row.item, {kind: 'pause', path: '/scrobble/pause', body: {...target, progress: await briefEnd(env, row.hub, row.person, row.item, sat!.started, row.position, row.duration)}}, row.updated, took)
+      : target && !short && progress >= 1 ? await deliver(env, row.hub, row.person, row.item, {kind: 'stop', path: '/scrobble/stop', body: {...target, progress}}, row.updated, took) : null;
     // What Trakt was told, as an app's stop is recorded (front.ts, scrobble): a stop at FINISHED_PCT or more is a watch there, so it is
     // kept as 'watched', and a tick from the app within 12 hours adds no second play, Not me can take it off again, and drift knows the
     // hub told Trakt of it (learned:D-MK-1). Dated when Trakt got it: now, when it went at once; when it was last heard, when it waits
@@ -889,7 +911,10 @@ export async function sweep(env: Env) {
     if (short && row.scrobbled_was) await env.DB.prepare("UPDATE plays SET scrobbled = 'watched', scrobbled_at = ? WHERE hub = ? AND person = ? AND item = ?").bind(row.scrobbled_was, row.hub, row.person, row.item).run();
     else await env.DB.prepare('UPDATE plays SET scrobbled = ?, scrobbled_at = ? WHERE hub = ? AND person = ? AND item = ?').bind(watched ? 'watched' : 'stopped', watched && got === 'kept' ? row.updated : now(), row.hub, row.person, row.item).run();
   }
-  await flush(env, undefined, BATCH, patience);
+  // Then what waits, and last the Up Next of whoever finished something in all of it, while the step has made fewer than BATCH
+  // calls in all (the stops here and the outbox's): past that, the next ask reads it behind, as before.
+  await flush(env, undefined, BATCH, patience, took);
+  await nextReads(env, took, BATCH);
 }
 
 /* What of theirs is waiting for Trakt, oldest first, as their own page lists it when they open it: each with its title and what it

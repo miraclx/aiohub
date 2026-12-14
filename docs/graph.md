@@ -232,8 +232,10 @@ Trending stale for everyone at once, and nothing else.
      (`cache`: AIOMetadata keeps each row the hub serves for the setup's cacheTTL). What it showed, and what changed:
      - **Up Next after a finish, Trakt connected,** was ticked by its page's age: the first open after a finish answered the page
        kept (often hours old) and read Trakt behind, and AIOMetadata then kept that old answer five minutes more. Now Trakt's 2xx for
-       an episode's stop (80% or more, sent at once or late) reads Up Next's one page there and then (`played` on their pages,
-       `finish`: rows.ts, nextAgain): one Trakt call a finish, only for a page kept already, under Trakt's wait and refusals as any read.
+       an episode's stop (80% or more, sent at once or late) has Up Next's one page read (`played` on their pages, `finish`: rows.ts,
+       nextAgain): once a person at the end of the try that sent it, after what Trakt was told is noted (so a tick straight after
+       adds no second play: trakt.ts, Took), within the try's calls, only for a page kept already, never sharing an earlier read; kept
+       a minute short of its age, so a Trakt slow to show the finish is read again within a minute. A read that fails changes nothing.
      - **Up Next after a finish Trakt does not hear of, and Recommended after a new content limit or Watched titles,** were declared
        direct but waited for 04:00 (the step looked at nobody before its hour). Before the hour the step now takes whoever a change
        marked, found by one look by kind (rows_cache_kind; recs.ts, marked), nobody else. Recommended's change is now a mark: a save
