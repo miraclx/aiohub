@@ -195,8 +195,8 @@ const FirstRow = () => <li className="row locked fixed"><span className="row-art
    draw their first rows from, each its own way (the apps can show Next Up inside Continue Watching, a setting in Odin; Upcoming is
    its own row). One locked, greyed entry (no switch, no name, no
    Shuffle, no moving), so the rows that can be arranged are not pushed down, but opened like any row, to see what the three hold now:
-   read from the person's own server only then (worker/approws.ts), each a section of one sheet, and their posters on the line once
-   read, in that order. */
+   read from the person's own server only then (worker/approws.ts), each a shelf of one sheet (AppSheet), and their posters on the
+   line once read, in that order. */
 // `art`: the id of its picture, as the hub answers; `poster`: its address on this site, made from it (pages.tsx).
 export interface Seen {name: string; season?: number; episode?: number; title?: string; at?: number; runTime?: number; out?: string; art?: string; poster?: string}
 export interface AppRowsRead {signedIn: boolean; refused?: boolean; continueWatching: Seen[] | null; nextUp: Seen[] | null; upcoming: Seen[] | null}
@@ -210,26 +210,47 @@ function AppRow({posters, onOpen}: {posters?: string[]; onOpen: () => void}) {
 }
 // A time into a title, as a player says it: 1:05, 42:10, 1:02:03.
 const intoOf = (seconds: number) => {const h = Math.floor(seconds / 3600), m = Math.floor(seconds / 60) % 60, s = Math.floor(seconds % 60), two = (n: number) => String(n).padStart(2, '0'); return h ? `${h}:${two(m)}:${two(s)}` : `${m}:${two(s)}`;};
-// The day a title comes out, as this page says a date (dateOf, above), its year too when it isn't this one.
-const outOn = (day: string) => {const at = new Date(`${day}T12:00:00Z`); return `Out ${at.toLocaleDateString(undefined, {day: 'numeric', month: 'long', ...(at.getUTCFullYear() !== new Date().getUTCFullYear() ? {year: 'numeric'} : {}), timeZone: 'UTC'})}`;};
+/* The day a title comes out, as this page says a date (dateOf, above), its year too when it isn't this one. `short`: the chip on its
+   poster ("8 Jan"); otherwise the whole of it, for the card's full text ("Out 8 January"). */
+const outOn = (day: string, short = false) => {const at = new Date(`${day}T12:00:00Z`), said = at.toLocaleDateString(undefined, {day: 'numeric', month: short ? 'short' : 'long', ...(at.getUTCFullYear() !== new Date().getUTCFullYear() ? {year: 'numeric'} : {}), timeZone: 'UTC'}); return short ? said : `Out ${said}`;};
+// A card's whole text, for its title and what a screen reader says: the episode's own name too, and "Out" with the whole date.
 const seenLine = (item: Seen, resume: boolean) => [item.season !== undefined && item.episode !== undefined ? `Season ${item.season} · Episode ${item.episode}` : '', item.title ?? '', resume && item.at ? `${intoOf(item.at)} in` : '', item.out ? outOn(item.out) : ''].filter(Boolean).join(' · ');
+// A card's short line under the name: "S1 · E8", and how far in for Continue Watching. A film there says only how far in.
+const cardLine = (item: Seen, resume: boolean) => [item.season !== undefined && item.episode !== undefined ? `S${item.season} · E${item.episode}` : '', resume && item.at ? `${intoOf(item.at)} in` : ''].filter(Boolean).join(' · ');
+/* One title as a poster card, as the player's own Home draws it: its poster (a show's for an episode), its name on one line, and the
+   short line. Continue Watching has a thin bar under the poster for how far in, where both that and the length are known (a card
+   without one keeps its place, so the names line up); Upcoming has the day it comes out as a chip on the poster. */
+function SeenCard({item, resume}: {item: Seen; resume: boolean}) {
+  const line = cardLine(item, resume), whole = [item.name, seenLine(item, resume)].filter(Boolean).join(' · '), part = resume && item.at && item.runTime ? Math.min(1, item.at / item.runTime) : undefined;
+  return <li className="shelf-card" title={whole} aria-label={whole}>
+    <span className="shelf-art">{item.poster ? <Pictures urls={[item.poster]}/> : <Posters seed={item.name}/>}{item.out && <em className="shelf-date">{outOn(item.out, true)}</em>}</span>
+    {resume && <span className={`bar${part === undefined ? ' unknown' : ''}`} aria-hidden="true">{part !== undefined && <i style={{width: `${(part * 100).toFixed(1)}%`}}/>}</span>}
+    <strong aria-hidden="true">{item.name}</strong>{line && <small aria-hidden="true">{line}</small>}
+  </li>;
+}
+/* Continue Watching, Next Up and Upcoming, opened from the entry on a person's Home (AppRow; learned:D-HM-4): laid out as the player's
+   own Home has them, three shelves, each a row of poster cards (SeenCard) and its count in its name. A shelf scrolls sideways on a
+   phone and wraps into a grid where the sheet is wide (styles.css, .shelf). While it is read, and where nothing can be shown (not
+   signed in, turned away, unread, or empty), each shelf keeps its place with blank cards, as a Home row with nothing does, and says
+   why in one line. */
 function AppSheet({mine, read, reading, error, onClose}: {mine: boolean; read?: AppRowsRead; reading: boolean; error?: string; onClose: () => void}) {
-  const your = mine ? 'your' : 'their';
-  const leadOf = (id: AppRowId) => id === 'continueWatching' ? `What ${mine ? 'you’ve' : 'they’ve'} started and not finished.`
-    : id === 'nextUp' ? `The next episode of each show ${mine ? 'you’re' : 'they’re'} watching.`
-    : `What’s coming out soon: new episodes of ${your} shows and films on ${your} watchlist.`;
-  const section = (id: AppRowId, list: Seen[] | null) => !list ? <p className="muted">Couldn’t read this just now. Try again in a moment.</p>
-    : !list.length ? <p className="empty">Nothing in it right now.</p>
-    : <ul className="feed plays app-titles">{list.map((item, n) => <li key={n}><span className="thumb">{item.poster ? <Pictures urls={[item.poster]}/> : <Posters seed={item.name}/>}</span>
-      <div><strong className="title">{item.name}</strong>{seenLine(item, id === 'continueWatching') && <small>{seenLine(item, id === 'continueWatching')}</small>}</div></li>)}</ul>;
-  return <Sheet title={FIRST} onClose={onClose}>
-    <p className="muted sheet-lead">What these hold now, as {your} own server has them. The player adds them itself, first on Home, each app its own way (some can show Next Up inside Continue Watching; Upcoming is its own row), so they can’t be moved, renamed or switched off.</p>
-    {reading && !read ? <p className="muted" role="status">Reading {your} server…</p>
-      : error ? <p className="muted">{error}</p>
-      : !read ? null
-      : !read.signedIn ? <p className="muted">The hub isn’t signed in to {your} server yet, so it can’t look. It is once {mine ? 'you sign' : 'they sign'} in to an app with this hub.</p>
-      : read.refused ? <p className="muted">{mine ? 'Your' : 'Their'} server turned the hub’s sign-in away, so it can’t look right now.</p>
-      : APP_LISTS.map(({id, title}) => <section key={id} className="app-list" aria-label={title}><h3 className="sheet-sub">{title}</h3><p className="muted sheet-lead">{leadOf(id)}</p>{section(id, read[id])}</section>)}
+  // What was read last stays while it is read again.
+  const your = mine ? 'your' : 'their', shown = !error && read?.signedIn && !read.refused ? read : undefined;
+  const blank = (id: AppRowId, say?: string) => <div className="shelf-empty"><Posters seed={id} blank/>{say && <p className="muted"><span>{say}</span></p>}</div>;
+  const shelf = (id: AppRowId, list: Seen[] | null) => !list ? blank(id, 'Couldn’t read this just now.') : !list.length ? blank(id, 'Nothing here now.')
+    : <ul className="shelf">{list.map((item, n) => <SeenCard key={n} item={item} resume={id === 'continueWatching'}/>)}</ul>;
+  const status = reading && !read ? <p className="muted" role="status">Reading {your} server…</p>
+    : error ? <p className="muted">{error}</p>
+    : !read ? null
+    : !read.signedIn ? <p className="muted">The hub isn’t signed in to {your} server yet. It is once {mine ? 'you sign' : 'they sign'} in to an app with this hub.</p>
+    : read.refused ? <p className="muted">{mine ? 'Your' : 'Their'} server turned the hub’s sign-in away just now.</p>
+    : null;
+  return <Sheet title={FIRST} onClose={onClose} wide>
+    <p className="muted sheet-lead">As {your} server has them now. The player puts these first.</p>
+    {status}
+    {APP_LISTS.map(({id, title}) => <section key={id} className="app-list" aria-label={title}>
+      <h3 className="sheet-sub">{title}{shown?.[id] && <span className="shelf-count"> · {shown[id].length}</span>}</h3>
+      {shown ? shelf(id, shown[id]) : blank(id)}</section>)}
   </Sheet>;
 }
 function FolderItem({folder, index, from, onRename, onHide}: {folder: Folder; index: number; from?: React.ReactNode; onRename: (title: string) => void; onHide: (hidden: boolean) => void}) {

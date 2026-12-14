@@ -213,6 +213,36 @@ section + section { margin-top: 44px; }
 .strip { margin: 0 -20px 14px; }
 .strip :is(.posters, .covers) { overflow-x: auto; mask-image: none; -webkit-mask-image: none; padding: 0 20px 8px; scroll-snap-type: x proximity; scroll-padding: 20px; -webkit-overflow-scrolling: touch; }
 .strip span { scroll-snap-align: start; background-color: var(--raised); }
+/* Continue Watching, Next Up and Upcoming (home.tsx, AppSheet): each a shelf of poster cards, as the player's own Home has them. On a
+   phone a shelf scrolls sideways edge to edge of the sheet, card by card, with no scrollbar; where the sheet is wide it wraps into a
+   grid, in a wider sheet (ui.tsx, Sheet: `wide`). A card is a little larger than a Home row's posters, wide enough for "S2 · E4 ·
+   39:30 in". Blank cards keep an empty or unread shelf's place. */
+.shelf, .shelf-empty { --card: 100px; }
+.shelf { list-style: none; margin: 0 -20px; padding: 0 20px 2px; display: flex; gap: 12px; overflow-x: auto; scroll-snap-type: x mandatory; scroll-padding: 0 20px; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
+.shelf::-webkit-scrollbar { display: none; }
+.shelf-card { flex: 0 0 var(--card); width: var(--card); min-width: 0; display: grid; align-content: start; scroll-snap-align: start; }
+.shelf-art { position: relative; display: block; }
+.shelf-art .posters { mask-image: none; -webkit-mask-image: none; }
+.shelf-art .posters span { flex: 0 0 100%; border-radius: 9px; background-color: var(--raised); }
+.shelf-art .posters span:nth-child(n+2) { display: none; }
+/* The day an Upcoming title comes out, on its poster's top corner (a poster's name and art sit lower): dark, so it reads on any
+   picture. */
+.shelf-date { position: absolute; right: 6px; top: 6px; font-style: normal; font-size: 11px; font-weight: 650; line-height: 1; padding: 4px 7px; border-radius: 999px; background: #000c; color: var(--text); white-space: nowrap; }
+/* How far in, thinner than a play's bar (.bar); a card without one keeps its height, so the names line up. */
+.shelf-card .bar { height: 3px; margin-top: 6px; }
+.shelf-card .bar.unknown { visibility: hidden; }
+.shelf-card strong { margin-top: 7px; font-size: 13px; font-weight: 600; line-height: 1.3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.shelf-card small { font-size: 12px; line-height: 1.3; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.shelf-empty .posters span { flex-basis: var(--card); }
+/* Why a shelf is blank, on its blank cards, so the shelf is the same height as one with titles. */
+.shelf-empty { position: relative; }
+.shelf-empty p { position: absolute; inset: 0; display: grid; place-items: center; padding: 0 20px; text-align: center; font-size: 14px; }
+.shelf-empty p span { padding: 6px 14px; border-radius: 999px; background: color-mix(in srgb, var(--bg) 88%, transparent); }
+.shelf-count { font-weight: 400; }
+@media (min-width: 640px) {
+  .shelf { margin: 0; padding: 0; overflow: visible; display: grid; grid-template-columns: repeat(auto-fill, minmax(var(--card), 1fr)); row-gap: 16px; }
+  .shelf-card { width: auto; }
+}
 .show-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-top: 20px; background: var(--surface); border-radius: 14px; padding: 12px 14px; }
 /* Shuffle sits right above Show on Home, its one line under its name. */
 .show-row > span { display: grid; gap: 2px; min-width: 0; }
@@ -312,6 +342,7 @@ input:not([type=range]):focus { outline: 2px solid var(--accent); outline-offset
 /* sheet */
 .sheet { border: 0; padding: 0; background: transparent; color: inherit; width: min(560px, 100vw); max-width: 100vw; max-height: 100dvh; margin: auto auto 0; }
 @media (min-width: 640px) { .sheet { margin: auto; } }
+.sheet.wide { width: min(720px, 100vw); }
 .sheet::backdrop { background: #000a; backdrop-filter: blur(3px); }
 .sheet-body { background: var(--bg); border: 1px solid var(--line); border-radius: 22px 22px 0 0; padding: 20px 20px calc(24px + env(safe-area-inset-bottom, 0px)); max-height: 88dvh; overflow-y: auto; }
 @media (min-width: 640px) { .sheet-body { border-radius: 22px; } }

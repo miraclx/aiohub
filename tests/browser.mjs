@@ -1202,7 +1202,7 @@ assert.equal(await guest.locator('.rows li', {hasText: 'Watchlist'}).locator('.r
 await both(guest, '13e-home-own-rows', guest.locator('.rows'));
 // Continue Watching, Next Up and Upcoming on her own Home (learned:D-HM-4): one locked entry first, greyed, with nothing to drag or
 // switch; opened, one sheet with the three as her own server has them now, read only then (its answer stood in for here:
-// tests/api.test.mjs has the read itself), each a section, and their posters on the line after.
+// tests/api.test.mjs has the read itself), each a shelf of poster cards, and their posters on the line after.
 {const fixed = guest.locator('.rows > li.fixed'), first = fixed.first(); let asked = 0;
   assert.deepEqual(await fixed.locator('h3').allTextContents(), ['Continue Watching, Next Up and Upcoming']);
   assert.equal(await first.locator('[role=switch], .grip').count(), 0); assert.ok(Number(await first.evaluate(row => getComputedStyle(row).opacity)) < 1);
@@ -1210,12 +1210,23 @@ await both(guest, '13e-home-own-rows', guest.locator('.rows'));
   assert.equal(asked, 0, 'nothing read until it is opened');
   await first.getByRole('button', {name: 'About Continue Watching, Next Up and Upcoming'}).click(); const sheet = guest.getByRole('dialog', {name: 'Continue Watching, Next Up and Upcoming'});
   await sheet.getByText('Quiet Film').waitFor(); assert.equal(asked, 1);
-  assert.deepEqual(await sheet.locator('.app-list h3').allTextContents(), ['Continue Watching', 'Next Up', 'Upcoming']);
-  const part = name => sheet.getByRole('region', {name});
-  assert.deepEqual(await part('Continue Watching').locator('.app-titles small').allTextContents(), ['1:05 in', 'Season 1 · Episode 2 · Row 2 · 16:36 in']);
-  await part('Next Up').getByText('Nothing in it right now.').waitFor();
-  assert.match(await part('Upcoming').locator('.app-titles small').first().textContent(), /^Season 2 · Episode 1 · Return · Out (January 8, 2027|8 January 2027)$/);
-  assert.match(await part('Upcoming').locator('.sheet-lead').textContent(), /coming out soon/);
+  // Laid out as the player's Home: three shelves of poster cards, each named with its count, under one short lead.
+  assert.equal(await sheet.locator('.sheet-lead').textContent(), 'As your server has them now. The player puts these first.');
+  assert.deepEqual(await sheet.locator('.app-list h3').allTextContents(), ['Continue Watching · 2', 'Next Up · 0', 'Upcoming · 1']);
+  const part = name => sheet.getByRole('region', {name}), going = part('Continue Watching').locator('.shelf-card');
+  // A card: the name, then a short line (no episode title); the whole of it in its title and label, so nothing is lost.
+  assert.deepEqual(await going.locator('strong').allTextContents(), ['Quiet Film', 'Harbour Lights']);
+  assert.deepEqual(await going.locator('small').allTextContents(), ['1:05 in', 'S1 · E2 · 16:36 in']);
+  assert.deepEqual(await going.evaluateAll(cards => cards.map(card => [card.title, card.getAttribute('aria-label')])), [['Quiet Film · 1:05 in', 'Quiet Film · 1:05 in'], ['Harbour Lights · Season 1 · Episode 2 · Row 2 · 16:36 in', 'Harbour Lights · Season 1 · Episode 2 · Row 2 · 16:36 in']]);
+  // How far in, a thin bar under the poster, only where both that and the length are known; the other card keeps its place.
+  assert.equal(await going.nth(0).locator('.bar i').evaluate(bar => bar.style.width), '1.1%'); assert.equal(await going.nth(1).locator('.bar i').count(), 0);
+  {const [one, two] = await going.locator('strong').evaluateAll(names => names.map(name => name.getBoundingClientRect().top)); assert.equal(one, two, 'the names line up');}
+  // An empty shelf keeps its place with blank cards, and says so.
+  await part('Next Up').getByText('Nothing here now.').waitFor(); assert.ok(await part('Next Up').locator('.shelf-empty .posters span.blank').count() > 0); assert.equal(await part('Next Up').locator('.shelf-card').count(), 0);
+  // Upcoming: the day it comes out as a chip on the poster, its year as it isn't this one; no "Out".
+  const soon = part('Upcoming').locator('.shelf-card');
+  assert.match(await soon.locator('.shelf-date').textContent(), /^(Jan 8, 2027|8 Jan 2027)$/); assert.equal(await soon.locator('small').textContent(), 'S2 · E1');
+  assert.match(await soon.getAttribute('aria-label'), /^Harbour Lights · Season 2 · Episode 1 · Return · Out (January 8, 2027|8 January 2027)$/);
   await sheet.getByRole('button', {name: 'Close'}).click(); await first.locator('.row-art .posters span:not(.blank)').first().waitFor();
   await first.getByRole('button', {name: 'About Continue Watching, Next Up and Upcoming'}).click(); await sheet.getByText('Quiet Film').waitFor(); assert.equal(asked, 2, 'read again each time it is opened');
   await sheet.getByRole('button', {name: 'Close'}).click(); await guest.unroute('**/api/firstrows*');}

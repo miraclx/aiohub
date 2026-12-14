@@ -68,10 +68,11 @@ export function Chips({all, value, onChange}: {all: string[]; value: string[]; o
     return <button key={item} type="button" aria-pressed={on} className={on ? 'on' : ''} onClick={() => onChange(on ? value.filter(other => other !== item) : [...value, item])}>{item}</button>;
   })}</div>;
 }
-export function Sheet({title, onClose, children}: {title: string; onClose: () => void; children: ReactNode}) {
+// `wide`: room for a grid of poster cards where the screen has it (home.tsx, AppSheet); a phone's is the same.
+export function Sheet({title, onClose, children, wide}: {title: string; onClose: () => void; children: ReactNode; wide?: boolean}) {
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {ref.current?.showModal();}, []);
-  return <dialog ref={ref} className="sheet" aria-label={title} onClose={onClose} onClick={event => {if (event.target === ref.current) onClose();}}>
+  return <dialog ref={ref} className={`sheet${wide ? ' wide' : ''}`} aria-label={title} onClose={onClose} onClick={event => {if (event.target === ref.current) onClose();}}>
     <div className="sheet-body"><header><h2>{title}</h2><button type="button" className="ghost" onClick={onClose} aria-label="Close">✕</button></header>{children}</div>
   </dialog>;
 }

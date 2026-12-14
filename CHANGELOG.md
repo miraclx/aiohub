@@ -11,6 +11,10 @@ Newest first. Dates are the commit dates on `main`.
   minute after a play stops, as before, so a seek or the next episode carries on. The version you’re given while it’s held now says
   whose play it is: "Ben is playing for your watch session.", or "Your other screen is playing for your watch session." when it’s a
   device of yours. learned:D-WT-1.
+- Continue Watching, Next Up and Upcoming look like the player's own Home when you open them: three shelves of posters, each
+  named with how many it holds. A card shows the show or film, its season and episode, and for Continue Watching how far in, with
+  a thin bar under the poster. An upcoming title has the day it comes out on its poster. On a phone a shelf scrolls sideways; on a
+  wider screen it wraps. An empty shelf shows blank cards and says so. learned:D-HM-4.
 - Every row on a Home keeps the place for its pictures. A row with nothing to show there, such as one each person fills for
   themselves on the hub's Home, shows blank cards, as a switched-off row does, so every name lines up. learned:D-HM-2.
 - Continue Watching, Next Up and Upcoming are one locked entry first on Home, as the player adds them itself, each app its own way,
