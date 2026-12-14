@@ -2095,6 +2095,13 @@ test('an episode goes by its show’s ids with its season and number, and a repe
   assert.deepEqual(await heard(2), [{path: '/scrobble/start', body: {...episode, progress: 0}}, {path: '/scrobble/stop', body: {...episode, progress: 95}}]);
   trakt.stop = 201;
 });
+/* What the tests below play again of EP3 is put back as it was after each (its play, its sittings, what her server holds of it), so
+   the tests after it find the one sitting they expect. */
+const keptOfEp3 = () => {
+  const rows = table => sql(`SELECT * FROM ${table} WHERE item = '${EP3}'`), plays = rows('plays'), sittings = rows('sittings'), data = structuredClone(HELD[EP3].UserData);
+  const value = v => v == null ? 'NULL' : typeof v === 'number' ? v : `'${String(v).replace(/'/g, "''")}'`, put = (table, list) => list.map(row => `INSERT INTO ${table} (${Object.keys(row).join(', ')}) VALUES (${Object.values(row).map(value).join(', ')})`).join('; ');
+  return () => {sql(`DELETE FROM plays WHERE item = '${EP3}'; DELETE FROM sittings WHERE item = '${EP3}'`); for (const [table, list] of [['plays', plays], ['sittings', sittings]]) if (list.length) sql(put(table, list)); HELD[EP3].UserData = data;};
+};
 test('an episode Trakt takes as finished has her Up Next read again at once, one call, so the next open has it, not a page five minutes old, and read again behind a minute on; with no Up Next kept, nothing is read; Trakt not answering leaves the page as it was (learned:D-GR-1)', async () => {
   const hubId = sql('SELECT id FROM hubs')[0].id, nextOf = () => sql(`SELECT at, items FROM rows_cache WHERE hub = '${hubId}' AND person = 'ada' AND kind = 'next'`)[0];
   const upNexts = () => trakt.reads.filter(read => read.where === '/sync/progress/up_next').length, watch = async () => {
@@ -2102,7 +2109,7 @@ test('an episode Trakt takes as finished has her Up Next read again at once, one
     await say('/Sessions/Playing/Progress', {ItemId: EP3, PositionTicks: 280e7, IsPaused: false}, 20); await pause(400);
     await say('/Sessions/Playing/Stopped', {ItemId: EP3, PositionTicks: 5700e7}); assert.deepEqual((await heard(2)).map(call => call.path), ['/scrobble/start', '/scrobble/stop']); await idle();
   };
-  const keep = at => sql(`INSERT INTO rows_cache (hub, person, kind, at, items) VALUES ('${hubId}', 'ada', 'next', ${at}, '[]') ON CONFLICT (hub, person, kind) DO UPDATE SET at = excluded.at, items = excluded.items`);
+  const keep = at => sql(`INSERT INTO rows_cache (hub, person, kind, at, items) VALUES ('${hubId}', 'ada', 'next', ${at}, '[]') ON CONFLICT (hub, person, kind) DO UPDATE SET at = excluded.at, items = excluded.items`), putBack = keptOfEp3();
   // Her Up Next kept an hour ago, empty then; Trakt has Breaking Bad in it now. The episode played through: Trakt takes the stop at
   // 95%, and her Up Next is read once, there and then, and kept as Trakt has it, as if read four minutes ago: the next ask a minute
   // on reads it again behind, should Trakt's Up Next have lagged its answer to the stop.
@@ -2114,10 +2121,10 @@ test('an episode Trakt takes as finished has her Up Next read again at once, one
   assert.equal(upNexts(), 1); assert.deepEqual(nextOf(), was);
   // Her Up Next never asked for: nothing is read for it.
   sql(`DELETE FROM rows_cache WHERE hub = '${hubId}' AND person = 'ada' AND kind = 'next'`); trakt.calls = []; trakt.reads = []; await watch();
-  assert.equal(upNexts(), 0); assert.equal(nextOf(), undefined); trakt.calls = []; trakt.reads = [];
+  assert.equal(upNexts(), 0); assert.equal(nextOf(), undefined); trakt.calls = []; trakt.reads = []; await idle(); putBack();
 });
 test('the read of Up Next after a finish never makes a second play: an app’s tick straight after the stop, while that read is slow, finds the title told as watched, and Trakt has one play of it (learned:D-GR-1)', async () => {
-  const hubId = sql('SELECT id FROM hubs')[0].id;
+  const hubId = sql('SELECT id FROM hubs')[0].id, putBack = keptOfEp3();
   sql(`INSERT INTO rows_cache (hub, person, kind, at, items) VALUES ('${hubId}', 'ada', 'next', unixepoch() - 3600, '[]') ON CONFLICT (hub, person, kind) DO UPDATE SET at = excluded.at, items = excluded.items`);
   trakt.calls = []; trakt.reads = []; let release; trakt.hang = new Promise(done => {release = done;}); trakt.hung = [];
   try {
@@ -2131,7 +2138,7 @@ test('the read of Up Next after a finish never makes a second play: an app’s t
   } finally {trakt.hang = null; release();}
   await idle(); await pause(300);
   assert.deepEqual(trakt.calls.map(call => call.path), ['/scrobble/start', '/scrobble/stop'], 'one play on Trakt'); assert.deepEqual(waiting(), []);
-  sql(`DELETE FROM rows_cache WHERE hub = '${hubId}' AND person = 'ada' AND kind = 'next'`); trakt.calls = []; trakt.reads = []; trakt.hung = [];
+  sql(`DELETE FROM rows_cache WHERE hub = '${hubId}' AND person = 'ada' AND kind = 'next'`); trakt.calls = []; trakt.reads = []; trakt.hung = []; putBack();
 });
 test('finishes Trakt takes late, from the outbox, have her Up Next read once at the end of the try, after all of them; and not at all once the try has made its calls (learned:D-GR-1)', async () => {
   const hubId = sql('SELECT id FROM hubs')[0].id, upNexts = () => trakt.reads.filter(read => read.where === '/sync/progress/up_next').length, stops = () => trakt.calls.filter(call => call.path === '/scrobble/stop').length;
