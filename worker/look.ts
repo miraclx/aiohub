@@ -13,7 +13,7 @@
    Remove after LOOK_UNTIL (15 Jan 2027, with __report-stops): this file, its route in api.ts ('__look'), its word in util.ts
    (API_WORDS), its stand-in answers and its two tests (tests/api.test.mjs, "a look at a person's own server", "the setups left
    behind, as leaving() weighs them"). Nothing is stored, so nothing is to be deleted. Its title look is covered for good by a person's
-   Home since 14 Dec: Continue Watching and Next Up open there, read the same way (approws.ts, which this file reads its seat from). */
+   Home since 14 Dec: Continue Watching, Next Up and Upcoming open there, read the same way (approws.ts, which this file reads its seat from). */
 import type {Env} from './util';
 import {now, unseal} from './util';
 import {personQuery, seatOf} from './approws';

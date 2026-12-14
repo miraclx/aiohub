@@ -4,6 +4,9 @@ Newest first. Dates are the commit dates on `main`.
 
 ## 2026-12-14
 
+- Continue Watching, Next Up and Upcoming are one locked entry first on Home, as the player adds them itself, each app its own way,
+  so the rows you arrange stay where they are. On a person's Home it opens one sheet with the three, read from their own server at
+  that moment: what they started, the next episode of each show, and what's coming out soon with the day it does. learned:D-HM-4.
 - Continue Watching and Next Up show on a person's Home as two rows of their own, first and greyed, as the player adds them itself.
   Open one to see what it holds right now, read from that person's own server at that moment: each title, which episode and how
   far in, with its picture. The manager can open anyone's, and everyone their own. Nothing is kept. On the hub's and a group's Home

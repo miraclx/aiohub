@@ -902,11 +902,11 @@ function PersonSections({page, person, tab, mine, base = `/person/${person.id}`}
   const once = onceOn(hub.shared, person.id, rows, person.history && !person.history.again ? person.shelfTiles : [], person.seeNow?.list);
   return <>
     {tab === 'home' && <HomeEditor find={link => page.live.call('POST', '/api/lists', {link})} fail={page.toast} mine={mine} person={person.id} level="own" rows={rows} canAdd={canAdd} canArrange={canArrange}
-      // Continue Watching and Next Up, as their own server has them, read when one is opened (learned:D-HM-4): each title's picture
+      // Continue Watching, Next Up and Upcoming, as their own server has them, read when one is opened (learned:D-HM-4): each title's picture
       // as Activity draws it.
       appRows={() => page.live.call<AppRowsRead>('GET', `/api/firstrows?person=${encodeURIComponent(person.id)}`).then(read => {
         const pictured = (list: AppRowsRead['nextUp']) => list?.map(item => item.art ? {...item, poster: picture(hub.code, item.art)} : item) ?? null;
-        return {...read, continueWatching: pictured(read.continueWatching), nextUp: pictured(read.nextUp)};
+        return {...read, continueWatching: pictured(read.continueWatching), nextUp: pictured(read.nextUp), upcoming: pictured(read.upcoming)};
       })}
       // Their own page, without the permission: said where the button would be, rather than nothing there.
       addHint={!mine || canAdd ? undefined : person.can.add ? 'Changing Home is turned off for you. Your manager can turn it on.' : 'Adding rows is turned off for you. Your manager can turn it on.'}

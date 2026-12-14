@@ -717,7 +717,7 @@ assert.deepEqual(await owner.evaluate(async () => (await (await fetch('/api/stat
   'for-you-2', 'movies-by-service', 'movies-by-genre', 'for-you-3', 'top-movies', 'top-series', 'for-you-4', 'mixed-genre', 'recently-watched', 'up-next off', 'popular-movies off', 'popular-series off']);
 // The player's own rows come first, fixed: a row like the others, greyed, with nothing to drag, switch or open (on the hub's Home, one
 // line: they are each person's own).
-{const first = owner.locator('.rows > li').first(); assert.deepEqual(await first.locator('h3, p').allTextContents(), ['Continue Watching and Next Up', 'Always first, and each person’s own. The player adds these itself.']); assert.equal(await first.locator('button, [role=switch]').count(), 0); assert.ok(Number(await first.evaluate(row => getComputedStyle(row).opacity)) < 1);}
+{const first = owner.locator('.rows > li').first(); assert.deepEqual(await first.locator('h3, p').allTextContents(), ['Continue Watching, Next Up and Upcoming', 'Always first, and each person’s own. The player adds these itself.']); assert.equal(await first.locator('button, [role=switch]').count(), 0); assert.ok(Number(await first.evaluate(row => getComputedStyle(row).opacity)) < 1);}
 assert.deepEqual((await owner.locator('.rows .row:not(.fixed) h3').evaluateAll(items => items.map(item => item.firstChild?.textContent ?? ''))).slice(0, 8), ['New for you', 'Watchlist', 'Today’s pick', 'Today’s pick', 'Recommended Movies', 'Recommended Shows', 'Trending Movies', 'Trending Shows']);
 await shot(owner, '5f-default-home');
 // (What follows was written against a Home as hubs made before that order have it saved: only the shared rows, a person's own
@@ -832,7 +832,7 @@ await owner.setViewportSize({width: 390, height: 844}); await shot(owner, '5c-hu
     assert.deepEqual(Object.keys(placed), ['id', 'after']);
     {const names = await owner.locator('.rows > li h3').allTextContents(), others = list => list.filter(name => name !== 'James Bond'), anchor = (await family()).rows.find(row => row.id === placed.after);
       assert.notEqual(names.indexOf('James Bond'), shownBefore.indexOf('James Bond'), 'moved'); assert.deepEqual(others(names), others(shownBefore), 'nothing else moved');
-      assert.equal(names[names.indexOf('James Bond') - 1], placed.after === null ? 'Continue Watching and Next Up' : /^(for-you|right-now)/.test(anchor.id) ? 'Today’s pick' : anchor.title, 'right after the row it was put after');}
+      assert.equal(names[names.indexOf('James Bond') - 1], placed.after === null ? 'Continue Watching, Next Up and Upcoming' : /^(for-you|right-now)/.test(anchor.id) ? 'Today’s pick' : anchor.title, 'right after the row it was put after');}
     await pill('James Bond').getByText('Changed · reset', {exact: true}).waitFor();
     // A row's reset: it follows the hub's again, wholly, its name the hub's now.
     await pill('Best Films').click(); await toast(owner).filter({hasText: '“Best Films” follows Everyone again'}).waitFor(); await groupRow('Top Films').waitFor(); assert.equal(await pill('Top Films').textContent(), 'Everyone');
@@ -1192,20 +1192,25 @@ assert.equal(await guest.locator('.rows li', {hasText: 'Watchlist'}).locator('.r
   for (const [pill, line] of lines) assert.ok(pill ? !/ · (Trakt|MDBList|TMDB)$/.test(line) : true, `a pill and a source on one row: ${pill} / ${line}`);
   assert.ok(lines.some(([pill, line]) => !pill && / · (Trakt|TMDB)$/.test(line)), 'public rows still name their source in the line'); assert.ok(lines.every(([pill]) => !/^From /.test(pill) || pill === 'From your activity'), 'a pill names an account, or says the row is from their activity');}
 await both(guest, '13e-home-own-rows', guest.locator('.rows'));
-// Continue Watching and Next Up on her own Home (learned:D-HM-4): two locked rows first, greyed, with nothing to drag or switch;
-// opened, what her own server holds now, read only then (its answer stood in for here: tests/api.test.mjs has the read itself), and
-// their posters on the line after.
-{const fixed = guest.locator('.rows > li.fixed'), cw = fixed.first(); let asked = 0;
-  assert.deepEqual(await fixed.locator('h3').allTextContents(), ['Continue Watching', 'Next Up']);
-  assert.equal(await cw.locator('[role=switch], .grip').count(), 0); assert.ok(Number(await cw.evaluate(row => getComputedStyle(row).opacity)) < 1);
-  await guest.route('**/api/firstrows*', route => {asked++; return route.fulfill({json: {signedIn: true, continueWatching: [{name: 'Quiet Film', at: 65, runTime: 6000, art: 'film-rows'}, {name: 'Harbour Lights', season: 1, episode: 2, title: 'Row 2', at: 996}], nextUp: []}});});
-  assert.equal(asked, 0, 'nothing read until one is opened');
-  await cw.getByRole('button', {name: 'About Continue Watching'}).click(); const sheet = guest.getByRole('dialog', {name: 'Continue Watching'});
-  await sheet.getByText('Quiet Film').waitFor(); assert.deepEqual(await sheet.locator('.app-titles small').allTextContents(), ['1:05 in', 'Season 1 · Episode 2 · Row 2 · 16:36 in']); assert.equal(asked, 1);
-  await sheet.getByRole('button', {name: 'Close'}).click(); await cw.locator('.row-art .posters span:not(.blank)').first().waitFor();
-  await fixed.nth(1).getByRole('button', {name: 'About Next Up'}).click(); const next = guest.getByRole('dialog', {name: 'Next Up'});
-  await next.getByText('Nothing in it right now.').waitFor(); assert.equal(asked, 2, 'read again each time one is opened');
-  await next.getByRole('button', {name: 'Close'}).click(); await guest.unroute('**/api/firstrows*');}
+// Continue Watching, Next Up and Upcoming on her own Home (learned:D-HM-4): one locked entry first, greyed, with nothing to drag or
+// switch; opened, one sheet with the three as her own server has them now, read only then (its answer stood in for here:
+// tests/api.test.mjs has the read itself), each a section, and their posters on the line after.
+{const fixed = guest.locator('.rows > li.fixed'), first = fixed.first(); let asked = 0;
+  assert.deepEqual(await fixed.locator('h3').allTextContents(), ['Continue Watching, Next Up and Upcoming']);
+  assert.equal(await first.locator('[role=switch], .grip').count(), 0); assert.ok(Number(await first.evaluate(row => getComputedStyle(row).opacity)) < 1);
+  await guest.route('**/api/firstrows*', route => {asked++; return route.fulfill({json: {signedIn: true, continueWatching: [{name: 'Quiet Film', at: 65, runTime: 6000, art: 'film-rows'}, {name: 'Harbour Lights', season: 1, episode: 2, title: 'Row 2', at: 996}], nextUp: [], upcoming: [{name: 'Harbour Lights', season: 2, episode: 1, title: 'Return', out: '2027-01-08'}]}});});
+  assert.equal(asked, 0, 'nothing read until it is opened');
+  await first.getByRole('button', {name: 'About Continue Watching, Next Up and Upcoming'}).click(); const sheet = guest.getByRole('dialog', {name: 'Continue Watching, Next Up and Upcoming'});
+  await sheet.getByText('Quiet Film').waitFor(); assert.equal(asked, 1);
+  assert.deepEqual(await sheet.locator('.app-list h3').allTextContents(), ['Continue Watching', 'Next Up', 'Upcoming']);
+  const part = name => sheet.getByRole('region', {name});
+  assert.deepEqual(await part('Continue Watching').locator('.app-titles small').allTextContents(), ['1:05 in', 'Season 1 · Episode 2 · Row 2 · 16:36 in']);
+  await part('Next Up').getByText('Nothing in it right now.').waitFor();
+  assert.match(await part('Upcoming').locator('.app-titles small').first().textContent(), /^Season 2 · Episode 1 · Return · Out (January 8, 2027|8 January 2027)$/);
+  assert.match(await part('Upcoming').locator('.sheet-lead').textContent(), /coming out soon/);
+  await sheet.getByRole('button', {name: 'Close'}).click(); await first.locator('.row-art .posters span:not(.blank)').first().waitFor();
+  await first.getByRole('button', {name: 'About Continue Watching, Next Up and Upcoming'}).click(); await sheet.getByText('Quiet Film').waitFor(); assert.equal(asked, 2, 'read again each time it is opened');
+  await sheet.getByRole('button', {name: 'Close'}).click(); await guest.unroute('**/api/firstrows*');}
 // Each account-driven row says in one line, where it is edited, what it is and how it is put together.
 const aboutOf = async name => {await guest.locator('.rows li', {hasText: name}).first().getByRole('button', {name: 'Edit'}).click(); const about = await guest.locator('dialog.sheet .about-row').textContent(); return about;};
 const closeSheet = () => guest.locator('dialog.sheet').getByRole('button', {name: 'Close'}).click();
@@ -1264,7 +1269,7 @@ await guest.setViewportSize({width: 390, height: 2000}); await guest.locator('.r
 const dragged = await savedMe(me => me.rows[0].id === 'recommended-series', 'dragged to the top'); assert.equal(dragged.rows.findIndex(row => row.id === 'recently-watched'), changed.rows.findIndex(row => row.id === 'recently-watched'));
 // Only the row dragged is placed (first); every other row keeps following her group's order.
 assert.deepEqual(dragged.home, [{id: 'recently-watched', on: false}, {id: 'recommended-series', after: null}]);
-assert.deepEqual((await guest.locator('.rows .row:not([data-place]):not(.ghost) h3').allTextContents()).slice(0, 5), ['Continue Watching', 'Next Up', 'Recommended Shows', 'Watchlist', 'Recommended Movies']); await guest.setViewportSize({width: 390, height: 844}); await shot(guest, 'home-5-dragged');
+assert.deepEqual((await guest.locator('.rows .row:not([data-place]):not(.ghost) h3').allTextContents()).slice(0, 4), ['Continue Watching, Next Up and Upcoming', 'Recommended Shows', 'Watchlist', 'Recommended Movies']); await guest.setViewportSize({width: 390, height: 844}); await shot(guest, 'home-5-dragged');
 // Add row on her own Home: her own Trakt lists first (five, then the rest on asking), then the ready-made rows in labelled sections.
 // Picking one makes it a row of her own.
 const adding = async (page, name, phone = true) => {

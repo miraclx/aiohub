@@ -179,6 +179,7 @@ http.createServer(async (request, answer) => {
       if (asked.pathname === `/Shows/${fake.look.series}/Episodes`) return list(fake.look.episodes);
       if (asked.pathname === `/Users/${uuid}/Items/Resume`) return list(fake.look.resume);
       if (asked.pathname === '/Shows/NextUp') return list(fake.look.nextUp.filter(item => !asked.searchParams.get('SeriesId') || item.SeriesId === asked.searchParams.get('SeriesId')));
+      if (asked.pathname === '/Shows/Upcoming') return list(fake.look.upcoming ?? []);
     }
     if (fake.refuseAll || /Token="([^"]+)"/.exec(request.headers.authorization ?? '')?.[1] !== home.token) return send(401, {});
     if (rest === '/System/Info') return send(200, {Id: uuid, ServerName: 'AIOMetadata', LocalAddress: `${UP}/jellyfin/${uuid}`});
@@ -3033,22 +3034,23 @@ test('a look at a person’s own server (TEMPORARY, to 15 Jan 2027: worker/look.
     assert.equal((await guest('GET', '/api/__look?person=ada&title=lookout')).status, 403, 'the manager’s alone, not Ada’s own sign-in');
   } finally {delete fake.look; sql("DELETE FROM plays WHERE item LIKE 'lk-%'");}
 });
-test('Continue Watching and Next Up on a person’s Home (learned:D-HM-4): as their own server has them now, read with the kept sign-in only when asked, two GETs, nothing written; their own, or the manager’s for anyone in the hub', async () => {
+test('Continue Watching, Next Up and Upcoming on a person’s Home (learned:D-HM-4): as their own server has them now, read with the kept sign-in only when asked, three GETs, nothing written; their own, or the manager’s for anyone in the hub', async () => {
   const home = playerOf('Ada L'), uuid = [...fake.homes].find(([, one]) => one === home)[0];
   // Her apps signed in at least once, so a sign-in is kept for her.
   assert.equal((await stranger('POST', `/h/${hub.code}/Users/AuthenticateByName`, {Username: 'Ada L', Pw: player}, {authorization: 'MediaBrowser Client="Test", Device="TV", DeviceId="rows-1"'})).status, 200);
   const ep = (n, data, runtime = 2400) => ({Id: `fr-${n}`, Name: `Row ${n}`, Type: 'Episode', SeriesName: 'Harbour Lights', SeriesId: 'show-rows', ParentIndexNumber: 1, IndexNumber: n, ...(runtime ? {RunTimeTicks: runtime * 1e7} : {}), UserData: data});
   fake.look = {series: 'show-rows', episodes: [],
     resume: [{Id: 'film-rows', Name: 'Quiet Film', Type: 'Movie', RunTimeTicks: 6000 * 1e7, UserData: {PlaybackPositionTicks: 65 * 1e7}}, ep(2, {PlaybackPositionTicks: 996 * 1e7}, 0), {Id: 'no-name', Type: 'Movie'}],
-    nextUp: [ep(4, {Played: false})]};
+    nextUp: [ep(4, {Played: false})], upcoming: [{...ep(1, {Played: false}), Id: 'fr-s2', ParentIndexNumber: 2, Name: 'Return', PremiereDate: '2027-01-08T00:00:00.0000000Z'}]};
   const kept = () => JSON.stringify([sql("SELECT kind, value FROM secrets WHERE owner = 'ada' ORDER BY kind"), sql("SELECT count(*) AS n FROM plays"), sql("SELECT count(*) AS n FROM rows_cache")]);
   try {
     await idle(); const before = kept(), signIns = fake.signIns, from = fake.asked.length, mine = () => fake.asked.slice(from).filter(call => call.includes(`/jellyfin/${uuid}/`));
     const want = {signedIn: true, continueWatching: [{name: 'Quiet Film', at: 65, runTime: 6000, art: 'film-rows'}, {name: 'Harbour Lights', season: 1, episode: 2, title: 'Row 2', at: 996, art: 'show-rows'}],
-      nextUp: [{name: 'Harbour Lights', season: 1, episode: 4, title: 'Row 4', runTime: 2400, art: 'show-rows'}]};
+      nextUp: [{name: 'Harbour Lights', season: 1, episode: 4, title: 'Row 4', runTime: 2400, art: 'show-rows'}],
+      upcoming: [{name: 'Harbour Lights', season: 2, episode: 1, title: 'Return', runTime: 2400, out: '2027-01-08', art: 'show-rows'}]};
     const got = await owner('GET', '/api/firstrows?person=ada');
-    assert.deepEqual([got.status, got.body], [200, want], 'a film by its name, an episode by its show, its picture the show’s; one with no name left out');
-    assert.deepEqual(mine().map(call => call.split(' ')[0]), ['GET', 'GET'], 'two reads of her server, nothing else asked of it');
+    assert.deepEqual([got.status, got.body], [200, want], 'a film by its name, an episode by its show, its picture the show’s, the day an upcoming one comes out; one with no name left out');
+    assert.deepEqual(mine().map(call => call.split(' ')[0]), ['GET', 'GET', 'GET'], 'three reads of her server, nothing else asked of it');
     // No token, address or setup in the answer.
     const said = JSON.stringify(got.body); for (const secret of [uuid, 'aiom-token', 'jellyfin', 'http']) assert.ok(!said.includes(secret), secret);
     // Her own page reads her own, whoever it names.
@@ -3056,11 +3058,11 @@ test('Continue Watching and Next Up on a person’s Home (learned:D-HM-4): as th
     assert.deepEqual((await guest('GET', '/api/firstrows?person=ben')).body, want, 'only ever her own');
     // Refused, it says so and signs in to nothing.
     fake.refuseAll = true;
-    try {assert.deepEqual((await owner('GET', '/api/firstrows?person=ada')).body, {signedIn: true, refused: true, continueWatching: null, nextUp: null});}
+    try {assert.deepEqual((await owner('GET', '/api/firstrows?person=ada')).body, {signedIn: true, refused: true, continueWatching: null, nextUp: null, upcoming: null});}
     finally {fake.refuseAll = false;}
     // One whose apps never signed in through the hub: nothing kept, nothing read.
     const never = sql("SELECT id FROM people p WHERE NOT EXISTS (SELECT 1 FROM secrets s WHERE s.hub = p.hub AND s.owner = p.id AND s.kind IN ('upstream', 'upstream-aiom')) LIMIT 1")[0]?.id;
-    if (never) assert.deepEqual((await owner('GET', `/api/firstrows?person=${never}`)).body, {signedIn: false, continueWatching: null, nextUp: null});
+    if (never) assert.deepEqual((await owner('GET', `/api/firstrows?person=${never}`)).body, {signedIn: false, continueWatching: null, nextUp: null, upcoming: null});
     assert.equal(fake.signIns, signIns, 'no new sign-in made'); assert.deepEqual([...new Set(mine().map(call => call.split(' ')[0]))], ['GET'], 'only reads'); await idle(); assert.equal(kept(), before, 'nothing written');
     assert.equal((await owner('GET', '/api/firstrows?person=nobody')).status, 404);
     assert.equal((await owner('GET', '/api/firstrows')).status, 400);

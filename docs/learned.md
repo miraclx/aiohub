@@ -1816,7 +1816,7 @@ notifications, GR the source graph, TS the test suite) and a number. Confidence:
   `src/pages.tsx`, `tests/browser.mjs`
 - Home: [features.md](features.md), Home and rows.
 
-### D-HM-4 Continue Watching and Next Up are shown on a person's Home, read from their server when opened
+### D-HM-4 Continue Watching, Next Up and Upcoming are shown on a person's Home, read from their server when opened
 - Decided: 14 Dec, by the owner: "actually show the rows, can't be turned off of course, just greyed out, can still click fosho.. and
   see the actual posters in them? ... so i get some vis and not have to ask". Asked after a watch session, whether a title was in a
   member's Continue Watching could only be answered by the manager's temporary look (worker/look.ts, __look).
@@ -1832,6 +1832,16 @@ notifications, GR the source graph, TS the test suite) and a number. Confidence:
   one, a row that could not be read, or an empty one: each said in a line. Nothing is kept, written or logged; the answer holds no
   token, address or setup. The manager may read anyone's in the hub; a person only their own (api.ts, 'firstrows'). On the hub's and
   a group's Home, one locked line, "Continue Watching and Next Up", "Always first, and each person’s own".
+- Amended 14 Dec, by the owner ("it wasn't continue watching and next up now was it? it was upcoming"; then: one entry, three
+  sections): their server keeps three such lists, as Jellyfin does (AIOMetadata 4.3.1, addon/lib/jellyfin/index.ts:
+  /Users/{id}/Items/Resume, /Shows/NextUp, /Shows/Upcoming, "a new season of a show the user follows, and a watchlist film not out
+  yet"), and the apps draw their first rows from them, each its own way: the apps can show Next Up inside Continue Watching (a
+  setting in Odin: mergeNextUp; Strand may do so itself), and Upcoming is always a row of its own (Odin's home.rows.upcoming). So on a person's Home they are one locked, greyed entry, "Continue Watching, Next Up and
+  Upcoming", first, so the rows that can be arranged are not pushed down; pressed, one sheet with the three as sections in that
+  order, each with a one-line lead and its own empty or unread line; opening reads all three (three GETs, LISTED each, as the apps
+  ask; nothing kept), an upcoming title with the day it comes out; the entry's line then shows the posters of what it holds, Continue
+  Watching's first. The hub's and a group's Home: the same line, no posters ("each person's own"). The hub's own Up Next (D-RW-1) is
+  unchanged.
 - Code: `worker/approws.ts` (seatOf, appRows; look.ts reads its seat from it), `worker/api.ts` ('firstrows'), `src/home.tsx` (FirstRow,
   AppRow, AppSheet), `src/pages.tsx`, `src/sample/fake.ts`, `tests/api.test.mjs`, `tests/browser.mjs`
 - Home: [features.md](features.md), Home and rows.

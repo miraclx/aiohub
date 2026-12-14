@@ -2163,7 +2163,7 @@ async function routed(request: Request, env: Env, url: URL, ctx?: ExecutionConte
       const group = !who.person ? url.searchParams.get('group') || undefined : undefined;
       return reply(await previews(env, who.hub, who.person ?? (group ? undefined : url.searchParams.get('person') || undefined), group));
     }
-    // The two rows the player puts first on a person's Home, as their own server has them now (approws.ts; learned:D-HM-4): a person's
+    // The rows the player puts first on a person's Home (Continue Watching, Next Up, Upcoming), as their own server has them now (approws.ts; learned:D-HM-4): a person's
     // own, or, for the manager, anyone's in this hub. Read only when one is opened on the site; nothing is kept.
     if (first === 'firstrows' && method === 'GET') {
       const whose = who.person ?? (url.searchParams.get('person') ?? '').trim().slice(0, 80);
