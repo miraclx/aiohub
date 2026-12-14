@@ -1800,6 +1800,12 @@ notifications, GR the source graph, TS the test suite) and a number. Confidence:
   are: up to three, overlapping, one tile a stack of one (styles.css, .row-art). A shared list as a row on the hub's or a group's Home,
   whose own setups never hold one, has its posters asked of the setup of someone who follows that Home under its content limit, one who
   shares no list first (worker/native.ts, previews); nothing says whose.
+- Amended 14 Dec, by the owner ("when there are no items, why not have those greyed out placeholder-y posters", pointing at a
+  switched-off row's blank cards): every row keeps the place for its pictures. One with nothing to show there (a row each person fills
+  for themselves on the hub's and a group's Home, a daily row whose pick has no posters yet, a row of folders all hidden, the first row
+  of what the player adds itself) shows the same blank cards a switched-off row does, so every name lines up and blank cards have one
+  meaning: nothing to show here. Real pictures take their place once there are any. (Before, such a row had no picture at all and its
+  name sat further left.)
 - Code: `src/home.tsx` (RowArt, listsOf), `src/styles.css`, `worker/native.ts` (previews), `tests/aiom.test.mjs`, `tests/browser.mjs`
 - Home: [features.md](features.md), Home editing.
 

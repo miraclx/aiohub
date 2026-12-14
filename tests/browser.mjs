@@ -734,6 +734,14 @@ await owner.locator('.rows .row.later', {hasText: 'Recently Watched'}).getByText
 // (A pick place says what is going on once the hub has said: below.)
 assert.deepEqual((await owner.locator('.rows .row.later:not(.off) h3').allTextContents()).filter(name => name !== 'Today’s pick'), ['Watchlist', 'Recommended Movies', 'Recommended Shows', 'Recently Watched']);
 assert.equal(await owner.locator('.rows .row h3', {hasText: /^Today’s pick$/}).count(), 5);
+// Every row keeps its picture's place (owner, 14 Dec): one each person fills, with nothing to show here, has blank cards where another
+// has posters, so every name lines up; the first row too.
+{const art = async row => (await row.locator('.row-art').boundingBox()), watch = owner.locator('.rows .row.later', {hasText: 'Watchlist'}), first = owner.locator('.rows .row.fixed').first();
+  assert.equal(await watch.locator('.row-art .posters span.blank').count() > 0, true, 'blank cards'); assert.equal(await watch.locator('.row-art .posters span:not(.blank)').count(), 0, 'no posters of its own');
+  const titles = owner.locator('.rows .row:not(.later):not(.fixed)', {has: owner.locator('.row-art .posters span:not(.blank)')}).first(); await titles.waitFor();
+  const [a, b, c] = [await art(watch), await art(titles), await art(first)]; assert.ok(a && b && c && a.width > 0, 'a place for pictures on each');
+  assert.equal(Math.round(a.width), Math.round(b.width), 'the same width as a row with posters'); assert.equal(Math.round(c.width), Math.round(b.width), 'the first row too');
+  assert.equal(await first.locator('.row-art .posters span.blank').count() > 0, true, 'the first row: blank cards');}
 // (On a hub's Home a pick place has no one pick to be named by: "Today's pick", its pill "Row 1" as Kinds of pick numbers it.)
 assert.deepEqual(await owner.locator('.rows .row[data-place] .mark.picked').allTextContents(), ['Row 1', 'Row 2', 'Row 3', 'Row 4', 'Row 5']);
 // What is going on is the hub's, so its Home shows what of it clears the bar in its first pick places, with its posters, and says each

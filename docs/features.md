@@ -39,7 +39,8 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](conf
   was. Built-in rows have only their switch. Someone who may arrange but not add rows switches rows on and off the same way.
 - **Each row pictured as it is in the apps.** A row of titles, a single list added as a row included, shows its posters; a collection
   (My lists, Lists I liked, Shared by a name, a row of folders) shows its tiles' pictures as the apps do, stacked the same way, up to
-  three (learned:D-HM-2).
+  three (learned:D-HM-2). A row with nothing to picture here (one each person fills for themselves, a daily row with no posters yet)
+  shows blank cards in their place, as a switched-off row does, so every name lines up.
 - **Continue Watching and Next Up, seen.** The player puts these two rows first on everyone's Home itself, so they can't be moved,
   renamed, shuffled or switched off. On a person's Home they are two rows of the list, first, greyed, that open like any row: what
   each holds now, read from that person's own server as the hub's kept sign-in for them reads it, only when one is opened (titles,

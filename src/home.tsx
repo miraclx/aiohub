@@ -171,7 +171,7 @@ function RowCard({row, index, tag, pill, locked, later, held, person, limit = 'a
   return <li ref={sortable.ref} className={`row${sortable.isDragging ? ' dragging' : ''}${locked ? ' locked' : ''}${later && !going ? ' later' : ''}${row.on ? '' : ' off'}`} data-place={isPlace(row.id) ? row.id : undefined}>
     {!locked && <Grip handleRef={sortable.handleRef} label={`Move ${name}`}/>}
     <button type="button" className="row-open" aria-label={`${locked ? 'About' : 'Edit'} ${name}`} onClick={onOpen}>
-      <span className="row-art" aria-hidden="true">{going ? !!going.posters.length && <Posters seed={goingArt(going.key)} person={person}/> : !later && !none && <RowArt row={row} limit={limit} lists={lists} person={person}/>}</span>
+      <span className="row-art" aria-hidden="true">{going?.posters.length ? <Posters seed={goingArt(going.key)} person={person}/> : going || later || none ? <Posters seed={row.id} blank/> : <RowArt row={row} limit={limit} lists={lists} person={person}/>}</span>
     </button>
     <div className="row-text">{from ? <div className="row-name"><h3>{name}</h3>{from}</div> : <h3>{name}</h3>}<p>{said && <em className="whence">{said}</em>}<span>{held ? heldLine(held) : later ? laterOf(row) : none || line}</span></p></div>
     {place && <em className="mark picked">{row.pick ? <><span>Daily</span><span className="sep"> · </span></> : null}<span>Row {place}</span></em>}
@@ -188,7 +188,7 @@ const OFF_HERE = 'On the list, switched off';
 const TODAYS = 'Today’s pick', placeName = (row: Row) => isPlace(row.id) && !row.pick ? TODAYS : row.title;
 /* The rows the player puts first, above everything here: not the hub's to move or switch off. On the hub's and a group's Home, one
    line: they are each person's own. On a person's Home, each is a row of its own (AppRow, below; learned:D-HM-4). */
-const FirstRow = () => <li className="row locked fixed"><div className="row-text"><h3>Continue Watching and Next Up</h3><p><span>Always first, and each person’s own. The player adds these itself.</span></p></div></li>;
+const FirstRow = () => <li className="row locked fixed"><span className="row-art" aria-hidden="true"><Posters seed="first" blank/></span><div className="row-text"><h3>Continue Watching and Next Up</h3><p><span>Always first, and each person’s own. The player adds these itself.</span></p></div></li>;
 /* Continue Watching and Next Up on a person's Home (learned:D-HM-4): locked and greyed, as the player makes them itself (no switch, no
    name, no Shuffle, no moving), but opened like any row, to see what they hold now: read from the person's own server only then
    (worker/approws.ts), and their posters on the line once read. */
