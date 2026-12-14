@@ -1311,6 +1311,19 @@ notifications, GR the source graph, TS the test suite) and a number. Confidence:
   splits a play into two lines, the second with whoever was left, or nobody.
 - Code: `src/activity.tsx` (shortDevice, DeviceName, DeviceLine, WhoMenu), `src/styles.css`
 
+### D-AC-4 A page with something playing reads its feed again every minute
+- Decided: 14 Dec, by the owner.
+- Reason: Activity read its feed once, as it opened, so Watching now went stale: opened in a watch session's first seconds, a
+  member's page kept what it read then (no "with" yet) for as long as it stayed open.
+- Rule: while a line shown is playing (heard at the last read and not paused) and the page can be seen, Activity reads its feed again
+  every minute (LIVE_EVERY), quietly: this week's lines alone are replaced, so earlier weeks loaded, an open sheet and where the reader
+  is stay; no toast, and a failed read waits for the next. Hidden, it waits; seen again, it reads at once. Nothing playing, or only a
+  paused player (Odin reports every few seconds while paused, so a page open on a screen would read all day for a line that does not
+  move), it reads nothing more until the next open.
+- Cost: one read of everyone's week was about 600 rows (14 Dec: the sittings 313, downloads 72, devices 37, the rest), a member's own
+  under that; eight hours of playing with the page open on a screen is under half a million, a tenth of the day's limit, at worst.
+- Code: `src/activity.tsx` (LIVE_EVERY, moving), `tests/browser.mjs`
+
 ## Watching together
 
 ### D-WT-1 Watching together is a session of people, counted from the first play
