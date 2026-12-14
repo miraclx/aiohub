@@ -209,6 +209,7 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](conf
   none picked): a search, then the groups, then the people, each with a tick box. A picked group is whoever is in it now; its
   people show ticked and greyed while it is picked, so to see only some of a group, unpick it and pick them. The picks show as
   chips ("Family ×", "Priya ×", then + Add and Clear; "2 picked" on a phone) and stay in the address. Notes go after half a year.
+  While something on it is playing and the page is in view, it brings itself up to date every minute (learned:D-AC-4).
 - **Watch together.** Each person's to turn on, on their own page (You): "Let people invite me to watch together", off to start with.
   Their manager sees it on their Settings ("Watch together · On" or "Off") and can't change it.
   Only people who turned it on are listed to pick, can be asked, and have their name shown to others ("Nobody here has turned on watch

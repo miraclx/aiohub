@@ -307,6 +307,10 @@ function Bar({play}: {play: Play}) {
 const Picture = ({url}: {url: string}) => <div className="posters" aria-hidden="true"><span style={{backgroundImage: `url(${JSON.stringify(url)})`}}/></div>;
 /* One week of Activity as the Worker answers it (worker/api.ts): the week to now, or with `to`, an earlier one. `older`: where the
    next earlier week with anything in it ends; none, `oldest`: when the earliest thing kept is from. */
+/* How often a page with something playing reads its feed again (Activity, `moving`): one read of everyone's week was about 600 rows
+   (measured 14 Dec: the sittings 313, downloads 72 and the rest), so a page left open on a screen through eight hours of playing
+   reads under half a million, a tenth of the day's limit, at worst. */
+export const LIVE_EVERY = 60_000;
 interface Found {now: number; to?: number; older?: number; oldest?: number; sittings: Noted[]; downloads?: Fetched[]; unreported?: Unreported[]; watchlist?: Tapped[]; signins?: SignedIn[]}
 /* A play that went on unreported (`after`) and the app's tick of that title on the same device are one line (owner, 11 Dec): a tick in
    the sitting its reads came after (begun before the first of them, heard within the half hour before it or since: a later tick with
@@ -473,6 +477,28 @@ export function Activity({hub, personId: tabPerson, groupId: tabGroup, pick, toa
   // One person's Activity opens with their week; the hub's and a group's are only the feed (People says each week in brief).
   const week = personId ? weeks(noted.sittings, noted.now).find(item => item.person === personId) : undefined;
   const now = plays.filter(play => play.live), days = ['Today', 'Yesterday', 'Earlier this week'] as const;
+  /* While something shown is playing (heard at the last read, not paused) and the page can be seen, the feed is read again every
+     LIVE_EVERY, quietly (owner, 14 Dec: Watching now went stale; learned:D-AC-4): this week's lines alone are replaced, so earlier
+     weeks loaded, an open sheet and where the reader is stay as they are; no toast, and a failed read waits for the next. Hidden, it
+     waits; seen again, it reads at once. A paused player keeps no page reading: one that reports while paused (Odin) would keep a
+     page open on a screen reading all day, for a line that does not move. */
+  const moving = noted.sittings.some(row => !row.paused && (!shownIds || shownIds.has(row.person)) && heardNow(row, noted.now, noted.sittings)), weeksIn = useRef(0);
+  weeksIn.current = earlier.length;
+  useEffect(() => {
+    if (!moving) return;
+    let on = true;
+    const was = scopeOf, again = () => {
+      if (document.visibilityState !== 'visible') return;
+      void live.call<Found>('GET', asked()).then(found => {
+        if (!on || scopeNow.current !== was) return;
+        setNoted(found); setReal(linesOf(found, hub.code));
+        if (!weeksIn.current) setNext({older: found.older, oldest: found.oldest});
+      }, () => {/* the next read */});
+    }, seen = () => {if (document.visibilityState === 'visible') again();};
+    const timer = window.setInterval(again, LIVE_EVERY);
+    document.addEventListener('visibilitychange', seen);
+    return () => {on = false; window.clearInterval(timer); document.removeEventListener('visibilitychange', seen);};
+  }, [moving, live, scopeOf]);
   // How many devices one profile is playing on right now. Shown plainly; the manager decides what it means.
   const atOnce = (id: string) => new Set(now.filter(play => play.personId === id).map(play => play.on)).size;
   /* Whose line it is: their name leads the line, in the text colour, and their initial sits on the poster's corner in their own

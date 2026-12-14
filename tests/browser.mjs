@@ -2181,6 +2181,29 @@ if (shots) {
     rows = [woke, missed, gone]; assert.equal(await lately(), 'Paused for 4 h'); rows = [gone]; assert.equal(await lately(), `Watched ${day}`);
     await owner.unroute('**/api/activity', stub); await owner.goto(BASE + '/#/activity'); await owner.reload(); await owner.getByText('Tiny Tales').first().waitFor();
   }
+  // While something shown is playing, the page reads its feed again every minute, quietly (owner, 14 Dec: Watching now went stale;
+  // learned:D-AC-4): the line moves on without a reload and an open sheet stays open; never while the page is hidden, at once when it
+  // is seen again, and no more once only a paused player is left. (A page of its own, on a clock the test moves on.)
+  {
+    const watch = await owner.context().newPage(), reads = []; watch.on('pageerror', error => errors.push(error.message));
+    await watch.clock.install();
+    let at = Math.floor(Date.now() / 1000), detail = 'Season 1 · Episode 1', paused = 0;
+    const answer = () => ({now: at, sittings: [{person: 'ada', item: 'live-1', started: at - 900, title: 'Moving Along', detail, position: 600, duration: 6000, device: 'Odin · TV', playing: 1, paused, since: paused ? at - 30 : 0, updated: at - 5, art: '', place: '', net: '', parts: '0-600', pauses: 0, idle: 0}], downloads: [], last: {ada: at - 5}});
+    await watch.route('**/api/activity', route => {reads.push(1); return route.fulfill({status: 200, contentType: 'application/json', body: JSON.stringify(answer())});});
+    const line = text => watch.locator('ul.now li', {hasText: 'Moving Along'}).filter({hasText: text}).waitFor(), on = () => watch.evaluate(() => {delete document.visibilityState; document.dispatchEvent(new Event('visibilitychange'));});
+    await watch.goto(BASE + '/#/activity'); await line('Episode 1'); await watch.waitForLoadState('networkidle');
+    await watch.locator('ul.now li').getByRole('button', {name: 'Moving Along'}).click(); await watch.locator('dialog.sheet').waitFor();
+    let was = reads.length; at += 60; detail = 'Season 1 · Episode 2'; await watch.clock.fastForward(61_000); await line('Episode 2');
+    assert.equal(reads.length, was + 1, 'read again after a minute'); assert.equal(await watch.locator('dialog.sheet').count(), 1, 'the open sheet stays open');
+    await watch.locator('dialog.sheet').getByRole('button', {name: 'Close'}).click();
+    await watch.evaluate(() => Object.defineProperty(document, 'visibilityState', {configurable: true, get: () => 'hidden'}));
+    was = reads.length; at += 60; detail = 'Season 1 · Episode 3'; await watch.clock.fastForward(61_000); await watch.waitForTimeout(800);
+    assert.equal(reads.length, was, 'nothing read while the page is hidden');
+    await on(); await line('Episode 3'); assert.equal(reads.length, was + 1, 'read at once when seen again');
+    paused = 1; at += 60; await watch.clock.fastForward(61_000); await watch.waitForFunction(() => /paused/.test(document.querySelector('ul.now li small')?.textContent ?? ''));
+    was = reads.length; at += 120; await watch.clock.fastForward(61_000); await watch.clock.fastForward(61_000); await watch.waitForTimeout(800);
+    assert.equal(reads.length, was, 'nothing read once only a paused player is left'); await watch.close();
+  }
 }
 await credit(owner, true); assert.equal(await owner.getByText('Test build').count(), 0, 'no test-build banner');
 await owner.goto(BASE + '/#/hub/status'); await owner.getByRole('heading', {name: 'Background work'}).waitFor(); await shot(owner, '16c-health-wide');

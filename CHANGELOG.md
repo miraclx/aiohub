@@ -4,6 +4,9 @@ Newest first. Dates are the commit dates on `main`.
 
 ## 2026-12-14
 
+- Activity keeps up while someone is watching: with something playing and the page in view, it brings itself up to date every
+  minute, so Watching now moves on without a reload. Earlier weeks you scrolled to and anything you opened stay as they are; it
+  stops while the page is out of sight, and once nothing is playing. learned:D-AC-4.
 - Your Watchlist, Recently Watched, Up Next and your For you rows (Right now too) are up to date every time you open Home. The hub
   had told AIOMetadata to keep its answer for these rows for 5 minutes to an hour, so something you just watched or added could take
   that long to show even though the hub already knew. These rows are now asked of the hub at every open. Recommended, New for you,
