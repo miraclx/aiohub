@@ -237,14 +237,14 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](conf
   someone in the watch session who picks another title gets one version only, named for who leads it ("Ben is leading your watch
   session." and "Leave the session to play something else.", or "Your other screen is leading ..." for a device of their own), which
   plays a 3 second clip saying another screen is playing (the same title, the show's next episode and the screen playing it go on; a screen is
-  the device's sign-in, so two of someone's devices with the same name are two screens). A title's page that is only open holds
-  nothing: an app asking for its versions as the page loads (Odin does, and again while it stays open) has the watch session only
-  loosely, so anyone else's page shows its own versions and anyone else's play takes it at once, until a play actually
-  starts there. A pause
-  holds it on every app, the ones that say nothing more while paused too, until that screen stops or the watch session ends. When it
-  stops, its screen keeps the watch session for a minute, so a seek or the next episode starting carries on there; then, or once a
-  play last heard playing has not been heard from for 5 minutes (the app gone), whoever presses play next has it at once,
-  and everyone else, the screen that had it too, is held for other titles. Nothing is held once the watch session ends (by itself after
+  the device's sign-in, so two of someone's devices with the same name are two screens). Only a play leads: a title's page that is
+  only open holds nothing, even when its app asks for its versions as the page loads (Odin does, and again while it stays open), so
+  two people picking titles at once both get their own versions and the first to press play leads. A pause
+  holds it on every app, the ones that say nothing more while paused too, until that screen stops or the watch session ends. A stop
+  lets go at once: whoever presses play next has it (as does a play last heard playing and not heard from for 5 minutes, the app
+  gone), and everyone else, the screen that had it too, is held for other titles. The screen that just stopped carrying on within a
+  minute (a seek, or the next episode starting) is never held: it keeps the watch session if nobody else's play took it meanwhile,
+  else it plays on for that person alone. Moving a title to another of your own screens carries it over at once, telling nobody. Nothing is held once the watch session ends (by itself after
   45 minutes with nothing moving too). Pressing play on it also tells them on their devices, at most every ten minutes: "Watch
   Together", "Ben is leading your watch session. Leave the session to play something else." (the version's own words), which opens their
   page; on Android and computers it has a Leave button that leaves from there (an iPhone

@@ -17,9 +17,10 @@ import {pushTo} from './push';
 import type {Note} from './push';
 import made from './clips.json';
 
-/* IDLE: nothing in it moving this long ends it. LONGEST: the most a session runs (autoplay overnight). HANDOFF and LEAD_QUIET: when the
-   play that counts gives way (free, below). */
-export const IDLE = 45 * 60, LONGEST = 8 * 3600, HANDOFF = 60, LEAD_QUIET = 5 * 60;
+/* IDLE: nothing in it moving this long ends it. LONGEST: the most a session runs (autoplay overnight). LEAD_QUIET: when a play last heard
+   playing gives way (free, below). CARRY_ON: how long after its last report the screen that led a title goes on with it unheld (front.ts,
+   carriesOn). */
+export const IDLE = 45 * 60, LONGEST = 8 * 3600, LEAD_QUIET = 5 * 60, CARRY_ON = 60;
 export interface Session {id: string; hub: string; starter: string; started: number; ended: number; why: string | null; moved: number; lead_person: string | null; lead_item: string | null; lead_on: string | null; lead_at: number; lead_stopped: number; lead_paused: number; told: string; said: string}
 export class Said extends Error {constructor(public status: number, message: string) {super(message);}}
 /* When a session ends, or ended: its end, else IDLE after anything last moved in it (its start, before anything did), at most LONGEST. */
@@ -195,46 +196,38 @@ export async function end(env: Env, hub: string, person: string, id: string) {
   const said = `${await nameOf(env, hub, person)} ended the watch session.`;
   await Promise.all(others.map(one => tell(env, hub, one, said, 'together')));
 }
-/* A loose hold (owner, 14 Dec; learned:D-WT-1, amended 14 Dec): `lead_stopped` is 0 for a play heard playing or paused, 1 for one that
-   said it stopped, and ASKED for a screen that has only asked for a title's versions (PlaybackInfo) and has not been heard playing since.
-   Odin asks for a title's versions as its page loads, and asks again while it stays open: on prod (14 Dec, 23:01) a page left open on
-   one profile held the session for two minutes against another profile on the same Mac pressing play, served the clip four times. So
-   an ask holds loosely: free to everyone (free, below), so any other screen's ask, file or start takes it at once; its own screen's next
-   report says what it is (a start or a progress report, playing or paused, holds firmly; a stop or a tick from it is counted for nobody
-   and leaves it loose, as nothing was heard playing: front.ts, shared), as does its file read through the hub (front.ts, apart: claimed
-   as playing). A new value in the column, not a new column:
-   the claim's compare-and-set already reads it. */
-export const ASKED = 2;
-/* The one moment the play that counts for the group gives way (learned:D-WT-1, amended 11 and 14 Dec): the gate (front.ts, apart) and
-   the claim below decide by this alone, so they never disagree. Free when nothing has claimed it yet, whoever played it is no longer in it
-   (`members`: those in it now, inIt), its screen has only asked for a title's versions and has not been heard playing since (ASKED,
-   above), or its screen said it stopped HANDOFF ago (owner, 11 Dec: a seek far, which Strand sends as a stop and a new start 30 to 40
-   seconds later, and the next episode starting, are within it). A play last heard paused holds until its screen stops, or the session
-   ends (IDLE with nothing moving, or LONGEST), however long it says nothing (owner, 14 Dec: Nuvio sends its pause and then nothing at
-   all, so a pause there freed the session 5 minutes on). Only a play last heard playing gives way once unheard LEAD_QUIET (the app gone
-   mid-play without a stop: the slowest app seen, Strand on a Mac, reports every 60 to 70 seconds, so that is four missed reports and a
-   blip). Kept in the database (`lead_stopped`, `lead_paused`), as two requests can reach two running copies. Until then its own screen
-   alone goes on to anything; others are held to the same title. */
-export const free = (session: Session, time: number, members: string[]) => !session.lead_person || !members.includes(session.lead_person) || session.lead_stopped === ASKED
-  || (session.lead_stopped ? session.lead_at <= time - HANDOFF : !session.lead_paused && session.lead_at <= time - LEAD_QUIET);
+/* The one moment the play that counts for the group gives way (learned:D-WT-1, amended 11 and 14 Dec, "only a play leads"): the gate
+   (front.ts, apart) and the claim below decide by this alone, so they never disagree. Free: anyone's play started (its start report)
+   takes it at once, and nothing is held against anyone. Free when nothing has played in it yet (asking for a title's versions, or
+   reading its file through the hub, never leads: Odin asks as a page loads, and again while it is open; Nuvio reads a file mid-play for
+   each seek), whoever played it is no longer in it (`members`: those in it now, inIt), or its screen said it stopped (owner, 14 Dec: a
+   stop lets go at once; every deliberate switch measured was tried 3.5 to 5 s after the other's stop, and a hand-over a minute on
+   served each the clip). A play last heard paused holds until its screen stops, or the session ends (IDLE with nothing moving, or
+   LONGEST), however long it says nothing (Nuvio sends its pause and then nothing). A play last heard playing gives way once unheard
+   LEAD_QUIET (the app gone mid-play without a stop: the slowest app seen, Strand on a Mac, reports every 60 to 70 seconds, so that is
+   four missed reports and a blip). Until then its own screen alone goes on to anything; others are held to the same title or show, but
+   for the screen that led a moment before carrying on with its title (front.ts, carriesOn: passed, taking nothing). Kept in the
+   database (`lead_stopped`, `lead_paused`), as two requests can reach two running copies. (`lead_stopped` 2, a versions ask's loose
+   hold of 14 Dec no longer written, reads as a stop: free.) */
+export const free = (session: Session, time: number, members: string[]) => !session.lead_person || !members.includes(session.lead_person) || !!session.lead_stopped
+  || (!session.lead_paused && session.lead_at <= time - LEAD_QUIET);
 /* The screen whose play counts: that person on that device, by its sign-in (`screen`: devices.ref, front.ts, Seat), never its name
    (owner, 14 Dec: two of one person's devices can have the same name). */
 export const leads = (session: Session, person: string, screen: string) => session.lead_person === person && session.lead_on === screen;
-/* The play that counts, claimed for this screen: taken when it is this screen's already, or when it is free. Claimed by a play started
-   once it is free (its start report: front.ts, shared; or its versions or its file asked for: front.ts, apart), so the first to start has
-   it from then and the rest are held; a progress report only keeps it for the screen that has it, so a play already going when someone
-   joins never takes the session (owner, 14 Dec). `stopped`: true when the report says it stopped, so it is free again HANDOFF from now
-   unless it starts; ASKED when only its versions were asked for (a loose hold, above).
+/* The play that counts, claimed for this screen: taken when it is this screen's already, or when it is free. Only a play takes it
+   (owner, 14 Dec): its start report (front.ts, shared), so the first to start has it from then and the rest are held; a progress
+   report, playing or paused, a stop or a tick only keeps or ends it for the screen that has it, and an ask or a file read (front.ts,
+   apart) is only checked against it, so a play already going when someone joins (or when the lead stops) never takes the session. `stopped`: the report says it stopped, so it is free from
+   now (its screen carrying on within CARRY_ON takes it back with its next start unless another play took it meanwhile).
    `moving`: it says it is playing, which keeps the session from going idle. `paused`: it says it is paused, so it holds until it stops
    (free). Written only if the session is still as it was read (`session`, which is kept up to date): two screens claiming at once, one
-   wins and the other reads it again, and is refused unless the winner holds loosely. True when this screen leads now. */
-export async function claim(env: Env, session: Session, members: string[], person: string, item: string, screen: string, at: number, stopped: boolean | typeof ASKED, moving: boolean, paused = false) {
+   wins and the other reads it again, and is refused. True when this screen leads now. */
+export async function claim(env: Env, session: Session, members: string[], person: string, item: string, screen: string, at: number, stopped: boolean, moving: boolean, paused = false) {
   for (let tries = 0; tries < 3; tries++) {
     if (session.ended || (!leads(session, person, screen) && !free(session, at, members))) return false;
-    const hold = stopped === ASKED ? ASKED : stopped ? 1 : 0;
     const got = await env.DB.prepare(`UPDATE together SET lead_person = ?2, lead_item = ?3, lead_on = ?4, lead_at = ?5, lead_stopped = ?6, lead_paused = ?12, moved = CASE WHEN ?7 THEN max(moved, ?5) ELSE moved END
       WHERE id = ?1 AND ended = 0 AND lead_person IS ?8 AND lead_on IS ?9 AND lead_at = ?10 AND lead_stopped = ?11 AND lead_paused = ?13 RETURNING *`)
-      .bind(session.id, person, item, screen, at, hold, moving ? 1 : 0, session.lead_person, session.lead_on, session.lead_at, session.lead_stopped, paused && !hold ? 1 : 0, session.lead_paused ?? 0).first<Session>();
+      .bind(session.id, person, item, screen, at, stopped ? 1 : 0, moving ? 1 : 0, session.lead_person, session.lead_on, session.lead_at, session.lead_stopped, paused && !stopped ? 1 : 0, session.lead_paused ?? 0).first<Session>();
     if (got) {Object.assign(session, got); return true;}
     const again = await env.DB.prepare('SELECT * FROM together WHERE id = ?').bind(session.id).first<Session>();
     if (!again) return false;
@@ -242,18 +235,16 @@ export async function claim(env: Env, session: Session, members: string[], perso
   }
   return false;
 }
-/* Who is playing, told (owner, 11 Dec; words and every switch, 14 Dec): when the play that counts becomes another's (another person or
-   screen: the first play of the watch session, or one taking over once it was free) or another title (another film or show: never the
-   next episode of the same show), everyone else still in it (`others`, those it can be counted for) gets "Ada is playing Blade Runner."
-   ("Ada is playing Late Show S1 E3." for an episode; "... on another screen." when only her screen changed, the title the same, so the
-   line says what is new). Whoever it became (owner, 14 Dec), another person or screen taking it, is told too: "You’re leading your watch
-   session with Ben and Cyn." (never for their own screen moving to another title: they did that). Never for a pause, a seek, the next
-   episode or its own screen starting it again: `said` keeps what was last told (person, screen, title, film or show), so only a change
-   says anything, written only if still as read, so two reports at once tell once. Every real switch is told (owner, 14 Dec: it was at
-   most once in 5 minutes, so a second switch went unsaid); PLAYING_EVERY is only a floor against a burst (titles tried one after another
-   within seconds), for each person, for each of the two notes. Of their 'together' kind, no buttons, opening their page. Called by the
-   play's report once it leads (front.ts, shared), so its title is known. */
-export const PLAYING_EVERY = 20, PLAYING = 'together-playing', PLAYING_YOU = 'together-playing-you';
+/* Who is playing, told (owner, 11 Dec; words and every switch, 14 Dec): when the play that counts becomes another person's (the first play
+   of the watch session, or one taking over once it was free) or another title (another film or show: never the next episode of the same
+   show), everyone else still in it (`others`, those it can be counted for) gets "Ada is playing Blade Runner." ("Ada is playing Late Show
+   S1 E3." for an episode). Whoever it became, when another person took it, is told too: "You’re leading your watch session with Ben and
+   Cyn." (never for their own screens: they led already). Never for a pause, a seek, the next episode, its own screen starting it again,
+   or the same person moving the same title or show to another of their screens (owner, 14 Dec: nothing new for anyone): `said` keeps what
+   was last told (person, screen, title, film or show), so only a change says anything, written only if still as read, so two reports at
+   once tell once. Every change is told, never throttled (owner, 14 Dec): only a play leads, so asks and pages tried one after another
+   never reach here; a takeover is a real start. Of their 'together' kind, no buttons, opening their page. Called by the play's report
+   once it leads (front.ts, shared), so its title is known. */
 export async function nowPlaying(env: Env, hub: string, session: Session, person: string, screen: string, item: string, others: string[]) {
   const was = session.said.split('\n');
   if (was[0] === person && was[1] === screen && was[2] === item) return;
@@ -261,13 +252,13 @@ export async function nowPlaying(env: Env, hub: string, session: Session, person
   if (!play) return;
   const show = play.art || item, said = [person, screen, item, show].join('\n');
   if (!(await env.DB.prepare('UPDATE together SET said = ? WHERE id = ? AND said = ?').bind(said, session.id, session.said).run()).meta.changes) return;
-  const own = was[0] === person && was[1] === screen, same = own && was[3] === show, moved = was[0] === person && was[1] !== screen && was[2] === item;
+  const theirs = was[0] === person;
   session.said = said;
-  if (same || !others.length) return;
+  if ((theirs && was[3] === show) || !others.length) return;
   const season = /Season (\d+)/.exec(play.detail)?.[1], episode = /Episode (\d+)/.exec(play.detail)?.[1];
-  const body = `${await nameOf(env, hub, person)} is playing ${season && episode ? `${play.title} S${season} E${episode}` : play.title}${moved ? ' on another screen' : ''}.`;
-  for (const one of others) if (await due(env, hub, one, PLAYING, PLAYING_EVERY)) await tell(env, hub, one, body, 'together');
-  if (!own && await due(env, hub, person, PLAYING_YOU, PLAYING_EVERY)) await tell(env, hub, person, `You’re leading your watch session with ${listed(await Promise.all(others.map(one => nameOf(env, hub, one))))}.`, 'together');
+  const body = `${await nameOf(env, hub, person)} is playing ${season && episode ? `${play.title} S${season} E${episode}` : play.title}.`;
+  await Promise.all(others.map(one => tell(env, hub, one, body, 'together')));
+  if (!theirs) await tell(env, hub, person, `You’re leading your watch session with ${listed(await Promise.all(others.map(one => nameOf(env, hub, one))))}.`, 'together');
 }
 // Names as said in a line: "Ben", "Ben and Cyn", "Ben, Cyn and Dee".
 const listed = (names: string[]) => names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : names[0] ?? '';

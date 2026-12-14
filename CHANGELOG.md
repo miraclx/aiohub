@@ -8,6 +8,13 @@ Newest first. Dates are the commit dates on `main`.
   your watch session, have a new look: the hub’s dark theme with its icon, the message in bold and what to do next in grey below it,
   6 seconds each. The watch-session clip now says what its version says: "Another screen is leading your watch session. Leave the
   session to play something else." Each clip is made from the same words the hub shows, so the two can’t drift apart. learned:D-WT-1.
+- Watching together, a stop lets go at once. When the play leading your watch session stops, whoever presses play next has it
+  straight away. It used to stay with that screen for a minute, so someone switching to their own pick got the watch-together clip
+  if they tried in that minute, and every switch seen was tried 3 to 5 seconds after the stop. The screen that stopped is never held
+  if it carries on within a minute (a seek, the next episode): it keeps the watch session if nobody else started something meanwhile,
+  otherwise its play counts for that person alone. Opening a title, an app asking for its versions, or reading its file no longer
+  counts as playing at all: only pressing play leads. Moving a film to another of your screens now carries the watch session over at once (it counted for nobody
+  before) and tells nobody, and every change of who’s playing is told, however soon after the last. learned:D-WT-1.
 
 ## 2026-12-14
 
