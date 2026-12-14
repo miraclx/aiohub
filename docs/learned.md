@@ -1513,10 +1513,12 @@ notifications, GR the source graph, TS the test suite) and a number. Confidence:
   A pause holding until it stops, LEAD_QUIET (5 minutes, for a play last heard playing), the 45 minutes, the 8 hours, and the held
   version's answers and words are as they were.
   - Asking never leads. A title's versions asked (PlaybackInfo) never claim, renew or change the watch session; the loose hold of the
-    same day (`together.lead_stopped` 2, ASKED) went, and with it "a loose hold's stop or tick counts for nobody". What leads is a play:
-    a start report, or the title's file read through the hub (a firm claim, as before); a progress report, playing or paused, keeps it
-    only for the screen that has it, so joining still hands nothing over. An ask is still checked against whoever leads: another title
-    is held only while someone actually leads. A row left with `lead_stopped` 2 reads as a stop, so free.
+    same day (`together.lead_stopped` 2, ASKED) went, and with it "a loose hold's stop or tick counts for nobody". Only a play started
+    leads: its start report. A progress report, playing or paused, keeps it only for the screen that has it, so joining still hands
+    nothing over; for the same reason the title's file read through the hub no longer claims it (it did, firmly: Nuvio reads a file
+    mid-play for each seek, so a play already going took the session the moment the lead stopped). An ask and a file read are still
+    checked against whoever leads: another title is held only while someone actually leads, and neither claims nor renews anything. A
+    row left with `lead_stopped` 2 reads as a stop, so free.
   - A stop lets go at once. The minute after a stop (HANDOFF) went: anyone's play takes it as soon as the lead says it stopped. In the
     one session in the logs, all three deliberate switches were first tried 3.5 to 5 s after the other's stop, were given the clip,
     and got through only 101, 187 and 354 s on; 20 s would still have clipped each first try.

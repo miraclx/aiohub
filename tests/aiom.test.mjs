@@ -9574,7 +9574,7 @@ test('watching together, a stop lets go at once (owner, 14 Dec, “only a play l
     sql(`UPDATE together SET ended = unixepoch() WHERE hub = '${hubId}' AND ended = 0; DELETE FROM sessions WHERE id IN ('${ada.id}', '${ben.id}')`); tgDone();
   }
 });
-test('watching together, only a play leads (owner, 14 Dec; Odin asks for a title’s versions as a page loads, and again while it is open): an ask never claims, renews or changes the watch session, so two people asking are both let through and the first to start leads, the other then held, naming her; a file read through the hub is a play and takes it once free; a watch session left by the loose hold of before (lead_stopped 2) reads as free', async () => {
+test('watching together, only a play leads (owner, 14 Dec; Odin asks for a title’s versions as a page loads, and again while it is open): an ask never claims, renews or changes the watch session, so two people asking are both let through and the first to start leads, the other then held, naming her; a file read through the hub leads nothing either, free or held, and is held for another title while someone leads; a watch session left by the loose hold of before (lead_stopped 2) reads as free', async () => {
   const hubId = await tgReady(), ada = siteAs('ada'), ben = siteAs('ben'), GATE = '6a7e0000000000000000000000000000';
   const tv = {authorization: `MediaBrowser Client="Test", Device="TV", DeviceId="tg-tv", Token="${benTv}"`};
   const offered = async (as, item) => {const got = await raw(`/Items/${item}/PlaybackInfo`, as, {method: 'POST', body: '{}', ...(as === benTv ? {headers: tv} : {})}); try {return JSON.parse(got.text).MediaSources?.[0] ?? null;} catch {return null;}};
@@ -9595,14 +9595,19 @@ test('watching together, only a play leads (owner, 14 Dec; Odin asks for a title
     // Her own screen asking for another title, while hers leads: let through, and the lead is as it was, not renewed.
     sql(`UPDATE together SET lead_at = lead_at - 30 WHERE id = '${id}'`); const at = leadAt(id);
     assert.notEqual((await offered(token, TG.same))?.Id, GATE, 'her own screen'); assert.deepEqual([lead(id).lead_item, leadAt(id)], [TG.other, at], 'an ask changes nothing');
-    // Her stop: free at once. His file read through the hub is a play: it takes it, as one heard playing. Her own title, carrying on
-    // within the minute, goes on; another title is held, naming him.
+    // Her stop: free at once. His file read through the hub leads nothing (Nuvio reads a file mid-play for each seek: a play already
+    // going never takes it); his start does. Then her own title, carrying on within the minute, goes on; another title is held, naming
+    // him, its file too, which takes nothing from him.
     await benSays('/Sessions/Playing/Stopped', {ItemId: TG.film, PositionTicks: 60e7}); await idle();
     await say('/Sessions/Playing/Stopped', {ItemId: TG.other, PositionTicks: 60e7}); await untilSo(() => lead(id).lead_stopped === 1, 'her stop heard');
-    await raw(`/Videos/${TG.film}/stream?static=true`, benTv, {headers: tv});
-    assert.deepEqual([lead(id).lead_person, lead(id).lead_stopped], ['ben', 0], 'his file read takes it');
+    const file = await raw(`/Videos/${TG.film}/stream?static=true`, benTv, {headers: tv}); assert.ok(!(file.location ?? '').endsWith('/api/together.mp4'), 'his file, not held');
+    assert.deepEqual([lead(id).lead_person, lead(id).lead_stopped], ['ada', 1], 'a file read leads nothing');
+    assert.notEqual((await offered(benTv, TG.film))?.Id, GATE); await benSays('/Sessions/Playing', {ItemId: TG.film, PositionTicks: 60e7});
+    await untilSo(() => lead(id).lead_person === 'ben' && lead(id).lead_stopped === 0, 'his start takes it');
     assert.notEqual((await offered(token, TG.other))?.Id, GATE, 'hers, carrying on');
     const held = await offered(token, TG.pg); assert.equal(held?.Id, GATE); assert.equal(held.Name, BEN);
+    const heldFile = await raw(`/Videos/${TG.pg}/stream?static=true`, token); assert.ok((heldFile.location ?? '').endsWith('/api/together.mp4'), 'her file of another title held');
+    assert.equal(lead(id).lead_person, 'ben', 'and it takes nothing');
     // Left by the loose hold of before (lead_stopped 2, written no more): free, so anyone's start takes it.
     sql(`UPDATE together SET lead_person = 'ada', lead_item = '${TG.other}', lead_on = '${screenOf('ada', 'phone-1')}', lead_stopped = 2, lead_paused = 0, lead_at = unixepoch() WHERE id = '${id}'`);
     assert.notEqual((await offered(benTv, TG.film))?.Id, GATE, 'not held');
@@ -11384,7 +11389,9 @@ test('the hub’s database past 70% of today’s reads: on Needs a look and Toda
   sql("DELETE FROM rows_cache WHERE kind = 'needs'"); assert.equal((await owner('DELETE', '/api/host/notify')).status, 200);
   try {
     sql("DELETE FROM attempts WHERE key LIKE 'notify%'"); assert.equal((await notifyAt('https://ntfy.sh/needs-reads-test')).status, 200);
-    let at = Date.now(); notified.calls = []; await look(at);
+    // (The steps' clock from a minute past today's UTC midnight, not now: its 45 minutes ahead never reach the next day, whose note
+    // would be due again. The reads are counted by the real day, `day`, so the same one.)
+    let at = Date.parse(`${day}T00:01:00Z`); notified.calls = []; await look(at);
     // Under 70%: Today says how far, Needs a look nothing.
     setRead(3_000_000); const under = await reads(); assert.ok(under.read >= 3_000_000 && under.share >= 60 && !under.past, JSON.stringify(under));
     at += 900_000; await look(at); assert.deepEqual(said(), []);

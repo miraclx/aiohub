@@ -196,26 +196,27 @@ export async function end(env: Env, hub: string, person: string, id: string) {
   await Promise.all(others.map(one => tell(env, hub, one, said, 'together')));
 }
 /* The one moment the play that counts for the group gives way (learned:D-WT-1, amended 11 and 14 Dec, "only a play leads"): the gate
-   (front.ts, apart) and the claim below decide by this alone, so they never disagree. Free: anyone's play (its start, or its file read
-   through the hub) takes it at once, and nothing is held against anyone. Free when nothing has played in it yet (asking for a title's
-   versions never leads: Odin asks as a page loads, and again while it is open), whoever played it is no longer in it (`members`: those
-   in it now, inIt), or its screen said it stopped (owner, 14 Dec: a stop lets go at once; every deliberate switch measured was tried 3.5
-   to 5 s after the other's stop, and a hand-over a minute on served each the clip). A play last heard paused holds until its screen
-   stops, or the session ends (IDLE with nothing moving, or LONGEST), however long it says nothing (Nuvio sends its pause and then
-   nothing). A play last heard playing gives way once unheard LEAD_QUIET (the app gone mid-play without a stop: the slowest app seen,
-   Strand on a Mac, reports every 60 to 70 seconds, so that is four missed reports and a blip). Until then its own screen alone goes on
-   to anything; others are held to the same title or show, but for the screen that led a moment before carrying on with its title
-   (front.ts, carriesOn: passed, taking nothing). Kept in the database (`lead_stopped`, `lead_paused`), as two requests can reach two
-   running copies. (`lead_stopped` 2, a versions ask's loose hold of 14 Dec no longer written, reads as a stop: free.) */
+   (front.ts, apart) and the claim below decide by this alone, so they never disagree. Free: anyone's play started (its start report)
+   takes it at once, and nothing is held against anyone. Free when nothing has played in it yet (asking for a title's versions, or
+   reading its file through the hub, never leads: Odin asks as a page loads, and again while it is open; Nuvio reads a file mid-play for
+   each seek), whoever played it is no longer in it (`members`: those in it now, inIt), or its screen said it stopped (owner, 14 Dec: a
+   stop lets go at once; every deliberate switch measured was tried 3.5 to 5 s after the other's stop, and a hand-over a minute on
+   served each the clip). A play last heard paused holds until its screen stops, or the session ends (IDLE with nothing moving, or
+   LONGEST), however long it says nothing (Nuvio sends its pause and then nothing). A play last heard playing gives way once unheard
+   LEAD_QUIET (the app gone mid-play without a stop: the slowest app seen, Strand on a Mac, reports every 60 to 70 seconds, so that is
+   four missed reports and a blip). Until then its own screen alone goes on to anything; others are held to the same title or show, but
+   for the screen that led a moment before carrying on with its title (front.ts, carriesOn: passed, taking nothing). Kept in the
+   database (`lead_stopped`, `lead_paused`), as two requests can reach two running copies. (`lead_stopped` 2, a versions ask's loose
+   hold of 14 Dec no longer written, reads as a stop: free.) */
 export const free = (session: Session, time: number, members: string[]) => !session.lead_person || !members.includes(session.lead_person) || !!session.lead_stopped
   || (!session.lead_paused && session.lead_at <= time - LEAD_QUIET);
 /* The screen whose play counts: that person on that device, by its sign-in (`screen`: devices.ref, front.ts, Seat), never its name
    (owner, 14 Dec: two of one person's devices can have the same name). */
 export const leads = (session: Session, person: string, screen: string) => session.lead_person === person && session.lead_on === screen;
 /* The play that counts, claimed for this screen: taken when it is this screen's already, or when it is free. Only a play takes it
-   (owner, 14 Dec): its start report (front.ts, shared) or its file read through the hub (front.ts, apart), so the first to start has it
-   from then and the rest are held; a progress report, playing or paused, a stop or a tick only keeps or ends it for the screen that has
-   it, so a play already going when someone joins never takes the session. `stopped`: the report says it stopped, so it is free from
+   (owner, 14 Dec): its start report (front.ts, shared), so the first to start has it from then and the rest are held; a progress
+   report, playing or paused, a stop or a tick only keeps or ends it for the screen that has it, and an ask or a file read (front.ts,
+   apart) is only checked against it, so a play already going when someone joins (or when the lead stops) never takes the session. `stopped`: the report says it stopped, so it is free from
    now (its screen carrying on within CARRY_ON takes it back with its next start unless another play took it meanwhile).
    `moving`: it says it is playing, which keeps the session from going idle. `paused`: it says it is paused, so it holds until it stops
    (free). Written only if the session is still as it was read (`session`, which is kept up to date): two screens claiming at once, one

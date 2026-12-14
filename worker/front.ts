@@ -777,8 +777,8 @@ async function shared(env: Env, hub: string, seat: Seat, kind: 'start' | 'progre
       WHERE s.hub = ? AND s.person = ? AND s.item = ? AND s.started >= ? AND s.started != ?`).bind(hub, seat.person, item, at - APART, own.started).all<{started: number; parts: string; updated: number}>()).results.filter(row => brief(row, 0));
     if (counted.length) await env.DB.batch(counted.flatMap(row => [env.DB.prepare('DELETE FROM sittings WHERE hub = ? AND person = ? AND item = ? AND started = ?').bind(hub, seat.person, item, row.started), env.DB.prepare('DELETE FROM together_plays WHERE hub = ? AND person = ? AND item = ? AND started = ?').bind(hub, seat.person, item, row.started)]));
   }
-  // Only a play takes the lead (owner, 14 Dec): its start, or its file read through the hub (apart); a progress report, a stop or a tick
-  // never does. So a play already going when someone joins (theirs, or the starter's) never takes the session; the screen playing it
+  // Only a play started takes the lead (owner, 14 Dec): its start report; a progress report, a stop, a tick, an ask or a file read
+  // (apart) never does. So a play already going when someone joins (theirs, or the starter's) never takes the session; the screen playing it
   // keeps it by any report, only it ends it, and a tick counts only for the title it plays. A screen carrying on after another play took
   // the session (apart, carriesOn) is refused here: it plays on, counted for its person alone, and says nothing.
   if (kind !== 'start' && !leads(session, seat.person, seat.screen)) return;
@@ -1486,11 +1486,10 @@ const GATE_PLAYS = new Set(['Movie', 'Episode', 'Video', 'MusicVideo']);
    moves on to), and the screen that led it a moment before carrying on with it (carriesOn: a seek far, which Strand sends as a stop and a
    start again, the next episode), though another play took the session meanwhile. Only a play leads (owner, 14 Dec): asking for a
    title's versions never claims, renews or changes anything (Odin asks for them as a page loads and again while it is open), so two
-   asking are both let through and the first to start leads; its file read through the hub is a play, and takes it as one heard playing
-   once it is free (claim); its start takes it in shared. Free and held are decided by the same `free` the claim uses, so the two never
+   asking are both let through and the first to start leads (shared, claim); its file read through the hub is checked the same way and
+   takes nothing either (Nuvio reads a file mid-play for each seek: a play already going never takes it). Free and held are decided by the same `free` the claim uses, so the two never
    disagree (11 Dec: a stop let another member's title through while the claim still kept the old screen, and two titles played in one
-   session, the second counted for nobody). Two files read within a moment: the database takes one claim first, and the other reads it
-   again and is held. What is left: a play that never asks the hub (its link kept from before) plays on, counted for them alone, and is
+   session, the second counted for nobody). What is left: a play that never asks the hub (its link kept from before) plays on, counted for them alone, and is
    held at its next ask. Nothing is held once whoever played it left, they left, or the session is over: ended, or 45 minutes with
    nothing in it moving (together.ts, IDLE). Only a title's versions, its file, and its details are answered so: the versions and the file
    by the hub itself (gateFor), the details as their server gave them with the gate's version alone (gated), as for a pause, and none of
@@ -1524,7 +1523,7 @@ async function carriesOn(env: Env, hub: string, seat: Seat, session: Session, as
   return rows.some(row => row.led) && rows.some(row => row.updated >= time - CARRY_ON);
 }
 async function apart(env: Env, hub: string, seat: Seat, lower: string, byId = ''): Promise<Says | null> {
-  const details = DETAILS.exec(lower)?.[1] ?? byId, file = !details && FETCH.test(lower);
+  const details = DETAILS.exec(lower)?.[1] ?? byId;
   const asked = details ? (LISTS.has(details) || packedKind(details).kind === 2 ? '' : details) : GATE_ANSWER.test(lower) ? /items\/([\w-]{1,80})\//.exec(lower)?.[1] : (file => file?.[1] ?? file?.[2])(FETCH.exec(lower));
   if (!asked) return null;
   const session = await sessionOf(env, hub, seat.person, now(), true), time = now();
@@ -1534,10 +1533,10 @@ async function apart(env: Env, hub: string, seat: Seat, lower: string, byId = ''
   // (Nobody else is in it: nothing to keep in step with.)
   const members = inIt(await membersOf(env, session.id)), others = members.filter(person => person !== seat.person);
   if (!others.length) return null;
-  // Free: nothing is held, and a file read through the hub takes it (a play, heard playing), whoever reads it; a page or its versions
-  // take nothing (only a play leads). Lost to another screen's file a moment before, it is held as below.
-  if (free(session, time, members) && (!file || await claim(env, session, members, seat.person, canonical(asked), seat.screen, time, false, false))) return null;
-  if (leads(session, seat.person, seat.screen) || sameShow(asked, session.lead_item ?? '') || await carriesOn(env, hub, seat, session, asked, time)) return null;
+  // Free: nothing is held, and nothing taken: a page, its versions or its file lead nothing (only a play started leads: shared).
+  if (free(session, time, members)) return null;
+  // (Its own screen, while it leads, went on above.) The same title or show, and a screen carrying on with its own, go on.
+  if (sameShow(asked, session.lead_item ?? '') || await carriesOn(env, hub, seat, session, asked, time)) return null;
   // Whose play holds it, named on a held page's version and a refused play's alike (owner, 14 Dec): another person in it by their name
   // (theirs to see on their page while it runs: together.ts, shownTo), their own other device as "Your other screen" (together.ts,
   // heldBy). One read, only when held. Built per request, never kept: what one person is shown is never another's.
