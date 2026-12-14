@@ -736,7 +736,7 @@ assert.deepEqual((await owner.locator('.rows .row.later:not(.off) h3').allTextCo
 assert.equal(await owner.locator('.rows .row h3', {hasText: /^Today’s pick$/}).count(), 5);
 // Every row keeps its picture's place (owner, 14 Dec): one each person fills, with nothing to show here, has blank cards where another
 // has posters, so every name lines up; the first row too.
-{const art = async row => (await row.locator('.row-art').boundingBox()), watch = owner.locator('.rows .row.later', {hasText: 'Watchlist'}), first = owner.locator('.rows .row.fixed').first();
+{const art = async row => (await row.locator('.row-art').boundingBox()), watch = owner.locator('.rows .row.later', {has: owner.locator('h3', {hasText: /^Watchlist$/})}), first = owner.locator('.rows .row.fixed').first();
   assert.equal(await watch.locator('.row-art .posters span.blank').count() > 0, true, 'blank cards'); assert.equal(await watch.locator('.row-art .posters span:not(.blank)').count(), 0, 'no posters of its own');
   const titles = owner.locator('.rows .row:not(.later):not(.fixed)', {has: owner.locator('.row-art .posters')}).first(); await titles.waitFor();
   const [a, b, c] = [await art(watch), await art(titles), await art(first)]; assert.ok(a && b && c && a.width > 0, 'a place for pictures on each');
