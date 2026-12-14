@@ -40,6 +40,12 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](conf
 - **Each row pictured as it is in the apps.** A row of titles, a single list added as a row included, shows its posters; a collection
   (My lists, Lists I liked, Shared by a name, a row of folders) shows its tiles' pictures as the apps do, stacked the same way, up to
   three (learned:D-HM-2).
+- **Continue Watching and Next Up, seen.** The player puts these two rows first on everyone's Home itself, so they can't be moved,
+  renamed, shuffled or switched off. On a person's Home they are two rows of the list, first, greyed, that open like any row: what
+  each holds now, read from that person's own server as the hub's kept sign-in for them reads it, only when one is opened (titles,
+  which episode and how far in, with their pictures, which then show on the row's line). Nothing is kept, and no new sign-in is made;
+  without a kept sign-in, or with one their server turns away, it says so. The manager can open anyone's; a person, only their own.
+  On the hub's and a group's Home they stay one line, "Continue Watching and Next Up": they are each person's own (learned:D-HM-4).
 - **Changed or following, as a setting.** Each row says on its line whose it follows ("Everyone", or the group's name), or "Changed ·
   reset" once anything of it was changed on this Home; reset makes that row follow again, wholly. In its sheet so do its Name, its
   Shuffle and each of its folders. On the hub's Home a part says "Changed · reset" only while it differs from the starting Home. A row
@@ -178,7 +184,8 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](conf
   default; for a person, a group or the whole hub. Each version of a title starts on that track: the language the title was made in
   (Japanese for most anime), else the file's default; or the first of the person's audio languages the file has, else the original
   language. Versions stay in their order. The subtitle each version starts with then goes by that audio: Japanese audio with "When the
-  audio isn't in your language" starts with English subtitles, an English dub starts with none. Some apps keep a choice of their own.
+  audio isn't in your language" starts with English subtitles, an English dub starts with none. Some apps keep a choice of their own:
+  Strand goes by its own Audio Language only (English, with Anime Audio on Sub, is the closest to Original; learned:D-AU-1).
 - **When subtitles come on**, under Playback, Subtitles: "When the audio isn't in your language" (the default), Always, Only forced
   lines, Never, or As the file says; for a person, a group or the whole hub. The apps are told it with the person's language, and
   each version of a title starts with the subtitle it calls for. Some apps keep a choice of their own (Players, Subtitles on or off).

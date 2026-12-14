@@ -140,6 +140,16 @@ function reply(method: string, path: string, body: Any, as: string): Any {
   if (first === 'back') return {};
   if (first === 'state') return as ? mine(as) : {role: 'owner', personId: null, hub};
   if (first === 'activity') {const all = s.answers.owner['GET /api/activity']; return as ? {...all, sittings: all.sittings.filter((row: Any) => row.person === as), downloads: all.downloads.filter((row: Any) => row.person === as), last: Object.fromEntries(Object.entries(all.last ?? {}).filter(([person]) => person === as))} : all;}
+  // Continue Watching and Next Up on a person's Home (worker/approws.ts): what they left part way in the recording's plays, and the
+  // episode after each one they finished, newest first.
+  if (first === 'firstrows') {
+    const id = as || new URLSearchParams(query).get('person'), plays = (s.answers.owner['GET /api/activity']?.sittings ?? []).filter((row: Any) => row.person === id).sort((a: Any, b: Any) => b.updated - a.updated);
+    const which = (row: Any) => {const [, season, episode] = /^Season (\d+) · Episode (\d+)/.exec(row.detail ?? '') ?? []; return season ? {season: Number(season), episode: Number(episode)} : {};};
+    const once = (list: Any[]) => list.filter((row, n) => list.findIndex(other => other.title === row.title) === n);
+    const left = once(plays.filter((row: Any) => row.duration && row.position / row.duration < 0.8)), done = once(plays.filter((row: Any) => row.duration && row.position / row.duration >= 0.8 && which(row).season));
+    return {signedIn: true, continueWatching: left.slice(0, 20).map((row: Any) => ({name: row.title, ...which(row), at: row.position, runTime: row.duration, art: row.art})),
+      nextUp: done.filter((row: Any) => !left.some((other: Any) => other.title === row.title)).slice(0, 20).map((row: Any) => ({name: row.title, season: which(row).season, episode: which(row).episode! + 1, art: row.art}))};
+  }
   if (first === 'previews') {
     const ask = new URLSearchParams(query), id = as || ask.get('person'), group = ask.get('group'), who = hub.people.find((item: Any) => item.id === id), set = hub.groups.find((item: Any) => item.id === (group ?? who?.groupId));
     const kept = s.answers.owner[id ? `GET /api/previews?person=${id}` : group ? `GET /api/previews?group=${group}` : 'GET /api/previews'] ?? s.answers.owner['GET /api/previews'];

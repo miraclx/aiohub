@@ -13,9 +13,10 @@ import type {Noted} from './activity';
 import {DragDropProvider} from '@dnd-kit/react';
 import {isSortableOperation, useSortable} from '@dnd-kit/react/sortable';
 import {GroupOrder, Grip, HomeEditor, moved} from './home';
+import type {AppRowsRead} from './home';
 import {Catalogs, DailyLimit, ForYouEditor, HomeHint, NumberField, PlaybackEditor, SourcesEditor} from './settings';
 import type {EditorProps} from './settings';
-import {addPasskey, beAs, busyBar, busyLine, canPasskey, hubCode, leave, leaveAs, outside, passkeyOffer, resetIn, usePasskey} from './live';
+import {addPasskey, beAs, busyBar, busyLine, canPasskey, hubCode, leave, leaveAs, outside, passkeyOffer, picture, resetIn, usePasskey} from './live';
 import type {Live} from './live';
 import {offered, open as openBackup, seal as sealBackup, strong} from './backup';
 import type {Backup} from './backup';
@@ -901,6 +902,12 @@ function PersonSections({page, person, tab, mine, base = `/person/${person.id}`}
   const once = onceOn(hub.shared, person.id, rows, person.history && !person.history.again ? person.shelfTiles : [], person.seeNow?.list);
   return <>
     {tab === 'home' && <HomeEditor find={link => page.live.call('POST', '/api/lists', {link})} fail={page.toast} mine={mine} person={person.id} level="own" rows={rows} canAdd={canAdd} canArrange={canArrange}
+      // Continue Watching and Next Up, as their own server has them, read when one is opened (learned:D-HM-4): each title's picture
+      // as Activity draws it.
+      appRows={() => page.live.call<AppRowsRead>('GET', `/api/firstrows?person=${encodeURIComponent(person.id)}`).then(read => {
+        const pictured = (list: AppRowsRead['nextUp']) => list?.map(item => item.art ? {...item, poster: picture(hub.code, item.art)} : item) ?? null;
+        return {...read, continueWatching: pictured(read.continueWatching), nextUp: pictured(read.nextUp)};
+      })}
       // Their own page, without the permission: said where the button would be, rather than nothing there.
       addHint={!mine || canAdd ? undefined : person.can.add ? 'Changing Home is turned off for you. Your manager can turn it on.' : 'Adding rows is turned off for you. Your manager can turn it on.'}
       // A row from their own account or watching says so in a pill (pillOf); "Yours" is for a row they added themselves, and

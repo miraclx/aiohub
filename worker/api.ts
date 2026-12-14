@@ -18,6 +18,7 @@ import {NOTICE, NOTICE_PAGE, callNow, cleanAddress, changed as homeChanged} from
 import {copied, forgetHub, forgetSeats, notMe, reportTracks, SIGNIN_FAILING} from './front';
 import {reportStops} from './stops';
 import {leftBehind, look} from './look';
+import {appRows} from './approws';
 import {Said, answer as answerTogether, end as endTogether, invitedBy, leave as leaveTogether, leaveNow, setOpen as openTogether, shownTo, start as startTogether} from './together';
 import {ACCOUNT_REFUSED, APP_REFUSED, EARLIER, LINK, NEAR as WAIT_SAID, PAUSE, answered, brief, deliver, disconnect, forgetTrakt, keepLink, links, lookup, read, stopSending, syncOn, traktPause, waitingList} from './trakt';
 import type {Link} from './trakt';
@@ -2161,6 +2162,14 @@ async function routed(request: Request, env: Env, url: URL, ctx?: ExecutionConte
       // A group's Home as someone in it starts with comes from the group's own setup (see homes in native.ts), for its manager.
       const group = !who.person ? url.searchParams.get('group') || undefined : undefined;
       return reply(await previews(env, who.hub, who.person ?? (group ? undefined : url.searchParams.get('person') || undefined), group));
+    }
+    // The two rows the player puts first on a person's Home, as their own server has them now (approws.ts; learned:D-HM-4): a person's
+    // own, or, for the manager, anyone's in this hub. Read only when one is opened on the site; nothing is kept.
+    if (first === 'firstrows' && method === 'GET') {
+      const whose = who.person ?? (url.searchParams.get('person') ?? '').trim().slice(0, 80);
+      if (!whose) bad(400, 'Say whose rows.');
+      const got = await appRows(env, who.hub.id, whose);
+      return got ? reply(got) : bad(404, 'No one in this hub by that id.');
     }
     if (first === 'activity' && method === 'GET') {
       // A week at a time (WEEK, a page's size: everything is kept half a year, front.ts and forget.ts): the week to now, or with

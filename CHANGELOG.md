@@ -7,6 +7,12 @@ Newest first. Dates are the commit dates on `main`.
 - Activity keeps up while someone is watching: with something playing and the page in view, it brings itself up to date every
   minute, so Watching now moves on without a reload. Earlier weeks you scrolled to and anything you opened stay as they are; it
   stops while the page is out of sight, and once nothing is playing. learned:D-AC-4.
+- Continue Watching and Next Up show on a person's Home as two rows of their own, first and greyed, as the player adds them itself.
+  Open one to see what it holds right now, read from that person's own server at that moment: each title, which episode and how
+  far in, with its picture. The manager can open anyone's, and everyone their own. Nothing is kept. On the hub's and a group's Home
+  they stay one line, since they are each person's own. learned:D-HM-4.
+- Watching together, someone's own Activity says whom a play counted for them is with from its first moment. It could take a few
+  seconds, while the hub asked their server about the title, and a look in those seconds showed the play without "with". learned:D-WT-1.
 - Your Watchlist, Recently Watched, Up Next and your For you rows (Right now too) are up to date every time you open Home. The hub
   had told AIOMetadata to keep its answer for these rows for 5 minutes to an hour, so something you just watched or added could take
   that long to show even though the hub already knew. These rows are now asked of the hub at every open. Recommended, New for you,
