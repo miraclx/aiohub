@@ -26,6 +26,7 @@
 import type {Env} from './util';
 import {getSecret, now} from './util';
 import {DAILY_HOUR} from '../src/graph';
+import {marks} from './graph';
 import {TRAKT_REFUSED} from '../src/data';
 import {LINK, lively, outboxBehind, read, traktPause} from './trakt';
 import type {Link, Target} from './trakt';
@@ -207,8 +208,9 @@ export async function match(env: Env, time: number): Promise<boolean> {
   }
   const current = stampsOf(activity), kept = who.stamps ? JSON.parse(who.stamps) as Stamps : null;
   // A show dropped, hidden or taken back on Trakt since the last look: their hidden shows, kept a day for their rows (rows.ts,
-  // hiddenShows), are read afresh when a row next needs them. Nothing is written anywhere; from the first look on, not before.
-  if (kept?.h !== undefined && current.h! > kept.h) await env.DB.prepare("UPDATE rows_cache SET at = 0 WHERE hub = ? AND person = ? AND kind = 'hidden'").bind(hub, person).run();
+  // hiddenShows), are read afresh when a row next needs them (graph.ts, `played` on their pages). Nothing else is written; from the
+  // first look on, not before.
+  if (kept?.h !== undefined && current.h! > kept.h) await env.DB.batch(marks(env, 'played', {hub, person, page: 'hidden', stamp: false}));
   // And those shows dropped in their apps too (listmoves.ts, traktDrops): only when the stamp moved, or to note where it starts.
   if ((kept?.h !== undefined && current.h! > kept.h) || JSON.parse(who.marks ?? '{}').t === undefined) await traktDrops(env, hub, person, who.marks);
   // With MDBList sync on too: what they added to their MDBList watchlist or dropped there outside their apps goes to Trakt

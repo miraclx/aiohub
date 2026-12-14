@@ -19,6 +19,7 @@ import type {Kept} from '../src/data';
 import {LINK, read, readPages} from './trakt';
 import {likedLists, mdblist} from './mdblist';
 import type {Mdb} from './mdblist';
+import {marks} from './graph';
 
 // The rows keep the ids they had when only Trakt filled them.
 export const SHELF_ROW = 'trakt-lists', LIKED_ROW = 'trakt-liked-lists', SHELF = 'shelf';
@@ -160,7 +161,7 @@ async function backdrop(env: Env, key: string, path: string) {
    (or ever, just added) has them
    worked out and kept; their hub's setups are flagged to be brought in step when anything changed. true when there was one.
    When Trakt or MDBList does not answer it is tried again in an hour. */
-export async function refreshShelf(env: Env, people: {hub: string; id: string; data: string}[], flag: (hub: string) => D1PreparedStatement): Promise<boolean> {
+export async function refreshShelf(env: Env, people: {hub: string; id: string; data: string}[]): Promise<boolean> {
   // Anyone who shares lists with the hub too: the tiles of their "Shared by" row on others' Homes are pictured from these (shared.ts).
   const [kept, sharing] = await env.DB.batch([env.DB.prepare('SELECT hub, person, at, items FROM rows_cache WHERE kind = ?').bind(SHELF), env.DB.prepare('SELECT DISTINCT hub, person FROM shared_lists')]);
   const held = new Map((kept.results as {hub: string; person: string; at: number; items: string}[]).map(row => [`${row.hub}/${row.person}`, row])), time = now();
@@ -174,6 +175,11 @@ export async function refreshShelf(env: Env, people: {hub: string; id: string; d
   const before = shelfFrom(held.get(`${next.hub}/${next.id}`)?.items), got = await shelfOf(env, next.hub, next.id, before).catch(() => null);
   const shelf = got?.shelf ?? before, changed = !!got && JSON.stringify(got.shelf) !== JSON.stringify(before);
   await env.DB.batch([env.DB.prepare('INSERT INTO rows_cache (hub, person, kind, at, items) VALUES (?, ?, ?, ?, ?) ON CONFLICT (hub, person, kind) DO UPDATE SET at = excluded.at, items = excluded.items')
-    .bind(next.hub, next.id, SHELF, got?.ok ? time : time - DAY + RETRY, JSON.stringify(shelf)), ...(changed ? [flag(next.hub)] : [])]);
+    .bind(next.hub, next.id, SHELF, got?.ok ? time : time - DAY + RETRY, JSON.stringify(shelf)), ...(changed ? marks(env, 'shelf', {hub: next.hub}) : [])]);
   return true;
 }
+/* Their My lists row worked out again on the next run (refreshShelf takes anything a day old: its time goes to 0), when their own
+   lists may have moved (src/graph.ts, `mylists`: worker/graph.ts writes it). What it holds stays until then. `shelfAgain`, when their
+   page asked (Check now, or a list it saw change): one with nothing kept yet is made so too, and Background work counts it waiting. */
+export const shelfDue = (env: Env, hub: string, person: string) => env.DB.prepare('UPDATE rows_cache SET at = 0 WHERE hub = ? AND person = ? AND kind = ?').bind(hub, person, SHELF);
+export const shelfAgain = (env: Env, hub: string, person: string) => env.DB.prepare("INSERT INTO rows_cache (hub, person, kind, at, items) VALUES (?, ?, ?, 0, '[]') ON CONFLICT (hub, person, kind) DO UPDATE SET at = 0").bind(hub, person, SHELF);

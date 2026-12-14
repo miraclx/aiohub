@@ -14,21 +14,37 @@ import {plain} from './util';
 import {finished, flag, noteChanges} from './foryou';
 import {watchedMore} from './ahead';
 import {moved, voided} from './kept';
+import {nextAgain, pageDue} from './rows';
+import {limitsMoved, recsDue} from './recs';
+import {shelfAgain, shelfDue} from './shelf';
 
 /* Where it changed: the hub; whose (`person`), and what (`title`, a title finished); `traktHears`: their Trakt sync takes their plays,
    so Trakt's own Up Next has the finish. `when` (ms): when a title was finished; `later`: work to go on in the background of the request
-   that reported it (a finish's picks, worked out at once: foryou.ts, pickNow). */
-export interface Where {hub: string; person?: string; title?: string; traktHears?: boolean; when?: number; later?: (work: Promise<unknown>) => void}
+   that reported it (a finish's picks, worked out at once: foryou.ts, pickNow).
+   Something done here that moved a Trakt page of theirs (`played`): `page`, the page it moved (their hidden shows, their history),
+   marked due; `finish`, an episode Trakt just took as finished, so its Up Next is read again now (learned:D-GR-1); `stamp` false, their
+   activity is not stamped for it (the app's own report stamped it, or nothing a row reads moved: trakt.ts, LISTED).
+   `asked`: their own lists, asked for by their page (Check now, or a list it saw change): a My lists row never made is made due too. */
+export interface Where {hub: string; person?: string; title?: string; traktHears?: boolean; when?: number; later?: (work: Promise<unknown>) => void; page?: 'hidden' | 'history'; finish?: boolean; stamp?: false; asked?: true}
 type Statements = (env: Env, at: Where) => D1PreparedStatement[];
 type Follow = (env: Env, at: Where) => Promise<unknown> | null;
 /* A change's own stamp, which the nodes that compare read: something they did moves their activity (kept_people.moved, and `changed`
    for the history copy: kept.ts, moved). A finish comes with the report that moved it already. */
 const STAMPS: Partial<Record<Change, Statements>> = {
-  played: (env, at) => at.person ? [moved(env, at.hub, at.person)] : [],
+  played: (env, at) => at.person && at.stamp !== false ? [moved(env, at.hub, at.person)] : [],
   watchlist: (env, at) => at.person ? [moved(env, at.hub, at.person)] : [],
 };
-/* Each node's mark, for the edges that say `mark`: a statement, or a follow when it reads first. */
+/* Each node's mark, for the edges that say `mark`: a statement, or a follow when it reads first. Every statement that marks a node
+   stale (a kept page or row set due, the hub's setups flagged) is written from here and nowhere else (tests/api.test.mjs). */
 const MARKS: Partial<Record<NodeId, Partial<Record<Change, {write?: Statements; follow?: Follow}>>>> = {
+  // A page of theirs a change made here moved: due, read again when next asked (rows.ts, pageDue). Up Next after a finish Trakt took:
+  // read again now, one call, so the first open after it is right (rows.ts, nextAgain; learned:D-GR-1).
+  pages: {played: {write: (env, at) => at.person && at.page ? [pageDue(env, at.hub, at.person, at.page)] : [], follow: (env, at) => at.person && at.finish ? nextAgain(env, at.hub, at.person) : null}},
+  // Recommended worked out again on the next run, before the day's hour too, for whoever a save left with another content limit or
+  // Watched titles (recs.ts, limitsMoved: read for that hub alone).
+  recs: {rows: {follow: async (env, at) => {const due = await limitsMoved(env, at.hub); if (due.length) await env.DB.batch(due.map(person => recsDue(env, at.hub, person)));}}},
+  // Their My lists row worked out again on the next run (shelf.ts): one kept already, or, asked by their page, one never made too.
+  shelf: {mylists: {write: (env, at) => at.person ? [at.asked ? shelfAgain(env, at.hub, at.person) : shelfDue(env, at.hub, at.person)] : []}},
   // A finish: every place not kept filled again by the daily rule (foryou.ts, finished and again: `fresh.due`, `most` a day, a title
   // once), at once in the background of the request that reported it (pickNow), else by the cron; every place at a change of what
   // they depend on (noteChanges: only those whose sig changed).
@@ -36,7 +52,8 @@ const MARKS: Partial<Record<NodeId, Partial<Record<Change, {write?: Statements; 
   // Up Next and New for you looked up again on the next run (ahead.ts, watchedMore), unless Trakt hears of it.
   ahead: {finished: {follow: (env, at) => at.person && !at.traktHears ? watchedMore(env, at.hub, at.person) : null}},
   // The hub's setups flagged (foryou.ts, flag): saved by the page, else by the cron. Someone brought back has theirs made again with them.
-  setups: {rows: {write: flagged}, accounts: {write: flagged}, shared: {write: flagged}, unshared: {write: flagged}, back: {write: flagged}},
+  // A pick, a My lists row or a folder made anew that changes what the apps see flags them too (foryou.ts, shelf.ts, services.ts).
+  setups: {rows: {write: flagged}, accounts: {write: flagged}, shared: {write: flagged}, unshared: {write: flagged}, back: {write: flagged}, picks: {write: flagged}, shelf: {write: flagged}, services: {write: flagged}},
   // A list no longer shared: every copy of the hub's goes now (kept.ts, voided), as one may hold it.
   kept: {unshared: {write: (env, at) => voided(env, at.hub)}},
 };

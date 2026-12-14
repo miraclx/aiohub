@@ -3345,7 +3345,7 @@ test('the source graph: a finished watch re-picks every place not kept, 3 a day;
   assert.deepEqual(['picks', 'moments', 'services', 'recs', 'ahead'].map(id => hourOf(id)), [5, 4, 1, 4, 4]);
   assert.deepEqual([hourOf('picks', {FORYOU_HOUR: '2'}), hourOf('moments', {FORYOU_HOUR: '2'}), hourOf('moments', {FORYOU_HOUR: '0'}), hourOf('recs', {RECS_HOUR: '6'}), hourOf('ahead', {RECS_HOUR: '6'})], [2, 1, 23, 6, 6]);
   // Every edge is on a change or a node, every output a node, every budget within a run's fifty calls; Background work's words name the hour.
-  const changes = new Set(['finished', 'played', 'watchlist', 'rows', 'accounts', 'shared', 'unshared', 'left', 'back', ...Object.keys(NODES)]);
+  const changes = new Set(['finished', 'played', 'watchlist', 'rows', 'accounts', 'mylists', 'shared', 'unshared', 'left', 'back', ...Object.keys(NODES)]);
   for (const [id, node] of Object.entries(NODES)) {
     for (const edge of node.edges) assert.ok(changes.has(edge.on), `${id} on ${edge.on}`);
     for (const out of node.outputs) assert.ok(NODES[out], `${id} feeds ${out}`);
@@ -3355,6 +3355,37 @@ test('the source graph: a finished watch re-picks every place not kept, 3 a day;
   assert.equal(waitsOf('picks', hour => `${hour}:00`).split('.')[0], 'Waits for 5:00 each day');
   // The Worker has a mark for every edge that says a change marks it.
   assert.deepEqual((await (await fetch(`${BASE}/api/__test/graph`)).json()).unmarked, []);
+});
+/* Direct or ticked (learned:D-GR-1): how each input really reaches a node is declared, and the marks written by hand before are the
+   graph's. */
+test('the source graph says how each change reaches a node: a finish Trakt took marks her pages (Up Next read at once); a new content limit marks Recommended, taken before the day’s hour; a pick, a My lists row or a folder that changed flags the setups; her lists moving marks My lists; the kept copies wait for a free run after something moved, and for the next open after a row is made anew, behind AIOMetadata’s own cache; which ages an ask finds and which a run', {skip: !process.features.typescript}, async () => {
+  const {NODES, edgeOf} = await import('../src/graph.ts');
+  const how = (id, change) => {const edge = edgeOf(id, change); return edge && [edge.remakes, !!edge.mark, edge.tick ?? null];};
+  assert.deepEqual(how('pages', 'played'), ['one', true, null]); assert.deepEqual(how('recs', 'rows'), ['all', true, null]); assert.deepEqual(how('ahead', 'finished'), ['all', true, null]);
+  for (const change of ['picks', 'shelf', 'services']) assert.deepEqual(how('setups', change), ['all', true, null], change);
+  assert.deepEqual(how('shelf', 'mylists'), ['all', true, null]);
+  for (const change of ['played', 'watchlist', 'setups', 'picks']) assert.equal(how('kept', change)[2], 'window', change);
+  for (const change of ['recs', 'ahead', 'everyone', 'ratings']) assert.deepEqual(how('kept', change), ['reading', false, 'ask'], change);
+  assert.deepEqual(Object.fromEntries(Object.entries(NODES).filter(([, node]) => node.age).map(([id, node]) => [id, node.by])), {pages: 'ask', seen: 'run', shelf: 'run', kept: 'ask', history: 'run', ready: 'run', titles: 'run', lists: 'run'});
+  assert.match(NODES.kept.cache, /cacheTTL/); assert.deepEqual(Object.entries(NODES).filter(([, node]) => node.cache).map(([id]) => id), ['kept']);
+});
+test('every mark is the graph’s: each statement in the Worker that sets a kept page or row due (SET at = 0) or flags the hub’s setups is called from worker/graph.ts (MARKS) and nowhere else', () => {
+  const dir = new URL('../worker/', import.meta.url), source = Object.fromEntries(readdirSync(dir).filter(name => name.endsWith('.ts')).map(name => [name, readFileSync(new URL(name, dir), 'utf8')]));
+  const declared = /^(?:export )?(?:async )?(?:const|function) (\w+)/;
+  // Not a node: the copy of each Streams server's manifest, kept only to stand in while every server fails (streams.ts).
+  const apart = new Set(['manifestsStale']), names = new Set(['flag']);
+  for (const [file, text] of Object.entries(source)) text.split('\n').forEach((line, n, lines) => {
+    if (!line.includes('SET at = 0')) return;
+    const name = lines.slice(0, n + 1).reverse().map(one => declared.exec(one)?.[1]).find(Boolean);
+    assert.ok(name, `${file}:${n + 1}`); names.add(name);
+  });
+  assert.deepEqual([...names].sort(), ['flag', 'manifestsStale', 'pageDue', 'recsDue', 'shelfAgain', 'shelfDue', 'watchedMore']);
+  for (const name of names) {
+    if (apart.has(name)) continue;
+    const call = new RegExp(`(?<![.\\w])${name}\\(env\\b`);
+    assert.match(source['graph.ts'], call, `${name} is not in MARKS`);
+    for (const [file, text] of Object.entries(source)) if (file !== 'graph.ts') assert.deepEqual(text.split('\n').filter(line => call.test(line)), [], `${name} called in ${file}`);
+  }
 });
 /* What the site works out for itself (src/data.ts), read as it is. */
 test('a history copy stopped for a day, or not yet back in their apps, is no Needs a look line and is told to nobody: Background work says each, by name (learned:D-ST-2)', {skip: !process.features.typescript}, async () => {

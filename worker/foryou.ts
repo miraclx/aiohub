@@ -51,6 +51,7 @@ import {picked} from './kept';
 import {changed as homeChanged} from './notice';
 import {NODES, hourOf} from '../src/graph';
 import {refreshShelf} from './shelf';
+import {marks} from './graph';
 import {MOMENTS, NEWS, moments, momentsOf} from './moments';
 import type {Moment} from './moments';
 import type {Synced} from './native';
@@ -1042,7 +1043,7 @@ export async function forYou(env: Env, time: number): Promise<boolean> {
   // ahead of everything, unless it waits for someone due here, whom this run then picks for).
   if (await resend(env, time, false)) return true;
   // Someone's My lists row, worked out again (shelf.ts): one person a run, before the picks.
-  if (await refreshShelf(env, people.results as {hub: string; id: string; data: string}[], hub => flag(env, hub))) return true;
+  if (await refreshShelf(env, people.results as {hub: string; id: string; data: string}[])) return true;
   // Whoever has no place on is done at once; then one person a run is picked for: a change first, oldest first (as pickChanged takes
   // them, when it could not: its rest after a fault), then the day's turns, whoever was picked for longest ago first, whatever their
   // hub (`at`, when their picks were last kept; ties in hub order), so on a day with more turns than runs everyone slips a little
@@ -1055,7 +1056,7 @@ export async function forYou(env: Env, time: number): Promise<boolean> {
   // (One a request is working out at once is left to it while it holds it: pickNow.)
   const fresh = waiting.length ? [] : oldestFirst(everyone.filter(item => {const one = read<Fresh>(item.before?.fresh, {}); return open(item) && one.due && !((one.held ?? 0) > now());}), item => read<Fresh>(item.before?.fresh, {}).due ?? 0);
   // The titles they left out for good are theirs to change, from their Home: never written here.
-  const keep = keepOf(env), writes = idle.flatMap(item => [keep(item, {}), ...(differs(item, {}) ? [flag(env, item.hub)] : [])]);
+  const keep = keepOf(env), writes = idle.flatMap(item => [keep(item, {}), ...(differs(item, {}) ? marks(env, 'picks', {hub: item.hub}) : [])]);
   for (const item of fresh.slice(0, PASSED)) if (await again(env, item, time, writes, keep, differs)) return true;
   if (await pickFor(env, waiting, time, writes, started)) return true;
   // Then, with nobody else to see to, one person whose day comes out otherwise by now as its time parts roll on has it laid out again
@@ -1093,7 +1094,7 @@ async function pickFor(env: Env, waiting: Due[], time: number, writes: D1Prepare
   // of the pick. What a place was is its pick as it was sent, before any kind they switched off since (`off` only for the new picks).
   const catalogs = (of: Record<string, Pick>, without: string[]) => Object.fromEntries(next!.places.map(place => [place, placeCatalog(place, of, limit, without)]));
   const ahead = await picked(env, next.hub, next.person, catalogs(held, []), catalogs(picks, off)).catch(error => {console.error('picked', plain(error)); return null;});
-  await env.DB.batch([...writes, ...ask.writes, keepOf(env)(next, picks, {options: chosen.pool, none, went, time, ...(chosen.next ? {roll: chosen.next} : {})}), logged(env, next, picks, chosen.all), ...(differs(next, picks) ? [flag(env, next.hub)] : []), unnoted(env, next.hub, next.person),
+  await env.DB.batch([...writes, ...ask.writes, keepOf(env)(next, picks, {options: chosen.pool, none, went, time, ...(chosen.next ? {roll: chosen.next} : {})}), logged(env, next, picks, chosen.all), ...(differs(next, picks) ? marks(env, 'picks', {hub: next.hub}) : []), unnoted(env, next.hub, next.person),
     // A finished watch noted before their watching was read is in these picks already.
     env.DB.prepare("UPDATE foryou SET fresh = json_set(fresh, '$.due', 0) WHERE hub = ? AND person = ? AND json_extract(fresh, '$.due') BETWEEN 1 AND ?").bind(next.hub, next.person, started),
     // What was kept under rows_cache is let go after three days (answers past their keep go once a day: forget.ts).
@@ -1345,7 +1346,7 @@ async function again(env: Env, item: Due, time: number, writes: D1PreparedStatem
   const picks: Record<string, Pick> = Object.fromEntries(item.places.flatMap(place => {const pick = stay[place] ?? chosen.picks[place]; return pick ? [[place, pick]] : [];}));
   // Why a kind has nothing: as worked out now for the kinds worked out again, else as the day's pick found; none for a kind with any.
   const lacked: Record<string, string> = got.none, none = Object.fromEntries(Object.entries<string>(whole ? lacked : {...pool.none, ...Object.fromEntries(Object.entries(lacked).filter(([kind]) => FINISHED.includes(kind)))}).filter(([kind]) => !chosen.all.some(pick => pick.kind === kind)));
-  await env.DB.batch([...writes, ...ask.writes, keep(item, picks, {options: chosen.pool, none, went, time: from, ...(chosen.next ? {roll: chosen.next} : {})}, wentOff(held, picks, recent)), logged(env, item, picks, chosen.all), done, ...(changed(item, picks) ? [flag(env, item.hub)] : [])]);
+  await env.DB.batch([...writes, ...ask.writes, keep(item, picks, {options: chosen.pool, none, went, time: from, ...(chosen.next ? {roll: chosen.next} : {})}, wentOff(held, picks, recent)), logged(env, item, picks, chosen.all), done, ...(changed(item, picks) ? marks(env, 'picks', {hub: item.hub}) : [])]);
   return true;
 }
 /* The day's pool as kept (the places' picks, in Home order, then the options), less a title left out for good since, or a kind switched
@@ -1374,7 +1375,7 @@ async function roll(env: Env, item: Due, time: number, writes: D1PreparedStateme
   // (Only over what was read: a finish or a pick meanwhile is never undone.)
   const write = env.DB.prepare('UPDATE foryou SET picks = ?, pool = ?, before = ?, at = ? WHERE hub = ? AND person = ? AND picks = ? AND pool = ?')
     .bind(JSON.stringify(picks), JSON.stringify({...rest, options: chosen.pool, ...(chosen.next ? {roll: chosen.next} : {})}), JSON.stringify(wentOff(held, picks, lately(item.before, item.day))), now(), item.hub, item.person, item.before!.picks, kept.pool);
-  await env.DB.batch([...writes, write, ...(moved ? [logged(env, item, picks, chosen.all), flag(env, item.hub)] : [])]);
+  await env.DB.batch([...writes, write, ...(moved ? [logged(env, item, picks, chosen.all), ...marks(env, 'picks', {hub: item.hub})] : [])]);
   return moved;
 }
 const keysOf = (picks: string) => Object.values(read<Record<string, Pick>>(picks, {})).map(pick => pick.key);
@@ -1425,7 +1426,7 @@ export async function placeAsked(env: Env, hub: string, person: string, place: s
   const done = await env.DB.prepare('UPDATE foryou SET picks = ?, pool = ?, never = ?, before = ? WHERE hub = ? AND person = ? AND picks = ? AND pool = ?')
     .bind(JSON.stringify(out), JSON.stringify({...(asked.use !== undefined ? unrolled(pool) : pool), options: [...back, ...rest]}), JSON.stringify(never), JSON.stringify(recent), hub, person, row.picks, row.pool).run();
   if (!done.meta.changes) return 'This changed meanwhile. Try again.';
-  if (!same(picks, out)) await flag(env, hub).run();
+  if (!same(picks, out)) await env.DB.batch(marks(env, 'picks', {hub}));
   return '';
 }
 /* An option put in a place by hand stays there until the next pick (the day's, or a finish's): the day is not laid out again over

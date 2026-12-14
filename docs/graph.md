@@ -135,18 +135,18 @@ Trending stale for everyone at once, and nothing else.
      | Node | Inputs | Stale when | A change remakes | Outputs | Calls a run |
      | --- | --- | --- | --- | --- | --- |
      | Outside answer (source.ts) | none | its age, per source | that answer | whatever reads it | its reader's |
-     | Their pages (person: Trakt, MDBList, rows.ts) | their accounts | the page's age (5 to 15 minutes); a change made here | that page, behind an ask | their own rows, picks, Recommended, Up Next | the asking request's |
+     | Their pages (person: Trakt, MDBList, rows.ts) | their accounts | the page's age (5 to 15 minutes), found by an ask; a change made here (marked); Up Next, a finish Trakt took (read at once) | that page, behind an ask | their own rows, picks, Recommended, Up Next | the asking request's; one a finish |
      | What they have seen (person, seen.ts) | their activity, Trakt's history | a day, read ahead of their pick or Recommended | all | picks, Recommended, what leaves watched titles out | a run of its own |
      | What is going on (moments.ts) | outside answers | the clock: an hour before the pick hour | all, in two runs | picks, at the next pick | 34 |
      | Services and Genres folders (services.ts) | outside answers, charts, lists | the clock: 01:00; a genre's TMDB part weekly | a few folders a run | the folders the hub serves, setups | 36 |
      | Everybody's rows (per limit, everyone.ts) | outside answers | an answer's age | that row, behind an ask | kept copies, the apps | 8, on the request |
-     | Recommended (person, recs.ts) | their activity and downloads, their limit and Watched titles, outside answers | a day, from 04:00; their limit or Watched titles changed | all | their rows | 16 |
-     | Up Next and New for you (person, ahead.ts) | what they finish here, their pages, outside answers | a day, from 04:00; a finish Trakt does not hear of | all | their rows | 16 |
-     | My lists rows (person, shelf.ts) | their accounts' lists | a day; their lists changed; Check now | all | setups | 38 |
+     | Recommended (person, recs.ts) | their activity and downloads, their limit and Watched titles, outside answers | a day, from 04:00; their limit or Watched titles changed (marked, any hour) | all | their rows | 16 |
+     | Up Next and New for you (person, ahead.ts) | what they finish here, their pages, outside answers | a day, from 04:00; a finish Trakt does not hear of (marked, any hour) | all | their rows | 16 |
+     | My lists rows (person, shelf.ts) | their accounts' lists | a day; their lists changed; Check now (marked) | all | setups | 38 |
      | Picks (person, foryou.ts) | below | the pick hour; by the edges below | below | setups, kept copies ahead, the day's log | 22 |
      | Ratings (person, limit.ts) | titles a limited row is waiting on | a title waiting | twenty titles | their limited rows | 20 |
      | Setups (native.ts, foryou.ts resend) | what picks fill, their rows and settings, their accounts, shared lists, SETUPS_VERSION | flagged | every setup of the hub | the apps (a write on AIOMetadata), kept copies, the refresher call, the next servers' setups | 16 |
-     | Kept copies (person and request, kept.ts) | the row as the app asked it; their activity, for copies that read it; their setup saved | five minutes (asked again behind an open); their activity or setup moved, three quiet minutes after | the copies that read it, or all after a setup saved | the apps | 36 |
+     | Kept copies (person and request, kept.ts) | the row as the app asked it; their activity, for copies that read it; their setup saved | five minutes (asked again behind an open); their activity or setup moved, three quiet minutes after, in a run nothing else takes; a row made anew, at the next open past five minutes, behind AIOMetadata's cacheTTL | the copies that read it, or all after a setup saved | the apps | 36 |
      | History copy (person, history.ts) | their activity | half an hour after it moved; weekly | all | their own server | 24 |
      | Next servers' setups (native.ts, ready, homesReady) | setups | a change; daily a person | a few people | failover | 12 |
      | The refresher call (notice.ts) | setups that reached the apps | at once | one call | the refresher | 1 |
@@ -161,10 +161,11 @@ Trending stale for everyone at once, and nothing else.
      | Today | A change of | Reaches |
      | --- | --- | --- |
      | A title played to its end (front.ts: `finished`, then `watchedMore`) | `finished` | picks: one place, 3 a day; Up Next: all, unless Trakt hears of it (their Trakt sync on) |
-     | Something they did (`moved`: from the apps, or a change the hub sent Trakt for them) | `played` | kept copies: those that read their activity; history copy: half an hour on. Picks and Recommended: nothing until their clock |
+     | Something they did (`moved`: from the apps, or a list change Trakt took for them late: trakt.ts, LISTED) | `played` | kept copies: those that read their activity; history copy: half an hour on. Picks and Recommended: nothing until their clock. Their pages: the one a change here moved marked due (hidden shows, history), Up Next read at once after a finish Trakt took |
+     | Their own lists may have moved (their page saw a list added, removed or renamed; Check now; an MDBList key saved or removed) | `mylists` | My lists rows: marked due |
      | Their watchlist (hearts kept in step with Trakt, saves sent to MDBList: hearts.ts, places.ts) | `watchlist` | kept copies that read it; picks: nothing until the pick hour |
      | A Home saved, or the hub moved to another Home server (api.ts, failover.ts: `flag`, `noteChanges`) | `rows` | setups: flagged; picks: all, for whoever's places, kinds of pick or limit changed |
-     | A pick that changes what the apps see (`flag`) | `picks` | setups: flagged |
+     | A pick, a My lists row or a folder made anew that changes what the apps see | `picks`, `shelf`, `services` | setups: flagged |
      | Someone left the hub, or was brought back (api.ts: `leave`, `back`; 8 Dec) | `left`, `back` | left: every node made for a person stops for them; back: setups flagged, Ratings at once, the rest on their own clocks |
      | The daily hours | the clock | picks 05:00 (FORYOU_HOUR), what is going on an hour before it, Services and Genres 01:00, Recommended, Up Next and the daily Trakt and MDBList work 04:00 (RECS_HOUR moves Recommended and Up Next) |
      | Each source's own age | the clock | unchanged: an answer's age is its stale rule (source.ts) |
@@ -224,7 +225,30 @@ Trending stale for everyone at once, and nothing else.
        route sends them at once; Ratings are looked up again at once; the rest come back on their own clocks, due at once when the
        absence outlasted them. The syncs that are not nodes (Trakt and MDBList looks, hearts, the daily look, bringing places level,
        the Trakt calls waiting) pass them by the same way.
-     - **Tests:** api.test.mjs pins the declared edges, the clocks and that every edge a change marks has its mark; aiom.test.mjs pins
+     - **Direct or ticked** (14 Dec; learned:D-GR-1). An input reaches a node directly (the change is the signal) or by a tick (a clock,
+     a daily cap, a quiet wait, an age, a refresh behind an ask: the tick is the signal). The declaration now says which, where it
+     could not before: an edge's `tick` (`ask`: only when the app next asks past the node's age; `window`: only in a run every step
+     ahead of it left free), an age's `by` (an `ask` finds it, or a `run`), and the outside cache in front of the kept copies
+     (`cache`: AIOMetadata keeps each row the hub serves for the setup's cacheTTL). What it showed, and what changed:
+     - **Up Next after a finish, Trakt connected,** was ticked by its page's age: the first open after a finish answered the page
+       kept (often hours old) and read Trakt behind, and AIOMetadata then kept that old answer five minutes more. Now Trakt's 2xx for
+       an episode's stop (80% or more, sent at once or late) reads Up Next's one page there and then (`played` on their pages,
+       `finish`: rows.ts, nextAgain): one Trakt call a finish, only for a page kept already, under Trakt's wait and refusals as any read.
+     - **Up Next after a finish Trakt does not hear of, and Recommended after a new content limit or Watched titles,** were declared
+       direct but waited for 04:00 (the step looked at nobody before its hour). Before the hour the step now takes whoever a change
+       marked, found by one look by kind (rows_cache_kind; recs.ts, marked), nobody else. Recommended's change is now a mark: a save
+       reads that hub's people and their Recommended rows once (recs.ts, limitsMoved) and marks those whose limit or Watched titles
+       moved.
+     - **`played` from Trakt** was stamped for every call Trakt took late, a start, pause or stop included, so each re-armed the kept
+       copies' remake (up to 24 calls to AIOMetadata) and the history copy (24) for nothing: no row reads what a scrobble changes, and
+       the app's report had stamped it. It is stamped now only for a list change (history, watchlist, dropped shows, a list).
+     - **One place for every mark.** The marks written by hand (their pages due, My lists due, the setups flagged by a pick, a My lists
+       row or a folder) are MARKS' in worker/graph.ts, each change named where it happens; a test fails if a statement that sets a
+       kept page or row due, or flags the setups, is called anywhere else. The one left apart is not a node (the Streams servers'
+       manifests, kept to stand in: streams.ts).
+     - **Declared, left as they are:** the kept copies waiting for a free run after something moved, and for the next open after a
+       row the hub makes anew, behind AIOMetadata's cacheTTL.
+   - **Tests:** api.test.mjs pins the declared edges, the clocks and that every edge a change marks has its mark; aiom.test.mjs pins
        that a save that changes nothing, or a watchlist that moved, re-picks nothing before the day's pick, and that a change of kinds
        of pick re-picks every place on the next run (beside the finished watch's places, 3 a day, pinned already).
 

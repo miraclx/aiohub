@@ -2095,6 +2095,30 @@ test('an episode goes by its show’s ids with its season and number, and a repe
   assert.deepEqual(await heard(2), [{path: '/scrobble/start', body: {...episode, progress: 0}}, {path: '/scrobble/stop', body: {...episode, progress: 95}}]);
   trakt.stop = 201;
 });
+test('an episode Trakt takes as finished has her Up Next read again at once, one call, so the next open has it, not a page five minutes old; with no Up Next kept, nothing is read (learned:D-GR-1)', async () => {
+  const hubId = sql('SELECT id FROM hubs')[0].id, nextOf = () => sql(`SELECT at, items FROM rows_cache WHERE hub = '${hubId}' AND person = 'ada' AND kind = 'next'`)[0];
+  const upNexts = () => trakt.reads.filter(read => read.where === '/sync/progress/up_next').length, watch = async () => {
+    await say('/Sessions/Playing', {ItemId: EP3, PositionTicks: 0}, 300); await heard(1);
+    await say('/Sessions/Playing/Progress', {ItemId: EP3, PositionTicks: 280e7, IsPaused: false}, 20); await pause(400);
+    await say('/Sessions/Playing/Stopped', {ItemId: EP3, PositionTicks: 5700e7}); assert.deepEqual((await heard(2)).map(call => call.path), ['/scrobble/start', '/scrobble/stop']); await idle();
+  };
+  // Her Up Next kept an hour ago, empty then; Trakt has Breaking Bad in it now. The episode played through: Trakt takes the stop at
+  // 95%, and her Up Next is read once, there and then, and kept as Trakt has it.
+  sql(`INSERT INTO rows_cache (hub, person, kind, at, items) VALUES ('${hubId}', 'ada', 'next', unixepoch() - 3600, '[]') ON CONFLICT (hub, person, kind) DO UPDATE SET at = excluded.at, items = excluded.items`);
+  trakt.calls = []; trakt.reads = []; await watch();
+  assert.equal(upNexts(), 1); assert.ok(nextOf().at >= Date.now() / 1000 - 60, 'read just now'); assert.match(nextOf().items, /tt0903747/);
+  // Her Up Next never asked for: nothing is read for it.
+  sql(`DELETE FROM rows_cache WHERE hub = '${hubId}' AND person = 'ada' AND kind = 'next'`); trakt.calls = []; trakt.reads = []; await watch();
+  assert.equal(upNexts(), 0); assert.equal(nextOf(), undefined); trakt.calls = []; trakt.reads = [];
+});
+test('a start, pause or stop Trakt takes late, from the outbox, stamps nothing of hers (her app’s report did, as it came), so her kept copies and history copy are not made again for it; a list change taken late does (learned:D-GR-1)', async () => {
+  const hubId = sql('SELECT id FROM hubs')[0].id, late = (kind, path, body) => sql(`INSERT INTO trakt_outbox (hub, person, item, kind, path, body, made, tries, next, doubt) VALUES ('${hubId}', 'ada', 'late-${kind}', '${kind}', '${path}', '${JSON.stringify(body)}', unixepoch() - 60, 1, 0, 0)`);
+  movedOnce(); trakt.calls = []; late('stop', '/scrobble/stop', {movie: {ids: {tmdb: 11}}, progress: 50}); await cron(); await pause(500);
+  assert.deepEqual(trakt.calls.map(call => call.path), ['/scrobble/stop']); assert.deepEqual(waiting(), []); assert.equal(movedOnce(), false, 'a stop stamps nothing');
+  trakt.calls = []; late('heart', '/sync/watchlist', {movies: [{ids: {tmdb: 11}}]}); await cron(); await pause(500);
+  assert.deepEqual(trakt.calls.map(call => call.path), ['/sync/watchlist']); assert.deepEqual(waiting(), []); assert.equal(movedOnce(), true, 'a list change does');
+  trakt.calls = [];
+});
 test('with sync on, nothing of the paused gate reaches Trakt or her plays: from a paused app, or from one still on its version after', async () => {
   trakt.calls = []; const GATE = '6a7e0000000000000000000000000000';
   const kept = () => sql(`SELECT (SELECT count(*) FROM plays WHERE item = '${FILM}') AS plays, (SELECT max(updated) FROM plays WHERE item = '${FILM}') AS updated, (SELECT count(*) FROM sittings WHERE item = '${FILM}') AS sittings, (SELECT count(*) FROM trakt_outbox) AS waiting`)[0], before = kept();
@@ -5925,8 +5949,10 @@ test('Recommended rows without Trakt: worked out once a day from what was watche
   // Under a content limit, at once: nothing is listed that is not known to be rated for it, so nothing until the ratings are looked up.
   await setPerson('cy', me => ({settings: {...me.settings, limit: 'kids'}}));
   assert.deepEqual(await get(urlOf('Cy', 'movie')), []); assert.deepEqual(await get(urlOf('Cy', 'series')), []);
-  const made = person => kept().find(row => row.person === person)?.made, until = async (person, limit) => {for (let n = 0; n < 60 && made(person) !== limit; n++) await cron(late(n)); assert.equal(made(person), limit);};
-  fake.tmdb = []; await until('cy', 'kids');
+  // The save marked his rows due (learned:D-GR-1): worked out before the day's hour too, and nobody else's with them.
+  const at = person => sql(`SELECT at FROM rows_cache WHERE kind = 'recs' AND person = '${person}'`)[0]?.at, others = [at('ada'), at('ben')]; assert.equal(at('cy'), 0);
+  const made = person => kept().find(row => row.person === person)?.made, until = async (person, limit, clock = late) => {for (let n = 0; n < 60 && made(person) !== limit; n++) await cron(clock(n)); assert.equal(made(person), limit);};
+  fake.tmdb = []; await until('cy', 'kids', n => NIGHT + (n % 50) * MIN); assert.deepEqual([at('ada'), at('ben')], others);
   // Each title's ratings are asked of TMDB, a film and a show in turn (one answer each, every country's). Kids: G and PG films (every
   // rating a film carries must pass), TV-PG and below. One rated nowhere along the chain (his country, the US, where it is from: the
   // UK's U alone, with no country known for him, is none of them), or one TMDB did not answer for, is left out.
@@ -6163,7 +6189,7 @@ const listedFilm = (title, days) => ({type: 'movie', movie: {title: title.imdb, 
 test('Up Next and New for you for someone with no account at all: from what he finished here and what TMDB says has come out, looked up ahead once a day; reading a row asks nobody', async () => {
   const hubId = sql('SELECT id FROM hubs')[0].id, day = days => ago(days).slice(0, 10), metas = async url => (await (await fetch(url)).json()).metas;
   const urlOf = id => playerOf('Dee')[1].config.catalogs.find(item => item.id === id).sourceUrl, keptFor = () => sql("SELECT person, at FROM rows_cache WHERE kind = 'ahead' AND person = 'dee'");
-  const late = n => Date.UTC(2027, 1, 3, 23, n % 58), look = async () => {for (let n = 0; n < 60 && !(keptFor()[0]?.at > 0); n++) await cron(late(n));};
+  const late = n => Date.UTC(2027, 1, 3, 23, n % 58), look = async (clock = late) => {for (let n = 0; n < 60 && !(keptFor()[0]?.at > 0); n++) await cron(clock(n));};
   // Dee is new: no Trakt, no MDBList.
   assert.equal((await owner('PUT', '/api/people/dee', {rows: null, settings: {}, can: {arrange: false, add: false, playback: false}, trakt: false, lists: false, name: 'Dee', groupId: 'mein'})).status, 200);
   assert.deepEqual(sql("SELECT kind FROM secrets WHERE owner = 'dee' AND kind IN ('mdblist', 'trakt', 'trakt-scrobble')"), []);
@@ -6232,7 +6258,8 @@ test('Up Next and New for you for someone with no account at all: from what he f
   TMDB['movie/8201'] = {title: 'Out Now', release_date: day(60), release_dates: {results: [{iso_3166_1: 'GB', release_dates: [out(4, 30)]}, {iso_3166_1: 'US', release_dates: [out(3, 60), out(4, 10)]}]}};
   TMDB['movie/8202'] = {title: 'Cinema Only', release_date: day(20), release_dates: {results: [{iso_3166_1: 'US', release_dates: [out(3, 20)]}]}};
   TMDB['tv/8105'] = {name: 'Listed Show', genres: [], last_episode_to_air: {season_number: 1, episode_number: 1, air_date: day(1)}};
-  sql("UPDATE rows_cache SET at = 0 WHERE person = 'dee' AND kind = 'ahead'"); asked = fake.tmdb.length; await look();
+  // Marked as a finish Trakt does not hear of marks it (ahead.ts, watchedMore): looked up again before the day's hour too (learned:D-GR-1).
+  sql("UPDATE rows_cache SET at = 0 WHERE person = 'dee' AND kind = 'ahead'"); asked = fake.tmdb.length; await look(n => Date.UTC(2027, 1, 3, 22, n % 58));
   assert.deepEqual(looked(asked).sort(), ['movie/8201', 'movie/8202', 'tv/8105'], 'only what is new to look up: what was looked up today is kept');
   assert.deepEqual((await metas(fresh)).map(item => [item.id, item.name]), [['tt8105000', 'Listed Show'], ['tt8100001', 'Harbor'], ['tt8201000', 'Out Now']]);
   // A film that is out is not asked about again; the one still in cinemas is, the next day.

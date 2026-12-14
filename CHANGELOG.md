@@ -4,6 +4,17 @@ Newest first. Dates are the commit dates on `main`.
 
 ## 2026-12-14
 
+- Up Next is right the first time you open it after finishing an episode, with Trakt connected. The hub reads your Up Next from
+  Trakt as soon as Trakt takes the finish, where before the first open showed the list from before and caught up only on a later one.
+  One Trakt call a finished episode. learned:D-GR-1.
+- Up Next after finishing something Trakt doesn’t hear of, and Recommended after a change to someone’s content limit or Watched
+  titles, are worked out on the next run at any hour. Before, a change made between midnight and 4:00 AM UTC waited for 4:00 AM.
+- Something sent to Trakt late, after the app had its answer, makes someone’s Home copies again only when it changed a list their
+  rows come from (their history, watchlist, dropped shows or one of their lists). Starts, pauses and stops no longer do, which saves
+  calls to AIOMetadata and to their own server.
+- The source graph says how each change reaches what depends on it: at once, or by a tick (an age found by an open, a free run,
+  AIOMetadata’s own cache), and every mark is written from one place (docs/graph.md, step 4).
+
 - Watch together: a pause now holds the watch session on every app. Nuvio says nothing more once paused, so its pause let another title
   through after 5 minutes; now a paused play holds until its screen stops or the watch session ends by itself. A play already going
   when someone joins no longer takes the watch session: only a play started after that does. Whoever's play becomes the watch

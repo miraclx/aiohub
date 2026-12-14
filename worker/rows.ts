@@ -495,6 +495,23 @@ export function partlyOf(plays: Play[]): (Item & {at: number; share: number})[] 
 /* Shows with an episode still to watch, as Trakt has them (Up Next), when their Trakt is connected to the hub: Trakt's alone,
    never what the hub adds or works out itself (For you's Pick back up asks TMDB about those shows itself). */
 export const upNextOf = async (env: Env, hub: string, person: string) => await linkOf(env, hub, person) ? itemsOf(env, hub, person, SERVED['up-next'], 50) : [];
+/* Their Up Next read again now, after Trakt took an episode as finished (worker/graph.ts, `played` on their pages; learned:D-GR-1):
+   one call, as an ask past its age would make, so the first open after the finish has it, where it used to answer what was kept
+   and read Trakt behind (and AIOMetadata then kept that old answer for the row's time). Only a page kept already: someone whose Up
+   Next was never asked for has nothing read for a row they may not have. Trakt not answering, waiting, or wanting connecting again:
+   as for any read (trakt.ts, read), the page kept stays and is read again on the next ask. */
+export async function nextAgain(env: Env, hub: string, person: string) {
+  const row = SERVED['up-next'], kind = row.cache ?? row.kind;
+  const kept = heldOf((await env.DB.prepare('SELECT kind, at, items FROM rows_cache WHERE hub = ? AND person = ? AND kind = ?').bind(hub, person, kind).all<{kind: string; at: number; items: string}>()).results).get(kind);
+  if (kept) await readPage(env, hub, person, row, 1, [kind], kept);
+}
+/* A page of theirs a change made here moved, due to be read again on the next ask (worker/graph.ts, `played` on their pages): their
+   hidden shows, after a show dropped or un-dropped (front.ts, listmoves.ts) or one Trakt says changed (sync.ts); their history, after
+   plays taken off it (front.ts, trakt.ts, undo), never one kept empty. Marked due, never deleted: what is kept of their history is
+   what For you leaves watched titles out by (foryou.ts, served), and a reader that finds none kept must not take it for nothing watched. */
+export const pageDue = (env: Env, hub: string, person: string, page: 'hidden' | 'history') => page === 'hidden'
+  ? env.DB.prepare("UPDATE rows_cache SET at = 0 WHERE hub = ? AND person = ? AND kind = 'hidden'").bind(hub, person)
+  : env.DB.prepare("UPDATE rows_cache SET at = 0 WHERE hub = ? AND person = ? AND (kind = 'history' OR kind LIKE 'history.%') AND items != '[]'").bind(hub, person);
 /* What is on their watchlist, read again where what was kept is older than its time (recs.ts leaves these out). Their watchlist
    alone: the see-now list leads the row (fill) and is no part of it. */
 export async function listedOf(env: Env, hub: string, person: string): Promise<Item[]> {

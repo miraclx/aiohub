@@ -13,7 +13,8 @@ import {FINISHED_PCT, PAUSED_MOST} from '../src/data';
 import type {Env} from './util';
 import {WAITED, borrowed, dayOf, getSecret, now, putSecret, seal, stayed, unseal} from './util';
 import {voided} from './kept';
-import {marks} from './graph';
+import {follow, marks} from './graph';
+import type {Where} from './graph';
 import {SEEN} from './seen';
 import {endedOver} from './finished';
 
@@ -518,9 +519,11 @@ async function deliverNow(env: Env, hub: string, person: string, item: string, c
     return await flush(env, {hub, person}) ? 'kept' : 'sent';
   }
   // (An 'untick' found its play and could not remove it: the play's id is kept with it, so the next try does not look again.)
+  // Taken at once, while the app's report is still being handled: nothing of theirs is stamped (the report did that), but a finish
+  // has their Up Next read again (told).
   const got = await once(env, hub, person, call.kind, call.path, call.body);
   if (got.status === null) return 'off';
-  if (taken(got.status)) {if (got.status! < 300) await room(env, hub, person, call.kind, call.body); return 'sent';}
+  if (taken(got.status)) {if (got.status! < 300) {await room(env, hub, person, call.kind, call.body); await follow(env, 'played', {...told(call.kind, call.body), hub, person, stamp: false});} return 'sent';}
   await keep(1, now() + wait(0, got.after), got.status === 429 ? 0 : now(), holding(got.status)).run();
   return 'kept';
 }
@@ -620,10 +623,20 @@ async function undo(env: Env, hub: string, person: string, path: string, body: U
     body.play = play;
   }
   const got = await attempt(env, hub, person, path, {ids: [body.play]}, 'POST', patience);
-  if (taken(got.status)) await env.DB.batch([said(env, hub, person, 'r', body.note),
-    env.DB.prepare("UPDATE rows_cache SET at = 0 WHERE hub = ? AND person = ? AND (kind = 'history' OR kind LIKE 'history.%') AND items != '[]'").bind(hub, person)]);
+  if (taken(got.status)) await env.DB.batch([said(env, hub, person, 'r', body.note), ...marks(env, 'played', {hub, person, page: 'history', stamp: false})]);
   return got;
 }
+/* What a call Trakt took changed that the hub reads (src/graph.ts, `played`; learned:D-GR-1). LISTED: the calls that change a Trakt
+   list a Home row is made from (their history, watchlist, dropped shows, one of their lists): taken late, from the outbox, their
+   activity is stamped (`stamp`), as it was for every call before. Not a start, pause or stop, nor a spot cleared: those change only
+   what Trakt shows them watching and its paused spots, which no row reads, and the app's own report stamped their activity as it
+   came; a stamp for each re-armed their kept copies' remake and their history copy for nothing. A stop Trakt counts as watched (an
+   episode, FINISHED_PCT or more, as a stop or as the history add a late one becomes: late) has their Up Next read again (`finish`).
+   `status`: Trakt's answer (2xx for a finish; none known yet: as taken). */
+const LISTED = new Set<Call['kind']>(['mark', 'unwatch', 'untick', 'heart', 'unheart', 'drop', 'undrop', 'unlist']);
+const told = (kind: Call['kind'], body: Record<string, unknown>, status = 200): Omit<Where, 'hub'> => ({
+  ...(LISTED.has(kind) ? {} : {stamp: false as const}),
+  ...(kind === 'stop' && status >= 200 && status < 300 && 'episode' in body && Number(body.progress) >= FINISHED_PCT ? {finish: true} : {})});
 /* Twice more soon after a call was kept, within the request it came with (the app has its answer already). */
 export async function soon(env: Env, hub: string, person: string) {
   // The hub waits for Trakt (traktPause). A request lives about thirty seconds past its answer (Workers end waitUntil work
@@ -678,13 +691,18 @@ export async function flush(env: Env, only?: {hub: string; person: string}, most
   const stuck = new Set<string>(), gone = new Set<number>(), list = (await due.all<Waiting>()).results, ids = (group: Waiting[]) => JSON.stringify(group.map(row => row.id));
   let undos = 0, calls = 0;
   const before = patience.calls, spent = () => calls + patience.calls - before;
+  // Whose Up Next this try read again after a finish: once a person, however many of their finishes land in it (after an outage).
+  const nexted = new Set<string>();
   // What became of a call (one row's, or several sent as one): done, or kept to try again, with the rest of that person's line.
   // (`wrote`: false when Trakt was only read, so nothing was sent that may have got through: `doubt` stays as it was.)
   const settle = async (group: Waiting[], got: {status: number | null; after: number}, body?: unknown, wrote = true) => {
-    // Taken now, later than the app was answered: what the hub reads from Trakt for their Home (rows.ts) moves with it (kept.ts).
+    // Taken now, later than the app was answered: a list the hub reads from Trakt for their Home (rows.ts) moved, so their activity
+    // is stamped and the copies that follow it are made again (kept.ts); a finish has their Up Next read again (told, LISTED).
     if (got.status === null || taken(got.status)) {
-      await env.DB.batch([env.DB.prepare('DELETE FROM trakt_outbox WHERE id IN (SELECT value FROM json_each(?))').bind(ids(group)), ...(got.status === null ? [] : marks(env, 'played', {hub: group[0].hub, person: group[0].person}))]);
-      if (got.status !== null && got.status < 300) await room(env, group[0].hub, group[0].person, group[0].kind, body ?? merged(group.map(one => JSON.parse(one.body) as Record<string, unknown>)));
+      const at: Where = {...told(group[0].kind, JSON.parse(group[0].body) as Record<string, unknown>, got.status ?? 0), hub: group[0].hub, person: group[0].person}, who = `${at.hub}/${at.person}`;
+      if (at.finish && nexted.has(who)) delete at.finish; else if (at.finish) nexted.add(who);
+      await env.DB.batch([env.DB.prepare('DELETE FROM trakt_outbox WHERE id IN (SELECT value FROM json_each(?))').bind(ids(group)), ...(got.status === null ? [] : marks(env, 'played', at))]);
+      if (got.status !== null && got.status < 300) {await room(env, group[0].hub, group[0].person, group[0].kind, body ?? merged(group.map(one => JSON.parse(one.body) as Record<string, unknown>))); await follow(env, 'played', at);}
       return;
     }
     // (Refused for a full list, nothing else of theirs waits for it: the rest of their line goes on, as `first` lets it.)

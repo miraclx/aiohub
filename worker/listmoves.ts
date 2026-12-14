@@ -24,6 +24,7 @@ import {droppedSince, mdblist, watchlistPage} from './mdblist';
 import type {Noted} from './carry';
 import {heartKey, noteHeart} from './hearts';
 import {forgetWatchlist} from './rows';
+import * as graph from './graph';
 import {levelling} from './level';
 import {packed, server} from './here';
 import type {Ids, Via} from './here';
@@ -98,7 +99,7 @@ export async function listMoves(env: Env, hub: string, person: string, kept: str
   if (dropped.length) {
     const done = await deliver(env, hub, person, 'lists:drop', {kind: 'drop', path: '/users/hidden/dropped', body: {shows: dropped}});
     if (done === 'off') return false;
-    writes.push(env.DB.prepare("UPDATE rows_cache SET at = 0 WHERE hub = ? AND person = ? AND kind = 'hidden'").bind(hub, person));
+    writes.push(...graph.marks(env, 'played', {hub, person, page: 'hidden', stamp: false}));
   }
   await env.DB.batch([save(next), ...writes, ...remember(env, hub, person, 'trakt', notes)]);
   return saves + dropped.length > 0;

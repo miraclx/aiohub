@@ -18,7 +18,8 @@
    fitting), after the two lists are one, with the ratings kept here and there. AIOMetadata has the person's limit as well, but
    nothing here shows that it applies it to a row the hub serves.
    All of it takes more calls than a row may make when it is asked for, so a cron step (the last of a run, index.ts) works it out
-   ahead, one person a run and once a day each (with Trakt connected or not), from dayHour (UTC) like the day's other work, and keeps
+   ahead, one person a run and once a day each (with Trakt connected or not), from dayHour (UTC) like the day's other work (before
+   it too for someone a save left with another content limit or Watched titles: learned:D-GR-1), and keeps
    it by hub and person (rows_cache, RECS): the two lists, what was on a watchlist as the step saw it (`listed`),
    the limit they were made under, and each title's ratings looked up (limit.ts, recordOf, for the country they were made for, `cc`),
    so a rating is asked for once, and again only for a record made before the chain or for another country. TMDB is asked with that hub's own
@@ -29,7 +30,7 @@ import type {Kept, Limit, Row, Settings} from '../src/data';
 import {aboves} from './homes';
 import type {Level} from './homes';
 import type {Env} from './util';
-import {getSecret, now, oldestFirst, plain} from './util';
+import {getSecret, now, oldestFirst, plain, stayed} from './util';
 import {NODES, hourOf} from '../src/graph';
 import {INTEREST, downloadsOf, hiddenIn, hiddenKept, hiddenShows, interestOf, interestRule, keysOf, listedOf, watchedOf} from './rows';
 import type {Download, Interest} from './rows';
@@ -95,12 +96,40 @@ export async function scan(env: Env): Promise<Scan> {
 }
 /* The UTC hour from which the day's two steps run: Recommended's clock (src/graph.ts; RECS_HOUR moves it, else DAILY_HOUR). */
 export const dayHour = (env: Env) => hourOf('recs', env);
+/* Before that hour the two steps take only whoever a change marked (their row kept at 0: limitsMoved, below; ahead.ts, watchedMore),
+   so a finish or another content limit does not wait for it (learned:D-GR-1). One look by kind (rows_cache_kind) tells whether there
+   is anyone; nobody who left counts. */
+export const marked = async (env: Env) => !!await env.DB.prepare(`SELECT 1 FROM rows_cache c WHERE c.kind IN (?, ?) AND c.at = 0 AND ${stayed('c.hub', 'c.person')} LIMIT 1`).bind(RECS, AHEAD).first();
+/* What a person's Recommended rows are made under: their content limit and whether Watched titles is Shown everywhere, from the
+   hub's, their group's and their own settings. */
+const madeUnder = (defaults: Settings, theirs: Partial<Settings> | undefined, own: Partial<Settings> | undefined) => {
+  const settings = {...defaults, ...theirs, ...own};
+  return {limit: (settings.limit ?? 'all') as Limit, shown: watchedTitles(settings) === 'shown'};
+};
+/* After a save to a hub's Homes or settings (a `rows` change: worker/graph.ts, which marks them with recsDue): whoever's Recommended
+   rows were kept under another content limit or Watched titles than they have now. Read for that hub alone, one batch. */
+export async function limitsMoved(env: Env, hub: string): Promise<string[]> {
+  const [top, groups, people, kept] = await env.DB.batch([env.DB.prepare('SELECT data FROM hubs WHERE id = ?').bind(hub), env.DB.prepare('SELECT id, data FROM groups WHERE hub = ?').bind(hub), env.DB.prepare('SELECT id, grp, data FROM people WHERE hub = ? AND left_at = 0').bind(hub),
+    env.DB.prepare("SELECT person, at, json_extract(items, '$.limit') AS made, json_extract(items, '$.shown') AS shown FROM rows_cache WHERE kind = ? AND hub = ?").bind(RECS, hub)]);
+  const data = top.results[0] as {data: string} | undefined;
+  if (!data) return [];
+  const defaults = (JSON.parse(data.data) as {defaults: Settings}).defaults, rows = new Map((kept.results as {person: string; at: number; made: string | null; shown: number | null}[]).map(row => [row.person, row]));
+  return (people.results as {id: string; grp: string; data: string}[]).filter(row => {
+    const before = rows.get(row.id), group = (groups.results as {id: string; data: string}[]).find(item => item.id === row.grp);
+    if (!before || !before.at || !group) return false;
+    const under = madeUnder(defaults, (JSON.parse(group.data) as {settings?: Partial<Settings>}).settings, (JSON.parse(row.data) as {settings?: Partial<Settings>}).settings);
+    return (before.made ?? 'all') !== under.limit || !!before.shown !== under.shown;
+  }).map(row => row.id);
+}
+/* Their Recommended rows due on the next run, before the day's hour too (written from worker/graph.ts alone). */
+export const recsDue = (env: Env, hub: string, person: string) => env.DB.prepare('UPDATE rows_cache SET at = 0 WHERE hub = ? AND person = ? AND kind = ? AND at > 0').bind(hub, person, RECS);
 /* One step, from dayHour: the next person whose Recommended rows are on a Home of theirs and were not worked out
    in the last day (or under the limit, or Watched titles Shown everywhere or not, they have now) has them worked out and kept: of
    those, whoever's were worked out longest ago (never: first), whatever their hub (util.ts, oldestFirst). `when` is when the run was
-   due. True when there was one, or when rows kept for Homes that no longer have them were let go (so the run does nothing more). */
-export async function recommend(env: Env, when: number, all?: Scan): Promise<boolean> {
-  if (new Date(when).getUTCHours() < dayHour(env)) return false;
+   due. True when there was one, or when rows kept for Homes that no longer have them were let go (so the run does nothing more).
+   `early`: before dayHour, only someone marked (their row at 0) is looked at. */
+export async function recommend(env: Env, when: number, all?: Scan, early = false): Promise<boolean> {
+  if (!early && new Date(when).getUTCHours() < dayHour(env)) return false;
   const {tops, groups, people, kept} = all ?? await scan(env), time = now(), above = aboves();
   const due: {hub: string; person: string; limit: Limit; shown: boolean; at: number}[] = [];
   const off: D1PreparedStatement[] = [];
@@ -108,7 +137,8 @@ export async function recommend(env: Env, when: number, all?: Scan): Promise<boo
     const top = tops.get(row.hub), group = groups.find(item => item.hub === row.hub && item.id === row.grp);
     if (!top || !group) continue;
     const theirs = JSON.parse(group.data) as Level & {settings: Partial<Settings>}, own = JSON.parse(row.data) as Kept & {settings: Partial<Settings>};
-    const settings = {...top.defaults, ...theirs.settings, ...own.settings}, limit = settings.limit ?? 'all', shown = watchedTitles(settings) === 'shown', before = kept.get(`${row.hub}/${row.id}/${RECS}`);
+    const {limit, shown} = madeUnder(top.defaults, theirs.settings, own.settings), before = kept.get(`${row.hub}/${row.id}/${RECS}`);
+    if (early && before?.at !== 0) continue;
     // Whether either row is on their Home, whatever accounts they have: without anything watched there is simply nothing to keep.
     const on = rowsOf(own, above(`${row.hub}/${row.grp}`, top, theirs), {trakt: true, lists: true, watched: true}).some(item => item.on && (item.id === 'recommended-movies' || item.id === 'recommended-series'));
     if (on && (!before || time - before.at >= DAY || (before.made ?? 'all') !== limit || !!before.shown !== shown)) due.push({hub: row.hub, person: row.id, limit, shown, at: before?.at ?? 0});

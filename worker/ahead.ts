@@ -19,9 +19,9 @@
    and person (rows_cache, AHEAD): each show's newest and next episode with their days, each film's day, and the New for you
    list. Reading a row looks nothing up: Up Next sets what they finished (read then) against what was kept, so an episode
    finished a moment ago counts at once. A title played to the end without Trakt hearing of it has the step look again on its
-   next run (watchedMore), so a show just begun is in Up Next within minutes rather than tomorrow. Two limits: the step only
-   runs from its hour (a show begun between midnight UTC and then waits for it), and a tick as watched does not ask for a look
-   (a show only ever ticked is looked up at the day's look).
+   next run (watchedMore), so a show just begun is in Up Next within minutes rather than tomorrow, before the step's hour too
+   (until 14 Dec a show begun between midnight UTC and then waited for it: learned:D-GR-1). One limit: a tick as watched does not
+   ask for a look (a show only ever ticked is looked up at the day's look).
    TMDB is asked with that hub's own key only, and its answers are kept per hub with For you's (source.ts; they are not personal).
    A run makes at most CALLS calls (CALLS_BESIDE with Trakt connected, where it reads more of theirs first) and looks at the SHOWS shows watched most lately and the first LISTED titles of the
    watchlist; what is left is looked up on the next runs. A film's day, once it is out, is kept and not asked for again.
@@ -37,7 +37,7 @@ import {downloadsOf, goneKey, hiddenShows, interestOf, keysOf, listedApart, nth,
 import type {Download, Fresh, Item, Opened, Seen, Watching} from './rows';
 import {FIND_OF, SHOW_OF, TMDB_OWNER, answered, askFor, readAhead, show, tmdb} from './foryou';
 import type {Ask} from './foryou';
-import {AHEAD, dayHour, recommend, scan} from './recs';
+import {AHEAD, dayHour, marked, recommend, scan} from './recs';
 import type {Scan} from './recs';
 import {found, ratingsIn} from './limit';
 
@@ -84,17 +84,21 @@ export async function freshHere(env: Env, hub: string, person: string): Promise<
 }
 /* With Trakt: what was kept, to go with Trakt's own list (rows.ts, freshOf, which reads it with the rest). */
 export const freshExtra = (text: string | null | undefined): Fresh[] => text ? read(text).fresh : [];
-/* A finished watch Trakt does not hear of (front.ts): the step looks again on its next run, so a show just begun is looked up.
-   Only what is kept already is marked; someone with neither row on, or whom the step never looks at, has nothing kept. */
+/* A finished watch Trakt does not hear of (front.ts): the step looks again on its next run, before the day's hour too (nightly), so a
+   show just begun is looked up. Only what is kept already is marked; someone with neither row on, or whom the step never looks at,
+   has nothing kept. (Written from worker/graph.ts alone.) */
 export const watchedMore = (env: Env, hub: string, person: string) => env.DB.prepare('UPDATE rows_cache SET at = 0 WHERE hub = ? AND person = ? AND kind = ? AND at > 0').bind(hub, person, AHEAD).run();
 
 /* ---------- the cron step ---------- */
 /* The day's two steps that work rows out ahead, from RECS_HOUR (else 4) UTC: one person's Recommended rows (recs.ts), or in a
-   run with none of those to do one person's Up Next and New for you. Everyone is read once for both. */
+   run with none of those to do one person's Up Next and New for you. Everyone is read once for both. Before the hour, only whoever
+   a change marked (recs.ts, marked: one look when nobody is), so a finish Trakt does not hear of, or another content limit, is not
+   left for the hour (learned:D-GR-1). */
 export async function nightly(env: Env, when: number): Promise<boolean> {
-  if (new Date(when).getUTCHours() < dayHour(env)) return false;
+  const early = new Date(when).getUTCHours() < dayHour(env);
+  if (early && !await marked(env)) return false;
   const all = await scan(env);
-  return await recommend(env, when, all) || ahead(env, all);
+  return await recommend(env, when, all, early) || ahead(env, all, early);
 }
 /* A film's first day out, and the day it came out to watch at home: its earliest digital, disc or TV release (TMDB's release
    types 4, 5 and 6) in the US, else anywhere. '' when TMDB lists none. `r`: its first day in cinemas in each country (types 2
@@ -118,11 +122,12 @@ const film = homeOf;
    the last day (or who finished something since), has it looked up and kept: of those, whoever's was looked up longest ago (never,
    or finished something since: first), whatever their hub (util.ts, oldestFirst). True when there was one, or when what was kept
    for someone who no longer needs it was let go. */
-export async function ahead(env: Env, all: Scan): Promise<boolean> {
+export async function ahead(env: Env, all: Scan, early = false): Promise<boolean> {
   const time = now(), off: D1PreparedStatement[] = [], due: {hub: string; person: string; at: number}[] = [], above = aboves();
   for (const row of all.people) {
     const top = all.tops.get(row.hub), group = all.groups.find(item => item.hub === row.hub && item.id === row.grp), who = `${row.hub}/${row.id}`, before = all.kept.get(`${who}/${AHEAD}`);
-    if (!top || !group) continue;
+    // (`early`: before the day's hour, only someone marked: nightly.)
+    if (!top || !group || (early && before?.at !== 0)) continue;
     const theirs = JSON.parse(group.data) as Level, own = JSON.parse(row.data) as Kept;
     // Is either on their Home, whatever they have watched so far; and, with Trakt connected, is there anything Trakt may not know of.
     const on = (!all.linked.has(who) || all.keyed.has(who) || !all.synced.has(who) || all.fetched.has(who)) && rowsOf(own, above(`${row.hub}/${row.grp}`, top, theirs), {trakt: all.linked.has(who), synced: all.synced.has(who), lists: true, watched: true}).some(item => item.on && (item.id === 'up-next' || item.id === 'new-for-you'));

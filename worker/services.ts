@@ -35,7 +35,8 @@ import {aboves} from './homes';
 import type {Level} from './homes';
 import {blend, followed, inTurns, legOf, themed, unsure} from './blend';
 import type {Charted, Kind, Leg, Placed} from './blend';
-import {CHARTS_OF, askFor, flag, flix, readAhead, searchPath, tmdb} from './foryou';
+import {CHARTS_OF, askFor, flix, readAhead, searchPath, tmdb} from './foryou';
+import {marks} from './graph';
 import type {Ask} from './foryou';
 import {publicList} from './mdblist';
 import type {Item} from './rows';
@@ -331,6 +332,6 @@ export async function services(env: Env): Promise<boolean> {
     Object.assign(round, {short: [], tries: again.length ? (round.tries ?? 0) + 1 : 0, shared: again.length ? {...round.shared, again: true} : undefined});
   }
   // One made for the first time, or not to be had any more, changes what Homes are sent (native.ts): the next sync is asked for.
-  await env.DB.batch([...writes, store(ROUND, {...round, todo, next, made: [...made], ran: at}), ...(changed ? [flag(env, due.id)] : [])]);
+  await env.DB.batch([...writes, store(ROUND, {...round, todo, next, made: [...made], ran: at}), ...(changed ? marks(env, 'services', {hub: due.id}) : [])]);
   return true;
 }

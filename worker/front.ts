@@ -21,7 +21,7 @@ import {HUB_OWNER, syncInTurn} from './native';
 // (A resend made while an app waits only marks a Home change; the cron then makes the call: notice.ts.)
 import {changed as homeChanged} from './notice';
 import {TMDB_OWNER, limitOf as contentLimitOf, unfinished} from './foryou';
-import {spread} from './graph';
+import {marks, spread} from './graph';
 import {where as whereKey} from './places';
 import {budgetOf, charge, countAs, counting, exact, hubKnown, hubPast, known as knownCount, limitOf, past, shareOf, whole} from './requests';
 import type {Facts, Kin, Listed, Pair, Source} from './versions';
@@ -970,11 +970,11 @@ async function dropped(env: Env, hub: string, seat: Seat, id: string, off: boole
   if (title && (!off || (last && !last.off))) await noteLine(env, hub, seat, {item, what: 'drop', off, title, detail: 'Show', art: /^[\w-]{1,80}$/.test(showId) ? showId : '', kind: 'Series'}, when, where);
   if (!key || !seat.trakt || seat.kind !== VIA || !await syncOn(env, hub, seat.person)) return;
   if (off && (await env.DB.prepare('SELECT state FROM drops WHERE hub = ? AND person = ? AND key = ?').bind(hub, seat.person, key).first<{state: string}>())?.state !== 'own') return;
-  const body = {shows: [{ids}]}, due = env.DB.prepare("UPDATE rows_cache SET at = 0 WHERE hub = ? AND person = ? AND kind = 'hidden'").bind(hub, seat.person);
+  const body = {shows: [{ids}]}, due = marks(env, 'played', {hub, person: seat.person, page: 'hidden', stamp: false});
   const got = await deliver(env, hub, seat.person, `drop:${key}`, off ? {kind: 'undrop', path: '/users/hidden/dropped/remove', body} : {kind: 'drop', path: '/users/hidden/dropped', body});
   if (got === 'off') return;
-  await env.DB.batch([env.DB.prepare('INSERT INTO drops (hub, person, key, item, state, at) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (hub, person, key) DO UPDATE SET item = excluded.item, state = excluded.state, at = excluded.at').bind(hub, seat.person, key, item, off ? 'gone' : 'own', now()), due]);
-  if (got === 'kept') {await soon(env, hub, seat.person); await due.run();}
+  await env.DB.batch([env.DB.prepare('INSERT INTO drops (hub, person, key, item, state, at) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (hub, person, key) DO UPDATE SET item = excluded.item, state = excluded.state, at = excluded.at').bind(hub, seat.person, key, item, off ? 'gone' : 'own', now()), ...due]);
+  if (got === 'kept') {await soon(env, hub, seat.person); await env.DB.batch(due);}
 }
 /* Something cleared from Continue Watching in an app (POST UserData with PlaybackPositionTicks 0 and no Played), once their own
    server took it: their server forgets the spot (and, with MDBList sync on, clears it on MDBList). Here: a line on Activity
@@ -1179,13 +1179,12 @@ async function unmarked(env: Env, hub: string, seat: Seat, given: string, when =
   const got = many ? await queue(env, hub, seat.person, 'unwatch', to, lots.map((lot, n) => ({item: `unwatch:${item}:${n + 1}`, body: removal(lot)}))) : await deliver(env, hub, seat.person, `${call.kind}:${item}`, call);
   if (got === 'off') return;
   if (single) {if (got === 'kept') await soon(env, hub, seat.person); return;}
-  // Listed under What was synced, and Recently Watched (Trakt's history, kept a few minutes) is read again.
-  // Marked due, never deleted: what is kept of her history is what For you leaves watched titles out by (foryou.ts, served),
-  // and a reader that finds none kept must not take it for nothing watched.
-  const again = env.DB.prepare("UPDATE rows_cache SET at = 0 WHERE hub = ? AND person = ? AND (kind = 'history' OR kind LIKE 'history.%') AND items != '[]'").bind(hub, seat.person);
-  await env.DB.batch([...remember(env, hub, seat.person, 'trakt', [{key: `r:${key}`, title: title || 'Untitled', detail}]), again]);
+  // Listed under What was synced, and Recently Watched (Trakt's history, kept a few minutes) is read again (rows.ts, pageDue: marked
+  // due, never deleted).
+  const again = marks(env, 'played', {hub, person: seat.person, page: 'history', stamp: false});
+  await env.DB.batch([...remember(env, hub, seat.person, 'trakt', [{key: `r:${key}`, title: title || 'Untitled', detail}]), ...again]);
   // (Queued removals are the cron's from here: trying them all now would be more than one run may do.)
-  if (got === 'kept') {if (!many) await soon(env, hub, seat.person); await again.run();}
+  if (got === 'kept') {if (!many) await soon(env, hub, seat.person); await env.DB.batch(again);}
 }
 interface About {Id?: string; Name?: string; Type?: string; SeriesName?: string; ParentIndexNumber?: number; IndexNumber?: number; RunTimeTicks?: number; SeriesId?: string}
 type Called = NonNullable<Awaited<ReturnType<typeof calledBy>>>;

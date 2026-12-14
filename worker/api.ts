@@ -958,7 +958,7 @@ async function personAction(request: Request, env: Env, who: Who, id: string, ac
       // The watchlist as Favorites (hearts.ts) stays as they set it: with Trakt on the hub, Trakt leads their hearts with or
       // without this key, and MDBList follows only through their own server while MDBList sync is on (native.ts).
       // MDBList sync on at once: their places are brought level from the next runs (level.ts).
-      await env.DB.batch([await putSecret(env, hub, id, 'mdblist', {key, username, ...(moving ? {moving: 'mdblist'} : {})}), forgetMarks(env, hub, id), save(!moving && !keep), ...(!moving && !keep ? [startLevel(env, hub, id, 'mdblist')] : []), env.DB.prepare('UPDATE drift SET here = NULL, here_at = NULL WHERE hub = ? AND person = ?').bind(hub, id), env.DB.prepare("DELETE FROM rows_cache WHERE hub = ? AND person = ? AND (kind = 'lists' OR kind LIKE 'mdb_%')").bind(hub, id), shelfDue(env, hub, id)]);
+      await env.DB.batch([await putSecret(env, hub, id, 'mdblist', {key, username, ...(moving ? {moving: 'mdblist'} : {})}), forgetMarks(env, hub, id), save(!moving && !keep), ...(!moving && !keep ? [startLevel(env, hub, id, 'mdblist')] : []), env.DB.prepare('UPDATE drift SET here = NULL, here_at = NULL WHERE hub = ? AND person = ?').bind(hub, id), env.DB.prepare("DELETE FROM rows_cache WHERE hub = ? AND person = ? AND (kind = 'lists' OR kind LIKE 'mdb_%')").bind(hub, id), ...marks(env, 'mylists', {hub, person: id})]);
       return {username};
     }
     // Removing the key itself: nothing of MDBList is kept or read for them any more.
@@ -968,7 +968,7 @@ async function personAction(request: Request, env: Env, who: Who, id: string, ac
     const off = async () => data.lists && await syncOn(env, hub, id) ? [startLevel(env, hub, id, 'mdblist-off')] : [];
     if (request.method === 'DELETE' && rest === 'key') {
       theirs('accounts');
-      await env.DB.batch([...await off(), ...voided(env, hub, id), forgetMarks(env, hub, id), ...(await hasSecret(env, hub, id, LINK) ? [] : [turnHearts(env, hub, id, false)]), env.DB.prepare("DELETE FROM secrets WHERE hub = ? AND owner = ? AND kind = 'mdblist'").bind(hub, id), env.DB.prepare('DELETE FROM drift WHERE hub = ? AND person = ?').bind(hub, id), env.DB.prepare("DELETE FROM rows_cache WHERE hub = ? AND person = ? AND (kind = 'lists' OR kind LIKE 'mdb_%')").bind(hub, id), shelfDue(env, hub, id), save(false)]);
+      await env.DB.batch([...await off(), ...voided(env, hub, id), forgetMarks(env, hub, id), ...(await hasSecret(env, hub, id, LINK) ? [] : [turnHearts(env, hub, id, false)]), env.DB.prepare("DELETE FROM secrets WHERE hub = ? AND owner = ? AND kind = 'mdblist'").bind(hub, id), env.DB.prepare('DELETE FROM drift WHERE hub = ? AND person = ?').bind(hub, id), env.DB.prepare("DELETE FROM rows_cache WHERE hub = ? AND person = ? AND (kind = 'lists' OR kind LIKE 'mdb_%')").bind(hub, id), ...marks(env, 'mylists', {hub, person: id}), save(false)]);
       return {};
     }
     // Progress kept Here: the key stays saved for their lists, and the next sync turns MDBList's tracking and reporting off.
@@ -1117,7 +1117,7 @@ async function personAction(request: Request, env: Env, who: Who, id: string, ac
     if (whole && wantsShelf(JSON.parse(row.data) as PersonData) && (await tracked(env, hub, id) || !!(await getSecret<{key?: string}>(env, hub, id, 'mdblist'))?.key)) {
       const kept = await env.DB.prepare('SELECT at, items FROM rows_cache WHERE hub = ? AND person = ? AND kind = ?').bind(hub, id, SHELF).first<{at: number; items: string}>();
       const listed = JSON.stringify(shelved(tiles).map(item => [item.id, item.title]));
-      if (!kept || (kept.at && JSON.stringify(shelfFrom(kept.items).map(item => [item.id, item.title])) !== listed)) await shelfAgain(env, hub, id);
+      if (!kept || (kept.at && JSON.stringify(shelfFrom(kept.items).map(item => [item.id, item.title])) !== listed)) await env.DB.batch(marks(env, 'mylists', {hub, person: id, asked: true}));
     }
     // The lists they made as one row and the ones they liked as another, a tile each (shelf.ts): collections, which their
     // own AIOMetadata setup shows. Each says which of their accounts its lists are on.
@@ -1184,7 +1184,7 @@ async function personAction(request: Request, env: Env, who: Who, id: string, ac
     if (!wantsShelf(JSON.parse(row.data) as PersonData)) bad(409, 'Neither lists row is on this Home.');
     const kept = await env.DB.prepare('SELECT at FROM rows_cache WHERE hub = ? AND person = ? AND kind = ?').bind(hub, id, SHELF).first<{at: number}>();
     if (kept?.at && now() - kept.at < 60) bad(429, 'The lists were just checked. Try again in a minute.');
-    await shelfAgain(env, hub, id);
+    await env.DB.batch(marks(env, 'mylists', {hub, person: id, asked: true}));
     return {};
   }
   if (action === 'foryou' && request.method === 'POST') {
@@ -1381,12 +1381,7 @@ async function ownLists(env: Env, hub: string, id: string): Promise<{lists: OwnL
   if (whole) await env.DB.prepare("INSERT INTO rows_cache (hub, person, kind, at, items) VALUES (?, ?, 'lists', ?, ?) ON CONFLICT (hub, person, kind) DO UPDATE SET at = excluded.at, items = excluded.items").bind(hub, id, now(), JSON.stringify(out.slice(0, OWN_MOST))).run();
   return {lists: out.slice(0, OWN_MOST), whole};
 }
-/* A My lists row to be worked out again on the next run (refreshShelf takes anything a day old): its time goes to 0, or one
-   with nothing yet is made so. What it holds stays until then. */
-/* The same when their MDBList key is saved or removed, for a row worked out before: its MDBList lists come or go on the next run. */
 const forgetEarlier = (env: Env, hub: string, id: string) => env.DB.prepare('DELETE FROM rows_cache WHERE hub = ? AND person = ? AND kind = ?').bind(hub, id, EARLIER);
-const shelfDue = (env: Env, hub: string, id: string) => env.DB.prepare('UPDATE rows_cache SET at = 0 WHERE hub = ? AND person = ? AND kind = ?').bind(hub, id, SHELF);
-const shelfAgain = (env: Env, hub: string, id: string) => env.DB.prepare("INSERT INTO rows_cache (hub, person, kind, at, items) VALUES (?, ?, ?, 0, '[]') ON CONFLICT (hub, person, kind) DO UPDATE SET at = 0").bind(hub, id, SHELF).run();
 
 /* ---------- signing in ---------- */
 const NOBODY = 'pbkdf2.50000.AAAAAAAAAAAAAAAAAAAAAA.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA';

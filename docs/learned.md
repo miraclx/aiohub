@@ -24,7 +24,7 @@ Ids: `L-` something learned, `D-` a decision by the owner; then the area (DL dow
 MD MDBList, AM AIOMetadata, CF hosting, CO request and database cost, PL player state, PX pictures, AC Activity, FO failover, PK picks,
 HM Home editing, RW Home rows, SH lists shared with the hub, RF the refresher, SS subtitle sources, PE people in a hub, LM content
 limits, NT notifications, ST the manager's Status page, WT watching together, PB playback across someone's devices, AU audio, UI the words on the site and in
-notifications, TS the test suite) and a number. Confidence: measured
+notifications, GR the source graph, TS the test suite) and a number. Confidence: measured
 (seen in logs or the database, with how many cases), read from source, told by the owner, or inferred. Times are UTC, 2026.
 
 ## Downloads and file reads
@@ -2002,6 +2002,41 @@ notifications, TS the test suite) and a number. Confidence: measured
 - Style: plain, short, they/them for a person, never an em dash, never the hosting company's name, never "Smart".
 - Code: `src/data.ts` (PLACE_SHOWN, MEMBER_KINDS, needsOf, feedOf, aboutRow, pillOf), `src/home.tsx`, `src/settings.tsx`, `src/pages.tsx`, `src/push.tsx`, `src/graph.ts`, `worker/members.ts`, `worker/failover.ts`, `worker/front.ts`, `worker/push.ts`, `tests/browser.mjs`
 - Home: [features.md](features.md).
+
+## The source graph
+
+### D-GR-1 An input reaches a node directly or by a tick, and the graph says which
+- Decided: 13 Dec, by the owner, on a read of the graph against "ticker(changed input)": an input reaches a part DIRECT (the change
+  is the signal) or TICKED (a clock, a daily cap, a quiet wait, an age, a refresh behind an ask: the tick is the signal, and the
+  change waits for it). Keep the graph's shape (docs/graph.md, step 4: not a generic engine).
+- Seen (13 Dec, a read-only look at the hub's own records; the raw evidence is kept privately): finishes sent to Trakt minutes
+  before, with the person's kept Up Next page hours old. The page is read again only behind an ask once past its 300 s, so the first
+  open after a finish answered the old page, and AIOMetadata then kept that answer for the row's cacheTTL (300 s). Marking the page
+  stale alone would not have done: an ask answers what is kept whatever its age. A remake of the kept copies never asks their own
+  lists, so it did not help either.
+- Rule:
+  - Up Next after a finish, Trakt connected: Trakt's 2xx for an episode's stop at 80% or more (at once, or late from the outbox)
+    reads Up Next's one page there and then. One Trakt call a finish, only where a page is kept already (someone whose Up Next
+    was never asked for has nothing read), under Trakt's wait and refusals as any read.
+  - A change declared direct is taken at any hour: before the day's hour (04:00, RECS_HOUR) the Recommended and Up Next step takes
+    whoever a change marked (a finish Trakt does not hear of; a save that moved their content limit or Watched titles), found by one
+    look by kind, and nobody else.
+  - Their activity is stamped (`played`) for a call Trakt took late only when it changed a list a row is made from (history,
+    watchlist, dropped shows, a list of theirs). A start, pause or stop, or a spot cleared, changes what Trakt shows them watching
+    and its paused spots, which no row reads, and the app's own report stamped their activity as it came.
+  - The declaration says how each input arrives: an edge's `tick` (`ask`, `window`), an age's `by` (`ask`, `run`), the kept copies'
+    outside `cache` (AIOMetadata's cacheTTL). Every statement that marks a node stale is written from worker/graph.ts (MARKS), and
+    a test holds it there.
+- Cost: one Trakt read a finished episode for someone with Trakt connected and Up Next kept (a few a day each); one look by kind
+  a run before the day's hour (two kinds, one row a person); a save reads its hub's people and Recommended rows once more (one
+  batch) and writes a mark only for those whose limit or Watched titles moved. Fewer writes and AIOMetadata calls: no stamp for a
+  scrobble taken late, so no remake of the kept copies or history copy for one.
+- Left as they are (declared, not changed): the kept copies wait for a run nothing else takes after something moved, and a row the
+  hub makes anew reaches a kept copy only at the next open past its age, behind AIOMetadata's cacheTTL.
+- Code: `src/graph.ts` (Edge `tick`, Node `by` and `cache`; pages on `played`, recs on `rows`, shelf on `mylists`, setups on
+  `picks`, `shelf`, `services`), `worker/graph.ts` (MARKS, Where), `worker/rows.ts` (nextAgain, pageDue), `worker/trakt.ts`
+  (LISTED, told), `worker/recs.ts` (marked, limitsMoved, recsDue), `worker/ahead.ts` (nightly), `worker/shelf.ts` (shelfDue,
+  shelfAgain), `tests/api.test.mjs`, `tests/aiom.test.mjs`
 
 ## The test suite
 
