@@ -80,8 +80,10 @@ list of libraries has it. Never a row of everybody's, Recommended, a pick place,
 anything but the list of libraries; nothing is left out when the notes are not read in time.
 
 **Rules:** hub lookup remembered 1 minute, then used up to 10 while read again beside the request. Sign-in remembered 20 seconds.
-Row age: Up Next, Recently Watched 5 minutes; Watchlist 10; Recommended, New for you, Trakt lists 15; daily rows 1 hour. The setup is told
-the same times. A row asked for is answered from the pages kept of Trakt's and MDBList's lists, however old; one past its age is
+Row age (how long a page read from Trakt or MDBList is used before it is read again): Up Next, Recently Watched 5 minutes; Watchlist
+10; Recommended, New for you, Trakt lists 15. The setup is told the same times only for the rows whose inputs are on a clock
+(Recommended, New for you, Trakt lists: 15 minutes); a row something the person does in an app changes at once (the Watchlist,
+Recently Watched, Up Next, the For you and Right now places) is told 0, so AIOMetadata asks the hub at every open (learned:L-AM-08). A row asked for is answered from the pages kept of Trakt's and MDBList's lists, however old; one past its age is
 read again behind (once at a time for a person and list in a running copy), and the next ask has it. A page never read is read
 while asked; New for you, until every calendar it asked for has answered once. Long lists: 100 titles a read, 10 pages, 4 reads an ask. MDBList's watched list: 4 reads an ask, kept longer the more
 it took. A source that fails is asked again after 60 seconds.

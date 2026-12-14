@@ -4,9 +4,10 @@
    The address carries a random token per person. The token is kept in the vault; only its hash is kept here to find whose it is.
    Each page of their Trakt and MDBList lists is kept in the database by hub, person and list. A row asked for is answered from
    those pages at once, however old, and one past its time (a few minutes) is read again behind (Opened, below), so opening a row
-   never waits on Trakt or MDBList; AIOMetadata keeps each answer as long again, so Trakt is asked rarely. While Trakt is not
-   answering (it turns away the shared addresses Workers call from for a while at times), the last list it gave stays. MDBList is
-   read the same way, only when a row of theirs is asked for.
+   never waits on Trakt or MDBList, and Trakt is asked rarely. Their setup keeps none of a row something they do in an app changes
+   at once (setupTtl, below): it is asked of the hub at every open and answered from those pages, so the pages' own ages alone say
+   how often Trakt and MDBList are read for it. While Trakt is not answering (it turns away the shared addresses Workers call from for a while at times), the last list
+   it gave stays. MDBList is read the same way, only when a row of theirs is asked for.
    What a person watched is one list, whoever asks (watchedOf, below): their Trakt history when Trakt is connected to the hub,
    their MDBList's when they keep a key of their own, and what they finished or ticked here, newest first, each title once.
    Recently Watched is that list. For you and Recommended start from it; Up Next and New for you follow its shows. (What they leave
@@ -39,27 +40,28 @@ const MANIFEST = 'aiohub.rows', PAGE = 20;
 type Kind = 'watchlist' | 'movies' | 'shows' | 'next' | 'fresh' | 'history' | 'list' | 'mdb_watchlist' | 'mdb_history';
 // `ask` and `cache`: for one of their Trakt lists, where Trakt has it and what it is kept as here (by list); `list`, the list as
 // their lists rows know it. `shared`: a list someone in the hub shared (shared.ts), by its served id, read as the sharer's own.
-// `reads`: how long what Trakt gave for it stays good here, where that is longer than the row's own time (`ttl`, also how long
-// their setup keeps a page): what Trakt changes slowly is asked for less, as every call to Trakt can draw a wait for the whole
-// site (learned:L-TR-02). What is done here with it (their plays, their limit) still counts at each page.
-export interface Served {id: string; type: 'movie' | 'series' | 'all'; name: string; ttl: number; kind: Kind; ask?: string; cache?: string; list?: string; shared?: string; reads?: number}
+// `ttl`: how long a page read from Trakt or MDBList stays good here (the hub's own page age: readAge); `reads`: the same, where it is
+// longer than that: what Trakt changes slowly is asked for less, as every call to Trakt can draw a wait for the whole site
+// (learned:L-TR-02). What is done here with it (their plays, their limit) still counts at each page. `follows`: something the
+// person does in an app changes the row at once, so their setup keeps none of it (setupTtl); any other row is kept for its `ttl`.
+export interface Served {id: string; type: 'movie' | 'series' | 'all'; name: string; ttl: number; kind: Kind; ask?: string; cache?: string; list?: string; shared?: string; reads?: number; follows?: true}
 const readAge = (row: Served) => row.reads ?? row.ttl;
 // Each Home row the hub can serve, by the site's row id. Names are only defaults; the person's own row titles are what AIOMetadata shows.
 // AIOMetadata leaves watched titles in any row whose id says watchlist, up next or history, as it does with its own Trakt rows.
 // New for you says upnext for that: a show they are part way through is what it is for.
 export const SERVED: Record<string, Served> = {
-  'watchlist': {id: 'watchlist', type: 'all', name: 'Watchlist', ttl: 600, kind: 'watchlist'},
-  'recently-watched': {id: 'history', type: 'all', name: 'Recently Watched', ttl: 300, kind: 'history'},
+  'watchlist': {id: 'watchlist', type: 'all', name: 'Watchlist', ttl: 600, kind: 'watchlist', follows: true},
+  'recently-watched': {id: 'history', type: 'all', name: 'Recently Watched', ttl: 300, kind: 'history', follows: true},
   // Trakt's recommendations change as their history does, slowly: read every six hours. Its calendars, for New for you: hourly.
   'recommended-movies': {id: 'recommended', type: 'movie', name: 'Recommended Movies', ttl: 900, kind: 'movies', reads: 6 * 3600},
   'recommended-series': {id: 'recommended', type: 'series', name: 'Recommended Shows', ttl: 900, kind: 'shows', reads: 6 * 3600},
-  'up-next': {id: 'up_next', type: 'series', name: 'Up Next', ttl: 300, kind: 'next'},
+  'up-next': {id: 'up_next', type: 'series', name: 'Up Next', ttl: 300, kind: 'next', follows: true},
   'new-for-you': {id: 'upnext_new', type: 'all', name: 'New for you', ttl: 900, kind: 'fresh', reads: 3600},
 };
 /* Their own lists: what fills these moves by itself, so they are never answered from a copy while their server answers (kept.ts). */
 export const OWN_LISTS = ['watchlist', 'recently-watched', 'up-next', 'new-for-you'].map(id => SERVED[id]);
 // Their MDBList watchlist on its own: one side of the Watchlist, kept apart from Trakt's pages.
-const MDB_WATCHLIST: Served = {id: 'mdblist_watchlist', type: 'all', name: 'Watchlist', ttl: 600, kind: 'mdb_watchlist'};
+const MDB_WATCHLIST: Served = {id: 'mdblist_watchlist', type: 'all', name: 'Watchlist', ttl: 600, kind: 'mdb_watchlist', follows: true};
 /* Addresses from before the MDBList watchlist joined the Watchlist and Recently Aired became New for you (its shows). A setup
    asks for them until it is next brought in step, so they still answer; no manifest lists them. */
 const BEFORE: Record<string, Served> = {'all/mdblist_watchlist': MDB_WATCHLIST, 'series/recently_aired': {...SERVED['new-for-you'], id: 'recently_aired', type: 'series'}};
@@ -80,8 +82,9 @@ export const fills = (rowId: string, has: {trakt: boolean; lists: boolean}) => h
 /* Up Next and New for you: off until switched on, for someone without Trakt (native.ts). */
 export const hubMade = (rowId: string) => rowId === 'up-next' || rowId === 'new-for-you';
 /* A For you pick the hub fills itself (foryou.ts). Its catalog id carries what fills it, so a row's name and its titles always
-   come from the same write of the setup. */
-export const forYouRow = (id: string, type: string): Served | undefined => FOR_YOU_SERVED.test(id) && (type === 'movie' || type === 'series') ? {id, type, name: 'For you', ttl: 3600, kind: 'history'} : undefined;
+   come from the same write of the setup. (Its titles are worked out at each ask from what is kept: foryou.ts, served. `ttl` is
+   no page age here, and their setup keeps none of it, as a finish reworks the place at once: setupTtl.) */
+export const forYouRow = (id: string, type: string): Served | undefined => FOR_YOU_SERVED.test(id) && (type === 'movie' || type === 'series') ? {id, type, name: 'For you', ttl: 3600, kind: 'history', follows: true} : undefined;
 /* A Services folder, as the hub lists it (services.ts): films and shows in turn, the same for everyone in the hub. AIOMetadata hides
    watched titles from it as from any everybody's row, so its id says none of the words that stop that. */
 export const serviceRow = (id: string, type: string): Served | undefined => type === 'all' && isService(id) ? {id, type, name: 'Services', ttl: 3600, kind: 'list'} : undefined;
@@ -93,7 +96,17 @@ export function servedOf(rowId: string): Served | undefined {
 /* The id AIOMetadata gives a catalog imported from another addon: custom.<addon id>.<type>.<catalog id>, anything else as _. */
 export const customId = (row: Pick<Served, 'type' | 'id'>) => `custom.${MANIFEST.replace(/[^a-zA-Z0-9]/g, '_')}.${row.type}.${row.id}`;
 export const CUSTOM = new RegExp(`^custom\\.${MANIFEST.replace(/[^a-zA-Z0-9]/g, '_')}\\.`);
-/* One row as AIOMetadata stores an imported catalog (the shape its own import makes), here kept on a short cache time. */
+/* How long their setup keeps a row's answer before asking the hub again: the catalog's `cacheTTL` (learned:L-AM-08). A row gets 0
+   only when something the person does in an app changes it at once (`follows`): the Watchlist and its MDBList side (adding from an
+   app), Recently Watched (a watch), Up Next (a finish; its page is read right after: nextAgain), a For you or Right now place (a
+   finish reworks it at once). With 0 AIOMetadata 4.2.3 keeps nothing and asks the hub at every ask, so the next open has it, as
+   the hub's own answer already does. A row whose inputs are themselves on a clock keeps its `ttl`: Recommended (Trakt's read every
+   6 hours, its seeds from the nightly and marked runs), New for you (calendars, hourly), their Trakt lists (pages 15 minutes
+   old at most), and everything everybody's or shared. This is not the hub's own page age between it and Trakt or MDBList
+   (readAge), which stays as it is. A change here reaches the setups only when they are saved again: bump SETUPS_VERSION
+   (native.ts). */
+export const setupTtl = (row: Served) => row.follows ? 0 : row.ttl;
+/* One row as AIOMetadata stores an imported catalog (the shape its own import makes), kept by their setup as setupTtl says. */
 export const catalogOf = (address: string, rowId: string, name: string, on: boolean, shuffle = false) => catalogFor(address, servedOf(rowId)!, name, on, shuffle);
 /* A row shown shuffled on the Home it is on (learned:D-RW-2) is asked for under this part of its address, before `catalog`:
    `<rows address>/shuffled/catalog/<type>/<id>.json`. The setup says it, so serving a page reads nothing to know it, and the
@@ -108,7 +121,7 @@ export const SHUFFLED = 'shuffled';
 const upNextId = (id: string) => id.includes('upnext') || id.includes('up_next');
 export function catalogFor(address: string, row: Served, name: string, on: boolean, shuffle = false) {
   return {id: customId(row), type: row.type, name, enabled: on, showInHome: true, source: 'custom', sourceUrl: `${address}${shuffle ? `/${SHUFFLED}` : ''}/catalog/${row.type}/${row.id}.json`,
-    genres: ['None'], cacheTTL: row.ttl, enableRatingPosters: true, manifestData: {type: row.type, id: row.id, name, extra: [{name: 'skip'}], idPrefixes: ['tt', 'tmdb']},
+    genres: ['None'], cacheTTL: setupTtl(row), enableRatingPosters: true, manifestData: {type: row.type, id: row.id, name, extra: [{name: 'skip'}], idPrefixes: ['tt', 'tmdb']},
     ...(upNextId(row.id) ? {metadata: {useShowPosterForUpNext: true}} : {})};
 }
 

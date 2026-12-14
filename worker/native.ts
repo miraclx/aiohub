@@ -1106,8 +1106,12 @@ export const SETUPS_OWNER = NOBODY;
    its setups being unchanged.
    22: any row can be shown shuffled (learned:D-RW-2): one the hub serves at its shuffled address (rows.ts, SHUFFLED), one AIOMetadata
    makes with its own randomizePerPage (mixedBy, above; 2026-12-08). A list row already shuffled was told apart as its page was
-   served until now, so its setup takes the address once; a Home with nothing shuffled writes nothing. */
-export const SETUPS_VERSION = 22, SETUPS = 'setups';
+   served until now, so its setup takes the address once; a Home with nothing shuffled writes nothing.
+   23: a row the hub serves that something the person does in an app changes at once (the Watchlist and its MDBList side, Recently
+   Watched, Up Next, a For you or Right now place) is kept by their setup for no time at all, cacheTTL 0, so AIOMetadata asks the
+   hub at every open (rows.ts, setupTtl; learned:L-AM-08; 2026-12-14). The rest keep theirs. A person's setup with any such row is
+   written once; one with none writes nothing. */
+export const SETUPS_VERSION = 23, SETUPS = 'setups';
 /* A hub's setups are in step with this version: noted, and any failed tries at catching up forgotten. */
 export const inStep = (env: Env, hub: string) => env.DB.prepare("INSERT INTO rows_cache (hub, person, kind, at, items) VALUES (?1, ?2, ?3, ?4, '') ON CONFLICT (hub, person, kind) DO UPDATE SET at = excluded.at, items = ''").bind(hub, NOBODY, SETUPS, SETUPS_VERSION);
 export async function syncInTurn(env: Env, hub: {id: string; data: string}, origin = '', most = 30, patient = false): Promise<Synced | null> {

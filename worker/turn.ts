@@ -6,8 +6,9 @@
    never brings back what that left out. Every other row keeps its own order: Up Next, New for you, Recently Watched, the
    Watchlist, their lists, a Top 10, a series, Pick back up, and every row AIOMetadata makes itself. A row shown shuffled
    (shuffled, below) takes the day's order instead, and does not turn.
-   AIOMetadata keeps each page it reads for the row's own time (15 minutes for Recommended, an hour for For you), so a page
-   turned more often would not be seen more often. Nothing here is read or kept: the time and who it is are all it needs.
+   Their setup keeps Recommended 15 minutes and a For you place not at all (rows.ts, setupTtl: it asks at every open), so the turn
+   goes by the six hours, never by the open, and a row looks the same from one open to the next. Nothing here is read or kept: the
+   time and who it is are all it needs.
    No module is imported here (a type is not), so the tests read these as they are. */
 import type {Env} from './util';
 

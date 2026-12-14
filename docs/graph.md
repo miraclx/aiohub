@@ -146,7 +146,7 @@ Trending stale for everyone at once, and nothing else.
      | Picks (person, foryou.ts) | below | the pick hour; by the edges below | below | setups, kept copies ahead, the day's log | 22 |
      | Ratings (person, limit.ts) | titles a limited row is waiting on | a title waiting | twenty titles | their limited rows | 20 |
      | Setups (native.ts, foryou.ts resend) | what picks fill, their rows and settings, their accounts, shared lists, SETUPS_VERSION | flagged | every setup of the hub | the apps (a write on AIOMetadata), kept copies, the refresher call, the next servers' setups | 16 |
-     | Kept copies (person and request, kept.ts) | the row as the app asked it; their activity, for copies that read it; their setup saved | five minutes (asked again behind an open); their activity or setup moved, three quiet minutes after, in a run nothing else takes; a row made anew, at the next open past five minutes, behind AIOMetadata's cacheTTL | the copies that read it, or all after a setup saved | the apps | 36 |
+     | Kept copies (person and request, kept.ts) | the row as the app asked it; their activity, for copies that read it; their setup saved | five minutes (asked again behind an open); their activity or setup moved, three quiet minutes after, in a run nothing else takes; a row made anew, at the next open past five minutes, behind AIOMetadata's cacheTTL where the row has one | the copies that read it, or all after a setup saved | the apps | 36 |
      | History copy (person, history.ts) | their activity | half an hour after it moved; weekly | all | their own server | 24 |
      | Next servers' setups (native.ts, ready, homesReady) | setups | a change; daily a person | a few people | failover | 12 |
      | The refresher call (notice.ts) | setups that reached the apps | at once | one call | the refresher | 1 |
@@ -229,7 +229,8 @@ Trending stale for everyone at once, and nothing else.
      a daily cap, a quiet wait, an age, a refresh behind an ask: the tick is the signal). The declaration now says which, where it
      could not before: an edge's `tick` (`ask`: only when the app next asks past the node's age; `window`: only in a run every step
      ahead of it left free), an age's `by` (an `ask` finds it, or a `run`), and the outside cache in front of the kept copies
-     (`cache`: AIOMetadata keeps each row the hub serves for the setup's cacheTTL). What it showed, and what changed:
+     (`cache`: AIOMetadata keeps a row the hub serves for the setup's cacheTTL, and none of one that follows an app at once: below).
+     What it showed, and what changed:
      - **Up Next after a finish, Trakt connected,** was ticked by its page's age: the first open after a finish answered the page
        kept (often hours old) and read Trakt behind, and AIOMetadata then kept that old answer five minutes more. Now Trakt's 2xx for
        an episode's stop (80% or more, sent at once or late) has Up Next's one page read (`played` on their pages, `finish`: rows.ts,
@@ -248,8 +249,30 @@ Trending stale for everyone at once, and nothing else.
        row or a folder) are MARKS' in worker/graph.ts, each change named where it happens; a test fails if a statement that sets a
        kept page or row due, or flags the setups, is called anywhere else. The one left apart is not a node (the Streams servers'
        manifests, kept to stand in: streams.ts).
+     - **The hub's own cacheTTL** (14 Dec; learned:L-AM-08). The hub's answers were direct (a watch recorded at once, Recently
+       Watched and the rows made from what someone has seen read fresh at every ask), but the hub told AIOMetadata to keep each
+       row's answer for 5 minutes to an hour (rows.ts, catalogFor), so a watch sat behind a lag the hub set itself, and a kept copy
+       remade three quiet minutes after it could read that old answer. The rule: **a row gets cacheTTL 0 only when something the
+       person does in an app changes it at once. A row whose inputs are themselves on a clock keeps its ttl.** With 0, AIOMetadata
+       4.2.3 keeps nothing of a `custom.` catalog and asks the hub at every ask. So:
+       - cacheTTL 0: the Watchlist and its MDBList side (adding from an app is the signal), Recently Watched (a watch), Up Next (a
+         finish; D-GR-1 reads its page right after), each For you place and Right now (a finish reworks them at once).
+       - Their own time: Recommended (Trakt's read every 6 hours, its seeds from the nightly and marked runs: a finish changes it
+         only by dropping a title, and it is the busiest row, about 977 asks a day) 15 minutes; New for you (calendars, read hourly)
+         15 minutes; their own and liked Trakt lists (the hub's pages, 15 minutes old at most) 15 minutes; and everybody's: Trending
+         3 hours, Popular 6, Top Rated and Learning Corner a day, the Services and Genres folders an hour, a shared list 15 minutes.
+       - Not this layer: the hub's own page ages between it and Trakt or MDBList (5, 10 and 15 minutes; rows.ts, readAge) stay as
+         they are, and so does the kept copies' remake three quiet minutes after a watch, which now reads a true answer (no second
+         remake). Rows.ts keeps the two apart: `ttl` is the page age, setupTtl what the setup is told.
+       - Every setup takes it with no one touching anything: SETUPS_VERSION 23 (native.ts) has the cron save each hub's setups again
+         once (foryou.ts, catchUp: a hub every other run), and a person's setup whose catalogs changed is written; one with no row
+         the hub serves writes nothing.
+       - Cost, measured (tests/aiom.test.mjs; the table in learned:L-AM-08): one answer of Recently Watched, Up Next or the
+         Watchlist reads under 40 rows (Recently Watched about 310 at most, however long the history); a For you place about 25,
+         plus one row for every title finished here, so thousands an open for someone with thousands (not cut yet; proposed there).
+         At most one more ask of the rows address for each app row-page ask, about 7,100 a day in prod.
      - **Declared, left as they are:** the kept copies waiting for a free run after something moved, and for the next open after a
-       row the hub makes anew, behind AIOMetadata's cacheTTL.
+       row the hub makes anew, behind AIOMetadata's cacheTTL where a row has one.
    - **Tests:** api.test.mjs pins the declared edges, the clocks and that every edge a change marks has its mark; aiom.test.mjs pins
        that a save that changes nothing, or a watchlist that moved, re-picks nothing before the day's pick, and that a change of kinds
        of pick re-picks every place on the next run (beside the finished watch's places, 3 a day, pinned already).

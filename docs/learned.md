@@ -554,6 +554,50 @@ notifications, GR the source graph, TS the test suite) and a number. Confidence:
   unmarked, idOf), `worker/forget.ts` (foldIds), `worker/places.ts` (lacking), `worker/seen.ts`
 - Re-check: after an AIOMetadata update, or if a lookup starts comparing a built id with a stored one.
 
+### L-AM-08 A catalog's cacheTTL of 0 means AIOMetadata keeps nothing of it, and the hub's own times hid what it knew
+- Tags: aiom, cost, rows
+- Seen: AIOMetadata 4.2.3 (addon/lib/getCache.ts, cacheWrapCatalog) takes a `custom.` catalog's own `cacheTTL` when it is 0 or more,
+  and 0 turns caching off for it (`cachingDisabled`): the source is called at every ask, nothing written. The hub told it 300 s for
+  Recently Watched and Up Next, 600 for the Watchlist, 900 for Recommended, New for you and Trakt lists, 3600 for a For you place
+  (rows.ts, catalogFor, from each row's `ttl`, which is also the hub's own page age between it and Trakt). So while the hub's answers
+  were direct (a watch recorded at once; Recently Watched and the rows made from what someone has seen read fresh at every ask), the
+  apps saw them only after a lag the hub had set, and a kept copy remade three quiet minutes after a watch (kept.ts, QUIET) could
+  read that old answer.
+- Evidence: AIOMetadata's source, 4.2.3 (read 14 Dec, the copy kept privately). Rows read measured in tests/aiom.test.mjs (local
+  D1's `meta.rows_read`, every statement of the request and of its work after the answer, the second of two asks; worker/reads.ts):
+
+  | One answer | Rows read | With Trakt connected | With 3,000 titles more finished here |
+  | --- | --- | --- | --- |
+  | Recently Watched | 11 | 14 | 312 (its latest 300 plays: rows.ts, HERE) |
+  | Up Next | 8 | 10 | 8 |
+  | Watchlist | 20 | 33 | 20 |
+  | A For you place | 25 | 42 (its seen read twice while Trakt's history is not yet whole) | 3,026 |
+  | Recommended (kept 15 minutes, for comparison) | 20 | 23 | 3,021 |
+
+- Confidence: read from source; not measured on a server. The rows read measured locally; prod's plays per person not read here
+  (L-CO-03 met someone with 3,090).
+- Rule (the owner, 14 Dec): a row gets cacheTTL 0 only when something the person does in an app changes it at once. A row whose
+  inputs are themselves on a clock keeps its ttl.
+  - cacheTTL 0: the Watchlist and its MDBList side (adding from an app is the signal), Recently Watched (a watch is the signal), Up
+    Next (a finish is the signal; D-GR-1 already reads the page right after), the For you places, Right now included (a finish
+    reworks them at once).
+  - Their own time: Recommended (its reads every 6 hours, its seeds with the nightly and marked runs, so a finish changes it only by
+    dropping one title; the busiest row, about 977 asks a day), New for you (calendars, read hourly), their own and liked Trakt lists
+    (the hub's pages on a 15-minute age), and everything everybody's: Trending, Top Rated, Popular, the Services, Genres and Mixed
+    Genre folders, shared lists.
+- Led to (14 Dec): rows.ts `follows` on those rows and setupTtl (what the setup is told), apart from `ttl` (the hub's page age, as
+  it was); SETUPS_VERSION 23, so the cron saves each hub's setups again once (foryou.ts, catchUp) and every setup takes it with nobody
+  touching anything. The kept copies' remake at QUIET stays one, and now reads a true answer. Cost: at most one more ask of the rows
+  address for each app row-page ask (about 7,100 a day in prod, against about 42,000 Worker requests of the Free plan's 100,000).
+  Recently Watched, Up Next and the Watchlist read under 40 rows an ask; Recently Watched no more than about 310 however long the
+  history. A For you place reads one row for every title the person finished here (seen.ts, seenAsk), so for someone with thousands
+  it is thousands of rows an open, several places a Home: past the 200 looked for, and the one cost to watch against the 5 million a
+  day. Not built (proposed): what they have seen kept as one row by hub and person, written as a play finishes or is marked (beside
+  the `seen` row rows_cache keeps already), so a For you answer reads it and the plays since it, not every play.
+- Code: `worker/rows.ts` (Served `follows`, setupTtl, catalogFor), `worker/native.ts` (SETUPS_VERSION), `src/graph.ts` (kept `cache`),
+  `worker/turn.ts`, `tests/aiom.test.mjs`, `docs/graph.md`, `docs/flows.md`
+- Re-check: after an AIOMetadata update (the override chain in cacheWrapCatalog), or when a row's inputs move off or onto a clock.
+
 ### D-AM-1 Everybody's rows are the hub's, with a stand-in each
 - Decided: by the owner (step 3 of docs/graph.md, approved); built 8 Dec.
 - Reason: Trending, Top Rated, Popular and the Mixed Genre folders were each person's AIOMetadata setup's, on its own cache: nothing

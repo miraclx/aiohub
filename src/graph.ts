@@ -92,12 +92,14 @@ export const NODES: Record<NodeId, Node> = {
     waits: 'Waits for a change to a Home, a pick or an account, and once after the hub is updated.'},
   // Kept copies (worker/kept.ts): asked again behind an open past five minutes; made again in the cron after something moved, in a run
   // nothing else takes. A row the hub makes anew behind (Recommended, Up Next, everybody's rows, a rating found) reaches a copy only at
-  // the next open past its age, and AIOMetadata keeps each row the hub serves for the setup's cacheTTL before asking again.
+  // the next open past its age. AIOMetadata keeps none of a row the hub serves that something they do in an app changes at once
+  // (cacheTTL 0), so a remake reads the hub's answer of the moment; a row whose inputs are on a clock it keeps for its cacheTTL
+  // (worker/rows.ts, setupTtl).
   kept: {scope: 'person and request', inputs: ['the row as the app asked it', 'their activity, for the copies that read it', 'their setup'],
     edges: [{on: 'played', remakes: 'reading', after: 180, tick: 'window'}, {on: 'watchlist', remakes: 'reading', after: 180, tick: 'window'}, {on: 'setups', remakes: 'all', after: 180, tick: 'window'}, {on: 'picks', remakes: 'one', after: 180, tick: 'window'},
       {on: 'recs', remakes: 'reading', tick: 'ask'}, {on: 'ahead', remakes: 'reading', tick: 'ask'}, {on: 'everyone', remakes: 'reading', tick: 'ask'}, {on: 'ratings', remakes: 'reading', tick: 'ask'},
       {on: 'unshared', remakes: 'all', mark: true}, {on: 'left', remakes: 'stops'}],
-    age: 300, by: 'ask', cache: 'AIOMetadata’s cacheTTL on each row the hub serves (worker/rows.ts, catalogFor)', outputs: [], calls: 36,
+    age: 300, by: 'ask', cache: 'AIOMetadata’s cacheTTL on each row the hub serves whose inputs are on a clock (Recommended, New for you, Trakt lists, everybody’s rows, shared lists); 0, none, on a row something they do in an app changes at once: the Watchlist, Recently Watched, Up Next, the For you and Right now places (worker/rows.ts, setupTtl)', outputs: [], calls: 36,
     waits: 'Waits for three quiet minutes after someone watches (the rows that follow what they watch) or their Home changes (all of them), if their apps were used in the last two days. A row just picked is made then too. Copies not used for three days are let go, checked once an hour.'},
   // A copy of their history on their own server (worker/history.ts).
   history: {scope: 'person', inputs: ['their activity'], edges: [{on: 'played', remakes: 'all', after: 1800}, {on: 'watchlist', remakes: 'all', after: 1800}, {on: 'left', remakes: 'stops'}, {on: 'back', remakes: 'clock'}], age: 7 * DAY, by: 'run', outputs: [], calls: 24,

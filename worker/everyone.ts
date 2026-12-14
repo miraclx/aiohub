@@ -135,7 +135,7 @@ const once = (items: Item[]) => [...new Map(items.map(item => [item.id, item])).
 
 /* ---------- the rows ---------- */
 /* Each row the hub makes, by the site's row id: what the apps' setups ask for (its catalog, `id` and `type`), how long their setup
-   keeps an answer (`ttl`), and its legs under a limit, in order (the first that has titles makes the row). */
+   keeps an answer (`ttl`: rows.ts, setupTtl), and its legs under a limit, in order (the first that has titles makes the row). */
 interface Everyone extends Served {legs: (limit: Limit) => Leg[]}
 const row = (id: string, type: Kind | 'all', name: string, ttl: number, legs: (limit: Limit) => Leg[]): Everyone => ({id, type, name, ttl, kind: 'list', legs});
 // A search for films under a limit asked TMDB for that limit's ratings.

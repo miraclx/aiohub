@@ -4,6 +4,11 @@ Newest first. Dates are the commit dates on `main`.
 
 ## 2026-12-14
 
+- Your Watchlist, Recently Watched, Up Next and your For you rows (Right now too) are up to date every time you open Home. The hub
+  had told AIOMetadata to keep its answer for these rows for 5 minutes to an hour, so something you just watched or added could take
+  that long to show even though the hub already knew. These rows are now asked of the hub at every open. Recommended, New for you,
+  your Trakt lists and the rows that are the same for everyone keep their times, since what fills them changes on a clock anyway.
+  Everyone's Home is brought up to date by itself after the update; nobody needs to save anything. learned:L-AM-08.
 - Up Next is right the first time you open it after finishing an episode, with Trakt connected. The hub reads your Up Next from
   Trakt as soon as Trakt takes the finish, where before the first open showed the list from before and caught up only on a later one.
   One Trakt call a finished episode. learned:D-GR-1.

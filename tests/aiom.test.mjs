@@ -1964,7 +1964,8 @@ test('with Trakt connected to the hub, her setup reads her Trakt rows from the h
   assert.ok(ada.config.catalogs.filter(item => item.id.startsWith('custom.')).every(item => /upnext|up_next/.test(item.id) === (item.metadata?.useShowPosterForUpNext === true)));
   served = ada.config.catalogs.filter(item => item.id.startsWith('custom.') && !/foryou_/.test(item.id) && !EVERYBODYS.test(item.id));
   for (const item of served) {
-    assert.equal(item.source, 'custom'); assert.ok(item.cacheTTL > 0 && item.cacheTTL <= 900); assert.equal(item.showInHome, true);
+    // Kept by her setup no time at all where something she does in an app changes the row at once (rows.ts, setupTtl); else 15 minutes.
+    assert.equal(item.source, 'custom'); assert.equal(item.cacheTTL, /\.(watchlist|history|up_next)$/.test(item.id) ? 0 : 900, item.id); assert.equal(item.showInHome, true);
     assert.match(item.sourceUrl, new RegExp(`^${BASE}/api/rows/r[\\w-]{20,}/catalog/${item.type}/[a-z_]+\\.json$`));
   }
   // Ahead of the shared rows, as before, and nothing of AIOMetadata's own Trakt left: no Token ID, no hiding by it.
@@ -5045,6 +5046,75 @@ test('a pick the hub fills comes from its own id, less what was watched, and und
   const bens = catalogsOf('Ben').find(item => item.id === 'custom.aiohub_rows.all.history');
   if (bens) assert.deepEqual((await (await fetch(bens.sourceUrl.replace('/catalog/all/history.json', '/catalog/movie/foryou_because_m27205.json'))).json()).metas, []);
 });
+/* What a setup keeps of each row the hub serves (rows.ts, setupTtl; learned:L-AM-08): a row gets cacheTTL 0 only when something the
+   person does in an app changes it at once; a row whose inputs are themselves on a clock keeps its time. AIOMetadata 4.2.3 asks the
+   hub at every open for an imported catalog kept for 0 seconds, so such a row is never older than the hub's own answer.
+   Up Next and New for you are off on her Home here: switched on for the look, then put back as they were. */
+const withUpNext = async look => {
+  const was = (await owner('GET', '/api/state')).body.hub.people.find(person => person.id === 'ada'), both = ['up-next', 'new-for-you'];
+  try {
+    await setPerson('ada', me => me.rows ? {rows: me.rows.map(item => both.includes(item.id) ? {...item, on: true} : item)} : {picks: {...me.picks, 'up-next': true, 'new-for-you': true}}); assert.deepEqual(await syncAll(), {state: 'ok'});
+    await look();
+  } finally {await setPerson('ada', () => ({rows: was.rows, picks: was.picks ?? null})); await syncAll();}
+};
+test('a setup keeps no row the hub serves that something its person does in an app changes at once: the Watchlist, Recently Watched, Up Next and each For you or Right now place carry cacheTTL 0; Recommended, New for you, Trakt lists, everybody’s rows, the Services and Genres folders and a shared list keep their own time', () => withUpNext(async () => {
+  // A row by what it is: its catalog id less the hub's prefix, a For you place, a list or a folder by its kind alone.
+  const kindOf = id => id.replace(/^custom\.aiohub_rows\.\w+\./, '').replace(/^foryou_.*$/, 'foryou').replace(/^(list_(?:mine|liked|shared)|service|genre|mixed)_.*$/, '$1');
+  const AT_ONCE = new Set(['watchlist', 'mdblist_watchlist', 'history', 'up_next', 'foryou']), seen = {now: new Set(), kept: new Set()};
+  const KEPT = {recommended: 900, upnext_new: 900, recently_aired: 900, list_mine: 900, list_liked: 900, list_shared: 900, trending: 10800, top_rated: 86400, popular: 21600, mixed: 86400, service: 3600, genre: 3600};
+  for (const name of ['Ada', 'Ben']) for (const item of catalogsOf(name).filter(item => item.id.startsWith('custom.aiohub_rows.'))) {
+    const kind = kindOf(item.id);
+    if (AT_ONCE.has(kind)) {seen.now.add(kind); assert.equal(item.cacheTTL, 0, `${name}: ${kind}`);}
+    else {seen.kept.add(kind); assert.equal(item.cacheTTL, KEPT[kind], `${name}: ${kind}`);}
+  }
+  // Every kind of row a person's doing changes at once is there to be looked at, and rows on a clock are too.
+  for (const kind of ['watchlist', 'history', 'up_next', 'foryou']) assert.ok(seen.now.has(kind), `${kind} among ${[...seen.now]}`);
+  for (const kind of ['recommended', 'upnext_new', 'trending', 'top_rated']) assert.ok(seen.kept.has(kind), `${kind} among ${[...seen.kept]}`);
+}));
+/* What one answer of the rows address reads of the database, now that the rows something she does changes at once are asked of the hub
+   at every open (learned:L-AM-08): every statement of the request and of what it does after its answer, as the database counts it.
+   Recommended, kept 15 minutes, is measured beside them. */
+test('one answer of each row asked at every open (Recently Watched, a For you place, Up Next, the Watchlist), and of Recommended beside them, reads under 200 rows of the database; with a long history here Recently Watched reads at most its 300 latest plays, and a For you place (as Recommended) one row a title finished here', t => withUpNext(async () => {
+  const urlOf = id => catalogsOf('Ada').find(item => item.id === id)?.sourceUrl, place = fyOf('Ada').find(item => /foryou_/.test(item.id));
+  const asks = {'Recently Watched': urlOf('custom.aiohub_rows.all.history'), 'Recommended': urlOf('custom.aiohub_rows.movie.recommended'), 'a For you place': place?.sourceUrl,
+    'Up Next': urlOf('custom.aiohub_rows.series.up_next'), 'Watchlist': urlOf('custom.aiohub_rows.all.watchlist')};
+  const readOf = async url => {
+    await idle(); await fetch(`${BASE}/api/__test/reads`);
+    assert.equal((await fetch(url, {signal: AbortSignal.timeout(8000)})).status, 200); await idle();
+    const log = await (await fetch(`${BASE}/api/__test/reads`)).json();
+    return {read: log.reduce((sum, one) => sum + one.read, 0), statements: log.length};
+  };
+  const said = {};
+  for (const [row, url] of Object.entries(asks)) {
+    assert.ok(url, row);
+    // The second of two asks in a row is what each open costs from then on: the first may read a page past its age again behind.
+    const first = await readOf(url), again = await readOf(url); said[row] = {first, again};
+    assert.ok(first.read < 200 && again.read < 200, `${row}: ${JSON.stringify({first, again})}`);
+  }
+  t.diagnostic(`rows read an answer: ${JSON.stringify(said)}`);
+  // With 3,000 titles more finished here (one play row each, as a long history leaves: L-CO-03 met someone with 3,090): what
+  // each answer reads grows with them.
+  const hubId = sql('SELECT id FROM hubs')[0].id, N = 3000;
+  sql(`WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ${N}) INSERT INTO plays (hub, person, item, title, position, duration, updated) SELECT '${hubId}', 'ada', 'scale-' || i, 'Scale ' || i, 6000, 6000, unixepoch() - 86400 - i * 600 FROM n`);
+  try {
+    const more = {};
+    for (const [row, url] of Object.entries(asks)) {await readOf(url); more[row] = await readOf(url);}
+    t.diagnostic(`rows read an answer with ${N} more plays: ${JSON.stringify(more)}`);
+    // The Watchlist and Up Next read none of her plays; Recently Watched her latest 300; a For you place and Recommended every one
+    // she finished (seen.ts, seenAsk), about one row each.
+    for (const row of ['Watchlist', 'Up Next']) assert.ok(more[row].read <= said[row].again.read + 2, `${row}: ${more[row].read}`);
+    assert.ok(more['Recently Watched'].read > 300 && more['Recently Watched'].read < 340, `${more['Recently Watched'].read}`);
+    for (const row of ['a For you place', 'Recommended']) assert.ok(more[row].read > N && more[row].read < N + 100, `${row}: ${more[row].read}`);
+  } finally {sql("DELETE FROM plays WHERE person = 'ada' AND item LIKE 'scale-%'");}
+  // With her Trakt connected to the hub: her rows read Trakt's pages kept here as well.
+  trakt.expiresIn = 7 * 86400; await connect();
+  try {
+    const linked = {};
+    for (const [row, url] of Object.entries(asks)) {await readOf(url); linked[row] = await readOf(url);}
+    t.diagnostic(`rows read an answer with Trakt connected: ${JSON.stringify(linked)}`);
+    for (const [row, {read}] of Object.entries(linked)) assert.ok(read < 200, `${row}: ${read}`);
+  } finally {await adaSite('DELETE', '/api/people/ada/scrobble');}
+}));
 /* The day's candidates are the score's to choose from (learned:D-PK-4, D-PK-5): the series of each of her four newest films is one,
    with no cap a day, unless it would be an empty row; a film she played part of seeds as watched, by how far she got. */
 test('a film series with nothing left to show is no candidate, and no cap a day keeps another series of hers out; a film played part of seeds as watched, by how far, and a peek seeds nothing', async () => {
