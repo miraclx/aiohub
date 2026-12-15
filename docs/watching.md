@@ -11,7 +11,8 @@ for the fresh one instead, so nothing you just did looks undone.
 A change made on your page on the site shows the next time your app opens Home. An app that keeps its own copy of the rows, as Nuvio
 does, shows new rows after it refreshes its libraries.
 
-A row with nothing in it for you stays out of your apps until it has something.
+A row with nothing in it for you stays out of your apps until it has something. Recommended and Because you watched lead with other
+titles from their list four times a day, so the same ones don’t always come first.
 
 ## Daily rows
 
@@ -28,17 +29,50 @@ them, such as Odin, come from the hub too. If it finds nothing that fits, your a
 
 ## Playing
 
-The version at the top is the right one, in a language you follow, so auto-play is safe. Versions that look like another title
-(a sample, the wrong year, a length far from the film’s) go below the rest.
+The version at the top is the right file, in a language you follow, with the subtitles that go with it. Auto-play is safe.
 
-- **Audio** starts in the original language by default. Under Playback, Audio, it can start in your language, or as the file says.
+### The right file first
+
+Versions that look like another title go below the rest, never out: a sample, a year from another time, a length far from the
+film’s, two episodes in one file, or a show whose name holds this one’s (“Home Before Dark” when you asked for Dark). A film’s other
+cut, or an extended episode, isn’t held against it.
+
+If the top version’s audio isn’t in your languages and it has no subtitles in them, the next one that plays as soon and that you can
+follow takes its place.
+
+### Audio and subtitles, as a pair
+
+Each version starts on the audio you chose, then on the subtitles that go with that audio. As it comes, for someone who speaks
+English:
+
+- **Japanese audio** starts with English subtitles, every line.
+- **An English dub** starts with none, or with only the signs and songs where the release has them.
+
+Anime releases often carry two English tracks, one with every line and one with only the signs and songs, and many flag the wrong one
+as forced. The hub reads a track’s name before its flag: “Full”, “Dialogue” or “SDH” is every line; “Signs”, “Songs”, “Forced” or
+“Foreign parts” is only the text on screen. When you want every line, you get every line.
+
+- **Audio** starts in the original language by default (Japanese for most anime). Under Playback, Audio, it can start in your
+  language, or as the file says.
 - **Subtitles** come on when the audio isn’t in your language, by default. Playback, Subtitles also offers Always, Only forced lines,
   Never, or As the file says.
-- **Skip buttons** for intros, recaps and credits, where they’re marked, if your hub has them on.
-- **Press play and it plays**, even if AIOStreams restarts at that moment.
+- **More subtitles** come from OpenSubtitles, and from SubSource if your hub has it, in your subtitle languages only, beside the
+  file’s own.
 
 No Playback tab on your page? Whoever runs your hub sets these for you. An app with audio or subtitle settings of its own may follow
 those instead: [Your apps](apps.md) says what to set in each.
+
+### Skip buttons
+
+Skip buttons for intros, recaps and credits, where they’re marked, if your hub has them on. A film with no credits marked gets its end
+credits from IntroDB.
+
+### Press play and it plays
+
+Press play and it plays, even if the server behind your hub restarts at that moment: the hub keeps where each version was for a few
+hours, and sends your app straight there.
+
+### Your place
 
 **Your place follows the last screen you used.** Stop on the TV, carry on in bed on your phone: the paused TV can’t pull your place
 back. Press play on the TV again, and it follows the TV from there.
@@ -51,6 +85,8 @@ your apps, Continue Watching, Next Up, your daily rows, Trakt and MDBList.
 - Open something and close it within a couple of minutes, and it isn’t marked. Your place stays where it was.
 - A download shapes your daily rows, but it’s never marked watched.
 - Mark something unwatched in an app, and it stays unwatched.
+- What you’ve watched, here, on Trakt or on MDBList, is left out of the rows that suggest something new. Under Playback, Watched
+  titles can also leave it out everywhere, or show it everywhere.
 
 ## Trakt and MDBList
 

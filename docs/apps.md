@@ -22,6 +22,8 @@ Your apps then show your own Home, history and settings. [Your first day](first-
 
 - **Audio**: leave Odin’s Preferred audio on No Preference. Each title then starts on the audio you chose on the site, under Playback,
   Audio: the original language, by default. Any other Preferred audio wins over yours in Odin. <!-- learned:D-AU-1 -->
+- **Subtitles**: Odin starts each title on the subtitles the hub pairs with its audio: an anime in Japanese with English, every
+  line. <!-- learned:L-PL-02 -->
 - **Saving**: the heart adds a film or show to your watchlist, and to your Trakt or MDBList watchlist with that sync on.
   <!-- learned:L-PL-03 -->
 - **Versions**: Odin plays the first version by itself, and the hub puts the right one at the top. Right-click to choose another.
@@ -36,7 +38,7 @@ Your apps then show your own Home, history and settings. [Your first day](first-
   <!-- learned:D-AU-1 -->
 - **Anime**: set Anime Audio to Sub, for the Japanese audio. <!-- learned:D-AU-1 -->
 - **Subtitles**: Strand picks subtitles itself, with its own Auto-Select Subtitles, taking a track in the file first. Your Subtitles
-  choice on the site doesn’t reach Strand, so set it there. <!-- learned:L-PL-08 -->
+  choice on the site, and the subtitles the hub pairs with the audio, don’t reach Strand, so set it there. <!-- learned:L-PL-08 -->
 - **Signs**: turn on Keep original ASS styling. Signs in anime are then drawn as the release made them, instead of printed as lines of
   text. <!-- learned:L-PL-08 -->
 - **Saving**: Strand’s Favorite stays in Strand. It doesn’t reach your watchlist here. <!-- learned:L-PL-01 -->

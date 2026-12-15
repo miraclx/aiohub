@@ -61,14 +61,17 @@ and reorders rows, but can’t add. [How Home is made](how-home-is-made.md) says
 **Playback** is set for the hub, a group or a person, and follows the level above the same way.
 
 - **Quality:** Data saver, Balanced or Best, with Largest file, Instant streams first and How long to look.
-- **Audio** and **Subtitles:** each person’s languages, and when subtitles come on.
+- **Audio** and **Subtitles:** each person’s languages, and when subtitles come on. Each version then starts on that audio and the
+  subtitles that go with it: [Audio and subtitles, as a pair](watching.md#audio-and-subtitles-as-a-pair).
 - **Watched titles:** left out of suggestions, left out everywhere, or shown everywhere.
-- Hide episode spoilers, Hide unreleased titles, and posters with ratings or an age rating.
+- **Hide episode spoilers** blurs the pictures of episodes not watched yet. Hide unreleased titles, and posters with ratings or an
+  age rating.
 - **Skip buttons** for intros, recaps and credits: one switch for the whole hub.
 
 **Sources** holds the debrid accounts: several if you like, each group or person on the one picked for them. Nobody else sees the
-keys. Stream labels (Standard, Full, Compact or your own) set how each version shows in the apps. A SubSource key adds SubSource’s
-subtitles beside OpenSubtitles’.
+keys. Stream labels (Standard, Full, Compact or your own) set how each version shows in the apps: Standard and Compact lead with how
+soon it plays (⚡ at once) and the picture (🔥 4K down to 💩 below 720p). A SubSource key adds SubSource’s subtitles beside
+OpenSubtitles’.
 
 Real-Debrid allows one IP at a time, so people watching from different places can trip it. A proxy set in AIOStreams avoids that.
 
@@ -118,9 +121,9 @@ What you see, and what you never see, is the list your people read: [Who sees wh
 ![Needs a look: one line, with what you can do about it](images/needs-a-look.png)
 
 **Needs a look** sits on top of People and of Hub, Status, only when there is something you can act on: Trakt to sign in to again,
-MDBList refusing a key, someone’s apps failing to sign in for half an hour, a player left paused using up requests, someone at today’s
-limit, someone who left, the hub at its budget, no backup in 7 days, old setups a server hasn’t removed. Each line has what you can
-do about it beside it.
+MDBList refusing a key, someone’s apps failing to sign in for half an hour, an app that stops sending someone’s progress, a player
+left paused using up requests, someone at today’s limit, someone who left, the hub at its budget, no backup in 7 days, old setups a
+server hasn’t removed. Each line has what you can do about it beside it.
 
 What puts itself right never goes there: Trakt or MDBList not answering, or Trakt asking the hub to wait. **Background work**, under
 Hub, Status, says those: one line while all is well (“All 20 jobs on time · last ran at 12:04”), and behind Show jobs, every job, when

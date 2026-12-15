@@ -36,9 +36,20 @@ neither do your people: they open their app, and it works.
 
 [How daily rows are picked](docs/daily-rows.md)
 
+## Plays right, first time
+
+- **Their language, and the subtitles that go with it.** Japanese audio starts with English subtitles for every line, an English
+  dub with none. A “Full” track is told from a “Signs” one, so anime never loses a line.
+- **The right file on top,** so auto-play is safe. Home Before Dark’s files sink below Dark’s, as do samples, wrong years and two
+  episodes in one.
+- **Their place follows the last screen they used.** Stop on the TV, carry on in bed: the paused TV can’t pull it back.
+
+[Playing](docs/watching.md#playing)
+
 ## Never down
 
 - **A stream that fails is fetched from the next server on the same request.** Your people never notice.
+- **Press play and it plays,** even if the server behind it restarts that second.
 - **The Home server dies, everyone moves.** In about three minutes, with their history, without signing in again. You get one line on
   your phone.
 - **Home opens instantly,** from a copy the hub keeps, and still opens while the server behind it is down: each Home up to three days
@@ -60,7 +71,6 @@ neither do your people: they open their app, and it works.
 - **One address, a sign-in each,** in Odin, Strand, Nuvio or any Jellyfin app. Their own Home, history, Trakt and devices. Nothing
   mixes, and nothing reaches their Trakt until they turn sync on.
 - **A TV signs in with a code** approved from a phone. No password typed with a remote.
-- **The right file plays first,** in their language, with their subtitles. Auto-play is safe.
 - **Watch together.** Ask someone, they tap Join, and what one of you plays counts for everyone in the session.
 
 [Your first day](docs/first-day.md) · [Your apps](docs/apps.md)

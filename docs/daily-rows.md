@@ -59,7 +59,8 @@ When someone finishes a film or an episode, their daily rows are picked again at
 finished, and their apps get the new rows within seconds. A row from what they just finished can lead, and moves down as the day
 goes on. This happens up to three times a day. Rows they kept stay put.
 
-Each day’s rows are picked in the morning, from 05:00 UTC, a person at a time.
+Each day’s rows are picked in the morning, from 05:00 UTC, a person at a time. They stay in the right order all day: as a release
+comes nearer or a fresh watch fades, Home is laid out again from the day’s rows, at most once an hour.
 
 ## For whoever runs the hub
 
