@@ -62,6 +62,19 @@ as forced. The hub reads a track’s name before its flag: “Full”, “Dialog
 No **Playback** tab on your page? Whoever runs your hub sets these for you. An app with audio or subtitle settings of its own may follow
 those instead: [Your apps](apps.md) says what to set in each.
 
+### More under Playback
+
+With a **Playback** tab, the rest of how titles play is yours to set too. Anything you leave follows your group.
+
+- **Quality**: Data saver (smaller files, up to about 3 GB a film, quickest to start), Balanced, or Best. **Largest file** skips
+  anything bigger than the size you choose.
+- **Audio languages**: versions in these come first. **Subtitle languages**: the ones subtitles are found in for you.
+- **Instant streams first**: versions that play at once come before ones that have to download first, which can take minutes.
+- **How long to look**: Fast stops once a few instant versions turn up, within 8 seconds. Thorough waits for every source: the
+  most choice, and the slowest to start.
+- **Hide episode spoilers** blurs the pictures of episodes you haven’t watched. **Hide unreleased titles** leaves out what can’t
+  be watched yet. **Posters** can carry ratings, and an age rating in one corner.
+
 ### Skip buttons
 
 Skip buttons for intros, recaps and credits, where they’re marked, if your hub has them on. A film with no credits marked gets its end
@@ -86,7 +99,8 @@ your apps, Continue Watching, Next Up, your daily rows, Trakt and MDBList.
 - A download shapes your daily rows, but it’s never marked watched.
 - Mark something unwatched in an app, and it stays unwatched.
 - What you’ve watched, here, on Trakt or on MDBList, is left out of the rows that suggest something new.
-  **Playback → Watched titles** can also leave it out everywhere, or show it everywhere.
+  **Playback → Watched titles** can also leave it out everywhere (that goes by your MDBList, so it needs MDBList sync on), or
+  show it everywhere.
 
 ## Trakt and MDBList
 
@@ -103,6 +117,11 @@ With Trakt sync on:
 - A play you delete on Trakt stays deleted. The hub never sends it again.
 - If Trakt asks the hub to wait, what you do meanwhile waits in order, and your **Accounts** tab says until when.
 
+With MDBList sync on, what you do in your apps reaches MDBList, starting with what you watched and saved before.
+
+Turning a sync on first brings your apps and that account level, once, in the background, with a bar on your **Accounts** tab
+while it runs. It only adds, never removes, and you can keep watching. What you watched here before reaches Trakt only if you say so.
+
 ### Your see-now list
 
 The few titles you mean to watch next, ahead of the rest of your watchlist. Under **Accounts → Trakt → See now list**, pick one of
@@ -118,8 +137,12 @@ else of yours.
 
 ### What Trakt’s own site does
 
-Trakt’s own site doesn’t steer your apps. An un-watch there is never followed. Drops, and saves on MDBList’s site, come over only if
-whoever runs your hub turns that on. **Accounts → What sync does** says exactly what goes each way.
+New watches on Trakt reach your apps, as above. Your Trakt watchlist can too: turn on **Accounts → Trakt → Sync my watchlist
+too**, and what you add to it or take off it on Trakt changes in your apps. With Trakt sync on as well, your page offers once to
+add the titles saved in your apps that your Trakt watchlist lacks. Nothing is added unless you say so.
+
+An un-watch on Trakt’s site is never followed. Drops, and saves on MDBList’s site, come over only if whoever runs your hub turns
+that on. **Accounts → What sync does** says exactly what goes each way.
 
 ## Limits
 
@@ -127,9 +150,9 @@ whoever runs your hub turns that on. **Accounts → What sync does** says exactl
 folders made for children. A title is judged by the first rating found: the country you watch in, then the US, then where the
 title is from. Rated nowhere, Teens lets it in and Kids leaves it out. If you may change your own limit, it’s under **Playback**.
 
-**A daily limit** is said as hours of watching. You get a notification at 80% of it, if that notification is on. Past it, you can
-still browse, and each title says how long until plays start again. Limits start again at midnight UTC; your page says how long
-until then, never a clock time.
+**A daily limit** is said as hours of watching, under **You** if you have one. You get a notification at 80% of it, if that
+notification is on. Past it, you can still browse, and each title says how long until plays start again. Limits start again at
+midnight UTC; your page says how long until then, never a clock time.
 
 A player left paused still counts towards a daily limit. Close it, and you pick up where you left off.
 

@@ -43,13 +43,16 @@ On a quiet day with nothing over the bar, the best Top 10 or New to stream takes
 
 ## Theirs to change
 
-Tap a daily row on the site to open its sheet. It says what the row holds today and why (“Because you watched Percy Jackson and the Olympians”: you
+Tap a daily row on the **Home** tab of their page to open its sheet. It says what the row holds today and why (“Because you watched Percy Jackson and the Olympians”: you
 watched part of it today), and offers:
 
 - **Keep “Because you watched Percy Jackson and the Olympians”:** it stays until they let it change.
 - **Today’s other options,** best first: any one goes in at once, good enough by itself or not.
 - **Not from … again:** nothing more is picked from the title or person it came from.
 - **Less** of that kind, one step down the order, or **Don’t pick** it at all.
+
+Under the rows, **Kinds of pick** shows what each kind would give them today and which row holds it. Every title or person they
+said no to is listed below it, under **Left out of your daily rows**, with **Allow again**.
 
 Who may change their own Home is up to whoever runs the hub.
 

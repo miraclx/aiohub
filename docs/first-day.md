@@ -15,7 +15,7 @@ The link opens a page that greets you by name. Choose a password for it, at leas
 page on this site, and nobody else is told it, whoever runs the hub included.
 
 Once you’re in, the page may offer a passkey, so next time your fingerprint, face or screen lock opens it instead of the password.
-It’s optional, and the password always works.
+It’s optional, and the password always works. Add or remove one any time under **You → Passkeys**.
 
 - If the link says it’s no longer valid, ask whoever runs your hub for a new one.
 - If you forget your password, they can send you a new link, and you choose a new password through it.
@@ -26,11 +26,12 @@ It’s optional, and the password always works.
 Your page has a few tabs:
 
 - **Home**: the rows your apps show, in order. More on this [below](#your-home).
-- **Playback**: how titles play for you, when whoever runs your hub offers it to you.
+- **Playback**: how titles play for you, when whoever runs your hub offers it to you. [More under Playback](watching.md#more-under-playback).
 - **Devices**: what you need to sign in your apps, and every app you’re signed in on.
 - **Accounts**: Trakt and MDBList, if you use them.
 - **Activity**: what you’ve watched, on which device and how far.
-- **You**: your name, your password, the browsers you’re signed in on, watching together, notifications, and how the page looks.
+- **You**: your name and password, your passkeys, your daily limit if you have one, watching together, notifications, how the
+  page looks, and every browser you’re signed in on. Sign out one you don’t recognise there.
 
 Your name is set by whoever runs the hub. It’s also your username in your apps, so you can see it under **You** but not change it.
 
@@ -64,6 +65,9 @@ Typing a password with a remote is slow, so a TV signs in with Quick Connect ins
 six-digit code. On your phone, open Devices, type the code under **On a TV** and press Approve. The TV signs in as you within a few
 seconds.
 
+If the TV shows a link instead, open it on your phone. The hub asks who the TV is for: press **Approve** with your name on it, and
+the TV signs in as you. On a phone not signed in to your page, it asks for your name and your password for this site first.
+
 <br clear="right">
 
 ## Notifications
@@ -87,7 +91,8 @@ That’s all. It never tells you about what’s new to watch.
 <img alt="Nora’s Trakt card, connected, with sync on" src="images/accounts.png" width="300" align="right">
 
 If you keep track of what you watch on Trakt or MDBList, connect them under **Accounts**. Connecting only reads: your watchlist, your
-lists and what you’ve watched there fill your rows. Nothing is written to them.
+lists and what you’ve watched there fill your rows. Nothing is written to them. MDBList asks for your own API key, found on
+mdblist.com under Preferences, API Access.
 
 Sync is what writes, and it stays off until you turn it on. Right after you sign in to Trakt, your page suggests turning Trakt sync
 on, marked Recommended. With it on, what you watch in your apps reaches Trakt. What you watched before you turned it on is sent only
@@ -103,6 +108,8 @@ now. Its titles come first in your Watchlist row, and with Trakt sync on, a titl
 Under **Shared with the hub**, share any of your Trakt lists, or ones you liked there. Everyone here can then add them to their Home,
 as one row named for you. They see each list’s name and titles, and nothing else of yours.
 
+- If you want an account off your Home, **Manage → Disconnect** on its card takes its rows away and stops its sync. Nothing on
+  Trakt or MDBList itself changes, and connecting again brings the rows back.
 - If there’s no Trakt card, your hub doesn’t offer Trakt.
 
 <br clear="right">
@@ -113,6 +120,9 @@ Home lists the rows your apps show, in the order they show them. Recently Watche
 Watchlist, My lists and Lists I liked fill once you connect Trakt or MDBList. If whoever runs your hub lets you, you can switch rows off, rename
 them, drag them into another order, shuffle them and add new ones. What you don’t change keeps following the Home your group has, so
 a row added there still reaches you. A change shows the next time your app opens Home.
+
+A list you make or rename on Trakt or MDBList reaches My lists within a day. To have it sooner, open My lists on Home and press
+**Check my lists now**.
 
 Your daily rows are picked for you each day, and each says why. [How daily rows are picked](daily-rows.md) shows how.
 

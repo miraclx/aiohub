@@ -28,8 +28,9 @@ to another group keeps their own changes. A hub has no set number of people.
 - **For a child or a shared TV,** press Open link on the Invite card and choose the password yourself.
 - **A link went somewhere it shouldn’t?** New link. The old one stops working at once, and their password and sign-ins stay.
 - **A forgotten password?** Reset, under Forgotten password in their Settings, sends a new invite link. Their apps stay signed in.
-- **Their page is theirs.** Opening their link after they’ve joined asks for their password, even in your browser. Only they connect
-  their Trakt or MDBList and turn sync on.
+- **Their page is theirs.** Opening their link after they’ve joined asks for their password, even in your browser. Once they’ve
+  joined, only they connect their Trakt or MDBList and change their syncs. Before that, you can connect their accounts with them,
+  from their **Accounts** tab; Trakt sync still waits for them.
 
 ## Homes
 
@@ -52,7 +53,12 @@ A change above reaches every Home that hasn’t changed that part, and never one
 - **Kinds of pick**, under the rows, ranks what the daily rows may hold.
 
 Continue Watching, Next Up and Upcoming come first in every app and can’t be moved. Someone with only Arrange their Home switches
-and reorders rows, but can’t add. [How Home is made](how-home-is-made.md) says where every row’s titles come from.
+and reorders rows, but can’t add. To undo every change at one level at once: **Back to the starting Home** (the hub’s), **Use the
+hub’s Home again** (a group’s) or **Go back to Family’s Home** (a person’s).
+
+**Catalogs**, at the top of **Hub → Home**, holds the hub’s two keys. TMDB builds the rows. MDBList builds Services and Genres: a
+folder for every streaming service and every genre, each blended daily from several lists. Without an MDBList key, those two rows
+stay off. [How Home is made](how-home-is-made.md) says where every row’s titles come from.
 
 ## Playback and debrid
 
@@ -60,7 +66,9 @@ and reorders rows, but can’t add. [How Home is made](how-home-is-made.md) says
 
 **Playback** is set for the hub, a group or a person, and follows the level above the same way.
 
-- **Quality:** Data saver, Balanced or Best, with Largest file, Instant streams first and How long to look.
+- **Quality:** Data saver (small files, up to about 3 GB a film, quickest to start), Balanced or Best. **Largest file** caps the
+  size. **Instant streams first** puts what the debrid account already has, which plays at once, above what has to download.
+  **How long to look**: Fast stops within 8 seconds once a few instant streams turn up, Thorough waits for every source.
 - **Audio** and **Subtitles:** each person’s languages, and when subtitles come on. Each version then starts on that audio and the
   subtitles that go with it: [Audio and subtitles, as a pair](watching.md#audio-and-subtitles-as-a-pair).
 - **Watched titles:** left out of suggestions, left out everywhere, or shown everywhere.
@@ -68,10 +76,11 @@ and reorders rows, but can’t add. [How Home is made](how-home-is-made.md) says
   age rating.
 - **Skip buttons** for intros, recaps and credits: one switch for the whole hub.
 
-**Hub → Sources** holds the debrid accounts: several if you like, each group or person on the one picked for them. Nobody else sees the
-keys. Stream labels (Standard, Full, Compact or your own) set how each version shows in the apps: Standard and Compact lead with how
-soon it plays (⚡ at once) and the picture (🔥 4K down to 💩 below 720p). A SubSource key adds SubSource’s subtitles beside
-OpenSubtitles’.
+**Hub → Sources** holds the debrid accounts: several if you like. A group or a person goes on another under **Debrid account**, on
+their own **Sources** tab. Nobody else sees the keys. **Stream sources** are the addons searched for streams, switched on or off for
+the hub, a group or a person; add another by its manifest link. Stream labels (Standard, Full, Compact or your own) set how each
+version shows in the apps: Standard and Compact lead with how soon it plays (⚡ at once) and the picture (🔥 4K down to 💩 below 720p).
+A SubSource key adds SubSource’s subtitles beside OpenSubtitles’.
 
 Real-Debrid allows one IP at a time, so people watching from different places can trip it. A proxy set in AIOStreams avoids that.
 
@@ -79,10 +88,11 @@ Real-Debrid allows one IP at a time, so people watching from different places ca
 
 ![A group’s daily limit: a share of the hub’s budget, said as hours of watching](images/limits.png)
 
-**Content limits**, under **Playback**, are Kids (up to 10) or Teens (up to 14), for a person or a group. Rows, folders and search then
-show only titles rated for it, read from every country’s ratings: the person’s country first, then the US, then where the title is
-from. Rated nowhere, Teens lets it in and Kids leaves it out. AIOMetadata’s own rows, such as its search and More like this, go by
-the US rating alone. A newly limited person’s rows can look short for up to an hour while ratings are looked up.
+**Content limits**, under **Playback**, are Kids (up to 10) or Teens (up to 14), for a person or a group. Rows, folders and search
+then show only titles rated for it, read from every country’s ratings: the person’s country first, then the US, then where the title
+is from. Rated nowhere, Teens lets it in and Kids leaves it out. Kids also get rows and folders made for children. AIOMetadata’s own
+rows, such as its search and More like this, go by the US rating alone. A newly limited person’s rows can look short for up to an
+hour while ratings are looked up.
 
 **Daily limits**, in a person’s or a group’s Settings, are a share of the hub’s daily budget, from 5% to 100%, said as watching time
 (“40% · about 4 hours of watching a day”). Past it, browsing still works, and each title says how long until plays start again, at
@@ -112,7 +122,8 @@ watch session is one line on everyone’s: “Jonah +1”. Show picks groups and
 after half a year.
 
 A person’s **Devices** tab lists every app signed in as them, when it was last seen and roughly where. Rename one or sign it out.
-Above the list is what they type into an app, their app password included, so you can help them set one up.
+Above the list is what they type into an app, their app password included, so you can help them set one up. A TV’s Quick Connect
+link opened in your browser asks who the TV is for, and signs it in as them, never as you.
 
 What you see, and what you never see, is the list your people read: [Who sees what](first-day.md#who-sees-what).
 
@@ -149,11 +160,15 @@ Your people get their own notifications, about their own daily limit, Trakt, the
   one, Needs a look reminds you. A new site can start from it, with every sync off.
 - **Update** when there’s a new version: [Keep it up to date](setup.md#keep-it-up-to-date). Nobody signs in again.
 - **Servers:** list a backup for each, and the hub keeps it ready. [Servers and failover](servers.md).
+- **Name**, under **Hub → General**: what apps and Trakt call your hub. It’s the same for everyone, as apps read it before anyone
+  signs in.
 - **Advanced**, under **Hub → General**, lists every person’s own setup on the servers with its way in, for a look by hand.
 - **Refresh address**, under **Hub → Status**: for apps that only look for new rows when told, an address the hub calls each time a Home
   change reaches the apps. If the refresher is something people sign up to themselves, put its page under **A page people can open
   to set this up**, and their **Devices** tab links there.
-- **Your account:** your passkeys, your recovery codes, and every browser you’re signed in on.
+- **Your account:** your hub code, your passkeys, your recovery codes, and every browser you’re signed in on. Lost your password?
+  **Forgot your password?**, on the sign-in page, takes one recovery code and a new password; it removes your passkeys and signs
+  out everywhere else.
 - **Background work falling behind?** Turn on `RUN_EVERY_MINUTE` ([Settings](configuration.md)).
 - **Closing the hub?** **Delete this hub**, on **Your account**, offers a backup first.
 

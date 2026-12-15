@@ -42,8 +42,8 @@ One line each. Each lead opens the page that explains it; every exact rule is in
 - **[Skip intros, recaps and credits](watching.md#skip-buttons).** Films get end credits from IntroDB where the server has none.
 - **[SubSource beside OpenSubtitles](watching.md#audio-and-subtitles-as-a-pair).** More subtitles, in their languages only.
 - **[Stream labels at a glance](running-your-hub.md#playback-and-debrid).** ⚡ plays at once, 🔥 is 4K; or Full, Compact, or your own.
-- **[Quality their way](running-your-hub.md#playback-and-debrid).** Data saver, Balanced or Best, largest file, instant streams first.
-- **[No spoilers](running-your-hub.md#playback-and-debrid).** Pictures of episodes not watched yet can be blurred.
+- **[Quality their way](watching.md#more-under-playback).** Data saver, Balanced or Best, largest file, instant streams first.
+- **[No spoilers](watching.md#more-under-playback).** Pictures of episodes not watched yet can be blurred.
 - **[Each app set right](apps.md).** What to set in Odin, Strand and Nuvio, so each plays the way the hub expects.
 - **[A browser too](apps.md#a-browser).** A web player, where the hub has one.
 
@@ -79,6 +79,8 @@ One line each. Each lead opens the page that explains it; every exact rule is in
 - **[Trakt as it plays](watching.md#trakt-and-mdblist).** Plays reach Trakt as they happen; plays in other Trakt apps come back within
   about 20 minutes.
 - **[Deleted on Trakt stays deleted](watching.md#trakt-and-mdblist).** The hub never sends that play again.
+- **[Their Trakt watchlist in their apps](watching.md#what-trakts-own-site-does).** Add a title on Trakt, and it’s saved in their
+  apps too, once they turn it on.
 - **[Their own notifications](first-day.md#notifications).** Their daily limit, Trakt, an app not sending progress; never what’s new to
   watch.
 - **[A passkey opens their page](first-day.md#opening-your-link).** Fingerprint, face or screen lock instead of a password.
