@@ -1579,7 +1579,7 @@ function lastCall(notice: {at: number; result: string | null} | null | undefined
   const at = new Date(notice.at * 1000), days = daysAgo(at, now / 1000), when = days === 0 ? clock(+at) : `${days === 1 ? 'yesterday' : at.toLocaleDateString(undefined, {day: 'numeric', month: 'short'})} at ${clock(+at)}`;
   return notice.result === 'ok' ? `Sent ${when}` : notice.result === 'trouble' ? `Sent ${when} · the refresher says something needs a look` : notice.result === 'none' ? `No answer · ${when}` : `Refused (${notice.result}) · ${when}`;
 }
-/* The Servers block (manager only; docs/failover.md, What the manager sees). The hub stands on two outside services, Home (AIOMetadata) and
+/* The Servers block (manager only; docs/dev/failover.md, What the manager sees). The hub stands on two outside services, Home (AIOMetadata) and
    Streams (AIOStreams), each a list in order: the first in use, the rest standing by with everyone's setup kept ready there (worker/native.ts,
    homesReady and ready). A row says its host, then a status line: a quiet "In use" on the first with how it is doing (from the app calls
    through the hub: worker/servers.ts), how ready each other one is, and its uptime over 30 days when the tracker knows it (worker/uptime.ts).

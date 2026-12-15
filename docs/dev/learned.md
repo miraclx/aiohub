@@ -1,5 +1,7 @@
 # What the hub has learned
 
+For people working on AIOHub. Using it? See [the docs](../README.md).
+
 One entry per thing learned about the apps and services the hub talks to, and per decision made on it. Each holds the one
 statement of that fact, how it was found and how sure it is, what it led to and where that code is. Longer material stays
 where it is (the tables in [players.md](players.md), the designs in [failover.md](failover.md)) and cites the entry.
@@ -500,9 +502,9 @@ notifications, GR the source graph, TS the test suite) and a number. Confidence:
   documentaries or news (getCatalog.ts, buildParameters); a setup's age rating is asked of TMDB as US ratings for films.
 - Evidence: AIOMetadata's source, 4.2.3 (read 8 Dec, the copy kept privately).
 - Confidence: read from source; not measured on a server.
-- Led to: step 3's cost is said per hub and limit against per server and settings, not per person (docs/graph.md); the hub's rows
+- Led to: step 3's cost is said per hub and limit against per server and settings, not per person (docs/dev/graph.md); the hub's rows
   ask TMDB what Top Rated asked (everyone.ts, TOP_RATED); each setup asks the hub for these rows once per its cacheTTL.
-- Code: `worker/everyone.ts`, `docs/graph.md`
+- Code: `worker/everyone.ts`, `docs/dev/graph.md`
 - Re-check: after an AIOMetadata update.
 
 ### L-AM-05 A setup the server no longer holds answers 401 to its removal
@@ -596,11 +598,11 @@ notifications, GR the source graph, TS the test suite) and a number. Confidence:
   day. Not built (proposed): what they have seen kept as one row by hub and person, written as a play finishes or is marked (beside
   the `seen` row rows_cache keeps already), so a For you answer reads it and the plays since it, not every play.
 - Code: `worker/rows.ts` (Served `follows`, setupTtl, catalogFor), `worker/native.ts` (SETUPS_VERSION), `src/graph.ts` (kept `cache`),
-  `worker/turn.ts`, `tests/aiom.test.mjs`, `docs/graph.md`, `docs/flows.md`
+  `worker/turn.ts`, `tests/aiom.test.mjs`, `docs/dev/graph.md`, `docs/dev/flows.md`
 - Re-check: after an AIOMetadata update (the override chain in cacheWrapCatalog), or when a row's inputs move off or onto a clock.
 
 ### D-AM-1 Everybody's rows are the hub's, with a stand-in each
-- Decided: by the owner (step 3 of docs/graph.md, approved); built 8 Dec.
+- Decided: by the owner (step 3 of docs/dev/graph.md, approved); built 8 Dec.
 - Reason: Trending, Top Rated, Popular and the Mixed Genre folders were each person's AIOMetadata setup's, on its own cache: nothing
   stood in when TMDB, Trakt or a list failed, and a hub on another server or a failover had nothing kept of them.
 - Rule: the hub makes them once per hub and content limit (everyone.ts): Trending from Trakt's chart (TMDB's trending of the week
@@ -624,7 +626,7 @@ notifications, GR the source graph, TS the test suite) and a number. Confidence:
   The 28 Nov reading saw the name `api_key`, not a key.
 - Evidence: the dashboard and logs, 24 to 30 Nov; the 7 Dec log read (6 h, 7,618 events).
 - Confidence: measured.
-- Led to: [limits.md](limits.md); the clips served by the Worker; [PRIVACY.md](../PRIVACY.md)'s line that keys found in addresses
+- Led to: [limits.md](limits.md); the clips served by the Worker; [PRIVACY.md](../../PRIVACY.md)'s line that keys found in addresses
   are blanked before the log is kept holds (no longer disputed).
 - Code: `worker/front.ts` (gateClip), `worker/index.ts`
 
@@ -662,7 +664,7 @@ notifications, GR the source graph, TS the test suite) and a number. Confidence:
   next is an answer once it came, never the promise of one (a look-up's facts, the TMDB key, the vocabulary, the vault's and the
   marks' keys, the sets of libraries); a promise another request may have begun, to share one call among requests that come
   together, is waited for a bounded time (util.ts, borrowed) and the request then does the work itself, its own becoming the shared
-  one; and a "this is under way" note held for another request is let go after a while. ([development.md](development.md), What a
+  one; and a "this is under way" note held for another request is let go after a while. ([development.md](README.md), What a
   running copy keeps.) A long answer's size is seen to before anything is done to keep a copy of it, and its addresses and ids are
   rewritten in one pass: on the work of one request with an unpaged list of 1,500 episodes (measured offline on the Worker's own
   functions, before and after), 3.7 MB plain from 21 ms and a 44 MB peak to 7 ms and 7 MB, 13 MB with versions from 99 ms and 145 MB
@@ -878,7 +880,7 @@ notifications, GR the source graph, TS the test suite) and a number. Confidence:
 - Measured: one send, encrypting and signing, about 0.75 ms of CPU (Node 23 on an M-series Mac: 0.67 ms encrypting, 0.08 ms signing;
   the signed token is kept an hour for each push service). Sent from where notifications already go (the cron, and a page's own call).
 - Code: `worker/push.ts`, `worker/failover.ts` (send, PUSHED), `worker/needs.ts`, `worker/api.ts` (push routes, manifest), `src/push.tsx`, `src/data.ts` (MEMBER_KINDS), `public/sw.js`, `migrations/0088_signins_push.sql`
-- Home: [features.md](features.md), Notifications; [PRIVACY.md](../PRIVACY.md), Notifications.
+- Home: [features.md](features.md), Notifications; [PRIVACY.md](../../PRIVACY.md), Notifications.
 
 ### D-NT-2 What a member is told: their daily limit, Trakt, an app gone quiet, a player left paused; nothing else
 - Decided: 9 Dec, by the owner.
@@ -906,7 +908,7 @@ notifications, GR the source graph, TS the test suite) and a number. Confidence:
   and then, is never said. The manager's line keeps its own rule. Kept an hour at the push service: told later, the player may be
   closed. This is their player paused, never them paused by the manager, which stays unsaid.
 - Code: `worker/members.ts`, `worker/needs.ts`, `worker/api.ts` (needsNow, Usage `players`), `worker/push.ts` (pushTo, turnedOff), `src/data.ts` (MEMBER_KINDS, spanSaid), `src/push.tsx` (ThisDevice, PushOffer)
-- Home: [features.md](features.md), Notifications; [PRIVACY.md](../PRIVACY.md), Notifications.
+- Home: [features.md](features.md), Notifications; [PRIVACY.md](../../PRIVACY.md), Notifications.
 
 ## People in a hub
 
@@ -922,7 +924,7 @@ notifications, GR the source graph, TS the test suite) and a number. Confidence:
   renews it, and its cookie with it, so a device in use, and its notifications, never lapse; one unused for 30 days ends. Its age for
   ASKED_SINCE is read from when it began (`started`), which a renewal never moves.
 - Code: `worker/api.ts` (whoIs, newSession, signinsOf, signOut), `worker/forget.ts`, `src/push.tsx` (SignedInOn), `migrations/0088_signins_push.sql`
-- Home: [features.md](features.md), People and limits; [PRIVACY.md](../PRIVACY.md), What a hub keeps.
+- Home: [features.md](features.md), People and limits; [PRIVACY.md](../../PRIVACY.md), What a hub keeps.
 
 ### D-PE-3 A person's link opens only with their password or passkey, given here or already
 - Decided: 28 Nov, by the owner: a person's link always asks for their password or passkey, the manager's browser included (until then a
@@ -953,7 +955,7 @@ notifications, GR the source graph, TS the test suite) and a number. Confidence:
   them as Left on People, and brings them back (playing, syncing and the background work on again; their setups made again; their apps
   sign in again with the new app password) or removes them as anyone is removed.
 - Code: `worker/api.ts` (leave, back, leftState), `worker/util.ts` (stayed), `src/graph.ts`, `migrations/0086_leaving.sql`, `src/data.ts` (needsOf, leftSaid), `src/pages.tsx` (LeftActions, JoinPage)
-- Home: [features.md](features.md), People and limits; [PRIVACY.md](../PRIVACY.md), Leaving a hub.
+- Home: [features.md](features.md), People and limits; [PRIVACY.md](../../PRIVACY.md), Leaving a hub.
 
 ## Player state and pictures
 
@@ -2021,7 +2023,7 @@ notifications, GR the source graph, TS the test suite) and a number. Confidence:
 - Evidence: AIOMetadata's public source at v4.2.3, read as text over HTTPS on 8 Dec (addon/utils/ageRating.ts, contentRating.ts,
   catalogFilters.ts, parseProps.js; addon/lib/getSearch.ts); not run.
 - Confidence: read from source.
-- Led to: D-LM-1 (the difference that stays, in docs/features.md, Content limits).
+- Led to: D-LM-1 (the difference that stays, in docs/dev/features.md, Content limits).
 - Code: `worker/native.ts` (RATING, allowUnratedContent)
 
 ### D-LM-1 A title is judged by the first rating along a chain; rated nowhere, Teens lets it in
@@ -2177,7 +2179,7 @@ notifications, GR the source graph, TS the test suite) and a number. Confidence:
 ### D-GR-1 An input reaches a node directly or by a tick, and the graph says which
 - Decided: 13 Dec, by the owner, on a read of the graph against "ticker(changed input)": an input reaches a part DIRECT (the change
   is the signal) or TICKED (a clock, a daily cap, a quiet wait, an age, a refresh behind an ask: the tick is the signal, and the
-  change waits for it). Keep the graph's shape (docs/graph.md, step 4: not a generic engine).
+  change waits for it). Keep the graph's shape (docs/dev/graph.md, step 4: not a generic engine).
 - Seen (13 Dec, a read-only look at the hub's own records; the raw evidence is kept privately): finishes sent to Trakt minutes
   before, with the person's kept Up Next page hours old. The page is read again only behind an ask once past its 300 s, so the first
   open after a finish answered the old page, and AIOMetadata then kept that answer for the row's cacheTTL (300 s). Marking the page

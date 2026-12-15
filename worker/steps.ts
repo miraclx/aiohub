@@ -1,4 +1,4 @@
-/* The background work's one list (docs/graph.md, step 4): every step of a run, in the order a run tries them, each with the node it
+/* The background work's one list (docs/dev/graph.md, step 4): every step of a run, in the order a run tries them, each with the node it
    makes (src/graph.ts; none for the work that is not a node: syncs, checks, upkeep) and when it may run. index.ts walks it.
    - A step that does real work takes the run; one that `shares` it (a call or two at most, or only reads and deletes) runs whatever
      came before, and never takes it.

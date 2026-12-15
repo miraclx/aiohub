@@ -222,7 +222,7 @@ async function seatOf(env: Env, hub: string, id: string): Promise<Seat | null> {
   const budget = budgetOf(env, row.budget), seat = {setup: row.setup ?? '', limit: limitOf(shareOf(row.own, row.shared, row.whole), budget), cap: budget, hub, person: row.person, subs: languagesOf(row.subs), audio: languagesOf(row.audio), mode: modeOf(row.mode), sound: soundOf(row.sound), jf: row.jf, paused: !!row.paused, seen: row.seen, up: answer.AccessToken, upId: answer.User.Id, at: Date.now(), on: [row.app, row.name].filter(Boolean).join(' · '), screen: row.ref, app: row.app ?? '', base: upstream?.base ?? env.UP_ORIGIN + MOUNT, kind, trakt: !!row.trakt && !!env.TRAKT_CLIENT_ID, scrobble: !!row.trakt && !!row.synced && !!env.TRAKT_CLIENT_ID};
   if (seats.size > 2000) seats.clear(); seats.set(id, seat); return seat;
 }
-/* Home per request (docs/failover.md, step 5). A person's setup kept ready on each other listed Home server (native.ts, homesReady:
+/* Home per request (docs/dev/failover.md, step 5). A person's setup kept ready on each other listed Home server (native.ts, homesReady:
    `aiom@<host>`) holds their settings, their Jellyfin user name and their app password (`client`), and gives the apps the same ids as the
    one in use: so a request their server in use fails can be asked of it unchanged but for the address and the sign-in. The sign-in there is
    made only when it is first needed and kept as theirs is (READY_SIGNIN, by hub and person, `upstream-aiom@<host>`), within their sign-ins'
@@ -2535,7 +2535,7 @@ export async function front(request: Request, site: Env, ctx: ExecutionContext, 
     }
     if (got) reached = got;
   }
-  // Home per request (docs/failover.md, step 5): a read (or a title's versions) their server in use fails (no answer, a 5xx, or a 404 where
+  // Home per request (docs/dev/failover.md, step 5): a read (or a title's versions) their server in use fails (no answer, a 5xx, or a 404 where
   // every such server has the route: judge's failure), with no kept copy standing in above, is asked of their setup kept ready on the next
   // listed Home server, then the one after (readyFor), as streams.ts asks the next Streams server: at once when it fails, too when it has
   // not answered in SLOW (where the call counts as failed anyway), and the first good answer taken; the late one let go. A 404 elsewhere, a

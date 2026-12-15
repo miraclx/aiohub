@@ -1,4 +1,4 @@
-/* Moving by itself (docs/failover.md, step 4): Home moved to the next listed server when the one in use fails, Streams reported when lookups
+/* Moving by itself (docs/dev/failover.md, step 4): Home moved to the next listed server when the one in use fails, Streams reported when lookups
    come from another, and the manager told, in one line, when the hub acted or needs them.
    - Home moves only when all three hold (check.ts, appsFail and each server's own check): the apps fail (two people or more in one
      minute lately, from server_people's keyed marks, servers.ts; the only person on a one-person hub; with nobody using it, its own check

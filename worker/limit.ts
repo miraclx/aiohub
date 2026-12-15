@@ -17,7 +17,7 @@
      The ratings the Recommended rows looked up (recs.ts) count as well.
    - A record made before the chain (the US rating alone, as "PG-13" or '') is judged as it was then, by the US alone, and so is
      one made for another country than theirs now by what it has; either is looked up again, as wanted, below. So ratings fill
-     over the cron step's runs, never all at once (docs/features.md, Content limits, says how long).
+     over the cron step's runs, never all at once (docs/dev/features.md, Content limits, says how long).
    - A film one of everybody's rows found by asking TMDB for this limit's ratings (everyone.ts, `fits`; learned:D-AM-1) passes until its own rating
      is known, as it did when their setup asked TMDB itself; its own rating is looked up like any other, and decides once known.
    - Reading a row looks nothing up. A title it has no rating for is noted as wanted (one write, and only when there is a new

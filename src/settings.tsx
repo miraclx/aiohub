@@ -34,7 +34,7 @@ const languages = LANGUAGES.map(language => language.name);
 /* At the hub level, whether a value differs from the one this copy of the site ships with (defaultSettings), so it can be
    reset to it as a group's or person's can be to the level above. The debrid account is the hub's own pick, with no default. */
 const fromDefault = (values: Settings, key: keyof Settings, scope: Scope) => scope.level === 'hub' && key !== 'debrid' && JSON.stringify(values[key] ?? null) !== JSON.stringify(defaultSettings()[key] ?? null);
-/* Watched titles (data.ts, watchedTitles): what each choice does, and the rows that never leave anything out, as docs/rows.md has them by
+/* Watched titles (data.ts, watchedTitles): what each choice does, and the rows that never leave anything out, as docs/dev/rows.md has them by
    what each row is for. "Left out everywhere" leaves it out of the rest where AIOMetadata fills them, by what MDBList has as watched;
    on someone's own page it says how far that reaches for them (data.ts, watchedReach), rather than do half of it quietly. */
 const STAY = 'the Watchlist, Up Next, New for you, Recently Watched, Pick back up, a film series to finish, and daily rows about what’s going on in film other than New to stream';
@@ -90,7 +90,7 @@ export function PlaybackEditor({hub, resolved: {values, from}, scope, set, reset
 
 /* Subtitles (worker/front.ts, subtitled): when the apps turn subtitles on, inherited like the rest (person, group, hub). The hub says it in
    the user the apps read (SubtitleMode, and SubtitleLanguagePreference from the first subtitle language, else the first audio one): an app
-   that follows the server's setting goes by it, one with its own setting may not (docs/players.md, learned:L-PL-02). The language named
+   that follows the server's setting goes by it, one with its own setting may not (docs/dev/players.md, learned:L-PL-02). The language named
    is the one that decides; at the hub and a group, each person's own. */
 const SUBTITLE_MODES: {value: SubtitleMode; label: string}[] = [{value: 'smart', label: 'When the audio isn’t in your language'}, {value: 'always', label: 'Always'}, {value: 'forced', label: 'Only forced lines'}, {value: 'never', label: 'Never'}, {value: 'file', label: 'As the file says'}];
 function SubtitleMode({values, scope, mine, line, set}: Pick<EditorProps, 'scope' | 'mine' | 'set'> & {values: Settings; line: Omit<Parameters<typeof Setting>[0], 'title' | 'hint' | 'children'>}) {

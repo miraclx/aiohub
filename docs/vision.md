@@ -16,7 +16,7 @@ This page says where AIOHub is going; not all of it is built.
   a hub can move to another AIOMetadata or AIOStreams server, even one that is down, taking each person's history along (from a
   copy the hub keeps of everyone's, when the old server is down), and a backup of it can start a new copy; streams through the hub,
   with the hub's AIOStreams setup kept ready on the next Streams server in line and the next asked when one fails a lookup
-  ([failover](failover.md), step 2); everyone's Home setup kept ready on the next Home server in line, Use this one now
+  ([failover](dev/failover.md), step 2); everyone's Home setup kept ready on the next Home server in line, Use this one now
   switching everyone there at once with their history following (step 3); only the next in line kept ready, failing servers sinking
   below the first that passes, each listed server checked hourly once for the whole site (tiered readiness, step 6);
   the hub moving everyone to the next listed Home server by itself when the one in use fails (the apps failing, its own check failing
@@ -27,7 +27,7 @@ This page says where AIOHub is going; not all of it is built.
   notifications on each person's own devices, nothing to install: the manager's when the hub acted or needs them, with an address of
   theirs (ntfy and the like) as an extra place they go, and a member's about their own daily limit, Trakt and apps.
 - **Not built yet:** the source graph under "How it works inside" (rows are still made the way each was first written; the steps
-  there: [the source graph](graph.md), of which the first four are built: kept copies that say whether they follow what someone does,
+  there: [the source graph](dev/graph.md), of which the first four are built: kept copies that say whether they follow what someone does,
   the hub's own rows answered from what is kept of Trakt and MDBList, read again behind, everybody's rows made by the hub, and each
   node's inputs, edges and clock declared once, with a change named once and one list for the background work); moving
   a person, or a live hub, to another hub; a stand-in for every
@@ -75,4 +75,4 @@ row    := sources → blend → leave out → order
 Is it defensible: what evidence, on real titles, real apps, real numbers? Does it hold with no Trakt, no MDBList, a content limit, a
 hundred people? What happens when each thing it uses is down? Does it say the same as the rest? Is there a simpler way?
 
-[What every row is made of](rows.md) · [What happens, step by step](flows.md) · [Limits](limits.md)
+[What every row is made of](dev/rows.md) · [What happens, step by step](dev/flows.md) · [Limits](dev/limits.md)

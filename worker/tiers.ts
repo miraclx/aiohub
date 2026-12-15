@@ -1,4 +1,4 @@
-/* Tiered readiness (docs/failover.md, Tiered readiness): on each side's list the place is the role. The top is in use. The first server
+/* Tiered readiness (docs/dev/failover.md, Tiered readiness): on each side's list the place is the role. The top is in use. The first server
    under it that is not failing is the next in line, the only one kept ready (everyone's setups made and kept current there). Everything
    further down stands by: listed, nothing made there.
    - Failing is a server's own fact, not a hub's: servers are shared, so each listed one is checked once an hour whichever hubs list it

@@ -1,4 +1,4 @@
--- Watching together (worker/together.ts; docs/features.md, Watching together; learned:D-WT-1). Added only: nothing before changes.
+-- Watching together (worker/together.ts; docs/dev/features.md, Watching together; learned:D-WT-1). Added only: nothing before changes.
 -- `together`: one session. Who started it and when; when it ended (0 while it runs) and why ('end', 'idle', 'longest', 'backfill'); when a
 -- play in it last moved (`moved`), for the 45 minutes with nothing moving; the one play that counts for everyone (`lead_*`: whose, which
 -- title, on which device as Activity names it, when last heard, whether it said it stopped); and the titles whose limit note went to the

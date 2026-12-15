@@ -1,9 +1,11 @@
 # When a server fails (built)
 
+For people working on AIOHub. Using it? See [the docs](../README.md).
+
 AIOHub stands between the player apps and two outside servers: **AIOMetadata**, which gives each person their Home, titles,
 search and history, and **AIOStreams**, which finds what plays. Both are run by other people, often volunteers, and both fail.
 The aim, in the owner's words: **minimize downtime, maximally**, with a sound reason for every move and nothing wasted.
-Checked against [What AIOHub is for](vision.md): "Nothing has only one way to exist. Servers can be changed," and "Say what is
+Checked against [What AIOHub is for](../vision.md): "Nothing has only one way to exist. Servers can be changed," and "Say what is
 happening." Marked **(built)** where it is: all of it, from 7 December (step 5), with tiered readiness (step 6) the same day.
 
 ## What 6 December taught

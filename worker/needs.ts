@@ -1,4 +1,4 @@
-/* Needs a look, told (docs/features.md, Notifications). Each new line of a hub's Needs a look (src/data.ts, needsOf: the one rule the page
+/* Needs a look, told (docs/dev/features.md, Notifications). Each new line of a hub's Needs a look (src/data.ts, needsOf: the one rule the page
    shows, read as the manager's page reads it: api.ts, needsNow) is sent once to the manager's notifications (failover.ts, send): the
    person's name and the line ("Ada: Reached today's limit.", "Jonah: Looks like they're watching on Strand on Mac, but it isn't sending their progress ..."), a line
    that names them itself as it is ("Ada left the hub.": api.ts, leave), or the hub's

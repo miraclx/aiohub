@@ -735,7 +735,7 @@ export async function hiddenShows(env: Env, hub: string, person: string, calls?:
 
 /* ---------- a row opened: from what is kept ---------- */
 /* A row AIOMetadata asks for (rows, below) is answered from the pages kept of Trakt's and MDBList's lists, however old, so opening
-   it never waits on either (docs/graph.md, step 2): Watchlist, Recently Watched, Up Next, New for you, a Trakt list, Recommended's
+   it never waits on either (docs/dev/graph.md, step 2): Watchlist, Recently Watched, Up Next, New for you, a Trakt list, Recommended's
    Trakt side, and For you's look at what they watched. A page past its time is read again behind, after the answer (`behind`: the
    request's waitUntil), with the same reads and writes the request made before it, at most one at a time for a hub, person and list
    in a running copy; the next ask has it. A page never read (just connected; a further page, read for the first time) is still read

@@ -23,7 +23,7 @@
    Writes: none on a clean day, one for each minute a copy saw two or more failures, and about three a copy for each bad minute (an
    hour of trouble, under 200). Kept: the minutes an hour, the spans three days. Counts and times only.
    With such a minute, a mark for each person whose app had a failure in it (server_people, migrations/0074): how many people, for moving
-   to another server by itself (docs/failover.md), whose trigger counts people so one person's broken app never moves a hub. A mark is a
+   to another server by itself (docs/dev/failover.md), whose trigger counts people so one person's broken app never moves a hub. A mark is a
    keyed hash (VAULT_KEY) of the hub, server, minute and person: it names nobody and differs every minute. Kept eight days, so a week of
    real trouble can be replayed against the trigger before it is built; an hour of it with ten people is at most 600 rows. */
 import type {Env} from './util';

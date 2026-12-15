@@ -1,9 +1,9 @@
-/* The servers' own checks, for the trigger (failover.ts, which makes them every run and acts on them; docs/failover.md, When it moves).
+/* The servers' own checks, for the trigger (failover.ts, which makes them every run and acts on them; docs/dev/failover.md, When it moves).
    There is no Check now: the hub checks by itself, and the Servers card shows what those checks found (api.ts, failoverShown).
    - Home: each listed AIOMetadata server, the one in use first, has its own check: the hub opening a setup of its own there directly, as a
      player app's first call does (GET <server>/jellyfin/<setup>/System/Info/Public, no sign-in), a person's own (the one in use there, or
      the one kept ready on another: native.ts, homesReady). One with none there yet is not ready, and does not pass.
-   - The rule (failover.md, When it moves; appsFail): the apps fail (two people or more, or the only person on a one-person hub; with nobody
+   - The rule (docs/dev/failover.md, When it moves; appsFail): the apps fail (two people or more, or the only person on a one-person hub; with nobody
      using it lately, its own check alone) and its own check fails too; then it moves to the first listed server that passes. Its own
      check passing says the trouble is between, not at the server: it stays.
    - Streams: each listed AIOStreams server's own check, the manifest asked with the hub's setup there (as streams.ts asks it).

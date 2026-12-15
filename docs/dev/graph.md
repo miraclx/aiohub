@@ -1,6 +1,8 @@
 # The source graph (a design; parts built)
 
-[What AIOHub is for](vision.md) says how rows should be made: `source := what it needs + how to make it + when it is stale + the
+For people working on AIOHub. Using it? See [the docs](../README.md).
+
+[What AIOHub is for](../vision.md) says how rows should be made: `source := what it needs + how to make it + when it is stale + the
 last good copy`, and `row := sources → blend → leave out → order`. This page is how the hub gets there from what it has, in steps
 that each ship alone. Marked **(built)** where it is.
 
@@ -328,4 +330,4 @@ Trending stale for everyone at once, and nothing else.
   within 1 to 3% of the picks before it, at 50 and 100 people; the day's log writes one row a pick (131 and 248 a day). The table is
   in limits.md, What the picks cost.
 
-Measured as the history copy was (docs/limits.md): rows read and written a day at 50 and 100 people, before and after each step.
+Measured as the history copy was (docs/dev/limits.md): rows read and written a day at 50 and 100 people, before and after each step.

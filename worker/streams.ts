@@ -1,4 +1,4 @@
-/* A person's streams, through the hub (docs/failover.md, Streams). Each person's AIOMetadata setup asks the hub for streams at an address
+/* A person's streams, through the hub (docs/dev/failover.md, Streams). Each person's AIOMetadata setup asks the hub for streams at an address
    of their own, `/api/streams/<token>`, as it asks for their rows at `/api/rows/<token>` (rows.ts), and the hub asks the Streams servers
    listed for them, the one in use first and the next when it fails (race, below), each with the hub's setup there and the person's
    variant, and passes the answer back as it came (but a subtitles answer holding SubSource's tracks, put in order first: SUBSOURCE_AT, below).

@@ -42,7 +42,7 @@ export default {
   // `runs` as its lease for LEASE seconds and lets it go as it ends, so one cut short holds the next ones for LEASE at most, and a run
   // that finds it held does nothing and is not counted. (Each run counted for the day, and whether it had work: util.ts, USED.)
   // The steps are one list (steps.ts), in the order a run tries them, each with the node of the source graph it makes (src/graph.ts,
-  // docs/graph.md step 4): the moves and setups owed first, then a change to someone's picks, the servers kept ready, the syncs, the
+  // docs/dev/graph.md step 4): the moves and setups owed first, then a change to someone's picks, the servers kept ready, the syncs, the
   // day's picks and rows, the hub's folders, the weekly looks, and with nothing else to do the kept copies, history and ratings. A step
   // that does real work takes the run; a step that throws never holds the later ones up for good (step, below).
   async scheduled(event: ScheduledController, site: Env, ctx: ExecutionContext) {

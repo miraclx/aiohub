@@ -1,5 +1,7 @@
 # Cost and limits
 
+For people working on AIOHub. Using it? See [the docs](../README.md).
+
 ## What it costs
 
 Nothing to run, for a household. AIOHub is built to fit Cloudflare's Free plan. You still pay for your own debrid
@@ -58,7 +60,7 @@ rows read a day, and the background work's runs. Worked out from the author's hu
 - **Requests in** come from the player apps (browsing Home, opening a title, reporting progress while something
   plays) and from the site's own pages. The background work's schedule adds 1,440 a day: it wakes the Worker every minute,
   and unless `RUN_EVERY_MINUTE` is on only 288 of those do the work (the rest end at once, after one
-  read: whether any app failed lately, for moving a Home by itself, docs/failover.md; 1,152 queries a day). That is 1.4% of the
+  read: whether any app failed lately, for moving a Home by itself, docs/dev/failover.md; 1,152 queries a day). That is 1.4% of the
   Free plan's requests, taken here as counted like any other request, as Cloudflare's own pricing examples count a scheduled
   run. Opening the site's pages themselves is free and not counted.
 - **Calls out** go to AIOStreams, AIOMetadata, TMDB, MDBList and Trakt: about 9,000 on that day. Cloudflare does not

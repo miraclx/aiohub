@@ -1,5 +1,7 @@
 # How the player apps behave
 
+For people working on AIOHub. Using it? See [the docs](../README.md).
+
 What each app was seen doing through the hub, from its request logs and from watching along on test and live hubs between
 2026-11-24 and 2026-12-07. The hub's handling (worker/front.ts) is written against these. Re-check after a big app update.
 Each fact's evidence, confidence and what it led to is its entry in [learned.md](learned.md), cited here as `learned:<id>`.

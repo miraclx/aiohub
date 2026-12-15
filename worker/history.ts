@@ -1,4 +1,4 @@
-/* A copy of each person's history on their own server, kept here (docs/flows.md, 14), for everyone with a setup of their own, MDBList sync
+/* A copy of each person's history on their own server, kept here (docs/dev/flows.md, 14), for everyone with a setup of their own, MDBList sync
    or not: their AIOMetadata setup is the only place their saves, drops, ratings and paused spots all are (MDBList sync brings back their
    watched marks, level.ts, and nothing else), and a setup made again (a move to another server, or one its server lost: native.ts,
    moveHome) would start with none of them.

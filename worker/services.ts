@@ -20,7 +20,7 @@
    once a day) and TMDB's most popular of its genre or theme, rated (`theme` in collections.json, asked once a WEEK), then the list,
    repeats left out; a kind without a theme is its list as it is. A theme counts only with THEME rated titles or more: the genres
    study's rule (a genre, else the keyword of the theme's own name with thirty voted titles) is where collections.json has one, and
-   where a theme was judged no better there is none (docs/rows.md says which and why). A folder none of whose themes counts is not
+   where a theme was judged no better there is none (docs/dev/rows.md says which and why). A folder none of whose themes counts is not
    made, and its lists are not read. Zombie-O-Rama's films are a TMDB search already: the plain zombie search comes after it (`tail`).
    Fallbacks as a service's: a list that does not answer is the last read (KEEP), a theme the last asked (LATE); with no theme the
    kind is its list alone, with no list the theme alone. A TMDB answer is kept by what was asked (rows_cache, 'leg:<path>'), so

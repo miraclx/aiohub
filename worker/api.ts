@@ -1698,7 +1698,7 @@ async function setHost(env: Env, who: Who, body: Body) {
   forgetHub(who.hub.code);
   return {v: who.hub.version + 1, missing, ...(tried.warning ? {warning: tried.warning} : {})};
 }
-/* The other Home (AIOMetadata) servers listed, in order (docs/failover.md, Home): everyone's setup is kept ready on each (native.ts,
+/* The other Home (AIOMetadata) servers listed, in order (docs/dev/failover.md, Home): everyone's setup is kept ready on each (native.ts,
    homesReady), so the hub can switch everyone there at once (Use this one now: setHost). `list`: their addresses. One new to the list is
    asked what it is and tried by doing, as setHost tries a server it moves to (tryServer: one that will not take setups, or will not speak to
    player apps, is refused; one that cannot take history along is listed with a warning); everyone with a setup is marked behind on it, for
@@ -1749,7 +1749,7 @@ async function leavingNoted(env: Env, hub: string, side: Side, gone: string[], a
       .bind(hub, HUB_OWNER, FAILOVER, path(url), left.find(one => one.host === hostIn(url) && one.side === side)?.count ?? 0, at)),
     ...added.map(url => env.DB.prepare('UPDATE rows_cache SET items = json_remove(items, ?4) WHERE hub = ?1 AND person = ?2 AND kind = ?3 AND json_valid(items)').bind(hub, HUB_OWNER, FAILOVER, path(url)))]);
 }
-/* The other Streams servers listed, in order (docs/failover.md, Streams): the hub's AIOStreams setup is kept on each, and a stream lookup the
+/* The other Streams servers listed, in order (docs/dev/failover.md, Streams): the hub's AIOStreams setup is kept on each, and a stream lookup the
    one in use fails is asked of the next (streams.ts). `list`: their addresses. One new to the list is asked what it is first, as setHost
    asks; the setup there is made by the cron, which this marks behind (native.ts, ready). One taken off has the setup kept there left
    behind, to be removed by the cron (leaving). */

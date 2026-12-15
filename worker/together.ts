@@ -1,4 +1,4 @@
-/* Watching together (learned:D-WT-1; docs/features.md, Watching together). Someone starts a session on their page and picks people of
+/* Watching together (learned:D-WT-1; docs/dev/features.md, Watching together). Someone starts a session on their page and picks people of
    their hub; each is asked on their devices, and counts in it only once they Join. While it runs, the one play that counts for the group
    (the first one playing, front.ts, shared) is written for everyone in it as if each had played it: their history here, their own
    server's watched marks and resume point, their Trakt with its sync on. A session is people and time, never a title or a screen: titles

@@ -1,4 +1,4 @@
-/* A change, spread along the edges declared in src/graph.ts (docs/graph.md, step 4). Whatever changed names the change, never the
+/* A change, spread along the edges declared in src/graph.ts (docs/dev/graph.md, step 4). Whatever changed names the change, never the
    nodes: "they finished a title", "a Home was saved". Each node an edge marks (`mark`) is marked by its own way of being stale, the one
    it always had; a node that compares what it was made from (a stamp, a setting) finds the change as it looks for who is due; one
    that waits for its clock is left alone. No table of its own and nothing read: the marks are the statements the triggers wrote by

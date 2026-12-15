@@ -2,7 +2,7 @@
    set in Settings (for a person or a group; under General for the whole hub) can hold.
    The site's allowance is whatever its plan answers in a day, every hub on this copy together, said by whoever runs it
    (DAILY_REQUESTS, util.ts; Cloudflare's Free plan: 100,000, starting again at 00:00 UTC). Unset, nobody is limited by it (no
-   budget, no limit), but the busy-day warning still takes the Free plan's 100,000 (util.ts, warnedAt); set to 0, no warning. The Worker cannot read its plan or its own count (docs/limits.md), so it keeps its own estimate:
+   budget, no limit), but the busy-day warning still takes the Free plan's 100,000 (util.ts, warnedAt); set to 0, no warning. The Worker cannot read its plan or its own count (docs/dev/limits.md), so it keeps its own estimate:
    - Per app: one request in twenty, picked at random, adds twenty to a row for the UTC day, the hub and the app that asked
      (migrations/0042_requests.sql). The day's total for the copy is measured against the allowance. A request no hub is known
      for (a sign-in page before anyone signs in) goes on a row with no hub, in the copy's total only; AIOMetadata reading a

@@ -1,8 +1,8 @@
-/* The source graph (docs/graph.md, step 4): every node the hub makes, declared once. A node is a source (docs/vision.md): what it
+/* The source graph (docs/dev/graph.md, step 4): every node the hub makes, declared once. A node is a source (docs/vision.md): what it
    needs (its inputs), how a change of each remakes it (its edges), when it is stale (its clock or its age), what it feeds (its
    outputs), and the outside calls it may make in one background run. The Worker reads it (worker/graph.ts: a change spread along the
    edges; worker/steps.ts: the scheduler's one list) and so does the site (Background work says what each node waits for).
-   Not a generic engine: each node keeps its own mark of being stale (docs/graph.md says why), and this says which change reaches it.
+   Not a generic engine: each node keeps its own mark of being stale (docs/dev/graph.md says why), and this says which change reaches it.
    Nothing here imports anything: the site and the Worker both read it. */
 
 /* What can change: something of someone's (`finished` a title played to its end; `played` anything else they did, from an app or

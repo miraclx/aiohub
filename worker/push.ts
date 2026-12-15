@@ -1,4 +1,4 @@
-/* Web Push (docs/features.md, Notifications; PRIVACY.md, Notifications; learned:D-NT-1): the hub's notifications shown by a device itself,
+/* Web Push (docs/dev/features.md, Notifications; PRIVACY.md, Notifications; learned:D-NT-1): the hub's notifications shown by a device itself,
    with nothing to install beyond the site (on an iPhone or iPad, the site added to the Home Screen and opened from there).
    - The site's key pair (VAPID, RFC 8292) is made on first need and kept in the vault like any key (hub '#site', SITE_KEY): the private
      half sealed, never logged, never sent; the public half given to a page that turns notifications on. With it, the address the site

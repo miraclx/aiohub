@@ -1,5 +1,5 @@
 /* Kept copies: what a person's Home is made of, answered at once from the last good answer their own AIOMetadata setup gave, and
-   asked for again behind (docs/flows.md, 1). For an app signed in to such a setup, and only for the requests a Home is made of
+   asked for again behind (docs/dev/flows.md, 1). For an app signed in to such a setup, and only for the requests a Home is made of
    (ticketOf): the libraries, a library's or a folder's titles, all films and shows, the newest of a library, what's coming up.
    Never a search, anything filtered by watched or favourite, a stream. Pages past Home (Continue Watching, Next Up, a title, a show's
    seasons and episodes: `kind`) are kept too, but only ever stand in while the server is down (Pages past Home, below).
@@ -21,7 +21,7 @@
      everybody's; and every row while their Watched titles leaves watched titles out everywhere (HIDES, read as the copy is looked
      at). Everybody's rows (Trending, Top Rated, Popular, the Services, Genres and Mixed Genre folders: native.ts, everybodys) and
      the libraries are the same whatever they watch: after something moved they are still used at once, and asked for again behind
-     (`behind`) so the marks on their titles catch up by the next open, and they are not made again for it (remake). docs/graph.md,
+     (`behind`) so the marks on their titles catch up by the next open, and they are not made again for it (remake). docs/dev/graph.md,
      step 1. A copy from before the note is taken to follow, as every copy did.
    - A setup saved anew or another content limit: no copy from before is used for anything. `void`: a list no longer shared, an
      account disconnected: copies are deleted, and one asked for before that is never written.
@@ -92,7 +92,7 @@ const PAGES = /^\/(?:(?:users\/([^/]+)\/items|useritems)\/(resume)|shows\/(nextu
 const ASKS: Record<string, string> = {views: '/UserViews', userviews: '/UserViews', items: '/Items', 'items/latest': '/Items/Latest', 'shows/upcoming': '/Shows/Upcoming'};
 // Said for the app's sake: AIOMetadata does not read them. (A key in the address is the sign-in.)
 const ASIDE = /^(api_?key|userid|deviceid|device|client|version|playsessionid|_|t|ts|cb|nocache|cachebuster|timestamp)$|^x-/;
-/* Everything a request may name besides, as the apps were seen to (docs/players.md), and what it may say there: what a Home's lists are
+/* Everything a request may name besides, as the apps were seen to (docs/dev/players.md), and what it may say there: what a Home's lists are
    asked with, and nothing that is anyone's own text, so a person's apps can only ever ask for so many. Any other name or value, and
    the request is only passed on. A value comes out one way however it was put: null is one that is not kept. */
 const set = (text: string) => new Map(text.split(' ').map(word => [word.toLowerCase(), word]));
@@ -339,7 +339,7 @@ export function renewing(ticket: Ticket, time = Date.now()) {
 
 /* ---------- asked once at a time ---------- */
 /* The same request of a person's asked again while the first is on its way (Odin asks for the libraries two or three times as it
-   opens, and for the newest films and shows twice): one call to their server, its answer shared (docs/players.md). Never one begun
+   opens, and for the newest films and shows twice): one call to their server, its answer shared (docs/dev/players.md). Never one begun
    before something of theirs moved here, as a tick could look undone. In this running copy of the Worker only. The call goes on
    if the app that asked first hangs up, and one that joins it asks on its own should it fail or take over PATIENCE from its start
    (as when the request that began it was cut off: learned:L-CF-03), and its own call is the one joined from then on. What is shared

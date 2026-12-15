@@ -1,4 +1,4 @@
-/* A hub's backup (docs/flows.md, 13): the manager downloads it page by page and the browser seals the file with a passphrase the site
+/* A hub's backup (docs/dev/flows.md, 13): the manager downloads it page by page and the browser seals the file with a passphrase the site
    never sees (src/backup.ts); a copy of the site with no hub yet is started from one. What only a person may see (their MDBList key,
    their own setup, their sign-in to the site, what was synced and dropped for them) is locked inside it with this copy's own key
    (VAULT_KEY), so the manager's file holds it only as ciphertext and it opens only on a copy with the same key. Trakt sign-ins are never

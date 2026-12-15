@@ -1825,7 +1825,7 @@ test('a burst of “not found” from her AIOMetadata server is kept as a span o
   // Two slips in a minute of twelve are written, and are no trouble.
   const slips = await burst(3480, many('/UserViews', 10), 2); await later();
   assert.deepEqual(spans(), []); assert.deepEqual(minutes(), [{minute: slips, calls: 12, failed: 2}]);
-  // With it, one mark for her: who had failures is counted (docs/failover.md), never named.
+  // With it, one mark for her: who had failures is counted (docs/dev/failover.md), never named.
   const marks = () => rows('SELECT minute, mark FROM server_people ORDER BY minute'), ids = rows('SELECT id FROM people').map(row => row.id);
   assert.deepEqual(marks().map(row => row.minute), [slips]); assert.match(marks()[0].mark, /^[0-9a-f]{16}$/); assert.ok(!ids.some(id => marks()[0].mark.includes(id)));
   // A burst: nothing found, lists by what they are under among it. Four in twelve the minute after, and three clean minutes do not
@@ -4715,7 +4715,7 @@ test('under the Kids limit Trending asks TMDB for rated titles, and only the fol
   await limitAda('teen'); assert.ok(!folder().sources.some(source => source.catalogId.startsWith('custom.'))); assert.deepEqual(await page(0), [], 'nothing rated yet');
   sql("DELETE FROM rows_cache WHERE kind IN ('services', 'service:US:netflix')"); await limitAda('all'); assert.deepEqual(folder(), before);
 });
-test('Trending, Top Rated, Popular and Learning Corner come from the hub (docs/graph.md, step 3): made once for a hub and content limit and shared, answered from what is kept and made again behind, each with a stand-in; each setup points there, a setup from before after the resend too, and still gives the apps their posters and details', async () => {
+test('Trending, Top Rated, Popular and Learning Corner come from the hub (docs/dev/graph.md, step 3): made once for a hub and content limit and shared, answered from what is kept and made again behind, each with a stand-in; each setup points there, a setup from before after the resend too, and still gives the apps their posters and details', async () => {
   const hubId = sql('SELECT id FROM hubs')[0].id, token = 'rcydeverybodysrowsforthistest', metas = async url => (await (await fetch(url, {signal: AbortSignal.timeout(8000)})).json()).metas, ids = list => list.map(item => item.id);
   const urlOf = (name, type, id) => catalogsOf(name).find(item => item.id === `custom.aiohub_rows.${type}.${id}`)?.sourceUrl, cydOf = (type, id) => `${BASE}/api/rows/${token}/catalog/${type}/${id}.json`;
   const charts = () => trakt.reads.filter(read => /^\/(movies|shows)\/(trending|popular)$/.test(read.where)).map(read => read.where), week = TMDB['trending/movie/week'];
@@ -8876,7 +8876,7 @@ test('what a person’s apps may have kept is bounded: known names and values on
   const same = [`Fields=Overview,Genres&Limit=500&IncludeItemTypes=Movie,Series`, 'fields=genres,OVERVIEW,Nonsense1&limit=2000&includeItemTypes=Series&includeItemTypes=Movie', 'Fields=Genres&Fields=Overview&Limit=9999&IncludeItemTypes=Movie,Series'];
   assert.equal((await ada(`/Items?ParentId=${LIB}&${same[0]}`)).how, 'fresh'); await idle(); for (const ask of same) assert.match((await ada(`/Items?ParentId=${LIB.replaceAll('-', '')}&${ask}`)).how, /^kept/, ask);
   assert.match((await homeApp(adaKept.AccessToken, {client: 'Str%0Aanéd'.replace('é', '%C3%A9')})(`/Items?ParentId=${LIB}&${same[0]}`)).how, /^kept/); assert.equal(keptRows().length, 1);
-  // The apps' own requests, as their logs show them (docs/players.md), are all kept.
+  // The apps' own requests, as their logs show them (docs/dev/players.md), are all kept.
   for (const ask of [`/Items?userId=${me}&IncludeItemTypes=Movie,Series,Video,BoxSet&Fields=ProviderIds,Overview,Genres,Tags,Studios,SortName,DateCreated,DateLastMediaAdded,ChildCount,RecursiveItemCount,PrimaryImageAspectRatio,MediaStreams,Overview,People&EnableImages=true&EnableImageTypes=Primary,Backdrop,Thumb,Logo&EnableUserData=true&EnableTotalRecordCount=true&StartIndex=50&Limit=500&IsMissing=false&Recursive=false&ParentId=${LIB}`,
     `/Items?userId=${me}&IncludeItemTypes=Movie&Recursive=true&SortBy=DateCreated&SortOrder=Descending&Fields=ProviderIds,DateCreated,Genres,Overview,People&EnableImages=true&EnableImageTypes=Primary,Backdrop,Logo&Limit=100`, `/Items?userId=${me}&IncludeItemTypes=Movie&Recursive=true&ParentId=${LIB}&IsMissing=false&EnableUserData=true&ExcludeLocationTypes=Virtual&Fields=Tags&ImageTypes=Primary&EnableImages=true&ImageTypeLimit=1&EnableTotalRecordCount=false&StartIndex=0&Limit=3`,
     `/Users/${me}/Items?Recursive=true&EnableTotalRecordCount=false&IncludeItemTypes=Movie,Series,Video,MusicVideo&SortBy=SortName&SortOrder=Ascending&Limit=50&Fields=ProviderIds,UserData,DateCreated,PremiereDate&StartIndex=0&ParentId=${LIB}`, `/Shows/Upcoming?UserId=${me}&Limit=50&Fields=ProviderIds,PremiereDate&EnableUserData=false&EnableImages=false`,
@@ -10583,7 +10583,7 @@ const homeOn = async url => owner('PUT', '/api/host', {aiostreams: (await shownH
 const syncedAll = async () => {for (let n = 0; n < 12; n++) {const got = (await owner('POST', '/api/sync', {})).body; if (!got.more) return got;} return null;};
 // The cron's step for it run alone until nobody is behind (or what is waits for its next try).
 const homesNow = async () => {for (let n = 0; n < 8 && sql(`SELECT 1 AS y FROM rows_cache WHERE kind = 'home-behind' AND at <= ${Math.floor(Date.now() / 1000)}`).length; n++) await step('homes');};
-/* ---------- Home per request (worker/front.ts, readyFor; docs/failover.md, step 5) ---------- */
+/* ---------- Home per request (worker/front.ts, readyFor; docs/dev/failover.md, step 5) ---------- */
 // One person's app (Ada's, as the move tests signed her in), its answer as it came and whether a setup kept ready gave it (x-hub-from).
 const adaAsks = async (path, init = {}) => {const began = Date.now(), answer = await fetch(`${BASE}${at()}${path}`, {...init, headers: {'content-type': 'application/json', authorization: `MediaBrowser Client="Strand", Device="Mac", DeviceId="move-Ada", Token="${tokens.Ada}"`, ...init.headers}, redirect: 'manual'}); return {status: answer.status, text: await answer.text(), from: answer.headers.get('x-hub-from'), how: answer.headers.get('x-hub-kept'), location: answer.headers.get('location'), ms: Date.now() - began};};
 const adaJf = () => sql("SELECT jf FROM people WHERE id = 'ada'")[0].jf, noCopies = async () => {await idle(); sql('DELETE FROM kept; DELETE FROM kept_people');};

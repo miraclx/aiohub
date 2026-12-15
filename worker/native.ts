@@ -370,7 +370,7 @@ const TRENDING_RATED: Record<string, Extract<Part, {discover: string}>> = {
    their catalog (Trending, as Trakt's chart or as the search under each limit; Top Rated; Popular; and the same rows as the hub serves
    them, everyone.ts), and the Services, Genres and Mixed
    Genre collections by their own id and each of their folders'. AIOMetadata leaves no watched title out of any of them unless told to
-   everywhere (rows.md, 2), and the hub's own Services and Genres lists keep watched titles too (services.ts). A row not named here is
+   everywhere (docs/dev/rows.md, 2), and the hub's own Services and Genres lists keep watched titles too (services.ts). A row not named here is
    taken to follow what they do, as every row was: a For you or Right now place among them, as its catalog changes with each day's pick.
    A new everybody's row is named here. */
 export function everybodys(): {catalogs: {id: string; type: string}[]; collections: {id: string; folders: string[]}[]} {
@@ -615,7 +615,7 @@ const hostOf = (origin: string) => {try {return new URL(origin).host;} catch {re
 // `read`: its history already read into the copy at the switch.
 const leftOf = (env: Env, hub: string, owner: string, setup: {uuid: string; password: string; at: string}, kind: string, time = now(), hold = false, read = false) =>
   putSecret(env, hub, owner, `${LEFT}${setup.uuid}`, {uuid: setup.uuid, password: setup.password, at: setup.at, kind, since: time, next: time + LEAVE_AFTER, tries: 0, ...(hold ? {hold} : {}), ...(hold && read ? {read} : {})} satisfies Left);
-/* ---------- Home: each setup kept ready on the other listed AIOMetadata servers (docs/failover.md, Home) ---------- */
+/* ---------- Home: each setup kept ready on the other listed AIOMetadata servers (docs/dev/failover.md, Home) ---------- */
 /* A setup kept ready on another listed Home server, under its owner: `<kind>@<host>` (a person's own, `aiom@<host>`, made by the cron:
    homesReady, below; the hub's or a group's, `catalogs@<host>`, kept only when a switch leaves one there). One without a uuid is being made. */
 export const READY_HOME = '@';
@@ -1094,7 +1094,7 @@ export const SETUPS_OWNER = NOBODY;
    12: a service's folder under a content limit asks for what is on it in the US, as every other Services folder does (2026-12-04).
    13: the Genres folders the hub makes (2026-12-04).
    14: each person's streams come through the hub (streams.ts), at an address of their own (2026-12-07).
-   15: Trending, Top Rated, Popular and the Learning Corner folder come from the hub (everyone.ts; docs/graph.md, step 3; 2026-12-08).
+   15: Trending, Top Rated, Popular and the Learning Corner folder come from the hub (everyone.ts; docs/dev/graph.md, step 3; 2026-12-08).
    16: every folder's picture comes from the hub's own address, not GitHub's (scripts/covers.py; learned:D-PX-1; 2026-12-08).
    17: so do the Kids' Channels and Animation Studios folders' posters (data.ts, posterOf; 2026-12-08).
    18: Up Next on the hub's or a group's Home reaches only those with Trakt and its sync off (data.ts, nextFor; 2026-12-08).
@@ -1265,7 +1265,7 @@ async function setups(site: Env, hub: {id: string; data: string}, origin: string
     return now_;
   };
   let streamsMoved = false;
-  // The other Streams servers listed (docs/failover.md, Streams): the hub's setup is kept on each, caught up behind (ready, below).
+  // The other Streams servers listed (docs/dev/failover.md, Streams): the hub's setup is kept on each, caught up behind (ready, below).
   // Only the next in line is kept ready (tiers.ts); the setup on another listed one is kept as it is until it is left behind.
   const also = (data.streamsAlso ?? []).filter(one => one.url !== env.UP_ORIGIN), listed = (at: string) => also.some(one => one.url === at), nextStreams = nextOf(healths, 'streams', also.map(one => one.url));
   const streams = async (): Promise<Home | Synced> => {
@@ -1487,7 +1487,7 @@ export async function removePlayers(site: Env, hub: {id: string; data: string}):
    is kept and it is tried once a week (LATE_EVERY) until the server confirms it gone, marked `late` from then, which Needs a look says once
    (api.ts, needsNow). One given up on before that (`gaveUp`, no password) can't be tried, and goes as it did. A person's own setup left at a switch waits (`hold`) until their history is seen on
    the new one (history.ts, verify), however long that takes: it is the one place that may still hold what the copy lacks. Then its
-   LEAVE_FOR counts from that moment. One left on a server that is now next in line on their hub's list (docs/failover.md, Home) goes as any
+   LEAVE_FOR counts from that moment. One left on a server that is now next in line on their hub's list (docs/dev/failover.md, Home) goes as any
    other: the one kept ready there is made afresh, and what the old one held waits for its history first as above (`hold`), so keeping it
    saved nothing and left two setups on someone else's server (failover leftovers 12 Dec, #4; learned:D-FO-2). Answers whether it called anyone (the run's step: index.ts). */
 const LEAVING = 4;
@@ -1514,7 +1514,7 @@ export async function leaving(env: Env, time = now()): Promise<boolean> {
   if (writes.length) await env.DB.batch(writes);
   return due.length > 0;
 }
-/* The hub's setup kept ready on every other listed Streams server (docs/failover.md, Streams), by the cron: for one hub with a server
+/* The hub's setup kept ready on every other listed Streams server (docs/dev/failover.md, Streams), by the cron: for one hub with a server
    behind (BEHIND), the oldest first, the setup on the server in use is read as its server holds it (one call: hand edits in its Advanced
    page come along, as a move carries them) and given to READY_AT_ONCE of the servers behind, each with the sources it does not offer
    taken out: saved over the setup kept there (one call), or made there first (two: made, then the form of its password an address
@@ -1584,7 +1584,7 @@ export async function ready(site: Env): Promise<boolean> {
   await env.DB.batch([later(due.map(one => one.url).filter(url => !done.has(url))), ...writes, ...refusedRows(env, hub, 'streams', refused, done), env.DB.prepare("INSERT INTO runs (job, at, count) VALUES ('streams-ready', ?1, 1) ON CONFLICT (job) DO UPDATE SET at = excluded.at, count = runs.count + 1").bind(now())]);
   return true;
 }
-/* Each person's setup kept ready on every other listed Home server (docs/failover.md, Home), by the cron: for one hub with people behind
+/* Each person's setup kept ready on every other listed Home server (docs/dev/failover.md, Home), by the cron: for one hub with people behind
    (HOME_BEHIND), the oldest first, a few people a run within HOME_CALLS: their setup in use read as its server holds it (one call: hand
    edits in it come along, as a move carries them), and given to each listed server they are behind on: saved over the one kept there (a
    read and a write), or made there (one; its password in the vault before it is asked for). Each kept with what was last sent to the one

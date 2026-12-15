@@ -4,7 +4,7 @@
 <p align="center">
   <a href="https://aiohub.miraclx.workers.dev/?sample">Try the preview</a> ·
   <a href="docs/setup.md">Set up your own</a> ·
-  <a href="docs/features.md">Features</a> ·
+  <a href="docs/dev/features.md">Features</a> ·
   <a href="CHANGELOG.md">What's new</a>
 </p>
 
@@ -37,11 +37,11 @@ The [preview](https://aiohub.miraclx.workers.dev/?sample) is the whole site on m
 
 Any Jellyfin player app works: Strand, Streamyfin, Nuvio and others. AIOHub is not a player and holds no video.
 
-The full list is in [Features](docs/features.md).
+The full list is in [Features](docs/dev/features.md).
 
 ## What you need
 
-- A Cloudflare account. The Free plan is enough for a household; see [Cost and limits](docs/limits.md).
+- A Cloudflare account. The Free plan is enough for a household; see [Cost and limits](docs/dev/limits.md).
 - A key for a debrid service (TorBox, Real-Debrid, AllDebrid, Premiumize, Debrid-Link or EasyDebrid).
 - A free [TMDB](https://www.themoviedb.org/settings/api) key. A free [MDBList](https://mdblist.com/preferences/) key is
   optional and fills the rows by streaming service and by genre.
@@ -76,10 +76,10 @@ node setup.mjs
 - [Setting up](docs/setup.md)
 - [Updating](docs/updating.md)
 - [Settings](docs/configuration.md): every setting the Worker reads
-- [Features](docs/features.md)
+- [Features](docs/dev/features.md)
 - [How it works](docs/how-it-works.md)
-- [Cost and limits](docs/limits.md)
-- [Working on it](docs/development.md)
+- [Cost and limits](docs/dev/limits.md)
+- [Working on it](docs/dev/README.md)
 - [Privacy](PRIVACY.md): what a hub keeps, and what it does with a connected Trakt or MDBList account
 - [What's new](CHANGELOG.md)
 

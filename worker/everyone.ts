@@ -1,4 +1,4 @@
-/* Everybody's rows the hub makes in place of each person's AIOMetadata (docs/graph.md, step 3; learned:D-AM-1): Trending, Top Rated,
+/* Everybody's rows the hub makes in place of each person's AIOMetadata (docs/dev/graph.md, step 3; learned:D-AM-1): Trending, Top Rated,
    Popular, and the one Mixed Genre folder whose list the hub can read (Learning Corner). Each person's setup asks the hub for them at
    their rows address (rows.ts, rowOf), as it asks for Recommended, and goes on giving the apps their posters and details itself.
    - What makes each, the same as their setup made it (AIOMetadata 4.2.3, getCatalog.ts), then a stand-in from another source:

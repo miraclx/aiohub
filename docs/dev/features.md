@@ -1,8 +1,10 @@
 # Features
 
+For people working on AIOHub. Using it? See [the docs](../README.md).
+
 **Your hub keeps working when a server fails: streams switch per request, Home moves everyone in about three minutes, and you are told.**
 
-![The manager's People page](images/people.png)
+![The manager's People page](../images/people.png)
 
 ## What the hub adds on top of the servers
 
@@ -16,11 +18,11 @@ first, a Home that opens even while a server is down, servers that can be change
 one manager sees and runs it all.
 
 Most of it works with no account at all. Where something is off until switched on, or set by whoever runs the copy of the site,
-it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](configuration.md) and [Privacy](../PRIVACY.md).
+it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](../configuration.md) and [Privacy](../../PRIVACY.md).
 
 ## Home and rows
 
-![A person's Home on the hub's website](images/home.png)
+![A person's Home on the hub's website](../images/home.png)
 
 - **A Home of their own, kept as its changes.** Rows they can rename, reorder, switch off, shuffle or add, and folders they can
   rename, reorder or hide, on the Home tab of their page. A person's Home is their group's with their own changes, a group's the
@@ -161,7 +163,7 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](conf
   search answers, every page and suggestion from the same side. A search of under five letters goes straight to it.
 - **Suggestions in Odin**, and in any app that searches by suggestions, come from the hub, as AIOMetadata gives none.
 - **Where the words go.** To TMDB, and to Wikipedia's suggestions only when TMDB finds nothing. The hub holds them in memory ten
-  minutes and writes them nowhere; the site's request log, if kept, does hold them ([Privacy](../PRIVACY.md)).
+  minutes and writes them nowhere; the site's request log, if kept, does hold them ([Privacy](../../PRIVACY.md)).
 
 ## Playing
 
@@ -297,17 +299,17 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](conf
 - **A late finish keeps its time.** A finished watch that couldn't reach Trakt for over two minutes (Trakt down, or asking the hub to
   wait) is added to their Trakt history dated when it ended. If an earlier try may have got through anyway, the hub first reads their
   Trakt history for that title once, and adds it only if it isn't there, so it is never on Trakt twice (learned:L-TR-03;
-  [Privacy](../PRIVACY.md), Trakt).
+  [Privacy](../../PRIVACY.md), Trakt).
 - **Trakt's wait.** When Trakt asks the hub to wait, nothing goes to Trakt from the whole site until it ends, as a call during the
   wait makes it longer. What anyone does meanwhile waits and goes in order. Their page and Background work say until when.
 - **Kind to Trakt.** A person's changes go a second apart, alike ones together in one call, so a burst of ticks or hearts in an
   app is never turned away. The Sync line says how many are waiting and when they go; Show them lists them.
 - **What was synced** and **What sync does**, at the foot of Accounts, list what crossed and say plainly what crosses from each
-  site and what stays there. [Privacy](../PRIVACY.md) has every detail.
+  site and what stays there. [Privacy](../../PRIVACY.md) has every detail.
 
 ## People and limits
 
-![Activity: who is watching what, and which parts were played](images/activity.png)
+![Activity: who is watching what, and which parts were played](../images/activity.png)
 
 - **Invites.** Add a person, then send them a link or a code to scan. They choose their own password. To set a page up for a
   child or a shared TV, Open link on their Invite card and choose it yourself. A link that went somewhere it shouldn't is replaced

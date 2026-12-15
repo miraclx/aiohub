@@ -3362,7 +3362,7 @@ test('Watched titles: every stored shape at the hub, a group and a person reads 
   for (const [extra, reach] of [[{lists: true}, 'whole'], [{lists: true, history: linked}, 'mdblist'], [{lists: true, trakt: true}, 'whole'], [{trakt: true}, 'none'], [{trakt: true, history: linked}, 'none'],
     [{history: linked}, 'none'], [{history: {...linked, again: true}, trakt: true}, 'none'], [{listsKept: true}, 'none'], [{}, 'none']]) assert.equal(watchedReach(who(extra)), reach, JSON.stringify(extra));
 });
-/* The source graph as declared (src/graph.ts; docs/graph.md, step 4): which change remakes how much of a person's picks, the clocks,
+/* The source graph as declared (src/graph.ts; docs/dev/graph.md, step 4): which change remakes how much of a person's picks, the clocks,
    and every edge a change marks has its mark in the Worker (worker/graph.ts). */
 test('the source graph: a finished watch re-picks every place not kept, 3 a day; a change of rows or settings re-picks all; a watchlist change or something new going on waits for the pick hour; leaving stops everything made for them, and coming back makes their setups again; a change with no edge remakes nothing; each mark is there', {skip: !process.features.typescript}, async () => {
   const {NODES, edgeOf, hourOf, reached, waitsOf} = await import('../src/graph.ts');
@@ -4767,7 +4767,7 @@ test('the gate’s clips are the ones made from their words: words changed witho
     assert.deepEqual(check(root), ['public/gate.mp4 is not the clip worker/clips.json says was made: run node scripts/clips.mjs']);
   } finally {rmSync(root, {recursive: true, force: true});}
 });
-/* The learned-behaviour corpus (docs/learned.md; tests/learned.mjs): every id cited is an entry, and every file an entry's Code
+/* The learned-behaviour corpus (docs/dev/learned.md; tests/learned.mjs): every id cited is an entry, and every file an entry's Code
    names is there. Checked on this checkout, and on a made-up one where a citation dangles and an entry names a file gone. */
 test('the learned corpus holds: every learned id cited has an entry, every file an entry names exists; a missing one fails', async () => {
   const {check} = await import('./learned.mjs'), {mkdtempSync, mkdirSync, writeFileSync, rmSync} = await import('node:fs'), {tmpdir} = await import('node:os'), {join} = await import('node:path');
@@ -4775,14 +4775,14 @@ test('the learned corpus holds: every learned id cited has an entry, every file 
   // (The made-up ids are put together here, so this file cites none the real check would look for.)
   const cite = id => `learned:${id}`, root = mkdtempSync(join(tmpdir(), 'learned-'));
   try {
-    mkdirSync(join(root, 'docs')); mkdirSync(join(root, 'worker'));
+    mkdirSync(join(root, 'docs', 'dev'), {recursive: true}); mkdirSync(join(root, 'worker'));
     writeFileSync(join(root, 'worker', 'here.ts'), `// rests on ${cite('L-ZZ-01')}\n// and on ${cite('L-ZZ-02')}\n`);
     const entry = (id, code, more = '') => `### ${id} A thing\n- Seen: it.\n- Code: ${code}\n${more}\n`;
-    writeFileSync(join(root, 'docs', 'learned.md'), `# Learned\n\n${entry('L-ZZ-01', '`worker/here.ts` (x)')}`);
-    assert.deepEqual(check(root), [`worker/here.ts:2 cites ${cite('L-ZZ-02')}, which docs/learned.md has no entry for`]);
-    writeFileSync(join(root, 'docs', 'learned.md'), `# Learned\n\n${entry('L-ZZ-01', '`worker/here.ts`, `worker/gone.ts`', '- Superseded by: L-ZZ-03')}${entry('L-ZZ-02', '`worker/here.ts`')}`);
-    assert.deepEqual(check(root), ['docs/learned.md: L-ZZ-01 names worker/gone.ts, which is not there', 'docs/learned.md: L-ZZ-01 points at L-ZZ-03, which has no entry']);
-    writeFileSync(join(root, 'docs', 'learned.md'), `# Learned\n\n${entry('L-ZZ-01', '`worker/here.ts`')}${entry('L-ZZ-02', '`worker/here.ts`')}`);
+    writeFileSync(join(root, 'docs', 'dev', 'learned.md'), `# Learned\n\n${entry('L-ZZ-01', '`worker/here.ts` (x)')}`);
+    assert.deepEqual(check(root), [`worker/here.ts:2 cites ${cite('L-ZZ-02')}, which docs/dev/learned.md has no entry for`]);
+    writeFileSync(join(root, 'docs', 'dev', 'learned.md'), `# Learned\n\n${entry('L-ZZ-01', '`worker/here.ts`, `worker/gone.ts`', '- Superseded by: L-ZZ-03')}${entry('L-ZZ-02', '`worker/here.ts`')}`);
+    assert.deepEqual(check(root), ['docs/dev/learned.md: L-ZZ-01 names worker/gone.ts, which is not there', 'docs/dev/learned.md: L-ZZ-01 points at L-ZZ-03, which has no entry']);
+    writeFileSync(join(root, 'docs', 'dev', 'learned.md'), `# Learned\n\n${entry('L-ZZ-01', '`worker/here.ts`')}${entry('L-ZZ-02', '`worker/here.ts`')}`);
     assert.deepEqual(check(root), []);
   } finally {rmSync(root, {recursive: true, force: true});}
 });

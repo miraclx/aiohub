@@ -1704,7 +1704,7 @@ await owner.getByRole('button', {name: 'Back to manager'}).click(); await owner.
 assert.equal(await owner.evaluate(async () => (await fetch('/api/people/kit', {method: 'DELETE'})).status), 200); await owner.goto(BASE + '/#/'); await owner.reload(); await owner.getByText('Add someone to Family').waitFor();
 // Her rows' posters stay on her page: the hub's Home shows only blanks where her Trakt rows would go.
 await owner.goto(BASE + '/#/hub'); await owner.locator('.rows .row.later').first().waitFor(); assert.equal(await owner.locator('.rows .row.later .posters span:not(.blank)').count(), 0);
-// Watched titles, one choice of three, each saying what it does and what never leaves anything out (docs/rows.md). The hub's is
+// Watched titles, one choice of three, each saying what it does and what never leaves anything out (docs/dev/rows.md). The hub's is
 // as it was kept (the switch off: suggestions); the others as the page would have them, its answer changed on the way.
 const WATCHED_SAYS = {
   false: 'Rows that suggest something new (daily rows such as Because you watched or New to stream, and Recommended) leave out what each person has watched. Every other row shows everything.',

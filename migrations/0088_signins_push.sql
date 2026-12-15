@@ -1,4 +1,4 @@
--- Site sign-ins recorded (docs/features.md, People and limits; PRIVACY.md, Sign-in): when each began, when it was last used (written at
+-- Site sign-ins recorded (docs/dev/features.md, People and limits; PRIVACY.md, Sign-in): when each began, when it was last used (written at
 -- most once an hour: worker/api.ts, whoIs), a short label of the browser and device it is on ("Safari on iPhone", never the whole user
 -- agent and never an address), and whether the page said it was opened as an installed app. Sign-ins from before this: begun and last
 -- used when they were made (a sign-in lasts 30 days from then); their label is filled in the next time they are used.
