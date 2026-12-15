@@ -1,4 +1,4 @@
-// The docs' pictures (docs/images), every one but hero.png (KEPT, below) made here from the preview (/?sample): its people and its hub
+// The docs' pictures (docs/images), every one made here from the preview (/?sample): its people and its hub
 // are made up (src/sample), its titles and their posters real (src/sample/titles.json), so no picture shows a real person. Never point
 // this at a hub of anyone's.
 //
@@ -14,10 +14,7 @@
 // toasts hidden; the shot's steps; then once the fonts and pictures are in and the page has stopped changing, the font checked and the
 // shot's element written with some room around it, at 2x: desktop 1280 wide, phone 390. Dark is <name>.png, light <name>-light.png.
 // On one machine with one Chrome a run makes the same files every time. The script fails if a file is over 500 KB or the set over 8 MB,
-// and removes any other picture in docs/images but those in KEPT: every other one there is made here.
-// KEPT: hero.png, the README's first picture, is not the preview: it is a real player app's Home (AIOStreams' web player, signed in through
-// a test hub as its Guest test account, the Recommended Movies and Recommended Shows rows with their Better Posters), captured once
-// with the test hub's own tools and reduced to a 256-colour PNG. Nothing of the hub's address or code is in it.
+// and removes any other picture in docs/images.
 import {execFileSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
 import {existsSync, mkdirSync, readFileSync, writeFileSync, readdirSync, rmSync, statSync} from 'node:fs';
@@ -29,7 +26,6 @@ const ROOT = fileURLToPath(new URL('..', import.meta.url)), DIST = join(ROOT, 'd
 const HUB = 'https://aiohub.miraclx.workers.dev', POSTERS = join(tmpdir(), 'aiohub-shot-posters'), POSTER_HOSTS = new Set(['btttr.cc', 'image.tmdb.org']), FILE_MOST = 500_000, ALL_MOST = 8_000_000, FONT = '.SF NS';
 // Also allowed: Menlo, the site's monospace face on a Mac (src/styles.css, code), and the faces macOS itself draws a glyph SF lacks with, as
 // on every Mac: ⋯ (Activity's details) from PingFang's UI face, ✕ (a sheet's Close) from Zapf Dingbats.
-const KEPT = new Set(['hero.png']);
 const ALSO = new Set(['Menlo', '.蘋方 UI-簡', 'Zapf Dingbats']);
 // (`tall`: a phone with room for a whole sheet, which a phone's height cuts short.)
 const SIZES = {desktop: {width: 1280, height: 900}, phone: {width: 390, height: 844}, tall: {width: 390, height: 1500}};
@@ -174,7 +170,7 @@ async function main(args) {
   } finally {await browser.close();}
   // Every picture there is one made here: any other goes (a whole run only).
   const wanted = new Set(SHOTS.flatMap(shot => (shot.themes ?? ['dark']).map(theme => `${shot.name}${theme === 'light' ? '-light' : ''}.png`)));
-  if (!only) for (const file of readdirSync(OUT)) if (!wanted.has(file) && !KEPT.has(file)) {rmSync(join(OUT, file)); console.log(`removed docs/images/${file}`);}
+  if (!only) for (const file of readdirSync(OUT)) if (!wanted.has(file)) {rmSync(join(OUT, file)); console.log(`removed docs/images/${file}`);}
   const sizes = readdirSync(OUT).map(file => [file, statSync(join(OUT, file)).size]), over = sizes.filter(([, bytes]) => bytes > FILE_MOST), all = sizes.reduce((sum, [, bytes]) => sum + bytes, 0);
   if (over.length) throw new Error(`over ${FILE_MOST / 1000} KB: ${over.map(([file, bytes]) => `${file} (${bytes})`).join(', ')}`);
   if (all > ALL_MOST) throw new Error(`docs/images is ${all} bytes, over ${ALL_MOST / 1e6} MB`);

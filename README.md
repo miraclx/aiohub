@@ -1,9 +1,9 @@
 <p align="center"><img src="public/favicon.svg" width="88" alt=""></p>
 <h1 align="center">AIOHub</h1>
-<p align="center"><b>Share your AIOStreams setup without sharing an account.</b></p>
+<p align="center"><b>One hub for everyone you stream with.</b></p>
 <p align="center">
-  Everyone you share with gets their own Home, history and Trakt, in the Jellyfin app they like.<br>
-  You run it from one website, it keeps playing when a server goes down, and it’s free to run for a household.
+  Each person gets their own Home, history and daily picks, in the Jellyfin app they like.<br>
+  It keeps playing when a server fails. Built on AIOStreams and AIOMetadata, and free to run for a household.
 </p>
 <p align="center">
   <a href="https://aiohub.miraclx.workers.dev/?sample">Try the preview</a> ·
@@ -13,35 +13,37 @@
   <a href="https://github.com/miraclx/aiohub/releases">What’s new</a>
 </p>
 
-<img src="docs/images/hero.png" alt="A person’s Home in a player app, signed in through AIOHub: their recommended films and shows, with ratings on the posters">
+<p align="center">
+  <img src="docs/images/activity.png" width="540" alt="Watching now: who in the hub is watching what, how far in, and on which device">
+  <img src="docs/images/daily-row.png" width="200" alt="A daily row on a phone: why it was picked, Keep, and the day’s other options">
+</p>
 
-## You know how sharing goes
+## Goodbye intricacies
 
-- One account for everyone, so the kids’ cartoons land in your Continue Watching and on your Trakt.
-- Or a config for each person, built by hand and fixed by hand.
-- A public server goes down, and everyone’s Home goes blank at once.
-- The TV needs a password typed with a remote, and you get the call.
-- “What do I watch?”
+No config pages, no setup links, no copying keys between servers. You choose things on one website, in plain words. Behind it, the
+hub makes and keeps everyone’s setup on your AIOMetadata and AIOStreams servers, keeps a backup of each ready, moves everyone over
+when one dies, brings their history along, and clears your keys off the old one. You never see any of it, and
+neither do your people: they open their app, and it works.
 
-AIOHub fixes all five, from one website.
+## Picks that know you
 
-## Why AIOHub
+- **Daily rows, for each person, every day.** “Before Dune: Part Three”. “Miyazaki, director of Spirited Away”. “Top 10 movies
+  on Netflix in Nigeria”. “Because you watched Percy Jackson”. Each says why it’s there. Nobody writes them in by hand.
+- **Picked again the moment you finish.** Finish a film or an episode, and your daily rows are worked out again from what you just
+  watched. Your apps have them within seconds.
+- **Search that understands you:** typos, years, people, studios, services, even “like Arrival”.
+- **A folder for every service and genre,** ready-made rows, and any list from Trakt, MDBList or Letterboxd by its link.
 
-**Everyone gets their own.** One address and a sign-in each, in any Jellyfin app: Odin, Strand, Nuvio, a TV. Each person has their
-own Home, history, daily rows and devices. Their Trakt and MDBList stay theirs, and nothing is written to them until they turn sync
-on. [What your people get](docs/watching.md)
+[How daily rows are picked](docs/daily-rows.md)
 
-<img src="docs/images/daily-row.png" width="300" align="right" alt="A daily row on a phone: why it was picked, Keep, and the day’s other options">
+## Never down
 
-**An answer to “what do I watch?”** A few rows on each Home are picked for that person every day: the films before a big release,
-more from a series they started, a director they like, the Top 10 where they watch. Each says why it’s there. Finish something,
-and they’re picked again within seconds. [How daily rows are picked](docs/daily-rows.md)
-
-<br clear="right">
-
-**It keeps playing when a server goes down.** A stream lookup that fails goes to the next server at once. If the Home server
-stops answering, the hub moves everyone to the backup in about three minutes, history included. Your people keep watching, and
-you get one line. [Servers and failover](docs/servers.md)
+- **A stream that fails is fetched from the next server on the same request.** Your people never notice.
+- **The Home server dies, everyone moves.** In about three minutes, with their history, without signing in again. You get one line on
+  your phone.
+- **Home opens instantly,** from a copy the hub keeps, and still opens while the server behind it is down: each Home up to three days
+  old.
+- **No single source can blank a row.** Trending, Top Rated and Popular are made by the hub itself, each with a stand-in.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/failover.png">
@@ -49,27 +51,38 @@ you get one line. [Servers and failover](docs/servers.md)
   <img src="docs/images/failover.png" alt="Home and posters after a move: the backup in use since 8:48 PM, and history brought over for 5 people">
 </picture>
 
-<img src="docs/images/tv.png" width="300" align="right" alt="Approving a TV’s Quick Connect code on a phone">
+[Servers and failover](docs/servers.md) · [How Home is made](docs/how-home-is-made.md)
 
-**Fewer calls to you.** A TV signs in with a six-digit code approved from a phone: no password typed with a remote. The right file
-plays first, in a language they follow, so auto-play is safe. Their place follows the last screen they used.
-[Your apps](docs/apps.md)
+## Everyone their own
+
+<img src="docs/images/tv.png" width="240" align="right" alt="Approving a TV’s sign-in code on a phone">
+
+- **One address, a sign-in each,** in Odin, Strand, Nuvio or any Jellyfin app. Their own Home, history, Trakt and devices. Nothing
+  mixes, and nothing reaches their Trakt until they turn sync on.
+- **A TV signs in with a code** approved from a phone. No password typed with a remote.
+- **The right file plays first,** in their language, with their subtitles. Auto-play is safe.
+- **Watch together.** Ask someone, they tap Join, and what one of you plays counts for everyone in the session.
+
+[Your first day](docs/first-day.md) · [Your apps](docs/apps.md)
 
 <br clear="right">
 
-**One website, not a config each.** Invite with a link, and put people in groups. Change Home for the hub, a group or one person.
-Set Kids or Teens limits, daily limits in hours of watching, and a debrid account per group or person: nobody else sees the keys.
-See who is watching what, right now. [Running your hub](docs/running-your-hub.md)
+## You, in control
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/activity.png">
-  <source media="(prefers-color-scheme: light)" srcset="docs/images/activity-light.png">
-  <img src="docs/images/activity.png" alt="Watching now: who is watching what, how far in, and on which device">
-</picture>
+- **Watching now:** the whole hub at a glance. Who is watching what, how far in, on which device.
+- **One Home, changed where it matters:** for the hub, a group or one person.
+- **Kids and Teens limits,** and daily limits in hours of watching.
+- **A debrid account per group or person.** Nobody else sees the keys.
+- **Told only when you can act,** on the site and on your phone.
 
-**Not a Jellyfin server:** no library, no disks, no \*arr. Your people use Jellyfin apps, need no Stremio, and the video comes
-straight from your debrid service. [What AIOHub is](docs/introduction.md) · [Everything it does](docs/features.md) ·
-[All the docs](docs/README.md)
+[Running your hub](docs/running-your-hub.md)
+
+## Free, one click
+
+A household runs on the free hosting plan: one copy carries about 50 people. One button sets it up, below.
+
+**Not a Jellyfin server:** no library, no disks, no \*arr. Your people use Jellyfin apps and need no Stremio; the video comes straight
+from your debrid service. [What AIOHub is](docs/introduction.md) · [Everything it does](docs/features.md) · [All the docs](docs/README.md)
 
 ## What you need
 
