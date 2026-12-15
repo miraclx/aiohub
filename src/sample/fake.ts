@@ -12,8 +12,31 @@ export const hash = (text: string) => {let h = 7; for (const c of text) h = (h *
 const site = () => `${location.origin}/?sample`, people = () => Object.keys(fixture.answers).filter(id => id !== 'owner' && id !== 'fresh');
 
 /* ---------- the one hub, as it stands in this browser ---------- */
-interface State {stamp: string; out: boolean; n: number; hub: Any; answers: Record<string, Record<string, Any>>; codesLeft?: number}
-const fresh = (): State => {const {'GET /api/state': whole, ...owner} = fixture.answers.owner, {fresh: _, ...rest} = fixture.answers; return {stamp: fixture.stamp, out: false, n: 0, hub: copy(whole.hub), answers: copy({...rest, owner})};};
+/* `together`: the watch sessions (worker/together.ts), each with its people as asked, joined, answered or left, and whom each person last
+   asked. `pushes`: each person's own notifications, by person (the manager's are the hub's `push`). */
+interface Member {id: string; joined?: boolean; answered?: boolean; left?: boolean}
+interface Session {id: string; starter: string; started: number; ended?: boolean; people: Member[]}
+interface State {stamp: string; out: boolean; n: number; hub: Any; answers: Record<string, Record<string, Any>>; codesLeft?: number; together: {sessions: Session[]; last: Record<string, string[]>}; pushes: Record<string, Any>}
+const fresh = (): State => {
+  const {'GET /api/state': whole, ...owner} = fixture.answers.owner, {fresh: _, ...rest} = fixture.answers;
+  return {stamp: fixture.stamp, out: false, n: 0, hub: copy(whole.hub), answers: copy({...rest, owner}), together: sessionsOf(), pushes: {}};
+};
+/* The watch sessions as the recording has them, put together from each person's own view: the one they are in, and those they are asked into. */
+function sessionsOf(): State['together'] {
+  const sessions = new Map<string, Session>(), last: Record<string, string[]> = {};
+  const member = (session: Session, one: Member) => {const had = session.people.find(item => item.id === one.id); if (had) Object.assign(had, one); else session.people.push(one);};
+  for (const [id, views] of Object.entries(fixture.answers)) {
+    const together = views['GET /api/state']?.differs?.together; if (!together) continue;
+    last[id] = [...together.last];
+    for (const one of [...(together.now ? [together.now] : []), ...together.invites]) {
+      const session = sessions.get(one.id) ?? {id: one.id, starter: one.starter, started: one.started, people: [{id: one.starter, joined: true, answered: true}]};
+      sessions.set(one.id, session);
+      for (const item of one.people ?? []) member(session, {id: item.id, ...(item.joined ? {joined: true, answered: true} : {})});
+      if (!one.people) member(session, {id});
+    }
+  }
+  return {sessions: [...sessions.values()], last};
+}
 let state: State | undefined;
 function load(): State {
   try {const kept = JSON.parse(localStorage.getItem(KEY) ?? 'null') as State | null; if (kept?.stamp === fixture.stamp) return kept;} catch { /* nothing usable kept */ }
@@ -93,7 +116,24 @@ function mine(id: string) {
   const view = (answers[id] ?? answers[people()[0]])['GET /api/state'], shown = Object.fromEntries(Object.entries(hub).filter(([key]) => !view.absent.includes(key)));
   // (Their own passkeys, added in the preview, are kept with them: `keys`.)
   const me = {...('me' in view.differs ? view.differs.me : hub.me), name: hub.me.name, theme: 'auto', accent: 'violet', ...person.look, passkeys: person.keys ?? []};
-  return {role: 'person', personId: id, hub: {...shown, ...view.differs, me, groups: hub.groups.filter((group: Any) => group.id === person.groupId), people: [{...person, ...(answers[id] ? view.self : {})}]}};
+  return {role: 'person', personId: id, hub: {...shown, ...view.differs, me, groups: hub.groups.filter((group: Any) => group.id === person.groupId), people: [{...person, ...(answers[id] ? view.self : {})}],
+    together: togetherOf(id), push: now().pushes[id]}};
+}
+/* Watching together as a person's page has it (worker/together.ts, shownTo): whether they turned it on, the others who did, to pick from,
+   whom they last asked (still on), the session they are in with who is in it and who was asked, and each invite not answered yet. */
+function togetherOf(id: string) {
+  const {hub, together} = now(), open = (who: string) => !!hub.people.find((item: Any) => item.id === who && !item.left)?.togetherOpen;
+  const name = (who: string) => hub.people.find((item: Any) => item.id === who)?.name ?? 'Someone', running = together.sessions.filter(session => !session.ended);
+  const mine = running.find(session => session.people.some(one => one.id === id && one.joined && !one.left));
+  return {open: open(id), people: hub.people.filter((item: Any) => item.id !== id && !item.left && item.togetherOpen).map((item: Any) => ({id: item.id, name: item.name})), last: (together.last[id] ?? []).filter(open),
+    ...(mine ? {now: {id: mine.id, starter: mine.starter, started: mine.started, people: mine.people.filter(one => !one.left && (one.joined || !one.answered)).map(one => ({id: one.id, name: name(one.id), ...(one.joined ? {joined: true} : {})}))}} : {}),
+    invites: running.filter(session => session.people.some(one => one.id === id && !one.joined && !one.answered)).map(session => ({id: session.id, starter: session.starter, started: session.started, name: name(session.starter)}))};
+}
+/* A session someone is in: ended for everyone when its starter leaves, or when only the starter is left in it. */
+function leaveSession(session: Session, id: string) {
+  if (session.starter === id) {session.ended = true; return;}
+  const one = session.people.find(item => item.id === id); if (one) one.left = true;
+  if (!session.people.some(item => item.id !== session.starter && item.joined && !item.left)) session.ended = true;
 }
 const pretty = (text: string) => {const words = decodeURIComponent(text).replace(/[-_.]+/g, ' ').trim(); return words ? words[0].toUpperCase() + words.slice(1) : 'A list';};
 /* A list found by its link: the same answer the hub gives, named after the link. */
@@ -111,8 +151,9 @@ function address(body: Any) {
 }
 
 /* Sign-ins to the site, made up: this browser (`here`, when it is theirs) and a phone used two days before the recording. */
-const signedIn = (here: boolean, push: boolean) => [...(here ? [{id: 'sample0000000001', label: 'This browser', started: then() - 3 * 86400, used: then(), here: true, ...(push ? {push: !!now().hub.push?.here} : {})}] : []),
-  {id: 'sample0000000002', label: 'Safari on iPhone', app: true, started: then() - 9 * 86400, used: then() - 2 * 86400, ...(push ? {push: false} : {})}];
+/* `push`: the notifications of whoever is signed in, the phone counted among their devices once there is one more than this browser. */
+const signedIn = (here: boolean, push: Any) => [...(here ? [{id: 'sample0000000001', label: 'This browser', started: then() - 3 * 86400, used: then(), here: true, push: !!push?.here}] : []),
+  {id: 'sample0000000002', label: 'Safari on iPhone', app: true, started: then() - 9 * 86400, used: then() - 2 * 86400, push: (push?.devices ?? 0) > (push?.here ? 1 : 0)}];
 /* One request, answered from the hub kept here. `as`: the person whose view asked (someone signed in on their link), or ''. */
 function reply(method: string, path: string, body: Any, as: string): Any {
   const s = now(), hub = s.hub, [route, query = ''] = path.split('?'), parts = route.slice(5).split('/').map(decodeURIComponent), [first, second, third, fourth] = parts, at = `${method} ${[first, third && ':id', third, fourth].filter(Boolean).join('/')}`;
@@ -161,8 +202,8 @@ function reply(method: string, path: string, body: Any, as: string): Any {
   if (first === 'people' && third) {
     const who = person(), key = `${method} /api/people/${second}/${[third, fourth].filter(Boolean).join('/')}`, kept = s.answers[second]?.[key] ?? s.answers.owner[key];
     // Where they are signed in to the site: this browser, and a phone (worker/api.ts, signinsOf). Signing one out is taken.
-    if (third === 'signins') return as !== who.id ? bad(403, `Only ${who.name} can see where they are signed in.`) : method === 'GET' ? {signins: signedIn(true, true)} : {};
-    if (third === 'notifications') return {devices: as === who.id && hub.push?.here ? 1 : 0};
+    if (third === 'signins') return as !== who.id ? bad(403, `Only ${who.name} can see where they are signed in.`) : method === 'GET' ? {signins: signedIn(true, s.pushes[who.id])} : {};
+    if (third === 'notifications') return {devices: s.pushes[who.id]?.devices ?? 0};
     switch (at) {
       case 'GET people/:id/signin': return signin(who.id, who.name);
       case 'GET people/:id/because': return kept ?? {because: {}};
@@ -280,13 +321,45 @@ function reply(method: string, path: string, body: Any, as: string): Any {
   }
   // The manager's sign-ins, as a person's (above), with whether notifications are on at each; and this browser's notifications, turned on
   // and off with nothing asked of it (src/push.tsx), a test said to have gone.
-  if (first === 'account' && second === 'signins') return method === 'GET' ? {signins: signedIn(true, true)} : {};
+  if (first === 'account' && second === 'signins') return method === 'GET' ? {signins: signedIn(true, hub.push)} : {};
+  // Each viewer's own: the manager's are the hub's `push`, a person's kept with them (`pushes`). On here adds this device to theirs.
   if (first === 'push') {
+    const was = as ? s.pushes[as] : hub.push, put = (push: Any) => {if (as) s.pushes[as] = push; else hub.push = push; if (!push) {if (as) delete s.pushes[as]; else delete hub.push;}};
     if (method === 'GET') return {key: 'sample'};
-    if (method === 'PUT' && second === 'off') {hub.push = {...hub.push, off: body.off ?? []}; return {};}
-    if (method === 'PUT') {hub.push = {devices: 1, here: true}; return {};}
-    if (method === 'DELETE') {delete hub.push; return {};}
-    return {result: hub.push?.here ? 'ok' : 'off'};
+    if (method === 'PUT' && second === 'off') {put({...was, off: body.off ?? []}); return {};}
+    if (method === 'PUT') {put({...was, devices: (was?.devices ?? 0) + (was?.here ? 0 : 1), here: true}); return {};}
+    if (method === 'DELETE') {const left = (was?.devices ?? 0) - (was?.here ? 1 : 0); put(left > 0 ? {...was, devices: left, here: undefined} : null); return {};}
+    return {result: was?.here ? 'ok' : 'off'};
+  }
+  // Watching together (worker/together.ts): a person's own, from their page. Start, Join or Not now, Leave, End, and Not me on a play.
+  if (first === 'together') {
+    if (!as) return bad(403, 'Watching together is for the people of a hub.');
+    const sessions = s.together.sessions, mine = () => sessions.find(session => !session.ended && session.people.some(one => one.id === as && one.joined && !one.left));
+    const open = (id: string) => !!hub.people.find((item: Any) => item.id === id && !item.left)?.togetherOpen, me = hub.people.find((item: Any) => item.id === as);
+    if (second === 'open' && method === 'PUT') {
+      me.togetherOpen = !!body.on;
+      if (!body.on) for (const session of sessions) for (const one of session.people) if (one.id === as && !one.joined) one.answered = true;
+      return {};
+    }
+    if (second === 'notme') return {};
+    if (!second && method === 'POST') {
+      const picked = [...new Set((Array.isArray(body.people) ? body.people : []) as string[])];
+      if (!picked.length) return bad(400, 'Pick someone to watch with.');
+      if (!open(as)) return bad(403, 'Turn on watch together first.');
+      if (picked.some(id => !open(id) || id === as)) return bad(403, 'Pick people who have turned on watch together.');
+      if (mine()) return bad(409, 'You’re watching together already. End it first.');
+      const id = `sample${s.n++}`; sessions.push({id, starter: as, started: then(), people: [{id: as, joined: true, answered: true}, ...picked.map(one => ({id: one}))]}); s.together.last[as] = picked;
+      return {id};
+    }
+    const session = sessions.find(item => item.id === second && !item.ended) ?? bad(410, 'That has ended.'), one = session.people.find(item => item.id === as) ?? bad(404, 'You weren’t asked to that.');
+    if (third === 'join' || third === 'no') {
+      if (third === 'no') {if (!one.joined) one.answered = true; return {};}
+      if (!open(as)) return bad(403, 'Turn on watch together first.');
+      const other = mine(); if (other && other.id !== session.id) leaveSession(other, as);
+      Object.assign(one, {joined: true, answered: true, left: false}); return {};
+    }
+    if (third === 'leave') {leaveSession(session, as); return {};}
+    if (third === 'end') {if (session.starter !== as) return bad(403, 'Only whoever started it can end it.'); session.ended = true; return {};}
   }
   if (first === 'account' && second === 'passkeys' && third && method === 'DELETE') {hub.me.passkeys = hub.me.passkeys.filter((key: Any) => key.id !== third); return {};}
   if (first === 'services' && second) {hub.services = method === 'PUT' ? [...new Set([...hub.services, second])] : hub.services.filter((item: string) => item !== second); return bump();}
