@@ -206,8 +206,19 @@ section + section { margin-top: 44px; }
 .folders li .from { flex: none; }
 /* A pick place's number where other rows have their switch, in the pill Kinds of pick uses (.mark). */
 .row > .mark.picked { flex-shrink: 0; }
-/* On a phone, in two lines about a switch's width, so the row's name keeps its room. */
-@media (max-width: 520px) { .row > .mark.picked { display: grid; justify-items: center; min-width: 52px; padding: 3px 8px; border-radius: 12px; line-height: 1.25; } .row > .mark.picked .sep { display: none; } }
+/* On a phone, under the row's name and line rather than beside them, so the name keeps the row's width: the grip, the pictures, the
+   switch and › stay centred on the row as on any other. (A row that can't be moved has no grip and no switch, home.tsx RowCard.) */
+@media (max-width: 520px) {
+  .row:has(> .mark.picked) { display: grid; grid-template-columns: auto auto minmax(0, 1fr) auto auto; grid-template-areas: "grip art text switch more" "grip art mark switch more"; row-gap: 5px; align-content: center; }
+  .row.locked:has(> .mark.picked) { grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: "art text more" "art mark more"; }
+  .row:has(> .mark.picked) > .grip { grid-area: grip; }
+  .row:has(> .mark.picked) > .row-open { grid-area: art; }
+  .row:has(> .mark.picked) > .row-text { grid-area: text; align-self: end; }
+  .row:has(> .mark.picked) > .mark.picked { grid-area: mark; justify-self: start; align-self: start; }
+  .row:has(> .mark.picked) > :is(.switch, .row-more) { align-self: center; }
+  .row:has(> .mark.picked) > .switch { grid-area: switch; }
+  .row:has(> .mark.picked) > .row-more { grid-area: more; }
+}
 /* A row the Home above shows and this one does not, at its place (home.tsx, Ghost): dimmed, its name muted, Add here at its end. */
 /* Reset to the Home above, beside "Drag to reorder.": there when there is something to reset, never loud. */
 .section-head .link.quiet { font-weight: 500; font-size: inherit; }

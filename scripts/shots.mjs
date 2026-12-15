@@ -64,7 +64,7 @@ export const SHOTS = [
     await page.getByRole('link', {name: 'Create a hub'}).click(); await page.getByRole('heading', {name: 'Create your hub'}).waitFor();
   }, crop: '.app', from: 'header.top', to: 'main', size: 'desktop'},
   {name: 'tv', steps: then(as('ada'), page => at(page, '/quickconnect?code=482913', `&tv=${recorded.answers.owner['GET /api/state'].hub.code}`)), ready: 'main h1', crop: 'main', member: true, size: 'phone'},
-  {name: 'member-home', steps: as('ada', 'home', {invite: true}), ready: '.rows .row .posters span', crop: '.app', from: 'header.top', to: '.rows .row:nth-child(3)', cut: true, member: true, themes: ['dark', 'light'], size: 'phone'},
+  {name: 'member-home', steps: as('ada', 'home', {invite: true}), ready: '.rows .row .posters span', crop: '.app', from: 'header.top', to: '.rows .row:nth-child(6)', cut: true, member: true, themes: ['dark', 'light'], size: 'phone'},
   {name: 'devices', steps: as('ada', 'devices', {invite: true}), crop: '.app', from: 'header.top', to: page => page.locator('.creds').first(), member: true, size: 'phone'},
   {name: 'accounts', steps: then(as('ada', 'accounts', {invite: true}), page => page.getByText('What sync does').click()), crop: '.app', from: page => page.locator('main h2', {hasText: 'Accounts'}), to: page => page.locator('details[open]'), cut: true, member: true, size: 'phone'},
   {name: 'needs-a-look', steps: open('/'), ready: '.card.needs', crop: '.app', from: 'header.top', to: '.card.needs', size: 'desktop'},

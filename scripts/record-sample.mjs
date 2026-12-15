@@ -365,6 +365,10 @@ async function servers() {
   // (Each run five minutes after the last the cron was given, so none is taken for one already run.)
   for (let n = 0; n < 12 && (await stateOf()).jobs.historyMoving; n++) {await cron(lastRun = Math.max(Date.now(), lastRun + 5 * MIN * 1000)); await idle();}
   if ((await stateOf()).jobs.historyMoving) throw new Error('history was not brought over after the move');
+  // And everyone's places brought level after it (worker/level.ts, one person a run), so no page shows a copy still under way: done,
+  // as it is by the evening after.
+  for (let n = 0; n < 60 && (await stateOf()).jobs.levelling; n++) {await cron(lastRun = Math.max(Date.now(), lastRun + 5 * MIN * 1000)); await idle();}
+  if ((await stateOf()).jobs.levelling) throw new Error('places were not brought level after the move');
   await syncAll();
 }
 
