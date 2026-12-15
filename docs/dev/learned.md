@@ -972,7 +972,9 @@ notifications, GR the source graph, TS the test suite) and a number. Confidence:
   id, the person's next sign-in with it replaces all of theirs with it. 30 lines a person at most, the least recently seen going first,
   as before. Each line is renamed and removed on its own (by its `ref`).
 - Cost: a screen that signs in again with a shared id (Nuvio signed out and in on the same screen) leaves its old line until it is
-  removed under Devices, or falls past the 30. Nuvio signs in rarely, so this is rare.
+  removed under Devices, or falls past the 30. Thirty such sign-ins with none of their other apps used between would push those apps'
+  lines past the 30 too (the test run did, signing two people in from one id over and over, until each was given an id of its own as
+  real apps are). Nuvio signs in rarely, so this is rare.
 - Not covered: what goes by a device's name (app and name, a seat's `on`) still takes two of one person's lines with the same name
   for one: a title's file reads (`fetches`, kept by person, title and device name), an app gone quiet and a player left paused (Needs a
   look and a member's notifications), and Activity folding a reopened stretch into the sitting before it. Renaming either line under

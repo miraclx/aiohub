@@ -3106,7 +3106,7 @@ test('Recently Watched is what each person watched, from whichever of Trakt, MDB
   assert.deepEqual(sql("SELECT person, kind FROM rows_cache WHERE kind LIKE 'mdb%' ORDER BY kind"), [{person: 'ada', kind: 'mdb_history'}, {person: 'ada', kind: 'mdb_watchlist'}, {person: 'ada', kind: 'mdb_watchlist.2'}, {person: 'ada', kind: 'mdb_watchlist.3'}], 'each page kept on its own, and the end after the last');
   // Ben has neither. His first play here puts Recently Watched and the Recommended rows on his Home by itself, without anyone opening the site.
   assert.deepEqual(ownRows(playerOf('Ben')[1].config), []);
-  const bensSignin = (await owner('GET', '/api/people/ben/signin')).body, bensApp = JSON.parse((await raw('/Users/AuthenticateByName', '', {method: 'POST', body: JSON.stringify({Username: 'Ben', Pw: bensSignin.password})})).text);
+  const bensSignin = (await owner('GET', '/api/people/ben/signin')).body, bensApp = JSON.parse((await raw('/Users/AuthenticateByName', '', {method: 'POST', headers: app('', 'bens-phone'), body: JSON.stringify({Username: 'Ben', Pw: bensSignin.password})})).text);
   assert.equal((await raw('/Sessions/Playing', bensApp.AccessToken, {method: 'POST', body: JSON.stringify({ItemId: ITEM, PositionTicks: 0})})).status, 204);
   for (let n = 0; n < 50 && !ownRows(playerOf('Ben')[1].config).length; n++) await new Promise(resolve => setTimeout(resolve, 100));
   assert.deepEqual(ownRows(playerOf('Ben')[1].config), [['custom.aiohub_rows.movie.recommended', 'movie', 'Recommended Movies', true], ['custom.aiohub_rows.series.recommended', 'series', 'Recommended Shows', true], ['custom.aiohub_rows.all.history', 'all', 'Recently Watched', true]]);
@@ -8578,7 +8578,9 @@ const keptRows = (who = 'ada') => sql(`SELECT id, ask, app, own, at, body FROM k
 // As if this long had passed since the copies were made (and their last change).
 const later = ms => sql(`UPDATE kept SET at = at - ${ms}, doubt = CASE doubt WHEN 0 THEN 0 ELSE doubt - ${ms} END; UPDATE kept_people SET moved = max(0, moved - ${ms}), void = max(0, void - ${ms}), made = max(0, made - ${ms})`);
 const minute = 60_000, afresh = async () => {await idle(); sql('DELETE FROM kept; DELETE FROM kept_people'); Object.assign(fake, {home: homeOf, homeAsked: [], homeWait: 0, homeDown: null, edition: 1, views: 3, many: 1, empty: false, body: null, postWait: 0, homeClients: [], noLibrary: false, type: null, secret: false, ticked: false, pastHome: false, overview: 10, pageType: null, episodes: null});};
-const signInAs = async (name, device = 'kept-copies') => JSON.parse((await raw('/Users/AuthenticateByName', '', {method: 'POST', headers: app('', device), body: JSON.stringify({Username: name, Pw: (await owner('GET', `/api/people/${name.toLowerCase()}/signin`)).body.password})})).text);
+// Each person's app has a device id of its own, as every app but Nuvio sends one per install. An id two people sign in from is shared,
+// and each sign-in with it is a line of its own (learned:D-PE-4): the thirty-odd sign-ins below would push Ada's phone past her 30 lines.
+const signInAs = async (name, device = `kept-copies-${name.toLowerCase()}`) => JSON.parse((await raw('/Users/AuthenticateByName', '', {method: 'POST', headers: app('', device), body: JSON.stringify({Username: name, Pw: (await owner('GET', `/api/people/${name.toLowerCase()}/signin`)).body.password})})).text);
 let adaKept, benKept;
 test('a Home is there when the app opens: asked for once, then answered from its kept copy and asked for again behind', async () => {
   await afresh(); adaKept = await signInAs('Ada'); benKept = await signInAs('Ben');
