@@ -12,7 +12,7 @@ Strand’s “Original” plays the track the file marks as its default, often a
 language, and Anime Audio to Sub. [Strand](apps.md#strand)
 
 ### Why don’t new rows show in Nuvio?
-Nuvio keeps its own copy of your rows and shows new ones after it refreshes its libraries. Your Devices tab says so beside it, with a
+Nuvio keeps its own copy of your rows and shows new ones after it refreshes its libraries. Your **Devices** tab says so beside it, with a
 link to automatic refresh if your hub offers one. [Nuvio](apps.md#nuvio)
 
 ### Where did a row go?
@@ -76,6 +76,75 @@ Trakt app. For anyone you don’t know well, send them the Deploy button instead
 ### Does updating sign anyone out?
 No. Every app stays signed in, and the update adds any new database tables itself. [Keep it up to date](setup.md#keep-it-up-to-date)
 
+## What a message means
+
+The exact words you may see, and what to do about each.
+
+### This profile is not ready to play yet
+An app was turned away while signing in, because your setup behind the hub isn’t made yet. Your page says “Your profile can’t sign
+in to a player app yet.” Give it a few minutes. If it lasts, let whoever runs your hub know: they check that a debrid account is
+connected, under **Hub → Sources**.
+
+### Invalid username or password
+In an app, the password is your app password, from **Devices**, not the one for the site. Your name’s capitals and spaces don’t
+matter. [Signing in your apps](first-day.md#signing-in-your-apps)
+
+### Too many tries. Wait ten minutes.
+Too many wrong passwords in a row. Wait ten minutes, then try again with the right one: your app password in an app, your own
+password on the site.
+
+### Couldn’t sign in just now. Try again in a few minutes.
+The hub couldn’t reach the server behind it to sign your app in. Try again in a few minutes. If it lasts half an hour, whoever runs
+your hub is told.
+
+### This link is no longer valid. Ask for a new one.
+The link was most likely replaced with a new one. Ask whoever runs your hub for it.
+
+### Today’s limit is reached.
+Shown as the one version of a title, with how long until plays start again (“Back in about 2 hours.”); playing it shows a short clip
+saying so. Browsing still works. Plays start again at midnight UTC, and only whoever runs your hub can add to today’s limit. The
+same shows for everyone when the hub reaches its daily budget.
+[Limits](watching.md#limits)
+
+### Another screen is leading your watch session.
+You’re in a watch session, and someone else’s play leads it. The version names who (“Theo is leading your watch session.”). Play the
+same title, or leave the watch session to play something else. [Another title meanwhile](watching-together.md#another-title-meanwhile)
+
+### Looks like you’re watching on Strand, but it isn’t sending your progress. Check it’s up to date.
+That app (the name says which) plays without telling the hub how far you got, so what you watch there isn’t marked. Update the app.
+[Your apps](apps.md)
+
+### Trakt needs you to sign in again.
+Open **Accounts → Trakt** and sign in again. What goes to Trakt waits until you do.
+
+### Trakt isn’t taking your plays: your Trakt account is locked.
+Trakt itself is turning your plays away. Sort it out on trakt.tv. The same goes for “Trakt isn’t taking your plays: a list or your
+watchlist is full on Trakt.”: make room there. The hub keeps what it couldn’t send until Trakt takes it.
+
+### Some of your history isn’t back in your apps yet. It keeps trying by itself.
+After a server change, a little of your history is still on its way. Nothing to do.
+
+### This device no longer takes notifications. Turn them on again.
+Under **You**, turn notifications on again on this device.
+
+### Their apps can’t sign in. Check their account on the streaming server.
+For whoever runs the hub: one person’s apps have failed to sign in for half an hour. Check their debrid account under
+**Hub → Sources**, and their setup under **Hub → General → Advanced**. The line goes with their next good sign-in.
+
+### MDBList refused this key. A new key from MDBList puts it right.
+Get a new key from [MDBList](https://mdblist.com/preferences/) and paste it where the old one was.
+
+### Trakt is refusing the hub’s Trakt app. Check its keys on trakt.tv.
+For whoever runs the hub: Trakt has turned down the hub’s own Trakt app for half an hour. Check that the app still exists on trakt.tv
+and that its client ID is the one your site was given. [Turn on Trakt](setup.md#turn-on-trakt)
+
+### AIOStreams is not taking new setups right now. Try again in an hour.
+That AIOStreams server is too busy to take a setup. Try again in an hour, or use another server on the Streams list.
+[Servers and failover](servers.md)
+
+### No backup downloaded in 7 days.
+Download one under **Hub → General**. [Backup and upkeep](running-your-hub.md#backup-and-upkeep)
+
 ## What the hub never does
 
 - Moves back to a server by itself.
@@ -96,3 +165,5 @@ No. Every app stays signed in, and the update adds any new database tables itsel
   lists. Each is checked weekly. [Stand-ins](how-home-is-made.md#stand-ins)
 - **Content limits go by ratings.** A title rated nowhere is let in under Teens and left out under Kids.
 - **No moving a person, or a live hub, to another hub yet.** A backup restores into a new site, with every sync off.
+
+Next: [Everything AIOHub does](features.md).

@@ -99,6 +99,12 @@ A household runs on the free hosting plan: one site carries about 50 people. One
 **Not a Jellyfin server:** no library, no disks, no \*arr. Your people use Jellyfin apps and need no Stremio; the video comes straight
 from your debrid service. [What AIOHub is](docs/introduction.md) · [Everything it does](docs/features.md) · [All the docs](docs/README.md)
 
+## Start in three steps
+
+1. **[Deploy](docs/setup.md#deploy)** your site with one button, or three commands.
+2. **[Create your hub](docs/setup.md#create-your-hub)** in six short steps: a password, your debrid and TMDB keys, who’s first.
+3. **[Send invite links](docs/setup.md#invite-your-first-person):** each person picks their own password and signs in their apps.
+
 ## What you need
 
 - A Cloudflare account. The Free plan carries about 50 people: a 12-person hub uses a quarter of its daily requests on its

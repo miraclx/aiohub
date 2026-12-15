@@ -68,7 +68,7 @@ and reorders rows, but can’t add. [How Home is made](how-home-is-made.md) says
   age rating.
 - **Skip buttons** for intros, recaps and credits: one switch for the whole hub.
 
-**Sources** holds the debrid accounts: several if you like, each group or person on the one picked for them. Nobody else sees the
+**Hub → Sources** holds the debrid accounts: several if you like, each group or person on the one picked for them. Nobody else sees the
 keys. Stream labels (Standard, Full, Compact or your own) set how each version shows in the apps: Standard and Compact lead with how
 soon it plays (⚡ at once) and the picture (🔥 4K down to 💩 below 720p). A SubSource key adds SubSource’s subtitles beside
 OpenSubtitles’.
@@ -79,7 +79,7 @@ Real-Debrid allows one IP at a time, so people watching from different places ca
 
 ![A group’s daily limit: a share of the hub’s budget, said as hours of watching](images/limits.png)
 
-**Content limits**, under Playback, are Kids (up to 10) or Teens (up to 14), for a person or a group. Rows, folders and search then
+**Content limits**, under **Playback**, are Kids (up to 10) or Teens (up to 14), for a person or a group. Rows, folders and search then
 show only titles rated for it, read from every country’s ratings: the person’s country first, then the US, then where the title is
 from. Rated nowhere, Teens lets it in and Kids leaves it out. AIOMetadata’s own rows, such as its search and More like this, go by
 the US rating alone. A newly limited person’s rows can look short for up to an hour while ratings are looked up.
@@ -94,7 +94,7 @@ and anything already playing runs to its end.
 
 <img src="images/today.png" width="640" alt="Today: about 310 of 20,000 requests used, by app and by person">
 
-**Today**, under Hub, Status, is what the hub has used today, by app and by person. At its foot is the **daily budget**: the most the
+**Today**, under **Hub → Status**, is what the hub has used today, by app and by person. At its foot is the **daily budget**: the most the
 hub uses in a day. Once reached, nothing new plays for anyone until midnight UTC, and Needs a look offers Add 10% today for the hub.
 With no budget there is no cap, and daily limits can’t be set.
 
@@ -120,18 +120,18 @@ What you see, and what you never see, is the list your people read: [Who sees wh
 
 ![Needs a look: one line, with what you can do about it](images/needs-a-look.png)
 
-**Needs a look** sits on top of People and of Hub, Status, only when there is something you can act on: Trakt to sign in to again,
+**Needs a look** sits on top of **People** and of **Hub → Status**, only when there is something you can act on: Trakt to sign in to again,
 MDBList refusing a key, someone’s apps failing to sign in for half an hour, an app that stops sending someone’s progress, a player
 left paused using up requests, someone at today’s limit, someone who left, the hub at its budget, no backup in 7 days, old setups a
 server hasn’t removed. Each line has what you can do about it beside it.
 
 What puts itself right never goes there: Trakt or MDBList not answering, or Trakt asking the hub to wait. **Background work**, under
-Hub, Status, says those: one line while all is well (“All 20 jobs on time · last ran at 12:04”), and behind Show jobs, every job, when
+**Hub → Status**, says those: one line while all is well (“All 20 jobs on time · last ran at 12:04”), and behind Show jobs, every job, when
 it ran, when it runs next and how far it is (“4 of 11 Homes”).
 
 <img src="images/notifications.png" width="300" align="right" alt="The Notifications card on a phone, turned on">
 
-**Notifications**, under Hub, Status, are off until you turn them on, device by device, with nothing to install. On an iPhone or iPad,
+**Notifications**, under **Hub → Status**, are off until you turn them on, device by device, with nothing to install. On an iPhone or iPad,
 add the hub to your Home Screen first and open it from there. Lines come titled **Switched Servers** when the hub acted by itself,
 and **Needs a Look** when it needs you. Each is sent once, and none says what anyone watches. **Also send them to ntfy, Discord,
 Slack or another address** adds one more place, proved with a six-digit code.
@@ -145,19 +145,21 @@ Your people get their own notifications, about their own daily limit, Trakt, the
 
 ## Backup and upkeep
 
-- **Download a backup**, under Hub, General: the whole hub in one file, locked with a passphrase only you know. After 7 days without
+- **Download a backup**, under **Hub → General**: the whole hub in one file, locked with a passphrase only you know. After 7 days without
   one, Needs a look reminds you. A new site can start from it, with every sync off.
 - **Update** when there’s a new version: [Keep it up to date](setup.md#keep-it-up-to-date). Nobody signs in again.
 - **Servers:** list a backup for each, and the hub keeps it ready. [Servers and failover](servers.md).
-- **Advanced**, under Hub, General, lists every person’s own setup on the servers with its way in, for a look by hand.
-- **Refresh address**, under Hub, Status: for apps that only look for new rows when told, an address the hub calls each time a Home
+- **Advanced**, under **Hub → General**, lists every person’s own setup on the servers with its way in, for a look by hand.
+- **Refresh address**, under **Hub → Status**: for apps that only look for new rows when told, an address the hub calls each time a Home
   change reaches the apps. If the refresher is something people sign up to themselves, put its page under **A page people can open
-  to set this up**, and their Devices tab links there.
+  to set this up**, and their **Devices** tab links there.
 - **Your account:** your passkeys, your recovery codes, and every browser you’re signed in on.
 - **Background work falling behind?** Turn on `RUN_EVERY_MINUTE` ([Settings](configuration.md)).
-- **Closing the hub?** Delete this hub, on Your account, offers a backup first.
+- **Closing the hub?** **Delete this hub**, on **Your account**, offers a backup first.
 
 ---
 
 **The exact rules:** [Features, exactly](dev/features.md#people-and-limits) (people, limits and the manager’s pages) and
 [Cost and capacity](dev/limits.md#daily-limits-for-people) (the daily budget and limits).
+
+Next: [Servers and failover](servers.md).

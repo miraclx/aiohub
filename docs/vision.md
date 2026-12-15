@@ -59,3 +59,5 @@ Is it defensible: what evidence, on real titles, real apps, real numbers? Does i
 hundred people? What happens when each thing it uses is down? Does it say the same as the rest? Is there a simpler way?
 
 [What every row is made of](dev/rows.md) · [What happens, step by step](dev/flows.md) · [Cost and capacity](dev/limits.md)
+
+Next: [The source graph](dev/graph.md).

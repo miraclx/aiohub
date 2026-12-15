@@ -32,7 +32,7 @@ Your page has a few tabs:
 - **Activity**: what you’ve watched, on which device and how far.
 - **You**: your name, your password, the browsers you’re signed in on, watching together, notifications, and how the page looks.
 
-Your name is set by whoever runs the hub. It’s also your username in your apps, so you can see it under You but not change it.
+Your name is set by whoever runs the hub. It’s also your username in your apps, so you can see it under **You** but not change it.
 
 ## Signing in your apps
 
@@ -45,14 +45,14 @@ Any Jellyfin app works, on a phone, a tablet, a laptop or a TV. Under **Devices*
 - **Password**: your app password.
 
 The app password is not the one you chose for this site. It’s made for you, only for apps, so a password saved in an app never opens
-your page. Whoever runs your hub can see it too, so they can help you set up a device. **Sign out everywhere**, at the foot of
-Devices, signs every app out and replaces it.
+your page. Whoever runs your hub can see it too, so they can help you set up a device. **Devices → Sign out everywhere**, at the foot of
+the tab, signs every app out and replaces it.
 
 Then see [Your apps](apps.md) for the settings that work best in Odin, Strand, Nuvio and others.
 
 - If your page says your profile can’t sign in to a player app yet, it’s still being set up. Give it a few minutes, and if it lasts,
   let whoever runs your hub know.
-- If you don’t recognise a device under Devices, sign it out there. Its app has to sign in again before it plays anything.
+- If you don’t recognise a device under **Devices**, sign it out there. Its app has to sign in again before it plays anything.
 
 <br clear="right">
 
@@ -91,8 +91,8 @@ lists and what you’ve watched there fill your rows. Nothing is written to them
 
 Sync is what writes, and it stays off until you turn it on. Right after you sign in to Trakt, your page suggests turning Trakt sync
 on, marked Recommended. With it on, what you watch in your apps reaches Trakt. What you watched before you turned it on is sent only
-if you say so: your page lists it first, and you can untick anything you’d rather keep off Trakt. **What sync does**, at the foot of
-Accounts, says exactly what goes each way, and **What was synced** lists what went.
+if you say so: your page lists it first, and you can untick anything you’d rather keep off Trakt. **Accounts → What sync does**, at the foot of
+the tab, says exactly what goes each way, and **What was synced** lists what went.
 
 Once you’ve joined, your accounts are yours alone. Whoever runs the hub can see whether they’re connected and as whom, and can’t
 connect, disconnect or switch anything for you.
@@ -139,7 +139,7 @@ share shows them its name and its titles.
 
 ## Leaving
 
-If you want out, **Leave this hub** is at the foot of You. It signs your apps out and stops your syncs, and deletes nothing. Your
+If you want out, **You → Leave this hub** is at the foot of the page. It signs your apps out and stops your syncs, and deletes nothing. Your
 page then says only that you left.
 
 Whoever runs the hub decides what happens next. They can bring you back, and your apps sign in again with a new app password. Or
@@ -149,4 +149,4 @@ Only you can leave. Whoever runs the hub can’t do it for you.
 
 ---
 
-Next: [Watching](watching.md), [Watching together](watching-together.md), [Your apps](apps.md), or [all the docs](README.md).
+Next: [Your apps](apps.md), then [Watching](watching.md).

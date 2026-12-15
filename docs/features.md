@@ -135,3 +135,5 @@ One line each. Each lead opens the page that explains it; every exact rule is in
   too, never say what anyone watches.
 - **[Keys don’t linger](servers.md#where-your-keys-are).** Setups on a server the hub left are removed, and it never gives up.
 - **[No ads, no analytics](../PRIVACY.md#in-short).** Nothing sold or shared.
+
+Next: [Run your own](setup.md), or [Your first day](first-day.md) if you were invited.

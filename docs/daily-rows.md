@@ -79,3 +79,5 @@ kept of each day’s rows, and for how long.
 
 **The exact rules:** [Daily rows, as formulas](dev/rows.md#5-daily-rows-one-pool-for-each-person-each-day) (every number of the
 score) and [A pick, step by step](dev/flows.md#9-a-pick).
+
+Next: [Watching](watching.md).

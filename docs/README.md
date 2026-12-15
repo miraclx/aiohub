@@ -40,3 +40,5 @@
 
 - [Working on it](dev/README.md): running and testing it, the layout, and every internal page.
 - [What AIOHub is for](vision.md): the yardstick every change is checked against.
+
+Next: [What AIOHub is](introduction.md), or [Your first day](first-day.md) if you were invited.

@@ -49,7 +49,7 @@ says where it runs and what you need.
   their Trakt or MDBList.
 - **Someone finishes something.** Their daily rows are worked out again from what they just finished, up to three times a day.
 - **In the background**, every five minutes, the hub does the slow work a person at a time: the daily rows, the Recommended rows,
-  syncs, and anything that has to be tried again. Hub, Status, Background work shows each job and when it runs next.
+  syncs, and anything that has to be tried again. **Hub → Status → Background work** shows each job and when it runs next.
 
 ### What it keeps
 
@@ -80,6 +80,10 @@ One word means one thing, everywhere: on the site, in the apps’ messages, in n
 | Word | What it means |
 | --- | --- |
 | Hub | A household or group of friends on one address, and the site that runs it. |
+| Debrid service | A paid service (TorBox, Real-Debrid and others) that fetches files to its own servers and streams them to your apps. The video comes straight from it. |
+| AIOStreams | An open server that finds the versions of a title through your debrid account. Volunteers run public ones; you can run your own. |
+| AIOMetadata | An open server that makes the rows, posters, title pages and search, and answers the apps. The hub keeps a setup there for each person. |
+| Jellyfin app | A player app that speaks Jellyfin’s language, such as Odin, Strand, Nuvio or one on a TV. It signs in to the hub; no Jellyfin server is needed. |
 | Whoever runs the hub | The manager: the one who set the hub up and looks after it. |
 | Your apps | Wherever you watch: the Jellyfin apps signed in to the hub. “Here” on the site means the site itself. |
 | Home | The rows you see when you open an app. Each person’s follows their group’s, which follows the hub’s, until changed. |
@@ -88,7 +92,7 @@ One word means one thing, everywhere: on the site, in the apps’ messages, in n
 | Connect and sync | Connecting Trakt or MDBList lets the hub read it. Sync lets the hub send it what you do. Sync is off until you turn it on. |
 | App password | What you type into your apps, from your Devices page. It is not the password for your page on the site. |
 | Watch session | People watching together. The play that leads counts for everyone who joined. |
-| Needs a look | The manager’s list of things they can act on, on top of People and of Hub, Status. Only when there is something. |
+| Needs a look | The manager’s list of things they can act on, on top of **People** and of **Hub → Status**. Only when there is something. |
 | In use and backup | On each Servers list, the top server is in use. The first working one below it is the backup, kept ready. |
 
 ## What it isn’t
@@ -103,3 +107,5 @@ One word means one thing, everywhere: on the site, in the apps’ messages, in n
 - **One site carries one hub.** Run your own. The author’s site is a private household hub and takes no sign-ups.
 - **Not affiliated.** AIOHub is an independent project, not part of or endorsed by AIOStreams, AIOMetadata, Jellyfin, Trakt,
   MDBList, TMDB, any debrid service or any player app.
+
+Next: [Run your own](setup.md).

@@ -52,14 +52,14 @@ Anime releases often carry two English tracks, one with every line and one with 
 as forced. The hub reads a track’s name before its flag: “Full”, “Dialogue” or “SDH” is every line; “Signs”, “Songs”, “Forced” or
 “Foreign parts” is only the text on screen. When you want every line, you get every line.
 
-- **Audio** starts in the original language by default (Japanese for most anime). Under Playback, Audio, it can start in your
+- **Audio** starts in the original language by default (Japanese for most anime). Under **Playback → Audio**, it can start in your
   language, or as the file says.
-- **Subtitles** come on when the audio isn’t in your language, by default. Playback, Subtitles also offers Always, Only forced lines,
+- **Subtitles** come on when the audio isn’t in your language, by default. **Playback → Subtitles** also offers Always, Only forced lines,
   Never, or As the file says.
 - **More subtitles** come from OpenSubtitles, and from SubSource if your hub has it, in your subtitle languages only, beside the
   file’s own.
 
-No Playback tab on your page? Whoever runs your hub sets these for you. An app with audio or subtitle settings of its own may follow
+No **Playback** tab on your page? Whoever runs your hub sets these for you. An app with audio or subtitle settings of its own may follow
 those instead: [Your apps](apps.md) says what to set in each.
 
 ### Skip buttons
@@ -85,13 +85,13 @@ your apps, Continue Watching, Next Up, your daily rows, Trakt and MDBList.
 - Open something and close it within a couple of minutes, and it isn’t marked. Your place stays where it was.
 - A download shapes your daily rows, but it’s never marked watched.
 - Mark something unwatched in an app, and it stays unwatched.
-- What you’ve watched, here, on Trakt or on MDBList, is left out of the rows that suggest something new. Under Playback, Watched
-  titles can also leave it out everywhere, or show it everywhere.
+- What you’ve watched, here, on Trakt or on MDBList, is left out of the rows that suggest something new.
+  **Playback → Watched titles** can also leave it out everywhere, or show it everywhere.
 
 ## Trakt and MDBList
 
 Connecting Trakt or MDBList only reads: your watchlist, your lists and what you watched there fill your rows. **Sync** is what
-writes, and it’s off until you turn it on, on your Accounts tab. [Your first day](first-day.md#trakt-and-mdblist) walks through
+writes, and it’s off until you turn it on, on your **Accounts** tab. [Your first day](first-day.md#trakt-and-mdblist) walks through
 connecting.
 
 With Trakt sync on:
@@ -101,16 +101,16 @@ With Trakt sync on:
   otherwise.
 - If Trakt is down when you finish, the finish is added later, dated when it ended.
 - A play you delete on Trakt stays deleted. The hub never sends it again.
-- If Trakt asks the hub to wait, what you do meanwhile waits in order, and your Accounts tab says until when.
+- If Trakt asks the hub to wait, what you do meanwhile waits in order, and your **Accounts** tab says until when.
 
 Trakt’s own site doesn’t steer your apps. An un-watch there is never followed. Drops, and saves on MDBList’s site, come over only if
-whoever runs your hub turns that on. **What sync does**, on your Accounts tab, says exactly what goes each way.
+whoever runs your hub turns that on. **Accounts → What sync does** says exactly what goes each way.
 
 ## Limits
 
 **A content limit**, Kids or Teens, means your rows, folders and search show only titles rated for it, and Kids also get rows and
 folders made for children. A title is judged by the first rating found: the country you watch in, then the US, then where the
-title is from. Rated nowhere, Teens lets it in and Kids leaves it out. If you may change your own limit, it’s under Playback.
+title is from. Rated nowhere, Teens lets it in and Kids leaves it out. If you may change your own limit, it’s under **Playback**.
 
 **A daily limit** is said as hours of watching. You get a notification at 80% of it, if that notification is on. Past it, you can
 still browse, and each title says how long until plays start again. Limits start again at midnight UTC; your page says how long
@@ -123,4 +123,4 @@ A player left paused still counts towards a daily limit. Close it, and you pick 
 **The exact rules:** [Features, exactly](dev/features.md#playing) (playing, search, history and Trakt) and
 [How the player apps behave](dev/players.md).
 
-Next: [Watching together](watching-together.md), [Your apps](apps.md), or [all the docs](README.md).
+Next: [Watching together](watching-together.md).

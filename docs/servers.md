@@ -15,7 +15,7 @@ and what is left to you.
 
 ## Two lists
 
-Under Hub, Status, the Servers card keeps a list for each: **Home and posters**, and **Streams**. The place on a list is the role:
+Under **Hub → Status → Servers**, the card keeps a list for each: **Home and posters**, and **Streams**. The place on a list is the role:
 
 - **The top server is in use.**
 - **The first working server below it is the backup.** Everyone’s setup is made there and kept the same as the one in use
@@ -115,3 +115,5 @@ Leaving old servers.
 ---
 
 **The exact rules:** [When a server fails](dev/failover.md): the trigger, the checks, what each step costs, and why.
+
+Next: [How Home is made](how-home-is-made.md).

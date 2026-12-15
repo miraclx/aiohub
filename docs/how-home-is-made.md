@@ -60,3 +60,5 @@ limit), and puts the rest in order. When something changes, only what depends on
 
 **The exact rules:** [The source graph](dev/graph.md) (each step, what it cost, what is left) and
 [What every row is made of](dev/rows.md) (each row as a formula).
+
+Next: [How daily rows are picked](daily-rows.md).

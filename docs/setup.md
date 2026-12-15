@@ -10,11 +10,11 @@ AIOHub runs as one Cloudflare Worker with a D1 database, and fits Cloudflare’s
 
 - **A Cloudflare account.** The Free plan is enough for a household: see [What it costs](#what-it-costs).
 - **A GitHub or GitLab account** for the Deploy button, or **Node 22 or newer** to set it up from a terminal.
-- **A debrid key:** TorBox, Real-Debrid, AllDebrid, Premiumize, Debrid-Link or EasyDebrid.
+- **A [debrid](introduction.md#the-words-we-use) key:** TorBox, Real-Debrid, AllDebrid, Premiumize, Debrid-Link or EasyDebrid.
 - **A free [TMDB](https://www.themoviedb.org/settings/api) key.** A free [MDBList](https://mdblist.com/preferences/) key is
   optional; it fills the rows by streaming service and by genre.
-- **An AIOStreams server and an AIOMetadata server.** A new site starts on the public ForTheWeak servers, and you can change them at
-  any time.
+- **An [AIOStreams](introduction.md#the-words-we-use) server and an [AIOMetadata](introduction.md#the-words-we-use) server.** A new
+  site starts on the public ForTheWeak servers, and you can change them at any time.
 
 If you want your own domain, decide before you invite anyone: see [Use your own domain](#use-your-own-domain).
 
@@ -66,13 +66,13 @@ Open the one-time link. The site takes you through six short steps:
 1. **Create your hub.** Choose a password. The site makes a hub code for you. You sign in with the two together, so save both.
 2. **Which servers should your hub use?** Keep the two the site recommends, or give your own. You can change them later.
 3. **Which account do your streams come from?** Paste a debrid key. The people you add never see it, and more can be added later
-   under Hub, Sources.
+   under **Hub → Sources**.
 4. **What fills Home?** Paste your TMDB key, and an MDBList key if you have one.
 5. **How should it pick streams?** Choose a starting quality for everyone. Anyone can be changed later.
 6. **Who’s first?** Add your first group and person. It can be you.
 
-Then, on Your account, add a passkey and make your recovery codes: any one of them, with your hub code, gets you back in if you
-lose your password. Turn on notifications under Hub, Status, so the hub can tell you when it needs you
+Then, on **Your account**, add a passkey and make your recovery codes: any one of them, with your hub code, gets you back in if you
+lose your password. Turn on notifications under **Hub → Status**, so the hub can tell you when it needs you
 ([Needs a look and notifications](running-your-hub.md#needs-a-look-and-notifications)).
 
 - *If you lose the claim code* before your hub is created: from a terminal, it is in `.instance.json`. With the button, set a new
@@ -84,11 +84,11 @@ lose your password. Turn on notifications under Hub, Status, so the hub can tell
 
 ![A person’s Invite card on a phone: their link, and a code to scan](images/invite.png)
 
-1. On People, press Add someone to Family (or whichever group they belong in), and type their name. You can start them from a
+1. On **People**, press **Add someone to Family** (or whichever group they belong in), and type their name. You can start them from a
    copy of someone’s setup.
-2. Press Add and get link. Their Invite card has their link, and a code to scan. Send them either one.
+2. Press **Add and get link**. Their Invite card has their link, and a code to scan. Send them either one.
 3. They open it and choose a password only they know. Their Devices page then shows the server address, their username and an app
-   password for any Jellyfin app. A TV uses Quick Connect instead.
+   password for any [Jellyfin app](introduction.md#the-words-we-use). A TV uses Quick Connect instead.
 
 Point them to [Your first day](first-day.md): it’s written for them.
 
@@ -108,7 +108,7 @@ Only the client ID is needed. Each person then connects their own Trakt account 
 
 ## Use your own servers
 
-Under Hub, Status, Servers, add your own AIOStreams and AIOMetadata servers to the lists, and drag one to the top to use it. Every
+Under **Hub → Status → Servers**, add your own AIOStreams and AIOMetadata servers to the lists, and drag one to the top to use it. Every
 app stays signed in. List a second server on each side as a backup, and the hub keeps it ready: [Servers and failover](servers.md) says what
 that buys. To change what a new hub starts with, see [Settings](configuration.md).
 
@@ -153,7 +153,7 @@ git push
 
 Cloudflare then builds and deploys by itself. Next time, only the last two lines are needed.
 
-**To check it worked,** open Hub, Status, Background work. Every job should show a recent run within ten minutes of the deploy.
+**To check it worked,** open **Hub → Status → Background work**. Every job should show a recent run within ten minutes of the deploy.
 
 ## What it costs
 
@@ -168,9 +168,11 @@ The Free plan allows 100,000 requests a day, and the database 5,000,000 rows rea
 - **At about 50 people on a busy day,** the day’s requests run out first. Then the apps and the site get errors until the count
   starts again at midnight UTC. Nothing is lost.
 - **The hub warns you first.** With `DAILY_REQUESTS` set, or the Free plan’s number assumed while it isn’t, you see a line on People
-  once a day passes 60%. Today, under Hub, Status, says what has been used so far.
+  once a day passes 60%. **Hub → Status → Today** says what has been used so far.
 - **Several hubs on one site add up,** and every hub on it shares the same allowance. A site carries one hub unless you raise
   `MAX_HUBS`: read [Hosting for others](dev/limits.md#hosting-for-others) before you do.
 
 Cloudflare’s paid plan is $5 a month and lifts every one of these far past what a hub needs. A household doesn’t need it. The
 measurements behind these numbers are in [Cost and capacity](dev/limits.md).
+
+Next: [Running your hub](running-your-hub.md).

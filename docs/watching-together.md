@@ -9,7 +9,7 @@ whoever pressed play would have it marked watched.
 
 ## Turning it on
 
-Watching together is off until you turn it on. Under **You**, turn on **Let people invite me to watch together**. Only people who
+Watching together is off until you turn it on. Turn on **You → Let people invite me to watch together**. Only people who
 turned it on can be asked, and only their names are listed for others to pick. With it off, nobody can invite you, and others
 here don’t see your name.
 
@@ -104,4 +104,4 @@ apps go back too: the watched mark goes, unless Priya had watched it before, and
 
 **The exact rules:** [Features, exactly](dev/features.md#history-and-tracking), under Watching together.
 
-Next: [Your apps](apps.md), [Your first day](first-day.md), or [all the docs](README.md).
+Next: [Good to know](good-to-know.md).
