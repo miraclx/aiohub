@@ -1,0 +1,107 @@
+# What AIOHub is
+
+What AIOHub does, how its parts fit together, who does what, and the words these pages use.
+
+![A person’s Home on the hub’s website](images/home.png)
+
+## What it does
+
+AIOStreams finds what plays. AIOMetadata builds the rows and answers the apps. Trakt and MDBList remember what you watched. Each is
+good at its one job, for one setup at a time.
+
+AIOHub sits above them. It knows everyone it looks after and what’s worth watching, and keeps it all working together, whatever is
+down. In practice that means:
+
+- **One address.** Everyone signs in to the same server address from any Jellyfin app, on a phone, a computer or a TV.
+- **Each person their own.** Their own Home, daily rows, watch history, playback settings and devices, and their own Trakt and
+  MDBList if they want them.
+- **It keeps working.** Home opens at once from the last copy kept, even while a server is down. A failing server is passed over, and
+  the hub moves everyone to a backup by itself when it has to.
+- **One small website.** Whoever runs the hub sets it up and looks after it there. Each person has a page of their own there too.
+
+Every change to AIOHub is checked against [What AIOHub is for](vision.md).
+
+## How it fits together
+
+```mermaid
+flowchart LR
+  apps["Your apps<br/>phone, computer, TV"] --> hub["Your hub"]
+  hub --> aiom["AIOMetadata<br/>Home, titles, search"]
+  hub --> aios["AIOStreams<br/>what plays"]
+  hub <--> trackers["Trakt and MDBList<br/>what you watched"]
+  hub --> tmdb["TMDB<br/>about titles"]
+  apps -. "video and artwork" .-> kept["Your debrid service<br/>and artwork hosts"]
+```
+
+- **Your apps** sign in to the hub as they would to a Jellyfin server. Each app gets a sign-in of its own, which can be seen and
+  signed out on the site. An app never sees the keys behind it.
+- **AIOMetadata** gives each person their Home, title pages and search. The hub makes a setup there for each person and keeps it
+  matching what is chosen on the site. It only touches setups it made itself.
+- **AIOStreams** finds the versions of a title through your debrid account. The hub keeps its own setup there, and asks it on
+  everyone’s behalf.
+- **Trakt and MDBList** belong to each person, connected only if they want. The hub reads them to fill rows, and writes to them only
+  with sync on.
+- **TMDB** tells the hub about titles: release dates, people, ratings and what’s trending.
+- **Video and artwork never pass through the hub.** They go straight from the device to where they’re kept.
+
+The hub itself is one small program and its database, and the same program serves the website. [Run your own](setup.md#before-you-start)
+says where it runs and what you need.
+
+### What happens when
+
+- **Someone changes a setting on the site.** The hub updates that person’s setups, and their apps show it on the next refresh.
+- **Someone presses play.** Their app sends their progress to the hub. That fills Activity and Recently Watched, and, with sync on,
+  their Trakt or MDBList.
+- **Someone finishes something.** Their daily rows are worked out again from what they just finished, up to three times a day.
+- **In the background**, a few minutes apart, the hub does the slow work a person at a time: the day’s picks, the Recommended rows,
+  syncs, and anything that has to be tried again. Hub, Status, Background work shows each job and when it runs next.
+
+### What it keeps
+
+The hub’s database holds people and groups, their settings, signed-in devices, what was played, each day’s picks and connected
+accounts. Keys are locked before they are stored, and passwords are hashed or locked. There are no ads and no analytics, and nothing
+is sold or shared. [Privacy](../PRIVACY.md) has the full list.
+
+## Who does what
+
+- **Whoever runs the hub** (the manager, in these pages) creates it and looks after it: they invite people, put them in groups,
+  shape Homes, choose playback and sources, set limits, and pick the servers. They see what is watched in the hub’s apps and on
+  which devices. They never see the password someone chooses for their page, and once someone has joined, only that person
+  connects their Trakt or MDBList or turns their sync on.
+- **The people in it** (members) each have a page of their own, opened with a password only they know. There they find their
+  devices and app password, their Trakt and MDBList, their notifications, watching together, their theme, and Leave this hub.
+- **Groups** such as Family or Friends share a Home and playback settings. Settings pass from the hub to a group to a person, and
+  each level changes only what it wants; the rest follows the level above.
+
+What a member may change is up to the manager, person by person: arranging their own Home, adding rows to it, changing playback, and
+changing their own content limit. A person’s name is the manager’s to set: it is their sign-in name in their apps too.
+
+[Your first day](first-day.md) is the member’s side, and [A manager’s week](managers-week.md) the manager’s.
+
+## The words we use
+
+One word means one thing, everywhere: on the site, in the apps’ messages, in notifications and in these pages.
+
+| Word | What it means |
+| --- | --- |
+| Hub | A household or group of friends on one address, and the site that runs it. |
+| Whoever runs the hub | The manager: the one who set the hub up and looks after it. |
+| Your apps | Wherever you watch: the Jellyfin apps signed in to the hub. "Here" on the site means the site itself. |
+| Home | The rows you see when you open an app. Each person’s follows their group’s, which follows the hub’s, until changed. |
+| Daily rows | Rows picked for one person each day from what they watch and what’s going on. Each says why it’s there. |
+| Marked watched | Finished (80% of the way through) or ticked. The same on every row, in every app and on every account. |
+| Connect and sync | Connecting Trakt or MDBList lets the hub read it. Sync lets the hub send it what you do. Sync is off until you turn it on. |
+| App password | What you type into your apps, from your Devices page. It is not the password for your page on the site. |
+| Watch session | People watching together. The play that leads counts for everyone who joined. |
+| Needs a look | The manager’s list of things they can act on, on top of People and of Hub, Status. Only when there is something. |
+| In use and backup | On each Servers list, the top server is in use. The first working one below it is the backup, kept ready. |
+
+## What it isn’t
+
+- **Not a player.** AIOHub ships no app and holds no video. It works with the Jellyfin apps people already have, and needs
+  AIOStreams, AIOMetadata and a debrid account behind it.
+- **Not a tracker.** Trakt and MDBList remember what you watched. The hub reads them, and with sync on it sends them what you do.
+  It never sends a notification about what’s new to watch.
+- **One copy carries one hub.** Run your own. The author’s site is a private household hub and takes no sign-ups.
+- **Not affiliated.** AIOHub is an independent project, not part of or endorsed by AIOStreams, AIOMetadata, Jellyfin, Trakt,
+  MDBList, TMDB, any debrid service or any player app.
