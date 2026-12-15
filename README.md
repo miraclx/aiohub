@@ -19,12 +19,18 @@
   <img src="docs/images/daily-row.png" width="200" alt="A daily row on a phone: why it was picked, Keep, and the day’s other options">
 </p>
 
-## Goodbye intricacies
+## Coming from Stremio?
 
-No config pages, no setup links, no copying keys between servers. You choose things on one website, in plain words. Behind it, the
-hub makes and keeps everyone’s setup on your AIOMetadata and AIOStreams servers, keeps a backup of each ready, moves everyone over
-when one dies, brings their history along, and clears your keys off the old one. You never see any of it, and
-neither do your people: they open their app, and it works.
+Keep what your addons do, and lose the shared account. Your people get AIOStreams’ streams and AIOMetadata’s rows in a Jellyfin
+app (Odin, Strand, Nuvio, a TV), each signed in as themselves: their own Continue Watching, history and Trakt. Nobody needs a
+Stremio account, and nobody pastes an addon link.
+
+## Already running AIOStreams and AIOMetadata for others?
+
+Stop building configs by hand. You choose things on one website, in plain words: one Home for the hub, changed for a group or a
+person. Behind it, the hub makes and keeps everyone’s setup on your servers, keeps a backup of each ready, moves everyone over when
+one dies, brings their history along, and clears your keys off the old one. You never see any of it, and neither do your people:
+they open their app, and it works.
 
 ## Picks that know you
 
