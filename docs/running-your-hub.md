@@ -1,36 +1,47 @@
 # Running your hub
 
-Everything whoever runs a hub does on the site, by task. The site has three places: **People**, **Activity** and **Hub**. Hub has
-five tabs: Home, Playback and Sources for what everyone starts with, Status for how it all stands, and General for the hub itself.
+Everything you do on the site as the one who runs a hub, task by task. The site has three places: **People**, **Activity** and
+**Hub**. Hub has five tabs:
+
+- **Home**, **Playback** and **Sources**: what everyone starts with
+- **Status**: how everything stands
+- **General**: the hub itself
 
 ![People: everyone in the hub by group, with where each of them stands](images/people.png)
 
 ## Adding people
 
-On People, everyone is listed by group, with where each person stands: “Hasn’t joined yet”, “Watched today · 6 h this week”, “Past
-today’s limit” or “Left”, and a green dot while they’re watching.
+**People** lists everyone by group, with where each person stands: “Hasn’t joined yet”, “Watched today · 6 h this week”, “Past
+today’s limit” or “Left”. A green dot shows while someone is watching.
 
 <img src="images/invite.png" width="300" align="right" alt="Priya’s Invite card on a phone: their link, and a code to scan">
 
-Press **Add someone to Friends**, type their name, and choose **Start from**: the group’s Home and playback, or a copy of someone’s
-setup (their Home, playback and permissions, never their accounts, devices or history). **Add and get link** opens their Invite
-card: a link, and a code to scan. Send either. They choose a password only they know, and [Your first day](first-day.md) is
-theirs from there.
+Press **Add someone to Friends** and type their name. Under **Start from**, choose either the group’s Home and playback, or a copy of
+someone’s setup. A copy brings that person’s Home, playback and permissions, never their accounts, devices or history. **Add and get
+link** opens their Invite card, with a link and a code to scan. Send either one. They choose a password only they know, and
+[Your first day](first-day.md) takes them from there.
 
-Under **Priya can**, choose what they may change themselves: Arrange their Home, Add their own rows, Change playback, and Change
-their content limit. Their name is yours to set: it’s their sign-in name in their apps too.
+Under **Priya can**, choose what they may change themselves:
 
-**+ New group** adds a group, and **Make a copy**, in a group’s or a person’s Settings, makes one with the same setup. Moving someone
-to another group keeps their own changes. A hub has no set number of people.
+- Arrange their Home
+- Add their own rows
+- Change playback
+- Change their content limit
+
+Their name is yours to set, because it’s also their sign-in name in their apps.
+
+**+ New group** adds a group. **Make a copy**, in a group’s or a person’s Settings, makes a new one set up the same way. When you
+move someone to another group, they keep their own changes. A hub has no set number of people.
 
 <br clear="right">
 
 - **For a child or a shared TV,** press Open link on the Invite card and choose the password yourself.
-- **A link went somewhere it shouldn’t?** New link. The old one stops working at once, and their password and sign-ins stay.
+- **A link went somewhere it shouldn’t?** Press New link. The old one stops working at once, and their password and sign-ins stay
+  as they are.
 - **A forgotten password?** Reset, under Forgotten password in their Settings, sends a new invite link. Their apps stay signed in.
-- **Their page is theirs.** Opening their link after they’ve joined asks for their password, even in your browser. Once they’ve
-  joined, only they connect their Trakt or MDBList and change their syncs. Before that, you can connect their accounts with them,
-  from their **Accounts** tab; Trakt sync still waits for them.
+- **Their page is theirs.** Once they’ve joined, opening their link asks for their password, even in your browser. Only they can
+  then connect their Trakt or MDBList and change their syncs. Before they join, you can connect their accounts with them from their
+  **Accounts** tab, but turning on Trakt sync still waits for them.
 
 ## Homes
 
@@ -40,21 +51,29 @@ to another group keeps their own changes. A hub has no set number of people.
   <img src="images/home-editor.png" width="640" alt="The Home editor: every row in order, each with its posters, its switch and whose it follows">
 </picture>
 
-A Home has three levels: the hub’s, a group’s and a person’s. Each part follows the level above until it’s changed here: a row’s
-switch, name, place and Shuffle, and each folder. A row says whose it follows (“Everyone”, or the group’s name), or “Changed · reset”.
-A change above reaches every Home that hasn’t changed that part, and never one that has.
+A Home has three levels: the hub’s, a group’s and a person’s. Each part of a Home follows the level above until it is changed at
+its own level. The parts are a row’s switch, its name, its place and its Shuffle, and each folder. Each row says whose Home it follows
+(“Everyone”, or the group’s name), or “Changed · reset” once it has been changed. A change at a higher level reaches every Home that
+hasn’t changed that part, and never one that has.
 
 - **Drag** a row to place it. Only that row moves.
-- **Switch** a row off and it stays in its place, greyed, ready to be planned.
-- **Add row:** ready-made rows (film series, studios, seasons and more), a list from MDBList, Trakt or Letterboxd by its link, lists
-  people shared with the hub (“Shared by Nora”), and more [daily rows](daily-rows.md) beyond the five a new Home has.
+- **Switch** a row off, and it stays in its place, greyed. You can still drag it, so you can arrange the order before you turn it
+  on.
+- **Add row** offers:
+  - ready-made rows (film series, studios, seasons and more)
+  - a list from MDBList, Trakt or Letterboxd, by its link
+  - lists people shared with the hub (“Shared by Nora”)
+  - more [daily rows](daily-rows.md), beyond the five a new Home has
 - **Folders** on Services, Genres and list rows can be hidden, renamed or moved.
 - **Shuffle** gives a row a new order each day, different for each person.
 - **Kinds of pick**, under the rows, ranks what the daily rows may hold.
 
-Continue Watching, Next Up and Upcoming come first in every app and can’t be moved. Someone with only Arrange their Home switches
-and reorders rows, but can’t add. To undo every change at one level at once: **Back to the starting Home** (the hub’s), **Use the
-hub’s Home again** (a group’s) or **Go back to Family’s Home** (a person’s).
+Continue Watching, Next Up and Upcoming come first in every app and can’t be moved. Someone allowed only to arrange their Home can
+switch rows off and reorder them, but can’t add rows. To undo every change at one level at once, press:
+
+- **Back to the starting Home** on the hub’s Home
+- **Use the hub’s Home again** on a group’s
+- **Go back to Family’s Home** on a person’s
 
 **Catalogs**, at the top of **Hub → Home**, holds the hub’s two keys. TMDB builds the rows. MDBList builds Services and Genres: a
 folder for every streaming service and every genre, each blended daily from several lists. Without an MDBList key, those two rows
@@ -64,49 +83,53 @@ stay off. [How Home is made](how-home-is-made.md) says where every row’s title
 
 ![Picking a stream: quality, largest file, instant streams first and how long to look](images/playback.png)
 
-**Playback** is set for the hub, a group or a person, and follows the level above the same way.
+**Playback** is set for the hub, a group or a person, and follows the level above in the same way.
 
 - **Quality:** Data saver (small files, up to about 3 GB a film, quickest to start), Balanced or Best. **Largest file** caps the
-  size. **Instant streams first** puts what the debrid account already has, which plays at once, above what has to download.
-  **How long to look**: Fast stops within 8 seconds once a few instant streams turn up, Thorough waits for every source.
-- **Audio** and **Subtitles:** each person’s languages, and when subtitles come on. Each version then starts on that audio and the
-  subtitles that go with it: [Audio and subtitles, as a pair](watching.md#audio-and-subtitles-as-a-pair).
+  size. **Instant streams first** puts what the debrid account already has, which plays at once, above what has to download first.
+  **How long to look**: Fast stops within 8 seconds once a few instant streams turn up, and Thorough waits for every source.
+- **Audio** and **Subtitles:** each person’s languages, and when subtitles come on. Each version then starts in that audio, with
+  the subtitles that go with it: [Audio and subtitles, as a pair](watching.md#audio-and-subtitles-as-a-pair).
 - **Watched titles:** left out of suggestions, left out everywhere, or shown everywhere.
-- **Hide episode spoilers** blurs the pictures of episodes not watched yet. Hide unreleased titles, and posters with ratings or an
-  age rating.
+- **Hide episode spoilers** blurs the pictures of episodes not watched yet. Playback also offers Hide unreleased titles, and posters
+  with ratings or an age rating.
 - **Skip buttons** for intros, recaps and credits: one switch for the whole hub.
 
-**Hub → Sources** holds the debrid accounts: several if you like. A group or a person goes on another under **Debrid account**, on
-their own **Sources** tab. Nobody else sees the keys. **Stream sources** are the addons searched for streams, switched on or off for
-the hub, a group or a person; add another by its manifest link. Stream labels (Standard, Full, Compact or your own) set how each
-version shows in the apps: Standard and Compact lead with how soon it plays (⚡ at once) and the picture (🔥 4K down to 💩 below 720p).
-A SubSource key adds SubSource’s subtitles beside OpenSubtitles’.
+**Hub → Sources** holds the debrid accounts, and you can add several. To put a group or a person on a different one, choose it under
+**Debrid account** on their own **Sources** tab. Nobody else sees the keys.
 
-Real-Debrid allows one IP at a time, so people watching from different places can trip it. A proxy set in AIOStreams avoids that.
+**Stream sources** are the addons searched for streams. Switch each on or off for the hub, a group or a person, and add another by
+its manifest link. **Stream labels** (Standard, Full, Compact or your own) set how each version shows in the apps. Standard and
+Compact lead with how soon a version plays (⚡ at once) and its picture quality (🔥 for 4K, down to 💩 for below 720p). A SubSource
+key adds SubSource’s subtitles beside those from OpenSubtitles.
+
+Real-Debrid allows one IP address at a time, so people watching from different places can trip it. A proxy set in AIOStreams avoids
+that.
 
 ## Limits
 
 ![A group’s daily limit: a share of the hub’s budget, said as hours of watching](images/limits.png)
 
 **Content limits**, under **Playback**, are Kids (up to 10) or Teens (up to 14), for a person or a group. Rows, folders and search
-then show only titles rated for it, read from every country’s ratings: the person’s country first, then the US, then where the title
-is from. Rated nowhere, Teens lets it in and Kids leaves it out. Kids also get rows and folders made for children. AIOMetadata’s own
-rows, such as its search and More like this, go by the US rating alone. A newly limited person’s rows can look short for up to an
-hour while ratings are looked up.
+then show only titles rated for that limit. Ratings are read from every country: the person’s country first, then the US, then
+where the title is from. A title rated nowhere is let in under Teens and left out under Kids. Kids also get rows and folders made
+for children. AIOMetadata’s own rows, such as its search and More like this, go by the US rating alone. When you limit someone, their
+rows can look short for up to an hour while ratings are looked up.
 
-**Daily limits**, in a person’s or a group’s Settings, are a share of the hub’s daily budget, from 5% to 100%, said as watching time
-(“40% · about 4 hours of watching a day”). Past it, browsing still works, and each title says how long until plays start again, at
-midnight UTC. Shares may add up to more than 100%: each person is measured against their own, and the budget holds the total.
-**Add 10% today** gives a tenth more, for today only, and reaches their apps within twenty seconds.
+**Daily limits**, in a person’s or a group’s Settings, are a share of the hub’s daily budget, from 5% to 100%. The share is shown as
+watching time (“40% · about 4 hours of watching a day”). Past their limit, people can still browse, and each title says how long
+until they can play again, at midnight UTC. Shares may add up to more than 100%: each person is measured against their own share,
+and the budget caps the total. **Add 10% today** gives someone a tenth more, for today only, and reaches their apps within twenty
+seconds.
 
 **Pause playing**, in the same Settings, stops anything new from playing for a person or a group. They can still browse and search,
 and anything already playing runs to its end.
 
 <img src="images/today.png" width="640" alt="Today: about 310 of 20,000 requests used, by app and by person">
 
-**Today**, under **Hub → Status**, is what the hub has used today, by app and by person. At its foot is the **daily budget**: the most the
-hub uses in a day. Once reached, nothing new plays for anyone until midnight UTC, and Needs a look offers Add 10% today for the hub.
-With no budget there is no cap, and daily limits can’t be set.
+**Today**, under **Hub → Status**, shows what the hub has used today, by app and by person. At its foot is the **daily budget**: the
+most the hub may use in a day. Once the budget is reached, nothing new plays for anyone until midnight UTC, and Needs a look offers
+Add 10% today for the whole hub. With no budget set there is no cap, and daily limits can’t be set.
 
 ## Activity
 
@@ -116,38 +139,54 @@ With no budget there is no cap, and daily limits can’t be set.
   <img src="images/activity.png" alt="Watching now: who is watching what, how far in, and on which device">
 </picture>
 
-**Activity** shows who is watching what right now, and what was watched before: how far in, on which device, roughly where, and
-which version (“1080p · 12.4 GB”). It also lists downloads, plays an app never reported, and watchlist changes made in the apps. A
-watch session is one line on everyone’s: “Jonah +1”. Show picks groups and people; a name opens that person’s own Activity. Lines go
-after half a year.
+**Activity** shows who is watching what right now, and what was watched before. Each entry says how far in, on which device,
+roughly where, and which version (“1080p · 12.4 GB”). Activity also lists:
 
-A person’s **Devices** tab lists every app signed in as them, when it was last seen and roughly where. Rename one or sign it out.
-Above the list is what they type into an app, their app password included, so you can help them set one up. A TV’s Quick Connect
-link opened in your browser asks who the TV is for, and signs it in as them, never as you.
+- downloads
+- plays an app never reported
+- watchlist changes made in the apps
 
-What you see, and what you never see, is the list your people read: [Who sees what](first-day.md#who-sees-what).
+When people watch together, the play shows as a single entry, such as “Jonah +1”, and a tap on it lists everyone who was there. To
+see only some people, use **Show** to pick groups or people. Pick one person, or press a name on an entry, to open that person’s own
+Activity. Entries are deleted once they are six months old.
+
+A person’s **Devices** tab lists every app signed in as them, when it was last seen and roughly where. You can rename an app or sign
+it out. Above the list is what they type into an app, including their app password, so you can help them set one up. If you open a
+TV’s Quick Connect link in your browser, it asks who the TV is for and signs it in as them, never as you.
+
+What you see, and what you never see, is the same list your people read: [Who sees what](first-day.md#who-sees-what).
 
 ## Needs a look and notifications
 
-![Needs a look: one line, with what you can do about it](images/needs-a-look.png)
+![Needs a look with one entry: no backup downloaded in 7 days](images/needs-a-look.png)
 
-**Needs a look** sits on top of **People** and of **Hub → Status**, only when there is something you can act on: Trakt to sign in to again,
-MDBList refusing a key, someone’s apps failing to sign in for half an hour, an app that stops sending someone’s progress, a player
-left paused using up requests, someone at today’s limit, someone who left, the hub at its budget, no backup in 7 days, old setups a
-server hasn’t removed. Each line has what you can do about it beside it.
+**Needs a look** appears at the top of **People** and of **Hub → Status** only when there is something you can act on, such as:
 
-What puts itself right never goes there: Trakt or MDBList not answering, or Trakt asking the hub to wait. **Background work**, under
-**Hub → Status**, says those: one line while all is well (“All 20 jobs on time · last ran at 12:04”), and behind Show jobs, every job, when
-it ran, when it runs next and how far it is (“4 of 11 Homes”).
+- someone’s Trakt needs signing in to again
+- MDBList refuses someone’s key
+- someone’s apps have failed to sign in for half an hour
+- an app stops sending someone’s progress
+- a player left paused is using up requests
+- someone has reached today’s limit
+- someone left the hub
+- the hub has reached its daily budget
+- no backup has been downloaded in 7 days
+- an old server still hasn’t removed the setups the hub left there
+
+Each entry comes with what you can do about it.
+
+Problems that put themselves right never go there, such as Trakt or MDBList not answering, or Trakt asking the hub to wait.
+**Background work**, under **Hub → Status**, reports those instead. When all is well it shows a single summary (“All 20 jobs on time ·
+last ran at 12:04”). Behind **Show jobs** is every job, with when it ran, when it runs next and how far it has got (“4 of 11 Homes”).
 
 <img src="images/notifications.png" width="300" align="right" alt="The Notifications card on a phone, turned on">
 
-**Notifications**, under **Hub → Status**, are off until you turn them on, device by device, with nothing to install. On an iPhone or iPad,
-add the hub to your Home Screen first and open it from there. Lines come titled **Switched Servers** when the hub acted by itself,
-and **Needs a Look** when it needs you. Each is sent once, and none says what anyone watches. **Also send them to ntfy, Discord,
-Slack or another address** adds one more place, proved with a six-digit code.
+**Notifications**, under **Hub → Status**, are off until you turn them on, device by device, with nothing to install. On an iPhone or
+iPad, add the hub to your Home Screen first and open it from there. A notification is titled **Switched Servers** when the hub acted
+by itself, and **Needs a Look** when it needs you. Each one is sent once, and none says what anyone watches. **Also send them to
+ntfy, Discord, Slack or another address** adds one more place to send them, confirmed with a six-digit code.
 
-Your people get their own notifications, about their own daily limit, Trakt, their apps and their watch sessions.
+Your people get their own notifications, about their own daily limit, their Trakt, their apps and their watch sessions.
 
 <br clear="right">
 
@@ -156,21 +195,23 @@ Your people get their own notifications, about their own daily limit, Trakt, the
 
 ## Backup and upkeep
 
-- **Download a backup**, under **Hub → General**: the whole hub in one file, locked with a passphrase only you know. After 7 days without
-  one, Needs a look reminds you. A new site can start from it, with every sync off.
-- **Update** when there’s a new version: [Keep it up to date](setup.md#keep-it-up-to-date). Nobody signs in again.
-- **Servers:** list a backup for each, and the hub keeps it ready. [Servers and failover](servers.md).
-- **Name**, under **Hub → General**: what apps and Trakt call your hub. It’s the same for everyone, as apps read it before anyone
-  signs in.
-- **Advanced**, under **Hub → General**, lists every person’s own setup on the servers with its way in, for a look by hand.
-- **Refresh address**, under **Hub → Status**: for apps that only look for new rows when told, an address the hub calls each time a Home
-  change reaches the apps. If the refresher is something people sign up to themselves, put its page under **A page people can open
-  to set this up**, and their **Devices** tab links there.
-- **Your account:** your hub code, your passkeys, your recovery codes, and every browser you’re signed in on. Lost your password?
-  **Forgot your password?**, on the sign-in page, takes one recovery code and a new password; it removes your passkeys and signs
-  out everywhere else.
+- **Download a backup**, under **Hub → General**: the whole hub in one file, locked with a passphrase only you know. After 7 days
+  without one, Needs a look reminds you. A new site can start from it, with everyone’s sync turned off.
+- **Update** when there’s a new version: [Keep it up to date](setup.md#keep-it-up-to-date). Nobody has to sign in again.
+- **Servers:** add a backup to each list, and the hub keeps everyone set up there, ready to take over.
+  [Servers and failover](servers.md).
+- **Name**, under **Hub → General**: what apps and Trakt call your hub. It’s the same for everyone, because apps read it before
+  anyone signs in.
+- **Advanced**, under **Hub → General**, lists every person’s own setup on the servers and lets you open each one there, to change
+  by hand anything the site doesn’t offer.
+- **Refresh address**, under **Hub → Status**, is for apps that look for new rows only when told to. The hub calls this address each
+  time a change to a Home reaches the apps. If people sign up to the refresher themselves, put its sign-up page under **A page people
+  can open to set this up**, and their **Devices** tab links there.
+- **Your account** holds your hub code, your passkeys, your recovery codes, and every browser you’re signed in on. Lost your
+  password? **Forgot your password?**, on the sign-in page, takes one recovery code and a new password. It also removes your passkeys
+  and signs you out everywhere else.
 - **Background work falling behind?** Turn on `RUN_EVERY_MINUTE` ([Settings](configuration.md)).
-- **Closing the hub?** **Delete this hub**, on **Your account**, offers a backup first.
+- **Closing the hub?** **Delete this hub**, on **Your account**, offers you a backup first.
 
 ---
 

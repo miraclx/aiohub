@@ -1,6 +1,6 @@
 <p align="center"><img src="public/favicon.svg" width="88" alt=""></p>
 <h1 align="center">AIOHub</h1>
-<p align="center"><b>All-in-one, for everyone.</b></p>
+<p align="center"><b>Your own streaming service, for your people.</b></p>
 <p align="center">
   Everyone you share with gets their own Home, history and daily picks, in the Jellyfin app they like.<br>
   You run it all from one website, with nothing to set up by hand, and it keeps playing when a server fails.<br>
@@ -21,49 +21,53 @@
 
 ## Wherever you’re starting from
 
-- **Sharing one Stremio account?** Everyone gets their own instead, in a Jellyfin app: their own Continue Watching, history and
-  Trakt, with the same streams and rows your addons give you. Nobody needs a Stremio account or an addon link.
-- **Keeping AIOStreams and AIOMetadata running for other people?** That work moves behind one website. You choose in plain words,
-  and the hub makes and keeps everyone’s setup, keeps a backup server ready, moves everyone when one dies, brings their history
-  along and clears your keys off the old one.
-- **Running a Plex or Jellyfin server at home?** The same kind of apps, with no library to keep: no disks, no downloads, no \*arr.
-  Titles play straight from your debrid service, in any Jellyfin app.
+- **Sharing one Stremio account?** Everyone gets an account of their own instead, in a Jellyfin app, with their own Continue
+  Watching, history and Trakt. They get the same streams and rows your addons give you, and nobody needs a Stremio account or an
+  addon link.
+- **Keeping AIOStreams and AIOMetadata running for other people?** All of that work moves behind one website. You choose in plain
+  words, and the hub sets everyone up on your servers and keeps them up to date. It keeps a backup server ready. If the main one
+  dies, it moves everyone there, brings their history along and clears your keys off the old one.
+- **Running a Plex or Jellyfin server at home?** You get the same kind of apps with no library to look after: no disks, no
+  downloads, no \*arr. Titles play straight from your debrid service, in any Jellyfin app.
 
 ## Picks that know you
 
 - **Daily rows, for each person, every day.** “Before Dune: Part Three”. “Miyazaki, director of Spirited Away”. “Top 10 movies
-  on Netflix in Nigeria”. “Because you watched Percy Jackson”. Each says why it’s there. Nobody writes them in by hand.
-- **Picked again the moment you finish.** Finish a film or an episode, and your daily rows are worked out again from what you just
-  watched. Your apps have them within seconds.
-- **Search that understands you:** typos, years, people, studios, services, even “like Arrival”.
-- **A folder for every service and genre,** ready-made rows, and any list from Trakt, MDBList or Letterboxd by its link.
+  on Netflix in Nigeria”. “Because you watched Percy Jackson”. Each row says why it’s there, and nobody writes them in by hand.
+- **Picked again the moment you finish.** Finish a film or an episode, and your daily rows are picked again from what you just
+  watched. Your apps have the new rows within seconds.
+- **Search that understands you.** It copes with typos and years, finds people, studios and streaming services, and even
+  understands “like Arrival”.
+- **A folder for every streaming service and genre,** ready-made rows, and any Trakt, MDBList or Letterboxd list, added by its link.
 
 [How daily rows are picked](docs/daily-rows.md)
 
 ## Plays right, first time
 
-- **Their language, and the subtitles that go with it.** Japanese audio starts with English subtitles for every line, an English
-  dub with none. A “Full” track is told from a “Signs” one, so anime never loses a line.
-- **The right file on top,** so auto-play is safe. Home Before Dark’s files sink below Dark’s, as do samples, wrong years and two
-  episodes in one.
-- **Their place follows the last screen they used.** Stop on the TV, carry on in bed: the paused TV can’t pull it back.
+- **Your language, and the subtitles that go with it.** Japanese audio starts with English subtitles for every line, and an
+  English dub starts with none. A “Full” subtitle track is told apart from a “Signs” one, so anime never loses a line.
+- **The right file on top,** so auto-play is safe. When you ask for Dark, the files for Home Before Dark sink below Dark’s. So do
+  samples, files from the wrong year, and files with two episodes in one.
+- **Your place follows the last screen you used.** Stop on the TV and carry on in bed: the paused TV can’t pull your place
+  back.
 
 [Playing](docs/watching.md#playing)
 
 ## Never down
 
-- **A stream that fails is fetched from the next server on the same request.** Your people never notice.
+- **If a streams server fails, the next one is asked on the same request.** Your people never notice.
 - **Press play and it plays,** even if the server behind it restarts that second.
-- **The Home server dies, everyone moves.** In about three minutes, with their history, without signing in again. You get one line on
-  your phone.
-- **Home opens instantly,** from a copy the hub keeps, and still opens while the server behind it is down: each Home up to three days
-  old.
-- **No single source can blank a row.** Trending, Top Rated and Popular are made by the hub itself, each with a stand-in.
+- **If the server behind Home dies, everyone moves.** Within about three minutes, the hub moves everyone to the backup server,
+  history included, and nobody has to sign in again. You get a notification on your phone saying what happened.
+- **Home opens instantly.** The hub saves the last Home each person’s apps were shown, and opens that at once. It still opens while
+  the server behind it is down, from a saved Home up to three days old.
+- **No single source can empty a row.** The hub makes Trending, Top Rated and Popular itself, and each has a second source to fall
+  back on.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/failover.png">
   <source media="(prefers-color-scheme: light)" srcset="docs/images/failover-light.png">
-  <img src="docs/images/failover.png" alt="Home and posters after a move: the backup in use since 8:48 PM, and history brought over for 5 people">
+  <img src="docs/images/failover.png" alt="Home and posters after the hub switched servers: the backup in use since 8:48 PM, and history brought over for 5 people">
 </picture>
 
 [Servers and failover](docs/servers.md) · [How Home is made](docs/how-home-is-made.md)
@@ -72,10 +76,10 @@
 
 <img src="docs/images/tv.png" width="240" align="right" alt="Approving a TV’s sign-in code on a phone">
 
-- **One address, a sign-in each,** in Odin, Strand, Nuvio or any Jellyfin app. Their own Home, history, Trakt and devices. Nothing
-  mixes, and nothing reaches their Trakt until they turn sync on.
-- **A TV signs in with a code** approved from a phone. No password typed with a remote.
-- **Watch together.** Ask someone, they tap Join, and what one of you plays counts for everyone in the session.
+- **One address, and a sign-in for each person,** in Odin, Strand, Nuvio or any Jellyfin app. Each person has their own Home,
+  history, Trakt and devices. Nothing mixes, and nothing reaches anyone’s Trakt until they turn sync on.
+- **A TV signs in with a code** that you approve from your phone. Nobody types a password with a remote.
+- **Watch together.** Ask someone, they tap Join, and whatever one of you plays counts for everyone in the session.
 
 [Your first day](docs/first-day.md) · [Your apps](docs/apps.md)
 
@@ -83,10 +87,10 @@
 
 ## You, in control
 
-- **Watching now:** the whole hub at a glance. Who is watching what, how far in, on which device.
-- **One Home, changed where it matters:** for the hub, a group or one person.
-- **Kids and Teens limits,** and daily limits in hours of watching.
-- **A debrid account per group or person.** Nobody else sees the keys.
+- **Watching now.** The whole hub at a glance: who is watching what, how far in, and on which device.
+- **One Home, changed only where it matters.** Set it for the hub, then change it for a group or for one person.
+- **Kids and Teens limits,** and daily limits counted in hours of watching.
+- **A debrid account for any group or person.** Nobody else sees the keys.
 - **Told only when you can act,** on the site and on your phone.
 
 [Running your hub](docs/running-your-hub.md)
@@ -98,22 +102,23 @@ and use every day, and it’s made with care. If it suits your home too, wonderf
 
 ## Free, one click
 
-A household runs on the free hosting plan: one site carries about 50 people. One button sets it up, below.
+A household fits on the free hosting plan, which carries about 50 people on one site. One button sets it up, below.
 
 [What AIOHub is](docs/introduction.md) · [Everything it does](docs/features.md) · [All the docs](docs/README.md)
 
 ## Start in three steps
 
 1. **[Deploy](docs/setup.md#deploy)** your site with one button, or three commands.
-2. **[Create your hub](docs/setup.md#create-your-hub)** in six short steps: a password, your debrid and TMDB keys, who’s first.
-3. **[Send invite links](docs/setup.md#invite-your-first-person):** each person picks their own password and signs in their apps.
+2. **[Create your hub](docs/setup.md#create-your-hub)** in six short steps, from choosing a password and adding your debrid and
+   TMDB keys to adding the first person.
+3. **[Send invite links](docs/setup.md#invite-your-first-person).** Each person chooses their own password and signs in their apps.
 
 ## What you need
 
-- A Cloudflare account. The Free plan carries about 50 people: a 12-person hub uses a quarter of its daily requests on its
-  busiest day. [What it costs](docs/setup.md#what-it-costs)
+- A Cloudflare account. The Free plan carries about 50 people: on its busiest day, a 12-person hub used a quarter of the plan’s
+  daily requests. [What it costs](docs/setup.md#what-it-costs)
 - A key for a debrid service: TorBox, Real-Debrid, AllDebrid, Premiumize, Debrid-Link or EasyDebrid.
-- A free [TMDB](https://www.themoviedb.org/settings/api) key. A free [MDBList](https://mdblist.com/preferences/) key is optional
+- A free [TMDB](https://www.themoviedb.org/settings/api) key. A free [MDBList](https://mdblist.com/preferences/) key is optional,
   and fills the rows by streaming service and by genre.
 - An AIOStreams server and an AIOMetadata server. A new site uses the public ForTheWeak servers until you point it at your own.
 
@@ -149,7 +154,8 @@ posters. It runs in your browser and saves nothing.
   by Trakt. This product uses the TMDB API but is not endorsed or certified by TMDB.
 - **Referral links.** The “Get an account” links for TorBox and Real-Debrid in `src/data.ts` are the author’s referral
   links. Change or remove them in your repository if you prefer.
-- **Everything else,** from Strand’s dubs to Real-Debrid’s one IP at a time, is in [Good to know](docs/good-to-know.md).
+- **Everything else,** from Strand’s dubs to Real-Debrid allowing one IP address at a time, is in
+  [Good to know](docs/good-to-know.md).
 
 ## Thanks
 

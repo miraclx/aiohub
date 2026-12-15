@@ -21,12 +21,12 @@
 
 - [Your first day](first-day.md): your link, your apps, your TV, and Trakt.
 - [Watching](watching.md): Home, search, playing, what counts as watched, and limits.
-- [Watching together](watching-together.md): one watch session, counted for everyone in it.
+- [Watching together](watching-together.md): watch with someone, and have it count for each of you.
 - [Your apps](apps.md): what to set in Odin, Strand, Nuvio and the rest.
 
 ## For whoever runs it
 
-- [What AIOHub is](introduction.md): what it does, how it fits together, and the words it uses.
+- [What AIOHub is](introduction.md): what it does, how the parts fit together, and the words these pages use.
 - [Run your own](setup.md): deploy, create your hub, invite your first person, update, and what it costs.
 - [Running your hub](running-your-hub.md): people, Homes, playback and debrid, limits, Activity, notifications, and backups.
 - [Settings](configuration.md): what your site reads from its own configuration.

@@ -2,14 +2,15 @@
 
 Everything here is checked against this page. A change that doesn’t serve it, or works against it, isn’t made.
 
-**AIOHub is the mind above your servers.** AIOStreams finds what plays. AIOMetadata speaks to the apps. Trakt and MDBList remember.
-The hub knows everyone it looks after and what’s worth watching, and keeps it all working together, whatever is down.
+**AIOHub sits above your servers and makes them one streaming service.** AIOStreams finds what plays. AIOMetadata speaks to the
+apps. Trakt and MDBList remember what was watched. The hub knows everyone it looks after and what’s worth watching, and keeps all of
+it working together, whatever is down.
 
 ## Where it stands (December 2026)
 
-This page says where AIOHub is going; not all of it is built.
+This page says where AIOHub is going, and not all of it is built yet.
 
-- **Built:** Home opens at once from kept copies, which also stand in while AIOMetadata is down.
+- **Built:** Home opens at once from saved copies, which also stand in while AIOMetadata is down.
 - **Built:** one meaning of watched, and daily rows from one pool, scored by one rule, each saying why.
 - **Built:** streams switch server per request, and Home moves everyone to the next server by itself, history included.
 - **Built:** the source graph’s four steps so far, with Trending, Top Rated and Popular made by the hub, each with a stand-in.
@@ -19,15 +20,16 @@ The detail, step by step: [The source graph, What there is today](dev/graph.md#w
 
 ## What we hold to
 
-1. **Instant.** Home is there when the app opens. Nobody waits for a refresh; it happens behind.
-2. **Nothing has only one way to exist.** Anything worth showing has a kept copy, and a second way to make it where there is one.
+1. **Instant.** Home is there when the app opens. Nobody waits for a refresh, because it happens behind the scenes.
+2. **Nothing has only one way to exist.** Anything worth showing has a saved copy, and a second way to make it where there is one.
    Servers can be changed. People and whole hubs can move.
 3. **No useless calls.** Something is read once, when it changed, for everything that needs it. What nothing uses isn’t made.
 4. **Remarkable picks.** Personal, timely, and able to say why they are there. Never a particular title written in by hand.
 5. **One meaning per word.** “Watched”, “new” and “popular” mean the same thing on every row and every page, whatever is behind them.
 6. **No corners.** A new source, service, server or kind of row goes in beside what is there, without changing it.
-7. **Each person’s is theirs.** What someone watches, and their sign-ins, never reach anyone else: their manager learns only on how many
-   devices their notifications are on. Sharing is choosing to publish a list.
+7. **Each person’s is theirs.** What someone watches never reaches the others in their hub unless they choose to share it, by
+   watching together or by publishing a list. Their sign-ins reach nobody: their manager learns only on how many devices their
+   notifications are on.
 8. **Say what is happening.** Work in the background says how far it is (“4 of 11 Homes”), how old a thing is, and what stood in.
 9. **Simple to look at.** All of the above is inside. On the outside there are rows, people and a few plain choices.
 
@@ -40,16 +42,18 @@ row    := sources → blend → leave out → order
 
 - **Made once, at the widest scope that is safe:** this site, one hub, or one person. Nothing personal widens its scope.
 - **Made only if something uses it,** and what it needs likewise.
-- **Made again only when something changed,** where the service can say so; by age where it can’t.
+- **Made again only when something changed,** where the service can say so, and by age where it can’t.
 - **The last good copy answers at once.** One mechanism makes it fast and keeps it up.
-- **A source may have several ways to be made,** tried in order. What uses it never knows which one answered; the site does.
+- **A source may have several ways to be made,** tried in order. What uses it never knows which one answered, but the site shows
+  it.
 - **A row makes no calls.** It is a function of its sources.
 
 ## What people see
 
 - **Their own rows:** what they saved, what’s next, what’s new in what they follow, what they watched, their lists.
 - **Picks:** from what they watch and from the world (what’s coming out, the season, who we’re remembering, what’s new and what’s on
-  top), in one pool: the best goes highest, each says why, and a row with nothing good enough that day is not shown.
+  top). They all compete in one pool. The best goes highest, each says why it’s there, and a row with nothing good enough that day
+  is not shown.
 - **Discovery:** services and genres, movies and shows together.
 - **What they’ve watched** is one choice: left out of suggestions, left out everywhere, or shown everywhere.
 

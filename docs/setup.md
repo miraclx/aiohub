@@ -12,7 +12,7 @@ AIOHub runs as one Cloudflare Worker with a D1 database, and fits Cloudflare’s
 - **A GitHub or GitLab account** for the Deploy button, or **Node 22 or newer** to set it up from a terminal.
 - **A [debrid](introduction.md#the-words-we-use) key:** TorBox, Real-Debrid, AllDebrid, Premiumize, Debrid-Link or EasyDebrid.
 - **A free [TMDB](https://www.themoviedb.org/settings/api) key.** A free [MDBList](https://mdblist.com/preferences/) key is
-  optional; it fills the rows by streaming service and by genre.
+  optional, and fills the rows by streaming service and by genre.
 - **An [AIOStreams](introduction.md#the-words-we-use) server and an [AIOMetadata](introduction.md#the-words-we-use) server.** A new
   site starts on the public ForTheWeak servers, and you can change them at any time.
 
@@ -20,7 +20,7 @@ If you want your own domain, decide before you invite anyone: see [Use your own 
 
 ## Deploy
 
-Both ways end at the same place: a site of your own, and a one-time link that creates your hub.
+Both ways end in the same place: a site of your own, and a one-time link that creates your hub.
 
 ### With the button
 
@@ -68,24 +68,25 @@ Open the one-time link. The site takes you through six short steps:
 3. **Which account do your streams come from?** Paste a debrid key. The people you add never see it, and more can be added later
    under **Hub → Sources**.
 4. **What fills Home?** Paste your TMDB key, and an MDBList key if you have one.
-5. **How should it pick streams?** Choose a starting quality for everyone. Anyone can be changed later.
+5. **How should it pick streams?** Choose a starting quality for everyone. You can change it for anyone later.
 6. **Who’s first?** Add your first group and person. It can be you.
 
 Then, on **Your account**, add a passkey and make your recovery codes: any one of them, with your hub code, gets you back in if you
 lose your password. Turn on notifications under **Hub → Status**, so the hub can tell you when it needs you
 ([Needs a look and notifications](running-your-hub.md#needs-a-look-and-notifications)).
 
-- *If you lose the claim code* before your hub is created: from a terminal, it is in `.instance.json`. With the button, set a new
-  `CLAIM_CODE` secret under your Worker’s Settings, Variables and Secrets. It is only ever asked for at this step.
+- *If you lose the claim code* before your hub is created: if you set up from a terminal, it is in `.instance.json`. If you used
+  the button, set a new `CLAIM_CODE` secret under your Worker’s Settings, Variables and Secrets. The code is only ever asked for at
+  this step.
 - *If you’re moving from another site*, choose Start from a backup on the site’s first page instead. Your hub comes back with
-  everyone in it, and with every sync off.
+  everyone in it, and with everyone’s sync turned off.
 
 ## Invite your first person
 
 ![A person’s Invite card on a phone: their link, and a code to scan](images/invite.png)
 
-1. On **People**, press **Add someone to Family** (or whichever group they belong in), and type their name. You can start them from a
-   copy of someone’s setup.
+1. On **People**, press **Add someone to Family** (or whichever group they belong in), and type their name. Under **Start from**,
+   you can give them a copy of someone else’s Home, playback and permissions.
 2. Press **Add and get link**. Their Invite card has their link, and a code to scan. Send them either one.
 3. They open it and choose a password only they know. Their Devices page then shows the server address, their username and an app
    password for any [Jellyfin app](introduction.md#the-words-we-use). A TV uses Quick Connect instead.
@@ -108,9 +109,10 @@ Only the client ID is needed. Each person then connects their own Trakt account 
 
 ## Use your own servers
 
-Under **Hub → Status → Servers**, add your own AIOStreams and AIOMetadata servers to the lists, and drag one to the top to use it. Every
-app stays signed in. List a second server on each side as a backup, and the hub keeps it ready: [Servers and failover](servers.md) says what
-that buys. To change what a new hub starts with, see [Settings](configuration.md).
+Under **Hub → Status → Servers**, add your own AIOStreams and AIOMetadata servers to the lists, and drag one to the top to use it.
+Every app stays signed in. Add a second server to each list as a backup, and the hub keeps everyone set up there, ready to take over.
+[Servers and failover](servers.md) says what that protects you from. To change what a new hub starts with, see
+[Settings](configuration.md).
 
 ## Use your own domain
 
@@ -159,17 +161,18 @@ Cloudflare then builds and deploys by itself. Next time, only the last two lines
 
 Nothing, for a household. AIOHub is built for Cloudflare’s Free plan. You still pay for your debrid account, as before.
 
-The Free plan allows 100,000 requests a day, and the database 5,000,000 rows read and 100,000 written a day. On the author’s hub of
+The Free plan allows 100,000 requests a day, and its database allows 5,000,000 rows read and 100,000 written a day. On the author’s hub of
 12 people, the busiest day measured used about a quarter of the day’s requests. Worked out from there:
 
-- **Up to about 35 to 40 people,** the background work keeps up at its usual pace of every five minutes. Past that nothing stops,
-  but daily rows and syncs come later in the day, and Background work says so. Setting `RUN_EVERY_MINUTE` to `on` lets it keep up
-  with far more.
-- **At about 50 people on a busy day,** the day’s requests run out first. Then the apps and the site get errors until the count
-  starts again at midnight UTC. Nothing is lost.
-- **The hub warns you first.** With `DAILY_REQUESTS` set, or the Free plan’s number assumed while it isn’t, you see a line on People
-  once a day passes 60%. **Hub → Status → Today** says what has been used so far.
-- **Several hubs on one site add up,** and every hub on it shares the same allowance. A site carries one hub unless you raise
+- **Up to about 35 to 40 people,** the background work keeps up at its usual pace of every five minutes. Past that, nothing stops,
+  but daily rows and syncs arrive later in the day, and Background work says so. Setting `RUN_EVERY_MINUTE` to `on` lets it keep up
+  with far more people.
+- **At about 50 people, a busy day uses up the day’s requests.** The apps and the site then get errors until the count starts again
+  at midnight UTC. Nothing is lost.
+- **The hub warns you first.** Once a day’s requests pass 60%, a warning appears on People and you get a notification. This works
+  with `DAILY_REQUESTS` set, or with the Free plan’s number assumed while it isn’t. **Hub → Status → Today** says what has been used
+  so far.
+- **Several hubs on one site add up,** because every hub on it shares the same allowance. A site carries one hub unless you raise
   `MAX_HUBS`: read [Hosting for others](dev/limits.md#hosting-for-others) before you do.
 
 Cloudflare’s paid plan is $5 a month and lifts every one of these far past what a hub needs. A household doesn’t need it. The
