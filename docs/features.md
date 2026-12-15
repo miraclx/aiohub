@@ -257,7 +257,11 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](conf
   ends it for one. Someone leaving is told to the starter ("Ben left."), and the starter ending it to everyone else in it ("Ada ended
   the watch session."); an end by itself says nothing. An Activity entry names exactly who was there for that stretch: when someone
   leaves or the watch session ends, every entry of it closes then, and a play that goes on is a new entry, from where the last one
-  ended, with whoever is still in it (or nobody, once it is over); the one who left has their entry end there. Joining late splits
+  ended, with whoever is still in it (or nobody, once it is over); the one who left has their entry end there. What was still
+  playing for them as a copy is stopped at once on their own server and their Trakt, where it had got to, as a play gone quiet is
+  half an hour on: the one who left, theirs (and everyone's copy of their play, which no longer counts); the watch session ending,
+  everyone's (one over by itself, when it is next looked at). Nothing is marked watched by it, the one who played it plays on, and a
+  play of someone's own on their own screen is never touched. Joining late splits
   nothing: their name is simply on the entry. One at a time each: an invite
   while in one says "Join Ada instead?". On Activity a shared play is one line on everyone's: "Ada +1" is one button, the names in its
   tooltip, and pressed, a small menu of everyone in it, each a link to their Activity (its ⋯ is the place and quality alone). On
@@ -266,7 +270,7 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](conf
   title watched before keeps it), and where it was left goes back to where it was before (their MDBList follows their server); on an
   entry split as above, that entry alone. When the play that counts changes hands or title, everyone else in it is told whose it is
   ("Ben is playing Blade Runner.", an episode as "Ben is playing Late Show S1 E3."; never for a pause, a seek or the next episode;
-  every real switch, at most one note in 20 seconds against a burst), and whoever it became is told they lead it ("You’re leading your
+  every real switch, each told as it happens), and whoever it became is told they lead it ("You’re leading your
   watch session with Ada and Ben."; not when their own screen just moves to another title). learned:D-WT-1.
 - **The last screen you used wins.** Someone who leaves a player paused on one device and goes on on another has the title follow
   what they did last: the paused player, still open and only saying so, never sends their Continue Watching, Trakt or their own server

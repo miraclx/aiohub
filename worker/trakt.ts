@@ -888,33 +888,39 @@ export async function sweep(env: Env) {
   if (!env.TRAKT_CLIENT_ID) return;
   await env.DB.prepare(`DELETE FROM trakt_outbox WHERE kind IN ${WATCHING} AND NOT EXISTS (SELECT 1 FROM sync y WHERE y.hub = trakt_outbox.hub AND y.person = trakt_outbox.person AND y.matching = 1)`).run();
   const rows = (await env.DB.prepare(`SELECT hub, person, item, position, duration, over, ids, updated, scrobbled_was, (SELECT matching FROM sync y WHERE y.hub = plays.hub AND y.person = plays.person) AS synced FROM plays WHERE scrobbled IN ('playing', 'paused') AND updated < ? AND ${stayed('plays.hub', 'plays.person')} ORDER BY updated LIMIT ?`).bind(now() - QUIET, SWEEP)
-    .all<{hub: string; person: string; item: string; position: number; duration: number; over: number; ids: string | null; updated: number; scrobbled_was: number | null; synced: number | null}>()).results;
+    .all<Quiet>()).results;
   // (Trakt takes one write a second from a person: attempt paces them. Short waits it asks for are sat out, up to RUN_WAIT all told.)
   const patience: Patience = {left: RUN_WAIT, calls: 0}, took = taking();
-  for (const row of rows) {
-    if (!row.synced) {await env.DB.prepare('UPDATE plays SET scrobbled = NULL WHERE hub = ? AND person = ? AND item = ?').bind(row.hub, row.person, row.item).run(); continue;}
-    const target = row.ids ? JSON.parse(row.ids) as Target : null;
-    // Dated by when it was last seen, which a finished watch is added to history at if it has to wait (see `late`).
-    // The latest sitting with it: one with too little played is let go without a word to Trakt (see brief).
-    const sat = await env.DB.prepare('SELECT parts, started, updated, position, reached, follows FROM sittings WHERE hub = ? AND person = ? AND item = ? AND undone = 0 ORDER BY updated DESC LIMIT 1').bind(row.hub, row.person, row.item).first<{parts: string | null; started: number; updated: number; position: number; reached: number; follows: number}>();
-    // A longer-than-listed title left before its end: under 80%, so Trakt keeps a spot and counts no watch (see above).
-    const far = row.duration ? progressOf(row.position, row.duration) : 0, progress = row.over && !endedOver(sat) ? Math.min(PAUSED_MOST, far) : far;
-    // One with too little played ends as any such sitting does (briefEnd): no stop, a pause that takes "watching now" away.
-    const short = !!sat && await briefRun(env, row.hub, row.person, row.item, sat, row.duration);
-    const got = target && short && row.duration ? await deliver(env, row.hub, row.person, row.item, {kind: 'pause', path: '/scrobble/pause', body: {...target, progress: await briefEnd(env, row.hub, row.person, row.item, sat!.started, row.position, row.duration)}}, row.updated, took)
-      : target && !short && progress >= 1 ? await deliver(env, row.hub, row.person, row.item, {kind: 'stop', path: '/scrobble/stop', body: {...target, progress}}, row.updated, took) : null;
-    // What Trakt was told, as an app's stop is recorded (front.ts, scrobble): a stop at FINISHED_PCT or more is a watch there, so it is
-    // kept as 'watched', and a tick from the app within 12 hours adds no second play, Not me can take it off again, and drift knows the
-    // hub told Trakt of it (learned:D-MK-1). Dated when Trakt got it: now, when it went at once; when it was last heard, when it waits
-    // (it then goes to their history dated so: late). Anything else is 'stopped', as before.
-    const watched = !short && got !== null && got !== 'off' && progress >= FINISHED_PCT;
-    if (short && row.scrobbled_was) await env.DB.prepare("UPDATE plays SET scrobbled = 'watched', scrobbled_at = ? WHERE hub = ? AND person = ? AND item = ?").bind(row.scrobbled_was, row.hub, row.person, row.item).run();
-    else await env.DB.prepare('UPDATE plays SET scrobbled = ?, scrobbled_at = ? WHERE hub = ? AND person = ? AND item = ?').bind(watched ? 'watched' : 'stopped', watched && got === 'kept' ? row.updated : now(), row.hub, row.person, row.item).run();
-  }
+  for (const row of rows) await stopQuiet(env, row, took);
   // Then what waits, and last the Up Next of whoever finished something in all of it, while the step has made fewer than BATCH
   // calls in all (the stops here and the outbox's): past that, the next ask reads it behind, as before.
   await flush(env, undefined, BATCH, patience, took);
   await nextReads(env, took, BATCH);
+}
+/* One play stopped on Trakt as a quiet one is (sweep, above): the cron's, half an hour after it was last seen, and a watch session's copy
+   at once when that session no longer counts it (front.ts, closeCopies; learned:D-WT-1, amended 15 Dec). The one closer for both, so
+   they never differ: where it was last seen, a pause for one with too little played, and what Trakt was told noted, so neither sends
+   it again. `row`: the play as kept (plays), with whether their sync is on (`synced`). */
+export interface Quiet {hub: string; person: string; item: string; position: number; duration: number; over: number; ids: string | null; updated: number; scrobbled_was: number | null; synced: number | null}
+export async function stopQuiet(env: Env, row: Quiet, took: Took) {
+  if (!row.synced) {await env.DB.prepare('UPDATE plays SET scrobbled = NULL WHERE hub = ? AND person = ? AND item = ?').bind(row.hub, row.person, row.item).run(); return;}
+  const target = row.ids ? JSON.parse(row.ids) as Target : null;
+  // Dated by when it was last seen, which a finished watch is added to history at if it has to wait (see `late`).
+  // The latest sitting with it: one with too little played is let go without a word to Trakt (see brief).
+  const sat = await env.DB.prepare('SELECT parts, started, updated, position, reached, follows FROM sittings WHERE hub = ? AND person = ? AND item = ? AND undone = 0 ORDER BY updated DESC LIMIT 1').bind(row.hub, row.person, row.item).first<{parts: string | null; started: number; updated: number; position: number; reached: number; follows: number}>();
+  // A longer-than-listed title left before its end: under 80%, so Trakt keeps a spot and counts no watch (see above).
+  const far = row.duration ? progressOf(row.position, row.duration) : 0, progress = row.over && !endedOver(sat) ? Math.min(PAUSED_MOST, far) : far;
+  // One with too little played ends as any such sitting does (briefEnd): no stop, a pause that takes "watching now" away.
+  const short = !!sat && await briefRun(env, row.hub, row.person, row.item, sat, row.duration);
+  const got = target && short && row.duration ? await deliver(env, row.hub, row.person, row.item, {kind: 'pause', path: '/scrobble/pause', body: {...target, progress: await briefEnd(env, row.hub, row.person, row.item, sat!.started, row.position, row.duration)}}, row.updated, took)
+    : target && !short && progress >= 1 ? await deliver(env, row.hub, row.person, row.item, {kind: 'stop', path: '/scrobble/stop', body: {...target, progress}}, row.updated, took) : null;
+  // What Trakt was told, as an app's stop is recorded (front.ts, scrobble): a stop at FINISHED_PCT or more is a watch there, so it is
+  // kept as 'watched', and a tick from the app within 12 hours adds no second play, Not me can take it off again, and drift knows the
+  // hub told Trakt of it (learned:D-MK-1). Dated when Trakt got it: now, when it went at once; when it was last heard, when it waits
+  // (it then goes to their history dated so: late). Anything else is 'stopped', as before.
+  const watched = !short && got !== null && got !== 'off' && progress >= FINISHED_PCT;
+  if (short && row.scrobbled_was) await env.DB.prepare("UPDATE plays SET scrobbled = 'watched', scrobbled_at = ? WHERE hub = ? AND person = ? AND item = ?").bind(row.scrobbled_was, row.hub, row.person, row.item).run();
+  else await env.DB.prepare('UPDATE plays SET scrobbled = ?, scrobbled_at = ? WHERE hub = ? AND person = ? AND item = ?').bind(watched ? 'watched' : 'stopped', watched && got === 'kept' ? row.updated : now(), row.hub, row.person, row.item).run();
 }
 
 /* What of theirs is waiting for Trakt, oldest first, as their own page lists it when they open it: each with its title and what it
