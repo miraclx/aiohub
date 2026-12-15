@@ -29,7 +29,7 @@
 - [What AIOHub is](introduction.md): what it does, how it fits together, and the words it uses.
 - [Run your own](setup.md): deploy, create your hub, invite your first person, update, and what it costs.
 - [Running your hub](running-your-hub.md): people, Homes, playback and debrid, limits, Activity, notifications, and backups.
-- [Settings](configuration.md): what a copy of the site reads from its own configuration.
+- [Settings](configuration.md): what your site reads from its own configuration.
 
 ## Look it up
 

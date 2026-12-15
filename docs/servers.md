@@ -22,7 +22,7 @@ Under Hub, Status, the Servers card keeps a list for each: **Home and posters**,
   (“Backup · Getting ready: 3 of 5”, then “Backup · Ready”).
 - **Everything further down stands by.** Nothing is made there until it becomes the backup.
 
-Every listed server is checked once an hour. A public server shows by its name on the uptime tracker (the ForTheWeak servers a new copy starts on show as Yeb), with its uptime over the last 30 days. A server that fails its check twice
+Every listed server is checked once an hour. A public server shows by its name on the uptime tracker (the ForTheWeak servers a new site starts on show as Yeb), with its uptime over the last 30 days. A server that fails its check twice
 in a row is greyed (“Not answering since 7:42 PM”) and sinks below the first one that passes. Nothing climbs back by itself. Drag a
 row to reorder, or tap it for its address, how ready it is and what the checks found. A list holds up to three servers besides the
 one in use.

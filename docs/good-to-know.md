@@ -69,7 +69,7 @@ Their titles’ ratings are still being looked up: under an hour on a quiet day,
 Each morning from 05:00 UTC, a person at a time, and again within seconds of a finish, up to three times a day.
 [How daily rows are picked](daily-rows.md)
 
-### Can I host hubs for friends on my copy?
+### Can I host hubs for friends on my site?
 You can, by raising `MAX_HUBS`. Their debrid keys, accounts and history then sit in your database, and their Trakt goes through your
 Trakt app. For anyone you don’t know well, send them the Deploy button instead. [Hosting for others](dev/limits.md#hosting-for-others)
 
@@ -95,4 +95,4 @@ No. Every app stays signed in, and the update adds any new database tables itsel
 - **Some rows rest on one list:** the ready-made rows, a Genres folder with no TMDB theme, and the Mixed Genre folders on Letterboxd
   lists. Each is checked weekly. [Stand-ins](how-home-is-made.md#stand-ins)
 - **Content limits go by ratings.** A title rated nowhere is let in under Teens and left out under Kids.
-- **No moving a person, or a live hub, to another hub yet.** A backup starts a new copy, with every sync off.
+- **No moving a person, or a live hub, to another hub yet.** A backup restores into a new site, with every sync off.

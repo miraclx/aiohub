@@ -100,6 +100,6 @@ One word means one thing, everywhere: on the site, in the apps’ messages, in n
   AIOStreams, AIOMetadata and a debrid account behind it.
 - **Not a tracker.** Trakt and MDBList remember what you watched. The hub reads them, and with sync on it sends them what you do.
   It never sends a notification about what’s new to watch.
-- **One copy carries one hub.** Run your own. The author’s site is a private household hub and takes no sign-ups.
+- **One site carries one hub.** Run your own. The author’s site is a private household hub and takes no sign-ups.
 - **Not affiliated.** AIOHub is an independent project, not part of or endorsed by AIOStreams, AIOMetadata, Jellyfin, Trakt,
   MDBList, TMDB, any debrid service or any player app.

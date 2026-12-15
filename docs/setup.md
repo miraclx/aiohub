@@ -13,7 +13,7 @@ AIOHub runs as one Cloudflare Worker with a D1 database, and fits Cloudflare’s
 - **A debrid key:** TorBox, Real-Debrid, AllDebrid, Premiumize, Debrid-Link or EasyDebrid.
 - **A free [TMDB](https://www.themoviedb.org/settings/api) key.** A free [MDBList](https://mdblist.com/preferences/) key is
   optional; it fills the rows by streaming service and by genre.
-- **An AIOStreams server and an AIOMetadata server.** A new copy starts on the public ForTheWeak servers, and you can change them at
+- **An AIOStreams server and an AIOMetadata server.** A new site starts on the public ForTheWeak servers, and you can change them at
   any time.
 
 If you want your own domain, decide before you invite anyone: see [Use your own domain](#use-your-own-domain).
@@ -77,7 +77,7 @@ lose your password. Turn on notifications under Hub, Status, so the hub can tell
 
 - *If you lose the claim code* before your hub is created: from a terminal, it is in `.instance.json`. With the button, set a new
   `CLAIM_CODE` secret under your Worker’s Settings, Variables and Secrets. It is only ever asked for at this step.
-- *If you’re moving from another copy*, choose Start from a backup on the site’s first page instead. Your hub comes back with
+- *If you’re moving from another site*, choose Start from a backup on the site’s first page instead. Your hub comes back with
   everyone in it, and with every sync off.
 
 ## Invite your first person
@@ -97,7 +97,7 @@ Point them to [Your first day](first-day.md): it’s written for them.
 
 ## Turn on Trakt
 
-A new copy has Trakt switched off. To offer it to everyone in your hub:
+A new site has Trakt switched off. To offer it to everyone in your hub:
 
 1. In your Trakt account, create an API app at <https://trakt.tv/oauth/applications>.
 2. Set its redirect address to `https://<your site>/api/trakt/callback`.
@@ -144,8 +144,8 @@ then `git stash pop`.
 Bring this repository’s changes into yours:
 
 ```sh
-git clone https://github.com/<you>/<your copy>
-cd <your copy>
+git clone https://github.com/<you>/<your repository>
+cd <your repository>
 git remote add upstream https://github.com/miraclx/aiohub
 git pull upstream main
 git push
@@ -169,7 +169,7 @@ The Free plan allows 100,000 requests a day, and the database 5,000,000 rows rea
   starts again at midnight UTC. Nothing is lost.
 - **The hub warns you first.** With `DAILY_REQUESTS` set, or the Free plan’s number assumed while it isn’t, you see a line on People
   once a day passes 60%. Today, under Hub, Status, says what has been used so far.
-- **Several hubs on one copy add up,** and every hub on it shares the same allowance. A copy carries one hub unless you raise
+- **Several hubs on one site add up,** and every hub on it shares the same allowance. A site carries one hub unless you raise
   `MAX_HUBS`: read [Hosting for others](dev/limits.md#hosting-for-others) before you do.
 
 Cloudflare’s paid plan is $5 a month and lifts every one of these far past what a hub needs. A household doesn’t need it. The

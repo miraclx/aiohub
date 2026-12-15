@@ -84,7 +84,7 @@ and use every day, and it’s made with care. If it suits your home too, wonderf
 
 ## Free, one click
 
-A household runs on the free hosting plan: one copy carries about 50 people. One button sets it up, below.
+A household runs on the free hosting plan: one site carries about 50 people. One button sets it up, below.
 
 **Not a Jellyfin server:** no library, no disks, no \*arr. Your people use Jellyfin apps and need no Stremio; the video comes straight
 from your debrid service. [What AIOHub is](docs/introduction.md) · [Everything it does](docs/features.md) · [All the docs](docs/README.md)
@@ -96,7 +96,7 @@ from your debrid service. [What AIOHub is](docs/introduction.md) · [Everything 
 - A key for a debrid service: TorBox, Real-Debrid, AllDebrid, Premiumize, Debrid-Link or EasyDebrid.
 - A free [TMDB](https://www.themoviedb.org/settings/api) key. A free [MDBList](https://mdblist.com/preferences/) key is optional
   and fills the rows by streaming service and by genre.
-- An AIOStreams server and an AIOMetadata server. A new copy uses the public ForTheWeak servers until you point it at your own.
+- An AIOStreams server and an AIOMetadata server. A new site uses the public ForTheWeak servers until you point it at your own.
 
 ## Run your own
 
@@ -123,13 +123,13 @@ posters. It runs in your browser and saves nothing.
 
 ## Good to know
 
-- **Run your own copy.** A copy carries one hub: yours. The author’s site is a private household hub and takes no
+- **Run your own.** Your site carries one hub: yours. The author’s site is a private household hub and takes no
   sign-ups.
 - **Not affiliated.** AIOHub is an independent project. It is not part of, or endorsed by, AIOStreams, AIOMetadata,
   Jellyfin, Cloudflare, MDBList, any debrid service or any player app. It uses Trakt but is not endorsed or certified
   by Trakt. This product uses the TMDB API but is not endorsed or certified by TMDB.
 - **Referral links.** The “Get an account” links for TorBox and Real-Debrid in `src/data.ts` are the author’s referral
-  links. Change or remove them in your copy if you prefer.
+  links. Change or remove them in your repository if you prefer.
 - **Everything else,** from Strand’s dubs to Real-Debrid’s one IP at a time, is in [Good to know](docs/good-to-know.md).
 
 ## Thanks
@@ -138,7 +138,7 @@ AIOHub stands on other people’s work:
 
 - [AIOStreams](https://github.com/Viren070/AIOStreams) by Viren070, which finds the streams.
 - [AIOMetadata](https://github.com/cedya77/aiometadata) by cedya77, which builds the rows, artwork and search.
-- Yeb, who runs the ForTheWeak servers a new copy starts on.
+- Yeb, who runs the ForTheWeak servers a new site starts on.
 - [fusion-starter-kit](https://github.com/itsrenoria/fusion-starter-kit) by itsrenoria, for the folder art of dannyrutledge and rdnoni.
 - [Kometa](https://kometa.wiki), for the channel and studio posters from its default images.
 - [Better Posters](https://btttr.cc), for the posters with ratings a Home can show.

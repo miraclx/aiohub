@@ -38,7 +38,7 @@ source := what it needs + how to make it + when it is stale + the last good copy
 row    := sources → blend → leave out → order
 ```
 
-- **Made once, at the widest scope that is safe:** this copy of the hub, one hub, or one person. Nothing personal widens its scope.
+- **Made once, at the widest scope that is safe:** this site, one hub, or one person. Nothing personal widens its scope.
 - **Made only if something uses it,** and what it needs likewise.
 - **Made again only when something changed,** where the service can say so; by age where it can’t.
 - **The last good copy answers at once.** One mechanism makes it fast and keeps it up.

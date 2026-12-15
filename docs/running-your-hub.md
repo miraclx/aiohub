@@ -143,7 +143,7 @@ Your people get their own notifications, about their own daily limit, Trakt, the
 ## Backup and upkeep
 
 - **Download a backup**, under Hub, General: the whole hub in one file, locked with a passphrase only you know. After 7 days without
-  one, Needs a look reminds you. A new copy of the site can start from it, with every sync off.
+  one, Needs a look reminds you. A new site can start from it, with every sync off.
 - **Update** when there’s a new version: [Keep it up to date](setup.md#keep-it-up-to-date). Nobody signs in again.
 - **Servers:** list a backup for each, and the hub keeps it ready. [Servers and failover](servers.md).
 - **Advanced**, under Hub, General, lists every person’s own setup on the servers with its way in, for a look by hand.
