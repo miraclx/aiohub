@@ -2293,6 +2293,8 @@ async function routed(request: Request, env: Env, url: URL, ctx?: ExecutionConte
       try {
         if (!who.person) bad(403, 'Watching together is for the people of a hub.');
         const me = who.person!, hubId = who.hub.id;
+        // (A watch session's copies closed where they were sent, as it ends or someone leaves, once the page has its answer: together.ts, closing.)
+        const later = ctx ? (work: Promise<unknown>) => ctx.waitUntil(logged('together', work)) : undefined;
         if (!second && method === 'POST') {const session = await startTogether(env, hubId, me, body.people); return reply({id: session.id});}
         // Their own switch, "Let people invite me to watch together" (owner 10 Dec): off until they turn it on.
         if (second === 'open' && method === 'PUT') {if (typeof body.on !== 'boolean') bad(400, 'On or off?'); await openTogether(env, hubId, me, body.on as boolean); return reply({});}
@@ -2301,15 +2303,15 @@ async function routed(request: Request, env: Env, url: URL, ctx?: ExecutionConte
           // From a notification's Join or Not now (public/sw.js), which holds no id: the invite from whoever it named, begun before it was shown.
           if (second === 'invite' && (typeof body.from !== 'string' || !body.from || !(Number(body.before) > 0))) bad(400, 'Which invite?');
           const id = second === 'invite' ? await invitedBy(env, hubId, me, body.from as string, Number(body.before)) : second;
-          const got = await answerTogether(env, hubId, me, id, third === 'join');
+          const got = await answerTogether(env, hubId, me, id, third === 'join', later);
           // What it counted before they joined is theirs too, from its start (front.ts, copied), once the page has its answer.
           if (got.joined) {if (ctx) ctx.waitUntil(logged('together', copied(env, hubId, got.session, me))); else await logged('together', copied(env, hubId, got.session, me));}
           return reply({});
         }
         // Leave from a notification's button (public/sw.js), which holds no id: the one they are in, if it began before that was shown.
-        if (second === 'now' && third === 'leave' && method === 'POST') {const before = Number(body.before); if (!(before > 0)) bad(400, 'Since when?'); if (!await leaveNow(env, hubId, me, before)) bad(404, 'That has ended.'); return reply({});}
-        if (second && third === 'leave' && method === 'POST') {await leaveTogether(env, hubId, me, second); return reply({});}
-        if (second && third === 'end' && method === 'POST') {await endTogether(env, hubId, me, second); return reply({});}
+        if (second === 'now' && third === 'leave' && method === 'POST') {const before = Number(body.before); if (!(before > 0)) bad(400, 'Since when?'); if (!await leaveNow(env, hubId, me, before, later)) bad(404, 'That has ended.'); return reply({});}
+        if (second && third === 'leave' && method === 'POST') {await leaveTogether(env, hubId, me, second, later); return reply({});}
+        if (second && third === 'end' && method === 'POST') {await endTogether(env, hubId, me, second, later); return reply({});}
       } catch (error) {if (error instanceof Said) bad(error.status, error.message); throw error;}
       bad(404, 'Not found');
     }

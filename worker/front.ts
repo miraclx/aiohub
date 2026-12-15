@@ -10,9 +10,9 @@ import type {AudioMode, SubtitleMode} from '../src/data';
 import type {Env} from './util';
 import {FINISHED, endedOver} from './finished';
 import {uncued, undrawn} from './cue';
-import {MOUNT, TESTING, blocked, borrowed, failed, getSecret, guesses, logged, loggedOn, newId, newToken, now, outward, outwardPairs, pastListed, putSecret, same, seal, serverIdFor, sha, swap, swapAll, unseal} from './util';
-import type {Call, Clear, Target, Undo} from './trakt';
-import {LINK, brief, briefEnd, briefRun, deliver, history, nextReads, playedOf, progressOf, queue, soon, syncOn, taking} from './trakt';
+import {MOUNT, TESTING, blocked, borrowed, failed, getSecret, guesses, logged, loggedOn, newId, newToken, now, outward, outwardPairs, pastListed, putSecret, same, seal, serverIdFor, sha, stayed, swap, swapAll, unseal} from './util';
+import type {Call, Clear, Quiet, Target, Undo} from './trakt';
+import {LINK, brief, briefEnd, briefRun, deliver, history, nextReads, playedOf, progressOf, queue, soon, stopQuiet, syncOn, taking} from './trakt';
 import {history as historyOf, remember, unmark} from './carry';
 import {heartKey, noteHeart} from './hearts';
 import {STARTED, forgetWatchlist, recheck} from './rows';
@@ -31,7 +31,7 @@ import {unpacked} from './here';
 import made from './clips.json';
 import {fitting} from './limit';
 import {CARRY_ON, LEAD_QUIET, OWN_SCREEN, claim, free, heldBy, inIt, leads, membersOf, nowPlaying, overLimit, refusedPlay, sessionOf} from './together';
-import type {Session} from './together';
+import type {Later, Session} from './together';
 import {HEDGE, askedOf, forgetSearch, searchFor, warm} from './search';
 import type {Server} from './servers';
 import {SLOW, countStreams, judge, tally} from './servers';
@@ -858,6 +858,33 @@ export async function copied(env: Env, hub: string, session: Session, person: st
     WHERE t.together = ? AND t.person = t.lead AND s.undone = 0 ORDER BY s.started`).bind(session.id).all<Led>()).results;
   return countPast(env, hub, session, person, plays);
 }
+/* A watch session's copies closed where they were sent, once that session stops counting them (learned:D-WT-1, amended 15 Dec): it
+   ended (End, IDLE, LONGEST, or only its starter left: `person` ''), or `person` left (their copies, and the copies of their own play,
+   which nobody is counted from now). Closed as their sittings are cut (together.ts, cut), not half an hour later: their own server is
+   sent a stop where the copy was last (onTheirServer, as the lead's own stop is sent on, with no tick), and their Trakt, while it was
+   told the copy plays, is told it stopped by the one closer the cron's quiet plays use (trakt.ts, stopQuiet: a pause for a copy with too
+   little played). Nothing is ticked or added to a history. Only a copy (a sitting counted for them, never the lead's own), and only
+   while it is still where the title stands for them (their row last written by that copy, from the lead's screen, and still playing):
+   their own play of the title on their own screen is never touched. Their row is written as stopped as it is found, in one statement,
+   so a copy is closed once, whoever asks again, and the cron finds nothing of it left to stop. Scoped by hub and session. */
+export async function closeCopies(env: Env, hub: string, session: string, person = '') {
+  const copies = (await env.DB.prepare(`UPDATE plays SET playing = 0, paused = 0 WHERE hub = ?1 AND playing = 1 AND ${stayed('plays.hub', 'plays.person')}
+    AND (person, item) IN (SELECT person, item FROM together_plays WHERE together = ?2 AND hub = ?1 AND person != lead AND (?3 = '' OR person = ?3 OR lead = ?3))
+    AND EXISTS (SELECT 1 FROM together_plays t JOIN sittings s ON s.hub = t.hub AND s.person = t.person AND s.item = t.item AND s.started = t.started
+      JOIN sittings l ON l.hub = t.hub AND l.person = t.lead AND l.item = t.item AND l.started = t.lead_started
+      WHERE t.together = ?2 AND t.hub = plays.hub AND t.person = plays.person AND t.item = plays.item AND t.person != t.lead AND (?3 = '' OR t.person = ?3 OR t.lead = ?3)
+        AND s.undone = 0 AND s.updated = plays.updated AND l.screen = plays.screen AND l.device = plays.device)
+    RETURNING hub, person, item, position, duration, over, ids, updated, scrobbled, scrobbled_was, device, screen, (SELECT matching FROM sync y WHERE y.hub = plays.hub AND y.person = plays.person) AS synced`)
+    .bind(hub, session, person).all<Quiet & {scrobbled: string | null; device: string; screen: string}>()).results;
+  const took = taking();
+  // (Each on its own: one server or Trakt not answering never keeps the next copy open.)
+  for (const copy of copies) await logged('together', (async () => {
+    const theirs = await seatFor(env, hub, copy.person, copy.device, '', copy.screen);
+    if (theirs) await onTheirServer(theirs, 'stop', JSON.stringify({ItemId: copy.item, PositionTicks: copy.position * 1e7}), copy.item, now(), '');
+    if (env.TRAKT_CLIENT_ID && (copy.scrobbled === 'playing' || copy.scrobbled === 'paused')) await stopQuiet(env, copy, took);
+  })());
+  await nextReads(env, took);
+}
 /* "Not me", from someone's own Activity: a play counted for them in a session goes from their history here, and, where their Trakt was
    told it was watched, from their Trakt (the one play, found by when it was told: an 'untick', as unmarked does for a tick taken back).
    Their asking is what allows the removal (learned:D-MD-A). Their own server is put back as far as the session changed it there, and no
@@ -1518,11 +1545,12 @@ async function carriesOn(env: Env, hub: string, seat: Seat, session: Session, as
     FROM sittings s WHERE s.hub = ?1 AND s.updated >= ?5 AND s.person = ?2 AND s.screen = ?3 AND s.undone = 0`).bind(hub, seat.person, seat.screen, session.id, session.started).all<{item: string; updated: number; led: number}>()).results.filter(row => sameShow(row.item, asked));
   return rows.some(row => row.led) && rows.some(row => row.updated >= time - CARRY_ON);
 }
-async function apart(env: Env, hub: string, seat: Seat, lower: string, byId = ''): Promise<Says | null> {
+async function apart(env: Env, hub: string, seat: Seat, lower: string, byId = '', later?: Later): Promise<Says | null> {
   const details = DETAILS.exec(lower)?.[1] ?? byId;
   const asked = details ? (LISTS.has(details) || packedKind(details).kind === 2 ? '' : details) : GATE_ANSWER.test(lower) ? /items\/([\w-]{1,80})\//.exec(lower)?.[1] : (file => file?.[1] ?? file?.[2])(FETCH.exec(lower));
   if (!asked) return null;
-  const session = await sessionOf(env, hub, seat.person, now(), true), time = now();
+  // (A watch session found over by itself here has its copies closed after the answer: together.ts, settle.)
+  const session = await sessionOf(env, hub, seat.person, now(), true, later), time = now();
   if (!session) return null;
   // The screen that has it, while it holds it, goes on as it likes (one read: they are in it, so whoever leads is).
   if (leads(session, seat.person, seat.screen) && !free(session, time, [seat.person])) return null;
@@ -2220,7 +2248,7 @@ export async function front(request: Request, site: Env, ctx: ExecutionContext, 
   const says = seat?.paused ? PAUSED : over ? spent() : null;
   // Watching together, one play at a time (apart): another title asked to play, or its details opened, while the session's play is
   // live meets the gate too. `gateSays`: either gate, which the rest of this request answers alike.
-  const byId = oneById(url, lower), elsewhere = seat && !says ? await apart(env, hub, seat, lower, byId) : null, gateSays = says ?? elsewhere;
+  const byId = oneById(url, lower), elsewhere = seat && !says ? await apart(env, hub, seat, lower, byId, work => ctx.waitUntil(logged('together', work))) : null, gateSays = says ?? elsewhere;
   // A play it refused (its versions or its file; never a title's page): they are told how to play something else (together.ts, refusedPlay).
   if (seat && elsewhere?.together && (GATE_ANSWER.test(lower) || FETCH.test(lower))) ctx.waitUntil(logged('together', refusedPlay(env, hub, seat.person, elsewhere.lines)));
   // Who asked, for the copy owner's own request log at Cloudflare, which blanks sign-ins and ids itself: the person's id within

@@ -4,6 +4,11 @@ Newest first. Dates are the commit dates on `main`.
 
 ## 2026-12-15
 
+- Watching together, a play that stops counting for you stops on your own server and Trakt at once. When you leave a watch session,
+  or it ends (ended by whoever started it, or by itself), what was still playing for you from someone else’s screen is stopped where
+  it had got to, on your own server and, with your Trakt sync on, on Trakt. It used to stay "watching" there for about half an hour,
+  until the hub noticed it had gone quiet. Nothing is marked watched by it, the person who was playing it plays on, and anything you
+  play yourself is left alone. learned:D-WT-1.
 - Docs for the people in a hub. Your first day, A family’s evening, Watching together and Your apps tell what happens, from opening
   your link to the end of an evening, and what to set in Odin, Strand and Nuvio. A member’s page links to them: What to expect and
   Set up your app, under You and under Devices. The account page of whoever runs the hub has Help, to the docs’ home. Privacy opens
