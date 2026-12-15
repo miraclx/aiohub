@@ -1,9 +1,10 @@
 <p align="center"><img src="public/favicon.svg" width="88" alt=""></p>
 <h1 align="center">AIOHub</h1>
-<p align="center"><b>One hub for everyone you stream with.</b></p>
+<p align="center"><b>All-in-one, for everyone.</b></p>
 <p align="center">
-  Each person gets their own Home, history and daily picks, in the Jellyfin app they like.<br>
-  It keeps playing when a server fails. Built on AIOStreams and AIOMetadata, and free to run for a household.
+  Everyone you share with gets their own Home, history and daily picks, in the Jellyfin app they like.<br>
+  You run it all from one website, with nothing to set up by hand, and it keeps playing when a server fails.<br>
+  Built on AIOStreams and AIOMetadata. Free to run, one click to set up.
 </p>
 <p align="center">
   <a href="https://aiohub.miraclx.workers.dev/?sample">Try the preview</a> ·
