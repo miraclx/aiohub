@@ -376,8 +376,10 @@ async function servers() {
   for (let n = 0; n < 12 && !(await stateOf()).homesAlso?.[0]?.ready; n++) await step('homes');
   // Everyone's history follows them there, in the runs after the move.
   // (Each run five minutes after the last the cron was given, so none is taken for one already run.)
-  for (let n = 0; n < 12 && (await stateOf()).jobs.historyMoving; n++) {await cron(lastRun = Math.max(Date.now(), lastRun + 5 * MIN * 1000)); await idle();}
-  if ((await stateOf()).jobs.historyMoving) throw new Error('history was not brought over after the move');
+  // (Up to 30 runs: a loaded machine has needed more than 12; each run moves what it can in its time.)
+  for (let n = 0; n < 30 && (await stateOf()).jobs.historyMoving; n++) {await cron(lastRun = Math.max(Date.now(), lastRun + 5 * MIN * 1000)); await idle();}
+  const left = (await stateOf()).jobs.historyMoving;
+  if (left) throw new Error(`history was not brought over after the move (${left} still owed after 30 runs)`);
   // And everyone's places brought level after it (worker/level.ts, one person a run), so no page shows a copy still under way: done,
   // as it is by the evening after.
   for (let n = 0; n < 60 && (await stateOf()).jobs.levelling; n++) {await cron(lastRun = Math.max(Date.now(), lastRun + 5 * MIN * 1000)); await idle();}
