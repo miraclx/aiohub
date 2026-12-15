@@ -257,6 +257,8 @@ assert.equal(await owner.getByRole('switch', {name: 'Change playback'}).getAttri
 await owner.goto(BASE + '/#/person/ada/devices'); await owner.getByRole('button', {name: 'Show'}).click();
 // No device yet, and still a way to retire the app password: it may be written down somewhere.
 await owner.getByText('No device yet.', {exact: true}).waitFor(); await owner.getByRole('button', {name: 'Sign Ada out everywhere'}).waitFor();
+// The member's docs links are on her own page only, never on the manager's view of it (pages.tsx, Guides).
+assert.equal(await owner.getByRole('link', {name: 'Set up your app'}).count(), 0);
 await owner.getByLabel('Password', {exact: true}).filter({hasText: /^[a-z]+-[a-z]+-[a-z]+-\d\d$/}).waitFor(); const password = await owner.getByLabel('Password', {exact: true}).textContent(); await shot(owner, '4-devices');
 await owner.goto(BASE + '/#/hub/playback'); await owner.getByRole('radio', {name: 'Best'}).click().catch(() => owner.getByText('Best', {exact: true}).first().click()); await owner.waitForTimeout(900);
 await owner.goto(BASE + '/#/hub/sources'); await owner.getByText('TorBox').first().waitFor(); await shot(owner, '5-sources');
@@ -899,6 +901,15 @@ await guest.goto(BASE + '/#/me/playback'); await guest.getByText('Set for you by
   await guest.setViewportSize({width: 390, height: 844}); await guest.unroute('**/api/state', everywhere);}
 await guest.goto(BASE + '/#/me/devices'); await guest.locator('.creds code').filter({hasText: /^Ada$/}).waitFor(); await guest.getByRole('button', {name: 'Show'}).click();
 await guest.getByLabel('Password', {exact: true}).filter({hasText: password}).waitFor(); // the player password, not the one just chosen
+// The docs a member is sent to (pages.tsx, Guides), on the repo's main branch, each in a new tab: under Devices, and again under You.
+const DOCS = 'https://github.com/miraclx/aiohub/blob/main/';
+const guides = async page => {
+  for (const [name, path] of [['What to expect', 'docs/first-day.md'], ['Set up your app', 'docs/apps.md']]) {
+    const link = page.getByRole('link', {name, exact: true}); await link.waitFor();
+    assert.equal(await link.getAttribute('href'), DOCS + path); assert.equal(await link.getAttribute('target'), '_blank');
+  }
+};
+await guides(guest);
 // A member's own notifications (src/push.tsx; worker/members.ts), with the browser's parts stood in for (pushStub): offered once on
 // their page, put away for this device by Not now; under You, Turn on notifications, then a switch for each of their kinds on this
 // device, kept by the hub; and where she is signed in to the site.
@@ -908,6 +919,7 @@ await guest.getByLabel('Password', {exact: true}).filter({hasText: password}).wa
   await guest.reload(); const offered = guest.locator('.push-offer'); await offered.getByText('Turn on notifications on this device?', {exact: true}).waitFor();
   await offered.getByRole('button', {name: 'Not now'}).click(); await offered.waitFor({state: 'detached'}); await guest.reload(); await guest.locator('.person-head').waitFor(); assert.equal(await offered.count(), 0, 'put away on this device');
   await guest.goto(BASE + '/#/me/you'); const mine = guest.locator('.push-device');
+  await guides(guest);
   await mine.getByText('When someone asks you to watch together, when you’re near or at your daily limit, when Trakt needs you to sign in again, when an app isn’t sending your progress, and when a player is left paused.', {exact: true}).waitFor();
   notifications.length = 0; await mine.getByRole('button', {name: 'Turn on notifications'}).click(); await toast(guest).filter({hasText: 'Notifications are on for this device'}).waitFor();
   const toAda = () => notifications.filter(one => one.url.endsWith('/browser-ada'));
@@ -3041,6 +3053,8 @@ assert.deepEqual(await shade(), ['#0d0e12', '#0d0e12']); await owner.emulateMedi
 await owner.emulateMedia({colorScheme: 'no-preference'}); await owner.waitForTimeout(200); await owner.emulateMedia({colorScheme: 'dark'}); await owner.waitForTimeout(200); assert.deepEqual(await shade(), ['#0d0e12', '#0d0e12']);
 // The accent, under Appearance: a swatch for each, the chosen one checked; picking one recolours the page at once and is kept.
 await owner.goto(BASE + '/#/account'); const accents = owner.getByRole('radiogroup', {name: 'Accent'});
+// Help, on the manager's account page: the docs' home, on the repo's main branch (pages.tsx, Doc).
+assert.equal(await owner.getByRole('link', {name: 'Help', exact: true}).getAttribute('href'), DOCS + 'docs/README.md');
 assert.equal(await accents.getByRole('radio').count(), 5); assert.equal(await accents.getByRole('radio', {name: 'Violet'}).getAttribute('aria-checked'), 'true');
 await accents.getByRole('radio', {name: 'Violet'}).focus(); await owner.keyboard.press('ArrowRight'); assert.equal(await accents.getByRole('radio', {name: 'Amber'}).getAttribute('aria-checked'), 'true', 'the arrow keys move between them'); await owner.locator('.accents small', {hasText: 'Amber'}).waitFor();
 await accents.getByRole('radio', {name: 'Amber'}).click(); assert.equal(await owner.evaluate(() => document.documentElement.dataset.accent), 'amber');

@@ -485,6 +485,8 @@ button.from.own:hover { text-decoration: underline; }
 .danger:disabled { opacity: .4; }
 .danger-fill { background: var(--danger); color: var(--danger-ink); }
 .below { display: inline-block; margin-top: 12px; font-size: 14px; }
+/* A member's two docs links (pages.tsx, Guides), under what they read before them. */
+.guides { margin-top: 16px; }
 .warn { color: var(--danger); margin-top: 6px; }
 .center-text { text-align: center; }
 

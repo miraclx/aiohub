@@ -1,0 +1,139 @@
+// The docs, checked offline (the docs plan of 15 Dec, Keeping it current): every relative link and #anchor in the Markdown resolves,
+// and so does every docs/….md path the code names; every picture a page uses is there, and every picture in docs/images is used; the
+// product pages have no em dash and never say "Smart"; the hosting company is named only where a setup step or a legal statement needs
+// it; the pages a member reads never speak of a person being paused (a player left paused, or a paused spot, is fine: learned:D-NT-2);
+// and Privacy's "Who sees what" says exactly what Your first day's does. Run alone (`node tests/docs.mjs`) or from the api part
+// (tests/api.test.mjs), as tests/learned.mjs is. Reads files only.
+//
+// Until the docs rewrite has all merged, pages and pictures other pieces of it add are allowed to be missing (PLANNED, SHOTS), and the
+// front page is held to the hosting rule only once the docs' home is there (it is rewritten with it). At the merge these allowances
+// go, and every page and picture in the plan's tree must be there.
+import {existsSync, readFileSync, readdirSync, statSync} from 'node:fs';
+import {basename, dirname, join, normalize, relative, sep} from 'node:path';
+import {fileURLToPath} from 'node:url';
+
+// Pages the rewrite adds or moves, linked before they land (relative to the repo).
+const PLANNED = new Set(['docs/README.md', 'docs/introduction.md', 'docs/setup.md', 'docs/first-day.md', 'docs/evening.md',
+  'docs/watching-together.md', 'docs/managers-week.md', 'docs/server-fails.md', 'docs/features.md', 'docs/apps.md',
+  'docs/configuration.md', 'docs/vision.md', 'docs/dev/README.md', 'docs/dev/features.md', 'docs/dev/flows.md', 'docs/dev/rows.md',
+  'docs/dev/graph.md', 'docs/dev/players.md', 'docs/dev/failover.md', 'docs/dev/limits.md', 'docs/dev/learned.md']);
+// The pictures scripts/shots.mjs makes (the plan's table): <name>.png, and <name>-light.png for those with a light one.
+const SHOTS = new Set(['home', 'people', 'daily-row', 'playback', 'limits', 'today', 'activity', 'backup', 'invite', 'setup', 'tv',
+  'member-home', 'devices', 'accounts', 'needs-a-look', 'notifications', 'servers', 'together']);
+// Pages for people working on AIOHub, held to none of the product rules; and pages the rewrite takes in elsewhere and deletes.
+const DEV = new Set(['development.md', 'flows.md', 'rows.md', 'graph.md', 'players.md', 'failover.md', 'limits.md', 'learned.md']);
+const RETIRING = new Set(['docs/how-it-works.md', 'docs/updating.md']);
+// What a member reads: never a word of them being paused.
+const MEMBER = ['docs/first-day.md', 'docs/evening.md', 'docs/watching-together.md', 'docs/apps.md', 'PRIVACY.md'];
+// Where the hosting company may be named: whole pages, and sections of others (a setup step, or a legal statement).
+const HOSTED = new Set(['docs/setup.md', 'docs/configuration.md']), HOSTED_IN = {'PRIVACY.md': ['Where it lives'], 'README.md': ['What you need', 'Run your own', 'Good to know']};
+const HOST = /cloudflare/i;
+// Where code may name a docs page.
+const CODE = ['worker', 'src', 'tests', 'scripts'], CODE_TEXT = /\.(ts|tsx|mjs|js|css|sh|json)$/;
+
+function walk(root, dir, keep) {
+  const at = join(root, dir);
+  if (!existsSync(at)) return [];
+  return readdirSync(at).flatMap(name => {
+    if (name === 'node_modules' || name.startsWith('.')) return [];
+    const path = join(dir, name);
+    return statSync(join(root, path)).isDirectory() ? walk(root, path, keep) : keep.test(name) ? [path.split(sep).join('/')] : [];
+  });
+}
+// Text with code left out (fences and spans), so a path or a word quoted as code is not taken for a link or a claim.
+const prose = text => text.replace(/^```[\s\S]*?^```/gm, block => block.replace(/[^\n]/g, ' ')).replace(/`[^`\n]*`/g, span => ' '.repeat(span.length));
+// A heading's anchor as GitHub makes it: lower case, anything but letters, digits, spaces, hyphens and underscores dropped, spaces as
+// hyphens; a repeat gets -1, -2.
+function anchorsOf(text) {
+  const seen = new Map(), anchors = new Set();
+  for (const [, heading] of prose(text).matchAll(/^#{1,6}\s+(.+?)\s*#*\s*$/gm)) {
+    const slug = heading.replace(/<[^>]+>/g, '').replace(/\[([^\]]*)\]\([^)]*\)/g, '$1').toLowerCase().replace(/[^\p{L}\p{N} _-]/gu, '').replace(/ /g, '-');
+    const n = seen.get(slug) ?? 0; seen.set(slug, n + 1); anchors.add(n ? `${slug}-${n}` : slug);
+  }
+  for (const [, id] of text.matchAll(/<a\s+(?:id|name)="([^"]+)"/g)) anchors.add(id);
+  return anchors;
+}
+// Every link and picture a page names: Markdown links and pictures, and HTML href, src and srcset.
+function targetsOf(text) {
+  const plain = prose(text), found = [];
+  for (const [, target] of plain.matchAll(/!?\[[^\]]*\]\(\s*<?([^)\s>]+)>?(?:\s+"[^"]*")?\s*\)/g)) found.push(target);
+  for (const [, target] of plain.matchAll(/\b(?:href|src|srcset)="([^"]+)"/g)) found.push(...target.split(',').map(part => part.trim().split(/\s+/)[0]));
+  return found.filter(target => target && !/^[a-z][\w+.-]*:/i.test(target));
+}
+// A page's `## <name>` section, to the next heading of that level or above.
+function sectionOf(text, name) {
+  const at = text.search(new RegExp(`^## ${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*$`, 'm'));
+  if (at < 0) return null;
+  const rest = text.slice(at).split('\n').slice(1).join('\n'), end = rest.search(/^#{1,2} /m);
+  return end < 0 ? rest : rest.slice(0, end);
+}
+// A person being paused, said outright.
+const PAUSED_PERSON = [/\bpause playing\b/i, /\bpaused by\b/i, /\bpaus(?:e|es|ed|ing)\s+(?:you|them|him|her|someone|anyone|people|members?|a person)\b/i,
+  /\b(?:you|they|he|she|someone|anyone|people|members?|a person|ada|ben|chi|dev|eve)(?:’re|'re| is| are| was| were| be| being| gets?| got)\s+paused\b/i];
+// A word of pausing is about a player, a play or a spot in it: one of these before it in the same clause, "a pause", "where they
+// paused", or "a paused spot" or "player" after it.
+const ABOUT_PLAY = /\b(?:players?|apps?|plays?|playing|films?|titles?|episodes?|videos?|it|that)\b[^.;:!?]{0,30}$/i, A_PAUSE = /\b(?:a|the|each|its|this|your|their)\s+$/i, WHERE = /\bwhere (?:you|they)\s+$/i;
+function pausedPeople(text) {
+  const plain = prose(text).replace(/<!--[\s\S]*?-->/g, ' ').replace(/\s*\n\s*/g, ' '), said = [], told = [];
+  for (const rule of PAUSED_PERSON) for (const match of plain.matchAll(new RegExp(rule.source, 'gi'))) {said.push(match[0]); told.push([match.index, match.index + match[0].length]);}
+  for (const match of plain.matchAll(/\bpaus(?:e|es|ed|ing)\b/gi)) {
+    if (told.some(([from, to]) => match.index >= from && match.index < to)) continue;
+    const before = plain.slice(Math.max(0, match.index - 80), match.index), after = plain.slice(match.index + match[0].length, match.index + match[0].length + 20);
+    if (/^\s+(?:spots?|players?)\b/i.test(after) || A_PAUSE.test(before) || WHERE.test(before) || ABOUT_PLAY.test(before)) continue;
+    said.push(`${before.split(/[.;:!?]/).pop().trim()} ${match[0]}`);
+  }
+  return [...new Set(said)];
+}
+// The words of a "Who sees what" section: its paragraphs, but for any that only link onwards.
+const whoSees = text => {const part = sectionOf(text, 'Who sees what'); return part === null ? null : part.split(/\n\s*\n/).map(one => one.trim().replace(/\s+/g, ' ')).filter(one => one && !/\]\(/.test(one)).join('\n');};
+
+/* What is wrong with the docs under `root`, one line each; none when they hold. */
+export function check(root) {
+  const problems = [], read = path => readFileSync(join(root, path), 'utf8');
+  const pages = [...readdirSync(root).filter(name => name.endsWith('.md')), ...walk(root, 'docs', /\.md$/)];
+  const has = path => existsSync(join(root, path)), anchors = new Map(), anchorsAt = path => {if (!anchors.has(path)) anchors.set(path, anchorsOf(read(path))); return anchors.get(path);};
+  const used = new Set();
+  for (const page of pages) {
+    const text = read(page);
+    for (const target of targetsOf(text)) {
+      const [file, anchor] = target.split('#'), path = file ? normalize(join(dirname(page), decodeURIComponent(file))).split(sep).join('/') : page;
+      if (/^docs\/images\//.test(path)) {used.add(path); if (!has(path) && !SHOTS.has(basename(path).replace(/(-light)?\.png$/, ''))) problems.push(`${page}: the picture ${target} is not there`); continue;}
+      if (path.startsWith('..')) {problems.push(`${page}: ${target} points outside the repo`); continue;}
+      if (!has(path)) {if (!PLANNED.has(path)) problems.push(`${page}: ${target} is not there`); continue;}
+      if (anchor && path.endsWith('.md') && !anchorsAt(path).has(anchor)) problems.push(`${page}: ${target} has no such heading`);
+    }
+  }
+  for (const picture of walk(root, join('docs', 'images'), /\.(png|jpe?g|gif|svg|webp)$/i)) if (!used.has(picture)) problems.push(`${picture} is used by no page`);
+  // A docs page the code names is there (or still to come).
+  for (const file of CODE.flatMap(dir => walk(root, dir, CODE_TEXT))) {
+    read(file).split('\n').forEach((line, n) => {
+      for (const [path] of line.matchAll(/\bdocs\/[\w/.-]*?\.md\b/g)) if (!has(path) && !PLANNED.has(path)) problems.push(`${file}:${n + 1} names ${path}, which is not there`);
+    });
+  }
+  // The product pages: everything but the developers' and those on their way out.
+  const product = pages.filter(page => !page.startsWith('docs/dev/') && !DEV.has(page.replace(/^docs\//, '')) && !RETIRING.has(page));
+  for (const page of product) {
+    const lines = read(page).split('\n');
+    lines.forEach((line, n) => {
+      if (line.includes('—')) problems.push(`${page}:${n + 1} has an em dash`);
+      if (/\bSmart\b/.test(prose(line))) problems.push(`${page}:${n + 1} says Smart`);
+    });
+    if (page === 'CHANGELOG.md' || HOSTED.has(page) || (page === 'README.md' && !has('docs/README.md'))) continue;
+    const text = read(page), allowed = (HOSTED_IN[page] ?? []).map(name => sectionOf(text, name) ?? '').join('\n');
+    lines.forEach((line, n) => {if (HOST.test(line) && !allowed.includes(line)) problems.push(`${page}:${n + 1} names the hosting company`);});
+  }
+  for (const page of MEMBER.filter(has)) for (const said of pausedPeople(read(page))) problems.push(`${page}: speaks of a person being paused: “${said}”`);
+  // Privacy's "Who sees what" is Your first day's, word for word.
+  if (has('docs/first-day.md') && has('PRIVACY.md')) {
+    const theirs = whoSees(read('docs/first-day.md')), ours = whoSees(read('PRIVACY.md'));
+    if (theirs === null || ours === null) problems.push(`${theirs === null ? 'docs/first-day.md' : 'PRIVACY.md'} has no Who sees what`);
+    else if (theirs !== ours) problems.push('PRIVACY.md: Who sees what differs from docs/first-day.md');
+  }
+  return problems;
+}
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  const problems = check(join(fileURLToPath(new URL('.', import.meta.url)), '..'));
+  for (const line of problems) console.error(line);
+  process.exit(problems.length ? 1 : 0);
+}
