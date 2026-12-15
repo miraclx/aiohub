@@ -4,10 +4,10 @@ Just sent a link to a hub? Here is your first day, and what to expect after it.
 
 <picture>
   <source media="(prefers-color-scheme: light)" srcset="images/member-home-light.png">
-  <img alt="Kemi’s own page on a phone, open on Home: their rows, with a daily row near the top" src="images/member-home.png" width="320">
+  <img alt="Nora’s own page on a phone, open on Home: their rows, with a daily row near the top" src="images/member-home.png" width="320">
 </picture>
 
-Kemi is sent a link by whoever runs their hub. By the evening, Kemi is watching on a phone and a TV, with a Home of their own.
+Nora is sent a link by whoever runs their hub. By the evening, Nora is watching on a phone and a TV, with a Home of their own.
 
 ## Opening your link
 
@@ -84,7 +84,7 @@ That’s all. It never tells you about what’s new to watch.
 
 ## Trakt and MDBList
 
-<img alt="Kemi’s Trakt card, connected, with sync on" src="images/accounts.png" width="300" align="right">
+<img alt="Nora’s Trakt card, connected, with sync on" src="images/accounts.png" width="300" align="right">
 
 If you keep track of what you watch on Trakt or MDBList, connect them under **Accounts**. Connecting only reads: your watchlist, your
 lists and what you’ve watched there fill your rows. Nothing is written to them.
