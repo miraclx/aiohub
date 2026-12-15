@@ -1430,7 +1430,7 @@ notifications, GR the source graph, TS the test suite) and a number. Confidence:
   is not known, or is their own other screen). The same day (owner, Apple's guidelines: a notification's title in title case, no
   full stop; its body a sentence) every watch-session notification's title is so: "Watch Together", and the service worker's "You Left
   the Watch Session" and "You Joined Ada’s Watch Session"; the bodies are unchanged.
-- Amended 11 Dec, by the owner (a bug seen on prod): an entry names exactly who was there for that stretch. Nora's Blade Runner
+- Amended 11 Dec, by the owner (a bug seen on prod): an entry names exactly who was there for that stretch. The owner's Blade Runner
   entry ran 01:36 to 03:02 "with Family TV", though the watch session ended at 02:12 (End): a play went on as the same sitting, so its
   entry kept the session's people; and a later watch session of his had Family TV join and leave within 7 seconds and ran on with only
   him. Now every change of who is there splits: when someone leaves, or the watch session ends (End, 45 minutes with nothing moving,
@@ -1482,13 +1482,13 @@ notifications, GR the source graph, TS the test suite) and a number. Confidence:
     let through to another title while the first held the session. Now the lead is the device's sign-in as the site shows and removes
     it by (`devices.ref`), in every check; the name stays for what people read. A person's sittings are told apart the same way
     (`sittings.screen`), so two devices of one name are two entries (learned:D-PB-1 needs that too).
-- Fixed 14 Dec (seen on prod by the owner): a play counted for someone said whom it was with only once their server had answered. Theo
-  read his own Activity about 3 seconds into Nora's play and his line had no "with Nora": the copy's sitting was written,
-  then the hub asked his server for its word on the title (wasOf) and only then linked his copy and the play to the session, and Activity
+- Fixed 14 Dec (seen on prod by the owner): a play counted for someone said whom it was with only once their server had answered. A member
+  read their own Activity about 3 seconds into the owner's play and their line had no "with" the owner: the copy's sitting was written,
+  then the hub asked their server for its word on the title (wasOf) and only then linked his copy and the play to the session, and Activity
   names those with a play from its links (two at least). Both links are now written with the copy's sitting, before their server is
   asked anything; what their server said is added to their link after (`was_played`, `was_at`), as it was.
 - Amended 14 Dec, by the owner (a bug seen on prod, 23:01): a title's versions asked hold it loosely, and the held version names
-  who leads it. Nora and Family TV, each in Odin on the same Mac, had Attack on Titan and The Gentlemen open at about the same
+  who leads it. The owner and Family TV, each in Odin on the same Mac, had Attack on Titan and The Gentlemen open at about the same
   moment, neither playing. Odin asks for a title's versions (PlaybackInfo) as its page loads and again while it stays open; the gate
   claimed the session for that ask, and each ask renewed the claim, so a page left open held it: Family TV pressing play was served the
   clip four times in 20 seconds, and it freed about two minutes on. This rule's "a page opened takes nothing" had not reached a page
@@ -1542,8 +1542,8 @@ notifications, GR the source graph, TS the test suite) and a number. Confidence:
   - Notes. The same person moving the same title or show to another of their screens tells nobody (it said "... on another screen.");
     "You’re leading ..." goes only to whoever took it from another person (not for their own other screen: they led already). Every
     change is told, the 20 seconds gone: only a real start leads now, so nothing comes in bursts. A refused play's 10 minutes stay.
-- Amended 15 Dec, by the owner: a copy the watch session stops counting is closed at once where it was sent. Seen 14 Dec: Theo
-  ended a session 52 s in and Nora carried on alone; the hub cut Theo's copy at once (Activity showed it not playing), but her
+- Amended 15 Dec, by the owner: a copy the watch session stops counting is closed at once where it was sent. Seen 14 Dec: a member
+  ended a session 52 s in and the owner carried on alone; the hub cut the member's copy at once (Activity showed it not playing), but their
   server and Trakt kept The Gentlemen as playing until the quiet-play check, half an hour after its last report. Now, as a session's
   sittings are cut, each copy still open is closed: on that person's own server a stop where the copy was last (onTheirServer, as a
   lead's stop is passed on, with no tick), and on their Trakt, while it was told the copy plays, exactly what the quiet-play check
