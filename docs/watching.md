@@ -103,6 +103,21 @@ With Trakt sync on:
 - A play you delete on Trakt stays deleted. The hub never sends it again.
 - If Trakt asks the hub to wait, what you do meanwhile waits in order, and your **Accounts** tab says until when.
 
+### Your see-now list
+
+The few titles you mean to watch next, ahead of the rest of your watchlist. Under **Accounts → Trakt → See now list**, pick one of
+your Trakt lists, or let the hub make one called See now. Its titles lead your Watchlist row, in the list’s own order. Start one (a
+couple of minutes in, or a tick) and, with Trakt sync on, it leaves the list by itself; Continue Watching or Next Up carry it from
+there. Add to it from any Trakt app, and your Home follows.
+
+### Lists shared with the hub
+
+Under **Accounts → Trakt → Shared with the hub**, share any of your Trakt lists, or ones you liked there. Everyone here can then add
+them to their Home from **Add row**, as a row named for you (“Shared by Nora”). They see each list’s name and titles, and nothing
+else of yours.
+
+### What Trakt’s own site does
+
 Trakt’s own site doesn’t steer your apps. An un-watch there is never followed. Drops, and saves on MDBList’s site, come over only if
 whoever runs your hub turns that on. **Accounts → What sync does** says exactly what goes each way.
 

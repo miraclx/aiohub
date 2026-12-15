@@ -17,13 +17,13 @@ One line each. Each lead opens the page that explains it; every exact rule is in
   suggestions.
 - **[Search that reads them](watching.md#search).** Typos, years, people, studios, services, even “like Arrival”.
 - **[Suggestions as they type](watching.md#search).** In Odin, and in any app that offers them.
-- **[A see-now list](first-day.md#trakt-and-mdblist).** It leads their Watchlist row, and a title leaves it once they start it.
+- **[A see-now list](watching.md#your-see-now-list).** It leads their Watchlist row, and a title leaves it once they start it.
 - **[Shuffle](running-your-hub.md#homes).** A new order each day, the same all day, different for each person.
 - **[Rows that turn](watching.md#home).** Recommended and Because you watched lead with other titles four times a day.
 - **[A folder for every service and genre](running-your-hub.md#homes).** Each blended daily from several lists.
 - **[Any list as a row](running-your-hub.md#homes).** From Trakt, MDBList or Letterboxd by its link, or ready-made: film series,
   studios, seasons.
-- **[Lists shared with the hub](first-day.md#trakt-and-mdblist).** Share a Trakt list, and anyone can add it as “Shared by Nora”.
+- **[Lists shared with the hub](watching.md#lists-shared-with-the-hub).** Share a Trakt list, and anyone can add it as “Shared by Nora”.
 - **[Rows with no account](first-day.md#your-home).** Recently Watched, New for you and Recommended need no Trakt or MDBList.
 - **[Empty rows stay out of the way](watching.md#home).** A row with nothing in it for them waits until it has something.
 
