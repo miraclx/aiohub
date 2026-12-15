@@ -19,18 +19,15 @@
   <img src="docs/images/daily-row.png" width="200" alt="A daily row on a phone: why it was picked, Keep, and the day’s other options">
 </p>
 
-## Coming from Stremio?
+## Wherever you’re starting from
 
-Keep what your addons do, and lose the shared account. Your people get AIOStreams’ streams and AIOMetadata’s rows in a Jellyfin
-app (Odin, Strand, Nuvio, a TV), each signed in as themselves: their own Continue Watching, history and Trakt. Nobody needs a
-Stremio account, and nobody pastes an addon link.
-
-## Already running AIOStreams and AIOMetadata for others?
-
-Stop building configs by hand. You choose things on one website, in plain words: one Home for the hub, changed for a group or a
-person. Behind it, the hub makes and keeps everyone’s setup on your servers, keeps a backup of each ready, moves everyone over when
-one dies, brings their history along, and clears your keys off the old one. You never see any of it, and neither do your people:
-they open their app, and it works.
+- **Sharing one Stremio account?** Everyone gets their own instead, in a Jellyfin app: their own Continue Watching, history and
+  Trakt, with the same streams and rows your addons give you. Nobody needs a Stremio account or an addon link.
+- **Keeping AIOStreams and AIOMetadata running for other people?** That work moves behind one website. You choose in plain words,
+  and the hub makes and keeps everyone’s setup, keeps a backup server ready, moves everyone when one dies, brings their history
+  along and clears your keys off the old one.
+- **Used to Plex or Jellyfin?** Keep the apps, lose the library: no disks, no downloads, no \*arr. Titles play straight from your
+  debrid service.
 
 ## Picks that know you
 
@@ -103,8 +100,7 @@ and use every day, and it’s made with care. If it suits your home too, wonderf
 
 A household runs on the free hosting plan: one site carries about 50 people. One button sets it up, below.
 
-**Not a Jellyfin server:** no library, no disks, no \*arr. Your people use Jellyfin apps and need no Stremio; the video comes straight
-from your debrid service. [What AIOHub is](docs/introduction.md) · [Everything it does](docs/features.md) · [All the docs](docs/README.md)
+[What AIOHub is](docs/introduction.md) · [Everything it does](docs/features.md) · [All the docs](docs/README.md)
 
 ## Start in three steps
 
