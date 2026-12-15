@@ -4,6 +4,10 @@ Newest first. Dates are the commit dates on `main`.
 
 ## 2026-12-15
 
+- Docs for the people in a hub. Your first day, A family’s evening, Watching together and Your apps tell what happens, from opening
+  your link to the end of an evening, and what to set in Odin, Strand and Nuvio. A member’s page links to them: What to expect and
+  Set up your app, under You and under Devices. The account page of whoever runs the hub has Help, to the docs’ home. Privacy opens
+  with In short and Who sees what, in the same words as Your first day.
 - The short clips a title plays instead, when it isn’t playing right now, when today’s limit is reached, or while another screen leads
   your watch session, have a new look: the hub’s dark theme with its icon, the message in bold and what to do next in grey below it,
   6 seconds each. The watch-session clip now says what its version says: "Another screen is leading your watch session. Leave the

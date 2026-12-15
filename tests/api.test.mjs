@@ -4786,3 +4786,26 @@ test('the learned corpus holds: every learned id cited has an entry, every file 
     assert.deepEqual(check(root), []);
   } finally {rmSync(root, {recursive: true, force: true});}
 });
+/* The docs (tests/docs.mjs): links, anchors and pictures resolve, the product pages keep the house style, the hosting company is named
+   only where it must be, a member's pages never speak of a person being paused, and Privacy's "Who sees what" is Your first day's.
+   Checked on this checkout, and on a made-up one where each goes wrong. */
+test('the docs hold: links, pictures, house words, member pages and Who sees what; each slip fails', async () => {
+  const {check} = await import('./docs.mjs'), {mkdtempSync, mkdirSync, writeFileSync, rmSync} = await import('node:fs'), {tmpdir} = await import('node:os'), {join} = await import('node:path');
+  assert.deepEqual(check(new URL('..', import.meta.url).pathname), []);
+  const root = mkdtempSync(join(tmpdir(), 'docs-')), page = (...path) => join(root, ...path);
+  const who = 'Whoever runs your hub can see what you watch.\n\nOther people in your hub see only your name.';
+  try {
+    mkdirSync(page('docs', 'images'), {recursive: true});
+    writeFileSync(page('docs', 'images', 'tv.png'), '');
+    writeFileSync(page('docs', 'first-day.md'), `# Your first day\n\n<img alt="" src="images/tv.png">\n\n## Who sees what\n\n${who}\n\n[Privacy](../PRIVACY.md) has the detail.\n\n## Leaving\n\nA player left paused, or a paused spot, is fine. See [Who sees what](#who-sees-what).\n`);
+    writeFileSync(page('PRIVACY.md'), `# Privacy\n\n## Who sees what\n\n${who}\n\n## Where it lives\n\nWith Cloudflare.\n`);
+    assert.deepEqual(check(root), []);
+    writeFileSync(page('docs', 'evening.md'), '# Evening\n\n![](images/gone.png) [Next](first-day.md#leaving-now) and [more](nowhere.md).\n\nSmart — on Cloudflare. Ben is paused. Pause playing.\n');
+    writeFileSync(page('docs', 'images', 'stray.png'), '');
+    writeFileSync(page('PRIVACY.md'), `# Privacy\n\n## Who sees what\n\n${who} And more.\n`);
+    assert.deepEqual(check(root), ['docs/evening.md: the picture images/gone.png is not there', 'docs/evening.md: first-day.md#leaving-now has no such heading',
+      'docs/evening.md: nowhere.md is not there', 'docs/images/stray.png is used by no page', 'docs/evening.md:5 has an em dash', 'docs/evening.md:5 says Smart',
+      'docs/evening.md:5 names the hosting company', 'docs/evening.md: speaks of a person being paused: “Pause playing”', 'docs/evening.md: speaks of a person being paused: “Ben is paused”',
+      'PRIVACY.md: Who sees what differs from docs/first-day.md']);
+  } finally {rmSync(root, {recursive: true, force: true});}
+});

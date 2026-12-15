@@ -265,6 +265,11 @@ const seenAt = (device: Device) => {
 };
 /* AIOStreams' own web player: what the site links to unless it names another (WEB_PLAYER, worker/util.ts). */
 const AIOSTREAMS_PLAYER = 'https://web.aiostreams.org';
+/* The docs, read on GitHub (the repo is public; its main branch): a member's own two, on their You and Devices, and the manager's Help on
+   their account page. Each opens in a new tab. */
+const DOCS = 'https://github.com/miraclx/aiohub/blob/main/';
+const Doc = ({path, children}: {path: string; children: ReactNode}) => <a className="link" href={`${DOCS}${path}`} target="_blank" rel="noreferrer">{children}</a>;
+const Guides = () => <p className="muted small guides"><Doc path="docs/first-day.md">What to expect</Doc> · <Doc path="docs/apps.md">Set up your app</Doc></p>;
 function Devices({page, person, mine}: {page: PageProps; person: Person; mine: boolean}) {
   const {toast, live} = page;
   const [code, setCode] = useState('');
@@ -284,6 +289,8 @@ function Devices({page, person, mine}: {page: PageProps; person: Person; mine: b
       <div><dt>Password</dt><dd><Secret value={creds?.password ?? ''} label="Password" onCopy={() => toast('Copied')}/></dd></div>
     </dl>
     <p className="muted small below">The username is {mine ? 'your' : 'their'} name; capitals and spaces don’t matter. This password is only for apps, separate from the one {mine ? 'you use' : 'they use'} on this site. Signing out everywhere replaces it.</p>
+    {/* Their own page only: what to set in each app, and what to expect (docs/apps.md, docs/first-day.md). */}
+    {mine && <Guides/>}
     {page.hub.webPlayer && <><h3 className="sub">In a browser</h3>
     <div className="card settings"><Setting title="Watch in a browser" hint={page.hub.webPlayer === AIOSTREAMS_PLAYER ? 'Opens AIOStreams’ own web player. The first time, paste the server address above, then sign in with the username and password. Quick Connect works there too.' : 'Opens a web player. The first time, paste the server address above, then sign in with the username and password.'}>
       <a className="ghost small button" href={page.hub.webPlayer} target="_blank" rel="noreferrer" onClick={() => {void navigator.clipboard?.writeText(`${location.origin}/h/${page.hub.code}`).catch(() => {}); toast('Server address copied');}}>Watch</a></Setting></div></>}
@@ -1967,7 +1974,7 @@ export function AccountPage({hub, update, toast, go, live}: PageProps) {
   const [stays, setStays] = useState('');
   const [backing, setBacking] = useState(false);
   return <>
-    <div className="person-head"><Avatar name={hub.me.name} size={64}/><div><h1>Your account</h1><p className="muted">You run this hub.</p></div></div>
+    <div className="person-head"><Avatar name={hub.me.name} size={64}/><div><h1>Your account</h1><p className="muted">You run this hub. <Doc path="docs/README.md">Help</Doc></p></div></div>
     <h3 className="sub first">Sign-in</h3>
     <div className="card settings">
       <Setting title="Hub code" hint="You sign in with this code and your password."><span className="secret"><code>{hub.code}</code><button type="button" className="ghost small" onClick={() => {void navigator.clipboard?.writeText(hub.code).catch(() => {}); toast('Copied');}}>Copy</button></span></Setting>
@@ -2148,6 +2155,7 @@ export function JoinPage(page: PageProps & {id: string; tab: string; base?: stri
       {MEMBER_KINDS.length > 0 && <><h3 className="sub">Notifications</h3><div className="card notify-card"><ThisDevice hub={hub} live={live} toast={toast} who={id}/></div></>}
       <SignedInOn live={live} toast={toast} at={`/api/people/${encodeURIComponent(id)}/signins`} notifications={MEMBER_KINDS.length > 0}/>
       <Appearance hub={hub} update={update}/>
+      <Guides/>
       {/* Leaving is theirs alone (worker/api.ts, leave): not on a page their manager holds beside their own. */}
       {!hub.manager && <button type="button" className="danger" onClick={() => setLeaving(true)}>Leave this hub</button>}
       <button type="button" className="ghost signout" onClick={signOut}>Sign out</button>
