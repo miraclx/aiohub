@@ -89,7 +89,7 @@ midnight UTC. Shares may add up to more than 100%: each person is measured again
 **Pause playing**, in the same Settings, stops anything new from playing for a person or a group. They can still browse and search,
 and anything already playing runs to its end.
 
-<img src="images/today.png" width="640" alt="Today: about 300 of 20,000 requests used, by app and by person">
+<img src="images/today.png" width="640" alt="Today: about 310 of 20,000 requests used, by app and by person">
 
 **Today**, under Hub, Status, is what the hub has used today, by app and by person. At its foot is the **daily budget**: the most the
 hub uses in a day. Once reached, nothing new plays for anyone until midnight UTC, and Needs a look offers Add 10% today for the hub.

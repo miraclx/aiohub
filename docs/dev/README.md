@@ -58,7 +58,7 @@ sh tests/run.sh --only aiom "For you" "a finished watch"            # only the a
 The patterns are `node --test-name-pattern` patterns, and a test runs if its name matches any of them. They apply to
 `api` and `aiom`; `browser` and `sample` always run whole. Tests lean on the ones before them, so the few at the start
 that set the hub up always run too (`SETUP_api` and `SETUP_aiom` in `tests/run.sh`). If a test also needs a later one,
-name that one as well. Ada’s Trakt, for example, is connected in "back from Trakt".
+name that one as well. Nora’s Trakt, for example, is connected in "back from Trakt".
 
 The tests read and change each part’s database through `/api/__test/sql`. They wait for the Worker’s background work to
 finish through `/api/__test/idle`, and set `DAILY_REQUESTS` for the tests that follow through `/api/__test/vars`. The

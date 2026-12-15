@@ -50,7 +50,7 @@ you get one line. [Servers and failover](docs/servers.md)
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/failover.png">
   <source media="(prefers-color-scheme: light)" srcset="docs/images/failover-light.png">
-  <img src="docs/images/failover.png" alt="Home and posters after a move: the backup in use since 8:27 PM, and history brought over for 5 people">
+  <img src="docs/images/failover.png" alt="Home and posters after a move: the backup in use since 8:48 PM, and history brought over for 5 people">
 </picture>
 
 <img src="docs/images/tv.png" width="300" align="right" alt="Approving a TV’s Quick Connect code on a phone">

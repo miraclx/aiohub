@@ -43,10 +43,10 @@ On a quiet day with nothing over the bar, the best Top 10 or New to stream takes
 
 ## Theirs to change
 
-Tap a daily row on the site to open its sheet. It says what the row holds today and why (“On your watchlist · you’ve seen Dune and
-Dune: Part Two · out 18 Dec”), and offers:
+Tap a daily row on the site to open its sheet. It says what the row holds today and why (“Because you watched Percy Jackson and the Olympians”: you
+watched part of it today), and offers:
 
-- **Keep “Before Dune: Part Three”:** it stays until they let it change.
+- **Keep “Because you watched Percy Jackson and the Olympians”:** it stays until they let it change.
 - **Today’s other options,** best first: any one goes in at once, good enough by itself or not.
 - **Not from … again:** nothing more is picked from the title or person it came from.
 - **Less** of that kind, one step down the order, or **Don’t pick** it at all.

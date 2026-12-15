@@ -1,12 +1,12 @@
 # Servers and failover
 
-Saturday, 8:24 PM: the Home server stops answering. By 8:27 PM everyone is on the backup, with their history, and your phone has
+Saturday, 8:45 PM: your own Home server stops answering. By 8:48 PM everyone is on the backup, with their history, and your phone has
 one line. Nobody signs in again, and nobody else is told.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/failover.png">
   <source media="(prefers-color-scheme: light)" srcset="images/failover-light.png">
-  <img src="images/failover.png" alt="Home and posters after a move: the backup in use since 8:27 PM, the next one ready, and history brought over for 5 people">
+  <img src="images/failover.png" alt="Home and posters after a move: the backup in use since 8:48 PM, the next one ready, and history brought over for 5 people">
 </picture>
 
 Your hub stands on two outside services. **AIOMetadata** gives everyone their Home, posters, title pages and search.
@@ -22,7 +22,7 @@ Under Hub, Status, the Servers card keeps a list for each: **Home and posters**,
   (“Backup · Getting ready: 3 of 5”, then “Backup · Ready”).
 - **Everything further down stands by.** Nothing is made there until it becomes the backup.
 
-Every listed server is checked once an hour, and each row shows its uptime over the last 30 days. A server that fails its check twice
+Every listed server is checked once an hour. A public server shows by its name on the uptime tracker (the ForTheWeak servers a new copy starts on show as Yeb), with its uptime over the last 30 days. A server that fails its check twice
 in a row is greyed (“Not answering since 7:42 PM”) and sinks below the first one that passes. Nothing climbs back by itself. Drag a
 row to reorder, or tap it for its address, how ready it is and what the checks found. A list holds up to three servers besides the
 one in use.
@@ -70,7 +70,7 @@ aiometadata.miraclx.workers.dev. Add another one to the list.”
 ## What you’re told
 
 One line, on each device where you turned notifications on, titled **Switched Servers**: which server is now in use, which one
-stopped answering, and for how many people. For a day after, the new server’s row says why it is on top (“In use since 8:27 PM:
+stopped answering, and for how many people. For a day after, the new server’s row says why it is on top (“In use since 8:48 PM:
 aiometadata.miraclx.workers.dev stopped answering”), and the card counts the history brought over.
 
 A line titled **Needs a Look** comes only when you can act: no other server passed, or a listed one stopped working. The same line

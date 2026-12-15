@@ -146,7 +146,7 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](../c
   and Continue Watching or Next Up carry it from there. Off until they pick one; only with Trakt connected. A free Trakt account
   that is at its list limit is told so, and picks one it has. Reading it costs what that list as a row of its own would.
 - **Lists shared with the hub.** A person can share their own Trakt lists, and lists they liked there, from their Accounts page.
-  Others add them from Add row ("Shared by Ada"), read with the sharer's Trakt and under the viewer's content limit. The manager
+  Others add them from Add row ("Shared by Nora"), read with the sharer's Trakt and under the viewer's content limit. The manager
   can add them to a person's Home, a group's or the hub's, where they reach everyone who follows it. The sharer sees each of their
   lists once: one already in their My lists or Lists I liked is left out of the shared row on their Home. A list no longer
   shared leaves every Home that had it.
@@ -228,15 +228,15 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](../c
   Only people who turned it on are listed to pick, can be asked, and have their name shown to others ("Nobody here has turned on watch
   together yet." while nobody has); turned off in a watch session, they stay in it, and no new invites come. With it on, someone picks people
   of their hub in the same control as Activity's Show (chips, a search, initials; whom they asked last time already picked) and
-  presses Start. Each is asked on their devices ("Ada wants to watch together. Join?"), and a tap opens their page with Join and Not
+  presses Start. Each is asked on their devices ("Nora wants to watch together. Join?"), and a tap opens their page with Join and Not
   now; on Android and computers the notification has Join and Not now too, which answer that invite from there (Join says "You joined
-  Ada’s watch session", "What Ada plays now counts for you too."; Not now closes quietly; when it can't be done, as signed out there or the watch session over, the page opens; an
-  iPhone shows no buttons, so a tap opens the page there); the starter hears "Ben joined." While it runs, a slim bar on every page of theirs says "Watching with Ben" with Leave (the starter:
+  Nora’s watch session", "What Nora plays now counts for you too."; Not now closes quietly; when it can't be done, as signed out there or the watch session over, the page opens; an
+  iPhone shows no buttons, so a tap opens the page there); the starter hears "Theo joined." While it runs, a slim bar on every page of theirs says "Watching with Theo" with Leave (the starter:
   End). The first play started in it counts for everyone who joined, whatever it is and whoever presses play, titles changing as they
   go (a play already going when someone joins takes nothing until a play is started): their
   history here (with the same times, on the device it played on), their own server's resume point and watched marks (so their Continue
   Watching and Next Up move), and their Trakt with their sync on. One play at a time: while it plays (paused too, however long),
-  someone in the watch session who picks another title gets one version only, named for who leads it ("Ben is leading your watch
+  someone in the watch session who picks another title gets one version only, named for who leads it ("Theo is leading your watch
   session." and "Leave the session to play something else.", or "Your other screen is leading ..." for a device of their own), which
   plays a 3 second clip saying another screen is playing (the same title, the show's next episode and the screen playing it go on; a screen is
   the device's sign-in, so two of someone's devices with the same name are two screens). Only a play leads: a title's page that is
@@ -248,15 +248,15 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](../c
   minute (a seek, or the next episode starting) is never held: it keeps the watch session if nobody else's play took it meanwhile,
   else it plays on for that person alone. Moving a title to another of your own screens carries it over at once, telling nobody. Nothing is held once the watch session ends (by itself after
   45 minutes with nothing moving too). Pressing play on it also tells them on their devices, at most every ten minutes: "Watch
-  Together", "Ben is leading your watch session. Leave the session to play something else." (the version's own words), which opens their
+  Together", "Theo is leading your watch session. Leave the session to play something else." (the version's own words), which opens their
   page; on Android and computers it has a Leave button that leaves from there (an iPhone
   shows no buttons; a tap opens the page). Opening a title's page tells nothing. Someone playing
   something on their own screen (the same title, or another their app played anyway) has only their own in their history while it
   plays; once theirs stops, the watch session's play counts for them again, carrying on their own of the same title as one. Someone who joins late gets it from the start.
   A title someone's content limit doesn't let through isn't counted for them, and the starter is told once per title ("Late Show
-  won’t count for Ben: it’s over their content limit."). It ends when the
+  won’t count for Theo: it’s over their content limit."). It ends when the
   starter ends it, after 45 minutes with nothing playing in it, after 8 hours, or as soon as only the starter is left in it; Leave
-  ends it for one. Someone leaving is told to the starter ("Ben left."), and the starter ending it to everyone else in it ("Ada ended
+  ends it for one. Someone leaving is told to the starter ("Theo left."), and the starter ending it to everyone else in it ("Nora ended
   the watch session."); an end by itself says nothing. An Activity entry names exactly who was there for that stretch: when someone
   leaves or the watch session ends, every entry of it closes then, and a play that goes on is a new entry, from where the last one
   ended, with whoever is still in it (or nobody, once it is over); the one who left has their entry end there. What was still
@@ -265,15 +265,15 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](../c
   everyone's (one over by itself, when it is next looked at). Nothing is marked watched by it, the one who played it plays on, and a
   play of someone's own on their own screen is never touched. Joining late splits
   nothing: their name is simply on the entry. One at a time each: an invite
-  while in one says "Join Ada instead?". On Activity a shared play is one line on everyone's: "Ada +1" is one button, the names in its
+  while in one says "Join Nora instead?". On Activity a shared play is one line on everyone's: "Nora +1" is one button, the names in its
   tooltip, and pressed, a small menu of everyone in it, each a link to their Activity (its ⋯ is the place and quality alone). On
-  someone's own, their line says "with Ada" (a link to Ada's Activity on the manager's view); Not me, in its ⋯, takes a play counted for
+  someone's own, their line says "with Nora" (a link to Nora's Activity on the manager's view); Not me, in its ⋯, takes a play counted for
   them off their history here and off their Trakt, and puts their own server back: the watched mark it set goes (not on a rewatch: a
   title watched before keeps it), and where it was left goes back to where it was before (their MDBList follows their server); on an
   entry split as above, that entry alone. When the play that counts changes hands or title, everyone else in it is told whose it is
-  ("Ben is playing Blade Runner.", an episode as "Ben is playing Late Show S1 E3."; never for a pause, a seek or the next episode;
+  ("Theo is playing Blade Runner.", an episode as "Theo is playing Late Show S1 E3."; never for a pause, a seek or the next episode;
   every real switch, each told as it happens), and whoever it became is told they lead it ("You’re leading your
-  watch session with Ada and Ben."; not when their own screen just moves to another title). learned:D-WT-1.
+  watch session with Nora and Theo."; not when their own screen just moves to another title). learned:D-WT-1.
 - **The last screen you used wins.** Someone who leaves a player paused on one device and goes on on another has the title follow
   what they did last: the paused player, still open and only saying so, never sends their Continue Watching, Trakt or their own server
   back to where it sits, and its stop goes no further than its own entry on Activity. Pressing play, pausing again or seeking there
@@ -383,7 +383,7 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](../c
   can, never their manager for them. At once their apps are signed out (their app password is replaced) and nothing plays; their Trakt
   and MDBList syncs stop, with their connections kept; and the background work passes them by: no picks, Recommended, syncs or setups
   for them. Nothing of theirs is deleted: Home, history, connections and setups stay until the manager decides, with no timer. Their
-  page then says only "You left this hub. Whoever runs it can bring you back." People marks them Left, and Needs a look says "Ada left
+  page then says only "You left this hub. Whoever runs it can bring you back." People marks them Left, and Needs a look says "Nora left
   the hub." (told as its other lines are) with **Bring back**, which turns it all on again (their apps sign in again with the new app
   password), and **Remove**, as anyone is removed.
 - **Daily limits.** A share of the hub's daily budget, beside Pause playing (the hub's at the foot of Today, under Hub, Status), saying what it buys
@@ -525,7 +525,7 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](../c
   leave, an end), and a refused play at most once in ten minutes; never while paused or after leaving. Their manager sees on their
   Settings only on how many devices they have them on ("On 2 devices", or "Off"). For the manager, one line when the hub acted by itself (titled Switched Servers: "Yeb is now in use for Home: Midnight
   stopped answering for 3 people.") or needs the manager (titled Needs a Look), the same one at most once in six hours:
-  servers named and people counted. And one line for each new line under Needs a look, naming the person ("Ada: Reached today's
+  servers named and people counted. And one line for each new line under Needs a look, naming the person ("Nora: Reached today's
   limit."), or the hub's own ("The hub reached today's budget. Plays start again in about 2 hours."), sent once: not again while it stays, nor within a day of going.
   Besides the lines above: a person's app that stopped reporting plays ("Jonah: Looks like they're watching on Strand on Mac, but it
   isn't sending their progress (none since 17 Nov). Ask them to check it's up to date.": plays it did not report on 3 days or more of the last week, and no report from it in that
@@ -570,7 +570,7 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](../c
   Trakt or MDBList not answering, or Trakt asking the hub to wait, is never a line however long it lasts: it goes by itself, and
   Background work says what waits for Trakt (learned:D-ST-2). Nor is someone's history: copying it stopped for a day, or not yet back
   in their apps after their setup was made again. Both put themselves right; Background work says each, by name, on its Trakt and MDBList
-  group ("Copying Ada’s watch history has stopped for now. It tries again by itself.", "Some of Ada’s history isn’t back in their apps
+  group ("Copying Nora’s watch history has stopped for now. It tries again by itself.", "Some of Nora’s history isn’t back in their apps
   yet. It keeps trying by itself.") (owner, 11 Dec).
 - **Background work**, under Hub, Status: how it all stands in one line ("All 20 jobs on time · last ran at 12:04"), and behind Show
   jobs every job the hub runs by itself in three groups, each with when it last ran, when it runs next and how far it is ("4 of 11
