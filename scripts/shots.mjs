@@ -1,6 +1,6 @@
-// The docs' pictures (docs/images), every one made here from the preview (/?sample): its people and its hub are made up (src/sample),
-// its titles and their posters real (src/sample/titles.json), so no picture shows a real hub or a real person. Never point this at a hub
-// of anyone's.
+// The docs' pictures (docs/images), every one but hero.png (KEPT, below) made here from the preview (/?sample): its people and its hub
+// are made up (src/sample), its titles and their posters real (src/sample/titles.json), so no picture shows a real person. Never point
+// this at a hub of anyone's.
 //
 // Usage: node scripts/shots.mjs [--only <name>[,<name>…]] [chrome path]   (default: /Applications/Google Chrome.app/Contents/MacOS/Google Chrome)
 // One-time setup: Google Chrome, and npm install (vite, playwright-core). macOS: the site draws with the system font (SF), and the script
@@ -14,7 +14,10 @@
 // toasts hidden; the shot's steps; then once the fonts and pictures are in and the page has stopped changing, the font checked and the
 // shot's element written with some room around it, at 2x: desktop 1280 wide, phone 390. Dark is <name>.png, light <name>-light.png.
 // On one machine with one Chrome a run makes the same files every time. The script fails if a file is over 500 KB or the set over 8 MB,
-// and removes any other picture in docs/images: every one there is made here.
+// and removes any other picture in docs/images but those in KEPT: every other one there is made here.
+// KEPT: hero.png, the README's first picture, is not the preview: it is a real player app's Home (AIOStreams' web player, signed in through
+// a test hub as its Guest test account, the Recommended Movies and Recommended Shows rows with their Better Posters), captured once
+// with the test hub's own tools and reduced to a 256-colour PNG. Nothing of the hub's address or code is in it.
 import {execFileSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
 import {existsSync, mkdirSync, readFileSync, writeFileSync, readdirSync, rmSync, statSync} from 'node:fs';
@@ -26,6 +29,7 @@ const ROOT = fileURLToPath(new URL('..', import.meta.url)), DIST = join(ROOT, 'd
 const HUB = 'https://aiohub.miraclx.workers.dev', POSTERS = join(tmpdir(), 'aiohub-shot-posters'), POSTER_HOSTS = new Set(['btttr.cc', 'image.tmdb.org']), FILE_MOST = 500_000, ALL_MOST = 8_000_000, FONT = '.SF NS';
 // Also allowed: Menlo, the site's monospace face on a Mac (src/styles.css, code), and the faces macOS itself draws a glyph SF lacks with, as
 // on every Mac: ⋯ (Activity's details) from PingFang's UI face, ✕ (a sheet's Close) from Zapf Dingbats.
+const KEPT = new Set(['hero.png']);
 const ALSO = new Set(['Menlo', '.蘋方 UI-簡', 'Zapf Dingbats']);
 // (`tall`: a phone with room for a whole sheet, which a phone's height cuts short.)
 const SIZES = {desktop: {width: 1280, height: 900}, phone: {width: 390, height: 844}, tall: {width: 390, height: 1500}};
@@ -53,8 +57,6 @@ const headed = text => page => page.locator('section, .section-head', {has: page
    whose sides it has) from its top or `from`'s to its bottom or `to`'s, each a selector or a function of the page giving one; its themes
    (dark, else both) and its size. Desktop pictures are of the page's own column, the top bar included. */
 export const SHOTS = [
-  // The README's first picture: a member's Home on a computer, its first rows down to the first daily row.
-  {name: 'hero', steps: as('nora', 'home', {invite: true}), ready: '.rows .row .posters span', crop: '.app', from: 'header.top', to: '.rows .row[data-place]', cut: true, member: true, themes: ['dark', 'light'], size: 'desktop'},
   {name: 'member-home', steps: as('nora', 'home', {invite: true}), ready: '.rows .row .posters span', crop: '.app', from: 'header.top', to: '.rows .row:nth-child(4)', cut: true, member: true, themes: ['dark', 'light'], size: 'phone'},
   // A daily row opened, down to Keep and the first two other options.
   {name: 'daily-row', steps: then(as('nora', 'home', {invite: true}), page => page.locator('.rows .row[data-place]').first().locator('.row-open').click()), ready: 'dialog[open]', crop: 'dialog[open] .sheet-body', to: 'dialog[open] ul.options > li:nth-child(2)', above: 0, below: 6, member: true, size: 'tall'},
@@ -172,7 +174,7 @@ async function main(args) {
   } finally {await browser.close();}
   // Every picture there is one made here: any other goes (a whole run only).
   const wanted = new Set(SHOTS.flatMap(shot => (shot.themes ?? ['dark']).map(theme => `${shot.name}${theme === 'light' ? '-light' : ''}.png`)));
-  if (!only) for (const file of readdirSync(OUT)) if (!wanted.has(file)) {rmSync(join(OUT, file)); console.log(`removed docs/images/${file}`);}
+  if (!only) for (const file of readdirSync(OUT)) if (!wanted.has(file) && !KEPT.has(file)) {rmSync(join(OUT, file)); console.log(`removed docs/images/${file}`);}
   const sizes = readdirSync(OUT).map(file => [file, statSync(join(OUT, file)).size]), over = sizes.filter(([, bytes]) => bytes > FILE_MOST), all = sizes.reduce((sum, [, bytes]) => sum + bytes, 0);
   if (over.length) throw new Error(`over ${FILE_MOST / 1000} KB: ${over.map(([file, bytes]) => `${file} (${bytes})`).join(', ')}`);
   if (all > ALL_MOST) throw new Error(`docs/images is ${all} bytes, over ${ALL_MOST / 1e6} MB`);
