@@ -4,6 +4,11 @@ Newest first. Dates are the commit dates on `main`.
 
 ## 2026-12-15
 
+- Watching together, a play that stops counting for you stops on your own server and Trakt at once. When you leave a watch session,
+  or it ends (ended by whoever started it, or by itself), what was still playing for you from someone else’s screen is stopped where
+  it had got to, on your own server and, with your Trakt sync on, on Trakt. It used to stay "watching" there for about half an hour,
+  until the hub noticed it had gone quiet. Nothing is marked watched by it, the person who was playing it plays on, and anything you
+  play yourself is left alone. learned:D-WT-1.
 - The short clips a title plays instead, when it isn’t playing right now, when today’s limit is reached, or while another screen leads
   your watch session, have a new look: the hub’s dark theme with its icon, the message in bold and what to do next in grey below it,
   6 seconds each. The watch-session clip now says what its version says: "Another screen is leading your watch session. Leave the

@@ -1538,8 +1538,22 @@ notifications, GR the source graph, TS the test suite) and a number. Confidence:
   - Notes. The same person moving the same title or show to another of their screens tells nobody (it said "... on another screen.");
     "You’re leading ..." goes only to whoever took it from another person (not for their own other screen: they led already). Every
     change is told, the 20 seconds gone: only a real start leads now, so nothing comes in bursts. A refused play's 10 minutes stay.
-- Code: `worker/together.ts` (free, leads, claim, setOpen, shownTo, start, invitedBy, refusedPlay, leave, leaveNow, end, cut, settle, nowPlaying), `worker/front.ts` (note, shared, apart, carriesOn, stillThere, copied, notMe, putBack, wasOf),
-  `worker/trakt.ts` (briefRun), `migrations/0091_sittings_cut.sql`, `migrations/0092_together_said.sql`, `migrations/0093_together_was.sql`, `migrations/0097_screens.sql`, `worker/api.ts` (together, sittingsOf), `worker/push.ts` (Note, act), `public/sw.js` (clicked), `src/together.tsx`,
+- Amended 15 Dec, by the owner: a copy the watch session stops counting is closed at once where it was sent. Seen 14 Dec: Theo
+  ended a session 52 s in and Nora carried on alone; the hub cut Theo's copy at once (Activity showed it not playing), but her
+  server and Trakt kept The Gentlemen as playing until the quiet-play check, half an hour after its last report. Now, as a session's
+  sittings are cut, each copy still open is closed: on that person's own server a stop where the copy was last (onTheirServer, as a
+  lead's stop is passed on, with no tick), and on their Trakt, while it was told the copy plays, exactly what the quiet-play check
+  would send (trakt.ts, stopQuiet, the one closer both use: a stop where it was, a pause for one with too little played). Leave closes
+  the leaver's copies and the copies of the leaver's own play (nobody is counted from it any more); End, IDLE, LONGEST and alone close
+  every copy. IDLE and LONGEST still settle when the session is next read (no timer), and close there. A copy is a sitting counted for
+  someone (together_plays, lead not them) whose title row they still have from it: last written by that copy, from the lead's screen,
+  still playing; never the lead's own play, never a play of their own on their own screen. Closing writes their row as stopped in the
+  same statement that finds it (one batched read, scoped by hub and session), so a copy is closed once and the quiet-play check finds
+  nothing left of it to send. Nothing is marked watched by the close beyond what the quiet-play check itself would do (Trakt counts its
+  stop from 80%, as for any play gone quiet). A server or Trakt not answering never fails the End or Leave: the close goes on after the
+  answer (waitUntil), each copy on its own, and Trakt's calls wait in its outbox as any.
+- Code: `worker/together.ts` (free, leads, claim, setOpen, shownTo, start, invitedBy, refusedPlay, leave, leaveNow, end, cut, closing, settle, nowPlaying), `worker/front.ts` (note, shared, apart, carriesOn, stillThere, copied, closeCopies, notMe, putBack, wasOf),
+  `worker/trakt.ts` (briefRun, stopQuiet), `migrations/0091_sittings_cut.sql`, `migrations/0092_together_said.sql`, `migrations/0093_together_was.sql`, `migrations/0097_screens.sql`, `worker/api.ts` (together, sittingsOf), `worker/push.ts` (Note, act), `public/sw.js` (clicked), `src/together.tsx`,
   `src/activity.tsx` (sharedOnce, DeviceLine, WhoMenu, PeoplePick), `migrations/0089_together.sql`,
   `migrations/0090_together_open.sql`, `tests/aiom.test.mjs`, `tests/api.test.mjs`, `tests/browser.mjs`
 - Home: [features.md](features.md), History and tracking (Watch together).
