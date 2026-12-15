@@ -77,6 +77,11 @@ neither do your people: they open their app, and it works.
 
 [Running your hub](docs/running-your-hub.md)
 
+## Made for one home first
+
+I built AIOHub for my own: the way we search, watch together and keep track of what we’ve seen. Every feature here is one I wanted
+and use every day, and it’s made with care. If it suits your home too, wonderful.
+
 ## Free, one click
 
 A household runs on the free hosting plan: one copy carries about 50 people. One button sets it up, below.
