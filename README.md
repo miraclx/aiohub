@@ -33,7 +33,7 @@ AIOHub fixes all five, from one website.
 
 **Everyone gets their own.** One address and a sign-in each, in any Jellyfin app: Odin, Strand, Nuvio, a TV. Each person has their
 own Home, history, daily rows and devices. Their Trakt and MDBList stay theirs, and nothing is written to them until they turn sync
-on. [Watching](docs/watching.md)
+on. [What your people get](docs/watching.md)
 
 <img src="docs/images/daily-row.png" width="300" align="right" alt="A daily row on a phone: why it was picked, Keep, and the day’s other options">
 
@@ -77,8 +77,8 @@ straight from your debrid service. [What AIOHub is](docs/introduction.md) · [Ev
 
 ## What you need
 
-- A Cloudflare account. The Free plan is enough: a 12-person hub uses a quarter of its daily requests on its busiest day, and
-  one copy carries about 50 people on a busy day. [What it costs](docs/setup.md#what-it-costs)
+- A Cloudflare account. The Free plan carries about 50 people: a 12-person hub uses a quarter of its daily requests on its
+  busiest day. [What it costs](docs/setup.md#what-it-costs)
 - A key for a debrid service: TorBox, Real-Debrid, AllDebrid, Premiumize, Debrid-Link or EasyDebrid.
 - A free [TMDB](https://www.themoviedb.org/settings/api) key. A free [MDBList](https://mdblist.com/preferences/) key is optional
   and fills the rows by streaming service and by genre.
