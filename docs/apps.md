@@ -47,8 +47,10 @@ Your apps then show your own Home, history and settings. [Your first day](first-
 
 - **Saving**: Nuvio’s + adds to Nuvio’s own library. It reaches nothing else: not your watchlist, Trakt or MDBList.
   <!-- learned:L-PL-03 -->
-- **New rows**: Nuvio keeps its own copy of your rows, so a new row shows after it refreshes its libraries. Your Devices tab says so
+- **New rows**: Nuvio keeps its own copy of your rows, so a new row shows after it refreshes its libraries. Your **Devices** tab says so
   beside Nuvio, with a link to set up automatic refresh if your hub offers one.
+- **Two screens**: each Nuvio you sign in on stays signed in, with its own line under **Devices**. Give each a name there, so you can
+  tell them apart. <!-- learned:D-PE-4 -->
 
 ## Other apps
 
@@ -59,12 +61,12 @@ language, look there first.
 ## A TV
 
 A TV app signs in with Quick Connect, so there’s no password to type with a remote. Choose Quick Connect in the app, then type the
-six-digit code it shows into **On a TV**, on your Devices tab, and press Approve. [Your first day](first-day.md#your-tv) walks
+six-digit code it shows into **On a TV**, on your **Devices** tab, and press Approve. [Your first day](first-day.md#your-tv) walks
 through it.
 
 ## A browser
 
-If your hub has a web player, your Devices tab has **Watch in a browser**. The first time, paste the server address, then sign in
+If your hub has a web player, your **Devices** tab has **Watch in a browser**. The first time, paste the server address, then sign in
 with your username and app password. Pressing it copies the address for you.
 
 ## At a glance
@@ -80,4 +82,4 @@ with your username and app password. Pressing it copies the address for you.
 
 **The exact rules:** [How the player apps behave](dev/players.md), from each app’s own requests.
 
-Next: [Your first day](first-day.md), [Watching](watching.md), or [all the docs](README.md).
+Next: [Watching](watching.md).

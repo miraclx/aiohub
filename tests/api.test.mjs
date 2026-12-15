@@ -2364,6 +2364,41 @@ test('a person served by their own AIOMetadata setup never sees its id, its addr
   // Before anyone signs in the app asks the hub's AIOStreams server, which is whose id every server answer carries. It signed nobody in.
   assert.equal((await raw('/System/Info/Public')).text.includes('aiosserverid'), true); assert.equal(fake.upSignIns, before);
 });
+test('a device id two people sign in from (Nuvio sends one from every install): each sign-in is a line of its own, the earlier ones stay signed in with their names and each is removed alone; an app with an id of its own replaces its line (learned:D-PE-4)', async () => {
+  const at = `/h/${hub.code}`, as = (app, name, id) => token => ({authorization: `MediaBrowser Client="${app}", Device="${name}", DeviceId="${id}"${token ? `, Token="${token}"` : ''}`});
+  const nuvio = as('Nuvio', 'Web', 'one-for-all'), odin = as('Odin', 'Phone', 'odin-own');
+  const benPass = (await owner('GET', '/api/people/ben/signin')).body.password, benName = (await owner('GET', '/api/state')).body.hub.people.find(one => one.id === 'ben').name;
+  const signIn = async (name, pw, auth) => {const got = await stranger('POST', `${at}/Users/AuthenticateByName`, {Username: name, Pw: pw}, auth()); assert.equal(got.status, 200); return got.body.AccessToken;};
+  const lines = id => sql(`SELECT ref, person, name FROM devices WHERE device = '${id}' ORDER BY person, ref`), refOf = token => sql(`SELECT ref FROM devices WHERE id = '${createHash('sha256').update(token).digest('hex')}'`)[0]?.ref;
+  const shown = async () => (await guest('GET', '/api/state')).body.hub.people.find(one => one.id === 'ada').devices.filter(one => one.app === 'Nuvio').map(one => [one.id, one.name]).sort();
+  const me = async (token, auth) => (await stranger('GET', `${at}/Users/Me`, undefined, auth(token))).status;
+  try {
+    // Ada's first Nuvio, the only one with that id: a line, which she renames.
+    const living = await signIn('Ada L', player, nuvio), livingRef = refOf(living);
+    assert.equal((await guest('PUT', `/api/people/ada/devices/${livingRef}`, {name: 'Living room'})).status, 200);
+    // Ben signs in from a Nuvio of his own: the same id, so it is shared now.
+    await signIn(benName, benPass, nuvio);
+    // Her second Nuvio signs in: a line of its own, under the app's name. The first stays, with its token and the name she gave it.
+    const bedroom = await signIn('Ada L', player, nuvio), bedroomRef = refOf(bedroom);
+    assert.notEqual(bedroomRef, livingRef); assert.deepEqual(lines('one-for-all').map(one => one.person), ['ada', 'ada', 'ben']);
+    assert.deepEqual(await shown(), [[livingRef, 'Living room'], [bedroomRef, 'Web']].sort());
+    assert.equal(await me(living, nuvio), 200); assert.equal(await me(bedroom, nuvio), 200);
+    // Each is renamed on its own, and the names stick.
+    assert.equal((await guest('PUT', `/api/people/ada/devices/${bedroomRef}`, {name: 'Bedroom'})).status, 200);
+    assert.deepEqual(await shown(), [[livingRef, 'Living room'], [bedroomRef, 'Bedroom']].sort());
+    // Each is removed on its own: the other stays, and still plays.
+    assert.equal((await guest('DELETE', `/api/people/ada/devices/${livingRef}`)).status, 200);
+    assert.deepEqual(await shown(), [[bedroomRef, 'Bedroom']]); assert.equal(await me(bedroom, nuvio), 200);
+    // Shared no more (Ben's line gone): her next sign-in with the id replaces her line with it, as any app's.
+    sql("DELETE FROM devices WHERE person = 'ben' AND device = 'one-for-all'");
+    const again = await signIn('Ada L', player, nuvio);
+    assert.deepEqual(lines('one-for-all').map(one => [one.person, one.ref]), [['ada', refOf(again)]]);
+    // An app with an id of its own (Odin) signing in again replaces its line, and its earlier token is signed out.
+    const before = await signIn('Ada L', player, odin), was = refOf(before), after = await signIn('Ada L', player, odin);
+    assert.deepEqual(lines('odin-own').map(one => one.ref), [refOf(after)]); assert.notEqual(refOf(after), was);
+    assert.equal(await me(before, odin), 401); assert.equal(await me(after, odin), 200);
+  } finally {sql("DELETE FROM devices WHERE device IN ('one-for-all', 'odin-own')");}
+});
 /* Opens a socket at the hub as an app does (`headers`: its own), and reads the first thing said on it: {status: 101, said} once it opens,
    else {status} as answered. */
 const socketTo = (path, headers = {}) => new Promise((done, failed) => {

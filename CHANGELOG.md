@@ -4,6 +4,10 @@ Newest first. Dates are the commit dates on `main`.
 
 ## 2026-12-15
 
+- Two Nuvio screens stay signed in side by side. Nuvio sends the same device id from every install, so signing in on a second screen
+  used to sign the first one out, and the first one’s name under Devices was lost. Now, when someone else on the hub signs in from that
+  device id too, each sign-in gets its own line, with its own name, renamed and signed out on its own. An app that sends an id of its
+  own still replaces its earlier line when it signs in again. learned:D-PE-4.
 - The preview shows real titles with their real posters: each row holds what a real Home's row holds, a daily row what its pick comes
   from, and a kids limit kids’ titles. Posters come from Better Posters, or TMDB with Plain, and the preview credits both. Its servers
   are real ones too: the public servers with the uptime tracker’s figures from the day it was recorded, and the server that fails is

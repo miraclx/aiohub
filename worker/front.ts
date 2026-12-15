@@ -2163,7 +2163,10 @@ async function subtitleChoice(env: Env, hub: string, person: string) {
     .bind(hub, person).first<{subs: string | null; audio: string | null; mode: string | null}>();
   return {subs: languagesOf(row?.subs ?? null), audio: languagesOf(row?.audio ?? null), mode: modeOf(row?.mode ?? null)};
 }
-/* Lets one app in as a person: its own token, a line under Devices, and the sign-in answer a Jellyfin app expects. */
+/* Lets one app in as a person: its own token, a line under Devices, and the sign-in answer a Jellyfin app expects. An app that signs in
+   again from a device id of its own replaces its earlier line, as Jellyfin does. A device id another person in the hub has a line under
+   too is no one install's (Nuvio sends the same one from every install), so a new sign-in with it is a line of its own and the person's
+   earlier lines stay, each with its name (learned:D-PE-4). Quick Connect comes here too. */
 async function letIn(env: Env, hub: string, person: {id: string; jf: string; name: string}, client: {device: string; name: string; app: string}, where: {place: string; net: string}, base: string): Promise<Response> {
   const via = await getSecret<Upstream>(env, hub, person.id, VIA), kind = via ? VIA : 'upstream', upstream = via ?? await getSecret<Upstream>(env, hub, person.id, 'upstream');
   if (!upstream) return json(401, {Message: 'This profile is not ready to play yet'});
@@ -2171,7 +2174,7 @@ async function letIn(env: Env, hub: string, person: {id: string; jf: string; nam
   if (!answer) return json(502, {Message: 'Couldn’t sign in just now. Try again in a few minutes.'});
   const token = newToken('hub'), at = now();
   await env.DB.batch([
-    ...(client.device ? [env.DB.prepare('DELETE FROM devices WHERE hub = ? AND person = ? AND device = ?').bind(hub, person.id, client.device)] : []),
+    ...(client.device ? [env.DB.prepare('DELETE FROM devices WHERE hub = ?1 AND person = ?2 AND device = ?3 AND NOT EXISTS (SELECT 1 FROM devices o WHERE o.hub = ?1 AND o.device = ?3 AND o.person <> ?2)').bind(hub, person.id, client.device)] : []),
     env.DB.prepare('INSERT INTO devices (id, ref, hub, person, device, app, name, seen, created, place, net) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)').bind(await sha(token), newId().slice(0, 16), hub, person.id, client.device, client.app, client.name, at, at, where.place, where.net),
     env.DB.prepare('DELETE FROM devices WHERE hub = ?1 AND person = ?2 AND id NOT IN (SELECT id FROM devices WHERE hub = ?1 AND person = ?2 ORDER BY seen DESC LIMIT ?3)').bind(hub, person.id, MOST_DEVICES),
   ]);
@@ -2256,7 +2259,7 @@ export async function front(request: Request, site: Env, ctx: ExecutionContext, 
   // already known. (PRIVACY.md, Where it lives.)
   if (seat) console.log(JSON.stringify({person: seat.person}));
   if (seat) {
-    if (lower === '/sessions/logout') {seats.delete(id); await env.DB.prepare('DELETE FROM devices WHERE id = ?').bind(id).run(); return new Response(null, {status: 204, headers: CORS});}
+    if (lower === '/sessions/logout') {seats.delete(id); await env.DB.prepare('DELETE FROM devices WHERE id = ? AND hub = ?').bind(id, hub).run(); return new Response(null, {status: 204, headers: CORS});}
     // Paused, past today's limit, or watching together elsewhere: the gate (see gateFor), answered here, before anything is noted or
     // asked of their server. (A title's details are asked of it, and given the gate's version alone: gated, below.)
     // A clip handed over for a title (its versions, or its file sent to the clip) is kept, before the answer, so that device's reports
@@ -2277,7 +2280,7 @@ export async function front(request: Request, site: Env, ctx: ExecutionContext, 
       return new Response(null, {status: 302, headers: {...CORS, 'cache-control': 'no-store', location: url.origin + GATE_CLIP}});
     }
     if (seat.kind === VIA && AIOM_PRIVATE.test(lower)) return json(403, {Message: 'Not available here'});
-    if (now() - seat.seen > SEEN_EVERY) {const where = whereOf(request, env); seat.seen = now(); ctx.waitUntil(logged('seen', env.DB.prepare('UPDATE devices SET seen = ?, place = ?, net = ? WHERE id = ?').bind(seat.seen, where.place, where.net, id).run()));}
+    if (now() - seat.seen > SEEN_EVERY) {const where = whereOf(request, env); seat.seen = now(); ctx.waitUntil(logged('seen', env.DB.prepare('UPDATE devices SET seen = ?, place = ?, net = ? WHERE id = ? AND hub = ?').bind(seat.seen, where.place, where.net, id, hub).run()));}
   }
   let body = reading ? undefined : await request.text();
   if (seat && body && lower.startsWith('/sessions/playing') && ofGate(body)) {

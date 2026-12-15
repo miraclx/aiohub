@@ -338,6 +338,10 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](../c
   copy (sign in with the password, then add it again). Ten at most for each person and for the manager.
 - **Devices.** Every signed-in app with its name, when it was last seen and roughly where. Rename one or sign it out. Sign out
   everywhere, there even with no device listed, signs every app out and replaces the app password.
+- **One line per sign-in** (learned:D-PE-4). An app that signs in again with the device id it sent before replaces its line, as
+  Jellyfin does. When another person in the same hub has a line with that device id (Nuvio sends one id from every install), the new
+  sign-in is a line of its own, and the person's earlier lines stay signed in, each with its own name, renamed and signed out on its
+  own. Which it is, is decided at each sign-in from the lines there are then. 30 lines a person at most; the one seen longest ago goes.
 - **Content limits.** Kids or Teens for a person or a group. Rows, folders and search then show only titles rated for it, and
   Kids get rows and folders made for children. The manager decides whether a person may change their own.
   - **Which rating counts** (learned:D-LM-1). In the rows the hub makes (Watchlist, Recently Watched, Recommended, Up Next, New for

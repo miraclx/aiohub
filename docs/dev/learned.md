@@ -957,6 +957,29 @@ notifications, GR the source graph, TS the test suite) and a number. Confidence:
 - Code: `worker/api.ts` (leave, back, leftState), `worker/util.ts` (stayed), `src/graph.ts`, `migrations/0086_leaving.sql`, `src/data.ts` (needsOf, leftSaid), `src/pages.tsx` (LeftActions, JoinPage)
 - Home: [features.md](features.md), People and limits; [PRIVACY.md](../../PRIVACY.md), Leaving a hub.
 
+### D-PE-4 A device id shared by more than one person gets a line per sign-in
+- Decided: 15 Dec, by the owner ("When a device id is shared by more than one person, each sign-in gets its own line").
+- Reason: an app signing in replaced every earlier line of that person with the same device id, as Jellyfin does. Nuvio sends one fixed
+  device id from every install, so a member's second Nuvio screen signing in signed the first out, and the first's name was lost (the
+  new line takes the app's own, "Web").
+- Evidence: prod, read only, 15 Dec: 7 people on the owner's hub share one Nuvio device id, and a member's Nuvio at another home sent
+  the same one. Nuvio signs in rarely: lines made 24 to 27 Nov were still in use on 14 Dec with no sign-in since. Every other app on
+  the hub sends an id of its own per install; Odin signed in again 4 times in 7 days, each time replacing its own line. Playback
+  already tells screens apart by the sign-in line (`devices.ref`, a seat's `screen`: learned:D-PB-1), never the device id.
+- Rule: at a sign-in (by name and app password, or Quick Connect), when another person in the same hub has a line with that device id,
+  the new sign-in is a line of its own and the person's earlier lines stay, each with its token and its name. Otherwise the earlier
+  line with that id is replaced, as before. Decided at each sign-in from the lines there are then: once nobody else has a line with the
+  id, the person's next sign-in with it replaces all of theirs with it. 30 lines a person at most, the least recently seen going first,
+  as before. Each line is renamed and removed on its own (by its `ref`).
+- Cost: a screen that signs in again with a shared id (Nuvio signed out and in on the same screen) leaves its old line until it is
+  removed under Devices, or falls past the 30. Nuvio signs in rarely, so this is rare.
+- Not covered: what goes by a device's name (app and name, a seat's `on`) still takes two of one person's lines with the same name
+  for one: a title's file reads (`fetches`, kept by person, title and device name), an app gone quiet and a player left paused (Needs a
+  look and a member's notifications), and Activity folding a reopened stretch into the sitting before it. Renaming either line under
+  Devices tells them apart there too, from then on.
+- Code: `worker/front.ts` (letIn), `tests/api.test.mjs`
+- Home: [features.md](features.md), People and limits; [apps.md](../apps.md), Nuvio.
+
 ## Player state and pictures
 
 ### L-PL-01 Strand keeps state of its own
