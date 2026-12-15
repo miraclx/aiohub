@@ -1,9 +1,26 @@
-# Setting up
+# Run your own
 
-There are two ways to get your own copy. Both end at the same place: a site of your own and a one-time link that
-creates your hub.
+How to go from nothing to a hub with its first person in it, keep it up to date, and what it costs.
 
-## 1. Deploy
+![Creating a hub: the first step, a password and the hub code made for you](images/setup.png)
+
+## Before you start
+
+AIOHub runs as one Cloudflare Worker with a D1 database, and fits Cloudflare’s Free plan. You need:
+
+- **A Cloudflare account.** The Free plan is enough for a household: see [What it costs](#what-it-costs).
+- **A GitHub or GitLab account** for the Deploy button, or **Node 22 or newer** to set it up from a terminal.
+- **A debrid key:** TorBox, Real-Debrid, AllDebrid, Premiumize, Debrid-Link or EasyDebrid.
+- **A free [TMDB](https://www.themoviedb.org/settings/api) key.** A free [MDBList](https://mdblist.com/preferences/) key is
+  optional; it fills the rows by streaming service and by genre.
+- **An AIOStreams server and an AIOMetadata server.** A new copy starts on the public ForTheWeak servers, and you can change them at
+  any time.
+
+If you want your own domain, decide before you invite anyone: see [Use your own domain](#use-your-own-domain).
+
+## Deploy
+
+Both ways end at the same place: a site of your own, and a one-time link that creates your hub.
 
 ### With the button
 
@@ -11,20 +28,17 @@ creates your hub.
 
 1. Sign in to Cloudflare and connect GitHub or GitLab when asked. Cloudflare copies this repository to your account.
 2. Fill in the two secrets:
-   - `VAULT_KEY`: a long random text, 40 characters or more. It locks every key and password the site stores. Keep a
-     copy somewhere safe and never change it. Without it, stored keys cannot be read again.
+   - `VAULT_KEY`: a long random text, 40 characters or more. It locks every key and password the site stores. Keep a copy
+     somewhere safe and never change it: without it, stored keys can’t be read again.
    - `CLAIM_CODE`: a code you make up. The site asks for it once, when your hub is created.
-3. Leave the build command (`npm run build`) and the deploy command (`npm run deploy`) as they are. The deploy command
-   is what creates and updates the database tables.
+3. Leave the build command (`npm run build`) and the deploy command (`npm run deploy`) as they are. The deploy command is what
+   makes and updates the database’s tables.
 4. Press Deploy. When it finishes, open `https://<your site>/#/setup/<your claim code>`.
-5. Optional: to be warned before a day's requests run out, add one more secret, the same way as the two above, under
-   your Worker's Settings, Variables and Secrets: `DAILY_REQUESTS` with the requests a day your plan allows, `100000`
-   on the Free plan. Left out, nobody is limited and the warning takes the Free plan's `100000`. Add it as a secret: a plain variable added there is
-   replaced at the next deploy.
+5. Optional: to be warned before a day’s requests run out, add one more secret the same way, under your Worker’s Settings, Variables
+   and Secrets: `DAILY_REQUESTS`, set to `100000` on the Free plan. Add it as a secret: a plain variable added there is replaced at
+   the next deploy.
 
 ### From a terminal
-
-You need Node 22 or newer.
 
 ```sh
 git clone https://github.com/miraclx/aiohub
@@ -34,68 +48,127 @@ npx wrangler login
 node setup.mjs
 ```
 
-To use your own servers from the start:
+To start on your own servers, add them: `node setup.mjs --aiostreams https://your.aiostreams.host --aiometadata https://your.aiometadata.host`.
 
-```sh
-node setup.mjs --aiostreams https://your.aiostreams.host --aiometadata https://your.aiometadata.host
-```
+The script asks how many requests a day your plan allows: enter `100000` on the Free plan, so the hub warns you before they run
+out, or press Enter for no limit. It makes the database and its tables and the two secrets, builds and deploys the site, and prints
+the one-time link that creates your hub. Running it again from the same folder is safe: it keeps what already exists.
 
-The script asks how many requests a day your plan allows: enter `100000` for the Free plan, so the hub warns you before
-they run out, or press Enter for no limit. (`--daily-requests 100000` answers it up front.) It makes the database,
-creates its tables, makes the two secrets, builds and deploys the site, and prints the one-time link that creates your
-hub.
+It keeps the two secrets in `.instance.json` in that folder. **Back that file up.**
 
-It keeps the two secrets in `.instance.json` in this folder. **Back that file up.** Running the script again from the
-same folder is safe: it keeps what already exists.
+- *If `.instance.json` is missing* and the site already has its secrets, the script stops without changing anything, so it can
+  never replace your `VAULT_KEY` by accident. Put the file back and run it again.
 
-If the file is missing and the site already has its secrets, the script stops without changing anything, so it can
-never replace your `VAULT_KEY` by accident. Put the file back and run it again.
+## Create your hub
 
-## 2. Create your hub
+Open the one-time link. The site takes you through six short steps:
 
-1. Open the one-time link and choose a password. The site makes a hub code for you. You sign in with the two together,
-   so save both.
-2. Choose the two servers your hub uses, or keep the ones the site recommends.
-3. Paste a debrid key.
-4. Paste your TMDB key, and an MDBList key if you have one.
-5. Pick a starting quality.
-6. Add your first group and person.
+1. **Create your hub.** Choose a password. The site makes a hub code for you. You sign in with the two together, so save both.
+2. **Which servers should your hub use?** Keep the two the site recommends, or give your own. You can change them later.
+3. **Which account do your streams come from?** Paste a debrid key. The people you add never see it, and more can be added later
+   under Hub, Sources.
+4. **What fills Home?** Paste your TMDB key, and an MDBList key if you have one.
+5. **How should it pick streams?** Choose a starting quality for everyone. Anyone can be changed later.
+6. **Who’s first?** Add your first group and person. It can be you.
 
-## 3. Invite people
+Then, on Your account, add a passkey and make your recovery codes: any one of them, with your hub code, gets you back in if you
+lose your password. Turn on notifications under Hub, Status, so the hub can tell you when it needs you
+([A manager’s week](managers-week.md#when-something-needs-you)).
 
-1. Add a person under People and send them their invite link, or let them scan the code.
-2. They open the link and choose a password.
-3. Their Devices page shows the server address, their username and an app password. They type those into any Jellyfin
-   player app. On a TV they can use Quick Connect instead.
+- *If you lose the claim code* before your hub is created: from a terminal, it is in `.instance.json`. With the button, set a new
+  `CLAIM_CODE` secret under your Worker’s Settings, Variables and Secrets. It is only ever asked for at this step.
+- *If you’re moving from another copy*, choose Start from a backup on the site’s first page instead. Your hub comes back with
+  everyone in it, and with every sync off.
 
-## Optional
+## Invite your first person
 
-### Turn on Trakt
+![A person’s Invite card on a phone: their link, and a code to scan](images/invite.png)
 
-A new copy has Trakt switched off. To offer it:
+1. On People, press Add someone to Family (or whichever group they belong in), and type their name. You can start them from a
+   copy of someone’s setup.
+2. Press Add and get link. Their Invite card has their link, and a code to scan. Send them either one.
+3. They open it and choose a password only they know. Their Devices page then shows the server address, their username and an app
+   password for any Jellyfin app. A TV uses Quick Connect instead.
+
+Point them to [Your first day](first-day.md): it’s written for them.
+
+- *If the page is for a child or a shared TV*, press Open link on their Invite card and choose the password yourself.
+- *If the link went somewhere it shouldn’t*, press New link. The old one stops working at once.
+
+## Turn on Trakt
+
+A new copy has Trakt switched off. To offer it to everyone in your hub:
 
 1. In your Trakt account, create an API app at <https://trakt.tv/oauth/applications>.
 2. Set its redirect address to `https://<your site>/api/trakt/callback`.
-3. Give the Worker the app's client ID as a secret:
-
-   ```sh
-   npx wrangler secret put TRAKT_CLIENT_ID
-   ```
-
-   With the button route, add it instead in the Cloudflare dashboard: your Worker, Settings, Variables and Secrets.
+3. Give the Worker the app’s client ID as a secret: `npx wrangler secret put TRAKT_CLIENT_ID`. With the button route, add it
+   in the Cloudflare dashboard instead: your Worker, Settings, Variables and Secrets.
 
 Only the client ID is needed. Each person then connects their own Trakt account from their own page.
 
-### Use your own servers
+## Use your own servers
 
-Under Hub, Status, Servers you can point the hub at your own AIOStreams and AIOMetadata servers at any time. To change what a
-new hub starts with, see [Settings](configuration.md).
+Under Hub, Status, Servers, add your own AIOStreams and AIOMetadata servers to the lists, and drag one to the top to use it. Every
+app stays signed in. List a second server on each side as a backup, and the hub keeps it ready: [When a server fails](server-fails.md)
+says what that buys. To change what a new hub starts with, see [Settings](configuration.md).
 
-### Use your own domain
+## Use your own domain
 
-A `workers.dev` address works, and Cloudflare means it for personal projects. If your domain is on your Cloudflare
-account you can add it to the Worker under Settings, Domains and Routes. Do this before inviting people: the server
-address they type into their apps includes it.
+A `workers.dev` address works, and Cloudflare means it for personal projects. If your domain is on your Cloudflare account, add it
+to the Worker under Settings, Domains and Routes. Do it before you invite people: the server address they type into their apps
+includes it.
 
-If a player app cannot reach a `workers.dev` address at all, a domain of your own is the fix. Cloudflare checks
-requests to `workers.dev` before they reach the Worker, and that check cannot be turned off there.
+- *If a player app can’t reach the `workers.dev` address at all*, a domain of your own is the fix. Cloudflare checks requests to
+  `workers.dev` before they reach the Worker, and that check can’t be turned off there.
+
+## Keep it up to date
+
+New versions are listed in [What’s new](../CHANGELOG.md). Updating never asks anyone to sign in again, and the deploy adds any new
+database tables itself.
+
+**If you set it up from a terminal:**
+
+```sh
+git pull
+npm install
+npm run build
+npm run deploy
+```
+
+The setup script wrote your database’s id into `wrangler.jsonc`. If `git pull` stops because of that file, run `git stash`, pull,
+then `git stash pop`.
+
+**If you used the button:** it made a repository of your own, and Cloudflare rebuilds your site each time that repository changes.
+Bring this repository’s changes into yours:
+
+```sh
+git clone https://github.com/<you>/<your copy>
+cd <your copy>
+git remote add upstream https://github.com/miraclx/aiohub
+git pull upstream main
+git push
+```
+
+Cloudflare then builds and deploys by itself. Next time, only the last two lines are needed.
+
+**To check it worked,** open Hub, Status, Background work. Every job should show a recent run within ten minutes of the deploy.
+
+## What it costs
+
+Nothing, for a household. AIOHub is built for Cloudflare’s Free plan. You still pay for your debrid account, as before.
+
+The Free plan allows 100,000 requests a day, and the database 5,000,000 rows read and 100,000 written a day. On the author’s hub of
+12 people, the busiest day measured used about a quarter of the day’s requests. Worked out from there:
+
+- **Up to about 35 to 40 people,** the background work keeps up at its usual pace of every five minutes. Past that nothing stops,
+  but daily rows and syncs come later in the day, and Background work says so. Setting `RUN_EVERY_MINUTE` to `on` lets it keep up
+  with far more.
+- **At about 50 people on a busy day,** the day’s requests run out first. Then the apps and the site get errors until the count
+  starts again at midnight UTC. Nothing is lost.
+- **The hub warns you first.** With `DAILY_REQUESTS` set, or the Free plan’s number assumed while it isn’t, you see a line on People
+  once a day passes 60%. Today, under Hub, Status, says what has been used so far.
+- **Several hubs on one copy add up,** and every hub on it shares the same allowance. A copy carries one hub unless you raise
+  `MAX_HUBS`: read [Hosting for others](dev/limits.md#hosting-for-others) before you do.
+
+Cloudflare’s paid plan is $5 a month and lifts every one of these far past what a hub needs. A household doesn’t need it. The
+measurements behind these numbers are in [Cost and limits](dev/limits.md).

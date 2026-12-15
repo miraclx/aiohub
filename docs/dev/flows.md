@@ -2,7 +2,7 @@
 
 For people working on AIOHub. Using it? See [the docs](../README.md).
 
-[How it works](../how-it-works.md) is the overview; [Rows](rows.md) is what each row is made of. Kept with each change.
+[How it fits together](../introduction.md#how-it-fits-together) is the overview; [Rows](rows.md) is what each row is made of. Kept with each change.
 
 [1 Home](#1-an-app-opens-home) · [2 Posters](#2-a-poster) · [3 Sign-in](#3-an-app-signs-in) · [4 Playing](#4-a-title-is-opened-and-played) ·
 [5 Finished, saved](#5-finished-ticked-saved-dropped-downloaded) · [6 Sync](#6-trakt-and-mdblist-side-by-side) ·

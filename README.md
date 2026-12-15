@@ -3,65 +3,80 @@
 <p align="center"><b>One address for everyone you share streaming with.</b></p>
 <p align="center">
   <a href="https://aiohub.miraclx.workers.dev/?sample">Try the preview</a> ·
-  <a href="docs/setup.md">Set up your own</a> ·
-  <a href="docs/dev/features.md">Features</a> ·
-  <a href="CHANGELOG.md">What's new</a>
+  <a href="docs/setup.md">Run your own</a> ·
+  <a href="docs/README.md">Docs</a> ·
+  <a href="CHANGELOG.md">What’s new</a>
 </p>
 
-You already run [AIOStreams](https://github.com/Viren070/AIOStreams) and
-[AIOMetadata](https://github.com/cedya77/aiometadata) for yourself. AIOHub puts a household or a group of friends on
-top of them: each person signs in to the same address from any Jellyfin player app and gets their own Home, watch
-history, playback settings and devices. You manage all of it from a small website instead of one config at a time.
+You already run [AIOStreams](https://github.com/Viren070/AIOStreams) and [AIOMetadata](https://github.com/cedya77/aiometadata)
+for yourself. AIOHub puts a household or a group of friends on top of them, each person with their own Home, watch history and
+settings, behind any Jellyfin app. You run all of it from one small website.
 
-It is one Cloudflare Worker, and it runs on Cloudflare's Free plan.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/home.png">
+  <source media="(prefers-color-scheme: light)" srcset="docs/images/home-light.png">
+  <img src="docs/images/home.png" alt="A person’s Home on the hub’s website: their rows in order, each with its posters">
+</picture>
 
-![A person's Home on the hub's website](docs/images/home.png)
+## For the people you share with
 
-The [preview](https://aiohub.miraclx.workers.dev/?sample) is the whole site on made-up data. Nothing is saved.
+<img src="docs/images/daily-row.png" width="300" align="right" alt="A daily row on a phone: why it was picked, and the day’s other options">
 
-## What you get
+Each person signs in to the same address from the Jellyfin app they like, Odin, Strand, Nuvio or another, and finds a Home of their
+own. Daily rows are picked for them from what they watch and what’s going on, and each says why it’s there. The right file plays
+first, in the language they want. A TV signs in with a code they approve from their phone.
 
-**Each person**
+Their Trakt and MDBList stay theirs. The hub reads them to fill their rows, and sends nothing until they turn sync on.
 
-- A Home of their own: rows they can rename, reorder or switch off, plus rows worked out from what they watch.
-- Their own Trakt and MDBList, if they want them. Nothing is sent to either until they turn sync on.
-- Sign-in that suits a TV: the TV shows a code, they approve it from their phone.
-- Their own quality, languages and subtitles, and a list of their signed-in devices.
+<br clear="right">
 
-**You, the manager**
+## For you
 
-- Invite people with a link. Put them in groups such as Family or Friends.
-- Set Kids or Teens limits for a person or a group.
-- See who is watching what, pause someone, or sign a device out.
-- Keep several debrid accounts and choose who uses which. Nobody else sees the keys.
+![People: everyone in the hub by group, with where each of them stands](docs/images/people.png)
 
-Any Jellyfin player app works: Strand, Streamyfin, Nuvio and others. AIOHub is not a player and holds no video.
+Invite people with a link and put them in groups such as Family or Friends. Shape one Home for the whole hub, then change it for a
+group or a person. Set a Kids or Teens limit, or a daily limit shown as hours of watching. See who is watching what, and on which
+device. Keep several debrid accounts and choose who uses which: nobody else sees the keys. When something needs you, it says so in
+one place and on your phone.
 
-The full list is in [Features](docs/dev/features.md).
+## When something breaks
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/servers.png">
+  <source media="(prefers-color-scheme: light)" srcset="docs/images/servers-light.png">
+  <img src="docs/images/servers.png" alt="The Servers card: the server in use, its backup ready, and one standing by">
+</picture>
+
+AIOStreams and AIOMetadata servers are often run by volunteers, and every one of them goes down sometimes. List a backup for each and
+the hub keeps it ready. A stream lookup that fails goes to the next server at once. If the Home server stops answering, the hub moves
+everyone to the backup by itself in about three minutes, history included, and tells you in one line. The people you share with
+mostly notice nothing.
+
+## Where to start
+
+- **Run your own:** [What AIOHub is](docs/introduction.md), then [Run your own](docs/setup.md).
+- **You were invited:** [Your first day](docs/first-day.md), then [Your apps](docs/apps.md).
+- **Work on AIOHub:** [Working on it](docs/dev/README.md).
+
+[Everything AIOHub does](docs/features.md) lists it all on one page, and [the docs](docs/README.md) have every page.
 
 ## What you need
 
-- A Cloudflare account. The Free plan is enough for a household; see [Cost and limits](docs/dev/limits.md).
-- A key for a debrid service (TorBox, Real-Debrid, AllDebrid, Premiumize, Debrid-Link or EasyDebrid).
-- A free [TMDB](https://www.themoviedb.org/settings/api) key. A free [MDBList](https://mdblist.com/preferences/) key is
-  optional and fills the rows by streaming service and by genre.
-- An AIOStreams server and an AIOMetadata server. A new copy uses the public ForTheWeak servers until you point it at
-  your own.
+- A Cloudflare account. The Free plan is enough for a household: see [What it costs](docs/setup.md#what-it-costs).
+- A key for a debrid service: TorBox, Real-Debrid, AllDebrid, Premiumize, Debrid-Link or EasyDebrid.
+- A free [TMDB](https://www.themoviedb.org/settings/api) key. A free [MDBList](https://mdblist.com/preferences/) key is optional
+  and fills the rows by streaming service and by genre.
+- An AIOStreams server and an AIOMetadata server. A new copy uses the public ForTheWeak servers until you point it at your own.
 
 ## Run your own
 
 [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/miraclx/aiohub)
 
-The button copies this repository to your account, makes the database and asks for two secrets. Leave the build and
-deploy commands as they are.
+The button copies this repository to your account, makes the database and asks for two secrets: `VAULT_KEY`, a long random text
+that locks every key the site stores, and `CLAIM_CODE`, a code you make up. Then open `https://<your site>/#/setup/<your claim code>`
+and follow the steps on the page.
 
-- `VAULT_KEY`: a long random text, 40 characters or more. It locks every key and password the site stores. Keep a copy
-  and never change it.
-- `CLAIM_CODE`: a code you make up. It stops a stranger from claiming your copy.
-
-Then open `https://<your site>/#/setup/<your claim code>` and follow the steps on the page.
-
-Prefer a terminal? It takes three commands (Node 22 or newer):
+Prefer a terminal? After cloning, it takes three commands (Node 22 or newer):
 
 ```sh
 npm install
@@ -69,33 +84,26 @@ npx wrangler login
 node setup.mjs
 ```
 
-[Setting up](docs/setup.md) walks through both routes, the first sign-in, inviting people and turning on Trakt.
+[Run your own](docs/setup.md) walks through both, then creating your hub, inviting people, updating and what it costs.
 
-## More
+## Try the preview
 
-- [Setting up](docs/setup.md)
-- [Updating](docs/updating.md)
-- [Settings](docs/configuration.md): every setting the Worker reads
-- [Features](docs/dev/features.md)
-- [How it works](docs/how-it-works.md)
-- [Cost and limits](docs/dev/limits.md)
-- [Working on it](docs/dev/README.md)
-- [Privacy](PRIVACY.md): what a hub keeps, and what it does with a connected Trakt or MDBList account
-- [What's new](CHANGELOG.md)
+The [preview](https://aiohub.miraclx.workers.dev/?sample) is the whole site on made-up people, titles and posters. It is kept only
+in your browser, and nothing is saved.
 
 ## Good to know
 
-- **Run your own copy.** A copy carries one hub: yours. The author's site is a private household hub and takes no
+- **Run your own copy.** A copy carries one hub: yours. The author’s site is a private household hub and takes no
   sign-ups.
 - **Not affiliated.** AIOHub is an independent project. It is not part of, or endorsed by, AIOStreams, AIOMetadata,
   Jellyfin, Cloudflare, MDBList, any debrid service or any player app. It uses Trakt but is not endorsed or certified
   by Trakt. This product uses the TMDB API but is not endorsed or certified by TMDB.
-- **Referral links.** The "Get an account" links for TorBox and Real-Debrid in `src/data.ts` are the author's referral
+- **Referral links.** The "Get an account" links for TorBox and Real-Debrid in `src/data.ts` are the author’s referral
   links. Change or remove them in your copy if you prefer.
 
 ## Thanks
 
-AIOHub stands on other people's work:
+AIOHub stands on other people’s work:
 
 - [AIOStreams](https://github.com/Viren070/AIOStreams) by Viren070, which finds the streams.
 - [AIOMetadata](https://github.com/cedya77/aiometadata) by cedya77, which builds the rows, artwork and search.
