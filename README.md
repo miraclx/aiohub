@@ -26,8 +26,8 @@
 - **Keeping AIOStreams and AIOMetadata running for other people?** That work moves behind one website. You choose in plain words,
   and the hub makes and keeps everyone’s setup, keeps a backup server ready, moves everyone when one dies, brings their history
   along and clears your keys off the old one.
-- **Used to Plex or Jellyfin?** Keep the apps, lose the library: no disks, no downloads, no \*arr. Titles play straight from your
-  debrid service.
+- **Running a Plex or Jellyfin server at home?** The same kind of apps, with no library to keep: no disks, no downloads, no \*arr.
+  Titles play straight from your debrid service, in any Jellyfin app.
 
 ## Picks that know you
 
