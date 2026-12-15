@@ -69,8 +69,8 @@ with your username and app password. Pressing it copies the address for you.
 | | Odin | Strand | Nuvio |
 |---|---|---|---|
 | Saves to your watchlist | Yes, with the heart | No, its Favorite stays in Strand | No, its + stays in Nuvio |
-| Audio follows your choice on the site | Yes, with Preferred audio on No Preference | No, set its Audio Language | Not checked yet |
-| Subtitles follow your choice on the site | Not checked yet | No, set its Auto-Select Subtitles | Not checked yet |
+| Audio follows your choice on the site | Yes, with Preferred audio on No Preference | No, set its Audio Language | Offered; its own setting may win |
+| Subtitles follow your choice on the site | Yes | No, set its Auto-Select Subtitles | Offered; its own setting may win |
 | New rows show at once | Yes | Yes | After it refreshes its libraries |
 
 ---

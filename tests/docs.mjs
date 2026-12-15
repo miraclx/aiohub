@@ -5,24 +5,16 @@
 // and Privacy's "Who sees what" says exactly what Your first day's does. Run alone (`node tests/docs.mjs`) or from the api part
 // (tests/api.test.mjs), as tests/learned.mjs is. Reads files only.
 //
-// Until the docs rewrite has all merged, pages and pictures other pieces of it add are allowed to be missing (PLANNED, SHOTS), and the
-// front page is held to the hosting rule only once the docs' home is there (it is rewritten with it). At the merge these allowances
-// go, and every page and picture in the plan's tree must be there.
+// Pictures scripts/shots.mjs has yet to make may be missing (SHOTS) until it has run; every page must be there.
 import {existsSync, readFileSync, readdirSync, statSync} from 'node:fs';
 import {basename, dirname, join, normalize, relative, sep} from 'node:path';
 import {fileURLToPath} from 'node:url';
 
-// Pages the rewrite adds or moves, linked before they land (relative to the repo).
-const PLANNED = new Set(['docs/README.md', 'docs/introduction.md', 'docs/setup.md', 'docs/first-day.md', 'docs/evening.md',
-  'docs/watching-together.md', 'docs/managers-week.md', 'docs/server-fails.md', 'docs/features.md', 'docs/apps.md',
-  'docs/configuration.md', 'docs/vision.md', 'docs/dev/README.md', 'docs/dev/features.md', 'docs/dev/flows.md', 'docs/dev/rows.md',
-  'docs/dev/graph.md', 'docs/dev/players.md', 'docs/dev/failover.md', 'docs/dev/limits.md', 'docs/dev/learned.md']);
 // The pictures scripts/shots.mjs makes (the plan's table): <name>.png, and <name>-light.png for those with a light one.
 const SHOTS = new Set(['home', 'people', 'daily-row', 'playback', 'limits', 'today', 'activity', 'backup', 'invite', 'setup', 'tv',
   'member-home', 'devices', 'accounts', 'needs-a-look', 'notifications', 'servers', 'together']);
 // Pages for people working on AIOHub, held to none of the product rules; and pages the rewrite takes in elsewhere and deletes.
 const DEV = new Set(['development.md', 'flows.md', 'rows.md', 'graph.md', 'players.md', 'failover.md', 'limits.md', 'learned.md']);
-const RETIRING = new Set(['docs/how-it-works.md', 'docs/updating.md']);
 // What a member reads: never a word of them being paused.
 const MEMBER = ['docs/first-day.md', 'docs/evening.md', 'docs/watching-together.md', 'docs/apps.md', 'PRIVACY.md'];
 // Where the hosting company may be named: whole pages, and sections of others (a setup step, or a legal statement).
@@ -99,7 +91,7 @@ export function check(root) {
       const [file, anchor] = target.split('#'), path = file ? normalize(join(dirname(page), decodeURIComponent(file))).split(sep).join('/') : page;
       if (/^docs\/images\//.test(path)) {used.add(path); if (!has(path) && !SHOTS.has(basename(path).replace(/(-light)?\.png$/, ''))) problems.push(`${page}: the picture ${target} is not there`); continue;}
       if (path.startsWith('..')) {problems.push(`${page}: ${target} points outside the repo`); continue;}
-      if (!has(path)) {if (!PLANNED.has(path)) problems.push(`${page}: ${target} is not there`); continue;}
+      if (!has(path)) {problems.push(`${page}: ${target} is not there`); continue;}
       if (anchor && path.endsWith('.md') && !anchorsAt(path).has(anchor)) problems.push(`${page}: ${target} has no such heading`);
     }
   }
@@ -107,11 +99,11 @@ export function check(root) {
   // A docs page the code names is there (or still to come).
   for (const file of CODE.flatMap(dir => walk(root, dir, CODE_TEXT))) {
     read(file).split('\n').forEach((line, n) => {
-      for (const [path] of line.matchAll(/\bdocs\/[\w/.-]*?\.md\b/g)) if (!has(path) && !PLANNED.has(path)) problems.push(`${file}:${n + 1} names ${path}, which is not there`);
+      for (const [path] of line.matchAll(/\bdocs\/[\w/.-]*?\.md\b/g)) if (!has(path)) problems.push(`${file}:${n + 1} names ${path}, which is not there`);
     });
   }
   // The product pages: everything but the developers' and those on their way out.
-  const product = pages.filter(page => !page.startsWith('docs/dev/') && !DEV.has(page.replace(/^docs\//, '')) && !RETIRING.has(page));
+  const product = pages.filter(page => !page.startsWith('docs/dev/') && !DEV.has(page.replace(/^docs\//, '')) );
   for (const page of product) {
     const lines = read(page).split('\n');
     lines.forEach((line, n) => {
