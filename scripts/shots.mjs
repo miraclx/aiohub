@@ -1,0 +1,161 @@
+// The docs' pictures (docs/images), every one made here from the preview (/?sample): its people, titles and posters are made up
+// (src/sample), so no picture shows a real hub, a real person or a real poster. Never point this at a hub of anyone's.
+//
+// Usage: node scripts/shots.mjs [--only <name>[,<name>…]] [chrome path]   (default: /Applications/Google Chrome.app/Contents/MacOS/Google Chrome)
+// One-time setup: Google Chrome, and npm install (vite, playwright-core). macOS: the site draws with the system font (SF), and the script
+// stops if Chrome drew with any other, as it does silently when a font is missing.
+//
+// For each shot in SHOTS (below): the site built (vite build) and served from dist/ to the browser by the browser itself, at a made-up
+// https address (HUB), so the links on the page read as a hub's and no port is opened; a fresh browser context, so nothing the preview kept
+// from before is there; the clock fixed at the recording's own time (src/sample/fake.ts moves every time by now minus the recording, so this
+// pins every time on the page and every "5 minutes ago"), in a time zone where that is evening; reduced motion, the preview's bar and the
+// toasts hidden; the shot's steps; then once the fonts and pictures are in and the page has stopped changing, the font checked and the
+// shot's element written with some room around it, at 2x: desktop 1280 wide, phone 390. Dark is <name>.png, light <name>-light.png.
+// On one machine with one Chrome a run makes the same files every time. The script fails if a file is over 500 KB or the set over 8 MB,
+// and removes any other picture in docs/images: every one there is made here.
+import {execFileSync} from 'node:child_process';
+import {readFileSync, writeFileSync, readdirSync, rmSync, statSync} from 'node:fs';
+import {extname, join} from 'node:path';
+import {fileURLToPath} from 'node:url';
+
+const ROOT = fileURLToPath(new URL('..', import.meta.url)), DIST = join(ROOT, 'dist'), OUT = join(ROOT, 'docs', 'images');
+const HUB = 'https://hub.example', FILE_MOST = 500_000, ALL_MOST = 8_000_000, FONT = '.SF NS';
+// Also allowed: Menlo, the site's monospace face on a Mac (src/styles.css, code), and the faces macOS itself draws a glyph SF lacks with, as
+// on every Mac: ⋯ (Activity's details) from PingFang's UI face, ✕ (a sheet's Close) from Zapf Dingbats.
+const ALSO = new Set(['Menlo', '.蘋方 UI-簡', 'Zapf Dingbats']);
+// (`tall`: a phone with room for a whole sheet, which a phone's height cuts short.)
+const SIZES = {desktop: {width: 1280, height: 900}, phone: {width: 390, height: 844}, tall: {width: 390, height: 1500}};
+const recorded = JSON.parse(readFileSync(join(ROOT, 'src', 'sample', 'recorded.json'), 'utf8'));
+// Evening where the pictures are: the time zone whose clock reads about 9 PM at the recording's own time (Etc/GMT+N is N hours behind UTC).
+const ZONE = (() => {const ahead = ((21 - new Date(recorded.at * 1000).getUTCHours() + 36) % 24) - 12; return ahead ? `Etc/GMT${ahead > 0 ? '-' : '+'}${Math.abs(ahead)}` : 'Etc/UTC';})();
+
+/* ---------- the steps shots are made of ---------- */
+const at = async (page, hash, search = '') => {await page.goto(`${HUB}/?sample${search}#${hash}`); await page.locator('header.top').waitFor();};
+const open = hash => page => at(page, hash);
+// A person's own page, reached as on the site: their link, which asks for their password (the preview takes any), then a tab of theirs.
+// The offers a first visit makes (a passkey, notifications here) are put away, as anyone does once; `invite`: Ada's invite answered too.
+const as = (id, tab = 'home', {invite = false} = {}) => async page => {
+  await at(page, `/join/sample-${id}`); await page.getByRole('button', {name: 'Continue'}).click(); await page.getByText('Shared with you by Sam').waitFor();
+  if (tab !== 'home') {await page.goto(`${HUB}/?sample#/me/${tab}`); await page.locator('.tabs').waitFor();}
+  for (let left = await page.locator('.notice.offer').count(); left; left--) {await page.locator('.notice.offer').first().getByRole('button', {name: 'Not now'}).click(); await page.waitForFunction(n => document.querySelectorAll('.notice.offer').length < n, left);}
+  if (invite) {await page.locator('.together-bar.invite').getByRole('button', {name: 'Not now'}).click(); await page.locator('.together-bar.invite').waitFor({state: 'detached'});}
+};
+const then = (first, more) => async page => {await first(page); await more(page);};
+const click = (name, where = 'body') => page => page.locator(where).getByRole('button', {name, exact: true}).first().click();
+// A section by its heading.
+const headed = text => page => page.locator('section, .section-head', {has: page.locator('h2', {hasText: text})}).first();
+
+/* The pictures, each: its name, the page and the steps to the state it shows, what to wait for (`ready`), the element it shows (`crop`,
+   whose sides it has) from its top or `from`'s to its bottom or `to`'s, each a selector or a function of the page giving one; its themes
+   (dark, else both) and its size. Desktop pictures are of the page's own column, the top bar included. */
+export const SHOTS = [
+  {name: 'home', steps: open('/person/ada'), ready: '.rows .row .posters span', crop: '.app', from: 'header.top', to: '.rows .row:nth-child(7)', cut: true, themes: ['dark', 'light'], size: 'desktop'},
+  {name: 'people', steps: open('/'), ready: '.people .dot', crop: '.app', from: '.group', to: '.group:last-of-type', above: 16, size: 'desktop'},
+  {name: 'daily-row', steps: then(as('ada', 'home', {invite: true}), page => page.locator('.rows .row', {hasText: 'Daily'}).first().locator('.row-open').click()), ready: 'dialog[open]', crop: 'dialog[open] .sheet-body', to: page => page.locator('dialog[open] :is(li, button)', {hasText: 'Something different'}).last(), above: 0, member: true, size: 'tall'},
+  {name: 'playback', steps: open('/hub/playback'), crop: '.app', from: 'header.top', to: page => page.locator('.card', {hasText: 'Subtitle languages'}).first(), size: 'desktop'},
+  {name: 'limits', steps: open('/group/family/settings'), crop: '.app', from: 'header.top', to: 'main .card.settings', size: 'desktop'},
+  {name: 'today', steps: then(open('/hub/status'), click('Show everyone, apps and the budget')), crop: 'section.today-section', above: 16, size: 'desktop'},
+  {name: 'activity', steps: open('/activity'), ready: 'ul.now li', crop: '.app', from: 'header.top', to: page => page.locator('.plays').first().locator('li').nth(1), cut: true, themes: ['dark', 'light'], size: 'desktop'},
+  {name: 'backup', steps: open('/hub/general'), crop: headed('Backup'), to: page => headed('Backup')(page).locator('.card'), size: 'desktop'},
+  {name: 'invite', steps: open('/person/chi/settings'), ready: '.qr canvas, .qr svg', crop: page => page.locator('.card', {has: page.locator('.qr')}).first(), from: page => page.locator('main :is(h2, h3)', {hasText: /^Invite$/}).first(), above: 12, size: 'phone'},
+  {name: 'setup', steps: async page => {
+    await at(page, '/account'); await page.getByRole('button', {name: 'Delete', exact: true}).click(); await page.getByRole('dialog').getByLabel('Password').fill('anything');
+    await page.getByRole('button', {name: 'Delete everything'}).click(); await page.getByRole('heading', {name: 'Sign in'}).waitFor();
+    await page.getByRole('link', {name: 'Create a hub'}).click(); await page.getByRole('heading', {name: 'Create your hub'}).waitFor();
+  }, crop: '.app', from: 'header.top', to: 'main', size: 'desktop'},
+  {name: 'tv', steps: then(as('ada'), page => at(page, '/quickconnect?code=482913', `&tv=${recorded.answers.owner['GET /api/state'].hub.code}`)), ready: 'main h1', crop: 'main', member: true, size: 'phone'},
+  {name: 'member-home', steps: as('ada', 'home', {invite: true}), ready: '.rows .row .posters span', crop: '.app', from: 'header.top', to: '.rows .row:nth-child(6)', cut: true, member: true, themes: ['dark', 'light'], size: 'phone'},
+  {name: 'devices', steps: as('ada', 'devices', {invite: true}), crop: '.app', from: 'header.top', to: page => page.locator('.creds').first(), member: true, size: 'phone'},
+  {name: 'accounts', steps: then(as('ada', 'accounts', {invite: true}), page => page.getByText('What sync does').click()), crop: '.app', from: page => page.locator('main h2', {hasText: 'Accounts'}), to: page => page.locator('details[open]'), cut: true, member: true, size: 'phone'},
+  {name: 'needs-a-look', steps: open('/'), ready: '.card.needs', crop: '.app', from: 'header.top', to: '.card.needs', size: 'desktop'},
+  {name: 'notifications', steps: then(open('/hub/status'), click('Change', 'section.notifications')), crop: 'section.notifications', above: 12, size: 'phone'},
+  {name: 'servers', steps: open('/hub/status'), crop: 'section.servers', above: 16, themes: ['dark', 'light'], size: 'desktop'},
+  {name: 'together', steps: as('ada', 'you'), crop: '.app', from: 'header.top', to: '.together-card', below: 8, member: true, size: 'phone'},
+];
+
+/* ---------- making one ---------- */
+// Drawn by the processor alone, in sRGB, every tile at once: the graphics card's drawing of a gradient (an avatar, a poster) can differ by
+// a shade from one run to the next.
+const STEADY = ['--force-color-profile=srgb', '--disable-gpu', '--disable-gpu-compositing', '--disable-gpu-rasterization', '--disable-partial-raster', '--disable-threaded-animation'];
+const TYPES = {'.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.webp': 'image/webp', '.json': 'application/json', '.mp4': 'video/mp4'};
+/* The site's files from dist/, to the browser at HUB; anything else it asks for is refused (the preview asks nothing outside). */
+async function serve(context) {
+  await context.route('**/*', route => {
+    const url = new URL(route.request().url());
+    if (url.origin !== HUB) return route.abort();
+    let file = join(DIST, decodeURIComponent(url.pathname));
+    try {if (!statSync(file).isFile()) throw new Error();} catch {file = join(DIST, 'index.html');}
+    return route.fulfill({status: 200, contentType: TYPES[extname(file)] ?? 'application/octet-stream', body: readFileSync(file)});
+  });
+}
+// Hidden in every picture: the preview's own bar, the toasts, and the site's footer.
+const HIDDEN = '.preview-bar, .toast, footer.credit {display: none !important} * {caret-color: transparent !important}';
+// And in a member's own view (`member`), Back to manager: the preview opens their page beside the manager's, which a member never sees.
+const MEMBER = ' header.top > button.link {display: none !important}';
+/* Waits until the page has stopped changing: fonts loaded, every picture decoded, and nothing in the page changed for half a second. */
+async function settled(page) {
+  await page.evaluate(() => document.fonts.ready);
+  await page.waitForFunction(() => [...document.images].every(image => image.complete));
+  await page.evaluate(() => new Promise(done => {let timer = setTimeout(stop, 500); const seen = new MutationObserver(() => {clearTimeout(timer); timer = setTimeout(stop, 500);}); function stop() {seen.disconnect(); done();} seen.observe(document.body, {subtree: true, childList: true, attributes: true, characterData: true});}));
+}
+/* The font Chrome drew each piece of text in the picture with, not the one asked for: a missing face falls back without a word. Every
+   element that shows within `clip`. */
+async function drawnIn(page, clip) {
+  await page.evaluate(({x, y, width, height}) => {for (const one of document.querySelectorAll('body *')) {const box = one.getBoundingClientRect(); if (box.width && box.height && box.right > x && box.left < x + width && box.bottom > y && box.top < y + height && getComputedStyle(one).visibility !== 'hidden') one.setAttribute('data-shown', '');}}, clip);
+  const cdp = await page.context().newCDPSession(page); await cdp.send('DOM.enable'); await cdp.send('CSS.enable');
+  const {root} = await cdp.send('DOM.getDocument', {depth: -1}), {nodeIds} = await cdp.send('DOM.querySelectorAll', {nodeId: root.nodeId, selector: '[data-shown]'});
+  const faces = new Set();
+  for (const nodeId of nodeIds) for (const one of (await cdp.send('CSS.getPlatformFontsForNode', {nodeId})).fonts) faces.add(one.familyName);
+  await page.evaluate(() => {for (const one of document.querySelectorAll('[data-shown]')) one.removeAttribute('data-shown');});
+  await cdp.detach();
+  return [...faces];
+}
+async function shoot(browser, shot, theme) {
+  const size = SIZES[shot.size], context = await browser.newContext({viewport: size, deviceScaleFactor: 2, colorScheme: theme, reducedMotion: 'reduce', locale: 'en-US', timezoneId: ZONE});
+  try {
+    await serve(context); await context.clock.setFixedTime(new Date(recorded.at * 1000));
+    const page = await context.newPage(), errors = [];
+    page.on('pageerror', error => errors.push(error.message)); page.on('console', message => {if (/^sample:/.test(message.text())) errors.push(message.text());});
+    await page.addInitScript(css => {addEventListener('DOMContentLoaded', () => {const style = document.createElement('style'); style.textContent = css; document.head.append(style);});}, HIDDEN + (shot.member ? MEMBER : ''));
+    await shot.steps(page);
+    if (shot.ready) await page.locator(shot.ready).first().waitFor();
+    // Nothing pointed at or focused: the pointer off the page, as the steps' last click left it somewhere.
+    await page.mouse.move(0, 0); await page.evaluate(() => document.activeElement?.blur?.());
+    await settled(page);
+    if (errors.length) throw new Error(`${shot.name}: ${errors.join('; ')}`);
+    // The element, from its top or `from`'s to its bottom or `to`'s, with room around it as the page has it, never wider than the page.
+    const found = which => typeof which === 'function' ? which(page) : page.locator(which).first(), boxOf = async which => {
+      const box = await found(which).boundingBox(); if (!box) throw new Error(`${shot.name}: ${String(which)} is not on the page`); return box;};
+    // (Measured from the top of the page, as the picture is taken: a step may have scrolled it.) `above`: less room on top, where the
+    // element above comes close (`below`, the same under it); `cut`: none below, the picture ending on a line of a list that goes on.
+    await page.evaluate(() => window.scrollTo(0, 0));
+    const box = await boxOf(shot.crop), top = shot.from ? (await boxOf(shot.from)).y : box.y, end = shot.to ? await boxOf(shot.to) : box, room = shot.size === 'desktop' ? 28 : 16;
+    const x = Math.max(0, box.x - room), y = Math.max(0, top - (shot.above ?? room)), clip = {x, y, width: Math.min(size.width, box.x + box.width + room) - x, height: end.y + end.height + (shot.cut ? 0 : shot.below ?? room) - y};
+    // What it shows is drawn in the site's own font, the system's.
+    const faces = await drawnIn(page, clip);
+    if (!faces.includes(FONT) || faces.some(face => face !== FONT && !ALSO.has(face))) throw new Error(`${shot.name} (${theme}): drawn in ${faces.join(', ') || 'nothing'}, not ${FONT}`);
+    const file = join(OUT, `${shot.name}${theme === 'light' ? '-light' : ''}.png`);
+    writeFileSync(file, await page.screenshot({clip, fullPage: true, animations: 'disabled', scale: 'device'}));
+    return file;
+  } finally {await context.close();}
+}
+
+async function main(args) {
+  const only = args.includes('--only') ? args[args.indexOf('--only') + 1].split(',') : null, chrome = args.filter((arg, n) => !arg.startsWith('--') && args[n - 1] !== '--only')[0] ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
+  const shots = SHOTS.filter(shot => !only || only.includes(shot.name));
+  if (only && shots.length !== only.length) throw new Error(`No shot called ${only.filter(name => !SHOTS.some(shot => shot.name === name)).join(', ')}`);
+  execFileSync(join(ROOT, 'node_modules', '.bin', 'vite'), ['build', '--logLevel', 'error'], {cwd: ROOT, stdio: 'inherit'});
+  const {chromium} = await import('playwright-core'), browser = await chromium.launch({executablePath: chrome, args: STEADY}), made = [];
+  try {
+    for (const shot of shots) for (const theme of shot.themes ?? ['dark']) {const file = await shoot(browser, shot, theme); made.push(file); console.log(`${file.slice(ROOT.length)}: ${statSync(file).size} bytes`);}
+  } finally {await browser.close();}
+  // Every picture there is one made here: any other goes (a whole run only).
+  const wanted = new Set(SHOTS.flatMap(shot => (shot.themes ?? ['dark']).map(theme => `${shot.name}${theme === 'light' ? '-light' : ''}.png`)));
+  if (!only) for (const file of readdirSync(OUT)) if (!wanted.has(file)) {rmSync(join(OUT, file)); console.log(`removed docs/images/${file}`);}
+  const sizes = readdirSync(OUT).map(file => [file, statSync(join(OUT, file)).size]), over = sizes.filter(([, bytes]) => bytes > FILE_MOST), all = sizes.reduce((sum, [, bytes]) => sum + bytes, 0);
+  if (over.length) throw new Error(`over ${FILE_MOST / 1000} KB: ${over.map(([file, bytes]) => `${file} (${bytes})`).join(', ')}`);
+  if (all > ALL_MOST) throw new Error(`docs/images is ${all} bytes, over ${ALL_MOST / 1e6} MB`);
+  console.log(`${made.length} pictures made in ${ZONE}; docs/images holds ${sizes.length} files, ${all} bytes`);
+}
+
+if (process.argv[1] && import.meta.url === new URL(`file://${process.argv[1]}`).href) await main(process.argv.slice(2));

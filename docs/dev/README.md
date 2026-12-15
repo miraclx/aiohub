@@ -24,6 +24,7 @@ npm install
 npm run dev          # the site alone, with made-up data at /?sample
 npm run typecheck
 npm test -- <path to a Chromium binary>
+node scripts/shots.mjs   # the docs' pictures (docs/images), from the preview
 ```
 
 `npm run dev` needs no account or keys: the preview runs on made-up data and saves nothing.

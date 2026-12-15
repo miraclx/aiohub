@@ -5,8 +5,8 @@
 //   npm run sample:check    builds the hub and only says whether the file still has the shape the Worker answers with
 // Everything here is invented: the people, the titles, the keys, the places. Nothing is read from any real hub.
 import http from 'node:http';
-import {createHash, generateKeyPairSync} from 'node:crypto';
-import {PORT, STANDIN, UP, query} from '../tests/local.mjs';
+import {createECDH, createHash, generateKeyPairSync, randomBytes} from 'node:crypto';
+import {PORT, STANDIN, UP, idle, query} from '../tests/local.mjs';
 import {existsSync, mkdirSync, readFileSync, writeFileSync} from 'node:fs';
 
 const BASE = process.env.BASE ?? `http://127.0.0.1:${PORT}`, CHECK = process.argv.includes('--check');
@@ -39,7 +39,9 @@ const NAMES = {910001: 'Glass Garden', 910002: 'Paper Kites', 910003: 'The Quiet
 const nameOf = id => NAMES[id] ?? made(id);
 
 /* ---------- stand-ins: AIOStreams, AIOMetadata (each setup also a Jellyfin server), TMDB, Trakt, MDBList ---------- */
-const fake = {configs: new Map(), homes: new Map(), made: 0, missed: new Set(), trakt: 0};
+// `dead`: the stand-ins (by port) whose AIOMetadata answers nothing, the connection cut. `notified`: what the hub sent to a notification
+// address or a device (tests/run.sh, NOTIFY_VIA), its body as text.
+const fake = {configs: new Map(), homes: new Map(), made: 0, missed: new Set(), trakt: 0, dead: new Set(), notified: []};
 const uuidOf = n => `${String(n).padStart(8, '0')}-0000-4000-8000-0000000000aa`;
 const films = (from, count) => Array.from({length: count}, (_, n) => ({id: from + n, title: made(from + n), name: made(from + n), vote_average: 7.2 + (n % 5) / 5, release_date: '2021-03-01', first_air_date: '2021-03-01'}));
 function tmdb(where, ask) {
@@ -96,12 +98,15 @@ function mdblist(request, path, send) {
   if (where.startsWith('/scrobble/')) return send(201, {action: where.split('/')[2]});
   return send(200, {});
 }
-const standIn = http.createServer(async (request, answer) => {
+async function answerAsked(request, answer) {
   const send = (status, body) => {answer.writeHead(status, {'content-type': 'application/json'}); answer.end(JSON.stringify(body));};
-  let raw = ''; for await (const chunk of request) raw += chunk; let body = {}; try {body = raw ? JSON.parse(raw) : {};} catch { /* not JSON */ }
+  const chunks = []; for await (const chunk of request) chunks.push(Buffer.from(chunk));
+  const bytes = Buffer.concat(chunks), raw = bytes.toString(); let body = {}; try {body = raw ? JSON.parse(raw) : {};} catch { /* not JSON */ }
   const url = request.url, [id, pass] = request.headers.authorization?.startsWith('Basic ') ? atob(request.headers.authorization.slice(6)).split(':') : [];
   const mine = () => fake.configs.get(id)?.password === pass ? fake.configs.get(id) : null;
   if (url.startsWith('/notice/')) {answer.writeHead(204); return answer.end();}
+  if (url.startsWith('/notify/')) {fake.notified.push({path: url, body: raw}); return send(201, {});}
+  if (fake.dead.has(request.socket.localPort) && /^\/(api\/config|jellyfin|stremio)\//.test(url)) return request.socket.destroy();
   if (url === '/') return send(200, {});
   if (url.startsWith('/trakt/')) return traktAnswer(request, url.slice(6), body, send, answer);
   if (url.startsWith('/mdblist/')) return mdblist(request, url.slice(8), send);
@@ -109,7 +114,18 @@ const standIn = http.createServer(async (request, answer) => {
   const chart = /^\/flix\/([a-z-]+)\.json$/.exec(url);
   if (chart) return send(200, {region: chart[1], charts: [{catalog_id: 'netflix.movies', entries: films(990000, 10).map((item, n) => ({rank: n + 1, title: item.title, tmdb: {id: item.id, media_type: 'movie'}}))}, {catalog_id: 'netflix.series', entries: films(991000, 10).map((item, n) => ({rank: n + 1, title: item.title, tmdb: {id: item.id, media_type: 'tv'}}))}]});
   if (url.startsWith('/tmdb')) return send(200, {});
-  if (url === '/api/v1/status') return send(200, {data: {settings: {protected: false, presets: ['custom', 'torrentio', 'comet', 'meteor', 'stremthru-torz', 'library'].map(ID => ({ID}))}}});
+  if (url === '/api/v1/status') return send(200, {data: {settings: {protected: false, presets: ['custom', 'torrentio', 'comet', 'meteor', 'stremthruTorz', 'stremthruStore', 'subsource'].map(ID => ({ID}))}}});
+  // Each setup's own page (AIOMetadata's): a session opened with its password, then its history read out whole or put in, as a job
+  // that is done at once. A setup's history is what was last put in, else none.
+  if (url === '/api/own-page/status') return send(200, {enabled: true, hours: 12});
+  const page = /^\/api\/own-page\/([0-9a-f-]{36})\/session$/.exec(url), board = /^\/api\/dashboard\/jellyfin\/([0-9a-f-]{36})\/(export|import)(\?apply=1)?$/.exec(url);
+  if (page) return fake.homes.get(page[1])?.password === body.password ? send(200, {token: `page-${page[1]}`}) : send(401, {});
+  if (board) {
+    const home = fake.homes.get(board[1]); if (!home || request.headers['x-own-page'] !== `page-${board[1]}`) return send(401, {});
+    if (board[2] === 'export') {answer.writeHead(200, {'content-type': 'application/json'}); return answer.end(home.history ?? JSON.stringify({format: 'aiometadata-history', version: 1, playstate: [], watches: [], ratings: [], watchlist: [], dropped: []}));}
+    if (request.method === 'POST') {home.history = bytes; return send(202, {job: {status: 'running'}});}
+    return send(200, {job: {status: 'done'}});
+  }
   if (url === '/api/config' && request.method === 'GET') return send(200, {addonVersion: '4.1.0'});
   if (url === '/api/config/save') {const uuid = uuidOf(++fake.made); fake.homes.set(uuid, {password: body.password, config: {...body.config, configVersion: 1}}); return send(200, {success: true, userUUID: uuid});}
   if (url.startsWith('/api/config/')) {
@@ -121,6 +137,8 @@ const standIn = http.createServer(async (request, answer) => {
   // A row's titles as a player app would get them: seven pictures, told apart by row (the preview draws its own in their place).
   const row = /^\/stremio\/([^/]+)\/catalog\/([^/]+)\/([^/]+)\.json$/.exec(url);
   if (row) return send(200, {metas: Array.from({length: 7}, (_, n) => ({poster: `https://img.test/${row[3]}/${n}.jpg`}))});
+  // A Streams setup's manifest, or the server's own: what the hub's check of a listed server opens.
+  if (/^\/stremio\/(.+\/)?manifest\.json$/.test(url)) return send(200, {id: 'com.aiostreams.sample', name: 'AIOStreams', version: '2.0.0'});
   if (url.startsWith('/stremio/')) return send(200, {metas: []});
   if (url.startsWith('/api/v1/user')) {
     if (request.method === 'POST') {const uuid = `cfg-${fake.configs.size + 1}`; fake.configs.set(uuid, {password: body.password, config: body.config}); return send(201, {success: true, data: {uuid}});}
@@ -133,6 +151,8 @@ const standIn = http.createServer(async (request, answer) => {
   const jf = /^\/jellyfin\/([0-9a-f-]{36})(\/.*)$/.exec(url);
   if (jf) {
     const [, uuid, rest] = jf, home = fake.homes.get(uuid); if (!home) return send(404, {});
+    // What a player app asks first, with no sign-in: this setup's server, its app side on.
+    if (rest === '/System/Info/Public') return send(200, {Id: uuid, ServerName: 'AIOMetadata', Version: '10.10.7'});
     if (/^\/Items\/[^/]+\/Images\//.test(rest)) {answer.writeHead(200, {'content-type': 'image/jpeg'}); return answer.end('jpeg');}
     if (rest === '/Users/AuthenticateByName') return !home.config.jellyfinAppPassword || body.Pw !== home.config.jellyfinAppPassword ? send(401, {}) : send(200, {AccessToken: `aiom-token-${uuid}`, ServerId: uuid, User: {Id: uuid, Name: home.config.jellyfinUserName, ServerId: uuid}, SessionInfo: {UserId: uuid, Id: uuid.replace(/-/g, '')}});
     if (!(request.headers.authorization ?? '').includes(`Token="aiom-token-${uuid}"`)) return send(401, {});
@@ -152,7 +172,12 @@ const standIn = http.createServer(async (request, answer) => {
   }
   fake.missed.add(`${request.method} ${url.split('?')[0]}`);
   send(404, {});
-}).listen(STANDIN, '127.0.0.1');
+}
+const standIn = http.createServer(answerAsked).listen(STANDIN, '127.0.0.1');
+// A second Home server and a second Streams server, for the hub's lists: the same stand-ins at addresses of their own.
+const another = () => new Promise(done => {const server = http.createServer(answerAsked).listen(0, '127.0.0.1', () => done(server));});
+const [homeTwo, streamsTwo] = await Promise.all([another(), another()]);
+const HOME2 = `http://127.0.0.1:${homeTwo.address().port}`, STREAMS2 = `http://127.0.0.1:${streamsTwo.address().port}`;
 
 /* ---------- the hub's own API, as the site calls it ---------- */
 function client() {
@@ -167,6 +192,7 @@ const owner = client();
 const ok = async (who, method, path, body, headers) => {const got = await who(method, path, body, headers); if (got.status >= 300) throw new Error(`${method} ${path} answered ${got.status}: ${JSON.stringify(got.body)}`); return got.body;};
 const stateOf = async () => (await ok(owner, 'GET', '/api/state')).hub;
 const syncAll = async () => {for (let i = 0; i < 12; i++) {const got = await ok(owner, 'POST', '/api/sync', {}); if (!got.more) return got;} throw new Error('the apps never caught up');};
+const step = async (name, time) => {const got = await (await fetch(`${BASE}/api/__test/step?name=${name}${time ? `&time=${time}` : ''}`, {method: 'POST'})).json(); await idle(); return got.worked;};
 const cron = (time = Date.now()) => fetch(`${BASE}/cdn-cgi/handler/scheduled?cron=${encodeURIComponent('*/5 * * * *')}&time=${time}`).then(answer => answer.text());
 const sql = command => query(command);
 
@@ -186,7 +212,7 @@ const DEVICES = {
   dev: [{key: 'tv', app: 'Odin', name: 'Apple TV', where: AWAY}, {key: 'laptop', app: 'Jellyfin Web', name: 'Chrome', where: AWAY}],
   eve: [{key: 'phone', app: 'Strand', name: 'Eve’s iPhone', where: ABROAD}],
 };
-let code = '';
+let code = '', lastRun = 0;
 const kept = {};
 const seats = {};
 const head = (seat, ago = 0) => ({'content-type': 'application/json', authorization: `MediaBrowser Client="${seat.app}", Device="${encodeURIComponent(seat.name)}", DeviceId="sample-${seat.person}-${seat.key}", Version="1.0"${seat.token ? `, Token="${seat.token}"` : ''}`,
@@ -292,12 +318,58 @@ async function build() {
   await ok(site.ada, 'POST', '/api/people/ada/matching/pass', {});
   // (Dated after the hours the daily work starts at and well before midnight UTC, so every run is on the same day.)
   const day = new Date().toISOString().slice(0, 10), time = Math.min(Math.max(Date.now(), Date.parse(`${day}T06:10:00Z`)), Date.parse(`${day}T22:00:00Z`));
-  for (let run = 0; run < 16; run++) {await cron(time + run * 5 * MIN * 1000); await pause(900);}
+  for (let run = 0; run < 16; run++) {await cron(lastRun = time + run * 5 * MIN * 1000); await pause(900);}
   await syncAll();
   // Devices were last used at different times.
   sql(`UPDATE devices SET seen = seen - 97200 WHERE name = 'Ada’s iPhone'; UPDATE devices SET seen = seen - 9000 WHERE name = 'Ben’s tablet'; UPDATE devices SET seen = seen - 4200 WHERE name = 'Dev’s laptop'; UPDATE devices SET seen = seen - 3 * 86400 WHERE name = 'Eve’s iPhone';`);
+  await servers(); await notifications();
+  // Eve asks Ada to watch together: the session is Eve's, and Ada's invite waits for her Join or Not now.
+  await ok(site.eve, 'POST', '/api/together', {people: ['ada']});
+  // The hub was made nine days ago, and no backup has been downloaded since: Needs a look's one line (src/data.ts, hubNeedsOf).
+  sql('UPDATE hubs SET created = created - 9 * 86400');
   await carryOn(now); await pause(400);
   return site;
+}
+/* The manager's notifications: on in this browser and on their phone, and sent to an ntfy topic too (the code the hub sends there, typed
+   back). Each device is made up, at a push service the hub knows: what is sent to it reaches the stand-in (NOTIFY_VIA). */
+const IPHONE = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1';
+const device = endpoint => {const keys = createECDH('prime256v1'); keys.generateKeys(); return {endpoint, keys: {p256dh: keys.getPublicKey().toString('base64url'), auth: randomBytes(16).toString('base64url')}, on: true};};
+async function notifications() {
+  const phone = client();
+  await ok(phone, 'POST', '/api/signin', {username: code, password: 'sample password'}, {'user-agent': IPHONE});
+  await ok(owner, 'PUT', '/api/push', device('https://fcm.googleapis.com/fcm/send/sample-manager-browser'));
+  await ok(phone, 'PUT', '/api/push', device('https://web.push.apple.com/sample-manager-iphone'), {'user-agent': IPHONE});
+  const address = 'https://ntfy.sh/aiohub-sample-alerts', {proof} = await ok(owner, 'POST', '/api/host/notify/code', {address});
+  const said = /\b(\d{6})\b/.exec(fake.notified.findLast(one => one.path.startsWith('/notify/ntfy.sh/'))?.body ?? '')?.[1];
+  if (!said) throw new Error('no code reached the ntfy topic');
+  await ok(owner, 'PUT', '/api/host/notify', {address, code: said, proof});
+  await ok(owner, 'POST', '/api/host/notify/test', {});
+}
+/* A second server on each list, kept ready. Then, an hour and ten minutes ago, the Home server stopped answering: everyone's apps failed
+   on it and its own check failed twice, a minute apart, so the hub moved everyone to the second by itself (worker/failover.ts). An hour
+   on, the first answered its hourly check again, and it is the backup now, kept ready. */
+async function servers() {
+  await ok(owner, 'PUT', '/api/host/homes', {list: [HOME2]}); await ok(owner, 'PUT', '/api/host/streams', {list: [STREAMS2]});
+  for (let n = 0; n < 12 && !(await stateOf()).homesAlso?.[0]?.ready; n++) await step('homes');
+  for (let n = 0; n < 12 && !(await stateOf()).streamsAlso?.[0]?.ready; n++) await step('streams');
+  const hubId = sql('SELECT id FROM hubs')[0].results[0].id, at = Math.floor(Date.now() / 60_000) * 60_000 - 70 * 60_000 + 17_000;
+  const failing = time => sql(`INSERT OR IGNORE INTO server_people (hub, server, minute, mark) VALUES ${[1, 2, 3].map(n => `('${hubId}', 'aiometadata', ${Math.floor(time / 60_000) * 60 - 60}, 'f${n}')`).join(', ')}`);
+  await step('failover', at - 120_000);
+  fake.dead.add(STANDIN);
+  try {for (const time of [at - 60_000, at]) {failing(time); await step('failover', time);}} finally {fake.dead.delete(STANDIN);}
+  if (!(await stateOf()).failover?.moved) throw new Error('Home did not move by itself');
+  sql('DELETE FROM server_people');
+  await step('failover', Date.now() - 5 * 60_000);
+  for (let n = 0; n < 12 && !(await stateOf()).homesAlso?.[0]?.ready; n++) await step('homes');
+  // Everyone's history follows them there, in the runs after the move.
+  // (Each run five minutes after the last the cron was given, so none is taken for one already run.)
+  for (let n = 0; n < 12 && (await stateOf()).jobs.historyMoving; n++) {await cron(lastRun = Math.max(Date.now(), lastRun + 5 * MIN * 1000)); await idle();}
+  if ((await stateOf()).jobs.historyMoving) throw new Error('history was not brought over after the move');
+  // And everyone's places brought level after it (worker/level.ts, one person a run), so no page shows a copy still under way: done,
+  // as it is by the evening after.
+  for (let n = 0; n < 60 && (await stateOf()).jobs.levelling; n++) {await cron(lastRun = Math.max(Date.now(), lastRun + 5 * MIN * 1000)); await idle();}
+  if ((await stateOf()).jobs.levelling) throw new Error('places were not brought level after the move');
+  await syncAll();
 }
 
 /* ---------- what the pages ask for ---------- */
@@ -342,9 +414,16 @@ function scrubbed(answers) {
     }
     // The site's usual AIOMetadata server (the local run has one stand-in for both servers).
     if (answer?.hub?.usual?.aiometadata === UP) answer.hub.usual.aiometadata = 'https://aiometadata.example';
+    // That stand-in on the Home side, wherever the hub names its servers: the AIOMetadata one, by its address or its host.
+    const hub = answer?.hub, home = item => item && JSON.parse(JSON.stringify(item).replaceAll(UP, 'https://aiometadata.example').replaceAll(new URL(UP).host, 'aiometadata.example'));
+    if (hub?.metaUrl === UP) hub.metaUrl = 'https://aiometadata.example';
+    if (hub?.homesAlso) hub.homesAlso = home(hub.homesAlso);
+    if (hub?.failover?.moved) hub.failover.moved = home(hub.failover.moved);
+    for (const list of [hub?.failover?.failing, hub?.failover?.leaving, hub?.leaving]) for (const [n, item] of (list ?? []).entries()) if (item.side === 'home') list[n] = home(item);
     void as;
   }
-  const text = JSON.stringify(answers).replaceAll(`${UP}/api/auth/trakt`, 'https://aiometadata.example/api/auth/trakt').replaceAll(`${UP}/jellyfin`, 'https://aiometadata.example/jellyfin').replaceAll(UP, 'https://aiostreams.example').replaceAll(BASE, '{site}').replaceAll(BASE.replace('127.0.0.1', 'localhost'), '{site}')
+  const text = JSON.stringify(answers).replaceAll(HOME2, 'https://aiometadata2.example').replaceAll(new URL(HOME2).host, 'aiometadata2.example')
+    .replaceAll(STREAMS2, 'https://aiostreams2.example').replaceAll(new URL(STREAMS2).host, 'aiostreams2.example').replaceAll(`${UP}/api/auth/trakt`, 'https://aiometadata.example/api/auth/trakt').replaceAll(`${UP}/jellyfin`, 'https://aiometadata.example/jellyfin').replaceAll(UP, 'https://aiostreams.example').replaceAll(BASE, '{site}').replaceAll(BASE.replace('127.0.0.1', 'localhost'), '{site}')
     .replaceAll(`"code":"${hubCode}"`, '"code":"k7m2x9"').replaceAll('local-trakt-client', 'sample-trakt-client');
   if (/127\.0\.0\.1|localhost|sample password/.test(text)) throw new Error('something of the local run is still in the recording');
   return JSON.parse(text);
@@ -392,4 +471,4 @@ try {
     writeFileSync(FILE, `${JSON.stringify({stamp: createHash('sha256').update(JSON.stringify(body)).digest('hex').slice(0, 12), ...body})}\n`);
     say(`recorded ${Object.values(answers).reduce((sum, list) => sum + Object.keys(list).length, 0)} answers for ${Object.keys(answers).length} views into src/sample/recorded.json`);
   }
-} catch (error) {console.log(`✖ sample: ${error.message}`); process.exitCode = 1;} finally {standIn.close(); standIn.closeAllConnections?.();}
+} catch (error) {console.log(`✖ sample: ${error.message}`); process.exitCode = 1;} finally {for (const server of [standIn, homeTwo, streamsTwo]) {server.close(); server.closeAllConnections?.();}}

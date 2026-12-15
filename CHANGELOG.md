@@ -4,6 +4,8 @@ Newest first. Dates are the commit dates on `main`.
 
 ## 2026-12-15
 
+- On a phone, a daily row’s "Daily · Row 1" pill sits under the row’s name and line, so the name keeps its width. It used to sit
+  beside the switch and squeeze the name to a word a line. Wider screens are unchanged.
 - Watching together, a play that stops counting for you stops on your own server and Trakt at once. When you leave a watch session,
   or it ends (ended by whoever started it, or by itself), what was still playing for you from someone else’s screen is stopped where
   it had got to, on your own server and, with your Trakt sync on, on Trakt. It used to stay "watching" there for about half an hour,

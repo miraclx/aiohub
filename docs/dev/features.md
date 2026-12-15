@@ -101,7 +101,7 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](../c
   Each says why it is there ("On your watchlist · you've seen Dune and Dune: Part Two · out 15 Dec").
 - **Five places.** A new Home has two daily rows right after Watchlist, then one each after Trending Shows, Genres and Top Rated
   Shows. Add row adds another at the top ("A daily row"); each has a switch like any row, and one added that way can be removed.
-  On the site each has a pill before its switch, with the number Kinds of pick uses: "Daily · Row 2" on a row named by its pick ("Remembering Michael Caine"), so it is told
+  On the site each has a pill before its switch (on a phone, under the row’s name and line, so the name keeps the row’s width), with the number Kinds of pick uses: "Daily · Row 2" on a row named by its pick ("Remembering Michael Caine"), so it is told
   from the rest; "Row 2" on one titled "Today's pick" (on a hub's or group's Home, or a person's with nothing today, which reads
   "Nothing good enough today", or "Ready soon" while its first pick is on its way).
 - **Remembering someone** and **Someone in the news** are kinds about an actor, from public data only. Someone in the news is off
