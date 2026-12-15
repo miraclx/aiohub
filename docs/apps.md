@@ -1,10 +1,10 @@
 # Your apps
 
-For anyone signing in an app: what to set in each one, so it plays the way your hub expects.
+What to set in each app, so it plays the way your hub expects.
 
-<img alt="Ada’s Devices tab: the server, username and app password to type into an app" src="images/devices.png" width="390">
+<img alt="Sign in to an app: the server, username and app password to type in" src="images/devices.png" width="300" align="right">
 
-Any Jellyfin app can sign in to your hub. Most need nothing more. A few keep choices of their own, and this page says which to set.
+Any Jellyfin app can sign in to your hub. Most need nothing more. A few keep choices of their own; set those as below.
 
 ## Signing in
 
@@ -16,14 +16,15 @@ Every app signs in the same way, with three things from the **Devices** tab of y
 
 Your apps then show your own Home, history and settings. [Your first day](first-day.md#signing-in-your-apps) has more on signing in.
 
+<br clear="right">
+
 ## Odin
 
 - **Audio**: leave Odin’s Preferred audio on No Preference. Each title then starts on the audio you chose on the site, under Playback,
   Audio: the original language, by default. Any other Preferred audio wins over yours in Odin. <!-- learned:D-AU-1 -->
 - **Saving**: the heart adds a film or show to your watchlist, and to your Trakt or MDBList watchlist with that sync on.
   <!-- learned:L-PL-03 -->
-- **Versions**: Odin plays the first version by itself. The hub puts the one most likely right at the top, so that’s usually what
-  you want. Right-click to choose another.
+- **Versions**: Odin plays the first version by itself, and the hub puts the right one at the top. Right-click to choose another.
 - **Next Up**: Odin can show Next Up inside Continue Watching. That’s a setting in Odin.
 - **When you stop**: leave the player. A player left open and paused keeps checking in with the hub, and if you have a daily limit,
   that uses it up. You pick up where you left off either way. <!-- learned:D-NT-2 -->
@@ -49,8 +50,8 @@ Your apps then show your own Home, history and settings. [Your first day](first-
 
 ## Other apps
 
-Any other Jellyfin app signs in the same way. Your Audio and Subtitles choices on the site are offered to it, and the version most
-likely right comes first. An app with an audio or subtitle setting of its own may go by that instead: if a title starts in the wrong
+Any other Jellyfin app signs in the same way. Your Audio and Subtitles choices on the site are offered to it, and the right version
+comes first. An app with an audio or subtitle setting of its own may go by that instead: if a title starts in the wrong
 language, look there first.
 
 ## A TV
@@ -75,4 +76,6 @@ with your username and app password. Pressing it copies the address for you.
 
 ---
 
-Next: [Your first day](first-day.md), [A family’s evening](evening.md), or [all the docs](README.md).
+**The exact rules:** [How the player apps behave](dev/players.md), from each app’s own requests.
+
+Next: [Your first day](first-day.md), [Watching](watching.md), or [all the docs](README.md).

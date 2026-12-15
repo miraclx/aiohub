@@ -1,25 +1,20 @@
 # What AIOHub is
 
-What AIOHub does, how its parts fit together, who does what, and the words these pages use.
-
-![A person’s Home on the hub’s website](images/home.png)
+AIOHub puts a household or a group of friends on one address. Each person signs in from the Jellyfin app they like and finds a
+Home, history and settings of their own. Whoever runs it does everything from one small website.
 
 ## What it does
 
-AIOStreams finds what plays. AIOMetadata builds the rows and answers the apps. Trakt and MDBList remember what you watched. Each is
-good at its one job, for one setup at a time.
-
-AIOHub sits above them. It knows everyone it looks after and what’s worth watching, and keeps it all working together, whatever is
-down. In practice that means:
-
-- **One address.** Everyone signs in to the same server address from any Jellyfin app, on a phone, a computer or a TV.
-- **Each person their own.** Their own Home, daily rows, watch history, playback settings and devices, and their own Trakt and
-  MDBList if they want them.
-- **It keeps working.** Home opens at once from the last copy kept, even while a server is down. A failing server is passed over, and
-  the hub moves everyone to a backup by itself when it has to.
-- **One small website.** Whoever runs the hub sets it up and looks after it there. Each person has a page of their own there too.
-
-Every change to AIOHub is checked against [What AIOHub is for](vision.md).
+- **For the people in it:** one address and a sign-in each, in any Jellyfin app, on a phone, a computer or a TV. Their own Home,
+  daily rows, watch history, playback settings and devices, and their own Trakt and MDBList if they want them. Nothing to install
+  beyond the app.
+- **For whoever runs it:** people and groups, a Home for the hub, each group and each person, playback and a debrid account per
+  group or person, Kids and Teens limits, daily limits, Activity, notifications and backups. All on one site.
+- **Underneath:** AIOStreams finds what plays. AIOMetadata builds the rows and answers the apps. Trakt and MDBList remember what
+  was watched. Each serves one setup at a time; AIOHub gives every person a setup of their own and keeps them all matching the
+  site.
+- **It keeps working.** Home opens at once from a kept copy, even while a server is down. Stream lookups skip a failing server,
+  and the hub moves everyone to a backup Home server by itself. [Servers and failover](servers.md).
 
 ## How it fits together
 
@@ -53,12 +48,12 @@ says where it runs and what you need.
 - **Someone presses play.** Their app sends their progress to the hub. That fills Activity and Recently Watched, and, with sync on,
   their Trakt or MDBList.
 - **Someone finishes something.** Their daily rows are worked out again from what they just finished, up to three times a day.
-- **In the background**, a few minutes apart, the hub does the slow work a person at a time: the day’s picks, the Recommended rows,
+- **In the background**, every five minutes, the hub does the slow work a person at a time: the daily rows, the Recommended rows,
   syncs, and anything that has to be tried again. Hub, Status, Background work shows each job and when it runs next.
 
 ### What it keeps
 
-The hub’s database holds people and groups, their settings, signed-in devices, what was played, each day’s picks and connected
+The hub’s database holds people and groups, their settings, signed-in devices, what was played, each day’s daily rows and connected
 accounts. Keys are locked before they are stored, and passwords are hashed or locked. There are no ads and no analytics, and nothing
 is sold or shared. [Privacy](../PRIVACY.md) has the full list.
 
@@ -76,7 +71,7 @@ is sold or shared. [Privacy](../PRIVACY.md) has the full list.
 What a member may change is up to the manager, person by person: arranging their own Home, adding rows to it, changing playback, and
 changing their own content limit. A person’s name is the manager’s to set: it is their sign-in name in their apps too.
 
-[Your first day](first-day.md) is the member’s side, and [A manager’s week](managers-week.md) the manager’s.
+[Your first day](first-day.md) is the member’s side, and [Running your hub](running-your-hub.md) the manager’s.
 
 ## The words we use
 
@@ -98,6 +93,9 @@ One word means one thing, everywhere: on the site, in the apps’ messages, in n
 
 ## What it isn’t
 
+- **Not a Jellyfin server.** No library, no disks, no \*arr. It speaks the Jellyfin protocol so Jellyfin apps can sign in; the video
+  comes from your debrid service.
+- **Not Stremio.** The people you share with need no Stremio and no addons, only a Jellyfin app.
 - **Not a player.** AIOHub ships no app and holds no video. It works with the Jellyfin apps people already have, and needs
   AIOStreams, AIOMetadata and a debrid account behind it.
 - **Not a tracker.** Trakt and MDBList remember what you watched. The hub reads them, and with sync on it sends them what you do.

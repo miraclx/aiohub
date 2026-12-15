@@ -1,6 +1,6 @@
-# Cost and limits
+# Cost and capacity
 
-For people working on AIOHub. Using it? See [the docs](../README.md).
+For people working on AIOHub. The plain version: [What it costs](../setup.md#what-it-costs).
 
 ## What it costs
 

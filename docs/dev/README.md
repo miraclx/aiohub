@@ -14,7 +14,7 @@ the docs in step.
 5. [What every row is made of](rows.md): each Home row as a short formula.
 6. [How the player apps behave](players.md): what each app was seen doing through the hub.
 7. [When a server fails](failover.md): how streams and Home move to another server.
-8. [Cost and limits](limits.md): what one copy reads and writes, measured.
+8. [Cost and capacity](limits.md): what one copy reads and writes, measured, and how many people it carries.
 9. [What the hub has learned](learned.md): one entry per fact and decision, with its evidence.
 
 ## Running and testing
@@ -58,7 +58,7 @@ sh tests/run.sh --only aiom "For you" "a finished watch"            # only the a
 The patterns are `node --test-name-pattern` patterns, and a test runs if its name matches any of them. They apply to
 `api` and `aiom`; `browser` and `sample` always run whole. Tests lean on the ones before them, so the few at the start
 that set the hub up always run too (`SETUP_api` and `SETUP_aiom` in `tests/run.sh`). If a test also needs a later one,
-name that one as well. Ada’s Trakt, for example, is connected in "back from Trakt".
+name that one as well. Nora’s Trakt, for example, is connected in "back from Trakt".
 
 The tests read and change each part’s database through `/api/__test/sql`. They wait for the Worker’s background work to
 finish through `/api/__test/idle`, and set `DAILY_REQUESTS` for the tests that follow through `/api/__test/vars`. The
@@ -94,11 +94,12 @@ made on it, with its evidence, what it led to and where that code is.
 
 ## Keeping it current
 
-1. **Which page owns what.** What people experience: the story page’s moment and its line in [Everything AIOHub does](../features.md).
+1. **Which page owns what.** What people experience: its topic page (listed in the topic table of [the docs](../README.md)) and
+   its line in [Everything AIOHub does](../features.md); a short answer in [Good to know](../good-to-know.md) when people ask it.
    Exact behaviour: [features.md](features.md) here. How it works: [flows.md](flows.md) and [rows.md](rows.md). Why:
-   [learned.md](learned.md). What is kept: [PRIVACY.md](../../PRIVACY.md). A story never quotes a timing that lives in the code,
-   unless people feel it (45 minutes, 8 hours, 80%, three times a day).
-2. **Same change, same commit**, as learned.md already asks. A change people would notice updates its story moment, its line in
+   [learned.md](learned.md). What is kept: [PRIVACY.md](../../PRIVACY.md). A product page never quotes a timing that lives in the
+   code, unless people feel it (45 minutes, 8 hours, 80%, three times a day). Each topic page ends with its exact rules here.
+2. **Same change, same commit**, as learned.md already asks. A change people would notice updates its topic page, its line in
    the product’s features page, features.md here, PRIVACY.md if it keeps something new, and [CHANGELOG.md](../../CHANGELOG.md).
 3. **A picture follows its page.** A change to a page that a picture shows runs `node scripts/shots.mjs` in the same change.
 
@@ -109,7 +110,8 @@ other citation is.
 and `#anchor` resolves, as does every `docs/….md` path the code names; every picture a page uses is there, and every picture in
 `docs/images` is used; the product pages have no em dash and never say “Smart”; the hosting company is named only where a setup
 step or a legal statement needs it; the pages a member reads never speak of a person being paused (a player left paused is fine);
-and the “Who sees what” blocks in PRIVACY.md and first-day.md say the same words.
+the “Who sees what” blocks in PRIVACY.md and first-day.md say the same words; every product page is linked from the docs
+home; and no product page has a straight apostrophe.
 
 ## Layout
 

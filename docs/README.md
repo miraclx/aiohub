@@ -1,41 +1,42 @@
 # AIOHub docs
 
-AIOHub puts a household or a group of friends on one address, each person with their own Home behind any Jellyfin app. These
-pages say what it does, how to run it, and what to expect from it.
+**Just invited?** [Your first day](first-day.md), then [Your apps](apps.md).<br>
+**Running a hub?** [What AIOHub is](introduction.md), then [Run your own](setup.md).
 
-**Just invited?** Start with [Your first day](first-day.md).
+## Topics
 
-## Get started
+| Topic | How it works for you | The exact rules |
+| --- | --- | --- |
+| Servers and failover | [Servers and failover](servers.md) | [When a server fails](dev/failover.md) |
+| Daily rows | [How daily rows are picked](daily-rows.md) | [The score](dev/rows.md#5-daily-rows-one-pool-for-each-person-each-day) · [A pick](dev/flows.md#9-a-pick) |
+| How Home is made, and the source graph | [How Home is made](how-home-is-made.md) | [The source graph](dev/graph.md) · [Every row](dev/rows.md) |
+| Cost and size | [What it costs](setup.md#what-it-costs) | [Cost and capacity](dev/limits.md) |
+| Trakt and MDBList | [Trakt and MDBList](watching.md#trakt-and-mdblist) | [History and tracking](dev/features.md#history-and-tracking) |
+| Apps | [Your apps](apps.md) | [How the apps behave](dev/players.md) |
+| Limits | [In your apps](watching.md#limits) · [Setting them](running-your-hub.md#limits) | [Daily limits](dev/limits.md#daily-limits-for-people) · [Content limits](dev/flows.md#12-content-limits) |
+| Watching together | [Watching together](watching-together.md) | [History and tracking](dev/features.md#history-and-tracking) |
+| Privacy | [Who sees what](first-day.md#who-sees-what) | [What a hub keeps](../PRIVACY.md#what-a-hub-keeps) |
 
-- [What AIOHub is](introduction.md): what it does, how it fits together, who does what, and the words these pages use.
-- [Run your own](setup.md): deploy it, create your hub, invite your first person, keep it up to date, and what it costs.
+## For people in a hub
 
-## Stories
+- [Your first day](first-day.md): your link, your apps, your TV, and Trakt.
+- [Watching](watching.md): Home, search, playing, what counts as watched, and limits.
+- [Watching together](watching-together.md): one watch session, counted for everyone in it.
+- [Your apps](apps.md): what to set in Odin, Strand, Nuvio and the rest.
 
-Each story follows a few real moments in a hub, and explains what each moment touches. What happens when things go another way is
-in short “If…” lines under the moment it belongs to. The people in them are the preview’s made-up people: Ada, Ben and Chi in
-Family, and Dev and Eve in Friends.
+## For whoever runs it
 
-- [Your first day](first-day.md): Chi is sent a link, signs in their apps and their TV, and connects Trakt. For the people in a
-  hub.
-- [A family’s evening](evening.md): at 8 PM, Ada, Ben and Chi each open an app. Home, daily rows, search, playing, and what counts
-  as watched. For everyone.
-- [Watching together](watching-together.md): Dev asks Eve to watch together, and the play that leads counts for both of them.
-- [A manager’s week](managers-week.md): a week of running a hub for Family and Friends, from adding someone to the weekly backup.
-  For whoever runs the hub.
-- [When a server fails](server-fails.md): Saturday, 9 PM, and the Home server stops answering. For whoever runs the hub, with a
-  part for everyone else.
-
-## Reference
-
-- [Everything AIOHub does](features.md): every feature in one line, each linked to the story that explains it.
-- [Your apps](apps.md): Odin, Strand, Nuvio and other Jellyfin apps, a TV and a browser, and the settings that matter in each.
+- [What AIOHub is](introduction.md): what it does, how it fits together, and the words it uses.
+- [Run your own](setup.md): deploy, create your hub, invite your first person, update, and what it costs.
+- [Running your hub](running-your-hub.md): people, Homes, playback and debrid, limits, Activity, notifications, and backups.
 - [Settings](configuration.md): what a copy of the site reads from its own configuration.
-- [Privacy](../PRIVACY.md): what a hub keeps, who sees what, and what it does with a connected Trakt or MDBList.
-- [What’s new](../CHANGELOG.md): every change, newest first.
+
+## Look it up
+
+[Everything AIOHub does](features.md) · [Good to know](good-to-know.md) · [Privacy](../PRIVACY.md) ·
+[What’s new](https://github.com/miraclx/aiohub/releases)
+
+## Working on AIOHub
+
+- [Working on it](dev/README.md): running and testing it, the layout, and every internal page.
 - [What AIOHub is for](vision.md): the yardstick every change is checked against.
-
-## Developers
-
-- [Working on it](dev/README.md): running it locally, the tests, the layout, and how these docs are kept current. The developer
-  pages, from exact behaviour feature by feature to the record of what was learned, start there.

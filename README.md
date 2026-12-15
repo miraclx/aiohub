@@ -1,68 +1,84 @@
 <p align="center"><img src="public/favicon.svg" width="88" alt=""></p>
 <h1 align="center">AIOHub</h1>
-<p align="center"><b>One address for everyone you share streaming with.</b></p>
+<p align="center"><b>Share your AIOStreams setup without sharing an account.</b></p>
+<p align="center">
+  Everyone you share with gets their own Home, history and Trakt, in the Jellyfin app they like.<br>
+  You run it from one website, it keeps playing when a server goes down, and it’s free to run for a household.
+</p>
 <p align="center">
   <a href="https://aiohub.miraclx.workers.dev/?sample">Try the preview</a> ·
   <a href="docs/setup.md">Run your own</a> ·
   <a href="docs/README.md">Docs</a> ·
-  <a href="CHANGELOG.md">What’s new</a>
+  <a href="PRIVACY.md">Privacy</a> ·
+  <a href="https://github.com/miraclx/aiohub/releases">What’s new</a>
 </p>
 
-You may already use [AIOStreams](https://github.com/Viren070/AIOStreams) and [AIOMetadata](https://github.com/cedya77/aiometadata)
-for yourself. AIOHub puts a household or a group of friends on top of them, each person with their own Home, watch history and
-settings, behind any Jellyfin app. You run all of it from one small website.
-
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/home.png">
-  <source media="(prefers-color-scheme: light)" srcset="docs/images/home-light.png">
-  <img src="docs/images/home.png" alt="A person’s Home on the hub’s website: their rows in order, each with its posters">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/hero.png">
+  <source media="(prefers-color-scheme: light)" srcset="docs/images/hero-light.png">
+  <img src="docs/images/hero.png" alt="Nora’s Home: Continue Watching, a daily row that says why it’s there, and their own rows, with real posters">
 </picture>
 
-## For the people you share with
+## You know how sharing goes
 
-<img src="docs/images/daily-row.png" width="300" align="right" alt="A daily row on a phone: why it was picked, and the day’s other options">
+- One account for everyone, so the kids’ cartoons land in your Continue Watching and on your Trakt.
+- Or a config for each person, built by hand and fixed by hand.
+- A public server goes down, and everyone’s Home goes blank at once.
+- The TV needs a password typed with a remote, and you get the call.
+- “What do I watch?”
 
-Each person signs in to the same address from the Jellyfin app they like, Odin, Strand, Nuvio or another, and finds a Home of their
-own. Daily rows are picked for them from what they watch and what’s going on, and each says why it’s there. The right file plays
-first, in the language they want. A TV signs in with a code they approve from their phone.
+AIOHub fixes all five, from one website.
 
-Their Trakt and MDBList stay theirs. The hub reads them to fill their rows, and sends nothing until they turn sync on.
+## Why AIOHub
+
+**Everyone gets their own.** One address and a sign-in each, in any Jellyfin app: Odin, Strand, Nuvio, a TV. Each person has their
+own Home, history, daily rows and devices. Their Trakt and MDBList stay theirs, and nothing is written to them until they turn sync
+on. [What your people get](docs/watching.md)
+
+<img src="docs/images/daily-row.png" width="300" align="right" alt="A daily row on a phone: why it was picked, Keep, and the day’s other options">
+
+**An answer to “what do I watch?”** A few rows on each Home are picked for that person every day: the films before a big release,
+more from a series they started, a director they like, the Top 10 where they watch. Each says why it’s there. Finish something,
+and they’re picked again within seconds. [How daily rows are picked](docs/daily-rows.md)
 
 <br clear="right">
 
-## For you
-
-![People: everyone in the hub by group, with where each of them stands](docs/images/people.png)
-
-Invite people with a link and put them in groups such as Family or Friends. Shape one Home for the whole hub, then change it for a
-group or a person. Set a Kids or Teens limit, or a daily limit shown as hours of watching. See who is watching what, and on which
-device. Keep several debrid accounts and choose who uses which: nobody else sees the keys. When something needs you, it says so in
-one place and on your phone.
-
-## When something breaks
+**It keeps playing when a server goes down.** A stream lookup that fails goes to the next server at once. If the Home server
+stops answering, the hub moves everyone to the backup in about three minutes, history included. Your people keep watching, and
+you get one line. [Servers and failover](docs/servers.md)
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/servers.png">
-  <source media="(prefers-color-scheme: light)" srcset="docs/images/servers-light.png">
-  <img src="docs/images/servers.png" alt="The Servers card: the server in use, its backup ready, and one standing by">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/failover.png">
+  <source media="(prefers-color-scheme: light)" srcset="docs/images/failover-light.png">
+  <img src="docs/images/failover.png" alt="Home and posters after a move: the backup in use since 8:48 PM, and history brought over for 5 people">
 </picture>
 
-AIOStreams and AIOMetadata servers are often run by volunteers, and every one of them goes down sometimes. List a backup for each and
-the hub keeps it ready. A stream lookup that fails goes to the next server at once. If the Home server stops answering, the hub moves
-everyone to the backup by itself in about three minutes, history included, and tells you in one line. The people you share with
-mostly notice nothing.
+<img src="docs/images/tv.png" width="300" align="right" alt="Approving a TV’s Quick Connect code on a phone">
 
-## Where to start
+**Fewer calls to you.** A TV signs in with a six-digit code approved from a phone: no password typed with a remote. The right file
+plays first, in a language they follow, so auto-play is safe. Their place follows the last screen they used.
+[Your apps](docs/apps.md)
 
-- **Run your own:** [What AIOHub is](docs/introduction.md), then [Run your own](docs/setup.md).
-- **You were invited:** [Your first day](docs/first-day.md), then [Your apps](docs/apps.md).
-- **Work on AIOHub:** [Working on it](docs/dev/README.md).
+<br clear="right">
 
-[Everything AIOHub does](docs/features.md) lists it all on one page, and [the docs](docs/README.md) have every page.
+**One website, not a config each.** Invite with a link, and put people in groups. Change Home for the hub, a group or one person.
+Set Kids or Teens limits, daily limits in hours of watching, and a debrid account per group or person: nobody else sees the keys.
+See who is watching what, right now. [Running your hub](docs/running-your-hub.md)
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/activity.png">
+  <source media="(prefers-color-scheme: light)" srcset="docs/images/activity-light.png">
+  <img src="docs/images/activity.png" alt="Watching now: who is watching what, how far in, and on which device">
+</picture>
+
+**Not a Jellyfin server:** no library, no disks, no \*arr. Your people use Jellyfin apps, need no Stremio, and the video comes
+straight from your debrid service. [What AIOHub is](docs/introduction.md) · [Everything it does](docs/features.md) ·
+[All the docs](docs/README.md)
 
 ## What you need
 
-- A Cloudflare account. The Free plan is enough for a household: see [What it costs](docs/setup.md#what-it-costs).
+- A Cloudflare account. The Free plan carries about 50 people: a 12-person hub uses a quarter of its daily requests on its
+  busiest day. [What it costs](docs/setup.md#what-it-costs)
 - A key for a debrid service: TorBox, Real-Debrid, AllDebrid, Premiumize, Debrid-Link or EasyDebrid.
 - A free [TMDB](https://www.themoviedb.org/settings/api) key. A free [MDBList](https://mdblist.com/preferences/) key is optional
   and fills the rows by streaming service and by genre.
@@ -88,8 +104,8 @@ node setup.mjs
 
 ## Try the preview
 
-The [preview](https://aiohub.miraclx.workers.dev/?sample) is the whole site on made-up people, titles and posters. It is kept only
-in your browser, and nothing is saved.
+The [preview](https://aiohub.miraclx.workers.dev/?sample) is the whole site on a made-up hub of five people, with real titles and
+posters. It runs in your browser and saves nothing.
 
 ## Good to know
 
@@ -100,6 +116,7 @@ in your browser, and nothing is saved.
   by Trakt. This product uses the TMDB API but is not endorsed or certified by TMDB.
 - **Referral links.** The “Get an account” links for TorBox and Real-Debrid in `src/data.ts` are the author’s referral
   links. Change or remove them in your copy if you prefer.
+- **Everything else,** from Strand’s dubs to Real-Debrid’s one IP at a time, is in [Good to know](docs/good-to-know.md).
 
 ## Thanks
 
