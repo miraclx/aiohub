@@ -1,6 +1,6 @@
 # Servers and failover
 
-Saturday, 8:45 PM: your own Home server stops answering. By 8:48 PM the hub has moved everyone to the backup server, history
+Saturday, 8:45 PM: the server behind everyone’s Home stops answering. By 8:48 PM the hub has moved everyone to the backup server, history
 included, and sent you a notification saying so. Nobody has to sign in again, and only you are told.
 
 <picture>
@@ -64,6 +64,8 @@ The hub moves everyone to the backup when all three of these are true:
 2. **The hub’s own check of the server fails twice,** a minute apart. If the hub can reach the server while the apps can’t, nothing
    moves.
 3. **The backup passes its own check.** If it doesn’t, the hub tries the next server down.
+
+When no app has used the hub for 20 minutes, there are no apps to go by, so the hub’s own check is enough by itself.
 
 That takes about three minutes from the first failures. Apps stay signed in, because the address they use never changes. Everyone’s
 history follows within minutes. It comes from the old server if that answers, or from the copy of everyone’s history that the hub

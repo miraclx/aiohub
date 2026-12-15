@@ -57,7 +57,7 @@
 
 - **If a streams server fails, the next one is asked on the same request.** Your people never notice.
 - **Press play and it plays,** even if the server behind it restarts that second.
-- **If the server behind Home dies, everyone moves.** Within about three minutes, the hub moves everyone to the backup server,
+- **If the server behind Home dies, nobody is stuck.** Within about three minutes, the hub moves everyone to the backup server,
   history included, and nobody has to sign in again. You get a notification on your phone saying what happened.
 - **Home opens instantly.** The hub saves the last Home each person’s apps were shown, and opens that at once. It still opens while
   the server behind it is down, from a saved Home up to three days old.
