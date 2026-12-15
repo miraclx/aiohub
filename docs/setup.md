@@ -123,7 +123,9 @@ includes it.
 
 ## Keep it up to date
 
-New versions are listed in [What’s new](../CHANGELOG.md). Updating never asks anyone to sign in again, and the deploy adds any new
+New versions come with a release note on [Releases](https://github.com/miraclx/aiohub/releases). To hear of each one, press
+**Watch** on the repository’s GitHub page, then **Custom** and **Releases**. Every change in detail is in
+[CHANGELOG.md](../CHANGELOG.md). Updating never asks anyone to sign in again, and the deploy adds any new
 database tables itself.
 
 **If you set it up from a terminal:**

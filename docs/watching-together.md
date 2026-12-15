@@ -84,6 +84,12 @@ session.” An end by itself says nothing.
 An end or a leave closes everyone’s copy of the play at once, in their apps and on Trakt. From then, a play that goes on counts
 only for whoever is still in the watch session, and each Activity entry names exactly who was there for that stretch.
 
+## Afterwards
+
+Each of you keeps the play as your own: in your history, your Continue Watching and your Trakt, with your own place in it. Once
+you’ve left, or the watch session has ended, your place stays where it was when you left. Carry on alone later and only your own
+place moves; play it again together and it counts for everyone in that watch session again.
+
 ## Not you?
 
 On Activity, a shared play shows once, on everyone’s: “Jonah +1”, with everyone in it a tap away. On Priya’s own Activity the line says
