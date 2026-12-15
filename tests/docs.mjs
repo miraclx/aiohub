@@ -5,14 +5,12 @@
 // and Privacy's "Who sees what" says exactly what Your first day's does. Run alone (`node tests/docs.mjs`) or from the api part
 // (tests/api.test.mjs), as tests/learned.mjs is. Reads files only.
 //
-// Pictures scripts/shots.mjs has yet to make may be missing (SHOTS) until it has run; every page must be there.
+// Every page and every picture a page uses must be there (pictures: node scripts/shots.mjs).
 import {existsSync, readFileSync, readdirSync, statSync} from 'node:fs';
-import {basename, dirname, join, normalize, relative, sep} from 'node:path';
+import {dirname, join, normalize, relative, sep} from 'node:path';
 import {fileURLToPath} from 'node:url';
 
 // The pictures scripts/shots.mjs makes (the plan's table): <name>.png, and <name>-light.png for those with a light one.
-const SHOTS = new Set(['home', 'people', 'daily-row', 'playback', 'limits', 'today', 'activity', 'backup', 'invite', 'setup', 'tv',
-  'member-home', 'devices', 'accounts', 'needs-a-look', 'notifications', 'servers', 'together']);
 // Pages for people working on AIOHub, held to none of the product rules; and pages the rewrite takes in elsewhere and deletes.
 const DEV = new Set(['development.md', 'flows.md', 'rows.md', 'graph.md', 'players.md', 'failover.md', 'limits.md', 'learned.md']);
 // What a member reads: never a word of them being paused.
@@ -89,7 +87,7 @@ export function check(root) {
     const text = read(page);
     for (const target of targetsOf(text)) {
       const [file, anchor] = target.split('#'), path = file ? normalize(join(dirname(page), decodeURIComponent(file))).split(sep).join('/') : page;
-      if (/^docs\/images\//.test(path)) {used.add(path); if (!has(path) && !SHOTS.has(basename(path).replace(/(-light)?\.png$/, ''))) problems.push(`${page}: the picture ${target} is not there`); continue;}
+      if (/^docs\/images\//.test(path)) {used.add(path); if (!has(path)) problems.push(`${page}: the picture ${target} is not there`); continue;}
       if (path.startsWith('..')) {problems.push(`${page}: ${target} points outside the repo`); continue;}
       if (!has(path)) {problems.push(`${page}: ${target} is not there`); continue;}
       if (anchor && path.endsWith('.md') && !anchorsAt(path).has(anchor)) problems.push(`${page}: ${target} has no such heading`);
