@@ -1060,11 +1060,17 @@ notifications, GR the source graph, TS the test suite) and a number. Confidence:
   house-style one). The Kids' Channels and Animation Studios folders are Kometa's logos (and ours for CBBC) made 400x600, 6 to 16 KB,
   from 2000x3000 JPEGs of about 1 MB, the apps' posters and the site's tiles both. A picture that moves keeps its old address
   answering for good (public/_redirects, 301) and its folder keeps the old picture in `was`; a setup carries the new address
-  (SETUPS_VERSION 19). The sample site has no picture files: its titles are made up, so each poster is drawn in the page (2:3, the
-  title, a Better Posters-like strip). README thanks every source. Tests hold every picture to it, and every old address.
+  (SETUPS_VERSION 19). README thanks every source. Tests hold every picture to it, and every old address.
+- The sample site, amended 15 Dec, by the owner (real posters settled; drawn ones "sell the wrong idea"): its titles are real and so are
+  their posters, loaded from Better Posters by IMDb id as a hub's default (worker/native.ts, BETTER), or TMDB's own (w342) with Plain,
+  and credited in the preview's bar. The titles were recorded once (src/sample/titles.json): each row's from a test hub's real Homes
+  (its catalogs, a test account's recommendations and Christmas row), and from TMDB the watched titles' details, their Because and
+  director rows, a kids limit's rows and the other kinds of pick; never a real person's history. A row gets its titles by row and
+  by its pick, a kids limit its own. Until then each poster was drawn in the page (2:3, a made-up title, a Better Posters-like strip).
+  The docs' pictures keep each poster fetched once on the machine that makes them (scripts/shots.mjs).
 - Code: `scripts/covers.py`, `public/art/*/CREDITS.md`, `public/_redirects`, `src/collections.json`, `worker/collections.json`,
-  `src/data.ts` (POSTERS), `src/sample/fake.ts` (drawn), `worker/native.ts` (homeOf), `public/_headers`, `tests/api.test.mjs`,
-  `tests/aiom.test.mjs`, `tests/browser.mjs`
+  `src/data.ts` (POSTERS), `src/sample/fake.ts` (posters, picture), `src/sample/titles.json`, `worker/native.ts` (homeOf),
+  `public/_headers`, `tests/api.test.mjs`, `tests/aiom.test.mjs`, `tests/browser.mjs`
 
 ### L-PL-05 Odin asks for a title by an Id its server does not know, on each Home refresh
 - Tags: players

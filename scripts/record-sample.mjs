@@ -3,7 +3,8 @@
 // it builds a small hub through the hub's own API and player address, then keeps the answers the pages ask for.
 //   npm run sample:record   builds the hub and writes the file
 //   npm run sample:check    builds the hub and only says whether the file still has the shape the Worker answers with
-// Everything here is invented: the people, the titles, the keys, the places. Nothing is read from any real hub.
+// The people, the keys and the places are invented. The titles are real (src/sample/titles.json: recorded once from a test hub's Homes
+// and TMDB), so the stand-ins answer with them; nothing else is read from any real hub.
 import http from 'node:http';
 import {createECDH, createHash, generateKeyPairSync, randomBytes} from 'node:crypto';
 import {PORT, STANDIN, UP, idle, query} from '../tests/local.mjs';
@@ -14,10 +15,13 @@ const FILE = new URL('../src/sample/recorded.json', import.meta.url);
 const say = text => console.log(`sample: ${text}`), pause = ms => new Promise(done => setTimeout(done, ms));
 const hash = text => {let h = 7; for (const c of String(text)) h = (h * 31 + c.charCodeAt(0)) >>> 0; return h;};
 
-/* ---------- invented titles ---------- */
+/* ---------- the titles ---------- */
+// Filler names for the made-up lists the stand-ins answer with (discover, recommendations): what the Worker only counts and ranks,
+// which no page shows. The titles people watch, their directors and watchlists are real (titles.json, `held`).
 const A = ['Quiet', 'Paper', 'Copper', 'Winter', 'Hollow', 'Bright', 'Distant', 'Amber', 'Silver', 'Northern', 'Second', 'Borrowed'];
 const B = ['Signal', 'Atlas', 'Parade', 'Meadow', 'Lantern', 'Harvest', 'Compass', 'Station', 'Orchard', 'Tide', 'Summer', 'Letters'];
 const made = id => `The ${A[id % A.length]} ${B[Math.floor(id / A.length) % B.length]}`;
+const H = JSON.parse(readFileSync(new URL('../src/sample/titles.json', import.meta.url), 'utf8')).held;
 // The id AIOMetadata gives a title on a person's own server, worked out from its TMDB id (worker/here.ts, packed).
 function packed(kind, tmdb, season, episode) {
   const bytes = new Uint8Array(16), s = kind === 4 ? season : 0xffff, e = kind === 4 ? episode : 0xffff;
@@ -27,20 +31,25 @@ function packed(kind, tmdb, season, episode) {
   const hex = [...bytes].map(n => n.toString(16).padStart(2, '0')).join('');
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 }
-const HELD = {};
-const movie = (tmdb, name, minutes) => {const Id = packed(1, tmdb); HELD[Id] = {Id, Type: 'Movie', Name: name, RunTimeTicks: minutes * 60e7, ProviderIds: {Tmdb: String(tmdb)}}; return Id;};
-const show = (tmdb, name) => {const Id = packed(2, tmdb); HELD[Id] = {Id, Type: 'Series', Name: name, ProviderIds: {Tmdb: String(tmdb)}}; return Id;};
-const episode = (tmdb, season, number, minutes) => {const Id = packed(4, tmdb, season, number), SeriesId = packed(2, tmdb); HELD[Id] = {Id, Type: 'Episode', Name: `Episode ${number}`, SeriesId, SeriesName: HELD[SeriesId].Name, ParentIndexNumber: season, IndexNumber: number, RunTimeTicks: minutes * 60e7, ProviderIds: {}}; return Id;};
-const GLASS = movie(910001, 'Glass Garden', 104), KITES = movie(910002, 'Paper Kites', 92), ORBIT = movie(910003, 'The Quiet Orbit', 118), ENGINES = movie(910004, 'Small Engines', 96), FERRY = movie(910005, 'Midnight Ferry', 88);
-show(920001, 'Harbor Lights'); show(920002, 'North of Nowhere');
-const HARBOR = {s1e1: episode(920001, 1, 1, 48), s2e3: episode(920001, 2, 3, 50), s2e4: episode(920001, 2, 4, 50)};
-const NORTH = {e7: episode(920002, 1, 7, 44), e8: episode(920002, 1, 8, 44), e9: episode(920002, 1, 9, 46)};
-const NAMES = {910001: 'Glass Garden', 910002: 'Paper Kites', 910003: 'The Quiet Orbit', 910004: 'Small Engines', 910005: 'Midnight Ferry', 920001: 'Harbor Lights', 920002: 'North of Nowhere'};
-const nameOf = id => NAMES[id] ?? made(id);
+/* `SCALE`: the sittings below were written for titles `was` minutes long; each plays the same share of the real one (sitting). */
+const HELD = {}, SCALE = {};
+const movie = ({tmdb, title, runtime}, was) => {const Id = packed(1, tmdb); HELD[Id] = {Id, Type: 'Movie', Name: title, RunTimeTicks: runtime * 60e7, ProviderIds: {Tmdb: String(tmdb)}}; SCALE[Id] = runtime / was; return Id;};
+const show = ({tmdb, title}) => {const Id = packed(2, tmdb); HELD[Id] = {Id, Type: 'Series', Name: title, ProviderIds: {Tmdb: String(tmdb)}}; return Id;};
+const episode = (held, season, number, was) => {const [name, minutes] = held.episodes[`${season}x${number}`], Id = packed(4, held.tmdb, season, number), SeriesId = packed(2, held.tmdb); HELD[Id] = {Id, Type: 'Episode', Name: name, SeriesId, SeriesName: HELD[SeriesId].Name, ParentIndexNumber: season, IndexNumber: number, RunTimeTicks: minutes * 60e7, ProviderIds: {}}; SCALE[Id] = minutes / was; return Id;};
+const GLASS = movie(H.glass, 104), KITES = movie(H.kites, 92), ORBIT = movie(H.orbit, 118), ENGINES = movie(H.engines, 96), FERRY = movie(H.ferry, 88);
+show(H.harbor); show(H.north);
+const HARBOR = {s1e1: episode(H.harbor, 1, 1, 48), s2e3: episode(H.harbor, 2, 3, 50), s2e4: episode(H.harbor, 2, 4, 50)};
+const NORTH = {e7: episode(H.north, 1, 7, 44), e8: episode(H.north, 1, 8, 44), e9: episode(H.north, 1, 9, 46)};
+const heldBy = tmdb => Object.values(H).find(one => one.tmdb === tmdb);
+const nameOf = id => heldBy(id)?.title ?? made(id);
 
 /* ---------- stand-ins: AIOStreams, AIOMetadata (each setup also a Jellyfin server), TMDB, Trakt, MDBList ---------- */
 // `dead`: the stand-ins (by port) whose AIOMetadata answers nothing, the connection cut. `notified`: what the hub sent to a notification
 // address or a device (tests/run.sh, NOTIFY_VIA), its body as text.
+// The manager's own servers (the AIOMetadata one is the one that fails), the public ones the hub keeps as backups (what a new copy of
+// the site starts on, wrangler.jsonc), and the manager's refresher: the addresses the local run's stand-ins are shown under.
+const MINE = {home: 'https://aiometadata.miraclx.workers.dev', streams: 'https://aiostreams.miraclx.workers.dev'}, PUBLIC = {home: 'https://aiometadata.fortheweak.cloud', streams: 'https://aiostreams.fortheweak.cloud'};
+const REFRESHER = 'https://refresher.miraclx.workers.dev', REFRESHER_PING = `${REFRESHER}/ping/our-place`;
 const fake = {configs: new Map(), homes: new Map(), made: 0, missed: new Set(), trakt: 0, dead: new Set(), notified: []};
 const uuidOf = n => `${String(n).padStart(8, '0')}-0000-4000-8000-0000000000aa`;
 const films = (from, count) => Array.from({length: count}, (_, n) => ({id: from + n, title: made(from + n), name: made(from + n), vote_average: 7.2 + (n % 5) / 5, release_date: '2021-03-01', first_air_date: '2021-03-01'}));
@@ -52,11 +61,12 @@ function tmdb(where, ask) {
   if (more === 'release_dates') return {results: [{iso_3166_1: 'US', release_dates: [{certification: 'PG'}]}]};
   if (more === 'content_ratings') return {results: [{iso_3166_1: 'US', rating: 'TV-PG'}]};
   if (more) return null;
-  if (kind === 'movie') return {id: n, title: nameOf(n), belongs_to_collection: n % 2 ? {id: 960000 + n % 100, name: `${nameOf(n)} Collection`} : null, genres: [{id: 18}, {id: 35}], credits: {crew: [{id: 970000 + n % 7, name: ['Ines Okoro', 'Tomas Vale', 'Mira Chen', 'Jon Abara', 'Lena Whit', 'Sami Dane', 'Ola Reyes'][n % 7], job: 'Director'}]}};
+  // A held film's own director (a crew pick names them); any other film's, made up, as no page shows it.
+  if (kind === 'movie') return {id: n, title: nameOf(n), belongs_to_collection: n % 2 ? {id: 960000 + n % 100, name: `${nameOf(n)} Collection`} : null, genres: [{id: 18}, {id: 35}], credits: {crew: [{...(heldBy(n)?.director ?? {id: 970000 + n % 7, name: 'Someone'}), job: 'Director'}]}};
   if (kind === 'tv') return {id: n, name: nameOf(n), genres: [{id: 18}], last_episode_to_air: {season_number: 2, episode_number: 6}, backdrop_path: '/sample.jpg'};
   return null;
 }
-const WATCHLIST = [{type: 'movie', listed_at: '2026-01-01T00:00:00.000Z', movie: {title: 'Small Engines', year: 2022, ids: {trakt: 4, tmdb: 910004}}}, {type: 'show', listed_at: '2026-01-01T00:00:00.000Z', show: {title: 'North of Nowhere', year: 2021, ids: {trakt: 12, tmdb: 920002}}}];
+const WATCHLIST = [{type: 'movie', listed_at: '2026-01-01T00:00:00.000Z', movie: {title: H.engines.title, year: H.engines.year, ids: {trakt: 4, tmdb: H.engines.tmdb}}}, {type: 'show', listed_at: '2026-01-01T00:00:00.000Z', show: {title: H.north.title, year: H.north.year, ids: {trakt: 12, tmdb: H.north.tmdb}}}];
 const TRAKT = {
   '/sync/last_activities': {movies: {watched_at: '2020-01-01T00:00:00.000Z', paused_at: '2020-01-01T00:00:00.000Z'}, episodes: {watched_at: '2020-01-01T00:00:00.000Z', paused_at: '2020-01-01T00:00:00.000Z'}},
   '/sync/watchlist/all/added/desc': WATCHLIST,
@@ -68,7 +78,7 @@ const TRAKT = {
 function traktAnswer(request, path, body, send, answer) {
   if (path === '/oauth/token') {const n = ++fake.trakt; return send(200, {access_token: `sample-access-${n}`, refresh_token: `sample-refresh-${n}`, expires_in: 7 * 86400, created_at: Math.floor(Date.now() / 1000), token_type: 'bearer', scope: 'public'});}
   if (path === '/oauth/revoke') return send(200, {});
-  if (path === '/users/settings') return send(200, {user: {username: 'ada_watches', ids: {slug: 'ada-watches'}}});
+  if (path === '/users/settings') return send(200, {user: {username: 'nora_watches', ids: {slug: 'nora-watches'}}});
   const [where, query] = path.split('?');
   if (request.method === 'GET') {
     const items = /\/lists\/\d+\/items$/.test(where) ? films(982000 + hash(where) % 500, 4).map(item => ({type: 'movie', movie: {title: item.title, year: 2021, votes: 100, ids: {trakt: item.id, tmdb: item.id}}})) : TRAKT[where] ?? (/^\/shows\/\d+\/progress/.test(where) ? null : []);
@@ -81,16 +91,16 @@ function traktAnswer(request, path, body, send, answer) {
   if (path.endsWith('/remove')) return send(200, {deleted: {movies: 0, episodes: 0, shows: 0}, not_found: {movies: [], shows: [], seasons: [], episodes: [], ids: []}});
   return send(201, {});
 }
-const KEYS = new Set(['hub-mdblist-key', 'dev-mdblist-key']);
+const KEYS = new Set(['hub-mdblist-key', 'jonah-mdblist-key']);
 function mdblist(request, path, send) {
   const [where, query] = path.split('?'), ask = new URLSearchParams(query ?? '');
   if (!KEYS.has(ask.get('apikey'))) return send(403, {});
-  if (where === '/user') return send(200, {username: ask.get('apikey') === 'dev-mdblist-key' ? 'dev_lists' : 'ourplace'});
+  if (where === '/user') return send(200, {username: ask.get('apikey') === 'jonah-mdblist-key' ? 'jonah_lists' : 'ourplace'});
   if (where === '/lists/user') return send(200, [{id: 4242, name: 'Award winners', slug: 'award-winners', items: 60, mediatype: 'movie'}, {id: 4243, name: 'Under 90 minutes', slug: 'under-90-minutes', items: 41, mediatype: 'movie'}]);
   if (where === '/lists/liked') return send(200, {lists: [{id: 6161, name: 'Rainy day shows', slug: 'rainy-day-shows', items: 15, mediatype: 'show', user_name: 'someone'}], pagination: {page: 1, limit: 50, offset: 0, total: 1, has_more: false}});
-  if (/^\/lists\/\d+\/items$/.test(where)) return send(200, [{id: 910001, rank: 1, title: 'Glass Garden', mediatype: 'movie', ids: {tmdb: 910001}}]);
+  if (/^\/lists\/\d+\/items$/.test(where)) return send(200, [{id: H.glass.tmdb, rank: 1, title: H.glass.title, mediatype: 'movie', ids: {tmdb: H.glass.tmdb}}]);
   if (/^\/lists\/[\w.-]+\/[\w.-]+$/.test(where)) return send(200, [{id: 5151, name: where.split('/')[3].replace(/-/g, ' ').replace(/^./, c => c.toUpperCase()), mediatype: 'movie', items: 30}]);
-  if (where === '/watchlist/items') return send(200, Number(ask.get('offset')) ? [] : [{id: 910005, title: 'Midnight Ferry', mediatype: 'movie', ids: {tmdb: 910005}, watchlist_at: '2026-01-01T00:00:00.000Z'}]);
+  if (where === '/watchlist/items') return send(200, Number(ask.get('offset')) ? [] : [{id: H.ferry.tmdb, title: H.ferry.title, mediatype: 'movie', ids: {tmdb: H.ferry.tmdb}, watchlist_at: '2026-01-01T00:00:00.000Z'}]);
   if (where === '/sync/playback') return send(200, []);
   if (where === '/sync/watched' && request.method === 'GET') return send(200, {movies: [], shows: [], episodes: []});
   if (/^\/sync\/history\/(movie|show)\//.test(where)) return send(200, {type: where.split('/')[3], play_count: 0, truncated: false, plays: []});
@@ -134,7 +144,7 @@ async function answerAsked(request, answer) {
     if (url.includes('/update/')) {if (body.baseVersion !== home.config.configVersion) return send(409, {}); home.config = {...body.config, configVersion: home.config.configVersion + 1}; return send(200, {success: true});}
     if (url.includes('/delete-user/')) {fake.homes.delete(url.split('/').pop()); return send(200, {success: true});}
   }
-  // A row's titles as a player app would get them: seven pictures, told apart by row (the preview draws its own in their place).
+  // A row's titles as a player app would get them: seven pictures, told apart by row (the preview puts real posters in their place).
   const row = /^\/stremio\/([^/]+)\/catalog\/([^/]+)\/([^/]+)\.json$/.exec(url);
   if (row) return send(200, {metas: Array.from({length: 7}, (_, n) => ({poster: `https://img.test/${row[3]}/${n}.jpg`}))});
   // A Streams setup's manifest, or the server's own: what the hub's check of a listed server opens.
@@ -198,19 +208,19 @@ const sql = command => query(command);
 
 /* ---------- the made-up hub ---------- */
 const PEOPLE = [
-  {id: 'ada', name: 'Ada', groupId: 'family', can: {arrange: true, add: true, playback: true, limit: false}, settings: {}},
-  {id: 'ben', name: 'Ben', groupId: 'family', can: {arrange: true, add: false, playback: false, limit: false}, settings: {limit: 'kids'}},
-  {id: 'chi', name: 'Chi', groupId: 'family', can: {arrange: true, add: true, playback: true, limit: false}, settings: {}},
-  {id: 'dev', name: 'Dev', groupId: 'friends', can: {arrange: true, add: true, playback: true, limit: false}, settings: {languages: ['English', 'Hindi']}},
-  {id: 'eve', name: 'Eve', groupId: 'friends', can: {arrange: true, add: true, playback: false, limit: false}, settings: {}},
+  {id: 'nora', name: 'Nora', groupId: 'family', can: {arrange: true, add: true, playback: true, limit: false}, settings: {}},
+  {id: 'theo', name: 'Theo', groupId: 'family', can: {arrange: true, add: false, playback: false, limit: false}, settings: {limit: 'kids'}},
+  {id: 'kemi', name: 'Kemi', groupId: 'family', can: {arrange: true, add: true, playback: true, limit: false}, settings: {}},
+  {id: 'jonah', name: 'Jonah', groupId: 'friends', can: {arrange: true, add: true, playback: true, limit: false}, settings: {languages: ['English', 'Hindi']}},
+  {id: 'priya', name: 'Priya', groupId: 'friends', can: {arrange: true, add: true, playback: false, limit: false}, settings: {}},
 ];
-const JOINED = ['ada', 'ben', 'dev', 'eve'], HOME = {city: 'Lagos', country: 'NG', net: 'SpaceX Services, Inc.'}, AWAY = {city: 'Nairobi', country: 'KE', net: 'Safaricom Limited'}, ABROAD = {city: 'London', country: 'GB', net: 'British Telecommunications PLC'};
+const JOINED = ['nora', 'theo', 'jonah', 'priya'], HOME = {city: 'Lagos', country: 'NG', net: 'SpaceX Services, Inc.'}, AWAY = {city: 'Nairobi', country: 'KE', net: 'Safaricom Limited'}, ABROAD = {city: 'London', country: 'GB', net: 'British Telecommunications PLC'};
 // Player apps as they name themselves (the Client and Device of their sign-in, worker/front.ts).
 const DEVICES = {
-  ada: [{key: 'tv', app: 'Strand', name: 'Living room TV', where: HOME}, {key: 'phone', app: 'Streamyfin', name: 'Ada’s iPhone', where: HOME}],
-  ben: [{key: 'tablet', app: 'Nuvio', name: 'Ben’s tablet', where: HOME}],
-  dev: [{key: 'tv', app: 'Odin', name: 'Apple TV', where: AWAY}, {key: 'laptop', app: 'Jellyfin Web', name: 'Chrome', where: AWAY}],
-  eve: [{key: 'phone', app: 'Strand', name: 'Eve’s iPhone', where: ABROAD}],
+  nora: [{key: 'tv', app: 'Strand', name: 'Living room TV', where: HOME}, {key: 'phone', app: 'Streamyfin', name: 'Nora’s iPhone', where: HOME}],
+  theo: [{key: 'tablet', app: 'Nuvio', name: 'Theo’s tablet', where: HOME}],
+  jonah: [{key: 'tv', app: 'Odin', name: 'Apple TV', where: AWAY}, {key: 'laptop', app: 'Jellyfin Web', name: 'Chrome', where: AWAY}],
+  priya: [{key: 'phone', app: 'Strand', name: 'Priya’s iPhone', where: ABROAD}],
 };
 let code = '', lastRun = 0;
 const kept = {};
@@ -222,8 +232,10 @@ const MIN = 60, HOUR = 3600, DAY = 86400;
 /* One sitting, played through in no time. It began `from` seconds ago and went as `script` says: ['play', a, b] plays from minute a
    of the title to minute b (starting somewhere other than where it was is a jump), ['pause', n] sits paused for n minutes.
    The app reports every five minutes, as apps do every few seconds. `end`: 'stop' (the app says it stopped), or nothing (it is
-   still going, or went quiet without a word). Returns where it was left, for a report made later (carryOn). */
-async function sitting(seat, item, from, script, end) {
+   still going, or went quiet without a word). Returns where it was left, for a report made later (carryOn). Minutes into the title are
+   the same share of it as the script's were of the title it was written for (SCALE). */
+async function sitting(seat, item, from, written, end) {
+  const k = SCALE[item] ?? 1, script = written.map(([what, a, b]) => what === 'play' ? [what, Math.round(a * k * 2) / 2, Math.round(b * k * 2) / 2] : [what, a, b]);
   let t = 0, at = script[0][1], paused = false, begun = false;
   const tell = async (kind = '/Progress') => {await player(seat, 'POST', `/Sessions/Playing${kind}`, {ItemId: item, PositionTicks: Math.round(at * 60e7), ...(kind === '/Progress' ? {IsPaused: paused} : {})}, Math.max(0, from - t * MIN)); await pause(260);};
   for (const [what, a, b] of script) {
@@ -252,27 +264,28 @@ async function build() {
   await ok(owner, 'PUT', '/api/hub', {hostUrl: hub.hostUrl, serverName: 'Our place', addons: hub.addons, defaults: hub.defaults, rows: hub.rows, order: ['family', 'friends'], v: hub.v});
   for (const person of PEOPLE) await ok(owner, 'PUT', `/api/people/${person.id}`, {name: person.name, groupId: person.groupId, rows: null, settings: person.settings, can: person.can, paused: false, trakt: false, lists: false});
   await syncAll();
-  // Everyone but Chi opens their link and chooses a password.
+  // Everyone but Kemi opens their link and chooses a password.
   const site = {};
   for (const id of JOINED) {site[id] = client(); await ok(site[id], 'POST', '/api/join', {token: (await ok(owner, 'GET', `/api/people/${id}/signin`)).link.split('/join/')[1], password: `sample ${id} password`});}
-  // Watch together is each person's to turn on: Ada, Ben and Eve did; Dev hasn't.
-  for (const id of ['ada', 'ben', 'eve']) await ok(site[id], 'PUT', '/api/together/open', {on: true});
-  // Ada connects Trakt and turns sync and Watchlist on; Dev connects MDBList alone and turns its sync on; Ben and Eve connect nothing.
-  await ok(site.ada, 'POST', '/api/people/ada/scrobble/link', {access: 'sample-access-0', refresh: 'sample-refresh-0', lasts: 7 * 86400, created: Math.floor(Date.now() / 1000), username: 'ada_watches', slug: 'ada-watches', redirect: `${BASE}/api/trakt/callback`});
-  await ok(site.ada, 'POST', '/api/people/ada/matching', {on: true, earlier: false});
-  await ok(site.dev, 'POST', '/api/people/dev/mdblist', {key: 'dev-mdblist-key', keep: true});
+  // Watch together is each person's to turn on: Nora, Theo and Priya did; Jonah hasn't.
+  for (const id of ['nora', 'theo', 'priya']) await ok(site[id], 'PUT', '/api/together/open', {on: true});
+  // Nora connects Trakt and turns sync and Watchlist on; Jonah connects MDBList alone and turns its sync on; Theo and Priya connect nothing.
+  await ok(site.nora, 'POST', '/api/people/nora/scrobble/link', {access: 'sample-access-0', refresh: 'sample-refresh-0', lasts: 7 * 86400, created: Math.floor(Date.now() / 1000), username: 'nora_watches', slug: 'nora-watches', redirect: `${BASE}/api/trakt/callback`});
+  await ok(site.nora, 'POST', '/api/people/nora/matching', {on: true, earlier: false});
+  await ok(site.jonah, 'POST', '/api/people/jonah/mdblist', {key: 'jonah-mdblist-key', keep: true});
   await syncAll();
-  await ok(site.ada, 'POST', '/api/people/ada/favorites', {on: true});
-  await ok(site.dev, 'POST', '/api/people/dev/mdblist', {reuse: true, moving: true}); await syncAll();
+  await ok(site.nora, 'POST', '/api/people/nora/favorites', {on: true});
+  await ok(site.jonah, 'POST', '/api/people/jonah/mdblist', {reuse: true, moving: true}); await syncAll();
   const moved = {};
-  for (let i = 0; i < 10; i++) {moved.answer = await ok(site.dev, 'POST', '/api/people/dev/compare/here-mdblist', {switch: true}); if (moved.answer.switched || !moved.answer.more) break;}
-  await syncAll(); kept.dev = {'POST /api/people/dev/compare/here-mdblist': moved.answer};
-  // Ada has a Home of her own: the group's, with a row of her own Trakt lists.
-  const ada = (await stateOf()).people.find(person => person.id === 'ada');
-  await ok(owner, 'PUT', '/api/people/ada', {name: ada.name, groupId: ada.groupId, picks: ada.picks, settings: ada.settings, can: ada.can, paused: false, trakt: ada.trakt, lists: ada.lists, v: ada.v,
+  for (let i = 0; i < 10; i++) {moved.answer = await ok(site.jonah, 'POST', '/api/people/jonah/compare/here-mdblist', {switch: true}); if (moved.answer.switched || !moved.answer.more) break;}
+  await syncAll(); kept.jonah = {'POST /api/people/jonah/compare/here-mdblist': moved.answer};
+  // Nora has a Home of their own: the group's, with a row of their own Trakt lists.
+  const nora = (await stateOf()).people.find(person => person.id === 'nora');
+  await ok(owner, 'PUT', '/api/people/nora', {name: nora.name, groupId: nora.groupId, picks: nora.picks, settings: nora.settings, can: nora.can, paused: false, trakt: nora.trakt, lists: nora.lists, v: nora.v,
     rows: [...hub.rows.slice(0, 5), {id: 'trakt-lists', title: 'My lists', kind: 'Collection · 2 lists', source: 'Trakt · your lists', origin: 'own', on: true}, ...hub.rows.slice(5)]});
   await syncAll();
-  await ok(owner, 'PUT', '/api/notice', {address: 'https://example.com/hooks/home-changed'}); await ok(owner, 'PUT', '/api/notice/page', {address: 'https://example.com/refresh-setup'});
+  // The refresher the manager runs as a Worker of their own (docs/configuration.md): its ping address, and its page for people.
+  await ok(owner, 'PUT', '/api/notice', {address: REFRESHER_PING}); await ok(owner, 'PUT', '/api/notice/page', {address: REFRESHER});
   // A passkey on the manager's account: only its public half is ever sent, so one made here is as good as a device's.
   const start = await ok(owner, 'POST', '/api/account/passkeys/options', {}), b64 = bytes => Buffer.from(bytes).toString('base64url');
   const pair = generateKeyPairSync('ec', {namedCurve: 'P-256'});
@@ -285,28 +298,28 @@ async function build() {
     if (!signed.AccessToken) throw new Error(`${seat.app} could not sign in as ${person}`);
     seats[`${person}/${device.key}`] = {...seat, token: signed.AccessToken, user: signed.User.Id};
   }
-  // Dev names his laptop, as anyone can under Devices (a browser signs in under its own name).
-  await ok(owner, 'PUT', `/api/people/dev/devices/${(await stateOf()).people.find(person => person.id === 'dev').devices.find(device => device.name === 'Chrome').id}`, {name: 'Dev’s laptop'});
+  // Jonah names their laptop, as anyone can under Devices (a browser signs in under its own name).
+  await ok(owner, 'PUT', `/api/people/jonah/devices/${(await stateOf()).people.find(person => person.id === 'jonah').devices.find(device => device.name === 'Chrome').id}`, {name: 'Jonah’s laptop'});
   await pause(21_000);
-  const tv = seats['ada/tv'], phone = seats['ada/phone'], tablet = seats['ben/tablet'], odin = seats['dev/tv'], laptop = seats['dev/laptop'], strand = seats['eve/phone'];
+  const tv = seats['nora/tv'], phone = seats['nora/phone'], tablet = seats['theo/tablet'], odin = seats['jonah/tv'], laptop = seats['jonah/laptop'], strand = seats['priya/phone'];
   // Earlier in the week, oldest first.
-  await sitting(odin, GLASS, 4 * DAY + 2 * HOUR, [['play', 0, 73]], 'stop');                                   // Dev: stopped at 70%
-  await sitting(tv, FERRY, 3 * DAY + 3 * HOUR, [['play', 0, 104]], 'stop');                                   // Ada: a file that runs longer than listed
-  await sitting(strand, GLASS, 3 * DAY, [['play', 0, 14], ['play', 31, 49], ['pause', 6], ['play', 70, 91]], 'stop'); // Eve: three parts, two skips
+  await sitting(odin, GLASS, 4 * DAY + 2 * HOUR, [['play', 0, 73]], 'stop');                                   // Jonah: stopped at 70%
+  await sitting(tv, FERRY, 3 * DAY + 3 * HOUR, [['play', 0, 104]], 'stop');                                   // Nora: a file that runs longer than listed
+  await sitting(strand, GLASS, 3 * DAY, [['play', 0, 14], ['play', 31, 49], ['pause', 6], ['play', 70, 91]], 'stop'); // Priya: three parts, two skips
   await sitting(laptop, NORTH.e7, 2 * DAY + HOUR, [['play', 0, 43.5]], 'stop');
-  await sitting(tv, FERRY, 2 * DAY + 4 * HOUR, [['play', 60, 103]], 'stop');                                  // Ada again: this time it is known where it ends
+  await sitting(tv, FERRY, 2 * DAY + 4 * HOUR, [['play', 60, 103]], 'stop');                                  // Nora again: this time it is known where it ends
   await sitting(tablet, HARBOR.s1e1, DAY + 5 * HOUR, [['play', 0, 47.5]], 'stop');
-  await sitting(tablet, ENGINES, DAY + 3 * HOUR, [['play', 0, 39.5]], 'stop');                                // Ben: stopped at 41%
-  await sitting(phone, GLASS, DAY + 2 * HOUR, [['play', 0, 103]], 'stop');                                    // Ada: finished, then marked unwatched today
+  await sitting(tablet, ENGINES, DAY + 3 * HOUR, [['play', 0, 39.5]], 'stop');                                // Theo: stopped at 41%
+  await sitting(phone, GLASS, DAY + 2 * HOUR, [['play', 0, 103]], 'stop');                                    // Nora: finished, then marked unwatched today
   await sitting(odin, NORTH.e8, DAY + HOUR, [['play', 0, 43.5]], 'stop');
   // Today.
   await sitting(tv, HARBOR.s2e3, 5 * HOUR, [['play', 0, 49]], 'stop');
   await sitting(tablet, KITES, 2 * HOUR + 40 * MIN, [['play', 0, 91]], 'stop');
-  await sitting(laptop, NORTH.e9, 70 * MIN, [['play', 0, 21]]);                                               // Dev's laptop went quiet without saying it stopped
-  await sitting(odin, ORBIT, 40 * MIN, [['play', 0, 33.5], ['pause', 6]]);                                    // Dev: paused a few minutes ago
-  const now = await sitting(tv, HARBOR.s2e4, 34 * MIN, [['play', 0, 10], ['play', 16, 39.5]]);                // Ada: watching now, having skipped ahead once
-  await player(phone, 'DELETE', `/UserPlayedItems/${GLASS}`); await pause(500);                               // Ada marks Glass Garden unwatched in an app
-  await player(strand, 'POST', `/Users/${strand.user}/PlayedItems/${ENGINES}`, {}); await pause(400);         // Eve ticks one as watched
+  await sitting(laptop, NORTH.e9, 70 * MIN, [['play', 0, 21]]);                                               // Jonah's laptop went quiet without saying it stopped
+  await sitting(odin, ORBIT, 40 * MIN, [['play', 0, 33.5], ['pause', 6]]);                                    // Jonah: paused a few minutes ago
+  const now = await sitting(tv, HARBOR.s2e4, 34 * MIN, [['play', 0, 10], ['play', 16, 39.5]]);                // Nora: watching now, having skipped ahead once
+  await player(phone, 'DELETE', `/UserPlayedItems/${GLASS}`); await pause(500);                               // Nora marks Home Alone unwatched in an app
+  await player(strand, 'POST', `/Users/${strand.user}/PlayedItems/${ENGINES}`, {}); await pause(400);         // Priya ticks one as watched
   // Titles saved to a device to watch later.
   await player(phone, 'GET', `/Items/${KITES}/Download`, undefined, 6 * HOUR); await player(strand, 'GET', `/Items/${ORBIT}/Download`, undefined, DAY + 4 * HOUR); await pause(600);
   // A shared laptop signed everyone in to Jellyfin Web at once, two days ago (one line on Activity: api.ts folds them).
@@ -315,16 +328,16 @@ async function build() {
   // Titles added to and taken off a watchlist in an app.
   await player(phone, 'POST', `/Users/${phone.user}/FavoriteItems/${ENGINES}`, undefined, 3 * HOUR); await player(tablet, 'DELETE', `/UserFavoriteItems/${GLASS}`, undefined, DAY + 6 * HOUR); await pause(600);
   // The background work runs a few times: Trakt sync, then one person's For you picks a run.
-  await ok(site.ada, 'POST', '/api/people/ada/matching/pass', {});
+  await ok(site.nora, 'POST', '/api/people/nora/matching/pass', {});
   // (Dated after the hours the daily work starts at and well before midnight UTC, so every run is on the same day.)
   const day = new Date().toISOString().slice(0, 10), time = Math.min(Math.max(Date.now(), Date.parse(`${day}T06:10:00Z`)), Date.parse(`${day}T22:00:00Z`));
   for (let run = 0; run < 16; run++) {await cron(lastRun = time + run * 5 * MIN * 1000); await pause(900);}
   await syncAll();
   // Devices were last used at different times.
-  sql(`UPDATE devices SET seen = seen - 97200 WHERE name = 'Ada’s iPhone'; UPDATE devices SET seen = seen - 9000 WHERE name = 'Ben’s tablet'; UPDATE devices SET seen = seen - 4200 WHERE name = 'Dev’s laptop'; UPDATE devices SET seen = seen - 3 * 86400 WHERE name = 'Eve’s iPhone';`);
+  sql(`UPDATE devices SET seen = seen - 97200 WHERE name = 'Nora’s iPhone'; UPDATE devices SET seen = seen - 9000 WHERE name = 'Theo’s tablet'; UPDATE devices SET seen = seen - 4200 WHERE name = 'Jonah’s laptop'; UPDATE devices SET seen = seen - 3 * 86400 WHERE name = 'Priya’s iPhone';`);
   await servers(); await notifications();
-  // Eve asks Ada to watch together: the session is Eve's, and Ada's invite waits for her Join or Not now.
-  await ok(site.eve, 'POST', '/api/together', {people: ['ada']});
+  // Priya asks Nora to watch together: the session is Priya's, and Nora's invite waits for their Join or Not now.
+  await ok(site.priya, 'POST', '/api/together', {people: ['nora']});
   // The hub was made nine days ago, and no backup has been downloaded since: Needs a look's one line (src/data.ts, hubNeedsOf).
   sql('UPDATE hubs SET created = created - 9 * 86400');
   await carryOn(now); await pause(400);
@@ -410,22 +423,25 @@ function scrubbed(answers) {
     if (key === 'GET /api/open') {answer.hub = 'n3w4ub'; answer.proof = 'sample-proof';}
     if (key === 'POST /api/hub/advanced') {
       let n = 0; const door = found => {if (!found?.id) return; const id = `00000000-0000-4000-8000-${String(++n).padStart(12, '0')}`; found.open = found.open.replace(found.id, id).replace(/\/stremio\/[^/]+\/[^/]+\/configure$/, `/stremio/${id}/configure`); found.id = id; found.password = password(`setup ${n}`);};
-      door(answer.aiostreams); for (const found of [answer.aiometadata, ...(answer.own ?? [])]) {door(found); if (found?.open) found.open = found.open.replace(UP, 'https://aiometadata.example');}
+      door(answer.aiostreams); for (const found of [answer.aiometadata, ...(answer.own ?? [])]) {door(found); if (found?.open) found.open = found.open.replace(UP, MINE.home);}
     }
-    // The site's usual AIOMetadata server (the local run has one stand-in for both servers).
-    if (answer?.hub?.usual?.aiometadata === UP) answer.hub.usual.aiometadata = 'https://aiometadata.example';
+    // The local run has one stand-in for both of the manager's own servers. The site's usual ones, what a new hub starts on, are the
+    // public ones; this hub names its own Streams server (the stand-in) rather than leaving it to the usual one.
+    const hub = answer?.hub;
+    if (hub?.usual) hub.usual = {...hub.usual, aiostreams: PUBLIC.streams, aiometadata: PUBLIC.home};
+    if (as === 'owner' && hub?.usual && hub.hostUrl === '') hub.hostUrl = MINE.streams;
     // That stand-in on the Home side, wherever the hub names its servers: the AIOMetadata one, by its address or its host.
-    const hub = answer?.hub, home = item => item && JSON.parse(JSON.stringify(item).replaceAll(UP, 'https://aiometadata.example').replaceAll(new URL(UP).host, 'aiometadata.example'));
-    if (hub?.metaUrl === UP) hub.metaUrl = 'https://aiometadata.example';
+    const home = item => item && JSON.parse(JSON.stringify(item).replaceAll(UP, MINE.home).replaceAll(new URL(UP).host, new URL(MINE.home).host));
+    if (hub?.metaUrl === UP) hub.metaUrl = MINE.home;
     if (hub?.homesAlso) hub.homesAlso = home(hub.homesAlso);
     if (hub?.failover?.moved) hub.failover.moved = home(hub.failover.moved);
     for (const list of [hub?.failover?.failing, hub?.failover?.leaving, hub?.leaving]) for (const [n, item] of (list ?? []).entries()) if (item.side === 'home') list[n] = home(item);
-    void as;
   }
-  const text = JSON.stringify(answers).replaceAll(HOME2, 'https://aiometadata2.example').replaceAll(new URL(HOME2).host, 'aiometadata2.example')
-    .replaceAll(STREAMS2, 'https://aiostreams2.example').replaceAll(new URL(STREAMS2).host, 'aiostreams2.example').replaceAll(`${UP}/api/auth/trakt`, 'https://aiometadata.example/api/auth/trakt').replaceAll(`${UP}/jellyfin`, 'https://aiometadata.example/jellyfin').replaceAll(UP, 'https://aiostreams.example').replaceAll(BASE, '{site}').replaceAll(BASE.replace('127.0.0.1', 'localhost'), '{site}')
+  const text = JSON.stringify(answers).replaceAll(HOME2, PUBLIC.home).replaceAll(new URL(HOME2).host, new URL(PUBLIC.home).host)
+    .replaceAll(STREAMS2, PUBLIC.streams).replaceAll(new URL(STREAMS2).host, new URL(PUBLIC.streams).host).replaceAll(`${UP}/api/auth/trakt`, `${MINE.home}/api/auth/trakt`).replaceAll(`${UP}/jellyfin`, `${MINE.home}/jellyfin`).replaceAll(UP, MINE.streams).replaceAll(BASE, '{site}').replaceAll(BASE.replace('127.0.0.1', 'localhost'), '{site}')
     .replaceAll(`"code":"${hubCode}"`, '"code":"k7m2x9"').replaceAll('local-trakt-client', 'sample-trakt-client');
-  if (/127\.0\.0\.1|localhost|sample password/.test(text)) throw new Error('something of the local run is still in the recording');
+  // (Nor an address that reads as made up: every server shown is a real one's.)
+  if (/127\.0\.0\.1|localhost|sample password|\.example\b|example\.com/.test(text)) throw new Error('something of the local run is still in the recording');
   return JSON.parse(text);
 }
 /* The shape of an answer: every key it has, a few levels down, with lists read as one item holding every key any of theirs has.

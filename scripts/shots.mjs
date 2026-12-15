@@ -1,12 +1,14 @@
-// The docs' pictures (docs/images), every one made here from the preview (/?sample): its people, titles and posters are made up
-// (src/sample), so no picture shows a real hub, a real person or a real poster. Never point this at a hub of anyone's.
+// The docs' pictures (docs/images), every one made here from the preview (/?sample): its people and its hub are made up (src/sample),
+// its titles and their posters real (src/sample/titles.json), so no picture shows a real hub or a real person. Never point this at a hub
+// of anyone's.
 //
 // Usage: node scripts/shots.mjs [--only <name>[,<name>…]] [chrome path]   (default: /Applications/Google Chrome.app/Contents/MacOS/Google Chrome)
 // One-time setup: Google Chrome, and npm install (vite, playwright-core). macOS: the site draws with the system font (SF), and the script
 // stops if Chrome drew with any other, as it does silently when a font is missing.
 //
-// For each shot in SHOTS (below): the site built (vite build) and served from dist/ to the browser by the browser itself, at a made-up
-// https address (HUB), so the links on the page read as a hub's and no port is opened; a fresh browser context, so nothing the preview kept
+// For each shot in SHOTS (below): the site built (vite build) and served from dist/ to the browser by the browser itself, at the address
+// the preview lives at (HUB), so the links on the page read as a hub's and no port is opened; the posters (Better Posters, TMDB) fetched
+// once and kept on this machine (POSTERS), so a run shows the same ones; a fresh browser context, so nothing the preview kept
 // from before is there; the clock fixed at the recording's own time (src/sample/fake.ts moves every time by now minus the recording, so this
 // pins every time on the page and every "5 minutes ago"), in a time zone where that is evening; reduced motion, the preview's bar and the
 // toasts hidden; the shot's steps; then once the fonts and pictures are in and the page has stopped changing, the font checked and the
@@ -14,12 +16,14 @@
 // On one machine with one Chrome a run makes the same files every time. The script fails if a file is over 500 KB or the set over 8 MB,
 // and removes any other picture in docs/images: every one there is made here.
 import {execFileSync} from 'node:child_process';
-import {readFileSync, writeFileSync, readdirSync, rmSync, statSync} from 'node:fs';
+import {createHash} from 'node:crypto';
+import {existsSync, mkdirSync, readFileSync, writeFileSync, readdirSync, rmSync, statSync} from 'node:fs';
 import {extname, join} from 'node:path';
+import {tmpdir} from 'node:os';
 import {fileURLToPath} from 'node:url';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url)), DIST = join(ROOT, 'dist'), OUT = join(ROOT, 'docs', 'images');
-const HUB = 'https://hub.example', FILE_MOST = 500_000, ALL_MOST = 8_000_000, FONT = '.SF NS';
+const HUB = 'https://aiohub.miraclx.workers.dev', POSTERS = join(tmpdir(), 'aiohub-shot-posters'), POSTER_HOSTS = new Set(['btttr.cc', 'image.tmdb.org']), FILE_MOST = 500_000, ALL_MOST = 8_000_000, FONT = '.SF NS';
 // Also allowed: Menlo, the site's monospace face on a Mac (src/styles.css, code), and the faces macOS itself draws a glyph SF lacks with, as
 // on every Mac: ⋯ (Activity's details) from PingFang's UI face, ✕ (a sheet's Close) from Zapf Dingbats.
 const ALSO = new Set(['Menlo', '.蘋方 UI-簡', 'Zapf Dingbats']);
@@ -49,28 +53,34 @@ const headed = text => page => page.locator('section, .section-head', {has: page
    whose sides it has) from its top or `from`'s to its bottom or `to`'s, each a selector or a function of the page giving one; its themes
    (dark, else both) and its size. Desktop pictures are of the page's own column, the top bar included. */
 export const SHOTS = [
-  {name: 'home', steps: open('/person/ada'), ready: '.rows .row .posters span', crop: '.app', from: 'header.top', to: '.rows .row:nth-child(7)', cut: true, themes: ['dark', 'light'], size: 'desktop'},
+  // The README's first picture: a member's Home on a computer, its first rows down to the first daily row.
+  {name: 'hero', steps: as('nora', 'home', {invite: true}), ready: '.rows .row .posters span', crop: '.app', from: 'header.top', to: '.rows .row[data-place]', cut: true, member: true, themes: ['dark', 'light'], size: 'desktop'},
+  {name: 'member-home', steps: as('nora', 'home', {invite: true}), ready: '.rows .row .posters span', crop: '.app', from: 'header.top', to: '.rows .row:nth-child(4)', cut: true, member: true, themes: ['dark', 'light'], size: 'phone'},
+  // A daily row opened, down to Keep and the first two other options.
+  {name: 'daily-row', steps: then(as('nora', 'home', {invite: true}), page => page.locator('.rows .row[data-place]').first().locator('.row-open').click()), ready: 'dialog[open]', crop: 'dialog[open] .sheet-body', to: 'dialog[open] ul.options > li:nth-child(2)', above: 0, below: 6, member: true, size: 'tall'},
+  {name: 'activity', steps: open('/activity'), ready: 'ul.now li', crop: '.app', from: page => page.locator('main h2', {hasText: 'Watching now'}), to: 'ul.now', themes: ['dark', 'light'], size: 'desktop'},
+  // After the hub moved Home by itself: the Home and posters card alone.
+  {name: 'failover', steps: open('/hub/status'), crop: '.card.server-list.home', above: 12, below: 12, themes: ['dark', 'light'], size: 'desktop'},
+  {name: 'servers', steps: open('/hub/status'), crop: 'section.servers', above: 16, themes: ['dark', 'light'], size: 'desktop'},
+  // The manager's Home editor for one person: the heading down to the fifth row.
+  {name: 'home-editor', steps: open('/person/nora'), ready: '.rows .row .posters span', crop: '.app', from: page => page.locator('main h2', {hasText: /^Home$/}).first(), to: '.rows .row:nth-child(6)', cut: true, themes: ['dark', 'light'], size: 'desktop'},
   {name: 'people', steps: open('/'), ready: '.people .dot', crop: '.app', from: '.group', to: '.group:last-of-type', above: 16, size: 'desktop'},
-  {name: 'daily-row', steps: then(as('ada', 'home', {invite: true}), page => page.locator('.rows .row', {hasText: 'Daily'}).first().locator('.row-open').click()), ready: 'dialog[open]', crop: 'dialog[open] .sheet-body', to: page => page.locator('dialog[open] :is(li, button)', {hasText: 'Something different'}).last(), above: 0, member: true, size: 'tall'},
-  {name: 'playback', steps: open('/hub/playback'), crop: '.app', from: 'header.top', to: page => page.locator('.card', {hasText: 'Subtitle languages'}).first(), size: 'desktop'},
-  {name: 'limits', steps: open('/group/family/settings'), crop: '.app', from: 'header.top', to: 'main .card.settings', size: 'desktop'},
-  {name: 'today', steps: then(open('/hub/status'), click('Show everyone, apps and the budget')), crop: 'section.today-section', above: 16, size: 'desktop'},
-  {name: 'activity', steps: open('/activity'), ready: 'ul.now li', crop: '.app', from: 'header.top', to: page => page.locator('.plays').first().locator('li').nth(1), cut: true, themes: ['dark', 'light'], size: 'desktop'},
-  {name: 'backup', steps: open('/hub/general'), crop: headed('Backup'), to: page => headed('Backup')(page).locator('.card'), size: 'desktop'},
-  {name: 'invite', steps: open('/person/chi/settings'), ready: '.qr canvas, .qr svg', crop: page => page.locator('.card', {has: page.locator('.qr')}).first(), from: page => page.locator('main :is(h2, h3)', {hasText: /^Invite$/}).first(), above: 12, size: 'phone'},
+  {name: 'playback', steps: open('/hub/playback'), crop: page => page.locator('main .card.settings').first(), from: page => page.locator('main h3', {hasText: 'Picking a stream'}), above: 12, size: 'desktop'},
+  {name: 'limits', steps: open('/group/family/settings'), crop: page => page.locator('main .setting', {has: page.locator('h3', {hasText: 'Daily limit'})}).first(), above: 0, below: 0, size: 'desktop'},
+  {name: 'today', steps: then(open('/hub/status'), click('Show everyone, apps and the budget')), crop: '.card.today', to: page => page.locator('.card.today h4', {hasText: 'By person'}).locator('xpath=following-sibling::ul[1]'), above: 12, below: 12, size: 'desktop'},
+  {name: 'needs-a-look', steps: open('/'), ready: '.card.needs', crop: '.card.needs', above: 12, below: 12, size: 'desktop'},
+  {name: 'notifications', steps: then(open('/hub/status'), click('Change', 'section.notifications')), crop: 'section.notifications', above: 12, size: 'phone'},
+  {name: 'invite', steps: open('/person/kemi/settings'), ready: '.qr canvas, .qr svg', crop: page => page.locator('.card', {has: page.locator('.qr')}).first(), from: page => page.locator('main :is(h2, h3)', {hasText: /^Invite$/}).first(), above: 12, size: 'phone'},
   {name: 'setup', steps: async page => {
     await at(page, '/account'); await page.getByRole('button', {name: 'Delete', exact: true}).click(); await page.getByRole('dialog').getByLabel('Password').fill('anything');
     await page.getByRole('button', {name: 'Delete everything'}).click(); await page.getByRole('heading', {name: 'Sign in'}).waitFor();
     await page.getByRole('link', {name: 'Create a hub'}).click(); await page.getByRole('heading', {name: 'Create your hub'}).waitFor();
-  }, crop: '.app', from: 'header.top', to: 'main', size: 'desktop'},
-  {name: 'tv', steps: then(as('ada'), page => at(page, '/quickconnect?code=482913', `&tv=${recorded.answers.owner['GET /api/state'].hub.code}`)), ready: 'main h1', crop: 'main', member: true, size: 'phone'},
-  {name: 'member-home', steps: as('ada', 'home', {invite: true}), ready: '.rows .row .posters span', crop: '.app', from: 'header.top', to: '.rows .row:nth-child(6)', cut: true, member: true, themes: ['dark', 'light'], size: 'phone'},
-  {name: 'devices', steps: as('ada', 'devices', {invite: true}), crop: '.app', from: 'header.top', to: page => page.locator('.creds').first(), member: true, size: 'phone'},
-  {name: 'accounts', steps: then(as('ada', 'accounts', {invite: true}), page => page.getByText('What sync does').click()), crop: '.app', from: page => page.locator('main h2', {hasText: 'Accounts'}), to: page => page.locator('details[open]'), cut: true, member: true, size: 'phone'},
-  {name: 'needs-a-look', steps: open('/'), ready: '.card.needs', crop: '.app', from: 'header.top', to: '.card.needs', size: 'desktop'},
-  {name: 'notifications', steps: then(open('/hub/status'), click('Change', 'section.notifications')), crop: 'section.notifications', above: 12, size: 'phone'},
-  {name: 'servers', steps: open('/hub/status'), crop: 'section.servers', above: 16, themes: ['dark', 'light'], size: 'desktop'},
-  {name: 'together', steps: as('ada', 'you'), crop: '.app', from: 'header.top', to: '.together-card', below: 8, member: true, size: 'phone'},
+  }, crop: 'main', size: 'desktop'},
+  // Approving a TV's code on a phone.
+  {name: 'tv', steps: then(as('nora'), page => at(page, '/quickconnect?code=482913', `&tv=${recorded.answers.owner['GET /api/state'].hub.code}`)), ready: 'main h1', crop: 'main', member: true, size: 'phone'},
+  {name: 'devices', steps: as('nora', 'devices', {invite: true}), crop: '.card.creds', from: page => page.locator('main h3', {hasText: 'Sign in to an app'}), above: 12, member: true, size: 'phone'},
+  {name: 'accounts', steps: as('nora', 'accounts', {invite: true}), crop: page => page.locator('ul.accounts > li', {has: page.locator('h3', {hasText: /^Trakt/})}).first(), above: 8, below: 8, member: true, size: 'phone'},
+  {name: 'together', steps: as('nora', 'you'), crop: '.together-card', above: 12, below: 12, member: true, size: 'phone'},
 ];
 
 /* ---------- making one ---------- */
@@ -78,10 +88,18 @@ export const SHOTS = [
 // a shade from one run to the next.
 const STEADY = ['--force-color-profile=srgb', '--disable-gpu', '--disable-gpu-compositing', '--disable-gpu-rasterization', '--disable-partial-raster', '--disable-threaded-animation'];
 const TYPES = {'.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.webp': 'image/webp', '.json': 'application/json', '.mp4': 'video/mp4'};
-/* The site's files from dist/, to the browser at HUB; anything else it asks for is refused (the preview asks nothing outside). */
+/* A poster, from this machine once it has been fetched. */
+async function poster(url) {
+  const file = join(POSTERS, createHash('sha256').update(url).digest('hex').slice(0, 24));
+  if (existsSync(file)) return readFileSync(file);
+  const got = await fetch(url, {signal: AbortSignal.timeout(20_000)}); if (!got.ok) throw new Error(`poster ${url}: ${got.status}`);
+  const bytes = Buffer.from(await got.arrayBuffer()); mkdirSync(POSTERS, {recursive: true}); writeFileSync(file, bytes); return bytes;
+}
+/* The site's files from dist/, to the browser at HUB, and the posters; anything else it asks for is refused (the preview asks nothing else outside). */
 async function serve(context) {
-  await context.route('**/*', route => {
+  await context.route('**/*', async route => {
     const url = new URL(route.request().url());
+    if (POSTER_HOSTS.has(url.hostname)) return route.fulfill({status: 200, contentType: url.hostname === 'btttr.cc' ? 'image/webp' : 'image/jpeg', body: await poster(url.href)});
     if (url.origin !== HUB) return route.abort();
     let file = join(DIST, decodeURIComponent(url.pathname));
     try {if (!statSync(file).isFile()) throw new Error();} catch {file = join(DIST, 'index.html');}
@@ -96,6 +114,9 @@ const MEMBER = ' header.top > button.link {display: none !important}';
 async function settled(page) {
   await page.evaluate(() => document.fonts.ready);
   await page.waitForFunction(() => [...document.images].every(image => image.complete));
+  // And every poster, which is a background (home.tsx, ui.tsx): each loaded and decoded.
+  await page.evaluate(() => Promise.all([...new Set([...document.querySelectorAll('.posters span')].map(one => /url\("(.+)"\)/.exec(getComputedStyle(one).backgroundImage)?.[1]).filter(Boolean))]
+    .map(url => new Promise(done => {const image = new Image(); image.onload = image.onerror = () => done(); image.src = url;}).then(() => undefined))));
   await page.evaluate(() => new Promise(done => {let timer = setTimeout(stop, 500); const seen = new MutationObserver(() => {clearTimeout(timer); timer = setTimeout(stop, 500);}); function stop() {seen.disconnect(); done();} seen.observe(document.body, {subtree: true, childList: true, attributes: true, characterData: true});}));
 }
 /* The font Chrome drew each piece of text in the picture with, not the one asked for: a missing face falls back without a word. Every

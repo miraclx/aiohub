@@ -3,6 +3,8 @@
 // in recorded.json), and each change a page saves is a few lines that edit that recorded hub. Nothing is sent anywhere.
 // One hub for the whole browser, kept in localStorage: a change made in one view shows in the others, until Reset.
 import recorded from './recorded.json';
+import real from './titles.json';
+import uptime from './uptime.json';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 type Any = any;
@@ -62,43 +64,51 @@ function moved(value: Any): Any {
 }
 
 /* ---------- pictures ---------- */
-/* The recording names pictures on the test run's stand-in servers, which no browser can reach, and its titles are made up, so no
-   real poster fits them. Each is drawn here instead, as an SVG in the page itself, in the look of the posters a real Home shows
-   (Better Posters, worker/native.ts BETTER): 2:3, a calm gradient and the title in the site's type, and a strip along the bottom with
-   a genre and a score. The recording has neither, so both are made up from the title like the rest; a title it has (Activity's) is
-   drawn under its name, a row's picture, which has none, under a made-up one. The same title is the same poster every time. */
-const FIRST = ['Quiet', 'Paper', 'Copper', 'Northern', 'Last', 'Silver', 'Hidden', 'Long', 'Glass', 'Winter', 'Golden', 'Distant'];
-const LAST = ['Harbor', 'Orbit', 'Engines', 'Garden', 'Signal', 'Comet', 'Summer', 'Road', 'Lanterns', 'Meadow', 'Tide', 'Station'];
-const GENRES = ['Drama', 'Comedy', 'Thriller', 'Sci-Fi', 'Animation', 'Mystery', 'Adventure', 'Romance', 'Documentary', 'Fantasy'];
-const named = (seed: string) => {const h = hash(seed); return `The ${FIRST[h % 12]} ${LAST[(h >>> 5) % 12]}`;};
-const TYPE = "ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif", safe = (text: string) => text.replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
-// The title in up to three lines of about 13 letters, the last one cut short if it runs over.
-function lines(title: string) {
-  const out: string[] = [];
-  for (const word of title.split(/\s+/)) {const last = out.length - 1; if (last >= 0 && (out[last] + ' ' + word).length <= 13) out[last] += ` ${word}`; else out.push(word);}
-  return out.length > 3 ? [...out.slice(0, 2), `${out[2]}…`] : out;
+/* Real titles, real posters. The recording names pictures on the test run's stand-in servers, which no browser can reach: each row's
+   are put back here from titles.json, the rows of a real Home recorded once (its catalogs, a daily row by its kind and the title it
+   comes from, a kids limit's own), and a title the recording has (Activity's, the apps' rows) by its TMDB id, which its picture's id
+   holds (worker/here.ts, packed). A poster is the one the apps would show: Better Posters by IMDb id, the hub's default
+   (worker/native.ts, BETTER), or TMDB's own with Plain. In a row, a title shows once on a Home, as the apps' rows rarely repeat. */
+type Title = [name: string, year: number, poster: string, tmdb: number, kind: 'm' | 's'];
+const REAL = real as Any as {titles: Record<string, Title>; held: Record<string, {imdb: string; tmdb: number; kind: 'm' | 's'}>; rows: Record<string, string[]>; kids: Record<string, string[]>;
+  picks: Record<string, string[]>; like: Record<string, string[]>; crew: Record<string, string[]>};
+const ROW = 7;
+const posterOf = (imdb: string, plain: boolean) => plain ? `https://image.tmdb.org/t/p/w342${REAL.titles[imdb]?.[2] ?? ''}` : `https://btttr.cc/poster/imdb/poster-default/${imdb}.jpg`;
+/* The TMDB id and kind a picture's id holds: a film's, a show's, or an episode's show (worker/here.ts, packed). */
+function heldOf(art: string) {
+  const hex = art.replace(/-/g, ''); if (!/^a1[0-9a-f]{30}$/.test(hex)) return undefined;
+  const kind = parseInt(hex[2], 16), tmdb = parseInt(hex.slice(6, 18), 16);
+  return Object.values(REAL.held).find(one => one.tmdb === tmdb && one.kind === (kind === 1 ? 'm' : 's'))?.imdb;
 }
-function drawn(title: string) {
-  const h = hash(title), hue = (h >>> 3) % 360, genre = GENRES[(h >>> 11) % GENRES.length], score = (5.8 + ((h >>> 17) % 32) / 10).toFixed(1);
-  const rows = lines(title), size = rows.some(row => row.length > 10) ? 21 : 26;
-  const words = rows.map((row, n) => `<tspan x="16" dy="${n ? size * 1.12 : 0}">${safe(row)}</tspan>`).join('');
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 300" width="200" height="300"><defs><linearGradient id="g" x1="0" y1="0" x2=".5" y2="1">`
-    + `<stop offset="0" stop-color="hsl(${hue},38%,40%)"/><stop offset="1" stop-color="hsl(${(hue + 35) % 360},45%,11%)"/></linearGradient></defs><rect width="200" height="300" fill="url(#g)"/>`
-    + `<text y="70" font-family="${TYPE}" font-size="${size}" font-weight="700" letter-spacing="-.4" fill="#fff">${words}</text>`
-    + `<rect y="264" width="200" height="36" fill="#000" fill-opacity=".72"/><text x="12" y="287" font-family="${TYPE}" font-size="13" fill="#ddd">${genre}</text>`
-    + `<text x="188" y="287" text-anchor="end" font-family="${TYPE}" font-size="14" font-weight="700" fill="#f5c518">★ ${score}</text></svg>`;
-  return `data:image/svg+xml,${encodeURIComponent(svg)}`;
+/* How a level's posters look and whether a kids limit holds: the person's own setting, else their group's, else the hub's. */
+function lookOf(hub: Any, who?: Any, group?: Any) {
+  const set = (key: string) => who?.settings?.[key] ?? group?.settings?.[key] ?? hub.defaults?.[key];
+  return {plain: set('posters') === 'plain', kids: set('limit') === 'kids'};
 }
-// A title the recording has, by its picture's id (its plays, downloads and watchlist in Activity).
-let titles: Map<string, string> | undefined;
-const titleOf = (art: string) => (titles ??= new Map(Object.values(fixture.answers.owner['GET /api/activity'] ?? {}).flatMap((list: Any) => Array.isArray(list) ? list : [])
-  .filter((item: Any) => typeof item?.art === 'string' && typeof item.title === 'string').map((item: Any) => [item.art, item.title]))).get(art);
-const rowPicture = (url: string) => {const [, row = url, n = '0'] = /^https:\/\/img\.test\/(.+)\/(\d+)\.jpg$/.exec(url) ?? []; return drawn(named(`${row}/${n}`));};
-export const picture = (art: string) => drawn(titleOf(art) ?? named(art));
-function posters(rows: Record<string, string[]> | undefined, home: Any[]): Record<string, string[]> {
-  const out = Object.fromEntries(Object.entries(rows ?? {}).map(([id, list]) => [id, list.map(rowPicture)]));
+export const picture = (art: string) => {const imdb = heldOf(art); return imdb ? posterOf(imdb, lookOf(now().hub).plain) : '';};
+/* The titles a daily row holds today, by its kind of pick and what it comes from (worker/foryou.ts). */
+function pickOf(place: Any, kids: boolean): string[] | undefined {
+  const [kind, id = ''] = String(place?.key ?? '').split(':');
+  if (kind === 'because') return REAL.like[place.seed];
+  if (kind === 'crew') return REAL.crew[id];
+  if (kind === 'seasonal') return REAL.picks[kids ? 'seasonal-kids' : 'seasonal'];
+  if (kind === 'top10') return REAL.picks[String(place.key).endsWith(':series') ? 'top10:series' : 'top10:movie'];
+  if (kind === 'different') return REAL.picks[`different:${id}`] ?? REAL.picks['different:16'];
+  return REAL.picks[kind === 'genres' ? 'genres:18' : kind];
+}
+/* A person's Recently Watched: what they played, newest first. */
+const watchedBy = (id: string) => [...new Set(((fixture.answers.owner['GET /api/activity']?.sittings ?? []) as Any[]).filter(row => row.person === id).sort((a, b) => b.updated - a.updated).map(row => heldOf(row.art ?? '')).filter(Boolean))] as string[];
+function posters(rows: Record<string, string[]> | undefined, home: Any[], who: Any, group: Any): Record<string, string[]> {
+  const {plain, kids} = lookOf(now().hub, who, group), used = new Set<string>(), shelf = kids ? REAL.kids : REAL.rows;
+  const titlesOf = (id: string) => id === 'recently-watched' && who ? watchedBy(who.id) : (who?.forYouDetail?.places?.[id] ? pickOf(who.forYouDetail.places[id], kids) : null) ?? shelf[id] ?? shelf[Object.keys(shelf)[hash(id) % Object.keys(shelf).length]];
+  const take = (id: string) => {
+    const all = titlesOf(id) ?? [], fresh = all.filter(imdb => !used.has(imdb)), picked = (fresh.length >= 4 || id === 'recently-watched' ? fresh : all).slice(0, ROW);
+    for (const imdb of picked) used.add(imdb);
+    return picked.map(imdb => posterOf(imdb, plain));
+  };
+  const out = Object.fromEntries(Object.keys(rows ?? {}).map(id => [id, take(id)]));
   // A row added in the preview gets pictures too, unless it is a row of folders (drawn from its own covers) or one that waits on someone's account.
-  for (const row of home) if (!out[row.id] && !row.covers && !row.core && !/^(for-you-|trakt-l)/.test(row.id)) out[row.id] = Array.from({length: 7}, (_, n) => drawn(named(`${row.id}/${n}`)));
+  for (const row of home) if (!out[row.id] && !row.covers && !row.core && !/^(for-you-|trakt-l)/.test(row.id)) out[row.id] = take(row.id);
   return out;
 }
 
@@ -195,9 +205,11 @@ function reply(method: string, path: string, body: Any, as: string): Any {
   if (first === 'previews') {
     const ask = new URLSearchParams(query), id = as || ask.get('person'), group = ask.get('group'), who = hub.people.find((item: Any) => item.id === id), set = hub.groups.find((item: Any) => item.id === (group ?? who?.groupId));
     const kept = s.answers.owner[id ? `GET /api/previews?person=${id}` : group ? `GET /api/previews?group=${group}` : 'GET /api/previews'] ?? s.answers.owner['GET /api/previews'];
-    return {...kept, rows: posters(kept.rows, [...hub.rows, ...(set?.rows ?? []), ...(who?.rows ?? [])])};
+    return {...kept, rows: posters(kept.rows, [...hub.rows, ...(set?.rows ?? []), ...(who?.rows ?? [])], who, set)};
   }
   if (first === 'sync') return s.answers.owner['POST /api/sync'];
+  // Public servers' uptime (worker/uptime.ts): the tracker's figures as they were on the day the preview was recorded (uptime.json).
+  if (first === 'uptime') {const {servers, streams, from} = uptime; return {servers, streams, from};}
   if (first === 'lists') return found(String(body.link ?? ''));
   if (first === 'people' && third) {
     const who = person(), key = `${method} /api/people/${second}/${[third, fourth].filter(Boolean).join('/')}`, kept = s.answers[second]?.[key] ?? s.answers.owner[key];
@@ -223,7 +235,7 @@ function reply(method: string, path: string, body: Any, as: string): Any {
       case 'DELETE people/:id/mdblist/key': who.moving = null; who.lists = false; who.listsKept = false; who.listsName = ''; return {};
       case 'POST people/:id/moving': who.moving = body.to ?? null; return {};
       // (The recorded answer of a switch that went through, whoever asks and whichever way.)
-      case 'POST people/:id/compare/here-mdblist': case 'POST people/:id/compare/mdblist-here': who.lists = fourth === 'here-mdblist'; who.moving = null; return {...s.answers.dev?.['POST /api/people/dev/compare/here-mdblist'], added: 0, left: 0, more: false, switched: true};
+      case 'POST people/:id/compare/here-mdblist': case 'POST people/:id/compare/mdblist-here': who.lists = fourth === 'here-mdblist'; who.moving = null; return {...s.answers.jonah?.['POST /api/people/jonah/compare/here-mdblist'], added: 0, left: 0, more: false, switched: true};
       case 'POST people/:id/favorites': who.hearts = {...who.hearts, on: !!body.on}; return {};
       case 'POST people/:id/favorites/later': case 'POST people/:id/favorites/add': {const added = who.hearts?.extra ?? 0; who.hearts = {on: !!who.hearts?.on}; return {added, more: false};}
       // For you: today's pick in a place swapped for another of the day's options, kept, or its title left out for good.
@@ -284,10 +296,10 @@ function reply(method: string, path: string, body: Any, as: string): Any {
     case 'PUT account': hub.me = {...hub.me, name: String(body.name ?? hub.me.name), theme: body.theme ?? hub.me.theme, accent: body.accent ?? hub.me.accent}; return {};
     case 'PUT host': {
       // (A listed Streams server picked: the one it was on goes to the top of the list, as the Worker does.)
-      const was = hub.hostUrl || 'https://aiostreams.example', up = String(body.aiostreams ?? '').trim(), also = hub.streamsAlso ?? [];
+      const was = hub.hostUrl || hub.usual?.aiostreams || '', up = String(body.aiostreams ?? '').trim(), also = hub.streamsAlso ?? [];
       if (also.some((one: Any) => one.url === up)) hub.streamsAlso = [{url: was, missing: [], ready: true}, ...also.filter((one: Any) => one.url !== up)];
       // (And a listed Home server, the same way.)
-      const wasMeta = hub.metaUrl || 'https://aiometadata.example', meta = String(body.aiometadata ?? '').trim(), homes = hub.homesAlso ?? [], people = hub.people.length;
+      const wasMeta = hub.metaUrl || hub.usual?.aiometadata || '', meta = String(body.aiometadata ?? '').trim(), homes = hub.homesAlso ?? [], people = hub.people.length;
       if (homes.some((one: Any) => one.url === meta)) hub.homesAlso = [{url: wasMeta, ready: true, done: people, of: people}, ...homes.filter((one: Any) => one.url !== meta)];
       hub.hostUrl = up; hub.metaUrl = meta; return {...bump(), missing: []};
     }

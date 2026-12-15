@@ -3278,38 +3278,42 @@ await nobody.getByText('It signs in as Ada Two in a few seconds.', {exact: true}
 }
 
 // ---------- the preview (/?sample): this same site, with a pretend hub in the browser behind it ----------
-// Nothing it does reaches the hub: every request it makes is looked at, and none is to the hub or to another site. Its only pictures
-// are the folders' art, from the site's own files (public/art), and the titles' posters, drawn in the page (src/sample/fake.ts):
-// its titles are made up, so no real poster would fit. What it has no answer for it says on the console, and that is counted too.
+// Nothing it does reaches the hub: every request it makes is looked at, and none is to the hub or to another site but the posters.
+// Its only pictures are the folders' art, from the site's own files (public/art), and the titles' real posters (src/sample/fake.ts):
+// Better Posters by IMDb id, as a hub's setups show them, or TMDB's with Plain; here each is answered by a stand-in picture, so the
+// run asks neither. What it has no answer for it says on the console, and that is counted too.
 {
   const context = await newContext({viewport: {width: 1280, height: 820}, colorScheme: 'dark'}), sample = await context.newPage(), asked = [], unanswered = [], pictures = new Set();
+  const POSTERS = /^https:\/\/(btttr\.cc\/poster\/imdb\/poster-default\/tt\d+\.jpg|image\.tmdb\.org\/t\/p\/w342\/\w+\.jpg)$/;
+  await context.route(/^https:\/\/(btttr\.cc|image\.tmdb\.org)\//, route => route.fulfill({status: 200, contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="2" height="3"/>'}));
   // Mid-afternoon, whenever this runs: the recorded evening then falls on one day, as it does for most visitors. (Just after
   // midnight a play that began before it is worded differently, on a real hub too.)
   const noon = new Date(); noon.setHours(15, 0, 0, 0); await context.clock.install({time: noon});
   sample.on('pageerror', error => errors.push(`preview: ${error.message}`)); sample.on('console', message => {if (/^sample:/.test(message.text())) unanswered.push(message.text());});
-  sample.on('request', request => {const url = new URL(request.url()); if (request.resourceType() === 'image') pictures.add(request.url()); if (/^\/(api|h)\//.test(url.pathname) || url.origin !== new URL(BASE).origin) asked.push(request.url());});
+  sample.on('request', request => {const url = new URL(request.url()); if (request.resourceType() === 'image') pictures.add(request.url()); if (/^\/(api|h)\//.test(url.pathname) || (url.origin !== new URL(BASE).origin && !POSTERS.test(request.url()))) asked.push(request.url());});
   const at = async hash => {await sample.goto(`${BASE}/?sample#${hash}`); await sample.locator('.preview-bar').waitFor();}, snap = async name => {if (shots) await sample.screenshot({path: `${shots}/preview-${name}.png`});};
   const said = text => toast(sample).filter({hasText: text}).waitFor(), rowSwitch = name => sample.getByRole('switch', {name: `Show ${name} on Home`});
   await at('/'); await sample.getByText('Add someone to Family').waitFor();
-  // The bar says what this is and offers Reset, and nothing else: the people are on the page to open.
-  assert.equal((await sample.locator('.preview-bar').innerText()).replace(/\s+/g, ' ').trim(), 'Preview with sample data. Nothing here is saved or sent anywhere. Reset'); assert.equal(await sample.locator('.preview-bar a').count(), 0);
+  // The bar says what this is, credits the posters and offers Reset, and nothing else: the people are on the page to open.
+  assert.equal((await sample.locator('.preview-bar').innerText()).replace(/\s+/g, ' ').trim(), 'Preview with sample data. Nothing here is saved or sent anywhere. Posters from Better Posters and TMDB. Reset');
+  assert.deepEqual(await sample.locator('.preview-bar a').evaluateAll(links => links.map(link => link.href)), ['https://btttr.cc/', 'https://www.themoviedb.org/']);
   // The preview shows the manager's view, so the Sponsor link is there as a manager sees it.
   await credit(sample, true);
   // A person's own page, reached the way a visitor finds it: the person, their Settings, "Open link" on the Invite card. The link
   // asks for the page's password as on a real hub; the preview takes any, and none, so Continue alone opens it.
   const ANY = 'Preview: any password works. You can leave it empty.', throughGate = async name => {await sample.getByRole('heading', {name: `Hi ${name}`}).waitFor(); await sample.getByText(ANY, {exact: true}).waitFor(); await sample.getByRole('button', {name: 'Continue'}).click(); await sample.getByText('Shared with you by Sam').waitFor();};
   const into = async (id, name) => {await at(`/person/${id}/settings`); await sample.getByRole('link', {name: 'Open link'}).click(); await throughGate(name);};
-  // Two groups, five people, one of them yet to join (Chi: signed in on the shared laptop, so the line is about watching, not the unopened link). Under each name, when they last watched, from the same Activity the real
-  // page asks for: Ada and Dev (paused a few minutes ago, so still on, as Activity counts it) are watching now, and only they
-  // have the green dot; Ben and Eve watched earlier (today, or yesterday when the run is near midnight).
-  assert.deepEqual(await sample.locator('.group-head h2').allTextContents(), ['Family', 'Friends']); assert.deepEqual(await sample.locator('.people .person-text strong').allTextContents(), ['Ada', 'Ben', 'Chi', 'Add someone to Family', 'Dev', 'Eve', 'Add someone to Friends']);
+  // Two groups, five people, one of them yet to join (Kemi: signed in on the shared laptop, so the line is about watching, not the unopened link). Under each name, when they last watched, from the same Activity the real
+  // page asks for: Nora and Jonah (paused a few minutes ago, so still on, as Activity counts it) are watching now, and only they
+  // have the green dot; Theo and Priya watched earlier (today, or yesterday when the run is near midnight).
+  assert.deepEqual(await sample.locator('.group-head h2').allTextContents(), ['Family', 'Friends']); assert.deepEqual(await sample.locator('.people .person-text strong').allTextContents(), ['Kemi', 'Nora', 'Theo', 'Add someone to Family', 'Jonah', 'Priya', 'Add someone to Friends']);
   const lineOf = name => sample.locator('.people li', {hasText: name}).locator('.person-text small');
-  await lineOf('Ada').filter({hasText: /^Watching now · \d+ (min|h) this week( · personalized)?$/}).waitFor(); await sample.locator('.people li').filter({hasText: 'Chi'}).filter({hasNotText: 'Ada'}).locator('.person-text small').filter({hasText: /^Nothing watched yet$/}).waitFor(); await lineOf('Dev').filter({hasText: /^Watching now · \d+ (min|h) this week( · personalized)?$/}).waitFor();
-  for (const name of ['Ben', 'Eve']) assert.match(await lineOf(name).innerText(), /^Watched (today|yesterday) · \d+ (min|h) this week( · personalized)?$/, name);
+  await lineOf('Nora').filter({hasText: /^Watching now · \d+ (min|h) this week( · personalized)?$/}).waitFor(); await sample.locator('.people li').filter({hasText: 'Kemi'}).filter({hasNotText: 'Nora'}).locator('.person-text small').filter({hasText: /^Nothing watched yet$/}).waitFor(); await lineOf('Jonah').filter({hasText: /^Watching now · \d+ (min|h) this week( · personalized)?$/}).waitFor();
+  for (const name of ['Theo', 'Priya']) assert.match(await lineOf(name).innerText(), /^Watched (today|yesterday) · \d+ (min|h) this week( · personalized)?$/, name);
   // The dot says the same at a glance: green while watching, grey for anyone who watched today, none before that.
   const dotted = kind => sample.locator('.people li').evaluateAll((items, kind) => items.filter(item => item.querySelector(`.dot.${kind}`)).map(item => item.querySelector('strong').textContent), kind);
-  assert.deepEqual(await dotted('ok'), ['Ada', 'Dev']);
-  const today = []; for (const name of ['Ben', 'Eve']) if (/^Watched today/.test(await lineOf(name).innerText())) today.push(name);
+  assert.deepEqual(await dotted('ok'), ['Nora', 'Jonah']);
+  const today = []; for (const name of ['Theo', 'Priya']) if (/^Watched today/.test(await lineOf(name).innerText())) today.push(name);
   assert.deepEqual(await dotted('today'), today); await snap('people');
   const colours = Object.fromEntries(await sample.locator('.people li a').evaluateAll(items => items.map(item => [item.querySelector('strong').textContent, item.querySelector('.avatar').style.background])));
   // (a) Activity draws the parts played, and pointing at one names its times; (f) a downloaded entry and a title marked unwatched are there too.
@@ -3321,8 +3325,8 @@ await nobody.getByText('It signs in as Ada Two in a few seconds.', {exact: true}
   // on People), and their name leading the line in the text colour. Plays, downloads, watchlist lines and Watching now have
   // it; sign-ins (their picture is the person already) do not, though their names lead in bold as a play's does. Anchored on who did what in the recorded hub, then every line.
   const badgeOf = line => line.locator('.whose-badge .avatar').textContent();
-  for (const [line, who] of [[sample.locator('ul.now li', {hasText: 'Harbor Lights'}), 'A'], [sample.locator('ul.now li', {hasText: 'The Quiet Orbit'}), 'D'], [sample.locator('.plays li', {hasText: 'Paper Kites'}).filter({hasText: 'finished'}), 'B'],
-    [sample.locator('.plays li', {hasText: 'Paper Kites'}).filter({hasText: 'download'}), 'A'], [sample.locator('.plays li', {hasText: 'Small Engines'}).filter({hasText: 'added to watchlist'}), 'A'], [sample.locator('.plays li', {hasText: 'Glass Garden'}).filter({hasText: 'took off watchlist'}), 'B']]) assert.equal(await badgeOf(line), who);
+  for (const [line, who] of [[sample.locator('ul.now li', {hasText: 'Percy Jackson and the Olympians'}), 'N'], [sample.locator('ul.now li', {hasText: 'Arrival'}), 'J'], [sample.locator('.plays li', {hasText: 'Spirited Away'}).filter({hasText: 'finished'}), 'T'],
+    [sample.locator('.plays li', {hasText: 'Spirited Away'}).filter({hasText: 'download'}), 'N'], [sample.locator('.plays li', {hasText: 'Klaus'}).filter({hasText: 'added to watchlist'}), 'N'], [sample.locator('.plays li', {hasText: 'Home Alone'}).filter({hasText: 'took off watchlist'}), 'T']]) assert.equal(await badgeOf(line), who);
   const badges = await sample.locator('ul.now li, .plays li').evaluateAll((items, colours) => items.map(item => {
     const badge = item.querySelector('.whose-badge .avatar'), whose = item.querySelector('small .whose');
     const box = badge && item.querySelector('.thumb, .now-thumb').querySelector('.posters span').getBoundingClientRect(), at = badge?.getBoundingClientRect();
@@ -3334,39 +3338,39 @@ await nobody.getByText('It signs in as Ada Two in a few seconds.', {exact: true}
   if (shots) {await sample.setViewportSize({width: 390, height: 844}); await sample.waitForTimeout(300); await sample.screenshot({path: `${shots}/preview-activity-badges-phone.png`, fullPage: true}); await sample.setViewportSize({width: 1280, height: 820}); await sample.waitForTimeout(300); await sample.screenshot({path: `${shots}/preview-activity-badges-wide.png`, fullPage: true});}
   // A name opens that person's own Activity, each of several's their own, and so does the picture beside it, which a keyboard and a screen
   // reader pass over; pointing at one moves nothing.
-  {const line = sample.locator('.plays li', {hasText: 'Paper Kites'}).filter({hasText: 'finished'}), name = line.locator('a.whose'), feed = () => sample.locator('.plays').evaluateAll(all => all.map(one => [one.offsetTop, one.offsetHeight]).join());
-    assert.deepEqual([await name.getAttribute('href'), await name.getAttribute('aria-label')], ['#/person/ben/activity', 'Ben’s activity']); assert.deepEqual(await line.locator('a.face').evaluateAll(all => all.map(one => [one.getAttribute('href'), one.tabIndex, one.getAttribute('aria-hidden')])), [['#/person/ben/activity', -1, 'true']]);
+  {const line = sample.locator('.plays li', {hasText: 'Spirited Away'}).filter({hasText: 'finished'}), name = line.locator('a.whose'), feed = () => sample.locator('.plays').evaluateAll(all => all.map(one => [one.offsetTop, one.offsetHeight]).join());
+    assert.deepEqual([await name.getAttribute('href'), await name.getAttribute('aria-label')], ['#/person/theo/activity', 'Theo’s activity']); assert.deepEqual(await line.locator('a.face').evaluateAll(all => all.map(one => [one.getAttribute('href'), one.tabIndex, one.getAttribute('aria-hidden')])), [['#/person/theo/activity', -1, 'true']]);
     const still = await feed(); await name.hover(); await snap('activity-name-hover'); assert.equal(await feed(), still);
-    assert.deepEqual(await sample.locator('.plays li', {hasText: 'Ada, Ben and 3 others'}).locator('a.whose').evaluateAll(all => all.map(one => one.getAttribute('href'))), ['#/person/ada/activity', '#/person/ben/activity']);
-    await name.focus(); await sample.keyboard.press('Enter'); await sample.waitForURL(/#\/person\/ben\/activity$/); await sample.locator('h1', {hasText: 'Ben'}).waitFor(); await at('/activity'); await sample.locator('ul.now li', {hasText: 'Harbor Lights'}).locator('a.face').click(); await sample.waitForURL(/#\/person\/ada\/activity$/);}
+    assert.deepEqual(await sample.locator('.plays li', {hasText: 'Nora, Theo and 3 others'}).locator('a.whose').evaluateAll(all => all.map(one => one.getAttribute('href'))), ['#/person/nora/activity', '#/person/theo/activity']);
+    await name.focus(); await sample.keyboard.press('Enter'); await sample.waitForURL(/#\/person\/theo\/activity$/); await sample.locator('h1', {hasText: 'Theo'}).waitFor(); await at('/activity'); await sample.locator('ul.now li', {hasText: 'Percy Jackson and the Olympians'}).locator('a.face').click(); await sample.waitForURL(/#\/person\/nora\/activity$/);}
   // Filtered to one person, every line is theirs: neither the badge nor the name.
-  await at('/person/ada/activity'); await sample.locator('.plays li').first().waitFor(); assert.equal(await sample.locator('.whose-badge, .whose, .face').count(), 0);
+  await at('/person/nora/activity'); await sample.locator('.plays li').first().waitFor(); assert.equal(await sample.locator('.whose-badge, .whose, .face').count(), 0);
   await at('/activity');
   // (g) A title added to a watchlist in an app, and one taken off, are lines of their own, with the device.
-  // (Ada's own iPhone, said in short without her name: learned:D-AC-3.)
-  await sample.locator('.plays li', {hasText: 'added to watchlist'}).filter({hasText: 'Streamyfin · iPhone'}).first().waitFor(); assert.equal(await sample.locator('.plays .on-device').evaluateAll(lines => lines.filter(line => [...line.querySelectorAll('.unseen')].reduce((text, node) => text.replace(node.textContent, ''), line.innerText).includes('Ada’s')).length), 0, 'her possessive dropped'); await sample.locator('.plays li', {hasText: 'took off watchlist'}).waitFor();
+  // (Nora's own iPhone, said in short without their name: learned:D-AC-3.)
+  await sample.locator('.plays li', {hasText: 'added to watchlist'}).filter({hasText: 'Streamyfin · iPhone'}).first().waitFor(); assert.equal(await sample.locator('.plays .on-device').evaluateAll(lines => lines.filter(line => [...line.querySelectorAll('.unseen')].reduce((text, node) => text.replace(node.textContent, ''), line.innerText).includes('Nora’s')).length), 0, 'their possessive dropped'); await sample.locator('.plays li', {hasText: 'took off watchlist'}).waitFor();
   // (h) Five people signed in to one app within two minutes are one line: "Signed in", who (two names and how many more), then
   // the app and platform and where, as a play's lines go, at a day and time; each other app is a line of its own. Its picture slot
   // is a title's, so the words line up, and no line has a dot on its own.
-  const shared = sample.locator('.plays li', {hasText: 'Signed in'}).filter({hasText: 'Ada, Ben and 3 others'});
-  await shared.waitFor(); assert.equal(await shared.locator('small').first().textContent(), 'Ada, Ben and 3 others'); assert.match(await shared.locator('.on-device').textContent(), /^Jellyfin Web · Firefox/);
+  const shared = sample.locator('.plays li', {hasText: 'Signed in'}).filter({hasText: 'Nora, Theo and 3 others'});
+  await shared.waitFor(); assert.equal(await shared.locator('small').first().textContent(), 'Nora, Theo and 3 others'); assert.match(await shared.locator('.on-device').textContent(), /^Jellyfin Web · Firefox/);
   assert.match(await shared.locator('time').textContent(), /^[A-Z][a-z]+day, \d{1,2}:\d\d/); assert.ok(await sample.locator('.plays li', {hasText: 'Signed in'}).count() > 1, 'other apps keep lines of their own');
   const slots = await sample.locator('.plays .thumb').evaluateAll(thumbs => thumbs.map(thumb => {const box = (thumb.querySelector('.avatar, .posters span') ?? thumb).getBoundingClientRect(); return `${Math.round(box.width)}x${Math.round(box.height)}`;}));
   assert.equal(new Set(slots).size, 1, slots.join(' ')); if (shots) {await shared.scrollIntoViewIfNeeded(); await sample.screenshot({path: `${shots}/preview-activity-signins.png`});}
   assert.deepEqual(await sample.locator('.plays .on-device').evaluateAll(lines => lines.filter(line => !line.innerText.replace('⋯', '').trim() || line.innerText.trim().startsWith('⋯')).length), 0, 'no ⋯ on its own');
-  for (const words of [/· paused for \d+ min/, /, last heard \d/, /· marked as watched/, /Runs longer than listed \(88 min\)/, /Watched \d+ of \d+ min · skipped \d+ min/, /· stopped at \d+%/, /\d{1,2}:\d\d [AP]M to \d{1,2}:\d\d [AP]M/]) await sample.locator('main').getByText(words).first().waitFor();
+  for (const words of [/· paused for \d+ min/, /, last heard \d/, /· marked as watched/, /Runs longer than listed \(100 min\)/, /Watched \d+ of \d+ min · skipped \d+ min/, /· stopped at \d+%/, /\d{1,2}:\d\d [AP]M to \d{1,2}:\d\d [AP]M/]) await sample.locator('main').getByText(words).first().waitFor();
   await sample.getByText('A title saved to a device to watch later shows as downloaded once the whole file was read', {exact: false}).waitFor(); const drawn = await sample.locator('.plays li').evaluateAll(lines => lines.map(line => [line.querySelector('.title')?.textContent ?? '', line.querySelector('.posters span')?.style.backgroundImage ?? '']).filter(([, art]) => art));
-  assert.ok(drawn.length > 5 && drawn.every(([, art]) => art.startsWith('url("data:image/svg+xml,')), 'each title has a poster, drawn in the page');
+  assert.ok(drawn.length > 5 && drawn.every(([, art]) => /^url\("https:\/\/btttr\.cc\/poster\/imdb\/poster-default\/tt\d+\.jpg"\)$/.test(art)), 'each title has its real poster, Better Posters’ as the hub’s default');
   // Two titles, two posters; the same title (a series' episodes), the same one.
   const byTitle = new Map(); for (const [title, art] of drawn) {assert.ok(!byTitle.has(title) || byTitle.get(title) === art, title); byTitle.set(title, art);}
   assert.ok(byTitle.size > 1 && new Set(byTitle.values()).size === byTitle.size, [...byTitle.keys()].join(', '));
   // Filtered to a group, the shared sign-in names only its people.
-  await at('/group/friends/activity'); await sample.locator('.plays li', {hasText: 'Signed in'}).filter({hasText: 'Dev and Eve'}).waitFor(); assert.equal(await sample.getByText(/and 3 others/).count(), 0);
+  await at('/group/friends/activity'); await sample.locator('.plays li', {hasText: 'Signed in'}).filter({hasText: 'Jonah and Priya'}).waitFor(); assert.equal(await sample.getByText(/and 3 others/).count(), 0);
   // A group of two still says whose each line is.
   assert.ok(await sample.locator('.plays .whose-badge').count() > 0 && await sample.locator('.plays .whose').count() > 0);
   // (c) Hub, Status has the sections the real page has, in the same order, the Refresh address among them; General holds Advanced.
   await at('/hub/status'); await sample.getByRole('heading', {name: 'Background work'}).waitFor(); assert.deepEqual(await generalHeads(sample), realGeneral); await snap('hub-health');
-  await openWork(sample); await sample.locator('.job', {hasText: 'Daily rows'}).getByText(/5 of 5 picked today/).waitFor(); await at('/hub/status'); await openServer(sample, 'Refresh address'); assert.equal(await sample.getByLabel('Address to call when Home changes').inputValue(), 'https://example.com/hooks/home-changed');
+  await openWork(sample); await sample.locator('.job', {hasText: 'Daily rows'}).getByText(/5 of 5 picked today/).waitFor(); await at('/hub/status'); await openServer(sample, 'Refresh address'); assert.equal(await sample.getByLabel('Address to call when Home changes').inputValue(), 'https://refresher.miraclx.workers.dev/ping/our-place');
   await at('/hub/general'); const doors = sample.locator('section', {has: sample.getByRole('heading', {name: 'Advanced'})}); await doors.getByRole('button', {name: 'Show'}).click(); await doors.getByLabel('Your password').fill('anything'); await doors.getByRole('button', {name: 'Show'}).click(); await doors.getByRole('heading', {name: 'People'}).waitFor();
   // A link to a made-up address says so instead of opening it.
   await doors.getByRole('link', {name: 'Open AIOStreams'}).click(); await said('Preview: this opens another site on a real hub'); assert.equal(context.pages().length, 1);
@@ -3379,57 +3383,57 @@ await nobody.getByText('It signs in as Ada Two in a few seconds.', {exact: true}
     assert.ok(fits, 'a long account name wraps'); await sample.setViewportSize(was); await sample.reload();}
   await at('/hub/sources'); await sample.getByText('Real-Debrid').first().waitFor(); assert.deepEqual(await sample.locator('.accounts').first().locator('li > div > h3').allTextContents(), ['TorBox', 'Real-Debrid', 'AllDebrid']);
   // (b) A person's Settings tab is the real one: no Advanced section. (e) Their devices are named by the apps that signed in.
-  await at('/person/ada/settings'); await sample.getByRole('heading', {name: 'Profile'}).waitFor(); assert.equal(await sample.getByRole('heading', {name: 'Advanced'}).count(), 0); assert.equal(await sample.getByText('Open in AIOMetadata').count(), 0);
+  await at('/person/nora/settings'); await sample.getByRole('heading', {name: 'Profile'}).waitFor(); assert.equal(await sample.getByRole('heading', {name: 'Advanced'}).count(), 0); assert.equal(await sample.getByText('Open in AIOMetadata').count(), 0);
   await sample.locator('.share-text code').filter({hasText: '/?sample#/join/'}).waitFor();
-  await at('/person/ada/devices'); await sample.locator('.feed li').first().waitFor(); const apps = await sample.locator('.feed li small').evaluateAll(lines => lines.map(line => line.textContent.split(' · ')[0]));
+  await at('/person/nora/devices'); await sample.locator('.feed li').first().waitFor(); const apps = await sample.locator('.feed li small').evaluateAll(lines => lines.map(line => line.textContent.split(' · ')[0]));
   // (And the shared laptop everyone signed in on.)
   assert.deepEqual(apps, ['Strand', 'Streamyfin', 'Jellyfin Web']); await sample.getByRole('button', {name: 'Show'}).click(); await sample.getByLabel('Password', {exact: true}).filter({hasText: /^[a-z]+-[a-z]+-[a-z]+-\d\d$/}).waitFor(); await snap('person-devices');
-  await at('/person/ben/devices'); await sample.getByText('This app only shows new rows after its libraries are refreshed.').waitFor();
+  await at('/person/theo/devices'); await sample.getByText('This app only shows new rows after its libraries are refreshed.').waitFor();
   // A TV approved by its code, a device renamed and one signed out: each shows after the page's own reload.
-  await at('/person/dev/devices'); await sample.getByLabel('Code from the TV').fill('123456'); await sample.getByRole('button', {name: 'Approve'}).click(); await said('TV approved'); assert.equal(await sample.locator('.feed li').count(), 4); // (the shared laptop's too)
+  await at('/person/jonah/devices'); await sample.getByLabel('Code from the TV').fill('123456'); await sample.getByRole('button', {name: 'Approve'}).click(); await said('TV approved'); assert.equal(await sample.locator('.feed li').count(), 4); // (the shared laptop's too)
   await sample.getByLabel('Name of Apple TV').fill('Den TV'); await sample.getByLabel('Name of Apple TV').press('Enter'); await said('Renamed'); await sample.getByLabel('Name of Den TV').waitFor();
-  await sample.locator('.feed li', {has: sample.getByLabel('Name of Dev’s laptop')}).getByRole('button', {name: 'Sign out', exact: true}).click(); await sample.getByRole('dialog').getByRole('button', {name: 'Sign out', exact: true}).click(); await said('Dev’s laptop signed out'); assert.equal(await sample.locator('.feed li').count(), 3);
+  await sample.locator('.feed li', {has: sample.getByLabel('Name of Jonah’s laptop')}).getByRole('button', {name: 'Sign out', exact: true}).click(); await sample.getByRole('dialog').getByRole('button', {name: 'Sign out', exact: true}).click(); await said('Jonah’s laptop signed out'); assert.equal(await sample.locator('.feed li').count(), 3);
   // The accounts each person has, as their manager sees them; someone who has not joined can have theirs connected with them.
-  await at('/person/ada/accounts'); await sample.getByText('Ada manages their own accounts and sync.').waitFor(); await sample.locator('.who', {hasText: 'ada_watches'}).waitFor(); assert.equal(await sample.getByRole('switch', {name: 'Trakt sync'}).getAttribute('aria-checked'), 'true');
-  await at('/person/dev/accounts'); await sample.locator('.who', {hasText: 'dev_lists'}).waitFor(); assert.equal(await sample.getByRole('switch', {name: 'MDBList sync'}).getAttribute('aria-checked'), 'true'); assert.equal(await sample.getByRole('switch', {name: 'Trakt sync'}).count(), 0);
-  await at('/person/eve/accounts'); assert.equal(await sample.locator('.who', {hasText: 'Not connected'}).count(), 2); assert.equal(await sample.locator('.sync-card').count(), 0);
-  // (d) A person's own view, opened through their link (into, above). A row Ben turns off there is off on his manager's
+  await at('/person/nora/accounts'); await sample.getByText('Nora manages their own accounts and sync.').waitFor(); await sample.locator('.who', {hasText: 'nora_watches'}).waitFor(); assert.equal(await sample.getByRole('switch', {name: 'Trakt sync'}).getAttribute('aria-checked'), 'true');
+  await at('/person/jonah/accounts'); await sample.locator('.who', {hasText: 'jonah_lists'}).waitFor(); assert.equal(await sample.getByRole('switch', {name: 'MDBList sync'}).getAttribute('aria-checked'), 'true'); assert.equal(await sample.getByRole('switch', {name: 'Trakt sync'}).count(), 0);
+  await at('/person/priya/accounts'); assert.equal(await sample.locator('.who', {hasText: 'Not connected'}).count(), 2); assert.equal(await sample.locator('.sync-card').count(), 0);
+  // (d) A person's own view, opened through their link (into, above). A row Theo turns off there is off on their manager's
   // view of him, still off after the page is loaded again, and back on after Reset.
-  await at('/person/ben'); await rowSwitch('Trending Movies').waitFor(); assert.equal(await rowSwitch('Trending Movies').getAttribute('aria-checked'), 'true');
-  await into('ben', 'Ben'); await sample.getByRole('button', {name: 'Back to manager'}).waitFor(); await credit(sample); await snap('person-home');
+  await at('/person/theo'); await rowSwitch('Trending Movies').waitFor(); assert.equal(await rowSwitch('Trending Movies').getAttribute('aria-checked'), 'true');
+  await into('theo', 'Theo'); await sample.getByRole('button', {name: 'Back to manager'}).waitFor(); await credit(sample); await snap('person-home');
   // Picks say why they were picked, and the title playing shows on their own Activity only.
-  await sample.getByText(/ · (picks again|kept)/).first().waitFor(); assert.equal(await sample.locator('.preview-bar a').count(), 0, await sample.locator('.preview-bar').innerHTML());
+  await sample.getByText(/ · (picks again|kept)/).first().waitFor(); assert.equal(await sample.locator('.preview-bar a').count(), 2, await sample.locator('.preview-bar').innerHTML());
   await rowSwitch('Trending Movies').click(); await said('Trending Movies'); const offNow = async name => {await sample.locator('.rows .row.off', {has: sample.locator('h3', {hasText: new RegExp(`^${name}$`)})}).waitFor(); assert.equal(await rowSwitch(name).getAttribute('aria-checked'), 'false');};
-  // Ben may not add rows: what is off stays in his list, greyed, its switch off, as for anyone.
+  // Theo may not add rows: what is off stays in their list, greyed, its switch off, as for anyone.
   await offNow('Trending Movies'); assert.equal(await sample.getByRole('button', {name: '+ Add row'}).count(), 0); await sample.waitForTimeout(700);
-  await sample.goto(`${BASE}/?sample#/me/activity`); await sample.getByText('Paper Kites').first().waitFor(); assert.equal(await sample.getByText('Harbor Lights').count(), 1, 'only their own watching'); assert.equal(await sample.getByRole('heading', {name: 'This week', exact: true}).count(), 1); assert.equal(await sample.locator('.feed.week li').count(), 1, 'their own week alone');
+  await sample.goto(`${BASE}/?sample#/me/activity`); await sample.getByText('Spirited Away').first().waitFor(); assert.equal(await sample.getByText('Percy Jackson and the Olympians').count(), 1, 'only their own watching'); assert.equal(await sample.getByRole('heading', {name: 'This week', exact: true}).count(), 1); assert.equal(await sample.locator('.feed.week li').count(), 1, 'their own week alone');
   // Connecting Trakt goes through the real page's steps, with Trakt itself pretended: connected, then asked about sync.
-  await sample.goto(`${BASE}/?sample#/me/accounts`); await sample.locator('li', {has: sample.getByRole('heading', {name: 'Trakt Free'})}).getByRole('button', {name: 'Connect'}).click(); await said('Trakt connected as ben_watches');
+  await sample.goto(`${BASE}/?sample#/me/accounts`); await sample.locator('li', {has: sample.getByRole('heading', {name: 'Trakt Free'})}).getByRole('button', {name: 'Connect'}).click(); await said('Trakt connected as theo_watches');
   await sample.locator('.sync-card').getByText('Recommended').waitFor(); await sample.getByRole('switch', {name: 'Trakt sync'}).click(); await said('Trakt sync is on'); await sample.locator('.sync-card').getByText(/^Last checked /).waitFor();
   await sample.getByRole('button', {name: 'Back to manager'}).click(); await sample.getByText('Add someone to Family').waitFor();
-  await at('/person/ben'); await sample.locator('.rows .row').first().waitFor(); await offNow('Trending Movies');
-  await sample.reload(); await offNow('Trending Movies'); await at('/person/ben/accounts'); await sample.locator('.who', {hasText: 'ben_watches'}).waitFor();
-  // The other way round: what the manager changes shows on the person's own page. Ben's name, and Eve allowed to change playback.
-  await at('/person/ben/settings'); await sample.getByLabel('Name', {exact: true}).fill('Benji'); await sample.getByLabel('Name', {exact: true}).press('Enter'); await said('Renamed'); await sample.waitForTimeout(700);
-  await sample.goto(`${BASE}/?sample#/join/sample-ben`); await throughGate('Benji'); await sample.getByRole('heading', {name: 'Benji', exact: true}).waitFor(); await sample.getByRole('button', {name: 'Back to manager'}).click(); await sample.getByText('Add someone to Family').waitFor();
+  await at('/person/theo'); await sample.locator('.rows .row').first().waitFor(); await offNow('Trending Movies');
+  await sample.reload(); await offNow('Trending Movies'); await at('/person/theo/accounts'); await sample.locator('.who', {hasText: 'theo_watches'}).waitFor();
+  // The other way round: what the manager changes shows on the person's own page. Theo's name, and Priya allowed to change playback.
+  await at('/person/theo/settings'); await sample.getByLabel('Name', {exact: true}).fill('Theodore'); await sample.getByLabel('Name', {exact: true}).press('Enter'); await said('Renamed'); await sample.waitForTimeout(700);
+  await sample.goto(`${BASE}/?sample#/join/sample-theo`); await throughGate('Theodore'); await sample.getByRole('heading', {name: 'Theodore', exact: true}).waitFor(); await sample.getByRole('button', {name: 'Back to manager'}).click(); await sample.getByText('Add someone to Family').waitFor();
   // Someone who has not joined: their link asks whoever opens it to choose the password, as on a real hub. Here any will do: they
   // are in, as joined as anyone, with their own Passkeys to add to (listed as if this device had made one).
-  await sample.goto(`${BASE}/?sample#/join/sample-chi`); await sample.getByText('Nobody has used this link yet. Choose a password for Chi’s page.', {exact: false}).waitFor(); await throughGate('Chi');
+  await sample.goto(`${BASE}/?sample#/join/sample-kemi`); await sample.getByText('Nobody has used this link yet. Choose a password for Kemi’s page.', {exact: false}).waitFor(); await throughGate('Kemi');
   await sample.goto(`${BASE}/?sample#/me/you`); await sample.getByRole('heading', {name: 'Passkeys'}).waitFor(); await sample.locator('li', {hasText: 'Add a passkey'}).getByRole('button', {name: 'Add'}).click(); await said('Passkey added'); assert.equal(await sample.locator('.accounts li', {hasText: /Added \d{4}-/}).count(), 1);
-  await sample.waitForTimeout(400); await sample.getByRole('button', {name: 'Back to manager'}).click(); await sample.getByText('Add someone to Family').waitFor(); assert.equal(await sample.locator('.people li', {hasText: 'Chi'}).getByText('Hasn’t joined yet').count(), 0);
-  await sample.locator('.people li', {hasText: 'Chi'}).locator('.person-text small').filter({hasText: /^Nothing watched yet/}).waitFor();
+  await sample.waitForTimeout(400); await sample.getByRole('button', {name: 'Back to manager'}).click(); await sample.getByText('Add someone to Family').waitFor(); assert.equal(await sample.locator('.people li', {hasText: 'Kemi'}).getByText('Hasn’t joined yet').count(), 0);
+  await sample.locator('.people li', {hasText: 'Kemi'}).locator('.person-text small').filter({hasText: /^Nothing watched yet/}).waitFor();
   // People and groups added, moved and removed.
   await at('/'); await sample.getByText('Add someone to Friends').click(); await sample.getByLabel('Their name').fill('Femi'); await sample.getByRole('button', {name: 'Add and get link'}).click(); await sample.getByRole('heading', {name: 'Femi', exact: true}).waitFor(); await sample.locator('.share-text code').filter({hasText: '#/join/sample-femi'}).waitFor();
-  await sample.getByLabel('Group', {exact: true}).selectOption('family'); await said('Moved'); await sample.waitForTimeout(700); await at('/'); assert.deepEqual(await sample.locator('.group').first().locator('.person-text strong').allTextContents(), ['Ada', 'Benji', 'Chi', 'Femi', 'Add someone to Family']);
+  await sample.getByLabel('Group', {exact: true}).selectOption('family'); await said('Moved'); await sample.waitForTimeout(700); await at('/'); assert.deepEqual(await sample.locator('.group').first().locator('.person-text strong').allTextContents(), ['Kemi', 'Nora', 'Theodore', 'Femi', 'Add someone to Family']);
   await at('/person/femi/settings'); await sample.getByRole('button', {name: 'Remove Femi'}).click(); await sample.getByRole('dialog').getByRole('button', {name: 'Remove'}).click(); await said('Femi removed'); await sample.waitForTimeout(700);
   // The manager's account: a passkey added as if this device had made one, recovery codes, the hub's address to call changed.
   await at('/account'); await sample.locator('li', {hasText: 'Add a passkey'}).getByRole('button', {name: 'Add'}).click(); await said('Passkey added'); assert.equal(await sample.locator('.accounts li', {hasText: /Added \d{4}-/}).count(), 2);
   await sample.getByRole('button', {name: 'New codes'}).click(); await sample.locator('.codes li').first().waitFor(); assert.equal(await sample.locator('.codes li').count(), 10); await sample.keyboard.press('Escape');
-  await at('/hub/status'); await openServer(sample, 'Refresh address'); const address = sample.getByLabel('Address to call when Home changes'); await address.fill('https://example.com/hooks/other'); await address.press('Enter'); await said('Address replaced'); await sample.locator('section.refresh .status-line').getByText(/^On · example\.com/).waitFor(); await at('/hub/status'); await openWork(sample); await sample.locator('.job', {hasText: 'Telling apps to refresh'}).getByText('Nothing sent yet').waitFor();
+  await at('/hub/status'); await openServer(sample, 'Refresh address'); const address = sample.getByLabel('Address to call when Home changes'); await address.fill('https://refresher.miraclx.workers.dev/ping/another'); await address.press('Enter'); await said('Address replaced'); await sample.locator('section.refresh .status-line').getByText(/^On · refresher\.miraclx\.workers\.dev/).waitFor(); await at('/hub/status'); await openWork(sample); await sample.locator('.job', {hasText: 'Telling apps to refresh'}).getByText('Nothing sent yet').waitFor();
   // Signing out really signs out, here; any password signs back in to the same hub.
   await at('/account'); await sample.getByRole('button', {name: 'Sign out', exact: true}).click(); await sample.getByRole('heading', {name: 'Sign in'}).waitFor(); await sample.locator('.preview-bar').waitFor();
   await sample.getByLabel('Hub code').fill('k7m2x9'); await sample.getByLabel('Password').fill('anything'); await sample.getByRole('button', {name: 'Sign in', exact: true}).click(); await sample.getByText('Add someone to Family').waitFor();
-  assert.deepEqual(await sample.locator('.group').first().locator('.person-text strong').allTextContents(), ['Ada', 'Benji', 'Chi', 'Add someone to Family']);
+  assert.deepEqual(await sample.locator('.group').first().locator('.person-text strong').allTextContents(), ['Kemi', 'Nora', 'Theodore', 'Add someone to Family']);
   // Passkeys in the preview, where no device can be asked: with one already there nothing is offered; with none, signing in with
   // a password offers one, adding it lists one as if this device had made it, and "Use a passkey" signs in.
   assert.equal(await sample.locator('.notice.offer').count(), 0); await at('/account');
@@ -3444,10 +3448,10 @@ await nobody.getByText('It signs in as Ada Two in a few seconds.', {exact: true}
   await sample.locator('.notice.offer').getByRole('button', {name: 'Add a passkey'}).click(); await said('Passkey added'); await sample.locator('.notice.offer').waitFor({state: 'detached'});
   await at('/account'); assert.equal(await sample.locator('.accounts li', {hasText: /Added \d{4}-/}).count(), 1);
   await again('passkey'); assert.equal(await sample.locator('.notice.offer').count(), 0); await sample.waitForTimeout(2700);
-  // As Eve, who has nothing connected: MDBList with any key and its sync, a list added to Home by its link,
+  // As Priya, who has nothing connected: MDBList with any key and its sync, a list added to Home by its link,
   // and a pick kept. Each is the real page saving to the pretend hub.
-  await into('eve', 'Eve'); await sample.goto(`${BASE}/?sample#/me/accounts`);
-  await sample.locator('li', {has: sample.getByRole('heading', {name: 'MDBList Free'})}).getByRole('button', {name: 'Connect'}).click(); await sample.getByLabel('MDBList API key').fill('any key'); await sample.getByRole('button', {name: 'Save'}).click(); await said('MDBList connected as eve_lists');
+  await into('priya', 'Priya'); await sample.goto(`${BASE}/?sample#/me/accounts`);
+  await sample.locator('li', {has: sample.getByRole('heading', {name: 'MDBList Free'})}).getByRole('button', {name: 'Connect'}).click(); await sample.getByLabel('MDBList API key').fill('any key'); await sample.getByRole('button', {name: 'Save'}).click(); await said('MDBList connected as priya_lists');
   await sample.getByRole('switch', {name: 'MDBList sync'}).click(); await said('MDBList sync is on'); assert.equal(await sample.getByRole('switch', {name: 'MDBList sync'}).getAttribute('aria-checked'), 'true');
   await sample.goto(`${BASE}/?sample#/me/home`); await sample.getByRole('button', {name: '+ Add row'}).click(); await sample.getByLabel('From a link').fill('https://mdblist.com/lists/someone/cosy-mysteries'); await sample.getByRole('button', {name: 'Add', exact: true}).click();
   await sample.locator('.rows .row h3', {hasText: 'Cosy mysteries'}).waitFor(); await sample.keyboard.press('Escape');
@@ -3457,30 +3461,30 @@ await nobody.getByText('It signs in as Ada Two in a few seconds.', {exact: true}
   assert.equal(await cosy.locator('.order-fixed').count(), 0); assert.equal(await sample.getByRole('radiogroup', {name: /^Order of /}).count(), 0); await sample.keyboard.press('Escape');
   await sample.locator('.rows .row[data-place]', {hasText: / · (picks again|kept)/}).first().getByRole('button', {name: /^Edit /}).click(); await sample.getByRole('button', {name: /^Keep “/}).click(); await said('Kept. It stays until you let it change.');
   await sample.waitForTimeout(700); await sample.getByRole('button', {name: 'Back to manager'}).click(); await sample.getByText('Add someone to Family').waitFor();
-  await at('/person/eve'); await sample.locator('.rows .row h3', {hasText: 'Cosy mysteries'}).waitFor(); await at('/person/eve/accounts'); await sample.locator('.who', {hasText: 'eve_lists'}).waitFor();
+  await at('/person/priya'); await sample.locator('.rows .row h3', {hasText: 'Cosy mysteries'}).waitFor(); await at('/person/priya/accounts'); await sample.locator('.who', {hasText: 'priya_lists'}).waitFor();
   // Deleting the hub leaves a new one to make: first-time setup, step by step, on the same pages a new manager gets.
   await at('/account'); await sample.getByRole('button', {name: 'Delete', exact: true}).click(); await sample.getByRole('dialog').getByLabel('Password').fill('anything'); await sample.getByRole('button', {name: 'Delete everything'}).click(); await sample.getByRole('heading', {name: 'Sign in'}).waitFor();
   await sample.getByRole('link', {name: 'Create a hub'}).click(); await sample.getByRole('heading', {name: 'Create your hub'}).waitFor(); assert.equal(await sample.getByLabel('Setup code').count(), 0); await sample.getByLabel('Password').fill('long enough'); await sample.getByRole('button', {name: 'Continue'}).click();
   // The servers step in the preview: the pretend site's two, and a typed address is kept and the walk goes on.
-  await sample.getByRole('heading', {name: 'Which servers should your hub use?'}).waitFor(); assert.equal(await sample.getByLabel('AIOStreams address').inputValue(), 'https://aiostreams.example'); assert.equal(await sample.getByLabel('AIOMetadata address').inputValue(), 'https://aiometadata.example');
-  await sample.getByLabel('AIOStreams address').fill('https://streams.mine.example/'); await sample.getByRole('button', {name: 'Check and continue'}).click();
-  await sample.getByRole('heading', {name: /Which account/}).waitFor(); await sample.getByRole('button', {name: 'Back'}).click(); assert.equal(await sample.getByLabel('AIOStreams address').inputValue(), 'https://streams.mine.example'); await sample.getByRole('button', {name: 'Use these'}).click();
+  await sample.getByRole('heading', {name: 'Which servers should your hub use?'}).waitFor(); assert.equal(await sample.getByLabel('AIOStreams address').inputValue(), 'https://aiostreams.fortheweak.cloud'); assert.equal(await sample.getByLabel('AIOMetadata address').inputValue(), 'https://aiometadata.fortheweak.cloud');
+  await sample.getByLabel('AIOStreams address').fill('https://aiostreams.miraclx.workers.dev/'); await sample.getByRole('button', {name: 'Check and continue'}).click();
+  await sample.getByRole('heading', {name: /Which account/}).waitFor(); await sample.getByRole('button', {name: 'Back'}).click(); assert.equal(await sample.getByLabel('AIOStreams address').inputValue(), 'https://aiostreams.miraclx.workers.dev'); await sample.getByRole('button', {name: 'Use these'}).click();
   await sample.getByRole('heading', {name: /Which account/}).waitFor(); await sample.getByLabel('TorBox API key').fill('any key'); await sample.getByRole('button', {name: 'Continue'}).click(); await sample.getByRole('heading', {name: 'What fills Home?'}).waitFor();
   await sample.getByLabel('TMDB API key').fill('any key'); await sample.getByRole('button', {name: 'Continue'}).click(); await sample.getByRole('heading', {name: /How should it pick/}).waitFor(); await sample.getByRole('button', {name: 'Continue'}).click();
   await sample.getByLabel('Name').fill('Zed'); await sample.getByRole('button', {name: 'Finish'}).click(); await sample.getByRole('heading', {name: 'Zed', exact: true}).waitFor(); await sample.locator('.share-text code').filter({hasText: '#/join/sample-zed'}).waitFor();
   await at('/'); assert.deepEqual(await sample.locator('.people .person-text strong').allTextContents(), ['Zed', 'Add someone to Family']); await at('/activity'); await sample.getByText('Nothing watched yet.').waitFor();
   // Reset: the hub as it was recorded.
-  await sample.locator('.preview-bar').getByRole('button', {name: 'Reset'}).click(); await sample.locator('.people .person-text strong', {hasText: /^Ben$/}).waitFor(); assert.equal(await sample.locator('.people .person-text strong', {hasText: 'Benji'}).count(), 0);
-  await at('/person/ben'); assert.equal(await rowSwitch('Trending Movies').getAttribute('aria-checked'), 'true'); await at('/person/ben/accounts'); await sample.locator('.who', {hasText: 'Not connected'}).first().waitFor();
+  await sample.locator('.preview-bar').getByRole('button', {name: 'Reset'}).click(); await sample.locator('.people .person-text strong', {hasText: /^Theo$/}).waitFor(); assert.equal(await sample.locator('.people .person-text strong', {hasText: 'Theodore'}).count(), 0);
+  await at('/person/theo'); assert.equal(await rowSwitch('Trending Movies').getAttribute('aria-checked'), 'true'); await at('/person/theo/accounts'); await sample.locator('.who', {hasText: 'Not connected'}).first().waitFor();
   // Every page a visitor can reach opens, as the manager and as a person, with nothing left unanswered.
-  for (const hash of ['/hub', '/hub/playback', '/group/family', '/group/friends/playback', '/group/friends/sources', '/group/friends/activity', '/group/friends/settings', ...['ada', 'ben', 'chi', 'dev', 'eve'].flatMap(id => ['', '/playback', '/sources', '/activity', '/devices', '/accounts', '/settings'].map(tab => `/person/${id}${tab}`))]) {await at(hash); await sample.locator('main h1').first().waitFor(); await sample.waitForTimeout(120);}
-  for (const [id, name] of [['ada', 'Ada'], ['dev', 'Dev'], ['eve', 'Eve']]) {await sample.goto(`${BASE}/?sample#/join/sample-${id}`); await throughGate(name); for (const tab of ['playback', 'devices', 'accounts', 'activity', 'you', 'home']) {await sample.goto(`${BASE}/?sample#/me/${tab}`); await sample.locator('.tabs').waitFor(); await sample.waitForTimeout(250);}
-    // Their own Home points to Playback only if they can see it (Eve cannot).
-    await sample.locator('.for-you-set .kinds-head', {hasText: /^Kinds of pick/}).waitFor(); assert.deepEqual(await sample.locator('.home-hint a').evaluateAll(links => links.map(link => link.getAttribute('href'))), id === 'eve' ? [] : ['#/me/playback'], id);
+  for (const hash of ['/hub', '/hub/playback', '/group/family', '/group/friends/playback', '/group/friends/sources', '/group/friends/activity', '/group/friends/settings', ...['nora', 'theo', 'kemi', 'jonah', 'priya'].flatMap(id => ['', '/playback', '/sources', '/activity', '/devices', '/accounts', '/settings'].map(tab => `/person/${id}${tab}`))]) {await at(hash); await sample.locator('main h1').first().waitFor(); await sample.waitForTimeout(120);}
+  for (const [id, name] of [['nora', 'Nora'], ['jonah', 'Jonah'], ['priya', 'Priya']]) {await sample.goto(`${BASE}/?sample#/join/sample-${id}`); await throughGate(name); for (const tab of ['playback', 'devices', 'accounts', 'activity', 'you', 'home']) {await sample.goto(`${BASE}/?sample#/me/${tab}`); await sample.locator('.tabs').waitFor(); await sample.waitForTimeout(250);}
+    // Their own Home points to Playback only if they can see it (Priya cannot).
+    await sample.locator('.for-you-set .kinds-head', {hasText: /^Kinds of pick/}).waitFor(); assert.deepEqual(await sample.locator('.home-hint a').evaluateAll(links => links.map(link => link.getAttribute('href'))), id === 'priya' ? [] : ['#/me/playback'], id);
     await sample.getByRole('button', {name: 'Back to manager'}).click(); await sample.getByText('Add someone to Family').waitFor();}
   assert.equal((await sample.locator('.toast span').allTextContents()).join(''), '', 'no page says something went wrong just for being opened');
   assert.deepEqual(unanswered, [], 'the preview answers everything the pages ask'); assert.deepEqual(asked, [], 'the preview asks the network for nothing but the site’s own files');
-  assert.ok(pictures.size > 0, 'the folders’ art is shown'); assert.deepEqual([...pictures].filter(url => !url.startsWith(`${BASE}/art/`) && !url.startsWith('data:') && url !== `${BASE}/favicon.svg`), [], 'its pictures: the folders’ art from public/art, and posters drawn in the page');
+  assert.ok(pictures.size > 0, 'the folders’ art is shown'); assert.deepEqual([...pictures].filter(url => !url.startsWith(`${BASE}/art/`) && !url.startsWith('data:') && !POSTERS.test(url) && url !== `${BASE}/favicon.svg`), [], 'its pictures: the folders’ art from public/art, and the titles’ posters');
   // The pretend hub is its own file, fetched only for the preview: the real site never loads it.
   const real = await open(), files = []; real.on('request', request => files.push(new URL(request.url()).pathname)); await real.goto(BASE + '/'); await real.getByRole('heading', {name: 'Sign in'}).waitFor(); assert.ok(files.includes('/app.js') && !files.some(file => file.startsWith('/sample-')), JSON.stringify(files)); await real.close();
   await context.close();

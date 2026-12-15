@@ -1605,14 +1605,14 @@ const SIDES = {
   home: {title: 'Home and posters', server: 'aiometadata', name: 'AIOMetadata', at: '/api/host/homes', order: 'Drag to reorder. The top one is in use.', added: 'Added to the end of the list.', made: 'Picking one checks it first, then adds it to the end of the list.', gone: 'Everyone’s setups there are removed, and it stops standing by.'},
   streams: {title: 'Streams', server: 'aiostreams', name: 'AIOStreams', at: '/api/host/streams', order: 'Drag to reorder. The top one is in use.', added: 'Added to the end of the list.', made: 'Picking one checks it first, then adds it to the end of the list.', gone: 'The hub’s setup there is removed, and it stops standing by.'},
 } as const;
-/* Public servers' uptime (worker/uptime.ts), asked once when the card opens; null until it answers, and in the preview, which asks nothing
-   outside its own made-up hub. A server is named as the tracker names it, else by its host (nameOf). */
+/* Public servers' uptime (worker/uptime.ts), asked once when the card opens; null until it answers. (The preview answers with the tracker's
+   figures from the day it was recorded: src/sample/uptime.json.) A server is named as the tracker names it, else by its host (nameOf). */
 type Uptime = {host: string; name: string; d30: number; players?: false};
 type Uptimes = {servers: Uptime[]; streams?: Uptime[]; from?: {name: string; url: string}};
 const hostIn = (address: string) => {try {return new URL(address.trim()).host.toLowerCase();} catch {return '';}};
 function useUptimes(live: Live) {
   const [got, setGot] = useState<Uptimes | null>(null);
-  useEffect(() => {let on = true; if (!SAMPLE) void live.call<Uptimes>('GET', '/api/uptime').then(found => {if (on) setGot(found);}, () => {}); return () => {on = false;};}, []);
+  useEffect(() => {let on = true; void live.call<Uptimes>('GET', '/api/uptime').then(found => {if (on) setGot(found);}, () => {}); return () => {on = false;};}, []);
   return got;
 }
 const uptimesOf = (got: Uptimes | null | undefined, side: Side) => (side === 'home' ? got?.servers : got?.streams) ?? [];
@@ -1786,7 +1786,7 @@ const leavingLine = (all: {host: string; count: number; gaveUp: number; late?: n
    the tracker (switched off, or not answering): nothing shown. Given its figures (`got`, the Servers card's), it asks for none itself. */
 function PublicServers({live, got: given, side = 'home', current = '', taken = [], onPick}: {live: Live; got?: Uptimes | null; side?: Side; current?: string; taken?: string[]; onPick: (address: string) => void}) {
   const [asked, setAsked] = useState<Uptimes | null>(null), [more, setMore] = useState(false);
-  useEffect(() => {let on = true; if (given === undefined && !SAMPLE) void live.call<Uptimes>('GET', '/api/uptime').then(found => {if (on) setAsked(found);}, () => {}); return () => {on = false;};}, []);
+  useEffect(() => {let on = true; if (given === undefined) void live.call<Uptimes>('GET', '/api/uptime').then(found => {if (on) setAsked(found);}, () => {}); return () => {on = false;};}, []);
   const got = given === undefined ? asked : given, listed = new Set(taken.map(hostIn)), mine = hostIn(current);
   const all = [...uptimesOf(got, side)].sort((a, b) => Number(listed.has(a.host)) - Number(listed.has(b.host)) || b.d30 - a.d30 || a.host.localeCompare(b.host));
   const usable = all.filter(one => one.players !== false), unusable = all.filter(one => one.players === false);
