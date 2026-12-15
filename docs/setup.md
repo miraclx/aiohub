@@ -1,6 +1,6 @@
 # Run your own
 
-How to go from nothing to a hub with its first person in it, keep it up to date, and what it costs.
+From nothing to a hub with its first person in it, then keeping it up to date, and what it costs.
 
 ![Creating a hub: the first step, a password and the hub code made for you](images/setup.png)
 
@@ -73,7 +73,7 @@ Open the one-time link. The site takes you through six short steps:
 
 Then, on Your account, add a passkey and make your recovery codes: any one of them, with your hub code, gets you back in if you
 lose your password. Turn on notifications under Hub, Status, so the hub can tell you when it needs you
-([A manager’s week](managers-week.md#when-something-needs-you)).
+([Needs a look and notifications](running-your-hub.md#needs-a-look-and-notifications)).
 
 - *If you lose the claim code* before your hub is created: from a terminal, it is in `.instance.json`. With the button, set a new
   `CLAIM_CODE` secret under your Worker’s Settings, Variables and Secrets. It is only ever asked for at this step.
@@ -109,8 +109,8 @@ Only the client ID is needed. Each person then connects their own Trakt account 
 ## Use your own servers
 
 Under Hub, Status, Servers, add your own AIOStreams and AIOMetadata servers to the lists, and drag one to the top to use it. Every
-app stays signed in. List a second server on each side as a backup, and the hub keeps it ready: [When a server fails](server-fails.md)
-says what that buys. To change what a new hub starts with, see [Settings](configuration.md).
+app stays signed in. List a second server on each side as a backup, and the hub keeps it ready: [Servers and failover](servers.md) says what
+that buys. To change what a new hub starts with, see [Settings](configuration.md).
 
 ## Use your own domain
 
@@ -171,4 +171,4 @@ The Free plan allows 100,000 requests a day, and the database 5,000,000 rows rea
   `MAX_HUBS`: read [Hosting for others](dev/limits.md#hosting-for-others) before you do.
 
 Cloudflare’s paid plan is $5 a month and lifts every one of these far past what a hub needs. A household doesn’t need it. The
-measurements behind these numbers are in [Cost and limits](dev/limits.md).
+measurements behind these numbers are in [Cost and capacity](dev/limits.md).

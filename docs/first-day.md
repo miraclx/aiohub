@@ -1,13 +1,13 @@
 # Your first day
 
-For anyone who was just sent a link to a hub: what happens on your first day, and what to expect after it.
+Just sent a link to a hub? Here is your first day, and what to expect after it.
 
 <picture>
   <source media="(prefers-color-scheme: light)" srcset="images/member-home-light.png">
-  <img alt="Ada’s own page on a phone, open on Home" src="images/member-home.png" width="390">
+  <img alt="Kemi’s own page on a phone, open on Home: their rows, with a daily row near the top" src="images/member-home.png" width="320">
 </picture>
 
-Chi is sent a link by whoever runs their hub. By the evening, Chi is watching on a phone and a TV, with a Home of their own.
+Kemi is sent a link by whoever runs their hub. By the evening, Kemi is watching on a phone and a TV, with a Home of their own.
 
 ## Opening your link
 
@@ -36,7 +36,7 @@ Your name is set by whoever runs the hub. It’s also your username in your apps
 
 ## Signing in your apps
 
-<img alt="Ada’s Devices tab, with what to type into an app" src="images/devices.png" width="390">
+<img alt="Sign in to an app: the server, username and app password to type in" src="images/devices.png" width="300" align="right">
 
 Any Jellyfin app works, on a phone, a tablet, a laptop or a TV. Under **Devices**, your page shows three things to type into it:
 
@@ -54,13 +54,17 @@ Then see [Your apps](apps.md) for the settings that work best in Odin, Strand, N
   let whoever runs your hub know.
 - If you don’t recognise a device under Devices, sign it out there. Its app has to sign in again before it plays anything.
 
+<br clear="right">
+
 ## Your TV
 
-<img alt="Signing in a TV with Quick Connect" src="images/tv.png" width="390">
+<img alt="Approving a TV’s Quick Connect code on a phone" src="images/tv.png" width="300" align="right">
 
 Typing a password with a remote is slow, so a TV signs in with Quick Connect instead. Choose Quick Connect on the TV, and it shows a
 six-digit code. On your phone, open Devices, type the code under **On a TV** and press Approve. The TV signs in as you within a few
 seconds.
+
+<br clear="right">
 
 ## Notifications
 
@@ -80,7 +84,7 @@ That’s all. It never tells you about what’s new to watch.
 
 ## Trakt and MDBList
 
-<img alt="Ada’s Accounts tab, with Trakt connected" src="images/accounts.png" width="390">
+<img alt="Kemi’s Trakt card, connected, with sync on" src="images/accounts.png" width="300" align="right">
 
 If you keep track of what you watch on Trakt or MDBList, connect them under **Accounts**. Connecting only reads: your watchlist, your
 lists and what you’ve watched there fill your rows. Nothing is written to them.
@@ -101,14 +105,16 @@ as one row named for you. They see each list’s name and titles, and nothing el
 
 - If there’s no Trakt card, your hub doesn’t offer Trakt.
 
+<br clear="right">
+
 ## Your Home
 
 Home lists the rows your apps show, in the order they show them. Recently Watched, New for you and Recommended need no account.
 Watchlist, My lists and Lists I liked fill once you connect Trakt or MDBList. If whoever runs your hub lets you, you can switch rows off, rename
 them, drag them into another order, shuffle them and add new ones. What you don’t change keeps following the Home your group has, so
-a row added there still reaches you. Each change reaches your apps within a minute or so.
+a row added there still reaches you. A change shows the next time your app opens Home.
 
-Your daily rows are picked for you each day, and each says why. [A family’s evening](evening.md#your-daily-rows) shows how they work.
+Your daily rows are picked for you each day, and each says why. [How daily rows are picked](daily-rows.md) shows how.
 
 - If a content limit is set for you, your rows and search show only titles rated for it.
 - If Home has no Add row button, your page says what’s turned off for you in its place: adding rows, or changing Home at all. Whoever
@@ -122,8 +128,8 @@ whether your accounts are connected and as whom, whether watching together is on
 the setup behind your apps, which holds your MDBList key if you gave one.
 
 They can’t see the password you chose for this site, which browsers you’re signed in on, your Trakt sign-in, or the list of what was
-synced for you. Your hub doesn’t keep what you search for in your apps, but the hosting service’s request log holds it for a few
-days, and whoever runs the hub can read that log.
+synced for you. Your hub doesn’t keep what you search for in your apps, but the hosting service’s request log holds it for three to
+seven days, and whoever runs the hub can read that log.
 
 Other people in your hub see nothing of yours unless you turn on watching together or share a list. With watching together on, they
 see your name. In a watch session, the others are told what you play, and each play you share shows on their Activity. A list you
@@ -143,4 +149,4 @@ Only you can leave. Whoever runs the hub can’t do it for you.
 
 ---
 
-Next: [A family’s evening](evening.md), [Watching together](watching-together.md), [Your apps](apps.md), or [all the docs](README.md).
+Next: [Watching](watching.md), [Watching together](watching-together.md), [Your apps](apps.md), or [all the docs](README.md).

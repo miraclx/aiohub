@@ -22,7 +22,7 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](../c
 
 ## Home and rows
 
-![A person's Home on the hub's website](../images/home.png)
+![The Home editor: every row in order, each with its posters](../images/home-editor.png)
 
 - **A Home of their own, kept as its changes.** Rows they can rename, reorder, switch off, shuffle or add, and folders they can
   rename, reorder or hide, on the Home tab of their page. A person's Home is their group's with their own changes, a group's the

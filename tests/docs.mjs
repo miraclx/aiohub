@@ -1,8 +1,10 @@
-// The docs, checked offline (the docs plan of 15 Dec, Keeping it current): every relative link and #anchor in the Markdown resolves,
-// and so does every docs/….md path the code names; every picture a page uses is there, and every picture in docs/images is used; the
-// product pages have no em dash and never say "Smart"; the hosting company is named only where a setup step or a legal statement needs
-// it; the pages a member reads never speak of a person being paused (a player left paused, or a paused spot, is fine: learned:D-NT-2);
-// and Privacy's "Who sees what" says exactly what Your first day's does. Run alone (`node tests/docs.mjs`) or from the api part
+// The docs, checked offline (the docs plan of 15 Dec, Keeping it current; round 2, the same day): every relative link and #anchor in
+// the Markdown resolves, and so does every docs/….md path the code names; every picture a page uses is there, and every picture in
+// docs/images is used; every product page under docs/ is linked from the docs home, so anything is two clicks from the README; the
+// product pages have no em dash, no straight apostrophe, and never say "Smart"; the hosting company is named only where a setup step or
+// a legal statement needs it; the pages a member reads never speak of a person being paused (a player left paused, or a paused spot,
+// is fine: learned:D-NT-2), and Pause playing is named only on the manager's own page; and Privacy's "Who sees what" says exactly what
+// Your first day's does. Run alone (`node tests/docs.mjs`) or from the api part
 // (tests/api.test.mjs), as tests/learned.mjs is. Reads files only.
 //
 // Every page and every picture a page uses must be there (pictures: node scripts/shots.mjs).
@@ -13,8 +15,10 @@ import {fileURLToPath} from 'node:url';
 // The pictures scripts/shots.mjs makes (the plan's table): <name>.png, and <name>-light.png for those with a light one.
 // Pages for people working on AIOHub, held to none of the product rules; and pages the rewrite takes in elsewhere and deletes.
 const DEV = new Set(['development.md', 'flows.md', 'rows.md', 'graph.md', 'players.md', 'failover.md', 'limits.md', 'learned.md']);
-// What a member reads: never a word of them being paused.
-const MEMBER = ['docs/first-day.md', 'docs/evening.md', 'docs/watching-together.md', 'docs/apps.md', 'PRIVACY.md'];
+// What a member reads: never a word of them being paused. Good to know is read by both, so it is held as a member's.
+const MEMBER = ['docs/first-day.md', 'docs/watching.md', 'docs/watching-together.md', 'docs/apps.md', 'docs/good-to-know.md', 'PRIVACY.md'];
+// The one product page that may name Pause playing: the manager's (and What's new, which records when it came).
+const PAUSE_PAGE = 'docs/running-your-hub.md';
 // Where the hosting company may be named: whole pages, and sections of others (a setup step, or a legal statement).
 const HOSTED = new Set(['docs/setup.md', 'docs/configuration.md']), HOSTED_IN = {'PRIVACY.md': ['Where it lives'], 'README.md': ['What you need', 'Run your own', 'Good to know']};
 const HOST = /cloudflare/i;
@@ -59,7 +63,7 @@ function sectionOf(text, name) {
 }
 // A person being paused, said outright.
 const PAUSED_PERSON = [/\bpause playing\b/i, /\bpaused by\b/i, /\bpaus(?:e|es|ed|ing)\s+(?:you|them|him|her|someone|anyone|people|members?|a person)\b/i,
-  /\b(?:you|they|he|she|someone|anyone|people|members?|a person|ada|ben|chi|dev|eve)(?:’re|'re| is| are| was| were| be| being| gets?| got)\s+paused\b/i];
+  /\b(?:you|they|he|she|someone|anyone|people|members?|a person|nora|theo|kemi|jonah|priya|sam)(?:’re|'re| is| are| was| were| be| being| gets?| got)\s+paused\b/i];
 // A word of pausing is about a player, a play or a spot in it: one of these before it in the same clause, "a pause", "where they
 // paused", or "a paused spot" or "player" after it.
 const ABOUT_PLAY = /\b(?:players?|apps?|plays?|playing|films?|titles?|episodes?|videos?|it|that)\b[^.;:!?]{0,30}$/i, A_PAUSE = /\b(?:a|the|each|its|this|your|their)\s+$/i, WHERE = /\bwhere (?:you|they)\s+$/i;
@@ -102,11 +106,18 @@ export function check(root) {
   }
   // The product pages: everything but the developers' and those on their way out.
   const product = pages.filter(page => !page.startsWith('docs/dev/') && !DEV.has(page.replace(/^docs\//, '')) );
+  // Each product page under docs/ is one click from the docs home (and so two from the README).
+  if (has('docs/README.md')) {
+    const linked = new Set(targetsOf(read('docs/README.md')).map(target => normalize(join('docs', decodeURIComponent(target.split('#')[0]))).split(sep).join('/')));
+    for (const page of product) if (page.startsWith('docs/') && page !== 'docs/README.md' && !linked.has(page)) problems.push(`docs/README.md: ${page} is not linked from the docs home`);
+  }
   for (const page of product) {
-    const lines = read(page).split('\n');
+    const lines = read(page).split('\n'), plain = prose(read(page)).split('\n');
     lines.forEach((line, n) => {
       if (line.includes('—')) problems.push(`${page}:${n + 1} has an em dash`);
       if (/\bSmart\b/.test(prose(line))) problems.push(`${page}:${n + 1} says Smart`);
+      if (page !== 'CHANGELOG.md' && /\w'\w/.test(plain[n])) problems.push(`${page}:${n + 1} has a straight apostrophe`);
+      if (page !== PAUSE_PAGE && page !== 'CHANGELOG.md' && /\bPause playing\b/i.test(plain[n])) problems.push(`${page}:${n + 1} names Pause playing`);
     });
     if (page === 'CHANGELOG.md' || HOSTED.has(page) || (page === 'README.md' && !has('docs/README.md'))) continue;
     const text = read(page), allowed = (HOSTED_IN[page] ?? []).map(name => sectionOf(text, name) ?? '').join('\n');

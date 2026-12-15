@@ -1,12 +1,39 @@
 # The source graph (a design; parts built)
 
-For people working on AIOHub. Using it? See [the docs](../README.md).
+For people working on AIOHub. The plain version: [How Home is made](../how-home-is-made.md).
 
 [What AIOHub is for](../vision.md) says how rows should be made: `source := what it needs + how to make it + when it is stale + the
 last good copy`, and `row := sources → blend → leave out → order`. This page is how the hub gets there from what it has, in steps
 that each ship alone. Marked **(built)** where it is.
 
 ## What there is today
+
+- **Built:** a Home is there when the app opens (kept copies, which also stand in while AIOMetadata is down); one set of what
+  each person has seen, and one choice, Watched titles, for what is done with it everywhere; daily rows, one pool of everything
+  that could be shown, scored and placed by one rule, each saying why; Services, and the Genres folders with a TMDB theme, made
+  from several sources, each with a stand-in; Trending, Top Rated, Popular and Learning Corner made once for the hub and limit,
+  each with a stand-in; a hub can move to another AIOMetadata or AIOStreams server, even one that is down, taking each person's
+  history along (from a copy the hub keeps of everyone's, when the old server is down), and a backup of it can start a new copy;
+  streams through the hub, with the hub's AIOStreams setup kept ready on the next Streams server in line and the next asked when
+  one fails a lookup ([failover](failover.md), step 2); everyone's Home setup kept ready on the next Home server in line, Use this
+  one now switching everyone there at once with their history following (step 3); only the next in line kept ready, failing
+  servers sinking below the first that passes, each listed server checked hourly once for the whole site (tiered readiness, step
+  6); the hub moving everyone to the next listed Home server by itself when the one in use fails (the apps failing, its own check
+  failing twice, the next passing), saying when streams come from another server, and telling the manager in one line on their
+  own devices (step 4); and until it moves, every read the Home server in use fails answered from the person's setup kept ready
+  on the next listed one, as streams are (step 5); Background work says how far each job is, and names a ready-made list gone or
+  nearly empty; notifications on each person's own devices, nothing to install: the manager's when the hub acted or needs them,
+  with an address of theirs (ntfy and the like) as an extra place they go, and a member's about their own daily limit, Trakt and
+  apps.
+- **Not built yet:** the source graph as "How it works inside" in [What AIOHub is for](../vision.md) has it (rows are still made
+  the way each was first written; of the steps below, the first four are built: kept copies that say whether they follow what
+  someone does, the hub's own rows answered from what is kept of Trakt and MDBList, read again behind, everybody's rows made by
+  the hub, and each node's inputs, edges and clock declared once, with a change named once and one list for the background work);
+  moving a person, or a live hub, to another hub; a stand-in for every list (the ready-made rows, the Genres folders with no TMDB
+  theme or a list the hub can't read, and the Mixed Genre folders on Letterboxd lists, still rest on one list each, now checked
+  weekly).
+
+## Where it started
 
 Two layers, wired by hand.
 

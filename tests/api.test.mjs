@@ -4799,13 +4799,15 @@ test('the docs hold: links, pictures, house words, member pages and Who sees wha
     writeFileSync(page('docs', 'images', 'tv.png'), '');
     writeFileSync(page('docs', 'first-day.md'), `# Your first day\n\n<img alt="" src="images/tv.png">\n\n## Who sees what\n\n${who}\n\n[Privacy](../PRIVACY.md) has the detail.\n\n## Leaving\n\nA player left paused, or a paused spot, is fine. See [Who sees what](#who-sees-what).\n`);
     writeFileSync(page('PRIVACY.md'), `# Privacy\n\n## Who sees what\n\n${who}\n\n## Where it lives\n\nWith Cloudflare.\n`);
+    writeFileSync(page('docs', 'README.md'), '# Docs\n\n[Your first day](first-day.md)\n');
     assert.deepEqual(check(root), []);
-    writeFileSync(page('docs', 'evening.md'), '# Evening\n\n![](images/gone.png) [Next](first-day.md#leaving-now) and [more](nowhere.md).\n\nSmart — on Cloudflare. Ben is paused. Pause playing.\n');
+    writeFileSync(page('docs', 'watching.md'), "# Watching\n\n![](images/gone.png) [Next](first-day.md#leaving-now) and [more](nowhere.md).\n\nSmart — on Cloudflare. Theo is paused. Pause playing. Don't.\n");
     writeFileSync(page('docs', 'images', 'stray.png'), '');
     writeFileSync(page('PRIVACY.md'), `# Privacy\n\n## Who sees what\n\n${who} And more.\n`);
-    assert.deepEqual(check(root), ['docs/evening.md: the picture images/gone.png is not there', 'docs/evening.md: first-day.md#leaving-now has no such heading',
-      'docs/evening.md: nowhere.md is not there', 'docs/images/stray.png is used by no page', 'docs/evening.md:5 has an em dash', 'docs/evening.md:5 says Smart',
-      'docs/evening.md:5 names the hosting company', 'docs/evening.md: speaks of a person being paused: “Pause playing”', 'docs/evening.md: speaks of a person being paused: “Ben is paused”',
+    assert.deepEqual(check(root), ['docs/watching.md: the picture images/gone.png is not there', 'docs/watching.md: first-day.md#leaving-now has no such heading',
+      'docs/watching.md: nowhere.md is not there', 'docs/images/stray.png is used by no page', 'docs/README.md: docs/watching.md is not linked from the docs home',
+      'docs/watching.md:5 has an em dash', 'docs/watching.md:5 says Smart', 'docs/watching.md:5 has a straight apostrophe', 'docs/watching.md:5 names Pause playing',
+      'docs/watching.md:5 names the hosting company', 'docs/watching.md: speaks of a person being paused: “Pause playing”', 'docs/watching.md: speaks of a person being paused: “Theo is paused”',
       'PRIVACY.md: Who sees what differs from docs/first-day.md']);
   } finally {rmSync(root, {recursive: true, force: true});}
 });
