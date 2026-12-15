@@ -8,7 +8,7 @@
   <a href="CHANGELOG.md">What’s new</a>
 </p>
 
-You already run [AIOStreams](https://github.com/Viren070/AIOStreams) and [AIOMetadata](https://github.com/cedya77/aiometadata)
+You may already use [AIOStreams](https://github.com/Viren070/AIOStreams) and [AIOMetadata](https://github.com/cedya77/aiometadata)
 for yourself. AIOHub puts a household or a group of friends on top of them, each person with their own Home, watch history and
 settings, behind any Jellyfin app. You run all of it from one small website.
 
@@ -98,7 +98,7 @@ in your browser, and nothing is saved.
 - **Not affiliated.** AIOHub is an independent project. It is not part of, or endorsed by, AIOStreams, AIOMetadata,
   Jellyfin, Cloudflare, MDBList, any debrid service or any player app. It uses Trakt but is not endorsed or certified
   by Trakt. This product uses the TMDB API but is not endorsed or certified by TMDB.
-- **Referral links.** The "Get an account" links for TorBox and Real-Debrid in `src/data.ts` are the author’s referral
+- **Referral links.** The “Get an account” links for TorBox and Real-Debrid in `src/data.ts` are the author’s referral
   links. Change or remove them in your copy if you prefer.
 
 ## Thanks

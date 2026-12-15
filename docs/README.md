@@ -13,7 +13,7 @@ pages say what it does, how to run it, and what to expect from it.
 ## Stories
 
 Each story follows a few real moments in a hub, and explains what each moment touches. What happens when things go another way is
-in short "If…" lines under the moment it belongs to. The people in them are the preview’s made-up people: Ada, Ben and Chi in
+in short “If…” lines under the moment it belongs to. The people in them are the preview’s made-up people: Ada, Ben and Chi in
 Family, and Dev and Eve in Friends.
 
 - [Your first day](first-day.md): Chi is sent a link, signs in their apps and their TV, and connects Trakt. For the people in a

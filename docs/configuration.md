@@ -24,10 +24,12 @@ and Secrets. Change a var in `wrangler.jsonc` and deploy. A var added in the das
 | `MAX_HUBS` | `1` | How many hubs this copy carries. At the limit, the sign-up page says the site is full. Raise it only if you mean to host hubs for other people; see [Cost and limits](dev/limits.md#hosting-for-others). |
 | `KEPT_MB` | `300` | The most all kept copies of Homes may take, in MB, on this copy of the site together (the database holds 500 MB on the Free plan). |
 | `KEPT` | on | `off`: no copies of Homes are kept or answered from, so every request goes to AIOMetadata and nothing stands in while it is down. |
-| `WEB_PLAYER` | `https://web.aiostreams.org` | Where the "Watch in a browser" link on a person’s Devices page goes. Any Jellyfin web player works. Set it to `off` to hide the link. |
+| `WEB_PLAYER` | `https://web.aiostreams.org` | Where the “Watch in a browser” link on a person’s Devices page goes. Any Jellyfin web player works. Set it to `off` to hide the link. |
 | `SERVER_UPTIME` | on | `off`: Add a server lists no public servers, the Servers card shows no uptime, and the uptime tracker (`https://uptime.ibbylabs.dev/v1/status`) is never asked. On, it is asked with a plain request that says nothing about the hub, only when a manager opens the Servers card or Add a server, at most once a day for each hub. |
 | `DAILY_REQUESTS` | unset: no limit, warned at 60% of `100000` | How many requests a day your plan answers, every hub on this copy together. Cloudflare’s Free plan allows `100000` a day, starting again at midnight UTC. A hub’s manager sees a bar on People, and a notification, once a day passes 60% of it. Unset, that warning takes the Free plan’s `100000` and says so; `0` turns it off. `setup.mjs` asks for it. The database’s reads go the same way: unset or up to `100000` (the Free plan), Today says the day’s reads against the Free plan’s 5,000,000, and Needs a look says so past 70%; larger (a paid plan) or `0`, neither. It is also each hub’s daily budget, unless a hub’s manager sets a smaller one at the foot of Today, under Hub, Status. The daily limits in a person’s or a group’s Settings are shares of that budget. |
 | `RUN_EVERY_MINUTE` | unset: every five minutes | `on`: the background work runs every minute instead of every five, so a copy with more people keeps up. Background work under Hub, Status says when to turn it on. It reads more of the database each day; see [Cost and limits](dev/limits.md#every-minute-runs). |
+| `LIST_MOVES` | unset: only counted | `send`: what people change on Trakt’s or MDBList’s own site crosses over. A show dropped on Trakt is dropped in their apps too, for anyone with Trakt sync on; and with both syncs on, a title saved or a show dropped on MDBList reaches Trakt within about an hour. Unset, nothing crosses: the hub only counts what it would have sent, and **What sync does** on Accounts says so. |
+| `HISTORY_KB` | `1800` | The most one person’s kept copy of their history may take, in KB (a database row holds 2 MB). A bigger history isn’t copied, and Background work says so. |
 | `SITE_ORIGIN` | the address the site is opened on | The site’s public address. Set it only if the site is reached at more than one address and the apps should always be given one of them. Notifications on devices name it to the push services as the site’s contact; unset, the address the site was opened on when they were first turned on. |
 
 `UP_ORIGIN` and `AIOM_ORIGIN` are the old names of the first two. A copy that still sets them keeps working.
@@ -41,8 +43,8 @@ it with the other keys, under `VAULT_KEY`.
 you.
 
 `wrangler.jsonc` also sets the compatibility flag `global_fetch_strictly_public`. Keep it: without it the hub cannot reach a
-refresher or server that is another Worker on your own workers.dev subdomain (learned:L-CF-02).
+refresher or server that is another Worker on your own workers.dev subdomain. <!-- learned:L-CF-02 -->
 
 The schedule in `wrangler.jsonc` (`* * * * *`) wakes the Worker every minute. Leave it as it is. With `RUN_EVERY_MINUTE`
-unset, the background work runs every five minutes and the wakings in between end at once, after one read (whether any app
-failed lately; only then do they check the servers, docs/dev/failover.md); with it on, every minute. A copy still on the older schedule (`*/5 * * * *`) runs every five minutes whatever the setting.
+unset, the background work runs every five minutes and the wakings in between end at once, after one read: whether any app
+failed lately, and only then do they check the servers ([how failover works](dev/failover.md)). With it on, every minute. A copy still on the older schedule (`*/5 * * * *`) runs every five minutes whatever the setting.

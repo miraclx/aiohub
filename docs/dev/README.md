@@ -104,6 +104,12 @@ made on it, with its evidence, what it led to and where that code is.
 `node tests/learned.mjs` reads every page under `docs/`, so a `<!-- learned:<id> -->` comment on a product page is checked as any
 other citation is.
 
+`node tests/docs.mjs` checks the docs themselves, reading files only; the `api` part runs it too. It holds that every relative link
+and `#anchor` resolves, as does every `docs/….md` path the code names; every picture a page uses is there, and every picture in
+`docs/images` is used; the product pages have no em dash and never say “Smart”; the hosting company is named only where a setup
+step or a legal statement needs it; the pages a member reads never speak of a person being paused (a player left paused is fine);
+and the “Who sees what” blocks in PRIVACY.md and first-day.md say the same words.
+
 ## Layout
 
 | Path | What it is |
@@ -111,7 +117,7 @@ other citation is.
 | `src/` | The site: React and hand-written CSS. |
 | `worker/` | The Worker: the site’s API, the sign-in front that player apps talk to, and the code that keeps AIOStreams and AIOMetadata matching. |
 | `migrations/` | The database tables. New ones are only ever added. |
-| `tests/` | The test parts, their stand-in servers, and the check of learned.md (`learned.mjs`). |
+| `tests/` | The test parts, their stand-in servers, the check of learned.md (`learned.mjs`) and the check of the docs (`docs.mjs`). |
 | `public/` | Pictures the site shows: poster backdrops and collection covers. |
 | `setup.mjs` | The terminal setup script. |
 | `scripts/default-home.mjs` | Prints the rows a new hub’s Home starts with. |

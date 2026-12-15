@@ -982,6 +982,8 @@ notifications, GR the source graph, TS the test suite) and a number. Confidence:
 - Code: `worker/front.ts` (subtitled, subtitleIndex, configured), `src/settings.tsx` (SubtitleMode)
 - Amended 11 Dec: Strand 1.0.4 reads neither (its program text has no DefaultSubtitleStreamIndex, and its reports say no track);
   it keeps its own Auto-Select Subtitles (L-PL-08).
+- Amended 15 Dec: Odin goes by the hub's subtitle pick, seen in the app on 14 Dec (recorded with the docs in f7a47ac, whose apps
+  table says so). Nuvio and the other apps: still not tried.
 - Re-check: in Strand, Odin, Nuvio, Streamyfin, Swiftfin and jellyfin-web, a film in another language with the setting on Smart,
   then Never; and after an AIOMetadata update (it may start picking itself).
 

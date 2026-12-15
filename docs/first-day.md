@@ -30,7 +30,7 @@ Your page has a few tabs:
 - **Devices**: what you need to sign in your apps, and every app you’re signed in on.
 - **Accounts**: Trakt and MDBList, if you use them.
 - **Activity**: what you’ve watched, on which device and how far.
-- **You**: your name, your password, watching together, notifications, and how the page looks.
+- **You**: your name, your password, the browsers you’re signed in on, watching together, notifications, and how the page looks.
 
 Your name is set by whoever runs the hub. It’s also your username in your apps, so you can see it under You but not change it.
 
@@ -45,7 +45,8 @@ Any Jellyfin app works, on a phone, a tablet, a laptop or a TV. Under **Devices*
 - **Password**: your app password.
 
 The app password is not the one you chose for this site. It’s made for you, only for apps, so a password saved in an app never opens
-your page. **Sign out everywhere**, at the foot of Devices, signs every app out and replaces it.
+your page. Whoever runs your hub can see it too, so they can help you set up a device. **Sign out everywhere**, at the foot of
+Devices, signs every app out and replaces it.
 
 Then see [Your apps](apps.md) for the settings that work best in Odin, Strand, Nuvio and others.
 
@@ -84,39 +85,49 @@ That’s all. It never tells you about what’s new to watch.
 If you keep track of what you watch on Trakt or MDBList, connect them under **Accounts**. Connecting only reads: your watchlist, your
 lists and what you’ve watched there fill your rows. Nothing is written to them.
 
-Sync is what writes, and it stays off until you turn it on. Right after you sign in to Trakt, your page asks you once whether to turn
-Trakt sync on. With it on, what you watch in your apps reaches Trakt. What you watched before you turned it on is sent only if you
-say so: your page lists it first, and you can untick anything you’d rather keep off Trakt. **What sync does**, at the foot of Accounts,
-says exactly what goes each way.
+Sync is what writes, and it stays off until you turn it on. Right after you sign in to Trakt, your page suggests turning Trakt sync
+on, marked Recommended. With it on, what you watch in your apps reaches Trakt. What you watched before you turned it on is sent only
+if you say so: your page lists it first, and you can untick anything you’d rather keep off Trakt. **What sync does**, at the foot of
+Accounts, says exactly what goes each way, and **What was synced** lists what went.
 
 Once you’ve joined, your accounts are yours alone. Whoever runs the hub can see whether they’re connected and as whom, and can’t
 connect, disconnect or switch anything for you.
+
+With Trakt connected, its card has two more things. Under **See now list**, choose one of your Trakt lists, or make one called See
+now. Its titles come first in your Watchlist row, and with Trakt sync on, a title leaves the list once you start it.
+
+Under **Shared with the hub**, share any of your Trakt lists, or ones you liked there. Everyone here can then add them to their Home,
+as one row named for you. They see each list’s name and titles, and nothing else of yours.
 
 - If there’s no Trakt card, your hub doesn’t offer Trakt.
 
 ## Your Home
 
-Home lists the rows your apps show, in the order they show them. If whoever runs your hub lets you, you can switch rows off, rename
+Home lists the rows your apps show, in the order they show them. Recently Watched, New for you and Recommended need no account.
+Watchlist, My lists and Lists I liked fill once you connect Trakt or MDBList. If whoever runs your hub lets you, you can switch rows off, rename
 them, drag them into another order, shuffle them and add new ones. What you don’t change keeps following the Home your group has, so
 a row added there still reaches you. Each change reaches your apps within a minute or so.
 
 Your daily rows are picked for you each day, and each says why. [A family’s evening](evening.md#your-daily-rows) shows how they work.
 
 - If a content limit is set for you, your rows and search show only titles rated for it.
-- If Home has no Add row, changing it is turned off for you. Your page says so where the button would be.
+- If Home has no Add row button, your page says what’s turned off for you in its place: adding rows, or changing Home at all. Whoever
+  runs your hub can turn it on.
 
 ## Who sees what
 
-Whoever runs your hub can see what you watch in your apps (how far, on which device, roughly where, and the version), your devices,
-your Home and settings, your daily rows and why each was picked, whether your accounts are connected and as whom, whether watching
-together is on, on how many devices your notifications are on, and the setup behind your apps, which holds your MDBList key if you
-gave one.
+Whoever runs your hub can see what you watch in your apps (how far, on which device, roughly where, and the version), your devices
+and your app password (so they can help you sign in an app), your Home and settings, your daily rows and why each was picked,
+whether your accounts are connected and as whom, whether watching together is on, on how many devices your notifications are on, and
+the setup behind your apps, which holds your MDBList key if you gave one.
 
-They can’t see your passwords, which browsers you’re signed in on, your Trakt sign-in, or the list of what was synced for you. Your
-hub doesn’t keep what you search for in your apps, but the hosting service’s request log holds it for a few days, and whoever runs
-the hub can read that log.
+They can’t see the password you chose for this site, which browsers you’re signed in on, your Trakt sign-in, or the list of what was
+synced for you. Your hub doesn’t keep what you search for in your apps, but the hosting service’s request log holds it for a few
+days, and whoever runs the hub can read that log.
 
-Other people in your hub see only your name, and only if you turn on watching together or share a list.
+Other people in your hub see nothing of yours unless you turn on watching together or share a list. With watching together on, they
+see your name. In a watch session, the others are told what you play, and each play you share shows on their Activity. A list you
+share shows them its name and its titles.
 
 [Privacy](../PRIVACY.md) has the detail: everything a hub keeps, why, and for how long.
 

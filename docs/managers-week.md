@@ -12,8 +12,8 @@ all stands, and General for the hub’s own settings.
 
 Monday. Eve is joining Friends.
 
-On People, everyone is listed by group, with where each person stands in plain words: "Hasn’t joined yet", "Watched today · 6 h this
-week", "Past today’s limit" or "Left", and a green dot while they’re watching. You press **Add someone to Friends** and type Eve’s
+On People, everyone is listed by group, with where each person stands in plain words: “Hasn’t joined yet”, “Watched today · 6 h this
+week”, “Past today’s limit” or “Left”, and a green dot while they’re watching. You press **Add someone to Friends** and type Eve’s
 name. **Start from** gives the group’s Home and playback, or a copy of someone’s setup: their Home, playback and permissions, never
 their accounts, devices or history. Then **Add and get link**.
 
@@ -43,19 +43,19 @@ Tuesday. Family wants a film night row.
 ![A person’s Home on the site: every row in order, each with its posters](images/home.png)
 
 A Home has three levels: the hub’s, a group’s and a person’s. Each part follows the level above until it is changed: a row’s switch,
-name, place and Shuffle, and each folder. A row’s line says whose it follows ("Everyone", or the group’s name), or "Changed · reset"
+name, place and Shuffle, and each folder. A row’s line says whose it follows (“Everyone”, or the group’s name), or “Changed · reset”
 once it was changed here, and reset makes it follow again. A change above reaches every Home that hasn’t changed that part, and never
-one that has. "Reset to the hub’s Home", "Reset to Family’s Home" and "Back to the starting Home" put a whole Home back, after asking.
+one that has. “Reset to the hub’s Home”, “Reset to Family’s Home” and “Back to the starting Home” put a whole Home back, after asking.
 
 - **Drag** a row to place it. Only that row moves; the rest keep the order above.
 - **Switch** a row off and it stays in its place, greyed, ready to be planned before it’s on.
-- **Add row** offers ready-made rows (film series, studios, seasons and more, marked "Because you watched or saved" when they hold
+- **Add row** offers ready-made rows (film series, studios, seasons and more, marked “Because you watched or saved” when they hold
   something the person watched or saved), a list from MDBList, Trakt or Letterboxd by its link, lists people shared with the hub
-  ("Shared by Ada"), and another daily row. A row you added says "Added · remove", with Undo in case.
+  (“Shared by Ada”), and another daily row, beyond the five a new Home has. A row you added says “Added · remove”, with Undo in case.
 - **Folders** on Services, Genres and list rows can be hidden, renamed or moved, for that Home.
 - **Shuffle**, in a row’s sheet: a row the hub makes takes a new order each day, different for each person.
 - **Kinds of pick**, under the rows, ranks what the daily rows may hold. Higher wins more often; a kind can be switched off.
-  Someone in the news starts off.
+  Someone in the news starts off. A change here, or a new daily row, is picked within minutes, and the row says when it’s ready.
 
 Continue Watching, Next Up and Upcoming come first in every app and can’t be moved. On a person’s Home, that entry opens their three
 shelves as their apps have them, read from their server only when opened.
@@ -96,12 +96,13 @@ Thursday. Chi gets a Teens limit, and Ben a daily limit.
 ![A group’s Settings: the daily limit, said as hours of watching](images/limits.png)
 
 **Content limits**, under Playback, are Kids or Teens, for a person or a group. Rows, folders and search then show only titles rated
-for it, and Kids get rows and folders made for children. A title is judged by the first rating found along a chain: the person’s own
-country, then the US, then where the title is from. Rated nowhere, Teens lets it in and Kids leaves it out. Rows AIOMetadata makes
-itself, such as its search and More like this, go by the US rating alone.
+for it, and Kids get rows and folders made for children. Every country’s ratings are read by age: Kids means up to 10, and Teens up
+to 14. A title is judged by the first rating found along a chain: the person’s own country, then the US, then where the title is
+from. Rated nowhere, Teens lets it in and Kids leaves it out. Rows AIOMetadata makes itself, such as its search and More like this,
+go by the US rating alone.
 
-**Daily limits**, in a person’s or a group’s Settings, are a share of the hub’s daily budget, said as watching time: "40% · about 4
-hours of watching a day". Past it, browsing still works, and each title says when plays start again. The day starts again at
+**Daily limits**, in a person’s or a group’s Settings, are a share of the hub’s daily budget, said as watching time: “40% · about 4
+hours of watching a day”. Past it, browsing still works, and each title says when plays start again. The day starts again at
 midnight UTC, always said as how long until then.
 
 **Add 10% today** gives someone a tenth of their limit more, for today only. It is beside anyone who reached their limit under Needs
@@ -116,7 +117,8 @@ and something already playing runs to its end.
 most the hub uses in a day. Once it is reached, nothing new plays for anyone until the day starts again, and Needs a look offers Add
 10% today for the hub. With no budget there is no cap, and daily limits can’t be set.
 
-- *If a newly limited person’s rows look short,* give it up to an hour while their titles’ ratings are looked up.
+- *If a newly limited person’s rows look short,* their titles’ ratings are still being looked up. That takes under an hour on a
+  quiet day, and half a day at most.
 - *If daily limits add up to more than 100%,* that’s on purpose: each person is measured against their own share, and the budget
   holds the total.
 
@@ -131,15 +133,16 @@ Friday. You open Activity.
 </picture>
 
 **Activity** shows who is watching what right now, and what was watched before: how far in, and on which device. The ⋯ at the end of
-a line shows roughly where, and which version played ("1080p · 12.4 GB"). It also lists downloads ("download stopped at about 40%"),
-plays an app never sent progress for ("watched about 37 min"), and watchlist changes made in the apps. A watch session is one line
-on everyone’s: "Ada +1". Show picks any groups and people; a name opens that person’s own Activity, which starts on their week.
+a line shows roughly where, and which version played (“1080p · 12.4 GB”). It also lists downloads (“download stopped at about 40%”),
+plays an app never sent progress for (“watched about 37 min”), and watchlist changes made in the apps. A watch session is one line
+on everyone’s: “Ada +1”. Show picks any groups and people; a name opens that person’s own Activity, which starts on their week.
 
 A title counts as watched from 80% of the way through, the same as Trakt and MDBList. Activity opens on the last week, and older weeks
 load as you scroll. Notes go after half a year.
 
 A person’s **Devices** tab lists every app signed in as them, when it was last seen and roughly where. Rename one or sign it out.
-Sign out everywhere signs every app out and replaces their app password.
+Above the list is what they type into an app, their app password included, so you can help them set one up. Sign out everywhere
+signs every app out and replaces their app password.
 
 - *If you wonder what else you can see,* [Who sees what](first-day.md#who-sees-what) is the list your people read. You never see
   where someone is signed in to the site, only on how many devices their notifications are on.
@@ -157,8 +160,8 @@ own lines are there too: no backup in 7 days, old setups a server hasn’t remov
 what you can do about it beside it, or takes you there.
 
 Things that put themselves right never go there: Trakt or MDBList not answering, or Trakt asking the hub to wait. **Background
-work**, under Hub, Status, says those. It is one line while all is well ("All 20 jobs on time · last ran at 12:04"), and behind Show
-jobs, every job the hub runs by itself, when it ran, when it runs next, and how far it is ("4 of 11 Homes").
+work**, under Hub, Status, says those. It is one line while all is well (“All 20 jobs on time · last ran at 12:04”), and behind Show
+jobs, every job the hub runs by itself, when it ran, when it runs next, and how far it is (“4 of 11 Homes”).
 
 ![The Notifications card on a phone, turned on](images/notifications.png)
 
@@ -171,7 +174,7 @@ six-digit code there, and you type it back.
 The people in your hub get their own notifications, about their own daily limit, Trakt, their apps and their watch sessions. On
 their Settings you see only on how many devices they’re on.
 
-- *If someone left the hub,* People marks them Left, and Needs a look says "Ada left the hub." **Bring back** turns everything on
+- *If someone left the hub,* People marks them Left, and Needs a look says “Ada left the hub.” **Bring back** turns everything on
   again, and their apps sign in with a new app password. **Remove** deletes their plays, devices, settings and connected accounts.
   Nothing happens by itself either way.
 - *If Background work says it is falling behind,* turn on `RUN_EVERY_MINUTE` ([Settings](configuration.md)).
@@ -188,7 +191,9 @@ Sunday. Ten minutes of looking after the hub.
 - **Advanced**, under Hub, General, lists every person’s own setup on the servers with its way in, for when you need to look at one by
   hand. Each person sees only their own.
 - **Refresh address**, under Hub, Status: for apps that only look for new rows when told, an address the hub calls each time a Home
-  change reaches the apps. Call it now tries it.
+  change reaches the apps. Call it now tries it. If the refresher is something people sign up to themselves, put its page under
+  **A page people can open to set this up**: the Devices tab of anyone whose app needs it then links there, as “Set up automatic
+  refresh”.
 - **Your account**: your passkeys, your recovery codes, and every browser you’re signed in on, each with its own Sign out.
 
 - *If a server had trouble this week,* [When a server fails](server-fails.md) says what the hub did and what’s left to you.

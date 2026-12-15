@@ -86,7 +86,7 @@ One word means one thing, everywhere: on the site, in the apps’ messages, in n
 | --- | --- |
 | Hub | A household or group of friends on one address, and the site that runs it. |
 | Whoever runs the hub | The manager: the one who set the hub up and looks after it. |
-| Your apps | Wherever you watch: the Jellyfin apps signed in to the hub. "Here" on the site means the site itself. |
+| Your apps | Wherever you watch: the Jellyfin apps signed in to the hub. “Here” on the site means the site itself. |
 | Home | The rows you see when you open an app. Each person’s follows their group’s, which follows the hub’s, until changed. |
 | Daily rows | Rows picked for one person each day from what they watch and what’s going on. Each says why it’s there. |
 | Marked watched | Finished (80% of the way through) or ticked. The same on every row, in every app and on every account. |

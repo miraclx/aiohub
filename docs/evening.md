@@ -13,7 +13,7 @@ and each has their own Home, history and settings.
 ## Home is already there
 
 Each app opens on its Home at once. The hub answers from the last copy it kept of that person’s Home and fetches a fresh one behind
-it, so nobody waits, even while a server behind the hub is slow or down.
+it, so nobody waits, even while something behind the hub is slow or down.
 
 Earlier, Ada moved Trending Shows to the top of their Home on the site. It’s there tonight: a change made on the site reaches the apps
 within a minute or so. After Ada watches, ticks or saves something, their app waits for the new answer instead, so nothing they just did
@@ -30,8 +30,8 @@ A few rows on each Home are picked for that person every day, from what they wat
 they’ve started, a release coming up from their watchlist, more with an actor, a director’s films, a Top 10 where they watch, the
 season. Each says why it’s there, such as “On your watchlist · you’ve seen Dune and Dune: Part Two · out 15 Dec”.
 
-On the site, a daily row is yours to change. Keep today’s pick, swap it for one of the day’s other options, or ask never to be
-picked for from that title or person again.
+On the site, a daily row is yours to change. Keep today’s pick, swap it for one of the day’s other options, or press **Not from
+Dune again**, and nothing more is picked from that title or person.
 
 When Ben finishes a film, their daily rows are worked out again straight away, and their apps get the new rows within seconds:
 what they just finished leads, and moves down as the day goes on. This happens up to three times a day.
@@ -45,6 +45,8 @@ Ben types “korean thrillers” into Strand’s search. The hub reads what was 
 (“zombie films”, “90s”, “like Arrival”), a person, a studio, a TV network or a streaming service. What it finds is shown as Ben’s own
 titles, with Ben’s own posters and watched ticks, within any content limit Ben has.
 
+As Ben types, the suggestions in apps that offer them, such as Odin, come from the hub too.
+
 - If the hub finds nothing that fits, your app’s usual search answers instead.
 
 ## Pressing play
@@ -57,6 +59,7 @@ or on whatever the file says. Subtitles come on when the audio isn’t in your l
 Always, Only forced lines, Never, or As the file says. Intros, recaps and credits can be skipped where they’re marked, if your hub has
 skip buttons on.
 
+- If something behind the hub restarts just as you press play, and forgets the version you chose, it still plays.
 - If your Playback tab isn’t there, whoever runs your hub sets these for you.
 - If your app has audio or subtitle settings of its own, it may follow those instead. [Your apps](apps.md) says what works in each.
 
@@ -84,8 +87,11 @@ their rows, and nothing is written to it.
 
 - If Trakt is down when Ben finishes, the finish is added later, dated when it ended.
 - If Ben watches something in another Trakt app, it reaches their apps within about 20 minutes while they’re using them.
-- If Ben removes something on Trakt’s own site, that mostly stays there. **What sync does**, on their Accounts tab, says which parts
-  come back.
+- If Ben deletes a play on Trakt, it stays deleted. The hub never sends it again.
+- If Trakt asks the hub to wait, what Ben does meanwhile waits and goes in order, and their Accounts tab says until when.
+- If Ben changes something on Trakt’s own site, that mostly stays there, and an un-watch made there is never followed. A show
+  dropped there, or a save on MDBList’s own site, crosses over only where whoever runs the hub turns that on. **What sync does**, on
+  their Accounts tab, says which parts come back.
 
 ## A Kids or Teens profile
 
@@ -101,8 +107,9 @@ US, then the country the title is from.
 Ben has a daily limit. Near 11 they get a notification: “You’ve used 80% of today’s limit.” Once they reach it, each title says when
 plays start again, and playing it shows a short clip that says so. They can still browse.
 
-Before bed, Ada remembers the TV and leaves the player there, rather than leaving it paused all night. A player left paused keeps checking in with the hub, and
-those check-ins count towards their daily limit. Leaving the player costs nothing: they pick up where they left off tomorrow.
+Before bed, Ada remembers the TV and leaves the player there, rather than leaving it paused all night. A player left paused keeps
+checking in with the hub, and with a daily limit, those check-ins count towards it. Leaving the player costs nothing: Ada picks up
+where they left off tomorrow.
 
 - If a player is left paused long enough to use up the rest of your limit, you’re told, if that notification is on.
 - Daily limits start again at midnight UTC. Your page says how long until then, never a clock time.
