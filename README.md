@@ -13,11 +13,7 @@
   <a href="https://github.com/miraclx/aiohub/releases">What’s new</a>
 </p>
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/hero.png">
-  <source media="(prefers-color-scheme: light)" srcset="docs/images/hero-light.png">
-  <img src="docs/images/hero.png" alt="Nora’s Home: Continue Watching, a daily row that says why it’s there, and their own rows, with real posters">
-</picture>
+<img src="docs/images/hero.png" alt="A person’s Home in a player app, signed in through AIOHub: their recommended films and shows, with ratings on the posters">
 
 ## You know how sharing goes
 
