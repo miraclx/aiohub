@@ -862,7 +862,8 @@ notifications, GR the source graph, TS the test suite) and a number. Confidence:
   minutes if the one in use fails. So a random healthy pick is good enough, and it spreads new hubs across volunteers.
 - Rule: the repo's wrangler.jsonc sets no servers. At hub setup the manager picks a Home and posters server and a Streams server from
   the public lists (named as the uptime tracker names them, with their 30-day uptime) or types an address. Pick for me chooses, per
-  side, two healthy servers at random: the first in use, the second its backup. Healthy: at least 98% up over 30 days (PICK_FLOOR,
+  side, two healthy servers at random: the first in use, the second its backup. Stable builds go before nightly ones (named "… Nightly"
+  by the tracker); a nightly is taken only when too few stable ones pass. Healthy: at least 98% up over 30 days (PICK_FLOOR,
   about 14 hours down a month; most public servers clear it, so the spread stays wide), not unusable (player apps off), not failing
   the site's own hourly check, and passing the add-a-server check now. One only: used with no backup. None: nothing changes. The
   tracker down: the newest figures any hub here kept, else it says so and the typed address stays the way. An operator's

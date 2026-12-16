@@ -1802,7 +1802,10 @@ async function setStreams(env: Env, who: Who, body: Body) {
 const PICK_WAIT = 5000, PICK_AT_ONCE = 4, PICK_CHECKS = 8;
 type Picked = {url: string; name: string; d30: number; missing?: string[]};
 async function pickSide(env: Env, side: Side, list: Uptime[], healths: Healths): Promise<Picked[]> {
-  const order = shuffled(pickableOf(list, healths, side)).slice(0, PICK_CHECKS), out: Picked[] = [];
+  // Stable builds before nightly ones (the tracker names a nightly "… Nightly"), each shuffled: a new hub's first servers should be the
+  // steady kind, and a nightly is taken only when too few stable ones pass.
+  const pickable = pickableOf(list, healths, side), nightly = (one: Uptime) => /\bnightly\b/i.test(one.name);
+  const order = [...shuffled(pickable.filter(one => !nightly(one))), ...shuffled(pickable.filter(nightly))].slice(0, PICK_CHECKS), out: Picked[] = [];
   for (let at = 0; at < order.length && out.length < 2; at += PICK_AT_ONCE) {
     const tried = await Promise.all(order.slice(at, at + PICK_AT_ONCE).map(async one => {
       const there = reachOf(env, one.host), url = `https://${one.host}`;
