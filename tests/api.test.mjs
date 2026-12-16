@@ -392,6 +392,48 @@ test('an invited person is held to what the manager allowed', async () => {
   await open({arrange: true});
   for (const [method, path] of [['PUT', '/api/hub'], ['PUT', '/api/groups/family'], ['DELETE', '/api/people/ben'], ['PUT', '/api/services/TorBox'], ['PUT', '/api/keys/tmdb'], ['PUT', '/api/keys/subsource'], ['DELETE', '/api/keys/subsource'], ['PUT', '/api/account']]) assert.equal((await guest(method, path, method === 'DELETE' ? undefined : {})).status, 403, path);
 });
+// A member's setting is judged by what it is about, not the record it is kept in (learned:D-PE-5): the kinds of pick shape Home, so
+// they go with Arrange their Home; the rest of the settings with Change playback; a save that changes both needs both.
+test('kinds of pick go with arranging Home, not with playback; the rest goes with playback; a change of both needs both', async () => {
+  const theirs = async () => (await owner('GET', '/api/state')).body.hub.people.find(person => person.id === 'ada'), was = await theirs();
+  const allow = async can => {const p = await theirs(); assert.equal((await owner('PUT', '/api/people/ada', {name: p.name, groupId: p.groupId, rows: p.rows, settings: p.settings, can: {...p.can, ...can}, v: p.v})).status, 200);};
+  // A save from their own page, its settings as they are with these changed; the answer's status and message.
+  const own = async settings => {const p = (await guest('GET', '/api/state')).body.hub.people[0], got = await guest('PUT', '/api/people/ada', {name: p.name, groupId: p.groupId, rows: p.rows, settings: {...p.settings, ...settings}, can: p.can, trakt: p.trakt, lists: p.lists, v: p.v}); return [got.status, got.body?.message];};
+  const kept = async () => (await theirs()).settings, OFF_ARRANGING = 'Arranging Home is turned off for you', OFF_PLAYBACK = 'Changing playback is turned off for you';
+  try {
+    // Arranging on, playback off: a kind switched and a kind placed are kept; quality is not.
+    await allow({arrange: true, playback: false});
+    assert.deepEqual(await own({forYouKinds: {talked: true}}), [200, undefined]);
+    assert.deepEqual(await own({forYouPlaces: [{id: 'top10', after: null}]}), [200, undefined]);
+    assert.deepEqual((await kept()).forYouKinds, {talked: true}); assert.deepEqual((await kept()).forYouPlaces, [{id: 'top10', after: null}]);
+    assert.deepEqual(await own({quality: 'saver'}), [403, OFF_PLAYBACK]);
+    // A save that changes both is refused whole: neither part is kept.
+    assert.deepEqual(await own({forYouKinds: {}, quality: 'saver'}), [403, OFF_PLAYBACK]);
+    assert.deepEqual((await kept()).forYouKinds, {talked: true}); assert.equal((await kept()).quality, was.settings.quality);
+    // Arranging off, playback on: quality changes; the kinds do not, alone or with quality.
+    await allow({arrange: false, playback: true});
+    assert.deepEqual(await own({quality: 'saver'}), [200, undefined]); assert.equal((await kept()).quality, 'saver');
+    assert.deepEqual(await own({forYouKinds: {}}), [403, OFF_ARRANGING]);
+    assert.deepEqual(await own({forYouPlaces: []}), [403, OFF_ARRANGING]);
+    assert.deepEqual(await own({forYouKinds: {}, quality: 'best'}), [403, OFF_ARRANGING]);
+    assert.deepEqual((await kept()).forYouKinds, {talked: true}); assert.equal((await kept()).quality, 'saver');
+    // Their settings sent back as they are change nothing, so need neither.
+    await allow({arrange: false, playback: false});
+    assert.deepEqual(await own({}), [200, undefined]);
+    // Both on: a change of both is kept.
+    await allow({arrange: true, playback: true});
+    assert.deepEqual(await own({forYouKinds: {because: false}, quality: 'best'}), [200, undefined]);
+    assert.deepEqual((await kept()).forYouKinds, {because: false}); assert.equal((await kept()).quality, 'best');
+    // The manager changes their kinds whatever they may change themselves.
+    await allow({arrange: false, playback: false});
+    const p = await theirs();
+    assert.equal((await owner('PUT', '/api/people/ada', {name: p.name, groupId: p.groupId, rows: p.rows, settings: {...p.settings, forYouKinds: {talked: true}}, can: p.can, v: p.v})).status, 200);
+    assert.deepEqual((await kept()).forYouKinds, {talked: true});
+  } finally {
+    const p = await theirs();
+    assert.equal((await owner('PUT', '/api/people/ada', {name: p.name, groupId: p.groupId, rows: p.rows, settings: was.settings, can: was.can, v: p.v})).status, 200);
+  }
+});
 // The hub's SubSource key (worker/api.ts, subsourceKey; learned:D-SS-1): the manager's alone, kept sealed, said only as on or off.
 test('the SubSource key: the manager’s alone, kept sealed and said only as on, never in an answer; the AIOStreams server asked first, and one not answering keeps nothing', async () => {
   const KEY = 'api-subsource-key-31c9';

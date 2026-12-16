@@ -324,19 +324,19 @@ const giveOf = (pick: Shown & {each?: true}, title: string, words: Words) => pic
 /* One kind on its side's list: dragged into place, switched on or off, with what it gives today and the rows it is on; what it is,
    on a tap. Dim when it has nothing today, or is off. */
 interface Line {id: string; title: string; about: string; on: boolean; give?: string; none?: string; rows: {row: string; give: string}[]}
-function KindLine({line, index, onSwitch, from}: {line: Line; index: number; onSwitch: (on: boolean) => void; from: ReactNode}) {
-  const sortable = useSortable({id: line.id, index}), [open, setOpen] = useState(false), what = `about-${line.id}`;
+function KindLine({line, index, onSwitch, from, locked}: {line: Line; index: number; onSwitch: (on: boolean) => void; from: ReactNode; locked?: boolean}) {
+  const sortable = useSortable({id: line.id, index, disabled: locked}), [open, setOpen] = useState(false), what = `about-${line.id}`;
   // A kind in two rows or more names each row's pick beside its number, one a line, rather than its best alone after its name.
   const each = line.rows.length > 1;
-  return <li ref={sortable.ref} className={`${sortable.isDragging ? 'dragging' : ''}${!line.on || line.none ? ' dim' : ''}`}>
-    <Grip handleRef={sortable.handleRef} label={`Move ${line.title}`}/>
+  return <li ref={sortable.ref} className={`${sortable.isDragging ? 'dragging' : ''}${!line.on || line.none ? ' dim' : ''}${locked ? ' locked' : ''}`}>
+    {!locked && <Grip handleRef={sortable.handleRef} label={`Move ${line.title}`}/>}
     <div><button type="button" className="kind-open" aria-expanded={open} aria-controls={what} onClick={() => setOpen(!open)}>
       <span><strong>{line.title}</strong>{line.on && line.give && !line.none && !each && <span className="give"> · {line.give}</span>}</span>
       {!line.on ? <small>Off</small> : line.none ? <small>{line.none}</small> : null}</button>
       {!!line.rows.length && line.on && <span className={`marks${each ? ' each' : ''}`}>{line.rows.map(({row, give}) => <span key={row} className="placed"><em className="mark">{row}</em>{each && <span className="give">{give}</span>}</span>)}</span>}
       {from}
       {open && <p id={what} className="about">{line.about}</p>}</div>
-    <Switch label={line.title} checked={line.on} onChange={onSwitch}/>
+    {!locked && <Switch label={line.title} checked={line.on} onChange={onSwitch}/>}
   </li>;
 }
 /* Under Home's rows: what else shapes Home is on the same page's Playback tab (left out where they cannot see it). */
@@ -361,8 +361,10 @@ function noneOf(kind: string, code: string, words: Words) {
    switchesOf) and its place (forYouPlaces: dragging one kind places that kind alone, right after the one now before it). Each line's
    pill says where the kind follows, or "Changed · reset" where its switch or its place was changed at this level, and reset puts both
    back, so someone who changes one kind follows the level above for the rest. On a person's page also the titles they left out for good, each of which can be allowed again.
+   The kinds shape Home, so on a member's own page they go with Arrange their Home (learned:D-PE-5): without it (`locked`) the list is
+   shown as it is, with no drag, switch or reset, and a line saying so, as Home's rows are.
    (Where Because you watched looked, forYouBecause, is retired: a value saved before is kept and changes nothing.) */
-export function ForYouEditor({resolved: {values, kinds, places: placesHere, placedAt}, scope, switchKind, placeKinds, resetKind, mine, never = [], onForget, detail, going, goingOff = [], places = []}: EditorProps & {never?: {seed: string; title: string}[]; onForget?: (item: {seed: string; title: string}) => void; detail?: ForYouDetail; going?: (Shown & {each?: true})[]; goingOff?: string[]; places?: string[]}) {
+export function ForYouEditor({resolved: {values, kinds, places: placesHere, placedAt}, scope, switchKind, placeKinds, resetKind, mine, never = [], onForget, detail, going, goingOff = [], places = [], locked = false}: EditorProps & {never?: {seed: string; title: string}[]; onForget?: (item: {seed: string; title: string}) => void; detail?: ForYouDetail; going?: (Shown & {each?: true})[]; goingOff?: string[]; places?: string[]; locked?: boolean}) {
   const order = orderOf(values.forYouOrder), off = offOf(values);
   const kind = (id: string) => FOR_YOU_KINDS.find(item => item.id === id)!, person = scope.level === 'own';
   const words: Words = mine ? {you: 'you', your: 'your', youve: 'you’ve', them: 'you', watched: 'watched or downloaded'} : person ? {you: 'they', your: 'their', youve: 'they’ve', them: 'them', watched: 'watched or downloaded'} : {you: 'they', your: 'their', youve: 'they’ve', them: 'them', watched: 'watched'};
@@ -394,12 +396,13 @@ export function ForYouEditor({resolved: {values, kinds, places: placesHere, plac
     <h3 className="sub kinds-head">Kinds of pick</h3>
     <div className="card kinds-card">
       <p className="muted lead">{`Each day every kind below offers its best for ${person ? words.them : 'each person'}, and the best of all fill the daily rows, the best highest, three of a kind at most. Higher in this list wins more often, though a strong reason can still win: on ${person ? words.your : 'their'} watchlist, out this week, watched lately. A row with nothing good enough that day is left off Home.`}</p>
+      {locked && <p className="muted small kinds-hint">Changing Home is turned off for you. Your manager can turn it on.</p>}
       <DragDropProvider onDragEnd={event => {
-        if (event.canceled || !isSortableOperation(event.operation) || !event.operation.source) return;
+        if (event.canceled || locked || !isSortableOperation(event.operation) || !event.operation.source) return;
         // Only the kind dragged is placed here, right after the one now before it.
         const was = order.indexOf(String(event.operation.source.id)), to = event.operation.source.index;
         if (was >= 0 && was !== to) {const next = moved(order, was, to); placeKinds(placedAfter(placesHere, order[was], to ? next[to - 1] : null, was ? order[was - 1] : null), 'Order saved');}
-      }}><ol className="kinds" aria-label="Kinds of pick, in order">{order.map((id, index) => <KindLine key={id} line={lineOf(id)} index={index} onSwitch={on => toggle(id, on)} from={kindFrom(id)}/>)}</ol></DragDropProvider>
+      }}><ol className="kinds" aria-label="Kinds of pick, in order">{order.map((id, index) => <KindLine key={id} line={lineOf(id)} index={index} onSwitch={on => toggle(id, on)} from={locked ? null : kindFrom(id)} locked={locked}/>)}</ol></DragDropProvider>
       <p className="muted small foot">{`${empty?.length ? `${said(empty)} ${empty.length === 1 ? 'has' : 'have'} nothing good enough today, so ${empty.length === 1 ? 'it’s' : 'they’re'} off Home. ` : ''}Downloads shape ${words.your} daily rows, but are never marked watched or sent to Trakt or MDBList.`}</p>
     </div>
     {person && !!never.length && <div className="card settings"><Setting column title={`Left out of ${words.your} daily rows`} hint={mine ? 'Titles and people you removed from a daily row. Nothing comes from them until you allow them again.' : 'Titles and people they removed from a daily row. Nothing comes from them until they’re allowed again.'}>

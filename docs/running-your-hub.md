@@ -28,6 +28,8 @@ Under **Priya can**, choose what they may change themselves:
 - Change playback
 - Change their content limit
 
+Arrange their Home covers their kinds of pick too: the order of the kinds, and which kinds are on.
+
 Their name is yours to set, because it’s also their sign-in name in their apps.
 
 **+ New group** adds a group. **Make a copy**, in a group’s or a person’s Settings, makes a new one set up the same way. When you

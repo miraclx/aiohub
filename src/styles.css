@@ -800,6 +800,8 @@ label.sheet-sub { display: block; }
 .kinds { list-style: none; padding: 0; margin: 0 -16px; }
 .kinds li { display: flex; align-items: center; gap: 6px; padding: 6px 16px 6px 4px; border-top: 1px solid var(--line); background: var(--surface); }
 .kinds li.dragging { opacity: .6; }
+.kinds li.locked { padding-left: 16px; }
+.kinds-card > .kinds-hint { margin: 0 0 8px; }
 .kinds li > div { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; column-gap: 8px; row-gap: 2px; }
 .kind-open { flex: 1 1 200px; min-width: 0; min-height: var(--tap); display: flex; flex-direction: column; justify-content: center; align-items: flex-start; padding: 4px 0; text-align: left; color: var(--text); background: none; border-radius: 8px; }
 .kind-open strong { font-weight: 600; }

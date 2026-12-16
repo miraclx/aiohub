@@ -183,6 +183,11 @@ const CHECK: {[K in keyof Settings]-?: (value: unknown) => Settings[K]} = {
   formatter: value => labelNamed(value) ?? (!value || typeof value !== 'object' || Array.isArray(value) ? bad(400, 'Stream label is not valid')
     : {name: text((value as Record<string, unknown>).name, 20_000, 'Stream label'), description: text((value as Record<string, unknown>).description, 20_000, 'Stream label'), ...((value as Record<string, unknown>).custom === true ? {custom: true as const} : {})}),
 };
+/* A member's setting is theirs to change by what it is about, never by the record it is kept in (learned:D-PE-5): the kinds of pick
+   shape their Home, so they go with Arrange their Home; the rest is playback. They share the settings record only because it already
+   layers hub, group and person. */
+const HOME_SETTINGS = new Set<string>(['forYouKinds', 'forYouOff', 'forYouOn', 'forYouOrder', 'forYouPlaces', 'forYouBecause'] satisfies (keyof Settings)[]);
+const aboutHome = (settings: Overrides, home: boolean) => JSON.stringify(Object.entries(settings).filter(([key]) => HOME_SETTINGS.has(key) === home));
 const LATER = new Set<keyof Settings>(['ageBadge', 'subtitleMode', 'audioMode', 'dailyShare', 'forYouKinds', 'forYouOff', 'forYouOn', 'forYouOrder', 'forYouPlaces', 'forYouBecause']);
 function cleanSettings(value: unknown, whole: boolean): Overrides {
   if (!value || typeof value !== 'object' || Array.isArray(value)) bad(400, 'Settings are not valid');
@@ -798,7 +803,10 @@ async function savePerson(env: Env, who: Who, id: string, body: Body) {
     }
     // (A label still stored under the name it had for a day reads as today's name, so sending it back is no change.)
     const held = typeof before.settings.formatter === 'string' ? {...before.settings, formatter: labelNamed(before.settings.formatter) ?? before.settings.formatter} : before.settings;
-    if (JSON.stringify(settings) !== JSON.stringify(held)) {
+    // Each change is judged by what it is about: the kinds of pick by arranging, the rest by playback; one that changes both, by both.
+    const kinds = aboutHome(settings, true) !== aboutHome(held, true), playback = aboutHome(settings, false) !== aboutHome(held, false);
+    if (kinds && !before.can.arrange) bad(403, 'Arranging Home is turned off for you');
+    if (playback) {
       if (!before.can.playback) bad(403, 'Changing playback is turned off for you');
       // The content limit is theirs to change only when the manager said so as well.
       if ((settings as Overrides).limit !== (before.settings as Overrides).limit && !before.can.limit) bad(403, 'Your content limit is set for you');
@@ -806,8 +814,8 @@ async function savePerson(env: Env, who: Who, id: string, body: Body) {
       if ((settings as Overrides).dailyShare !== (before.settings as Overrides).dailyShare) bad(403, 'Your daily limit is set for you');
       // A label of one's own wording is the manager's to write. One they already hold is left as it is.
       if (typeof settings.formatter === 'object' && JSON.stringify(settings.formatter) !== JSON.stringify(before.settings.formatter)) bad(403, 'Pick Standard, Full or Compact. A custom label is set by whoever runs the hub');
-      next.settings = settings;
     }
+    if (kinds || playback) next.settings = settings;
     const done = await env.DB.prepare('UPDATE people SET name = ?, login = ?, data = ?, version = version + 1 WHERE hub = ? AND id = ? AND version = ?').bind(name, slug(name), JSON.stringify(next), hub, id, Number(body.v)).run().catch(() => bad(409, TAKEN));
     versioned(done.meta.changes); forgetSeats(hub, id); return {v: Number(body.v) + 1};
   }

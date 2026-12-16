@@ -2790,6 +2790,11 @@ if (shots) for (const [width, height] of [[390, 844], [1280, 900]]) {await guest
 sqlLocal(`UPDATE people SET data = json_set(data, '$.can.add', json('true')) WHERE id = 'ada'`);
 await guest.goto(BASE + '/#/me/home'); await guest.reload(); await guest.locator('.rows li').first().waitFor();
 assert.equal(await guest.getByRole('button', {name: '+ Add row'}).count(), 0, 'no Add row without Arrange'); assert.equal(await guest.locator('.section-head .add-hint').textContent(), 'Changing Home is turned off for you. Your manager can turn it on.');
+// Kinds of pick are part of Home, so they go with Arrange too (learned:D-PE-5): shown as they are, with no drag, switch or reset, and
+// the same line.
+const lockedKinds = guest.locator('.kinds-card'); await lockedKinds.locator('ol.kinds > li').first().waitFor();
+assert.equal(await lockedKinds.locator('.kinds-hint').textContent(), 'Changing Home is turned off for you. Your manager can turn it on.');
+assert.deepEqual([await lockedKinds.getByRole('switch').count(), await lockedKinds.locator('.grip').count(), await lockedKinds.locator('button.from').count()], [0, 0, 0], 'Kinds of pick read only without Arrange');
 answer = {state: 'error', message: 'AIOStreams did not answer. Your changes are saved here and will be sent on the next try.'};
 await toggle('Arrange their Home'); await toast(owner).filter({hasText: 'Saved'}).waitFor();
 for (let i = 0; i < 40 && syncs < 3; i++) await owner.waitForTimeout(100);

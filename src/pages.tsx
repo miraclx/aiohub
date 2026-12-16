@@ -925,17 +925,18 @@ function PersonSections({page, person, tab, mine, base = `/person/${person.id}`}
       because={own.because} limit={props.resolved.values.limit} listsOk={!!hub.mdblist || person.lists} keyHint={mine ? 'Your own MDBList key, under Accounts, works too.' : <>It goes under <a className="link" href="#/hub/home">Hub, Home</a>.</>}
       // Their changes to their group's Home (learned:D-HM-1): what they did not change follows it, part by part.
       changes={changes} base={groupHome} onChanges={(next, note, undo) => edit(target => {target.home = next;}, note, undo)} scope={props.scope} from={(id, part) => whence(above, id, part)}
-      onMute={kind => props.switchKind(kind, false, `${FOR_YOU_KINDS.find(item => item.id === kind)?.title ?? 'That kind'} won’t be picked`)}
+      // Less and Don't pick change the kinds of pick, which go with arranging their Home (learned:D-PE-5).
+      onMute={canArrange ? kind => props.switchKind(kind, false, `${FOR_YOU_KINDS.find(item => item.id === kind)?.title ?? 'That kind'} won’t be picked`) : undefined}
       // "Less" from a row: that kind one step down the order of kinds (a little less weight), so it is picked a little less from the next pick.
-      order={props.resolved.values.forYouOrder ?? []} onLess={kind => {const all = orderOf(order), at = all.indexOf(kind);
-        props.placeKinds(placedAfter(props.resolved.places, kind, all[at + 1], at ? all[at - 1] : null), `${FOR_YOU_KINDS.find(item => item.id === kind)?.title ?? 'That kind'} moves down. Picks change in a few minutes.`);}}
+      order={props.resolved.values.forYouOrder ?? []} onLess={canArrange ? kind => {const all = orderOf(order), at = all.indexOf(kind);
+        props.placeKinds(placedAfter(props.resolved.places, kind, all[at + 1], at ? all[at - 1] : null), `${FOR_YOU_KINDS.find(item => item.id === kind)?.title ?? 'That kind'} moves down. Picks change in a few minutes.`);} : undefined}
       times={hub.forYouHour !== undefined ? {hour: hub.forYouHour, pickedAt: person.pickedAt, shelfAt: person.shelfAt, tiles: person.shelfTiles, picking: person.picking} : undefined} shared={once} notes={quietOf(rows, has, once, mine)} onRefresh={page.live.reload}
       forYou={person.forYouDetail}
       onPlace={(place, asked, note) => void page.live.call('POST', `/api/people/${person.id}/foryou/${place}`, asked).then(() => toast(note), fail(toast)).then(() => page.live.reload())}
       onCheckLists={() => ask('shelf', mine ? 'Checking your lists. Your apps have them in a few minutes.' : 'Checking their lists. Their apps have them in a few minutes.')}
       onFollow={canArrange ? () => edit(target => {target.home = [];}, `Back to ${group.name}’s Home`) : undefined} followLabel={`Go back to ${group.name}’s Home`}
       above={anyChange(above[1][1]) ? `the ${group.name} group’s Home` : 'the hub’s Home'}/>}
-    {tab === 'home' && <ForYouEditor {...props} never={person.forYouDetail?.never} detail={person.forYouDetail} places={rows.filter(row => row.on && isPlace(row.id)).map(row => row.id)}
+    {tab === 'home' && <ForYouEditor {...props} locked={!canArrange} never={person.forYouDetail?.never} detail={person.forYouDetail} places={rows.filter(row => row.on && isPlace(row.id)).map(row => row.id)}
       onForget={item => void page.live.call('POST', `/api/people/${person.id}/foryou/never`, {seed: item.seed}).then(() => toast(`“${item.title}” can come back in ${mine ? 'your' : 'their'} daily rows`), fail(toast)).then(() => page.live.reload())}/>}
     {tab === 'home' && (!mine || person.can.playback) && <HomeHint playback={`#${base}/playback`}/>}
     {tab === 'playback' && <PlaybackEditor {...props} kept={!!person.lists} reach={watchedReach(person)} limitSet={mine && !person.can.limit}/>}
@@ -984,7 +985,7 @@ export function PersonPage(page: PageProps & {id: string; tab: string}) {
       <Invite page={page} person={person}/>
       <h3 className="sub">{person.name} can</h3>
       <div className="card settings">
-        <Setting title="Arrange their Home" hint="Reorder rows and turn them on or off."><Switch label="Arrange their Home" checked={person.can.arrange} onChange={value => edit(target => {target.can.arrange = value; if (!value) target.can.add = false;}, 'Saved')}/></Setting>
+        <Setting title="Arrange their Home" hint="Reorder rows, turn them on or off, and rank their kinds of pick."><Switch label="Arrange their Home" checked={person.can.arrange} onChange={value => edit(target => {target.can.arrange = value; if (!value) target.can.add = false;}, 'Saved')}/></Setting>
         {/* Adding a row changes Home, so it goes with arranging, as the hub holds it. */}
         <Setting title="Add their own rows" hint={person.can.arrange ? 'Paste list links and pick ready-made rows.' : 'Turn on Arrange their Home first.'}><Switch label="Add their own rows" checked={person.can.arrange && person.can.add} disabled={!person.can.arrange} onChange={value => edit(target => {target.can.add = value;}, 'Saved')}/></Setting>
         <Setting title="Change playback" hint="Quality, languages, subtitles, and what shows up."><Switch label="Change playback" checked={person.can.playback} onChange={value => edit(target => {target.can.playback = value; if (!value) target.can.limit = false;}, 'Saved')}/></Setting>

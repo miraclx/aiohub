@@ -111,6 +111,8 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](../c
   the list wins more often; drag to reorder, switch a kind off (its place keeps its weight). Each kind's place and switch are set on
   their own, for the hub, a group or one person, as a Home's rows are: dragging one kind places that kind alone, someone who changes
   one kind still follows the hub or their group for every other, and each line says where it is from, or "Changed · reset".
+  On a member's own page the list, and a daily row's Less and Don't pick, go with Arrange their Home, never with Change playback:
+  without it the list is shown as it is, with no drag, switch or reset, and a line saying it is turned off (learned:D-PE-5).
 - **The order stays true through the day.** Rows are picked once a day, but what makes a row timely moves with the clock: a release
   comes nearer, a fresh watch fades, the season's heart begins. When that would change the order, Home is laid out again from the
   day's rows, at most once an hour, with nothing looked up. A row swapped in by hand stays until the next pick.

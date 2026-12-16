@@ -982,6 +982,23 @@ notifications, GR the source graph, TS the test suite) and a number. Confidence:
 - Code: `worker/front.ts` (letIn), `tests/api.test.mjs`
 - Home: [features.md](features.md), People and limits; [apps.md](../apps.md), Nuvio.
 
+### D-PE-5 A setting is permitted by what it is about, never by the record it is kept in
+- Decided: 16 Dec, by the owner ("Judge a change by what it is about, not where it is stored").
+- Reason: a member's kinds of pick (their switches and their order) are kept in their settings record, beside quality and languages,
+  only because that record already layers hub, group and person (22 Nov). The save refused any change to that record from a member
+  without Change playback, so a member who could arrange their Home but not change playback saw Kinds of pick, and a daily row's
+  Less and Don't pick, on their Home, and every change failed. Nobody had decided that: where the kinds were stored had leaked into who
+  may change them.
+- Rule: a member's change is judged by what it is about. The kinds of pick (forYouKinds, forYouOff, forYouOn, forYouOrder,
+  forYouPlaces, forYouBecause) are part of Home, so they go with Arrange their Home, and a member without it is refused with
+  "Arranging Home is turned off for you". The rest of the settings go with Change playback, as before, with the content limit, daily
+  limit and custom label checks unchanged. A save that changes both needs both, and is refused whole otherwise. On their own page,
+  without Arrange their Home, Kinds of pick is shown as it is (no drag, switch or reset) with "Changing Home is turned off for you.
+  Your manager can turn it on.", and a daily row's sheet has no Less or Don't pick. The manager's pages are unaffected. A setting added
+  later is placed by what it means for the person, whichever record holds it.
+- Code: `worker/api.ts` (savePerson, HOME_SETTINGS, aboutHome), `src/settings.tsx` (ForYouEditor, KindLine), `src/pages.tsx` (PersonSections), `tests/api.test.mjs`, `tests/browser.mjs`
+- Home: [features.md](features.md), Home and rows (Kinds of pick); [daily-rows.md](../daily-rows.md), Theirs to change; [running-your-hub.md](../running-your-hub.md), Adding people.
+
 ## Player state and pictures
 
 ### L-PL-01 Strand keeps state of its own

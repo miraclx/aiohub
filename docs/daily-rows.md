@@ -56,7 +56,9 @@ why, such as “Because you watched Percy Jackson and the Olympians: you watched
 Under the rows, **Kinds of pick** shows what each kind would give them today, and which row holds it. Below it, **Left out of your
 daily rows** lists every title or person they said no to, each with **Allow again**.
 
-Who may change their own Home is up to whoever runs the hub.
+Who may change their own Home is up to whoever runs the hub. Kinds of pick, Less and Don’t pick are part of their Home, so they go
+with Arrange their Home, not with Change playback. Without it, Kinds of pick shows the order and which kinds are on, but can’t be
+changed.
 
 ## Fresh after a finish
 

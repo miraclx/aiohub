@@ -2,6 +2,14 @@
 
 Newest first. Dates are the commit dates on `main`.
 
+## 2026-12-16
+
+- Kinds of pick follow Arrange their Home, not Change playback. They are part of Home, so someone allowed to arrange their Home can
+  reorder the kinds, switch them, and use Less and Don’t pick on a daily row, with Change playback off. Those changes used to fail for
+  anyone without Change playback. Without Arrange their Home, Kinds of pick shows the order and which kinds are on, with a line saying
+  changing Home is turned off, and a daily row’s sheet has no Less or Don’t pick. Playback settings still go with Change playback.
+  learned:D-PE-5.
+
 ## 2026-12-15
 
 - Two Nuvio screens stay signed in side by side. Nuvio sends the same device id from every install, so signing in on a second screen
