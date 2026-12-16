@@ -19,8 +19,8 @@ and Secrets. Change a var in `wrangler.jsonc` and deploy. A var added in the das
 
 | Name | Default | What it does |
 | --- | --- | --- |
-| `AIOSTREAMS_ORIGIN` | `https://aiostreams.fortheweak.cloud` | The AIOStreams server a new hub starts on, until its manager chooses another under **Hub → Status → Servers**. |
-| `AIOMETADATA_ORIGIN` | `https://aiometadata.fortheweak.cloud` | The same, for AIOMetadata. |
+| `AIOSTREAMS_ORIGIN` | unset | An AIOStreams server chosen in advance. When it’s set, the page that creates a hub starts with it filled in, and the manager can still choose another, then or later under **Hub → Status → Servers**. When it’s unset, the manager chooses one while creating the hub, or presses Pick for me ([Run your own](setup.md#choose-your-servers)). |
+| `AIOMETADATA_ORIGIN` | unset | The same, for AIOMetadata. |
 | `MAX_HUBS` | `1` | How many hubs this site carries. At the limit, the sign-up page says the site is full. Raise it only if you mean to host hubs for other people, and read [Cost and capacity](dev/limits.md#hosting-for-others) first. |
 | `KEPT_MB` | `300` | The most space all saved copies of Homes may take, in MB, on this site together (the database holds 500 MB on the Free plan). |
 | `KEPT` | on | `off`: no copies of Homes are saved or served, so every request goes to AIOMetadata, and nothing stands in while it is down. |
@@ -32,7 +32,9 @@ and Secrets. Change a var in `wrangler.jsonc` and deploy. A var added in the das
 | `HISTORY_KB` | `1800` | The most space the saved copy of one person’s history may take, in KB (a database row holds 2 MB). A bigger history isn’t copied, and Background work says so. |
 | `SITE_ORIGIN` | the address the site is opened on | The site’s public address. Set it only if the site is reached at more than one address and the apps should always be given one of them. Notifications on devices name it to the push services as the site’s contact. Unset, they name the address the site was opened on when they were first turned on. |
 
-`UP_ORIGIN` and `AIOM_ORIGIN` are the old names of the first two. A site that still sets them keeps working.
+A hub that kept the server it was given, without choosing its own, goes on using whatever these say. So once your hub uses one,
+keep it set: if you remove it, that hub has no server. `UP_ORIGIN` and `AIOM_ORIGIN` are the old names of the first two. A site that
+still sets them keeps working.
 
 Notifications on devices (Web Push) need no setting: the site makes its own key pair the first time someone turns them on, and keeps
 it with the other keys, under `VAULT_KEY`.

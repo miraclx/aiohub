@@ -2,9 +2,11 @@
 import {WORDS} from '../src/backup.ts';
 export interface Env {
   ASSETS: Fetcher; DB: D1Database;
-  // The AIOStreams server hubs use unless they choose their own. No default: it must be set. Set in wrangler.jsonc (setup.mjs --aiostreams).
+  // An AIOStreams server chosen in advance for hubs: one that never chose its own uses it, and the first-time setup offers it (still
+  // changeable). Unset (a new site, learned:D-FO-3): none; each hub's manager picks one at setup (api.ts, setHost, pickServers). Set by
+  // whoever runs the site, in wrangler.jsonc (setup.mjs --aiostreams).
   AIOSTREAMS_ORIGIN?: string;
-  // The AIOMetadata server hubs use unless they choose their own. Unset: Home rows are off. Set in wrangler.jsonc (setup.mjs --aiometadata).
+  // The same for AIOMetadata (setup.mjs --aiometadata). Unset, and the hub has none of its own: Home rows are off.
   AIOMETADATA_ORIGIN?: string;
   // The earlier names of those two, still read when the new ones are unset (see `named`). The rest of the code reads these.
   UP_ORIGIN: string; AIOM_ORIGIN?: string;

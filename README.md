@@ -120,7 +120,8 @@ A household fits on the free hosting plan, which carries about 50 people on one 
 - A key for a debrid service: TorBox, Real-Debrid, AllDebrid, Premiumize, Debrid-Link or EasyDebrid.
 - A free [TMDB](https://www.themoviedb.org/settings/api) key. A free [MDBList](https://mdblist.com/preferences/) key is optional,
   and fills the rows by streaming service and by genre.
-- An AIOStreams server and an AIOMetadata server. A new site uses the public ForTheWeak servers until you point it at your own.
+- An AIOStreams server and an AIOMetadata server. You choose them when you create your hub: public ones that volunteers run, your own,
+  or two healthy ones the hub picks for you at random.
 
 ## Run your own
 
@@ -163,7 +164,8 @@ AIOHub stands on other people’s work:
 
 - [AIOStreams](https://github.com/Viren070/AIOStreams) by Viren070, which finds the streams.
 - [AIOMetadata](https://github.com/cedya77/aiometadata) by cedya77, which builds the rows, artwork and search.
-- Yeb, who runs the ForTheWeak servers a new site starts on.
+- The volunteers who run public AIOStreams and AIOMetadata servers, Yeb among them, and the IbbyLabs Uptime Tracker, which shows how
+  each one is doing.
 - [fusion-starter-kit](https://github.com/itsrenoria/fusion-starter-kit) by itsrenoria, for the folder art of dannyrutledge and rdnoni.
 - [Kometa](https://kometa.wiki), for the channel and studio posters from its default images.
 - [Better Posters](https://btttr.cc), for the posters with ratings a Home can show.

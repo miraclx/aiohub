@@ -48,9 +48,14 @@ const listed = JSON.parse(run(['d1', 'list', '--json'], true)), found = listed.f
 const id = found?.uuid ?? /"uuid":\s*"([^"]+)"|database_id\s*=\s*"([^"]+)"|"database_id":\s*"([^"]+)"/.exec(run(['d1', 'create', name], true))?.slice(1).find(Boolean);
 if (!id) stop('Could not make the database. Run `npx wrangler d1 create ' + name + '` and put its id in wrangler.jsonc.');
 config = /"database_id"/.test(config) ? config.replace(/"database_id":\s*"[^"]*"/, `"database_id": "${id}"`) : config.replace(/("database_name":\s*"[^"]+")/, `$1, "database_id": "${id}"`);
-// (A config still under the earlier names, UP_ORIGIN and AIOM_ORIGIN, is moved to the new ones.)
-if (arg('aiostreams')) config = config.replace(/"(?:AIOSTREAMS_ORIGIN|UP_ORIGIN)":\s*"[^"]*"/, `"AIOSTREAMS_ORIGIN": "${arg('aiostreams').replace(/\/+$/, '')}"`);
-if (arg('aiometadata')) config = config.replace(/"(?:AIOMETADATA_ORIGIN|AIOM_ORIGIN)":\s*"[^"]*"/, `"AIOMETADATA_ORIGIN": "${arg('aiometadata').replace(/\/+$/, '')}"`);
+// Servers chosen in advance for a new hub, if given (optional: unset, the hub's manager picks both when creating it). Put in the config's
+// vars, or changed there. (A config still under the earlier names, UP_ORIGIN and AIOM_ORIGIN, is moved to the new ones.)
+const preset = (name, earlier, value) => {
+  const line = `"${name}": "${value.replace(/\/+$/, '')}"`, at = new RegExp(`"(?:${name}|${earlier})":\\s*"[^"]*"`);
+  config = at.test(config) ? config.replace(at, line) : config.replace(/("vars":\s*\{)/, `$1${line}, `);
+};
+if (arg('aiostreams')) preset('AIOSTREAMS_ORIGIN', 'UP_ORIGIN', arg('aiostreams'));
+if (arg('aiometadata')) preset('AIOMETADATA_ORIGIN', 'AIOM_ORIGIN', arg('aiometadata'));
 // The site's daily allowance (DAILY_REQUESTS, worker/util.ts): the hub's manager is warned once a day passes 60% of it. Asked
 // once, kept in wrangler.jsonc's vars. Enter, or no terminal to ask in, leaves it unset: no limit, and the warning takes the Free
 // plan's 100000 (worker/util.ts, warnedAt).

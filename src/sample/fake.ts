@@ -303,6 +303,15 @@ function reply(method: string, path: string, body: Any, as: string): Any {
       if (homes.some((one: Any) => one.url === meta)) hub.homesAlso = [{url: wasMeta, ready: true, done: people, of: people}, ...homes.filter((one: Any) => one.url !== meta)];
       hub.hostUrl = up; hub.metaUrl = meta; return {...bump(), missing: []};
     }
+    // Pick for me, at setup (worker/api.ts, pickServers): two of each side's recorded servers at random, from those over the floor (worker/
+    // uptime.ts, PICK_FLOOR) and not unusable; nothing is asked of any server here.
+    case 'POST host/pick': {
+      const two = (list: Any[]) => list.filter(one => one.d30 >= 98 && one.players !== false).map(one => ({one, at: Math.random()})).sort((a, b) => a.at - b.at).slice(0, 2).map(({one}) => ({url: `https://${one.host}`, name: one.name, d30: one.d30}));
+      const home = two(uptime.servers), streams = two(uptime.streams ?? []);
+      hub.metaUrl = home[0].url; hub.homesAlso = home[1] ? [{url: home[1].url, ready: true, done: 0, of: 0}] : undefined;
+      hub.hostUrl = streams[0].url; hub.streamsAlso = streams[1] ? [{url: streams[1].url, missing: [], ready: true}] : undefined;
+      return {...bump(), home, streams};
+    }
     case 'PUT host/streams': {const also = hub.streamsAlso ?? []; hub.streamsAlso = (body.list as string[]).map(url => also.find((one: Any) => one.url === url) ?? {url: String(url).trim().replace(/\/+$/, ''), missing: [], ready: true}); return bump();}
     case 'PUT host/homes': {const also = hub.homesAlso ?? [], people = hub.people.length; hub.homesAlso = (body.list as string[]).map(url => also.find((one: Any) => one.url === url) ?? {url: String(url).trim().replace(/\/+$/, ''), ready: true, done: people, of: people}); if (!hub.homesAlso.length) delete hub.homesAlso; return bump();}
     case 'PUT keys/tmdb': hub.tmdb = true; return bump();

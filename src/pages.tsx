@@ -1784,8 +1784,9 @@ const leavingLine = (all: {host: string; count: number; gaveUp: number; late?: n
    kept a day), the best first, the tracker named with a link. Every row the same two lines: its name, then its address, uptime and whether it
    is on your list. One already listed (`taken`) is greyed and can't be picked; one that can't be used with the hub at all (its AIOMetadata
    says player apps are off there: `players: false`) is behind one line, opened on a press. The one `current` names is marked. Nothing from
-   the tracker (switched off, or not answering): nothing shown. Given its figures (`got`, the Servers card's), it asks for none itself. */
-function PublicServers({live, got: given, side = 'home', current = '', taken = [], onPick}: {live: Live; got?: Uptimes | null; side?: Side; current?: string; taken?: string[]; onPick: (address: string) => void}) {
+   the tracker (switched off, or not answering): nothing shown. Given its figures (`got`, the Servers card's), it asks for none itself.
+   `credit`: the tracker's credit under it (the setup shows two lists, and credits it once, under the second). */
+function PublicServers({live, got: given, side = 'home', current = '', taken = [], credit = true, onPick}: {live: Live; got?: Uptimes | null; side?: Side; current?: string; taken?: string[]; credit?: boolean; onPick: (address: string) => void}) {
   const [asked, setAsked] = useState<Uptimes | null>(null), [more, setMore] = useState(false);
   useEffect(() => {let on = true; if (given === undefined) void live.call<Uptimes>('GET', '/api/uptime').then(found => {if (on) setAsked(found);}, () => {}); return () => {on = false;};}, []);
   const got = given === undefined ? asked : given, listed = new Set(taken.map(hostIn)), mine = hostIn(current);
@@ -1799,9 +1800,13 @@ function PublicServers({live, got: given, side = 'home', current = '', taken = [
     <p className="small">Public {SIDES[side].name} servers, and how much of the last 30 days each was up:</p>
     <ul>{usable.map(line)}{more && unusable.map(line)}</ul>
     {!!unusable.length && <button type="button" className="link small" aria-expanded={more} onClick={() => setMore(!more)}>{more ? 'Hide the ones that can’t be used' : `${unusable.length} more can’t be used with your hub`}</button>}
-    {got?.from && <p className="muted small">Uptime from the <a className="link" href={got.from.url} target="_blank" rel="noreferrer">{got.from.name}</a>.</p>}
+    {credit && got?.from && <p className="muted small">Uptime from the <a className="link" href={got.from.url} target="_blank" rel="noreferrer">{got.from.name}</a>.</p>}
   </div>;
 }
+/* What Pick for me chose for one side, at setup (SetupPage; worker/api.ts, pickServers): the one in use, then its backup when one passed. */
+type PickedServer = {url: string; name: string; d30: number};
+const pickedLine = (title: string, list: PickedServer[]) => {const [first, second] = list.map(one => one.name || hostOf(one.url));
+  return second ? `${title}: ${first}, with ${second} as the backup.` : `${title}: ${first}. No second server passed a check, so there’s no backup yet.`;};
 /* What the hub did by itself (worker/failover.ts, its servers named there already), said under its list: while Home moves everyone to the server it is on, how many so far
    (once done, the top row says why it moved, for a day); streams coming from another listed server while the first fails. '' for none. */
 function actedLine(hub: Hub, id: keyof typeof SERVER_NAMES, named: (url: string) => string) {
@@ -2014,15 +2019,23 @@ export function SetupPage({hub, go, update, toast, live, signedIn, needCode, lin
   const [step, setStep] = useState(signedIn ? 1 : 0), [pass, setPass] = useState(''), [service, setService] = useState(hub.services[0] ?? 'TorBox'), [key, setKey] = useState(''), [quality, setQuality] = useState<Settings['quality']>('balanced'), [first, setFirst] = useState(''), [groupName, setGroupName] = useState('Family');
   const back = <button type="button" className="ghost" onClick={() => setStep(step - 1)}>Back</button>;
   const work = (job: Promise<unknown>, then: () => void) => {setBusy(true); void job.then(then, fail(toast)).finally(() => setBusy(false));};
-  // The two servers: each field starts as the hub's own choice, else the site's usual one (known once the hub exists). Left as
-  // the usual one, nothing is kept for the hub, so it follows the site's choice; anything else is checked as it is under Hub,
-  // General (PUT /api/host) before going on. Nothing has made a setup on any server yet: that starts with the first person.
+  // The two servers (learned:D-FO-3): no site names one of its own unless whoever runs it set one (AIOSTREAMS_ORIGIN, AIOMETADATA_ORIGIN:
+  // `usual`, known once the hub exists). Each field starts as the hub's own choice, else that one; left as it, nothing is kept for the hub,
+  // so it follows the site's choice. Anything else is checked as it is under Hub, Status (PUT /api/host) before going on. Both are needed.
+  // Picked from the public lists (PublicServers, each side's), typed, or Pick for me (worker/api.ts, pickServers): two healthy servers a
+  // side at random, saved at once, the first in use and the second its backup; the fields then show the ones in use. Nothing has made a
+  // setup on any server yet: that starts with the first person.
   const [upTyped, setUpTyped] = useState<string | null>(null), [metaTyped, setMetaTyped] = useState<string | null>(null);
   const usual = hub.usual ?? {aiostreams: '', aiometadata: ''}, up = upTyped ?? (hub.hostUrl || usual.aiostreams), meta = metaTyped ?? (hub.metaUrl || usual.aiometadata);
-  const own = (typed: string, usually: string) => {const clean = typed.trim().replace(/\/+$/, ''); return clean === usually.replace(/\/+$/, '') ? '' : clean;};
-  const ownUp = own(up, usual.aiostreams), ownMeta = own(meta, usual.aiometadata);
+  const own = (typed: string, usually: string) => {const clean = typed.trim().replace(/\/+$/, ''); return usually && clean === usually.replace(/\/+$/, '') ? '' : clean;};
+  const ownUp = own(up, usual.aiostreams), ownMeta = own(meta, usual.aiometadata), unchanged = ownUp === hub.hostUrl && ownMeta === (hub.metaUrl ?? '');
+  const [uptimes, setUptimes] = useState<Uptimes | null>(null), [picked, setPicked] = useState<{home: PickedServer[]; streams: PickedServer[]} | null>(null), [pickSaid, setPickSaid] = useState(''), [picking, setPicking] = useState(false);
+  const pick = () => {setPickSaid(''); setPicking(true); void live.call<{home: PickedServer[]; streams: PickedServer[]}>('POST', '/api/host/pick', {}).then(async found => {await live.reload(); setUpTyped(null); setMetaTyped(null); setPicked(found);},
+    (error: Error) => {setPicked(null); setPickSaid(error.message);}).finally(() => setPicking(false));};
   // The keys get a step each: what plays the streams, then what fills Home.
   const names = ['You', 'Servers', 'Streams', 'Home', 'Quality', 'First person'], at = names[step];
+  // The public lists, asked once the hub exists, when the Servers step opens (asked before, they are refused: nobody is signed in yet).
+  useEffect(() => {let on = true; if (at === 'Servers' && !uptimes) void live.call<Uptimes>('GET', '/api/uptime').then(found => {if (on) setUptimes(found);}, () => {}); return () => {on = false;};}, [at]);
   // Or the hub from a backup, while this copy of the site has none (offered with the first step).
   const [restoring, setRestoring] = useState(false), [ending, setEnding] = useState(false);
   if (restoring) return <div className="setup"><RestoreForm live={live} toast={toast} needCode={needCode} linkCode={linkCode} onBack={() => setRestoring(false)}/></div>;
@@ -2043,18 +2056,24 @@ export function SetupPage({hub, go, update, toast, live, signedIn, needCode, lin
     </form>}
     {at === 'Servers' && <form className="stack" onSubmit={event => {
       event.preventDefault();
-      if (ownUp === hub.hostUrl && ownMeta === (hub.metaUrl ?? '')) return setStep(step + 1);
+      if (unchanged) return setStep(step + 1);
       work(live.call('PUT', '/api/host', {aiostreams: ownUp, aiometadata: ownMeta}).then(() => live.reload()), () => {setUpTyped(null); setMetaTyped(null); setStep(step + 1);});
     }}>
       <div className="notice"><span>Your hub code is <strong>{hub.code}</strong>. You need it with your password to sign in, so save it now. It’s also on your account page.</span></div>
-      <h1>Which servers should your hub use?</h1><p className="muted">Your hub keeps its setups on two servers. The two filled in below are the ones this site recommends. You can change them later under Hub, Status.</p>
-      <label htmlFor="setup-aiostreams">AIOStreams address{usual.aiostreams && !ownUp ? <span className="muted"> (recommended)</span> : null}</label><input id="setup-aiostreams" value={up} onChange={event => setUpTyped(event.target.value)} placeholder={usual.aiostreams} autoComplete="off" inputMode="url"/>
-      <p className="muted small">{SERVER_DOES.aiostreams}{ownUp && hostOf(usual.aiostreams) ? ` The recommended one is ${hostOf(usual.aiostreams)}.` : ''}</p>
-      <label htmlFor="setup-aiometadata">AIOMetadata address{usual.aiometadata && !ownMeta ? <span className="muted"> (recommended)</span> : null}</label><input id="setup-aiometadata" value={meta} onChange={event => setMetaTyped(event.target.value)} placeholder={usual.aiometadata} autoComplete="off" inputMode="url"/>
-      <p className="muted small">{SERVER_DOES.aiometadata}{ownMeta && hostOf(usual.aiometadata) ? ` The recommended one is ${hostOf(usual.aiometadata)}.` : ''}</p>
-      <PublicServers live={live} current={meta} onPick={setMetaTyped}/>
-      <p className="muted small">These are public servers run by volunteers. You can use your own or another public one. <a className="link" href="https://aiostreams.org/getting-started/public-instances" target="_blank" rel="noreferrer">Other public AIOStreams servers</a> · <a className="link" href="https://uptime.ibbylabs.dev" target="_blank" rel="noreferrer">Are they up?</a></p>
-      <div className="split"><button className="primary big" disabled={busy}>{busy ? 'Checking…' : ownUp === hub.hostUrl && ownMeta === (hub.metaUrl ?? '') ? 'Use these' : 'Check and continue'}</button></div>
+      <h1>Choose your servers</h1><p className="muted">Your hub needs two servers: one for Home and posters, and one for streams. Choose a public one of each below, type your own server’s address, or let the hub choose. You can change them, and add backups, later under Hub, Status, Servers.</p>
+      <button type="button" className="ghost big" disabled={busy || picking} onClick={pick}>{picking ? 'Checking servers…' : 'Pick for me'}</button>
+      <p className="muted small">Picks two servers of each kind that are up right now, at random: one to use and one as a backup. Picking at random spreads new hubs across the volunteers who run these servers.</p>
+      {picked && <div className="notice picked" role="status"><span>{pickedLine(SIDES.home.title, picked.home)} {pickedLine(SIDES.streams.title, picked.streams)}</span></div>}
+      {pickSaid && <div className="notice" role="status"><span>{pickSaid}</span></div>}
+      {uptimes && !uptimesOf(uptimes, 'home').length && !uptimesOf(uptimes, 'streams').length && <div className="notice" role="status"><span>The list of public servers can’t be shown right now. You can still type a server’s address.</span></div>}
+      <label htmlFor="setup-aiometadata">{SIDES.home.title}{usual.aiometadata && meta.trim() && !ownMeta ? <span className="muted"> (this site’s choice)</span> : null}</label><input id="setup-aiometadata" value={meta} onChange={event => {setMetaTyped(event.target.value); setPicked(null);}} placeholder="https://" autoComplete="off" inputMode="url"/>
+      <p className="muted small">An AIOMetadata server. {SERVER_DOES.aiometadata}</p>
+      <PublicServers live={live} got={uptimes} side="home" credit={false} current={meta} onPick={address => {setMetaTyped(address); setPicked(null);}}/>
+      <label htmlFor="setup-aiostreams">{SIDES.streams.title}{usual.aiostreams && up.trim() && !ownUp ? <span className="muted"> (this site’s choice)</span> : null}</label><input id="setup-aiostreams" value={up} onChange={event => {setUpTyped(event.target.value); setPicked(null);}} placeholder="https://" autoComplete="off" inputMode="url"/>
+      <p className="muted small">An AIOStreams server. {SERVER_DOES.aiostreams}</p>
+      <PublicServers live={live} got={uptimes} side="streams" current={up} onPick={address => {setUpTyped(address); setPicked(null);}}/>
+      <p className="muted small">Public servers are run by volunteers. <a className="link" href="https://aiostreams.org/getting-started/public-instances" target="_blank" rel="noreferrer">More public AIOStreams servers</a> · <a className="link" href="https://uptime.ibbylabs.dev" target="_blank" rel="noreferrer">Are they up?</a></p>
+      <div className="split"><button className="primary big" disabled={busy || picking || !up.trim() || !meta.trim()}>{busy ? 'Checking…' : unchanged ? 'Use these' : 'Check and continue'}</button></div>
     </form>}
     {at === 'Streams' && <form className="stack" onSubmit={event => {event.preventDefault(); setStep(step + 1);}}>
       <h1>Which account do your streams come from?</h1><p className="muted">One account powers everyone. People you add never see the key. More can be connected later.</p>

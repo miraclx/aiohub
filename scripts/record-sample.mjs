@@ -46,8 +46,9 @@ const nameOf = id => heldBy(id)?.title ?? made(id);
 /* ---------- stand-ins: AIOStreams, AIOMetadata (each setup also a Jellyfin server), TMDB, Trakt, MDBList ---------- */
 // `dead`: the stand-ins (by port) whose AIOMetadata answers nothing, the connection cut. `notified`: what the hub sent to a notification
 // address or a device (tests/run.sh, NOTIFY_VIA), its body as text.
-// The manager's own servers (the AIOMetadata one is the one that fails), the public ones the hub keeps as backups (what a new copy of
-// the site starts on, wrangler.jsonc), and the manager's refresher: the addresses the local run's stand-ins are shown under.
+// The manager's own servers (the AIOMetadata one is the one that fails), the public ones the hub keeps as backups (the recorded site's
+// own choice, AIOSTREAMS_ORIGIN and AIOMETADATA_ORIGIN, as an operator may set them), and the manager's refresher: the addresses the local
+// run's stand-ins are shown under.
 const MINE = {home: 'https://aiometadata.miraclx.workers.dev', streams: 'https://aiostreams.miraclx.workers.dev'}, PUBLIC = {home: 'https://aiometadata.fortheweak.cloud', streams: 'https://aiostreams.fortheweak.cloud'};
 const REFRESHER = 'https://refresher.miraclx.workers.dev', REFRESHER_PING = `${REFRESHER}/ping/our-place`;
 const fake = {configs: new Map(), homes: new Map(), made: 0, missed: new Set(), trakt: 0, dead: new Set(), notified: []};

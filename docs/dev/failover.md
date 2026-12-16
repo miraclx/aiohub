@@ -259,8 +259,9 @@ the card is read); one that is down is removed when it answers, tried weekly aft
 first says "Ready for 8 of 12 people. Midnight stays live for the other 4 until theirs is ready, a few minutes. History follows within
 minutes, and Midnight stands by next.", or "Ready for everyone. ..." Add a server shows each public server in two lines, its name, then its
 address, uptime and whether it is on your list; those that can't be used with the hub are behind one line ("3 more can't be used with your
-hub").) One list a side, the same shape: the one in use first (the site's usual server
-while the hub names none), lit a little and said "In use", then the servers that stand by, each with how ready it is and its uptime
+hub").) One list a side, the same shape: the one in use first (the site's own server,
+AIOSTREAMS_ORIGIN or AIOMETADATA_ORIGIN, while the hub names none; a new site sets none, and the manager picks at setup or presses
+Pick for me, which fills both places of each list: learned:D-FO-3), lit a little and said "In use", then the servers that stand by, each with how ready it is and its uptime
 over 30 days when the tracker knows it (uptime.ts, AIOMetadata's and AIOStreams' groups). As Home's rows are (the same grip and
 the same pattern): the grip is the one way to reorder, dragged or picked up from the keyboard, and tapping a row opens it, with its
 address, how it stands, its uptime, how many people are ready there (Home) or which sources it doesn't offer (Streams), what the hub's own

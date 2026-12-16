@@ -452,7 +452,15 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](../c
   however many calls come, so nothing needs spacing out.
 - **Another server, safely.** The hub tries a new AIOMetadata server first and refuses one that can't take setups. Each setup is
   made there and checked before anyone is switched, so apps stay signed in, even when the old server is down.
-- **Public servers' uptime.** Where the manager picks a server (Add a server, under each list, and the first-time setup's AIOMetadata),
+- **Servers chosen at setup** (learned:D-FO-3). No preset servers: a new site names none, so the first-time setup asks for a Home and
+  posters server and a Streams server, from the public lists (each named as the tracker names it, with its uptime) or typed. A site
+  whose operator set AIOSTREAMS_ORIGIN or AIOMETADATA_ORIGIN has those filled in, still changeable; left as they are, nothing is kept
+  for the hub, which follows them. **Pick for me** chooses, for each side, two healthy servers at random, the first in use and the
+  second its backup, saved at once: healthy is at least 98% of the last 30 days up, not unusable (player apps off), not failing the
+  site's own hourly check, and passing the check a server added by hand gets, now. One only: no backup yet, said. None: nothing
+  changes, said. The tracker down: the newest figures any hub here kept, else it says so and the typed address stays the way. Only
+  while the hub has nobody in it; an existing hub is never touched by it.
+- **Public servers' uptime.** Where the manager picks a server (Add a server, under each list, and the first-time setup's two lists),
   the public ones are listed with how much of the last 30 days each was up, from the IbbyLabs Uptime Tracker (credited with a link),
   AIOMetadata's and AIOStreams' groups, asked when the Servers card or the list opens and kept a day; each listed server's row shows
   its own figure. `SERVER_UPTIME` set to `off` turns it off; off or not answering, no list and no figure. A server whose AIOMetadata

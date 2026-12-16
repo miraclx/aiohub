@@ -117,9 +117,11 @@ http.createServer(async (request, answer) => {
   const mine = () => fake.configs.get(id)?.password === pass ? fake.configs.get(id) : null;
   // The uptime tracker's public status (worker/uptime.ts), as its file is laid out: `uptime` what it answers (a status alone: that).
   // Each public AIOMetadata server the picker lists, as it answers GET /api/config (worker/uptime.ts, by SERVERS_VIA): `serverConfigs`,
-  // by host, what each says (none: not found). Each ask counted.
+  // by host, what each says (none: not found). Each ask counted. And each public AIOStreams server as it answers GET /api/v1/status, as Pick
+  // for me checks it (worker/api.ts, pickServers): `serverStatus`, by host (none: not found).
   if (request.url.startsWith('/servers/')) {
     const [, , host, ...rest] = request.url.split('/'); fake.configAsked = [...fake.configAsked ?? [], `${request.method} ${host} /${rest.join('/')}`];
+    if (rest.join('/') === 'api/v1/status') return fake.serverStatus?.[host] ? send(200, fake.serverStatus[host]) : send(404, {});
     return fake.serverConfigs?.[host] ? send(200, fake.serverConfigs[host]) : send(404, {});
   }
   if (request.url.startsWith('/uptime')) {
@@ -3400,6 +3402,83 @@ test('a hub whose setup never finished is deleted the same way: nothing was made
   // Empty again: a new hub can be made, or one started from a backup (which goes only into a copy with none).
   assert.equal((await stranger('GET', '/api/open')).body.signup, true);
   giveBack();
+});
+/* A new hub's servers (worker/api.ts, setHost and pickServers; learned:D-FO-3), from a stand-in of the uptime tracker and of each public
+   server (SERVERS_VIA): the real ones are never asked. */
+test('a new hub’s servers: chosen in advance only where the site sets them; Pick for me takes two distinct healthy servers a side at random, the first in use and the second its backup, never one under the floor, unusable, failing or not passing its check now; with the tracker down it checks what a hub here kept, else says so and changes nothing; never for a hub with people in it', async () => {
+  const sam = client(), open = (await sam('GET', '/api/open')).body, giveBack = givenBack(), health = sql("SELECT items FROM rows_cache WHERE hub = '#site' AND person = '#hub' AND kind = 'servers'")[0]?.items;
+  assert.equal(open.signup, true);
+  assert.equal((await sam('POST', '/api/signup', {password: 'picking servers', code: 'local-claim', hub: open.hub, proof: open.proof})).status, 200);
+  const hubId = sql(`SELECT id FROM hubs WHERE code = '${open.hub}'`)[0].id, data = () => JSON.parse(sql(`SELECT data FROM hubs WHERE id = '${hubId}'`)[0].data);
+  const service = (host, group, d30) => ({group, name: `${group} (${host.split('.')[0]})`, url: `https://${host}/configure/`, hoster: host, uptimeWindows: {d30}});
+  const META = {addonVersion: '4.2.3', jellyfinEnabled: true}, STATUS = {data: {settings: {protected: false, presets: ['custom', 'stremthruStore', 'torrentio', 'comet', 'meteor', 'stremthruTorz', 'subsource'].map(ID => ({ID}))}}};
+  const goodHomes = ['home-a.example', 'home-b.example', 'home-c.example'], goodStreams = ['streams-a.example', 'streams-b.example', 'streams-c.example'];
+  // Besides the good ones: under the floor (98% of 30 days), player apps off, failing the site's own check, no answer, a password asked.
+  fake.uptime = {services: [...goodHomes.map(host => service(host, 'AIOMetadata', 99.5)), service('home-low.example', 'AIOMetadata', 97.9), service('home-off.example', 'AIOMetadata', 100),
+    service('home-failing.example', 'AIOMetadata', 100), service('home-down.example', 'AIOMetadata', 100),
+    ...goodStreams.map(host => service(host, 'AIOStreams', 99.9)), service('streams-low.example', 'AIOStreams', 90), service('streams-locked.example', 'AIOStreams', 100), service('streams-down.example', 'AIOStreams', 100)]};
+  const healthy = () => {
+    fake.serverConfigs = {...Object.fromEntries([...goodHomes, 'home-low.example', 'home-failing.example'].map(host => [host, META])), 'home-off.example': {...META, jellyfinEnabled: false}};
+    fake.serverStatus = {...Object.fromEntries([...goodStreams, 'streams-low.example'].map(host => [host, STATUS])), 'streams-locked.example': {data: {settings: {...STATUS.data.settings, protected: true}}}};
+  };
+  healthy();
+  // One a hub here lists, failing the site's own hourly check (tiers.ts).
+  sql(`INSERT INTO rows_cache (hub, person, kind, at, items) VALUES ('#site', '#hub', 'servers', unixepoch(), '${JSON.stringify({'home https://home-failing.example': {n: 2, first: 1, at: 1, failing: 1}})}') ON CONFLICT (hub, person, kind) DO UPDATE SET items = excluded.items`);
+  try {
+    // The site's own two (the local stand-ins: tests/local.vars) are chosen in advance, and nothing is kept for the hub.
+    let state = (await sam('GET', '/api/state')).body.hub;
+    assert.deepEqual(state.usual, {aiostreams: UP, aiometadata: UP}); assert.equal(state.hostUrl, ''); assert.equal(state.metaUrl, '');
+    // A site that sets none, as a new one: nothing is chosen in advance, and a blank Streams address is no server at all.
+    await vars({AIOSTREAMS_ORIGIN: null, AIOMETADATA_ORIGIN: null});
+    state = (await sam('GET', '/api/state')).body.hub; assert.deepEqual(state.usual, {aiostreams: '', aiometadata: ''});
+    const blank = await sam('PUT', '/api/host', {aiostreams: '', aiometadata: ''}); assert.equal(blank.status, 400); assert.equal(blank.body.message, 'Choose a Streams server.');
+    // The public lists, as the setup shows them (asked once, kept a day), before anything is picked.
+    assert.equal((await sam('GET', '/api/uptime')).body.streams.length, 6); fake.configAsked = [];
+    // Pick for me: each time two healthy servers a side, distinct, the first in use and the second its backup, kept as the hub's own lists.
+    const firsts = new Set();
+    for (let n = 0; n < 12; n++) {
+      const got = await sam('POST', '/api/host/pick', {}); assert.equal(got.status, 200, JSON.stringify(got.body));
+      const homes = got.body.home.map(one => new URL(one.url).host), streams = got.body.streams.map(one => new URL(one.url).host);
+      assert.equal(new Set(homes).size, 2, homes.join()); assert.ok(homes.every(host => goodHomes.includes(host)), homes.join());
+      assert.equal(new Set(streams).size, 2, streams.join()); assert.ok(streams.every(host => goodStreams.includes(host)), streams.join());
+      assert.deepEqual(got.body.home[0], {url: `https://${homes[0]}`, name: homes[0].split('.')[0], d30: 99.5}, 'named as the tracker names it, with its uptime');
+      const kept = data(); assert.equal(kept.metaUrl, `https://${homes[0]}`); assert.deepEqual(kept.homesAlso, [{url: `https://${homes[1]}`}]);
+      assert.equal(kept.hostUrl, `https://${streams[0]}`); assert.deepEqual(kept.missing, []); assert.deepEqual(kept.streamsAlso, [{url: `https://${streams[1]}`, missing: []}]);
+      firsts.add(`${homes[0]} ${streams[0]}`);
+    }
+    assert.ok(firsts.size > 1, 'at random, so new hubs spread: not the same servers every time');
+    // Under the floor, unusable or failing: never even asked. The rest are asked as a server added by hand is.
+    const asked = new Set(fake.configAsked.map(line => line.split(' ')[1]));
+    for (const host of ['home-low.example', 'home-off.example', 'home-failing.example', 'streams-low.example']) assert.ok(!asked.has(host), host);
+    assert.ok(fake.configAsked.every(line => / \/api\/(config|v1\/status)$/.test(line)), fake.configAsked.join());
+    // One healthy Home server only: in use, with no backup.
+    fake.serverConfigs = {'home-a.example': META};
+    let got = await sam('POST', '/api/host/pick', {}); assert.equal(got.status, 200);
+    assert.deepEqual(got.body.home.map(one => one.url), ['https://home-a.example']); assert.equal(data().homesAlso, undefined); assert.equal(data().metaUrl, 'https://home-a.example'); assert.equal(data().streamsAlso.length, 1);
+    // None for a side: it says so, and nothing changes.
+    const before = data(); fake.serverStatus = {};
+    got = await sam('POST', '/api/host/pick', {}); assert.equal(got.status, 503); assert.equal(got.body.message, 'No public Streams server passed a check just now, so nothing was changed. Try again in a moment, or type an address.'); assert.deepEqual(data(), before);
+    // The tracker down, and no figures kept by any hub here: said plainly, and nothing changes. The setup shows no list.
+    healthy(); sql("DELETE FROM rows_cache WHERE kind = 'uptime'"); fake.uptime = 500;
+    got = await sam('POST', '/api/host/pick', {}); assert.equal(got.status, 503); assert.equal(got.body.message, 'The public server list can’t be reached right now, so Pick for me can’t choose. Type an address instead, or try again in a moment.');
+    assert.deepEqual(data(), before); assert.deepEqual((await sam('GET', '/api/uptime')).body, {servers: []});
+    // With figures another hub here kept, however old (the tracker's alone), it checks those instead.
+    sql(`INSERT INTO rows_cache (hub, person, kind, at, items) VALUES ('another-hub', '#hub', 'uptime', 1, '${JSON.stringify([...goodHomes.map(host => ({host, name: host, d30: 99})), ...goodStreams.map(host => ({host, name: host, d30: 99, streams: true}))])}')`);
+    got = await sam('POST', '/api/host/pick', {}); assert.equal(got.status, 200, JSON.stringify(got.body)); assert.ok(goodHomes.includes(new URL(got.body.home[0].url).host)); assert.ok(goodStreams.includes(new URL(got.body.streams[1].url).host));
+    // The list switched off on this site: Pick for me says so.
+    await vars({AIOSTREAMS_ORIGIN: null, AIOMETADATA_ORIGIN: null, SERVER_UPTIME: 'off'});
+    got = await sam('POST', '/api/host/pick', {}); assert.equal(got.status, 400); assert.equal(got.body.message, 'Pick for me needs the public server list, which this site has switched off. Type an address instead.');
+    // The site's own two, with the site setting them: left as they are, nothing is kept for the hub, so it follows them.
+    await vars({}); assert.equal((await sam('PUT', '/api/host', {aiostreams: '', aiometadata: ''})).status, 200); assert.equal(data().hostUrl, ''); assert.equal(data().metaUrl, '');
+    // Once anyone is in the hub, Pick for me is refused, and its servers stay exactly as they are.
+    assert.equal((await sam('PUT', '/api/groups/family', {name: 'Family', rows: null, settings: {}})).status, 200);
+    const settled = data(); got = await sam('POST', '/api/host/pick', {}); assert.equal(got.status, 409); assert.deepEqual(data(), settled);
+  } finally {
+    await vars({}); fake.uptime = undefined; fake.serverConfigs = undefined; fake.serverStatus = undefined; sql("DELETE FROM rows_cache WHERE kind = 'uptime'");
+    sql(health ? `UPDATE rows_cache SET items = '${health.replaceAll("'", "''")}' WHERE hub = '#site' AND person = '#hub' AND kind = 'servers'` : "DELETE FROM rows_cache WHERE hub = '#site' AND person = '#hub' AND kind = 'servers'");
+    await sam('POST', '/api/hub/delete', {password: 'picking servers', anyway: true});
+    giveBack();
+  }
 });
 test('wrong guesses are cut off', async () => {
   const tries = [];

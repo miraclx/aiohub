@@ -25,7 +25,7 @@ Under **Hub → Status → Servers**, the card keeps a list of servers for each 
 - **Every server further down stands by.** Nothing is set up there until it becomes the backup.
 
 Every listed server is checked once an hour. A public server shows the name it has on the uptime tracker, with its uptime over the
-last 30 days. (The ForTheWeak servers a new site starts on show as Yeb.) A server that fails its check twice in a row is greyed
+last 30 days. A server that fails its check twice in a row is greyed
 (“Not answering since 7:42 PM”), and sinks below the first server under it that passes. Nothing climbs back up by itself.
 
 Drag a row to reorder the list, or tap it to see its address, how ready it is and what the checks found. Each list holds up to

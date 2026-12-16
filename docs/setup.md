@@ -13,8 +13,9 @@ AIOHub runs as one Cloudflare Worker with a D1 database, and fits Cloudflare’s
 - **A [debrid](introduction.md#the-words-we-use) key:** TorBox, Real-Debrid, AllDebrid, Premiumize, Debrid-Link or EasyDebrid.
 - **A free [TMDB](https://www.themoviedb.org/settings/api) key.** A free [MDBList](https://mdblist.com/preferences/) key is
   optional, and fills the rows by streaming service and by genre.
-- **An [AIOStreams](introduction.md#the-words-we-use) server and an [AIOMetadata](introduction.md#the-words-we-use) server.** A new
-  site starts on the public ForTheWeak servers, and you can change them at any time.
+- **An [AIOStreams](introduction.md#the-words-we-use) server and an [AIOMetadata](introduction.md#the-words-we-use) server.** You
+  choose both when you create your hub. You can pick public ones that volunteers run, use your own, or let the hub pick for you, and
+  you can change them at any time.
 
 If you want your own domain, decide before you invite anyone: see [Use your own domain](#use-your-own-domain).
 
@@ -48,7 +49,8 @@ npx wrangler login
 node setup.mjs
 ```
 
-To start on your own servers, add them: `node setup.mjs --aiostreams https://your.aiostreams.host --aiometadata https://your.aiometadata.host`.
+To have your own servers filled in when you create your hub, add them: `node setup.mjs --aiostreams https://your.aiostreams.host --aiometadata https://your.aiometadata.host`.
+Without them, you choose both servers on the page.
 
 The script asks how many requests a day your plan allows: enter `100000` on the Free plan, so the hub warns you before they run
 out, or press Enter for no limit. It makes the database and its tables and the two secrets, builds and deploys the site, and prints
@@ -64,7 +66,8 @@ It keeps the two secrets in `.instance.json` in that folder. **Back that file up
 Open the one-time link. The site takes you through six short steps:
 
 1. **Create your hub.** Choose a password. The site makes a hub code for you. You sign in with the two together, so save both.
-2. **Which servers should your hub use?** Keep the two the site recommends, or give your own. You can change them later.
+2. **Choose your servers.** Your hub needs a **Home and posters** server (AIOMetadata) and a **Streams** server (AIOStreams). See
+   [Choose your servers](#choose-your-servers), below.
 3. **Which account do your streams come from?** Paste a debrid key. The people you add never see it, and more can be added later
    under **Hub → Sources**.
 4. **What fills Home?** Paste your TMDB key, and an MDBList key if you have one.
@@ -80,6 +83,22 @@ lose your password. Turn on notifications under **Hub → Status**, so the hub c
   this step.
 - *If you’re moving from another site*, choose Start from a backup on the site’s first page instead. Your hub comes back with
   everyone in it, and with everyone’s sync turned off.
+
+### Choose your servers
+
+The page lists the public servers for each kind, which volunteers run. Each one shows the name the uptime tracker gives it and how
+much of the last 30 days it was up, with the best first. Press a name to use that server, or type the address of a server of your own.
+If you set servers when you deployed, they are already filled in, and you can still change them.
+
+Or press **Pick for me**. The hub takes the public servers that were up at least 98% of the last 30 days, checks them now, and picks
+two of each kind at random from those that answer: one to use and one as a backup. It picks at random so that new hubs spread across the volunteers instead of all
+landing on the same server. If only one server of a kind passes the check, it is used with no backup for now.
+
+You can change either server later under **Hub → Status → Servers**, and list up to three more of each kind there. If the server in use
+stops answering, the hub moves everyone to the backup by itself: see [Servers and failover](servers.md).
+
+- *If the list of public servers doesn’t load,* type an address instead. Pick for me then checks the servers this site already knows
+  about, or says why it can’t pick.
 
 ## Invite your first person
 

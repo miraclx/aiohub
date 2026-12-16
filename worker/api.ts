@@ -48,7 +48,8 @@ import {readsOf, readsQuery} from './reads';
 import {HUB, added as addedToday, budgetOf, busyOf, busyQuery, countAs, hubAdded, hubToday, limitOf, pastOf, rateAsk, ratedAs, shareOf, tenth, today, todayOf} from './requests';
 import type {CountRow} from './requests';
 import type {Env} from './util';
-import {uptimeOf} from './uptime';
+import {knownUptimes, pickableOf, reachOf, shuffled, uptimeOf, uptimeOff} from './uptime';
+import type {Uptime} from './uptime';
 import {TESTING, USED, WAITED, allowance, runEvery, blocked, stayed, checkPassword, failed, getSecret, guesses, hashPassword, hosted, loggedOn, newCode, newId, newPassword, newPin, newRecoveryCode, newToken, now, plain, putSecret, routeOf, same, sha, stamp, unseal, webPlayer} from './util';
 
 const TAKEN = 'Someone in this hub already has that name';
@@ -1663,10 +1664,11 @@ function origin(value: unknown, what: string, env?: Env): string {
   if (url.protocol !== 'https:' || !url.hostname.includes('.') || /^[\d.]+$/.test(url.hostname) || url.hostname.includes(':') || url.username || url.port) bad(400, `${what} must be a public https address`);
   return url.origin;
 }
-const asked = (address: string) => fetch(address, {headers: {accept: 'application/json', 'user-agent': 'AIOHub/1.0'}, redirect: 'manual'}).then(answer => answer.status === 200 ? answer.json() : null, () => null) as Promise<Record<string, any> | null>;
+// (`wait`: how long it may take, in milliseconds; none, as long as the request may last.)
+const asked = (address: string, wait = 0) => fetch(address, {headers: {accept: 'application/json', 'user-agent': 'AIOHub/1.0'}, redirect: 'manual', ...(wait ? {signal: AbortSignal.timeout(wait)} : {})}).then(answer => answer.status === 200 ? answer.json() : null, () => null) as Promise<Record<string, any> | null>;
 /* An AIOStreams server asked what it is before the hub uses or lists it: the sources it does not offer, or why it will not do. */
-async function streamsServer(up: string): Promise<string[]> {
-  const status = await asked(`${up}/api/v1/status`), presets = status?.data?.settings?.presets as {ID: string; DISABLED?: unknown}[] | undefined;
+async function streamsServer(up: string, wait = 0): Promise<string[]> {
+  const status = await asked(`${up}/api/v1/status`, wait), presets = status?.data?.settings?.presets as {ID: string; DISABLED?: unknown}[] | undefined;
   if (!Array.isArray(presets)) bad(400, 'That address did not answer as an AIOStreams server');
   if (status!.data.settings.protected) bad(400, 'That AIOStreams server asks for a password to make new setups, which the hub cannot give.');
   const offered = new Set(presets!.filter(item => !item.DISABLED).map(item => item.ID));
@@ -1675,13 +1677,16 @@ async function streamsServer(up: string): Promise<string[]> {
 }
 /* An AIOMetadata server asked what it is before the hub uses or lists it: one that does not answer as one, or says its player apps are off
    (`jellyfinEnabled` false, as uptime.ts reads it), will not do. One call. */
-async function homeServer(meta: string) {
-  const config = await asked(`${meta}/api/config`);
+async function homeServer(meta: string, wait = 0) {
+  const config = await asked(`${meta}/api/config`, wait);
   if (typeof config?.addonVersion !== 'string') bad(400, 'That address did not answer as an AIOMetadata server');
   if (config!.jellyfinEnabled === false) bad(400, 'That AIOMetadata server has its app side turned off, so your hub can’t use it. Nothing was changed.');
 }
 async function setHost(env: Env, who: Who, body: Body) {
   const data = JSON.parse(who.hub.data) as HubData, up = origin(body.aiostreams, 'The AIOStreams address', env), meta = origin(body.aiometadata, 'The AIOMetadata address', env);
+  // A site that sets no Streams server of its own (no AIOSTREAMS_ORIGIN): blank is no server at all, so one is asked for. (Home's may
+  // stay blank, as ever: Home rows are then off. The first-time setup asks for both: src/pages.tsx, SetupPage.)
+  if (!up && !env.UP_ORIGIN) bad(400, 'Choose a Streams server.');
   const missing = up ? await streamsServer(up) : [];
   if (meta) await homeServer(meta);
   // A listed Home server picked (Use this one now): the one in use from now on, everyone's setup kept ready there taken up as it is (native.ts,
@@ -1784,6 +1789,51 @@ async function setStreams(env: Env, who: Who, body: Body) {
   await leavingNoted(env, who.hub.id, 'streams', gone.map(one => one.url), added);
   forgetHub(who.hub.code);
   return {v: who.hub.version + 1};
+}
+/* Pick for me, at hub setup (src/pages.tsx, SetupPage; learned:D-FO-3): for each side, two healthy public servers at random, the first in
+   use and the second its backup (the first two places on that side's list), so new hubs spread across the volunteers who run them. From
+   the tracker's figures (uptime.ts, uptimeOf); while it can't be reached, the newest any hub here kept (knownUptimes); with none, it says
+   so and nothing changes. Healthy: what uptime.ts lets a pick take (pickableOf: the uptime floor, not unusable, not failing the site's own
+   check), then the check a server added by hand gets, now (streamsServer, homeServer), each given PICK_WAIT. In a random order, PICK_AT_ONCE
+   side by side, until two pass or PICK_CHECKS were asked. A side with only one gets no backup; a side with none changes nothing, and says
+   so. Only for a hub nobody has been added to yet (no group): nothing is set up on any server before the first person, so the lists are
+   written as they are, with nothing to move or make ready (the first sync makes the backup ready, as any change does). Pressed again,
+   it picks afresh. An existing hub's servers are never touched by it: refused. */
+const PICK_WAIT = 5000, PICK_AT_ONCE = 4, PICK_CHECKS = 8;
+type Picked = {url: string; name: string; d30: number; missing?: string[]};
+async function pickSide(env: Env, side: Side, list: Uptime[], healths: Healths): Promise<Picked[]> {
+  const order = shuffled(pickableOf(list, healths, side)).slice(0, PICK_CHECKS), out: Picked[] = [];
+  for (let at = 0; at < order.length && out.length < 2; at += PICK_AT_ONCE) {
+    const tried = await Promise.all(order.slice(at, at + PICK_AT_ONCE).map(async one => {
+      const there = reachOf(env, one.host), url = `https://${one.host}`;
+      try {
+        if (side === 'streams') return {url, name: one.name, d30: one.d30, missing: await streamsServer(there, PICK_WAIT)};
+        await homeServer(there, PICK_WAIT); return {url, name: one.name, d30: one.d30};
+      } catch {return null;}
+    }));
+    for (const one of tried) if (one && out.length < 2) out.push(one);
+  }
+  return out;
+}
+async function pickServers(env: Env, who: Who) {
+  if (await env.DB.prepare('SELECT 1 FROM groups WHERE hub = ? LIMIT 1').bind(who.hub.id).first()) bad(409, 'Pick for me is only for a hub being set up. Add servers under Hub, Status, Servers.');
+  if (uptimeOff(env)) bad(400, 'Pick for me needs the public server list, which this site has switched off. Type an address instead.');
+  let got = await uptimeOf(env, who.hub.id);
+  if (!got.servers.length && !got.streams?.length) got = await knownUptimes(env);
+  if (!got.servers.length && !got.streams?.length) bad(503, 'The public server list can’t be reached right now, so Pick for me can’t choose. Type an address instead, or try again in a moment.');
+  const healths = healthsOf((await healthQuery(env).first<{items: string}>())?.items);
+  const [home, streams] = await Promise.all([pickSide(env, 'home', got.servers, healths), pickSide(env, 'streams', got.streams ?? [], healths)]);
+  const none = [!home.length && 'Home and posters', !streams.length && 'Streams'].filter(Boolean);
+  if (none.length) bad(503, `No public ${none.join(' or ')} server passed a check just now, so nothing was changed. Try again in a moment, or type an address.`);
+  const data = JSON.parse(who.hub.data) as HubData;
+  const next: HubData = {...data, hostUrl: streams[0].url, missing: streams[0].missing ?? [], streamsAlso: streams[1] ? [{url: streams[1].url, missing: streams[1].missing ?? []}] : undefined,
+    metaUrl: home[0].url, homesAlso: home[1] ? [{url: home[1].url}] : undefined};
+  // (Only over the hub as read: a save in between wins, and this is pressed again.)
+  const done = await env.DB.prepare('UPDATE hubs SET data = ?, version = version + 1 WHERE id = ? AND version = ?').bind(JSON.stringify(next), who.hub.id, who.hub.version).run();
+  if (!done.meta.changes) bad(409, 'Your hub changed meanwhile. Press Pick for me again.');
+  forgetHub(who.hub.code);
+  const shown = (list: Picked[]) => list.map(({url, name, d30}) => ({url, name, d30}));
+  return {v: who.hub.version + 1, home: shown(home), streams: shown(streams)};
 }
 /* The address the hub calls after a Home change has reached the apps (notice.ts). It carries a token, so it goes into the vault
    and is never logged; it is sent back only to the manager's own session, with the page (state, above), never in this answer. Nothing is asked of it when it is saved. A new
@@ -2368,6 +2418,7 @@ async function routed(request: Request, env: Env, url: URL, ctx?: ExecutionConte
     if (first === 'hub' && method === 'PUT') return await saved(saveHub(env, who, body));
     if (first === 'hub' && method === 'POST' && second === 'advanced') return reply(await advanced(request, env, who, body));
     if (first === 'hub' && method === 'POST' && second === 'extra') return reply(await hubExtra(env, who));
+    if (first === 'host' && second === 'pick' && method === 'POST') return await saved(pickServers(env, who));
     if (first === 'host' && second === 'streams' && method === 'PUT') return reply(await setStreams(env, who, body));
     if (first === 'host' && second === 'homes' && method === 'PUT') return reply(await setHomes(env, who, body));
     if (first === 'host' && second === 'notify' && !third && method === 'PUT') return reply(await setNotify(env, who, body, url));

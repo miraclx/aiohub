@@ -187,37 +187,49 @@ await owner.goto(BASE + '/#/setup/local-claim'); assert.equal(await owner.getByL
 // Begun by mistake, or meant to start from a backup: once the first step has made the hub, Sign out and Delete this hub sit under every
 // step. Delete (behind the password) takes the site back to its first page, where Start from a backup is offered, with a new code.
 {
-  const out = owner.locator('.setup-out'); await owner.getByRole('heading', {name: 'Which servers should your hub use?'}).waitFor(); await out.getByRole('button', {name: 'Sign out', exact: true}).waitFor();
+  const out = owner.locator('.setup-out'); await owner.getByRole('heading', {name: 'Choose your servers'}).waitFor(); await out.getByRole('button', {name: 'Sign out', exact: true}).waitFor();
   await out.getByRole('button', {name: 'Delete this hub'}).click(); const sheet = owner.getByRole('dialog', {name: 'Delete this hub?'}); await sheet.getByText('Nobody has been added yet, so nothing else goes.', {exact: false}).waitFor();
   await sheet.getByLabel('Password').fill('correct horse'); await sheet.getByRole('button', {name: 'Delete', exact: true}).click();
   await owner.getByRole('heading', {name: 'Create your hub'}).waitFor(); await owner.getByRole('button', {name: 'Start from a backup'}).waitFor(); assert.equal(await out.count(), 0);
   const again = await owner.getByLabel('Hub code').inputValue(); assert.notEqual(again, shownCode); shownCode = again;
   await owner.getByLabel('Password').fill('correct horse'); await owner.getByRole('button', {name: 'Continue'}).click();
 }
-// The servers come first, before anything is set up on one: the site's own two, filled in and marked as recommended, by the
-// addresses this site is set up with (the local stand-ins here), never a name written into the page.
-await owner.getByRole('heading', {name: 'Which servers should your hub use?'}).waitFor(); const hubCode = await owner.locator('.notice strong').textContent(); assert.equal(hubCode, shownCode, 'the code shown before creating must be the one the hub gets');
+// The servers come first, before anything is set up on one (learned:D-FO-3): the two this site chose in advance (AIOSTREAMS_ORIGIN and
+// AIOMETADATA_ORIGIN: the local stand-ins here) filled in and marked as its choice, never a name written into the page.
+await owner.getByRole('heading', {name: 'Choose your servers'}).waitFor(); const hubCode = await owner.locator('.notice strong').textContent(); assert.equal(hubCode, shownCode, 'the code shown before creating must be the one the hub gets');
 {
-  const up = owner.getByLabel('AIOStreams address'), meta = owner.getByLabel('AIOMetadata address'), usual = UP;
-  assert.equal(await up.inputValue(), usual); assert.equal(await meta.inputValue(), usual); assert.equal(await owner.locator('label .muted', {hasText: '(recommended)'}).count(), 2);
+  const up = owner.locator('#setup-aiostreams'), meta = owner.locator('#setup-aiometadata'), usual = UP;
+  assert.equal(await up.inputValue(), usual); assert.equal(await meta.inputValue(), usual); assert.equal(await owner.locator('label .muted', {hasText: '(this site’s choice)'}).count(), 2);
   assert.ok(!(await owner.locator('.setup').textContent()).includes('ForTheWeak'), 'no server is named by hand');
-  for (const [name, href] of [['Other public AIOStreams servers', 'https://aiostreams.org/getting-started/public-instances'], ['Are they up?', 'https://uptime.ibbylabs.dev']]) {const link = owner.getByRole('link', {name}); assert.equal(await link.getAttribute('href'), href); assert.equal(await link.getAttribute('target'), '_blank');}
-  // Public AIOMetadata servers to pick from, each with its uptime over 30 days, the best first, the tracker credited with a link
-  // (worker/uptime.ts; a stand-in of its file here). One picked fills the address; the one in the field is marked.
-  const listed = owner.locator('.public-servers li');
+  for (const [name, href] of [['More public AIOStreams servers', 'https://aiostreams.org/getting-started/public-instances'], ['Are they up?', 'https://uptime.ibbylabs.dev']]) {const link = owner.getByRole('link', {name}); assert.equal(await link.getAttribute('href'), href); assert.equal(await link.getAttribute('target'), '_blank');}
+  // Public servers to pick from, a list for each side, each with its uptime over 30 days, the best first, the tracker credited once with a
+  // link (worker/uptime.ts; a stand-in of its file here). One picked fills the address; the one in the field is marked.
+  const lists = owner.locator('.public-servers'), listed = lists.first().locator('li');
   await listed.first().waitFor(); assert.deepEqual((await listed.allInnerTexts()).map(text => text.replace(/\s+/g, ' ').trim()), ['Two meta-two.example · 99.97% up', 'One meta-one.example · 98.5% up']);
+  assert.deepEqual((await lists.nth(1).locator('li').allInnerTexts()).map(text => text.replace(/\s+/g, ' ').trim()), ['Three streams-three.example · 100% up']);
   // One whose AIOMetadata has its app side off: behind one line, then greyed, last whatever its uptime, and not to be picked.
-  await owner.locator('.public-servers').getByRole('button', {name: '1 more can’t be used with your hub'}).click();
+  await lists.first().getByRole('button', {name: '1 more can’t be used with your hub'}).click();
   assert.equal(await listed.filter({hasText: 'meta-off.example'}).getByRole('button').count(), 0); assert.equal(await listed.filter({hasText: 'meta-off.example'}).getAttribute('class'), 'unusable');
-  assert.equal(await owner.locator('.public-servers').getByRole('link', {name: 'IbbyLabs Uptime Tracker'}).getAttribute('href'), new URL(UP).origin);
+  assert.equal(await owner.getByRole('link', {name: 'IbbyLabs Uptime Tracker'}).count(), 1); assert.equal(await lists.nth(1).getByRole('link', {name: 'IbbyLabs Uptime Tracker'}).getAttribute('href'), new URL(UP).origin);
   await listed.getByRole('button', {name: 'One'}).click(); assert.equal(await meta.inputValue(), 'https://meta-one.example');
-  await listed.filter({hasText: 'meta-one.example'}).getByText(/· This one$/).waitFor(); await meta.fill(usual);
+  await listed.filter({hasText: 'meta-one.example'}).getByText(/· This one$/).waitFor(); assert.equal(await owner.locator('label .muted', {hasText: '(this site’s choice)'}).count(), 1); await meta.fill(usual);
+  await lists.nth(1).getByRole('button', {name: 'Three'}).click(); assert.equal(await up.inputValue(), 'https://streams-three.example'); await up.fill(usual);
+  // Pick for me (worker/api.ts, pickServers, tried in the API tests): what it chose said in one line, the backup by name, or that there is
+  // none; when it can't choose, why, and the fields stay as they were. (Its answers stood in for here, so this hub keeps the stand-ins.)
+  await owner.route('**/api/host/pick', route => route.fulfill({json: {v: 1, home: [{url: 'https://meta-two.example', name: 'Two', d30: 99.97}, {url: 'https://meta-one.example', name: 'One', d30: 98.5}], streams: [{url: 'https://streams-three.example', name: 'Three', d30: 100}]}}));
+  await owner.getByRole('button', {name: 'Pick for me'}).click();
+  await owner.locator('.notice.picked').getByText('Home and posters: Two, with One as the backup. Streams: Three. No second server passed a check, so there’s no backup yet.').waitFor();
+  await owner.unroute('**/api/host/pick');
+  await owner.route('**/api/host/pick', route => route.fulfill({status: 503, json: {message: 'The public server list can’t be reached right now, so Pick for me can’t choose. Type an address instead, or try again in a moment.'}}));
+  await owner.getByRole('button', {name: 'Pick for me'}).click(); await owner.getByText('The public server list can’t be reached right now, so Pick for me can’t choose.', {exact: false}).waitFor();
+  assert.equal(await owner.locator('.notice.picked').count(), 0); assert.equal(await up.inputValue(), usual); await owner.unroute('**/api/host/pick');
   if (shots) await owner.locator('.toast').first().waitFor({state: 'detached', timeout: 8000}).catch(() => {}); await shot(owner, '2a-setup-servers');
-  // Another address is checked as it is under Hub, General, and says what is wrong in the same words; the step stays.
-  await up.fill('http://streams.example'); assert.equal(await owner.locator('label .muted', {hasText: '(recommended)'}).count(), 1); await owner.getByText('The recommended one is 127.0.0.1.').waitFor();
+  // Another address is checked as it is under Hub, General, and says what is wrong in the same words; the step stays. Both are needed.
+  await up.fill('http://streams.example'); assert.equal(await owner.locator('label .muted', {hasText: '(this site’s choice)'}).count(), 1);
   await owner.getByRole('button', {name: 'Check and continue'}).click(); await toast(owner).filter({hasText: 'The AIOStreams address must be a public https address'}).waitFor();
-  await owner.getByRole('heading', {name: 'Which servers should your hub use?'}).waitFor();
-  // Back to the recommended one: nothing is kept for the hub, so it follows the site's own choice.
+  await owner.getByRole('heading', {name: 'Choose your servers'}).waitFor();
+  await up.fill(''); assert.ok(await owner.locator('.setup .split button.primary').isDisabled(), 'an empty address can’t go on');
+  // Back to the site's own: nothing is kept for the hub, so it follows the site's choice.
   await up.fill(usual); await owner.getByRole('button', {name: 'Use these'}).click();
 }
 await owner.getByRole('heading', {name: /Which account/}).waitFor(); await shot(owner, '2-setup');
@@ -3470,10 +3482,11 @@ await nobody.getByText('It signs in as Ada Two in a few seconds.', {exact: true}
   // Deleting the hub leaves a new one to make: first-time setup, step by step, on the same pages a new manager gets.
   await at('/account'); await sample.getByRole('button', {name: 'Delete', exact: true}).click(); await sample.getByRole('dialog').getByLabel('Password').fill('anything'); await sample.getByRole('button', {name: 'Delete everything'}).click(); await sample.getByRole('heading', {name: 'Sign in'}).waitFor();
   await sample.getByRole('link', {name: 'Create a hub'}).click(); await sample.getByRole('heading', {name: 'Create your hub'}).waitFor(); assert.equal(await sample.getByLabel('Setup code').count(), 0); await sample.getByLabel('Password').fill('long enough'); await sample.getByRole('button', {name: 'Continue'}).click();
-  // The servers step in the preview: the pretend site's two, and a typed address is kept and the walk goes on.
-  await sample.getByRole('heading', {name: 'Which servers should your hub use?'}).waitFor(); assert.equal(await sample.getByLabel('AIOStreams address').inputValue(), 'https://aiostreams.fortheweak.cloud'); assert.equal(await sample.getByLabel('AIOMetadata address').inputValue(), 'https://aiometadata.fortheweak.cloud');
-  await sample.getByLabel('AIOStreams address').fill('https://aiostreams.miraclx.workers.dev/'); await sample.getByRole('button', {name: 'Check and continue'}).click();
-  await sample.getByRole('heading', {name: /Which account/}).waitFor(); await sample.getByRole('button', {name: 'Back'}).click(); assert.equal(await sample.getByLabel('AIOStreams address').inputValue(), 'https://aiostreams.miraclx.workers.dev'); await sample.getByRole('button', {name: 'Use these'}).click();
+  // The servers step in the preview: the recorded site's two, chosen in advance; a typed address is kept and the walk goes on.
+  const sampleUp = sample.locator('#setup-aiostreams');
+  await sample.getByRole('heading', {name: 'Choose your servers'}).waitFor(); assert.equal(await sampleUp.inputValue(), 'https://aiostreams.fortheweak.cloud'); assert.equal(await sample.locator('#setup-aiometadata').inputValue(), 'https://aiometadata.fortheweak.cloud');
+  await sampleUp.fill('https://aiostreams.miraclx.workers.dev/'); await sample.getByRole('button', {name: 'Check and continue'}).click();
+  await sample.getByRole('heading', {name: /Which account/}).waitFor(); await sample.getByRole('button', {name: 'Back'}).click(); assert.equal(await sampleUp.inputValue(), 'https://aiostreams.miraclx.workers.dev'); await sample.getByRole('button', {name: 'Use these'}).click();
   await sample.getByRole('heading', {name: /Which account/}).waitFor(); await sample.getByLabel('TorBox API key').fill('any key'); await sample.getByRole('button', {name: 'Continue'}).click(); await sample.getByRole('heading', {name: 'What fills Home?'}).waitFor();
   await sample.getByLabel('TMDB API key').fill('any key'); await sample.getByRole('button', {name: 'Continue'}).click(); await sample.getByRole('heading', {name: /How should it pick/}).waitFor(); await sample.getByRole('button', {name: 'Continue'}).click();
   await sample.getByLabel('Name').fill('Zed'); await sample.getByRole('button', {name: 'Finish'}).click(); await sample.getByRole('heading', {name: 'Zed', exact: true}).waitFor(); await sample.locator('.share-text code').filter({hasText: '#/join/sample-zed'}).waitFor();

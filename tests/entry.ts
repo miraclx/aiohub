@@ -23,8 +23,9 @@ import type {NodeId} from '../src/graph';
 import {marked} from '../worker/graph';
 import {forgetPause} from '../worker/trakt';
 // The settings a test set (/api/__test/vars), over the ones the run started the Worker with. Only these names.
-const SETTABLE = new Set(['DAILY_REQUESTS', 'KEPT', 'KEPT_MB', 'HISTORY_KB', 'SERVER_UPTIME', 'RUN_EVERY_MINUTE']);
-let vars: {DAILY_REQUESTS?: string; KEPT?: string; KEPT_MB?: string; HISTORY_KB?: string; SERVER_UPTIME?: string; RUN_EVERY_MINUTE?: string} = {};
+// (The two servers chosen in advance, AIOSTREAMS_ORIGIN and AIOMETADATA_ORIGIN, set to null: a site that sets none, as a new one.)
+const SETTABLE = new Set(['DAILY_REQUESTS', 'KEPT', 'KEPT_MB', 'HISTORY_KB', 'SERVER_UPTIME', 'RUN_EVERY_MINUTE', 'AIOSTREAMS_ORIGIN', 'AIOMETADATA_ORIGIN']);
+let vars: {DAILY_REQUESTS?: string; KEPT?: string; KEPT_MB?: string; HISTORY_KB?: string; SERVER_UPTIME?: string; RUN_EVERY_MINUTE?: string; AIOSTREAMS_ORIGIN?: string; AIOMETADATA_ORIGIN?: string} = {};
 
 /* SQL split into its statements at each semicolon outside quotes, brackets and comments, as `wrangler d1 execute` splits it. */
 function statements(sql: string) {

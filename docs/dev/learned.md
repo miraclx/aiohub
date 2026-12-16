@@ -854,6 +854,23 @@ notifications, GR the source graph, TS the test suite) and a number. Confidence:
 - Code: `worker/native.ts` (leaving, LATE_EVERY, leftShown), `src/pages.tsx` (leavingLine)
 - Home: [failover.md](failover.md), Decided.
 
+### D-FO-3 No preset servers: the manager picks at setup, or Pick for me picks two healthy ones at random
+- Decided: 16 Dec, by the owner.
+- Reason: every new site started on one volunteer's public servers (wrangler.jsonc's AIOSTREAMS_ORIGIN and AIOMETADATA_ORIGIN), so a
+  public launch would have put every new hub on servers he never agreed to carry. No single volunteer should carry every new site.
+  Failover (D-FO-1) makes a pick cheap to get wrong: each side's list has a backup, and the hub moves everyone within about three
+  minutes if the one in use fails. So a random healthy pick is good enough, and it spreads new hubs across volunteers.
+- Rule: the repo's wrangler.jsonc sets no servers. At hub setup the manager picks a Home and posters server and a Streams server from
+  the public lists (named as the uptime tracker names them, with their 30-day uptime) or types an address. Pick for me chooses, per
+  side, two healthy servers at random: the first in use, the second its backup. Healthy: at least 98% up over 30 days (PICK_FLOOR,
+  about 14 hours down a month; most public servers clear it, so the spread stays wide), not unusable (player apps off), not failing
+  the site's own hourly check, and passing the add-a-server check now. One only: used with no backup. None: nothing changes. The
+  tracker down: the newest figures any hub here kept, else it says so and the typed address stays the way. An operator's
+  AIOSTREAMS_ORIGIN / AIOMETADATA_ORIGIN are pre-chosen, still changeable. Only for a hub nobody has been added to; no migration
+  touches an existing hub's servers.
+- Code: `worker/api.ts` (pickServers, setHost), `worker/uptime.ts` (pickableOf, PICK_FLOOR, knownUptimes), `src/pages.tsx` (SetupPage), `wrangler.jsonc`
+- Home: [setup.md](../setup.md), Choose your servers.
+
 ## Notifications
 
 ### D-NT-1 Notifications go to the device itself (Web Push), built in; an ntfy address is an extra place they also go
