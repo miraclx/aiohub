@@ -47,7 +47,7 @@
 - **Your language, and the subtitles that go with it.** Japanese audio starts with English subtitles for every line, and an
   English dub starts with none. A “Full” subtitle track is told apart from a “Signs” one, so anime never loses a line.
 - **The right file on top,** so auto-play is safe. When you ask for Dark, the files for Home Before Dark sink below Dark’s. So do
-  samples, files from the wrong year, and files with two episodes in one.
+  samples, files from the wrong year, files with two episodes in one, and fakes of a film still in cinemas.
 - **Your place follows the last screen you used.** Stop on the TV and carry on in bed: the paused TV can’t pull your place
   back.
 

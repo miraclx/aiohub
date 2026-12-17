@@ -2,6 +2,14 @@
 
 Newest first. Dates are the commit dates on `main`.
 
+## 2026-12-17
+
+- A fake of a film still in cinemas goes below the other versions. While TMDB lists no release of the film to watch at home (digital,
+  disc or TV, in any country), a version that says BluRay, WEB-DL or WEBRip goes down, and a copy filmed in a cinema keeps its place.
+  A series’ first film offered for a later one, under the shorter name the later one holds, goes down too when its length or its year
+  says it is the other film. For a film out in the last half year the hub asks TMDB for its release dates and its series, kept for
+  the hub, and asked again after a day while no home release is listed. learned:L-VR-01.
+
 ## 2026-12-16
 
 - Kinds of pick follow Arrange their Home, not Change playback. They are part of Home, so someone allowed to arrange their Home can

@@ -54,6 +54,9 @@ const FOUND = (where, ask) => ({
   'search/movie?dune': {results: [{id: 9131, title: 'Dune', vote_count: 900, release_date: '2021-09-15'}]}, 'search/movie?harbor lights': {results: [{id: 9132, title: 'Harbor Lights', vote_count: 400, release_date: '2001-01-01'}]},
 })[where.startsWith('search/') ? `${where}?${ask.get('query')?.toLowerCase()}` : where.startsWith('discover/') ? `${where}?${ask.get('with_keywords')}` : where];
 const TMDB = {
+  // A film a month in cinemas, in a series (kinOf, its release dates and its series): no release at home listed yet.
+  'movie/990140': {id: 990140, belongs_to_collection: {id: 990150}, release_dates: {results: [{iso_3166_1: 'US', release_dates: [{type: 3, release_date: `${inDays(-27)}T00:00:00.000Z`}]}, {iso_3166_1: 'GB', release_dates: [{type: 3, release_date: `${inDays(-28)}T00:00:00.000Z`}, {type: 1, release_date: `${inDays(-40)}T00:00:00.000Z`}]}]}},
+  'collection/990150': {name: 'The Ember Trials Collection', parts: [{id: 990141, title: 'The Ember Trials', original_title: 'The Ember Trials', release_date: '2012-03-12', vote_count: 21000}, {id: 990140, title: 'The Ember Trials: Dawn of the Harvest', original_title: 'The Ember Trials: Dawn of the Harvest', release_date: inDays(-27), vote_count: 40}]},
   'movie/5001': {belongs_to_collection: {id: 5100}}, 'movie/5002': {belongs_to_collection: null}, 'movie/5005': {belongs_to_collection: {id: 5200}}, 'collection/5200': {name: 'Small Series', parts: [{id: 5006, title: 'Small 7', release_date: '2020-01-01', vote_count: 90}, {id: 5007, title: 'Small 8', release_date: '2022-01-01', vote_count: 80}]},
   'collection/5100': {name: 'Sand Collection', parts: [{id: 5003, title: 'Sand', release_date: '2021-09-15', vote_average: 8, vote_count: 12000, poster_path: '/sand.jpg'}, {id: 5004, title: 'Sand: Part Two', release_date: '2024-02-27', vote_average: 8.2, vote_count: 9000, poster_path: '/sand2.jpg'}, {id: 5001, title: 'Sand: Part Three', release_date: '2099-12-18'}]},
   'person/11/movie_credits': {cast: [...films(61100, 12).map((item, n) => ({...item, vote_count: 900, vote_average: 5 + n / 10, order: n < 10 ? 1 : 9})), {id: 61190, title: 'As Themselves', release_date: '2020-01-01', vote_count: 5000, vote_average: 9, order: 0, character: 'Self'}, {id: 61191, title: 'Small Part', release_date: '2020-01-01', vote_count: 900, vote_average: 7, order: 3}]},
@@ -188,6 +191,9 @@ for (const one of VERSION_CASES) one.id = packedId(4, SHOWS[one.show].tmdb, one.
 // a country where the show's own item does not: the hub searches TMDB by the item's name (front.ts, kinOf). TMDB lists another
 // show under Dark's name (the stand-in below); Bridge's answer is kept already; TMDB has nothing for Kingdom's search. Each is
 // asked for S1E2, with versions as AIOStreams gives them: `audio` their audio languages.
+// TMDB's search under a made-up film series' names (kinOf; the test of a film still in cinemas).
+const EMBER = {'The Ember Trials: Dawn of the Harvest': [{id: 990140, title: 'The Ember Trials: Dawn of the Harvest', original_title: 'The Ember Trials: Dawn of the Harvest', vote_count: 40, release_date: inDays(-27)}],
+  'The Ember Trials': [{id: 990141, title: 'The Ember Trials', original_title: 'The Ember Trials', vote_count: 21000, release_date: '2012-03-12'}]};
 const KIN_SHOWS = {Dark: {imdb: 5753856, tmdb: 70523, series: 'Dark (2017)', versions: [['Home.Before.Dark.S01E02.1080p.WEB.mkv', 50, ['eng']], ['Dark.S01E02.German.1080p.WEB.mkv', 52, ['ger']], ['Dark.S01E02.1080p.NF.WEB-DL.mkv', 52, ['ger', 'eng']]]},
   'The Bridge': {imdb: 1733785, tmdb: 45016, series: 'The Bridge (2011)', versions: [['Under.the.Bridge.S01E02.1080p.mkv', 58, ['eng']], ['The.Bridge.S01E02.1080p.mkv', 58, ['swe']], ['The.Bridge.S01E02.720p.mkv', 58, ['swe', 'eng']]]},
   Kingdom: {imdb: 6611916, tmdb: 70593, series: 'Kingdom (2019)', versions: [['Kingdom.S01E02.1080p.mkv', 50, ['kor']], ['Kingdom.S01E02.720p.mkv', 51, ['kor']]]}};
@@ -494,6 +500,8 @@ const standIn = async (request, answer) => {
     if (ask.get('api_key') !== 'good-tmdb-key') return send(401, {});
     // A search by a show's name (front.ts, kinOf): Dark's own entry, a longer name that holds it, and one with too few votes.
     if (where === 'search/tv') return ask.get('query') !== 'Dark' ? send(404, {}) : send(200, {page: 1, total_pages: 1, results: [{id: 70523, name: 'Dark', original_name: 'Dark', vote_count: 6400}, {id: 97175, name: 'Home Before Dark', original_name: 'Home Before Dark', vote_count: 250}, {id: 97176, name: 'Dark Winds', original_name: 'Dark Winds', vote_count: 2}]});
+    // A search by a film's name (kinOf): the made-up series' newest film lists itself alone, as TMDB's search of a long name does.
+    if (where === 'search/movie' && EMBER[ask.get('query') ?? '']) return send(200, {page: 1, total_pages: 1, results: EMBER[ask.get('query')]});
     // Under a limit no director here has a rated film.
     // A title's details with more appended (`append_to_response`: a film's release dates, a show's content ratings, as one answer):
     // its own entry with each part from its entry, or from the part's own path (`movie/550/release_dates`). Each part is noted as
@@ -1595,6 +1603,45 @@ test('the right file first, with TMDB and her languages: another show’s longer
   assert.deepEqual(await offered(kingdom.episode), VERSIONS.get(kingdom.episode).sources); await settle(() => searches() - before === 2);
   assert.equal(searches() - before, 2); assert.deepEqual(kinRow(kingdom), []);
 });
+// A film still in cinemas (front.ts, kinOf; versions.ts, shorter and not out). Beside the search of its name, TMDB is asked once for
+// its release dates and once for its series, kept by hub with the search, so a later play asks nothing. Its series' first film
+// (offered as a BluRay, read under the series' shorter name) and a home release of it go below a copy filmed in a cinema. A film
+// out long ago asks for neither; with TMDB not answering, the versions come as sent and nothing is kept. Made-up names.
+test('a film still in cinemas: TMDB is asked once for its release dates and its series, kept by hub; its series’ first film and a home release of it go below a cinema copy; a film out long ago asks for neither; TMDB not answering moves nothing', async () => {
+  const year = Number(inDays(-27).slice(0, 4)), fresh = packedId(1, 990140), old = packedId(1, 990141), down = packedId(1, 990142);
+  const files = [['The.Ember.Trials.1080p.BluRay.x264.mkv', 142.6, '⚡ 🚀 1080p · BluRay · AVC\n🎬 The Ember Trials\n📦 2.15 GB · ⏱️ 2h 22m'], ['The.Ember.Trials.720p.WEB-DL.mkv', 159, '⏳ 🚀 720p · WEB-DL · AVC\n🎬 The Ember Trials (2012)\n📦 1.4 GB'],
+    [`The.Ember.Trials.Dawn.of.the.Harvest.${year}.1080p.HDCAM.x264.mkv`, 158, `⚡ 🚀 1080p · CAM\n🎬 The Ember Trials Dawn Of The Harvest (${year})`]];
+  const put = (id, name, held, versions, runtime) => {
+    HELD[id] = {Id: id, Type: 'Movie', Name: name, ...held};
+    VERSIONS.set(id, {item: {id, name, year: Number(String(held.PremiereDate).slice(0, 4)), runtime}, sources: versions.map(([file, length, label], n) => ({Id: n === 0 ? id : `ms${n}${id.slice(-6)}`, Name: label, Path: `https://addon.test/play/k1/${file}`, Protocol: 'Http', IsRemote: true, SupportsDirectPlay: true, Container: 'mkv', RunTimeTicks: length * 6e8}))});
+  };
+  put(fresh, 'The Ember Trials: Dawn of the Harvest', {PremiereDate: `${inDays(-27)}T00:00:00.0000000Z`, ProviderIds: {Tmdb: '990140'}}, files, 159);
+  put(old, 'The Ember Trials', {PremiereDate: '2012-03-12T00:00:00.0000000Z', ProviderIds: {Tmdb: '990141'}}, [['The.Ember.Trials.2012.1080p.BluRay.mkv', 142, '⚡ 🚀 1080p · BluRay\n🎬 The Ember Trials (2012)'], ['The.Ember.Trials.2012.720p.WEB.mkv', 142, '⚡ 🚀 720p · WEB\n🎬 The Ember Trials (2012)']], 142);
+  put(down, 'The Ember Trials: Dawn of the Harvest', {PremiereDate: `${inDays(-27)}T00:00:00.0000000Z`, ProviderIds: {Tmdb: '990142'}}, files, 159);
+  const offered = async id => {const got = await raw(`/Items/${id}/PlaybackInfo?UserId=${jf}`, token, {method: 'POST', body: JSON.stringify({UserId: jf})}); assert.equal(got.status, 200, got.text); return JSON.parse(got.text).MediaSources;};
+  const settle = async check => {for (let i = 0; i < 50 && !check(); i++) await new Promise(done => setTimeout(done, 100));};
+  const asked = path => fake.tmdb.filter(where => where === path).length, kinRow = id => sql(`SELECT hub, person, items FROM rows_cache WHERE kind = 'kin:${id.replace(/-/g, '')}'`);
+  try {
+    // Opened, then played twice: the camcorder copy first, under the film's own id; the first film's two below. TMDB asked once each.
+    assert.equal((await raw(`/Users/${jf}/Items/${fresh}`, token)).status, 200); await settle(() => kinRow(fresh).length);
+    for (const time of [1, 2]) {
+      const sources = await offered(fresh);
+      assert.deepEqual(sources.map(source => fileOf(source.Path)), [files[2][0], files[0][0], files[1][0]], `play ${time}`); assert.equal(sources[0].Id, fresh);
+    }
+    assert.deepEqual(['search/movie', 'movie/990140', 'movie/990140/release_dates', 'collection/990150'].map(path => asked(path) > 0), [true, true, true, true]);
+    assert.deepEqual([asked('movie/990140'), asked('collection/990150')], [1, 1]);
+    const [kept] = kinRow(fresh);
+    assert.deepEqual([kept.person, JSON.parse(kept.items)], ['#tmdb', {title: 'The Ember Trials: Dawn of the Harvest', names: ['The Ember Trials: Dawn of the Harvest', 'The Ember Trials: Dawn of the Harvest'], others: [], parts: [{name: 'The Ember Trials', original: 'The Ember Trials', votes: 21000, year: 2012}], home: ''}]);
+    // Out since 2012: searched for, never its release dates or series; its versions as they came.
+    assert.equal((await raw(`/Users/${jf}/Items/${old}`, token)).status, 200); await settle(() => kinRow(old).length);
+    assert.deepEqual(await offered(old), VERSIONS.get(old).sources); assert.equal(asked('movie/990141'), 0);
+    assert.deepEqual(JSON.parse(kinRow(old)[0].items), {title: 'The Ember Trials', names: ['The Ember Trials', 'The Ember Trials'], others: []});
+    // TMDB not answering: the versions as they came (10% short is inside what the length rule allows), and nothing kept.
+    fake.tmdbDown = true; const before = asked('movie/990142');
+    assert.equal((await raw(`/Users/${jf}/Items/${down}`, token)).status, 200); await settle(() => asked('movie/990142') > before);
+    assert.deepEqual(await offered(down), VERSIONS.get(down).sources); assert.deepEqual(kinRow(down), []);
+  } finally {fake.tmdbDown = false; for (const id of [fresh, old, down]) {delete HELD[id]; VERSIONS.delete(id);}}
+});
 // A look-up of a title's facts or TMDB names left in this running copy by a request that was cut off (learned:L-CF-03): it rejects in
 // every later request ("This promise was created by a request that has since ended"), and kept an hour it failed every answer for
 // that person and title (502). Never now: the request looks up itself, the versions come arranged as ever, and what it found is kept,
@@ -1647,7 +1694,7 @@ test('an episode of a long show is looked up in its own season’s list, with th
    them (tests/versions-study.json.gz: the 114 titles it was worked out on, the 65 fresh ones it was checked on, and the 54 titles
    of the subtitles study). No hub is needed: these call versions.ts as it is. */
 const STUDY = JSON.parse(gunzipSync(readFileSync(new URL('./versions-study.json.gz', import.meta.url))).toString());
-const {arranged, reasons, suspect} = await import('../worker/versions.ts');
+const versionsCode = await import('../worker/versions.ts'), {arranged, reasons, suspect} = versionsCode;
 // A recorded version as an app is sent it: its names in its link (as the study rebuilt them), its measured length, its size and
 // the label's 🎬 line under a first line.
 const studied = list => list.versions.map(([file, folder, route, ticks, size, line]) => {
@@ -1684,6 +1731,21 @@ test('the right file first, by the versions study: on all 179 recorded lists the
   // Small: all 3,422 versions of the 179 lists are worked out in well under a second (about 0.1 s on a laptop).
   assert.equal(versions, 3422); assert.equal(moved, 204); assert.ok(took < 1500, `${took} ms`);
 });
+/* Shorter (17 Dec 2026), on the study's 54 films: TMDB's search of a film's own name never listed a shorter name it holds, so the rule
+   moves nothing there (the test above). At worst, were TMDB to list as another film (many votes, with no year or a far one) each of
+   the 10 names AIOStreams read that a film's own name holds (a parser's cut: "Batman" for The Batman, "Departed", "Hacksaw"), still
+   nothing more moves: their lengths and years are the film's. */
+test('the right file first, by the versions study: shorter moves no more on the 54 recorded films even were TMDB to list each name a parser cut from a film’s own as another film', () => {
+  const {readName, plain} = versionsCode;
+  let names = 0;
+  for (const list of [...STUDY.fifth, ...STUDY.eleventh].filter(list => list.facts.film)) {
+    const sources = studied(list), kin = kinOf(list), own = plain(list.kin.title), was = movedOf(reasons(sources, list.facts, kin));
+    const cut = [...new Set(list.versions.map(version => readName(version[5])).filter(name => name && plain(name) !== own && own.includes(plain(name))))];
+    names += cut.length;
+    for (const year of [undefined, 1950]) assert.deepEqual(movedOf(reasons(sources, list.facts, {...kin, parts: cut.map(name => ({name, original: name, votes: 100, year}))})), was, `${list.what} ${year}`);
+  }
+  assert.equal(names, 10);
+});
 // Each rule on its own, as small cases that show what it is for. Names are made up; lengths in minutes.
 const version = (file, length = 0, name = '', size = 2e9) => ({Path: `https://files.example/play/${encodeURIComponent(file)}`, RunTimeTicks: length * 6e8, Size: size, Name: `⚡ 🚀 1080p${name ? `\n🎬 ${name} · S01 E04` : ''}`});
 const episode = (name, runtime, extra = {}) => ({runtime, years: [2017, 2020], name: ` ${name.toLowerCase()} `, own: ' the past and the present ', others: [], number: 4, episode: ' the past and the present ', title: name, ...extra});
@@ -1718,6 +1780,48 @@ test('the right file first, by the versions study: a length is not judged on ano
   // Title: another episode's title straight before this episode's number is the season's name; elsewhere it still goes down.
   const ippo = episode('Fighting Spirit', 25, {number: 15, own: ' itagakis debut fight ', episode: ' itagaki s debut fight ', others: [' new challenger ', ' the first step ']});
   assert.equal(why([version('Hajime no Ippo - New Challenger - 15.mkv', 23), version('[SZN] Hajime no Ippo New Challenger - 015 [720p].mkv'), version('Hajime.no.Ippo.S02E15.New.Challenger.mkv'), version('Hajime no Ippo - The First Step - 15.mkv')], ippo, null), '- - title -');
+});
+/* Shorter and not out (17 Dec 2026; versions.ts): a film in cinemas a month, offered first its series' first film as a BluRay, read
+   by AIOStreams under the series' shorter name and 10% short of the film's length (inside the 15% the length rule allows). Made-up
+   names: the first film came out in 2012 and runs 142 minutes, the new one 159. Lengths in minutes; a version with no length the
+   server could not measure (it is given the film's). */
+const reel = (file, length, label) => ({Path: `https://files.example/play/${encodeURIComponent(file)}`, RunTimeTicks: length * 6e8, Size: 2e9, Name: label});
+test('the right file first, a film still in cinemas: its series’ first film under the shorter name goes down, and so does a home release of it before there is one; a camcorder copy stays, a parser’s cut of its own name stays, a later film named by its series’ short name stays, a film out at home and TMDB not answering move nothing', () => {
+  const dawn = {runtime: 159, years: [2026, 2026], name: ' the ember trials dawn of the harvest ', own: '', others: [], film: true, title: 'The Ember Trials: Dawn of the Harvest'};
+  const first = {name: 'The Ember Trials', original: 'The Ember Trials', votes: 21000, year: 2012}, kindling = {name: 'The Ember Trials: Kindling', original: 'The Ember Trials: Kindling', votes: 18000, year: 2013};
+  const kin = {title: 'The Ember Trials: Dawn of the Harvest', names: ['The Ember Trials: Dawn of the Harvest'], others: [], parts: [first, kindling], home: ''};
+  // The first film twice (measured, and with its year in the label only), the new film filmed in a cinema, and a copy of it whose
+  // name the parser cut at the dash (its file carries the film's whole name).
+  const offered = [reel('The.Ember.Trials.1080p.BluRay.x264.mkv', 142.6, '⚡ 🚀 1080p · BluRay · AVC\n🎬 The Ember Trials\n📦 2.15 GB · ⏱️ 2h 22m'),
+    reel('The.Ember.Trials.720p.WEB-DL.mkv', 159, '⏳ 🚀 720p · WEB-DL · AVC\n🎬 The Ember Trials (2012)\n📦 1.4 GB'),
+    reel('The.Ember.Trials.Dawn.of.the.Harvest.2026.1080p.HDCAM.x264.mkv', 158, '⚡ 🚀 1080p · CAM\n🎬 The Ember Trials Dawn Of The Harvest (2026)'),
+    reel('The Ember Trials - Dawn of the Harvest (2026) 1080p HDTS.ts', 157, '⚡ 🚀 1080p · TS\n🎬 The Ember Trials (2026)')];
+  assert.equal(why(offered, dawn, kin), 'shorter shorter - -');
+  assert.deepEqual(arranged(offered, dawn, 'v0', kin).sources.map(source => offered.indexOf(source)), [2, 3, 0, 1]);
+  // Each rule alone sinks both: the series not asked (not out alone), or the film out at home (shorter alone, as its file is not
+  // this film's whatever its source).
+  assert.equal(why(offered, dawn, {...kin, parts: undefined}), 'unreleased unreleased - -');
+  assert.equal(why(offered, dawn, {...kin, home: inDays(-10)}), 'shorter shorter - -');
+  assert.equal(why(offered, dawn, {...kin, parts: undefined, home: inDays(30)}), 'unreleased unreleased - -', 'a day at home still to come: not out yet');
+  // Out at home already, and its series not asked: nothing. TMDB not answering (no answer, or its release dates and series not
+  // answered): nothing; the rules of before move nothing either (10% short is inside what the length rule allows).
+  assert.equal(why(offered, dawn, {...kin, parts: undefined, home: inDays(-10)}), '- - - -');
+  assert.equal(why(offered, dawn, null), '- - - -');
+  assert.equal(why(offered, dawn, {title: kin.title, names: [], others: null}), '- - - -');
+  // Only the fakes offered: every version is suspect, so none moves.
+  assert.equal(arranged(offered.slice(0, 2), dawn, 'v0', kin).moved, 0);
+  // Not a home release: one filmed in a cinema, a screener, and one that says neither. A name the series holds that TMDB lists with
+  // too few votes is no other work. Never an episode.
+  assert.equal(why([reel('The.Ember.Trials.Dawn.of.the.Harvest.2026.TELESYNC.mkv', 159, '⚡ 🚀 1080p'), reel('The.Ember.Trials.Dawn.of.the.Harvest.2026.DVDSCR.mkv', 159, '⚡ 🚀 480p'), reel('The.Ember.Trials.Dawn.of.the.Harvest.2026.mkv', 159, '⚡ 🚀 1080p'), offered[1]], dawn, {...kin, parts: undefined}), '- - - unreleased');
+  assert.equal(why(offered, dawn, {...kin, parts: [{...first, votes: 2}], home: inDays(-10)}), '- - - -');
+  assert.equal(why(offered, {...dawn, film: false}, kin), '- - - -');
+  // The series' second film, named by the series' short name by its right release (its length and its year): it stays. The first
+  // film's, at about the same length but with the first film's year in its label (a year from this one's, which the year rule
+  // allows), goes down. Out at home long ago.
+  const second = {runtime: 146, years: [2013, 2013], name: ' the ember trials kindling ', own: '', others: [], film: true, title: 'The Ember Trials: Kindling'};
+  const its = {title: 'The Ember Trials: Kindling', names: ['The Ember Trials: Kindling'], others: [], parts: [first], home: '2014-03-07'};
+  assert.equal(why([reel('The.Ember.Trials.2013.1080p.BluRay.x264.mkv', 146.2, '⚡ 🚀 1080p · BluRay\n🎬 The Ember Trials (2013)'), reel('The.Ember.Trials.1080p.WEBRip.mkv', 146, '⚡ 🚀 1080p · WEBRip\n🎬 The Ember Trials'),
+    reel('The.Ember.Trials.Kindling.2013.720p.BluRay.mkv', 146, '⚡ 🚀 720p · BluRay\n🎬 The Ember Trials Kindling (2013)'), reel('Ember.Trials.1080p.BDRip.mkv', 146, '⏳ 🚀 1080p · BDRip\n🎬 The Ember Trials (2012)')], second, its), '- - - shorter');
 });
 test('the right file first, the person’s language: a first version whose audio is known and not theirs, with no subtitle of theirs, gives its place to the next unsuspected one ready the same way that they can follow; on the 54 titles of the subtitles study that moves two', () => {
   const reader = {audio: ['eng', 'en'], subtitles: ['eng', 'en'], marks: ['⚡', '⏳', '☁️']}, facts = {runtime: 0, years: null, name: '', own: '', others: []};

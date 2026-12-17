@@ -669,7 +669,7 @@ async function scrobble(env: Env, hub: string, seat: Seat, kind: 'start' | 'prog
 /* What Trakt knows a title by, asked of the person's own server once and kept with the play ('' when there is nothing usable).
    A film by its own ids; an episode by its show's, with its season and number (AIOMetadata episodes carry no ids of their own). */
 const aboutOf = async (seat: Seat, id: string) => (await fetch(`${seat.base}/Users/${seat.upId}/Items?Ids=${encodeURIComponent(id)}&Fields=ProviderIds`, {headers: {accept: 'application/json', authorization: asPerson(seat)}})
-  .then(answer => answer.ok ? answer.json() : null).catch(() => null) as {Items?: {Type?: string; Name?: string; SeriesId?: string; SeriesName?: string; ParentIndexNumber?: number; IndexNumber?: number; ProviderIds?: Record<string, string>}[]} | null);
+  .then(answer => answer.ok ? answer.json() : null).catch(() => null) as {Items?: {Type?: string; Name?: string; SeriesId?: string; SeriesName?: string; ParentIndexNumber?: number; IndexNumber?: number; PremiereDate?: string; ProductionYear?: number; ProviderIds?: Record<string, string>}[]} | null);
 const traktIds = (provider: Record<string, string> = {}) => {const tmdb = Number(provider.Tmdb), imdb = /^tt\d+$/.test(provider.Imdb ?? '') ? provider.Imdb : ''; return {...(tmdb > 0 ? {tmdb} : {}), ...(imdb ? {imdb} : {})};};
 async function idsOf(env: Env, hub: string, seat: Seat, item: string): Promise<string | null> {
   const ask = (id: string) => aboutOf(seat, id);
@@ -1758,22 +1758,46 @@ function factsFor(seat: Seat, item: string, playback: boolean): Promise<Facts | 
    with them when nobody has asked in three days (foryou.ts), or now and then here. The name searched for and the title's TMDB id
    come from the person's own server (its item: an episode's SeriesName can carry a year or a country). With no TMDB key, no TMDB
    id, or no answer, `others` is null (no kin; the length exception is made as if no same-name work existed) and nothing is kept,
-   so it is asked again after an hour. Only titles, never anything about a person, are sent to TMDB. */
-const KEEP_KIN = 3 * 86400, KIN = (title: string) => `kin:${title.toLowerCase().replace(/-/g, '')}`;
+   so it is asked again after an hour. Only titles, never anything about a person, are sent to TMDB.
+   For a film out in the last half year (RECENT: by the first day their server names, else its year), TMDB is asked twice more,
+   beside the search: for its details with its release dates (one call: `home`, the first day it is out at home, for a fake of a
+   film still in cinemas), and, when TMDB puts it in a series, for that series' films (`parts`, for its series' first film offered
+   in its place). For an older film, or a show, neither is asked. When either of those fails, nothing is kept (asked again after an hour); while
+   TMDB lists no release at home yet, what is kept is asked again after a day (KEEP_SOON), so a date listed since is seen. */
+const KEEP_KIN = 3 * 86400, KEEP_SOON = 86400, RECENT = 183 * 86400, KIN = (title: string) => `kin:${title.toLowerCase().replace(/-/g, '')}`;
+type Dated = {release_date?: string; first_air_date?: string};
+const yearOf = (work: Dated) => Number((work.release_date || work.first_air_date || '').slice(0, 4)) || 0;
+// A film whose first day (their server's PremiereDate), else its year, is within RECENT of now, or later.
+const recentFilm = (item: {PremiereDate?: string; ProductionYear?: number} | undefined) => {
+  const day = Date.parse(item?.PremiereDate ?? ''), since = Date.now() - RECENT * 1000;
+  return day ? day >= since : Number(item?.ProductionYear) >= new Date(since).getUTCFullYear();
+};
 function kinOf(env: Env, seat: Seat, item: string): Promise<Kin | null> | undefined {
   const {kind, show} = packedKind(item), title = kind === 4 ? show : kind === 1 ? item : '';
   if (!title) return undefined;
   return lookUp(seat, KIN(title), async () => {
     const row = await env.DB.prepare('SELECT at, items FROM rows_cache WHERE hub = ? AND person = ? AND kind = ?').bind(seat.hub, TMDB_OWNER, KIN(title)).first<{at: number; items: string}>().catch(() => null);
-    try {if (row && now() - row.at < KEEP_KIN) return JSON.parse(row.items) as Kin;} catch {/* asked again */}
+    try {const kept = row ? JSON.parse(row.items) as Kin : null; if (kept && now() - row!.at < (kept.home === '' ? KEEP_SOON : KEEP_KIN)) return kept;} catch {/* asked again */}
     const it = (await aboutOf(seat, title))?.Items?.[0], name = it?.Name?.replace(/[【】]/g, '') ?? '';
     if (!name) return null;
     const packed = unpacked(title), id = Number(packed?.id.startsWith('tmdb:') ? packed.id.slice(5) : it?.ProviderIds?.Tmdb) || 0, key = id ? await getSecret<string>(env, seat.hub, HUB_OWNER, 'key:tmdb') : null;
-    const got = key ? await fetch(`${env.TMDB_API ?? 'https://api.themoviedb.org/3'}/search/${kind === 1 ? 'movie' : 'tv'}?query=${encodeURIComponent(name)}&api_key=${encodeURIComponent(key)}`, {headers: {accept: 'application/json', 'user-agent': 'AIOHub/1.0'}})
-      .then(answer => answer.ok ? answer.json() : null).catch(() => null) as {results?: {id?: number; name?: string; title?: string; original_name?: string; original_title?: string; original_language?: string; vote_count?: number}[]} | null : null;
-    if (!Array.isArray(got?.results)) return {title: name, names: [], others: null};
+    const ask = (path: string) => fetch(`${env.TMDB_API ?? 'https://api.themoviedb.org/3'}/${path}${path.includes('?') ? '&' : '?'}api_key=${encodeURIComponent(key ?? '')}`, {headers: {accept: 'application/json', 'user-agent': 'AIOHub/1.0'}})
+      .then(answer => answer.ok ? answer.json() : null).catch(() => null);
+    type Found = Dated & {id?: number; name?: string; title?: string; original_name?: string; original_title?: string; original_language?: string; vote_count?: number};
+    const workOf = (work: Found) => {const year = yearOf(work); return {name: work.name ?? work.title ?? '', original: work.original_name ?? work.original_title ?? '', votes: work.vote_count ?? 0, ...(year ? {year} : {})};};
+    const recent = !!key && kind === 1 && recentFilm(it);
+    const [got, details] = key ? await Promise.all([ask(`search/${kind === 1 ? 'movie' : 'tv'}?query=${encodeURIComponent(name)}`) as Promise<{results?: Found[]} | null>,
+      recent ? ask(`movie/${id}?append_to_response=release_dates`) as Promise<{belongs_to_collection?: {id?: number} | null; release_dates?: {results?: {release_dates?: {type?: number; release_date?: string}[]}[]}} | null> : null]) : [null, null];
+    // The film's release dates (types 4 digital, 5 disc, 6 TV, in any country): the first; '' for none listed; none when TMDB lists no date at all.
+    const dates = (details?.release_dates?.results ?? []).flatMap(place => place.release_dates ?? []).filter(one => /^\d{4}-\d\d-\d\d/.test(one.release_date ?? ''));
+    const home = dates.length ? dates.filter(one => [4, 5, 6].includes(Number(one.type))).map(one => one.release_date!.slice(0, 10)).sort()[0] ?? '' : undefined;
+    const series = Number(details?.belongs_to_collection?.id) || 0, of = series ? await ask(`collection/${series}`) as {parts?: Found[]} | null : null;
+    const parts = Array.isArray(of?.parts) ? of.parts.filter(work => work.id !== id && (work.vote_count ?? 0) >= 3).map(workOf) : undefined;
+    const more = {...(parts ? {parts} : {}), ...(home !== undefined ? {home} : {})}, whole = !recent || (!!details && (!series || !!parts));
+    if (!Array.isArray(got?.results)) return {title: name, names: [], others: null, ...more};
     const self = got.results.find(work => work.id === id), names = [self?.name ?? self?.title, self?.original_name ?? self?.original_title].filter((text): text is string => !!text);
-    const kin: Kin = {title: name, names, ...(typeof self?.original_language === 'string' && self.original_language ? {language: self.original_language.slice(0, 20)} : {}), others: got.results.filter(work => work.id !== id && (work.vote_count ?? 0) >= 3).map(work => ({name: work.name ?? work.title ?? '', original: work.original_name ?? work.original_title ?? '', votes: work.vote_count ?? 0}))};
+    const kin: Kin = {title: name, names, ...(typeof self?.original_language === 'string' && self.original_language ? {language: self.original_language.slice(0, 20)} : {}), others: got.results.filter(work => work.id !== id && (work.vote_count ?? 0) >= 3).map(workOf), ...more};
+    if (!whole) return kin;
     const tidy = Math.random() < 0.02 ? [env.DB.prepare("DELETE FROM rows_cache WHERE hub = ? AND person = ? AND kind LIKE 'kin:%' AND at < ?").bind(seat.hub, TMDB_OWNER, now() - KEEP_KIN)] : [];
     await env.DB.batch([env.DB.prepare('INSERT INTO rows_cache (hub, person, kind, at, items) VALUES (?, ?, ?, ?, ?) ON CONFLICT (hub, person, kind) DO UPDATE SET at = excluded.at, items = excluded.items').bind(seat.hub, TMDB_OWNER, KIN(title), now(), JSON.stringify(kin)), ...tidy]).catch(() => null);
     return kin;
