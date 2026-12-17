@@ -52,7 +52,7 @@ import type {Env} from './util';
 import {keepZone, knownZone, yearOf} from './year';
 import {knownUptimes, pickableOf, reachOf, shuffled, uptimeOf, uptimeOff} from './uptime';
 import type {Uptime} from './uptime';
-import {TESTING, USED, WAITED, allowance, runEvery, blocked, stayed, checkPassword, failed, getSecret, guesses, hashPassword, hosted, logged, loggedOn, newCode, newId, newPassword, newPin, newRecoveryCode, newToken, now, plain, putSecret, routeOf, same, sha, stamp, unseal, webPlayer} from './util';
+import {TESTING, USED, WAITED, allowance, runEvery, blocked, stayed, pausedOf, checkPassword, failed, getSecret, guesses, hashPassword, hosted, logged, loggedOn, newCode, newId, newPassword, newPin, newRecoveryCode, newToken, now, plain, putSecret, routeOf, same, sha, stamp, unseal, webPlayer} from './util';
 
 const TAKEN = 'Someone in this hub already has that name';
 class Bad extends Error {constructor(public status: number, message: string, public until = 0) {super(message);}}
@@ -449,7 +449,8 @@ const silentOf = (rows: unknown[]) => {
 /* `usage`, when given, gets each person's requests today against their daily limit (with what was added today), for their own notifications
    (members.ts); and their players left paused and still reporting often (`players`, by device: when each was paused, last heard, and the
    reports in this pause), as the manager's lines find them but from the first report, not from USED_FROM: theirs is weighed against what
-   is left of their own limit (owner, 12 Dec: learned:D-NT-2). Within this hub's look, by person. */
+   is left of their own limit (owner, 12 Dec: learned:D-NT-2). `paused` is the hub's one rule for playing nothing now (util.ts, pausedOf,
+   as pausedSql): their own pause, their group's, or having left. Within this hub's look, by person. */
 export interface Usage {id: string; count: number; limit: number; paused: boolean; left: boolean; refused?: number; players?: Player[]}
 export async function needsNow(env: Env, hub: {id: string; data: string}, time: number, usage?: Usage[]): Promise<{person: {id: string; name: string}; key: string; text: string; left?: true}[]> {
   const data = JSON.parse(hub.data) as HubData;
@@ -476,10 +477,10 @@ export async function needsNow(env: Env, hub: {id: string; data: string}, time: 
   const syncOf = syncsOf(syncs.results as SyncRow[]), told = (tolds.results[0] as {at: number} | undefined)?.at;
   const levelOf = new Map((levels.results as {person: string; failing: number | null; fault: string | null}[]).map(row => [row.person, {failing: row.failing, why: row.fault}]));
   const owedOf = new Map((owed.results as {person: string; owed: number}[]).map(row => [row.person, Math.floor(row.owed / 1000)]));
-  const budget = budgetOf(env, data.budget), groupShares = new Map((groups.results as {id: string; data: string}[]).map(group => [group.id, (JSON.parse(group.data) as GroupData).settings?.dailyShare]));
-  const limits = persons.map(row => ({id: row.id, limit: limitOf(shareOf((JSON.parse(row.data) as PersonData).settings?.dailyShare, groupShares.get(row.grp), data.defaults.dailyShare), budget)}));
+  const budget = budgetOf(env, data.budget), groupOf = new Map((groups.results as {id: string; data: string}[]).map(group => [group.id, JSON.parse(group.data) as GroupData]));
+  const limits = persons.map(row => ({id: row.id, limit: limitOf(shareOf((JSON.parse(row.data) as PersonData).settings?.dailyShare, groupOf.get(row.grp)?.settings?.dailyShare, data.defaults.dailyShare), budget)}));
   const spent = pastOf(counts.results as CountRow[], limits);
-  if (usage) {const by = new Map((counts.results as CountRow[]).filter(row => row.person).map(row => [row.person, row])); for (const [n, row] of persons.entries()) {const got = by.get(row.id); usage.push({id: row.id, count: got?.count ?? 0, limit: limits[n].limit ? limits[n].limit + (got?.extra ?? 0) : 0, paused: !!row.paused, left: !!row.left_at, ...(accountRefused.get(row.id) ? {refused: accountRefused.get(row.id)} : {})});}}
+  if (usage) {const by = new Map((counts.results as CountRow[]).filter(row => row.person).map(row => [row.person, row])); for (const [n, row] of persons.entries()) {const got = by.get(row.id); usage.push({id: row.id, count: got?.count ?? 0, limit: limits[n].limit ? limits[n].limit + (got?.extra ?? 0) : 0, paused: pausedOf(row, groupOf.get(row.grp)), left: !!row.left_at, ...(accountRefused.get(row.id) ? {refused: accountRefused.get(row.id)} : {})});}}
   const quiet = silentOf(silent.results), failingIn = signinOf(signins.results);
   const shown = persons.map(row => {const link = traktOf[row.id], sync = syncOf.get(row.id); return {id: row.id, name: row.name, paused: !!row.paused, ...(row.left_at ? {left: row.left_at} : {}), made: row.created, ready: linked.has(row.id), over: spent.has(row.id), ...(quiet.has(row.id) ? {silent: quiet.get(row.id)} : {}), ...(failingIn.has(row.id) ? {signin: failingIn.get(row.id)} : {}),
     ...(owedOf.has(row.id) ? {historyOwed: owedOf.get(row.id)} : {}), history: link ? {again: link.again} : null, level: levelOf.get(row.id) ?? null,

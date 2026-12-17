@@ -169,8 +169,11 @@ export const now = () => Math.floor(Date.now() / 1000);
    nobody's (the hub's own, '#hub') is never passed by. */
 /* Whether someone plays nothing now, as SQL, from their `people` row (`p`) and their group's (`g`, joined by the caller; none, not paused):
    Pause playing, theirs or their group's, or they left the hub. The one rule: an app's seat (front.ts, seatOf) and anything said to them
-   (year.ts, yearTold) read it, so the two cannot drift apart. */
+   (year.ts, yearTold; members.ts, through pausedOf) read it, so the two cannot drift apart. */
 export const pausedSql = (p: string, g: string) => `(${p}.paused OR ${p}.left_at > 0 OR coalesce(json_extract(${g}.data, '$.paused'), 0))`;
+/* The same rule for rows already read: their `people` row and their group's data, parsed (none, not paused). For a look that has every
+   person of a hub read already (api.ts, needsNow, for members.ts). Kept beside pausedSql, in its words, so the two say one thing. */
+export const pausedOf = (p: {paused?: number | boolean | null; left_at?: number | null}, g?: {paused?: unknown} | null) => !!(p.paused || (p.left_at ?? 0) > 0 || g?.paused);
 export const stayed = (hub: string, person: string) => `NOT EXISTS (SELECT 1 FROM people away WHERE away.hub = ${hub} AND away.id = ${person} AND away.left_at > 0)`;
 /* How often the background work runs, in milliseconds (index.ts): every minute with RUN_EVERY_MINUTE on, else every five. The schedule
    (wrangler.jsonc) is every minute either way: with the setting off, a run between the fifth minutes ends at once, after one read

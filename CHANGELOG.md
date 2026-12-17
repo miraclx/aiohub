@@ -2,6 +2,13 @@
 
 Newest first. Dates are the commit dates on `main`.
 
+## 2026-12-18
+
+- A paused group now quiets its members’ notifications, as pausing one person always has. Someone in a paused group is no longer told
+  their daily limit is near or reached, that Trakt needs them to sign in or isn’t taking their plays, that an app isn’t sending their
+  progress, or that a player was left paused. Once the group’s pause ends, anything still true is told as usual. What they ask for
+  themselves (Send a test) and Watch Together’s notes from other members still reach them, paused or not. learned:D-NT-2.
+
 ## 2026-12-17
 
 - Your year. From 26 Dec, each person’s Activity starts with their year in review: how long they watched, their top titles, their

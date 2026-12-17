@@ -2133,7 +2133,7 @@ test('when the day starts again is said as a length of time: under an hour below
   // As said: at 22:30 UTC "in about 2 hours", at 23:30 "in under an hour", just past midnight a whole day.
   assert.deepEqual([midnight - 5400, midnight - 1800, midnight + 60].map(time => inAbout(untilReset(time))), ['in about 2 hours', 'in under an hour', 'in about 24 hours']);
 });
-test('a member’s own notifications, in words: nearing the daily limit (the share used), reached it with how long until plays start again (a length of time, never a clock time), Trakt to sign in to again, an app that stopped reporting plays by its name; never while paused or after leaving; each kind at most once a day, a limit once a UTC day, the others once while they stay', {skip: !process.features.typescript}, async () => {
+test('a member’s own notifications, in words: nearing the daily limit (the share used), reached it with how long until plays start again (a length of time, never a clock time), Trakt to sign in to again, an app that stopped reporting plays by its name; never while paused, their group paused, or after leaving (the seat’s own rule); each kind at most once a day, a limit once a UTC day, the others once while they stay', {skip: !process.features.typescript}, async () => {
   const {linesOf, pick} = await bundled("export {linesOf, pick} from './worker/members';");
   const midnight = Date.UTC(2026, 11, 9) / 1000;
   const at = midnight + 17 * 3600 + 40 * 60, ada = {id: 'ada', count: 0, limit: 1000, needs: []}, said = lines => lines.map(line => [line.kind, line.key, line.title, line.body, line.open]);
@@ -2145,6 +2145,19 @@ test('a member’s own notifications, in words: nearing the daily limit (the sha
   assert.deepEqual(said(linesOf({...ada, limit: 0, count: 5000}, at)), [], 'no limit, nothing');
   assert.deepEqual(said(linesOf({...ada, needs: ['trakt-again', 'silent Strand · Mac', 'limit', 'owed']}, at)), [['trakt', 'trakt-again', 'Trakt', 'Trakt needs you to sign in again.', '#/me/accounts'], ['silent', 'silent Strand · Mac', 'Your Apps', 'Looks like you’re watching on Strand, but it isn’t sending your progress. Check it’s up to date.', '#/me/devices']]);
   for (const away of [{paused: true}, {left: true}]) assert.deepEqual(linesOf({...ada, ...away, count: 1000, needs: ['trakt-again', 'silent Strand · Mac']}, at), [], JSON.stringify(away));
+  // `paused` is the hub's one rule for playing nothing now (worker/util.ts, pausedOf, beside the seat's pausedSql): their own pause, their
+  // group's, or having left. Each case read both ways, so the two cannot drift; a group's pause keeps every kind from them, as their own does.
+  const {pausedOf, pausedSql} = await bundled("export {pausedOf, pausedSql} from './worker/util';"), {DatabaseSync} = await import('node:sqlite'), db = new DatabaseSync(':memory:');
+  const cases = [[0, 0, null, false], [1, 0, null, true], [0, 1700000000, null, true], [0, 0, {settings: {}}, false], [0, 0, {settings: {}, paused: true}, true], [0, 0, {paused: false}, false], [1, 0, {paused: true}, true]];
+  for (const [paused, left_at, group, want] of cases) {
+    const read = !!db.prepare(`SELECT ${pausedSql('p', 'g')} AS paused FROM (SELECT ? AS paused, ? AS left_at) p, (SELECT ? AS data) g`).get(paused, left_at, group && JSON.stringify(group)).paused;
+    assert.deepEqual([pausedOf({paused, left_at}, group), read], [want, want], JSON.stringify({paused, left_at, group}));
+  }
+  const player = {device: 'Strand · Mac', since: at - 7200, heard: at - 30, reports: 717}, groupPaused = pausedOf({paused: 0, left_at: 0}, {settings: {}, paused: true});
+  for (const kind of [{count: 850}, {count: 1000}, {needs: ['trakt-again']}, {refused: 423}, {needs: ['silent Strand · Mac']}, {limit: 3000, count: 2000, players: [player]}]) {
+    assert.equal(linesOf({...ada, ...kind}, at).length, 1, `told: ${JSON.stringify(kind)}`);
+    assert.deepEqual(linesOf({...ada, ...kind, paused: groupPaused}, at), [], `not while their group is paused: ${JSON.stringify(kind)}`);
+  }
   // Trakt refusing her own account in the last day (worker/trakt.ts, ACCOUNT_REFUSED): locked, or a list or her watchlist full. Hers alone
   // (learned:D-ST-2); not another refusal, and not while Trakt wants her to sign in again, which says more.
   assert.deepEqual(said(linesOf({...ada, refused: 423}, at)), [['refused', 'refused 423', 'Trakt', 'Trakt isn’t taking your plays: your Trakt account is locked.', '#/me/accounts']]);
@@ -2186,10 +2199,11 @@ test('a member’s own notifications, in words: nearing the daily limit (the sha
   assert.deepEqual(step(both(ten, ten - 3 * 3600), ten), ['ada paused Strand · Mac']); assert.deepEqual(step(both(ten + 900, ten - 3 * 3600), ten + 900), [], 'not again while it stays');
   const after = ten + 86400 + 1; assert.deepEqual(step(both(after, after - 3 * 3600), after), ['ada paused Infuse · iPhone'], 'the other, a day after'); assert.deepEqual(step(both(after + 900, after - 3 * 3600), after + 900), []);
 });
-test('a member is told on their devices: nearing their limit, then reaching it, each once that day, to the devices with that kind on; their manager’s lines go only to the manager', async () => {
+test('a member is told on their devices: nearing their limit, then reaching it, each once that day, to the devices with that kind on, never while they or their group are paused; their manager’s lines go only to the manager', async () => {
   const hubId = sql(`SELECT id FROM hubs WHERE code = '${hub.code}'`)[0].id, pushed = () => fake.pushed ?? [], day = new Date().toISOString().slice(0, 10);
   const step = async () => {sql(`UPDATE rows_cache SET at = at - 1000 WHERE hub = '${hubId}' AND kind = 'needs'`); assert.equal((await fetch(`${BASE}/api/__test/step?name=needs`, {method: 'POST'})).status, 200);};
   const was = sql(`SELECT data FROM hubs WHERE id = '${hubId}'`)[0].data, wasAda = sql(`SELECT data FROM people WHERE hub = '${hubId}' AND id = 'ada'`)[0].data;
+  const {grp, paused: wasPaused} = sql(`SELECT grp, paused FROM people WHERE hub = '${hubId}' AND id = 'ada'`)[0], wasGroup = sql(`SELECT data FROM groups WHERE hub = '${hubId}' AND id = '${grp}'`)[0].data;
   // Ada's limit: 10% of a 10,000 budget, so 1,000 requests today; two devices of hers, one with Nearing your daily limit off.
   sql(`UPDATE hubs SET data = json_set(data, '$.budget', 10000), version = version + 1 WHERE id = '${hubId}'; UPDATE people SET data = json_set(data, '$.settings.dailyShare', 10) WHERE hub = '${hubId}' AND id = 'ada'; DELETE FROM rows_cache WHERE hub = '${hubId}' AND kind = 'needs'; DELETE FROM requests_people WHERE hub = '${hubId}'`);
   const phone = deviceFor('ada-member-phone'), laptopDevice = deviceFor('ada-member-laptop'), laptop = madeSignIn({hub: hubId, person: 'ada'});
@@ -2198,7 +2212,12 @@ test('a member is told on their devices: nearing their limit, then reaching it, 
     assert.equal((await laptop.ask('PUT', '/api/push/off', {off: ['near', 'not-a-kind']})).status, 200); assert.deepEqual((await laptop.ask('GET', '/api/state')).body.hub.push.off, ['near']);
     assert.equal((await owner('PUT', '/api/push/off', {off: ['near']})).status, 404, 'the manager’s lines have no kinds');
     const opened_ = (from, device, end) => pushed().slice(from).filter(one => one.path.endsWith(end)).map(one => ({said: JSON.parse(opened(one.body, device).text), ttl: one.headers.ttl}));
-    const start = pushed().length; let from = start; sql(`INSERT INTO requests_people (day, hub, person, count, extra) VALUES ('${day}', '${hubId}', 'ada', 820, 0) ON CONFLICT DO UPDATE SET count = 820, extra = 0`); await step();
+    const start = pushed().length; let from = start; sql(`INSERT INTO requests_people (day, hub, person, count, extra) VALUES ('${day}', '${hubId}', 'ada', 820, 0) ON CONFLICT DO UPDATE SET count = 820, extra = 0`);
+    // Her group paused (the hub's one rule: worker/util.ts, pausedOf), then she herself: nothing either way, and nothing kept, so she is
+    // told once it is over.
+    sql(`UPDATE groups SET data = json_set(data, '$.paused', json('true')) WHERE hub = '${hubId}' AND id = '${grp}'`); await step();
+    sql(`UPDATE groups SET data = json_remove(data, '$.paused') WHERE hub = '${hubId}' AND id = '${grp}'; UPDATE people SET paused = 1 WHERE hub = '${hubId}' AND id = 'ada'`); await step();
+    assert.equal(pushed().length, from, 'not while she or her group is paused'); sql(`UPDATE people SET paused = ${wasPaused} WHERE hub = '${hubId}' AND id = 'ada'`); await step();
     assert.deepEqual(opened_(from, phone, '/ada-member-phone'), [{said: {title: 'Daily Limit', body: 'You’ve used 82% of today’s limit.', open: '#/me/you'}, ttl: '21600'}]);
     assert.deepEqual(opened_(from, laptopDevice, '/ada-member-laptop'), [], 'turned off on the laptop');
     from = pushed().length; await step(); assert.equal(pushed().length, from, 'once that day');
@@ -2215,7 +2234,7 @@ test('a member is told on their devices: nearing their limit, then reaching it, 
     // Her lines went to her devices alone; the manager's own lines (with nowhere to go: no device, no address) went nowhere.
     assert.ok(pushed().slice(start).every(one => one.path.includes('/ada-member-')), pushed().slice(start).map(one => one.path).join(' '));
   } finally {
-    sql(`UPDATE hubs SET data = '${was.replace(/'/g, "''")}', version = version + 1 WHERE id = '${hubId}'; UPDATE people SET data = '${wasAda.replace(/'/g, "''")}' WHERE hub = '${hubId}' AND id = 'ada'; DELETE FROM requests_people WHERE hub = '${hubId}'; DELETE FROM rows_cache WHERE hub = '${hubId}' AND kind IN ('needs', 'trakt-refused'); DELETE FROM sessions WHERE id = '${laptop.id}'`);
+    sql(`UPDATE hubs SET data = '${was.replace(/'/g, "''")}', version = version + 1 WHERE id = '${hubId}'; UPDATE people SET data = '${wasAda.replace(/'/g, "''")}', paused = ${wasPaused} WHERE hub = '${hubId}' AND id = 'ada'; UPDATE groups SET data = '${wasGroup.replace(/'/g, "''")}' WHERE hub = '${hubId}' AND id = '${grp}'; DELETE FROM requests_people WHERE hub = '${hubId}'; DELETE FROM rows_cache WHERE hub = '${hubId}' AND kind IN ('needs', 'trakt-refused'); DELETE FROM sessions WHERE id = '${laptop.id}'`);
     await guest('DELETE', '/api/push');
   }
 });
@@ -2223,6 +2242,7 @@ test('a member is told when a player of theirs sits paused and still reporting o
   const hubId = sql(`SELECT id FROM hubs WHERE code = '${hub.code}'`)[0].id, pushed = () => fake.pushed ?? [], time = Math.floor(Date.now() / 1000), day = new Date(time * 1000).toISOString().slice(0, 10);
   const step = async () => {sql(`UPDATE rows_cache SET at = at - 1000 WHERE hub = '${hubId}' AND kind = 'needs'`); assert.equal((await fetch(`${BASE}/api/__test/step?name=needs`, {method: 'POST'})).status, 200);};
   const was = sql(`SELECT data FROM hubs WHERE id = '${hubId}'`)[0].data, wasAda = sql(`SELECT data FROM people WHERE hub = '${hubId}' AND id = 'ada'`)[0].data;
+  const {grp} = sql(`SELECT grp FROM people WHERE hub = '${hubId}' AND id = 'ada'`)[0], wasGroup = sql(`SELECT data FROM groups WHERE hub = '${hubId}' AND id = '${grp}'`)[0].data;
   // Ada with a daily limit (10% of a 10,000 budget: 1,000) and 900 used today; two devices of hers, one with A player left paused off.
   sql(`UPDATE hubs SET data = json_set(data, '$.budget', 10000), version = version + 1 WHERE id = '${hubId}'; UPDATE people SET data = json_set(data, '$.settings.dailyShare', 10) WHERE hub = '${hubId}' AND id = 'ada'; DELETE FROM rows_cache WHERE hub = '${hubId}' AND kind = 'needs'; DELETE FROM requests_people WHERE hub = '${hubId}';
     INSERT INTO requests_people (day, hub, person, count, extra) VALUES ('${day}', '${hubId}', 'ada', 900, 0)`);
@@ -2240,13 +2260,16 @@ test('a member is told when a player of theirs sits paused and still reporting o
     assert.equal((await laptop.ask('PUT', '/api/push/off', {off: ['paused']})).status, 200); assert.deepEqual((await laptop.ask('GET', '/api/state')).body.hub.push.off, ['paused']);
     let from = pushed().length; await step();
     assert.deepEqual(said(from, phone, '/ada-paused-phone'), [], 'reporting only now and then: nothing');
-    sql(`UPDATE sittings SET pace = 90 WHERE hub = '${hubId}' AND item = 'paused-film'`); from = pushed().length; await step();
+    // Her group paused (worker/util.ts, pausedOf): nothing, as for her own pause; told once it is over.
+    sql(`UPDATE sittings SET pace = 90 WHERE hub = '${hubId}' AND item = 'paused-film'; UPDATE groups SET data = json_set(data, '$.paused', json('true')) WHERE hub = '${hubId}' AND id = '${grp}'`); from = pushed().length; await step();
+    assert.deepEqual(said(from, phone, '/ada-paused-phone'), [], 'not while her group is paused');
+    sql(`UPDATE groups SET data = json_remove(data, '$.paused') WHERE hub = '${hubId}' AND id = '${grp}'`); from = pushed().length; await step();
     assert.deepEqual(said(from, phone, '/ada-paused-phone'), fires ? [{said: {title: 'Your Apps', body: 'Strand on your Mac has been paused for 4 hours. Leave the player to save your daily limit; you’ll pick up where you left off.', open: '#/me/devices'}, ttl: '3600'}] : []);
     assert.deepEqual(said(from, laptopDevice, '/ada-paused-laptop'), [], 'turned off on the laptop');
     assert.ok(pushed().slice(from).every(one => one.path.includes('/ada-paused-')), 'hers alone');
     from = pushed().length; await step(); assert.equal(pushed().length, from, 'once while it stays');
   } finally {
-    sql(`UPDATE hubs SET data = '${was.replace(/'/g, "''")}', version = version + 1 WHERE id = '${hubId}'; UPDATE people SET data = '${wasAda.replace(/'/g, "''")}' WHERE hub = '${hubId}' AND id = 'ada'; DELETE FROM requests_people WHERE hub = '${hubId}'; DELETE FROM rows_cache WHERE hub = '${hubId}' AND kind = 'needs'; DELETE FROM sittings WHERE hub = '${hubId}' AND item = 'paused-film'; DELETE FROM plays WHERE hub = '${hubId}' AND item = 'paused-film'; DELETE FROM sessions WHERE id = '${laptop.id}'`);
+    sql(`UPDATE hubs SET data = '${was.replace(/'/g, "''")}', version = version + 1 WHERE id = '${hubId}'; UPDATE people SET data = '${wasAda.replace(/'/g, "''")}' WHERE hub = '${hubId}' AND id = 'ada'; UPDATE groups SET data = '${wasGroup.replace(/'/g, "''")}' WHERE hub = '${hubId}' AND id = '${grp}'; DELETE FROM requests_people WHERE hub = '${hubId}'; DELETE FROM rows_cache WHERE hub = '${hubId}' AND kind = 'needs'; DELETE FROM sittings WHERE hub = '${hubId}' AND item = 'paused-film'; DELETE FROM plays WHERE hub = '${hubId}' AND item = 'paused-film'; DELETE FROM sessions WHERE id = '${laptop.id}'`);
     await guest('DELETE', '/api/push');
   }
 });

@@ -927,7 +927,15 @@ notifications, GR the source graph, TS the test suite, VR the right file first, 
   closed. This is their player paused, never them paused by the manager, which stays unsaid.
 - Amended 17 Dec, by the owner (learned:D-YR-1): one more kind, once a year: "Your 2026 Is Ready" on 26 Dec in the evening, about
   their own year, its switch "Your year in review". It is about what they did, not what is out or new to watch.
-- Code: `worker/members.ts`, `worker/needs.ts`, `worker/api.ts` (needsNow, Usage `players`), `worker/push.ts` (pushTo, turnedOff), `src/data.ts` (MEMBER_KINDS, spanSaid), `src/push.tsx` (ThisDevice, PushOffer)
+- Amended 18 Dec: "paused" here is the hub's one rule for playing nothing now, the one an app's seat and the year's notification go by
+  (worker/util.ts, pausedSql; pausedOf beside it, the same rule for rows already read): their own Pause playing, their group's, or
+  having left. Until then these kinds checked only their own pause, so a member of a paused group could still be told their limit was
+  near or that Trakt wanted them, which someone paused on their own never is. Every kind here is about playing, so a paused group's members are
+  told none of them, exactly as for a person paused alone; nothing is noted as told meanwhile, so a line still true once the pause ends
+  is told then. Still sent while paused, theirs or their group's alike: what they ask for themselves (Notifications are on, Send a
+  test), and Watch Together's notes (learned:D-WT-1), which are another member's doing (an invite, a join, a leave, an end) and say
+  nothing of a pause. Their manager's Needs a look lines keep their own rule.
+- Code: `worker/members.ts`, `worker/needs.ts`, `worker/util.ts` (pausedSql, pausedOf), `worker/api.ts` (needsNow, Usage `players`, `paused`), `worker/push.ts` (pushTo, turnedOff), `src/data.ts` (MEMBER_KINDS, spanSaid), `src/push.tsx` (ThisDevice, PushOffer)
 - Home: [features.md](features.md), Notifications; [PRIVACY.md](../../PRIVACY.md), Notifications.
 
 ## People in a hub
