@@ -27,6 +27,7 @@ import {failover} from './failover';
 import {needsTold} from './needs';
 import {rate} from './limit';
 import {sweep, waitOut} from './trakt';
+import {yearStep, yearTold} from './year';
 
 export interface Step {name: string; node?: NodeId; shares?: true; when?: (time: number, every: number) => boolean; run: (env: Env, time: number, every: number) => Promise<unknown>}
 export const STEPS: Step[] = [
@@ -48,6 +49,9 @@ export const STEPS: Step[] = [
   // A new line under a hub's Needs a look told to its manager (needs.ts): two hubs a run, each every quarter hour at most, a few lines
   // each, and only hubs whose manager has notifications on (a device, or an address).
   {name: 'needs', shares: true, run: (env, time) => needsTold(env, time)},
+  // "Your 2026 Is Ready", once for each person with a real year, on 26 Dec from 7 PM in the hub's own time (year.ts, yearTold): a few people
+  // a run, only on that evening somewhere.
+  {name: 'year told', shares: true, run: (env, time) => yearTold(env, time)},
   // A setup left on a server the hub moved away from (native.ts, leaving): its removal asked again once a day, four at most a run.
   {name: 'leaving', shares: true, run: env => leaving(env)},
   // A change to someone's For you or Right now rows is picked for now, the oldest change first (foryou.ts, pickChanged): ahead of every
@@ -76,6 +80,9 @@ export const STEPS: Step[] = [
   {name: 'leftovers', run: (env, time) => leftovers(env, time)},
   // One person's Recommended rows (recs.ts), or with none of those to do their Up Next and New for you (ahead.ts), once a day each.
   {name: 'nightly', node: 'recs', run: (env, time) => nightly(env, time)},
+  // One person's year in review (year.ts, yearStep), from 19 Dec to 31 Jan: a step of reading their Trakt history for the year, or the
+  // year worked out, once a day each while it runs and once after it ends. After everyone's picks and rows, which do not wait on it.
+  {name: 'year', run: (env, time) => yearStep(env, time)},
   // A step of bringing one person's places level (level.ts), sitting out three runs an hour (the run 15 minutes into each 20, at either
   // pace), so a long one never holds up the steps after it.
   {name: 'level', when: (time, every) => !firstIn(time, 1_200_000, every, 900_000), run: env => level(env)},

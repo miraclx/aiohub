@@ -265,6 +265,8 @@ score  := K + A + T + Q + F, 100 at most; every pick keeps its parts and why (th
 
 bar    := score before F 40 at least, and A or T 15 at least (never high in the order alone)
 places := kept picks stay where they are, and count
+          their year in review (26 Dec to 10 Jan, a real year only) is held in the first place no kept pick holds, as a kept pick:
+             history_year_<year>, its ten titles, served by the hub (learned:D-YR-1)
           under the bar goes; one a key; a Before row and a More from row of one film series are one (the higher; a More from row keeps
              the release's day and watchlist in its reason)
           3 of a kind at most (as the options keep); 2 rows of one title they watched at most (its Because, series, director, an

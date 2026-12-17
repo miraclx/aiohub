@@ -4,6 +4,7 @@ import {NO_ANSWER, carry, plan, sendingSince, synced} from './carry';
 import {skip, skippedOf} from './drift';
 import {ACCENTS, HUB_NEED, LEFT_SAID, MEMBER_KINDS, busySaid, heardNow, hubNeedsOf, hubReached, inAbout, leftOf, needsOf as needsOfPeople, actsOn, untilReset, SIGNIN_LAST} from '../src/data';
 import {FOR_YOU_KINDS, PAUSED_HEARD, PICKABLE, SHELF_TITLES, WAS, current as currentRows, defaultAddons, defaultRows, defaultSettings, isPlace, PLACE_SHOWN, STARTING_BUDGET, AUDIO_MODES, SUBTITLE_MODES, WATCHED, labelNamed, pickable, storedWatched, slug, traktRows} from '../src/data';
+import {yearShown} from '../src/data';
 import {PICK_ORDER, START, changesFrom, groupHome, hubHome, movesFrom, orderOf, ownOn, personBase, settingsOf, sharesFor, withKids} from '../src/data';
 import type {Addon, FolderChange, HomeChange, Hub, Kept, Overrides, Row, Settings} from '../src/data';
 import {settle, unsettledIn} from './homes';
@@ -48,9 +49,10 @@ import {readsOf, readsQuery} from './reads';
 import {HUB, added as addedToday, budgetOf, busyOf, busyQuery, countAs, hubAdded, hubToday, limitOf, pastOf, rateAsk, ratedAs, shareOf, tenth, today, todayOf} from './requests';
 import type {CountRow} from './requests';
 import type {Env} from './util';
+import {keepZone, knownZone, yearOf} from './year';
 import {knownUptimes, pickableOf, reachOf, shuffled, uptimeOf, uptimeOff} from './uptime';
 import type {Uptime} from './uptime';
-import {TESTING, USED, WAITED, allowance, runEvery, blocked, stayed, checkPassword, failed, getSecret, guesses, hashPassword, hosted, loggedOn, newCode, newId, newPassword, newPin, newRecoveryCode, newToken, now, plain, putSecret, routeOf, same, sha, stamp, unseal, webPlayer} from './util';
+import {TESTING, USED, WAITED, allowance, runEvery, blocked, stayed, checkPassword, failed, getSecret, guesses, hashPassword, hosted, logged, loggedOn, newCode, newId, newPassword, newPin, newRecoveryCode, newToken, now, plain, putSecret, routeOf, same, sha, stamp, unseal, webPlayer} from './util';
 
 const TAKEN = 'Someone in this hub already has that name';
 class Bad extends Error {constructor(public status: number, message: string, public until = 0) {super(message);}}
@@ -541,7 +543,7 @@ async function state(env: Env, given: Who) {
       (SELECT at FROM runs WHERE job = 'homes-ready') AS homesAt, (SELECT count(*) FROM rows_cache c WHERE c.hub = ?1 AND c.kind = 'home-behind' AND ${stayed('c.hub', 'c.person')}) AS homesDue, (SELECT count(*) FROM secrets s WHERE s.hub = ?1 AND s.kind = 'aiom' AND ${stayed('s.hub', 's.owner')}) AS homesPeople,
       (SELECT json_group_object(url, n) FROM (SELECT j.value AS url, count(*) AS n FROM rows_cache r, json_each(r.items) j WHERE r.hub = ?1 AND r.kind = 'home-behind' AND json_valid(r.items) AND ${stayed('r.hub', 'r.person')} GROUP BY j.value)) AS homesBehind,
       (SELECT at FROM runs WHERE job = 'leaving') AS leftAt, (SELECT count(*) FROM secrets WHERE +hub = ?1 AND (kind = 'players-was' OR (kind >= 'left:' AND kind < 'left;'))) AS leftDue,
-      (SELECT at FROM rows_cache WHERE hub = ?1 AND person = '#hub' AND kind = 'backup') AS backupAt, (SELECT created FROM hubs WHERE id = ?1) AS made, (SELECT at FROM rows_cache WHERE hub = ?1 AND person = '#hub' AND kind = 'needs') AS needsAt,
+      (SELECT at FROM rows_cache WHERE hub = ?1 AND person = '#hub' AND kind = 'backup') AS backupAt, (SELECT max(at) FROM years WHERE hub = ?1) AS yearAt, (SELECT count(*) FROM years WHERE hub = ?1 AND facts <> '') AS yearMade, (SELECT max(told) FROM years WHERE hub = ?1) AS yearToldAt, (SELECT count(*) FROM years WHERE hub = ?1 AND told > 0) AS yearTold, (SELECT created FROM hubs WHERE id = ?1) AS made, (SELECT at FROM rows_cache WHERE hub = ?1 AND person = '#hub' AND kind = 'needs') AS needsAt,
       (SELECT max(at) / 1000 FROM server_history WHERE hub = ?1) AS historyAt, (SELECT count(*) FROM server_history WHERE hub = ?1 AND body IS NOT NULL) AS historyKept, (SELECT count(*) FROM server_history WHERE hub = ?1 AND big > 0) AS historyBig,
       (SELECT count(*) FROM secrets s WHERE s.kind = 'aiom' AND s.hub = ?1 AND ${stayed('s.hub', 's.owner')} AND NOT EXISTS (SELECT 1 FROM server_history c WHERE c.hub = s.hub AND c.person = s.owner AND (c.body IS NOT NULL OR c.big > 0))) AS historyToCopy,
       (SELECT count(*) FROM server_history c WHERE c.hub = ?1 AND c.owed > 0 AND ${stayed('c.hub', 'c.person')}) AS historyMoving, (SELECT count(*) FROM server_history WHERE hub = ?1 AND owed = 0 AND verified > 0 AND switched > (SELECT max(switched) FROM server_history WHERE hub = ?1) - 86400000
@@ -849,7 +851,7 @@ const forget = (env: Env, hub: string, id: string) => [forgetAnswers(env, hub, i
 ];
 async function removePerson(env: Env, who: Who, id: string) {
   forgetSeats(who.hub.id, id);
-  await env.DB.batch([...forget(env, who.hub.id, id), ...['kept', 'kept_people', 'server_history'].map(table => env.DB.prepare(`DELETE FROM ${table} WHERE hub = ? AND person = ?`).bind(who.hub.id, id)), env.DB.prepare('DELETE FROM plays WHERE hub = ? AND person = ?').bind(who.hub.id, id), env.DB.prepare('DELETE FROM starts WHERE hub = ? AND person = ?').bind(who.hub.id, id), env.DB.prepare('DELETE FROM fetches WHERE hub = ? AND person = ?').bind(who.hub.id, id), env.DB.prepare('DELETE FROM watchlist_taps WHERE hub = ? AND person = ?').bind(who.hub.id, id), env.DB.prepare('DELETE FROM sittings WHERE hub = ? AND person = ?').bind(who.hub.id, id), env.DB.prepare('DELETE FROM together_plays WHERE hub = ? AND person = ?').bind(who.hub.id, id), env.DB.prepare('DELETE FROM together_people WHERE hub = ? AND person = ?').bind(who.hub.id, id), env.DB.prepare('DELETE FROM clips WHERE hub = ? AND person = ?').bind(who.hub.id, id), env.DB.prepare('DELETE FROM subtitles WHERE hub = ? AND person = ?').bind(who.hub.id, id), env.DB.prepare('DELETE FROM rows_keys WHERE hub = ? AND person = ?').bind(who.hub.id, id), env.DB.prepare('DELETE FROM rows_cache WHERE hub = ? AND person = ?').bind(who.hub.id, id), env.DB.prepare('DELETE FROM foryou WHERE hub = ? AND person = ?').bind(who.hub.id, id), env.DB.prepare('DELETE FROM pick_days WHERE hub = ? AND person = ?').bind(who.hub.id, id), ...forgetTrakt(env, who.hub.id, id), env.DB.prepare("DELETE FROM ops WHERE hub = ? AND target = ? AND kind = 'carry'").bind(who.hub.id, id), env.DB.prepare('DELETE FROM sent WHERE hub = ? AND person = ?').bind(who.hub.id, id), env.DB.prepare('DELETE FROM level WHERE hub = ? AND person = ?').bind(who.hub.id, id), env.DB.prepare('DELETE FROM requests_people WHERE hub = ? AND person = ?').bind(who.hub.id, id), env.DB.prepare("DELETE FROM secrets WHERE hub = ? AND owner = ? AND kind NOT IN ('catalogs', 'catalogs-pending', 'catalogs-new', 'aiom', 'aiom-pending', 'aiom-new') AND substr(kind, 1, 5) NOT IN ('left:', 'aiom@')").bind(who.hub.id, id), env.DB.prepare('DELETE FROM people WHERE hub = ? AND id = ?').bind(who.hub.id, id)]);
+  await env.DB.batch([...forget(env, who.hub.id, id), ...['kept', 'kept_people', 'server_history'].map(table => env.DB.prepare(`DELETE FROM ${table} WHERE hub = ? AND person = ?`).bind(who.hub.id, id)), env.DB.prepare('DELETE FROM plays WHERE hub = ? AND person = ?').bind(who.hub.id, id), env.DB.prepare('DELETE FROM starts WHERE hub = ? AND person = ?').bind(who.hub.id, id), env.DB.prepare('DELETE FROM fetches WHERE hub = ? AND person = ?').bind(who.hub.id, id), env.DB.prepare('DELETE FROM watchlist_taps WHERE hub = ? AND person = ?').bind(who.hub.id, id), env.DB.prepare('DELETE FROM sittings WHERE hub = ? AND person = ?').bind(who.hub.id, id), env.DB.prepare('DELETE FROM together_plays WHERE hub = ? AND person = ?').bind(who.hub.id, id), env.DB.prepare('DELETE FROM together_people WHERE hub = ? AND person = ?').bind(who.hub.id, id), env.DB.prepare('DELETE FROM clips WHERE hub = ? AND person = ?').bind(who.hub.id, id), env.DB.prepare('DELETE FROM subtitles WHERE hub = ? AND person = ?').bind(who.hub.id, id), env.DB.prepare('DELETE FROM rows_keys WHERE hub = ? AND person = ?').bind(who.hub.id, id), env.DB.prepare('DELETE FROM rows_cache WHERE hub = ? AND person = ?').bind(who.hub.id, id), env.DB.prepare('DELETE FROM foryou WHERE hub = ? AND person = ?').bind(who.hub.id, id), env.DB.prepare('DELETE FROM pick_days WHERE hub = ? AND person = ?').bind(who.hub.id, id), env.DB.prepare('DELETE FROM years WHERE hub = ? AND person = ?').bind(who.hub.id, id), ...forgetTrakt(env, who.hub.id, id), env.DB.prepare("DELETE FROM ops WHERE hub = ? AND target = ? AND kind = 'carry'").bind(who.hub.id, id), env.DB.prepare('DELETE FROM sent WHERE hub = ? AND person = ?').bind(who.hub.id, id), env.DB.prepare('DELETE FROM level WHERE hub = ? AND person = ?').bind(who.hub.id, id), env.DB.prepare('DELETE FROM requests_people WHERE hub = ? AND person = ?').bind(who.hub.id, id), env.DB.prepare("DELETE FROM secrets WHERE hub = ? AND owner = ? AND kind NOT IN ('catalogs', 'catalogs-pending', 'catalogs-new', 'aiom', 'aiom-pending', 'aiom-new') AND substr(kind, 1, 5) NOT IN ('left:', 'aiom@')").bind(who.hub.id, id), env.DB.prepare('DELETE FROM people WHERE hub = ? AND id = ?').bind(who.hub.id, id)]);
   return {};
 }
 /* A person's stored choices, read fresh, and written back as a new version. */
@@ -1111,6 +1113,13 @@ async function personAction(request: Request, env: Env, who: Who, id: string, ac
     const leave = Array.isArray(body.leave) ? body.leave.slice(0, 200).map(key => text(key, 200, 'Play')) : body.skip !== undefined ? [text(body.skip, 200, 'Play')] : [];
     await skip(env, hub, id, leave);
     return {};
+  }
+  if (action === 'year' && request.method === 'GET') {
+    // Their year in review (year.ts; learned:D-YR-1): their own, or for the manager anyone's in this hub, as the rest of their page. Never
+    // another member's. `shown`: whether their page shows it now (26 Dec to 31 Jan); the people it names, as named now.
+    if (who.person && who.person !== id) bad(403, 'Only they can see their year, from their own page');
+    const at = now(), got = await yearOf(env, hub, id, at);
+    return {year: got?.facts ?? null, names: got?.names ?? {}, shown: yearShown(at) !== null};
   }
   if (action === 'because' && request.method === 'GET') {
     // Suggested rows their own watching points to: on their own page only, from their own plays and Trakt pages.
@@ -2332,7 +2341,13 @@ async function routed(request: Request, env: Env, url: URL, ctx?: ExecutionConte
       const before = kept?.older ? {older: kept.older} : kept?.oldest ? {oldest: kept.oldest} : {};
       return reply({now: time, ...(to < time ? {to} : {}), ...before, sittings, downloads, ...(unreported.length ? {unreported} : {}), watchlist, signins, ...(to < time || scoped ? {} : {last: played, down})});
     }
-    if (first === 'state' && method === 'GET') return reply(await state(env, who) ?? bad(401, 'Sign in first'));
+    if (first === 'state' && method === 'GET') {
+      // The hub's time zone (year.ts, ZONE): where its manager opens the site from, as Cloudflare places the request (the test run says it:
+      // x-test-zone). Kept only when it moves. What a notification's evening, and a year's latest night, go by.
+      const zone = !who.person ? knownZone(TESTING(env) ? request.headers.get('x-test-zone') : (request.cf as {timezone?: string} | undefined)?.timezone) : null;
+      if (zone) {const kept = logged('zone', keepZone(env, who.hub.id, zone).run()); if (ctx) ctx.waitUntil(kept); else await kept;}
+      return reply(await state(env, who) ?? bad(401, 'Sign in first'));
+    }
     // TEMPORARY, until 17 Dec 2026 (front.ts, heardTracks, which says how to remove it): what the hub's apps report of the tracks they
     // play, as counts. The manager's own sign-in only; linked from nowhere on the site.
     if (first === '__report-tracks' && method === 'GET') {if (who.person) bad(403, 'Only whoever runs the hub can see that.'); return reply(await reportTracks(env, who.hub.id));}

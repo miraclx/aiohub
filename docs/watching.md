@@ -20,6 +20,19 @@ A few rows are picked for you each day from what you watch and what’s going on
 finish something, they are picked again within seconds, up to three times a day. On your page you can keep a daily row, swap it for
 another, or ask for nothing more from a title. [How daily rows are picked](daily-rows.md).
 
+## Your year
+
+From 26 Dec, your page has **Your 2026** at the top of **Activity**: how long you watched, your top titles, your biggest month and
+your biggest binge, your latest night, who you watched together with most, your first title of the year, and more. Only you and
+whoever runs your hub can see it, and it stays until the end of January.
+
+If your Trakt is connected to the hub, it covers your whole year, from your Trakt history and your apps together. If not, it covers
+the time since you joined, and says so.
+
+From 26 Dec to 10 Jan, the ten titles that made your year fill your first daily row in your apps. Your other daily rows are picked as
+usual. Open that row on your Home page to take it off Home. If notifications are on, you get one on the evening of 26 Dec when it’s
+ready. You can switch that off under **You**, as **Your year in review**.
+
 ## Search
 
 Type into your app’s search as you would anywhere. Your hub works out what you meant, even if you misspell a title or add its year.

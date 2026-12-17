@@ -2,7 +2,7 @@
 // /api/__test/sql reads and changes the local database directly, /api/__test/idle answers once the work the Worker carries on
 // with after its answers (waitUntil) is over, and /api/__test/vars sets a few of the Worker's settings (its vars) for the tests that
 // follow, over what the run started it with: so one Worker can be tried with a setting and without it; /api/__test/tally says how many
-// kept answers it has read (worker/source.ts); /api/__test/reads what every statement since the last look read (worker/reads.ts); /api/__test/graph the source graph as declared (src/graph.ts); /api/__test/step runs one step of the background work alone (`streams`, `homes`, `leaving`, `failover`, `needs` or `nightly`), so
+// kept answers it has read (worker/source.ts); /api/__test/reads what every statement since the last look read (worker/reads.ts); /api/__test/graph the source graph as declared (src/graph.ts); /api/__test/step runs one step of the background work alone (`streams`, `homes`, `leaving`, `failover`, `needs`, `nightly`, `year` or `year told`), so
 // a test of it starts no picks or syncs a later test does not expect. Only tests/run.sh starts this file (`wrangler dev tests/entry.ts`). A deploy never
 // carries the routes: wrangler.jsonc's main is worker/index.ts, and nothing else names this file. Even run by mistake, they answer
 // only with TEST_WHERE on (the local test run's switch, worker/util.ts) and only on this machine's own address. (They sit under
@@ -22,6 +22,7 @@ import {NODES} from '../src/graph';
 import type {NodeId} from '../src/graph';
 import {marked} from '../worker/graph';
 import {forgetPause} from '../worker/trakt';
+import {yearStep, yearTold} from '../worker/year';
 // The settings a test set (/api/__test/vars), over the ones the run started the Worker with. Only these names.
 // (The two servers chosen in advance, AIOSTREAMS_ORIGIN and AIOMETADATA_ORIGIN, set to null: a site that sets none, as a new one.)
 const SETTABLE = new Set(['DAILY_REQUESTS', 'KEPT', 'KEPT_MB', 'HISTORY_KB', 'SERVER_UPTIME', 'RUN_EVERY_MINUTE', 'AIOSTREAMS_ORIGIN', 'AIOMETADATA_ORIGIN']);
@@ -91,7 +92,7 @@ export default {
     if (url.pathname === '/api/__test/step' && request.method === 'POST') {
       // (`failover`: at `time` (ms, now when not given), a full run's or, with full=0, one between the fifth minutes'.)
       const at = Number(url.searchParams.get('time')) || Date.now(), full = url.searchParams.get('full') !== '0';
-      const step = ({streams: ready, homes: homesReady, leaving, failover: (env: Env) => failover(env, at, runEvery(env), full), needs: (env: Env) => needsTold(env, at), nightly: (env: Env) => nightly(env, at)} as Record<string, (env: Env) => Promise<boolean>>)[url.searchParams.get('name') ?? ''];
+      const step = ({streams: ready, homes: homesReady, leaving, failover: (env: Env) => failover(env, at, runEvery(env), full), needs: (env: Env) => needsTold(env, at), nightly: (env: Env) => nightly(env, at), year: (env: Env) => yearStep(env, at), 'year told': (env: Env) => yearTold(env, at)} as Record<string, (env: Env) => Promise<boolean>>)[url.searchParams.get('name') ?? ''];
       return step ? Response.json({worked: await step(named({...env, ...vars}))}) : new Response('Not found', {status: 404});
     }
     // The settings sent replace the ones set before ({} for none); a value of null leaves it unset.

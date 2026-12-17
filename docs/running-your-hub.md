@@ -152,6 +152,10 @@ When people watch together, the play shows as a single entry, such as “Jonah +
 see only some people, use **Show** to pick groups or people. Pick one person, or press a name on an entry, to open that person’s own
 Activity. Entries are deleted once they are six months old.
 
+From 26 Dec to the end of January, each person’s Activity also starts with their year in review, **Their 2026**, which only
+they and you can see. From 26 Dec to 10 Jan its ten titles fill their first daily row, and on the evening of 26 Dec they get one
+notification about it, if they turned notifications on. Someone without Trakt connected gets the time since they joined.
+
 A person’s **Devices** tab lists every app signed in as them, when it was last seen and roughly where. You can rename an app or sign
 it out. Above the list is what they type into an app, including their app password, so you can help them set one up. If you open a
 TV’s Quick Connect link in your browser, it asks who the TV is for and signs it in as them, never as you.

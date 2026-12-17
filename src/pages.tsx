@@ -6,6 +6,7 @@ import type {Accent, Device, Group, HomeChange, Hub, Level, Person, Settings} fr
 import {waitsOf} from './graph';
 import type {NodeId} from './graph';
 import {Activity, daysAgo, heardNow, span, weeksInBrief} from './activity';
+import {YearCard} from './year';
 import {TogetherBar, TogetherCard} from './together';
 import {LEFT_SAID, MDBLIST_REFUSED, MEMBER_KINDS, TRAKT_REFUSED, backSaid, hubNeedsOf, hubReached, leftOf, needsOf, readsToday, refusedOf, roughly} from './data';
 import type {Left, Need} from './data';
@@ -941,6 +942,8 @@ function PersonSections({page, person, tab, mine, base = `/person/${person.id}`}
     {tab === 'home' && (!mine || person.can.playback) && <HomeHint playback={`#${base}/playback`}/>}
     {tab === 'playback' && <PlaybackEditor {...props} kept={!!person.lists} reach={watchedReach(person)} limitSet={mine && !person.can.limit}/>}
     {tab === 'sources' && <SourcesEditor {...props}/>}
+    {/* Their year in review, above what they watched lately, from 26 Dec to 31 Jan (src/year.tsx; learned:D-YR-1). */}
+    {tab === 'activity' && <YearCard live={page.live} person={person.id} mine={mine}/>}
     {tab === 'activity' && <Activity hub={hub} personId={person.id} toast={toast} live={page.live}/>}
     {tab === 'devices' && <Devices page={page} person={person} mine={mine}/>}
     {tab === 'accounts' && <Accounts page={page} person={person} mine={mine}/>}
@@ -1398,6 +1401,12 @@ function Background({hub, live}: {hub: Hub; live: Live}) {
     {name: 'Services and Genres', line: 'Works out what’s on top on each streaming service, and what each genre folder starts with, for the Services and Genres rows.', every: waits('services'), last: `${ran(jobs.servicesAt ?? null)}${jobs.servicesOf ? ` · ${jobs.servicesOf - Math.min(jobs.servicesOf, jobs.servicesLeft ?? 0)} of ${jobs.servicesOf} done` : ''}${jobs.servicesMissed?.length ? ` · not every source answered for ${said(jobs.servicesMissed)}` : ''}`,
       next: !hub.tmdb ? 'once the hub has a TMDB key' : jobs.servicesOf === 0 ? 'once one of those rows is on for someone without a content limit' : jobs.servicesLeft ? 'under way' : undefined},
     {name: 'Ready-made rows', line: 'Learns which titles each ready-made row holds, so Add row can say “Because you watched or saved …”.', every: waits('titles'), last: ran(jobs.titlesAt ?? null)},
+    // Each person's year in review (worker/year.ts, yearStep; learned:D-YR-1): from 19 Dec to 31 Jan, one person a run, once a day each, reading
+    // their Trakt history for the year a few pages at a time; and the one notification about it on 26 Dec (yearTold).
+    {name: 'Year in review', line: 'Works out each person’s year from their Trakt history and what they watched in their apps. It shows on their Activity from 26 Dec, and its ten titles take their first daily row until 10 Jan.', every: 'From 19 Dec to 31 Jan, one person at a time, once a day each. After the year ends, once more, then it’s kept as it was.',
+      last: `${ran(jobs.yearAt ?? null)}${jobs.yearMade ? ` · ${jobs.yearMade} ${jobs.yearMade === 1 ? 'person' : 'people'}` : ''}`},
+    {name: 'Telling people their year is ready', line: 'Sends each person with a real year to show one notification, if they turned notifications on.', every: 'Once, on 26 Dec from 7 PM in the hub’s time: where you open this site from.',
+      last: jobs.yearTold ? `${ran(jobs.yearToldAt ?? null)} · ${jobs.yearTold} ${jobs.yearTold === 1 ? 'person' : 'people'}` : 'Not sent yet'},
     // Whether the lists under the ready-made folders and rows are still there and hold something (worker/listcheck.ts): those that aren't, named.
     {name: 'Ready-made lists', line: 'Checks that the lists behind the ready-made folders and rows are still there and not nearly empty.', every: waits('lists'),
       last: `${ran(jobs.listsAt ?? null)}${!jobs.listsChecked ? '' : `${jobs.listsBad?.length ? ` · ${jobs.listsBad.length} gone or nearly empty: ${jobs.listsBad.join(', ')}` : ''}${jobs.listsUnknown ? ` · ${jobs.listsUnknown} didn’t answer` : ''}${!jobs.listsBad?.length && !jobs.listsUnknown ? ' · all there' : ''}`}`, next: !hub.mdblist ? 'once the hub has an MDBList key' : jobs.listsLeft ? 'under way' : undefined, look: !!jobs.listsChecked && !!jobs.listsBad?.length},
