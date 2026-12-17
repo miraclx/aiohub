@@ -26,7 +26,7 @@ Ids: `L-` something learned, `D-` a decision by the owner; then the area (DL dow
 MD MDBList, AM AIOMetadata, CF hosting, CO request and database cost, PL player state, PX pictures, AC Activity, FO failover, PK picks,
 HM Home editing, RW Home rows, SH lists shared with the hub, RF the refresher, SS subtitle sources, PE people in a hub, LM content
 limits, NT notifications, ST the manager's Status page, WT watching together, PB playback across someone's devices, AU audio, UI the words on the site and in
-notifications, GR the source graph, TS the test suite, VR the right file first) and a number. Confidence: measured
+notifications, GR the source graph, TS the test suite, VR the right file first, YR a year in review) and a number. Confidence: measured
 (seen in logs or the database, with how many cases), read from source, told by the owner, or inferred. Times are UTC, 2026.
 
 ## Downloads and file reads
@@ -925,6 +925,8 @@ notifications, GR the source graph, TS the test suite, VR the right file first) 
   is, so once while it stays, one of the kind a day. How long in whole hours, minutes under one. A sleeping Mac, waking to report now
   and then, is never said. The manager's line keeps its own rule. Kept an hour at the push service: told later, the player may be
   closed. This is their player paused, never them paused by the manager, which stays unsaid.
+- Amended 17 Dec, by the owner (learned:D-YR-1): one more kind, once a year: "Your 2026 Is Ready" on 26 Dec in the evening, about
+  their own year, its switch "Your year in review". It is about what they did, not what is out or new to watch.
 - Code: `worker/members.ts`, `worker/needs.ts`, `worker/api.ts` (needsNow, Usage `players`), `worker/push.ts` (pushTo, turnedOff), `src/data.ts` (MEMBER_KINDS, spanSaid), `src/push.tsx` (ThisDevice, PushOffer)
 - Home: [features.md](features.md), Notifications; [PRIVACY.md](../../PRIVACY.md), Notifications.
 
@@ -1938,7 +1940,8 @@ notifications, GR the source graph, TS the test suite, VR the right file first) 
   candidate was not on Home. The answer was in the picker's rules (the bar, three of a kind, two a title, one a series), which the
   site already ran to lay the day out by an order being edited.
 - Rule: one list, from the same arrange the picker uses (data.ts, todayOf), on what the page has (ForYouDetail: places and options
-  with their parts). The rows first in Home order (a kept one at its place), then a line where the rows end, then every other
+  with their parts). The rows first in Home order (a kept one at its place, and their year in review where it holds one: held as
+  stayOf holds it, never scored), then a line where the rows end, then every other
   candidate best first. arrange says why it passed each over (`passed`: under the bar, a fourth of a kind, a third of a title, a
   series taken, with the picks that took it) and which row was a quiet day's (`floor`); it places exactly as before. A Before row's
   and a More from row's series is read from their keys where a pick has no `serve` (the site's), which every such pick has on the
@@ -1946,6 +1949,35 @@ notifications, GR the source graph, TS the test suite, VR the right file first) 
   Nothing new is asked of the Worker or kept.
 - Code: `src/data.ts` (arrange: passed, floor; todayOf; seriesOf), `src/settings.tsx` (Today, ForYouEditor), `tests/api.test.mjs`,
   `tests/browser.mjs`
+
+## A year in review
+
+### D-YR-1 Your year lives where people are: their page, their first daily row, one notification; honest about history before the hub
+- Decided: 17 Dec, by the owner (a year in review for each person, live before 26 Dec). Amended the same day, by the owner: no row the
+  hub places by itself, as a row appearing uninvited at a spot on Home breaks how Home is arranged (the manager and the person arrange
+  rows; nothing materialises); the year fills the first daily row place instead, held there, and the other places are picked as usual.
+- Reason: a year view is worth most in the apps people already open, beside what they watch, not only on a page they have to find. The
+  daily row places are already the hub's to fill, a new title each day, so the year takes one for a fortnight without moving anything
+  anyone arranged. The hub's own record (sittings, watching together, downloads) only begins on 17 Nov 2026 (migrations/0023), so
+  without Trakt a whole year cannot be told, and calling six weeks "your year" would be untrue.
+- Rule: worked out in the background from 19 Dec to 31 Jan, one person a run, once a day each, and once more after the year ends, then
+  kept as it was until the end of January (worker/forget.ts). With Trakt connected to the hub: their Trakt history from 1 January,
+  two pages of 100 a run with each play's length, between moments fixed when the read began, kept short and topped up afterwards,
+  never read on page load; a Trakt play the hub saw finished too (the same title, season and episode, within 12 hours) counts once, as
+  the hub's, which knows how long it really ran and who it was with. Without Trakt: since they joined ("Since you joined in November"),
+  or since 17 Nov 2026 where they joined before the record began, and only the lines there is something behind. Every key is the hub's
+  and the person's (`years`, migrations/0098); disconnecting Trakt lets go of what was read of it and the year is worked out again
+  from the hub's own record.
+  Shown on Activity from 26 Dec to 31 Jan ("Your 2026"; "Their 2026" to the manager); never to another member. Its ten titles (hours
+  watched, a film seen to the end and again, a binge, coming back) fill the first daily row place that holds no kept pick, from the
+  daily pick of 26 Dec to that of 10 Jan, held as a kept pick (never scored), for a real year only: 10 hours or more, or 10 different
+  titles or more. No daily row place, no row. Its sheet takes it off Home (as a title left out for good: it can come back). One
+  notification, "Your 2026 Is Ready", the first fact of their year as its line, on 26 Dec from 7 PM to midnight in the hub's time
+  (its manager's browser's time zone, as the page reports it: never the request's place, wrong behind a VPN; UTC while none is known), once, for a real year, to devices with Your year in review on.
+  Its words: plain, one fact a line, they/them, no blame.
+- Code: `worker/year.ts`, `worker/foryou.ts`, `worker/native.ts`, `worker/rows.ts`, `worker/api.ts`, `worker/steps.ts`, `worker/forget.ts`,
+  `worker/trakt.ts`, `src/data.ts`, `src/year.tsx`, `src/home.tsx`, `src/pages.tsx`, `migrations/0098_years.sql`, `tests/api.test.mjs`
+- Home: [features.md](features.md), Your year; [watching.md](../watching.md), Your year; [PRIVACY.md](../../PRIVACY.md), What a hub keeps.
 
 ## The refresher
 

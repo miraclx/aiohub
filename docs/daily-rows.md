@@ -61,6 +61,8 @@ line, “Your daily rows end here”, then everything else, best first. Each lin
 more; **Show more** has the rest. A line below the rows says why it didn’t get one:
 
 - **Kept:** they chose to keep it, so it stays at its place on Home.
+- **Your year in review: here until 10 January:** from 26 December their year holds the first daily row, so the day’s picks fill
+  the rows after it.
 - **Already three of this kind:** three rows of that kind are on Home already.
 - **Same title as Row 2:** two rows already come from the title it came from.
 - **Same series as Row 1:** another row is from the same movie series.

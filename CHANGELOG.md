@@ -4,6 +4,13 @@ Newest first. Dates are the commit dates on `main`.
 
 ## 2026-12-17
 
+- Your year. From 26 Dec, each person’s Activity starts with their year in review: how long they watched, their top titles, their
+  biggest month, binge and latest night, who they watched together with most, their first title of the year and how many they
+  downloaded. With Trakt connected it covers the whole year, read from their Trakt history in the background and merged with what the
+  hub saw; without it, the time since they joined, and it says so. Only they and their manager see it. From 26 Dec to 10 Jan the ten
+  titles that made their year fill their first daily row place (the other places are picked as usual; no daily row place, no row), and
+  on 26 Dec in the evening, in the hub’s time, people with a real year (10 hours or 10 titles) get one notification, “Your 2026 Is
+  Ready”. Background work has a row for each. learned:D-YR-1.
 - Today, on a person’s Home tab above Kinds of pick: everything the day had to choose from, in one list. Their daily rows come first,
   in their order on Home, then a line where the rows end, then the rest, best first. Each line says where it landed (“Row 2”, “6th”)
   and why, in a few words: a kept row says “Kept”, and one left out says why, such as “Already three of this kind”, “Same title as Row 1

@@ -109,7 +109,8 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](../c
 - **Remembering someone** and **Someone in the news** are kinds about an actor, from public data only. Someone in the news is off
   until switched on under Kinds of pick.
 - **Today.** On a person's page (their own, or their manager's view of it), above Kinds of pick: every candidate of their day in
-  one ordered list, the daily rows in Home order as they were filled (a kept one at its place, "Kept"), a line "Your daily rows end
+  one ordered list, the daily rows in Home order as they were filled (a kept one at its place, "Kept"; their year in review where it
+  holds the first place, 26 Dec to 10 Jan, "Your year in review: here until 10 January"), a line "Your daily rows end
   here" ("Their" for the manager), then the rest best first. Each line: its place ("Row 2", "6th"), the pick's name and one plain
   reason, never a score: why it is there, or why it was passed over by the picker's own rules ("Already three of this kind", "Same
   title as Row 1 and Row 3", "Same series as Row 1", "Not strong enough today", a quiet day's one row). The rows and three more,
@@ -330,6 +331,38 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](../c
   app is never turned away. The Sync line says how many are waiting and when they go; Show them lists them.
 - **What was synced** and **What sync does**, at the foot of Accounts, list what crossed and say plainly what crosses from each
   site and what stays there. [Privacy](../../PRIVACY.md) has every detail.
+
+## Your year
+
+- **Your 2026.** Each person's year in review (learned:D-YR-1). Worked out by the hub from 19 Dec to 31 Jan (worker/year.ts, Background
+  work's "Year in review"), one person a run, once a day each, and once more after the year ends, then kept as it was until the end of
+  January. With Trakt connected to the hub it is the whole year: their Trakt history from 1 January (`/sync/history`, two pages of 100 a
+  run, each play's length with it), read once and topped up from where it ended, merged with the hub's own record, which is richer
+  (how long a play really ran, who it was with, downloads): a Trakt play the hub saw finished too (the same title, season and episode,
+  within 12 hours) counts once, as the hub's. Without Trakt it covers only since they joined, and says so ("Since you joined in
+  November"); someone who joined before the hub's own record began (17 Nov 2026) gets "Since 17 Nov, when the hub began keeping track".
+- **On their page.** A section on Activity, above what they watched lately, from 26 Dec to 31 Jan: "Your 2026" on their own page,
+  "Their 2026" on their manager's view of it. Never to another member (worker/api.ts, `people/<id>/year`, 403). A line on what it covers,
+  then one fact a line, only those there is something behind: hours watched, films and episodes seen to the end and of how many shows,
+  the top title, the biggest month, the biggest binge (3 episodes of a show or more in a day), the longest run of days in a row (3 or
+  more), the latest night (still watching after midnight, before 5 AM, in the hub's time), who they watched together with most (people
+  of the hub, named as they are now), the first and the latest (last, once the year is over) and how many titles they downloaded. Then
+  the ten titles that made the year, each with why: binged (4 episodes or more in a day), kept coming back (a film seen twice or more,
+  a show across three months or more), seen to the end (a film), or watched most. The order: hours watched, a film seen to the end
+  (and again), a binge, and coming back.
+- **On their Home.** From the daily pick of 26 Dec to that of 10 Jan, the ten titles fill their first daily row place, named "Your
+  2026", held as a kept pick is (worker/foryou.ts, stayOf): it never competes on score, the other places are picked as usual. A place
+  they kept a pick in keeps it, and the year takes the next. Only for a real year: 10 hours or more, or 10 different titles or more
+  (src/data.ts, YEAR_ENOUGH). Someone with no daily row place on their Home gets no row. Sent as a row the hub serves,
+  `history_review_<year>`, films and shows together, its id saying history so AIOMetadata hides nothing they watched from it, under any
+  content limit (filtered there, as every row the hub serves). Its sheet says what it is, and **Take it off Home** leaves it out until
+  they bring it back (as a title left out for good is, under Kinds of pick).
+- **One notification.** "Your 2026 Is Ready", its line the first fact of their year ("You watched for 212 hours this year."), on
+  26 Dec from 7 PM to midnight in the hub's time, once a person, only for a real year, only to the devices where they turned
+  notifications on and left **Your year in review** on, never while they are paused or after they left. Opens their Activity.
+- **The hub's time.** Its manager's browser's time zone, as the page says it when the manager loads the site (src/live.ts,
+  `x-time-zone`; checked as a real IANA zone), kept by hub when it moves; never where the request seems to come from, which is wrong
+  behind a VPN. None known: UTC. The notification's evening and the latest night go by it.
 
 ## People and limits
 

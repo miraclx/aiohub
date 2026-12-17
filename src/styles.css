@@ -993,3 +993,10 @@ button.today-line:hover { background: color-mix(in srgb, var(--accent) 6%, trans
 .who-menu .whose:hover, .who-menu .whose:focus-visible { background: var(--raised); text-decoration: none; }
 .on-device .not-me { color: var(--accent); font-weight: 550; font-size: inherit; padding: 0; }
 .on-device .not-me:hover { text-decoration: underline; }
+
+/* A year in review on a person's Activity (src/year.tsx). */
+.year .year-card { padding: 14px 16px; margin-bottom: 22px; }
+.year-lines { margin: 0; padding-left: 18px; display: grid; gap: 6px; }
+.year-top { margin: 0; padding-left: 22px; display: grid; gap: 6px; }
+.year-top li strong { display: block; }
+.year-top li small { color: var(--muted); }

@@ -34,10 +34,11 @@ import {shuffled, turnKey, turnTime, turned} from './turn';
 import {shareOf, unshare} from './shared';
 import {isService, serviceTitles} from './services';
 import {everyoneRow, everyoneTitles} from './everyone';
+import {YEAR_CATALOG, yearTitles} from './year';
 
 export const ROWS = 'rows';
 const MANIFEST = 'aiohub.rows', PAGE = 20;
-type Kind = 'watchlist' | 'movies' | 'shows' | 'next' | 'fresh' | 'history' | 'list' | 'mdb_watchlist' | 'mdb_history';
+type Kind = 'watchlist' | 'movies' | 'shows' | 'next' | 'fresh' | 'history' | 'list' | 'mdb_watchlist' | 'mdb_history' | 'review';
 // `ask` and `cache`: for one of their Trakt lists, where Trakt has it and what it is kept as here (by list); `list`, the list as
 // their lists rows know it. `shared`: a list someone in the hub shared (shared.ts), by its served id, read as the sharer's own.
 // `ttl`: how long a page read from Trakt or MDBList stays good here (the hub's own page age: readAge); `reads`: the same, where it is
@@ -88,6 +89,9 @@ export const forYouRow = (id: string, type: string): Served | undefined => FOR_Y
 /* A Services folder, as the hub lists it (services.ts): films and shows in turn, the same for everyone in the hub. AIOMetadata hides
    watched titles from it as from any everybody's row, so its id says none of the words that stop that. */
 export const serviceRow = (id: string, type: string): Served | undefined => type === 'all' && isService(id) ? {id, type, name: 'Services', ttl: 3600, kind: 'list'} : undefined;
+/* Their year in review in their first daily row place (year.ts; learned:D-YR-1): `history_review_<year>`, films and shows together. Its id
+   says history, so AIOMetadata hides nothing they watched from it; worked out once a day at most, so their setup keeps it an hour. */
+export const yearRow = (id: string, type: string): Served | undefined => type === 'all' && YEAR_CATALOG.test(id) ? {id, type: 'all', name: 'Your year', ttl: 3600, kind: 'review'} : undefined;
 /* What the hub serves for a Home row, if it does. */
 export function servedOf(rowId: string): Served | undefined {
   const list = LIST_ROW.exec(rowId);
@@ -165,7 +169,7 @@ const episodes = (a: number[] = [], b: number[] = []) => [...new Set([...a, ...b
 const finishedEp = (item: Item | null, season?: number, episode?: number) => item && Number(season) > 0 && Number(episode) > 0 ? {...item, eps: [nth(Number(season), Number(episode))]} : item;
 // Long lists are read a hundred at a time, a further page only once someone scrolls that far, up to this many pages.
 const PAGE_OF = 100, PAGES: Partial<Record<Kind, number>> = {watchlist: 10, history: 10, list: 10, mdb_watchlist: 10};
-const ASK: Record<Exclude<Kind, 'list' | 'fresh' | 'mdb_watchlist' | 'mdb_history'>, string> = {
+const ASK: Record<Exclude<Kind, 'list' | 'fresh' | 'mdb_watchlist' | 'mdb_history' | 'review'>, string> = {
   // Newest first, as AIOMetadata's own Trakt watchlist row was set up. An episode or season on the list stands for its show.
   watchlist: '/sync/watchlist/all/added/desc',
   // What was watched, newest first: a show once, where its latest episode puts it.
@@ -181,7 +185,7 @@ type Answer = (Media & {type?: string; movie?: Media; show?: Media; episode?: {s
 const titles = (got: Answer) => once(got.map(entry => entry.type === 'movie' ? itemOf(entry.movie, 'movie', entry.watched_at ?? entry.listed_at) : itemOf(entry.show, 'series', entry.watched_at ?? entry.listed_at)));
 // What was watched: the same, each show with the distinct episodes of it on the page (eps).
 const watchedTitles = (got: Answer) => once(got.map(entry => entry.type === 'movie' ? itemOf(entry.movie, 'movie', entry.watched_at) : finishedEp(itemOf(entry.show, 'series', entry.watched_at), entry.episode?.season, entry.episode?.number)));
-const ITEMS: Record<Exclude<Kind, 'fresh' | 'mdb_watchlist' | 'mdb_history'>, (got: Answer) => Item[]> = {
+const ITEMS: Record<Exclude<Kind, 'fresh' | 'mdb_watchlist' | 'mdb_history' | 'review'>, (got: Answer) => Item[]> = {
   watchlist: titles, history: watchedTitles, list: titles,
   movies: got => once(got.map(media => itemOf(media, 'movie'))),
   shows: got => once(got.map(media => itemOf(media, 'series'))),
@@ -798,10 +802,10 @@ async function rowOf(env: Env, owner: {hub: string; person: string}, what: strin
   const name = (extra ?? id ?? '').replace(/\.json$/, ''), catalog = extra ? id : name;
   const list = /^list_(mine|liked)_(\d{1,12})$/.exec(catalog ?? ''), shared = /^list_shared_([a-f0-9]{12})$/.exec(catalog ?? '');
   const mine = what === 'catalog' && forYouRow(catalog ?? '', type ?? '');
-  const service = what === 'catalog' && serviceRow(catalog ?? '', type ?? '');
+  const service = what === 'catalog' && serviceRow(catalog ?? '', type ?? ''), year = what === 'catalog' && yearRow(catalog ?? '', type ?? '');
   // Everybody's rows the hub makes in place of their setup (everyone.ts): Trending, Top Rated, Popular, a Mixed Genre folder.
   const everyone = what === 'catalog' && !service && everyoneRow(catalog ?? '', type ?? '');
-  const row = what !== 'catalog' ? undefined : service ? service : everyone ? everyone : list ? (type === 'all' ? listServed(list[1], list[2]) : undefined) : shared ? (type === 'all' ? sharedServed(shared[1]) : undefined)
+  const row = what !== 'catalog' ? undefined : year ? year : service ? service : everyone ? everyone : list ? (type === 'all' ? listServed(list[1], list[2]) : undefined) : shared ? (type === 'all' ? sharedServed(shared[1]) : undefined)
     : mine || Object.values(SERVED).find(item => item.type === type && item.id === catalog) || BEFORE[`${type}/${catalog}`];
   if (!row) return answer(404, {err: 'Not found'});
   const asked = new URLSearchParams(extra ? name : ''), skip = Math.max(0, Number(asked.get('skip') ?? 0) || 0);
@@ -810,9 +814,9 @@ async function rowOf(env: Env, owner: {hub: string; person: string}, what: strin
   if (!limit) return answer(200, {metas: []});
   // A row of one type lists only that type (the address from before for New for you's shows).
   // `sure.short`: something one of their own rows is made from could not be read whole just now (fill).
-  const own = !mine && !service && !everyone && ownCatalog(type, catalog), sure: Told = {whole: false, reads: 0};
+  const own = !mine && !service && !everyone && !year && ownCatalog(type, catalog), sure: Told = {whole: false, reads: 0};
   const listed = async (want: number) => {
-    const all = service ? await serviceTitles(env, owner.hub, row.id) : everyone ? await everyoneTitles(env, owner.hub, limit, everyone, opened) : mine ? await forYouServed(env, owner.hub, owner.person, row.id, row.type as 'movie' | 'series', opened) : await fill(env, owner.hub, owner.person, row, want, sure, opened);
+    const all = year ? await yearTitles(env, owner.hub, owner.person, Number(YEAR_CATALOG.exec(row.id)![1])) : service ? await serviceTitles(env, owner.hub, row.id) : everyone ? await everyoneTitles(env, owner.hub, limit, everyone, opened) : mine ? await forYouServed(env, owner.hub, owner.person, row.id, row.type as 'movie' | 'series', opened) : await fill(env, owner.hub, owner.person, row, want, sure, opened);
     return row.type === 'all' ? all : all.filter(item => item.type === row.type);
   };
   /* THE ONE WAY OUT: every list the hub hands to a person's apps is filtered here by their content limit (limit.ts), whatever

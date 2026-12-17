@@ -1006,8 +1006,10 @@ test('the player address: each person on their own AIOMetadata setup, one kept s
       assert.deepEqual([whose(await week('show=group:zeds,group:quiet')), whose(await week('show=group:quiet'))], [['zed'], []]);
       assert.deepEqual(whose(await week('show=group:zeds,person:ada')), ['ada', 'zed']);
       // One request, and no more asked of the database for four picked than for one person.
-      await idle(); await readsLog(); await week('person=ada'); await idle(); const one = await readsLog();
-      await week('show=group:zeds,group:quiet,person:ada,person:zed'); await idle(); const many = await readsLog();
+      // The hub's own count of requests (and of its busy days) is written when it is due, whichever request it rides on: not Activity's.
+      const asked = rows => rows.filter(row => !/^(INSERT INTO requests|DELETE FROM requests|INSERT INTO runs)/.test(row.sql));
+      await idle(); await readsLog(); await week('person=ada'); await idle(); const one = asked(await readsLog());
+      await week('show=group:zeds,group:quiet,person:ada,person:zed'); await idle(); const many = asked(await readsLog());
       assert.equal(many.length, one.length, JSON.stringify([one.map(row => row.sql.slice(0, 60)), many.map(row => row.sql.slice(0, 60))]));
       // Not of this hub, or not a person or a group: refused.
       for (const [show, status] of [['person:ada,person:nobody', 404], ['group:nobody', 404], ['nobody:ada', 400], ['group:', 400], ['ada', 400]]) assert.equal((await owner('GET', `/api/activity?show=${show}`)).status, status, show);
@@ -1607,6 +1609,19 @@ test('Trakt: connected to the hub, a person gets their own Trakt rows in their o
   assert.ok(!(his() ? ids(his()) : []).some(id => /watchlist|recommended/.test(id)), String(his() ? ids(his()) : 'no setup'));
 });
 
+/* Your year (worker/year.ts; learned:D-YR-1): a member reads only their own; the manager reads anyone's in the hub, as the rest of that page. */
+test('Your year: a member reads only their own year, the manager anyone’s, never another member’s', async () => {
+  const mine = await guest('GET', '/api/people/ada/year'), theirs = await guest('GET', '/api/people/ben/year');
+  assert.equal(mine.status, 200); assert.equal(typeof mine.body.shown, 'boolean'); assert.ok('year' in mine.body);
+  assert.equal(theirs.status, 403); assert.equal(theirs.body.year, undefined);
+  assert.equal((await owner('GET', '/api/people/ben/year')).status, 200); assert.equal((await stranger('GET', '/api/people/ben/year')).status, 401);
+  // The hub's time zone: its manager's browser's, as their page says it, only a real one; a member's page never sets it.
+  const zone = () => sql("SELECT items FROM rows_cache WHERE person = '#hub' AND kind = 'zone'")[0]?.items;
+  await owner('GET', '/api/state', undefined, {'x-time-zone': 'Africa/Lagos'}); await idle(); assert.equal(zone(), 'Africa/Lagos');
+  for (const wrong of ['Not/AZone', '+01:00', 'x'.repeat(80)]) {await owner('GET', '/api/state', undefined, {'x-time-zone': wrong}); await idle(); assert.equal(zone(), 'Africa/Lagos', wrong);}
+  await guest('GET', '/api/state', undefined, {'x-time-zone': 'Asia/Tokyo'}); await idle(); assert.equal(zone(), 'Africa/Lagos');
+  await owner('GET', '/api/state', undefined, {'x-time-zone': 'America/Chicago'}); await idle(); assert.equal(zone(), 'America/Chicago');
+});
 test('MDBList: a person’s own key records only their plays, in their own setup', async () => {
   const mine = () => [...fake.homes.values()].find(home => home.config.apiKeys.mdblist === 'bens-own-mdblist-key');
   assert.equal((await owner('POST', '/api/people/ben/mdblist', {key: 'someone-elses-wrong-key'})).status, 400);
@@ -4242,6 +4257,11 @@ test('picks: Today on a person’s page lists the rows as they were filled (a ke
   // A quiet day: the best Top 10 still takes the first row, and says so; with nothing at all, no row and no line.
   {const {lines, rows} = todayOf([s('top10', 'n', {T: 15, Q: 4.5}), s('genres', '18', {A: 15, Q: 4})], places); assert.equal(rows, 1); assert.deepEqual(lines.map(said), ['p1 top10:n floor', 'genres:18 bar']);}
   assert.deepEqual(todayOf([], places), {lines: [], rows: 0});
+  // Their year in review holding the first place (26 Dec to 10 Jan: worker/foryou.ts, stayOf) is held as a kept one: at its place, never
+  // scored, and the day's best fill the places around it as the picker fills them.
+  {const review = {key: 'review:2026', kind: 'review', name: 'Your 2026', seed: 'review:2026'}, {lines, rows} = todayOf(day, places, {p1: review});
+    assert.deepEqual(lines.slice(0, rows).map(said), ['p1 review:2026 kept', 'p2 ahead:9', 'p3 because:a', 'p4 because:b', 'p5 because:c']);
+    assert.deepEqual(Object.values(arrange(day, places, {p1: review}).picks).map(pick => pick.key), lines.slice(1, rows).map(line => line.pick.key));}
 });
 test('picks: a fresh watch is timely, 30 right after the finish and none a day on, smoothly; the row it seeds takes the first place over the day’s leaders and goes back where it would sit by the next day; three of a kind and the bar hold (learned:D-PK-7)', {skip: !process.features.typescript}, async () => {
   const {registerHooks} = await import('node:module');
@@ -5088,4 +5108,173 @@ test('the docs hold: links, pictures, house words, member pages and Who sees wha
       'docs/watching.md:5 names the hosting company', 'docs/watching.md: speaks of a person being paused: “Pause playing”', 'docs/watching.md: speaks of a person being paused: “Theo is paused”',
       'PRIVACY.md: Who sees what differs from docs/first-day.md']);
   } finally {rmSync(root, {recursive: true, force: true});}
+});
+
+/* ---------- Your year (worker/year.ts; learned:D-YR-1) ---------- */
+/* A hub in memory with the cast (Nora, Theo, Kemi, Jonah, Priya), for a year worked out at fixed moments of 2026: nothing here reads the
+   wall clock for what it asserts. */
+const YEAR = 2026, ymd = (day, h = 20, m = 0) => Date.UTC(YEAR, Number(day.slice(0, 2)) - 1, Number(day.slice(3, 5)), h, m) / 1000;
+async function yearBench() {
+  const {run, env} = await memoryDb(), work = await bundled(`export {factsOf, hereOf, merged, yearFor, yearOf, yearStep, yearTitles, yearTold, yearsOnHome, heldYears, keepZone, readTrakt} from './worker/year';
+    export {stayOf} from './worker/foryou'; export {placeCatalog} from './worker/native'; export {rows} from './worker/rows'; export {putSecret, sha} from './worker/util'; export {LINK} from './worker/trakt';
+    export {keep, turnedOff} from './worker/push'; export {yearLines, realYear} from './src/data';`);
+  Object.assign(env, {SITE_ORIGIN: 'https://hub.example', TRAKT_CLIENT_ID: 'year-client', TRAKT_API: 'https://trakt.example'});
+  run("INSERT INTO hubs (id, code, owner, data, created) VALUES ('h1', 'yr', 'owner-1', '{\"defaults\":{}}', 1)", []);
+  run("INSERT INTO groups (hub, id, name, data, created) VALUES ('h1', 'g', 'Family', '{\"settings\":{}}', 1)", []);
+  for (const [id, name] of [['nora', 'Nora'], ['theo', 'Theo'], ['kemi', 'Kemi'], ['jonah', 'Jonah'], ['priya', 'Priya']]) run(`INSERT INTO people (hub, id, grp, name, login, data, joined, jf, invite, created) VALUES ('h1', ?, 'g', ?, ?, '{}', 1, ?, ?, ?)`, [id, name, id, `jf-${id}`, `inv-${id}`, ymd('11-17', 9)]);
+  // A play of hers: a sitting with its title's row (one per title), `minutes` played in one part, finished or left at a fifth.
+  const played = (person, item, title, end, minutes, {finished = true, length = minutes, ticked = false} = {}) => {
+    const started = end - minutes * 60, position = finished ? length * 60 - 30 : Math.round(length * 12);
+    run('INSERT OR IGNORE INTO plays (hub, person, item, title, duration, position, updated) VALUES (?, ?, ?, ?, ?, ?, ?)', ['h1', person, item, title, length * 60, position, end]);
+    run('INSERT INTO sittings (hub, person, item, started, position, updated, parts) VALUES (?, ?, ?, ?, ?, ?, ?)', ['h1', person, item, started, position, end, ticked ? 'marked' : `0-${minutes * 60}`]);
+  };
+  return {run, env, work, played};
+}
+test('Your year: worked out from fixture sittings, together and downloads, since she joined', async () => {
+  const {run, env, work, played} = await yearBench();
+  const film = pack('movie', 'tt0100001'), again = pack('movie', 'tt0100002'), ep = n => pack('episode', 'tt0200001', 1, n), other = n => pack('episode', 'tt0200002', 2, n);
+  played('nora', film, 'Paper Kites', ymd('11-20'), 110);
+  played('nora', again, 'Copper Bay', ymd('11-22'), 100); played('nora', again, 'Copper Bay', ymd('12-05'), 100);
+  // Five episodes of Harbor Lights in one evening, and two of Salt Roads, one of them left early (not seen to the end), one a peek (left out).
+  for (const n of [1, 2, 3, 4, 5]) played('nora', ep(n), 'Harbor Lights', ymd('11-28', 18 + n), 45);
+  played('nora', other(1), 'Salt Roads', ymd('12-02'), 50); played('nora', other(2), 'Salt Roads', ymd('12-03'), 10, {finished: false, length: 50});
+  played('nora', pack('movie', 'tt0100003'), 'Night Ferry', ymd('12-10'), 1, {finished: false, length: 90});
+  // Still watching at 2:40 AM (London keeps UTC in winter) on 13 Dec.
+  played('nora', pack('movie', 'tt0100004'), 'Late Signal', ymd('12-13', 2, 40), 95);
+  // Watched together with Theo twice (two watch sessions), with Kemi once; Priya asked and never joined.
+  for (const [session, who, at] of [['s1', ['theo', 'kemi'], ymd('11-20')], ['s2', ['theo'], ymd('12-05')]]) {
+    run('INSERT INTO together_plays (hub, person, item, started, together, lead, lead_started) VALUES (?, ?, ?, ?, ?, ?, ?)', ['h1', 'nora', 'x', at, session, 'nora', at]);
+    for (const one of ['nora', ...who]) run('INSERT INTO together_people (together, hub, person, invited, joined) VALUES (?, ?, ?, ?, ?)', [session, 'h1', one, at, at]);
+    run('INSERT INTO together_people (together, hub, person, invited, joined) VALUES (?, ?, ?, ?, 0)', [session, 'h1', 'priya', at]);
+  }
+  // Two titles downloaded (asked for by the app's download address), one twice on two devices.
+  for (const [item, device] of [['d1', 'phone'], ['d1', 'tablet'], ['d2', 'phone']]) run("INSERT INTO fetches (hub, person, item, device, at, last, title, asked) VALUES ('h1', 'nora', ?, ?, ?, ?, 'A download', 1)", [item, device, ymd('12-01'), ymd('12-01')]);
+  await work.keepZone(env, 'h1', 'Europe/London').run();
+  await work.yearFor(env, 'h1', 'nora', YEAR, ymd('12-20', 6));
+  const {facts, names} = await work.yearOf(env, 'h1', 'nora', ymd('12-20', 6));
+  assert.equal(facts.whole, false); assert.equal(facts.joined, true); assert.equal(facts.since, ymd('11-17', 9));
+  assert.deepEqual([facts.films, facts.episodes, facts.shows, facts.titles], [4, 6, 2, 5]);
+  // (Night Ferry, a minute of it, was a peek: left out.)
+  assert.equal(facts.minutes, 110 + 200 + 5 * 45 + 50 + 10 + 95);
+  // A film seen twice leads; the binge after it.
+  assert.deepEqual(facts.top.map(title => [title.name, title.why, title.n]), [['Copper Bay', 'returned', 2], ['Harbor Lights', 'binged', 5], ['Paper Kites', 'finished', 1], ['Late Signal', 'finished', 1], ['Salt Roads', 'most', 1]]);
+  assert.equal(facts.top[1].id, 'tt0200001'); assert.equal(facts.top[1].type, 'series');
+  assert.deepEqual(facts.binge, {name: 'Harbor Lights', episodes: 5, day: '2026-11-28'}); assert.deepEqual(facts.month, {month: 10, minutes: 110 + 100 + 225}); assert.deepEqual(facts.streak, {days: 2, from: '2026-12-02', to: '2026-12-03'});
+  assert.deepEqual(facts.late, {day: '2026-12-13', clock: 160, name: 'Late Signal'}); assert.deepEqual(facts.together, [{id: 'theo', times: 2}, {id: 'kemi', times: 1}]);
+  assert.equal(facts.downloads, 2); assert.deepEqual(facts.first, {name: 'Paper Kites', day: '2026-11-20'}); assert.deepEqual(facts.last, {name: 'Late Signal', day: '2026-12-13'});
+  assert.deepEqual(names, {theo: 'Theo', kemi: 'Kemi'});
+  // As her page says it, and as her manager's view says it.
+  const said = work.yearLines(facts, true, id => names[id]);
+  assert.equal(said.lead, 'Since you joined in November, from what you watched in your apps.');
+  assert.deepEqual(said.lines, ['You watched for 12 hours.', 'That’s 4 films and 6 episodes of 2 shows seen to the end.', 'Your top title was Copper Bay, seen twice.', 'November was your biggest month, with 7 hours.',
+    'Your biggest binge: 5 episodes of Harbor Lights on 28 Nov.', 'Your latest night: still watching Late Signal at 2:40 AM on 13 Dec.', 'You watched together most with Theo, twice.',
+    'Your first was Paper Kites, on 20 Nov, and your latest is Late Signal.', 'You downloaded 2 titles to watch later.']);
+  assert.ok(work.yearLines(facts, false, id => names[id]).lines.every(line => !/\b(you|your)\b/i.test(line) && !line.includes('—') && !line.includes("'") && !/smart/i.test(line)));
+  assert.equal(work.yearLines(facts, false).lines[0], 'They watched for 12 hours.');
+  // Its ten titles, as her first daily row place lists them, in order.
+  assert.deepEqual((await work.yearTitles(env, 'h1', 'nora', YEAR)).map(item => [item.id, item.type]), [['tt0100002', 'movie'], ['tt0200001', 'series'], ['tt0100001', 'movie'], ['tt0100004', 'movie'], ['tt0200002', 'series']]);
+  // Kept by hub and person: another hub's Nora reads nothing of hers.
+  assert.equal(await work.yearOf(env, 'h2', 'nora', ymd('12-20', 6)), null);
+  // Once the year is over it is worked out once more and kept as it was; a step finds nobody due after that.
+  await work.yearFor(env, 'h1', 'nora', YEAR, Date.UTC(YEAR + 1, 0, 1, 6) / 1000);
+  assert.equal(run("SELECT frozen FROM years WHERE person = 'nora'", []).results[0].frozen, 1);
+  for (const id of ['theo', 'kemi', 'jonah', 'priya']) await work.yearFor(env, 'h1', id, YEAR, Date.UTC(YEAR + 1, 0, 1, 6) / 1000);
+  assert.equal(await work.yearStep(env, Date.UTC(YEAR + 1, 0, 2, 6)), false);
+  assert.equal(await work.yearStep(env, Date.UTC(YEAR, 11, 18, 6)), false, 'before 19 Dec nothing is worked out');
+});
+test('Your year: read from Trakt a few pages at a time, and merged with the hub’s own plays', async () => {
+  const {run, env, work, played} = await yearBench(), asked = [], starts = [], was = globalThis.fetch;
+  await (await work.putSecret(env, 'h1', 'theo', work.LINK, {access: 'theo-access', refresh: 'theo-refresh', expires: Math.floor(Date.now() / 1000) + 30 * 86400, username: 'theo'})).run();
+  const entry = (id, at, body) => ({id, watched_at: new Date(at * 1000).toISOString(), ...body});
+  const film = (id, at, imdb, title, runtime) => entry(id, at, {type: 'movie', movie: {title, runtime, ids: {imdb, tmdb: id + 9000}}});
+  const show = {title: 'Harbor Lights', ids: {imdb: 'tt0200001', tmdb: 555}}, episode = (id, at, n) => entry(id, at, {type: 'episode', show, episode: {season: 1, number: n, runtime: 45}});
+  const pages = [[film(1, ymd('03-14'), 'tt0300001', 'Spring Thing', 100), film(2, ymd('06-01'), 'tt0300002', 'June Gloom', 120)], [episode(3, ymd('11-28', 19), 1), episode(4, ymd('11-28', 20), 2)], [film(5, ymd('11-20', 2), 'tt0100001', 'Paper Kites', 110)]];
+  let failing = false;
+  globalThis.fetch = async input => {
+    const url = new URL(String(input)); if (url.hostname !== 'trakt.example') return was(input);
+    asked.push(`${url.pathname}?${url.searchParams.get('page')}`); starts.push(url.searchParams.get('start_at')); assert.equal(url.searchParams.get('extended'), 'full');
+    if (failing) return new Response('', {status: 503});
+    const page = Number(url.searchParams.get('page')) - 1;
+    return new Response(JSON.stringify(pages[page] ?? []), {status: 200, headers: {'x-pagination-page-count': String(pages.length), 'content-type': 'application/json'}});
+  };
+  try {
+    // The hub saw two of the same: episode 1 (finished here, an hour after Trakt dates it) and Paper Kites (under its TMDB id here, so one title).
+    played('theo', pack('episode', 'tt0200001', 1, 1), 'Harbor Lights', ymd('11-28', 20), 45);
+    played('theo', pack('movie', 9005), 'Paper Kites', ymd('11-20', 3), 110);
+    // (Everyone else has left the hub, which no step works for: Theo is the one due each time.)
+    run("UPDATE people SET left_at = 1 WHERE id <> 'theo'", []);
+    // Two pages a run: the first run reads two and keeps going, the next reads the last, and works the year out.
+    assert.equal(await work.yearStep(env, ymd('12-20', 6) * 1000), true);
+    assert.deepEqual(asked, ['/sync/history?1', '/sync/history?2']); assert.deepEqual(starts, ['2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z']); assert.equal(run("SELECT reading, facts FROM years WHERE person = 'theo'", []).results[0].reading, 1);
+    assert.equal(await work.yearStep(env, ymd('12-20', 6) * 1000 + 300_000), true, 'the read under way comes before anyone else');
+    const {facts} = await work.yearOf(env, 'h1', 'theo', ymd('12-20', 6));
+    assert.equal(facts.whole, true); assert.equal(facts.since, undefined);
+    // Spring Thing, June Gloom, Paper Kites (Trakt's, kept as one title with the hub's), two episodes: the one the hub saw counts once.
+    assert.deepEqual([facts.films, facts.episodes, facts.titles], [3, 2, 4]); assert.equal(facts.minutes, 100 + 120 + 110 + 45 + 45);
+    assert.deepEqual(facts.first, {name: 'Spring Thing', day: '2026-03-14'});
+    assert.equal(work.yearLines(facts).lead, 'Your 2026, from your Trakt history and your apps.'); assert.equal(work.yearLines(facts).lines[0], 'You watched for 7 hours this year.');
+    // A day later it is topped up from where the read ended, not read again from January.
+    asked.length = 0; pages.splice(0, 3, [film(6, ymd('12-21'), 'tt0300003', 'Winter Light', 95)]);
+    await work.yearStep(env, ymd('12-21', 7) * 1000);
+    assert.equal(asked.length, 1); assert.equal(starts.at(-1), '2026-12-20T06:00:00Z'); assert.equal((await work.yearOf(env, 'h1', 'theo', ymd('12-21', 7))).facts.films, 4);
+    const kept = JSON.parse(run("SELECT trakt FROM years WHERE person = 'theo'", []).results[0].trakt); assert.equal(kept.from, ymd('12-20', 6));
+    // Trakt not answering rests them an hour, keeping what was read.
+    failing = true; run("UPDATE years SET at = 0 WHERE person = 'theo'", []);
+    await work.yearStep(env, ymd('12-23', 7) * 1000);
+    const rested = run("SELECT rest, facts FROM years WHERE person = 'theo'", []).results[0]; assert.equal(rested.rest, ymd('12-23', 7) + 3600); assert.equal(JSON.parse(rested.facts).films, 4);
+  } finally {globalThis.fetch = was;}
+});
+test('Your year: its ten titles hold the first daily row place from 26 Dec to 10 Jan, for a real year, and can be taken off Home', async () => {
+  const {run, env, work} = await yearBench();
+  const facts = (minutes, titles) => JSON.stringify({year: YEAR, whole: true, made: 1, minutes, films: titles, episodes: 0, shows: 0, titles, top: [{id: 'tt0100001', type: 'movie', name: 'Paper Kites', why: 'finished', minutes: 110, n: 1}], downloads: 0});
+  run(`INSERT INTO years (hub, person, year, facts, at) VALUES ('h1', 'nora', ${YEAR}, ?, 1), ('h1', 'theo', ${YEAR}, ?, 1), ('h1', 'kemi', ${YEAR}, ?, 1)`, [facts(900, 4), facts(200, 3), facts(100, 12)]);
+  const held = async ms => work.heldYears((await work.yearsOnHome(env, ms).all()).results);
+  // Nora (15 hours) and Kemi (12 titles) have a real year; Theo (a little over 3 hours, 3 titles) has none to hold.
+  for (const [ms, on] of [[Date.UTC(YEAR, 11, 25, 23, 59), false], [Date.UTC(YEAR, 11, 26, 5), true], [Date.UTC(YEAR + 1, 0, 10, 23, 59), true], [Date.UTC(YEAR + 1, 0, 11, 5), false]]) {
+    const got = await held(ms); assert.deepEqual([...got.keys()].sort(), on ? ['h1/kemi', 'h1/nora'] : [], new Date(ms).toISOString());
+  }
+  const review = (await held(Date.UTC(YEAR, 11, 26, 5))).get('h1/nora'), settings = {limit: 'all'}, places = ['right-now', 'for-you-1', 'for-you-2'];
+  assert.deepEqual(review, {kind: 'review', key: `review:${YEAR}`, name: `Your ${YEAR}`, type: 'movie', serve: `history_review_${YEAR}`, seed: `review:${YEAR}`, why: {title: `Your ${YEAR}`}});
+  // Held in the first place; a pick kept there by hand keeps it, and the year takes the next; taken off Home (its seed left out), none.
+  assert.deepEqual(Object.keys(work.stayOf({places, settings, review}, {}, [])), ['right-now']);
+  const kept = {kind: 'because', key: 'because:1', name: 'Because', type: 'movie', serve: 'foryou_because_m1', keep: true};
+  assert.deepEqual(Object.entries(work.stayOf({places, settings, review}, {'right-now': kept}, [])).map(([place, pick]) => [place, pick.kind]), [['right-now', 'because'], ['for-you-1', 'review']]);
+  assert.deepEqual(work.stayOf({places, settings, review}, {}, [`review:${YEAR}`]), {}); assert.deepEqual(work.stayOf({places: [], settings, review}, {}, []), {}, 'no daily row place, no row');
+  assert.deepEqual(work.stayOf({places, settings}, {}, []), {}, 'outside the window, nothing held');
+  // Sent to the apps as a row of films and shows the hub serves, under any content limit.
+  for (const limit of ['all', 'kids']) assert.deepEqual(work.placeCatalog('right-now', {'right-now': review}, limit), {id: `custom.aiohub_rows.all.history_review_${YEAR}`, type: 'all'}, limit);
+  run('INSERT INTO rows_keys (id, hub, person) VALUES (?, ?, ?)', [await work.sha('nora-rows-token'), 'h1', 'nora']);
+  const answer = await work.rows(env, ['nora-rows-token', 'catalog', 'all', `history_review_${YEAR}.json`]);
+  assert.deepEqual((await answer.json()).metas, [{id: 'tt0100001', type: 'movie', name: 'Paper Kites'}]);
+  assert.equal((await work.rows(env, ['nora-rows-token', 'catalog', 'movie', `history_review_${YEAR}.json`])).status, 404);
+});
+test('Your year: one notification on 26 Dec in the evening, hub time, once, only to people with a real year and notifications on', async () => {
+  const {run, env, work} = await yearBench(), sent = [], was = globalThis.fetch, real = (minutes, titles) => JSON.stringify({year: YEAR, whole: true, made: 1, minutes, films: titles, episodes: 0, shows: 0, titles, top: [], downloads: 0});
+  for (const [id, facts] of [['nora', real(900, 4)], ['theo', real(60, 2)], ['kemi', real(700, 3)], ['jonah', real(800, 9)], ['priya', real(1200, 20)]]) run('INSERT INTO years (hub, person, year, facts, at) VALUES (?, ?, ?, ?, 1)', ['h1', id, YEAR, facts]);
+  // Jonah's playing is paused; Kemi's group is (the rule an app's seat goes by: util.ts, pausedSql).
+  run("UPDATE people SET paused = 1 WHERE id = 'jonah'", []); run("INSERT INTO groups (hub, id, name, data, created) VALUES ('h1', 'away', 'Away', '{\"settings\":{},\"paused\":true}', 1)", []); run("UPDATE people SET grp = 'away' WHERE id = 'kemi'", []);
+  // Devices: Nora's, Theo's, Kemi's and Jonah's on; Priya's with "Your year in review" switched off.
+  const devices = {};
+  for (const id of ['nora', 'theo', 'priya', 'kemi', 'jonah']) {
+    run('INSERT INTO sessions (id, hub, person, expires) VALUES (?, ?, ?, ?)', [`session-${id}`, 'h1', id, Math.floor(Date.now() / 1000) + 86400]);
+    devices[id] = deviceFor(`year-${id}`); await work.keep(env, 'h1', id, `session-${id}`, {endpoint: devices[id].endpoint, ...devices[id].json.keys});
+  }
+  await work.turnedOff(env, 'session-priya', ['review']);
+  await work.keepZone(env, 'h1', 'America/New_York').run();
+  globalThis.fetch = async (input, init) => {const url = String(input); if (!url.startsWith('https://fcm.googleapis.com/')) return was(input, init); sent.push({url, body: Buffer.from(init.body)}); return new Response(null, {status: 201});};
+  try {
+    // 6:30 PM in New York on 26 Dec: not yet. Nothing is looked at before 26 Dec anywhere.
+    assert.equal(await work.yearTold(env, Date.UTC(YEAR, 11, 26, 23, 30)), false); assert.equal(await work.yearTold(env, Date.UTC(YEAR, 11, 25, 23, 30)), false); assert.equal(sent.length, 0);
+    // 7:05 PM there: Nora's device, once.
+    assert.equal(await work.yearTold(env, Date.UTC(YEAR, 11, 27, 0, 5)), true);
+    assert.deepEqual(sent.map(one => one.url), ['https://fcm.googleapis.com/fcm/send/year-nora']);
+    const note = JSON.parse(opened(sent[0].body, devices.nora).text);
+    assert.deepEqual(note, {title: `Your ${YEAR} Is Ready`, body: 'You watched for 15 hours this year.', open: '#/me/activity'}); assert.ok(note.title.length <= 30);
+    const told = Object.fromEntries(run('SELECT person, told FROM years', []).results.map(row => [row.person, row.told]));
+    assert.deepEqual([told.nora > 0, told.theo, told.kemi, told.jonah, told.priya > 0], [true, -1, 0, 0, true]);
+    assert.equal(await work.yearTold(env, Date.UTC(YEAR, 11, 27, 1)), false); assert.equal(sent.length, 1, 'once');
+    // Kemi's group playing again that evening: told then, once.
+    run(`UPDATE groups SET data = '{"settings":{}}' WHERE id = 'away'`, []);
+    assert.equal(await work.yearTold(env, Date.UTC(YEAR, 11, 27, 2)), true); assert.deepEqual(sent.map(one => one.url).slice(1), ['https://fcm.googleapis.com/fcm/send/year-kemi']);
+  } finally {globalThis.fetch = was;}
 });

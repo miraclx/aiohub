@@ -345,9 +345,9 @@ assert.deepEqual(await work.locator('.jobs .job > p').allTextContents(), ['When 
   'Once a day, copies between Trakt and MDBList what one has and the other is missing.', 'Once a day, sends MDBList anything you watched in your apps that it missed.',
   'Once, when you turn a sync on, copies your whole history so every place starts the same.', 'Keeps a locked copy of what each person watched, saved, dropped and rated on their server, so it comes back if their setup has to be made again or moves to another server. After a move, checks it reached each person’s new setup.', 'Keeps your apps in line with your Trakt watchlist.',
   'Picks your daily rows each day, after reading all you’ve watched, and keeps each day’s picks 60 days to tune them.', 'Updates your lists rows once a day, or when your lists change.', 'Works out your Recommended rows once a day.',
-  'Finds new episodes and films for these rows once a day.', 'Looks up ratings so Kids and Teens rows can show new titles.', 'Looks up big releases and who is being remembered, for the daily rows.', 'Works out what’s on top on each streaming service, and what each genre folder starts with, for the Services and Genres rows.', 'Learns which titles each ready-made row holds, so Add row can say “Because you watched or saved …”.', 'Checks that the lists behind the ready-made folders and rows are still there and not nearly empty.']);
+  'Finds new episodes and films for these rows once a day.', 'Looks up ratings so Kids and Teens rows can show new titles.', 'Looks up big releases and who is being remembered, for the daily rows.', 'Works out what’s on top on each streaming service, and what each genre folder starts with, for the Services and Genres rows.', 'Learns which titles each ready-made row holds, so Add row can say “Because you watched or saved …”.', 'Works out each person’s year from their Trakt history and what they watched in their apps. It shows on their Activity from 26 Dec, and its ten titles take their first daily row until 10 Jan.', 'Sends each person with a real year to show one notification, if they turned notifications on.', 'Checks that the lists behind the ready-made folders and rows are still there and not nearly empty.']);
 assert.deepEqual(await work.locator('.jobs .job h3').allTextContents(), ['Updating Home', 'Homes ready to open', 'Telling apps to refresh', 'Clearing old activity', 'Trakt sync: apps to Trakt', 'Trakt sync: Trakt to apps', 'Keeping Trakt and MDBList matched',
-  'Filling gaps in MDBList', 'Copying watch history', 'Keeping history safe', 'Syncing watchlists', 'Daily rows', 'My lists rows', 'Recommended rows', 'Up Next and New for you', 'Ratings for content limits', 'What’s going on in film', 'Services and Genres', 'Ready-made rows', 'Ready-made lists']);
+  'Filling gaps in MDBList', 'Copying watch history', 'Keeping history safe', 'Syncing watchlists', 'Daily rows', 'My lists rows', 'Recommended rows', 'Up Next and New for you', 'Ratings for content limits', 'What’s going on in film', 'Services and Genres', 'Ready-made rows', 'Year in review', 'Telling people their year is ready', 'Ready-made lists']);
 assert.equal(await work.getByText(/^As each person plays, every 5 minutes/).count(), 0, 'not until asked');
 // Trakt asked the hub to wait (one wait for the whole site, worker/trakt.ts, traktPause): the Trakt group says until when, first.
 // A short wait (half an hour, counted in full as it begins: hold) comes several times on a usual day: no job needs a look, and
@@ -937,7 +937,7 @@ await guides(guest);
   const toAda = () => notifications.filter(one => one.url.endsWith('/browser-ada'));
   for (let i = 0; i < 100 && !toAda().length; i++) await new Promise(done => setTimeout(done, 50));
   await new Promise(done => setTimeout(done, 300)); assert.equal(toAda().length, 1, 'hers, one at once');
-  const kinds = ['Nearing your daily limit', 'Daily limit reached', 'Trakt needs you to sign in again', 'Trakt isn’t taking your plays', 'An app isn’t sending your progress', 'A player left paused', 'Asked to watch together', 'Your watch sessions'];
+  const kinds = ['Nearing your daily limit', 'Daily limit reached', 'Trakt needs you to sign in again', 'Trakt isn’t taking your plays', 'An app isn’t sending your progress', 'A player left paused', 'Asked to watch together', 'Your watch sessions', 'Your year in review'];
   for (const kind of kinds) assert.equal(await mine.getByRole('switch', {name: kind}).getAttribute('aria-checked'), 'true', kind);
   assert.equal(sqlLocal("SELECT count(*) AS n FROM pushes WHERE person = 'ada'")[0].results[0].n, 1);
   if (shots) await mine.screenshot({path: `${shots}/real-11b-member-push.png`});
@@ -3004,8 +3004,9 @@ const lines = () => card().locator('ol.kinds > li').evaluateAll(items => items.m
 await card().scrollIntoViewIfNeeded();
 await card().getByText('Each day every kind below offers its best for you, and the best of all fill the daily rows, the best highest, three of a kind at most. Higher in this list wins more often, though a strong reason can still win: on your watchlist, out this week, watched lately. A row with nothing good enough that day is left off Home.', {exact: true}).waitFor();
 const DATE = '(\\d{1,2} [A-Z][a-z]{2}(?: \\d{4})?|[A-Z][a-z]{2} \\d{1,2}(?:, \\d{4})?)', day = text => text.replace(/ on [A-Z][a-z]+day| on \d+ [A-Z][a-z]{2}| on [A-Z][a-z]{2} \d+| yesterday| today/g, ' on DAY').replace(new RegExp(`(out|died) ${DATE}$`), '$1 DATE');
-const yearSaid = text => [data.YEAR_BACK, 'Too little of the year’s best left that you haven’t seen'].includes(text) ? 'YEAR' : text;
-assert.deepEqual((await lines()).map(line => [line[0], yearSaid(day(line[1])), line[2]]), KINDS_TODAY);
+// (Best of the year says what it gives by the run's date: in its weeks or out of them, so either line.)
+const yearLine = text => /^(Too little of the year’s best left that you haven’t seen|Back from 15 December)$/.test(text) ? 'YEAR' : text;
+assert.deepEqual((await lines()).map(line => [line[0], line[0] === 'Best of the year' ? yearLine(line[1]) : day(line[1]), line[2]]), KINDS_TODAY);
 await kindsSet.getByText('Drag a kind to see where it would land today.', {exact: true}).waitFor();
 // Today, above the kinds (settings.tsx, Today): every candidate of her day, the rows as they were filled (the kept one at its place, saying
 // so), a line where her rows end, then the rest best first, each saying why in words, never a number; the rows and three more at first.
@@ -3088,7 +3089,17 @@ assert.deepEqual([await card().locator('.kinds-hint').count(), await card().loca
   await manager.route('**/api/state', async route => {const response = await route.fetch(), body = await response.json(), ada = body.hub.people.find(person => person.id === 'ada'); withDay(ada); await route.fulfill({response, json: body}).catch(() => {});});
   await manager.goto(BASE + '/#/person/ada'); const theirs = manager.locator('.today-card'); await theirs.locator('.today-list > li').first().waitFor();
   assert.equal(await theirs.getByRole('separator').textContent(), 'Their daily rows end here'); await theirs.getByText('They watched Inception', {exact: false}).first().waitFor();
-  await theirs.getByText('Not strong enough today: timely, but not about them', {exact: true}).waitFor(); await manager.close();}
+  await theirs.getByText('Not strong enough today: timely, but not about them', {exact: true}).waitFor();
+  // Their year in review holding Row 1 (26 Dec to 10 Jan) is held as a kept row is: at its place, saying until when; the remembrance it
+  // took the place of is scored with the rest.
+  const review = {key: 'review:2026', kind: 'review', name: 'Your 2026', seed: 'review:2026', why: {title: 'Your 2026'}}, was = forYouDetail.places['right-now'];
+  forYouDetail.places['right-now'] = review; forYouDetail.options.unshift(was);
+  try {
+    await manager.reload(); await theirs.locator('.today-list > li').first().filter({hasText: 'Your 2026'}).waitFor();
+    assert.deepEqual(await theirs.locator('.today-list > li').first().locator('.mark, strong, small').allTextContents(), ['Row 1', 'Your 2026', 'Their year in review: here until 10 January']);
+    assert.ok((await theirs.locator('.today-list > li.filled strong').allTextContents()).includes('Remembering Ada Vale'), 'the remembrance in a row still');
+  } finally {forYouDetail.places['right-now'] = was; forYouDetail.options.shift();}
+  await manager.close();}
 await guest.unrouteAll({behavior: 'wait'}); await guest.reload(); await guest.locator('.rows li').first().waitFor();
 // The manager's Background work: a Trakt lists row asked for again (0) is under way, never "next run 1 Jan 1970". (Going to the
 // page and reloading cancels the first read, whose answer is then left unsent.)

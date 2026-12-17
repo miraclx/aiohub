@@ -33,7 +33,7 @@
    TMDB is asked with the hub's own key, and its answers are kept per hub, each as long as it is good (answers: source.ts, and SHAPES
    below): they are not personal.
    Workers Free allows about fifty outside calls and database queries per run, so a person's picking makes at most CALLS of them. */
-import {ABOUT_THEM, FOR_YOU_KINDS, PICKS_VERSION, SEASONS, YEAR_LEAST, yearOf, yearRating, daysFrom, inHeart, overAt, PICK_MARGIN, PICK_ORDER, PICK_RUN, PER_KIND, POPULAR, TIMELY, arrange, clears, directorRow, isPlace, offOf, orderOf, partOf, recency, rowsOf, runAfter, runFrom, scoreOf, SEEDED, settingsOf, timelyAt} from '../src/data';
+import {ABOUT_THEM, FOR_YOU_KINDS, REVIEW_KIND, PICKS_VERSION, SEASONS, YEAR_LEAST, yearOf, yearRating, daysFrom, inHeart, overAt, PICK_MARGIN, PICK_ORDER, PICK_RUN, PER_KIND, POPULAR, TIMELY, arrange, clears, directorRow, isPlace, offOf, orderOf, partOf, recency, rowsOf, runAfter, runFrom, scoreOf, SEEDED, settingsOf, timelyAt} from '../src/data';
 import type {ForYouDetail, Kept as DataKept, Limit, Parts, Picking, Row, Season, Settings, Shown, Why} from '../src/data';
 import {aboves, homeAbove} from './homes';
 import type {Level} from './homes';
@@ -55,6 +55,7 @@ import {marks} from './graph';
 import {MOMENTS, NEWS, moments, momentsOf} from './moments';
 import type {Moment} from './moments';
 import type {Synced} from './native';
+import {heldYears, yearsOnHome} from './year';
 
 export {TMDB_OWNER};
 // SEED_LOOKUPS: how many titles known only by an IMDb id have their TMDB id looked up for one person's picks (withTmdb).
@@ -922,23 +923,25 @@ export function homesOf(env: Env, hub: string, groups: {id: string; data: string
   }
   return out;
 }
-interface Due {hub: string; person: string; places: string[]; sig: string; settings: Settings; before?: Kept; day: string; due: boolean; changed: boolean}
+/* `review`: their year in review while it is on Home (year.ts, yearPick), held in their first daily row place (stayOf). */
+interface Due {hub: string; person: string; places: string[]; sig: string; settings: Settings; before?: Kept; day: string; due: boolean; changed: boolean; review?: Pick}
 type HubRow = {id: string; data: string}; type GroupRow = {hub: string; id: string; data: string}; type PersonRow = {hub: string; id: string; grp: string; data: string}; type KeptRow = Kept & {hub: string; person: string};
 /* These people as the day's step sees them at `time` (ms): their places that are on, what their picks depend on, and whether they are
    due, by a change of theirs (`changed`: never picked for, or their places, kinds of pick or limit changed since) or by the day's turn. */
-function homesIn(env: Env, time: number, hubs: HubRow[], groups: GroupRow[], people: PersonRow[], kept: KeptRow[]): Due[] {
+function homesIn(env: Env, time: number, hubs: HubRow[], groups: GroupRow[], people: PersonRow[], kept: KeptRow[], years?: D1Result): Due[] {
   // Picking starts at HOUR (UTC); someone never picked for (just added), someone whose places, kinds of pick or limit changed, and a
   // hub's setups still waiting to be brought in step are seen to at any hour. A change before HOUR is picked for as of the day it
   // was last picked, so the day's own picking still comes at HOUR.
   const date = new Date(time), day = date.toISOString().slice(0, 10), picking = date.getUTCHours() >= pickHour(env);
-  const hubData = new Map(hubs.map(row => [row.id, row])), had = new Map(kept.map(row => [`${row.hub}/${row.person}`, row])), above = aboves();
+  const hubData = new Map(hubs.map(row => [row.id, row])), had = new Map(kept.map(row => [`${row.hub}/${row.person}`, row])), above = aboves(), held = heldYears((years?.results ?? []) as {hub: string; person: string; facts: string}[]);
   return people.flatMap(row => {
     const hub = hubData.get(row.hub), group = groups.find(item => item.hub === row.hub && item.id === row.grp);
     if (!hub || !group) return [];
     const top = JSON.parse(hub.data) as {rows: Row[]; defaults: Settings}, theirs = JSON.parse(group.data) as Level & {settings: Partial<Settings>}, own = JSON.parse(row.data) as PersonData;
     const settings = settingsOf(top.defaults, theirs.settings, own.settings), {places, sig} = placesOf(own, above(`${row.hub}/${row.grp}`, top, theirs), settings), before = had.get(`${row.hub}/${row.id}`);
     const due = isDue(before, sig, day, picking);
-    return [{hub: row.hub, person: row.id, places, sig, settings, before, day: picking || !before ? day : before.day, due, changed: due && (!before || before.sig !== sig)}];
+    const review = held.get(`${row.hub}/${row.id}`);
+    return [{hub: row.hub, person: row.id, places, sig, settings, before, day: picking || !before ? day : before.day, due, changed: due && (!before || before.sig !== sig), ...(review ? {review} : {})}];
   });
 }
 /* ---------- a change, picked for at once ---------- */
@@ -1060,13 +1063,13 @@ export async function pickChanged(env: Env, time: number): Promise<boolean> {
     .all<{hub: string; person: string; items: string; took: number | null}>()).results, run = Math.floor(time / 1000);
   if (!notes.length || (notes[0].took !== null && run > notes[0].took && run - notes[0].took <= PICK_RUN)) return false;
   const started = now(), of = `IN (SELECT hub FROM rows_cache WHERE kind = '${CHANGED}')`, tries = (note: {items: string}) => read<{tries?: number}>(note.items, {}).tries ?? 0;
-  const [hubs, groups, people, kept, tried, looks] = await env.DB.batch([env.DB.prepare(`SELECT id, data FROM hubs WHERE id ${of}`), env.DB.prepare(`SELECT hub, id, data FROM groups WHERE hub ${of}`),
+  const [hubs, groups, people, kept, tried, looks, years] = await env.DB.batch([env.DB.prepare(`SELECT id, data FROM hubs WHERE id ${of}`), env.DB.prepare(`SELECT hub, id, data FROM groups WHERE hub ${of}`),
     env.DB.prepare('SELECT p.hub, p.id, p.grp, p.data FROM people p JOIN rows_cache c ON c.hub = p.hub AND c.person = p.id AND c.kind = ? WHERE p.left_at = 0 ORDER BY c.at, c.hub, c.person').bind(CHANGED),
     env.DB.prepare('SELECT f.hub, f.person, f.day, f.sig, f.picks, f.before, f.never, f.fresh FROM foryou f JOIN rows_cache c ON c.hub = f.hub AND c.person = f.person AND c.kind = ?').bind(CHANGED),
-    env.DB.prepare('SELECT hub, person FROM rows_cache WHERE kind = ? AND at > ?').bind(TRIED, started - PASSED_FOR), lookAsk(env, ` AND hub ${of}`)]);
+    env.DB.prepare('SELECT hub, person FROM rows_cache WHERE kind = ? AND at > ?').bind(TRIED, started - PASSED_FOR), lookAsk(env, ` AND hub ${of}`), yearsOnHome(env, time)]);
   // A change that had its runs goes (the day's step picks for it), as does one put back as it was.
   const spent = new Set(notes.filter(note => tries(note) >= TRIES).map(note => `${note.hub}/${note.person}`)), key = (item: {hub: string; person: string}) => `${item.hub}/${item.person}`;
-  const queue = queueOf(homesIn(env, time, hubs.results as HubRow[], groups.results as GroupRow[], people.results as PersonRow[], kept.results as KeptRow[]), notes).filter(item => !spent.has(key(item)));
+  const queue = queueOf(homesIn(env, time, hubs.results as HubRow[], groups.results as GroupRow[], people.results as PersonRow[], kept.results as KeptRow[], years), notes).filter(item => !spent.has(key(item)));
   const over = new Set((tried.results as {hub: string; person: string}[]).map(key)), waiting = queue.filter(item => !over.has(key(item)));
   const stale = notes.filter(note => !queue.some(item => key(item) === key(note))).map(note => unnoted(env, note.hub, note.person)), first = waiting[0];
   if (!first) {if (stale.length) await env.DB.batch(stale); return false;}
@@ -1088,9 +1091,9 @@ const differs = (item: Due, picks: Record<string, Pick>) => !same(JSON.parse(ite
 /* One step, from the cron. `time` is when the run was due. True when it did something (it then had the run to itself). */
 export async function forYou(env: Env, time: number): Promise<boolean> {
   const started = now();
-  const [hubs, groups, people, kept, notes] = await env.DB.batch([env.DB.prepare('SELECT id, data FROM hubs ORDER BY id'), env.DB.prepare('SELECT hub, id, data FROM groups'), env.DB.prepare('SELECT hub, id, grp, data FROM people WHERE left_at = 0 ORDER BY hub, created, id'),
-    env.DB.prepare("SELECT hub, person, day, sig, picks, before, never, fresh, at, CASE WHEN json_valid(pool) THEN json_extract(pool, '$.roll') END AS roll FROM foryou"), env.DB.prepare(`SELECT c.hub, c.person FROM rows_cache c WHERE c.kind = ? AND ${stayed('c.hub', 'c.person')} ORDER BY c.at, c.hub, c.person`).bind(CHANGED)]);
-  const everyone = homesIn(env, time, hubs.results as HubRow[], groups.results as GroupRow[], people.results as PersonRow[], kept.results as KeptRow[]), due = everyone.filter(item => item.due);
+  const [hubs, groups, people, kept, notes, years] = await env.DB.batch([env.DB.prepare('SELECT id, data FROM hubs ORDER BY id'), env.DB.prepare('SELECT hub, id, data FROM groups'), env.DB.prepare('SELECT hub, id, grp, data FROM people WHERE left_at = 0 ORDER BY hub, created, id'),
+    env.DB.prepare("SELECT hub, person, day, sig, picks, before, never, fresh, at, CASE WHEN json_valid(pool) THEN json_extract(pool, '$.roll') END AS roll FROM foryou"), env.DB.prepare(`SELECT c.hub, c.person FROM rows_cache c WHERE c.kind = ? AND ${stayed('c.hub', 'c.person')} ORDER BY c.at, c.hub, c.person`).bind(CHANGED), yearsOnHome(env, time)]);
+  const everyone = homesIn(env, time, hubs.results as HubRow[], groups.results as GroupRow[], people.results as PersonRow[], kept.results as KeptRow[], years), due = everyone.filter(item => item.due);
   // A hub whose setups are still to be saved again after a try that failed (resend, below; a first try has had its run already,
   // ahead of everything, unless it waits for someone due here, whom this run then picks for).
   if (await resend(env, time, false)) return true;
@@ -1121,10 +1124,16 @@ export async function forYou(env: Env, time: number): Promise<boolean> {
   return writes.length > 0 || (!waiting.length && !fresh.length && await lookMore(env));
 }
 /* Places kept from a Home stay as they are, whatever the day, while their pick may still be used there (a kind switched off, a
-   content limit or a title left out lets it go, and the place is picked for as any other). By place. */
-function stayOf(item: Due, held: Record<string, Pick>, never: string[]): Record<string, Pick> {
+   content limit or a title left out lets it go, and the place is picked for as any other). By place.
+   While their year in review is on Home (year.ts, yearPick; learned:D-YR-1), it is held as a kept pick is, in their first daily row place
+   that holds no pick they kept: it never competes on score, and the other places are filled as ever. Taken off Home by them (its seed
+   left out for good, as any pick's title), it is not. */
+export function stayOf(item: {places: string[]; settings: Settings; review?: Pick}, held: Record<string, Pick>, never: string[]): Record<string, Pick> {
   const {limit} = item.settings, off = offOf(item.settings);
-  return Object.fromEntries(item.places.flatMap(place => {const pick = held[place]; return pick?.keep && allowed(pick, limit, off) && !(pick.seed && never.includes(pick.seed)) ? [[place, pick]] : [];}));
+  const out: Record<string, Pick> = Object.fromEntries(item.places.flatMap(place => {const pick = held[place]; return pick?.keep && allowed(pick, limit, off) && !(pick.seed && never.includes(pick.seed)) ? [[place, pick]] : [];}));
+  const first = item.review && !never.includes(item.review.seed ?? '') ? item.places.find(place => !out[place]) : undefined;
+  if (first) out[first] = item.review!;
+  return out;
 }
 /* The pick itself, for the first of `waiting` whose watching can be read (PASSED of them tried): what they have seen brought up to
    date first, once a day (seen.ts: a run that asked anyone for it leaves the pick to the next), then their places filled and kept,
@@ -1347,11 +1356,11 @@ export async function unfinished(env: Env, hub: string, person: string, title: s
    runs out). What it did: 'sent' (picked, and the setups saved), 'picked' (the setups left to the cron), 'same' (nothing the apps see
    changed), 'cron' (left to the cron). */
 export async function pickNow(env: Env, hub: string, person: string, time: number): Promise<'sent' | 'picked' | 'same' | 'cron'> {
-  const began = Date.now(), [hubs, groups, people, kept, tried] = await env.DB.batch([env.DB.prepare('SELECT id, data FROM hubs WHERE id = ?').bind(hub), env.DB.prepare('SELECT hub, id, data FROM groups WHERE hub = ?').bind(hub),
+  const began = Date.now(), [hubs, groups, people, kept, tried, years] = await env.DB.batch([env.DB.prepare('SELECT id, data FROM hubs WHERE id = ?').bind(hub), env.DB.prepare('SELECT hub, id, data FROM groups WHERE hub = ?').bind(hub),
     env.DB.prepare('SELECT hub, id, grp, data FROM people WHERE hub = ? AND id = ? AND left_at = 0').bind(hub, person),
     env.DB.prepare('SELECT hub, person, day, sig, picks, before, never, fresh, at FROM foryou WHERE hub = ? AND person = ?').bind(hub, person),
-    env.DB.prepare('SELECT 1 FROM rows_cache WHERE hub = ? AND person = ? AND kind = ? AND at > ?').bind(hub, person, TRIED, now() - PASSED_FOR)]);
-  const [item] = homesIn(env, time, hubs.results as HubRow[], groups.results as GroupRow[], people.results as PersonRow[], kept.results as KeptRow[]);
+    env.DB.prepare('SELECT 1 FROM rows_cache WHERE hub = ? AND person = ? AND kind = ? AND at > ?').bind(hub, person, TRIED, now() - PASSED_FOR), yearsOnHome(env, time)]);
+  const [item] = homesIn(env, time, hubs.results as HubRow[], groups.results as GroupRow[], people.results as PersonRow[], kept.results as KeptRow[], years);
   const fresh = read<Fresh>(item?.before?.fresh, {});
   if (!item?.before || item.due || !item.places.length || tried.results.length || !fresh.due || (fresh.held ?? 0) > now() || item.day !== new Date(time).toISOString().slice(0, 10)) return 'cron';
   // Claimed, over what was read: a run that took it meanwhile wins.
@@ -1402,9 +1411,9 @@ async function again(env: Env, item: Due, time: number, writes: D1PreparedStatem
   return true;
 }
 /* The day's pool as kept (the places' picks, in Home order, then the options), less a title left out for good since, or a kind switched
-   off or barred by their limit; none when the whole pool is worked out again. */
+   off or barred by their limit (and their year in review, which is held, never picked: stayOf); none when the whole pool is worked out again. */
 const dayOf = (item: Due, held: Record<string, Pick>, pool: Pool, never: string[], whole = false): Pick[] => whole ? [] : [...item.places.flatMap(place => held[place] ? [held[place]] : []), ...pool.options ?? []]
-  .map(({keep: _, ...pick}) => pick).filter(pick => allowed(pick, item.settings.limit, offOf(item.settings)) && !(pick.seed && never.includes(pick.seed)));
+  .map(({keep: _, ...pick}) => pick).filter(pick => pick.kind !== REVIEW_KIND && allowed(pick, item.settings.limit, offOf(item.settings)) && !(pick.seed && never.includes(pick.seed)));
 /* What leaves their Home counts as lately picked, first. */
 const wentOff = (held: Record<string, Pick>, picks: Record<string, Pick>, recent: string[]) => {
   const on = new Set(Object.values(picks).map(pick => pick.key)), gone = Object.values(held).map(pick => pick.key).filter(key => !on.has(key));

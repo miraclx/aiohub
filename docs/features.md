@@ -12,6 +12,8 @@ Every feature, in brief. Each name links to the page that explains it, and every
   apps within seconds.
 - **[True all day](daily-rows.md#fresh-after-a-finish).** As a release comes nearer or a fresh watch fades, the rows reorder.
 - **[Good enough, or no row](daily-rows.md#the-score).** Every pick clears a bar, and nobody hand-picks a title.
+- **[Their year](watching.md#your-year).** From 26 Dec, their year in review on their page, its ten titles in their first daily
+  row until 10 Jan, and one notification when it’s ready.
 - **[Theirs to change](daily-rows.md#theirs-to-change).** Keep a row, swap in one of the day’s other options, or ask for
   nothing more from that title.
 - **[Never what they’ve seen](watching.md#what-counts-as-watched).** What they watched here, on Trakt or on MDBList stays out of

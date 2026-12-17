@@ -255,6 +255,8 @@ export const MEMBER_KINDS: readonly {id: string; title: string}[] = [
   // whose play it is now ("Ada is playing ..."), and that they lead it once they take it.
   {id: 'invite', title: 'Asked to watch together'},
   {id: 'together', title: 'Your watch sessions'},
+  // Their year in review, once, on 26 Dec in the evening (worker/year.ts, yearTold; owner, 17 Dec: learned:D-YR-1).
+  {id: 'review', title: 'Your year in review'},
 ];
 /* A sign-in to the site, as its list says it (worker/api.ts, signinsOf): its handle, the browser and device it is on, whether it is an
    installed app, when it began and was last used (unix seconds), whether it is this one, and whether notifications are on there. */
@@ -344,6 +346,9 @@ export interface Hub {
     backupAt?: number; made?: number;
     // When Needs a look was last read for the notification address (worker/needs.ts), once it was.
     needsAt?: number | null;
+    /* A year in review (worker/year.ts): when someone's was last worked out here, for how many people, and when the notifications about
+       it went and to how many (learned:D-YR-1). */
+    yearAt?: number | null; yearMade?: number; yearToldAt?: number | null; yearTold?: number;
     /* The lists under the ready-made folders and rows (worker/listcheck.ts): the last run, what the last whole check found gone or nearly
        empty (by where each shows, and why), how many did not answer in it, when it ended, and how many are left of the one under way. */
     listsAt?: number | null; listsBad?: string[]; listsUnknown?: number | null; listsChecked?: number | null; listsLeft?: number | null;
@@ -1294,7 +1299,7 @@ export function arrange<T extends Placeable>(found: T[], places: string[], kept:
   return {picks, left: best.filter(pick => !on.has(pick.key) && !once.has(pick.key) && !!once.add(pick.key)), passed, ...(quiet ? {floor: floor.key} : {})};
 }
 /* Today, on a person's page (settings.tsx, ForYouEditor): every candidate of the day in one list, the rows as arrange fills them, in
-   Home order (`place`; a kept one at its place, `kept`; a quiet day's one row, `floor`), then every other, best first, each passed over
+   Home order (`place`; a kept one at its place, `kept`, as is their year in review where it holds a place; a quiet day's one row, `floor`), then every other, best first, each passed over
    saying why (`passed`). `rows`: how many lines are rows, where the line "Your daily rows end here" goes. The same arrange as the picker's,
    on what the page already has, so a kind dragged lays Today out again at once. */
 export interface TodayLine<T> {pick: T; place?: string; kept?: boolean; floor?: boolean; passed?: Passed}
@@ -1334,6 +1339,8 @@ export function reasonOf(pick: {kind: string; why?: Why}, mine = true, now = Dat
     new: [n > 0 && `${n === 1 ? 'one is' : `${n} are`} on ${your} watchlist`, `out to stream lately in ${title}`],
     genres: [`most of what ${you} watch lately is ${title}`],
     different: ['a change from the usual'],
+    // Their year in review, held in the first place from 26 Dec to 10 Jan (worker/foryou.ts, stayOf; learned:D-YR-1).
+    review: [`the titles that made ${your} ${title.replace(/^Your /, '')}`, 'here until 10 Jan'],
   } as Record<string, (string | false | undefined)[]>)[pick.kind] ?? [];
   return parts.filter(Boolean).join(' · ');
 }
@@ -1781,3 +1788,77 @@ export interface Play {art?: string; id: string; personId: string; title: string
   /* Watched together (worker/api.ts, sittingsOf): the shared play it was, everyone it counted for (the starter first), and whether it was counted
      for this person rather than played by them (their Not me: `item` and `started` name the sitting). */
   together?: string; with?: string[]; counted?: boolean; item?: string; started?: number}
+
+/* ---------- a year in review (worker/year.ts; learned:D-YR-1) ---------- */
+/* Each person's year, worked out by the hub from 19 Dec, a person a run, and kept as it was once the year is over. Their Trakt history
+   for the year (when Trakt is connected to the hub) and what they did in their apps here (sittings, watching together, downloads), as one.
+   Without Trakt it covers only since they joined. Days are UTC days, as the picks' are; a time of day (the latest night) is the hub's own
+   (worker/year.ts, zoneOf). It is shown:
+   - on their own page and their manager's view of it (Activity), from 26 Dec to 31 Jan (yearShown);
+   - as the first daily row place on their Home, its ten titles, from the pick of 26 Dec to that of 10 Jan (yearOnHome), for someone with a
+     real year (realYear); a person with no daily row place on their Home gets no row;
+   - in one notification, on 26 Dec in the evening, again only for a real year. */
+// The held place's kind, and the notification's (MEMBER_KINDS): `review`, never Best of the year's kind of pick (`year`).
+export const REVIEW_KIND = 'review';
+/* A title of their year: what it is (its id as the apps know it), how much of their year it was (minutes, and films finished or
+   episodes), and why it is there: binged (four episodes or more in a day), returned to (a film seen twice or more, a show across three
+   months or more), finished (a film), or most watched. */
+export interface YearTitle {id: string; type: 'movie' | 'series'; name: string; why: 'binged' | 'returned' | 'finished' | 'most'; minutes: number; n: number}
+/* A person's year. `whole`: the whole year (their Trakt history); else only since `since` (unix seconds: when they joined, or when the
+   hub's own record begins). `made`: when it was worked out; `frozen`: after the year ended, so it is kept as it was. `minutes` watched,
+   films and episodes finished, from how many shows, how many different titles. `month` (0 to 11) and `streak` by UTC day; `late`: the
+   latest they were still watching, its minutes after midnight in the hub's time (under 300: before 5 AM), only where the hub's time zone is
+   known; `binge`: the most episodes of one show in a day; `together`: who they watched together with most (people in the hub, by id:
+   named as they are now where it is read), with how many times; `first` and `last` of the year (so far); `downloads`: titles downloaded in
+   their apps (the hub's own record). */
+export interface YearFacts {
+  year: number; whole: boolean; since?: number; joined?: boolean; made: number; frozen?: boolean;
+  minutes: number; films: number; episodes: number; shows: number; titles: number; top: YearTitle[];
+  month?: {month: number; minutes: number}; streak?: {days: number; from: string; to: string}; late?: {day: string; clock: number; name: string};
+  binge?: {name: string; episodes: number; day: string}; together?: {id: string; times: number}[]; first?: {name: string; day: string}; last?: {name: string; day: string};
+  downloads: number;
+}
+/* A real year to show: 10 hours or more, or 10 different titles or more. Below it, their page still shows what there is, but no row is
+   held for it and no notification is sent. */
+export const YEAR_ENOUGH = {minutes: 600, titles: 10};
+export const realYear = (facts: Pick<YearFacts, 'minutes' | 'titles'> | null | undefined) => !!facts && (facts.minutes >= YEAR_ENOUGH.minutes || facts.titles >= YEAR_ENOUGH.titles);
+const monthDay = (at: number) => new Date(at * 1000).toISOString().slice(5, 10);
+const utcYear = (at: number) => new Date(at * 1000).getUTCFullYear();
+/* The year a review is about at `at` (unix seconds) while the window is open (`from`, month-day, to `to` the January after), else null. */
+const windowed = (at: number, from: string, to: string) => {const day = monthDay(at); return day >= from ? utcYear(at) : day <= to ? utcYear(at) - 1 : null;};
+/* Worked out (worker/year.ts): from 19 Dec to 31 Jan. Shown on their page: from 26 Dec to 31 Jan. On their Home: from 26 Dec to 10 Jan. */
+export const yearWorked = (at: number) => windowed(at, '12-19', '01-31');
+export const yearShown = (at: number) => windowed(at, '12-26', '01-31');
+export const yearOnHome = (at: number) => windowed(at, '12-26', '01-10');
+/* The year's first and last second (UTC), as unix seconds: [start, end). */
+export const yearSpan = (year: number): [number, number] => [Date.UTC(year, 0, 1) / 1000, Date.UTC(year + 1, 0, 1) / 1000];
+const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+/* A day as a line says it: "4 Dec" (a UTC day, YYYY-MM-DD). */
+export const daySaid = (day: string) => `${Number(day.slice(8, 10))} ${MONTH_NAMES[Number(day.slice(5, 7)) - 1].slice(0, 3)}`;
+/* A time of day from minutes after midnight: "3:12 AM". */
+export const clockSaid = (minutes: number) => {const h = Math.floor(minutes / 60) % 24, m = minutes % 60; return `${h % 12 || 12}:${String(m).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`;};
+const hoursSaid = (minutes: number) => minutes >= 90 ? `${Math.round(minutes / 60).toLocaleString('en-US')} hours` : minutes >= 60 ? 'an hour' : `${Math.max(1, Math.round(minutes))} minutes`;
+const counted = (n: number, one: string, many: string) => `${n.toLocaleString('en-US')} ${n === 1 ? one : many}`;
+/* What their page says of their year, and the notification's line (its first): plain, short, warm, one fact a line, said to them
+   (`mine`) or of them; `named`: a person of the hub by id, as named now (none: left out). `lead`: what it covers. Only what is there and
+   true: a line with nothing behind it is not said. */
+export function yearLines(facts: YearFacts, mine = true, named: (id: string) => string | undefined = () => undefined): {lead: string; lines: string[]} {
+  const you = mine ? 'You' : 'They', your = mine ? 'your' : 'their', Your = mine ? 'Your' : 'Their', out: string[] = [];
+  const since = new Date((facts.since ?? 0) * 1000).toISOString().slice(0, 10);
+  const lead = facts.whole ? `${Your} ${facts.year}, from ${your} Trakt history and ${your} apps.`
+    : `${facts.joined ? `Since ${mine ? 'you' : 'they'} joined in ${MONTH_NAMES[Number(since.slice(5, 7)) - 1]}` : `Since ${daySaid(since)}, when the hub began keeping track`}, from what ${mine ? 'you' : 'they'} watched in ${your} apps.`;
+  if (facts.minutes > 0) out.push(`${you} watched for ${hoursSaid(facts.minutes)}${facts.whole ? ' this year' : ''}.`);
+  const made = [facts.films && counted(facts.films, 'film', 'films'), facts.episodes && `${counted(facts.episodes, 'episode', 'episodes')}${facts.shows ? ` of ${counted(facts.shows, 'show', 'shows')}` : ''}`].filter(Boolean);
+  if (made.length) out.push(`That’s ${said(made as string[])} seen to the end.`);
+  const top = facts.top[0];
+  if (top) out.push(`${Your} top title was ${top.name}${top.type === 'series' && top.n ? `, with ${counted(top.n, 'episode', 'episodes')}` : top.n === 2 ? ', seen twice' : top.n > 2 ? `, seen ${top.n} times` : ''}.`);
+  if (facts.month && facts.month.minutes >= 60) out.push(`${MONTH_NAMES[facts.month.month]} was ${your} biggest month, with ${hoursSaid(facts.month.minutes)}.`);
+  if (facts.binge) out.push(`${Your} biggest binge: ${facts.binge.episodes} episodes of ${facts.binge.name} on ${daySaid(facts.binge.day)}.`);
+  if (facts.streak && facts.streak.days >= 3) out.push(`${Your} longest run was ${facts.streak.days} days in a row, ${daySaid(facts.streak.from)} to ${daySaid(facts.streak.to)}.`);
+  if (facts.late) out.push(`${Your} latest night: still watching ${facts.late.name} at ${clockSaid(facts.late.clock)} on ${daySaid(facts.late.day)}.`);
+  const company = (facts.together ?? []).map(one => ({name: named(one.id), times: one.times})).filter((one): one is {name: string; times: number} => !!one.name);
+  if (company.length) out.push(`${you} watched together most with ${company[0].name}, ${company[0].times === 1 ? 'once' : company[0].times === 2 ? 'twice' : `${company[0].times} times`}.`);
+  if (facts.first && facts.last && facts.first.name !== facts.last.name) out.push(`${Your} first was ${facts.first.name}, on ${daySaid(facts.first.day)}, and ${facts.frozen ? `${your} last was` : `${your} latest is`} ${facts.last.name}.`);
+  if (facts.downloads > 0) out.push(`${you} downloaded ${counted(facts.downloads, 'title', 'titles')} to watch later.`);
+  return {lead, lines: out};
+}

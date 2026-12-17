@@ -4,7 +4,7 @@ import {DragDropProvider} from '@dnd-kit/react';
 import {isSortableOperation, useSortable} from '@dnd-kit/react/sortable';
 import type {Live} from './live';
 import {resetIn} from './live';
-import {FOR_YOU_KINDS, YEAR_BACK, yearOf, LABEL_EXAMPLES, startsOn, LANGUAGES, MARKS, allServices, budgetOf, defaultAddons, defaultSettings, arrange, labelKind, labelText, offOf, orderOf, placedAfter, reasonOf, said, scoreOf, shareLimit, signUp, storedWatched, subtitleLanguage, watchedTitles, todayOf, PER_KIND, REASON} from './data';
+import {FOR_YOU_KINDS, YEAR_BACK, yearOf, LABEL_EXAMPLES, startsOn, LANGUAGES, MARKS, allServices, budgetOf, defaultAddons, defaultSettings, arrange, labelKind, labelText, offOf, orderOf, placedAfter, reasonOf, said, scoreOf, shareLimit, signUp, storedWatched, subtitleLanguage, watchedTitles, todayOf, PER_KIND, REASON, REVIEW_KIND} from './data';
 import type {AudioMode, ForYouDetail, Hub, Label, Parts, Passed, Reach, Resolved, Settings, Shown, SubtitleMode, TodayLine, Watched} from './data';
 import {Chips, Confirm, FromPill, Segments, Setting, Switch, hash} from './ui';
 import type {Scope, Toast} from './ui';
@@ -344,7 +344,7 @@ function KindLine({line, index, onSwitch, from, locked}: {line: Line; index: num
 }
 /* Today, on a person's page above Kinds of pick (data.ts, todayOf): every candidate of the day, the daily rows as they were filled, a line
    where they end, then the rest best first. Each line its place ("Row 2", "6th"), the pick's name and one reason in plain words: why it is
-   there, or why it was passed over, by the picker's own rules. No numbers. The rows and three more at first, the rest on a tap. A row's line
+   there, or why it was passed over, by the picker's own rules (a place their year in review holds: until when). No numbers. The rows and three more at first, the rest on a tap. A row's line
    opens that row's sheet on Home, as tapping the row there does (home.tsx, RowCard: its data-place) (learned:D-PK-9). */
 const COUNT = ['none', 'one', 'two', 'three', 'four', 'five'];
 const nth = (n: number) => `${n}${n % 100 >= 11 && n % 100 <= 13 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] ?? 'th'}`;
@@ -363,7 +363,7 @@ function Today({lines, rows, number, words, mine, picked}: {lines: TodayLine<Tod
     const weak = partsOf(pick.parts);
     return `Not strong enough today${weak === 'Little to go on yet' || weak.startsWith('Timely, but') ? `: ${weak.charAt(0).toLowerCase()}${weak.slice(1)}` : ''}`;
   };
-  const reason = (line: TodayLine<TodayPick>) => line.kept ? 'Kept' : line.floor ? 'A quiet day: nothing else was strong enough, so this still gets a row' : line.passed ? passedOf(line.passed, line.pick) : Up(reasonOf(line.pick, mine)) || partsOf(line.pick.parts);
+  const reason = (line: TodayLine<TodayPick>) => line.kept ? line.pick.kind === REVIEW_KIND ? `${mine ? 'Your' : 'Their'} year in review: here until 10 January` : 'Kept' : line.floor ? 'A quiet day: nothing else was strong enough, so this still gets a row' : line.passed ? passedOf(line.passed, line.pick) : Up(reasonOf(line.pick, mine)) || partsOf(line.pick.parts);
   const open = (place: string) => {const row = document.querySelector<HTMLElement>(`.rows .row[data-place="${CSS.escape(place)}"]`); row?.scrollIntoView({block: 'center'}); row?.querySelector<HTMLButtonElement>('.row-open')?.click();};
   const shown = all ? lines : lines.slice(0, rows + MORE_BELOW), more = lines.length - shown.length;
   const end = rows ? `${mine ? 'Your' : 'Their'} daily rows end here` : `No daily rows today`;
@@ -411,7 +411,9 @@ export function ForYouEditor({resolved: {values, kinds, places: placesHere, plac
   const kind = (id: string) => FOR_YOU_KINDS.find(item => item.id === id)!, person = scope.level === 'own';
   const words: Words = mine ? {you: 'you', your: 'your', youve: 'you’ve', them: 'you', watched: 'watched or downloaded'} : person ? {you: 'they', your: 'their', youve: 'they’ve', them: 'them', watched: 'watched or downloaded'} : {you: 'they', your: 'their', youve: 'they’ve', them: 'them', watched: 'watched'};
   // What each row would hold, scored by the order as it is now: a person's picks and options, else what is going on here; kept rows stay.
-  const kept = (place: string) => {const pick = detail?.places[place]; return pick?.keep && !off.includes(pick.kind) ? pick : undefined;};
+  // A place their year in review holds (26 Dec to 10 Jan: worker/foryou.ts, stayOf) is held as a kept one: it counts for the rest, and is
+  // never scored against them.
+  const kept = (place: string) => {const pick = detail?.places[place]; return pick && (pick.kind === REVIEW_KIND || pick.keep && !off.includes(pick.kind)) ? pick : undefined;};
   const found = (detail ? [...places.filter(place => !kept(place)).flatMap(place => detail.places[place] ? [detail.places[place]] : []), ...detail.options] : going ?? []).filter(pick => pick.kind !== 'popular' && !off.includes(pick.kind)).map(pick => scoreOf(pick, order));
   const held = Object.fromEntries(places.flatMap(place => kept(place) ? [[place, kept(place)!]] : [])), filled = arrange(found, places, held).picks;
   const holds = (place: string) => kept(place) ?? filled[place];
