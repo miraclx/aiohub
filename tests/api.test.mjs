@@ -1006,8 +1006,10 @@ test('the player address: each person on their own AIOMetadata setup, one kept s
       assert.deepEqual([whose(await week('show=group:zeds,group:quiet')), whose(await week('show=group:quiet'))], [['zed'], []]);
       assert.deepEqual(whose(await week('show=group:zeds,person:ada')), ['ada', 'zed']);
       // One request, and no more asked of the database for four picked than for one person.
-      await idle(); await readsLog(); await week('person=ada'); await idle(); const one = await readsLog();
-      await week('show=group:zeds,group:quiet,person:ada,person:zed'); await idle(); const many = await readsLog();
+      // The hub's own count of requests (and of its busy days) is written when it is due, whichever request it rides on: not Activity's.
+      const asked = rows => rows.filter(row => !/^(INSERT INTO requests|DELETE FROM requests|INSERT INTO runs)/.test(row.sql));
+      await idle(); await readsLog(); await week('person=ada'); await idle(); const one = asked(await readsLog());
+      await week('show=group:zeds,group:quiet,person:ada,person:zed'); await idle(); const many = asked(await readsLog());
       assert.equal(many.length, one.length, JSON.stringify([one.map(row => row.sql.slice(0, 60)), many.map(row => row.sql.slice(0, 60))]));
       // Not of this hub, or not a person or a group: refused.
       for (const [show, status] of [['person:ada,person:nobody', 404], ['group:nobody', 404], ['nobody:ada', 400], ['group:', 400], ['ada', 400]]) assert.equal((await owner('GET', `/api/activity?show=${show}`)).status, status, show);
