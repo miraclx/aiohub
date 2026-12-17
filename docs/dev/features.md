@@ -173,6 +173,11 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](../c
   a length far from the title's, a year from another time, another episode's title (of its season), two episodes in one file, a sample.
 - **Another show's files** go down too: a file named for a show whose longer name holds this one's ("Home Before Dark" for
   Dark), and all of an episode's versions under another show's name when their lengths are all wrong.
+- **A film's series, and a film still in cinemas.** A version read under another film's shorter name that this one's holds (a
+  series' first film offered for a later one) goes down when its length (more than 5% and 6 minutes off) or a year says so too.
+  While TMDB lists no release of a film to watch at home, a version that says BluRay, WEB-DL or WEBRip is a fake and goes down; one
+  filmed in a cinema stays. For a film out in the last half year the hub asks TMDB for its release dates and its series, kept by hub
+  (learned:L-VR-01).
 - **Lengths judged fairly.** A length doesn't count against a film's other cut, an extended episode, a length the server misread,
   or an episode whose stated running time every version disagrees with while they agree with each other.
 - **A first version they can follow.** When its audio is known and not in their languages, and it has no subtitle in theirs,
@@ -221,7 +226,8 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](../c
   made in the apps. A title is finished from 80% of its listed length, as Trakt and MDBList count a watch (learned:D-MK-1); a sitting
   the app ticked as watched always shows, however short. It opens on the last week; scrolling to the end loads the week before,
   back to the earliest note kept (it says since when). Its Show control picks any groups and people at once (Everyone with
-  none picked): a search, then the groups, then the people, each with a tick box. A picked group is whoever is in it now; its
+  none picked): a search, then the groups, then the people (under their group's name, once there is more than one group), each
+  with a tick box. A picked group is whoever is in it now; its
   people show ticked and greyed while it is picked, so to see only some of a group, unpick it and pick them. The picks show as
   chips ("Family ×", "Priya ×", then + Add and Clear; "2 picked" on a phone) and stay in the address. Notes go after half a year.
   While something on it is playing and the page is in view, it brings itself up to date every minute (learned:D-AC-4).
@@ -353,7 +359,9 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](../c
   child or a shared TV, Open link on their Invite card and choose it yourself. A link that went somewhere it shouldn't is replaced
   with New link, on the same card: the old one stops working at once, and their password and sign-ins stay.
 - **Groups.** Family, Friends, anything. Settings and Home rows pass from the hub to a group to a person, and each level can
-  change anything for itself. A person or a group can be copied with Make a copy. A hub has no set number of people.
+  change anything for itself. A person or a group can be copied with Make a copy. A hub has no set number of people. Every list
+  of people (People, Activity's Show, Watch with, Start from, a TV's Sign this TV in as…, Advanced's setups, Needs a look) has
+  the one order: the groups as the manager put them with Reorder groups, and people A to Z by name within each (learned:D-PE-6).
 - **Signing in.** Phones and laptops: the hub address, their name and an app password, on their Devices page. TVs: Quick Connect,
   a six-digit code they approve on the site. The site: their password, or a passkey (fingerprint, face, screen lock).
 - **Signed in on.** Under You for a person, and on the manager's own account: every sign-in to the site still on, as its browser and device ("Safari on iPhone · Home Screen app", "Chrome on Mac"), when it was last used ("Last used

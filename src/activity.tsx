@@ -1,7 +1,7 @@
 import {Fragment, useEffect, useId, useRef, useState} from 'react';
 import type {ReactNode} from 'react';
-import {FINISHED_AT, FINISHED_PCT, NEAR_END, heardNow, span} from './data';
-import type {Hub, Play} from './data';
+import {FINISHED_AT, FINISHED_PCT, NEAR_END, heardNow, inGroups, span} from './data';
+import type {Hub, Person, Play} from './data';
 import {picture} from './live';
 import type {Live} from './live';
 import {Avatar, Confirm, Posters, Sheet, useRoute} from './ui';
@@ -384,25 +384,27 @@ export function Picker({label, none, search, chips, onClear, children}: {label: 
     </div>}
   </div>;
 }
-/* Activity's Show control (Picker). Open: the groups (how many are in each) and the people. While a group is picked, its people show ticked
-   and greyed, "in" it, and cannot be ticked on their own: to see only some of a group, unpick it and pick them. With one group there is
-   nothing to pick it for (it is Everyone): only people are listed. */
+/* Activity's Show control (Picker). Open: the groups (how many are in each) and the people, under their group's name in the hub's order
+   (src/data.ts, inGroups: learned:D-PE-6). While a group is picked, its people show ticked and greyed, "in" it, and cannot be ticked on
+   their own: to see only some of a group, unpick it and pick them. With one group there is nothing to pick it for (it is Everyone): only
+   people are listed. A search keeps a person under their group's name whether or not the group's name matches. */
 function ShowPick({hub, picked, onChange}: {hub: Hub; picked: Pick[]; onChange: (picked: Pick[]) => void}) {
   const nameOf = (item: Pick) => (item.kind === 'group' ? hub.groups : hub.people).find(one => one.id === item.id)?.name ?? '';
   const isPicked = (kind: Pick['kind'], id: string) => picked.some(item => item.kind === kind && item.id === id);
   const toggle = (item: Pick) => onChange(isPicked(item.kind, item.id) ? picked.filter(other => other.kind !== item.kind || other.id !== item.id) : tidy([...picked, item], hub));
   const count = (id: string) => {const n = hub.people.filter(person => person.groupId === id).length; return n === 0 ? 'Nobody yet' : n === 1 ? '1 person' : `${n} people`;};
+  const line = (person: Person) => {
+    const within = isPicked('group', person.groupId) ? hub.groups.find(group => group.id === person.groupId)?.name : undefined;
+    return <li key={person.id}><label className={within ? 'within' : undefined}>
+      <input type="checkbox" aria-label={within ? `${person.name}, in ${within}` : person.name} checked={!!within || isPicked('person', person.id)} disabled={!!within} onChange={() => toggle({kind: 'person', id: person.id})}/><Avatar name={person.name} size={24}/><span className="show-name">{person.name}</span>{within && <small>in {within}</small>}</label></li>;
+  };
   return <Picker label="Show" none="Everyone" search="Search people and groups" onClear={() => onChange([])}
     chips={picked.map(item => ({key: `${item.kind}:${item.id}`, name: nameOf(item), remove: () => onChange(picked.filter(other => other !== item))}))}>{match => {
       const groups = hub.groups.length > 1 ? hub.groups.filter(group => match(group.name)) : [], people = hub.people.filter(person => match(person.name));
       if (!groups.length && !people.length) return null;
       return <>{!!groups.length && <><h3>Groups</h3><ul>{groups.map(group => <li key={group.id}><label>
         <input type="checkbox" aria-label={`${group.name}, ${count(group.id)}`} checked={isPicked('group', group.id)} onChange={() => toggle({kind: 'group', id: group.id})}/><span className="show-name">{group.name}</span><small>{count(group.id)}</small></label></li>)}</ul></>}
-      {!!people.length && <><h3>People</h3><ul>{people.map(person => {
-        const within = isPicked('group', person.groupId) ? hub.groups.find(group => group.id === person.groupId)?.name : undefined;
-        return <li key={person.id}><label className={within ? 'within' : undefined}>
-          <input type="checkbox" aria-label={within ? `${person.name}, in ${within}` : person.name} checked={!!within || isPicked('person', person.id)} disabled={!!within} onChange={() => toggle({kind: 'person', id: person.id})}/><Avatar name={person.name} size={24}/><span className="show-name">{person.name}</span>{within && <small>in {within}</small>}</label></li>;
-      })}</ul></>}</>;
+      {!!people.length && (hub.groups.length > 1 ? inGroups(hub.groups, people, line, (group, drawn) => <Fragment key={group.id}><h3>{group.name}</h3><ul>{drawn}</ul></Fragment>) : <><h3>People</h3><ul>{people.map(line)}</ul></>)}</>;
     }}</Picker>;
 }
 /* People alone (Picker): watching together's pick (src/together.tsx). Closed with nobody picked, `none`. */

@@ -1006,8 +1006,10 @@ test('the player address: each person on their own AIOMetadata setup, one kept s
       assert.deepEqual([whose(await week('show=group:zeds,group:quiet')), whose(await week('show=group:quiet'))], [['zed'], []]);
       assert.deepEqual(whose(await week('show=group:zeds,person:ada')), ['ada', 'zed']);
       // One request, and no more asked of the database for four picked than for one person.
-      await idle(); await readsLog(); await week('person=ada'); await idle(); const one = await readsLog();
-      await week('show=group:zeds,group:quiet,person:ada,person:zed'); await idle(); const many = await readsLog();
+      // The hub's own count of requests (and of its busy days) is written when it is due, whichever request it rides on: not Activity's.
+      const asked = rows => rows.filter(row => !/^(INSERT INTO requests|DELETE FROM requests|INSERT INTO runs)/.test(row.sql));
+      await idle(); await readsLog(); await week('person=ada'); await idle(); const one = asked(await readsLog());
+      await week('show=group:zeds,group:quiet,person:ada,person:zed'); await idle(); const many = asked(await readsLog());
       assert.equal(many.length, one.length, JSON.stringify([one.map(row => row.sql.slice(0, 60)), many.map(row => row.sql.slice(0, 60))]));
       // Not of this hub, or not a person or a group: refused.
       for (const [show, status] of [['person:ada,person:nobody', 404], ['group:nobody', 404], ['nobody:ada', 400], ['group:', 400], ['ada', 400]]) assert.equal((await owner('GET', `/api/activity?show=${show}`)).status, status, show);
@@ -2248,6 +2250,61 @@ test('a member is told when a player of theirs sits paused and still reporting o
     await guest('DELETE', '/api/push');
   }
 });
+/* One order for people on every page (learned:D-PE-6): the groups as the manager put them (one not in the hub's order after the rest,
+   oldest first), and people A to Z by name within each, case and accents aside, ties by id. The hub sorts once, in the state it sends;
+   Watch with has the same order with no group in it, and Advanced's setups go by it too. */
+const collated = new Intl.Collator('en', {sensitivity: 'base'});
+test('one order for people: groups as the manager put them, then A to Z by name within each (case and accents aside, ties by id), in the state, Watch with and Advanced’s setups alike', async () => {
+  const hubId = sql(`SELECT id FROM hubs WHERE code = '${hub.code}'`)[0].id, t = Math.floor(Date.now() / 1000), was = (await owner('GET', '/api/state')).body.hub;
+  const reorder = async order => {const h = (await owner('GET', '/api/state')).body.hub; assert.equal((await owner('PUT', '/api/hub', {...h, order, v: h.v})).status, 200);};
+  // Added in this order, each name out of it: Late made before First, and First put first; Late left out of the order, so after the rest.
+  const added = [['po-priya', 'po-late', 'Priya'], ['po-theo', 'po-first', 'Théo'], ['po-kemi', 'po-late', 'kemi'], ['po-jonah-b', 'po-late', 'Jónah'], ['po-nora', 'po-first', 'Nora'], ['po-jonah-a', 'po-late', 'jonah']];
+  const nora = madeSignIn({hub: hubId, person: 'po-nora'});
+  try {
+    sql(`INSERT INTO groups (hub, id, name, data, created) VALUES ('${hubId}', 'po-late', 'Late', '{}', ${t}), ('${hubId}', 'po-first', 'First', '{}', ${t + 1});
+      INSERT INTO people (hub, id, login, grp, name, data, joined, jf, invite, created, together_open) VALUES ${added.map(([id, grp, name], n) => `('${hubId}', '${id}', '${id}', '${grp}', '${name}', '{}', 1, 'jf-${id}', 'inv-${id}', ${t + n}, 1)`).join(', ')}`);
+    await reorder(['po-first', ...was.groups.map(group => group.id)]);
+    const state = (await owner('GET', '/api/state')).body.hub, rank = new Map(state.groups.map((group, at) => [group.id, at]));
+    assert.deepEqual(state.groups.map(group => group.id), ['po-first', ...was.groups.map(group => group.id), 'po-late']);
+    // Every person in their group's place, A to Z within it; ours exactly so (jonah and Jónah are one name to the order: by id).
+    assert.deepEqual(state.people.map(person => person.id), [...state.people].sort((a, b) => rank.get(a.groupId) - rank.get(b.groupId) || collated.compare(a.name, b.name) || (a.id < b.id ? -1 : 1)).map(person => person.id));
+    assert.deepEqual(state.people.filter(person => person.id.startsWith('po-')).map(person => person.name), ['Nora', 'Théo', 'jonah', 'Jónah', 'kemi', 'Priya']);
+    // Watch with, on Nora's own page: the others who turned it on, in that order, names only.
+    const together = (await nora.ask('GET', '/api/state')).body.hub.together;
+    assert.deepEqual(together.people.filter(person => person.id.startsWith('po-')).map(person => person.name), ['Théo', 'jonah', 'Jónah', 'kemi', 'Priya']);
+    assert.ok(together.people.every(person => Object.keys(person).join() === 'id,name'), JSON.stringify(together.people));
+    // The groups reordered: the people follow at once.
+    await reorder(['po-late', 'po-first', ...was.groups.map(group => group.id)]);
+    assert.deepEqual((await owner('GET', '/api/state')).body.hub.people.filter(person => person.id.startsWith('po-')).map(person => person.name), ['jonah', 'Jónah', 'kemi', 'Priya', 'Nora', 'Théo']);
+  } finally {
+    sql(`DELETE FROM people WHERE hub = '${hubId}' AND id LIKE 'po-%'; DELETE FROM groups WHERE hub = '${hubId}' AND id LIKE 'po-%'; DELETE FROM sessions WHERE id = '${nora.id}'`);
+    await reorder(was.groups.map(group => group.id));
+  }
+});
+test('Advanced’s setups in the one order: the people’s by their group as the manager put the groups, A to Z within each', async () => {
+  const hubId = sql(`SELECT id FROM hubs WHERE code = '${hub.code}'`)[0].id, was = (await owner('GET', '/api/state')).body.hub;
+  const reorder = async order => {const h = (await owner('GET', '/api/state')).body.hub; assert.equal((await owner('PUT', '/api/hub', {...h, order, v: h.v})).status, 200);};
+  // (The manager's password as the account test left it.)
+  const doors = async () => (await owner('POST', '/api/hub/advanced', {password: 'recovered password'})).body.own;
+  // The first two people with a setup, by when they were added: the older named Theo in Family, the newer Nora in Friends.
+  const [older, newer] = sql(`SELECT DISTINCT p.id, p.name, p.grp FROM secrets s JOIN people p ON p.hub = s.hub AND p.id = s.owner WHERE s.hub = '${hubId}' AND s.kind IN ('aiom', 'catalogs') ORDER BY p.created, p.id LIMIT 2`);
+  assert.ok(older && newer, 'two people with a setup');
+  try {
+    sql(`UPDATE people SET name = 'Theo', grp = 'family' WHERE hub = '${hubId}' AND id = '${older.id}'; UPDATE people SET name = 'Nora', grp = 'friends' WHERE hub = '${hubId}' AND id = '${newer.id}'`);
+    const people = async () => (await doors()).filter(door => !door.group && ['Theo', 'Nora'].includes(door.name)).map(door => door.name);
+    await reorder(['family', 'friends']); assert.deepEqual([...new Set(await people())], ['Theo', 'Nora'], 'Family first: its people first, whatever the names');
+    await reorder(['friends', 'family']); assert.deepEqual([...new Set(await people())], ['Nora', 'Theo'], 'Friends first');
+    sql(`UPDATE people SET grp = 'family' WHERE hub = '${hubId}' AND id = '${newer.id}'`);
+    assert.deepEqual([...new Set(await people())], ['Nora', 'Theo'], 'one group: A to Z, not as added');
+    // The groups' own setups, any there are, in the groups' order.
+    const groups = (await doors()).filter(door => door.group).map(door => door.name), shown = (await owner('GET', '/api/state')).body.hub.groups.map(group => group.name);
+    assert.deepEqual(groups, shown.filter(name => groups.includes(name)));
+  } finally {
+    for (const one of [older, newer]) sql(`UPDATE people SET name = '${one.name.replaceAll("'", "''")}', grp = '${one.grp}' WHERE hub = '${hubId}' AND id = '${one.id}'`);
+    await reorder(was.groups.map(group => group.id));
+  }
+});
+
 test('watching together: each person’s to turn on (off to start with); only those who did are listed, named, asked or let start or join; started from someone’s page with people of their hub, each asked once on their own devices; Join tells the starter, Not now nothing; one session a person (another invite offers to switch); Leave ends it for one and tells the starter alone (left with only the starter, it is over, telling nobody more), End for all and tells everyone else in it; a notification’s Leave leaves the one they are in, never a later one, and an invite’s Join or Not now answers that invite alone; 45 minutes with nothing moving, or 8 hours, end it, telling nobody; the manager is never in one', async () => {
   const hubId = sql(`SELECT id FROM hubs WHERE code = '${hub.code}'`)[0].id, pushed = () => fake.pushed ?? [];
   const ada = madeSignIn({hub: hubId, person: 'ada'}), ben = madeSignIn({hub: hubId, person: 'ben'}), adaPhone = deviceFor('together-ada'), benPhone = deviceFor('together-ben');

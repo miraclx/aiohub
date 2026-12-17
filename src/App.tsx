@@ -1,6 +1,6 @@
 import {Suspense, lazy, useEffect, useMemo, useRef, useState} from 'react';
 import type {ReactNode} from 'react';
-import {SAMPLE, emptyHub} from './data';
+import {SAMPLE, emptyHub, orderPeople} from './data';
 import type {Hub} from './data';
 import {Activity} from './activity';
 import {asWho, call, changes, hubCode, leaveAs, managed, passkeyOffer, settle, lastTheme} from './live';
@@ -150,7 +150,8 @@ function Hubbed() {
     const settled = () => {clearTimeout(timer.current); return queue.current = queue.current.then(drain);};
     return {
       call, settled, apps: () => void apps(), sync: () => apps(true), reload: () => settled().then(() => load()),
-      update: change => {if (!shown.current) return; edits.current++; const next = structuredClone(shown.current); change(next); show(next); clearTimeout(timer.current); timer.current = window.setTimeout(settled, 400);},
+      // (People kept in the hub's one order as they change: someone added, renamed or moved, the groups reordered. src/data.ts, orderPeople.)
+      update: change => {if (!shown.current) return; edits.current++; const next = structuredClone(shown.current); change(next); show(orderPeople(next)); clearTimeout(timer.current); timer.current = window.setTimeout(settled, 400);},
     };
   }, []);
   // On opening the site, the player setups are also brought in step once: that is how an improvement to the site reaches a hub

@@ -8,7 +8,7 @@ import type {NodeId} from './graph';
 import {Activity, daysAgo, heardNow, span, weeksInBrief} from './activity';
 import {YearCard} from './year';
 import {TogetherBar, TogetherCard} from './together';
-import {LEFT_SAID, MDBLIST_REFUSED, MEMBER_KINDS, TRAKT_REFUSED, backSaid, hubNeedsOf, hubReached, leftOf, needsOf, readsToday, refusedOf, roughly} from './data';
+import {LEFT_SAID, MDBLIST_REFUSED, MEMBER_KINDS, TRAKT_REFUSED, backSaid, hubNeedsOf, hubReached, inGroups, leftOf, needsOf, readsToday, refusedOf, roughly} from './data';
 import type {Left, Need} from './data';
 import type {Noted} from './activity';
 import {DragDropProvider} from '@dnd-kit/react';
@@ -233,7 +233,7 @@ export function PeoplePage(page: PageProps) {
         update(next => {next.people.push(person);}); setAdding(null); go(`/person/${person.id}/settings`);
       }}>
         <label htmlFor="person-name">Their name</label><input id="person-name" value={name} onChange={event => setName(event.target.value)} autoFocus autoComplete="off" placeholder="e.g. Sam"/>
-        {!!hub.people.length && <><label htmlFor="person-from">Start from</label><select id="person-from" value={from} onChange={event => setFrom(event.target.value)}><option value="">The group’s Home and playback</option>{hub.people.map(item => <option key={item.id} value={item.id}>A copy of {item.name}’s setup</option>)}</select></>}
+        {!!hub.people.length && <><label htmlFor="person-from">Start from</label><select id="person-from" value={from} onChange={event => setFrom(event.target.value)}><option value="">The group’s Home and playback</option>{inGroups(hub.groups, hub.people, item => <option key={item.id} value={item.id}>A copy of {item.name}’s setup</option>, (group, options) => <optgroup key={group.id} label={group.name}>{options}</optgroup>)}</select></>}
         <p className="muted small">{from ? 'Copies their Home, playback and permissions. Their accounts, devices and history stay theirs.' : 'You’ll get a link to send them.'}</p>
         <button className="primary" disabled={!name.trim()}>Add and get link</button>
       </form>
@@ -2251,7 +2251,8 @@ export function TvGate({live, toast, hub, person, tv, given}: {live: Live; toast
   if (signing && !hub) return <><SignInPage live={live} toast={toast} canCreate={false}/><button type="button" className="link center-text tv-back" onClick={() => setSigning(false)}>Back to the TV</button></>;
   if (here && !person && !other) return <form className="setup stack gate" onSubmit={event => {event.preventDefault(); if (chosen) approve(live.call('POST', `/api/people/${chosen.id}/quick`, {code}).then(() => chosen.name));}}>
     <h1>Sign this TV in as…</h1>{lead}
-    {hub!.people.length ? <div className="tv-people" role="radiogroup" aria-label="Who the TV is for">{hub!.people.map(item => <label key={item.id}><input type="radio" name="tv-person" checked={pick === item.id} onChange={() => setPick(item.id)}/><Avatar name={item.name} size={32}/><span>{item.name}</span></label>)}</div>
+    {hub!.people.length ? <div className="tv-people" role="radiogroup" aria-label="Who the TV is for">{inGroups(hub!.groups, hub!.people, item => <label key={item.id}><input type="radio" name="tv-person" checked={pick === item.id} onChange={() => setPick(item.id)}/><Avatar name={item.name} size={32}/><span>{item.name}</span></label>,
+      (group, people) => <Fragment key={group.id}><h3 className="tv-group">{group.name}</h3>{people}</Fragment>)}</div>
       : <p className="muted">Nobody is in this hub yet. Add someone under People first.</p>}
     {said}
     <button className="primary big" disabled={busy || !chosen}>{chosen ? `Approve as ${chosen.name}` : 'Approve'}</button>
@@ -2276,6 +2277,8 @@ export function TvGate({live, toast, hub, person, tv, given}: {live: Live; toast
       : !hub && <button type="button" className="link center-text" onClick={() => setSigning(true)}>Run this hub? Sign in</button>}
   </form>;
 }
+/* How to run a copy of your own, for a site that is not taking new hubs (the sign-in page). */
+const SETUP_GUIDE = 'https://github.com/miraclx/aiohub/blob/main/docs/setup.md';
 export function SignInPage({live, toast, canCreate}: {live: Live; toast: Toast; canCreate: boolean}) {
   // This browser remembers the last hub code used on it, so signing out never loses it.
   const [user, setUser] = useState(() => hubCode.get()), [pass, setPass] = useState(''), [code, setCode] = useState(''), [lost, setLost] = useState(false), [busy, setBusy] = useState(false);
@@ -2288,6 +2291,6 @@ export function SignInPage({live, toast, canCreate}: {live: Live; toast: Toast; 
     <button className="primary big" disabled={busy || !user.trim() || !pass || (lost && (!code.trim() || pass.length < 8))}>{lost ? 'Set password and sign in' : 'Sign in'}</button>
     {!lost && canPasskey() && <button type="button" className="ghost big" disabled={busy} onClick={() => {setBusy(true); void usePasskey().then(who => {passkeyOffer.signed('passkey', who); return live.reload();}, (error: Error) => toast(error.name === 'NotAllowedError' ? 'No passkey was used' : error.message, true)).finally(() => setBusy(false));}}>Use a passkey</button>}
     <button type="button" className="link center-text" onClick={() => setLost(!lost)}>{lost ? 'Back to sign in' : 'Forgot your password?'}</button>
-    {canCreate ? <a className="link center-text" href="#/setup">Create a hub</a> : <p className="muted small center-text">This site isn’t taking new hubs right now.</p>}
+    {canCreate ? <a className="link center-text" href="#/setup">Create a hub</a> : <p className="muted small center-text closed">This site isn’t taking new hubs. <a className="link" href="/?sample">Try the preview</a>, or <a className="link" href={SETUP_GUIDE} target="_blank" rel="noreferrer">run your own</a>.</p>}
   </form>;
 }
