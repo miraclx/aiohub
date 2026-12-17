@@ -204,7 +204,7 @@ function useSeen(live: Live, v: number | undefined): Seen | null {
 export function PeoplePage(page: PageProps) {
   const {hub, go, update, toast} = page;
   const [adding, setAdding] = useState<string | null>(null), [name, setName] = useState(''), [from, setFrom] = useState(''), [grouping, setGrouping] = useState(false), [ordering, setOrdering] = useState(false);
-  const seen = useSeen(page.live, hub.v), needs = needsOf(hub.people, seen?.left ?? [], seen ? seen.now * 1000 : Date.now());
+  const seen = useSeen(page.live, hub.v), needs = needsOf(hub.people, seen?.left ?? [], seen ? seen.now * 1000 : Date.now(), hub.groups);
   return <>
     <BusyBar hub={hub}/>
     <PasskeyOffer page={page}/>
@@ -1270,7 +1270,7 @@ function forYouJob(jobs: NonNullable<Hub['jobs']>, now: number, time: (ms: numbe
 function Status({hub, live, toast, update, props}: {hub: Hub; live: Live; toast: Toast; update?: PageProps['update']; props: EditorProps}) {
   const [now, setNow] = useState(Date.now()), seen = useSeen(live, hub.v);
   useEffect(() => {const timer = window.setInterval(() => setNow(Date.now()), 30_000); return () => window.clearInterval(timer);}, []);
-  const needs = needsOf(hub.people, seen?.left ?? [], seen ? seen.now * 1000 : now);
+  const needs = needsOf(hub.people, seen?.left ?? [], seen ? seen.now * 1000 : now, hub.groups);
   return <>
     <NeedsLook needs={needs} hub={hub} servers={hub.failover?.needs} live={live} toast={toast} update={update}/>
     <Today props={props} live={live}/>

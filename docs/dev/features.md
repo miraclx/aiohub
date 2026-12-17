@@ -450,7 +450,7 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](../c
   reached. Try again later." A new hub starts at 40% of 20,000. **Add 10% today**, the manager's, beside someone who reached their
   limit under Needs a look and beside anyone near it (80%) under Today: a tenth of their limit more, for today only, as often as
   pressed; it goes at the reset (00:00 UTC) and reaches their apps within twenty seconds. It is said in place ("Added 800 for today:
-  8,460 of 8,800 used") and the button is then Add 10% more; the Reached line leaves Needs a look once they are under their limit.
+  8,460 of 8,800 used") and the button is then Add 10% more; the Reached line leaves Needs a look once they are under their limit, and is not there while they or their group are paused.
 - **The daily budget is a cap.** The most the hub uses in a day: once it is reached, nothing new plays for anyone until the reset,
   with the same version and clip as past a limit; browsing still works. Needs a look says "The hub reached today's budget. Plays start
   again in about 2 hours.", with Add 10% today for the hub (a tenth of the budget, for today only, as often as pressed, said in place as a
@@ -589,7 +589,7 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](../c
   switch A player left paused; only with a daily limit and not past it; never a sleeping Mac waking now and then); and watching together's two (learned:D-WT-1): Asked to watch together, and Your watch
   sessions (who joined or left the one they started, a title not marked watched for someone, the starter ending it, a play refused while
   in one, whose play it is now, and that it is theirs once they take it), titled "Watch Together". The ones above at most once a day each (a paused player once for each device while it stays); watching together's as each happens (an invite, a join or
-  leave, an end), and a refused play at most once in ten minutes; never while paused or after leaving. Their manager sees on their
+  leave, an end), and a refused play at most once in ten minutes. None of the ones above while they or their group are paused, nor after they leave; watching together's still come, as another member's doing. Their manager sees on their
   Settings only on how many devices they have them on ("On 2 devices", or "Off"). For the manager, one line when the hub acted by itself (titled Switched Servers: "Yeb is now in use for Home: Midnight
   stopped answering for 3 people.") or needs the manager (titled Needs a Look), the same one at most once in six hours:
   servers named and people counted. And one line for each new line under Needs a look, naming the person ("Nora: Reached today's

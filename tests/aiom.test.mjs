@@ -9514,6 +9514,33 @@ const tgReady = async () => {
   if (!benTv) {const signin = (await owner('GET', '/api/people/ben/signin')).body; benTv = JSON.parse((await raw('/Users/AuthenticateByName', '', {method: 'POST', body: JSON.stringify({Username: signin.username, Pw: signin.password}), headers: {authorization: 'MediaBrowser Client="Test", Device="TV", DeviceId="tg-tv"'}})).text).AccessToken; assert.ok(benTv);}
   return hubId;
 };
+test('watching together, nothing is counted for someone who plays nothing now (worker/util.ts, pausedSql: the rule her own apps go by): with her group paused, as with her own pause, Ben’s film writes nothing to her history, her server or her Trakt; once it is lifted, his next play counts for her', async () => {
+  const hubId = await tgReady(), ada = siteAs('ada'), ben = siteAs('ben'), HELD_BACK = packedId(1, 90030), grp = sql("SELECT grp FROM people WHERE id = 'ada'")[0].grp, t = Math.floor(Date.now() / 1000);
+  HELD[HELD_BACK] = {Id: HELD_BACK, Type: 'Movie', Name: 'While Paused', RunTimeTicks: 6000e7, ProviderIds: {Tmdb: '90030'}};
+  // Ada alone in a group of her own, so pausing it leaves Ben's playing as it is; his content limit lets the film through.
+  sql(`INSERT INTO groups (hub, id, name, data, created) VALUES ('${hubId}', 'tg-away', 'Away', '{"settings":{}}', ${t}); UPDATE people SET grp = 'tg-away' WHERE hub = '${hubId}' AND id = 'ada';
+    UPDATE rows_cache SET items = json_set(items, '$.certs.m90030', 'US:PG;@US') WHERE hub = '${hubId}' AND person = 'ben' AND kind = 'certs'`);
+  const toTrakt = () => trakt.calls.filter(call => call.body?.movie?.ids?.tmdb === 90030).length;
+  try {
+    const id = (await ada.ask('POST', '/api/together', {people: ['ben']})).body.id; assert.ok(id); assert.equal((await ben.ask('POST', `/api/together/${id}/join`, {})).status, 200);
+    sql(`UPDATE together SET started = started - 14400, moved = unixepoch() WHERE id = '${id}'`); trakt.calls = [];
+    // Her group paused, then she herself: his film is his alone each time.
+    sql(`UPDATE groups SET data = json_set(data, '$.paused', json('true')) WHERE hub = '${hubId}' AND id = 'tg-away'`);
+    await played(benSays, HELD_BACK, 9000, 8400); await idle(); await pause(500);
+    sql(`UPDATE groups SET data = json_remove(data, '$.paused') WHERE hub = '${hubId}' AND id = 'tg-away'; UPDATE people SET paused = 1 WHERE hub = '${hubId}' AND id = 'ada'`);
+    await played(benSays, HELD_BACK, 7000, 6400); await idle(); await pause(500);
+    assert.ok(sittingsOf('ben', HELD_BACK).length, 'his own');
+    assert.deepEqual(sittingsOf('ada', HELD_BACK), [], 'nothing in her history');
+    assert.equal(toTrakt(), 0, 'nothing to her Trakt');
+    // Nobody paused: his next play counts for her, her Trakt told.
+    sql(`UPDATE people SET paused = 0 WHERE hub = '${hubId}' AND id = 'ada'`);
+    await played(benSays, HELD_BACK, 5000, 4400);
+    await untilSo(() => sittingsOf('ada', HELD_BACK).length === 1, 'counted for her'); await untilSo(() => toTrakt() > 0, 'her Trakt told');
+  } finally {
+    sql(`UPDATE people SET grp = '${grp}', paused = 0 WHERE hub = '${hubId}' AND id = 'ada'; DELETE FROM groups WHERE hub = '${hubId}' AND id = 'tg-away'; UPDATE together SET ended = unixepoch() WHERE hub = '${hubId}' AND ended = 0;
+      DELETE FROM sessions WHERE id IN ('${ada.id}', '${ben.id}'); DELETE FROM trakt_outbox WHERE person = 'ada'`); waited(); tgDone();
+  }
+});
 test('watching together: once Ben joins Ada’s session, his play counts for her as hers (her history with his times and his TV, her own server’s report and a finish ticked there, her Trakt with her sync on); her own other film meanwhile stays hers; the same film on both screens is each one’s own once; a show past Ben’s limit is not counted for him and Ada is told once; after Leave nothing more; a late join counts from the start; Not me takes hers off here, off Trakt and off her own server', async () => {
   const hubId = await tgReady(), ada = siteAs('ada'), ben = siteAs('ben'), adaPhone = pushDevice('tg-ada'), benPhone = pushDevice('tg-ben'), bens = sql("SELECT data FROM people WHERE id = 'ben'")[0].data;
   sql("UPDATE people SET data = json_set(data, '$.settings.limit', 'kids') WHERE id = 'ben'");

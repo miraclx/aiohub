@@ -2145,15 +2145,16 @@ test('a member’s own notifications, in words: nearing the daily limit (the sha
   assert.deepEqual(said(linesOf({...ada, limit: 0, count: 5000}, at)), [], 'no limit, nothing');
   assert.deepEqual(said(linesOf({...ada, needs: ['trakt-again', 'silent Strand · Mac', 'limit', 'owed']}, at)), [['trakt', 'trakt-again', 'Trakt', 'Trakt needs you to sign in again.', '#/me/accounts'], ['silent', 'silent Strand · Mac', 'Your Apps', 'Looks like you’re watching on Strand, but it isn’t sending your progress. Check it’s up to date.', '#/me/devices']]);
   for (const away of [{paused: true}, {left: true}]) assert.deepEqual(linesOf({...ada, ...away, count: 1000, needs: ['trakt-again', 'silent Strand · Mac']}, at), [], JSON.stringify(away));
-  // `paused` is the hub's one rule for playing nothing now (worker/util.ts, pausedOf, beside the seat's pausedSql): their own pause, their
-  // group's, or having left. Each case read both ways, so the two cannot drift; a group's pause keeps every kind from them, as their own does.
-  const {pausedOf, pausedSql} = await bundled("export {pausedOf, pausedSql} from './worker/util';"), {DatabaseSync} = await import('node:sqlite'), db = new DatabaseSync(':memory:');
+  // `paused` is the hub's one rule for playing nothing now (worker/util.ts, pausedOf, beside the seat's pausedSql; the page's Needs a look
+  // has a copy, src/data.ts, pausedOf): their own pause, their group's, or having left. Each case read all three ways, so none can drift;
+  // a group's pause keeps every kind from them, as their own does.
+  const {pausedOf, pausedSql, pageOf} = await bundled("export {pausedOf, pausedSql} from './worker/util'; export {pausedOf as pageOf} from './src/data';"), {DatabaseSync} = await import('node:sqlite'), db = new DatabaseSync(':memory:');
   const cases = [[0, 0, null, false], [1, 0, null, true], [0, 1700000000, null, true], [0, 0, {settings: {}}, false], [0, 0, {settings: {}, paused: true}, true], [0, 0, {paused: false}, false], [1, 0, {paused: true}, true]];
   for (const [paused, left_at, group, want] of cases) {
     const read = !!db.prepare(`SELECT ${pausedSql('p', 'g')} AS paused FROM (SELECT ? AS paused, ? AS left_at) p, (SELECT ? AS data) g`).get(paused, left_at, group && JSON.stringify(group)).paused;
-    assert.deepEqual([pausedOf({paused, left_at}, group), read], [want, want], JSON.stringify({paused, left_at, group}));
+    assert.deepEqual([pausedOf({paused, left: left_at}, group), pageOf({paused: !!paused, left: left_at || undefined}, group), read], [want, want, want], JSON.stringify({paused, left_at, group}));
   }
-  const player = {device: 'Strand · Mac', since: at - 7200, heard: at - 30, reports: 717}, groupPaused = pausedOf({paused: 0, left_at: 0}, {settings: {}, paused: true});
+  const player = {device: 'Strand · Mac', since: at - 7200, heard: at - 30, reports: 717}, groupPaused = pausedOf({paused: 0, left: 0}, {settings: {}, paused: true});
   for (const kind of [{count: 850}, {count: 1000}, {needs: ['trakt-again']}, {refused: 423}, {needs: ['silent Strand · Mac']}, {limit: 3000, count: 2000, players: [player]}]) {
     assert.equal(linesOf({...ada, ...kind}, at).length, 1, `told: ${JSON.stringify(kind)}`);
     assert.deepEqual(linesOf({...ada, ...kind, paused: groupPaused}, at), [], `not while their group is paused: ${JSON.stringify(kind)}`);
@@ -3114,7 +3115,7 @@ test('a play the app went on with after its last report (the 11 Dec case: a stop
     const state = (await owner('GET', '/api/state')).body.hub.people.find(person => person.id === 'ada');
     assert.deepEqual(state.silent, [{device: 'Strand · Mac', since: null, partway: true}]);
     const {needsOf} = await bundled("export {needsOf} from './src/data';");
-    assert.deepEqual(needsOf([{id: 'ada', name: 'Ada', silent: state.silent}], [], Date.now()).map(need => [need.key, need.text]), [['silent Strand · Mac', 'Looks like they’re watching on Strand on Mac, but it stops sending their progress partway through. Ask them to check it’s up to date.']]);
+    assert.deepEqual(needsOf([{id: 'ada', name: 'Ada', silent: state.silent}], [], Date.now(), []).map(need => [need.key, need.text]), [['silent Strand · Mac', 'Looks like they’re watching on Strand on Mac, but it stops sending their progress partway through. Ask them to check it’s up to date.']]);
     // One alone is no line.
     sql("UPDATE fetches SET after_reads = 0 WHERE item = 'e3ep'");
     assert.equal((await owner('GET', '/api/state')).body.hub.people.find(person => person.id === 'ada').silent, undefined);
@@ -3679,10 +3680,20 @@ test('a history copy stopped for a day, or not yet back in their apps, is no Nee
   const hooks = registerHooks({load: (url, context, next) => url.endsWith('.json') ? {format: 'module', source: `export default ${readFileSync(new URL(url), 'utf8')}`, shortCircuit: true} : next(url, context)});
   const {needsOf, backgroundNotes} = await import('../src/data.ts'); hooks.deregister();
   const now = Date.now(), t = Math.floor(now / 1000), ada = {id: 'ada', name: 'Ada', history: null, level: {failing: t - 90_000, why: 'Trakt didn’t answer just now.'}, historyOwed: t - 2 * 86400};
-  assert.deepEqual(needsOf([ada], [], now), []);
+  assert.deepEqual(needsOf([ada], [], now, []), []);
   assert.deepEqual(backgroundNotes([ada], now), ['Copying Ada’s watch history has stopped for now. It tries again by itself.', 'Some of Ada’s history isn’t back in their apps yet. It keeps trying by itself.']);
   // Under a day of failing it is not said at all; nor anything of someone who left.
   assert.deepEqual(backgroundNotes([{...ada, level: {failing: t - 3600, why: 'x'}, historyOwed: undefined}], now), []); assert.deepEqual(backgroundNotes([{...ada, left: t}], now), []);
+});
+test('Needs a look says someone reached today’s limit only while they can play: not while they are paused, nor while their group is (src/data.ts, pausedOf, the rule their apps go by), on the page and in what the manager is told alike', {skip: !process.features.typescript}, async () => {
+  const {registerHooks} = await import('node:module');
+  const hooks = registerHooks({load: (url, context, next) => url.endsWith('.json') ? {format: 'module', source: `export default ${readFileSync(new URL(url), 'utf8')}`, shortCircuit: true} : next(url, context)});
+  const {needsOf} = await import('../src/data.ts'); hooks.deregister();
+  const now = Date.now(), nora = {id: 'nora', name: 'Nora', groupId: 'family', over: true}, keys = (people, groups) => needsOf(people, [], now, groups).map(need => `${need.person.id} ${need.key}`);
+  assert.deepEqual(keys([nora], [{id: 'family'}]), ['nora limit']);
+  assert.deepEqual(keys([nora], [{id: 'family', paused: true}]), [], 'her group paused');
+  assert.deepEqual(keys([{...nora, paused: true}], [{id: 'family'}]), [], 'she is paused');
+  assert.deepEqual(keys([nora, {...nora, id: 'theo', name: 'Theo', groupId: 'friends'}], [{id: 'family', paused: true}, {id: 'friends'}]), ['theo limit'], 'another group’s pause is not hers');
 });
 test('the Watchlist says Trakt and MDBList only where both fill it, and a season’s rows are offered by the day in UTC', {skip: !process.features.typescript}, async () => {
   const {registerHooks} = await import('node:module');

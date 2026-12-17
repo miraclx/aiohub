@@ -18,10 +18,10 @@
      Its pace is the pause's own: its reports over its length to when it was last heard. Not the quarter hour's fading count (`pace`), which
      is written only with a note, once in ten minutes, so it reads higher or lower by where the last note fell; the pause's average moves
      little from one look to the next, and the quarter hour has said already that it still reports often.
-   Not while they play nothing (`paused`: Pause playing, theirs or their group's, or they left: the one rule, util.ts, pausedOf, as the
-   seat's pausedSql), and never about any of it: every kind here is about playing, and a group's pause is a pause too. Each kind at most once a day for each
-   person (by `last`, the kind's last send); the two limits once a UTC day (their key holds the day); the others once while they stay,
-   as Needs a look lines are told, and again only a day after going. Pure: what to send, and what is kept, from what is given. */
+   Not while they play nothing (`paused`: Pause playing, theirs or their group's, or they left: the one rule, util.ts, pausedOf,
+   beside the seat's pausedSql), and never about any of it: every kind here is about playing, and a group's pause is a pause too.
+   Each kind at most once a day for each person (by `last`, the kind's last send); the two limits once a UTC day (their key holds the
+   day); the others once while they stay, as Needs a look lines are told, and again only a day after going. Pure: what to send, and what is kept, from what is given. */
 import {inAbout, spanSaid, untilReset} from '../src/data';
 export const NEAR = 0.8, DAY = 86400;
 /* A player of theirs left paused and still reporting often (api.ts, needsNow), by device: when it was paused and last heard (unix seconds),

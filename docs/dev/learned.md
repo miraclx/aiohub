@@ -928,14 +928,18 @@ notifications, GR the source graph, TS the test suite, VR the right file first, 
 - Amended 17 Dec, by the owner (learned:D-YR-1): one more kind, once a year: "Your 2026 Is Ready" on 26 Dec in the evening, about
   their own year, its switch "Your year in review". It is about what they did, not what is out or new to watch.
 - Amended 18 Dec: "paused" here is the hub's one rule for playing nothing now, the one an app's seat and the year's notification go by
-  (worker/util.ts, pausedSql; pausedOf beside it, the same rule for rows already read): their own Pause playing, their group's, or
-  having left. Until then these kinds checked only their own pause, so a member of a paused group could still be told their limit was
-  near or that Trakt wanted them, which someone paused on their own never is. Every kind here is about playing, so a paused group's members are
-  told none of them, exactly as for a person paused alone; nothing is noted as told meanwhile, so a line still true once the pause ends
-  is told then. Still sent while paused, theirs or their group's alike: what they ask for themselves (Notifications are on, Send a
-  test), and Watch Together's notes (learned:D-WT-1), which are another member's doing (an invite, a join, a leave, an end) and say
-  nothing of a pause. Their manager's Needs a look lines keep their own rule.
-- Code: `worker/members.ts`, `worker/needs.ts`, `worker/util.ts` (pausedSql, pausedOf), `worker/api.ts` (needsNow, Usage `players`, `paused`), `worker/push.ts` (pushTo, turnedOff), `src/data.ts` (MEMBER_KINDS, spanSaid), `src/push.tsx` (ThisDevice, PushOffer)
+  (worker/util.ts, pausedSql; pausedOf beside it, the same rule for what is read already, copied in src/data.ts for the page): their own
+  Pause playing, their group's, or having left. Until then these kinds checked only their own pause, so a member of a paused group
+  could still be told their limit was near or that Trakt wanted them, which someone paused on their own never is. Every kind here is
+  about playing, so a paused group's members are told none of them, exactly as for a person paused alone; nothing is noted as told
+  meanwhile, so a line still true once the pause ends is told then. Still sent while paused, theirs or their group's alike: what they
+  ask for themselves (Notifications are on, Send a test), and Watch Together's notes (learned:D-WT-1), which are another member's doing
+  (an invite, a join, a leave, an end) and say nothing of a pause. The rest of the hub was brought to the same rule that day: their
+  manager’s Needs a look line “Reached today’s limit”, on the page and as told, is left out while their group is paused, as it was
+  while they were (src/data.ts, needsOf, by its copy of pausedOf, which the page and the Worker share); a watch session counts nothing for them
+  then (worker/front.ts, seatFor), so its plays reach neither their history, their server nor their Trakt; and their kept copies’
+  upkeep reads pausedSql itself (worker/kept.ts, DUE), with no change in what it does.
+- Code: `worker/members.ts`, `worker/needs.ts`, `worker/util.ts` (pausedSql, pausedOf), `src/data.ts` (pausedOf, needsOf), `worker/front.ts` (seatFor), `worker/kept.ts` (DUE), `worker/api.ts` (needsNow, Usage `players`, `paused`), `worker/push.ts` (pushTo, turnedOff), `src/data.ts` (MEMBER_KINDS, spanSaid), `src/push.tsx` (ThisDevice, PushOffer)
 - Home: [features.md](features.md), Notifications; [PRIVACY.md](../../PRIVACY.md), Notifications.
 
 ## People in a hub

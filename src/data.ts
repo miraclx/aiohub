@@ -1541,15 +1541,20 @@ export const backSaid = (name: string) => `${name} is back. Their apps need to s
    one (unix seconds; null for never); `partway`, one that reports a play and then goes on playing without sending its progress. `signin`: their apps failing to sign in (worker/front.ts, signInFailed): the first failure since
    the last good sign-in, and the latest (unix seconds). */
 export const SIGNIN_FOR = 1800, SIGNIN_LAST = 86400, SIGNIN_SAID = 'Their apps can’t sign in. Check their account on the streaming server.';
-export interface NeedPerson {id: string; name: string; left?: number; paused?: boolean; over?: boolean; made?: number; ready?: boolean; historyOwed?: number; silent?: {device: string; since: number | null; partway?: boolean}[]; signin?: {since: number; at: number};
+export interface NeedPerson {id: string; name: string; groupId?: string; left?: number; paused?: boolean; over?: boolean; made?: number; ready?: boolean; historyOwed?: number; silent?: {device: string; since: number | null; partway?: boolean}[]; signin?: {since: number; at: number};
   history?: {again: boolean} | null; matching?: {on?: boolean; failing?: number | null; why?: string | null; until?: number} | null; level?: {failing?: number | null; why?: string | null} | null}
 /* A paused player still using up requests (worker/api.ts, `used`), by device; never what was playing. */
 export interface Left {person: string; device: string; since: number; used: number; now: number}
 /* `left`: the line of someone who left the hub, with Bring back and Remove beside it; its words name them, so a notification sends them
    as they are (worker/needs.ts). */
 export interface Need<P extends NeedPerson = NeedPerson> {person: P; key: string; text: string; to: string; extra?: boolean; left?: true}
-export function needsOf<P extends NeedPerson>(people: P[], left: Left[], now: number): Need<P>[] {
-  const time = now / 1000;
+/* Whether someone plays nothing now: Pause playing, theirs (`paused`) or their group's (`g`; none, not paused), or they left the hub
+   (`left`, when). The rule their apps go by (worker/util.ts, pausedSql), as the Worker has it for what is read already (worker/util.ts,
+   pausedOf); copied here, as this file is loaded on its own, and a test reads all three for every case (tests/api.test.mjs). */
+export const pausedOf = (p: {paused?: number | boolean | null; left?: number | null}, g?: {paused?: unknown} | null) => !!(p.paused || (p.left ?? 0) > 0 || g?.paused);
+/* `groups`: the hub's groups, for whether each person's is paused (pausedOf). */
+export function needsOf<P extends NeedPerson>(people: P[], left: Left[], now: number, groups: readonly {id: string; paused?: boolean}[]): Need<P>[] {
+  const time = now / 1000, groupOf = new Map((groups ?? []).map(group => [group.id, group]));
   return people.flatMap(person => {
     const out: Need<P>[] = [], matching = person.matching, on = !!matching?.on, failing = on && matching?.failing ? matching.failing : 0;
     const add = (key: string, tab: string, text: string, extra = false) => out.push({person, key, text, to: `#/person/${person.id}/${tab}`, ...(extra ? {extra} : {})});
@@ -1564,8 +1569,9 @@ export function needsOf<P extends NeedPerson>(people: P[], left: Left[], now: nu
     // right, so neither is a line here nor told; Background work says each, as it says Trakt not answering: backgroundNotes, below.
     // Owner, 11 Dec: learned:D-ST-2.)
     if (person.ready === false && person.made && time - person.made > LOOK_AFTER) add('profile', 'devices', 'Their profile can’t sign in to an app yet.');
-    // Past today's limit (worker/requests.ts): the manager can give them a little more for today. Not while they are paused anyway.
-    if (person.over && !person.paused) add('limit', 'settings', 'Reached today’s limit.', true);
+    // Past today's limit (worker/requests.ts): the manager can give them a little more for today. Not while they play nothing anyway:
+    // paused, or their group paused (pausedOf).
+    if (person.over && !pausedOf(person, groupOf.get(person.groupId ?? ''))) add('limit', 'settings', 'Reached today’s limit.', true);
     for (const item of left) if (item.person === person.id) add(`paused ${item.device}`, 'devices', `${item.device ? item.device.replace(' · ', ' on ') : 'A player app'} has been paused for ${span(item.now - item.since)} and has used about ${roughly(item.used)} requests.`);
     // An app that plays without reporting (learned:L-DL-05): until it reports again. The date in UTC, as a notification says it too.
     // One that reports a play and then plays on without sending progress (`partway`): said so, as its own case.

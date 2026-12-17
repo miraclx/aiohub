@@ -695,14 +695,14 @@ async function idsOf(env: Env, hub: string, seat: Seat, item: string): Promise<s
    session and the play it came from (together_plays), so Activity can say who it was with. */
 const SESSION_PATHS = {start: '/Sessions/Playing', progress: '/Sessions/Playing/Progress', stop: '/Sessions/Playing/Stopped'} as const;
 /* A person as the hub's own sign-in for them (the one kept for their apps), for writing what a session counted: no device of theirs is
-   involved. Kept REMEMBER per running copy. Nobody paused or gone. `on`, `app` and `screen`: the device it played on, the lead's (so
-   their title follows that screen: note, stepOf). */
+   involved. Kept REMEMBER per running copy. Nobody who plays nothing now (util.ts, pausedSql: paused, their group paused, or gone).
+   `on`, `app` and `screen`: the device it played on, the lead's (so their title follows that screen: note, stepOf). */
 const countedSeats = new Map<string, {seat: Seat; at: number}>();
 async function seatFor(env: Env, hub: string, person: string, on: string, app: string, screen = ''): Promise<Seat | null> {
   const key = `${hub}/${person}`, known = countedSeats.get(key);
   if (known && Date.now() - known.at < REMEMBER) return {...known.seat, on, app, screen};
-  const row = await env.DB.prepare(`SELECT p.jf, p.paused OR p.left_at > 0 AS paused, s.value, m.value AS via, EXISTS (SELECT 1 FROM secrets t WHERE t.hub = p.hub AND t.owner = p.id AND t.kind = ?3) AS trakt,
-    EXISTS (SELECT 1 FROM sync y WHERE y.hub = p.hub AND y.person = p.id AND y.matching = 1) AS synced FROM people p LEFT JOIN secrets s ON s.hub = p.hub AND s.owner = p.id AND s.kind = 'upstream'
+  const row = await env.DB.prepare(`SELECT p.jf, ${pausedSql('p', 'g')} AS paused, s.value, m.value AS via, EXISTS (SELECT 1 FROM secrets t WHERE t.hub = p.hub AND t.owner = p.id AND t.kind = ?3) AS trakt,
+    EXISTS (SELECT 1 FROM sync y WHERE y.hub = p.hub AND y.person = p.id AND y.matching = 1) AS synced FROM people p LEFT JOIN groups g ON g.hub = p.hub AND g.id = p.grp LEFT JOIN secrets s ON s.hub = p.hub AND s.owner = p.id AND s.kind = 'upstream'
     LEFT JOIN secrets m ON m.hub = p.hub AND m.owner = p.id AND m.kind = ?4 WHERE p.hub = ?1 AND p.id = ?2`).bind(hub, person, LINK, VIA).first<{jf: string; paused: number; value: string | null; via: string | null; trakt: number; synced: number}>();
   if (!row || row.paused) return null;
   const kind = row.via ? VIA : 'upstream', upstream = await unseal<Upstream>(env, `${hub}/${person}/${kind}`, row.via ?? row.value);

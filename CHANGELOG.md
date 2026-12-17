@@ -8,6 +8,10 @@ Newest first. Dates are the commit dates on `main`.
   their daily limit is near or reached, that Trakt needs them to sign in or isn’t taking their plays, that an app isn’t sending their
   progress, or that a player was left paused. Once the group’s pause ends, anything still true is told as usual. What they ask for
   themselves (Send a test) and Watch Together’s notes from other members still reach them, paused or not. learned:D-NT-2.
+- A paused group counts as paused everywhere else too. Needs a look no longer says “Reached today’s limit” for someone whose group is
+  paused, on the page or in a notification to whoever runs the hub. And in a watch session, someone whose group is paused no longer
+  has the session’s plays added to their history, their own server or their Trakt, just as when they are paused themselves.
+  learned:D-NT-2.
 
 ## 2026-12-17
 
