@@ -2,6 +2,15 @@
 
 Newest first. Dates are the commit dates on `main`.
 
+## 2026-12-17
+
+- Every list of people has one order: groups as you put them with Reorder groups, and people A to Z by name within each group, whatever
+  the case or accents. People, Activity’s Show, Watch with, Start from when adding someone, Sign this TV in as…, Advanced’s setups and
+  Needs a look all read it the same way. Activity’s Show, Start from and the TV’s picker list people under their group’s name once
+  there is more than one group; Watch with names no group. People used to be listed in the order they were added. learned:D-PE-6.
+- A site that isn’t taking new hubs says so with two ways on: Try the preview, on the same site, and run your own, which opens the
+  setup guide.
+
 ## 2026-12-16
 
 - Kinds of pick follow Arrange their Home, not Change playback. They are part of Home, so someone allowed to arrange their Home can

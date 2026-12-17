@@ -1017,6 +1017,23 @@ notifications, GR the source graph, TS the test suite) and a number. Confidence:
 - Code: `worker/api.ts` (savePerson, HOME_SETTINGS, aboutHome), `src/settings.tsx` (ForYouEditor, KindLine), `src/pages.tsx` (PersonSections), `tests/api.test.mjs`, `tests/browser.mjs`
 - Home: [features.md](features.md), Home and rows (Kinds of pick); [daily-rows.md](../daily-rows.md), Theirs to change; [running-your-hub.md](../running-your-hub.md), Adding people.
 
+### D-PE-6 One order for people, on every page, sorted once by the hub
+- Decided: 17 Dec, by the owner (every list of people in one order).
+- Reason: each list kept its own order. People and the Show picker listed people in the order they were added, Watch with the same,
+  Advanced's setups in whatever order the database gave, and Start from and a TV's picker one flat list across groups. The same hub
+  read differently from page to page, and someone added late sat at the end of every list.
+- Rule: groups in the manager's order (Reorder groups: the hub's `order`; a group not in it after the rest, oldest first), and people A
+  to Z by name within each group: one collation for every device, ignoring case and accents, ties by id. The hub sorts once, in the
+  state it sends; the page keeps that order as it changes things on screen (someone added, renamed or moved, the groups reordered), so
+  every list reads hub.people as it is and none sorts on its own. Where a list spans groups and the reader may see them, it is grouped
+  under the groups' names once there is more than one (People, Activity's Show, Start from, Sign this TV in as…); a member's Watch with
+  is the same order with no group named. Lists that are not lists of people keep their own order: Today's by-person use is ranked by
+  use, a watch session's people go by when they joined, invites newest first, a watched-together line's people starter first, and the
+  lists shared in the hub by when they were shared (that order also places their rows on a Home, worker/shared.ts). The picking queue
+  still goes by when people were added (its position is its ready-by time).
+- Code: `src/data.ts` (groupsInOrder, peopleInOrder, orderPeople, inGroups), `worker/api.ts` (state, needsNow, ownDoors), `worker/together.ts` (shownTo), `src/App.tsx` (update), `src/live.ts` (settle), `src/activity.tsx` (ShowPick), `src/pages.tsx` (PeoplePage, TvGate), `src/sample/fake.ts`, `tests/api.test.mjs`
+- Home: [running-your-hub.md](../running-your-hub.md), Adding people; [features.md](features.md), People and limits.
+
 ## Player state and pictures
 
 ### L-PL-01 Strand keeps state of its own

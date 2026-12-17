@@ -1689,6 +1689,31 @@ export function quietOf(rows: Row[], has: Linked, once: Shared[], mine = true): 
   return out;
 }
 
+/* One order for people, on every page (learned:D-PE-6): the groups as the manager put them (Reorder groups: the hub's `order`; a group
+   not in it goes after the rest, in the order given, oldest first as the hub reads them), and within each group A to Z by name, whatever
+   the case or accents, the same on every device (one collation, not the browser's own), ties by id. The hub sorts once, in the state it
+   sends (worker/api.ts, state), and the page keeps it so as it changes things on screen (orderPeople); no list sorts on its own. */
+const NAMES = new Intl.Collator('en', {sensitivity: 'base'});
+export function groupsInOrder<G extends {id: string}>(groups: readonly G[], order: readonly string[] | undefined): G[] {
+  const rank = (id: string) => {const at = order?.indexOf(id) ?? -1; return at < 0 ? order?.length ?? 0 : at;};
+  return groups.map((group, at) => ({group, at})).sort((a, b) => rank(a.group.id) - rank(b.group.id) || a.at - b.at).map(item => item.group);
+}
+/* `groups` already in their order (groupsInOrder); `groupOf`, a person's group id. Someone whose group is not among them goes last. */
+export function peopleInOrder<P extends {id: string; name: string}>(people: readonly P[], groups: readonly {id: string}[], groupOf: (person: P) => string): P[] {
+  const rank = new Map(groups.map((group, at) => [group.id, at])), at = (person: P) => rank.get(groupOf(person)) ?? groups.length;
+  return [...people].sort((a, b) => at(a) - at(b) || NAMES.compare(a.name, b.name) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+}
+/* The hub on screen, its people put back in that order after a change (someone added, renamed or moved, the groups reordered). */
+export const orderPeople = <H extends {groups: readonly {id: string}[]; people: Person[]}>(hub: H) => {hub.people = peopleInOrder(hub.people, hub.groups, person => person.groupId); return hub;};
+/* A list of people as a page shows them, in that order: under their group's name once the hub has more than one group, else the people
+   alone. `people`, some of the hub's, already in order (a search's matches); `one` draws a person, `under` a group with what was drawn of
+   its people (a group with none of them is left out). Someone whose group is not among `groups` comes last, under none. */
+export function inGroups<P extends {groupId: string}, G extends {id: string}, T>(groups: readonly G[], people: readonly P[], one: (person: P) => T, under: (group: G, drawn: T[]) => T): T[] {
+  if (groups.length < 2) return people.map(one);
+  const known = new Set(groups.map(group => group.id));
+  return [...groups.flatMap(group => {const drawn = people.filter(person => person.groupId === group.id).map(one); return drawn.length ? [under(group, drawn)] : [];}), ...people.filter(person => !known.has(person.groupId)).map(one)];
+}
+
 export const slug = (text: string) => text.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 30).replace(/-$/, '') || 'person';
 export function newPerson(hub: Hub, name: string, groupId: string): Person {
   let id = slug(name); while (hub.people.some(item => item.id === id)) id += '-2';

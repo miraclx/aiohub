@@ -13,6 +13,7 @@
    one, and their name reaches no other member's page; turned off in a session, they stay in it.
    This file keeps the sessions; front.ts does the counting, as it notes plays. */
 import type {Env} from './util';
+import {peopleInOrder} from '../src/data';
 import {logged, newId, now} from './util';
 import {pushTo} from './push';
 import type {Note} from './push';
@@ -289,10 +290,12 @@ export async function overLimit(env: Env, hub: string, session: Session, title: 
 
 /* What a person's page shows (src/data.ts, Hub.together): whether they turned it on, the hub's other people who did, to pick from (names
    only: nobody else's name reaches a member's page), whom they last asked (those still on), the session they are in with who is in it and
-   who was asked (named, whoever turned it off since), and each running session they were asked into and have not answered. */
-export async function shownTo(env: Env, hub: string, person: string, time = now()) {
+   who was asked (named, whoever turned it off since), and each running session they were asked into and have not answered.
+   `groups`: the hub's group ids in their order (src/data.ts, groupsInOrder), so the people come in the one order every page has
+   (peopleInOrder: learned:D-PE-6), with no group named. */
+export async function shownTo(env: Env, hub: string, person: string, groups: string[], time = now()) {
   // (Not a session recorded afterwards, why 'backfill': the one-off used once, for 8 Dec, kept as it was recorded.)
-  const [people, last, mine] = await env.DB.batch([env.DB.prepare('SELECT id, name FROM people WHERE hub = ? AND id != ? AND left_at = 0 AND together_open = 1 ORDER BY created, id').bind(hub, person),
+  const [people, last, mine] = await env.DB.batch([env.DB.prepare('SELECT id, grp, name FROM people WHERE hub = ? AND id != ? AND left_at = 0 AND together_open = 1').bind(hub, person),
     env.DB.prepare("SELECT m.person FROM together_people m JOIN people p ON p.hub = m.hub AND p.id = m.person AND p.left_at = 0 AND p.together_open = 1 WHERE m.together = (SELECT id FROM together WHERE hub = ?1 AND starter = ?2 AND coalesce(why, '') != 'backfill' ORDER BY started DESC LIMIT 1) AND m.person != ?2").bind(hub, person),
     env.DB.prepare('SELECT together_open FROM people WHERE hub = ? AND id = ?').bind(hub, person)]);
   const session = await sessionOf(env, hub, person, time);
@@ -305,7 +308,7 @@ export async function shownTo(env: Env, hub: string, person: string, time = now(
   const withName = (id: string) => named.has(id) ? {name: named.get(id)!} : {};
   return {
     open: !!(mine.results[0] as {together_open: number} | undefined)?.together_open,
-    people: people.results as {id: string; name: string}[], last: (last.results as {person: string}[]).map(row => row.person),
+    people: peopleInOrder(people.results as {id: string; grp: string; name: string}[], groups.map(id => ({id})), row => row.grp).map(row => ({id: row.id, name: row.name})), last: (last.results as {person: string}[]).map(row => row.person),
     ...(session ? {now: {id: session.id, starter: session.starter, started: session.started, people: members.map(member => ({id: member.person, ...withName(member.person), ...(member.joined ? {joined: true} : {})}))}} : {}),
     invites: pending.map(one => ({id: one.id, starter: one.starter, started: one.started, ...withName(one.starter)})),
   };

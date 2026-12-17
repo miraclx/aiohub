@@ -12,7 +12,8 @@ Everything you do on the site as the one who runs a hub, task by task. The site 
 ## Adding people
 
 **People** lists everyone by group, with where each person stands: “Hasn’t joined yet”, “Watched today · 6 h this week”, “Past
-today’s limit” or “Left”. A green dot shows while someone is watching.
+today’s limit” or “Left”. A green dot shows while someone is watching. Groups show in the order you set with **Reorder groups**, and
+everyone in a group A to Z by name. Every list of people on the site uses that same order.
 
 <img src="images/invite.png" width="300" align="right" alt="Priya’s Invite card on a phone: their link, and a code to scan">
 

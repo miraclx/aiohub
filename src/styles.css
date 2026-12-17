@@ -654,6 +654,8 @@ button.small { white-space: nowrap; flex-shrink: 0; }
 .gate { margin-top: clamp(0px, calc(38vh - 260px), 220px); }
 /* A TV's Quick Connect page: the hub's people to choose from, one line each. */
 .tv-people { display: grid; gap: 8px; }
+.tv-people .tv-group { margin: 10px 4px 0; color: var(--muted); font-size: 13px; font-weight: 600; }
+.tv-people .tv-group:first-child { margin-top: 0; }
 .tv-people label { display: flex; align-items: center; gap: 12px; min-height: var(--tap); padding: 8px 14px; border-radius: 14px; background: var(--surface); cursor: pointer; font-weight: 550; }
 .tv-people label:has(input:checked) { outline: 2px solid var(--accent); }
 .tv-people input[type=radio] { width: 18px; min-height: 0; height: 18px; padding: 0; margin: 0; border: 0; flex-shrink: 0; accent-color: var(--accent); }
