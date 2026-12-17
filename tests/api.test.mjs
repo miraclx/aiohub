@@ -5179,10 +5179,11 @@ test('Your year: its ten titles hold the first daily row place from 26 Dec to 10
 test('Your year: one notification on 26 Dec in the evening, hub time, once, only to people with a real year and notifications on', async () => {
   const {run, env, work} = await yearBench(), sent = [], was = globalThis.fetch, real = (minutes, titles) => JSON.stringify({year: YEAR, whole: true, made: 1, minutes, films: titles, episodes: 0, shows: 0, titles, top: [], downloads: 0});
   for (const [id, facts] of [['nora', real(900, 4)], ['theo', real(60, 2)], ['kemi', real(700, 3)], ['jonah', real(800, 9)], ['priya', real(1200, 20)]]) run('INSERT INTO years (hub, person, year, facts, at) VALUES (?, ?, ?, ?, 1)', ['h1', id, YEAR, facts]);
-  run("UPDATE people SET left_at = 1 WHERE id = 'jonah'", []);
-  // Devices: Nora's and Theo's on; Priya's with "Your year in review" switched off; Kemi has none.
+  // Jonah's playing is paused; Kemi's group is (the rule an app's seat goes by: util.ts, pausedSql).
+  run("UPDATE people SET paused = 1 WHERE id = 'jonah'", []); run("INSERT INTO groups (hub, id, name, data, created) VALUES ('h1', 'away', 'Away', '{\"settings\":{},\"paused\":true}', 1)", []); run("UPDATE people SET grp = 'away' WHERE id = 'kemi'", []);
+  // Devices: Nora's, Theo's, Kemi's and Jonah's on; Priya's with "Your year in review" switched off.
   const devices = {};
-  for (const id of ['nora', 'theo', 'priya']) {
+  for (const id of ['nora', 'theo', 'priya', 'kemi', 'jonah']) {
     run('INSERT INTO sessions (id, hub, person, expires) VALUES (?, ?, ?, ?)', [`session-${id}`, 'h1', id, Math.floor(Date.now() / 1000) + 86400]);
     devices[id] = deviceFor(`year-${id}`); await work.keep(env, 'h1', id, `session-${id}`, {endpoint: devices[id].endpoint, ...devices[id].json.keys});
   }
@@ -5198,7 +5199,10 @@ test('Your year: one notification on 26 Dec in the evening, hub time, once, only
     const note = JSON.parse(opened(sent[0].body, devices.nora).text);
     assert.deepEqual(note, {title: `Your ${YEAR} Is Ready`, body: 'You watched for 15 hours this year.', open: '#/me/activity'}); assert.ok(note.title.length <= 30);
     const told = Object.fromEntries(run('SELECT person, told FROM years', []).results.map(row => [row.person, row.told]));
-    assert.deepEqual([told.nora > 0, told.theo, told.kemi > 0, told.jonah, told.priya > 0], [true, -1, true, 0, true]);
+    assert.deepEqual([told.nora > 0, told.theo, told.kemi, told.jonah, told.priya > 0], [true, -1, 0, 0, true]);
     assert.equal(await work.yearTold(env, Date.UTC(YEAR, 11, 27, 1)), false); assert.equal(sent.length, 1, 'once');
+    // Kemi's group playing again that evening: told then, once.
+    run(`UPDATE groups SET data = '{"settings":{}}' WHERE id = 'away'`, []);
+    assert.equal(await work.yearTold(env, Date.UTC(YEAR, 11, 27, 2)), true); assert.deepEqual(sent.map(one => one.url).slice(1), ['https://fcm.googleapis.com/fcm/send/year-kemi']);
   } finally {globalThis.fetch = was;}
 });

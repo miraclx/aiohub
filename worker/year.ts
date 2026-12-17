@@ -12,7 +12,7 @@
    What is kept: the facts (src/data.ts, YearFacts) and the short read. Never sent anywhere: their page, their manager's view of it, their
    own first daily row place (foryou.ts, stayOf) and one notification (yearTold, below) read it. Every key is the hub's and the person's. */
 import type {Env} from './util';
-import {getSecret, now, stayed} from './util';
+import {getSecret, now, pausedSql} from './util';
 import {LINK, brief, playedOf, readPages} from './trakt';
 import {unpacked} from './here';
 import {downloadsOf} from './rows';
@@ -264,7 +264,7 @@ export function heldYears(rows: {hub: string; person: string; facts: string}[]):
 /* ---------- the one notification ---------- */
 /* "Your 2026 Is Ready", once for each person with a real year, on 26 Dec from 7 PM in the hub's own time (to midnight), to the devices where
    they turned notifications on and left "Your year in review" on (src/data.ts, MEMBER_KINDS). Its line is the first fact of their year.
-   Never while they are paused or after they left (learned:D-NT-2). Each person is looked at once: `told` is when (or -1, nothing to tell).
+   Never while they or their group are paused, or after they left: the rule an app's seat goes by (util.ts, pausedSql; learned:D-NT-2). Each person is looked at once: `told` is when (or -1, nothing to tell).
    A few people a run; it shares the run (steps.ts). True when it sent any. */
 export const EVENING = 19, TOLD_AT_ONCE = 20;
 export const yearTitle = (year: number) => `Your ${year} Is Ready`;
@@ -272,8 +272,9 @@ export async function yearTold(env: Env, time: number): Promise<boolean> {
   const at = Math.floor(time / 1000), year = new Date(time).getUTCFullYear(), [, end] = yearSpan(year), day = `${year}-12-26`;
   // (26 Dec somewhere from 7 PM to midnight: from 05:00 UTC that day to the end of the 27th, UTC, whatever the zone.)
   if (at < Date.parse(`${day}T05:00:00Z`) / 1000 || at >= end) return false;
-  const rows = (await env.DB.prepare(`SELECT y.hub, y.person, y.facts, z.items AS zone FROM years y JOIN people p ON p.hub = y.hub AND p.id = y.person AND p.left_at = 0 AND p.paused = 0
-    LEFT JOIN rows_cache z ON z.hub = y.hub AND z.person = '#hub' AND z.kind = ?2 WHERE y.year = ?1 AND y.told = 0 AND y.facts <> '' AND ${stayed('y.hub', 'y.person')} ORDER BY y.hub, y.person LIMIT ${TOLD_AT_ONCE}`)
+  const rows = (await env.DB.prepare(`SELECT y.hub, y.person, y.facts, z.items AS zone FROM years y JOIN people p ON p.hub = y.hub AND p.id = y.person
+    LEFT JOIN groups g ON g.hub = p.hub AND g.id = p.grp
+    LEFT JOIN rows_cache z ON z.hub = y.hub AND z.person = '#hub' AND z.kind = ?2 WHERE y.year = ?1 AND y.told = 0 AND y.facts <> '' AND NOT ${pausedSql('p', 'g')} ORDER BY y.hub, y.person LIMIT ${TOLD_AT_ONCE}`)
     .bind(year, ZONE).all<{hub: string; person: string; facts: string; zone: string | null}>()).results;
   let sent = false;
   for (const row of rows) {
