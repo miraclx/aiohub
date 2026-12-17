@@ -2884,7 +2884,7 @@ const forYouDetail = {places: {'for-you-1': {key: 'because:m27205', kind: 'becau
   options: [{key: 'because:s1396', kind: 'because', name: 'Because you watched Breaking Bad', why: {title: 'Breaking Bad', seen: seen - 3 * 86400}, seed: 's1396', parts: {A: 28, Q: 5, F: -5}},
     {key: 'ahead:5100', kind: 'ahead', name: 'Before Sand: Part Three', why: {title: 'Sand: Part Three', seen: seen + 20 * 86400, more: 2, out: new Date((seen + 20 * 86400) * 1000).toISOString().slice(0, 10)}, parts: {T: 20, Q: 3}},
     {key: 'because:m550', kind: 'because', name: 'Because you watched Fight Club', why: {title: 'Fight Club', seen: seen - 9 * 86400}, seed: 'm550', parts: {A: 20, Q: 5}},
-    {key: 'crew:525', kind: 'crew', name: 'Christopher Nolan, director of Inception', why: {title: 'Inception', seen, who: 'Christopher Nolan'}, seed: 'm27205', parts: {A: 22, Q: 4, F: -5}},
+    {key: 'crew:525', kind: 'crew', name: 'Christopher Nolan, director of Inception', why: {title: 'Inception', seen, who: 'Christopher Nolan'}, seed: 'm27205', parts: {A: 21.5, Q: 4, F: -5}},
     {key: 'top10:movie', kind: 'top10', name: 'Top 10 movies on Netflix in Nigeria', why: {title: 'Nigeria', who: 'Netflix'}, parts: {T: 15, Q: 4.5}},
     {key: 'genres:18', kind: 'genres', name: 'Drama movies for you', why: {title: 'Drama'}, parts: {A: 15, Q: 4}}, {key: 'different:37', kind: 'different', name: 'Something different: Western movies', why: {title: 'Western'}, parts: {A: 15, Q: 5}}],
   none: {pickup: 'none', seasonal: 'off'}, never: [{seed: 'm680', title: 'Pulp Fiction'}]};
@@ -2893,7 +2893,7 @@ const forYouDetail = {places: {'for-you-1': {key: 'because:m27205', kind: 'becau
 const KINDS_TODAY = [['More from a movie series', 'More from The Dark Knight · you watched The Dark Knight · 2 more out', 'Row 3 · kept'], ['Before a big release', 'Before Sand: Part Three · out DATE', 'Row 5'],
   ['Pick back up', 'Nothing left partway in the last year', ''], ['Because you watched', '', 'Row 2,Row 4'], ['Remembering someone', 'Ada Vale · you’ve seen 2 of their films · died DATE', 'Row 1'],
   ['More with an actor', 'No actor in two of your latest films or shows with enough left to watch', ''], ['More from a director', 'Christopher Nolan, director of Inception · Christopher Nolan directed Inception, which you watched on DAY', ''],
-  ['Seasonal', 'From the next pick', ''], ['New to stream', 'Too little new out to stream', ''], ['Top 10', 'Movies on Netflix in Nigeria · this week in Nigeria', ''],
+  ['Seasonal', 'From the next pick', ''], ['Best of the year', 'YEAR', ''], ['New to stream', 'Too little new out to stream', ''], ['Top 10', 'Movies on Netflix in Nigeria · this week in Nigeria', ''],
   ['Your genres', 'Drama · most of what you watch lately is Drama', ''], ['Something different', 'Western · a change from the usual', ''], ['Someone in the news', 'Off', '']];
 const forYouState = shelf => async route => {const response = await route.fetch(), body = await response.json(), me = body.hub.people[0]; body.hub.forYouHour = 5;
   // (Her two rows of lists, added on her Home, first; New for you switched on there: as her changes, data.ts HomeChange.)
@@ -3004,7 +3004,9 @@ const lines = () => card().locator('ol.kinds > li').evaluateAll(items => items.m
 await card().scrollIntoViewIfNeeded();
 await card().getByText('Each day every kind below offers its best for you, and the best of all fill the daily rows, the best highest, three of a kind at most. Higher in this list wins more often, though a strong reason can still win: on your watchlist, out this week, watched lately. A row with nothing good enough that day is left off Home.', {exact: true}).waitFor();
 const DATE = '(\\d{1,2} [A-Z][a-z]{2}(?: \\d{4})?|[A-Z][a-z]{2} \\d{1,2}(?:, \\d{4})?)', day = text => text.replace(/ on [A-Z][a-z]+day| on \d+ [A-Z][a-z]{2}| on [A-Z][a-z]{2} \d+| yesterday| today/g, ' on DAY').replace(new RegExp(`(out|died) ${DATE}$`), '$1 DATE');
-assert.deepEqual((await lines()).map(line => [line[0], day(line[1]), line[2]]), KINDS_TODAY);
+// (Best of the year says what it gives by the run's date: in its weeks or out of them, so either line.)
+const yearLine = text => /^(Too little of the year’s best left that you haven’t seen|Back from 15 December)$/.test(text) ? 'YEAR' : text;
+assert.deepEqual((await lines()).map(line => [line[0], line[0] === 'Best of the year' ? yearLine(line[1]) : day(line[1]), line[2]]), KINDS_TODAY);
 // A kind in two rows names each row's pick beside its number, one a line, so the second is as readable as the first; a kind in one
 // row keeps its pick after its name.
 assert.deepEqual(await card().locator('ol.kinds > li', {hasText: 'Because you watched'}).locator('.marks.each .placed').evaluateAll(all => all.map(one => `${one.querySelector('.mark').textContent} ${one.querySelector('.give').textContent}`)), ['Row 2 Inception', 'Row 4 Breaking Bad']);
@@ -3020,7 +3022,7 @@ await about('More with an actor', 'Films with an actor among the first four name
 // Downloads are interest, never watched, and the page says so.
 await guest.getByText('Downloads shape your daily rows, but are never marked watched or sent to Trakt or MDBList.', {exact: true}).waitFor();
 // Dragged by its handle, More from a director goes to the top, and the rows say so at once (the kept row stays): at the top it counts
-// for 24, enough to be picked by itself today.
+// for 26, enough to be picked by itself today.
 // (A tall window with the whole list in it, away from its edges: near one, a drag scrolls the page.)
 const kinds = card().locator('ol.kinds');
 await guest.setViewportSize({width: 390, height: 2400}); await kinds.evaluate(list => window.scrollTo(0, list.getBoundingClientRect().top + window.scrollY - 450));
@@ -3038,7 +3040,7 @@ await kinds.getByRole('switch', {name: 'Because you watched'}).click(); await sa
 assert.equal((await marks())['Because you watched'], undefined); assert.deepEqual((await lines()).find(line => line[0] === 'Because you watched')[1], 'Off');
 const changedHere = () => kindsSet.locator('ol.kinds button.from.own').evaluateAll(all => all.map(one => one.getAttribute('aria-label')));
 assert.deepEqual(await changedHere(), [`Reset More from a director to ${adaGroup}`, `Reset Because you watched to ${adaGroup}`]); assert.equal(await kindsSet.locator('.kinds-head .from').count(), 0, 'no pill for the whole order');
-assert.equal(await kindsSet.locator('ol.kinds span.from').count(), 11); await kindsSet.locator('ol.kinds li', {hasText: 'Your genres'}).locator('span.from').getByText('Everyone', {exact: true}).waitFor();
+assert.equal(await kindsSet.locator('ol.kinds span.from').count(), 12); await kindsSet.locator('ol.kinds li', {hasText: 'Your genres'}).locator('span.from').getByText('Everyone', {exact: true}).waitFor();
 // The hub switches Your genres off: it reaches her, though she changed another kind; hers stays as she set it.
 const hubKinds = kinds => owner.evaluate(async kinds => {const hub = (await (await fetch('/api/state')).json()).hub, {forYouKinds: _, ...defaults} = hub.defaults; return (await fetch('/api/hub', {method: 'PUT', headers: {'content-type': 'application/json'}, body: JSON.stringify({...hub, defaults: {...defaults, ...(kinds ? {forYouKinds: kinds} : {})}})})).status;}, kinds);
 assert.equal(await hubKinds({genres: false}), 200); await guest.reload(); await card().scrollIntoViewIfNeeded();
