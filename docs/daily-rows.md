@@ -53,12 +53,27 @@ why, such as “Because you watched Percy Jackson and the Olympians: you watched
 - **Not from … again:** nothing more is picked from the title or person the row came from.
 - **Less**, which moves that kind one step down the order, or **Don’t pick**, which stops that kind for them altogether.
 
-Under the rows, **Kinds of pick** shows what each kind would give them today, and which row holds it. Below it, **Left out of your
-daily rows** lists every title or person they said no to, each with **Allow again**.
+Under the rows, **Today** lists everything the day had to choose from. Their daily rows come first, in their order on Home, then a
+line, “Your daily rows end here”, then everything else, best first. Each line says where it landed (“Row 2”, “6th”), what it is
+(“Before Dune: Part Three”) and why, in a few words. A daily row’s line opens that row’s sheet. At first it shows the rows and three
+more; **Show more** has the rest. A line below the rows says why it didn’t get one:
+
+- **Kept:** they chose to keep it, so it stays at its place on Home.
+- **Already three of this kind:** three rows of that kind are on Home already.
+- **Same title as Row 2:** two rows already come from the title it came from.
+- **Same series as Row 1:** another row is from the same movie series.
+- **Not strong enough today:** it isn’t enough about them, or timely enough, to get a row by itself. Sometimes it says more, such as
+  “little to go on yet” or “timely, but not about you”.
+- **A quiet day:** nothing was strong enough, so the best Top 10 or New to stream got the first row anyway.
+- A line with its usual reason was good enough, but every daily row was taken.
+
+Under Today, **Kinds of pick** says where each kind’s best landed today (“Row 2”, “6th”), or why it has nothing. Drag a kind and
+Today is laid out again at once, so they can see where it would land. Below it, **Left out of your daily rows** lists every title or
+person they said no to, each with **Allow again**.
 
 Who may change their own Home is up to whoever runs the hub. Kinds of pick, Less and Don’t pick are part of their Home, so they go
 with Arrange their Home, not with Change playback. Without it, Kinds of pick shows the order and which kinds are on, but can’t be
-changed.
+changed. Today shows either way.
 
 ## Fresh after a finish
 

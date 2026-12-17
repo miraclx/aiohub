@@ -1213,8 +1213,9 @@ export function scoreOf<T extends {kind: string; parts?: Partial<Parts>}>(pick: 
 export const clears = (pick: {score?: number; parts?: Partial<Parts>}) => (pick.score ?? 0) - (pick.parts?.F ?? 0) >= BAR && ((pick.parts?.A ?? 0) >= REASON || (pick.parts?.T ?? 0) >= REASON);
 // The kinds a quiet day's one row comes from (arrange): this week's Top 10 where they watch, or what is new to stream there.
 export const FLOOR = ['top10', 'new'];
-// The film series a pick is of ('' for none): a Before row's and a More from row's of the same series are one pick.
-const seriesOf = (pick: {serve?: string}) => /^foryou_(?:before_upnext|series)_(\d+)/.exec(pick.serve ?? '')?.[1] ?? '';
+// The film series a pick is of ('' for none): a Before row's and a More from row's of the same series are one pick. By what it serves,
+// else by its key (series:<series>, ahead:<series>: worker/foryou.ts, worker/moments.ts), as the site has it (Shown has no `serve`).
+const seriesOf = (pick: {kind: string; key: string; serve?: string}) => /^foryou_(?:before_upnext|series)_(\d+)/.exec(pick.serve ?? '')?.[1] ?? /^(?:series|ahead):(\d+)$/.exec(pick.kind === 'series' || pick.kind === 'ahead' ? pick.key : '')?.[1] ?? '';
 type Placeable = {kind: string; key: string; serve?: string; why?: Why; seed?: string; from?: string; parts?: Partial<Parts>; score?: number};
 /* The title a row from what they watched goes on ('m603'), for PER_TITLE: its `from`, else its seed for the kinds a title seeds; ''
    for any other row. */
@@ -1228,28 +1229,46 @@ export const titleOf = (pick: {kind: string; seed?: string; from?: string}) => p
    5. a place left over holds nothing, so it is on no Home in the apps. With nothing over the bar at all, the best Top 10 or New to
       stream (FLOOR) still takes the first place: a quiet day has one row.
    `found`: scored (scoreOf), the kinds switched off and what the content limit bars already out; `places`: all of them, in Home order;
-   `kept`: those that stay, by place. `left`: every other option, best first. */
-export function arrange<T extends Placeable>(found: T[], places: string[], kept: Record<string, Placeable> = {}): {picks: Record<string, T>; left: T[]} {
-  const held = Object.values(kept), taken = new Set(held.map(pick => pick.key)), count = new Map<string, number>(), series = new Set(held.map(seriesOf).filter(Boolean)), titles = new Map<string, number>();
-  for (const pick of held) {count.set(pick.kind, (count.get(pick.kind) ?? 0) + 1); const title = titleOf(pick); if (title) titles.set(title, (titles.get(title) ?? 0) + 1);}
-  const best = [...found].sort((a, b) => (b.score ?? 0) - (a.score ?? 0)), pool: T[] = [], keys = new Set(taken);
+   `kept`: those that stay, by place. `left`: every other option, best first. `passed`: by key, why one in `left` was passed over (Passed;
+   none for one over the bar that only found no place left), for Today on a person's page (settings.tsx, ForYouEditor), so the site says
+   it by the picker's own rules; `floor`: the key of a quiet day's one row (5, above), when there is one. */
+export interface Passed {why: 'bar' | 'kind' | 'title' | 'series'; by?: string[]}
+export function arrange<T extends Placeable>(found: T[], places: string[], kept: Record<string, Placeable> = {}): {picks: Record<string, T>; left: T[]; passed: Record<string, Passed>; floor?: string} {
+  // (`series` and `titles` keep which picks took a series or a title, so a pick passed over for one can say which.)
+  const held = Object.values(kept), taken = new Set(held.map(pick => pick.key)), count = new Map<string, number>(), series = new Map(held.flatMap((pick): [string, string][] => seriesOf(pick) ? [[seriesOf(pick), pick.key]] : [])), titles = new Map<string, string[]>();
+  for (const pick of held) {count.set(pick.kind, (count.get(pick.kind) ?? 0) + 1); const title = titleOf(pick); if (title) titles.set(title, [...titles.get(title) ?? [], pick.key]);}
+  const best = [...found].sort((a, b) => (b.score ?? 0) - (a.score ?? 0)), pool: T[] = [], keys = new Set(taken), passed: Record<string, Passed> = {};
   for (const pick of best) {
-    if (keys.has(pick.key) || !clears(pick)) continue;
+    if (keys.has(pick.key)) continue;
+    if (!clears(pick)) {passed[pick.key] ??= {why: 'bar'}; continue;}
     keys.add(pick.key);
-    const of = seriesOf(pick), n = count.get(pick.kind) ?? 0, title = titleOf(pick), m = title ? titles.get(title) ?? 0 : 0;
-    if ((of && series.has(of)) || n >= PER_KIND || m >= PER_TITLE) continue;
-    if (title) titles.set(title, m + 1);
+    const of = seriesOf(pick), n = count.get(pick.kind) ?? 0, title = titleOf(pick), by = title ? titles.get(title) ?? [] : [];
+    const said: Passed | undefined = of && series.has(of) ? {why: 'series', by: [series.get(of)!]} : n >= PER_KIND ? {why: 'kind'} : by.length >= PER_TITLE ? {why: 'title', by} : undefined;
+    if (said) {passed[pick.key] = said; continue;}
+    delete passed[pick.key];
+    if (title) titles.set(title, [...by, pick.key]);
     const other = of ? best.find(item => item.kind === 'ahead' && pick.kind === 'series' && seriesOf(item) === of) : undefined;
-    if (of) series.add(of);
+    if (of) series.set(of, pick.key);
     count.set(pick.kind, n + 1);
     pool.push(other?.why ? {...pick, why: {...pick.why, ...(other.why.out ? {out: other.why.out} : {}), ...(other.why.where ? {where: other.why.where} : {}), ...(other.why.list ? {list: true as const} : {})}} : pick);
   }
   const picks: Record<string, T> = {};
   for (const place of places) if (!kept[place] && pool.length) picks[place] = pool.shift()!;
   const first = places.find(place => !kept[place]), floor = best.find(pick => FLOOR.includes(pick.kind) && !taken.has(pick.key));
-  if (!Object.keys(picks).length && !held.length && first && floor) picks[first] = floor;
+  const quiet = !Object.keys(picks).length && !held.length && first && floor;
+  if (quiet) picks[first] = floor;
   const on = new Set([...taken, ...Object.values(picks).map(pick => pick.key)]), once = new Set<string>();
-  return {picks, left: best.filter(pick => !on.has(pick.key) && !once.has(pick.key) && !!once.add(pick.key))};
+  return {picks, left: best.filter(pick => !on.has(pick.key) && !once.has(pick.key) && !!once.add(pick.key)), passed, ...(quiet ? {floor: floor.key} : {})};
+}
+/* Today, on a person's page (settings.tsx, ForYouEditor): every candidate of the day in one list, the rows as arrange fills them, in
+   Home order (`place`; a kept one at its place, `kept`; a quiet day's one row, `floor`), then every other, best first, each passed over
+   saying why (`passed`). `rows`: how many lines are rows, where the line "Your daily rows end here" goes. The same arrange as the picker's,
+   on what the page already has, so a kind dragged lays Today out again at once. */
+export interface TodayLine<T> {pick: T; place?: string; kept?: boolean; floor?: boolean; passed?: Passed}
+export function todayOf<T extends Placeable>(found: T[], places: string[], kept: Record<string, T> = {}): {lines: TodayLine<T>[]; rows: number} {
+  const {picks, left, passed, floor} = arrange(found, places, kept);
+  const filled = places.flatMap((place): TodayLine<T>[] => kept[place] ? [{pick: kept[place], place, kept: true}] : picks[place] ? [{pick: picks[place], place, ...(picks[place].key === floor ? {floor: true} : {})}] : []);
+  return {lines: [...filled, ...left.map(pick => ({pick, ...(passed[pick.key] ? {passed: passed[pick.key]} : {})}))], rows: filled.length};
 }
 /* A pick's reason in a line, for whoever is looking (`mine`: their own page), with a day in the viewer's own days: "on your watchlist ·
    you've seen Dune and Dune: Part Two · out 15 Dec" (where they watch; "out 18 Dec in the US" when that is not known: Why, `where`).

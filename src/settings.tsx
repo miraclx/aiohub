@@ -4,11 +4,11 @@ import {DragDropProvider} from '@dnd-kit/react';
 import {isSortableOperation, useSortable} from '@dnd-kit/react/sortable';
 import type {Live} from './live';
 import {resetIn} from './live';
-import {FOR_YOU_KINDS, LABEL_EXAMPLES, startsOn, LANGUAGES, MARKS, allServices, budgetOf, defaultAddons, defaultSettings, arrange, labelKind, labelText, offOf, orderOf, placedAfter, reasonOf, said, scoreOf, shareLimit, signUp, storedWatched, subtitleLanguage, watchedTitles} from './data';
-import type {AudioMode, ForYouDetail, Hub, Label, Reach, Resolved, Settings, Shown, SubtitleMode, Watched} from './data';
+import {FOR_YOU_KINDS, LABEL_EXAMPLES, startsOn, LANGUAGES, MARKS, allServices, budgetOf, defaultAddons, defaultSettings, arrange, labelKind, labelText, offOf, orderOf, placedAfter, reasonOf, said, scoreOf, shareLimit, signUp, storedWatched, subtitleLanguage, watchedTitles, todayOf, PER_KIND, REASON} from './data';
+import type {AudioMode, ForYouDetail, Hub, Label, Parts, Passed, Reach, Resolved, Settings, Shown, SubtitleMode, TodayLine, Watched} from './data';
 import {Chips, Confirm, FromPill, Segments, Setting, Switch, hash} from './ui';
 import type {Scope, Toast} from './ui';
-import {Grip, moved} from './home';
+import {Grip, atOf, moved} from './home';
 
 export interface EditorProps {
   hub: Hub; resolved: Resolved; scope: Scope; mine?: boolean;
@@ -323,7 +323,8 @@ const after = (name: string, title: string) => name.startsWith(title) ? name.sli
 const giveOf = (pick: Shown & {each?: true}, title: string, words: Words) => pick.each ? 'Where each person watches' : pick.kind === 'actor' && pick.why?.who ? pick.why.who : ['because', 'genres', 'different', 'remember', 'talked'].includes(pick.kind) && pick.why?.title ? pick.why.title : after(pick.name, title) || pick.why?.title || pick.name;
 /* One kind on its side's list: dragged into place, switched on or off, with what it gives today and the rows it is on; what it is,
    on a tap. Dim when it has nothing today, or is off. */
-interface Line {id: string; title: string; about: string; on: boolean; give?: string; none?: string; rows: {row: string; give: string}[]}
+/* `land`, on a person's page: where the kind's best landed Today ("Row 2", "6th"), in place of what it gives and its rows (`row`: a daily row). */
+interface Line {id: string; title: string; about: string; on: boolean; give?: string; none?: string; rows: {row: string; give: string}[]; land?: {at: string; row: boolean}}
 function KindLine({line, index, onSwitch, from, locked}: {line: Line; index: number; onSwitch: (on: boolean) => void; from: ReactNode; locked?: boolean}) {
   const sortable = useSortable({id: line.id, index, disabled: locked}), [open, setOpen] = useState(false), what = `about-${line.id}`;
   // A kind in two rows or more names each row's pick beside its number, one a line, rather than its best alone after its name.
@@ -333,11 +334,47 @@ function KindLine({line, index, onSwitch, from, locked}: {line: Line; index: num
     <div><button type="button" className="kind-open" aria-expanded={open} aria-controls={what} onClick={() => setOpen(!open)}>
       <span><strong>{line.title}</strong>{line.on && line.give && !line.none && !each && <span className="give"> · {line.give}</span>}</span>
       {!line.on ? <small>Off</small> : line.none ? <small>{line.none}</small> : null}</button>
+      {line.land && line.on && !line.none && <span className="marks"><em className={`mark${line.land.row ? '' : ' below'}`}>{line.land.at}</em></span>}
       {!!line.rows.length && line.on && <span className={`marks${each ? ' each' : ''}`}>{line.rows.map(({row, give}) => <span key={row} className="placed"><em className="mark">{row}</em>{each && <span className="give">{give}</span>}</span>)}</span>}
       {from}
       {open && <p id={what} className="about">{line.about}</p>}</div>
     {!locked && <Switch label={line.title} checked={line.on} onChange={onSwitch}/>}
   </li>;
+}
+/* Today, on a person's page above Kinds of pick (data.ts, todayOf): every candidate of the day, the daily rows as they were filled, a line
+   where they end, then the rest best first. Each line its place ("Row 2", "6th"), the pick's name and one reason in plain words: why it is
+   there, or why it was passed over, by the picker's own rules. No numbers. The rows and three more at first, the rest on a tap. A row's line
+   opens that row's sheet on Home, as tapping the row there does (home.tsx, RowCard: its data-place) (learned:D-PK-8). */
+const COUNT = ['none', 'one', 'two', 'three', 'four', 'five'];
+const nth = (n: number) => `${n}${n % 100 >= 11 && n % 100 <= 13 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] ?? 'th'}`;
+const MORE_BELOW = 3;
+type TodayPick = Shown & {parts?: Partial<Parts>};
+function Today({lines, rows, number, words, mine, picked}: {lines: TodayLine<TodayPick>[]; rows: number; number: (place: string) => string; words: Words; mine?: boolean; picked?: number}) {
+  const [all, setAll] = useState(false), at = (index: number) => index < rows ? number(lines[index].place!) : nth(index + 1);
+  // Another line by its key, in a sentence: "Row 2", "the 6th".
+  const ref = (key: string) => {const index = lines.findIndex(line => line.pick.key === key); return index < 0 ? '' : index < rows ? at(index) : `the ${at(index)}`;};
+  const Up = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
+  // What its parts say, where the pick says nothing of itself (reasonOf): a weak reason, or timely with nothing of theirs.
+  const partsOf = ({A = 0, T = 0}: Partial<Parts> = {}) => A < REASON && T < REASON ? 'Little to go on yet' : T >= REASON && !A ? `Timely, but not about ${words.them}` : A >= REASON && T >= REASON ? `About what ${words.you} watch, and timely` : A >= REASON ? `About what ${words.you} watch` : 'Timely';
+  const passedOf = (passed: Passed, pick: TodayPick) => {
+    if (passed.why === 'kind') return `Already ${COUNT[PER_KIND]} of this kind`;
+    if (passed.why !== 'bar') {const refs = (passed.by ?? []).map(ref).filter(Boolean); return `Same ${passed.why} as ${refs.length ? said(refs) : 'a row above'}`;}
+    const weak = partsOf(pick.parts);
+    return `Not strong enough today${weak === 'Little to go on yet' || weak.startsWith('Timely, but') ? `: ${weak.charAt(0).toLowerCase()}${weak.slice(1)}` : ''}`;
+  };
+  const reason = (line: TodayLine<TodayPick>) => line.kept ? 'Kept' : line.floor ? 'A quiet day: nothing else was strong enough, so this still gets a row' : line.passed ? passedOf(line.passed, line.pick) : Up(reasonOf(line.pick, mine)) || partsOf(line.pick.parts);
+  const open = (place: string) => {const row = document.querySelector<HTMLElement>(`.rows .row[data-place="${CSS.escape(place)}"]`); row?.scrollIntoView({block: 'center'}); row?.querySelector<HTMLButtonElement>('.row-open')?.click();};
+  const shown = all ? lines : lines.slice(0, rows + MORE_BELOW), more = lines.length - shown.length;
+  const end = rows ? `${mine ? 'Your' : 'Their'} daily rows end here` : `No daily rows today`;
+  const items = shown.flatMap((line, index) => {
+    const text = <><em className={index < rows ? 'mark' : 'place'}>{at(index)}</em><span><strong>{line.pick.name}</strong><small>{reason(line)}</small></span></>;
+    const item = <li key={line.pick.key} className={index < rows ? 'filled' : ''}>{line.place ? <button type="button" className="today-line" onClick={() => open(line.place!)}>{text}</button> : <div className="today-line">{text}</div>}</li>;
+    return index === rows ? [<li key="end" role="separator" className="today-end"><span>{end}</span></li>, item] : [item];
+  });
+  if (rows === shown.length) items.push(<li key="end" role="separator" className="today-end"><span>{end}</span></li>);
+  return <><div className="today-head"><h3 className="sub">Today</h3>{picked ? <small className="muted">Picked {atOf(picked * 1000)}</small> : null}</div>
+    <div className="card today-card">{lines.length ? <ol className="today-list" aria-label="Today’s picks, in order">{items}</ol> : <p className="muted small">Nothing to pick from today.</p>}
+    {(more > 0 || all && lines.length > rows + MORE_BELOW) && <button type="button" className="link quiet today-more" onClick={() => setAll(!all)}>{all ? 'Show fewer' : `Show ${more} more`}</button>}</div></>;
 }
 /* Under Home's rows: what else shapes Home is on the same page's Playback tab (left out where they cannot see it). */
 export const HomeHint = ({playback}: {playback: string}) => <p className="muted small home-hint">Hiding watched titles, spoilers and posters: under <a className="link" href={playback}>Playback</a>.</p>;
@@ -363,8 +400,10 @@ function noneOf(kind: string, code: string, words: Words) {
    back, so someone who changes one kind follows the level above for the rest. On a person's page also the titles they left out for good, each of which can be allowed again.
    The kinds shape Home, so on a member's own page they go with Arrange their Home (learned:D-PE-5): without it (`locked`) the list is
    shown as it is, with no drag, switch or reset, and a line saying so, as Home's rows are.
+   On a person's page Today comes first (learned:D-PK-8): the same day laid out by the same order, every candidate in one list, and each
+   kind's line then says only where its best landed there. Today shows without Arrange too.
    (Where Because you watched looked, forYouBecause, is retired: a value saved before is kept and changes nothing.) */
-export function ForYouEditor({resolved: {values, kinds, places: placesHere, placedAt}, scope, switchKind, placeKinds, resetKind, mine, never = [], onForget, detail, going, goingOff = [], places = [], locked = false}: EditorProps & {never?: {seed: string; title: string}[]; onForget?: (item: {seed: string; title: string}) => void; detail?: ForYouDetail; going?: (Shown & {each?: true})[]; goingOff?: string[]; places?: string[]; locked?: boolean}) {
+export function ForYouEditor({resolved: {values, kinds, places: placesHere, placedAt}, scope, switchKind, placeKinds, resetKind, mine, never = [], onForget, detail, going, goingOff = [], places = [], locked = false, pickedAt}: EditorProps & {never?: {seed: string; title: string}[]; onForget?: (item: {seed: string; title: string}) => void; detail?: ForYouDetail; going?: (Shown & {each?: true})[]; goingOff?: string[]; places?: string[]; locked?: boolean; pickedAt?: number}) {
   const order = orderOf(values.forYouOrder), off = offOf(values);
   const kind = (id: string) => FOR_YOU_KINDS.find(item => item.id === id)!, person = scope.level === 'own';
   const words: Words = mine ? {you: 'you', your: 'your', youve: 'you’ve', them: 'you', watched: 'watched or downloaded'} : person ? {you: 'they', your: 'their', youve: 'they’ve', them: 'them', watched: 'watched or downloaded'} : {you: 'they', your: 'their', youve: 'they’ve', them: 'them', watched: 'watched'};
@@ -374,13 +413,18 @@ export function ForYouEditor({resolved: {values, kinds, places: placesHere, plac
   const held = Object.fromEntries(places.flatMap(place => kept(place) ? [[place, kept(place)!]] : [])), filled = arrange(found, places, held).picks;
   const holds = (place: string) => kept(place) ?? filled[place];
   const number = (place: string) => `Row ${places.indexOf(place) + 1}`;
+  // On a person's page, Today: the same day laid out by the same order, every candidate in one list (data.ts, todayOf).
+  const today = person && detail ? todayOf<TodayPick>(found, places, held) : undefined;
+  const landOf = (id: string) => {const at = today?.lines.findIndex(line => line.pick.kind === id) ?? -1; return at < 0 || !today ? undefined : {at: at < today.rows ? number(today.lines[at].place!) : nth(at + 1), row: at < today.rows};};
   const lineOf = (id: string): Line => {
     const best = [...Object.values(held), ...found].find(pick => pick.kind === id), mineOnly = !kind(id).now && !detail, code = detail?.none[id];
     // On the hub's or a group's page a kind from what someone watches is each person's; one from what is going on switched on since
     // that was looked at is not said to have nothing.
+    const none = mineOnly || best || (going && goingOff.includes(id)) ? undefined : detail || going ? noneOf(id, code ?? 'none', words) : undefined;
+    // With Today above, a kind says only where its best landed; what it gives is said there.
+    if (today) return {id, title: kind(id).title, about: ABOUT[id](words), on: !off.includes(id), none, rows: [], land: landOf(id)};
     return {id, title: kind(id).title, about: ABOUT[id](words), on: !off.includes(id), give: mineOnly ? 'Each person’s own' : best && [giveOf(best, kind(id).title, words), detail ? reasonOf(best, mine) : ''].filter(Boolean).join(' · '),
-      none: mineOnly || best || (going && goingOff.includes(id)) ? undefined : detail || going ? noneOf(id, code ?? 'none', words) : undefined,
-      rows: places.filter(place => holds(place)?.kind === id).map(place => ({row: `${number(place)}${kept(place) ? ' · kept' : ''}`, give: giveOf(holds(place)!, kind(id).title, words)}))};
+      none, rows: places.filter(place => holds(place)?.kind === id).map(place => ({row: `${number(place)}${kept(place) ? ' · kept' : ''}`, give: giveOf(holds(place)!, kind(id).title, words)}))};
   };
   const toggle = (id: string, on: boolean) => switchKind(id, on, on ? `${kind(id).title} can be picked` : `${kind(id).title} won’t be picked`);
   // Where a kind is from, its switch or its place: at the hub, changed from how it starts; below it, the hub's or the group's, or changed
@@ -393,6 +437,7 @@ export function ForYouEditor({resolved: {values, kinds, places: placesHere, plac
   // Daily rows with nothing good enough today, on a person's page.
   const empty = detail && places.filter(place => !holds(place)).map(number);
   return <div className="for-you-set">
+    {today && <Today lines={today.lines} rows={today.rows} number={number} words={words} mine={mine} picked={pickedAt}/>}
     <h3 className="sub kinds-head">Kinds of pick</h3>
     <div className="card kinds-card">
       <p className="muted lead">{`Each day every kind below offers its best for ${person ? words.them : 'each person'}, and the best of all fill the daily rows, the best highest, three of a kind at most. Higher in this list wins more often, though a strong reason can still win: on ${person ? words.your : 'their'} watchlist, out this week, watched lately. A row with nothing good enough that day is left off Home.`}</p>
@@ -403,6 +448,7 @@ export function ForYouEditor({resolved: {values, kinds, places: placesHere, plac
         const was = order.indexOf(String(event.operation.source.id)), to = event.operation.source.index;
         if (was >= 0 && was !== to) {const next = moved(order, was, to); placeKinds(placedAfter(placesHere, order[was], to ? next[to - 1] : null, was ? order[was - 1] : null), 'Order saved');}
       }}><ol className="kinds" aria-label="Kinds of pick, in order">{order.map((id, index) => <KindLine key={id} line={lineOf(id)} index={index} onSwitch={on => toggle(id, on)} from={locked ? null : kindFrom(id)} locked={locked}/>)}</ol></DragDropProvider>
+      {today && !locked && <p className="muted small kinds-drag">Drag a kind to see where it would land today.</p>}
       <p className="muted small foot">{`${empty?.length ? `${said(empty)} ${empty.length === 1 ? 'has' : 'have'} nothing good enough today, so ${empty.length === 1 ? 'it’s' : 'they’re'} off Home. ` : ''}Downloads shape ${words.your} daily rows, but are never marked watched or sent to Trakt or MDBList.`}</p>
     </div>
     {person && !!never.length && <div className="card settings"><Setting column title={`Left out of ${words.your} daily rows`} hint={mine ? 'Titles and people you removed from a daily row. Nothing comes from them until you allow them again.' : 'Titles and people they removed from a daily row. Nothing comes from them until they’re allowed again.'}>

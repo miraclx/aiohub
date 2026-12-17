@@ -4164,6 +4164,29 @@ test('picks: one pool scored by the order as a weight, about them and timely, ov
   // Kept nothing and nothing over the bar: no place holds anything.
   assert.deepEqual(arrange([s('remember', 'p2', {A: 20, T: 0, Q: 3}), ...older.slice(0, 2)], OWN).picks, {});
 });
+test('picks: Today on a person’s page lists the rows as they were filled (a kept one at its place), then the rest best first, each passed over saying why: a series taken, a fourth of a kind, a third from one title, under the bar; a quiet day’s one row says so', {skip: !process.features.typescript}, async () => {
+  const {registerHooks} = await import('node:module');
+  const hooks = registerHooks({load: (url, context, next) => url.endsWith('.json') ? {format: 'module', source: `export default ${readFileSync(new URL(url), 'utf8')}`, shortCircuit: true} : next(url, context)});
+  const {PICK_ORDER, arrange, scoreOf, todayOf} = await import('../src/data.ts'); hooks.deregister();
+  const s = (kind, key, parts, extra = {}) => scoreOf({kind, key: `${kind}:${key}`, name: `${kind} ${key}`, parts, ...extra}, PICK_ORDER);
+  const places = ['p1', 'p2', 'p3', 'p4', 'p5'], kept = {p3: {key: 'series:9', kind: 'series', name: 'More from Lantern', keep: true}};
+  // Four Becauses, an actor and a director from the title the first came from (m1), the Before row of the kept series, a Top 10 and a genre.
+  const day = [s('because', 'a', {A: 34}, {seed: 'm1'}), s('because', 'b', {A: 30}, {seed: 'm2'}), s('because', 'c', {A: 28}, {seed: 'm3'}), s('because', 'd', {A: 27}, {seed: 'm4'}),
+    s('actor', 'y', {A: 30}, {seed: 'p7', from: 'm1'}), s('crew', 'x', {A: 30}, {seed: 'm1'}), s('ahead', '9', {A: 30, T: 20, Q: 3}), s('top10', 'n', {T: 15, Q: 4.5}), s('genres', '18', {A: 15, Q: 4})];
+  const {lines, rows} = todayOf(day, places, kept), said = line => [line.place ?? '', line.pick.key, line.kept ? 'kept' : line.floor ? 'floor' : line.passed ? `${line.passed.why}${line.passed.by ? ` ${line.passed.by.join('+')}` : ''}` : ''].join(' ').trim();
+  assert.equal(rows, 5);
+  assert.deepEqual(lines.map(said), ['p1 because:a', 'p2 because:b', 'p3 series:9 kept', 'p4 because:c', 'p5 actor:y',
+    'ahead:9 series series:9', 'because:d kind', 'crew:x title because:a+actor:y', 'top10:n bar', 'genres:18 bar'], 'the rows in Home order, then the rest best first, each with why');
+  // The same as the picker places them: Today is arrange's own day, never a second set of rules.
+  const {picks} = arrange(day, places, kept); assert.deepEqual(Object.fromEntries(lines.slice(0, rows).filter(line => !line.kept).map(line => [line.place, line.pick.key])), Object.fromEntries(Object.entries(picks).map(([place, pick]) => [place, pick.key])));
+  // Over the bar with no row left: below the line, with no reason of passing.
+  {const {lines, rows} = todayOf(day.slice(0, 5), ['p1', 'p2']); assert.equal(rows, 2); assert.deepEqual(lines.map(said), ['p1 because:a', 'p2 because:b', 'because:c', 'because:d kind', 'actor:y']);}
+  // A Before row and a More from row of one series, by their keys alone as the site has them (no `serve`): the higher, the other passed over.
+  {const {lines} = todayOf([s('series', '4', {A: 34}), s('ahead', '4', {A: 30, T: 20})], ['p1', 'p2']); assert.deepEqual(lines.map(said), ['p1 ahead:4', 'series:4 series ahead:4']);}
+  // A quiet day: the best Top 10 still takes the first row, and says so; with nothing at all, no row and no line.
+  {const {lines, rows} = todayOf([s('top10', 'n', {T: 15, Q: 4.5}), s('genres', '18', {A: 15, Q: 4})], places); assert.equal(rows, 1); assert.deepEqual(lines.map(said), ['p1 top10:n floor', 'genres:18 bar']);}
+  assert.deepEqual(todayOf([], places), {lines: [], rows: 0});
+});
 test('picks: a fresh watch is timely, 30 right after the finish and none a day on, smoothly; the row it seeds takes the first place over the day’s leaders and goes back where it would sit by the next day; three of a kind and the bar hold (learned:D-PK-7)', {skip: !process.features.typescript}, async () => {
   const {registerHooks} = await import('node:module');
   const hooks = registerHooks({load: (url, context, next) => url.endsWith('.json') ? {format: 'module', source: `export default ${readFileSync(new URL(url), 'utf8')}`, shortCircuit: true} : next(url, context)});

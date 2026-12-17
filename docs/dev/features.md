@@ -106,7 +106,17 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](../c
   "Nothing good enough today", or "Ready soon" while its first pick is on its way).
 - **Remembering someone** and **Someone in the news** are kinds about an actor, from public data only. Someone in the news is off
   until switched on under Kinds of pick.
-- **Kinds of pick.** One list under the rows: each kind in order, what it gives today and why, and which row holds it (a kind in
+- **Today.** On a person's page (their own, or their manager's view of it), above Kinds of pick: every candidate of their day in
+  one ordered list, the daily rows in Home order as they were filled (a kept one at its place, "Kept"), a line "Your daily rows end
+  here" ("Their" for the manager), then the rest best first. Each line: its place ("Row 2", "6th"), the pick's name and one plain
+  reason, never a score: why it is there, or why it was passed over by the picker's own rules ("Already three of this kind", "Same
+  title as Row 1 and Row 3", "Same series as Row 1", "Not strong enough today", a quiet day's one row). The rows and three more,
+  then "Show N more". A row's line opens its sheet on Home. "Picked at 4:00 AM" when the day's pick was made. Worked out on the
+  site from what the page has (data.ts, todayOf, with arrange's own reasons), so a kind dragged lays it out again at once. It shows
+  without Arrange their Home too. Not on a hub's or a group's page.
+- **Kinds of pick.** One list under the rows: each kind in order. On a person's page each says where its best landed in Today
+  ("Row 2", "6th") or why it has nothing, with "Drag a kind to see where it would land today." On the hub's and a group's, what it
+  gives today and why, and which row holds it (a kind in
   two rows names each row's pick beside its number: "Row 1 Before Dune: Part Three", "Row 3 Before Avengers: Doomsday"). Higher in
   the list wins more often; drag to reorder, switch a kind off (its place keeps its weight). Each kind's place and switch are set on
   their own, for the hub, a group or one person, as a Home's rows are: dragging one kind places that kind alone, someone who changes

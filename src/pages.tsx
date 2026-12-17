@@ -936,7 +936,7 @@ function PersonSections({page, person, tab, mine, base = `/person/${person.id}`}
       onCheckLists={() => ask('shelf', mine ? 'Checking your lists. Your apps have them in a few minutes.' : 'Checking their lists. Their apps have them in a few minutes.')}
       onFollow={canArrange ? () => edit(target => {target.home = [];}, `Back to ${group.name}’s Home`) : undefined} followLabel={`Go back to ${group.name}’s Home`}
       above={anyChange(above[1][1]) ? `the ${group.name} group’s Home` : 'the hub’s Home'}/>}
-    {tab === 'home' && <ForYouEditor {...props} locked={!canArrange} never={person.forYouDetail?.never} detail={person.forYouDetail} places={rows.filter(row => row.on && isPlace(row.id)).map(row => row.id)}
+    {tab === 'home' && <ForYouEditor {...props} locked={!canArrange} never={person.forYouDetail?.never} detail={person.forYouDetail} pickedAt={person.pickedAt} places={rows.filter(row => row.on && isPlace(row.id)).map(row => row.id)}
       onForget={item => void page.live.call('POST', `/api/people/${person.id}/foryou/never`, {seed: item.seed}).then(() => toast(`“${item.title}” can come back in ${mine ? 'your' : 'their'} daily rows`), fail(toast)).then(() => page.live.reload())}/>}
     {tab === 'home' && (!mine || person.can.playback) && <HomeHint playback={`#${base}/playback`}/>}
     {tab === 'playback' && <PlaybackEditor {...props} kept={!!person.lists} reach={watchedReach(person)} limitSet={mine && !person.can.limit}/>}

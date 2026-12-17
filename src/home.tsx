@@ -30,7 +30,8 @@ export interface Times {hour: number; pickedAt?: number; shelfAt?: number; tiles
 const DAY_MS = 86_400_000, LIKED_ROW = 'trakt-liked-lists', isShelf = (id: string) => id === 'trakt-lists' || id === LIKED_ROW;
 // A day in the viewer's own words, and a time with its day when that is not today ("yesterday at 6:04 AM").
 const dayOf = (ms: number) => {const days = Math.round((new Date(ms).setHours(0, 0, 0, 0) - new Date().setHours(0, 0, 0, 0)) / DAY_MS); return days === 0 ? 'today' : days === 1 ? 'tomorrow' : days === -1 ? 'yesterday' : new Date(ms).toLocaleDateString(undefined, {day: 'numeric', month: 'short'});};
-const clockOf = (ms: number) => new Date(ms).toLocaleTimeString(undefined, {hour: 'numeric', minute: '2-digit'}), atOf = (ms: number) => `${dayOf(ms) === 'today' ? '' : `${dayOf(ms)} `}at ${clockOf(ms)}`;
+// (atOf: Today's "Picked at 4:00 AM" too, settings.tsx.)
+export const clockOf = (ms: number) => new Date(ms).toLocaleTimeString(undefined, {hour: 'numeric', minute: '2-digit'}), atOf = (ms: number) => `${dayOf(ms) === 'today' ? '' : `${dayOf(ms)} `}at ${clockOf(ms)}`;
 /* A place being picked after a change, in the viewer's own time, from what the hub said (Picking): "Being picked, ready by 9:45 PM",
    and "taking longer" once that moved on. A time gone by, with the page not read again yet, gives way to the next run's, said as
    taking longer: never a time past. (A change waits for what is going on in film, when that is still to be looked up today: `now`.) */

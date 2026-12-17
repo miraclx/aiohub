@@ -1859,6 +1859,22 @@ notifications, GR the source graph, TS the test suite) and a number. Confidence:
   from), `src/data.ts` (TIMELY.finished, timelyAt, overAt, SEASONS, SEEDED, PER_TITLE, titleOf, arrange, PICKS_VERSION),
   `worker/graph.ts` (Where: when, later), `worker/front.ts` (note: pickNow), `src/graph.ts` (picks: waits)
 
+### D-PK-8 Today: the day's candidates in the order rows were filled, each passed over saying why
+- Decided: 17 Dec, by the owner, after an evaluation: on a person's page, a Today list above Kinds of pick; no scores, no history of
+  past days, no "one place higher" hints.
+- Reason: Kinds of pick said what each kind would give, one line a kind, and never what the day held as a whole, nor why a good
+  candidate was not on Home. The answer was in the picker's rules (the bar, three of a kind, two a title, one a series), which the
+  site already ran to lay the day out by an order being edited.
+- Rule: one list, from the same arrange the picker uses (data.ts, todayOf), on what the page has (ForYouDetail: places and options
+  with their parts). The rows first in Home order (a kept one at its place), then a line where the rows end, then every other
+  candidate best first. arrange says why it passed each over (`passed`: under the bar, a fourth of a kind, a third of a title, a
+  series taken, with the picks that took it) and which row was a quiet day's (`floor`); it places exactly as before. A Before row's
+  and a More from row's series is read from their keys where a pick has no `serve` (the site's), which every such pick has on the
+  Worker, so nothing about the picking changed (PICKS_VERSION stays). Each kind on Kinds of pick says only where its best landed.
+  Nothing new is asked of the Worker or kept.
+- Code: `src/data.ts` (arrange: passed, floor; todayOf; seriesOf), `src/settings.tsx` (Today, ForYouEditor), `tests/api.test.mjs`,
+  `tests/browser.mjs`
+
 ## The refresher
 
 ### L-RF-01 What the refresher answers a call
