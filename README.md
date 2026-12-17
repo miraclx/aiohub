@@ -3,7 +3,7 @@
 <p align="center"><b>Your own streaming service, for your people.</b></p>
 <p align="center">
   Everyone you share with gets their own Home, history and daily picks, in the Jellyfin app they like.<br>
-  You run it all from one website, with nothing to set up by hand, and it keeps playing when a server fails.<br>
+  You run it all from one place, with nothing to set up by hand, and it keeps playing when a server fails.<br>
   Built on AIOStreams and AIOMetadata. Free to run, one click to set up.
 </p>
 <p align="center">
@@ -24,7 +24,7 @@
 - **Sharing one Stremio account?** Everyone gets an account of their own instead, in a Jellyfin app, with their own Continue
   Watching, history and Trakt. They get the same streams and rows your addons give you, and nobody needs a Stremio account or an
   addon link.
-- **Keeping AIOStreams and AIOMetadata running for other people?** All of that work moves behind one website. You choose in plain
+- **Keeping AIOStreams and AIOMetadata running for other people?** All of that becomes one service. You choose in plain
   words, and the hub sets everyone up on your servers and keeps them up to date. It keeps a backup server ready. If the main one
   dies, it moves everyone there, brings their history along and clears your keys off the old one.
 - **Running a Plex or Jellyfin server at home?** You get the same kind of apps with no library to look after: no disks, no
@@ -47,7 +47,7 @@
 - **Your language, and the subtitles that go with it.** Japanese audio starts with English subtitles for every line, and an
   English dub starts with none. A “Full” subtitle track is told apart from a “Signs” one, so anime never loses a line.
 - **The right file on top,** so auto-play is safe. When you ask for Dark, the files for Home Before Dark sink below Dark’s. So do
-  samples, files from the wrong year, and files with two episodes in one.
+  samples, files from the wrong year, files with two episodes in one, and fakes of a film still in cinemas.
 - **Your place follows the last screen you used.** Stop on the TV and carry on in bed: the paused TV can’t pull your place
   back.
 
@@ -72,7 +72,7 @@
 
 [Servers and failover](docs/servers.md) · [How Home is made](docs/how-home-is-made.md)
 
-## Everyone their own
+## Each person gets their own
 
 <img src="docs/images/tv.png" width="240" align="right" alt="Approving a TV’s sign-in code on a phone">
 
@@ -164,8 +164,8 @@ AIOHub stands on other people’s work:
 
 - [AIOStreams](https://github.com/Viren070/AIOStreams) by Viren070, which finds the streams.
 - [AIOMetadata](https://github.com/cedya77/aiometadata) by cedya77, which builds the rows, artwork and search.
-- The volunteers who run public AIOStreams and AIOMetadata servers, Yeb among them, and the IbbyLabs Uptime Tracker, which shows how
-  each one is doing.
+- The volunteers who run public AIOStreams and AIOMetadata servers, and the [IbbyLabs Uptime Tracker](https://uptime.ibbylabs.dev),
+  whose figures rank them at setup and on the Servers card.
 - [fusion-starter-kit](https://github.com/itsrenoria/fusion-starter-kit) by itsrenoria, for the folder art of dannyrutledge and rdnoni.
 - [Kometa](https://kometa.wiki), for the channel and studio posters from its default images.
 - [Better Posters](https://btttr.cc), for the posters with ratings a Home can show.

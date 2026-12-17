@@ -1,6 +1,6 @@
 // Talking to the hub's own API, and keeping what is on screen saved.
 // Changes show at once; a moment later every changed thing is sent as one save each, in order.
-import {SAMPLE, busySaid, inAbout, untilReset} from './data';
+import {SAMPLE, busySaid, inAbout, orderPeople, untilReset} from './data';
 import type {Group, Hub, Person} from './data';
 
 /* The preview (an address ending in ?sample) is this same site with a pretend hub behind it: everything the site would ask the
@@ -120,6 +120,8 @@ export function settle(hub: Hub, job: Job, v: number | undefined, shown?: Hub) {
     const sent = shown?.[key].find(item => item.id === job.id);
     if (sent) {const copy = {...structuredClone(sent), v}; if (at >= 0) items[at] = copy; else items.push(copy);} else if (at >= 0) items[at].v = v;
   }
+  // Someone added, renamed or moved, or the groups reordered: the people back in the hub's one order (src/data.ts, orderPeople).
+  if (shown) orderPeople(hub);
 }
 
 /* Passkeys. The browser makes and keeps the key; the site only ever sees the public half and signatures. */

@@ -26,13 +26,26 @@
    - group: an episode's versions AIOStreams read the same name from, a name that is not the show's (nor its original name on
      TMDB, so only when TMDB answered) and does not hold it, all go down together when every measured one of them is too long or
      too short (as above): the other show's whole lot.
+   - shorter: a film's version AIOStreams read another film's whole name from, a name held in the film's own and not its own (its
+     series' first film in a later film's longer name), of a work TMDB lists with 3 votes or more (its search, or the film's
+     series: kinOf), when its file name does not carry the film's whole name and one more thing says so: its measured length is
+     more than 5% and more than 6 minutes off (and its name says no other cut), or a year it carries (file, folder or label) is
+     that work's or more than a year from the film's.
+   - not out: a film not yet out at home (TMDB lists no digital, disc or TV release on or before today, in any country) whose
+     file, folder or label says it was made from one (BluRay, BD, BDRip, BRRip, Remux, WEB, WEB-DL, WEBRip, DLRip, HDRip, DVD,
+     DVDRip), and not that it was filmed in a cinema or is a screener (CAM, HDCAM, TS, HDTS, telesync, TC, telecine, SCR,
+     screener): a fake. Only when TMDB answered for the film's release dates (kinOf asks for a film out in the last half year).
    A version that is only suspect for a length not judged (above) is not suspect at all. When every version is suspect, none moves.
    Kin, group and the length exceptions are the 4 Dec 2026 study's (recorded lists of 114 titles, then 65 fresh ones chosen in
    advance: no right file moved down that was not before, and none of the fresh titles newly opened on a wrong one), ported
    as its code ran, but for TMDB's first page alone (one call; the second page found one more wrong file, Home Before Dark).
+   Shorter and not out are of 17 Dec 2026 (a film in cinemas opened on its series' first film, offered as a BluRay): on those
+   recorded lists they move nothing, and nothing more even were TMDB to list every name a parser cut from a film's own
+   (learned:L-VR-01).
    Everything here is worked out from what the person's own server says (the title's running time, years and episode titles,
-   one look-up kept per title), one TMDB search of the title's own name kept by hub and title (front.ts, kinOf), and what each
-   version already carries (its link's file name, its measured length, and the name AIOStreams read from it, in its label).
+   one look-up kept per title), what TMDB says of the title kept by hub and title (front.ts, kinOf: one search of its own name;
+   for a film out in the last half year, its release dates and its series too), and what each version already carries (its
+   link's file name, its measured length, and the name AIOStreams read from it, in its label).
    The first version is also one the person can follow (languageFirst, below). */
 
 /* What is known of the title asked for. `runtime` in minutes (0: not known); `years` the first and last year it aired (a film: its
@@ -44,9 +57,12 @@ export interface Facts {runtime: number; years: [number, number] | null; name: s
 /* What TMDB has under the title's own name (front.ts, kinOf): `title` the show's or film's own name on the person's server (its
    item, not an episode's SeriesName, which can carry a year or a country), `names` its own names on TMDB (name and original),
    `others` the other works its first page lists with 3 votes or more (null: TMDB did not answer). `language`: its original language on
-   TMDB (two letters), where their server's item said none (front.ts, originalFor). */
-export interface Work {name: string; original?: string; votes: number}
-export interface Kin {title: string; names: string[]; others: Work[] | null; language?: string}
+   TMDB (two letters), where their server's item said none (front.ts, originalFor). Asked only for a film out in the last half year
+   (front.ts, RECENT): `parts` the other films of its series on TMDB (its collection), `home` the first day TMDB lists it out at home
+   (a digital, disc or TV release, in any country), '' when it lists none yet; neither when not asked or TMDB did not answer. A
+   work's `year`: the year it came out, when TMDB said. */
+export interface Work {name: string; original?: string; votes: number; year?: number}
+export interface Kin {title: string; names: string[]; others: Work[] | null; language?: string; parts?: Work[]; home?: string}
 export interface Source {Id?: string; Name?: string; Path?: string; RunTimeTicks?: number; [field: string]: unknown}
 export interface Listed {Id?: string; Type?: string; Name?: string; SeriesName?: string; ParentIndexNumber?: number; IndexNumber?: number; RunTimeTicks?: number; PremiereDate?: string; ProductionYear?: number; OriginalLanguage?: string | null}
 
@@ -160,25 +176,34 @@ export function suspect(source: Source, facts: Facts): '' | 'length' | 'year' | 
 const SPELLED: Record<string, string> = {ß: 'ss', ı: 'i', ø: 'o', Ø: 'O', ł: 'l', Ł: 'L', đ: 'd', æ: 'ae', Æ: 'AE', œ: 'oe'};
 export const oneName = (text = '') => [['ae', 'a'], ['oe', 'o'], ['ue', 'u'], ['aa', 'a']].reduce((name, [from, to]) => name.split(from).join(to),
   text.replace(/[ßıøØłŁđæÆœ]/g, letter => SPELLED[letter]).normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/&/g, 'and').replace(/[^\p{L}\p{N}+]/gu, '').toLowerCase());
+// A label's 🎬 line up to its first part: the name AIOStreams read, and its year in brackets.
+const nameLine = (label: unknown) => (/🎬 *([^\n]*)/u.exec(typeof label === 'string' ? label : '')?.[1] ?? '').split('🍂')[0].split(' · ')[0].trim();
 /* The name AIOStreams read from a version's file, as its label shows it: the 🎬 line of the Standard and Full labels, without its
    year or episode. '' when the label shows none (Compact, most made-up labels): then the parts that need it (an episode's stated
    time found wrong, group) judge nothing. */
 export function readName(label: unknown): string {
-  const line = /🎬 *([^\n]*)/u.exec(typeof label === 'string' ? label : '')?.[1] ?? '';
-  const name = line.split('🍂')[0].split(' · ')[0].trim();
+  const name = nameLine(label);
   return /^S\d|^E\d|^Season/.test(name) ? '' : name.replace(/\((\d{4}(?:-\d{4})?)\)$/, '').trim();
 }
+// The year AIOStreams read from a version's file, as its label shows it after the name ("🎬 The Film (2012)"); 0 for none.
+const readYear = (label: unknown) => Number(/\(((?:19|20)\d\d)(?:-\d{4})?\)$/.exec(nameLine(label))?.[1]) || 0;
+/* What a version's file, folder or label says it was made from (in words, see plain): a release to watch at home (HOME), or a
+   copy filmed in a cinema or a screener sent out before one (CINEMA). The label without its 🎬 line (the name read), the file
+   without its ending (.ts is a video file's). */
+const HOME = / (blu ?ray|bd|bd ?rip|br ?rip|bd ?remux|remux|web|web ?dl|web ?rip|dl ?rip|webdlrip|hd ?rip|dvd|dvd ?rip) /;
+const CINEMA = / (cam|cam ?rip|hd ?cam|hq ?cam|ts|hd ?ts|telesync|tele ?sync|tc|hd ?tc|telecine|pdvd|pre ?dvd|scr|screener|dvd ?scr|web ?scr|bd ?scr|hd ?scr) /;
 // A film's other cuts besides CUTS (in words, see plain), and an episode's.
 const MORE = / (final cut|redux|roadshow|montaje|version ext|extendida|remastered|recut|assembly|directors|dc) /, LONGER = / (extended|uncut|extended cut) /;
 // An episode title that names nothing (Episode 3, Pilot, Part 2...), in words.
 const GENERIC = /^ (episode|chapter|part|capitulo|episodio|folge|pilot|tba|finale|series \d+ episode) ?\d* ?$/;
-export type Reason = ReturnType<typeof suspect> | 'kin' | 'group';
+export type Reason = ReturnType<typeof suspect> | 'kin' | 'group' | 'shorter' | 'unreleased';
 /* Why each version is probably not the title asked for (see the top of this file), '' for none. `kin`: TMDB's answer. Without one
-   (TMDB not asked, failed, or late) it is the rules of before with the length exceptions alone: no kin and no group (group needs
-   the title's original name to tell its own versions), and the stated time found wrong as if TMDB knew of no same-name work. */
+   (TMDB not asked, failed, or late) it is the rules of before with the length exceptions alone: no kin, no group (group needs
+   the title's original name to tell its own versions), no shorter and no not out, and the stated time found wrong as if TMDB knew
+   of no same-name work. Not out also needs TMDB's release dates (`home`), and shorter finds a film's series in `parts`. */
 export function reasons(sources: Source[], facts: Facts, kin?: Kin | null): Reason[] {
   const runtime = facts.runtime, title = kin?.title || facts.title || '';
-  const read = sources.map(source => {const {file, folder} = namesOf(source.Path); return {why: suspect(source, facts), text: plain(file || folder), length: minutes(source.RunTimeTicks), size: Number(source.Size) || 0, name: readName(source.Name)};});
+  const read = sources.map(source => {const {file, folder} = namesOf(source.Path); return {why: suspect(source, facts), file, folder, text: plain(file || folder), length: minutes(source.RunTimeTicks), size: Number(source.Size) || 0, name: readName(source.Name), label: typeof source.Name === 'string' ? source.Name : ''};});
   type Read = typeof read[number];
   const measured = (version: Read) => version.length > 0 && version.length !== runtime, off = (version: Read) => measured(version) && !!runtime && Math.abs(version.length - runtime) > Math.max(6, runtime * 0.15);
   // The title's own names: in words, as it is and without a year in brackets ("Doctor Who (2005)"), and whole (oneName).
@@ -211,6 +236,28 @@ export function reasons(sources: Source[], facts: Facts, kin?: Kin | null): Reas
       if (sized.length && sized.every(n => tooLong(read[n]))) for (const n of at) if (!why[n]) why[n] = 'group';
     }
   }
+  if (!facts.film || !kin) return why;
+  // Shorter: another work's whole name, held in the film's own (as words), read from a version whose file name does not carry the
+  // film's whole name, and one more sign: far off in length (beyond a PAL speed-up, 4%), or a year that is not the film's.
+  const year = facts.years?.[0] ?? 0, works = [...(kin.others ?? []), ...(kin.parts ?? [])].filter(work => work.votes >= 3);
+  const held = (text: string) => !!text && own.some(words => words !== plain(text) && words.includes(plain(text)));
+  read.forEach((version, at) => {
+    const name = oneName(version.name);
+    if (why[at] || !name || whole.has(name) || own.some(words => plain(version.file).includes(words))) return;
+    const work = works.find(work => [work.name, work.original ?? ''].some(text => oneName(text) === name && held(text)));
+    if (!work) return;
+    const far = measured(version) && !!runtime && Math.abs(version.length - runtime) > Math.max(6, runtime * 0.05) && !CUTS.test(`${plain(version.file)}${plain(version.folder)}`) && !MORE.test(version.text);
+    const carried = yearIn(plain(version.file), facts) || yearIn(plain(version.folder), facts) || readYear(version.label);
+    if (far || (carried && (carried === work.year || (year && Math.abs(carried - year) > 1)))) why[at] = 'shorter';
+  });
+  // Not out: a film TMDB lists out in cinemas alone (or not yet anywhere), offered as a release to watch at home. (Today is read here,
+  // in a request: a Worker's clock stands at 1970 outside one.)
+  if (typeof kin.home === 'string' && !(kin.home && kin.home <= new Date().toISOString().slice(0, 10))) read.forEach((version, at) => {
+    if (why[at]) return;
+    let said = `${plain(version.file.replace(VIDEO, ''))}${plain(version.folder)}${plain(version.label.replace(/🎬[^\n]*/u, ' '))}`;
+    if (facts.name.trim()) said = said.split(facts.name).join(' ');
+    if (HOME.test(said) && !CINEMA.test(said)) why[at] = 'unreleased';
+  });
   return why;
 }
 

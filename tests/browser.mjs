@@ -1986,8 +1986,8 @@ await owner.reload(); await owner.locator('.show-open').waitFor();
   sqlLocal(`DELETE FROM together WHERE hub = '${hubId}'; DELETE FROM together_people WHERE hub = '${hubId}'; DELETE FROM together_plays WHERE hub = '${hubId}'; DELETE FROM sittings WHERE item = 'tg-m'; DELETE FROM plays WHERE item = 'tg-m'; UPDATE people SET together_open = 0 WHERE hub = '${hubId}'`);
   await owner.goto(BASE + '/#/activity'); await owner.locator('.show-open').waitFor();
 }
-// Whose (learned:D-AC-2, owner 9 Dec): one pick of groups and people. Open: a search, the groups (how many in each), then the people,
-// each with a tick box. A picked group's people show ticked, greyed and "in" it, and cannot be ticked alone; someone picked and then their
+// Whose (learned:D-AC-2, owner 9 Dec): one pick of groups and people. Open: a search, the groups (how many in each), then the people
+// under their group's name, each with a tick box. A picked group's people show ticked, greyed and "in" it, and cannot be ticked alone; someone picked and then their
 // group folds into it. The address keeps the pick, so a reload and Back from elsewhere keep it, and the Worker is asked for it in one go.
 {
   const hubNow = await owner.evaluate(async () => (await (await fetch('/api/state')).json()).hub), family = hubNow.groups.find(group => group.id !== 'friends');
@@ -1997,10 +1997,13 @@ await owner.reload(); await owner.locator('.show-open').waitFor();
   const asks = []; const note = request => {if (request.url().includes('/api/activity')) asks.push(decodeURIComponent(new URL(request.url()).search));}; owner.on('request', note);
   await owner.locator('.show-open').click(); await panel.getByRole('searchbox', {name: 'Search people and groups'}).waitFor();
   assert.equal(await panel.getByRole('searchbox').getAttribute('placeholder'), 'Search people and groups…');
-  assert.deepEqual(await panel.locator('h3').allTextContents(), ['Groups', 'People']);
+  // The people under their groups' names, in the hub's order: the groups as the manager put them, A to Z within each (learned:D-PE-6).
+  const groupsShown = hubNow.groups.filter(group => hubNow.people.some(item => item.groupId === group.id)), byName = new Intl.Collator('en', {sensitivity: 'base'});
+  assert.deepEqual(await panel.locator('h3').allTextContents(), ['Groups', ...groupsShown.map(group => group.name)]);
+  for (const group of groupsShown) {const names = hubNow.people.filter(item => item.groupId === group.id).map(item => item.name); assert.deepEqual(names, [...names].sort(byName.compare), group.name);}
   const listed = () => panel.locator('ul').evaluateAll(lists => lists.map(list => [...list.querySelectorAll('input')].map(input => input.getAttribute('aria-label'))));
   const many = n => n === 0 ? 'Nobody yet' : n === 1 ? '1 person' : `${n} people`;
-  assert.deepEqual(await listed(), [hubNow.groups.map(group => `${group.name}, ${many(hubNow.people.filter(item => item.groupId === group.id).length)}`), hubNow.people.map(item => item.name)]);
+  assert.deepEqual(await listed(), [hubNow.groups.map(group => `${group.name}, ${many(hubNow.people.filter(item => item.groupId === group.id).length)}`), ...groupsShown.map(group => hubNow.people.filter(item => item.groupId === group.id).map(item => item.name))]);
   assert.equal(await panel.locator('li', {hasText: 'Friends'}).locator('small').textContent(), '1 person');
   await panel.getByRole('searchbox').fill('wre'); assert.deepEqual(await listed(), [['Wren']]);
   await panel.getByRole('searchbox').fill('zzz'); await panel.getByText('Nothing matches “zzz”.').waitFor(); await panel.getByRole('searchbox').fill('');
@@ -3095,6 +3098,14 @@ await owner.getByRole('button', {name: 'New codes'}).click(); const renew = owne
 // Sign out, then back in with the hub code and password.
 await owner.keyboard.press('Escape'); await owner.getByRole('button', {name: 'Sign out', exact: true}).click(); await owner.getByRole('heading', {name: 'Sign in'}).waitFor();
 assert.equal(await owner.getByLabel('Hub code').inputValue(), hubCode, 'sign-in should remember the hub code on this browser');
+// The site has its hub, so it takes no new one: said once, with the preview on this site and how to run a copy of your own, no Create a hub.
+{
+  const closed = owner.locator('p.closed');
+  assert.equal(await closed.textContent(), 'This site isn’t taking new hubs. Try the preview, or run your own.'); assert.equal(await owner.getByRole('link', {name: 'Create a hub'}).count(), 0);
+  assert.equal(await closed.getByRole('link', {name: 'Try the preview'}).getAttribute('href'), '/?sample');
+  const own = closed.getByRole('link', {name: 'run your own'});
+  assert.deepEqual([await own.getAttribute('href'), await own.getAttribute('target'), await own.getAttribute('rel')], ['https://github.com/miraclx/aiohub/blob/main/docs/setup.md', '_blank', 'noreferrer']);
+}
 await owner.getByLabel('Password').fill('correct horse'); await owner.getByRole('button', {name: 'Sign in'}).click(); await owner.getByText('Add someone to Family').waitFor();
 // A message that appears while a sheet is open must sit above the sheet's dimmed, blurred backdrop, and the button must not fire twice.
 await owner.goto(BASE + '/#/account'); await owner.getByRole('button', {name: 'Change', exact: true}).click();
@@ -3441,7 +3452,7 @@ await nobody.getByText('It signs in as Ada Two in a few seconds.', {exact: true}
   await sample.locator('.people li', {hasText: 'Kemi'}).locator('.person-text small').filter({hasText: /^Nothing watched yet/}).waitFor();
   // People and groups added, moved and removed.
   await at('/'); await sample.getByText('Add someone to Friends').click(); await sample.getByLabel('Their name').fill('Femi'); await sample.getByRole('button', {name: 'Add and get link'}).click(); await sample.getByRole('heading', {name: 'Femi', exact: true}).waitFor(); await sample.locator('.share-text code').filter({hasText: '#/join/sample-femi'}).waitFor();
-  await sample.getByLabel('Group', {exact: true}).selectOption('family'); await said('Moved'); await sample.waitForTimeout(700); await at('/'); assert.deepEqual(await sample.locator('.group').first().locator('.person-text strong').allTextContents(), ['Kemi', 'Nora', 'Theodore', 'Femi', 'Add someone to Family']);
+  await sample.getByLabel('Group', {exact: true}).selectOption('family'); await said('Moved'); await sample.waitForTimeout(700); await at('/'); assert.deepEqual(await sample.locator('.group').first().locator('.person-text strong').allTextContents(), ['Femi', 'Kemi', 'Nora', 'Theodore', 'Add someone to Family'], 'moved in, she takes her place A to Z (learned:D-PE-6)');
   await at('/person/femi/settings'); await sample.getByRole('button', {name: 'Remove Femi'}).click(); await sample.getByRole('dialog').getByRole('button', {name: 'Remove'}).click(); await said('Femi removed'); await sample.waitForTimeout(700);
   // The manager's account: a passkey added as if this device had made one, recovery codes, the hub's address to call changed.
   await at('/account'); await sample.locator('li', {hasText: 'Add a passkey'}).getByRole('button', {name: 'Add'}).click(); await said('Passkey added'); assert.equal(await sample.locator('.accounts li', {hasText: /Added \d{4}-/}).count(), 2);

@@ -26,7 +26,7 @@ Ids: `L-` something learned, `D-` a decision by the owner; then the area (DL dow
 MD MDBList, AM AIOMetadata, CF hosting, CO request and database cost, PL player state, PX pictures, AC Activity, FO failover, PK picks,
 HM Home editing, RW Home rows, SH lists shared with the hub, RF the refresher, SS subtitle sources, PE people in a hub, LM content
 limits, NT notifications, ST the manager's Status page, WT watching together, PB playback across someone's devices, AU audio, UI the words on the site and in
-notifications, GR the source graph, TS the test suite) and a number. Confidence: measured
+notifications, GR the source graph, TS the test suite, VR the right file first) and a number. Confidence: measured
 (seen in logs or the database, with how many cases), read from source, told by the owner, or inferred. Times are UTC, 2026.
 
 ## Downloads and file reads
@@ -1017,6 +1017,23 @@ notifications, GR the source graph, TS the test suite) and a number. Confidence:
 - Code: `worker/api.ts` (savePerson, HOME_SETTINGS, aboutHome), `src/settings.tsx` (ForYouEditor, KindLine), `src/pages.tsx` (PersonSections), `tests/api.test.mjs`, `tests/browser.mjs`
 - Home: [features.md](features.md), Home and rows (Kinds of pick); [daily-rows.md](../daily-rows.md), Theirs to change; [running-your-hub.md](../running-your-hub.md), Adding people.
 
+### D-PE-6 One order for people, on every page, sorted once by the hub
+- Decided: 17 Dec, by the owner (every list of people in one order).
+- Reason: each list kept its own order. People and the Show picker listed people in the order they were added, Watch with the same,
+  Advanced's setups in whatever order the database gave, and Start from and a TV's picker one flat list across groups. The same hub
+  read differently from page to page, and someone added late sat at the end of every list.
+- Rule: groups in the manager's order (Reorder groups: the hub's `order`; a group not in it after the rest, oldest first), and people A
+  to Z by name within each group: one collation for every device, ignoring case and accents, ties by id. The hub sorts once, in the
+  state it sends; the page keeps that order as it changes things on screen (someone added, renamed or moved, the groups reordered), so
+  every list reads hub.people as it is and none sorts on its own. Where a list spans groups and the reader may see them, it is grouped
+  under the groups' names once there is more than one (People, Activity's Show, Start from, Sign this TV in as…); a member's Watch with
+  is the same order with no group named. Lists that are not lists of people keep their own order: Today's by-person use is ranked by
+  use, a watch session's people go by when they joined, invites newest first, a watched-together line's people starter first, and the
+  lists shared in the hub by when they were shared (that order also places their rows on a Home, worker/shared.ts). The picking queue
+  still goes by when people were added (its position is its ready-by time).
+- Code: `src/data.ts` (groupsInOrder, peopleInOrder, orderPeople, inGroups), `worker/api.ts` (state, needsNow, ownDoors), `worker/together.ts` (shownTo), `src/App.tsx` (update), `src/live.ts` (settle), `src/activity.tsx` (ShowPick), `src/pages.tsx` (PeoplePage, TvGate), `src/sample/fake.ts`, `tests/api.test.mjs`
+- Home: [running-your-hub.md](../running-your-hub.md), Adding people; [features.md](features.md), People and limits.
+
 ## Player state and pictures
 
 ### L-PL-01 Strand keeps state of its own
@@ -1026,6 +1043,9 @@ notifications, GR the source graph, TS the test suite) and a number. Confidence:
 - Evidence: test taps, 2 Dec; one show, 30 Nov.
 - Confidence: measured, 1 case each.
 - Led to: the watchlist goes by the taps that do arrive; [players.md](players.md) says both.
+- Amended 18 Dec, by the owner and the hub's records: Strand's Favorite does reach the hub. Watchlist taps from Strand on a Mac
+  arrived from 2 to 11 Dec (films, series and episodes, and one taken off). The 2 Dec reading was wrong. Its own Watchlist is
+  another thing: it goes to the tracker set in Strand, never through the hub.
 - Code: `worker/front.ts`
 
 ### L-PL-02 Which apps follow the server's subtitle choice
@@ -1320,6 +1340,37 @@ notifications, GR the source graph, TS the test suite) and a number. Confidence:
 - Confidence: measured.
 - Led to: each running copy remembers where a picture is for an hour, and tells browsers to keep it a day.
 - Code: `worker/front.ts` (pictures, PICTURE_KEEP)
+
+## The right file first
+
+### L-VR-01 A film in cinemas is offered its series' first film, and fakes made to look like a home release
+- Tags: versions, tmdb, aiostreams
+- Seen: 17 Dec, by the owner. A film in cinemas for four weeks, a later film of a series whose name holds the series' first film's
+  name, opened on a version AIOStreams labelled "1080p · BluRay · AVC" with the first film's name as the name it read (its 🎬 line).
+  It was that first film, from 2012: 142.6 minutes measured for the new film's 159, 16 minutes (10%) short, inside the 15% the
+  length rule allows. A second version (1.4 GB) was the same first film. None of the film's home releases existed yet. Kin did not
+  catch it: it looks for a longer name that holds the title's, not a shorter one inside it.
+  TMDB's search of a film's own name does not list its series' shorter-named films: on the 54 films of the 4 Dec versions study, no
+  search listed a shorter name the film's own holds (its whole first page, 3 votes or more). A film's series is TMDB's collection
+  (`belongs_to_collection` in its details, then `collection/{id}`, its parts).
+  On those recorded lists (`tests/versions-study.json.gz`): of 738 measured versions of films that were not moved, half are within
+  0.4 minutes of the film's stated length and 90% within 6.1; a PAL speed-up (4%) puts 5 to 8 minutes on a long film. AIOStreams read
+  a name the film's own holds from 10 versions there, every one a cut of the film's own name (no other film), each within 2 minutes
+  of the film's length and with no other year.
+  TMDB's release types: 1 premiere, 2 limited, 3 theatrical, 4 digital, 5 physical, 6 TV.
+- Evidence: the owner's report of the two versions (their labels and measured lengths), kept privately under this id; the study's
+  recorded lists read with the new rules (offline, `tests/aiom.test.mjs`).
+- Confidence: told by the owner (the case); measured on the recorded lists (54 films, 179 lists in all).
+- Led to: two rules (versions.ts). Shorter: a film's version read under another work's whole name that the film's own holds (TMDB's
+  search, or the film's series), when its file name does not carry the film's whole name and its measured length is more than 5% and
+  6 minutes off, or a year it carries (file, folder or label) is that work's or more than a year from the film's. Not out: while
+  TMDB lists no digital, disc or TV release of the film on or before today (any country), a version that says it was made from one
+  (BluRay, WEB-DL, WEBRip...) and not filmed in a cinema (CAM, TS, telesync...) or a screener. TV counts as out (a film first shown on
+  television has real WEB files). A film out in the last half year has its details with its release dates asked of TMDB (one call),
+  and its series when it has one (one more), kept by hub with the search of its name; kept a day while no home release is listed.
+  On the recorded lists both move nothing, and shorter moves nothing more were TMDB to list each of the 10 cut names as another
+  film; not out cannot be checked there (none of those films was in cinemas alone).
+- Code: `worker/versions.ts` (reasons), `worker/front.ts` (kinOf, recentFilm)
 
 ## Activity
 

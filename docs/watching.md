@@ -46,6 +46,8 @@ Versions that look like they belong to a different title go below the rest, but 
 - a file whose length is far from the film’s
 - two episodes in one file
 - a show whose name contains this one’s, such as “Home Before Dark” when you asked for Dark
+- the first film of a series, offered for a later one
+- a fake of a film still in cinemas, such as a “BluRay” before there is one
 
 A film’s other cut, or an extended episode, isn’t held against it.
 
