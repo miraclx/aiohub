@@ -207,9 +207,12 @@ Your people get their own notifications, about their own daily limit, their Trak
   anyone signs in.
 - **Advanced**, under **Hub → General**, lists every person’s own setup on the servers and lets you open each one there, to change
   by hand anything the site doesn’t offer.
-- **Refresh address**, under **Hub → Status**, is for apps that look for new rows only when told to. The hub calls this address each
-  time a change to a Home reaches the apps. If people sign up to the refresher themselves, put its sign-up page under **A page people
-  can open to set this up**, and their **Devices** tab links there.
+- **Refresh address**, under **Hub → Status**, is for apps that look for new rows only when told to, which today means Nuvio. Nuvio
+  shows a new row only after someone presses **Refresh libraries**.
+  [nuvio-library-refresh](https://github.com/miraclx/nuvio-library-refresh), a separate tool, presses it for them. Put its ping
+  address here, and the hub calls it each time a change to a Home reaches the apps. It talks to Nuvio through an interface Nuvio
+  hasn’t published, so read its notes before you use it. If people set it up for their own Nuvio accounts, put its page under **A page
+  people can open to set this up**, and their **Devices** tab links there.
 - **Your account** holds your hub code, your passkeys, your recovery codes, and every browser you’re signed in on. Lost your
   password? **Forgot your password?**, on the sign-in page, takes one recovery code and a new password. It also removes your passkeys
   and signs you out everywhere else.

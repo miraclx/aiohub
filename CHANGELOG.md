@@ -10,6 +10,11 @@ Newest first. Dates are the commit dates on `main`.
   there is more than one group; Watch with names no group. People used to be listed in the order they were added. learned:D-PE-6.
 - A site that isn’t taking new hubs says so with two ways on: Try the preview, on the same site, and run your own, which opens the
   setup guide.
+- A fake of a film still in cinemas goes below the other versions. While TMDB lists no release of the film to watch at home (digital,
+  disc or TV, in any country), a version that says BluRay, WEB-DL or WEBRip goes down, and a copy filmed in a cinema keeps its place.
+  A series’ first film offered for a later one, under the shorter name the later one holds, goes down too when its length or its year
+  says it is the other film. For a film out in the last half year the hub asks TMDB for its release dates and its series, kept for
+  the hub, and asked again after a day while no home release is listed. learned:L-VR-01.
 
 ## 2026-12-16
 

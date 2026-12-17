@@ -173,6 +173,11 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](../c
   a length far from the title's, a year from another time, another episode's title (of its season), two episodes in one file, a sample.
 - **Another show's files** go down too: a file named for a show whose longer name holds this one's ("Home Before Dark" for
   Dark), and all of an episode's versions under another show's name when their lengths are all wrong.
+- **A film's series, and a film still in cinemas.** A version read under another film's shorter name that this one's holds (a
+  series' first film offered for a later one) goes down when its length (more than 5% and 6 minutes off) or a year says so too.
+  While TMDB lists no release of a film to watch at home, a version that says BluRay, WEB-DL or WEBRip is a fake and goes down; one
+  filmed in a cinema stays. For a film out in the last half year the hub asks TMDB for its release dates and its series, kept by hub
+  (learned:L-VR-01).
 - **Lengths judged fairly.** A length doesn't count against a film's other cut, an extended episode, a length the server misread,
   or an episode whose stated running time every version disagrees with while they agree with each other.
 - **A first version they can follow.** When its audio is known and not in their languages, and it has no subtitle in theirs,

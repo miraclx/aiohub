@@ -47,7 +47,7 @@ Every feature, in brief. Each name links to the page that explains it, and every
 - **[Quality their way](watching.md#more-under-playback).** Data saver, Balanced or Best, largest file, instant streams first.
 - **[No spoilers](watching.md#more-under-playback).** Pictures of episodes not watched yet can be blurred.
 - **[Each app set right](apps.md).** What to set in Odin, Strand and Nuvio, so each plays the way the hub expects.
-- **[A browser too](apps.md#a-browser).** A web player, where the hub has one.
+- **[A browser too](apps.md#a-browser).** A web player, one press from **Devices**.
 
 ## Never down
 
