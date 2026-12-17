@@ -1171,6 +1171,13 @@ export const TIMELY = {
 };
 /* The weeks the year's best is picked in (MM-DD, inclusive), each year: from mid-December to the year's last day. */
 export const YEAR_END = {from: '12-15', to: '12-31'};
+/* How the year's best is ranked: TMDB is asked for what is rated YEAR_LEAST or more, most voted first (worker/foryou.ts, yearSearch),
+   and the hub ranks it by a weighted rating, the IMDb Top 250 formula: wr = v/(v+m)·R + m/(v+m)·C, R a title's average, v its votes,
+   C YEAR_MEAN and m YEAR_WEIGHT (by type). An average alone puts titles few people rated on top, fans' votes for an anime or a
+   direct-to-video film over the year's widely seen best; weighed so, a title needs many votes to rise far above the mean
+   (learned:D-PK-8). */
+export const YEAR_LEAST = 7, YEAR_MEAN = 6.8, YEAR_WEIGHT = {movie: 2000, series: 600};
+export const yearRating = (type: 'movie' | 'series', average: number, votes: number) => {const m = YEAR_WEIGHT[type]; return votes / (votes + m) * average + m / (votes + m) * YEAR_MEAN;};
 /* What Kinds of pick says of the year's best outside its weeks (YEAR_END.from, in words). */
 export const YEAR_BACK = 'Back from 15 December';
 /* The year whose best is picked on `day` (YYYY-MM-DD), '' outside YEAR_END. */

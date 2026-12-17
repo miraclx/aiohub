@@ -83,7 +83,7 @@ function whyOf(pick: Shown, mine: boolean) {
     genres: `${title} comes up most in what ${you} watched or downloaded lately.`,
     different: `Well liked, and not a genre ${you}’ve been watching.`,
     seasonal: 'In season now.',
-    year: `Rated highest on TMDB of all that came out in ${title} and is out to watch now, less what ${you}’ve seen.`,
+    year: `The year’s best-rated on TMDB, weighing how many people rated each, among what ${you} can watch now. What ${you}’ve seen is left out.`,
     top10: `Most watched on ${who ?? 'Netflix'} in ${title} today.`,
     new: `Out to stream or buy in ${title} in the last month.`,
     ahead: `${title} ${(seen ?? 0) * 1000 > Date.now() ? 'starts coming out' : 'came out'} on ${dateOf(seen)}. ${more} earlier films lead up to it.`,

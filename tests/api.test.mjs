@@ -4236,13 +4236,18 @@ test('picks: a fresh watch is timely, 30 right after the finish and none a day o
 test('picks: Best of the year, from 15 Dec to the 31st, timely rising to the last day and gone with the year; a kind added follows the order above wherever a level placed others, a whole order kept before among them', {skip: !process.features.typescript}, async () => {
   const {registerHooks} = await import('node:module');
   const hooks = registerHooks({load: (url, context, next) => url.endsWith('.json') ? {format: 'module', source: `export default ${readFileSync(new URL(url), 'utf8')}`, shortCircuit: true} : next(url, context)});
-  const {ABOUT_THEM, FOR_YOU_KINDS, PICK_ORDER, TIMELY, YEAR_END, clears, defaultSettings, placesFrom, reasonOf, scoreOf, settingsOf, timelyAt, wholeAsPlaces, yearOf} = await import('../src/data.ts'); hooks.deregister();
+  const {ABOUT_THEM, FOR_YOU_KINDS, PICK_ORDER, TIMELY, YEAR_END, YEAR_LEAST, YEAR_MEAN, YEAR_WEIGHT, clears, defaultSettings, placesFrom, reasonOf, scoreOf, settingsOf, timelyAt, wholeAsPlaces, yearOf, yearRating} = await import('../src/data.ts'); hooks.deregister();
   // Its weeks, each year: nothing on the 14th or once the year is over, the next December with no change.
   assert.deepEqual(YEAR_END, {from: '12-15', to: '12-31'}); assert.deepEqual(FOR_YOU_KINDS.find(kind => kind.id === 'year'), {id: 'year', title: 'Best of the year', now: true});
   assert.deepEqual(['2026-12-14', '2026-12-15', '2026-12-31', '2027-01-01', '2027-06-30', '2027-12-20'].map(yearOf), ['', '2026', '2026', '', '', '2027']);
   // T: 24 on the 15th, rising evenly to 30 on the 31st (as timely as a release on its day); none outside.
   const days = Array.from({length: 17}, (_, n) => `2026-12-${String(15 + n).padStart(2, '0')}`), T = days.map(TIMELY.year);
   assert.deepEqual([TIMELY.year('2026-12-14'), T[0], T[8], T[16], TIMELY.year('2027-01-01')], [0, 24, 27, 30, 0]); assert.ok(T.every((t, n) => !n || t > T[n - 1]), 'rises every day');
+  // Ranked by weighted rating (the IMDb Top 250 formula): many votes pull a title towards its own average, few towards the mean, so a
+  // fan favourite few rated never leads the widely seen best.
+  assert.deepEqual([YEAR_LEAST, YEAR_MEAN, YEAR_WEIGHT], [7, 6.8, {movie: 2000, series: 600}]);
+  const wr = (type, v, n) => Math.round(yearRating(type, v, n) * 100) / 100;
+  assert.deepEqual([wr('movie', 8.1, 4900), wr('movie', 9.6, 310), wr('movie', 7.5, 0), wr('series', 8.6, 300), wr('series', 8.2, 3000)], [7.72, 7.18, 6.8, 7.4, 7.97]);
   // A: by how much of the row is in the genres they watch most, a weak reason (15 at most), and 10 with a title on their watchlist.
   assert.deepEqual([ABOUT_THEM.year(0, 0), ABOUT_THEM.year(1, 0), ABOUT_THEM.year(0.5, 2)], [0, 15, 17.5]);
   // Picked once a day, its T rolls: the last day 30, then gone once the year is, and the row with it.

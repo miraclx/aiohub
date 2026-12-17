@@ -1862,9 +1862,13 @@ notifications, GR the source graph, TS the test suite) and a number. Confidence:
 ### D-PK-8 Best of the year: a kind of its own in the year's last weeks
 - Decided: 17 Dec, by the owner (a "Best of 2026" kind of pick, to be live for the year's end).
 - Rule: from 15 to 31 Dec each year (YEAR_END), kind `year` offers two rows the hub fills, "Best films of 2026" and "Best shows of
-  2026": TMDB's best rated of that year with enough votes (films first out that year and out to stream or buy at home by today, 300
-  votes or more; shows first aired that year by today, 100 or more, no news, reality or talk), less what they have seen, under a limit
-  only what is rated for it. T 24 on the 15th, rising evenly to 30 on the 31st, 0 outside, so it rolls off Home as the year ends. A 15
+  2026": that year's best rated on TMDB (films first out that year and out to stream or buy at home by today, 300 votes or more; shows
+  first aired that year by today, 100 or more, no news, reality or talk), less what they have seen, under a limit only what is rated
+  for it. TMDB is asked for what is rated 7 or more, most voted first, three pages, and the hub ranks it by weighted rating, the IMDb
+  Top 250 formula: wr = v/(v+m)·R + m/(v+m)·C, C 6.8, m 2000 for films and 600 for shows (YEAR_MEAN, YEAR_WEIGHT). Why: by average
+  alone the first version's search put titles few people rated on top. Checked read only against TMDB on 17 Dec with a test hub's key:
+  fan-voted anime, cartoons and K-dramas of 100 to 400 votes led the shows, and a direct-to-video film the films. Weighted, the films
+  lead with the year's widely seen and well-liked releases, and so do the shows. T 24 on the 15th, rising evenly to 30 on the 31st, 0 outside, so it rolls off Home as the year ends. A 15
   by the share of its first ten in the three genres they watch most (the genres row's signal), and 10 with a title on their watchlist.
   On for everyone, right after Seasonal: K 10, and every kind above it 2 more (26 to 0). With nothing of theirs in it (A 0) it clears
   the bar from about the 18th (10 + T + Q about 5), from the first day with half of it in their genres, and stays under a row from a
@@ -1873,8 +1877,8 @@ notifications, GR the source graph, TS the test suite) and a number. Confidence:
   new kind follows the order above and is never "changed" at a level that did not place it. PICKS_VERSION 5 re-picks everyone once
   (D-PK-3).
 - Not measured: how often it fills a place; the log (pick_days) keeps its candidates from its first day.
-- Code: `src/data.ts` (FOR_YOU_KINDS, YEAR_END, yearOf, YEAR_BACK, TIMELY.year, ABOUT_THEM.year, timelyAt, reasonOf, wholeAsPlaces,
-  PICKS_VERSION), `worker/foryou.ts` (yearSearch, candidates, goingHere), `worker/api.ts` (placesOf), `src/settings.tsx` (ABOUT,
+- Code: `src/data.ts` (FOR_YOU_KINDS, YEAR_END, yearOf, YEAR_LEAST, YEAR_MEAN, YEAR_WEIGHT, yearRating, YEAR_BACK, TIMELY.year, ABOUT_THEM.year, timelyAt, reasonOf, wholeAsPlaces,
+  PICKS_VERSION), `worker/foryou.ts` (yearSearch, yearRanked, YEAR_PAGES, candidates, goingHere), `worker/api.ts` (placesOf), `src/settings.tsx` (ABOUT,
   noneOf), `src/home.tsx` (whyOf, noneOf), `tests/api.test.mjs`, `tests/aiom.test.mjs`
 
 ## The refresher

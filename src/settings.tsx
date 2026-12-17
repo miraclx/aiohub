@@ -309,7 +309,7 @@ const ABOUT: Record<string, (w: Words) => string> = {
   actor: w => `Films with an actor among the first four names in two or more of ${w.your} latest films and shows, less what ${w.youve} seen.`,
   genres: w => `Top-rated films in the genre that comes up most in what ${w.you} watched or downloaded lately.`,
   seasonal: () => 'Christmas or Halloween films, only in season.',
-  year: w => `From 15 December to the year’s last day, the best-rated films and shows that came out that year, with enough votes on TMDB and out to watch now, less what ${w.youve} seen. It counts for more nearer the 31st, and when much of it is in the genres ${w.you} watch most.`,
+  year: w => `From 15 December to the year’s last day, the films and shows that came out that year rated best on TMDB, weighing how many people rated each, out to watch now, less what ${w.youve} seen. It counts for more nearer the 31st, and when much of it is in the genres ${w.you} watch most.`,
   top10: w => `What’s most watched on a streaming service where ${w.you} last played or downloaded something, or worldwide. A different service leads each day. Not from ${w.your} own watching.`,
   new: w => `Films out to stream or buy in the last month, where ${w.you} last played or downloaded something.`,
   ahead: w => `The earlier films of a series with a new one out in the next two weeks or the last three, by its day in ${w.your} country. It ranks higher when the new one is on ${w.your} watchlist or ${w.youve} seen the series.`,

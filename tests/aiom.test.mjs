@@ -29,9 +29,9 @@ function client() {
 const films = (from, count, vote = 7.5) => Array.from({length: count}, (_, n) => ({id: from + n, title: `Title ${from + n}`, vote_average: vote, release_date: '2020-01-01'}));
 const NOLAN = [{id: 27205, title: 'Inception', vote_average: 8.4}, {id: 155, title: 'The Dark Knight', vote_average: 8.5}, {id: 157336, title: 'Interstellar', vote_average: 8.4}, {id: 1124, title: 'The Prestige', vote_average: 8.2}, {id: 77, title: 'Memento', vote_average: 8.2}, {id: 49026, title: 'The Dark Knight Rises', vote_average: 7.8}];
 const XMAS = films(8800, 12, 6.8);
-// The year's best (worker/foryou.ts, yearSearch): twenty films out at home this year, every other one a drama, and twenty shows first
-// aired this year, crime dramas all.
-const YEAR_FILMS = films(46000, 20, 8.1).map((item, n) => ({...item, genre_ids: n % 2 ? [18] : [35]})), YEAR_SHOWS = films(46100, 20, 8.3).map(item => ({...item, genre_ids: [80, 18]}));
+// The year's best (worker/foryou.ts, yearSearch): twenty films out at home this year, every other one a drama, most voted first, the
+// last a fan favourite few rated (9.6 from 310 votes); and twenty shows first aired this year, crime dramas all.
+const YEAR_FILMS = films(46000, 20, 8.1).map((item, n) => ({...item, genre_ids: n % 2 ? [18] : [35], vote_count: 5000 - 100 * n, ...(n === 19 ? {vote_average: 9.6, vote_count: 310} : {})})), YEAR_SHOWS = films(46100, 20, 8.3).map(item => ({...item, genre_ids: [80, 18]}));
 const SITE_LISTS = {};
 const inDays = days => new Date(Date.now() + days * 86400000).toISOString().slice(0, 10);
 // What Right now looks at (worker/moments.ts): a film from a series out in two weeks and one from none; popular people. (`fake.coming`:
@@ -503,7 +503,7 @@ const standIn = async (request, answer) => {
     // asked too, under that path.
     const parts = (ask.get('append_to_response') ?? '').split(',').filter(Boolean); for (const part of parts) fake.tmdb.push(`${where}/${part}`);
     const appended = parts.length && (TMDB[where] || parts.some(part => TMDB[`${where}/${part}`])) ? {...TMDB[where], ...Object.fromEntries(parts.flatMap(part => {const got = TMDB[where]?.[part] ?? TMDB[`${where}/${part}`]; return got ? [[part, got]] : [];}))} : undefined;
-    const answer = appended ?? TMDB[where] ?? (where === 'discover/movie' ? {results: ask.get('with_crew') && ask.get('certification') ? [] : ask.get('with_crew') === '525' ? NOLAN : ask.get('with_cast') ? films(60000 + Number(ask.get('with_cast')) * 100, 12) : (ask.get('primary_release_date.lte') ?? '').startsWith('20') && ask.get('primary_release_date.gte')?.startsWith('20') && !ask.get('vote_count.gte') ? COMING() : ask.get('with_keywords') === '207317' ? XMAS : ask.get('with_release_type') && ask.get('sort_by') === 'vote_average.desc' ? YEAR_FILMS : films(8000 + 100 * ((Number(ask.get('page')) || 1) - 1), 20)} : where === 'discover/tv' ? {results: ask.get('first_air_date.gte') ? YEAR_SHOWS : films(8500, 20)} : /^person\/\d+\/movie_credits$/.test(where) && ask.has('language') ? {crew: films(8200, 8).map(item => ({...item, job: 'Director', vote_count: 900, popularity: 5}))} : null);
+    const answer = appended ?? TMDB[where] ?? (where === 'discover/movie' ? {results: ask.get('with_crew') && ask.get('certification') ? [] : ask.get('with_crew') === '525' ? NOLAN : ask.get('with_cast') ? films(60000 + Number(ask.get('with_cast')) * 100, 12) : (ask.get('primary_release_date.lte') ?? '').startsWith('20') && ask.get('primary_release_date.gte')?.startsWith('20') && !ask.get('vote_count.gte') ? COMING() : ask.get('with_keywords') === '207317' ? XMAS : ask.get('with_release_type') && ask.get('vote_average.gte') ? YEAR_FILMS : films(8000 + 100 * ((Number(ask.get('page')) || 1) - 1), 20)} : where === 'discover/tv' ? {results: ask.get('first_air_date.gte') ? YEAR_SHOWS : films(8500, 20)} : /^person\/\d+\/movie_credits$/.test(where) && ask.has('language') ? {crew: films(8200, 8).map(item => ({...item, job: 'Director', vote_count: 900, popularity: 5}))} : null);
     return answer ? send(200, answer) : send(404, {});
   }
   // Every file has Netflix's two charts; the world's has HBO Max's films too, and the UK's Netflix's kids films and Prime Video's
@@ -6062,15 +6062,17 @@ test('Best of the year, from 15 Dec to the 31st: the year’s best-rated films a
   const mine = Object.values(picksOf('ada')).filter(pick => pick.kind === 'year').sort((a, b) => a.key.localeCompare(b.key));
   assert.deepEqual(mine.map(pick => [pick.key, pick.name, pick.serve, pick.why.title, pick.parts.T]), [['year:movie', 'Best films of 2026', 'foryou_year_movie_2026', '2026', 28.1], ['year:series', 'Best shows of 2026', 'foryou_year_series_2026', '2026', 28.1]], JSON.stringify(picksOf('ada')));
   // What TMDB is asked: films first out this year, out to stream or buy at home by today, 300 votes or more; shows first aired this year
-  // by today, 100 votes or more, no news, reality or talk; the best rated first.
+  // by today, 100 votes or more, no news, reality or talk; rated 7 or more, the most voted first (the hub ranks them by weighted rating).
+  // Three pages of each.
   const films_ = fake.searches.find(ask => ask.with_release_type), shows = fake.searches.find(ask => ask['first_air_date.gte']);
-  assert.deepEqual([films_['primary_release_date.gte'], films_['primary_release_date.lte'], films_.with_release_type, films_['release_date.lte'], films_['vote_count.gte'], films_.sort_by], ['2026-01-01', '2026-12-31', '4|5', '2026-12-26', '300', 'vote_average.desc']);
-  assert.deepEqual([shows['first_air_date.gte'], shows['first_air_date.lte'], shows.without_genres, shows['vote_count.gte'], shows.sort_by], ['2026-01-01', '2026-12-26', '10763|10764|10767', '100', 'vote_average.desc']);
+  assert.deepEqual([films_['primary_release_date.gte'], films_['primary_release_date.lte'], films_.with_release_type, films_['release_date.lte'], films_['vote_count.gte'], films_['vote_average.gte'], films_.sort_by], ['2026-01-01', '2026-12-31', '4|5', '2026-12-26', '300', '7', 'vote_count.desc']);
+  assert.deepEqual([shows['first_air_date.gte'], shows['first_air_date.lte'], shows.without_genres, shows['vote_count.gte'], shows['vote_average.gte'], shows.sort_by], ['2026-01-01', '2026-12-26', '10763|10764|10767', '100', '7', 'vote_count.desc']);
+  assert.deepEqual([...new Set(fake.searches.filter(ask => ask.with_release_type).map(ask => ask.page))].sort(), ['1', '2', '3']);
   // More hers by the genres she watches most: every show is a crime drama, half the films dramas.
   const [filmsRow, showsRow] = mine; assert.ok(showsRow.parts.A > filmsRow.parts.A && showsRow.why.genres?.length, JSON.stringify(mine.map(pick => [pick.parts, pick.why])));
-  // The rows leave out what she has seen.
+  // The rows leave out what she has seen, and rank by weighted rating: the fan favourite, top by its average alone, comes last.
   const row = fyOf('Ada').find(item => item.id === 'custom.aiohub_rows.movie.foryou_year_movie_2026'), listed = await metas(row.sourceUrl);
-  assert.ok(!listed.includes('tmdb:46000') && listed.includes('tmdb:46001'), JSON.stringify(listed));
+  assert.ok(!listed.includes('tmdb:46000') && listed[0] === 'tmdb:46001' && listed.at(-1) === 'tmdb:46019', JSON.stringify(listed));
   // Ben, under the Kids limit: none of it was rated at his pick, so none of it counted, and its titles went to be looked up (by now
   // waiting, or looked up by the ratings step that runs beside the picks).
   assert.ok(!Object.values(picksOf('ben') ?? {}).some(pick => pick.kind === 'year'), JSON.stringify(picksOf('ben'))); assert.equal(poolOf('ben').none.year, 'none');

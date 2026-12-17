@@ -33,7 +33,7 @@
    TMDB is asked with the hub's own key, and its answers are kept per hub, each as long as it is good (answers: source.ts, and SHAPES
    below): they are not personal.
    Workers Free allows about fifty outside calls and database queries per run, so a person's picking makes at most CALLS of them. */
-import {ABOUT_THEM, FOR_YOU_KINDS, PICKS_VERSION, SEASONS, yearOf, daysFrom, inHeart, overAt, PICK_MARGIN, PICK_ORDER, PICK_RUN, PER_KIND, POPULAR, TIMELY, arrange, clears, directorRow, isPlace, offOf, orderOf, partOf, recency, rowsOf, runAfter, runFrom, scoreOf, SEEDED, settingsOf, timelyAt} from '../src/data';
+import {ABOUT_THEM, FOR_YOU_KINDS, PICKS_VERSION, SEASONS, YEAR_LEAST, yearOf, yearRating, daysFrom, inHeart, overAt, PICK_MARGIN, PICK_ORDER, PICK_RUN, PER_KIND, POPULAR, TIMELY, arrange, clears, directorRow, isPlace, offOf, orderOf, partOf, recency, rowsOf, runAfter, runFrom, scoreOf, SEEDED, settingsOf, timelyAt} from '../src/data';
 import type {ForYouDetail, Kept as DataKept, Limit, Parts, Picking, Row, Season, Settings, Shown, Why} from '../src/data';
 import {aboves, homeAbove} from './homes';
 import type {Level} from './homes';
@@ -240,13 +240,13 @@ export async function withTmdb<T extends Item>(ask: Ask, items: T[], most: numbe
   }
   return {items: out, short};
 }
-// `n`: how many votes; `p`: its poster on TMDB (both only where a Right now row is worked out from them); `g`: its genres (only where
-// a row is scored by them: the year's best).
+// `n`: how many votes; `p`: its poster on TMDB (both only where a Right now row is worked out from them, and votes for the year's
+// best, which is ranked by them); `g`: its genres (only where a row is scored by them: the year's best).
 export interface Title {id: number; t: string; v: number; d: string; n?: number; p?: string; g?: number[]}
 const titlesIn = (body: unknown, genres = false): Title[] => ((body as {results?: {id?: number; adult?: boolean; title?: string; name?: string; vote_average?: number; release_date?: string; first_air_date?: string; genre_ids?: number[]}[]}).results ?? [])
   .filter(item => Number(item.id) > 0 && !item.adult).map(item => ({id: Number(item.id), t: String(item.title ?? item.name ?? '').slice(0, 120), v: Number(item.vote_average) || 0, d: String(item.release_date ?? item.first_air_date ?? ''),
-    ...(genres ? {g: (item.genre_ids ?? []).map(Number).filter(genre => genre > 0).slice(0, 8)} : {})}));
-// A page of TMDB's, twenty of them; with each title's genres.
+    ...(genres ? {g: (item.genre_ids ?? []).map(Number).filter(genre => genre > 0).slice(0, 8), n: Number((item as {vote_count?: number}).vote_count) || 0} : {})}));
+// A page of TMDB's, twenty of them; with each title's genres and votes.
 const listed = (body: unknown) => titlesIn(body).slice(0, 20), withGenres = (body: unknown) => titlesIn(body, true).slice(0, 20);
 export const recommended = (ask: Ask, type: 'movie' | 'series', id: number) => tmdb(ask, ...RECS_OF(type, id), listed);
 // A film's series, genres, directors and first four billed (`a`, as TMDB orders its cast; none in what recipe 2 kept), in one call
@@ -370,8 +370,8 @@ export async function goingHere(env: Env, hub: string, moments: Moment[], limit:
   // The year's best as someone's pick today kept it (candidates; nothing is asked here), each where enough of it fits the limit.
   if (year) for (const type of YEAR_TYPES) {
     const titles: Title[] = [];
-    for (let page = 1; page <= PAGES; page++) titles.push(...await suggestion(ask, yearId(type, year), page, day));
-    const shown = onceEach(titles).filter(title => limit === 'all' || passes(type, certs[tagOf({type, tmdb: title.id})], limit));
+    for (let page = 1; page <= YEAR_PAGES; page++) titles.push(...await suggestion(ask, yearId(type, year), page, day));
+    const shown = yearRanked(titles, type).filter(title => limit === 'all' || passes(type, certs[tagOf({type, tmdb: title.id})], limit));
     if (shown.length >= ENOUGH) found.push({pick: {kind: 'year', key: `year:${type}`, name: yearName(type, year), type, serve: yearId(type, year), why: {title: year}, parts: {T: tenth(TIMELY.year(day))}}, titles: shown.length, quality: mean(shown), shown});
   }
   for (const kind of ['new', 'top10']) if (!off.includes(kind)) found.push({pick: {kind, key: `${kind}:each`, name: FOR_YOU_KINDS.find(item => item.id === kind)!.title, type: 'movie', parts: {T: TIMELY.chart()}}, titles: 0, quality: 0, shown: [], each: true});
@@ -441,7 +441,8 @@ const SEARCHES: Record<string, (of: string) => {type: 'movie' | 'series'; params
   crew: person => ({type: 'movie', params: {with_crew: person, sort_by: 'popularity.desc', 'vote_count.gte': '50', 'primary_release_date.lte': TODAY}}),
   year: of => yearSearch(of),
 };
-/* The year's best (`of`: 'movie_2026' or 'series_2026'), best rated first, with enough votes to stand by (YEAR_VOTES): films first out
+/* The year's best (`of`: 'movie_2026' or 'series_2026'): what is rated YEAR_LEAST or more with enough votes to stand by (YEAR_VOTES),
+   most voted first, YEAR_PAGES pages, ranked here by weighted rating (yearRanked; data.ts, yearRating): films first out
    that year (TMDB's own date) that are out to stream or buy at home somewhere by today (TMDB's release types 4 and 5, as New to stream
    asks), so nothing in it is in cinemas only; shows first aired that year by today, less news, reality and talk shows. Every row the hub
    fills is filtered by the person's content limit (limit.ts, fitting), and the pick counts only what passes it (candidates, `fit`), so
@@ -449,15 +450,19 @@ const SEARCHES: Record<string, (of: string) => {type: 'movie' | 'series'; params
 const YEAR_VOTES = {movie: 300, series: 100}, NOT_SHOWS = '10763|10764|10767';
 const yearSearch = (of: string): {type: 'movie' | 'series'; params: Record<string, string>} => {
   const [type, year] = of.split('_'), from = `${year}-01-01`;
-  return type === 'series' ? {type: 'series', params: {'first_air_date.gte': from, 'first_air_date.lte': TODAY, without_genres: NOT_SHOWS, 'vote_count.gte': String(YEAR_VOTES.series), sort_by: 'vote_average.desc'}}
-    : {type: 'movie', params: {'primary_release_date.gte': from, 'primary_release_date.lte': `${year}-12-31`, with_release_type: HOME_RELEASE, 'release_date.lte': TODAY, 'vote_count.gte': String(YEAR_VOTES.movie), sort_by: 'vote_average.desc'}};
+  const rated = {'vote_average.gte': String(YEAR_LEAST), sort_by: 'vote_count.desc'};
+  return type === 'series' ? {type: 'series', params: {'first_air_date.gte': from, 'first_air_date.lte': TODAY, without_genres: NOT_SHOWS, 'vote_count.gte': String(YEAR_VOTES.series), ...rated}}
+    : {type: 'movie', params: {'primary_release_date.gte': from, 'primary_release_date.lte': `${year}-12-31`, with_release_type: HOME_RELEASE, 'release_date.lte': TODAY, 'vote_count.gte': String(YEAR_VOTES.movie), ...rated}};
 };
+// The year's best as listed: each title once, the highest weighted rating first.
+const yearRanked = (titles: Title[], type: 'movie' | 'series') => onceEach(titles).sort((a, b) => yearRating(type, b.v, b.n ?? 0) - yearRating(type, a.v, a.n ?? 0));
 const yearId = (type: 'movie' | 'series', year: string) => `foryou_year_${type}_${year}`;
 // A row of the year's best, named plainly: "Best films of 2026", "Best shows of 2026".
 const yearName = (type: 'movie' | 'series', year: string) => `Best ${type === 'movie' ? 'films' : 'shows'} of ${year}`;
 const SUGGESTS = /^foryou_(crew|genres|different|new|year|popular|acclaimed)_(.+)$/;
-// PAGES: how many of TMDB's pages (of 20) a row goes on. SHOWN: how many of what is left it lists.
-const PAGES = 2, SHOWN = 40;
+// PAGES: how many of TMDB's pages (of 20) a row goes on (YEAR_PAGES for the year's best, ranked after it is read). SHOWN: how many of
+// what is left it lists.
+const PAGES = 2, YEAR_PAGES = 3, SHOWN = 40, pagesOf = (kind: string) => kind === 'year' ? YEAR_PAGES : PAGES;
 /* The films someone directed (TMDB's credits, their job Director), out and voted on fifty times or more, the most popular first. The
    path is not creditsOf's: the same answer, of which each keeps its own part. */
 const directedPath = (id: string) => `person/${id}/movie_credits?language=en-US`;
@@ -468,7 +473,7 @@ const directed = (ask: Ask, id: string) => tmdb(ask, ...DIRECTED_OF(id), body =>
 });
 /* A page of one, kept by the row and the page (so a feed finds what the pick asked for today, and yesterday's while TMDB does not
    answer). `suggestKinds`: what it is kept as. */
-const suggestKinds = (id: string): Want[] => {const [, kind, of] = SUGGESTS.exec(id)!; return kind === 'crew' ? [DIRECTED_OF(of)] : Array.from({length: PAGES}, (_, n) => SUGGESTION_OF(id, n + 1));};
+const suggestKinds = (id: string): Want[] => {const [, kind, of] = SUGGESTS.exec(id)!; return kind === 'crew' ? [DIRECTED_OF(of)] : Array.from({length: pagesOf(kind)}, (_, n) => SUGGESTION_OF(id, n + 1));};
 async function suggestion(ask: Ask, id: string, page: number, day: string): Promise<Title[]> {
   const [, kind, of] = SUGGESTS.exec(id)!;
   if (kind === 'crew') return page > 1 ? [] : (await directed(ask, of) ?? []).filter(title => title.d <= day);
@@ -528,8 +533,8 @@ export async function served(env: Env, hub: string, person: string, id: string, 
   else if (kind === 'actor') out = asItems(left(starring(await creditsOf(ask, Number(rest)) ?? [], 'best', now()), 'movie'), 'movie');
   else if (SUGGESTS.test(id)) {
     const day = new Date().toISOString().slice(0, 10), titles: Title[] = [];
-    for (let page = 1; page <= PAGES; page++) titles.push(...await suggestion(ask, id, page, day));
-    out = kind === 'crew' || SEARCHES[kind](rest).type === type ? asItems(left(onceEach(titles), type, SHOWN), type) : [];
+    for (let page = 1; page <= pagesOf(kind); page++) titles.push(...await suggestion(ask, id, page, day));
+    out = kind === 'crew' || SEARCHES[kind](rest).type === type ? asItems(left(kind === 'year' ? yearRanked(titles, type) : onceEach(titles), type, SHOWN), type) : [];
   }
   // Pick back up: less a show watched again since it was picked (it was three weeks at least then).
   else if (kind === 'upnext') out = rest.split('-').map(Number).filter(show => (last.get(`series:${show}`) ?? 0) < now() - LEFT).map(show => ({id: `tmdb:${show}`, type: 'series' as const, name: peekAnswer<Show>(ask, ...SHOW_OF(show))?.t ?? ''}));
@@ -780,16 +785,16 @@ async function candidates(ask: Ask, their: Their, limit: Limit, off: string[], t
     scored({T: TIMELY.season(inHeart(season, day)), A: ABOUT_THEM.seasonal(!!had)}, had ? {had: [had.name], ...(had.how === 'played' ? {how: 'played' as const} : {})} : {});
   }
   // The year's best, from YEAR_END to the year's last day (data.ts, yearOf): its films and its shows, each a row the hub fills
-  // (yearSearch), less what they have seen and, under a limit, only what is rated for it (`fit`). The second page only where the first leaves too
-  // little. T by the day, rising to the 31st (data.ts, TIMELY.year); A by how much of the row's first ten is in the genres they watch
+  // (yearSearch), its pages ranked by weighted rating (yearRanked), less what they have seen and, under a limit, only what is rated for
+  // it (`fit`). T by the day, rising to the 31st (data.ts, TIMELY.year); A by how much of the row's first ten is in the genres they watch
   // most (the three that come up most in their four newest films and the shows they left partway: `genres`, above), and 10 with a title
   // of it on their watchlist.
   if (year) {
     const theirGenres = [...genres].sort((a, b) => b[1] - a[1]).slice(0, 3).map(([genre]) => genre), ofTheirs = (title: Title) => [...genresOf(title.g)].filter(genre => theirGenres.includes(genre));
     for (const type of YEAR_TYPES) {
       const id = yearId(type, year), titles: Title[] = [];
-      let left: Title[] = [];
-      for (let page = 1; page <= PAGES && left.length < ENOUGH; page++) {titles.push(...await suggestion(ask, id, page, day)); left = fit(unseen(onceEach(titles), type, seen), type);}
+      for (let page = 1; page <= YEAR_PAGES; page++) titles.push(...await suggestion(ask, id, page, day));
+      const left = fit(unseen(yearRanked(titles, type), type, seen), type);
       if (left.length < ENOUGH) continue;
       const first = left.slice(0, 10), share = first.filter(title => ofTheirs(title).length).length / first.length, n = onList(left, type);
       // The genres of theirs it is in, said in its reason once half its first ten are.
