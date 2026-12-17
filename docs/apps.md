@@ -44,7 +44,8 @@ Your apps then show your own Home, history and settings. [Your first day](first-
   Strand. <!-- learned:L-PL-08 -->
 - **Signs**: turn on Keep original ASS styling. Signs in anime are then drawn as the release made them, instead of printed as lines of
   text. <!-- learned:L-PL-08 -->
-- **Saving**: Strand’s Favorite stays in Strand. It doesn’t reach your watchlist here. <!-- learned:L-PL-01 -->
+- **Saving**: Strand’s **Favorite** saves to your watchlist here, and taking it off removes it. Strand’s own **Watchlist** is a
+  different thing: it goes to the tracker you set in Strand (Trakt or MDBList), not through your hub. <!-- learned:L-PL-01 -->
 
 ## Nuvio
 
@@ -78,7 +79,7 @@ your server address for you. The first time, paste that address, then sign in wi
 
 | | Odin | Strand | Nuvio |
 |---|---|---|---|
-| Saves to your watchlist | Yes, with the heart | No, its Favorite stays in Strand | No, its + stays in Nuvio |
+| Saves to your watchlist | Yes, with the heart | Yes, with Favorite | No, its + stays in Nuvio |
 | Audio follows your choice on the site | Yes, with Preferred audio on No Preference | No, set its Audio Language | Offered, but its own setting may win |
 | Subtitles follow your choice on the site | Yes <!-- learned:L-PL-02 --> | No, set its Auto-Select Subtitles | Offered, but its own setting may win |
 | New rows show at once | Yes | Yes | After Refresh libraries, or automatically if your hub set that up |
