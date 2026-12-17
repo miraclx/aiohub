@@ -1613,6 +1613,12 @@ test('Your year: a member reads only their own year, the manager anyone’s, nev
   assert.equal(mine.status, 200); assert.equal(typeof mine.body.shown, 'boolean'); assert.ok('year' in mine.body);
   assert.equal(theirs.status, 403); assert.equal(theirs.body.year, undefined);
   assert.equal((await owner('GET', '/api/people/ben/year')).status, 200); assert.equal((await stranger('GET', '/api/people/ben/year')).status, 401);
+  // The hub's time zone: its manager's browser's, as their page says it, only a real one; a member's page never sets it.
+  const zone = () => sql("SELECT items FROM rows_cache WHERE person = '#hub' AND kind = 'zone'")[0]?.items;
+  await owner('GET', '/api/state', undefined, {'x-time-zone': 'Africa/Lagos'}); await idle(); assert.equal(zone(), 'Africa/Lagos');
+  for (const wrong of ['Not/AZone', '+01:00', 'x'.repeat(80)]) {await owner('GET', '/api/state', undefined, {'x-time-zone': wrong}); await idle(); assert.equal(zone(), 'Africa/Lagos', wrong);}
+  await guest('GET', '/api/state', undefined, {'x-time-zone': 'Asia/Tokyo'}); await idle(); assert.equal(zone(), 'Africa/Lagos');
+  await owner('GET', '/api/state', undefined, {'x-time-zone': 'America/Chicago'}); await idle(); assert.equal(zone(), 'America/Chicago');
 });
 test('MDBList: a person’s own key records only their plays, in their own setup', async () => {
   const mine = () => [...fake.homes.values()].find(home => home.config.apiKeys.mdblist === 'bens-own-mdblist-key');

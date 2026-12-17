@@ -219,6 +219,8 @@ function reply(method: string, path: string, body: Any, as: string): Any {
     switch (at) {
       case 'GET people/:id/signin': return signin(who.id, who.name);
       case 'GET people/:id/because': return kept ?? {because: {}};
+      // Their year in review (worker/year.ts): none in the preview, which has no year of plays behind it.
+      case 'GET people/:id/year': return as && as !== who.id ? bad(403, 'Only they can see their year, from their own page') : {year: null, names: {}, shown: false};
       case 'GET people/:id/lists': return who.history || who.lists || who.listsKept ? kept ?? {lists: []} : {lists: []};
       case 'GET people/:id/matching': return kept ?? {earlier: 0, plays: []};
       case 'GET people/:id/matching/synced': return kept ?? {synced: []};

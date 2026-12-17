@@ -2342,9 +2342,10 @@ async function routed(request: Request, env: Env, url: URL, ctx?: ExecutionConte
       return reply({now: time, ...(to < time ? {to} : {}), ...before, sittings, downloads, ...(unreported.length ? {unreported} : {}), watchlist, signins, ...(to < time || scoped ? {} : {last: played, down})});
     }
     if (first === 'state' && method === 'GET') {
-      // The hub's time zone (year.ts, ZONE): where its manager opens the site from, as Cloudflare places the request (the test run says it:
-      // x-test-zone). Kept only when it moves. What a notification's evening, and a year's latest night, go by.
-      const zone = !who.person ? knownZone(TESTING(env) ? request.headers.get('x-test-zone') : (request.cf as {timezone?: string} | undefined)?.timezone) : null;
+      // The hub's time zone (year.ts, ZONE): its manager's browser's, as the page says it (src/live.ts, x-time-zone), checked as a real time
+      // zone, never where the request seems to come from (wrong behind a VPN). Kept only when it moves. What a notification's evening, and a
+      // year's latest night, go by; none known, UTC.
+      const zone = !who.person && !who.manager?.beside ? knownZone(request.headers.get('x-time-zone')) : null;
       if (zone) {const kept = logged('zone', keepZone(env, who.hub.id, zone).run()); if (ctx) ctx.waitUntil(kept); else await kept;}
       return reply(await state(env, who) ?? bad(401, 'Sign in first'));
     }

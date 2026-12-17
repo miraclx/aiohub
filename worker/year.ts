@@ -29,11 +29,13 @@ const read = <T>(text: string | null | undefined, or: T): T => {try {return (JSO
 const iso = (at: number) => new Date(at * 1000).toISOString().replace(/\.\d{3}Z$/, 'Z');
 
 /* ---------- the hub's time zone ---------- */
-/* The hub's time zone: where its manager last opened the site from (api.ts, the page's state, as Cloudflare places the request), kept by hub.
-   What a notification's evening and the latest night go by. None known: UTC. */
+/* The hub's time zone: its manager's browser's, as their page last said it (api.ts, the page's state; src/live.ts), kept by hub. What a
+   notification's evening and the latest night go by. None known: UTC. */
 export const ZONE = 'zone';
 export const knownZone = (zone: unknown): string | null => {
   if (typeof zone !== 'string' || !zone || zone.length > 64) return null;
+  // (A real IANA zone: one Intl knows, named by its region; never a fixed offset.)
+  if (!/^[A-Za-z]+(?:\/[A-Za-z0-9_+-]+){1,2}$/.test(zone) && zone !== 'UTC') return null;
   try {return new Intl.DateTimeFormat('en-US', {timeZone: zone}).resolvedOptions().timeZone;} catch {return null;}
 };
 /* Kept only when it changed: one write a move. */

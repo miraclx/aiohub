@@ -1405,7 +1405,7 @@ function Background({hub, live}: {hub: Hub; live: Live}) {
     // their Trakt history for the year a few pages at a time; and the one notification about it on 26 Dec (yearTold).
     {name: 'Year in review', line: 'Works out each person’s year from their Trakt history and what they watched in their apps. It shows on their Activity from 26 Dec, and its ten titles take their first daily row until 10 Jan.', every: 'From 19 Dec to 31 Jan, one person at a time, once a day each. After the year ends, once more, then it’s kept as it was.',
       last: `${ran(jobs.yearAt ?? null)}${jobs.yearMade ? ` · ${jobs.yearMade} ${jobs.yearMade === 1 ? 'person' : 'people'}` : ''}`},
-    {name: 'Telling people their year is ready', line: 'Sends each person with a real year to show one notification, if they turned notifications on.', every: 'Once, on 26 Dec from 7 PM in the hub’s time: where you open this site from.',
+    {name: 'Telling people their year is ready', line: 'Sends each person with a real year to show one notification, if they turned notifications on.', every: 'Once, on 26 Dec from 7 PM in the hub’s time: your browser’s time zone.',
       last: jobs.yearTold ? `${ran(jobs.yearToldAt ?? null)} · ${jobs.yearTold} ${jobs.yearTold === 1 ? 'person' : 'people'}` : 'Not sent yet'},
     // Whether the lists under the ready-made folders and rows are still there and hold something (worker/listcheck.ts): those that aren't, named.
     {name: 'Ready-made lists', line: 'Checks that the lists behind the ready-made folders and rows are still there and not nearly empty.', every: waits('lists'),

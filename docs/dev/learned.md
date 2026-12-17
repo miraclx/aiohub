@@ -1884,7 +1884,7 @@ notifications, GR the source graph, TS the test suite, YR a year in review) and 
   daily pick of 26 Dec to that of 10 Jan, held as a kept pick (never scored), for a real year only: 10 hours or more, or 10 different
   titles or more. No daily row place, no row. Its sheet takes it off Home (as a title left out for good: it can come back). One
   notification, "Your 2026 Is Ready", the first fact of their year as its line, on 26 Dec from 7 PM to midnight in the hub's time
-  (where its manager opens the site from; UTC while none is known), once, for a real year, to devices with Your year in review on.
+  (its manager's browser's time zone, as the page reports it: never the request's place, wrong behind a VPN; UTC while none is known), once, for a real year, to devices with Your year in review on.
   Its words: plain, one fact a line, they/them, no blame.
 - Code: `worker/year.ts`, `worker/foryou.ts`, `worker/native.ts`, `worker/rows.ts`, `worker/api.ts`, `worker/steps.ts`, `worker/forget.ts`,
   `worker/trakt.ts`, `src/data.ts`, `src/year.tsx`, `src/home.tsx`, `src/pages.tsx`, `migrations/0098_years.sql`, `tests/api.test.mjs`

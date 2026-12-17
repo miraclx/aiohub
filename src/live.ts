@@ -11,6 +11,8 @@ let loading: Promise<Pretend> | undefined, pretend: Pretend | undefined;
 const sample = () => loading ??= import('./sample/fake').then(found => pretend = found);
 const kept = (name: string) => SAMPLE ? `sample-${name}` : name;
 /* Asking the hub. */
+/* This browser's time zone, as it reports it ('' when it says none). */
+const browserZone = () => {try {return Intl.DateTimeFormat().resolvedOptions().timeZone ?? '';} catch {return '';}};
 const send = (path: string, init: RequestInit & {headers: Record<string, string>}) => SAMPLE ? sample().then(found => found.answer(path, init as {method: string; headers: Record<string, string>; body?: string})) : fetch(path, init);
 /* Asking another site straight from the page (Trakt's sign-in), and leaving for one. */
 export const outside = (url: string, init?: RequestInit) => SAMPLE ? sample().then(found => found.outside(url, init)) : fetch(url, init);
@@ -65,7 +67,9 @@ export const leaveAs = () => {try {sessionStorage.removeItem(AS_TAB);} catch { /
    the sign-in list (worker/api.ts, newSession). */
 export const standalone = () => {try {return matchMedia('(display-mode: standalone)').matches || (navigator as Navigator & {standalone?: boolean}).standalone === true;} catch {return false;}};
 export async function call<T = Record<string, unknown>>(method: string, path: string, body?: unknown): Promise<T> {
-  const as = asWho(), headers: Record<string, string> = {...(body === undefined ? {} : {'content-type': 'application/json'}), ...(as ? {'x-as': as} : {}), ...(standalone() ? {'x-app': '1'} : {})};
+  // The page's state says this browser's time zone (worker/year.ts, ZONE): the manager's is the hub's, for Your year's clock times and its notification.
+  const zone = method === 'GET' && path === '/api/state' ? browserZone() : '';
+  const as = asWho(), headers: Record<string, string> = {...(body === undefined ? {} : {'content-type': 'application/json'}), ...(as ? {'x-as': as} : {}), ...(standalone() ? {'x-app': '1'} : {}), ...(zone ? {'x-time-zone': zone} : {})};
   const answer = await send(path, {method, credentials: 'same-origin', headers, body: body === undefined ? undefined : JSON.stringify(body)}).catch(() => {throw new Refused(0, 'Could not reach the hub. Check your connection.');});
   const text = await answer.text().catch(() => ''), data = (() => {try {return JSON.parse(text);} catch {return null;}})() as (T & {message?: string; until?: number}) | null;
   // Their view was signed out (here or in another tab): this tab goes back to the manager's own.

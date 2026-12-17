@@ -341,8 +341,9 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](../c
 - **One notification.** "Your 2026 Is Ready", its line the first fact of their year ("You watched for 212 hours this year."), on
   26 Dec from 7 PM to midnight in the hub's time, once a person, only for a real year, only to the devices where they turned
   notifications on and left **Your year in review** on, never while they are paused or after they left. Opens their Activity.
-- **The hub's time.** Where its manager last opened the site from, as Cloudflare places the request, kept by hub when it moves; none
-  known, UTC. The notification's evening and the latest night go by it.
+- **The hub's time.** Its manager's browser's time zone, as the page says it when the manager loads the site (src/live.ts,
+  `x-time-zone`; checked as a real IANA zone), kept by hub when it moves; never where the request seems to come from, which is wrong
+  behind a VPN. None known: UTC. The notification's evening and the latest night go by it.
 
 ## People and limits
 
