@@ -50,8 +50,8 @@ Your apps then show your own Home, history and settings. [Your first day](first-
 
 - **Saving**: Nuvio’s + adds to Nuvio’s own library. It reaches nothing else: not your watchlist, Trakt or MDBList.
   <!-- learned:L-PL-03 -->
-- **New rows**: Nuvio keeps its own copy of your rows, so a new row shows after it refreshes its libraries. Your **Devices** tab says so
-  beside Nuvio, with a link to set up automatic refresh if your hub offers one.
+- **New rows**: Nuvio keeps its own copy of your rows, so a new row shows once you press **Refresh libraries** in Nuvio. Whoever runs
+  your hub can make that automatic. When they have, your **Devices** tab links to where you set it up for your Nuvio account.
 - **Two screens**: each Nuvio you sign in on stays signed in, and each is listed on its own under **Devices**. Give each one a name
   there, so you can tell them apart. <!-- learned:D-PE-4 -->
 
@@ -67,9 +67,11 @@ A TV app signs in with Quick Connect, so there’s no password to type with a re
 six-digit code it shows into **On a TV**, on your **Devices** tab, and press Approve. [Your first day](first-day.md#your-tv) walks
 through it.
 
+Which app on a TV: on an **Apple TV**, Strand or Odin. On an **Android TV** or **Google TV**, Nuvio.
+
 ## A browser
 
-If your hub has a web player, your **Devices** tab has a **Watch in a browser** button. Pressing it opens the player and copies
+Your **Devices** tab has a **Watch in a browser** button, unless the site has turned it off. Pressing it opens the player and copies
 your server address for you. The first time, paste that address, then sign in with your username and app password.
 
 ## At a glance
@@ -79,7 +81,8 @@ your server address for you. The first time, paste that address, then sign in wi
 | Saves to your watchlist | Yes, with the heart | No, its Favorite stays in Strand | No, its + stays in Nuvio |
 | Audio follows your choice on the site | Yes, with Preferred audio on No Preference | No, set its Audio Language | Offered, but its own setting may win |
 | Subtitles follow your choice on the site | Yes <!-- learned:L-PL-02 --> | No, set its Auto-Select Subtitles | Offered, but its own setting may win |
-| New rows show at once | Yes | Yes | After it refreshes its libraries |
+| New rows show at once | Yes | Yes | After Refresh libraries, or automatically if your hub set that up |
+| On a TV | Apple TV | Apple TV | Android TV and Google TV |
 
 ---
 
