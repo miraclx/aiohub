@@ -255,7 +255,7 @@ export const MEMBER_KINDS: readonly {id: string; title: string}[] = [
   {id: 'invite', title: 'Asked to watch together'},
   {id: 'together', title: 'Your watch sessions'},
   // Their year in review, once, on 26 Dec in the evening (worker/year.ts, yearTold; owner, 17 Dec: learned:D-YR-1).
-  {id: 'year', title: 'Your year in review'},
+  {id: 'review', title: 'Your year in review'},
 ];
 /* A sign-in to the site, as its list says it (worker/api.ts, signinsOf): its handle, the browser and device it is on, whether it is an
    installed app, when it began and was last used (unix seconds), whether it is this one, and whether notifications are on there. */
@@ -1287,7 +1287,7 @@ export function reasonOf(pick: {kind: string; why?: Why}, mine = true, now = Dat
     genres: [`most of what ${you} watch lately is ${title}`],
     different: ['a change from the usual'],
     // Their year in review, held in the first place from 26 Dec to 10 Jan (worker/foryou.ts, stayOf; learned:D-YR-1).
-    year: [`the titles that made ${your} ${title.replace(/^Your /, '')}`, 'here until 10 Jan'],
+    review: [`the titles that made ${your} ${title.replace(/^Your /, '')}`, 'here until 10 Jan'],
   } as Record<string, (string | false | undefined)[]>)[pick.kind] ?? [];
   return parts.filter(Boolean).join(' · ');
 }
@@ -1745,7 +1745,8 @@ export interface Play {art?: string; id: string; personId: string; title: string
    - as the first daily row place on their Home, its ten titles, from the pick of 26 Dec to that of 10 Jan (yearOnHome), for someone with a
      real year (realYear); a person with no daily row place on their Home gets no row;
    - in one notification, on 26 Dec in the evening, again only for a real year. */
-export const YEAR_KIND = 'year';
+// The held place's kind, and the notification's (MEMBER_KINDS): `review`, never Best of the year's kind of pick (`year`).
+export const REVIEW_KIND = 'review';
 /* A title of their year: what it is (its id as the apps know it), how much of their year it was (minutes, and films finished or
    episodes), and why it is there: binged (four episodes or more in a day), returned to (a film seen twice or more, a show across three
    months or more), finished (a film), or most watched. */

@@ -33,7 +33,7 @@
    TMDB is asked with the hub's own key, and its answers are kept per hub, each as long as it is good (answers: source.ts, and SHAPES
    below): they are not personal.
    Workers Free allows about fifty outside calls and database queries per run, so a person's picking makes at most CALLS of them. */
-import {ABOUT_THEM, FOR_YOU_KINDS, YEAR_KIND, PICKS_VERSION, SEASONS, daysFrom, inHeart, overAt, PICK_MARGIN, PICK_ORDER, PICK_RUN, PER_KIND, POPULAR, TIMELY, arrange, clears, directorRow, isPlace, offOf, orderOf, partOf, recency, rowsOf, runAfter, runFrom, scoreOf, SEEDED, settingsOf, timelyAt} from '../src/data';
+import {ABOUT_THEM, FOR_YOU_KINDS, REVIEW_KIND, PICKS_VERSION, SEASONS, daysFrom, inHeart, overAt, PICK_MARGIN, PICK_ORDER, PICK_RUN, PER_KIND, POPULAR, TIMELY, arrange, clears, directorRow, isPlace, offOf, orderOf, partOf, recency, rowsOf, runAfter, runFrom, scoreOf, SEEDED, settingsOf, timelyAt} from '../src/data';
 import type {ForYouDetail, Kept as DataKept, Limit, Parts, Picking, Row, Season, Settings, Shown, Why} from '../src/data';
 import {aboves, homeAbove} from './homes';
 import type {Level} from './homes';
@@ -871,8 +871,8 @@ export function homesOf(env: Env, hub: string, groups: {id: string; data: string
   }
   return out;
 }
-/* `year`: their year in review while it is on Home (year.ts, yearPick), held in their first daily row place (stayOf). */
-interface Due {hub: string; person: string; places: string[]; sig: string; settings: Settings; before?: Kept; day: string; due: boolean; changed: boolean; year?: Pick}
+/* `review`: their year in review while it is on Home (year.ts, yearPick), held in their first daily row place (stayOf). */
+interface Due {hub: string; person: string; places: string[]; sig: string; settings: Settings; before?: Kept; day: string; due: boolean; changed: boolean; review?: Pick}
 type HubRow = {id: string; data: string}; type GroupRow = {hub: string; id: string; data: string}; type PersonRow = {hub: string; id: string; grp: string; data: string}; type KeptRow = Kept & {hub: string; person: string};
 /* These people as the day's step sees them at `time` (ms): their places that are on, what their picks depend on, and whether they are
    due, by a change of theirs (`changed`: never picked for, or their places, kinds of pick or limit changed since) or by the day's turn. */
@@ -888,8 +888,8 @@ function homesIn(env: Env, time: number, hubs: HubRow[], groups: GroupRow[], peo
     const top = JSON.parse(hub.data) as {rows: Row[]; defaults: Settings}, theirs = JSON.parse(group.data) as Level & {settings: Partial<Settings>}, own = JSON.parse(row.data) as PersonData;
     const settings = settingsOf(top.defaults, theirs.settings, own.settings), {places, sig} = placesOf(own, above(`${row.hub}/${row.grp}`, top, theirs), settings), before = had.get(`${row.hub}/${row.id}`);
     const due = isDue(before, sig, day, picking);
-    const year = held.get(`${row.hub}/${row.id}`);
-    return [{hub: row.hub, person: row.id, places, sig, settings, before, day: picking || !before ? day : before.day, due, changed: due && (!before || before.sig !== sig), ...(year ? {year} : {})}];
+    const review = held.get(`${row.hub}/${row.id}`);
+    return [{hub: row.hub, person: row.id, places, sig, settings, before, day: picking || !before ? day : before.day, due, changed: due && (!before || before.sig !== sig), ...(review ? {review} : {})}];
   });
 }
 /* ---------- a change, picked for at once ---------- */
@@ -1076,11 +1076,11 @@ export async function forYou(env: Env, time: number): Promise<boolean> {
    While their year in review is on Home (year.ts, yearPick; learned:D-YR-1), it is held as a kept pick is, in their first daily row place
    that holds no pick they kept: it never competes on score, and the other places are filled as ever. Taken off Home by them (its seed
    left out for good, as any pick's title), it is not. */
-export function stayOf(item: {places: string[]; settings: Settings; year?: Pick}, held: Record<string, Pick>, never: string[]): Record<string, Pick> {
+export function stayOf(item: {places: string[]; settings: Settings; review?: Pick}, held: Record<string, Pick>, never: string[]): Record<string, Pick> {
   const {limit} = item.settings, off = offOf(item.settings);
   const out: Record<string, Pick> = Object.fromEntries(item.places.flatMap(place => {const pick = held[place]; return pick?.keep && allowed(pick, limit, off) && !(pick.seed && never.includes(pick.seed)) ? [[place, pick]] : [];}));
-  const first = item.year && !never.includes(item.year.seed ?? '') ? item.places.find(place => !out[place]) : undefined;
-  if (first) out[first] = item.year!;
+  const first = item.review && !never.includes(item.review.seed ?? '') ? item.places.find(place => !out[place]) : undefined;
+  if (first) out[first] = item.review!;
   return out;
 }
 /* The pick itself, for the first of `waiting` whose watching can be read (PASSED of them tried): what they have seen brought up to
@@ -1361,7 +1361,7 @@ async function again(env: Env, item: Due, time: number, writes: D1PreparedStatem
 /* The day's pool as kept (the places' picks, in Home order, then the options), less a title left out for good since, or a kind switched
    off or barred by their limit (and their year in review, which is held, never picked: stayOf); none when the whole pool is worked out again. */
 const dayOf = (item: Due, held: Record<string, Pick>, pool: Pool, never: string[], whole = false): Pick[] => whole ? [] : [...item.places.flatMap(place => held[place] ? [held[place]] : []), ...pool.options ?? []]
-  .map(({keep: _, ...pick}) => pick).filter(pick => pick.kind !== YEAR_KIND && allowed(pick, item.settings.limit, offOf(item.settings)) && !(pick.seed && never.includes(pick.seed)));
+  .map(({keep: _, ...pick}) => pick).filter(pick => pick.kind !== REVIEW_KIND && allowed(pick, item.settings.limit, offOf(item.settings)) && !(pick.seed && never.includes(pick.seed)));
 /* What leaves their Home counts as lately picked, first. */
 const wentOff = (held: Record<string, Pick>, picks: Record<string, Pick>, recent: string[]) => {
   const on = new Set(Object.values(picks).map(pick => pick.key)), gone = Object.values(held).map(pick => pick.key).filter(key => !on.has(key));

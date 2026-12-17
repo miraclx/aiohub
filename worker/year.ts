@@ -19,7 +19,7 @@ import {downloadsOf} from './rows';
 import type {Item} from './rows';
 import {pushTo} from './push';
 import type {Note} from './push';
-import {FINISHED_AT, NEAR_END, YEAR_KIND, realYear, yearLines, yearOnHome, yearSpan, yearWorked} from '../src/data';
+import {FINISHED_AT, NEAR_END, REVIEW_KIND, realYear, yearLines, yearOnHome, yearSpan, yearWorked} from '../src/data';
 import type {YearFacts, YearTitle} from '../src/data';
 
 // PAGE: Trakt history entries a page; PAGES: pages a run; MOST: the longest page parsed (a Worker on the Free plan has about ten
@@ -239,19 +239,19 @@ export async function yearOf(env: Env, hub: string, person: string, at: number):
   const ids = (facts.together ?? []).map(one => one.id), names = ids.length ? (await env.DB.prepare(`SELECT id, name FROM people WHERE hub = ? AND id IN (${ids.map(() => '?').join(', ')})`).bind(hub, ...ids).all<{id: string; name: string}>()).results : [];
   return {facts, names: Object.fromEntries(names.map(one => [one.id, one.name]))};
 }
-/* The ten titles of their year, in order, as their first daily row place lists them (rows.ts: `history_year_<year>`). */
+/* The ten titles of their year, in order, as their first daily row place lists them (rows.ts: `history_review_<year>`). */
 export async function yearTitles(env: Env, hub: string, person: string, year: number): Promise<Item[]> {
   const facts = read<YearFacts | null>((await env.DB.prepare('SELECT facts FROM years WHERE hub = ? AND person = ? AND year = ?').bind(hub, person, year).first<{facts: string}>())?.facts, null);
   return (facts?.top ?? []).map(title => ({id: title.id, type: title.type, name: title.name, ...(title.id.startsWith('tmdb:') ? {tmdb: Number(title.id.slice(5))} : {})}));
 }
 /* The catalog their first daily row place is sent as (native.ts, forYouOf; rows.ts): every kind of title, and an id that says history, so
    AIOMetadata never hides what they watched from it (rows.ts, SERVED). */
-export const yearCatalog = (year: number) => `history_year_${year}`;
-export const YEAR_CATALOG = /^history_year_(\d{4})$/;
+export const yearCatalog = (year: number) => `history_review_${year}`;
+export const YEAR_CATALOG = /^history_review_(\d{4})$/;
 /* What their first daily row place holds while their year is on Home (src/data.ts, yearOnHome), for someone with a real year: the year's
    own pick, held like a kept one (foryou.ts, stayOf), so it never competes with the rest. Its `seed` lets them take it off Home (Not from
    this again, on the row's sheet), as any pick's title. */
-export const yearPick = (facts: YearFacts) => ({kind: YEAR_KIND, key: `${YEAR_KIND}:${facts.year}`, name: `Your ${facts.year}`, type: 'movie' as const, serve: yearCatalog(facts.year), seed: `${YEAR_KIND}:${facts.year}`, why: {title: `Your ${facts.year}`}});
+export const yearPick = (facts: YearFacts) => ({kind: REVIEW_KIND, key: `${REVIEW_KIND}:${facts.year}`, name: `Your ${facts.year}`, type: 'movie' as const, serve: yearCatalog(facts.year), seed: `${REVIEW_KIND}:${facts.year}`, why: {title: `Your ${facts.year}`}});
 /* The years held on Home at `at` (ms), by hub and person: one statement, for the batch a pick reads anyway (foryou.ts). Outside the window
    it reads nothing. */
 export const yearsOnHome = (env: Env, time: number) => env.DB.prepare("SELECT hub, person, facts FROM years WHERE year = ? AND facts <> ''").bind(yearOnHome(Math.floor(time / 1000)) ?? 0);
@@ -281,7 +281,7 @@ export async function yearTold(env: Env, time: number): Promise<boolean> {
     const here = clockIn(knownZone(row.zone))(at);
     if (here.day !== day || here.minutes < EVENING * 60) continue;
     const facts = read<YearFacts | null>(row.facts, null), line = facts && realYear(facts) ? yearLines(facts).lines[0] : undefined;
-    if (line) {const note: Note = {title: yearTitle(year), body: line, open: '#/me/activity', ttl: 6 * 3600, urgency: 'normal'}; sent = (await pushTo(env, row.hub, row.person, note, undefined, YEAR_KIND)).length > 0 || sent;}
+    if (line) {const note: Note = {title: yearTitle(year), body: line, open: '#/me/activity', ttl: 6 * 3600, urgency: 'normal'}; sent = (await pushTo(env, row.hub, row.person, note, undefined, REVIEW_KIND)).length > 0 || sent;}
     await env.DB.prepare('UPDATE years SET told = ? WHERE hub = ? AND person = ? AND year = ? AND told = 0').bind(line ? at : -1, row.hub, row.person, year).run();
   }
   return sent;

@@ -1,7 +1,7 @@
 // The hub's own setup on the streaming server (AIOStreams): created once per hub, then kept in step with what the site holds.
 // The hub only ever talks to a setup it created itself, whose id and password it keeps in the vault. Nothing here names an id in an
 // error or a log line. Each request shape was proven by script against a live server first.
-import {CERTS, LANGUAGES, POPULAR, YEAR_KIND, current, hubHome, folderFits, isPlace, isShared, isSharedList, labelText, offOf, onceOn, partId, rowsOf, serviceOf, settingsOf, sharesFor, suggestionOf, tilesOf, watchedTitles, withKids} from '../src/data';
+import {CERTS, LANGUAGES, POPULAR, REVIEW_KIND, current, hubHome, folderFits, isPlace, isShared, isSharedList, labelText, offOf, onceOn, partId, rowsOf, serviceOf, settingsOf, sharesFor, suggestionOf, tilesOf, watchedTitles, withKids} from '../src/data';
 import {start as startLevel, startAll} from './level';
 import type {Addon, HomeChange, Kept, Kind, Limit, Part, Row, Settings, Shared} from '../src/data';
 import {homeAbove} from './homes';
@@ -443,7 +443,7 @@ function forYouOf(place: string, pick: Pick | null, served: Served, limit: Limit
   const at = {name: pick.name, enabled: true, showInHome: true, ...mixedBy(shuffle)}, every = ['seasonal', 'top10', 'series'].includes(pick.kind) ? EVERYTHING : {};
   const whole = (catalog: Catalog): Catalog => Object.keys(every).length ? {...catalog, metadata: {...catalog.metadata as object | undefined, ...every}} : catalog;
   // Their year in review (year.ts, yearPick; learned:D-YR-1): films and shows together, an id that says history, so nothing watched is hidden.
-  if (pick.kind === YEAR_KIND) {const row = yearRow(pick.serve ?? '', 'all'); return row ? catalogFor(served.at, row, pick.name, true, shuffle) : null;}
+  if (pick.kind === REVIEW_KIND) {const row = yearRow(pick.serve ?? '', 'all'); return row ? catalogFor(served.at, row, pick.name, true, shuffle) : null;}
   if (pick.serve && !(pick.params && CERTS[limit])) {const row = forYouRow(pick.serve, pick.type); return row ? whole(catalogFor(served.at, row, pick.name, true, shuffle)) : null;}
   if (pick.chart) return whole({id: `flixpatrol.${pick.chart.service}.${pick.chart.cc}.${pick.type}`, type: pick.type, source: 'flixpatrol', enableRatingPosters: true, metadata: {countrySlug: pick.chart.slug}, ...at});
   if (!pick.params) return null;

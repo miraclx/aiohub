@@ -341,7 +341,7 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](../c
   2026", held as a kept pick is (worker/foryou.ts, stayOf): it never competes on score, the other places are picked as usual. A place
   they kept a pick in keeps it, and the year takes the next. Only for a real year: 10 hours or more, or 10 different titles or more
   (src/data.ts, YEAR_ENOUGH). Someone with no daily row place on their Home gets no row. Sent as a row the hub serves,
-  `history_year_<year>`, films and shows together, its id saying history so AIOMetadata hides nothing they watched from it, under any
+  `history_review_<year>`, films and shows together, its id saying history so AIOMetadata hides nothing they watched from it, under any
   content limit (filtered there, as every row the hub serves). Its sheet says what it is, and **Take it off Home** leaves it out until
   they bring it back (as a title left out for good is, under Kinds of pick).
 - **One notification.** "Your 2026 Is Ready", its line the first fact of their year ("You watched for 212 hours this year."), on

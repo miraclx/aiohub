@@ -2,7 +2,7 @@ import {useEffect, useRef, useState} from 'react';
 import type React from 'react';
 import {DragDropProvider} from '@dnd-kit/react';
 import {isSortableOperation, useSortable} from '@dnd-kit/react/sortable';
-import {FOR_YOU_KINDS, PICK_MARGIN, PLACE_SHOWN, SECTIONS, YEAR_KIND, TRAKT_IDS, aboutRow, arrange, clears, defaultRows, folderFits, isPlace, isShared, isSharedList, nextPlace, orderOf, partId, pillOf, reasonOf, runAfter, said as andOf, anyChange, placedAfter, put, kept, scoreOf, sets, sharedListRow, sharedRow, shuffleSaid, sourceShown, suggestedFor, suggestionOf, tilesOf} from './data';
+import {FOR_YOU_KINDS, PICK_MARGIN, PLACE_SHOWN, SECTIONS, REVIEW_KIND, TRAKT_IDS, aboutRow, arrange, clears, defaultRows, folderFits, isPlace, isShared, isSharedList, nextPlace, orderOf, partId, pillOf, reasonOf, runAfter, said as andOf, anyChange, placedAfter, put, kept, scoreOf, sets, sharedListRow, sharedRow, shuffleSaid, sourceShown, suggestedFor, suggestionOf, tilesOf} from './data';
 import type {FolderChange, ForYouDetail, HomeChange, Level, Limit, Picking, RowPart as Part, Row, Shared, Shown} from './data';
 import {Art, Confirm, Covers, FromPill, NameField, Posters, Segments, Sheet, Switch, goingArt, goingOf} from './ui';
 import type {Said, Scope} from './ui';
@@ -493,7 +493,7 @@ export function HomeEditor({rows, level, changes, base, onChanges, from, scope, 
     </Sheet>}
     {/* Their year in review, held in this place from 26 Dec to 10 Jan (worker/foryou.ts, stayOf; learned:D-YR-1): what it is, and taking it
         off Home (its title left out, as any pick's; it can come back from the kinds of pick, below the rows). */}
-    {place && now?.kind === YEAR_KIND && <Sheet title={PLACE_SHOWN.title} onClose={() => setPlaceOpen(null)}>
+    {place && now?.kind === REVIEW_KIND && <Sheet title={PLACE_SHOWN.title} onClose={() => setPlaceOpen(null)}>
       {strip(place)}
       <div className="sheet-lead story">
         <p>Until 10 Jan this row holds “{place.title}”: the ten titles that made {mine ? 'your' : 'their'} year, in order. The rest of {mine ? 'your' : 'their'} daily rows are picked as usual.</p>
@@ -502,7 +502,7 @@ export function HomeEditor({rows, level, changes, base, onChanges, from, scope, 
       </div>
       {canArrange && <ShuffleRow row={place} from={partPill(place, 'shuffle')} onChange={shuffle => set(place.id, was => ({...was, shuffle}), shuffle ? 'This row is shuffled' : 'This row is in its own order')}/>}
     </Sheet>}
-    {place && now?.kind !== YEAR_KIND && <Sheet title={PLACE_SHOWN.title} onClose={() => setPlaceOpen(null)}>
+    {place && now?.kind !== REVIEW_KIND && <Sheet title={PLACE_SHOWN.title} onClose={() => setPlaceOpen(null)}>
       {strip(place)}
       {/* Top to bottom: what the row does and holds today, why, when it picks again or that it is kept (and keeping it), what else
           there is today, what there isn't and why, and less like it. */}

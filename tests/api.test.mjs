@@ -5161,20 +5161,20 @@ test('Your year: its ten titles hold the first daily row place from 26 Dec to 10
   for (const [ms, on] of [[Date.UTC(YEAR, 11, 25, 23, 59), false], [Date.UTC(YEAR, 11, 26, 5), true], [Date.UTC(YEAR + 1, 0, 10, 23, 59), true], [Date.UTC(YEAR + 1, 0, 11, 5), false]]) {
     const got = await held(ms); assert.deepEqual([...got.keys()].sort(), on ? ['h1/kemi', 'h1/nora'] : [], new Date(ms).toISOString());
   }
-  const year = (await held(Date.UTC(YEAR, 11, 26, 5))).get('h1/nora'), settings = {limit: 'all'}, places = ['right-now', 'for-you-1', 'for-you-2'];
-  assert.deepEqual(year, {kind: 'year', key: `year:${YEAR}`, name: `Your ${YEAR}`, type: 'movie', serve: `history_year_${YEAR}`, seed: `year:${YEAR}`, why: {title: `Your ${YEAR}`}});
+  const review = (await held(Date.UTC(YEAR, 11, 26, 5))).get('h1/nora'), settings = {limit: 'all'}, places = ['right-now', 'for-you-1', 'for-you-2'];
+  assert.deepEqual(review, {kind: 'review', key: `review:${YEAR}`, name: `Your ${YEAR}`, type: 'movie', serve: `history_review_${YEAR}`, seed: `review:${YEAR}`, why: {title: `Your ${YEAR}`}});
   // Held in the first place; a pick kept there by hand keeps it, and the year takes the next; taken off Home (its seed left out), none.
-  assert.deepEqual(Object.keys(work.stayOf({places, settings, year}, {}, [])), ['right-now']);
+  assert.deepEqual(Object.keys(work.stayOf({places, settings, review}, {}, [])), ['right-now']);
   const kept = {kind: 'because', key: 'because:1', name: 'Because', type: 'movie', serve: 'foryou_because_m1', keep: true};
-  assert.deepEqual(Object.entries(work.stayOf({places, settings, year}, {'right-now': kept}, [])).map(([place, pick]) => [place, pick.kind]), [['right-now', 'because'], ['for-you-1', 'year']]);
-  assert.deepEqual(work.stayOf({places, settings, year}, {}, [`year:${YEAR}`]), {}); assert.deepEqual(work.stayOf({places: [], settings, year}, {}, []), {}, 'no daily row place, no row');
+  assert.deepEqual(Object.entries(work.stayOf({places, settings, review}, {'right-now': kept}, [])).map(([place, pick]) => [place, pick.kind]), [['right-now', 'because'], ['for-you-1', 'review']]);
+  assert.deepEqual(work.stayOf({places, settings, review}, {}, [`review:${YEAR}`]), {}); assert.deepEqual(work.stayOf({places: [], settings, review}, {}, []), {}, 'no daily row place, no row');
   assert.deepEqual(work.stayOf({places, settings}, {}, []), {}, 'outside the window, nothing held');
   // Sent to the apps as a row of films and shows the hub serves, under any content limit.
-  for (const limit of ['all', 'kids']) assert.deepEqual(work.placeCatalog('right-now', {'right-now': year}, limit), {id: `custom.aiohub_rows.all.history_year_${YEAR}`, type: 'all'}, limit);
+  for (const limit of ['all', 'kids']) assert.deepEqual(work.placeCatalog('right-now', {'right-now': review}, limit), {id: `custom.aiohub_rows.all.history_review_${YEAR}`, type: 'all'}, limit);
   run('INSERT INTO rows_keys (id, hub, person) VALUES (?, ?, ?)', [await work.sha('nora-rows-token'), 'h1', 'nora']);
-  const answer = await work.rows(env, ['nora-rows-token', 'catalog', 'all', `history_year_${YEAR}.json`]);
+  const answer = await work.rows(env, ['nora-rows-token', 'catalog', 'all', `history_review_${YEAR}.json`]);
   assert.deepEqual((await answer.json()).metas, [{id: 'tt0100001', type: 'movie', name: 'Paper Kites'}]);
-  assert.equal((await work.rows(env, ['nora-rows-token', 'catalog', 'movie', `history_year_${YEAR}.json`])).status, 404);
+  assert.equal((await work.rows(env, ['nora-rows-token', 'catalog', 'movie', `history_review_${YEAR}.json`])).status, 404);
 });
 test('Your year: one notification on 26 Dec in the evening, hub time, once, only to people with a real year and notifications on', async () => {
   const {run, env, work} = await yearBench(), sent = [], was = globalThis.fetch, real = (minutes, titles) => JSON.stringify({year: YEAR, whole: true, made: 1, minutes, films: titles, episodes: 0, shows: 0, titles, top: [], downloads: 0});
@@ -5187,7 +5187,7 @@ test('Your year: one notification on 26 Dec in the evening, hub time, once, only
     run('INSERT INTO sessions (id, hub, person, expires) VALUES (?, ?, ?, ?)', [`session-${id}`, 'h1', id, Math.floor(Date.now() / 1000) + 86400]);
     devices[id] = deviceFor(`year-${id}`); await work.keep(env, 'h1', id, `session-${id}`, {endpoint: devices[id].endpoint, ...devices[id].json.keys});
   }
-  await work.turnedOff(env, 'session-priya', ['year']);
+  await work.turnedOff(env, 'session-priya', ['review']);
   await work.keepZone(env, 'h1', 'America/New_York').run();
   globalThis.fetch = async (input, init) => {const url = String(input); if (!url.startsWith('https://fcm.googleapis.com/')) return was(input, init); sent.push({url, body: Buffer.from(init.body)}); return new Response(null, {status: 201});};
   try {

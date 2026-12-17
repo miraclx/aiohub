@@ -38,7 +38,7 @@ import {YEAR_CATALOG, yearTitles} from './year';
 
 export const ROWS = 'rows';
 const MANIFEST = 'aiohub.rows', PAGE = 20;
-type Kind = 'watchlist' | 'movies' | 'shows' | 'next' | 'fresh' | 'history' | 'list' | 'mdb_watchlist' | 'mdb_history' | 'year';
+type Kind = 'watchlist' | 'movies' | 'shows' | 'next' | 'fresh' | 'history' | 'list' | 'mdb_watchlist' | 'mdb_history' | 'review';
 // `ask` and `cache`: for one of their Trakt lists, where Trakt has it and what it is kept as here (by list); `list`, the list as
 // their lists rows know it. `shared`: a list someone in the hub shared (shared.ts), by its served id, read as the sharer's own.
 // `ttl`: how long a page read from Trakt or MDBList stays good here (the hub's own page age: readAge); `reads`: the same, where it is
@@ -89,9 +89,9 @@ export const forYouRow = (id: string, type: string): Served | undefined => FOR_Y
 /* A Services folder, as the hub lists it (services.ts): films and shows in turn, the same for everyone in the hub. AIOMetadata hides
    watched titles from it as from any everybody's row, so its id says none of the words that stop that. */
 export const serviceRow = (id: string, type: string): Served | undefined => type === 'all' && isService(id) ? {id, type, name: 'Services', ttl: 3600, kind: 'list'} : undefined;
-/* Their year in review in their first daily row place (year.ts; learned:D-YR-1): `history_year_<year>`, films and shows together. Its id
+/* Their year in review in their first daily row place (year.ts; learned:D-YR-1): `history_review_<year>`, films and shows together. Its id
    says history, so AIOMetadata hides nothing they watched from it; worked out once a day at most, so their setup keeps it an hour. */
-export const yearRow = (id: string, type: string): Served | undefined => type === 'all' && YEAR_CATALOG.test(id) ? {id, type: 'all', name: 'Your year', ttl: 3600, kind: 'year'} : undefined;
+export const yearRow = (id: string, type: string): Served | undefined => type === 'all' && YEAR_CATALOG.test(id) ? {id, type: 'all', name: 'Your year', ttl: 3600, kind: 'review'} : undefined;
 /* What the hub serves for a Home row, if it does. */
 export function servedOf(rowId: string): Served | undefined {
   const list = LIST_ROW.exec(rowId);
@@ -169,7 +169,7 @@ const episodes = (a: number[] = [], b: number[] = []) => [...new Set([...a, ...b
 const finishedEp = (item: Item | null, season?: number, episode?: number) => item && Number(season) > 0 && Number(episode) > 0 ? {...item, eps: [nth(Number(season), Number(episode))]} : item;
 // Long lists are read a hundred at a time, a further page only once someone scrolls that far, up to this many pages.
 const PAGE_OF = 100, PAGES: Partial<Record<Kind, number>> = {watchlist: 10, history: 10, list: 10, mdb_watchlist: 10};
-const ASK: Record<Exclude<Kind, 'list' | 'fresh' | 'mdb_watchlist' | 'mdb_history' | 'year'>, string> = {
+const ASK: Record<Exclude<Kind, 'list' | 'fresh' | 'mdb_watchlist' | 'mdb_history' | 'review'>, string> = {
   // Newest first, as AIOMetadata's own Trakt watchlist row was set up. An episode or season on the list stands for its show.
   watchlist: '/sync/watchlist/all/added/desc',
   // What was watched, newest first: a show once, where its latest episode puts it.
@@ -185,7 +185,7 @@ type Answer = (Media & {type?: string; movie?: Media; show?: Media; episode?: {s
 const titles = (got: Answer) => once(got.map(entry => entry.type === 'movie' ? itemOf(entry.movie, 'movie', entry.watched_at ?? entry.listed_at) : itemOf(entry.show, 'series', entry.watched_at ?? entry.listed_at)));
 // What was watched: the same, each show with the distinct episodes of it on the page (eps).
 const watchedTitles = (got: Answer) => once(got.map(entry => entry.type === 'movie' ? itemOf(entry.movie, 'movie', entry.watched_at) : finishedEp(itemOf(entry.show, 'series', entry.watched_at), entry.episode?.season, entry.episode?.number)));
-const ITEMS: Record<Exclude<Kind, 'fresh' | 'mdb_watchlist' | 'mdb_history' | 'year'>, (got: Answer) => Item[]> = {
+const ITEMS: Record<Exclude<Kind, 'fresh' | 'mdb_watchlist' | 'mdb_history' | 'review'>, (got: Answer) => Item[]> = {
   watchlist: titles, history: watchedTitles, list: titles,
   movies: got => once(got.map(media => itemOf(media, 'movie'))),
   shows: got => once(got.map(media => itemOf(media, 'series'))),
