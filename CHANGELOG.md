@@ -2,6 +2,31 @@
 
 Newest first. Dates are the commit dates on `main`.
 
+## 2026-12-17
+
+- Today, on a person’s Home tab above Kinds of pick: everything the day had to choose from, in one list. Their daily rows come first,
+  in their order on Home, then a line where the rows end, then the rest, best first. Each line says where it landed (“Row 2”, “6th”)
+  and why, in a few words: a kept row says “Kept”, and one left out says why, such as “Already three of this kind”, “Same title as Row 1
+  and Row 3” or “Not strong enough today”. A row’s line opens that row. Each kind in Kinds of pick now says only where its best landed,
+  and dragging a kind lays Today out again at once. Whoever runs the hub sees the same on each person’s page. learned:D-PK-9.
+- A new kind of daily row, Best of the year. From 15 December to the 31st it offers two rows, “Best films of 2026” and “Best shows
+  of 2026”: what came out that year with the best reviews on TMDB and enough votes behind them, out to watch now, less what that
+  person has seen and within their content limit. It counts for more each day towards the 31st, and for more again when much of it is
+  in the genres they watch most. It is on for everyone and sits right after Seasonal in Kinds of pick; anyone who moved other kinds
+  keeps their order. The rest of the year it has nothing, and Kinds of pick says “Back from 15 December”. Everyone’s daily rows are
+  picked again once. learned:D-PK-8.
+- Every list of people has one order: groups as you put them with Reorder groups, and people A to Z by name within each group, whatever
+  the case or accents. People, Activity’s Show, Watch with, Start from when adding someone, Sign this TV in as…, Advanced’s setups and
+  Needs a look all read it the same way. Activity’s Show, Start from and the TV’s picker list people under their group’s name once
+  there is more than one group; Watch with names no group. People used to be listed in the order they were added. learned:D-PE-6.
+- A site that isn’t taking new hubs says so with two ways on: Try the preview, on the same site, and run your own, which opens the
+  setup guide.
+- A fake of a film still in cinemas goes below the other versions. While TMDB lists no release of the film to watch at home (digital,
+  disc or TV, in any country), a version that says BluRay, WEB-DL or WEBRip goes down, and a copy filmed in a cinema keeps its place.
+  A series’ first film offered for a later one, under the shorter name the later one holds, goes down too when its length or its year
+  says it is the other film. For a film out in the last half year the hub asks TMDB for its release dates and its series, kept for
+  the hub, and asked again after a day while no home release is listed. learned:L-VR-01.
+
 ## 2026-12-16
 
 - Kinds of pick follow Arrange their Home, not Change playback. They are part of Home, so someone allowed to arrange their Home can

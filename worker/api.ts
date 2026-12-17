@@ -4,7 +4,7 @@ import {NO_ANSWER, carry, plan, sendingSince, synced} from './carry';
 import {skip, skippedOf} from './drift';
 import {ACCENTS, HUB_NEED, LEFT_SAID, MEMBER_KINDS, busySaid, heardNow, hubNeedsOf, hubReached, inAbout, leftOf, needsOf as needsOfPeople, actsOn, untilReset, SIGNIN_LAST} from '../src/data';
 import {FOR_YOU_KINDS, PAUSED_HEARD, PICKABLE, SHELF_TITLES, WAS, current as currentRows, defaultAddons, defaultRows, defaultSettings, isPlace, PLACE_SHOWN, STARTING_BUDGET, AUDIO_MODES, SUBTITLE_MODES, WATCHED, labelNamed, pickable, storedWatched, slug, traktRows} from '../src/data';
-import {PICK_ORDER, START, changesFrom, groupHome, hubHome, movesFrom, orderOf, ownOn, personBase, settingsOf, sharesFor, withKids} from '../src/data';
+import {PICK_ORDER, START, changesFrom, groupHome, groupsInOrder, hubHome, ownOn, peopleInOrder, personBase, settingsOf, sharesFor, wholeAsPlaces, withKids} from '../src/data';
 import type {Addon, FolderChange, HomeChange, Hub, Kept, Overrides, Row, Settings} from '../src/data';
 import {settle, unsettledIn} from './homes';
 import type {Player} from './members';
@@ -146,7 +146,7 @@ async function homeOf(body: Body, before: Kept | null, rows: Row[] | null, picks
    places kept (a page loaded before they were kept sends none). */
 function placesOf(settings: Overrides, before: Overrides | undefined, above: () => string[]): Overrides {
   if (settings.forYouPlaces !== undefined && asValue(settings.forYouPlaces) !== asValue(before?.forYouPlaces ?? null)) return settings;
-  if (asValue(settings.forYouOrder ?? null) !== asValue(before?.forYouOrder ?? null)) return {...settings, forYouPlaces: settings.forYouOrder === undefined ? [] : movesFrom(orderOf(settings.forYouOrder), above())};
+  if (asValue(settings.forYouOrder ?? null) !== asValue(before?.forYouOrder ?? null)) return {...settings, forYouPlaces: settings.forYouOrder === undefined ? [] : wholeAsPlaces(settings.forYouOrder, above())};
   const {forYouPlaces: _, ...rest} = settings;
   return before?.forYouPlaces ? {...rest, forYouPlaces: before.forYouPlaces} : rest;
 }
@@ -453,7 +453,7 @@ export async function needsNow(env: Env, hub: {id: string; data: string}, time: 
   const data = JSON.parse(hub.data) as HubData;
   const [people, groups, ready, traktLinks, syncs, tolds, levels, owed, counts, silent, facts, readRows, appRows, refusedRows, signins] = await env.DB.batch([
     env.DB.prepare('SELECT id, grp, name, data, joined, paused, version, created, left_at FROM people WHERE hub = ? ORDER BY created, id').bind(hub.id),
-    env.DB.prepare('SELECT id, data FROM groups WHERE hub = ?').bind(hub.id),
+    env.DB.prepare('SELECT id, data FROM groups WHERE hub = ? ORDER BY created, id').bind(hub.id),
     env.DB.prepare("SELECT DISTINCT owner FROM secrets WHERE hub = ? AND kind IN ('upstream', 'upstream-aiom')").bind(hub.id),
     env.DB.prepare('SELECT owner, value FROM secrets WHERE hub = ? AND kind = ?').bind(hub.id, LINK),
     syncQuery(env, hub.id, null), pauseQuery(env), levelQuery(env, hub.id, null), owedQuery(env, hub.id, null), busyQuery(env, hub.id), silentQuery(env, hub.id, null, time),
@@ -468,7 +468,8 @@ export async function needsNow(env: Env, hub: {id: string; data: string}, time: 
     signinQuery(env, hub.id, time),
   ]);
   const accountRefused = new Map((refusedRows.results as {person: string; items: string}[]).map(row => [row.person, Number((JSON.parse(row.items) as {status?: number}).status) || 0]));
-  const persons = people.results as unknown as PersonRow[], linked = new Set((ready.results as {owner: string}[]).map(row => row.owner));
+  // (In the order the page has them, so its lines go out as Needs a look lists them: src/data.ts, peopleInOrder.)
+  const persons = peopleInOrder(people.results as unknown as PersonRow[], groupsInOrder(groups.results as {id: string}[], data.order), row => row.grp), linked = new Set((ready.results as {owner: string}[]).map(row => row.owner));
   const traktOf = env.TRAKT_CLIENT_ID ? await links(env, hub.id, traktLinks.results as {owner: string; value: string}[]) : {};
   const syncOf = syncsOf(syncs.results as SyncRow[]), told = (tolds.results[0] as {at: number} | undefined)?.at;
   const levelOf = new Map((levels.results as {person: string; failing: number | null; fault: string | null}[]).map(row => [row.person, {failing: row.failing, why: row.fault}]));
@@ -637,19 +638,20 @@ async function state(env: Env, given: Who) {
     return {on: heartsOn.has(id), ...(found ? {extra: found.list.length, more: found.more} : {})};
   };
   const linked = new Set((ready.results as {owner: string}[]).map(row => row.owner)), playedHere = new Set((plays.results as {person: string; played: number}[]).filter(row => row.played).map(row => row.person)), fetchedHere = new Set((plays.results as {person: string}[]).map(row => row.person));
-  const persons = people.results as unknown as PersonRow[];
+  // People in the one order every page shows them in (src/data.ts, peopleInOrder; learned:D-PE-6): sorted here, once.
+  const ordered = groupsInOrder(groups.results as unknown as GroupRow[], data.order), persons = peopleInOrder(people.results as unknown as PersonRow[], ordered, row => row.grp);
   // Whose the hub's MDBList key is, for the manager only (mdblist.ts, hubAccount): '' when MDBList hasn't said, null with no key.
   const account = mine ? null : await hubAccount(env, hub.id, (keys.results as {kind: string; value: string | null}[]).find(row => row.kind === 'key:mdblist')?.value ?? undefined);
   if (mine && !persons.length) return null;
-  // (Nobody who left: nothing is picked for them while they are away, so nothing of theirs waits for it.)
-  const staying = persons.filter(row => !row.left_at), pickings = pickingFor(env, {id: hub.id, data: hub.data}, groups.results as unknown as GroupRow[], staying, picked.results as {person: string; day: string; sig: string}[], queued);
+  // (Nobody who left: nothing is picked for them while they are away, so nothing of theirs waits for it. In the order they were added,
+  // as the picking queue goes by it: foryou.ts, noteChanges.)
+  const staying = (people.results as unknown as PersonRow[]).filter(row => !row.left_at), pickings = pickingFor(env, {id: hub.id, data: hub.data}, groups.results as unknown as GroupRow[], staying, picked.results as {person: string; day: string; sig: string}[], queued);
   // An invited person gets themselves, their group and the defaults. Never the other people, the server choice or the manager's account.
-  const rank = (id: string) => {const at = data.order?.indexOf(id) ?? -1; return at < 0 ? Infinity : at;};
   // Who is past the daily limit that applies to them today (requests.ts: their share of the hub's budget), for the manager's
   // People page only.
   const budget = budgetOf(env, data.budget), groupShares = new Map((groups.results as unknown as GroupRow[]).map(group => [group.id, (JSON.parse(group.data) as GroupData).settings?.dailyShare]));
   const spent = mine ? new Set<string>() : pastOf(counts.results as CountRow[], persons.map(row => ({id: row.id, limit: limitOf(shareOf((JSON.parse(row.data) as PersonData).settings?.dailyShare, groupShares.get(row.grp), data.defaults.dailyShare), budget)})));
-  const shown = (groups.results as unknown as GroupRow[]).filter(group => !mine || group.id === persons[0].grp).map((group, at) => ({group, at})).sort((a, b) => rank(a.group.id) - rank(b.group.id) || a.at - b.at).map(item => item.group);
+  const shown = ordered.filter(group => !mine || group.id === persons[0].grp);
   // For the manager, while there are any: the setups left on servers the hub moved away from, by server: how many are still to be
   // removed, and how many could not be (native.ts, leftShown). Background work's count to remove is the same one (a setup kept on a
   // listed Home server is neither).
@@ -688,7 +690,7 @@ async function state(env: Env, given: Who) {
       setupPage: keys.results.some(row => (row as {kind: string}).kind === NOTICE_PAGE) ? await getSecret<string>(env, hub.id, HUB_OWNER, NOTICE_PAGE) ?? '' : '',
       // Watching together, on a person's own page (together.ts, shownTo): the hub's other people by name to pick from, whom they last asked,
       // the session they are in and each they were asked into. Never the manager's own view: a manager is never in one.
-      ...(mine ? {together: await shownTo(env, hub.id, mine)} : {}),
+      ...(mine ? {together: await shownTo(env, hub.id, mine, ordered.map(group => group.id))} : {}),
       // Notifications on this one's devices (push.ts), once there are any: how many, and whether this device is one.
       // (A member's device: the kinds turned off on it, once any are. When the last one was sent to any of them, and to how many the last
       // one sent did not go through, once either is so.)
@@ -1944,20 +1946,25 @@ async function advanced(request: Request, site: Env, who: Who, body: Body) {
     aiostreams: players ? {open: sealed ? `${up}/stremio/${players.uuid}/${encodeURIComponent(sealed)}/configure` : `${up}/stremio/configure`, id: players.uuid, password: players.password} : null,
     aiometadata: home ? {open: `${home.at ?? env.AIOM_ORIGIN}/stremio/${home.uuid}/configure`, id: home.uuid, password: home.password} : null,
     // The separate AIOMetadata setups a group or a person has while their Home, looks or accounts differ from the shared one.
-    own: await ownDoors(env, who.hub.id),
+    own: await ownDoors(env, who.hub.id, (JSON.parse(who.hub.data) as HubData).order),
   };
 }
 /* Every person's own setup, joined or not: whoever runs the hub keeps it working, and can see it, their MDBList key in it included
    (PRIVACY.md says so; each person sees their own). One whose person is gone is left out: removing someone deletes their setup on
-   AIOMetadata in a while (native.ts), and nothing of theirs is handed out meanwhile. */
-async function ownDoors(env: Env, hub: string) {
-  const owners = (await env.DB.prepare("SELECT s.owner, s.kind, coalesce(p.name, g.name) AS name, p.id AS person FROM secrets s LEFT JOIN people p ON p.hub = s.hub AND p.id = s.owner LEFT JOIN groups g ON g.hub = s.hub AND s.owner = '#g:' || g.id WHERE s.hub = ? AND s.kind IN ('catalogs', 'aiom') AND s.owner != ?").bind(hub, HUB_OWNER).all<{owner: string; name: string | null; kind: string; person: string | null}>()).results;
+   AIOMetadata in a while (native.ts), and nothing of theirs is handed out meanwhile. In the one order every page has (src/data.ts,
+   peopleInOrder: learned:D-PE-6): the groups' as the manager put the groups (`order`, the hub's), the people's by their group in that
+   order, A to Z within it. */
+async function ownDoors(env: Env, hub: string, order: string[] | undefined) {
+  const [found, groups] = await env.DB.batch([env.DB.prepare("SELECT s.owner, s.kind, coalesce(p.name, g.name) AS name, p.id AS person, p.grp FROM secrets s LEFT JOIN people p ON p.hub = s.hub AND p.id = s.owner LEFT JOIN groups g ON g.hub = s.hub AND s.owner = '#g:' || g.id WHERE s.hub = ? AND s.kind IN ('catalogs', 'aiom') AND s.owner != ?").bind(hub, HUB_OWNER),
+    env.DB.prepare('SELECT id FROM groups WHERE hub = ? ORDER BY created, id').bind(hub)]);
+  type Owner = {owner: string; name: string | null; kind: string; person: string | null; grp: string | null};
+  const owners = peopleInOrder((found.results as Owner[]).map(row => ({...row, id: row.owner, name: row.name ?? ''})), groupsInOrder(groups.results as {id: string}[], order), row => row.owner.startsWith('#g:') ? row.owner.slice(3) : row.grp ?? '');
   const doors = [];
   for (const row of owners) {
     const group = row.owner.startsWith('#g:'), player = row.kind === 'aiom';
     if (!group && !row.person) continue;
     const made = await getSecret<{uuid: string; password: string; at?: string}>(env, hub, row.owner, row.kind);
-    if (made) doors.push({name: row.name ?? 'A group removed', group, player, open: `${made.at ?? env.AIOM_ORIGIN}/stremio/${made.uuid}/configure`, id: made.uuid, password: made.password});
+    if (made) doors.push({name: row.name || 'A group removed', group, player, open: `${made.at ?? env.AIOM_ORIGIN}/stremio/${made.uuid}/configure`, id: made.uuid, password: made.password});
   }
   return doors;
 }

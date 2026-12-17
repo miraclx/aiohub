@@ -5,6 +5,7 @@
 import recorded from './recorded.json';
 import real from './titles.json';
 import uptime from './uptime.json';
+import {orderPeople} from '../data';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 type Any = any;
@@ -189,7 +190,8 @@ function reply(method: string, path: string, body: Any, as: string): Any {
   }
   if (first === 'signout') {if (!as) s.out = true; return {};}
   if (first === 'back') return {};
-  if (first === 'state') return as ? mine(as) : {role: 'owner', personId: null, hub};
+  // (Its people in the hub's one order, as the Worker sends them: src/data.ts, orderPeople.)
+  if (first === 'state') {orderPeople(hub); return as ? mine(as) : {role: 'owner', personId: null, hub};}
   if (first === 'activity') {const all = s.answers.owner['GET /api/activity']; return as ? {...all, sittings: all.sittings.filter((row: Any) => row.person === as), downloads: all.downloads.filter((row: Any) => row.person === as), last: Object.fromEntries(Object.entries(all.last ?? {}).filter(([person]) => person === as))} : all;}
   // Continue Watching, Next Up and Upcoming on a person's Home (worker/approws.ts): what they left part way in the recording's plays,
   // the episode after each one they finished, newest first, and the next season of the first two of those, out in a week and a fortnight.

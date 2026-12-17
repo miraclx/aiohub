@@ -26,7 +26,7 @@ Ids: `L-` something learned, `D-` a decision by the owner; then the area (DL dow
 MD MDBList, AM AIOMetadata, CF hosting, CO request and database cost, PL player state, PX pictures, AC Activity, FO failover, PK picks,
 HM Home editing, RW Home rows, SH lists shared with the hub, RF the refresher, SS subtitle sources, PE people in a hub, LM content
 limits, NT notifications, ST the manager's Status page, WT watching together, PB playback across someone's devices, AU audio, UI the words on the site and in
-notifications, GR the source graph, TS the test suite) and a number. Confidence: measured
+notifications, GR the source graph, TS the test suite, VR the right file first) and a number. Confidence: measured
 (seen in logs or the database, with how many cases), read from source, told by the owner, or inferred. Times are UTC, 2026.
 
 ## Downloads and file reads
@@ -1017,6 +1017,23 @@ notifications, GR the source graph, TS the test suite) and a number. Confidence:
 - Code: `worker/api.ts` (savePerson, HOME_SETTINGS, aboutHome), `src/settings.tsx` (ForYouEditor, KindLine), `src/pages.tsx` (PersonSections), `tests/api.test.mjs`, `tests/browser.mjs`
 - Home: [features.md](features.md), Home and rows (Kinds of pick); [daily-rows.md](../daily-rows.md), Theirs to change; [running-your-hub.md](../running-your-hub.md), Adding people.
 
+### D-PE-6 One order for people, on every page, sorted once by the hub
+- Decided: 17 Dec, by the owner (every list of people in one order).
+- Reason: each list kept its own order. People and the Show picker listed people in the order they were added, Watch with the same,
+  Advanced's setups in whatever order the database gave, and Start from and a TV's picker one flat list across groups. The same hub
+  read differently from page to page, and someone added late sat at the end of every list.
+- Rule: groups in the manager's order (Reorder groups: the hub's `order`; a group not in it after the rest, oldest first), and people A
+  to Z by name within each group: one collation for every device, ignoring case and accents, ties by id. The hub sorts once, in the
+  state it sends; the page keeps that order as it changes things on screen (someone added, renamed or moved, the groups reordered), so
+  every list reads hub.people as it is and none sorts on its own. Where a list spans groups and the reader may see them, it is grouped
+  under the groups' names once there is more than one (People, Activity's Show, Start from, Sign this TV in as…); a member's Watch with
+  is the same order with no group named. Lists that are not lists of people keep their own order: Today's by-person use is ranked by
+  use, a watch session's people go by when they joined, invites newest first, a watched-together line's people starter first, and the
+  lists shared in the hub by when they were shared (that order also places their rows on a Home, worker/shared.ts). The picking queue
+  still goes by when people were added (its position is its ready-by time).
+- Code: `src/data.ts` (groupsInOrder, peopleInOrder, orderPeople, inGroups), `worker/api.ts` (state, needsNow, ownDoors), `worker/together.ts` (shownTo), `src/App.tsx` (update), `src/live.ts` (settle), `src/activity.tsx` (ShowPick), `src/pages.tsx` (PeoplePage, TvGate), `src/sample/fake.ts`, `tests/api.test.mjs`
+- Home: [running-your-hub.md](../running-your-hub.md), Adding people; [features.md](features.md), People and limits.
+
 ## Player state and pictures
 
 ### L-PL-01 Strand keeps state of its own
@@ -1026,6 +1043,9 @@ notifications, GR the source graph, TS the test suite) and a number. Confidence:
 - Evidence: test taps, 2 Dec; one show, 30 Nov.
 - Confidence: measured, 1 case each.
 - Led to: the watchlist goes by the taps that do arrive; [players.md](players.md) says both.
+- Amended 18 Dec, by the owner and the hub's records: Strand's Favorite does reach the hub. Watchlist taps from Strand on a Mac
+  arrived from 2 to 11 Dec (films, series and episodes, and one taken off). The 2 Dec reading was wrong. Its own Watchlist is
+  another thing: it goes to the tracker set in Strand, never through the hub.
 - Code: `worker/front.ts`
 
 ### L-PL-02 Which apps follow the server's subtitle choice
@@ -1320,6 +1340,37 @@ notifications, GR the source graph, TS the test suite) and a number. Confidence:
 - Confidence: measured.
 - Led to: each running copy remembers where a picture is for an hour, and tells browsers to keep it a day.
 - Code: `worker/front.ts` (pictures, PICTURE_KEEP)
+
+## The right file first
+
+### L-VR-01 A film in cinemas is offered its series' first film, and fakes made to look like a home release
+- Tags: versions, tmdb, aiostreams
+- Seen: 17 Dec, by the owner. A film in cinemas for four weeks, a later film of a series whose name holds the series' first film's
+  name, opened on a version AIOStreams labelled "1080p · BluRay · AVC" with the first film's name as the name it read (its 🎬 line).
+  It was that first film, from 2012: 142.6 minutes measured for the new film's 159, 16 minutes (10%) short, inside the 15% the
+  length rule allows. A second version (1.4 GB) was the same first film. None of the film's home releases existed yet. Kin did not
+  catch it: it looks for a longer name that holds the title's, not a shorter one inside it.
+  TMDB's search of a film's own name does not list its series' shorter-named films: on the 54 films of the 4 Dec versions study, no
+  search listed a shorter name the film's own holds (its whole first page, 3 votes or more). A film's series is TMDB's collection
+  (`belongs_to_collection` in its details, then `collection/{id}`, its parts).
+  On those recorded lists (`tests/versions-study.json.gz`): of 738 measured versions of films that were not moved, half are within
+  0.4 minutes of the film's stated length and 90% within 6.1; a PAL speed-up (4%) puts 5 to 8 minutes on a long film. AIOStreams read
+  a name the film's own holds from 10 versions there, every one a cut of the film's own name (no other film), each within 2 minutes
+  of the film's length and with no other year.
+  TMDB's release types: 1 premiere, 2 limited, 3 theatrical, 4 digital, 5 physical, 6 TV.
+- Evidence: the owner's report of the two versions (their labels and measured lengths), kept privately under this id; the study's
+  recorded lists read with the new rules (offline, `tests/aiom.test.mjs`).
+- Confidence: told by the owner (the case); measured on the recorded lists (54 films, 179 lists in all).
+- Led to: two rules (versions.ts). Shorter: a film's version read under another work's whole name that the film's own holds (TMDB's
+  search, or the film's series), when its file name does not carry the film's whole name and its measured length is more than 5% and
+  6 minutes off, or a year it carries (file, folder or label) is that work's or more than a year from the film's. Not out: while
+  TMDB lists no digital, disc or TV release of the film on or before today (any country), a version that says it was made from one
+  (BluRay, WEB-DL, WEBRip...) and not filmed in a cinema (CAM, TS, telesync...) or a screener. TV counts as out (a film first shown on
+  television has real WEB files). A film out in the last half year has its details with its release dates asked of TMDB (one call),
+  and its series when it has one (one more), kept by hub with the search of its name; kept a day while no home release is listed.
+  On the recorded lists both move nothing, and shorter moves nothing more were TMDB to list each of the 10 cut names as another
+  film; not out cannot be checked there (none of those films was in cinemas alone).
+- Code: `worker/versions.ts` (reasons), `worker/front.ts` (kinOf, recentFilm)
 
 ## Activity
 
@@ -1714,7 +1765,7 @@ notifications, GR the source graph, TS the test suite) and a number. Confidence:
 - Reason: L-PK-01. A pick should be personal, timely and able to say why it is there (docs/vision.md, Remarkable picks); a fixed
   order of kinds with a cross-kind re-sort was none of these.
 - Rule: every pick place is alike (`right-now`, `for-you-N` kept as ids). Every candidate of every kind goes in one pool and is scored:
-  K, the kind's place in the one order of kinds as a weight (two a place, 24 to 0; since 13 Dec each kind's place set at the hub, a
+  K, the kind's place in the one order of kinds as a weight (two a place, 24 to 0, 26 to 0 since 17 Dec: D-PK-8; since 13 Dec each kind's place set at the hub, a
   group or a person, following the order above where it was not: learned:D-HM-1); A, how much it is about them (their watchlist, a
   series or people they watch, what they watched or downloaded lately, by how recent); T, how timely (days to a release in their
   country, since a death, the season's heart, this week's chart); Q, how good the row is; F, five less for each of the last three
@@ -1732,7 +1783,7 @@ notifications, GR the source graph, TS the test suite) and a number. Confidence:
 - Rule: how picks are scored is a number (PICKS_VERSION) in every person's sig, so bumping it makes every Home a change, picked through
   the changes queue one person a run, as any change is. Bump it with any change to scoring, choosing or candidates. Set to 2 on 8 Dec,
   so the next deploy re-picks everyone once, those still on picks from before the redesign among them; 3 on 9 Dec (D-PK-4); 4 on
-  11 Dec (D-PK-7).
+  11 Dec (D-PK-7); 5 on 17 Dec (D-PK-8).
 - Code: `src/data.ts` (PICKS_VERSION), `worker/foryou.ts` (placesOf)
 
 ### D-PK-2 The owner's answers to the picks design
@@ -1859,7 +1910,28 @@ notifications, GR the source graph, TS the test suite) and a number. Confidence:
   from), `src/data.ts` (TIMELY.finished, timelyAt, overAt, SEASONS, SEEDED, PER_TITLE, titleOf, arrange, PICKS_VERSION),
   `worker/graph.ts` (Where: when, later), `worker/front.ts` (note: pickNow), `src/graph.ts` (picks: waits)
 
-### D-PK-8 Today: the day's candidates in the order rows were filled, each passed over saying why
+### D-PK-8 Best of the year: a kind of its own in the year's last weeks
+- Decided: 17 Dec, by the owner (a "Best of 2026" kind of pick, to be live for the year's end).
+- Rule: from 15 to 31 Dec each year (YEAR_END), kind `year` offers two rows the hub fills, "Best films of 2026" and "Best shows of
+  2026": that year's best rated on TMDB (films first out that year and out to stream or buy at home by today, 300 votes or more; shows
+  first aired that year by today, 100 or more, no news, reality or talk), less what they have seen, under a limit only what is rated
+  for it. TMDB is asked for what is rated 7 or more, most voted first, three pages, and the hub ranks it by weighted rating, the IMDb
+  Top 250 formula: wr = v/(v+m)·R + m/(v+m)·C, C 6.8, m 2000 for films and 600 for shows (YEAR_MEAN, YEAR_WEIGHT). Why: by average
+  alone the first version's search put titles few people rated on top. Checked read only against TMDB on 17 Dec with a test hub's key:
+  fan-voted anime, cartoons and K-dramas of 100 to 400 votes led the shows, and a direct-to-video film the films. Weighted, the films
+  lead with the year's widely seen and well-liked releases, and so do the shows. T 24 on the 15th, rising evenly to 30 on the 31st, 0 outside, so it rolls off Home as the year ends. A 15
+  by the share of its first ten in the three genres they watch most (the genres row's signal), and 10 with a title on their watchlist.
+  On for everyone, right after Seasonal: K 10, and every kind above it 2 more (26 to 0). With nothing of theirs in it (A 0) it clears
+  the bar from about the 18th (10 + T + Q about 5), from the first day with half of it in their genres, and stays under a row from a
+  film they watched that week. Outside its weeks the day's pool says `later` and Kinds of pick "Back from 15 December". A whole order
+  kept before 13 Dec (forYouOrder), or sent by a page loaded before then, is read without kinds added since (wholeAsPlaces), so the
+  new kind follows the order above and is never "changed" at a level that did not place it. PICKS_VERSION 5 re-picks everyone once
+  (D-PK-3).
+- Not measured: how often it fills a place; the log (pick_days) keeps its candidates from its first day.
+- Code: `src/data.ts` (FOR_YOU_KINDS, YEAR_END, yearOf, YEAR_LEAST, YEAR_MEAN, YEAR_WEIGHT, yearRating, YEAR_BACK, TIMELY.year, ABOUT_THEM.year, timelyAt, reasonOf, wholeAsPlaces,
+  PICKS_VERSION), `worker/foryou.ts` (yearSearch, yearRanked, YEAR_PAGES, candidates, goingHere), `worker/api.ts` (placesOf), `src/settings.tsx` (ABOUT,
+  noneOf), `src/home.tsx` (whyOf, noneOf), `tests/api.test.mjs`, `tests/aiom.test.mjs`
+### D-PK-9 Today: the day's candidates in the order rows were filled, each passed over saying why
 - Decided: 17 Dec, by the owner, after an evaluation: on a person's page, a Today list above Kinds of pick; no scores, no history of
   past days, no "one place higher" hints.
 - Reason: Kinds of pick said what each kind would give, one line a kind, and never what the day held as a whole, nor why a good

@@ -4,7 +4,7 @@ import {DragDropProvider} from '@dnd-kit/react';
 import {isSortableOperation, useSortable} from '@dnd-kit/react/sortable';
 import type {Live} from './live';
 import {resetIn} from './live';
-import {FOR_YOU_KINDS, LABEL_EXAMPLES, startsOn, LANGUAGES, MARKS, allServices, budgetOf, defaultAddons, defaultSettings, arrange, labelKind, labelText, offOf, orderOf, placedAfter, reasonOf, said, scoreOf, shareLimit, signUp, storedWatched, subtitleLanguage, watchedTitles, todayOf, PER_KIND, REASON} from './data';
+import {FOR_YOU_KINDS, YEAR_BACK, yearOf, LABEL_EXAMPLES, startsOn, LANGUAGES, MARKS, allServices, budgetOf, defaultAddons, defaultSettings, arrange, labelKind, labelText, offOf, orderOf, placedAfter, reasonOf, said, scoreOf, shareLimit, signUp, storedWatched, subtitleLanguage, watchedTitles, todayOf, PER_KIND, REASON} from './data';
 import type {AudioMode, ForYouDetail, Hub, Label, Parts, Passed, Reach, Resolved, Settings, Shown, SubtitleMode, TodayLine, Watched} from './data';
 import {Chips, Confirm, FromPill, Segments, Setting, Switch, hash} from './ui';
 import type {Scope, Toast} from './ui';
@@ -309,6 +309,7 @@ const ABOUT: Record<string, (w: Words) => string> = {
   actor: w => `Films with an actor among the first four names in two or more of ${w.your} latest films and shows, less what ${w.youve} seen.`,
   genres: w => `Top-rated films in the genre that comes up most in what ${w.you} watched or downloaded lately.`,
   seasonal: () => 'Christmas or Halloween films, only in season.',
+  year: w => `From 15 December to the year’s last day, the films and shows that came out that year rated best on TMDB, weighing how many people rated each, out to watch now, less what ${w.youve} seen. It counts for more nearer the 31st, and when much of it is in the genres ${w.you} watch most.`,
   top10: w => `What’s most watched on a streaming service where ${w.you} last played or downloaded something, or worldwide. A different service leads each day. Not from ${w.your} own watching.`,
   new: w => `Films out to stream or buy in the last month, where ${w.you} last played or downloaded something.`,
   ahead: w => `The earlier films of a series with a new one out in the next two weeks or the last three, by its day in ${w.your} country. It ranks higher when the new one is on ${w.your} watchlist or ${w.youve} seen the series.`,
@@ -344,7 +345,7 @@ function KindLine({line, index, onSwitch, from, locked}: {line: Line; index: num
 /* Today, on a person's page above Kinds of pick (data.ts, todayOf): every candidate of the day, the daily rows as they were filled, a line
    where they end, then the rest best first. Each line its place ("Row 2", "6th"), the pick's name and one reason in plain words: why it is
    there, or why it was passed over, by the picker's own rules. No numbers. The rows and three more at first, the rest on a tap. A row's line
-   opens that row's sheet on Home, as tapping the row there does (home.tsx, RowCard: its data-place) (learned:D-PK-8). */
+   opens that row's sheet on Home, as tapping the row there does (home.tsx, RowCard: its data-place) (learned:D-PK-9). */
 const COUNT = ['none', 'one', 'two', 'three', 'four', 'five'];
 const nth = (n: number) => `${n}${n % 100 >= 11 && n % 100 <= 13 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] ?? 'th'}`;
 const MORE_BELOW = 3;
@@ -383,10 +384,12 @@ function noneOf(kind: string, code: string, words: Words) {
   if (code === 'watching') return `Not enough ${words.watched} yet`;
   // Off at the day's pick and switched on since.
   if (code === 'off') return 'From the next pick';
+  // The year's best, out of its weeks (on the hub's or a group's page, by today's date).
+  if (code === 'later' || (kind === 'year' && !yearOf(new Date().toISOString().slice(0, 10)))) return YEAR_BACK;
   return {because: `Nothing new from ${words.your} latest watching`, series: 'No movie series with more to watch', pickup: 'Nothing left partway in the last year', crew: 'No director with enough left to watch',
     actor: `No actor in two of ${words.your} latest films or shows with enough left to watch`,
     genres: 'No genre stands out yet', different: 'Nothing left to suggest today', seasonal: 'No season right now', top10: 'No Top 10 to show today', new: 'Too little new out to stream',
-    ahead: 'No big release this week', remember: 'Nobody to remember this week', talked: 'Nobody in the news'}[kind] ?? 'Nothing today';
+    year: `Too little of the year’s best left that ${words.you} haven’t seen`, ahead: 'No big release this week', remember: 'Nobody to remember this week', talked: 'Nobody in the news'}[kind] ?? 'Nothing today';
 }
 /* The kinds of pick, on the Home tab under the rows, in one list whose order is a weight (data.ts, weightOf): each day every kind offers
    its best, each is scored (higher in the list wins more often; a strong reason of their own still wins), and the best over the bar fill
@@ -400,7 +403,7 @@ function noneOf(kind: string, code: string, words: Words) {
    back, so someone who changes one kind follows the level above for the rest. On a person's page also the titles they left out for good, each of which can be allowed again.
    The kinds shape Home, so on a member's own page they go with Arrange their Home (learned:D-PE-5): without it (`locked`) the list is
    shown as it is, with no drag, switch or reset, and a line saying so, as Home's rows are.
-   On a person's page Today comes first (learned:D-PK-8): the same day laid out by the same order, every candidate in one list, and each
+   On a person's page Today comes first (learned:D-PK-9): the same day laid out by the same order, every candidate in one list, and each
    kind's line then says only where its best landed there. Today shows without Arrange too.
    (Where Because you watched looked, forYouBecause, is retired: a value saved before is kept and changes nothing.) */
 export function ForYouEditor({resolved: {values, kinds, places: placesHere, placedAt}, scope, switchKind, placeKinds, resetKind, mine, never = [], onForget, detail, going, goingOff = [], places = [], locked = false, pickedAt}: EditorProps & {never?: {seed: string; title: string}[]; onForget?: (item: {seed: string; title: string}) => void; detail?: ForYouDetail; going?: (Shown & {each?: true})[]; goingOff?: string[]; places?: string[]; locked?: boolean; pickedAt?: number}) {

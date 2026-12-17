@@ -17,6 +17,8 @@ Each kind of daily row offers its best candidates, and the best of all of them g
 - **More with an actor** in two or more of their latest films and shows.
 - **More from a director** of one of their two latest films.
 - **Seasonal:** Christmas and Halloween films, only in season.
+- **Best of the year:** from 15 December to the 31st, the year’s best-reviewed films and shows they haven’t seen, out to watch now.
+  The rest of the year it waits (“Back from 15 December”).
 - **New to stream** where they watch, and the **Top 10** on a streaming service there.
 - **Your genres**, and **Something different:** a genre they haven’t been watching, a new one each day.
 - **Someone in the news**, off until whoever runs the hub turns it on.
@@ -30,8 +32,8 @@ Each candidate gets a score out of 100, from four parts:
 - **About them.** How much it comes from their own watching, and how lately: a film they finished last week counts more than one
   from last spring. A title they stopped a quarter of the way in counts for less. Under a quarter, it was a peek and counts for
   nothing.
-- **Timely.** Whether now is its moment: a release days away, a film they finished an hour ago, the week of Christmas. It fades
-  within a day for a finished film, and day by day for a release.
+- **Timely.** Whether now is its moment: a release days away, a film they finished an hour ago, the week of Christmas, the last
+  days of the year. It fades within a day for a finished film, and day by day for a release.
 - **Its kind’s place.** Kinds ranked higher in Kinds of pick start with more points.
 - **Already seen.** A row that was on Home on each of the last three days scores lower each time. This only moves it down, and
   never takes it off Home.

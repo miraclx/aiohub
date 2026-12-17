@@ -93,12 +93,14 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](../c
   everywhere, or shown everywhere. Rows for an occasion or a chart (a season, a Top 10, a big release, someone remembered) always show everything.
 - **Daily rows.** Rows the hub fills daily for each person with the best of everything it could show them, from what they watch
   and what is going on in film: More from a movie series, Before a big release, Because you watched or downloaded, Pick back up,
-  Remembering someone, More with an actor, a director's films ("Denis Villeneuve, director of Dune"), the season, New to stream, a
-  Top 10 where they watch, their genres, Something different. Each is scored by how much it is about them (their watchlist, a series
-  they've seen, what they watched lately), how timely it is (a release in their country this week, a death, the season) and the
-  kind's place in the order. Only one good enough is shown, the best highest, never two of a kind side by side; a row with nothing
-  good enough that day is left off Home in the apps. A quiet day still has one row: this week's Top 10 or what is new to stream.
-  Each says why it is there ("On your watchlist · you've seen Dune and Dune: Part Two · out 15 Dec").
+  Remembering someone, More with an actor, a director's films ("Denis Villeneuve, director of Dune"), the season, Best of the year
+  (from 15 December to the 31st: the year's best-reviewed films and shows on TMDB they haven't seen, out to watch now), New to
+  stream, a Top 10 where they watch, their genres, Something different. Each is scored by how much it is about them (their
+  watchlist, a series they've seen, what they watched lately), how timely it is (a release in their country this week, a death, the
+  season, the year's last days) and the kind's place in the order. Only one good enough is shown, the best highest, never two of a
+  kind side by side; a row with nothing good enough that day is left off Home in the apps. A quiet day still has one row: this
+  week's Top 10 or what is new to stream. Each says why it is there ("On your watchlist · you've seen Dune and Dune: Part Two · out
+  15 Dec").
 - **Five places.** A new Home has two daily rows right after Watchlist, then one each after Trending Shows, Genres and Top Rated
   Shows. Add row adds another at the top ("A daily row"); each has a switch like any row, and one added that way can be removed.
   On the site each has a pill before its switch (on a phone, under the row’s name and line, so the name keeps the row’s width), with the number Kinds of pick uses: "Daily · Row 2" on a row named by its pick ("Remembering Michael Caine"), so it is told
@@ -183,6 +185,11 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](../c
   a length far from the title's, a year from another time, another episode's title (of its season), two episodes in one file, a sample.
 - **Another show's files** go down too: a file named for a show whose longer name holds this one's ("Home Before Dark" for
   Dark), and all of an episode's versions under another show's name when their lengths are all wrong.
+- **A film's series, and a film still in cinemas.** A version read under another film's shorter name that this one's holds (a
+  series' first film offered for a later one) goes down when its length (more than 5% and 6 minutes off) or a year says so too.
+  While TMDB lists no release of a film to watch at home, a version that says BluRay, WEB-DL or WEBRip is a fake and goes down; one
+  filmed in a cinema stays. For a film out in the last half year the hub asks TMDB for its release dates and its series, kept by hub
+  (learned:L-VR-01).
 - **Lengths judged fairly.** A length doesn't count against a film's other cut, an extended episode, a length the server misread,
   or an episode whose stated running time every version disagrees with while they agree with each other.
 - **A first version they can follow.** When its audio is known and not in their languages, and it has no subtitle in theirs,
@@ -231,7 +238,8 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](../c
   made in the apps. A title is finished from 80% of its listed length, as Trakt and MDBList count a watch (learned:D-MK-1); a sitting
   the app ticked as watched always shows, however short. It opens on the last week; scrolling to the end loads the week before,
   back to the earliest note kept (it says since when). Its Show control picks any groups and people at once (Everyone with
-  none picked): a search, then the groups, then the people, each with a tick box. A picked group is whoever is in it now; its
+  none picked): a search, then the groups, then the people (under their group's name, once there is more than one group), each
+  with a tick box. A picked group is whoever is in it now; its
   people show ticked and greyed while it is picked, so to see only some of a group, unpick it and pick them. The picks show as
   chips ("Family ×", "Priya ×", then + Add and Clear; "2 picked" on a phone) and stay in the address. Notes go after half a year.
   While something on it is playing and the page is in view, it brings itself up to date every minute (learned:D-AC-4).
@@ -331,7 +339,9 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](../c
   child or a shared TV, Open link on their Invite card and choose it yourself. A link that went somewhere it shouldn't is replaced
   with New link, on the same card: the old one stops working at once, and their password and sign-ins stay.
 - **Groups.** Family, Friends, anything. Settings and Home rows pass from the hub to a group to a person, and each level can
-  change anything for itself. A person or a group can be copied with Make a copy. A hub has no set number of people.
+  change anything for itself. A person or a group can be copied with Make a copy. A hub has no set number of people. Every list
+  of people (People, Activity's Show, Watch with, Start from, a TV's Sign this TV in as…, Advanced's setups, Needs a look) has
+  the one order: the groups as the manager put them with Reorder groups, and people A to Z by name within each (learned:D-PE-6).
 - **Signing in.** Phones and laptops: the hub address, their name and an app password, on their Devices page. TVs: Quick Connect,
   a six-digit code they approve on the site. The site: their password, or a passkey (fingerprint, face, screen lock).
 - **Signed in on.** Under You for a person, and on the manager's own account: every sign-in to the site still on, as its browser and device ("Safari on iPhone · Home Screen app", "Chrome on Mac"), when it was last used ("Last used

@@ -1986,8 +1986,8 @@ await owner.reload(); await owner.locator('.show-open').waitFor();
   sqlLocal(`DELETE FROM together WHERE hub = '${hubId}'; DELETE FROM together_people WHERE hub = '${hubId}'; DELETE FROM together_plays WHERE hub = '${hubId}'; DELETE FROM sittings WHERE item = 'tg-m'; DELETE FROM plays WHERE item = 'tg-m'; UPDATE people SET together_open = 0 WHERE hub = '${hubId}'`);
   await owner.goto(BASE + '/#/activity'); await owner.locator('.show-open').waitFor();
 }
-// Whose (learned:D-AC-2, owner 9 Dec): one pick of groups and people. Open: a search, the groups (how many in each), then the people,
-// each with a tick box. A picked group's people show ticked, greyed and "in" it, and cannot be ticked alone; someone picked and then their
+// Whose (learned:D-AC-2, owner 9 Dec): one pick of groups and people. Open: a search, the groups (how many in each), then the people
+// under their group's name, each with a tick box. A picked group's people show ticked, greyed and "in" it, and cannot be ticked alone; someone picked and then their
 // group folds into it. The address keeps the pick, so a reload and Back from elsewhere keep it, and the Worker is asked for it in one go.
 {
   const hubNow = await owner.evaluate(async () => (await (await fetch('/api/state')).json()).hub), family = hubNow.groups.find(group => group.id !== 'friends');
@@ -1997,10 +1997,13 @@ await owner.reload(); await owner.locator('.show-open').waitFor();
   const asks = []; const note = request => {if (request.url().includes('/api/activity')) asks.push(decodeURIComponent(new URL(request.url()).search));}; owner.on('request', note);
   await owner.locator('.show-open').click(); await panel.getByRole('searchbox', {name: 'Search people and groups'}).waitFor();
   assert.equal(await panel.getByRole('searchbox').getAttribute('placeholder'), 'Search people and groups…');
-  assert.deepEqual(await panel.locator('h3').allTextContents(), ['Groups', 'People']);
+  // The people under their groups' names, in the hub's order: the groups as the manager put them, A to Z within each (learned:D-PE-6).
+  const groupsShown = hubNow.groups.filter(group => hubNow.people.some(item => item.groupId === group.id)), byName = new Intl.Collator('en', {sensitivity: 'base'});
+  assert.deepEqual(await panel.locator('h3').allTextContents(), ['Groups', ...groupsShown.map(group => group.name)]);
+  for (const group of groupsShown) {const names = hubNow.people.filter(item => item.groupId === group.id).map(item => item.name); assert.deepEqual(names, [...names].sort(byName.compare), group.name);}
   const listed = () => panel.locator('ul').evaluateAll(lists => lists.map(list => [...list.querySelectorAll('input')].map(input => input.getAttribute('aria-label'))));
   const many = n => n === 0 ? 'Nobody yet' : n === 1 ? '1 person' : `${n} people`;
-  assert.deepEqual(await listed(), [hubNow.groups.map(group => `${group.name}, ${many(hubNow.people.filter(item => item.groupId === group.id).length)}`), hubNow.people.map(item => item.name)]);
+  assert.deepEqual(await listed(), [hubNow.groups.map(group => `${group.name}, ${many(hubNow.people.filter(item => item.groupId === group.id).length)}`), ...groupsShown.map(group => hubNow.people.filter(item => item.groupId === group.id).map(item => item.name))]);
   assert.equal(await panel.locator('li', {hasText: 'Friends'}).locator('small').textContent(), '1 person');
   await panel.getByRole('searchbox').fill('wre'); assert.deepEqual(await listed(), [['Wren']]);
   await panel.getByRole('searchbox').fill('zzz'); await panel.getByText('Nothing matches “zzz”.').waitFor(); await panel.getByRole('searchbox').fill('');
@@ -2881,16 +2884,17 @@ const forYouDetail = {places: {'for-you-1': {key: 'because:m27205', kind: 'becau
   options: [{key: 'because:s1396', kind: 'because', name: 'Because you watched Breaking Bad', why: {title: 'Breaking Bad', seen: seen - 3 * 86400}, seed: 's1396', parts: {A: 28, Q: 5, F: -5}},
     {key: 'ahead:5100', kind: 'ahead', name: 'Before Sand: Part Three', why: {title: 'Sand: Part Three', seen: seen + 20 * 86400, more: 2, out: new Date((seen + 20 * 86400) * 1000).toISOString().slice(0, 10)}, parts: {T: 20, Q: 3}},
     {key: 'because:m550', kind: 'because', name: 'Because you watched Fight Club', why: {title: 'Fight Club', seen: seen - 9 * 86400}, seed: 'm550', parts: {A: 20, Q: 5}},
-    {key: 'crew:525', kind: 'crew', name: 'Christopher Nolan, director of Inception', why: {title: 'Inception', seen, who: 'Christopher Nolan'}, seed: 'm27205', parts: {A: 22, Q: 4, F: -5}},
+    {key: 'crew:525', kind: 'crew', name: 'Christopher Nolan, director of Inception', why: {title: 'Inception', seen, who: 'Christopher Nolan'}, seed: 'm27205', parts: {A: 21.5, Q: 4, F: -5}},
     {key: 'top10:movie', kind: 'top10', name: 'Top 10 movies on Netflix in Nigeria', why: {title: 'Nigeria', who: 'Netflix'}, parts: {T: 15, Q: 4.5}},
     {key: 'genres:18', kind: 'genres', name: 'Drama movies for you', why: {title: 'Drama'}, parts: {A: 15, Q: 4}}, {key: 'different:37', kind: 'different', name: 'Something different: Western movies', why: {title: 'Western'}, parts: {A: 15, Q: 5}}],
   none: {pickup: 'none', seasonal: 'off'}, never: [{seed: 'm680', title: 'Pulp Fiction'}]};
 // (Her day as told above, by the order as it is after "Less Because you watched": with Today above, each kind says only where its best
-// landed today ("Row 2", "7th"), or why it has nothing. Row 4 takes the second Because, a point better than the release, which takes
+// landed today ("Row 2", "7th"), or why it has nothing (Best of the year: nothing of hers in its weeks, or back from 15 December out of
+// them, YEAR). Row 4 takes the second Because, a point better than the release, which takes
 // Row 5: the kept series is Row 3.)
 const KINDS_TODAY = [['More from a movie series', '', 'Row 3'], ['Before a big release', '', 'Row 5'], ['Pick back up', 'Nothing left partway in the last year', ''], ['Because you watched', '', 'Row 2'],
   ['Remembering someone', '', 'Row 1'], ['More with an actor', 'No actor in two of your latest films or shows with enough left to watch', ''], ['More from a director', '', '7th'],
-  ['Seasonal', 'From the next pick', ''], ['New to stream', 'Too little new out to stream', ''], ['Top 10', '', '8th'], ['Your genres', '', '9th'], ['Something different', '', '10th'], ['Someone in the news', 'Off', '']];
+  ['Seasonal', 'From the next pick', ''], ['Best of the year', 'YEAR', ''], ['New to stream', 'Too little new out to stream', ''], ['Top 10', '', '8th'], ['Your genres', '', '9th'], ['Something different', '', '10th'], ['Someone in the news', 'Off', '']];
 const forYouState = shelf => async route => {const response = await route.fetch(), body = await response.json(), me = body.hub.people[0]; body.hub.forYouHour = 5;
   // (Her two rows of lists, added on her Home, first; New for you switched on there: as her changes, data.ts HomeChange.)
   Object.assign(me, {...(shelf ? {home: [...(me.home ?? []).filter(change => !['trakt-lists', 'trakt-liked-lists', 'new-for-you'].includes(change.id)), {id: 'trakt-lists', added: shelfRow, after: null}, {id: 'trakt-liked-lists', added: likedRow, after: 'trakt-lists'}, {id: 'new-for-you', on: true}], shelfAt: hourAgo, shelfTiles} : {}), pickedAt: hourAgo, forYouDetail, forYou: Object.fromEntries(Object.entries(forYouDetail.places).map(([place, pick]) => [place, pick.name])), forYouKinds: Object.fromEntries(Object.entries(forYouDetail.places).map(([place, pick]) => [place, pick.kind]))});
@@ -3000,7 +3004,8 @@ const lines = () => card().locator('ol.kinds > li').evaluateAll(items => items.m
 await card().scrollIntoViewIfNeeded();
 await card().getByText('Each day every kind below offers its best for you, and the best of all fill the daily rows, the best highest, three of a kind at most. Higher in this list wins more often, though a strong reason can still win: on your watchlist, out this week, watched lately. A row with nothing good enough that day is left off Home.', {exact: true}).waitFor();
 const DATE = '(\\d{1,2} [A-Z][a-z]{2}(?: \\d{4})?|[A-Z][a-z]{2} \\d{1,2}(?:, \\d{4})?)', day = text => text.replace(/ on [A-Z][a-z]+day| on \d+ [A-Z][a-z]{2}| on [A-Z][a-z]{2} \d+| yesterday| today/g, ' on DAY').replace(new RegExp(`(out|died) ${DATE}$`), '$1 DATE');
-assert.deepEqual((await lines()).map(line => [line[0], day(line[1]), line[2]]), KINDS_TODAY);
+const yearSaid = text => [data.YEAR_BACK, 'Too little of the year’s best left that you haven’t seen'].includes(text) ? 'YEAR' : text;
+assert.deepEqual((await lines()).map(line => [line[0], yearSaid(day(line[1])), line[2]]), KINDS_TODAY);
 await kindsSet.getByText('Drag a kind to see where it would land today.', {exact: true}).waitFor();
 // Today, above the kinds (settings.tsx, Today): every candidate of her day, the rows as they were filled (the kept one at its place, saying
 // so), a line where her rows end, then the rest best first, each saying why in words, never a number; the rows and three more at first.
@@ -3030,7 +3035,7 @@ await about('More with an actor', 'Films with an actor among the first four name
 // Downloads are interest, never watched, and the page says so.
 await guest.getByText('Downloads shape your daily rows, but are never marked watched or sent to Trakt or MDBList.', {exact: true}).waitFor();
 // Dragged by its handle, More from a director goes to the top, and the rows say so at once (the kept row stays): at the top it counts
-// for 24, enough to be picked by itself today.
+// for 26, enough to be picked by itself today.
 // (A tall window with the whole list in it, away from its edges: near one, a drag scrolls the page.)
 const kinds = card().locator('ol.kinds');
 await guest.setViewportSize({width: 390, height: 2400}); await kinds.evaluate(list => window.scrollTo(0, list.getBoundingClientRect().top + window.scrollY - 450));
@@ -3050,7 +3055,7 @@ await kinds.getByRole('switch', {name: 'Because you watched'}).click(); await sa
 assert.equal((await marks())['Because you watched'], undefined); assert.deepEqual((await lines()).find(line => line[0] === 'Because you watched')[1], 'Off');
 const changedHere = () => kindsSet.locator('ol.kinds button.from.own').evaluateAll(all => all.map(one => one.getAttribute('aria-label')));
 assert.deepEqual(await changedHere(), [`Reset More from a director to ${adaGroup}`, `Reset Because you watched to ${adaGroup}`]); assert.equal(await kindsSet.locator('.kinds-head .from').count(), 0, 'no pill for the whole order');
-assert.equal(await kindsSet.locator('ol.kinds span.from').count(), 11); await kindsSet.locator('ol.kinds li', {hasText: 'Your genres'}).locator('span.from').getByText('Everyone', {exact: true}).waitFor();
+assert.equal(await kindsSet.locator('ol.kinds span.from').count(), 12); await kindsSet.locator('ol.kinds li', {hasText: 'Your genres'}).locator('span.from').getByText('Everyone', {exact: true}).waitFor();
 // The hub switches Your genres off: it reaches her, though she changed another kind; hers stays as she set it.
 const hubKinds = kinds => owner.evaluate(async kinds => {const hub = (await (await fetch('/api/state')).json()).hub, {forYouKinds: _, ...defaults} = hub.defaults; return (await fetch('/api/hub', {method: 'PUT', headers: {'content-type': 'application/json'}, body: JSON.stringify({...hub, defaults: {...defaults, ...(kinds ? {forYouKinds: kinds} : {})}})})).status;}, kinds);
 assert.equal(await hubKinds({genres: false}), 200); await guest.reload(); await card().scrollIntoViewIfNeeded();
@@ -3123,6 +3128,14 @@ await owner.getByRole('button', {name: 'New codes'}).click(); const renew = owne
 // Sign out, then back in with the hub code and password.
 await owner.keyboard.press('Escape'); await owner.getByRole('button', {name: 'Sign out', exact: true}).click(); await owner.getByRole('heading', {name: 'Sign in'}).waitFor();
 assert.equal(await owner.getByLabel('Hub code').inputValue(), hubCode, 'sign-in should remember the hub code on this browser');
+// The site has its hub, so it takes no new one: said once, with the preview on this site and how to run a copy of your own, no Create a hub.
+{
+  const closed = owner.locator('p.closed');
+  assert.equal(await closed.textContent(), 'This site isn’t taking new hubs. Try the preview, or run your own.'); assert.equal(await owner.getByRole('link', {name: 'Create a hub'}).count(), 0);
+  assert.equal(await closed.getByRole('link', {name: 'Try the preview'}).getAttribute('href'), '/?sample');
+  const own = closed.getByRole('link', {name: 'run your own'});
+  assert.deepEqual([await own.getAttribute('href'), await own.getAttribute('target'), await own.getAttribute('rel')], ['https://github.com/miraclx/aiohub/blob/main/docs/setup.md', '_blank', 'noreferrer']);
+}
 await owner.getByLabel('Password').fill('correct horse'); await owner.getByRole('button', {name: 'Sign in'}).click(); await owner.getByText('Add someone to Family').waitFor();
 // A message that appears while a sheet is open must sit above the sheet's dimmed, blurred backdrop, and the button must not fire twice.
 await owner.goto(BASE + '/#/account'); await owner.getByRole('button', {name: 'Change', exact: true}).click();
@@ -3469,7 +3482,7 @@ await nobody.getByText('It signs in as Ada Two in a few seconds.', {exact: true}
   await sample.locator('.people li', {hasText: 'Kemi'}).locator('.person-text small').filter({hasText: /^Nothing watched yet/}).waitFor();
   // People and groups added, moved and removed.
   await at('/'); await sample.getByText('Add someone to Friends').click(); await sample.getByLabel('Their name').fill('Femi'); await sample.getByRole('button', {name: 'Add and get link'}).click(); await sample.getByRole('heading', {name: 'Femi', exact: true}).waitFor(); await sample.locator('.share-text code').filter({hasText: '#/join/sample-femi'}).waitFor();
-  await sample.getByLabel('Group', {exact: true}).selectOption('family'); await said('Moved'); await sample.waitForTimeout(700); await at('/'); assert.deepEqual(await sample.locator('.group').first().locator('.person-text strong').allTextContents(), ['Kemi', 'Nora', 'Theodore', 'Femi', 'Add someone to Family']);
+  await sample.getByLabel('Group', {exact: true}).selectOption('family'); await said('Moved'); await sample.waitForTimeout(700); await at('/'); assert.deepEqual(await sample.locator('.group').first().locator('.person-text strong').allTextContents(), ['Femi', 'Kemi', 'Nora', 'Theodore', 'Add someone to Family'], 'moved in, she takes her place A to Z (learned:D-PE-6)');
   await at('/person/femi/settings'); await sample.getByRole('button', {name: 'Remove Femi'}).click(); await sample.getByRole('dialog').getByRole('button', {name: 'Remove'}).click(); await said('Femi removed'); await sample.waitForTimeout(700);
   // The manager's account: a passkey added as if this device had made one, recovery codes, the hub's address to call changed.
   await at('/account'); await sample.locator('li', {hasText: 'Add a passkey'}).getByRole('button', {name: 'Add'}).click(); await said('Passkey added'); assert.equal(await sample.locator('.accounts li', {hasText: /Added \d{4}-/}).count(), 2);
