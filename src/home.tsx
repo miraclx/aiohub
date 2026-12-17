@@ -2,7 +2,7 @@ import {useEffect, useRef, useState} from 'react';
 import type React from 'react';
 import {DragDropProvider} from '@dnd-kit/react';
 import {isSortableOperation, useSortable} from '@dnd-kit/react/sortable';
-import {FOR_YOU_KINDS, PICK_MARGIN, PLACE_SHOWN, SECTIONS, TRAKT_IDS, aboutRow, arrange, clears, defaultRows, folderFits, isPlace, isShared, isSharedList, nextPlace, orderOf, partId, pillOf, reasonOf, runAfter, said as andOf, anyChange, placedAfter, put, kept, scoreOf, sets, sharedListRow, sharedRow, shuffleSaid, sourceShown, suggestedFor, suggestionOf, tilesOf} from './data';
+import {FOR_YOU_KINDS, YEAR_BACK, PICK_MARGIN, PLACE_SHOWN, SECTIONS, TRAKT_IDS, aboutRow, arrange, clears, defaultRows, folderFits, isPlace, isShared, isSharedList, nextPlace, orderOf, partId, pillOf, reasonOf, runAfter, said as andOf, anyChange, placedAfter, put, kept, scoreOf, sets, sharedListRow, sharedRow, shuffleSaid, sourceShown, suggestedFor, suggestionOf, tilesOf} from './data';
 import type {FolderChange, ForYouDetail, HomeChange, Level, Limit, Picking, RowPart as Part, Row, Shared, Shown} from './data';
 import {Art, Confirm, Covers, FromPill, NameField, Posters, Segments, Sheet, Switch, goingArt, goingOf} from './ui';
 import type {Said, Scope} from './ui';
@@ -83,6 +83,7 @@ function whyOf(pick: Shown, mine: boolean) {
     genres: `${title} comes up most in what ${you} watched or downloaded lately.`,
     different: `Well liked, and not a genre ${you}’ve been watching.`,
     seasonal: 'In season now.',
+    year: `Rated highest on TMDB of all that came out in ${title} and is out to watch now, less what ${you}’ve seen.`,
     top10: `Most watched on ${who ?? 'Netflix'} in ${title} today.`,
     new: `Out to stream or buy in ${title} in the last month.`,
     ahead: `${title} ${(seen ?? 0) * 1000 > Date.now() ? 'starts coming out' : 'came out'} on ${dateOf(seen)}. ${more} earlier films lead up to it.`,
@@ -94,8 +95,10 @@ function whyOf(pick: Shown, mine: boolean) {
 function noneOf(kind: string, code: string, mine: boolean) {
   if (code === 'off') return 'Switched off';
   if (code === 'watching') return 'Not enough watched or downloaded yet';
+  if (code === 'later') return YEAR_BACK;
   return {because: `Nothing new to suggest from ${mine ? 'your' : 'their'} latest watching`, series: 'No movie series with more to watch', pickup: 'Nothing left partway in the last year', crew: 'No director with enough left to watch',
-    genres: 'No genre stands out yet', different: 'Nothing left to suggest today', seasonal: 'No season right now', top10: 'No Top 10 to show today', new: 'Too little new out to stream'}[kind] ?? 'Nothing today';
+    genres: 'No genre stands out yet', different: 'Nothing left to suggest today', seasonal: 'No season right now', top10: 'No Top 10 to show today', new: 'Too little new out to stream',
+    year: `Too little of the year’s best left that ${mine ? 'you' : 'they'} haven’t seen`}[kind] ?? 'Nothing today';
 }
 /* My lists and Lists I liked: worked out once a day, and again soon after it is asked for (at 0) or when a day has gone by. */
 const listsOf = (at = 0) => !at || Date.now() - at * 1000 >= DAY_MS ? 'Updating now' : `Lists checked ${atOf(at * 1000)} · next check ${dayOf(at * 1000 + DAY_MS)}`;

@@ -229,10 +229,12 @@ person. Every kind offers what it has, each candidate is scored, and the best ov
 
 ```
 kinds, in the one order (each a weight K: 2 for each kind below it)
-          series 24   ahead 22   because 20   pickup 18   remember 16   actor 14   crew 12
-          seasonal 10   new 8   top10 6   genres 4   different 2   talked 0 (off until a manager turns it on)
+          series 26   ahead 24   because 22   pickup 20   remember 18   actor 16   crew 14   seasonal 12
+          year 10   new 8   top10 6   genres 4   different 2   talked 0 (off until a manager turns it on)
           an order saved before there was one: each side's k-th kind as saved takes that side's k-th place here; a side saved as it
-          started says nothing; More with an actor in its own place. A kind switched off keeps its place: no other weight moves.
+          started says nothing; More with an actor in its own place. A whole order kept before a kind was added (Best of the year,
+          17 Dec) is read without it: the new kind follows the order above (learned:D-PK-8). A kind switched off keeps its place:
+          no other weight moves.
 
 score  := K + A + T + Q + F, 100 at most; every pick keeps its parts and why (the site words its reason, and lays the day out again
           by an order being edited, asking nothing)
@@ -245,6 +247,8 @@ score  := K + A + T + Q + F, 100 at most; every pick keeps its parts and why (th
           remember, talked  10 for each of the person's films they watched or downloaded, 30 at most
           seasonal  15 if they watched or played one of its films in the last 30 days
           top10, new  10 if a title of it is on their watchlist            genres, different  15
+          year      15 x the share of its first 10 in the 3 genres they watch most (as their genres', from their 4 newest films and
+                    the shows they left partway), + 10 if a title of it is on their watchlist
   T, timely: picked once a day, T rolls (learned:D-PK-7): worked out from what each pick says of itself for the time the day is
      laid out (timelyAt), never kept from an earlier layout
           ahead     its first day in cinemas in their country d days away: 30 - d; that day and 7 after: 30; then 3 less a day;
@@ -254,6 +258,8 @@ score  := K + A + T + Q + F, 100 at most; every pick keeps its parts and why (th
                     the hub counts it as seen)
           remember  30 - 4 a day since the death            talked  20 - a day since first in the news (`since`)
           seasonal  28 in its heart (Christmas 1 to 25 Dec, Halloween 15 to 31 Oct), 14 in the rest of its window
+          year      15 to 31 Dec: 24 on the 15th, rising evenly to 30 on the 31st; 0 outside it, so a row of it leaves Home
+                    with the year
           top10, new  15
           because, series, crew, actor  from a title they finished (watched; not one downloaded, saved or watched part of), h hours
                     ago: 15 (1 + cos(pi h / 24)), 0 from h 24: 30 right after, 29.5 at 2 h, 25.6 at 6, 15 at 12, 4.4 at 18
@@ -313,6 +319,7 @@ log     := each day's placed picks and every candidate with its parts and why, b
 | **actor** · More with X | an actor among the first four billed in 2 or more of their 6 newest films and 4 newest shows (a show's over all its seasons), the one in most, then in the newest; never someone remembered or in the news today; their films as Remembering lists them − seen | 4 left | hub |
 | **crew** · "Name, director of Title" | films the directors of their 2 newest films directed, by popularity − seen. Over 40 characters, the surname alone; still over, "More from Name" | 4 left | hub, or * |
 | **seasonal** | TMDB's Christmas (15 Nov to 31 Dec) or Halloween (1 Oct to 1 Nov) keyword, by popularity | 4 | AIOMetadata |
+| **year** · Best films of 2026, Best shows of 2026 | 15 to 31 Dec, each year: TMDB's best rated of that year, films first out that year and out to stream or buy at home by today (release types 4, 5), 300 votes or more; shows first aired that year by today, 100 votes or more, no news, reality or talk; − seen. Outside its weeks it has nothing ("later": "Back from 15 December") | 4 left | hub (a limit too) |
 | **new** · New to stream | out to stream or buy in the last month, in their country, by popularity − seen | 4 left | hub, or * |
 | **top10** | FlixPatrol's Top 10 for a service, in the country they last played from, else the world | 4 | AIOMetadata; limit: hub |
 | **genres** · Your genres | the genre most of their 4 newest films share, best rated − seen | 4 left | hub, or * |
