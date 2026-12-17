@@ -4,7 +4,7 @@ import {DragDropProvider} from '@dnd-kit/react';
 import {isSortableOperation, useSortable} from '@dnd-kit/react/sortable';
 import type {Live} from './live';
 import {resetIn} from './live';
-import {FOR_YOU_KINDS, LABEL_EXAMPLES, startsOn, LANGUAGES, MARKS, allServices, budgetOf, defaultAddons, defaultSettings, arrange, labelKind, labelText, offOf, orderOf, placedAfter, reasonOf, said, scoreOf, shareLimit, signUp, storedWatched, subtitleLanguage, watchedTitles} from './data';
+import {FOR_YOU_KINDS, YEAR_BACK, yearOf, LABEL_EXAMPLES, startsOn, LANGUAGES, MARKS, allServices, budgetOf, defaultAddons, defaultSettings, arrange, labelKind, labelText, offOf, orderOf, placedAfter, reasonOf, said, scoreOf, shareLimit, signUp, storedWatched, subtitleLanguage, watchedTitles} from './data';
 import type {AudioMode, ForYouDetail, Hub, Label, Reach, Resolved, Settings, Shown, SubtitleMode, Watched} from './data';
 import {Chips, Confirm, FromPill, Segments, Setting, Switch, hash} from './ui';
 import type {Scope, Toast} from './ui';
@@ -309,6 +309,7 @@ const ABOUT: Record<string, (w: Words) => string> = {
   actor: w => `Films with an actor among the first four names in two or more of ${w.your} latest films and shows, less what ${w.youve} seen.`,
   genres: w => `Top-rated films in the genre that comes up most in what ${w.you} watched or downloaded lately.`,
   seasonal: () => 'Christmas or Halloween films, only in season.',
+  year: w => `From 15 December to the year’s last day, the films and shows that came out that year rated best on TMDB, weighing how many people rated each, out to watch now, less what ${w.youve} seen. It counts for more nearer the 31st, and when much of it is in the genres ${w.you} watch most.`,
   top10: w => `What’s most watched on a streaming service where ${w.you} last played or downloaded something, or worldwide. A different service leads each day. Not from ${w.your} own watching.`,
   new: w => `Films out to stream or buy in the last month, where ${w.you} last played or downloaded something.`,
   ahead: w => `The earlier films of a series with a new one out in the next two weeks or the last three, by its day in ${w.your} country. It ranks higher when the new one is on ${w.your} watchlist or ${w.youve} seen the series.`,
@@ -346,10 +347,12 @@ function noneOf(kind: string, code: string, words: Words) {
   if (code === 'watching') return `Not enough ${words.watched} yet`;
   // Off at the day's pick and switched on since.
   if (code === 'off') return 'From the next pick';
+  // The year's best, out of its weeks (on the hub's or a group's page, by today's date).
+  if (code === 'later' || (kind === 'year' && !yearOf(new Date().toISOString().slice(0, 10)))) return YEAR_BACK;
   return {because: `Nothing new from ${words.your} latest watching`, series: 'No movie series with more to watch', pickup: 'Nothing left partway in the last year', crew: 'No director with enough left to watch',
     actor: `No actor in two of ${words.your} latest films or shows with enough left to watch`,
     genres: 'No genre stands out yet', different: 'Nothing left to suggest today', seasonal: 'No season right now', top10: 'No Top 10 to show today', new: 'Too little new out to stream',
-    ahead: 'No big release this week', remember: 'Nobody to remember this week', talked: 'Nobody in the news'}[kind] ?? 'Nothing today';
+    year: `Too little of the year’s best left that ${words.you} haven’t seen`, ahead: 'No big release this week', remember: 'Nobody to remember this week', talked: 'Nobody in the news'}[kind] ?? 'Nothing today';
 }
 /* The kinds of pick, on the Home tab under the rows, in one list whose order is a weight (data.ts, weightOf): each day every kind offers
    its best, each is scored (higher in the list wins more often; a strong reason of their own still wins), and the best over the bar fill

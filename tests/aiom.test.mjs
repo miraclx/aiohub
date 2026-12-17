@@ -29,6 +29,9 @@ function client() {
 const films = (from, count, vote = 7.5) => Array.from({length: count}, (_, n) => ({id: from + n, title: `Title ${from + n}`, vote_average: vote, release_date: '2020-01-01'}));
 const NOLAN = [{id: 27205, title: 'Inception', vote_average: 8.4}, {id: 155, title: 'The Dark Knight', vote_average: 8.5}, {id: 157336, title: 'Interstellar', vote_average: 8.4}, {id: 1124, title: 'The Prestige', vote_average: 8.2}, {id: 77, title: 'Memento', vote_average: 8.2}, {id: 49026, title: 'The Dark Knight Rises', vote_average: 7.8}];
 const XMAS = films(8800, 12, 6.8);
+// The year's best (worker/foryou.ts, yearSearch): twenty films out at home this year, every other one a drama, most voted first, the
+// last a fan favourite few rated (9.6 from 310 votes); and twenty shows first aired this year, crime dramas all.
+const YEAR_FILMS = films(46000, 20, 8.1).map((item, n) => ({...item, genre_ids: n % 2 ? [18] : [35], vote_count: 5000 - 100 * n, ...(n === 19 ? {vote_average: 9.6, vote_count: 310} : {})})), YEAR_SHOWS = films(46100, 20, 8.3).map(item => ({...item, genre_ids: [80, 18]}));
 const SITE_LISTS = {};
 const inDays = days => new Date(Date.now() + days * 86400000).toISOString().slice(0, 10);
 // What Right now looks at (worker/moments.ts): a film from a series out in two weeks and one from none; popular people. (`fake.coming`:
@@ -508,7 +511,7 @@ const standIn = async (request, answer) => {
     // asked too, under that path.
     const parts = (ask.get('append_to_response') ?? '').split(',').filter(Boolean); for (const part of parts) fake.tmdb.push(`${where}/${part}`);
     const appended = parts.length && (TMDB[where] || parts.some(part => TMDB[`${where}/${part}`])) ? {...TMDB[where], ...Object.fromEntries(parts.flatMap(part => {const got = TMDB[where]?.[part] ?? TMDB[`${where}/${part}`]; return got ? [[part, got]] : [];}))} : undefined;
-    const answer = appended ?? TMDB[where] ?? (where === 'discover/movie' ? {results: ask.get('with_crew') && ask.get('certification') ? [] : ask.get('with_crew') === '525' ? NOLAN : ask.get('with_cast') ? films(60000 + Number(ask.get('with_cast')) * 100, 12) : (ask.get('primary_release_date.lte') ?? '').startsWith('20') && ask.get('primary_release_date.gte')?.startsWith('20') && !ask.get('vote_count.gte') ? COMING() : ask.get('with_keywords') === '207317' ? XMAS : films(8000 + 100 * ((Number(ask.get('page')) || 1) - 1), 20)} : where === 'discover/tv' ? {results: films(8500, 20)} : /^person\/\d+\/movie_credits$/.test(where) && ask.has('language') ? {crew: films(8200, 8).map(item => ({...item, job: 'Director', vote_count: 900, popularity: 5}))} : null);
+    const answer = appended ?? TMDB[where] ?? (where === 'discover/movie' ? {results: ask.get('with_crew') && ask.get('certification') ? [] : ask.get('with_crew') === '525' ? NOLAN : ask.get('with_cast') ? films(60000 + Number(ask.get('with_cast')) * 100, 12) : (ask.get('primary_release_date.lte') ?? '').startsWith('20') && ask.get('primary_release_date.gte')?.startsWith('20') && !ask.get('vote_count.gte') ? COMING() : ask.get('with_keywords') === '207317' ? XMAS : ask.get('with_release_type') && ask.get('vote_average.gte') ? YEAR_FILMS : films(8000 + 100 * ((Number(ask.get('page')) || 1) - 1), 20)} : where === 'discover/tv' ? {results: ask.get('first_air_date.gte') ? YEAR_SHOWS : films(8500, 20)} : /^person\/\d+\/movie_credits$/.test(where) && ask.has('language') ? {crew: films(8200, 8).map(item => ({...item, job: 'Director', vote_count: 900, popularity: 5}))} : null);
     return answer ? send(200, answer) : send(404, {});
   }
   // Every file has Netflix's two charts; the world's has HBO Max's films too, and the UK's Netflix's kids films and Prime Video's
@@ -4972,7 +4975,7 @@ const picked = async (person, time) => {
 };
 const setPerson = async (id, change) => {const me = (await owner('GET', '/api/state')).body.hub.people.find(item => item.id === id);
   const got = await owner('PUT', `/api/people/${id}`, {name: me.name, groupId: me.groupId, rows: me.rows, picks: me.picks, settings: me.settings, can: me.can, paused: me.paused, trakt: me.trakt, lists: me.lists, v: me.v, ...change(me)}); assert.equal(got.status, 200, JSON.stringify(got.body));};
-const KINDS = ['because', 'series', 'pickup', 'actor', 'crew', 'genres', 'different', 'seasonal', 'top10', 'new'], only = (...kinds) => KINDS.filter(kind => !kinds.includes(kind));
+const KINDS = ['because', 'series', 'pickup', 'actor', 'crew', 'genres', 'different', 'seasonal', 'year', 'top10', 'new'], only = (...kinds) => KINDS.filter(kind => !kinds.includes(kind));
 /* Homes kept whole before 13 Dec 2026 (worker/homes.ts; learned:D-HM-1): each is kept as its changes once, at the first save in the hub,
    against the Home above as it is then, with the copy left as it was. Every app gets what it got; then a change on the hub's Home reaches
    whoever did not change that part, and never whoever did. */
@@ -5072,8 +5075,8 @@ test('once a day after five (UTC) each person is picked for, one a run, and then
   // The day is logged for tuning, by hub and person: what was placed, and every candidate with its parts, those under the bar too.
   const log = JSON.parse(sql("SELECT pool FROM pick_days WHERE person = 'ada' AND day = '2026-12-01'")[0].pool);
   assert.ok(log.length > held.length && log.every(pick => pick.parts && typeof pick.score === 'number') && log.some(pick => pick.score < 40), JSON.stringify(log.map(pick => [pick.key, pick.score])));
-  // (1 December is the heart of the Christmas season: timely, 28.)
-  assert.deepEqual(log.filter(pick => pick.kind === 'seasonal').map(pick => [pick.parts.K, pick.parts.T]), [[10, 28]]);
+  // (1 December is the heart of the Christmas season: timely, 28. K 12: Best of the year is below it in the order.)
+  assert.deepEqual(log.filter(pick => pick.kind === 'seasonal').map(pick => [pick.parts.K, pick.parts.T]), [[12, 28]]);
   assert.deepEqual(Object.keys(JSON.parse(sql("SELECT picks FROM pick_days WHERE person = 'ada' AND day = '2026-12-01'")[0].picks)), held);
   // Each place's catalog is named by its pick, in the same write.
   assert.deepEqual(fyOf('Ada').map(item => item.name), Object.values(ada).map(pick => pick.name));
@@ -5304,12 +5307,13 @@ test('a director she watched, her genre, and a show she left: rows the hub fills
   await setPerson('ada', me => ({settings: {...me.settings, limit: 'kids', forYouOff: only('crew')}}));
   await cron(DEC + 96 * MIN); await settle(DEC + 98 * MIN);
   assert.deepEqual(Object.values(picksOf('ada')), [], 'nothing, and nothing stands in');
-  // Your genres first in the order: at the top it counts for 24, enough to be picked by itself (at its own place, 4, it would not be).
+  // Your genres first in the order: at the top it counts for 26, enough to be picked by itself (at its own place, 4, it would not be).
+  // (The order as a page sent it whole before Best of the year: that kind follows the order above, learned:D-PK-8.)
   await setPerson('ada', me => ({settings: {...me.settings, limit: 'all', forYouOff: only('crew', 'genres', 'pickup'), forYouOrder: ['genres', 'series', 'ahead', 'because', 'pickup', 'remember', 'actor', 'crew', 'seasonal', 'new', 'top10', 'different', 'talked']}}));
   await cron(DEC + 100 * MIN); await settle(DEC + 105 * MIN);
   const picks = Object.values(picksOf('ada'));
   assert.deepEqual(picks.map(pick => pick.name).sort(), ['Christopher Nolan, director of Inception', 'Drama movies for you', 'Pick back up']);
-  assert.equal(picks.find(pick => pick.kind === 'genres').parts.K, 24);
+  assert.equal(picks.find(pick => pick.kind === 'genres').parts.K, 26);
   const rows = Object.fromEntries(fyOf('Ada').map(item => [item.name, item]));
   // The films he directed, out, the most popular first: never one he only produced or wrote. Less the two she watched, and at once less
   // another she finishes here. Read from what the pick asked today: nobody is asked.
@@ -5638,7 +5642,7 @@ test('More with an actor: someone among the first four billed in two of her newe
     const [pick] = Object.values(picksOf('ivy') ?? {});
     assert.deepEqual([pick?.kind, pick?.key, pick?.name, pick?.serve, pick?.seed, pick?.why.who, pick?.why.had], ['actor', 'actor:97000', 'More with Lead Actor', 'foryou_actor_97000', 'p97000', 'Lead Actor', ['Film 9701', 'Film 9702']], JSON.stringify(picksOf('ivy')));
     // About her: 30 for two films, by how recent the newer is (two hours: all but 30).
-    assert.ok(pick.parts.A >= 29.8 && pick.parts.A <= 30 && pick.parts.K === 24, JSON.stringify(pick.parts));
+    assert.ok(pick.parts.A >= 29.8 && pick.parts.A <= 30 && pick.parts.K === 26, JSON.stringify(pick.parts));
     // Only the fifth billed is never counted; the film answer keeps the first four (recipe 3), so the next pick asks nothing for them.
     const kept = JSON.parse(sql("SELECT body, recipe FROM answers WHERE id = 'film:movie/9702?append_to_response=credits'")[0].body);
     assert.deepEqual([kept.a, sql("SELECT recipe FROM answers WHERE id = 'film:movie/9702?append_to_response=credits'")[0].recipe], [[[97002, 'Third Actor'], [97000, 'Lead Actor']], 3]);
@@ -5794,7 +5798,7 @@ const atOf = () => sql("SELECT at FROM foryou WHERE person = 'ada'")[0].at;
 const repick = async time => {const was = atOf(); await pause(1000 - Date.now() % 1000); for (let n = 0; n < 12 && atOf() === was; n++) await cron(time + n * MIN);};
 test('the order of the kinds is a weight: the best of every kind fills the places from the top, each the best left, three of a kind at most; one moved up counts for more; the setting is checked', async () => {
   const day = DEC + 17 * 86400e3; await pickDay(day);
-  const ORDER = ['series', 'ahead', 'because', 'pickup', 'remember', 'actor', 'crew', 'seasonal', 'new', 'top10', 'genres', 'different', 'talked'];
+  const ORDER = ['series', 'ahead', 'because', 'pickup', 'remember', 'actor', 'crew', 'seasonal', 'year', 'new', 'top10', 'genres', 'different', 'talked'];
   const placed = () => Object.values(picksOf('ada')), bestFirst = picks => {const free = picks.filter(pick => !pick.keep); return free.every((pick, n) => !n || pick.score <= free[n - 1].score);};
   const threeAtMost = picks => picks.every(pick => picks.filter(other => other.kind === pick.kind).length <= 3);
   // Each place from the top the best left, whatever the kind above it; each with its kind's weight by the order.
@@ -5832,7 +5836,7 @@ test('the order of the kinds is a weight: the best of every kind fills the place
   const less = ['series', 'ahead', 'pickup', 'because', ...ORDER.slice(4)], at = atOf();
   await setPerson('ada', me => ({settings: {...me.settings, forYouOrder: less}}));
   assert.deepEqual((await owner('GET', '/api/state')).body.hub.people.find(person => person.id === 'ada').settings.forYouOrder, less);
-  await repick(day + 75 * MIN); assert.notEqual(atOf(), at); assert.ok(placed().filter(pick => pick.kind === 'because').every(pick => pick.parts.K === 18));
+  await repick(day + 75 * MIN); assert.notEqual(atOf(), at); assert.ok(placed().filter(pick => pick.kind === 'because').every(pick => pick.parts.K === 20));
   await setPerson('ada', me => {const {forYouOrder: _, forYouOff: _o, ...settings} = me.settings; return {settings};}); await cron(day + 80 * MIN); await settle(day + 85 * MIN);
 });
 test('a finished watch works her daily rows out again within minutes by the daily rule, over the day’s pool and what was just watched: kept places stay, once a title, a few times a day', async () => {
@@ -6150,6 +6154,40 @@ test('under a content limit every kind may be picked: a Top 10 is the hub’s, f
   // No chart AIOMetadata reads ever reaches a setup under a limit.
   assert.ok(!catalogsOf('Eve').some(item => item.id.startsWith('flixpatrol.')));
   assert.equal((await owner('DELETE', '/api/people/eve')).status, 200); assert.deepEqual(await syncAll(), {state: 'ok'});
+});
+test('Best of the year, from 15 Dec to the 31st: the year’s best-rated films and shows out to watch, less what she has seen, timely rising to the 31st and more hers by the genres she watches; under a limit only what is rated for it; once the year is over, nothing, back from 15 December', async () => {
+  const hubId = sql('SELECT id FROM hubs')[0].id, day = DEC + 25 * 86400e3, now_ = Math.floor(Date.now() / 1000), metas = async url => (await (await fetch(url)).json()).metas.map(item => item.id);
+  await setPerson('ada', me => ({settings: {...me.settings, forYouOff: only('year')}})); await setPerson('ben', me => ({settings: {...me.settings, forYouOff: only('year')}}));
+  // She has seen the first of the year's films.
+  sql(`INSERT INTO plays (hub, person, item, title, detail, updated, position, duration, ids) VALUES ('${hubId}', 'ada', 'year-46000', 'Title 46000', 'Movie', ${now_ - 40 * DAY}, 3000, 3000, '{"movie":{"ids":{"tmdb":46000}}}')`);
+  // (What earlier days kept of TMDB's answers for it is let go, so today's pick asks.)
+  sql("DELETE FROM answers WHERE id LIKE 'suggestion:foryou_year_%'"); fake.searches = []; await pickDay(day);
+  // 26 Dec: a row of its films and one of its shows, the hub's own, named plainly; T 28.1 on the way from 24 to 30.
+  const mine = Object.values(picksOf('ada')).filter(pick => pick.kind === 'year').sort((a, b) => a.key.localeCompare(b.key));
+  assert.deepEqual(mine.map(pick => [pick.key, pick.name, pick.serve, pick.why.title, pick.parts.T]), [['year:movie', 'Best films of 2026', 'foryou_year_movie_2026', '2026', 28.1], ['year:series', 'Best shows of 2026', 'foryou_year_series_2026', '2026', 28.1]], JSON.stringify(picksOf('ada')));
+  // What TMDB is asked: films first out this year, out to stream or buy at home by today, 300 votes or more; shows first aired this year
+  // by today, 100 votes or more, no news, reality or talk; rated 7 or more, the most voted first (the hub ranks them by weighted rating).
+  // Three pages of each.
+  const films_ = fake.searches.find(ask => ask.with_release_type), shows = fake.searches.find(ask => ask['first_air_date.gte']);
+  assert.deepEqual([films_['primary_release_date.gte'], films_['primary_release_date.lte'], films_.with_release_type, films_['release_date.lte'], films_['vote_count.gte'], films_['vote_average.gte'], films_.sort_by], ['2026-01-01', '2026-12-31', '4|5', '2026-12-26', '300', '7', 'vote_count.desc']);
+  assert.deepEqual([shows['first_air_date.gte'], shows['first_air_date.lte'], shows.without_genres, shows['vote_count.gte'], shows['vote_average.gte'], shows.sort_by], ['2026-01-01', '2026-12-26', '10763|10764|10767', '100', '7', 'vote_count.desc']);
+  assert.deepEqual([...new Set(fake.searches.filter(ask => ask.with_release_type).map(ask => ask.page))].sort(), ['1', '2', '3']);
+  // More hers by the genres she watches most: every show is a crime drama, half the films dramas.
+  const [filmsRow, showsRow] = mine; assert.ok(showsRow.parts.A > filmsRow.parts.A && showsRow.why.genres?.length, JSON.stringify(mine.map(pick => [pick.parts, pick.why])));
+  // The rows leave out what she has seen, and rank by weighted rating: the fan favourite, top by its average alone, comes last.
+  const row = fyOf('Ada').find(item => item.id === 'custom.aiohub_rows.movie.foryou_year_movie_2026'), listed = await metas(row.sourceUrl);
+  assert.ok(!listed.includes('tmdb:46000') && listed[0] === 'tmdb:46001' && listed.at(-1) === 'tmdb:46019', JSON.stringify(listed));
+  // Ben, under the Kids limit: none of it was rated at his pick, so none of it counted, and its titles went to be looked up (by now
+  // waiting, or looked up by the ratings step that runs beside the picks).
+  assert.ok(!Object.values(picksOf('ben') ?? {}).some(pick => pick.kind === 'year'), JSON.stringify(picksOf('ben'))); assert.equal(poolOf('ben').none.year, 'none');
+  const ratings = sql("SELECT items FROM rows_cache WHERE person = 'ben' AND kind = 'certs'")[0]?.items ?? '';
+  assert.ok(ratings.includes('46001'), ratings.slice(0, 500));
+  // The year over: nothing, and nothing asked; the kind says when it is back.
+  fake.searches = []; await pickDay(Date.UTC(2027, 0, 1, 5, 5));
+  assert.ok(!Object.values(picksOf('ada')).some(pick => pick.kind === 'year'), JSON.stringify(picksOf('ada'))); assert.equal(poolOf('ada').none.year, 'later');
+  assert.ok(!fake.searches.some(ask => ask.with_release_type || ask['first_air_date.gte']), JSON.stringify(fake.searches));
+  sql("DELETE FROM plays WHERE item = 'year-46000'");
+  for (const who of ['ada', 'ben']) await setPerson(who, me => {const {forYouOff: _, ...settings} = me.settings; return {settings};});
 });
 test('Recommended rows without Trakt: worked out once a day from what was watched, less what was watched or is on a watchlist; under a content limit only what is rated for it, Trakt’s own included', async () => {
   const get = async url => (await (await fetch(url)).json()).metas.map(item => item.id), hubId = sql('SELECT id FROM hubs')[0].id, NIGHT = Date.UTC(2027, 1, 1, 22, 5);

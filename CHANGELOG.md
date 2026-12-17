@@ -11,6 +11,12 @@ Newest first. Dates are the commit dates on `main`.
   titles that made their year fill their first daily row place (the other places are picked as usual; no daily row place, no row), and
   on 26 Dec in the evening, in the hub’s time, people with a real year (10 hours or 10 titles) get one notification, “Your 2026 Is
   Ready”. Background work has a row for each. learned:D-YR-1.
+- A new kind of daily row, Best of the year. From 15 December to the 31st it offers two rows, “Best films of 2026” and “Best shows
+  of 2026”: what came out that year with the best reviews on TMDB and enough votes behind them, out to watch now, less what that
+  person has seen and within their content limit. It counts for more each day towards the 31st, and for more again when much of it is
+  in the genres they watch most. It is on for everyone and sits right after Seasonal in Kinds of pick; anyone who moved other kinds
+  keeps their order. The rest of the year it has nothing, and Kinds of pick says “Back from 15 December”. Everyone’s daily rows are
+  picked again once. learned:D-PK-8.
 - Every list of people has one order: groups as you put them with Reorder groups, and people A to Z by name within each group, whatever
   the case or accents. People, Activity’s Show, Watch with, Start from when adding someone, Sign this TV in as…, Advanced’s setups and
   Needs a look all read it the same way. Activity’s Show, Start from and the TV’s picker list people under their group’s name once

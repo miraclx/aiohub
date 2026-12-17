@@ -1767,7 +1767,7 @@ notifications, GR the source graph, TS the test suite, VR the right file first, 
 - Reason: L-PK-01. A pick should be personal, timely and able to say why it is there (docs/vision.md, Remarkable picks); a fixed
   order of kinds with a cross-kind re-sort was none of these.
 - Rule: every pick place is alike (`right-now`, `for-you-N` kept as ids). Every candidate of every kind goes in one pool and is scored:
-  K, the kind's place in the one order of kinds as a weight (two a place, 24 to 0; since 13 Dec each kind's place set at the hub, a
+  K, the kind's place in the one order of kinds as a weight (two a place, 24 to 0, 26 to 0 since 17 Dec: D-PK-8; since 13 Dec each kind's place set at the hub, a
   group or a person, following the order above where it was not: learned:D-HM-1); A, how much it is about them (their watchlist, a
   series or people they watch, what they watched or downloaded lately, by how recent); T, how timely (days to a release in their
   country, since a death, the season's heart, this week's chart); Q, how good the row is; F, five less for each of the last three
@@ -1785,7 +1785,7 @@ notifications, GR the source graph, TS the test suite, VR the right file first, 
 - Rule: how picks are scored is a number (PICKS_VERSION) in every person's sig, so bumping it makes every Home a change, picked through
   the changes queue one person a run, as any change is. Bump it with any change to scoring, choosing or candidates. Set to 2 on 8 Dec,
   so the next deploy re-picks everyone once, those still on picks from before the redesign among them; 3 on 9 Dec (D-PK-4); 4 on
-  11 Dec (D-PK-7).
+  11 Dec (D-PK-7); 5 on 17 Dec (D-PK-8).
 - Code: `src/data.ts` (PICKS_VERSION), `worker/foryou.ts` (placesOf)
 
 ### D-PK-2 The owner's answers to the picks design
@@ -1911,6 +1911,28 @@ notifications, GR the source graph, TS the test suite, VR the right file first, 
 - Code: `worker/foryou.ts` (finished, pickNow, again, roll, choose, nextPick, sendNow, sendOne, goingFrom: why.since, candidates:
   from), `src/data.ts` (TIMELY.finished, timelyAt, overAt, SEASONS, SEEDED, PER_TITLE, titleOf, arrange, PICKS_VERSION),
   `worker/graph.ts` (Where: when, later), `worker/front.ts` (note: pickNow), `src/graph.ts` (picks: waits)
+
+### D-PK-8 Best of the year: a kind of its own in the year's last weeks
+- Decided: 17 Dec, by the owner (a "Best of 2026" kind of pick, to be live for the year's end).
+- Rule: from 15 to 31 Dec each year (YEAR_END), kind `year` offers two rows the hub fills, "Best films of 2026" and "Best shows of
+  2026": that year's best rated on TMDB (films first out that year and out to stream or buy at home by today, 300 votes or more; shows
+  first aired that year by today, 100 or more, no news, reality or talk), less what they have seen, under a limit only what is rated
+  for it. TMDB is asked for what is rated 7 or more, most voted first, three pages, and the hub ranks it by weighted rating, the IMDb
+  Top 250 formula: wr = v/(v+m)·R + m/(v+m)·C, C 6.8, m 2000 for films and 600 for shows (YEAR_MEAN, YEAR_WEIGHT). Why: by average
+  alone the first version's search put titles few people rated on top. Checked read only against TMDB on 17 Dec with a test hub's key:
+  fan-voted anime, cartoons and K-dramas of 100 to 400 votes led the shows, and a direct-to-video film the films. Weighted, the films
+  lead with the year's widely seen and well-liked releases, and so do the shows. T 24 on the 15th, rising evenly to 30 on the 31st, 0 outside, so it rolls off Home as the year ends. A 15
+  by the share of its first ten in the three genres they watch most (the genres row's signal), and 10 with a title on their watchlist.
+  On for everyone, right after Seasonal: K 10, and every kind above it 2 more (26 to 0). With nothing of theirs in it (A 0) it clears
+  the bar from about the 18th (10 + T + Q about 5), from the first day with half of it in their genres, and stays under a row from a
+  film they watched that week. Outside its weeks the day's pool says `later` and Kinds of pick "Back from 15 December". A whole order
+  kept before 13 Dec (forYouOrder), or sent by a page loaded before then, is read without kinds added since (wholeAsPlaces), so the
+  new kind follows the order above and is never "changed" at a level that did not place it. PICKS_VERSION 5 re-picks everyone once
+  (D-PK-3).
+- Not measured: how often it fills a place; the log (pick_days) keeps its candidates from its first day.
+- Code: `src/data.ts` (FOR_YOU_KINDS, YEAR_END, yearOf, YEAR_LEAST, YEAR_MEAN, YEAR_WEIGHT, yearRating, YEAR_BACK, TIMELY.year, ABOUT_THEM.year, timelyAt, reasonOf, wholeAsPlaces,
+  PICKS_VERSION), `worker/foryou.ts` (yearSearch, yearRanked, YEAR_PAGES, candidates, goingHere), `worker/api.ts` (placesOf), `src/settings.tsx` (ABOUT,
+  noneOf), `src/home.tsx` (whyOf, noneOf), `tests/api.test.mjs`, `tests/aiom.test.mjs`
 
 ## A year in review
 

@@ -5,7 +5,7 @@ import {skip, skippedOf} from './drift';
 import {ACCENTS, HUB_NEED, LEFT_SAID, MEMBER_KINDS, busySaid, heardNow, hubNeedsOf, hubReached, inAbout, leftOf, needsOf as needsOfPeople, actsOn, untilReset, SIGNIN_LAST} from '../src/data';
 import {FOR_YOU_KINDS, PAUSED_HEARD, PICKABLE, SHELF_TITLES, WAS, current as currentRows, defaultAddons, defaultRows, defaultSettings, isPlace, PLACE_SHOWN, STARTING_BUDGET, AUDIO_MODES, SUBTITLE_MODES, WATCHED, labelNamed, pickable, storedWatched, slug, traktRows} from '../src/data';
 import {yearShown} from '../src/data';
-import {PICK_ORDER, START, changesFrom, groupHome, groupsInOrder, hubHome, movesFrom, orderOf, ownOn, peopleInOrder, personBase, settingsOf, sharesFor, withKids} from '../src/data';
+import {PICK_ORDER, START, changesFrom, groupHome, groupsInOrder, hubHome, ownOn, peopleInOrder, personBase, settingsOf, sharesFor, wholeAsPlaces, withKids} from '../src/data';
 import type {Addon, FolderChange, HomeChange, Hub, Kept, Overrides, Row, Settings} from '../src/data';
 import {settle, unsettledIn} from './homes';
 import type {Player} from './members';
@@ -148,7 +148,7 @@ async function homeOf(body: Body, before: Kept | null, rows: Row[] | null, picks
    places kept (a page loaded before they were kept sends none). */
 function placesOf(settings: Overrides, before: Overrides | undefined, above: () => string[]): Overrides {
   if (settings.forYouPlaces !== undefined && asValue(settings.forYouPlaces) !== asValue(before?.forYouPlaces ?? null)) return settings;
-  if (asValue(settings.forYouOrder ?? null) !== asValue(before?.forYouOrder ?? null)) return {...settings, forYouPlaces: settings.forYouOrder === undefined ? [] : movesFrom(orderOf(settings.forYouOrder), above())};
+  if (asValue(settings.forYouOrder ?? null) !== asValue(before?.forYouOrder ?? null)) return {...settings, forYouPlaces: settings.forYouOrder === undefined ? [] : wholeAsPlaces(settings.forYouOrder, above())};
   const {forYouPlaces: _, ...rest} = settings;
   return before?.forYouPlaces ? {...rest, forYouPlaces: before.forYouPlaces} : rest;
 }

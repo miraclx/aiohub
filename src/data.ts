@@ -130,9 +130,10 @@ export interface Device {id: string; app: string; name: string; seen: string; pl
    release's day is not their country's (none listed for it, or no country known for them), so it is TMDB's own date for the film, and
    this is the country listed with that day (two letters, lower case; the US first), said with it; `n`: how
    many of theirs (titles on their watchlist in a chart, films of someone remembered they saw); `since`: when someone in the news was
-   first in it (unix seconds), for its T as the day goes on (timelyAt). `parts` and `score`: how it scored
+   first in it (unix seconds), for its T as the day goes on (timelyAt); `genres`: the genres they watch most that much of a row of
+   the year's best is in (Best of the year). `parts` and `score`: how it scored
    (scoreOf), kept so the site can lay the day out again by another order without asking anything. */
-export interface Why {title?: string; seen?: number; who?: string; more?: number; how?: 'downloaded' | 'played' | 'saved' | 'partly'; list?: true; had?: string[]; out?: string; where?: string; n?: number; since?: number}
+export interface Why {title?: string; seen?: number; who?: string; more?: number; how?: 'downloaded' | 'played' | 'saved' | 'partly'; list?: true; had?: string[]; out?: string; where?: string; n?: number; since?: number; genres?: string[]}
 /* `from`: the title a row from what they watched goes on ('m603'), where that is not its `seed` (More with an actor, whose seed is the
    actor: the newest title of theirs the actor is in), for the cap of PER_TITLE rows a title (arrange). */
 export interface Shown {key: string; kind: string; name: string; why?: Why; seed?: string; from?: string; keep?: boolean; parts?: Partial<Parts>; score?: number}
@@ -1036,7 +1037,7 @@ export const FOR_YOU_KINDS: {id: string; title: string; now?: true; ask?: true}[
   {id: 'because', title: 'Because you watched'}, {id: 'pickup', title: 'Pick back up'},
   {id: 'remember', title: 'Remembering someone', now: true}, {id: 'actor', title: 'More with an actor'},
   {id: 'crew', title: 'More from a director'}, {id: 'seasonal', title: 'Seasonal', now: true},
-  {id: 'new', title: 'New to stream', now: true}, {id: 'top10', title: 'Top 10', now: true},
+  {id: 'year', title: 'Best of the year', now: true}, {id: 'new', title: 'New to stream', now: true}, {id: 'top10', title: 'Top 10', now: true},
   {id: 'genres', title: 'Your genres'}, {id: 'different', title: 'Something different'},
   {id: 'talked', title: 'Someone in the news', now: true, ask: true},
 ];
@@ -1064,12 +1065,22 @@ export function settingsOf(...levels: (Partial<Settings> | undefined)[]): Settin
 /* One level's places in the order of kinds: as kept (forYouPlaces), else from the whole order it kept before 13 Dec 2026 (forYouOrder)
    against the order above as it is now (movesFrom), the same every time until they are kept (worker/homes.ts). The order is each
    level's places on the one above, from PICK_ORDER (learned:D-HM-1). */
-export const placesFrom = (level: Partial<Settings> | undefined, above: string[]): {id: string; after: string | null}[] => level?.forYouPlaces ?? (level?.forYouOrder !== undefined ? movesFrom(orderOf(level.forYouOrder), above) : []);
+export const placesFrom = (level: Partial<Settings> | undefined, above: string[]): {id: string; after: string | null}[] => level?.forYouPlaces ?? (level?.forYouOrder !== undefined ? wholeAsPlaces(level.forYouOrder, above) : []);
+/* The kinds there were while an order of kinds was kept whole (forYouOrder, until 13 Dec 2026). */
+const KEPT_WHOLE = ['series', 'ahead', 'because', 'pickup', 'remember', 'actor', 'crew', 'seasonal', 'new', 'top10', 'genres', 'different', 'talked'];
+/* A whole order (forYouOrder: kept before 13 Dec 2026, or sent by a page loaded before then) as places on the order above (movesFrom). A
+   kind added since (Best of the year, 17 Dec 2026) that the order never had is no place of its own: it follows the order above, as a
+   row added above arrives in its place (learned:D-HM-1), so it never shows as changed there and moves no kind the order did keep. */
+export function wholeAsPlaces(saved: string[], above: string[]): {id: string; after: string | null}[] {
+  const had = (id: string) => KEPT_WHOLE.includes(id) || saved.includes(id);
+  return movesFrom(orderOf(saved).filter(had), above.filter(had));
+}
 export const orderAt = (levels: (Partial<Settings> | undefined)[]) => levels.reduce<string[]>((order, level) => ordered(order, placesFrom(level, order)), [...PICK_ORDER]);
 /* The kinds not picked from: those switched off, and those off until asked for that nobody asked for. */
 export const offOf = (settings: {forYouOff?: string[]; forYouOn?: string[]}): string[] => [...new Set([...settings.forYouOff ?? [], ...FOR_YOU_KINDS.filter(kind => kind.ask && !settings.forYouOn?.includes(kind.id)).map(kind => kind.id)])];
 /* The one order of the kinds, nobody having changed it: finishing something of theirs, then what is about to happen, then what they
-   just watched, then the people behind what they watch, then the world (the season, what is new, the charts), then the fillers. */
+   just watched, then the people behind what they watch, then the world (the season, the year's best, what is new, the charts), then
+   the fillers. */
 export const PICK_ORDER = FOR_YOU_KINDS.map(kind => kind.id);
 // The two orders there were until 8 Dec 2026 (For you's, then Right now's), for reading one saved then.
 const SIDES = [['series', 'because', 'pickup', 'crew', 'genres', 'different'], ['ahead', 'seasonal', 'new', 'top10', 'remember', 'talked']];
@@ -1093,14 +1104,14 @@ export function orderOf(saved: string[] = []): string[] {
 /* ---------- the day's picks: one pool, scored (learned:D-PK-1) ---------- */
 /* What a pick scored, by part (the Worker works out A, T, Q and F: foryou.ts; K is the order's, so the site can lay the day out again
    by an order being edited, asking nothing):
-   K  the kind's place in the order (weightOf), 0 to 24;
+   K  the kind's place in the order (weightOf), 0 to 26;
    A  how much it is about them: their watchlist, a series or people they watch, what they watched lately, 0 to 40;
    T  how timely it is: a release or a death near, the season, this week's chart, a title they just finished, 0 to 30;
    Q  how good the row is: how full, how well rated, 0 to 6 (a tiebreaker within a kind, never a reason on its own);
    F  fresh first: 5 less for each of the last three days it was shown, for every pick. It only orders: the bar is checked on the
       score before it (clears), so a row is never off Home for having been shown. */
 export interface Parts {K: number; A: number; T: number; Q: number; F: number}
-/* K: two for each kind below it in the order. Moving a kind from last to first (24) is worth about "watched it last week" or "out in
+/* K: two for each kind below it in the order. Moving a kind from last to first (26) is worth about "watched it last week" or "out in
    six days": the order steers, a strong reason still wins. A kind switched off keeps its place, so no other kind's weight moves. */
 export const weightOf = (order: string[], kind: string) => {const at = order.indexOf(kind); return at < 0 ? 0 : 2 * (order.length - 1 - at);};
 /* The parts' formulas, each a sentence (learned:D-PK-1; the Worker gives them what it read: foryou.ts, candidates and goingFrom). */
@@ -1131,6 +1142,9 @@ export const ABOUT_THEM = {
   seasonal: (theirs: boolean) => theirs ? 15 : 0,
   // A Top 10 or what is new to stream with a title of it on their watchlist.
   listed: (theirs: number) => theirs ? 10 : 0,
+  // The year's best: 15 by how much of the row (its first ten) is in the genres they watch most (`share`, 0 to 1), a weak reason as
+  // their genres' row is; and 10 with a title of it on their watchlist, as a Top 10's.
+  year: (share: number, theirs: number) => 15 * share + (theirs ? 10 : 0),
   // Their genres, something different: chosen by their watching, a weak reason.
   genre: () => 15,
 };
@@ -1156,7 +1170,23 @@ export const TIMELY = {
   // day), fading smoothly (half a cosine) to none FRESH_FOR after, so the next day it sits where it would anyway. 29.5 two hours on,
   // 25.6 at six, 15 at twelve.
   finished: (ago: number) => ago >= FRESH_FOR ? 0 : 15 * (1 + Math.cos(Math.PI * Math.max(0, ago) / FRESH_FOR)),
+  // The year's best, on `day` (YYYY-MM-DD): 24 on the first day of YEAR_END, rising evenly to 30 on its last (as timely as a release
+  // on its day), none outside it.
+  year: (day: string) => {const year = yearOf(day); if (!year) return 0; const from = `${year}-${YEAR_END.from}`, all = daysFrom(from, `${year}-${YEAR_END.to}`); return 24 + 6 * daysFrom(from, day) / all;},
 };
+/* The weeks the year's best is picked in (MM-DD, inclusive), each year: from mid-December to the year's last day. */
+export const YEAR_END = {from: '12-15', to: '12-31'};
+/* How the year's best is ranked: TMDB is asked for what is rated YEAR_LEAST or more, most voted first (worker/foryou.ts, yearSearch),
+   and the hub ranks it by a weighted rating, the IMDb Top 250 formula: wr = v/(v+m)·R + m/(v+m)·C, R a title's average, v its votes,
+   C YEAR_MEAN and m YEAR_WEIGHT (by type). An average alone puts titles few people rated on top, fans' votes for an anime or a
+   direct-to-video film over the year's widely seen best; weighed so, a title needs many votes to rise far above the mean
+   (learned:D-PK-8). */
+export const YEAR_LEAST = 7, YEAR_MEAN = 6.8, YEAR_WEIGHT = {movie: 2000, series: 600};
+export const yearRating = (type: 'movie' | 'series', average: number, votes: number) => {const m = YEAR_WEIGHT[type]; return votes / (votes + m) * average + m / (votes + m) * YEAR_MEAN;};
+/* What Kinds of pick says of the year's best outside its weeks (YEAR_END.from, in words). */
+export const YEAR_BACK = 'Back from 15 December';
+/* The year whose best is picked on `day` (YYYY-MM-DD), '' outside YEAR_END. */
+export const yearOf = (day: string) => day.slice(5) >= YEAR_END.from && day.slice(5) <= YEAR_END.to ? day.slice(0, 4) : '';
 /* The kinds a title they watched seeds (a pick's `seed`): the ones a finish can bring, and the ones a fresh watch makes timely. */
 export const SEEDED = ['because', 'series', 'crew', 'actor'];
 /* How long a finished title stays timely (TIMELY.finished), in seconds: about a day. */
@@ -1177,7 +1207,8 @@ export const daysFrom = (day: string, to: string) => Math.round((Date.parse(`${t
      the title is about them and fades over a month (recency); T is whether now is its moment, and is gone in a day;
    - a big release (`why.out`, its day where they watch): TIMELY.ahead, by the days to it, with its A;
    - someone remembered (`why.seen`, when they died): TIMELY.death; someone in the news (`why.since`): TIMELY.news;
-   - the season (by its key): TIMELY.season, by whether the day is in its heart;
+   - the season (by its key): TIMELY.season, by whether the day is in its heart; the year's best: TIMELY.year, by the day (none once
+     the year is over);
    - anything else (a Top 10, New to stream, a pick made before it said what its T goes by): as it is. */
 export function timelyAt<T extends {kind: string; key?: string; why?: Why; parts?: Partial<Parts>}>(pick: T, at: number): T {
   const why = pick.why ?? {}, {T: was, ...parts} = pick.parts ?? {}, days = (from: number) => (at - from) / 86400;
@@ -1187,6 +1218,7 @@ export function timelyAt<T extends {kind: string; key?: string; why?: Why; parts
     : pick.kind === 'remember' && why.seen ? TIMELY.death(days(why.seen))
     : pick.kind === 'talked' && why.since ? TIMELY.news(days(why.since))
     : season ? TIMELY.season(inHeart(season, isoAt(at)))
+    : pick.kind === 'year' ? TIMELY.year(isoAt(at))
     : was;
   const rounded = T === undefined ? undefined : Math.round(T * 10) / 10;
   return {...pick, parts: rounded ? {...parts, T: rounded} : parts};
@@ -1205,8 +1237,9 @@ export const BAR = 40, REASON = 15, PER_KIND = 3, PER_TITLE = 2;
    (foryou.ts, placesOf): bumped with a change to them, it makes every Home a change, re-picked once through the changes queue, one
    person a run (learned:D-PK-3). 2: the one pool of 8 Dec 2026. 3: the vetted formula of 9 Dec 2026 (the bar before F, F on every row,
    each place the best, a release with nothing of theirs 20 at most, a Before row over at T 0 or once its film is seen, series slots).
-   4: a title just finished is timely (TIMELY.finished), every T rolls with the clock (timelyAt), two rows a title (11 Dec 2026). */
-export const PICKS_VERSION = 4;
+   4: a title just finished is timely (TIMELY.finished), every T rolls with the clock (timelyAt), two rows a title (11 Dec 2026).
+   5: Best of the year, a kind of its own after the season, which also raises K by 2 for every kind above it (17 Dec 2026). */
+export const PICKS_VERSION = 5;
 const tenth = (n: number) => Math.round(n * 10) / 10;
 export function scoreOf<T extends {kind: string; parts?: Partial<Parts>}>(pick: T, order: string[]): T & {parts: Parts; score: number} {
   const {A = 0, T = 0, Q = 0, F = 0} = pick.parts ?? {}, K = weightOf(order, pick.kind);
@@ -1267,7 +1300,7 @@ export function regionName(code: string): string {
 }
 export function reasonOf(pick: {kind: string; why?: Why}, mine = true, now = Date.now()): string {
   if (!pick.why) return '';
-  const {title = '', seen, who = '', more = 0, how, list, had = [], out, where, n = 0} = pick.why, you = mine ? 'you' : 'they', your = mine ? 'your' : 'their', youve = mine ? 'you’ve' : 'they’ve';
+  const {title = '', seen, who = '', more = 0, how, list, had = [], out, where, n = 0, genres = []} = pick.why, you = mine ? 'you' : 'they', your = mine ? 'your' : 'their', youve = mine ? 'you’ve' : 'they’ve';
   const midnight = (at: number) => new Date(at).setHours(0, 0, 0, 0), daysTo = (at: number) => Math.round((midnight(at) - midnight(now)) / 86_400_000);
   const short = (at: number) => new Date(at).toLocaleDateString(undefined, {day: 'numeric', month: 'short', ...(new Date(at).getFullYear() !== new Date(now).getFullYear() ? {year: 'numeric'} : {})});
   const dayOf = (iso: string) => Date.parse(`${iso}T12:00:00`), on = (at: number) => {const days = -daysTo(at); return days <= 0 ? 'today' : days === 1 ? 'yesterday' : days < 7 ? `on ${new Date(at).toLocaleDateString(undefined, {weekday: 'long'})}` : `on ${short(at)}`;};
@@ -1283,6 +1316,7 @@ export function reasonOf(pick: {kind: string; why?: Why}, mine = true, now = Dat
     talked: [more > 1 && `${more} times as many readers as usual`],
     seasonal: [!!had.length && `${you} ${how === 'played' ? 'played' : 'watched'} ${had[0]}`, out && daysTo(dayOf(out)) > 1 ? `${daysTo(dayOf(out))} days to ${title.replace(/ movies$/, '')}` : 'in season'],
     top10: [n > 0 && `${n} on ${your} watchlist`, `this week in ${title}`],
+    year: [n > 0 && `${n === 1 ? 'one is' : `${n} are`} on ${your} watchlist`, !!genres.length && `${said(genres)}, which ${you} watch most`, `the best of ${title} ${you} haven’t seen`],
     new: [n > 0 && `${n === 1 ? 'one is' : `${n} are`} on ${your} watchlist`, `out to stream lately in ${title}`],
     genres: [`most of what ${you} watch lately is ${title}`],
     different: ['a change from the usual'],
