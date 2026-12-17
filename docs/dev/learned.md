@@ -1026,6 +1026,9 @@ notifications, GR the source graph, TS the test suite, VR the right file first) 
 - Evidence: test taps, 2 Dec; one show, 30 Nov.
 - Confidence: measured, 1 case each.
 - Led to: the watchlist goes by the taps that do arrive; [players.md](players.md) says both.
+- Amended 18 Dec, by the owner and the hub's records: Strand's Favorite does reach the hub. Watchlist taps from Strand on a Mac
+  arrived from 2 to 11 Dec (films, series and episodes, and one taken off). The 2 Dec reading was wrong. Its own Watchlist is
+  another thing: it goes to the tracker set in Strand, never through the hub.
 - Code: `worker/front.ts`
 
 ### L-PL-02 Which apps follow the server's subtitle choice
