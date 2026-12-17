@@ -8515,7 +8515,8 @@ test('Before a big release goes by its day in cinemas in each person’s country
   });
   fake.coming = [{id: 5501, title: 'Assemble: Doomsday', release_date: inDays(9)}, {id: 5401, title: 'Spice: Part Three', release_date: inDays(10)}];
   // Big releases alone (no remembrance, season, chart or row from her own watching to outscore them).
-  const OFF = ['series', 'because', 'pickup', 'remember', 'actor', 'crew', 'seasonal', 'new', 'top10', 'genres', 'different', 'talked'];
+  // Every kind but Before a big release (Best of the year too: from 15 Dec it would take a place of its own).
+  const OFF = ['series', 'because', 'pickup', 'remember', 'actor', 'crew', 'seasonal', 'new', 'top10', 'genres', 'different', 'talked', 'year'];
   assert.equal((await owner('PUT', '/api/hub', {...pristine, defaults: {...pristine.defaults, forYouOff: OFF}})).status, 200);
   const kept = () => {const row = sql("SELECT items FROM rows_cache WHERE kind = 'moments'")[0]; return row ? JSON.parse(row.items) : {};};
   // (A fresh look: what TMDB said was coming, kept by an earlier look today, is let go.)
@@ -8552,9 +8553,11 @@ test('Before a big release goes by its day in cinemas in each person’s country
     assert.deepEqual((await pickedOn('Austin, US', 0)).placed.sort(), [['ahead:5400', 20, inDays(10), undefined], ['ahead:5500', 20, inDays(9), undefined]]);
     // A week after Spice is out in Nigeria it is as timely as on its day (30, so 20 for her), and so is Assemble six days after.
     assert.deepEqual((await pickedOn('Lagos, NG', 14)).placed.map(([key, T, out]) => [key, T, out]).sort(), [['ahead:5400', 20, inDays(7)], ['ahead:5500', 20, inDays(8)]]);
-    // Twelve and thirteen days after it there, 3 a day less after its week: under the bar (40, with a reason of 15) for someone with
-    // nothing of either series of their own, so neither is on her Home in Nigeria; in the US, ten and eleven days after, both still are.
-    assert.deepEqual(await pickedOn('Lagos, NG', 20), {placed: [], under: [['ahead:5500', 15], ['ahead:5400', 12]]});
+    // Twelve and thirteen days after it there, 3 a day less after its week (15 and 12) for someone with nothing of either series of their
+    // own: since Best of the year came in under Seasonal, Before a big release weighs 24 (learned:D-PK-8), so at 15 Assemble still just
+    // clears the bar (40, with a reason of 15) and Spice, at 12, is under it, off her Home in Nigeria; in the US, ten and eleven days
+    // after, both still are.
+    assert.deepEqual(await pickedOn('Lagos, NG', 20), {placed: [['ahead:5500', 15, inDays(8), undefined]], under: [['ahead:5400', 12]]});
     assert.deepEqual((await pickedOn('Austin, US', 20)).placed, [['ahead:5400', 20, inDays(10), undefined], ['ahead:5500', 18, inDays(9), undefined]]);
     // No day for her country (Ghana here), or no country known yet: TMDB's own date for the film, said with the country that has it.
     for (const place of ['Accra, GH', null]) assert.deepEqual((await pickedOn(place, 0)).placed.sort(), [['ahead:5400', 20, inDays(10), 'us'], ['ahead:5500', 20, inDays(9), 'us']], String(place));
@@ -11644,7 +11647,7 @@ test('a backup: the manager’s part holds the hub, and what only a person may s
   assert.ok(backup.tables.people.rows.some(row => row.id === 'ada' && row.pass === undefined));
   // Whether someone left the hub goes with them (migrations/0086_leaving.sql): restored, they are still away.
   assert.ok(backup.tables.people.rows.every(row => typeof row.left_at === 'number')); assert.ok(backup.tables.secrets.rows.some(row => row.kind === 'key:tmdb' && row.value === 'good-tmdb-key'));
-  assert.ok(backup.tables.secrets.rows.some(row => row.owner === 'ada' && row.kind === 'signin' && row.value.password)); assert.equal(backup.hub.server, 'aiosserverid'); assert.ok(backup.schema.startsWith('0097'));
+  assert.ok(backup.tables.secrets.rows.some(row => row.owner === 'ada' && row.kind === 'signin' && row.value.password)); assert.equal(backup.hub.server, 'aiosserverid'); assert.ok(backup.schema.startsWith('0098'));
   assert.ok((await owner('GET', '/api/state')).body.hub.jobs.backupAt > 0, 'when it was made, for General');
   // Sealed with the passphrase: it opens with that alone; not with another, a byte changed, cut short, or from a newer version.
   const file = await seal(PHRASE, backup), sealed = JSON.parse(file); assert.ok(!file.includes(PLANTED) && !file.includes('good-tmdb-key'));

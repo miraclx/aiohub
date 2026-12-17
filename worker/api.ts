@@ -2353,7 +2353,7 @@ async function routed(request: Request, env: Env, url: URL, ctx?: ExecutionConte
       // zone, never where the request seems to come from (wrong behind a VPN). Kept only when it moves. What a notification's evening, and a
       // year's latest night, go by; none known, UTC.
       const zone = !who.person && !who.manager?.beside ? knownZone(request.headers.get('x-time-zone')) : null;
-      if (zone) {const kept = logged('zone', keepZone(env, who.hub.id, zone).run()); if (ctx) ctx.waitUntil(kept); else await kept;}
+      if (zone) {if (ctx) ctx.waitUntil(logged('zone', keepZone(env, who.hub.id, zone).run())); else await logged('zone', keepZone(env, who.hub.id, zone).run());}
       return reply(await state(env, who) ?? bad(401, 'Sign in first'));
     }
     // TEMPORARY, until 17 Dec 2026 (front.ts, heardTracks, which says how to remove it): what the hub's apps report of the tracks they
