@@ -4147,14 +4147,14 @@ test('kinds of pick in order: a kind placed at a level stays there, the rest fol
   const whole = ['different', ...PICK_ORDER.filter(kind => kind !== 'different')], kept = {forYouOrder: whole};
   assert.deepEqual(order(defaultSettings(), kept), whole); assert.deepEqual(placesFrom(kept, PICK_ORDER), [{id: 'different', after: null}]);
   // Kept as places, a change of the hub's order reaches the group for each kind it did not place.
-  const placed = {forYouPlaces: placesFrom(kept, PICK_ORDER)}, moved = {...defaultSettings(), forYouPlaces: [{id: 'talked', after: 'series'}]};
-  assert.deepEqual(order(moved, placed).slice(0, 3), ['different', 'series', 'talked']); assert.deepEqual(orderAt([moved, {forYouPlaces: []}]).slice(0, 2), ['series', 'talked'], 'empty: following every kind');
+  const placed = {forYouPlaces: placesFrom(kept, PICK_ORDER)}, moved = {...defaultSettings(), forYouPlaces: [{id: 'talked', after: 'ahead'}]};
+  assert.deepEqual(order(moved, placed).slice(0, 3), ['different', 'ahead', 'talked']); assert.deepEqual(orderAt([moved, {forYouPlaces: []}]).slice(0, 2), ['ahead', 'talked'], 'empty: following every kind');
   // Where each kind is from, its switch or its place, whichever was set nearest; and this level's places, for its pills.
   const at = {defaults: hub, groups: [{id: 'g', name: 'G', rows: null, settings: {...group, forYouKinds: {crew: false}}}], people: []}, person = {...newPerson(at, 'Ada', 'g'), settings: own};
   const {kinds, places, placedAt} = resolve(at, at.groups[0], person);
   assert.deepEqual([kinds.genres, kinds.seasonal, kinds.top10, kinds.crew, kinds.because], ['own', 'group', 'hub', 'group', 'hub']); assert.deepEqual(places, own.forYouPlaces); assert.equal(placedAt.top10, 'hub');
 });
-test('picks: one pool scored by the order as a weight, about them and timely, over a bar before F, the places to the kinds in their order one each a round, three of a kind at most (the 8 Dec replay, the 9 Dec vet); an order saved before carries over', {skip: !process.features.typescript}, async () => {
+test('picks: one pool, each pick scored by its parts, good enough with a reason of its own, the places down the order of kinds, three of a kind at most (the 8 Dec replay, the 9 Dec vet); an order saved before carries over', {skip: !process.features.typescript}, async () => {
   const {registerHooks} = await import('node:module');
   const hooks = registerHooks({load: (url, context, next) => url.endsWith('.json') ? {format: 'module', source: `export default ${readFileSync(new URL(url), 'utf8')}`, shortCircuit: true} : next(url, context)});
   const {ABOUT_THEM, PICK_ORDER, TIMELY, arrange, clears, directorRow, offOf, orderOf, reasonOf, recency, scoreOf, weightOf} = await import('../src/data.ts'); hooks.deregister();
@@ -4392,36 +4392,35 @@ test('picks: Best of the year, from 15 Dec to the 31st, timely rising to the las
 });
 /* After a finished watch (worker/foryou.ts, again): the places are filled again by the daily pick's own rule, over the day's pool and what
    the finish brings, never one place by a rule of its own (owner, 11 Dec). */
-test('a finished watch works the daily rows out again by the daily rule: the day’s pool and the finish’s candidates, each place the best left, kept places as they are', {skip: !process.features.typescript}, async () => {
+test('a finished watch works the daily rows out again by the daily rule: the day’s pool and the finish’s candidates, down the order of kinds, kept places as they are', {skip: !process.features.typescript}, async () => {
   const {choose} = await bundled("export {choose} from './worker/foryou';"), PLACES = ['p1', 'p2', 'p3', 'p4', 'p5'], none = new Map();
-  // A candidate as the pick finds it: Q 3 (a full row of middling titles), K by the kind's place in the default order.
-  const c = (kind, key, A) => ({pick: {kind, key: `${kind}:${key}`, name: key, type: 'movie', serve: `foryou_${kind}_${key}`, parts: {A}}, titles: 20, quality: 0});
-  // The day: five rows over the bar, 59, 57, 53, 48 and 44, and one more (43) as an option; the day's pool as kept, places first.
-  const found = [c('series', 'r1', 30), c('ahead', 'r2', 30), c('because', 'r3', 28), c('pickup', 'r4', 25), c('crew', 'r5', 27), c('actor', 'r6', 24)];
+  // A candidate as the pick finds it: Q 3 (a full row of middling titles), K by the kind's place in the default order (Before a big
+  // release 26, Because 22, a series 20, Pick back up 18, an actor 12, a director 10).
+  const c = (kind, key, A, T) => ({pick: {kind, key: `${kind}:${key}`, name: key, type: 'movie', serve: `foryou_${kind}_${key}`, parts: {A, ...(T ? {T} : {})}}, titles: 20, quality: 0});
+  // The day: six candidates, each with a reason of its own (the release in its weeks); the places go down the order, the director's
+  // (lowest in it) an option.
+  const found = [c('series', 'r1', 30), c('ahead', 'r2', 30, 20), c('because', 'r3', 28), c('pickup', 'r4', 25), c('crew', 'r5', 27), c('actor', 'r6', 24)];
   const keys = picks => PLACES.map(place => picks[place]?.key ?? null), dayOf = (chosen, kept = {}) => [...PLACES.flatMap(place => chosen.picks[place] ?? kept[place] ? [chosen.picks[place] ?? kept[place]] : []), ...chosen.pool];
   const daily = choose(found, PLACES, none);
-  assert.deepEqual([keys(daily.picks), PLACES.map(place => daily.picks[place].score), daily.pool.map(pick => pick.key)], [['series:r1', 'ahead:r2', 'because:r3', 'pickup:r4', 'crew:r5'], [59, 57, 53, 48, 44], ['actor:r6']]);
+  assert.deepEqual([keys(daily.picks), PLACES.map(place => daily.picks[place].score), daily.pool.map(pick => pick.key)], [['ahead:r2', 'because:r3', 'series:r1', 'pickup:r4', 'actor:r6'], [79, 53, 53, 46, 39], ['crew:r5']]);
   const day = dayOf(daily);
   // Nothing new: the same Home, in the same order.
   assert.deepEqual(keys(choose([], PLACES, none, {}, undefined, day).picks), keys(daily.picks));
-  // Its new candidate outscores the third row (56): it takes the third place, the rows under it move down one, and the one that goes is
-  // the lowest-scoring (crew:r5), not whatever held the bottom place before.
+  // A new Because better than the day's (56 over 53): Because's first, the rest of the order after it, the last kind's row an option.
   {const {picks, pool, all} = choose([c('because', 'new', 31)], PLACES, none, {}, undefined, day);
-    assert.deepEqual(keys(picks), ['series:r1', 'ahead:r2', 'because:new', 'because:r3', 'pickup:r4']); assert.equal(picks.p3.score, 56);
-    assert.deepEqual(pool.map(pick => pick.key), ['crew:r5', 'actor:r6'], 'the lowest-scoring row goes back among the options');
+    assert.deepEqual(keys(picks), ['ahead:r2', 'because:new', 'because:r3', 'series:r1', 'pickup:r4']); assert.equal(picks.p2.score, 56);
+    assert.deepEqual(pool.map(pick => pick.key), ['crew:r5', 'actor:r6'], 'the rows of the kinds lowest in the order go back among the options');
     assert.equal(all.length, 7, 'the day’s log has the day’s pool and the new candidate');}
-  // One under all five (42, over the bar): nothing changes. (The rule before 11 Dec took 5 off what the bottom place held, so this one
-  // would have taken it.)
-  {const {picks, pool} = choose([c('because', 'low', 17)], PLACES, none, {}, undefined, day);
-    assert.deepEqual(keys(picks), keys(daily.picks)); assert.deepEqual(pool.map(pick => [pick.key, pick.score]), [['actor:r6', 43], ['because:low', 42]]);}
-  // What the finish changes of a row in the pool counts: a director's row about it now (A 35, 52) moves above the Pick back up row.
-  assert.deepEqual(keys(choose([c('crew', 'r5', 35)], PLACES, none, {}, undefined, day).picks), ['series:r1', 'ahead:r2', 'because:r3', 'crew:r5', 'pickup:r4']);
-  // A kept place stays as it is, whatever outscores it; the rest are filled around it, best first.
+  // A weaker Because (42) is still Because’s second, above the kinds after it in the order.
+  assert.deepEqual(keys(choose([c('because', 'low', 17)], PLACES, none, {}, undefined, day).picks), ['ahead:r2', 'because:r3', 'because:low', 'series:r1', 'pickup:r4']);
+  // What the finish changes of a row in the pool counts, but never moves its kind: a director's row about it now (A 35) is still last.
+  assert.deepEqual(keys(choose([c('crew', 'r5', 35)], PLACES, none, {}, undefined, day).picks), keys(daily.picks));
+  // A kept place stays as it is; the rest are filled around it, down the order.
   {const kept = {p3: {...daily.picks.p3, keep: true}}, held = choose(found, PLACES, none, kept), {picks} = choose([c('because', 'new', 31)], PLACES, none, kept, undefined, dayOf(held, kept));
-    assert.deepEqual(keys(picks), ['series:r1', 'ahead:r2', null, 'because:new', 'pickup:r4']); assert.ok(!('p3' in picks), 'the kept place is the caller’s to keep');}
+    assert.deepEqual(keys(picks), ['ahead:r2', 'because:new', null, 'because:r3', 'pickup:r4']); assert.ok(!('p3' in picks), 'the kept place is the caller’s to keep');}
   // Three of a kind at most, as at the daily pick: a fourth Because is an option, never a row.
   {const three = choose([c('because', 'x', 31), c('because', 'y', 30)], PLACES, none, {}, undefined, day);
-    assert.deepEqual(keys(three.picks), ['series:r1', 'ahead:r2', 'because:x', 'because:y', 'because:r3']); assert.equal(Object.values(three.picks).filter(pick => pick.kind === 'because').length, 3);}
+    assert.deepEqual(keys(three.picks), ['ahead:r2', 'because:x', 'because:y', 'because:r3', 'series:r1']); assert.equal(Object.values(three.picks).filter(pick => pick.kind === 'because').length, 3);}
 });
 test('kinds of pick: each kind switched at a level on its own, over the level above; a list saved before counts as that level\'s switches', {skip: !process.features.typescript}, async () => {
   const {registerHooks} = await import('node:module');
@@ -4438,7 +4437,7 @@ test('kinds of pick: each kind switched at a level on its own, over the level ab
   // Lists saved before (forYouOff, forYouOn) read as that level's switches, and only those kinds: the rest follow the level above.
   assert.deepEqual(switchesOf({forYouOff: ['because', 'crew'], forYouOn: ['talked']}), {because: false, crew: false, talked: true});
   assert.deepEqual(offOf(settingsOf({forYouOff: ['seasonal']}, {}, {forYouOff: ['because']})).sort(), ['because', 'seasonal', 'talked']);
-  assert.deepEqual(offOf(settingsOf({forYouOff: ['seasonal', 'top10', 'crew']})), ['crew', 'seasonal', 'top10', 'talked'], 'a hub\'s list as it was');
+  assert.deepEqual(offOf(settingsOf({forYouOff: ['seasonal', 'top10', 'crew']})), ['seasonal', 'crew', 'top10', 'talked'], 'a hub\'s list as it was');
   // A switch saved since wins over the list saved there before; put together, forYouOff and forYouOn are every kind off and asked for.
   const put = settingsOf({forYouOff: ['seasonal'], forYouKinds: {seasonal: true, new: false}}, {forYouOn: ['talked']});
   assert.deepEqual([put.forYouOff, put.forYouOn, put.forYouKinds.seasonal, put.forYouKinds.talked], [['new'], ['talked'], true, true]);

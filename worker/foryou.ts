@@ -353,8 +353,8 @@ async function goingFrom(ask: Ask, moments: Moment[], open: (item: Moment) => bo
    an hour. Under a limit, by the ratings kept for the first few people of the hub or group, judged as for nobody's country
    (limit.ts, passes: the US's, then where it is from), as a release's day goes by nobody's here. The season is said by its name, with its
    posters once someone's pick today has looked it up, and so is the year's best in its weeks. New to stream and a Top 10 go by where
-   each person watches, so they are said as kinds (`each`). `going`: everything on, best first (the site puts them in places with data.ts, arrange); `pick`: the first over the
-   bar. `barred`: something is going on, and none of it fits. */
+   each person watches, so they are said as kinds (`each`). `going`: everything on, down the order (the site puts them in places with data.ts, arrange); `pick`: what
+   arrange puts first (learned:D-PK-10). `barred`: something is going on, and none of it fits. */
 export type Going = Pick & {posters: string[]; each?: true};
 export async function goingHere(env: Env, hub: string, moments: Moment[], limit: Limit, off: string[], order?: string[], group?: string, time = now()): Promise<{pick: Going | null; going: Going[]; barred: boolean}> {
   const open = (item: Moment) => !off.includes(item.kind), on = moments.filter(open), day = new Date(time * 1000).toISOString().slice(0, 10), season = !off.includes('seasonal') ? seasonOf(day.slice(5)) : undefined;
@@ -376,9 +376,9 @@ export async function goingHere(env: Env, hub: string, moments: Moment[], limit:
     if (shown.length >= ENOUGH) found.push({pick: {kind: 'year', key: `year:${type}`, name: yearName(type, year), type, serve: yearId(type, year), why: {title: year}, parts: {T: tenth(TIMELY.year(day))}}, titles: shown.length, quality: mean(shown), shown});
   }
   for (const kind of ['new', 'top10']) if (!off.includes(kind)) found.push({pick: {kind, key: `${kind}:each`, name: FOR_YOU_KINDS.find(item => item.id === kind)!.title, type: 'movie', parts: {T: TIMELY.chart()}}, titles: 0, quality: 0, shown: [], each: true});
-  const ranked = found.map(item => ({...scoreOf(withQuality(item), orderOf(order)), posters: item.shown.flatMap(title => title.p ? [`https://image.tmdb.org/t/p/w342${title.p}`] : []).slice(0, 20), ...(item.each ? {each: true as const} : {})})).sort((a, b) => b.score - a.score);
+  const ranked = found.map(item => ({...scoreOf(withQuality(item), orderOf(order)), posters: item.shown.flatMap(title => title.p ? [`https://image.tmdb.org/t/p/w342${title.p}`] : []).slice(0, 20), ...(item.each ? {each: true as const} : {})})).sort((a, b) => (b.parts.K - a.parts.K) || b.score - a.score);
   if (ask.writes.length) await env.DB.batch(ask.writes);
-  return {pick: ranked.find(clears) ?? null, going: ranked, barred: !!on.length && !found.some(item => MOMENT_KINDS.includes(item.pick.kind)) && limit !== 'all'};
+  return {pick: arrange(ranked, ['first']).picks.first ?? null, going: ranked, barred: !!on.length && !found.some(item => MOMENT_KINDS.includes(item.pick.kind)) && limit !== 'all'};
 }
 // `a`: the day its newest episode came out; `n`: the next one to come, with its day (ahead.ts reads both); `e`: how many episodes
 // it has (seeding). An answer kept from before they were has none of them, for the day it is kept.
