@@ -19,15 +19,12 @@ import type {Toast} from './ui';
 /* ---------- this browser ---------- */
 const apple = () => /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
 const device = () => /iPad|Macintosh/.test(navigator.userAgent) ? 'iPad' : 'iPhone';
-/* What this browser can do: 'yes'; 'home' (an iPhone or iPad in a browser: from the Home Screen only); 'again' (an iPhone or iPad
-   opened from the Home Screen without them: iOS gives them only to a site added with its web app manifest, which this one has had
-   since 9 Dec, on iOS 16.4 or later; one added before opens on its own without them, and added again it gets them); 'no'. */
-export function pushSupport(): 'yes' | 'home' | 'again' | 'no' {
+/* What this browser can do: 'yes'; 'home' (an iPhone or iPad in a browser: from the Home Screen only); 'no'. */
+export function pushSupport(): 'yes' | 'home' | 'no' {
   if (SAMPLE) return 'yes';
   if (typeof window === 'undefined') return 'no';
   if (apple() && !standalone()) return 'home';
-  const can = 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
-  return can ? 'yes' : apple() ? 'again' : 'no';
+  return 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window ? 'yes' : 'no';
 }
 const permission = (): NotificationPermission => SAMPLE || typeof Notification === 'undefined' ? 'default' : Notification.permission;
 /* Whether this device had notifications on for this hub and person ('' the manager), so a new sign-in here takes them up again. */
@@ -105,7 +102,6 @@ export function ThisDevice({hub, live, toast, who = ''}: {hub: Hub; live: Live; 
   </div>;
   return <div className="push-device">
     {support === 'home' && <p className="small push-home">To get notifications on this {device()}: tap Share, then Add to Home Screen, then open the hub from there.</p>}
-    {support === 'again' && <p className="small push-home">To get notifications here, add the hub to your Home Screen again (it needs iOS 16.4 or later): remove this icon, then in Safari tap Share, then Add to Home Screen, and open it from the new one.</p>}
     {support === 'no' && <p className="muted small">This browser can’t show notifications from the hub. Another browser on this device may.</p>}
     {support === 'yes' && allowed === 'denied' && <p className="warn small push-blocked">{blockedLine((hub.serverName ?? '').trim() || 'AIOHub')}</p>}
     {support === 'yes' && allowed !== 'denied' && <Setting title="This device" hint={who ? 'When someone asks you to watch together, when you’re near or at your daily limit, when Trakt needs you to sign in again, when an app isn’t sending your progress, and when a player is left paused.' : 'Get them here, as the device’s own notifications.'}><button type="button" className="primary small" disabled={busy} onClick={turn}>{busy ? 'Turning on…' : 'Turn on notifications'}</button></Setting>}

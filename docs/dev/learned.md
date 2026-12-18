@@ -900,10 +900,9 @@ notifications, GR the source graph, TS the test suite, VR the right file first, 
 - Code: `worker/push.ts`, `worker/failover.ts` (send, PUSHED), `worker/needs.ts`, `worker/api.ts` (push routes, manifest), `src/push.tsx`, `src/data.ts` (MEMBER_KINDS), `public/sw.js`, `migrations/0088_signins_push.sql`
 - Home: [features.md](features.md), Notifications; [PRIVACY.md](../../PRIVACY.md), Notifications.
 - Amended 18 Dec, by the owner ("on ios when the site is on homescreen for the hub manager, i don't see the push notification
-  component. just ntfy"): an iPhone app from the Home Screen that has no notifications was taken as a browser that can't show them, so
-  the card folded to the ntfy line. iOS gives them only to a site added with its web app manifest (since 9 Dec here), on iOS 16.4 or
-  later; one added before opens on its own without them. Such an app now says to add the hub to the Home Screen again, and the card
-  stays open (src/push.tsx, pushSupport 'again'). Not seen on the owner's iPhone itself: inferred from the card's own rule.
+  component. just ntfy"; notifications there were on and working): folded once this device has them on, the card's one line read
+  "On · 2 devices and ntfy.sh", which says nothing of this device and reads as ntfy alone. It names this device first now: "On · this
+  device, 1 other device and ntfy.sh" (pages.tsx, Notifications).
 
 ### D-NT-2 What a member is told: their daily limit, Trakt, an app gone quiet, a player left paused; nothing else
 - Decided: 9 Dec, by the owner.
@@ -1301,6 +1300,18 @@ notifications, GR the source graph, TS the test suite, VR the right file first, 
 - Led to: nothing to change. The hub stays the only sender of plays to Trakt, MDBList marks stay with the server, and the hub
   does not dedupe.
 - Code: `worker/trakt.ts` (late, deliver), `worker/carry.ts`, `worker/front.ts`
+
+### L-PL-10 Only Odin says which audio and subtitle track it plays
+- Tags: players, odin, strand, nuvio, audio, subtitles
+- Seen: counted from 9 to 17 Dec 2026 on the owner's hub (a temporary count, front.ts heardTracks, asked for by the owner on 9 Dec:
+  "we should know"; removed 18 Dec): every start, stop and progress report, its AudioStreamIndex and SubtitleStreamIndex against the
+  tracks the hub gave that version. Strand and Nuvio sent neither in any report (about 2,000 and 3,700 reports). Odin sent both on start
+  and progress, never on stop: its audio was always the track the hub gave; its subtitle was too, but for one sitting on 13 Dec (about
+  180 progress reports with another subtitle, a change made in the app) and one start on 14 Dec.
+- So: what track someone hears or reads can be known from Odin alone, and only while it plays; for Strand and Nuvio the hub knows
+  only what it gave. Nothing is built on it.
+- Code: none now (the count, its route /api/__report-tracks and its test are gone; its nine rows of counts, rows_cache person
+  'report-tracks', stay until the owner says to delete them).
 
 ### D-SS-1 SubSource subtitles, with the hub's key, beside OpenSubtitles
 - Decided: 8 Dec, by the owner (approved the shape and has a key; he pastes it himself after deploy).

@@ -257,8 +257,6 @@ export function SourcesEditor({hub, resolved: {values, from}, scope, set, reset,
 const SUBSOURCE_KEY = 'https://subsource.net/dashboard/profile';
 // The add-on's own page, where it asks for support (in the note the hub takes out of its files: worker/cue.ts).
 const SUBSOURCE_ADDON = 'https://subsource.strem.top/configure';
-// What one free key allows (learned:D-SS-1: 60 a minute), for the whole hub.
-const SEARCHES = 'A free key covers 7,200 subtitle searches a day, shared by the whole hub.';
 function SubSourceKey({hub, live, toast}: {hub: Hub; live: Live; toast: Toast}) {
   const [value, setValue] = useState(''), [replacing, setReplacing] = useState(false), [ask, setAsk] = useState(false);
   const done = (note: string) => {toast(note); live.apps(); return live.reload();}, failed = (error: Error) => toast(error.message, true);
@@ -271,12 +269,12 @@ function SubSourceKey({hub, live, toast}: {hub: Hub; live: Live; toast: Toast}) 
     <h3 className="sub">Subtitles</h3>
     <ul className="accounts"><li className={!hub.subsource || replacing ? 'stacked' : ''}><div><h3>SubSource</h3>
       <p>{!hub.subsource ? `Optional. ${does}` : absent ? 'Your AIOStreams server doesn’t offer SubSource, so it’s left out. OpenSubtitles goes on.' : does}</p>
-      {/* Before a key: what it costs (who sees what, and how many searches), and where to get one. With one: how many, and the credit
-          (the add-on's own note is taken out of its files: worker/cue.ts). */}
+      {/* Before a key: what it costs (who sees what), and where to get one. With one: the credit (the add-on's own note is taken out
+          of its files: worker/cue.ts). How many lookups a free key allows is in PRIVACY.md: no household comes near it. */}
       {!hub.subsource ? <>
-        <p className="muted small">Its add-on sees the key and which titles are looked up. {SEARCHES}</p>
+        <p className="muted small">Its add-on sees the key and which titles are looked up.</p>
         <p className="muted small"><a className="link" href={SUBSOURCE_KEY} target="_blank" rel="noreferrer">Get a key</a> on subsource.net, in your account’s API tab.</p></>
-        : <p className="muted small">{SEARCHES} <a className="link" href={SUBSOURCE_ADDON} target="_blank" rel="noreferrer">Support the add-on</a></p>}</div>
+        : <p className="muted small"><a className="link" href={SUBSOURCE_ADDON} target="_blank" rel="noreferrer">Support the add-on</a></p>}</div>
       {!hub.subsource ? field('Connect') : replacing ? field('Save') : <button type="button" className="ghost small" onClick={() => {setReplacing(true); setValue('');}}>Replace key</button>}
       {hub.subsource && !replacing && <button type="button" className="ghost small" onClick={() => setAsk(true)}>Remove</button>}</li></ul>
   </>;

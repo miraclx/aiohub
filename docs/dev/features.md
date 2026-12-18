@@ -575,7 +575,7 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](../c
   Any other address (a Discord or Slack webhook, or anything that takes a line of text) the same way: paste, Send a code, type it
   back. Nothing is kept, and nothing but the code is sent, until then; wrong codes are limited like passwords. "Also sent to ntfy.sh",
   with Send a test, Change and Turn off, once it is on. Quiet when fine (learned:D-ST-1): once this device has notifications on (or the
-  browser can't show them at all), and nothing is failing, the card is one line ("On · 2 devices and ntfy.sh · Sent 8 Dec at 12:04")
+  browser can't show them at all), and nothing is failing, the card is one line, this device first where it has them on ("On · this device, 1 other device and ntfy.sh · Sent 8 Dec at 12:04")
   with Change, which opens it. When a device's last one didn't go through it shows that line instead ("The last notification didn’t
   reach one of your devices. On that device, open the hub and turn notifications off and on again."), and when the address's didn't,
   the address's line with Send a test; Change beside, the rest behind it. While this device hasn't them on, the card is whole: this
