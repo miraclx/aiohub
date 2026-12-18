@@ -4,6 +4,24 @@ Newest first. Dates are the commit dates on `main`.
 
 ## 2026-12-18
 
+- Daily rows now go down Kinds of pick. Before, a kind’s place in the list only added a few points to each of its picks, so dragging
+  a kind changed little that you could see. Now two things decide a daily row, each in one place. The hub decides whether a pick is
+  worth a row: it must be about what you watch, or timely, and something of the moment (a release, someone remembered, the season)
+  only while its moment lasts. Your order decides which comes first: the first kind with something worth a row takes Row 1, and so
+  on down, three of a kind at most. Right after you finish something, the rows from it come first for about half a day. Something on
+  Home three days running steps aside for a day. A new hub’s order starts with what has its moment, then what you just watched, then
+  the rest. learned:D-PK-10.
+- Kinds of pick now shows the day itself, kind by kind: what each kind found today (“Your genres · Drama”, “Before a big release ·
+  Dune: Part Three”), the rows it holds, or why it has none (“No row left today”, “Not strong enough today”). Drag a kind and the
+  rows are laid out again at once. The separate Today list is gone, so the day is said once. Your genres and Something different
+  now give rows when you put them high; before, they almost never could. learned:D-PK-10.
+- The daily picks on the hub’s and a group’s Home show their posters, Christmas films and the year’s best too. A person’s Continue
+  Watching, Next Up and Upcoming show their posters as their Home opens, without a tap. learned:D-HM-4.
+- Notifications, when they are on here, say so first: “On · this device, 1 other device and ntfy.sh”. learned:D-NT-1.
+- SubSource under Sources says less: who sees what, and where to get a key.
+- The count of which audio and subtitle tracks apps report has ended. Only Odin reports them; Strand and Nuvio never do.
+  learned:L-PL-10.
+
 - A paused group now quiets its members’ notifications, as pausing one person always has. Someone in a paused group is no longer told
   their daily limit is near or reached, that Trakt needs them to sign in or isn’t taking their plays, that an app isn’t sending their
   progress, or that a player was left paused. Once the group’s pause ends, anything still true is told as usual. What they ask for
