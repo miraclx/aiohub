@@ -705,11 +705,11 @@ await owner.goto(BASE + '/#/hub'); await owner.locator('.rows .row').first().wai
   assert.equal(await owner.getByRole('heading', {name: 'Catalogs'}).count(), 0); assert.equal(await owner.getByRole('heading', {name: 'TMDB', exact: true}).count(), 0);
   assert.deepEqual(await owner.locator('main h3.sub').allTextContents(), ['Debrid accounts', 'Subtitles', 'Stream sources', 'How a stream is listed']);
   // SubSource (learned:D-SS-1), beside the debrid accounts: off until a key is given, with what it costs and where to get a key said beside
-  // the field, in two short lines; once given, never shown again, only replaced or removed (asked first), and one line: how many
-  // searches, and a credit to the add-on, whose own note is taken out of its files (worker/cue.ts).
+  // the field, in two short lines; once given, never shown again, only replaced or removed (asked first), and a credit to the add-on,
+  // whose own note is taken out of its files (worker/cue.ts).
   const subsource = owner.locator('.accounts li', {hasText: 'SubSource'}), KEY = 'browser-subsource-key-1';
   await subsource.getByText('Optional. Subtitles from SubSource beside OpenSubtitles, in each person’s languages.', {exact: true}).waitFor();
-  const searches = 'A free key covers 7,200 subtitle searches a day, shared by the whole hub.', costs = `Its add-on sees the key and which titles are looked up. ${searches}`, credit = `${searches} Support the add-on`;
+  const costs = 'Its add-on sees the key and which titles are looked up.', credit = 'Support the add-on';
   await subsource.getByText(costs, {exact: true}).waitFor(); assert.equal(await subsource.locator('p', {hasText: 'Get a key'}).textContent(), 'Get a key on subsource.net, in your account’s API tab.');
   assert.deepEqual(await subsource.locator('p').allTextContents(), ['Optional. Subtitles from SubSource beside OpenSubtitles, in each person’s languages.', costs, 'Get a key on subsource.net, in your account’s API tab.']);
   assert.equal(await subsource.getByRole('link', {name: 'Get a key'}).getAttribute('href'), 'https://subsource.net/dashboard/profile');
@@ -720,7 +720,7 @@ await owner.goto(BASE + '/#/hub'); await owner.locator('.rows .row').first().wai
   assert.equal(await subsource.getByRole('link', {name: 'Support the add-on'}).getAttribute('href'), 'https://subsource.strem.top/configure');
   assert.ok(!(await owner.content()).includes(KEY), 'never shown again'); assert.equal(await subsource.getByRole('link', {name: 'Get a key'}).count(), 0);
   await shot(owner, '5f-subsource-on');
-  // A Streams server in use without SubSource (`missing`, as the Worker notes it): said in one short line, the searches line kept.
+  // A Streams server in use without SubSource (`missing`, as the Worker notes it): said in one short line, the credit kept.
   await owner.route('**/api/state', async route => {const got = await route.fetch(), body = await got.json(); body.hub.missing = ['subsource']; await route.fulfill({response: got, json: body});});
   await owner.reload(); await subsource.getByText('so it’s left out', {exact: false}).waitFor(); assert.deepEqual(await subsource.locator('p').allTextContents(), ['Your AIOStreams server doesn’t offer SubSource, so it’s left out. OpenSubtitles goes on.', credit]);
   await owner.unroute('**/api/state'); await owner.reload(); await subsource.getByRole('button', {name: 'Replace key'}).waitFor();
@@ -2594,10 +2594,10 @@ const opened = async (page, side, n) => {await serverRows(page, side).nth(n).get
     notifications.length = 0; await device.getByRole('button', {name: 'Send a test'}).click(); await toast(owner).filter({hasText: 'Sent. It should show up here in a moment.'}).waitFor();
     assert.deepEqual(notifications.map(one => one.url), ['/notify/fcm.googleapis.com/fcm/send/browser-owner']);
     // Quiet when fine: on at a device and its last one went through, one line with Change, which opens the card.
-    await owner.reload(); await card.getByText(/^On · 1 device · Sent /).waitFor(); assert.deepEqual(await card.locator('.row-actions button').allTextContents(), ['Change']);
+    await owner.reload(); await card.getByText(/^On · this device · Sent /).waitFor(); assert.deepEqual(await card.locator('.row-actions button').allTextContents(), ['Change']);
     // With the address too and nothing sent to it yet: still the one line (nothing failed). Its last one refused: folded to that line, a red
     // dot, Send a test and Change, this device's part behind Change.
-    routed = withNotify(null); await owner.route('**/api/state', routed); await owner.reload(); await card.getByText(/^On · 1 device and ntfy\.sh · Sent /).waitFor();
+    routed = withNotify(null); await owner.route('**/api/state', routed); await owner.reload(); await card.getByText(/^On · this device and ntfy\.sh · Sent /).waitFor();
     assert.deepEqual(await card.locator('.row-actions button').allTextContents(), ['Change']); assert.equal(await card.locator('.status-line .dot').getAttribute('class'), 'dot ok'); assert.equal(await device.count(), 0);
     for (const [theme, width, height] of SIZES) await looked(owner, 'notify-quiet', theme, width, height, card);
     await owner.unroute('**/api/state', routed); routed = withNotify('none', Math.floor(Date.now() / 1000) - 60); await owner.route('**/api/state', routed); await owner.reload();
@@ -2612,7 +2612,7 @@ const opened = async (page, side, n) => {await serverRows(page, side).nth(n).get
     await card.getByRole('button', {name: 'Change'}).click(); await device.getByRole('switch', {name: 'Notifications on this device'}).waitFor(); await owner.unroute('**/api/state', failed);
     // A new sign-in on this device (as after one ended): the hub has nothing for it, and the page hands it the subscription by itself.
     // (Taken up again by itself, it is sent nothing: only a tap on Turn on notifications sends one.)
-    notifications.length = 0; sqlLocal("DELETE FROM pushes WHERE person = '#hub'"); await owner.reload(); await card.getByText(/^On · 1 device · Nothing sent yet$/).waitFor({timeout: 10_000}); assert.equal(held(), 1);
+    notifications.length = 0; sqlLocal("DELETE FROM pushes WHERE person = '#hub'"); await owner.reload(); await card.getByText(/^On · this device · Nothing sent yet$/).waitFor({timeout: 10_000}); assert.equal(held(), 1);
     await new Promise(done => setTimeout(done, 500)); assert.equal(toOwner().length, 0, 'taken up again: nothing sent');
     await card.getByRole('button', {name: 'Change'}).click(); await device.getByRole('switch', {name: 'Notifications on this device'}).waitFor();
     await device.getByRole('switch', {name: 'Notifications on this device'}).click(); await toast(owner).filter({hasText: 'Notifications are off for this device'}).waitFor(); await button.waitFor();

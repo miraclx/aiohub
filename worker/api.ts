@@ -16,7 +16,7 @@ import {FAILOVER, NOTIFY, homesAfter, keptOf, namer, needsOf, sendAddress, sendT
 import {KEEP, failingOf, healthKey, healthQuery, healthsOf, nextOf} from './tiers';
 import type {Healths, Side} from './tiers';
 import {NOTICE, NOTICE_PAGE, callNow, cleanAddress, changed as homeChanged} from './notice';
-import {copied, forgetHub, forgetSeats, notMe, reportTracks, SIGNIN_FAILING} from './front';
+import {copied, forgetHub, forgetSeats, notMe, SIGNIN_FAILING} from './front';
 import {reportStops} from './stops';
 import {leftBehind, look} from './look';
 import {appRows} from './approws';
@@ -2357,9 +2357,6 @@ async function routed(request: Request, env: Env, url: URL, ctx?: ExecutionConte
       if (zone) {if (ctx) ctx.waitUntil(logged('zone', keepZone(env, who.hub.id, zone).run())); else await logged('zone', keepZone(env, who.hub.id, zone).run());}
       return reply(await state(env, who) ?? bad(401, 'Sign in first'));
     }
-    // TEMPORARY, until 17 Dec 2026 (front.ts, heardTracks, which says how to remove it): what the hub's apps report of the tracks they
-    // play, as counts. The manager's own sign-in only; linked from nowhere on the site.
-    if (first === '__report-tracks' && method === 'GET') {if (who.person) bad(403, 'Only whoever runs the hub can see that.'); return reply(await reportTracks(env, who.hub.id));}
     // TEMPORARY, until 15 Jan 2027 (stops.ts, which says how to remove it): where stops between 70% and 95% land and what came next, as
     // counts. The manager's own sign-in only; linked from nowhere on the site.
     if (first === '__report-stops' && method === 'GET') {if (who.person) bad(403, 'Only whoever runs the hub can see that.'); return reply(await reportStops(env, who.hub.id));}

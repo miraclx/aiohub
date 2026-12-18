@@ -1842,7 +1842,7 @@ function sourcesLine(hub: Hub, missing: string[]) {
    type it back. Nothing is kept, and nothing but the code is sent, until then. An address kept before codes were asked for stays as it is.
    On top, this device's own notifications (Web Push, src/push.tsx); the address is an extra place the same lines go too, folded away.
    Quiet when fine (learned:D-ST-1): folded only once this device has them on (or this browser can't show them at all, with them on at
-   another device or the address), and then one line while nothing is failing ("On · 2 devices and ntfy.sh · Sent 8 Dec at 12:04") with
+   another device or the address), and then one line while nothing is failing ("On · this device, 1 other device and ntfy.sh · Sent 8 Dec at 12:04") with
    Change, which opens it as before. A device or the address whose last one didn't go through: still folded, it shows only that (the
    device's line; the address's line with Send a test) and Change (owner, 9 Dec). This device not on yet: the card as a whole, this
    device's Turn on (or how to on an iPhone) first, then the address's line, so the way to turn them on here is never behind Change (owner,
@@ -1865,7 +1865,9 @@ function Notifications({hub, live, toast, now}: {hub: Hub; live: Live; toast: To
   const ntfy = `https://${NTFY}/${topic}`, [shown, setShown] = useState(false), devices = hub.push?.devices ?? 0;
   const unsent = !!notify?.result && notify.result !== 'ok', failing = !!hub.push?.failing || unsent;
   const folded = !shown && !open && (!!hub.push?.here || (pushSupport() === 'no' && (devices > 0 || !!notify))), quiet = folded && !failing;
-  const last = Math.max(hub.push?.last ?? 0, notify?.result === 'ok' ? notify.at : 0), where = [devices ? `${devices} ${devices === 1 ? 'device' : 'devices'}` : '', notify?.host ?? ''].filter(Boolean).join(' and ');
+  const last = Math.max(hub.push?.last ?? 0, notify?.result === 'ok' ? notify.at : 0), here = !!hub.push?.here, others = Math.max(0, devices - (here ? 1 : 0));
+  // This device first, when it has them on ("this device, 1 other device and ntfy.sh"), so the line says so here.
+  const where = said([here ? 'this device' : '', others ? `${others} ${here ? 'other ' : ''}${others === 1 ? 'device' : 'devices'}` : '', notify?.host ?? ''].filter(Boolean));
   const sendCode = (address: string) => {setBusy(true); void live.call<{proof: string}>('POST', '/api/host/notify/code', {address}).then(got => {setSent({address, proof: got.proof}); setCode(''); toast(`A code went to ${hostIn(address)}. Type it here.`);}, (error: Error) => toast(error.message, true)).finally(() => setBusy(false));};
   const turnOn = () => {if (!sent) return; setBusy(true); void live.call('PUT', '/api/host/notify', {address: sent.address, code, proof: sent.proof}).then(() => {toast(`Notifications go to ${hostIn(sent.address)} too`); try {sessionStorage.removeItem(`aiohub-topic-${hub.code}`);} catch {/* none */} return live.reload();}, (error: Error) => toast(error.message, true)).finally(() => setBusy(false));};
   const test = () => {setBusy(true); void live.call<{result: string}>('POST', '/api/host/notify/test', {}).then(got => {toast(got.result === 'ok' ? 'Sent. It should be there now.' : got.result === 'none' ? 'Nothing answered at that address.' : `That address refused it (${got.result}).`, got.result !== 'ok'); return live.reload();}, (error: Error) => toast(error.message, true)).finally(() => setBusy(false));};
