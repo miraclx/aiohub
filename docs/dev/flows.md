@@ -333,10 +333,10 @@ pace yesterday's three days ran at.
 ## 9. A pick
 
 1. **What is going on** is looked up for the hub: films (with each one's day in cinemas by country), then people on the next run.
-   The hub's and a group's Home on the site show what of it clears the bar in their pick places, and the kinds, from what is kept. [What it takes](rows.md#5-daily-rows-one-pool-for-each-person-each-day).
+   The hub's and a group's Home on the site show what of it is good enough in their pick places, and the kinds, from what is kept. [What it takes](rows.md#5-daily-rows-one-pool-for-each-person-each-day).
 2. **Interest is read**: Trakt, MDBList, Here, downloads. An account that never answered: no pick, again in an hour. A long
    MDBList list is read over several runs first.
-3. **Candidates** are worked out with TMDB and their watchlist, each scored, and **places filled**, the best highest, [by one rule](rows.md#5-daily-rows-one-pool-for-each-person-each-day). Kept places stay. Every other
+3. **Candidates** are worked out with TMDB and their watchlist, each scored, and **places filled** down the order of kinds, [by one rule](rows.md#5-daily-rows-one-pool-for-each-person-each-day). Kept places stay. Every other
    option (three of a kind at most) is kept with its parts, for the Edit sheet and for the page to lay out again by another order;
    the day's every candidate is logged (pick_days, 60 days).
 4. **If a pick changed, the hub is flagged** and its setups saved within the next runs. One flagged under 7 minutes ago waits for

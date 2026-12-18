@@ -1033,11 +1033,11 @@ export function withForYou(rows: Row[]): Row[] {
    the hub can't tell good news from bad, so a row about someone in the news is for the manager to want. What fills each is the
    Worker's (foryou.ts). Every kind may be picked under a content limit. */
 export const FOR_YOU_KINDS: {id: string; title: string; now?: true; ask?: true}[] = [
-  {id: 'series', title: 'More from a movie series'}, {id: 'ahead', title: 'Before a big release', now: true},
-  {id: 'because', title: 'Because you watched'}, {id: 'pickup', title: 'Pick back up'},
-  {id: 'remember', title: 'Remembering someone', now: true}, {id: 'actor', title: 'More with an actor'},
-  {id: 'crew', title: 'More from a director'}, {id: 'seasonal', title: 'Seasonal', now: true},
-  {id: 'year', title: 'Best of the year', now: true}, {id: 'new', title: 'New to stream', now: true}, {id: 'top10', title: 'Top 10', now: true},
+  {id: 'ahead', title: 'Before a big release', now: true}, {id: 'remember', title: 'Remembering someone', now: true},
+  {id: 'because', title: 'Because you watched'}, {id: 'series', title: 'More from a movie series'}, {id: 'pickup', title: 'Pick back up'},
+  {id: 'seasonal', title: 'Seasonal', now: true}, {id: 'year', title: 'Best of the year', now: true},
+  {id: 'actor', title: 'More with an actor'}, {id: 'crew', title: 'More from a director'},
+  {id: 'new', title: 'New to stream', now: true}, {id: 'top10', title: 'Top 10', now: true},
   {id: 'genres', title: 'Your genres'}, {id: 'different', title: 'Something different'},
   {id: 'talked', title: 'Someone in the news', now: true, ask: true},
 ];
@@ -1078,9 +1078,11 @@ export function wholeAsPlaces(saved: string[], above: string[]): {id: string; af
 export const orderAt = (levels: (Partial<Settings> | undefined)[]) => levels.reduce<string[]>((order, level) => ordered(order, placesFrom(level, order)), [...PICK_ORDER]);
 /* The kinds not picked from: those switched off, and those off until asked for that nobody asked for. */
 export const offOf = (settings: {forYouOff?: string[]; forYouOn?: string[]}): string[] => [...new Set([...settings.forYouOff ?? [], ...FOR_YOU_KINDS.filter(kind => kind.ask && !settings.forYouOn?.includes(kind.id)).map(kind => kind.id)])];
-/* The one order of the kinds, nobody having changed it: finishing something of theirs, then what is about to happen, then what they
-   just watched, then the people behind what they watch, then the world (the season, the year's best, what is new, the charts), then
-   the fillers. */
+/* The one order of the kinds, nobody having changed it, the order their daily rows go in (learned:D-PK-10): first what has its moment
+   and is gone after it (a release this week, someone remembered), so it is there while it lasts; then what they just watched, the
+   series they started and the show they left partway; then the time of year (the season, the year's best); then the people behind
+   what they watch; then the world (what is new, the charts); then their genres and something different; someone in the news, asked
+   for, last. (Until 18 Dec a series of theirs came first, when the order only weighed a little.) */
 export const PICK_ORDER = FOR_YOU_KINDS.map(kind => kind.id);
 // The two orders there were until 8 Dec 2026 (For you's, then Right now's), for reading one saved then.
 const SIDES = [['series', 'because', 'pickup', 'crew', 'genres', 'different'], ['ahead', 'seasonal', 'new', 'top10', 'remember', 'talked']];
@@ -1104,15 +1106,16 @@ export function orderOf(saved: string[] = []): string[] {
 /* ---------- the day's picks: one pool, scored (learned:D-PK-1) ---------- */
 /* What a pick scored, by part (the Worker works out A, T, Q and F: foryou.ts; K is the order's, so the site can lay the day out again
    by an order being edited, asking nothing):
-   K  the kind's place in the order (weightOf), 0 to 26;
+   K  the kind's place in the order (weightOf), 0 to 26: which kind's ideas take rows first;
    A  how much it is about them: their watchlist, a series or people they watch, what they watched lately, 0 to 40;
    T  how timely it is: a release or a death near, the season, this week's chart, a title they just finished, 0 to 30;
    Q  how good the row is: how full, how well rated, 0 to 6 (a tiebreaker within a kind, never a reason on its own);
-   F  fresh first: 5 less for each of the last three days it was shown, for every pick. It only orders: the bar is checked on the
-      score before it (clears), so a row is never off Home for having been shown. */
+   F  fresh first: 5 less for each of the last three days it was shown, for every pick. It only orders a kind's own ideas, so a row
+      is never off Home for having been shown.
+   A or T makes a pick good enough (clears); the score, the parts added, orders a kind's own ideas. */
 export interface Parts {K: number; A: number; T: number; Q: number; F: number}
-/* K: two for each kind below it in the order. Moving a kind from last to first (26) is worth about "watched it last week" or "out in
-   six days": the order steers, a strong reason still wins. A kind switched off keeps its place, so no other kind's weight moves. */
+/* K: two for each kind below it in the order: which kind's idea takes a row first (data.ts, arrange; learned:D-PK-10), never whether
+   one is good enough (clears). A kind switched off keeps its place, so no other kind's moves. */
 export const weightOf = (order: string[], kind: string) => {const at = order.indexOf(kind); return at < 0 ? 0 : 2 * (order.length - 1 - at);};
 /* The parts' formulas, each a sentence (learned:D-PK-1; the Worker gives them what it read: foryou.ts, candidates and goingFrom). */
 // How recent a title they watched or downloaded is, as it counts towards a pick about them: 1 that day, less each day (about a third in
@@ -1228,29 +1231,36 @@ export function timelyAt<T extends {kind: string; key?: string; why?: Why; parts
 export const overAt = (pick: {kind: string; why?: Why}, at: number) => pick.kind === 'ahead' && !!pick.why?.out && daysFrom(isoAt(at), pick.why.out) < 0 && !TIMELY.release(daysFrom(isoAt(at), pick.why.out));// A director's row: "Denis Villeneuve, director of Dune"; over NAMED characters with their surname alone; still over, "More from" them.
 const NAMED = 40;
 export const directorRow = (who: string, title: string) => [`${who}, director of ${title}`, `${who.split(' ').at(-1)}, director of ${title}`].find(name => name.length <= NAMED) ?? `More from ${who}`;
-// BAR: the least a pick is used at (before F), with a reason of its own (A or T) of REASON at least. PER_KIND: of a kind among someone's
+// REASON: what a pick needs to be used at all (clears): about them or timely, this much at least. PER_KIND: of a kind among someone's
 // places, as many as the day's options keep of a kind (foryou.ts, choose).
 // PER_TITLE: of the rows from one title they watched (Because you watched, its film series, its director, an actor in it), on their
 // Home at once (arrange; owner, 11 Dec).
-export const BAR = 40, REASON = 15, PER_KIND = 3, PER_TITLE = 2;
+// STALE: F of a pick shown on each of the last three days (worker/foryou.ts: 5 less a day, three days), which goes after the rest of its
+// round (arrange).
+export const STALE = -15;
+export const REASON = 15, PER_KIND = 3, PER_TITLE = 2;
 /* How picks are scored and chosen (scoreOf, arrange, the candidates in worker/foryou.ts), as a number in each person's pick signature
    (foryou.ts, placesOf): bumped with a change to them, it makes every Home a change, re-picked once through the changes queue, one
    person a run (learned:D-PK-3). 2: the one pool of 8 Dec 2026. 3: the vetted formula of 9 Dec 2026 (the bar before F, F on every row,
    each place the best, a release with nothing of theirs 20 at most, a Before row over at T 0 or once its film is seen, series slots).
    4: a title just finished is timely (TIMELY.finished), every T rolls with the clock (timelyAt), two rows a title (11 Dec 2026).
-   5: Best of the year, a kind of its own after the season, which also raises K by 2 for every kind above it (17 Dec 2026). */
-export const PICKS_VERSION = 5;
+   5: Best of the year, a kind of its own after the season, which also raises K by 2 for every kind above it (17 Dec 2026).
+   6: the places go down the order of kinds (arrange, 4); good enough is a reason of its own (clears); the order
+   starts with what has its moment (FOR_YOU_KINDS) (18 Dec 2026). */
+export const PICKS_VERSION = 6;
 const tenth = (n: number) => Math.round(n * 10) / 10;
 export function scoreOf<T extends {kind: string; parts?: Partial<Parts>}>(pick: T, order: string[]): T & {parts: Parts; score: number} {
   const {A = 0, T = 0, Q = 0, F = 0} = pick.parts ?? {}, K = weightOf(order, pick.kind);
   return {...pick, parts: {K, A, T, Q, F}, score: tenth(Math.min(100, K + A + T + Q + F))};
 }
-/* Over the bar: BAR at least before F, and a reason of its own (about them or timely, REASON at least), so a row is never used for being
-   high in the order alone. F orders the day (fresh first) and never takes a row off Home: one shown three days running stays while it is
-   good enough, below rows not shown lately. */
-export const clears = (pick: {score?: number; parts?: Partial<Parts>}) => (pick.score ?? 0) - (pick.parts?.F ?? 0) >= BAR && ((pick.parts?.A ?? 0) >= REASON || (pick.parts?.T ?? 0) >= REASON);
-// The kinds a quiet day's one row comes from (arrange): this week's Top 10 where they watch, or what is new to stream there.
-export const FLOOR = ['top10', 'new'];
+/* Good enough for a row (learned:D-PK-10): a reason of its own, about them or timely, REASON at least. Nothing else: never its kind's
+   place in the order (K says which kind comes first, never whether a pick is worth a row), nor how good its row is (Q: a movie series
+   has two to five films and a genre twenty, so Q tells a kind's own ideas apart and is no bar across kinds; a row too thin or too
+   poorly rated is not offered at all, as each kind finds it: foryou.ts, ENOUGH and its searches' least votes and ratings), nor F, which
+   orders a kind's own and never takes a row off Home. A kind from what is going on (`now`: a release, someone remembered or in the
+   news, the season, the year's best, what is new, the charts) needs its moment too, T over 0: a remembrance a week on is over, however
+   many of their films they watched. */
+export const clears = (pick: {kind: string; parts?: Partial<Parts>}) => {const {A = 0, T = 0} = pick.parts ?? {}; return (A >= REASON || T >= REASON) && (T > 0 || !isNowKind(pick.kind));};
 // The film series a pick is of ('' for none): a Before row's and a More from row's of the same series are one pick. By what it serves,
 // else by its key (series:<series>, ahead:<series>: worker/foryou.ts, worker/moments.ts), as the site has it (Shown has no `serve`).
 const seriesOf = (pick: {kind: string; key: string; serve?: string}) => /^foryou_(?:before_upnext|series)_(\d+)/.exec(pick.serve ?? '')?.[1] ?? /^(?:series|ahead):(\d+)$/.exec(pick.kind === 'series' || pick.kind === 'ahead' ? pick.key : '')?.[1] ?? '';
@@ -1263,15 +1273,19 @@ export const titleOf = (pick: {kind: string; seed?: string; from?: string}) => p
    2. what is under the bar goes; one pick a key; a Before row and a More from row of one film series are one, the higher (a More from
       row keeps the Before row's release day and watchlist with its own reason);
    3. PER_KIND of a kind at most, and PER_TITLE from one title they watched (titleOf: the third goes to the next best that clears);
-   4. each place, in Home order, takes the best left (learned:D-PK-2): no rule on which kind sits next to which;
-   5. a place left over holds nothing, so it is on no Home in the apps. With nothing over the bar at all, the best Top 10 or New to
-      stream (FLOOR) still takes the first place: a quiet day has one row.
+   4. the places, in Home order, go first to the rows from a title they finished in the last half day (T from the finish, REASON or
+      more: learned:D-PK-7), then down the order of kinds (K: the higher, the first), each kind's best first, and one shown the last
+      three days running after every other (STALE) (learned:D-PK-10; it was the best left whatever its kind, D-PK-2, so dragging a
+      kind changed little that could be seen);
+   5. a place left over holds nothing, so it is on no Home in the apps. (A Top 10 and New to stream are timely by being this week's,
+      so a quiet day's rows come from them where they are switched on; until 18 Dec, under a bar they never cleared, one took the
+      first place as a floor.)
    `found`: scored (scoreOf), the kinds switched off and what the content limit bars already out; `places`: all of them, in Home order;
    `kept`: those that stay, by place. `left`: every other option, best first. `passed`: by key, why one in `left` was passed over (Passed;
-   none for one over the bar that only found no place left), for Today on a person's page (settings.tsx, ForYouEditor), so the site says
-   it by the picker's own rules; `floor`: the key of a quiet day's one row (5, above), when there is one. */
+   none for one over the bar that only found no place left), for Kinds of pick on a person's page (settings.tsx, ForYouEditor), so
+   the site says why a kind has no row by the picker's own rules. */
 export interface Passed {why: 'bar' | 'kind' | 'title' | 'series'; by?: string[]}
-export function arrange<T extends Placeable>(found: T[], places: string[], kept: Record<string, Placeable> = {}): {picks: Record<string, T>; left: T[]; passed: Record<string, Passed>; floor?: string} {
+export function arrange<T extends Placeable>(found: T[], places: string[], kept: Record<string, Placeable> = {}): {picks: Record<string, T>; left: T[]; passed: Record<string, Passed>} {
   // (`series` and `titles` keep which picks took a series or a title, so a pick passed over for one can say which.)
   const held = Object.values(kept), taken = new Set(held.map(pick => pick.key)), count = new Map<string, number>(), series = new Map(held.flatMap((pick): [string, string][] => seriesOf(pick) ? [[seriesOf(pick), pick.key]] : [])), titles = new Map<string, string[]>();
   for (const pick of held) {count.set(pick.kind, (count.get(pick.kind) ?? 0) + 1); const title = titleOf(pick); if (title) titles.set(title, [...titles.get(title) ?? [], pick.key]);}
@@ -1290,23 +1304,15 @@ export function arrange<T extends Placeable>(found: T[], places: string[], kept:
     count.set(pick.kind, n + 1);
     pool.push(other?.why ? {...pick, why: {...pick.why, ...(other.why.out ? {out: other.why.out} : {}), ...(other.why.where ? {where: other.why.where} : {}), ...(other.why.list ? {list: true as const} : {})}} : pick);
   }
+  // A row from a title they finished in the last half day first (fresh: its moment, learned:D-PK-7); then down the order (K), each
+  // kind's best first (three of a kind at most already, a kept one among them: above); one shown on each of the last three days (F at
+  // STALE or less) after every other, so nothing holds a row for weeks.
+  const fresh = (pick: T) => Number(!(SEEDED.includes(pick.kind) && (pick.parts?.T ?? 0) >= REASON)), stale = (pick: T) => Number((pick.parts?.F ?? 0) <= STALE);
+  pool.sort((a, b) => fresh(a) - fresh(b) || stale(a) - stale(b) || (b.parts?.K ?? 0) - (a.parts?.K ?? 0) || (b.score ?? 0) - (a.score ?? 0));
   const picks: Record<string, T> = {};
   for (const place of places) if (!kept[place] && pool.length) picks[place] = pool.shift()!;
-  const first = places.find(place => !kept[place]), floor = best.find(pick => FLOOR.includes(pick.kind) && !taken.has(pick.key));
-  const quiet = !Object.keys(picks).length && !held.length && first && floor;
-  if (quiet) picks[first] = floor;
   const on = new Set([...taken, ...Object.values(picks).map(pick => pick.key)]), once = new Set<string>();
-  return {picks, left: best.filter(pick => !on.has(pick.key) && !once.has(pick.key) && !!once.add(pick.key)), passed, ...(quiet ? {floor: floor.key} : {})};
-}
-/* Today, on a person's page (settings.tsx, ForYouEditor): every candidate of the day in one list, the rows as arrange fills them, in
-   Home order (`place`; a kept one at its place, `kept`, as is their year in review where it holds a place; a quiet day's one row, `floor`), then every other, best first, each passed over
-   saying why (`passed`). `rows`: how many lines are rows, where the line "Your daily rows end here" goes. The same arrange as the picker's,
-   on what the page already has, so a kind dragged lays Today out again at once. */
-export interface TodayLine<T> {pick: T; place?: string; kept?: boolean; floor?: boolean; passed?: Passed}
-export function todayOf<T extends Placeable>(found: T[], places: string[], kept: Record<string, T> = {}): {lines: TodayLine<T>[]; rows: number} {
-  const {picks, left, passed, floor} = arrange(found, places, kept);
-  const filled = places.flatMap((place): TodayLine<T>[] => kept[place] ? [{pick: kept[place], place, kept: true}] : picks[place] ? [{pick: picks[place], place, ...(picks[place].key === floor ? {floor: true} : {})}] : []);
-  return {lines: [...filled, ...left.map(pick => ({pick, ...(passed[pick.key] ? {passed: passed[pick.key]} : {})}))], rows: filled.length};
+  return {picks, left: best.filter(pick => !on.has(pick.key) && !once.has(pick.key) && !!once.add(pick.key)), passed};
 }
 /* A pick's reason in a line, for whoever is looking (`mine`: their own page), with a day in the viewer's own days: "on your watchlist ·
    you've seen Dune and Dune: Part Two · out 15 Dec" (where they watch; "out 18 Dec in the US" when that is not known: Why, `where`).

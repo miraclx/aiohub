@@ -793,8 +793,8 @@ label.sheet-sub { display: block; }
 .settings .door-keys { border-top: 1px solid var(--line); }
 .door-note { margin-top: 16px; }
 .door-about { margin: -4px 0 10px; }
-/* Kinds of pick (Home tab): two cards, For you and Right now, each one list in its order, a line a kind. */
-.kinds-head { display: flex; align-items: center; gap: 8px; }
+/* Kinds of pick (Home tab): one list in its order, a line a kind. */
+.kinds-head { display: flex; align-items: baseline; gap: 8px; }
 .kinds-card { padding: 16px 16px 6px; margin-bottom: 12px; }
 .kinds-card > h3 { margin: 0; font-size: 17px; }
 .kinds-card > .lead { margin: 4px 0 8px; font-size: 14px; line-height: 1.4; }
@@ -818,28 +818,10 @@ label.sheet-sub { display: block; }
 .marks .placed .give { color: var(--muted); font-size: 14px; }
 .mark { font-style: normal; font-size: 12px; font-weight: 650; padding: 2px 8px; border-radius: 999px; white-space: nowrap; background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--accent); }
 .kinds .about { flex-basis: 100%; margin: 0 0 6px; color: var(--muted); font-size: 13px; line-height: 1.45; }
-.mark.below { background: none; color: var(--muted); padding: 2px 4px; }
-.kinds-card > .kinds-drag { margin: 0 0 10px; }
-/* Today, above Kinds of pick on a person's page (settings.tsx, Today): a line a pick, its place, its name and the reason under it, wrapping;
-   the line where the daily rows end, a rule with words. */
-.today-card { padding: 0 16px 6px; margin-bottom: 16px; overflow: hidden; }
-.today-card > p { margin: 12px 0 8px; }
-.today-head { margin: 30px 0 10px; display: flex; align-items: baseline; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
-.today-head h3 { margin: 0; }
-.today-head small { font-size: 13px; }
-.today-list { list-style: none; padding: 0; margin: 0 -16px; }
-.today-list > li:first-child { border-top: none; }
-.today-list > li { border-top: 1px solid var(--line); }
-.today-line { display: flex; align-items: flex-start; gap: 10px; width: 100%; min-height: var(--tap); padding: 8px 16px; text-align: left; color: var(--text); background: none; border-radius: 0; }
-button.today-line:hover { background: color-mix(in srgb, var(--accent) 6%, transparent); }
-.today-line > .mark, .today-line > .place { flex: 0 0 auto; min-width: 52px; text-align: center; margin-top: 1px; }
-.today-line > .place { font-style: normal; font-size: 13px; font-weight: 600; color: var(--muted); padding: 2px 0; }
-.today-line > span { flex: 1; min-width: 0; display: grid; gap: 2px; overflow-wrap: anywhere; }
-.today-line strong { font-weight: 600; }
-.today-line small { color: var(--muted); font-size: 13px; line-height: 1.4; }
-.today-list > .today-end { display: flex; align-items: center; gap: 10px; padding: 10px 16px; border-top: 2px solid var(--accent); color: var(--accent); font-size: 13px; font-weight: 600; }
-.today-list > .today-end + li { border-top: none; }
-.today-more { margin: 6px 0 4px; }
+/* Under Kinds of pick's heading on a person's page: when the day was picked; above its list, the place their year in review holds. */
+.kinds-head { justify-content: space-between; flex-wrap: wrap; }
+.kinds-head small { font-size: 13px; }
+.kinds-card > .kinds-review { margin: 0 0 8px; }
 .never { list-style: none; padding: 0; margin: 0; display: grid; gap: 6px; }
 .never li { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .why small { display: block; color: var(--muted); font-size: 13px; margin-top: 4px; }

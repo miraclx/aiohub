@@ -2,9 +2,9 @@
    arrange; learned:D-PK-1). Every kind of pick goes in one pool: from what they watch (a series, Because you watched, Pick back up, an
    actor, a director, their genres, something different) and from what is going on (moments.ts: a big release, someone remembered or in
    the news; the season, the year's best in its last weeks, what is new to stream, the Top 10s). Each candidate is scored (data.ts,
-   scoreOf): the kind's place in the manager's order as a weight, how much it is about them, how timely it is, how good the row is, and
-   fresh first; only those over the bar are used, each place the best left (three of a kind at most). A place with nothing good enough
-   holds nothing, so it is on no Home in the apps; a quiet day still has one row (data.ts, FLOOR). Every pick keeps its parts and what
+   scoreOf): how much it is about them, how timely it is, how good the row is, and fresh first; only those with a reason of their own
+   are used (data.ts, clears), and the places go to the kinds in the manager's order, one each a round (arrange; three of a kind at
+   most). A place with nothing holds nothing, so it is on no Home in the apps. Every pick keeps its parts and what
    it came from (`why`), which the site words as its reason.
    Once a day per person (a cron step after HOUR UTC, one person a run), and again within minutes of a change to their places, kinds of
    pick or content limit, the pool is made and the places filled. Within minutes of a finished watch the places are filled again by

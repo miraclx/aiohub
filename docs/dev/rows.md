@@ -223,21 +223,22 @@ The MDBList lists under them and under the folders := asked with the hub's MDBLi
 
 ## 5. Daily rows: one pool, for each person each day
 
-Every pick place on a Home (`right-now`, `for-you-1`… as kept; all alike since 8 Dec 2026) takes one of the day's best picks for that
-person. Every kind offers what it has, each candidate is scored, and the best over the bar fill the places, each the best left
-([learned:D-PK-1](learned.md); the formula as vetted on 9 Dec: [learned:D-PK-4](learned.md)).
+Every pick place on a Home (`right-now`, `for-you-1`… as kept; all alike since 8 Dec 2026) takes one of the day's picks for that
+person. Every kind offers what it has; a candidate with a reason of its own (about them or timely) is good enough; the places go
+down the order of kinds, each kind's best first, three of a kind at most ([learned:D-PK-1](learned.md), the parts; the order and the
+bar since 18 Dec: [learned:D-PK-10](learned.md)).
 
 ```
-kinds, in the one order (each a weight K: 2 for each kind below it)
-          series 26   ahead 24   because 22   pickup 20   remember 18   actor 16   crew 14   seasonal 12
-          year 10   new 8   top10 6   genres 4   different 2   talked 0 (off until a manager turns it on)
+kinds, in the one order (K: 2 for each kind below it; the order the places go down, never a part of good enough)
+          ahead 26   remember 24   because 22   series 20   pickup 18   seasonal 16   year 14   actor 12   crew 10
+          new 8   top10 6   genres 4   different 2   talked 0 (off until a manager turns it on)
           an order saved before there was one: each side's k-th kind as saved takes that side's k-th place here; a side saved as it
           started says nothing; More with an actor in its own place. A whole order kept before a kind was added (Best of the year,
           17 Dec) is read without it: the new kind follows the order above (learned:D-PK-8). A kind switched off keeps its place:
           no other weight moves.
 
-score  := K + A + T + Q + F, 100 at most; every pick keeps its parts and why (the site words its reason, and lays the day out again
-          by an order being edited, asking nothing)
+score  := K + A + T + Q + F, 100 at most: orders a kind's own (K is the same within a kind); every pick keeps its parts and why
+          (the site words its reason, and lays the day out again by an order being edited, asking nothing)
   A, about them (the largest that applies; r = how recent the title it came from is: e^(-days/30), 0.35 at least; for a film or
      an episode they played part of here (25% of it or more, not finished) and nothing more, r is also scaled by how far: half at
      25%, rising to all of it at 80%; under 25% it was a peek and counts for nothing (learned:D-PK-5))
@@ -266,21 +267,23 @@ score  := K + A + T + Q + F, 100 at most; every pick keeps its parts and why (th
                     (learned:D-PK-7). These kinds have no other T: A is how much it is about them and fades over a month (r),
                     T is whether now is its moment and is gone in a day
   Q       3 x (how full: titles / 20, 1 at most, + mean vote / 10), 6 at most: a tiebreaker within a kind
-  F       5 less for each of the last 3 days it was placed, for every pick (the day's log, pick_days): it only orders, the bar is
-          before it, so a row shown three days running goes lower, never off Home
+  F       5 less for each of the last 3 days it was placed, for every pick (the day's log, pick_days): it orders a kind's own, and
+          at -15 (placed on each of the last 3 days) the pick goes after every other (stale), never off Home
 
-bar    := score before F 40 at least, and A or T 15 at least (never high in the order alone)
+good enough := A or T 15 at least; a kind from what is going on (ahead, remember, talked, seasonal, year, new, top10) also needs
+          T over 0, its moment not over. Never K, Q or F: the order says which comes first, a row's fullness only tells a kind's
+          own apart (a series row has 2 to 5 films, a genre's 20), and a row too thin is not offered at all (ENOUGH titles)
 places := kept picks stay where they are, and count
           their year in review (26 Dec to 10 Jan, a real year only) is held in the first place no kept pick holds, as a kept pick:
              history_review_<year>, its ten titles, served by the hub (learned:D-YR-1)
-          under the bar goes; one a key; a Before row and a More from row of one film series are one (the higher; a More from row keeps
+          not good enough goes; one a key; a Before row and a More from row of one film series are one (the higher; a More from row keeps
              the release's day and watchlist in its reason)
-          3 of a kind at most (as the options keep); 2 rows of one title they watched at most (its Because, series, director, an
-             actor in it: an actor's by the newest title of theirs they are in), a kept one counting: the third place goes to the next
-             best that clears (learned:D-PK-7)
-          in Home order, each place the best left: no rule on which kind sits next to which (learned:D-PK-2)
+          3 of a kind among the candidates at most (as the options keep); 2 rows of one title they watched at most (its Because,
+             series, director, an actor in it: an actor's by the newest title of theirs they are in), a kept one counting: the third
+             goes to the next that is good enough (learned:D-PK-7)
+          in Home order: first the rows from a title they finished in the last half day (Because, series, director or actor with T
+             15 or more: learned:D-PK-7), then down the order of kinds, each kind's best first (score); a stale pick after every other (learned:D-PK-10; until 18 Dec each place the best left, D-PK-2)
           a place left over holds nothing: no catalog is sent for it, so no app lists it; the site says "Nothing good enough today"
-          nothing over the bar at all (and nothing kept): the best Top 10 or New to stream takes the first place, one row on a quiet day
           a finished watch fills the places not kept again by this same rule (3 a day at most), over the day's pool (its picks, then
              its options) and the finish's own candidates (Because you watched, a series, a director, an actor, as of the day's pick,
              T as of the finish): at once, in the background of the report that said so, and its setups saved there too; what that

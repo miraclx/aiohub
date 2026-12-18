@@ -1807,6 +1807,9 @@ notifications, GR the source graph, TS the test suite, VR the right file first, 
 
 ### D-PK-2 The owner's answers to the picks design
 - Decided: 8 Dec, by the owner; (4) replaced on 9 Dec, by the owner (D-PK-4).
+- Amended 18 Dec (D-PK-10): (4) each place goes down the order of kinds, three of a kind at most still; (5) the order says which
+  kind comes first, never a weight, and starts with what has its moment; (3) a quiet day's rows come from the Top 10 and New to
+  stream, now good enough by being timely, with no floor rule.
 - Rule: (1) five pick places, two right after Watchlist, then one each after Trending Shows, the Genres folders and Top Rated Shows;
   the hub's Home gets the fifth (migration 0080), people's own Homes keep their places where they are; a place shows only a pick that
   clears the bar. (2) Big releases are shown to everyone; with nothing of theirs in them they score lower (since 9 Dec, timely 20 at
@@ -1928,6 +1931,8 @@ notifications, GR the source graph, TS the test suite, VR the right file first, 
 - Code: `worker/foryou.ts` (finished, pickNow, again, roll, choose, nextPick, sendNow, sendOne, goingFrom: why.since, candidates:
   from), `src/data.ts` (TIMELY.finished, timelyAt, overAt, SEASONS, SEEDED, PER_TITLE, titleOf, arrange, PICKS_VERSION),
   `worker/graph.ts` (Where: when, later), `worker/front.ts` (note: pickNow), `src/graph.ts` (picks: waits)
+- Amended 18 Dec (D-PK-10): with the places going down the order, the rows from a title finished in the last half day (T 15 or
+  more) go first by rule, rather than by outscoring the day's leaders.
 
 ### D-PK-8 Best of the year: a kind of its own in the year's last weeks
 - Decided: 17 Dec, by the owner (a "Best of 2026" kind of pick, to be live for the year's end).
@@ -1966,6 +1971,39 @@ notifications, GR the source graph, TS the test suite, VR the right file first, 
   Nothing new is asked of the Worker or kept.
 - Code: `src/data.ts` (arrange: passed, floor; todayOf; seriesOf), `src/settings.tsx` (Today, ForYouEditor), `tests/api.test.mjs`,
   `tests/browser.mjs`
+- Retired 18 Dec (D-PK-10): the day is said once, kind by kind, in Kinds of pick; `passed` stays, for why a kind has no row.
+
+### D-PK-10 The hub judges, the order decides: daily rows go down Kinds of pick
+- Decided: 18 Dec, by the owner ("i'm not a terribly big fan of the today/picks ... make it more intuitive"; dragged Your genres to
+  the top and "i have no idea what is happening"; "is there a coherent story to all this?"; then "yes" to the evaluation, and the
+  rest left to the evaluation: "if you determine x to be the right approach, do it").
+- Reason: the order was a weight of 0 to 26 points in a score where a pick's own reasons were worth up to 70, so dragging a kind
+  changed little that could be seen; the day was said twice, in two orders (Today, then Kinds of pick), and neither said what a kind
+  had found. A replay of the 108 days logged from 9 to 17 Dec (pick_days, every person on the owner's hub) under each rule: the old
+  one filled 429 rows from 2.6 kinds a day; one each a round filled 492 from 4.3, but sent a person's second and third Because to
+  New to stream and a Top 10 below them in their own order; down the order filled 492 from about 3, both watchlist releases of a
+  busy week where Before a big release leads, and her own ideas before the charts. With the order out of the bar, a sum bar could not
+  be kept: Your genres and Something different (A 15 and Q 6 at most) cleared once in 108 days and never, wherever they were put;
+  and Q is no measure across kinds (a series row has 2 to 5 films, Q about 2.4; a genre row 20, Q about 5.5).
+- Rule: two questions, each with one answer. Worth a row: a reason of its own, about them or timely (A or T 15 or more), and for a
+  kind from what is going on, its moment not over (T over 0): data.ts, clears; never K, Q or F. Which comes first: the order. The
+  places, in Home order, go first to the rows from a title finished in the last half day (D-PK-7: the headspace after a finish),
+  then down the order of kinds, each kind's best first, three of a kind and two of a title at most as before (D-PK-2), and one shown
+  on each of the last three days after every other (STALE), so no row holds its place for weeks (arrange). A Top 10 and New to
+  stream are timely by being this week's, so a quiet day's rows come from them where they are on (the floor of D-PK-2 (3) needs no
+  rule of its own). The order a hub starts with puts what has its moment first, so it is there while it lasts: Before a big release,
+  Remembering someone, Because you watched, More from a movie series, Pick back up, Seasonal, Best of the year, More with an actor,
+  More from a director, New to stream, Top 10, Your genres, Something different, Someone in the news (D-PK-2 (5) had the series
+  first, when the order only weighed). Saved orders keep their meaning (on the owner's hub, one person's Your genres first). On a
+  person's page, Kinds of pick is the day itself: each kind's line says what it found ("Your genres · Drama", "Before a big release ·
+  Dune: Part Three"), the rows it holds (each named where it holds two or more), or why it has none ("No row left today", "Like a
+  row above", "Not strong enough today", or why it has nothing); the lead says the rule in a line; a line above says when their year
+  in review holds Row 1. Today (D-PK-9) is retired: the day is said once. PICKS_VERSION 6 re-picks everyone once.
+- Measured after: the same replay, the default order recomputed: Row 1 a release on 90 of 108 days of that week, Because about Row
+  2. Your genres and Something different now give rows wherever they are put high.
+- Code: `src/data.ts` (clears, arrange, STALE, FOR_YOU_KINDS, PICKS_VERSION; todayOf gone), `src/settings.tsx` (ForYouEditor,
+  KindLine, giveOf; Today gone), `src/styles.css`, `worker/foryou.ts`, `tests/api.test.mjs`, `tests/browser.mjs`, `docs/daily-rows.md`,
+  `docs/dev/rows.md`, `docs/dev/flows.md` (the replays were run outside the repo, on the logged days).
 
 ## A year in review
 
