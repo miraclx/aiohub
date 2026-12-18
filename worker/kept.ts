@@ -60,6 +60,7 @@ import {FIVE_MINUTES, MOUNT, borrowed, firstIn, hex, inTurn, now, outwardPairs, 
 import {EMPTY, OWN_LISTS, customId, ownCatalog} from './rows';
 import {everybodys} from './native';
 import {NODES} from '../src/graph';
+import {reportedId} from './versions';
 import {FINISHED_AT, NEAR_END} from '../src/data';
 
 /* RECIPE: raised when what is kept, or how it is made from an answer, changes: a copy from before is asked for anew, never used.
@@ -494,7 +495,7 @@ const told = new Map<string, number>(), spots = new Map<string, string>();
 export function playing(env: Env, hub: string, person: string, device: string, text: string, time = Date.now()) {
   const key = `${hub}/${person}`, where = `${key}/${device}`;
   let spot = '';
-  try {const report = JSON.parse(text) as {ItemId?: unknown; PositionTicks?: unknown}; spot = `${report.ItemId} ${Math.floor((Number(report.PositionTicks) || 0) / 1e7)}`;} catch {spot = '';}
+  try {const report = JSON.parse(text) as {PositionTicks?: unknown}; spot = `${reportedId(report)} ${Math.floor((Number(report.PositionTicks) || 0) / 1e7)}`;} catch {spot = '';}
   // (By device: two players standing still are two things standing still.)
   if (spot && spots.get(where) === spot) return null;
   if (spots.size > 2000) spots.clear();

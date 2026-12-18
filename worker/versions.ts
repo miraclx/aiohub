@@ -84,6 +84,9 @@ export function canonical(id: string): string {
   if (!/^a1[0-9a-f]{24}0[01]0000$/.test(hex)) return id;
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20, 26)}010000`;
 }
+/* The title a play report or a mark names: `ItemId`, as Jellyfin's apps send it, or `itemId`, which AIOMetadata takes too (a report
+   with only that reached the person's server while the hub, reading ItemId alone, noted nothing: learned:L-RP-05). '' for none. */
+export const reportedId = (report: unknown): string => {const raw = report && typeof report === 'object' ? (report as {ItemId?: unknown; itemId?: unknown}).ItemId ?? (report as {itemId?: unknown}).itemId : undefined; return typeof raw === 'string' ? raw : '';};
 // Ids are compared without case or dashes, and a title's in its one form (canonical): some apps send them without dashes, and with
 // another version byte (learned:L-AM-07).
 export const sameId = (a: unknown, b: unknown) => typeof a === 'string' && typeof b === 'string' && !!a && canonical(a).toLowerCase().replace(/-/g, '') === canonical(b).toLowerCase().replace(/-/g, '');

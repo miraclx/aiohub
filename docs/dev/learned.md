@@ -243,6 +243,25 @@ notifications, GR the source graph, TS the test suite, VR the right file first, 
   once more by the hub ([flows.md](flows.md), 4).
 - Code: `worker/front.ts` (REPORT_WAIT)
 
+### L-RP-05 A play the person's server took and the hub did not note
+- Tags: reports, players, strand
+- Seen: 17 Dec, a member on Strand for Mac played an episode from 20:48 to 20:53 UTC. Every report reached the hub (a start, then
+  progress every 10 s, each answered 204) and went on to her server, which kept her place (3:57, last played 20:52:30, read as her
+  on 18 Dec); the hub noted nothing: no play, no sitting, no line in Activity, while her Continue Watching had it. Her plays that
+  afternoon on the same app and device, started the same way, were noted. Workers logs carry no request bodies, so which of the
+  hub's two silent drops it was is not known: a report with no `ItemId` (the hub read only that; AIOMetadata takes `itemId` too,
+  addon/lib/jellyfin/playstate.ts, bodyItemId), or the title's name not got from her server on every report of those five minutes
+  (the first report of a title asks it, and the hub dropped the report when there was no answer; the same look-up answers now).
+- Evidence: Workers logs for 20:44 to 21:00 UTC (requests only), the hub's database, and her server's Continue Watching read as her.
+- Confidence: measured, 1 play; the cause between the two, inferred.
+- Led to: a report is never lost for either: `itemId` is read as `ItemId` (versions.ts, reportedId); a title its server will not name
+  is noted all the same, under the name its file was noted with or none, and named by the next report whose look-up answers
+  (front.ts, note, namedBefore); and each report the hub cannot note is said in the logs, by its fields' names and the app, never
+  their values (`unnoted`, `unnamed`), so the next one shows which.
+- Code: `worker/versions.ts` (reportedId), `worker/front.ts` (note, stepOf, reportOf, namedBefore), `worker/kept.ts` (playing),
+  `tests/api.test.mjs`
+- Re-check: when an `unnoted` or `unnamed` line shows in the logs.
+
 ### D-PB-1 The last screen you used wins
 - Decided: 14 Dec, by the owner ("go, just build it"), after the evaluation of 13 Dec of one person on two devices, one left paused
   ("The ideal" there, as written).

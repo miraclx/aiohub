@@ -45,6 +45,8 @@ const INTRODB = {
 const USER_CONFIGURATION = {SubtitleMode: 'Default', SubtitleLanguagePreference: '', PlayDefaultAudioTrack: true};
 const TITLES = {
   'film-9': {Name: 'Paper Kites', Type: 'Movie', RunTimeTicks: 3000 * 1e7},
+  // Reported by `itemId`; one its server will not name at first (learned:L-RP-05).
+  'film-lc': {Name: 'Quiet Harbour', Type: 'Movie', RunTimeTicks: 3000 * 1e7}, 'film-late': {Name: 'Late Light', Type: 'Movie', RunTimeTicks: 3000 * 1e7},
   'ep-7': {Name: 'The One With The Test', Type: 'Episode', SeriesName: 'Harbor Lights', SeriesId: 'show-3', ParentIndexNumber: 2, IndexNumber: 4, RunTimeTicks: 3000 * 1e7},
   // Listed at 11 minutes; its file holds more (two segments), as the reports for it below show.
   'show-9': {Name: 'Salt Roads', Type: 'Series'},
@@ -196,6 +198,8 @@ http.createServer(async (request, answer) => {
     if (one && !TITLES[one] && Object.values(TITLES).some(title => title.MediaSources?.some(source => source.Id === one))) return send(404, {});
     if (one && TITLES[one] && !rest.startsWith('/Users/')) return send(200, TITLES[one]);
     const item = rest.startsWith(`/Users/${uuid}/Items/`) ? rest.split('/').pop().split('?')[0] : '';
+    // (A title its server will not say for now, as one that does not answer in time: `fake.unnamed`.)
+    if (fake.unnamed?.has(item)) return send(503, {});
     if (TITLES[item]) return send(200, TITLES[item]);
     if (item === AIOM_ITEM) return send(200, {Id: AIOM_ITEM, Name: 'Meta Movie', ServerId: uuid, UserData: {Key: uuid}, Poster: `${UP}/jellyfin/${uuid}/Items/${AIOM_ITEM}/Images/Primary`});
     if (rest === '/Users/Me' || rest === `/Users/${uuid}`) return send(200, {Id: uuid, Name: home.config.jellyfinUserName, ServerId: uuid, Via: `${UP}/jellyfin/${uuid}/thing`, Configuration: {...USER_CONFIGURATION}});
@@ -687,6 +691,19 @@ test('the player address: each person on their own AIOMetadata setup, one kept s
   assert.ok(seen.since >= held.since, 'stopped at, from the stop');
   assert.ok(seen.started > 0 && seen.started <= held.since); assert.deepEqual({...seen, started: 0, updated: 0, since: 0, idle: 0}, {person: 'ada', item: 'ep-7', started: 0, title: 'Harbor Lights', detail: 'Season 2 · Episode 4', position: 1500, duration: 3000, device: 'Test · Living room', playing: 0, paused: 0, since: 0, updated: 0, art: 'show-3', place: 'Lagos, NG', net: 'Example Fibre, Inc.', parts: '0-700', pauses: 0, idle: 0}, 'an episode is pictured by its show, and kept where it was last reported from');
   assert.equal((await guest('GET', '/api/activity')).body.sittings.length, 1); assert.equal((await stranger('GET', '/api/activity')).status, 401);
+  // A report that names its title as `itemId`, as AIOMetadata takes it too, is noted; one whose title the person's server will not
+  // name then is noted all the same, with no name until a later report's look-up gives one; neither is ever lost (learned:L-RP-05:
+  // Strand's play reached the person's server while the hub noted nothing).
+  {const play = item => sql(`SELECT title, detail, position FROM plays WHERE item = '${item}'`)[0];
+    const until = async check => {for (let i = 0; i < 40; i++) {const got = await check(); if (got) return got; await new Promise(done => setTimeout(done, 100));} return null;};
+    await say('/Sessions/Playing', {itemId: 'film-lc', PositionTicks: 0}, 'Ibadan', 900); await say('/Sessions/Playing/Progress', {itemId: 'film-lc', PositionTicks: 600 * 1e7}, 'Ibadan', 300);
+    assert.deepEqual(await until(async () => play('film-lc')?.position === 600 && play('film-lc')), {title: 'Quiet Harbour', detail: 'Movie', position: 600});
+    fake.unnamed = new Set(['film-late']); await say('/Sessions/Playing', {ItemId: 'film-late', PositionTicks: 0}, 'Ibadan', 900); await say('/Sessions/Playing/Progress', {ItemId: 'film-late', PositionTicks: 300 * 1e7}, 'Ibadan', 600);
+    assert.deepEqual(await until(async () => play('film-late')?.position === 300 && play('film-late')), {title: '', detail: '', position: 300}, 'noted with no name');
+    fake.unnamed = null;
+    try {await say('/Sessions/Playing/Progress', {ItemId: 'film-late', PositionTicks: 600 * 1e7}, 'Ibadan', 300);
+      assert.deepEqual(await until(async () => play('film-late')?.title && play('film-late')), {title: 'Late Light', detail: 'Movie', position: 600}, 'named by the next look-up');}
+    finally {fake.unnamed = null; sql("DELETE FROM sittings WHERE item IN ('film-lc', 'film-late'); DELETE FROM plays WHERE item IN ('film-lc', 'film-late')");}}
   // Which parts were played. Each report says how long ago it was made (a test header), so an evening plays through in seconds,
   // from almost four hours ago up to now. The film is 50 minutes long. Each sitting has its own parts; the latest one heard is
   // the first in the list.

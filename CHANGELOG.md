@@ -4,6 +4,10 @@ Newest first. Dates are the commit dates on `main`.
 
 ## 2026-12-18
 
+- A play is no longer lost when the hub can’t tell what it is. Before, a play an app reported could reach the person’s own server,
+  and show in their Continue Watching, yet be missing from Activity: when a report named its title in a form the hub didn’t read,
+  or when their server didn’t say the title’s name in time, the hub let the report go unnoted. Now the hub reads both forms, notes a
+  play whose name it doesn’t have yet and names it as soon as it can, and logs any report it still can’t note. learned:L-RP-05.
 - Daily rows now go down Kinds of pick. Before, a kind’s place in the list only added a few points to each of its picks, so dragging
   a kind changed little that you could see. Now two things decide a daily row, each in one place. The hub decides whether a pick is
   worth a row: it must be about what you watch, or timely, and something of the moment (a release, someone remembered, the season)

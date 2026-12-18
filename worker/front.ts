@@ -25,7 +25,7 @@ import {marks, spread} from './graph';
 import {where as whereKey} from './places';
 import {budgetOf, charge, countAs, counting, exact, hubKnown, hubPast, known as knownCount, limitOf, past, shareOf, whole} from './requests';
 import type {Facts, Kin, Listed, Pair, Source} from './versions';
-import {airedYears, arranged, canonical, episodeFacts, exchanged, itemFacts, sameId} from './versions';
+import {airedYears, arranged, canonical, episodeFacts, exchanged, itemFacts, reportedId, sameId} from './versions';
 import {filmMarks, segmentsOf} from './skips';
 import {unpacked} from './here';
 import made from './clips.json';
@@ -298,7 +298,7 @@ type Step = '' | 'aside' | 'acted';
 async function note(env: Env, hub: string, seat: Seat, kind: 'start' | 'progress' | 'stop' | 'mark', text: string, where: {place: string; net: string}, origin: string, when = Date.now(), asked?: Called | null, counted = false, later?: (work: Promise<unknown>) => void, step: Step = ''): Promise<Outcome | undefined> {
   let report: {ItemId?: string; PositionTicks?: number; IsPaused?: boolean; MediaSourceId?: unknown; AudioStreamIndex?: unknown; SubtitleStreamIndex?: unknown};
   try {report = JSON.parse(text);} catch {return;}
-  const aside = step === 'aside', item = canonical(String(report.ItemId ?? '').slice(0, 200)), key = `${hub}/${seat.person}/${item}`, paused = report.IsPaused === true;
+  const aside = step === 'aside', item = canonical(reportedId(report).slice(0, 200)), key = `${hub}/${seat.person}/${item}`, paused = report.IsPaused === true;
   // (Reports set aside are noted as often as any, by that screen's own clock: the title's is the screen it follows.)
   const tally = `${key}/${seat.screen || seat.on}`, last = noted.get(aside ? tally : key) ?? 0;
   // For Trakt, a pause (or carrying on after one) counts as it happens, not at the next once-a-minute note.
@@ -313,13 +313,15 @@ async function note(env: Env, hub: string, seat: Seat, kind: 'start' | 'progress
   const switched = !!before && before.screen !== seat.screen;
   if (kind !== 'progress' || !paused) resting.delete(tally);
   else {if (resting.size > 5000) resting.clear(); const held = resting.get(tally); resting.set(tally, {n: (held?.n ?? 0) + 1, at: held?.at ?? when});}
-  if (!item) return;
+  // A report naming no title is passed on (the person's server may know it by more than its id) and said here, by the fields it had,
+  // never their values: a play lost so is found in the logs, not guessed at (learned:L-RP-05).
+  if (!item) {if (kind !== 'progress' || !noted.has(`none/${hub}/${seat.person}`)) console.log(JSON.stringify({unnoted: 'no item', kind, app: seat.app, fields: Object.keys(report ?? {}).slice(0, 16)})); noted.set(`none/${hub}/${seat.person}`, when); return;}
   if (kind === 'progress' && !turned && !jumped && !flipped && !switched && step !== 'acted' && when - last < (paused ? PAUSED_EVERY : EVERY)) {if (paused && !counted) await stillThere(env, hub, seat, item, when); return;}
   if (noted.size > 5000) noted.clear(); noted.set(aside ? tally : key, when);
   const stamp = Math.floor(when / 1000);
   let firstHere = false, started = kind === 'mark';
   // The title as last noted, and this device's latest sitting with it, in one trip.
-  const [found, sat] = await env.DB.batch([env.DB.prepare('SELECT art, duration, position, playing, paused, since, updated, parts, pauses, idle, over FROM plays WHERE hub = ? AND person = ? AND item = ?').bind(hub, seat.person, item),
+  const [found, sat] = await env.DB.batch([env.DB.prepare('SELECT title, art, duration, position, playing, paused, since, updated, parts, pauses, idle, over FROM plays WHERE hub = ? AND person = ? AND item = ?').bind(hub, seat.person, item),
     // (A report counted for them by a watch session carries on their latest sitting with the title on any device: their own of it,
     // stopped a moment before, goes on as one, not two: shared, ownNow.)
     // (This device by its sign-in: two of one person's with the same name are two sittings. One from before screens were kept is carried on.)
@@ -411,12 +413,15 @@ async function note(env: Env, hub: string, seat: Seat, kind: 'start' | 'progress
   // Set aside (a screen the title no longer follows, only still open): that screen's sitting alone.
   if (aside) {if (!looked) return; await env.DB.batch([...sitting(length, position, far(length, position)), ...tidy]);}
   // (The screen it follows now: this one, `screen`, learned:D-PB-1.)
-  else if (looked) {const over = far(length, position); await env.DB.batch([env.DB.prepare('UPDATE plays SET position = ?, playing = ?, paused = ?, since = ?, device = ?, screen = ?, updated = ?, place = ?, net = ?, parts = ?, pauses = ?, idle = ?, over = max(over, ?), duration = CASE WHEN duration > 0 THEN duration ELSE ? END, unwatched = 0 WHERE hub = ? AND person = ? AND item = ?').bind(position, playing, pausedNow, since, seat.on, seat.screen, stamp, where.place, where.net, parts, pauses, idle, over, length, hub, seat.person, item), ...sitting(length, position, over), ...tidy]); ended = done(length, position, known.art, over);}
+  // (A play noted with no name, its server not answering then, takes it from the first look-up that does: learned:L-RP-05.)
+  else if (looked) {const over = far(length, position), named = known.title ? null : await calledBy(seat, item); await env.DB.batch([...(named ? [env.DB.prepare('UPDATE plays SET title = ?, detail = ?, art = ? WHERE hub = ? AND person = ? AND item = ?').bind(named.title.slice(0, 200), named.detail.slice(0, 120), named.art, hub, seat.person, item)] : []), env.DB.prepare('UPDATE plays SET position = ?, playing = ?, paused = ?, since = ?, device = ?, screen = ?, updated = ?, place = ?, net = ?, parts = ?, pauses = ?, idle = ?, over = max(over, ?), duration = CASE WHEN duration > 0 THEN duration ELSE ? END, unwatched = 0 WHERE hub = ? AND person = ? AND item = ?').bind(position, playing, pausedNow, since, seat.on, seat.screen, stamp, where.place, where.net, parts, pauses, idle, over, length, hub, seat.person, item), ...sitting(length, position, over), ...tidy]); ended = done(length, position, known.art, over);}
   else {
-    // First report for this title: ask AIOStreams what it is called, as this person.
-    const called = asked ?? await calledBy(seat, item);
-    if (!called) return;
-    const {about, title, detail, art} = called;
+    // First report for this title: ask their server what it is called, as this person. Not told (it did not answer, or knows no such
+    // title): the play is noted all the same, under the name its file was noted with if it was, else none until a later report's
+    // look-up says it (below), and said in the logs; never lost for a name (learned:L-RP-05).
+    const called = asked ?? await calledBy(seat, item) ?? await namedBefore(env, hub, seat.person, item);
+    if (!called) console.log(JSON.stringify({unnamed: kind, app: seat.app}));
+    const {about, title, detail, art} = called ?? {about: {} as About, title: '', detail: '', art: ''};
     const first = !await env.DB.prepare('SELECT 1 FROM plays WHERE hub = ? AND person = ? LIMIT 1').bind(hub, seat.person).first();
     // (A row kept from before pictures were is not new: its listed length stays, and so does how far it is known to run. One with
     // none yet takes the listing's, or the version's, as above.)
@@ -456,10 +461,10 @@ async function note(env: Env, hub: string, seat: Seat, kind: 'start' | 'progress
    and that screen's latest sitting), never one running copy's memory, as two screens can reach two copies: one read, for a paused report
    or a stop only. With one device nothing changes. */
 async function stepOf(env: Env, hub: string, seat: Seat, kind: 'progress' | 'stop', text: string): Promise<Step> {
-  let report: {ItemId?: unknown; PositionTicks?: unknown; IsPaused?: unknown};
+  let report: {PositionTicks?: unknown; IsPaused?: unknown};
   try {report = JSON.parse(text);} catch {return '';}
   if (!report || typeof report !== 'object' || (kind === 'progress' && report.IsPaused !== true)) return '';
-  const item = canonical(String(report.ItemId ?? '').slice(0, 200));
+  const item = canonical(reportedId(report).slice(0, 200));
   if (!item) return '';
   const row = await env.DB.prepare(`SELECT p.screen, p.device, (SELECT json_array(s.position, s.paused) FROM sittings s WHERE s.hub = p.hub AND s.person = p.person AND s.item = p.item AND s.device = ?4 AND s.screen IN (?5, '') AND s.undone = 0 ORDER BY s.started DESC LIMIT 1) AS own
     FROM plays p WHERE p.hub = ?1 AND p.person = ?2 AND p.item = ?3`).bind(hub, seat.person, item, seat.on, seat.screen).first<{screen: string; device: string; own: string | null}>().catch(() => null);
@@ -484,7 +489,7 @@ async function stepOf(env: Env, hub: string, seat: Seat, kind: 'progress' | 'sto
    that hole as a few minutes skipped. Kept whole, that sitting is drawn by the real length as soon as it is known.
    A title known to run longer than listed (`over`, see note) is rewatched when started near the beginning after it was left
    within 5% of the furthest point reached. */
-interface Noted {art: string; duration: number; position: number; playing: number; paused: number; since: number; updated: number; parts: string; pauses: number; idle: number; over?: number}
+interface Noted {title?: string; art: string; duration: number; position: number; playing: number; paused: number; since: number; updated: number; parts: string; pauses: number; idle: number; over?: number}
 const MOST_PARTS = 24, WEEK = 7 * 86400;
 function watched(row: Noted | null, kind: string, position: number, pausedNow: number, at: number, before?: {pos: number; at: number; paused: boolean}, own = false) {
   // A title just started holds an empty part where it began ("2290-2290"), so the site knows parts are kept for it before the
@@ -1204,6 +1209,12 @@ async function calledBy(seat: Seat, item: string) {
   const detail = episode ? [about.ParentIndexNumber != null ? `Season ${about.ParentIndexNumber}` : '', about.IndexNumber != null ? `Episode ${about.IndexNumber}` : about.Name].filter(Boolean).join(' · ') : 'Movie';
   return {about, title, detail, art};
 }
+/* What a title was called when its file was noted (fetched, below, asks once): for a play its server would not name when it was
+   reported (note). null when none was. */
+async function namedBefore(env: Env, hub: string, person: string, item: string) {
+  const row = await env.DB.prepare("SELECT title, detail, art FROM fetches WHERE hub = ? AND person = ? AND item = ? AND title IS NOT NULL AND title != '' ORDER BY last DESC LIMIT 1").bind(hub, person, idOf(item)).first<{title: string; detail: string | null; art: string | null}>().catch(() => null);
+  return row ? {about: {} as About, title: row.title, detail: row.detail ?? '', art: row.art ?? ''} : null;
+}
 /* A title's file asked for by an app (migration 0028): noted per person, title and device, in the background. Every play asks for
    the file as well, and so does a player getting a title ready to play (Strand, as the episode before it ends) or carrying on
    from the middle; which fetches were downloads, or plays the app did not report, is worked out when Activity is read (rows.ts,
@@ -1609,9 +1620,9 @@ async function clipOwn(env: Env, hub: string, person: string, device: string, it
   const row = await env.DB.prepare('SELECT at FROM clips WHERE hub = ? AND person = ? AND device = ? AND item = ?').bind(hub, person, device, idOf(item)).first<{at: number}>().catch(() => null);
   return !!row && row.at > now() - CLIP_HOLD;
 }
-// The title a report names (ItemId), '' for none.
+// The title a report names (reportedId), '' for none.
 function reportOf(text: string | undefined): {item: string; source: unknown} {
-  try {const report = JSON.parse(text || '{}') as {ItemId?: unknown; MediaSourceId?: unknown}; return {item: typeof report?.ItemId === 'string' ? report.ItemId : '', source: report?.MediaSourceId};} catch {return {item: '', source: undefined};}
+  try {const report = JSON.parse(text || '{}') as {MediaSourceId?: unknown}; return {item: reportedId(report), source: report?.MediaSourceId};} catch {return {item: '', source: undefined};}
 }
 /* The title a report or a mark from an app is of, as clipOwn reads it; '' for any other request, and for a report naming a version of
    the title's own (above). `older`: an older PlayingItems report, as the Sessions ones (legacyReport). */
