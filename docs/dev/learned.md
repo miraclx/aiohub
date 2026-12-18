@@ -899,6 +899,11 @@ notifications, GR the source graph, TS the test suite, VR the right file first, 
   the signed token is kept an hour for each push service). Sent from where notifications already go (the cron, and a page's own call).
 - Code: `worker/push.ts`, `worker/failover.ts` (send, PUSHED), `worker/needs.ts`, `worker/api.ts` (push routes, manifest), `src/push.tsx`, `src/data.ts` (MEMBER_KINDS), `public/sw.js`, `migrations/0088_signins_push.sql`
 - Home: [features.md](features.md), Notifications; [PRIVACY.md](../../PRIVACY.md), Notifications.
+- Amended 18 Dec, by the owner ("on ios when the site is on homescreen for the hub manager, i don't see the push notification
+  component. just ntfy"): an iPhone app from the Home Screen that has no notifications was taken as a browser that can't show them, so
+  the card folded to the ntfy line. iOS gives them only to a site added with its web app manifest (since 9 Dec here), on iOS 16.4 or
+  later; one added before opens on its own without them. Such an app now says to add the hub to the Home Screen again, and the card
+  stays open (src/push.tsx, pushSupport 'again'). Not seen on the owner's iPhone itself: inferred from the card's own rule.
 
 ### D-NT-2 What a member is told: their daily limit, Trakt, an app gone quiet, a player left paused; nothing else
 - Decided: 9 Dec, by the owner.
@@ -2133,6 +2138,9 @@ notifications, GR the source graph, TS the test suite, VR the right file first, 
   ask; nothing kept), an upcoming title with the day it comes out; the entry's line then shows the posters of what it holds, Continue
   Watching's first. The hub's and a group's Home: the same line, no posters ("each person's own"). The hub's own Up Next (D-RW-1) is
   unchanged.
+- Amended 18 Dec, by the owner ("these don't seem to show any posters until i click, this is by design?"): the entry was blank until
+  pressed, so it said nothing at a glance, which is what it is there for. The three are read as a person's Home opens on the site,
+  and again when the entry is pressed: the same three GETs as them, nothing kept, so its line shows their posters at once.
 - Amended 14 Dec, by the owner (make it look like the player's own Home): the sheet's three sections are shelves, each a row of
   poster cards (the poster, the name on one line, "S1 · E8" and how far in), named with its count ("Continue Watching · 5"), under
   one short lead; a thin bar under a Continue Watching poster where how far in and the length are known; Upcoming's day a chip on

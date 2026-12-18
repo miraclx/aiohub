@@ -241,11 +241,11 @@ export async function withTmdb<T extends Item>(ask: Ask, items: T[], most: numbe
   }
   return {items: out, short};
 }
-// `n`: how many votes; `p`: its poster on TMDB (both only where a Right now row is worked out from them, and votes for the year's
-// best, which is ranked by them); `g`: its genres (only where a row is scored by them: the year's best).
+// `n`: how many votes (only where a Right now row is worked out from them, and for the year's best, which is ranked by them); `p`:
+// its poster on TMDB, kept with every list too, so what is going on shows its posters on a hub's or a group's Home (goingHere); `g`: its genres (only where a row is scored by them: the year's best).
 export interface Title {id: number; t: string; v: number; d: string; n?: number; p?: string; g?: number[]}
-const titlesIn = (body: unknown, genres = false): Title[] => ((body as {results?: {id?: number; adult?: boolean; title?: string; name?: string; vote_average?: number; release_date?: string; first_air_date?: string; genre_ids?: number[]}[]}).results ?? [])
-  .filter(item => Number(item.id) > 0 && !item.adult).map(item => ({id: Number(item.id), t: String(item.title ?? item.name ?? '').slice(0, 120), v: Number(item.vote_average) || 0, d: String(item.release_date ?? item.first_air_date ?? ''),
+const titlesIn = (body: unknown, genres = false): Title[] => ((body as {results?: {id?: number; adult?: boolean; title?: string; name?: string; vote_average?: number; release_date?: string; first_air_date?: string; genre_ids?: number[]; poster_path?: string}[]}).results ?? [])
+  .filter(item => Number(item.id) > 0 && !item.adult).map(item => ({id: Number(item.id), t: String(item.title ?? item.name ?? '').slice(0, 120), v: Number(item.vote_average) || 0, d: String(item.release_date ?? item.first_air_date ?? ''), ...posterOf(item),
     ...(genres ? {g: (item.genre_ids ?? []).map(Number).filter(genre => genre > 0).slice(0, 8), n: Number((item as {vote_count?: number}).vote_count) || 0} : {})}));
 // A page of TMDB's, twenty of them; with each title's genres and votes.
 const listed = (body: unknown) => titlesIn(body).slice(0, 20), withGenres = (body: unknown) => titlesIn(body, true).slice(0, 20);

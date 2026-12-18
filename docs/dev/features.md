@@ -48,7 +48,8 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](../c
   person's Home it opens like any row: one sheet with the three as shelves of poster cards, as the player's own Home has them, each
   named with its count: what they started (how far in, with a thin bar), the next episode of each show they watch, and what's
   coming out soon (new episodes of their shows, films on their watchlist, the day each comes out on its poster), read from
-  that person's own server as the hub's kept sign-in for them reads it, only when opened; the entry then shows their posters. Nothing
+  that person's own server as the hub's kept sign-in for them reads it, as their Home opens and again when opened, so the entry
+  shows their posters at once. Nothing
   is kept, and no new sign-in is made; without a kept sign-in, or with one their server turns away, it says so. The manager can open
   anyone's; a person, only their own. On the hub's and a group's Home it is the same line, without posters: they are each person's
   own (learned:D-HM-4).

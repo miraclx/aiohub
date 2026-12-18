@@ -257,6 +257,8 @@ export function SourcesEditor({hub, resolved: {values, from}, scope, set, reset,
 const SUBSOURCE_KEY = 'https://subsource.net/dashboard/profile';
 // The add-on's own page, where it asks for support (in the note the hub takes out of its files: worker/cue.ts).
 const SUBSOURCE_ADDON = 'https://subsource.strem.top/configure';
+// What one free key allows (learned:D-SS-1: 60 a minute), for the whole hub.
+const SEARCHES = 'A free key covers 7,200 subtitle searches a day, shared by the whole hub.';
 function SubSourceKey({hub, live, toast}: {hub: Hub; live: Live; toast: Toast}) {
   const [value, setValue] = useState(''), [replacing, setReplacing] = useState(false), [ask, setAsk] = useState(false);
   const done = (note: string) => {toast(note); live.apps(); return live.reload();}, failed = (error: Error) => toast(error.message, true);
@@ -269,9 +271,12 @@ function SubSourceKey({hub, live, toast}: {hub: Hub; live: Live; toast: Toast}) 
     <h3 className="sub">Subtitles</h3>
     <ul className="accounts"><li className={!hub.subsource || replacing ? 'stacked' : ''}><div><h3>SubSource</h3>
       <p>{!hub.subsource ? `Optional. ${does}` : absent ? 'Your AIOStreams server doesn’t offer SubSource, so it’s left out. OpenSubtitles goes on.' : does}</p>
-      <p className="muted small">Through SubSource’s public add-on server, which sees the key and the titles asked for. 7,200 lookups a day for the whole hub.</p>
-      <p className="muted small">The add-on’s own note is taken out of each file. <a className="link" href={SUBSOURCE_ADDON} target="_blank" rel="noreferrer">Support the add-on</a> on its page.</p>
-      {!hub.subsource && <p className="muted small"><a className="link" href={SUBSOURCE_KEY} target="_blank" rel="noreferrer">Get a key</a> on subsource.net, in your account’s API tab.</p>}</div>
+      {/* Before a key: what it costs (who sees what, and how many searches), and where to get one. With one: how many, and the credit
+          (the add-on's own note is taken out of its files: worker/cue.ts). */}
+      {!hub.subsource ? <>
+        <p className="muted small">Its add-on sees the key and which titles are looked up. {SEARCHES}</p>
+        <p className="muted small"><a className="link" href={SUBSOURCE_KEY} target="_blank" rel="noreferrer">Get a key</a> on subsource.net, in your account’s API tab.</p></>
+        : <p className="muted small">{SEARCHES} <a className="link" href={SUBSOURCE_ADDON} target="_blank" rel="noreferrer">Support the add-on</a></p>}</div>
       {!hub.subsource ? field('Connect') : replacing ? field('Save') : <button type="button" className="ghost small" onClick={() => {setReplacing(true); setValue('');}}>Replace key</button>}
       {hub.subsource && !replacing && <button type="button" className="ghost small" onClick={() => setAsk(true)}>Remove</button>}</li></ul>
   </>;
@@ -364,7 +369,8 @@ function Today({lines, rows, number, words, mine, picked}: {lines: TodayLine<Tod
     return `Not strong enough today${weak === 'Little to go on yet' || weak.startsWith('Timely, but') ? `: ${weak.charAt(0).toLowerCase()}${weak.slice(1)}` : ''}`;
   };
   const reason = (line: TodayLine<TodayPick>) => line.kept ? line.pick.kind === REVIEW_KIND ? `${mine ? 'Your' : 'Their'} year in review: here until 10 January` : 'Kept' : line.floor ? 'A quiet day: nothing else was strong enough, so this still gets a row' : line.passed ? passedOf(line.passed, line.pick) : Up(reasonOf(line.pick, mine)) || partsOf(line.pick.parts);
-  const open = (place: string) => {const row = document.querySelector<HTMLElement>(`.rows .row[data-place="${CSS.escape(place)}"]`); row?.scrollIntoView({block: 'center'}); row?.querySelector<HTMLButtonElement>('.row-open')?.click();};
+  // The row's sheet, where Today is: the page stays put (the sheet needs nothing of the row on screen).
+  const open = (place: string) => document.querySelector<HTMLElement>(`.rows .row[data-place="${CSS.escape(place)}"]`)?.querySelector<HTMLButtonElement>('.row-open')?.click();
   const shown = all ? lines : lines.slice(0, rows + MORE_BELOW), more = lines.length - shown.length;
   const end = rows ? `${mine ? 'Your' : 'Their'} daily rows end here` : `No daily rows today`;
   const items = shown.flatMap((line, index) => {

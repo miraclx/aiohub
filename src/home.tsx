@@ -199,8 +199,8 @@ const FirstRow = () => <li className="row locked fixed"><span className="row-art
    draw their first rows from, each its own way (the apps can show Next Up inside Continue Watching, a setting in Odin; Upcoming is
    its own row). One locked, greyed entry (no switch, no name, no
    Shuffle, no moving), so the rows that can be arranged are not pushed down, but opened like any row, to see what the three hold now:
-   read from the person's own server only then (worker/approws.ts), each a shelf of one sheet (AppSheet), and their posters on the
-   line once read, in that order. */
+   read from the person's own server as the page opens and again when opened (worker/approws.ts), each a shelf of one sheet (AppSheet),
+   and their posters on the line, in that order. */
 // `art`: the id of its picture, as the hub answers; `poster`: its address on this site, made from it (pages.tsx).
 export interface Seen {name: string; season?: number; episode?: number; title?: string; at?: number; runTime?: number; out?: string; art?: string; poster?: string}
 export interface AppRowsRead {signedIn: boolean; refused?: boolean; continueWatching: Seen[] | null; nextUp: Seen[] | null; upcoming: Seen[] | null}
@@ -289,7 +289,7 @@ export interface HomeProps {
   notes?: Record<string, string>;
   /* Whose Home this is, when it is a person's: their own rows' posters show only here. */
   person?: string;
-  /* On a person's Home: reads Continue Watching, Next Up and Upcoming from their own server, when the entry is opened (AppRow; learned:D-HM-4). */
+  /* On a person's Home: reads Continue Watching, Next Up and Upcoming from their own server, as the page opens and when the entry is opened (AppRow; learned:D-HM-4). */
   appRows?: () => Promise<AppRowsRead>;
   /* On a real hub: looks a pasted link up, and only what really reaches the player apps is offered. */
   find: (link: string) => Promise<Pick>; fail?: (text: string) => void;
@@ -308,13 +308,16 @@ export interface HomeProps {
 }
 export function HomeEditor({rows, level, changes, base, onChanges, from, scope, tag, pill, lists = [], needs = [], accounts, followLabel, onFollow, followBody, canAdd = true, canArrange = true, mine = false, addHint, person, appRows, find, fail, limit = 'all', listsOk = true, because = {}, keyHint, onMute, onLess, order = [], times, shared = [], notes = {}, forYou, onPlace, onCheckLists, onRefresh, above}: HomeProps) {
   const [adding, setAdding] = useState(false), [allLists, setAllLists] = useState(false), [link, setLink] = useState(''), [arranging, setArranging] = useState<string | null>(null);
-  // Continue Watching, Next Up and Upcoming opened, and what was read for the three (one read; each opening reads again).
+  // Continue Watching, Next Up and Upcoming: read as the page opens, so the line shows their posters at once, and again each time the
+  // entry is opened (one read for the three).
   const [appOpen, setAppOpen] = useState(false), [appRead, setAppRead] = useState<{read?: AppRowsRead; reading: boolean; error?: string}>({reading: false});
-  const openApp = () => {
-    setAppOpen(true); if (!appRows) return;
+  const readApp = () => {
+    if (!appRows) return;
     setAppRead(was => ({...was, reading: true, error: undefined}));
     void appRows().then(read => setAppRead({read, reading: false}), (error: Error) => setAppRead(was => ({...was, reading: false, error: error.message})));
   };
+  const openApp = () => {setAppOpen(true); readApp();};
+  useEffect(readApp, [person]);
   const on = rows.filter(row => row.on);
   /* A part of a row changed here. On the hub's Home a value the same as the starting Home's is not kept: as a setting at the hub, it is
      only changed while it differs (settings.tsx, fromDefault). */

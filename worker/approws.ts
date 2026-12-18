@@ -1,7 +1,7 @@
 /* The rows the player puts first on a person's Home, from the three lists their server keeps: Continue Watching, Next Up and
    Upcoming (learned:D-HM-4; the apps can show Next Up inside Continue Watching, a setting in Odin; Upcoming is its own row): the player makes them
-   itself, from what their own server holds, so the hub cannot arrange them, only show them. Read when someone opens one on the site
-   (src/home.tsx, AppRows), as that person, with the sign-in the hub keeps for them as their apps' seat uses it (front.ts, seatOf):
+   itself, from what their own server holds, so the hub cannot arrange them, only show them. Read when a person's Home opens on the site and when
+   the entry is opened (src/home.tsx, AppRow), as that person, with the sign-in the hub keeps for them as their apps' seat uses it (front.ts, seatOf):
    none is made, so their sign-ins' brake and the vault are untouched, and a refused one is said, not renewed. Three GETs, the lists as
    the apps ask for them (/Users/{id}/Items/Resume, /Shows/NextUp and /Shows/Upcoming, LISTED each); nothing is kept, written or logged. The answer
    holds each title's name, which episode, how far in, the day it comes out (Upcoming), and the id of its picture (a show's for an episode, as Activity draws it):

@@ -703,25 +703,24 @@ await owner.goto(BASE + '/#/hub'); await owner.locator('.rows .row').first().wai
   assert.equal(await owner.getByRole('heading', {name: 'Catalogs'}).count(), 0); assert.equal(await owner.getByRole('heading', {name: 'TMDB', exact: true}).count(), 0);
   assert.deepEqual(await owner.locator('main h3.sub').allTextContents(), ['Debrid accounts', 'Subtitles', 'Stream sources', 'How a stream is listed']);
   // SubSource (learned:D-SS-1), beside the debrid accounts: off until a key is given, with what it costs and where to get a key said beside
-  // the field, in two short lines and a link; once given, never shown again, only replaced or removed (asked first).
+  // the field, in two short lines; once given, never shown again, only replaced or removed (asked first), and one line: how many
+  // searches, and a credit to the add-on, whose own note is taken out of its files (worker/cue.ts).
   const subsource = owner.locator('.accounts li', {hasText: 'SubSource'}), KEY = 'browser-subsource-key-1';
   await subsource.getByText('Optional. Subtitles from SubSource beside OpenSubtitles, in each person’s languages.', {exact: true}).waitFor();
-  const costs = 'Through SubSource’s public add-on server, which sees the key and the titles asked for. 7,200 lookups a day for the whole hub.';
-  // And the add-on's own note, taken out of its files (worker/cue.ts), credited: a link to its own page, where it asks for support.
-  const credit = 'The add-on’s own note is taken out of each file. Support the add-on on its page.';
+  const searches = 'A free key covers 7,200 subtitle searches a day, shared by the whole hub.', costs = `Its add-on sees the key and which titles are looked up. ${searches}`, credit = `${searches} Support the add-on`;
   await subsource.getByText(costs, {exact: true}).waitFor(); assert.equal(await subsource.locator('p', {hasText: 'Get a key'}).textContent(), 'Get a key on subsource.net, in your account’s API tab.');
-  assert.deepEqual(await subsource.locator('p').allTextContents(), ['Optional. Subtitles from SubSource beside OpenSubtitles, in each person’s languages.', costs, credit, 'Get a key on subsource.net, in your account’s API tab.']);
+  assert.deepEqual(await subsource.locator('p').allTextContents(), ['Optional. Subtitles from SubSource beside OpenSubtitles, in each person’s languages.', costs, 'Get a key on subsource.net, in your account’s API tab.']);
   assert.equal(await subsource.getByRole('link', {name: 'Get a key'}).getAttribute('href'), 'https://subsource.net/dashboard/profile');
-  assert.equal(await subsource.getByRole('link', {name: 'Support the add-on'}).getAttribute('href'), 'https://subsource.strem.top/configure');
   await shot(owner, '5f-subsource-off');
   await subsource.getByLabel('SubSource API key').fill(KEY); await subsource.getByRole('button', {name: 'Connect'}).click();
   await toast(owner).filter({hasText: 'SubSource key saved'}).waitFor(); await subsource.getByRole('button', {name: 'Replace key'}).waitFor();
-  await subsource.getByText('Subtitles from SubSource beside OpenSubtitles, in each person’s languages.', {exact: true}).waitFor(); assert.deepEqual(await subsource.locator('p').allTextContents(), ['Subtitles from SubSource beside OpenSubtitles, in each person’s languages.', costs, credit]);
+  await subsource.getByText('Subtitles from SubSource beside OpenSubtitles, in each person’s languages.', {exact: true}).waitFor(); assert.deepEqual(await subsource.locator('p').allTextContents(), ['Subtitles from SubSource beside OpenSubtitles, in each person’s languages.', credit]);
+  assert.equal(await subsource.getByRole('link', {name: 'Support the add-on'}).getAttribute('href'), 'https://subsource.strem.top/configure');
   assert.ok(!(await owner.content()).includes(KEY), 'never shown again'); assert.equal(await subsource.getByRole('link', {name: 'Get a key'}).count(), 0);
   await shot(owner, '5f-subsource-on');
-  // A Streams server in use without SubSource (`missing`, as the Worker notes it): said in one short line, the cost line kept.
+  // A Streams server in use without SubSource (`missing`, as the Worker notes it): said in one short line, the searches line kept.
   await owner.route('**/api/state', async route => {const got = await route.fetch(), body = await got.json(); body.hub.missing = ['subsource']; await route.fulfill({response: got, json: body});});
-  await owner.reload(); await subsource.getByText('so it’s left out', {exact: false}).waitFor(); assert.deepEqual(await subsource.locator('p').allTextContents(), ['Your AIOStreams server doesn’t offer SubSource, so it’s left out. OpenSubtitles goes on.', costs, credit]);
+  await owner.reload(); await subsource.getByText('so it’s left out', {exact: false}).waitFor(); assert.deepEqual(await subsource.locator('p').allTextContents(), ['Your AIOStreams server doesn’t offer SubSource, so it’s left out. OpenSubtitles goes on.', credit]);
   await owner.unroute('**/api/state'); await owner.reload(); await subsource.getByRole('button', {name: 'Replace key'}).waitFor();
   await subsource.getByRole('button', {name: 'Remove'}).click(); await owner.getByRole('dialog').getByRole('button', {name: 'Remove'}).click();
   await toast(owner).filter({hasText: 'SubSource key removed'}).waitFor(); await subsource.getByRole('button', {name: 'Connect'}).waitFor();
@@ -1225,15 +1224,15 @@ assert.equal(await guest.locator('.rows li', {hasText: 'Watchlist'}).locator('.r
   assert.ok(lines.some(([pill, line]) => !pill && / · (Trakt|TMDB)$/.test(line)), 'public rows still name their source in the line'); assert.ok(lines.every(([pill]) => !/^From /.test(pill) || pill === 'From your activity'), 'a pill names an account, or says the row is from their activity');}
 await both(guest, '13e-home-own-rows', guest.locator('.rows'));
 // Continue Watching, Next Up and Upcoming on her own Home (learned:D-HM-4): one locked entry first, greyed, with nothing to drag or
-// switch; opened, one sheet with the three as her own server has them now, read only then (its answer stood in for here:
-// tests/api.test.mjs has the read itself), each a shelf of poster cards, and their posters on the line after.
+// switch; its posters on the line as her Home opens (read then: its answer stood in for here, tests/api.test.mjs has the read itself);
+// opened, read again, one sheet with the three as her own server has them now, each a shelf of poster cards.
 {const fixed = guest.locator('.rows > li.fixed'), first = fixed.first(); let asked = 0;
   assert.deepEqual(await fixed.locator('h3').allTextContents(), ['Continue Watching, Next Up and Upcoming']);
   assert.equal(await first.locator('[role=switch], .grip').count(), 0); assert.ok(Number(await first.evaluate(row => getComputedStyle(row).opacity)) < 1);
   await guest.route('**/api/firstrows*', route => {asked++; return route.fulfill({json: {signedIn: true, continueWatching: [{name: 'Quiet Film', at: 65, runTime: 6000, art: 'film-rows'}, {name: 'Harbour Lights', season: 1, episode: 2, title: 'Row 2', at: 996}], nextUp: [], upcoming: [{name: 'Harbour Lights', season: 2, episode: 1, title: 'Return', out: '2027-01-08'}]}});});
-  assert.equal(asked, 0, 'nothing read until it is opened');
+  await guest.reload(); await first.locator('.row-art .posters span:not(.blank)').first().waitFor(); assert.equal(asked, 1, 'read as her Home opens, its posters on the line at once');
   await first.getByRole('button', {name: 'About Continue Watching, Next Up and Upcoming'}).click(); const sheet = guest.getByRole('dialog', {name: 'Continue Watching, Next Up and Upcoming'});
-  await sheet.getByText('Quiet Film').waitFor(); assert.equal(asked, 1);
+  await sheet.getByText('Quiet Film').waitFor(); assert.equal(asked, 2);
   // Laid out as the player's Home: three shelves of poster cards, each named with its count, under one short lead.
   assert.equal(await sheet.locator('.sheet-lead').textContent(), 'As your server has them now. The player puts these first.');
   assert.deepEqual(await sheet.locator('.app-list h3').allTextContents(), ['Continue Watching · 2', 'Next Up · 0', 'Upcoming · 1']);
@@ -1252,7 +1251,7 @@ await both(guest, '13e-home-own-rows', guest.locator('.rows'));
   assert.match(await soon.locator('.shelf-date').textContent(), /^(Jan 8, 2027|8 Jan 2027)$/); assert.equal(await soon.locator('small').textContent(), 'S2 · E1');
   assert.match(await soon.getAttribute('aria-label'), /^Harbour Lights · Season 2 · Episode 1 · Return · Out (January 8, 2027|8 January 2027)$/);
   await sheet.getByRole('button', {name: 'Close'}).click(); await first.locator('.row-art .posters span:not(.blank)').first().waitFor();
-  await first.getByRole('button', {name: 'About Continue Watching, Next Up and Upcoming'}).click(); await sheet.getByText('Quiet Film').waitFor(); assert.equal(asked, 2, 'read again each time it is opened');
+  await first.getByRole('button', {name: 'About Continue Watching, Next Up and Upcoming'}).click(); await sheet.getByText('Quiet Film').waitFor(); assert.equal(asked, 3, 'read again each time it is opened');
   await sheet.getByRole('button', {name: 'Close'}).click(); await guest.unroute('**/api/firstrows*');}
 // Each account-driven row says in one line, where it is edited, what it is and how it is put together.
 const aboutOf = async name => {await guest.locator('.rows li', {hasText: name}).first().getByRole('button', {name: 'Edit'}).click(); const about = await guest.locator('dialog.sheet .about-row').textContent(); return about;};
