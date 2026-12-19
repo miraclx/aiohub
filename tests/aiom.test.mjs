@@ -5700,7 +5700,13 @@ test('with nothing new watched every pick counts for 5 less for each of the last
 });
 const poolOf = person => JSON.parse(sql(`SELECT pool FROM foryou WHERE person = '${person}'`)[0]?.pool ?? '{}');
 const detailOf = async (who = owner) => (await who('GET', '/api/state')).body.hub.people.find(person => person.id === 'ada').forYouDetail;
-const place_ = (place, body, who = adaSite, person = 'ada') => who('POST', `/api/people/${person}/foryou/${place}`, body);
+// A daily row's own sheet is hers only with Arrange their Home (learned:D-PE-7): given her for the call, as it was again after.
+const arranging = async call => {
+  const where = `WHERE hub = '${sql('SELECT id FROM hubs')[0].id}' AND id = 'ada'`, was = sql(`SELECT json_extract(data, '$.can.arrange') AS a FROM people ${where}`)[0]?.a;
+  sql(`UPDATE people SET data = json_set(data, '$.can.arrange', json('true')) ${where}`);
+  try {return await call();} finally {sql(`UPDATE people SET data = ${was === null || was === undefined ? "json_remove(data, '$.can.arrange')" : `json_set(data, '$.can.arrange', json('${was ? 'true' : 'false'}'))`} ${where}`);}
+};
+const place_ = (place, body, who = adaSite, person = 'ada') => arranging(() => who('POST', `/api/people/${person}/foryou/${place}`, body));
 test('each pick keeps what it came from, and the day’s pick keeps its other options and why the other kinds have nothing', async () => {
   const day = DEC + 11 * 86400e3; await pickDay(day);
   const picks = picksOf('ada'), pool = poolOf('ada'), on = Object.values(picks).map(pick => pick.key);
@@ -5790,7 +5796,7 @@ test('“Not from this title again”: the row changes at once, and nothing is p
   await pickDay(day + 86400e3);
   assert.ok(![...Object.values(picksOf('ada')), ...poolOf('ada').options].some(item => item.seed === pick.seed), JSON.stringify([picksOf('ada'), poolOf('ada').options]));
   // It counts again, from the next pick.
-  assert.equal((await adaSite('POST', '/api/people/ada/foryou/never', {seed: pick.seed})).status, 200);
+  assert.equal((await arranging(() => adaSite('POST', '/api/people/ada/foryou/never', {seed: pick.seed}))).status, 200);
   assert.deepEqual((await detailOf()).never, []);
 });
 // A run of the cron may go to other work first (Trakt sync, the day's Trakt and MDBList look, a few steps a run): runs until
@@ -9193,6 +9199,18 @@ const pagesOf = me => [`/Users/${me}/Items/Resume?IncludeItemTypes=Movie,Episode
   `/Shows/NextUp?UserId=${me}&Limit=20&Fields=ProviderIds,UserData&EnableResumable=false&EnableRewatching=true`, `/Items/${PAGE}?userId=${me}`, `/Users/${me}/Items/${PAGE.replace(/-/g, '')}`,
   `/Items?UserId=${me}&Ids=${PAGE}&Fields=Overview,People&EnableUserData=true&Limit=1`, `/Shows/${PAGE_SHOW}/Seasons?userId=${me}`, `/Shows/${PAGE_SHOW}/Episodes?UserId=${me}&SeasonNumber=1&Fields=ProviderIds,MediaStreams,UserData`];
 const pageRows = (who = 'ada') => sql(`SELECT id, ask, at, body FROM kept WHERE person = '${who}' AND down = 1 ORDER BY ask`);
+test('Continue Watching and Next Up under one of the hub’s rows are empty, asked of nobody and kept nowhere (learned:D-CW-1); without a row, or under a show, asked as before', async () => {
+  const [ada] = await keptAnew(); fake.pastHome = true; const me = adaKept.User.Id, asks = []; fake.onAsk = (method, rest) => asks.push(rest.split('?')[0]);
+  // As Plezy asks on a library's page: a row's id in either form, under either name, and their server's own library (VIEW).
+  const rowed = [`/Users/${me}/Items/Resume?ParentId=${LIB}&Limit=12&Fields=UserData`, `/UserItems/Resume?userId=${me}&parentId=${LIB2.replace(/-/g, '').toUpperCase()}`, `/Shows/NextUp?UserId=${me}&ParentId=${VIEW}&Limit=12`];
+  try {
+    for (const path of rowed) {const got = await ada(path); assert.equal(got.status, 200, path); assert.deepEqual(JSON.parse(got.text), {Items: [], TotalRecordCount: 0, StartIndex: 0}, path); assert.equal(got.how, null, path);}
+    await idle(); assert.deepEqual(asks.filter(rest => /resume|nextup/i.test(rest)), []); assert.deepEqual(pageRows(), []);
+    // Without a row, and under a show: their server is asked, and answers, as before.
+    for (const path of [`/UserItems/Resume?userId=${me}&Limit=12`, `/Shows/NextUp?UserId=${me}&Limit=12`, `/Users/${me}/Items/Resume?ParentId=${PAGE_SHOW}`]) assert.equal((await ada(path)).status, 200, path);
+    await idle(); assert.equal(asks.filter(rest => /resume|nextup/i.test(rest)).length, 3);
+  } finally {fake.onAsk = undefined;}
+});
 test('pages past Home (Continue Watching, Next Up, a title, its seasons and episodes) are asked for every time while her server answers, and kept as they come: hers alone, without the versions, written only when they change', async () => {
   const [ada, ben] = await keptAnew(); fake.pastHome = true; const me = adaKept.User.Id, pages = pagesOf(me);
   for (const path of pages) {const got = await ada(path); assert.deepEqual([got.status, got.how, got.name?.split(' ').slice(0, 2).join(' ')], [200, 'fresh', 'Ada 1'], path);}

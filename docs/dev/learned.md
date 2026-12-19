@@ -1103,6 +1103,17 @@ notifications, GR the source graph, TS the test suite, VR the right file first, 
 - Code: `src/data.ts` (groupsInOrder, peopleInOrder, orderPeople, inGroups), `worker/api.ts` (state, needsNow, ownDoors), `worker/together.ts` (shownTo), `src/App.tsx` (update), `src/live.ts` (settle), `src/activity.tsx` (ShowPick), `src/pages.tsx` (PeoplePage, TvGate), `src/sample/fake.ts`, `tests/api.test.mjs`
 - Home: [running-your-hub.md](../running-your-hub.md), Adding people; [features.md](features.md), People and limits.
 
+### D-PE-7 A daily row's own sheet goes with arranging their Home, on the hub as on the screen
+- Decided: 20 Dec, while answering the owner's question on why a daily row's sheet was hidden but its actions were not refused.
+- Reason: a daily row's sheet (another of today's options in its place, keeping it, "Not from … again", and Allow again) arrived on
+  25 Nov (e3ecf4b6) as its own route beside the Home save. The screen offered the sheet only to someone who may arrange their Home,
+  but the route never asked, so the rule lived on the screen alone; and Allow again was offered to everyone. Nothing had decided it:
+  the check simply stayed with the Home save it was written for.
+- Rule: everything a daily row's sheet does is arranging their Home (as the kinds of pick are, D-PE-5). A person without Arrange their
+  Home is refused with "Arranging Home is turned off for you", and Allow again is not shown to them. The manager may always.
+- Code: `worker/api.ts` (personAction, foryou), `src/pages.tsx` (PersonSections), `tests/api.test.mjs`
+- Home: [features.md](features.md), Home and rows.
+
 ## Player state and pictures
 
 ### L-PL-01 Strand keeps state of its own
@@ -2363,6 +2374,19 @@ notifications, GR the source graph, TS the test suite, VR the right file first, 
   manager's view of the sharer's Home shows the row whole, as only the sharer and the Worker know which list each is.
 - Code: `worker/shared.ts`, `src/data.ts` (sharesFor, onceOn, sharesOn, rowsOf, quietOf), `worker/native.ts` (homeOf, setups),
   `src/pages.tsx`, `src/home.tsx` (HomeEditor)
+
+### D-CW-1 Continue Watching and Next Up under a row are empty
+- Decided: 19 Dec, by the owner (Plezy's library pages each showed the same Continue Watching: "weird").
+- Reason: Plezy builds a page for each library it shows, with "Continue Watching in <library>" and "Next Up in <library>" (its
+  Jellyfin client asks `/UserItems/Resume` and `/Shows/NextUp` with that library as `ParentId`). The hub's rows are lists to pick
+  from, not where what someone is in the middle of lives, and their server answers the whole list whatever the row (AIOMetadata
+  4.3.1), so every library page repeated it.
+- Rule: Continue Watching (`/UserItems/Resume`, `/Users/{id}/Items/Resume`) or Next Up asked for under one of the hub's rows (a
+  library, or a row or folder in one: AIOMetadata's ids for those start with 0xb2, or one of their libraries as their server lists
+  them) is answered here with an empty list; apps leave an empty section out. Asked without a row, or under a show, a season or a
+  film, it goes on as asked, so a Home's own Continue Watching is unchanged. Nothing is kept or noted for it.
+- Code: `worker/front.ts` (rowScoped), `tests/aiom.test.mjs`
+- Home: [players.md](players.md).
 
 ## Content limits
 

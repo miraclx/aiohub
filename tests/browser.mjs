@@ -3096,6 +3096,8 @@ const withDay = person => Object.assign(person, {pickedAt: hourAgo, forYouDetail
 await guest.route('**/api/state', async route => {const response = await route.fetch(), body = await response.json(), me = withDay(body.hub.people[0]); me.can = {...me.can, arrange: false, add: false}; await route.fulfill({response, json: body}).catch(() => {});});
 await guest.reload(); await card().locator('.marks .placed').first().waitFor();
 assert.deepEqual([await card().locator('.kinds-hint').count(), await card().locator('.grip').count(), await card().getByRole('switch').count()], [1, 0, 0], 'her day said, the kinds locked');
+// What she left out of her daily rows is listed, but allowing one again is arranging too (learned:D-PE-7).
+{const left = guest.locator('.setting', {hasText: 'Left out of your daily rows'}); await left.getByText('Pulp Fiction').waitFor(); assert.equal(await left.getByRole('button', {name: 'Allow again'}).count(), 0, 'no Allow again without Arrange their Home');}
 // Her manager sees the same day of hers, in their words.
 {const manager = await owner.context().newPage();
   await manager.route('**/api/state', async route => {const response = await route.fetch(), body = await response.json(), ada = body.hub.people.find(person => person.id === 'ada'); withDay(ada); await route.fulfill({response, json: body}).catch(() => {});});

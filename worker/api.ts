@@ -1212,6 +1212,9 @@ async function personAction(request: Request, env: Env, who: Who, id: string, ac
   if (action === 'foryou' && request.method === 'POST') {
     // From a For you row's Edit sheet (foryou.ts): one of the day's other options in its place, kept or let change again, or the
     // title it came from never picked from again. Or a title left out that way counts again.
+    // All of it is arranging their Home, as their sheet shows it only to someone who may (src/home.tsx, canArrange): a person whose
+    // arranging is turned off is refused here too, as their Home's own save is (savePerson). The manager may always (learned:D-PE-7).
+    if (who.person && !(JSON.parse(row.data) as PersonData).can?.arrange) bad(403, 'Arranging Home is turned off for you');
     if (rest === 'never') {await pickFromAgain(env, hub, id, text(body.seed, 20, 'Title')); return {};}
     const place = isPlace(rest ?? '') ? rest! : bad(400, 'That row is not valid');
     const error = await placeAsked(env, hub, id, place, body.use !== undefined ? {use: text(body.use, 200, 'Option')} : body.keep !== undefined ? {keep: flag(body.keep)} : body.never === true ? {never: true} : bad(400, 'Nothing was asked'));

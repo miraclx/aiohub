@@ -12,6 +12,10 @@ Newest first. Dates are the commit dates on `main`.
   already got the hub’s copy of these lists when the server was down; the site showed “Couldn’t read this just now”. Now the site
   shows that same copy, with how old it is (“As it was 2 h ago”), and where they got to in each title is what the hub has heard
   since. A list for one show or one library is never used in place of the whole list. learned:D-HM-4.
+- Apps that show Continue Watching on each of your rows' pages, as Plezy does (“Continue Watching in …”), no longer repeat the same
+  list under every row. Continue Watching and Next Up stay on your Home as before. learned:D-CW-1.
+- A daily row’s own options (use another of today’s picks, keep one, “Not from … again”, Allow again) now need Arrange their Home on
+  the hub too, as they already did on the screen. learned:D-PE-7.
 
 ## 2026-12-19
 
