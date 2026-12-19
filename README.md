@@ -169,6 +169,8 @@ AIOHub stands on other people’s work:
 - [fusion-starter-kit](https://github.com/itsrenoria/fusion-starter-kit) by itsrenoria, for the folder art of dannyrutledge and rdnoni.
 - [Kometa](https://kometa.wiki), for the channel and studio posters from its default images.
 - [Better Posters](https://btttr.cc), for the posters with ratings a Home can show.
+- [OpenSubtitles](https://www.opensubtitles.com) for the subtitles, and [SubSource](https://subsource.net) beside it, through
+  [its add-on](https://subsource.strem.top) when your hub has a SubSource key. The add-on asks for support on that page.
 - TMDB, MDBList and Trakt for the data (TMDB also for the still on the Stop Motion folder), and Jellyfin for the protocol every
   player app here speaks.
 

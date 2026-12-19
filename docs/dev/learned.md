@@ -1398,7 +1398,12 @@ notifications, GR the source graph, TS the test suite, VR the right file first, 
   byte-order mark kept), its numbering as it was. The hub cannot tell a SubSource file from OpenSubtitles' by its address there (it is AIOMetadata's
   index), so it goes by the name in the cue; no other source says it. The exact layout of the add-on's file was not seen (the add-on
   needs a key to answer, its code is not public): if it differs (the cue later in the file, or the name worded otherwise) the file
-  passes as it came. Credit: Sources links to the add-on's configure page, where it asks for support (sociabuzz, seen 8 Dec).
+  passes as it came. Credit: Sources links to the add-on's configure page, where it asks for support (sociabuzz, seen 8 Dec), and
+  the README's Thanks credits SubSource and the add-on for good, with that page.
+- No switch (18 Dec, the owner: "drop the switch", the credit to the docs "great too"): taking the cue out is how every hub works,
+  with no setting to keep it. A switch would ask each manager to judge a supporter's note they never see, to keep in every subtitle
+  file a line no translator wrote, and it would add a setting and its tests for one source's habit. The support it asks for is kept
+  where it belongs, in plain sight: the Support the add-on link on Sources once the key is given, and the README's Thanks.
 - Risks, accepted: the key sits base64-encoded, not encrypted, in the add-on's manifest address, seen by AIOStreams, the add-on server
   and any log of either; that server is closed source and run by one person (with analytics on its configure page), and sees each title
   asked for and the file's name, size and fingerprint; one free key is 7,200 lookups a day for the whole hub (60 a minute), and a slow or
