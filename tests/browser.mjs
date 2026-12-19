@@ -2052,8 +2052,20 @@ await owner.reload(); await owner.locator('.show-open').waitFor();
   // One the hub does not have: left out, and with nothing left, Everyone.
   await owner.goto(BASE + '/#/activity/person/nobody'); await owner.waitForURL(/#\/activity$/);
   await owner.goto(BASE + '/#/activity?show=person:nobody,person:wren'); await owner.waitForURL(url => decodeURIComponent(url.hash) === '#/activity?show=person:wren');
-  await owner.goto(BASE + '/#/activity'); await owner.locator('.plays li').first().waitFor();
-  assert.equal(await owner.evaluate(async () => [(await fetch('/api/people/wren', {method: 'DELETE'})).status, (await fetch('/api/groups/friends', {method: 'DELETE'})).status].join()), '200,200'); await owner.reload(); await owner.locator('.plays li').first().waitFor();
+  // The Activity link (an address that picks nothing) opens on the last pick on this browser, a reload too (learned:D-AC-5); Clear is
+  // Everyone, and that is kept as well.
+  await owner.goto(BASE + '/#/people'); await owner.goto(BASE + '/#/activity'); await owner.waitForURL(url => decodeURIComponent(url.hash) === '#/activity?show=person:wren');
+  await owner.locator('.show-chip').first().waitFor(); assert.deepEqual(await chips(), ['Remove Wren']);
+  await owner.goto(BASE + '/#/activity'); await owner.reload(); await owner.waitForURL(url => decodeURIComponent(url.hash) === '#/activity?show=person:wren');
+  assert.equal(await owner.evaluate(code => localStorage.getItem(`activity-show:${code}`), hubNow.code), 'person:wren');
+  await owner.getByRole('button', {name: 'Clear', exact: true}).click(); await owner.waitForURL(/#\/activity$/);
+  await owner.goto(BASE + '/#/people'); await owner.goto(BASE + '/#/activity'); await owner.locator('.show-open', {hasText: 'Everyone'}).waitFor(); await owner.locator('.plays li').first().waitFor();
+  assert.equal(url(), '#/activity');
+  // Someone kept who has since gone drops out of it: here, with nothing left, Everyone.
+  await owner.locator('.show-open').click(); await box('Wren').check(); await owner.keyboard.press('Escape'); await owner.waitForURL(url => decodeURIComponent(url.hash) === '#/activity?show=person:wren');
+  assert.equal(await owner.evaluate(async () => [(await fetch('/api/people/wren', {method: 'DELETE'})).status, (await fetch('/api/groups/friends', {method: 'DELETE'})).status].join()), '200,200');
+  await owner.goto(BASE + '/#/people'); await owner.goto(BASE + '/#/activity'); await owner.reload(); await owner.locator('.plays li').first().waitFor();
+  assert.equal(url(), '#/activity');
 }
 // The same on a wide screen, folded and unfolded.
 await owner.setViewportSize({width: 1280, height: 800}); await owner.reload(); await owner.mouse.move(0, 0); await where(owner);

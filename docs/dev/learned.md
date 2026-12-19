@@ -1486,7 +1486,8 @@ notifications, GR the source graph, TS the test suite, VR the right file first, 
   is Everyone, or a chip per pick with + Add and Clear; on a phone "2 picked" with the chips under it. Open: a search, the groups
   (how many in each), then the people. The pick is the address (`#/activity?show=group:<id>,person:<id>`), replaced as it
   changes rather than one history entry per tick, so a reload and Back from elsewhere keep it; `#/activity/person/<id>` and
-  `#/activity/group/<id>` still open, rewritten the new way. The control itself (Picker) is also watching together's pick, with people
+  `#/activity/group/<id>` still open, rewritten the new way. An address that picks nothing (the Activity link) opens on the last pick on
+  that browser (D-AC-5). The control itself (Picker) is also watching together's pick, with people
   alone (D-WT-1). The Worker takes any number in one request (`show`; `person` and
   `group` still work alone): one parameter, read by `json_each`, one query per kind of line as for one person, and one read to
   check they are all of the hub. One person picked alone reads as their own Activity (their week first). No title search
@@ -1531,6 +1532,21 @@ notifications, GR the source graph, TS the test suite, VR the right file first, 
 - Cost: one read of everyone's week was about 600 rows (14 Dec: the sittings 313, downloads 72, devices 37, the rest), a member's own
   under that; eight hours of playing with the page open on a screen is under half a million, a tenth of the day's limit, at worst.
 - Code: `src/activity.tsx` (LIVE_EVERY, moving), `tests/browser.mjs`
+
+### D-AC-5 Activity opens on the last pick, and counts screens, not devices
+- Decided: 19 Dec, by the owner (the pick remembered, as watching together remembers its own); the wording 20 Dec, after the owner
+  said two devices there is really two places ("apps?" was floated; screens covers two apps on one device and one app on two).
+- Reason: Show was kept only in the address, so the Activity link opened on Everyone each time and a manager who watches one group
+  picked it again every visit. "Watching on 2 devices" was wrong in words: what it counts is distinct places a person plays (each the
+  app and the device the report names), and two apps on one laptop are two of them. That is what a screen is everywhere else (D-ON-1:
+  a screen plays one thing at a time; D-WT-1).
+- Rule: the hub's Activity keeps its pick on the browser, for each hub (`activity-show:<hub>`; only the manager has the hub's Activity,
+  so the hub is the scope), written as it changes once the hub's people are known; an address with a pick wins, one without opens on
+  the kept pick, tidied as any pick is (someone removed since drops out; none left is Everyone); Clear keeps Everyone. Not on the
+  server, unlike watching together's `last`: that one is asked of the people it reaches, this is only where the reader was looking,
+  per browser. Lines say "watching on 2 screens", and a week's summary "Mostly on <screen> · 3 screens"; devices stays the word where
+  a device is meant (sign-ins, notifications, the Devices tab).
+- Code: `src/live.ts` (lastShow), `src/activity.tsx` (opened, atOnce, Week.screens), `tests/browser.mjs`
 
 ## Watching together
 

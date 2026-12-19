@@ -2,6 +2,13 @@
 
 Newest first. Dates are the commit dates on `main`.
 
+## 2026-12-20
+
+- Activity remembers whom you last picked under **Show**, on each browser, so the Activity link opens on that group or those
+  people instead of everyone. Someone since removed drops out of it; **Clear** goes back to everyone. learned:D-AC-5.
+- Someone playing in two places at once now reads “watching on 2 screens”, not “2 devices”: a screen is one app on one device, so
+  two apps on one laptop count as two. A week’s summary counts screens too. learned:D-AC-5.
+
 ## 2026-12-19
 
 - A player you’ve closed, or moved on from, no longer shows as still watching. Before, a phone locked with the player paused stayed

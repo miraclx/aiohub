@@ -57,6 +57,13 @@ export const busyBar = {
   hidden: (hub: string) => {try {return localStorage.getItem(busyKey(hub)) === utcDay();} catch {return false;}},
   hide: (hub: string) => {try {localStorage.setItem(busyKey(hub), utcDay());} catch { /* nothing kept: it shows again next time */ }},
 };
+/* Whose the hub's Activity last showed (its pick, as the address says it: group:<id>,person:<id>; '' for Everyone), on this browser,
+   for each hub (learned:D-AC-2): the Activity link opens on it. Only the manager has the hub's Activity, so the hub is the scope. */
+const showKey = (hub: string) => kept(`activity-show:${hub}`);
+export const lastShow = {
+  get: (hub: string) => {try {return localStorage.getItem(showKey(hub)) ?? '';} catch {return '';}},
+  set: (hub: string, show: string) => {try {if (show) localStorage.setItem(showKey(hub), show); else localStorage.removeItem(showKey(hub));} catch { /* nothing kept: it opens on Everyone */ }},
+};
 /* A tab where someone signed in on a person's link while the hub's manager was signed in in this browser shows that person's
    view; other tabs stay the manager's. Kept per tab. */
 const AS_TAB = kept('aiohub-as');

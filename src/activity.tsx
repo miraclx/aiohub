@@ -2,7 +2,7 @@ import {Fragment, useEffect, useId, useRef, useState} from 'react';
 import type {ReactNode} from 'react';
 import {FINISHED_AT, FINISHED_PCT, NEAR_END, heardNow, inGroups, span} from './data';
 import type {Hub, Person, Play} from './data';
-import {picture} from './live';
+import {lastShow, picture} from './live';
 import type {Live} from './live';
 import {Avatar, Confirm, Posters, Sheet, useRoute} from './ui';
 import type {Toast} from './ui';
@@ -220,7 +220,7 @@ function DeviceName({on, short}: {on: string; short: string}) {
    network), then the version it played or fetched ("1080p · 12.4 GB"). The line itself is always one line (cut with an ellipsis), the ⋯ at its end. Hovered (a pointer) or its ⋯ reached from
    the keyboard, the details show in a small card under it, over the page, so nothing moves; the ⋯ pressed (or tapped), they unfold on
    their own line under it, and pressed again they fold (learned:D-AC-3). None known, no ⋯. `after`: anything said after the device
-   either way ("watching on 2 devices"). */
+   either way ("watching on 2 screens": a screen is one app on one device, where something plays; learned:D-ON-1, D-AC-4). */
 /* Watched together (learned:D-WT-1): `beside`, said right after the device on one person's own line ("with Nora", each name a link
    to their Activity where the reader can open it); `notMe`, last in the details unfolded (never in the card: it is not pressed there), on a
    play counted for whoever is looking. The details are the place and the version only (owner, 10 Dec): who else was in it is said on the
@@ -256,7 +256,7 @@ const listed = (names: string[]) => names.length > 1 ? `${names.slice(0, -1).joi
 /* A week per person, shown on their own Activity and, in brief, under their name on People, from the same notes: how many titles, roughly how long (the parts played in each sitting, or, for one noted
    before parts were kept, up to where it was last left), how many were finished, how many times they sat down to watch, and the
    device used most. Rough on purpose; it is for spotting who watches what, not for billing. */
-interface Week {person: string; titles: number; seconds: number; finished: number; devices: number; mostly: string; last: number; plays: number; when: string; streak: string}
+interface Week {person: string; titles: number; seconds: number; finished: number; screens: number; mostly: string; last: number; plays: number; when: string; streak: string}
 /* The part of the day most sittings started in, in this device's time zone; said only once there are a few to go on. */
 const PARTS: [number, string][] = [[5, 'late at night'], [12, 'in the mornings'], [17, 'in the afternoons'], [22, 'in the evenings'], [24, 'late at night']];
 function partOf(starts: number[]) {
@@ -285,7 +285,7 @@ function weeks(rows: Noted[], now: number): Week[] {
   for (const row of rows) if (!row.undone && now - row.updated < 7 * 86400) by.set(row.person, [...(by.get(row.person) ?? []), row]);
   return [...by].map(([person, list]) => {
     const count = new Map<string, number>(); for (const row of list) count.set(row.device || 'A player app', (count.get(row.device || 'A player app') ?? 0) + 1);
-    return {person, plays: list.length, when: partOf(list.map(row => row.started)), streak: inARow(list, now), titles: new Set(list.map(row => row.item)).size, finished: new Set(list.filter(finished).map(row => row.item)).size, devices: count.size, mostly: [...count].sort((a, b) => b[1] - a[1])[0][0], last: Math.max(...list.map(row => row.updated)),
+    return {person, plays: list.length, when: partOf(list.map(row => row.started)), streak: inARow(list, now), titles: new Set(list.map(row => row.item)).size, finished: new Set(list.filter(finished).map(row => row.item)).size, screens: count.size, mostly: [...count].sort((a, b) => b[1] - a[1])[0][0], last: Math.max(...list.map(row => row.updated)),
       seconds: list.reduce((sum, row) => sum + (row.parts ? played(partsOf(row)) : finished(row) ? row.over || row.duration : row.duration && !row.over ? Math.min(row.position, row.duration) : row.position), 0)};
   }).sort((a, b) => b.seconds - a.seconds);
 }
@@ -295,7 +295,7 @@ export const weeksInBrief = (rows: Noted[], now: number): Record<string, string>
 function WeekOf({week}: {week: Week}) {
   const rest = [week.finished ? `${week.finished} finished` : '', week.plays > 1 ? `pressed play ${week.plays} times` : ''].filter(Boolean).join(' · '), when = week.when ? `${rest ? ', ' : ''}mostly ${week.when}` : '';
   return <><h2 className="sub first">This week</h2><ul className="feed week"><li><div><strong>{week.titles} {week.titles === 1 ? 'title' : 'titles'} · {minutes(week.seconds) < 60 ? '' : 'about '}{span(week.seconds, 'h')}</strong>
-    {(rest || when) && <small>{rest}{when}</small>}{week.streak && <small>{week.streak}</small>}<small className="on-device">Mostly on {week.mostly}{week.devices > 1 ? ` · ${week.devices} devices` : ''}</small></div></li></ul></>;
+    {(rest || when) && <small>{rest}{when}</small>}{week.streak && <small>{week.streak}</small>}<small className="on-device">Mostly on {week.mostly}{week.screens > 1 ? ` · ${week.screens} screens` : ''}</small></div></li></ul></>;
 }
 /* How far in, or, once parts are kept, only the parts played, with a mark where it was left. Shown for past plays too. */
 function Bar({play}: {play: Play}) {
@@ -422,11 +422,15 @@ export function Activity({hub, personId: tabPerson, groupId: tabGroup, pick, toa
   // Whose lines (learned:D-AC-2): a person's or a group's own tab, else on the hub's Activity what is picked (ShowPick). The address
   // keeps the pick (addressOf), replaced as it changes, so Back from elsewhere and a reload keep it without a history entry per tick;
   // a new address (the Activity link, Back) is read again. The Worker reads that scope alone, in one request (worker/api.ts).
-  const [parts] = useRoute(), [chosen, setChosen] = useState<Pick[]>(() => pick ? pickedOf(location.hash) : []);
-  useEffect(() => {if (pick) setChosen(pickedOf(location.hash));}, [parts]);
+  // An address that picks nothing (the Activity link) opens on the last pick on this browser (lastShow), kept as the pick changes.
+  const opened = () => {const said = pickedOf(location.hash); return said.length ? said : pickedOf(`#/activity?show=${lastShow.get(hub.code)}`);};
+  const [parts] = useRoute(), [chosen, setChosen] = useState<Pick[]>(() => pick ? opened() : []);
+  useEffect(() => {if (pick) setChosen(opened());}, [parts]);
   // As the hub has it now (one it does not have, removed or mistyped, goes), and the address said that way (an older one too).
   const picked = pick ? tidy(chosen, hub) : [], address = addressOf(picked);
   useEffect(() => {if (pick && /^#\/?activity(?:[/?]|$)/.test(location.hash) && location.hash !== address) history.replaceState(history.state, '', address);}, [address, parts]);
+  // (Not before the hub's people are known: the pick would read as gone.)
+  useEffect(() => {if (pick && hub.code && hub.people.length) lastShow.set(hub.code, showOf(picked));}, [address, hub.people.length]);
   const choose = (next: Pick[]) => setChosen(tidy(next, hub));
   const pickedPeople = picked.filter(item => item.kind === 'person').map(item => item.id), pickedGroups = tabGroup ? [tabGroup] : picked.filter(item => item.kind === 'group').map(item => item.id);
   // One person picked alone reads as their own Activity (their week first, no names on the lines).
@@ -501,7 +505,8 @@ export function Activity({hub, personId: tabPerson, groupId: tabGroup, pick, toa
     document.addEventListener('visibilitychange', seen);
     return () => {on = false; window.clearInterval(timer); document.removeEventListener('visibilitychange', seen);};
   }, [moving, live, scopeOf]);
-  // How many devices one profile is playing on right now. Shown plainly; the manager decides what it means.
+  // How many screens (one app on one device: what `on` names) one profile is playing on right now. Shown plainly; the manager decides
+  // what it means.
   const atOnce = (id: string) => new Set(now.filter(play => play.personId === id).map(play => play.on)).size;
   /* Whose line it is: their name leads the line, in the text colour, and their initial sits on the poster's corner in their own
      colour (sign-ins aside: their picture slot is the person already). Filtered to one person (their own view, or a pick that comes
@@ -540,7 +545,7 @@ export function Activity({hub, personId: tabPerson, groupId: tabGroup, pick, toa
     {head}
     {week && <WeekOf week={week}/>}
     {!!now.length && <><h2 className="sub">Watching now</h2><ul className="now">{now.map(play => <li key={play.id}><span className="now-thumb">{play.art ? <Picture url={play.art}/> : <Posters seed={play.title}/>}{badge(play)}</span><div className="now-text">
-      <button type="button" className="title" onClick={() => setTitle(play.title)}>{play.title}</button><small>{text(play)}</small>{play.line && <small>{play.line}</small>}{play.longer && <small>{play.longer}</small>}{lineOn(play, atOnce(play.personId) > 1 ? ` · watching on ${atOnce(play.personId)} devices` : '')}<time>{play.when}</time>
+      <button type="button" className="title" onClick={() => setTitle(play.title)}>{play.title}</button><small>{text(play)}</small>{play.line && <small>{play.line}</small>}{play.longer && <small>{play.longer}</small>}{lineOn(play, atOnce(play.personId) > 1 ? ` · watching on ${atOnce(play.personId)} screens` : '')}<time>{play.when}</time>
       <Bar play={play}/></div></li>)}</ul></>}
     {days.map(day => {
       const items = plays.filter(play => play.day === day && !play.live);
