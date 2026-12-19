@@ -1254,6 +1254,14 @@ await both(guest, '13e-home-own-rows', guest.locator('.rows'));
   assert.match(await soon.getAttribute('aria-label'), /^Harbour Lights · Season 2 · Episode 1 · Return · Out (January 8, 2027|8 January 2027)$/);
   await sheet.getByRole('button', {name: 'Close'}).click(); await first.locator('.row-art .posters span:not(.blank)').first().waitFor();
   await first.getByRole('button', {name: 'About Continue Watching, Next Up and Upcoming'}).click(); await sheet.getByText('Quiet Film').waitFor(); assert.equal(asked, 3, 'read again each time it is opened');
+  await sheet.getByRole('button', {name: 'Close'}).click(); await guest.unroute('**/api/firstrows*');
+  // Her server not read just then: a shelf from the hub's copy says how old it is (worker/approws.ts); one with no copy stays blank.
+  await guest.route('**/api/firstrows*', route => route.fulfill({json: {signedIn: true, refused: true, continueWatching: [{name: 'Quiet Film', at: 65, runTime: 6000}], nextUp: null, upcoming: null, kept: {continueWatching: Date.now() - 2 * 3600_000}}}));
+  await first.getByRole('button', {name: 'About Continue Watching, Next Up and Upcoming'}).click(); await sheet.locator('.shelf-note').waitFor();
+  assert.equal(await sheet.locator('.sheet-lead').textContent(), 'As your server has them, or last had them. The player puts these first.');
+  await sheet.getByText('Your server turned the hub’s sign-in away just now.').waitFor();
+  assert.equal(await part('Continue Watching').locator('.shelf-note').textContent(), 'As it was 2 h ago. Your server couldn’t be read just now.');
+  assert.equal(await part('Upcoming').locator('.shelf-note, .shelf-card').count(), 0); assert.equal(await part('Upcoming').locator('.shelf-empty p').count(), 0, 'turned away with no copy: blank, the line above says why');
   await sheet.getByRole('button', {name: 'Close'}).click(); await guest.unroute('**/api/firstrows*');}
 // Each account-driven row says in one line, where it is edited, what it is and how it is put together.
 const aboutOf = async name => {await guest.locator('.rows li', {hasText: name}).first().getByRole('button', {name: 'Edit'}).click(); const about = await guest.locator('dialog.sheet .about-row').textContent(); return about;};

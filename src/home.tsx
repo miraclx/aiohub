@@ -2,7 +2,7 @@ import {useEffect, useRef, useState} from 'react';
 import type React from 'react';
 import {DragDropProvider} from '@dnd-kit/react';
 import {isSortableOperation, useSortable} from '@dnd-kit/react/sortable';
-import {FOR_YOU_KINDS, YEAR_BACK, PICK_MARGIN, PLACE_SHOWN, SECTIONS, REVIEW_KIND, TRAKT_IDS, aboutRow, arrange, clears, defaultRows, folderFits, isPlace, isShared, isSharedList, nextPlace, orderOf, partId, pillOf, reasonOf, runAfter, said as andOf, anyChange, placedAfter, put, kept, scoreOf, sets, sharedListRow, sharedRow, shuffleSaid, sourceShown, suggestedFor, suggestionOf, tilesOf} from './data';
+import {FOR_YOU_KINDS, YEAR_BACK, PICK_MARGIN, PLACE_SHOWN, SECTIONS, REVIEW_KIND, TRAKT_IDS, aboutRow, arrange, clears, defaultRows, folderFits, span, isPlace, isShared, isSharedList, nextPlace, orderOf, partId, pillOf, reasonOf, runAfter, said as andOf, anyChange, placedAfter, put, kept, scoreOf, sets, sharedListRow, sharedRow, shuffleSaid, sourceShown, suggestedFor, suggestionOf, tilesOf} from './data';
 import type {FolderChange, ForYouDetail, HomeChange, Level, Limit, Picking, RowPart as Part, Row, Shared, Shown} from './data';
 import {Art, Confirm, Covers, FromPill, NameField, Posters, Segments, Sheet, Switch, goingArt, goingOf} from './ui';
 import type {Said, Scope} from './ui';
@@ -203,7 +203,8 @@ const FirstRow = () => <li className="row locked fixed"><span className="row-art
    and their posters on the line, in that order. */
 // `art`: the id of its picture, as the hub answers; `poster`: its address on this site, made from it (pages.tsx).
 export interface Seen {name: string; season?: number; episode?: number; title?: string; at?: number; runTime?: number; out?: string; art?: string; poster?: string}
-export interface AppRowsRead {signedIn: boolean; refused?: boolean; continueWatching: Seen[] | null; nextUp: Seen[] | null; upcoming: Seen[] | null}
+// `kept`: a list shown from the copy the hub kept of it, as their server couldn't be read just then, and when that copy was made (ms).
+export interface AppRowsRead {signedIn: boolean; refused?: boolean; continueWatching: Seen[] | null; nextUp: Seen[] | null; upcoming: Seen[] | null; kept?: Partial<Record<AppRowId, number>>}
 type AppRowId = 'continueWatching' | 'nextUp' | 'upcoming';
 const APP_LISTS: {id: AppRowId; title: string}[] = [{id: 'continueWatching', title: 'Continue Watching'}, {id: 'nextUp', title: 'Next Up'}, {id: 'upcoming', title: 'Upcoming'}];
 const Pictures = ({urls}: {urls: string[]}) => <div className="posters" aria-hidden="true">{urls.map((url, n) => <span key={n} className={url ? '' : 'blank'} style={url ? {backgroundImage: `url(${JSON.stringify(url)})`} : undefined}/>)}</div>;
@@ -236,10 +237,11 @@ function SeenCard({item, resume}: {item: Seen; resume: boolean}) {
    own Home has them, three shelves, each a row of poster cards (SeenCard) and its count in its name. A shelf scrolls sideways on a
    phone and wraps into a grid where the sheet is wide (styles.css, .shelf). While it is read, and where nothing can be shown (not
    signed in, turned away, unread, or empty), each shelf keeps its place with blank cards, as a Home row with nothing does, and says
-   why in one line. */
+   why in one line. A shelf from the hub's copy (their server couldn't be read just then: worker/approws.ts) says how old it is. */
 function AppSheet({mine, read, reading, error, onClose}: {mine: boolean; read?: AppRowsRead; reading: boolean; error?: string; onClose: () => void}) {
   // What was read last stays while it is read again.
-  const your = mine ? 'your' : 'their', shown = !error && read?.signedIn && !read.refused ? read : undefined;
+  const your = mine ? 'your' : 'their', Your = mine ? 'Your' : 'Their', shown = !error && read?.signedIn ? read : undefined, anyKept = !!shown && APP_LISTS.some(({id}) => shown.kept?.[id] && shown[id]);
+  const keptNote = (id: AppRowId) => {const at = shown?.kept?.[id]; return at && shown?.[id] ? <p className="muted shelf-note">As it was {span(Math.max(60, (Date.now() - at) / 1000))} ago. {Your} server couldn’t be read just now.</p> : null;};
   const blank = (id: AppRowId, say?: string) => <div className="shelf-empty"><Posters seed={id} blank/>{say && <p className="muted"><span>{say}</span></p>}</div>;
   const shelf = (id: AppRowId, list: Seen[] | null) => !list ? blank(id, 'Couldn’t read this just now.') : !list.length ? blank(id, 'Nothing here now.')
     : <ul className="shelf">{list.map((item, n) => <SeenCard key={n} item={item} resume={id === 'continueWatching'}/>)}</ul>;
@@ -250,11 +252,11 @@ function AppSheet({mine, read, reading, error, onClose}: {mine: boolean; read?: 
     : read.refused ? <p className="muted">{mine ? 'Your' : 'Their'} server turned the hub’s sign-in away just now.</p>
     : null;
   return <Sheet title={FIRST} onClose={onClose} wide>
-    <p className="muted sheet-lead">As {your} server has them now. The player puts these first.</p>
+    <p className="muted sheet-lead">As {your} server has them{anyKept ? ', or last had them' : ' now'}. The player puts these first.</p>
     {status}
     {APP_LISTS.map(({id, title}) => <section key={id} className="app-list" aria-label={title}>
       <h3 className="sheet-sub">{title}{shown?.[id] && <span className="shelf-count"> · {shown[id].length}</span>}</h3>
-      {shown ? shelf(id, shown[id]) : blank(id)}</section>)}
+      {shown && (shown[id] || !shown.refused) ? <>{keptNote(id)}{shelf(id, shown[id])}</> : blank(id)}</section>)}
   </Sheet>;
 }
 function FolderItem({folder, index, from, onRename, onHide}: {folder: Folder; index: number; from?: React.ReactNode; onRename: (title: string) => void; onHide: (hidden: boolean) => void}) {

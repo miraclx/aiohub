@@ -8,6 +8,10 @@ Newest first. Dates are the commit dates on `main`.
   people instead of everyone. Someone since removed drops out of it; **Clear** goes back to everyone. learned:D-AC-5.
 - Someone playing in two places at once now reads “watching on 2 screens”, not “2 devices”: a screen is one app on one device, so
   two apps on one laptop count as two. A week’s summary counts screens too. learned:D-AC-5.
+- Continue Watching, Next Up and Upcoming on a person’s Home here no longer go blank when their server can’t be read. Their apps
+  already got the hub’s copy of these lists when the server was down; the site showed “Couldn’t read this just now”. Now the site
+  shows that same copy, with how old it is (“As it was 2 h ago”), and where they got to in each title is what the hub has heard
+  since. A list for one show or one library is never used in place of the whole list. learned:D-HM-4.
 
 ## 2026-12-19
 

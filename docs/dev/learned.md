@@ -2268,7 +2268,17 @@ notifications, GR the source graph, TS the test suite, VR the right file first, 
   the poster ("8 Jan"). A shelf scrolls sideways on a phone and wraps into a grid in a wider sheet; an empty, unread or unknown one
   keeps its place with blank cards, and says why. Each card's whole text (the episode's name too) is its title and label. What is
   read and the entry's line are unchanged.
-- Code: `worker/approws.ts` (seatOf, appRows; look.ts reads its seat from it), `worker/api.ts` ('firstrows'), `src/home.tsx` (FirstRow,
+- Amended 20 Dec, by the owner ("Continue Watching on the hub SITE only: show the kept copy with its age when the live read fails":
+  yes, 19 Dec): the apps already got the hub's kept copies of these lists (worker/kept.ts, pages past Home) when a person's server
+  was down, while the site said "Couldn't read this just now", so the two disagreed exactly when it mattered. A list not read just
+  then (no answer, refused, or not JSON) is now the copy their apps' own asks left: the same copy an app would get, read, never a
+  new one made or written for the site (kept.ts, keptLists); of each list whole (never one show's Next Up, one season's or one
+  library's, nor a later page), the newest, and of those made in its last hour the one with the most titles (an app may ask for
+  only a few); only one that could stand in for an app now (this version, the setup and content limit they have now, within AGE, not
+  let go). Where they got to is the hub's own record since (resumed), and a title finished since leaves Continue Watching. Each such
+  shelf says "As it was 2 h ago. Your server couldn't be read just now." (their, on someone else's), and the lead becomes "As your
+  server has them, or last had them." Refused with no copy: blank, as before (the line above says why). Upcoming has no `resumed`.
+- Code: `worker/approws.ts` (seatOf, appRows; look.ts reads its seat from it), `worker/kept.ts` (keptLists, resumed), `worker/api.ts` ('firstrows'), `src/home.tsx` (FirstRow,
   AppRow, AppSheet, SeenCard), `src/ui.tsx` (Sheet, wide), `src/styles.css` (.shelf), `src/pages.tsx`, `src/sample/fake.ts`,
   `tests/api.test.mjs`, `tests/browser.mjs`
 - Home: [features.md](features.md), Home and rows.
