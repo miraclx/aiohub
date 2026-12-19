@@ -5700,7 +5700,13 @@ test('with nothing new watched every pick counts for 5 less for each of the last
 });
 const poolOf = person => JSON.parse(sql(`SELECT pool FROM foryou WHERE person = '${person}'`)[0]?.pool ?? '{}');
 const detailOf = async (who = owner) => (await who('GET', '/api/state')).body.hub.people.find(person => person.id === 'ada').forYouDetail;
-const place_ = (place, body, who = adaSite, person = 'ada') => who('POST', `/api/people/${person}/foryou/${place}`, body);
+// A daily row's own sheet is hers only with Arrange their Home (learned:D-PE-7): given her for the call, as it was again after.
+const arranging = async call => {
+  const where = `WHERE hub = '${sql('SELECT id FROM hubs')[0].id}' AND id = 'ada'`, was = sql(`SELECT json_extract(data, '$.can.arrange') AS a FROM people ${where}`)[0]?.a;
+  sql(`UPDATE people SET data = json_set(data, '$.can.arrange', json('true')) ${where}`);
+  try {return await call();} finally {sql(`UPDATE people SET data = ${was === null || was === undefined ? "json_remove(data, '$.can.arrange')" : `json_set(data, '$.can.arrange', json('${was ? 'true' : 'false'}'))`} ${where}`);}
+};
+const place_ = (place, body, who = adaSite, person = 'ada') => arranging(() => who('POST', `/api/people/${person}/foryou/${place}`, body));
 test('each pick keeps what it came from, and the day’s pick keeps its other options and why the other kinds have nothing', async () => {
   const day = DEC + 11 * 86400e3; await pickDay(day);
   const picks = picksOf('ada'), pool = poolOf('ada'), on = Object.values(picks).map(pick => pick.key);
@@ -5790,7 +5796,7 @@ test('“Not from this title again”: the row changes at once, and nothing is p
   await pickDay(day + 86400e3);
   assert.ok(![...Object.values(picksOf('ada')), ...poolOf('ada').options].some(item => item.seed === pick.seed), JSON.stringify([picksOf('ada'), poolOf('ada').options]));
   // It counts again, from the next pick.
-  assert.equal((await adaSite('POST', '/api/people/ada/foryou/never', {seed: pick.seed})).status, 200);
+  assert.equal((await arranging(() => adaSite('POST', '/api/people/ada/foryou/never', {seed: pick.seed}))).status, 200);
   assert.deepEqual((await detailOf()).never, []);
 });
 // A run of the cron may go to other work first (Trakt sync, the day's Trakt and MDBList look, a few steps a run): runs until
