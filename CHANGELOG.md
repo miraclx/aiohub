@@ -16,6 +16,10 @@ Newest first. Dates are the commit dates on `main`.
   list under every row. Continue Watching and Next Up stay on your Home as before. learned:D-CW-1.
 - A daily row’s own options (use another of today’s picks, keep one, “Not from … again”, Allow again) now need Arrange their Home on
   the hub too, as they already did on the screen. learned:D-PE-7.
+- A show’s Play button in apps that ask the hub for that show’s next episode, like Plezy, now offers the right one. Before, it could
+  offer an early episode that was never marked watched, even after you had watched well past it. Now the hub checks your server’s
+  answer against the usual rule (the episode after the furthest one you’ve watched) and gives that one when the two differ. This is
+  for now: the hub stops doing it once the server answers this way itself. learned:D-AM-2.
 
 ## 2026-12-19
 

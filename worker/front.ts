@@ -35,6 +35,7 @@ import type {Later, Session} from './together';
 import {HEDGE, askedOf, forgetSearch, searchFor, warm} from './search';
 import type {Server} from './servers';
 import {SLOW, countStreams, judge, tally} from './servers';
+import {countSetRight, setRight, showAsked} from './nextup';
 import {race} from './streams';
 import type {Look} from './kept';
 import {FRESH, PATIENCE, WAIT, writable, wrote, bared, ended, failing, filled, keep, listed, look, missing, movedNow, pastEnd, playing, refuses, renewing, resumed, saysNothing, shown, standIn, stood, stoodPage, ticketOf, together, unwritten} from './kept';
@@ -2509,6 +2510,9 @@ export async function front(request: Request, site: Env, ctx: ExecutionContext, 
   let reaching: Reaching | null = null;
   const reachNow = () => reaching ??= noHints ? Promise.resolve(noHints) : !sharing ? reach(seat) : !joined ? sharing.reaching : sharing.reaching.then(got => ({...got, live: got.live && seat ? {...seat, up: got.live.up, upId: got.live.upId} : got.live}));
   if (!sought) reachNow();
+  // One show's Next Up (TEMPORARY, nextup.ts): its episodes read beside it, as the person, to set the answer right should it be wrong.
+  const showAsk = seat?.kind === VIA && !gateSays && request.method === 'GET' ? showAsked(url, lower, seat.upId) : null;
+  const showEpisodes = showAsk && seat ? send(seat, showAsk.episodes).then(got => got.ok ? got.text() : (got.body?.cancel(), null)).catch(() => null) : null;
   if (seat && sought) {
     const finding = searchFor(env, ctx, {hub, person: seat.person, device: clientOf(request).device, ask: (at, signal) => fetch(seat.base + at, {headers: {accept: 'application/json', authorization: asPerson(seat)}, signal}).catch(() => null)}, sought, seat.upId).catch(() => null);
     let mine = await Promise.race([finding, pause(HEDGE).then(() => undefined)]);
@@ -2697,6 +2701,10 @@ export async function front(request: Request, site: Env, ctx: ExecutionContext, 
   if (!/json|text/.test(type)) return new Response(upstream.body, {status: upstream.status, headers: out});
 
   let text = await upstream.text();
+  if (showAsk && showEpisodes && live?.kind === VIA && upstream.status === 200 && type.includes('json')) {
+    const right = await setRight(text, await showEpisodes, showAsk, at => send(live, at).then(got => got.ok ? got.text() : (got.body?.cancel(), null)));
+    if (right !== null) {text = right; out.delete('etag'); out.delete('last-modified'); out.set('x-hub-nextup', 'set right'); ctx.waitUntil(logged('nextup', countSetRight(env, hub, Date.now() + later)));}
+  }
   // Each version's stream address, kept from their server's own answer (see keepStreams).
   if (asked && asked[2] && live?.kind === VIA && !gateSays && upstream.status === 200 && type.includes('json') && text.includes('"MediaSources"')) {const raw = text; ctx.waitUntil(logged('streams', keepStreams(env, live, asked[1], raw)));}
   if (ticket && live) {
