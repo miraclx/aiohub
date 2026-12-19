@@ -211,7 +211,7 @@ const sql = command => query(command);
 const PEOPLE = [
   {id: 'nora', name: 'Nora', groupId: 'family', can: {arrange: true, add: true, playback: true, limit: false}, settings: {}},
   {id: 'theo', name: 'Theo', groupId: 'family', can: {arrange: true, add: false, playback: false, limit: false}, settings: {limit: 'kids'}},
-  {id: 'kemi', name: 'Kemi', groupId: 'family', can: {arrange: true, add: true, playback: true, limit: false}, settings: {}},
+  {id: 'keji', name: 'Keji', groupId: 'family', can: {arrange: true, add: true, playback: true, limit: false}, settings: {}},
   {id: 'jonah', name: 'Jonah', groupId: 'friends', can: {arrange: true, add: true, playback: true, limit: false}, settings: {languages: ['English', 'Hindi']}},
   {id: 'priya', name: 'Priya', groupId: 'friends', can: {arrange: true, add: true, playback: false, limit: false}, settings: {}},
 ];
@@ -265,7 +265,7 @@ async function build() {
   await ok(owner, 'PUT', '/api/hub', {hostUrl: hub.hostUrl, serverName: 'Our place', addons: hub.addons, defaults: hub.defaults, rows: hub.rows, order: ['family', 'friends'], v: hub.v});
   for (const person of PEOPLE) await ok(owner, 'PUT', `/api/people/${person.id}`, {name: person.name, groupId: person.groupId, rows: null, settings: person.settings, can: person.can, paused: false, trakt: false, lists: false});
   await syncAll();
-  // Everyone but Kemi opens their link and chooses a password.
+  // Everyone but Keji opens their link and chooses a password.
   const site = {};
   for (const id of JOINED) {site[id] = client(); await ok(site[id], 'POST', '/api/join', {token: (await ok(owner, 'GET', `/api/people/${id}/signin`)).link.split('/join/')[1], password: `sample ${id} password`});}
   // Watch together is each person's to turn on: Nora, Theo and Priya did; Jonah hasn't.

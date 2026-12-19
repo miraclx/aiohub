@@ -111,7 +111,7 @@ Newest first. Dates are the commit dates on `main`.
 - The preview shows real titles with their real posters: each row holds what a real Home's row holds, a daily row what its pick comes
   from, and a kids limit kids’ titles. Posters come from Better Posters, or TMDB with Plain, and the preview credits both. Its servers
   are real ones too: the public servers with the uptime tracker’s figures from the day it was recorded, and the server that fails is
-  one the author runs. Its people are Nora, Theo, Kemi, Jonah and Priya, and the docs’ pictures are made from it again, each cropped
+  one the author runs. Its people are Nora, Theo, Keji, Jonah and Priya, and the docs’ pictures are made from it again, each cropped
   to what it shows.
 - On a phone, a daily row’s "Daily · Row 1" pill sits under the row’s name and line, so the name keeps its width. It used to sit
   beside the switch and squeeze the name to a word a line. Wider screens are unchanged.

@@ -2303,7 +2303,7 @@ test('one order for people: groups as the manager put them, then A to Z by name 
   const hubId = sql(`SELECT id FROM hubs WHERE code = '${hub.code}'`)[0].id, t = Math.floor(Date.now() / 1000), was = (await owner('GET', '/api/state')).body.hub;
   const reorder = async order => {const h = (await owner('GET', '/api/state')).body.hub; assert.equal((await owner('PUT', '/api/hub', {...h, order, v: h.v})).status, 200);};
   // Added in this order, each name out of it: Late made before First, and First put first; Late left out of the order, so after the rest.
-  const added = [['po-priya', 'po-late', 'Priya'], ['po-theo', 'po-first', 'Théo'], ['po-kemi', 'po-late', 'kemi'], ['po-jonah-b', 'po-late', 'Jónah'], ['po-nora', 'po-first', 'Nora'], ['po-jonah-a', 'po-late', 'jonah']];
+  const added = [['po-priya', 'po-late', 'Priya'], ['po-theo', 'po-first', 'Théo'], ['po-keji', 'po-late', 'keji'], ['po-jonah-b', 'po-late', 'Jónah'], ['po-nora', 'po-first', 'Nora'], ['po-jonah-a', 'po-late', 'jonah']];
   const nora = madeSignIn({hub: hubId, person: 'po-nora'});
   try {
     sql(`INSERT INTO groups (hub, id, name, data, created) VALUES ('${hubId}', 'po-late', 'Late', '{}', ${t}), ('${hubId}', 'po-first', 'First', '{}', ${t + 1});
@@ -2313,14 +2313,14 @@ test('one order for people: groups as the manager put them, then A to Z by name 
     assert.deepEqual(state.groups.map(group => group.id), ['po-first', ...was.groups.map(group => group.id), 'po-late']);
     // Every person in their group's place, A to Z within it; ours exactly so (jonah and Jónah are one name to the order: by id).
     assert.deepEqual(state.people.map(person => person.id), [...state.people].sort((a, b) => rank.get(a.groupId) - rank.get(b.groupId) || collated.compare(a.name, b.name) || (a.id < b.id ? -1 : 1)).map(person => person.id));
-    assert.deepEqual(state.people.filter(person => person.id.startsWith('po-')).map(person => person.name), ['Nora', 'Théo', 'jonah', 'Jónah', 'kemi', 'Priya']);
+    assert.deepEqual(state.people.filter(person => person.id.startsWith('po-')).map(person => person.name), ['Nora', 'Théo', 'jonah', 'Jónah', 'keji', 'Priya']);
     // Watch with, on Nora's own page: the others who turned it on, in that order, names only.
     const together = (await nora.ask('GET', '/api/state')).body.hub.together;
-    assert.deepEqual(together.people.filter(person => person.id.startsWith('po-')).map(person => person.name), ['Théo', 'jonah', 'Jónah', 'kemi', 'Priya']);
+    assert.deepEqual(together.people.filter(person => person.id.startsWith('po-')).map(person => person.name), ['Théo', 'jonah', 'Jónah', 'keji', 'Priya']);
     assert.ok(together.people.every(person => Object.keys(person).join() === 'id,name'), JSON.stringify(together.people));
     // The groups reordered: the people follow at once.
     await reorder(['po-late', 'po-first', ...was.groups.map(group => group.id)]);
-    assert.deepEqual((await owner('GET', '/api/state')).body.hub.people.filter(person => person.id.startsWith('po-')).map(person => person.name), ['jonah', 'Jónah', 'kemi', 'Priya', 'Nora', 'Théo']);
+    assert.deepEqual((await owner('GET', '/api/state')).body.hub.people.filter(person => person.id.startsWith('po-')).map(person => person.name), ['jonah', 'Jónah', 'keji', 'Priya', 'Nora', 'Théo']);
   } finally {
     sql(`DELETE FROM people WHERE hub = '${hubId}' AND id LIKE 'po-%'; DELETE FROM groups WHERE hub = '${hubId}' AND id LIKE 'po-%'; DELETE FROM sessions WHERE id = '${nora.id}'`);
     await reorder(was.groups.map(group => group.id));
@@ -5179,7 +5179,7 @@ test('the docs hold: links, pictures, house words, member pages and Who sees wha
 });
 
 /* ---------- Your year (worker/year.ts; learned:D-YR-1) ---------- */
-/* A hub in memory with the cast (Nora, Theo, Kemi, Jonah, Priya), for a year worked out at fixed moments of 2026: nothing here reads the
+/* A hub in memory with the cast (Nora, Theo, Keji, Jonah, Priya), for a year worked out at fixed moments of 2026: nothing here reads the
    wall clock for what it asserts. */
 const YEAR = 2026, ymd = (day, h = 20, m = 0) => Date.UTC(YEAR, Number(day.slice(0, 2)) - 1, Number(day.slice(3, 5)), h, m) / 1000;
 async function yearBench() {
@@ -5189,7 +5189,7 @@ async function yearBench() {
   Object.assign(env, {SITE_ORIGIN: 'https://hub.example', TRAKT_CLIENT_ID: 'year-client', TRAKT_API: 'https://trakt.example'});
   run("INSERT INTO hubs (id, code, owner, data, created) VALUES ('h1', 'yr', 'owner-1', '{\"defaults\":{}}', 1)", []);
   run("INSERT INTO groups (hub, id, name, data, created) VALUES ('h1', 'g', 'Family', '{\"settings\":{}}', 1)", []);
-  for (const [id, name] of [['nora', 'Nora'], ['theo', 'Theo'], ['kemi', 'Kemi'], ['jonah', 'Jonah'], ['priya', 'Priya']]) run(`INSERT INTO people (hub, id, grp, name, login, data, joined, jf, invite, created) VALUES ('h1', ?, 'g', ?, ?, '{}', 1, ?, ?, ?)`, [id, name, id, `jf-${id}`, `inv-${id}`, ymd('11-17', 9)]);
+  for (const [id, name] of [['nora', 'Nora'], ['theo', 'Theo'], ['keji', 'Keji'], ['jonah', 'Jonah'], ['priya', 'Priya']]) run(`INSERT INTO people (hub, id, grp, name, login, data, joined, jf, invite, created) VALUES ('h1', ?, 'g', ?, ?, '{}', 1, ?, ?, ?)`, [id, name, id, `jf-${id}`, `inv-${id}`, ymd('11-17', 9)]);
   // A play of hers: a sitting with its title's row (one per title), `minutes` played in one part, finished or left at a fifth.
   const played = (person, item, title, end, minutes, {finished = true, length = minutes, ticked = false} = {}) => {
     const started = end - minutes * 60, position = finished ? length * 60 - 30 : Math.round(length * 12);
@@ -5209,8 +5209,8 @@ test('Your year: worked out from fixture sittings, together and downloads, since
   played('nora', pack('movie', 'tt0100003'), 'Night Ferry', ymd('12-10'), 1, {finished: false, length: 90});
   // Still watching at 2:40 AM (London keeps UTC in winter) on 13 Dec.
   played('nora', pack('movie', 'tt0100004'), 'Late Signal', ymd('12-13', 2, 40), 95);
-  // Watched together with Theo twice (two watch sessions), with Kemi once; Priya asked and never joined.
-  for (const [session, who, at] of [['s1', ['theo', 'kemi'], ymd('11-20')], ['s2', ['theo'], ymd('12-05')]]) {
+  // Watched together with Theo twice (two watch sessions), with Keji once; Priya asked and never joined.
+  for (const [session, who, at] of [['s1', ['theo', 'keji'], ymd('11-20')], ['s2', ['theo'], ymd('12-05')]]) {
     run('INSERT INTO together_plays (hub, person, item, started, together, lead, lead_started) VALUES (?, ?, ?, ?, ?, ?, ?)', ['h1', 'nora', 'x', at, session, 'nora', at]);
     for (const one of ['nora', ...who]) run('INSERT INTO together_people (together, hub, person, invited, joined) VALUES (?, ?, ?, ?, ?)', [session, 'h1', one, at, at]);
     run('INSERT INTO together_people (together, hub, person, invited, joined) VALUES (?, ?, ?, ?, 0)', [session, 'h1', 'priya', at]);
@@ -5228,9 +5228,9 @@ test('Your year: worked out from fixture sittings, together and downloads, since
   assert.deepEqual(facts.top.map(title => [title.name, title.why, title.n]), [['Copper Bay', 'returned', 2], ['Harbor Lights', 'binged', 5], ['Paper Kites', 'finished', 1], ['Late Signal', 'finished', 1], ['Salt Roads', 'most', 1]]);
   assert.equal(facts.top[1].id, 'tt0200001'); assert.equal(facts.top[1].type, 'series');
   assert.deepEqual(facts.binge, {name: 'Harbor Lights', episodes: 5, day: '2026-11-28'}); assert.deepEqual(facts.month, {month: 10, minutes: 110 + 100 + 225}); assert.deepEqual(facts.streak, {days: 2, from: '2026-12-02', to: '2026-12-03'});
-  assert.deepEqual(facts.late, {day: '2026-12-13', clock: 160, name: 'Late Signal'}); assert.deepEqual(facts.together, [{id: 'theo', times: 2}, {id: 'kemi', times: 1}]);
+  assert.deepEqual(facts.late, {day: '2026-12-13', clock: 160, name: 'Late Signal'}); assert.deepEqual(facts.together, [{id: 'theo', times: 2}, {id: 'keji', times: 1}]);
   assert.equal(facts.downloads, 2); assert.deepEqual(facts.first, {name: 'Paper Kites', day: '2026-11-20'}); assert.deepEqual(facts.last, {name: 'Late Signal', day: '2026-12-13'});
-  assert.deepEqual(names, {theo: 'Theo', kemi: 'Kemi'});
+  assert.deepEqual(names, {theo: 'Theo', keji: 'Keji'});
   // As her page says it, and as her manager's view says it.
   const said = work.yearLines(facts, true, id => names[id]);
   assert.equal(said.lead, 'Since you joined in November, from what you watched in your apps.');
@@ -5246,7 +5246,7 @@ test('Your year: worked out from fixture sittings, together and downloads, since
   // Once the year is over it is worked out once more and kept as it was; a step finds nobody due after that.
   await work.yearFor(env, 'h1', 'nora', YEAR, Date.UTC(YEAR + 1, 0, 1, 6) / 1000);
   assert.equal(run("SELECT frozen FROM years WHERE person = 'nora'", []).results[0].frozen, 1);
-  for (const id of ['theo', 'kemi', 'jonah', 'priya']) await work.yearFor(env, 'h1', id, YEAR, Date.UTC(YEAR + 1, 0, 1, 6) / 1000);
+  for (const id of ['theo', 'keji', 'jonah', 'priya']) await work.yearFor(env, 'h1', id, YEAR, Date.UTC(YEAR + 1, 0, 1, 6) / 1000);
   assert.equal(await work.yearStep(env, Date.UTC(YEAR + 1, 0, 2, 6)), false);
   assert.equal(await work.yearStep(env, Date.UTC(YEAR, 11, 18, 6)), false, 'before 19 Dec nothing is worked out');
 });
@@ -5295,11 +5295,11 @@ test('Your year: read from Trakt a few pages at a time, and merged with the hub�
 test('Your year: its ten titles hold the first daily row place from 26 Dec to 10 Jan, for a real year, and can be taken off Home', async () => {
   const {run, env, work} = await yearBench();
   const facts = (minutes, titles) => JSON.stringify({year: YEAR, whole: true, made: 1, minutes, films: titles, episodes: 0, shows: 0, titles, top: [{id: 'tt0100001', type: 'movie', name: 'Paper Kites', why: 'finished', minutes: 110, n: 1}], downloads: 0});
-  run(`INSERT INTO years (hub, person, year, facts, at) VALUES ('h1', 'nora', ${YEAR}, ?, 1), ('h1', 'theo', ${YEAR}, ?, 1), ('h1', 'kemi', ${YEAR}, ?, 1)`, [facts(900, 4), facts(200, 3), facts(100, 12)]);
+  run(`INSERT INTO years (hub, person, year, facts, at) VALUES ('h1', 'nora', ${YEAR}, ?, 1), ('h1', 'theo', ${YEAR}, ?, 1), ('h1', 'keji', ${YEAR}, ?, 1)`, [facts(900, 4), facts(200, 3), facts(100, 12)]);
   const held = async ms => work.heldYears((await work.yearsOnHome(env, ms).all()).results);
-  // Nora (15 hours) and Kemi (12 titles) have a real year; Theo (a little over 3 hours, 3 titles) has none to hold.
+  // Nora (15 hours) and Keji (12 titles) have a real year; Theo (a little over 3 hours, 3 titles) has none to hold.
   for (const [ms, on] of [[Date.UTC(YEAR, 11, 25, 23, 59), false], [Date.UTC(YEAR, 11, 26, 5), true], [Date.UTC(YEAR + 1, 0, 10, 23, 59), true], [Date.UTC(YEAR + 1, 0, 11, 5), false]]) {
-    const got = await held(ms); assert.deepEqual([...got.keys()].sort(), on ? ['h1/kemi', 'h1/nora'] : [], new Date(ms).toISOString());
+    const got = await held(ms); assert.deepEqual([...got.keys()].sort(), on ? ['h1/keji', 'h1/nora'] : [], new Date(ms).toISOString());
   }
   const review = (await held(Date.UTC(YEAR, 11, 26, 5))).get('h1/nora'), settings = {limit: 'all'}, places = ['right-now', 'for-you-1', 'for-you-2'];
   assert.deepEqual(review, {kind: 'review', key: `review:${YEAR}`, name: `Your ${YEAR}`, type: 'movie', serve: `history_review_${YEAR}`, seed: `review:${YEAR}`, why: {title: `Your ${YEAR}`}});
@@ -5318,12 +5318,12 @@ test('Your year: its ten titles hold the first daily row place from 26 Dec to 10
 });
 test('Your year: one notification on 26 Dec in the evening, hub time, once, only to people with a real year and notifications on', async () => {
   const {run, env, work} = await yearBench(), sent = [], was = globalThis.fetch, real = (minutes, titles) => JSON.stringify({year: YEAR, whole: true, made: 1, minutes, films: titles, episodes: 0, shows: 0, titles, top: [], downloads: 0});
-  for (const [id, facts] of [['nora', real(900, 4)], ['theo', real(60, 2)], ['kemi', real(700, 3)], ['jonah', real(800, 9)], ['priya', real(1200, 20)]]) run('INSERT INTO years (hub, person, year, facts, at) VALUES (?, ?, ?, ?, 1)', ['h1', id, YEAR, facts]);
-  // Jonah's playing is paused; Kemi's group is (the rule an app's seat goes by: util.ts, pausedSql).
-  run("UPDATE people SET paused = 1 WHERE id = 'jonah'", []); run("INSERT INTO groups (hub, id, name, data, created) VALUES ('h1', 'away', 'Away', '{\"settings\":{},\"paused\":true}', 1)", []); run("UPDATE people SET grp = 'away' WHERE id = 'kemi'", []);
-  // Devices: Nora's, Theo's, Kemi's and Jonah's on; Priya's with "Your year in review" switched off.
+  for (const [id, facts] of [['nora', real(900, 4)], ['theo', real(60, 2)], ['keji', real(700, 3)], ['jonah', real(800, 9)], ['priya', real(1200, 20)]]) run('INSERT INTO years (hub, person, year, facts, at) VALUES (?, ?, ?, ?, 1)', ['h1', id, YEAR, facts]);
+  // Jonah's playing is paused; Keji's group is (the rule an app's seat goes by: util.ts, pausedSql).
+  run("UPDATE people SET paused = 1 WHERE id = 'jonah'", []); run("INSERT INTO groups (hub, id, name, data, created) VALUES ('h1', 'away', 'Away', '{\"settings\":{},\"paused\":true}', 1)", []); run("UPDATE people SET grp = 'away' WHERE id = 'keji'", []);
+  // Devices: Nora's, Theo's, Keji's and Jonah's on; Priya's with "Your year in review" switched off.
   const devices = {};
-  for (const id of ['nora', 'theo', 'priya', 'kemi', 'jonah']) {
+  for (const id of ['nora', 'theo', 'priya', 'keji', 'jonah']) {
     run('INSERT INTO sessions (id, hub, person, expires) VALUES (?, ?, ?, ?)', [`session-${id}`, 'h1', id, Math.floor(Date.now() / 1000) + 86400]);
     devices[id] = deviceFor(`year-${id}`); await work.keep(env, 'h1', id, `session-${id}`, {endpoint: devices[id].endpoint, ...devices[id].json.keys});
   }
@@ -5339,10 +5339,10 @@ test('Your year: one notification on 26 Dec in the evening, hub time, once, only
     const note = JSON.parse(opened(sent[0].body, devices.nora).text);
     assert.deepEqual(note, {title: `Your ${YEAR} Is Ready`, body: 'You watched for 15 hours this year.', open: '#/me/activity'}); assert.ok(note.title.length <= 30);
     const told = Object.fromEntries(run('SELECT person, told FROM years', []).results.map(row => [row.person, row.told]));
-    assert.deepEqual([told.nora > 0, told.theo, told.kemi, told.jonah, told.priya > 0], [true, -1, 0, 0, true]);
+    assert.deepEqual([told.nora > 0, told.theo, told.keji, told.jonah, told.priya > 0], [true, -1, 0, 0, true]);
     assert.equal(await work.yearTold(env, Date.UTC(YEAR, 11, 27, 1)), false); assert.equal(sent.length, 1, 'once');
-    // Kemi's group playing again that evening: told then, once.
+    // Keji's group playing again that evening: told then, once.
     run(`UPDATE groups SET data = '{"settings":{}}' WHERE id = 'away'`, []);
-    assert.equal(await work.yearTold(env, Date.UTC(YEAR, 11, 27, 2)), true); assert.deepEqual(sent.map(one => one.url).slice(1), ['https://fcm.googleapis.com/fcm/send/year-kemi']);
+    assert.equal(await work.yearTold(env, Date.UTC(YEAR, 11, 27, 2)), true); assert.deepEqual(sent.map(one => one.url).slice(1), ['https://fcm.googleapis.com/fcm/send/year-keji']);
   } finally {globalThis.fetch = was;}
 });

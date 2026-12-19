@@ -63,7 +63,7 @@ function sectionOf(text, name) {
 }
 // A person being paused, said outright.
 const PAUSED_PERSON = [/\bpause playing\b/i, /\bpaused by\b/i, /\bpaus(?:e|es|ed|ing)\s+(?:you|them|him|her|someone|anyone|people|members?|a person)\b/i,
-  /\b(?:you|they|he|she|someone|anyone|people|members?|a person|nora|theo|kemi|jonah|priya|sam)(?:’re|'re| is| are| was| were| be| being| gets?| got)\s+paused\b/i];
+  /\b(?:you|they|he|she|someone|anyone|people|members?|a person|nora|theo|keji|jonah|priya|sam)(?:’re|'re| is| are| was| were| be| being| gets?| got)\s+paused\b/i];
 // A word of pausing is about a player, a play or a spot in it: one of these before it in the same clause, "a pause", "where they
 // paused", or "a paused spot" or "player" after it.
 const ABOUT_PLAY = /\b(?:players?|apps?|plays?|playing|films?|titles?|episodes?|videos?|it|that)\b[^.;:!?]{0,30}$/i, A_PAUSE = /\b(?:a|the|each|its|this|your|their)\s+$/i, WHERE = /\bwhere (?:you|they)\s+$/i;
