@@ -2,6 +2,14 @@
 
 Newest first. Dates are the commit dates on `main`.
 
+## 2026-12-19
+
+- A player you’ve closed, or moved on from, no longer shows as still watching. Before, a phone locked with the player paused stayed
+  under Watching now for 45 minutes, beside the screen you carried on with (“watching on 2 devices”), and when the app was opened
+  again and said it had stopped, the hub could miss it. Now a paused player that has gone quiet leaves Watching now as soon as you
+  play something else, on any screen, and an app saying it stopped always ends its play. A player still open and paused, like Odin
+  on a Mac, stays. Activity, the People page and the paused-player notification all go by the same rule. learned:D-ON-1.
+
 ## 2026-12-18
 
 - A play is no longer lost when the hub can’t tell what it is. Before, a play an app reported could reach the person’s own server,

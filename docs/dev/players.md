@@ -88,6 +88,10 @@ What this means for the hub:
   report's). The title follows the device that last acted on it; a paused report from another device, where that device last was,
   is answered by the hub and goes no further, and so does its stop. Nuvio and Streamyfin send nothing while paused, so nothing changes
   for them; in a watch session their pause holds its play all the same until it stops (learned:D-WT-1).
+- **A player put to sleep paused** (learned:D-ON-1): Strand on an iPhone reports while paused only while it is on screen; locked,
+  it says nothing until it is opened again, then often only that it stopped, half an hour or more on. Its stop ends its sitting for
+  as long as a paused one counts as on (45 minutes). Until then it is off as soon as anything else of theirs plays: a player that
+  goes on reporting while paused (Odin, Strand on screen) is noted again when something else plays, and stays on.
 - **The gate:** a paused person, one past today's limit, or one watching together who opens another title while the session's play
   is live, is offered one version named with the message (on the title's page too). No app shows a
   refusal well (one shows no versions, one says no streams, one crashes), so playing it plays a clip of the message (8 s; watching

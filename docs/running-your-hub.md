@@ -149,6 +149,9 @@ roughly where, and which version (“1080p · 12.4 GB”). Activity also lists:
 - plays an app never reported
 - watchlist changes made in the apps
 
+A paused player stays under Watching now while its app is still open. One that has gone quiet, like a phone locked with the player
+paused, leaves it as soon as that person plays something else, and when the app says it stopped.
+
 When people watch together, the play shows as a single entry, such as “Jonah +1”, and a tap on it lists everyone who was there. To
 see only some people, use **Show** to pick groups or people. Pick one person, or press a name on an entry, to open that person’s own
 Activity. Entries are deleted once they are six months old.

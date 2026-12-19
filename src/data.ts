@@ -1479,12 +1479,33 @@ export const FINISHED_AT = 0.8, FINISHED_PCT = Math.round(FINISHED_AT * 100), NE
    awake; one on a sleeping Mac reports only as the Mac wakes, every 16 to 17 minutes (learned:L-CO-01). 45 minutes lets one such
    wake be missed (33 minutes) and leaves room, so a paused player never comes and goes between two of them. */
 export const PLAYING_HEARD = 180, PAUSED_HEARD = 2700;
-/* Whether a player is still on, as "Watching now" counts it and the People page's dot: one playing was heard in the last three
-   minutes, one paused in the last 45 (PAUSED_HEARD). One paused gives way, sooner than that, to something else begun on the same
-   device since it was last heard: an app that moved on without saying it stopped. (Here for the Worker too: worker/needs.ts.) */
-export interface Heard {person: string; device: string; item: string; started: number; updated: number; playing?: number | boolean | null; paused?: number | boolean | null; undone?: number | boolean | null}
-export const heardNow = (row: Heard, now: number, all: Heard[]) => !row.undone && !!row.playing && now - row.updated < (row.paused ? PAUSED_HEARD : PLAYING_HEARD)
-  && !(row.paused && all.some(other => other.person === row.person && other.device === row.device && other.item !== row.item && other.started > row.updated));
+/* Whether a player is still on, the hub's one meaning of it (learned:D-ON-1): Activity's Watching now, the People page's dot, a
+   player left paused (worker/api.ts, worker/members.ts). One playing was heard in the last three minutes, one paused in the last 45
+   (PAUSED_HEARD), and gives way sooner than that once its person was heard playing anything else since it was last heard (`moved`,
+   movedOn). (A paused sitting's stop ends it for the same 45 minutes: worker/front.ts, note.) (Here for the Worker too.) */
+export interface Heard {person: string; device: string; item: string; started: number; updated: number; playing?: number | boolean | null; paused?: number | boolean | null; undone?: number | boolean | null; played?: number | null; moved?: number | boolean | null}
+export const heardNow = (row: Heard, now: number) => !row.undone && !!row.playing && now - row.updated < (row.paused ? PAUSED_HEARD : PLAYING_HEARD) && !row.moved;
+/* `moved` for each sitting as read (worker/api.ts, sittingsOf), from all of its person's before any is left out of the page (a brief
+   one over): another of theirs was heard playing (`played`, migrations/0099_played.sql) since this one was last heard.
+   - Paused: anywhere, whatever the title, MOVED_AFTER past when it was last noted. They moved on, and an app put to sleep paused (a
+     phone's) never says it stopped. One still open goes on saying it is paused, every ten seconds or so, and a paused report comes
+     to be noted only once in ten minutes; so once another sitting of theirs has played BEHIND_AFTER past its last note, its next
+     report is noted at once (worker/front.ts, stepOf: `behind`). Another's `played` moves a minute at a time at most while it plays
+     (noted once a minute), so it passes BEHIND_AFTER, and the open one is noted again, before it can pass MOVED_AFTER: an open
+     player is never moved by play going on elsewhere. Only a start, or carrying on after a pause, elsewhere moves it at once, for
+     the seconds until its next report. One gone quiet gives way within a minute or two of the other's play.
+   - Any, on its own device, as soon as another sitting there played: a screen plays one thing at a time. (Two playing on two
+     screens each report at least once a minute.)
+   Not a play someone said was not theirs (`undone`); a tick plays nothing (`played` 0). */
+export const MOVED_AFTER = 90, BEHIND_AFTER = 30;
+export const movedOn = <Row extends Heard>(rows: Row[]): (Row & {moved: number})[] => {
+  // The latest each person, and each of their devices, was heard playing. (A sitting's own `played` is never after its `updated`, so
+  // none is moved by itself.)
+  const latest = new Map<string, number>(), mark = (key: string, at: number) => latest.set(key, Math.max(latest.get(key) ?? 0, at));
+  for (const row of rows) if (!row.undone && row.played) {mark(row.person, row.played); mark(`${row.person}\n${row.device}`, row.played);}
+  return rows.map(row => Object.assign(row, {moved: (row.paused ? (latest.get(row.person) ?? 0) > row.updated + MOVED_AFTER : false) || (latest.get(`${row.person}\n${row.device}`) ?? 0) > row.updated ? 1 : 0}));
+};
+
 /* A length of time, the one way the site writes it: "45 min", "2 h", "3 days", rounded. `most`: the largest unit it goes to, where a smaller one
    says more (an hour and a half of a film in minutes, a week's watching in hours). A sentence about how often something runs, or what
    a limit buys, has it in words instead ("every 5 minutes", "about 5 hours of watching a day"). */
@@ -1634,7 +1655,7 @@ export const HUB_NEED = 'budget';
 export const hubReached = (when: string) => `The hub reached today’s budget. Plays start again ${when}.`;
 /* The paused players still using up requests, from Activity's sittings (worker/api.ts, sittingsOf: `used` on those): only those still on. */
 export const leftOf = <T extends Heard & {used?: number; since?: number | null}>(sittings: T[], now: number): Left[] =>
-  sittings.filter(play => heardNow(play, now, sittings)).flatMap(play => play.used && play.since ? [{person: play.person, device: play.device, since: play.since, used: play.used, now}] : []);
+  sittings.filter(play => heardNow(play, now)).flatMap(play => play.used && play.since ? [{person: play.person, device: play.device, since: play.since, used: play.used, now}] : []);
 /* The furthest a paused spot is sent as: Trakt and MDBList both take FINISHED_PCT (80%) for a watch. `spotAt`: how far in, as a spot to send. */
 export const PAUSED_MOST = FINISHED_PCT - 0.01;
 export const spotAt = (pct: number) => Math.min(PAUSED_MOST, Math.max(1, pct));

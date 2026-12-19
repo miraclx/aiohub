@@ -689,7 +689,7 @@ test('the player address: each person on their own AIOMetadata setup, one kept s
   await say('/Sessions/Playing/Stopped', {ItemId: 'ep-7', PositionTicks: 1500 * 1e7}, 'Lagos');
   let seen; for (let i = 0; i < 20 && (seen = (await owner('GET', '/api/activity')).body.sittings[0])?.position !== 1500; i++) await new Promise(done => setTimeout(done, 150));
   assert.ok(seen.since >= held.since, 'stopped at, from the stop');
-  assert.ok(seen.started > 0 && seen.started <= held.since); assert.deepEqual({...seen, started: 0, updated: 0, since: 0, idle: 0}, {person: 'ada', item: 'ep-7', started: 0, title: 'Harbor Lights', detail: 'Season 2 · Episode 4', position: 1500, duration: 3000, device: 'Test · Living room', playing: 0, paused: 0, since: 0, updated: 0, art: 'show-3', place: 'Lagos, NG', net: 'Example Fibre, Inc.', parts: '0-700', pauses: 0, idle: 0}, 'an episode is pictured by its show, and kept where it was last reported from');
+  assert.ok(seen.started > 0 && seen.started <= held.since); assert.ok(seen.played > 0 && seen.played <= held.since, 'last played when it was paused, not at the stop (learned:D-ON-1)'); assert.deepEqual({...seen, started: 0, updated: 0, since: 0, idle: 0, played: 0}, {person: 'ada', item: 'ep-7', started: 0, played: 0, moved: 0, title: 'Harbor Lights', detail: 'Season 2 · Episode 4', position: 1500, duration: 3000, device: 'Test · Living room', playing: 0, paused: 0, since: 0, updated: 0, art: 'show-3', place: 'Lagos, NG', net: 'Example Fibre, Inc.', parts: '0-700', pauses: 0, idle: 0}, 'an episode is pictured by its show, and kept where it was last reported from');
   assert.equal((await guest('GET', '/api/activity')).body.sittings.length, 1); assert.equal((await stranger('GET', '/api/activity')).status, 401);
   // A report that names its title as `itemId`, as AIOMetadata takes it too, is noted; one whose title the person's server will not
   // name then is noted all the same, with no name until a later report's look-up gives one; neither is ever lost (learned:L-RP-05:
@@ -831,7 +831,7 @@ test('the player address: each person on their own AIOMetadata setup, one kept s
   // first sitting to pass the listed length cannot know where the end is, so it never reads as finished, paused or stopped.
   await runs('/Sessions/Playing/Progress', {PositionTicks: 755e7, IsPaused: true}, 8240);
   const [paused] = await longOnes();
-  assert.deepEqual({...paused, started: 0, updated: 0, since: 0}, {person: 'ada', item: 'ep-short', started: 0, title: 'Tiny Tales', detail: 'Season 1 · Episode 2', position: 755, duration: 660, device: 'Test · Living room', playing: 1, paused: 1, since: 0, updated: 0, art: 'show-4', place: '', net: '', parts: '0-755', pauses: 0, idle: 0, over: 755, reached: 0});
+  assert.deepEqual({...paused, started: 0, updated: 0, since: 0, played: 0, moved: 0}, {person: 'ada', item: 'ep-short', started: 0, played: 0, moved: 0, title: 'Tiny Tales', detail: 'Season 1 · Episode 2', position: 755, duration: 660, device: 'Test · Living room', playing: 1, paused: 1, since: 0, updated: 0, art: 'show-4', place: '', net: '', parts: '0-755', pauses: 0, idle: 0, over: 755, reached: 0});
   const opened = await runs('/Sessions/Playing/Stopped', {PositionTicks: 755e7}, 8200);
   assert.deepEqual([opened.position, opened.reached, finished(opened)], [755, 0, false]);
   // Watched again later and left halfway: not finished (against the listed length, 400 of 660 was not either; 600 would have been).

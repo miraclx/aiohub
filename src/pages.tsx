@@ -196,7 +196,7 @@ function useSeen(live: Live, v: number | undefined): Seen | null {
   const [seen, setSeen] = useState<Seen | null>(null);
   useEffect(() => {void live.call<{now: number; sittings: Noted[]; last?: Record<string, number>; down?: Record<string, number>}>('GET', '/api/activity').then(found => {
     // A pause under ten minutes is a short break: still watching.
-    const on = found.sittings.filter(play => heardNow(play, found.now, found.sittings)), held = (play: typeof on[number]) => !!play.paused && found.now - (play.since ?? found.now) >= 600, watching = new Set(on.filter(play => !held(play)).map(play => play.person));
+    const on = found.sittings.filter(play => heardNow(play, found.now)), held = (play: typeof on[number]) => !!play.paused && found.now - (play.since ?? found.now) >= 600, watching = new Set(on.filter(play => !held(play)).map(play => play.person));
     setSeen({now: found.now, watching, paused: new Map(on.filter(play => held(play) && !watching.has(play.person)).map(play => [play.person, play.since ?? 0])), left: leftOf(found.sittings, found.now), last: found.last ?? {}, down: found.down ?? {}, week: weeksInBrief(found.sittings, found.now)});
   }, () => {});}, [live, v]);
   return seen;

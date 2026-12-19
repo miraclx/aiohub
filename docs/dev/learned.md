@@ -293,6 +293,38 @@ notifications, GR the source graph, TS the test suite, VR the right file first, 
 - Code: `worker/front.ts` (stepOf, note, front), `migrations/0097_screens.sql`, `tests/aiom.test.mjs`
 - Home: [players.md](players.md), [flows.md](flows.md) (4).
 
+### D-ON-1 One meaning of "on", and a stop always ends its own sitting
+- Decided: 19 Dec, by the owner ("title accommodations needn't matter with absolute and well defined rules"; "Yes" to a sweep of the
+  whole play-report path), after the owner's iPhone showed paused beside the Mac ("watching on 2 devices") after it was closed.
+- Reason: whether a player was on was two numbers that disagreed. A paused one counted as on for 45 minutes after it was last heard;
+  a report joined its device's sitting only within 30 minutes. Strand on an iPhone, put to sleep paused, says nothing until it is
+  opened again: its stop 34 minutes on matched no sitting, wrote nothing (an error, as the batch was empty), and the sitting stayed
+  on, paused, beside the Mac that had played the episode on since. The only rule for giving way was one device starting another
+  title, so a player handed over to another screen stayed on for its full 45 minutes.
+- Evidence: prod, 19 Dec, read only: the iPhone's start and pause at 16:01:50, the Mac's play from 16:09, the iPhone's stop at
+  16:36:14 answered 204, then `note reports D1_ERROR: No SQL statements detected`, the only one in three days of logs; its sitting
+  still paused, last heard 16:02. The sweep (Rule) showed two first attempts wrong: a paused player still open blinked off each time
+  another screen was noted (its own note is once in ten minutes), and "silent since it paused" kept Strand on an iPhone on, as it
+  reports while paused for as long as it is on screen.
+- Rule: a player is on while heard in the last three minutes playing, or 45 paused, until its person was heard playing something
+  else since it was last heard (`moved`): for one paused, anywhere and whatever the title, 90 seconds past its last note
+  (MOVED_AFTER); for any, on its own device, as a screen plays one thing at a time. Heard playing is kept per sitting (`played`: the
+  last report that found it playing, or ended a stretch it played up to). A paused report from a player another sitting of its
+  person has played 30 seconds past (BEHIND_AFTER) is noted at once, so one still open stays on: the other's `played` moves at most a
+  minute at a time while it plays, so it is noted again before it could be moved; only a start or carrying on elsewhere moves it,
+  for the seconds until its next report. Worked out from all of a person's sittings before any is left off the page (a brief one over),
+  so Activity, the People page's dot and A player left paused agree. A stop ends its device's paused sitting for as long as that
+  counts as on (45 minutes), as its paused reports carry it on; a start or carrying on after half an hour is another sitting, as
+  before. Nothing is written by an empty batch.
+- Checked by: a generated sweep (`tests/aiom.test.mjs`, "players on and off by one rule"): runs of reports made up from a seed, from
+  one to three of a person's screens (one reporting while paused, as Odin does; phones that may go quiet), every step held to the
+  rules (one on per screen at most, none after a stop, on when it just reported, a quiet paused one off once another played and on
+  while none has, nothing logged as an error). 300 runs pass; each bug above, put back, fails it. And the owner's evening replayed.
+- Not covered: a sleeping Mac's paused Odin, which reports once every 16 or 17 minutes, gives way between its wakes while something
+  else of theirs plays, and is on again at each.
+- Code: `src/data.ts` (heardNow, movedOn), `worker/front.ts` (note, stepOf), `worker/api.ts` (readSittings), `migrations/0099_played.sql`, `tests/entry.ts`
+- Home: [players.md](players.md).
+
 ## Watched marks, Trakt and MDBList
 
 ### L-MK-01 Who marks a title watched

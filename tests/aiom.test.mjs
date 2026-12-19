@@ -5859,9 +5859,12 @@ test('a finished watch works her daily rows out again within minutes by the dail
   assert.equal(typeof dayPool.time, 'number', 'the daily pick keeps when its pool was worked out');
   // Each place the best left, in Home order, as the daily pick fills them.
   const bestFirst = picks => inOrder(places.flatMap(place => picks[place] ? [picks[place]] : []));
-  // She plays The Matrix to the end on her TV (95%): noted as finished, and the next run works her places out again.
-  await say('/Sessions/Playing', {ItemId: MATRIX, PositionTicks: 0}, 700); await pause(400);
-  await say('/Sessions/Playing/Stopped', {ItemId: MATRIX, PositionTicks: 5700e7}); assert.ok(await dueNow(), JSON.stringify(fresh()));
+  // She plays The Matrix to the end on her TV (95%): noted as finished, and the next run works her places out again. (Reported as of
+  // the day before her picks' day, so it is left to the cron whatever day the run is: a finish on the picks' own day is picked for at
+  // once, beside its report, the next test. Dated by the clock, this one failed on 19 Dec, her picks' day.)
+  const dayBefore = Math.round((Date.now() - (day - 43200e3)) / 1000);
+  await say('/Sessions/Playing', {ItemId: MATRIX, PositionTicks: 0}, dayBefore + 700); await pause(400);
+  await say('/Sessions/Playing/Stopped', {ItemId: MATRIX, PositionTicks: 5700e7}, dayBefore); assert.ok(await dueNow(), JSON.stringify(fresh()));
   // (The cron's way, as before 11 Dec: the run's own time measured, to set beside the wait for the run and for the next: learned:D-PK-7.)
   fake.tmdb = []; const ran = Date.now(); await picking(day + 70 * MIN); const pickRun = Date.now() - ran;
   const after = picksOf('ada'), placed = places.map(place => after[place]).filter(Boolean), had = new Set([...Object.values(before), ...dayPool.options].map(pick => pick.key));
@@ -5881,11 +5884,11 @@ test('a finished watch works her daily rows out again within minutes by the dail
   assert.equal((await (await fetch(row.sourceUrl)).json()).metas[0].name, 'The Matrix Reloaded');
   // The same title finished again counts no more.
   const was = sql("SELECT picks, fresh FROM foryou WHERE person = 'ada'")[0];
-  await say('/Sessions/Playing', {ItemId: MATRIX, PositionTicks: 0}, 700); await pause(400); await say('/Sessions/Playing/Stopped', {ItemId: MATRIX, PositionTicks: 5800e7}); await pause(800);
+  await say('/Sessions/Playing', {ItemId: MATRIX, PositionTicks: 0}, dayBefore - 600 + 700); await pause(400); await say('/Sessions/Playing/Stopped', {ItemId: MATRIX, PositionTicks: 5800e7}, dayBefore - 600); await pause(800);
   await cron(day + 90 * MIN); assert.deepEqual(sql("SELECT picks, fresh FROM foryou WHERE person = 'ada'")[0], was);
   // Another title, with her bottom row kept: it stays as it is, and the rest are filled again around it, best first.
   assert.equal((await place_(P2, {keep: true})).status, 200); const held = picksOf('ada');
-  await say('/Sessions/Playing', {ItemId: OTHER, PositionTicks: 0}, 700); await pause(400); await say('/Sessions/Playing/Stopped', {ItemId: OTHER, PositionTicks: 5900e7}); assert.ok(await dueNow());
+  await say('/Sessions/Playing', {ItemId: OTHER, PositionTicks: 0}, dayBefore - 1200 + 700); await pause(400); await say('/Sessions/Playing/Stopped', {ItemId: OTHER, PositionTicks: 5900e7}, dayBefore - 1200); assert.ok(await dueNow());
   await picking(day + 95 * MIN);
   const now = picksOf('ada'); assert.deepEqual(now[P2], held[P2]); assert.equal(fresh().at.length, 2); assert.ok(bestFirst(now), JSON.stringify(now));
   assert.equal(now[P1].kind, 'because'); assert.notEqual(now[P1].key, held[P2].key);
@@ -5899,7 +5902,7 @@ test('a finished watch works her daily rows out again within minutes by the dail
   // first plays past the listed end cannot know where the end is: no finish. The next one, left at 95% of the listed length, is
   // well short of where the first got to: no finish either. One that gets to within 5% of that point is.
   const LONGER = 'a1110100-0000-eaf7-78ff-ffffff090000', keptFresh = sql("SELECT fresh FROM foryou WHERE person = 'ada'")[0].fresh, calls = trakt.calls.length;
-  const sit = async to => {sql(`UPDATE sittings SET started = started - 7200, updated = updated - 7200 WHERE item = '${LONGER}'`); await say('/Sessions/Playing', {ItemId: LONGER, PositionTicks: 0}, 700); await pause(400); await say('/Sessions/Playing/Stopped', {ItemId: LONGER, PositionTicks: to * 1e7}); await pause(800);};
+  const sit = async to => {sql(`UPDATE sittings SET started = started - 7200, updated = updated - 7200 WHERE item = '${LONGER}'`); await say('/Sessions/Playing', {ItemId: LONGER, PositionTicks: 0}, dayBefore - 1800 + 700); await pause(400); await say('/Sessions/Playing/Stopped', {ItemId: LONGER, PositionTicks: to * 1e7}, dayBefore - 1800); await pause(800);};
   await sit(6500); assert.deepEqual(sql(`SELECT over FROM plays WHERE item = '${LONGER}'`), [{over: 6500}]); assert.ok(!fresh().seen?.includes(LONGER) && !fresh().due, JSON.stringify(fresh()));
   await sit(5700); assert.ok(!fresh().seen?.includes(LONGER) && !fresh().due, JSON.stringify(fresh()));
   await sit(6400); assert.ok(await dueNow()); assert.ok(fresh().seen.includes(LONGER));
@@ -5910,9 +5913,10 @@ test('a finished watch works her daily rows out again within minutes by the dail
 });
 /* A finish worked out at once, beside the report that said so (foryou.ts, pickNow; learned:D-PK-7), and a fresh watch timely (data.ts,
    TIMELY.finished): the report's clock is the test's (x-test-ago, ahead of the wall clock when negative), so the pick sees the day the
-   cron runs below see. */
+   cron runs below see. Its day is ahead of the wall clock, 19 Dec or, from then on, the next day: on 19 Dec itself (the day it was
+   written for) its finish was hours behind the clock, half a day already gone. */
 test('a finished watch is picked for at once, beside its report: its row takes the first place and her setup is saved with no run of the cron; its time part rolls, so the day is laid out again when that moves it under the leader, and not otherwise; 3 a day; what the report cannot do, the cron does', async () => {
-  const day = DEC + 18 * 86400e3, at = day + 2 * MIN, end = day + 86400e3 - 25 * MIN, hubId = sql('SELECT id FROM hubs')[0].id, SEEDED = ['because', 'series', 'crew', 'actor'];
+  const day = Math.max(DEC + 18 * 86400e3, Math.floor(Date.now() / 86400e3 + 1) * 86400e3 + 5 * 60 * MIN + 5 * MIN), at = day + 2 * MIN, end = day + 86400e3 - 25 * MIN, hubId = sql('SELECT id FROM hubs')[0].id, SEEDED = ['because', 'series', 'crew', 'actor'];
   const fresh = () => JSON.parse(sql("SELECT fresh FROM foryou WHERE person = 'ada'")[0].fresh), poolNow = () => JSON.parse(sql("SELECT pool FROM foryou WHERE person = 'ada'")[0].pool);
   const ago = time => Math.round((Date.now() - time) / 1000), keyOf = tmdb => `because:m${tmdb}`, catalog = tmdb => `custom.aiohub_rows.movie.foryou_because_m${tmdb}`;
   // Four films she has not finished here before, each with something to suggest.
@@ -5956,7 +5960,7 @@ test('a finished watch is picked for at once, beside its report: its row takes t
     for (let n = 0; n < 6 && atOf() === was; n++) await cron(rollAt * 1000 + n * MIN);
     const half = picksOf('ada'), heat = Object.values(half).find(pick => pick.key === keyOf(949));
     assert.equal(half[places[0]].key, lead.key, JSON.stringify(half)); assert.ok(heat && heat.parts.T > 9 && heat.parts.T < 15, JSON.stringify(heat)); assert.ok(bestFirst(half));
-    assert.equal(sql("SELECT day FROM foryou WHERE person = 'ada'")[0].day, '2026-12-19', 'laid out again, not picked again');
+    assert.equal(sql("SELECT day FROM foryou WHERE person = 'ada'")[0].day, new Date(day).toISOString().slice(0, 10), 'laid out again, not picked again');
     // Nothing else moves before the next day's pick: no more looks (Heat, T gone, still sits second, where its other parts put it).
     assert.equal(poolNow().roll, undefined); await settle(rollAt * 1000 + 10 * MIN);
     const still = atOf(); await cron(end); assert.equal(atOf(), still, 'not laid out again');
@@ -10278,6 +10282,157 @@ test('the last screen you used wins (learned:D-PB-1): Ada’s Mac left paused wh
     sql(`DELETE FROM devices WHERE device = 'tg-mac'; DELETE FROM plays WHERE item IN ('${FILM}', '${ALONE}'); DELETE FROM sittings WHERE item IN ('${FILM}', '${ALONE}'); DELETE FROM trakt_outbox WHERE person = 'ada'`); waited(); tgDone();
   }
 });
+/* Players on and off by one rule (learned:D-ON-1), tried on runs of reports made up at random from a seed, as apps send them: three
+   of Ada's screens, each playing, pausing, seeking, carrying on, stopping, starting another title without stopping the first, or going
+   quiet with nothing said (killed playing, or put to sleep paused, as a phone does), and later waking to carry on or to say it stopped
+   (the owner's iPhone, 19 Dec: a stop 34 minutes after it went quiet, lost). The Mac may report while paused (Odin does), the phones
+   may not. After each step the hub's own reading of her sittings as of then (worker/api.ts, readSittings; src/data.ts, heardNow) must
+   hold to these, the rules themselves:
+   - every report answered, and nothing logged as an error;
+   - a screen has one player on at most, and none once it said it stopped;
+   - a screen that reported just now, other than a stop, is on;
+   - one paused and gone quiet is off once another screen of hers played well after it (MOVED_AFTER, and a minute's room for the
+     once-a-minute note), and on while none has and it was heard in the last half hour or so; any quiet player is off past its
+     window. A screen that reports while paused does so again at the end of each step, as it would every ten seconds.
+   AIOHUB_SWEEP_RUNS sets how many runs (12 here), AIOHUB_SWEEP_SEED the first seed; a failure names its seed, run and step, with what
+   each screen did. */
+test('players on and off by one rule (learned:D-ON-1): runs of reports made up from a seed, from three of Ada’s screens that play, pause, switch titles, go quiet and wake, each step held to the rules', async () => {
+  const hubId = await tgReady(), RUNS = Number(process.env.AIOHUB_SWEEP_RUNS) || 12, SEED = Number(process.env.AIOHUB_SWEEP_SEED) || 1219;
+  const signIn = async (client, device, id) => {
+    const head = `MediaBrowser Client="${client}", Device="${device}", DeviceId="${id}"`, signin = (await owner('GET', '/api/people/ada/signin')).body;
+    const got = JSON.parse((await raw('/Users/AuthenticateByName', '', {method: 'POST', body: JSON.stringify({Username: signin.username, Pw: signin.password}), headers: {authorization: head}})).text).AccessToken;
+    return (path, body, ago) => raw(path, got, {method: 'POST', body: JSON.stringify(body), headers: {authorization: `${head}, Token="${got}"`, 'x-test-ago': String(ago)}});
+  };
+  const screens = [{on: 'Test · Phone', send: (path, body, ago) => say(path, body, ago)}, {on: 'Odin · Mac', send: await signIn('Odin', 'Mac', 'sw-mac')}, {on: 'Strand · iPhone', send: await signIn('Strand', 'iPhone', 'sw-iphone')}];
+  const heard = async at => (await (await fetch(`${BASE}/api/__test/heard`, {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify({hub: hubId, person: 'ada', at})})).json());
+  const errors = async () => (await (await fetch(`${BASE}/api/__test/errors`)).json());
+  // (Her sittings from the tests before are set aside while it runs, so only the run's are hers, and put back after; no watch session
+  // of hers goes on.)
+  sql(`DROP TABLE IF EXISTS sweep_kept; CREATE TABLE sweep_kept AS SELECT * FROM sittings WHERE person = 'ada'; DELETE FROM sittings WHERE person = 'ada'; UPDATE together SET ended = unixepoch() - 86400 WHERE ended = 0`);
+  // (Hours of watching a run: her day's requests, and the hub's, are put back as they were before each, so no limit is reached.)
+  const counts = {people: sql(`SELECT * FROM requests_people WHERE hub = '${hubId}' AND person = 'ada'`), hub: sql(`SELECT * FROM requests WHERE hub = '${hubId}'`)};
+  const valuesOf = rows => rows.map(row => `(${Object.values(row).map(value => value === null ? 'NULL' : typeof value === 'number' ? value : `'${value}'`).join(', ')})`).join(', ');
+  const countsBack = () => sql(`DELETE FROM requests_people WHERE hub = '${hubId}' AND person = 'ada'; DELETE FROM requests WHERE hub = '${hubId}'${counts.people.length ? `; INSERT INTO requests_people (${Object.keys(counts.people[0]).join(', ')}) VALUES ${valuesOf(counts.people)}` : ''}${counts.hub.length ? `; INSERT INTO requests (${Object.keys(counts.hub[0]).join(', ')}) VALUES ${valuesOf(counts.hub)}` : ''}`);
+  const items = [];
+  await errors();
+  try {
+    for (let run = 0; run < RUNS; run++) {
+      let seed = SEED + run; const random = () => {seed |= 0; seed = seed + 0x6d2b79f5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296;};
+      const pick = list => list[Math.floor(random() * list.length)];
+      // (Each run alone: its times overlap the one before's.)
+      sql("DELETE FROM sittings WHERE person = 'ada'"); countsBack();
+      const titles = [0, 1, 2].map(n => packedId(1, 91000 + run * 3 + n));
+      for (const id of titles) {HELD[id] = {Id: id, Type: 'Movie', Name: `Sweep ${id.slice(10, 18)}`, RunTimeTicks: 6000e7, ProviderIds: {}}; items.push(id);}
+      // Each screen: closed, playing or paused; awake or quiet; whether it reports while paused; when it last reported; and when it last
+      // played, surely (`sure`, as the hub must have it) and at the most (`most`, as it may).
+      // (One, two or all three screens take part: alone, a phone's late stop is never covered by another's play.)
+      const state = screens.slice(0, 1 + Math.floor(random() * 3)).map(screen => ({...screen, now: 'closed', item: '', pos: 0, quiet: false, beats: screen.on === 'Odin · Mac' ? random() < 0.7 : random() < 0.3, last: -1e9, sure: -1e9, most: -1e9}));
+      const steps = 25 + Math.floor(random() * 20), log = [];
+      // The run's times, from its start; sent as so long ago, the last at about now.
+      let t = 0; const plan = []; for (let i = 0; i < steps; i++) plan.push(pick([20, 45, 90, 240, 600, 1500]));
+      const span = plan.reduce((a, b) => a + b, 0) + 300, began = Date.now() / 1000;
+      const ago = at => Math.max(1, Math.round(span - at - (Date.now() / 1000 - began)));
+      const send = async (one, path, body, at) => {
+        const answer = await one.send(path, {ItemId: one.item, PositionTicks: Math.round(one.pos) * 1e7, ...body}, ago(at)); await idle();
+        assert.equal(answer.status, 204, `${one.on} ${path} answered ${answer.status} (seed ${SEED + run}, step ${log.length})`);
+        log.push(`${Math.round(at)} ${one.on} ${path.replace('/Sessions/Playing', '') || 'start'}${body.IsPaused ? ' paused' : ''} at ${Math.round(one.pos)} ${one.item.slice(14, 23)} ago ${ago(at)}`);
+        return Date.now() / 1000 - ago(at);
+      };
+      const playedNow = (one, at) => {one.sure = one.most = at;};
+      for (let step = 0; step < steps; step++) {
+        const dt = state.some(one => one.now === 'playing' && !one.quiet) ? Math.min(plan[step], 600) : plan[step];
+        t += dt; let k = 0, when = 0; const reported = new Set();
+        // What every screen that is on and awake says by now: playing, where it got to; paused, that it still is (one that reports so).
+        for (const one of state) {
+          if (one.now === 'playing' && !one.quiet) {one.pos += t - one.last; when = await send(one, '/Sessions/Playing/Progress', {}, t + k++); one.last = t + k - 1; playedNow(one, one.last); reported.add(one);}
+          else if (one.now === 'paused' && !one.quiet && one.beats) {when = await send(one, '/Sessions/Playing/Progress', {IsPaused: true}, t + k++); one.last = t + k - 1; reported.add(one);}
+        }
+        // Then one screen does something.
+        const one = pick(state), at = t + k++, wasPlaying = one.now === 'playing', lastBefore = one.last;
+        const start = async () => {one.item = pick(titles.filter(id => id !== one.item)); one.pos = Math.floor(random() * 3000); one.now = 'playing'; one.quiet = false; when = await send(one, '/Sessions/Playing', {}, at); one.last = at; playedNow(one, at); reported.add(one);};
+        if (one.now === 'closed') await start();
+        else if (one.quiet) {
+          const act = pick(['stop', 'stop', 'carry on', 'nothing']);
+          if (act === 'stop') {when = await send(one, '/Sessions/Playing/Stopped', {}, at); one.now = 'closed'; one.quiet = false; reported.delete(one); one.last = at;}
+          else if (act === 'carry on') {one.quiet = false; one.now = 'playing'; when = await send(one, '/Sessions/Playing/Progress', {}, at); one.last = at; playedNow(one, at); reported.add(one);}
+        } else {
+          const act = pick(one.now === 'playing' ? ['pause', 'pause', 'stop', 'quiet', 'switch', 'seek'] : ['carry on', 'carry on', 'stop', 'quiet', 'switch']);
+          if (act === 'pause') {when = await send(one, '/Sessions/Playing/Progress', {IsPaused: true}, at); one.now = 'paused'; one.last = at; playedNow(one, at); reported.add(one);}
+          else if (act === 'carry on') {when = await send(one, '/Sessions/Playing/Progress', {}, at); one.now = 'playing'; one.last = at; playedNow(one, at); reported.add(one);}
+          else if (act === 'seek') {one.pos = Math.floor(random() * 5000); when = await send(one, '/Sessions/Playing/Progress', {}, at); one.last = at; playedNow(one, at); reported.add(one);}
+          else if (act === 'stop') {when = await send(one, '/Sessions/Playing/Stopped', {}, at); one.now = 'closed'; reported.delete(one); one.last = at;
+            // (A stop ends a stretch played up to it: surely when heard playing a moment before, perhaps within three minutes.)
+            if (wasPlaying) {if (at - lastBefore <= 120) one.sure = at; if (at - lastBefore <= 300) one.most = at;}}
+          else if (act === 'quiet') {one.quiet = true; reported.delete(one); log.push(`${Math.round(at)} ${one.on} goes quiet ${one.now}`);}
+          else if (act === 'switch') {await start();}
+        }
+        // (Ten seconds on, each screen open and paused that reports so says it again.)
+        for (const beat of state) if (beat.now === 'paused' && !beat.quiet && beat.beats) {when = await send(beat, '/Sessions/Playing/Progress', {IsPaused: true}, t + k++); beat.last = t + k - 1; reported.add(beat);}
+        if (!when) continue;
+        const now = Math.floor(when) + 2, rows = (await heard(now)).filter(row => !row.undone), said = () => `seed ${SEED + run}, step ${step}:\n${log.join('\n')}\n${JSON.stringify(rows.map(row => ({device: row.device, item: row.item.slice(-6), started: row.started - now, updated: row.updated - now, played: row.played ? row.played - now : 0, playing: row.playing, paused: row.paused, moved: row.moved, on: row.on})))}`;
+        assert.deepEqual(await errors(), [], `nothing logged as an error (${said()})`);
+        for (const s of state) {
+          const on = rows.filter(row => row.device === s.on && row.on);
+          assert.ok(on.length <= 1, `${s.on}: one player on at most (${said()})`);
+          if (s.now === 'closed') assert.equal(on.length, 0, `${s.on}: none on once it said it stopped (${said()})`);
+          else if (reported.has(s)) assert.ok(on.length === 1 && on[0].item === s.item, `${s.on}: on, as it reported just now (${said()})`);
+          else if (s.quiet) {
+            // (Sent times run a second or so behind the plan's: `since`, how far the last step's report is from now in the plan.)
+            const others = state.filter(o => o !== s), quietFor = t + k - 1 - s.last;
+            if (quietFor > (s.now === 'paused' ? 2700 : 180) + 5) assert.equal(on.length, 0, `${s.on}: off past its window (${said()})`);
+            else if (s.now === 'paused' && others.some(o => o.sure > s.last + 150)) assert.equal(on.length, 0, `${s.on}: paused and quiet, off once another screen played after it (${said()})`);
+            else if (s.now === 'paused' && !others.some(o => o.most >= s.last - 1) && quietFor < 2700 - 600 - 30) assert.equal(on.length, 1, `${s.on}: paused and quiet, still on while no other screen played (${said()})`);
+          }
+        }
+      }
+    }
+  } finally {
+    sql(`DELETE FROM devices WHERE device IN ('sw-mac', 'sw-iphone'); DELETE FROM plays WHERE item IN (${items.map(id => `'${id}'`).join(', ') || "''"}); DELETE FROM sittings WHERE person = 'ada'; INSERT INTO sittings SELECT * FROM sweep_kept; DROP TABLE sweep_kept; DELETE FROM trakt_outbox WHERE person = 'ada'`);
+    countsBack(); for (const id of items) delete HELD[id]; waited(); tgDone();
+  }
+});
+/* The owner's evening of 19 Dec, as the hub heard it (learned:D-ON-1): Strand on an iPhone pauses an episode two minutes in and the phone
+   puts it to sleep, saying nothing more; Strand on the Mac takes the same episode on seven minutes later and plays; 34 minutes after the
+   iPhone was last heard, it is opened and closed, and says it stopped. Before: the iPhone stayed on, paused, beside the Mac ("watching
+   on 2 devices") for 45 minutes, and its stop was lost (an error: nothing to write, as its sitting was more than half an hour quiet).
+   Now: it is off as soon as the Mac plays, and its stop ends its sitting where it was, with nothing logged as an error. Alone, with no Mac
+   (earlier that day here), it stays on while paused, and the same late stop ends it. */
+test('the owner’s evening of 19 Dec (learned:D-ON-1): an iPhone left paused and asleep is off once the Mac plays the episode on, and its stop 34 minutes later ends its sitting with no error; alone, the same', async () => {
+  const hubId = await tgReady(), EP_ON = packedId(1, 92001), EP_ALONE = packedId(1, 92002);
+  for (const id of [EP_ON, EP_ALONE]) HELD[id] = {Id: id, Type: 'Movie', Name: `Evening ${id.slice(-6)}`, RunTimeTicks: 1440e7, ProviderIds: {}};
+  const signIn = async (device, id) => {
+    const head = `MediaBrowser Client="Strand", Device="${device}", DeviceId="${id}"`, signin = (await owner('GET', '/api/people/ada/signin')).body;
+    const got = JSON.parse((await raw('/Users/AuthenticateByName', '', {method: 'POST', body: JSON.stringify({Username: signin.username, Pw: signin.password}), headers: {authorization: head}})).text).AccessToken;
+    return async (path, item, seconds, ago, paused = false) => {const answer = await raw(path, got, {method: 'POST', body: JSON.stringify({ItemId: item, PositionTicks: seconds * 1e7, ...(paused ? {IsPaused: true} : {})}), headers: {authorization: `${head}, Token="${got}"`, 'x-test-ago': String(ago)}}); await idle(); assert.equal(answer.status, 204, path); };
+  };
+  const phone = await signIn('iPhone', 'ev-iphone'), mac = await signIn('Mac', 'ev-mac');
+  const onAt = async (ago, item) => (await (await fetch(`${BASE}/api/__test/heard`, {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify({hub: hubId, person: 'ada', at: Math.floor(Date.now() / 1000) - ago + 2})})).json()).filter(row => row.item === item).map(row => ({device: row.device, on: row.on, playing: row.playing, position: row.position}));
+  // (Her sittings from the tests before are set aside, so only the evening's are hers, and put back after.)
+  sql(`DROP TABLE IF EXISTS evening_kept; CREATE TABLE evening_kept AS SELECT * FROM sittings WHERE person = 'ada'; DELETE FROM sittings WHERE person = 'ada'`);
+  await (await fetch(`${BASE}/api/__test/errors`)).json();
+  try {
+    // Alone, earlier: paused and asleep, nothing else playing, on for its 45 minutes; its stop 34 minutes on ends it.
+    await phone('/Sessions/Playing', EP_ALONE, 120, 7400); await phone('/Sessions/Playing/Progress', EP_ALONE, 129, 7398, true);
+    assert.deepEqual((await onAt(5400, EP_ALONE)).map(row => row.on), [true], 'still on 33 minutes on, nothing else having played since');
+    await phone('/Sessions/Playing/Stopped', EP_ALONE, 129, 5358);
+    assert.deepEqual(await onAt(5356, EP_ALONE), [{device: 'Strand · iPhone', on: false, playing: 0, position: 129}]);
+    assert.deepEqual(await (await fetch(`${BASE}/api/__test/errors`)).json(), [], 'no error');
+    // 16:01:50 the iPhone opens it and pauses at 2:09; it is heard no more.
+    await phone('/Sessions/Playing', EP_ON, 120, 3480); await phone('/Sessions/Playing/Progress', EP_ON, 129, 3478, true);
+    assert.deepEqual(await onAt(3400, EP_ON), [{device: 'Strand · iPhone', on: true, playing: 1, position: 129}], 'on, paused, while nothing else plays');
+    // 16:09 the Mac takes it on, and plays: the iPhone is off as soon as it does.
+    await mac('/Sessions/Playing', EP_ON, 265, 3060); await mac('/Sessions/Playing/Progress', EP_ON, 325, 3000);
+    assert.deepEqual((await onAt(2998, EP_ON)).filter(row => row.on).map(row => row.device), ['Strand · Mac'], 'one device: the Mac');
+    for (let ago = 2940; ago > 1440; ago -= 60) await mac('/Sessions/Playing/Progress', EP_ON, 325 + 3000 - ago, ago);
+    // 16:36 the iPhone, opened and closed, says it stopped: its sitting ends where it was; nothing logged as an error.
+    await phone('/Sessions/Playing/Stopped', EP_ON, 129, 1440);
+    assert.deepEqual((await onAt(1438, EP_ON)).find(row => row.device === 'Strand · iPhone'), {device: 'Strand · iPhone', on: false, playing: 0, position: 129});
+    assert.deepEqual(await (await fetch(`${BASE}/api/__test/errors`)).json(), [], 'no error');
+  } finally {
+    sql(`DELETE FROM devices WHERE device IN ('ev-iphone', 'ev-mac'); DELETE FROM plays WHERE item IN ('${EP_ON}', '${EP_ALONE}'); DELETE FROM sittings WHERE person = 'ada'; INSERT INTO sittings SELECT * FROM evening_kept; DROP TABLE evening_kept; DELETE FROM trakt_outbox WHERE person = 'ada'`);
+    delete HELD[EP_ON]; delete HELD[EP_ALONE]; waited(); tgDone();
+  }
+});
 test('watching together, Not me puts their own server back as far as the watch session changed it: a play it left partway leaves no spot there and nothing is told to Trakt; a rewatch keeps its watched mark and goes back to the spot it had', async () => {
   const hubId = await tgReady(), ada = siteAs('ada'), ben = siteAs('ben'), spots = item => fake.positions.filter(one => one.id === item).map(one => one.ticks);
   const removals = () => trakt.calls.filter(call => call.path === '/sync/history/remove').length;
@@ -11689,7 +11844,7 @@ test('a backup: the manager’s part holds the hub, and what only a person may s
   assert.ok(backup.tables.people.rows.some(row => row.id === 'ada' && row.pass === undefined));
   // Whether someone left the hub goes with them (migrations/0086_leaving.sql): restored, they are still away.
   assert.ok(backup.tables.people.rows.every(row => typeof row.left_at === 'number')); assert.ok(backup.tables.secrets.rows.some(row => row.kind === 'key:tmdb' && row.value === 'good-tmdb-key'));
-  assert.ok(backup.tables.secrets.rows.some(row => row.owner === 'ada' && row.kind === 'signin' && row.value.password)); assert.equal(backup.hub.server, 'aiosserverid'); assert.ok(backup.schema.startsWith('0098'));
+  assert.ok(backup.tables.secrets.rows.some(row => row.owner === 'ada' && row.kind === 'signin' && row.value.password)); assert.equal(backup.hub.server, 'aiosserverid'); assert.ok(backup.schema.startsWith('0099'));
   assert.ok((await owner('GET', '/api/state')).body.hub.jobs.backupAt > 0, 'when it was made, for General');
   // Sealed with the passphrase: it opens with that alone; not with another, a byte changed, cut short, or from a newer version.
   const file = await seal(PHRASE, backup), sealed = JSON.parse(file); assert.ok(!file.includes(PLANTED) && !file.includes('good-tmdb-key'));

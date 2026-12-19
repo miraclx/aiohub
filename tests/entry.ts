@@ -2,7 +2,7 @@
 // /api/__test/sql reads and changes the local database directly, /api/__test/idle answers once the work the Worker carries on
 // with after its answers (waitUntil) is over, and /api/__test/vars sets a few of the Worker's settings (its vars) for the tests that
 // follow, over what the run started it with: so one Worker can be tried with a setting and without it; /api/__test/tally says how many
-// kept answers it has read (worker/source.ts); /api/__test/reads what every statement since the last look read (worker/reads.ts); /api/__test/graph the source graph as declared (src/graph.ts); /api/__test/step runs one step of the background work alone (`streams`, `homes`, `leaving`, `failover`, `needs`, `nightly`, `year` or `year told`), so
+// kept answers it has read (worker/source.ts); /api/__test/reads what every statement since the last look read (worker/reads.ts); /api/__test/graph the source graph as declared (src/graph.ts); /api/__test/errors the errors it logged since the last look; /api/__test/heard whether sittings are on, by the site's rule (src/data.ts, heardNow); /api/__test/step runs one step of the background work alone (`streams`, `homes`, `leaving`, `failover`, `needs`, `nightly`, `year` or `year told`), so
 // a test of it starts no picks or syncs a later test does not expect. Only tests/run.sh starts this file (`wrangler dev tests/entry.ts`). A deploy never
 // carries the routes: wrangler.jsonc's main is worker/index.ts, and nothing else names this file. Even run by mistake, they answer
 // only with TEST_WHERE on (the local test run's switch, worker/util.ts) and only on this machine's own address. (They sit under
@@ -23,6 +23,13 @@ import type {NodeId} from '../src/graph';
 import {marked} from '../worker/graph';
 import {forgetPause} from '../worker/trakt';
 import {yearStep, yearTold} from '../worker/year';
+import {heardNow} from '../src/data';
+import {readSittings} from '../worker/api';
+import type {Heard} from '../src/data';
+// Every error the Worker logs (console.error: worker/util.ts, logged), kept for /api/__test/errors as well as printed, so a test can say
+// a run of reports logged none.
+const errors: string[] = [], printed = console.error.bind(console);
+console.error = (...said: unknown[]) => {if (errors.length < 1000) errors.push(said.map(String).join(' ')); printed(...said);};
 // The settings a test set (/api/__test/vars), over the ones the run started the Worker with. Only these names.
 // (The two servers chosen in advance, AIOSTREAMS_ORIGIN and AIOMETADATA_ORIGIN, set to null: a site that sets none, as a new one.)
 const SETTABLE = new Set(['DAILY_REQUESTS', 'KEPT', 'KEPT_MB', 'HISTORY_KB', 'SERVER_UPTIME', 'RUN_EVERY_MINUTE', 'AIOSTREAMS_ORIGIN', 'AIOMETADATA_ORIGIN']);
@@ -78,6 +85,15 @@ export default {
       const began = Date.now(), most = Number(url.searchParams.get('most')) || 30_000;
       while (busy > 0 && Date.now() - began < most) await sleep(20);
       return Response.json({waited: Date.now() - began, busy, now: Date.now()}, {status: busy > 0 ? 503 : 200});
+    }
+    // The errors the Worker logged since the last look; the list goes with the look.
+    if (url.pathname === '/api/__test/errors' && request.method === 'GET') return Response.json(errors.splice(0));
+    // A person's sittings as Activity reads them as of `at` (seconds; worker/api.ts, readSittings), each with whether it is on then by
+    // the site's own rule (src/data.ts, heardNow).
+    if (url.pathname === '/api/__test/heard' && request.method === 'POST') {
+      const {hub, person, at} = await request.json() as {hub: string; person: string; at: number};
+      const rows = await readSittings(env, hub, Math.floor(Date.now() / 1000), at, {people: [person], groups: []}) as unknown as (Heard & Record<string, unknown>)[];
+      return Response.json(rows.map(row => ({...row, on: heardNow(row, at)})));
     }
     // How many kept answers the Worker has read since it started, and in how many queries (worker/source.ts).
     if (url.pathname === '/api/__test/tally' && request.method === 'GET') return Response.json(tally);

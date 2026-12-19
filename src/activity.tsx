@@ -9,7 +9,7 @@ import type {Toast} from './ui';
 
 /* What the hub noted as players reported it, put into the words the screen uses: one entry each time someone sat down to watch a
    title (a sitting, front.ts). Times are shown in this device's own time zone. */
-export interface Noted {art?: string; person: string; item: string; started: number; title: string; detail: string; position: number; duration: number; device: string; playing: number; paused?: number; since?: number; updated: number; place?: string | null; net?: string | null; parts?: string; pauses?: number; idle?: number; over?: number; reached?: number;
+export interface Noted {art?: string; person: string; item: string; started: number; title: string; detail: string; position: number; duration: number; device: string; playing: number; paused?: number; since?: number; updated: number; place?: string | null; net?: string | null; parts?: string; pauses?: number; idle?: number; over?: number; reached?: number; moved?: number;
   /* Paused and still reporting often: how many requests this pause has used so far (worker/api.ts; the manager's only). */
   used?: number;
   /* A line of its own for a title marked unwatched after it was played here (worker/front.ts, unmarked): nothing was played in it. */
@@ -63,7 +63,7 @@ function ran(row: Noted, days: number, heard: boolean, quiet: boolean, now: numb
 /* How many days before today (in this device's zone) a moment was. */
 export const daysAgo = (at: Date, now: number) => {const today = new Date(now * 1000); return Math.round((new Date(today.getFullYear(), today.getMonth(), today.getDate()).getTime() - new Date(at.getFullYear(), at.getMonth(), at.getDate()).getTime()) / 86400000);};
 export {heardNow} from './data';
-function told(row: Noted, now: number, code: string, all: Noted[], old = false): Play | null {
+function told(row: Noted, now: number, code: string, old = false): Play | null {
   const days = daysAgo(new Date(row.updated * 1000), now);
   if (days > 6 && !old) return null;
   // Marked unwatched in an app, after it was played here: said quietly, with the device and time, like a tick as watched.
@@ -75,7 +75,7 @@ function told(row: Noted, now: number, code: string, all: Noted[], old = false):
   // when that was a while before it was last heard (otherwise "last heard" says it). A title with no listed length yet
   // (worker/front.ts, note; learned:L-MK-02) has no bar: where it was paused or stopped is said as a time, as for one that runs
   // longer than listed, and it is never finished, as nothing says where its end is; a tick in an app is said as one.
-  const heard = heardNow(row, now, all), live = heard && !row.paused, whole = row.over || row.duration, share = whole ? Math.min(100, Math.round(row.position / whole * 100)) : 0;
+  const heard = heardNow(row, now), live = heard && !row.paused, whole = row.over || row.duration, share = whole ? Math.min(100, Math.round(row.position / whole * 100)) : 0;
   const quiet = !!row.playing && !heard;
   const end = live ? '' : row.paused && row.playing ? ` · paused${partsOf(row).length && row.duration && !row.over ? '' : ` at ${clock(row.position)}`}${row.since ? heard ? ` for ${span(now - row.since)}` : row.updated - row.since < 300 ? '' : ` since ${dayHm(row.since, now)}` : ''}${row.reopened ? ` · opened again ${dayHm(row.reopened, now)}` : ''}` : row.over ? (ticked(row) && !partsOf(row).length ? ' · marked as watched' : finishedLong(row) ? ' · finished' : row.position ? ` · stopped at ${clock(row.position)}` : '')
     : !row.duration ? ticked(row) ? ' · marked as watched' : row.position ? ` · stopped at ${clock(row.position)}` : ''
@@ -327,7 +327,7 @@ function playedOn(found: Found): {sittings: Noted[]; unreported: Unreported[]} {
   });
   return {sittings: found.sittings.filter(sat => !gone.has(sat)), unreported};
 }
-export const linesOf = (all: Found, code: string, old = false) => {const found = {...all, ...playedOn(all)}; return [...found.sittings.map(row => told(row, found.now, code, all.sittings, old)), ...(found.downloads ?? []).map(row => downloaded(row, found.now, code, old)), ...(found.unreported ?? []).map(row => unreported(row, found.now, code, old)), ...(found.watchlist ?? []).map(row => tappedLine(row, found.now, code, old)), ...(found.signins ?? []).map(row => signedIn(row, found.now, old))].filter((play): play is Play => !!play).sort((a, b) => (b.stamp ?? 0) - (a.stamp ?? 0));};
+export const linesOf = (all: Found, code: string, old = false) => {const found = {...all, ...playedOn(all)}; return [...found.sittings.map(row => told(row, found.now, code, old)), ...(found.downloads ?? []).map(row => downloaded(row, found.now, code, old)), ...(found.unreported ?? []).map(row => unreported(row, found.now, code, old)), ...(found.watchlist ?? []).map(row => tappedLine(row, found.now, code, old)), ...(found.signins ?? []).map(row => signedIn(row, found.now, old))].filter((play): play is Play => !!play).sort((a, b) => (b.stamp ?? 0) - (a.stamp ?? 0));};
 /* A date in brief: "23 Nov". */
 const dated = (seconds: number) => new Date(seconds * 1000).toLocaleDateString(undefined, {day: 'numeric', month: 'short'});
 /* Whose the hub's Activity shows (learned:D-AC-2, owner 9 Dec): one pick of groups and people, everyone in any of them once; nothing
@@ -484,7 +484,7 @@ export function Activity({hub, personId: tabPerson, groupId: tabGroup, pick, toa
      weeks loaded, an open sheet and where the reader is stay as they are; no toast, and a failed read waits for the next. Hidden, it
      waits; seen again, it reads at once. A paused player keeps no page reading: one that reports while paused (Odin) would keep a
      page open on a screen reading all day, for a line that does not move. */
-  const moving = noted.sittings.some(row => !row.paused && (!shownIds || shownIds.has(row.person)) && heardNow(row, noted.now, noted.sittings)), weeksIn = useRef(0);
+  const moving = noted.sittings.some(row => !row.paused && (!shownIds || shownIds.has(row.person)) && heardNow(row, noted.now)), weeksIn = useRef(0);
   weeksIn.current = earlier.length;
   useEffect(() => {
     if (!moving) return;
