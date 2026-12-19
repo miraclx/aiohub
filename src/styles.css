@@ -252,6 +252,7 @@ section + section { margin-top: 44px; }
 .shelf-empty p { position: absolute; inset: 0; display: grid; place-items: center; padding: 0 20px; text-align: center; font-size: 14px; }
 .shelf-empty p span { padding: 6px 14px; border-radius: 999px; background: color-mix(in srgb, var(--bg) 88%, transparent); }
 .shelf-count { font-weight: 400; }
+.shelf-note { margin: -2px 0 8px; font-size: 14px; }
 @media (min-width: 640px) {
   .shelf { margin: 0; padding: 0; overflow: visible; display: grid; grid-template-columns: repeat(auto-fill, minmax(var(--card), 1fr)); row-gap: 16px; }
   .shelf-card { width: auto; }

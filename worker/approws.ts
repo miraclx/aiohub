@@ -3,11 +3,16 @@
    itself, from what their own server holds, so the hub cannot arrange them, only show them. Read when a person's Home opens on the site and when
    the entry is opened (src/home.tsx, AppRow), as that person, with the sign-in the hub keeps for them as their apps' seat uses it (front.ts, seatOf):
    none is made, so their sign-ins' brake and the vault are untouched, and a refused one is said, not renewed. Three GETs, the lists as
-   the apps ask for them (/Users/{id}/Items/Resume, /Shows/NextUp and /Shows/Upcoming, LISTED each); nothing is kept, written or logged. The answer
+   the apps ask for them (/Users/{id}/Items/Resume, /Shows/NextUp and /Shows/Upcoming, LISTED each); nothing is kept, written or logged. A list
+   their server didn't give just then (no answer in WAIT, refused, or anything but JSON) is the copy their apps' own asks left of it, if
+   one may still stand in (kept.ts, keptLists), where they got to brought up to the hub's own record, and said with when it was asked
+   for (`kept`), so the site never shows an old list as today's. The answer
    holds each title's name, which episode, how far in, the day it comes out (Upcoming), and the id of its picture (a show's for an episode, as Activity draws it):
    never a token, an address or a setup. Whose: a person's own, or the manager's for anyone in their hub (api.ts, 'firstrows'). */
 import type {Env} from './util';
 import {MOUNT, unseal} from './util';
+import {keptLists} from './kept';
+import type {SiteList} from './kept';
 
 export const VIA = 'upstream-aiom';
 // How long a read may take, and how many of each row are asked for: as many as the apps ask for (tests/aiom.test.mjs, pagesOf).
@@ -42,7 +47,9 @@ export async function seatOf(env: Env, hub: string, who: Person): Promise<Seat> 
 export interface Shown {name: string; season?: number; episode?: number; title?: string; at?: number; runTime?: number; out?: string; art?: string}
 /* `signedIn` false: no sign-in kept for them, so nothing could be read. `refused`: their server turned the kept one away. A row that
    could not be read is null (one refused or failed alone), else what it holds, in its own order. */
-export interface AppRows {signedIn: boolean; refused?: true; continueWatching: Shown[] | null; nextUp: Shown[] | null; upcoming: Shown[] | null}
+/* `kept`: a list shown from its copy, and when that was asked for (milliseconds), its own read having failed. */
+export type AppList = 'continueWatching' | 'nextUp' | 'upcoming';
+export interface AppRows {signedIn: boolean; refused?: true; continueWatching: Shown[] | null; nextUp: Shown[] | null; upcoming: Shown[] | null; kept?: Partial<Record<AppList, number>>}
 const number = (value: unknown) => typeof value === 'number' && Number.isFinite(value) ? value : undefined;
 const text = (value: unknown) => typeof value === 'string' && value.trim() ? value.trim().slice(0, 200) : undefined;
 function shown(item: Item, dated = false): Shown | null {
@@ -64,5 +71,17 @@ export async function appRows(env: Env, hub: string, person: string): Promise<Ap
     seat.ask<{Items?: Item[]}>('nextUp', `/Shows/NextUp?${new URLSearchParams({UserId: seat.user!, Limit: String(LISTED), EnableUserData: 'true'})}`),
     seat.ask<{Items?: Item[]}>('upcoming', `/Shows/Upcoming?${new URLSearchParams({UserId: seat.user!, Limit: String(LISTED), EnableUserData: 'true'})}`)]);
   const listOf = (got: {Items?: Item[]} | null, dated = false) => Array.isArray(got?.Items) ? got!.Items.map(item => shown(item, dated)).filter((item): item is Shown => !!item) : null;
-  return {signedIn: true, ...(Object.values(seat.statuses).every(status => status === 401) ? {refused: true as const} : {}), continueWatching: listOf(resume), nextUp: listOf(next), upcoming: listOf(soon, true)};
+  const lists: Record<AppList, Shown[] | null> = {continueWatching: listOf(resume), nextUp: listOf(next), upcoming: listOf(soon, true)}, kept: Partial<Record<AppList, number>> = {};
+  // A list not read stands in from its copy. One the hub heard finished since (resumed: watched, at the start) is no longer under way.
+  if (Object.values(lists).some(list => !list)) {
+    const copies = await keptLists(env, hub, person).catch(() => ({} as Partial<Record<SiteList, {body: string; at: number}>>));
+    for (const [id, from] of [['continueWatching', 'resume'], ['nextUp', 'nextup'], ['upcoming', 'upcoming']] as const) {
+      const copy = copies[from]; if (lists[id] || !copy) continue;
+      let page: {Items?: Item[]} | null = null; try {page = JSON.parse(copy.body);} catch {continue;}
+      if (!Array.isArray(page?.Items)) continue;
+      const left = from === 'upcoming' ? page : {Items: page.Items.filter(item => !(item?.UserData?.Played && !item.UserData.PlaybackPositionTicks))};
+      lists[id] = listOf(left, from === 'upcoming'); kept[id] = copy.at;
+    }
+  }
+  return {signedIn: true, ...(Object.values(seat.statuses).every(status => status === 401) ? {refused: true as const} : {}), ...lists, ...(Object.keys(kept).length ? {kept} : {})};
 }

@@ -71,7 +71,9 @@ hasn’t changed that part, and never one that has.
 - **Shuffle** gives a row a new order each day, different for each person.
 - **Kinds of pick**, under the rows, ranks what the daily rows may hold.
 
-Continue Watching, Next Up and Upcoming come first in every app and can’t be moved. Someone allowed only to arrange their Home can
+Continue Watching, Next Up and Upcoming come first in every app and can’t be moved. On a person’s Home here you can open them to see
+what they hold, read from that person’s own server. If their server can’t be read just then, you see the copy the hub keeps for
+their apps, with how old it is, rather than nothing. Someone allowed only to arrange their Home can
 switch rows off and reorder them, but can’t add rows. To undo every change at one level at once, press:
 
 - **Back to the starting Home** on the hub’s Home

@@ -2,6 +2,13 @@
 
 Newest first. Dates are the commit dates on `main`.
 
+## 2026-12-20
+
+- Continue Watching, Next Up and Upcoming on a person’s Home here no longer go blank when their server can’t be read. Their apps
+  already got the hub’s copy of these lists when the server was down; the site showed “Couldn’t read this just now”. Now the site
+  shows that same copy, with how old it is (“As it was 2 h ago”), and where they got to in each title is what the hub has heard
+  since. A list for one show or one library is never used in place of the whole list. learned:D-HM-4.
+
 ## 2026-12-19
 
 - A player you’ve closed, or moved on from, no longer shows as still watching. Before, a phone locked with the player paused stayed

@@ -50,7 +50,9 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](../c
   coming out soon (new episodes of their shows, films on their watchlist, the day each comes out on its poster), read from
   that person's own server as the hub's kept sign-in for them reads it, as their Home opens and again when opened, so the entry
   shows their posters at once. Nothing
-  is kept, and no new sign-in is made; without a kept sign-in, or with one their server turns away, it says so. The manager can open
+  is kept for it, and no new sign-in is made; without a kept sign-in, or with one their server turns away, it says so. A list their
+  server doesn't give just then is shown from the copy the hub already keeps for their apps (the one an app gets when the server is
+  down), saying how old it is ("As it was 2 h ago"), with where they got to brought up to what the hub heard since. The manager can open
   anyone's; a person, only their own. On the hub's and a group's Home it is the same line, without posters: they are each person's
   own (learned:D-HM-4).
 - **Changed or following, as a setting.** Each row says on its line whose it follows ("Everyone", or the group's name), or "Changed ·

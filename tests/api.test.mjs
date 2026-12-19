@@ -3229,6 +3229,37 @@ test('Continue Watching, Next Up and Upcoming on a person’s Home (learned:D-HM
     const never = sql("SELECT id FROM people p WHERE NOT EXISTS (SELECT 1 FROM secrets s WHERE s.hub = p.hub AND s.owner = p.id AND s.kind IN ('upstream', 'upstream-aiom')) LIMIT 1")[0]?.id;
     if (never) assert.deepEqual((await owner('GET', `/api/firstrows?person=${never}`)).body, {signedIn: false, continueWatching: null, nextUp: null, upcoming: null});
     assert.equal(fake.signIns, signIns, 'no new sign-in made'); assert.deepEqual([...new Set(mine().map(call => call.split(' ')[0]))], ['GET'], 'only reads'); await idle(); assert.equal(kept(), before, 'nothing written');
+    // Her server not read just then: a list stands in from the copy her apps' own asks left (worker/kept.ts, keptLists), with when it
+    // was made; where she got to is the hub's own record since, and one she finished since is no longer under way. Never one show's
+    // Next Up or one library's list, nor a copy made under another setup.
+    const at = Date.now() - 2 * 3600_000, ago = Math.floor(at / 1000), copy = (id, ask, items, when = at, setup = 's.value') => `INSERT INTO kept (hub, person, id, ask, app, own, views, setup, lim, v, at, used, hash, titles, body, down, acts)
+      SELECT p.hub, p.id, '${id}', '${ask}', 'test', 0, 0, ${setup === 's.value' ? 'substr(s.value, 4, 16)' : `'${setup}'`}, coalesce(json_extract(p.data, '$.settings.limit'), json_extract(g.data, '$.settings.limit'), json_extract(h.data, '$.defaults.limit'), 'all'), 2, ${when}, ${when}, 'h', ${items.length}, '${JSON.stringify({Items: items, TotalRecordCount: items.length}).replace(/'/g, "''")}', 1, 1
+      FROM people p JOIN hubs h ON h.id = p.hub LEFT JOIN groups g ON g.hub = p.hub AND g.id = p.grp JOIN secrets s ON s.hub = p.hub AND s.owner = p.id AND s.kind = 'aiom' WHERE p.id = 'ada'`;
+    const film = {Id: 'cw-film', Name: 'Quiet Film', Type: 'Movie', RunTimeTicks: 6000 * 1e7, UserData: {PlaybackPositionTicks: 65 * 1e7}};
+    sql(`DELETE FROM kept WHERE person = 'ada' AND id LIKE 'cw-%'`); const voided = sql("SELECT hub, person, void FROM kept_people WHERE person IN ('ada', '')");
+    sql("UPDATE kept_people SET void = 0 WHERE person IN ('ada', '')"); // (copies let go earlier in this run would hide these)
+    sql(copy('cw-resume', '/UserItems/Resume?Limit=20', [film, {...ep(2, {PlaybackPositionTicks: 996 * 1e7}), Id: 'cw-ep2'}, {...ep(3, {PlaybackPositionTicks: 30 * 1e7}), Id: 'cw-ep3'}]));
+    sql(copy('cw-show', '/Shows/NextUp?Limit=1&SeriesId=show-rows', [ep(9, {Played: false})], Date.now() - 60_000));
+    sql(copy('cw-lib', '/UserItems/Resume?ParentId=0123456789abcdef0123456789abcdef', [ep(7, {})], Date.now() - 60_000));
+    sql(copy('cw-soon', '/Shows/Upcoming?Limit=20', [{...ep(1, {Played: false}), Id: 'cw-s2', ParentIndexNumber: 2, Name: 'Return', PremiereDate: '2027-01-08T00:00:00.0000000Z'}]));
+    sql(copy('cw-other', '/Shows/Upcoming?Limit=30', [ep(8, {})], Date.now() - 60_000, 'another-setup00'));
+    sql(`INSERT INTO plays (hub, person, item, title, position, duration, updated) SELECT hub, id, 'cw-ep2', 'Harbour Lights', 1200, 2400, ${ago + 60} FROM people WHERE id = 'ada'`);
+    sql(`INSERT INTO plays (hub, person, item, title, position, duration, updated) SELECT hub, id, 'cw-ep3', 'Harbour Lights', 2400, 2400, ${ago + 60} FROM people WHERE id = 'ada'`);
+    fake.refuseAll = true;
+    try {
+      const stood = (await owner('GET', '/api/firstrows?person=ada')).body;
+      assert.deepEqual(stood, {signedIn: true, refused: true, continueWatching: [{name: 'Quiet Film', at: 65, runTime: 6000, art: 'cw-film'}, {name: 'Harbour Lights', season: 1, episode: 2, title: 'Row 2', at: 1200, runTime: 2400, art: 'show-rows'}],
+        nextUp: null, upcoming: [{name: 'Harbour Lights', season: 2, episode: 1, title: 'Return', runTime: 2400, out: '2027-01-08', art: 'show-rows'}], kept: {continueWatching: at, upcoming: at}},
+        'the copies of the whole lists, with when they were made; her place from the hub’s own record; the one finished since gone; not one show’s, one library’s or another setup’s');
+      // A copy older than AGE (3 days), or let go since, never stands in.
+      sql(`UPDATE kept SET at = ${Date.now() - 4 * 86400_000} WHERE person = 'ada' AND id = 'cw-soon'`);
+      assert.equal((await owner('GET', '/api/firstrows?person=ada')).body.upcoming, null, 'too old');
+      sql(`INSERT INTO kept_people (hub, person, void) SELECT hub, id, ${Date.now()} FROM people WHERE id = 'ada' ON CONFLICT (hub, person) DO UPDATE SET void = excluded.void`);
+      assert.deepEqual((await owner('GET', '/api/firstrows?person=ada')).body, {signedIn: true, refused: true, continueWatching: null, nextUp: null, upcoming: null}, 'let go');
+    } finally {fake.refuseAll = false; sql(`DELETE FROM kept WHERE person = 'ada' AND id LIKE 'cw-%'; DELETE FROM plays WHERE item IN ('cw-ep2', 'cw-ep3'); DELETE FROM kept_people WHERE person = 'ada' AND ${voided.some(was => was.person === 'ada') ? 0 : 1}`);
+      for (const was of voided) sql(`UPDATE kept_people SET void = ${was.void} WHERE hub = '${was.hub}' AND person = '${was.person}'`);}
+    // Read as it should be, her server's own answer is shown, and no copy is said.
+    assert.deepEqual((await owner('GET', '/api/firstrows?person=ada')).body, want);
     assert.equal((await owner('GET', '/api/firstrows?person=nobody')).status, 404);
     assert.equal((await owner('GET', '/api/firstrows')).status, 400);
   } finally {delete fake.look;}

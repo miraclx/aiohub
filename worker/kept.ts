@@ -527,7 +527,7 @@ export function stoodPage(env: Env, hub: string) {
    hub's own record (plays: the last report through the hub, noted at least once a minute while playing); a title finished by the one
    line is watched (FINISHED_AT of its listed length, or NEAR_END of the furthest any report of a longer file reached: learned:D-MK-1;
    it was 100% before, so a title left at 95% stood in as still under way). Nothing else of it is changed: a title begun since is not added, nor is anything done outside the hub's apps. */
-export async function resumed(env: Env, ticket: Ticket, body: string, at: number): Promise<string> {
+export async function resumed(env: Env, ticket: Pick<Ticket, 'hub' | 'person'>, body: string, at: number): Promise<string> {
   const plays = (await env.DB.prepare('SELECT item, position, duration, over, updated FROM plays WHERE hub = ? AND person = ? AND updated * 1000 > ?').bind(ticket.hub, ticket.person, at).all<{item: string; position: number; duration: number; over: number; updated: number}>()).results;
   if (!plays.length) return body;
   const heard = new Map(plays.map(play => [bareId(play.item), play]));
@@ -544,6 +544,26 @@ export async function resumed(env: Env, ticket: Ticket, body: string, at: number
     data.LastPlayedDate = new Date(play.updated * 1000).toISOString(); item.UserData = data; changed = true;
   }
   return changed ? JSON.stringify(page) : body;
+}
+/* The site's stand-ins (approws.ts; learned:D-HM-4): a person's Continue Watching, Next Up and Upcoming as their apps last got them, for
+   the site to show when their server can't be read just then. Of each list as a whole (never one show's Next Up, one season's, one
+   library's, nor a page past the first), the newest copy their apps' own asks left, of those made in the last hour of it the one
+   with the most titles (an app may ask for only a few): one that could stand in for an app now (made by this version under the setup
+   and content limit they have now, within AGE, not let go: standIn), with where they got to brought up to the hub's own record
+   (resumed). `at`: when it was asked for. Read only; nothing here is written. */
+export type SiteList = 'resume' | 'nextup' | 'upcoming';
+export async function keptLists(env: Env, hub: string, person: string, time = Date.now()): Promise<Partial<Record<SiteList, {body: string; at: number}>>> {
+  const which = "CASE WHEN k.ask LIKE '/UserItems/Resume%' THEN 'resume' WHEN k.ask LIKE '/Shows/NextUp%' THEN 'nextup' ELSE 'upcoming' END";
+  const rows = (await env.DB.prepare(`SELECT which, body, at FROM (SELECT which, body, at, row_number() OVER (PARTITION BY which ORDER BY at > newest - 3600000 DESC, titles DESC, at DESC) AS n
+    FROM (SELECT ${which} AS which, k.body, k.at, k.titles, max(k.at) OVER (PARTITION BY ${which}) AS newest
+      FROM kept k JOIN people p ON p.hub = k.hub AND p.id = k.person JOIN hubs h ON h.id = p.hub LEFT JOIN groups g ON g.hub = p.hub AND g.id = p.grp JOIN secrets s ON s.hub = p.hub AND s.owner = p.id AND s.kind = 'aiom'
+      WHERE k.hub = ?1 AND k.person = ?2 AND (k.ask LIKE '/UserItems/Resume%' OR k.ask LIKE '/Shows/NextUp%' OR k.ask LIKE '/Shows/Upcoming%')
+        AND k.ask NOT LIKE '%ParentId=%' AND k.ask NOT LIKE '%SeriesId=%' AND k.ask NOT LIKE '%SeasonId=%' AND k.ask NOT LIKE '%StartIndex=%'
+        AND k.v = ?3 AND k.setup = ${SETUP} AND k.lim = ${LIMIT} AND k.at > ?4 AND NOT EXISTS (SELECT 1 FROM kept_people WHERE hub = ?1 AND person IN (?2, '') AND void >= k.at))) WHERE n = 1`)
+    .bind(hub, person, RECIPE, time - AGE).all<{which: SiteList; body: string; at: number}>()).results;
+  const out: Partial<Record<SiteList, {body: string; at: number}>> = {};
+  for (const row of rows) out[row.which] = {body: row.which === 'upcoming' ? row.body : await resumed(env, {hub, person}, row.body, row.at), at: row.at};
+  return out;
 }
 /* The tests change the database behind the Worker's back (tests/entry.ts). */
 export const forgetKept = () => {under.clear(); checking.clear(); told.clear(); spots.clear(); noted.clear(); openedAt.clear(); movedHere.clear(); flying.clear(); ends.clear(); deadUntil = 0; wroteAt = 0;};
