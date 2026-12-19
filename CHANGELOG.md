@@ -2,6 +2,13 @@
 
 Newest first. Dates are the commit dates on `main`.
 
+## 2026-12-20
+
+- A show’s Play button in apps that ask the hub for that show’s next episode, like Plezy, now offers the right one. Before, it could
+  offer an early episode that was never marked watched, even after you had watched well past it. Now the hub checks your server’s
+  answer against the usual rule (the episode after the furthest one you’ve watched) and gives that one when the two differ. This is
+  for now: the hub stops doing it once the server answers this way itself. learned:D-AM-2.
+
 ## 2026-12-19
 
 - A player you’ve closed, or moved on from, no longer shows as still watching. Before, a phone locked with the player paused stayed

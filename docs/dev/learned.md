@@ -665,6 +665,28 @@ notifications, GR the source graph, TS the test suite, VR the right file first, 
   the hub would be a new outside service, for the owner to decide).
 - Code: `worker/everyone.ts`, `worker/rows.ts` (rowOf), `worker/native.ts` (plainOf, homeOf, everybodys), `worker/limit.ts` (ratedBy)
 
+### D-AM-2 One show's Next Up: set right by Jellyfin's rule, for now, only where the server's answer differs
+- Decided: 20 Dec, by the owner ("yes too, temporarily i think? until the server behaves correctly"), with an issue to AIOMetadata.
+- Reason: Plezy puts one show's Next Up (`/Shows/NextUp?seriesId=`, Limit 1) on the show's Play button. The owner's server, AIOMetadata's
+  (as it says, 12.1.0), answered with the first episode never marked played: a show watched to Season 2 Episode 7, with Episode 8 under
+  way, said Season 1 Episode 3, never marked anywhere the server reads (its Trakt mark came another way). The whole Next Up row and
+  Continue Watching were right.
+- Evidence: prod, 19 Dec, read only, as the owner: the show's episodes with their marks (S1E3 not played, S1E4 to S2E7 played, S2E8 at
+  9 min 39 s), and the server's answers: with seriesId, S1E3 (EnableRewatching too); with EnableResumable=false, none; the row without
+  it, nothing of the show (it was in Continue Watching as S2E8). Hub logs 19 Dec 20:29 to 22:49: the per-show call came from Plezy alone
+  (3 calls); Odin asked only the whole row (54); Strand and Nuvio asked for no Next Up in that time; Streamyfin was not seen.
+- Rule: Jellyfin's, read from its source (NextUpService, TVSeriesManager.DetermineNextEpisode): the furthest episode played, by season
+  then episode, specials left aside; the first one after it not played; with nothing played, the first episode unless
+  DisableFirstEpisode; with EnableResumable off, a next episode already under way means none. The hub passes the request on as ever,
+  reads the show's episodes as the person beside it (without versions, so the app waits no longer), and only when the server's answer
+  differs from the rule's answers by the rule, the episode read whole when the app asked for its versions. Not judged, left as the
+  server gives them: asked with EnableRewatching (Jellyfin then goes by the date last played), an answer that is not one of the show's
+  numbered episodes, or one whose episodes could not be read. Each answer set right is counted by hub and day (stream_counts.nextup).
+- Temporary, on purpose: once the server answers by the rule, a second place deciding what is next could only ever disagree with it.
+  Remove (worker/nextup.ts, its use in front.ts, its test) once AIOMetadata answers by the rule and the count has stayed at nothing for
+  two weeks; looked at by 31 Jan 2027 (NEXTUP_UNTIL). The column stays, at 0, as migrations only add.
+- Code: `worker/nextup.ts`, `worker/front.ts`, `migrations/0100_nextup.sql`, `tests/aiom.test.mjs`
+
 ## Hosting and cost
 
 ### L-CF-01 Cloudflare limits and logs

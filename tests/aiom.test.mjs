@@ -8723,9 +8723,23 @@ const pageOf = (low, ask, uuid, name) => {
   if (/^(\/users\/[^/]+)?\/items$/.test(low) && ask.get('Ids')) return listOf(title);
   return undefined;
 };
+/* One show with numbered episodes (`fake.show`: {episodes: [{s, e, played, pos}], answer: [s, e] or null}), for one show's Next Up
+   (worker/nextup.ts): its Next Up says `answer` whatever is marked, as AIOMetadata's server was seen to; its episodes and one of them
+   say what is marked. Each read of its episodes is noted (`fake.showAsked`). */
+const NEXT_SHOW = 'a1210200-0000-0000-0100-ffffff0d0000', showEp = (s, e) => `a1410200-0000-0000-0100-${s.toString(16).padStart(2, '0')}${e.toString(16).padStart(2, '0')}ff0d0000`;
+const showOf = (low, ask, uuid) => {
+  const said = name => [...ask].find(([key]) => key.toLowerCase() === name)?.[1], one = ({s, e, played, pos}) => ({Name: `S${s}E${e}`, ServerId: uuid, Id: showEp(s, e), Type: 'Episode', SeriesId: NEXT_SHOW, ParentIndexNumber: s, IndexNumber: e, UserData: {Played: !!played, PlaybackPositionTicks: (pos ?? 0) * 1e7, Key: uuid}});
+  const list = items => ({Items: items, TotalRecordCount: items.length, StartIndex: 0}), {episodes, answer} = fake.show;
+  if (low === '/shows/nextup') return list(answer ? [one(episodes.find(({s, e}) => s === answer[0] && e === answer[1]))] : []);
+  if (low === `/shows/${NEXT_SHOW}/episodes`) {(fake.showAsked ??= []).push(said('fields') ?? ''); return list(episodes.map(one));}
+  const item = /^\/users\/[^/]+\/items\/([0-9a-f-]{36})$/.exec(low)?.[1], found = item && episodes.find(({s, e}) => showEp(s, e) === item);
+  if (found) return {...one(found), Overview: 'whole', MediaSources: [{Id: `v-${item}`, Name: 'One version'}]};
+  return undefined;
+};
 const homeOf = (rest, uuid, headers) => {
   (fake.homeClients ??= []).push(headers.authorization); if (fake.body && /items/i.test(rest.split('?')[0])) return fake.body;
   const [path, query] = rest.split('?'), ask = new URLSearchParams(query ?? ''), low = path.toLowerCase(), mine = fake.homes.get(uuid)?.config.jellyfinUserName ?? uuid, client = /Client="([^"]*)"/.exec(headers.authorization ?? '')?.[1], name = `${mine} ${fake.edition}`;
+  const show = fake.show ? showOf(low, ask, uuid) : undefined; if (show !== undefined) return show;
   const page = fake.pastHome ? pageOf(low, ask, uuid, name) : undefined; if (page !== undefined) return page;
   if (low === '/userviews' || /^\/users\/[^/]+\/views$/.test(low)) return {Items: Array.from({length: fake.views ?? 3}, (_, n) => n + (fake.noLibrary ? 5 : 0)).map(n => ({Name: `Library ${n} ${fake.edition}`, ServerId: uuid, Id: `b2aa0000-0000-4000-8000-00000000000${n}`, Type: 'CollectionFolder'})), TotalRecordCount: fake.views ?? 3};
   if (/\/items\/latest$/.test(low)) return fake.empty ? [] : [homeItem(uuid, `${name} latest`)];
@@ -8740,7 +8754,7 @@ const homeApp = (who, as = {}) => {const {client = 'Strand', device = 'Mac', dev
 const keptRows = (who = 'ada') => sql(`SELECT id, ask, app, own, at, body FROM kept WHERE person = '${who}' ORDER BY ask`);
 // As if this long had passed since the copies were made (and their last change).
 const later = ms => sql(`UPDATE kept SET at = at - ${ms}, doubt = CASE doubt WHEN 0 THEN 0 ELSE doubt - ${ms} END; UPDATE kept_people SET moved = max(0, moved - ${ms}), void = max(0, void - ${ms}), made = max(0, made - ${ms})`);
-const minute = 60_000, afresh = async () => {await idle(); sql('DELETE FROM kept; DELETE FROM kept_people'); Object.assign(fake, {home: homeOf, homeAsked: [], homeWait: 0, homeDown: null, edition: 1, views: 3, many: 1, empty: false, body: null, postWait: 0, homeClients: [], noLibrary: false, type: null, secret: false, ticked: false, pastHome: false, overview: 10, pageType: null, episodes: null});};
+const minute = 60_000, afresh = async () => {await idle(); sql('DELETE FROM kept; DELETE FROM kept_people'); Object.assign(fake, {home: homeOf, homeAsked: [], homeWait: 0, homeDown: null, edition: 1, views: 3, many: 1, empty: false, body: null, postWait: 0, homeClients: [], noLibrary: false, type: null, secret: false, ticked: false, pastHome: false, overview: 10, pageType: null, episodes: null, show: null, showAsked: []});};
 // Each person's app has a device id of its own, as every app but Nuvio sends one per install. An id two people sign in from is shared,
 // and each sign-in with it is a line of its own (learned:D-PE-4): the thirty-odd sign-ins below would push Ada's phone past her 30 lines.
 const signInAs = async (name, device = `kept-copies-${name.toLowerCase()}`) => JSON.parse((await raw('/Users/AuthenticateByName', '', {method: 'POST', headers: app('', device), body: JSON.stringify({Username: name, Pw: (await owner('GET', `/api/people/${name.toLowerCase()}/signin`)).body.password})})).text);
@@ -9282,6 +9296,30 @@ test('a page standing in says where she got to as the hub last heard it: a spot 
   // While the server answers, its answer as it came.
   sql("UPDATE plays SET updated = unixepoch() WHERE title = 'Kept show'"); fake.homeDown = null; assert.deepEqual((await item()).PlaybackPositionTicks, 100e7);
   sql("DELETE FROM plays WHERE title = 'Kept show'"); fake.pastHome = false;
+});
+test('one show’s Next Up (TEMPORARY, learned:D-AM-2): answered by Jellyfin’s rule when her server’s answer differs from it, else as it came; asked with rewatching, or with the episodes unread, as it came; counted by day', async () => {
+  await afresh(); sql('DELETE FROM stream_counts'); const ada = homeApp(adaKept.AccessToken), me = adaKept.User.Id, counted = () => sql('SELECT coalesce(sum(nextup), 0) AS n FROM stream_counts')[0].n;
+  const of = (played, going = []) => [[0, 1], [1, 1], [1, 2], [1, 3], [1, 4], [2, 1], [2, 2], [2, 3]].map(([s, e]) => ({s, e, played: played.some(([a, b]) => a === s && b === e), pos: going.some(([a, b]) => a === s && b === e) ? 100 : 0}));
+  const ask = (more = '') => ada(`/Shows/NextUp?seriesId=${NEXT_SHOW}&userId=${me}&Limit=1&Fields=Overview,MediaSources${more}`), names = got => JSON.parse(got.text).Items.map(item => item.Name);
+  // Watched to S2E1 (S1E3 never marked), S2E2 under way: her server says S1E3, Jellyfin S2E2; read whole, versions and all, as the app asked.
+  fake.show = {episodes: of([[1, 1], [1, 2], [1, 4], [2, 1]], [[2, 2]]), answer: [1, 3]};
+  let got = await ask(); assert.deepEqual(names(got), ['S2E2']); const [item] = JSON.parse(got.text).Items; assert.equal(item.Overview, 'whole'); assert.equal(item.MediaSources?.length, 1);
+  assert.ok(fake.showAsked.length >= 1 && fake.showAsked.every(fields => !/mediasources/i.test(fields)), JSON.stringify(fake.showAsked)); await idle(); assert.equal(counted(), 1);
+  // Right as it came: as it came, uncounted. The whole Next Up row (no show) is never judged.
+  fake.show.answer = [2, 2]; assert.deepEqual(names(await ask()), ['S2E2']); fake.show.answer = [1, 3];
+  assert.deepEqual(names(await ada(`/Shows/NextUp?userId=${me}&Limit=20`)), ['S1E3']);
+  // Rewatching: left as it came (Jellyfin then goes by dates). Its episodes unread (an error): as it came.
+  assert.deepEqual(names(await ask('&EnableRewatching=true')), ['S1E3']);
+  fake.homeDown = rest => rest.includes('/Episodes') ? 503 : null; assert.deepEqual(names(await ask('&EnableImages=false')), ['S1E3']); fake.homeDown = null;
+  await idle(); assert.equal(counted(), 1);
+  // EnableResumable off with the next one under way: none at all (Jellyfin), not the one after it.
+  assert.deepEqual(names(await ask('&EnableResumable=false')), []);
+  // Nothing played: the first episode, specials left aside; with DisableFirstEpisode, none. Everything played: none.
+  fake.show = {episodes: of([]), answer: [1, 1]}; assert.deepEqual(names(await ask('&Fields=Overview')), ['S1E1']); fake.show.answer = [0, 1]; assert.deepEqual(names(await ask('&EnableImages=true')), ['S1E1']);
+  fake.show.answer = [1, 1]; assert.deepEqual(names(await ask('&DisableFirstEpisode=true')), []);
+  fake.show = {episodes: of([[1, 1], [1, 2], [1, 3], [1, 4], [2, 1], [2, 2], [2, 3]]), answer: null}; assert.deepEqual(names(await ask('&EnableImageTypes=Primary')), []);
+  await idle(); assert.equal(counted(), 4); assert.equal(sql("SELECT count(*) AS n FROM stream_counts WHERE day = date('now')")[0].n, 1);
+  fake.show = null;
 });
 test('pages past Home are a few a person: at most sixty, a third of her share of bytes, and they go before any of her Home', async () => {
   const [ada] = await keptAnew(); fake.pastHome = true; const me = adaKept.User.Id, id = n => `a1110100-0000-0000-0100-ffff${(0x10000 + n).toString(16).padStart(8, '0')}`;
@@ -11844,7 +11882,7 @@ test('a backup: the manager’s part holds the hub, and what only a person may s
   assert.ok(backup.tables.people.rows.some(row => row.id === 'ada' && row.pass === undefined));
   // Whether someone left the hub goes with them (migrations/0086_leaving.sql): restored, they are still away.
   assert.ok(backup.tables.people.rows.every(row => typeof row.left_at === 'number')); assert.ok(backup.tables.secrets.rows.some(row => row.kind === 'key:tmdb' && row.value === 'good-tmdb-key'));
-  assert.ok(backup.tables.secrets.rows.some(row => row.owner === 'ada' && row.kind === 'signin' && row.value.password)); assert.equal(backup.hub.server, 'aiosserverid'); assert.ok(backup.schema.startsWith('0099'));
+  assert.ok(backup.tables.secrets.rows.some(row => row.owner === 'ada' && row.kind === 'signin' && row.value.password)); assert.equal(backup.hub.server, 'aiosserverid'); assert.ok(backup.schema.startsWith('0100'));
   assert.ok((await owner('GET', '/api/state')).body.hub.jobs.backupAt > 0, 'when it was made, for General');
   // Sealed with the passphrase: it opens with that alone; not with another, a byte changed, cut short, or from a newer version.
   const file = await seal(PHRASE, backup), sealed = JSON.parse(file); assert.ok(!file.includes(PLANTED) && !file.includes('good-tmdb-key'));
