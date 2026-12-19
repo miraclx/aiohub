@@ -152,6 +152,24 @@ export function unwatchedOnly(text: string): string {
   return JSON.stringify({...answer, Items: items, ...(typeof answer.TotalRecordCount === 'number' ? {TotalRecordCount: Math.max(0, answer.TotalRecordCount - out)} : {})});
 }
 const AIOM_PRIVATE = /^\/aiostreams\/(users|activity|history)/;
+/* Continue Watching and Next Up asked for under one of the hub's rows (ParentId: a library, or a row or folder within one), as Plezy
+   asks on each library's page ("Continue Watching in <row>"): an empty list, answered here. A row is a list of titles to pick from, not
+   where what someone is in the middle of lives, and their server answers the whole list under every row (AIOMetadata 4.3.1), so each
+   page repeated it. Apps leave an empty section out. Asked without a ParentId, or under a show or a season, it goes on as asked.
+   learned:D-CW-1. */
+const ROW_SCOPED = /^\/(?:(?:users\/[^/]+\/items|useritems)\/resume|shows\/nextup)$/;
+// AIOMetadata's ids for a library, a collection and a folder in one (4.2.3, idsCodec.ts: first byte 0xb2; kept.ts, viewId).
+const ROW_ID = /^b2[0-9a-f]{30}$/;
+async function rowScoped(seat: Seat, url: URL, lower: string) {
+  if (!ROW_SCOPED.test(lower)) return false;
+  const parents = [...url.searchParams].filter(([name, value]) => name.toLowerCase() === 'parentid' && value).map(([, value]) => value.replace(/-/g, '').toLowerCase());
+  if (parents.length !== 1) return false;
+  if (ROW_ID.test(parents[0])) return true;
+  // A show, a season or a film (a packed id, kept.ts): theirs to answer, without asking for their libraries first.
+  if (parents[0].startsWith('a1')) return false;
+  // Should a later version name its libraries otherwise: one of their top-level libraries, as their server lists them.
+  return [...await librariesOf(seat)].some(id => id.replace(/-/g, '').toLowerCase() === parents[0]);
+}
 // What apps and Trakt call the hub. They read it before anyone signs in, so it is the hub's, set under Hub, General.
 const DEFAULT_NAME = 'AIOHub';
 /* A saved hub is looked up again on its next request here; other running copies catch up within the minute. */
@@ -2294,6 +2312,7 @@ export async function front(request: Request, site: Env, ctx: ExecutionContext, 
       return new Response(null, {status: 302, headers: {...CORS, 'cache-control': 'no-store', location: url.origin + GATE_CLIP}});
     }
     if (seat.kind === VIA && AIOM_PRIVATE.test(lower)) return json(403, {Message: 'Not available here'});
+    if (request.method === 'GET' && await rowScoped(seat, url, lower)) return json(200, {Items: [], TotalRecordCount: 0, StartIndex: 0});
     if (now() - seat.seen > SEEN_EVERY) {const where = whereOf(request, env); seat.seen = now(); ctx.waitUntil(logged('seen', env.DB.prepare('UPDATE devices SET seen = ?, place = ?, net = ? WHERE id = ? AND hub = ?').bind(seat.seen, where.place, where.net, id, hub).run()));}
   }
   let body = reading ? undefined : await request.text();

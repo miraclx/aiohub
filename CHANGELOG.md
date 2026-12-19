@@ -2,6 +2,13 @@
 
 Newest first. Dates are the commit dates on `main`.
 
+## 2026-12-20
+
+- Apps that show Continue Watching on each of your rows' pages, as Plezy does (“Continue Watching in …”), no longer repeat the same
+  list under every row. Continue Watching and Next Up stay on your Home as before. learned:D-CW-1.
+- A daily row’s own options (use another of today’s picks, keep one, “Not from … again”, Allow again) now need Arrange their Home on
+  the hub too, as they already did on the screen. learned:D-PE-7.
+
 ## 2026-12-19
 
 - A player you’ve closed, or moved on from, no longer shows as still watching. Before, a phone locked with the player paused stayed

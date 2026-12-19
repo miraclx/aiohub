@@ -55,6 +55,9 @@ What this means for the hub:
 - **Downloads:** a fetch with no play around it counts as one only when the app asks for it (`/Download`, `/File`) or reads
   from the start of the file (no Range, `bytes=0-`, or a first read of 8 MB or more); how many reads it took says nothing
   (learned:D-DL-1). Short peeks from the start are not downloads.
+- **Continue Watching under a row** (learned:D-CW-1): Plezy (read from its source, 19 Dec 2026) asks Continue Watching and Next Up
+  for each library it shows (`ParentId`, "Continue Watching in <library>"); their server answers the whole list under every row. The
+  hub answers those empty, and Plezy leaves the section out; asked without a row, as on its Home, it goes on as before.
 - **Plays the app never reported:** three or more reads over five minutes or more with no report and no download is a play
   (learned:D-DL-2): Activity shows it with about how long it played, and it counts as interest, never as watched.
 - **Subtitles on or off** (learned:L-PL-02, unverified): the hub tells every app, in the user it reads (signing in,

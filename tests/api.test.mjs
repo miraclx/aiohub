@@ -422,6 +422,10 @@ test('kinds of pick go with arranging Home, not with playback; the rest goes wit
     assert.deepEqual(await own({forYouKinds: {}}), [403, OFF_ARRANGING]);
     assert.deepEqual(await own({forYouPlaces: []}), [403, OFF_ARRANGING]);
     assert.deepEqual(await own({forYouKinds: {}, quality: 'best'}), [403, OFF_ARRANGING]);
+    // A daily row's own sheet is arranging too (learned:D-PE-7): another option, keeping one, never again, and allowing one again.
+    for (const [place, body] of [['for-you-1', {use: 'top10:movie'}], ['for-you-1', {keep: true}], ['for-you-1', {never: true}], ['never', {seed: 'm680'}]]) {const got = await guest('POST', `/api/people/ada/foryou/${place}`, body); assert.deepEqual([got.status, got.body?.error ?? got.body?.message], [403, OFF_ARRANGING], `${place} ${JSON.stringify(body)}`);}
+    // The manager's is never refused for it.
+    assert.notEqual((await owner('POST', '/api/people/ada/foryou/never', {seed: 'm680'})).status, 403);
     assert.deepEqual((await kept()).forYouKinds, {talked: true}); assert.equal((await kept()).quality, 'saver');
     // Their settings sent back as they are change nothing, so need neither.
     await allow({arrange: false, playback: false});
