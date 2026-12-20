@@ -1491,6 +1491,30 @@ notifications, GR the source graph, TS the test suite, VR the right file first, 
   film; not out cannot be checked there (none of those films was in cinemas alone).
 - Code: `worker/versions.ts` (reasons), `worker/front.ts` (kinOf, recentFilm)
 
+### D-VR-1 A film not out at home is offered nothing
+- Decided: 20 Dec, by the owner ("turn on AIOStreams' release filter": yes; a hard default of every setup, no setting).
+- Reason: for films in cinemas, and films not out at all, the sources sent fakes labelled as home releases and short clips, which the
+  apps listed as ready to play; the hub's own rule (L-VR-01, not out) only moved the ones that claim a home release below the rest.
+  AIOStreams' digital release filter was off in every setup. Its notice for such a film is a stream with no link, which Jellyfin
+  apps drop, so a person sees an empty list there either way.
+- Rule: every AIOStreams setup the hub writes has the digital release filter on for films (requestTypes movie; episodes, anime and
+  anything else untouched), tolerance 0, no result-age check, no add-on left out of it, no notice. AIOStreams' rule (filterer.ts,
+  evaluateDigitalRelease): a film whose TMDB release date is over a year ago, or with no TMDB release dates, is left alone; one with
+  a digital, disc or TV release (TMDB types 4 to 6) on or before today in any country is left alone; otherwise every result is left
+  out. On only with the TMDB key in the setup, as year matching is (without it AIOStreams has no dates to go by). SETUPS_VERSION 24
+  writes every setup once.
+- Measured before: 160 films (the family's film plays and file reads since the hub began, and every watchlist's films), read on
+  TMDB on 20 Dec under that rule: 146 left alone (110 over a year old, 35 with a home release, 1 with no date), 14 left out, every
+  one of them only in cinemas or not out at all (no digital, disc or TV date anywhere). Four of the 14 had been played or opened
+  here: each play stopped within minutes or never started (the longest was a series' 2012 first film offered in a new film's place,
+  L-VR-01); none was a real home release. The three Nigerian films among the 160 were left alone (a Netflix release counts as
+  digital; the others are over a year old).
+- Risk, and how it is held: a film shown only in cinemas whose real rip appears before TMDB lists any home date (a local release
+  that goes to a streaming service late, or never) is left out until TMDB lists one or a year passes. TMDB's dates are added by its
+  users, so a popular film's are usually there on the day. Watch for a person asking for a recent film the hub offers nothing for
+  (stream_counts none, the Status page) before changing the rule; tolerance would not help (it counts days to a known date).
+- Code: `worker/native.ts` (the setup's digitalReleaseFilter, SETUPS_VERSION), `tests/api.test.mjs`
+
 ## Activity
 
 ### D-AC-1 Activity shows a week at a time; everything kept is reachable

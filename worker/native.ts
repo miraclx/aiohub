@@ -197,6 +197,10 @@ function patch(stored: Stored, data: HubData, key: string, people: {id: string; 
   const keyed = !!(tmdb || stored.tmdbApiKey || stored.tmdbAccessToken);
   stored.yearMatching = {...(stored.yearMatching as object ?? {}), enabled: keyed, tolerance: 1, strict: false, requestTypes: [], addons: []};
   stored.episodeTitleMatching = {...(stored.episodeTitleMatching as object ?? {}), enabled: true, similarityThreshold: 0.8, requestTypes: [], addons: []};
+  // A film not out at home yet has no right file (learned:D-VR-1): AIOStreams leaves out every result for a film of the last year until
+  // TMDB lists a home release (digital, disc or TV) in any country; a film over a year old, one with no TMDB dates and every episode
+  // are left alone. Its notice (a stream with no link) is not asked for: the apps drop it. Needs the TMDB key, as year matching does.
+  stored.digitalReleaseFilter = {...(stored.digitalReleaseFilter as object ?? {}), enabled: keyed, tolerance: 0, checkResultAge: false, requestTypes: ['movie'], addons: [], showInfoOnFilter: false};
   stored.formatter = label(data.defaults);
   // What a group or a person has changed for themselves travels as a variant: a short list of changes applied only for them.
   stored.variants = [...variants, ...((stored.variants as Variant[] | undefined) ?? []).filter(item => !item.id?.startsWith(OURS))];
@@ -1112,8 +1116,10 @@ export const SETUPS_OWNER = NOBODY;
    23: a row the hub serves that something the person does in an app changes at once (the Watchlist and its MDBList side, Recently
    Watched, Up Next, a For you or Right now place) is kept by their setup for no time at all, cacheTTL 0, so AIOMetadata asks the
    hub at every open (rows.ts, setupTtl; learned:L-AM-08; 2026-12-14). The rest keep theirs. A person's setup with any such row is
-   written once; one with none writes nothing. */
-export const SETUPS_VERSION = 23, SETUPS = 'setups';
+   written once; one with none writes nothing.
+   24: films not out at home yet are left out by AIOStreams' digital release filter, on in every setup with the TMDB key
+   (learned:D-VR-1; 2026-12-20): every setup is written once. */
+export const SETUPS_VERSION = 24, SETUPS = 'setups';
 /* A hub's setups are in step with this version: noted, and any failed tries at catching up forgotten. */
 export const inStep = (env: Env, hub: string) => env.DB.prepare("INSERT INTO rows_cache (hub, person, kind, at, items) VALUES (?1, ?2, ?3, ?4, '') ON CONFLICT (hub, person, kind) DO UPDATE SET at = excluded.at, items = ''").bind(hub, NOBODY, SETUPS, SETUPS_VERSION);
 export async function syncInTurn(env: Env, hub: {id: string; data: string}, origin = '', most = 30, patient = false): Promise<Synced | null> {

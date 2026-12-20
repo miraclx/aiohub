@@ -64,6 +64,10 @@ Versions that look like they belong to a different title go below the rest, but 
 
 A film’s other cut, or an extended episode, isn’t held against it.
 
+A film that isn’t out to watch at home yet offers nothing at all. Until TMDB lists a digital, disc or TV release of it somewhere,
+whatever the sources find for it is left out, so a fake or a clip is never the version that plays. A film from more than a year
+ago is never held back this way, and neither is an episode.
+
 If the top version’s audio isn’t in any of your languages, and it has no subtitles in them either, it gives way. The next version
 that starts as quickly, and that you can follow, takes its place.
 

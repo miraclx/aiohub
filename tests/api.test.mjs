@@ -559,13 +559,15 @@ test('the player address: each person on their own AIOMetadata setup, one kept s
   // file named for another episode. Never title matching that drops doubtful files.
   assert.deepEqual(setup.yearMatching, {enabled: true, tolerance: 1, strict: false, requestTypes: [], addons: []}); assert.equal(setup.tmdbApiKey, 'good-tmdb-key');
   assert.deepEqual(setup.episodeTitleMatching, {enabled: true, similarityThreshold: 0.8, requestTypes: [], addons: []}); assert.equal(setup.titleMatching, undefined);
+  // A film not out at home offers nothing: the digital release filter, films only, no notice (learned:D-VR-1).
+  assert.deepEqual(setup.digitalReleaseFilter, {enabled: true, tolerance: 0, checkResultAge: false, requestTypes: ['movie'], addons: [], showInfoOnFilter: false});
   assert.equal(fake.refusedYear ?? 0, 0, 'no save was refused for year matching');
   // A setup with no TMDB key (the hub's taken away here, and none left in the setup) is saved with year matching off, never refused.
   const key = sql("SELECT hub, owner, kind, value FROM secrets WHERE kind = 'key:tmdb'")[0]; sql("DELETE FROM secrets WHERE kind = 'key:tmdb'"); delete players().tmdbApiKey;
   const without = (await owner('POST', '/api/sync', {})).body; assert.equal(fake.refusedYear ?? 0, 0, JSON.stringify(without));
-  assert.equal(players().yearMatching.enabled, false); assert.equal(players().episodeTitleMatching.enabled, true);
+  assert.equal(players().yearMatching.enabled, false); assert.equal(players().episodeTitleMatching.enabled, true); assert.equal(players().digitalReleaseFilter.enabled, false);
   sql(`INSERT INTO secrets (hub, owner, kind, value) VALUES ('${key.hub}', '${key.owner}', '${key.kind}', '${key.value}')`); assert.deepEqual((await owner('POST', '/api/sync', {})).body, {state: 'ok'});
-  assert.equal(players().yearMatching.enabled, true); assert.equal(players().tmdbApiKey, 'good-tmdb-key');
+  assert.equal(players().yearMatching.enabled, true); assert.equal(players().tmdbApiKey, 'good-tmdb-key'); assert.equal(players().digitalReleaseFilter.enabled, true);
   // A rename reaches his own setup by read, patch, write: fields the hub does not own survive, and no sign-in detail leaks into page data.
   const ben = (await owner('GET', '/api/state')).body.hub.people.find(person => person.id === 'ben');
   assert.equal((await owner('PUT', '/api/people/ben', {name: 'Benjamin', groupId: ben.groupId, rows: ben.rows, settings: ben.settings, can: ben.can, trakt: false, lists: false, v: ben.v})).status, 200);

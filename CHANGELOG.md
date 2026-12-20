@@ -4,6 +4,10 @@ Newest first. Dates are the commit dates on `main`.
 
 ## 2026-12-20
 
+- A film that isn’t out to watch at home yet now offers no versions, instead of fakes labelled as home releases and short clips.
+  Every Streams setup the hub writes has AIOStreams’ digital release filter on for films: a film of the last year is held back
+  until TMDB lists a digital, disc or TV release anywhere. Episodes and older films are left alone. Every setup is written once.
+  Measured first on 160 of the family’s films: the 14 held back are all still in cinemas or not out. learned:D-VR-1.
 - Activity remembers whom you last picked under **Show**, on each browser, so the Activity link opens on that group or those
   people instead of everyone. Someone since removed drops out of it; **Clear** goes back to everyone. learned:D-AC-5.
 - Someone playing in two places at once now reads “watching on 2 screens”, not “2 devices”: a screen is one app on one device, so
