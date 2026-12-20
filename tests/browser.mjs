@@ -2914,9 +2914,11 @@ const forYouDetail = {places: {'for-you-1': {key: 'because:m27205', kind: 'becau
 // (Her day as told above, by the order as it is after "Less Because you watched" (Because after the series): each kind with what it
 // gives today and the rows it is on (three of a kind at most, each named), or why it has none, by the picker's own rules (no row left:
 // every row went to a kind above it);
-// Best of the year: nothing of hers in its weeks, or back from 15 December out of them, YEAR. Her kept series is Row 3.)
-const KINDS_TODAY = [['Before a big release', 'Sand: Part Three', '', 'Row 1'], ['Remembering someone', 'Ada Vale', '', 'Row 2'], ['More from a movie series', 'The Dark Knight', '', 'Row 3 · kept'],
-  ['Because you watched', '', '', 'Row 4 Inception, Row 5 Breaking Bad'], ['Pick back up', '', 'Nothing left partway in the last year', ''], ['Seasonal', '', 'From the next pick', ''], ['Best of the year', '', 'YEAR', ''],
+// Best of the year: nothing of hers in its weeks, or back from 15 December out of them, YEAR. Her kept series is Row 3. The release
+// has nothing of hers (A 0), so with rows of her own on Home it goes just after the first, her kept series, and the rows above it move
+// up one (learned:D-PK-12).)
+const KINDS_TODAY = [['Before a big release', 'Sand: Part Three', '', 'Row 4'], ['Remembering someone', 'Ada Vale', '', 'Row 1'], ['More from a movie series', 'The Dark Knight', '', 'Row 3 · kept'],
+  ['Because you watched', '', '', 'Row 2 Inception, Row 5 Breaking Bad'], ['Pick back up', '', 'Nothing left partway in the last year', ''], ['Seasonal', '', 'From the next pick', ''], ['Best of the year', '', 'YEAR', ''],
   ['More with an actor', '', 'No actor in two of your latest films or shows with enough left to watch', ''], ['More from a director', 'Christopher Nolan', 'No row left today', ''], ['New to stream', '', 'Too little new out to stream', ''],
   ['Top 10', 'Movies on Netflix in Nigeria', 'No row left today', ''], ['Your genres', 'Drama', 'No row left today', ''], ['Something different', 'Western', 'No row left today', ''], ['Someone in the news', '', 'Off', '']];
 // More from a director dragged to the top: Row 1, and every kind after it a row down (the kept series stays at Row 3).
@@ -3030,7 +3032,7 @@ const kindsSet = guest.locator('.for-you-set'), card = () => kindsSet.locator('.
 const lines = () => card().locator('ol.kinds > li').evaluateAll(items => items.map(item => [item.querySelector('strong').textContent, item.querySelector('.kind-open .give')?.textContent.replace(/^ · /, '') ?? '', item.querySelector('.kind-open small')?.textContent ?? '',
   [...item.querySelectorAll('.marks .placed')].map(one => [...one.children].map(part => part.textContent).join(' ')).join(', ')]));
 await card().scrollIntoViewIfNeeded();
-await card().getByText('Your daily rows go down this list: each kind with something good enough today takes the next row, three at most. Drag to change the order.', {exact: true}).waitFor();
+await card().getByText('Your daily rows go down this list: each kind with something good enough today takes the next row, three at most. A big release that isn’t about you comes after the first row that is. Drag to change the order.', {exact: true}).waitFor();
 assert.match(await kindsSet.locator('.kinds-head small').textContent(), /^Picked (yesterday )?at \d/);
 const DATE = '(\\d{1,2} [A-Z][a-z]{2}(?: \\d{4})?|[A-Z][a-z]{2} \\d{1,2}(?:, \\d{4})?)', day = text => text.replace(/ on [A-Z][a-z]+day| on \d+ [A-Z][a-z]{2}| on [A-Z][a-z]{2} \d+| yesterday| today/g, ' on DAY').replace(new RegExp(`(out|died) ${DATE}$`), '$1 DATE');
 // (Best of the year says why it has nothing by the run's date: in its weeks or out of them, so either line.)

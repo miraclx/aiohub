@@ -2170,6 +2170,8 @@ notifications, GR the source graph, TS the test suite, VR the right file first, 
 - Code: `src/data.ts` (clears, arrange, STALE, FOR_YOU_KINDS, PICKS_VERSION; todayOf gone), `src/settings.tsx` (ForYouEditor,
   KindLine, giveOf; Today gone), `src/styles.css`, `worker/foryou.ts`, `tests/api.test.mjs`, `tests/browser.mjs`, `docs/daily-rows.md`,
   `docs/dev/rows.md`, `docs/dev/flows.md` (the replays were run outside the repo, on the logged days).
+- Amended 20 Dec (D-PK-12): one narrow exception to the order: a Before row with nothing of theirs never takes the first place
+  while a row of their own is on their Home; it goes just after the first.
 
 ## A year in review
 
@@ -2194,6 +2196,40 @@ notifications, GR the source graph, TS the test suite, VR the right file first, 
   to 50, as the order puts Before first (D-PK-10); whether one that isn't theirs should lead is the order's question, not this rule's.
 - Code: `src/data.ts` (NOT_MINE, notMine, arrange, Passed 'release', PICKS_VERSION), `src/settings.tsx` (ForYouEditor, the line's
   reason), `tests/api.test.mjs`, `docs/daily-rows.md`, `docs/dev/rows.md` (the replay was run outside the repo, on the logged days).
+- Amended 20 Dec (D-PK-12): whether the one that isn't theirs should lead is answered: not while a row of their own is on Home.
+
+### D-PK-12 A big release that isn't theirs never leads a Home with a row of their own
+- Decided: 20 Dec, by the owner (the question D-PK-11 left to the order: whether a release with nothing of theirs should lead).
+- Reason: the order a hub starts with puts Before a big release first, so a release is there while its moment lasts (D-PK-10), and
+  since D-PK-11 one with nothing of theirs is one row at a time. That one still led: timely by being big alone (NOT_THEIRS, T 20),
+  it took Row 1 above a row from their own watching, the first row anyone sees and the one Home is judged by. The order is right for
+  what it was made for (a release of theirs, on their watchlist or of a series they watch, leads while it is days away); a release
+  everyone is shown is not about them, so it is the wrong thing to open with when there is something that is. A replay, read only,
+  of the 145 Homes logged from 8 to 19 Dec (pick_days, offline, with D-PK-11's rule): 50 were led by a release with nothing of
+  theirs (Avengers: Doomsday on 22, Jumanji on 15, Dune: Part Three on 13).
+- Rule: D-PK-10 holds (the order decides which comes first), with one narrow exception, last in arrange (step 5): where the first
+  place would hold a Before row with nothing of theirs (notMine, A 0) and a row of their own is on their Home (theirOwn: a kind from
+  what they watch, one FOR_YOU_KINDS does not mark `now`; a Before row of theirs, A over 0; their year in review; a kept one
+  counts), the release goes just after the first such row, and the rows between move up one. It moves down, never off Home. A row
+  from what is going on (Remembering someone, Seasonal, Best of the year, New to stream, a Top 10, Someone in the news) is not
+  their own, whatever its A, nor is a Popular titles row kept from before 8 Dec. Unchanged: a kept pick in the first place stays,
+  whatever it is; with no row of their own on Home (none, or none with a place left) the release leads as the order says; a Before
+  row of theirs is any pick of its kind and leads by the order; everything below is as the order lays it out. In arrange, the one
+  placing rule, so the daily pick, a finish, a roll and the site's layout agree. Kinds of pick's lead says it in a line ("A big
+  release that isn’t about you comes after the first row that is."). PICKS_VERSION 8 re-picks everyone once (D-PK-3), as every
+  change to where picks are placed has (4 to 7); the next daily pick would have reached everyone within a day, the bump makes it
+  the next run's.
+- Measured, the same replay with the rule: of the 50 Homes led by such a release, 27 change: a row of their own takes Row 1 (a
+  Because you watched row, A median 30) and the release lands in Row 2 on 26 of them; 23 are unchanged, with no row of
+  their own on Home. In the order a hub starts with only Remembering someone sits between the two, so a remembrance placed that day
+  is the one row that moves up above their own.
+- Edges, by the rule as written: a row of their own shown three days running (STALE, after every other) now opens Home ahead of the
+  release where it is their only one; a kept row of their own further down counts, and the picks above it move up one past it, so
+  the release is just after it; with every place after that kept row kept too, the release takes the last place not kept above it,
+  and stays first where that is the first place.
+- Code: `src/data.ts` (theirOwn, arrange, PICKS_VERSION), `src/settings.tsx` (ForYouEditor, the lead), `tests/api.test.mjs`,
+  `tests/browser.mjs`, `docs/daily-rows.md`, `docs/dev/rows.md`, `docs/dev/features.md` (the replay was run outside the repo, on the
+  logged days).
 ### D-YR-1 Your year lives where people are: their page, their first daily row, one notification; honest about history before the hub
 - Decided: 17 Dec, by the owner (a year in review for each person, live before 26 Dec). Amended the same day, by the owner: no row the
   hub places by itself, as a row appearing uninvited at a spot on Home breaks how Home is arranged (the manager and the person arrange

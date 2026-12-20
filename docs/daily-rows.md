@@ -17,7 +17,8 @@ while it lasts:
 
 - **Before a big release:** the earlier films of a series with a new one out in the next two weeks or the last three. A release
   that’s on their watchlist, or from a series they watch, is theirs; one that isn’t gets a row only as the one big release of the
-  moment, so it never crowds out rows of their own.
+  moment, so it never crowds out rows of their own. Nor does it take their first daily row: while they have a row of their
+  own, it comes just after the first one.
 - **Remembering someone:** an actor who died in the last week.
 - **Because you watched** a title, or because one is on their watchlist.
 - **More from a movie series** they’ve started.

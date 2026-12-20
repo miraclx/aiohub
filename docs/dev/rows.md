@@ -225,9 +225,10 @@ The MDBList lists under them and under the folders := asked with the hub's MDBLi
 
 Every pick place on a Home (`right-now`, `for-you-1`… as kept; all alike since 8 Dec 2026) takes one of the day's picks for that
 person. Every kind offers what it has; a candidate with a reason of its own (about them or timely) is good enough; the places go
-down the order of kinds, each kind's best first, three of a kind at most, and one Before row with nothing of theirs (A 0) at a time
+down the order of kinds, each kind's best first, three of a kind at most, and one Before row with nothing of theirs (A 0) at a time,
+never in the first place while a row of their own is on their Home (it goes just after the first)
 ([learned:D-PK-1](learned.md), the parts; the order and the bar since 18 Dec: [learned:D-PK-10](learned.md); the one Before row since
-20 Dec: [learned:D-PK-11](learned.md)).
+20 Dec: [learned:D-PK-11](learned.md); not first while one of theirs is on Home, since 20 Dec: [learned:D-PK-12](learned.md)).
 
 ```
 kinds, in the one order (K: 2 for each kind below it; the order the places go down, never a part of good enough)

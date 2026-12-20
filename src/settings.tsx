@@ -415,7 +415,7 @@ export function ForYouEditor({resolved: {values, kinds, places: placesHere, plac
   return <div className="for-you-set">
     <div className="kinds-head"><h3 className="sub">Kinds of pick</h3>{person && pickedAt ? <small className="muted">Picked {atOf(pickedAt * 1000)}</small> : null}</div>
     <div className="card kinds-card">
-      <p className="muted lead">{`${person ? Up(words.your) : 'Each person’s'} daily rows go down this list: each kind with something good enough today takes the next row, three at most. Drag to change the order.`}</p>
+      <p className="muted lead">{`${person ? Up(words.your) : 'Each person’s'} daily rows go down this list: each kind with something good enough today takes the next row, three at most. A big release that isn’t about ${words.them} comes after the first row that is. Drag to change the order.`}</p>
       {review && <p className="small kinds-review">{`${number(review)} holds ${mine ? 'your' : 'their'} year in review until 10 January.`}</p>}
       {locked && <p className="muted small kinds-hint">Changing Home is turned off for you. Your manager can turn it on.</p>}
       <DragDropProvider onDragEnd={event => {

@@ -112,8 +112,9 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](../c
 - **Remembering someone** and **Someone in the news** are kinds about an actor, from public data only. Someone in the news is off
   until switched on under Kinds of pick.
 - **Kinds of pick.** One list under the rows, each kind in order: the daily rows go down it (learned:D-PK-10). A lead says so in a
-  line ("Your daily rows go down this list: each kind with something good enough today takes the next row, three at most. Drag to
-  change the order."). Each kind's line says what it found today ("Your genres · Drama", "Before a big release · Dune: Part Three",
+  line ("Your daily rows go down this list: each kind with something good enough today takes the next row, three at most. A big
+  release that isn’t about you comes after the first row that is. Drag to change the order."; the one exception to the order:
+  learned:D-PK-12). Each kind's line says what it found today ("Your genres · Drama", "Before a big release · Dune: Part Three",
   "Best of the year · Films"), the rows it holds ("Row 2"; a kind in two rows or more names each row's pick beside its number), or
   why it has none: "No row left today" (every row went to kinds above it), "Like a row above", "Not strong enough today", or why it
   has nothing at all ("No big release this week"). On a person's page, "Picked at 4:00 AM" beside the heading, and a line above the

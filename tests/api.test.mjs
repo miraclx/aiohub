@@ -4339,6 +4339,44 @@ test('picks: the daily rows go down the order of kinds, each kind’s best first
   {const review = {key: 'review:2026', kind: 'review', name: 'Your 2026', seed: 'review:2026'}, {picks} = arrange(dayBy(PICK_ORDER), places, {p1: review});
     assert.deepEqual(keys(picks), {p2: 'ahead:9', p3: 'because:a', p4: 'because:b', p5: 'because:c'});}
 });
+test('picks: a big release with nothing of theirs never takes Row 1 while a row of their own is on Home: it goes just after the first, the rows between moving up one; with no row of their own, a kept pick in the first place, or a release of theirs, the order as it is (learned:D-PK-12)', {skip: !process.features.typescript}, async () => {
+  const {registerHooks} = await import('node:module');
+  const hooks = registerHooks({load: (url, context, next) => url.endsWith('.json') ? {format: 'module', source: `export default ${readFileSync(new URL(url), 'utf8')}`, shortCircuit: true} : next(url, context)});
+  const {PICK_ORDER, arrange, scoreOf, theirOwn} = await import('../src/data.ts'); hooks.deregister();
+  const s = (kind, key, parts, extra = {}) => scoreOf({kind, key: `${kind}:${key}`, name: `${kind} ${key}`, parts, ...extra}, PICK_ORDER);
+  const keys = picks => Object.fromEntries(Object.entries(picks).map(([place, pick]) => [place, pick.key]));
+  const order = picks => Object.keys(picks).join(), places = ['p1', 'p2', 'p3', 'p4', 'p5'];
+  // A big release with nothing of theirs (A 0: timely by being big, 20 at most), a Because of theirs, someone remembered, the season,
+  // a Top 10 and a Before row of theirs (their watchlist).
+  const big = s('ahead', 'big', {T: 20, Q: 3}), seen = s('because', 'a', {A: 30, Q: 5}), gone = s('remember', 'p1', {T: 26, Q: 5}), xmas = s('seasonal', 'christmas', {T: 28, Q: 5});
+  const chart = s('top10', 'n', {T: 15, Q: 4.5}), listed = s('ahead', 'listed', {A: 40, T: 30, Q: 3});
+  // A row of their own: from what they watch, a Before row of theirs, their year in review; never one from what is going on alone.
+  assert.deepEqual([seen, listed, {kind: 'review'}, s('genres', '18', {A: 15}), s('pickup', 'x', {A: 30})].map(theirOwn), [true, true, true, true, true]);
+  assert.deepEqual([big, gone, xmas, chart, s('year', 'films', {T: 25}), s('new', 'ng', {T: 15}), s('talked', 'p9', {T: 20}), {kind: 'popular'}].map(theirOwn), [false, false, false, false, false, false, false, false]);
+  // The order puts the release first (Before a big release leads it); a Because of theirs is on Home, so the release goes just after it.
+  {const {picks} = arrange([big, seen, chart], places); assert.deepEqual(keys(picks), {p1: 'because:a', p2: 'ahead:big', p3: 'top10:n'}); assert.equal(order(picks), 'p1,p2,p3', 'in Home order');}
+  // A row from what is going on between it and their own row (in the order a hub starts with, only Remembering someone is) moves up
+  // one; the release goes right after their own row, and the rows below stay where they were.
+  {const {picks} = arrange([big, gone, xmas, seen, chart], places); assert.deepEqual(keys(picks), {p1: 'remember:p1', p2: 'because:a', p3: 'ahead:big', p4: 'seasonal:christmas', p5: 'top10:n'});}
+  // Nothing of their own on Home: the order as it is, the release first.
+  {const {picks} = arrange([big, gone, chart], places); assert.deepEqual(keys(picks), {p1: 'ahead:big', p2: 'remember:p1', p3: 'top10:n'});}
+  // A row of their own with no place left for it (two places): not on Home, so the release leads as before.
+  {const {picks} = arrange([big, gone, seen], ['p1', 'p2']); assert.deepEqual(keys(picks), {p1: 'ahead:big', p2: 'remember:p1'});}
+  // A kept pick in the first place stays, whatever it is; the release is placed after it in the order, as before.
+  {const {picks} = arrange([big, seen], ['p1', 'p2', 'p3'], {p1: {...chart, keep: true}}); assert.deepEqual(keys(picks), {p2: 'ahead:big', p3: 'because:a'});}
+  {const {picks} = arrange([big, seen], ['p1', 'p2', 'p3'], {p1: {key: 'review:2026', kind: 'review', name: 'Your 2026'}}); assert.deepEqual(keys(picks), {p2: 'ahead:big', p3: 'because:a'});}
+  // A kept row of their own further down counts: the release goes just after it, the picks above it moving up one.
+  {const {picks} = arrange([big, gone, seen, s('because', 'b', {A: 28, Q: 5})], ['p1', 'p2', 'p3', 'p4'], {p3: {key: 'series:9', kind: 'series', name: 'More from Lantern', keep: true}});
+    assert.deepEqual(keys(picks), {p1: 'remember:p1', p2: 'because:a', p4: 'ahead:big'});}
+  // Every place after that kept row kept too: it goes as far down as a place not kept allows, still on Home.
+  {const {picks} = arrange([big, gone], ['p1', 'p2', 'p3'], {p3: {key: 'series:9', kind: 'series', name: 'More from Lantern', keep: true}}); assert.deepEqual(keys(picks), {p1: 'remember:p1', p2: 'ahead:big'});}
+  // A release of theirs (on their watchlist, a series they watch: A over 0) is any pick of its kind: it leads, by the order.
+  {const {picks} = arrange([listed, seen, chart], places); assert.deepEqual(keys(picks), {p1: 'ahead:listed', p2: 'because:a', p3: 'top10:n'});}
+  // Beside a release of theirs, the one with nothing of theirs keeps its place below it.
+  {const {picks} = arrange([big, listed, seen], places); assert.deepEqual(keys(picks), {p1: 'ahead:listed', p2: 'ahead:big', p3: 'because:a'});}
+  // A row of their own shown three days running (STALE) still comes before the release, which only it would have led.
+  {const {picks} = arrange([big, s('because', 'x', {A: 30, Q: 5, F: -15})], places); assert.deepEqual(keys(picks), {p1: 'because:x', p2: 'ahead:big'});}
+});
 test('picks: a fresh watch is timely, 30 right after the finish and none a day on, smoothly; the rows it seeds come first for half a day, then are their kinds’ first in the order (learned:D-PK-10); three of a kind and the bar hold (learned:D-PK-7)', {skip: !process.features.typescript}, async () => {
   const {registerHooks} = await import('node:module');
   const hooks = registerHooks({load: (url, context, next) => url.endsWith('.json') ? {format: 'module', source: `export default ${readFileSync(new URL(url), 'utf8')}`, shortCircuit: true} : next(url, context)});

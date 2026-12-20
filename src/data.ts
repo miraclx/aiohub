@@ -1249,6 +1249,10 @@ export const STALE = -15;
 export const REASON = 15, PER_KIND = 3, PER_TITLE = 2, NOT_MINE = 1;
 /* A Before row with nothing of theirs in it: a big release shown to everyone (D-PK-2 (2)), timely by being big alone. */
 export const notMine = (pick: {kind: string; parts?: Partial<Parts>}) => pick.kind === 'ahead' && !((pick.parts?.A ?? 0) > 0);
+/* A row of their own (learned:D-PK-12): from what they watch (a kind not `now`: FOR_YOU_KINDS), a Before row of theirs (A over 0), or
+   their year in review. Never one from what is going on alone (a remembrance, the season, the year's best, the charts, the news), nor a
+   Popular titles row kept from before 8 Dec 2026. */
+export const theirOwn = (pick: {kind: string; parts?: Partial<Parts>}) => pick.kind === REVIEW_KIND || (pick.kind === 'ahead' ? !notMine(pick) : FOR_YOU_KINDS.some(kind => kind.id === pick.kind && !kind.now));
 /* How picks are scored and chosen (scoreOf, arrange, the candidates in worker/foryou.ts), as a number in each person's pick signature
    (foryou.ts, placesOf): bumped with a change to them, it makes every Home a change, re-picked once through the changes queue, one
    person a run (learned:D-PK-3). 2: the one pool of 8 Dec 2026. 3: the vetted formula of 9 Dec 2026 (the bar before F, F on every row,
@@ -1257,8 +1261,10 @@ export const notMine = (pick: {kind: string; parts?: Partial<Parts>}) => pick.ki
    5: Best of the year, a kind of its own after the season, which also raises K by 2 for every kind above it (17 Dec 2026).
    6: the places go down the order of kinds (arrange, 4); good enough is a reason of its own (clears); the order
    starts with what has its moment (FOR_YOU_KINDS) (18 Dec 2026).
-   7: one Before row with nothing of theirs at a time (arrange, NOT_MINE; learned:D-PK-11) (20 Dec 2026). */
-export const PICKS_VERSION = 7;
+   7: one Before row with nothing of theirs at a time (arrange, NOT_MINE; learned:D-PK-11) (20 Dec 2026).
+   8: that one is never Row 1 while a row of their own is on their Home: it goes just after the first (arrange, 5; learned:D-PK-12)
+   (20 Dec 2026). */
+export const PICKS_VERSION = 8;
 const tenth = (n: number) => Math.round(n * 10) / 10;
 export function scoreOf<T extends {kind: string; parts?: Partial<Parts>}>(pick: T, order: string[]): T & {parts: Parts; score: number} {
   const {A = 0, T = 0, Q = 0, F = 0} = pick.parts ?? {}, K = weightOf(order, pick.kind);
@@ -1290,7 +1296,12 @@ export const titleOf = (pick: {kind: string; seed?: string; from?: string}) => p
       more: learned:D-PK-7), then down the order of kinds (K: the higher, the first), each kind's best first, and one shown the last
       three days running after every other (STALE) (learned:D-PK-10; it was the best left whatever its kind, D-PK-2, so dragging a
       kind changed little that could be seen);
-   5. a place left over holds nothing, so it is on no Home in the apps. (A Top 10 and New to stream are timely by being this week's,
+   5. one exception to the order, narrow: where the first place would hold a Before row with nothing of theirs (notMine) and a row of
+      their own (theirOwn, a kept one too) is on their Home, the release goes just after the first such row, the rows between moving
+      up one (learned:D-PK-12): a big release everyone is shown never leads a Home that has something of its person's. It moves
+      down, never off: with every place after a kept row of their own kept too, it takes the last place not kept above that row (and
+      stays where that is the first). A kept pick in the first place stays; with no row of their own, the order holds as it is;
+   6. a place left over holds nothing, so it is on no Home in the apps. (A Top 10 and New to stream are timely by being this week's,
       so a quiet day's rows come from them where they are switched on; until 18 Dec, under a bar they never cleared, one took the
       first place as a floor.)
    `found`: scored (scoreOf), the kinds switched off and what the content limit bars already out; `places`: all of them, in Home order;
@@ -1326,6 +1337,19 @@ export function arrange<T extends Placeable>(found: T[], places: string[], kept:
   pool.sort((a, b) => fresh(a) - fresh(b) || stale(a) - stale(b) || (b.parts?.K ?? 0) - (a.parts?.K ?? 0) || (b.score ?? 0) - (a.score ?? 0));
   const picks: Record<string, T> = {};
   for (const place of places) if (!kept[place] && pool.length) picks[place] = pool.shift()!;
+  // (5) A release with nothing of theirs in the first place while a row of their own is on Home: it takes the first place not kept at
+  // or after that row (the row's own where it was picked, not kept), and every pick from the second place to there moves up one place
+  // not kept, that row among them (learned:D-PK-12).
+  const first = places[0], lead = first !== undefined && !kept[first] ? picks[first] : undefined;
+  if (lead && notMine(lead)) {
+    const at = places.findIndex(place => {const pick = kept[place] ?? picks[place]; return !!pick && theirOwn(pick);}), free = places.filter(place => !kept[place]);
+    const next = free.findIndex(place => places.indexOf(place) >= at), to = at < 0 ? 0 : next < 0 ? free.length - 1 : next;
+    if (to > 0) {
+      const after = free.slice(1, to + 1).map(place => picks[place]);
+      free.slice(0, to).forEach((place, n) => {if (after[n]) picks[place] = after[n]; else delete picks[place];});
+      picks[free[to]] = lead;
+    }
+  }
   const on = new Set([...taken, ...Object.values(picks).map(pick => pick.key)]), once = new Set<string>();
   return {picks, left: best.filter(pick => !on.has(pick.key) && !once.has(pick.key) && !!once.add(pick.key)), passed};
 }

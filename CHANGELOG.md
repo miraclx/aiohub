@@ -4,6 +4,10 @@ Newest first. Dates are the commit dates on `main`.
 
 ## 2026-12-20
 
+- A big release that isn’t on someone’s watchlist, or from a series they watch, no longer takes their first daily row while they
+  have a row of their own: it comes just after the first one. Of the 145 Homes logged from 8 to 19 December, 50 had such a release
+  first; 27 of them now start with a row of their own, the release second on 26. A release that is theirs, and a row someone
+  kept, stay where they are. learned:D-PK-12.
 - When a person’s server is down, their apps and the site now have their Next Up and Upcoming to fall back on, not only Continue
   Watching. These three lists are kept ahead of everything else the hub keeps for a person, so a busy evening of opening titles no
   longer pushes them out, and Plezy’s Next Up is kept at all. learned:D-HM-4.
