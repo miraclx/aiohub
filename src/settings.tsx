@@ -395,7 +395,8 @@ export function ForYouEditor({resolved: {values, kinds, places: placesHere, plac
     // Something today and no row: why, by the picker's own rules (arrange, passed): under the bar, one like it on a row already, or
     // every row taken by the kinds above it.
     const why = theirs.map(pick => day.passed[pick.key]?.why), wait = placed.length || !theirs.length || mineOnly ? undefined
-      : why.some(one => !one) ? 'No row left today' : why.every(one => one === 'bar') ? 'Not strong enough today' : 'Like a row above';
+      : why.some(one => !one) ? 'No row left today' : why.every(one => one === 'bar') ? 'Not strong enough today'
+      : why.every(one => one === 'bar' || one === 'release') ? `One at a time when none is about ${words.them}` : 'Like a row above';
     return {id, title: kind(id).title, about: ABOUT[id](words), on: !off.includes(id), give: mineOnly ? 'Each person’s own' : best && giveOf(best, kind(id).title, words),
       none, wait, rows: placed.map(place => ({row: `${number(place)}${kept(place) && kept(place)!.kind !== REVIEW_KIND ? ' · kept' : ''}`, give: giveOf(holds(place)!, kind(id).title, words)}))};
   };

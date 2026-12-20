@@ -2147,6 +2147,27 @@ notifications, GR the source graph, TS the test suite, VR the right file first, 
 
 ## A year in review
 
+
+### D-PK-11 One big release that isn't theirs at a time
+- Decided: 20 Dec, by the owner (the 18 Dec proposal; "do the hard work" on picks, understanding why each rule is as it is first).
+- Reason: since D-PK-10 the order decides and Before a big release starts it, and a release with nothing of theirs is timely by
+  being big alone (NOT_THEIRS, T 20: D-PK-2 (2), D-PK-4 (4)), so every big release in its weeks was worth a row on every Home and three
+  of them filled the first three rows. Prod's logged day of 19 Dec (13 Homes): 30 Before rows in places, 26 of them with nothing of
+  theirs (A 0); one release on all 13 Homes, another on 9, a third on 8; 6 Homes led with three such rows and several held no row of
+  their own at all. Only one Home's Before rows were theirs (on their watchlist).
+- Rule: a Before row with nothing of theirs (A 0: notMine) is one row at a time on a Home (NOT_MINE, 1), the best of them as the
+  kind orders its own (its score, so one shown three days running gives way); the others are passed over ('release'), said on the
+  Kinds of pick line as "One at a time when none is about you" where the kind holds no row. A Before row of theirs (their watchlist,
+  a series they watch: A over 0) is any pick of its kind: three of a kind, two of a title, as before. Big releases are still shown
+  to everyone (D-PK-2 (2)): one. In arrange, the one placing rule, so the daily pick, a finish, a roll and the site's layout agree;
+  a kept one counts. PICKS_VERSION 7 re-picks everyone once (D-PK-3).
+- Measured, a replay of every logged day (pick_days, 8 to 19 Dec, 145 Homes, offline with the repo's arrange; the rule before
+  reproduces 22 of the 25 logged layouts since 18 Dec, the rest moved later that day): Before rows with nothing of theirs in places
+  173 to 101 (19 Dec: 25 to 12; 18 Dec: 20 to 8); Before rows of theirs 22 to 22; Homes with a row of their own in the first three
+  71 to 78 (18 Dec: 4 to 8 of 12; 19 Dec: 6 to 8 of 13); places filled 672 to 672. Homes led by a release with nothing of theirs: 50
+  to 50, as the order puts Before first (D-PK-10); whether one that isn't theirs should lead is the order's question, not this rule's.
+- Code: `src/data.ts` (NOT_MINE, notMine, arrange, Passed 'release', PICKS_VERSION), `src/settings.tsx` (ForYouEditor, the line's
+  reason), `tests/api.test.mjs`, `docs/daily-rows.md`, `docs/dev/rows.md` (the replay was run outside the repo, on the logged days).
 ### D-YR-1 Your year lives where people are: their page, their first daily row, one notification; honest about history before the hub
 - Decided: 17 Dec, by the owner (a year in review for each person, live before 26 Dec). Amended the same day, by the owner: no row the
   hub places by itself, as a row appearing uninvited at a spot on Home breaks how Home is arranged (the manager and the person arrange

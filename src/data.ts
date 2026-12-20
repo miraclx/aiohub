@@ -1238,7 +1238,11 @@ export const directorRow = (who: string, title: string) => [`${who}, director of
 // STALE: F of a pick shown on each of the last three days (worker/foryou.ts: 5 less a day, three days), which goes after the rest of its
 // round (arrange).
 export const STALE = -15;
-export const REASON = 15, PER_KIND = 3, PER_TITLE = 2;
+// NOT_MINE: of the Before rows with nothing of theirs (a big release only timely by being big, A 0: NOT_THEIRS), on their Home at once
+// (arrange; learned:D-PK-11). A Before row of theirs (on their watchlist, a series they watch) is any other pick of its kind.
+export const REASON = 15, PER_KIND = 3, PER_TITLE = 2, NOT_MINE = 1;
+/* A Before row with nothing of theirs in it: a big release shown to everyone (D-PK-2 (2)), timely by being big alone. */
+export const notMine = (pick: {kind: string; parts?: Partial<Parts>}) => pick.kind === 'ahead' && !((pick.parts?.A ?? 0) > 0);
 /* How picks are scored and chosen (scoreOf, arrange, the candidates in worker/foryou.ts), as a number in each person's pick signature
    (foryou.ts, placesOf): bumped with a change to them, it makes every Home a change, re-picked once through the changes queue, one
    person a run (learned:D-PK-3). 2: the one pool of 8 Dec 2026. 3: the vetted formula of 9 Dec 2026 (the bar before F, F on every row,
@@ -1246,8 +1250,9 @@ export const REASON = 15, PER_KIND = 3, PER_TITLE = 2;
    4: a title just finished is timely (TIMELY.finished), every T rolls with the clock (timelyAt), two rows a title (11 Dec 2026).
    5: Best of the year, a kind of its own after the season, which also raises K by 2 for every kind above it (17 Dec 2026).
    6: the places go down the order of kinds (arrange, 4); good enough is a reason of its own (clears); the order
-   starts with what has its moment (FOR_YOU_KINDS) (18 Dec 2026). */
-export const PICKS_VERSION = 6;
+   starts with what has its moment (FOR_YOU_KINDS) (18 Dec 2026).
+   7: one Before row with nothing of theirs at a time (arrange, NOT_MINE; learned:D-PK-11) (20 Dec 2026). */
+export const PICKS_VERSION = 7;
 const tenth = (n: number) => Math.round(n * 10) / 10;
 export function scoreOf<T extends {kind: string; parts?: Partial<Parts>}>(pick: T, order: string[]): T & {parts: Parts; score: number} {
   const {A = 0, T = 0, Q = 0, F = 0} = pick.parts ?? {}, K = weightOf(order, pick.kind);
@@ -1273,6 +1278,8 @@ export const titleOf = (pick: {kind: string; seed?: string; from?: string}) => p
    2. what is under the bar goes; one pick a key; a Before row and a More from row of one film series are one, the higher (a More from
       row keeps the Before row's release day and watchlist with its own reason);
    3. PER_KIND of a kind at most, and PER_TITLE from one title they watched (titleOf: the third goes to the next best that clears);
+      of the Before rows with nothing of theirs (notMine), NOT_MINE at most, the best (learned:D-PK-11): a big release everyone is
+      shown is one row, not three that leave no room for their own;
    4. the places, in Home order, go first to the rows from a title they finished in the last half day (T from the finish, REASON or
       more: learned:D-PK-7), then down the order of kinds (K: the higher, the first), each kind's best first, and one shown the last
       three days running after every other (STALE) (learned:D-PK-10; it was the best left whatever its kind, D-PK-2, so dragging a
@@ -1284,10 +1291,11 @@ export const titleOf = (pick: {kind: string; seed?: string; from?: string}) => p
    `kept`: those that stay, by place. `left`: every other option, best first. `passed`: by key, why one in `left` was passed over (Passed;
    none for one over the bar that only found no place left), for Kinds of pick on a person's page (settings.tsx, ForYouEditor), so
    the site says why a kind has no row by the picker's own rules. */
-export interface Passed {why: 'bar' | 'kind' | 'title' | 'series'; by?: string[]}
+export interface Passed {why: 'bar' | 'kind' | 'title' | 'series' | 'release'; by?: string[]}
 export function arrange<T extends Placeable>(found: T[], places: string[], kept: Record<string, Placeable> = {}): {picks: Record<string, T>; left: T[]; passed: Record<string, Passed>} {
   // (`series` and `titles` keep which picks took a series or a title, so a pick passed over for one can say which.)
   const held = Object.values(kept), taken = new Set(held.map(pick => pick.key)), count = new Map<string, number>(), series = new Map(held.flatMap((pick): [string, string][] => seriesOf(pick) ? [[seriesOf(pick), pick.key]] : [])), titles = new Map<string, string[]>();
+  let releases = held.filter(notMine).length;
   for (const pick of held) {count.set(pick.kind, (count.get(pick.kind) ?? 0) + 1); const title = titleOf(pick); if (title) titles.set(title, [...titles.get(title) ?? [], pick.key]);}
   const best = [...found].sort((a, b) => (b.score ?? 0) - (a.score ?? 0)), pool: T[] = [], keys = new Set(taken), passed: Record<string, Passed> = {};
   for (const pick of best) {
@@ -1295,9 +1303,10 @@ export function arrange<T extends Placeable>(found: T[], places: string[], kept:
     if (!clears(pick)) {passed[pick.key] ??= {why: 'bar'}; continue;}
     keys.add(pick.key);
     const of = seriesOf(pick), n = count.get(pick.kind) ?? 0, title = titleOf(pick), by = title ? titles.get(title) ?? [] : [];
-    const said: Passed | undefined = of && series.has(of) ? {why: 'series', by: [series.get(of)!]} : n >= PER_KIND ? {why: 'kind'} : by.length >= PER_TITLE ? {why: 'title', by} : undefined;
+    const said: Passed | undefined = of && series.has(of) ? {why: 'series', by: [series.get(of)!]} : n >= PER_KIND ? {why: 'kind'} : by.length >= PER_TITLE ? {why: 'title', by} : notMine(pick) && releases >= NOT_MINE ? {why: 'release'} : undefined;
     if (said) {passed[pick.key] = said; continue;}
     delete passed[pick.key];
+    if (notMine(pick)) releases++;
     if (title) titles.set(title, [...by, pick.key]);
     const other = of ? best.find(item => item.kind === 'ahead' && pick.kind === 'series' && seriesOf(item) === of) : undefined;
     if (of) series.set(of, pick.key);
