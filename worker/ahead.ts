@@ -104,17 +104,20 @@ export async function nightly(env: Env, when: number): Promise<boolean> {
    types 4, 5 and 6) in the US, else anywhere. '' when TMDB lists none. `r`: its first day in cinemas in each country (types 2
    and 3, by two-letter code in lower case), for how near a big release is to each person (moments.ts; none in what recipe 2 kept).
    The same answer gives a film's ratings for a content limit (limit.ts, ratingsIn: `c`, every country's the table has, and `o`,
-   where it is from; none in what recipe 3 kept, so that is asked for again), so one call serves both. */
+   where it is from; none in what recipe 3 kept, so that is asked for again), so one call serves both. `a`: its earliest home day
+   anywhere, and `n`: how many release dates TMDB lists at all, the two things AIOStreams' release filter goes by (available.ts;
+   learned:D-VR-1). Neither is in what was kept before 20 Dec; such an answer is asked again within a day (its age), and `out` stands in. */
 const HOME = new Set([4, 5, 6]), CINEMA = new Set([2, 3]);
 export const HOME_OF = (id: number) => ['home', `movie/${id}?append_to_response=release_dates`] as const;
-export interface Home {d: string; out: string; x: number; r?: Record<string, string>; c?: Record<string, string>; o?: string[]}
+export interface Home {d: string; out: string; x: number; r?: Record<string, string>; c?: Record<string, string>; o?: string[]; a?: string; n?: number}
 export const homeOf = (ask: Ask, id: number) => tmdb<Home>(ask, ...HOME_OF(id), body => {
   const b = body as {adult?: boolean; release_date?: string; release_dates?: {results?: {iso_3166_1?: string; release_dates?: {type?: number; release_date?: string}[]}[]}};
   const dated = (types: Set<number>) => (b.release_dates?.results ?? []).flatMap(place => (place.release_dates ?? []).filter(item => types.has(Number(item.type)) && /^\d{4}-\d\d-\d\d/.test(item.release_date ?? '')).map(item => ({cc: String(place.iso_3166_1 ?? '').toLowerCase(), us: place.iso_3166_1 === 'US', day: item.release_date!.slice(0, 10)})));
   const all = dated(HOME), days = (all.some(item => item.us) ? all.filter(item => item.us) : all).map(item => item.day).sort(), r: Record<string, string> = {};
   for (const item of dated(CINEMA)) if (/^[a-z]{2}$/.test(item.cc) && (!r[item.cc] || item.day < r[item.cc])) r[item.cc] = item.day;
   const {c, o} = ratingsIn(body, 'movie');
-  return {d: String(b.release_date ?? ''), out: days[0] ?? '', x: b.adult ? 1 : 0, r, c, o};
+  const n = (b.release_dates?.results ?? []).reduce((sum, place) => sum + (place.release_dates?.length ?? 0), 0);
+  return {d: String(b.release_date ?? ''), out: days[0] ?? '', x: b.adult ? 1 : 0, r, c, o, a: all.map(item => item.day).sort()[0] ?? '', n};
 });
 const film = homeOf;
 /* One step: the next person who has Up Next or New for you on a Home of theirs, for whom the hub has something to work out

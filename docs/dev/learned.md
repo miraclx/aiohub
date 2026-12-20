@@ -1016,7 +1016,33 @@ notifications, GR the source graph, TS the test suite, VR the right file first, 
   while they were (src/data.ts, needsOf, by its copy of pausedOf, which the page and the Worker share); a watch session counts nothing for them
   then (worker/front.ts, seatFor), so its plays reach neither their history, their server nor their Trakt; and their kept copies’
   upkeep reads pausedSql itself (worker/kept.ts, DUE), with no change in what it does.
+- Amended 20 Dec, by the owner (learned:D-NT-3): "what is out or new to watch" stays a tracker's, but for one thing: a film they put on
+  their own watchlist becoming one they can play is something they asked for, told once ("<title> Is Now Available").
 - Code: `worker/members.ts`, `worker/needs.ts`, `worker/util.ts` (pausedSql, pausedOf), `src/data.ts` (pausedOf, needsOf), `worker/front.ts` (seatFor), `worker/kept.ts` (DUE), `worker/api.ts` (needsNow, Usage `players`, `paused`), `worker/push.ts` (pushTo, turnedOff), `src/data.ts` (MEMBER_KINDS, spanSaid), `src/push.tsx` (ThisDevice, PushOffer)
+- Home: [features.md](features.md), Notifications; [PRIVACY.md](../../PRIVACY.md), Notifications.
+
+### D-NT-3 A film saved before it was out: told once, when it can be played
+- Decided: 20 Dec, by the owner (19 Dec: "I want to hear more about the mechanics and cost", then "eval if it's worth doing
+  considering everything and what we are"; the wording "<title> is now available"; 20 Dec: "ok" to the evaluation's scope).
+- Reason: the rule for notifications is that someone must act, something they asked for happened, or their account's safety. Saving a
+  film that is not out yet is asking to watch it once it is; the hub is the one place that can say when it can be played in their own
+  apps, as their own setup finds it. A show's new episodes stay their tracker's to tell (D-NT-2).
+- Measured (20 Dec): four people have watchlists, 108 films. All 100 that answered had versions or a "not out yet" notice; none was
+  simply empty, so "no versions to some versions" is no signal: films not out came back with fakes and clips before the release filter
+  (D-VR-1), and with no playable version after it. 14 of the family's films are not out at home; Jagun Jagun 2's case (a streaming
+  exclusive, on no watchlist) is outside what this can tell.
+- Rule: films only. The ready day is AIOStreams' own (D-VR-1): the first home release (TMDB types 4 to 6) anywhere, or a year after
+  the film first came out where TMDB lists none; no dates at all, any day. A film is waited for only when its ready day had not come
+  when the hub first saw it on their watchlist; one out already is never told, findable or not. From its day, one look-up a day through
+  the person's own streams address, as their apps make it (worker/streams.ts): a version with a link, and they are told, once ("<title>
+  Is Now Available", "It was on your watchlist. Play it in any of your apps.", opening their page); none yet, again the next day, for 60
+  days at most. A film that leaves their watchlist goes, only on a read of both lists that came back whole. Only for people with
+  notifications on at a device, never while they or their group are paused or after they left (pausedSql), sent only where "A film you
+  saved is out" is on (MEMBER_KINDS). One person a run, once a day each; its own Background work row.
+- Cost: TMDB for each film not known yet or waited for (kept per hub a day with every other TMDB answer); one stream look-up a day per
+  film whose day has come and is not found yet: none before a film's day, so on most days none at all, and a handful around a release.
+- Code: `worker/available.ts`, `worker/rows.ts` (watchlistFilms), `worker/ahead.ts` (homeOf: `a`, `n`), `worker/steps.ts`,
+  `worker/api.ts` (availableQuery), `src/data.ts` (MEMBER_KINDS), `src/pages.tsx` (Background work), `tests/api.test.mjs`
 - Home: [features.md](features.md), Notifications; [PRIVACY.md](../../PRIVACY.md), Notifications.
 
 ## People in a hub

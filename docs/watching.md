@@ -154,6 +154,10 @@ When you first turn a sync on, your hub makes your apps and that account match, 
 your **Accounts** tab shows it running. It only adds, never removes, and you can keep watching meanwhile. What you watched here
 before reaches Trakt only if you say so.
 
+If you save a film to your watchlist before it’s out, your hub tells you once you can play it: one notification, “<title> Is Now
+Available”, if notifications are on. It checks once a day from the film’s home release, as your own apps would find it. Switch it off
+under **You**, as **A film you saved is out**. New episodes of shows are left to your tracker.
+
 ### Your see-now list
 
 Your see-now list holds the few titles you mean to watch next, ahead of the rest of your watchlist. Under **Accounts → Trakt → See
