@@ -8568,23 +8568,29 @@ test('Before a big release goes by its day in cinemas in each person’s country
       assert.equal(sql("SELECT day FROM foryou WHERE person = 'ada'")[0]?.day, on, `picked for ${on}`);
       const pool = JSON.parse(sql("SELECT pool FROM foryou WHERE person = 'ada'")[0].pool);
       // Her places in Home order, each its film series, how timely (T), its day, and where that day is from when it is not hers.
-      return {placed: Object.values(picksOf('ada')).map(pick => [pick.key, pick.parts.T, pick.why.out, pick.why.where]), under: (pool.options ?? []).filter(pick => pick.kind === 'ahead').map(pick => [pick.key, pick.parts.T])};
+      // `all` (not compared whole): placed or passed over for the one-release cap (learned:D-PK-11), the same facts; the cap is checked
+      // on its own.
+      const placed = Object.values(picksOf('ada')).map(pick => [pick.key, pick.parts.T, pick.why.out, pick.why.where]), options = (pool.options ?? []).filter(pick => pick.kind === 'ahead');
+      return Object.defineProperty({placed, under: options.map(pick => [pick.key, pick.parts.T])}, 'all', {enumerable: false, value: [...placed.filter(([key]) => key.startsWith('ahead:')), ...options.map(pick => [pick.key, pick.parts.T, pick.why.out, pick.why.where])].filter(([key], at, list) => list.findIndex(([other]) => other === key) === at)});
     };
     // In Nigeria, today: Spice is out in 7 days there, Assemble in 8, each by its day there. With nothing of hers in either, each is
-    // timely 20 at most (23 and 22 otherwise: 30 less a point a day ahead), so the two tie (learned:D-PK-4); both are on her Home.
-    assert.deepEqual((await pickedOn('Lagos, NG', 0)).placed.sort(), [['ahead:5400', 20, inDays(7), undefined], ['ahead:5500', 20, inDays(8), undefined]]);
+    // timely 20 at most (23 and 22 otherwise: 30 less a point a day ahead), so the two tie (learned:D-PK-4); one is on her Home, as
+    // nothing of hers is in either (learned:D-PK-11), and the other waits among the day's options with the same facts.
+    const lagos = await pickedOn('Lagos, NG', 0); assert.equal(lagos.placed.filter(([key]) => key.startsWith('ahead:')).length, 1);
+    assert.deepEqual(lagos.all.sort(), [['ahead:5400', 20, inDays(7), undefined], ['ahead:5500', 20, inDays(8), undefined]]);
     // In the US the same day: Assemble in 9 days, Spice in 10.
-    assert.deepEqual((await pickedOn('Austin, US', 0)).placed.sort(), [['ahead:5400', 20, inDays(10), undefined], ['ahead:5500', 20, inDays(9), undefined]]);
+    assert.deepEqual((await pickedOn('Austin, US', 0)).all.sort(), [['ahead:5400', 20, inDays(10), undefined], ['ahead:5500', 20, inDays(9), undefined]]);
     // A week after Spice is out in Nigeria it is as timely as on its day (30, so 20 for her), and so is Assemble six days after.
-    assert.deepEqual((await pickedOn('Lagos, NG', 14)).placed.map(([key, T, out]) => [key, T, out]).sort(), [['ahead:5400', 20, inDays(7)], ['ahead:5500', 20, inDays(8)]]);
+    assert.deepEqual((await pickedOn('Lagos, NG', 14)).all.map(([key, T, out]) => [key, T, out]).sort(), [['ahead:5400', 20, inDays(7)], ['ahead:5500', 20, inDays(8)]]);
     // Twelve and thirteen days after it there, 3 a day less after its week (15 and 12) for someone with nothing of either series of their
     // own: since Best of the year came in under Seasonal, Before a big release weighs 24 (learned:D-PK-8), so at 15 Assemble still just
     // clears the bar (40, with a reason of 15) and Spice, at 12, is under it, off her Home in Nigeria; in the US, ten and eleven days
     // after, both still are.
     assert.deepEqual(await pickedOn('Lagos, NG', 20), {placed: [['ahead:5500', 15, inDays(8), undefined]], under: [['ahead:5400', 12]]});
-    assert.deepEqual((await pickedOn('Austin, US', 20)).placed, [['ahead:5400', 20, inDays(10), undefined], ['ahead:5500', 18, inDays(9), undefined]]);
+    const austin = await pickedOn('Austin, US', 20); assert.deepEqual(austin.placed.filter(([key]) => key.startsWith('ahead:')), [['ahead:5400', 20, inDays(10), undefined]]);
+    assert.deepEqual(austin.all.sort(), [['ahead:5400', 20, inDays(10), undefined], ['ahead:5500', 18, inDays(9), undefined]]);
     // No day for her country (Ghana here), or no country known yet: TMDB's own date for the film, said with the country that has it.
-    for (const place of ['Accra, GH', null]) assert.deepEqual((await pickedOn(place, 0)).placed.sort(), [['ahead:5400', 20, inDays(10), 'us'], ['ahead:5500', 20, inDays(9), 'us']], String(place));
+    for (const place of ['Accra, GH', null]) assert.deepEqual((await pickedOn(place, 0)).all.sort(), [['ahead:5400', 20, inDays(10), 'us'], ['ahead:5500', 20, inDays(9), 'us']], String(place));
     // A hub's Home has nobody's country, and nobody's watching: the same.
     assert.deepEqual((await owner('GET', '/api/previews')).body.going.filter(item => item.kind === 'ahead').map(item => [item.key, item.parts.T, item.why.out, item.why.where]).sort(), [['ahead:5400', 20, inDays(10), 'us'], ['ahead:5500', 20, inDays(9), 'us']]);
     // In Japan, a week after Spice is out there (four weeks after TMDB's date): as timely as on its day. Assemble has no day in Japan,
