@@ -1530,6 +1530,34 @@ test('SubSource’s add-on’s own cue (its name, version and a supporter’s no
   for (const said of [...CUE, FIRST, 'Advertise', 'At home']) assert.ok(!log.includes(said), said);
   for (const said of ['/Subtitles/', id]) assert.ok(!own.includes(said), said);
 });
+/* SubSource v1.4.2 drops its cue past the start too: a "keep this add-on running" one mid-file and a supporter one at the credits, each
+   carrying the SIGN line. The whole file is read now, not only its head (worker/cue.ts; learned:D-SS-1, amended 20 Dec 2026). */
+test('SubSource’s cue is taken out wherever it sits (a donate cue mid-file, a supporter cue at the credits), not only at the start, the translator’s lines kept byte for byte', async () => {
+  const id = packedId(1, 990313), file = (index, format) => `/Videos/${id}/${id}/Subtitles/${index}/0/Stream.${format}`, bytes = text => Buffer.from(text, 'utf8');
+  const DONATE = ['• SubSource Subtitles v1.4.2 •', 'Help us keep this add-on running', 'https://donate.strem.top'];
+  const CREDITS = ['• SubSource Subtitles v1.4.2 •', 'David Sols ($250) – 17 days ago', '…keep it up!'];
+  const block = (n, from, to, lines) => `${n}\n${from} --> ${to}\n${lines.join('\n')}\n`;
+  // Translator cue, then a donate cue, then a translator cue, then a credits cue fourth (past the first three the old code read).
+  const srt = [
+    block(1, '00:00:12,500', '00:00:14,000', ['Where were you, Teodora?']),
+    block(2, '01:00:00,000', '01:00:04,000', DONATE),
+    block(3, '01:30:00,000', '01:30:02,000', ['<i>At home.</i>']),
+    block(4, '02:40:00,000', '02:40:08,000', CREDITS),
+  ].join('\n');
+  // The cut is byte for byte: the blank line that preceded the removed final cue stays, so the kept file ends with one.
+  const cleaned = block(1, '00:00:12,500', '00:00:14,000', ['Where were you, Teodora?']) + '\n'
+    + block(3, '01:30:00,000', '01:30:02,000', ['<i>At home.</i>']) + '\n';
+  const SRT = 'application/x-subrip; charset=utf-8';
+  fake.subtitleFiles = {[file(30, 'srt')]: {type: SRT, body: bytes(srt)}};
+  try {
+    const got = await fetch(`${BASE}${at()}${file(30, 'srt')}?api_key=${token}`, {headers: app(token)});
+    const body = Buffer.from(await got.arrayBuffer()), out = body.toString('utf8');
+    assert.equal(got.status, 200);
+    assert.deepEqual(body, bytes(cleaned));
+    for (const said of ['SubSource', 'donate.strem.top', 'keep this add-on running', 'David Sols']) assert.ok(!out.includes(said), said);
+    for (const said of ['Where were you, Teodora?', 'At home.']) assert.ok(out.includes(said), said);
+  } finally {fake.subtitleFiles = undefined;}
+});
 /* Vector drawings in subtitle files (worker/cue.ts, undrawn; learned:L-PL-08): an anime release's sign, as the owner saw it in Strand
    (11 Dec, Attack on Titan S01E03): a drawn box ({\p1}, its commands and points) behind the sign's words. AIOMetadata hands an app a
    subtitle source's ASS file as it is when the app asks for ASS, else as SRT, WebVTT or Jellyfin's JSON with the {...} blocks taken out

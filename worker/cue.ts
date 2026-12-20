@@ -7,17 +7,18 @@
    fetches the add-on's file, converts it to the format asked (SRT, WebVTT, ASS or Jellyfin's JSON) and answers (4.2.3,
    jellyfin/index.ts: attachExternalSubtitles, subtitleHandler; jellyfin/subtitles.ts: subtitleBody, convertSubtitle). front.ts hands
    the answer here on its way back. Nothing is asked of anyone more and nothing kept.
-   Which cues: only among the file's first CUE_FIRST, only when one of them says the add-on's name with "Subtitles v<version>" (SIGN):
-   that one, any of them carrying a supporter's note as its configure page writes one (NOTE: an amount in brackets, a dash, a time "ago"),
-   and any timed exactly as the named one (the same block, split). The exact shape of the file was not seen (the add-on needs a key to
-   answer and its source is not public); these match the parts the owner saw. Anything else, a file without the name in its first
-   cues, one not in UTF-8, or one that would be left with no cue at all, is passed on byte for byte. A cue's numbering is left as it was (players read
-   the time, not the number). Nothing of a file is logged or kept. */
+   Which cues: any cue anywhere in the file that says the add-on's name with "Subtitles v<version>" (SIGN) — the add-on put one at the
+   start when first seen (8 Dec), but v1.4.2 also drops one at the credits and a "keep this add-on running" one mid-file (owner saw both,
+   20 Dec), each carrying the SIGN line, so the whole file is read, not only its head (learned:D-SS-1, amended 20 Dec 2026). With a SIGN cue
+   present, also taken out: a cue timed exactly as a named one (the same block, split), and a cue right beside a named one carrying a
+   supporter's note as its configure page writes one (NOTE: an amount in brackets, a dash, a time "ago"). The exact shape of the file was
+   not seen (the add-on needs a key to answer and its source is not public); these match the parts the owner saw. Anything else, a file
+   without the name at all, one not in UTF-8, or one that would be left with no cue at all, is passed on byte for byte. A cue's numbering is
+   left as it was (players read the time, not the number). Nothing of a file is logged or kept. */
 const SIGN = /SubSource\s+Subtitles\s+v\d+(?:\.\d+){0,3}\b/i;
 const NOTE = /\(\s*\D{0,4}\s?\d[\d.,]*\s?\D{0,4}\)\s*[-–—]\s*(?:a few seconds|an? (?:minute|hour|day|month|year)|\d+ (?:seconds|minutes|hours|days|months|years)) ago\b/i;
-export const CUE_FIRST = 3;
-// Looked for only in a file's first HEAD bytes; the rest of the file is never read.
-const HEAD = 65_536;
+// Every cue of the file is read: AIOMetadata sends at most 5 MB, and the add-on's cues are no longer only at the start.
+const ALL = Number.MAX_SAFE_INTEGER;
 interface Cue {from: number; to: number; time: string; text: string}
 // What a cue says, its styling taken off: HTML-like tags (<i>), ASS overrides ({\an8}) and ASS line breaks.
 const plain = (text: string) => text.replace(/<[^>]*>|\{[^}]*\}/g, '').replace(/\\[Nnh]/g, ' ');
@@ -62,18 +63,20 @@ function assCues(text: string, from: number, most: number): Cue[] {
   }
   return cues;
 }
-// Which of the first cues are the add-on's (above): none unless one says its name; none when nothing would be left.
+// Which cues are the add-on's (above): none unless one anywhere says its name; a named one, a cue timed exactly as a named one (the same
+// block, split), and a cue right beside a named one that carries a supporter's note; none when that would be the whole file.
 function theirs<T extends {time: string; text: string}>(cues: T[]): T[] {
-  const first = cues.slice(0, CUE_FIRST), named = first.filter(cue => SIGN.test(plain(cue.text)));
+  const named = cues.filter(cue => SIGN.test(plain(cue.text)));
   if (!named.length) return [];
-  const out = first.filter(cue => named.includes(cue) || NOTE.test(plain(cue.text)) || named.some(one => one.time === cue.time));
+  const times = new Set(named.map(cue => cue.time)), nameIdx = cues.flatMap((cue, at) => named.includes(cue) ? [at] : []);
+  const out = cues.filter((cue, at) => named.includes(cue) || times.has(cue.time) || (NOTE.test(plain(cue.text)) && nameIdx.some(near => Math.abs(near - at) <= 1)));
   return out.length === cues.length ? [] : out;
 }
 /* A subtitle file as an app fetched it, without the add-on's cue; null when it is not there (pass the file on as it came). */
 export function uncued(bytes: ArrayBuffer): Uint8Array | null {
   // (Read strictly: a byte that is not UTF-8 would put the cuts below in the wrong place, so such a file is passed on as it came.)
   const all = new Uint8Array(bytes);
-  let head: string; try {head = new TextDecoder('utf-8', {fatal: true, ignoreBOM: true}).decode(all.subarray(0, HEAD), {stream: all.byteLength > HEAD});} catch {return null;}
+  let head: string; try {head = new TextDecoder('utf-8', {fatal: true, ignoreBOM: true}).decode(all);} catch {return null;}
   if (!SIGN.test(head)) return null;
   const bom = head.startsWith('\uFEFF') ? 1 : 0, start = head.slice(bom, bom + 4096).trimStart();
   // Jellyfin's own JSON (Stream.js): read whole, as AIOMetadata wrote it (JSON.stringify), and written so again.
@@ -82,11 +85,11 @@ export function uncued(bytes: ArrayBuffer): Uint8Array | null {
     try {answer = JSON.parse(new TextDecoder().decode(all));} catch {return null;}
     if (!Array.isArray(answer?.TrackEvents)) return null;
     const events = answer.TrackEvents.map(one => ({one, time: `${one?.StartPositionTicks} ${one?.EndPositionTicks}`, text: typeof one?.Text === 'string' ? one.Text : ''}));
-    const gone = theirs(events.slice(0, CUE_FIRST + 1));
+    const gone = theirs(events);
     return gone.length ? new TextEncoder().encode(JSON.stringify({...answer, TrackEvents: events.filter(event => !gone.includes(event)).map(event => event.one)})) : null;
   }
   const ass = /^\[Script Info\]/i.test(start) || /^\[V4\+? Styles\]/im.test(head);
-  const gone = theirs(ass ? assCues(head, bom, CUE_FIRST) : textCues(head, bom, CUE_FIRST));
+  const gone = theirs(ass ? assCues(head, bom, ALL) : textCues(head, bom, ALL));
   if (!gone.length) return null;
   // Cut by bytes, so all but the cues taken out is the file's own, byte for byte.
   const encoder = new TextEncoder(), byteAt = (at: number) => encoder.encode(head.slice(0, at)).length, kept: Uint8Array[] = [];

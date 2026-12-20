@@ -1450,20 +1450,23 @@ notifications, GR the source graph, TS the test suite, VR the right file first, 
   /Videos/<id>/<version>/Subtitles/<index>/0/Stream.<format> (jellyfin/index.ts, attachExternalSubtitles, about line 2061), so an app
   fetches the file from the hub, which passes it to AIOMetadata; AIOMetadata fetches the add-on's file, converts it to SRT, WebVTT,
   ASS or Jellyfin's JSON (subtitleHandler, about line 2338; subtitles.ts, subtitleBody and convertSubtitle) and answers. The hub
-  cleans that answer in passing (front.ts, SUBTITLE_FILE; cue.ts, uncued): no request, call or database row more. Only among a
-  file's first three cues, only when one says the add-on's name with "Subtitles v<version>": that one, any with a supporter's note in
-  its configure page's shape (an amount in brackets, a dash, a time "ago"), and any timed exactly as the named one. Anything else, a
+  cleans that answer in passing (front.ts, SUBTITLE_FILE; cue.ts, uncued): no request, call or database row more. Any cue anywhere in
+  the file that says the add-on's name with "Subtitles v<version>", and with one present also a cue timed exactly as a named one (the same
+  block, split) and a cue right beside a named one carrying a supporter's note (an amount in brackets, a dash, a time "ago"). Anything else, a
   file not in UTF-8 and one that would be left with no cue are passed on byte for byte; the rest of a cleaned file is cut by bytes (a
   byte-order mark kept), its numbering as it was. The hub cannot tell a SubSource file from OpenSubtitles' by its address there (it is AIOMetadata's
   index), so it goes by the name in the cue; no other source says it. The exact layout of the add-on's file was not seen (the add-on
-  needs a key to answer, its code is not public): if it differs (the cue later in the file, or the name worded otherwise) the file
-  passes as it came. Credit: Sources links to the add-on's configure page, where it asks for support (sociabuzz, seen 8 Dec), and
+  needs a key to answer, its code is not public): if the name is worded otherwise the file passes as it came. Credit: Sources links to the add-on's configure page, where it asks for support (sociabuzz, seen 8 Dec), and
   the README's Thanks credits SubSource and the add-on for good, with that page.
 - No switch (18 Dec, the owner: "drop the switch", the credit to the docs "great too"): taking the cue out is how every hub works,
   with no setting to keep it. A switch would ask each manager to judge a supporter's note they never see, to keep in every subtitle
   file a line no translator wrote, and it would add a setting and its tests for one source's habit. The support it asks for is kept
   where it belongs, in plain sight: the Support the add-on link on Sources once the key is given, and the README's Thanks.
-- Risks, accepted: the key sits base64-encoded, not encrypted, in the add-on's manifest address, seen by AIOStreams, the add-on server
+- Amended 20 Dec 2026: v1.4.2 no longer puts its cue only at the start. The owner saw a supporter cue at the credits and a
+  "Help us keep this add-on running / donate.strem.top" cue mid-film, each carrying the "SubSource Subtitles v1.4.2" line, both getting
+  through because cue.ts read only the first three cues in the first 64 KB. It now reads the whole file (AIOMetadata sends 5 MB at most)
+  and takes out every cue that carries the name, wherever it sits, with the same same-timing and beside-a-named-one note rules. The name
+  line is specific enough that a translator's line will not match; a file with no such cue is still passed on byte for byte.
   and any log of either; that server is closed source and run by one person (with analytics on its configure page), and sees each title
   asked for and the file's name, size and fingerprint; one free key is 7,200 lookups a day for the whole hub (60 a minute), and a slow or
   spent SubSource shows as a failed source (dropped, counted); SubSource's terms forbid altering subtitles, and AIOMetadata converts

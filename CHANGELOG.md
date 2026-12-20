@@ -4,6 +4,8 @@ Newest first. Dates are the commit dates on `main`.
 
 ## 2026-12-20
 
+- The SubSource subtitle add-on’s own cue (its name, version and a supporter or donate note) is now taken out wherever it appears in a
+  file, not only at the start. Its newest version also drops one at the credits and one mid-film, which were getting through. learned:D-SS-1.
 - A big release that isn’t on someone’s watchlist, or from a series they watch, no longer takes their first daily row while they
   have a row of their own: it comes just after the first one. Of the 145 Homes logged from 8 to 19 December, 50 had such a release
   first; 27 of them now start with a row of their own, the release second on 26. A release that is theirs, and a row someone
