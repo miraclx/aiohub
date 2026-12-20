@@ -4281,11 +4281,17 @@ test('picks: one pool, each pick scored by its parts, good enough with a reason 
   // Down the order of kinds, three of a kind at most (learned:D-PK-10, 18 Dec; before, each place the best left, D-PK-2), the fourth
   // left out even with places to spare.
   {const mine = [s('because', 'r', {A: 30.3, Q: 5.5}), s('series', 'cm', {A: 33, Q: 3.2, F: -5}), s('because', 'h', {A: 30, Q: 5.1}), s('ahead', 'sand', {T: 23, Q: 2.7}), s('ahead', 'heroes', {T: 22, Q: 3}), s('because', 'g', {A: 25.6, Q: 5.2, F: -5}), xmas, s('crew', 'f', {A: 30, Q: 3.7, F: -5})];
-    const {picks} = arrange(mine, ['p1', 'p2', 'p3', 'p4', 'p5']);
-    assert.deepEqual(Object.values(picks).map(pick => pick.key), ['series:cm', 'ahead:sand', 'ahead:heroes', 'because:r', 'because:h']);
-    assert.deepEqual(Object.values(arrange([sand, heroes], ['p1', 'p2', 'p3']).picks).map(pick => pick.key), ['ahead:sand', 'ahead:heroes']);
+    const {picks, passed} = arrange(mine, ['p1', 'p2', 'p3', 'p4', 'p5']);
+    // (Two big releases with nothing of his (A 0): one row, the better, learned:D-PK-11; the other passed over as such.)
+    assert.deepEqual(Object.values(picks).map(pick => pick.key), ['series:cm', 'ahead:sand', 'because:r', 'because:h', 'because:g']); assert.deepEqual(passed['ahead:heroes'], {why: 'release'});
+    assert.deepEqual(Object.values(arrange([sand, heroes], ['p1', 'p2', 'p3']).picks).map(pick => pick.key), ['ahead:sand', 'ahead:heroes'], 'Befores of his own (his watchlist): any number, as any kind');
     const more = [...mine, s('because', 'k', {A: 26, Q: 5})], nine = Object.values(arrange(more, ['p1', 'p2', 'p3', 'p4', 'p5', 'p6', 'p7', 'p8', 'p9']).picks);
-    assert.deepEqual(nine.map(pick => pick.key), ['series:cm', 'ahead:sand', 'ahead:heroes', 'because:r', 'because:h', 'because:k', 'crew:f', 'seasonal:christmas'], 'the fourth Because (g) out, a place to spare');
+    assert.deepEqual(nine.map(pick => pick.key), ['series:cm', 'ahead:sand', 'because:r', 'because:h', 'because:k', 'crew:f', 'seasonal:christmas'], 'the fourth Because (g) out, the second release with nothing of his out, places to spare');
+    // One Before row with nothing of theirs at a time (learned:D-PK-11): three such releases give one row, the best (Jumanji-like A 0,
+    // T 20), beside a Before of their own; a kept one with nothing of theirs is that one, so none other is placed.
+    const r1 = s('ahead', 'r1', {T: 20, Q: 2.5}), r2 = s('ahead', 'r2', {T: 20, Q: 3}), r3 = s('ahead', 'r3', {T: 20, Q: 2, F: -5}), own = s('ahead', 'own', {A: 30, T: 30, Q: 3});
+    assert.deepEqual(Object.values(arrange([r1, r2, r3, own, seen], ['p1', 'p2', 'p3', 'p4']).picks).map(pick => pick.key), ['ahead:own', 'ahead:r2', 'because:a']);
+    assert.deepEqual(Object.values(arrange([r1, r2, r3, seen], ['p1', 'p2', 'p3'], {p1: {...r3, keep: true}}).picks).map(pick => pick.key), ['because:a'], 'a kept one is the one');
     // F orders a kind's own: a row shown three days running (50 before F, 35 after) goes below a weaker one of its kind not shown lately, and is still placed.
     assert.deepEqual(Object.values(arrange([s('because', 'x', {A: 25, Q: 5, F: -15}), s('because', 'y', {A: 25, Q: 4})], ['p1', 'p2', 'p3']).picks).map(pick => pick.key), ['because:y', 'because:x']);}
   // One per film series: a Before row and a More from row of one series are one pick, the higher, with the other's day and watchlist.

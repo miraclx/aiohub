@@ -15,7 +15,9 @@ Two questions decide them, and each has one answer:
 Each kind of daily row offers its ideas for the day. In the order a hub starts with, what has its moment comes first, so it is there
 while it lasts:
 
-- **Before a big release:** the earlier films of a series with a new one out in the next two weeks or the last three.
+- **Before a big release:** the earlier films of a series with a new one out in the next two weeks or the last three. A release
+  that’s on their watchlist, or from a series they watch, is theirs; one that isn’t gets a row only as the one big release of the
+  moment, so it never crowds out rows of their own.
 - **Remembering someone:** an actor who died in the last week.
 - **Because you watched** a title, or because one is on their watchlist.
 - **More from a movie series** they’ve started.
@@ -71,6 +73,7 @@ Under the rows, **Kinds of pick** is the day itself, kind by kind, in their orde
 - **No row left today:** it had something worth a row, but every row went to kinds above it. Drag it higher to give it one.
 - **Like a row above:** what it had is the same series, or the same title they watched, as a row above.
 - **Not strong enough today:** what it had isn’t about them, or timely, enough.
+- **One at a time when none is about them:** a big release that isn’t theirs already has a row, and the others wait their turn.
 - A line of its own when it has nothing at all, such as “No big release this week” or “Not enough watched or downloaded yet”.
 
 Drag a kind and the rows are laid out again at once: it takes the row its place gives it, and the kinds after it move down. When
