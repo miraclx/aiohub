@@ -8,6 +8,7 @@
 // only with TEST_WHERE on (the local test run's switch, worker/util.ts) and only on this machine's own address. (They sit under
 // /api/ because only /api/* and /h/* reach the Worker before the site's files: wrangler.jsonc, run_worker_first.)
 import worker from '../worker/index';
+import {available} from '../worker/available';
 import {nightly} from '../worker/ahead';
 import type {Env} from '../worker/util';
 import {forgetTallies} from '../worker/requests';
@@ -108,7 +109,7 @@ export default {
     if (url.pathname === '/api/__test/step' && request.method === 'POST') {
       // (`failover`: at `time` (ms, now when not given), a full run's or, with full=0, one between the fifth minutes'.)
       const at = Number(url.searchParams.get('time')) || Date.now(), full = url.searchParams.get('full') !== '0';
-      const step = ({streams: ready, homes: homesReady, leaving, failover: (env: Env) => failover(env, at, runEvery(env), full), needs: (env: Env) => needsTold(env, at), nightly: (env: Env) => nightly(env, at), year: (env: Env) => yearStep(env, at), 'year told': (env: Env) => yearTold(env, at)} as Record<string, (env: Env) => Promise<boolean>>)[url.searchParams.get('name') ?? ''];
+      const step = ({streams: ready, homes: homesReady, leaving, failover: (env: Env) => failover(env, at, runEvery(env), full), needs: (env: Env) => needsTold(env, at), nightly: (env: Env) => nightly(env, at), year: (env: Env) => yearStep(env, at), available: (env: Env) => available(env, at), 'year told': (env: Env) => yearTold(env, at)} as Record<string, (env: Env) => Promise<boolean>>)[url.searchParams.get('name') ?? ''];
       return step ? Response.json({worked: await step(named({...env, ...vars}))}) : new Response('Not found', {status: 404});
     }
     // The settings sent replace the ones set before ({} for none); a value of null leaves it unset.

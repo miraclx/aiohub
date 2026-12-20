@@ -1407,6 +1407,9 @@ function Background({hub, live}: {hub: Hub; live: Live}) {
       last: `${ran(jobs.yearAt ?? null)}${jobs.yearMade ? ` · ${jobs.yearMade} ${jobs.yearMade === 1 ? 'person' : 'people'}` : ''}`},
     {name: 'Telling people their year is ready', line: 'Sends each person with a real year to show one notification, if they turned notifications on.', every: 'Once, on 26 Dec from 7 PM in the hub’s time: your browser’s time zone.',
       last: jobs.yearTold ? `${ran(jobs.yearToldAt ?? null)} · ${jobs.yearTold} ${jobs.yearTold === 1 ? 'person' : 'people'}` : 'Not sent yet'},
+    // "<title> Is Now Available" (worker/available.ts; learned:D-NT-3): one person a run, once a day each, for whoever has notifications on.
+    {name: 'Telling people a saved film is out', line: 'Sends one notification when a film on someone’s watchlist that wasn’t out yet can be played, if they turned notifications on.', every: 'One person at a time, once a day each.',
+      last: `${ran(jobs.availableAt ?? null)}${jobs.availableTold ? ` · ${jobs.availableTold} ${jobs.availableTold === 1 ? 'film' : 'films'} told so far` : ''}`},
     // Whether the lists under the ready-made folders and rows are still there and hold something (worker/listcheck.ts): those that aren't, named.
     {name: 'Ready-made lists', line: 'Checks that the lists behind the ready-made folders and rows are still there and not nearly empty.', every: waits('lists'),
       last: `${ran(jobs.listsAt ?? null)}${!jobs.listsChecked ? '' : `${jobs.listsBad?.length ? ` · ${jobs.listsBad.length} gone or nearly empty: ${jobs.listsBad.join(', ')}` : ''}${jobs.listsUnknown ? ` · ${jobs.listsUnknown} didn’t answer` : ''}${!jobs.listsBad?.length && !jobs.listsUnknown ? ' · all there' : ''}`}`, next: !hub.mdblist ? 'once the hub has an MDBList key' : jobs.listsLeft ? 'under way' : undefined, look: !!jobs.listsChecked && !!jobs.listsBad?.length},

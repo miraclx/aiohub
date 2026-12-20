@@ -50,6 +50,7 @@ import {HUB, added as addedToday, budgetOf, busyOf, busyQuery, countAs, hubAdded
 import type {CountRow} from './requests';
 import type {Env} from './util';
 import {keepZone, knownZone, yearOf} from './year';
+import {availableQuery} from './available';
 import {knownUptimes, pickableOf, reachOf, shuffled, uptimeOf, uptimeOff} from './uptime';
 import type {Uptime} from './uptime';
 import {TESTING, USED, WAITED, allowance, runEvery, blocked, stayed, pausedOf, checkPassword, failed, getSecret, guesses, hashPassword, hosted, logged, loggedOn, newCode, newId, newPassword, newPin, newRecoveryCode, newToken, now, plain, putSecret, routeOf, same, sha, stamp, unseal, webPlayer} from './util';
@@ -545,7 +546,7 @@ async function state(env: Env, given: Who) {
       (SELECT at FROM runs WHERE job = 'homes-ready') AS homesAt, (SELECT count(*) FROM rows_cache c WHERE c.hub = ?1 AND c.kind = 'home-behind' AND ${stayed('c.hub', 'c.person')}) AS homesDue, (SELECT count(*) FROM secrets s WHERE s.hub = ?1 AND s.kind = 'aiom' AND ${stayed('s.hub', 's.owner')}) AS homesPeople,
       (SELECT json_group_object(url, n) FROM (SELECT j.value AS url, count(*) AS n FROM rows_cache r, json_each(r.items) j WHERE r.hub = ?1 AND r.kind = 'home-behind' AND json_valid(r.items) AND ${stayed('r.hub', 'r.person')} GROUP BY j.value)) AS homesBehind,
       (SELECT at FROM runs WHERE job = 'leaving') AS leftAt, (SELECT count(*) FROM secrets WHERE +hub = ?1 AND (kind = 'players-was' OR (kind >= 'left:' AND kind < 'left;'))) AS leftDue,
-      (SELECT at FROM rows_cache WHERE hub = ?1 AND person = '#hub' AND kind = 'backup') AS backupAt, (SELECT max(at) FROM years WHERE hub = ?1) AS yearAt, (SELECT count(*) FROM years WHERE hub = ?1 AND facts <> '') AS yearMade, (SELECT max(told) FROM years WHERE hub = ?1) AS yearToldAt, (SELECT count(*) FROM years WHERE hub = ?1 AND told > 0) AS yearTold, (SELECT created FROM hubs WHERE id = ?1) AS made, (SELECT at FROM rows_cache WHERE hub = ?1 AND person = '#hub' AND kind = 'needs') AS needsAt,
+      (SELECT at FROM rows_cache WHERE hub = ?1 AND person = '#hub' AND kind = 'backup') AS backupAt, (SELECT max(at) FROM years WHERE hub = ?1) AS yearAt, (SELECT count(*) FROM years WHERE hub = ?1 AND facts <> '') AS yearMade, (SELECT max(told) FROM years WHERE hub = ?1) AS yearToldAt, (SELECT count(*) FROM years WHERE hub = ?1 AND told > 0) AS yearTold, ${availableQuery}, (SELECT created FROM hubs WHERE id = ?1) AS made, (SELECT at FROM rows_cache WHERE hub = ?1 AND person = '#hub' AND kind = 'needs') AS needsAt,
       (SELECT max(at) / 1000 FROM server_history WHERE hub = ?1) AS historyAt, (SELECT count(*) FROM server_history WHERE hub = ?1 AND body IS NOT NULL) AS historyKept, (SELECT count(*) FROM server_history WHERE hub = ?1 AND big > 0) AS historyBig,
       (SELECT count(*) FROM secrets s WHERE s.kind = 'aiom' AND s.hub = ?1 AND ${stayed('s.hub', 's.owner')} AND NOT EXISTS (SELECT 1 FROM server_history c WHERE c.hub = s.hub AND c.person = s.owner AND (c.body IS NOT NULL OR c.big > 0))) AS historyToCopy,
       (SELECT count(*) FROM server_history c WHERE c.hub = ?1 AND c.owed > 0 AND ${stayed('c.hub', 'c.person')}) AS historyMoving, (SELECT count(*) FROM server_history WHERE hub = ?1 AND owed = 0 AND verified > 0 AND switched > (SELECT max(switched) FROM server_history WHERE hub = ?1) - 86400000

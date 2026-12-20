@@ -28,6 +28,7 @@ import {needsTold} from './needs';
 import {rate} from './limit';
 import {sweep, waitOut} from './trakt';
 import {yearStep, yearTold} from './year';
+import {available} from './available';
 
 export interface Step {name: string; node?: NodeId; shares?: true; when?: (time: number, every: number) => boolean; run: (env: Env, time: number, every: number) => Promise<unknown>}
 export const STEPS: Step[] = [
@@ -83,6 +84,9 @@ export const STEPS: Step[] = [
   // One person's year in review (year.ts, yearStep), from 19 Dec to 31 Jan: a step of reading their Trakt history for the year, or the
   // year worked out, once a day each while it runs and once after it ends. After everyone's picks and rows, which do not wait on it.
   {name: 'year', run: (env, time) => yearStep(env, time)},
+  // "<title> Is Now Available" (available.ts): one person a run, once a day each, for people with notifications on: the films on their
+  // watchlist not out when first seen, and once one's day has come, one look-up a day through their own streams address.
+  {name: 'available', run: (env, time) => available(env, time)},
   // A step of bringing one person's places level (level.ts), sitting out three runs an hour (the run 15 minutes into each 20, at either
   // pace), so a long one never holds up the steps after it.
   {name: 'level', when: (time, every) => !firstIn(time, 1_200_000, every, 900_000), run: env => level(env)},

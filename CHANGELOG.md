@@ -10,6 +10,9 @@ Newest first. Dates are the commit dates on `main`.
 - A big release that isn’t on someone’s watchlist, or from a series they watch, now takes one daily row at a time on their Home,
   not up to three: on the busiest day logged, Homes held 12 such rows instead of 25, and two more Homes had a row of their own in the
   first three. A release that is theirs is unchanged. learned:D-PK-11.
+- A film you saved before it was out now tells you once you can play it: “<title> Is Now Available”, on the devices where you turned
+  notifications on, once a film. Your hub checks once a day, from the film’s home release, as your own apps would find it. Switch it
+  off under **You**, as **A film you saved is out**. Films only; new episodes stay with your tracker. learned:D-NT-3.
 - A film that isn’t out to watch at home yet now offers no versions, instead of fakes labelled as home releases and short clips.
   Every Streams setup the hub writes has AIOStreams’ digital release filter on for films: a film of the last year is held back
   until TMDB lists a digital, disc or TV release anywhere. Episodes and older films are left alone. Every setup is written once.

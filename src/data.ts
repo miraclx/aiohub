@@ -239,7 +239,8 @@ export interface Tier {role: 'next' | 'standby'; failing?: {since: number; why: 
 /* The kinds of notification a member of a hub (anyone but its manager) can be sent on their devices (worker/members.ts, worker/push.ts;
    learned:D-NT-2), each with a switch of its own on each device. This is the one gate: with none here, nothing offers a member
    notifications (their switch under You, the offer after joining) and their manager is not shown whether they have them on anywhere.
-   Never about being paused or brought back, nor what is out or new to watch (owner, 9 Dec). */
+   Never about being paused or brought back, nor what is out or new to watch (owner, 9 Dec), but for a film they saved themselves
+   becoming one they can play (owner, 20 Dec: learned:D-NT-3). */
 export const MEMBER_KINDS: readonly {id: string; title: string}[] = [
   {id: 'near', title: 'Nearing your daily limit'},
   {id: 'limit', title: 'Daily limit reached'},
@@ -257,6 +258,9 @@ export const MEMBER_KINDS: readonly {id: string; title: string}[] = [
   {id: 'together', title: 'Your watch sessions'},
   // Their year in review, once, on 26 Dec in the evening (worker/year.ts, yearTold; owner, 17 Dec: learned:D-YR-1).
   {id: 'review', title: 'Your year in review'},
+  // A film on their watchlist, not out when the hub first saw it there, that they can play now (worker/available.ts; owner, 20 Dec:
+  // learned:D-NT-3).
+  {id: 'available', title: 'A film you saved is out'},
 ];
 /* A sign-in to the site, as its list says it (worker/api.ts, signinsOf): its handle, the browser and device it is on, whether it is an
    installed app, when it began and was last used (unix seconds), whether it is this one, and whether notifications are on there. */
@@ -349,6 +353,8 @@ export interface Hub {
     /* A year in review (worker/year.ts): when someone's was last worked out here, for how many people, and when the notifications about
        it went and to how many (learned:D-YR-1). */
     yearAt?: number | null; yearMade?: number; yearToldAt?: number | null; yearTold?: number;
+    /* "<title> Is Now Available" (worker/available.ts): when someone was last looked at for it, and how many films people were told of. */
+    availableAt?: number | null; availableTold?: number;
     /* The lists under the ready-made folders and rows (worker/listcheck.ts): the last run, what the last whole check found gone or nearly
        empty (by where each shows, and why), how many did not answer in it, when it ended, and how many are left of the one under way. */
     listsAt?: number | null; listsBad?: string[]; listsUnknown?: number | null; listsChecked?: number | null; listsLeft?: number | null;

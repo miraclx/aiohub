@@ -874,6 +874,18 @@ async function fill(env: Env, hub: string, person: string, row: Served, want: nu
   return first.length ? [...first, ...watchlist.filter(item => !keysOf(item).some(key => held.has(key)))] : watchlist;
 }
 const both = (mine: Item[], theirs: Item[]) => mine.length && theirs.length ? merged(mine, theirs) : mine.length ? mine : theirs;
+/* The films on someone's watchlists (Trakt's when connected, MDBList's with their own key), each once, as far as the first `want` titles
+   of each, for "<title> Is Now Available" (available.ts). `whole`: both lists read as far as they go just now, with no page missing or
+   failed, so a film not in them has left; anything less is never taken as a film having left. `none`: they keep neither list. */
+export async function watchlistFilms(env: Env, hub: string, person: string, want: number): Promise<{films: Item[]; whole: boolean; none: boolean}> {
+  const link = await linkOf(env, hub, person), key = (await getSecret<{key?: string}>(env, hub, person, 'mdblist'))?.key ?? '';
+  if (!link && !key) return {films: [], whole: true, none: true};
+  const toldMine: Told = {whole: false, reads: 0}, toldTheirs: Told = {whole: false, reads: 0};
+  const mine = link ? await itemsOf(env, hub, person, SERVED.watchlist, want, '', toldMine) : [], theirs = key ? await itemsOf(env, hub, person, MDB_WATCHLIST, want, key, toldTheirs) : [];
+  const seen = new Set<string>(), films: Item[] = [];
+  for (const item of [...mine, ...theirs]) if (item.type === 'movie' && !keysOf(item).some(each => seen.has(each))) {for (const each of keysOf(item)) seen.add(each); films.push(item);}
+  return {films, whole: (!link || !toldMine.short) && (!key || !toldTheirs.short), none: false};
+}
 /* The two watchlists, each as far as its first `want` titles: Trakt's when it is connected, MDBList's with their own key. */
 async function watchlists(env: Env, hub: string, person: string, link: unknown, want: number, told?: Told, opened?: Opened): Promise<{mine: Item[]; theirs: Item[]}> {
   const key = (await getSecret<{key?: string}>(env, hub, person, 'mdblist'))?.key ?? '';

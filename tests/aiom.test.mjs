@@ -7894,7 +7894,7 @@ test('the one-person-a-run steps serve whoever waited longest, whatever their hu
 // Background work's "kept up yesterday" (212 of 288 runs) (worker/index.ts, util.ts USED): every run counted for its UTC day, as used when some
 // step had work (it took the run, or threw), in one row a day; the days a week old go.
 test('each cron run is counted for its day, used only when some step had work: a run every step sat out is not, one whose step threw is; a day older than a week goes', async () => {
-  const STEPS = ['resend', 'changed', 'match', 'hearts', 'drift', 'rate', 'moments', 'foryou', 'leftovers', 'nightly', 'level', 'services', 'titles', 'lists', 'kept', 'history'];
+  const STEPS = ['resend', 'changed', 'match', 'hearts', 'drift', 'rate', 'moments', 'foryou', 'leftovers', 'nightly', 'available', 'level', 'services', 'titles', 'lists', 'kept', 'history'];
   const day = Date.UTC(2027, 4, 10, 3), used = () => sql("SELECT count, since FROM runs WHERE job = 'used:2027-05-10'")[0];
   // Every step resting after six faults in a row (index.ts, RESTS): the run has nothing to do.
   const rest = except => sql(`DELETE FROM runs WHERE job LIKE 'failed:%'; INSERT INTO runs (job, at, count) VALUES ${STEPS.filter(name => name !== except).map(name => `('failed:${name}', unixepoch(), 6)`).join(', ')}`);

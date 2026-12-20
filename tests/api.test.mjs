@@ -5354,3 +5354,72 @@ test('Your year: one notification on 26 Dec in the evening, hub time, once, only
     assert.equal(await work.yearTold(env, Date.UTC(YEAR, 11, 27, 2)), true); assert.deepEqual(sent.map(one => one.url).slice(1), ['https://fcm.googleapis.com/fcm/send/year-keji']);
   } finally {globalThis.fetch = was;}
 });
+
+/* ---------- "<title> Is Now Available" (worker/available.ts; learned:D-NT-3) ---------- */
+test('a film saved before it was out: waited for, never looked up before its day, then one look-up a day through their streams and one notification once it has versions; one out already, one that left, a device with it off: nothing', async () => {
+  const {run, env} = await memoryDb(), was = globalThis.fetch, sent = [], looked = [];
+  const work = await bundled("export {availableFor, readyDay, availableNote, AVAILABLE} from './worker/available'; export {askFor} from './worker/foryou'; export {keep, turnedOff} from './worker/push'; export {putSecret} from './worker/util';");
+  Object.assign(env, {SITE_ORIGIN: 'https://hub.example', TMDB_API: 'https://tmdb.test/3'});
+  run("INSERT INTO hubs (id, code, owner, data, created) VALUES ('h1', 'av', 'owner-1', '{\"defaults\":{}}', 1)", []);
+  run("INSERT INTO groups (hub, id, name, data, created) VALUES ('h1', 'g', 'Family', '{\"settings\":{}}', 1)", []);
+  const DAY = 86400, start = Date.UTC(2027, 1, 1) / 1000, day = n => new Date((start + n * DAY) * 1000).toISOString().slice(0, 10);
+  const devices = {};
+  for (const id of ['nora', 'theo']) {
+    run("INSERT INTO people (hub, id, grp, name, login, data, joined, jf, invite, created) VALUES ('h1', ?, 'g', ?, ?, '{}', 1, ?, ?, 1)", [id, id, id, `jf-${id}`, `inv-${id}`]);
+    run('INSERT INTO sessions (id, hub, person, expires) VALUES (?, ?, ?, ?)', [`session-${id}`, 'h1', id, Math.floor(Date.now() / 1000) + 400 * DAY]);
+    devices[id] = deviceFor(`available-${id}`); await work.keep(env, 'h1', id, `session-${id}`, {endpoint: devices[id].endpoint, ...devices[id].json.keys});
+  }
+  // Theo turned "A film you saved is out" off on his one device.
+  await work.turnedOff(env, 'session-theo', ['available']);
+  // TMDB: Old Harbor out at home long ago; Paper Kites, Glass Road and Low Tide out at home on day 10; Quiet Field with no dates at all.
+  const homes = {101: {release_date: '2020-03-01', dates: [['US', 4, '2020-06-01']]}, 102: {release_date: day(-20), dates: [['GB', 3, day(-20)], ['US', 4, day(10)]]},
+    103: {release_date: day(-20), dates: [['US', 3, day(-20)], ['US', 4, day(10)]]}, 104: {release_date: day(-20), dates: [['NG', 3, day(-20)], ['NG', 4, day(10)]]}, 105: {release_date: '', dates: []}};
+  globalThis.fetch = async (input, init) => {
+    const url = String(input);
+    if (url.startsWith('https://fcm.googleapis.com/')) {sent.push({url, body: Buffer.from(init.body)}); return new Response(null, {status: 201});}
+    const film = /^https:\/\/tmdb\.test\/3\/movie\/(\d+)\?append_to_response=release_dates/.exec(url);
+    if (film && homes[film[1]]) {const one = homes[film[1]]; return Response.json({id: Number(film[1]), release_date: one.release_date, release_dates: {results: one.dates.map(([cc, type, date]) => ({iso_3166_1: cc, release_dates: [{type, release_date: `${date}T00:00:00.000Z`}]}))}});}
+    return was(input, init);
+  };
+  const film = (n, name) => ({id: `tt010000${n}`, type: 'movie', name, tmdb: 100 + n});
+  const all = [film(1, 'Old Harbor'), film(2, 'Paper Kites'), film(3, 'Glass Road'), film(4, 'Low Tide'), film(5, 'Quiet Field')];
+  // Paper Kites has versions from day 10; Low Tide only from day 12.
+  const look = async (hub, person, imdb, at) => {looked.push(`${person} ${imdb}`); return {tt0100002: 3, tt0100004: lookDay >= 12 ? 2 : 0}[imdb] ?? 0;};
+  let lookDay = 0;
+  const pass = async (person, films, n, whole = true) => {lookDay = n; const ask = work.askFor(env, 'h1', 'tmdb-key', 25), got = await work.availableFor(env, ask, 'h1', person, films, whole, start + n * DAY + 3600, look);
+    run("INSERT INTO rows_cache (hub, person, kind, at, items) VALUES ('h1', ?, ?, ?, ?) ON CONFLICT (hub, person, kind) DO UPDATE SET at = excluded.at, items = excluded.items", [person, work.AVAILABLE, start + n * DAY, JSON.stringify(got.kept)]);
+    return got;};
+  try {
+    // Ready days by AIOStreams' rule (learned:D-VR-1): the first home day anywhere; a year after the first day with none; any day with no dates.
+    assert.equal(work.readyDay({d: '2027-01-01', out: '2027-03-01', x: 0, a: '2027-02-01', n: 3}), Date.UTC(2027, 1, 1) / 1000);
+    assert.equal(work.readyDay({d: '2027-01-01', out: '', x: 0, r: {gb: '2026-12-20'}, a: '', n: 1}), Date.UTC(2026, 11, 20) / 1000 + 365 * DAY);
+    assert.equal(work.readyDay({d: '', out: '', x: 0, a: '', n: 0}), 1);
+    assert.equal(work.readyDay({d: '2027-01-01', out: '2027-03-01', x: 0}), Date.UTC(2027, 2, 1) / 1000, 'an answer kept before 20 Dec: its row home day');
+    // Day 0, first seen: only the three not out yet are waited for; nothing is looked up, nobody is told.
+    let got = await pass('nora', all, 0);
+    assert.deepEqual(Object.fromEntries(Object.entries(got.kept.f).map(([id, one]) => [id, !!one.w])), {tt0100001: false, tt0100002: true, tt0100003: true, tt0100004: true, tt0100005: false});
+    assert.deepEqual([looked, sent.length, got.told], [[], 0, []]);
+    // Day 9: their day has not come. Still nothing looked up.
+    got = await pass('nora', all, 9); assert.deepEqual([looked, sent.length], [[], 0]);
+    // Day 10: Glass Road left the watchlist (a whole read): let go, never looked up. Paper Kites has versions: told, once. Low Tide has none yet.
+    const left = all.filter(one => one.id !== 'tt0100003');
+    got = await pass('nora', left, 10);
+    assert.deepEqual(looked, ['nora tt0100002', 'nora tt0100004']); assert.deepEqual(got.told, ['Paper Kites']); assert.equal(got.kept.f.tt0100003, undefined);
+    assert.deepEqual(sent.map(one => one.url), ['https://fcm.googleapis.com/fcm/send/available-nora']);
+    const note = JSON.parse(opened(sent[0].body, devices.nora).text);
+    assert.deepEqual(note, {title: 'Paper Kites Is Now Available', body: 'It was on your watchlist. Play it in any of your apps.', open: '#/me'});
+    // Later that day: no second look-up of Low Tide, nothing more sent.
+    lookDay = 10; got = await work.availableFor(env, work.askFor(env, 'h1', 'tmdb-key', 25), 'h1', 'nora', left, true, start + 10 * DAY + 7200, look);
+    assert.equal(looked.length, 2); assert.equal(sent.length, 1);
+    // Day 11: Low Tide looked up again, none yet. Day 12: it has versions: told, once. Paper Kites is never looked up again.
+    got = await pass('nora', left, 11); assert.deepEqual(looked.slice(2), ['nora tt0100004']); assert.equal(sent.length, 1);
+    got = await pass('nora', left, 12); assert.deepEqual(looked.slice(3), ['nora tt0100004']); assert.deepEqual(got.told, ['Low Tide']); assert.equal(sent.length, 2);
+    assert.equal(got.kept.n, 2);
+    got = await pass('nora', left, 13); assert.equal(looked.length, 4, 'nothing left to look up'); assert.equal(sent.length, 2);
+    // A read that was not whole lets nothing go.
+    got = await pass('nora', [], 14, false); assert.equal(Object.keys(got.kept.f).length, 4);
+    // Theo: Paper Kites waited for, then found: counted as told, but his only device has it off, so nothing is sent.
+    await pass('theo', [film(2, 'Paper Kites')], 0); got = await pass('theo', [film(2, 'Paper Kites')], 10);
+    assert.deepEqual(got.told, ['Paper Kites']); assert.equal(sent.length, 2);
+  } finally {globalThis.fetch = was;}
+});
