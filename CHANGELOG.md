@@ -4,6 +4,9 @@ Newest first. Dates are the commit dates on `main`.
 
 ## 2026-12-20
 
+- When a person’s server is down, their apps and the site now have their Next Up and Upcoming to fall back on, not only Continue
+  Watching. These three lists are kept ahead of everything else the hub keeps for a person, so a busy evening of opening titles no
+  longer pushes them out, and Plezy’s Next Up is kept at all. learned:D-HM-4.
 - A film that isn’t out to watch at home yet now offers no versions, instead of fakes labelled as home releases and short clips.
   Every Streams setup the hub writes has AIOStreams’ digital release filter on for films: a film of the last year is held back
   until TMDB lists a digital, disc or TV release anywhere. Episodes and older films are left alone. Every setup is written once.

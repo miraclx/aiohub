@@ -8806,7 +8806,7 @@ test('never from a copy: searches, anything filtered by watched or favourite, wh
   await afresh(); const ada = homeApp(adaKept.AccessToken), me = adaKept.User.Id;
   const never = [`/Users/${me}/Items?searchTerm=dune&Recursive=true`, `/Items?ParentId=${LIB}&Filters=IsUnplayed`, `/Items?ParentId=${LIB}&IsPlayed=false`, '/Items?Recursive=true&Filters=IsPlayed', '/Items?Recursive=true&Filters=IsFavorite&IsFavorite=true', '/Items?Recursive=true&Filters=IsResumable', '/Items?Recursive=true&Filters=Dislikes',
     `/Items?ParentId=${SHOW}`, `/Items?Recursive=true&IncludeItemTypes=Episode`, '/Items?Recursive=true&IncludeItemTypes=Playlist', `/Items?ParentId=${LIB}&SortBy=Random`, '/Items?Recursive=true&PersonIds=x', '/Items?Recursive=true&AnyProviderIdEquals=imdb.tt1', `/Items?ParentId=${LIB}&MinPremiereDate=2026-01-01`, `/Items?ParentId=${LIB}&SomethingNew=1`, '/Search/Hints?searchTerm=dune', '/System/Info', `/Items/${ITEM}/Images/Primary`,
-    `/Items?Ids=${ITEM},${SHOW}`, `/Shows/NextUp?NextUpDateCutoff=2026-11-01`, `/Users/${me}/Items/Resume?SearchTerm=x`];
+    `/Items?Ids=${ITEM},${SHOW}`, `/Shows/NextUp?NextUpDateCutoff=soon`, `/Users/${me}/Items/Resume?SearchTerm=x`];
   for (const path of never) {for (let n = 0; n < 2; n++) assert.equal((await ada(path)).how, null, path);} await idle(); assert.deepEqual(keptRows(), []);
   // Pages past Home: asked for every time, and their server's answer is what the app gets (their copies only stand in, below).
   const pages = [`/Users/${me}/Items/Resume`, '/UserItems/Resume', '/Shows/NextUp', `/Items?Ids=${ITEM}`, `/Items/${ITEM}`, `/Users/${me}/Items/${ITEM}`, `/Shows/${SHOW}/Episodes`, `/Shows/${SHOW}/Seasons`];
@@ -9339,22 +9339,38 @@ test('one show’s Next Up (TEMPORARY, learned:D-AM-2): answered by Jellyfin’s
   await idle(); assert.equal(counted(), 4); assert.equal(sql("SELECT count(*) AS n FROM stream_counts WHERE day = date('now')")[0].n, 1);
   fake.show = null;
 });
-test('pages past Home are a few a person: at most sixty, a third of her share of bytes, and they go before any of her Home', async () => {
+test('pages past Home are a few a person: at most sixty, a third of her share of bytes, and they go before any of her Home; her whole Continue Watching and Next Up stay above all', async () => {
   const [ada] = await keptAnew(); fake.pastHome = true; const me = adaKept.User.Id, id = n => `a1110100-0000-0000-0100-ffff${(0x10000 + n).toString(16).padStart(8, '0')}`;
   const home = () => sql("SELECT ask FROM kept WHERE person = 'ada' AND down = 0").length, pages = () => sql("SELECT count(*) AS n, coalesce(sum(octet_length(body)), 0) AS bytes FROM kept WHERE person = 'ada' AND down = 1")[0];
+  const lists = () => sql("SELECT ask FROM kept WHERE person = 'ada' AND (ask LIKE '/UserItems/Resume%' OR ask LIKE '/Shows/NextUp%')").length;
   for (const path of ['/UserViews', `/Items?ParentId=${LIB}`, `/Items?ParentId=${LIB2}`]) await ada(path); await idle();
-  // Seventy titles opened: the sixty opened last.
+  // Her whole Continue Watching and Next Up, opened first (as a Home does), and never again while she opens titles (learned:D-HM-4).
+  for (const path of [`/UserItems/Resume?userId=${me}&Limit=24&MediaTypes=Video`, `/Shows/NextUp?UserId=${me}&Limit=20&Fields=ProviderIds,UserData`]) {await ada(path); await idle();}
+  assert.equal(lists(), 2);
+  // Seventy titles opened: the two lists, and the fifty-eight titles opened last.
   for (let n = 0; n < 70; n++) {await ada(`/Items/${id(n)}?userId=${me}`); await idle();}
-  assert.equal(pages().n, 60); assert.equal(home(), 3); const kept = sql("SELECT ask FROM kept WHERE person = 'ada' AND down = 1").map(row => row.ask);
-  assert.ok(!kept.includes(`/Items/${id(9).replace(/-/g, '')}`) && kept.includes(`/Items/${id(10).replace(/-/g, '')}`) && kept.includes(`/Items/${id(69).replace(/-/g, '')}`));
+  assert.equal(pages().n, 60); assert.equal(home(), 3); assert.equal(lists(), 2); const kept = sql("SELECT ask FROM kept WHERE person = 'ada' AND down = 1").map(row => row.ask);
+  assert.ok(!kept.includes(`/Items/${id(11).replace(/-/g, '')}`) && kept.includes(`/Items/${id(12).replace(/-/g, '')}`) && kept.includes(`/Items/${id(69).replace(/-/g, '')}`));
   // In bytes: a third of her share (here 3 MB, so 1 MB), the ones used longest ago going.
   const vars = set => fetch(`${BASE}/api/__test/vars`, {method: 'POST', body: JSON.stringify(set)}); await vars({KEPT_MB: '3'}); fake.overview = 300_000; sql(`UPDATE kept SET used = used - ${20 * minute} WHERE down = 1`);
   for (let n = 0; n < 6; n++) {await ada(`/Items/${id(100 + n)}?userId=${me}`); await idle();} assert.ok(pages().bytes <= 1_000_000 && pages().bytes > 600_000, JSON.stringify(pages()));
   assert.ok(sql("SELECT ask FROM kept WHERE person = 'ada' AND down = 1").some(row => row.ask.includes(id(105).replace(/-/g, ''))));
   // Her share full: pages past Home go before any of her Home's.
   sql(`UPDATE kept SET used = used - ${20 * minute}`); fake.many = 4500; for (const path of [`/Items?ParentId=${LIB}&Limit=50`, `/Items?ParentId=${LIB2}&Limit=50`]) {await ada(path); await idle();}
-  assert.equal(home(), 5); assert.ok(pages().n < 3, JSON.stringify(pages())); assert.ok(sql("SELECT sum(octet_length(body)) AS n FROM kept WHERE person = 'ada'")[0].n <= 3_000_000);
-  await vars({}); fake.many = 1; fake.overview = 10; fake.pastHome = false;
+  try {
+    assert.equal(home(), 5); assert.ok(pages().n - lists() < 3, JSON.stringify(pages())); assert.ok(sql("SELECT sum(octet_length(body)) AS n FROM kept WHERE person = 'ada'")[0].n <= 3_000_000);
+    // What went of her pages past Home was titles: both lists are still there to stand in.
+    assert.equal(lists(), 2);
+  } finally {await vars({}); fake.many = 1; fake.overview = 10; fake.pastHome = false;}
+});
+test('Next Up as Plezy asks for it, naming a moment a year back that changes at every ask, is one copy; a moment that is no date is only passed on', async () => {
+  const [ada] = await keptAnew(); fake.pastHome = true; const me = adaKept.User.Id;
+  const plezy = cutoff => `/Shows/NextUp?userId=${me}&Limit=21&Fields=Overview,DateCreated&EnableResumable=false&NextUpDateCutoff=${encodeURIComponent(cutoff)}&EnableTotalRecordCount=false&EnableImageTypes=Primary,Backdrop,Logo&ImageTypeLimit=3`;
+  const nextUps = () => sql("SELECT ask FROM kept WHERE person = 'ada' AND ask LIKE '/Shows/NextUp%'").map(row => row.ask);
+  for (const cutoff of ['2025-12-20T01:31:44.981344Z', '2025-12-20T01:47:02.112907Z', '2025-12-21']) {assert.equal((await ada(plezy(cutoff))).status, 200); await idle();}
+  assert.equal(nextUps().length, 1); assert.ok(!/cutoff/i.test(nextUps()[0]), nextUps()[0]);
+  assert.equal((await ada(plezy('a year ago'))).status, 200); await idle(); assert.equal(nextUps().length, 1);
+  fake.pastHome = false;
 });
 test('a paused player, or one left open, is not something moving; a route the server does not have changed nothing; a second’s worth is noted once', async () => {
   const [ada] = await keptAnew(), movedAt = () => sql("SELECT moved FROM kept_people WHERE person = 'ada'")[0]?.moved ?? 0, report = (at, paused) => ada('/Sessions/Playing/Progress', {method: 'POST', body: JSON.stringify({ItemId: ITEM, PositionTicks: at * 1e7, IsPaused: paused})});

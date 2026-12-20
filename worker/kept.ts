@@ -92,6 +92,7 @@ const ROUTE = /^\/(?:users\/([^/]+)\/(views|items|items\/latest)|(userviews|item
 const PAGES = /^\/(?:(?:users\/([^/]+)\/items|useritems)\/(resume)|shows\/(nextup)|(?:users\/([^/]+)\/)?items\/([0-9a-f-]{32,36})|shows\/([0-9a-f-]{32,36})\/(seasons|episodes))$/;
 const ASKS: Record<string, string> = {views: '/UserViews', userviews: '/UserViews', items: '/Items', 'items/latest': '/Items/Latest', 'shows/upcoming': '/Shows/Upcoming'};
 // Said for the app's sake: AIOMetadata does not read them. (A key in the address is the sign-in.)
+const CUTOFF = /^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}(:\d{2}(\.\d{1,9})?)?(Z|[+-]\d{2}:?\d{2})?)?$/;
 const ASIDE = /^(api_?key|userid|deviceid|device|client|version|playsessionid|_|t|ts|cb|nocache|cachebuster|timestamp)$|^x-/;
 /* Everything a request may name besides, as the apps were seen to (docs/dev/players.md), and what it may say there: what a Home's lists are
    asked with, and nothing that is anyone's own text, so a person's apps can only ever ask for so many. Any other name or value, and
@@ -167,6 +168,9 @@ export async function ticketOf(env: Env, url: URL, lower: string, seat: {hub: st
     const key = name.toLowerCase();
     if (key === 'userid' && value && !whose(value)) return null;
     if (!value || ASIDE.test(key)) continue;
+    // Plezy's Next Up names a moment a year back (NextUpDateCutoff), new to the microsecond at every ask: AIOMetadata does not read it
+    // (4.2.3 to 4.3.2), so it is left out of the copy's name, as an aside is; a value that is no date is only passed on.
+    if (kind === 'nextup' && key === 'nextupdatecutoff') {if (!CUTOFF.test(value)) return null; continue;}
     // AIOMetadata reads a name with its first letter either way, and no other spelling of it.
     const as = name[0].toUpperCase() + name.slice(1), had = said.get(key);
     if (had && had.name !== as) return null;
@@ -197,6 +201,11 @@ export async function ticketOf(env: Env, url: URL, lower: string, seat: {hub: st
   return {hub: seat.hub, person: seat.person, setup: seat.setup, id: (await sha(`${app}\n${ask}`)).slice(0, 32), ask, app, parent, own, acts: await acting(parent, views, own, kind), views, deep: Number(said.get('startindex')?.values[0] ?? 0) > DEEP, kind};
 }
 
+/* A copy of Continue Watching, Next Up or Upcoming as a whole list, in SQL, of the copy `k`: never one show's, one season's or one
+   library's, nor a page past the first. What stands in for the apps when their server is down and what the site shows then
+   (keptLists), so they are kept before anything else of a person's (keep: they are small, one per app and list). */
+const wholeList = (k: string) => `((${k}.ask LIKE '/UserItems/Resume%' OR ${k}.ask LIKE '/Shows/NextUp%' OR ${k}.ask LIKE '/Shows/Upcoming%')
+  AND ${k}.ask NOT LIKE '%ParentId=%' AND ${k}.ask NOT LIKE '%SeriesId=%' AND ${k}.ask NOT LIKE '%SeasonId=%' AND ${k}.ask NOT LIKE '%StartIndex=%')`;
 /* ---------- the copy ---------- */
 /* What is kept for a request, and what decides whether it may be used: read in one go as the request comes, so it goes by what is
    so now. `body`: only of a copy that may be used at once. `stands`: the copy may stand in while the server is down. `behind`: a copy
@@ -310,15 +319,15 @@ export async function keep(env: Env, ticket: Ticket, was: Look, asked: number, t
     // Larger than their share: not kept, and one from before goes rather than be shown for days. Else the ones used longest ago, past the
     // most they may keep: never one used in the last RECENT (a Home being opened now) for this one, which then waits for room. (A Home
     // larger than their share is then kept as far as it fits, not lost whole each time it is opened, as it would be in order of use.)
-    // Pages past Home go first, before any of their Home's. (A page past Home kept already changes little in size from one answer to
+    // Continue Watching, Next Up and Upcoming as whole lists stay above all (wholeList). Then pages past Home go first, before any of their Home's. (A page past Home kept already changes little in size from one answer to
     // the next: the two that read all their copies run for a new one only.) Each of those two reads their copies only when they are
     // past what they may keep, by the counts kept with their row (migration 0082; PAST): under it, none would go. (No row: it reads them.)
     env.DB.prepare(`DELETE FROM kept WHERE hub = ?1 AND person = ?2 AND id = ?3 AND at < ?4 AND ?5 > ${share(6, 7, 8, part)}`).bind(hub, person, id, asked, bytes.byteLength, most, siteOf(env), Date.now() - AGE),
     ...(kind && had ? [] : [env.DB.prepare(`DELETE FROM kept WHERE hub = ?1 AND person = ?2 AND id IN (SELECT id FROM (SELECT id, row_number() OVER w AS n, sum(size) OVER (w ROWS UNBOUNDED PRECEDING) AS total
-      FROM (SELECT k.id, k.used, k.at, k.down, octet_length(k.body) AS size, CASE WHEN k.id = ?6 THEN 1 WHEN k.used > ?8 THEN 0 ELSE 2 END AS rank FROM ${PAST} WHERE k.hub = ?1 AND k.person = ?2 AND (c.person IS NULL OR NOT (c.copies <= ?3 AND c.bytes <= ${share(4, 5, 7, 1)}))) WINDOW w AS (ORDER BY down, rank, used DESC, at DESC, id)) WHERE (n > ?3 OR total > ${share(4, 5, 7, 1)}))`).bind(hub, person, COPIES, EACH_PERSON, siteOf(env), id, Date.now() - AGE, Date.now() - RECENT)]),
-    // And of the pages past Home, at most DOWN_COPIES and a third of the share: the ones used last, this one first.
+      FROM (SELECT k.id, k.used, k.at, k.down, octet_length(k.body) AS size, CASE WHEN k.id = ?6 THEN 1 WHEN k.used > ?8 THEN 0 ELSE 2 END AS rank, ${wholeList('k')} AS whole FROM ${PAST} WHERE k.hub = ?1 AND k.person = ?2 AND (c.person IS NULL OR NOT (c.copies <= ?3 AND c.bytes <= ${share(4, 5, 7, 1)}))) WINDOW w AS (ORDER BY whole DESC, down, rank, used DESC, at DESC, id)) WHERE (n > ?3 OR total > ${share(4, 5, 7, 1)}))`).bind(hub, person, COPIES, EACH_PERSON, siteOf(env), id, Date.now() - AGE, Date.now() - RECENT)]),
+    // And of the pages past Home, at most DOWN_COPIES and a third of the share: whole lists first (wholeList), then this one, then the ones used last.
     ...(kind && !had ? [env.DB.prepare(`DELETE FROM kept WHERE hub = ?1 AND person = ?2 AND down = 1 AND id IN (SELECT id FROM (SELECT id, row_number() OVER w AS n, sum(size) OVER (w ROWS UNBOUNDED PRECEDING) AS total
-      FROM (SELECT k.id, k.used, k.at, octet_length(k.body) AS size FROM ${PAST} WHERE k.hub = ?1 AND k.person = ?2 AND k.down = 1 AND (c.person IS NULL OR NOT (c.down_copies <= ?3 AND c.down_bytes <= ${share(4, 5, 7, DOWN_SHARE)}))) WINDOW w AS (ORDER BY id != ?6, used DESC, at DESC, id)) WHERE (n > ?3 OR total > ${share(4, 5, 7, DOWN_SHARE)}))`).bind(hub, person, DOWN_COPIES, most, siteOf(env), id, Date.now() - AGE)] : [])];
+      FROM (SELECT k.id, k.used, k.at, octet_length(k.body) AS size, ${wholeList('k')} AS whole FROM ${PAST} WHERE k.hub = ?1 AND k.person = ?2 AND k.down = 1 AND (c.person IS NULL OR NOT (c.down_copies <= ?3 AND c.down_bytes <= ${share(4, 5, 7, DOWN_SHARE)}))) WINDOW w AS (ORDER BY whole DESC, id != ?6, used DESC, at DESC, id)) WHERE (n > ?3 OR total > ${share(4, 5, 7, DOWN_SHARE)}))`).bind(hub, person, DOWN_COPIES, most, siteOf(env), id, Date.now() - AGE)] : [])];
 }
 /* Their server says there is no such thing (a 404, as it does of every row in some of its outages) of something kept: noted, and the
    copy stands in. Let go once it is gone for good: a library no longer among their libraries, as they answered since it was kept; or
@@ -557,8 +566,7 @@ export async function keptLists(env: Env, hub: string, person: string, time = Da
   const rows = (await env.DB.prepare(`SELECT which, body, at FROM (SELECT which, body, at, row_number() OVER (PARTITION BY which ORDER BY at > newest - 3600000 DESC, titles DESC, at DESC) AS n
     FROM (SELECT ${which} AS which, k.body, k.at, k.titles, max(k.at) OVER (PARTITION BY ${which}) AS newest
       FROM kept k JOIN people p ON p.hub = k.hub AND p.id = k.person JOIN hubs h ON h.id = p.hub LEFT JOIN groups g ON g.hub = p.hub AND g.id = p.grp JOIN secrets s ON s.hub = p.hub AND s.owner = p.id AND s.kind = 'aiom'
-      WHERE k.hub = ?1 AND k.person = ?2 AND (k.ask LIKE '/UserItems/Resume%' OR k.ask LIKE '/Shows/NextUp%' OR k.ask LIKE '/Shows/Upcoming%')
-        AND k.ask NOT LIKE '%ParentId=%' AND k.ask NOT LIKE '%SeriesId=%' AND k.ask NOT LIKE '%SeasonId=%' AND k.ask NOT LIKE '%StartIndex=%'
+      WHERE k.hub = ?1 AND k.person = ?2 AND ${wholeList('k')}
         AND k.v = ?3 AND k.setup = ${SETUP} AND k.lim = ${LIMIT} AND k.at > ?4 AND NOT EXISTS (SELECT 1 FROM kept_people WHERE hub = ?1 AND person IN (?2, '') AND void >= k.at))) WHERE n = 1`)
     .bind(hub, person, RECIPE, time - AGE).all<{which: SiteList; body: string; at: number}>()).results;
   const out: Partial<Record<SiteList, {body: string; at: number}>> = {};

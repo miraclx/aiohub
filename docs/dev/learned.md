@@ -2335,7 +2335,20 @@ notifications, GR the source graph, TS the test suite, VR the right file first, 
   let go). Where they got to is the hub's own record since (resumed), and a title finished since leaves Continue Watching. Each such
   shelf says "As it was 2 h ago. Your server couldn't be read just now." (their, on someone else's), and the lead becomes "As your
   server has them, or last had them." Refused with no copy: blank, as before (the line above says why). Upcoming has no `resumed`.
-- Code: `worker/approws.ts` (seatOf, appRows; look.ts reads its seat from it), `worker/kept.ts` (keptLists, resumed), `worker/api.ts` ('firstrows'), `src/home.tsx` (FirstRow,
+- Amended 20 Dec (found building the above): the copies to stand in were thin. On prod, whole lists were kept for Continue Watching
+  for 9 people, Next Up for 2 and Upcoming for 1, while three days of asks (17 to 20 Dec) had Next Up asked whole by Odin (6
+  clients), Strand (9) and Plezy (1), and Upcoming by Odin (5) and Strand (7). Two causes. (1) Continue Watching and Next Up are
+  pages past Home, which a person keeps 60 of and a third of their share of bytes, the ones used longest ago going; every title and
+  episode list an app opens is one too, and a Next Up whose answer did not change is not marked used again for REFRESH (one write,
+  not one an open), so it went first. The owner's copies that day were all from the last three hours, 8 MB in all, his share: his
+  Odin's lists were gone though his server answered them (Next Up 60 titles, Upcoming 15). (2) Plezy names NextUpDateCutoff, a
+  moment a year back that changes to the microsecond at every ask, which no copy was made for (a name not known is only passed on),
+  so its whole Next Up was never kept. Now: Continue Watching, Next Up and Upcoming as whole lists (wholeList: no show, season or
+  library, the first page) are kept above everything else of a person's, in both orders that let copies go: small, one per app and
+  list, and the ones that matter when their server is down. NextUpDateCutoff on Next Up is left out of the copy's name, as an aside
+  is: AIOMetadata does not read it (4.2.3 to 4.3.2); a value that is no date is only passed on, as before. (An empty list is still
+  never kept: most people's whole Next Up or Upcoming may simply be empty, and then there is nothing to stand in.)
+- Code: `worker/approws.ts` (seatOf, appRows; look.ts reads its seat from it), `worker/kept.ts` (keptLists, resumed, wholeList, keep, ticketOf), `worker/api.ts` ('firstrows'), `src/home.tsx` (FirstRow,
   AppRow, AppSheet, SeenCard), `src/ui.tsx` (Sheet, wide), `src/styles.css` (.shelf), `src/pages.tsx`, `src/sample/fake.ts`,
   `tests/api.test.mjs`, `tests/browser.mjs`
 - Home: [features.md](features.md), Home and rows.
