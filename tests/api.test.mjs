@@ -26,7 +26,7 @@ beforeEach(() => offMidnight());
 // setup of their own (`refusePlayers`).
 const uuidOf = n => `${String(n).padStart(8, '0')}-0000-4000-8000-0000000000aa`, AIOM_ITEM = 'a1110100-0000-eaf7-78ff-ffffff010000';
 // Every request the stand-ins are sent is logged (`asked`, method and path), so a test can say nothing was asked of them.
-const fake = {signIns: 0, upSignIns: 0, upValid: '', creates: 0, made: 0, refuseAll: false, refusePlayers: false, configs: new Map(), homes: new Map(), asked: [], introdb: [], introdbMode: 'ok'};
+const fake = {signIns: 0, upSignIns: 0, upValid: '', creates: 0, made: 0, refuseAll: false, refusePlayers: false, configs: new Map(), homes: new Map(), asked: [], playbackBodies: [], introdb: [], introdbMode: 'ok'};
 // IntroDB's answers by IMDb id (two as it gave them on 30 Nov 2026, one made up with a scene inside the credits); any other film
 // has nothing. `introdbMode`: 'fail' answers 500, 'slow' answers after 3.5 s. Every request it is sent is kept whole (`introdb`).
 /* AIOMetadata's id for a film, a show or an episode (under its show), by its IMDb id or, given a number, its TMDB id (worker/here.ts). */
@@ -192,7 +192,10 @@ http.createServer(async (request, answer) => {
     // A title's skip markers, as AIOMetadata answers them: its own where it has them (none for a film), else none.
     if (rest.startsWith('/MediaSegments/')) {const items = TITLES[rest.split('/')[2].split('?')[0]]?.Segments ?? []; return send(200, {Items: items, TotalRecordCount: items.length, StartIndex: 0});}
     const offered = /^\/Items\/([^/?]+)\/(?:PlaybackInfo|MediaSources)(?:\?|$)/.exec(rest);
-    if (offered && TITLES[offered[1]]?.MediaSources) return send(200, {MediaSources: TITLES[offered[1]].MediaSources, PlaySessionId: 'ps1'});
+    if (offered && TITLES[offered[1]]?.MediaSources) {
+      if (rest.includes('/PlaybackInfo')) fake.playbackBodies.push({item: offered[1], query: new URL(rest, UP).searchParams.get('EnableRequiredHttpHeaders'), body: body?.EnableRequiredHttpHeaders, asked: {...body}});
+      return send(200, {MediaSources: TITLES[offered[1]].MediaSources, PlaySessionId: 'ps1'});
+    }
     // One title by its Id: a version's Id is no title's, so it is not found, as a server says it.
     const one = request.method === 'GET' ? /^\/(?:Users\/[^/]+\/)?Items\/([^/?]+)(?:\?|$)/.exec(rest)?.[1] : '';
     if (one && !TITLES[one] && Object.values(TITLES).some(title => title.MediaSources?.some(source => source.Id === one))) return send(404, {});
@@ -2857,6 +2860,10 @@ test('a daily limit: a share of the hub’s daily budget, set by the manager for
 
   // No limit anywhere and no allowance set: nothing gated, nothing said.
   let app = await ada(); await browse(app, 6); await plays(app);
+  // The hub asks AIOMetadata not to hide versions that carry RequiredHttpHeaders, generically for every app and addon.
+  assert.equal(fake.playbackBodies.at(-1)?.body, true, 'POST PlaybackInfo carries EnableRequiredHttpHeaders');
+  assert.equal(await versions(app) && (await ask(app, 'GET', '/Items/film-gate/PlaybackInfo?UserId=x')).status, 200);
+  assert.equal(fake.playbackBodies.at(-1)?.query, 'true', 'GET PlaybackInfo carries EnableRequiredHttpHeaders');
   const before = await state(); assert.equal(before.busy, undefined); assert.ok(before.people.every(one => !one.over)); assert.deepEqual([before.budget, before.allowance, before.dailyBudget], [0, 0, 0]);
   // A share is a whole percent in steps of 5, up to 100; a budget a whole number of requests.
   for (const bad of [3, 105, -5, 12.5, '40']) assert.equal((await owner('PUT', '/api/hub', {...before, defaults: {...before.defaults, dailyShare: bad}, order: before.groups.map(one => one.id), v: before.v})).status, 400, String(bad));
@@ -3158,10 +3165,15 @@ test('profile circles: a gate credential lists only its people, a person PIN is 
     assert.equal((await owner('POST', `/api/circles/${c1.id}/order`, {members: ['ada', 'ben']})).status, 200);
     assert.deepEqual((await owner('GET', '/api/state')).body.hub.circles.find(circle => circle.id === c1.id).members.map(member => member.id), ['ada', 'ben']);
     // A share link lets any signed-in hub person join without exposing the hub's people; rotating the link retires the old one.
-    const firstLink = await guest('GET', `/api/circles/${c1.id}/link`); assert.equal(firstLink.status, 200); assert.match(firstLink.body.link, /#\/circle\/ci[\w-]+$/);
+    const firstLink = await guest('GET', `/api/circles/${c1.id}/link`); assert.equal(firstLink.status, 200); assert.match(firstLink.body.link, /#\/circle\/ci[\w-]+$/); assert.match(firstLink.body.code, /^[a-z0-9]{6}$/);
     const firstToken = firstLink.body.link.split('/circle/')[1];
     assert.deepEqual((await benSite('POST', '/api/circles/link', {token: firstToken})).body, {circle: {id: c1.id, name: 'Test Circle'}, member: true});
-    const secondLink = await guest('POST', `/api/circles/${c1.id}/link`, {}); assert.equal(secondLink.status, 200); assert.notEqual(secondLink.body.link, firstLink.body.link);
+    // A short join code works the same way from Connect, and rotates with the link.
+    assert.equal((await benSite('POST', '/api/circles/code', {code: 'zzzzzz'})).status, 404);
+    assert.deepEqual((await benSite('POST', '/api/circles/code', {code: firstLink.body.code.toUpperCase()})).body, {circle: {id: c1.id, name: 'Test Circle'}, joined: true, already: true});
+    assert.equal((await owner('POST', '/api/circles/code', {code: firstLink.body.code})).status, 403);
+    const secondLink = await guest('POST', `/api/circles/${c1.id}/link`, {}); assert.equal(secondLink.status, 200); assert.notEqual(secondLink.body.link, firstLink.body.link); assert.match(secondLink.body.code, /^[a-z0-9]{6}$/); assert.notEqual(secondLink.body.code, firstLink.body.code);
+    assert.equal((await benSite('POST', '/api/circles/code', {code: firstLink.body.code})).status, 404);
     const linkToken = secondLink.body.link.split('/circle/')[1];
     assert.equal((await benSite('POST', '/api/circles/link', {token: firstToken})).status, 404);
     assert.equal((await owner('POST', '/api/circles/link', {token: linkToken})).status, 403);
@@ -3174,7 +3186,7 @@ test('profile circles: a gate credential lists only its people, a person PIN is 
     assert.equal((await call('GET', '/Users/Me', undefined, gateToken)).status, 401);
     assert.equal((await call('GET', '/Users/Public')).status, 200); assert.deepEqual((await call('GET', '/Users/Public')).body, []);
     const roster = await call('GET', '/AIOStreams/Users', undefined, gateToken); assert.equal(roster.status, 200);
-    assert.deepEqual(roster.body.map(entry => entry.user.Name), [adav.name, benn.name]); assert.deepEqual(roster.body.map(entry => entry.user.Id), [adaJf, benJf]);
+    assert.deepEqual(roster.body.map(entry => entry.user.Name), [adav.name, 'Benny']); assert.deepEqual(roster.body.map(entry => entry.user.Id), [adaJf, benJf]);
     assert.deepEqual(roster.body.map(entry => entry.needs), ['pin', null]);
     for (const entry of roster.body) {
       assert.equal(entry.hidden, false); assert.equal(typeof entry.user.PrimaryImageTag, 'string'); assert.match(entry.avatar, new RegExp(`/Users/${entry.user.Id}/Images/Primary\\?tag=`));
@@ -3226,7 +3238,7 @@ test('profile circles: a gate credential lists only its people, a person PIN is 
     assert.equal((await guest('POST', `/api/circles/${c2.id}/join`, {})).status, 200);
     assert.deepEqual((await guest('GET', '/api/state')).body.hub.circles.map(circle => circle.id).sort(), [c1.id, c2.id].sort());
     const gate2 = await call('POST', '/Users/AuthenticateByName', {Username: made2.body.username, Pw: made2.body.password}, undefined, 'circle-tv-2'); assert.equal(gate2.status, 200);
-    const roster2 = await call('GET', '/AIOStreams/Users', undefined, gate2.body.AccessToken, 'circle-tv-2'); assert.deepEqual(roster2.body.map(entry => entry.user.Name), [benn.name, adav.name]);
+    const roster2 = await call('GET', '/AIOStreams/Users', undefined, gate2.body.AccessToken, 'circle-tv-2'); assert.deepEqual(roster2.body.map(entry => entry.user.Name), ['Benny', adav.name]);
     // Rotation by the owner changes only the password, revokes that circle's gates and person tokens, and leaves the username and other circles alone.
     const rotate1 = await guest('POST', `/api/circles/${c1.id}/rotate`, {}); assert.equal(rotate1.status, 200); assert.equal(rotate1.body.username, c1User); assert.notEqual(rotate1.body.password, c1Pass);
     assert.equal((await call('POST', '/Users/AuthenticateByName', {Username: c1User, Pw: c1Pass})).status, 401);
@@ -3269,7 +3281,7 @@ test('profile circles: a gate credential lists only its people, a person PIN is 
     await benSite('PUT', '/api/people/ben/alias', {name: ''}).catch(() => {});
     await guest('DELETE', '/api/people/ada/pin').catch(() => {});
     for (const id of circles) await owner('DELETE', `/api/circles/${id}`).catch(() => {});
-    restoreAttempts(); sql("DELETE FROM attempts WHERE key LIKE 'circle-pin:%' OR key LIKE 'quick-pin:%' OR key LIKE 'quick-circle:%'"); sql("DELETE FROM circle_gates WHERE device LIKE 'circle-tv%' OR device = 'quick-tv'"); sql("DELETE FROM devices WHERE device LIKE 'circle-tv%' OR device = 'quick-tv'");
+    restoreAttempts(); sql("DELETE FROM attempts WHERE key LIKE 'circle-pin:%' OR key LIKE 'quick-pin:%' OR key LIKE 'quick-circle:%' OR key LIKE 'circle-code:%'"); sql("DELETE FROM circle_gates WHERE device LIKE 'circle-tv%' OR device = 'quick-tv'"); sql("DELETE FROM devices WHERE device LIKE 'circle-tv%' OR device = 'quick-tv'");
   }
 });
 test('audio and subtitle settings reach every AIOStreams user and configuration read, and overwrite what an app tries to save, while other configuration stays', async () => {

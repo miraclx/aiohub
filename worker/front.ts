@@ -2310,14 +2310,14 @@ async function avatarFor(env: Env, hub: string, id: string, token: string): Prom
   if (lower === 'me' || lower === '') {
     const tokenId = token ? await sha(token) : '';
     if (tokenId) {
-      const held = await env.DB.prepare('SELECT p.name FROM devices d JOIN people p ON p.hub = d.hub AND p.id = d.person WHERE d.hub = ? AND d.id = ? AND p.left_at = 0 UNION ALL SELECT c.name FROM circle_gates g JOIN circles c ON c.hub = g.hub AND c.id = g.circle WHERE g.hub = ? AND g.id = ? LIMIT 1').bind(hub, tokenId, hub, tokenId).first<{name: string}>();
+      const held = await env.DB.prepare("SELECT coalesce(nullif(json_extract(p.data, '$.alias'), ''), p.name) AS name FROM devices d JOIN people p ON p.hub = d.hub AND p.id = d.person WHERE d.hub = ? AND d.id = ? AND p.left_at = 0 UNION ALL SELECT c.name FROM circle_gates g JOIN circles c ON c.hub = g.hub AND c.id = g.circle WHERE g.hub = ? AND g.id = ? LIMIT 1").bind(hub, tokenId, hub, tokenId).first<{name: string}>();
       name = held?.name;
     }
     if (!name) return json(404, {Message: 'Not found'});
   } else if (lower.startsWith('circle-')) {
     name = (await env.DB.prepare('SELECT name FROM circles WHERE hub = ? AND id = ?').bind(hub, wanted.slice(7)).first<{name: string}>())?.name;
   } else {
-    name = (await env.DB.prepare('SELECT name FROM people WHERE hub = ? AND lower(jf) = lower(?) AND left_at = 0').bind(hub, wanted).first<{name: string}>())?.name;
+    name = (await env.DB.prepare("SELECT coalesce(nullif(json_extract(data, '$.alias'), ''), name) AS name FROM people WHERE hub = ? AND lower(jf) = lower(?) AND left_at = 0").bind(hub, wanted).first<{name: string}>())?.name;
   }
   return name ? await avatarPng(name) : json(404, {Message: 'Not found'});
 }
@@ -2336,9 +2336,9 @@ const gateUser = (circle: {id: string; name: string}, display: string, serverId:
 };
 /* The people a circle's picker offers: active members only, in the order whoever manages the circle set. `pin`: whether that person has a profile PIN. */
 async function circlePeople(env: Env, hub: string, circle: string) {
-  const rows = await env.DB.prepare(`SELECT p.id, p.jf, p.name, EXISTS (SELECT 1 FROM person_pins x WHERE x.hub = p.hub AND x.person = p.id) AS pin FROM circle_members m JOIN people p ON p.hub = m.hub AND p.id = m.person
-    WHERE m.hub = ? AND m.circle = ? AND p.left_at = 0 ORDER BY m.position, m.joined, p.name`).bind(hub, circle).all<{id: string; jf: string; name: string; pin: number}>();
-  return rows.results;
+  const rows = await env.DB.prepare(`SELECT p.id, p.jf, p.name, json_extract(p.data, '$.alias') AS alias, EXISTS (SELECT 1 FROM person_pins x WHERE x.hub = p.hub AND x.person = p.id) AS pin FROM circle_members m JOIN people p ON p.hub = m.hub AND p.id = m.person
+    WHERE m.hub = ? AND m.circle = ? AND p.left_at = 0 ORDER BY m.position, m.joined, p.name`).bind(hub, circle).all<{id: string; jf: string; name: string; alias: string | null; pin: number}>();
+  return rows.results.map(person => ({...person, name: person.alias || person.name}));
 }
 async function circleRoster(env: Env, hub: string, circle: string, serverName: string, base: string) {
   const serverId = await serverIdFor(env, hub), people = await circlePeople(env, hub, circle);
@@ -2346,7 +2346,7 @@ async function circleRoster(env: Env, hub: string, circle: string, serverName: s
 }
 /* What a person token without a circle sees in the picker: only themselves, as before. */
 async function selfRoster(env: Env, hub: string, serverName: string, personId: string, base: string) {
-  const person = await env.DB.prepare('SELECT id, jf, name FROM people WHERE hub = ? AND id = ? AND left_at = 0').bind(hub, personId).first<{id: string; jf: string; name: string}>();
+  const person = await env.DB.prepare("SELECT id, jf, coalesce(nullif(json_extract(data, '$.alias'), ''), name) AS name FROM people WHERE hub = ? AND id = ? AND left_at = 0").bind(hub, personId).first<{id: string; jf: string; name: string}>();
   return person ? [{user: await nativeUser(env, hub, serverName, person, false), avatar: `${base}/Users/${encodeURIComponent(person.jf)}/Images/Primary?tag=${avatarTag(person.name)}`, hidden: false, needs: null}] : null;
 }
 /* Whether a profile PIN opens: no PIN set, 'ok'; the right one, 'ok'; a wrong one, 'bad' and counted; too many tries, 'blocked'. */
@@ -2372,8 +2372,8 @@ async function circleToken(request: Request, env: Env, hub: string, found: Found
   if (!circle) return json(403, {Message: 'Not available here'});
   const exists = await env.DB.prepare('SELECT id FROM circles WHERE hub = ? AND id = ?').bind(hub, circle).first<{id: string}>();
   if (!exists) return json(401, {Message: 'Unauthorized'});
-  const target = await env.DB.prepare(`SELECT p.id, p.jf, p.name FROM circle_members m JOIN people p ON p.hub = m.hub AND p.id = m.person
-    WHERE m.hub = ? AND m.circle = ? AND p.left_at = 0 AND lower(p.jf) = ?`).bind(hub, circle, wanted).first<{id: string; jf: string; name: string}>();
+  const target = await env.DB.prepare(`SELECT p.id, p.jf, p.name, json_extract(p.data, '$.alias') AS alias FROM circle_members m JOIN people p ON p.hub = m.hub AND p.id = m.person
+    WHERE m.hub = ? AND m.circle = ? AND p.left_at = 0 AND lower(p.jf) = ?`).bind(hub, circle, wanted).first<{id: string; jf: string; name: string; alias: string | null}>();
   if (!target) return json(404, {Message: 'User not found'});
   const pin = await pinOpens(request, env, hub, target.id, sent.Pw);
   if (pin === 'blocked') return json(429, {Message: 'Too many tries. Wait ten minutes.'});
@@ -2387,13 +2387,13 @@ async function circleToken(request: Request, env: Env, hub: string, found: Found
     if (!old) return json(401, {Message: 'Unauthorized'});
     client = {device: old.device, app: old.app, name: old.name};
   }
-  const minted = await letIn(env, hub, target, client, whereOf(request, env), base, {circle, ...(old ? {replace: {id: old.id, ref: old.ref, created: old.created}} : {})});
+  const minted = await letIn(env, hub, {...target, name: target.alias || target.name}, client, whereOf(request, env), base, {circle, ...(old ? {replace: {id: old.id, ref: old.ref, created: old.created}} : {})});
   if (minted.status !== 200) return minted;
   const answer = await minted.json() as {AccessToken?: string}, token = answer.AccessToken ?? '';
   if (!token) return json(502, {Message: 'Couldn’t sign in just now. Try again in a few minutes.'});
   if (auth.kind === 'gate') await env.DB.prepare('DELETE FROM circle_gates WHERE id = ? AND hub = ?').bind(auth.gate.id, hub).run();
   const hasPin = !!(await env.DB.prepare('SELECT 1 FROM person_pins WHERE hub = ? AND person = ?').bind(hub, target.id).first());
-  const user = await nativeUser(env, hub, found.name, target, hasPin), serverId = await serverIdFor(env, hub);
+  const user = await nativeUser(env, hub, found.name, {...target, name: target.alias || target.name}, hasPin), serverId = await serverIdFor(env, hub);
   return json(200, {User: user, SessionInfo: sessionInfoFor(user.Id, user.Name, client), AccessToken: token, ServerId: serverId});
 }
 async function signIn(request: Request, env: Env, hub: string, base: string): Promise<Response> {
@@ -2403,11 +2403,11 @@ async function signIn(request: Request, env: Env, hub: string, base: string): Pr
   const key = guesses(request, `app:${hub}:${username.slice(0, 40)}`);
   if (await blocked(env, key)) return json(429, {Message: 'Too many tries. Wait ten minutes.'});
   // (Not someone who left the hub: their app password was replaced as they left, and nothing of theirs plays until they are back.)
-  const person = await env.DB.prepare('SELECT id, jf, name FROM people WHERE hub = ? AND login = ? AND left_at = 0').bind(hub, username).first<{id: string; jf: string; name: string}>();
+  const person = await env.DB.prepare("SELECT id, jf, name, json_extract(data, '$.alias') AS alias FROM people WHERE hub = ? AND login = ? AND left_at = 0").bind(hub, username).first<{id: string; jf: string; name: string; alias: string | null}>();
   if (person) {
     const signin = await getSecret<{password: string}>(env, hub, person.id, 'signin');
     if (!signin || !await same(String(sent.Pw ?? ''), signin.password)) {await failed(env, key); return wrong;}
-    return letIn(env, hub, person, clientOf(request), whereOf(request, env), base);
+    return letIn(env, hub, {...person, name: person.alias || person.name}, clientOf(request), whereOf(request, env), base);
   }
   // A circle login is only a gate: it answers with a short-lived gate token and a placeholder user, never a device or a playable seat.
   const circle = await env.DB.prepare('SELECT id, name, login, pass FROM circles WHERE hub = ? AND login = ?').bind(hub, username).first<{id: string; name: string; login: string; pass: string}>();
@@ -2476,10 +2476,10 @@ async function quick(request: Request, env: Env, hub: string, url: URL, lower: s
     return json(200, {User: user, SessionInfo: sessionInfoFor(user.Id, user.Name, client), AccessToken: token, ServerId: serverId});
   }
   if (!row.person) return json(401, {Message: 'Not approved yet'});
-  const person = await env.DB.prepare('SELECT id, jf, name FROM people WHERE hub = ? AND id = ? AND left_at = 0').bind(hub, row.person).first<{id: string; jf: string; name: string}>();
+  const person = await env.DB.prepare("SELECT id, jf, name, json_extract(data, '$.alias') AS alias FROM people WHERE hub = ? AND id = ? AND left_at = 0").bind(hub, row.person).first<{id: string; jf: string; name: string; alias: string | null}>();
   if (!person) return json(401, {Message: 'Not approved'});
   await env.DB.prepare('DELETE FROM quick WHERE secret = ?').bind(await sha(secret)).run();
-  return letIn(env, hub, person, {device: row.device, app: row.app, name: row.name}, whereOf(request, env), base);
+  return letIn(env, hub, {...person, name: person.alias || person.name}, {device: row.device, app: row.app, name: row.name}, whereOf(request, env), base);
 }
 
 export async function front(request: Request, site: Env, ctx: ExecutionContext, url: URL, code: string, path: string): Promise<Response> {
@@ -2637,6 +2637,19 @@ export async function front(request: Request, site: Env, ctx: ExecutionContext, 
   // library by library. So a watched list asked for under one of the person's own top-level libraries is answered from all of
   // what they have watched. Anything else under a parent (a show, a season, a folder) is passed on as asked.
   let search = url.search;
+  // Any stream addon may attach RequiredHttpHeaders (a Referer, say) to a version. AIOMetadata passes them on only when asked to
+  // with this flag; avoid that gate for every app request, and the app decides whether it honours RequiredHttpHeaders. Purely generic:
+  // nothing here knows which addon or header.
+  if (seat?.kind === VIA && PLAYBACK_INFO.test(lower)) {
+    if (request.method === 'POST' && body) {
+      try {
+        const given = JSON.parse(body) as unknown;
+        if (given && typeof given === 'object' && !Array.isArray(given)) body = JSON.stringify({...(given as Record<string, unknown>), EnableRequiredHttpHeaders: true});
+      } catch {/* not JSON: leave it */}
+    } else if (request.method === 'GET' && !/[?&]EnableRequiredHttpHeaders=/i.test(search)) {
+      search += `${search.includes('?') ? '&' : '?'}EnableRequiredHttpHeaders=true`;
+    }
+  }
   // Behind a gate the versions are the gate's (gated, below), so none are asked for: an app that names MediaSources in the fields it
   // asks for (Infuse) has their server look up streams for a title's details and wait for them (AIOMetadata 4.2.3, read 10 Dec);
   // without it the server answers with a stand-in version, put aside below all the same.

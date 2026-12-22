@@ -536,15 +536,30 @@ const circleLogin = async (env: Env, hub: string, name: string): Promise<string>
   return login;
 };
 const circleLinkFor = (origin: string, token: string) => `${origin}/#/circle/${token}`;
+const circleCode = async (env: Env, hub: string) => {
+  for (let n = 0; n < 20; n++) {
+    const code = newCode();
+    if (!await env.DB.prepare('SELECT 1 FROM circle_links WHERE hub = ? AND code = ?').bind(hub, code).first()) return code;
+  }
+  return bad(500, 'Could not make a join code just now. Try again.');
+};
 async function newCircleLink(env: Env, hub: string, circle: string, origin: string) {
-  const token = newToken('ci');
+  const token = newToken('ci'), code = await circleCode(env, hub);
   await env.DB.batch([env.DB.prepare('DELETE FROM circle_links WHERE hub = ? AND circle = ?').bind(hub, circle),
-    env.DB.prepare('INSERT INTO circle_links (id, hub, circle, created) VALUES (?, ?, ?, ?)').bind(await sha(token), hub, circle, now()), await putSecret(env, hub, `#circle:${circle}`, 'invite', token)]);
-  return circleLinkFor(origin, token);
+    env.DB.prepare('INSERT INTO circle_links (id, hub, circle, created, code) VALUES (?, ?, ?, ?, ?)').bind(await sha(token), hub, circle, now(), code), await putSecret(env, hub, `#circle:${circle}`, 'invite', token)]);
+  return {link: circleLinkFor(origin, token), code};
 }
 async function circleLinkOf(env: Env, hub: string, circle: string, origin: string) {
   const token = await getSecret<string>(env, hub, `#circle:${circle}`, 'invite');
-  if (token && await env.DB.prepare('SELECT 1 FROM circle_links WHERE id = ? AND hub = ? AND circle = ?').bind(await sha(token), hub, circle).first()) return circleLinkFor(origin, token);
+  if (token) {
+    const row = await env.DB.prepare('SELECT code FROM circle_links WHERE id = ? AND hub = ? AND circle = ?').bind(await sha(token), hub, circle).first<{code: string}>();
+    if (row) {
+      if (row.code) return {link: circleLinkFor(origin, token), code: row.code};
+      const code = await circleCode(env, hub);
+      await env.DB.prepare('UPDATE circle_links SET code = ? WHERE id = ? AND hub = ? AND circle = ?').bind(code, await sha(token), hub, circle).run();
+      return {link: circleLinkFor(origin, token), code};
+    }
+  }
   return await newCircleLink(env, hub, circle, origin);
 }
 const dropCircle = (env: Env, hub: string, id: string) => [
@@ -593,6 +608,20 @@ async function rotateCircle(env: Env, hub: string, circle: CircleRow) {
 async function circleAction(request: Request, env: Env, who: Who, id: string | undefined, action: string | undefined, rest: string | undefined, body: Body, origin: string) {
   const hub = who.hub.id, method = request.method, manager = !who.person;
   // Opening a shared circle link: any signed-in hub person sees the circle's name and joins; no hub roster is revealed.
+  if (id === 'code') {
+    if (method !== 'POST') return bad(404, 'Not found');
+    if (!who.person) bad(403, 'Join a circle on your own page, signed in as yourself.');
+    const code = String(body.code ?? '').trim().toLowerCase(), keys: [string, number][] = [[`circle-code:${hub}:${who.person}`, 8]];
+    if (await blocked(env, keys)) bad(429, 'Too many tries. Wait ten minutes.');
+    if (!/^[a-z0-9]{6}$/.test(code)) {await failed(env, keys); bad(404, 'No circle has that code. Check it with whoever shared it.');}
+    const found = await env.DB.prepare('SELECT l.circle, c.name FROM circle_links l JOIN circles c ON c.hub = l.hub AND c.id = l.circle WHERE l.hub = ? AND l.code = ?').bind(hub, code).first<{circle: string; name: string}>() ?? (await failed(env, keys), bad(404, 'No circle has that code. Check it with whoever shared it.'));
+    if (found) {
+      const member = !!(await env.DB.prepare('SELECT 1 FROM circle_members WHERE hub = ? AND circle = ? AND person = ?').bind(hub, found.circle, who.person).first());
+      if (!member) await env.DB.prepare('INSERT INTO circle_members (hub, circle, person, joined, position) VALUES (?, ?, ?, ?, ?)').bind(hub, found.circle, who.person, now(), await nextMemberPos(env, hub, found.circle)).run();
+      await env.DB.prepare('DELETE FROM circle_invites WHERE hub = ? AND circle = ? AND person = ?').bind(hub, found.circle, who.person).run();
+      return {circle: {id: found.circle, name: found.name}, joined: true, already: member};
+    }
+  }
   if (id === 'link') {
     if (method !== 'POST') return bad(404, 'Not found');
     if (!who.person) bad(403, 'Open this link on your own page, signed in as yourself.');
@@ -639,7 +668,7 @@ async function circleAction(request: Request, env: Env, who: Who, id: string | u
   }
   if (action === 'link' && (method === 'GET' || method === 'POST')) {
     if (!canManage) bad(403, 'Only the circle’s owner or whoever runs the hub can share this circle.');
-    return {link: method === 'POST' ? await newCircleLink(env, hub, id, origin) : await circleLinkOf(env, hub, id, origin)};
+    return method === 'POST' ? await newCircleLink(env, hub, id, origin) : await circleLinkOf(env, hub, id, origin);
   }
   if (action === 'invites' && method === 'POST') {
     if (!canManage) bad(403, 'Only the circle’s owner or whoever runs the hub can invite people.');

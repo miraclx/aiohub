@@ -131,7 +131,7 @@ active members in their saved order, and `/Users/Public` stays empty. Picking or
 mints a normal hub person token carrying the circle, replacing the previous token and moving the same device line. The hub answers
 these picker/token routes itself, never proxying upstream `/AIOStreams/Token` or leaking upstream ids. Circle passwords are stored
 hashed and sealed in the vault; rotation replaces only the password, revokes the circle's gates and circle-scoped person tokens, and
-keeps the username. Invites are a single live link (new link retires the old) or a named invitation accepted on the person's page.
+keeps the username. Invites are a single live link and 6-character join code (new link retires the old pair), entered on Connect at `POST /api/circles/code`, or a named invitation accepted on the person's page.
 Members may leave; ownership passes to the next member in order, and the last member leaving deletes the circle. The manager can make
 circles they run (owner `#hub`, no person owner) and can administer every circle: logins, password rotation, links and invites,
 adding, removing and reordering people (`POST /api/circles/:id/order`), circle order (`PUT /api/circle-order`), rename and delete.

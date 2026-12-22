@@ -69,8 +69,8 @@ Typing a password with a remote is slow, so apps offer Quick Connect instead. It
 tablet, phone or computer too. Choose Quick Connect in the app, and it shows a six-digit code. On your phone, open **Connect**, type
 the code under **Quick Connect** and press **Approve**. The app signs in as you within a few seconds.
 
-To start a device in a profile circle, open that circle under **Connect → Profile circles** and use its own Quick Connect block. If you
-have a profile PIN, type it there too. The device then opens with the circle’s people and can switch between them inside AIOStreams.
+To start a device in a profile circle, open that circle under **Connect → Profile circles** and use its own Quick Connect block. The
+device opens the circle’s profile picker; each person picks their own profile and enters their PIN there, inside the app.
 
 If the app shows a link instead, open it on your phone. The page asks who the device is for: press **Approve** next to your name, and
 the device signs in as you. If your phone isn’t signed in to your page yet, it asks for your name and your password for this site
@@ -85,17 +85,18 @@ own profile inside AIOStreams, with their own Home, history, settings and device
 anyone’s setup or play history.
 
 - **Make one** from **Connect → + New circle**. You get a circle username and password, shown in its card whenever you open it.
-- **Invite people** by sharing its link or QR code, or by typing the name of someone in the hub. Link invitations can be shared until
-a new link replaces them; named invitations wait on that person’s page until they join or you cancel it.
-- **Join** from an invitation or link on your own page. Members can leave at any time; the owner (and whoever runs the hub) can add,
-  remove or reorder members. If the owner leaves, ownership passes to the next member in order; the last member leaving deletes the
-  circle.
+- **Invite people** by sharing its link, QR code or 6-character join code. A new link replaces the old link and code. Whoever manages
+  the circle can also invite someone directly by choosing them in the hub; that invitation waits on their page until they join or it is
+  canceled.
+- **Join** from an invitation or link on your own page, or type the join code under **Connect → Profile circles → Join with a code**.
+  Members can leave at any time; the owner (and whoever runs the hub) can add, remove or reorder members. If the owner leaves,
+  ownership passes to the next member in order; the last member leaving deletes the circle.
 - **Reorder** the people in a circle by dragging them where you manage the circle; that is the order the app’s profile picker uses.
 - **Rotate password** changes the circle’s password and signs out every device signed in through it. The username stays the same.
   Deleting the circle also stops its sign-in and invite link.
 - **Profile PIN**: choose at least four digits under **Connect → Profile PIN**, under the circles. It is used only for circles,
   never for your own login or personal Quick Connect. It’s optional and asked when someone picks or switches to your profile inside
-  a circle on an AIOStreams app, and when Quick Connect starts a device in a circle.
+  a circle on an AIOStreams app, including after Quick Connect opens the circle’s profile picker.
 - Whoever runs the hub can administer every circle too: add, remove or reorder people, manage its login, password, invitations and
   links, and delete it. They never see anyone’s profile PIN.
 

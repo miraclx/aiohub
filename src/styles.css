@@ -1055,3 +1055,8 @@ label.sheet-sub { display: block; }
 .you-page .sub { margin-top: 28px; }
 .you-page .card.settings:empty { display: none; }
 .you-page .together-card { margin-top: 12px; }
+
+.join-code-line { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 8px 0 0; }
+.join-code-line code { letter-spacing: .12em; font-weight: 600; }
+.join-circle { margin-bottom: 12px; }
+.join-circle .field-row input { max-width: 180px; }

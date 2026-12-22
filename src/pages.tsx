@@ -208,8 +208,9 @@ function MemberLine({member, index, circle, reorder, mayRemove, busy, onRemove}:
 function CircleSheet({page, circle, manager = false, onClose}: {page: PageProps; circle: Circle; manager?: boolean; onClose: () => void}) {
   const {hub, toast, live} = page, at = `/api/circles/${encodeURIComponent(circle.id)}`, canManage = circle.canManage;
   const [creds, setCreds] = useState<{username: string; password: string} | null>(null), [credsFailed, setCredsFailed] = useState(false);
-  const [link, setLink] = useState(''), [linkBusy, setLinkBusy] = useState(false), [busy, setBusy] = useState(false);
+  const [link, setLink] = useState(''), [code, setCode] = useState(''), [circleName, setCircleName] = useState(circle.name), [linkBusy, setLinkBusy] = useState(false), [busy, setBusy] = useState(false);
   const [inviteName, setInviteName] = useState(''), [inviteBusy, setInviteBusy] = useState(false);
+  useEffect(() => setCircleName(circle.name), [circle.name]);
   const [addId, setAddId] = useState('');
   const [ask, setAsk] = useState<{title: string; body: string; action: string; yes: () => void} | null>(null);
   useEffect(() => {
@@ -220,12 +221,12 @@ function CircleSheet({page, circle, manager = false, onClose}: {page: PageProps;
   useEffect(() => {
     if (!canManage) return;
     let on = true;
-    void live.call<{link: string}>('GET', `${at}/link`).then(got => {if (on) setLink(got.link);}, () => {});
+    void live.call<{link: string; code: string}>('GET', `${at}/link`).then(got => {if (on) {setLink(got.link); setCode(got.code);}}, () => {});
     return () => {on = false;};
   }, [canManage, at, live]);
   const act = (work: Promise<unknown>, note: string, close = false) => {setBusy(true); void work.then(async () => {await live.reload(); toast(note); if (close) onClose();}, fail(toast)).finally(() => setBusy(false));};
   const rotate = () => {setBusy(true); void live.call<{username: string; password: string}>('POST', `${at}/rotate`, {}).then(async got => {setCreds({username: got.username, password: got.password}); await live.reload(); toast('New circle password made.');}, fail(toast)).finally(() => setBusy(false));};
-  const newLink = () => {setLinkBusy(true); void live.call<{link: string}>('POST', `${at}/link`, {}).then(got => {setLink(got.link); toast('New invite link made. The old one no longer works.');}, fail(toast)).finally(() => setLinkBusy(false));};
+  const newLink = () => {setLinkBusy(true); void live.call<{link: string; code: string}>('POST', `${at}/link`, {}).then(got => {setLink(got.link); setCode(got.code); toast('New invite link and code made. The old ones no longer work.');}, fail(toast)).finally(() => setLinkBusy(false));};
   const copy = (text: string, note = 'Copied') => {void navigator.clipboard?.writeText(text).catch(() => {}); toast(note);};
   const [inviteId, setInviteId] = useState('');
   const invites = circle.invites ?? [];
@@ -249,7 +250,7 @@ function CircleSheet({page, circle, manager = false, onClose}: {page: PageProps;
           <div><dt>Password</dt><dd>{creds ? <Secret value={creds.password} label="Circle password" onCopy={() => toast('Copied')}/> : <span className="muted small">{credsFailed ? 'Couldn’t load the password. Open the circle again.' : 'Loading…'}</span>}</dd></div>
         </dl>
         {canManage && <div className="card settings gap">
-          <Setting title="Circle name" hint="Its app username stays the same."><NameField label="Circle name" value={circle.name} onSave={value => {const next = value.trim(); if (next && next !== circle.name) act(live.call('PUT', at, {name: next}), 'Circle renamed');}}/></Setting>
+          <Setting title="Circle name" hint="Its app username stays the same."><form className="field-row narrow" onSubmit={event => {event.preventDefault(); const next = circleName.trim(); if (next && next !== circle.name && !busy) act(live.call('PUT', at, {name: next}), 'Circle renamed');}}><input aria-label="Circle name" value={circleName} maxLength={80} autoComplete="off" onChange={event => setCircleName(event.target.value)}/><button type="submit" className="ghost small" disabled={busy || !circleName.trim() || circleName.trim() === circle.name}>Save</button></form></Setting>
           <Setting title="Rotate password" hint="The old password stops working, and every device signed in through this circle is signed out. The username stays the same."><button type="button" className="ghost small" disabled={busy} onClick={() => setAsk({title: `Rotate ${circle.name}’s password?`, body: 'The old password stops working, and every device signed in through this circle is signed out. The username stays the same; everyone signs in again with the new password.', action: 'Rotate', yes: rotate})}>Rotate</button></Setting>
         </div>}
         <QuickConnect page={page} circle={circle}/>
@@ -258,20 +259,18 @@ function CircleSheet({page, circle, manager = false, onClose}: {page: PageProps;
           <div className="card share">
             <div className={`qr${link ? '' : ' wait'}`}>{link && <QRCodeSVG value={link} size={112} bgColor="#ffffff" fgColor="#111111" marginSize={2}/>}</div>
             <div className="share-text">
-              <p>Share this link or let someone scan it. Anyone signed in to the hub can join {circle.name} from it; nobody outside the circle sees its people.</p>
+              <p>Share this link, let someone scan it, or give them the join code. Anyone signed in to the hub can join {circle.name} with either; nobody outside the circle sees its people.</p>
               <code className={link ? '' : 'wait'} aria-busy={!link}>{link}</code>
+              {code && <p className="join-code-line"><span className="muted small">Join code</span><code>{code}</code><button type="button" className="ghost small" onClick={() => copy(code, 'Code copied')}>Copy code</button></p>}
               <div className="share-actions"><button type="button" className="primary" disabled={!link} onClick={() => copy(link, 'Link copied')}>Copy link</button><button type="button" className="ghost" disabled={linkBusy} onClick={newLink}>New link</button></div>
             </div>
           </div>
           <div className="card settings">
-            <Setting column title="Invite someone" hint={manager ? (invitable.length ? 'They’ll see an invitation on their own page. You can take it back until they join.' : 'Everyone in the hub is already in this circle or invited.') : 'They’ll see an invitation on their own page. You can take it back until they join.'}>
+            <Setting column title="Invite someone" hint={manager ? (invitable.length ? 'They’ll see an invitation on their own page. You can take it back until they join.' : 'Everyone in the hub is already in this circle or invited.') : 'Anyone in the hub can join with the link or join code above. You can also add people below.'}>
               {manager ? (invitable.length ? <form className="field-row invite-row" onSubmit={invite}>
                 <select aria-label="Person to invite" value={inviteId} onChange={event => setInviteId(event.target.value)}><option value="">Choose someone</option>{invitable.map(who => <option key={who.id} value={who.id}>{personName(who, false)}</option>)}</select>
                 <button type="submit" className="ghost small" disabled={inviteBusy || !inviteId}>Invite</button>
-              </form> : <span/>) : <form className="field-row invite-row" onSubmit={invite}>
-                <input aria-label="Name of someone in the hub" placeholder="Their name in the hub" maxLength={80} value={inviteName} autoComplete="off" onChange={event => setInviteName(event.target.value)}/>
-                <button type="submit" className="ghost small" disabled={inviteBusy || !inviteName.trim()}>Invite</button>
-              </form>}
+              </form> : <span/>) : <span/>}
             </Setting>
             {invites.map(waiting => <Setting key={waiting.id} title={waiting.name} hint="Invitation waiting on their page.">
               <button type="button" className="ghost small" disabled={busy} aria-label={`Cancel invitation for ${waiting.name}`} onClick={() => cancelInvite(waiting)}>Cancel</button>
@@ -523,8 +522,9 @@ function Connect({page, person, mine}: {page: PageProps; person: Person; mine: b
   const [ask, setAsk] = useState<{title: string; body: string; action: string; yes: () => void} | null>(null);
   const [creds, refresh] = useCreds(page, person), at = `/api/people/${person.id}`;
   const [busy, setBusy] = useState(false);
-  const [openId, setOpenId] = useState<string | null>(null), [making, setMaking] = useState(false);
+  const [openId, setOpenId] = useState<string | null>(null), [making, setMaking] = useState(false), [joinCode, setJoinCode] = useState(''), [joining, setJoining] = useState(false);
   const circles = (hub.circles ?? []).filter(item => mine || item.members.some(member => member.id === person.id));
+  const joinWithCode = (event: FormEvent) => {event.preventDefault(); const value = joinCode.trim(); if (!value || joining) return; setJoining(true); void live.call<{circle: {name: string}}>('POST', '/api/circles/code', {code: value}).then(async got => {setJoinCode(''); await live.reload(); toast(`Joined ${got.circle.name}`);}, fail(toast)).finally(() => setJoining(false));};
   const open = circles.find(item => item.id === openId);
   const act = (work: Promise<unknown>, note: string) => {setBusy(true); void work.then(async () => {await live.reload(); refresh(); toast(note);}, fail(toast)).finally(() => setBusy(false));};
   const copy = (text: string) => () => {void navigator.clipboard?.writeText(text).catch(() => {}); toast('Copied');};
@@ -549,6 +549,9 @@ function Connect({page, person, mine}: {page: PageProps; person: Person; mine: b
     {mine && <Guides/>}
     <h3 className="sub">Profile circles</h3>
     <p className="muted small circles-lead">One app login shared with a set of people. Each picks their own profile inside the app; a profile PIN is only used inside circles.</p>
+    {mine && <div className="card settings join-circle"><Setting title="Join with a code" hint="Type the join code someone shared with you.">
+      <form className="field-row" onSubmit={joinWithCode}><input aria-label="Circle join code" placeholder="6-character code" maxLength={6} autoComplete="off" autoCapitalize="none" value={joinCode} onChange={event => setJoinCode(event.target.value.replace(/[^a-zA-Z0-9]/g, '').toLowerCase())}/><button type="submit" className="ghost small" disabled={joining || joinCode.length !== 6}>Join</button></form>
+    </Setting></div>}
     {circles.length ? <ul className="accounts">{circles.map(item => <CircleRow key={item.id} circle={item} onOpen={() => setOpenId(item.id)}/>)}</ul>
       : <p className="muted small circles-none">{mine ? 'No circle yet. Make one for a set of people who share a TV or app sign-in, or join one with an invitation or link.' : `${person.name} isn’t in any profile circle.`}</p>}
     <button type="button" className="ghost wide" onClick={() => setMaking(true)}>+ New circle</button>
