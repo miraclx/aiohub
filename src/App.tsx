@@ -193,7 +193,7 @@ function Hubbed() {
   // and starts afresh at its first step once an unfinished one is deleted and a new code is offered.)
   if (creating || unfinished) return <Frame {...frame}><SetupPage key={hub?.code || open?.hub || ''} hub={hub ?? emptyHub()} go={go} toast={toast} update={live.update} live={live} signedIn={phase === 'in'} needCode={open?.code} linkCode={at === 'setup' ? id : undefined} offer={open?.hub && open.proof ? {hub: open.hub, proof: open.proof} : undefined}/></Frame>;
   if (!inside) return <Frame {...frame}><SignInPage live={live} toast={toast} canCreate={!!open?.signup}/></Frame>;
-  if (at === 'circle' && id) return <Frame {...frame}>{who.role === 'person' ? <CircleJoinGate token={id} live={live} toast={toast} onIn={() => {void live.reload().then(() => go('/me/circles'));}}/>
+  if (at === 'circle' && id) return <Frame {...frame}>{who.role === 'person' ? <CircleJoinGate token={id} live={live} toast={toast} onIn={() => {void live.reload().then(() => go('/me/connect'));}}/>
     : <div className="empty"><p>Open this circle link on your own page, signed in as yourself.</p><p><a className="link" href="#/">Go to People</a></p></div>}</Frame>;
   if (who.role === 'person') return <Frame page={page} {...frame} mine="#/me"><JoinPage {...page!} id={who.personId} base="/me" tab={(at === 'me' ? id : undefined) ?? 'home'}/></Frame>;
   return <Frame page={page} {...frame}/>;

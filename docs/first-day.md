@@ -28,7 +28,7 @@ Your page has a few tabs:
 
 - **Home**: the rows your apps show, in order. More on this [below](#your-home).
 - **Playback**: how titles play for you, if whoever runs your hub lets you change it. [More under Playback](watching.md#more-under-playback).
-- **Devices**: what you need to sign in your apps, and every app you’re signed in on.
+- **Connect**: what you need to sign in your apps with your own login, your profile circles, and every app you’re signed in on.
 - **Accounts**: Trakt and MDBList, if you use them.
 - **Activity**: what you’ve watched, on which device and how far.
 - **You**: your name, password and passkeys, and your daily limit if you have one. It also holds watching together,
@@ -41,21 +41,21 @@ Your name is set by whoever runs the hub. It’s also your username in your apps
 
 <img alt="Sign in to an app: the server, username and app password to type in" src="images/devices.png" width="300" align="right">
 
-Any Jellyfin app works, on a phone, a tablet, a laptop or a TV. Under **Devices**, your page shows three things to type into it:
+Any Jellyfin app works, on a phone, a tablet, a laptop or a TV. Under **Connect**, your page shows three things to type into it:
 
 - **Server**: your hub’s address for apps. Copy it from the page.
 - **Username**: your name. Capitals and spaces don’t matter.
 - **Password**: your app password.
 
 The app password is not the one you chose for this site. It’s made for you, only for apps, so a password saved in an app can never
-open your page. Whoever runs your hub can see it too, so they can help you set up a device. **Devices → Sign out everywhere**, at the
-foot of the tab, signs out every app and gives you a new app password.
+open your page. Whoever runs your hub can see it too, so they can help you set up a device. **Connect → Rotate password**, in the app
+login card, signs out every app and gives you a new app password.
 
 Then see [Your apps](apps.md) for the settings that work best in Odin, Strand, Nuvio and others.
 
 - If your page says your profile can’t sign in to a player app yet, your hub is still getting it ready. Give it a few minutes, and
   if the message stays, let whoever runs your hub know.
-- If you don’t recognise a device under **Devices**, sign it out there. Its app then has to sign in again before it can play
+- If you don’t recognise a device under **Connect**, sign it out there. Its app then has to sign in again before it can play
   anything.
 
 <br clear="right">
@@ -65,13 +65,33 @@ Then see [Your apps](apps.md) for the settings that work best in Odin, Strand, N
 <img alt="Approving a TV’s Quick Connect code on a phone" src="images/tv.png" width="300" align="right">
 
 Typing a password with a remote is slow, so a TV signs in with Quick Connect instead. Choose Quick Connect on the TV, and it shows a
-six-digit code. On your phone, open **Devices**, type the code under **On a TV** and press **Approve**. The TV signs in as you within
-a few seconds.
+six-digit code. On your phone, open **Connect**, type the code under **On a TV** and press **Approve**. The TV signs in as you within
+a few seconds. If you’re in a profile circle and want the TV to start in it, choose that circle first; if you have a profile PIN, type
+it too. The TV then opens with the circle’s people and can switch between them inside AIOStreams.
 
 If the TV shows a link instead, open it on your phone. The page asks who the TV is for: press **Approve** next to your name, and the
 TV signs in as you. If your phone isn’t signed in to your page yet, it asks for your name and your password for this site first.
 
 <br clear="right">
+
+## Profile circles
+
+A profile circle is a shared app login for a set of people, made from **Connect**. Everyone you invite joins it and still picks their
+own profile inside AIOStreams, with their own Home, history, settings and devices. A circle is only a gate: it doesn’t change
+anyone’s setup or play history.
+
+- **Make one** from **Connect → + New circle**. You get a circle username and password, shown in its card whenever you open it.
+- **Invite people** by sharing its link or QR code, or by typing the name of someone in the hub. Link invitations can be shared until
+a new link replaces them; named invitations wait on that person’s page until they join or you cancel it.
+- **Join** from an invitation or link on your own page. Members can leave at any time; an owner can remove members. If the owner
+  leaves, ownership passes to the next member; the last member leaving deletes the circle.
+- **Rotate password** changes the circle’s password and signs out every device signed in through it. The username stays the same.
+  Deleting the circle also stops its sign-in and invite link.
+- **Profile PIN**: choose at least four digits under **Connect → Profile PIN**, under the circles. It’s optional and asked when
+  someone picks or switches to your profile inside a circle on an AIOStreams app. Quick Connect asks for it once too when a TV
+  starts in the circle.
+- Whoever runs the hub can also make circles they run, adding people directly and managing the login, and can see the hub’s other
+  circles to remove members or delete them. They never see a login or invitations for a circle someone else runs.
 
 ## Notifications
 
@@ -144,6 +164,7 @@ Whoever runs your hub can see:
 
 - what you watch in your apps: how far you got, on which device, roughly where, and which version
 - your devices and your app password, so they can help you sign in an app
+- which profile circles you belong to (never the password of a circle someone else runs, or your profile PIN)
 - your Home and your settings
 - your daily rows, and why each was picked
 - whether your accounts are connected, and as whom
@@ -166,7 +187,8 @@ share shows them its name and its titles.
 ## Leaving
 
 If you want out, **You → Leave this hub** is at the foot of the page. It signs your apps out and stops your syncs. It deletes
-nothing. Your page then says only that you left.
+nothing. If you own a profile circle, ownership passes to its next member, or the circle is deleted if you were the last one. Your page
+then says only that you left.
 
 Whoever runs the hub decides what happens next. They can bring you back, and your apps then sign in again with a new app password.
 Or they can remove you, which deletes your plays, devices, settings and connected accounts.

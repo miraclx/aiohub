@@ -61,7 +61,7 @@ export interface Env {
   // How long a page's change waits for the next one before the setups are sent, in milliseconds (api.ts). Unset: 4000.
   // Read only while TEST_WHERE is '1'. Only the local test run sets it.
   PUSH_AFTER?: string;
-  // The web player the Devices page links to. Unset: https://web.aiostreams.org. Empty or 'off': no link. Set by whoever runs
+  // The web player the Connect page links to. Unset: https://web.aiostreams.org. Empty or 'off': no link. Set by whoever runs
   // the site, if they host a player of their own.
   WEB_PLAYER?: string;
   // How many requests a day the site's plan answers, every hub on this copy together (Cloudflare's Free plan: 100000, starting

@@ -47,8 +47,8 @@ export function linesOf(person: Facts, time: number): Line[] {
   else if (person.limit > 0 && person.count >= person.limit * NEAR) line('near', `near ${day(time)}`, 'Daily Limit', `You’ve used ${Math.floor(person.count / person.limit * 100)}% of today’s limit.`, '#/me/you');
   if (person.needs.includes('trakt-again')) line('trakt', 'trakt-again', 'Trakt', 'Trakt needs you to sign in again.', '#/me/accounts');
   else if (person.refused && REFUSED_SAID[person.refused]) line('refused', `refused ${person.refused}`, 'Trakt', REFUSED_SAID[person.refused], '#/me/accounts');
-  for (const need of person.needs) if (need.startsWith('silent ')) {const device = need.slice(7), app = device.split(' · ')[0] || 'one of your apps'; line('silent', need, 'Your Apps', `Looks like you’re watching on ${app}, but it isn’t sending your progress. Check it’s up to date.`, '#/me/devices');}
-  for (const player of (person.players ?? []).filter(one => usesUp(person, one, time))) line('paused', `paused ${player.device}`, 'Your Apps', `${yourDevice(player.device)} has been paused for ${spanSaid(time - player.since)}. Leave the player to save your daily limit; you’ll pick up where you left off.`, '#/me/devices');
+  for (const need of person.needs) if (need.startsWith('silent ')) {const device = need.slice(7), app = device.split(' · ')[0] || 'one of your apps'; line('silent', need, 'Your Apps', `Looks like you’re watching on ${app}, but it isn’t sending your progress. Check it’s up to date.`, '#/me/connect');}
+  for (const player of (person.players ?? []).filter(one => usesUp(person, one, time))) line('paused', `paused ${player.device}`, 'Your Apps', `${yourDevice(player.device)} has been paused for ${spanSaid(time - player.since)}. Leave the player to save your daily limit; you’ll pick up where you left off.`, '#/me/connect');
   return out;
 }
 /* What is kept between looks, by person and key (`told`) and by person and kind (`last`). */

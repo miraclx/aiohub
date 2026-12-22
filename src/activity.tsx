@@ -200,7 +200,7 @@ function brief(net?: string | null) {
 }
 /* A device as a feed says it (learned:D-AC-3): "<app> · <device>", the device's name without its owner's possessive ("Ada's MacBook Pro",
    "Adas MacBook Pro" and "Ada Lovelace's MacBook Pro" are "MacBook Pro" for Ada, whatever the case), then at most DEVICE_SHORT
-   characters, with an ellipsis. A name otherwise kept as it is (one the manager gave it under Devices, where the full name always
+   characters, with an ellipsis. A name otherwise kept as it is (one the manager gave it under Connect, where the full name always
    shows). One rule for every feed: plays, unreported plays, downloads, Watching now, and a person's, a group's and a title's. */
 const DEVICE_SHORT = 18;
 export function shortDevice(on: string, owner = '') {

@@ -514,8 +514,21 @@ button.from.own:hover { text-decoration: underline; }
 .secret { display: flex; align-items: center; gap: 8px; flex: 1; justify-content: flex-end; min-width: 0; }
 .setting.column .secret { justify-content: flex-start; }
 .creds .secret code { flex: 1; }
-.quick { padding: 16px; display: grid; gap: 4px; }
+.quick { padding: 16px; display: grid; gap: 10px; }
 .quick p { color: var(--muted); font-size: 14px; margin-top: 2px; }
+.quick .field-row { margin-top: 2px; }
+/* Connect's circles: the empty note, the Profile PIN card under the list, and an invite-by-name row. */
+.circles-none { margin: 0 2px 10px; }
+.circles-pin { margin-top: 14px; }
+.field-row.invite-row input { width: 180px !important; }
+.field-row.invite-row select { max-width: 180px; }
+.group.circles-admin { margin-top: 28px; }
+/* A manager's New circle sheet: who goes in the circle, one checkbox a person. */
+.circle-people { border: 0; margin: 0; padding: 0; min-width: 0; display: grid; gap: 8px; }
+.circle-people legend { padding: 0; font-size: 14px; font-weight: 600; }
+.people-pick { display: grid; gap: 6px; max-height: 240px; overflow-y: auto; }
+.people-pick label { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 10px; background: var(--surface); font-size: 15px; font-weight: 550; cursor: pointer; }
+.people-pick input { width: 18px; height: 18px; min-height: 0; margin: 0; padding: 0; flex: none; accent-color: var(--accent); }
 .field-row.narrow input { width: 120px !important; }
 .share { display: flex; gap: 16px; padding: 16px; align-items: center; }
 .qr { background: #fff; border-radius: 10px; padding: 4px; line-height: 0; flex-shrink: 0; }

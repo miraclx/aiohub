@@ -2336,7 +2336,7 @@ async function signIn(request: Request, env: Env, hub: string, base: string): Pr
   const display = circle.name.trim().toLowerCase() === username ? `${circle.name} circle` : circle.name, user = gateUser(circle, display, serverId);
   return json(200, {User: user, SessionInfo: sessionInfoFor(user.Id, user.Name, client), AccessToken: token, ServerId: serverId});
 }
-/* Lets one app in as a person: its own token, a line under Devices, and the sign-in answer a Jellyfin app expects. An app that signs in
+/* Lets one app in as a person: its own token, a line under Connect, and the sign-in answer a Jellyfin app expects. An app that signs in
    again from a device id of its own replaces its earlier line, as Jellyfin does. A device id another person in the hub has a line under
    too is no one install's (Nuvio sends the same one from every install), so a new sign-in with it is a line of its own and the person's
    earlier lines stay, each with its name (learned:D-PE-4). Quick Connect comes here too.

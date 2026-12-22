@@ -121,10 +121,11 @@ export interface Settings {
 }
 export type Overrides = Partial<Settings>;
 export interface Device {id: string; app: string; name: string; seen: string; place?: string; net?: string}
-/* A profile circle (worker/api.ts, worker/front.ts): a user-owned set of hub people with its own app sign-in gate. A member sees its
-   username; the manager's admin view has no credentials. `invites` are the owner's pending invitations. */
+/* A profile circle (worker/api.ts, worker/front.ts): a set of hub people with its own app sign-in gate. A member sees its username;
+   the manager sees every circle to clean up, and for a circle the manager made (`managed`, owner '#hub') also its login and member
+   controls. `invites` are a person owner's pending invitations. */
 export interface CircleMember {id: string; name: string; owner: boolean}
-export interface Circle {id: string; name: string; username?: string; owner: string; created: number; mine: boolean; members: CircleMember[]; invites?: {id: string; person: string; name: string; by: string; created: number}[]}
+export interface Circle {id: string; name: string; username?: string; owner: string; managed?: boolean; created: number; mine: boolean; members: CircleMember[]; invites?: {id: string; person: string; name: string; by: string; created: number}[]}
 export interface CircleInvite {id: string; circle: {id: string; name: string}; by: string; created: number}
 /* What a pick says of itself on the site: its key, kind and name, and what it came from (`why`, worded on the site, so a time reads
    in the viewer's own days: reasonOf). `seed`: the title it was worked out from, which can be left out for good; `keep`: the place
@@ -234,7 +235,7 @@ export function tilesOf<T extends {id: string; title: string}>(lists: T[], tiles
    and read only where it has no `home` yet (changesFrom). */
 export interface Group {v?: number; id: string; name: string; rows: Row[] | null; home?: HomeChange[]; settings: Overrides; paused?: boolean}
 export interface Addon {id: string; name: string; note: string; locked?: boolean; custom?: boolean; url?: string}
-/* Player apps known to keep their own copy of the Home rows, by the app name a device shows under Devices (matched whatever
+/* Player apps known to keep their own copy of the Home rows, by the app name a device shows under Connect (matched whatever
    the case). A label only: a quiet line beside such a device says so. No behaviour hangs off it. */
 export const KEEPS_ROWS = ['Nuvio'];
 /* A listed server's place under the top (worker/tiers.ts): the next in line, kept ready, or standing by; and whether the site's own checks
@@ -1610,7 +1611,7 @@ export const actsOn = (why?: string | null) => why === MDBLIST_REFUSED || !!refu
 /* Needs a look's line, and its notification, for someone who left the hub; what their own page says then (worker/api.ts, leftState);
    what the manager is told on bringing them back, whose app password was replaced as they left (worker/api.ts, back). */
 export const leftSaid = (name: string) => `${name} left the hub.`, LEFT_SAID = 'You left this hub. Whoever runs it can bring you back.';
-export const backSaid = (name: string) => `${name} is back. Their apps need to sign in again with the new app password, under Devices.`;
+export const backSaid = (name: string) => `${name} is back. Their apps need to sign in again with the new app password, under Connect.`;
 /* `silent`: an app of theirs that stopped reporting plays (worker/api.ts, silentQuery): by device ("Strand · Mac"), when it last reported
    one (unix seconds; null for never); `partway`, one that reports a play and then goes on playing without sending its progress. `signin`: their apps failing to sign in (worker/front.ts, signInFailed): the first failure since
    the last good sign-in, and the latest (unix seconds). */
@@ -1642,18 +1643,18 @@ export function needsOf<P extends NeedPerson>(people: P[], left: Left[], now: nu
     // (Their history being copied and stopped for now, or not yet back in their apps after their setup was made again: both put themselves
     // right, so neither is a line here nor told; Background work says each, as it says Trakt not answering: backgroundNotes, below.
     // Owner, 11 Dec: learned:D-ST-2.)
-    if (person.ready === false && person.made && time - person.made > LOOK_AFTER) add('profile', 'devices', 'Their profile can’t sign in to an app yet.');
+    if (person.ready === false && person.made && time - person.made > LOOK_AFTER) add('profile', 'connect', 'Their profile can’t sign in to an app yet.');
     // Past today's limit (worker/requests.ts): the manager can give them a little more for today. Not while they play nothing anyway:
     // paused, or their group paused (pausedOf).
     if (person.over && !pausedOf(person, groupOf.get(person.groupId ?? ''))) add('limit', 'settings', 'Reached today’s limit.', true);
-    for (const item of left) if (item.person === person.id) add(`paused ${item.device}`, 'devices', `${item.device ? item.device.replace(' · ', ' on ') : 'A player app'} has been paused for ${span(item.now - item.since)} and has used about ${roughly(item.used)} requests.`);
+    for (const item of left) if (item.person === person.id) add(`paused ${item.device}`, 'connect', `${item.device ? item.device.replace(' · ', ' on ') : 'A player app'} has been paused for ${span(item.now - item.since)} and has used about ${roughly(item.used)} requests.`);
     // An app that plays without reporting (learned:L-DL-05): until it reports again. The date in UTC, as a notification says it too.
     // One that reports a play and then plays on without sending progress (`partway`): said so, as its own case.
-    for (const item of person.silent ?? []) add(`silent ${item.device}`, 'devices', item.partway ? `Looks like they’re watching on ${item.device.replace(' · ', ' on ')}, but it stops sending their progress partway through. Ask them to check it’s up to date.`
+    for (const item of person.silent ?? []) add(`silent ${item.device}`, 'connect', item.partway ? `Looks like they’re watching on ${item.device.replace(' · ', ' on ')}, but it stops sending their progress partway through. Ask them to check it’s up to date.`
       : `Looks like they’re watching on ${item.device.replace(' · ', ' on ')}, but it isn’t sending their progress${item.since ? ` (none since ${new Date(item.since * 1000).toLocaleDateString('en-GB', {day: 'numeric', month: 'short', timeZone: 'UTC'})})` : ''}. Ask them to check it’s up to date.`);
     // Their apps failing to sign in (worker/front.ts, signInFailed: refused by the server, or its brake), only once it keeps failing:
     // failures over SIGNIN_FOR with none good since, the last within SIGNIN_LAST. A good sign-in ends it.
-    if (person.signin && person.signin.at - person.signin.since >= SIGNIN_FOR && time - person.signin.at < SIGNIN_LAST) add('signin', 'devices', SIGNIN_SAID);
+    if (person.signin && person.signin.at - person.signin.since >= SIGNIN_FOR && time - person.signin.at < SIGNIN_LAST) add('signin', 'connect', SIGNIN_SAID);
     return out;
   });
 }

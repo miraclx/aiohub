@@ -297,7 +297,7 @@ test('a write from another site is refused', async () => {
 });
 test('the manager builds a hub', async () => {
   hub = (await owner('GET', '/api/state')).body.hub;
-  assert.equal(hub.webPlayer, 'https://web.aiostreams.org', 'the web player the Devices page links to, unless the site names another');
+  assert.equal(hub.webPlayer, 'https://web.aiostreams.org', 'the web player the Connect page links to, unless the site names another');
   assert.equal(hub.groups.length, 0); assert.equal(hub.me.name, ''); assert.equal(hub.code, offer.hub);
   assert.equal((await owner('PUT', '/api/groups/family', {name: 'Family', rows: null, settings: {}})).status, 200);
   assert.equal((await owner('PUT', '/api/groups/family', {name: 'Family', rows: null, settings: {}})).status, 409);
@@ -2170,7 +2170,7 @@ test('a member’s own notifications, in words: nearing the daily limit (the sha
   assert.deepEqual(said(linesOf({...ada, count: 1000}, at)), [['limit', 'limit 2026-12-09', 'Daily Limit', 'You’ve reached today’s limit. Plays start again in about 6 hours.', '#/me/you']]);
   assert.equal(linesOf({...ada, count: 1000}, midnight + 23.5 * 3600)[0].body, 'You’ve reached today’s limit. Plays start again in under an hour.');
   assert.deepEqual(said(linesOf({...ada, limit: 0, count: 5000}, at)), [], 'no limit, nothing');
-  assert.deepEqual(said(linesOf({...ada, needs: ['trakt-again', 'silent Strand · Mac', 'limit', 'owed']}, at)), [['trakt', 'trakt-again', 'Trakt', 'Trakt needs you to sign in again.', '#/me/accounts'], ['silent', 'silent Strand · Mac', 'Your Apps', 'Looks like you’re watching on Strand, but it isn’t sending your progress. Check it’s up to date.', '#/me/devices']]);
+  assert.deepEqual(said(linesOf({...ada, needs: ['trakt-again', 'silent Strand · Mac', 'limit', 'owed']}, at)), [['trakt', 'trakt-again', 'Trakt', 'Trakt needs you to sign in again.', '#/me/accounts'], ['silent', 'silent Strand · Mac', 'Your Apps', 'Looks like you’re watching on Strand, but it isn’t sending your progress. Check it’s up to date.', '#/me/connect']]);
   for (const away of [{paused: true}, {left: true}]) assert.deepEqual(linesOf({...ada, ...away, count: 1000, needs: ['trakt-again', 'silent Strand · Mac']}, at), [], JSON.stringify(away));
   // `paused` is the hub's one rule for playing nothing now (worker/util.ts, pausedOf, beside the seat's pausedSql; the page's Needs a look
   // has a copy, src/data.ts, pausedOf): their own pause, their group's, or having left. Each case read all three ways, so none can drift;
@@ -2212,7 +2212,7 @@ test('a member’s own notifications, in words: nearing the daily limit (the sha
   // Her limit 3,000 with 1,000 used; Strand's player screen reporting every ten seconds, 360 an hour: with 10 hours to go, 3,600 more.
   const ten = midnight + 14 * 3600, twoLeft = midnight + 22 * 3600, her = {...ada, limit: 3000, count: 1000};
   const paused = (time, ago, device = 'Strand · Mac', more = {}) => linesOf({...her, ...more, players: [{device, since: time - ago, heard: time - 30, reports: Math.round((ago - 30) / 10)}]}, time);
-  assert.deepEqual(said(paused(ten, 4 * 3600)), [['paused', 'paused Strand · Mac', 'Your Apps', 'Strand on your Mac has been paused for 4 hours. Leave the player to save your daily limit; you’ll pick up where you left off.', '#/me/devices']]);
+  assert.deepEqual(said(paused(ten, 4 * 3600)), [['paused', 'paused Strand · Mac', 'Your Apps', 'Strand on your Mac has been paused for 4 hours. Leave the player to save your daily limit; you’ll pick up where you left off.', '#/me/connect']]);
   assert.deepEqual(said(paused(twoLeft, 4 * 3600)), [], 'two hours to go: 720 more, short of the 2,000 left');
   assert.deepEqual(said(paused(ten, 4 * 3600, 'Strand · Mac', {count: 2800})).map(line => line[0]), ['near', 'paused'], 'with 200 left, sooner');
   assert.deepEqual(said(paused(ten, 14 * 60)), [], 'paused under 15 minutes');
@@ -2292,7 +2292,7 @@ test('a member is told when a player of theirs sits paused and still reporting o
     sql(`UPDATE sittings SET pace = 90 WHERE hub = '${hubId}' AND item = 'paused-film'; UPDATE groups SET data = json_set(data, '$.paused', json('true')) WHERE hub = '${hubId}' AND id = '${grp}'`); from = pushed().length; await step();
     assert.deepEqual(said(from, phone, '/ada-paused-phone'), [], 'not while her group is paused');
     sql(`UPDATE groups SET data = json_remove(data, '$.paused') WHERE hub = '${hubId}' AND id = '${grp}'`); from = pushed().length; await step();
-    assert.deepEqual(said(from, phone, '/ada-paused-phone'), fires ? [{said: {title: 'Your Apps', body: 'Strand on your Mac has been paused for 4 hours. Leave the player to save your daily limit; you’ll pick up where you left off.', open: '#/me/devices'}, ttl: '3600'}] : []);
+    assert.deepEqual(said(from, phone, '/ada-paused-phone'), fires ? [{said: {title: 'Your Apps', body: 'Strand on your Mac has been paused for 4 hours. Leave the player to save your daily limit; you’ll pick up where you left off.', open: '#/me/connect'}, ttl: '3600'}] : []);
     assert.deepEqual(said(from, laptopDevice, '/ada-paused-laptop'), [], 'turned off on the laptop');
     assert.ok(pushed().slice(from).every(one => one.path.includes('/ada-paused-')), 'hers alone');
     from = pushed().length; await step(); assert.equal(pushed().length, from, 'once while it stays');
@@ -3084,15 +3084,30 @@ test('profile circles: a gate credential lists only its people, a person PIN is 
   const circles = []; let c1, c1Pass, c1User, c2;
   try {
     // PINs are optional, set and removed only by that person, and never in the manager's page or in plain text in the database.
-    assert.equal((await guest('PUT', '/api/people/ada/pin', {pin: '12345'})).status, 400);
+    assert.equal((await guest('PUT', '/api/people/ada/pin', {pin: '123'})).status, 400);
+    assert.equal((await guest('PUT', '/api/people/ada/pin', {pin: '1234'})).status, 200);
     assert.equal((await guest('PUT', '/api/people/ben/pin', {pin: '123456'})).status, 403);
     assert.equal((await owner('PUT', '/api/people/ada/pin', {pin: '123456'})).status, 403);
     assert.deepEqual((await guest('PUT', '/api/people/ada/pin', {pin: '123456'})).body, {pin: true});
     const ownAda = (await guest('GET', '/api/state')).body.hub.people[0], allAda = (await owner('GET', '/api/state')).body.hub.people.find(person => person.id === 'ada');
     assert.equal(ownAda.pin, true); assert.equal('pin' in allAda, false); assert.match(sql(`SELECT pin FROM person_pins WHERE person = 'ada'`)[0].pin, /^pbkdf2\./); assert.ok(!JSON.stringify(ownAda).includes('123456'));
     assert.equal((await guest('GET', '/api/state')).body.hub.circles, undefined);
-    // Any hub person creates a circle; the manager cannot, and no credential rides in the manager's view.
-    assert.equal((await owner('POST', '/api/circles', {name: 'Manager circle'})).status, 403);
+    // A hub person creates a circle they own; the manager creates circles they run (owner '#hub'), adding people directly. The
+    // manager still never sees a person-owned circle's credentials. A manager-created circle's credentials are theirs to manage.
+    assert.equal((await owner('POST', '/api/circles', {})).status, 400);
+    assert.equal((await owner('POST', '/api/circles', {name: 'Managed circle', members: ['no-such-person']})).status, 404);
+    const managedMade = await owner('POST', '/api/circles', {name: 'Managed circle'}); assert.equal(managedMade.status, 200, JSON.stringify(managedMade.body));
+    const cm = managedMade.body.circle; circles.push(cm.id); assert.equal(cm.managed, true); assert.equal(cm.owner, '#hub'); assert.equal(cm.mine, true); assert.match(cm.username, /^circle-/); assert.match(managedMade.body.password, /^[a-z]+-[a-z]+-[a-z]+-\d\d$/);
+    assert.deepEqual(cm.members, []);
+    const managedView = (await owner('GET', '/api/state')).body.hub.circles.find(circle => circle.id === cm.id); assert.equal(managedView.username, cm.username); assert.equal(managedView.managed, true); assert.equal(managedView.mine, true);
+    assert.deepEqual((await owner('GET', `/api/circles/${cm.id}/credentials`)).body, {username: cm.username, password: managedMade.body.password});
+    assert.equal((await owner('POST', `/api/circles/${cm.id}/members`, {person: benn.id})).status, 200);
+    assert.equal((await owner('POST', `/api/circles/${cm.id}/members`, {person: benn.id})).status, 409);
+    assert.deepEqual((await owner('GET', '/api/state')).body.hub.circles.find(circle => circle.id === cm.id).members.map(member => member.id), [benn.id]);
+    assert.deepEqual((await benSite('GET', '/api/state')).body.hub.circles.map(circle => circle.id), [cm.id]);
+    assert.equal((await guest('POST', `/api/circles/${cm.id}/rotate`, {})).status, 403);
+    assert.equal((await guest('POST', `/api/circles/${cm.id}/members`, {person: adav.id})).status, 403);
+    assert.equal((await guest('DELETE', `/api/circles/${cm.id}`)).status, 403);
     const made = await guest('POST', '/api/circles', {name: 'Test Circle'}); assert.equal(made.status, 200, JSON.stringify(made.body));
     c1 = made.body.circle; c1Pass = made.body.password; c1User = made.body.username; circles.push(c1.id);
     assert.match(c1User, /^circle-[a-z0-9-]+$/); assert.match(c1Pass, /^[a-z]+-[a-z]+-[a-z]+-\d\d$/); assert.equal(c1.name, 'Test Circle');
@@ -3109,13 +3124,15 @@ test('profile circles: a gate credential lists only its people, a person PIN is 
     assert.equal((await guest('POST', `/api/circles/${c1.id}/invites`, {name: 'Nobody Here'})).status, 404);
     const invite1 = await guest('POST', `/api/circles/${c1.id}/invites`, {name: benn.name}); assert.equal(invite1.status, 200); assert.ok(invite1.body.id);
     assert.equal((await benSite('GET', '/api/state')).body.hub.circleInvites[0].circle.name, 'Test Circle');
+    assert.equal((await benSite('GET', '/api/state')).body.hub.circleInvites[0].by, adav.name);
+    assert.deepEqual((await guest('GET', '/api/state')).body.hub.circles.find(circle => circle.id === c1.id).invites.map(invite => [invite.name, invite.by]), [[benn.name, adav.name]]);
     assert.equal((await benSite('POST', `/api/circles/${c1.id}/decline`, {})).status, 200);
     assert.equal((await benSite('GET', '/api/state')).body.hub.circleInvites, undefined);
     const invite2 = await guest('POST', `/api/circles/${c1.id}/invites`, {name: benn.name}); assert.equal(invite2.status, 200);
     assert.equal((await owner('POST', `/api/circles/${c1.id}/join`, {})).status, 403);
     assert.equal((await benSite('POST', `/api/circles/${c1.id}/join`, {})).status, 200);
     assert.equal((await benSite('GET', '/api/state')).body.hub.circleInvites, undefined);
-    assert.deepEqual((await benSite('GET', '/api/state')).body.hub.circles.map(circle => circle.id), [c1.id]);
+    assert.deepEqual((await benSite('GET', '/api/state')).body.hub.circles.map(circle => circle.id).filter(id => id !== cm.id), [c1.id]);
     assert.deepEqual((await guest('GET', '/api/state')).body.hub.circles.find(circle => circle.id === c1.id).members.map(member => member.id).sort(), ['ada', 'ben']);
     assert.deepEqual((await benSite('GET', `/api/circles/${c1.id}/credentials`)).body, {username: c1User, password: c1Pass});
     // A share link lets any signed-in hub person join without exposing the hub's people; rotating the link retires the old one.
@@ -3184,8 +3201,10 @@ test('profile circles: a gate credential lists only its people, a person PIN is 
     assert.equal((await call('GET', '/AIOStreams/Users', undefined, gate2.body.AccessToken, 'circle-tv-2')).status, 200, 'a different circle is not affected');
     const gateNew = await call('POST', '/Users/AuthenticateByName', {Username: rotate1.body.username, Pw: rotate1.body.password}); assert.equal(gateNew.status, 200);
     c1Pass = rotate1.body.password; assert.deepEqual((await guest('GET', `/api/circles/${c1.id}/credentials`)).body, {username: c1User, password: c1Pass});
-    // The manager can clean up by removing a member or deleting a circle, and never sees credentials; it cannot rotate.
+    // The manager can clean up by removing a member or deleting a circle, and never sees credentials; it cannot rotate or add directly to a person-owned circle.
     assert.equal((await owner('POST', `/api/circles/${c1.id}/rotate`, {})).status, 403);
+    assert.equal((await owner('POST', `/api/circles/${c1.id}/members`, {person: benn.id})).status, 403);
+    assert.equal((await guest('POST', `/api/circles/${c1.id}/members`, {person: benn.id})).status, 403);
     assert.equal((await owner('DELETE', `/api/circles/${c1.id}/members/ben`)).status, 200);
     assert.equal((await benSite('GET', '/api/state')).body.hub.circles.some(circle => circle.id === c1.id), false);
     assert.equal((await guest('GET', '/api/state')).body.hub.circles.find(circle => circle.id === c1.id).members.length, 1);

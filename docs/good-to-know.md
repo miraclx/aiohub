@@ -13,8 +13,13 @@ Strand’s “Original” plays whichever track the file marks as its default, w
 English or your own language, and Anime Audio to Sub. [Strand](apps.md#strand)
 
 ### Why don’t new rows show in Nuvio?
-Nuvio keeps its own copy of your rows, and shows new ones after it refreshes its libraries. Your **Devices** tab says so beside
+Nuvio keeps its own copy of your rows, and shows new ones after it refreshes its libraries. Your **Connect** tab says so beside
 Nuvio, with a link to set up automatic refresh if your hub offers one. [Nuvio](apps.md#nuvio)
+
+### How do a few of us share a TV without sharing profiles?
+Make a profile circle under **Connect**, then sign the TV in with the circle’s username and password (or Quick Connect, choosing the circle).
+Everyone in the circle picks their own profile, with an optional profile PIN, and keeps their own Home, history and devices.
+[Profile circles](first-day.md#profile-circles)
 
 ### Where did a row go?
 A row with nothing in it for you stays out of your apps until it has something. A daily row with nothing good enough that day isn’t
@@ -88,7 +93,7 @@ profile can’t sign in to a player app yet.” Give it a few minutes. If the me
 check that a debrid account is connected, under **Hub → Sources**.
 
 ### Invalid username or password
-In an app, the password is your app password, from **Devices**, not the one for the site. Your name’s capitals and spaces don’t
+In an app, the password is your app password, from **Connect**, not the one for the site. Your name’s capitals and spaces don’t
 matter. [Signing in your apps](first-day.md#signing-in-your-apps)
 
 ### Too many tries. Wait ten minutes.

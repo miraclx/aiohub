@@ -107,7 +107,7 @@ stops answering, the hub moves everyone to the backup by itself: see [Servers an
 1. On **People**, press **Add someone to Family** (or whichever group they belong in), and type their name. Under **Start from**,
    you can give them a copy of someone else’s Home, playback and permissions.
 2. Press **Add and get link**. Their Invite card has their link, and a code to scan. Send them either one.
-3. They open it and choose a password only they know. Their Devices page then shows the server address, their username and an app
+3. They open it and choose a password only they know. Their Connect page then shows the server address, their username and an app
    password for any [Jellyfin app](introduction.md#the-words-we-use). A TV uses Quick Connect instead.
 
 Point them to [Your first day](first-day.md): it’s written for them.

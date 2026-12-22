@@ -51,7 +51,7 @@ Every feature, in brief. Each name links to the page that explains it, and every
 - **[Quality their way](watching.md#more-under-playback).** Data saver, Balanced or Best, largest file, instant streams first.
 - **[No spoilers](watching.md#more-under-playback).** Pictures of episodes not watched yet can be blurred.
 - **[Each app set right](apps.md).** What to set in Odin, Strand and Nuvio, so each plays the way the hub expects.
-- **[A browser too](apps.md#a-browser).** A web player, one press from **Devices**.
+- **[A browser too](apps.md#a-browser).** A web player, one press from **Connect**.
 
 ## Never down
 
@@ -79,6 +79,8 @@ Every feature, in brief. Each name links to the page that explains it, and every
 - **[One address, a sign-in each](first-day.md#signing-in-your-apps).** Odin, Strand, Nuvio or any Jellyfin app, with their own Home
   and history.
 - **[A TV signs in with a code](first-day.md#your-tv).** Approved from a phone, with no password typed on a remote.
+- **[A shared TV, separate profiles](first-day.md#profile-circles).** A profile circle is one app login for a set of people; each picks
+  their own profile with an optional PIN and keeps their own Home, history and devices.
 - **[A Home of their own](running-your-hub.md#homes).** It follows their group’s, part by part, until they change it.
 - **[Continue Watching and Next Up first](running-your-hub.md#homes).** In every app, from their own history.
 - **[One meaning of watched](watching.md#what-counts-as-watched).** 80% or a tick, the same in every row, app and account.

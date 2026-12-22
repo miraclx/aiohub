@@ -83,7 +83,7 @@ someone has joined, only that person can connect their Trakt or MDBList, or turn
 
 **The people in it** (members) each have a page of their own, opened with a password only they know. On it they find:
 
-- their devices and their app password
+- their app login, profile circles and devices
 - their Trakt and MDBList
 - their notifications, and watching together
 - their theme, and Leave this hub
@@ -120,7 +120,9 @@ One word means one thing, everywhere: on the site, in the apps’ messages, in n
 | Daily rows | Rows picked for one person each day from what they watch and what’s going on in film. Each says why it’s there. |
 | Marked watched | Finished (80% of the way through) or ticked. It means the same on every row, in every app and on every account. |
 | Connect and sync | Connecting Trakt or MDBList lets the hub read it. Sync lets the hub send it what you do. Sync is off until you turn it on. |
-| App password | What you type into your apps, from your Devices page. It is not the password for your page on the site. |
+| App password | What you type into your apps, from your Connect page. It is not the password for your page on the site. |
+| Profile circle | A shared app login for a set of people. A person can make one, or whoever runs the hub can make one for people they choose. Each member picks their own profile, with their own PIN, Home, history and devices. |
+| Profile PIN | Optional digits asked when someone picks or switches to a profile inside a profile circle. |
 | Watch session | People watching together. The play that leads counts for everyone who joined. |
 | Needs a look | The manager’s list of things they can act on, shown at the top of **People** and of **Hub → Status**. It appears only when there is something on it. |
 | In use and backup | On each list under Servers, the top server is the one in use. The first working server below it is the backup, kept ready to take over. |

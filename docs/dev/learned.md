@@ -998,7 +998,7 @@ notifications, GR the source graph, TS the test suite, VR the right file first, 
   reports over its length, steadier than the quarter hour's fading count, which moves with where the last note fell. Only with a daily
   limit and not past it (the limit's own line says that): with none, nothing of theirs is used up (D-UI-1: never the hub's budget in a
   member's words). They get "Strand on your Mac has been paused for 4 hours. Leave the player to save your daily limit; you’ll pick up
-  where you left off." (title "Your Apps", opens their Devices, its switch "A player left paused"), keyed by device as an app gone quiet
+  where you left off." (title "Your Apps", opens their Connect, its switch "A player left paused"), keyed by device as an app gone quiet
   is, so once while it stays, one of the kind a day. How long in whole hours, minutes under one. A sleeping Mac, waking to report now
   and then, is never said. The manager's line keeps its own rule. Kept an hour at the push service: told later, the player may be
   closed. This is their player paused, never them paused by the manager, which stays unsaid.
@@ -1107,13 +1107,13 @@ notifications, GR the source graph, TS the test suite, VR the right file first, 
   id, the person's next sign-in with it replaces all of theirs with it. 30 lines a person at most, the least recently seen going first,
   as before. Each line is renamed and removed on its own (by its `ref`).
 - Cost: a screen that signs in again with a shared id (Nuvio signed out and in on the same screen) leaves its old line until it is
-  removed under Devices, or falls past the 30. Thirty such sign-ins with none of their other apps used between would push those apps'
+  removed under Connect, or falls past the 30. Thirty such sign-ins with none of their other apps used between would push those apps'
   lines past the 30 too (the test run did, signing two people in from one id over and over, until each was given an id of its own as
   real apps are). Nuvio signs in rarely, so this is rare.
 - Not covered: what goes by a device's name (app and name, a seat's `on`) still takes two of one person's lines with the same name
   for one: a title's file reads (`fetches`, kept by person, title and device name), an app gone quiet and a player left paused (Needs a
   look and a member's notifications), and Activity folding a reopened stretch into the sitting before it. Renaming either line under
-  Devices tells them apart there too, from then on.
+  Connect tells them apart there too, from then on.
 - Code: `worker/front.ts` (letIn), `tests/api.test.mjs`
 - Home: [features.md](features.md), People and limits; [apps.md](../apps.md), Nuvio.
 
@@ -1598,7 +1598,7 @@ notifications, GR the source graph, TS the test suite, VR the right file first, 
   there is a pointer) or the ⋯ reached from the keyboard, the details show in a small card under the line, over what follows,
   within the text column (wrapping inside it, 360 px at most): nothing moves. Pressed (or tapped, where there is no hover), they
   unfold on their own line(s) under the device line, wrapping within the text column (never under the time, never moving the bar
-  sideways), so the row grows downward; no card then. Pressed again, they fold. The Devices list keeps full names.
+  sideways), so the row grows downward; no card then. Pressed again, they fold. The Connect list keeps full names.
   The details are the place and the version alone (owner, 10 Dec): whom a play watched together was with is said on the line, never in
   the ⋯ (on everyone's, the "Ada +1" button and its menu; on someone's own, "with Ada" after the device, a link to Ada's Activity where
   the reader can open it, the manager's view). Not me, on a play counted for whoever is looking, stays last in the details unfolded.
@@ -1631,7 +1631,7 @@ notifications, GR the source graph, TS the test suite, VR the right file first, 
   the kept pick, tidied as any pick is (someone removed since drops out; none left is Everyone); Clear keeps Everyone. Not on the
   server, unlike watching together's `last`: that one is asked of the people it reaches, this is only where the reader was looking,
   per browser. Lines say "watching on 2 screens", and a week's summary "Mostly on <screen> · 3 screens"; devices stays the word where
-  a device is meant (sign-ins, notifications, the Devices tab).
+  a device is meant (sign-ins, notifications, the Connect tab).
 - Code: `src/live.ts` (lastShow), `src/activity.tsx` (opened, atOnce, Week.screens), `tests/browser.mjs`
 
 ## Watching together

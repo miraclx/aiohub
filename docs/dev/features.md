@@ -228,7 +228,7 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](../c
   Standard and Compact start with how soon it plays (⚡ ⏳ ☁️) and the picture (🔥 4K to 💩 below 720p).
 - **Play reports kept going.** When the person's server fails or is slow to take an app's report (started, playing, stopped),
   the hub answers as Jellyfin would and sends it once more two seconds later, so the app goes on reporting.
-- **Watch in a browser.** A link on their Devices page opens a web player (`WEB_PLAYER`; `off` hides it).
+- **Watch in a browser.** A link on their Connect page opens a web player (`WEB_PLAYER`; `off` hides it).
 
 ## History and tracking
 
@@ -379,8 +379,21 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](../c
   change anything for itself. A person or a group can be copied with Make a copy. A hub has no set number of people. Every list
   of people (People, Activity's Show, Watch with, Start from, a TV's Sign this TV in as…, Advanced's setups, Needs a look) has
   the one order: the groups as the manager put them with Reorder groups, and people A to Z by name within each (learned:D-PE-6).
-- **Signing in.** Phones and laptops: the hub address, their name and an app password, on their Devices page. TVs: Quick Connect,
+- **Signing in.** Phones and laptops: the hub address, their name and an app password, on their Connect page. TVs: Quick Connect,
   a six-digit code they approve on the site. The site: their password, or a passkey (fingerprint, face, screen lock).
+- **Profile circles.** A hub person can create a user-owned set of people with its own app login (`circle-<slug>`), managed from their
+  own **Connect** tab. Its gate token lists only its active members (the owner first, then joined order and name), never the hub’s
+  roster; `/Users/Public` stays empty. Each member can have an optional profile PIN (at least 4 digits, hashed) asked when picked or
+  switched inside a circle. The owner invites by link/QR (one live link at a time; `New link` retires the old) or by name (pending
+  invitation on that person’s page; can be declined or canceled), removes members, rotates the password (username stays, gates and
+  circle devices are revoked), leaves or deletes. Ownership passes to the next member when the owner leaves; the last member leaving
+  deletes it. Members see the circle’s credentials from **Connect** later. Quick Connect can target one of the person’s circles and
+  asks their profile PIN on the site; the resulting TV token carries the circle so switching inside it stays within its roster.
+  The manager can also make circles they run (`owner` `#hub`, `managed`): they choose people now or later, add or remove them directly
+  on `/api/circles/:id/members`, and see and rotate that circle’s login; manager-made circles have no person owner or member-admin.
+  For a person-owned circle the manager sees membership on **People** and the person’s **Connect** tab, removes members or deletes
+  the circle, but never sees its credentials, invitations or profile PINs. Circles are independent of groups and never proxy upstream
+  `/AIOStreams/Token` or expose upstream ids/secrets.
 - **Signed in on.** Under You for a person, and on the manager's own account: every sign-in to the site still on, as its browser and device ("Safari on iPhone · Home Screen app", "Chrome on Mac"), when it was last used ("Last used
   today", "3 days ago") and whether notifications are on there. Sign out on one ends it (and its notifications),
   after asking; Sign out everywhere else ends the rest. This device says so and is signed out with the page's own button. A person's
@@ -395,8 +408,9 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](../c
   link, which they choose a new password through; the old link stops working, so nobody else who has it can choose one.
 - **Passkeys** sign in only once per challenge, and one whose device's count of signatures goes back is refused as a possible
   copy (sign in with the password, then add it again). Ten at most for each person and for the manager.
-- **Devices.** Every signed-in app with its name, when it was last seen and roughly where. Rename one or sign it out. Sign out
-  everywhere, there even with no device listed, signs every app out and replaces the app password.
+- **Connect.** Every signed-in app with its name, when it was last seen and roughly where, alongside the person’s own app login,
+  circles, profile PIN and Quick Connect. Rename one or sign it out. Rotating the password signs every app out and replaces the app
+  password. The old Devices and Circles addresses open Connect.
 - **One line per sign-in** (learned:D-PE-4). An app that signs in again with the device id it sent before replaces its line, as
   Jellyfin does. When another person in the same hub has a line with that device id (Nuvio sends one id from every install), the new
   sign-in is a line of its own, and the person's earlier lines stay signed in, each with its own name, renamed and signed out on its

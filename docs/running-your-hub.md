@@ -164,9 +164,17 @@ From 26 Dec to the end of January, each person’s Activity also starts with the
 they and you can see. From 26 Dec to 10 Jan its ten titles fill their first daily row, and on the evening of 26 Dec they get one
 notification about it, if they turned notifications on. Someone without Trakt connected gets the time since they joined.
 
-A person’s **Devices** tab lists every app signed in as them, when it was last seen and roughly where. You can rename an app or sign
+A person’s **Connect** tab lists every app signed in as them, when it was last seen and roughly where. You can rename an app or sign
 it out. Above the list is what they type into an app, including their app password, so you can help them set one up. If you open a
-TV’s Quick Connect link in your browser, it asks who the TV is for and signs it in as them, never as you.
+TV’s Quick Connect link in your browser, it asks who the TV is for and signs it in as them, never as you. It can start them in a
+profile circle they belong to, asking for their profile PIN on the site when one is set.
+
+**Profile circles** are made and run by people from their own **Connect** tab: they get a shared app login, invite people by link or
+by name, and can rotate its password, remove members or delete it. Under **People**, and on a person’s **Connect** tab, you see every
+circle and who belongs to it, can remove a member or delete a circle, and can make a circle you run. In a circle you make, choose its
+people now or later, add or remove them directly (they don’t need to accept an invitation), and see and rotate its login. For a circle
+a person runs, you never see its credentials, invitations or anyone’s profile PIN. A person’s circle ownership passes to the next
+member when they leave; the last member leaving deletes the circle.
 
 What you see, and what you never see, is the same list your people read: [Who sees what](first-day.md#who-sees-what).
 
@@ -223,7 +231,7 @@ Your people get their own notifications, about their own daily limit, their Trak
   [nuvio-library-refresh](https://github.com/miraclx/nuvio-library-refresh), a separate tool, presses it for them. Put its ping
   address here, and the hub calls it each time a change to a Home reaches the apps. It talks to Nuvio through an interface Nuvio
   hasn’t published, so read its notes before you use it. If people set it up for their own Nuvio accounts, put its page under **A page
-  people can open to set this up**, and their **Devices** tab links there.
+  people can open to set this up**, and their **Connect** tab links there.
 - **Your account** holds your hub code, your passkeys, your recovery codes, and every browser you’re signed in on. Lost your
   password? **Forgot your password?**, on the sign-in page, takes one recovery code and a new password. It also removes your passkeys
   and signs you out everywhere else.
