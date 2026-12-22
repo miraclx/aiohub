@@ -36,8 +36,7 @@ Your page has a few tabs:
   out there.
 
 Your name is set by whoever runs the hub. It’s also your username in your apps, so you can see it under **You** but not change it.
-Under **You → What to call you** you can choose a display name for your own view of the hub. Only you see it; apps, circles and
-other people still use your name above, and whoever runs the hub sees it beside your name.
+Under **You → Name** you can choose what you are called in the hub. Only you see it; your app login username is under **Connect**.
 
 ## Signing in your apps
 

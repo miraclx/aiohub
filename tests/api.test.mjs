@@ -3207,14 +3207,18 @@ test('profile circles: a gate credential lists only its people, a person PIN is 
     assert.equal((await call('GET', '/AIOStreams/Users', undefined, adaToken)).body.length, 2, 'a circle-scoped person token keeps its circle for switching');
     assert.equal((await call('GET', '/AIOStreams/Users', undefined, adaToken)).body[0].needs, 'pin');
     assert.equal((await call('POST', '/AIOStreams/Token', {UserId: 'no-such-user'}, adaToken)).status, 404);
-    // Quick Connect can approve a circle and a person together: the profile's PIN is checked on the site, and the TV's token carries the circle.
+    // Quick Connect through a circle approves the circle gate: the device opens the profile picker, and the PIN is asked in the app.
     const quickStart = await fetch(`${BASE}${at}/QuickConnect/Initiate`, {method: 'POST', headers: auth('', 'quick-tv')}), quick = await quickStart.json();
     assert.equal(quickStart.status, 200); assert.match(quick.Code, /^\d{6}$/);
-    assert.equal((await owner('POST', '/api/people/ada/quick', {code: quick.Code, circle: c1.id, pin: '000000'})).status, 401);
-    assert.equal((await owner('POST', '/api/people/ada/quick', {code: quick.Code, circle: c1.id, pin: '123456'})).status, 200);
+    assert.equal((await owner('POST', `/api/circles/${c1.id}/quick`, {code: '000000'})).status, 404);
+    assert.equal((await owner('POST', `/api/circles/${c1.id}/quick`, {code: quick.Code})).status, 200);
     const tvSigned = await fetch(`${BASE}${at}/Users/AuthenticateWithQuickConnect`, {method: 'POST', headers: {'content-type': 'application/json', ...auth('', 'quick-tv')}, body: JSON.stringify({Secret: quick.Secret})});
-    assert.equal(tvSigned.status, 200); const tvAuth = await tvSigned.json(); assert.match(tvAuth.AccessToken, /^hub/); assert.equal(tvAuth.User.Id, adaJf);
+    assert.equal(tvSigned.status, 200); const tvAuth = await tvSigned.json(); assert.match(tvAuth.AccessToken, /^cg/); assert.ok(tvAuth.User.Id.startsWith('circle-')); assert.equal(tvAuth.User.EnableAutoLogin, false);
+    assert.equal(sql("SELECT count(*) AS n FROM devices WHERE device = 'quick-tv'")[0].n, 0, 'a gate is not a device yet');
     assert.equal((await call('GET', '/AIOStreams/Users', undefined, tvAuth.AccessToken, 'quick-tv')).body.length, 2);
+    assert.equal((await call('POST', '/AIOStreams/Token', {UserId: adaJf}, tvAuth.AccessToken, 'quick-tv')).status, 401);
+    const tvPicked = await call('POST', '/AIOStreams/Token', {UserId: adaJf, Pw: '123456'}, tvAuth.AccessToken, 'quick-tv'); assert.equal(tvPicked.status, 200);
+    assert.match(tvPicked.body.AccessToken, /^hub/); assert.equal(tvPicked.body.User.Id, adaJf);
     assert.equal(sql("SELECT circle FROM devices WHERE device = 'quick-tv'")[0]?.circle, c1.id);
     // Another circle, owned by Ben and overlapping through Ada; the two rosters are each their own.
     const made2 = await benSite('POST', '/api/circles', {name: 'Ben Circle'}); assert.equal(made2.status, 200); c2 = made2.body.circle; circles.push(c2.id);
@@ -3234,6 +3238,12 @@ test('profile circles: a gate credential lists only its people, a person PIN is 
     // The manager rotates a person-owned circle too, seeing and replacing its login like its owner; owners add people directly as well.
     const adminRotate = await owner('POST', `/api/circles/${c1.id}/rotate`, {}); assert.equal(adminRotate.status, 200); assert.equal(adminRotate.body.username, c1User); assert.notEqual(adminRotate.body.password, c1Pass);
     c1Pass = adminRotate.body.password; assert.deepEqual((await owner('GET', `/api/circles/${c1.id}/credentials`)).body, {username: c1User, password: c1Pass});
+    assert.equal((await guest('PUT', `/api/circles/${c1.id}`, {name: 'Renamed Circle'})).status, 200);
+    assert.equal((await owner('GET', '/api/state')).body.hub.circles.find(circle => circle.id === c1.id).name, 'Renamed Circle');
+    assert.equal((await owner('PUT', `/api/circles/${c1.id}`, {name: 'Test Circle'})).status, 200);
+    // A person's app username is their given name slugified; circle- is kept for circles.
+    const reserved = await owner('PUT', '/api/people/reserved', {name: 'Circle Test', groupId: 'family', rows: null, settings: {}, can: {arrange: true, add: true, playback: true}, trakt: false, lists: false});
+    assert.equal(reserved.status, 400); assert.match(reserved.body.message, /circle-/);
     assert.equal((await owner('DELETE', `/api/circles/${c1.id}/members/ben`)).status, 200);
     assert.equal((await benSite('GET', '/api/state')).body.hub.circles.some(circle => circle.id === c1.id), false);
     assert.equal((await guest('GET', '/api/state')).body.hub.circles.find(circle => circle.id === c1.id).members.length, 1);
@@ -3259,7 +3269,7 @@ test('profile circles: a gate credential lists only its people, a person PIN is 
     await benSite('PUT', '/api/people/ben/alias', {name: ''}).catch(() => {});
     await guest('DELETE', '/api/people/ada/pin').catch(() => {});
     for (const id of circles) await owner('DELETE', `/api/circles/${id}`).catch(() => {});
-    restoreAttempts(); sql("DELETE FROM attempts WHERE key LIKE 'circle-pin:%' OR key LIKE 'quick-pin:%'"); sql("DELETE FROM circle_gates WHERE device LIKE 'circle-tv%' OR device = 'quick-tv'"); sql("DELETE FROM devices WHERE device LIKE 'circle-tv%' OR device = 'quick-tv'");
+    restoreAttempts(); sql("DELETE FROM attempts WHERE key LIKE 'circle-pin:%' OR key LIKE 'quick-pin:%' OR key LIKE 'quick-circle:%'"); sql("DELETE FROM circle_gates WHERE device LIKE 'circle-tv%' OR device = 'quick-tv'"); sql("DELETE FROM devices WHERE device LIKE 'circle-tv%' OR device = 'quick-tv'");
   }
 });
 test('audio and subtitle settings reach every AIOStreams user and configuration read, and overwrite what an app tries to save, while other configuration stays', async () => {

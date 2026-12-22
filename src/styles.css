@@ -1006,8 +1006,9 @@ label.sheet-sub { display: block; }
 .sheet-body > *, .sheet-body .stack > * { min-width: 0; max-width: 100%; }
 .sheet .field-row { min-width: 0; }
 .sheet .field-row input:not([type=range]), .sheet .field-row select { min-width: 0; max-width: 100%; }
-.sheet .field-row.invite-row input { width: 180px !important; flex: 1 1 140px; }
-.sheet .field-row.invite-row select { flex: 1 1 140px; }
+.sheet .field-row.invite-row input { width: auto !important; flex: 1 1 120px; min-width: 0; }
+.sheet .field-row.invite-row select { flex: 1 1 120px; min-width: 0; }
+.sheet .field-row.invite-row { flex-wrap: nowrap; }
 .quick .field-row input:not([type=range]) { flex: 1 1 140px; min-width: 0; width: auto; }
 .sheet .share { min-width: 0; }
 .sheet .share-text, .sheet .share-text code { max-width: 100%; min-width: 0; }
@@ -1044,3 +1045,13 @@ label.sheet-sub { display: block; }
 /* A device's Quick Connect page: profile circles to choose from, one line each (radio list, never a dropdown). */
 .tv-circles { border: 0; margin: 0; padding: 0; min-width: 0; display: grid; gap: 6px; }
 .tv-circles legend { padding: 0; font-size: 14px; font-weight: 600; }
+
+/* The You tab: profile first, then one section per part (signing in, watching, notifications). */
+.you-page .you-profile { margin-bottom: 4px; }
+.you-page .you-id { display: flex; align-items: center; gap: 14px; padding: 16px; }
+.you-page .you-id > div { min-width: 0; }
+.you-page .you-id h3 { font-size: 18px; }
+.you-page .you-profile .you-id + .setting { border-top: 1px solid var(--line); }
+.you-page .sub { margin-top: 28px; }
+.you-page .card.settings:empty { display: none; }
+.you-page .together-card { margin-top: 12px; }

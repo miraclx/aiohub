@@ -1359,9 +1359,9 @@ await sheet.getByRole('button', {name: 'Close'}).click();
   const own = guest.locator('.setting', {has: guest.getByRole('heading', {name: 'Daily limit'})}); await own.getByText('About 3 hours a day', {exact: true}).waitFor(); assert.equal(await guest.locator('input[type=range]').count(), 0);
   // Her own limit as hours of watching, never as a share of the hub’s budget, which is the manager’s alone.
   assert.match(await own.locator('p').innerText(), /^Set by whoever runs the hub\./); assert.equal(await own.getByText(/budget|%/).count(), 0);
-  // Their name, the same: shown, not a field (worker/api.ts refuses a rename from them).
-  const named = guest.locator('.setting', {has: guest.getByRole('heading', {name: 'Name', exact: true})}); await named.getByText('Your name is set by whoever runs the hub.', {exact: true}).waitFor();
-  assert.equal(await named.locator('input').count(), 0); assert.equal(await named.locator('.setting-value').innerText(), (await (await guest.request.get(BASE + '/api/state')).json()).hub.people[0].name);
+  // Their name in the hub is theirs to choose, shown only to them; the app login name stays under Connect.
+  const named = guest.locator('.setting', {has: guest.getByRole('heading', {name: 'Name', exact: true})}); await named.getByText('Shown only to you in the hub.', {exact: true}).waitFor();
+  assert.equal(await named.locator('input').count(), 1); assert.equal(await named.locator('input').getAttribute('placeholder'), (await (await guest.request.get(BASE + '/api/state')).json()).hub.people[0].name);
   for (const size of SIZES) await looked(guest, '5h-own-daily-limit', ...size);
   sqlLocal(`UPDATE hubs SET data = '${was.replace(/'/g, "''")}', version = version + 1`);
 }
@@ -3362,8 +3362,8 @@ await nobody.getByText('It signs in as Ada Two in a few seconds.', {exact: true}
 }
 
 // Connect: one tab for a person's own app login, their profile circles, Quick Connect and signed-in apps. Credentials and circle
-// management are the member's; the manager sees the same tab for a person and cleans up without credentials; Quick Connect can
-// target a circle and asks that profile's PIN, which is at least 4 digits.
+// management are the member's; the manager sees the same tab for a person and cleans up without credentials; Quick Connect through
+// a circle opens the app's profile picker, where the profile PIN is asked.
 {
   assert.equal(await owner.evaluate(async () => {const hub = (await (await fetch('/api/state')).json()).hub;
     return (await fetch('/api/people/bo', {method: 'PUT', headers: {'content-type': 'application/json'}, body: JSON.stringify({name: 'Bo', groupId: hub.groups[0].id, rows: null, settings: {}, can: {arrange: true, add: true, playback: true}, trakt: false, lists: false})})).status;}), 200);
@@ -3401,9 +3401,12 @@ await nobody.getByText('It signs in as Ada Two in a few seconds.', {exact: true}
   }
   await sheet.getByRole('button', {name: 'Cancel invitation for Bo'}).click(); await toast(guest).filter({hasText: 'Invitation for Bo canceled'}).waitFor(); await sheet.getByRole('heading', {name: 'Bo', exact: true}).waitFor({state: 'detached'});
   await invite.fill('Bo'); await sheet.getByRole('button', {name: 'Invite', exact: true}).click(); await toast(guest).filter({hasText: 'Invited Bo'}).waitFor(); await sheet.getByRole('heading', {name: 'Bo', exact: true}).waitFor();
-  // Each circle has its own Quick Connect block, asking that profile's PIN on the site.
-  const tv = await tvAsks(); await sheet.getByLabel('Quick Connect code').fill(tv.Code); await sheet.getByLabel('Profile PIN for Quick Connect').fill('1234'); await sheet.getByRole('button', {name: 'Approve'}).click();
-  await toast(guest).filter({hasText: 'Quick Connect approved'}).waitFor(); assert.equal(await tvIn(tv), true);
+  // Each circle has its own Quick Connect block. It approves the circle gate, not a profile: the app opens its profile picker, where the PIN is asked.
+  assert.equal(await sheet.getByLabel('Profile PIN for Quick Connect').count(), 0);
+  const tv = await tvAsks(); await sheet.getByLabel('Quick Connect code').fill(tv.Code); await sheet.getByRole('button', {name: 'Approve'}).click();
+  await toast(guest).filter({hasText: 'Quick Connect approved. It opens the circle’s profile picker in a few seconds.'}).waitFor(); assert.equal(await tvIn(tv), true);
+  const tvGate = await (await fetch(`${BASE}/h/${hubCode}/Users/AuthenticateWithQuickConnect`, {method: 'POST', headers: {'content-type': 'application/json', authorization: 'MediaBrowser Client="AIOStreams", Device="Living room TV", DeviceId="tv-quick"'}, body: JSON.stringify({Secret: tv.Secret})})).json();
+  assert.match(tvGate.AccessToken, /^cg/); assert.ok(tvGate.User.Id.startsWith('circle-')); assert.equal(tvGate.User.EnableAutoLogin, false);
   await sheet.getByRole('button', {name: 'Close'}).click(); await sheet.waitFor({state: 'detached'}); await guest.locator('.accounts li', {hasText: 'Family TV'}).waitFor();
   await wide(guest, 'connect-own-wide'); await shot(guest, 'connect-own-phone');
   // Bo sees the invitation on their own page, joins, and sees the circle in Connect with its credentials but no owner controls.
@@ -3431,17 +3434,22 @@ await nobody.getByText('It signs in as Ada Two in a few seconds.', {exact: true}
   const memberManaged = guest.getByRole('dialog', {name: 'Kids TV'}); await memberManaged.locator('.creds code').filter({hasText: /^circle-kids-tv$/}).waitFor(); assert.equal(await memberManaged.getByRole('button', {name: 'Rotate'}).count(), 0); assert.equal(await memberManaged.getByRole('heading', {name: 'Add people'}).count(), 0); await memberManaged.getByRole('button', {name: 'Close'}).click();
   await owner.goto(BASE + '/#/'); await owner.reload(); await owner.locator('section.circles-admin .accounts li', {hasText: 'Kids TV'}).getByText('You manage this', {exact: true}).waitFor();
   await owner.locator('section.circles-admin .accounts li', {hasText: 'Kids TV'}).getByRole('button', {name: 'Open Kids TV'}).click(); const managedAgain = owner.getByRole('dialog', {name: 'Kids TV'}); await managedAgain.getByRole('heading', {name: 'Cleanup', exact: true}).waitFor();
-  await managedAgain.getByRole('button', {name: 'Delete', exact: true}).click(); const deleteManaged = owner.getByRole('dialog', {name: 'Delete Kids TV?'}); await deleteManaged.getByRole('button', {name: 'Delete', exact: true}).click(); await toast(owner).filter({hasText: 'Circle deleted'}).waitFor(); await managedAgain.waitFor({state: 'detached'});
+  // A circle can be renamed without changing its app username.
+  const nameRow = managedAgain.locator('.setting').filter({has: managedAgain.getByLabel('Circle name', {exact: true})});
+  await nameRow.getByLabel('Circle name', {exact: true}).fill('Kids Room'); await nameRow.getByRole('button', {name: 'Save', exact: true}).click(); await toast(owner).filter({hasText: 'Circle renamed'}).waitFor();
+  const renamedSheet = owner.getByRole('dialog', {name: 'Kids Room'}); await renamedSheet.waitFor(); assert.equal(await renamedSheet.locator('.creds code').filter({hasText: /^circle-kids-tv$/}).count(), 1);
+  await renamedSheet.getByRole('button', {name: 'Delete', exact: true}).click(); const deleteManaged = owner.getByRole('dialog', {name: 'Delete Kids Room?'}); await deleteManaged.getByRole('button', {name: 'Delete', exact: true}).click(); await toast(owner).filter({hasText: 'Circle deleted'}).waitFor(); await renamedSheet.waitFor({state: 'detached'});
   // The old Devices address still opens Connect; Circles is gone.
   await guest.goto(BASE + '/#/me/devices'); await guest.reload(); await guest.getByRole('heading', {name: 'Connect', exact: true}).waitFor(); assert.equal(await guest.locator('nav.tabs a.on').textContent(), 'Connect');
   await owner.goto(BASE + '/#/person/ada/circles'); await owner.reload(); assert.equal(await owner.getByRole('heading', {name: 'Connect', exact: true}).count(), 0);
   // A person's chosen display name shows only to them; the manager sees it beside the name they gave them.
-  await guest.goto(BASE + '/#/me/you'); await guest.reload(); const aliasRow = guest.locator('.setting').filter({hasText: 'What to call you'});
-  await aliasRow.getByLabel('What to call you').fill('Addie'); await aliasRow.getByRole('button', {name: 'Save', exact: true}).click(); await toast(guest).filter({hasText: 'Display name saved'}).waitFor();
+  await guest.goto(BASE + '/#/me/you'); await guest.reload(); await guest.getByRole('heading', {name: 'Signing in', exact: true}).waitFor(); await guest.getByRole('heading', {name: 'Watching', exact: true}).waitFor();
+  const aliasRow = guest.locator('.setting').filter({has: guest.getByLabel('Name', {exact: true})});
+  await aliasRow.getByLabel('Name', {exact: true}).fill('Addie'); await aliasRow.getByRole('button', {name: 'Save', exact: true}).click(); await toast(guest).filter({hasText: 'Name saved'}).waitFor();
   assert.equal(await guest.locator('.person-head h1').textContent(), 'Addie');
   await owner.goto(BASE + '/#/person/ada'); await owner.reload(); assert.equal(await owner.locator('.person-head h1').textContent(), 'Ada (Addie)');
   await owner.goto(BASE + '/#/'); await owner.reload(); await owner.locator('.person-text strong', {hasText: 'Ada (Addie)'}).waitFor();
-  await guest.reload(); await guest.goto(BASE + '/#/me/you'); await guest.reload(); await guest.locator('.setting').filter({hasText: 'What to call you'}).getByLabel('What to call you').fill(''); await guest.locator('.setting').filter({hasText: 'What to call you'}).getByRole('button', {name: 'Save', exact: true}).click(); await toast(guest).filter({hasText: 'Display name cleared'}).waitFor();
+  await guest.reload(); await guest.goto(BASE + '/#/me/you'); await guest.reload(); const clearRow = guest.locator('.setting').filter({has: guest.getByLabel('Name', {exact: true})}); await clearRow.getByLabel('Name', {exact: true}).fill(''); await clearRow.getByRole('button', {name: 'Save', exact: true}).click(); await toast(guest).filter({hasText: 'Name cleared'}).waitFor();
   const circleId = await owner.evaluate(async () => (await (await fetch('/api/state')).json()).hub.circles?.find(one => one.name === 'Family TV')?.id ?? '');
   if (circleId) await owner.evaluate(async id => {await fetch(`/api/circles/${id}`, {method: 'DELETE'});}, circleId);
   await owner.evaluate(async () => {await fetch('/api/people/bo', {method: 'DELETE'});}); await guest.evaluate(async () => {await fetch('/api/people/ada/pin', {method: 'DELETE'});}); await bo.close();

@@ -2449,7 +2449,7 @@ async function letIn(env: Env, hub: string, person: {id: string; jf: string; nam
 
 
 /* Quick Connect. The TV starts a request and shows its code; whoever types that code on the site decides who the TV becomes. */
-const quickView = (row: {code: string; person: string | null; device: string; app: string; name: string}, secret: string) => ({Authenticated: !!row.person, Secret: secret, Code: row.code, DeviceId: row.device, DeviceName: row.name, AppName: row.app, AppVersion: '', DateAdded: new Date().toISOString()});
+const quickView = (row: {code: string; person: string | null; circle?: string; device: string; app: string; name: string}, secret: string) => ({Authenticated: !!row.person || !!row.circle, Secret: secret, Code: row.code, DeviceId: row.device, DeviceName: row.name, AppName: row.app, AppVersion: '', DateAdded: new Date().toISOString()});
 async function quick(request: Request, env: Env, hub: string, url: URL, lower: string, base: string): Promise<Response> {
   if (lower === '/quickconnect/initiate') {
     // Counted per address and hub on its own, so starting Quick Connect never uses up anyone's sign-in tries.
@@ -2465,15 +2465,21 @@ async function quick(request: Request, env: Env, hub: string, url: URL, lower: s
   const secret = String(sent.Secret ?? sent.secret ?? ''), row = secret ? await env.DB.prepare('SELECT code, person, circle, device, app, name FROM quick WHERE secret = ? AND hub = ? AND expires > ?').bind(await sha(secret), hub, now()).first<{code: string; person: string | null; circle: string; device: string; app: string; name: string}>() : null;
   if (!row) return json(404, {Message: 'This request has run out. Start again on the TV.'});
   if (lower === '/quickconnect/connect') return json(200, quickView(row, secret));
+  // A circle approved by Quick Connect signs the device in only as its gate: the app opens the profile picker, and the PIN is asked
+  // there, never on the site. One profile is then picked through the same gate token as a circle password sign-in.
+  if (row.circle) {
+    const circle = await env.DB.prepare('SELECT id, name, login FROM circles WHERE hub = ? AND id = ?').bind(hub, row.circle).first<{id: string; name: string; login: string}>();
+    if (!circle) return json(401, {Message: 'Not approved'});
+    await env.DB.prepare('DELETE FROM quick WHERE secret = ?').bind(await sha(secret)).run();
+    const client = {device: row.device, name: row.name, app: row.app}, token = await circleGate(env, hub, circle.id, client), serverId = await serverIdFor(env, hub);
+    const display = circle.name.trim().toLowerCase() === circle.login ? `${circle.name} circle` : circle.name, user = gateUser(circle, display, serverId);
+    return json(200, {User: user, SessionInfo: sessionInfoFor(user.Id, user.Name, client), AccessToken: token, ServerId: serverId});
+  }
   if (!row.person) return json(401, {Message: 'Not approved yet'});
   const person = await env.DB.prepare('SELECT id, jf, name FROM people WHERE hub = ? AND id = ? AND left_at = 0').bind(hub, row.person).first<{id: string; jf: string; name: string}>();
   if (!person) return json(401, {Message: 'Not approved'});
-  if (row.circle) {
-    const still = await env.DB.prepare('SELECT 1 AS n FROM circles c JOIN circle_members m ON m.hub = c.hub AND m.circle = c.id WHERE c.hub = ? AND c.id = ? AND m.person = ?').bind(hub, row.circle, person.id).first<{n: number}>();
-    if (!still) return json(401, {Message: 'Not approved'});
-  }
   await env.DB.prepare('DELETE FROM quick WHERE secret = ?').bind(await sha(secret)).run();
-  return letIn(env, hub, person, {device: row.device, app: row.app, name: row.name}, whereOf(request, env), base, row.circle ? {circle: row.circle} : {});
+  return letIn(env, hub, person, {device: row.device, app: row.app, name: row.name}, whereOf(request, env), base);
 }
 
 export async function front(request: Request, site: Env, ctx: ExecutionContext, url: URL, code: string, path: string): Promise<Response> {

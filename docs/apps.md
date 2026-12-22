@@ -70,7 +70,7 @@ computer). Choose Quick Connect in the app, then type the six-digit code it show
 and press Approve. To start the device in a profile circle, open that circle under **Profile circles** and use its own Quick Connect
 block. [Your first day](first-day.md#quick-connect) walks through it.
 
-Which app on a TV: on an **Apple TV**, Odin or Strand. On an **Android TV** or **Google TV**, Nuvio.
+Which app on a TV: on an **Apple TV**, Odin or Strand. On an **Android TV**, the AIOStreams app, then Nuvio or Strand. On a **Mac**, the AIOStreams desktop app, then Strand, Odin or Nuvio. On an **Android phone or tablet**, the AIOStreams app, then Nuvio or Strand.
 
 ## A browser
 

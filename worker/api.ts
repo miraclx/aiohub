@@ -645,7 +645,7 @@ async function circleAction(request: Request, env: Env, who: Who, id: string | u
     if (!canManage) bad(403, 'Only the circle’s owner or whoever runs the hub can invite people.');
     const wanted = typeof body.person === 'string' ? body.person.trim() : '', named = typeof body.name === 'string' ? body.name.trim() : text(body.name ?? body.person ?? '', 80, 'Name').trim();
     const found = wanted ? await env.DB.prepare('SELECT id, name FROM people WHERE hub = ? AND id = ? AND left_at = 0').bind(hub, wanted).first<{id: string; name: string}>()
-      : await env.DB.prepare('SELECT id, name FROM people WHERE hub = ? AND left_at = 0 AND (lower(name) = lower(?) OR login = lower(?) OR id = lower(?)) ORDER BY created LIMIT 1').bind(hub, named, named, named).first<{id: string; name: string}>();
+      : await env.DB.prepare("SELECT id, name FROM people WHERE hub = ? AND left_at = 0 AND (lower(name) = lower(?) OR lower(json_extract(data, '$.alias')) = lower(?) OR login = lower(?) OR id = lower(?)) ORDER BY created LIMIT 1").bind(hub, named, named, named, named).first<{id: string; name: string}>();
     const target = found ?? bad(404, 'Nobody in this hub has that name.');
     if (await env.DB.prepare('SELECT 1 FROM circle_members WHERE hub = ? AND circle = ? AND person = ?').bind(hub, id, target.id).first()) bad(409, `${target.name} is already in this circle.`);
     const existing = await env.DB.prepare('SELECT id FROM circle_invites WHERE hub = ? AND circle = ? AND person = ?').bind(hub, id, target.id).first<{id: string}>();
@@ -697,6 +697,15 @@ async function circleAction(request: Request, env: Env, who: Who, id: string | u
     const writes = [env.DB.prepare('DELETE FROM devices WHERE hub = ? AND circle = ? AND person = ?').bind(hub, id, rest), env.DB.prepare('DELETE FROM circle_gates WHERE hub = ? AND circle = ?').bind(hub, id), env.DB.prepare('DELETE FROM circle_members WHERE hub = ? AND circle = ? AND person = ?').bind(hub, id, rest)];
     if (next) writes.push(env.DB.prepare('UPDATE circles SET owner = ? WHERE hub = ? AND id = ?').bind(next.person, hub, id));
     await env.DB.batch(writes); forgetSeats(hub, rest); return {};
+  }
+  if (action === 'quick' && !rest && method === 'POST') {
+    if (!got.member && !canManage) bad(403, 'Only people in this circle can approve its Quick Connect.');
+    const key = guesses(request, `quick-circle:${hub}:${id}`), code = String(body.code ?? '').replace(/\D/g, '');
+    if (await blocked(env, key)) bad(429, 'Too many tries. Wait ten minutes.');
+    if (!/^\d{6}$/.test(code)) bad(400, 'Type the 6-digit code from the device.');
+    const done = await env.DB.prepare("UPDATE quick SET circle = ? WHERE hub = ? AND code = ? AND person IS NULL AND circle = '' AND expires > ?").bind(id, hub, code, now()).run();
+    if (!done.meta.changes) {await failed(env, key); bad(404, 'No device is showing that code right now. Check the code, or start again on the device.');}
+    return {};
   }
   if (action === 'order' && !rest && method === 'POST') {
     if (!canManage) bad(403, 'Only the circle’s owner or whoever runs the hub can reorder its people.');
@@ -1075,6 +1084,9 @@ async function savePerson(env: Env, who: Who, id: string, body: Body) {
   const data: PersonData = {rows, ...(home ? {home} : {}), ...(picks ? {picks} : {}), settings, can: {arrange: flag(can?.arrange), add: flag(can?.arrange) && flag(can?.add), playback: flag(can?.playback), limit: flag(can?.playback) && flag(can?.limit)},
     // Connections are made and undone on their own, after a check; a page save never changes them. A person's own chosen display name stays.
     trakt: was?.trakt ?? false, lists: was?.lists ?? false, ...(was?.alias ? {alias: was.alias} : {})};
+  // A person's username is their given name slugified. circle-... belongs to circle logins, so a person may not take it.
+  const login = slug(name);
+  if (login.startsWith('circle-')) bad(400, 'Names starting with “circle-” are kept for circles');
   if (!await env.DB.prepare('SELECT 1 FROM groups WHERE hub = ? AND id = ?').bind(hub, grp).first()) bad(400, 'That group is gone');
   if (!current) {
     if (body.v !== undefined) bad(409, 'This person was removed somewhere else');
@@ -1082,14 +1094,14 @@ async function savePerson(env: Env, who: Who, id: string, body: Body) {
     if (await env.DB.prepare("SELECT 1 FROM secrets WHERE hub = ? AND owner = ? LIMIT 1").bind(hub, id).first()) bad(409, 'Someone with this name was just removed and is still being cleared away. Try again in a minute.');
     const invite = newToken('i');
     // The name is what they sign in with, so it has to be theirs alone in this hub.
-    if (await env.DB.prepare('SELECT 1 FROM people WHERE hub = ? AND login = ?').bind(hub, slug(name)).first()) bad(409, TAKEN);
+    if (await env.DB.prepare('SELECT 1 FROM people WHERE hub = ? AND login = ?').bind(hub, login).first()) bad(409, TAKEN);
     await env.DB.batch([
-      env.DB.prepare("INSERT INTO people (hub, id, grp, name, login, data, jf, invite, created, theme) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'auto')").bind(hub, cleanId(id), grp, name, slug(name), JSON.stringify(data), newId(), await sha(invite), now()),
+      env.DB.prepare("INSERT INTO people (hub, id, grp, name, login, data, jf, invite, created, theme) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'auto')").bind(hub, cleanId(id), grp, name, login, JSON.stringify(data), newId(), await sha(invite), now()),
       await putSecret(env, hub, id, 'signin', {password: newPassword()} satisfies SignIn), await putSecret(env, hub, id, 'invite', invite),
     ]);
     return {v: 1};
   }
-  const done = await env.DB.prepare('UPDATE people SET name = ?, login = ?, grp = ?, data = ?, paused = ?, version = version + 1 WHERE hub = ? AND id = ? AND version = ?').bind(name, slug(name), grp, JSON.stringify(data), flag(body.paused) ? 1 : 0, hub, id, Number(body.v)).run().catch(() => bad(409, TAKEN));
+  const done = await env.DB.prepare('UPDATE people SET name = ?, login = ?, grp = ?, data = ?, paused = ?, version = version + 1 WHERE hub = ? AND id = ? AND version = ?').bind(name, login, grp, JSON.stringify(data), flag(body.paused) ? 1 : 0, hub, id, Number(body.v)).run().catch(() => bad(409, TAKEN));
   // (What their apps are told of them, their subtitles among it, is read anew on their next request: front.ts, seatOf.)
   versioned(done.meta.changes); forgetSeats(hub, id); return {v: Number(body.v) + 1};
 }
@@ -1610,24 +1622,14 @@ async function personAction(request: Request, env: Env, who: Who, id: string, ac
   return bad(404, 'Not found');
 }
 
-/* Approving the code a TV shows (Quick Connect, front.ts): the TV becomes this person. Wrong codes count against them, per hub and
-   person. With a circle, the profile must be an active member, and its PIN (when set) is checked here because the TV starts signed in
-   without the in-app picker; the person token then carries that circle so switching inside the app stays in it. */
+/* Approving the code a device shows (Quick Connect, front.ts) as one person: their own login, no picker. Wrong codes count against
+   them, per hub and person. A circle is approved through its own endpoint below: it answers with a circle gate so the app opens the
+   profile picker and asks the profile PIN there. */
 async function approveTv(request: Request, env: Env, hub: string, id: string, given: Body) {
-  const key = guesses(request, `quick:${hub}:${id}`), code = String(given.code ?? '').replace(/\D/g, ''), circle = typeof given.circle === 'string' ? given.circle.trim() : '';
+  const key = guesses(request, `quick:${hub}:${id}`), code = String(given.code ?? '').replace(/\D/g, '');
   if (await blocked(env, key)) bad(429, 'Too many tries. Wait ten minutes.');
-  if (circle) {
-    const member = await env.DB.prepare('SELECT 1 AS n FROM circles c JOIN circle_members m ON m.hub = c.hub AND m.circle = c.id JOIN people p ON p.hub = m.hub AND p.id = m.person WHERE c.hub = ? AND c.id = ? AND m.person = ? AND p.left_at = 0').bind(hub, circle, id).first<{n: number}>() ?? bad(404, 'That profile is not in that circle.');
-    if (member) {
-      const pin = await env.DB.prepare('SELECT pin FROM person_pins WHERE hub = ? AND person = ?').bind(hub, id).first<{pin: string}>();
-      if (pin) {
-        const pinKey = guesses(request, `quick-pin:${hub}:${id}`);
-        if (await blocked(env, pinKey)) bad(429, 'Too many tries. Wait ten minutes.');
-        if (!await checkPassword(String(given.pin ?? ''), pin.pin)) {await failed(env, pinKey); bad(401, 'That profile PIN isn’t right.');}
-      }
-    }
-  }
-  const done = await env.DB.prepare('UPDATE quick SET person = ?, circle = ? WHERE hub = ? AND code = ? AND person IS NULL AND expires > ?').bind(id, circle, hub, code, now()).run();
+  if (!/^\d{6}$/.test(code)) bad(400, 'Type the 6-digit code from the device.');
+  const done = await env.DB.prepare("UPDATE quick SET person = ? WHERE hub = ? AND code = ? AND person IS NULL AND circle = '' AND expires > ?").bind(id, hub, code, now()).run();
   if (!done.meta.changes) {await failed(env, key); bad(404, 'No device is showing that code right now. Check the code, or start again on the device.');}
 }
 /* "Someone else" on a TV's Quick Connect page (TvGate in pages.tsx), signed in or not: the TV becomes the person whose name and
