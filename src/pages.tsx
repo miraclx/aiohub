@@ -22,7 +22,7 @@ import type {Live} from './live';
 import {offered, open as openBackup, seal as sealBackup, strong} from './backup';
 import type {Backup} from './backup';
 import {Avatar, Confirm, NameField, Secret, Segments, Setting, Sheet, Switch, Tabs, addReal, fail, goingOf, showGoing} from './ui';
-import {AVATAR_PRESETS, isAvatarUrl} from './avatars';
+import {AVATAR_PACKS_URL, AVATAR_PRESETS, isAvatarUrl} from './avatars';
 import type {Going, Toast} from './ui';
 import {PushOffer, SignedInOn, TheirNotifications, ThisDevice, pushSupport} from './push';
 
@@ -154,17 +154,67 @@ function DisplayName({page, person, manager = false}: {page: PageProps; person: 
   </Setting>;
 }
 function ChosenName({page, person}: {page: PageProps; person: Person}) {return <DisplayName page={page} person={person} manager/>;}
+interface PackItem {id: string; name: string; url: string; category?: string; file?: string}
+interface PackManifest {nuvio: (PackItem & {category: string})[]; jellyfin: {id: string; name: string; items: PackItem[]}[]}
+const PACK_PAGE = 120;
+function PackBrowser({current, busy, onPick}: {current?: string; busy: boolean; onPick: (url: string) => void}) {
+  const [data, setData] = useState<PackManifest | null>(null), [failed, setFailed] = useState(false);
+  const [source, setSource] = useState<'jellyfin' | 'nuvio'>('jellyfin'), [pack, setPack] = useState('nf'), [category, setCategory] = useState('all');
+  const [query, setQuery] = useState(''), [shown, setShown] = useState(PACK_PAGE);
+  useEffect(() => {
+    let alive = true;
+    void fetch(AVATAR_PACKS_URL, {cache: 'force-cache'}).then(async res => {
+      if (!res.ok) throw new Error('packs');
+      return await res.json() as PackManifest;
+    }).then(got => {
+      if (!alive) return;
+      setData(got);
+      const first = got.jellyfin.find(one => one.id === 'nf') ?? got.jellyfin[0];
+      if (first) setPack(first.id);
+    }).catch(() => {if (alive) setFailed(true);});
+    return () => {alive = false;};
+  }, []);
+  useEffect(() => setShown(PACK_PAGE), [source, pack, category, query]);
+  const wanted = query.trim().toLowerCase();
+  const items: PackItem[] = !data ? [] : source === 'nuvio'
+    ? data.nuvio.filter(item => (category === 'all' || item.category === category) && (!wanted || `${item.name} ${item.file ?? ''}`.toLowerCase().includes(wanted)))
+    : (data.jellyfin.find(one => one.id === pack) ?? data.jellyfin[0])?.items.filter(item => !wanted || `${item.name} ${item.file ?? ''}`.toLowerCase().includes(wanted)) ?? [];
+  const visible = items.slice(0, shown);
+  const switchSource = (next: 'jellyfin' | 'nuvio') => {setSource(next); setCategory('all'); setQuery('');};
+  return <div className="pack-browser">
+    <div className="chips pack-sources" role="group" aria-label="Avatar sources">
+      <button type="button" className={source === 'jellyfin' ? 'on' : ''} aria-pressed={source === 'jellyfin'} onClick={() => switchSource('jellyfin')}>Jellyfin packs</button>
+      <button type="button" className={source === 'nuvio' ? 'on' : ''} aria-pressed={source === 'nuvio'} onClick={() => switchSource('nuvio')}>Nuvio</button>
+    </div>
+    {data && source === 'jellyfin' && <div className="chips pack-groups" role="group" aria-label="Jellyfin packs">
+      {data.jellyfin.map(group => <button key={group.id} type="button" className={pack === group.id ? 'on' : ''} aria-pressed={pack === group.id} onClick={() => {setPack(group.id); setQuery('');}}>{group.name}</button>)}
+    </div>}
+    {data && source === 'nuvio' && <div className="chips pack-groups" role="group" aria-label="Nuvio categories">
+      {[['all', 'All'], ['animals', 'Animals'], ['portraits', 'Portraits'], ['originals', 'Originals'], ['linear', 'Linear'], ['sketches', 'Sketches']].map(([id, label]) => <button key={id} type="button" className={category === id ? 'on' : ''} aria-pressed={category === id} onClick={() => setCategory(id)}>{label}</button>)}
+    </div>}
+    <input type="search" className="pack-search" aria-label="Search avatars" placeholder={source === 'nuvio' ? 'Search Nuvio' : 'Search this pack'} value={query} onChange={event => setQuery(event.target.value)} autoComplete="off"/>
+    {failed ? <p className="muted small">Couldn’t load the packs just now. Paste a picture URL instead.</p>
+      : !data ? <p className="muted small">Loading pictures…</p>
+      : <>
+        <p className="muted small pack-count">{items.length} {items.length === 1 ? 'picture' : 'pictures'}{shown < items.length ? ` · showing ${visible.length}` : ''}</p>
+        {items.length ? <div className="avatar-grid">{visible.map(item => <button key={item.url} type="button" className={`avatar-choice${current === item.url ? ' on' : ''}`} aria-label={item.name} aria-pressed={current === item.url} title={item.name} disabled={busy} onClick={() => onPick(item.url)}><img src={item.url} alt="" loading="lazy"/></button>)}</div>
+          : <p className="muted small">No pictures match that.</p>}
+        {shown < items.length && <button type="button" className="ghost small pack-more" disabled={busy} onClick={() => setShown(count => count + PACK_PAGE)}>Show more</button>}
+      </>}
+  </div>;
+}
 function AvatarSetting({page, person}: {page: PageProps; person: Person}) {
-  const [open, setOpen] = useState(false), [busy, setBusy] = useState(false);
+  const [open, setOpen] = useState(false), [packs, setPacks] = useState(false), [busy, setBusy] = useState(false);
   const [url, setUrl] = useState(person.avatar && isAvatarUrl(person.avatar) ? person.avatar : '');
   useEffect(() => setUrl(person.avatar && isAvatarUrl(person.avatar) ? person.avatar : ''), [person.avatar]);
-  const choose = (avatar: string) => {if (busy) return; setBusy(true); void page.live.call('PUT', `/api/people/${encodeURIComponent(person.id)}/avatar`, {avatar}).then(async () => {setOpen(false); await page.live.reload(); page.toast(avatar ? 'Picture saved' : 'Picture cleared');}, fail(page.toast)).finally(() => setBusy(false));};
+  const choose = (avatar: string) => {if (busy) return; setBusy(true); void page.live.call('PUT', `/api/people/${encodeURIComponent(person.id)}/avatar`, {avatar}).then(async () => {setOpen(false); setPacks(false); await page.live.reload(); page.toast(avatar ? 'Picture saved' : 'Picture cleared');}, fail(page.toast)).finally(() => setBusy(false));};
   const saveUrl = (event: FormEvent) => {event.preventDefault(); const value = url.trim(); if (!isAvatarUrl(value) || busy) return; choose(value);};
-  return <Setting title="Picture" hint="Paste an https image link, or pick a character. Shown across the hub and in apps.">
+  return <Setting title="Picture" hint="Paste an https image link, or pick a picture. Shown across the hub and in apps.">
     <div className="picture-setting">
       <span className="avatar-actions">
         {person.avatar && <button type="button" className="ghost small" disabled={busy} onClick={() => choose('')}>Use initial</button>}
         <button type="button" className="ghost small" disabled={busy} onClick={() => setOpen(true)}>{person.avatar ? 'Change character' : 'Pick a character'}</button>
+        <button type="button" className="ghost small" disabled={busy} onClick={() => setPacks(true)}>Browse packs</button>
       </span>
       <form className="field-row narrow picture-url" onSubmit={saveUrl}>
         <input aria-label="Picture URL" placeholder="https://... image link" maxLength={2048} value={url} autoComplete="off" onChange={event => setUrl(event.target.value)}/>
@@ -172,6 +222,7 @@ function AvatarSetting({page, person}: {page: PageProps; person: Person}) {
       </form>
     </div>
     {open && <Sheet title="Choose a character" onClose={() => setOpen(false)}><div className="avatar-grid">{AVATAR_PRESETS.map(item => <button key={item.id} type="button" className={`avatar-choice${person.avatar === item.id ? ' on' : ''}`} aria-label={item.label} aria-pressed={person.avatar === item.id} disabled={busy} onClick={() => choose(item.id)}><img src={`/avatars/${item.id}.png`} alt="" loading="lazy"/></button>)}</div></Sheet>}
+    {packs && <Sheet title="Browse packs" wide onClose={() => setPacks(false)}><PackBrowser current={person.avatar} busy={busy} onPick={choose}/></Sheet>}
   </Setting>;
 }
 function QuickConnect({page, person, own = false, circle}: {page: PageProps; person?: Person; own?: boolean; circle?: Circle}) {

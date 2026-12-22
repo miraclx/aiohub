@@ -1,4 +1,5 @@
 // Curated CC0 character pack generated from DiceBear 11.x (Open Peeps, Lorelei, Notionists).
+export const AVATAR_PACKS_URL = 'https://aio-avatars.miraclx.workers.dev/packs.json';
 export const AVATAR_PRESETS = [
   {
     "id": "open-peeps-ada",
