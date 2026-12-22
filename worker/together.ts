@@ -71,7 +71,8 @@ export interface Member {person: string; invited: number; joined: number; answer
 export const membersOf = async (env: Env, id: string) => (await env.DB.prepare('SELECT person, invited, joined, answered, left_at FROM together_people WHERE together = ? ORDER BY joined = 0, joined, invited, person').bind(id).all<Member>()).results;
 /* Those it counts for now: joined and not left. */
 export const inIt = (members: Member[]) => members.filter(member => member.joined > 0 && !member.left_at).map(member => member.person);
-const nameOf = async (env: Env, hub: string, person: string) => (await env.DB.prepare('SELECT name FROM people WHERE hub = ? AND id = ?').bind(hub, person).first<{name: string}>())?.name ?? 'Someone';
+const chosenSql = "coalesce(nullif(json_extract(data, '$.alias'), ''), name)";
+const nameOf = async (env: Env, hub: string, person: string) => (await env.DB.prepare(`SELECT ${chosenSql} AS name FROM people WHERE hub = ? AND id = ?`).bind(hub, person).first<{name: string}>())?.name ?? 'Someone';
 /* The people of a hub still in it, not `but`, with whether each turned watching together on. */
 const others = async (env: Env, hub: string, but: string) => new Map((await env.DB.prepare('SELECT id, together_open FROM people WHERE hub = ? AND id != ? AND left_at = 0').bind(hub, but).all<{id: string; together_open: number}>()).results.map(row => [row.id, !!row.together_open]));
 /* Whether someone turned it on: "Let people invite me to watch together", under You. */
@@ -149,7 +150,7 @@ async function asked(env: Env, hub: string, person: string, id: string, time: nu
    the notification opens their page, which answers by id. */
 export const SKEW = 60;
 export async function invitedBy(env: Env, hub: string, person: string, from: string, before: number, time = now()) {
-  const found = (await env.DB.prepare('SELECT t.* FROM together_people m JOIN together t ON t.id = m.together JOIN people p ON p.hub = t.hub AND p.id = t.starter WHERE m.hub = ? AND m.person = ? AND m.joined = 0 AND m.answered = 0 AND t.ended = 0 AND t.started > ? AND t.started <= ? AND p.name = ?')
+  const found = (await env.DB.prepare(`SELECT t.* FROM together_people m JOIN together t ON t.id = m.together JOIN people p ON p.hub = t.hub AND p.id = t.starter WHERE m.hub = ? AND m.person = ? AND m.joined = 0 AND m.answered = 0 AND t.ended = 0 AND t.started > ? AND t.started <= ? AND ${chosenSql.replace(/data/g, 'p.data').replace(/name/g, 'p.name')} = ?`)
     .bind(hub, person, time - LONGEST, before + SKEW, from).all<Session>()).results.filter(one => running(one, time));
   if (!found.length) throw new Said(404, 'That has ended.');
   if (found.length > 1) throw new Said(409, 'Answer it on your page.');
@@ -295,7 +296,7 @@ export async function overLimit(env: Env, hub: string, session: Session, title: 
    (peopleInOrder: learned:D-PE-6), with no group named. */
 export async function shownTo(env: Env, hub: string, person: string, groups: string[], time = now()) {
   // (Not a session recorded afterwards, why 'backfill': the one-off used once, for 8 Dec, kept as it was recorded.)
-  const [people, last, mine] = await env.DB.batch([env.DB.prepare('SELECT id, grp, name FROM people WHERE hub = ? AND id != ? AND left_at = 0 AND together_open = 1').bind(hub, person),
+  const [people, last, mine] = await env.DB.batch([env.DB.prepare(`SELECT id, grp, ${chosenSql} AS name FROM people WHERE hub = ? AND id != ? AND left_at = 0 AND together_open = 1`).bind(hub, person),
     env.DB.prepare("SELECT m.person FROM together_people m JOIN people p ON p.hub = m.hub AND p.id = m.person AND p.left_at = 0 AND p.together_open = 1 WHERE m.together = (SELECT id FROM together WHERE hub = ?1 AND starter = ?2 AND coalesce(why, '') != 'backfill' ORDER BY started DESC LIMIT 1) AND m.person != ?2").bind(hub, person),
     env.DB.prepare('SELECT together_open FROM people WHERE hub = ? AND id = ?').bind(hub, person)]);
   const session = await sessionOf(env, hub, person, time);
@@ -304,7 +305,7 @@ export async function shownTo(env: Env, hub: string, person: string, groups: str
   const members = session ? (await membersOf(env, session.id)).filter(member => !member.left_at && (member.joined || !member.answered)) : [];
   // The names of those in their session and of whoever asked them: theirs to see while it runs, on or off since.
   const ids = [...new Set([...members.map(member => member.person), ...pending.map(one => one.starter)])];
-  const named = new Map(ids.length ? (await env.DB.prepare('SELECT id, name FROM people WHERE hub = ?1 AND id IN (SELECT value FROM json_each(?2))').bind(hub, JSON.stringify(ids)).all<{id: string; name: string}>()).results.map(row => [row.id, row.name]) : []);
+  const named = new Map(ids.length ? (await env.DB.prepare(`SELECT id, ${chosenSql} AS name FROM people WHERE hub = ?1 AND id IN (SELECT value FROM json_each(?2))`).bind(hub, JSON.stringify(ids)).all<{id: string; name: string}>()).results.map(row => [row.id, row.name]) : []);
   const withName = (id: string) => named.has(id) ? {name: named.get(id)!} : {};
   return {
     open: !!(mine.results[0] as {together_open: number} | undefined)?.together_open,

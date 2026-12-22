@@ -1,3 +1,4 @@
+import {isAvatarUrl} from './avatars';
 import {useEffect, useRef, useState} from 'react';
 import type {ReactNode} from 'react';
 import type {Level, Row, Shown} from './data';
@@ -50,7 +51,9 @@ export function Covers({items, dim, tall, all}: {items: {title: string; image: s
 export function Art({row, dim, person, blank, all}: {row: Row; dim?: boolean; person?: string; blank?: boolean; all?: boolean}) {return row.covers?.length ? <Covers items={row.covers} dim={dim} all={all}/> : <Posters seed={row.id} dim={dim} person={person} blank={blank}/>;}
 /* A small one (Activity's badge on a poster) gets a larger letter for its size, so it still reads.
    `tile`: the shape and size of a title's small picture (2:3, as in Activity's lines), so a person's line sits as a title's does. */
-export function Avatar({name, size = 44, tile = false}: {name: string; size?: number; tile?: boolean}) {
+export function Avatar({name, avatar, size = 44, tile = false}: {name: string; avatar?: string; size?: number; tile?: boolean}) {
+  const [broken, setBroken] = useState<string | null>(null);
+  if (avatar && broken !== avatar) return <img className={`avatar${tile ? ' tile' : ''}`} style={{width: size, height: tile ? size * 1.5 : size}} src={isAvatarUrl(avatar) ? avatar : `/avatars/${avatar}.png`} alt="" aria-hidden="true" onError={() => setBroken(avatar)}/>;
   const a = hash(name || 'manager') % 360;
   return <span className={`avatar${tile ? ' tile' : ''}`} style={{width: size, height: tile ? size * 1.5 : size, fontSize: size * (size < 24 ? 0.6 : 0.4), background: `linear-gradient(135deg, hsl(${a} 60% 48%), hsl(${(a + 50) % 360} 60% 32%))`}} aria-hidden="true">{name ? name.slice(0, 1).toUpperCase() : <svg viewBox="0 0 24 24" width="58%" height="58%" fill="currentColor"><circle cx="12" cy="8.5" r="4"/><path d="M4 20.5c0-4.2 3.6-6.5 8-6.5s8 2.300 8 6.500z"/></svg>}</span>;
 }

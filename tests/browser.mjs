@@ -1360,7 +1360,7 @@ await sheet.getByRole('button', {name: 'Close'}).click();
   // Her own limit as hours of watching, never as a share of the hub’s budget, which is the manager’s alone.
   assert.match(await own.locator('p').innerText(), /^Set by whoever runs the hub\./); assert.equal(await own.getByText(/budget|%/).count(), 0);
   // Their name in the hub is theirs to choose, shown only to them; the app login name stays under Connect.
-  const named = guest.locator('.setting', {has: guest.getByRole('heading', {name: 'Name', exact: true})}); await named.getByText('Shown only to you in the hub.', {exact: true}).waitFor();
+  const named = guest.locator('.setting', {has: guest.getByRole('heading', {name: 'Name', exact: true})}); await named.getByText('Shown to other people in the hub and in apps. Only you and whoever runs the hub can change it.', {exact: true}).waitFor();
   assert.equal(await named.locator('input').count(), 1); assert.equal(await named.locator('input').getAttribute('placeholder'), (await (await guest.request.get(BASE + '/api/state')).json()).hub.people[0].name);
   for (const size of SIZES) await looked(guest, '5h-own-daily-limit', ...size);
   sqlLocal(`UPDATE hubs SET data = '${was.replace(/'/g, "''")}', version = version + 1`);
@@ -3363,7 +3363,7 @@ await nobody.getByText('It signs in as Ada Two in a few seconds.', {exact: true}
 
 // Connect: one tab for a person's own app login, their profile circles, Quick Connect and signed-in apps. Credentials and circle
 // management are the member's; the manager sees the same tab for a person and cleans up without credentials; Quick Connect through
-// a circle opens the app's profile picker, where the profile PIN is asked.
+// a circle approves a profile in it (no PIN on the site; the site already authenticated the approver).
 {
   assert.equal(await owner.evaluate(async () => {const hub = (await (await fetch('/api/state')).json()).hub;
     return (await fetch('/api/people/bo', {method: 'PUT', headers: {'content-type': 'application/json'}, body: JSON.stringify({name: 'Bo', groupId: hub.groups[0].id, rows: null, settings: {}, can: {arrange: true, add: true, playback: true}, trakt: false, lists: false})})).status;}), 200);
@@ -3400,12 +3400,13 @@ await nobody.getByText('It signs in as Ada Two in a few seconds.', {exact: true}
     const [content, view] = await sheet.locator('.sheet-body').evaluate(el => [el.scrollWidth, el.clientWidth]);
     assert.ok(content <= view, `circle sheet ${width}px must not scroll sideways: ${content} > ${view}`);
   }
-  // Each circle has its own Quick Connect block. It approves the circle gate, not a profile: the app opens its profile picker, where the PIN is asked.
+  // Each circle has its own Quick Connect block. It approves a profile in the circle; the site session is the authentication.
   assert.equal(await sheet.getByLabel('Profile PIN for Quick Connect').count(), 0);
   const tv = await tvAsks(); await sheet.getByLabel('Quick Connect code').fill(tv.Code); await sheet.getByRole('button', {name: 'Approve'}).click();
-  await toast(guest).filter({hasText: 'Quick Connect approved. It opens the circle’s profile picker in a few seconds.'}).waitFor(); assert.equal(await tvIn(tv), true);
-  const tvGate = await (await fetch(`${BASE}/h/${hubCode}/Users/AuthenticateWithQuickConnect`, {method: 'POST', headers: {'content-type': 'application/json', authorization: 'MediaBrowser Client="AIOStreams", Device="Living room TV", DeviceId="tv-quick"'}, body: JSON.stringify({Secret: tv.Secret})})).json();
-  assert.match(tvGate.AccessToken, /^cg/); assert.ok(tvGate.User.Id.startsWith('circle-')); assert.equal(tvGate.User.EnableAutoLogin, false);
+  await toast(guest).filter({hasText: 'Quick Connect approved'}).waitFor(); assert.equal(await tvIn(tv), true);
+  // (This browser part makes no player setups, so the token exchange itself is covered by the API suite: here the approval is
+  // recorded for Ada through the circle, which is the site's part.)
+  assert.deepEqual(sqlLocal(`SELECT q.person, c.name FROM quick q JOIN circles c ON c.hub = q.hub AND c.id = q.circle WHERE q.code = '${tv.Code}'`)[0].results, [{person: 'ada', name: 'Family TV'}]);
   await sheet.getByRole('button', {name: 'Close'}).click(); await sheet.waitFor({state: 'detached'}); await guest.locator('.accounts li', {hasText: 'Family TV'}).waitFor();
   await wide(guest, 'connect-own-wide'); await shot(guest, 'connect-own-phone');
   // Bo joins from Connect by typing the shared code, and sees the circle with its credentials but no owner controls.
@@ -3448,6 +3449,12 @@ await nobody.getByText('It signs in as Ada Two in a few seconds.', {exact: true}
   await owner.goto(BASE + '/#/person/ada'); await owner.reload(); assert.equal(await owner.locator('.person-head h1').textContent(), 'Ada (Addie)');
   await owner.goto(BASE + '/#/'); await owner.reload(); await owner.locator('.person-text strong', {hasText: 'Ada (Addie)'}).waitFor();
   await guest.reload(); await guest.goto(BASE + '/#/me/you'); await guest.reload(); const clearRow = guest.locator('.setting').filter({has: guest.getByLabel('Name', {exact: true})}); await clearRow.getByLabel('Name', {exact: true}).fill(''); await clearRow.getByRole('button', {name: 'Save', exact: true}).click(); await toast(guest).filter({hasText: 'Name cleared'}).waitFor();
+  // A preset picture shows in the hub and in apps; clearing it goes back to the initial.
+  await guest.getByRole('button', {name: 'Pick a character', exact: true}).click(); const pictures = guest.getByRole('dialog', {name: 'Choose a character'}); await pictures.waitFor();
+  await pictures.getByRole('button', {name: 'Open Peeps · Ada'}).click(); await toast(guest).filter({hasText: 'Picture saved'}).waitFor(); await pictures.waitFor({state: 'detached'});
+  assert.match(await guest.locator('.you-id img.avatar').getAttribute('src'), /\/avatars\/open-peeps-ada\.png$/);
+  await owner.goto(BASE + '/#/person/ada'); await owner.reload(); assert.match(await owner.locator('.person-head img.avatar').getAttribute('src'), /\/avatars\/open-peeps-ada\.png$/);
+  await guest.goto(BASE + '/#/me/you'); await guest.reload(); await guest.getByRole('button', {name: 'Use initial', exact: true}).click(); await toast(guest).filter({hasText: 'Picture cleared'}).waitFor(); assert.equal(await guest.locator('.you-id img.avatar').count(), 0);
   const circleId = await owner.evaluate(async () => (await (await fetch('/api/state')).json()).hub.circles?.find(one => one.name === 'Family TV')?.id ?? '');
   if (circleId) await owner.evaluate(async id => {await fetch(`/api/circles/${id}`, {method: 'DELETE'});}, circleId);
   await owner.evaluate(async () => {await fetch('/api/people/bo', {method: 'DELETE'});}); await guest.evaluate(async () => {await fetch('/api/people/ada/pin', {method: 'DELETE'});}); await bo.close();

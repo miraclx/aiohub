@@ -3136,27 +3136,41 @@ test('profile circles: a gate credential lists only its people, a person PIN is 
     // Invite an existing hub person; they decline, are invited again, and accept. The manager can invite too, but cannot join.
     assert.equal((await owner('POST', `/api/circles/${c1.id}/invites`, {name: 'Nobody Here'})).status, 404);
     assert.equal((await guest('POST', `/api/circles/${c1.id}/invites`, {name: 'Nobody Here'})).status, 404);
+    const benPhone = deviceFor('ben-circle'); assert.equal((await benSite('PUT', '/api/push', benPhone.json)).status, 200);
     const ownerInvite = await owner('POST', `/api/circles/${c1.id}/invites`, {name: benn.name}); assert.equal(ownerInvite.status, 200); assert.ok(ownerInvite.body.id);
+    const invitePushed = () => (fake.pushed ?? []).filter(one => one.path.endsWith('/ben-circle'));
+    assert.equal(invitePushed().length, 1); assert.match(JSON.parse(opened(invitePushed()[0].body, benPhone).text).body, / invited you to join the circle Test Circle\. Open your page to join or decline\.$/);
     assert.ok((await owner('GET', '/api/state')).body.hub.circles.find(circle => circle.id === c1.id).invites.some(invite => invite.name === benn.name));
-    const invite1 = await guest('POST', `/api/circles/${c1.id}/invites`, {name: benn.name}); assert.equal(invite1.status, 200); assert.ok(invite1.body.id);
+    const invite1 = await guest('POST', `/api/circles/${c1.id}/invites`, {name: benn.name}); assert.equal(invite1.status, 200); assert.ok(invite1.body.id); assert.equal(invitePushed().length, 1, 'waiting already: not sent again');
     assert.equal((await benSite('GET', '/api/state')).body.hub.circleInvites[0].circle.name, 'Test Circle');
     assert.equal((await benSite('GET', '/api/state')).body.hub.circleInvites[0].by, adav.name);
     assert.deepEqual((await guest('GET', '/api/state')).body.hub.circles.find(circle => circle.id === c1.id).invites.map(invite => [invite.name, invite.by]), [[benn.name, adav.name]]);
     assert.equal((await benSite('POST', `/api/circles/${c1.id}/decline`, {})).status, 200);
     assert.equal((await benSite('GET', '/api/state')).body.hub.circleInvites, undefined);
     const invite2 = await guest('POST', `/api/circles/${c1.id}/invites`, {name: benn.name}); assert.equal(invite2.status, 200);
+    assert.equal(invitePushed().length, 2); assert.match(JSON.parse(opened(invitePushed()[1].body, benPhone).text).body, / invited you to join the circle Test Circle\. Open your page to join or decline\.$/);
     assert.equal((await owner('POST', `/api/circles/${c1.id}/join`, {})).status, 403);
     assert.equal((await benSite('POST', `/api/circles/${c1.id}/join`, {})).status, 200);
     assert.equal((await benSite('GET', '/api/state')).body.hub.circleInvites, undefined);
     assert.deepEqual((await benSite('GET', '/api/state')).body.hub.circles.map(circle => circle.id).filter(id => id !== cm.id), [c1.id]);
     assert.deepEqual((await guest('GET', '/api/state')).body.hub.circles.find(circle => circle.id === c1.id).members.map(member => member.id).sort(), ['ada', 'ben']);
     assert.deepEqual((await benSite('GET', `/api/circles/${c1.id}/credentials`)).body, {username: c1User, password: c1Pass});
-    // A person's chosen display name shows to them and beside the manager's given name; everyone else sees the given name.
+    // A person's chosen display name shows to everyone; only the manager sees the given name beside it.
     assert.equal((await benSite('PUT', '/api/people/ben/alias', {name: 'Benny'})).status, 200);
     assert.equal((await guest('PUT', '/api/people/ben/alias', {name: 'Nope'})).status, 403);
-    assert.equal((await owner('PUT', '/api/people/ben/alias', {name: 'Nope'})).status, 403);
+    assert.equal((await owner('PUT', '/api/people/ben/alias', {name: 'Bennie'})).status, 200);
+    assert.equal((await owner('GET', '/api/state')).body.hub.circles.find(circle => circle.id === c1.id).members.find(member => member.id === 'ben').name, `${benn.name} (Bennie)`);
+    assert.equal((await benSite('PUT', '/api/people/ben/alias', {name: 'Benny'})).status, 200);
+    // A chosen preset picture is theirs to set and clear; it comes back as the app's Primary image.
+    assert.equal((await benSite('PUT', '/api/people/ben/avatar', {avatar: 'open-peeps-ada'})).status, 200);
+    assert.equal((await benSite('PUT', '/api/people/ben/avatar', {avatar: 'not-a-picture'})).status, 400);
+    assert.equal((await guest('PUT', '/api/people/ben/avatar', {avatar: 'open-peeps-ada'})).status, 403);
+    const presetPicture = await fetch(`${BASE}${at}/Users/${benJf}/Images/Primary`);
+    assert.equal(presetPicture.status, 200); assert.equal(presetPicture.headers.get('content-type'), 'image/png'); assert.ok((await presetPicture.arrayBuffer()).byteLength > 100);
+    assert.equal((await benSite('PUT', '/api/people/ben/avatar', {avatar: ''})).status, 200);
+    assert.equal((await benSite('GET', '/api/state')).body.hub.people.find(one => one.id === 'ben').avatar, undefined);
     assert.equal((await benSite('GET', '/api/state')).body.hub.circles.find(circle => circle.id === c1.id).members.find(member => member.id === 'ben').name, 'Benny');
-    assert.equal((await guest('GET', '/api/state')).body.hub.circles.find(circle => circle.id === c1.id).members.find(member => member.id === 'ben').name, benn.name);
+    assert.equal((await guest('GET', '/api/state')).body.hub.circles.find(circle => circle.id === c1.id).members.find(member => member.id === 'ben').name, 'Benny');
     assert.equal((await owner('GET', '/api/state')).body.hub.circles.find(circle => circle.id === c1.id).members.find(member => member.id === 'ben').name, `${benn.name} (Benny)`);
     // Owners and the manager drag people into order; the app roster follows it. Other members cannot reorder.
     assert.equal((await benSite('POST', `/api/circles/${c1.id}/order`, {members: ['ada', 'ben']})).status, 403);
@@ -3219,19 +3233,15 @@ test('profile circles: a gate credential lists only its people, a person PIN is 
     assert.equal((await call('GET', '/AIOStreams/Users', undefined, adaToken)).body.length, 2, 'a circle-scoped person token keeps its circle for switching');
     assert.equal((await call('GET', '/AIOStreams/Users', undefined, adaToken)).body[0].needs, 'pin');
     assert.equal((await call('POST', '/AIOStreams/Token', {UserId: 'no-such-user'}, adaToken)).status, 404);
-    // Quick Connect through a circle approves the circle gate: the device opens the profile picker, and the PIN is asked in the app.
+    // Quick Connect through a circle approves one profile in it; the site session approved it, so no profile PIN is asked here.
     const quickStart = await fetch(`${BASE}${at}/QuickConnect/Initiate`, {method: 'POST', headers: auth('', 'quick-tv')}), quick = await quickStart.json();
     assert.equal(quickStart.status, 200); assert.match(quick.Code, /^\d{6}$/);
-    assert.equal((await owner('POST', `/api/circles/${c1.id}/quick`, {code: '000000'})).status, 404);
-    assert.equal((await owner('POST', `/api/circles/${c1.id}/quick`, {code: quick.Code})).status, 200);
+    assert.equal((await owner('POST', '/api/people/ada/quick', {code: '000000', circle: c1.id})).status, 404);
+    assert.equal((await owner('POST', '/api/people/ada/quick', {code: quick.Code, circle: c1.id})).status, 200);
     const tvSigned = await fetch(`${BASE}${at}/Users/AuthenticateWithQuickConnect`, {method: 'POST', headers: {'content-type': 'application/json', ...auth('', 'quick-tv')}, body: JSON.stringify({Secret: quick.Secret})});
-    assert.equal(tvSigned.status, 200); const tvAuth = await tvSigned.json(); assert.match(tvAuth.AccessToken, /^cg/); assert.ok(tvAuth.User.Id.startsWith('circle-')); assert.equal(tvAuth.User.EnableAutoLogin, false);
-    assert.equal(sql("SELECT count(*) AS n FROM devices WHERE device = 'quick-tv'")[0].n, 0, 'a gate is not a device yet');
-    assert.equal((await call('GET', '/AIOStreams/Users', undefined, tvAuth.AccessToken, 'quick-tv')).body.length, 2);
-    assert.equal((await call('POST', '/AIOStreams/Token', {UserId: adaJf}, tvAuth.AccessToken, 'quick-tv')).status, 401);
-    const tvPicked = await call('POST', '/AIOStreams/Token', {UserId: adaJf, Pw: '123456'}, tvAuth.AccessToken, 'quick-tv'); assert.equal(tvPicked.status, 200);
-    assert.match(tvPicked.body.AccessToken, /^hub/); assert.equal(tvPicked.body.User.Id, adaJf);
+    assert.equal(tvSigned.status, 200); const tvAuth = await tvSigned.json(); assert.match(tvAuth.AccessToken, /^hub/); assert.equal(tvAuth.User.Id, adaJf);
     assert.equal(sql("SELECT circle FROM devices WHERE device = 'quick-tv'")[0]?.circle, c1.id);
+    assert.equal((await call('GET', '/AIOStreams/Users', undefined, tvAuth.AccessToken, 'quick-tv')).body.length, 2);
     // Another circle, owned by Ben and overlapping through Ada; the two rosters are each their own.
     const made2 = await benSite('POST', '/api/circles', {name: 'Ben Circle'}); assert.equal(made2.status, 200); c2 = made2.body.circle; circles.push(c2.id);
     assert.equal((await benSite('POST', `/api/circles/${c2.id}/invites`, {name: adav.name})).status, 200);
@@ -4931,7 +4941,10 @@ test('every picture the site and the apps show is the hub’s own, filed by its 
     assert.match(credits[source], /\n- Source: /); assert.match(credits[source], /\n- Terms: /); assert.match(credits[source], /\n- Kept here: [^]*at the size/);
   }
   assert.deepEqual(readdirSync('public/art').sort(), SOURCES);
-  assert.deepEqual(readdirSync('public', {recursive: true}).filter(name => /\.(jpe?g|png|webp|gif|svg|avif)$/.test(name) && !name.startsWith('art/')).sort(), ['apple-touch-icon.png', 'favicon.svg']);
+  const pictures = readdirSync('public', {recursive: true}).filter(name => /\.(jpe?g|png|webp|gif|svg|avif)$/.test(name));
+  assert.deepEqual(pictures.filter(name => !name.startsWith('art/') && !name.startsWith('avatars/')).sort(), ['apple-touch-icon.png', 'favicon.svg']);
+  assert.equal(pictures.filter(name => /^avatars\/[a-z-]+\.png$/.test(name)).length, 24);
+  assert.match(readFileSync('public/avatars/CREDITS.md', 'utf8'), /CC0 1\.0/);
   assert.match(credits.aiohub, /This product uses the TMDB API but is not endorsed or certified by TMDB\./);
   // Kept for good by browsers and apps: a name is never given other art. The credits are read afresh.
   const headers = readFileSync('public/_headers', 'utf8');

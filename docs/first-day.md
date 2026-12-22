@@ -69,8 +69,9 @@ Typing a password with a remote is slow, so apps offer Quick Connect instead. It
 tablet, phone or computer too. Choose Quick Connect in the app, and it shows a six-digit code. On your phone, open **Connect**, type
 the code under **Quick Connect** and press **Approve**. The app signs in as you within a few seconds.
 
-To start a device in a profile circle, open that circle under **Connect → Profile circles** and use its own Quick Connect block. The
-device opens the circle’s profile picker; each person picks their own profile and enters their PIN there, inside the app.
+To start a device in a profile circle, open that circle under **Connect → Profile circles** and use its own Quick Connect block.
+Choose the profile it signs in as if the circle has more than one; no profile PIN is asked here, because you are already signed in
+to the site. The device starts as that person in the circle and can switch to other people in it inside the app.
 
 If the app shows a link instead, open it on your phone. The page asks who the device is for: press **Approve** next to your name, and
 the device signs in as you. If your phone isn’t signed in to your page yet, it asks for your name and your password for this site
@@ -96,7 +97,7 @@ anyone’s setup or play history.
   Deleting the circle also stops its sign-in and invite link.
 - **Profile PIN**: choose at least four digits under **Connect → Profile PIN**, under the circles. It is used only for circles,
   never for your own login or personal Quick Connect. It’s optional and asked when someone picks or switches to your profile inside
-  a circle on an AIOStreams app, including after Quick Connect opens the circle’s profile picker.
+  a circle on an AIOStreams app.
 - Whoever runs the hub can administer every circle too: add, remove or reorder people, manage its login, password, invitations and
   links, and delete it. They never see anyone’s profile PIN.
 

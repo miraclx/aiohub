@@ -392,8 +392,8 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](../c
   members, reorders members (`POST /api/circles/:id/order`), rotates the password (username stays, gates and circle devices are revoked),
   renames, leaves or deletes. Ownership passes to the next member in order when the owner leaves; the last member leaving deletes it. Members
   see the circle’s credentials from **Connect** later; each login/Quick Connect block is per login and per circle (no circle dropdown).
-  Quick Connect for a circle approves the circle gate (`POST /api/circles/:id/quick`); the app opens the profile picker and the profile
-  PIN is asked there. Picking a profile carries the circle so switching inside it stays within its roster. The manager can make circles they run (`owner` `#hub`, no person owner), manage every circle at will, and reorder
+  Quick Connect for a circle approves one profile in it (`POST /api/people/:id/quick` with the circle): no profile PIN is asked because
+  the site session authenticated the approver; the resulting person token carries the circle so switching inside it stays within its roster. The manager can make circles they run (`owner` `#hub`, no person owner), manage every circle at will, and reorder
   circles for every Connect page (`PUT /api/circle-order`). Circles are independent of groups and never proxy upstream
   `/AIOStreams/Token` or expose upstream ids/secrets.
 - **Signed in on.** Under You for a person, and on the manager's own account: every sign-in to the site still on, as its browser and device ("Safari on iPhone · Home Screen app", "Chrome on Mac"), when it was last used ("Last used

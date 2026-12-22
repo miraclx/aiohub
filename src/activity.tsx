@@ -389,18 +389,19 @@ export function Picker({label, none, search, chips, onClear, children}: {label: 
    their own: to see only some of a group, unpick it and pick them. With one group there is nothing to pick it for (it is Everyone): only
    people are listed. A search keeps a person under their group's name whether or not the group's name matches. */
 function ShowPick({hub, picked, onChange}: {hub: Hub; picked: Pick[]; onChange: (picked: Pick[]) => void}) {
-  const nameOf = (item: Pick) => (item.kind === 'group' ? hub.groups : hub.people).find(one => one.id === item.id)?.name ?? '';
+  const shownName = (p: {name: string; alias?: string}) => !hub.together ? (p.alias && p.alias !== p.name ? `${p.name} (${p.alias})` : p.name) : p.alias || p.name;
+  const nameOf = (item: Pick) => item.kind === 'group' ? hub.groups.find(one => one.id === item.id)?.name ?? '' : (person => person ? shownName(person) : '')(hub.people.find(one => one.id === item.id));
   const isPicked = (kind: Pick['kind'], id: string) => picked.some(item => item.kind === kind && item.id === id);
   const toggle = (item: Pick) => onChange(isPicked(item.kind, item.id) ? picked.filter(other => other.kind !== item.kind || other.id !== item.id) : tidy([...picked, item], hub));
   const count = (id: string) => {const n = hub.people.filter(person => person.groupId === id).length; return n === 0 ? 'Nobody yet' : n === 1 ? '1 person' : `${n} people`;};
   const line = (person: Person) => {
     const within = isPicked('group', person.groupId) ? hub.groups.find(group => group.id === person.groupId)?.name : undefined;
     return <li key={person.id}><label className={within ? 'within' : undefined}>
-      <input type="checkbox" aria-label={within ? `${person.name}, in ${within}` : person.name} checked={!!within || isPicked('person', person.id)} disabled={!!within} onChange={() => toggle({kind: 'person', id: person.id})}/><Avatar name={person.name} size={24}/><span className="show-name">{person.name}</span>{within && <small>in {within}</small>}</label></li>;
+      <input type="checkbox" aria-label={within ? `${shownName(person)}, in ${within}` : shownName(person)} checked={!!within || isPicked('person', person.id)} disabled={!!within} onChange={() => toggle({kind: 'person', id: person.id})}/><Avatar name={shownName(person)} avatar={person.avatar} size={24}/><span className="show-name">{shownName(person)}</span>{within && <small>in {within}</small>}</label></li>;
   };
   return <Picker label="Show" none="Everyone" search="Search people and groups" onClear={() => onChange([])}
     chips={picked.map(item => ({key: `${item.kind}:${item.id}`, name: nameOf(item), remove: () => onChange(picked.filter(other => other !== item))}))}>{match => {
-      const groups = hub.groups.length > 1 ? hub.groups.filter(group => match(group.name)) : [], people = hub.people.filter(person => match(person.name));
+      const groups = hub.groups.length > 1 ? hub.groups.filter(group => match(group.name)) : [], people = hub.people.filter(person => match(shownName(person)));
       if (!groups.length && !people.length) return null;
       return <>{!!groups.length && <><h3>Groups</h3><ul>{groups.map(group => <li key={group.id}><label>
         <input type="checkbox" aria-label={`${group.name}, ${count(group.id)}`} checked={isPicked('group', group.id)} onChange={() => toggle({kind: 'group', id: group.id})}/><span className="show-name">{group.name}</span><small>{count(group.id)}</small></label></li>)}</ul></>}
@@ -408,7 +409,7 @@ function ShowPick({hub, picked, onChange}: {hub: Hub; picked: Pick[]; onChange: 
     }}</Picker>;
 }
 /* People alone (Picker): watching together's pick (src/together.tsx). Closed with nobody picked, `none`. */
-export function PeoplePick({people, picked, onChange, label, none}: {people: {id: string; name: string}[]; picked: string[]; onChange: (picked: string[]) => void; label: string; none: string}) {
+export function PeoplePick({people, picked, onChange, label, none}: {people: {id: string; name: string; avatar?: string}[]; picked: string[]; onChange: (picked: string[]) => void; label: string; none: string}) {
   const nameOf = (id: string) => people.find(person => person.id === id)?.name ?? '';
   return <Picker label={label} none={none} search="Search people" onClear={() => onChange([])}
     chips={picked.map(id => ({key: id, name: nameOf(id), remove: () => onChange(picked.filter(other => other !== id))}))}>{match => {
@@ -479,7 +480,9 @@ export function Activity({hub, personId: tabPerson, groupId: tabGroup, pick, toa
   const once = (list: Play[]) => personId || shownIds?.size === 1 ? list : sharedOnce(list);
   const plays = once(shownOf(ours(real))), before = earlier.map(week => ({to: week.to, plays: once(shownOf(ours(week.plays)))}));
   const all = ours([...real, ...earlier.flatMap(week => week.plays)]);
-  const name = (id: string) => person(id)?.name ?? hub.together?.people.find(item => item.id === id)?.name ?? hub.together?.now?.people.find(item => item.id === id)?.name ?? '';
+  const shownName = (p: {name: string; alias?: string}) => !hub.together ? (p.alias && p.alias !== p.name ? `${p.name} (${p.alias})` : p.name) : p.alias || p.name;
+  const name = (id: string) => {const one = person(id); return one ? shownName(one) : hub.together?.people.find(item => item.id === id)?.name ?? hub.together?.now?.people.find(item => item.id === id)?.name ?? '';};
+  const faceOf = (id: string) => person(id)?.avatar;
   // One person's Activity opens with their week; the hub's and a group's are only the feed (People says each week in brief).
   const week = personId ? weeks(noted.sittings, noted.now).find(item => item.person === personId) : undefined;
   const now = plays.filter(play => play.live), days = ['Today', 'Yesterday', 'Earlier this week'] as const;
@@ -519,7 +522,7 @@ export function Activity({hub, personId: tabPerson, groupId: tabGroup, pick, toa
     : shared(play) ? <><WhoMenu ids={play.with!} name={name}/> · {play.detail}</>
     : <><Whose id={play.personId} name={name(play.personId)}/> · {play.detail}</>;
   const badge = (play: typeof plays[number]) => !alone && !play.signin && (shared(play) ? <span className="whose-badge stacked" aria-hidden="true">{play.with!.slice(0, 2).map(id => <Avatar key={id} name={name(id)} size={16}/>)}{play.with!.length > 2 && <b>+{play.with!.length - 2}</b>}</span>
-    : <Face id={play.personId} className="whose-badge"><Avatar name={name(play.personId)} size={16}/></Face>);
+    : <Face id={play.personId} className="whose-badge"><Avatar name={name(play.personId)} avatar={faceOf(play.personId)} size={16}/></Face>);
   // On one person's own, whom a shared play was with, after the device: each a link to their Activity where this page can open it (the
   // manager's; a member's own page opens no one else's, so there the names are plain). Someone whose name this page doesn't have is left out.
   const beside = (play: typeof plays[number]) => {
@@ -529,7 +532,7 @@ export function Activity({hub, personId: tabPerson, groupId: tabGroup, pick, toa
   const mineToUndo = (play: typeof plays[number]) => me && play.counted && play.personId === me ? () => setNotMe(play) : undefined;
   const lineOn = (play: typeof plays[number], after?: string) => <DeviceLine on={play.on} owner={name(play.personId)} where={play.where} version={play.version} after={after} beside={beside(play)} notMe={mineToUndo(play)}/>;
   // A sign-in's picture is the person (several people's: nobody's in particular).
-  const face = (play: typeof plays[number]) => {const several = !!play.people && play.people.length > 1, tile = <Avatar name={several ? '' : name(play.personId)} size={30} tile/>; return alone || several ? tile : <Face id={play.personId}>{tile}</Face>;};
+  const face = (play: typeof plays[number]) => {const several = !!play.people && play.people.length > 1, tile = <Avatar name={several ? '' : name(play.personId)} avatar={several ? undefined : faceOf(play.personId)} size={30} tile/>; return alone || several ? tile : <Face id={play.personId}>{tile}</Face>;};
   const head = <div className="activity-bar">
     {pick && hub.people.length > 1 ? <ShowPick hub={hub} picked={picked} onChange={choose}/> : <span/>}
     <button type="button" className="ghost small" onClick={() => setTurn(turn + 1)}>Refresh</button>
@@ -562,7 +565,7 @@ export function Activity({hub, personId: tabPerson, groupId: tabGroup, pick, toa
       onYes={() => {const play = notMe; setNotMe(null); void live.call('POST', '/api/together/notme', {item: play.item, started: play.started}).then(() => {toast('Removed from your history'); setTurn(turn + 1);}, (error: Error) => toast(error.message, true));}}/>}
     {title && <Sheet title={title} onClose={() => setTitle(null)}>
       <p className="muted sheet-lead">Who watched it</p>
-      <ul className="feed plays who">{all.filter(play => play.title === title).map(play => <li key={play.id}><span className="thumb">{personId ? <Avatar name={name(play.personId)} size={30} tile/> : <Face id={play.personId}><Avatar name={name(play.personId)} size={30} tile/></Face>}</span>
+      <ul className="feed plays who">{all.filter(play => play.title === title).map(play => <li key={play.id}><span className="thumb">{personId ? <Avatar name={name(play.personId)} size={30} tile/> : <Face id={play.personId}><Avatar name={name(play.personId)} avatar={faceOf(play.personId)} size={30} tile/></Face>}</span>
         <div><strong className="title">{personId ? name(play.personId) : <Whose id={play.personId} name={name(play.personId)}/>}</strong><small>{play.live ? `${play.detail} · watching now, ${play.clock ? `at ${play.clock}` : `${play.progress}% in`}` : play.detail}</small>{play.line && <small>{play.line}</small>}{play.longer && <small>{play.longer}</small>}<DeviceLine on={play.on} owner={name(play.personId)} where={play.where} version={play.version}/></div>
         <time>{play.live || play.quiet || play.dated || play.day === 'Earlier this week' ? play.when : `${play.day}, ${play.when}`}</time>{(play.live || play.parts) && <Bar play={play}/>}</li>)}</ul>
     </Sheet>}
