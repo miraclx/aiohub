@@ -3167,6 +3167,9 @@ test('profile circles: a gate credential lists only its people, a person PIN is 
     assert.equal((await guest('PUT', '/api/people/ben/avatar', {avatar: 'open-peeps-ada'})).status, 403);
     const presetPicture = await fetch(`${BASE}${at}/Users/${benJf}/Images/Primary`);
     assert.equal(presetPicture.status, 200); assert.equal(presetPicture.headers.get('content-type'), 'image/png'); assert.ok((await presetPicture.arrayBuffer()).byteLength > 100);
+    assert.equal((await benSite('PUT', '/api/people/ben/avatar', {avatar: 'https://images.example/ben.png'})).status, 200);
+    const externalAvatar = await fetch(`${BASE}${at}/Users/${benJf}/Images/Primary`, {redirect: 'manual'});
+    assert.equal(externalAvatar.status, 302); assert.equal(externalAvatar.headers.get('location'), 'https://images.example/ben.png');
     assert.equal((await benSite('PUT', '/api/people/ben/avatar', {avatar: ''})).status, 200);
     assert.equal((await benSite('GET', '/api/state')).body.hub.people.find(one => one.id === 'ben').avatar, undefined);
     assert.equal((await benSite('GET', '/api/state')).body.hub.circles.find(circle => circle.id === c1.id).members.find(member => member.id === 'ben').name, 'Benny');
@@ -3222,14 +3225,15 @@ test('profile circles: a gate credential lists only its people, a person PIN is 
     const meAsAda = await call('GET', '/Users/Me', undefined, adaToken); assert.equal(meAsAda.status, 200, 'the person token plays as Ada'); assert.equal(typeof meAsAda.body.PrimaryImageTag, 'string'); assert.equal(picked.body.User.PrimaryImageTag, meAsAda.body.PrimaryImageTag);
     let line = sql("SELECT id, ref, person, device, app, name, circle, created FROM devices WHERE device = 'circle-tv'"); assert.equal(line.length, 1);
     const {ref, created} = line[0]; assert.deepEqual([line[0].person, line[0].app, line[0].name, line[0].circle, line[0].id], ['ada', 'AIOStreams', 'TV', c1.id, createHash('sha256').update(adaToken).digest('hex')]);
-    // Switching inside the circle replaces the token and moves the same device line; the old token stops at once; the PIN is asked when coming back.
+    // Switching inside the circle keeps the same device session token and moves the active profile on the same device line; PIN when protected.
     assert.equal((await call('POST', '/AIOStreams/Token', {UserId: adaJf}, adaToken)).status, 401, 'even re-entering the same protected person needs the PIN');
     const toBen = await call('POST', '/AIOStreams/Token', {UserId: benJf}, adaToken); assert.equal(toBen.status, 200, JSON.stringify(toBen.body));
-    let benToken = toBen.body.AccessToken; assert.equal(toBen.body.User.Id, benJf); assert.equal((await call('GET', '/Users/Me', undefined, adaToken)).status, 401);
+    const benToken = toBen.body.AccessToken; assert.equal(benToken, adaToken, 'profile switch reuses the device session token'); assert.equal(toBen.body.User.Id, benJf);
+    assert.equal((await call('GET', '/Users/Me', undefined, benToken)).body.Id, benJf, 'the same token now acts as the newly active profile');
     line = sql("SELECT id, ref, person, circle, created FROM devices WHERE device = 'circle-tv'"); assert.equal(line.length, 1);
     assert.deepEqual([line[0].person, line[0].ref, line[0].created, line[0].circle, line[0].id], ['ben', ref, created, c1.id, createHash('sha256').update(benToken).digest('hex')]);
     const backToAda = await call('POST', '/AIOStreams/Token', {UserId: adaJf, Pw: '123456'}, benToken); assert.equal(backToAda.status, 200);
-    adaToken = backToAda.body.AccessToken; assert.equal(sql("SELECT count(*) AS n FROM devices WHERE device = 'circle-tv'")[0].n, 1); assert.equal(sql("SELECT person FROM devices WHERE device = 'circle-tv'")[0].person, 'ada');
+    adaToken = backToAda.body.AccessToken; assert.equal(adaToken, benToken, 'switching back keeps the same token'); assert.equal(sql("SELECT count(*) AS n FROM devices WHERE device = 'circle-tv'")[0].n, 1); assert.equal(sql("SELECT person FROM devices WHERE device = 'circle-tv'")[0].person, 'ada');
     assert.equal((await call('GET', '/AIOStreams/Users', undefined, adaToken)).body.length, 2, 'a circle-scoped person token keeps its circle for switching');
     assert.equal((await call('GET', '/AIOStreams/Users', undefined, adaToken)).body[0].needs, 'pin');
     assert.equal((await call('POST', '/AIOStreams/Token', {UserId: 'no-such-user'}, adaToken)).status, 404);
@@ -3281,9 +3285,19 @@ test('profile circles: a gate credential lists only its people, a person PIN is 
     assert.deepEqual((await benSite('POST', '/api/circles/link', {token: linkToken})).body, {circle: {id: c1.id, name: 'Test Circle'}, member: false});
     assert.equal((await benSite('POST', '/api/circles/link/join', {token: linkToken})).status, 200);
     assert.equal((await benSite('GET', '/api/state')).body.hub.circles.some(circle => circle.id === c1.id), true);
-    // An owner leaving hands the circle to the next member; the last member leaving deletes it.
+    // Managers are a set: the last manager cannot leave or be demoted; promoting another member lets one leave, keeping gates and devices of others.
+    assert.equal((await benSite('DELETE', `/api/circles/${c2.id}/managers/ben`, {})).status, 409);
+    assert.equal((await owner('DELETE', `/api/circles/${c2.id}/managers/ben`, {})).status, 409);
+    assert.equal((await benSite('POST', `/api/circles/${c2.id}/leave`, {})).status, 409);
+    assert.equal((await owner('POST', `/api/circles/${c2.id}/managers`, {person: 'ada'})).status, 200);
+    const twoManagers = (await guest('GET', '/api/state')).body.hub.circles.find(circle => circle.id === c2.id);
+    assert.equal(twoManagers.canManage, true); assert.deepEqual(twoManagers.members.map(member => [member.id, member.manager]).sort(), [['ada', true], ['ben', true]]);
+    const gateC2 = await call('POST', '/Users/AuthenticateByName', {Username: made2.body.username, Pw: made2.body.password}, undefined, 'circle-tv-2b'); assert.equal(gateC2.status, 200);
+    const gatesBeforeLeave = sql(`SELECT count(*) AS n FROM circle_gates WHERE circle = '${c2.id}'`)[0].n;
     assert.equal((await benSite('POST', `/api/circles/${c2.id}/leave`, {})).status, 200);
     const afterLeave = (await guest('GET', '/api/state')).body.hub.circles.find(circle => circle.id === c2.id); assert.equal(afterLeave.members.length, 1); assert.equal(afterLeave.members[0].id, 'ada'); assert.equal(afterLeave.members[0].manager, true);
+    assert.equal(sql(`SELECT count(*) AS n FROM circle_gates WHERE circle = '${c2.id}'`)[0].n, gatesBeforeLeave, 'a member leaving leaves other gates alone');
+    assert.equal((await call('GET', '/AIOStreams/Users', undefined, gateC2.body.AccessToken, 'circle-tv-2b')).status, 200, 'the other gate still works');
     assert.equal((await owner('DELETE', `/api/circles/${c2.id}`)).status, 200); circles.splice(circles.indexOf(c2.id), 1);
     assert.equal((await guest('GET', '/api/state')).body.hub.circles.some(circle => circle.id === c2.id), false);
     assert.equal((await call('GET', '/AIOStreams/Users', undefined, gate2.body.AccessToken, 'circle-tv-2')).status, 401);

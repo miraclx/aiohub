@@ -265,7 +265,7 @@ assert.equal(await owner.getByRole('switch', {name: 'Change playback'}).getAttri
   assert.deepEqual(await edges(), [true, true, true], 'in the middle: both');
   await owner.goto(BASE + '/#/hub/playback'); await owner.getByRole('heading', {name: 'Playback', exact: true}).waitFor(); assert.deepEqual(await edges(), [false, true, true], 'the hub\'s five tabs on a phone: more at the end');
   assert.equal(await owner.evaluate(() => document.documentElement.scrollWidth > innerWidth), false, 'the page itself fits');
-  await owner.setViewportSize({width: 1280, height: 820}); await owner.goto(BASE + '/#/person/ada/settings'); await owner.getByRole('heading', {name: 'Profile'}).waitFor(); assert.deepEqual(await edges(), [false, false, false], 'a wide screen fits them all');
+  await owner.setViewportSize({width: 1280, height: 820}); await owner.goto(BASE + '/#/person/ada/settings'); await owner.getByRole('heading', {name: 'Profile'}).waitFor(); await owner.getByRole('heading', {name: 'Access & lifecycle', exact: true}).waitFor(); assert.deepEqual(await edges(), [false, false, false], 'a wide screen fits them all');
   await owner.setViewportSize({width: 390, height: 844});
 }
 await owner.goto(BASE + '/#/person/ada/connect'); await owner.getByRole('button', {name: 'Show'}).click();
@@ -1360,7 +1360,7 @@ await sheet.getByRole('button', {name: 'Close'}).click();
   // Her own limit as hours of watching, never as a share of the hub’s budget, which is the manager’s alone.
   assert.match(await own.locator('p').innerText(), /^Set by whoever runs the hub\./); assert.equal(await own.getByText(/budget|%/).count(), 0);
   // Their name in the hub is theirs to choose, shown only to them; the app login name stays under Connect.
-  const named = guest.locator('.setting', {has: guest.getByRole('heading', {name: 'Name', exact: true})}); await named.getByText('Shown to other people in the hub and in apps. Only you and whoever runs the hub can change it.', {exact: true}).waitFor();
+  const named = guest.locator('.setting', {has: guest.getByRole('heading', {name: 'Display name', exact: true})}); await named.getByText('Shown to other people in the hub and in apps. Your app login stays your given name.', {exact: true}).waitFor();
   assert.equal(await named.locator('input').count(), 1); assert.equal(await named.locator('input').getAttribute('placeholder'), (await (await guest.request.get(BASE + '/api/state')).json()).hub.people[0].name);
   for (const size of SIZES) await looked(guest, '5h-own-daily-limit', ...size);
   sqlLocal(`UPDATE hubs SET data = '${was.replace(/'/g, "''")}', version = version + 1`);
@@ -3443,12 +3443,12 @@ await nobody.getByText('It signs in as Ada Two in a few seconds.', {exact: true}
   await owner.goto(BASE + '/#/person/ada/circles'); await owner.reload(); assert.equal(await owner.getByRole('heading', {name: 'Connect', exact: true}).count(), 0);
   // A person's chosen display name shows only to them; the manager sees it beside the name they gave them.
   await guest.goto(BASE + '/#/me/you'); await guest.reload(); await guest.getByRole('heading', {name: 'Signing in', exact: true}).waitFor(); await guest.getByRole('heading', {name: 'Watching', exact: true}).waitFor();
-  const aliasRow = guest.locator('.setting').filter({has: guest.getByLabel('Name', {exact: true})});
-  await aliasRow.getByLabel('Name', {exact: true}).fill('Addie'); await aliasRow.getByRole('button', {name: 'Save', exact: true}).click(); await toast(guest).filter({hasText: 'Name saved'}).waitFor();
+  const aliasRow = guest.locator('.setting').filter({has: guest.getByLabel('Display name', {exact: true})});
+  await aliasRow.getByLabel('Display name', {exact: true}).fill('Addie'); await aliasRow.getByLabel('Display name', {exact: true}).blur(); await toast(guest).filter({hasText: 'Display name saved'}).waitFor();
   assert.equal(await guest.locator('.person-head h1').textContent(), 'Addie');
   await owner.goto(BASE + '/#/person/ada'); await owner.reload(); assert.equal(await owner.locator('.person-head h1').textContent(), 'Ada (Addie)');
   await owner.goto(BASE + '/#/'); await owner.reload(); await owner.locator('.person-text strong', {hasText: 'Ada (Addie)'}).waitFor();
-  await guest.reload(); await guest.goto(BASE + '/#/me/you'); await guest.reload(); const clearRow = guest.locator('.setting').filter({has: guest.getByLabel('Name', {exact: true})}); await clearRow.getByLabel('Name', {exact: true}).fill(''); await clearRow.getByRole('button', {name: 'Save', exact: true}).click(); await toast(guest).filter({hasText: 'Name cleared'}).waitFor();
+  await guest.reload(); await guest.goto(BASE + '/#/me/you'); await guest.reload(); const clearRow = guest.locator('.setting').filter({has: guest.getByLabel('Display name', {exact: true})}); await clearRow.getByLabel('Display name', {exact: true}).fill(''); await clearRow.getByLabel('Display name', {exact: true}).blur(); await toast(guest).filter({hasText: 'Display name cleared'}).waitFor();
   // A preset picture shows in the hub and in apps; clearing it goes back to the initial.
   await guest.getByRole('button', {name: 'Pick a character', exact: true}).click(); const pictures = guest.getByRole('dialog', {name: 'Choose a character'}); await pictures.waitFor();
   await pictures.getByRole('button', {name: 'Open Peeps · Ada'}).click(); await toast(guest).filter({hasText: 'Picture saved'}).waitFor(); await pictures.waitFor({state: 'detached'});

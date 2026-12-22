@@ -230,8 +230,10 @@ const signedIn = (env: Env, hub: string, person: string) => {signInNoted.delete(
 /* An app's seat: who it is, and what holds for them now. `paused`: Pause playing, theirs or their group's, or they left the hub (api.ts,
    leave; their apps are signed out then, so this holds only for a seat a running copy still remembers): the gate alone (gateFor). */
 async function seatOf(env: Env, hub: string, id: string): Promise<Seat | null> {
-  const known = seats.get(id); if (known && known.hub === hub && Date.now() - known.at < REMEMBER) return known;
-  const row = await env.DB.prepare(`SELECT d.person, d.ref, d.seen, d.app, d.name, d.circle, coalesce(nullif(json_extract(p.data, '$.alias'), ''), p.name) AS alias, json_extract(p.data, '$.avatar') AS avatar, json_extract(p.data, '$.settings.dailyShare') AS own, json_extract(g.data, '$.settings.dailyShare') AS shared, json_extract(h.data, '$.defaults.dailyShare') AS whole, json_extract(h.data, '$.budget') AS budget, coalesce(json_extract(p.data, '$.settings.subtitles'), json_extract(g.data, '$.settings.subtitles'), json_extract(h.data, '$.defaults.subtitles')) AS subs, coalesce(json_extract(p.data, '$.settings.languages'), json_extract(g.data, '$.settings.languages'), json_extract(h.data, '$.defaults.languages')) AS audio, coalesce(json_extract(p.data, '$.settings.subtitleMode'), json_extract(g.data, '$.settings.subtitleMode'), json_extract(h.data, '$.defaults.subtitleMode')) AS mode, coalesce(json_extract(p.data, '$.settings.audioMode'), json_extract(g.data, '$.settings.audioMode'), json_extract(h.data, '$.defaults.audioMode')) AS sound, ${pausedSql('p', 'g')} AS paused, p.jf, s.value, m.value AS via, (SELECT substr(q.value, 4, 16) FROM secrets q WHERE q.hub = d.hub AND q.owner = d.person AND q.kind = 'aiom') AS setup, EXISTS (SELECT 1 FROM secrets t WHERE t.hub = d.hub AND t.owner = d.person AND t.kind = ?) AS trakt, EXISTS (SELECT 1 FROM sync y WHERE y.hub = d.hub AND y.person = d.person AND y.matching = 1) AS synced FROM devices d JOIN people p ON p.hub = d.hub AND p.id = d.person JOIN hubs h ON h.id = d.hub LEFT JOIN groups g ON g.hub = p.hub AND g.id = p.grp LEFT JOIN secrets s ON s.hub = d.hub AND s.owner = d.person AND s.kind = 'upstream' LEFT JOIN secrets m ON m.hub = d.hub AND m.owner = d.person AND m.kind = ? WHERE d.id = ? AND d.hub = ?`)
+  // Circle-scoped tokens stay one token per device across profile switches and are checked live against the circle roster, so a
+  // profile switch or leaving a circle takes effect on the next request on every running copy. Other tokens keep the short cache.
+  const known = seats.get(id); if (known && known.hub === hub && !known.circle && Date.now() - known.at < REMEMBER) return known;
+  const row = await env.DB.prepare(`SELECT d.person, d.ref, d.seen, d.app, d.name, d.circle, coalesce(nullif(json_extract(p.data, '$.alias'), ''), p.name) AS alias, json_extract(p.data, '$.avatar') AS avatar, json_extract(p.data, '$.settings.dailyShare') AS own, json_extract(g.data, '$.settings.dailyShare') AS shared, json_extract(h.data, '$.defaults.dailyShare') AS whole, json_extract(h.data, '$.budget') AS budget, coalesce(json_extract(p.data, '$.settings.subtitles'), json_extract(g.data, '$.settings.subtitles'), json_extract(h.data, '$.defaults.subtitles')) AS subs, coalesce(json_extract(p.data, '$.settings.languages'), json_extract(g.data, '$.settings.languages'), json_extract(h.data, '$.defaults.languages')) AS audio, coalesce(json_extract(p.data, '$.settings.subtitleMode'), json_extract(g.data, '$.settings.subtitleMode'), json_extract(h.data, '$.defaults.subtitleMode')) AS mode, coalesce(json_extract(p.data, '$.settings.audioMode'), json_extract(g.data, '$.settings.audioMode'), json_extract(h.data, '$.defaults.audioMode')) AS sound, ${pausedSql('p', 'g')} AS paused, p.jf, s.value, m.value AS via, (SELECT substr(q.value, 4, 16) FROM secrets q WHERE q.hub = d.hub AND q.owner = d.person AND q.kind = 'aiom') AS setup, EXISTS (SELECT 1 FROM secrets t WHERE t.hub = d.hub AND t.owner = d.person AND t.kind = ?) AS trakt, EXISTS (SELECT 1 FROM sync y WHERE y.hub = d.hub AND y.person = d.person AND y.matching = 1) AS synced FROM devices d JOIN people p ON p.hub = d.hub AND p.id = d.person JOIN hubs h ON h.id = d.hub LEFT JOIN groups g ON g.hub = p.hub AND g.id = p.grp LEFT JOIN secrets s ON s.hub = d.hub AND s.owner = d.person AND s.kind = 'upstream' LEFT JOIN secrets m ON m.hub = d.hub AND m.owner = d.person AND m.kind = ? WHERE d.id = ? AND d.hub = ? AND (d.circle = '' OR EXISTS (SELECT 1 FROM circles c JOIN circle_members m ON m.hub = c.hub AND m.circle = c.id WHERE c.hub = d.hub AND c.id = d.circle AND m.person = d.person AND p.left_at = 0))`)
     .bind(LINK, VIA, id, hub).first<{person: string; ref: string; seen: number; app: string; name: string; circle: string | null; alias: string | null; avatar: string | null; own: number | null; shared: number | null; whole: number | null; budget: number | null; subs: string | null; audio: string | null; mode: string | null; sound: string | null; paused: number; jf: string; value: string | null; via: string | null; setup: string | null; trakt: number; synced: number}>();
   seats.delete(id); if (!row) return null;
   // A device signed in before its person's sign-in changed (moved to their own AIOMetadata setup, renamed) has no session there
@@ -240,7 +242,7 @@ async function seatOf(env: Env, hub: string, id: string): Promise<Seat | null> {
   const answer = upstream?.auth ? JSON.parse(upstream.auth) as Answer : upstream ? await mint(env, hub, row.person, row.jf, upstream, kind) : null;
   if (!answer) return null;
   const budget = budgetOf(env, row.budget), seat = {setup: row.setup ?? '', limit: limitOf(shareOf(row.own, row.shared, row.whole), budget), cap: budget, hub, person: row.person, circle: row.circle ?? '', subs: languagesOf(row.subs), audio: languagesOf(row.audio), mode: modeOf(row.mode), sound: soundOf(row.sound), jf: row.jf, paused: !!row.paused, seen: row.seen, up: answer.AccessToken, upId: answer.User.Id, at: Date.now(), on: [row.app, row.name].filter(Boolean).join(' · '), screen: row.ref, app: row.app ?? '', base: upstream?.base ?? env.UP_ORIGIN + MOUNT, kind, trakt: !!row.trakt && !!env.TRAKT_CLIENT_ID, scrobble: !!row.trakt && !!row.synced && !!env.TRAKT_CLIENT_ID, alias: row.alias ?? '', avatar: row.avatar ?? ''};
-  if (seats.size > 2000) seats.clear(); seats.set(id, seat); return seat;
+  if (seats.size > 2000) seats.clear(); if (!row.circle) seats.set(id, seat); return seat;
 }
 /* Home per request (docs/dev/failover.md, step 5). A person's setup kept ready on each other listed Home server (native.ts, homesReady:
    `aiom@<host>`) holds their settings, their Jellyfin user name and their app password (`client`), and gives the apps the same ids as the
@@ -2379,7 +2381,7 @@ async function playbackChoice(env: Env, hub: string, person: string): Promise<Pl
 }
 /* AIOStreams' own profile pick and switch routes, answered natively for a circle. Never proxied to upstream, so no upstream user ids,
    configuration password or raw token can reach the app. */
-async function circleToken(request: Request, env: Env, hub: string, found: Found, base: string, auth: {kind: 'gate'; gate: GateRow} | {kind: 'seat'; seat: Seat; id: string}): Promise<Response> {
+async function circleToken(request: Request, env: Env, hub: string, found: Found, base: string, auth: {kind: 'gate'; gate: GateRow} | {kind: 'seat'; seat: Seat; id: string}, rawToken: string): Promise<Response> {
   const sent = await request.json().catch(() => ({})) as {UserId?: unknown; Pw?: unknown}, wanted = String(sent.UserId ?? '').toLowerCase();
   const circle = auth.kind === 'gate' ? auth.gate.circle : auth.seat.circle;
   if (!circle) return json(403, {Message: 'Not available here'});
@@ -2400,7 +2402,8 @@ async function circleToken(request: Request, env: Env, hub: string, found: Found
     if (!old) return json(401, {Message: 'Unauthorized'});
     client = {device: old.device, app: old.app, name: old.name};
   }
-  const minted = await letIn(env, hub, {id: target.id, jf: target.jf, name: target.alias || target.name, avatar: target.avatar}, client, whereOf(request, env), base, {circle, ...(old ? {replace: {id: old.id, ref: old.ref, created: old.created}} : {})});
+  const minted = await letIn(env, hub, {id: target.id, jf: target.jf, name: target.alias || target.name, avatar: target.avatar}, client, whereOf(request, env), base,
+    auth.kind === 'seat' ? {circle, reuse: {token: rawToken, id: auth.id, ref: old!.ref, created: old!.created}} : {circle, ...(old ? {replace: {id: old.id, ref: old.ref, created: old.created}} : {})});
   if (minted.status !== 200) return minted;
   const answer = await minted.json() as {AccessToken?: string}, token = answer.AccessToken ?? '';
   if (!token) return json(502, {Message: 'Couldn’t sign in just now. Try again in a few minutes.'});
@@ -2437,19 +2440,26 @@ async function signIn(request: Request, env: Env, hub: string, base: string): Pr
    A circle profile switch passes `replace`: the old token's row is removed and its ref, creation time, device and app are moved to the new
    person and token, so a TV stays one line and the old token stops working at once. */
 async function letIn(env: Env, hub: string, person: {id: string; jf: string; name: string; avatar?: string | null}, client: {device: string; name: string; app: string}, where: {place: string; net: string}, base: string,
-  extra: {circle?: string; replace?: {id: string; ref: string; created: number}} = {}): Promise<Response> {
+  extra: {circle?: string; replace?: {id: string; ref: string; created: number}; reuse?: {token: string; id: string; ref: string; created: number}} = {}): Promise<Response> {
   const via = await getSecret<Upstream>(env, hub, person.id, VIA), kind = via ? VIA : 'upstream', upstream = via ?? await getSecret<Upstream>(env, hub, person.id, 'upstream');
   if (!upstream) return json(401, {Message: 'This profile is not ready to play yet'});
   const answer = upstream.auth ? JSON.parse(upstream.auth) as Answer : await mint(env, hub, person.id, person.jf, upstream, kind);
   if (!answer) return json(502, {Message: 'Couldn’t sign in just now. Try again in a few minutes.'});
-  const token = newToken('hub'), at = now(), ref = extra.replace?.ref ?? newId().slice(0, 16), created = extra.replace?.created ?? at;
-  if (extra.replace) seats.delete(extra.replace.id);
-  await env.DB.batch([
-    ...(extra.replace ? [env.DB.prepare('DELETE FROM devices WHERE id = ? AND hub = ?').bind(extra.replace.id, hub)] : []),
-    ...(client.device ? [env.DB.prepare('DELETE FROM devices WHERE hub = ?1 AND person = ?2 AND device = ?3 AND NOT EXISTS (SELECT 1 FROM devices o WHERE o.hub = ?1 AND o.device = ?3 AND o.person <> ?2)').bind(hub, person.id, client.device)] : []),
-    env.DB.prepare('INSERT INTO devices (id, ref, hub, person, device, app, name, seen, created, place, net, circle) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)').bind(await sha(token), ref, hub, person.id, client.device, client.app, client.name, at, created, where.place, where.net, extra.circle ?? ''),
-    env.DB.prepare('DELETE FROM devices WHERE hub = ?1 AND person = ?2 AND id NOT IN (SELECT id FROM devices WHERE hub = ?1 AND person = ?2 ORDER BY seen DESC LIMIT ?3)').bind(hub, person.id, MOST_DEVICES),
-  ]);
+  const token = extra.reuse?.token ?? newToken('hub'), at = now(), ref = extra.reuse?.ref ?? extra.replace?.ref ?? newId().slice(0, 16), created = extra.reuse?.created ?? extra.replace?.created ?? at;
+  if (extra.reuse) {
+    // One stable device session token per circle device: switching profiles moves the active profile on this same row.
+    seats.delete(extra.reuse.id);
+    await env.DB.prepare('UPDATE devices SET person = ?, circle = ?, device = ?, app = ?, name = ?, seen = ?, place = ?, net = ? WHERE id = ? AND hub = ?')
+      .bind(person.id, extra.circle ?? '', client.device, client.app, client.name, at, where.place, where.net, extra.reuse.id, hub).run();
+  } else {
+    if (extra.replace) seats.delete(extra.replace.id);
+    await env.DB.batch([
+      ...(extra.replace ? [env.DB.prepare('DELETE FROM devices WHERE id = ? AND hub = ?').bind(extra.replace.id, hub)] : []),
+      ...(client.device ? [env.DB.prepare('DELETE FROM devices WHERE hub = ?1 AND person = ?2 AND device = ?3 AND NOT EXISTS (SELECT 1 FROM devices o WHERE o.hub = ?1 AND o.device = ?3 AND o.person <> ?2)').bind(hub, person.id, client.device)] : []),
+      env.DB.prepare('INSERT INTO devices (id, ref, hub, person, device, app, name, seen, created, place, net, circle) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)').bind(await sha(token), ref, hub, person.id, client.device, client.app, client.name, at, created, where.place, where.net, extra.circle ?? ''),
+      env.DB.prepare('DELETE FROM devices WHERE hub = ?1 AND person = ?2 AND id NOT IN (SELECT id FROM devices WHERE hub = ?1 AND person = ?2 ORDER BY seen DESC LIMIT ?3)').bind(hub, person.id, MOST_DEVICES),
+    ]);
+  }
   const up = answer.AccessToken, upId = answer.User.Id;
   answer.User.Name = person.name;
   (answer.User as {PrimaryImageTag?: string}).PrimaryImageTag = avatarTagFor(person.name, person.avatar);
@@ -2525,7 +2535,7 @@ export async function front(request: Request, site: Env, ctx: ExecutionContext, 
     if (gate) {
       if (lower === '/sessions/logout' && request.method === 'POST') {await env.DB.prepare('DELETE FROM circle_gates WHERE id = ? AND hub = ?').bind(gate.id, hub).run(); return new Response(null, {status: 204, headers: CORS});}
       if (aioUsers && request.method === 'GET') return json(200, await circleRoster(env, hub, gate.circle, found.name, base));
-      if (aioToken && request.method === 'POST') return await circleToken(request, env, hub, found, base, {kind: 'gate', gate});
+      if (aioToken && request.method === 'POST') return await circleToken(request, env, hub, found, base, {kind: 'gate', gate}, token);
       return json(404, {Message: 'Not found'});
     }
   }
@@ -2552,7 +2562,7 @@ export async function front(request: Request, site: Env, ctx: ExecutionContext, 
     // Ordinary person tokens without a circle keep the old 403; a circle-lineage person token may switch inside its circle.
     if (!seat.circle) return json(403, {Message: 'Not available here'});
     if (request.method !== 'POST') return json(405, {Message: 'Not available here'});
-    return await circleToken(request, env, hub, found, base, {kind: 'seat', seat, id});
+    return await circleToken(request, env, hub, found, base, {kind: 'seat', seat, id}, token);
   }
   if (!seat && !reading) return json(401, {Message: 'Unauthorized'});
   // Past today's limit (requests.ts): browsing goes on, playing meets the gate (below) in words of its own. A pause comes first. The hub
