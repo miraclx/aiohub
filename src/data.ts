@@ -121,11 +121,11 @@ export interface Settings {
 }
 export type Overrides = Partial<Settings>;
 export interface Device {id: string; app: string; name: string; seen: string; place?: string; net?: string}
-/* A profile circle (worker/api.ts, worker/front.ts): a set of hub people with its own app sign-in gate. A member sees its username;
-   the manager sees every circle to clean up, and for a circle the manager made (`managed`, owner '#hub') also its login and member
-   controls. `invites` are a person owner's pending invitations. */
+/* A profile circle (worker/api.ts, worker/front.ts): a set of hub people with its own app sign-in gate. A member sees its
+   username and invites no one. `canManage`: whoever runs the hub for every circle, and the person who made it for their own.
+   `mine`: made by the viewer (a manager-made circle is the manager's). `invites` are pending invitations, for whoever can manage. */
 export interface CircleMember {id: string; name: string; owner: boolean}
-export interface Circle {id: string; name: string; username?: string; owner: string; managed?: boolean; created: number; mine: boolean; members: CircleMember[]; invites?: {id: string; person: string; name: string; by: string; created: number}[]}
+export interface Circle {id: string; name: string; username?: string; owner: string; created: number; mine: boolean; canManage: boolean; members: CircleMember[]; invites?: {id: string; person: string; name: string; by: string; created: number}[]}
 export interface CircleInvite {id: string; circle: {id: string; name: string}; by: string; created: number}
 /* What a pick says of itself on the site: its key, kind and name, and what it came from (`why`, worded on the site, so a time reads
    in the viewer's own days: reasonOf). `seed`: the title it was worked out from, which can be left out for good; `keep`: the place
@@ -185,7 +185,7 @@ export interface Levelling {total: number; done: number; home: number; suggest: 
 // holds as far as the hub read it. null for none.
 export interface SeeNow {list: string; name: string; count: number}
 /* `togetherOpen`: on the manager's view only, whether they turned watch together on (worker/together.ts, setOpen): shown, never changed there. */
-export interface Person {left?: number; togetherOpen?: boolean; historyOwed?: number; silent?: {device: string; since: number | null; partway?: boolean}[]; over?: boolean; made?: number; passkeys?: number; pin?: boolean; level?: Levelling | null; matching?: Matching | null; hearts?: {on: boolean; extra?: number; more?: boolean} | null; forYou?: Record<string, string>; forYouKinds?: Record<string, string>; pickedAt?: number; picking?: Picking; forYouDetail?: ForYouDetail; shelfAt?: number; shelfTiles?: {id: string; title: string; image: string; liked?: boolean}[]; seeNow?: SeeNow | null; played?: boolean; fetched?: boolean; moving?: 'mdblist' | 'here' | null; listsKept?: boolean; v?: number; ready?: boolean; history?: {username: string; again: boolean} | null; listsName?: string; id: string; name: string; groupId: string; joined: boolean; paused?: boolean; trakt: boolean; lists: boolean; rows: Row[] | null; home?: HomeChange[]; picks?: Record<string, boolean>; settings: Overrides; can: {arrange: boolean; add: boolean; playback: boolean; limit?: boolean}; password: string; devices: Device[]}
+export interface Person {left?: number; alias?: string; togetherOpen?: boolean; historyOwed?: number; silent?: {device: string; since: number | null; partway?: boolean}[]; over?: boolean; made?: number; passkeys?: number; pin?: boolean; level?: Levelling | null; matching?: Matching | null; hearts?: {on: boolean; extra?: number; more?: boolean} | null; forYou?: Record<string, string>; forYouKinds?: Record<string, string>; pickedAt?: number; picking?: Picking; forYouDetail?: ForYouDetail; shelfAt?: number; shelfTiles?: {id: string; title: string; image: string; liked?: boolean}[]; seeNow?: SeeNow | null; played?: boolean; fetched?: boolean; moving?: 'mdblist' | 'here' | null; listsKept?: boolean; v?: number; ready?: boolean; history?: {username: string; again: boolean} | null; listsName?: string; id: string; name: string; groupId: string; joined: boolean; paused?: boolean; trakt: boolean; lists: boolean; rows: Row[] | null; home?: HomeChange[]; picks?: Record<string, boolean>; settings: Overrides; can: {arrange: boolean; add: boolean; playback: boolean; limit?: boolean}; password: string; devices: Device[]}
 /* Someone in the hub who shared lists with it (worker/shared.ts): the row their lists make on everyone else's Home
    (`shared-by.<id>`), their name, and each list as it is served (`shared.<id>`), named and pictured. `by`: whose it is, told to
    the sharer themselves and to the manager only; `list`: which of their own lists each is (trakt-mine.<id> or trakt-liked.<id>),
@@ -389,8 +389,8 @@ export interface Hub {
   manager?: boolean;
   /* People here who shared lists with the hub (worker/shared.ts), the first to share first; missing when there are none. */
   shared?: Shared[];
-  /* Profile circles (worker/api.ts, worker/front.ts): to a person, the circles they are in with their usernames and the owner's
-     pending invitations; to the manager, every circle for admin cleanup, without credentials; and a person's own pending invitations. */
+  /* Profile circles (worker/api.ts, worker/front.ts): to a person, the circles they are in with their usernames and their own
+     pending invitations; to the manager, every circle with their logins and invitations; and a person's own pending invitations. */
   circles?: Circle[]; circleInvites?: CircleInvite[];
   // forYouHour: the UTC hour the day's For you picking starts.
   // syncEvery: about how many minutes pass between one person's looks at Trakt while they use their apps (worker/sync.ts, turnEvery;

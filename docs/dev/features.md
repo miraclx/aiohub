@@ -228,7 +228,9 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](../c
   Standard and Compact start with how soon it plays (⚡ ⏳ ☁️) and the picture (🔥 4K to 💩 below 720p).
 - **Play reports kept going.** When the person's server fails or is slow to take an app's report (started, playing, stopped),
   the hub answers as Jellyfin would and sends it once more two seconds later, so the app goes on reporting.
-- **Watch in a browser.** A link on their Connect page opens a web player (`WEB_PLAYER`; `off` hides it).
+- **Where to watch.** Their Connect page recommends apps per platform (Odin and Strand for Apple, Nuvio for Android/TV) with links, and a **Watch in a browser** button opens a web player (`WEB_PLAYER`; `off` hides it).
+- **Profile pictures.** User DTOs carry a deterministic `PrimaryImageTag` (and `/AIOStreams/Users` an `avatar` URL); the hub serves a generated PNG initial on the person's colour at `/Users/{id}/Images/Primary`, `/Users/{id}/Images/Primary/{n}` and `/UserImage?userId=…` (also `/Users/Me/Images/Primary` with a token; circle placeholders use `circle-<id>`), so Odin, AIOStreams and other Jellyfin apps show profile pictures.
+- **What they are called.** A person can set a display name for their own view (`PUT /api/people/:id/alias`); only they see it in the hub. The manager sees the name they gave them qualified with it (`Name (chosen)`); everyone else and the apps use the given name.
 
 ## History and tracking
 
@@ -382,17 +384,16 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](../c
 - **Signing in.** Phones and laptops: the hub address, their name and an app password, on their Connect page. TVs: Quick Connect,
   a six-digit code they approve on the site. The site: their password, or a passkey (fingerprint, face, screen lock).
 - **Profile circles.** A hub person can create a user-owned set of people with its own app login (`circle-<slug>`), managed from their
-  own **Connect** tab. Its gate token lists only its active members (the owner first, then joined order and name), never the hub’s
+  own **Connect** tab. Its gate token lists only its active members in their stored order (`circle_members.position`), never the hub’s
   roster; `/Users/Public` stays empty. Each member can have an optional profile PIN (at least 4 digits, hashed) asked when picked or
-  switched inside a circle. The owner invites by link/QR (one live link at a time; `New link` retires the old) or by name (pending
-  invitation on that person’s page; can be declined or canceled), removes members, rotates the password (username stays, gates and
-  circle devices are revoked), leaves or deletes. Ownership passes to the next member when the owner leaves; the last member leaving
-  deletes it. Members see the circle’s credentials from **Connect** later. Quick Connect can target one of the person’s circles and
-  asks their profile PIN on the site; the resulting TV token carries the circle so switching inside it stays within its roster.
-  The manager can also make circles they run (`owner` `#hub`, `managed`): they choose people now or later, add or remove them directly
-  on `/api/circles/:id/members`, and see and rotate that circle’s login; manager-made circles have no person owner or member-admin.
-  For a person-owned circle the manager sees membership on **People** and the person’s **Connect** tab, removes members or deletes
-  the circle, but never sees its credentials, invitations or profile PINs. Circles are independent of groups and never proxy upstream
+  switched inside a circle. The owner, and the manager for every circle, invites by link/QR (one live link at a time; `New link`
+  retires the old) or by name (pending invitation on that person’s page; can be declined or canceled), adds or removes members,
+  reorders members (`POST /api/circles/:id/order`), rotates the password (username stays, gates and circle devices are revoked), renames,
+  leaves or deletes. Ownership passes to the next member in order when the owner leaves; the last member leaving deletes it. Members
+  see the circle’s credentials from **Connect** later; each login/Quick Connect block is per login and per circle (no circle dropdown).
+  Quick Connect for a circle asks that profile’s PIN on the site; the resulting token carries the circle so switching inside it stays
+  within its roster. The manager can make circles they run (`owner` `#hub`, no person owner), manage every circle at will, and reorder
+  circles for every Connect page (`PUT /api/circle-order`). Circles are independent of groups and never proxy upstream
   `/AIOStreams/Token` or expose upstream ids/secrets.
 - **Signed in on.** Under You for a person, and on the manager's own account: every sign-in to the site still on, as its browser and device ("Safari on iPhone · Home Screen app", "Chrome on Mac"), when it was last used ("Last used
   today", "3 days ago") and whether notifications are on there. Sign out on one ends it (and its notifications),
@@ -409,8 +410,8 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](../c
 - **Passkeys** sign in only once per challenge, and one whose device's count of signatures goes back is refused as a possible
   copy (sign in with the password, then add it again). Ten at most for each person and for the manager.
 - **Connect.** Every signed-in app with its name, when it was last seen and roughly where, alongside the person’s own app login,
-  circles, profile PIN and Quick Connect. Rename one or sign it out. Rotating the password signs every app out and replaces the app
-  password. The old Devices and Circles addresses open Connect.
+  circles, profile PIN and Quick Connect, plus Where to watch. Rename one or sign it out. Rotating the password signs every app out and
+  replaces the app password. The old Devices address opens Connect; the Circles address is gone.
 - **One line per sign-in** (learned:D-PE-4). An app that signs in again with the device id it sent before replaces its line, as
   Jellyfin does. When another person in the same hub has a line with that device id (Nuvio sends one id from every install), the new
   sign-in is a line of its own, and the person's earlier lines stay signed in, each with its own name, renamed and signed out on its

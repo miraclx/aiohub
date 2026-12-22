@@ -996,3 +996,49 @@ label.sheet-sub { display: block; }
 .year-top { margin: 0; padding-left: 22px; display: grid; gap: 6px; }
 .year-top li strong { display: block; }
 .year-top li small { color: var(--muted); }
+
+/* ---------- Connect, circles and sign-in devices ---------- */
+/* Every sheet child stays within the sheet's width: a long code, a form row or a sharing card never makes the sheet scroll
+   sideways on a phone or a narrow window. */
+.sheet-body { overflow-x: hidden; overflow-y: auto; }
+.sheet-body > *, .sheet-body .stack > * { min-width: 0; max-width: 100%; }
+.sheet .field-row { min-width: 0; }
+.sheet .field-row input:not([type=range]), .sheet .field-row select { min-width: 0; max-width: 100%; }
+.sheet .field-row.invite-row input { width: 180px !important; flex: 1 1 140px; }
+.sheet .field-row.invite-row select { flex: 1 1 140px; }
+.quick .field-row input:not([type=range]) { flex: 1 1 140px; min-width: 0; width: auto; }
+.sheet .share { min-width: 0; }
+.sheet .share-text, .sheet .share-text code { max-width: 100%; min-width: 0; }
+.sheet .creds dd { min-width: 0; }
+/* Connect: tighter sections, the app guide, and the action row under the app login. */
+.connect .sub { margin-top: 24px; }
+.connect .sub.first { margin-top: 0; }
+.connect .creds { margin: 0; }
+.connect-actions { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 10px; }
+.connect-actions p { flex: 1; min-width: 0; }
+.connect-actions .ghost { flex: none; }
+.connect .quick { margin-top: 14px; }
+.quick h3 { font-size: 15px; }
+.circles-lead { margin: -4px 2px 10px; }
+.app-guide { margin-bottom: 4px; }
+.app-guide .app-platform { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 12px 16px; }
+.app-guide .app-platform + .app-platform { border-top: 1px solid var(--line); }
+.app-guide .app-platform > div { min-width: 0; }
+.app-guide h3 { font-size: 15px; }
+.app-guide p { color: var(--muted); font-size: 14px; margin-top: 2px; }
+.app-guide .pill { margin-left: 8px; font-size: 12px; padding: 3px 8px; vertical-align: 1px; }
+.app-guide .app-platform > .button { flex: none; }
+.connect .guides { margin-top: 10px; }
+/* A circle's roster, ordered by dragging: the grip sits before the name as on Home's rows. */
+.accounts.member-list li { gap: 10px; }
+.accounts.member-list li.dragging { opacity: .6; }
+.accounts.member-list .grip { align-self: stretch; flex: none; width: 28px; }
+.accounts.member-list li > div { flex: 1; }
+@media (max-width: 520px) {
+  .connect-actions { flex-wrap: wrap; }
+  .connect-actions .ghost { width: 100%; }
+  .app-guide .app-platform { flex-wrap: wrap; }
+}
+/* A device's Quick Connect page: profile circles to choose from, one line each (radio list, never a dropdown). */
+.tv-circles { border: 0; margin: 0; padding: 0; min-width: 0; display: grid; gap: 6px; }
+.tv-circles legend { padding: 0; font-size: 14px; font-weight: 600; }

@@ -215,7 +215,7 @@ interface HubData {hostUrl: string; serverName?: string; budget?: number; metaUr
 // home: the level's changes to the Home above (src/data.ts, HomeChange); rows, the copy it kept before 13 Dec 2026, kept as it was.
 interface GroupData {rows: Row[] | null; home?: HomeChange[]; settings: Overrides; paused?: boolean}
 // picks: rows they switched on or off before any change made a Home of their own, until 3 Dec 2026 (src/data.ts, changesFrom).
-interface PersonData {rows: Row[] | null; home?: HomeChange[]; picks?: Record<string, boolean>; settings: Overrides; can: {arrange: boolean; add: boolean; playback: boolean; limit?: boolean}; trakt: boolean; lists: boolean}
+interface PersonData {rows: Row[] | null; home?: HomeChange[]; picks?: Record<string, boolean>; settings: Overrides; can: {arrange: boolean; add: boolean; playback: boolean; limit?: boolean}; trakt: boolean; lists: boolean; alias?: string}
 interface HubRow {id: string; code: string; owner: string; data: string; version: number}
 interface GroupRow {id: string; name: string; data: string; version: number}
 interface PersonRow {id: string; grp: string; name: string; data: string; joined: number; paused: number; version: number; created?: number; left_at?: number; together_open?: number}
@@ -500,24 +500,32 @@ export async function needsNow(env: Env, hub: {id: string; data: string}, time: 
     ...hubNeedsOf({late, backupAt: fact?.backupAt, made: fact?.created, reads: (reads => reads?.past ? {share: reads.share, when} : null)(readsOf(env, readRows.results)), traktApp: appOf(appRows.results)}, time * 1000).map(one => own(one.key === 'reads' ? `reads ${new Date(time * 1000).toISOString().slice(0, 10)}` : one.key, one.text)),
     ...needsOfPeople(shown, left, time * 1000, [...groupOf].map(([id, group]) => ({id, paused: !!group.paused})))];
 }
-/* ---------- profile circles (migrations/0101_circles.sql) ---------- */
-/* A circle is a user-owned set of people in one hub that signs in to an AIOStreams-type app as one gate: the app signs in with the
-   circle's username and password, lists only the circle's people, and asks each person's PIN when they are picked. Membership is
-   many-to-many and separate from groups. A circle's password is kept hashed for checking and sealed in the vault so its members may
-   reveal and copy it again later; rotating it changes only the password and revokes gates and circle-scoped person tokens. The username
-   stays `circle-<name>` so TVs keep their saved server login across rotations. A hub person makes circles they own; the manager can also
-   make circles they run (owner '#hub'), add or remove their people directly and see their login. The manager sees every circle to
-   remove a member or delete it, never the credentials or invitations of a person-owned circle. */
+/* ---------- profile circles (migrations/0101_circles.sql, 0102_circle_order.sql) ---------- */
+/* A circle is a set of people in one hub that signs in to an AIOStreams-type app as one gate: the app signs in with the circle's
+   username and password, lists only the circle's people, and asks each person's PIN when they are picked. Membership is many-to-many
+   and separate from groups. A circle's password is kept hashed for checking and sealed in the vault so its members may reveal and
+   copy it again later; rotating it changes only the password and revokes gates and circle-scoped person tokens. The username stays
+   `circle-<name>` so TVs keep their saved server login across rotations. A hub person makes circles they own; the manager can make a
+   circle they run (owner '#hub') or administer any circle: members, credentials, invitations, order and deletion. Whoever can
+   administer a circle (its owner, or the manager for every circle) can manage its people, login and invites; its members can see its
+   login and approve Quick Connect through it. */
 type CircleRow = {id: string; name: string; login: string; owner: string; created: number};
-type CircleMemberRow = {circle: string; person: string; joined: number; name: string};
+type CircleMemberRow = {circle: string; person: string; joined: number; name: string; alias: string | null};
 type CircleInviteRow = {id: string; circle: string; person: string; by: string; created: number; name: string; byName: string};
-/* `mine`: the viewer owns it (a person owner, or the manager for a circle the manager made, owner '#hub'). `managed`: made by whoever runs the
-   hub, so they see its login and can add people directly. Person-owned circles still hide their login from the manager. */
+/* The circles' names as each viewer sees them: a person's chosen name only for them, and the manager sees it beside the
+   name they gave them. Others see the name the hub knows them by. */
+const circlePersonName = (id: string, name: string, alias: string | null | undefined, viewer: string | null | undefined) =>
+  viewer == null ? (alias && alias !== name ? `${name} (${alias})` : name) : id === viewer && alias ? alias : name;
+/* `mine`: the viewer made it (a person owner, or the manager for a circle they made: owner '#hub'). `canManage`: the viewer may
+   administer it: the manager for any circle, or its person owner. Manager-made circles have no person owner. */
 const circleDto = (row: CircleRow, members: CircleMemberRow[], mine: string | null | undefined) => {
-  const managerOwned = row.owner === HUB_OWNER, owns = mine ? row.owner === mine : managerOwned;
-  return {id: row.id, name: row.name, ...(mine || managerOwned ? {username: row.login} : {}), owner: row.owner, ...(managerOwned ? {managed: true} : {}), created: row.created, mine: owns,
-    members: members.map(member => ({id: member.person, name: member.name, owner: !managerOwned && member.person === row.owner}))};
+  const manager = mine == null, managerOwned = row.owner === HUB_OWNER, owns = manager ? managerOwned : row.owner === mine, canManage = manager || row.owner === mine;
+  const member = !manager && members.some(one => one.person === mine);
+  return {id: row.id, name: row.name, ...(manager || owns || member ? {username: row.login} : {}), owner: row.owner, created: row.created, mine: owns, canManage,
+    members: members.map(one => ({id: one.person, name: circlePersonName(one.person, one.name, one.alias, mine), owner: !managerOwned && one.person === row.owner}))};
 };
+const nextCirclePos = async (env: Env, hub: string) => (await env.DB.prepare('SELECT coalesce(max(position), -1) + 1 AS n FROM circles WHERE hub = ?').bind(hub).first<{n: number}>())?.n ?? 0;
+const nextMemberPos = async (env: Env, hub: string, circle: string) => (await env.DB.prepare('SELECT coalesce(max(position), -1) + 1 AS n FROM circle_members WHERE hub = ? AND circle = ?').bind(hub, circle).first<{n: number}>())?.n ?? 0;
 const nowPin = async (env: Env, hub: string, person: string) => !!(await env.DB.prepare('SELECT 1 FROM person_pins WHERE hub = ? AND person = ?').bind(hub, person).first());
 const circleLogin = async (env: Env, hub: string, name: string): Promise<string> => {
   // What front.ts slugifies a typed username to must be this same string, and it is capped at 30 characters.
@@ -548,7 +556,7 @@ const dropCircle = (env: Env, hub: string, id: string) => [
 async function circleFor(env: Env, who: Who, id: string) {
   const hub = who.hub.id, row = await env.DB.prepare('SELECT id, name, login, owner, created FROM circles WHERE hub = ? AND id = ?').bind(hub, id).first<CircleRow>() ?? bad(404, 'That circle is gone.');
   const [members, invites, member] = await env.DB.batch([
-    env.DB.prepare('SELECT m.circle, m.person, m.joined, p.name FROM circle_members m JOIN people p ON p.hub = m.hub AND p.id = m.person WHERE m.hub = ? AND m.circle = ? AND p.left_at = 0 ORDER BY (m.person = ?) DESC, m.joined, p.name').bind(hub, id, row.owner),
+    env.DB.prepare("SELECT m.circle, m.person, m.joined, p.name, json_extract(p.data, '$.alias') AS alias FROM circle_members m JOIN people p ON p.hub = m.hub AND p.id = m.person WHERE m.hub = ? AND m.circle = ? AND p.left_at = 0 ORDER BY m.position, m.joined, p.name").bind(hub, id),
     env.DB.prepare('SELECT i.id, i.circle, i.person, i.by, i.created, p.name, coalesce(b.name, i.by) AS byName FROM circle_invites i JOIN people p ON p.hub = i.hub AND p.id = i.person LEFT JOIN people b ON b.hub = i.hub AND b.id = i.by WHERE i.hub = ? AND i.circle = ? AND p.left_at = 0 AND i.expires > ? ORDER BY i.created').bind(hub, id, now()),
     env.DB.prepare('SELECT 1 AS n FROM circle_members WHERE hub = ? AND circle = ? AND person = ?').bind(hub, id, who.person ?? ''),
   ]);
@@ -561,7 +569,7 @@ async function forgetCircles(env: Env, hub: string, id: string) {
   const writes: D1PreparedStatement[] = [], forget = new Set<string>([id]);
   const owned = await env.DB.prepare('SELECT id FROM circles WHERE hub = ? AND owner = ?').bind(hub, id).all<{id: string}>();
   for (const {id: circle} of owned.results) {
-    const next = await env.DB.prepare('SELECT p.id FROM circle_members m JOIN people p ON p.hub = m.hub AND p.id = m.person WHERE m.hub = ? AND m.circle = ? AND m.person <> ? AND p.left_at = 0 ORDER BY m.joined, m.person LIMIT 1').bind(hub, circle, id).first<{id: string}>();
+    const next = await env.DB.prepare('SELECT p.id FROM circle_members m JOIN people p ON p.hub = m.hub AND p.id = m.person WHERE m.hub = ? AND m.circle = ? AND m.person <> ? AND p.left_at = 0 ORDER BY m.position, m.joined, m.person LIMIT 1').bind(hub, circle, id).first<{id: string}>();
     if (next) writes.push(env.DB.prepare('UPDATE circles SET owner = ? WHERE hub = ? AND id = ?').bind(next.id, hub, circle));
     else {
       const people = await env.DB.prepare('SELECT DISTINCT person FROM circle_members WHERE hub = ? AND circle = ?').bind(hub, circle).all<{person: string}>();
@@ -591,7 +599,10 @@ async function circleAction(request: Request, env: Env, who: Who, id: string | u
     const token = text(body.token ?? '', 400, 'Link').trim() || bad(400, 'That link is not valid');
     const found = await env.DB.prepare('SELECT c.id, c.name FROM circle_links l JOIN circles c ON c.hub = l.hub AND c.id = l.circle WHERE l.id = ? AND l.hub = ?').bind(await sha(token), hub).first<{id: string; name: string}>() ?? bad(404, 'This circle link is no longer valid.');
     const member = !!(await env.DB.prepare('SELECT 1 FROM circle_members WHERE hub = ? AND circle = ? AND person = ?').bind(hub, found.id, who.person).first());
-    if (action === 'join') {if (!member) await env.DB.prepare('INSERT INTO circle_members (hub, circle, person, joined) VALUES (?, ?, ?, ?)').bind(hub, found.id, who.person, now()).run(); return {circle: {id: found.id, name: found.name}, joined: true, already: member};}
+    if (action === 'join') {
+      if (!member) await env.DB.prepare('INSERT INTO circle_members (hub, circle, person, joined, position) VALUES (?, ?, ?, ?, ?)').bind(hub, found.id, who.person, now(), await nextMemberPos(env, hub, found.id)).run();
+      return {circle: {id: found.id, name: found.name}, joined: true, already: member};
+    }
     return {circle: {id: found.id, name: found.name}, member};
   }
   if (!id && method === 'POST') {
@@ -609,28 +620,29 @@ async function circleAction(request: Request, env: Env, who: Who, id: string | u
     }
     let cid = slug(name); while (await env.DB.prepare('SELECT 1 FROM circles WHERE hub = ? AND id = ?').bind(hub, cid).first()) cid += '-' + newCode().slice(0, 3);
     const login = await circleLogin(env, hub, name), password = newPassword(), pass = await hashPassword(password), shown = await seal(env, `circle-pass:${hub}/${cid}`, password), created = now();
+    const position = await nextCirclePos(env, hub);
     await env.DB.batch([
-      env.DB.prepare('INSERT INTO circles (hub, id, name, login, pass, shown, owner, created) VALUES (?, ?, ?, ?, ?, ?, ?, ?)').bind(hub, cid, name, login, pass, shown, ownerId, created),
-      ...memberIds.map(person => env.DB.prepare('INSERT INTO circle_members (hub, circle, person, joined) VALUES (?, ?, ?, ?)').bind(hub, cid, person, created)),
+      env.DB.prepare('INSERT INTO circles (hub, id, name, login, pass, shown, owner, created, position) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)').bind(hub, cid, name, login, pass, shown, ownerId, created, position),
+      ...memberIds.map((person, at) => env.DB.prepare('INSERT INTO circle_members (hub, circle, person, joined, position) VALUES (?, ?, ?, ?, ?)').bind(hub, cid, person, created, at)),
     ]);
-    const rows = manager && memberIds.length ? (await env.DB.prepare(`SELECT id, name FROM people WHERE hub = ? AND left_at = 0 AND id IN (${memberIds.map(() => '?').join(',')}) ORDER BY name`).bind(hub, ...memberIds).all<{id: string; name: string}>()).results
-      .map(person => ({circle: cid, person: person.id, joined: created, name: person.name})) : (manager ? [] : [{circle: cid, person: ownerId, joined: created, name: (await env.DB.prepare('SELECT name FROM people WHERE hub = ? AND id = ?').bind(hub, ownerId).first<{name: string}>())?.name ?? ''}]);
+    const names = new Map(memberIds.length ? (await env.DB.prepare(`SELECT id, name, json_extract(data, '$.alias') AS alias FROM people WHERE hub = ? AND left_at = 0 AND id IN (${memberIds.map(() => '?').join(',')})`).bind(hub, ...memberIds).all<{id: string; name: string; alias: string | null}>()).results.map(person => [person.id, person]) : []);
+    const rows = memberIds.map(person => {const found = names.get(person); return {circle: cid, person, joined: created, name: found?.name ?? '', alias: found?.alias ?? null};});
     return {circle: circleDto({id: cid, name, login, owner: ownerId, created}, rows, manager ? null : ownerId), username: login, password};
   }
   if (!id) return bad(404, 'Not found');
-  const got = await circleFor(env, who, id), {row} = got, owner = who.person ? who.person === row.owner : row.owner === HUB_OWNER;
+  const got = await circleFor(env, who, id), {row} = got, canManage = manager || (!!who.person && who.person === row.owner), owned = !!who.person && who.person === row.owner;
   if (action === 'credentials' && method === 'GET') {
-    if (!got.member && !owner) bad(403, 'Only people in this circle can see its app sign-in.');
+    if (!got.member && !canManage) bad(403, 'Only people in this circle can see its app sign-in.');
     const secret = await env.DB.prepare('SELECT login, shown FROM circles WHERE hub = ? AND id = ?').bind(hub, id).first<{login: string; shown: string}>(), password = await unseal<string>(env, `circle-pass:${hub}/${id}`, secret?.shown ?? null);
     if (password === null) bad(409, 'Rotate this circle’s credentials to see its password.');
     return {username: secret!.login, password};
   }
   if (action === 'link' && (method === 'GET' || method === 'POST')) {
-    if (!owner) bad(403, 'Only the owner can share this circle.');
+    if (!canManage) bad(403, 'Only the circle’s owner or whoever runs the hub can share this circle.');
     return {link: method === 'POST' ? await newCircleLink(env, hub, id, origin) : await circleLinkOf(env, hub, id, origin)};
   }
   if (action === 'invites' && method === 'POST') {
-    if (!owner) bad(403, 'Only the owner can invite people to this circle.');
+    if (!canManage) bad(403, 'Only the circle’s owner or whoever runs the hub can invite people.');
     const wanted = typeof body.person === 'string' ? body.person.trim() : '', named = typeof body.name === 'string' ? body.name.trim() : text(body.name ?? body.person ?? '', 80, 'Name').trim();
     const found = wanted ? await env.DB.prepare('SELECT id, name FROM people WHERE hub = ? AND id = ? AND left_at = 0').bind(hub, wanted).first<{id: string; name: string}>()
       : await env.DB.prepare('SELECT id, name FROM people WHERE hub = ? AND left_at = 0 AND (lower(name) = lower(?) OR login = lower(?) OR id = lower(?)) ORDER BY created LIMIT 1').bind(hub, named, named, named).first<{id: string; name: string}>();
@@ -642,13 +654,13 @@ async function circleAction(request: Request, env: Env, who: Who, id: string | u
     return {id: invite};
   }
   if (action === 'invites' && rest && method === 'DELETE') {
-    if (!owner) bad(403, 'Only the owner can take back an invitation.');
+    if (!canManage) bad(403, 'Only the circle’s owner or whoever runs the hub can take back an invitation.');
     await env.DB.prepare('DELETE FROM circle_invites WHERE hub = ? AND circle = ? AND id = ?').bind(hub, id, rest).run(); return {};
   }
   if (action === 'join' && method === 'POST') {
     if (!who.person) bad(403, 'Only someone in the hub can join a circle.');
     const invite = await env.DB.prepare('SELECT 1 AS n FROM circle_invites WHERE hub = ? AND circle = ? AND person = ? AND expires > ?').bind(hub, id, who.person, now()).first<{n: number}>() ?? bad(404, 'There is no invitation to this circle for you.');
-    if (invite) await env.DB.batch([env.DB.prepare('INSERT OR IGNORE INTO circle_members (hub, circle, person, joined) VALUES (?, ?, ?, ?)').bind(hub, id, who.person, now()), env.DB.prepare('DELETE FROM circle_invites WHERE hub = ? AND circle = ? AND person = ?').bind(hub, id, who.person)]);
+    if (invite) await env.DB.batch([env.DB.prepare('INSERT OR IGNORE INTO circle_members (hub, circle, person, joined, position) VALUES (?, ?, ?, ?, ?)').bind(hub, id, who.person, now(), await nextMemberPos(env, hub, id)), env.DB.prepare('DELETE FROM circle_invites WHERE hub = ? AND circle = ? AND person = ?').bind(hub, id, who.person)]);
     return {};
   }
   if (action === 'decline' && method === 'POST') {
@@ -658,23 +670,23 @@ async function circleAction(request: Request, env: Env, who: Who, id: string | u
   if (action === 'leave' && method === 'POST') {
     if (!who.person) bad(403, 'Only a member can leave a circle.');
     if (!got.member) bad(404, 'You are not in this circle.');
-    const person = who.person, next = owner ? got.members.find(member => member.person !== person) : undefined;
+    const person = who.person, next = owned ? got.members.find(member => member.person !== person) : undefined;
     const writes = [env.DB.prepare('DELETE FROM devices WHERE hub = ? AND circle = ? AND person = ?').bind(hub, id, person), env.DB.prepare('DELETE FROM circle_gates WHERE hub = ? AND circle = ?').bind(hub, id), env.DB.prepare('DELETE FROM circle_members WHERE hub = ? AND circle = ? AND person = ?').bind(hub, id, person)];
-    if (owner && next) writes.push(env.DB.prepare('UPDATE circles SET owner = ? WHERE hub = ? AND id = ?').bind(next.person, hub, id));
-    if (owner && !next) writes.push(...dropCircle(env, hub, id));
-    await env.DB.batch(writes); forgetSeats(hub, person); if (owner && !next) for (const member of got.members) forgetSeats(hub, member.person);
+    if (owned && next) writes.push(env.DB.prepare('UPDATE circles SET owner = ? WHERE hub = ? AND id = ?').bind(next.person, hub, id));
+    if (owned && !next) writes.push(...dropCircle(env, hub, id));
+    await env.DB.batch(writes); forgetSeats(hub, person); if (owned && !next) for (const member of got.members) forgetSeats(hub, member.person);
     return {};
   }
   if (action === 'members' && !rest && method === 'POST') {
-    if (!owner || row.owner !== HUB_OWNER) bad(403, 'Only a circle run by whoever runs the hub can add people directly.');
+    if (!canManage) bad(403, 'Only the circle’s owner or whoever runs the hub can add people.');
     const person = typeof body.person === 'string' ? body.person.trim() : '', target = await env.DB.prepare('SELECT id, name FROM people WHERE hub = ? AND id = ? AND left_at = 0').bind(hub, person).first<{id: string; name: string}>() ?? bad(404, 'That person is not in the hub.');
     if (got.members.some(member => member.person === target.id)) bad(409, `${target.name} is already in this circle.`);
-    await env.DB.batch([env.DB.prepare('INSERT OR IGNORE INTO circle_members (hub, circle, person, joined) VALUES (?, ?, ?, ?)').bind(hub, id, target.id, now()), env.DB.prepare('DELETE FROM circle_invites WHERE hub = ? AND circle = ? AND person = ?').bind(hub, id, target.id)]);
+    await env.DB.batch([env.DB.prepare('INSERT OR IGNORE INTO circle_members (hub, circle, person, joined, position) VALUES (?, ?, ?, ?, ?)').bind(hub, id, target.id, now(), await nextMemberPos(env, hub, id)), env.DB.prepare('DELETE FROM circle_invites WHERE hub = ? AND circle = ? AND person = ?').bind(hub, id, target.id)]);
     return {};
   }
   if (action === 'members' && rest) {
     if (method !== 'DELETE') bad(404, 'Not found');
-    if (!owner && !manager) bad(403, 'Only the owner or whoever runs the hub can remove someone.');
+    if (!canManage) bad(403, 'Only the circle’s owner or whoever runs the hub can remove someone.');
     if (!got.members.some(member => member.person === rest)) bad(404, 'They are not in this circle.');
     const next = rest === row.owner ? got.members.find(member => member.person !== rest) : undefined;
     if (rest === row.owner && !next) {
@@ -686,23 +698,39 @@ async function circleAction(request: Request, env: Env, who: Who, id: string | u
     if (next) writes.push(env.DB.prepare('UPDATE circles SET owner = ? WHERE hub = ? AND id = ?').bind(next.person, hub, id));
     await env.DB.batch(writes); forgetSeats(hub, rest); return {};
   }
+  if (action === 'order' && !rest && method === 'POST') {
+    if (!canManage) bad(403, 'Only the circle’s owner or whoever runs the hub can reorder its people.');
+    const sent = Array.isArray(body.members) ? body.members.filter((one): one is string => typeof one === 'string') : [];
+    const current = got.members.map(member => member.person), wanted = [...new Set(sent)].filter(id => current.includes(id)), order = [...wanted, ...current.filter(id => !wanted.includes(id))];
+    await env.DB.batch(order.map((person, at) => env.DB.prepare('UPDATE circle_members SET position = ? WHERE hub = ? AND circle = ? AND person = ?').bind(at, hub, id, person)));
+    return {};
+  }
   if (action === 'rotate' && method === 'POST') {
-    if (!owner) bad(403, 'Only the owner can rotate this circle’s credentials.');
+    if (!canManage) bad(403, 'Only the circle’s owner or whoever runs the hub can rotate this circle’s credentials.');
     return await rotateCircle(env, hub, row);
   }
   if (!action && method === 'PUT') {
-    if (!owner) bad(403, 'Only the owner can rename this circle.');
+    if (!canManage) bad(403, 'Only the circle’s owner or whoever runs the hub can rename this circle.');
     const name = text(body.name ?? '', 60, 'Name').trim(); if (!name) bad(400, 'Give the circle a name');
     if (await env.DB.prepare('SELECT 1 FROM circles WHERE hub = ? AND lower(name) = lower(?) AND id <> ?').bind(hub, name, id).first()) bad(409, 'There is already a circle with that name');
     await env.DB.prepare('UPDATE circles SET name = ? WHERE hub = ? AND id = ?').bind(name, hub, id).run(); return {};
   }
   if (!action && method === 'DELETE') {
-    if (!owner && !manager) bad(403, 'Only the owner or whoever runs the hub can delete this circle.');
+    if (!canManage) bad(403, 'Only the circle’s owner or whoever runs the hub can delete this circle.');
     await env.DB.batch(dropCircle(env, hub, id));
     for (const member of got.members) forgetSeats(hub, member.person);
     return {};
   }
   return bad(404, 'Not found');
+}
+/* The circles' order on People and Connect, set by the manager: the ids sent, then any others in the order they had. */
+async function reorderCircles(env: Env, who: Who, body: Body) {
+  if (who.person) bad(403, 'Only whoever runs the hub can reorder circles.');
+  const hub = who.hub.id, current = (await env.DB.prepare('SELECT id FROM circles WHERE hub = ? ORDER BY position, created, id').bind(hub).all<{id: string}>()).results.map(row => row.id);
+  const sent = Array.isArray(body.order) ? body.order.filter((one): one is string => typeof one === 'string') : [];
+  const wanted = [...new Set(sent)].filter(id => current.includes(id)), order = [...wanted, ...current.filter(id => !wanted.includes(id))];
+  await env.DB.batch(order.map((id, at) => env.DB.prepare('UPDATE circles SET position = ? WHERE hub = ? AND id = ?').bind(at, hub, id)));
+  return {};
 }
 /* What the page of someone who left the hub loads (leave, below): their name, how their page looks, and who runs the hub, so it says only
    that they left and that whoever runs it can bring them back. Nothing else of theirs or the hub's: no group, Home, devices or accounts.
@@ -811,8 +839,8 @@ async function state(env: Env, given: Who) {
     mine ? env.DB.prepare('SELECT 1 WHERE 0') : appQuery(env),
     // Notifications on the devices of whoever is signed in (push.ts): how many, and whether this one is among them. Counts only.
     env.DB.prepare('SELECT count(DISTINCT p.ref) AS n, coalesce(max(p.session = ?3), 0) AS here, max(CASE WHEN p.session = ?3 THEN p.off END) AS off, max(p.sent) AS last, count(DISTINCT CASE WHEN p.result != \'ok\' THEN p.ref END) AS failing FROM pushes p JOIN sessions s ON s.id = p.session AND s.expires > ?4 WHERE p.hub = ?1 AND p.person = ?2').bind(hub.id, mine ?? HUB_OWNER, who.session, now()),
-    env.DB.prepare('SELECT id, name, login, owner, created FROM circles WHERE hub = ? ORDER BY created, id').bind(hub.id),
-    env.DB.prepare('SELECT m.circle, m.person, m.joined, p.name FROM circle_members m JOIN people p ON p.hub = m.hub AND p.id = m.person WHERE m.hub = ? AND p.left_at = 0 ORDER BY m.joined, p.name').bind(hub.id),
+    env.DB.prepare('SELECT id, name, login, owner, created FROM circles WHERE hub = ? ORDER BY position, created, id').bind(hub.id),
+    env.DB.prepare("SELECT m.circle, m.person, m.joined, p.name, json_extract(p.data, '$.alias') AS alias FROM circle_members m JOIN people p ON p.hub = m.hub AND p.id = m.person WHERE m.hub = ? AND p.left_at = 0 ORDER BY m.circle, m.position, m.joined, p.name").bind(hub.id),
     env.DB.prepare('SELECT i.id, i.circle, i.person, i.by, i.created, p.name, coalesce(b.name, i.by) AS byName FROM circle_invites i JOIN people p ON p.hub = i.hub AND p.id = i.person LEFT JOIN people b ON b.hub = i.hub AND b.id = i.by WHERE i.hub = ? AND p.left_at = 0 AND i.expires > ? ORDER BY i.created').bind(hub.id, now()),
     mine ? env.DB.prepare('SELECT 1 AS n FROM person_pins WHERE hub = ? AND person = ?').bind(hub.id, mine) : env.DB.prepare('SELECT 1 WHERE 0'),
     // Whose For you or Right now rows wait for their pick after a change, and what the time they are ready by goes on (foryou.ts,
@@ -867,7 +895,7 @@ async function state(env: Env, given: Who) {
   // Profile circles: the manager sees every one (to clean up); a person sees only the circles they are in, and invitations to them.
   const allCircles = circleRows.results as CircleRow[], allMembers = memberRows.results as CircleMemberRow[], allInvites = inviteRows.results as CircleInviteRow[];
   const shownCircles = allCircles.filter(row => circleVisible(row, allMembers.filter(member => member.circle === row.id), mine));
-  const circlesOf = shownCircles.map(row => ({...circleDto(row, allMembers.filter(member => member.circle === row.id), mine), ...(mine && row.owner !== HUB_OWNER && who.person === row.owner ? {invites: allInvites.filter(invite => invite.circle === row.id).map(invite => ({id: invite.id, person: invite.person, name: invite.name, by: invite.byName, created: invite.created}))} : {})}));
+  const circlesOf = shownCircles.map(row => ({...circleDto(row, allMembers.filter(member => member.circle === row.id), mine), ...((mine == null || row.owner === mine) ? {invites: allInvites.filter(invite => invite.circle === row.id).map(invite => ({id: invite.id, person: invite.person, name: invite.name, by: invite.byName, created: invite.created}))} : {})}));
   const myInvites = mine ? allInvites.filter(invite => invite.person === mine && allCircles.some(row => row.id === invite.circle)).map(invite => {const circle = allCircles.find(row => row.id === invite.circle)!; return {id: invite.id, circle: {id: circle.id, name: circle.name}, by: invite.byName, created: invite.created};}) : [];
   // For the manager, while there are any: the setups left on servers the hub moved away from, by server: how many are still to be
   // removed, and how many could not be (native.ts, leftShown). Background work's count to remove is the same one (a setup kept on a
@@ -1045,8 +1073,8 @@ async function savePerson(env: Env, who: Who, id: string, body: Body) {
   const can = body.can as Record<string, unknown> | undefined;
   // Adding a row changes Home, so it goes with arranging, as the content limit goes with playback.
   const data: PersonData = {rows, ...(home ? {home} : {}), ...(picks ? {picks} : {}), settings, can: {arrange: flag(can?.arrange), add: flag(can?.arrange) && flag(can?.add), playback: flag(can?.playback), limit: flag(can?.playback) && flag(can?.limit)},
-    // Connections are made and undone on their own, after a check; a page save never changes them.
-    trakt: was?.trakt ?? false, lists: was?.lists ?? false};
+    // Connections are made and undone on their own, after a check; a page save never changes them. A person's own chosen display name stays.
+    trakt: was?.trakt ?? false, lists: was?.lists ?? false, ...(was?.alias ? {alias: was.alias} : {})};
   if (!await env.DB.prepare('SELECT 1 FROM groups WHERE hub = ? AND id = ?').bind(hub, grp).first()) bad(400, 'That group is gone');
   if (!current) {
     if (body.v !== undefined) bad(409, 'This person was removed somewhere else');
@@ -1113,6 +1141,15 @@ async function hubExtra(env: Env, who: Who) {
 }
 async function personAction(request: Request, env: Env, who: Who, id: string, action: string, rest: string | undefined, body: Body, origin: string) {
   const hub = who.hub.id, row = await person(env, who, id);
+  // What they would like to be called, only on their own view (and beside the name the hub gave them, for the manager).
+  if (action === 'alias' && request.method === 'PUT') {
+    if (who.person !== id) bad(403, `Only ${row.name} can choose what they are called.`);
+    const alias = typeof body.name === 'string' ? body.name.replace(/[\u0000-\u001f<>]/g, '').trim().replace(/\s+/g, ' ').slice(0, 40) : bad(400, 'Type a name');
+    const data = JSON.parse(row.data) as PersonData;
+    if (alias) data.alias = alias; else delete data.alias;
+    await env.DB.prepare('UPDATE people SET data = ?, version = version + 1 WHERE hub = ? AND id = ?').bind(JSON.stringify(data), hub, id).run();
+    return {alias: alias || null};
+  }
   // A profile PIN: theirs alone to set or remove, kept only as a hash. Asked when a profile circle's picker enters or switches to them.
   if (action === 'pin') {
     if (who.person !== id) bad(403, `Only ${row.name} can change their profile PIN.`);
@@ -1591,7 +1628,7 @@ async function approveTv(request: Request, env: Env, hub: string, id: string, gi
     }
   }
   const done = await env.DB.prepare('UPDATE quick SET person = ?, circle = ? WHERE hub = ? AND code = ? AND person IS NULL AND expires > ?').bind(id, circle, hub, code, now()).run();
-  if (!done.meta.changes) {await failed(env, key); bad(404, 'No TV is showing that code right now. Check the code, or start again on the TV.');}
+  if (!done.meta.changes) {await failed(env, key); bad(404, 'No device is showing that code right now. Check the code, or start again on the device.');}
 }
 /* "Someone else" on a TV's Quick Connect page (TvGate in pages.tsx), signed in or not: the TV becomes the person whose name and
    password for this site are given, in the hub the TV asked. No session is made, so an invite link stays the only way into a
@@ -2692,8 +2729,9 @@ async function routed(request: Request, env: Env, url: URL, ctx?: ExecutionConte
     // change first and the page can say when it is ready; never failing the save.
     const saved = async (work: Promise<unknown>) => {const done = await work; await spread(env, 'rows', {hub: who.hub.id}); return reply(done);};
     if (first === 'people' && second && method === 'PUT') return await saved(savePerson(env, who, second, body));
-    // Profile circles: people create, invite, join, leave, rotate and delete their own; the manager sees all in state and may clean up.
+    // Profile circles: the manager sees all circles, with their logins and invitations; a person sees only their own circles and invitations.
     if (first === 'circles') return reply(await circleAction(request, env, who, second, third, fourth, body, url.origin));
+    if (first === 'circle-order' && method === 'PUT') return reply(await reorderCircles(env, who, body));
     if (who.person) bad(403, 'Not allowed');
     // Public AIOMetadata servers' uptime, for the manager's server picker (uptime.ts): asked when it opens.
     if (first === 'uptime' && method === 'GET') return reply(await uptimeOf(env, who.hub.id));

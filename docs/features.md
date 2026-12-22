@@ -78,7 +78,7 @@ Every feature, in brief. Each name links to the page that explains it, and every
 
 - **[One address, a sign-in each](first-day.md#signing-in-your-apps).** Odin, Strand, Nuvio or any Jellyfin app, with their own Home
   and history.
-- **[A TV signs in with a code](first-day.md#your-tv).** Approved from a phone, with no password typed on a remote.
+- **[A TV signs in with a code](first-day.md#quick-connect).** Approved from a phone, with no password typed on a remote.
 - **[A shared TV, separate profiles](first-day.md#profile-circles).** A profile circle is one app login for a set of people; each picks
   their own profile with an optional PIN and keeps their own Home, history and devices.
 - **[A Home of their own](running-your-hub.md#homes).** It follows their group’s, part by part, until they change it.

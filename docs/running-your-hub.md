@@ -165,16 +165,16 @@ they and you can see. From 26 Dec to 10 Jan its ten titles fill their first dail
 notification about it, if they turned notifications on. Someone without Trakt connected gets the time since they joined.
 
 A person’s **Connect** tab lists every app signed in as them, when it was last seen and roughly where. You can rename an app or sign
-it out. Above the list is what they type into an app, including their app password, so you can help them set one up. If you open a
-TV’s Quick Connect link in your browser, it asks who the TV is for and signs it in as them, never as you. It can start them in a
-profile circle they belong to, asking for their profile PIN on the site when one is set.
+it out. Above the list is what they type into an app, including their app password, so you can help them set one up, then their own
+Quick Connect block, apps for each screen and their profile circles. If you open a device’s Quick Connect link in your browser, it
+asks who the device is for and signs it in as them, never as you. It can start them in a profile circle they belong to, asking for
+their profile PIN on the site when one is set.
 
-**Profile circles** are made and run by people from their own **Connect** tab: they get a shared app login, invite people by link or
-by name, and can rotate its password, remove members or delete it. Under **People**, and on a person’s **Connect** tab, you see every
-circle and who belongs to it, can remove a member or delete a circle, and can make a circle you run. In a circle you make, choose its
-people now or later, add or remove them directly (they don’t need to accept an invitation), and see and rotate its login. For a circle
-a person runs, you never see its credentials, invitations or anyone’s profile PIN. A person’s circle ownership passes to the next
-member when they leave; the last member leaving deletes the circle.
+**Profile circles** are shared app logins people can make from their own **Connect** tab, or you can make from **People** or a
+person’s **Connect** tab. Under **People** you see every circle and who belongs to it, can reorder circles, and can add or remove
+people, reorder them, invite by link or name, see and rotate its login and password, and delete it. Circle owners can do the same for
+their own circle. A person’s circle ownership passes to the next member in order when they leave; the last member leaving deletes the
+circle. You never see anyone’s profile PIN. A person’s chosen display name shows only to them, and beside their name for you.
 
 What you see, and what you never see, is the same list your people read: [Who sees what](first-day.md#who-sees-what).
 

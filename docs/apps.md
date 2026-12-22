@@ -16,7 +16,7 @@ Every app signs in the same way, with three things from the **Connect** tab of y
 - **Password**: your app password, not the one for the site.
 
 Your apps then show your own Home, history and settings. To sign in through a profile circle instead, use its username and password
-from **Connect → Profile circles**; the app then offers only that circle’s people, each with their own PIN. [Your first day](first-day.md#signing-in-your-apps) has more on signing in.
+from **Connect → Profile circles**; the app then offers only that circle’s people, in the order the circle’s manager set, each with their own PIN. [Your first day](first-day.md#signing-in-your-apps) has more on signing in.
 
 <br clear="right">
 
@@ -63,18 +63,20 @@ Any other Jellyfin app signs in the same way. Your hub offers it your Audio and 
 version first. An app with an audio or subtitle setting of its own may follow that instead. If a title starts in the wrong
 language, look there first.
 
-## A TV
+## Quick Connect
 
-A TV app signs in with Quick Connect, so there’s no password to type with a remote. Choose Quick Connect in the app, then type the
-six-digit code it shows into **On a TV**, on your **Connect** tab, and press Approve. [Your first day](first-day.md#your-tv) walks
-through it.
+Quick Connect skips typing a password, which helps with a remote and works anywhere the app offers it (a TV, tablet, phone or
+computer). Choose Quick Connect in the app, then type the six-digit code it shows into **Quick Connect** on your **Connect** tab,
+and press Approve. To start the device in a profile circle, open that circle under **Profile circles** and use its own Quick Connect
+block. [Your first day](first-day.md#quick-connect) walks through it.
 
-Which app on a TV: on an **Apple TV**, Strand or Odin. On an **Android TV** or **Google TV**, Nuvio.
+Which app on a TV: on an **Apple TV**, Odin or Strand. On an **Android TV** or **Google TV**, Nuvio.
 
 ## A browser
 
-Your **Connect** tab has a **Watch in a browser** button, unless the site has turned it off. Pressing it opens the player and copies
-your server address for you. The first time, paste that address, then sign in with your username and app password.
+**Connect → Where to watch** lists the apps recommended for each platform, with links to get them, and a **Watch in a browser**
+button unless the site has turned it off. Pressing it opens the player and copies your server address for you. The first time, paste
+that address, then sign in with your username and app password.
 
 ## At a glance
 

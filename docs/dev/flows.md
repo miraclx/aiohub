@@ -127,14 +127,15 @@ brought back.
 
 **Circles:** a circle is a shared app sign-in gate for its own people. Signing in with its username and password mints a 30-minute
 `cg` gate token as a placeholder user (`circle-…`), not a playable person; its roster (`/AIOStreams/Users`) lists only the circle's
-active members, owner first, and `/Users/Public` stays empty. Picking or switching to a member asks their profile PIN when set and
+active members in their saved order, and `/Users/Public` stays empty. Picking or switching to a member asks their profile PIN when set and
 mints a normal hub person token carrying the circle, replacing the previous token and moving the same device line. The hub answers
 these picker/token routes itself, never proxying upstream `/AIOStreams/Token` or leaking upstream ids. Circle passwords are stored
 hashed and sealed in the vault; rotation replaces only the password, revokes the circle's gates and circle-scoped person tokens, and
 keeps the username. Invites are a single live link (new link retires the old) or a named invitation accepted on the person's page.
-Members may leave; ownership passes to the next member, and the last member leaving deletes the circle. The manager can make circles
-they run (owner `#hub`: direct member add/remove and its login, no person owner) and see all circles to remove members or delete.
-For a circle a person runs the manager never sees credentials or invites.
+Members may leave; ownership passes to the next member in order, and the last member leaving deletes the circle. The manager can make
+circles they run (owner `#hub`, no person owner) and can administer every circle: logins, password rotation, links and invites,
+adding, removing and reordering people (`POST /api/circles/:id/order`), circle order (`PUT /api/circle-order`), rename and delete.
+Each member's chosen display name is shown only on their own view; the manager sees it beside the name they gave them.
 
 **Kept:** by hub and person: devices (token hash, app, name, rough place, last seen) until signed out or removed; the setup sign-in, encrypted.
 By hub: its server id, and the last public answer, until the hub goes.

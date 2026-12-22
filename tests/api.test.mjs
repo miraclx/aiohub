@@ -681,7 +681,7 @@ test('the player address: each person on their own AIOMetadata setup, one kept s
   assert.equal((await someone('POST', '/api/quick', {hub: hub.code, code: other.Code, name: 'Ben', password: 'chosen again'})).status, 403);
   assert.equal((await someone('POST', '/api/quick', {hub: hub.code, code: other.Code, name: '', password: 'chosen again'})).status, 400);
   assert.equal((await someone('POST', '/api/quick', {hub: 'nohub', code: other.Code, name: 'Ada L', password: 'chosen again'})).status, 404);
-  assert.deepEqual(await someone('POST', '/api/quick', {hub: hub.code, code: '000000', name: 'ada l', password: 'chosen again'}), {status: 404, body: {message: 'No TV is showing that code right now. Check the code, or start again on the TV.'}});
+  assert.deepEqual(await someone('POST', '/api/quick', {hub: hub.code, code: '000000', name: 'ada l', password: 'chosen again'}), {status: 404, body: {message: 'No device is showing that code right now. Check the code, or start again on the device.'}});
   assert.equal((await stranger('GET', `${at}/QuickConnect/Connect?secret=${other.Secret}`, undefined, tv)).body.Authenticated, false);
   assert.deepEqual(await someone('POST', '/api/quick', {hub: hub.code, code: other.Code, name: 'ada l', password: 'chosen again'}), {status: 200, body: {name: 'Ada L'}});
   assert.equal((await stranger('GET', `${at}/QuickConnect/Connect?secret=${other.Secret}`, undefined, tv)).body.Authenticated, true);
@@ -3097,9 +3097,9 @@ test('profile circles: a gate credential lists only its people, a person PIN is 
     assert.equal((await owner('POST', '/api/circles', {})).status, 400);
     assert.equal((await owner('POST', '/api/circles', {name: 'Managed circle', members: ['no-such-person']})).status, 404);
     const managedMade = await owner('POST', '/api/circles', {name: 'Managed circle'}); assert.equal(managedMade.status, 200, JSON.stringify(managedMade.body));
-    const cm = managedMade.body.circle; circles.push(cm.id); assert.equal(cm.managed, true); assert.equal(cm.owner, '#hub'); assert.equal(cm.mine, true); assert.match(cm.username, /^circle-/); assert.match(managedMade.body.password, /^[a-z]+-[a-z]+-[a-z]+-\d\d$/);
+    const cm = managedMade.body.circle; circles.push(cm.id); assert.equal(cm.canManage, true); assert.equal(cm.owner, '#hub'); assert.equal(cm.mine, true); assert.match(cm.username, /^circle-/); assert.match(managedMade.body.password, /^[a-z]+-[a-z]+-[a-z]+-\d\d$/);
     assert.deepEqual(cm.members, []);
-    const managedView = (await owner('GET', '/api/state')).body.hub.circles.find(circle => circle.id === cm.id); assert.equal(managedView.username, cm.username); assert.equal(managedView.managed, true); assert.equal(managedView.mine, true);
+    const managedView = (await owner('GET', '/api/state')).body.hub.circles.find(circle => circle.id === cm.id); assert.equal(managedView.username, cm.username); assert.equal(managedView.canManage, true); assert.equal(managedView.mine, true);
     assert.deepEqual((await owner('GET', `/api/circles/${cm.id}/credentials`)).body, {username: cm.username, password: managedMade.body.password});
     assert.equal((await owner('POST', `/api/circles/${cm.id}/members`, {person: benn.id})).status, 200);
     assert.equal((await owner('POST', `/api/circles/${cm.id}/members`, {person: benn.id})).status, 409);
@@ -3113,15 +3113,24 @@ test('profile circles: a gate credential lists only its people, a person PIN is 
     assert.match(c1User, /^circle-[a-z0-9-]+$/); assert.match(c1Pass, /^[a-z]+-[a-z]+-[a-z]+-\d\d$/); assert.equal(c1.name, 'Test Circle');
     const stored = sql(`SELECT login, pass, shown FROM circles WHERE id = '${c1.id}'`)[0]; assert.equal(stored.login, c1User); assert.match(stored.pass, /^pbkdf2\./); assert.match(stored.shown, /^v1\./); assert.ok(!stored.pass.includes(c1Pass) && !stored.shown.includes(c1Pass));
     assert.ok(!JSON.stringify((await owner('GET', '/api/state')).body).includes(c1Pass));
-    const adminView = (await owner('GET', '/api/state')).body.hub.circles.find(circle => circle.id === c1.id); assert.equal('username' in adminView, false);
-    const ownView = (await guest('GET', '/api/state')).body.hub.circles.find(circle => circle.id === c1.id); assert.equal(ownView.username, c1User); assert.deepEqual(ownView.members.map(member => [member.id, member.owner]), [['ada', true]]);
-    assert.equal((await owner('GET', `/api/circles/${c1.id}/credentials`)).status, 403); assert.equal((await benSite('GET', `/api/circles/${c1.id}/credentials`)).status, 403);
+    const adminView = (await owner('GET', '/api/state')).body.hub.circles.find(circle => circle.id === c1.id); assert.equal(adminView.username, c1User); assert.equal(adminView.canManage, true); assert.equal(adminView.mine, false);
+    const ownView = (await guest('GET', '/api/state')).body.hub.circles.find(circle => circle.id === c1.id); assert.equal(ownView.username, c1User); assert.equal(ownView.canManage, true); assert.equal(ownView.mine, true); assert.deepEqual(ownView.members.map(member => [member.id, member.owner]), [['ada', true]]);
+    assert.equal((await benSite('GET', `/api/circles/${c1.id}/credentials`)).status, 403);
+    // The manager administers every circle: it sees and rotates a person's circle, and can share, invite and add people directly.
+    assert.deepEqual((await owner('GET', `/api/circles/${c1.id}/credentials`)).body, {username: c1User, password: c1Pass});
+    assert.equal((await owner('GET', `/api/circles/${c1.id}/link`)).status, 200);
+    // Circle list order is the manager's, drag-reordered; a person cannot reorder the hub's circles.
+    assert.equal((await guest('PUT', '/api/circle-order', {order: [c1.id, cm.id]})).status, 403);
+    assert.equal((await owner('PUT', '/api/circle-order', {order: [c1.id, cm.id]})).status, 200);
+    assert.deepEqual((await owner('GET', '/api/state')).body.hub.circles.map(circle => circle.id), [c1.id, cm.id]);
+    assert.equal((await owner('PUT', '/api/circle-order', {order: [cm.id, c1.id]})).status, 200);
     // Members can reveal the app credentials again later; the clear password is never in page state, only the sealed row in the vault.
     assert.deepEqual((await guest('GET', `/api/circles/${c1.id}/credentials`)).body, {username: c1User, password: c1Pass});
-    assert.equal((await owner('GET', `/api/circles/${c1.id}/link`)).status, 403);
-    // Invite an existing hub person; they decline, are invited again, and accept. The manager cannot invite or join.
-    assert.equal((await owner('POST', `/api/circles/${c1.id}/invites`, {name: 'Ben'})).status, 403);
+    // Invite an existing hub person; they decline, are invited again, and accept. The manager can invite too, but cannot join.
+    assert.equal((await owner('POST', `/api/circles/${c1.id}/invites`, {name: 'Nobody Here'})).status, 404);
     assert.equal((await guest('POST', `/api/circles/${c1.id}/invites`, {name: 'Nobody Here'})).status, 404);
+    const ownerInvite = await owner('POST', `/api/circles/${c1.id}/invites`, {name: benn.name}); assert.equal(ownerInvite.status, 200); assert.ok(ownerInvite.body.id);
+    assert.ok((await owner('GET', '/api/state')).body.hub.circles.find(circle => circle.id === c1.id).invites.some(invite => invite.name === benn.name));
     const invite1 = await guest('POST', `/api/circles/${c1.id}/invites`, {name: benn.name}); assert.equal(invite1.status, 200); assert.ok(invite1.body.id);
     assert.equal((await benSite('GET', '/api/state')).body.hub.circleInvites[0].circle.name, 'Test Circle');
     assert.equal((await benSite('GET', '/api/state')).body.hub.circleInvites[0].by, adav.name);
@@ -3135,6 +3144,19 @@ test('profile circles: a gate credential lists only its people, a person PIN is 
     assert.deepEqual((await benSite('GET', '/api/state')).body.hub.circles.map(circle => circle.id).filter(id => id !== cm.id), [c1.id]);
     assert.deepEqual((await guest('GET', '/api/state')).body.hub.circles.find(circle => circle.id === c1.id).members.map(member => member.id).sort(), ['ada', 'ben']);
     assert.deepEqual((await benSite('GET', `/api/circles/${c1.id}/credentials`)).body, {username: c1User, password: c1Pass});
+    // A person's chosen display name shows to them and beside the manager's given name; everyone else sees the given name.
+    assert.equal((await benSite('PUT', '/api/people/ben/alias', {name: 'Benny'})).status, 200);
+    assert.equal((await guest('PUT', '/api/people/ben/alias', {name: 'Nope'})).status, 403);
+    assert.equal((await owner('PUT', '/api/people/ben/alias', {name: 'Nope'})).status, 403);
+    assert.equal((await benSite('GET', '/api/state')).body.hub.circles.find(circle => circle.id === c1.id).members.find(member => member.id === 'ben').name, 'Benny');
+    assert.equal((await guest('GET', '/api/state')).body.hub.circles.find(circle => circle.id === c1.id).members.find(member => member.id === 'ben').name, benn.name);
+    assert.equal((await owner('GET', '/api/state')).body.hub.circles.find(circle => circle.id === c1.id).members.find(member => member.id === 'ben').name, `${benn.name} (Benny)`);
+    // Owners and the manager drag people into order; the app roster follows it. Other members cannot reorder.
+    assert.equal((await benSite('POST', `/api/circles/${c1.id}/order`, {members: ['ada', 'ben']})).status, 403);
+    assert.equal((await guest('POST', `/api/circles/${c1.id}/order`, {members: ['ben', 'ada']})).status, 200);
+    assert.deepEqual((await guest('GET', '/api/state')).body.hub.circles.find(circle => circle.id === c1.id).members.map(member => member.id), ['ben', 'ada']);
+    assert.equal((await owner('POST', `/api/circles/${c1.id}/order`, {members: ['ada', 'ben']})).status, 200);
+    assert.deepEqual((await owner('GET', '/api/state')).body.hub.circles.find(circle => circle.id === c1.id).members.map(member => member.id), ['ada', 'ben']);
     // A share link lets any signed-in hub person join without exposing the hub's people; rotating the link retires the old one.
     const firstLink = await guest('GET', `/api/circles/${c1.id}/link`); assert.equal(firstLink.status, 200); assert.match(firstLink.body.link, /#\/circle\/ci[\w-]+$/);
     const firstToken = firstLink.body.link.split('/circle/')[1];
@@ -3154,7 +3176,15 @@ test('profile circles: a gate credential lists only its people, a person PIN is 
     const roster = await call('GET', '/AIOStreams/Users', undefined, gateToken); assert.equal(roster.status, 200);
     assert.deepEqual(roster.body.map(entry => entry.user.Name), [adav.name, benn.name]); assert.deepEqual(roster.body.map(entry => entry.user.Id), [adaJf, benJf]);
     assert.deepEqual(roster.body.map(entry => entry.needs), ['pin', null]);
-    for (const entry of roster.body) {assert.equal(entry.hidden, false); assert.equal(entry.avatar, null); assert.equal(entry.user.Configuration.RememberAudioSelections, false); assert.equal(entry.user.Configuration.RememberSubtitleSelections, false); assert.deepEqual(entry.user.Configuration.AudioTypes, ['main', 'description', 'commentary']); assert.deepEqual(entry.user.Configuration.SubtitleTypes, ['normal', 'sdh', 'forced', 'signs']);}
+    for (const entry of roster.body) {
+      assert.equal(entry.hidden, false); assert.equal(typeof entry.user.PrimaryImageTag, 'string'); assert.match(entry.avatar, new RegExp(`/Users/${entry.user.Id}/Images/Primary\\?tag=`));
+      assert.equal(entry.user.Configuration.RememberAudioSelections, false); assert.equal(entry.user.Configuration.RememberSubtitleSelections, false); assert.deepEqual(entry.user.Configuration.AudioTypes, ['main', 'description', 'commentary']); assert.deepEqual(entry.user.Configuration.SubtitleTypes, ['normal', 'sdh', 'forced', 'signs']);
+      const picture = await fetch(entry.avatar); assert.equal(picture.status, 200); assert.equal(picture.headers.get('content-type'), 'image/png'); assert.ok((await picture.arrayBuffer()).byteLength > 100);
+    }
+    // Profile pictures are served by the hub for apps that show them, without a sign-in needed for the image itself.
+    assert.equal(typeof gate.body.User.PrimaryImageTag, 'string');
+    for (const path of [`/Users/${adaJf}/Images/Primary`, `/Users/${adaJf}/Images/Primary/0`, `/UserImage?userId=${adaJf}`]) {const picture = await fetch(`${BASE}${at}${path}`); assert.equal(picture.status, 200, path); assert.equal(picture.headers.get('content-type'), 'image/png');}
+    assert.equal((await fetch(`${BASE}${at}/Users/not-a-user/Images/Primary`)).status, 404);
     assert.ok(!roster.text.includes('up-token') && !roster.text.includes('aiom-token') && !roster.text.includes('enc+pw') && !roster.text.includes('jellyfin/'));
     // Picking a PIN-protected person needs the PIN; a wrong one changes nothing; the right one mints a normal person token.
     assert.equal((await call('POST', '/AIOStreams/Token', {UserId: adaJf}, gateToken)).status, 401);
@@ -3163,7 +3193,7 @@ test('profile circles: a gate credential lists only its people, a person PIN is 
     const picked = await call('POST', '/AIOStreams/Token', {UserId: adaJf, Pw: '123456'}, gateToken); assert.equal(picked.status, 200, JSON.stringify(picked.body));
     let adaToken = picked.body.AccessToken; assert.match(adaToken, /^hub/); assert.notEqual(adaToken, gateToken); assert.equal(picked.body.User.Id, adaJf); assert.equal(picked.body.User.Name, 'Ada L');
     assert.equal((await call('GET', '/AIOStreams/Users', undefined, gateToken)).status, 401, 'the gate is used once');
-    assert.equal((await call('GET', '/Users/Me', undefined, adaToken)).status, 200, 'the person token plays as Ada');
+    const meAsAda = await call('GET', '/Users/Me', undefined, adaToken); assert.equal(meAsAda.status, 200, 'the person token plays as Ada'); assert.equal(typeof meAsAda.body.PrimaryImageTag, 'string'); assert.equal(picked.body.User.PrimaryImageTag, meAsAda.body.PrimaryImageTag);
     let line = sql("SELECT id, ref, person, device, app, name, circle, created FROM devices WHERE device = 'circle-tv'"); assert.equal(line.length, 1);
     const {ref, created} = line[0]; assert.deepEqual([line[0].person, line[0].app, line[0].name, line[0].circle, line[0].id], ['ada', 'AIOStreams', 'TV', c1.id, createHash('sha256').update(adaToken).digest('hex')]);
     // Switching inside the circle replaces the token and moves the same device line; the old token stops at once; the PIN is asked when coming back.
@@ -3201,14 +3231,20 @@ test('profile circles: a gate credential lists only its people, a person PIN is 
     assert.equal((await call('GET', '/AIOStreams/Users', undefined, gate2.body.AccessToken, 'circle-tv-2')).status, 200, 'a different circle is not affected');
     const gateNew = await call('POST', '/Users/AuthenticateByName', {Username: rotate1.body.username, Pw: rotate1.body.password}); assert.equal(gateNew.status, 200);
     c1Pass = rotate1.body.password; assert.deepEqual((await guest('GET', `/api/circles/${c1.id}/credentials`)).body, {username: c1User, password: c1Pass});
-    // The manager can clean up by removing a member or deleting a circle, and never sees credentials; it cannot rotate or add directly to a person-owned circle.
-    assert.equal((await owner('POST', `/api/circles/${c1.id}/rotate`, {})).status, 403);
-    assert.equal((await owner('POST', `/api/circles/${c1.id}/members`, {person: benn.id})).status, 403);
-    assert.equal((await guest('POST', `/api/circles/${c1.id}/members`, {person: benn.id})).status, 403);
+    // The manager rotates a person-owned circle too, seeing and replacing its login like its owner; owners add people directly as well.
+    const adminRotate = await owner('POST', `/api/circles/${c1.id}/rotate`, {}); assert.equal(adminRotate.status, 200); assert.equal(adminRotate.body.username, c1User); assert.notEqual(adminRotate.body.password, c1Pass);
+    c1Pass = adminRotate.body.password; assert.deepEqual((await owner('GET', `/api/circles/${c1.id}/credentials`)).body, {username: c1User, password: c1Pass});
     assert.equal((await owner('DELETE', `/api/circles/${c1.id}/members/ben`)).status, 200);
     assert.equal((await benSite('GET', '/api/state')).body.hub.circles.some(circle => circle.id === c1.id), false);
     assert.equal((await guest('GET', '/api/state')).body.hub.circles.find(circle => circle.id === c1.id).members.length, 1);
     assert.equal((await benSite('GET', `/api/circles/${c1.id}/credentials`)).status, 403);
+    assert.equal((await owner('POST', `/api/circles/${c1.id}/members`, {person: benn.id})).status, 200);
+    assert.equal((await benSite('GET', '/api/state')).body.hub.circles.some(circle => circle.id === c1.id), true);
+    assert.equal((await owner('DELETE', `/api/circles/${c1.id}/members/ben`)).status, 200);
+    assert.equal((await guest('POST', `/api/circles/${c1.id}/members`, {person: benn.id})).status, 200);
+    assert.equal((await benSite('GET', '/api/state')).body.hub.circles.some(circle => circle.id === c1.id), true);
+    assert.equal((await guest('DELETE', `/api/circles/${c1.id}/members/ben`)).status, 200);
+    assert.equal((await benSite('GET', '/api/state')).body.hub.circles.some(circle => circle.id === c1.id), false);
     // A removed person can join again through the circle's current share link.
     assert.deepEqual((await benSite('POST', '/api/circles/link', {token: linkToken})).body, {circle: {id: c1.id, name: 'Test Circle'}, member: false});
     assert.equal((await benSite('POST', '/api/circles/link/join', {token: linkToken})).status, 200);
@@ -3220,6 +3256,7 @@ test('profile circles: a gate credential lists only its people, a person PIN is 
     assert.equal((await guest('GET', '/api/state')).body.hub.circles.some(circle => circle.id === c2.id), false);
     assert.equal((await call('GET', '/AIOStreams/Users', undefined, gate2.body.AccessToken, 'circle-tv-2')).status, 401);
   } finally {
+    await benSite('PUT', '/api/people/ben/alias', {name: ''}).catch(() => {});
     await guest('DELETE', '/api/people/ada/pin').catch(() => {});
     for (const id of circles) await owner('DELETE', `/api/circles/${id}`).catch(() => {});
     restoreAttempts(); sql("DELETE FROM attempts WHERE key LIKE 'circle-pin:%' OR key LIKE 'quick-pin:%'"); sql("DELETE FROM circle_gates WHERE device LIKE 'circle-tv%' OR device = 'quick-tv'"); sql("DELETE FROM devices WHERE device LIKE 'circle-tv%' OR device = 'quick-tv'");

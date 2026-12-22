@@ -1937,7 +1937,10 @@ function configured(user: unknown, seat: Playback) {
 /* The user (or the list of one) an app reads, saying the person's audio and subtitles. Anything else as it came. */
 function subtitled(text: string, seat: Playback) {
   let user: unknown; try {user = JSON.parse(text);} catch {return text;}
-  for (const one of Array.isArray(user) ? user : [user]) configured(one, seat);
+  for (const one of Array.isArray(user) ? user : [user]) {
+    configured(one, seat);
+    if (one && typeof one === 'object' && !Array.isArray(one) && typeof (one as {Name?: unknown}).Name === 'string') (one as {PrimaryImageTag?: string}).PrimaryImageTag = avatarTag((one as {Name: string}).Name);
+  }
   return JSON.stringify(user);
 }
 function configurationShown(text: string, seat: Playback) {
@@ -2240,33 +2243,111 @@ const sessionInfoFor = (userId: string, userName: string, client: {device: strin
   RemoteEndPoint: '', PlayableMediaTypes: ['Video'], Id: `hub-${userId}`, UserId: userId, UserName: userName,
   DeviceId: client.device, DeviceName: client.name, Client: client.app, ApplicationVersion: '', LastActivityDate: new Date().toISOString(),
 });
+/* A person's own picture, sent to the apps: their initial on a gradient, the same colours the site's Avatar draws. Deterministic
+   bytes and tag, so an app's cache is right after a rename and never changes between requests. */
+function avatarHash(name: string) {let h = 7; for (const c of name || 'manager') h = (h * 31 + c.charCodeAt(0)) >>> 0; return h % 360;}
+function avatarTag(name: string) {
+  let a = 7, b = 5381;
+  for (const c of name || 'manager') {a = (a * 31 + c.charCodeAt(0)) >>> 0; b = ((b * 33) ^ c.charCodeAt(0)) >>> 0;}
+  return a.toString(16).padStart(8, '0') + b.toString(16).padStart(8, '0');
+}
+const AVATAR_FONT: Record<string, string[]> = {
+  A: ['01110', '10001', '10001', '11111', '10001', '10001', '10001'], B: ['11110', '10001', '10001', '11110', '10001', '10001', '11110'],
+  C: ['01111', '10000', '10000', '10000', '10000', '10000', '01111'], D: ['11110', '10001', '10001', '10001', '10001', '10001', '11110'],
+  E: ['11111', '10000', '10000', '11110', '10000', '10000', '11111'], F: ['11111', '10000', '10000', '11110', '10000', '10000', '10000'],
+  G: ['01111', '10000', '10000', '10111', '10001', '10001', '01111'], H: ['10001', '10001', '10001', '11111', '10001', '10001', '10001'],
+  I: ['01110', '00100', '00100', '00100', '00100', '00100', '01110'], J: ['00111', '00010', '00010', '00010', '00010', '10010', '01100'],
+  K: ['10001', '10010', '10100', '11000', '10100', '10010', '10001'], L: ['10000', '10000', '10000', '10000', '10000', '10000', '11111'],
+  M: ['10001', '11011', '10101', '10101', '10001', '10001', '10001'], N: ['10001', '11001', '10101', '10011', '10001', '10001', '10001'],
+  O: ['01110', '10001', '10001', '10001', '10001', '10001', '01110'], P: ['11110', '10001', '10001', '11110', '10000', '10000', '10000'],
+  Q: ['01110', '10001', '10001', '10001', '10101', '10010', '01101'], R: ['11110', '10001', '10001', '11110', '10100', '10010', '10001'],
+  S: ['01111', '10000', '10000', '01110', '00001', '00001', '11110'], T: ['11111', '00100', '00100', '00100', '00100', '00100', '00100'],
+  U: ['10001', '10001', '10001', '10001', '10001', '10001', '01110'], V: ['10001', '10001', '10001', '10001', '10001', '01010', '00100'],
+  W: ['10001', '10001', '10001', '10101', '10101', '11011', '10001'], X: ['10001', '10001', '01010', '00100', '01010', '10001', '10001'],
+  Y: ['10001', '10001', '01010', '00100', '00100', '00100', '00100'], Z: ['11111', '00001', '00010', '00100', '01000', '10000', '11111'],
+  0: ['01110', '10001', '10011', '10101', '11001', '10001', '01110'], 1: ['00100', '01100', '00100', '00100', '00100', '00100', '01110'],
+  2: ['01110', '10001', '00001', '00010', '00100', '01000', '11111'], 3: ['11110', '00001', '00001', '01110', '00001', '00001', '11110'],
+  4: ['00010', '00110', '01010', '10010', '11111', '00010', '00010'], 5: ['11111', '10000', '10000', '11110', '00001', '00001', '11110'],
+  6: ['01110', '10000', '10000', '11110', '10001', '10001', '01110'], 7: ['11111', '00001', '00010', '00100', '01000', '01000', '01000'],
+  8: ['01110', '10001', '10001', '01110', '10001', '10001', '01110'], 9: ['01110', '10001', '10001', '01111', '00001', '00001', '01110'],
+  '?': ['01110', '10001', '00001', '00010', '00100', '00000', '00100'],
+};
+function hslRgb(h: number, s: number, l: number) {
+  const k = (n: number) => (n + h / 30) % 12, a = s * Math.min(l, 1 - l), f = (n: number) => l - a * Math.max(-1, Math.min(k(n) - 3, Math.min(9 - k(n), 1)));
+  return [Math.round(f(0) * 255), Math.round(f(8) * 255), Math.round(f(4) * 255)];
+}
+const CRC_TABLE = Array.from({length: 256}, (_, n) => {let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; return c >>> 0;});
+function crc32(bytes: Uint8Array) {let c = 0xffffffff; for (const byte of bytes) c = CRC_TABLE[(c ^ byte) & 255] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0;}
+function pngChunk(type: string, data: Uint8Array) {
+  const out = new Uint8Array(12 + data.length), view = new DataView(out.buffer), label = new TextEncoder().encode(type);
+  view.setUint32(0, data.length); out.set(label, 4); out.set(data, 8);
+  const crcInput = new Uint8Array(4 + data.length); crcInput.set(label); crcInput.set(data, 4);
+  view.setUint32(8 + data.length, crc32(crcInput)); return out;
+}
+async function avatarPng(name: string): Promise<Response> {
+  const size = 128, hue = avatarHash(name), a = hslRgb(hue, 0.6, 0.48), b = hslRgb((hue + 50) % 360, 0.6, 0.32);
+  const raw = new Uint8Array((size * 3 + 1) * size), glyph = AVATAR_FONT[Array.from((name || '?').trim())[0]?.toUpperCase() ?? '?'] ?? AVATAR_FONT['?'];
+  const scale = 12, gx = (size - 5 * scale) >> 1, gy = (size - 7 * scale) >> 1;
+  for (let y = 0; y < size; y++) {
+    raw[y * (size * 3 + 1)] = 0;
+    for (let x = 0; x < size; x++) {
+      const t = (x + y) / (2 * (size - 1)), at = y * (size * 3 + 1) + 1 + x * 3;
+      const lit = x >= gx && x < gx + 5 * scale && y >= gy && y < gy + 7 * scale && glyph[Math.floor((y - gy) / scale)]?.[Math.floor((x - gx) / scale)] === '1';
+      raw[at] = lit ? 255 : Math.round(a[0] + (b[0] - a[0]) * t); raw[at + 1] = lit ? 255 : Math.round(a[1] + (b[1] - a[1]) * t); raw[at + 2] = lit ? 255 : Math.round(a[2] + (b[2] - a[2]) * t);
+    }
+  }
+  const deflated = new Uint8Array(await new Response(new Blob([raw]).stream().pipeThrough(new CompressionStream('deflate'))).arrayBuffer());
+  const header = new Uint8Array(13), hv = new DataView(header.buffer); hv.setUint32(0, size); hv.setUint32(4, size); header[8] = 8; header[9] = 2;
+  const png = [new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]), pngChunk('IHDR', header), pngChunk('IDAT', deflated), pngChunk('IEND', new Uint8Array())];
+  const body = new Uint8Array(png.reduce((n, part) => n + part.length, 0)); let at = 0; for (const part of png) {body.set(part, at); at += part.length;}
+  return new Response(body, {headers: {'content-type': 'image/png', 'cache-control': 'public, max-age=86400'}});
+}
+/* The picture route: /Users/{id}/Images/Primary, /UserImage?userId=..., and /Users/Me/Images/Primary with a token. */
+async function avatarFor(env: Env, hub: string, id: string, token: string): Promise<Response> {
+  const wanted = id.trim(), lower = wanted.toLowerCase();
+  if (!wanted) return json(404, {Message: 'Not found'});
+  let name: string | null | undefined;
+  if (lower === 'me' || lower === '') {
+    const tokenId = token ? await sha(token) : '';
+    if (tokenId) {
+      const held = await env.DB.prepare('SELECT p.name FROM devices d JOIN people p ON p.hub = d.hub AND p.id = d.person WHERE d.hub = ? AND d.id = ? AND p.left_at = 0 UNION ALL SELECT c.name FROM circle_gates g JOIN circles c ON c.hub = g.hub AND c.id = g.circle WHERE g.hub = ? AND g.id = ? LIMIT 1').bind(hub, tokenId, hub, tokenId).first<{name: string}>();
+      name = held?.name;
+    }
+    if (!name) return json(404, {Message: 'Not found'});
+  } else if (lower.startsWith('circle-')) {
+    name = (await env.DB.prepare('SELECT name FROM circles WHERE hub = ? AND id = ?').bind(hub, wanted.slice(7)).first<{name: string}>())?.name;
+  } else {
+    name = (await env.DB.prepare('SELECT name FROM people WHERE hub = ? AND lower(jf) = lower(?) AND left_at = 0').bind(hub, wanted).first<{name: string}>())?.name;
+  }
+  return name ? await avatarPng(name) : json(404, {Message: 'Not found'});
+}
 /* The user DTO AIOStreams returns for a profile (users.ts, userDto), built from the hub person and never from upstream ids or secrets. */
 async function nativeUser(env: Env, hub: string, serverName: string, person: {id: string; jf: string; name: string}, pin: boolean, serverId?: string) {
   const prefs = await playbackChoice(env, hub, person.id), at = new Date().toISOString(), id = serverId ?? await serverIdFor(env, hub);
-  return {Name: person.name, ServerId: id, ServerName: serverName, Id: person.jf, HasPassword: true, HasConfiguredPassword: true, HasConfiguredEasyPassword: false, EnableAutoLogin: !pin,
+  return {Name: person.name, ServerId: id, ServerName: serverName, Id: person.jf, PrimaryImageTag: avatarTag(person.name), HasPassword: true, HasConfiguredPassword: true, HasConfiguredEasyPassword: false, EnableAutoLogin: !pin,
     LastLoginDate: at, LastActivityDate: at, Configuration: configuration(prefs), aiostreams: {profile: person.id, owner: false}, Policy: defaultPolicy()};
 }
 /* The non-person placeholder a circle gate signs in as. Its Id is not a person's and its Name differs from the typed circle username, so
    AIOStreams calls the picker instead of adopting it as a profile. It is never stored as a device or a seat. */
 const gateUser = (circle: {id: string; name: string}, display: string, serverId: string) => {
   const at = new Date().toISOString();
-  return {Name: display, ServerId: serverId, ServerName: 'AIOHub', Id: `circle-${circle.id}`, HasPassword: true, HasConfiguredPassword: true, HasConfiguredEasyPassword: false, EnableAutoLogin: false,
+  return {Name: display, ServerId: serverId, ServerName: 'AIOHub', Id: `circle-${circle.id}`, PrimaryImageTag: avatarTag(circle.name), HasPassword: true, HasConfiguredPassword: true, HasConfiguredEasyPassword: false, EnableAutoLogin: false,
     LastLoginDate: at, LastActivityDate: at, Configuration: defaultConfiguration(), aiostreams: {profile: '', owner: false}, Policy: defaultPolicy()};
 };
-/* The people a circle's picker offers: active members only, the owner first. `pin`: whether that person has a profile PIN. */
+/* The people a circle's picker offers: active members only, in the order whoever manages the circle set. `pin`: whether that person has a profile PIN. */
 async function circlePeople(env: Env, hub: string, circle: string) {
   const rows = await env.DB.prepare(`SELECT p.id, p.jf, p.name, EXISTS (SELECT 1 FROM person_pins x WHERE x.hub = p.hub AND x.person = p.id) AS pin FROM circle_members m JOIN people p ON p.hub = m.hub AND p.id = m.person
-    WHERE m.hub = ? AND m.circle = ? AND p.left_at = 0 ORDER BY (m.person = coalesce((SELECT owner FROM circles c WHERE c.hub = m.hub AND c.id = m.circle), '')) DESC, m.joined, p.name`).bind(hub, circle).all<{id: string; jf: string; name: string; pin: number}>();
+    WHERE m.hub = ? AND m.circle = ? AND p.left_at = 0 ORDER BY m.position, m.joined, p.name`).bind(hub, circle).all<{id: string; jf: string; name: string; pin: number}>();
   return rows.results;
 }
-async function circleRoster(env: Env, hub: string, circle: string, serverName: string) {
+async function circleRoster(env: Env, hub: string, circle: string, serverName: string, base: string) {
   const serverId = await serverIdFor(env, hub), people = await circlePeople(env, hub, circle);
-  return await Promise.all(people.map(async person => ({user: await nativeUser(env, hub, serverName, person, !!person.pin, serverId), avatar: null, hidden: false, needs: person.pin ? 'pin' as const : null})));
+  return await Promise.all(people.map(async person => ({user: await nativeUser(env, hub, serverName, person, !!person.pin, serverId), avatar: `${base}/Users/${encodeURIComponent(person.jf)}/Images/Primary?tag=${avatarTag(person.name)}`, hidden: false, needs: person.pin ? 'pin' as const : null})));
 }
 /* What a person token without a circle sees in the picker: only themselves, as before. */
-async function selfRoster(env: Env, hub: string, serverName: string, personId: string) {
+async function selfRoster(env: Env, hub: string, serverName: string, personId: string, base: string) {
   const person = await env.DB.prepare('SELECT id, jf, name FROM people WHERE hub = ? AND id = ? AND left_at = 0').bind(hub, personId).first<{id: string; jf: string; name: string}>();
-  return person ? [{user: await nativeUser(env, hub, serverName, person, false), avatar: null, hidden: false, needs: null}] : null;
+  return person ? [{user: await nativeUser(env, hub, serverName, person, false), avatar: `${base}/Users/${encodeURIComponent(person.jf)}/Images/Primary?tag=${avatarTag(person.name)}`, hidden: false, needs: null}] : null;
 }
 /* Whether a profile PIN opens: no PIN set, 'ok'; the right one, 'ok'; a wrong one, 'bad' and counted; too many tries, 'blocked'. */
 async function pinOpens(request: Request, env: Env, hub: string, person: string, given: unknown): Promise<'ok' | 'bad' | 'blocked'> {
@@ -2358,6 +2439,7 @@ async function letIn(env: Env, hub: string, person: {id: string; jf: string; nam
   ]);
   const up = answer.AccessToken, upId = answer.User.Id;
   answer.User.Name = person.name;
+  (answer.User as {PrimaryImageTag?: string}).PrimaryImageTag = avatarTag(person.name);
   // Their audio and subtitles, as every later read of the user says them (subtitled, configured).
   configured(answer.User, await playbackChoice(env, hub, person.id));
   if (answer.SessionInfo) Object.assign(answer.SessionInfo, {DeviceId: client.device, DeviceName: client.name, Client: client.app, UserName: person.name});
@@ -2416,6 +2498,12 @@ export async function front(request: Request, site: Env, ctx: ExecutionContext, 
   if (lower.startsWith('/quickconnect/') || /^\/users\/([^/]+\/)?password$/.test(lower) || lower === '/users/new') return json(403, {Message: 'Not available here'});
   if (lower === '/users/public') return json(200, []);
   if (lower === '/users/authenticatebyname' && request.method === 'POST') return signIn(request, env, hub, base);
+  // Each profile's picture, for the apps that show one (Odin, AIOStreams' sign-in picker, any Jellyfin app): /Users/{id}/Images/Primary,
+  // /UserImage?userId=…, and /Users/Me/Images/Primary with the caller's token.
+  if (request.method === 'GET' && (lower === '/userimage' || /^\/users\/[^/]+\/images\/primary(?:\/\d+)?$/.test(lower))) {
+    const asked = lower === '/userimage' ? (url.searchParams.get('userId') ?? url.searchParams.get('UserId') ?? '') : decodeURIComponent(lower.split('/')[2]);
+    return await avatarFor(env, hub, asked, token);
+  }
   // AIOStreams' own profile picker and switch routes. A circle gate token, or a person token that carries a circle, is answered by
   // the hub natively (circleToken, circleRoster); nothing is proxied to upstream and ordinary person tokens keep their old answers.
   const aioUsers = lower === '/aiostreams/users', aioToken = lower === '/aiostreams/token';
@@ -2423,7 +2511,7 @@ export async function front(request: Request, site: Env, ctx: ExecutionContext, 
     const gate = await gateOf(env, hub, id);
     if (gate) {
       if (lower === '/sessions/logout' && request.method === 'POST') {await env.DB.prepare('DELETE FROM circle_gates WHERE id = ? AND hub = ?').bind(gate.id, hub).run(); return new Response(null, {status: 204, headers: CORS});}
-      if (aioUsers && request.method === 'GET') return json(200, await circleRoster(env, hub, gate.circle, found.name));
+      if (aioUsers && request.method === 'GET') return json(200, await circleRoster(env, hub, gate.circle, found.name, base));
       if (aioToken && request.method === 'POST') return await circleToken(request, env, hub, found, base, {kind: 'gate', gate});
       return json(404, {Message: 'Not found'});
     }
@@ -2441,9 +2529,9 @@ export async function front(request: Request, site: Env, ctx: ExecutionContext, 
     if (seat.circle) {
       const circle = await env.DB.prepare('SELECT 1 AS n FROM circles WHERE hub = ? AND id = ? AND EXISTS (SELECT 1 FROM circle_members WHERE hub = ? AND circle = ? AND person = ?)').bind(hub, seat.circle, hub, seat.circle, seat.person).first<{n: number}>();
       if (!circle) return json(401, {Message: 'Unauthorized'});
-      return json(200, await circleRoster(env, hub, seat.circle, found.name));
+      return json(200, await circleRoster(env, hub, seat.circle, found.name, base));
     }
-    const own = await selfRoster(env, hub, found.name, seat.person);
+    const own = await selfRoster(env, hub, found.name, seat.person, base);
     return own ? json(200, own) : json(401, {Message: 'Unauthorized'});
   }
   if (aioToken) {

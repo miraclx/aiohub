@@ -125,15 +125,16 @@ function BusyBar({hub}: {hub: Hub}) {
 
 /* ---------- profile circles: a person's own circles and PIN, and the manager's admin cleanup ---------- */
 /* A profile circle is a shared app sign-in gate: one login, only its own people in the app's picker, and each person keeps their own
-   profile, PIN, history and devices. Members see its credentials in Connect; its owner invites people, rotates its password, removes
-   members and leaves or deletes it. The manager can make a circle they run (adding people directly and seeing its login), and can see
-   every circle to clean up; a person-owned circle never shows its credentials or invites to the manager. */
+   profile, PIN, history and devices. Members see its credentials and can approve Quick Connect through it; whoever manages the circle
+   (its owner, or the manager for every circle) can add or remove people, reorder them, invite people, share or rotate its link and
+   password, and delete it. The manager sees and can administer every circle. */
+const personName = (person: {name: string; alias?: string}, own: boolean) => own ? person.alias || person.name : person.alias && person.alias !== person.name ? `${person.name} (${person.alias})` : person.name;
 function ProfilePin({page, person}: {page: PageProps; person: Person}) {
   const [pin, setPin] = useState(''), [busy, setBusy] = useState(false), [removing, setRemoving] = useState(false), has = !!person.pin;
   const save = () => {const value = pin; if (!/^\d{4,32}$/.test(value) || busy) return; setBusy(true); void page.live.call('PUT', `/api/people/${encodeURIComponent(person.id)}/pin`, {pin: value}).then(() => page.live.reload()).then(() => {setPin(''); page.toast(has ? 'Profile PIN changed' : 'Profile PIN set');}, fail(page.toast)).finally(() => setBusy(false));};
   const remove = () => {setBusy(true); void page.live.call('DELETE', `/api/people/${encodeURIComponent(person.id)}/pin`).then(() => page.live.reload()).then(() => page.toast('Profile PIN removed'), fail(page.toast)).finally(() => {setBusy(false); setRemoving(false);});};
   return <>
-    <Setting title="Profile PIN" hint={has ? 'Set. Asked when you are picked or switched to inside a circle on an AIOStreams app.' : 'Optional. At least four digits, asked when you are picked or switched to inside a circle on an AIOStreams app.'}>
+    <Setting title="Profile PIN" hint={has ? 'Set. For profile circles only: asked when you are picked or switched to inside a circle on an AIOStreams app, and for a device approved into a circle. Not used for your own login.' : 'Optional, at least four digits. For profile circles only: asked when you are picked or switched to inside a circle on an AIOStreams app, and for a device approved into a circle. Not used for your own login or personal Quick Connect.'}>
       <form className="field-row narrow" onSubmit={event => {event.preventDefault(); save();}}>
         <input aria-label="Profile PIN" inputMode="numeric" placeholder={has ? 'New PIN' : '4+ digits'} maxLength={32} value={pin} autoComplete="off" onChange={event => setPin(event.target.value.replace(/\D/g, ''))}/>
         <button type="submit" className="ghost small" disabled={busy || !/^\d{4,32}$/.test(pin)}>{has ? 'Change' : 'Set'}</button>
@@ -143,11 +144,51 @@ function ProfilePin({page, person}: {page: PageProps; person: Person}) {
     {removing && <Confirm title="Remove your profile PIN?" body="You can then be picked in a circle without entering a PIN, unless you set one again." action="Remove PIN" plain onClose={() => setRemoving(false)} onYes={remove}/>}
   </>;
 }
+function DisplayName({page, person}: {page: PageProps; person: Person}) {
+  const [alias, setAlias] = useState(person.alias ?? ''), [busy, setBusy] = useState(false);
+  useEffect(() => setAlias(person.alias ?? ''), [person.alias]);
+  const save = (event: FormEvent) => {event.preventDefault(); if (busy) return; const value = alias.trim(); setBusy(true); void page.live.call('PUT', `/api/people/${encodeURIComponent(person.id)}/alias`, {name: value}).then(() => page.live.reload()).then(() => page.toast(value ? 'Display name saved' : 'Display name cleared'), fail(page.toast)).finally(() => setBusy(false));};
+  return <Setting title="What to call you" hint={`Only you see this name in the hub. Your apps, circles and other people still see ${person.name}. Leave it empty to use your name.`}>
+    <form className="field-row narrow" onSubmit={save}>
+      <input aria-label="What to call you" value={alias} maxLength={40} placeholder={person.name} autoComplete="off" onChange={event => setAlias(event.target.value)}/>
+      <button type="submit" className="ghost small" disabled={busy || alias.trim() === (person.alias ?? '')}>Save</button>
+    </form>
+  </Setting>;
+}
+function QuickConnect({page, person, own = false, circle}: {page: PageProps; person?: Person; own?: boolean; circle?: Circle}) {
+  const {toast, live} = page, [code, setCode] = useState(''), [pin, setPin] = useState(''), [busy, setBusy] = useState(false), [asId, setAsId] = useState(circle?.members[0]?.id ?? '');
+  const target = person ?? circle?.members.find(member => member.id === asId) ?? circle?.members[0], targetId = target?.id;
+  const pinNeeded = !!circle && !!person && own && !!person.pin, pinField = !!circle && (!person || !own || !!person.pin);
+  const pinId = circle ? `quick-pin-${circle.id}` : 'quick-pin', codeId = circle ? `quick-code-${circle.id}` : 'quick-code';
+  const approve = (event: FormEvent) => {
+    event.preventDefault();
+    if (busy || code.length !== 6 || !targetId || (pinNeeded && !pin)) return;
+    setBusy(true);
+    void live.call('POST', `/api/people/${encodeURIComponent(targetId)}/quick`, {code, ...(circle ? {circle: circle.id} : {}), ...(pin ? {pin} : {})}).then(async () => {
+      setCode(''); setPin(''); await live.reload(); toast('Quick Connect approved. It signs in within a few seconds.');
+    }, fail(toast)).finally(() => setBusy(false));
+  };
+  if (circle && !person && !circle.members.length) return <div className="card quick"><div><h3>Quick Connect</h3><p>Add someone to this circle first, then a device can sign in through it.</p></div></div>;
+  return <form className="card quick" onSubmit={approve}>
+    <div><h3>Quick Connect</h3><p>{circle ? `Choose Quick Connect in the app, then type the code it shows to sign the device in through ${circle.name}. It can then switch to other people in this circle.` : 'Choose Quick Connect in an app on any device (TV, phone or computer), then type the 6-digit code it shows.'}</p></div>
+    {circle && !person && circle.members.length > 1 && <>
+      <label htmlFor={`quick-as-${circle.id}`}>Approve as</label>
+      <select id={`quick-as-${circle.id}`} value={targetId ?? ''} onChange={event => {setAsId(event.target.value); setPin('');}}>{circle.members.map(member => <option key={member.id} value={member.id}>{member.name}</option>)}</select>
+    </>}
+    {pinField && <>
+      <label htmlFor={pinId}>Profile PIN{pinNeeded ? '' : ' (if set)'}</label>
+      <input id={pinId} aria-label="Profile PIN for Quick Connect" inputMode="numeric" maxLength={32} autoComplete="off" placeholder={pinNeeded ? 'Your PIN' : 'Only if this profile has a PIN'} value={pin} onChange={event => setPin(event.target.value.replace(/\D/g, ''))}/>
+      <p className="muted small">{pinNeeded ? `Your profile PIN lets the device in through ${circle!.name}.` : 'Profile PINs are used only inside circles, never for a personal login.'}</p>
+    </>}
+    <label htmlFor={codeId}>Code from the device</label>
+    <div className="field-row"><input id={codeId} aria-label="Quick Connect code" inputMode="numeric" placeholder="6-digit code" maxLength={6} value={code} autoComplete="off" onChange={event => setCode(event.target.value.replace(/\D/g, ''))}/><button className="primary" disabled={busy || code.length !== 6 || !targetId || (pinNeeded && !pin)}>Approve</button></div>
+  </form>;
+}
 function CircleRow({circle, onOpen}: {circle: Circle; onOpen: () => void}) {
-  const owner = circle.managed ? '' : circle.members.find(member => member.owner)?.name, names = circle.members.map(member => member.name).join(', ');
+  const names = circle.members.map(member => member.name).join(', ');
   const count = `${circle.members.length} ${circle.members.length === 1 ? 'person' : 'people'}`;
   return <li>
-    <div><h3>{circle.name}{circle.mine && <em className="tag">{circle.managed ? 'Managed by you' : 'You own this'}</em>}</h3><p>{count}{owner && !circle.mine ? ` · ${owner} owns it` : ''}{names ? `: ${names}` : ''}</p></div>
+    <div><h3>{circle.name}{circle.canManage && <em className="tag">You manage this</em>}</h3><p>{count}{names ? `: ${names}` : ''}</p></div>
     <button type="button" className="ghost small" aria-label={`Open ${circle.name}`} onClick={onOpen}>Open</button>
   </li>;
 }
@@ -159,58 +200,64 @@ function NewCircleSheet({page, manager, initialMembers = [], onClose, onMade}: {
     <p className="muted small">{manager ? 'A circle gets its own app username and password. Choose who should be in it now; you can add or remove people later from the circle.' : 'A circle gets its own app username and password, shared only with the people you invite. Everyone you invite joins and still picks their own profile, with their own PIN.'}</p>
     <label htmlFor="circle-name">Circle name</label><input id="circle-name" value={name} onChange={event => setName(event.target.value)} autoFocus autoComplete="off" placeholder="e.g. Family TV"/>
     {manager && <fieldset className="circle-people"><legend>People in this circle</legend>
-      {people.length ? <div className="people-pick">{people.map(person => <label key={person.id}><input type="checkbox" checked={members.includes(person.id)} onChange={event => toggle(person.id, event.target.checked)}/><span>{person.name}</span></label>)}</div> : <p className="muted small">Nobody is in the hub yet. Add someone first.</p>}
+      {people.length ? <div className="people-pick">{people.map(person => <label key={person.id}><input type="checkbox" checked={members.includes(person.id)} onChange={event => toggle(person.id, event.target.checked)}/><span>{personName(person, false)}</span></label>)}</div> : <p className="muted small">Nobody is in the hub yet. Add someone first.</p>}
       <p className="muted small">{members.length ? `${members.length} ${members.length === 1 ? 'person' : 'people'} chosen.` : 'You can leave this empty and add people later.'}</p>
     </fieldset>}
     <button className="primary" disabled={busy || !name.trim()}>{busy ? 'Making…' : 'Make circle'}</button>
   </form></Sheet>;
 }
-function CircleSheet({page, circle, manager = false, onClose}: {page: PageProps; circle: Circle; manager?: boolean; onClose: () => void}) {
-  const {hub, toast, live} = page, at = `/api/circles/${encodeURIComponent(circle.id)}`;
-  const owned = circle.mine, managed = !!circle.managed, showCreds = !manager || owned;
+function MemberLine({member, index, circle, reorder, mayRemove, busy, onRemove}: {member: Circle["members"][number]; index: number; circle: Circle; reorder: boolean; mayRemove: boolean; busy: boolean; onRemove: () => void}) {
+  const sortable = useSortable({id: member.id, index, disabled: !reorder});
+  return <li ref={sortable.ref} className={sortable.isDragging ? 'dragging' : ''}>
+    {reorder && <Grip handleRef={sortable.handleRef} label={`Move ${member.name}`}/>}
+    <div><h3>{member.name}{member.owner && <em className="tag">Owner</em>}</h3></div>
+    {mayRemove && <button type="button" className="ghost small" aria-label={`Remove ${member.name} from ${circle.name}`} disabled={busy} onClick={onRemove}>Remove</button>}
+  </li>;
+}
+function CircleSheet({page, circle, person, own = false, manager = false, onClose}: {page: PageProps; circle: Circle; person?: Person; own?: boolean; manager?: boolean; onClose: () => void}) {
+  const {hub, toast, live} = page, at = `/api/circles/${encodeURIComponent(circle.id)}`, canManage = circle.canManage;
   const [creds, setCreds] = useState<{username: string; password: string} | null>(null), [credsFailed, setCredsFailed] = useState(false);
   const [link, setLink] = useState(''), [linkBusy, setLinkBusy] = useState(false), [busy, setBusy] = useState(false);
   const [inviteName, setInviteName] = useState(''), [inviteBusy, setInviteBusy] = useState(false);
   const [addId, setAddId] = useState('');
   const [ask, setAsk] = useState<{title: string; body: string; action: string; yes: () => void} | null>(null);
   useEffect(() => {
-    if (!showCreds) return;
     let on = true;
     void live.call<{username: string; password: string}>('GET', `${at}/credentials`).then(got => {if (on) setCreds(got);}, () => {if (on) setCredsFailed(true);});
     return () => {on = false;};
-  }, [showCreds, at, live]);
+  }, [at, live]);
   useEffect(() => {
-    if (manager || !circle.mine || managed) return;
+    if (!canManage) return;
     let on = true;
     void live.call<{link: string}>('GET', `${at}/link`).then(got => {if (on) setLink(got.link);}, () => {});
     return () => {on = false;};
-  }, [manager, at, circle.mine, managed, live]);
+  }, [canManage, at, live]);
   const act = (work: Promise<unknown>, note: string, close = false) => {setBusy(true); void work.then(async () => {await live.reload(); toast(note); if (close) onClose();}, fail(toast)).finally(() => setBusy(false));};
   const rotate = () => {setBusy(true); void live.call<{username: string; password: string}>('POST', `${at}/rotate`, {}).then(async got => {setCreds({username: got.username, password: got.password}); await live.reload(); toast('New circle password made.');}, fail(toast)).finally(() => setBusy(false));};
   const newLink = () => {setLinkBusy(true); void live.call<{link: string}>('POST', `${at}/link`, {}).then(got => {setLink(got.link); toast('New invite link made. The old one no longer works.');}, fail(toast)).finally(() => setLinkBusy(false));};
   const copy = (text: string, note = 'Copied') => {void navigator.clipboard?.writeText(text).catch(() => {}); toast(note);};
   const invite = (event: FormEvent) => {event.preventDefault(); const name = inviteName.trim(); if (!name || inviteBusy) return; setInviteBusy(true); void live.call('POST', `${at}/invites`, {name}).then(async () => {setInviteName(''); await live.reload(); toast(`Invited ${name}`);}, fail(toast)).finally(() => setInviteBusy(false));};
   const cancelInvite = (invite: {id: string; name: string}) => act(live.call('DELETE', `${at}/invites/${encodeURIComponent(invite.id)}`), `Invitation for ${invite.name} canceled`);
-  const addPerson = (event: FormEvent) => {event.preventDefault(); const person = hub.people.find(one => one.id === addId); if (!person || busy) return; setBusy(true); void live.call('POST', `${at}/members`, {person: addId}).then(async () => {setAddId(''); await live.reload(); toast(`${person.name} added to ${circle.name}`);}, fail(toast)).finally(() => setBusy(false));};
+  const addPerson = (event: FormEvent) => {event.preventDefault(); const who = hub.people.find(one => one.id === addId); if (!who || busy) return; setBusy(true); void live.call('POST', `${at}/members`, {person: addId}).then(async () => {setAddId(''); await live.reload(); toast(`${who.name} added to ${circle.name}`);}, fail(toast)).finally(() => setBusy(false));};
   const removeMember = (member: {id: string; name: string}) => setAsk({title: `Remove ${member.name} from ${circle.name}?`, body: 'Their app sessions for this circle are signed out. They stay in the hub.', action: 'Remove', yes: () => act(live.call('DELETE', `${at}/members/${encodeURIComponent(member.id)}`), `${member.name} removed from ${circle.name}`)});
   const deleteCircle = () => setAsk({title: `Delete ${circle.name}?`, body: 'Its app sign-in and invite link stop working, and every device signed in through it is signed out. The people stay in the hub.', action: 'Delete', yes: () => act(live.call('DELETE', at), 'Circle deleted', true)});
-  const leaveCircle = () => setAsk({title: `Leave ${circle.name}?`, body: circle.mine && !managed && circle.members.length > 1 ? 'Ownership passes to the next member and your devices for this circle are signed out.' : circle.mine && !managed ? 'You are the last member, so the circle is deleted.' : 'Your devices for this circle are signed out. You can join again with a link or an invitation.', action: 'Leave', yes: () => act(live.call('POST', `${at}/leave`, {}), `Left ${circle.name}`, true)});
-  const canInvite = owned && !managed, canAdd = owned && managed, invites = circle.invites ?? [];
-  const addable = canAdd ? hub.people.filter(person => !person.left && !circle.members.some(member => member.id === person.id)) : [];
-  const leading = showCreds || canInvite || canAdd;
+  const leaveCircle = () => setAsk({title: `Leave ${circle.name}?`, body: circle.mine ? circle.members.length > 1 ? 'Ownership passes to the next member and your devices for this circle are signed out.' : 'You are the last member, so the circle is deleted.' : 'Your devices for this circle are signed out. You can join again with a link or an invitation.', action: 'Leave', yes: () => act(live.call('POST', `${at}/leave`, {}), `Left ${circle.name}`, true)});
+  const invites = circle.invites ?? [];
+  const addable = canManage ? hub.people.filter(who => !who.left && !circle.members.some(member => member.id === who.id)) : [];
+  const reorder = canManage && circle.members.length > 1;
+  const leading = true;
   return <>
     <Sheet title={circle.name} onClose={onClose}>
       <div className="stack">
-        {showCreds && <>
-          <p className="muted small">{manager ? 'This circle’s app login. People in it sign in with this, then pick their own profile inside the app. On a TV, choose Quick Connect and pick this circle on the approval page.' : 'Sign in with this server and circle login, then pick your own profile inside the app. On a TV, choose Quick Connect and pick this circle on the approval page.'}</p>
-          <dl className="card creds">
-            <div><dt>Server</dt><dd><code>{`${location.origin}/h/${hub.code}`}</code><button type="button" className="ghost small" onClick={() => copy(`${location.origin}/h/${hub.code}`)}>Copy</button></dd></div>
-            <div><dt>Username</dt><dd><code>{creds?.username ?? circle.username ?? '…'}</code><button type="button" className="ghost small" disabled={!creds?.username && !circle.username} onClick={() => copy(creds?.username ?? circle.username ?? '')}>Copy</button></dd></div>
-            <div><dt>Password</dt><dd>{creds ? <Secret value={creds.password} label="Circle password" onCopy={() => toast('Copied')}/> : <span className="muted small">{credsFailed ? 'Couldn’t load the password. Open the circle again.' : 'Loading…'}</span>}</dd></div>
-          </dl>
-          {owned && <div className="card settings gap"><Setting title="Rotate password" hint="The old password stops working, and every device signed in through this circle is signed out. The username stays the same."><button type="button" className="ghost small" disabled={busy} onClick={() => setAsk({title: `Rotate ${circle.name}’s password?`, body: 'The old password stops working, and every device signed in through this circle is signed out. The username stays the same; everyone signs in again with the new password.', action: 'Rotate', yes: rotate})}>Rotate</button></Setting></div>}
-        </>}
-        {canInvite && <>
+        <p className="muted small">Sign in with this server and circle login, then pick your own profile inside the app. Quick Connect can start a device in this circle too.</p>
+        <dl className="card creds">
+          <div><dt>Server</dt><dd><code>{`${location.origin}/h/${hub.code}`}</code><button type="button" className="ghost small" onClick={() => copy(`${location.origin}/h/${hub.code}`)}>Copy</button></dd></div>
+          <div><dt>Username</dt><dd><code>{creds?.username ?? circle.username ?? '…'}</code><button type="button" className="ghost small" disabled={!creds?.username && !circle.username} onClick={() => copy(creds?.username ?? circle.username ?? '')}>Copy</button></dd></div>
+          <div><dt>Password</dt><dd>{creds ? <Secret value={creds.password} label="Circle password" onCopy={() => toast('Copied')}/> : <span className="muted small">{credsFailed ? 'Couldn’t load the password. Open the circle again.' : 'Loading…'}</span>}</dd></div>
+        </dl>
+        {canManage && <div className="card settings gap"><Setting title="Rotate password" hint="The old password stops working, and every device signed in through this circle is signed out. The username stays the same."><button type="button" className="ghost small" disabled={busy} onClick={() => setAsk({title: `Rotate ${circle.name}’s password?`, body: 'The old password stops working, and every device signed in through this circle is signed out. The username stays the same; everyone signs in again with the new password.', action: 'Rotate', yes: rotate})}>Rotate</button></Setting></div>}
+        <QuickConnect page={page} person={person} own={own} circle={circle}/>
+        {canManage && <>
           <h3 className="sheet-sub">Invite people</h3>
           <div className="card share">
             <div className={`qr${link ? '' : ' wait'}`}>{link && <QRCodeSVG value={link} size={112} bgColor="#ffffff" fgColor="#111111" marginSize={2}/>}</div>
@@ -232,32 +279,35 @@ function CircleSheet({page, circle, manager = false, onClose}: {page: PageProps;
             </Setting>)}
           </div>
         </>}
-        {canAdd && <>
+        {canManage && <>
           <h3 className="sheet-sub">Add people</h3>
           <div className="card settings">
             <Setting title="Add someone" hint={addable.length ? 'They’re in the circle straight away; no invitation needed.' : 'Everyone in the hub is already in this circle.'}>
               {addable.length ? <form className="field-row invite-row" onSubmit={addPerson}>
-                <select aria-label="Person to add" value={addId} onChange={event => setAddId(event.target.value)}><option value="">Choose someone</option>{addable.map(person => <option key={person.id} value={person.id}>{person.name}</option>)}</select>
+                <select aria-label="Person to add" value={addId} onChange={event => setAddId(event.target.value)}><option value="">Choose someone</option>{addable.map(who => <option key={who.id} value={who.id}>{personName(who, false)}</option>)}</select>
                 <button type="submit" className="ghost small" disabled={busy || !addId}>Add</button>
               </form> : <span/>}
             </Setting>
           </div>
         </>}
         <h3 className={`sheet-sub${leading ? '' : ' first'}`}>Members</h3>
-        {circle.members.length ? <ul className="accounts">{circle.members.map(member => <li key={member.id}>
-          <div><h3>{member.name}{member.owner && <em className="tag">Owner</em>}</h3></div>
-          {(manager || (owned && !managed && !member.owner)) && <button type="button" className="ghost small" aria-label={`Remove ${member.name} from ${circle.name}`} disabled={busy} onClick={() => removeMember(member)}>Remove</button>}
-        </li>)}</ul> : <p className="muted small">No one is in this circle yet.</p>}
+        {circle.members.length ? <DragDropProvider onDragEnd={event => {
+          if (event.canceled || !isSortableOperation(event.operation) || !event.operation.source) return;
+          const from = circle.members.findIndex(member => member.id === String(event.operation.source!.id)), to = event.operation.source.index;
+          if (from >= 0 && from !== to) {const next = moved(circle.members, from, to); setBusy(true); void live.call('POST', `${at}/order`, {members: next.map(member => member.id)}).then(async () => {await live.reload(); toast('Order saved');}, fail(toast)).finally(() => setBusy(false));}
+        }}><ul className="accounts member-list">{circle.members.map((member, index) => <MemberLine key={member.id} member={member} index={index} circle={circle} reorder={reorder} busy={busy} mayRemove={canManage && (manager || !member.owner)} onRemove={() => removeMember(member)}/>)}</ul></DragDropProvider>
+          : <p className="muted small">No one is in this circle yet.</p>}
+        {reorder && <p className="muted small under">Drag people into the order you want them in the app’s profile picker. The top one is first.</p>}
         {manager ? <>
           <h3 className="sheet-sub">Cleanup</h3>
           <div className="card settings">
             <Setting title="Delete circle" hint="Its app sign-in and invite link stop working, and every device signed in through it is signed out. The people stay in the hub."><button type="button" className="ghost small risky" disabled={busy} onClick={deleteCircle}>Delete</button></Setting>
           </div>
         </> : <div className="card settings">
-          <Setting title="Leave circle" hint={circle.mine && !managed && circle.members.length > 1 ? 'Ownership passes to the next member, and your devices for this circle are signed out.' : circle.mine && !managed ? 'You are the last member, so the circle is deleted.' : 'Your devices for this circle are signed out. You can join again with a link or an invitation.'}>
+          <Setting title="Leave circle" hint={circle.mine ? circle.members.length > 1 ? 'Ownership passes to the next member, and your devices for this circle are signed out.' : 'You are the last member, so the circle is deleted.' : 'Your devices for this circle are signed out. You can join again with a link or an invitation.'}>
             <button type="button" className="ghost small" disabled={busy} onClick={leaveCircle}>Leave</button>
           </Setting>
-          {owned && <Setting title="Delete circle" hint="Its app sign-in and invite link stop working, and every device signed in through it is signed out. The people stay in the hub."><button type="button" className="ghost small risky" disabled={busy} onClick={deleteCircle}>Delete</button></Setting>}
+          {canManage && <Setting title="Delete circle" hint="Its app sign-in and invite link stop working, and every device signed in through it is signed out. The people stay in the hub."><button type="button" className="ghost small risky" disabled={busy} onClick={deleteCircle}>Delete</button></Setting>}
         </div>}
       </div>
     </Sheet>
@@ -285,16 +335,24 @@ export function CircleJoinGate({token, live, toast, onIn}: {token: string; live:
     <a className="link center-text" href="#/me/connect">Not now</a>
   </div>;
 }
-/* The manager's list on People: every circle, a new one they run, and cleanup; a person-owned circle never shows its credentials. */
+/* The manager's list on People: every circle, a new one they run, reordering, and full administration of every circle. */
 function CirclesAdmin({page}: {page: PageProps}) {
-  const circles = page.hub.circles ?? [], [openId, setOpenId] = useState<string | null>(null), [making, setMaking] = useState(false), open = circles.find(circle => circle.id === openId);
+  const circles = page.hub.circles ?? [], [openId, setOpenId] = useState<string | null>(null), [making, setMaking] = useState(false), [reordering, setReordering] = useState(false), open = circles.find(circle => circle.id === openId);
   return <section className="group circles-admin">
-    <div className="group-head"><h2>Profile circles</h2><span className="group-links"><span className="muted small">{circles.length ? `${circles.length} ${circles.length === 1 ? 'circle' : 'circles'}` : 'None yet'}</span></span></div>
+    <div className="group-head"><h2>Profile circles</h2><span className="group-links">{circles.length > 1 && <button type="button" className="link" onClick={() => setReordering(true)}>Reorder circles</button>}<span className="muted small">{circles.length ? `${circles.length} ${circles.length === 1 ? 'circle' : 'circles'}` : 'None yet'}</span></span></div>
     {circles.length ? <ul className="accounts">{circles.map(circle => <CircleRow key={circle.id} circle={circle} onOpen={() => setOpenId(circle.id)}/>)}</ul>
       : <p className="muted small circles-none">People make their own circles from Connect. You can make one here for a shared TV or app sign-in.</p>}
     <button type="button" className="ghost wide" onClick={() => setMaking(true)}>+ New circle</button>
     {open && <CircleSheet key={open.id} page={page} circle={open} manager onClose={() => setOpenId(null)}/>}
     {making && <NewCircleSheet page={page} manager onClose={() => setMaking(false)} onMade={id => {setMaking(false); setOpenId(id);}}/>}
+    {reordering && <Sheet title="Reorder circles" onClose={() => setReordering(false)}>
+      <p className="muted small">Drag a circle to where it should be. This is the order on every Connect page.</p>
+      <GroupOrder groups={circles.map(circle => ({id: circle.id, name: circle.name}))} onChange={(from, to) => {
+        const next = moved(circles, from, to);
+        page.update(hub => {hub.circles = next;});
+        void page.live.call('PUT', '/api/circle-order', {order: next.map(circle => circle.id)}).then(() => {page.toast('Order saved'); return page.live.reload();}, fail(page.toast));
+      }}/>
+    </Sheet>}
   </section>;
 }
 
@@ -393,7 +451,7 @@ export function PeoplePage(page: PageProps) {
         <ul className="people">{people.map(person => <li key={person.id}><a href={`#/person/${person.id}`}>
           <Avatar name={person.name}/>
           {(() => {const using = person.joined || person.devices.length > 0 || !!lastOf(seen, person.id), now = !person.left && !person.paused && !group.paused && using && seen ? lately(seen, person.id) : null; return <>
-            <span className="person-text"><strong>{person.name}</strong><small>{person.left ? 'Left' : person.paused || group.paused ? 'Paused' : person.over ? 'Past today’s limit' : !using ? 'Hasn’t joined yet' : !now ? '\u00a0' : !person.devices.length && !lastOf(seen, person.id) ? 'Joined · no app yet' : `${now.text}${seen?.week[person.id] ? ` · ${seen.week[person.id]}` : ''}${anyChange(ownChanges(hub, person)) || Object.keys(person.settings).length ? ' · personalized' : ''}`}</small></span>
+            <span className="person-text"><strong>{personName(person, false)}</strong><small>{person.left ? 'Left' : person.paused || group.paused ? 'Paused' : person.over ? 'Past today’s limit' : !using ? 'Hasn’t joined yet' : !now ? '\u00a0' : !person.devices.length && !lastOf(seen, person.id) ? 'Joined · no app yet' : `${now.text}${seen?.week[person.id] ? ` · ${seen.week[person.id]}` : ''}${anyChange(ownChanges(hub, person)) || Object.keys(person.settings).length ? ' · personalized' : ''}`}</small></span>
             {now?.dot && <span className={`dot ${now.dot}`} aria-hidden="true"/>}</>;})()}
         </a></li>)}
           <li><button type="button" className="add-person" onClick={() => {setAdding(group.id); setName(''); setFrom('');}}><span className="avatar plus" aria-hidden="true">+</span><span className="person-text"><strong>Add someone to {group.name}</strong></span></button></li>
@@ -447,22 +505,33 @@ const AIOSTREAMS_PLAYER = 'https://web.aiostreams.org';
 const DOCS = 'https://github.com/miraclx/aiohub/blob/main/';
 const Doc = ({path, children}: {path: string; children: ReactNode}) => <a className="link" href={`${DOCS}${path}`} target="_blank" rel="noreferrer">{children}</a>;
 const Guides = () => <p className="muted small guides"><Doc path="docs/first-day.md">What to expect</Doc> · <Doc path="docs/apps.md">Set up your app</Doc></p>;
+const APP_PICKS: [string, [string, string][]][] = [
+  ['Apple TV · iPhone · iPad · Mac', [['Odin', 'https://odinapp.dev/'], ['Strand', 'https://watchstrand.app/']]],
+  ['Android TV · Google TV · phone · computer', [['Nuvio', 'https://nuvio.tv/'], ['Any Jellyfin app', 'https://jellyfin.org/downloads/']]],
+];
+function AppGuide({hub, toast}: {hub: Hub; toast: Toast}) {
+  const copy = () => {void navigator.clipboard?.writeText(`${location.origin}/h/${hub.code}`).catch(() => {}); toast('Server address copied');};
+  return <div className="card settings app-guide">
+    {APP_PICKS.map(([platform, apps]) => <div className="app-platform" key={platform}>
+      <div><h3>{platform}</h3><p>{apps.map(([name, href], n) => <span key={name}>{n > 0 && ' · '}<a className="link" href={href} target="_blank" rel="noreferrer">{name}</a>{n === 0 && <span className="pill ok">Recommended</span>}</span>)}</p></div>
+    </div>)}
+    {hub.webPlayer && <div className="app-platform"><div><h3>Browser</h3><p>No app needed. Copies the server address when you open it.</p></div><a className="ghost small button" href={hub.webPlayer} target="_blank" rel="noreferrer" onClick={copy}>Watch in a browser</a></div>}
+  </div>;
+}
 function Connect({page, person, mine}: {page: PageProps; person: Person; mine: boolean}) {
   const {hub, toast, live} = page;
-  const [code, setCode] = useState(''), [circle, setCircle] = useState(''), [pin, setPin] = useState('');
   const [ask, setAsk] = useState<{title: string; body: string; action: string; yes: () => void} | null>(null);
   const [creds, refresh] = useCreds(page, person), at = `/api/people/${person.id}`;
   const [busy, setBusy] = useState(false);
   const [openId, setOpenId] = useState<string | null>(null), [making, setMaking] = useState(false);
   const circles = (hub.circles ?? []).filter(item => mine || item.members.some(member => member.id === person.id));
-  const open = circles.find(item => item.id === openId), pickedCircle = circles.find(item => item.id === circle);
+  const open = circles.find(item => item.id === openId);
   const act = (work: Promise<unknown>, note: string) => {setBusy(true); void work.then(async () => {await live.reload(); refresh(); toast(note);}, fail(toast)).finally(() => setBusy(false));};
   const copy = (text: string) => () => {void navigator.clipboard?.writeText(text).catch(() => {}); toast('Copied');};
   const rotate = () => {setBusy(true); void live.call('POST', `${at}/rotate`, {}).then(async () => {await live.reload(); refresh(); toast(person.devices.length ? 'New app password made. Every app is signed out.' : 'New app password made.');}, fail(toast)).finally(() => setBusy(false));};
-  const quick = (event: FormEvent) => {event.preventDefault(); if (busy || code.length !== 6 || (!!circle && mine && !!person.pin && !pin)) return; setBusy(true); void live.call('POST', `${at}/quick`, {code, circle, pin}).then(async () => {setCode(''); setPin(''); await live.reload(); toast('TV approved. It signs in within a few seconds.');}, fail(toast)).finally(() => setBusy(false));};
   const who = mine ? 'you' : person.name;
-  return <section>
-    <div className="section-head"><div><h2>Connect</h2><p className="muted">{mine ? 'Sign in to AIOStreams apps with your own login, or through a circle. Each profile keeps its own PIN, history and devices.' : `How ${person.name} signs in to AIOStreams apps with their own login, or a circle, and every app they’re signed in on.`}</p></div></div>
+  return <section className="connect">
+    <div className="section-head"><div><h2>Connect</h2><p className="muted">{mine ? 'Sign in to your apps, approve Quick Connect, and manage your circles.' : `How ${person.name} signs in to their apps, the circles they’re in, and every app they’re signed in on.`}</p></div></div>
     {!person.ready && <div className="notice"><span>{mine ? 'Your' : `${person.name}’s`} profile can’t sign in to a player app yet. {mine && !hub.manager ? 'It’s still being set up. If this lasts, let whoever runs the hub know.' : 'It is being set up on the streaming server; if this stays, check that a debrid account is connected under Hub, Sources.'}</span></div>}
     <h3 className="sub first">{mine ? 'Your app login' : `${person.name}’s app login`}</h3>
     <dl className="card creds">
@@ -470,40 +539,24 @@ function Connect({page, person, mine}: {page: PageProps; person: Person; mine: b
       <div><dt>Username</dt><dd><code>{person.name}</code><button type="button" className="ghost small" onClick={copy(person.name)}>Copy</button></dd></div>
       <div><dt>Password</dt><dd><Secret value={creds?.password ?? ''} label="Password" onCopy={() => toast('Copied')}/></dd></div>
     </dl>
-    <p className="muted small below">The username is {mine ? 'your' : 'their'} name; capitals and spaces don’t matter. This password is only for apps, separate from the one {mine ? 'you use' : 'they use'} on this site. Rotating it replaces the password and signs every app out.</p>
-    <div className="card settings gap"><Setting title="Rotate password" hint={mine ? 'Replaces your app password. Every app signed in as you is signed out; your name stays the username.' : `Replaces ${person.name}’s app password. Every app signed in as them is signed out; their name stays the username.`}>
+    <div className="connect-actions">
+      <p className="muted small">The username is {mine ? 'your' : 'their'} name; capitals and spaces don’t matter. This password is only for apps, separate from the one {mine ? 'you use' : 'they use'} on this site. Rotating it replaces the password and signs every app out.</p>
       <button type="button" className="ghost small" disabled={busy} onClick={() => setAsk({title: `Rotate ${mine ? 'your' : `${person.name}’s`} app password?`, body: `Every app signed in as ${who} is signed out. The old password stops working, and the username stays the same. Sign in again with the new password.`, action: 'Rotate', yes: rotate})}>Rotate</button>
-    </Setting></div>
+    </div>
+    <QuickConnect page={page} person={person} own={mine}/>
+    <h3 className="sub">Where to watch</h3>
+    <AppGuide hub={hub} toast={toast}/>
     {mine && <Guides/>}
-    {hub.webPlayer && <><h3 className="sub">In a browser</h3>
-    <div className="card settings"><Setting title="Watch in a browser" hint={hub.webPlayer === AIOSTREAMS_PLAYER ? 'Opens AIOStreams’ own web player. The first time, paste the server address above, then sign in with the username and password. Quick Connect works there too.' : 'Opens a web player. The first time, paste the server address above, then sign in with the username and password.'}>
-      <a className="ghost small button" href={hub.webPlayer} target="_blank" rel="noreferrer" onClick={() => {void navigator.clipboard?.writeText(`${location.origin}/h/${hub.code}`).catch(() => {}); toast('Server address copied');}}>Watch</a></Setting></div></>}
     <h3 className="sub">Profile circles</h3>
+    <p className="muted small circles-lead">One app login shared with a set of people. Each picks their own profile inside the app; a profile PIN is only used inside circles.</p>
     {circles.length ? <ul className="accounts">{circles.map(item => <CircleRow key={item.id} circle={item} onOpen={() => setOpenId(item.id)}/>)}</ul>
       : <p className="muted small circles-none">{mine ? 'No circle yet. Make one for a set of people who share a TV or app sign-in, or join one with an invitation or link.' : `${person.name} isn’t in any profile circle.`}</p>}
     <button type="button" className="ghost wide" onClick={() => setMaking(true)}>+ New circle</button>
     {mine && <div className="card settings circles-pin"><ProfilePin page={page} person={person}/></div>}
-    <h3 className="sub">On a TV</h3>
-    <form className="card quick" onSubmit={quick}>
-      <div><h3>Quick Connect</h3><p>Choose Quick Connect on the TV, then type the code it shows.</p></div>
-      {!!circles.length && <>
-        <label htmlFor="connect-tv-circle">Circle on the TV</label>
-        <select id="connect-tv-circle" value={circle} onChange={event => {setCircle(event.target.value); setPin('');}}>
-          <option value="">No circle, just {person.name}</option>
-          {circles.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
-        </select>
-        {!!circle && <>
-          <label htmlFor="connect-tv-pin">Profile PIN for the TV{mine && person.pin ? '' : ' (if set)'}</label>
-          <input id="connect-tv-pin" inputMode="numeric" maxLength={32} autoComplete="off" placeholder={mine && person.pin ? 'Your PIN' : 'Only if this profile has a PIN'} value={pin} onChange={event => setPin(event.target.value.replace(/\D/g, ''))}/>
-          <p className="muted small">{mine && person.pin ? `Your profile has a PIN. Type it to let the TV in through ${pickedCircle?.name}’s circle.` : `If this profile has a profile PIN, type it to let the TV in through ${pickedCircle?.name}’s circle. The TV can then switch to other people in the circle inside AIOStreams, with their PINs.`}</p>
-        </>}
-      </>}
-      <div className="field-row"><input inputMode="numeric" aria-label="Code from the TV" placeholder="6-digit code" maxLength={6} value={code} onChange={event => setCode(event.target.value.replace(/\D/g, ''))}/><button className="primary" disabled={busy || code.length !== 6 || (!!circle && mine && !!person.pin && !pin)}>Approve</button></div>
-    </form>
     <h3 className="sub">Signed in</h3>
     {person.devices.length ? <ul className="feed">{person.devices.map(device => <li key={device.id}><div className="quiet-name"><NameField label={`Name of ${device.name}`} value={device.name} onSave={value => act(live.call('PUT', `${at}/devices/${device.id}`, {name: value}), 'Renamed')}/><small>{device.app} · {device.seen === 'Now' ? 'active now' : `last used ${device.seen.toLowerCase()}`}{seenAt(device)}</small>{KEEPS_ROWS.some(app => device.app.toLowerCase().includes(app.toLowerCase())) && <small className="keeps-rows">This app only shows new rows after its libraries are refreshed.{hub.setupPage?.startsWith('https://') && <> <a className="link" href={hub.setupPage} target="_blank" rel="noopener noreferrer">Set up automatic refresh</a></>}</small>}</div><button type="button" className="ghost small" disabled={busy} onClick={() => setAsk({title: `Sign out ${device.name}?`, body: `The app on ${device.name} has to sign in again before it plays anything. Nothing else changes.`, action: 'Sign out', yes: () => act(live.call('DELETE', `${at}/devices/${device.id}`), `${device.name} signed out`)})}>Sign out</button></li>)}</ul>
       : <p className="muted">No device yet.</p>}
-    {open && <CircleSheet key={open.id} page={page} circle={open} manager={!mine} onClose={() => setOpenId(null)}/>}
+    {open && <CircleSheet key={open.id} page={page} circle={open} person={person} own={mine} manager={!mine} onClose={() => setOpenId(null)}/>}
     {making && <NewCircleSheet page={page} manager={!mine} initialMembers={mine ? [] : [person.id]} onClose={() => setMaking(false)} onMade={id => {setMaking(false); setOpenId(id);}}/>}
     {ask && <Confirm title={ask.title} body={ask.body} action={ask.action} onYes={() => {const yes = ask.yes; setAsk(null); yes();}} onClose={() => setAsk(null)}/>}
   </section>;
@@ -1160,7 +1213,7 @@ function Invite({page, person}: {page: PageProps; person: Person}) {
       <div className="share-actions"><button type="button" className="primary" disabled={!link} onClick={() => {void navigator.clipboard?.writeText(link).catch(() => {}); page.toast('Link copied');}}>Copy link</button>{/* Opened here, it asks for the page's password like anywhere else, unless this browser holds their sign-in already (JoinGate). */}{link && <a className="ghost" href={link}>Open link</a>}<button type="button" className="ghost" disabled={!link || busy} onClick={() => setAsking(true)}>New link</button></div></div></div>;
 }
 export function PersonPage(page: PageProps & {id: string; tab: string}) {
-  const {hub, go, update, toast, id, tab: asked, live} = page, tab = asked === 'devices' || asked === 'circles' ? 'connect' : asked;
+  const {hub, go, update, toast, id, tab: asked, live} = page, tab = asked === 'devices' ? 'connect' : asked;
   const [copying, setCopying] = useState(false), [name, setName] = useState(''), [removing, setRemoving] = useState(false);
   const person = hub.people.find(item => item.id === id);
   // Their own rows (Trakt, lists, a Home of their own) get real posters too, from the setup they are on.
@@ -1178,7 +1231,7 @@ export function PersonPage(page: PageProps & {id: string; tab: string}) {
   const edit = (change: (person: Person) => void, note: string) => {update(next => change(next.people.find(item => item.id === id)!)); toast(note);};
   return <>
     <a className="back" href="#/">← People</a>
-    <div className="person-head"><Avatar name={person.name} size={64}/><div><h1>{person.name}</h1><p className="muted">{group.name} · {person.left ? 'left the hub' : person.paused ? 'playing paused' : person.joined ? `joined${person.devices.length ? '' : ' · no app yet'}` : person.devices.length ? 'uses the apps · hasn’t joined yet' : 'hasn’t joined yet'}</p></div></div>
+    <div className="person-head"><Avatar name={person.name} size={64}/><div><h1>{personName(person, false)}</h1><p className="muted">{group.name} · {person.left ? 'left the hub' : person.paused ? 'playing paused' : person.joined ? `joined${person.devices.length ? '' : ' · no app yet'}` : person.devices.length ? 'uses the apps · hasn’t joined yet' : 'hasn’t joined yet'}</p></div></div>
     {/* Left the hub (worker/api.ts, leave): said first, with Bring back. Remove is at the foot of Settings, as for anyone. */}
     {person.left && <div className="notice left-notice"><span>{person.name} left the hub. Nothing plays or syncs for them, and nothing of theirs is deleted, until you bring them back or remove them.</span><span className="notice-actions"><LeftActions person={person} live={live} toast={toast}/></span></div>}
     <Tabs base={`/person/${id}`} tab={tab} tabs={[['home', 'Home'], ['playback', 'Playback'], ['sources', 'Sources'], ['activity', 'Activity'], ['connect', 'Connect'], ['accounts', 'Accounts'], ['settings', 'Settings']]}/>
@@ -1202,6 +1255,7 @@ export function PersonPage(page: PageProps & {id: string; tab: string}) {
         {/* Theirs to turn on, under You (learned:D-WT-1): shown here, never changed (worker/api.ts refuses the manager's PUT). */}
         {person.joined && <Setting title="Watch together"><span className="setting-value together-open">{person.togetherOpen ? 'On' : 'Off'}</span></Setting>}
         <Setting title="Name"><NameField label="Name" value={person.name} onSave={value => edit(target => {target.name = value;}, 'Renamed')}/></Setting>
+        <Setting title="What they call themselves" hint="Only they see this name in their own hub; other people and apps still see the name above."><span className="setting-value">{person.alias && person.alias !== person.name ? person.alias : 'Same as their name'}</span></Setting>
         {hub.groups.length > 1 && <Setting title="Group" hint="Moving keeps their own changes and follows the new group for the rest."><select aria-label="Group" value={person.groupId} onChange={event => edit(target => {target.groupId = event.target.value;}, 'Moved')}>{hub.groups.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></Setting>}
         {person.joined && <Setting title="Forgotten password" hint={`Makes a new invite link, through which ${person.name} chooses a new password for their page. The old link stops working.${person.passkeys ? ` Their ${person.passkeys === 1 ? 'passkey is' : `${person.passkeys} passkeys are`} removed too.` : ''} Their apps stay signed in.`}><button type="button" className="ghost small" onClick={() => void live.call('POST', `/api/people/${id}/reset`, {}).then(() => live.reload()).then(() => toast('Send them the new link above. They choose a new password with it.'), fail(toast))}>Reset</button></Setting>}
         <Setting title="Make a copy" hint="A new person with the same Home, playback and permissions. Accounts and devices are not copied."><button type="button" className="ghost small" onClick={() => {setCopying(true); setName('');}}>Copy</button></Setting>
@@ -2350,7 +2404,7 @@ function EndUnfinished({live, toast, onClose, onGone}: {live: Live; toast: Toast
 
 /* ---------- what an invited person sees ---------- */
 export function JoinPage(page: PageProps & {id: string; tab: string; base?: string}) {
-  const {hub, update, toast, id, tab: asked, live, go} = page, tab = asked === 'devices' || asked === 'circles' ? 'connect' : asked, base = page.base ?? `/join/${id}`;
+  const {hub, update, toast, id, tab: asked, live, go} = page, tab = asked === 'devices' ? 'connect' : asked, base = page.base ?? `/join/${id}`;
   const [changing, setChanging] = useState(false), [leaving, setLeaving] = useState(false);
   const person = hub.people.find(item => item.id === id);
   if (!person) return <p className="empty">This link is no longer valid.</p>;
@@ -2366,7 +2420,7 @@ export function JoinPage(page: PageProps & {id: string; tab: string; base?: stri
   return <>
     {/* Watching together (src/together.tsx): while they are in one, and each invite they haven't answered, on every page of theirs. */}
     <TogetherBar hub={hub} live={live} toast={toast} me={id}/>
-    <div className="person-head"><Avatar name={person.name} size={64}/><div><h1>{person.name}</h1><p className="muted">{hub.me.name ? `Shared with you by ${hub.me.name}` : 'Shared with you'}</p></div></div>
+    <div className="person-head"><Avatar name={person.alias || person.name} size={64}/><div><h1>{personName(person, true)}</h1><p className="muted">{hub.me.name ? `Shared with you by ${hub.me.name}` : 'Shared with you'}</p></div></div>
     <PasskeyOffer page={page} person={id}/>
     <PushOffer hub={hub} live={live} toast={toast} who={id}/>
     {!!hub.circleInvites?.length && <CircleInviteBar page={page} invites={hub.circleInvites}/>}
@@ -2381,6 +2435,7 @@ export function JoinPage(page: PageProps & {id: string; tab: string; base?: stri
       <div className="card settings">
         {/* Set by whoever runs the hub (worker/api.ts, savePerson): shown, not changed, here. */}
         <Setting title="Name" hint="Your name is set by whoever runs the hub."><span className="setting-value">{person.name}</span></Setting>
+        <DisplayName page={page} person={person}/>
         <Setting title="Password" hint="For this page. Player apps use their own password, under Connect."><button type="button" className="ghost small" onClick={() => setChanging(true)}>Change</button></Setting>
         <DailyLimit {...editor(page, hub.groups.find(item => item.id === person.groupId), person, true)}/>
       </div>
@@ -2449,39 +2504,40 @@ export function TvGate({live, toast, hub, person, tv, given}: {live: Live; toast
   useEffect(() => {setCircle(''); setPin('');}, [pick, other]);
   // The hub's own answer is said in place: an expired or unknown code, a wrong password, a missing profile PIN.
   const approve = (work: Promise<string>) => {setBusy(true); setError(''); void work.then(setDone, (failure: Error) => setError(failure.message)).finally(() => setBusy(false));};
-  const lead = <p className="muted">A TV is asking to sign in with the code {code.slice(0, 3)} {code.slice(3)}.</p>, said = error && <p className="warn">{error}</p>;
-  const circlePick = (whoName: string) => !!circleChoices.length && <>
-    <label htmlFor="tv-circle">Circle on the TV</label>
-    <select id="tv-circle" value={circle} onChange={event => {setCircle(event.target.value); setPin('');}}>
-      <option value="">No circle, just {whoName}</option>
-      {circleChoices.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
-    </select>
+  const lead = <p className="muted">A device is asking to sign in with the code {code.slice(0, 3)} {code.slice(3)}.</p>, said = error && <p className="warn">{error}</p>;
+  const circlePick = (whoName: string, subject?: Person) => !!circleChoices.length && <>
+    <fieldset className="tv-circles"><legend>Start in a profile circle</legend>
+      <div className="tv-people" role="radiogroup" aria-label="Circle for the device">
+        <label><input type="radio" name="tv-circle" checked={!circle} onChange={() => {setCircle(''); setPin('');}}/><span>Just {whoName}</span></label>
+        {circleChoices.map(item => <label key={item.id}><input type="radio" name="tv-circle" checked={circle === item.id} onChange={() => {setCircle(item.id); setPin('');}}/><span>{item.name}</span></label>)}
+      </div>
+    </fieldset>
     {!!circle && <>
-      <label htmlFor="tv-pin">Profile PIN{person?.pin ? '' : ' (if set)'}</label>
-      <input id="tv-pin" inputMode="numeric" maxLength={32} autoComplete="off" placeholder={person?.pin ? 'Their PIN' : 'Only if this profile has a PIN'} value={pin} onChange={event => setPin(event.target.value.replace(/\D/g, ''))}/>
-      <p className="muted small">{person?.pin ? `${person.name} has a profile PIN. Type it to let the TV in through ${whoName}’s circle.` : `If this profile has a profile PIN, type it to let the TV in through the circle. The TV can then switch to other people in the circle inside AIOStreams, with their PINs.`}</p>
+      <label htmlFor="tv-pin">Profile PIN{subject?.pin ? '' : ' (if set)'}</label>
+      <input id="tv-pin" inputMode="numeric" maxLength={32} autoComplete="off" placeholder={subject?.pin ? 'Their PIN' : 'Only if this profile has a PIN'} value={pin} onChange={event => setPin(event.target.value.replace(/\D/g, ''))}/>
+      <p className="muted small">{subject?.pin ? `${whoName} has a profile PIN. Type it to let the device in through the circle.` : `If this profile has a profile PIN, type it to let the device in through the circle. It can then switch to other people in the circle inside AIOStreams, with their PINs.`}</p>
     </>}
   </>;
-  if (done) return <div className="setup stack gate center"><h1>TV approved</h1><p className="muted">It signs in as {done} in a few seconds.</p><a className="link" href="/">Go to the hub</a></div>;
+  if (done) return <div className="setup stack gate center"><h1>Device approved</h1><p className="muted">It signs in as {done} in a few seconds.</p><a className="link" href="/">Go to the hub</a></div>;
   if (!code) return <form className="setup stack gate" onSubmit={event => {event.preventDefault(); setCode(typed);}}>
-    <h1>Sign in a TV</h1><p className="muted">Choose Quick Connect on the TV, then type the code it shows.</p>
-    <label htmlFor="tv-code">Code from the TV</label><input id="tv-code" inputMode="numeric" maxLength={6} placeholder="6-digit code" autoFocus value={typed} onChange={event => setTyped(event.target.value.replace(/\D/g, ''))}/>
+    <h1>Sign in a device</h1><p className="muted">Choose Quick Connect in the app, then type the code it shows.</p>
+    <label htmlFor="tv-code">Code from the device</label><input id="tv-code" inputMode="numeric" maxLength={6} placeholder="6-digit code" autoFocus value={typed} onChange={event => setTyped(event.target.value.replace(/\D/g, ''))}/>
     <button className="primary big" disabled={typed.length !== 6}>Continue</button>
   </form>;
-  if (signing && !hub) return <><SignInPage live={live} toast={toast} canCreate={false}/><button type="button" className="link center-text tv-back" onClick={() => setSigning(false)}>Back to the TV</button></>;
+  if (signing && !hub) return <><SignInPage live={live} toast={toast} canCreate={false}/><button type="button" className="link center-text tv-back" onClick={() => setSigning(false)}>Back to the device</button></>;
   if (here && !person && !other) return <form className="setup stack gate" onSubmit={event => {event.preventDefault(); if (chosen) approve(live.call('POST', `/api/people/${chosen.id}/quick`, {code, circle, pin}).then(() => chosen.name));}}>
-    <h1>Sign this TV in as…</h1>{lead}
-    {hub!.people.length ? <div className="tv-people" role="radiogroup" aria-label="Who the TV is for">{inGroups(hub!.groups, hub!.people, item => <label key={item.id}><input type="radio" name="tv-person" checked={pick === item.id} onChange={() => setPick(item.id)}/><Avatar name={item.name} size={32}/><span>{item.name}</span></label>,
+    <h1>Sign this device in as…</h1>{lead}
+    {hub!.people.length ? <div className="tv-people" role="radiogroup" aria-label="Who the device is for">{inGroups(hub!.groups, hub!.people, item => <label key={item.id}><input type="radio" name="tv-person" checked={pick === item.id} onChange={() => setPick(item.id)}/><Avatar name={item.name} size={32}/><span>{item.name}</span></label>,
       (group, people) => <Fragment key={group.id}><h3 className="tv-group">{group.name}</h3>{people}</Fragment>)}</div>
       : <p className="muted">Nobody is in this hub yet. Add someone under People first.</p>}
-    {chosen && circlePick(chosen.name)}
+    {chosen && circlePick(chosen.name, chosen)}
     {said}
     <button className="primary big" disabled={busy || !chosen}>{chosen ? `Approve as ${chosen.name}` : 'Approve'}</button>
-    <p className="muted small center-text">The TV gets their Home and plays as them. It never signs in as you.</p>
+    <p className="muted small center-text">The device gets their Home and plays as them. It never signs in as you.</p>
   </form>;
   if (here && person && !other) return <form className="setup stack gate" onSubmit={event => {event.preventDefault(); approve(live.call('POST', `/api/people/${person.id}/quick`, {code, circle, pin}).then(() => person.name));}}>
-    <div className="stack center"><Avatar name={person.name} size={84}/><h1>Sign this TV in as {person.name}?</h1>{lead}</div>
-    {circlePick(person.name)}
+    <div className="stack center"><Avatar name={person.name} size={84}/><h1>Sign this device in as {person.name}?</h1>{lead}</div>
+    {circlePick(person.name, person)}
     {said}
     <button className="primary big" disabled={busy || (!!circle && !!person.pin && !pin)}>Approve as {person.name}</button>
     <button type="button" className="ghost big" onClick={() => {setOther(true); setError('');}}>Someone else</button>
@@ -2489,7 +2545,7 @@ export function TvGate({live, toast, hub, person, tv, given}: {live: Live; toast
   // Someone else, or nobody signed in here: whoever it is for, by their name and password for this site.
   const who = name.trim();
   return <form className="setup stack gate" onSubmit={event => {event.preventDefault(); approve(live.call<{name: string}>('POST', '/api/quick', {hub: tv || hub?.code, code, name: who, password: pass}).then(found => found.name));}}>
-    <h1>Sign this TV in</h1>{lead}<p className="muted">Type the name of whoever it’s for, and their password for the hub.</p>
+    <h1>Sign this device in</h1>{lead}<p className="muted">Type the name of whoever it’s for, and their password for the hub.</p>
     {hub && !here && <p className="muted small">This browser is signed in to another hub.</p>}
     <label htmlFor="tv-name">Name</label><input id="tv-name" value={name} onChange={event => setName(event.target.value)} autoComplete="username" autoCapitalize="words" autoFocus/>
     <label htmlFor="tv-pass">Their password</label><input id="tv-pass" type="password" value={pass} onChange={event => setPass(event.target.value)} autoComplete="current-password"/>
