@@ -544,15 +544,12 @@ const APP_PICKS: [string, [string, string][]][] = [
 ];
 function AppGuide({hub, toast}: {hub: Hub; toast: Toast}) {
   const copy = () => {void navigator.clipboard?.writeText(`${location.origin}/h/${hub.code}`).catch(() => {}); toast('Server address copied');};
-  return <>
-    <div className="card settings app-guide">
-      {APP_PICKS.map(([platform, apps]) => <div className="app-platform" key={platform}>
-        <div><h3>{platform}</h3><p>{apps.map(([name, href], n) => <span key={name}>{n > 0 && ' · '}<a className={`link${n === 0 ? ' app-rec' : ''}`} href={href} target="_blank" rel="noreferrer" title={n === 0 ? 'Recommended' : undefined} aria-label={n === 0 ? `${name}, recommended` : undefined}>{name}</a>{n === 0 && <sup className="app-rec-mark" aria-hidden="true">*</sup>}</span>)}</p></div>
-      </div>)}
-      {hub.webPlayer && <div className="app-platform"><div><h3>Browser</h3><p>No app needed. Copies the server address when you open it.</p></div><a className="ghost small button" href={hub.webPlayer} target="_blank" rel="noreferrer" onClick={copy}>Watch in a browser</a></div>}
-    </div>
-    <p className="muted small app-rec-note"><span className="app-rec-mark" aria-hidden="true">*</span> Recommended for that platform</p>
-  </>;
+  return <div className="card settings app-guide">
+    {APP_PICKS.map(([platform, apps]) => <div className="app-platform" key={platform}>
+      <div><h3>{platform}</h3><p>{apps.map(([name, href], n) => <span key={name}>{n > 0 && ' · '}<a className="link" href={href} target="_blank" rel="noreferrer">{name}</a></span>)}</p></div>
+    </div>)}
+    {hub.webPlayer && <div className="app-platform"><div><h3>Browser</h3><p>No app needed. Copies the server address when you open it.</p></div><a className="ghost small button" href={hub.webPlayer} target="_blank" rel="noreferrer" onClick={copy}>Watch in a browser</a></div>}
+  </div>;
 }
 function Connect({page, person, mine}: {page: PageProps; person: Person; mine: boolean}) {
   const {hub, toast, live} = page;

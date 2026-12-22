@@ -1029,10 +1029,6 @@ label.sheet-sub { display: block; }
 .app-guide h3 { font-size: 15px; }
 .app-guide p { color: var(--muted); font-size: 14px; margin-top: 2px; }
 .app-guide .pill { margin-left: 8px; font-size: 12px; padding: 3px 8px; vertical-align: 1px; }
-.app-guide .app-rec { font-weight: 700; }
-.app-guide .app-rec-mark { margin-left: 2px; font-size: 11px; line-height: 1; color: var(--accent); vertical-align: super; }
-.app-rec-note { margin: -1px 2px 0; }
-.app-rec-note .app-rec-mark { margin-right: 3px; }
 .app-guide .app-platform > .button { flex: none; }
 .connect-page .guides { margin-top: 10px; }
 .where-watch { margin-top: 24px; }
