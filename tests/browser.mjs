@@ -3370,6 +3370,8 @@ await nobody.getByText('It signs in as Ada Two in a few seconds.', {exact: true}
   const boLink = await owner.evaluate(async () => (await (await fetch('/api/people/bo/signin')).json()).link), bo = await open();
   await bo.goto(boLink); await bo.getByLabel('Password').fill('bo circle pass'); await bo.getByRole('button', {name: 'Continue'}).click(); await bo.waitForURL(/#\/me/); await bo.getByText('Shared with you').waitFor();
   await guest.goto(BASE + '/#/me/connect'); await guest.reload(); await guest.getByRole('heading', {name: 'Connect', exact: true}).waitFor();
+  {const layout = await guest.evaluate(() => {const el = document.querySelector('.connect-page'), box = el?.getBoundingClientRect(); return {display: el && getComputedStyle(el).display, width: box?.width ?? 0, page: document.documentElement.scrollWidth, view: innerWidth};});
+    assert.equal(layout.display, 'block', 'Connect is a vertical page, not a horizontal form row'); assert.ok(layout.width <= 720 && layout.page <= layout.view, JSON.stringify(layout));}
   const tabs = await guest.locator('nav.tabs a').allTextContents(); assert.ok(tabs.includes('Connect') && !tabs.includes('Devices') && !tabs.includes('Circles'), tabs.join(', '));
   await guest.getByRole('heading', {name: 'Your app login', exact: true}).waitFor(); await guest.getByText('Rotating it replaces the password and signs every app out.', {exact: false}).waitFor();
   await guest.getByRole('button', {name: 'Rotate', exact: true}).click(); const rotateAsk = guest.getByRole('dialog', {name: 'Rotate your app password?'}); await rotateAsk.waitFor();

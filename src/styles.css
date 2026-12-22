@@ -1013,13 +1013,13 @@ label.sheet-sub { display: block; }
 .sheet .share-text, .sheet .share-text code { max-width: 100%; min-width: 0; }
 .sheet .creds dd { min-width: 0; }
 /* Connect: tighter sections, the app guide, and the action row under the app login. */
-.connect .sub { margin-top: 24px; }
-.connect .sub.first { margin-top: 0; }
-.connect .creds { margin: 0; }
+.connect-page .sub { margin-top: 24px; }
+.connect-page .sub.first { margin-top: 0; }
+.connect-page .creds { margin: 0; }
 .connect-actions { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 10px; }
 .connect-actions p { flex: 1; min-width: 0; }
 .connect-actions .ghost { flex: none; }
-.connect .quick { margin-top: 14px; }
+.connect-page .quick { margin-top: 14px; }
 .quick h3 { font-size: 15px; }
 .circles-lead { margin: -4px 2px 10px; }
 .app-guide { margin-bottom: 4px; }
@@ -1030,7 +1030,7 @@ label.sheet-sub { display: block; }
 .app-guide p { color: var(--muted); font-size: 14px; margin-top: 2px; }
 .app-guide .pill { margin-left: 8px; font-size: 12px; padding: 3px 8px; vertical-align: 1px; }
 .app-guide .app-platform > .button { flex: none; }
-.connect .guides { margin-top: 10px; }
+.connect-page .guides { margin-top: 10px; }
 /* A circle's roster, ordered by dragging: the grip sits before the name as on Home's rows. */
 .accounts.member-list li { gap: 10px; }
 .accounts.member-list li.dragging { opacity: .6; }

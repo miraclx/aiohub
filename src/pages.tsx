@@ -530,7 +530,7 @@ function Connect({page, person, mine}: {page: PageProps; person: Person; mine: b
   const copy = (text: string) => () => {void navigator.clipboard?.writeText(text).catch(() => {}); toast('Copied');};
   const rotate = () => {setBusy(true); void live.call('POST', `${at}/rotate`, {}).then(async () => {await live.reload(); refresh(); toast(person.devices.length ? 'New app password made. Every app is signed out.' : 'New app password made.');}, fail(toast)).finally(() => setBusy(false));};
   const who = mine ? 'you' : person.name;
-  return <section className="connect">
+  return <section className="connect-page">
     <div className="section-head"><div><h2>Connect</h2><p className="muted">{mine ? 'Sign in to your apps, approve Quick Connect, and manage your circles.' : `How ${person.name} signs in to their apps, the circles they’re in, and every app they’re signed in on.`}</p></div></div>
     {!person.ready && <div className="notice"><span>{mine ? 'Your' : `${person.name}’s`} profile can’t sign in to a player app yet. {mine && !hub.manager ? 'It’s still being set up. If this lasts, let whoever runs the hub know.' : 'It is being set up on the streaming server; if this stays, check that a debrid account is connected under Hub, Sources.'}</span></div>}
     <h3 className="sub first">{mine ? 'Your app login' : `${person.name}’s app login`}</h3>
