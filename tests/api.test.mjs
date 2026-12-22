@@ -3121,7 +3121,7 @@ test('profile circles: a gate credential lists only its people, a person PIN is 
     const stored = sql(`SELECT login, pass, shown FROM circles WHERE id = '${c1.id}'`)[0]; assert.equal(stored.login, c1User); assert.match(stored.pass, /^pbkdf2\./); assert.match(stored.shown, /^v1\./); assert.ok(!stored.pass.includes(c1Pass) && !stored.shown.includes(c1Pass));
     assert.ok(!JSON.stringify((await owner('GET', '/api/state')).body).includes(c1Pass));
     const adminView = (await owner('GET', '/api/state')).body.hub.circles.find(circle => circle.id === c1.id); assert.equal(adminView.username, c1User); assert.equal(adminView.canManage, true); assert.equal(adminView.mine, false);
-    const ownView = (await guest('GET', '/api/state')).body.hub.circles.find(circle => circle.id === c1.id); assert.equal(ownView.username, c1User); assert.equal(ownView.canManage, true); assert.equal(ownView.mine, true); assert.deepEqual(ownView.members.map(member => [member.id, member.owner]), [['ada', true]]);
+    const ownView = (await guest('GET', '/api/state')).body.hub.circles.find(circle => circle.id === c1.id); assert.equal(ownView.username, c1User); assert.equal(ownView.canManage, true); assert.equal(ownView.mine, true); assert.deepEqual(ownView.members.map(member => [member.id, member.manager]), [['ada', true]]);
     assert.equal((await benSite('GET', `/api/circles/${c1.id}/credentials`)).status, 403);
     // The manager administers every circle: it sees and rotates a person's circle, and can share, invite and add people directly.
     assert.deepEqual((await owner('GET', `/api/circles/${c1.id}/credentials`)).body, {username: c1User, password: c1Pass});
@@ -3283,7 +3283,7 @@ test('profile circles: a gate credential lists only its people, a person PIN is 
     assert.equal((await benSite('GET', '/api/state')).body.hub.circles.some(circle => circle.id === c1.id), true);
     // An owner leaving hands the circle to the next member; the last member leaving deletes it.
     assert.equal((await benSite('POST', `/api/circles/${c2.id}/leave`, {})).status, 200);
-    const afterLeave = (await guest('GET', '/api/state')).body.hub.circles.find(circle => circle.id === c2.id); assert.equal(afterLeave.members.length, 1); assert.equal(afterLeave.members[0].id, 'ada'); assert.equal(afterLeave.members[0].owner, true);
+    const afterLeave = (await guest('GET', '/api/state')).body.hub.circles.find(circle => circle.id === c2.id); assert.equal(afterLeave.members.length, 1); assert.equal(afterLeave.members[0].id, 'ada'); assert.equal(afterLeave.members[0].manager, true);
     assert.equal((await owner('DELETE', `/api/circles/${c2.id}`)).status, 200); circles.splice(circles.indexOf(c2.id), 1);
     assert.equal((await guest('GET', '/api/state')).body.hub.circles.some(circle => circle.id === c2.id), false);
     assert.equal((await call('GET', '/AIOStreams/Users', undefined, gate2.body.AccessToken, 'circle-tv-2')).status, 401);

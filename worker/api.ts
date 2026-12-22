@@ -520,12 +520,12 @@ const personShown = (name: string, alias: string | null | undefined, viewer: str
   viewer == null ? (alias && alias.trim() && alias !== name ? `${name} (${alias})` : name) : chosenName(name, alias);
 const circlePersonName = (name: string, alias: string | null | undefined, viewer: string | null | undefined) => personShown(name, alias, viewer);
 /* `mine`: the viewer made it (a person owner, or the manager for a circle they made: owner '#hub'). `canManage`: the viewer may
-   administer it: the manager for any circle, or its person owner. Manager-made circles have no person owner. */
-const circleDto = (row: CircleRow, members: CircleMemberRow[], mine: string | null | undefined) => {
-  const manager = mine == null, managerOwned = row.owner === HUB_OWNER, owns = manager ? managerOwned : row.owner === mine, canManage = manager || row.owner === mine;
-  const member = !manager && members.some(one => one.person === mine);
-  return {id: row.id, name: row.name, ...(manager || owns || member ? {username: row.login} : {}), owner: row.owner, created: row.created, mine: owns, canManage,
-    members: members.map(one => ({id: one.person, name: circlePersonName(one.name, one.alias, mine), owner: !managerOwned && one.person === row.owner}))};
+   administer it: the hub manager for any circle, or any person in the circle's manager set. `managers` are those person ids. */
+const circleDto = (row: CircleRow, members: CircleMemberRow[], managers: string[], mine: string | null | undefined) => {
+  const hubManager = mine == null, managerSet = new Set(managers), managerOwned = row.owner === HUB_OWNER, canManage = hubManager || (!!mine && managerSet.has(mine));
+  const owns = hubManager ? managerOwned : row.owner === mine, member = !hubManager && members.some(one => one.person === mine);
+  return {id: row.id, name: row.name, ...(canManage || owns || member ? {username: row.login} : {}), owner: row.owner, created: row.created, mine: owns, canManage,
+    members: members.map(one => ({id: one.person, name: circlePersonName(one.name, one.alias, mine), manager: managerSet.has(one.person)}))};
 };
 const nextCirclePos = async (env: Env, hub: string) => (await env.DB.prepare('SELECT coalesce(max(position), -1) + 1 AS n FROM circles WHERE hub = ?').bind(hub).first<{n: number}>())?.n ?? 0;
 const nextMemberPos = async (env: Env, hub: string, circle: string) => (await env.DB.prepare('SELECT coalesce(max(position), -1) + 1 AS n FROM circle_members WHERE hub = ? AND circle = ?').bind(hub, circle).first<{n: number}>())?.n ?? 0;
@@ -568,36 +568,43 @@ async function circleLinkOf(env: Env, hub: string, circle: string, origin: strin
 const dropCircle = (env: Env, hub: string, id: string) => [
   env.DB.prepare('DELETE FROM circle_gates WHERE hub = ? AND circle = ?').bind(hub, id), env.DB.prepare('DELETE FROM circle_invites WHERE hub = ? AND circle = ?').bind(hub, id),
   env.DB.prepare('DELETE FROM circle_links WHERE hub = ? AND circle = ?').bind(hub, id), env.DB.prepare('DELETE FROM circle_members WHERE hub = ? AND circle = ?').bind(hub, id),
+  env.DB.prepare('DELETE FROM circle_managers WHERE hub = ? AND circle = ?').bind(hub, id),
   env.DB.prepare('DELETE FROM devices WHERE hub = ? AND circle = ?').bind(hub, id), env.DB.prepare('DELETE FROM circles WHERE hub = ? AND id = ?').bind(hub, id),
   env.DB.prepare("DELETE FROM secrets WHERE hub = ? AND owner = ? AND kind = 'invite'").bind(hub, `#circle:${id}`),
 ];
 async function circleFor(env: Env, who: Who, id: string) {
   const hub = who.hub.id, row = await env.DB.prepare('SELECT id, name, login, owner, created FROM circles WHERE hub = ? AND id = ?').bind(hub, id).first<CircleRow>() ?? bad(404, 'That circle is gone.');
-  const [members, invites, member] = await env.DB.batch([
+  const [members, managers, invites, member] = await env.DB.batch([
     env.DB.prepare("SELECT m.circle, m.person, m.joined, p.name, json_extract(p.data, '$.alias') AS alias FROM circle_members m JOIN people p ON p.hub = m.hub AND p.id = m.person WHERE m.hub = ? AND m.circle = ? AND p.left_at = 0 ORDER BY m.position, m.joined, p.name").bind(hub, id),
+    env.DB.prepare('SELECT person FROM circle_managers WHERE hub = ? AND circle = ? ORDER BY added, person').bind(hub, id),
     env.DB.prepare("SELECT i.id, i.circle, i.person, i.by, i.created, p.name, json_extract(p.data, '$.alias') AS alias, CASE WHEN i.by = '' THEN (SELECT a.name FROM hubs h JOIN accounts a ON a.id = h.owner WHERE h.id = i.hub) ELSE coalesce(b.name, i.by) END AS byName, json_extract(b.data, '$.alias') AS byAlias FROM circle_invites i JOIN people p ON p.hub = i.hub AND p.id = i.person LEFT JOIN people b ON b.hub = i.hub AND b.id = i.by WHERE i.hub = ? AND i.circle = ? AND p.left_at = 0 AND i.expires > ? ORDER BY i.created").bind(hub, id, now()),
     env.DB.prepare('SELECT 1 AS n FROM circle_members WHERE hub = ? AND circle = ? AND person = ?').bind(hub, id, who.person ?? ''),
   ]);
-  return {row, members: members.results as CircleMemberRow[], invites: invites.results as CircleInviteRow[], member: !!(member.results[0] as {n: number} | undefined), hub};
+  return {row, members: members.results as CircleMemberRow[], managers: (managers.results as {person: string}[]).map(one => one.person), invites: invites.results as CircleInviteRow[], member: !!(member.results[0] as {n: number} | undefined), hub};
 }
 const circleVisible = (row: CircleRow, members: CircleMemberRow[], mine: string | null | undefined) => !mine || row.owner === mine || members.some(member => member.person === mine);
-/* Clean up what a person owns or belongs to when they are removed from the hub: circles they own pass to their earliest other member, or
-   go when they have no one else; their memberships, invitations and PIN go. Returns the writes and whose app seats to forget. */
+/* Clean up what a person manages or belongs to when they are removed from the hub: a circle they managed passes to its earliest other
+   manager, or another member becomes manager; a circle with no one else goes. Their memberships, manager rows, invitations and PIN go;
+   only their own circle devices are signed out. Returns the writes and whose app seats to forget. */
 async function forgetCircles(env: Env, hub: string, id: string) {
   const writes: D1PreparedStatement[] = [], forget = new Set<string>([id]);
-  const owned = await env.DB.prepare('SELECT id FROM circles WHERE hub = ? AND owner = ?').bind(hub, id).all<{id: string}>();
-  for (const {id: circle} of owned.results) {
+  const managed = await env.DB.prepare('SELECT DISTINCT circle FROM circle_managers WHERE hub = ? AND person = ?').bind(hub, id).all<{circle: string}>();
+  for (const {circle} of managed.results) {
+    const remaining = await env.DB.prepare('SELECT person FROM circle_managers WHERE hub = ? AND circle = ? AND person <> ? ORDER BY added, person LIMIT 1').bind(hub, circle, id).first<{person: string}>();
+    if (remaining) {writes.push(env.DB.prepare('DELETE FROM circle_managers WHERE hub = ? AND circle = ? AND person = ?').bind(hub, circle, id)); continue;}
     const next = await env.DB.prepare('SELECT p.id FROM circle_members m JOIN people p ON p.hub = m.hub AND p.id = m.person WHERE m.hub = ? AND m.circle = ? AND m.person <> ? AND p.left_at = 0 ORDER BY m.position, m.joined, m.person LIMIT 1').bind(hub, circle, id).first<{id: string}>();
-    if (next) writes.push(env.DB.prepare('UPDATE circles SET owner = ? WHERE hub = ? AND id = ?').bind(next.id, hub, circle));
+    if (next) writes.push(env.DB.prepare('DELETE FROM circle_managers WHERE hub = ? AND circle = ? AND person = ?').bind(hub, circle, id),
+      env.DB.prepare('INSERT OR IGNORE INTO circle_managers (hub, circle, person, added) VALUES (?, ?, ?, ?)').bind(hub, circle, next.id, now()),
+      env.DB.prepare('UPDATE circles SET owner = ? WHERE hub = ? AND id = ?').bind(next.id, hub, circle));
     else {
       const people = await env.DB.prepare('SELECT DISTINCT person FROM circle_members WHERE hub = ? AND circle = ?').bind(hub, circle).all<{person: string}>();
       for (const one of people.results) forget.add(one.person);
       writes.push(...dropCircle(env, hub, circle));
     }
   }
-  const left = await env.DB.prepare('SELECT DISTINCT circle FROM circle_members WHERE hub = ? AND person = ? UNION SELECT DISTINCT circle FROM devices WHERE hub = ? AND person = ?').bind(hub, id, hub, id).all<{circle: string}>();
-  for (const one of left.results) if (one.circle) {writes.push(env.DB.prepare('DELETE FROM devices WHERE hub = ? AND circle = ? AND person = ?').bind(hub, one.circle, id), env.DB.prepare('DELETE FROM circle_gates WHERE hub = ? AND circle = ?').bind(hub, one.circle));}
-  writes.push(env.DB.prepare('DELETE FROM circle_members WHERE hub = ? AND person = ?').bind(hub, id), env.DB.prepare('DELETE FROM circle_invites WHERE hub = ? AND (person = ? OR by = ?)').bind(hub, id, id), env.DB.prepare('DELETE FROM person_pins WHERE hub = ? AND person = ?').bind(hub, id));
+  const left = await env.DB.prepare('SELECT DISTINCT circle FROM circle_members WHERE hub = ? AND person = ? UNION SELECT DISTINCT circle FROM devices WHERE hub = ? AND person = ? UNION SELECT DISTINCT circle FROM circle_managers WHERE hub = ? AND person = ?').bind(hub, id, hub, id, hub, id).all<{circle: string}>();
+  for (const one of left.results) if (one.circle) writes.push(env.DB.prepare('DELETE FROM devices WHERE hub = ? AND circle = ? AND person = ?').bind(hub, one.circle, id));
+  writes.push(env.DB.prepare('DELETE FROM circle_members WHERE hub = ? AND person = ?').bind(hub, id), env.DB.prepare('DELETE FROM circle_managers WHERE hub = ? AND person = ?').bind(hub, id), env.DB.prepare('DELETE FROM circle_invites WHERE hub = ? AND (person = ? OR by = ?)').bind(hub, id, id), env.DB.prepare('DELETE FROM person_pins WHERE hub = ? AND person = ?').bind(hub, id));
   return {writes, forget: [...forget]};
 }
 /* Rotate a circle's password (the username stays) and let go of every gate and person token it issued. */
@@ -653,16 +660,18 @@ async function circleAction(request: Request, env: Env, who: Who, id: string | u
     let cid = slug(name); while (await env.DB.prepare('SELECT 1 FROM circles WHERE hub = ? AND id = ?').bind(hub, cid).first()) cid += '-' + newCode().slice(0, 3);
     const login = await circleLogin(env, hub, name), password = newPassword(), pass = await hashPassword(password), shown = await seal(env, `circle-pass:${hub}/${cid}`, password), created = now();
     const position = await nextCirclePos(env, hub);
+    const creatorManagers = manager ? [] : [ownerId];
     await env.DB.batch([
       env.DB.prepare('INSERT INTO circles (hub, id, name, login, pass, shown, owner, created, position) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)').bind(hub, cid, name, login, pass, shown, ownerId, created, position),
       ...memberIds.map((person, at) => env.DB.prepare('INSERT INTO circle_members (hub, circle, person, joined, position) VALUES (?, ?, ?, ?, ?)').bind(hub, cid, person, created, at)),
+      ...creatorManagers.map(person => env.DB.prepare('INSERT INTO circle_managers (hub, circle, person, added) VALUES (?, ?, ?, ?)').bind(hub, cid, person, created)),
     ]);
     const names = new Map(memberIds.length ? (await env.DB.prepare(`SELECT id, name, json_extract(data, '$.alias') AS alias FROM people WHERE hub = ? AND left_at = 0 AND id IN (${memberIds.map(() => '?').join(',')})`).bind(hub, ...memberIds).all<{id: string; name: string; alias: string | null}>()).results.map(person => [person.id, person]) : []);
     const rows = memberIds.map(person => {const found = names.get(person); return {circle: cid, person, joined: created, name: found?.name ?? '', alias: found?.alias ?? null};});
-    return {circle: circleDto({id: cid, name, login, owner: ownerId, created}, rows, manager ? null : ownerId), username: login, password};
+    return {circle: circleDto({id: cid, name, login, owner: ownerId, created}, rows, creatorManagers, manager ? null : ownerId), username: login, password};
   }
   if (!id) return bad(404, 'Not found');
-  const got = await circleFor(env, who, id), {row} = got, canManage = manager || (!!who.person && who.person === row.owner), owned = !!who.person && who.person === row.owner;
+  const got = await circleFor(env, who, id), {row} = got, canManage = manager || (!!who.person && got.managers.includes(who.person));
   if (action === 'credentials' && method === 'GET') {
     if (!got.member && !canManage) bad(403, 'Only people in this circle can see its app sign-in.');
     const secret = await env.DB.prepare('SELECT login, shown FROM circles WHERE hub = ? AND id = ?').bind(hub, id).first<{login: string; shown: string}>(), password = await unseal<string>(env, `circle-pass:${hub}/${id}`, secret?.shown ?? null);
@@ -670,7 +679,7 @@ async function circleAction(request: Request, env: Env, who: Who, id: string | u
     return {username: secret!.login, password};
   }
   if (action === 'link' && (method === 'GET' || method === 'POST')) {
-    if (!canManage) bad(403, 'Only the circle’s owner or whoever runs the hub can share this circle.');
+    if (!canManage) bad(403, 'Only whoever manages this circle can share this circle.');
     return method === 'POST' ? await newCircleLink(env, hub, id, origin) : await circleLinkOf(env, hub, id, origin);
   }
   if (action === 'invites' && method === 'POST') {
@@ -693,7 +702,7 @@ async function circleAction(request: Request, env: Env, who: Who, id: string | u
     return {id: invite};
   }
   if (action === 'invites' && rest && method === 'DELETE') {
-    if (!canManage) bad(403, 'Only the circle’s owner or whoever runs the hub can take back an invitation.');
+    if (!canManage) bad(403, 'Only whoever manages this circle can take back an invitation.');
     await env.DB.prepare('DELETE FROM circle_invites WHERE hub = ? AND circle = ? AND id = ?').bind(hub, id, rest).run(); return {};
   }
   if (action === 'join' && method === 'POST') {
@@ -707,13 +716,21 @@ async function circleAction(request: Request, env: Env, who: Who, id: string | u
     await env.DB.prepare('DELETE FROM circle_invites WHERE hub = ? AND circle = ? AND person = ?').bind(hub, id, who.person).run(); return {};
   }
   if (action === 'leave' && method === 'POST') {
-    if (!who.person) bad(403, 'Only a member can leave a circle.');
     if (!got.member) bad(404, 'You are not in this circle.');
-    const person = who.person, next = owned ? got.members.find(member => member.person !== person) : undefined;
-    const writes = [env.DB.prepare('DELETE FROM devices WHERE hub = ? AND circle = ? AND person = ?').bind(hub, id, person), env.DB.prepare('DELETE FROM circle_gates WHERE hub = ? AND circle = ?').bind(hub, id), env.DB.prepare('DELETE FROM circle_members WHERE hub = ? AND circle = ? AND person = ?').bind(hub, id, person)];
-    if (owned && next) writes.push(env.DB.prepare('UPDATE circles SET owner = ? WHERE hub = ? AND id = ?').bind(next.person, hub, id));
-    if (owned && !next) writes.push(...dropCircle(env, hub, id));
-    await env.DB.batch(writes); forgetSeats(hub, person); if (owned && !next) for (const member of got.members) forgetSeats(hub, member.person);
+    const person = who.person ?? bad(403, 'Only a member can leave a circle.');
+    const others = got.members.filter(member => member.person !== person), lastManager = got.managers.includes(person) && got.managers.length <= 1;
+    if (!others.length) {
+      await env.DB.batch(dropCircle(env, hub, id));
+      for (const member of got.members) forgetSeats(hub, member.person);
+      return {};
+    }
+    if (lastManager) bad(409, 'You are the last manager. Make someone else a manager before you leave.');
+    await env.DB.batch([
+      env.DB.prepare('DELETE FROM devices WHERE hub = ? AND circle = ? AND person = ?').bind(hub, id, person),
+      env.DB.prepare('DELETE FROM circle_members WHERE hub = ? AND circle = ? AND person = ?').bind(hub, id, person),
+      env.DB.prepare('DELETE FROM circle_managers WHERE hub = ? AND circle = ? AND person = ?').bind(hub, id, person),
+    ]);
+    forgetSeats(hub, person);
     return {};
   }
   if (action === 'members' && !rest && method === 'POST') {
@@ -725,37 +742,56 @@ async function circleAction(request: Request, env: Env, who: Who, id: string | u
   }
   if (action === 'members' && rest) {
     if (method !== 'DELETE') bad(404, 'Not found');
-    if (!canManage) bad(403, 'Only the circle’s owner or whoever runs the hub can remove someone.');
+    if (!canManage) bad(403, 'Only whoever manages this circle can remove someone.');
     if (!got.members.some(member => member.person === rest)) bad(404, 'They are not in this circle.');
-    const next = rest === row.owner ? got.members.find(member => member.person !== rest) : undefined;
-    if (rest === row.owner && !next) {
+    const others = got.members.filter(member => member.person !== rest);
+    if (!others.length) {
       await env.DB.batch(dropCircle(env, hub, id));
       for (const member of got.members) forgetSeats(hub, member.person);
       return {};
     }
-    const writes = [env.DB.prepare('DELETE FROM devices WHERE hub = ? AND circle = ? AND person = ?').bind(hub, id, rest), env.DB.prepare('DELETE FROM circle_gates WHERE hub = ? AND circle = ?').bind(hub, id), env.DB.prepare('DELETE FROM circle_members WHERE hub = ? AND circle = ? AND person = ?').bind(hub, id, rest)];
-    if (next) writes.push(env.DB.prepare('UPDATE circles SET owner = ? WHERE hub = ? AND id = ?').bind(next.person, hub, id));
-    await env.DB.batch(writes); forgetSeats(hub, rest); return {};
+    if (got.managers.includes(rest) && got.managers.length <= 1) bad(409, 'A circle needs at least one manager. Make someone else a manager first.');
+    await env.DB.batch([
+      env.DB.prepare('DELETE FROM devices WHERE hub = ? AND circle = ? AND person = ?').bind(hub, id, rest),
+      env.DB.prepare('DELETE FROM circle_members WHERE hub = ? AND circle = ? AND person = ?').bind(hub, id, rest),
+      env.DB.prepare('DELETE FROM circle_managers WHERE hub = ? AND circle = ? AND person = ?').bind(hub, id, rest),
+    ]);
+    forgetSeats(hub, rest);
+    return {};
+  }
+  if (action === 'managers' && !rest && method === 'POST') {
+    if (!canManage) bad(403, 'Only whoever manages this circle can make someone a manager.');
+    const person = typeof body.person === 'string' ? body.person.trim() : '';
+    if (!person || !got.members.some(member => member.person === person)) bad(404, 'They are not in this circle.');
+    await env.DB.prepare('INSERT OR IGNORE INTO circle_managers (hub, circle, person, added) VALUES (?, ?, ?, ?)').bind(hub, id, person, now()).run();
+    return {};
+  }
+  if (action === 'managers' && rest && method === 'DELETE') {
+    if (!canManage) bad(403, 'Only whoever manages this circle can remove a manager.');
+    if (!got.managers.includes(rest)) bad(404, 'They are not a manager of this circle.');
+    if (got.managers.length <= 1) bad(409, 'A circle needs at least one manager. Make someone else a manager first.');
+    await env.DB.prepare('DELETE FROM circle_managers WHERE hub = ? AND circle = ? AND person = ?').bind(hub, id, rest).run();
+    return {};
   }
   if (action === 'order' && !rest && method === 'POST') {
-    if (!canManage) bad(403, 'Only the circle’s owner or whoever runs the hub can reorder its people.');
+    if (!canManage) bad(403, 'Only whoever manages this circle can reorder its people.');
     const sent = Array.isArray(body.members) ? body.members.filter((one): one is string => typeof one === 'string') : [];
     const current = got.members.map(member => member.person), wanted = [...new Set(sent)].filter(id => current.includes(id)), order = [...wanted, ...current.filter(id => !wanted.includes(id))];
     await env.DB.batch(order.map((person, at) => env.DB.prepare('UPDATE circle_members SET position = ? WHERE hub = ? AND circle = ? AND person = ?').bind(at, hub, id, person)));
     return {};
   }
   if (action === 'rotate' && method === 'POST') {
-    if (!canManage) bad(403, 'Only the circle’s owner or whoever runs the hub can rotate this circle’s credentials.');
+    if (!canManage) bad(403, 'Only whoever manages this circle can rotate this circle’s credentials.');
     return await rotateCircle(env, hub, row);
   }
   if (!action && method === 'PUT') {
-    if (!canManage) bad(403, 'Only the circle’s owner or whoever runs the hub can rename this circle.');
+    if (!canManage) bad(403, 'Only whoever manages this circle can rename this circle.');
     const name = text(body.name ?? '', 60, 'Name').trim(); if (!name) bad(400, 'Give the circle a name');
     if (await env.DB.prepare('SELECT 1 FROM circles WHERE hub = ? AND lower(name) = lower(?) AND id <> ?').bind(hub, name, id).first()) bad(409, 'There is already a circle with that name');
     await env.DB.prepare('UPDATE circles SET name = ? WHERE hub = ? AND id = ?').bind(name, hub, id).run(); return {};
   }
   if (!action && method === 'DELETE') {
-    if (!canManage) bad(403, 'Only the circle’s owner or whoever runs the hub can delete this circle.');
+    if (!canManage) bad(403, 'Only whoever manages this circle can delete this circle.');
     await env.DB.batch(dropCircle(env, hub, id));
     for (const member of got.members) forgetSeats(hub, member.person);
     return {};
@@ -786,7 +822,7 @@ async function state(env: Env, given: Who) {
   // Every Home in the hub kept as its changes before a page reads it, so the page only ever works on those (homes.ts).
   const who = await unsettledIn(env, given.hub.id, given.hub.data) ? {...given, hub: {...given.hub, data: await settle(env, given.hub.id)}} : given;
   const hub = who.hub, data = JSON.parse(hub.data) as HubData, mine = who.person;
-  const [groups, people, devices, owner, ready, keys, passkeys, traktLinks, listKeys, jobs, plays, picked, shelves, seeNows, syncs, waits, tolds, favs, passkeyCounts, levels, counts, rate, shares, trouble, kept, streamed, owedRows, silentRows, signinRows, readRows, appRows, pushRows, circleRows, memberRows, inviteRows, pinRow, ...queued] = await env.DB.batch([
+  const [groups, people, devices, owner, ready, keys, passkeys, traktLinks, listKeys, jobs, plays, picked, shelves, seeNows, syncs, waits, tolds, favs, passkeyCounts, levels, counts, rate, shares, trouble, kept, streamed, owedRows, silentRows, signinRows, readRows, appRows, pushRows, circleRows, memberRows, managerRows, inviteRows, pinRow, ...queued] = await env.DB.batch([
     env.DB.prepare('SELECT id, name, data, version FROM groups WHERE hub = ? ORDER BY created, id').bind(hub.id),
     mine ? env.DB.prepare('SELECT id, grp, name, data, joined, paused, version, theme, accent FROM people WHERE hub = ? AND id = ?').bind(hub.id, mine) : env.DB.prepare('SELECT id, grp, name, data, joined, paused, version, created, left_at, together_open FROM people WHERE hub = ? ORDER BY created, id').bind(hub.id),
     mine ? env.DB.prepare('SELECT ref, person, app, name, seen, place, net FROM devices WHERE hub = ? AND person = ? ORDER BY seen DESC').bind(hub.id, mine) : env.DB.prepare('SELECT ref, person, app, name, seen, place, net FROM devices WHERE hub = ? ORDER BY seen DESC').bind(hub.id),
@@ -880,6 +916,7 @@ async function state(env: Env, given: Who) {
     env.DB.prepare('SELECT count(DISTINCT p.ref) AS n, coalesce(max(p.session = ?3), 0) AS here, max(CASE WHEN p.session = ?3 THEN p.off END) AS off, max(p.sent) AS last, count(DISTINCT CASE WHEN p.result != \'ok\' THEN p.ref END) AS failing FROM pushes p JOIN sessions s ON s.id = p.session AND s.expires > ?4 WHERE p.hub = ?1 AND p.person = ?2').bind(hub.id, mine ?? HUB_OWNER, who.session, now()),
     env.DB.prepare('SELECT id, name, login, owner, created FROM circles WHERE hub = ? ORDER BY position, created, id').bind(hub.id),
     env.DB.prepare("SELECT m.circle, m.person, m.joined, p.name, json_extract(p.data, '$.alias') AS alias FROM circle_members m JOIN people p ON p.hub = m.hub AND p.id = m.person WHERE m.hub = ? AND p.left_at = 0 ORDER BY m.circle, m.position, m.joined, p.name").bind(hub.id),
+    env.DB.prepare('SELECT circle, person FROM circle_managers WHERE hub = ?').bind(hub.id),
     env.DB.prepare("SELECT i.id, i.circle, i.person, i.by, i.created, p.name, json_extract(p.data, '$.alias') AS alias, CASE WHEN i.by = '' THEN (SELECT a.name FROM hubs h JOIN accounts a ON a.id = h.owner WHERE h.id = i.hub) ELSE coalesce(b.name, i.by) END AS byName, json_extract(b.data, '$.alias') AS byAlias FROM circle_invites i JOIN people p ON p.hub = i.hub AND p.id = i.person LEFT JOIN people b ON b.hub = i.hub AND b.id = i.by WHERE i.hub = ? AND p.left_at = 0 AND i.expires > ? ORDER BY i.created").bind(hub.id, now()),
     mine ? env.DB.prepare('SELECT 1 AS n FROM person_pins WHERE hub = ? AND person = ?').bind(hub.id, mine) : env.DB.prepare('SELECT 1 WHERE 0'),
     // Whose For you or Right now rows wait for their pick after a change, and what the time they are ready by goes on (foryou.ts,
@@ -932,9 +969,10 @@ async function state(env: Env, given: Who) {
   const spent = mine ? new Set<string>() : pastOf(counts.results as CountRow[], persons.map(row => ({id: row.id, limit: limitOf(shareOf((JSON.parse(row.data) as PersonData).settings?.dailyShare, groupShares.get(row.grp), data.defaults.dailyShare), budget)})));
   const shown = ordered.filter(group => !mine || group.id === persons[0].grp);
   // Profile circles: the manager sees every one (to clean up); a person sees only the circles they are in, and invitations to them.
-  const allCircles = circleRows.results as CircleRow[], allMembers = memberRows.results as CircleMemberRow[], allInvites = inviteRows.results as CircleInviteRow[];
-  const shownCircles = allCircles.filter(row => circleVisible(row, allMembers.filter(member => member.circle === row.id), mine));
-  const circlesOf = shownCircles.map(row => ({...circleDto(row, allMembers.filter(member => member.circle === row.id), mine), ...((mine == null || row.owner === mine) ? {invites: allInvites.filter(invite => invite.circle === row.id).map(invite => ({id: invite.id, person: invite.person, name: personShown(invite.name, invite.alias, mine), by: invite.byName ? personShown(invite.byName, invite.byAlias, mine) : '', created: invite.created}))} : {})}));
+  const allCircles = circleRows.results as CircleRow[], allMembers = memberRows.results as CircleMemberRow[], allManagers = managerRows.results as {circle: string; person: string}[], allInvites = inviteRows.results as CircleInviteRow[];
+  const managersFor = (circle: string) => allManagers.filter(manager => manager.circle === circle).map(manager => manager.person);
+  const shownCircles = allCircles.filter(row => circleVisible(row, allMembers.filter(member => member.circle === row.id), mine) || (!!mine && managersFor(row.id).includes(mine)));
+  const circlesOf = shownCircles.map(row => {const managers = managersFor(row.id); return {...circleDto(row, allMembers.filter(member => member.circle === row.id), managers, mine), ...((mine == null || managers.includes(mine)) ? {invites: allInvites.filter(invite => invite.circle === row.id).map(invite => ({id: invite.id, person: invite.person, name: personShown(invite.name, invite.alias, mine), by: invite.byName ? personShown(invite.byName, invite.byAlias, mine) : '', created: invite.created}))} : {})};});
   const myInvites = mine ? allInvites.filter(invite => invite.person === mine && allCircles.some(row => row.id === invite.circle)).map(invite => {const circle = allCircles.find(row => row.id === invite.circle)!; return {id: invite.id, circle: {id: circle.id, name: circle.name}, by: invite.byName ? chosenName(invite.byName, invite.byAlias) : '', created: invite.created};}) : [];
   // For the manager, while there are any: the setups left on servers the hub moved away from, by server: how many are still to be
   // removed, and how many could not be (native.ts, leftShown). Background work's count to remove is the same one (a setup kept on a
@@ -2435,7 +2473,7 @@ async function removeHub(request: Request, env: Env, who: Who, body: Body) {
   const stays = await removePlayers(env, who.hub);
   if (stays.length && body.anyway !== true) bad(409, `${stays.map(one => `${one.count === 1 ? 'One setup' : `${one.count} setups`} on ${one.host}`).join(' and ')} could not be removed: the server did not confirm. Nothing else was deleted. Try again, or delete anyway and leave ${stays.reduce((all, one) => all + one.count, 0) === 1 ? 'it' : 'them'} there.`);
   const hub = who.hub.id;
-  await env.DB.batch([...['devices', 'plays', 'sittings', 'subtitles', 'starts', 'fetches', 'watchlist_taps', 'heard_fields', 'quick', 'secrets', 'rows_keys', 'trakt_outbox', 'rows_cache', 'drift', 'sync', 'favs', 'hearts', 'drops', 'sent', 'level', 'foryou', 'foryou_sync', 'pick_days', 'notices', 'person_passkeys', 'pushes', 'requests_people', 'server_minutes', 'server_trouble', 'server_people', 'stream_counts', 'shared_lists', 'kept', 'kept_people', 'server_history', 'answers', 'together', 'together_people', 'together_plays', 'clips', 'circles', 'circle_members', 'circle_invites', 'circle_links', 'circle_gates', 'person_pins', 'people', 'groups', 'ops', 'passkey_challenges'].map(table => env.DB.prepare(`DELETE FROM ${table} WHERE hub = ?`).bind(hub)), env.DB.prepare('DELETE FROM sessions WHERE hub = ? OR account = ?').bind(hub, who.account!.id),
+  await env.DB.batch([...['devices', 'plays', 'sittings', 'subtitles', 'starts', 'fetches', 'watchlist_taps', 'heard_fields', 'quick', 'secrets', 'rows_keys', 'trakt_outbox', 'rows_cache', 'drift', 'sync', 'favs', 'hearts', 'drops', 'sent', 'level', 'foryou', 'foryou_sync', 'pick_days', 'notices', 'person_passkeys', 'pushes', 'requests_people', 'server_minutes', 'server_trouble', 'server_people', 'stream_counts', 'shared_lists', 'kept', 'kept_people', 'server_history', 'answers', 'together', 'together_people', 'together_plays', 'clips', 'circles', 'circle_members', 'circle_managers', 'circle_invites', 'circle_links', 'circle_gates', 'person_pins', 'people', 'groups', 'ops', 'passkey_challenges'].map(table => env.DB.prepare(`DELETE FROM ${table} WHERE hub = ?`).bind(hub)), env.DB.prepare('DELETE FROM sessions WHERE hub = ? OR account = ?').bind(hub, who.account!.id),
     env.DB.prepare("DELETE FROM passkey_challenges WHERE hub = '' AND owner = ?").bind(who.account!.id),
     env.DB.prepare('DELETE FROM hubs WHERE id = ?').bind(hub), env.DB.prepare('DELETE FROM passkeys WHERE account = ?').bind(who.account!.id), env.DB.prepare('DELETE FROM accounts WHERE id = ?').bind(who.account!.id)]);
   // Player apps stop reaching it at once, not when this copy of the Worker next looks the hub up.

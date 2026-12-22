@@ -124,7 +124,7 @@ export interface Device {id: string; app: string; name: string; seen: string; pl
 /* A profile circle (worker/api.ts, worker/front.ts): a set of hub people with its own app sign-in gate. A member sees its
    username and invites no one. `canManage`: whoever runs the hub for every circle, and the person who made it for their own.
    `mine`: made by the viewer (a manager-made circle is the manager's). `invites` are pending invitations, for whoever can manage. */
-export interface CircleMember {id: string; name: string; owner: boolean}
+export interface CircleMember {id: string; name: string; manager: boolean}
 export interface Circle {id: string; name: string; username?: string; owner: string; created: number; mine: boolean; canManage: boolean; members: CircleMember[]; invites?: {id: string; person: string; name: string; by: string; created: number}[]}
 export interface CircleInvite {id: string; circle: {id: string; name: string}; by: string; created: number}
 /* What a pick says of itself on the site: its key, kind and name, and what it came from (`why`, worded on the site, so a time reads

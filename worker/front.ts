@@ -2331,14 +2331,7 @@ async function avatarFor(env: Env, hub: string, id: string, token: string): Prom
     const asset = await env.ASSETS.fetch(new Request(new URL(`/avatars/${avatar}.png`, 'https://hub.invalid'))).catch(() => null);
     if (asset?.ok) return new Response(asset.body, {headers: {'content-type': asset.headers.get('content-type') || 'image/png', 'cache-control': 'public, max-age=86400'}});
   }
-  if (avatar && isAvatarUrl(avatar)) {
-    const picture = await fetch(avatar, {headers: {accept: 'image/*'}, redirect: 'follow', signal: AbortSignal.timeout(5000)}).catch(() => null);
-    const type = picture?.headers.get('content-type') ?? '';
-    if (picture?.ok && /^image\//i.test(type)) {
-      const bytes = await picture.arrayBuffer().catch(() => null);
-      if (bytes && bytes.byteLength > 0 && bytes.byteLength <= 5 * 1024 * 1024) return new Response(bytes, {headers: {'content-type': type, 'cache-control': 'public, max-age=3600'}});
-    }
-  }
+  if (avatar && isAvatarUrl(avatar)) return new Response(null, {status: 302, headers: {...CORS, location: avatar, 'cache-control': 'public, max-age=3600'}});
   return await avatarPng(name);
 }
 /* The user DTO AIOStreams returns for a profile (users.ts, userDto), built from the hub person and never from upstream ids or secrets. */

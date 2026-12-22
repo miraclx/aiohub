@@ -145,25 +145,15 @@ function ProfilePin({page, person}: {page: PageProps; person: Person}) {
     {removing && <Confirm title="Remove your profile PIN?" body="You can then be picked in a circle without entering a PIN, unless you set one again." action="Remove PIN" plain onClose={() => setRemoving(false)} onYes={remove}/>}
   </>;
 }
-function DisplayName({page, person}: {page: PageProps; person: Person}) {
+function DisplayName({page, person, manager = false}: {page: PageProps; person: Person; manager?: boolean}) {
   const [alias, setAlias] = useState(person.alias ?? ''), [busy, setBusy] = useState(false);
   useEffect(() => setAlias(person.alias ?? ''), [person.alias]);
-  const save = (event: FormEvent) => {event.preventDefault(); if (busy) return; const value = alias.trim(); setBusy(true); void page.live.call('PUT', `/api/people/${encodeURIComponent(person.id)}/alias`, {name: value}).then(() => page.live.reload()).then(() => page.toast(value ? 'Name saved' : 'Name cleared'), fail(page.toast)).finally(() => setBusy(false));};
-  return <Setting title="Name" hint="Shown to other people in the hub and in apps. Only you and whoever runs the hub can change it.">
-    <form className="field-row narrow" onSubmit={save}>
-      <input aria-label="Name" value={alias} maxLength={40} placeholder={person.name} autoComplete="off" onChange={event => setAlias(event.target.value)}/>
-      <button type="submit" className="ghost small" disabled={busy || alias.trim() === (person.alias ?? '')}>Save</button>
-    </form>
+  const save = () => {const value = alias.trim(); if (busy || value === (person.alias ?? '')) return; setBusy(true); void page.live.call('PUT', `/api/people/${encodeURIComponent(person.id)}/alias`, {name: value}).then(() => page.live.reload()).then(() => page.toast(value ? 'Display name saved' : 'Display name cleared'), fail(page.toast)).finally(() => setBusy(false));};
+  return <Setting title="Display name" hint={manager ? `Shown to other people in the hub and in apps. You still see their given name${person.alias ? ` with it (${person.name} (${person.alias}))` : ` (${person.name})`}.` : 'Shown to other people in the hub and in apps. Your app login stays your given name.'}>
+    <input aria-label="Display name" value={alias} maxLength={40} placeholder={person.name} autoComplete="off" disabled={busy} onChange={event => setAlias(event.target.value)} onBlur={save} onKeyDown={event => {if (event.key === 'Enter') {event.preventDefault(); event.currentTarget.blur();}}}/>
   </Setting>;
 }
-function ChosenName({page, person}: {page: PageProps; person: Person}) {
-  const [alias, setAlias] = useState(person.alias ?? ''), [busy, setBusy] = useState(false);
-  useEffect(() => setAlias(person.alias ?? ''), [person.alias]);
-  const save = (event: FormEvent) => {event.preventDefault(); if (busy) return; const value = alias.trim(); setBusy(true); void page.live.call('PUT', `/api/people/${encodeURIComponent(person.id)}/alias`, {name: value}).then(() => page.live.reload()).then(() => page.toast(value ? 'Chosen name saved' : 'Chosen name cleared'), fail(page.toast)).finally(() => setBusy(false));};
-  return <Setting title="What they call themselves" hint={`Shown to other people in the hub and in apps. You still see their given name${person.alias ? ` with it (${person.name} (${person.alias}))` : ` (${person.name})`}.`}>
-    <form className="field-row narrow" onSubmit={save}><input aria-label="What they call themselves" value={alias} maxLength={40} placeholder={person.name} autoComplete="off" onChange={event => setAlias(event.target.value)}/><button type="submit" className="ghost small" disabled={busy || alias.trim() === (person.alias ?? '')}>Save</button></form>
-  </Setting>;
-}
+function ChosenName({page, person}: {page: PageProps; person: Person}) {return <DisplayName page={page} person={person} manager/>;}
 function AvatarSetting({page, person}: {page: PageProps; person: Person}) {
   const [open, setOpen] = useState(false), [busy, setBusy] = useState(false);
   const [url, setUrl] = useState(person.avatar && isAvatarUrl(person.avatar) ? person.avatar : '');
@@ -229,11 +219,14 @@ function NewCircleSheet({page, manager, initialMembers = [], onClose, onMade}: {
     <button className="primary" disabled={busy || !name.trim()}>{busy ? 'Making…' : 'Make circle'}</button>
   </form></Sheet>;
 }
-function MemberLine({member, index, circle, reorder, mayRemove, busy, onRemove}: {member: Circle["members"][number]; index: number; circle: Circle; reorder: boolean; mayRemove: boolean; busy: boolean; onRemove: () => void}) {
+function MemberLine({member, index, circle, reorder, busy, canManage, lastManager, mayRemove, onRemove, onManager}: {member: Circle["members"][number]; index: number; circle: Circle; reorder: boolean; busy: boolean; canManage: boolean; lastManager: boolean; mayRemove: boolean; onRemove: () => void; onManager: () => void}) {
   const sortable = useSortable({id: member.id, index, disabled: !reorder});
+  const role = member.manager
+    ? (canManage ? <button type="button" className="role-pill manager" aria-label={`Manager: ${member.name}`} aria-pressed="true" disabled={busy || lastManager} title={lastManager ? 'A circle needs at least one manager' : `Remove ${member.name} as manager`} onClick={onManager}>Manager</button> : <em className="tag">Manager</em>)
+    : (canManage ? <button type="button" className="role-pill" aria-label={`Make ${member.name} a manager`} aria-pressed="false" disabled={busy} onClick={onManager}>Make manager</button> : null);
   return <li ref={sortable.ref} className={sortable.isDragging ? 'dragging' : ''}>
     {reorder && <Grip handleRef={sortable.handleRef} label={`Move ${member.name}`}/>}
-    <div><h3>{member.name}{member.owner && <em className="tag">Owner</em>}</h3></div>
+    <div className="member-who"><h3>{member.name}</h3>{role}</div>
     {mayRemove && <button type="button" className="ghost small" aria-label={`Remove ${member.name} from ${circle.name}`} disabled={busy} onClick={onRemove}>Remove</button>}
   </li>;
 }
@@ -266,9 +259,18 @@ function CircleSheet({page, circle, person, own = false, manager = false, onClos
   const invite = (event: FormEvent) => {event.preventDefault(); const who = manager ? hub.people.find(one => one.id === inviteId) : null, name = who ? who.name : inviteName.trim(); if ((manager ? !who : !name) || inviteBusy) return; setInviteBusy(true); void live.call('POST', `${at}/invites`, manager ? {person: inviteId} : {name}).then(async () => {setInviteName(''); setInviteId(''); await live.reload(); toast(`Invited ${name}`);}, fail(toast)).finally(() => setInviteBusy(false));};
   const cancelInvite = (invite: {id: string; name: string}) => act(live.call('DELETE', `${at}/invites/${encodeURIComponent(invite.id)}`), `Invitation for ${invite.name} canceled`);
   const addPerson = (event: FormEvent) => {event.preventDefault(); const who = hub.people.find(one => one.id === addId); if (!who || busy) return; setBusy(true); void live.call('POST', `${at}/members`, {person: addId}).then(async () => {setAddId(''); await live.reload(); toast(`${who.name} added to ${circle.name}`);}, fail(toast)).finally(() => setBusy(false));};
-  const removeMember = (member: {id: string; name: string}) => setAsk({title: `Remove ${member.name} from ${circle.name}?`, body: 'Their app sessions for this circle are signed out. They stay in the hub.', action: 'Remove', yes: () => act(live.call('DELETE', `${at}/members/${encodeURIComponent(member.id)}`), `${member.name} removed from ${circle.name}`)});
+  const managerCount = circle.members.filter(member => member.manager).length, lastManager = managerCount <= 1;
+  const selfMember = own && person ? circle.members.find(member => member.id === person.id) : undefined;
+  const leaveBlocked = !!selfMember?.manager && lastManager && circle.members.length > 1;
+  const changeManager = (member: {id: string; name: string}, make: boolean) => {setBusy(true); void live.call(make ? 'POST' : 'DELETE', make ? `${at}/managers` : `${at}/managers/${encodeURIComponent(member.id)}`, make ? {person: member.id} : undefined).then(async () => {await live.reload(); toast(make ? `${member.name} is now a manager of ${circle.name}` : `${member.name} is no longer a manager of ${circle.name}`);}, fail(toast)).finally(() => setBusy(false));};
+  const toggleManager = (member: Circle['members'][number]) => {
+    if (!member.manager) return changeManager(member, true);
+    setAsk({title: `Remove ${member.name} as manager?`, body: `${member.name} stays in ${circle.name} and keeps their profile, but loses control of its login, invites, roster and cleanup.`, action: 'Remove manager', yes: () => changeManager(member, false)});
+  };
+  const removeMember = (member: {id: string; name: string; manager?: boolean}) => setAsk({title: `Remove ${member.name} from ${circle.name}?`, body: member.manager ? 'They manage this circle and lose that role. Their app sessions for this circle are signed out. They stay in the hub.' : 'Their app sessions for this circle are signed out. They stay in the hub.', action: 'Remove', yes: () => act(live.call('DELETE', `${at}/members/${encodeURIComponent(member.id)}`), `${member.name} removed from ${circle.name}`)});
   const deleteCircle = () => setAsk({title: `Delete ${circle.name}?`, body: 'Its app sign-in and invite link stop working, and every device signed in through it is signed out. The people stay in the hub.', action: 'Delete', yes: () => act(live.call('DELETE', at), 'Circle deleted', true)});
-  const leaveCircle = () => setAsk({title: `Leave ${circle.name}?`, body: circle.mine ? circle.members.length > 1 ? 'Ownership passes to the next member and your devices for this circle are signed out.' : 'You are the last member, so the circle is deleted.' : 'Your devices for this circle are signed out. You can join again with a link or an invitation.', action: 'Leave', yes: () => act(live.call('POST', `${at}/leave`, {}), `Left ${circle.name}`, true)});
+  const leaveBody = circle.members.length === 1 ? 'You are the only member, so the circle is deleted.' : 'Your devices for this circle are signed out. You can join again with a link or an invitation.';
+  const leaveCircle = () => setAsk({title: `Leave ${circle.name}?`, body: leaveBody, action: 'Leave', yes: () => act(live.call('POST', `${at}/leave`, {}), `Left ${circle.name}`, true)});
   const addable = canManage ? hub.people.filter(who => !who.left && !circle.members.some(member => member.id === who.id)) : [];
   const reorder = canManage && circle.members.length > 1;
   const leading = true;
@@ -325,7 +327,7 @@ function CircleSheet({page, circle, person, own = false, manager = false, onClos
           if (event.canceled || !isSortableOperation(event.operation) || !event.operation.source) return;
           const from = circle.members.findIndex(member => member.id === String(event.operation.source!.id)), to = event.operation.source.index;
           if (from >= 0 && from !== to) {const next = moved(circle.members, from, to); setBusy(true); void live.call('POST', `${at}/order`, {members: next.map(member => member.id)}).then(async () => {await live.reload(); toast('Order saved');}, fail(toast)).finally(() => setBusy(false));}
-        }}><ul className="accounts member-list">{circle.members.map((member, index) => <MemberLine key={member.id} member={member} index={index} circle={circle} reorder={reorder} busy={busy} mayRemove={canManage && (manager || !member.owner)} onRemove={() => removeMember(member)}/>)}</ul></DragDropProvider>
+        }}><ul className="accounts member-list">{circle.members.map((member, index) => <MemberLine key={member.id} member={member} index={index} circle={circle} reorder={reorder} busy={busy} canManage={canManage} lastManager={lastManager} mayRemove={canManage && !(own && member.id === person?.id)} onRemove={() => removeMember(member)} onManager={() => toggleManager(member)}/>)}</ul></DragDropProvider>
           : <p className="muted small">No one is in this circle yet.</p>}
         {reorder && <p className="muted small under">Drag people into the order you want them in the app’s profile picker. The top one is first.</p>}
         {manager ? <>
@@ -334,8 +336,8 @@ function CircleSheet({page, circle, person, own = false, manager = false, onClos
             <Setting title="Delete circle" hint="Its app sign-in and invite link stop working, and every device signed in through it is signed out. The people stay in the hub."><button type="button" className="ghost small risky" disabled={busy} onClick={deleteCircle}>Delete</button></Setting>
           </div>
         </> : <div className="card settings">
-          <Setting title="Leave circle" hint={circle.mine ? circle.members.length > 1 ? 'Ownership passes to the next member, and your devices for this circle are signed out.' : 'You are the last member, so the circle is deleted.' : 'Your devices for this circle are signed out. You can join again with a link or an invitation.'}>
-            <button type="button" className="ghost small" disabled={busy} onClick={leaveCircle}>Leave</button>
+          <Setting title="Leave circle" hint={leaveBlocked ? 'You are the last manager. Make someone else a manager before you leave.' : leaveBody}>
+            <button type="button" className="ghost small" disabled={busy || leaveBlocked} onClick={leaveCircle}>Leave</button>
           </Setting>
           {canManage && <Setting title="Delete circle" hint="Its app sign-in and invite link stop working, and every device signed in through it is signed out. The people stay in the hub."><button type="button" className="ghost small risky" disabled={busy} onClick={deleteCircle}>Delete</button></Setting>}
         </div>}
@@ -542,12 +544,15 @@ const APP_PICKS: [string, [string, string][]][] = [
 ];
 function AppGuide({hub, toast}: {hub: Hub; toast: Toast}) {
   const copy = () => {void navigator.clipboard?.writeText(`${location.origin}/h/${hub.code}`).catch(() => {}); toast('Server address copied');};
-  return <div className="card settings app-guide">
-    {APP_PICKS.map(([platform, apps]) => <div className="app-platform" key={platform}>
-      <div><h3>{platform}</h3><p>{apps.map(([name, href], n) => <span key={name}>{n > 0 && ' · '}<a className="link" href={href} target="_blank" rel="noreferrer">{name}</a>{n === 0 && <span className="app-rec">Recommended</span>}</span>)}</p></div>
-    </div>)}
-    {hub.webPlayer && <div className="app-platform"><div><h3>Browser</h3><p>No app needed. Copies the server address when you open it.</p></div><a className="ghost small button" href={hub.webPlayer} target="_blank" rel="noreferrer" onClick={copy}>Watch in a browser</a></div>}
-  </div>;
+  return <>
+    <div className="card settings app-guide">
+      {APP_PICKS.map(([platform, apps]) => <div className="app-platform" key={platform}>
+        <div><h3>{platform}</h3><p>{apps.map(([name, href], n) => <span key={name}>{n > 0 && ' · '}<a className={`link${n === 0 ? ' app-rec' : ''}`} href={href} target="_blank" rel="noreferrer" title={n === 0 ? 'Recommended' : undefined} aria-label={n === 0 ? `${name}, recommended` : undefined}>{name}</a>{n === 0 && <sup className="app-rec-mark" aria-hidden="true">*</sup>}</span>)}</p></div>
+      </div>)}
+      {hub.webPlayer && <div className="app-platform"><div><h3>Browser</h3><p>No app needed. Copies the server address when you open it.</p></div><a className="ghost small button" href={hub.webPlayer} target="_blank" rel="noreferrer" onClick={copy}>Watch in a browser</a></div>}
+    </div>
+    <p className="muted small app-rec-note"><span className="app-rec-mark" aria-hidden="true">*</span> Recommended for that platform</p>
+  </>;
 }
 function Connect({page, person, mine}: {page: PageProps; person: Person; mine: boolean}) {
   const {hub, toast, live} = page;
@@ -568,25 +573,26 @@ function Connect({page, person, mine}: {page: PageProps; person: Person; mine: b
     <h3 className="sub first">{mine ? 'Your app login' : `${person.name}’s app login`}</h3>
     <dl className="card creds">
       <div><dt>Server</dt><dd><code>{`${location.origin}/h/${hub.code}`}</code><button type="button" className="ghost small" onClick={copy(`${location.origin}/h/${hub.code}`)}>Copy</button></dd></div>
-      <div><dt>Username</dt><dd><code>{person.name}</code><button type="button" className="ghost small" onClick={copy(person.name)}>Copy</button></dd></div>
-      <div><dt>Password</dt><dd><Secret value={creds?.password ?? ''} label="Password" onCopy={() => toast('Copied')}/></dd></div>
+      <div><dt>Username</dt><dd><code>{person.name}</code><button type="button" className="ghost small" onClick={() => copy(person.name)}>Copy</button></dd></div>
+      <div><dt>Password</dt><dd><Secret value={creds?.password ?? ''} label="Password" onCopy={() => toast('Copied')}/><button type="button" className="ghost small rotate-app" disabled={busy} onClick={() => setAsk({title: `Rotate ${mine ? 'your' : `${person.name}’s`} app password?`, body: `Every app signed in as ${who} is signed out. The old password stops working, and the username stays the same. Sign in again with the new password.`, action: 'Rotate', yes: rotate})}>Rotate</button></dd></div>
     </dl>
-    <div className="connect-actions">
-      <p className="muted small">The username is {mine ? 'your' : 'their'} name; capitals and spaces don’t matter. This password is only for apps, separate from the one {mine ? 'you use' : 'they use'} on this site. Rotating it replaces the password and signs every app out.</p>
-      <button type="button" className="ghost small" disabled={busy} onClick={() => setAsk({title: `Rotate ${mine ? 'your' : `${person.name}’s`} app password?`, body: `Every app signed in as ${who} is signed out. The old password stops working, and the username stays the same. Sign in again with the new password.`, action: 'Rotate', yes: rotate})}>Rotate</button>
-    </div>
-    <h3 className="sub">Where to watch</h3>
-    <AppGuide hub={hub} toast={toast}/>
+    <p className="muted small connect-note">The username is {mine ? 'your' : 'their'} name; capitals and spaces don’t matter. This password is only for apps, separate from the one {mine ? 'you use' : 'they use'} on this site. Rotating it replaces the password and signs every app out.</p>
+    <details className="where-watch">
+      <summary><span className="sub-head">Where to watch</span><span className="muted small">Apps for your platform</span></summary>
+      <AppGuide hub={hub} toast={toast}/>
+    </details>
     <QuickConnect page={page} person={person}/>
     <h3 className="sub">Profile circles</h3>
     <p className="muted small circles-lead">One app login shared with a set of people. Each picks their own profile inside the app; a profile PIN is only used inside circles.</p>
-    {mine && <div className="card settings join-circle"><Setting title="Join with a code" hint="Type the join code someone shared with you.">
-      <form className="field-row" onSubmit={joinWithCode}><input aria-label="Circle join code" placeholder="6-character code" maxLength={6} autoComplete="off" autoCapitalize="none" value={joinCode} onChange={event => setJoinCode(event.target.value.replace(/[^a-zA-Z0-9]/g, '').toLowerCase())}/><button type="submit" className="ghost small" disabled={joining || joinCode.length !== 6}>Join</button></form>
-    </Setting></div>}
+    {mine && <div className="card settings circles-pin"><ProfilePin page={page} person={person}/></div>}
+    <div className="circle-actions">
+      {mine && <div className="card settings join-circle"><Setting title="Join with a code" hint="Type the join code someone shared with you.">
+        <form className="field-row" onSubmit={joinWithCode}><input aria-label="Circle join code" placeholder="6-character code" maxLength={6} autoComplete="off" autoCapitalize="none" value={joinCode} onChange={event => setJoinCode(event.target.value.replace(/[^a-zA-Z0-9]/g, '').toLowerCase())}/><button type="submit" className="ghost small" disabled={joining || joinCode.length !== 6}>Join</button></form>
+      </Setting></div>}
+      <button type="button" className="ghost wide" onClick={() => setMaking(true)}>+ New circle</button>
+    </div>
     {circles.length ? <ul className="accounts">{circles.map(item => <CircleRow key={item.id} circle={item} onOpen={() => setOpenId(item.id)}/>)}</ul>
       : <p className="muted small circles-none">{mine ? 'No circle yet. Make one for a set of people who share a TV or app sign-in, or join one with an invitation or link.' : `${person.name} isn’t in any profile circle.`}</p>}
-    <button type="button" className="ghost wide" onClick={() => setMaking(true)}>+ New circle</button>
-    {mine && <div className="card settings circles-pin"><ProfilePin page={page} person={person}/></div>}
     <h3 className="sub">Signed in</h3>
     {person.devices.length ? <ul className="feed">{person.devices.map(device => <li key={device.id}><div className="quiet-name"><NameField label={`Name of ${device.name}`} value={device.name} onSave={value => act(live.call('PUT', `${at}/devices/${device.id}`, {name: value}), 'Renamed')}/><small>{device.app} · {device.seen === 'Now' ? 'active now' : `last used ${device.seen.toLowerCase()}`}{seenAt(device)}</small>{KEEPS_ROWS.some(app => device.app.toLowerCase().includes(app.toLowerCase())) && <small className="keeps-rows">This app only shows new rows after its libraries are refreshed.{hub.setupPage?.startsWith('https://') && <> <a className="link" href={hub.setupPage} target="_blank" rel="noopener noreferrer">Set up automatic refresh</a></>}</small>}</div><button type="button" className="ghost small" disabled={busy} onClick={() => setAsk({title: `Sign out ${device.name}?`, body: `The app on ${device.name} has to sign in again before it plays anything. Nothing else changes.`, action: 'Sign out', yes: () => act(live.call('DELETE', `${at}/devices/${device.id}`), `${device.name} signed out`)})}>Sign out</button></li>)}</ul>
       : <p className="muted">No device yet.</p>}
@@ -1292,6 +1298,9 @@ export function PersonPage(page: PageProps & {id: string; tab: string}) {
         <Setting title="Name"><NameField label="Name" value={person.name} onSave={value => edit(target => {target.name = value;}, 'Renamed')}/></Setting>
         <ChosenName page={page} person={person}/>
         {hub.groups.length > 1 && <Setting title="Group" hint="Moving keeps their own changes and follows the new group for the rest."><select aria-label="Group" value={person.groupId} onChange={event => edit(target => {target.groupId = event.target.value;}, 'Moved')}>{hub.groups.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></Setting>}
+      </div>
+      <h3 className="sub">Access &amp; lifecycle</h3>
+      <div className="card settings">
         {person.joined && <Setting title="Forgotten password" hint={`Makes a new invite link, through which ${person.name} chooses a new password for their page. The old link stops working.${person.passkeys ? ` Their ${person.passkeys === 1 ? 'passkey is' : `${person.passkeys} passkeys are`} removed too.` : ''} Their apps stay signed in.`}><button type="button" className="ghost small" onClick={() => void live.call('POST', `/api/people/${id}/reset`, {}).then(() => live.reload()).then(() => toast('Send them the new link above. They choose a new password with it.'), fail(toast))}>Reset</button></Setting>}
         <Setting title="Make a copy" hint="A new person with the same Home, playback and permissions. Accounts and devices are not copied."><button type="button" className="ghost small" onClick={() => {setCopying(true); setName('');}}>Copy</button></Setting>
         <Setting title="Pause playing" hint={group.paused && !person.paused ? `All of ${group.name} is paused, ${person.name} with them. Turn it off in the group’s settings.` : person.paused ? `${person.name} can browse and search, but nothing plays. Something already playing runs to its end.` : 'They can still browse and search, but nothing new plays. Their history, settings and devices stay as they are.'}><Switch label="Pause playing" checked={!!person.paused} onChange={value => edit(target => {target.paused = value;}, value ? `${person.name} is paused` : `${person.name} can play again`)}/></Setting>
