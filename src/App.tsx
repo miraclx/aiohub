@@ -5,7 +5,7 @@ import type {Hub} from './data';
 import {Activity} from './activity';
 import {asWho, call, changes, hubCode, leaveAs, managed, passkeyOffer, settle, lastTheme} from './live';
 import type {Live, Refused} from './live';
-import {AccountPage, GroupPage, HubPage, JoinGate, JoinPage, PeoplePage, PersonPage, SetupPage, SignInPage, TvGate, backFromTrakt, lostTrakt} from './pages';
+import {AccountPage, CircleJoinGate, GroupPage, HubPage, JoinGate, JoinPage, PeoplePage, PersonPage, SetupPage, SignInPage, TvGate, backFromTrakt, lostTrakt} from './pages';
 import type {PageProps} from './pages';
 import {Avatar, forgetReal, showGoing, showReal, useRoute} from './ui';
 import {relink} from './push';
@@ -193,6 +193,8 @@ function Hubbed() {
   // and starts afresh at its first step once an unfinished one is deleted and a new code is offered.)
   if (creating || unfinished) return <Frame {...frame}><SetupPage key={hub?.code || open?.hub || ''} hub={hub ?? emptyHub()} go={go} toast={toast} update={live.update} live={live} signedIn={phase === 'in'} needCode={open?.code} linkCode={at === 'setup' ? id : undefined} offer={open?.hub && open.proof ? {hub: open.hub, proof: open.proof} : undefined}/></Frame>;
   if (!inside) return <Frame {...frame}><SignInPage live={live} toast={toast} canCreate={!!open?.signup}/></Frame>;
+  if (at === 'circle' && id) return <Frame {...frame}>{who.role === 'person' ? <CircleJoinGate token={id} live={live} toast={toast} onIn={() => {void live.reload().then(() => go('/me/circles'));}}/>
+    : <div className="empty"><p>Open this circle link on your own page, signed in as yourself.</p><p><a className="link" href="#/">Go to People</a></p></div>}</Frame>;
   if (who.role === 'person') return <Frame page={page} {...frame} mine="#/me"><JoinPage {...page!} id={who.personId} base="/me" tab={(at === 'me' ? id : undefined) ?? 'home'}/></Frame>;
   return <Frame page={page} {...frame}/>;
 }

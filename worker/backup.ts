@@ -22,6 +22,7 @@ export const PLACES: Record<string, string> = {
   foryou: 'locked: titles never to pick; the picks are made again', pick_days: 'no: the log of each day’s picks, kept again from the next pick', rows_cache: 'only the server id apps know; the rest worked out again',
   accounts: 'no: the manager’s password is typed anew', devices: 'no: apps sign in again', passkeys: 'no: added again', person_passkeys: 'no: added again', passkey_challenges: 'no: of the moment',
   sessions: 'no: of the moment', pushes: 'no: each device turns notifications on again', quick: 'no: of the moment', attempts: 'no: of the moment', ops: 'no: of the moment', trakt_outbox: 'no: of the moment (Trakt is connected again)',
+  circles: 'in it, locked: each circle’s sign-in and password', circle_members: 'in it', circle_invites: 'no: made again', circle_links: 'no: made again', circle_gates: 'no: of the moment', person_pins: 'no: each person sets their profile PIN again',
   foryou_sync: 'no: of the moment', rows_keys: 'no: made again', starts: 'no: worked out again', drift: 'no: worked out again', sync: 'no: Trakt is connected again',
   favs: 'no: Trakt is connected again', level: 'no: worked out again', runs: 'no: counts', heard_fields: 'no: counts', notices: 'no: the refresh address is set again',
   requests: 'no: counts', requests_plan: 'no: counts', requests_people: 'no: counts', film_skips: 'no: kept answers', subtitles: 'no: counts', server_minutes: 'no: counts', server_people: 'no: counts',
@@ -42,6 +43,8 @@ const READS: Record<string, {from: string; cols: string; where?: string; locked?
   groups: {from: 'groups', cols: 'id, name, data, version, created'},
   people: {from: 'people', cols: 'id, grp, name, login, data, paused, left_at, jf, theme, accent, created, version'},
   'people:own': {from: 'people', cols: 'id, pass, joined', locked: true},
+  circles: {from: 'circles', cols: 'id, name, login, pass, shown, owner, created', locked: true},
+  circle_members: {from: 'circle_members', cols: 'circle, person, joined'},
   secrets: {from: 'secrets', cols: 'owner, kind, value', where: "(kind = 'signin' OR substr(kind, 1, 7) = 'debrid:' OR substr(kind, 1, 4) = 'key:')"},
   'secrets:own': {from: 'secrets', cols: 'owner, kind, value', where: "kind IN ('mdblist', 'aiom')", locked: true},
   plays: {from: 'plays', cols: '*'}, sittings: {from: 'sittings', cols: '*'}, fetches: {from: 'fetches', cols: '*'}, watchlist_taps: {from: 'watchlist_taps', cols: '*'},
@@ -88,7 +91,7 @@ export async function backupPage(env: Env, hub: string, table: string, after: nu
 }
 
 /* ---------- restoring it ---------- */
-const RESTORED = ['groups', 'people', 'secrets', 'plays', 'sittings', 'fetches', 'watchlist_taps', 'sent', 'hearts', 'drops', 'shared_lists', 'foryou', 'rows_cache'];
+const RESTORED = ['groups', 'people', 'circles', 'circle_members', 'secrets', 'plays', 'sittings', 'fetches', 'watchlist_taps', 'sent', 'hearts', 'drops', 'shared_lists', 'foryou', 'rows_cache'];
 /* Anything a restore broken off left of this hub, before it starts again. Only ever for a hub that does not exist (api.ts). */
 export const unrestored = (env: Env, hub: string) => RESTORED.map(table => env.DB.prepare(`DELETE FROM ${table} WHERE hub = ?`).bind(hub));
 const columns = new Map<string, Set<string>>();

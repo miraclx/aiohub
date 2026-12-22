@@ -10,7 +10,7 @@ import type {AudioMode, SubtitleMode} from '../src/data';
 import type {Env} from './util';
 import {FINISHED, endedOver} from './finished';
 import {uncued, undrawn} from './cue';
-import {MOUNT, TESTING, pausedSql, blocked, borrowed, failed, getSecret, guesses, logged, loggedOn, newId, newToken, now, outward, outwardPairs, pastListed, putSecret, same, seal, serverIdFor, sha, stayed, swap, swapAll, unseal} from './util';
+import {MOUNT, TESTING, pausedSql, blocked, borrowed, checkPassword, failed, getSecret, guesses, logged, loggedOn, newId, newToken, now, outward, outwardPairs, pastListed, putSecret, same, seal, serverIdFor, sha, stayed, swap, swapAll, unseal} from './util';
 import type {Call, Clear, Quiet, Target, Undo} from './trakt';
 import {LINK, brief, briefEnd, briefRun, deliver, history, nextReads, playedOf, progressOf, queue, soon, stopQuiet, syncOn, taking} from './trakt';
 import {history as historyOf, remember, unmark} from './carry';
@@ -90,7 +90,7 @@ interface Answer {AccessToken: string; User: {Id: string; Name?: string}; Sessio
 // from: a person's setup kept ready on another listed Home server, answering while the one in use fails (readyFor, below): that server's host.
 // on: the device as people read it (app and name). screen: the device itself, its sign-in as the site shows and removes it by (devices.ref,
 // never the token's hash): two devices of one person can have the same name (learned:D-WT-1, amended 14 Dec; learned:D-PB-1).
-interface Seat {setup: string; limit: number; cap: number; hub: string; person: string; subs: string[]; audio: string[]; mode: SubtitleMode; sound: AudioMode; jf: string; paused: boolean; seen: number; up: string; upId: string; at: number; on: string; screen: string; app: string; base: string; kind: string; trakt: boolean; scrobble: boolean; from?: string}
+interface Seat {setup: string; limit: number; cap: number; hub: string; person: string; circle: string; subs: string[]; audio: string[]; mode: SubtitleMode; sound: AudioMode; jf: string; paused: boolean; seen: number; up: string; upId: string; at: number; on: string; screen: string; app: string; base: string; kind: string; trakt: boolean; scrobble: boolean; from?: string}
 // Kept for a few seconds per running copy of the Worker, so a page of posters is one lookup, not fifty.
 // homes: with a Home list (api.ts, setHomes), every Home server of the hub, the one in use first, then the list in order: each person's
 // setup is kept ready on each but the one it is on (readyFor). The one in use too, as what a running copy read may be a switch old.
@@ -230,15 +230,15 @@ const signedIn = (env: Env, hub: string, person: string) => {signInNoted.delete(
    leave; their apps are signed out then, so this holds only for a seat a running copy still remembers): the gate alone (gateFor). */
 async function seatOf(env: Env, hub: string, id: string): Promise<Seat | null> {
   const known = seats.get(id); if (known && known.hub === hub && Date.now() - known.at < REMEMBER) return known;
-  const row = await env.DB.prepare(`SELECT d.person, d.ref, d.seen, d.app, d.name, json_extract(p.data, '$.settings.dailyShare') AS own, json_extract(g.data, '$.settings.dailyShare') AS shared, json_extract(h.data, '$.defaults.dailyShare') AS whole, json_extract(h.data, '$.budget') AS budget, coalesce(json_extract(p.data, '$.settings.subtitles'), json_extract(g.data, '$.settings.subtitles'), json_extract(h.data, '$.defaults.subtitles')) AS subs, coalesce(json_extract(p.data, '$.settings.languages'), json_extract(g.data, '$.settings.languages'), json_extract(h.data, '$.defaults.languages')) AS audio, coalesce(json_extract(p.data, '$.settings.subtitleMode'), json_extract(g.data, '$.settings.subtitleMode'), json_extract(h.data, '$.defaults.subtitleMode')) AS mode, coalesce(json_extract(p.data, '$.settings.audioMode'), json_extract(g.data, '$.settings.audioMode'), json_extract(h.data, '$.defaults.audioMode')) AS sound, ${pausedSql('p', 'g')} AS paused, p.jf, s.value, m.value AS via, (SELECT substr(q.value, 4, 16) FROM secrets q WHERE q.hub = d.hub AND q.owner = d.person AND q.kind = 'aiom') AS setup, EXISTS (SELECT 1 FROM secrets t WHERE t.hub = d.hub AND t.owner = d.person AND t.kind = ?) AS trakt, EXISTS (SELECT 1 FROM sync y WHERE y.hub = d.hub AND y.person = d.person AND y.matching = 1) AS synced FROM devices d JOIN people p ON p.hub = d.hub AND p.id = d.person JOIN hubs h ON h.id = d.hub LEFT JOIN groups g ON g.hub = p.hub AND g.id = p.grp LEFT JOIN secrets s ON s.hub = d.hub AND s.owner = d.person AND s.kind = 'upstream' LEFT JOIN secrets m ON m.hub = d.hub AND m.owner = d.person AND m.kind = ? WHERE d.id = ? AND d.hub = ?`)
-    .bind(LINK, VIA, id, hub).first<{person: string; ref: string; seen: number; app: string; name: string; own: number | null; shared: number | null; whole: number | null; budget: number | null; subs: string | null; audio: string | null; mode: string | null; sound: string | null; paused: number; jf: string; value: string | null; via: string | null; setup: string | null; trakt: number; synced: number}>();
+  const row = await env.DB.prepare(`SELECT d.person, d.ref, d.seen, d.app, d.name, d.circle, json_extract(p.data, '$.settings.dailyShare') AS own, json_extract(g.data, '$.settings.dailyShare') AS shared, json_extract(h.data, '$.defaults.dailyShare') AS whole, json_extract(h.data, '$.budget') AS budget, coalesce(json_extract(p.data, '$.settings.subtitles'), json_extract(g.data, '$.settings.subtitles'), json_extract(h.data, '$.defaults.subtitles')) AS subs, coalesce(json_extract(p.data, '$.settings.languages'), json_extract(g.data, '$.settings.languages'), json_extract(h.data, '$.defaults.languages')) AS audio, coalesce(json_extract(p.data, '$.settings.subtitleMode'), json_extract(g.data, '$.settings.subtitleMode'), json_extract(h.data, '$.defaults.subtitleMode')) AS mode, coalesce(json_extract(p.data, '$.settings.audioMode'), json_extract(g.data, '$.settings.audioMode'), json_extract(h.data, '$.defaults.audioMode')) AS sound, ${pausedSql('p', 'g')} AS paused, p.jf, s.value, m.value AS via, (SELECT substr(q.value, 4, 16) FROM secrets q WHERE q.hub = d.hub AND q.owner = d.person AND q.kind = 'aiom') AS setup, EXISTS (SELECT 1 FROM secrets t WHERE t.hub = d.hub AND t.owner = d.person AND t.kind = ?) AS trakt, EXISTS (SELECT 1 FROM sync y WHERE y.hub = d.hub AND y.person = d.person AND y.matching = 1) AS synced FROM devices d JOIN people p ON p.hub = d.hub AND p.id = d.person JOIN hubs h ON h.id = d.hub LEFT JOIN groups g ON g.hub = p.hub AND g.id = p.grp LEFT JOIN secrets s ON s.hub = d.hub AND s.owner = d.person AND s.kind = 'upstream' LEFT JOIN secrets m ON m.hub = d.hub AND m.owner = d.person AND m.kind = ? WHERE d.id = ? AND d.hub = ?`)
+    .bind(LINK, VIA, id, hub).first<{person: string; ref: string; seen: number; app: string; name: string; circle: string | null; own: number | null; shared: number | null; whole: number | null; budget: number | null; subs: string | null; audio: string | null; mode: string | null; sound: string | null; paused: number; jf: string; value: string | null; via: string | null; setup: string | null; trakt: number; synced: number}>();
   seats.delete(id); if (!row) return null;
   // A device signed in before its person's sign-in changed (moved to their own AIOMetadata setup, renamed) has no session there
   // yet: one is made now, so the app carries on without being signed out.
   const kind = row.via ? VIA : 'upstream', upstream = await unseal<Upstream>(env, `${hub}/${row.person}/${kind}`, row.via ?? row.value);
   const answer = upstream?.auth ? JSON.parse(upstream.auth) as Answer : upstream ? await mint(env, hub, row.person, row.jf, upstream, kind) : null;
   if (!answer) return null;
-  const budget = budgetOf(env, row.budget), seat = {setup: row.setup ?? '', limit: limitOf(shareOf(row.own, row.shared, row.whole), budget), cap: budget, hub, person: row.person, subs: languagesOf(row.subs), audio: languagesOf(row.audio), mode: modeOf(row.mode), sound: soundOf(row.sound), jf: row.jf, paused: !!row.paused, seen: row.seen, up: answer.AccessToken, upId: answer.User.Id, at: Date.now(), on: [row.app, row.name].filter(Boolean).join(' · '), screen: row.ref, app: row.app ?? '', base: upstream?.base ?? env.UP_ORIGIN + MOUNT, kind, trakt: !!row.trakt && !!env.TRAKT_CLIENT_ID, scrobble: !!row.trakt && !!row.synced && !!env.TRAKT_CLIENT_ID};
+  const budget = budgetOf(env, row.budget), seat = {setup: row.setup ?? '', limit: limitOf(shareOf(row.own, row.shared, row.whole), budget), cap: budget, hub, person: row.person, circle: row.circle ?? '', subs: languagesOf(row.subs), audio: languagesOf(row.audio), mode: modeOf(row.mode), sound: soundOf(row.sound), jf: row.jf, paused: !!row.paused, seen: row.seen, up: answer.AccessToken, upId: answer.User.Id, at: Date.now(), on: [row.app, row.name].filter(Boolean).join(' · '), screen: row.ref, app: row.app ?? '', base: upstream?.base ?? env.UP_ORIGIN + MOUNT, kind, trakt: !!row.trakt && !!env.TRAKT_CLIENT_ID, scrobble: !!row.trakt && !!row.synced && !!env.TRAKT_CLIENT_ID};
   if (seats.size > 2000) seats.clear(); seats.set(id, seat); return seat;
 }
 /* Home per request (docs/dev/failover.md, step 5). A person's setup kept ready on each other listed Home server (native.ts, homesReady:
@@ -716,7 +716,7 @@ async function seatFor(env: Env, hub: string, person: string, on: string, app: s
   const kind = row.via ? VIA : 'upstream', upstream = await unseal<Upstream>(env, `${hub}/${person}/${kind}`, row.via ?? row.value);
   const answer = upstream?.auth ? JSON.parse(upstream.auth) as Answer : upstream ? await mint(env, hub, person, row.jf, upstream, kind) : null;
   if (!answer) return null;
-  const seat: Seat = {setup: '', limit: 0, cap: 0, hub, person, subs: [], audio: [], mode: modeOf(null), sound: soundOf(null), jf: row.jf, paused: false, seen: now(), up: answer.AccessToken, upId: answer.User.Id, at: Date.now(), on, screen, app,
+  const seat: Seat = {setup: '', limit: 0, cap: 0, hub, person, circle: '', subs: [], audio: [], mode: modeOf(null), sound: soundOf(null), jf: row.jf, paused: false, seen: now(), up: answer.AccessToken, upId: answer.User.Id, at: Date.now(), on, screen, app,
     base: upstream?.base ?? env.UP_ORIGIN + MOUNT, kind, trakt: !!row.trakt && !!env.TRAKT_CLIENT_ID, scrobble: !!row.trakt && !!row.synced && !!env.TRAKT_CLIENT_ID};
   if (countedSeats.size > 500) countedSeats.clear(); countedSeats.set(key, {seat, at: Date.now()}); return seat;
 }
@@ -1896,18 +1896,53 @@ function languagesOf(saved: string | null): string[] {
 const MODES: Record<SubtitleMode, string> = {smart: 'Smart', always: 'Always', forced: 'OnlyForced', never: 'None', file: 'Default'};
 const modeOf = (saved: string | null): SubtitleMode => SUBTITLE_MODES.includes(saved as SubtitleMode) ? saved as SubtitleMode : 'smart';
 const wantedOf = (seat: Pick<Seat, 'subs' | 'audio'>) => seat.subs.length ? seat.subs : seat.audio;
-function configured(user: unknown, seat: Pick<Seat, 'subs' | 'audio' | 'mode'>) {
+/* Audio and subtitles, as AIOStreams reads them from a user's Configuration (worker/front.ts: configured, playbackChoice; AIOStreams
+   preferences.ts: userConfiguration). The hub owns these fields from the person's resolved audio and subtitle settings, and writes them
+   into every user and configuration answer and over every configuration save, so AIOStreams follows them on other devices and picks
+   them per show too, not only in the versions the hub arranges. Other fields of its configuration are left as they are. */
+type Playback = Pick<Seat, 'subs' | 'audio' | 'mode' | 'sound'>;
+const USER = /^\/users(\/[^/]+)?$/, CONFIG = /^\/users(?:\/([^/]+))?\/configuration$/;
+const AUDIO_TYPES = ['main', 'description', 'commentary'], SUBTITLE_TYPES = ['normal', 'sdh', 'forced', 'signs'];
+/* AIOStreams' own defaults for the fields the hub leaves alone (preferences.ts, userConfiguration). */
+const defaultConfiguration = () => ({
+  AudioLanguagePreference: '', AudioLanguages: [] as string[], PlayDefaultAudioTrack: true, AudioTypes: [...AUDIO_TYPES],
+  SubtitleLanguagePreference: '', SubtitleLanguages: [] as string[], SubtitleTypes: [...SUBTITLE_TYPES], ListPreferredSubtitlesOnly: true,
+  DisplayMissingEpisodes: true, GroupedFolders: [] as string[], SubtitleMode: 'Default', DisplayCollectionsView: false,
+  EnableLocalPassword: false, OrderedViews: [] as string[], LatestItemsExcludes: [] as string[], MyMediaExcludes: [] as string[],
+  HidePlayedInLatest: true, RememberAudioSelections: true, RememberSubtitleSelections: true, EnableNextEpisodeAutoPlay: true, CastReceiverId: '',
+});
+/* One Jellyfin language code per language from the track lists a seat holds ("eng", "en" -> "eng"), in their order, at most 10. */
+const onePerLanguage = (codes: string[]) => {
+  const out: string[] = [];
+  for (const code of codes) {const pick = LANGUAGES.find(one => one.tracks.includes(code))?.tracks[0] ?? code; if (/^[a-z]{2,3}$/.test(pick) && !out.includes(pick)) out.push(pick);}
+  return out.slice(0, 10);
+};
+const mappedConfig = (seat: Playback) => {
+  const mine = onePerLanguage(seat.audio), subs = onePerLanguage(wantedOf(seat));
+  // original: the title's original language, then whatever the file marks; mine: theirs in order, then the original; file: the file's own.
+  const audio = seat.sound === 'file' ? [] : seat.sound === 'original' ? ['OriginalLanguage']
+    : mine.length >= 10 ? [...mine.slice(0, 9), 'OriginalLanguage'] : [...mine, 'OriginalLanguage'];
+  return {
+    AudioLanguagePreference: audio[0] ?? '', AudioLanguages: audio, PlayDefaultAudioTrack: seat.sound === 'file', AudioTypes: [...AUDIO_TYPES],
+    SubtitleLanguagePreference: subs[0] ?? '', SubtitleLanguages: subs, SubtitleTypes: [...SUBTITLE_TYPES], ListPreferredSubtitlesOnly: true,
+    SubtitleMode: MODES[seat.mode], RememberAudioSelections: false, RememberSubtitleSelections: false,
+  };
+};
+const configuration = (seat: Playback) => ({...defaultConfiguration(), ...mappedConfig(seat)});
+function configured(user: unknown, seat: Playback) {
   if (!user || typeof user !== 'object' || Array.isArray(user)) return;
   const config = (user as {Configuration?: unknown}).Configuration;
-  if (config && typeof config === 'object' && !Array.isArray(config)) Object.assign(config, {SubtitleMode: MODES[seat.mode], SubtitleLanguagePreference: wantedOf(seat)[0] ?? ''});
+  if (config && typeof config === 'object' && !Array.isArray(config)) Object.assign(config, mappedConfig(seat));
 }
-/* The user (or the list of one) an app reads, saying the person's subtitles. Anything else as it came. */
-function subtitled(text: string, seat: Pick<Seat, 'subs' | 'audio' | 'mode'>) {
+/* The user (or the list of one) an app reads, saying the person's audio and subtitles. Anything else as it came. */
+function subtitled(text: string, seat: Playback) {
   let user: unknown; try {user = JSON.parse(text);} catch {return text;}
   for (const one of Array.isArray(user) ? user : [user]) configured(one, seat);
   return JSON.stringify(user);
 }
-const USER = /^\/users(\/[^/]+)?$/;
+function configurationShown(text: string, seat: Playback) {
+  try {const value = JSON.parse(text); if (!value || typeof value !== 'object' || Array.isArray(value)) return text; Object.assign(value, mappedConfig(seat)); return JSON.stringify(value);} catch {return text;}
+}
 /* The subtitle a version starts with, by the person's mode (above): an index of its streams, -1 for none, or undefined to leave it; and
    the choice said for Activity (`said`, kept on the sitting that plays it: sized, note): the track picked, its language and its name
    ("English · Full"), or none and why, then the mode's reason in brackets ("(Always)"); '' for As the file says, where nothing is chosen,
@@ -2178,43 +2213,153 @@ async function rightFirst(env: Env, seat: Seat, item: string, text: string, name
   return got.sources === sources ? text : JSON.stringify({...answer, MediaSources: got.sources});
 }
 
+const GATE_FOR = 1800;
+interface GateRow {id: string; hub: string; circle: string; device: string; app: string; name: string; expires: number; created: number}
+const gateOf = (env: Env, hub: string, id: string) => env.DB.prepare('SELECT id, hub, circle, device, app, name, expires, created FROM circle_gates WHERE id = ? AND hub = ? AND expires > ?').bind(id, hub, now()).first<GateRow>();
+async function circleGate(env: Env, hub: string, circle: string, client: {device: string; name: string; app: string}) {
+  const token = newToken('cg'), at = now();
+  await env.DB.batch([env.DB.prepare('DELETE FROM circle_gates WHERE expires < ?').bind(at),
+    env.DB.prepare('INSERT INTO circle_gates (id, hub, circle, device, app, name, expires, created) VALUES (?, ?, ?, ?, ?, ?, ?, ?)').bind(await sha(token), hub, circle, client.device, client.app, client.name, at + GATE_FOR, at)]);
+  return token;
+}
+/* The policy AIOStreams gives a profile (users.ts, userPolicy). */
+const defaultPolicy = () => ({
+  IsAdministrator: false, IsHidden: false, EnableCollectionManagement: false, EnableSubtitleManagement: false, EnableLyricManagement: false, IsDisabled: false,
+  BlockedTags: [] as string[], AllowedTags: [] as string[], EnableUserPreferenceAccess: true, AccessSchedules: [] as string[], BlockUnratedItems: [] as string[],
+  EnableRemoteControlOfOtherUsers: false, EnableSharedDeviceControl: false, EnableRemoteAccess: true, EnableLiveTvManagement: false, EnableLiveTvAccess: false,
+  EnableMediaPlayback: true, EnableAudioPlaybackTranscoding: false, EnableVideoPlaybackTranscoding: false, EnablePlaybackRemuxing: false, ForceRemoteSourceTranscoding: false,
+  EnableContentDeletion: false, EnableContentDeletionFromFolders: [] as string[], EnableContentDownloading: true, EnableSyncTranscoding: false, EnableMediaConversion: false,
+  EnabledDevices: [] as string[], EnableAllDevices: true, EnabledChannels: [] as string[], EnableAllChannels: true, EnabledFolders: [] as string[], EnableAllFolders: true,
+  InvalidLoginAttemptCount: 0, LoginAttemptsBeforeLockout: -1, MaxActiveSessions: 0, EnablePublicSharing: false, BlockedMediaFolders: [] as string[], BlockedChannels: [] as string[],
+  RemoteClientBitrateLimit: 0, AuthenticationProviderId: 'Jellyfin.Server.Implementations.Users.DefaultAuthenticationProvider',
+  PasswordResetProviderId: 'Jellyfin.Server.Implementations.Users.DefaultPasswordResetProvider', SyncPlayAccess: 'CreateAndJoinGroups',
+});
+const sessionInfoFor = (userId: string, userName: string, client: {device: string; name: string; app: string}) => ({
+  PlayState: {CanSeek: true, IsPaused: false, IsMuted: false, RepeatMode: 'RepeatNone', PlaybackOrder: 'Default'}, AdditionalUsers: [] as unknown[],
+  Capabilities: {PlayableMediaTypes: ['Video'], SupportedCommands: [] as string[], SupportsMediaControl: false, SupportsPersistentIdentifier: false},
+  RemoteEndPoint: '', PlayableMediaTypes: ['Video'], Id: `hub-${userId}`, UserId: userId, UserName: userName,
+  DeviceId: client.device, DeviceName: client.name, Client: client.app, ApplicationVersion: '', LastActivityDate: new Date().toISOString(),
+});
+/* The user DTO AIOStreams returns for a profile (users.ts, userDto), built from the hub person and never from upstream ids or secrets. */
+async function nativeUser(env: Env, hub: string, serverName: string, person: {id: string; jf: string; name: string}, pin: boolean, serverId?: string) {
+  const prefs = await playbackChoice(env, hub, person.id), at = new Date().toISOString(), id = serverId ?? await serverIdFor(env, hub);
+  return {Name: person.name, ServerId: id, ServerName: serverName, Id: person.jf, HasPassword: true, HasConfiguredPassword: true, HasConfiguredEasyPassword: false, EnableAutoLogin: !pin,
+    LastLoginDate: at, LastActivityDate: at, Configuration: configuration(prefs), aiostreams: {profile: person.id, owner: false}, Policy: defaultPolicy()};
+}
+/* The non-person placeholder a circle gate signs in as. Its Id is not a person's and its Name differs from the typed circle username, so
+   AIOStreams calls the picker instead of adopting it as a profile. It is never stored as a device or a seat. */
+const gateUser = (circle: {id: string; name: string}, display: string, serverId: string) => {
+  const at = new Date().toISOString();
+  return {Name: display, ServerId: serverId, ServerName: 'AIOHub', Id: `circle-${circle.id}`, HasPassword: true, HasConfiguredPassword: true, HasConfiguredEasyPassword: false, EnableAutoLogin: false,
+    LastLoginDate: at, LastActivityDate: at, Configuration: defaultConfiguration(), aiostreams: {profile: '', owner: false}, Policy: defaultPolicy()};
+};
+/* The people a circle's picker offers: active members only, the owner first. `pin`: whether that person has a profile PIN. */
+async function circlePeople(env: Env, hub: string, circle: string) {
+  const rows = await env.DB.prepare(`SELECT p.id, p.jf, p.name, EXISTS (SELECT 1 FROM person_pins x WHERE x.hub = p.hub AND x.person = p.id) AS pin FROM circle_members m JOIN people p ON p.hub = m.hub AND p.id = m.person
+    WHERE m.hub = ? AND m.circle = ? AND p.left_at = 0 ORDER BY (m.person = coalesce((SELECT owner FROM circles c WHERE c.hub = m.hub AND c.id = m.circle), '')) DESC, m.joined, p.name`).bind(hub, circle).all<{id: string; jf: string; name: string; pin: number}>();
+  return rows.results;
+}
+async function circleRoster(env: Env, hub: string, circle: string, serverName: string) {
+  const serverId = await serverIdFor(env, hub), people = await circlePeople(env, hub, circle);
+  return await Promise.all(people.map(async person => ({user: await nativeUser(env, hub, serverName, person, !!person.pin, serverId), avatar: null, hidden: false, needs: person.pin ? 'pin' as const : null})));
+}
+/* What a person token without a circle sees in the picker: only themselves, as before. */
+async function selfRoster(env: Env, hub: string, serverName: string, personId: string) {
+  const person = await env.DB.prepare('SELECT id, jf, name FROM people WHERE hub = ? AND id = ? AND left_at = 0').bind(hub, personId).first<{id: string; jf: string; name: string}>();
+  return person ? [{user: await nativeUser(env, hub, serverName, person, false), avatar: null, hidden: false, needs: null}] : null;
+}
+/* Whether a profile PIN opens: no PIN set, 'ok'; the right one, 'ok'; a wrong one, 'bad' and counted; too many tries, 'blocked'. */
+async function pinOpens(request: Request, env: Env, hub: string, person: string, given: unknown): Promise<'ok' | 'bad' | 'blocked'> {
+  const row = await env.DB.prepare('SELECT pin FROM person_pins WHERE hub = ? AND person = ?').bind(hub, person).first<{pin: string}>();
+  if (!row) return 'ok';
+  const key = guesses(request, `circle-pin:${hub}:${person}`);
+  if (await blocked(env, key)) return 'blocked';
+  if (!await checkPassword(String(given ?? ''), row.pin)) {await failed(env, key); return 'bad';}
+  return 'ok';
+}
+/* A person's effective audio and subtitle settings as a seat holds them, for a sign-in's user or a native DTO before any seat is made. */
+async function playbackChoice(env: Env, hub: string, person: string): Promise<Playback> {
+  const row = await env.DB.prepare("SELECT coalesce(json_extract(p.data, '$.settings.subtitles'), json_extract(g.data, '$.settings.subtitles'), json_extract(h.data, '$.defaults.subtitles')) AS subs, coalesce(json_extract(p.data, '$.settings.languages'), json_extract(g.data, '$.settings.languages'), json_extract(h.data, '$.defaults.languages')) AS audio, coalesce(json_extract(p.data, '$.settings.subtitleMode'), json_extract(g.data, '$.settings.subtitleMode'), json_extract(h.data, '$.defaults.subtitleMode')) AS mode, coalesce(json_extract(p.data, '$.settings.audioMode'), json_extract(g.data, '$.settings.audioMode'), json_extract(h.data, '$.defaults.audioMode')) AS sound FROM people p JOIN hubs h ON h.id = p.hub LEFT JOIN groups g ON g.hub = p.hub AND g.id = p.grp WHERE p.hub = ? AND p.id = ?")
+    .bind(hub, person).first<{subs: string | null; audio: string | null; mode: string | null; sound: string | null}>();
+  return {subs: languagesOf(row?.subs ?? null), audio: languagesOf(row?.audio ?? null), mode: modeOf(row?.mode ?? null), sound: soundOf(row?.sound ?? null)};
+}
+/* AIOStreams' own profile pick and switch routes, answered natively for a circle. Never proxied to upstream, so no upstream user ids,
+   configuration password or raw token can reach the app. */
+async function circleToken(request: Request, env: Env, hub: string, found: Found, base: string, auth: {kind: 'gate'; gate: GateRow} | {kind: 'seat'; seat: Seat; id: string}): Promise<Response> {
+  const sent = await request.json().catch(() => ({})) as {UserId?: unknown; Pw?: unknown}, wanted = String(sent.UserId ?? '').toLowerCase();
+  const circle = auth.kind === 'gate' ? auth.gate.circle : auth.seat.circle;
+  if (!circle) return json(403, {Message: 'Not available here'});
+  const exists = await env.DB.prepare('SELECT id FROM circles WHERE hub = ? AND id = ?').bind(hub, circle).first<{id: string}>();
+  if (!exists) return json(401, {Message: 'Unauthorized'});
+  const target = await env.DB.prepare(`SELECT p.id, p.jf, p.name FROM circle_members m JOIN people p ON p.hub = m.hub AND p.id = m.person
+    WHERE m.hub = ? AND m.circle = ? AND p.left_at = 0 AND lower(p.jf) = ?`).bind(hub, circle, wanted).first<{id: string; jf: string; name: string}>();
+  if (!target) return json(404, {Message: 'User not found'});
+  const pin = await pinOpens(request, env, hub, target.id, sent.Pw);
+  if (pin === 'blocked') return json(429, {Message: 'Too many tries. Wait ten minutes.'});
+  if (pin === 'bad') return json(401, {Message: 'Invalid password'});
+  let client: {device: string; name: string; app: string}, old: {id: string; ref: string; created: number; device: string; app: string; name: string} | null | undefined;
+  if (auth.kind === 'gate') {
+    client = {device: auth.gate.device, app: auth.gate.app, name: auth.gate.name};
+    old = auth.gate.device ? await env.DB.prepare('SELECT id, ref, created, device, app, name FROM devices WHERE hub = ? AND circle = ? AND device = ? ORDER BY seen DESC LIMIT 1').bind(hub, circle, auth.gate.device).first<{id: string; ref: string; created: number; device: string; app: string; name: string}>() : undefined;
+  } else {
+    old = await env.DB.prepare('SELECT id, ref, created, device, app, name FROM devices WHERE id = ? AND hub = ? AND circle = ?').bind(auth.id, hub, circle).first<{id: string; ref: string; created: number; device: string; app: string; name: string}>();
+    if (!old) return json(401, {Message: 'Unauthorized'});
+    client = {device: old.device, app: old.app, name: old.name};
+  }
+  const minted = await letIn(env, hub, target, client, whereOf(request, env), base, {circle, ...(old ? {replace: {id: old.id, ref: old.ref, created: old.created}} : {})});
+  if (minted.status !== 200) return minted;
+  const answer = await minted.json() as {AccessToken?: string}, token = answer.AccessToken ?? '';
+  if (!token) return json(502, {Message: 'Couldn’t sign in just now. Try again in a few minutes.'});
+  if (auth.kind === 'gate') await env.DB.prepare('DELETE FROM circle_gates WHERE id = ? AND hub = ?').bind(auth.gate.id, hub).run();
+  const hasPin = !!(await env.DB.prepare('SELECT 1 FROM person_pins WHERE hub = ? AND person = ?').bind(hub, target.id).first());
+  const user = await nativeUser(env, hub, found.name, target, hasPin), serverId = await serverIdFor(env, hub);
+  return json(200, {User: user, SessionInfo: sessionInfoFor(user.Id, user.Name, client), AccessToken: token, ServerId: serverId});
+}
 async function signIn(request: Request, env: Env, hub: string, base: string): Promise<Response> {
   const sent = await request.json().catch(() => ({})) as {Username?: string; Pw?: string};
-  // People type their own name. Capitals, spaces and punctuation do not matter.
+  // People type their own name, or a circle's username. Capitals, spaces and punctuation do not matter.
   const username = slug(String(sent.Username ?? '')), wrong = json(401, {Message: 'Invalid username or password'});
   const key = guesses(request, `app:${hub}:${username.slice(0, 40)}`);
   if (await blocked(env, key)) return json(429, {Message: 'Too many tries. Wait ten minutes.'});
   // (Not someone who left the hub: their app password was replaced as they left, and nothing of theirs plays until they are back.)
   const person = await env.DB.prepare('SELECT id, jf, name FROM people WHERE hub = ? AND login = ? AND left_at = 0').bind(hub, username).first<{id: string; jf: string; name: string}>();
-  const signin = person ? await getSecret<{password: string}>(env, hub, person.id, 'signin') : null;
-  if (!person || !signin || !await same(String(sent.Pw ?? ''), signin.password)) {await failed(env, key); return wrong;}
-  return letIn(env, hub, person, clientOf(request), whereOf(request, env), base);
-}
-/* A person's Subtitles as a seat holds them, for a sign-in's answer (letIn), before any seat is made. */
-async function subtitleChoice(env: Env, hub: string, person: string) {
-  const row = await env.DB.prepare("SELECT coalesce(json_extract(p.data, '$.settings.subtitles'), json_extract(g.data, '$.settings.subtitles'), json_extract(h.data, '$.defaults.subtitles')) AS subs, coalesce(json_extract(p.data, '$.settings.languages'), json_extract(g.data, '$.settings.languages'), json_extract(h.data, '$.defaults.languages')) AS audio, coalesce(json_extract(p.data, '$.settings.subtitleMode'), json_extract(g.data, '$.settings.subtitleMode'), json_extract(h.data, '$.defaults.subtitleMode')) AS mode FROM people p JOIN hubs h ON h.id = p.hub LEFT JOIN groups g ON g.hub = p.hub AND g.id = p.grp WHERE p.hub = ? AND p.id = ?")
-    .bind(hub, person).first<{subs: string | null; audio: string | null; mode: string | null}>();
-  return {subs: languagesOf(row?.subs ?? null), audio: languagesOf(row?.audio ?? null), mode: modeOf(row?.mode ?? null)};
+  if (person) {
+    const signin = await getSecret<{password: string}>(env, hub, person.id, 'signin');
+    if (!signin || !await same(String(sent.Pw ?? ''), signin.password)) {await failed(env, key); return wrong;}
+    return letIn(env, hub, person, clientOf(request), whereOf(request, env), base);
+  }
+  // A circle login is only a gate: it answers with a short-lived gate token and a placeholder user, never a device or a playable seat.
+  const circle = await env.DB.prepare('SELECT id, name, login, pass FROM circles WHERE hub = ? AND login = ?').bind(hub, username).first<{id: string; name: string; login: string; pass: string}>();
+  if (!circle || !await checkPassword(String(sent.Pw ?? ''), circle.pass)) {await failed(env, key); return wrong;}
+  const client = clientOf(request), token = await circleGate(env, hub, circle.id, client), serverId = await serverIdFor(env, hub);
+  // The placeholder's name must not equal the typed username (AIOStreams adopts a matching user directly, without the picker).
+  const display = circle.name.trim().toLowerCase() === username ? `${circle.name} circle` : circle.name, user = gateUser(circle, display, serverId);
+  return json(200, {User: user, SessionInfo: sessionInfoFor(user.Id, user.Name, client), AccessToken: token, ServerId: serverId});
 }
 /* Lets one app in as a person: its own token, a line under Devices, and the sign-in answer a Jellyfin app expects. An app that signs in
    again from a device id of its own replaces its earlier line, as Jellyfin does. A device id another person in the hub has a line under
    too is no one install's (Nuvio sends the same one from every install), so a new sign-in with it is a line of its own and the person's
-   earlier lines stay, each with its name (learned:D-PE-4). Quick Connect comes here too. */
-async function letIn(env: Env, hub: string, person: {id: string; jf: string; name: string}, client: {device: string; name: string; app: string}, where: {place: string; net: string}, base: string): Promise<Response> {
+   earlier lines stay, each with its name (learned:D-PE-4). Quick Connect comes here too.
+   A circle profile switch passes `replace`: the old token's row is removed and its ref, creation time, device and app are moved to the new
+   person and token, so a TV stays one line and the old token stops working at once. */
+async function letIn(env: Env, hub: string, person: {id: string; jf: string; name: string}, client: {device: string; name: string; app: string}, where: {place: string; net: string}, base: string,
+  extra: {circle?: string; replace?: {id: string; ref: string; created: number}} = {}): Promise<Response> {
   const via = await getSecret<Upstream>(env, hub, person.id, VIA), kind = via ? VIA : 'upstream', upstream = via ?? await getSecret<Upstream>(env, hub, person.id, 'upstream');
   if (!upstream) return json(401, {Message: 'This profile is not ready to play yet'});
   const answer = upstream.auth ? JSON.parse(upstream.auth) as Answer : await mint(env, hub, person.id, person.jf, upstream, kind);
   if (!answer) return json(502, {Message: 'Couldn’t sign in just now. Try again in a few minutes.'});
-  const token = newToken('hub'), at = now();
+  const token = newToken('hub'), at = now(), ref = extra.replace?.ref ?? newId().slice(0, 16), created = extra.replace?.created ?? at;
+  if (extra.replace) seats.delete(extra.replace.id);
   await env.DB.batch([
+    ...(extra.replace ? [env.DB.prepare('DELETE FROM devices WHERE id = ? AND hub = ?').bind(extra.replace.id, hub)] : []),
     ...(client.device ? [env.DB.prepare('DELETE FROM devices WHERE hub = ?1 AND person = ?2 AND device = ?3 AND NOT EXISTS (SELECT 1 FROM devices o WHERE o.hub = ?1 AND o.device = ?3 AND o.person <> ?2)').bind(hub, person.id, client.device)] : []),
-    env.DB.prepare('INSERT INTO devices (id, ref, hub, person, device, app, name, seen, created, place, net) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)').bind(await sha(token), newId().slice(0, 16), hub, person.id, client.device, client.app, client.name, at, at, where.place, where.net),
+    env.DB.prepare('INSERT INTO devices (id, ref, hub, person, device, app, name, seen, created, place, net, circle) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)').bind(await sha(token), ref, hub, person.id, client.device, client.app, client.name, at, created, where.place, where.net, extra.circle ?? ''),
     env.DB.prepare('DELETE FROM devices WHERE hub = ?1 AND person = ?2 AND id NOT IN (SELECT id FROM devices WHERE hub = ?1 AND person = ?2 ORDER BY seen DESC LIMIT ?3)').bind(hub, person.id, MOST_DEVICES),
   ]);
   const up = answer.AccessToken, upId = answer.User.Id;
   answer.User.Name = person.name;
-  // Their Subtitles, as every later read of the user says them (subtitled).
-  configured(answer.User, await subtitleChoice(env, hub, person.id));
+  // Their audio and subtitles, as every later read of the user says them (subtitled, configured).
+  configured(answer.User, await playbackChoice(env, hub, person.id));
   if (answer.SessionInfo) Object.assign(answer.SessionInfo, {DeviceId: client.device, DeviceName: client.name, Client: client.app, UserName: person.name});
   const text = outward(JSON.stringify(answer), upId, person.jf, via ? await serverIdFor(env, hub) : '', false);
   return new Response(swap(text, [[upstream.base ?? env.UP_ORIGIN + MOUNT, base], [up, token], [upId, person.jf]]), {status: 200, headers: {'content-type': 'application/json', ...CORS}});
@@ -2235,14 +2380,18 @@ async function quick(request: Request, env: Env, hub: string, url: URL, lower: s
   }
   // Jellyfin reads names in any case; Streamyfin sends {secret}.
   const sent = lower === '/quickconnect/connect' ? {Secret: url.searchParams.get('secret') ?? url.searchParams.get('Secret') ?? ''} : await request.json().catch(() => ({})) as {Secret?: string; secret?: string};
-  const secret = String(sent.Secret ?? sent.secret ?? ''), row = secret ? await env.DB.prepare('SELECT code, person, device, app, name FROM quick WHERE secret = ? AND hub = ? AND expires > ?').bind(await sha(secret), hub, now()).first<{code: string; person: string | null; device: string; app: string; name: string}>() : null;
+  const secret = String(sent.Secret ?? sent.secret ?? ''), row = secret ? await env.DB.prepare('SELECT code, person, circle, device, app, name FROM quick WHERE secret = ? AND hub = ? AND expires > ?').bind(await sha(secret), hub, now()).first<{code: string; person: string | null; circle: string; device: string; app: string; name: string}>() : null;
   if (!row) return json(404, {Message: 'This request has run out. Start again on the TV.'});
   if (lower === '/quickconnect/connect') return json(200, quickView(row, secret));
   if (!row.person) return json(401, {Message: 'Not approved yet'});
   const person = await env.DB.prepare('SELECT id, jf, name FROM people WHERE hub = ? AND id = ? AND left_at = 0').bind(hub, row.person).first<{id: string; jf: string; name: string}>();
   if (!person) return json(401, {Message: 'Not approved'});
+  if (row.circle) {
+    const still = await env.DB.prepare('SELECT 1 AS n FROM circles c JOIN circle_members m ON m.hub = c.hub AND m.circle = c.id WHERE c.hub = ? AND c.id = ? AND m.person = ?').bind(hub, row.circle, person.id).first<{n: number}>();
+    if (!still) return json(401, {Message: 'Not approved'});
+  }
   await env.DB.prepare('DELETE FROM quick WHERE secret = ?').bind(await sha(secret)).run();
-  return letIn(env, hub, person, {device: row.device, app: row.app, name: row.name}, whereOf(request, env), base);
+  return letIn(env, hub, person, {device: row.device, app: row.app, name: row.name}, whereOf(request, env), base, row.circle ? {circle: row.circle} : {});
 }
 
 export async function front(request: Request, site: Env, ctx: ExecutionContext, url: URL, code: string, path: string): Promise<Response> {
@@ -2266,16 +2415,44 @@ export async function front(request: Request, site: Env, ctx: ExecutionContext, 
   if (lower === '/quickconnect/initiate' || lower === '/quickconnect/connect' || (lower === '/users/authenticatewithquickconnect' && request.method === 'POST')) return quick(request, env, hub, url, lower, base);
   if (lower.startsWith('/quickconnect/') || /^\/users\/([^/]+\/)?password$/.test(lower) || lower === '/users/new') return json(403, {Message: 'Not available here'});
   if (lower === '/users/public') return json(200, []);
-  // AIOStreams' own extras for switching between household users. Its token route would hand out a raw AIOStreams sign-in for
-  // anyone in the household, so it is never passed on; nobody switches user here, they sign in as themselves.
-  if (lower.startsWith('/aiostreams/token')) return json(403, {Message: 'Not available here'});
   if (lower === '/users/authenticatebyname' && request.method === 'POST') return signIn(request, env, hub, base);
+  // AIOStreams' own profile picker and switch routes. A circle gate token, or a person token that carries a circle, is answered by
+  // the hub natively (circleToken, circleRoster); nothing is proxied to upstream and ordinary person tokens keep their old answers.
+  const aioUsers = lower === '/aiostreams/users', aioToken = lower === '/aiostreams/token';
+  if (token && (aioUsers || aioToken || lower === '/sessions/logout')) {
+    const gate = await gateOf(env, hub, id);
+    if (gate) {
+      if (lower === '/sessions/logout' && request.method === 'POST') {await env.DB.prepare('DELETE FROM circle_gates WHERE id = ? AND hub = ?').bind(gate.id, hub).run(); return new Response(null, {status: 204, headers: CORS});}
+      if (aioUsers && request.method === 'GET') return json(200, await circleRoster(env, hub, gate.circle, found.name));
+      if (aioToken && request.method === 'POST') return await circleToken(request, env, hub, found, base, {kind: 'gate', gate});
+      return json(404, {Message: 'Not found'});
+    }
+  }
   const picture = request.method === 'GET' && PICTURE.test(lower) ? `${hub}${path}${url.search}` : '', kept = picture ? pictures.get(picture) : undefined;
   if (kept && kept.until > Date.now()) return new Response(null, {status: 302, headers: {...CORS, location: kept.location, 'cache-control': PICTURE_KEEP}});
   if (found.pictures && picture && AIOM_ITEM.test(lower)) return new Response(null, {status: 302, headers: {...CORS, location: found.pictures + path + url.search, 'cache-control': PICTURE_KEEP}});
 
   const seat = token ? await seatOf(env, hub, id) : null;
   if (token && !seat) return json(401, {Message: 'Unauthorized'});
+  if (aioUsers && !seat) return json(401, {Message: 'Unauthorized'});
+  if (seat && aioUsers) {
+    if (seat.kind === VIA && !seat.circle) return json(403, {Message: 'Not available here'});
+    if (request.method !== 'GET') return json(404, {Message: 'Not found'});
+    if (seat.circle) {
+      const circle = await env.DB.prepare('SELECT 1 AS n FROM circles WHERE hub = ? AND id = ? AND EXISTS (SELECT 1 FROM circle_members WHERE hub = ? AND circle = ? AND person = ?)').bind(hub, seat.circle, hub, seat.circle, seat.person).first<{n: number}>();
+      if (!circle) return json(401, {Message: 'Unauthorized'});
+      return json(200, await circleRoster(env, hub, seat.circle, found.name));
+    }
+    const own = await selfRoster(env, hub, found.name, seat.person);
+    return own ? json(200, own) : json(401, {Message: 'Unauthorized'});
+  }
+  if (aioToken) {
+    if (!seat) return json(403, {Message: 'Not available here'});
+    // Ordinary person tokens without a circle keep the old 403; a circle-lineage person token may switch inside its circle.
+    if (!seat.circle) return json(403, {Message: 'Not available here'});
+    if (request.method !== 'POST') return json(405, {Message: 'Not available here'});
+    return await circleToken(request, env, hub, found, base, {kind: 'seat', seat, id});
+  }
   if (!seat && !reading) return json(401, {Message: 'Unauthorized'});
   // Past today's limit (requests.ts): browsing goes on, playing meets the gate (below) in words of its own. A pause comes first. The hub
   // at its daily budget (the cap: requests.ts, hubPast) gates everyone on it the same way, whatever is left of their own.
@@ -2317,6 +2494,19 @@ export async function front(request: Request, site: Env, ctx: ExecutionContext, 
     if (now() - seat.seen > SEEN_EVERY) {const where = whereOf(request, env); seat.seen = now(); ctx.waitUntil(logged('seen', env.DB.prepare('UPDATE devices SET seen = ?, place = ?, net = ? WHERE id = ? AND hub = ?').bind(seat.seen, where.place, where.net, id, hub).run()));}
   }
   let body = reading ? undefined : await request.text();
+  // A configuration save from an AIOStreams app: the hub owns the audio and subtitle fields, so put its values in before they are
+  // forwarded (and stored upstream). Other fields of the configuration are left as the app sent them.
+  if (seat && body && request.method === 'POST' && CONFIG.test(lower)) {
+    try {
+      const given = JSON.parse(body) as unknown;
+      if (given && typeof given === 'object' && !Array.isArray(given)) {
+        const target = CONFIG.exec(lower)?.[1]?.toLowerCase(), other = target && target !== 'me' && target !== seat.jf.toLowerCase()
+          ? await env.DB.prepare('SELECT id FROM people WHERE hub = ? AND jf = ? AND left_at = 0').bind(hub, target).first<{id: string}>() : null;
+        Object.assign(given, mappedConfig(other ? await playbackChoice(env, hub, other.id) : seat));
+        body = JSON.stringify(given);
+      }
+    } catch {/* not JSON: leave it as it came */}
+  }
   if (seat && body && lower.startsWith('/sessions/playing') && ofGate(body)) {
     const {item} = reportOf(body);
     if (item) ctx.waitUntil(logged('clips', clipHeard(env, hub, seat.person, id, item)));
@@ -2767,7 +2957,13 @@ export async function front(request: Request, site: Env, ctx: ExecutionContext, 
     if (live.sound !== 'file' && choosable(text)) text = startingAudio(text, live, await originalFor(text, facts, kin));
     text = startingSubtitles(text, live);
   }
-  if (live && request.method === 'GET' && upstream.status === 200 && type.includes('json') && USER.test(lower)) text = subtitled(text, live);
+  if (live && request.method === 'GET' && upstream.status === 200 && type.includes('json')) {
+    if (CONFIG.test(lower)) {
+      const target = CONFIG.exec(lower)?.[1]?.toLowerCase(), other = target && target !== 'me' && target !== live.jf.toLowerCase()
+        ? await env.DB.prepare('SELECT id FROM people WHERE hub = ? AND jf = ? AND left_at = 0').bind(hub, target).first<{id: string}>() : null;
+      text = configurationShown(text, other ? await playbackChoice(env, hub, other.id) : live);
+    } else if (USER.test(lower)) text = subtitled(text, live);
+  }
   // Each version's size, as the app was given it, for how far a download of it got, and each said in brief for Activity (see sized).
   if (asked && live && !gateSays && upstream.status === 200 && type.includes('json') && (text.includes('"Size"') || text.includes('"MediaStreams"'))) {const given = text; ctx.waitUntil(logged('sized', sized(env, live, asked[1], given)));}
   // Strand reads a file's own subtitle tracks from the file ("In this file"): the server's list of them is left out for it, after the

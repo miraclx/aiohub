@@ -202,6 +202,10 @@ http.createServer(async (request, answer) => {
     if (fake.unnamed?.has(item)) return send(503, {});
     if (TITLES[item]) return send(200, TITLES[item]);
     if (item === AIOM_ITEM) return send(200, {Id: AIOM_ITEM, Name: 'Meta Movie', ServerId: uuid, UserData: {Key: uuid}, Poster: `${UP}/jellyfin/${uuid}/Items/${AIOM_ITEM}/Images/Primary`});
+    if (rest === '/Users/Configuration' || rest === `/Users/${uuid}/Configuration`) {
+      if (request.method === 'POST') {home.configWrite = body; home.storedConfig = {...(home.storedConfig ?? {}), ...body}; return send(204, {});}
+      return send(200, {...USER_CONFIGURATION, ...(home.storedConfig ?? {})});
+    }
     if (rest === '/Users/Me' || rest === `/Users/${uuid}`) return send(200, {Id: uuid, Name: home.config.jellyfinUserName, ServerId: uuid, Via: `${UP}/jellyfin/${uuid}/thing`, Configuration: {...USER_CONFIGURATION}});
     return send(200, {Id: uuid, Name: 'x', Via: `${UP}/jellyfin/${uuid}/thing`});
   }
@@ -2954,7 +2958,7 @@ test('subtitles, per person and inherited: the user every app reads (signing in,
   const signIn = async () => {const device = `subs-${++devices}`, got = await stranger('POST', `${at}/Users/AuthenticateByName`, {Username: 'Ada L', Pw: player}, {authorization: `MediaBrowser Client="Test", Device="TV", DeviceId="${device}"`}); assert.equal(got.status, 200); return {auth: `MediaBrowser Client="Test", Device="TV", DeviceId="${device}", Token="${got.body.AccessToken}"`, me: got.body.User.Id, user: got.body.User};};
   const ask = async (app, path, method = 'GET', body) => {const got = await fetch(`${BASE}${at}${path}`, {method, headers: {'content-type': 'application/json', authorization: app.auth}, body: body === undefined ? undefined : JSON.stringify(body)}); return {status: got.status, body: await got.json().catch(() => null)};};
   const said = user => [user.Configuration.SubtitleMode, user.Configuration.SubtitleLanguagePreference];
-  const everywhere = async app => {const me = await ask(app, '/Users/Me'), byId = await ask(app, `/Users/${app.me}`); assert.equal(me.status, 200); assert.deepEqual(said(byId.body), said(me.body)); assert.equal(me.body.Configuration.PlayDefaultAudioTrack, true, 'the rest as their server says'); return said(me.body);};
+  const everywhere = async app => {const me = await ask(app, '/Users/Me'), byId = await ask(app, `/Users/${app.me}`); assert.equal(me.status, 200); assert.deepEqual(said(byId.body), said(me.body)); assert.equal(me.body.Configuration.PlayDefaultAudioTrack, false, 'the hub audio mode owns this too'); return said(me.body);};
   const starts = async (app, item = 'film-subs') => Object.fromEntries((await ask(app, `/Items/${item}/PlaybackInfo?UserId=${app.me}`, 'POST', {DeviceProfile: {}})).body.MediaSources.map(source => [source.Name, source.DefaultSubtitleStreamIndex]));
   const state = async () => (await owner('GET', '/api/state')).body.hub;
   const person = async change => {const p = (await state()).people.find(one => one.id === 'ada'); assert.equal((await owner('PUT', '/api/people/ada', {name: p.name, groupId: p.groupId, rows: p.rows, settings: change(p.settings), can: p.can, trakt: p.trakt, lists: p.lists, paused: !!p.paused, v: p.v})).status, 200);};
@@ -3065,6 +3069,178 @@ test('audio, per person and inherited: each version starts on the title’s orig
 
   await person(() => back.person); await group(() => back.group); await everyone(() => back.hub);
   for (let n = 1; n <= devices; n++) sql(`DELETE FROM devices WHERE device = 'audio-${n}'`);
+});
+test('profile circles: a gate credential lists only its people, a person PIN is asked when picking or switching, tokens move the same device line, and members, invites, rotation and cleanup are user-owned', async () => {
+  const at = `/h/${hub.code}`, restoreAttempts = givenBack(), kids = sql(`SELECT grp FROM people WHERE hub = (SELECT id FROM hubs) AND id = 'ada'`)[0].grp;
+  const adav = (await owner('GET', '/api/state')).body.hub.people.find(person => person.id === 'ada'), benn = (await owner('GET', '/api/state')).body.hub.people.find(person => person.id === 'ben');
+  const hubId = sql('SELECT id FROM hubs')[0].id, benJf = sql(`SELECT jf FROM people WHERE hub = '${hubId}' AND id = 'ben'`)[0].jf, adaJf = sql(`SELECT jf FROM people WHERE hub = '${hubId}' AND id = 'ada'`)[0].jf;
+  // A real site session for Ben (he was reset by an earlier test, so join him through his link).
+  let benLink = (await owner('GET', '/api/people/ben/signin')).body.link.split('/join/')[1], benSite = client();
+  if (benn.joined) {assert.equal((await owner('POST', '/api/people/ben/reset', {})).status, 200); benLink = (await owner('GET', '/api/people/ben/signin')).body.link.split('/join/')[1];}
+  assert.equal((await benSite('POST', '/api/join', {token: benLink, password: 'ben circle pass'})).status, 200);
+  if (!(await owner('GET', '/api/state')).body.hub.people.find(person => person.id === 'ben').ready) for (let n = 0; n < 5; n++) if ((await owner('POST', '/api/sync', {})).body.state !== 'partial') break;
+  const auth = (token, device = 'circle-tv') => ({authorization: `MediaBrowser Client="AIOStreams", Device="TV", DeviceId="${device}"${token ? `, Token="${token}"` : ''}`});
+  const call = async (method, path, body, token, device) => {const got = await fetch(`${BASE}${at}${path}`, {method, headers: {'content-type': 'application/json', ...auth(token, device)}, body: body === undefined ? undefined : JSON.stringify(body)}); const text = await got.text(); let json = null; try {json = JSON.parse(text);} catch {/* none */} return {status: got.status, body: json, text};};
+  const circles = []; let c1, c1Pass, c1User, c2;
+  try {
+    // PINs are optional, set and removed only by that person, and never in the manager's page or in plain text in the database.
+    assert.equal((await guest('PUT', '/api/people/ada/pin', {pin: '12345'})).status, 400);
+    assert.equal((await guest('PUT', '/api/people/ben/pin', {pin: '123456'})).status, 403);
+    assert.equal((await owner('PUT', '/api/people/ada/pin', {pin: '123456'})).status, 403);
+    assert.deepEqual((await guest('PUT', '/api/people/ada/pin', {pin: '123456'})).body, {pin: true});
+    const ownAda = (await guest('GET', '/api/state')).body.hub.people[0], allAda = (await owner('GET', '/api/state')).body.hub.people.find(person => person.id === 'ada');
+    assert.equal(ownAda.pin, true); assert.equal('pin' in allAda, false); assert.match(sql(`SELECT pin FROM person_pins WHERE person = 'ada'`)[0].pin, /^pbkdf2\./); assert.ok(!JSON.stringify(ownAda).includes('123456'));
+    assert.equal((await guest('GET', '/api/state')).body.hub.circles, undefined);
+    // Any hub person creates a circle; the manager cannot, and no credential rides in the manager's view.
+    assert.equal((await owner('POST', '/api/circles', {name: 'Manager circle'})).status, 403);
+    const made = await guest('POST', '/api/circles', {name: 'Test Circle'}); assert.equal(made.status, 200, JSON.stringify(made.body));
+    c1 = made.body.circle; c1Pass = made.body.password; c1User = made.body.username; circles.push(c1.id);
+    assert.match(c1User, /^circle-[a-z0-9-]+$/); assert.match(c1Pass, /^[a-z]+-[a-z]+-[a-z]+-\d\d$/); assert.equal(c1.name, 'Test Circle');
+    const stored = sql(`SELECT login, pass, shown FROM circles WHERE id = '${c1.id}'`)[0]; assert.equal(stored.login, c1User); assert.match(stored.pass, /^pbkdf2\./); assert.match(stored.shown, /^v1\./); assert.ok(!stored.pass.includes(c1Pass) && !stored.shown.includes(c1Pass));
+    assert.ok(!JSON.stringify((await owner('GET', '/api/state')).body).includes(c1Pass));
+    const adminView = (await owner('GET', '/api/state')).body.hub.circles.find(circle => circle.id === c1.id); assert.equal('username' in adminView, false);
+    const ownView = (await guest('GET', '/api/state')).body.hub.circles.find(circle => circle.id === c1.id); assert.equal(ownView.username, c1User); assert.deepEqual(ownView.members.map(member => [member.id, member.owner]), [['ada', true]]);
+    assert.equal((await owner('GET', `/api/circles/${c1.id}/credentials`)).status, 403); assert.equal((await benSite('GET', `/api/circles/${c1.id}/credentials`)).status, 403);
+    // Members can reveal the app credentials again later; the clear password is never in page state, only the sealed row in the vault.
+    assert.deepEqual((await guest('GET', `/api/circles/${c1.id}/credentials`)).body, {username: c1User, password: c1Pass});
+    assert.equal((await owner('GET', `/api/circles/${c1.id}/link`)).status, 403);
+    // Invite an existing hub person; they decline, are invited again, and accept. The manager cannot invite or join.
+    assert.equal((await owner('POST', `/api/circles/${c1.id}/invites`, {name: 'Ben'})).status, 403);
+    assert.equal((await guest('POST', `/api/circles/${c1.id}/invites`, {name: 'Nobody Here'})).status, 404);
+    const invite1 = await guest('POST', `/api/circles/${c1.id}/invites`, {name: benn.name}); assert.equal(invite1.status, 200); assert.ok(invite1.body.id);
+    assert.equal((await benSite('GET', '/api/state')).body.hub.circleInvites[0].circle.name, 'Test Circle');
+    assert.equal((await benSite('POST', `/api/circles/${c1.id}/decline`, {})).status, 200);
+    assert.equal((await benSite('GET', '/api/state')).body.hub.circleInvites, undefined);
+    const invite2 = await guest('POST', `/api/circles/${c1.id}/invites`, {name: benn.name}); assert.equal(invite2.status, 200);
+    assert.equal((await owner('POST', `/api/circles/${c1.id}/join`, {})).status, 403);
+    assert.equal((await benSite('POST', `/api/circles/${c1.id}/join`, {})).status, 200);
+    assert.equal((await benSite('GET', '/api/state')).body.hub.circleInvites, undefined);
+    assert.deepEqual((await benSite('GET', '/api/state')).body.hub.circles.map(circle => circle.id), [c1.id]);
+    assert.deepEqual((await guest('GET', '/api/state')).body.hub.circles.find(circle => circle.id === c1.id).members.map(member => member.id).sort(), ['ada', 'ben']);
+    assert.deepEqual((await benSite('GET', `/api/circles/${c1.id}/credentials`)).body, {username: c1User, password: c1Pass});
+    // A share link lets any signed-in hub person join without exposing the hub's people; rotating the link retires the old one.
+    const firstLink = await guest('GET', `/api/circles/${c1.id}/link`); assert.equal(firstLink.status, 200); assert.match(firstLink.body.link, /#\/circle\/ci[\w-]+$/);
+    const firstToken = firstLink.body.link.split('/circle/')[1];
+    assert.deepEqual((await benSite('POST', '/api/circles/link', {token: firstToken})).body, {circle: {id: c1.id, name: 'Test Circle'}, member: true});
+    const secondLink = await guest('POST', `/api/circles/${c1.id}/link`, {}); assert.equal(secondLink.status, 200); assert.notEqual(secondLink.body.link, firstLink.body.link);
+    const linkToken = secondLink.body.link.split('/circle/')[1];
+    assert.equal((await benSite('POST', '/api/circles/link', {token: firstToken})).status, 404);
+    assert.equal((await owner('POST', '/api/circles/link', {token: linkToken})).status, 403);
+    // A circle is a gate only: it signs in as a placeholder, not a person; the gate token cannot play or read a person, and the public roster stays empty.
+    assert.equal((await call('POST', '/Users/AuthenticateByName', {Username: c1User, Pw: 'wrong'})).status, 401);
+    const gate = await call('POST', '/Users/AuthenticateByName', {Username: c1User, Pw: c1Pass}); assert.equal(gate.status, 200, JSON.stringify(gate.body));
+    const gateToken = gate.body.AccessToken; assert.match(gateToken, /^cg/);
+    assert.ok(gate.body.User.Id.startsWith('circle-') && gate.body.User.Id !== adaJf && gate.body.User.Id !== benJf);
+    assert.notEqual(gate.body.User.Name.toLowerCase(), c1User.toLowerCase()); assert.equal(gate.body.User.EnableAutoLogin, false);
+    assert.equal((await call('GET', '/Users/Me', undefined, gateToken)).status, 401);
+    assert.equal((await call('GET', '/Users/Public')).status, 200); assert.deepEqual((await call('GET', '/Users/Public')).body, []);
+    const roster = await call('GET', '/AIOStreams/Users', undefined, gateToken); assert.equal(roster.status, 200);
+    assert.deepEqual(roster.body.map(entry => entry.user.Name), [adav.name, benn.name]); assert.deepEqual(roster.body.map(entry => entry.user.Id), [adaJf, benJf]);
+    assert.deepEqual(roster.body.map(entry => entry.needs), ['pin', null]);
+    for (const entry of roster.body) {assert.equal(entry.hidden, false); assert.equal(entry.avatar, null); assert.equal(entry.user.Configuration.RememberAudioSelections, false); assert.equal(entry.user.Configuration.RememberSubtitleSelections, false); assert.deepEqual(entry.user.Configuration.AudioTypes, ['main', 'description', 'commentary']); assert.deepEqual(entry.user.Configuration.SubtitleTypes, ['normal', 'sdh', 'forced', 'signs']);}
+    assert.ok(!roster.text.includes('up-token') && !roster.text.includes('aiom-token') && !roster.text.includes('enc+pw') && !roster.text.includes('jellyfin/'));
+    // Picking a PIN-protected person needs the PIN; a wrong one changes nothing; the right one mints a normal person token.
+    assert.equal((await call('POST', '/AIOStreams/Token', {UserId: adaJf}, gateToken)).status, 401);
+    assert.equal((await call('POST', '/AIOStreams/Token', {UserId: adaJf, Pw: '000000'}, gateToken)).status, 401);
+    assert.equal(sql("SELECT count(*) AS n FROM devices WHERE device = 'circle-tv'")[0].n, 0);
+    const picked = await call('POST', '/AIOStreams/Token', {UserId: adaJf, Pw: '123456'}, gateToken); assert.equal(picked.status, 200, JSON.stringify(picked.body));
+    let adaToken = picked.body.AccessToken; assert.match(adaToken, /^hub/); assert.notEqual(adaToken, gateToken); assert.equal(picked.body.User.Id, adaJf); assert.equal(picked.body.User.Name, 'Ada L');
+    assert.equal((await call('GET', '/AIOStreams/Users', undefined, gateToken)).status, 401, 'the gate is used once');
+    assert.equal((await call('GET', '/Users/Me', undefined, adaToken)).status, 200, 'the person token plays as Ada');
+    let line = sql("SELECT id, ref, person, device, app, name, circle, created FROM devices WHERE device = 'circle-tv'"); assert.equal(line.length, 1);
+    const {ref, created} = line[0]; assert.deepEqual([line[0].person, line[0].app, line[0].name, line[0].circle, line[0].id], ['ada', 'AIOStreams', 'TV', c1.id, createHash('sha256').update(adaToken).digest('hex')]);
+    // Switching inside the circle replaces the token and moves the same device line; the old token stops at once; the PIN is asked when coming back.
+    assert.equal((await call('POST', '/AIOStreams/Token', {UserId: adaJf}, adaToken)).status, 401, 'even re-entering the same protected person needs the PIN');
+    const toBen = await call('POST', '/AIOStreams/Token', {UserId: benJf}, adaToken); assert.equal(toBen.status, 200, JSON.stringify(toBen.body));
+    let benToken = toBen.body.AccessToken; assert.equal(toBen.body.User.Id, benJf); assert.equal((await call('GET', '/Users/Me', undefined, adaToken)).status, 401);
+    line = sql("SELECT id, ref, person, circle, created FROM devices WHERE device = 'circle-tv'"); assert.equal(line.length, 1);
+    assert.deepEqual([line[0].person, line[0].ref, line[0].created, line[0].circle, line[0].id], ['ben', ref, created, c1.id, createHash('sha256').update(benToken).digest('hex')]);
+    const backToAda = await call('POST', '/AIOStreams/Token', {UserId: adaJf, Pw: '123456'}, benToken); assert.equal(backToAda.status, 200);
+    adaToken = backToAda.body.AccessToken; assert.equal(sql("SELECT count(*) AS n FROM devices WHERE device = 'circle-tv'")[0].n, 1); assert.equal(sql("SELECT person FROM devices WHERE device = 'circle-tv'")[0].person, 'ada');
+    assert.equal((await call('GET', '/AIOStreams/Users', undefined, adaToken)).body.length, 2, 'a circle-scoped person token keeps its circle for switching');
+    assert.equal((await call('GET', '/AIOStreams/Users', undefined, adaToken)).body[0].needs, 'pin');
+    assert.equal((await call('POST', '/AIOStreams/Token', {UserId: 'no-such-user'}, adaToken)).status, 404);
+    // Quick Connect can approve a circle and a person together: the profile's PIN is checked on the site, and the TV's token carries the circle.
+    const quickStart = await fetch(`${BASE}${at}/QuickConnect/Initiate`, {method: 'POST', headers: auth('', 'quick-tv')}), quick = await quickStart.json();
+    assert.equal(quickStart.status, 200); assert.match(quick.Code, /^\d{6}$/);
+    assert.equal((await owner('POST', '/api/people/ada/quick', {code: quick.Code, circle: c1.id, pin: '000000'})).status, 401);
+    assert.equal((await owner('POST', '/api/people/ada/quick', {code: quick.Code, circle: c1.id, pin: '123456'})).status, 200);
+    const tvSigned = await fetch(`${BASE}${at}/Users/AuthenticateWithQuickConnect`, {method: 'POST', headers: {'content-type': 'application/json', ...auth('', 'quick-tv')}, body: JSON.stringify({Secret: quick.Secret})});
+    assert.equal(tvSigned.status, 200); const tvAuth = await tvSigned.json(); assert.match(tvAuth.AccessToken, /^hub/); assert.equal(tvAuth.User.Id, adaJf);
+    assert.equal((await call('GET', '/AIOStreams/Users', undefined, tvAuth.AccessToken, 'quick-tv')).body.length, 2);
+    assert.equal(sql("SELECT circle FROM devices WHERE device = 'quick-tv'")[0]?.circle, c1.id);
+    // Another circle, owned by Ben and overlapping through Ada; the two rosters are each their own.
+    const made2 = await benSite('POST', '/api/circles', {name: 'Ben Circle'}); assert.equal(made2.status, 200); c2 = made2.body.circle; circles.push(c2.id);
+    assert.equal((await benSite('POST', `/api/circles/${c2.id}/invites`, {name: adav.name})).status, 200);
+    assert.equal((await guest('POST', `/api/circles/${c2.id}/join`, {})).status, 200);
+    assert.deepEqual((await guest('GET', '/api/state')).body.hub.circles.map(circle => circle.id).sort(), [c1.id, c2.id].sort());
+    const gate2 = await call('POST', '/Users/AuthenticateByName', {Username: made2.body.username, Pw: made2.body.password}, undefined, 'circle-tv-2'); assert.equal(gate2.status, 200);
+    const roster2 = await call('GET', '/AIOStreams/Users', undefined, gate2.body.AccessToken, 'circle-tv-2'); assert.deepEqual(roster2.body.map(entry => entry.user.Name), [benn.name, adav.name]);
+    // Rotation by the owner changes only the password, revokes that circle's gates and person tokens, and leaves the username and other circles alone.
+    const rotate1 = await guest('POST', `/api/circles/${c1.id}/rotate`, {}); assert.equal(rotate1.status, 200); assert.equal(rotate1.body.username, c1User); assert.notEqual(rotate1.body.password, c1Pass);
+    assert.equal((await call('POST', '/Users/AuthenticateByName', {Username: c1User, Pw: c1Pass})).status, 401);
+    assert.equal((await call('GET', '/Users/Me', undefined, adaToken)).status, 401, 'circle person token revoked by rotation');
+    assert.equal(sql(`SELECT count(*) AS n FROM devices WHERE circle = '${c1.id}'`)[0].n, 0);
+    assert.equal((await call('GET', '/AIOStreams/Users', undefined, gate2.body.AccessToken, 'circle-tv-2')).status, 200, 'a different circle is not affected');
+    const gateNew = await call('POST', '/Users/AuthenticateByName', {Username: rotate1.body.username, Pw: rotate1.body.password}); assert.equal(gateNew.status, 200);
+    c1Pass = rotate1.body.password; assert.deepEqual((await guest('GET', `/api/circles/${c1.id}/credentials`)).body, {username: c1User, password: c1Pass});
+    // The manager can clean up by removing a member or deleting a circle, and never sees credentials; it cannot rotate.
+    assert.equal((await owner('POST', `/api/circles/${c1.id}/rotate`, {})).status, 403);
+    assert.equal((await owner('DELETE', `/api/circles/${c1.id}/members/ben`)).status, 200);
+    assert.equal((await benSite('GET', '/api/state')).body.hub.circles.some(circle => circle.id === c1.id), false);
+    assert.equal((await guest('GET', '/api/state')).body.hub.circles.find(circle => circle.id === c1.id).members.length, 1);
+    assert.equal((await benSite('GET', `/api/circles/${c1.id}/credentials`)).status, 403);
+    // A removed person can join again through the circle's current share link.
+    assert.deepEqual((await benSite('POST', '/api/circles/link', {token: linkToken})).body, {circle: {id: c1.id, name: 'Test Circle'}, member: false});
+    assert.equal((await benSite('POST', '/api/circles/link/join', {token: linkToken})).status, 200);
+    assert.equal((await benSite('GET', '/api/state')).body.hub.circles.some(circle => circle.id === c1.id), true);
+    // An owner leaving hands the circle to the next member; the last member leaving deletes it.
+    assert.equal((await benSite('POST', `/api/circles/${c2.id}/leave`, {})).status, 200);
+    const afterLeave = (await guest('GET', '/api/state')).body.hub.circles.find(circle => circle.id === c2.id); assert.equal(afterLeave.members.length, 1); assert.equal(afterLeave.members[0].id, 'ada'); assert.equal(afterLeave.members[0].owner, true);
+    assert.equal((await owner('DELETE', `/api/circles/${c2.id}`)).status, 200); circles.splice(circles.indexOf(c2.id), 1);
+    assert.equal((await guest('GET', '/api/state')).body.hub.circles.some(circle => circle.id === c2.id), false);
+    assert.equal((await call('GET', '/AIOStreams/Users', undefined, gate2.body.AccessToken, 'circle-tv-2')).status, 401);
+  } finally {
+    await guest('DELETE', '/api/people/ada/pin').catch(() => {});
+    for (const id of circles) await owner('DELETE', `/api/circles/${id}`).catch(() => {});
+    restoreAttempts(); sql("DELETE FROM attempts WHERE key LIKE 'circle-pin:%' OR key LIKE 'quick-pin:%'"); sql("DELETE FROM circle_gates WHERE device LIKE 'circle-tv%' OR device = 'quick-tv'"); sql("DELETE FROM devices WHERE device LIKE 'circle-tv%' OR device = 'quick-tv'");
+  }
+});
+test('audio and subtitle settings reach every AIOStreams user and configuration read, and overwrite what an app tries to save, while other configuration stays', async () => {
+  const at = `/h/${hub.code}`, state = async () => (await owner('GET', '/api/state')).body.hub;
+  const ada = async () => (await state()).people.find(person => person.id === 'ada'), restoreAttempts = givenBack();
+  const put = async settings => {const p = await ada(); assert.equal((await owner('PUT', '/api/people/ada', {name: p.name, groupId: p.groupId, rows: p.rows, settings, can: p.can, trakt: p.trakt, lists: p.lists, paused: !!p.paused, v: p.v})).status, 200);};
+  const had = await ada(); let device = 'config-tv';
+  const fields = config => ({AudioLanguagePreference: config.AudioLanguagePreference, AudioLanguages: config.AudioLanguages, PlayDefaultAudioTrack: config.PlayDefaultAudioTrack, AudioTypes: config.AudioTypes,
+    SubtitleLanguagePreference: config.SubtitleLanguagePreference, SubtitleLanguages: config.SubtitleLanguages, SubtitleTypes: config.SubtitleTypes, ListPreferredSubtitlesOnly: config.ListPreferredSubtitlesOnly,
+    SubtitleMode: config.SubtitleMode, RememberAudioSelections: config.RememberAudioSelections, RememberSubtitleSelections: config.RememberSubtitleSelections});
+  const original = {AudioLanguagePreference: 'OriginalLanguage', AudioLanguages: ['OriginalLanguage'], PlayDefaultAudioTrack: false, AudioTypes: ['main', 'description', 'commentary'],
+    SubtitleLanguagePreference: 'eng', SubtitleLanguages: ['eng'], SubtitleTypes: ['normal', 'sdh', 'forced', 'signs'], ListPreferredSubtitlesOnly: true, SubtitleMode: 'Smart', RememberAudioSelections: false, RememberSubtitleSelections: false};
+  try {
+    await put({...had.settings, audioMode: 'original', subtitleMode: 'smart', languages: ['English'], subtitles: ['English']});
+    const signed = await stranger('POST', `${at}/Users/AuthenticateByName`, {Username: 'Ada L', Pw: player}, {authorization: `MediaBrowser Client="Test", Device="TV", DeviceId="${device}"`}); assert.equal(signed.status, 200);
+    const auth = `MediaBrowser Client="Test", Device="TV", DeviceId="${device}", Token="${signed.body.AccessToken}"`, me = signed.body.User.Id;
+    assert.deepEqual(fields(signed.body.User.Configuration), original);
+    const ask = async (method, path, body) => {const got = await fetch(`${BASE}${at}${path}`, {method, headers: {'content-type': 'application/json', authorization: auth}, body: body === undefined ? undefined : JSON.stringify(body)}); return {status: got.status, body: await got.json().catch(() => null)};};
+    assert.deepEqual(fields((await ask('GET', '/Users/Me')).body.Configuration), original);
+    assert.deepEqual(fields((await ask('GET', `/Users/${me}`)).body.Configuration), original);
+    assert.deepEqual(fields((await ask('GET', '/Users/Configuration')).body), original);
+    const posted = {...original, AudioLanguagePreference: 'eng', AudioLanguages: ['eng'], PlayDefaultAudioTrack: true, SubtitleLanguagePreference: '', SubtitleLanguages: [], SubtitleTypes: ['signs', 'forced', 'sdh', 'normal'], AudioTypes: ['commentary', 'main', 'description'], ListPreferredSubtitlesOnly: false, SubtitleMode: 'Default', RememberAudioSelections: true, RememberSubtitleSelections: true, EnableNextEpisodeAutoPlay: false, DisplayMissingEpisodes: false};
+    const saved = await ask('POST', '/Users/Configuration', posted); assert.equal(saved.status, 204);
+    const held = playerOf('Ada L').configWrite; assert.deepEqual(fields(held), original); assert.equal(held.EnableNextEpisodeAutoPlay, false); assert.equal(held.DisplayMissingEpisodes, false, 'other settings stay as the app sent them');
+    const readBack = await ask('GET', '/Users/Configuration'); assert.deepEqual(fields(readBack.body), original); assert.equal(readBack.body.EnableNextEpisodeAutoPlay, false); assert.equal(readBack.body.DisplayMissingEpisodes, false);
+    // A nearer setting wins: her own languages and subtitles over the hub's.
+    await put({...had.settings, audioMode: 'mine', languages: ['Japanese', 'English'], subtitleMode: 'always', subtitles: ['French', 'English']});
+    const mine = fields((await ask('GET', '/Users/Me')).body.Configuration);
+    assert.deepEqual(mine, {...original, AudioLanguagePreference: 'jpn', AudioLanguages: ['jpn', 'eng', 'OriginalLanguage'], SubtitleLanguagePreference: 'fre', SubtitleLanguages: ['fre', 'eng'], SubtitleMode: 'Always'});
+    // The file's default audio and no subtitle languages: fall back to the audio languages for subtitles.
+    await put({...had.settings, audioMode: 'file', languages: ['English'], subtitleMode: 'never', subtitles: []});
+    const fileDefault = fields((await ask('GET', '/Users/Me')).body.Configuration);
+    assert.deepEqual(fileDefault, {...original, AudioLanguagePreference: '', AudioLanguages: [], PlayDefaultAudioTrack: true, SubtitleLanguagePreference: 'eng', SubtitleLanguages: ['eng'], SubtitleMode: 'None'});
+  } finally {
+    const p = await ada(); await owner('PUT', '/api/people/ada', {name: p.name, groupId: p.groupId, rows: p.rows, settings: had.settings, can: p.can, trakt: p.trakt, lists: p.lists, paused: !!p.paused, v: p.v});
+    for (const table of ['devices']) sql(`DELETE FROM ${table} WHERE device = '${device}'`); restoreAttempts();
+  }
 });
 // TEMPORARY, until 17 Dec 2026 (worker/front.ts, heardTracks): remove with it.
 test('a play the app went on with after its last report (the 11 Dec case: a stop and a tick 7 s in, then 9 reads over 45 minutes) is one line with the tick: kept playing about N min without sending progress, marked as watched; without a tick, a line of its own, interest only; twice in a week, the app isn’t sending their progress; a report since starts the count again', async () => {
