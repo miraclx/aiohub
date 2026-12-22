@@ -74,6 +74,15 @@ main { display: block; }
 .nowrap { white-space: nowrap; }
 .server-trouble { display: flex; align-items: baseline; gap: 10px; margin: 0 0 18px; font-size: 14px; color: var(--muted); }
 .server-trouble .dot { flex: none; width: 8px; height: 8px; background: var(--danger); }
+.card.blocked { padding: 14px 16px; margin-bottom: 22px; }
+.card.blocked h3 { margin: 0 0 4px; font-size: 15px; }
+.card.blocked > p { margin: 0 0 10px; }
+.card.blocked ul { list-style: none; margin: 0; padding: 0; }
+.card.blocked li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; padding: 10px 0; }
+.card.blocked li + li { border-top: 1px solid var(--line); }
+.card.blocked li a { color: var(--text); font-weight: 600; }
+.card.blocked li span { color: var(--muted); font-size: 14px; }
+.card.blocked li small { color: var(--muted); font-size: 12px; margin-left: auto; white-space: nowrap; }
 .card.needs h3, .background .levels h3, .card.today > h3 { margin: 0 0 8px; font-size: 15px; }
 .background .levels ul, .card.today ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
 .background .levels .level-head, .card.today .level-head { display: flex; justify-content: space-between; gap: 12px; }

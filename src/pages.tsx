@@ -466,6 +466,23 @@ function useSeen(live: Live, v: number | undefined): Seen | null {
   }, () => {});}, [live, v]);
   return seen;
 }
+/* People whose plays the gate turned away today (worker/front.ts, noteBlocked): one line each, with how often and when they last
+   tried. The manager's alone, for knowing who may come ask why. Never what they tried to play. */
+const BLOCKED_SAID: Record<string, string> = {limit: 'Daily limit reached', hub: 'Hub budget reached', paused: 'Paused', together: 'Watching together'};
+function BlockedCard({hub}: {hub: Hub}) {
+  const names = new Map(hub.people.map(person => [person.id, person.name]));
+  const rows = (hub.blocked ?? []).filter(row => names.has(row.person));
+  if (!rows.length) return null;
+  return <div className="card blocked">
+    <h3>Who tried and couldn’t</h3>
+    <p className="muted small">Plays the hub turned away today. They may come ask you why.</p>
+    <ul>{rows.map(row => <li key={`${row.person}/${row.why}`}>
+      <a href={`#/person/${encodeURIComponent(row.person)}`}>{names.get(row.person)}</a>
+      <span>{BLOCKED_SAID[row.why] ?? row.why}</span>
+      <small>{row.count} {row.count === 1 ? 'try' : 'tries'} · last {whenOf(row.last * 1000)}</small>
+    </li>)}</ul>
+  </div>;
+}
 export function PeoplePage(page: PageProps) {
   const {hub, go, update, toast} = page;
   const [adding, setAdding] = useState<string | null>(null), [name, setName] = useState(''), [from, setFrom] = useState(''), [grouping, setGrouping] = useState(false), [ordering, setOrdering] = useState(false);
@@ -476,6 +493,7 @@ export function PeoplePage(page: PageProps) {
     <div className="page-head"><div className="title-row"><h1>People</h1>{hub.groups.length > 1 && <button type="button" className="link" onClick={() => setOrdering(true)}>Reorder groups</button>}</div><p className="muted">Everyone you share streaming with. Each person gets their own Home.</p></div>
     <ServerTrouble hub={hub}/>
     <NeedsLook needs={needs} hub={hub} live={page.live} toast={toast} update={update}/>
+    <BlockedCard hub={hub}/>
     {hub.groups.map(group => {
       const people = hub.people.filter(person => person.groupId === group.id);
       return <section key={group.id} className="group">
