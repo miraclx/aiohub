@@ -3469,7 +3469,7 @@ await nobody.getByText('It signs in as Ada Two in a few seconds.', {exact: true}
   assert.match(await guest.locator('.you-id img.avatar').getAttribute('src'), /\/avatars\/open-peeps-ada\.png$/);
   await owner.goto(BASE + '/#/person/ada'); await owner.reload(); assert.match(await owner.locator('.person-head img.avatar').getAttribute('src'), /\/avatars\/open-peeps-ada\.png$/);
   await guest.goto(BASE + '/#/me/you'); await guest.reload(); await guest.getByRole('button', {name: 'Edit picture', exact: true}).click();
-  const clearPicture = guest.getByRole('dialog', {name: 'Picture'}); await clearPicture.getByRole('button', {name: 'Use initial', exact: true}).click(); await toast(guest).filter({hasText: 'Picture cleared'}).waitFor(); assert.equal(await guest.locator('.you-id img.avatar').count(), 0);
+  const clearPicture = guest.getByRole('dialog', {name: 'Picture'}); await clearPicture.getByRole('button', {name: 'Remove picture', exact: true}).click(); await toast(guest).filter({hasText: 'Picture cleared'}).waitFor(); assert.equal(await guest.locator('.you-id img.avatar').count(), 0);
   // Browse packs: pack chips and source tabs set a remote picture URL.
   const packsData = {nuvio: [{id: 'quinn', name: 'Quinn', category: 'portraits', url: 'https://example.test/quinn.png', file: 'portraits/quinn.png'}], jellyfin: [
     {id: 'nf', name: 'Netflix', items: [{id: 'nf-1', name: 'One Piece', url: 'https://example.test/one-piece.png', file: 'nf-1.png'}]},
@@ -3482,7 +3482,7 @@ await nobody.getByText('It signs in as Ada Two in a few seconds.', {exact: true}
   await packs.getByRole('button', {name: 'Netflix', exact: true}).click(); await packs.getByRole('button', {name: 'Disney+', exact: true}).click(); await packs.getByRole('button', {name: 'Mickey', exact: true}).waitFor();
   await packs.getByRole('button', {name: 'Nuvio', exact: true}).click(); await packs.getByRole('button', {name: 'Quinn', exact: true}).click(); await toast(guest).filter({hasText: 'Picture saved'}).waitFor(); await packs.waitFor({state: 'detached'});
   assert.equal(await guest.locator('.you-id img.avatar').getAttribute('src'), 'https://example.test/quinn.png');
-  await guest.getByRole('button', {name: 'Edit picture', exact: true}).click(); const packsClear = guest.getByRole('dialog', {name: 'Picture'}); await packsClear.getByRole('button', {name: 'Use initial', exact: true}).click(); await toast(guest).filter({hasText: 'Picture cleared'}).waitFor();
+  await guest.getByRole('button', {name: 'Edit picture', exact: true}).click(); const packsClear = guest.getByRole('dialog', {name: 'Picture'}); await packsClear.getByRole('button', {name: 'Remove picture', exact: true}).click(); await toast(guest).filter({hasText: 'Picture cleared'}).waitFor();
   const circleId = await owner.evaluate(async () => (await (await fetch('/api/state')).json()).hub.circles?.find(one => one.name === 'Family TV')?.id ?? '');
   if (circleId) await owner.evaluate(async id => {await fetch(`/api/circles/${id}`, {method: 'DELETE'});}, circleId);
   await owner.evaluate(async () => {await fetch('/api/people/bo', {method: 'DELETE'});}); await guest.evaluate(async () => {await fetch('/api/people/ada/pin', {method: 'DELETE'});}); await bo.close();

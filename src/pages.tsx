@@ -254,8 +254,8 @@ function PictureSheet({page, person, onClose}: {page: PageProps; person: Person;
   return <div className="picture-sheet">
     <div className="picture-now">
       <Avatar name={person.alias?.trim() || person.name} avatar={person.avatar} size={56}/>
-      <div className="picture-now-text"><strong>Current picture</strong><p className="muted small">{person.avatar ? (isAvatarUrl(person.avatar) ? 'From a link' : 'Built-in character') : 'Your initial'}</p></div>
-      {person.avatar && <button type="button" className="ghost small quiet" disabled={busy} onClick={() => choose('')}>Use initial</button>}
+      <div className="picture-now-text"><strong>Current picture</strong><p className="muted small">{person.avatar ? (isAvatarUrl(person.avatar) ? 'From a link' : 'Built-in character') : 'Initial avatar'}</p></div>
+      {person.avatar && <button type="button" className="ghost small quiet" disabled={busy} onClick={() => choose('')}>Remove picture</button>}
     </div>
     <Segments label="Picture source" value={view} options={[{value: 'characters', label: 'Characters'}, {value: 'packs', label: 'Browse packs'}, {value: 'link', label: 'Link'}]} onChange={value => setView(value)}/>
     {view === 'characters' && <div className="avatar-grid">{AVATAR_PRESETS.map(item => <button key={item.id} type="button" className={`avatar-choice${person.avatar === item.id ? ' on' : ''}`} aria-label={item.label} aria-pressed={person.avatar === item.id} disabled={busy} onClick={() => choose(item.id)}><img src={`/avatars/${item.id}.png`} alt="" loading="lazy"/></button>)}</div>}
