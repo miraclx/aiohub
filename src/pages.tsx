@@ -133,7 +133,7 @@ const personName = (person: {name: string; alias?: string}, own: boolean) => own
 function ProfilePin({page, person}: {page: PageProps; person: Person}) {
   const [pin, setPin] = useState(''), [busy, setBusy] = useState(false), [removing, setRemoving] = useState(false), [changing, setChanging] = useState(false), has = !!person.pin;
   const save = () => {const value = pin; if (!/^\d{4,32}$/.test(value) || busy) return; setBusy(true); void page.live.call('PUT', `/api/people/${encodeURIComponent(person.id)}/pin`, {pin: value}).then(() => page.live.reload()).then(() => {setPin(''); setChanging(false); page.toast(has ? 'Profile PIN changed' : 'Profile PIN set');}, fail(page.toast)).finally(() => setBusy(false));};
-  const remove = () => {setBusy(true); void page.live.call('DELETE', `/api/people/${encodeURIComponent(person.id)}/pin`).then(() => page.live.reload()).then(() => page.toast('Profile PIN removed'), fail(page.toast)).finally(() => {setBusy(false); setRemoving(false);});};
+  const remove = () => {setBusy(true); void page.live.call('DELETE', `/api/people/${encodeURIComponent(person.id)}/pin`).then(() => page.live.reload()).then(() => {setChanging(false); setRemoving(false); page.toast('Profile PIN removed');}, fail(page.toast)).finally(() => setBusy(false));};
   const editing = !has || changing;
   return <Setting column={editing} title="Profile PIN" hint={has ? 'PIN is set. It is asked before your profile opens inside a circle.' : 'Anyone in a circle can open your profile. Protect it with a PIN of 4 or more digits.'}>
     {editing
@@ -141,12 +141,11 @@ function ProfilePin({page, person}: {page: PageProps; person: Person}) {
         <form className="field-row" onSubmit={event => {event.preventDefault(); save();}}>
           <input aria-label="Profile PIN" inputMode="numeric" placeholder={has ? 'New PIN' : '4+ digits'} maxLength={32} value={pin} autoComplete="off" autoFocus={changing} onChange={event => setPin(event.target.value.replace(/\D/g, ''))}/>
           <button type="submit" className="ghost small" disabled={busy || !/^\d{4,32}$/.test(pin)}>{has ? 'Save' : 'Set'}</button>
-          {changing && <button type="button" className="ghost small" disabled={busy} onClick={() => {setPin(''); setChanging(false);}}>Cancel</button>}
         </form>
+        {has && <button type="button" className="ghost small risky" disabled={busy} onClick={() => setRemoving(true)}>Remove</button>}
       </div>
       : <div className="pin-actions">
-        <button type="button" className="ghost small" disabled={busy} onClick={() => {setPin(''); setChanging(true);}}>Change</button>
-        <button type="button" className="ghost small risky" disabled={busy} onClick={() => setRemoving(true)}>Remove</button>
+        <button type="button" className="ghost small" disabled={busy} onClick={() => {setPin(''); setChanging(true);}}>Manage</button>
       </div>}
     {removing && <Confirm title="Remove your profile PIN?" body="You can then be picked in a circle without entering a PIN, unless you set one again." action="Remove PIN" plain onClose={() => setRemoving(false)} onYes={remove}/>}
   </Setting>;
@@ -430,8 +429,8 @@ function CircleSheet({page, circle, person, own = false, manager = false, onClos
               <div className="share-text">
                 <p>Share this link or code. Anyone signed in to the hub can join {circle.name}. The code works for 10 minutes; the link stays until you make a new one.</p>
                 <code className={link ? '' : ' wait'} aria-busy={!link}>{link}</code>
-                {code && <p className="join-code-line"><span className="muted small">Join code</span><code>{code}</code><button type="button" className="ghost small" onClick={() => copy(code, 'Code copied')}>Copy code</button><button type="button" className="ghost small" disabled={linkBusy} onClick={newCode}>New code</button></p>}
                 <div className="share-actions"><button type="button" className="primary" disabled={!link} onClick={() => copy(link, 'Link copied')}>Copy link</button><button type="button" className="ghost" disabled={linkBusy} onClick={newLink}>New link</button></div>
+                {code && <p className="join-code-line"><span className="muted small">Join code · 10 minutes</span><code>{code}</code><button type="button" className="ghost small" onClick={() => copy(code, 'Code copied')}>Copy code</button><button type="button" className="ghost small" disabled={linkBusy} onClick={newCode}>New code</button></p>}
               </div>
             </div>
             {candidates.length > 0 && <div className="card circle-pick">
@@ -684,9 +683,9 @@ function Connect({page, person, mine}: {page: PageProps; person: Person; mine: b
     <QuickConnect page={page} person={person}/>
     <h3 className="sub">Profile circles</h3>
     <p className="muted small circles-lead">Share one app login with other people. Each person still has their own profile inside the app.</p>
+    {mine && <div className="card settings circles-pin"><ProfilePin page={page} person={person}/></div>}
     {circles.length ? <ul className="accounts">{circles.map(item => <CircleRow key={item.id} circle={item} onOpen={() => setOpenId(item.id)}/>)}</ul>
       : <p className="muted small circles-none">{mine ? 'No circle yet. Make one for people who share a TV or app sign-in, or join one with a code.' : `${person.name} isn’t in any profile circle.`}</p>}
-    {mine && <div className="card settings circles-pin"><ProfilePin page={page} person={person}/></div>}
     <div className="card circle-action-row">
       {mine && <form className="circle-join-inline" onSubmit={joinWithCode}>
         <label htmlFor="circle-join-code">Join with a code</label>
@@ -2592,11 +2591,11 @@ export function JoinPage(page: PageProps & {id: string; tab: string; base?: stri
       <div className="card settings">
         <Setting title="Password" hint="For this page. Player apps use their own password, under Connect."><button type="button" className="ghost small" onClick={() => setChanging(true)}>Change</button></Setting>
       </div>
-      {/* Notifications on this device, with a switch for each kind of theirs (MEMBER_KINDS, src/data.ts: the one gate). */}
-      {MEMBER_KINDS.length > 0 && <><h3 className="sub">Notifications</h3><div className="card notify-card"><ThisDevice hub={hub} live={live} toast={toast} who={id}/></div></>}
-      {/* Their own to add and remove, wherever they are signed in as themselves (every such sign-in took their password or passkey). */}
+      {/* Passkeys and site sign-ins belong with the password: all the ways in to this page. */}
       <Passkeys page={page} person={id}/>
       <SignedInOn live={live} toast={toast} at={`/api/people/${encodeURIComponent(id)}/signins`} notifications={MEMBER_KINDS.length > 0}/>
+      {/* Notifications on this device, with a switch for each kind of theirs (MEMBER_KINDS, src/data.ts: the one gate). */}
+      {MEMBER_KINDS.length > 0 && <><h3 className="sub">Notifications</h3><div className="card notify-card"><ThisDevice hub={hub} live={live} toast={toast} who={id}/></div></>}
       <Appearance hub={hub} update={update}/>
       <Guides/>
       {/* Leaving is theirs alone (worker/api.ts, leave): not on a page their manager holds beside their own. */}

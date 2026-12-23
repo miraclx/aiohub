@@ -664,6 +664,9 @@ button.from.own:hover { text-decoration: underline; }
 @media (max-width: 560px) {
   .creds > div { flex-direction: column; align-items: stretch; gap: 6px; }
   .creds dt { width: auto; }
+  .creds dd { flex-wrap: wrap; justify-content: flex-start; gap: 6px 8px; }
+  .creds dd > .secret { flex: 1 1 100%; justify-content: flex-start; }
+  .creds dd .rotate-app { flex: none; }
   .creds code, .creds .secret code { white-space: normal; overflow-wrap: anywhere; }
 }
 /* The invite card keeps its shape while the link is being fetched. */

@@ -201,12 +201,35 @@ const heldBy = (hub: Hub, debrid: string, item: string) => {
   const names = [...(debrid === item ? ['the hub’s default'] : []), ...hub.groups.filter(group => group.settings.debrid === item).map(group => `the ${group.name} group`), ...hub.people.filter(person => person.settings.debrid === item).map(person => person.name)];
   return names.length < 2 ? names[0] ?? '' : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`;
 };
+/* A source added by its manifest link is named by the manifest, falling back to its host only when the manifest cannot be read. */
+async function addonName(url: string, fallback: string) {
+  try {
+    const response = await fetch(url, {headers: {accept: 'application/json'}, signal: AbortSignal.timeout(5000)});
+    if (!response.ok) return fallback;
+    const manifest = await response.json() as {name?: unknown};
+    const name = typeof manifest?.name === 'string' ? manifest.name.trim().slice(0, 80) : '';
+    return name || fallback;
+  } catch {return fallback;}
+}
 export function SourcesEditor({hub, resolved: {values, from}, scope, set, reset, update, toast, live, mine}: EditorProps) {
   const service_ = (method: string, name: string, body: unknown, note: string) => void live.call(method, `/api/services/${encodeURIComponent(name)}`, body).then(() => {toast(note); live.apps(); return live.reload();}, (error: Error) => toast(error.message, true));
   const line = (key: keyof Settings) => ({from: from[key], scope, onReset: () => reset(key), changed: fromDefault(values, key, scope)});
-  const [service, setService] = useState(''), [key, setKey] = useState(''), [link, setLink] = useState(''), [replacing, setReplacing] = useState(''), [fresh, setFresh] = useState('');
+  const [service, setService] = useState(''), [key, setKey] = useState(''), [link, setLink] = useState(''), [adding, setAdding] = useState(false), [replacing, setReplacing] = useState(''), [fresh, setFresh] = useState('');
   const free = allServices.filter(item => !hub.services.includes(item)), shipped = defaultAddons(); // the wording of a built-in source's note is the site's, not what a hub happened to save
   const [ask, setAsk] = useState<{title: string; body: string; action: string; yes: () => void} | null>(null);
+  // An older saved custom source may still carry its hostname instead of the manifest's name: read it once here.
+  useEffect(() => {
+    if (scope.level !== 'hub') return;
+    const stale = hub.addons.filter(addon => addon.custom && addon.url && addon.name === addon.url.replace(/^https?:\/\//, '').split('/')[0]);
+    if (!stale.length) return;
+    let on = true;
+    void Promise.all(stale.map(async addon => {const name = await addonName(addon.url!, addon.name); return name !== addon.name ? {id: addon.id, name} : null;})).then(found => {
+      if (!on) return;
+      const names = found.filter((one): one is {id: string; name: string} => !!one);
+      if (names.length) update(next => {for (const one of names) {const item = next.addons.find(addon => addon.id === one.id); if (item) item.name = one.name;}});
+    });
+    return () => {on = false;};
+  }, [scope.level, hub.addons.map(addon => `${addon.custom ? 1 : 0}:${addon.id}:${addon.url ?? ''}:${addon.name}`).join('|')]);
   return <section>
     {ask && <Confirm title={ask.title} body={ask.body} action={ask.action} onYes={() => {const yes = ask.yes; setAsk(null); yes();}} onClose={() => setAsk(null)}/>}
     <div className="section-head"><div><h2>Sources</h2><p className="muted">Where streams come from and how they are listed.</p></div></div>
@@ -236,12 +259,15 @@ export function SourcesEditor({hub, resolved: {values, from}, scope, set, reset,
         <ul className="addons">{hub.addons.map(addon => {const absent = !!hub.missing?.includes(addon.id), on = !absent && (addon.locked || values.sources.includes(addon.id)); return <li key={addon.id}><div><strong>{addon.name}</strong><small>{absent ? 'Not offered by your AIOStreams server.' : shipped.find(item => item.id === addon.id)?.note ?? addon.note}{addon.custom && scope.level === 'hub' && <> <button type="button" className="link" onClick={() => {update(next => {next.addons = next.addons.filter(item => item.id !== addon.id); const drop = (target: {sources?: string[]}) => {if (target.sources) target.sources = target.sources.filter(item => item !== addon.id);}; drop(next.defaults); next.groups.forEach(group => drop(group.settings)); next.people.forEach(person => drop(person.settings));}); toast(`${addon.name} removed`);}}>Remove</button></>}</small></div>
           <Switch label={addon.name} checked={on} disabled={addon.locked || absent} onChange={value => set('sources', value ? [...values.sources, addon.id] : values.sources.filter(item => item !== addon.id))}/></li>;})}</ul>
         <form className="field-row" onSubmit={event => {
-          event.preventDefault(); const text = link.trim(); if (!text) return;
-          const url = text.replace(/^stremio:\/\//, 'https://'), name = url.replace(/^https?:\/\//, '').split('/')[0], id = `custom-${hash(url)}`;
+          event.preventDefault(); const text = link.trim(); if (!text || adding) return;
+          const url = text.replace(/^stremio:\/\//, 'https://'), host = url.replace(/^https?:\/\//, '').split('/')[0], id = `custom-${hash(url)}`;
           if (!/^https:\/\/\S+\/manifest\.json(\?\S*)?$/.test(url)) return toast('Paste the https address of the source’s manifest.json');
-          if (!hub.addons.some(addon => addon.id === id)) update(next => {next.addons.push({id, name, note: scope.level === 'hub' ? 'Added by link.' : 'Added by link. Remove it under Hub.', custom: true, url});});
-          set('sources', [...values.sources.filter(item => item !== id), id], `Added ${name}`); setLink('');
-        }}><input aria-label="Addon link" placeholder="Add another by its manifest link" value={link} onChange={event => setLink(event.target.value)} autoComplete="off"/><button className="ghost" disabled={!link.trim()}>Add</button></form>
+          setAdding(true);
+          void addonName(url, host).then(name => {
+            if (!hub.addons.some(addon => addon.id === id)) update(next => {next.addons.push({id, name, note: scope.level === 'hub' ? 'Added by link.' : 'Added by link. Remove it under Hub.', custom: true, url});});
+            set('sources', [...values.sources.filter(item => item !== id), id], `Added ${name}`); setLink('');
+          }).finally(() => setAdding(false));
+        }}><input aria-label="Addon link" placeholder="Add another by its manifest link" value={link} onChange={event => setLink(event.target.value)} autoComplete="off"/><button className="ghost" disabled={adding || !link.trim()}>Add</button></form>
       </Setting>
     </div>
     <h3 className="sub">How a stream is listed</h3>
