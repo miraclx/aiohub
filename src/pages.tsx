@@ -435,7 +435,7 @@ function CircleSheet({page, circle, person, own = false, manager = false, onClos
               </div>
             </div>
             {candidates.length > 0 && <div className="card circle-pick">
-              <div><h3>Add or invite people</h3><p>Pick people already in the hub. Add puts them in the circle now; Send invite asks them first.</p></div>
+              <div><h3>Add or invite from the hub</h3><p>Pick people already in the hub. Add puts them in the circle now; Send invite asks them first.</p></div>
               <PeoplePick people={choices} picked={picked.filter(id => candidates.some(who => who.id === id))} onChange={setPicked} label="People to add or invite" none="Pick people"/>
               <div className="circle-pick-actions"><button type="button" className="primary" disabled={busy || !picked.length} onClick={() => addOrInvite(false)}>Add now</button><button type="button" className="ghost" disabled={busy || !picked.length} onClick={() => addOrInvite(true)}>Send invite</button></div>
             </div>}
