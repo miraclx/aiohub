@@ -437,6 +437,8 @@ input:not([type=range]):focus { outline: 2px solid var(--accent); outline-offset
 .whose { color: inherit; text-decoration: none; }
 .whose:hover { text-decoration: underline; }
 .face { display: block; }
+/* A single person's badge is the avatar alone: a circle, never the line-height of the row around it. */
+.face.whose-badge { display: flex; line-height: 0; }
 .foot { margin-top: 18px; }
 /* Activity: where the next earlier week loads, and the line once nothing older is kept. */
 .earlier, .earlier-end { margin-top: 14px; text-align: center; }

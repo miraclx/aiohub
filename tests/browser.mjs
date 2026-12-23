@@ -3569,6 +3569,8 @@ await nobody.getByText('It signs in as Ada Two in a few seconds.', {exact: true}
       size: at && Math.round(at.width), corner: !!at && at.right > box.right && at.bottom > box.bottom && at.left < box.right && at.top < box.bottom};
   }), colours);
   for (const line of badges) if (line.signin) assert.deepEqual([line.badge, !!line.whose, line.white], [undefined, true, true], 'no badge on a sign-in, its names in bold'); else assert.ok(line.badge === line.whose?.[0] && line.colour && line.white && line.size === 16 && line.corner, JSON.stringify(line));
+  const rings = await sample.locator('ul.now .whose-badge:not(.stacked), .plays .whose-badge:not(.stacked)').evaluateAll(elements => elements.map(element => {const box = element.getBoundingClientRect(); return [Math.round(box.width), Math.round(box.height)];}));
+  assert.ok(rings.length > 0 && rings.every(([width, height]) => width === 16 && height === 16), JSON.stringify(rings));
   assert.ok(new Set(badges.map(line => line.badge).filter(Boolean)).size >= 4, 'each person their own initial'); assert.ok(badges.some(line => line.signin));
   if (shots) {await sample.setViewportSize({width: 390, height: 844}); await sample.waitForTimeout(300); await sample.screenshot({path: `${shots}/preview-activity-badges-phone.png`, fullPage: true}); await sample.setViewportSize({width: 1280, height: 820}); await sample.waitForTimeout(300); await sample.screenshot({path: `${shots}/preview-activity-badges-wide.png`, fullPage: true});}
   // A name opens that person's own Activity, each of several's their own, and so does the picture beside it, which a keyboard and a screen
