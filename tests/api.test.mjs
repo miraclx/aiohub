@@ -3167,7 +3167,7 @@ test('profile circles: a gate credential lists only its people, a person PIN is 
     assert.equal((await benSite('PUT', '/api/people/ben/avatar', {avatar: 'not-a-picture'})).status, 400);
     assert.equal((await guest('PUT', '/api/people/ben/avatar', {avatar: 'open-peeps-ada'})).status, 403);
     const presetPicture = await fetch(`${BASE}${at}/Users/${benJf}/Images/Primary`, {redirect: 'manual'});
-    assert.equal(presetPicture.status, 302); assert.equal(presetPicture.headers.get('location'), 'https://aio-avatars.miraclx.workers.dev/avatars/open-peeps-ada.png');
+    assert.equal(presetPicture.status, 302); assert.equal(presetPicture.headers.get('location'), 'https://api.dicebear.com/11.x/open-peeps/png?seed=Ada&size=128');
     assert.equal((await benSite('PUT', '/api/people/ben/avatar', {avatar: 'https://images.example/ben.png'})).status, 200);
     const externalAvatar = await fetch(`${BASE}${at}/Users/${benJf}/Images/Primary`, {redirect: 'manual'});
     assert.equal(externalAvatar.status, 302); assert.equal(externalAvatar.headers.get('location'), 'https://images.example/ben.png');
