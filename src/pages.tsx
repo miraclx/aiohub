@@ -726,7 +726,7 @@ function Connect({page, person, mine}: {page: PageProps; person: Person; mine: b
     {mine && <div className="card settings circles-pin"><ProfilePin page={page} person={person}/></div>}
     {circles.length ? <ul className="accounts">{circles.map(item => <CircleRow key={item.id} circle={item} onOpen={() => setOpenId(item.id)}/>)}</ul>
       : <p className="muted small circles-none">{mine ? 'No circle yet. Make one for people who share a TV or app sign-in, or join one with a code.' : `${person.name} isn’t in any profile circle.`}</p>}
-    <div className="card circle-action-row">
+    <div className="circle-action-row">
       <div className="circle-split" role="group" aria-label="Profile circles">
         <button type="button" className="ghost small" onClick={() => setMaking(true)}>Create</button>
         {mine && <button type="button" className="ghost small" aria-label="Join with a code" aria-expanded={joiningCode} onClick={() => setJoiningCode(!joiningCode)}>Join</button>}
