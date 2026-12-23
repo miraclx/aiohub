@@ -1386,10 +1386,17 @@ export function PersonPage(page: PageProps & {id: string; tab: string}) {
     {person.left && <div className="notice left-notice"><span>{person.name} left the hub. Nothing plays or syncs for them, and nothing of theirs is deleted, until you bring them back or remove them.</span><span className="notice-actions"><LeftActions person={person} live={live} toast={toast}/></span></div>}
     <Tabs base={`/person/${id}`} tab={tab} tabs={[['home', 'Home'], ['playback', 'Playback'], ['sources', 'Sources'], ['activity', 'Activity'], ['connect', 'Connect'], ['accounts', 'Accounts'], ['settings', 'Settings']]}/>
     <PersonSections page={page} person={person} tab={tab} mine={false}/>
-    {tab === 'settings' && <section>
-      <h3 className="sub first">Invite</h3>
-      <Invite page={page} person={person}/>
-      <h3 className="sub">{person.name} can</h3>
+    {tab === 'settings' && <section className="you-page manager-settings">
+      <div className="card settings you-profile">
+        <div className="you-id"><Avatar name={person.name} avatar={person.avatar} size={64}/><div><h3>{personName(person, false)}</h3><p className="muted small">{group.name} · {person.left ? 'left the hub' : person.joined ? 'joined' : 'hasn’t joined yet'}</p></div></div>
+      </div>
+      <h3 className="sub">Profile</h3>
+      <div className="card settings">
+        <Setting title="Name"><NameField label="Name" value={person.name} onSave={value => edit(target => {target.name = value;}, 'Renamed')}/></Setting>
+        <ChosenName page={page} person={person}/>
+        {hub.groups.length > 1 && <Setting title="Group" hint="Moving keeps their own changes and follows the new group for the rest."><select aria-label="Group" value={person.groupId} onChange={event => edit(target => {target.groupId = event.target.value;}, 'Moved')}>{hub.groups.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></Setting>}
+      </div>
+      <h3 className="sub">What they can change</h3>
       <div className="card settings">
         <Setting title="Arrange their Home" hint="Reorder rows, turn them on or off, and rank their kinds of pick."><Switch label="Arrange their Home" checked={person.can.arrange} onChange={value => edit(target => {target.can.arrange = value; if (!value) target.can.add = false;}, 'Saved')}/></Setting>
         {/* Adding a row changes Home, so it goes with arranging, as the hub holds it. */}
@@ -1398,22 +1405,21 @@ export function PersonPage(page: PageProps & {id: string; tab: string}) {
         {/* The limit itself is set under Playback (it may come from the group): named here, with the way there. */}
         {person.can.playback && <Setting title="Change their content limit" hint={<>Now {LIMIT_NAMES[resolve(hub, group, person).values.limit]}. Set it under <a className="link" href={`#/person/${id}/playback`}>Playback</a>.</>}><Switch label="Change their content limit" checked={!!person.can.limit} onChange={value => edit(target => {target.can.limit = value;}, 'Saved')}/></Setting>}
       </div>
-      <h3 className="sub">Profile</h3>
+      <h3 className="sub">Watching</h3>
+      <div className="card settings">
+        {/* Theirs to turn on, under You (learned:D-WT-1): shown here, never changed (worker/api.ts refuses the manager's PUT). */}
+        {person.joined && <Setting title="Watch together"><span className="setting-value together-open">{person.togetherOpen ? 'On' : 'Off'}</span></Setting>}
+        <Setting title="Pause playing" hint={group.paused && !person.paused ? `All of ${group.name} is paused, ${person.name} with them. Turn it off in the group’s settings.` : person.paused ? `${person.name} can browse and search, but nothing plays. Something already playing runs to its end.` : 'They can still browse and search, but nothing new plays. Their history, settings and devices stay as they are.'}><Switch label="Pause playing" checked={!!person.paused} onChange={value => edit(target => {target.paused = value;}, value ? `${person.name} is paused` : `${person.name} can play again`)}/></Setting>
+        <DailyLimit {...editor(page, group, person)}/>
+      </div>
+      <h3 className="sub">Invite</h3>
+      <Invite page={page} person={person}/>
+      <h3 className="sub">Access &amp; lifecycle</h3>
       <div className="card settings">
         {/* On how many devices they have notifications on: a count, never where they are signed in (src/push.tsx). */}
         {person.joined && MEMBER_KINDS.length > 0 && <TheirNotifications live={live} id={id}/>}
-        {/* Theirs to turn on, under You (learned:D-WT-1): shown here, never changed (worker/api.ts refuses the manager's PUT). */}
-        {person.joined && <Setting title="Watch together"><span className="setting-value together-open">{person.togetherOpen ? 'On' : 'Off'}</span></Setting>}
-        <Setting title="Name"><NameField label="Name" value={person.name} onSave={value => edit(target => {target.name = value;}, 'Renamed')}/></Setting>
-        <ChosenName page={page} person={person}/>
-        {hub.groups.length > 1 && <Setting title="Group" hint="Moving keeps their own changes and follows the new group for the rest."><select aria-label="Group" value={person.groupId} onChange={event => edit(target => {target.groupId = event.target.value;}, 'Moved')}>{hub.groups.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></Setting>}
-      </div>
-      <h3 className="sub">Access &amp; lifecycle</h3>
-      <div className="card settings">
         {person.joined && <Setting title="Forgotten password" hint={`Makes a new invite link, through which ${person.name} chooses a new password for their page. The old link stops working.${person.passkeys ? ` Their ${person.passkeys === 1 ? 'passkey is' : `${person.passkeys} passkeys are`} removed too.` : ''} Their apps stay signed in.`}><button type="button" className="ghost small" onClick={() => void live.call('POST', `/api/people/${id}/reset`, {}).then(() => live.reload()).then(() => toast('Send them the new link above. They choose a new password with it.'), fail(toast))}>Reset</button></Setting>}
         <Setting title="Make a copy" hint="A new person with the same Home, playback and permissions. Accounts and devices are not copied."><button type="button" className="ghost small" onClick={() => {setCopying(true); setName('');}}>Copy</button></Setting>
-        <Setting title="Pause playing" hint={group.paused && !person.paused ? `All of ${group.name} is paused, ${person.name} with them. Turn it off in the group’s settings.` : person.paused ? `${person.name} can browse and search, but nothing plays. Something already playing runs to its end.` : 'They can still browse and search, but nothing new plays. Their history, settings and devices stay as they are.'}><Switch label="Pause playing" checked={!!person.paused} onChange={value => edit(target => {target.paused = value;}, value ? `${person.name} is paused` : `${person.name} can play again`)}/></Setting>
-        <DailyLimit {...editor(page, group, person)}/>
       </div>
       <button type="button" className="danger" onClick={() => setRemoving(true)}>Remove {person.name}</button>
     </section>}
