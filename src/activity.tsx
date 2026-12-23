@@ -532,7 +532,7 @@ export function Activity({hub, personId: tabPerson, groupId: tabGroup, pick, toa
   const mineToUndo = (play: typeof plays[number]) => me && play.counted && play.personId === me ? () => setNotMe(play) : undefined;
   const lineOn = (play: typeof plays[number], after?: string) => <DeviceLine on={play.on} owner={name(play.personId)} where={play.where} version={play.version} after={after} beside={beside(play)} notMe={mineToUndo(play)}/>;
   // A sign-in's picture is the person (several people's: nobody's in particular).
-  const face = (play: typeof plays[number]) => {const several = !!play.people && play.people.length > 1, tile = <Avatar name={several ? '' : name(play.personId)} avatar={several ? undefined : faceOf(play.personId)} size={30} tile/>; return alone || several ? tile : <Face id={play.personId}>{tile}</Face>;};
+  const face = (play: typeof plays[number]) => {const several = !!play.people && play.people.length > 1, tile = <Avatar name={several ? '' : name(play.personId)} avatar={several ? undefined : faceOf(play.personId)} size={30}/>; return alone || several ? tile : <Face id={play.personId}>{tile}</Face>;};
   const head = <div className="activity-bar">
     {pick && hub.people.length > 1 ? <ShowPick hub={hub} picked={picked} onChange={choose}/> : <span/>}
     <button type="button" className="ghost small" onClick={() => setTurn(turn + 1)}>Refresh</button>

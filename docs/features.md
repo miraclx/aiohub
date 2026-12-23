@@ -80,7 +80,10 @@ Every feature, in brief. Each name links to the page that explains it, and every
   and history.
 - **[A TV signs in with a code](first-day.md#quick-connect).** Approved from a phone, with no password typed on a remote.
 - **[A shared TV, separate profiles](first-day.md#profile-circles).** A profile circle is one app login for a set of people; each picks
-  their own profile with an optional PIN and keeps their own Home, history and devices.
+  their own profile with an optional PIN and keeps their own Home, history and devices. Leaving or being removed keeps that device in
+  the circle picker, with the other members’ devices still signed in.
+- **[A picture from a pack or a link](first-day.md#your-page).** Choose an https image link or one from the gallery’s avatar packs,
+  and whoever runs the hub can set it for you too.
 - **[A Home of their own](running-your-hub.md#homes).** It follows their group’s, part by part, until they change it.
 - **[Continue Watching and Next Up first](running-your-hub.md#homes).** In every app, from their own history.
 - **[One meaning of watched](watching.md#what-counts-as-watched).** 80% or a tick, the same in every row, app and account.

@@ -2,6 +2,27 @@
 
 Newest first. Dates are the commit dates on `main`.
 
+## 2026-12-23
+
+- The picture picker now uses the default avatar gallery’s 78 packs (69 DiceBear styles with 8 seeds each, 8 Brand packs and Nuvio)
+  and shows each multi-pack source as collapsible pack rows: the first is open, one opens at a time, and search runs across every
+  pack in the source. A single-pack source keeps its category chips, including All. Old bundled avatar presets and their redirects
+  are gone; chosen pictures are remote https image URLs only, and avatars crop to fill their circle everywhere, including Activity’s
+  sign-in lines.
+- Whoever runs the hub can now set or clear another person’s picture. Their Settings profile header matches the person’s own You
+  header: the picture opens the picker, the display name is edited in place, and there is no second Display name row.
+- A profile circle’s join code is reusable until its 10-minute expiry. Its line on the circle sheet counts down and says Expired
+  when it runs out, and reading the link no longer rotates it silently: only New code or New link makes a new one.
+- Leaving or being removed from a profile circle no longer signs that device out. Its circle login becomes a picker gate, so the
+  remaining people can be picked without signing in again; the leaving person cannot play through the circle until they rejoin,
+  and other members’ devices stay signed in.
+- Custom stream sources added by manifest URL now show the manifest’s own name (Pithos, not its hostname), even when the source’s
+  host does not allow cross-origin browser requests or the page CSP would block them. The name is read by the hub when the source
+  is added.
+- Under Hub → General, Avatar packs is now a full-width manifest field linked to the default gallery, with Save only when changed.
+- Profile circles on Connect show Create and Join as one split control, with the join code field opening on Join.
+- Avatar pack settings save the manifest URL for the hub, and the picture sheet reads packs without bundling any artwork.
+
 ## 2026-12-20
 
 - The SubSource subtitle add-on’s own cue (its name, version and a supporter or donate note) is now taken out wherever it appears in a

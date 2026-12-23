@@ -1422,6 +1422,9 @@ test('what a group or a person changes for themselves reaches the players as the
   const mid = (await owner('GET', '/api/state')).body.hub, family = mid.groups[0], before = fake.homes.size;
   assert.equal(groupHomes().length, 0);
   assert.equal((await owner('PUT', '/api/hub', {...mid, addons: [...mid.addons, {id: 'custom-9x', name: 'example.org', note: 'Added by link.', custom: true, url: 'http://example.org/manifest.json'}]})).status, 400);
+  assert.equal((await stranger('GET', `/api/addon-name?url=${encodeURIComponent('https://example.org/manifest.json')}`)).status, 401);
+  assert.equal((await owner('GET', `/api/addon-name?url=${encodeURIComponent('http://example.org/manifest.json')}`)).status, 400);
+  assert.equal((await owner('GET', `/api/addon-name?url=${encodeURIComponent('https://example.org/not-manifest')}`)).status, 400);
   assert.equal((await owner('PUT', '/api/hub', {...mid, addons: [...mid.addons, {id: 'custom-9x', name: 'example.org', note: 'Added by link.', custom: true, url: 'https://example.org/manifest.json'}], defaults: {...mid.defaults, sources: [...mid.defaults.sources, 'custom-9x']}})).status, 200);
   assert.equal((await owner('PUT', `/api/groups/${family.id}`, {name: family.name, rows: family.rows, settings: {...family.settings, limit: 'kids', subtitles: ['French', 'Portuguese']}, v: family.v})).status, 200);
   assert.deepEqual((await owner('POST', '/api/sync', {})).body, {state: 'ok'}); assert.equal(fake.homes.size, before + 1); assert.equal(groupHomes().length, 1);
@@ -3162,15 +3165,16 @@ test('profile circles: a gate credential lists only its people, a person PIN is 
     assert.equal((await owner('PUT', '/api/people/ben/alias', {name: 'Bennie'})).status, 200);
     assert.equal((await owner('GET', '/api/state')).body.hub.circles.find(circle => circle.id === c1.id).members.find(member => member.id === 'ben').name, `${benn.name} (Bennie)`);
     assert.equal((await benSite('PUT', '/api/people/ben/alias', {name: 'Benny'})).status, 200);
-    // A chosen preset picture is theirs to set and clear; it comes back as the app's Primary image.
-    assert.equal((await benSite('PUT', '/api/people/ben/avatar', {avatar: 'open-peeps-ada'})).status, 200);
-    assert.equal((await benSite('PUT', '/api/people/ben/avatar', {avatar: 'not-a-picture'})).status, 400);
-    assert.equal((await guest('PUT', '/api/people/ben/avatar', {avatar: 'open-peeps-ada'})).status, 403);
-    const presetPicture = await fetch(`${BASE}${at}/Users/${benJf}/Images/Primary`, {redirect: 'manual'});
-    assert.equal(presetPicture.status, 302); assert.equal(presetPicture.headers.get('location'), 'https://api.dicebear.com/11.x/open-peeps/png?seed=Ada&size=128');
+    // A chosen picture is theirs or the manager's to set and clear; it comes back as the app's Primary image.
     assert.equal((await benSite('PUT', '/api/people/ben/avatar', {avatar: 'https://images.example/ben.png'})).status, 200);
+    assert.equal((await benSite('PUT', '/api/people/ben/avatar', {avatar: 'not-a-picture'})).status, 400);
+    assert.equal((await benSite('PUT', '/api/people/ben/avatar', {avatar: 'open-peeps-ada'})).status, 400);
+    assert.equal((await guest('PUT', '/api/people/ben/avatar', {avatar: 'https://images.example/guest.png'})).status, 403);
     const externalAvatar = await fetch(`${BASE}${at}/Users/${benJf}/Images/Primary`, {redirect: 'manual'});
     assert.equal(externalAvatar.status, 302); assert.equal(externalAvatar.headers.get('location'), 'https://images.example/ben.png');
+    assert.equal((await owner('PUT', '/api/people/ben/avatar', {avatar: 'https://images.example/manager.png'})).status, 200);
+    const managerAvatar = await fetch(`${BASE}${at}/Users/${benJf}/Images/Primary`, {redirect: 'manual'});
+    assert.equal(managerAvatar.status, 302); assert.equal(managerAvatar.headers.get('location'), 'https://images.example/manager.png');
     assert.equal((await benSite('PUT', '/api/people/ben/avatar', {avatar: ''})).status, 200);
     assert.equal((await benSite('GET', '/api/state')).body.hub.people.find(one => one.id === 'ben').avatar, undefined);
     assert.equal((await benSite('GET', '/api/state')).body.hub.circles.find(circle => circle.id === c1.id).members.find(member => member.id === 'ben').name, 'Benny');
@@ -3192,11 +3196,12 @@ test('profile circles: a gate credential lists only its people, a person PIN is 
     assert.equal((await owner('POST', '/api/circles/code', {code: firstLink.body.code})).status, 403);
     const secondLink = await guest('POST', `/api/circles/${c1.id}/link`, {}); assert.equal(secondLink.status, 200); assert.notEqual(secondLink.body.link, firstLink.body.link); assert.match(secondLink.body.code, /^\d{6}$/); assert.notEqual(secondLink.body.code, firstLink.body.code);
     assert.equal((await benSite('POST', '/api/circles/code', {code: firstLink.body.code})).status, 404);
-    // The code expires after ten minutes (circle_links.code_expires); reopening Link makes a fresh one while the link stays.
+    // The code expires after ten minutes (circle_links.code_expires); reading the link shows it expired, and only New code makes a fresh one while the link stays.
+    assert.ok(secondLink.body.expires > Math.floor(Date.now() / 1000));
     sql(`UPDATE circle_links SET code_expires = 0 WHERE circle = '${c1.id}'`);
     assert.equal((await benSite('POST', '/api/circles/code', {code: secondLink.body.code})).status, 404, 'an expired code does not let anyone in');
-    const refreshed = await guest('GET', `/api/circles/${c1.id}/link`); assert.equal(refreshed.status, 200); assert.equal(refreshed.body.link, secondLink.body.link); assert.match(refreshed.body.code, /^\d{6}$/); assert.notEqual(refreshed.body.code, secondLink.body.code);
-    const freshCode = await guest('POST', `/api/circles/${c1.id}/code`, {}); assert.equal(freshCode.status, 200); assert.equal(freshCode.body.link, secondLink.body.link); assert.match(freshCode.body.code, /^\d{6}$/); assert.notEqual(freshCode.body.code, refreshed.body.code);
+    const refreshed = await guest('GET', `/api/circles/${c1.id}/link`); assert.equal(refreshed.status, 200); assert.equal(refreshed.body.link, secondLink.body.link); assert.equal(refreshed.body.code, secondLink.body.code); assert.equal(refreshed.body.expires, 0);
+    const freshCode = await guest('POST', `/api/circles/${c1.id}/code`, {}); assert.equal(freshCode.status, 200); assert.equal(freshCode.body.link, secondLink.body.link); assert.match(freshCode.body.code, /^\d{6}$/); assert.notEqual(freshCode.body.code, refreshed.body.code); assert.ok(freshCode.body.expires > Math.floor(Date.now() / 1000));
     assert.deepEqual((await benSite('POST', '/api/circles/code', {code: freshCode.body.code})).body, {circle: {id: c1.id, name: 'Test Circle'}, joined: true, already: true});
     const linkToken = secondLink.body.link.split('/circle/')[1];
     assert.equal((await benSite('POST', '/api/circles/link', {token: firstToken})).status, 404);
@@ -3207,7 +3212,7 @@ test('profile circles: a gate credential lists only its people, a person PIN is 
     const gateToken = gate.body.AccessToken; assert.match(gateToken, /^cg/);
     assert.ok(gate.body.User.Id.startsWith('circle-') && gate.body.User.Id !== adaJf && gate.body.User.Id !== benJf);
     assert.notEqual(gate.body.User.Name.toLowerCase(), c1User.toLowerCase()); assert.equal(gate.body.User.EnableAutoLogin, false);
-    assert.equal((await call('GET', '/Users/Me', undefined, gateToken)).status, 401);
+    const gateMe = await call('GET', '/Users/Me', undefined, gateToken); assert.equal(gateMe.status, 200); assert.match(gateMe.body.Id, /^circle-/);
     assert.equal((await call('GET', '/Users/Public')).status, 200); assert.deepEqual((await call('GET', '/Users/Public')).body, []);
     const roster = await call('GET', '/AIOStreams/Users', undefined, gateToken); assert.equal(roster.status, 200);
     assert.deepEqual(roster.body.map(entry => entry.user.Name), [adav.name, 'Benny']); assert.deepEqual(roster.body.map(entry => entry.user.Id), [adaJf, benJf]);
@@ -3277,7 +3282,12 @@ test('profile circles: a gate credential lists only its people, a person PIN is 
     // A person's app username is their given name slugified; circle- is kept for circles.
     const reserved = await owner('PUT', '/api/people/reserved', {name: 'Circle Test', groupId: 'family', rows: null, settings: {}, can: {arrange: true, add: true, playback: true}, trakt: false, lists: false});
     assert.equal(reserved.status, 400); assert.match(reserved.body.message, /circle-/);
+    // Removing a member likewise keeps their device as a picker gate for the remaining people.
+    const rmGate = await call('POST', '/Users/AuthenticateByName', {Username: c1User, Pw: c1Pass}, undefined, 'circle-rm'); assert.equal(rmGate.status, 200);
+    const rmPick = await call('POST', '/AIOStreams/Token', {UserId: benJf}, rmGate.body.AccessToken, 'circle-rm'); assert.equal(rmPick.status, 200);
     assert.equal((await owner('DELETE', `/api/circles/${c1.id}/members/ben`)).status, 200);
+    const rmRoster = await call('GET', '/AIOStreams/Users', undefined, rmPick.body.AccessToken, 'circle-rm'); assert.equal(rmRoster.status, 200); assert.deepEqual(rmRoster.body.map(entry => entry.user.Id), [adaJf]);
+    assert.match((await call('GET', '/Users/Me', undefined, rmPick.body.AccessToken, 'circle-rm')).body.Id, /^circle-/);
     assert.equal((await benSite('GET', '/api/state')).body.hub.circles.some(circle => circle.id === c1.id), false);
     assert.equal((await guest('GET', '/api/state')).body.hub.circles.find(circle => circle.id === c1.id).members.length, 1);
     assert.equal((await benSite('GET', `/api/circles/${c1.id}/credentials`)).status, 403);
@@ -3300,10 +3310,17 @@ test('profile circles: a gate credential lists only its people, a person PIN is 
     const twoManagers = (await guest('GET', '/api/state')).body.hub.circles.find(circle => circle.id === c2.id);
     assert.equal(twoManagers.canManage, true); assert.deepEqual(twoManagers.members.map(member => [member.id, member.manager]).sort(), [['ada', true], ['ben', true]]);
     const gateC2 = await call('POST', '/Users/AuthenticateByName', {Username: made2.body.username, Pw: made2.body.password}, undefined, 'circle-tv-2b'); assert.equal(gateC2.status, 200);
+    const gateBen = await call('POST', '/Users/AuthenticateByName', {Username: made2.body.username, Pw: made2.body.password}, undefined, 'circle-tv-2b-ben'); assert.equal(gateBen.status, 200);
+    const pickedBen = await call('POST', '/AIOStreams/Token', {UserId: benJf}, gateBen.body.AccessToken, 'circle-tv-2b-ben'); assert.equal(pickedBen.status, 200);
+    const benCircleToken = pickedBen.body.AccessToken;
     const gatesBeforeLeave = sql(`SELECT count(*) AS n FROM circle_gates WHERE circle = '${c2.id}'`)[0].n;
     assert.equal((await benSite('POST', `/api/circles/${c2.id}/leave`, {})).status, 200);
     const afterLeave = (await guest('GET', '/api/state')).body.hub.circles.find(circle => circle.id === c2.id); assert.equal(afterLeave.members.length, 1); assert.equal(afterLeave.members[0].id, 'ada'); assert.equal(afterLeave.members[0].manager, true);
-    assert.equal(sql(`SELECT count(*) AS n FROM circle_gates WHERE circle = '${c2.id}'`)[0].n, gatesBeforeLeave, 'a member leaving leaves other gates alone');
+    assert.equal(sql(`SELECT count(*) AS n FROM circle_gates WHERE circle = '${c2.id}'`)[0].n, gatesBeforeLeave + 1, 'the leaving device becomes a picker gate and other gates stay');
+    const leavesRoster = await call('GET', '/AIOStreams/Users', undefined, benCircleToken, 'circle-tv-2b-ben'); assert.equal(leavesRoster.status, 200); assert.deepEqual(leavesRoster.body.map(entry => entry.user.Id), [adaJf]);
+    const leavesMe = await call('GET', '/Users/Me', undefined, benCircleToken, 'circle-tv-2b-ben'); assert.equal(leavesMe.status, 200); assert.match(leavesMe.body.Id, /^circle-/);
+    const leavesItems = await call('GET', '/Items', undefined, benCircleToken, 'circle-tv-2b-ben'); assert.equal(leavesItems.status, 200); assert.deepEqual(leavesItems.body.Items, []);
+    const pickedOther = await call('POST', '/AIOStreams/Token', {UserId: adaJf, Pw: '123456'}, benCircleToken, 'circle-tv-2b-ben'); assert.equal(pickedOther.status, 200); assert.notEqual(pickedOther.body.AccessToken, benCircleToken);
     assert.equal((await call('GET', '/AIOStreams/Users', undefined, gateC2.body.AccessToken, 'circle-tv-2b')).status, 200, 'the other gate still works');
     assert.equal((await owner('DELETE', `/api/circles/${c2.id}`)).status, 200); circles.splice(circles.indexOf(c2.id), 1);
     assert.equal((await guest('GET', '/api/state')).body.hub.circles.some(circle => circle.id === c2.id), false);
@@ -3312,7 +3329,7 @@ test('profile circles: a gate credential lists only its people, a person PIN is 
     await benSite('PUT', '/api/people/ben/alias', {name: ''}).catch(() => {});
     await guest('DELETE', '/api/people/ada/pin').catch(() => {});
     for (const id of circles) await owner('DELETE', `/api/circles/${id}`).catch(() => {});
-    restoreAttempts(); sql("DELETE FROM attempts WHERE key LIKE 'circle-pin:%' OR key LIKE 'quick-pin:%' OR key LIKE 'quick-circle:%' OR key LIKE 'circle-code:%'"); sql("DELETE FROM circle_gates WHERE device LIKE 'circle-tv%' OR device = 'quick-tv'"); sql("DELETE FROM devices WHERE device LIKE 'circle-tv%' OR device = 'quick-tv'");
+    restoreAttempts(); sql("DELETE FROM attempts WHERE key LIKE 'circle-pin:%' OR key LIKE 'quick-pin:%' OR key LIKE 'quick-circle:%' OR key LIKE 'circle-code:%'"); sql("DELETE FROM circle_gates WHERE device LIKE 'circle-tv%' OR device = 'quick-tv' OR device = 'circle-rm'"); sql("DELETE FROM devices WHERE device LIKE 'circle-tv%' OR device = 'quick-tv' OR device = 'circle-rm'");
   }
 });
 test('audio and subtitle settings reach every AIOStreams user and configuration read, and overwrite what an app tries to save, while other configuration stays', async () => {

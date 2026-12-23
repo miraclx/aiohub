@@ -1,6 +1,6 @@
 // The site's own API: managers' accounts, the hub they run, and what an invited person may change about themselves.
 // What reaches the streaming server goes through ./native.
-import {AVATAR_GALLERY_URL, isAvatarPreset, isAvatarUrl} from '../src/avatars';
+import {AVATAR_GALLERY_URL, isAvatarUrl} from '../src/avatars';
 import {NO_ANSWER, carry, plan, sendingSince, synced} from './carry';
 import {skip, skippedOf} from './drift';
 import {ACCENTS, HUB_NEED, LEFT_SAID, MEMBER_KINDS, busySaid, heardNow, movedOn, hubNeedsOf, hubReached, inAbout, leftOf, needsOf as needsOfPeople, actsOn, untilReset, SIGNIN_LAST} from '../src/data';
@@ -548,27 +548,27 @@ const circleCode = async (env: Env, hub: string) => {
   return bad(500, 'Could not make a join code just now. Try again.');
 };
 async function newCircleLink(env: Env, hub: string, circle: string, origin: string) {
-  const token = newToken('ci'), code = await circleCode(env, hub), at = now();
+  const token = newToken('ci'), code = await circleCode(env, hub), at = now(), expires = at + CIRCLE_CODE_SECONDS;
   await env.DB.batch([env.DB.prepare('DELETE FROM circle_links WHERE hub = ? AND circle = ?').bind(hub, circle),
-    env.DB.prepare('INSERT INTO circle_links (id, hub, circle, created, code, code_expires) VALUES (?, ?, ?, ?, ?, ?)').bind(await sha(token), hub, circle, at, code, at + CIRCLE_CODE_SECONDS), await putSecret(env, hub, `#circle:${circle}`, 'invite', token)]);
-  return {link: circleLinkFor(origin, token), code};
+    env.DB.prepare('INSERT INTO circle_links (id, hub, circle, created, code, code_expires) VALUES (?, ?, ?, ?, ?, ?)').bind(await sha(token), hub, circle, at, code, expires), await putSecret(env, hub, `#circle:${circle}`, 'invite', token)]);
+  return {link: circleLinkFor(origin, token), code, expires};
 }
 async function newCircleCode(env: Env, hub: string, circle: string, origin: string) {
   const token = await getSecret<string>(env, hub, `#circle:${circle}`, 'invite');
   if (!token) return await newCircleLink(env, hub, circle, origin);
-  const code = await circleCode(env, hub), at = now();
-  const updated = await env.DB.prepare('UPDATE circle_links SET code = ?, code_expires = ? WHERE id = ? AND hub = ? AND circle = ?').bind(code, at + CIRCLE_CODE_SECONDS, await sha(token), hub, circle).run();
-  return updated.meta.changes ? {link: circleLinkFor(origin, token), code} : await newCircleLink(env, hub, circle, origin);
+  const code = await circleCode(env, hub), at = now(), expires = at + CIRCLE_CODE_SECONDS;
+  const updated = await env.DB.prepare('UPDATE circle_links SET code = ?, code_expires = ? WHERE id = ? AND hub = ? AND circle = ?').bind(code, expires, await sha(token), hub, circle).run();
+  return updated.meta.changes ? {link: circleLinkFor(origin, token), code, expires} : await newCircleLink(env, hub, circle, origin);
 }
 async function circleLinkOf(env: Env, hub: string, circle: string, origin: string) {
   const token = await getSecret<string>(env, hub, `#circle:${circle}`, 'invite');
   if (token) {
     const row = await env.DB.prepare('SELECT code, code_expires FROM circle_links WHERE id = ? AND hub = ? AND circle = ?').bind(await sha(token), hub, circle).first<{code: string; code_expires: number}>();
+    if (row?.code) return {link: circleLinkFor(origin, token), code: row.code, expires: row.code_expires};
     if (row) {
-      if (row.code && row.code_expires > now()) return {link: circleLinkFor(origin, token), code: row.code};
-      const code = await circleCode(env, hub);
-      await env.DB.prepare('UPDATE circle_links SET code = ?, code_expires = ? WHERE id = ? AND hub = ? AND circle = ?').bind(code, now() + CIRCLE_CODE_SECONDS, await sha(token), hub, circle).run();
-      return {link: circleLinkFor(origin, token), code};
+      const code = await circleCode(env, hub), expires = now() + CIRCLE_CODE_SECONDS;
+      await env.DB.prepare('UPDATE circle_links SET code = ?, code_expires = ? WHERE id = ? AND hub = ? AND circle = ?').bind(code, expires, await sha(token), hub, circle).run();
+      return {link: circleLinkFor(origin, token), code, expires};
     }
   }
   return await newCircleLink(env, hub, circle, origin);
@@ -614,6 +614,17 @@ async function forgetCircles(env: Env, hub: string, id: string) {
   for (const one of left.results) if (one.circle) writes.push(env.DB.prepare('DELETE FROM devices WHERE hub = ? AND circle = ? AND person = ?').bind(hub, one.circle, id));
   writes.push(env.DB.prepare('DELETE FROM circle_members WHERE hub = ? AND person = ?').bind(hub, id), env.DB.prepare('DELETE FROM circle_managers WHERE hub = ? AND person = ?').bind(hub, id), env.DB.prepare('DELETE FROM circle_invites WHERE hub = ? AND (person = ? OR by = ?)').bind(hub, id, id), env.DB.prepare('DELETE FROM person_pins WHERE hub = ? AND person = ?').bind(hub, id));
   return {writes, forget: [...forget]};
+}
+/* A member who leaves or is removed stops playing at once, but their device keeps the circle login as a picker gate: the remaining
+   people can be picked without signing in again. Other members' devices are untouched. */
+const CIRCLE_PICKER_FOR = 30 * 86400;
+async function keepCirclePicker(env: Env, hub: string, circle: string, person: string) {
+  const rows = await env.DB.prepare('SELECT id, device, app, name, created FROM devices WHERE hub = ? AND circle = ? AND person = ?').bind(hub, circle, person).all<{id: string; device: string; app: string; name: string; created: number}>();
+  const at = now(), expires = at + CIRCLE_PICKER_FOR;
+  return [
+    ...rows.results.map(row => env.DB.prepare('INSERT OR REPLACE INTO circle_gates (id, hub, circle, device, app, name, expires, created) VALUES (?, ?, ?, ?, ?, ?, ?, ?)').bind(row.id, hub, circle, row.device, row.app, row.name, expires, row.created || at)),
+    env.DB.prepare('DELETE FROM devices WHERE hub = ? AND circle = ? AND person = ?').bind(hub, circle, person),
+  ];
 }
 /* Rotate a circle's password (the username stays) and let go of every gate and person token it issued. */
 async function rotateCircle(env: Env, hub: string, circle: CircleRow) {
@@ -738,7 +749,7 @@ async function circleAction(request: Request, env: Env, who: Who, id: string | u
     }
     if (lastManager) bad(409, 'You are the last manager. Make someone else a manager before you leave.');
     await env.DB.batch([
-      env.DB.prepare('DELETE FROM devices WHERE hub = ? AND circle = ? AND person = ?').bind(hub, id, person),
+      ...await keepCirclePicker(env, hub, id, person),
       env.DB.prepare('DELETE FROM circle_members WHERE hub = ? AND circle = ? AND person = ?').bind(hub, id, person),
       env.DB.prepare('DELETE FROM circle_managers WHERE hub = ? AND circle = ? AND person = ?').bind(hub, id, person),
     ]);
@@ -764,7 +775,7 @@ async function circleAction(request: Request, env: Env, who: Who, id: string | u
     }
     if (got.managers.includes(rest) && got.managers.length <= 1) bad(409, 'A circle needs at least one manager. Make someone else a manager first.');
     await env.DB.batch([
-      env.DB.prepare('DELETE FROM devices WHERE hub = ? AND circle = ? AND person = ?').bind(hub, id, rest),
+      ...await keepCirclePicker(env, hub, id, rest),
       env.DB.prepare('DELETE FROM circle_members WHERE hub = ? AND circle = ? AND person = ?').bind(hub, id, rest),
       env.DB.prepare('DELETE FROM circle_managers WHERE hub = ? AND circle = ? AND person = ?').bind(hub, id, rest),
     ]);
@@ -1252,11 +1263,11 @@ async function personAction(request: Request, env: Env, who: Who, id: string, ac
     await env.DB.prepare('UPDATE people SET data = ?, version = version + 1 WHERE hub = ? AND id = ?').bind(JSON.stringify(data), hub, id).run();
     return {alias: alias || null};
   }
-  // A chosen picture: theirs alone to set or clear. A preset id or an https image URL; apps get it through the image route.
+  // A chosen picture: theirs or the manager's to set or clear. An https image URL; apps get it through the image route.
   if (action === 'avatar' && request.method === 'PUT') {
-    if (who.person !== id) bad(403, `Only ${row.name} can choose their picture.`);
+    if (who.person && who.person !== id) bad(403, `Only ${row.name} or whoever runs the hub can choose their picture.`);
     const avatar = typeof body.avatar === 'string' ? body.avatar.trim() : bad(400, 'Choose a picture');
-    if (avatar && !isAvatarPreset(avatar) && !isAvatarUrl(avatar)) bad(400, 'Choose one of the pictures or paste an https:// image link.');
+    if (avatar && !isAvatarUrl(avatar)) bad(400, 'Paste an https:// image link.');
     const data = JSON.parse(row.data) as PersonData;
     if (avatar) data.avatar = avatar; else delete data.avatar;
     await env.DB.prepare('UPDATE people SET data = ?, version = version + 1 WHERE hub = ? AND id = ?').bind(JSON.stringify(data), hub, id).run();
@@ -2609,6 +2620,15 @@ async function routed(request: Request, env: Env, url: URL, ctx?: ExecutionConte
       const out = reply({}, 200, cookie(who.manager.token, MONTH)); out.headers.append('set-cookie', cookie('', 0, KEPT)['set-cookie']); return out;
     }
     if (!who) return reply({message: 'Sign in first'}, 401);
+    // A custom source added by its manifest link: read its name here so the page's CSP and a host without CORS cannot block it.
+    if (first === 'addon-name' && method === 'GET') {
+      const target = packManifest(url.searchParams.get('url') ?? '') ?? bad(400, 'That is not a manifest.json address');
+      if (!/\/manifest\.json(?:\?|$)/.test(target)) bad(400, 'That is not a manifest.json address');
+      const res = await fetch(target, {headers: {accept: 'application/json', 'user-agent': 'AIOHub/1.0'}, redirect: 'manual', signal: AbortSignal.timeout(8000)}).catch(() => null);
+      if (!res?.ok) return reply({name: ''});
+      const manifest = await res.json().catch(() => null) as {name?: unknown} | null;
+      return reply({name: typeof manifest?.name === 'string' ? manifest.name.trim().replace(/[\u0000-\u001f<>]/g, '').slice(0, 80) : ''});
+    }
     // Avatar packs: the manifest is fetched from the hub's chosen pack source by this site, so a stale Home Screen CSP or a pack host
     // without CORS cannot block the picture picker. Images still come from their own https addresses. No shared cache: each hub's
     // manifest can differ.

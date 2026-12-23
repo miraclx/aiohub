@@ -774,7 +774,7 @@ assert.deepEqual(await owner.locator('.rows .row[data-place] .mark.picked').allT
 // Rows switched off stay in the list where they are, greyed, their switch off, with their grip to plan the order (learned:D-HM-3):
 // no section of their own, on the page or in Add row.
 assert.equal(await owner.getByText('Not on Home').count(), 0); assert.equal(await owner.locator('.off-rows').count(), 0);
-assert.deepEqual((await owner.locator('.rows .row.off h3').allTextContents()).sort(), ['New for you', 'Popular Movies', 'Popular Shows', 'Up Next']);
+assert.deepEqual((await owner.locator('.rows .row.off h3').allTextContents()).sort(), ['Lists I liked', 'My lists', 'New for you', 'Popular Movies', 'Popular Shows', 'Up Next']);
 for (const name of ['Up Next', 'Popular Movies']) {const line = owner.locator('.rows .row.off', {has: owner.locator('h3', {hasText: new RegExp(`^${name}$`)})});
   assert.equal(await line.getByRole('switch', {name: `Show ${name} on Home`}).getAttribute('aria-checked'), 'false'); await line.getByRole('button', {name: `Move ${name}`}).waitFor();}
 await owner.locator('.rows .row.off', {hasText: 'New for you'}).getByText('Fills for each person from Trakt, or from what they watch in their apps and their watchlist').waitFor();
@@ -2307,7 +2307,7 @@ await owner.goto(BASE + '/#/hub/health'); await owner.getByRole('heading', {name
 assert.deepEqual(await owner.locator('main h2').allTextContents(), ['Today', 'Servers', 'Background work', 'Notifications', 'Refresh address']);
 if (shots) {for (const [w, h] of [[1280, 900], [390, 844]]) {await owner.setViewportSize({width: w, height: h}); await owner.waitForTimeout(300); await owner.screenshot({path: `${shots}/tier-health-${w}.png`, fullPage: true}); assert.equal(await owner.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);} await owner.setViewportSize({width: 1280, height: 900});}
 await owner.goto(BASE + '/#/hub/general'); await owner.getByRole('heading', {name: 'Backup', level: 2}).waitFor(); await shot(owner, '16c-general-wide');
-assert.deepEqual(await owner.locator('main h2').allTextContents(), ['Name', 'Backup', 'Advanced']);
+assert.deepEqual(await owner.locator('main h2').allTextContents(), ['Name', 'Avatar packs', 'Backup', 'Advanced']);
 await owner.goto(BASE + '/#/hub/status'); await owner.getByRole('heading', {name: 'Background work'}).waitFor();
 // The Servers block: a list for each side, the first in use (the site's usual server here, as the hub names none), with how it is doing,
 // from the app calls that passed through (worker/servers.ts; spans put in directly here). Each other row says how ready it is. As Home's
@@ -3017,7 +3017,7 @@ assert.equal(await guest.locator('dialog.sheet .about-row').textContent(), 'Your
   assert.deepEqual(sent.at(-1)?.home.find(change => change.id === 'trakt-lists').folders, [{id: 'trakt-mine.502', hidden: true}]);}
 await guest.getByRole('button', {name: 'Check my lists now'}).click(); await toast(guest).filter({hasText: 'Checking your lists. Your apps have them in a few minutes.'}).waitFor();
 assert.deepEqual(askedNow, [['/api/people/ada/foryou/for-you-1', {use: 'top10:movie'}], ['/api/people/ada/foryou/for-you-1', {keep: true}], ['/api/people/ada/foryou/for-you-2', {never: true}], ['/api/people/ada/shelf', {}]]);
-await guest.unrouteAll({behavior: 'wait'}); await guest.reload(); await guest.locator('.rows li').first().waitFor(); assert.equal(await rowOf('My lists').count(), 0);
+await guest.unrouteAll({behavior: 'wait'}); await guest.reload(); await guest.locator('.rows li').first().waitFor(); assert.equal(await rowOf('My lists').count(), 1); assert.equal(await rowOf('My lists').locator('.covers span').count(), 0);
 // Less of a kind moves it one step down her own order of kinds; under Kinds of pick she drags the kinds into order, switches them,
 // lets a title left out count again, and resets all of it to her group's.
 await guest.route('**/api/state', forYouState(false)); askedNow.length = 0;
@@ -3386,7 +3386,7 @@ await nobody.getByText('It signs in as Ada Two in a few seconds.', {exact: true}
   assert.equal(await guest.getByLabel('Circle on the TV').count(), 0);
   const personal = await tvAsks(); await guest.getByLabel('Quick Connect code').fill(personal.Code); await guest.getByRole('button', {name: 'Approve'}).click();
   await toast(guest).filter({hasText: 'Quick Connect approved'}).waitFor(); assert.equal(await tvIn(personal), true);
-  await guest.getByRole('button', {name: '+ New circle'}).click(); const newSheet = guest.getByRole('dialog', {name: 'New circle'}); await newSheet.getByLabel('Circle name').fill('Family TV'); await newSheet.getByRole('button', {name: 'Make circle'}).click();
+  await guest.getByRole('button', {name: 'Create', exact: true}).click(); const newSheet = guest.getByRole('dialog', {name: 'New circle'}); await newSheet.getByLabel('Circle name').fill('Family TV'); await newSheet.getByRole('button', {name: 'Make circle'}).click();
   await toast(guest).filter({hasText: 'Family TV made'}).waitFor(); const sheet = guest.getByRole('dialog', {name: 'Family TV'}); await sheet.waitFor();
   await sheet.locator('.creds code').filter({hasText: /^circle-family-tv$/}).waitFor(); await sheet.getByRole('button', {name: 'Show'}).waitFor({state: 'visible'});
   assert.equal(await sheet.locator('.creds code').filter({hasText: /^\d/}).count(), 0, 'the circle password starts hidden');
@@ -3420,7 +3420,7 @@ await nobody.getByText('It signs in as Ada Two in a few seconds.', {exact: true}
   await sheet.getByRole('button', {name: 'Close'}).click(); await sheet.waitFor({state: 'detached'}); await guest.locator('.accounts li', {hasText: 'Family TV'}).waitFor();
   await wide(guest, 'connect-own-wide'); await shot(guest, 'connect-own-phone');
   // Bo joins from Connect by typing the shared code, and sees the circle with its credentials but no owner controls.
-  await bo.goto(BASE + '/#/me/connect'); await bo.reload(); await bo.getByRole('heading', {name: 'Connect', exact: true}).waitFor(); await bo.getByLabel('Circle join code').fill(joinCode); await bo.getByRole('button', {name: 'Join', exact: true}).click();
+  await bo.goto(BASE + '/#/me/connect'); await bo.reload(); await bo.getByRole('heading', {name: 'Connect', exact: true}).waitFor(); await bo.getByRole('button', {name: 'Join with a code'}).click(); await bo.getByLabel('Circle join code').fill(joinCode); await bo.getByRole('button', {name: 'Join', exact: true}).click();
   await toast(bo).filter({hasText: 'Joined Family TV'}).waitFor(); await bo.locator('.accounts li', {hasText: 'Family TV'}).getByRole('button', {name: 'Open Family TV'}).click(); const boSheet = bo.getByRole('dialog', {name: 'Family TV'}); await boSheet.waitFor();
   await boSheet.locator('.creds code').filter({hasText: /^circle-family-tv$/}).waitFor(); assert.equal(await boSheet.getByRole('button', {name: 'Rotate'}).count(), 0); assert.equal(await boSheet.getByRole('heading', {name: 'Invite people'}).count(), 0); await boSheet.getByRole('button', {name: 'Leave', exact: true}).waitFor(); await boSheet.getByRole('button', {name: 'Close'}).click();
   // The manager sees the same Connect tab for Ada, and administers her circles fully: login, invites, adding people, order and cleanup.
@@ -3439,7 +3439,7 @@ await nobody.getByText('It signs in as Ada Two in a few seconds.', {exact: true}
   const managedSheet = owner.getByRole('dialog', {name: 'Kids TV'}); await managedSheet.waitFor(); await managedSheet.locator('.creds code').filter({hasText: /^circle-kids-tv$/}).waitFor(); await managedSheet.getByRole('button', {name: 'Show'}).waitFor({state: 'visible'});
   await managedSheet.getByRole('radio', {name: 'People', exact: true}).click(); await managedSheet.getByRole('heading', {name: 'Invite people', exact: true}).waitFor(); await managedSheet.getByRole('heading', {name: 'Bo', exact: true}).waitFor();
   assert.equal(await managedSheet.getByRole('heading', {name: 'Add people', exact: true}).count(), 0);
-  await managedSheet.getByRole('button', {name: /People to add or invite/}).click(); await managedSheet.getByRole('checkbox', {name: 'Ada', exact: true}).check(); await managedSheet.getByRole('button', {name: 'Add now', exact: true}).click();
+  await managedSheet.getByRole('button', {name: /People to add or invite/}).click(); await managedSheet.getByRole('checkbox', {name: 'Ada', exact: true}).check(); await managedSheet.getByRole('heading', {name: 'Invite people', exact: true}).click(); await managedSheet.getByRole('button', {name: 'Add now', exact: true}).click();
   await toast(owner).filter({hasText: 'Ada added to Kids TV'}).waitFor(); await managedSheet.getByRole('heading', {name: 'Ada', exact: true}).waitFor();
   if (shots) {await owner.setViewportSize({width: 1280, height: 900}); await owner.waitForTimeout(250); await owner.screenshot({path: `${shots}/circle-managed-sheet-wide.png`}); await owner.setViewportSize({width: 390, height: 844});}
   await managedSheet.getByRole('button', {name: 'Close'}).click(); await managedSheet.waitFor({state: 'detached'});
@@ -3470,14 +3470,16 @@ await nobody.getByText('It signs in as Ada Two in a few seconds.', {exact: true}
   // A picture from a pack shows in the hub and in apps; clearing it goes back to the initial.
   const packsData = {packs: [
     {id: 'nuvio', name: 'Nuvio', source: 'Nuvio', items: [{id: 'quinn', name: 'Quinn', category: 'portraits', url: 'https://example.test/quinn.png', file: 'portraits/quinn.png'}]},
-    {id: 'jellyfin-nf', name: 'Netflix', source: 'Jellyfin packs', items: [{id: 'nf-1', name: 'One Piece', url: 'https://example.test/one-piece.png', file: 'nf-1.png'}]},
-    {id: 'jellyfin-dp', name: 'Disney+', source: 'Jellyfin packs', items: [{id: 'dp-1', name: 'Mickey', url: 'https://example.test/mickey.png', file: 'dp-1.png'}]},
+    {id: 'brand-nf', name: 'Netflix', source: 'Brand packs', items: [{id: 'nf-1', name: 'One Piece', url: 'https://example.test/one-piece.png', file: 'nf-1.png'}]},
+    {id: 'brand-dp', name: 'Disney+', source: 'Brand packs', items: [{id: 'dp-1', name: 'Mickey', url: 'https://example.test/mickey.png', file: 'dp-1.png'}]},
   ]};
   await guest.route('**/api/avatars', route => route.fulfill({status: 200, contentType: 'application/json', headers: {'access-control-allow-origin': '*'}, body: JSON.stringify(packsData)}));
-  await guest.route('https://example.test/**', route => route.fulfill({status: 200, contentType: 'image/png', body: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64')}));
+  const tinyPng = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64');
+  await guest.route('https://example.test/**', route => route.fulfill({status: 200, contentType: 'image/png', body: tinyPng}));
+  await owner.route('https://example.test/**', route => route.fulfill({status: 200, contentType: 'image/png', body: tinyPng}));
   await guest.getByRole('button', {name: 'Edit picture', exact: true}).click(); const pictures = guest.getByRole('dialog', {name: 'Picture'}); await pictures.waitFor();
   assert.equal(await pictures.getByRole('radio', {name: 'Characters', exact: true}).count(), 0, 'packs only, no bundled character tab');
-  await pictures.getByRole('button', {name: 'Jellyfin packs', exact: true}).click(); await pictures.getByRole('button', {name: 'Netflix', exact: true}).click(); await pictures.getByRole('button', {name: 'One Piece', exact: true}).waitFor(); await pictures.getByRole('button', {name: 'Disney+', exact: true}).click();
+  await pictures.getByRole('button', {name: 'Brand packs', exact: true}).click(); await pictures.getByRole('button', {name: /^Netflix,/}).click(); await pictures.getByRole('button', {name: 'One Piece', exact: true}).waitFor(); await pictures.getByRole('button', {name: /^Disney\+/}).click();
   await pictures.getByRole('button', {name: 'Mickey', exact: true}).click(); await toast(guest).filter({hasText: 'Picture saved'}).waitFor(); await pictures.waitFor({state: 'detached'});
   assert.equal(await guest.locator('.you-id img.avatar').getAttribute('src'), 'https://example.test/mickey.png');
   await owner.goto(BASE + '/#/person/ada'); await owner.reload(); assert.equal(await owner.locator('.person-head img.avatar').getAttribute('src'), 'https://example.test/mickey.png');
@@ -3572,7 +3574,10 @@ await nobody.getByText('It signs in as Ada Two in a few seconds.', {exact: true}
   await shared.waitFor(); assert.equal(await shared.locator('small').first().textContent(), 'Nora, Theo and 3 others'); assert.match(await shared.locator('.on-device').textContent(), /^Jellyfin Web · Firefox/);
   assert.match(await shared.locator('time').textContent(), /^[A-Z][a-z]+day, \d{1,2}:\d\d/); assert.ok(await sample.locator('.plays li', {hasText: 'Signed in'}).count() > 1, 'other apps keep lines of their own');
   const slots = await sample.locator('.plays .thumb').evaluateAll(thumbs => thumbs.map(thumb => {const box = (thumb.querySelector('.avatar, .posters span') ?? thumb).getBoundingClientRect(); return `${Math.round(box.width)}x${Math.round(box.height)}`;}));
-  assert.equal(new Set(slots).size, 1, slots.join(' ')); if (shots) {await shared.scrollIntoViewIfNeeded(); await sample.screenshot({path: `${shots}/preview-activity-signins.png`});}
+  assert.equal(new Set(slots.map(slot => slot.split('x')[0])).size, 1, slots.join(' '));
+  assert.ok(slots.every(slot => slot === '30x30' || slot === '30x45'), slots.join(' '));
+  assert.deepEqual(await shared.locator('.thumb .avatar').evaluate(el => {const box = el.getBoundingClientRect(); return [Math.round(box.width), Math.round(box.height), el.classList.contains('tile')];}), [30, 30, false], 'sign-in rows use a circular avatar, not a stretched 2:3 tile');
+  if (shots) {await shared.scrollIntoViewIfNeeded(); await sample.screenshot({path: `${shots}/preview-activity-signins.png`});}
   assert.deepEqual(await sample.locator('.plays .on-device').evaluateAll(lines => lines.filter(line => !line.innerText.replace('⋯', '').trim() || line.innerText.trim().startsWith('⋯')).length), 0, 'no ⋯ on its own');
   for (const words of [/· paused for \d+ min/, /, last heard \d/, /· marked as watched/, /Runs longer than listed \(100 min\)/, /Watched \d+ of \d+ min · skipped \d+ min/, /· stopped at \d+%/, /\d{1,2}:\d\d [AP]M to \d{1,2}:\d\d [AP]M/]) await sample.locator('main').getByText(words).first().waitFor();
   await sample.getByText('A title saved to a device to watch later shows as downloaded once the whole file was read', {exact: false}).waitFor(); const drawn = await sample.locator('.plays li').evaluateAll(lines => lines.map(line => [line.querySelector('.title')?.textContent ?? '', line.querySelector('.posters span')?.style.backgroundImage ?? '']).filter(([, art]) => art));

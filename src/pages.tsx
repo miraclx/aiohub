@@ -150,23 +150,13 @@ function ProfilePin({page, person}: {page: PageProps; person: Person}) {
     {removing && <Confirm title="Remove your profile PIN?" body="You can then be picked in a circle without entering a PIN, unless you set one again." action="Remove PIN" plain onClose={() => setRemoving(false)} onYes={remove}/>}
   </Setting>;
 }
-function DisplayName({page, person, manager = false}: {page: PageProps; person: Person; manager?: boolean}) {
-  const [alias, setAlias] = useState(person.alias ?? ''), [busy, setBusy] = useState(false);
-  useEffect(() => setAlias(person.alias ?? ''), [person.alias]);
-  const save = () => {const value = alias.trim(); if (busy || value === (person.alias ?? '')) return; setBusy(true); void page.live.call('PUT', `/api/people/${encodeURIComponent(person.id)}/alias`, {name: value}).then(() => page.live.reload()).then(() => page.toast(value ? 'Display name saved' : 'Display name cleared'), fail(page.toast)).finally(() => setBusy(false));};
-  return <Setting title="Display name" hint={manager ? `Shown to other people in the hub and in apps. You still see their given name${person.alias ? ` with it (${person.name} (${person.alias}))` : ` (${person.name})`}.` : 'Shown to other people in the hub and in apps. Your app login stays your given name.'}>
-    <input aria-label="Display name" value={alias} maxLength={40} placeholder={person.name} autoComplete="off" disabled={busy} onChange={event => setAlias(event.target.value)} onBlur={save} onKeyDown={event => {if (event.key === 'Enter') {event.preventDefault(); event.currentTarget.blur();}}}/>
-  </Setting>;
-}
-function ChosenName({page, person}: {page: PageProps; person: Person}) {return <DisplayName page={page} person={person} manager/>;}
 interface PackItem {id?: string; name: string; url: string; category?: string; file?: string}
 interface AvatarPack {id: string; name: string; source?: string; shape?: string; credit?: string; license?: string; items: PackItem[]}
 interface PackManifest {packs: AvatarPack[]}
 const PACK_PAGE = 120;
 function PackBrowser({current, busy, onPick}: {current?: string; busy: boolean; onPick: (url: string) => void}) {
   const [data, setData] = useState<PackManifest | null>(null), [failed, setFailed] = useState(false), [attempt, setAttempt] = useState(0);
-  const [source, setSource] = useState(''), [packId, setPackId] = useState(''), [category, setCategory] = useState('all');
-  const [query, setQuery] = useState(''), [shown, setShown] = useState(PACK_PAGE);
+  const [source, setSource] = useState(''), [openPack, setOpenPack] = useState(''), [category, setCategory] = useState('all'), [query, setQuery] = useState(''), [shown, setShown] = useState(PACK_PAGE);
   useEffect(() => {
     let alive = true;
     setFailed(false);
@@ -177,48 +167,70 @@ function PackBrowser({current, busy, onPick}: {current?: string; busy: boolean; 
       if (!alive || !Array.isArray(got.packs)) return;
       setData(got);
       const first = got.packs[0];
-      if (first) {setSource(first.source || first.name); setPackId(first.id);}
+      if (first) {setSource(first.source || first.name); setOpenPack(first.id);}
     }).catch(() => {if (alive) setFailed(true);});
     return () => {alive = false;};
   }, [attempt]);
-  useEffect(() => setShown(PACK_PAGE), [source, packId, category, query]);
+  useEffect(() => setShown(PACK_PAGE), [source, openPack, category, query]);
   const sources = data ? [...new Set(data.packs.map(pack => pack.source || pack.name))] : [];
   const packs = data ? data.packs.filter(pack => (pack.source || pack.name) === source) : [];
-  const allPacks = packId === '__all';
-  const pack: AvatarPack | undefined = allPacks
-    ? {id: '__all', name: 'All packs', source, items: packs.flatMap(one => one.items)}
-    : packs.find(one => one.id === packId) ?? packs[0];
-  const categories = pack && !allPacks ? [...new Set(pack.items.map(item => item.category).filter((value): value is string => !!value))] : [];
-  const wanted = query.trim().toLowerCase();
-  const items: PackItem[] = !pack ? [] : pack.items.filter(item => (category === 'all' || item.category === category) && (!wanted || `${item.name} ${item.file ?? ''}`.toLowerCase().includes(wanted)));
-  const visible = items.slice(0, shown);
-  const chooseSource = (next: string) => {const first = data?.packs.find(one => (one.source || one.name) === next); setSource(next); setPackId(first?.id ?? ''); setCategory('all'); setQuery('');};
-  const choosePack = (next: string) => {setPackId(next); setCategory('all'); setQuery('');};
+  const wanted = query.trim().toLowerCase(), searching = !!wanted;
+  const catsOf = (pack: AvatarPack) => [...new Set(pack.items.map(item => item.category).filter((value): value is string => !!value))];
+  const itemsOf = (pack: AvatarPack, categoryOnly: boolean) => pack.items.filter(item => (!categoryOnly || category === 'all' || item.category === category) && (!wanted || `${item.name} ${item.file ?? ''} ${item.category ?? ''}`.toLowerCase().includes(wanted)));
+  const chooseSource = (next: string) => {const first = data?.packs.find(one => (one.source || one.name) === next); setSource(next); setOpenPack(first?.id ?? ''); setCategory('all'); setQuery('');};
+  const choosePack = (next: string) => {setOpenPack(next); setCategory('all');};
+  const grid = (pack: AvatarPack, items: PackItem[]) => {
+    const visible = items.slice(0, shown);
+    return <>
+      {items.length ? <div className="avatar-grid">{visible.map(item => <button key={`${pack.id}:${item.url}`} type="button" className={`avatar-choice${current === item.url ? ' on' : ''}`} aria-label={item.name} aria-pressed={current === item.url} title={item.name} disabled={busy} onClick={() => onPick(item.url)}><img src={item.url} alt="" loading="lazy"/></button>)}</div>
+        : <p className="muted small">No pictures match that.</p>}
+      {shown < items.length && <button type="button" className="ghost small pack-more" disabled={busy} onClick={() => setShown(count => count + PACK_PAGE)}>Show more</button>}
+    </>;
+  };
   return <div className="pack-browser">
     <div className="chips pack-sources" role="group" aria-label="Avatar sources">
       {sources.map(name => <button key={name} type="button" className={source === name ? 'on' : ''} aria-pressed={source === name} onClick={() => chooseSource(name)}>{name}</button>)}
     </div>
-    {pack && packs.length > 1 && <div className="chips pack-groups" role="group" aria-label="Packs">
-      <button type="button" className={allPacks ? 'on' : ''} aria-pressed={allPacks} onClick={() => choosePack('__all')}>All</button>
-      {packs.map(one => <button key={one.id} type="button" className={!allPacks && pack.id === one.id ? 'on' : ''} aria-pressed={!allPacks && pack.id === one.id} onClick={() => choosePack(one.id)}>{one.name}</button>)}
-    </div>}
-    {pack && categories.length > 1 && <div className="chips pack-groups" role="group" aria-label="Categories">
-      {['all', ...categories].map(id => <button key={id} type="button" className={category === id ? 'on' : ''} aria-pressed={category === id} onClick={() => setCategory(id)}>{id === 'all' ? 'All' : `${id.charAt(0).toUpperCase()}${id.slice(1)}`}</button>)}
-    </div>}
-    <input type="search" className="pack-search" aria-label="Search avatars" placeholder={`Search ${pack?.name ?? 'packs'}`} value={query} onChange={event => setQuery(event.target.value)} autoComplete="off"/>
+    <input type="search" className="pack-search" aria-label="Search avatars" placeholder={searching ? `Search ${source}` : `Search ${source}`} value={query} onChange={event => {setQuery(event.target.value); setCategory('all');}} autoComplete="off"/>
     {failed ? <p className="muted small">Couldn’t load the packs just now. <button type="button" className="link" onClick={() => setAttempt(count => count + 1)}>Try again</button>, or switch to Link to paste a picture URL.</p>
       : !data ? <p className="muted small">Loading pictures…</p>
-      : !pack ? <p className="muted small">No packs in this manifest.</p>
-      : <>
-        {pack.credit && <p className="muted small pack-credit">{pack.credit}</p>}
-        <p className="muted small pack-count">{items.length} {items.length === 1 ? 'picture' : 'pictures'}{shown < items.length ? ` · showing ${visible.length}` : ''}</p>
-        {items.length ? <div className="avatar-grid">{visible.map(item => <button key={`${pack.id}:${item.url}`} type="button" className={`avatar-choice${current === item.url ? ' on' : ''}`} aria-label={item.name} aria-pressed={current === item.url} title={item.name} disabled={busy} onClick={() => onPick(item.url)}><img src={item.url} alt="" loading="lazy"/></button>)}</div>
-          : <p className="muted small">No pictures match that.</p>}
-        {shown < items.length && <button type="button" className="ghost small pack-more" disabled={busy} onClick={() => setShown(count => count + PACK_PAGE)}>Show more</button>}
-      </>}
+      : !packs.length ? <p className="muted small">No packs in this manifest.</p>
+      : packs.length === 1 ? (() => {
+        const pack = packs[0], cats = catsOf(pack), items = itemsOf(pack, !searching);
+        return <>
+          {pack.credit && <p className="muted small pack-credit">{pack.credit}</p>}
+          {!searching && cats.length > 1 && <div className="chips pack-groups" role="group" aria-label="Categories">
+            {['all', ...cats].map(id => <button key={id} type="button" className={category === id ? 'on' : ''} aria-pressed={category === id} onClick={() => setCategory(id)}>{id === 'all' ? 'All' : `${id.charAt(0).toUpperCase()}${id.slice(1)}`}</button>)}
+          </div>}
+          <p className="muted small pack-count">{items.length} {items.length === 1 ? 'picture' : 'pictures'}{shown < items.length ? ` · showing ${Math.min(shown, items.length)}` : ''}</p>
+          {grid(pack, items)}
+        </>;
+      })() : (() => {
+        const sections = packs.map(pack => ({pack, items: searching ? itemsOf(pack, false) : []})).filter(one => !searching || one.items.length);
+        if (!sections.length) return <p className="muted small">No pictures match that.</p>;
+        return <div className="pack-sections">{sections.map(({pack, items}) => {
+          const open = searching || openPack === pack.id, cats = catsOf(pack), count = searching ? items.length : pack.items.length;
+          const listed = searching ? items : itemsOf(pack, true);
+          return <section key={pack.id} className={`pack-section${open ? ' open' : ''}`}>
+            <button type="button" className="pack-section-head" aria-expanded={open} aria-label={`${pack.name}, ${count} ${count === 1 ? 'picture' : 'pictures'}`} onClick={() => choosePack(pack.id)}>
+              <span className="pack-preview" aria-hidden="true">{pack.items.slice(0, 3).map(item => <img key={item.url} src={item.url} alt="" loading="lazy"/>)}</span>
+              <span className="pack-section-name">{pack.name}</span>
+              <span className="pack-section-count">{count} {count === 1 ? 'picture' : 'pictures'}</span>
+              <span className="pack-chevron" aria-hidden="true">›</span>
+            </button>
+            {open && <div className="pack-section-body">
+              {pack.credit && <p className="muted small pack-credit">{pack.credit}</p>}
+              {!searching && cats.length > 1 && <div className="chips pack-groups" role="group" aria-label="Categories">
+                {['all', ...cats].map(id => <button key={id} type="button" className={category === id ? 'on' : ''} aria-pressed={category === id} onClick={() => setCategory(id)}>{id === 'all' ? 'All' : `${id.charAt(0).toUpperCase()}${id.slice(1)}`}</button>)}
+              </div>}
+              {grid(pack, listed)}
+            </div>}
+          </section>;
+        })}</div>;
+      })()}
   </div>;
 }
-function ProfileName({page, person}: {page: PageProps; person: Person}) {
+function ProfileName({page, person, manager = false}: {page: PageProps; person: Person; manager?: boolean}) {
   const [alias, setAlias] = useState(person.alias ?? ''), [editing, setEditing] = useState(false), [busy, setBusy] = useState(false);
   const cancel = useRef(false);
   useEffect(() => {if (!editing) setAlias(person.alias ?? '');}, [person.alias, editing]);
@@ -244,7 +256,7 @@ function ProfileName({page, person}: {page: PageProps; person: Person}) {
         <span>{person.alias?.trim() || person.name}</span>
         <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M4 20h4l10-10-4-4L4 16v4z"/><path d="m13.5 6.5 4 4"/></svg>
       </button>}
-    <p className="muted small">{editing ? 'Shown to other people in the hub and in apps. Your app login stays your given name.' : 'This is you in the hub.'}</p>
+    <p className="muted small">{editing ? (manager ? 'Shown to other people in the hub and in apps. Their app login stays their given name.' : 'Shown to other people in the hub and in apps. Your app login stays your given name.') : (manager ? 'Shown to other people in the hub and in apps.' : 'This is you in the hub.')}</p>
   </div>;
 }
 function PictureSheet({page, person, onClose}: {page: PageProps; person: Person; onClose: () => void}) {
@@ -263,7 +275,7 @@ function PictureSheet({page, person, onClose}: {page: PageProps; person: Person;
   return <div className="picture-sheet">
     <div className="picture-now">
       <Avatar name={person.alias?.trim() || person.name} avatar={person.avatar} size={56}/>
-      <div className="picture-now-text"><strong>Current picture</strong><p className="muted small">{person.avatar ? (isAvatarUrl(person.avatar) ? 'From a link' : 'Saved preset') : 'First letter'}</p></div>
+      <div className="picture-now-text"><strong>Current picture</strong><p className="muted small">{person.avatar ? 'From a link' : 'First letter'}</p></div>
       {person.avatar && <button type="button" className="ghost small quiet" disabled={busy} onClick={() => choose('')}>Remove picture</button>}
     </div>
     <Segments label="Picture source" value={view} options={[{value: 'packs', label: 'Browse packs'}, {value: 'link', label: 'Link'}]} onChange={value => setView(value)}/>
@@ -343,7 +355,7 @@ function MemberLine({member, index, circle, reorder, busy, canManage, lastManage
 function CircleSheet({page, circle, person, own = false, manager = false, onClose}: {page: PageProps; circle: Circle; person?: Person; own?: boolean; manager?: boolean; onClose: () => void}) {
   const {hub, toast, live} = page, at = `/api/circles/${encodeURIComponent(circle.id)}`, canManage = circle.canManage;
   const [creds, setCreds] = useState<{username: string; password: string} | null>(null), [credsFailed, setCredsFailed] = useState(false);
-  const [link, setLink] = useState(''), [code, setCode] = useState(''), [linkBusy, setLinkBusy] = useState(false), [busy, setBusy] = useState(false);
+  const [link, setLink] = useState(''), [code, setCode] = useState(''), [codeExpires, setCodeExpires] = useState(0), [clock, setClock] = useState(() => Math.floor(Date.now() / 1000)), [linkBusy, setLinkBusy] = useState(false), [busy, setBusy] = useState(false);
   const [view, setView] = useState<'access' | 'people'>('access'), [picked, setPicked] = useState<string[]>([]);
   const [ask, setAsk] = useState<{title: string; body: string; action: string; yes: () => void} | null>(null);
   useEffect(() => {
@@ -354,9 +366,11 @@ function CircleSheet({page, circle, person, own = false, manager = false, onClos
   useEffect(() => {
     if (!canManage) return;
     let on = true;
-    void live.call<{link: string; code: string}>('GET', `${at}/link`).then(got => {if (on) {setLink(got.link); setCode(got.code);}}, () => {});
+    void live.call<{link: string; code: string; expires: number}>('GET', `${at}/link`).then(got => {if (on) {setLink(got.link); setCode(got.code); setCodeExpires(got.expires ?? 0); setClock(Math.floor(Date.now() / 1000));}}, () => {});
     return () => {on = false;};
   }, [canManage, at, live]);
+  useEffect(() => {if (!canManage || !code) return; const timer = window.setInterval(() => setClock(Math.floor(Date.now() / 1000)), 1000); return () => window.clearInterval(timer);}, [canManage, code]);
+  const codeLeft = code && codeExpires ? Math.max(0, codeExpires - clock) : 0;
   const rename = (name: string) => {
     const next = name.trim();
     if (busy || !next || next === circle.name) return;
@@ -365,8 +379,8 @@ function CircleSheet({page, circle, person, own = false, manager = false, onClos
   };
   const act = (work: Promise<unknown>, note: string, close = false) => {setBusy(true); void work.then(async () => {await live.reload(); toast(note); if (close) onClose();}, fail(toast)).finally(() => setBusy(false));};
   const rotate = () => {setBusy(true); void live.call<{username: string; password: string}>('POST', `${at}/rotate`, {}).then(async got => {setCreds({username: got.username, password: got.password}); await live.reload(); toast('New circle password made.');}, fail(toast)).finally(() => setBusy(false));};
-  const newLink = () => {setLinkBusy(true); void live.call<{link: string; code: string}>('POST', `${at}/link`, {}).then(got => {setLink(got.link); setCode(got.code); toast('New invite link and code made. The old ones no longer work.');}, fail(toast)).finally(() => setLinkBusy(false));};
-  const newCode = () => {setLinkBusy(true); void live.call<{link: string; code: string}>('POST', `${at}/code`, {}).then(got => {setLink(got.link); setCode(got.code); toast('New join code made. The old code no longer works.');}, fail(toast)).finally(() => setLinkBusy(false));};
+  const newLink = () => {setLinkBusy(true); void live.call<{link: string; code: string; expires: number}>('POST', `${at}/link`, {}).then(got => {setLink(got.link); setCode(got.code); setCodeExpires(got.expires ?? 0); setClock(Math.floor(Date.now() / 1000)); toast('New invite link and code made. The old ones no longer work.');}, fail(toast)).finally(() => setLinkBusy(false));};
+  const newCode = () => {setLinkBusy(true); void live.call<{link: string; code: string; expires: number}>('POST', `${at}/code`, {}).then(got => {setLink(got.link); setCode(got.code); setCodeExpires(got.expires ?? 0); setClock(Math.floor(Date.now() / 1000)); toast('New join code made. The old code no longer works.');}, fail(toast)).finally(() => setLinkBusy(false));};
   const copy = (text: string, note = 'Copied') => {void navigator.clipboard?.writeText(text).catch(() => {}); toast(note);};
   const invites = circle.invites ?? [];
   const candidates = canManage ? hub.people.filter(who => !who.left && !circle.members.some(member => member.id === who.id)) : [];
@@ -435,10 +449,10 @@ function CircleSheet({page, circle, person, own = false, manager = false, onClos
             <div className="card share">
               <div className={`qr${link ? '' : ' wait'}`}>{link && <QRCodeSVG value={link} size={112} bgColor="#ffffff" fgColor="#111111" marginSize={2}/>}</div>
               <div className="share-text">
-                <p>Share this link or code. Anyone signed in to the hub can join {circle.name}. The code works for 10 minutes; the link stays until you make a new one.</p>
+                <p>Share this link or code. Anyone signed in to the hub can join {circle.name}. The code works for 10 minutes from when it is made, and can be used more than once until it expires. The link stays until you make a new one.</p>
                 <code className={link ? '' : ' wait'} aria-busy={!link}>{link}</code>
                 <div className="share-actions"><button type="button" className="primary" disabled={!link} onClick={() => copy(link, 'Link copied')}>Copy link</button><button type="button" className="ghost" disabled={linkBusy} onClick={newLink}>New link</button></div>
-                {code && <p className="join-code-line"><span className="muted small">Join code · 10 minutes</span><code>{code}</code><button type="button" className="ghost small" onClick={() => copy(code, 'Code copied')}>Copy code</button><button type="button" className="ghost small" disabled={linkBusy} onClick={newCode}>New code</button></p>}
+                {code && <p className="join-code-line"><span className="muted small">Join code · {codeLeft > 0 ? `${Math.floor(codeLeft / 60)}:${String(codeLeft % 60).padStart(2, '0')} left` : 'Expired'}</span><code className={codeLeft ? '' : 'expired'}>{code}</code><button type="button" className="ghost small" disabled={!codeLeft} onClick={() => copy(code, 'Code copied')}>Copy code</button><button type="button" className="ghost small" disabled={linkBusy} onClick={newCode}>New code</button></p>}
               </div>
             </div>
             {candidates.length > 0 && <div className="card circle-pick">
@@ -670,9 +684,9 @@ function Connect({page, person, mine}: {page: PageProps; person: Person; mine: b
   const [ask, setAsk] = useState<{title: string; body: string; action: string; yes: () => void} | null>(null);
   const [creds, refresh] = useCreds(page, person), at = `/api/people/${person.id}`;
   const [busy, setBusy] = useState(false);
-  const [openId, setOpenId] = useState<string | null>(null), [making, setMaking] = useState(false), [joinCode, setJoinCode] = useState(''), [joining, setJoining] = useState(false);
+  const [openId, setOpenId] = useState<string | null>(null), [making, setMaking] = useState(false), [joiningCode, setJoiningCode] = useState(false), [joinCode, setJoinCode] = useState(''), [joining, setJoining] = useState(false);
   const circles = (hub.circles ?? []).filter(item => mine || item.members.some(member => member.id === person.id));
-  const joinWithCode = (event: FormEvent) => {event.preventDefault(); const value = joinCode.trim(); if (!value || joining) return; setJoining(true); void live.call<{circle: {name: string}}>('POST', '/api/circles/code', {code: value}).then(async got => {setJoinCode(''); await live.reload(); toast(`Joined ${got.circle.name}`);}, fail(toast)).finally(() => setJoining(false));};
+  const joinWithCode = (event: FormEvent) => {event.preventDefault(); const value = joinCode.trim(); if (!value || joining) return; setJoining(true); void live.call<{circle: {name: string}}>('POST', '/api/circles/code', {code: value}).then(async got => {setJoinCode(''); setJoiningCode(false); await live.reload(); toast(`Joined ${got.circle.name}`);}, fail(toast)).finally(() => setJoining(false));};
   const open = circles.find(item => item.id === openId);
   const act = (work: Promise<unknown>, note: string) => {setBusy(true); void work.then(async () => {await live.reload(); refresh(); toast(note);}, fail(toast)).finally(() => setBusy(false));};
   const copy = (text: string) => () => {void navigator.clipboard?.writeText(text).catch(() => {}); toast('Copied');};
@@ -695,12 +709,15 @@ function Connect({page, person, mine}: {page: PageProps; person: Person; mine: b
     {circles.length ? <ul className="accounts">{circles.map(item => <CircleRow key={item.id} circle={item} onOpen={() => setOpenId(item.id)}/>)}</ul>
       : <p className="muted small circles-none">{mine ? 'No circle yet. Make one for people who share a TV or app sign-in, or join one with a code.' : `${person.name} isn’t in any profile circle.`}</p>}
     <div className="card circle-action-row">
-      {mine && <form className="circle-join-inline" onSubmit={joinWithCode}>
+      <div className="circle-split" role="group" aria-label="Profile circles">
+        <button type="button" className="ghost small" onClick={() => setMaking(true)}>Create</button>
+        {mine && <button type="button" className="ghost small" aria-label="Join with a code" aria-expanded={joiningCode} onClick={() => setJoiningCode(!joiningCode)}>Join</button>}
+      </div>
+      {mine && joiningCode && <form className="circle-join-inline" onSubmit={joinWithCode}>
         <label htmlFor="circle-join-code">Join with a code</label>
-        <input id="circle-join-code" aria-label="Circle join code" inputMode="numeric" placeholder="6-digit code" maxLength={6} autoComplete="off" value={joinCode} onChange={event => setJoinCode(event.target.value.replace(/\D/g, ''))}/>
+        <input id="circle-join-code" aria-label="Circle join code" inputMode="numeric" placeholder="6-digit code" maxLength={6} autoComplete="off" autoFocus value={joinCode} onChange={event => setJoinCode(event.target.value.replace(/\D/g, ''))}/>
         <button type="submit" className="ghost small" disabled={joining || joinCode.length !== 6}>Join</button>
       </form>}
-      <button type="button" className="ghost small" onClick={() => setMaking(true)}>+ New circle</button>
     </div>
     <h3 className="sub">Signed in</h3>
     {person.devices.length ? <ul className="feed">{person.devices.map(device => <li key={device.id}><div className="quiet-name"><NameField label={`Name of ${device.name}`} value={device.name} onSave={value => act(live.call('PUT', `${at}/devices/${device.id}`, {name: value}), 'Renamed')}/><small>{device.app} · {device.seen === 'Now' ? 'active now' : `last used ${device.seen.toLowerCase()}`}{seenAt(device)}</small>{KEEPS_ROWS.some(app => device.app.toLowerCase().includes(app.toLowerCase())) && <small className="keeps-rows">This app only shows new rows after its libraries are refreshed.{hub.setupPage?.startsWith('https://') && <> <a className="link" href={hub.setupPage} target="_blank" rel="noopener noreferrer">Set up automatic refresh</a></>}</small>}</div><button type="button" className="ghost small" disabled={busy} onClick={() => setAsk({title: `Sign out ${device.name}?`, body: `The app on ${device.name} has to sign in again before it plays anything. Nothing else changes.`, action: 'Sign out', yes: () => act(live.call('DELETE', `${at}/devices/${device.id}`), `${device.name} signed out`)})}>Sign out</button></li>)}</ul>
@@ -1392,12 +1409,11 @@ export function PersonPage(page: PageProps & {id: string; tab: string}) {
     <PersonSections page={page} person={person} tab={tab} mine={false}/>
     {tab === 'settings' && <section className="you-page manager-settings">
       <div className="card settings you-profile">
-        <div className="you-id"><Avatar name={person.name} avatar={person.avatar} size={64}/><div><h3>{personName(person, false)}</h3><p className="muted small">{group.name} · {person.left ? 'left the hub' : person.joined ? 'joined' : 'hasn’t joined yet'}</p></div></div>
+        <div className="you-id"><ProfilePicture page={page} person={person}/><ProfileName page={page} person={person} manager/></div>
       </div>
       <h3 className="sub">Profile</h3>
       <div className="card settings">
-        <Setting title="Name"><NameField label="Name" value={person.name} onSave={value => edit(target => {target.name = value;}, 'Renamed')}/></Setting>
-        <ChosenName page={page} person={person}/>
+        <Setting title="Name" hint="Their app login name."><NameField label="Name" value={person.name} onSave={value => edit(target => {target.name = value;}, 'Renamed')}/></Setting>
         {hub.groups.length > 1 && <Setting title="Group" hint="Moving keeps their own changes and follows the new group for the rest."><select aria-label="Group" value={person.groupId} onChange={event => edit(target => {target.groupId = event.target.value;}, 'Moved')}>{hub.groups.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></Setting>}
       </div>
       <h3 className="sub">What they can change</h3>
@@ -1982,14 +1998,15 @@ function ServerName({hub, update, toast}: {hub: Hub; update: PageProps['update']
 function AvatarPacks({hub, update, toast}: {hub: Hub; update: PageProps['update']; toast: Toast}) {
   const saved = hub.avatarPacks ?? '', [draft, setDraft] = useState(saved);
   useEffect(() => setDraft(saved), [saved]);
-  const dirty = draft.trim() !== saved;
-  return <section>
-    <div className="section-head"><div><h2>Avatar packs</h2><p className="muted">Where the picture picker reads its packs from. Leave it blank for the default gallery.</p></div></div>
+  const value = draft.trim(), dirty = value !== saved;
+  const save = () => {if (!dirty) return; update(next => {next.avatarPacks = value;}); toast(value ? 'Avatar pack manifest saved.' : 'Using the default avatar gallery.');};
+  return <section className="avatar-packs">
+    <div className="section-head"><div><h2>Avatar packs</h2><p className="muted">Where the Picture sheet gets its avatars. Leave the field empty for <a className="link" href={AVATAR_GALLERY_URL} target="_blank" rel="noreferrer">the default gallery</a>.</p></div></div>
     <div className="card settings">
-      <Setting title="Pack manifest URL" hint={<>A <code>packs.json</code> manifest address. Blank uses <a className="link" href={AVATAR_GALLERY_URL} target="_blank" rel="noreferrer">the default gallery</a>.</>}>
-        <form className="field-row" onSubmit={event => {event.preventDefault(); if (!dirty) return; const value = draft.trim(); update(next => {next.avatarPacks = value;}); toast(value ? 'Avatar pack manifest saved.' : 'Using the default avatar gallery.');}}>
-          <input aria-label="Pack manifest URL" inputMode="url" autoComplete="off" autoCapitalize="none" spellCheck={false} placeholder={AVATAR_GALLERY_URL} value={draft} onChange={event => setDraft(event.target.value)}/>
-          <button type="submit" className="ghost small" disabled={!dirty}>Save</button>
+      <Setting column title="Pack manifest URL" hint={<>An HTTPS <code>packs.json</code> address, such as the default gallery’s.</>}>
+        <form className="field-row url-row" onSubmit={event => {event.preventDefault(); save();}}>
+          <input type="text" aria-label="Pack manifest URL" inputMode="url" autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false} placeholder={AVATAR_GALLERY_URL} value={draft} onChange={event => setDraft(event.target.value)}/>
+          {dirty && <button type="submit" className="ghost small">Save</button>}
         </form>
       </Setting>
     </div>

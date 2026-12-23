@@ -45,6 +45,8 @@ move someone to another group, they keep their own changes. A hub has no set num
 - **Their page is theirs.** Once they’ve joined, opening their link asks for their password, even in your browser. Only they can
   then connect their Trakt or MDBList and change their syncs. Before they join, you can connect their accounts with them from their
   **Accounts** tab, but turning on Trakt sync still waits for them.
+- **Their picture and display name.** Under their **Settings** you can set or clear their profile picture from an avatar pack or an
+  https link, and change what they are shown as; their **Name** field remains their app login name.
 
 ## Homes
 
@@ -104,7 +106,8 @@ stay off. [How Home is made](how-home-is-made.md) says where every row’s title
 **Debrid account** on their own **Sources** tab. Nobody else sees the keys.
 
 **Stream sources** are the addons searched for streams. Switch each on or off for the hub, a group or a person, and add another by
-its manifest link. **Stream labels** (Standard, Full, Compact or your own) set how each version shows in the apps. Standard and
+its manifest link. A custom source is named by its manifest’s `name` (such as Pithos), or its host only when the manifest cannot be
+read. **Stream labels** (Standard, Full, Compact or your own) set how each version shows in the apps. Standard and
 Compact lead with how soon a version plays (⚡ at once) and its picture quality (🔥 for 4K, down to 💩 for below 720p). A SubSource
 key adds SubSource’s subtitles beside those from OpenSubtitles.
 
@@ -224,6 +227,9 @@ Your people get their own notifications, about their own daily limit, their Trak
   [Servers and failover](servers.md).
 - **Name**, under **Hub → General**: what apps and Trakt call your hub. It’s the same for everyone, because apps read it before
   anyone signs in.
+- **Avatar packs**, under **Hub → General**: where the picture picker gets its avatars. Leave the field empty for the default gallery
+  (`https://aio-avatars.miraclx.workers.dev/packs.json`), with DiceBear styles, Brand packs and Nuvio. Any other public https
+  `packs.json` manifest works; its credit and pack layout come from the manifest. No avatar artwork is stored by the hub.
 - **Advanced**, under **Hub → General**, lists every person’s own setup on the servers and lets you open each one there, to change
   by hand anything the site doesn’t offer.
 - **Refresh address**, under **Hub → Status**, is for apps that look for new rows only when told to, which today means Nuvio. Nuvio

@@ -283,7 +283,7 @@ async function build() {
   // Nora has a Home of their own: the group's, with a row of their own Trakt lists.
   const nora = (await stateOf()).people.find(person => person.id === 'nora');
   await ok(owner, 'PUT', '/api/people/nora', {name: nora.name, groupId: nora.groupId, picks: nora.picks, settings: nora.settings, can: nora.can, paused: false, trakt: nora.trakt, lists: nora.lists, v: nora.v,
-    rows: [...hub.rows.slice(0, 5), {id: 'trakt-lists', title: 'My lists', kind: 'Collection · 2 lists', source: 'Trakt · your lists', origin: 'own', on: true}, ...hub.rows.slice(5)]});
+    rows: hub.rows.map(row => row.id === 'trakt-lists' ? {id: 'trakt-lists', title: 'My lists', kind: 'Collection · 2 lists', source: 'Trakt · your lists', origin: 'own', on: true} : row)});
   await syncAll();
   // The refresher the manager runs as a Worker of their own (docs/configuration.md): its ping address, and its page for people.
   await ok(owner, 'PUT', '/api/notice', {address: REFRESHER_PING}); await ok(owner, 'PUT', '/api/notice/page', {address: REFRESHER});

@@ -1,4 +1,4 @@
-import {avatarImage, isAvatarPreset, isAvatarUrl} from '../src/avatars';
+import {isAvatarUrl} from '../src/avatars';
 // The sign-in front. People point any Jellyfin app at  https://<site>/h/<code>  and type their hub username and password.
 // Each person's apps are answered by their own AIOMetadata setup (worker/native.ts), or by the hub's AIOStreams setup until
 // theirs is made. The hub keeps one sign-in per person there, and gives each app its own token that it can look up and take away.
@@ -2331,7 +2331,6 @@ async function avatarFor(env: Env, hub: string, id: string, token: string): Prom
     name = held?.name; avatar = held?.avatar;
   }
   if (!name) return json(404, {Message: 'Not found'});
-  if (avatar && isAvatarPreset(avatar)) return new Response(null, {status: 302, headers: {...CORS, location: avatarImage(avatar), 'cache-control': 'public, max-age=86400'}});
   if (avatar && isAvatarUrl(avatar)) return new Response(null, {status: 302, headers: {...CORS, location: avatar, 'cache-control': 'public, max-age=3600'}});
   return await avatarPng(name);
 }
@@ -2528,14 +2527,22 @@ export async function front(request: Request, site: Env, ctx: ExecutionContext, 
   }
   // AIOStreams' own profile picker and switch routes. A circle gate token, or a person token that carries a circle, is answered by
   // the hub natively (circleToken, circleRoster); nothing is proxied to upstream and ordinary person tokens keep their old answers.
+  // A member who left or was removed keeps their device token as a circle gate, so the app stays in the circle and can pick another
+  // profile from its picker rather than being signed out.
   const aioUsers = lower === '/aiostreams/users', aioToken = lower === '/aiostreams/token';
-  if (token && (aioUsers || aioToken || lower === '/sessions/logout')) {
+  if (token && !held) {
     const gate = await gateOf(env, hub, id);
     if (gate) {
       if (lower === '/sessions/logout' && request.method === 'POST') {await env.DB.prepare('DELETE FROM circle_gates WHERE id = ? AND hub = ?').bind(gate.id, hub).run(); return new Response(null, {status: 204, headers: CORS});}
       if (aioUsers && request.method === 'GET') return json(200, await circleRoster(env, hub, gate.circle, found.name, base));
       if (aioToken && request.method === 'POST') return await circleToken(request, env, hub, found, base, {kind: 'gate', gate}, token);
-      return json(404, {Message: 'Not found'});
+      if (lower === '/users/me' && request.method === 'GET') {
+        const circle = await env.DB.prepare('SELECT id, name FROM circles WHERE hub = ? AND id = ?').bind(hub, gate.circle).first<{id: string; name: string}>();
+        if (!circle) return json(401, {Message: 'Unauthorized'});
+        return json(200, gateUser(circle, `${circle.name} circle`, await serverIdFor(env, hub)));
+      }
+      if (request.method === 'GET' || request.method === 'HEAD') return json(200, {Items: [], TotalRecordCount: 0, StartIndex: 0});
+      return new Response(null, {status: 204, headers: CORS});
     }
   }
   const picture = request.method === 'GET' && PICTURE.test(lower) ? `${hub}${path}${url.search}` : '', kept = picture ? pictures.get(picture) : undefined;

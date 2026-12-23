@@ -204,10 +204,10 @@ const heldBy = (hub: Hub, debrid: string, item: string) => {
 /* A source added by its manifest link is named by the manifest, falling back to its host only when the manifest cannot be read. */
 async function addonName(url: string, fallback: string) {
   try {
-    const response = await fetch(url, {headers: {accept: 'application/json'}, signal: AbortSignal.timeout(5000)});
+    const response = await fetch(`/api/addon-name?url=${encodeURIComponent(url)}`, {headers: {accept: 'application/json'}, signal: AbortSignal.timeout(10000)});
     if (!response.ok) return fallback;
-    const manifest = await response.json() as {name?: unknown};
-    const name = typeof manifest?.name === 'string' ? manifest.name.trim().slice(0, 80) : '';
+    const got = await response.json() as {name?: unknown};
+    const name = typeof got?.name === 'string' ? got.name.trim().slice(0, 80) : '';
     return name || fallback;
   } catch {return fallback;}
 }

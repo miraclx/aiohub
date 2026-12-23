@@ -226,10 +226,11 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](../c
 - **Skip buttons** for intros, recaps and credits where marked: one switch for the whole hub, under the hub's Playback.
 - **Stream labels**, under Sources: Standard, Full or Compact, each shown with example streams, or Custom on the hub or a group.
   Standard and Compact start with how soon it plays (⚡ ⏳ ☁️) and the picture (🔥 4K to 💩 below 720p).
+- **Custom sources by manifest URL**, named by the manifest's `name` (`GET /api/addon-name` fetches it server-side so a page CSP or a host without CORS does not break it, including Pithos), falling back to the host only if it cannot be read.
 - **Play reports kept going.** When the person's server fails or is slow to take an app's report (started, playing, stopped),
   the hub answers as Jellyfin would and sends it once more two seconds later, so the app goes on reporting.
 - **Where to watch.** Their Connect page recommends apps per platform (Odin and Strand for Apple, Nuvio for Android/TV) with links, and a **Watch in a browser** button opens a web player (`WEB_PLAYER`; `off` hides it).
-- **Profile pictures.** User DTOs carry a deterministic `PrimaryImageTag` (and `/AIOStreams/Users` an `avatar` URL); the hub serves a generated PNG initial on the person's colour at `/Users/{id}/Images/Primary`, `/Users/{id}/Images/Primary/{n}` and `/UserImage?userId=…` (also `/Users/Me/Images/Primary` with a token; circle placeholders use `circle-<id>`), so Odin, AIOStreams and other Jellyfin apps show profile pictures.
+- **Profile pictures.** User DTOs carry a deterministic `PrimaryImageTag` (and `/AIOStreams/Users` an `avatar` URL); the hub serves a generated PNG initial on the person's colour at `/Users/{id}/Images/Primary`, `/Users/{id}/Images/Primary/{n}` and `/UserImage?userId=…` (also `/Users/Me/Images/Primary` with a token; circle placeholders use `circle-<id>`), so Odin, AIOStreams and other Jellyfin apps show profile pictures. A person can instead choose a remote `https://` picture URL (no bundled artwork, no legacy preset IDs or `/avatars/*` redirects; stale values render the initial); the manager can set or clear another person's picture too. The site reads packs from the gallery manifest (`GET /api/avatars` proxies it, 69 DiceBear styles x 8 seeds, 8 Brand packs and Nuvio; a manager may set another https `manifest.json` under Hub General), showing collapsible pack sections (first open, one at a time, search across all packs, no pack-level All; single-pack sources keep category chips), and all avatar images are cover-cropped.
 - **What they are called.** A person can set a display name for their own view (`PUT /api/people/:id/alias`); only they see it in the hub. The manager sees the name they gave them qualified with it (`Name (chosen)`); everyone else and the apps use the given name.
 
 ## History and tracking
@@ -386,11 +387,15 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](../c
 - **Profile circles.** A hub person can create a user-owned set of people with its own app login (`circle-<slug>`), managed from their
   own **Connect** tab. Its gate token lists only its active members in their stored order (`circle_members.position`), never the hub’s
   roster; `/Users/Public` stays empty. Each member can have an optional profile PIN (at least 4 digits, hashed) asked when picked or
-  switched inside a circle. The owner, and the manager for every circle, invites by link/QR or a 6-character join code (`GET/POST
-  /api/circles/:id/link`; one live pair at a time, `New link` retires the old; entering it on Connect at `POST /api/circles/code` joins
-  directly), or by choosing a person to invite (pending invitation on that person’s page; can be declined or canceled), adds or removes
-  members, reorders members (`POST /api/circles/:id/order`), rotates the password (username stays, gates and circle devices are revoked),
-  renames, leaves or deletes. Ownership passes to the next member in order when the owner leaves; the last member leaving deletes it. Members
+  switched inside a circle. The owner, and the manager for every circle, invites by link/QR or a reusable 6-character join code (`GET/POST
+  /api/circles/:id/link`; `GET` returns the live code and its `expires` without rotating, `POST /api/circles/:id/code` or
+  `POST /api/circles/:id/link` replaces it; entering it on Connect at `POST /api/circles/code` joins directly), or by choosing a person to
+  invite (pending invitation on that person’s page; can be declined or canceled), adds or removes members, reorders members
+  (`POST /api/circles/:id/order`), rotates the password (username stays, gates and circle devices are revoked), renames, leaves or deletes.
+  When a member leaves or is removed their circle device rows become 30-day picker gates instead of being deleted, so the affected device
+  keeps roster/picker answers (`/AIOStreams/Users`, `/AIOStreams/Token`, `/Users/Me` and empty GETs/204 writes) and stays in the circle
+  picker instead of signing out, while other members' devices and gates are untouched. Ownership passes to the next member in order when
+  the owner leaves; the last member leaving deletes it. Members
   see the circle’s credentials from **Connect** later; each login/Quick Connect block is per login and per circle (no circle dropdown).
   Quick Connect for a circle approves one profile in it (`POST /api/people/:id/quick` with the circle): no profile PIN is asked because
   the site session authenticated the approver; the resulting person token carries the circle so switching inside it stays within its roster. The manager can make circles they run (`owner` `#hub`, no person owner), manage every circle at will, and reorder

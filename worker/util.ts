@@ -227,7 +227,7 @@ const PLAYER_WORDS = new Set(['users', 'items', 'shows', 'sessions', 'system', '
   'playback', 'quickconnect', 'startup', 'plugins', 'socket', 'aiostreams', 'web']);
 export const API_WORDS = new Set(['__look', '__report-stops', 'account', 'activity', 'back', 'backup', 'firstrows', 'groups', 'host', 'hub', 'join', 'keys', 'lists',
   'manifest', 'notice', 'open', 'passkey', 'people', 'previews', 'push', 'quick', 'restore', 'rows', 'services', 'signin', 'signout',
-  'signup', 'state', 'streams', 'sync', 'together', 'trakt', 'uptime', 'circles', 'circle-order']);
+  'signup', 'state', 'streams', 'sync', 'together', 'trakt', 'uptime', 'circles', 'circle-order', 'avatars', 'addon-name']);
 export function routeOf(path: string): string {
   const lower = path.toLowerCase();
   if (lower.startsWith('/api/')) {const first = lower.split('/')[2]; return `api:${API_WORDS.has(first) ? first : 'other'}`;}

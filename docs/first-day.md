@@ -37,6 +37,8 @@ Your page has a few tabs:
 
 Your name is set by whoever runs the hub. It’s also your username in your apps, so you can see it under **You** but not change it.
 Under **You → Name** you can choose what you are called in the hub. Only you see it; your app login username is under **Connect**.
+Tap your picture under **You** to choose one from the avatar packs or paste an https image link. Whoever runs the hub can also set
+your picture for you.
 
 ## Signing in your apps
 
@@ -85,13 +87,17 @@ A profile circle is a shared app login for a set of people, made from **Connect*
 own profile inside AIOStreams, with their own Home, history, settings and devices. A circle is only a gate: it doesn’t change
 anyone’s setup or play history.
 
-- **Make one** from **Connect → + New circle**. You get a circle username and password, shown in its card whenever you open it.
-- **Invite people** by sharing its link, QR code or 6-character join code. A new link replaces the old link and code. Whoever manages
-  the circle can also invite someone directly by choosing them in the hub; that invitation waits on their page until they join or it is
-  canceled.
-- **Join** from an invitation or link on your own page, or type the join code under **Connect → Profile circles → Join with a code**.
-  Members can leave at any time; the owner (and whoever runs the hub) can add, remove or reorder members. If the owner leaves,
-  ownership passes to the next member in order; the last member leaving deletes the circle.
+- **Make one** from **Connect → Create** under Profile circles. You get a circle username and password, shown in its card whenever
+  you open it.
+- **Invite people** by sharing its link, QR code or 6-character join code. The code works for 10 minutes from when it is made and
+  can be used more than once until it expires; its line counts down and says **Expired** when it does. Only **New code** or **New
+  link** makes a new one; **New link** also replaces the link. Whoever manages the circle can also invite someone directly by choosing
+  them in the hub; that invitation waits on their page until they join or it is canceled.
+- **Join** from an invitation or link on your own page, or type the join code under **Connect → Profile circles → Join → Join with a code**.
+  Members can leave at any time; the owner (and whoever runs the hub) can add, remove or reorder members. Leaving or being removed
+  stops you playing through that circle, but that device stays in its circle picker so someone else’s profile can be picked without
+  signing in again; other people’s devices stay signed in. If the owner leaves, ownership passes to the next member in order; the
+  last member leaving deletes the circle.
 - **Reorder** the people in a circle by dragging them where you manage the circle; that is the order the app’s profile picker uses.
 - **Rotate password** changes the circle’s password and signs out every device signed in through it. The username stays the same.
   Deleting the circle also stops its sign-in and invite link.
