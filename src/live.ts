@@ -89,7 +89,7 @@ export async function call<T = Record<string, unknown>>(method: string, path: st
 /* A Home goes as its changes (`home`, data.ts HomeChange) once it has them; the copy kept before (`rows`, `picks`) goes back as it came,
    and the hub keeps it as it was (worker/api.ts, homeSent). */
 const homeOf = (level: {home?: unknown}) => level.home === undefined ? {} : {home: level.home};
-const hubBody = (hub: Hub) => ({hostUrl: hub.hostUrl, serverName: hub.serverName ?? "", budget: hub.budget ?? 0, addons: hub.addons, defaults: hub.defaults, rows: hub.rows, ...homeOf(hub), order: hub.groups.map(group => group.id)});
+const hubBody = (hub: Hub) => ({hostUrl: hub.hostUrl, serverName: hub.serverName ?? "", budget: hub.budget ?? 0, avatarPacks: hub.avatarPacks ?? '', addons: hub.addons, defaults: hub.defaults, rows: hub.rows, ...homeOf(hub), order: hub.groups.map(group => group.id)});
 const groupBody = (group: Group) => ({name: group.name, rows: group.rows, ...homeOf(group), settings: group.settings, paused: !!group.paused});
 const personBody = (person: Person) => ({name: person.name, groupId: person.groupId, rows: person.rows, ...homeOf(person), picks: person.picks ?? null, settings: person.settings, can: person.can, paused: !!person.paused, trakt: person.trakt, lists: person.lists});
 const differs = (a: unknown, b: unknown) => JSON.stringify(a) !== JSON.stringify(b);

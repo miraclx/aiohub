@@ -22,7 +22,7 @@ import type {Live} from './live';
 import {offered, open as openBackup, seal as sealBackup, strong} from './backup';
 import type {Backup} from './backup';
 import {Avatar, Confirm, NameField, Secret, Segments, Setting, Sheet, Switch, Tabs, addReal, fail, goingOf, showGoing} from './ui';
-import {AVATAR_PACKS_URL, isAvatarUrl} from './avatars';
+import {AVATAR_GALLERY_URL, AVATAR_PACKS_URL, isAvatarUrl} from './avatars';
 import type {Going, Toast} from './ui';
 import {PushOffer, SignedInOn, TheirNotifications, ThisDevice, pushSupport} from './push';
 
@@ -1503,7 +1503,7 @@ export function HubPage(page: PageProps & {tab: string}) {
     {/* Status: how it all stands and what needs a look, with today's use and the daily budget (it was called Health until 9 Dec;
         #/hub/health still opens it). General: the hub's own settings. */}
     {tab === 'status' && <Status hub={hub} live={page.live} toast={toast} update={page.update} props={props}/>}
-    {tab === 'general' && <><ServerName hub={hub} update={update} toast={toast}/><BackupCard hub={hub} live={page.live} toast={toast}/><Advanced live={page.live} toast={toast}/></>}
+    {tab === 'general' && <><ServerName hub={hub} update={update} toast={toast}/><AvatarPacks hub={hub} update={update} toast={toast}/><BackupCard hub={hub} live={page.live} toast={toast}/><Advanced live={page.live} toast={toast}/></>}
   </>;
 }
 
@@ -1971,6 +1971,22 @@ function ServerName({hub, update, toast}: {hub: Hub; update: PageProps['update']
     <div className="card settings">
       <Setting title="Server name" hint="Leave it as AIOHub, or make it yours.">
         <NameField label="Server name" value={shown} maxLength={40} onSave={value => {update(next => {next.serverName = value;}); toast('Saved. Apps show it the next time they connect.');}}/>
+      </Setting>
+    </div>
+  </section>;
+}
+function AvatarPacks({hub, update, toast}: {hub: Hub; update: PageProps['update']; toast: Toast}) {
+  const saved = hub.avatarPacks ?? '', [draft, setDraft] = useState(saved);
+  useEffect(() => setDraft(saved), [saved]);
+  const dirty = draft.trim() !== saved;
+  return <section>
+    <div className="section-head"><div><h2>Avatar packs</h2><p className="muted">Where the picture picker reads its packs from. Leave it blank for the default gallery.</p></div></div>
+    <div className="card settings">
+      <Setting title="Pack manifest URL" hint={<>A <code>packs.json</code> manifest address. Blank uses <a className="link" href={AVATAR_GALLERY_URL} target="_blank" rel="noreferrer">the default gallery</a>.</>}>
+        <form className="field-row" onSubmit={event => {event.preventDefault(); if (!dirty) return; const value = draft.trim(); update(next => {next.avatarPacks = value;}); toast(value ? 'Avatar pack manifest saved.' : 'Using the default avatar gallery.');}}>
+          <input aria-label="Pack manifest URL" inputMode="url" autoComplete="off" autoCapitalize="none" spellCheck={false} placeholder={AVATAR_GALLERY_URL} value={draft} onChange={event => setDraft(event.target.value)}/>
+          <button type="submit" className="ghost small" disabled={!dirty}>Save</button>
+        </form>
       </Setting>
     </div>
   </section>;

@@ -212,7 +212,7 @@ const cleanPassword = (value: unknown) => typeof value === 'string' && value.len
 /* ---------- rows as stored ---------- */
 // `streamsAlso`: the other Streams servers listed, in order, each with the sources it does not offer (setStreams). `homesAlso`: the other
 // Home (AIOMetadata) servers listed, in order (setHomes).
-interface HubData {hostUrl: string; serverName?: string; budget?: number; metaUrl?: string; missing?: string[]; streamsAlso?: {url: string; missing: string[]}[]; homesAlso?: {url: string}[]; services: string[]; addons: Addon[]; defaults: Settings; rows: Row[]; home?: HomeChange[]; order?: string[]}
+interface HubData {hostUrl: string; serverName?: string; avatarPacks?: string; budget?: number; metaUrl?: string; missing?: string[]; streamsAlso?: {url: string; missing: string[]}[]; homesAlso?: {url: string}[]; services: string[]; addons: Addon[]; defaults: Settings; rows: Row[]; home?: HomeChange[]; order?: string[]}
 // home: the level's changes to the Home above (src/data.ts, HomeChange); rows, the copy it kept before 13 Dec 2026, kept as it was.
 interface GroupData {rows: Row[] | null; home?: HomeChange[]; settings: Overrides; paused?: boolean}
 // picks: rows they switched on or off before any change made a Home of their own, until 3 Dec 2026 (src/data.ts, changesFrom).
@@ -996,7 +996,7 @@ async function state(env: Env, given: Who) {
   return {
     role: mine ? 'person' : 'owner', personId: mine ?? null,
     hub: {
-      name: '', serverName: data.serverName ?? '', code: hub.code, hostUrl: mine ? '' : data.hostUrl, metaUrl: mine ? '' : data.metaUrl ?? '', missing: data.missing ?? [],
+      name: '', serverName: data.serverName ?? '', ...(mine ? {} : {avatarPacks: data.avatarPacks ?? ''}), code: hub.code, hostUrl: mine ? '' : data.hostUrl, metaUrl: mine ? '' : data.metaUrl ?? '', missing: data.missing ?? [],
       // The other Streams servers listed, for the manager: each with the sources it does not offer and whether the hub's setup there is in
       // step with the one in use (native.ts, ready); one not, that keeps refusing it, says so (`refused`).
       ...(mine || !data.streamsAlso?.length ? {} : {streamsAlso: (data.streamsAlso ?? []).map(one => {const tier = tierOf(healths, 'streams', (data.streamsAlso ?? []).map(other => other.url), one.url, held), ready = tier.role === 'next' && !behindOf((jobs.results[0] as {streamsBehind?: string}).streamsBehind).includes(one.url); return {url: one.url, missing: one.missing ?? [], ready, ...tier, ...(tier.role === 'next' && !ready && behindOf((jobs.results[0] as {refused?: string}).refused).includes(refusedKind('streams', one.url)) ? {refused: true} : {})};})}),
@@ -1065,6 +1065,14 @@ async function state(env: Env, given: Who) {
 
 /* ---------- writes ---------- */
 type Body = Record<string, unknown>;
+function packManifest(value: unknown) {
+  const typed = typeof value === 'string' ? value.trim() : '';
+  if (!typed) return undefined;
+  if (typed.length > 500) bad(400, 'The avatar pack manifest is too long');
+  let url: URL; try {url = new URL(typed);} catch {return bad(400, 'The avatar pack manifest is not a web address');}
+  if (url.protocol !== 'https:' || url.username || url.password || url.port || !url.hostname.includes('.') || /^[\d.]+$/.test(url.hostname) || url.hostname.includes(':')) bad(400, 'The avatar pack manifest must be a public https address');
+  return url.href;
+}
 const versioned = (changes: number) => {if (!changes) bad(409, 'This changed somewhere else. The page has been refreshed.');};
 /* A group's or person's Home sent as changes that were worked out on the page from a copy not kept as its changes yet: against the Home above
    as that page had it, which may hold what the hub never saved, so a change there would be kept as this level's own and never reach it.
@@ -1080,6 +1088,8 @@ async function saveHub(env: Env, who: Who, body: Body) {
     services: was.services,
     // What apps and Trakt call the hub. Empty means the usual name.
     serverName: typeof body.serverName === 'string' ? body.serverName.replace(/[\u0000-\u001f<>]/g, '').trim().slice(0, 40) || undefined : was.serverName,
+    // Avatar pack manifest URL, manager-set; blank uses the site's default gallery.
+    avatarPacks: body.avatarPacks === undefined ? was.avatarPacks : packManifest(body.avatarPacks),
     // The hub's own daily budget (requests.ts, budgetOf): a number of requests a day; 0 or empty for none.
     budget: body.budget === undefined ? was.budget : body.budget === null || body.budget === '' || body.budget === 0 ? undefined
       : typeof body.budget === 'number' && Number.isInteger(body.budget) && body.budget > 0 && body.budget <= 100_000_000 ? body.budget : bad(400, 'Daily budget is a whole number of requests'),
@@ -2526,13 +2536,6 @@ async function routed(request: Request, env: Env, url: URL, ctx?: ExecutionConte
     if (method !== 'GET' && request.headers.get('origin') !== url.origin) bad(403, 'Not allowed');
     const body = method === 'GET' || method === 'DELETE' ? {} : await request.json().catch(() => bad(400, 'Not valid')) as Body;
     if (!body || typeof body !== 'object') bad(400, 'Not valid');
-    // Avatar packs: the manifest is fetched from the gallery by this site so a stale Home Screen CSP or a pack host without CORS
-    // cannot block the picture picker. Images themselves still come from their own https addresses.
-    if (first === 'avatars' && method === 'GET') {
-      const res = await fetch(AVATAR_GALLERY_URL, {headers: {accept: 'application/json', 'user-agent': 'AIOHub/1.0'}, signal: AbortSignal.timeout(10000)}).catch(() => null);
-      if (!res?.ok) return reply({message: 'Couldn’t load the avatar packs just now.'}, 502);
-      return new Response(await res.arrayBuffer(), {status: 200, headers: {'content-type': 'application/json; charset=utf-8', 'cache-control': 'public, max-age=300'}});
-    }
     if (first === 'open' && method === 'GET') {
       const signup = await hubCount(env) < Number(env.MAX_HUBS ?? 1), hub = newCode();
       // The setup code is asked only on the way in: with sign-up closed there is nothing to ask it for.
@@ -2606,6 +2609,16 @@ async function routed(request: Request, env: Env, url: URL, ctx?: ExecutionConte
       const out = reply({}, 200, cookie(who.manager.token, MONTH)); out.headers.append('set-cookie', cookie('', 0, KEPT)['set-cookie']); return out;
     }
     if (!who) return reply({message: 'Sign in first'}, 401);
+    // Avatar packs: the manifest is fetched from the hub's chosen pack source by this site, so a stale Home Screen CSP or a pack host
+    // without CORS cannot block the picture picker. Images still come from their own https addresses. No shared cache: each hub's
+    // manifest can differ.
+    if (first === 'avatars' && method === 'GET') {
+      const data = JSON.parse(who.hub.data) as HubData, target = data.avatarPacks || AVATAR_GALLERY_URL;
+      const res = await fetch(target, {headers: {accept: 'application/json', 'user-agent': 'AIOHub/1.0'}, redirect: 'manual', signal: AbortSignal.timeout(10000)}).catch(() => null);
+      const body = res?.ok ? await res.arrayBuffer().catch(() => null) : null;
+      if (!body) return reply({message: 'Couldn’t load the avatar packs just now.'}, 502);
+      return new Response(body, {status: 200, headers: {'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store'}});
+    }
     // Someone who left the hub (leave): their page says so, and nothing else is answered until whoever runs it brings them back. Signing
     // in and out, above, still go.
     if (who.left && who.person) {if (first === 'state' && method === 'GET') return reply(await leftState(env, {...who, person: who.person}) ?? bad(401, 'Sign in first')); bad(403, LEFT_SAID);}
