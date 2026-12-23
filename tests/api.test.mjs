@@ -289,7 +289,7 @@ test('sign-up needs the setup code, then the site is full', async () => {
   assert.equal((await owner('POST', '/api/signup', {password: 'correct horse', code: 'local-claim', hub: 'vanity'})).status, 400);
   assert.equal((await owner('POST', '/api/signup', {password: 'correct horse', code: 'local-claim', hub: offer.hub, proof: offer.proof})).status, 200);
   // The Home a new hub starts with, its five pick places among the rows.
-  assert.deepEqual((await owner('GET', '/api/state')).body.hub.rows.map(row => `${row.id}${row.on ? '' : ' off'}`), ['new-for-you', 'watchlist', 'right-now', 'for-you-1', 'recommended-movies', 'recommended-series', 'trending-movies', 'trending-series', 'for-you-2', 'movies-by-service',
+  assert.deepEqual((await owner('GET', '/api/state')).body.hub.rows.map(row => `${row.id}${row.on ? '' : ' off'}`), ['new-for-you', 'watchlist', 'right-now', 'for-you-1', 'recommended-movies', 'recommended-series', 'trakt-lists', 'trakt-liked-lists', 'trending-movies', 'trending-series', 'for-you-2', 'movies-by-service',
     'movies-by-genre', 'for-you-3', 'top-movies', 'top-series', 'for-you-4', 'mixed-genre', 'recently-watched', 'up-next off', 'popular-movies off', 'popular-series off']);
   assert.equal((await stranger('POST', '/api/signup', {password: 'correct horse', code: 'local-claim'})).status, 403);
   // Full, the site asks for no setup code: there is no sign-up to give it to.
@@ -4029,7 +4029,8 @@ test('a shared list on the hub’s or a group’s Home reaches everyone followin
   const ADA = 'shared-by.aaaaaaaaaaaa', HEIST = 'shared.111111111111', LIKED = 'shared.222222222222';
   const shared = [{id: ADA, from: 'Ada', by: 'ada', lists: [{id: HEIST, title: 'Heist nights', list: 'trakt-mine.501'}, {id: LIKED, title: 'Liked one', list: 'trakt-liked.777'}]}];
   const onHub = {id: ADA, title: 'Shared by Ada', kind: 'Collection · 1 list', source: 'Trakt', origin: 'hub', on: true}, onGroup = {id: LIKED, title: 'Liked one', kind: 'List', source: 'Shared by Ada', origin: 'group', on: true};
-  const hub = {rows: [onHub, ...defaultRows()], defaults: defaultSettings(), groups: [{id: 'g', name: 'G', rows: null, settings: {}}, {id: 'f', name: 'F', rows: [onGroup, ...defaultRows()], settings: {}}], people: [], shared};
+  const baseRows = defaultRows().filter(row => !['trakt-lists', 'trakt-liked-lists'].includes(row.id));
+  const hub = {rows: [onHub, ...baseRows], defaults: defaultSettings(), groups: [{id: 'g', name: 'G', rows: null, settings: {}}, {id: 'f', name: 'F', rows: [onGroup, ...baseRows], settings: {}}], people: [], shared};
   const who = (name, group, extra = {}) => ({...newPerson(hub, name, group), ...extra}), ben = who('Ben', 'g'), dot = who('Dot', 'f'), ada = who('Ada', 'g', {id: 'ada', history: {username: 'a', again: false}});
   const sharedOf = (person, on = hub) => personRows(on, person).filter(row => /^shared/.test(row.id)).map(row => [row.id, row.title, row.kind, row.on]);
   // Ben follows the hub's Home: the collection, counted as it is now. Dot follows her group's: the list. A Home made their own keeps it.
@@ -4433,10 +4434,10 @@ test('Homes as their changes, read as before: the rows for children follow each 
   // Pick places a Home kept whole never held: put in after the rows that can be filled for each person, as withForYou put them then.
   // The hub's copy without them, for someone under the Kids limit: the places after the Watchlist, the rows for children after their own rows.
   const bare = defaultRows().filter(row => !isPlace(row.id));
-  assert.deepEqual(on(rowsOf(null, hubHome({rows: bare}), young)), ['new-for-you', 'watchlist', 'right-now', 'for-you-1', 'recommended-movies', 'recommended-series', ...KIDS, 'trending-movies', 'trending-series', 'for-you-2', 'movies-by-service', 'movies-by-genre', 'for-you-3', 'top-movies', 'top-series', 'for-you-4', 'mixed-genre', 'recently-watched']);
+  assert.deepEqual(on(rowsOf(null, hubHome({rows: bare}), young)), ['new-for-you', 'watchlist', 'right-now', 'for-you-1', 'recommended-movies', 'recommended-series', ...KIDS, 'trakt-lists', 'trakt-liked-lists', 'trending-movies', 'trending-series', 'for-you-2', 'movies-by-service', 'movies-by-genre', 'for-you-3', 'top-movies', 'top-series', 'for-you-4', 'mixed-genre', 'recently-watched']);
   // Their own copy without them, and no Watchlist they can have: the first place after Trending Shows, two last, as before.
   const theirs = {trakt: false, lists: false, watched: true}, laid = on(rowsOf({rows: bare}, top, theirs));
-  assert.deepEqual(laid, ['new-for-you', 'recommended-movies', 'recommended-series', 'trending-movies', 'trending-series', 'right-now', 'movies-by-service', 'movies-by-genre', 'for-you-1', 'top-movies', 'top-series', 'for-you-2', 'mixed-genre', 'recently-watched', 'for-you-3', 'for-you-4']);
+  assert.deepEqual(laid, ['new-for-you', 'recommended-movies', 'recommended-series', 'trakt-lists', 'trakt-liked-lists', 'trending-movies', 'trending-series', 'right-now', 'movies-by-service', 'movies-by-genre', 'for-you-1', 'top-movies', 'top-series', 'for-you-2', 'mixed-genre', 'recently-watched', 'for-you-3', 'for-you-4']);
   // A row added at two levels: added on by them, then added off on their group's Home, it is theirs, on; the same in ownOn.
   const list = {id: 'tmdb.list.7', title: 'Mine', kind: 'List', source: 'TMDB', origin: 'own', on: true}, group = {home: [{id: list.id, added: {...list, origin: 'group', on: false}, after: null}]};
   const mine = {home: [{id: list.id, added: list, after: 'watchlist'}]}, both = homeAt(groupHome(group, top), mine.home);

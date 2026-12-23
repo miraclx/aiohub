@@ -728,12 +728,12 @@ await owner.goto(BASE + '/#/hub'); await owner.locator('.rows .row').first().wai
   await toast(owner).filter({hasText: 'SubSource key removed'}).waitFor(); await subsource.getByRole('button', {name: 'Connect'}).waitFor();
   await owner.goto(BASE + '/#/hub'); await owner.locator('.rows .row').first().waitFor();
 }
-assert.deepEqual(await owner.evaluate(async () => (await (await fetch('/api/state')).json()).hub.rows.map(row => `${row.id}${row.on ? '' : ' off'}`)), ['new-for-you', 'watchlist', 'right-now', 'for-you-1', 'recommended-movies', 'recommended-series', 'trending-movies', 'trending-series',
+assert.deepEqual(await owner.evaluate(async () => (await (await fetch('/api/state')).json()).hub.rows.map(row => `${row.id}${row.on ? '' : ' off'}`)), ['new-for-you', 'watchlist', 'right-now', 'for-you-1', 'recommended-movies', 'recommended-series', 'trakt-lists', 'trakt-liked-lists', 'trending-movies', 'trending-series',
   'for-you-2', 'movies-by-service', 'movies-by-genre', 'for-you-3', 'top-movies', 'top-series', 'for-you-4', 'mixed-genre', 'recently-watched', 'up-next off', 'popular-movies off', 'popular-series off']);
 // The player's own rows come first, fixed: a row like the others, greyed, with nothing to drag, switch or open (on the hub's Home, one
 // line: they are each person's own).
 {const first = owner.locator('.rows > li').first(); assert.deepEqual(await first.locator('h3, p').allTextContents(), ['Continue Watching, Next Up and Upcoming', 'Always first, and each person’s own. The player adds these itself.']); assert.equal(await first.locator('button, [role=switch]').count(), 0); assert.ok(Number(await first.evaluate(row => getComputedStyle(row).opacity)) < 1);}
-assert.deepEqual((await owner.locator('.rows .row:not(.fixed) h3').evaluateAll(items => items.map(item => item.firstChild?.textContent ?? ''))).slice(0, 8), ['New for you', 'Watchlist', 'Today’s pick', 'Today’s pick', 'Recommended Movies', 'Recommended Shows', 'Trending Movies', 'Trending Shows']);
+assert.deepEqual((await owner.locator('.rows .row:not(.fixed) h3').evaluateAll(items => items.map(item => item.firstChild?.textContent ?? ''))).slice(0, 10), ['New for you', 'Watchlist', 'Today’s pick', 'Today’s pick', 'Recommended Movies', 'Recommended Shows', 'My lists', 'Lists I liked', 'Trending Movies', 'Trending Shows']);
 await shot(owner, '5f-default-home');
 // (What follows was written against a Home as hubs made before that order have it saved: only the shared rows, a person's own
 // rows taking the places they are given when a Home does not hold them. It is saved so here, as a manager could.)

@@ -786,7 +786,7 @@ test('a hub with two people, a debrid key and a TMDB key', async () => {
   hub = (await owner('GET', '/api/state')).body.hub;
   // The Home a new hub starts with: act on it tonight, chosen for you, what's popular, browse, evergreen, look back; the For you
   // places where the hub fills them; Up Next and the Popular rows off at the end.
-  assert.deepEqual(hub.rows.map(row => `${row.id}${row.on ? '' : ' off'}`), ['new-for-you', 'watchlist', 'right-now', 'for-you-1', 'recommended-movies', 'recommended-series', 'trending-movies', 'trending-series', 'for-you-2', 'movies-by-service',
+  assert.deepEqual(hub.rows.map(row => `${row.id}${row.on ? '' : ' off'}`), ['new-for-you', 'watchlist', 'right-now', 'for-you-1', 'recommended-movies', 'recommended-series', 'trakt-lists', 'trakt-liked-lists', 'trending-movies', 'trending-series', 'for-you-2', 'movies-by-service',
     'movies-by-genre', 'for-you-3', 'top-movies', 'top-series', 'for-you-4', 'mixed-genre', 'recently-watched', 'up-next off', 'popular-movies off', 'popular-series off']);
   assert.deepEqual(hub.rows.filter(row => ['new-for-you', 'watchlist', 'recently-watched', 'up-next'].includes(row.id)).map(row => [row.origin, row.core]), Array(4).fill(['hub', true]));
   // (What follows was written against a Home as hubs made before that order have it saved: only the shared rows, each of a
