@@ -537,10 +537,10 @@ button.from.own:hover { text-decoration: underline; }
 .circle-action-row { display: grid; gap: 10px; margin: 12px 0; }
 /* The dashed outline of a wide add button, split in two: Create | Join. */
 .circle-split { display: flex; align-items: stretch; overflow: hidden; border: 1px dashed var(--line); border-radius: 12px; background: transparent; }
-.circle-split button { flex: 1; min-height: var(--tap); padding: 8px 14px; border: 0; border-radius: 0; background: transparent; color: var(--muted); font-size: 14px; font-weight: 550; }
-.circle-split button + button { border-left: 1px dashed var(--line); }
-.circle-split button:hover { background: var(--raised); color: var(--text); }
-.circle-split button[aria-expanded="true"] { background: color-mix(in srgb, var(--accent) 14%, transparent); color: var(--text); }
+.circle-split button.ghost { flex: 1; min-height: var(--tap); padding: 8px 14px; border: 0; border-radius: 0; background: transparent; color: var(--muted); font-size: 14px; font-weight: 550; }
+.circle-split button.ghost + button.ghost { border-left: 1px dashed var(--line); }
+.circle-split button.ghost:hover { background: var(--raised); color: var(--text); }
+.circle-split button.ghost[aria-expanded="true"] { background: color-mix(in srgb, var(--accent) 14%, transparent); color: var(--text); }
 .circle-join-inline { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0; }
 .circle-join-inline label { font-size: 14px; font-weight: 600; white-space: nowrap; }
 .circle-join-inline input { width: 130px; min-height: var(--tap) !important; }
