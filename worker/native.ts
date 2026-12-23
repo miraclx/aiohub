@@ -346,6 +346,7 @@ const DISCOVER = (part: {discover: string; type: string}) => `tmdb.discover.${pa
 function partOf(part: Part, name: string, limit: Limit = 'all'): Catalog {
   if ('mdblist' in part) return {id: `mdblist.${part.mdblist}`, type: part.type, name, source: 'mdblist', sort: 'default'};
   if ('collection' in part) return {id: `tmdb.collection.${part.collection}`, type: 'movie', name, source: 'tmdb', metadata: {listId: String(part.collection), sortDirection: 'asc', hideUnreleased: true}};
+  if ('letterboxd' in part) return {id: `letterboxd.${part.letterboxd}`, type: 'all', name, source: 'letterboxd', enableRatingPosters: true, metadata: {isWatchlist: false, identifier: part.letterboxd}};
   return {id: DISCOVER(part), type: part.type, name, source: 'tmdb', metadata: {discover: {version: 2, source: 'tmdb', mediaType: part.type === 'movie' ? 'movie' : 'tv', params: {...part.params, ...rated(part.type, limit)}}}};
 }
 /* Under a content limit a TMDB search for films asks TMDB for rated ones only (US ratings, CERTS in data.ts), so a row comes full.

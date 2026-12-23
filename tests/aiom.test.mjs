@@ -3291,7 +3291,7 @@ test('suggested rows reach the player apps: TMDB ones with the TMDB key alone, M
   const before = (await owner('GET', '/api/state')).body.hub.rows, add = (id, title, kind = 'Collection') => ({id, title, kind, source: 'TMDB', origin: 'hub', on: true});
   // Bond (one TMDB collection), Wizarding World (two, as tabs), Marvel (a TMDB search and an MDBList list), Star Wars (MDBList only),
   // and a single MDBList list. The hub has no MDBList key; Ada has her own, Ben has none.
-  await hubRows([add('sg.bond', 'James Bond', 'Movies, in order'), add('sg.wizarding-world', 'Wizarding World'), add('sg.mcu', 'Marvel Cinematic Universe'), add('sg.star-wars', 'Star Wars'), add('mdblist.33459.movie', 'Best Picture Winners', 'Movies'), ...before]);
+  await hubRows([add('sg.bond', 'James Bond', 'Movies, in order'), add('sg.wizarding-world', 'Wizarding World'), add('sg.mcu', 'Marvel Cinematic Universe'), add('sg.star-wars', 'Star Wars'), add('mdblist.33459.movie', 'Best Picture Winners', 'Movies'), add('letterboxd.e2xhU', 'Best Nigerian Films', 'Movies'), ...before]);
   const bond = catalogsOf('Ben').find(item => item.id === 'tmdb.collection.645');
   assert.deepEqual({...bond}, {id: 'tmdb.collection.645', type: 'movie', name: 'James Bond', source: 'tmdb', metadata: {listId: '645', sortDirection: 'asc', hideUnreleased: true}, enabled: true, showInHome: true});
   // The rows for children Ben gets under the Kids limit are left aside here (see the Kids test below).
@@ -3305,9 +3305,11 @@ test('suggested rows reach the player apps: TMDB ones with the TMDB key alone, M
   assert.deepEqual(catalogsOf('Ada').find(item => item.id === 'tmdb.discover.movie.mcu.aiohub').metadata.discover.params, {with_keywords: '180547', sort_by: 'primary_release_date.asc', 'with_runtime.gte': '60', 'primary_release_date.lte': '__tmdb_date__:today:to'});
   assert.equal(catalogsOf('Ben').some(item => item.id.startsWith('mdblist.')), false, 'nothing that needs MDBList without a key');
   assert.ok(catalogsOf('Ada').some(item => item.id === 'mdblist.33459' && item.showInHome));
+  // A ready-made Letterboxd list is an ordinary catalog, read through AIOMetadata's own Letterboxd lookup, with no MDBList key.
+  assert.deepEqual(catalogsOf('Ben').find(item => item.id === 'letterboxd.e2xhU'), {id: 'letterboxd.e2xhU', type: 'all', name: 'Best Nigerian Films', source: 'letterboxd', enableRatingPosters: true, metadata: {isWatchlist: false, identifier: 'e2xhU'}, enabled: true, showInHome: true});
   // Taken off Home again: gone from both setups, and nothing else of theirs changed.
   await hubRows(before);
-  for (const name of ['Ada', 'Ben']) {assert.deepEqual(tabs(name), {}); assert.deepEqual(catalogsOf(name).filter(item => /^tmdb\.(collection|discover)\.(?!\w+\.(trending|network|studio|popular|fy|anime|creatures|animated|zombies|service)[-.])|^mdblist\.(33459|32047|198749)$/.test(item.id)).map(item => item.id), []);}
+  for (const name of ['Ada', 'Ben']) {assert.deepEqual(tabs(name), {}); assert.equal(catalogsOf(name).some(item => item.id === 'letterboxd.e2xhU'), false); assert.deepEqual(catalogsOf(name).filter(item => /^tmdb\.(collection|discover)\.(?!\w+\.(trending|network|studio|popular|fy|anime|creatures|animated|zombies|service)[-.])|^mdblist\.(33459|32047|198749)$/.test(item.id)).map(item => item.id), []);}
 });
 test('a pasted link is checked where the list lives; one that can’t be used says why', async () => {
   const find = (who, link) => who('POST', '/api/lists', {link});

@@ -22,6 +22,8 @@ const pointed = (item: {id: string; section: string}) => (item.section === 'worl
 const dated = (params: Record<string, string>) => Object.fromEntries(Object.entries(params).map(([name, value]) => [name, value.startsWith('__tmdb_date__') ? new Date().toISOString().slice(0, 10) : value]));
 const LEARNT_OF = (part: Extract<Part, {discover: string}>, page: number) => ['learnt', `discover/${part.type === 'movie' ? 'movie' : 'tv'}?${new URLSearchParams({...dated(part.params), page: String(page)})}`] as const;
 async function keysOf(ask: Ask, part: Part): Promise<string[] | null> {
+  // Letterboxd rows are curated lists, not learnt for "Because you watched" (only worlds and studios are).
+  if ('letterboxd' in part) return null;
   // For you's reading of a film series, as it keeps it under the same key (foryou.ts, SHAPES).
   if ('collection' in part) return (await series(ask, part.collection))?.parts.map(item => `m:${item.id}`) ?? null;
   if ('discover' in part) {

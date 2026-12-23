@@ -150,8 +150,12 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](../c
   and on every page, different for each person. A list the apps read straight from MDBList, TMDB, Trakt or Letterboxd, and a
   ready-made row, are shuffled a page at a time each time they open. Set on the hub's or a group's Home it reaches everyone following
   that Home; whoever shared a list has no say.
-- **Ready-made rows.** Add row offers rows for film series, studios, seasons and more, and marks "Because you watched or saved"
-  those holding something the person watched or saved.
+- **Ready-made rows.** Add row offers rows for film series, studios, seasons, countries and languages, and more, and marks
+  "Because you watched or saved" those holding something the person watched or saved. Countries and languages is a general
+  section: any TMDB origin or language row, MDBList list or Letterboxd list can be an entry. Its first opt-in rows are Nigerian
+  Movies and Nigerian Shows (TMDB origin NG), Nollywood & African Movies and Series (MDBList), Best Nigerian Films and New
+  Nigerian Cinema (Letterboxd). Letterboxd is now a ready-made part like MDBList, TMDB collections and TMDB discover, not only a
+  pasted Add row link.
 - **A see-now list.** On their own Accounts page, under Trakt, a person can pick one of their own Trakt lists as their see-now list,
   or make one ("See now", private). Its titles come first in their Watchlist row, in the list's own order, then the rest of their
   watchlist, each title once; shuffling the row shuffles all of it. It is not in their My lists row. Once they start one of its

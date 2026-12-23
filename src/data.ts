@@ -1444,7 +1444,7 @@ export const isTrakt = (item: Row) => item.source === 'Trakt' || item.source.sta
    only). A row with folders is a collection, one folder per part. Ids and lists were checked on 2026-11-20. */
 /* `slug`: the list's user/name on MDBList, which its public export is read by without a key (worker/suggest.ts), for the rows
    "Because you watched" can point to. */
-export type Part = {mdblist: number; type: 'movie' | 'series'; slug?: string} | {collection: number} | {discover: string; type: 'movie' | 'series'; params: Record<string, string>};
+export type Part = {mdblist: number; type: 'movie' | 'series'; slug?: string} | {collection: number} | {discover: string; type: 'movie' | 'series'; params: Record<string, string>} | {letterboxd: string};
 export type Limit = Settings['limit'];
 export interface Suggestion {
   id: string; title: string; kind: string; source: string; parts: {title: string; part: Part; cover?: string}[];
@@ -1452,13 +1452,14 @@ export interface Suggestion {
   section: Section; hide?: Limit[]; season?: [string, string];
 }
 /* Add row lists the suggestions in small labelled sections, in this order; under a content limit "For children" comes first. */
-export const SECTIONS = [{id: 'season', title: 'In season'}, {id: 'worlds', title: 'Worlds and series'}, {id: 'studios', title: 'Studios and channels'},
-  {id: 'acclaimed', title: 'Acclaimed and new'}, {id: 'children', title: 'For children'}] as const;
+export const SECTIONS = [{id: 'season', title: 'In season'}, {id: 'worlds', title: 'Worlds and series'}, {id: 'regions', title: 'Countries and languages'},
+  {id: 'studios', title: 'Studios and channels'}, {id: 'acclaimed', title: 'Acclaimed and new'}, {id: 'children', title: 'For children'}] as const;
 export type Section = typeof SECTIONS[number]['id'];
 // AIOMetadata works this out each day (tmdbDiscoverDateTokens.ts): only what is out already.
 const TODAY = '__tmdb_date__:today:to';
-const tmdbOnly = (parts: Suggestion['parts']) => parts.every(item => !('mdblist' in item.part));
-const one = (id: string, title: string, kind: string, part: Part, extra: Partial<Suggestion> & {section: Section}): Suggestion => ({id, title, kind, source: 'mdblist' in part ? 'MDBList' : 'TMDB', parts: [{title, part}], ...extra});
+const partSource = (part: Part) => 'mdblist' in part ? 'MDBList' : 'letterboxd' in part ? 'Letterboxd' : 'TMDB';
+const sourceOf = (parts: Suggestion['parts']) => [...new Set(parts.map(({part}) => partSource(part)))].join(' and ');
+const one = (id: string, title: string, kind: string, part: Part, extra: Partial<Suggestion> & {section: Section}): Suggestion => ({id, title, kind, source: partSource(part), parts: [{title, part}], ...extra});
 // Folder art for suggested collections, shown as each folder's tile in the apps and on the site, from the hub's own address at twice
 // the size an app shows it (worker/native.ts; learned:D-PX-1): Kometa's default images (Kometa-Team/Default-Images at ab842c4,
 // public/art/kometa), and ours where it has none (public/art/aiohub, made from scripts/art/cbbc.jpg: the 2023 CBBC logo, public
@@ -1470,7 +1471,7 @@ const POSTERS: Record<string, string> = {'Disney Channel': 'kometa/poster-disney
   Illumination: 'kometa/poster-illumination-a0077e91', 'Sony Animation': 'kometa/poster-sony-animation-e52a5090', 'Studio Ghibli': 'kometa/poster-studio-ghibli-21e9ad35',
   Aardman: 'kometa/poster-aardman-6c0d3df1', LAIKA: 'kometa/poster-laika-a8972fc2'};
 export const posterOf = (title: string) => `/art/${POSTERS[title]}.jpg`;
-const tabs = (id: string, title: string, parts: Suggestion['parts'], extra: Partial<Suggestion> & {section: Section}): Suggestion => ({id, title, kind: `Collection · ${parts.length} folders`, source: tmdbOnly(parts) ? 'TMDB' : 'mdblist' in parts[0].part && parts.every(item => 'mdblist' in item.part) ? 'MDBList' : 'TMDB and MDBList', parts, ...extra});
+const tabs = (id: string, title: string, parts: Suggestion['parts'], extra: Partial<Suggestion> & {section: Section}): Suggestion => ({id, title, kind: `Collection · ${parts.length} folders`, source: sourceOf(parts), parts, ...extra});
 const list = (id: number, type: 'movie' | 'series', title: string, extra: Partial<Suggestion> & {section: Section}) => one(`mdblist.${id}.${type}`, title, type === 'movie' ? 'Movies' : 'Series', {mdblist: id, type}, extra);
 // The order is the fixed popularity order: what most households reach for first.
 export const SUGGESTED: Suggestion[] = [
@@ -1484,6 +1485,13 @@ export const SUGGESTED: Suggestion[] = [
   tabs('sg.wizarding-world', 'Wizarding World', [{title: 'Harry Potter', part: {collection: 1241}}, {title: 'Fantastic Beasts', part: {collection: 435259}}], {section: 'worlds', hide: ['kids']}),
   tabs('sg.middle-earth', 'Middle-earth', [{title: 'The Lord of the Rings', part: {collection: 119}}, {title: 'The Hobbit', part: {collection: 121938}}], {section: 'worlds', hide: ['kids']}),
   one('sg.bond', 'James Bond', 'Movies, in order', {collection: 645}, {section: 'worlds', hide: ['kids']}),
+  // Countries and languages: ordinary opt-in rows, not defaults. Any country or language is just another discovery row.
+  one('sg.nigeria-movies', 'Nigerian Movies', 'Movies', {discover: 'nigeria-movies', type: 'movie', params: {with_origin_country: 'NG', sort_by: 'popularity.desc', 'vote_count.gte': '5', 'primary_release_date.lte': TODAY}}, {section: 'regions'}),
+  one('sg.nigeria-shows', 'Nigerian Shows', 'Series', {discover: 'nigeria-shows', type: 'series', params: {with_origin_country: 'NG', sort_by: 'popularity.desc', 'vote_count.gte': '2', 'first_air_date.lte': TODAY}}, {section: 'regions'}),
+  list(167871, 'movie', 'Nollywood & African Movies', {section: 'regions'}),
+  list(167872, 'series', 'Nollywood & African Series', {section: 'regions'}),
+  one('letterboxd.e2xhU', 'Best Nigerian Films', 'Movies', {letterboxd: 'e2xhU'}, {section: 'regions'}),
+  one('letterboxd.T1ZRS', 'New Nigerian Cinema', 'Movies', {letterboxd: 'T1ZRS'}, {section: 'regions'}),
   one('sg.pixar', 'Pixar', 'Movies', {discover: 'pixar', type: 'movie', params: {with_companies: '3', sort_by: 'popularity.desc', 'with_runtime.gte': '40', 'primary_release_date.lte': TODAY}}, {section: 'studios'}),
   one('sg.ghibli', 'Studio Ghibli', 'Movies', {discover: 'ghibli', type: 'movie', params: {with_companies: '10342', sort_by: 'popularity.desc', 'with_runtime.gte': '60', 'primary_release_date.lte': TODAY}}, {section: 'studios'}),
   list(33459, 'movie', 'Best Picture Winners', {section: 'acclaimed', hide: ['kids', 'teen']}),
@@ -1505,7 +1513,7 @@ export const SUGGESTED: Suggestion[] = [
 export const suggestionOf = (id: string) => SUGGESTED.find(item => item.id === id);
 /* Whether a suggestion reads an MDBList list: all of it ('all'), some folders ('some'), or none. */
 /* A folder of a suggested row, known by what fills it, so it is the same one under another name or in another place. */
-export const partId = (part: Part) => 'mdblist' in part ? `mdblist.${part.mdblist}.${part.type}` : 'collection' in part ? `collection.${part.collection}` : `discover.${part.discover}`;
+export const partId = (part: Part) => 'mdblist' in part ? `mdblist.${part.mdblist}.${part.type}` : 'collection' in part ? `collection.${part.collection}` : 'letterboxd' in part ? `letterboxd.${part.letterboxd}` : `discover.${part.discover}`;
 export const needsLists = (item: Suggestion) => item.parts.every(part => 'mdblist' in part.part) ? 'all' : item.parts.some(part => 'mdblist' in part.part) ? 'some' : 'none';
 /* The suggestions for one Home, in order: in season and suited to its content limit, those on it already included (Add row shows
    them as on Home). `because`: suggestion id -> a title the person watched or saved (their own Home only); those lead their section. */

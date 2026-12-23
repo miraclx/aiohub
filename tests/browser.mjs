@@ -1352,11 +1352,12 @@ assert.equal(await sheet.getByRole('heading', {name: 'With an account'}).count()
 await sheet.getByRole('heading', {name: 'Your lists'}).waitFor(); await sheet.getByText('Heist nights').waitFor(); await sheet.getByRole('button', {name: /^Heist nights\s*Your Trakt\s*12 titles$/}).waitFor();
 assert.equal(await sheet.getByText('Sunday westerns').count(), 0, 'past the first five'); // (the two rows of her lists, My lists and Lists I liked, lead them)
 await sheet.getByRole('button', {name: 'Show all 9'}).click(); await sheet.getByText('Sunday westerns').waitFor(); assert.equal(await sheet.getByRole('button', {name: /^Show all/}).count(), 0);
-// Without an MDBList key only the TMDB picks are offered, and the rest are said to be waiting for one. Sections with nothing in them
-// are left out: the lists for children are all MDBList.
-assert.deepEqual(await sheet.locator('.pick-section h4, .pick-section summary').allTextContents(), ['Worlds and series', 'Studios and channels']);
+// Without an MDBList key only the TMDB and Letterboxd picks are offered, and the rest are said to be waiting for one. Sections
+// with nothing in them are left out: the lists for children are all MDBList.
+assert.deepEqual(await sheet.locator('.pick-section h4, .pick-section summary').allTextContents(), ['Worlds and series', 'Countries and languages', 'Studios and channels']);
 assert.deepEqual(await sheet.locator('.pick-section').nth(0).locator('li strong').allTextContents(), ['Marvel Cinematic Universe', 'Wizarding World', 'Middle-earth', 'James Bond']);
-assert.deepEqual(await sheet.locator('.pick-section').nth(1).locator('li strong').allTextContents(), ['Pixar', 'Studio Ghibli', 'Kids’ Channels', 'Animation Studios']);
+assert.deepEqual(await sheet.locator('.pick-section').nth(1).locator('li strong').allTextContents(), ['Nigerian Movies', 'Nigerian Shows', 'Best Nigerian Films', 'New Nigerian Cinema']);
+assert.deepEqual(await sheet.locator('.pick-section').nth(2).locator('li strong').allTextContents(), ['Pixar', 'Studio Ghibli', 'Kids’ Channels', 'Animation Studios']);
 await sheet.getByText(/more ready-made rows read MDBList lists/).waitFor();
 await sheet.getByRole('button', {name: /^Heist nights/}).click(); await toast(guest).filter({hasText: 'Added “Heist nights”'}).waitFor();
 // Her own Trakt list: the account pill, which wins over "Yours" (a row she added that is not from an account keeps that).
@@ -1367,7 +1368,7 @@ assert.deepEqual([mine.id, mine.origin], ['trakt-mine.501', 'own']); await guest
 await guest.getByRole('button', {name: '+ Add row'}).click(); sheet = guest.getByRole('dialog', {name: 'Add a row'}); await sheet.getByRole('button', {name: /^Heist nights\s*Your Trakt\s*On Home$/}).and(guest.locator(':disabled')).waitFor();
 await sheet.getByRole('button', {name: /^Pixar/}).click(); await toast(guest).filter({hasText: 'Added “Pixar”'}).waitFor();
 await guest.getByRole('button', {name: '+ Add row'}).click(); await sheet.getByRole('button', {name: /^Pixar\s*On Home$/}).and(guest.locator(':disabled')).waitFor();
-assert.deepEqual(await sheet.locator('.pick-section').nth(1).locator('li strong').allTextContents(), ['Pixar', 'Studio Ghibli', 'Kids’ Channels', 'Animation Studios'], 'nothing shifts');
+assert.deepEqual(await sheet.locator('.pick-section').nth(2).locator('li strong').allTextContents(), ['Pixar', 'Studio Ghibli', 'Kids’ Channels', 'Animation Studios'], 'nothing shifts');
 await sheet.getByRole('button', {name: 'Close'}).click();
 // On her own page her daily limit is under You, whether Playback is hers to change or not: hers to read, never to move.
 {

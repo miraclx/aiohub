@@ -25,6 +25,9 @@ Newest first. Dates are the commit dates on `main`.
 - Under Hub → General, Avatar packs is now a full-width manifest field linked to the default gallery, with Save only when changed.
 - Profile circles on Connect show Create and Join as one split control, with the join code field opening on Join.
 - Avatar pack settings save the manifest URL for the hub, and the picture sheet reads packs without bundling any artwork.
+- Add row has a general Countries and languages section, and ready-made rows can now be Letterboxd lists as well as MDBList and
+  TMDB parts. Its first opt-in rows are Nigerian Movies, Nigerian Shows, Nollywood & African Movies, Nollywood & African Series,
+  Best Nigerian Films and New Nigerian Cinema. Nothing changes on existing Homes.
 
 ## 2026-12-20
 
