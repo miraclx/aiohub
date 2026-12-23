@@ -152,10 +152,12 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](../c
   that Home; whoever shared a list has no say.
 - **Ready-made rows.** Add row offers rows for film series, studios, seasons, countries and languages, and more, and marks
   "Because you watched or saved" those holding something the person watched or saved. Countries and languages is a general
-  section: any TMDB origin or language row, MDBList list or Letterboxd list can be an entry. Its first opt-in rows are Nigerian
-  Movies and Nigerian Shows (TMDB origin NG), Nollywood & African Movies and Series (MDBList), Best Nigerian Films and New
-  Nigerian Cinema (Letterboxd). Letterboxd is now a ready-made part like MDBList, TMDB collections and TMDB discover, not only a
-  pasted Add row link.
+  opt-in chooser: every ISO country and ISO 639-1 language generates TMDB Movies and Shows rows (origin or original language), with
+  optional curated MDBList or Letterboxd lists per country. Search finds any country or language by name or code; Browse lists them
+  all. Nigeria is featured with Movies from Nigeria and Shows from Nigeria generated, plus Nollywood & African Movies and Series
+  (MDBList) and Best Nigerian Films and New Nigerian Cinema (Letterboxd). Old Nigeria discovery ids resolve to the generated rows.
+  Letterboxd is a ready-made part like MDBList, TMDB collections and TMDB discover, not only a pasted Add row link, and nothing is
+  on by default.
 - **A see-now list.** On their own Accounts page, under Trakt, a person can pick one of their own Trakt lists as their see-now list,
   or make one ("See now", private). Its titles come first in their Watchlist row, in the list's own order, then the rest of their
   watchlist, each title once; shuffling the row shuffles all of it. It is not in their My lists row. Once they start one of its
@@ -236,7 +238,7 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](../c
 - **Play reports kept going.** When the person's server fails or is slow to take an app's report (started, playing, stopped),
   the hub answers as Jellyfin would and sends it once more two seconds later, so the app goes on reporting.
 - **Where to watch.** Their Connect page recommends apps per platform (Odin and Strand for Apple, Nuvio for Android/TV) with links, and a **Watch in a browser** button opens a web player (`WEB_PLAYER`; `off` hides it).
-- **Profile pictures.** User DTOs carry a deterministic `PrimaryImageTag` (and `/AIOStreams/Users` an `avatar` URL); the hub serves a generated PNG initial on the person's colour at `/Users/{id}/Images/Primary`, `/Users/{id}/Images/Primary/{n}` and `/UserImage?userId=…` (also `/Users/Me/Images/Primary` with a token; circle placeholders use `circle-<id>`), so Odin, AIOStreams and other Jellyfin apps show profile pictures. A person can instead choose a remote `https://` picture URL (no bundled artwork, no legacy preset IDs or `/avatars/*` redirects; stale values render the initial); the manager can set or clear another person's picture too. The site reads packs from the gallery manifest (`GET /api/avatars` proxies it, 69 DiceBear styles x 8 seeds, 8 Brand packs and Nuvio; a manager may set another https `manifest.json` under Hub General), showing multi-pack sources as pack cards with 4 preview avatars in a mosaic (6 in the gallery); opening a card shows that pack’s full grid with Back to packs, while search returns flat matching results across all packs; single-pack sources keep category chips including All, and all avatar images are cover-cropped.
+- **Profile pictures.** User DTOs carry a deterministic `PrimaryImageTag` (and `/AIOStreams/Users` an `avatar` URL); the hub serves a generated 256px PNG monogram with a subtle deterministic name pattern at `/Users/{id}/Images/Primary`, `/Users/{id}/Images/Primary/{n}` and `/UserImage?userId=…` (also `/Users/Me/Images/Primary` with a token; circle placeholders use `circle-<id>`), so Odin, AIOStreams and other Jellyfin apps show profile pictures. A person can instead choose a remote `https://` picture URL (no bundled artwork, no legacy preset IDs or `/avatars/*` redirects; stale values render the initial); the manager can set or clear another person's picture too. The site reads packs from the gallery manifest (`GET /api/avatars` proxies it, 69 DiceBear styles x 8 seeds, 8 Brand packs and Nuvio; a manager may set another https `manifest.json` under Hub General), showing multi-pack sources as pack cards with 4 preview avatars in a mosaic (6 in the gallery); opening a card shows that pack’s full grid with Back to packs, while search returns flat matching results across all packs; single-pack sources keep category chips including All, and all avatar images are cover-cropped.
 - **What they are called.** A person can set a display name for their own view (`PUT /api/people/:id/alias`); only they see it in the hub. The manager sees the name they gave them qualified with it (`Name (chosen)`); everyone else and the apps use the given name.
 
 ## History and tracking

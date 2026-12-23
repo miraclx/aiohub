@@ -1474,7 +1474,7 @@ export const posterOf = (title: string) => `/art/${POSTERS[title]}.jpg`;
 const tabs = (id: string, title: string, parts: Suggestion['parts'], extra: Partial<Suggestion> & {section: Section}): Suggestion => ({id, title, kind: `Collection · ${parts.length} folders`, source: sourceOf(parts), parts, ...extra});
 const list = (id: number, type: 'movie' | 'series', title: string, extra: Partial<Suggestion> & {section: Section}) => one(`mdblist.${id}.${type}`, title, type === 'movie' ? 'Movies' : 'Series', {mdblist: id, type}, extra);
 // The order is the fixed popularity order: what most households reach for first.
-export const SUGGESTED: Suggestion[] = [
+const CORE_SUGGESTED: Suggestion[] = [
   list(8113, 'movie', 'Christmas Movies', {section: 'season', season: ['11-15', '12-31']}),
   list(41422, 'movie', 'Halloween Movies', {section: 'season', season: ['10-01', '11-01'], hide: ['kids', 'teen']}),
   // Under a content limit, Halloween films made for children instead.
@@ -1485,13 +1485,6 @@ export const SUGGESTED: Suggestion[] = [
   tabs('sg.wizarding-world', 'Wizarding World', [{title: 'Harry Potter', part: {collection: 1241}}, {title: 'Fantastic Beasts', part: {collection: 435259}}], {section: 'worlds', hide: ['kids']}),
   tabs('sg.middle-earth', 'Middle-earth', [{title: 'The Lord of the Rings', part: {collection: 119}}, {title: 'The Hobbit', part: {collection: 121938}}], {section: 'worlds', hide: ['kids']}),
   one('sg.bond', 'James Bond', 'Movies, in order', {collection: 645}, {section: 'worlds', hide: ['kids']}),
-  // Countries and languages: ordinary opt-in rows, not defaults. Any country or language is just another discovery row.
-  one('sg.nigeria-movies', 'Nigerian Movies', 'Movies', {discover: 'nigeria-movies', type: 'movie', params: {with_origin_country: 'NG', sort_by: 'popularity.desc', 'vote_count.gte': '5', 'primary_release_date.lte': TODAY}}, {section: 'regions'}),
-  one('sg.nigeria-shows', 'Nigerian Shows', 'Series', {discover: 'nigeria-shows', type: 'series', params: {with_origin_country: 'NG', sort_by: 'popularity.desc', 'vote_count.gte': '2', 'first_air_date.lte': TODAY}}, {section: 'regions'}),
-  list(167871, 'movie', 'Nollywood & African Movies', {section: 'regions'}),
-  list(167872, 'series', 'Nollywood & African Series', {section: 'regions'}),
-  one('letterboxd.e2xhU', 'Best Nigerian Films', 'Movies', {letterboxd: 'e2xhU'}, {section: 'regions'}),
-  one('letterboxd.T1ZRS', 'New Nigerian Cinema', 'Movies', {letterboxd: 'T1ZRS'}, {section: 'regions'}),
   one('sg.pixar', 'Pixar', 'Movies', {discover: 'pixar', type: 'movie', params: {with_companies: '3', sort_by: 'popularity.desc', 'with_runtime.gte': '40', 'primary_release_date.lte': TODAY}}, {section: 'studios'}),
   one('sg.ghibli', 'Studio Ghibli', 'Movies', {discover: 'ghibli', type: 'movie', params: {with_companies: '10342', sort_by: 'popularity.desc', 'with_runtime.gte': '60', 'primary_release_date.lte': TODAY}}, {section: 'studios'}),
   list(33459, 'movie', 'Best Picture Winners', {section: 'acclaimed', hide: ['kids', 'teen']}),
@@ -1510,7 +1503,75 @@ export const SUGGESTED: Suggestion[] = [
   list(185001, 'movie', 'Movies for 9 to 12', {section: 'children'}),
   list(65386, 'series', 'Kids’ Shows, up to 12', {section: 'children'}),
 ];
-export const suggestionOf = (id: string) => SUGGESTED.find(item => item.id === id);
+/* Countries and languages as a general, opt-in layer: all ISO countries and ISO 639-1 languages, each with TMDB movies and
+   shows rows generated from its code, plus optional curated lists per country (MDBList or Letterboxd). Nothing here is a
+   default row; existing Homes stay as they are. */
+const COUNTRY_CODES = `AD AE AF AG AI AL AM AO AQ AR AS AT AU AW AX AZ BA BB BD BE BF BG BH BI BJ BL BM BN BO BQ BR BS BT BV BW BY BZ CA CC CD CF CG CH CI CK CL CM CN CO CR CU CV CW CX CY CZ DE DJ DK DM DO DZ EC EE EG EH ER ES ET FI FJ FK FM FO FR GA GB GD GE GF GG GH GI GL GM GN GP GQ GR GS GT GU GW GY HK HM HN HR HT HU ID IE IL IM IN IO IQ IR IS IT JE JM JO JP KE KG KH KI KM KN KP KR KW KY KZ LA LB LC LI LK LR LS LT LU LV LY MA MC MD ME MF MG MH MK ML MM MN MO MP MQ MR MS MT MU MV MW MX MY MZ NA NC NE NF NG NI NL NO NP NR NU NZ OM PA PE PF PG PH PK PL PM PN PR PS PT PW PY QA RE RO RS RU RW SA SB SC SD SE SG SH SI SJ SK SL SM SN SO SR SS ST SV SX SY SZ TC TD TF TG TH TJ TK TL TM TN TO TR TT TV TW TZ UA UG UM US UY UZ VA VC VE VG VI VN VU WF WS YE YT ZA ZM ZW`.split(' ');
+const LANGUAGE_CODES = `aa ab ae af ak am an ar as av ay az ba be bg bh bi bm bn bo br bs ca ce ch co cr cs cu cv cy da de dv dz ee el en eo es et eu fa ff fi fj fo fr fy ga gd gl gn gu gv ha he hi ho hr ht hu hy hz ia id ie ig ii ik io is it iu ja jv ka kg ki kj kk kl km kn ko kr ks ku kv kw ky la lb lg li ln lo lt lu lv mg mh mi mk ml mn mr ms mt my na nb nd ne ng nl nn no nr nv ny oc oj om or os pa pi pl ps pt qu rm rn ro ru rw sa sc sd se sg si sk sl sm sn so sq sr ss st su sv sw ta te tg th ti tk tl tn to tr ts tt tw ty ug uk ur uz ve vi vo wa wo xh yi yo za zh zu`.split(' ');
+const regionNames = new Intl.DisplayNames(['en'], {type: 'region'}), languageNames = new Intl.DisplayNames(['en'], {type: 'language'});
+export const COUNTRIES = COUNTRY_CODES.map(code => ({code, name: regionNames.of(code) ?? code})).sort((a, b) => a.name.localeCompare(b.name));
+export const SPOKEN_LANGUAGES = LANGUAGE_CODES.map(code => ({code, name: languageNames.of(code) ?? code})).sort((a, b) => a.name.localeCompare(b.name));
+const countryOf = (code: string) => COUNTRIES.find(item => item.code === code);
+const languageOf = (code: string) => SPOKEN_LANGUAGES.find(item => item.code === code);
+const regionCountryRow = (country: {code: string; name: string}, type: 'movie' | 'series'): Suggestion => {
+  const code = country.code.toLowerCase(), movie = type === 'movie';
+  return one(`country.${code}.${movie ? 'movies' : 'shows'}`, `${movie ? 'Movies' : 'Shows'} from ${country.name}`, movie ? 'Movies' : 'Series',
+    {discover: `country-${code}-${movie ? 'movies' : 'shows'}`, type, params: movie
+      ? {with_origin_country: country.code, sort_by: 'popularity.desc', 'vote_count.gte': '5', 'primary_release_date.lte': TODAY}
+      : {with_origin_country: country.code, sort_by: 'popularity.desc', 'vote_count.gte': '2', 'first_air_date.lte': TODAY}}, {section: 'regions'});
+};
+const regionLanguageRow = (language: {code: string; name: string}, type: 'movie' | 'series'): Suggestion => {
+  const code = language.code.toLowerCase(), movie = type === 'movie';
+  return one(`language.${code}.${movie ? 'movies' : 'shows'}`, `${movie ? 'Movies' : 'Shows'} in ${language.name}`, movie ? 'Movies' : 'Series',
+    {discover: `language-${code}-${movie ? 'movies' : 'shows'}`, type, params: movie
+      ? {with_original_language: language.code, sort_by: 'popularity.desc', 'vote_count.gte': '5', 'primary_release_date.lte': TODAY}
+      : {with_original_language: language.code, sort_by: 'popularity.desc', 'vote_count.gte': '2', 'first_air_date.lte': TODAY}}, {section: 'regions'});
+};
+const COUNTRY_ROWS: Suggestion[] = COUNTRIES.flatMap(country => [regionCountryRow(country, 'movie'), regionCountryRow(country, 'series')]);
+const LANGUAGE_ROWS: Suggestion[] = SPOKEN_LANGUAGES.flatMap(language => [regionLanguageRow(language, 'movie'), regionLanguageRow(language, 'series')]);
+// Curated lists on top of the generated rows, keyed by country. Their ids and titles stay as saved.
+const REGION_CURATED: Suggestion[] = [
+  list(167871, 'movie', 'Nollywood & African Movies', {section: 'regions'}),
+  list(167872, 'series', 'Nollywood & African Series', {section: 'regions'}),
+  one('letterboxd.e2xhU', 'Best Nigerian Films', 'Movies', {letterboxd: 'e2xhU'}, {section: 'regions'}),
+  one('letterboxd.T1ZRS', 'New Nigerian Cinema', 'Movies', {letterboxd: 'T1ZRS'}, {section: 'regions'}),
+];
+const REGION_CURATED_BY_COUNTRY: Record<string, Suggestion[]> = {NG: REGION_CURATED};
+const REGION_FEATURED: Suggestion[] = Object.entries(REGION_CURATED_BY_COUNTRY).flatMap(([code, curated]) => {
+  const country = countryOf(code); return country ? [regionCountryRow(country, 'movie'), regionCountryRow(country, 'series'), ...curated] : curated;
+});
+const REGION_BY_ID = new Map([...COUNTRY_ROWS, ...LANGUAGE_ROWS, ...REGION_CURATED].map(item => [item.id, item]));
+// Old ids for the two Nigeria discovery rows now generated as any country's rows; saved Homes keep working.
+const REGION_ALIASES: Record<string, string> = {'sg.nigeria-movies': 'country.ng.movies', 'sg.nigeria-shows': 'country.ng.shows'};
+/* Every ready-made row the Worker checks or reads by id: the static set, region curated lists, and any generated country or language row. */
+export const SUGGESTED: Suggestion[] = [...CORE_SUGGESTED, ...REGION_CURATED];
+export const suggestionOf = (id: string) => {const key = REGION_ALIASES[id] ?? id; return CORE_SUGGESTED.find(item => item.id === key) ?? REGION_BY_ID.get(key);};
+const plainSearch = (text: string) => text.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+const regionFits = (item: Suggestion, lists: boolean, limit: Limit) => !item.hide?.includes(limit) && (lists || needsLists(item) !== 'all');
+/* Region chooser: no query shows the featured country rows and their curated lists; a query searches every country and language
+   by name or code, and curated list titles, returning ordinary ready-made rows to add. Nothing is changed just by searching. */
+export function regionSuggestions(query = '', lists = true, limit: Limit = 'all', exact = ''): Suggestion[] {
+  const q = plainSearch(query.trim()), out: Suggestion[] = [], seen = new Set<string>(), add = (item: Suggestion) => {if (!seen.has(item.id) && regionFits(item, lists, limit)) {seen.add(item.id); out.push(item);}};
+  if (exact) {
+    const [kind, code] = exact.split(':');
+    if (kind === 'country') {const country = COUNTRY_ROWS.find(item => item.id === `country.${code.toLowerCase()}.movies`), name = COUNTRIES.find(item => item.code.toLowerCase() === code.toLowerCase()); if (country && name) {add(regionCountryRow(name, 'movie')); add(regionCountryRow(name, 'series')); for (const item of REGION_CURATED_BY_COUNTRY[name.code] ?? []) add(item);}}
+    else if (kind === 'language') {const language = SPOKEN_LANGUAGES.find(item => item.code.toLowerCase() === code.toLowerCase()); if (language) {add(regionLanguageRow(language, 'movie')); add(regionLanguageRow(language, 'series'));}}
+    return out;
+  }
+  if (!q) return REGION_FEATURED.filter(item => regionFits(item, lists, limit));
+  for (const country of COUNTRIES) if (plainSearch(country.name).includes(q) || country.code.toLowerCase() === q) {
+    add(regionCountryRow(country, 'movie')); add(regionCountryRow(country, 'series'));
+    for (const item of REGION_CURATED_BY_COUNTRY[country.code] ?? []) add(item);
+  }
+  for (const language of SPOKEN_LANGUAGES) if (plainSearch(language.name).includes(q) || language.code.toLowerCase() === q) {
+    add(regionLanguageRow(language, 'movie')); add(regionLanguageRow(language, 'series'));
+  }
+  for (const [code, items] of Object.entries(REGION_CURATED_BY_COUNTRY)) {
+    const name = plainSearch(countryOf(code)?.name ?? '');
+    for (const item of items) if (plainSearch(item.title).includes(q) || name.includes(q)) add(item);
+  }
+  return out.slice(0, 120);
+}
 /* Whether a suggestion reads an MDBList list: all of it ('all'), some folders ('some'), or none. */
 /* A folder of a suggested row, known by what fills it, so it is the same one under another name or in another place. */
 export const partId = (part: Part) => 'mdblist' in part ? `mdblist.${part.mdblist}.${part.type}` : 'collection' in part ? `collection.${part.collection}` : 'letterboxd' in part ? `letterboxd.${part.letterboxd}` : `discover.${part.discover}`;
@@ -1519,12 +1580,13 @@ export const needsLists = (item: Suggestion) => item.parts.every(part => 'mdblis
    them as on Home). `because`: suggestion id -> a title the person watched or saved (their own Home only); those lead their section. */
 export function suggestedFor(has: (id: string) => boolean, limit: Limit, lists: boolean, today = new Date(), because: Record<string, string> = {}) {
   // (The day in UTC, as the hub picks a season by: worker/foryou.ts.)
-  const day = today.toISOString().slice(5, 10);
+  const day = today.toISOString().slice(5, 10), all = [...CORE_SUGGESTED, ...REGION_FEATURED];
   const fits = (item: Suggestion) => !item.hide?.includes(limit) && (!item.season || (day >= item.season[0] && day <= item.season[1]));
-  const shown = SUGGESTED.filter(item => fits(item) && (lists || has(item.id) || needsLists(item) !== 'all'));
+  const on = (id: string) => has(id) || Object.entries(REGION_ALIASES).some(([old, now]) => now === id && has(old));
+  const shown = all.filter(item => fits(item) && (lists || on(item.id) || needsLists(item) !== 'all'));
   return {picks: shown.map((item, at) => ({item, at})).sort((a, b) => Number(!because[a.item.id]) - Number(!because[b.item.id]) || a.at - b.at).map(({item}) => item),
     // How many are held back only for want of an MDBList key.
-    locked: lists ? 0 : SUGGESTED.filter(item => fits(item) && !has(item.id) && needsLists(item) === 'all').length};
+    locked: lists ? 0 : all.filter(item => fits(item) && !on(item.id) && needsLists(item) === 'all').length};
 }
 /* When a title counts as finished, for the Worker and the site alike, the one line everywhere the hub decides it (learned:D-MK-1):
    played to FINISHED_AT of its listed length, the line Trakt and MDBList already count a watch from (a stop at 80% on Trakt; AIOMetadata

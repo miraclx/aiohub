@@ -4,6 +4,8 @@ Newest first. Dates are the commit dates on `main`.
 
 ## 2026-12-23
 
+- Add row’s Countries and languages is now a general chooser. Every ISO country and language has generated TMDB Movies and Shows rows, found by search or the browse list, with optional curated lists per country on top. The six Nigeria entries are the featured country: Movies from Nigeria and Shows from Nigeria are generated, with Nollywood and Letterboxd lists beside them. Old Nigeria discovery ids still resolve, and existing Homes are unchanged.
+- App fallback avatars are now 256 px smooth monograms with a subtle deterministic pattern that varies by name (option C). The site’s own initials are unchanged.
 - AIOStreams apps (Desktop, Android, Web) now play the first version of an arranged list instead of loading the player and
   falling back to the version list. They name a version by its stable `aiostreams.id`; the hub's Id exchange for apps that play
   the version under the title's own id put another version under that id. AIOStreams apps get the arranged order without the

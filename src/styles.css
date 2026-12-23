@@ -807,6 +807,9 @@ button.also-send { display: block; width: 100%; text-align: left; min-height: 32
 /* Add row: small labelled sections of picks, two columns where the sheet is wide enough to keep each name whole. */
 label.sheet-sub { display: block; }
 .pick-section { margin-top: 14px; }
+.region-search { display: flex; gap: 8px; margin: 0 0 10px; }
+.region-search input { min-width: 0; flex: 1; }
+.region-search select { max-width: 46%; }
 .pick-section h4, .pick-section summary { color: var(--muted); font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; margin-bottom: 8px; }
 .pick-section summary { cursor: pointer; display: flex; align-items: center; gap: 8px; min-height: 32px; }
 .picks + .link.more { display: block; margin-top: 10px; }

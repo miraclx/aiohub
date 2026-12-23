@@ -2,8 +2,8 @@ import {useEffect, useRef, useState} from 'react';
 import type React from 'react';
 import {DragDropProvider} from '@dnd-kit/react';
 import {isSortableOperation, useSortable} from '@dnd-kit/react/sortable';
-import {FOR_YOU_KINDS, YEAR_BACK, PICK_MARGIN, PLACE_SHOWN, SECTIONS, REVIEW_KIND, TRAKT_IDS, aboutRow, arrange, clears, defaultRows, folderFits, span, isPlace, isShared, isSharedList, nextPlace, orderOf, partId, pillOf, reasonOf, runAfter, said as andOf, anyChange, placedAfter, put, kept, scoreOf, sets, sharedListRow, sharedRow, shuffleSaid, sourceShown, suggestedFor, suggestionOf, tilesOf} from './data';
-import type {FolderChange, ForYouDetail, HomeChange, Level, Limit, Picking, RowPart as Part, Row, Shared, Shown} from './data';
+import {COUNTRIES, FOR_YOU_KINDS, SPOKEN_LANGUAGES, YEAR_BACK, PICK_MARGIN, PLACE_SHOWN, SECTIONS, REVIEW_KIND, TRAKT_IDS, aboutRow, arrange, clears, defaultRows, folderFits, regionSuggestions, span, isPlace, isShared, isSharedList, nextPlace, orderOf, partId, pillOf, reasonOf, runAfter, said as andOf, anyChange, placedAfter, put, kept, scoreOf, sets, sharedListRow, sharedRow, shuffleSaid, sourceShown, suggestedFor, suggestionOf, tilesOf} from './data';
+import type {FolderChange, ForYouDetail, HomeChange, Level, Limit, Picking, RowPart as Part, Row, Shared, Shown, Suggestion} from './data';
 import {Art, Confirm, Covers, FromPill, NameField, Posters, Segments, Sheet, Switch, goingArt, goingOf} from './ui';
 import type {Said, Scope} from './ui';
 
@@ -309,7 +309,7 @@ export interface HomeProps {
   above?: string;
 }
 export function HomeEditor({rows, level, changes, base, onChanges, from, scope, tag, pill, lists = [], needs = [], accounts, followLabel, onFollow, followBody, canAdd = true, canArrange = true, mine = false, addHint, person, appRows, find, fail, limit = 'all', listsOk = true, because = {}, keyHint, onMute, onLess, order = [], times, shared = [], notes = {}, forYou, onPlace, onCheckLists, onRefresh, above}: HomeProps) {
-  const [adding, setAdding] = useState(false), [allLists, setAllLists] = useState(false), [link, setLink] = useState(''), [arranging, setArranging] = useState<string | null>(null);
+  const [adding, setAdding] = useState(false), [allLists, setAllLists] = useState(false), [link, setLink] = useState(''), [arranging, setArranging] = useState<string | null>(null), [regionQuery, setRegionQuery] = useState(''), [regionBrowse, setRegionBrowse] = useState('');
   // Continue Watching, Next Up and Upcoming: read as the page opens, so the line shows their posters at once, and again each time the
   // entry is opened (one read for the three).
   const [appOpen, setAppOpen] = useState(false), [appRead, setAppRead] = useState<{read?: AppRowsRead; reading: boolean; error?: string}>({reading: false});
@@ -411,13 +411,15 @@ export function HomeEditor({rows, level, changes, base, onChanges, from, scope, 
   // Everything at once: a quiet link in the header, only while this Home has a change of its own (asked first).
   const resetLabel = !onFollow || !anyChange(changes) ? undefined : above ? `Reset to ${above}` : followLabel;
   // Under a content limit the rows for children come first, open; without one they wait folded at the end.
+  const regions = regionSuggestions(regionBrowse && !regionQuery ? '' : regionQuery, listsOk, limit, regionBrowse && !regionQuery ? regionBrowse : '');
   const sections = [...SECTIONS].sort((a, b) => limit === 'all' ? 0 : Number(b.id === 'children') - Number(a.id === 'children'))
-    .map(section => ({...section, items: picked.picks.filter(item => item.section === section.id)})).filter(section => section.items.length);
+    .map(section => ({...section, items: section.id === 'regions' ? regions : picked.picks.filter(item => item.section === section.id)}))
+    .filter(section => section.id === 'regions' ? !!regionQuery.trim() || section.items.length : section.items.length);
   // Add row is for rows not on this Home's list at all. One already there, on or off, stays where it is in Add row, dimmed, saying
   // so (a switched-off one is switched on in the list). Groups never shift.
   // An account-driven row (the two rows of their Trakt lists) says what it is instead of its kind (aboutRow, data.ts).
   const choice = (item: Pick, note: string) => {
-    const row = rows.find(each => each.id === item.id), at = row && (row.on ? 'On Home' : OFF_HERE), about = aboutRow(item, mine, limit), own = level === 'own' ? pillOf(item, mine) : undefined;
+    const row = rows.find(each => each.id === item.id || suggestionOf(each.id)?.id === item.id), at = row && (row.on ? 'On Home' : OFF_HERE), about = aboutRow(item, mine, limit), own = level === 'own' ? pillOf(item, mine) : undefined;
     if (about && !at) note = about;
     return <li key={item.id}><button type="button" disabled={!!row} onClick={() => add({id: item.id, title: item.title, kind: item.kind, source: item.source})}><span><strong>{item.title}{own && <em className="tag own">{own}</em>}</strong><small>{at || note}</small></span></button></li>;
   };
@@ -467,7 +469,21 @@ export function HomeEditor({rows, level, changes, base, onChanges, from, scope, 
         <ul className="picks compact">{needs.map(item => <li key={item.id} className="needs"><span><strong>{item.title}</strong><small>{aboutRow({id: item.id, source: item.needs}, mine)} Needs {item.needs}.</small></span><a className="link" href={accounts} aria-label={`Connect ${item.needs}, for ${item.title}`}>Connect</a></li>)}</ul></>}
       {!!sections.length && <h3 className="sheet-sub">Ready-made rows</h3>}
       {sections.map(section => {
-        const items = <ul className="picks compact">{section.items.map(item => choice(item, because[item.id] && level === 'own' ? `Because you watched or saved ${because[item.id]}` : item.kind === 'Series' ? 'Shows' : item.kind.replace(/^Collection · /, '')))}</ul>;
+        const note = (item: Suggestion) => because[item.id] && level === 'own' ? `Because you watched or saved ${because[item.id]}` : item.kind === 'Series' ? 'Shows' : item.kind.replace(/^Collection · /, '');
+        const items = <ul className="picks compact">{section.items.map(item => choice(item, note(item)))}</ul>;
+        if (section.id === 'regions') return <div key={section.id} className="pick-section regions-picker">
+          <h4>{section.title}</h4>
+          <div className="field-row region-search">
+            <input aria-label="Search countries and languages" placeholder="Search countries or languages" value={regionQuery} autoComplete="off" onChange={event => {setRegionQuery(event.target.value); setRegionBrowse('');}}/>
+            <select aria-label="Browse countries and languages" value={regionBrowse} onChange={event => {setRegionBrowse(event.target.value); setRegionQuery('');}}>
+              <option value="">Browse</option>
+              <optgroup label="Countries">{COUNTRIES.map(item => <option key={item.code} value={`country:${item.code}`}>{item.name}</option>)}</optgroup>
+              <optgroup label="Languages">{SPOKEN_LANGUAGES.map(item => <option key={item.code} value={`language:${item.code}`}>{item.name}</option>)}</optgroup>
+            </select>
+          </div>
+          {items}
+          {!section.items.length && <p className="muted small">No countries or languages match “{regionQuery.trim()}”.</p>}
+        </div>;
         return section.id === 'children' ? <details key={section.id} className="pick-section" open={limit !== 'all'}><summary>{section.title} <span className="count">{section.items.length}</span></summary>{items}</details>
           : <div key={section.id} className="pick-section"><h4>{section.title}</h4>{items}</div>;
       })}

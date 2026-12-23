@@ -4014,6 +4014,25 @@ test('a history copy stopped for a day, or not yet back in their apps, is no Nee
   // Under a day of failing it is not said at all; nor anything of someone who left.
   assert.deepEqual(backgroundNotes([{...ada, level: {failing: t - 3600, why: 'x'}, historyOwed: undefined}], now), []); assert.deepEqual(backgroundNotes([{...ada, left: t}], now), []);
 });
+test('countries and languages are a general chooser: every ISO country and language generates TMDB rows, curated lists sit on top by country, legacy Nigeria ids resolve, and no existing row changes', {skip: !process.features.typescript}, async () => {
+  const {registerHooks} = await import('node:module');
+  const hooks = registerHooks({load: (url, context, next) => url.endsWith('.json') ? {format: 'module', source: `export default ${readFileSync(new URL(url), 'utf8')}`, shortCircuit: true} : next(url, context)});
+  const {COUNTRIES, SPOKEN_LANGUAGES, regionSuggestions, suggestionOf} = await import('../src/data.ts'); hooks.deregister();
+  assert.ok(COUNTRIES.length > 190 && SPOKEN_LANGUAGES.length > 150); assert.ok(COUNTRIES.some(item => item.code === 'NG' && item.name === 'Nigeria')); assert.ok(SPOKEN_LANGUAGES.some(item => item.code === 'ja' && item.name === 'Japanese'));
+  const featured = regionSuggestions('', true, 'all').map(item => item.title);
+  assert.deepEqual(featured.slice(0, 6), ['Movies from Nigeria', 'Shows from Nigeria', 'Nollywood & African Movies', 'Nollywood & African Series', 'Best Nigerian Films', 'New Nigerian Cinema']);
+  // Without a key, MDBList-only rows wait; the generated and Letterboxd rows remain.
+  assert.deepEqual(regionSuggestions('', false, 'all').map(item => item.title), ['Movies from Nigeria', 'Shows from Nigeria', 'Best Nigerian Films', 'New Nigerian Cinema']);
+  const japan = regionSuggestions('Japan', true, 'all').map(item => item.title);
+  assert.deepEqual(japan, ['Movies from Japan', 'Shows from Japan', 'Movies in Japanese', 'Shows in Japanese']);
+  assert.deepEqual(regionSuggestions('Japanese', true, 'all').map(item => item.title), ['Movies in Japanese', 'Shows in Japanese']);
+  assert.deepEqual(regionSuggestions('nollywood', true, 'all').map(item => item.title), ['Nollywood & African Movies', 'Nollywood & African Series']);
+  const movie = suggestionOf('country.ng.movies'), shows = suggestionOf('sg.nigeria-shows'), french = suggestionOf('language.fr.shows');
+  assert.equal(movie?.title, 'Movies from Nigeria'); assert.deepEqual(movie?.parts[0].part.params.with_origin_country, 'NG');
+  assert.equal(shows?.title, 'Shows from Nigeria'); assert.equal(shows?.parts[0].part.type, 'series'); // old id aliases the generated row
+  assert.equal(french?.title, 'Shows in French'); assert.equal(french?.parts[0].part.params.with_original_language, 'fr');
+  assert.equal(suggestionOf('country.zz.movies'), undefined);
+});
 test('Needs a look says someone reached today’s limit only while they can play: not while they are paused, nor while their group is (src/data.ts, pausedOf, the rule their apps go by), on the page and in what the manager is told alike', {skip: !process.features.typescript}, async () => {
   const {registerHooks} = await import('node:module');
   const hooks = registerHooks({load: (url, context, next) => url.endsWith('.json') ? {format: 'module', source: `export default ${readFileSync(new URL(url), 'utf8')}`, shortCircuit: true} : next(url, context)});
