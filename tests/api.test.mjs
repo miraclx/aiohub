@@ -4019,10 +4019,10 @@ test('countries and languages are a general chooser: every ISO country and langu
   const hooks = registerHooks({load: (url, context, next) => url.endsWith('.json') ? {format: 'module', source: `export default ${readFileSync(new URL(url), 'utf8')}`, shortCircuit: true} : next(url, context)});
   const {COUNTRIES, SPOKEN_LANGUAGES, regionSuggestions, suggestionOf} = await import('../src/data.ts'); hooks.deregister();
   assert.ok(COUNTRIES.length > 190 && SPOKEN_LANGUAGES.length > 150); assert.ok(COUNTRIES.some(item => item.code === 'NG' && item.name === 'Nigeria')); assert.ok(SPOKEN_LANGUAGES.some(item => item.code === 'ja' && item.name === 'Japanese'));
-  const featured = regionSuggestions('', true, 'all').map(item => item.title);
-  assert.deepEqual(featured.slice(0, 6), ['Movies from Nigeria', 'Shows from Nigeria', 'Nollywood & African Movies', 'Nollywood & African Series', 'Best Nigerian Films', 'New Nigerian Cinema']);
+  assert.deepEqual(regionSuggestions('', true, 'all'), []);
+  assert.deepEqual(regionSuggestions('Nigeria', true, 'all').map(item => item.title), ['Movies from Nigeria', 'Shows from Nigeria', 'Nollywood & African Movies', 'Nollywood & African Series', 'Best Nigerian Films', 'New Nigerian Cinema']);
   // Without a key, MDBList-only rows wait; the generated and Letterboxd rows remain.
-  assert.deepEqual(regionSuggestions('', false, 'all').map(item => item.title), ['Movies from Nigeria', 'Shows from Nigeria', 'Best Nigerian Films', 'New Nigerian Cinema']);
+  assert.deepEqual(regionSuggestions('Nigeria', false, 'all').map(item => item.title), ['Movies from Nigeria', 'Shows from Nigeria', 'Best Nigerian Films', 'New Nigerian Cinema']);
   const japan = regionSuggestions('Japan', true, 'all').map(item => item.title);
   assert.deepEqual(japan, ['Movies from Japan', 'Shows from Japan', 'Movies in Japanese', 'Shows in Japanese']);
   assert.deepEqual(regionSuggestions('Japanese', true, 'all').map(item => item.title), ['Movies in Japanese', 'Shows in Japanese']);

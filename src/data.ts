@@ -1537,9 +1537,6 @@ const REGION_CURATED: Suggestion[] = [
   one('letterboxd.T1ZRS', 'New Nigerian Cinema', 'Movies', {letterboxd: 'T1ZRS'}, {section: 'regions'}),
 ];
 const REGION_CURATED_BY_COUNTRY: Record<string, Suggestion[]> = {NG: REGION_CURATED};
-const REGION_FEATURED: Suggestion[] = Object.entries(REGION_CURATED_BY_COUNTRY).flatMap(([code, curated]) => {
-  const country = countryOf(code); return country ? [regionCountryRow(country, 'movie'), regionCountryRow(country, 'series'), ...curated] : curated;
-});
 const REGION_BY_ID = new Map([...COUNTRY_ROWS, ...LANGUAGE_ROWS, ...REGION_CURATED].map(item => [item.id, item]));
 // Old ids for the two Nigeria discovery rows now generated as any country's rows; saved Homes keep working.
 const REGION_ALIASES: Record<string, string> = {'sg.nigeria-movies': 'country.ng.movies', 'sg.nigeria-shows': 'country.ng.shows'};
@@ -1558,7 +1555,7 @@ export function regionSuggestions(query = '', lists = true, limit: Limit = 'all'
     else if (kind === 'language') {const language = SPOKEN_LANGUAGES.find(item => item.code.toLowerCase() === code.toLowerCase()); if (language) {add(regionLanguageRow(language, 'movie')); add(regionLanguageRow(language, 'series'));}}
     return out;
   }
-  if (!q) return REGION_FEATURED.filter(item => regionFits(item, lists, limit));
+  if (!q) return [];
   for (const country of COUNTRIES) if (plainSearch(country.name).includes(q) || country.code.toLowerCase() === q) {
     add(regionCountryRow(country, 'movie')); add(regionCountryRow(country, 'series'));
     for (const item of REGION_CURATED_BY_COUNTRY[country.code] ?? []) add(item);
@@ -1580,7 +1577,7 @@ export const needsLists = (item: Suggestion) => item.parts.every(part => 'mdblis
    them as on Home). `because`: suggestion id -> a title the person watched or saved (their own Home only); those lead their section. */
 export function suggestedFor(has: (id: string) => boolean, limit: Limit, lists: boolean, today = new Date(), because: Record<string, string> = {}) {
   // (The day in UTC, as the hub picks a season by: worker/foryou.ts.)
-  const day = today.toISOString().slice(5, 10), all = [...CORE_SUGGESTED, ...REGION_FEATURED];
+  const day = today.toISOString().slice(5, 10), all = CORE_SUGGESTED;
   const fits = (item: Suggestion) => !item.hide?.includes(limit) && (!item.season || (day >= item.season[0] && day <= item.season[1]));
   const on = (id: string) => has(id) || Object.entries(REGION_ALIASES).some(([old, now]) => now === id && has(old));
   const shown = all.filter(item => fits(item) && (lists || on(item.id) || needsLists(item) !== 'all'));

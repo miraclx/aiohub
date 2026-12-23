@@ -1356,17 +1356,24 @@ await sheet.getByRole('button', {name: 'Show all 9'}).click(); await sheet.getBy
 // with nothing in them are left out: the lists for children are all MDBList.
 assert.deepEqual(await sheet.locator('.pick-section h4, .pick-section summary').allTextContents(), ['Worlds and series', 'Countries and languages', 'Studios and channels']);
 assert.deepEqual(await sheet.locator('.pick-section').nth(0).locator('li strong').allTextContents(), ['Marvel Cinematic Universe', 'Wizarding World', 'Middle-earth', 'James Bond']);
-assert.deepEqual(await sheet.locator('.pick-section').nth(1).locator('li strong').allTextContents(), ['Movies from Nigeria', 'Shows from Nigeria', 'Best Nigerian Films', 'New Nigerian Cinema']);
-// The countries and languages section is a chooser: search by any country or language, or browse the full list.
-const regionSearch = sheet.getByLabel('Search countries and languages'), regionBrowse = sheet.getByLabel('Browse countries and languages');
-await regionSearch.fill('Japanese');
-assert.deepEqual(await sheet.locator('.pick-section').nth(1).locator('li strong').allTextContents(), ['Movies in Japanese', 'Shows in Japanese']);
-await regionSearch.fill('not-a-country');
-assert.equal(await sheet.locator('.pick-section').nth(1).getByText('No countries or languages match “not-a-country”.').count(), 1);
-await regionBrowse.selectOption('language:fr'); await regionSearch.waitFor();
-assert.deepEqual(await sheet.locator('.pick-section').nth(1).locator('li strong').allTextContents(), ['Movies in French', 'Shows in French']);
-await regionBrowse.selectOption('');
-assert.deepEqual(await sheet.locator('.pick-section').nth(1).locator('li strong').allTextContents(), ['Movies from Nigeria', 'Shows from Nigeria', 'Best Nigerian Films', 'New Nigerian Cinema']);
+assert.deepEqual(await sheet.locator('.pick-section').nth(1).locator('li strong').allTextContents(), ['Country', 'Language']);
+// Countries and languages open a chooser sheet: search any country or language, then pick the rows to add.
+await sheet.getByRole('button', {name: /^Country/}).click();
+const countrySheet = guest.getByRole('dialog', {name: 'Choose a country'});
+await countrySheet.getByLabel('Search countries').fill('not-a-country');
+assert.equal(await countrySheet.getByText('No countries match “not-a-country”.').count(), 1);
+await countrySheet.getByLabel('Search countries').fill('Nigeria');
+await countrySheet.getByRole('button', {name: /^Nigeria/}).click();
+assert.deepEqual(await countrySheet.locator('li strong').allTextContents(), ['Movies from Nigeria', 'Shows from Nigeria', 'Best Nigerian Films', 'New Nigerian Cinema']);
+await countrySheet.getByRole('button', {name: 'Close'}).click();
+sheet = guest.getByRole('dialog', {name: 'Add a row'}); await sheet.waitFor();
+await sheet.getByRole('button', {name: /^Language/}).click();
+const languageSheet = guest.getByRole('dialog', {name: 'Choose a language'});
+await languageSheet.getByLabel('Search languages').fill('Japanese');
+await languageSheet.getByRole('button', {name: /^Japanese/}).click();
+assert.deepEqual(await languageSheet.locator('li strong').allTextContents(), ['Movies in Japanese', 'Shows in Japanese']);
+await languageSheet.getByRole('button', {name: 'Close'}).click();
+sheet = guest.getByRole('dialog', {name: 'Add a row'}); await sheet.waitFor();
 assert.deepEqual(await sheet.locator('.pick-section').nth(2).locator('li strong').allTextContents(), ['Pixar', 'Studio Ghibli', 'Kids’ Channels', 'Animation Studios']);
 await sheet.getByText(/more ready-made rows read MDBList lists/).waitFor();
 await sheet.getByRole('button', {name: /^Heist nights/}).click(); await toast(guest).filter({hasText: 'Added “Heist nights”'}).waitFor();

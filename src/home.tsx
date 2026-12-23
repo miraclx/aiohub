@@ -309,7 +309,7 @@ export interface HomeProps {
   above?: string;
 }
 export function HomeEditor({rows, level, changes, base, onChanges, from, scope, tag, pill, lists = [], needs = [], accounts, followLabel, onFollow, followBody, canAdd = true, canArrange = true, mine = false, addHint, person, appRows, find, fail, limit = 'all', listsOk = true, because = {}, keyHint, onMute, onLess, order = [], times, shared = [], notes = {}, forYou, onPlace, onCheckLists, onRefresh, above}: HomeProps) {
-  const [adding, setAdding] = useState(false), [allLists, setAllLists] = useState(false), [link, setLink] = useState(''), [arranging, setArranging] = useState<string | null>(null), [regionQuery, setRegionQuery] = useState(''), [regionBrowse, setRegionBrowse] = useState('');
+  const [adding, setAdding] = useState(false), [allLists, setAllLists] = useState(false), [link, setLink] = useState(''), [arranging, setArranging] = useState<string | null>(null), [regionPicker, setRegionPicker] = useState<'country' | 'language' | null>(null), [regionChoice, setRegionChoice] = useState(''), [regionQuery, setRegionQuery] = useState('');
   // Continue Watching, Next Up and Upcoming: read as the page opens, so the line shows their posters at once, and again each time the
   // entry is opened (one read for the three).
   const [appOpen, setAppOpen] = useState(false), [appRead, setAppRead] = useState<{read?: AppRowsRead; reading: boolean; error?: string}>({reading: false});
@@ -372,7 +372,7 @@ export function HomeEditor({rows, level, changes, base, onChanges, from, scope, 
   // Added at the top, this Home's own.
   function add(item: Pick) {
     if (rows.some(row => row.id === item.id)) return;
-    onChanges([...changes.filter(change => change.id !== item.id), {id: item.id, added: {...item, origin: level, on: true}, after: null}], `Added “${item.title}”`); setAdding(false); setLink('');
+    onChanges([...changes.filter(change => change.id !== item.id), {id: item.id, added: {...item, origin: level, on: true}, after: null}], `Added “${item.title}”`); setAdding(false); setLink(''); setRegionPicker(null); setRegionChoice(''); setRegionQuery('');
   }
   // A person's own lists are offered to them alone, on their own Home: never on a hub or group Home, nor to their manager.
   const theirs = mine ? lists : [], picked = suggestedFor(id => rows.some(row => row.id === id), limit, listsOk, new Date(), level === 'own' ? because : {});
@@ -411,10 +411,12 @@ export function HomeEditor({rows, level, changes, base, onChanges, from, scope, 
   // Everything at once: a quiet link in the header, only while this Home has a change of its own (asked first).
   const resetLabel = !onFollow || !anyChange(changes) ? undefined : above ? `Reset to ${above}` : followLabel;
   // Under a content limit the rows for children come first, open; without one they wait folded at the end.
-  const regions = regionSuggestions(regionBrowse && !regionQuery ? '' : regionQuery, listsOk, limit, regionBrowse && !regionQuery ? regionBrowse : '');
   const sections = [...SECTIONS].sort((a, b) => limit === 'all' ? 0 : Number(b.id === 'children') - Number(a.id === 'children'))
-    .map(section => ({...section, items: section.id === 'regions' ? regions : picked.picks.filter(item => item.section === section.id)}))
-    .filter(section => section.id === 'regions' ? !!regionQuery.trim() || section.items.length : section.items.length);
+    .map(section => ({...section, items: picked.picks.filter(item => item.section === section.id)}))
+    .filter(section => section.id === 'regions' || section.items.length);
+  const regionMatches = regionPicker && !regionChoice ? (regionPicker === 'country' ? COUNTRIES : SPOKEN_LANGUAGES).filter(item => !regionQuery.trim() || item.name.toLowerCase().includes(regionQuery.trim().toLowerCase()) || item.code.toLowerCase() === regionQuery.trim().toLowerCase()) : [];
+  const regionRows = regionPicker && regionChoice ? regionSuggestions('', listsOk, limit, `${regionPicker}:${regionChoice}`) : [];
+  const regionName = regionPicker && regionChoice ? (regionPicker === 'country' ? COUNTRIES : SPOKEN_LANGUAGES).find(item => item.code.toLowerCase() === regionChoice.toLowerCase())?.name ?? regionChoice : '';
   // Add row is for rows not on this Home's list at all. One already there, on or off, stays where it is in Add row, dimmed, saying
   // so (a switched-off one is switched on in the list). Groups never shift.
   // An account-driven row (the two rows of their Trakt lists) says what it is instead of its kind (aboutRow, data.ts).
@@ -473,16 +475,10 @@ export function HomeEditor({rows, level, changes, base, onChanges, from, scope, 
         const items = <ul className="picks compact">{section.items.map(item => choice(item, note(item)))}</ul>;
         if (section.id === 'regions') return <div key={section.id} className="pick-section regions-picker">
           <h4>{section.title}</h4>
-          <div className="field-row region-search">
-            <input aria-label="Search countries and languages" placeholder="Search countries or languages" value={regionQuery} autoComplete="off" onChange={event => {setRegionQuery(event.target.value); setRegionBrowse('');}}/>
-            <select aria-label="Browse countries and languages" value={regionBrowse} onChange={event => {setRegionBrowse(event.target.value); setRegionQuery('');}}>
-              <option value="">Browse</option>
-              <optgroup label="Countries">{COUNTRIES.map(item => <option key={item.code} value={`country:${item.code}`}>{item.name}</option>)}</optgroup>
-              <optgroup label="Languages">{SPOKEN_LANGUAGES.map(item => <option key={item.code} value={`language:${item.code}`}>{item.name}</option>)}</optgroup>
-            </select>
-          </div>
-          {items}
-          {!section.items.length && <p className="muted small">No countries or languages match “{regionQuery.trim()}”.</p>}
+          <ul className="picks compact">
+            <li><button type="button" onClick={() => {setRegionPicker('country'); setRegionChoice(''); setRegionQuery(''); setAdding(false);}}><span><strong>Country</strong><small>Movies and shows from a country</small></span></button></li>
+            <li><button type="button" onClick={() => {setRegionPicker('language'); setRegionChoice(''); setRegionQuery(''); setAdding(false);}}><span><strong>Language</strong><small>Movies and shows in a language</small></span></button></li>
+          </ul>
         </div>;
         return section.id === 'children' ? <details key={section.id} className="pick-section" open={limit !== 'all'}><summary>{section.title} <span className="count">{section.items.length}</span></summary>{items}</details>
           : <div key={section.id} className="pick-section"><h4>{section.title}</h4>{items}</div>;
@@ -492,6 +488,20 @@ export function HomeEditor({rows, level, changes, base, onChanges, from, scope, 
         {limit !== 'all' && <p>Rows that do not suit this content limit are left out.</p>}
         {level === 'own' && !mine && <p>Their own Trakt and MDBList lists stay private, so only they can add those, from their own page.</p>}
       </div>
+    </Sheet>}
+    {regionPicker && <Sheet title={regionPicker === 'country' ? 'Choose a country' : 'Choose a language'} onClose={() => {setRegionPicker(null); setRegionChoice(''); setRegionQuery(''); setAdding(true);}}>
+      {!regionChoice ? <>
+        <input className="region-query" aria-label={`Search ${regionPicker === 'country' ? 'countries' : 'languages'}`} placeholder={`Search ${regionPicker === 'country' ? 'countries' : 'languages'}`} value={regionQuery} autoComplete="off" onChange={event => setRegionQuery(event.target.value)}/>
+        <ul className="picks compact region-list">
+          {regionMatches.map(item => <li key={item.code}><button type="button" onClick={() => {setRegionChoice(item.code); setRegionQuery('');}}><span><strong>{item.name}</strong><small>{item.code}</small></span></button></li>)}
+        </ul>
+        {!regionMatches.length && <p className="muted small">No {regionPicker === 'country' ? 'countries' : 'languages'} match “{regionQuery.trim()}”.</p>}
+      </> : <>
+        <button type="button" className="link back-region" onClick={() => {setRegionChoice(''); setRegionQuery('');}}>Back to {regionPicker === 'country' ? 'countries' : 'languages'}</button>
+        <h3 className="sheet-sub">{regionName}</h3>
+        <ul className="picks compact">{regionRows.map(item => choice(item, item.kind === 'Series' ? 'Shows' : item.kind.replace(/^Collection · /, '')))}</ul>
+        {!regionRows.length && <p className="muted small">Nothing is offered for {regionName} under this content limit.</p>}
+      </>}
     </Sheet>}
     {folder && <Sheet title={folder.title} onClose={() => setArranging(null)}>
       {/* The name shown on Home and in the apps; what fills the row stays the same. */}

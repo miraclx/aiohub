@@ -65,8 +65,8 @@ hasn’t changed that part, and never one that has.
 - **Switch** a row off, and it stays in its place, greyed. You can still drag it, so you can arrange the order before you turn it
   on.
 - **Add row** offers:
-  - ready-made rows (film series, studios, seasons, countries and languages, and more). Under Countries and languages, search or
-    browse any country or language for generated TMDB Movies and Shows rows; Nigeria is featured with Nollywood and Letterboxd lists
+  - ready-made rows (film series, studios, seasons, countries and languages, and more). Under Countries and languages, open
+    Country or Language to search their list and add generated TMDB Movies and Shows rows; Nigeria also has Nollywood and Letterboxd lists
   - a list from MDBList, Trakt or Letterboxd, by its link
   - lists people shared with the hub (“Shared by Nora”)
   - more [daily rows](daily-rows.md), beyond the five a new Home has

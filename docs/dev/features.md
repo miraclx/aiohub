@@ -153,9 +153,10 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](../c
 - **Ready-made rows.** Add row offers rows for film series, studios, seasons, countries and languages, and more, and marks
   "Because you watched or saved" those holding something the person watched or saved. Countries and languages is a general
   opt-in chooser: every ISO country and ISO 639-1 language generates TMDB Movies and Shows rows (origin or original language), with
-  optional curated MDBList or Letterboxd lists per country. Search finds any country or language by name or code; Browse lists them
-  all. Nigeria is featured with Movies from Nigeria and Shows from Nigeria generated, plus Nollywood & African Movies and Series
-  (MDBList) and Best Nigerian Films and New Nigerian Cinema (Letterboxd). Old Nigeria discovery ids resolve to the generated rows.
+  optional curated MDBList or Letterboxd lists per country. Add row has Country and Language rows, each opening a picker sheet whose list can be searched by name or code.
+  Choosing a country offers Movies from and Shows from that country, plus any curated lists there; choosing Nigeria also offers
+  Nollywood & African Movies and Series (MDBList) and Best Nigerian Films and New Nigerian Cinema (Letterboxd). Old Nigeria
+  discovery ids resolve to the generated rows.
   Letterboxd is a ready-made part like MDBList, TMDB collections and TMDB discover, not only a pasted Add row link, and nothing is
   on by default.
 - **A see-now list.** On their own Accounts page, under Trakt, a person can pick one of their own Trakt lists as their see-now list,
