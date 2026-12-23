@@ -209,16 +209,16 @@ function AvatarSetting({page, person}: {page: PageProps; person: Person}) {
   useEffect(() => setUrl(person.avatar && isAvatarUrl(person.avatar) ? person.avatar : ''), [person.avatar]);
   const choose = (avatar: string) => {if (busy) return; setBusy(true); void page.live.call('PUT', `/api/people/${encodeURIComponent(person.id)}/avatar`, {avatar}).then(async () => {setOpen(false); setPacks(false); await page.live.reload(); page.toast(avatar ? 'Picture saved' : 'Picture cleared');}, fail(page.toast)).finally(() => setBusy(false));};
   const saveUrl = (event: FormEvent) => {event.preventDefault(); const value = url.trim(); if (!isAvatarUrl(value) || busy) return; choose(value);};
-  return <Setting title="Picture" hint="Paste an https image link, or pick a picture. Shown across the hub and in apps.">
+  return <Setting column title="Picture" hint="Paste an https image link, or pick a picture. Shown across the hub and in apps.">
     <div className="picture-setting">
-      <span className="avatar-actions">
-        {person.avatar && <button type="button" className="ghost small" disabled={busy} onClick={() => choose('')}>Use initial</button>}
+      <div className="avatar-actions">
         <button type="button" className="ghost small" disabled={busy} onClick={() => setOpen(true)}>{person.avatar ? 'Change character' : 'Pick a character'}</button>
         <button type="button" className="ghost small" disabled={busy} onClick={() => setPacks(true)}>Browse packs</button>
-      </span>
-      <form className="field-row narrow picture-url" onSubmit={saveUrl}>
-        <input aria-label="Picture URL" placeholder="https://... image link" maxLength={2048} value={url} autoComplete="off" onChange={event => setUrl(event.target.value)}/>
-        <button type="submit" className="ghost small" disabled={busy || !isAvatarUrl(url.trim()) || url.trim() === (person.avatar ?? '')}>Use link</button>
+        {person.avatar && <button type="button" className="ghost small quiet" disabled={busy} onClick={() => choose('')}>Use initial</button>}
+      </div>
+      <form className="picture-url" onSubmit={saveUrl}>
+        <input aria-label="Picture URL" placeholder="https://..." maxLength={2048} value={url} autoComplete="off" onChange={event => setUrl(event.target.value)}/>
+        <button type="submit" className="ghost" disabled={busy || !isAvatarUrl(url.trim()) || url.trim() === (person.avatar ?? '')}>Use link</button>
       </form>
     </div>
     {open && <Sheet title="Choose a character" onClose={() => setOpen(false)}><div className="avatar-grid">{AVATAR_PRESETS.map(item => <button key={item.id} type="button" className={`avatar-choice${person.avatar === item.id ? ' on' : ''}`} aria-label={item.label} aria-pressed={person.avatar === item.id} disabled={busy} onClick={() => choose(item.id)}><img src={`/avatars/${item.id}.png`} alt="" loading="lazy"/></button>)}</div></Sheet>}
