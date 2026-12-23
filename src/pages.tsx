@@ -184,8 +184,11 @@ function PackBrowser({current, busy, onPick}: {current?: string; busy: boolean; 
   useEffect(() => setShown(PACK_PAGE), [source, packId, category, query]);
   const sources = data ? [...new Set(data.packs.map(pack => pack.source || pack.name))] : [];
   const packs = data ? data.packs.filter(pack => (pack.source || pack.name) === source) : [];
-  const pack = packs.find(one => one.id === packId) ?? packs[0];
-  const categories = pack ? [...new Set(pack.items.map(item => item.category).filter((value): value is string => !!value))] : [];
+  const allPacks = packId === '__all';
+  const pack: AvatarPack | undefined = allPacks
+    ? {id: '__all', name: 'All packs', source, items: packs.flatMap(one => one.items)}
+    : packs.find(one => one.id === packId) ?? packs[0];
+  const categories = pack && !allPacks ? [...new Set(pack.items.map(item => item.category).filter((value): value is string => !!value))] : [];
   const wanted = query.trim().toLowerCase();
   const items: PackItem[] = !pack ? [] : pack.items.filter(item => (category === 'all' || item.category === category) && (!wanted || `${item.name} ${item.file ?? ''}`.toLowerCase().includes(wanted)));
   const visible = items.slice(0, shown);
@@ -196,7 +199,8 @@ function PackBrowser({current, busy, onPick}: {current?: string; busy: boolean; 
       {sources.map(name => <button key={name} type="button" className={source === name ? 'on' : ''} aria-pressed={source === name} onClick={() => chooseSource(name)}>{name}</button>)}
     </div>
     {pack && packs.length > 1 && <div className="chips pack-groups" role="group" aria-label="Packs">
-      {packs.map(one => <button key={one.id} type="button" className={pack.id === one.id ? 'on' : ''} aria-pressed={pack.id === one.id} onClick={() => choosePack(one.id)}>{one.name}</button>)}
+      <button type="button" className={allPacks ? 'on' : ''} aria-pressed={allPacks} onClick={() => choosePack('__all')}>All</button>
+      {packs.map(one => <button key={one.id} type="button" className={!allPacks && pack.id === one.id ? 'on' : ''} aria-pressed={!allPacks && pack.id === one.id} onClick={() => choosePack(one.id)}>{one.name}</button>)}
     </div>}
     {pack && categories.length > 1 && <div className="chips pack-groups" role="group" aria-label="Categories">
       {['all', ...categories].map(id => <button key={id} type="button" className={category === id ? 'on' : ''} aria-pressed={category === id} onClick={() => setCategory(id)}>{id === 'all' ? 'All' : `${id.charAt(0).toUpperCase()}${id.slice(1)}`}</button>)}
