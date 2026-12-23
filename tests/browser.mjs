@@ -704,6 +704,23 @@ await owner.goto(BASE + '/#/hub'); await owner.locator('.rows .row').first().wai
   await owner.goto(BASE + '/#/hub/sources'); await owner.getByRole('heading', {name: 'Stream sources'}).waitFor();
   assert.equal(await owner.getByRole('heading', {name: 'Catalogs'}).count(), 0); assert.equal(await owner.getByRole('heading', {name: 'TMDB', exact: true}).count(), 0);
   assert.deepEqual(await owner.locator('main h3.sub').allTextContents(), ['Debrid accounts', 'Subtitles', 'Stream sources', 'How a stream is listed']);
+  // A custom source shows its manifest's description, not "Added by link.", both when added and when saved before descriptions.
+  {
+    const pithos = 'https://pithos.miraclx.workers.dev/c/testtoken0123456789/manifest.json', desc = 'MovieBox streams. Direct CDN links with the Referer they require.';
+    const meta = route => route.fulfill({status: 200, contentType: 'application/json', body: JSON.stringify({name: 'Pithos', description: desc})});
+    await owner.route('**/api/addon-name*', meta);
+    await owner.route('**/api/state', async route => {const got = await route.fetch(), body = await got.json(); body.hub.addons.push({id: 'custom-oldpithos', name: 'Pithos', note: 'Added by link.', custom: true, url: pithos}); await route.fulfill({response: got, json: body}).catch(() => {});});
+    const noteOf = row => row.locator('small').evaluate(el => el.firstChild?.textContent ?? '');
+    await owner.reload(); const saved = owner.locator('.addons li', {hasText: 'Pithos'});
+    await saved.waitFor(); await owner.waitForFunction(desc => [...document.querySelectorAll('.addons li small')].some(el => el.firstChild?.textContent === desc), desc);
+    assert.equal(await noteOf(saved), desc); assert.equal(await saved.getByText(/Added by link/).count(), 0); assert.equal(await saved.getByRole('button', {name: 'Remove'}).count(), 1);
+    await owner.unroute('**/api/state'); await owner.reload(); await owner.getByRole('heading', {name: 'Stream sources'}).waitFor();
+    const field = owner.getByLabel('Addon link'); await field.fill(pithos); await field.press('Enter');
+    const added = owner.locator('.addons li', {hasText: 'Pithos'}); await added.waitFor();
+    await owner.waitForFunction(desc => [...document.querySelectorAll('.addons li small')].some(el => el.firstChild?.textContent === desc), desc);
+    assert.equal(await noteOf(added), desc); assert.equal(await added.getByText(/Added by link/).count(), 0); await added.getByRole('button', {name: 'Remove'}).click();
+    await toast(owner).filter({hasText: 'Pithos removed'}).waitFor(); await added.waitFor({state: 'detached'}); await owner.unroute('**/api/addon-name*'); await owner.waitForTimeout(900);
+  }
   // SubSource (learned:D-SS-1), beside the debrid accounts: off until a key is given, with what it costs and where to get a key said beside
   // the field, in two short lines; once given, never shown again, only replaced or removed (asked first), and a credit to the add-on,
   // whose own note is taken out of its files (worker/cue.ts).

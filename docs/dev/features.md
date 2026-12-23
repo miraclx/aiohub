@@ -226,7 +226,7 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](../c
 - **Skip buttons** for intros, recaps and credits where marked: one switch for the whole hub, under the hub's Playback.
 - **Stream labels**, under Sources: Standard, Full or Compact, each shown with example streams, or Custom on the hub or a group.
   Standard and Compact start with how soon it plays (⚡ ⏳ ☁️) and the picture (🔥 4K to 💩 below 720p).
-- **Custom sources by manifest URL**, named by the manifest's `name` (`GET /api/addon-name` fetches it server-side so a page CSP or a host without CORS does not break it, including Pithos), falling back to the host only if it cannot be read.
+- **Custom sources by manifest URL**, named by the manifest's `name` and described by its `description` (`GET /api/addon-name` fetches both server-side so a page CSP or a host without CORS does not break it, including Pithos), falling back to the host only if it cannot be read. The row shows the description in place of "Added by link.", including sources saved before descriptions, which fetch theirs once on the Sources page; Remove is only offered under the hub.
 - **Play reports kept going.** When the person's server fails or is slow to take an app's report (started, playing, stopped),
   the hub answers as Jellyfin would and sends it once more two seconds later, so the app goes on reporting.
 - **Where to watch.** Their Connect page recommends apps per platform (Odin and Strand for Apple, Nuvio for Android/TV) with links, and a **Watch in a browser** button opens a web player (`WEB_PLAYER`; `off` hides it).

@@ -16,9 +16,10 @@ Newest first. Dates are the commit dates on `main`.
 - Leaving or being removed from a profile circle no longer signs that device out. Its circle login becomes a picker gate, so the
   remaining people can be picked without signing in again; the leaving person cannot play through the circle until they rejoin,
   and other members’ devices stay signed in.
-- Custom stream sources added by manifest URL now show the manifest’s own name (Pithos, not its hostname), even when the source’s
-  host does not allow cross-origin browser requests or the page CSP would block them. The name is read by the hub when the source
-  is added.
+- Custom stream sources added by manifest URL now show the manifest’s own name (Pithos, not its hostname) and description, in place
+  of “Added by link.”, even when the source’s host does not allow cross-origin browser requests or the page CSP would block them.
+  The name and description are read by the hub when the source is added, and existing custom sources read their description once on
+  the Sources page.
 - Under Hub → General, Avatar packs is now a full-width manifest field linked to the default gallery, with Save only when changed.
 - Profile circles on Connect show Create and Join as one split control, with the join code field opening on Join.
 - Avatar pack settings save the manifest URL for the hub, and the picture sheet reads packs without bundling any artwork.

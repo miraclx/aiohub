@@ -2620,14 +2620,16 @@ async function routed(request: Request, env: Env, url: URL, ctx?: ExecutionConte
       const out = reply({}, 200, cookie(who.manager.token, MONTH)); out.headers.append('set-cookie', cookie('', 0, KEPT)['set-cookie']); return out;
     }
     if (!who) return reply({message: 'Sign in first'}, 401);
-    // A custom source added by its manifest link: read its name here so the page's CSP and a host without CORS cannot block it.
+    // A custom source added by its manifest link: read its name and description here so the page's CSP and a host without CORS
+    // cannot block it. The row shows the description, while Remove already says it was added by link.
     if (first === 'addon-name' && method === 'GET') {
       const target = packManifest(url.searchParams.get('url') ?? '') ?? bad(400, 'That is not a manifest.json address');
       if (!/\/manifest\.json(?:\?|$)/.test(target)) bad(400, 'That is not a manifest.json address');
       const res = await fetch(target, {headers: {accept: 'application/json', 'user-agent': 'AIOHub/1.0'}, redirect: 'manual', signal: AbortSignal.timeout(8000)}).catch(() => null);
-      if (!res?.ok) return reply({name: ''});
-      const manifest = await res.json().catch(() => null) as {name?: unknown} | null;
-      return reply({name: typeof manifest?.name === 'string' ? manifest.name.trim().replace(/[\u0000-\u001f<>]/g, '').slice(0, 80) : ''});
+      if (!res?.ok) return reply({name: '', description: ''});
+      const manifest = await res.json().catch(() => null) as {name?: unknown; description?: unknown} | null;
+      const clean = (value: unknown, most: number) => typeof value === 'string' ? value.trim().replace(/[\u0000-\u001f<>]/g, '').slice(0, most) : '';
+      return reply({name: clean(manifest?.name, 80), description: clean(manifest?.description, 240)});
     }
     // Avatar packs: the manifest is fetched from the hub's chosen pack source by this site, so a stale Home Screen CSP or a pack host
     // without CORS cannot block the picture picker. Images still come from their own https addresses. No shared cache: each hub's

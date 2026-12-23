@@ -106,8 +106,9 @@ stay off. [How Home is made](how-home-is-made.md) says where every row’s title
 **Debrid account** on their own **Sources** tab. Nobody else sees the keys.
 
 **Stream sources** are the addons searched for streams. Switch each on or off for the hub, a group or a person, and add another by
-its manifest link. A custom source is named by its manifest’s `name` (such as Pithos), or its host only when the manifest cannot be
-read. **Stream labels** (Standard, Full, Compact or your own) set how each version shows in the apps. Standard and
+its manifest link. A custom source is named by its manifest’s `name` (such as Pithos) and shows its manifest’s description, or its
+host only when the manifest cannot be read. **Stream labels** (Standard, Full, Compact or your own) set how each version shows in
+the apps. Standard and
 Compact lead with how soon a version plays (⚡ at once) and its picture quality (🔥 for 4K, down to 💩 for below 720p). A SubSource
 key adds SubSource’s subtitles beside those from OpenSubtitles.
 
