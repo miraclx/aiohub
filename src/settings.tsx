@@ -217,19 +217,6 @@ export function SourcesEditor({hub, resolved: {values, from}, scope, set, reset,
   const [service, setService] = useState(''), [key, setKey] = useState(''), [link, setLink] = useState(''), [adding, setAdding] = useState(false), [replacing, setReplacing] = useState(''), [fresh, setFresh] = useState('');
   const free = allServices.filter(item => !hub.services.includes(item)), shipped = defaultAddons(); // the wording of a built-in source's note is the site's, not what a hub happened to save
   const [ask, setAsk] = useState<{title: string; body: string; action: string; yes: () => void} | null>(null);
-  // An older saved custom source may still carry its hostname instead of the manifest's name: read it once here.
-  useEffect(() => {
-    if (scope.level !== 'hub') return;
-    const stale = hub.addons.filter(addon => addon.custom && addon.url && addon.name === addon.url.replace(/^https?:\/\//, '').split('/')[0]);
-    if (!stale.length) return;
-    let on = true;
-    void Promise.all(stale.map(async addon => {const name = await addonName(addon.url!, addon.name); return name !== addon.name ? {id: addon.id, name} : null;})).then(found => {
-      if (!on) return;
-      const names = found.filter((one): one is {id: string; name: string} => !!one);
-      if (names.length) update(next => {for (const one of names) {const item = next.addons.find(addon => addon.id === one.id); if (item) item.name = one.name;}});
-    });
-    return () => {on = false;};
-  }, [scope.level, hub.addons.map(addon => `${addon.custom ? 1 : 0}:${addon.id}:${addon.url ?? ''}:${addon.name}`).join('|')]);
   return <section>
     {ask && <Confirm title={ask.title} body={ask.body} action={ask.action} onYes={() => {const yes = ask.yes; setAsk(null); yes();}} onClose={() => setAsk(null)}/>}
     <div className="section-head"><div><h2>Sources</h2><p className="muted">Where streams come from and how they are listed.</p></div></div>

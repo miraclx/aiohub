@@ -438,15 +438,15 @@ const folders = (id: string): Row => row(id, COLLECTION.get(id)!.title, 'Collect
    Off, at the end: Up Next (the player's own Continue watching and Next Up cover most of it) and the two Popular rows.
    The person's own rows are in it like any other, each in its place; only someone they can be filled for gets them (rowsOf).
    The pick places are in it too, filled for each person on their own setup, best first; one with nothing good enough that day is on
-   no Home in the apps, so five cost nothing on a quiet day (learned:L-PK-03). The two rows of a person's own
-   lists (My lists, Lists I liked) are not: they are rows a person adds to a Home of their own (Add row), and a hub's Home has
-   no row that waits on an account that way; on their own Home they belong after Recommended.
+   no Home in the apps, so five cost nothing on a quiet day (learned:L-PK-03). My lists and Lists I liked start on the default Home
+   after Recommended; the apps leave either out while its shelf is empty.
    Only a new hub: a Home saved before keeps its rows as they are, and a row it does not hold still takes its place and its
    start from traktRows and withForYou, below, as it did. */
 const mine = (id: string, on?: boolean): Row => {const from = traktRows().find(item => item.id === id)!; return {...from, origin: 'hub', ...(on === undefined ? {} : {on})};};
 export const defaultRows = (): Row[] => [
   mine('new-for-you', true), mine('watchlist'),
   nowRow(), placeRow(1), mine('recommended-movies'), mine('recommended-series'),
+  row('trakt-lists', 'My lists', 'Collection', 'Trakt or MDBList'), row('trakt-liked-lists', 'Lists I liked', 'Collection', 'Trakt or MDBList'),
   row('trending-movies', 'Trending Movies', 'Movies', 'TMDB'),
   row('trending-series', 'Trending Shows', 'Series', 'TMDB'),
   placeRow(2),
