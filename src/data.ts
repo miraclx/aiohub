@@ -1508,9 +1508,68 @@ const CORE_SUGGESTED: Suggestion[] = [
    default row; existing Homes stay as they are. */
 const COUNTRY_CODES = `AD AE AF AG AI AL AM AO AQ AR AS AT AU AW AX AZ BA BB BD BE BF BG BH BI BJ BL BM BN BO BQ BR BS BT BV BW BY BZ CA CC CD CF CG CH CI CK CL CM CN CO CR CU CV CW CX CY CZ DE DJ DK DM DO DZ EC EE EG EH ER ES ET FI FJ FK FM FO FR GA GB GD GE GF GG GH GI GL GM GN GP GQ GR GS GT GU GW GY HK HM HN HR HT HU ID IE IL IM IN IO IQ IR IS IT JE JM JO JP KE KG KH KI KM KN KP KR KW KY KZ LA LB LC LI LK LR LS LT LU LV LY MA MC MD ME MF MG MH MK ML MM MN MO MP MQ MR MS MT MU MV MW MX MY MZ NA NC NE NF NG NI NL NO NP NR NU NZ OM PA PE PF PG PH PK PL PM PN PR PS PT PW PY QA RE RO RS RU RW SA SB SC SD SE SG SH SI SJ SK SL SM SN SO SR SS ST SV SX SY SZ TC TD TF TG TH TJ TK TL TM TN TO TR TT TV TW TZ UA UG UM US UY UZ VA VC VE VG VI VN VU WF WS YE YT ZA ZM ZW`.split(' ');
 const LANGUAGE_CODES = `aa ab ae af ak am an ar as av ay az ba be bg bh bi bm bn bo br bs ca ce ch co cr cs cu cv cy da de dv dz ee el en eo es et eu fa ff fi fj fo fr fy ga gd gl gn gu gv ha he hi ho hr ht hu hy hz ia id ie ig ii ik io is it iu ja jv ka kg ki kj kk kl km kn ko kr ks ku kv kw ky la lb lg li ln lo lt lu lv mg mh mi mk ml mn mr ms mt my na nb nd ne ng nl nn no nr nv ny oc oj om or os pa pi pl ps pt qu rm rn ro ru rw sa sc sd se sg si sk sl sm sn so sq sr ss st su sv sw ta te tg th ti tk tl tn to tr ts tt tw ty ug uk ur uz ve vi vo wa wo xh yi yo za zh zu`.split(' ');
-const regionNames = new Intl.DisplayNames(['en'], {type: 'region'}), languageNames = new Intl.DisplayNames(['en'], {type: 'language'});
-export const COUNTRIES = COUNTRY_CODES.map(code => ({code, name: regionNames.of(code) ?? code})).sort((a, b) => a.name.localeCompare(b.name));
-export const SPOKEN_LANGUAGES = LANGUAGE_CODES.map(code => ({code, name: languageNames.of(code) ?? code})).sort((a, b) => a.name.localeCompare(b.name));
+// Static English names keep the chooser readable where a browser's Intl data lacks an obscure code.
+const COUNTRY_NAMES: Record<string, string> = {
+  "AD":"Andorra", "AE":"United Arab Emirates", "AF":"Afghanistan", "AG":"Antigua & Barbuda", "AI":"Anguilla", "AL":"Albania", "AM":"Armenia", "AO":"Angola",
+  "AQ":"Antarctica", "AR":"Argentina", "AS":"American Samoa", "AT":"Austria", "AU":"Australia", "AW":"Aruba", "AX":"Åland Islands", "AZ":"Azerbaijan",
+  "BA":"Bosnia & Herzegovina", "BB":"Barbados", "BD":"Bangladesh", "BE":"Belgium", "BF":"Burkina Faso", "BG":"Bulgaria", "BH":"Bahrain", "BI":"Burundi",
+  "BJ":"Benin", "BL":"St. Barthélemy", "BM":"Bermuda", "BN":"Brunei", "BO":"Bolivia", "BQ":"Caribbean Netherlands", "BR":"Brazil", "BS":"Bahamas",
+  "BT":"Bhutan", "BV":"Bouvet Island", "BW":"Botswana", "BY":"Belarus", "BZ":"Belize", "CA":"Canada", "CC":"Cocos (Keeling) Islands", "CD":"Congo - Kinshasa",
+  "CF":"Central African Republic", "CG":"Congo - Brazzaville", "CH":"Switzerland", "CI":"Côte d’Ivoire", "CK":"Cook Islands", "CL":"Chile", "CM":"Cameroon", "CN":"China",
+  "CO":"Colombia", "CR":"Costa Rica", "CU":"Cuba", "CV":"Cape Verde", "CW":"Curaçao", "CX":"Christmas Island", "CY":"Cyprus", "CZ":"Czechia",
+  "DE":"Germany", "DJ":"Djibouti", "DK":"Denmark", "DM":"Dominica", "DO":"Dominican Republic", "DZ":"Algeria", "EC":"Ecuador", "EE":"Estonia",
+  "EG":"Egypt", "EH":"Western Sahara", "ER":"Eritrea", "ES":"Spain", "ET":"Ethiopia", "FI":"Finland", "FJ":"Fiji", "FK":"Falkland Islands",
+  "FM":"Micronesia", "FO":"Faroe Islands", "FR":"France", "GA":"Gabon", "GB":"United Kingdom", "GD":"Grenada", "GE":"Georgia", "GF":"French Guiana",
+  "GG":"Guernsey", "GH":"Ghana", "GI":"Gibraltar", "GL":"Greenland", "GM":"Gambia", "GN":"Guinea", "GP":"Guadeloupe", "GQ":"Equatorial Guinea",
+  "GR":"Greece", "GS":"South Georgia & South Sandwich Islands", "GT":"Guatemala", "GU":"Guam", "GW":"Guinea-Bissau", "GY":"Guyana", "HK":"Hong Kong SAR China", "HM":"Heard & McDonald Islands",
+  "HN":"Honduras", "HR":"Croatia", "HT":"Haiti", "HU":"Hungary", "ID":"Indonesia", "IE":"Ireland", "IL":"Israel", "IM":"Isle of Man",
+  "IN":"India", "IO":"British Indian Ocean Territory", "IQ":"Iraq", "IR":"Iran", "IS":"Iceland", "IT":"Italy", "JE":"Jersey", "JM":"Jamaica",
+  "JO":"Jordan", "JP":"Japan", "KE":"Kenya", "KG":"Kyrgyzstan", "KH":"Cambodia", "KI":"Kiribati", "KM":"Comoros", "KN":"St. Kitts & Nevis",
+  "KP":"North Korea", "KR":"South Korea", "KW":"Kuwait", "KY":"Cayman Islands", "KZ":"Kazakhstan", "LA":"Laos", "LB":"Lebanon", "LC":"St. Lucia",
+  "LI":"Liechtenstein", "LK":"Sri Lanka", "LR":"Liberia", "LS":"Lesotho", "LT":"Lithuania", "LU":"Luxembourg", "LV":"Latvia", "LY":"Libya",
+  "MA":"Morocco", "MC":"Monaco", "MD":"Moldova", "ME":"Montenegro", "MF":"St. Martin", "MG":"Madagascar", "MH":"Marshall Islands", "MK":"North Macedonia",
+  "ML":"Mali", "MM":"Myanmar (Burma)", "MN":"Mongolia", "MO":"Macao SAR China", "MP":"Northern Mariana Islands", "MQ":"Martinique", "MR":"Mauritania", "MS":"Montserrat",
+  "MT":"Malta", "MU":"Mauritius", "MV":"Maldives", "MW":"Malawi", "MX":"Mexico", "MY":"Malaysia", "MZ":"Mozambique", "NA":"Namibia",
+  "NC":"New Caledonia", "NE":"Niger", "NF":"Norfolk Island", "NG":"Nigeria", "NI":"Nicaragua", "NL":"Netherlands", "NO":"Norway", "NP":"Nepal",
+  "NR":"Nauru", "NU":"Niue", "NZ":"New Zealand", "OM":"Oman", "PA":"Panama", "PE":"Peru", "PF":"French Polynesia", "PG":"Papua New Guinea",
+  "PH":"Philippines", "PK":"Pakistan", "PL":"Poland", "PM":"St. Pierre & Miquelon", "PN":"Pitcairn Islands", "PR":"Puerto Rico", "PS":"Palestinian Territories", "PT":"Portugal",
+  "PW":"Palau", "PY":"Paraguay", "QA":"Qatar", "RE":"Réunion", "RO":"Romania", "RS":"Serbia", "RU":"Russia", "RW":"Rwanda",
+  "SA":"Saudi Arabia", "SB":"Solomon Islands", "SC":"Seychelles", "SD":"Sudan", "SE":"Sweden", "SG":"Singapore", "SH":"St. Helena", "SI":"Slovenia",
+  "SJ":"Svalbard & Jan Mayen", "SK":"Slovakia", "SL":"Sierra Leone", "SM":"San Marino", "SN":"Senegal", "SO":"Somalia", "SR":"Suriname", "SS":"South Sudan",
+  "ST":"São Tomé & Príncipe", "SV":"El Salvador", "SX":"Sint Maarten", "SY":"Syria", "SZ":"Eswatini", "TC":"Turks & Caicos Islands", "TD":"Chad", "TF":"French Southern Territories",
+  "TG":"Togo", "TH":"Thailand", "TJ":"Tajikistan", "TK":"Tokelau", "TL":"Timor-Leste", "TM":"Turkmenistan", "TN":"Tunisia", "TO":"Tonga",
+  "TR":"Türkiye", "TT":"Trinidad & Tobago", "TV":"Tuvalu", "TW":"Taiwan", "TZ":"Tanzania", "UA":"Ukraine", "UG":"Uganda", "UM":"U.S. Outlying Islands",
+  "US":"United States", "UY":"Uruguay", "UZ":"Uzbekistan", "VA":"Vatican City", "VC":"St. Vincent & Grenadines", "VE":"Venezuela", "VG":"British Virgin Islands", "VI":"U.S. Virgin Islands",
+  "VN":"Vietnam", "VU":"Vanuatu", "WF":"Wallis & Futuna", "WS":"Samoa", "YE":"Yemen", "YT":"Mayotte", "ZA":"South Africa", "ZM":"Zambia",
+  "ZW":"Zimbabwe"
+};
+const LANGUAGE_NAMES: Record<string, string> = {
+  "aa":"Afar", "ab":"Abkhazian", "ae":"Avestan", "af":"Afrikaans", "ak":"Akan", "am":"Amharic", "an":"Aragonese", "ar":"Arabic",
+  "as":"Assamese", "av":"Avaric", "ay":"Aymara", "az":"Azerbaijani", "ba":"Bashkir", "be":"Belarusian", "bg":"Bulgarian", "bh":"Bhojpuri",
+  "bi":"Bislama", "bm":"Bambara", "bn":"Bangla", "bo":"Tibetan", "br":"Breton", "bs":"Bosnian", "ca":"Catalan", "ce":"Chechen",
+  "ch":"Chamorro", "co":"Corsican", "cr":"Cree", "cs":"Czech", "cu":"Church Slavic", "cv":"Chuvash", "cy":"Welsh", "da":"Danish",
+  "de":"German", "dv":"Divehi", "dz":"Dzongkha", "ee":"Ewe", "el":"Greek", "en":"English", "eo":"Esperanto", "es":"Spanish",
+  "et":"Estonian", "eu":"Basque", "fa":"Persian", "ff":"Fula", "fi":"Finnish", "fj":"Fijian", "fo":"Faroese", "fr":"French",
+  "fy":"Western Frisian", "ga":"Irish", "gd":"Scottish Gaelic", "gl":"Galician", "gn":"Guarani", "gu":"Gujarati", "gv":"Manx", "ha":"Hausa",
+  "he":"Hebrew", "hi":"Hindi", "ho":"Hiri Motu", "hr":"Croatian", "ht":"Haitian Creole", "hu":"Hungarian", "hy":"Armenian", "hz":"Herero",
+  "ia":"Interlingua", "id":"Indonesian", "ie":"Interlingue", "ig":"Igbo", "ii":"Sichuan Yi", "ik":"Inupiaq", "io":"Ido", "is":"Icelandic",
+  "it":"Italian", "iu":"Inuktitut", "ja":"Japanese", "jv":"Javanese", "ka":"Georgian", "kg":"Kongo", "ki":"Kikuyu", "kj":"Kuanyama",
+  "kk":"Kazakh", "kl":"Kalaallisut", "km":"Khmer", "kn":"Kannada", "ko":"Korean", "kr":"Kanuri", "ks":"Kashmiri", "ku":"Kurdish",
+  "kv":"Komi", "kw":"Cornish", "ky":"Kyrgyz", "la":"Latin", "lb":"Luxembourgish", "lg":"Ganda", "li":"Limburgish", "ln":"Lingala",
+  "lo":"Lao", "lt":"Lithuanian", "lu":"Luba-Katanga", "lv":"Latvian", "mg":"Malagasy", "mh":"Marshallese", "mi":"Māori", "mk":"Macedonian",
+  "ml":"Malayalam", "mn":"Mongolian", "mr":"Marathi", "ms":"Malay", "mt":"Maltese", "my":"Burmese", "na":"Nauru", "nb":"Norwegian Bokmål",
+  "nd":"North Ndebele", "ne":"Nepali", "ng":"Ndonga", "nl":"Dutch", "nn":"Norwegian Nynorsk", "no":"Norwegian", "nr":"South Ndebele", "nv":"Navajo",
+  "ny":"Nyanja", "oc":"Occitan", "oj":"Ojibwa", "om":"Oromo", "or":"Odia", "os":"Ossetic", "pa":"Punjabi", "pi":"Pali",
+  "pl":"Polish", "ps":"Pashto", "pt":"Portuguese", "qu":"Quechua", "rm":"Romansh", "rn":"Rundi", "ro":"Romanian", "ru":"Russian",
+  "rw":"Kinyarwanda", "sa":"Sanskrit", "sc":"Sardinian", "sd":"Sindhi", "se":"Northern Sami", "sg":"Sango", "si":"Sinhala", "sk":"Slovak",
+  "sl":"Slovenian", "sm":"Samoan", "sn":"Shona", "so":"Somali", "sq":"Albanian", "sr":"Serbian", "ss":"Swati", "st":"Southern Sotho",
+  "su":"Sundanese", "sv":"Swedish", "sw":"Swahili", "ta":"Tamil", "te":"Telugu", "tg":"Tajik", "th":"Thai", "ti":"Tigrinya",
+  "tk":"Turkmen", "tl":"Filipino", "tn":"Tswana", "to":"Tongan", "tr":"Turkish", "ts":"Tsonga", "tt":"Tatar", "tw":"Akan",
+  "ty":"Tahitian", "ug":"Uyghur", "uk":"Ukrainian", "ur":"Urdu", "uz":"Uzbek", "ve":"Venda", "vi":"Vietnamese", "vo":"Volapük",
+  "wa":"Walloon", "wo":"Wolof", "xh":"Xhosa", "yi":"Yiddish", "yo":"Yoruba", "za":"Zhuang", "zh":"Chinese", "zu":"Zulu"
+};
+export const COUNTRIES = COUNTRY_CODES.map(code => ({code, name: COUNTRY_NAMES[code] || code})).sort((a, b) => a.name.localeCompare(b.name));
+export const SPOKEN_LANGUAGES = LANGUAGE_CODES.map(code => ({code, name: LANGUAGE_NAMES[code] || code})).sort((a, b) => a.name.localeCompare(b.name));
 const countryOf = (code: string) => COUNTRIES.find(item => item.code === code);
 const languageOf = (code: string) => SPOKEN_LANGUAGES.find(item => item.code === code);
 const regionCountryRow = (country: {code: string; name: string}, type: 'movie' | 'series'): Suggestion => {

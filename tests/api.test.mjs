@@ -4019,6 +4019,7 @@ test('countries and languages are a general chooser: every ISO country and langu
   const hooks = registerHooks({load: (url, context, next) => url.endsWith('.json') ? {format: 'module', source: `export default ${readFileSync(new URL(url), 'utf8')}`, shortCircuit: true} : next(url, context)});
   const {COUNTRIES, SPOKEN_LANGUAGES, regionSuggestions, suggestionOf} = await import('../src/data.ts'); hooks.deregister();
   assert.ok(COUNTRIES.length > 190 && SPOKEN_LANGUAGES.length > 150); assert.ok(COUNTRIES.some(item => item.code === 'NG' && item.name === 'Nigeria')); assert.ok(SPOKEN_LANGUAGES.some(item => item.code === 'ja' && item.name === 'Japanese'));
+  assert.deepEqual(['ve', 'vo', 'ug'].map(code => SPOKEN_LANGUAGES.find(item => item.code === code)?.name), ['Venda', 'Volapük', 'Uyghur']); assert.ok(SPOKEN_LANGUAGES.every(item => item.name && item.name.toLowerCase() !== item.code.toLowerCase()));
   assert.deepEqual(regionSuggestions('', true, 'all'), []);
   assert.deepEqual(regionSuggestions('Nigeria', true, 'all').map(item => item.title), ['Movies from Nigeria', 'Shows from Nigeria', 'Nollywood & African Movies', 'Nollywood & African Series', 'Best Nigerian Films', 'New Nigerian Cinema']);
   // Without a key, MDBList-only rows wait; the generated and Letterboxd rows remain.
