@@ -5,14 +5,16 @@ Newest first. Dates are the commit dates on `main`.
 ## 2026-12-23
 
 - The picture picker now uses the default avatar gallery’s 78 packs (69 DiceBear styles with 8 seeds each, 8 Brand packs and Nuvio)
-  and shows each multi-pack source as collapsible pack rows: the first is open, one opens at a time, and search runs across every
-  pack in the source. A single-pack source keeps its category chips, including All. Old bundled avatar presets and their redirects
+  and shows each multi-pack source as pack cards with a mosaic of preview avatars. Opening a card shows that pack’s full grid with
+  Back to packs, and search returns matching pictures across all packs in the source. The gallery uses the same cards with larger
+  six-avatar mosaics. A single-pack source keeps its category chips, including All. Old bundled avatar presets and their redirects
   are gone; chosen pictures are remote https image URLs only, and avatars crop to fill their circle everywhere, including Activity’s
   sign-in lines.
 - Whoever runs the hub can now set or clear another person’s picture. Their Settings profile header matches the person’s own You
   header: the picture opens the picker, the display name is edited in place, and there is no second Display name row.
-- A profile circle’s join code is reusable until its 10-minute expiry. Its line on the circle sheet counts down and says Expired
-  when it runs out, and reading the link no longer rotates it silently: only New code or New link makes a new one.
+- A profile circle’s join code is reusable until its 10-minute expiry. It sits in its own card below the link, counts down, and
+  says Expired when it runs out: Copy code leaves and New code becomes the main action, with no wrapping or orphaned button.
+  Reading the link no longer rotates it silently: only New code or New link makes a new one.
 - Leaving or being removed from a profile circle no longer signs that device out. Its circle login becomes a picker gate, so the
   remaining people can be picked without signing in again; the leaving person cannot play through the circle until they rejoin,
   and other members’ devices stay signed in.

@@ -156,7 +156,7 @@ interface PackManifest {packs: AvatarPack[]}
 const PACK_PAGE = 120;
 function PackBrowser({current, busy, onPick}: {current?: string; busy: boolean; onPick: (url: string) => void}) {
   const [data, setData] = useState<PackManifest | null>(null), [failed, setFailed] = useState(false), [attempt, setAttempt] = useState(0);
-  const [source, setSource] = useState(''), [openPack, setOpenPack] = useState(''), [category, setCategory] = useState('all'), [query, setQuery] = useState(''), [shown, setShown] = useState(PACK_PAGE);
+  const [source, setSource] = useState(''), [packId, setPackId] = useState(''), [category, setCategory] = useState('all'), [query, setQuery] = useState(''), [shown, setShown] = useState(PACK_PAGE);
   useEffect(() => {
     let alive = true;
     setFailed(false);
@@ -167,67 +167,73 @@ function PackBrowser({current, busy, onPick}: {current?: string; busy: boolean; 
       if (!alive || !Array.isArray(got.packs)) return;
       setData(got);
       const first = got.packs[0];
-      if (first) {setSource(first.source || first.name); setOpenPack(first.id);}
+      if (first) setSource(first.source || first.name);
     }).catch(() => {if (alive) setFailed(true);});
     return () => {alive = false;};
   }, [attempt]);
-  useEffect(() => setShown(PACK_PAGE), [source, openPack, category, query]);
+  useEffect(() => setShown(PACK_PAGE), [source, packId, category, query]);
   const sources = data ? [...new Set(data.packs.map(pack => pack.source || pack.name))] : [];
   const packs = data ? data.packs.filter(pack => (pack.source || pack.name) === source) : [];
+  const activePack = packs.find(pack => pack.id === packId);
   const wanted = query.trim().toLowerCase(), searching = !!wanted;
   const catsOf = (pack: AvatarPack) => [...new Set(pack.items.map(item => item.category).filter((value): value is string => !!value))];
-  const itemsOf = (pack: AvatarPack, categoryOnly: boolean) => pack.items.filter(item => (!categoryOnly || category === 'all' || item.category === category) && (!wanted || `${item.name} ${item.file ?? ''} ${item.category ?? ''}`.toLowerCase().includes(wanted)));
-  const chooseSource = (next: string) => {const first = data?.packs.find(one => (one.source || one.name) === next); setSource(next); setOpenPack(first?.id ?? ''); setCategory('all'); setQuery('');};
-  const choosePack = (next: string) => {setOpenPack(next); setCategory('all');};
-  const grid = (pack: AvatarPack, items: PackItem[]) => {
-    const visible = items.slice(0, shown);
+  const matches = (pack: AvatarPack, item: PackItem) => !wanted || `${item.name} ${item.file ?? ''} ${item.category ?? ''} ${pack.name}`.toLowerCase().includes(wanted);
+  const itemsOf = (pack: AvatarPack, categoryOnly: boolean) => pack.items.filter(item => (!categoryOnly || category === 'all' || item.category === category) && matches(pack, item));
+  const found = searching ? packs.flatMap(pack => pack.items.filter(item => matches(pack, item)).map(item => ({pack, item}))) : [];
+  const chooseSource = (next: string) => {setSource(next); setPackId(''); setCategory('all'); setQuery('');};
+  const choosePack = (next: string) => {setPackId(next); setCategory('all');};
+  const back = () => {setPackId(''); setCategory('all');};
+  const grid = (entries: {pack: AvatarPack; item: PackItem}[]) => {
+    const visible = entries.slice(0, shown);
     return <>
-      {items.length ? <div className="avatar-grid">{visible.map(item => <button key={`${pack.id}:${item.url}`} type="button" className={`avatar-choice${current === item.url ? ' on' : ''}`} aria-label={item.name} aria-pressed={current === item.url} title={item.name} disabled={busy} onClick={() => onPick(item.url)}><img src={item.url} alt="" loading="lazy"/></button>)}</div>
+      {entries.length ? <div className="avatar-grid">{visible.map(({pack, item}) => <button key={`${pack.id}:${item.url}`} type="button" className={`avatar-choice${current === item.url ? ' on' : ''}`} aria-label={item.name} aria-pressed={current === item.url} title={`${pack.name} · ${item.name}`} disabled={busy} onClick={() => onPick(item.url)}><img src={item.url} alt="" loading="lazy"/></button>)}</div>
         : <p className="muted small">No pictures match that.</p>}
-      {shown < items.length && <button type="button" className="ghost small pack-more" disabled={busy} onClick={() => setShown(count => count + PACK_PAGE)}>Show more</button>}
+      {shown < entries.length && <button type="button" className="ghost small pack-more" disabled={busy} onClick={() => setShown(count => count + PACK_PAGE)}>Show more</button>}
     </>;
   };
+  const countLine = (count: number) => <p className="muted small pack-count">{count} {count === 1 ? 'picture' : 'pictures'}{shown < count ? ` · showing ${Math.min(shown, count)}` : ''}</p>;
   return <div className="pack-browser">
     <div className="chips pack-sources" role="group" aria-label="Avatar sources">
       {sources.map(name => <button key={name} type="button" className={source === name ? 'on' : ''} aria-pressed={source === name} onClick={() => chooseSource(name)}>{name}</button>)}
     </div>
-    <input type="search" className="pack-search" aria-label="Search avatars" placeholder={searching ? `Search ${source}` : `Search ${source}`} value={query} onChange={event => {setQuery(event.target.value); setCategory('all');}} autoComplete="off"/>
+    <input type="search" className="pack-search" aria-label="Search avatars" placeholder={`Search ${source}`} value={query} onChange={event => {setQuery(event.target.value); setCategory('all');}} autoComplete="off"/>
     {failed ? <p className="muted small">Couldn’t load the packs just now. <button type="button" className="link" onClick={() => setAttempt(count => count + 1)}>Try again</button>, or switch to Link to paste a picture URL.</p>
       : !data ? <p className="muted small">Loading pictures…</p>
       : !packs.length ? <p className="muted small">No packs in this manifest.</p>
       : packs.length === 1 ? (() => {
-        const pack = packs[0], cats = catsOf(pack), items = itemsOf(pack, !searching);
+        const pack = packs[0], cats = catsOf(pack), items = itemsOf(pack, !searching), entries = items.map(item => ({pack, item}));
         return <>
           {pack.credit && <p className="muted small pack-credit">{pack.credit}</p>}
           {!searching && cats.length > 1 && <div className="chips pack-groups" role="group" aria-label="Categories">
             {['all', ...cats].map(id => <button key={id} type="button" className={category === id ? 'on' : ''} aria-pressed={category === id} onClick={() => setCategory(id)}>{id === 'all' ? 'All' : `${id.charAt(0).toUpperCase()}${id.slice(1)}`}</button>)}
           </div>}
-          <p className="muted small pack-count">{items.length} {items.length === 1 ? 'picture' : 'pictures'}{shown < items.length ? ` · showing ${Math.min(shown, items.length)}` : ''}</p>
-          {grid(pack, items)}
+          {countLine(items.length)}
+          {grid(entries)}
         </>;
-      })() : (() => {
-        const sections = packs.map(pack => ({pack, items: searching ? itemsOf(pack, false) : []})).filter(one => !searching || one.items.length);
-        if (!sections.length) return <p className="muted small">No pictures match that.</p>;
-        return <div className="pack-sections">{sections.map(({pack, items}) => {
-          const open = searching || openPack === pack.id, cats = catsOf(pack), count = searching ? items.length : pack.items.length;
-          const listed = searching ? items : itemsOf(pack, true);
-          return <section key={pack.id} className={`pack-section${open ? ' open' : ''}`}>
-            <button type="button" className="pack-section-head" aria-expanded={open} aria-label={`${pack.name}, ${count} ${count === 1 ? 'picture' : 'pictures'}`} onClick={() => choosePack(pack.id)}>
-              <span className="pack-preview" aria-hidden="true">{pack.items.slice(0, 3).map(item => <img key={item.url} src={item.url} alt="" loading="lazy"/>)}</span>
-              <span className="pack-section-name">{pack.name}</span>
-              <span className="pack-section-count">{count} {count === 1 ? 'picture' : 'pictures'}</span>
-              <span className="pack-chevron" aria-hidden="true">›</span>
-            </button>
-            {open && <div className="pack-section-body">
-              {pack.credit && <p className="muted small pack-credit">{pack.credit}</p>}
-              {!searching && cats.length > 1 && <div className="chips pack-groups" role="group" aria-label="Categories">
-                {['all', ...cats].map(id => <button key={id} type="button" className={category === id ? 'on' : ''} aria-pressed={category === id} onClick={() => setCategory(id)}>{id === 'all' ? 'All' : `${id.charAt(0).toUpperCase()}${id.slice(1)}`}</button>)}
-              </div>}
-              {grid(pack, listed)}
-            </div>}
-          </section>;
-        })}</div>;
-      })()}
+      })() : searching ? <>
+        {countLine(found.length)}
+        {grid(found)}
+      </> : activePack ? (() => {
+        const cats = catsOf(activePack), items = itemsOf(activePack, true), entries = items.map(item => ({pack: activePack, item}));
+        return <>
+          <div className="pack-detail-head">
+            <button type="button" className="ghost small pack-back" aria-label="Back to packs" onClick={back}>‹ Packs</button>
+            <div className="pack-detail-title"><strong>{activePack.name}</strong><span className="muted small">{activePack.items.length} {activePack.items.length === 1 ? 'picture' : 'pictures'}</span></div>
+          </div>
+          {activePack.credit && <p className="muted small pack-credit">{activePack.credit}</p>}
+          {cats.length > 1 && <div className="chips pack-groups" role="group" aria-label="Categories">
+            {['all', ...cats].map(id => <button key={id} type="button" className={category === id ? 'on' : ''} aria-pressed={category === id} onClick={() => setCategory(id)}>{id === 'all' ? 'All' : `${id.charAt(0).toUpperCase()}${id.slice(1)}`}</button>)}
+          </div>}
+          {countLine(items.length)}
+          {grid(entries)}
+        </>;
+      })() : <div className="pack-cards">{packs.map(pack => {
+        const count = pack.items.length;
+        return <button key={pack.id} type="button" className="pack-card" aria-label={`${pack.name}, ${count} ${count === 1 ? 'picture' : 'pictures'}`} onClick={() => choosePack(pack.id)}>
+          <span className="pack-mosaic" aria-hidden="true">{pack.items.slice(0, 4).map(item => <img key={item.url} src={item.url} alt="" loading="lazy"/>)}</span>
+          <span className="pack-card-body"><strong>{pack.name}</strong><small>{count} {count === 1 ? 'picture' : 'pictures'}</small></span>
+        </button>;
+      })}</div>}
   </div>;
 }
 function ProfileName({page, person, manager = false}: {page: PageProps; person: Person; manager?: boolean}) {
@@ -452,7 +458,19 @@ function CircleSheet({page, circle, person, own = false, manager = false, onClos
                 <p>Share this link or code. Anyone signed in to the hub can join {circle.name}. The code works for 10 minutes from when it is made, and can be used more than once until it expires. The link stays until you make a new one.</p>
                 <code className={link ? '' : ' wait'} aria-busy={!link}>{link}</code>
                 <div className="share-actions"><button type="button" className="primary" disabled={!link} onClick={() => copy(link, 'Link copied')}>Copy link</button><button type="button" className="ghost" disabled={linkBusy} onClick={newLink}>New link</button></div>
-                {code && <p className="join-code-line"><span className="muted small">Join code · {codeLeft > 0 ? `${Math.floor(codeLeft / 60)}:${String(codeLeft % 60).padStart(2, '0')} left` : 'Expired'}</span><code className={codeLeft ? '' : 'expired'}>{code}</code><button type="button" className="ghost small" disabled={!codeLeft} onClick={() => copy(code, 'Code copied')}>Copy code</button><button type="button" className="ghost small" disabled={linkBusy} onClick={newCode}>New code</button></p>}
+                {code && <div className="join-code-line">
+                  <div className="join-code-head">
+                    <span className="join-code-label">Join code</span>
+                    <span className={`join-code-timer${codeLeft ? '' : ' expired'}`}>{codeLeft > 0 ? `Expires in ${Math.floor(codeLeft / 60)}:${String(codeLeft % 60).padStart(2, '0')}` : 'Expired'}</span>
+                  </div>
+                  <div className="join-code-main">
+                    <code className={codeLeft ? '' : 'expired'}>{code}</code>
+                    <div className="join-code-actions">
+                      {codeLeft > 0 && <button type="button" className="ghost small" onClick={() => copy(code, 'Code copied')}>Copy code</button>}
+                      <button type="button" className={codeLeft ? 'ghost small' : 'primary small'} disabled={linkBusy} onClick={newCode}>New code</button>
+                    </div>
+                  </div>
+                </div>}
               </div>
             </div>
             {candidates.length > 0 && <div className="card circle-pick">

@@ -3420,6 +3420,7 @@ await nobody.getByText('It signs in as Ada Two in a few seconds.', {exact: true}
   await toast(guest).filter({hasText: 'New invite link and code made. The old ones no longer work.'}).waitFor(); await guest.waitForFunction(old => document.querySelector('dialog.sheet .share-text > code')?.textContent !== old && !!document.querySelector('dialog.sheet .share-text > code')?.textContent, link);
   await guest.waitForFunction(old => document.querySelector('dialog.sheet .join-code-line code')?.textContent !== old && /^\d{6}$/.test(document.querySelector('dialog.sheet .join-code-line code')?.textContent ?? ''), secondCode);
   const joinCode = await sheet.locator('.join-code-line code').textContent(); assert.equal(await sheet.getByLabel('Name of someone in the hub').count(), 0, 'owners share a code instead of typing a name');
+  assert.equal(await sheet.locator('.join-code-line').evaluate(el => el.scrollWidth <= el.clientWidth), true, 'the join code card stays within the share card');
   if (shots) {await guest.setViewportSize({width: 1280, height: 900}); await guest.waitForTimeout(250); await guest.screenshot({path: `${shots}/circle-sheet-wide.png`}); await guest.setViewportSize({width: 390, height: 844}); await guest.waitForTimeout(250); await guest.screenshot({path: `${shots}/circle-sheet-phone.png`});}
   for (const width of [600, 390]) {
     await guest.setViewportSize({width, height: 844}); await guest.waitForTimeout(120);
@@ -3496,7 +3497,9 @@ await nobody.getByText('It signs in as Ada Two in a few seconds.', {exact: true}
   await owner.route('https://example.test/**', route => route.fulfill({status: 200, contentType: 'image/png', body: tinyPng}));
   await guest.getByRole('button', {name: 'Edit picture', exact: true}).click(); const pictures = guest.getByRole('dialog', {name: 'Picture'}); await pictures.waitFor();
   assert.equal(await pictures.getByRole('radio', {name: 'Characters', exact: true}).count(), 0, 'packs only, no bundled character tab');
-  await pictures.getByRole('button', {name: 'Brand packs', exact: true}).click(); await pictures.getByRole('button', {name: /^Netflix,/}).click(); await pictures.getByRole('button', {name: 'One Piece', exact: true}).waitFor(); await pictures.getByRole('button', {name: /^Disney\+/}).click();
+  await pictures.getByRole('button', {name: 'Brand packs', exact: true}).click();
+  assert.deepEqual(await pictures.locator('.pack-card').evaluateAll(cards => cards.map(card => card.getAttribute('aria-label'))), ['Netflix, 1 picture', 'Disney+, 1 picture']);
+  await pictures.getByRole('button', {name: /^Netflix,/}).click(); await pictures.getByRole('button', {name: 'One Piece', exact: true}).waitFor(); await pictures.getByRole('button', {name: 'Back to packs'}).click(); await pictures.getByRole('button', {name: /^Disney\+/}).click();
   await pictures.getByRole('button', {name: 'Mickey', exact: true}).click(); await toast(guest).filter({hasText: 'Picture saved'}).waitFor(); await pictures.waitFor({state: 'detached'});
   assert.equal(await guest.locator('.you-id img.avatar').getAttribute('src'), 'https://example.test/mickey.png');
   await owner.goto(BASE + '/#/person/ada'); await owner.reload(); assert.equal(await owner.locator('.person-head img.avatar').getAttribute('src'), 'https://example.test/mickey.png');
