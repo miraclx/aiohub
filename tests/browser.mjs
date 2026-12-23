@@ -3467,23 +3467,24 @@ await nobody.getByText('It signs in as Ada Two in a few seconds.', {exact: true}
   await guest.locator('.you-profile').getByRole('button', {name: 'Edit display name'}).click();
   const clearInput = guest.locator('.you-profile').getByLabel('Display name', {exact: true});
   await clearInput.fill(''); await clearInput.blur(); await toast(guest).filter({hasText: 'Display name cleared'}).waitFor();
-  // A preset picture shows in the hub and in apps; clearing it goes back to the initial.
-  await guest.getByRole('button', {name: 'Edit picture', exact: true}).click(); const pictures = guest.getByRole('dialog', {name: 'Picture'}); await pictures.waitFor();
-  await pictures.getByRole('button', {name: 'Open Peeps · Ada'}).click(); await toast(guest).filter({hasText: 'Picture saved'}).waitFor(); await pictures.waitFor({state: 'detached'});
-  assert.match(await guest.locator('.you-id img.avatar').getAttribute('src'), /\/avatars\/open-peeps-ada\.png$/);
-  await owner.goto(BASE + '/#/person/ada'); await owner.reload(); assert.match(await owner.locator('.person-head img.avatar').getAttribute('src'), /\/avatars\/open-peeps-ada\.png$/);
-  await guest.goto(BASE + '/#/me/you'); await guest.reload(); await guest.getByRole('button', {name: 'Edit picture', exact: true}).click();
-  const clearPicture = guest.getByRole('dialog', {name: 'Picture'}); await clearPicture.getByRole('button', {name: 'Remove picture', exact: true}).click(); await toast(guest).filter({hasText: 'Picture cleared'}).waitFor(); assert.equal(await guest.locator('.you-id img.avatar').count(), 0);
-  // Browse packs: pack chips and source tabs set a remote picture URL.
-  const packsData = {nuvio: [{id: 'quinn', name: 'Quinn', category: 'portraits', url: 'https://example.test/quinn.png', file: 'portraits/quinn.png'}], jellyfin: [
-    {id: 'nf', name: 'Netflix', items: [{id: 'nf-1', name: 'One Piece', url: 'https://example.test/one-piece.png', file: 'nf-1.png'}]},
-    {id: 'dp', name: 'Disney+', items: [{id: 'dp-1', name: 'Mickey', url: 'https://example.test/mickey.png', file: 'dp-1.png'}]},
+  // A picture from a pack shows in the hub and in apps; clearing it goes back to the initial.
+  const packsData = {packs: [
+    {id: 'nuvio', name: 'Nuvio', source: 'Nuvio', items: [{id: 'quinn', name: 'Quinn', category: 'portraits', url: 'https://example.test/quinn.png', file: 'portraits/quinn.png'}]},
+    {id: 'jellyfin-nf', name: 'Netflix', source: 'Jellyfin packs', items: [{id: 'nf-1', name: 'One Piece', url: 'https://example.test/one-piece.png', file: 'nf-1.png'}]},
+    {id: 'jellyfin-dp', name: 'Disney+', source: 'Jellyfin packs', items: [{id: 'dp-1', name: 'Mickey', url: 'https://example.test/mickey.png', file: 'dp-1.png'}]},
   ]};
   await guest.route('**/api/avatars', route => route.fulfill({status: 200, contentType: 'application/json', headers: {'access-control-allow-origin': '*'}, body: JSON.stringify(packsData)}));
   await guest.route('https://example.test/**', route => route.fulfill({status: 200, contentType: 'image/png', body: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64')}));
+  await guest.getByRole('button', {name: 'Edit picture', exact: true}).click(); const pictures = guest.getByRole('dialog', {name: 'Picture'}); await pictures.waitFor();
+  assert.equal(await pictures.getByRole('radio', {name: 'Characters', exact: true}).count(), 0, 'packs only, no bundled character tab');
+  await pictures.getByRole('button', {name: 'Jellyfin packs', exact: true}).click(); await pictures.getByRole('button', {name: 'Netflix', exact: true}).click(); await pictures.getByRole('button', {name: 'One Piece', exact: true}).waitFor(); await pictures.getByRole('button', {name: 'Disney+', exact: true}).click();
+  await pictures.getByRole('button', {name: 'Mickey', exact: true}).click(); await toast(guest).filter({hasText: 'Picture saved'}).waitFor(); await pictures.waitFor({state: 'detached'});
+  assert.equal(await guest.locator('.you-id img.avatar').getAttribute('src'), 'https://example.test/mickey.png');
+  await owner.goto(BASE + '/#/person/ada'); await owner.reload(); assert.equal(await owner.locator('.person-head img.avatar').getAttribute('src'), 'https://example.test/mickey.png');
+  await guest.goto(BASE + '/#/me/you'); await guest.reload(); await guest.getByRole('button', {name: 'Edit picture', exact: true}).click();
+  const clearPicture = guest.getByRole('dialog', {name: 'Picture'}); await clearPicture.getByRole('button', {name: 'Remove picture', exact: true}).click(); await toast(guest).filter({hasText: 'Picture cleared'}).waitFor(); assert.equal(await guest.locator('.you-id img.avatar').count(), 0);
+  // Browse packs: source, pack and item chips set another remote picture URL.
   await guest.getByRole('button', {name: 'Edit picture', exact: true}).click(); const packs = guest.getByRole('dialog', {name: 'Picture'}); await packs.waitFor();
-  await packs.getByRole('radio', {name: 'Browse packs', exact: true}).click();
-  await packs.getByRole('button', {name: 'Netflix', exact: true}).click(); await packs.getByRole('button', {name: 'Disney+', exact: true}).click(); await packs.getByRole('button', {name: 'Mickey', exact: true}).waitFor();
   await packs.getByRole('button', {name: 'Nuvio', exact: true}).click(); await packs.getByRole('button', {name: 'Quinn', exact: true}).click(); await toast(guest).filter({hasText: 'Picture saved'}).waitFor(); await packs.waitFor({state: 'detached'});
   assert.equal(await guest.locator('.you-id img.avatar').getAttribute('src'), 'https://example.test/quinn.png');
   await guest.getByRole('button', {name: 'Edit picture', exact: true}).click(); const packsClear = guest.getByRole('dialog', {name: 'Picture'}); await packsClear.getByRole('button', {name: 'Remove picture', exact: true}).click(); await toast(guest).filter({hasText: 'Picture cleared'}).waitFor();

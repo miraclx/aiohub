@@ -1,4 +1,4 @@
-import {isAvatarPreset, isAvatarUrl} from '../src/avatars';
+import {avatarImage, isAvatarPreset, isAvatarUrl} from '../src/avatars';
 // The sign-in front. People point any Jellyfin app at  https://<site>/h/<code>  and type their hub username and password.
 // Each person's apps are answered by their own AIOMetadata setup (worker/native.ts), or by the hub's AIOStreams setup until
 // theirs is made. The hub keeps one sign-in per person there, and gives each app its own token that it can look up and take away.
@@ -2331,10 +2331,7 @@ async function avatarFor(env: Env, hub: string, id: string, token: string): Prom
     name = held?.name; avatar = held?.avatar;
   }
   if (!name) return json(404, {Message: 'Not found'});
-  if (avatar && isAvatarPreset(avatar) && env.ASSETS) {
-    const asset = await env.ASSETS.fetch(new Request(new URL(`/avatars/${avatar}.png`, 'https://hub.invalid'))).catch(() => null);
-    if (asset?.ok) return new Response(asset.body, {headers: {'content-type': asset.headers.get('content-type') || 'image/png', 'cache-control': 'public, max-age=86400'}});
-  }
+  if (avatar && isAvatarPreset(avatar)) return new Response(null, {status: 302, headers: {...CORS, location: avatarImage(avatar), 'cache-control': 'public, max-age=86400'}});
   if (avatar && isAvatarUrl(avatar)) return new Response(null, {status: 302, headers: {...CORS, location: avatar, 'cache-control': 'public, max-age=3600'}});
   return await avatarPng(name);
 }

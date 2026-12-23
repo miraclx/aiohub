@@ -1125,7 +1125,7 @@ label.sheet-sub { display: block; }
 .pack-browser .pack-groups { max-height: 120px; overflow-y: auto; padding-bottom: 2px; }
 .pack-browser input[type=search] { min-height: 44px; }
 .pack-browser .pack-more { justify-self: center; }
-.pack-browser .pack-count { margin: 0; }
+.pack-browser .pack-count, .pack-browser .pack-credit { margin: 0; }
 .picture-sheet { display: grid; gap: 14px; }
 .picture-sheet > .segments { justify-self: start; max-width: 100%; }
 .picture-now { display: flex; align-items: center; gap: 12px; padding: 12px; background: var(--bg); border-radius: 12px; }

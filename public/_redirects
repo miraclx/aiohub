@@ -183,3 +183,6 @@
 /covers/workplace-comedies-69ddd670.jpg /art/fusion-starter-kit/workplace-comedies-69ddd670.jpg 301
 /covers/zombie-o-rama-2x-9094af48.jpg /art/fusion-starter-kit/zombie-o-rama-2x-9094af48.jpg 301
 /covers/zombie-o-rama-a1082170.jpg /art/fusion-starter-kit/zombie-o-rama-a1082170.jpg 301
+
+# Old bundled avatar preset addresses now live on the avatar gallery.
+/avatars/* https://aio-avatars.miraclx.workers.dev/avatars/:splat 302

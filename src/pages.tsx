@@ -22,7 +22,7 @@ import type {Live} from './live';
 import {offered, open as openBackup, seal as sealBackup, strong} from './backup';
 import type {Backup} from './backup';
 import {Avatar, Confirm, NameField, Secret, Segments, Setting, Sheet, Switch, Tabs, addReal, fail, goingOf, showGoing} from './ui';
-import {AVATAR_PACKS_URL, AVATAR_PRESETS, isAvatarUrl} from './avatars';
+import {AVATAR_PACKS_URL, isAvatarUrl} from './avatars';
 import type {Going, Toast} from './ui';
 import {PushOffer, SignedInOn, TheirNotifications, ThisDevice, pushSupport} from './push';
 
@@ -159,12 +159,13 @@ function DisplayName({page, person, manager = false}: {page: PageProps; person: 
   </Setting>;
 }
 function ChosenName({page, person}: {page: PageProps; person: Person}) {return <DisplayName page={page} person={person} manager/>;}
-interface PackItem {id: string; name: string; url: string; category?: string; file?: string}
-interface PackManifest {nuvio: (PackItem & {category: string})[]; jellyfin: {id: string; name: string; items: PackItem[]}[]}
+interface PackItem {id?: string; name: string; url: string; category?: string; file?: string}
+interface AvatarPack {id: string; name: string; source?: string; shape?: string; credit?: string; license?: string; items: PackItem[]}
+interface PackManifest {packs: AvatarPack[]}
 const PACK_PAGE = 120;
 function PackBrowser({current, busy, onPick}: {current?: string; busy: boolean; onPick: (url: string) => void}) {
   const [data, setData] = useState<PackManifest | null>(null), [failed, setFailed] = useState(false), [attempt, setAttempt] = useState(0);
-  const [source, setSource] = useState<'jellyfin' | 'nuvio'>('jellyfin'), [pack, setPack] = useState(''), [category, setCategory] = useState('all');
+  const [source, setSource] = useState(''), [packId, setPackId] = useState(''), [category, setCategory] = useState('all');
   const [query, setQuery] = useState(''), [shown, setShown] = useState(PACK_PAGE);
   useEffect(() => {
     let alive = true;
@@ -173,37 +174,41 @@ function PackBrowser({current, busy, onPick}: {current?: string; busy: boolean; 
       if (!res.ok) throw new Error('packs');
       return await res.json() as PackManifest;
     }).then(got => {
-      if (!alive) return;
+      if (!alive || !Array.isArray(got.packs)) return;
       setData(got);
-      const first = got.jellyfin[0];
-      if (first) setPack(first.id);
+      const first = got.packs[0];
+      if (first) {setSource(first.source || first.name); setPackId(first.id);}
     }).catch(() => {if (alive) setFailed(true);});
     return () => {alive = false;};
   }, [attempt]);
-  useEffect(() => setShown(PACK_PAGE), [source, pack, category, query]);
+  useEffect(() => setShown(PACK_PAGE), [source, packId, category, query]);
+  const sources = data ? [...new Set(data.packs.map(pack => pack.source || pack.name))] : [];
+  const packs = data ? data.packs.filter(pack => (pack.source || pack.name) === source) : [];
+  const pack = packs.find(one => one.id === packId) ?? packs[0];
+  const categories = pack ? [...new Set(pack.items.map(item => item.category).filter((value): value is string => !!value))] : [];
   const wanted = query.trim().toLowerCase();
-  const items: PackItem[] = !data ? [] : source === 'nuvio'
-    ? data.nuvio.filter(item => (category === 'all' || item.category === category) && (!wanted || `${item.name} ${item.file ?? ''}`.toLowerCase().includes(wanted)))
-    : (data.jellyfin.find(one => one.id === pack) ?? data.jellyfin[0])?.items.filter(item => !wanted || `${item.name} ${item.file ?? ''}`.toLowerCase().includes(wanted)) ?? [];
+  const items: PackItem[] = !pack ? [] : pack.items.filter(item => (category === 'all' || item.category === category) && (!wanted || `${item.name} ${item.file ?? ''}`.toLowerCase().includes(wanted)));
   const visible = items.slice(0, shown);
-  const switchSource = (next: 'jellyfin' | 'nuvio') => {setSource(next); setCategory('all'); setQuery('');};
+  const chooseSource = (next: string) => {const first = data?.packs.find(one => (one.source || one.name) === next); setSource(next); setPackId(first?.id ?? ''); setCategory('all'); setQuery('');};
+  const choosePack = (next: string) => {setPackId(next); setCategory('all'); setQuery('');};
   return <div className="pack-browser">
     <div className="chips pack-sources" role="group" aria-label="Avatar sources">
-      <button type="button" className={source === 'jellyfin' ? 'on' : ''} aria-pressed={source === 'jellyfin'} onClick={() => switchSource('jellyfin')}>Jellyfin packs</button>
-      <button type="button" className={source === 'nuvio' ? 'on' : ''} aria-pressed={source === 'nuvio'} onClick={() => switchSource('nuvio')}>Nuvio</button>
+      {sources.map(name => <button key={name} type="button" className={source === name ? 'on' : ''} aria-pressed={source === name} onClick={() => chooseSource(name)}>{name}</button>)}
     </div>
-    {data && source === 'jellyfin' && <div className="chips pack-groups" role="group" aria-label="Jellyfin packs">
-      {data.jellyfin.map(group => <button key={group.id} type="button" className={pack === group.id ? 'on' : ''} aria-pressed={pack === group.id} onClick={() => {setPack(group.id); setQuery('');}}>{group.name}</button>)}
+    {pack && packs.length > 1 && <div className="chips pack-groups" role="group" aria-label="Packs">
+      {packs.map(one => <button key={one.id} type="button" className={pack.id === one.id ? 'on' : ''} aria-pressed={pack.id === one.id} onClick={() => choosePack(one.id)}>{one.name}</button>)}
     </div>}
-    {data && source === 'nuvio' && <div className="chips pack-groups" role="group" aria-label="Nuvio categories">
-      {[['all', 'All'], ['animals', 'Animals'], ['portraits', 'Portraits'], ['originals', 'Originals'], ['linear', 'Linear'], ['sketches', 'Sketches']].map(([id, label]) => <button key={id} type="button" className={category === id ? 'on' : ''} aria-pressed={category === id} onClick={() => setCategory(id)}>{label}</button>)}
+    {pack && categories.length > 1 && <div className="chips pack-groups" role="group" aria-label="Categories">
+      {['all', ...categories].map(id => <button key={id} type="button" className={category === id ? 'on' : ''} aria-pressed={category === id} onClick={() => setCategory(id)}>{id === 'all' ? 'All' : `${id.charAt(0).toUpperCase()}${id.slice(1)}`}</button>)}
     </div>}
-    <input type="search" className="pack-search" aria-label="Search avatars" placeholder={source === 'nuvio' ? 'Search Nuvio' : 'Search this pack'} value={query} onChange={event => setQuery(event.target.value)} autoComplete="off"/>
+    <input type="search" className="pack-search" aria-label="Search avatars" placeholder={`Search ${pack?.name ?? 'packs'}`} value={query} onChange={event => setQuery(event.target.value)} autoComplete="off"/>
     {failed ? <p className="muted small">Couldn’t load the packs just now. <button type="button" className="link" onClick={() => setAttempt(count => count + 1)}>Try again</button>, or switch to Link to paste a picture URL.</p>
       : !data ? <p className="muted small">Loading pictures…</p>
+      : !pack ? <p className="muted small">No packs in this manifest.</p>
       : <>
+        {pack.credit && <p className="muted small pack-credit">{pack.credit}</p>}
         <p className="muted small pack-count">{items.length} {items.length === 1 ? 'picture' : 'pictures'}{shown < items.length ? ` · showing ${visible.length}` : ''}</p>
-        {items.length ? <div className="avatar-grid">{visible.map(item => <button key={item.url} type="button" className={`avatar-choice${current === item.url ? ' on' : ''}`} aria-label={item.name} aria-pressed={current === item.url} title={item.name} disabled={busy} onClick={() => onPick(item.url)}><img src={item.url} alt="" loading="lazy"/></button>)}</div>
+        {items.length ? <div className="avatar-grid">{visible.map(item => <button key={`${pack.id}:${item.url}`} type="button" className={`avatar-choice${current === item.url ? ' on' : ''}`} aria-label={item.name} aria-pressed={current === item.url} title={item.name} disabled={busy} onClick={() => onPick(item.url)}><img src={item.url} alt="" loading="lazy"/></button>)}</div>
           : <p className="muted small">No pictures match that.</p>}
         {shown < items.length && <button type="button" className="ghost small pack-more" disabled={busy} onClick={() => setShown(count => count + PACK_PAGE)}>Show more</button>}
       </>}
@@ -239,7 +244,7 @@ function ProfileName({page, person}: {page: PageProps; person: Person}) {
   </div>;
 }
 function PictureSheet({page, person, onClose}: {page: PageProps; person: Person; onClose: () => void}) {
-  const [view, setView] = useState<'characters' | 'packs' | 'link'>('characters'), [busy, setBusy] = useState(false);
+  const [view, setView] = useState<'packs' | 'link'>('packs'), [busy, setBusy] = useState(false);
   const [url, setUrl] = useState(person.avatar && isAvatarUrl(person.avatar) ? person.avatar : '');
   const choose = (avatar: string) => {
     if (busy) return;
@@ -254,11 +259,10 @@ function PictureSheet({page, person, onClose}: {page: PageProps; person: Person;
   return <div className="picture-sheet">
     <div className="picture-now">
       <Avatar name={person.alias?.trim() || person.name} avatar={person.avatar} size={56}/>
-      <div className="picture-now-text"><strong>Current picture</strong><p className="muted small">{person.avatar ? (isAvatarUrl(person.avatar) ? 'From a link' : 'Built-in character') : 'First letter'}</p></div>
+      <div className="picture-now-text"><strong>Current picture</strong><p className="muted small">{person.avatar ? (isAvatarUrl(person.avatar) ? 'From a link' : 'Saved preset') : 'First letter'}</p></div>
       {person.avatar && <button type="button" className="ghost small quiet" disabled={busy} onClick={() => choose('')}>Remove picture</button>}
     </div>
-    <Segments label="Picture source" value={view} options={[{value: 'characters', label: 'Characters'}, {value: 'packs', label: 'Browse packs'}, {value: 'link', label: 'Link'}]} onChange={value => setView(value)}/>
-    {view === 'characters' && <div className="avatar-grid">{AVATAR_PRESETS.map(item => <button key={item.id} type="button" className={`avatar-choice${person.avatar === item.id ? ' on' : ''}`} aria-label={item.label} aria-pressed={person.avatar === item.id} disabled={busy} onClick={() => choose(item.id)}><img src={`/avatars/${item.id}.png`} alt="" loading="lazy"/></button>)}</div>}
+    <Segments label="Picture source" value={view} options={[{value: 'packs', label: 'Browse packs'}, {value: 'link', label: 'Link'}]} onChange={value => setView(value)}/>
     {view === 'packs' && <PackBrowser current={person.avatar} busy={busy} onPick={choose}/>}
     {view === 'link' && <form className="picture-url" onSubmit={saveUrl}>
       <input aria-label="Picture URL" placeholder="https://..." maxLength={2048} value={url} autoComplete="off" onChange={event => setUrl(event.target.value)}/>

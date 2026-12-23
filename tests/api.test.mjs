@@ -3166,8 +3166,8 @@ test('profile circles: a gate credential lists only its people, a person PIN is 
     assert.equal((await benSite('PUT', '/api/people/ben/avatar', {avatar: 'open-peeps-ada'})).status, 200);
     assert.equal((await benSite('PUT', '/api/people/ben/avatar', {avatar: 'not-a-picture'})).status, 400);
     assert.equal((await guest('PUT', '/api/people/ben/avatar', {avatar: 'open-peeps-ada'})).status, 403);
-    const presetPicture = await fetch(`${BASE}${at}/Users/${benJf}/Images/Primary`);
-    assert.equal(presetPicture.status, 200); assert.equal(presetPicture.headers.get('content-type'), 'image/png'); assert.ok((await presetPicture.arrayBuffer()).byteLength > 100);
+    const presetPicture = await fetch(`${BASE}${at}/Users/${benJf}/Images/Primary`, {redirect: 'manual'});
+    assert.equal(presetPicture.status, 302); assert.equal(presetPicture.headers.get('location'), 'https://aio-avatars.miraclx.workers.dev/avatars/open-peeps-ada.png');
     assert.equal((await benSite('PUT', '/api/people/ben/avatar', {avatar: 'https://images.example/ben.png'})).status, 200);
     const externalAvatar = await fetch(`${BASE}${at}/Users/${benJf}/Images/Primary`, {redirect: 'manual'});
     assert.equal(externalAvatar.status, 302); assert.equal(externalAvatar.headers.get('location'), 'https://images.example/ben.png');
@@ -4964,9 +4964,7 @@ test('every picture the site and the apps show is the hub’s own, filed by its 
   }
   assert.deepEqual(readdirSync('public/art').sort(), SOURCES);
   const pictures = readdirSync('public', {recursive: true}).filter(name => /\.(jpe?g|png|webp|gif|svg|avif)$/.test(name));
-  assert.deepEqual(pictures.filter(name => !name.startsWith('art/') && !name.startsWith('avatars/')).sort(), ['apple-touch-icon.png', 'favicon.svg']);
-  assert.equal(pictures.filter(name => /^avatars\/[a-z-]+\.png$/.test(name)).length, 24);
-  assert.match(readFileSync('public/avatars/CREDITS.md', 'utf8'), /CC0 1\.0/);
+  assert.deepEqual(pictures.filter(name => !name.startsWith('art/')).sort(), ['apple-touch-icon.png', 'favicon.svg']);
   assert.match(credits.aiohub, /This product uses the TMDB API but is not endorsed or certified by TMDB\./);
   // Kept for good by browsers and apps: a name is never given other art. The credits are read afresh.
   const headers = readFileSync('public/_headers', 'utf8');
