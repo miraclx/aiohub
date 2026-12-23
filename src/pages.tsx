@@ -164,11 +164,12 @@ interface PackItem {id: string; name: string; url: string; category?: string; fi
 interface PackManifest {nuvio: (PackItem & {category: string})[]; jellyfin: {id: string; name: string; items: PackItem[]}[]}
 const PACK_PAGE = 120;
 function PackBrowser({current, busy, onPick}: {current?: string; busy: boolean; onPick: (url: string) => void}) {
-  const [data, setData] = useState<PackManifest | null>(null), [failed, setFailed] = useState(false);
+  const [data, setData] = useState<PackManifest | null>(null), [failed, setFailed] = useState(false), [attempt, setAttempt] = useState(0);
   const [source, setSource] = useState<'jellyfin' | 'nuvio'>('jellyfin'), [pack, setPack] = useState(''), [category, setCategory] = useState('all');
   const [query, setQuery] = useState(''), [shown, setShown] = useState(PACK_PAGE);
   useEffect(() => {
     let alive = true;
+    setFailed(false);
     void fetch(AVATAR_PACKS_URL, {cache: 'force-cache'}).then(async res => {
       if (!res.ok) throw new Error('packs');
       return await res.json() as PackManifest;
@@ -179,7 +180,7 @@ function PackBrowser({current, busy, onPick}: {current?: string; busy: boolean; 
       if (first) setPack(first.id);
     }).catch(() => {if (alive) setFailed(true);});
     return () => {alive = false;};
-  }, []);
+  }, [attempt]);
   useEffect(() => setShown(PACK_PAGE), [source, pack, category, query]);
   const wanted = query.trim().toLowerCase();
   const items: PackItem[] = !data ? [] : source === 'nuvio'
@@ -199,7 +200,7 @@ function PackBrowser({current, busy, onPick}: {current?: string; busy: boolean; 
       {[['all', 'All'], ['animals', 'Animals'], ['portraits', 'Portraits'], ['originals', 'Originals'], ['linear', 'Linear'], ['sketches', 'Sketches']].map(([id, label]) => <button key={id} type="button" className={category === id ? 'on' : ''} aria-pressed={category === id} onClick={() => setCategory(id)}>{label}</button>)}
     </div>}
     <input type="search" className="pack-search" aria-label="Search avatars" placeholder={source === 'nuvio' ? 'Search Nuvio' : 'Search this pack'} value={query} onChange={event => setQuery(event.target.value)} autoComplete="off"/>
-    {failed ? <p className="muted small">Couldn’t load the packs just now. Paste a picture URL instead.</p>
+    {failed ? <p className="muted small">Couldn’t load the packs just now. <button type="button" className="link" onClick={() => setAttempt(count => count + 1)}>Try again</button>, or switch to Link to paste a picture URL.</p>
       : !data ? <p className="muted small">Loading pictures…</p>
       : <>
         <p className="muted small pack-count">{items.length} {items.length === 1 ? 'picture' : 'pictures'}{shown < items.length ? ` · showing ${visible.length}` : ''}</p>
@@ -392,7 +393,7 @@ function CircleSheet({page, circle, person, own = false, manager = false, onClos
       <div className="stack">
         <Segments label="Circle sections" value={view} options={[{value: 'access', label: 'Access'}, {value: 'people', label: 'People'}]} onChange={setView}/>
         {view === 'access' ? <>
-          <p className="muted small">Sign in with this server and circle login, then pick your own profile inside the app. Quick Connect can start a device in this circle too.</p>
+          <p className="muted small">Use this login in the app, then pick your profile. Quick Connect works too.</p>
           <dl className="card creds">
             <div><dt>Server</dt><dd><code>{`${location.origin}/h/${hub.code}`}</code><button type="button" className="ghost small" onClick={() => copy(`${location.origin}/h/${hub.code}`)}>Copy</button></dd></div>
             <div><dt>Username</dt><dd><code>{creds?.username ?? circle.username ?? '…'}</code><button type="button" className="ghost small" disabled={!creds?.username && !circle.username} onClick={() => copy(creds?.username ?? circle.username ?? '')}>Copy</button></dd></div>
@@ -402,18 +403,6 @@ function CircleSheet({page, circle, person, own = false, manager = false, onClos
             <Setting title="Circle name" hint="Its app username stays the same."><NameField label="Circle name" value={circle.name} maxLength={60} onSave={rename}/></Setting>
           </div>}
           <QuickConnect page={page} person={person} own={own} circle={circle}/>
-          {canManage && <>
-            <h3 className="sheet-sub">Invite people</h3>
-            <div className="card share">
-              <div className={`qr${link ? '' : ' wait'}`}>{link && <QRCodeSVG value={link} size={112} bgColor="#ffffff" fgColor="#111111" marginSize={2}/>}</div>
-              <div className="share-text">
-                <p>Share this link, let someone scan it, or give them the 6-digit join code. Anyone signed in to the hub can join {circle.name} with either; the code works for 10 minutes, and the link stays until you make a new one.</p>
-                <code className={link ? '' : 'wait'} aria-busy={!link}>{link}</code>
-                {code && <p className="join-code-line"><span className="muted small">Join code</span><code>{code}</code><button type="button" className="ghost small" onClick={() => copy(code, 'Code copied')}>Copy code</button><button type="button" className="ghost small" disabled={linkBusy} onClick={newCode}>New code</button></p>}
-                <div className="share-actions"><button type="button" className="primary" disabled={!link} onClick={() => copy(link, 'Link copied')}>Copy link</button><button type="button" className="ghost" disabled={linkBusy} onClick={newLink}>New link</button></div>
-              </div>
-            </div>
-          </>}
           {manager ? <>
             <h3 className="sheet-sub">Cleanup</h3>
             <div className="card settings">
@@ -426,16 +415,6 @@ function CircleSheet({page, circle, person, own = false, manager = false, onClos
             {canManage && <Setting title="Delete circle" hint="Its app sign-in and invite link stop working, and every device signed in through it is signed out. The people stay in the hub."><button type="button" className="ghost small risky" disabled={busy} onClick={deleteCircle}>Delete</button></Setting>}
           </div>}
         </> : <>
-          {candidates.length > 0 && <div className="card circle-pick">
-            <div><h3>Add or invite people</h3><p>Pick people already in the hub. Add puts them in the circle now; Send invite asks them first.</p></div>
-            <PeoplePick people={choices} picked={picked.filter(id => candidates.some(who => who.id === id))} onChange={setPicked} label="People to add or invite" none="Pick people"/>
-            <div className="circle-pick-actions"><button type="button" className="primary" disabled={busy || !picked.length} onClick={() => addOrInvite(false)}>Add now</button><button type="button" className="ghost" disabled={busy || !picked.length} onClick={() => addOrInvite(true)}>Send invite</button></div>
-          </div>}
-          {invites.length > 0 && <div className="card settings">
-            {invites.map(waiting => <Setting key={waiting.id} title={waiting.name} hint="Invitation waiting on their page.">
-              <button type="button" className="ghost small" disabled={busy} aria-label={`Cancel invitation for ${waiting.name}`} onClick={() => cancelInvite(waiting)}>Cancel</button>
-            </Setting>)}
-          </div>}
           <h3 className="sheet-sub first">Members</h3>
           {circle.members.length ? <DragDropProvider onDragEnd={event => {
             if (event.canceled || !isSortableOperation(event.operation) || !event.operation.source) return;
@@ -444,6 +423,28 @@ function CircleSheet({page, circle, person, own = false, manager = false, onClos
           }}><ul className="accounts member-list">{circle.members.map((member, index) => <MemberLine key={member.id} member={member} index={index} circle={circle} reorder={reorder} busy={busy} canManage={canManage} lastManager={lastManager} mayRemove={canManage && !(own && member.id === person?.id)} onRemove={() => removeMember(member)} onManager={() => toggleManager(member)}/>)}</ul></DragDropProvider>
             : <p className="muted small">No one is in this circle yet.</p>}
           {reorder && <p className="muted small under">Drag people into the order you want them in the app’s profile picker. The top one is first. Use the Manager pill to add or remove a manager.</p>}
+          {canManage && <>
+            <h3 className="sheet-sub">Invite people</h3>
+            <div className="card share">
+              <div className={`qr${link ? '' : ' wait'}`}>{link && <QRCodeSVG value={link} size={112} bgColor="#ffffff" fgColor="#111111" marginSize={2}/>}</div>
+              <div className="share-text">
+                <p>Share this link or code. Anyone signed in to the hub can join {circle.name}. The code works for 10 minutes; the link stays until you make a new one.</p>
+                <code className={link ? '' : ' wait'} aria-busy={!link}>{link}</code>
+                {code && <p className="join-code-line"><span className="muted small">Join code</span><code>{code}</code><button type="button" className="ghost small" onClick={() => copy(code, 'Code copied')}>Copy code</button><button type="button" className="ghost small" disabled={linkBusy} onClick={newCode}>New code</button></p>}
+                <div className="share-actions"><button type="button" className="primary" disabled={!link} onClick={() => copy(link, 'Link copied')}>Copy link</button><button type="button" className="ghost" disabled={linkBusy} onClick={newLink}>New link</button></div>
+              </div>
+            </div>
+            {candidates.length > 0 && <div className="card circle-pick">
+              <div><h3>Add or invite people</h3><p>Pick people already in the hub. Add puts them in the circle now; Send invite asks them first.</p></div>
+              <PeoplePick people={choices} picked={picked.filter(id => candidates.some(who => who.id === id))} onChange={setPicked} label="People to add or invite" none="Pick people"/>
+              <div className="circle-pick-actions"><button type="button" className="primary" disabled={busy || !picked.length} onClick={() => addOrInvite(false)}>Add now</button><button type="button" className="ghost" disabled={busy || !picked.length} onClick={() => addOrInvite(true)}>Send invite</button></div>
+            </div>}
+            {invites.length > 0 && <div className="card settings">
+              {invites.map(waiting => <Setting key={waiting.id} title={waiting.name} hint="Invitation waiting on their page.">
+                <button type="button" className="ghost small" disabled={busy} aria-label={`Cancel invitation for ${waiting.name}`} onClick={() => cancelInvite(waiting)}>Cancel</button>
+              </Setting>)}
+            </div>}
+          </>}
         </>}
       </div>
     </Sheet>

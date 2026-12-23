@@ -3392,6 +3392,7 @@ await nobody.getByText('It signs in as Ada Two in a few seconds.', {exact: true}
   await sheet.getByRole('button', {name: 'Show'}).click(); const shown = sheet.getByLabel('Circle password'), first = await shown.textContent(); assert.match(first, /^[a-z]+-[a-z]+-[a-z]+-\d\d$/);
   await sheet.getByRole('button', {name: 'Rotate', exact: true}).click(); const sureRotate = guest.getByRole('dialog', {name: /^Rotate Family TV/}); await sureRotate.getByRole('button', {name: 'Rotate', exact: true}).click();
   await toast(guest).filter({hasText: 'New circle password made.'}).waitFor(); const second = await shown.textContent(); assert.match(second, /^[a-z]+-[a-z]+-[a-z]+-\d\d$/); assert.notEqual(second, first);
+  await sheet.getByRole('radio', {name: 'People', exact: true}).click();
   await sheet.locator('.share-text code').filter({hasText: /#\/circle\//}).waitFor(); const link = await sheet.locator('.share-text > code').textContent(), firstCode = await sheet.locator('.join-code-line code').textContent(); assert.match(firstCode, /^\d{6}$/);
   await sheet.getByRole('button', {name: 'New code'}).click();
   await toast(guest).filter({hasText: 'New join code made. The old code no longer works.'}).waitFor();
@@ -3408,6 +3409,7 @@ await nobody.getByText('It signs in as Ada Two in a few seconds.', {exact: true}
     assert.ok(content <= view, `circle sheet ${width}px must not scroll sideways: ${content} > ${view}`);
   }
   // Each circle has its own Quick Connect block. It approves a profile in the circle; the site session is the authentication.
+  await sheet.getByRole('radio', {name: 'Access', exact: true}).click();
   assert.equal(await sheet.getByLabel('Profile PIN for Quick Connect').count(), 0);
   const tv = await tvAsks(); await sheet.getByLabel('Quick Connect code').fill(tv.Code); await sheet.getByRole('button', {name: 'Approve'}).click();
   await toast(guest).filter({hasText: 'Quick Connect approved'}).waitFor(); assert.equal(await tvIn(tv), true);
@@ -3423,7 +3425,8 @@ await nobody.getByText('It signs in as Ada Two in a few seconds.', {exact: true}
   // The manager sees the same Connect tab for Ada, and administers her circles fully: login, invites, adding people, order and cleanup.
   await owner.goto(BASE + '/#/person/ada/connect'); await owner.reload(); await owner.getByRole('heading', {name: 'Connect', exact: true}).waitFor(); await owner.getByRole('heading', {name: 'Ada’s app login', exact: true}).waitFor();
   assert.equal(await owner.getByRole('heading', {name: 'Profile PIN', exact: true}).count(), 0); assert.equal(await owner.getByLabel('Circle on the TV').count(), 0); await owner.locator('.accounts li', {hasText: 'Family TV'}).getByRole('button', {name: 'Open Family TV'}).click();
-  const adminSheet = owner.getByRole('dialog', {name: 'Family TV'}); await adminSheet.waitFor(); await adminSheet.locator('.creds code').filter({hasText: /^circle-family-tv$/}).waitFor(); await adminSheet.getByRole('button', {name: 'Rotate', exact: true}).waitFor(); await adminSheet.getByRole('heading', {name: 'Invite people'}).waitFor(); await adminSheet.getByRole('heading', {name: 'Cleanup', exact: true}).waitFor();
+  const adminSheet = owner.getByRole('dialog', {name: 'Family TV'}); await adminSheet.waitFor(); await adminSheet.locator('.creds code').filter({hasText: /^circle-family-tv$/}).waitFor(); await adminSheet.getByRole('button', {name: 'Rotate', exact: true}).waitFor(); await adminSheet.getByRole('heading', {name: 'Cleanup', exact: true}).waitFor();
+  await adminSheet.getByRole('radio', {name: 'People', exact: true}).click(); await adminSheet.getByRole('heading', {name: 'Invite people'}).waitFor();
   if (shots) {await owner.setViewportSize({width: 1280, height: 900}); await owner.waitForTimeout(250); await owner.screenshot({path: `${shots}/circle-admin-sheet-wide.png`}); await owner.setViewportSize({width: 390, height: 844});}
   await adminSheet.getByRole('button', {name: 'Remove Bo from Family TV'}).click(); const removeAsk = owner.getByRole('dialog', {name: 'Remove Bo from Family TV?'}); await removeAsk.getByRole('button', {name: 'Remove'}).click(); await toast(owner).filter({hasText: 'Bo removed from Family TV'}).waitFor();
   await adminSheet.getByRole('heading', {name: 'Bo', exact: true}).waitFor({state: 'detached'}); await adminSheet.getByRole('button', {name: 'Close'}).click();
@@ -3433,7 +3436,7 @@ await nobody.getByText('It signs in as Ada Two in a few seconds.', {exact: true}
   await owner.locator('section.circles-admin').getByRole('button', {name: '+ New circle'}).click(); const newManaged = owner.getByRole('dialog', {name: 'New circle'}); await newManaged.getByLabel('Circle name').fill('Kids TV');
   await newManaged.getByRole('checkbox', {name: 'Bo', exact: true}).check(); await newManaged.getByRole('button', {name: 'Make circle'}).click(); await toast(owner).filter({hasText: 'Kids TV made'}).waitFor();
   const managedSheet = owner.getByRole('dialog', {name: 'Kids TV'}); await managedSheet.waitFor(); await managedSheet.locator('.creds code').filter({hasText: /^circle-kids-tv$/}).waitFor(); await managedSheet.getByRole('button', {name: 'Show'}).waitFor({state: 'visible'});
-  await managedSheet.getByRole('heading', {name: 'Invite people'}).waitFor(); await managedSheet.getByRole('radio', {name: 'People', exact: true}).click(); await managedSheet.getByRole('heading', {name: 'Bo', exact: true}).waitFor();
+  await managedSheet.getByRole('radio', {name: 'People', exact: true}).click(); await managedSheet.getByRole('heading', {name: 'Invite people'}).waitFor(); await managedSheet.getByRole('heading', {name: 'Bo', exact: true}).waitFor();
   assert.equal(await managedSheet.getByRole('heading', {name: 'Add people', exact: true}).count(), 0);
   await managedSheet.getByRole('button', {name: /People to add or invite/}).click(); await managedSheet.getByRole('checkbox', {name: 'Ada', exact: true}).check(); await managedSheet.getByRole('button', {name: 'Add now', exact: true}).click();
   await toast(owner).filter({hasText: 'Ada added to Kids TV'}).waitFor(); await managedSheet.getByRole('heading', {name: 'Ada', exact: true}).waitFor();
