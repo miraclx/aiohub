@@ -2145,6 +2145,10 @@ export function trackNamed<T extends Named>(track: T): T {
    Only for Strand (by the app's name as it signed in), only a version's subtitle tracks that are not external; every other track,
    every Index and DefaultSubtitleStreamIndex stay as they are (Strand does not read the last: learned:L-PL-08). */
 const STRAND = /^strand\b/i;
+/* AIOStreams apps identify a version by its stable `aiostreams.id` (withOwnId), not the top-level Id they are shown. An Id exchange
+   between two versions would make the app ask for one source by the other's Id: the hub would swap it back the wrong way and answer a
+   different source than the one the app named. They still get the order (the version to follow first), never the exchange. */
+const AIOSTREAMS = /^AIOStreams\b/i;
 function ownSubtitlesOut(text: string) {
   let answer: {MediaSources?: unknown; MediaStreams?: unknown}; try {answer = JSON.parse(text);} catch {return text;}
   const kept = (list: unknown) => Array.isArray(list) ? list.filter(track => !(track?.Type === 'Subtitle' && track.IsExternal !== true)) : list;
@@ -2204,6 +2208,7 @@ async function rightFirst(env: Env, seat: Seat, item: string, text: string, name
   const sources = answer?.MediaSources;
   if (!Array.isArray(sources)) return text;
   if (!sources.length) {heard?.({found: false, failed: false, unlabelled: false, itself: false, empty: true}); return text;}
+  const paired = !AIOSTREAMS.test(seat.app);
   const offered = subtitlesOf(sources, seat.subs);
   heard?.(offered);
   if (offered.dropped) {for (const source of sources) if (Array.isArray(source.MediaStreams)) source.MediaStreams = (source.MediaStreams as Stream[]).filter(stream => !droppedTrack(stream, seat.subs)); if (Array.isArray((answer as {MediaStreams?: unknown}).MediaStreams)) (answer as {MediaStreams: Stream[]}).MediaStreams = (answer as {MediaStreams: Stream[]}).MediaStreams.filter(stream => !droppedTrack(stream, seat.subs)); text = JSON.stringify(answer);}
@@ -2217,11 +2222,11 @@ async function rightFirst(env: Env, seat: Seat, item: string, text: string, name
   const known = (facts ? await Promise.race([facts.catch(() => null), late]) : undefined) ?? itemFacts(answer);
   // Not arranged (no facts in time: the server that answered failing them, or slow): in the server's order, but each by the id an exchange kept
   // for the title says, as a play of one is turned back by it (front, pairOf); else a play by its own id would be another version's.
-  if (!known) {const held = pair ?? await pairOf(env, seat, item); return held ? JSON.stringify({...answer, MediaSources: sources.map(source => typeof source.Id === 'string' ? {...source, Id: exchanged(held, source.Id)} : source)}) : text;}
+  if (!known) {const held = paired ? pair ?? await pairOf(env, seat, item) : null; return held ? JSON.stringify({...answer, MediaSources: sources.map(source => typeof source.Id === 'string' ? {...source, Id: exchanged(held, source.Id)} : source)}) : text;}
   if (!facts && answer.Type === 'Movie') {if (kept.size > 500) kept.clear(); kept.set(factsAt(seat, `f:${item.toLowerCase()}`), {at: Date.now(), value: known});}
   const reader = seat.audio.length ? {audio: seat.audio, subtitles: seat.subs, marks: Object.values(MARKS)} : undefined;
-  const got = arranged(sources, known, item, kin ? await Promise.race([kin.catch(() => null), late]) : null, reader);
-  await keepPair(env, seat, item, got.pair);
+  const got = arranged(sources, known, item, kin ? await Promise.race([kin.catch(() => null), late]) : null, reader, paired);
+  if (paired) await keepPair(env, seat, item, got.pair);
   return got.sources === sources ? text : JSON.stringify({...answer, MediaSources: got.sources});
 }
 
@@ -2700,7 +2705,7 @@ export async function front(request: Request, site: Env, ctx: ExecutionContext, 
     if (asked?.[2] && body) {try {const parsed = JSON.parse(body); if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) sent = parsed;} catch {sent = null;}}
     const given = keys.map(key => params.get(key)).find(Boolean) ?? (typeof sent?.MediaSourceId === 'string' ? sent.MediaSourceId : '');
     if (given) {
-      pair = await pairOf(env, seat, title);
+      pair = AIOSTREAMS.test(seat.app) ? null : await pairOf(env, seat, title);
       if (pair) {
         for (const key of keys) params.set(key, exchanged(pair, params.get(key) ?? ''));
         if (keys.length) search = `?${params}`;

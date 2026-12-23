@@ -105,6 +105,7 @@ What this means for the hub:
   title below the rest, then one the person can follow first (their audio, or a subtitle in their languages), among
   those ready to play the same way, as AIOStreams, Comet and Umbrella put cached files first (one still to be fetched
   takes minutes). An app that plays the version under the title's own id (jellyfin-web) is given the new first under it.
+  AIOStreams apps name a version by its `aiostreams.id` (learned:L-VR-02), so they get the order without the Id exchange.
 - **Search** (worker/search.ts): the hub reads what was typed with TMDB (a title, a theme, a person, a misspelling) and has
   the person's own server answer for the titles it found, under the ids that server's own search uses. Who answers is decided
   by the words, not by which answer comes first: the hub when TMDB's reading has titles within the person's settings, else

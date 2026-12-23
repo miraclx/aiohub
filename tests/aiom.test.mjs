@@ -1252,6 +1252,35 @@ test('the right file first: the versions likely to be another title go below the
   const calm = VERSION_CASES.find(one => one.show === 'Shōgun (2024)'), as = await offered(`/Items/${calm.id}/PlaybackInfo?UserId=${jf}`, {UserId: jf});
   assert.deepEqual(as, VERSIONS.get(calm.id).sources); assert.deepEqual(sql(`SELECT 1 FROM rows_cache WHERE kind = 'first:${calm.id.replace(/-/g, '')}'`), []);
 });
+test('AIOStreams apps get the arranged order without the Id exchange: they name a version by aiostreams.id, never its top-level Id, and an existing exchange does not swap or consume it', async () => {
+  const id = packedId(1, 990199), A_HASH = 'a'.repeat(32), B_HASH = 'b'.repeat(32), source = (hash, file, audio) => ({Id: hash, Name: '⚡ 🚀 1080p', Path: `https://files.example/${file}.mkv`, Protocol: 'Http', IsRemote: true, SupportsDirectPlay: true, Container: 'mkv', MediaStreams: [{Type: 'Audio', Index: 1, Language: audio}], aiostreams: {id: hash}});
+  VERSIONS.set(id, {item: {id, name: 'Two Versions', year: 2010, runtime: 100}, sources: [source(A_HASH, 'aio-a', 'rus'), source(B_HASH, 'aio-b', 'eng')].map((one, n) => ({...one, Id: n === 0 ? id : one.Id}))});
+  const signin = (await owner('GET', '/api/people/ada/signin')).body, login = JSON.parse((await raw('/Users/AuthenticateByName', '', {method: 'POST', body: JSON.stringify({Username: signin.username, Pw: signin.password}), headers: {authorization: 'MediaBrowser Client="AIOStreams Desktop", Device="Mac", DeviceId="aio-mac"'}})).text).AccessToken;
+  const aio = {authorization: `MediaBrowser Client="AIOStreams Desktop", Device="Mac", DeviceId="aio-mac", Token="${login}"`}, play = async (body = {}) => {const got = await raw(`/Items/${id}/PlaybackInfo?UserId=${jf}`, '', {method: 'POST', body: JSON.stringify({UserId: jf, ...body}), headers: aio}); assert.equal(got.status, 200, got.text); return JSON.parse(got.text).MediaSources;};
+  try {
+    // The language move puts the second version first. A Jellyfin app gets the exchange (the title's id on the moved version);
+    // the AIOStreams app keeps each source's own top-level Id, which is also its aiostreams.id.
+    const normal = JSON.parse((await raw(`/Items/${id}/PlaybackInfo?UserId=${jf}`, token, {method: 'POST', body: JSON.stringify({UserId: jf})})).text).MediaSources;
+    assert.deepEqual(normal.map(one => [one.Path, one.Id, one.aiostreams.id]), [['https://files.example/aio-b.mkv', id, B_HASH], ['https://files.example/aio-a.mkv', B_HASH, A_HASH]]);
+    const pair = sql(`SELECT items FROM rows_cache WHERE kind = 'first:${id.replace(/-/g, '')}'`); assert.equal(pair.length, 1);
+    const listed = await play();
+    assert.deepEqual(listed.map(one => [one.Path, one.Id, one.aiostreams.id]), [['https://files.example/aio-b.mkv', B_HASH, B_HASH], ['https://files.example/aio-a.mkv', id, A_HASH]]);
+    assert.equal(sql(`SELECT items FROM rows_cache WHERE kind = 'first:${id.replace(/-/g, '')}'`)[0].items, pair[0].items, 'the other apps’ exchange is left alone');
+    // The app names the moved version by its aiostreams.id (B_HASH), never by the title's id the exchange would put there. It is
+    // passed on as named, so the server answers that source alone; the app finds it by the same id and plays its Path.
+    const chosen = await play({MediaSourceId: B_HASH});
+    assert.equal(versionsSeen.playbackBodies.at(-1), B_HASH);
+    assert.deepEqual(chosen.map(one => [one.Path, one.Id, one.aiostreams.id]), [[`https://files.example/aio-b.mkv`, B_HASH, B_HASH]]);
+    // Asked by its own stream route (a player that does not take Path), that id is not swapped either.
+    const stream = await raw(`/Videos/${id}/stream?MediaSourceId=${B_HASH}`, '', {headers: aio});
+    assert.deepEqual([stream.status, stream.location, versionsSeen.streams.at(-1)], [302, 'https://files.example/aio-b.mkv', B_HASH]);
+    // The original first source, named by its nested id, reaches it too: the server answers its list (its first source has the
+    // item's id, not this hash), and the app finds it in that list by aiostreams.id.
+    const original = await play({MediaSourceId: A_HASH});
+    assert.equal(versionsSeen.playbackBodies.at(-1), A_HASH);
+    assert.deepEqual(original.map(one => [one.Path, one.Id, one.aiostreams.id]), [['https://files.example/aio-b.mkv', B_HASH, B_HASH], ['https://files.example/aio-a.mkv', id, A_HASH]]);
+  } finally {VERSIONS.delete(id); sql(`DELETE FROM rows_cache WHERE kind = 'first:${id.replace(/-/g, '')}'`);}
+});
 // A play goes on when her server forgets the version (front.ts, keepStreams): the address each version had, kept from PlaybackInfo,
 // sealed, by hub, person and title, is where the app is sent when the stream request fails. No real stream is ever fetched here:
 // the stand-in's addresses are made up, and the 302 is not followed.
@@ -1868,6 +1897,7 @@ test('the right file first, the person’s language: a first version whose audio
   assert.deepEqual(arranged(made(['⚡', ['rus'], [], []], ['⏳', ['eng'], [], []], ['⚡', ['ger'], [['eng', 0]], []]), facts, 'v0', null, reader).sources.map(source => source.Id), ['v0', 'v2', 'v1']);
   assert.deepEqual(arranged(made(['⚡', ['rus'], [], []], ['⏳', ['eng'], [], []], ['⚡', ['ger'], [], []]), facts, 'v0', null, reader).sources.map(source => source.Id), ['v0', 'v1', 'v2']);
   assert.deepEqual(arranged(made(['⚡', ['rus'], [], []], ['⚡', ['eng'], [], []]), facts, 'v0', null, reader).pair, {held: 'v0', other: 'v1'});
+  {const plain = arranged(made(['⚡', ['rus'], [], []], ['⚡', ['eng'], [], []]), facts, 'v0', null, reader, false); assert.deepEqual([plain.sources.map(source => source.Id), plain.pair, plain.moved, plain.language], [['v1', 'v0'], null, 0, true]);}
   assert.equal(arranged(made(['⚡', ['rus'], [], []], ['⏳', ['eng'], [], []]), facts, 'v0', null, reader).language, false);
   assert.equal(arranged(made(['⚡', ['rus'], [['eng', 1]], []], ['⚡', ['eng'], [], []]), facts, 'v0', null, reader).language, true, 'a forced subtitle alone is not one to follow');
   assert.equal(arranged(made(['⚡', ['rus'], [], [['eng', 1]]], ['⚡', ['eng'], [], []]), facts, 'v0', null, reader).language, true, 'nor one that failed');

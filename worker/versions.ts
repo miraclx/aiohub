@@ -296,11 +296,12 @@ export const exchanged = (pair: Pair | null, id: string) => !pair ? id : sameId(
    (languageFirst). Some apps play the version whose Id is the title's own (jellyfin-web), and the server gives that Id to the
    version it lists first: when another version now comes first, the two exchange Ids, so those apps play the one now first.
    `pair` says which two, null when none did; `moved` how many went down; `language` whether one came first for its language. */
-export function arranged(sources: Source[], facts: Facts, item: string, kin?: Kin | null, reader?: Reader): {sources: Source[]; pair: Pair | null; moved: number; language: boolean} {
+export function arranged(sources: Source[], facts: Facts, item: string, kin?: Kin | null, reader?: Reader, exchange = true): {sources: Source[]; pair: Pair | null; moved: number; language: boolean} {
   const why = reasons(sources, facts, kin), marked = why.filter(Boolean).length, moved = marked === sources.length ? 0 : marked;
   const down = moved ? [...sources.filter((_, at) => !why[at]), ...sources.filter((_, at) => why[at])] : sources;
   const order = reader ? languageFirst(down, new Map(sources.map((source, at) => [source, moved ? why[at] : ''])), reader) : down, language = order[0] !== down[0];
   if (!moved && !language) return {sources, pair: null, moved: 0, language};
+  if (!exchange) return {sources: order, pair: null, moved, language};
   const holder = sources.find(source => sameId(source.Id, item));
   if (!holder || holder === order[0] || typeof order[0].Id !== 'string') return {sources: order, pair: null, moved, language};
   const pair = {held: holder.Id as string, other: order[0].Id};

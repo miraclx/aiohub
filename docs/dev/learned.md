@@ -1544,6 +1544,20 @@ notifications, GR the source graph, TS the test suite, VR the right file first, 
   (stream_counts none, the Status page) before changing the rule; tolerance would not help (it counts days to a known date).
 - Code: `worker/native.ts` (the setup's digitalReleaseFilter, SETUPS_VERSION), `tests/api.test.mjs`
 
+### L-VR-02 AIOStreams apps name a version by aiostreams.id, not its top-level Id
+- Tags: playback, versions, apps
+- Seen: 23 Dec, AIOStreams Desktop on an episode where the hub moved a version first and exchanged the two top-level Ids. The app
+  asked for the moved version by its stable `aiostreams.id` (the moved version's own hash); the exchange had put that hash on
+  the demoted version, so the hub swapped it to the title's id. The server answered its default version, and the app could not
+  find the source id it named, so the player returned to the version list.
+- Evidence: live hub request/database side effects, 23 Dec; source read: AIOStreams `withOwnId` (`packages/web/src/lib/jellyfin/
+  playback-info.ts`) and AIOMetadata `withDefaultSourceId` (`addon/lib/jellyfin/index.ts`).
+- Confidence: measured and read from source.
+- Led to: AIOStreams apps get the arranged order without the Id exchange (`arranged` with `exchange = false`); they also ignore
+  an exchange kept for another app and leave it alone. Other apps keep the exchange.
+- Code: `worker/front.ts` (AIOSTREAMS, rightFirst), `worker/versions.ts` (arranged), `tests/aiom.test.mjs`
+- Re-check: after an AIOStreams app or AIOMetadata update changes how `aiostreams.id` is read or returned.
+
 ## Activity
 
 ### D-AC-1 Activity shows a week at a time; everything kept is reachable

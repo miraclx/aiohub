@@ -186,6 +186,8 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](../c
 
 - **The right file first**, so auto-play can stay on. Versions that are probably another title go below the rest, never out:
   a length far from the title's, a year from another time, another episode's title (of its season), two episodes in one file, a sample.
+  AIOStreams apps keep each version's own id (`aiostreams.id`) when the order changes; other apps that play the version under the
+  title's id get the two ids exchanged as before. learned:L-VR-02.
 - **Another show's files** go down too: a file named for a show whose longer name holds this one's ("Home Before Dark" for
   Dark), and all of an episode's versions under another show's name when their lengths are all wrong.
 - **A film's series, and a film still in cinemas.** A version read under another film's shorter name that this one's holds (a

@@ -4,6 +4,10 @@ Newest first. Dates are the commit dates on `main`.
 
 ## 2026-12-23
 
+- AIOStreams apps (Desktop, Android, Web) now play the first version of an arranged list instead of loading the player and
+  falling back to the version list. They name a version by its stable `aiostreams.id`; the hub's Id exchange for apps that play
+  the version under the title's own id put another version under that id. AIOStreams apps get the arranged order without the
+  exchange, and an exchange kept for another app is ignored and left alone. learned:L-VR-02.
 - The picture picker now uses the default avatar gallery’s 78 packs (69 DiceBear styles with 8 seeds each, 8 Brand packs and Nuvio)
   and shows each multi-pack source as pack cards with a mosaic of preview avatars. Opening a card shows that pack’s full grid with
   Back to packs, and search returns matching pictures across all packs in the source. The gallery uses the same cards with larger
