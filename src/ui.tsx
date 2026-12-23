@@ -116,11 +116,11 @@ export function Secret({value, label, onCopy}: {value: string; label: string; on
     <button type="button" className="ghost small" onClick={() => {void navigator.clipboard?.writeText(value).catch(() => {}); onCopy();}}>Copy</button></span>;
 }
 /* A name that saves when you leave the field, not on every key. */
-export function NameField({value, label, onSave}: {value: string; label: string; onSave: (value: string) => void}) {
+export function NameField({value, label, onSave, maxLength}: {value: string; label: string; onSave: (value: string) => void; maxLength?: number}) {
   const [text, setText] = useState(value);
   useEffect(() => setText(value), [value]);
   const commit = () => {const next = text.trim(); if (next && next !== value) onSave(next); else setText(value);};
-  return <input aria-label={label} value={text} onChange={event => setText(event.target.value)} onBlur={commit} onKeyDown={event => {if (event.key === 'Enter') event.currentTarget.blur();}} autoComplete="off"/>;
+  return <input aria-label={label} value={text} maxLength={maxLength} onChange={event => setText(event.target.value)} onBlur={commit} onKeyDown={event => {if (event.key === 'Enter') event.currentTarget.blur();}} autoComplete="off"/>;
 }
 /* Asks before something that throws work away. */
 export function Confirm({title, body, action, onYes, onClose, plain}: {title: string; body: string; action: string; onYes: () => void; onClose: () => void; plain?: boolean}) {

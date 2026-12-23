@@ -134,16 +134,16 @@ function ProfilePin({page, person}: {page: PageProps; person: Person}) {
   const [pin, setPin] = useState(''), [busy, setBusy] = useState(false), [removing, setRemoving] = useState(false), has = !!person.pin;
   const save = () => {const value = pin; if (!/^\d{4,32}$/.test(value) || busy) return; setBusy(true); void page.live.call('PUT', `/api/people/${encodeURIComponent(person.id)}/pin`, {pin: value}).then(() => page.live.reload()).then(() => {setPin(''); page.toast(has ? 'Profile PIN changed' : 'Profile PIN set');}, fail(page.toast)).finally(() => setBusy(false));};
   const remove = () => {setBusy(true); void page.live.call('DELETE', `/api/people/${encodeURIComponent(person.id)}/pin`).then(() => page.live.reload()).then(() => page.toast('Profile PIN removed'), fail(page.toast)).finally(() => {setBusy(false); setRemoving(false);});};
-  return <>
-    <Setting title="Profile PIN" hint={has ? 'Set. For profile circles only: asked when you are picked or switched to inside a circle on an AIOStreams app, and for a device approved into a circle. Not used for your own login.' : 'Optional, at least four digits. For profile circles only: asked when you are picked or switched to inside a circle on an AIOStreams app, and for a device approved into a circle. Not used for your own login or personal Quick Connect.'}>
-      <form className="field-row narrow" onSubmit={event => {event.preventDefault(); save();}}>
+  return <Setting column title="Profile PIN" hint={has ? 'Set. For profile circles only: asked when you are picked or switched to inside a circle on an AIOStreams app, and for a device approved into a circle. Not used for your own login.' : 'Optional, at least four digits. For profile circles only: asked when you are picked or switched to inside a circle on an AIOStreams app, and for a device approved into a circle. Not used for your own login or personal Quick Connect.'}>
+    <div className="pin-actions">
+      <form className="field-row" onSubmit={event => {event.preventDefault(); save();}}>
         <input aria-label="Profile PIN" inputMode="numeric" placeholder={has ? 'New PIN' : '4+ digits'} maxLength={32} value={pin} autoComplete="off" onChange={event => setPin(event.target.value.replace(/\D/g, ''))}/>
         <button type="submit" className="ghost small" disabled={busy || !/^\d{4,32}$/.test(pin)}>{has ? 'Change' : 'Set'}</button>
       </form>
-    </Setting>
-    {has && <Setting title="Remove PIN" hint="You can then be picked in a circle without entering one, until you set one again."><button type="button" className="ghost small risky" disabled={busy} onClick={() => setRemoving(true)}>Remove</button></Setting>}
+      {has && <button type="button" className="ghost small risky" disabled={busy} onClick={() => setRemoving(true)}>Remove</button>}
+    </div>
     {removing && <Confirm title="Remove your profile PIN?" body="You can then be picked in a circle without entering a PIN, unless you set one again." action="Remove PIN" plain onClose={() => setRemoving(false)} onYes={remove}/>}
-  </>;
+  </Setting>;
 }
 function DisplayName({page, person, manager = false}: {page: PageProps; person: Person; manager?: boolean}) {
   const [alias, setAlias] = useState(person.alias ?? ''), [busy, setBusy] = useState(false);
@@ -159,7 +159,7 @@ interface PackManifest {nuvio: (PackItem & {category: string})[]; jellyfin: {id:
 const PACK_PAGE = 120;
 function PackBrowser({current, busy, onPick}: {current?: string; busy: boolean; onPick: (url: string) => void}) {
   const [data, setData] = useState<PackManifest | null>(null), [failed, setFailed] = useState(false);
-  const [source, setSource] = useState<'jellyfin' | 'nuvio'>('jellyfin'), [pack, setPack] = useState('nf'), [category, setCategory] = useState('all');
+  const [source, setSource] = useState<'jellyfin' | 'nuvio'>('jellyfin'), [pack, setPack] = useState(''), [category, setCategory] = useState('all');
   const [query, setQuery] = useState(''), [shown, setShown] = useState(PACK_PAGE);
   useEffect(() => {
     let alive = true;
@@ -169,7 +169,7 @@ function PackBrowser({current, busy, onPick}: {current?: string; busy: boolean; 
     }).then(got => {
       if (!alive) return;
       setData(got);
-      const first = got.jellyfin.find(one => one.id === 'nf') ?? got.jellyfin[0];
+      const first = got.jellyfin[0];
       if (first) setPack(first.id);
     }).catch(() => {if (alive) setFailed(true);});
     return () => {alive = false;};
@@ -203,27 +203,72 @@ function PackBrowser({current, busy, onPick}: {current?: string; busy: boolean; 
       </>}
   </div>;
 }
-function AvatarSetting({page, person}: {page: PageProps; person: Person}) {
-  const [open, setOpen] = useState(false), [packs, setPacks] = useState(false), [busy, setBusy] = useState(false);
+function ProfileName({page, person}: {page: PageProps; person: Person}) {
+  const [alias, setAlias] = useState(person.alias ?? ''), [editing, setEditing] = useState(false), [busy, setBusy] = useState(false);
+  const cancel = useRef(false);
+  useEffect(() => {if (!editing) setAlias(person.alias ?? '');}, [person.alias, editing]);
+  const save = () => {
+    if (busy) return;
+    const value = alias.trim();
+    if (value === (person.alias ?? '')) {setEditing(false); return;}
+    setBusy(true);
+    void page.live.call('PUT', `/api/people/${encodeURIComponent(person.id)}/alias`, {name: value}).then(async () => {
+      await page.live.reload();
+      setEditing(false);
+      page.toast(value ? 'Display name saved' : 'Display name cleared');
+    }, error => {setBusy(false); fail(page.toast)(error);});
+  };
+  const finish = () => {if (cancel.current) {cancel.current = false; setAlias(person.alias ?? ''); setEditing(false); return;} save();};
+  return <div className="profile-name">
+    {editing
+      ? <input aria-label="Display name" className="profile-name-input" value={alias} maxLength={40} placeholder={person.name} autoComplete="off" autoFocus disabled={busy} onChange={event => setAlias(event.target.value)} onBlur={finish} onKeyDown={event => {
+        if (event.key === 'Enter') {event.preventDefault(); event.currentTarget.blur();}
+        else if (event.key === 'Escape') {event.preventDefault(); cancel.current = true; event.currentTarget.blur();}
+      }}/>
+      : <button type="button" className="profile-name-button" aria-label="Edit display name" onClick={() => setEditing(true)}>
+        <span>{person.alias?.trim() || person.name}</span>
+        <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M4 20h4l10-10-4-4L4 16v4z"/><path d="m13.5 6.5 4 4"/></svg>
+      </button>}
+    <p className="muted small">{editing ? 'Shown to other people in the hub and in apps. Your app login stays your given name.' : 'This is you in the hub.'}</p>
+  </div>;
+}
+function PictureSheet({page, person, onClose}: {page: PageProps; person: Person; onClose: () => void}) {
+  const [view, setView] = useState<'characters' | 'packs' | 'link'>('characters'), [busy, setBusy] = useState(false);
   const [url, setUrl] = useState(person.avatar && isAvatarUrl(person.avatar) ? person.avatar : '');
-  useEffect(() => setUrl(person.avatar && isAvatarUrl(person.avatar) ? person.avatar : ''), [person.avatar]);
-  const choose = (avatar: string) => {if (busy) return; setBusy(true); void page.live.call('PUT', `/api/people/${encodeURIComponent(person.id)}/avatar`, {avatar}).then(async () => {setOpen(false); setPacks(false); await page.live.reload(); page.toast(avatar ? 'Picture saved' : 'Picture cleared');}, fail(page.toast)).finally(() => setBusy(false));};
+  const choose = (avatar: string) => {
+    if (busy) return;
+    setBusy(true);
+    void page.live.call('PUT', `/api/people/${encodeURIComponent(person.id)}/avatar`, {avatar}).then(async () => {
+      await page.live.reload();
+      onClose();
+      page.toast(avatar ? 'Picture saved' : 'Picture cleared');
+    }, error => {fail(page.toast)(error);}).finally(() => setBusy(false));
+  };
   const saveUrl = (event: FormEvent) => {event.preventDefault(); const value = url.trim(); if (!isAvatarUrl(value) || busy) return; choose(value);};
-  return <Setting column title="Picture" hint="Paste an https image link, or pick a picture. Shown across the hub and in apps.">
-    <div className="picture-setting">
-      <div className="avatar-actions">
-        <button type="button" className="ghost small" disabled={busy} onClick={() => setOpen(true)}>{person.avatar ? 'Change character' : 'Pick a character'}</button>
-        <button type="button" className="ghost small" disabled={busy} onClick={() => setPacks(true)}>Browse packs</button>
-        {person.avatar && <button type="button" className="ghost small quiet" disabled={busy} onClick={() => choose('')}>Use initial</button>}
-      </div>
-      <form className="picture-url" onSubmit={saveUrl}>
-        <input aria-label="Picture URL" placeholder="https://..." maxLength={2048} value={url} autoComplete="off" onChange={event => setUrl(event.target.value)}/>
-        <button type="submit" className="ghost" disabled={busy || !isAvatarUrl(url.trim()) || url.trim() === (person.avatar ?? '')}>Use link</button>
-      </form>
+  return <div className="picture-sheet">
+    <div className="picture-now">
+      <Avatar name={person.alias?.trim() || person.name} avatar={person.avatar} size={56}/>
+      <div className="picture-now-text"><strong>Current picture</strong><p className="muted small">{person.avatar ? (isAvatarUrl(person.avatar) ? 'From a link' : 'Built-in character') : 'Your initial'}</p></div>
+      {person.avatar && <button type="button" className="ghost small quiet" disabled={busy} onClick={() => choose('')}>Use initial</button>}
     </div>
-    {open && <Sheet title="Choose a character" onClose={() => setOpen(false)}><div className="avatar-grid">{AVATAR_PRESETS.map(item => <button key={item.id} type="button" className={`avatar-choice${person.avatar === item.id ? ' on' : ''}`} aria-label={item.label} aria-pressed={person.avatar === item.id} disabled={busy} onClick={() => choose(item.id)}><img src={`/avatars/${item.id}.png`} alt="" loading="lazy"/></button>)}</div></Sheet>}
-    {packs && <Sheet title="Browse packs" wide onClose={() => setPacks(false)}><PackBrowser current={person.avatar} busy={busy} onPick={choose}/></Sheet>}
-  </Setting>;
+    <Segments label="Picture source" value={view} options={[{value: 'characters', label: 'Characters'}, {value: 'packs', label: 'Browse packs'}, {value: 'link', label: 'Link'}]} onChange={value => setView(value)}/>
+    {view === 'characters' && <div className="avatar-grid">{AVATAR_PRESETS.map(item => <button key={item.id} type="button" className={`avatar-choice${person.avatar === item.id ? ' on' : ''}`} aria-label={item.label} aria-pressed={person.avatar === item.id} disabled={busy} onClick={() => choose(item.id)}><img src={`/avatars/${item.id}.png`} alt="" loading="lazy"/></button>)}</div>}
+    {view === 'packs' && <PackBrowser current={person.avatar} busy={busy} onPick={choose}/>}
+    {view === 'link' && <form className="picture-url" onSubmit={saveUrl}>
+      <input aria-label="Picture URL" placeholder="https://..." maxLength={2048} value={url} autoComplete="off" onChange={event => setUrl(event.target.value)}/>
+      <button type="submit" className="ghost" disabled={busy || !isAvatarUrl(url.trim()) || url.trim() === (person.avatar ?? '')}>Use link</button>
+    </form>}
+  </div>;
+}
+function ProfilePicture({page, person}: {page: PageProps; person: Person}) {
+  const [open, setOpen] = useState(false);
+  return <>
+    <button type="button" className="avatar-edit" aria-label="Edit picture" onClick={() => setOpen(true)}>
+      <Avatar name={person.alias?.trim() || person.name} avatar={person.avatar} size={64}/>
+      <span className="avatar-edit-badge" aria-hidden="true"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M4 20h4l10-10-4-4L4 16v4z"/><path d="m13.5 6.5 4 4"/></svg></span>
+    </button>
+    {open && <Sheet title="Picture" wide onClose={() => setOpen(false)}><PictureSheet page={page} person={person} onClose={() => setOpen(false)}/></Sheet>}
+  </>;
 }
 function QuickConnect({page, person, own = false, circle}: {page: PageProps; person?: Person; own?: boolean; circle?: Circle}) {
   const {toast, live} = page, [code, setCode] = useState(''), [busy, setBusy] = useState(false), [asId, setAsId] = useState(circle?.members[0]?.id ?? '');
@@ -273,20 +318,19 @@ function NewCircleSheet({page, manager, initialMembers = [], onClose, onMade}: {
 function MemberLine({member, index, circle, reorder, busy, canManage, lastManager, mayRemove, onRemove, onManager}: {member: Circle["members"][number]; index: number; circle: Circle; reorder: boolean; busy: boolean; canManage: boolean; lastManager: boolean; mayRemove: boolean; onRemove: () => void; onManager: () => void}) {
   const sortable = useSortable({id: member.id, index, disabled: !reorder});
   const role = member.manager
-    ? (canManage ? <button type="button" className="role-pill manager" aria-label={`Manager: ${member.name}`} aria-pressed="true" disabled={busy || lastManager} title={lastManager ? 'A circle needs at least one manager' : `Remove ${member.name} as manager`} onClick={onManager}>Manager</button> : <em className="tag">Manager</em>)
-    : (canManage ? <button type="button" className="role-pill" aria-label={`Make ${member.name} a manager`} aria-pressed="false" disabled={busy} onClick={onManager}>Make manager</button> : null);
+    ? (canManage ? <button type="button" className="role-pill manager" aria-label={`Remove ${member.name} as manager`} title={lastManager ? 'A circle needs at least one manager' : `Remove ${member.name} as manager`} disabled={busy || lastManager} onClick={onManager}>Manager ×</button> : <em className="tag">Manager</em>)
+    : (canManage ? <button type="button" className="role-pill" aria-label={`Make ${member.name} a manager`} aria-pressed="false" disabled={busy} onClick={onManager}>+ Manager</button> : null);
   return <li ref={sortable.ref} className={sortable.isDragging ? 'dragging' : ''}>
     {reorder && <Grip handleRef={sortable.handleRef} label={`Move ${member.name}`}/>}
-    <div className="member-who"><h3>{member.name}</h3>{role}</div>
-    {mayRemove && <button type="button" className="ghost small" aria-label={`Remove ${member.name} from ${circle.name}`} disabled={busy} onClick={onRemove}>Remove</button>}
+    <div className="member-who"><h3>{member.name}</h3></div>
+    {(role || mayRemove) && <div className="member-actions">{role}{mayRemove && <button type="button" className="ghost small" aria-label={`Remove ${member.name} from ${circle.name}`} disabled={busy} onClick={onRemove}>Remove</button>}</div>}
   </li>;
 }
 function CircleSheet({page, circle, person, own = false, manager = false, onClose}: {page: PageProps; circle: Circle; person?: Person; own?: boolean; manager?: boolean; onClose: () => void}) {
   const {hub, toast, live} = page, at = `/api/circles/${encodeURIComponent(circle.id)}`, canManage = circle.canManage;
   const [creds, setCreds] = useState<{username: string; password: string} | null>(null), [credsFailed, setCredsFailed] = useState(false);
-  const [link, setLink] = useState(''), [code, setCode] = useState(''), [circleName, setCircleName] = useState(circle.name), [linkBusy, setLinkBusy] = useState(false), [busy, setBusy] = useState(false);
+  const [link, setLink] = useState(''), [code, setCode] = useState(''), [linkBusy, setLinkBusy] = useState(false), [busy, setBusy] = useState(false);
   const [inviteName, setInviteName] = useState(''), [inviteBusy, setInviteBusy] = useState(false);
-  useEffect(() => setCircleName(circle.name), [circle.name]);
   const [addId, setAddId] = useState('');
   const [ask, setAsk] = useState<{title: string; body: string; action: string; yes: () => void} | null>(null);
   useEffect(() => {
@@ -300,6 +344,12 @@ function CircleSheet({page, circle, person, own = false, manager = false, onClos
     void live.call<{link: string; code: string}>('GET', `${at}/link`).then(got => {if (on) {setLink(got.link); setCode(got.code);}}, () => {});
     return () => {on = false;};
   }, [canManage, at, live]);
+  const rename = (name: string) => {
+    const next = name.trim();
+    if (busy || !next || next === circle.name) return;
+    setBusy(true);
+    void live.call('PUT', at, {name: next}).then(async () => {await live.reload(); toast('Circle renamed');}, fail(toast)).finally(() => setBusy(false));
+  };
   const act = (work: Promise<unknown>, note: string, close = false) => {setBusy(true); void work.then(async () => {await live.reload(); toast(note); if (close) onClose();}, fail(toast)).finally(() => setBusy(false));};
   const rotate = () => {setBusy(true); void live.call<{username: string; password: string}>('POST', `${at}/rotate`, {}).then(async got => {setCreds({username: got.username, password: got.password}); await live.reload(); toast('New circle password made.');}, fail(toast)).finally(() => setBusy(false));};
   const newLink = () => {setLinkBusy(true); void live.call<{link: string; code: string}>('POST', `${at}/link`, {}).then(got => {setLink(got.link); setCode(got.code); toast('New invite link and code made. The old ones no longer work.');}, fail(toast)).finally(() => setLinkBusy(false));};
@@ -332,11 +382,10 @@ function CircleSheet({page, circle, person, own = false, manager = false, onClos
         <dl className="card creds">
           <div><dt>Server</dt><dd><code>{`${location.origin}/h/${hub.code}`}</code><button type="button" className="ghost small" onClick={() => copy(`${location.origin}/h/${hub.code}`)}>Copy</button></dd></div>
           <div><dt>Username</dt><dd><code>{creds?.username ?? circle.username ?? '…'}</code><button type="button" className="ghost small" disabled={!creds?.username && !circle.username} onClick={() => copy(creds?.username ?? circle.username ?? '')}>Copy</button></dd></div>
-          <div><dt>Password</dt><dd>{creds ? <Secret value={creds.password} label="Circle password" onCopy={() => toast('Copied')}/> : <span className="muted small">{credsFailed ? 'Couldn’t load the password. Open the circle again.' : 'Loading…'}</span>}</dd></div>
+          <div><dt>Password</dt><dd>{creds ? <Secret value={creds.password} label="Circle password" onCopy={() => toast('Copied')}/> : <span className="muted small">{credsFailed ? 'Couldn’t load the password. Open the circle again.' : 'Loading…'}</span>}{canManage && <button type="button" className="ghost small rotate-app" disabled={busy} onClick={() => setAsk({title: `Rotate ${circle.name}’s password?`, body: 'The old password stops working, and every device signed in through this circle is signed out. The username stays the same; everyone signs in again with the new password.', action: 'Rotate', yes: rotate})}>Rotate</button>}</dd></div>
         </dl>
         {canManage && <div className="card settings gap">
-          <Setting title="Circle name" hint="Its app username stays the same."><form className="field-row narrow" onSubmit={event => {event.preventDefault(); const next = circleName.trim(); if (next && next !== circle.name && !busy) act(live.call('PUT', at, {name: next}), 'Circle renamed');}}><input aria-label="Circle name" value={circleName} maxLength={80} autoComplete="off" onChange={event => setCircleName(event.target.value)}/><button type="submit" className="ghost small" disabled={busy || !circleName.trim() || circleName.trim() === circle.name}>Save</button></form></Setting>
-          <Setting title="Rotate password" hint="The old password stops working, and every device signed in through this circle is signed out. The username stays the same."><button type="button" className="ghost small" disabled={busy} onClick={() => setAsk({title: `Rotate ${circle.name}’s password?`, body: 'The old password stops working, and every device signed in through this circle is signed out. The username stays the same; everyone signs in again with the new password.', action: 'Rotate', yes: rotate})}>Rotate</button></Setting>
+          <Setting title="Circle name" hint="Its app username stays the same."><NameField label="Circle name" value={circle.name} maxLength={60} onSave={rename}/></Setting>
         </div>}
         <QuickConnect page={page} person={person} own={own} circle={circle}/>
         {canManage && <>
@@ -350,26 +399,26 @@ function CircleSheet({page, circle, person, own = false, manager = false, onClos
               <div className="share-actions"><button type="button" className="primary" disabled={!link} onClick={() => copy(link, 'Link copied')}>Copy link</button><button type="button" className="ghost" disabled={linkBusy} onClick={newLink}>New link</button></div>
             </div>
           </div>
-          <div className="card settings">
-            <Setting column title="Invite someone" hint={manager ? (invitable.length ? 'They’ll see an invitation on their own page. You can take it back until they join.' : 'Everyone in the hub is already in this circle or invited.') : 'Anyone in the hub can join with the link or join code above. You can also add people below.'}>
-              {manager ? (invitable.length ? <form className="field-row invite-row" onSubmit={invite}>
+          {(invites.length > 0 || (manager && invitable.length > 0)) && <div className="card settings">
+            {manager && invitable.length > 0 && <Setting column title="Invite someone" hint="They’ll see an invitation on their own page. You can take it back until they join.">
+              <form className="field-row invite-row" onSubmit={invite}>
                 <select aria-label="Person to invite" value={inviteId} onChange={event => setInviteId(event.target.value)}><option value="">Choose someone</option>{invitable.map(who => <option key={who.id} value={who.id}>{personName(who, false)}</option>)}</select>
                 <button type="submit" className="ghost small" disabled={inviteBusy || !inviteId}>Invite</button>
-              </form> : <span/>) : <span/>}
-            </Setting>
+              </form>
+            </Setting>}
             {invites.map(waiting => <Setting key={waiting.id} title={waiting.name} hint="Invitation waiting on their page.">
               <button type="button" className="ghost small" disabled={busy} aria-label={`Cancel invitation for ${waiting.name}`} onClick={() => cancelInvite(waiting)}>Cancel</button>
             </Setting>)}
-          </div>
+          </div>}
         </>}
-        {canManage && <>
+        {canManage && addable.length > 0 && <>
           <h3 className="sheet-sub">Add people</h3>
           <div className="card settings">
-            <Setting column title="Add someone" hint={addable.length ? 'They’re in the circle straight away; no invitation needed.' : 'Everyone in the hub is already in this circle.'}>
-              {addable.length ? <form className="field-row invite-row" onSubmit={addPerson}>
+            <Setting column title="Add someone" hint="They’re in the circle straight away; no invitation needed.">
+              <form className="field-row invite-row" onSubmit={addPerson}>
                 <select aria-label="Person to add" value={addId} onChange={event => setAddId(event.target.value)}><option value="">Choose someone</option>{addable.map(who => <option key={who.id} value={who.id}>{personName(who, false)}</option>)}</select>
                 <button type="submit" className="ghost small" disabled={busy || !addId}>Add</button>
-              </form> : <span/>}
+              </form>
             </Setting>
           </div>
         </>}
@@ -523,15 +572,14 @@ const BLOCKED_SAID: Record<string, string> = {limit: 'Daily limit reached', hub:
 function BlockedCard({hub}: {hub: Hub}) {
   const names = new Map(hub.people.map(person => [person.id, person.name]));
   const rows = (hub.blocked ?? []).filter(row => names.has(row.person));
-  if (!rows.length) return null;
   return <div className="card blocked">
     <h3>Who tried and couldn’t</h3>
     <p className="muted small">Plays the hub turned away today. They may come ask you why.</p>
-    <ul>{rows.map(row => <li key={`${row.person}/${row.why}`}>
+    {rows.length ? <ul>{rows.map(row => <li key={`${row.person}/${row.why}`}>
       <a href={`#/person/${encodeURIComponent(row.person)}`}>{names.get(row.person)}</a>
       <span>{BLOCKED_SAID[row.why] ?? row.why}</span>
       <small>{row.count} {row.count === 1 ? 'try' : 'tries'} · last {whenOf(row.last * 1000)}</small>
-    </li>)}</ul>
+    </li>)}</ul> : <p className="muted small blocked-none">No refused plays today.</p>}
   </div>;
 }
 export function PeoplePage(page: PageProps) {
@@ -643,10 +691,6 @@ function Connect({page, person, mine}: {page: PageProps; person: Person; mine: b
       <div><dt>Password</dt><dd><Secret value={creds?.password ?? ''} label="Password" onCopy={() => toast('Copied')}/><button type="button" className="ghost small rotate-app" disabled={busy} onClick={() => setAsk({title: `Rotate ${mine ? 'your' : `${person.name}’s`} app password?`, body: `Every app signed in as ${who} is signed out. The old password stops working, and the username stays the same. Sign in again with the new password.`, action: 'Rotate', yes: rotate})}>Rotate</button></dd></div>
     </dl>
     <p className="muted small connect-note">The username is {mine ? 'your' : 'their'} name; capitals and spaces don’t matter. This password is only for apps, separate from the one {mine ? 'you use' : 'they use'} on this site. Rotating it replaces the password and signs every app out.</p>
-    <details className="where-watch">
-      <summary><span className="sub-head">Where to watch</span><span className="muted small">Apps for your platform</span></summary>
-      <AppGuide hub={hub} toast={toast}/>
-    </details>
     <QuickConnect page={page} person={person}/>
     <h3 className="sub">Profile circles</h3>
     <p className="muted small circles-lead">One app login shared with a set of people. Each picks their own profile inside the app; a profile PIN is only used inside circles.</p>
@@ -662,6 +706,10 @@ function Connect({page, person, mine}: {page: PageProps; person: Person; mine: b
     <h3 className="sub">Signed in</h3>
     {person.devices.length ? <ul className="feed">{person.devices.map(device => <li key={device.id}><div className="quiet-name"><NameField label={`Name of ${device.name}`} value={device.name} onSave={value => act(live.call('PUT', `${at}/devices/${device.id}`, {name: value}), 'Renamed')}/><small>{device.app} · {device.seen === 'Now' ? 'active now' : `last used ${device.seen.toLowerCase()}`}{seenAt(device)}</small>{KEEPS_ROWS.some(app => device.app.toLowerCase().includes(app.toLowerCase())) && <small className="keeps-rows">This app only shows new rows after its libraries are refreshed.{hub.setupPage?.startsWith('https://') && <> <a className="link" href={hub.setupPage} target="_blank" rel="noopener noreferrer">Set up automatic refresh</a></>}</small>}</div><button type="button" className="ghost small" disabled={busy} onClick={() => setAsk({title: `Sign out ${device.name}?`, body: `The app on ${device.name} has to sign in again before it plays anything. Nothing else changes.`, action: 'Sign out', yes: () => act(live.call('DELETE', `${at}/devices/${device.id}`), `${device.name} signed out`)})}>Sign out</button></li>)}</ul>
       : <p className="muted">No device yet.</p>}
+    <details className="where-watch card">
+      <summary><span className="where-watch-title"><span className="sub-head">Where to watch</span><span className="muted small">Apps for your platform</span></span></summary>
+      <AppGuide hub={hub} toast={toast}/>
+    </details>
     {mine && <Guides/>}
     {open && <CircleSheet key={open.id} page={page} circle={open} person={person} own={mine} manager={!mine} onClose={() => setOpenId(null)}/>}
     {making && <NewCircleSheet page={page} manager={!mine} initialMembers={mine ? [] : [person.id]} onClose={() => setMaking(false)} onMade={id => {setMaking(false); setOpenId(id);}}/>}
@@ -1916,13 +1964,14 @@ function Appearance({hub, update}: {hub: Hub; update: PageProps['update']}) {
 }
 /* The name player apps and Trakt show for this hub. */
 function ServerName({hub, update, toast}: {hub: Hub; update: PageProps['update']; toast: Toast}) {
-  const shown = hub.serverName || 'AIOHub', [draft, setDraft] = useState(shown);
+  const shown = hub.serverName || 'AIOHub';
   return <section>
     <div className="section-head"><div><h2>Name</h2><p className="muted">What apps and Trakt call this hub. It’s the same for everyone, because apps read it before anyone signs in.</p></div></div>
-    <form className="card settings" onSubmit={event => {event.preventDefault(); update(next => {next.serverName = draft.trim();}); toast('Saved. Apps show it the next time they connect.');}}>
-      <Setting column title="Server name" hint="Leave it as AIOHub, or make it yours.">
-        <div className="field-row"><input aria-label="Server name" maxLength={40} value={draft} onChange={event => setDraft(event.target.value)}/><button className="ghost" disabled={!draft.trim() || draft.trim() === shown}>Save</button></div></Setting>
-    </form>
+    <div className="card settings">
+      <Setting title="Server name" hint="Leave it as AIOHub, or make it yours.">
+        <NameField label="Server name" value={shown} maxLength={40} onSave={value => {update(next => {next.serverName = value;}); toast('Saved. Apps show it the next time they connect.');}}/>
+      </Setting>
+    </div>
   </section>;
 }
 /* What each of the two servers does, said the same on the Servers card and in first-time setup. */
@@ -2542,9 +2591,7 @@ export function JoinPage(page: PageProps & {id: string; tab: string; base?: stri
     <PersonSections page={page} person={person} tab={tab === 'playback' && !person.can.playback ? 'home' : tab} mine base={base}/>
     {tab === 'you' && <section className="you-page">
       <div className="card settings you-profile">
-        <div className="you-id"><Avatar name={person.alias || person.name} avatar={person.avatar} size={64}/><div><h3>{personName(person, true)}</h3><p className="muted small">This is you in the hub.</p></div></div>
-        <DisplayName page={page} person={person}/>
-        <AvatarSetting page={page} person={person}/>
+        <div className="you-id"><ProfilePicture page={page} person={person}/><ProfileName page={page} person={person}/></div>
       </div>
       <h3 className="sub">Signing in</h3>
       <div className="card settings">

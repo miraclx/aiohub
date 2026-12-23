@@ -1360,8 +1360,11 @@ await sheet.getByRole('button', {name: 'Close'}).click();
   // Her own limit as hours of watching, never as a share of the hub’s budget, which is the manager’s alone.
   assert.match(await own.locator('p').innerText(), /^Set by whoever runs the hub\./); assert.equal(await own.getByText(/budget|%/).count(), 0);
   // Their name in the hub is theirs to choose, shown only to them; the app login name stays under Connect.
-  const named = guest.locator('.setting', {has: guest.getByRole('heading', {name: 'Display name', exact: true})}); await named.getByText('Shown to other people in the hub and in apps. Your app login stays your given name.', {exact: true}).waitFor();
-  assert.equal(await named.locator('input').count(), 1); assert.equal(await named.locator('input').getAttribute('placeholder'), (await (await guest.request.get(BASE + '/api/state')).json()).hub.people[0].name);
+  await guest.locator('.you-profile').getByRole('button', {name: 'Edit display name'}).click();
+  await guest.locator('.you-profile').getByText('Shown to other people in the hub and in apps. Your app login stays your given name.', {exact: true}).waitFor();
+  const nameInput = guest.locator('.you-profile').getByLabel('Display name', {exact: true});
+  assert.equal(await nameInput.count(), 1); assert.equal(await nameInput.getAttribute('placeholder'), (await (await guest.request.get(BASE + '/api/state')).json()).hub.people[0].name);
+  await nameInput.press('Escape'); await guest.locator('.you-profile').getByRole('button', {name: 'Edit display name'}).waitFor();
   for (const size of SIZES) await looked(guest, '5h-own-daily-limit', ...size);
   sqlLocal(`UPDATE hubs SET data = '${was.replace(/'/g, "''")}', version = version + 1`);
 }
@@ -3377,7 +3380,7 @@ await nobody.getByText('It signs in as Ada Two in a few seconds.', {exact: true}
   await guest.getByRole('button', {name: 'Rotate', exact: true}).click(); const rotateAsk = guest.getByRole('dialog', {name: 'Rotate your app password?'}); await rotateAsk.waitFor();
   await rotateAsk.getByText('Every app signed in as you is signed out. The old password stops working, and the username stays the same. Sign in again with the new password.', {exact: true}).waitFor(); await rotateAsk.getByRole('button', {name: 'Cancel'}).click();
   const pinRow = guest.locator('.card.circles-pin .setting').filter({hasText: 'Profile PIN'});
-  await pinRow.getByLabel('Profile PIN').fill('1234'); await pinRow.getByRole('button', {name: 'Set'}).click(); await toast(guest).filter({hasText: 'Profile PIN set'}).waitFor(); await guest.getByRole('heading', {name: 'Remove PIN'}).waitFor();
+  await pinRow.getByLabel('Profile PIN').fill('1234'); await pinRow.getByRole('button', {name: 'Set'}).click(); await toast(guest).filter({hasText: 'Profile PIN set'}).waitFor(); await pinRow.getByRole('button', {name: 'Remove', exact: true}).waitFor();
   // The personal login has its own Quick Connect block, with no PIN field (PINs are only for circles) and no circle dropdown.
   assert.equal(await guest.getByLabel('Circle on the TV').count(), 0);
   const personal = await tvAsks(); await guest.getByLabel('Quick Connect code').fill(personal.Code); await guest.getByRole('button', {name: 'Approve'}).click();
@@ -3416,7 +3419,7 @@ await nobody.getByText('It signs in as Ada Two in a few seconds.', {exact: true}
   // The manager sees the same Connect tab for Ada, and administers her circles fully: login, invites, adding people, order and cleanup.
   await owner.goto(BASE + '/#/person/ada/connect'); await owner.reload(); await owner.getByRole('heading', {name: 'Connect', exact: true}).waitFor(); await owner.getByRole('heading', {name: 'Ada’s app login', exact: true}).waitFor();
   assert.equal(await owner.getByRole('heading', {name: 'Profile PIN', exact: true}).count(), 0); assert.equal(await owner.getByLabel('Circle on the TV').count(), 0); await owner.locator('.accounts li', {hasText: 'Family TV'}).getByRole('button', {name: 'Open Family TV'}).click();
-  const adminSheet = owner.getByRole('dialog', {name: 'Family TV'}); await adminSheet.waitFor(); await adminSheet.locator('.creds code').filter({hasText: /^circle-family-tv$/}).waitFor(); await adminSheet.getByRole('button', {name: 'Rotate', exact: true}).waitFor(); await adminSheet.getByRole('heading', {name: 'Invite people'}).waitFor(); await adminSheet.getByRole('heading', {name: 'Add people', exact: true}).waitFor(); await adminSheet.getByRole('heading', {name: 'Cleanup', exact: true}).waitFor();
+  const adminSheet = owner.getByRole('dialog', {name: 'Family TV'}); await adminSheet.waitFor(); await adminSheet.locator('.creds code').filter({hasText: /^circle-family-tv$/}).waitFor(); await adminSheet.getByRole('button', {name: 'Rotate', exact: true}).waitFor(); await adminSheet.getByRole('heading', {name: 'Invite people'}).waitFor(); await adminSheet.getByRole('heading', {name: 'Cleanup', exact: true}).waitFor();
   if (shots) {await owner.setViewportSize({width: 1280, height: 900}); await owner.waitForTimeout(250); await owner.screenshot({path: `${shots}/circle-admin-sheet-wide.png`}); await owner.setViewportSize({width: 390, height: 844});}
   await adminSheet.getByRole('button', {name: 'Remove Bo from Family TV'}).click(); const removeAsk = owner.getByRole('dialog', {name: 'Remove Bo from Family TV?'}); await removeAsk.getByRole('button', {name: 'Remove'}).click(); await toast(owner).filter({hasText: 'Bo removed from Family TV'}).waitFor();
   await adminSheet.getByRole('heading', {name: 'Bo', exact: true}).waitFor({state: 'detached'}); await adminSheet.getByRole('button', {name: 'Close'}).click();
@@ -3435,7 +3438,7 @@ await nobody.getByText('It signs in as Ada Two in a few seconds.', {exact: true}
   await owner.goto(BASE + '/#/'); await owner.reload(); await owner.locator('section.circles-admin .accounts li', {hasText: 'Kids TV'}).getByText('You manage this', {exact: true}).waitFor();
   await owner.locator('section.circles-admin .accounts li', {hasText: 'Kids TV'}).getByRole('button', {name: 'Open Kids TV'}).click(); const managedAgain = owner.getByRole('dialog', {name: 'Kids TV'}); await managedAgain.getByRole('heading', {name: 'Cleanup', exact: true}).waitFor();
   // A circle can be renamed without changing its app username.
-  await managedAgain.getByLabel('Circle name', {exact: true}).fill('Kids Room'); await managedAgain.getByRole('button', {name: 'Save', exact: true}).click(); await toast(owner).filter({hasText: 'Circle renamed'}).waitFor();
+  await managedAgain.getByLabel('Circle name', {exact: true}).fill('Kids Room'); await managedAgain.getByLabel('Circle name', {exact: true}).blur(); await toast(owner).filter({hasText: 'Circle renamed'}).waitFor();
   const renamedSheet = owner.getByRole('dialog', {name: 'Kids Room'}); await renamedSheet.waitFor(); assert.equal(await renamedSheet.locator('.creds code').filter({hasText: /^circle-kids-tv$/}).count(), 1);
   await renamedSheet.getByRole('button', {name: 'Delete', exact: true}).click(); const deleteManaged = owner.getByRole('dialog', {name: 'Delete Kids Room?'}); await deleteManaged.getByRole('button', {name: 'Delete', exact: true}).click(); await toast(owner).filter({hasText: 'Circle deleted'}).waitFor(); await renamedSheet.waitFor({state: 'detached'});
   // The old Devices address still opens Connect; Circles is gone.
@@ -3443,18 +3446,24 @@ await nobody.getByText('It signs in as Ada Two in a few seconds.', {exact: true}
   await owner.goto(BASE + '/#/person/ada/circles'); await owner.reload(); assert.equal(await owner.getByRole('heading', {name: 'Connect', exact: true}).count(), 0);
   // A person's chosen display name shows only to them; the manager sees it beside the name they gave them.
   await guest.goto(BASE + '/#/me/you'); await guest.reload(); await guest.getByRole('heading', {name: 'Signing in', exact: true}).waitFor(); await guest.getByRole('heading', {name: 'Watching', exact: true}).waitFor();
-  const aliasRow = guest.locator('.setting').filter({has: guest.getByLabel('Display name', {exact: true})});
-  await aliasRow.getByLabel('Display name', {exact: true}).fill('Addie'); await aliasRow.getByLabel('Display name', {exact: true}).blur(); await toast(guest).filter({hasText: 'Display name saved'}).waitFor();
+  await guest.locator('.you-profile').getByRole('button', {name: 'Edit display name'}).click();
+  const nameInput = guest.locator('.you-profile').getByLabel('Display name', {exact: true});
+  await nameInput.fill('Addie'); await nameInput.blur(); await toast(guest).filter({hasText: 'Display name saved'}).waitFor();
   assert.equal(await guest.locator('.person-head h1').textContent(), 'Addie');
+  assert.equal(await guest.locator('.you-profile .profile-name-button span').textContent(), 'Addie');
   await owner.goto(BASE + '/#/person/ada'); await owner.reload(); assert.equal(await owner.locator('.person-head h1').textContent(), 'Ada (Addie)');
   await owner.goto(BASE + '/#/'); await owner.reload(); await owner.locator('.person-text strong', {hasText: 'Ada (Addie)'}).waitFor();
-  await guest.reload(); await guest.goto(BASE + '/#/me/you'); await guest.reload(); const clearRow = guest.locator('.setting').filter({has: guest.getByLabel('Display name', {exact: true})}); await clearRow.getByLabel('Display name', {exact: true}).fill(''); await clearRow.getByLabel('Display name', {exact: true}).blur(); await toast(guest).filter({hasText: 'Display name cleared'}).waitFor();
+  await guest.reload(); await guest.goto(BASE + '/#/me/you'); await guest.reload();
+  await guest.locator('.you-profile').getByRole('button', {name: 'Edit display name'}).click();
+  const clearInput = guest.locator('.you-profile').getByLabel('Display name', {exact: true});
+  await clearInput.fill(''); await clearInput.blur(); await toast(guest).filter({hasText: 'Display name cleared'}).waitFor();
   // A preset picture shows in the hub and in apps; clearing it goes back to the initial.
-  await guest.getByRole('button', {name: 'Pick a character', exact: true}).click(); const pictures = guest.getByRole('dialog', {name: 'Choose a character'}); await pictures.waitFor();
+  await guest.getByRole('button', {name: 'Edit picture', exact: true}).click(); const pictures = guest.getByRole('dialog', {name: 'Picture'}); await pictures.waitFor();
   await pictures.getByRole('button', {name: 'Open Peeps · Ada'}).click(); await toast(guest).filter({hasText: 'Picture saved'}).waitFor(); await pictures.waitFor({state: 'detached'});
   assert.match(await guest.locator('.you-id img.avatar').getAttribute('src'), /\/avatars\/open-peeps-ada\.png$/);
   await owner.goto(BASE + '/#/person/ada'); await owner.reload(); assert.match(await owner.locator('.person-head img.avatar').getAttribute('src'), /\/avatars\/open-peeps-ada\.png$/);
-  await guest.goto(BASE + '/#/me/you'); await guest.reload(); await guest.getByRole('button', {name: 'Use initial', exact: true}).click(); await toast(guest).filter({hasText: 'Picture cleared'}).waitFor(); assert.equal(await guest.locator('.you-id img.avatar').count(), 0);
+  await guest.goto(BASE + '/#/me/you'); await guest.reload(); await guest.getByRole('button', {name: 'Edit picture', exact: true}).click();
+  const clearPicture = guest.getByRole('dialog', {name: 'Picture'}); await clearPicture.getByRole('button', {name: 'Use initial', exact: true}).click(); await toast(guest).filter({hasText: 'Picture cleared'}).waitFor(); assert.equal(await guest.locator('.you-id img.avatar').count(), 0);
   // Browse packs: pack chips and source tabs set a remote picture URL.
   const packsData = {nuvio: [{id: 'quinn', name: 'Quinn', category: 'portraits', url: 'https://example.test/quinn.png', file: 'portraits/quinn.png'}], jellyfin: [
     {id: 'nf', name: 'Netflix', items: [{id: 'nf-1', name: 'One Piece', url: 'https://example.test/one-piece.png', file: 'nf-1.png'}]},
@@ -3462,11 +3471,12 @@ await nobody.getByText('It signs in as Ada Two in a few seconds.', {exact: true}
   ]};
   await guest.route('https://aio-avatars.miraclx.workers.dev/packs.json', route => route.fulfill({status: 200, contentType: 'application/json', headers: {'access-control-allow-origin': '*'}, body: JSON.stringify(packsData)}));
   await guest.route('https://example.test/**', route => route.fulfill({status: 200, contentType: 'image/png', body: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64')}));
-  await guest.getByRole('button', {name: 'Browse packs', exact: true}).click(); const packs = guest.getByRole('dialog', {name: 'Browse packs'}); await packs.waitFor();
+  await guest.getByRole('button', {name: 'Edit picture', exact: true}).click(); const packs = guest.getByRole('dialog', {name: 'Picture'}); await packs.waitFor();
+  await packs.getByRole('radio', {name: 'Browse packs', exact: true}).click();
   await packs.getByRole('button', {name: 'Netflix', exact: true}).click(); await packs.getByRole('button', {name: 'Disney+', exact: true}).click(); await packs.getByRole('button', {name: 'Mickey', exact: true}).waitFor();
   await packs.getByRole('button', {name: 'Nuvio', exact: true}).click(); await packs.getByRole('button', {name: 'Quinn', exact: true}).click(); await toast(guest).filter({hasText: 'Picture saved'}).waitFor(); await packs.waitFor({state: 'detached'});
   assert.equal(await guest.locator('.you-id img.avatar').getAttribute('src'), 'https://example.test/quinn.png');
-  await guest.getByRole('button', {name: 'Use initial', exact: true}).click(); await toast(guest).filter({hasText: 'Picture cleared'}).waitFor();
+  await guest.getByRole('button', {name: 'Edit picture', exact: true}).click(); const packsClear = guest.getByRole('dialog', {name: 'Picture'}); await packsClear.getByRole('button', {name: 'Use initial', exact: true}).click(); await toast(guest).filter({hasText: 'Picture cleared'}).waitFor();
   const circleId = await owner.evaluate(async () => (await (await fetch('/api/state')).json()).hub.circles?.find(one => one.name === 'Family TV')?.id ?? '');
   if (circleId) await owner.evaluate(async id => {await fetch(`/api/circles/${id}`, {method: 'DELETE'});}, circleId);
   await owner.evaluate(async () => {await fetch('/api/people/bo', {method: 'DELETE'});}); await guest.evaluate(async () => {await fetch('/api/people/ada/pin', {method: 'DELETE'});}); await bo.close();
