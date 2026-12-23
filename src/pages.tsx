@@ -169,7 +169,7 @@ function PackBrowser({current, busy, onPick}: {current?: string; busy: boolean; 
   useEffect(() => {
     let alive = true;
     setFailed(false);
-    void fetch(AVATAR_PACKS_URL, {cache: 'force-cache'}).then(async res => {
+    void fetch(AVATAR_PACKS_URL).then(async res => {
       if (!res.ok) throw new Error('packs');
       return await res.json() as PackManifest;
     }).then(got => {

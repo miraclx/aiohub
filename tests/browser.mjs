@@ -3479,7 +3479,7 @@ await nobody.getByText('It signs in as Ada Two in a few seconds.', {exact: true}
     {id: 'nf', name: 'Netflix', items: [{id: 'nf-1', name: 'One Piece', url: 'https://example.test/one-piece.png', file: 'nf-1.png'}]},
     {id: 'dp', name: 'Disney+', items: [{id: 'dp-1', name: 'Mickey', url: 'https://example.test/mickey.png', file: 'dp-1.png'}]},
   ]};
-  await guest.route('https://aio-avatars.miraclx.workers.dev/packs.json', route => route.fulfill({status: 200, contentType: 'application/json', headers: {'access-control-allow-origin': '*'}, body: JSON.stringify(packsData)}));
+  await guest.route('**/api/avatars', route => route.fulfill({status: 200, contentType: 'application/json', headers: {'access-control-allow-origin': '*'}, body: JSON.stringify(packsData)}));
   await guest.route('https://example.test/**', route => route.fulfill({status: 200, contentType: 'image/png', body: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64')}));
   await guest.getByRole('button', {name: 'Edit picture', exact: true}).click(); const packs = guest.getByRole('dialog', {name: 'Picture'}); await packs.waitFor();
   await packs.getByRole('radio', {name: 'Browse packs', exact: true}).click();

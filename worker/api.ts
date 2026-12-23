@@ -1,6 +1,6 @@
 // The site's own API: managers' accounts, the hub they run, and what an invited person may change about themselves.
 // What reaches the streaming server goes through ./native.
-import {isAvatarPreset, isAvatarUrl} from '../src/avatars';
+import {AVATAR_GALLERY_URL, isAvatarPreset, isAvatarUrl} from '../src/avatars';
 import {NO_ANSWER, carry, plan, sendingSince, synced} from './carry';
 import {skip, skippedOf} from './drift';
 import {ACCENTS, HUB_NEED, LEFT_SAID, MEMBER_KINDS, busySaid, heardNow, movedOn, hubNeedsOf, hubReached, inAbout, leftOf, needsOf as needsOfPeople, actsOn, untilReset, SIGNIN_LAST} from '../src/data';
@@ -2526,6 +2526,13 @@ async function routed(request: Request, env: Env, url: URL, ctx?: ExecutionConte
     if (method !== 'GET' && request.headers.get('origin') !== url.origin) bad(403, 'Not allowed');
     const body = method === 'GET' || method === 'DELETE' ? {} : await request.json().catch(() => bad(400, 'Not valid')) as Body;
     if (!body || typeof body !== 'object') bad(400, 'Not valid');
+    // Avatar packs: the manifest is fetched from the gallery by this site so a stale Home Screen CSP or a pack host without CORS
+    // cannot block the picture picker. Images themselves still come from their own https addresses.
+    if (first === 'avatars' && method === 'GET') {
+      const res = await fetch(AVATAR_GALLERY_URL, {headers: {accept: 'application/json', 'user-agent': 'AIOHub/1.0'}, signal: AbortSignal.timeout(10000)}).catch(() => null);
+      if (!res?.ok) return reply({message: 'Couldn’t load the avatar packs just now.'}, 502);
+      return new Response(await res.arrayBuffer(), {status: 200, headers: {'content-type': 'application/json; charset=utf-8', 'cache-control': 'public, max-age=300'}});
+    }
     if (first === 'open' && method === 'GET') {
       const signup = await hubCount(env) < Number(env.MAX_HUBS ?? 1), hub = newCode();
       // The setup code is asked only on the way in: with sign-up closed there is nothing to ask it for.
