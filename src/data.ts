@@ -290,9 +290,6 @@ export interface Hub {
      estimate in whole percent, the app this hub's requests came from most ('site' for this site, '' when not known), and the copy's
      other hubs together, when there are any. `assumed`: the allowance taken as the Free plan's, DAILY_REQUESTS being unset. */
   busy?: {share: number; top: string; others?: number; assumed?: number};
-  /* Manager only: plays people tried today that the gate turned away (worker/front.ts, noteBlocked), by person and reason:
-     their daily limit, the hub's daily budget, a pause, or watching together elsewhere. Counts only, never what was playing. */
-  blocked?: {person: string; why: 'limit' | 'hub' | 'paused' | 'together'; count: number; first: number; last: number}[];
   // The hub's database today, against the Free plan's reads (worker/reads.ts, readsOf): the manager's only, and only on the Free plan.
   reads?: {read: number; share: number; past: boolean};
   /* Trakt refusing the hub's own app (worker/trakt.ts, APP_REFUSED; manager only): its first and last 403 since a good answer (hubNeedsOf). */

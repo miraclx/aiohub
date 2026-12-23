@@ -418,8 +418,6 @@ const pauseQuery = (env: Env) => env.DB.prepare('SELECT at FROM runs WHERE job =
 const levelQuery = (env: Env, hub: string, person: string | null) => env.DB.prepare('SELECT person, total, done, home, failing, fault FROM level WHERE hub = ? AND work IS NOT NULL AND person = coalesce(?, person)').bind(hub, person);
 // A copy of their history owed for over a day to a setup made again that has not taken it in (history.ts): since when, never what.
 const owedQuery = (env: Env, hub: string, person: string | null) => env.DB.prepare('SELECT person, owed FROM server_history WHERE hub = ? AND owed > 0 AND owed < ? AND person = coalesce(?, person)').bind(hub, Date.now() - 86_400_000, person);
-/* Who the gate turned away today, for the manager's People page: by person and reason, counts only, newest last try first. */
-const blockedQuery = (env: Env, hub: string, day = today()) => env.DB.prepare('SELECT person, why, count, first, last FROM blocked WHERE day = ?1 AND hub = ?2 ORDER BY last DESC, person, why').bind(day, hub);
 /* An app that stopped reporting plays (Needs a look, src/data.ts, needsOf): by person and device, one with plays it did not report
    (rows.ts, interestRule and PLAYED: learned:D-DL-2) on SILENT_DAYS UTC days or more of the last week, and no play report from that device
    in it (a tick alone is no play report); with when it last sent one (`heard`, null for never). The manager's only: whose, never what.
@@ -541,27 +539,35 @@ const circleLogin = async (env: Env, hub: string, name: string): Promise<string>
   return login;
 };
 const circleLinkFor = (origin: string, token: string) => `${origin}/#/circle/${token}`;
+const CIRCLE_CODE_SECONDS = 600;
 const circleCode = async (env: Env, hub: string) => {
   for (let n = 0; n < 20; n++) {
-    const code = newCode();
+    const code = String(100000 + crypto.getRandomValues(new Uint32Array(1))[0] % 900000);
     if (!await env.DB.prepare('SELECT 1 FROM circle_links WHERE hub = ? AND code = ?').bind(hub, code).first()) return code;
   }
   return bad(500, 'Could not make a join code just now. Try again.');
 };
 async function newCircleLink(env: Env, hub: string, circle: string, origin: string) {
-  const token = newToken('ci'), code = await circleCode(env, hub);
+  const token = newToken('ci'), code = await circleCode(env, hub), at = now();
   await env.DB.batch([env.DB.prepare('DELETE FROM circle_links WHERE hub = ? AND circle = ?').bind(hub, circle),
-    env.DB.prepare('INSERT INTO circle_links (id, hub, circle, created, code) VALUES (?, ?, ?, ?, ?)').bind(await sha(token), hub, circle, now(), code), await putSecret(env, hub, `#circle:${circle}`, 'invite', token)]);
+    env.DB.prepare('INSERT INTO circle_links (id, hub, circle, created, code, code_expires) VALUES (?, ?, ?, ?, ?, ?)').bind(await sha(token), hub, circle, at, code, at + CIRCLE_CODE_SECONDS), await putSecret(env, hub, `#circle:${circle}`, 'invite', token)]);
   return {link: circleLinkFor(origin, token), code};
+}
+async function newCircleCode(env: Env, hub: string, circle: string, origin: string) {
+  const token = await getSecret<string>(env, hub, `#circle:${circle}`, 'invite');
+  if (!token) return await newCircleLink(env, hub, circle, origin);
+  const code = await circleCode(env, hub), at = now();
+  const updated = await env.DB.prepare('UPDATE circle_links SET code = ?, code_expires = ? WHERE id = ? AND hub = ? AND circle = ?').bind(code, at + CIRCLE_CODE_SECONDS, await sha(token), hub, circle).run();
+  return updated.meta.changes ? {link: circleLinkFor(origin, token), code} : await newCircleLink(env, hub, circle, origin);
 }
 async function circleLinkOf(env: Env, hub: string, circle: string, origin: string) {
   const token = await getSecret<string>(env, hub, `#circle:${circle}`, 'invite');
   if (token) {
-    const row = await env.DB.prepare('SELECT code FROM circle_links WHERE id = ? AND hub = ? AND circle = ?').bind(await sha(token), hub, circle).first<{code: string}>();
+    const row = await env.DB.prepare('SELECT code, code_expires FROM circle_links WHERE id = ? AND hub = ? AND circle = ?').bind(await sha(token), hub, circle).first<{code: string; code_expires: number}>();
     if (row) {
-      if (row.code) return {link: circleLinkFor(origin, token), code: row.code};
+      if (row.code && row.code_expires > now()) return {link: circleLinkFor(origin, token), code: row.code};
       const code = await circleCode(env, hub);
-      await env.DB.prepare('UPDATE circle_links SET code = ? WHERE id = ? AND hub = ? AND circle = ?').bind(code, await sha(token), hub, circle).run();
+      await env.DB.prepare('UPDATE circle_links SET code = ?, code_expires = ? WHERE id = ? AND hub = ? AND circle = ?').bind(code, now() + CIRCLE_CODE_SECONDS, await sha(token), hub, circle).run();
       return {link: circleLinkFor(origin, token), code};
     }
   }
@@ -625,8 +631,8 @@ async function circleAction(request: Request, env: Env, who: Who, id: string | u
     if (!who.person) bad(403, 'Join a circle on your own page, signed in as yourself.');
     const code = String(body.code ?? '').trim().toLowerCase(), keys: [string, number][] = [[`circle-code:${hub}:${who.person}`, 8]];
     if (await blocked(env, keys)) bad(429, 'Too many tries. Wait ten minutes.');
-    if (!/^[a-z0-9]{6}$/.test(code)) {await failed(env, keys); bad(404, 'No circle has that code. Check it with whoever shared it.');}
-    const found = await env.DB.prepare('SELECT l.circle, c.name FROM circle_links l JOIN circles c ON c.hub = l.hub AND c.id = l.circle WHERE l.hub = ? AND l.code = ?').bind(hub, code).first<{circle: string; name: string}>() ?? (await failed(env, keys), bad(404, 'No circle has that code. Check it with whoever shared it.'));
+    if (!/^\d{6}$/.test(code)) {await failed(env, keys); bad(404, 'That join code is wrong or has expired.');}
+    const found = await env.DB.prepare('SELECT l.circle, c.name FROM circle_links l JOIN circles c ON c.hub = l.hub AND c.id = l.circle WHERE l.hub = ? AND l.code = ? AND l.code_expires > ?').bind(hub, code, now()).first<{circle: string; name: string}>() ?? (await failed(env, keys), bad(404, 'That join code is wrong or has expired.'));
     if (found) {
       const member = !!(await env.DB.prepare('SELECT 1 FROM circle_members WHERE hub = ? AND circle = ? AND person = ?').bind(hub, found.circle, who.person).first());
       if (!member) await env.DB.prepare('INSERT INTO circle_members (hub, circle, person, joined, position) VALUES (?, ?, ?, ?, ?)').bind(hub, found.circle, who.person, now(), await nextMemberPos(env, hub, found.circle)).run();
@@ -683,6 +689,10 @@ async function circleAction(request: Request, env: Env, who: Who, id: string | u
   if (action === 'link' && (method === 'GET' || method === 'POST')) {
     if (!canManage) bad(403, 'Only whoever manages this circle can share this circle.');
     return method === 'POST' ? await newCircleLink(env, hub, id, origin) : await circleLinkOf(env, hub, id, origin);
+  }
+  if (action === 'code' && method === 'POST') {
+    if (!canManage) bad(403, 'Only whoever manages this circle can share this circle.');
+    return await newCircleCode(env, hub, id, origin);
   }
   if (action === 'invites' && method === 'POST') {
     if (!canManage) bad(403, 'Only whoever manages this circle can invite people.');
@@ -824,7 +834,7 @@ async function state(env: Env, given: Who) {
   // Every Home in the hub kept as its changes before a page reads it, so the page only ever works on those (homes.ts).
   const who = await unsettledIn(env, given.hub.id, given.hub.data) ? {...given, hub: {...given.hub, data: await settle(env, given.hub.id)}} : given;
   const hub = who.hub, data = JSON.parse(hub.data) as HubData, mine = who.person;
-  const [groups, people, devices, owner, ready, keys, passkeys, traktLinks, listKeys, jobs, plays, picked, shelves, seeNows, syncs, waits, tolds, favs, passkeyCounts, levels, counts, blockedRows, rate, shares, trouble, kept, streamed, owedRows, silentRows, signinRows, readRows, appRows, pushRows, circleRows, memberRows, managerRows, inviteRows, pinRow, ...queued] = await env.DB.batch([
+  const [groups, people, devices, owner, ready, keys, passkeys, traktLinks, listKeys, jobs, plays, picked, shelves, seeNows, syncs, waits, tolds, favs, passkeyCounts, levels, counts, rate, shares, trouble, kept, streamed, owedRows, silentRows, signinRows, readRows, appRows, pushRows, circleRows, memberRows, managerRows, inviteRows, pinRow, ...queued] = await env.DB.batch([
     env.DB.prepare('SELECT id, name, data, version FROM groups WHERE hub = ? ORDER BY created, id').bind(hub.id),
     mine ? env.DB.prepare('SELECT id, grp, name, data, joined, paused, version, theme, accent FROM people WHERE hub = ? AND id = ?').bind(hub.id, mine) : env.DB.prepare('SELECT id, grp, name, data, joined, paused, version, created, left_at, together_open FROM people WHERE hub = ? ORDER BY created, id').bind(hub.id),
     mine ? env.DB.prepare('SELECT ref, person, app, name, seen, place, net FROM devices WHERE hub = ? AND person = ? ORDER BY seen DESC').bind(hub.id, mine) : env.DB.prepare('SELECT ref, person, app, name, seen, place, net FROM devices WHERE hub = ? ORDER BY seen DESC').bind(hub.id),
@@ -893,8 +903,6 @@ async function state(env: Env, given: Who) {
     // Today's requests on this whole copy and this hub's people, for the busy-day warning and who is past their daily limit
     // (requests.ts): the manager's own view only.
     mine ? env.DB.prepare('SELECT 1 WHERE 0') : busyQuery(env, hub.id),
-    // Plays people tried today that the gate turned away, for the manager only (front.ts, noteBlocked).
-    mine ? env.DB.prepare('SELECT 1 WHERE 0') : blockedQuery(env, hub.id),
     // Requests per hour of watching on this hub lately (requests.ts, rateAsk: kept ten minutes by each running copy), for what a daily limit buys: one number, the same for
     // everyone on the hub.
     rateAsk(env, hub.id),
@@ -1003,8 +1011,6 @@ async function state(env: Env, given: Who) {
       ...(mine ? {} : {usual: {aiostreams: env.UP_ORIGIN ?? '', aiometadata: env.AIOM_ORIGIN ?? ''}}),
       // A busy day, past 60% of the site's allowance (DAILY_REQUESTS, requests.ts): for the manager only, and only then.
       ...(mine ? {} : (busy => busy ? {busy} : {})(busyOf(env, counts.results as CountRow[], hub.id))),
-      // Plays the gate turned away today (front.ts, noteBlocked): for the manager only, when there are any.
-      ...(mine || !blockedRows.results.length ? {} : {blocked: blockedRows.results as Hub['blocked']}),
       // The database's reads today against the Free plan's (reads.ts): for the manager only, and only on the Free plan.
       ...(mine ? {} : (reads => reads ? {reads} : {})(readsOf(env, readRows.results))),
       ...(mine ? {} : (app => app ? {traktApp: app} : {})(appOf(appRows.results))),
@@ -1187,7 +1193,7 @@ async function removePerson(env: Env, who: Who, id: string) {
   forgetSeats(who.hub.id, id);
   const circles = await forgetCircles(env, who.hub.id, id);
   for (const person of circles.forget) forgetSeats(who.hub.id, person);
-  await env.DB.batch([...forget(env, who.hub.id, id), ...circles.writes, ...['kept', 'kept_people', 'server_history'].map(table => env.DB.prepare(`DELETE FROM ${table} WHERE hub = ? AND person = ?`).bind(who.hub.id, id)), env.DB.prepare('DELETE FROM plays WHERE hub = ? AND person = ?').bind(who.hub.id, id), env.DB.prepare('DELETE FROM starts WHERE hub = ? AND person = ?').bind(who.hub.id, id), env.DB.prepare('DELETE FROM fetches WHERE hub = ? AND person = ?').bind(who.hub.id, id), env.DB.prepare('DELETE FROM watchlist_taps WHERE hub = ? AND person = ?').bind(who.hub.id, id), env.DB.prepare('DELETE FROM sittings WHERE hub = ? AND person = ?').bind(who.hub.id, id), env.DB.prepare('DELETE FROM together_plays WHERE hub = ? AND person = ?').bind(who.hub.id, id), env.DB.prepare('DELETE FROM together_people WHERE hub = ? AND person = ?').bind(who.hub.id, id), env.DB.prepare('DELETE FROM clips WHERE hub = ? AND person = ?').bind(who.hub.id, id), env.DB.prepare('DELETE FROM subtitles WHERE hub = ? AND person = ?').bind(who.hub.id, id), env.DB.prepare('DELETE FROM blocked WHERE hub = ? AND person = ?').bind(who.hub.id, id), env.DB.prepare('DELETE FROM rows_keys WHERE hub = ? AND person = ?').bind(who.hub.id, id), env.DB.prepare('DELETE FROM rows_cache WHERE hub = ? AND person = ?').bind(who.hub.id, id), env.DB.prepare('DELETE FROM foryou WHERE hub = ? AND person = ?').bind(who.hub.id, id), env.DB.prepare('DELETE FROM pick_days WHERE hub = ? AND person = ?').bind(who.hub.id, id), env.DB.prepare('DELETE FROM years WHERE hub = ? AND person = ?').bind(who.hub.id, id), ...forgetTrakt(env, who.hub.id, id), env.DB.prepare("DELETE FROM ops WHERE hub = ? AND target = ? AND kind = 'carry'").bind(who.hub.id, id), env.DB.prepare('DELETE FROM sent WHERE hub = ? AND person = ?').bind(who.hub.id, id), env.DB.prepare('DELETE FROM level WHERE hub = ? AND person = ?').bind(who.hub.id, id), env.DB.prepare('DELETE FROM requests_people WHERE hub = ? AND person = ?').bind(who.hub.id, id), env.DB.prepare("DELETE FROM secrets WHERE hub = ? AND owner = ? AND kind NOT IN ('catalogs', 'catalogs-pending', 'catalogs-new', 'aiom', 'aiom-pending', 'aiom-new') AND substr(kind, 1, 5) NOT IN ('left:', 'aiom@')").bind(who.hub.id, id), env.DB.prepare('DELETE FROM people WHERE hub = ? AND id = ?').bind(who.hub.id, id)]);
+  await env.DB.batch([...forget(env, who.hub.id, id), ...circles.writes, ...['kept', 'kept_people', 'server_history'].map(table => env.DB.prepare(`DELETE FROM ${table} WHERE hub = ? AND person = ?`).bind(who.hub.id, id)), env.DB.prepare('DELETE FROM plays WHERE hub = ? AND person = ?').bind(who.hub.id, id), env.DB.prepare('DELETE FROM starts WHERE hub = ? AND person = ?').bind(who.hub.id, id), env.DB.prepare('DELETE FROM fetches WHERE hub = ? AND person = ?').bind(who.hub.id, id), env.DB.prepare('DELETE FROM watchlist_taps WHERE hub = ? AND person = ?').bind(who.hub.id, id), env.DB.prepare('DELETE FROM sittings WHERE hub = ? AND person = ?').bind(who.hub.id, id), env.DB.prepare('DELETE FROM together_plays WHERE hub = ? AND person = ?').bind(who.hub.id, id), env.DB.prepare('DELETE FROM together_people WHERE hub = ? AND person = ?').bind(who.hub.id, id), env.DB.prepare('DELETE FROM clips WHERE hub = ? AND person = ?').bind(who.hub.id, id), env.DB.prepare('DELETE FROM subtitles WHERE hub = ? AND person = ?').bind(who.hub.id, id), env.DB.prepare('DELETE FROM rows_keys WHERE hub = ? AND person = ?').bind(who.hub.id, id), env.DB.prepare('DELETE FROM rows_cache WHERE hub = ? AND person = ?').bind(who.hub.id, id), env.DB.prepare('DELETE FROM foryou WHERE hub = ? AND person = ?').bind(who.hub.id, id), env.DB.prepare('DELETE FROM pick_days WHERE hub = ? AND person = ?').bind(who.hub.id, id), env.DB.prepare('DELETE FROM years WHERE hub = ? AND person = ?').bind(who.hub.id, id), ...forgetTrakt(env, who.hub.id, id), env.DB.prepare("DELETE FROM ops WHERE hub = ? AND target = ? AND kind = 'carry'").bind(who.hub.id, id), env.DB.prepare('DELETE FROM sent WHERE hub = ? AND person = ?').bind(who.hub.id, id), env.DB.prepare('DELETE FROM level WHERE hub = ? AND person = ?').bind(who.hub.id, id), env.DB.prepare('DELETE FROM requests_people WHERE hub = ? AND person = ?').bind(who.hub.id, id), env.DB.prepare("DELETE FROM secrets WHERE hub = ? AND owner = ? AND kind NOT IN ('catalogs', 'catalogs-pending', 'catalogs-new', 'aiom', 'aiom-pending', 'aiom-new') AND substr(kind, 1, 5) NOT IN ('left:', 'aiom@')").bind(who.hub.id, id), env.DB.prepare('DELETE FROM people WHERE hub = ? AND id = ?').bind(who.hub.id, id)]);
   return {};
 }
 /* A person's stored choices, read fresh, and written back as a new version. */
@@ -2479,7 +2485,7 @@ async function removeHub(request: Request, env: Env, who: Who, body: Body) {
   const stays = await removePlayers(env, who.hub);
   if (stays.length && body.anyway !== true) bad(409, `${stays.map(one => `${one.count === 1 ? 'One setup' : `${one.count} setups`} on ${one.host}`).join(' and ')} could not be removed: the server did not confirm. Nothing else was deleted. Try again, or delete anyway and leave ${stays.reduce((all, one) => all + one.count, 0) === 1 ? 'it' : 'them'} there.`);
   const hub = who.hub.id;
-  await env.DB.batch([...['devices', 'plays', 'sittings', 'subtitles', 'starts', 'fetches', 'watchlist_taps', 'heard_fields', 'quick', 'secrets', 'rows_keys', 'trakt_outbox', 'rows_cache', 'drift', 'sync', 'favs', 'hearts', 'drops', 'sent', 'level', 'foryou', 'foryou_sync', 'pick_days', 'notices', 'person_passkeys', 'pushes', 'requests_people', 'blocked', 'server_minutes', 'server_trouble', 'server_people', 'stream_counts', 'shared_lists', 'kept', 'kept_people', 'server_history', 'answers', 'together', 'together_people', 'together_plays', 'clips', 'circles', 'circle_members', 'circle_managers', 'circle_invites', 'circle_links', 'circle_gates', 'person_pins', 'people', 'groups', 'ops', 'passkey_challenges'].map(table => env.DB.prepare(`DELETE FROM ${table} WHERE hub = ?`).bind(hub)), env.DB.prepare('DELETE FROM sessions WHERE hub = ? OR account = ?').bind(hub, who.account!.id),
+  await env.DB.batch([...['devices', 'plays', 'sittings', 'subtitles', 'starts', 'fetches', 'watchlist_taps', 'heard_fields', 'quick', 'secrets', 'rows_keys', 'trakt_outbox', 'rows_cache', 'drift', 'sync', 'favs', 'hearts', 'drops', 'sent', 'level', 'foryou', 'foryou_sync', 'pick_days', 'notices', 'person_passkeys', 'pushes', 'requests_people', 'server_minutes', 'server_trouble', 'server_people', 'stream_counts', 'shared_lists', 'kept', 'kept_people', 'server_history', 'answers', 'together', 'together_people', 'together_plays', 'clips', 'circles', 'circle_members', 'circle_managers', 'circle_invites', 'circle_links', 'circle_gates', 'person_pins', 'people', 'groups', 'ops', 'passkey_challenges'].map(table => env.DB.prepare(`DELETE FROM ${table} WHERE hub = ?`).bind(hub)), env.DB.prepare('DELETE FROM sessions WHERE hub = ? OR account = ?').bind(hub, who.account!.id),
     env.DB.prepare("DELETE FROM passkey_challenges WHERE hub = '' AND owner = ?").bind(who.account!.id),
     env.DB.prepare('DELETE FROM hubs WHERE id = ?').bind(hub), env.DB.prepare('DELETE FROM passkeys WHERE account = ?').bind(who.account!.id), env.DB.prepare('DELETE FROM accounts WHERE id = ?').bind(who.account!.id)]);
   // Player apps stop reaching it at once, not when this copy of the Worker next looks the hub up.

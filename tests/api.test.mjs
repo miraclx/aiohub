@@ -1210,8 +1210,6 @@ test('paused, a person or their whole group is offered one version that says it 
   await person(true);
   const play = await gated(await signIn()); assert.match(play, /^6a7e00006a7e0000[0-9a-f]{16}$/);
   await idle();
-  const stuck = ((await owner('GET', '/api/state')).body.hub.blocked ?? []).filter(row => row.person === 'ada' && row.why === 'paused');
-  assert.equal(stuck.length, 1, 'the manager sees who was turned away, and why'); assert.ok(stuck[0].count >= 1 && stuck[0].last >= stuck[0].first);
   // Not paused: the versions their server has, played from there.
   await person(false);
   const back = await signIn(), asked = fake.asked.length;
@@ -2831,7 +2829,7 @@ test('the servers’ uptime: asked of the tracker only when the card or picker o
   } finally {await vars({}); fake.uptime = undefined; fake.serverConfigs = undefined; sql("DELETE FROM rows_cache WHERE kind = 'uptime'");}
 });
 test('a daily limit: a share of the hub’s daily budget, set by the manager for a person, a group or the hub, the nearest one gives each person their own; past it browsing goes on and plays meet the gate in words of their own, counted exactly under a small limit; no budget, no limit', async () => {
-  sql('DELETE FROM requests; DELETE FROM requests_people; DELETE FROM blocked'); await vars({});
+  sql('DELETE FROM requests; DELETE FROM requests_people'); await vars({});
   const at = `/h/${hub.code}`, CLIP = `${BASE}/api/gate.mp4`, LIMIT = `${BASE}/api/limit.mp4`, GATE = '6a7e0000000000000000000000000000', day = new Date().toISOString().slice(0, 10);
   // Past the limit: that, and how long until the day starts again (src/data.ts, inAbout), worked out as the answer comes.
   const {inAbout, untilReset} = await bundled("export {inAbout, untilReset} from './src/data';");
@@ -2898,9 +2896,7 @@ test('a daily limit: a share of the hub’s daily budget, set by the manager for
   // Another person is unaffected. The manager sees who is past their limit; Ada's own page does not say it.
   await plays(await ben()); await idle();
   const now = await state(); assert.equal(now.people.find(one => one.id === 'ada').over, true); assert.equal(now.people.find(one => one.id === 'ben').over, undefined);
-  assert.deepEqual((now.blocked ?? []).filter(row => row.person === 'ada').map(row => row.why), ['limit']);
-  assert.ok(now.blocked[0].count >= 1, 'who tried and was turned away today');
-  assert.equal((await guest('GET', '/api/state')).body.hub.blocked, undefined); assert.equal((await guest('GET', '/api/state')).body.hub.people[0].over, undefined);
+  assert.equal((await guest('GET', '/api/state')).body.hub.people[0].over, undefined);
   // Add 10% today, the manager's alone: a tenth of her limit more, for today only, as often as asked. Yesterday's added counts for nothing
   // today. With it she plays until that is used too, at once (the running copy that added it holds her to it).
   sql(`UPDATE requests_people SET count = 5 WHERE day = '${day}' AND person = 'ada'; INSERT INTO requests_people (day, hub, person, count, extra) SELECT '${new Date(Date.now() - 86_400_000).toISOString().slice(0, 10)}', hub, 'ada', 0, 100 FROM requests_people WHERE day = '${day}' AND person = 'ada'`);
@@ -3187,15 +3183,21 @@ test('profile circles: a gate credential lists only its people, a person PIN is 
     assert.equal((await owner('POST', `/api/circles/${c1.id}/order`, {members: ['ada', 'ben']})).status, 200);
     assert.deepEqual((await owner('GET', '/api/state')).body.hub.circles.find(circle => circle.id === c1.id).members.map(member => member.id), ['ada', 'ben']);
     // A share link lets any signed-in hub person join without exposing the hub's people; rotating the link retires the old one.
-    const firstLink = await guest('GET', `/api/circles/${c1.id}/link`); assert.equal(firstLink.status, 200); assert.match(firstLink.body.link, /#\/circle\/ci[\w-]+$/); assert.match(firstLink.body.code, /^[a-z0-9]{6}$/);
+    const firstLink = await guest('GET', `/api/circles/${c1.id}/link`); assert.equal(firstLink.status, 200); assert.match(firstLink.body.link, /#\/circle\/ci[\w-]+$/); assert.match(firstLink.body.code, /^\d{6}$/);
     const firstToken = firstLink.body.link.split('/circle/')[1];
     assert.deepEqual((await benSite('POST', '/api/circles/link', {token: firstToken})).body, {circle: {id: c1.id, name: 'Test Circle'}, member: true});
-    // A short join code works the same way from Connect, and rotates with the link.
+    // A short-lived 6-digit join code works the same way from Connect, and a new link rotates both it and the link.
     assert.equal((await benSite('POST', '/api/circles/code', {code: 'zzzzzz'})).status, 404);
-    assert.deepEqual((await benSite('POST', '/api/circles/code', {code: firstLink.body.code.toUpperCase()})).body, {circle: {id: c1.id, name: 'Test Circle'}, joined: true, already: true});
+    assert.deepEqual((await benSite('POST', '/api/circles/code', {code: firstLink.body.code})).body, {circle: {id: c1.id, name: 'Test Circle'}, joined: true, already: true});
     assert.equal((await owner('POST', '/api/circles/code', {code: firstLink.body.code})).status, 403);
-    const secondLink = await guest('POST', `/api/circles/${c1.id}/link`, {}); assert.equal(secondLink.status, 200); assert.notEqual(secondLink.body.link, firstLink.body.link); assert.match(secondLink.body.code, /^[a-z0-9]{6}$/); assert.notEqual(secondLink.body.code, firstLink.body.code);
+    const secondLink = await guest('POST', `/api/circles/${c1.id}/link`, {}); assert.equal(secondLink.status, 200); assert.notEqual(secondLink.body.link, firstLink.body.link); assert.match(secondLink.body.code, /^\d{6}$/); assert.notEqual(secondLink.body.code, firstLink.body.code);
     assert.equal((await benSite('POST', '/api/circles/code', {code: firstLink.body.code})).status, 404);
+    // The code expires after ten minutes (circle_links.code_expires); reopening Link makes a fresh one while the link stays.
+    sql(`UPDATE circle_links SET code_expires = 0 WHERE circle = '${c1.id}'`);
+    assert.equal((await benSite('POST', '/api/circles/code', {code: secondLink.body.code})).status, 404, 'an expired code does not let anyone in');
+    const refreshed = await guest('GET', `/api/circles/${c1.id}/link`); assert.equal(refreshed.status, 200); assert.equal(refreshed.body.link, secondLink.body.link); assert.match(refreshed.body.code, /^\d{6}$/); assert.notEqual(refreshed.body.code, secondLink.body.code);
+    const freshCode = await guest('POST', `/api/circles/${c1.id}/code`, {}); assert.equal(freshCode.status, 200); assert.equal(freshCode.body.link, secondLink.body.link); assert.match(freshCode.body.code, /^\d{6}$/); assert.notEqual(freshCode.body.code, refreshed.body.code);
+    assert.deepEqual((await benSite('POST', '/api/circles/code', {code: freshCode.body.code})).body, {circle: {id: c1.id, name: 'Test Circle'}, joined: true, already: true});
     const linkToken = secondLink.body.link.split('/circle/')[1];
     assert.equal((await benSite('POST', '/api/circles/link', {token: firstToken})).status, 404);
     assert.equal((await owner('POST', '/api/circles/link', {token: linkToken})).status, 403);
@@ -3582,7 +3584,7 @@ test('the setups left behind, as leaving() weighs them (TEMPORARY, to 15 Jan 202
   } finally {sql(`DELETE FROM secrets WHERE kind LIKE 'left:lf-%'; UPDATE hubs SET data = '${was.replaceAll("'", "''")}' WHERE id = '${hubId}'`);}
 });
 test('the hub’s daily budget is a cap: at it, everyone’s new plays wait for the reset, whatever is left of their own share, browsing still answers; Add 10% today for the hub lets plays through; the reset clears it; no budget, no cap', async () => {
-  sql('DELETE FROM requests; DELETE FROM requests_people; DELETE FROM blocked'); await vars({});
+  sql('DELETE FROM requests; DELETE FROM requests_people'); await vars({});
   const at = `/h/${hub.code}`, {id} = sql(`SELECT id FROM hubs WHERE code = '${hub.code}'`)[0], day = new Date().toISOString().slice(0, 10), yesterday = new Date(Date.now() - 86_400_000).toISOString().slice(0, 10);
   const {inAbout, untilReset} = await bundled("export {inAbout, untilReset} from './src/data';");
   const spent = () => ['Today’s limit is reached.', `Back ${inAbout(untilReset(Date.now() / 1000))}.`], LIMIT = `${BASE}/api/limit.mp4`;
@@ -3606,7 +3608,6 @@ test('the hub’s daily budget is a cap: at it, everyone’s new plays wait for 
   // At the budget: Ada, far under her own share, meets the same gate and clip as someone past their limit; browsing still answers.
   used(1000); app = await ada();
   await gated(app); await idle();
-  assert.deepEqual(((await state()).blocked ?? []).map(row => [row.person, row.why]), [['ada', 'hub']]);
   assert.equal((await ask(app, 'GET', `/Users/${app.me}/Items/film-9`)).status, 200);
   assert.equal(sql(`SELECT coalesce(sum(count), 0) AS n FROM requests_people WHERE day = '${day}' AND person = 'ada'`)[0].n < 100, true, 'far under her own');
   // The manager's page: the hub reached it (Needs a look's hub line), no one is past their own; a person's page says none of it.

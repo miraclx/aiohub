@@ -74,20 +74,16 @@ main { display: block; }
 .nowrap { white-space: nowrap; }
 .server-trouble { display: flex; align-items: baseline; gap: 10px; margin: 0 0 18px; font-size: 14px; color: var(--muted); }
 .server-trouble .dot { flex: none; width: 8px; height: 8px; background: var(--danger); }
-.card.blocked { padding: 14px 16px; margin-bottom: 22px; }
-.card.blocked h3 { margin: 0 0 4px; font-size: 15px; }
-.card.blocked > p { margin: 0 0 10px; }
-.card.blocked > p.blocked-none { margin-bottom: 0; }
+.card.needs h3, .background .levels h3, .card.today > h3 { margin: 0 0 8px; font-size: 15px; }
 .pin-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .pin-actions .field-row { margin-top: 0; }
 .setting.column .pin-actions input:not([type=range]) { flex: 1 1 0; min-width: 0; width: auto; max-width: 160px; }
-.card.blocked ul { list-style: none; margin: 0; padding: 0; }
-.card.blocked li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; padding: 10px 0; }
-.card.blocked li + li { border-top: 1px solid var(--line); }
-.card.blocked li a { color: var(--text); font-weight: 600; }
-.card.blocked li span { color: var(--muted); font-size: 14px; }
-.card.blocked li small { color: var(--muted); font-size: 12px; margin-left: auto; white-space: nowrap; }
-.card.needs h3, .background .levels h3, .card.today > h3 { margin: 0 0 8px; font-size: 15px; }
+.sheet .stack > .segments button { flex: 1; }
+.circle-pick { padding: 16px; display: grid; gap: 10px; }
+.circle-pick h3 { font-size: 15px; }
+.circle-pick p { color: var(--muted); font-size: 14px; margin-top: 2px; }
+.circle-pick .show-pick { width: 100%; }
+.circle-pick-actions { display: flex; gap: 8px; flex-wrap: wrap; }
 .background .levels ul, .card.today ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
 .background .levels .level-head, .card.today .level-head { display: flex; justify-content: space-between; gap: 12px; }
 .card.today { margin-top: 14px; }
@@ -535,6 +531,12 @@ button.from.own:hover { text-decoration: underline; }
 /* Connect's circles: the empty note, the Profile PIN card under the list, and an invite-by-name row. */
 .circles-none { margin: 0 2px 10px; }
 .circles-pin { margin: 0 0 10px; }
+.circle-action-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 10px 14px; margin: 12px 0; }
+.circle-action-row > button { margin-left: auto; }
+.circle-join-inline { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0; }
+.circle-join-inline label { font-size: 14px; font-weight: 600; white-space: nowrap; }
+.circle-join-inline input { width: 130px; min-height: var(--tap) !important; }
+@media (max-width: 480px) { .circle-join-inline { flex: 1 1 100%; } .circle-action-row > button { margin-left: 0; width: 100%; } }
 .field-row.invite-row input { width: 180px !important; }
 .field-row.invite-row select { max-width: 180px; }
 .group.circles-admin { margin-top: 28px; }
@@ -1106,9 +1108,7 @@ label.sheet-sub { display: block; }
 
 .join-code-line { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 8px 0 0; }
 .join-code-line code { letter-spacing: .12em; font-weight: 600; }
-.circle-actions { display: grid; gap: 10px; margin-bottom: 12px; }
-.circle-actions .join-circle { margin-bottom: 0; }
-.join-circle .field-row input { max-width: 180px; }
+
 
 .avatar-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .avatar-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(58px, 1fr)); gap: 10px; padding: 4px 0 8px; }

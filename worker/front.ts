@@ -1480,16 +1480,6 @@ const [NOT_NOW, LATER] = made.clips.gate.lines, LIMIT_REACHED = made.clips.limit
 const PAUSED: Says = {lines: [NOT_NOW, LATER], video: NOT_NOW.slice(0, -1), audio: LATER.slice(0, -1), clip: CLIPS[GATE_CLIP]};
 /* Who tried to play and could not today, by hub, person and reason: one write a minute per reason in a running copy, counts only
    (worker/requests.ts prunes the days; worker/api.ts shows the current day to the manager). Never what was playing or the device. */
-type BlockedWhy = 'limit' | 'hub' | 'paused' | 'together';
-const NOTE_BLOCKED = 60_000, blockedNoted = new Map<string, number>();
-async function noteBlocked(env: Env, hub: string, person: string, why: BlockedWhy) {
-  const time = Date.now(), day = today(time), key = `${day}/${hub}/${person}/${why}`;
-  if (!TESTING(env) && time - (blockedNoted.get(key) ?? 0) < NOTE_BLOCKED) return;
-  if (blockedNoted.size > 4000) blockedNoted.clear();
-  blockedNoted.set(key, time);
-  const at = now();
-  await env.DB.prepare('INSERT INTO blocked (day, hub, person, why, count, first, last) VALUES (?1, ?2, ?3, ?4, 1, ?5, ?5) ON CONFLICT (day, hub, person, why) DO UPDATE SET count = blocked.count + 1, last = excluded.last').bind(day, hub, person, why, at).run();
-}
 function spent(): Says {
   const back = `Back ${inAbout(untilReset(Date.now() / 1000))}`;
   return {lines: [LIMIT_REACHED, `${back}.`], video: LIMIT_REACHED.slice(0, -1), audio: back, clip: CLIPS[LIMIT_CLIP]};
@@ -2600,8 +2590,6 @@ export async function front(request: Request, site: Env, ctx: ExecutionContext, 
     if (gateSays) {
       const gate = gateFor(url, lower, gateSays);
       if (gate) {
-        const why: BlockedWhy | '' = gateSays.together ? 'together' : seat.paused ? 'paused' : ownSpent ? 'limit' : hubSpent ? 'hub' : '';
-        if (why && gate.status !== 204 && !SEGMENTS.test(lower)) ctx.waitUntil(logged('blocked', noteBlocked(env, hub, seat.person, why)));
         const clip = gate.status === 200 && GATE_ANSWER.test(lower) ? /items\/([\w-]{1,80})\//.exec(lower)?.[1] : gate.status === 302 ? FETCH.exec(lower)?.[1] : '';
         if (clip) await clipServed(env, hub, seat.person, id, clip).catch(() => null);
         const heard = gate.status === 204 && !reading ? LEGACY.exec(path)?.[1] ?? (REPORTS[lower] ? reportOf(await request.text().catch(() => '')).item : '') : '';

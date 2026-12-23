@@ -161,7 +161,7 @@ export async function count(env: Env, request: Request) {
   }
   if (pruned !== day || TESTING(env)) {
     pruned = day; const before = today(Date.now() - 7 * 86_400_000);
-    statements.push(env.DB.prepare('DELETE FROM requests WHERE day < ?').bind(before), env.DB.prepare('DELETE FROM requests_people WHERE day < ?').bind(before), env.DB.prepare('DELETE FROM blocked WHERE day < ?').bind(before));
+    statements.push(env.DB.prepare('DELETE FROM requests WHERE day < ?').bind(before), env.DB.prepare('DELETE FROM requests_people WHERE day < ?').bind(before));
   }
   await env.DB.batch(statements);
 }
