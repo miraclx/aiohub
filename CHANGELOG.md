@@ -4,6 +4,7 @@ Newest first. Dates are the commit dates on `main`.
 
 ## 2026-12-24
 
+- Profile circles on Connect use `+ New circle` and `Join with code` in the split control, matching `+ New group` and `+ New circle` elsewhere.
 - Whoever runs the hub now sees whether each person has a profile PIN and can set, replace or remove it from that person’s Connect tab, without seeing the PIN itself. The `You manage this` badge is gone from the manager’s circle lists, where every circle is manageable, and stays on a person’s own Connect page.
 - DiceBear Animated pack credits link as `Open DiceBear` too, and `Choose for me` now sits under the category and count lines, just above the pictures.
 - The Connect sign-in details stack cleanly on phones: each code value takes a full line and the buttons sit together beneath it.

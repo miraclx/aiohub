@@ -535,7 +535,7 @@ button.from.own:hover { text-decoration: underline; }
 .circles-none { margin: 0 2px 10px; }
 .circles-pin { margin: 0 0 10px; }
 .circle-action-row { display: grid; gap: 10px; margin: 12px 0; }
-/* The dashed outline of a wide add button, split in two: Create | Join. */
+/* The dashed outline of a wide add button, split in two: + New circle | Join with code. */
 .circle-split { display: flex; align-items: stretch; overflow: hidden; border: 1px dashed var(--line); border-radius: 12px; background: transparent; }
 .circle-split button.ghost { flex: 1; min-height: var(--tap); padding: 8px 14px; border: 0; border-radius: 0; background: transparent; color: var(--muted); font-size: 14px; font-weight: 550; }
 .circle-split button.ghost + button.ghost { border-left: 1px dashed var(--line); }

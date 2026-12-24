@@ -87,13 +87,13 @@ A profile circle is a shared app login for a set of people, made from **Connect*
 own profile inside AIOStreams, with their own Home, history, settings and devices. A circle is only a gate: it doesn’t change
 anyone’s setup or play history.
 
-- **Make one** from **Connect → Create** under Profile circles. You get a circle username and password, shown in its card whenever
+- **Make one** from **Connect → + New circle** under Profile circles. You get a circle username and password, shown in its card whenever
   you open it.
 - **Invite people** by sharing its link, QR code or 6-character join code. The code works for 10 minutes from when it is made and
   can be used more than once until it expires; its line counts down and says **Expired** when it does. Only **New code** or **New
   link** makes a new one; **New link** also replaces the link. Whoever manages the circle can also invite someone directly by choosing
   them in the hub; that invitation waits on their page until they join or it is canceled.
-- **Join** from an invitation or link on your own page, or type the join code under **Connect → Profile circles → Join → Join with a code**.
+- **Join** from an invitation or link on your own page, or type the join code under **Connect → Profile circles → Join with code**.
   Members can leave at any time; the owner (and whoever runs the hub) can add, remove or reorder members. Leaving or being removed
   stops you playing through that circle, but that device stays in its circle picker so someone else’s profile can be picked without
   signing in again; other people’s devices stay signed in. If the owner leaves, ownership passes to the next member in order; the
