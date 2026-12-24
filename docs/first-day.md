@@ -94,9 +94,10 @@ anyone’s setup or play history.
   link** makes a new one; **New link** also replaces the link. Whoever manages the circle can also invite someone directly by choosing
   them in the hub; that invitation waits on their page until they join or it is canceled.
 - **Join** from an invitation or link on your own page, or type the join code under **Connect → Profile circles → Join with code**.
-  Members can leave at any time; the owner (and whoever runs the hub) can add, remove or reorder members. Leaving or being removed
+  Members can leave at any time; the owner can invite, remove or reorder members, and only whoever runs the hub can add someone
+  directly without an invitation. Leaving or being removed
   stops you playing through that circle, but that device stays in its circle picker so someone else’s profile can be picked without
-  signing in again; other people’s devices stay signed in. If the owner leaves, ownership passes to the next member in order; the
+  signing in again; other people’s devices stay signed in. To cut a device off completely, rotate the circle’s password. If the owner leaves, ownership passes to the next member in order; the
   last member leaving deletes the circle.
 - **Reorder** the people in a circle by dragging them where you manage the circle; that is the order the app’s profile picker uses.
 - **Rotate password** changes the circle’s password and signs out every device signed in through it. The username stays the same.

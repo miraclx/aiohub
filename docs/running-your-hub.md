@@ -178,7 +178,7 @@ their profile PIN on the site when one is set.
 **Profile circles** are shared app logins people can make from their own **Connect** tab, or you can make from **People** or a
 person’s **Connect** tab. Under **People** you see every circle and who belongs to it, can reorder circles, and can add or remove
 people, reorder them, invite by link or name, see and rotate its login and password, and delete it. Circle owners can do the same for
-their own circle. A person’s circle ownership passes to the next member in order when they leave; the last member leaving deletes the
+their own circle, except adding someone directly: they send an invitation, and only you can add someone without one. A person’s circle ownership passes to the next member in order when they leave; the last member leaving deletes the
 circle. You see whether someone has a profile PIN and can set, replace or remove it, but never see the PIN itself. A person’s chosen display name shows only to them, and beside their name for you.
 
 What you see, and what you never see, is the same list your people read: [Who sees what](first-day.md#who-sees-what).

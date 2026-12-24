@@ -1162,6 +1162,17 @@ notifications, GR the source graph, TS the test suite, VR the right file first, 
 - Code: `worker/api.ts` (personAction, foryou), `src/pages.tsx` (PersonSections), `tests/api.test.mjs`
 - Home: [features.md](features.md), Home and rows.
 
+### D-PE-8 Only the hub manager puts someone in a circle directly; a circle manager invites
+- Decided: 24 Dec, by the owner (approved with this batch of circle fixes).
+- Reason: any member can make a circle and so manage it, and anyone in a circle can be picked from its profile picker on the
+  circle's TV (with no PIN, nothing is asked). Adding someone directly asks them nothing, so a circle manager could add anyone in
+  the hub and then open their profile.
+- Rule: `POST /api/circles/<id>/members` (add now) is the hub manager's alone. A circle manager who is not the hub manager is
+  refused (403) and told to send an invitation; the person joins once they accept it on their page. The site offers Add now only to
+  the hub manager, and Send invite to every circle manager.
+- Code: `worker/api.ts` (circleAction), `src/pages.tsx` (CircleSheet), `tests/api.test.mjs`
+- Home: [features.md](features.md), Profile circles.
+
 ## Player state and pictures
 
 ### L-PL-01 Strand keeps state of its own
@@ -1422,6 +1433,17 @@ notifications, GR the source graph, TS the test suite, VR the right file first, 
   only what it gave. Nothing is built on it.
 - Code: none now (the count, its route /api/__report-tracks and its test are gone; its nine rows of counts, rows_cache person
   'report-tracks', stay until the owner says to delete them).
+
+### L-PL-11 Only Odin sends a version's RequiredHttpHeaders
+- Tags: players, odin, strand, nuvio, plezy, web, aiom, playback
+- Seen: measured by 24 Dec 2026 on the owner's hub, with AIOMetadata asked (EnableRequiredHttpHeaders) to pass on versions that
+  carry RequiredHttpHeaders: Odin sent the headers with the stream and played such a version; Strand, Nuvio, Plezy and the web
+  player listed it, sent none of them, and the play failed. Counts were not kept here.
+- So: asking for those versions helps Odin alone; for any other app it lists a version that cannot play, where without the flag
+  AIOMetadata leaves it out and the app picks one that plays.
+- Led to: the hub adds EnableRequiredHttpHeaders to PlaybackInfo (POST body and GET query) for Odin only, by the app name it signs in
+  with (`/^odin\b/i`).
+- Code: `worker/front.ts` (ODIN, PlaybackInfo's EnableRequiredHttpHeaders), `tests/api.test.mjs`
 
 ### D-SS-1 SubSource subtitles, with the hub's key, beside OpenSubtitles
 - Decided: 8 Dec, by the owner (approved the shape and has a key; he pastes it himself after deploy).

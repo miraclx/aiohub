@@ -5,6 +5,14 @@ Newest first. Dates are the commit dates on `main`.
 ## 2026-12-24
 
 - On a phone, sign-in details keep their action buttons aligned to the right under each value, so `Copy`, `Show` and `Rotate` line up at the edge.
+- Only whoever runs the hub can now add someone to a profile circle directly. A member who manages a circle sends an invitation
+  instead, and the person joins once they accept it, so nobody can be put in a circle (and picked on its TV) without their say. The
+  circle sheet offers Add now only to whoever runs the hub. learned:D-PE-8.
+- Versions that need RequiredHttpHeaders are now asked for in Odin alone, the one app that sends those headers. Strand, Nuvio, Plezy
+  and the web player no longer list a version that would only fail to play. learned:L-PL-11.
+- Leaving or removing someone from a circle now says what happens: their devices go back to the circle’s profile picker, and
+  changing the circle password with Rotate cuts a device off completely.
+- The `blocked` table is back, empty and unused, so rolling back to a version that reads it still works.
 - Profile circles on Connect use `+ New circle` and `Join with code` in the split control, matching `+ New group` and `+ New circle` elsewhere.
 - Whoever runs the hub now sees whether each person has a profile PIN and can set, replace or remove it from that person’s Connect tab, without seeing the PIN itself. The `You manage this` badge is gone from the manager’s circle lists, where every circle is manageable, and stays on a person’s own Connect page.
 - DiceBear Animated pack credits link as `Open DiceBear` too, and `Choose for me` now sits under the category and count lines, just above the pictures.
