@@ -10,6 +10,7 @@ Newest first. Dates are the commit dates on `main`.
   source’s pack when two share one, and says where each came from. A source that can’t be read is named in one line while the rest
   still show, and a broken manifest no longer stops the sheet. With no sources, the sheet offers a picture link. Each manifest is read
   to 4 MB at most. The gallery link now opens the gallery’s page instead of its list file. learned:D-PX-2.
+- On a phone, sign-in details keep their action buttons aligned to the right under each value, so `Copy`, `Show` and `Rotate` line up at the edge.
 - Only whoever runs the hub can now add someone to a profile circle directly. A member who manages a circle sends an invitation
   instead, and the person joins once they accept it, so nobody can be put in a circle (and picked on its TV) without their say. The
   circle sheet offers Add now only to whoever runs the hub. learned:D-PE-8.
