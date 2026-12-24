@@ -2839,7 +2839,7 @@ test('a daily limit: a share of the hub’s daily budget, set by the manager for
   const back = () => ['Today’s limit is reached.', `Back ${inAbout(untilReset(Date.now() / 1000))}.`], PAUSED = ['Not playing right now.', 'Try again later.'];
   const benPass = (await owner('GET', '/api/people/ben/signin')).body.password, benName = (await owner('GET', '/api/state')).body.hub.people.find(one => one.id === 'ben').name;
   let devices = 0;
-  const signIn = async (name, pw) => {const device = `limit-${++devices}`, got = await stranger('POST', `${at}/Users/AuthenticateByName`, {Username: name, Pw: pw}, {authorization: `MediaBrowser Client="Test", Device="TV", DeviceId="${device}"`}); assert.equal(got.status, 200); return {auth: `MediaBrowser Client="Test", Device="TV", DeviceId="${device}", Token="${got.body.AccessToken}"`, me: got.body.User.Id};};
+  const signIn = async (name, pw, client = 'Test') => {const device = `limit-${++devices}`, got = await stranger('POST', `${at}/Users/AuthenticateByName`, {Username: name, Pw: pw}, {authorization: `MediaBrowser Client="${client}", Device="TV", DeviceId="${device}"`}); assert.equal(got.status, 200); return {auth: `MediaBrowser Client="${client}", Device="TV", DeviceId="${device}", Token="${got.body.AccessToken}"`, me: got.body.User.Id};};
   const ada = () => signIn('Ada L', player), ben = () => signIn(benName, benPass);
   const ask = async (app, method, path, body, headers = {}) => {const got = await fetch(`${BASE}${at}${path}`, {method, redirect: 'manual', headers: {'content-type': 'application/json', authorization: app.auth, ...headers}, body: body === undefined ? undefined : JSON.stringify(body)}); const text = await got.text(); let json = null; try {json = JSON.parse(text);} catch {/* not json */} return {status: got.status, body: json, location: got.headers.get('location')};};
   const browse = async (app, times, headers = () => ({})) => {for (let i = 0; i < times; i++) assert.equal((await ask(app, 'GET', `/Users/${app.me}/Items/film-9`, undefined, headers(i))).status, 200);};
@@ -2864,10 +2864,16 @@ test('a daily limit: a share of the hub’s daily budget, set by the manager for
 
   // No limit anywhere and no allowance set: nothing gated, nothing said.
   let app = await ada(); await browse(app, 6); await plays(app);
-  // The hub asks AIOMetadata not to hide versions that carry RequiredHttpHeaders, generically for every app and addon.
-  assert.equal(fake.playbackBodies.at(-1)?.body, true, 'POST PlaybackInfo carries EnableRequiredHttpHeaders');
-  assert.equal(await versions(app) && (await ask(app, 'GET', '/Items/film-gate/PlaybackInfo?UserId=x')).status, 200);
-  assert.equal(fake.playbackBodies.at(-1)?.query, 'true', 'GET PlaybackInfo carries EnableRequiredHttpHeaders');
+  // The hub asks AIOMetadata not to hide versions that carry RequiredHttpHeaders only for Odin, the one app that sends them; any
+  // other app (Strand here, or the test app) is left without, so such a version stays hidden rather than listed and failing.
+  assert.equal(fake.playbackBodies.at(-1)?.body, undefined, 'POST PlaybackInfo from another app has no EnableRequiredHttpHeaders');
+  const odin = await signIn('Ada L', player, 'Odin'), strand = await signIn('Ada L', player, 'Strand');
+  await versions(odin); assert.equal(fake.playbackBodies.at(-1)?.body, true, 'POST PlaybackInfo from Odin carries EnableRequiredHttpHeaders');
+  assert.equal((await ask(odin, 'GET', '/Items/film-gate/PlaybackInfo?UserId=x')).status, 200);
+  assert.equal(fake.playbackBodies.at(-1)?.query, 'true', 'GET PlaybackInfo from Odin carries EnableRequiredHttpHeaders');
+  await versions(strand); assert.equal(fake.playbackBodies.at(-1)?.body, undefined, 'POST PlaybackInfo from Strand has no EnableRequiredHttpHeaders');
+  assert.equal((await ask(strand, 'GET', '/Items/film-gate/PlaybackInfo?UserId=x')).status, 200);
+  assert.equal(fake.playbackBodies.at(-1)?.query, null, 'GET PlaybackInfo from Strand has no EnableRequiredHttpHeaders');
   const before = await state(); assert.equal(before.busy, undefined); assert.ok(before.people.every(one => !one.over)); assert.deepEqual([before.budget, before.allowance, before.dailyBudget], [0, 0, 0]);
   // A share is a whole percent in steps of 5, up to 100; a budget a whole number of requests.
   for (const bad of [3, 105, -5, 12.5, '40']) assert.equal((await owner('PUT', '/api/hub', {...before, defaults: {...before.defaults, dailyShare: bad}, order: before.groups.map(one => one.id), v: before.v})).status, 400, String(bad));
@@ -3302,7 +3308,11 @@ test('profile circles: a gate credential lists only its people, a person PIN is 
     assert.equal((await owner('POST', `/api/circles/${c1.id}/members`, {person: benn.id})).status, 200);
     assert.equal((await benSite('GET', '/api/state')).body.hub.circles.some(circle => circle.id === c1.id), true);
     assert.equal((await owner('DELETE', `/api/circles/${c1.id}/members/ben`)).status, 200);
-    assert.equal((await guest('POST', `/api/circles/${c1.id}/members`, {person: benn.id})).status, 200);
+    // A member who manages a circle cannot put someone in it without their say: anyone can make a circle, and a profile in one can be
+    // picked on its TV, so that would open any profile in the hub. They invite instead; the hub manager still adds directly.
+    const memberAdd = await guest('POST', `/api/circles/${c1.id}/members`, {person: benn.id}); assert.equal(memberAdd.status, 403); assert.match(memberAdd.body.message, /invitation/);
+    assert.equal((await benSite('GET', '/api/state')).body.hub.circles.some(circle => circle.id === c1.id), false);
+    assert.equal((await owner('POST', `/api/circles/${c1.id}/members`, {person: benn.id})).status, 200);
     assert.equal((await benSite('GET', '/api/state')).body.hub.circles.some(circle => circle.id === c1.id), true);
     assert.equal((await guest('DELETE', `/api/circles/${c1.id}/members/ben`)).status, 200);
     assert.equal((await benSite('GET', '/api/state')).body.hub.circles.some(circle => circle.id === c1.id), false);

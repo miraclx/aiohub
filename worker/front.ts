@@ -2150,6 +2150,8 @@ const STRAND = /^strand\b/i;
    between two versions would make the app ask for one source by the other's Id: the hub would swap it back the wrong way and answer a
    different source than the one the app named. They still get the order (the version to follow first), never the exchange. */
 const AIOSTREAMS = /^AIOStreams\b/i;
+// The Odin app, by the name it signs in with: the one app that honours a version's RequiredHttpHeaders (PlaybackInfo, below).
+const ODIN = /^odin\b/i;
 function ownSubtitlesOut(text: string) {
   let answer: {MediaSources?: unknown; MediaStreams?: unknown}; try {answer = JSON.parse(text);} catch {return text;}
   const kept = (list: unknown) => Array.isArray(list) ? list.filter(track => !(track?.Type === 'Subtitle' && track.IsExternal !== true)) : list;
@@ -2624,10 +2626,11 @@ export async function front(request: Request, site: Env, ctx: ExecutionContext, 
   // library by library. So a watched list asked for under one of the person's own top-level libraries is answered from all of
   // what they have watched. Anything else under a parent (a show, a season, a folder) is passed on as asked.
   let search = url.search;
-  // Any stream addon may attach RequiredHttpHeaders (a Referer, say) to a version. AIOMetadata passes them on only when asked to
-  // with this flag; avoid that gate for every app request, and the app decides whether it honours RequiredHttpHeaders. Purely generic:
-  // nothing here knows which addon or header.
-  if (seat?.kind === VIA && PLAYBACK_INFO.test(lower)) {
+  // Any stream addon may attach RequiredHttpHeaders (a Referer, say) to a version. AIOMetadata hides such a version unless asked to
+  // pass it on with this flag, so the hub asks, but only for Odin: it is the one app that sends RequiredHttpHeaders with the stream.
+  // Strand, Nuvio, Plezy and the web player ignore them (measured), so for them such a version would be listed and then fail to play;
+  // left hidden, they pick one that plays (learned:L-PL-11). Purely generic otherwise: nothing here knows which addon or header.
+  if (seat?.kind === VIA && ODIN.test(seat.app) && PLAYBACK_INFO.test(lower)) {
     if (request.method === 'POST' && body) {
       try {
         const given = JSON.parse(body) as unknown;

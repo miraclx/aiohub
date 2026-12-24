@@ -399,7 +399,8 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](../c
   that person or the manager) asked when picked or switched inside a circle; the manager sees only whether one is set. The owner, and the manager for every circle, invites by link/QR or a reusable 6-character join code (`GET/POST
   /api/circles/:id/link`; `GET` returns the live code and its `expires` without rotating, `POST /api/circles/:id/code` or
   `POST /api/circles/:id/link` replaces it; entering it on Connect at `POST /api/circles/code` joins directly), or by choosing a person to
-  invite (pending invitation on that person’s page; can be declined or canceled), adds or removes members, reorders members
+  invite (pending invitation on that person’s page; can be declined or canceled), removes members (adding someone directly, with no
+  invitation, is the hub manager’s alone: learned:D-PE-8), reorders members
   (`POST /api/circles/:id/order`), rotates the password (username stays, gates and circle devices are revoked), renames, leaves or deletes.
   When a member leaves or is removed their circle device rows become 30-day picker gates instead of being deleted, so the affected device
   keeps roster/picker answers (`/AIOStreams/Users`, `/AIOStreams/Token`, `/Users/Me` and empty GETs/204 writes) and stays in the circle

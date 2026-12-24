@@ -448,9 +448,9 @@ function CircleSheet({page, circle, person, own = false, manager = false, onClos
     if (!member.manager) return changeManager(member, true);
     setAsk({title: `Remove ${member.name} as manager?`, body: `${member.name} stays in ${circle.name} and keeps their profile, but loses control of its login, invites, roster and cleanup.`, action: 'Remove manager', yes: () => changeManager(member, false)});
   };
-  const removeMember = (member: {id: string; name: string; manager?: boolean}) => setAsk({title: `Remove ${member.name} from ${circle.name}?`, body: member.manager ? 'They manage this circle and lose that role. Their app sessions for this circle are signed out. They stay in the hub.' : 'Their app sessions for this circle are signed out. They stay in the hub.', action: 'Remove', yes: () => act(live.call('DELETE', `${at}/members/${encodeURIComponent(member.id)}`), `${member.name} removed from ${circle.name}`)});
+  const removeMember = (member: {id: string; name: string; manager?: boolean}) => setAsk({title: `Remove ${member.name} from ${circle.name}?`, body: `${member.manager ? 'They manage this circle and lose that role. ' : ''}Their devices go back to this circle’s profile picker, so whoever else uses them can pick a profile. To cut a device off completely, change the circle password with Rotate. They stay in the hub.`, action: 'Remove', yes: () => act(live.call('DELETE', `${at}/members/${encodeURIComponent(member.id)}`), `${member.name} removed from ${circle.name}`)});
   const deleteCircle = () => setAsk({title: `Delete ${circle.name}?`, body: 'Its app sign-in and invite link stop working, and every device signed in through it is signed out. The people stay in the hub.', action: 'Delete', yes: () => act(live.call('DELETE', at), 'Circle deleted', true)});
-  const leaveBody = circle.members.length === 1 ? 'You are the only member, so the circle is deleted.' : 'Your devices for this circle are signed out. You can join again with a link or an invitation.';
+  const leaveBody = circle.members.length === 1 ? 'You are the only member, so the circle is deleted.' : 'Your devices go back to this circle’s profile picker, so whoever else uses them can pick a profile. To cut a device off completely, ask whoever manages the circle to change its password with Rotate. You can join again with a link or an invitation.';
   const leaveCircle = () => setAsk({title: `Leave ${circle.name}?`, body: leaveBody, action: 'Leave', yes: () => act(live.call('POST', `${at}/leave`, {}), `Left ${circle.name}`, true)});
   const reorder = canManage && circle.members.length > 1;
   return <>
@@ -512,9 +512,10 @@ function CircleSheet({page, circle, person, own = false, manager = false, onClos
               </div>
             </div>
             {candidates.length > 0 && <div className="card circle-pick">
-              <div><h3>Add or invite from the hub</h3><p>Pick people already in the hub. Add puts them in the circle now; Send invite asks them first.</p></div>
-              <PeoplePick people={choices} picked={picked.filter(id => candidates.some(who => who.id === id))} onChange={setPicked} label="People to add or invite" none="Pick people"/>
-              <div className="circle-pick-actions"><button type="button" className="primary" disabled={busy || !picked.length} onClick={() => addOrInvite(false)}>Add now</button><button type="button" className="ghost" disabled={busy || !picked.length} onClick={() => addOrInvite(true)}>Send invite</button></div>
+              {/* Add now is the hub manager's alone (worker/api.ts, circle members): a circle manager asks with an invitation. */}
+              <div><h3>{manager ? 'Add or invite from the hub' : 'Invite from the hub'}</h3><p>{manager ? 'Pick people already in the hub. Add puts them in the circle now; Send invite asks them first.' : 'Pick people already in the hub. They join once they accept the invitation on their page.'}</p></div>
+              <PeoplePick people={choices} picked={picked.filter(id => candidates.some(who => who.id === id))} onChange={setPicked} label={manager ? 'People to add or invite' : 'People to invite'} none="Pick people"/>
+              <div className="circle-pick-actions">{manager && <button type="button" className="primary" disabled={busy || !picked.length} onClick={() => addOrInvite(false)}>Add now</button>}<button type="button" className={manager ? 'ghost' : 'primary'} disabled={busy || !picked.length} onClick={() => addOrInvite(true)}>Send invite</button></div>
             </div>}
             {invites.length > 0 && <div className="card settings">
               {invites.map(waiting => <Setting key={waiting.id} title={waiting.name} hint="Invitation waiting on their page.">

@@ -756,8 +756,12 @@ async function circleAction(request: Request, env: Env, who: Who, id: string | u
     forgetSeats(hub, person);
     return {};
   }
+  /* Putting someone in a circle with no say of theirs is the hub manager's alone. Anyone in the hub can make a circle and so manage
+     one, and someone in a circle can be picked from its profile picker (with no PIN, nothing is asked), so a circle manager adding
+     anyone at will could open any profile in the hub. A circle manager sends an invitation instead, which the person accepts
+     (learned:D-PE-8). */
   if (action === 'members' && !rest && method === 'POST') {
-    if (!canManage) bad(403, 'Only whoever manages this circle can add people.');
+    if (!manager) bad(403, canManage ? 'Only whoever runs the hub can add someone directly. Send them an invitation instead, and they’re in once they accept.' : 'Only whoever runs the hub can add someone to a circle directly.');
     const person = typeof body.person === 'string' ? body.person.trim() : '', target = await env.DB.prepare("SELECT id, name, json_extract(data, '$.alias') AS alias FROM people WHERE hub = ? AND id = ? AND left_at = 0").bind(hub, person).first<{id: string; name: string; alias: string | null}>() ?? bad(404, 'That person is not in the hub.');
     if (got.members.some(member => member.person === target.id)) bad(409, `${personShown(target.name, target.alias, who.person ?? null)} is already in this circle.`);
     await env.DB.batch([env.DB.prepare('INSERT OR IGNORE INTO circle_members (hub, circle, person, joined, position) VALUES (?, ?, ?, ?, ?)').bind(hub, id, target.id, now(), await nextMemberPos(env, hub, id)), env.DB.prepare('DELETE FROM circle_invites WHERE hub = ? AND circle = ? AND person = ?').bind(hub, id, target.id)]);
