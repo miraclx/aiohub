@@ -4034,6 +4034,13 @@ test('countries and languages are a general chooser: every ISO country and langu
   assert.equal(french?.title, 'Shows in French'); assert.equal(french?.parts[0].part.params.with_original_language, 'fr');
   assert.equal(suggestionOf('country.zz.movies'), undefined);
 });
+test('one generated profile PNG serves the site and the apps: same name same bytes, different names different pictures', {skip: !process.features.typescript}, async () => {
+  const {registerHooks} = await import('node:module');
+  const hooks = registerHooks({load: (url, context, next) => url.endsWith('.json') ? {format: 'module', source: `export default ${readFileSync(new URL(url), 'utf8')}`, shortCircuit: true} : next(url, context)});
+  const {avatarPngBytes} = await import('../src/avatar.ts'); hooks.deregister();
+  const ada = await avatarPngBytes('Ada'), again = await avatarPngBytes('Ada'), ben = await avatarPngBytes('Ben');
+  assert.deepEqual([...ada.slice(0, 8)], [137, 80, 78, 71, 13, 10, 26, 10]); assert.ok(ada.length > 1000); assert.deepEqual(ada, again); assert.notDeepEqual(ada, ben);
+});
 test('Needs a look says someone reached today’s limit only while they can play: not while they are paused, nor while their group is (src/data.ts, pausedOf, the rule their apps go by), on the page and in what the manager is told alike', {skip: !process.features.typescript}, async () => {
   const {registerHooks} = await import('node:module');
   const hooks = registerHooks({load: (url, context, next) => url.endsWith('.json') ? {format: 'module', source: `export default ${readFileSync(new URL(url), 'utf8')}`, shortCircuit: true} : next(url, context)});

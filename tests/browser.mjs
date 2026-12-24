@@ -1971,7 +1971,9 @@ await owner.reload(); await owner.locator('.show-open').waitFor();
   assert.deepEqual(await start.evaluate(button => [button.className, getComputedStyle(button).opacity]), ['primary together-start', '0.45']);
   await keep(card, 'together-card-phone');
   await pick.locator('.show-open').click(); await panel.getByRole('searchbox', {name: 'Search people'}).waitFor();
-  assert.deepEqual(await panel.locator('li').evaluateAll(items => items.map(item => [item.querySelector('.avatar')?.textContent, item.querySelector('.show-name')?.textContent])), [['W', 'Wren']]);
+  await panel.locator('li img.avatar').first().waitFor();
+  assert.deepEqual(await panel.locator('li').evaluateAll(items => items.map(item => {const img = item.querySelector('img.avatar'); return [img?.tagName, !!img?.src.startsWith('data:image/png;base64,'), item.querySelector('.show-name')?.textContent];})), [['IMG', true, 'Wren']]);
+  assert.deepEqual(await panel.locator('li img.avatar').evaluate(img => img.decode().then(() => [img.naturalWidth, img.naturalHeight])), [256, 256]);
   await panel.getByRole('searchbox').fill('zzz'); await panel.getByText('Nothing matches “zzz”.').waitFor(); await panel.getByRole('searchbox').fill('');
   await panel.getByRole('checkbox', {name: 'Wren'}).check(); await keep(guest, 'together-pick-open-phone'); await guest.keyboard.press('Escape'); await panel.waitFor({state: 'hidden'});
   assert.deepEqual(await pick.locator('.show-chip').evaluateAll(items => items.map(item => item.getAttribute('aria-label'))), ['Remove Wren']);
@@ -1994,7 +1996,8 @@ await owner.reload(); await owner.locator('.show-open').waitFor();
   sqlLocal(`UPDATE people SET together_open = 1 WHERE hub = '${hubId}' AND id = 'wren'`);
   await owner.goto(BASE + '/#/activity'); await owner.reload(); const shared = owner.locator('.feed li', {hasText: 'Shared Evening'});
   await shared.first().waitFor(); assert.equal(await shared.count(), 1, 'one line for the play watched together');
-  assert.deepEqual(await shared.locator('.whose-badge.stacked .avatar').allTextContents(), ['A', 'W']);
+  await shared.locator('.whose-badge.stacked img.avatar').nth(1).waitFor();
+  assert.deepEqual(await shared.locator('.whose-badge.stacked .avatar').evaluateAll(items => items.map(item => [item.tagName, item.src.startsWith('data:image/png;base64,')])), [['IMG', true], ['IMG', true]]);
   const who = shared.getByRole('button', {name: 'Watched together: Ada and Wren'}), menu = shared.locator('.who-menu');
   assert.equal(await who.textContent(), 'Ada +1'); assert.equal(await who.getAttribute('aria-expanded'), 'false'); assert.equal(await shared.locator('.whose-many').count(), 1, 'the name and +1 are one button');
   await who.hover(); assert.equal(await who.evaluate(button => getComputedStyle(button, '::after').content), '"Ada and Wren"', 'every name in its tooltip');
@@ -3522,7 +3525,14 @@ await nobody.getByText('It signs in as Ada Two in a few seconds.', {exact: true}
   assert.equal(await guest.locator('.you-id img.avatar').getAttribute('src'), 'https://example.test/mickey.png');
   await owner.goto(BASE + '/#/person/ada'); await owner.reload(); assert.equal(await owner.locator('.person-head img.avatar').getAttribute('src'), 'https://example.test/mickey.png');
   await guest.goto(BASE + '/#/me/you'); await guest.reload(); await guest.getByRole('button', {name: 'Edit picture', exact: true}).click();
-  const clearPicture = guest.getByRole('dialog', {name: 'Picture'}); await clearPicture.getByRole('button', {name: 'Remove picture', exact: true}).click(); await toast(guest).filter({hasText: 'Picture cleared'}).waitFor(); assert.equal(await guest.locator('.you-id img.avatar').count(), 0);
+  const clearPicture = guest.getByRole('dialog', {name: 'Picture'}); await clearPicture.getByRole('button', {name: 'Remove picture', exact: true}).click(); await toast(guest).filter({hasText: 'Picture cleared'}).waitFor();
+  // With no chosen picture, the site draws the same generated PNG the hub serves apps for that person.
+  await guest.locator('.you-id img.avatar').waitFor();
+  const {code: adaCode, jf: adaJf} = sqlLocal("SELECT h.code, p.jf FROM people p JOIN hubs h ON h.id = p.hub WHERE p.id = 'ada'")[0].results[0];
+  const appPng = Buffer.from(await (await fetch(`${BASE}/h/${adaCode}/Users/${adaJf}/Images/Primary`)).arrayBuffer()).toString('base64');
+  const sitePng = (await guest.locator('.you-id img.avatar').getAttribute('src')).replace(/^data:image\/png;base64,/, '');
+  assert.equal(sitePng, appPng);
+  assert.deepEqual(await guest.locator('.you-id img.avatar').evaluate(img => img.decode().then(() => [img.naturalWidth, img.naturalHeight])), [256, 256]);
   // Browse packs: source, pack and item chips set another remote picture URL.
   await guest.getByRole('button', {name: 'Edit picture', exact: true}).click(); const packs = guest.getByRole('dialog', {name: 'Picture'}); await packs.waitFor();
   await packs.getByRole('button', {name: 'Nuvio', exact: true}).click(); await packs.getByRole('button', {name: 'Quinn', exact: true}).click(); await toast(guest).filter({hasText: 'Picture saved'}).waitFor(); await packs.waitFor({state: 'detached'});
@@ -3571,7 +3581,8 @@ await nobody.getByText('It signs in as Ada Two in a few seconds.', {exact: true}
   assert.deepEqual(await dotted('ok'), ['Nora', 'Jonah']);
   const today = []; for (const name of ['Theo', 'Priya']) if (/^Watched today/.test(await lineOf(name).innerText())) today.push(name);
   assert.deepEqual(await dotted('today'), today); await snap('people');
-  const colours = Object.fromEntries(await sample.locator('.people li a').evaluateAll(items => items.map(item => [item.querySelector('strong').textContent, item.querySelector('.avatar').style.background])));
+  await sample.waitForFunction(() => [...document.querySelectorAll('.people li a .avatar')].every(el => el.tagName === 'IMG' && el.src.startsWith('data:image/png;base64,')));
+  const colours = Object.fromEntries(await sample.locator('.people li a').evaluateAll(items => items.map(item => [item.querySelector('strong').textContent, item.querySelector('img.avatar').src])));
   // (a) Activity draws the parts played, and pointing at one names its times; (f) a downloaded entry and a title marked unwatched are there too.
   await at('/activity'); await sample.getByRole('heading', {name: 'Watching now'}).waitFor();
   const part = sample.locator('.now .bar .part[data-time]').first(); assert.ok(await sample.locator('.bar .part[data-time]').count() > 5); assert.equal(await sample.locator('.now .bar .part[data-time]').count() >= 2, true, 'the title playing now was skipped through once, so it has two parts');
@@ -3580,16 +3591,18 @@ await nobody.getByText('It signs in as Ada Two in a few seconds.', {exact: true}
   // (i) Whose line it is, at a glance: the person's initial on the poster's corner, in their own colour (the same as their avatar
   // on People), and their name leading the line in the text colour. Plays, downloads, watchlist lines and Watching now have
   // it; sign-ins (their picture is the person already) do not, though their names lead in bold as a play's does. Anchored on who did what in the recorded hub, then every line.
-  const badgeOf = line => line.locator('.whose-badge .avatar').textContent();
+  const nameOfSource = src => Object.keys(colours).find(name => colours[name] === src) ?? '';
+  const badgeOf = async line => nameOfSource(await line.locator('.whose-badge img.avatar').getAttribute('src')).slice(0, 1);
   for (const [line, who] of [[sample.locator('ul.now li', {hasText: 'Percy Jackson and the Olympians'}), 'N'], [sample.locator('ul.now li', {hasText: 'Arrival'}), 'J'], [sample.locator('.plays li', {hasText: 'Spirited Away'}).filter({hasText: 'finished'}), 'T'],
     [sample.locator('.plays li', {hasText: 'Spirited Away'}).filter({hasText: 'download'}), 'N'], [sample.locator('.plays li', {hasText: 'Klaus'}).filter({hasText: 'added to watchlist'}), 'N'], [sample.locator('.plays li', {hasText: 'Home Alone'}).filter({hasText: 'took off watchlist'}), 'T']]) assert.equal(await badgeOf(line), who);
+  await sample.waitForFunction(() => [...document.querySelectorAll('ul.now .whose-badge .avatar, .plays .whose-badge .avatar')].every(el => el.tagName === 'IMG'));
   const badges = await sample.locator('ul.now li, .plays li').evaluateAll((items, colours) => items.map(item => {
-    const badge = item.querySelector('.whose-badge .avatar'), whose = item.querySelector('small .whose');
+    const badge = item.querySelector('.whose-badge img.avatar'), whose = item.querySelector('small .whose');
     const box = badge && item.querySelector('.thumb, .now-thumb').querySelector('.posters span').getBoundingClientRect(), at = badge?.getBoundingClientRect();
-    return {signin: /^Signed in/.test(item.querySelector('.title').textContent), badge: badge?.textContent, whose: whose?.textContent, colour: badge && badge.style.background === colours[whose?.textContent], white: whose && getComputedStyle(whose).color === getComputedStyle(item.querySelector('.title')).color,
+    return {signin: /^Signed in/.test(item.querySelector('.title').textContent), badge: badge?.src, whose: whose?.textContent, colour: badge && badge.src === colours[whose?.textContent], white: whose && getComputedStyle(whose).color === getComputedStyle(item.querySelector('.title')).color,
       size: at && Math.round(at.width), corner: !!at && at.right > box.right && at.bottom > box.bottom && at.left < box.right && at.top < box.bottom};
   }), colours);
-  for (const line of badges) if (line.signin) assert.deepEqual([line.badge, !!line.whose, line.white], [undefined, true, true], 'no badge on a sign-in, its names in bold'); else assert.ok(line.badge === line.whose?.[0] && line.colour && line.white && line.size === 16 && line.corner, JSON.stringify(line));
+  for (const line of badges) if (line.signin) assert.deepEqual([line.badge, !!line.whose, line.white], [undefined, true, true], 'no badge on a sign-in, its names in bold'); else assert.ok(line.badge?.startsWith('data:image/png;base64,') && line.colour && line.white && line.size === 16 && line.corner, JSON.stringify(line));
   const rings = await sample.locator('ul.now .whose-badge:not(.stacked), .plays .whose-badge:not(.stacked)').evaluateAll(elements => elements.map(element => {const box = element.getBoundingClientRect(); return [Math.round(box.width), Math.round(box.height)];}));
   assert.ok(rings.length > 0 && rings.every(([width, height]) => width === 16 && height === 16), JSON.stringify(rings));
   assert.ok(new Set(badges.map(line => line.badge).filter(Boolean)).size >= 4, 'each person their own initial'); assert.ok(badges.some(line => line.signin));

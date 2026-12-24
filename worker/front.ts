@@ -1,4 +1,5 @@
 import {isAvatarUrl} from '../src/avatars';
+import {avatarPngBytes} from '../src/avatar';
 // The sign-in front. People point any Jellyfin app at  https://<site>/h/<code>  and type their hub username and password.
 // Each person's apps are answered by their own AIOMetadata setup (worker/native.ts), or by the hub's AIOStreams setup until
 // theirs is made. The hub keeps one sign-in per person there, and gives each app its own token that it can look up and take away.
@@ -11,7 +12,7 @@ import type {AudioMode, SubtitleMode} from '../src/data';
 import type {Env} from './util';
 import {FINISHED, endedOver} from './finished';
 import {uncued, undrawn} from './cue';
-import {MOUNT, TESTING, pausedSql, blocked, borrowed, checkPassword, failed, getSecret, guesses, logged, loggedOn, newId, newToken, now, outward, outwardPairs, pastListed, putSecret, same, seal, serverIdFor, sha, stayed, swap, swapAll, unb64, unseal} from './util';
+import {MOUNT, TESTING, pausedSql, blocked, borrowed, checkPassword, failed, getSecret, guesses, logged, loggedOn, newId, newToken, now, outward, outwardPairs, pastListed, putSecret, same, seal, serverIdFor, sha, stayed, swap, swapAll, unseal} from './util';
 import type {Call, Clear, Quiet, Target, Undo} from './trakt';
 import {LINK, brief, briefEnd, briefRun, deliver, history, nextReads, playedOf, progressOf, queue, soon, stopQuiet, syncOn, taking} from './trakt';
 import {history as historyOf, remember, unmark} from './carry';
@@ -2257,137 +2258,20 @@ const sessionInfoFor = (userId: string, userName: string, client: {device: strin
   RemoteEndPoint: '', PlayableMediaTypes: ['Video'], Id: `hub-${userId}`, UserId: userId, UserName: userName,
   DeviceId: client.device, DeviceName: client.name, Client: client.app, ApplicationVersion: '', LastActivityDate: new Date().toISOString(),
 });
-/* A person's own picture, sent to the apps: their initial on a gradient, the same colours the site's Avatar draws. Deterministic
-   bytes and tag, so an app's cache is right after a rename and never changes between requests. */
-function avatarHash(name: string) {let h = 7; for (const c of name || 'manager') h = (h * 31 + c.charCodeAt(0)) >>> 0; return h % 360;}
+/* A person's own picture, sent to the apps: the generated monogram from src/avatar.ts. Deterministic bytes and tag, so
+   an app's cache is right after a rename and never changes between requests. */
 function avatarTag(name: string) {
   let a = 7, b = 5381;
   for (const c of name || 'manager') {a = (a * 31 + c.charCodeAt(0)) >>> 0; b = ((b * 33) ^ c.charCodeAt(0)) >>> 0;}
   return a.toString(16).padStart(8, '0') + b.toString(16).padStart(8, '0');
 }
 const avatarTagFor = (name: string, avatar?: string | null) => avatarTag(avatar ? `${avatar}|${name}` : name);
-const AVATAR_FONT: Record<string, string[]> = {
-  A: ['01110', '10001', '10001', '11111', '10001', '10001', '10001'], B: ['11110', '10001', '10001', '11110', '10001', '10001', '11110'],
-  C: ['01111', '10000', '10000', '10000', '10000', '10000', '01111'], D: ['11110', '10001', '10001', '10001', '10001', '10001', '11110'],
-  E: ['11111', '10000', '10000', '11110', '10000', '10000', '11111'], F: ['11111', '10000', '10000', '11110', '10000', '10000', '10000'],
-  G: ['01111', '10000', '10000', '10111', '10001', '10001', '01111'], H: ['10001', '10001', '10001', '11111', '10001', '10001', '10001'],
-  I: ['01110', '00100', '00100', '00100', '00100', '00100', '01110'], J: ['00111', '00010', '00010', '00010', '00010', '10010', '01100'],
-  K: ['10001', '10010', '10100', '11000', '10100', '10010', '10001'], L: ['10000', '10000', '10000', '10000', '10000', '10000', '11111'],
-  M: ['10001', '11011', '10101', '10101', '10001', '10001', '10001'], N: ['10001', '11001', '10101', '10011', '10001', '10001', '10001'],
-  O: ['01110', '10001', '10001', '10001', '10001', '10001', '01110'], P: ['11110', '10001', '10001', '11110', '10000', '10000', '10000'],
-  Q: ['01110', '10001', '10001', '10001', '10101', '10010', '01101'], R: ['11110', '10001', '10001', '11110', '10100', '10010', '10001'],
-  S: ['01111', '10000', '10000', '01110', '00001', '00001', '11110'], T: ['11111', '00100', '00100', '00100', '00100', '00100', '00100'],
-  U: ['10001', '10001', '10001', '10001', '10001', '10001', '01110'], V: ['10001', '10001', '10001', '10001', '10001', '01010', '00100'],
-  W: ['10001', '10001', '10001', '10101', '10101', '11011', '10001'], X: ['10001', '10001', '01010', '00100', '01010', '10001', '10001'],
-  Y: ['10001', '10001', '01010', '00100', '00100', '00100', '00100'], Z: ['11111', '00001', '00010', '00100', '01000', '10000', '11111'],
-  0: ['01110', '10001', '10011', '10101', '11001', '10001', '01110'], 1: ['00100', '01100', '00100', '00100', '00100', '00100', '01110'],
-  2: ['01110', '10001', '00001', '00010', '00100', '01000', '11111'], 3: ['11110', '00001', '00001', '01110', '00001', '00001', '11110'],
-  4: ['00010', '00110', '01010', '10010', '11111', '00010', '00010'], 5: ['11111', '10000', '10000', '11110', '00001', '00001', '11110'],
-  6: ['01110', '10000', '10000', '11110', '10001', '10001', '01110'], 7: ['11111', '00001', '00010', '00100', '01000', '01000', '01000'],
-  8: ['01110', '10001', '10001', '01110', '10001', '10001', '01110'], 9: ['01110', '10001', '10001', '01111', '00001', '00001', '01110'],
-  '?': ['01110', '10001', '00001', '00010', '00100', '00000', '00100'],
-};
-function hslRgb(h: number, s: number, l: number) {
-  const k = (n: number) => (n + h / 30) % 12, a = s * Math.min(l, 1 - l), f = (n: number) => l - a * Math.max(-1, Math.min(k(n) - 3, Math.min(9 - k(n), 1)));
-  return [Math.round(f(0) * 255), Math.round(f(8) * 255), Math.round(f(4) * 255)];
-}
-const CRC_TABLE = Array.from({length: 256}, (_, n) => {let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; return c >>> 0;});
-function crc32(bytes: Uint8Array) {let c = 0xffffffff; for (const byte of bytes) c = CRC_TABLE[(c ^ byte) & 255] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0;}
-function pngChunk(type: string, data: Uint8Array) {
-  const out = new Uint8Array(12 + data.length), view = new DataView(out.buffer), label = new TextEncoder().encode(type);
-  view.setUint32(0, data.length); out.set(label, 4); out.set(data, 8);
-  const crcInput = new Uint8Array(4 + data.length); crcInput.set(label); crcInput.set(data, 4);
-  view.setUint32(8 + data.length, crc32(crcInput)); return out;
-}
-/* C: a smooth monogram over a subtle deterministic pattern. The glyph atlas is A-Z, 0-9 and ? (48x60 alpha cells, deflated),
-   generated once from a sans face and drawn bilinear-scaled; the pattern varies by the name hash only. */
-const AVATAR_ATLAS_B64 = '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';
-const AVATAR_CHARS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789?', AVATAR_CELL_W = 48, AVATAR_CELL_H = 60;
-let avatarAtlas: Uint8Array | null = null;
-async function avatarGlyphInitial(name: string) {
-  if (!avatarAtlas) {
-    const bytes = unb64(AVATAR_ATLAS_B64);
-    avatarAtlas = new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('deflate'))).arrayBuffer());
-  }
-  const ch = (name || '?').trim()[0]?.toUpperCase() ?? '?', at = Math.max(0, AVATAR_CHARS.indexOf(ch));
-  return avatarAtlas.subarray(at * AVATAR_CELL_W * AVATAR_CELL_H, (at + 1) * AVATAR_CELL_W * AVATAR_CELL_H);
-}
-const avatarSeed = (name: string) => {let h = 2166136261; for (const c of name || 'manager') {h ^= c.charCodeAt(0); h = Math.imul(h, 16777619);} return h >>> 0;};
-function avatarRng(seed: number) {
-  let a = seed >>> 0;
-  return () => {a = (a + 0x6d2b79f5) >>> 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296;};
-}
-type AvatarShape =
-  | {kind: 'ring'; cx: number; cy: number; r: number; width: number; alpha: number; start?: number; span?: number}
-  | {kind: 'disc'; cx: number; cy: number; r: number; alpha: number; feather: number}
-  | {kind: 'dot'; cx: number; cy: number; r: number; alpha: number};
 const avatarPngs = new Map<string, Uint8Array>(), AVATAR_CACHE = 300;
 async function avatarPng(name: string): Promise<Response> {
   const key = name || 'manager', cached = avatarPngs.get(key);
   const headers = {'content-type': 'image/png', 'cache-control': 'public, max-age=86400'};
   if (cached) return new Response(cached, {headers});
-  const size = 256, hue = avatarHash(name), a = hslRgb(hue, 0.6, 0.48), b = hslRgb((hue + 50) % 360, 0.6, 0.32);
-  const raw = new Uint8Array((size * 3 + 1) * size);
-  for (let y = 0; y < size; y++) {
-    raw[y * (size * 3 + 1)] = 0;
-    for (let x = 0; x < size; x++) {
-      const t = (x + y) / (2 * (size - 1)), at = y * (size * 3 + 1) + 1 + x * 3;
-      raw[at] = Math.round(a[0] + (b[0] - a[0]) * t); raw[at + 1] = Math.round(a[1] + (b[1] - a[1]) * t); raw[at + 2] = Math.round(a[2] + (b[2] - a[2]) * t);
-    }
-  }
-  const seed = avatarSeed(name), rng = avatarRng(seed), family = seed % 5, rot = rng() * Math.PI * 2, count = 2 + Math.floor(rng() * 3), off = rng() * 36 - 18;
-  const shapes: AvatarShape[] = [], mid = size / 2;
-  if (family === 0) {
-    for (let i = 0; i < count; i++) {const cx = mid + (off + (rng() - .5) * 10) * 1.2, cy = mid + (rng() - .5) * 16, r = (26 + i * 13 + off * .2) * 2; shapes.push({kind: 'ring', cx, cy, r, width: 11 - i * 1.5, alpha: .19 - i * .035, start: rot + i * .3, span: 1.2 + rng() * 1.7});}
-  } else if (family === 1) {
-    const cx = mid + off * .7, cy = mid - off * .35;
-    for (let i = 0; i < count + 1; i++) {const r = (18 + i * 14 + rng() * 4) * 2; shapes.push({kind: 'ring', cx, cy, r, width: 8 - i * .8, alpha: .20 - i * .04});}
-  } else if (family === 2) {
-    const cx = mid + off * .45, cy = mid;
-    for (let i = 0; i < 2; i++) {const r = (30 + i * 17) * 2, n = 14 + i * 5; for (let k = 0; k < n; k++) {const ang = (k / n) * Math.PI * 2 + rot; shapes.push({kind: 'dot', cx: cx + Math.cos(ang) * r, cy: cy + Math.sin(ang) * r, r: 4.4 - i * .8, alpha: .18 - i * .05});}}
-  } else if (family === 3) {
-    for (let i = 0; i < 3; i++) {const cx = 52 + i * 76 + off * .3, cy = 64 + (i % 2) * 124; shapes.push({kind: 'ring', cx, cy, r: (44 + rng() * 10) * 2, width: 19, alpha: .085});}
-  } else {
-    for (let i = 0; i < 3; i++) {shapes.push({kind: 'disc', cx: 68 + rng() * 124 + off * .3, cy: 64 + rng() * 128, r: (28 + rng() * 18) * 2, alpha: .05 + i * .018, feather: 14});}
-  }
-  const blend = (x: number, y: number, alpha: number) => {
-    if (alpha <= 0) return;
-    const at = y * (size * 3 + 1) + 1 + x * 3, a0 = Math.min(1, alpha);
-    raw[at] = raw[at] + (255 - raw[at]) * a0; raw[at + 1] = raw[at + 1] + (255 - raw[at + 1]) * a0; raw[at + 2] = raw[at + 2] + (255 - raw[at + 2]) * a0;
-  };
-  const clip = (x0: number, y0: number, x1: number, y1: number) => [Math.max(0, Math.floor(x0)), Math.max(0, Math.floor(y0)), Math.min(size - 1, Math.ceil(x1)), Math.min(size - 1, Math.ceil(y1))];
-  for (const shape of shapes) {
-    if (shape.kind === 'dot') {
-      const [x0, y0, x1, y1] = clip(shape.cx - shape.r - 1, shape.cy - shape.r - 1, shape.cx + shape.r + 1, shape.cy + shape.r + 1);
-      for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {const d = Math.hypot(x + .5 - shape.cx, y + .5 - shape.cy); blend(x, y, shape.alpha * Math.max(0, Math.min(1, shape.r + .5 - d)));}
-    } else if (shape.kind === 'disc') {
-      const [x0, y0, x1, y1] = clip(shape.cx - shape.r - shape.feather, shape.cy - shape.r - shape.feather, shape.cx + shape.r + shape.feather, shape.cy + shape.r + shape.feather);
-      for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {const d = Math.hypot(x + .5 - shape.cx, y + .5 - shape.cy); blend(x, y, shape.alpha * Math.max(0, Math.min(1, (shape.r + shape.feather / 2 - d) / shape.feather)));}
-    } else {
-      const half = shape.width / 2 + 1, [x0, y0, x1, y1] = clip(shape.cx - shape.r - half, shape.cy - shape.r - half, shape.cx + shape.r + half, shape.cy + shape.r + half);
-      for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
-        const dx = x + .5 - shape.cx, dy = y + .5 - shape.cy, d = Math.hypot(dx, dy), edge = Math.max(0, Math.min(1, half - Math.abs(d - shape.r)));
-        if (!edge) continue;
-        let arc = 1;
-        if (shape.span !== undefined) {
-          let angle = Math.atan2(dy, dx) - (shape.start ?? 0); angle = (angle % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2);
-          const span = shape.span % (Math.PI * 2);
-          arc = angle <= span ? Math.min(1, Math.min(angle, span - angle) * d / 3 + .35) : 0;
-        }
-        blend(x, y, shape.alpha * edge * arc);
-      }
-    }
-  }
-  const glyph = await avatarGlyphInitial(name), scale = 2.25, gw = AVATAR_CELL_W * scale, gh = AVATAR_CELL_H * scale, gx = (size - gw) / 2, gy = (size - gh) / 2 - 2;
-  const sample = (u: number, v: number) => {if (u < 0 || v < 0 || u >= AVATAR_CELL_W - 1 || v >= AVATAR_CELL_H - 1) return 0; const x0 = Math.floor(u), y0 = Math.floor(v), fx = u - x0, fy = v - y0, at = y0 * AVATAR_CELL_W + x0; return (glyph[at] * (1 - fx) + glyph[at + 1] * fx) * (1 - fy) + (glyph[at + AVATAR_CELL_W] * (1 - fx) + glyph[at + AVATAR_CELL_W + 1] * fx) * fy;};
-  for (let y = Math.max(0, Math.floor(gy)); y < Math.min(size, Math.ceil(gy + gh)); y++) for (let x = Math.max(0, Math.floor(gx)); x < Math.min(size, Math.ceil(gx + gw)); x++) {
-    const alpha = sample((x + .5 - gx) / scale, (y + .5 - gy) / scale) / 255;
-    if (alpha > 0) blend(x, y, alpha);
-  }
-  const deflated = new Uint8Array(await new Response(new Blob([raw]).stream().pipeThrough(new CompressionStream('deflate'))).arrayBuffer());
-  const header = new Uint8Array(13), hv = new DataView(header.buffer); hv.setUint32(0, size); hv.setUint32(4, size); header[8] = 8; header[9] = 2;
-  const png = [new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]), pngChunk('IHDR', header), pngChunk('IDAT', deflated), pngChunk('IEND', new Uint8Array())];
-  const body = new Uint8Array(png.reduce((n, part) => n + part.length, 0)); let at = 0; for (const part of png) {body.set(part, at); at += part.length;}
+  const body = await avatarPngBytes(name);
   if (avatarPngs.size > AVATAR_CACHE) avatarPngs.clear();
   avatarPngs.set(key, body);
   return new Response(body, {headers});

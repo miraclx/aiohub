@@ -281,7 +281,7 @@ function PictureSheet({page, person, onClose}: {page: PageProps; person: Person;
   return <div className="picture-sheet">
     <div className="picture-now">
       <Avatar name={person.alias?.trim() || person.name} avatar={person.avatar} size={56}/>
-      <div className="picture-now-text"><strong>Current picture</strong><p className="muted small">{person.avatar ? 'From a link' : 'First letter'}</p></div>
+      <div className="picture-now-text"><strong>Current picture</strong><p className="muted small">{person.avatar ? 'From a link' : 'Generated monogram'}</p></div>
       {person.avatar && <button type="button" className="ghost small quiet" disabled={busy} onClick={() => choose('')}>Remove picture</button>}
     </div>
     <Segments label="Picture source" value={view} options={[{value: 'packs', label: 'Browse packs'}, {value: 'link', label: 'Link'}]} onChange={value => setView(value)}/>

@@ -1,4 +1,5 @@
 import {useEffect, useRef, useState} from 'react';
+import {avatarPngBytes} from './avatar';
 import type {ReactNode} from 'react';
 import type {Level, Row, Shown} from './data';
 
@@ -48,11 +49,43 @@ export function Covers({items, dim, tall, all}: {items: {title: string; image: s
   return <div className={`covers${dim ? ' dim' : ''}${tall ? ' tall' : ''}`} aria-hidden="true">{(all ? items : items.slice(0, 9)).map((item, n) => <span key={item.image || n} style={item.image ? {backgroundImage: `url(${item.image})`} : undefined}/>)}</div>;
 }
 export function Art({row, dim, person, blank, all}: {row: Row; dim?: boolean; person?: string; blank?: boolean; all?: boolean}) {return row.covers?.length ? <Covers items={row.covers} dim={dim} all={all}/> : <Posters seed={row.id} dim={dim} person={person} blank={blank}/>;}
+/* The same generated PNG the Worker serves apps (src/avatar.ts), made once per name for the page. */
+const avatarUrls = new Map<string, string>(), avatarWaiting = new Map<string, Promise<string>>(), AVATAR_URLS = 300;
+function generatedAvatar(name: string) {
+  const known = avatarUrls.get(name); if (known) return Promise.resolve(known);
+  let waiting = avatarWaiting.get(name);
+  if (!waiting) {
+    waiting = avatarPngBytes(name).then(bytes => {
+      let binary = '';
+      for (let at = 0; at < bytes.length; at += 0x8000) binary += String.fromCharCode(...bytes.subarray(at, at + 0x8000));
+      const url = `data:image/png;base64,${btoa(binary)}`;
+      if (avatarUrls.size > AVATAR_URLS) avatarUrls.clear();
+      avatarUrls.set(name, url); avatarWaiting.delete(name);
+      return url;
+    }, error => {avatarWaiting.delete(name); throw error;});
+    avatarWaiting.set(name, waiting);
+  }
+  return waiting;
+}
+function useGeneratedAvatar(name: string, needed: boolean) {
+  const [made, setMade] = useState<{name: string; url: string} | null>(null);
+  useEffect(() => {
+    if (!name || !needed) return;
+    const known = avatarUrls.get(name);
+    if (known) {setMade(current => current?.url === known ? current : {name, url: known}); return;}
+    let on = true;
+    void generatedAvatar(name).then(url => {if (on) setMade({name, url});}, () => {});
+    return () => {on = false;};
+  }, [name, needed]);
+  return name && needed ? avatarUrls.get(name) ?? (made?.name === name ? made.url : '') : '';
+}
 /* A small one (Activity's badge on a poster) gets a larger letter for its size, so it still reads.
    `tile`: the shape and size of a title's small picture (2:3, as in Activity's lines), so a person's line sits as a title's does. */
 export function Avatar({name, avatar, size = 44, tile = false}: {name: string; avatar?: string; size?: number; tile?: boolean}) {
-  const [broken, setBroken] = useState<string | null>(null);
-  if (avatar && broken !== avatar) return <img className={`avatar${tile ? ' tile' : ''}`} style={{width: size, height: tile ? size * 1.5 : size}} src={avatar} alt="" aria-hidden="true" onError={() => setBroken(avatar)}/>;
+  const [broken, setBroken] = useState<string | null>(null), remote = avatar && broken !== avatar ? avatar : '';
+  const picture = useGeneratedAvatar(name, !remote);
+  if (remote) return <img className={`avatar${tile ? ' tile' : ''}`} style={{width: size, height: tile ? size * 1.5 : size}} src={remote} alt="" aria-hidden="true" onError={() => setBroken(remote)}/>;
+  if (picture) return <img className={`avatar${tile ? ' tile' : ''}`} style={{width: size, height: tile ? size * 1.5 : size}} src={picture} alt="" aria-hidden="true"/>;
   const a = hash(name || 'manager') % 360;
   return <span className={`avatar${tile ? ' tile' : ''}`} style={{width: size, height: tile ? size * 1.5 : size, fontSize: size * (size < 24 ? 0.6 : 0.4), background: `linear-gradient(135deg, hsl(${a} 60% 48%), hsl(${(a + 50) % 360} 60% 32%))`}} aria-hidden="true">{name ? name.slice(0, 1).toUpperCase() : <svg viewBox="0 0 24 24" width="58%" height="58%" fill="currentColor"><circle cx="12" cy="8.5" r="4"/><path d="M4 20.5c0-4.2 3.6-6.5 8-6.5s8 2.300 8 6.500z"/></svg>}</span>;
 }
