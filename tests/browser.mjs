@@ -3456,7 +3456,7 @@ await nobody.getByText('It signs in as Ada Two in a few seconds.', {exact: true}
   // (This browser part makes no player setups, so the token exchange itself is covered by the API suite: here the approval is
   // recorded for Ada through the circle, which is the site's part.)
   assert.deepEqual(sqlLocal(`SELECT q.person, c.name FROM quick q JOIN circles c ON c.hub = q.hub AND c.id = q.circle WHERE q.code = '${tv.Code}'`)[0].results, [{person: 'ada', name: 'Family TV'}]);
-  await sheet.getByRole('button', {name: 'Close'}).click(); await sheet.waitFor({state: 'detached'}); await guest.locator('.accounts li', {hasText: 'Family TV'}).waitFor();
+  await sheet.getByRole('button', {name: 'Close'}).click(); await sheet.waitFor({state: 'detached'}); await guest.locator('.accounts li', {hasText: 'Family TV'}).getByText('You manage this', {exact: true}).waitFor();
   await wide(guest, 'connect-own-wide'); await shot(guest, 'connect-own-phone');
   // Bo joins from Connect by typing the shared code, and sees the circle with its credentials but no owner controls.
   await bo.goto(BASE + '/#/me/connect'); await bo.reload(); await bo.getByRole('heading', {name: 'Connect', exact: true}).waitFor(); await bo.getByRole('button', {name: 'Join with a code'}).click(); await bo.getByLabel('Circle join code').fill(joinCode); await bo.getByRole('button', {name: 'Join', exact: true}).click();
@@ -3464,7 +3464,18 @@ await nobody.getByText('It signs in as Ada Two in a few seconds.', {exact: true}
   await boSheet.locator('.creds code').filter({hasText: /^circle-family-tv$/}).waitFor(); assert.equal(await boSheet.getByRole('button', {name: 'Rotate'}).count(), 0); assert.equal(await boSheet.getByRole('heading', {name: 'Invite people'}).count(), 0); await boSheet.getByRole('button', {name: 'Leave', exact: true}).waitFor(); await boSheet.getByRole('button', {name: 'Close'}).click();
   // The manager sees the same Connect tab for Ada, and administers her circles fully: login, invites, adding people, order and cleanup.
   await owner.goto(BASE + '/#/person/ada/connect'); await owner.reload(); await owner.getByRole('heading', {name: 'Connect', exact: true}).waitFor(); await owner.getByRole('heading', {name: 'Ada’s app login', exact: true}).waitFor();
-  assert.equal(await owner.getByRole('heading', {name: 'Profile PIN', exact: true}).count(), 0); assert.equal(await owner.getByLabel('Circle on the TV').count(), 0); await owner.locator('.accounts li', {hasText: 'Family TV'}).getByRole('button', {name: 'Open Family TV'}).click();
+  const managerPin = owner.locator('.card.circles-pin .setting').filter({hasText: 'Profile PIN'});
+  await managerPin.getByText('PIN is set. It is asked before their profile opens inside a circle.', {exact: true}).waitFor();
+  assert.equal(await managerPin.getByLabel('Profile PIN').count(), 0);
+  await managerPin.getByRole('button', {name: 'Manage', exact: true}).click();
+  await managerPin.getByLabel('Profile PIN').fill('2468'); await managerPin.getByRole('button', {name: 'Save', exact: true}).click();
+  await toast(owner).filter({hasText: 'Profile PIN changed'}).waitFor(); await managerPin.getByRole('button', {name: 'Manage', exact: true}).waitFor();
+  await managerPin.getByRole('button', {name: 'Manage', exact: true}).click(); await managerPin.getByRole('button', {name: 'Remove', exact: true}).click();
+  const removePin = owner.getByRole('dialog', {name: 'Remove Ada’s profile PIN?'}); await removePin.getByRole('button', {name: 'Remove PIN'}).click();
+  await toast(owner).filter({hasText: 'Profile PIN removed'}).waitFor();
+  await managerPin.getByLabel('Profile PIN').fill('1357'); await managerPin.getByRole('button', {name: 'Set', exact: true}).click();
+  await toast(owner).filter({hasText: 'Profile PIN set'}).waitFor(); await managerPin.getByRole('button', {name: 'Manage', exact: true}).waitFor();
+  assert.equal(await owner.getByLabel('Circle on the TV').count(), 0); await owner.locator('.accounts li', {hasText: 'Family TV'}).getByRole('button', {name: 'Open Family TV'}).click();
   const adminSheet = owner.getByRole('dialog', {name: 'Family TV'}); await adminSheet.waitFor(); await adminSheet.locator('.creds code').filter({hasText: /^circle-family-tv$/}).waitFor(); await adminSheet.getByRole('button', {name: 'Rotate', exact: true}).waitFor(); await adminSheet.getByRole('heading', {name: 'Cleanup', exact: true}).waitFor();
   await adminSheet.getByRole('radio', {name: 'People', exact: true}).click(); await adminSheet.getByRole('heading', {name: 'Invite people', exact: true}).waitFor();
   if (shots) {await owner.setViewportSize({width: 1280, height: 900}); await owner.waitForTimeout(250); await owner.screenshot({path: `${shots}/circle-admin-sheet-wide.png`}); await owner.setViewportSize({width: 390, height: 844});}
@@ -3484,7 +3495,8 @@ await nobody.getByText('It signs in as Ada Two in a few seconds.', {exact: true}
   await managedSheet.getByRole('button', {name: 'Close'}).click(); await managedSheet.waitFor({state: 'detached'});
   await guest.goto(BASE + '/#/me/connect'); await guest.reload(); await guest.getByRole('heading', {name: 'Connect', exact: true}).waitFor(); await guest.locator('.accounts li', {hasText: 'Kids TV'}).getByRole('button', {name: 'Open Kids TV'}).click();
   const memberManaged = guest.getByRole('dialog', {name: 'Kids TV'}); await memberManaged.locator('.creds code').filter({hasText: /^circle-kids-tv$/}).waitFor(); assert.equal(await memberManaged.getByRole('button', {name: 'Rotate'}).count(), 0); assert.equal(await memberManaged.getByRole('heading', {name: 'Add people'}).count(), 0); await memberManaged.getByRole('button', {name: 'Close'}).click();
-  await owner.goto(BASE + '/#/'); await owner.reload(); await owner.locator('section.circles-admin .accounts li', {hasText: 'Kids TV'}).getByText('You manage this', {exact: true}).waitFor();
+  await owner.goto(BASE + '/#/'); await owner.reload(); await owner.locator('section.circles-admin .accounts li', {hasText: 'Kids TV'}).waitFor();
+  assert.equal(await owner.locator('section.circles-admin .tag', {hasText: 'You manage this'}).count(), 0, 'the hub manages every circle, so the badge is only for a person’s own circles');
   await owner.locator('section.circles-admin .accounts li', {hasText: 'Kids TV'}).getByRole('button', {name: 'Open Kids TV'}).click(); const managedAgain = owner.getByRole('dialog', {name: 'Kids TV'}); await managedAgain.getByRole('heading', {name: 'Cleanup', exact: true}).waitFor();
   // A circle can be renamed without changing its app username.
   await managedAgain.getByLabel('Circle name', {exact: true}).fill('Kids Room'); await managedAgain.getByLabel('Circle name', {exact: true}).blur(); await toast(owner).filter({hasText: 'Circle renamed'}).waitFor();

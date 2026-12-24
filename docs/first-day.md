@@ -105,7 +105,7 @@ anyone’s setup or play history.
   never for your own login or personal Quick Connect. It’s optional and asked when someone picks or switches to your profile inside
   a circle on an AIOStreams app.
 - Whoever runs the hub can administer every circle too: add, remove or reorder people, manage its login, password, invitations and
-  links, and delete it. They never see anyone’s profile PIN.
+  links, and delete it. They see whether someone has a profile PIN and can set, replace or remove it, but never see the PIN itself.
 
 ## Notifications
 

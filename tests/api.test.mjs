@@ -3094,14 +3094,22 @@ test('profile circles: a gate credential lists only its people, a person PIN is 
   const call = async (method, path, body, token, device) => {const got = await fetch(`${BASE}${at}${path}`, {method, headers: {'content-type': 'application/json', ...auth(token, device)}, body: body === undefined ? undefined : JSON.stringify(body)}); const text = await got.text(); let json = null; try {json = JSON.parse(text);} catch {/* none */} return {status: got.status, body: json, text};};
   const circles = []; let c1, c1Pass, c1User, c2;
   try {
-    // PINs are optional, set and removed only by that person, and never in the manager's page or in plain text in the database.
+    // PINs are optional, set and removed by that person or the manager, never shown in plain text; the manager sees only whether one is set.
     assert.equal((await guest('PUT', '/api/people/ada/pin', {pin: '123'})).status, 400);
     assert.equal((await guest('PUT', '/api/people/ada/pin', {pin: '1234'})).status, 200);
     assert.equal((await guest('PUT', '/api/people/ben/pin', {pin: '123456'})).status, 403);
-    assert.equal((await owner('PUT', '/api/people/ada/pin', {pin: '123456'})).status, 403);
+    const managerSaw = (await owner('GET', '/api/state')).body.hub.people;
+    assert.equal(managerSaw.find(person => person.id === 'ada').pin, true);
+    assert.equal('pin' in managerSaw.find(person => person.id === 'ben'), false);
+    const hashBefore = sql(`SELECT pin FROM person_pins WHERE person = 'ada'`)[0].pin;
+    assert.equal((await owner('PUT', '/api/people/ada/pin', {pin: '123456'})).status, 200);
+    assert.notEqual(sql(`SELECT pin FROM person_pins WHERE person = 'ada'`)[0].pin, hashBefore);
+    assert.equal((await owner('DELETE', '/api/people/ada/pin')).status, 200);
+    assert.equal('pin' in (await owner('GET', '/api/state')).body.hub.people.find(person => person.id === 'ada'), false);
+    assert.equal((await owner('PUT', '/api/people/ada/pin', {pin: '123456'})).status, 200);
     assert.deepEqual((await guest('PUT', '/api/people/ada/pin', {pin: '123456'})).body, {pin: true});
     const ownAda = (await guest('GET', '/api/state')).body.hub.people[0], allAda = (await owner('GET', '/api/state')).body.hub.people.find(person => person.id === 'ada');
-    assert.equal(ownAda.pin, true); assert.equal('pin' in allAda, false); assert.match(sql(`SELECT pin FROM person_pins WHERE person = 'ada'`)[0].pin, /^pbkdf2\./); assert.ok(!JSON.stringify(ownAda).includes('123456'));
+    assert.equal(ownAda.pin, true); assert.equal(allAda.pin, true); assert.match(sql(`SELECT pin FROM person_pins WHERE person = 'ada'`)[0].pin, /^pbkdf2\./); assert.ok(!JSON.stringify(ownAda).includes('123456') && !JSON.stringify(allAda).includes('123456'));
     assert.equal((await guest('GET', '/api/state')).body.hub.circles, undefined);
     // A hub person creates a circle they own; the manager creates circles they run (owner '#hub'), adding people directly. The
     // manager still never sees a person-owned circle's credentials. A manager-created circle's credentials are theirs to manage.

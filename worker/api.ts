@@ -845,7 +845,7 @@ async function state(env: Env, given: Who) {
   // Every Home in the hub kept as its changes before a page reads it, so the page only ever works on those (homes.ts).
   const who = await unsettledIn(env, given.hub.id, given.hub.data) ? {...given, hub: {...given.hub, data: await settle(env, given.hub.id)}} : given;
   const hub = who.hub, data = JSON.parse(hub.data) as HubData, mine = who.person;
-  const [groups, people, devices, owner, ready, keys, passkeys, traktLinks, listKeys, jobs, plays, picked, shelves, seeNows, syncs, waits, tolds, favs, passkeyCounts, levels, counts, rate, shares, trouble, kept, streamed, owedRows, silentRows, signinRows, readRows, appRows, pushRows, circleRows, memberRows, managerRows, inviteRows, pinRow, ...queued] = await env.DB.batch([
+  const [groups, people, devices, owner, ready, keys, passkeys, traktLinks, listKeys, jobs, plays, picked, shelves, seeNows, syncs, waits, tolds, favs, passkeyCounts, levels, counts, rate, shares, trouble, kept, streamed, owedRows, silentRows, signinRows, readRows, appRows, pushRows, circleRows, memberRows, managerRows, inviteRows, pinRows, ...queued] = await env.DB.batch([
     env.DB.prepare('SELECT id, name, data, version FROM groups WHERE hub = ? ORDER BY created, id').bind(hub.id),
     mine ? env.DB.prepare('SELECT id, grp, name, data, joined, paused, version, theme, accent FROM people WHERE hub = ? AND id = ?').bind(hub.id, mine) : env.DB.prepare('SELECT id, grp, name, data, joined, paused, version, created, left_at, together_open FROM people WHERE hub = ? ORDER BY created, id').bind(hub.id),
     mine ? env.DB.prepare('SELECT ref, person, app, name, seen, place, net FROM devices WHERE hub = ? AND person = ? ORDER BY seen DESC').bind(hub.id, mine) : env.DB.prepare('SELECT ref, person, app, name, seen, place, net FROM devices WHERE hub = ? ORDER BY seen DESC').bind(hub.id),
@@ -941,7 +941,7 @@ async function state(env: Env, given: Who) {
     env.DB.prepare("SELECT m.circle, m.person, m.joined, p.name, json_extract(p.data, '$.alias') AS alias FROM circle_members m JOIN people p ON p.hub = m.hub AND p.id = m.person WHERE m.hub = ? AND p.left_at = 0 ORDER BY m.circle, m.position, m.joined, p.name").bind(hub.id),
     env.DB.prepare('SELECT circle, person FROM circle_managers WHERE hub = ?').bind(hub.id),
     env.DB.prepare("SELECT i.id, i.circle, i.person, i.by, i.created, p.name, json_extract(p.data, '$.alias') AS alias, CASE WHEN i.by = '' THEN (SELECT a.name FROM hubs h JOIN accounts a ON a.id = h.owner WHERE h.id = i.hub) ELSE coalesce(b.name, i.by) END AS byName, json_extract(b.data, '$.alias') AS byAlias FROM circle_invites i JOIN people p ON p.hub = i.hub AND p.id = i.person LEFT JOIN people b ON b.hub = i.hub AND b.id = i.by WHERE i.hub = ? AND p.left_at = 0 AND i.expires > ? ORDER BY i.created").bind(hub.id, now()),
-    mine ? env.DB.prepare('SELECT 1 AS n FROM person_pins WHERE hub = ? AND person = ?').bind(hub.id, mine) : env.DB.prepare('SELECT 1 WHERE 0'),
+    mine ? env.DB.prepare('SELECT person FROM person_pins WHERE hub = ? AND person = ?').bind(hub.id, mine) : env.DB.prepare('SELECT person FROM person_pins WHERE hub = ?').bind(hub.id),
     // Whose For you or Right now rows wait for their pick after a change, and what the time they are ready by goes on (foryou.ts,
     // pickingOf): every change waiting on the site counts, as the cron picks one person a run whatever the hub.
     ...queueAsk(env, hub.id, mine ?? null),
@@ -981,6 +981,7 @@ async function state(env: Env, given: Who) {
   const ordered = groupsInOrder(groups.results as unknown as GroupRow[], data.order), persons = peopleInOrder(people.results as unknown as PersonRow[], ordered, row => row.grp);
   // Whose the hub's MDBList key is, for the manager only (mdblist.ts, hubAccount): '' when MDBList hasn't said, null with no key.
   const account = mine ? null : await hubAccount(env, hub.id, (keys.results as {kind: string; value: string | null}[]).find(row => row.kind === 'key:mdblist')?.value ?? undefined);
+  const pinned = new Set((pinRows.results as {person: string}[]).map(row => row.person));
   if (mine && !persons.length) return null;
   // (Nobody who left: nothing is picked for them while they are away, so nothing of theirs waits for it. In the order they were added,
   // as the picking queue goes by it: foryou.ts, noteChanges.)
@@ -1068,7 +1069,7 @@ async function state(env: Env, given: Who) {
       ...(myInvites.length ? {circleInvites: myInvites} : {}),
       // (`togetherOpen`: whether they turned watch together on (together.ts, setOpen), for the manager's view only, to see: theirs alone to change.)
       groups: shown.map(groupDto), people: persons.map(row => ({...(mine ? {} : {made: row.created, togetherOpen: !!row.together_open}), ...personDto(row, devices.results as unknown as DeviceRow[], linked.has(row.id), history[row.id] ?? null, listsName[row.id] ?? '', moves[row.id] ?? null, keyed.has(row.id), playedHere.has(row.id), matchingOf(row.id), heartsOf(row.id), fetchedHere.has(row.id))})).map(person => {const picked = forYou.get(person.id), shelved = shelfAt.get(person.id);
-        return {...person, ...(spent.has(person.id) ? {over: true} : {}), passkeys: passkeyCount.get(person.id) ?? 0, level: levelOf.get(person.id) ?? null, ...(owedOf.has(person.id) ? {historyOwed: owedOf.get(person.id)} : {}), ...(quietOf.has(person.id) ? {silent: quietOf.get(person.id)} : {}), ...(failingIn.has(person.id) ? {signin: failingIn.get(person.id)} : {}), ...(pickings.has(person.id) ? {picking: pickings.get(person.id)} : {}), ...(picked ? {forYou: picked.names, forYouKinds: picked.kinds, pickedAt: picked.at, forYouDetail: picked.detail} : {}), ...(shelved !== undefined ? {shelfAt: shelved, shelfTiles: shelfTiles.get(person.id) ?? []} : {}), ...(mine === person.id ? {seeNow: seeNowOf.get(person.id) ?? null, ...(pinRow.results[0] ? {pin: true} : {})} : {})};}),
+        return {...person, ...(spent.has(person.id) ? {over: true} : {}), passkeys: passkeyCount.get(person.id) ?? 0, level: levelOf.get(person.id) ?? null, ...(owedOf.has(person.id) ? {historyOwed: owedOf.get(person.id)} : {}), ...(quietOf.has(person.id) ? {silent: quietOf.get(person.id)} : {}), ...(failingIn.has(person.id) ? {signin: failingIn.get(person.id)} : {}), ...(pickings.has(person.id) ? {picking: pickings.get(person.id)} : {}), ...(picked ? {forYou: picked.names, forYouKinds: picked.kinds, pickedAt: picked.at, forYouDetail: picked.detail} : {}), ...(shelved !== undefined ? {shelfAt: shelved, shelfTiles: shelfTiles.get(person.id) ?? []} : {}), ...(mine === person.id ? {seeNow: seeNowOf.get(person.id) ?? null} : {}), ...(pinned.has(person.id) ? {pin: true} : {})};}),
       me: {...(who.account ? {name: who.account.name, theme: who.account.theme, accent: who.account.accent} : {name: (owner.results[0] as {name: string} | undefined)?.name ?? '', ...lookOf(people.results[0])}), passkeys: (passkeys.results as {id: string; name: string; created: number}[]).map(row => ({id: row.id, name: row.name, added: new Date(row.created * 1000).toISOString().slice(0, 10)}))},
     },
   };
@@ -1273,9 +1274,9 @@ async function personAction(request: Request, env: Env, who: Who, id: string, ac
     await env.DB.prepare('UPDATE people SET data = ?, version = version + 1 WHERE hub = ? AND id = ?').bind(JSON.stringify(data), hub, id).run();
     return {avatar: avatar || null};
   }
-  // A profile PIN: theirs alone to set or remove, kept only as a hash. Asked when a profile circle's picker enters or switches to them.
+  // A profile PIN: theirs or the manager's to set or remove, kept only as a hash. Asked when a profile circle's picker enters or switches to them.
   if (action === 'pin') {
-    if (who.person !== id) bad(403, `Only ${row.name} can change their profile PIN.`);
+    if (who.person && who.person !== id) bad(403, `Only ${row.name} or whoever runs the hub can change their profile PIN.`);
     if (request.method === 'PUT') {
       const pin = String(body.pin ?? '');
       if (!/^\d{4,32}$/.test(pin)) bad(400, 'Use at least 4 digits for the profile PIN.');

@@ -130,12 +130,13 @@ function BusyBar({hub}: {hub: Hub}) {
    (its owner, or the manager for every circle) can add or remove people, reorder them, invite people, share or rotate its link and
    password, and delete it. The manager sees and can administer every circle. */
 const personName = (person: {name: string; alias?: string}, own: boolean) => own ? person.alias || person.name : person.alias && person.alias !== person.name ? `${person.name} (${person.alias})` : person.name;
-function ProfilePin({page, person}: {page: PageProps; person: Person}) {
+function ProfilePin({page, person, mine}: {page: PageProps; person: Person; mine: boolean}) {
   const [pin, setPin] = useState(''), [busy, setBusy] = useState(false), [removing, setRemoving] = useState(false), [changing, setChanging] = useState(false), has = !!person.pin;
   const save = () => {const value = pin; if (!/^\d{4,32}$/.test(value) || busy) return; setBusy(true); void page.live.call('PUT', `/api/people/${encodeURIComponent(person.id)}/pin`, {pin: value}).then(() => page.live.reload()).then(() => {setPin(''); setChanging(false); page.toast(has ? 'Profile PIN changed' : 'Profile PIN set');}, fail(page.toast)).finally(() => setBusy(false));};
   const remove = () => {setBusy(true); void page.live.call('DELETE', `/api/people/${encodeURIComponent(person.id)}/pin`).then(() => page.live.reload()).then(() => {setChanging(false); setRemoving(false); page.toast('Profile PIN removed');}, fail(page.toast)).finally(() => setBusy(false));};
   const editing = !has || changing;
-  return <Setting column={editing} title="Profile PIN" hint={has ? 'PIN is set. It is asked before your profile opens inside a circle.' : 'Anyone in a circle can open your profile. Protect it with a PIN of 4 or more digits.'}>
+  const hint = has ? (mine ? 'PIN is set. It is asked before your profile opens inside a circle.' : 'PIN is set. It is asked before their profile opens inside a circle.') : (mine ? 'Anyone in a circle can open your profile. Protect it with a PIN of 4 or more digits.' : 'No PIN set. Anyone in a circle can open their profile. Set a PIN of 4 or more digits, or leave it to them.');
+  return <Setting column={editing} title="Profile PIN" hint={hint}>
     {editing
       ? <div className="pin-actions">
         <form className="field-row" onSubmit={event => {event.preventDefault(); save();}}>
@@ -147,7 +148,7 @@ function ProfilePin({page, person}: {page: PageProps; person: Person}) {
       : <div className="pin-actions">
         <button type="button" className="ghost small" disabled={busy} onClick={() => {setPin(''); setChanging(true);}}>Manage</button>
       </div>}
-    {removing && <Confirm title="Remove your profile PIN?" body="You can then be picked in a circle without entering a PIN, unless you set one again." action="Remove PIN" plain onClose={() => setRemoving(false)} onYes={remove}/>}
+    {removing && <Confirm title={mine ? 'Remove your profile PIN?' : `Remove ${person.name}’s profile PIN?`} body={mine ? 'You can then be picked in a circle without entering a PIN, unless you set one again.' : `${person.name} can then be picked in a circle without entering a PIN, unless one is set again.`} action="Remove PIN" plain onClose={() => setRemoving(false)} onYes={remove}/>}
   </Setting>;
 }
 interface PackItem {id?: string; name: string; url: string; category?: string; file?: string}
@@ -200,7 +201,7 @@ function PackBrowser({current, busy, onPick}: {current?: string; busy: boolean; 
     const next = from[pick[0] % from.length];
     setRolled({...next, scope: rollScope});
   };
-  const creditLine = (pack: AvatarPack) => pack.credit || pack.creditUrl ? <p className="muted small pack-credit">{pack.credit}{pack.credit && pack.creditUrl ? ' · ' : ''}{pack.creditUrl && <a className="link" href={pack.creditUrl} target="_blank" rel="noreferrer">{pack.source === 'DiceBear' ? 'Open DiceBear' : 'Source'}</a>}</p> : null;
+  const creditLine = (pack: AvatarPack) => pack.credit || pack.creditUrl ? <p className="muted small pack-credit">{pack.credit}{pack.credit && pack.creditUrl ? ' · ' : ''}{pack.creditUrl && <a className="link" href={pack.creditUrl} target="_blank" rel="noreferrer">{pack.source?.startsWith('DiceBear') ? 'Open DiceBear' : 'Source'}</a>}</p> : null;
   const grid = (entries: {pack: AvatarPack; item: PackItem}[]) => {
     const visible = entries.slice(0, shown);
     return <>
@@ -210,6 +211,10 @@ function PackBrowser({current, busy, onPick}: {current?: string; busy: boolean; 
     </>;
   };
   const countLine = (count: number) => <p className="muted small pack-count">{count} {count === 1 ? 'picture' : 'pictures'}{shown < count ? ` · showing ${Math.min(shown, count)}` : ''}</p>;
+  const chooseRow = <div className="pack-choose-row">
+    <button type="button" className="ghost small pack-choose" disabled={busy || !rollEntries.length} onClick={roll}>Choose for me</button>
+    <span className="muted small">from {rollScope}</span>
+  </div>;
   return <div className="pack-browser">
     <div className="chips pack-sources" role="group" aria-label="Avatar sources">
       {sources.map(name => <button key={name} type="button" className={source === name ? 'on' : ''} aria-pressed={source === name} onClick={() => chooseSource(name)}>{name}</button>)}
@@ -226,10 +231,6 @@ function PackBrowser({current, busy, onPick}: {current?: string; busy: boolean; 
     </div>}
     {!rolled && <>
     <input type="search" className="pack-search" aria-label="Search avatars" placeholder={`Search ${source}`} value={query} onChange={event => {setQuery(event.target.value); setCategory('all'); setRolled(null);}} autoComplete="off"/>
-    <div className="pack-choose-row">
-      <button type="button" className="ghost small pack-choose" disabled={busy || !rollEntries.length} onClick={roll}>Choose for me</button>
-      <span className="muted small">from {rollScope}</span>
-    </div>
     {failed ? <p className="muted small">Couldn’t load the packs just now. <button type="button" className="link" onClick={() => setAttempt(count => count + 1)}>Try again</button>, or switch to Link to paste a picture URL.</p>
       : !data ? <p className="muted small">Loading pictures…</p>
       : !packs.length ? <p className="muted small">No packs in this manifest.</p>
@@ -241,10 +242,12 @@ function PackBrowser({current, busy, onPick}: {current?: string; busy: boolean; 
             {['all', ...cats].map(id => <button key={id} type="button" className={category === id ? 'on' : ''} aria-pressed={category === id} onClick={() => chooseCategory(id)}>{id === 'all' ? 'All' : `${id.charAt(0).toUpperCase()}${id.slice(1)}`}</button>)}
           </div>}
           {countLine(items.length)}
+          {chooseRow}
           {grid(entries)}
         </>;
       })() : searching ? <>
         {countLine(found.length)}
+        {chooseRow}
         {grid(found)}
       </> : activePack ? (() => {
         const cats = catsOf(activePack), items = itemsOf(activePack, true), entries = items.map(item => ({pack: activePack, item}));
@@ -258,15 +261,16 @@ function PackBrowser({current, busy, onPick}: {current?: string; busy: boolean; 
             {['all', ...cats].map(id => <button key={id} type="button" className={category === id ? 'on' : ''} aria-pressed={category === id} onClick={() => chooseCategory(id)}>{id === 'all' ? 'All' : `${id.charAt(0).toUpperCase()}${id.slice(1)}`}</button>)}
           </div>}
           {countLine(items.length)}
+          {chooseRow}
           {grid(entries)}
         </>;
-      })() : <div className="pack-cards">{packs.map(pack => {
+      })() : <>{chooseRow}<div className="pack-cards">{packs.map(pack => {
         const count = pack.items.length;
         return <button key={pack.id} type="button" className="pack-card" aria-label={`${pack.name}, ${count} ${count === 1 ? 'picture' : 'pictures'}`} onClick={() => choosePack(pack.id)}>
           <span className="pack-mosaic" aria-hidden="true">{pack.items.slice(0, 4).map(item => <img key={item.url} src={item.url} alt="" loading="lazy"/>)}</span>
           <span className="pack-card-body"><strong>{pack.name}</strong><small>{count} {count === 1 ? 'picture' : 'pictures'}</small></span>
         </button>;
-      })}</div>}
+      })}</div></>}
     </>}
   </div>;
 }
@@ -359,11 +363,11 @@ function QuickConnect({page, person, own = false, circle}: {page: PageProps; per
     <div className="field-row"><input id={codeId} aria-label="Quick Connect code" inputMode="numeric" placeholder="6-digit code" maxLength={6} value={code} autoComplete="off" onChange={event => setCode(event.target.value.replace(/\D/g, ''))}/><button className="primary" disabled={busy || code.length !== 6 || !targetId}>Approve</button></div>
   </form>;
 }
-function CircleRow({circle, onOpen}: {circle: Circle; onOpen: () => void}) {
+function CircleRow({circle, onOpen, showManage = true}: {circle: Circle; onOpen: () => void; showManage?: boolean}) {
   const names = circle.members.map(member => member.name).join(', ');
   const count = `${circle.members.length} ${circle.members.length === 1 ? 'person' : 'people'}`;
   return <li>
-    <div><h3>{circle.name}{circle.canManage && <em className="tag">You manage this</em>}</h3><p>{count}{names ? `: ${names}` : ''}</p></div>
+    <div><h3>{circle.name}{showManage && circle.canManage && <em className="tag">You manage this</em>}</h3><p>{count}{names ? `: ${names}` : ''}</p></div>
     <button type="button" className="ghost small" aria-label={`Open ${circle.name}`} onClick={onOpen}>Open</button>
   </li>;
 }
@@ -550,7 +554,7 @@ function CirclesAdmin({page}: {page: PageProps}) {
   const circles = page.hub.circles ?? [], [openId, setOpenId] = useState<string | null>(null), [making, setMaking] = useState(false), [reordering, setReordering] = useState(false), open = circles.find(circle => circle.id === openId);
   return <section className="group circles-admin">
     <div className="group-head"><h2>Profile circles</h2><span className="group-links">{circles.length > 1 && <button type="button" className="link" onClick={() => setReordering(true)}>Reorder circles</button>}<span className="muted small">{circles.length ? `${circles.length} ${circles.length === 1 ? 'circle' : 'circles'}` : 'None yet'}</span></span></div>
-    {circles.length ? <ul className="accounts">{circles.map(circle => <CircleRow key={circle.id} circle={circle} onOpen={() => setOpenId(circle.id)}/>)}</ul>
+    {circles.length ? <ul className="accounts">{circles.map(circle => <CircleRow key={circle.id} circle={circle} showManage={false} onOpen={() => setOpenId(circle.id)}/>)}</ul>
       : <p className="muted small circles-none">People make their own circles from Connect. You can make one here for a shared TV or app sign-in.</p>}
     <button type="button" className="ghost wide" onClick={() => setMaking(true)}>+ New circle</button>
     {open && <CircleSheet key={open.id} page={page} circle={open} manager onClose={() => setOpenId(null)}/>}
@@ -757,8 +761,8 @@ function Connect({page, person, mine}: {page: PageProps; person: Person; mine: b
     <QuickConnect page={page} person={person}/>
     <h3 className="sub">Profile circles</h3>
     <p className="muted small circles-lead">Share one app login with other people. Each person still has their own profile inside the app.</p>
-    {mine && <div className="card settings circles-pin"><ProfilePin page={page} person={person}/></div>}
-    {circles.length ? <ul className="accounts">{circles.map(item => <CircleRow key={item.id} circle={item} onOpen={() => setOpenId(item.id)}/>)}</ul>
+    <div className="card settings circles-pin"><ProfilePin page={page} person={person} mine={mine}/></div>
+    {circles.length ? <ul className="accounts">{circles.map(item => <CircleRow key={item.id} circle={item} showManage={mine} onOpen={() => setOpenId(item.id)}/>)}</ul>
       : <p className="muted small circles-none">{mine ? 'No circle yet. Make one for people who share a TV or app sign-in, or join one with a code.' : `${person.name} isn’t in any profile circle.`}</p>}
     <div className="circle-action-row">
       <div className="circle-split" role="group" aria-label="Profile circles">

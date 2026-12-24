@@ -2,6 +2,12 @@
 
 Newest first. Dates are the commit dates on `main`.
 
+## 2026-12-24
+
+- Whoever runs the hub now sees whether each person has a profile PIN and can set, replace or remove it from that person’s Connect tab, without seeing the PIN itself. The `You manage this` badge is gone from the manager’s circle lists, where every circle is manageable, and stays on a person’s own Connect page.
+- DiceBear Animated pack credits link as `Open DiceBear` too, and `Choose for me` now sits under the category and count lines, just above the pictures.
+- The Connect sign-in details stack cleanly on phones: each code value takes a full line and the buttons sit together beneath it.
+
 ## 2026-12-23
 
 - Add row’s Countries and languages is now a general chooser with Country and Language rows, each opening a searchable picker sheet. Every ISO country and language has generated TMDB Movies and Shows rows, with optional curated lists per country on top. Choosing Nigeria offers Movies from Nigeria, Shows from Nigeria, Nollywood and Letterboxd lists. Old Nigeria discovery ids still resolve, and existing Homes are unchanged.

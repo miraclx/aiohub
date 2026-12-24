@@ -395,8 +395,8 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](../c
   a six-digit code they approve on the site. The site: their password, or a passkey (fingerprint, face, screen lock).
 - **Profile circles.** A hub person can create a user-owned set of people with its own app login (`circle-<slug>`), managed from their
   own **Connect** tab. Its gate token lists only its active members in their stored order (`circle_members.position`), never the hub’s
-  roster; `/Users/Public` stays empty. Each member can have an optional profile PIN (at least 4 digits, hashed) asked when picked or
-  switched inside a circle. The owner, and the manager for every circle, invites by link/QR or a reusable 6-character join code (`GET/POST
+  roster; `/Users/Public` stays empty. Each member can have an optional profile PIN (at least 4 digits, hashed, set or removed by
+  that person or the manager) asked when picked or switched inside a circle; the manager sees only whether one is set. The owner, and the manager for every circle, invites by link/QR or a reusable 6-character join code (`GET/POST
   /api/circles/:id/link`; `GET` returns the live code and its `expires` without rotating, `POST /api/circles/:id/code` or
   `POST /api/circles/:id/link` replaces it; entering it on Connect at `POST /api/circles/code` joins directly), or by choosing a person to
   invite (pending invitation on that person’s page; can be declined or canceled), adds or removes members, reorders members

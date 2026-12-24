@@ -676,9 +676,9 @@ button.from.own:hover { text-decoration: underline; }
   .creds > div { flex-direction: column; align-items: stretch; gap: 6px; }
   .creds dt { width: auto; }
   .creds dd { flex-wrap: wrap; justify-content: flex-start; gap: 6px 8px; }
-  .creds dd > .secret { flex: 1 1 100%; justify-content: flex-start; }
-  .creds dd .rotate-app { flex: none; }
-  .creds code, .creds .secret code { white-space: normal; overflow-wrap: anywhere; }
+  .creds dd > .secret { display: contents; }
+  .creds dd code { flex: 1 1 100%; white-space: normal; overflow-wrap: anywhere; }
+  .creds dd .rotate-app, .creds dd button { flex: none; }
 }
 /* The invite card keeps its shape while the link is being fetched. */
 .qr { min-width: 112px; min-height: 112px; box-sizing: content-box; }
