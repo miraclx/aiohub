@@ -3413,6 +3413,11 @@ await nobody.getByText('It signs in as Ada Two in a few seconds.', {exact: true}
   await guest.goto(BASE + '/#/me/connect'); await guest.reload(); await guest.getByRole('heading', {name: 'Connect', exact: true}).waitFor();
   {const layout = await guest.evaluate(() => {const el = document.querySelector('.connect-page'), box = el?.getBoundingClientRect(); return {display: el && getComputedStyle(el).display, width: box?.width ?? 0, page: document.documentElement.scrollWidth, view: innerWidth};});
     assert.equal(layout.display, 'block', 'Connect is a vertical page, not a horizontal form row'); assert.ok(layout.width <= 720 && layout.page <= layout.view, JSON.stringify(layout));}
+  {const edges = await guest.evaluate(() => [...document.querySelectorAll('.connect-page .creds > div')].map(row => {
+    const dd = row.querySelector('dd')?.getBoundingClientRect(), buttons = [...row.querySelectorAll('button')], last = buttons.at(-1)?.getBoundingClientRect();
+    return dd && last ? Math.round(dd.right - last.right) : 99;
+  }));
+    assert.ok(edges.every(edge => edge >= 0 && edge <= 2), `sign-in buttons align right on a phone: ${edges.join(', ')}`);}
   const tabs = await guest.locator('nav.tabs a').allTextContents(); assert.ok(tabs.includes('Connect') && !tabs.includes('Devices') && !tabs.includes('Circles'), tabs.join(', '));
   await guest.getByRole('heading', {name: 'Your app login', exact: true}).waitFor(); await guest.getByText('Rotating it replaces the password and signs every app out.', {exact: false}).waitFor();
   await guest.getByRole('button', {name: 'Rotate', exact: true}).click(); const rotateAsk = guest.getByRole('dialog', {name: 'Rotate your app password?'}); await rotateAsk.waitFor();
