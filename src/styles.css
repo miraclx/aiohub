@@ -1161,6 +1161,14 @@ label.sheet-sub { display: block; }
 .pack-browser input[type=search] { min-height: 44px; }
 .pack-browser .pack-more { justify-self: center; }
 .pack-browser .pack-count, .pack-browser .pack-credit { margin: 0; }
+.pack-choose-row { display: flex; align-items: center; gap: 8px 10px; flex-wrap: wrap; }
+.pack-choose-row .pack-choose { flex: none; }
+.pack-roll { display: grid; justify-items: center; gap: 10px; padding: 18px 14px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); text-align: center; }
+.pack-roll-from { margin: 0; }
+.pack-roll-picture { width: 112px; height: 112px; border-radius: 50%; display: block; object-fit: cover; background: var(--raised); }
+.pack-roll-name { font-size: 16px; font-weight: 650; }
+.pack-roll-actions { display: flex; align-items: center; justify-content: center; gap: 8px; flex-wrap: wrap; }
+.pack-roll-cancel { justify-self: center; }
 .picture-sheet { display: grid; gap: 14px; }
 .picture-sheet > .segments { justify-self: start; max-width: 100%; }
 .picture-now { display: flex; align-items: center; gap: 12px; padding: 12px; background: var(--bg); border-radius: 12px; }

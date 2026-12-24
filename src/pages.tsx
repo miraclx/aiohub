@@ -157,6 +157,7 @@ const PACK_PAGE = 120;
 function PackBrowser({current, busy, onPick}: {current?: string; busy: boolean; onPick: (url: string) => void}) {
   const [data, setData] = useState<PackManifest | null>(null), [failed, setFailed] = useState(false), [attempt, setAttempt] = useState(0);
   const [source, setSource] = useState(''), [packId, setPackId] = useState(''), [category, setCategory] = useState('all'), [query, setQuery] = useState(''), [shown, setShown] = useState(PACK_PAGE);
+  const [rolled, setRolled] = useState<{pack: AvatarPack; item: PackItem; scope: string} | null>(null);
   useEffect(() => {
     let alive = true;
     setFailed(false);
@@ -180,9 +181,25 @@ function PackBrowser({current, busy, onPick}: {current?: string; busy: boolean; 
   const matches = (pack: AvatarPack, item: PackItem) => !wanted || `${item.name} ${item.file ?? ''} ${item.category ?? ''} ${pack.name}`.toLowerCase().includes(wanted);
   const itemsOf = (pack: AvatarPack, categoryOnly: boolean) => pack.items.filter(item => (!categoryOnly || category === 'all' || item.category === category) && matches(pack, item));
   const found = searching ? packs.flatMap(pack => pack.items.filter(item => matches(pack, item)).map(item => ({pack, item}))) : [];
-  const chooseSource = (next: string) => {setSource(next); setPackId(''); setCategory('all'); setQuery('');};
-  const choosePack = (next: string) => {setPackId(next); setCategory('all');};
-  const back = () => {setPackId(''); setCategory('all');};
+  const chooseSource = (next: string) => {setSource(next); setPackId(''); setCategory('all'); setQuery(''); setRolled(null);};
+  const choosePack = (next: string) => {setPackId(next); setCategory('all'); setRolled(null);};
+  const back = () => {setPackId(''); setCategory('all'); setRolled(null);};
+  const chooseCategory = (next: string) => {setCategory(next); setRolled(null);};
+  const rollEntries = activePack ? itemsOf(activePack, true).map(item => ({pack: activePack, item}))
+    : packs.length === 1 ? itemsOf(packs[0], !searching).map(item => ({pack: packs[0], item}))
+    : searching ? found
+    : packs.flatMap(pack => pack.items.map(item => ({pack, item})));
+  const rollName = activePack ? activePack.name : packs.length === 1 ? packs[0]?.name ?? '' : searching ? `${source} search` : source;
+  const rollScope = `${rollName} · ${rollEntries.length} ${rollEntries.length === 1 ? 'picture' : 'pictures'}`;
+  const roll = () => {
+    if (!rollEntries.length) return;
+    const avoid = new Set([current, rolled?.item.url].filter((url): url is string => !!url));
+    const pool = rollEntries.filter(({item}) => !avoid.has(item.url));
+    const from = pool.length ? pool : rollEntries, pick = new Uint32Array(1);
+    crypto.getRandomValues(pick);
+    const next = from[pick[0] % from.length];
+    setRolled({...next, scope: rollScope});
+  };
   const creditLine = (pack: AvatarPack) => pack.credit || pack.creditUrl ? <p className="muted small pack-credit">{pack.credit}{pack.credit && pack.creditUrl ? ' · ' : ''}{pack.creditUrl && <a className="link" href={pack.creditUrl} target="_blank" rel="noreferrer">{pack.source === 'DiceBear' ? 'Open DiceBear' : 'Source'}</a>}</p> : null;
   const grid = (entries: {pack: AvatarPack; item: PackItem}[]) => {
     const visible = entries.slice(0, shown);
@@ -197,7 +214,22 @@ function PackBrowser({current, busy, onPick}: {current?: string; busy: boolean; 
     <div className="chips pack-sources" role="group" aria-label="Avatar sources">
       {sources.map(name => <button key={name} type="button" className={source === name ? 'on' : ''} aria-pressed={source === name} onClick={() => chooseSource(name)}>{name}</button>)}
     </div>
-    <input type="search" className="pack-search" aria-label="Search avatars" placeholder={`Search ${source}`} value={query} onChange={event => {setQuery(event.target.value); setCategory('all');}} autoComplete="off"/>
+    {rolled && <div className="pack-roll">
+      <p className="muted small pack-roll-from">{rolled.scope}</p>
+      <img className="pack-roll-picture" src={rolled.item.url} alt=""/>
+      <strong className="pack-roll-name">{rolled.item.name}</strong>
+      <div className="pack-roll-actions">
+        <button type="button" className="ghost" disabled={busy || rollEntries.length <= 1} onClick={roll}>Another</button>
+        <button type="button" className="primary" disabled={busy} onClick={() => onPick(rolled.item.url)}>Use this picture</button>
+      </div>
+      <button type="button" className="link small pack-roll-cancel" onClick={() => setRolled(null)}>Cancel</button>
+    </div>}
+    {!rolled && <>
+    <input type="search" className="pack-search" aria-label="Search avatars" placeholder={`Search ${source}`} value={query} onChange={event => {setQuery(event.target.value); setCategory('all'); setRolled(null);}} autoComplete="off"/>
+    <div className="pack-choose-row">
+      <button type="button" className="ghost small pack-choose" disabled={busy || !rollEntries.length} onClick={roll}>Choose for me</button>
+      <span className="muted small">from {rollScope}</span>
+    </div>
     {failed ? <p className="muted small">Couldn’t load the packs just now. <button type="button" className="link" onClick={() => setAttempt(count => count + 1)}>Try again</button>, or switch to Link to paste a picture URL.</p>
       : !data ? <p className="muted small">Loading pictures…</p>
       : !packs.length ? <p className="muted small">No packs in this manifest.</p>
@@ -206,7 +238,7 @@ function PackBrowser({current, busy, onPick}: {current?: string; busy: boolean; 
         return <>
           {creditLine(pack)}
           {!searching && cats.length > 1 && <div className="chips pack-groups" role="group" aria-label="Categories">
-            {['all', ...cats].map(id => <button key={id} type="button" className={category === id ? 'on' : ''} aria-pressed={category === id} onClick={() => setCategory(id)}>{id === 'all' ? 'All' : `${id.charAt(0).toUpperCase()}${id.slice(1)}`}</button>)}
+            {['all', ...cats].map(id => <button key={id} type="button" className={category === id ? 'on' : ''} aria-pressed={category === id} onClick={() => chooseCategory(id)}>{id === 'all' ? 'All' : `${id.charAt(0).toUpperCase()}${id.slice(1)}`}</button>)}
           </div>}
           {countLine(items.length)}
           {grid(entries)}
@@ -223,7 +255,7 @@ function PackBrowser({current, busy, onPick}: {current?: string; busy: boolean; 
           </div>
           {creditLine(activePack)}
           {cats.length > 1 && <div className="chips pack-groups" role="group" aria-label="Categories">
-            {['all', ...cats].map(id => <button key={id} type="button" className={category === id ? 'on' : ''} aria-pressed={category === id} onClick={() => setCategory(id)}>{id === 'all' ? 'All' : `${id.charAt(0).toUpperCase()}${id.slice(1)}`}</button>)}
+            {['all', ...cats].map(id => <button key={id} type="button" className={category === id ? 'on' : ''} aria-pressed={category === id} onClick={() => chooseCategory(id)}>{id === 'all' ? 'All' : `${id.charAt(0).toUpperCase()}${id.slice(1)}`}</button>)}
           </div>}
           {countLine(items.length)}
           {grid(entries)}
@@ -235,6 +267,7 @@ function PackBrowser({current, busy, onPick}: {current?: string; busy: boolean; 
           <span className="pack-card-body"><strong>{pack.name}</strong><small>{count} {count === 1 ? 'picture' : 'pictures'}</small></span>
         </button>;
       })}</div>}
+    </>}
   </div>;
 }
 function ProfileName({page, person, manager = false}: {page: PageProps; person: Person; manager?: boolean}) {

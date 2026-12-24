@@ -3521,8 +3521,19 @@ await nobody.getByText('It signs in as Ada Two in a few seconds.', {exact: true}
   assert.equal(await pictures.getByRole('radio', {name: 'Characters', exact: true}).count(), 0, 'packs only, no bundled character tab');
   await pictures.getByRole('button', {name: 'Brand packs', exact: true}).click();
   assert.deepEqual(await pictures.locator('.pack-card').evaluateAll(cards => cards.map(card => card.getAttribute('aria-label'))), ['Netflix, 1 picture', 'Disney+, 1 picture']);
+  // Choose for me rolls from the current scope, previews one, and saves only on Use this picture.
+  assert.equal(await pictures.locator('.pack-choose-row .muted').innerText(), 'from Brand packs · 2 pictures');
+  await pictures.getByRole('button', {name: 'Choose for me'}).click();
+  await pictures.locator('.pack-roll-picture').waitFor();
+  const firstRoll = await pictures.locator('.pack-roll-picture').getAttribute('src'); assert.ok(['https://example.test/one-piece.png', 'https://example.test/mickey.png'].includes(firstRoll));
+  assert.equal(await pictures.locator('.pack-roll-from').innerText(), 'Brand packs · 2 pictures');
+  await pictures.getByRole('button', {name: 'Another'}).click(); assert.notEqual(await pictures.locator('.pack-roll-picture').getAttribute('src'), firstRoll);
+  await pictures.getByRole('button', {name: 'Cancel'}).click(); await pictures.getByRole('button', {name: 'Choose for me'}).waitFor();
   await pictures.getByRole('button', {name: /^Netflix,/}).click(); await pictures.getByRole('button', {name: 'One Piece', exact: true}).waitFor(); await pictures.getByRole('button', {name: 'Back to packs'}).click(); await pictures.getByRole('button', {name: /^Disney\+/}).click();
   assert.deepEqual(await pictures.locator('.pack-credit a').evaluateAll(links => links.map(link => [link.textContent, link.getAttribute('href'), link.getAttribute('target')])), [['Source', 'https://example.test/brand', '_blank']]);
+  assert.equal(await pictures.locator('.pack-choose-row .muted').innerText(), 'from Disney+ · 1 picture');
+  await pictures.getByRole('button', {name: 'Choose for me'}).click();
+  assert.equal(await pictures.locator('.pack-roll-picture').getAttribute('src'), 'https://example.test/mickey.png'); assert.equal(await pictures.getByRole('button', {name: 'Another'}).isDisabled(), true); await pictures.getByRole('button', {name: 'Cancel'}).click();
   await pictures.getByRole('button', {name: 'Mickey', exact: true}).click(); await toast(guest).filter({hasText: 'Picture saved'}).waitFor(); await pictures.waitFor({state: 'detached'});
   assert.equal(await guest.locator('.you-id img.avatar').getAttribute('src'), 'https://example.test/mickey.png');
   await owner.goto(BASE + '/#/person/ada'); await owner.reload(); assert.equal(await owner.locator('.person-head img.avatar').getAttribute('src'), 'https://example.test/mickey.png');
