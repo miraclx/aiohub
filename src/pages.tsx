@@ -22,7 +22,8 @@ import type {Live} from './live';
 import {offered, open as openBackup, seal as sealBackup, strong} from './backup';
 import type {Backup} from './backup';
 import {Avatar, Confirm, NameField, Secret, Segments, Setting, Sheet, Switch, Tabs, addReal, fail, goingOf, showGoing} from './ui';
-import {AVATAR_GALLERY_URL, AVATAR_PACKS_URL, isAvatarUrl} from './avatars';
+import {AVATAR_GALLERY_PAGE, AVATAR_GALLERY_URL, AVATAR_PACKS_URL, AVATAR_SOURCES_MAX, hostLabel, isAvatarUrl, mergePacks, readManifest, sourceLabel, unreadLine} from './avatars';
+import type {AvatarPack, PackItem} from './avatars';
 import type {Going, Toast} from './ui';
 import {PushOffer, SignedInOn, TheirNotifications, ThisDevice, pushSupport} from './push';
 
@@ -151,23 +152,34 @@ function ProfilePin({page, person, mine}: {page: PageProps; person: Person; mine
     {removing && <Confirm title={mine ? 'Remove your profile PIN?' : `Remove ${person.name}’s profile PIN?`} body={mine ? 'You can then be picked in a circle without entering a PIN, unless you set one again.' : `${person.name} can then be picked in a circle without entering a PIN, unless one is set again.`} action="Remove PIN" plain onClose={() => setRemoving(false)} onYes={remove}/>}
   </Setting>;
 }
-interface PackItem {id?: string; name: string; url: string; category?: string; file?: string}
-interface AvatarPack {id: string; name: string; source?: string; shape?: string; credit?: string; creditUrl?: string; license?: string; items: PackItem[]}
-interface PackManifest {packs: AvatarPack[]}
 const PACK_PAGE = 120;
-function PackBrowser({current, busy, onPick}: {current?: string; busy: boolean; onPick: (url: string) => void}) {
-  const [data, setData] = useState<PackManifest | null>(null), [failed, setFailed] = useState(false), [attempt, setAttempt] = useState(0);
+/* The hub's avatar sources read together (learned:D-PX-2): its list, then every manifest at once through the hub (worker/api.ts), each
+   read and merged here in the list's order (src/avatars.ts, mergePacks). A source that can't be read is left out and named. */
+interface PackData {packs: AvatarPack[]; failed: string[]; sources: number; read: number}
+async function loadPacks(): Promise<PackData> {
+  const listed = await fetch(`${AVATAR_PACKS_URL}/sources`, {signal: AbortSignal.timeout(15000)});
+  if (!listed.ok) throw new Error('packs');
+  const got = await listed.json().catch(() => null) as {sources?: unknown} | null;
+  const sources = Array.isArray(got?.sources) ? got.sources.filter((one): one is string => typeof one === 'string') : [];
+  const read = await Promise.all(sources.map(async url => {
+    try {
+      const res = await fetch(`${AVATAR_PACKS_URL}?url=${encodeURIComponent(url)}`, {signal: AbortSignal.timeout(15000)});
+      return {url, manifest: res.ok ? readManifest(await res.text(), url) : null};
+    } catch {return {url, manifest: null};}
+  }));
+  return {...mergePacks(read), sources: sources.length};
+}
+function PackBrowser({current, busy, onPick, onNone}: {current?: string; busy: boolean; onPick: (url: string) => void; onNone: () => void}) {
+  const [data, setData] = useState<PackData | null>(null), [failed, setFailed] = useState(false), [attempt, setAttempt] = useState(0);
   const [source, setSource] = useState(''), [packId, setPackId] = useState(''), [category, setCategory] = useState('all'), [query, setQuery] = useState(''), [shown, setShown] = useState(PACK_PAGE);
   const [rolled, setRolled] = useState<{pack: AvatarPack; item: PackItem; scope: string} | null>(null);
   useEffect(() => {
     let alive = true;
-    setFailed(false);
-    void fetch(AVATAR_PACKS_URL).then(async res => {
-      if (!res.ok) throw new Error('packs');
-      return await res.json() as PackManifest;
-    }).then(got => {
-      if (!alive || !Array.isArray(got.packs)) return;
+    setFailed(false); setData(null);
+    void loadPacks().then(got => {
+      if (!alive) return;
       setData(got);
+      if (!got.sources) onNone();
       const first = got.packs[0];
       if (first) setSource(first.source || first.name);
     }).catch(() => {if (alive) setFailed(true);});
@@ -201,6 +213,7 @@ function PackBrowser({current, busy, onPick}: {current?: string; busy: boolean; 
     const next = from[pick[0] % from.length];
     setRolled({...next, scope: rollScope});
   };
+  const several = (data?.read ?? 0) > 1, fromLine = (pack: AvatarPack) => several ? <p className="muted small pack-from">From {pack.from}</p> : null;
   const creditLine = (pack: AvatarPack) => pack.credit || pack.creditUrl ? <p className="muted small pack-credit">{pack.credit}{pack.credit && pack.creditUrl ? ' · ' : ''}{pack.creditUrl && <a className="link" href={pack.creditUrl} target="_blank" rel="noreferrer">{pack.source?.startsWith('DiceBear') ? 'Open DiceBear' : 'Source'}</a>}</p> : null;
   const grid = (entries: {pack: AvatarPack; item: PackItem}[]) => {
     const visible = entries.slice(0, shown);
@@ -231,12 +244,15 @@ function PackBrowser({current, busy, onPick}: {current?: string; busy: boolean; 
     </div>}
     {!rolled && <>
     <input type="search" className="pack-search" aria-label="Search avatars" placeholder={`Search ${source}`} value={query} onChange={event => {setQuery(event.target.value); setCategory('all'); setRolled(null);}} autoComplete="off"/>
-    {failed ? <p className="muted small">Couldn’t load the packs just now. <button type="button" className="link" onClick={() => setAttempt(count => count + 1)}>Try again</button>, or switch to Link to paste a picture URL.</p>
+    {data && data.read > 0 && data.failed.length > 0 && <p className="muted small pack-unread">{unreadLine(data.failed)}</p>}
+    {failed || (data && data.sources > 0 && !data.read) ? <p className="muted small">{data?.failed.length ? unreadLine(data.failed) : 'Couldn’t load the packs just now.'} <button type="button" className="link" onClick={() => setAttempt(count => count + 1)}>Try again</button>, or switch to Link to paste a picture URL.</p>
       : !data ? <p className="muted small">Loading pictures…</p>
-      : !packs.length ? <p className="muted small">No packs in this manifest.</p>
+      : !data.sources ? <p className="muted small">This hub has no avatar packs. Switch to Link to paste a picture URL.</p>
+      : !packs.length ? <p className="muted small">No packs here.</p>
       : packs.length === 1 ? (() => {
         const pack = packs[0], cats = catsOf(pack), items = itemsOf(pack, !searching), entries = items.map(item => ({pack, item}));
         return <>
+          {fromLine(pack)}
           {creditLine(pack)}
           {!searching && cats.length > 1 && <div className="chips pack-groups" role="group" aria-label="Categories">
             {['all', ...cats].map(id => <button key={id} type="button" className={category === id ? 'on' : ''} aria-pressed={category === id} onClick={() => chooseCategory(id)}>{id === 'all' ? 'All' : `${id.charAt(0).toUpperCase()}${id.slice(1)}`}</button>)}
@@ -256,6 +272,7 @@ function PackBrowser({current, busy, onPick}: {current?: string; busy: boolean; 
             <button type="button" className="ghost small pack-back" aria-label="Back to packs" onClick={back}>‹ Packs</button>
             <div className="pack-detail-title"><strong>{activePack.name}</strong><span className="muted small">{activePack.items.length} {activePack.items.length === 1 ? 'picture' : 'pictures'}</span></div>
           </div>
+          {fromLine(activePack)}
           {creditLine(activePack)}
           {cats.length > 1 && <div className="chips pack-groups" role="group" aria-label="Categories">
             {['all', ...cats].map(id => <button key={id} type="button" className={category === id ? 'on' : ''} aria-pressed={category === id} onClick={() => chooseCategory(id)}>{id === 'all' ? 'All' : `${id.charAt(0).toUpperCase()}${id.slice(1)}`}</button>)}
@@ -268,7 +285,7 @@ function PackBrowser({current, busy, onPick}: {current?: string; busy: boolean; 
         const count = pack.items.length;
         return <button key={pack.id} type="button" className="pack-card" aria-label={`${pack.name}, ${count} ${count === 1 ? 'picture' : 'pictures'}`} onClick={() => choosePack(pack.id)}>
           <span className="pack-mosaic" aria-hidden="true">{pack.items.slice(0, 4).map(item => <img key={item.url} src={item.url} alt="" loading="lazy"/>)}</span>
-          <span className="pack-card-body"><strong>{pack.name}</strong><small>{count} {count === 1 ? 'picture' : 'pictures'}</small></span>
+          <span className="pack-card-body"><strong>{pack.name}</strong><small>{count} {count === 1 ? 'picture' : 'pictures'}{several ? ` · ${pack.from}` : ''}</small></span>
         </button>;
       })}</div></>}
     </>}
@@ -304,7 +321,8 @@ function ProfileName({page, person, manager = false}: {page: PageProps; person: 
   </div>;
 }
 function PictureSheet({page, person, onClose}: {page: PageProps; person: Person; onClose: () => void}) {
-  const [view, setView] = useState<'packs' | 'link'>('packs'), [busy, setBusy] = useState(false);
+  // (A hub with no avatar sources offers a link alone: PackBrowser says so once it has read the list.)
+  const [view, setView] = useState<'packs' | 'link'>('packs'), [busy, setBusy] = useState(false), [noPacks, setNoPacks] = useState(false);
   const [url, setUrl] = useState(person.avatar && isAvatarUrl(person.avatar) ? person.avatar : '');
   const choose = (avatar: string) => {
     if (busy) return;
@@ -322,8 +340,8 @@ function PictureSheet({page, person, onClose}: {page: PageProps; person: Person;
       <div className="picture-now-text"><strong>Current picture</strong><p className="muted small">{person.avatar ? 'Custom' : 'Default'}</p></div>
       {person.avatar && <button type="button" className="ghost small quiet" disabled={busy} onClick={() => choose('')}>Remove picture</button>}
     </div>
-    <Segments label="Picture source" value={view} options={[{value: 'packs', label: 'Browse packs'}, {value: 'link', label: 'Link'}]} onChange={value => setView(value)}/>
-    {view === 'packs' && <PackBrowser current={person.avatar} busy={busy} onPick={choose}/>}
+    {!noPacks && <Segments label="Picture source" value={view} options={[{value: 'packs', label: 'Browse packs'}, {value: 'link', label: 'Link'}]} onChange={value => setView(value)}/>}
+    {view === 'packs' && <PackBrowser current={person.avatar} busy={busy} onPick={choose} onNone={() => {setNoPacks(true); setView('link');}}/>}
     {view === 'link' && <form className="picture-url" onSubmit={saveUrl}>
       <input aria-label="Picture URL" placeholder="https://..." maxLength={2048} value={url} autoComplete="off" onChange={event => setUrl(event.target.value)}/>
       <button type="submit" className="ghost" disabled={busy || !isAvatarUrl(url.trim()) || url.trim() === (person.avatar ?? '')}>Use link</button>
@@ -2052,20 +2070,52 @@ function ServerName({hub, update, toast}: {hub: Hub; update: PageProps['update']
     </div>
   </section>;
 }
+/* Where the Picture sheet gets its avatars (learned:D-PX-2): the hub's manifests, in order, a pack in two of them shown from the first.
+   Each change saves at once. An address is read before it is added (worker/api.ts, the avatars route), and what it holds is said. */
 function AvatarPacks({hub, update, toast}: {hub: Hub; update: PageProps['update']; toast: Toast}) {
-  const saved = hub.avatarPacks ?? '', [draft, setDraft] = useState(saved);
-  useEffect(() => setDraft(saved), [saved]);
-  const value = draft.trim(), dirty = value !== saved;
-  const save = () => {if (!dirty) return; update(next => {next.avatarPacks = value;}); toast(value ? 'Avatar pack manifest saved.' : 'Using the default avatar gallery.');};
+  const sources = hub.avatarSources ?? [AVATAR_GALLERY_URL], [draft, setDraft] = useState(''), [checking, setChecking] = useState(false), [said, setSaid] = useState('');
+  const usual = sources.length === 1 && sources[0] === AVATAR_GALLERY_URL, full = sources.length >= AVATAR_SOURCES_MAX;
+  const nameOf = (url: string) => url === AVATAR_GALLERY_URL ? 'Default gallery' : hostLabel(url);
+  const save = (next: string[], note: string, undo = true) => {const was = sources; update(change => {change.avatarSources = next;}); toast(note, false, undo ? () => update(change => {change.avatarSources = was;}) : undefined);};
+  const typed = draft.trim(), ready = isAvatarUrl(typed) && !checking && !full;
+  const add = async () => {
+    if (!ready) return;
+    let address = typed; try {address = new URL(typed).href;} catch {/* isAvatarUrl read it */}
+    if (sources.includes(address)) {setSaid('That source is already on the list.'); return;}
+    setChecking(true); setSaid('');
+    try {
+      const res = await fetch(`${AVATAR_PACKS_URL}?url=${encodeURIComponent(address)}`, {signal: AbortSignal.timeout(15000)});
+      if (!res.ok) {const got = await res.json().catch(() => null) as {message?: unknown} | null; setSaid(typeof got?.message === 'string' ? got.message : 'Couldn’t read that address just now.'); return;}
+      const read = readManifest(await res.text(), address);
+      if (!read) {setSaid('No avatar packs were found there. A source is a packs.json list of packs, each with pictures.'); return;}
+      const count = read.packs.length;
+      save([...sources, address], `Added ${sourceLabel(address, read.name)}: ${count} ${count === 1 ? 'pack' : 'packs'}.`, false); setDraft('');
+    } catch {setSaid('Couldn’t read that address just now.');} finally {setChecking(false);}
+  };
   return <section className="avatar-packs">
-    <div className="section-head"><div><h2>Avatar packs</h2><p className="muted">Where the Picture sheet gets its avatars. Leave the field empty for <a className="link" href={AVATAR_GALLERY_URL} target="_blank" rel="noreferrer">the default gallery</a>.</p></div></div>
-    <div className="card settings">
-      <Setting column title="Pack manifest URL" hint={<>An HTTPS <code>packs.json</code> address, such as the default gallery’s.</>}>
-        <form className="field-row url-row" onSubmit={event => {event.preventDefault(); save();}}>
-          <input type="text" aria-label="Pack manifest URL" inputMode="url" autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false} placeholder={AVATAR_GALLERY_URL} value={draft} onChange={event => setDraft(event.target.value)}/>
-          {dirty && <button type="submit" className="ghost small">Save</button>}
+    <div className="section-head"><div><h2>Avatar packs</h2><p className="muted">Where the Picture sheet gets its avatars, in this order. A pack that is in two sources shows from the higher one. A new hub starts with <a className="link" href={AVATAR_GALLERY_PAGE} target="_blank" rel="noreferrer">the default gallery</a>.</p></div></div>
+    <ul className="accounts avatar-sources">
+      {sources.map((url, index) => {const name = nameOf(url); return <li key={url}>
+        <div><h3>{name}</h3><p className="source-address">{url}</p></div>
+        <div className="source-actions">
+          <button type="button" className="ghost small" aria-label={`Move ${name} up`} title="Move up" disabled={index === 0} onClick={() => save(moved(sources, index, index - 1), `${name} moved up.`)}>↑</button>
+          <button type="button" className="ghost small" aria-label={`Move ${name} down`} title="Move down" disabled={index === sources.length - 1} onClick={() => save(moved(sources, index, index + 1), `${name} moved down.`)}>↓</button>
+          <button type="button" className="ghost small" aria-label={`Remove ${name}`} onClick={() => save(sources.filter(one => one !== url), sources.length === 1 ? `${name} removed. The Picture sheet now offers a picture link only.` : `${name} removed.`)}>Remove</button>
+        </div>
+      </li>;})}
+      {!sources.length && <li><p>No avatar sources. The Picture sheet offers a picture link only.</p></li>}
+    </ul>
+    <div className="card settings gap">
+      <Setting column title="Add a source" hint={full ? `That’s the most a hub can have (${AVATAR_SOURCES_MAX}). Remove one to add another.` : <>An https <code>packs.json</code> address. It’s read when you add it, to check what it holds.</>}>
+        <form className="field-row url-row" onSubmit={event => {event.preventDefault(); void add();}}>
+          <input type="text" aria-label="Avatar source address" inputMode="url" autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false} placeholder="https://example.com/packs.json" value={draft} disabled={full} onChange={event => {setDraft(event.target.value); setSaid('');}}/>
+          <button type="submit" className="ghost small" disabled={!ready}>{checking ? 'Checking…' : 'Add'}</button>
         </form>
+        {said && <p className="muted small source-said" role="status">{said}</p>}
       </Setting>
+      {!usual && <Setting title="Default list" hint="The default gallery alone, as a new hub has it.">
+        <button type="button" className="ghost small" onClick={() => save([AVATAR_GALLERY_URL], 'Back to the default gallery.')}>Use the default</button>
+      </Setting>}
     </div>
   </section>;
 }

@@ -113,6 +113,18 @@ http.createServer(async (request, answer) => {
   // A device's notification (worker/push.ts): the test run sends each here as /notify/<host><path>, kept whole (`pushed`: its path, headers
   // and bytes). As a push service answers: 201; an address with `gone` in it 410 (the device dropped it), with `busy` 429.
   if (request.url.startsWith('/notify/')) {(fake.pushed ??= []).push({path: request.url, headers: {...request.headers}, body: bytes}); answer.writeHead(request.url.includes('gone') ? 410 : request.url.includes('busy') ? 429 : 201); return answer.end();}
+  // Avatar pack hosts (worker/api.ts, the avatars route, by AVATARS_VIA), each asked as /avatars/<host><path> and counted (`avatarsAsked`).
+  // packs.example and more.example hold packs (AVATAR_MANIFESTS); just.example is exactly the 4 MB the hub reads (src/avatars.ts,
+  // AVATAR_MANIFEST_MAX); big.example a byte more, saying its length (sized.json) or not (streamed.json); down.example answers 500.
+  if (request.url.startsWith('/avatars/')) {
+    const [, , host, ...rest] = request.url.split('/'), path = `/${rest.join('/')}`, most = 4 * 1024 * 1024; (fake.avatarsAsked ??= []).push(`${host}${path}`);
+    answer.on('error', () => {}); request.socket.on('error', () => {});
+    if (host === 'down.example') return send(500, {});
+    if (host === 'just.example') {answer.writeHead(200, {'content-type': 'application/json'}); return answer.end('{"packs":[]}'.padEnd(most, ' '));}
+    if (host === 'big.example' && path === '/sized.json') {answer.writeHead(200, {'content-type': 'application/json', 'content-length': String(most + 1)}); return answer.end(Buffer.alloc(most + 1, 32));}
+    if (host === 'big.example') {answer.writeHead(200, {'content-type': 'application/json'}); answer.write(Buffer.alloc(most, 32)); return answer.end(Buffer.alloc(1, 32));}
+    return AVATAR_MANIFESTS[`${host}${path}`] ? send(200, AVATAR_MANIFESTS[`${host}${path}`]) : send(404, {});
+  }
   const body = raw ? JSON.parse(raw) : {};
   fake.asked.push(`${request.method} ${request.url.split('?')[0]}`);
   const [id, pass] = request.headers.authorization?.startsWith('Basic ') ? atob(request.headers.authorization.slice(6)).split(':') : [];
@@ -223,6 +235,9 @@ http.createServer(async (request, answer) => {
   send(200, {Id: 'upstream-user-id', Name: 'x', Via: `${UP}/jellyfin/thing`});
 }).on('upgrade', socketAnswer).listen(STANDIN, '127.0.0.1').unref();
 const owner = client(), stranger = client(), guest = client();
+// The avatar pack manifests the stand-in holds, by host and path. Both have a pack `shared`.
+const avatarPack = (id, name) => ({id, name, source: 'Test packs', items: [{id: `${id}-1`, name: `${name} one`, url: `https://img.example/${id}.png`}]});
+const AVATAR_MANIFESTS = {'packs.example/one.json': {name: 'Sample Faces', packs: [avatarPack('faces', 'Faces'), avatarPack('shared', 'Shared')]}, 'more.example/packs.json': {packs: [avatarPack('shared', 'Shared again'), avatarPack('pets', 'Pets')]}};
 // The hub's one AIOStreams setup; the hub's own Home setup on AIOMetadata (no app signs in to it, and it names no age rating);
 // a person's own setup there, by their name; a group's (it names an age rating, and nobody signs in to it either).
 const players = () => [...fake.configs.values()][0].config;
@@ -487,6 +502,87 @@ test('two passwords: their own for the site, a replaceable one for player apps',
   const was = link; link = (await owner('GET', '/api/people/ada/signin')).body.link.split('/join/')[1]; assert.notEqual(link, was);
   assert.equal((await guest('POST', '/api/join', {token: link})).body.ask.joined, false);
   assert.equal((await guest('POST', '/api/join', {token: link, password: 'chosen again'})).status, 200);
+});
+test('avatar sources: a list in order that may be empty, read as one from a hub that kept one, checked, and each manifest read to 4 MB at most', async () => {
+  const GALLERY = 'https://aio-avatars.miraclx.workers.dev/packs.json', ONE = 'https://packs.example/one.json', MORE = 'https://more.example/packs.json';
+  const stored = () => JSON.parse(query(`SELECT data FROM hubs WHERE code = '${hub.code}'`)[0].results[0].data);
+  const put = async change => owner('PUT', '/api/hub', {...(await owner('GET', '/api/state')).body.hub, ...change});
+  const listed = async who => (await who('GET', '/api/avatars/sources')).body?.sources;
+  const read = (who, address) => who('GET', `/api/avatars?url=${encodeURIComponent(address)}`);
+  // A hub that never chose has the default gallery alone: on the manager's page, and for everyone's Picture sheet.
+  assert.deepEqual((await owner('GET', '/api/state')).body.hub.avatarSources, [GALLERY]);
+  assert.deepEqual(await listed(owner), [GALLERY]); assert.deepEqual(await listed(guest), [GALLERY]);
+  assert.equal((await guest('GET', '/api/state')).body.hub.avatarSources, undefined, 'the list is the manager’s to see');
+  assert.equal((await stranger('GET', '/api/avatars/sources')).status, 401);
+  // One kept before the list (a custom avatarPacks) reads as that one alone, and reading it changes nothing stored.
+  query(`UPDATE hubs SET data = json_set(json_remove(data, '$.avatarSources'), '$.avatarPacks', '${ONE}') WHERE code = '${hub.code}'`);
+  assert.deepEqual((await owner('GET', '/api/state')).body.hub.avatarSources, [ONE]); assert.deepEqual(await listed(guest), [ONE]);
+  assert.equal(stored().avatarSources, undefined); assert.equal(stored().avatarPacks, ONE);
+  // A page older than the list sends avatarPacks alone: the same one keeps the list, a cleared one is the default gallery.
+  assert.equal((await put({avatarSources: undefined})).status, 200); assert.deepEqual(stored().avatarSources, [ONE]);
+  assert.equal((await put({avatarSources: undefined, avatarPacks: ''})).status, 200); assert.deepEqual(stored().avatarSources, [GALLERY]); assert.equal(stored().avatarPacks, undefined);
+  // The list as sent, in order, each address once. Its first is kept as avatarPacks too, for a version that reads only that, unless
+  // it is the default gallery (which that version shows for none).
+  assert.equal((await put({avatarSources: [ONE, GALLERY, ONE]})).status, 200);
+  assert.deepEqual(stored().avatarSources, [ONE, GALLERY]); assert.equal(stored().avatarPacks, ONE);
+  assert.equal((await put({avatarSources: [GALLERY, MORE]})).status, 200); assert.deepEqual(await listed(guest), [GALLERY, MORE]); assert.equal(stored().avatarPacks, undefined);
+  // A save of something else leaves it as it is.
+  assert.equal((await put({serverName: ''})).status, 200); assert.deepEqual(stored().avatarSources, [GALLERY, MORE]);
+  // Empty is a list too: the Picture sheet then has no packs to read.
+  assert.equal((await put({avatarSources: []})).status, 200);
+  assert.deepEqual((await owner('GET', '/api/state')).body.hub.avatarSources, []); assert.deepEqual(await listed(guest), []);
+  assert.equal((await guest('GET', '/api/avatars')).status, 404);
+  // Refused, and nothing kept: not a list, more than 10, an address that is not public https, an empty one.
+  for (const avatarSources of [ONE, Array.from({length: 11}, (_, n) => `https://packs.example/${n}.json`), ['http://packs.example/one.json'], ['https://127.0.0.1/packs.json'], ['https://packs.example:8443/one.json'], ['']]) {
+    assert.equal((await put({avatarSources})).status, 400, JSON.stringify(avatarSources).slice(0, 80));
+  }
+  assert.deepEqual(stored().avatarSources, []);
+  // Each source is read through the hub as it came; one that fails says why, and the others still read.
+  assert.equal((await put({avatarSources: [ONE, 'https://down.example/packs.json']})).status, 200);
+  const one = await read(guest, ONE); assert.equal(one.status, 200); assert.deepEqual(one.body, AVATAR_MANIFESTS['packs.example/one.json']);
+  assert.deepEqual((await guest('GET', '/api/avatars')).body, AVATAR_MANIFESTS['packs.example/one.json'], 'a page older than the list gets the first source');
+  const down = await read(guest, 'https://down.example/packs.json'); assert.equal(down.status, 502); assert.match(down.body.message, /answered with an error \(500\)/);
+  // An address not on the list is read for the manager alone, to check it before it is added.
+  assert.equal((await read(guest, MORE)).status, 403);
+  assert.deepEqual((await read(owner, MORE)).body, AVATAR_MANIFESTS['more.example/packs.json']);
+  assert.equal((await read(owner, 'http://more.example/packs.json')).status, 400);
+  // To 4 MB: one exactly that long comes through whole; a byte more is refused, whether it says its length or only runs on.
+  const whole = await read(owner, 'https://just.example/packs.json'); assert.equal(whole.status, 200); assert.deepEqual(whole.body, {packs: []});
+  for (const address of ['https://big.example/sized.json', 'https://big.example/streamed.json']) {
+    const big = await read(owner, address); assert.equal(big.status, 502, address); assert.match(big.body.message, /over 4 MB/, address);
+  }
+  assert.ok(['packs.example/one.json', 'down.example/packs.json', 'more.example/packs.json', 'just.example/packs.json', 'big.example/sized.json', 'big.example/streamed.json'].every(asked => fake.avatarsAsked.includes(asked)));
+  // Back to a hub that never chose, for the tests that follow.
+  query(`UPDATE hubs SET data = json_remove(data, '$.avatarSources', '$.avatarPacks') WHERE code = '${hub.code}'`);
+  assert.deepEqual(await listed(owner), [GALLERY]);
+});
+test('the Picture sheet merges its sources in order: a pack seen before is left out, a source that can’t be read is named, the rest still show', {skip: !process.features.typescript}, async () => {
+  const {mergePacks, readManifest, unreadLine} = await import('../src/avatars.ts');
+  const ONE = 'https://packs.example/one.json', MORE = 'https://www.more.example/packs.json', BROKEN = 'https://broken.example/packs.json';
+  const first = readManifest(JSON.stringify(AVATAR_MANIFESTS['packs.example/one.json']), ONE);
+  // What can't be used in a manifest is left out: a pack with no https picture, no id or no name, one seen already, a picture without
+  // an https address. A picture with no name is named by its id.
+  const second = readManifest(JSON.stringify({packs: [...AVATAR_MANIFESTS['more.example/packs.json'].packs, avatarPack('pets', 'Pets twice'),
+    {id: 'plain', name: 'Plain', items: [{name: 'Not https', url: 'http://img.example/x.png'}]}, {name: 'No id', items: [{name: 'A', url: 'https://img.example/a.png'}]}, {id: 'no-name', items: []}, 'not a pack', null,
+    {id: 'mixed', name: 'Mixed', creditUrl: 'javascript:alert(1)', items: [{id: 'm-1', url: 'https://img.example/m1.png'}, {name: 'Bad', url: 'data:image/png;base64,AAAA'}, 'x']}]}), MORE);
+  assert.deepEqual(second.packs.map(pack => pack.id), ['shared', 'pets', 'mixed']);
+  assert.deepEqual(second.packs[2].items, [{id: 'm-1', name: 'm-1', url: 'https://img.example/m1.png'}]); assert.equal(second.packs[2].creditUrl, undefined);
+  assert.equal(second.name, ''); assert.equal(second.packs[0].from, 'more.example', 'no name of its own: its host');
+  // Malformed or the wrong shape is no manifest at all, and is never thrown on.
+  for (const body of ['{"packs": [', '', 'null', '[]', '"text"', '{"packs": {}}', '{"name": "No packs"}', '{"packs": [{"id": "x", "name": "X", "items": []}]}', '<html>']) {
+    assert.equal(readManifest(body, BROKEN), null, body);
+  }
+  // In the list's order: the first source's `shared` wins, the one that couldn't be read is named, the others still show.
+  const merged = mergePacks([{url: ONE, manifest: first}, {url: BROKEN, manifest: null}, {url: MORE, manifest: second}]);
+  assert.deepEqual(merged.packs.map(pack => [pack.id, pack.name, pack.from]), [['faces', 'Faces', 'Sample Faces'], ['shared', 'Shared', 'Sample Faces'], ['pets', 'Pets', 'more.example'], ['mixed', 'Mixed', 'more.example']]);
+  assert.deepEqual(merged.failed, ['broken.example']); assert.equal(merged.read, 2);
+  assert.equal(unreadLine(merged.failed), 'Couldn’t read the packs from broken.example just now.');
+  assert.equal(unreadLine(['a.example', 'b.example', 'c.example']), 'Couldn’t read the packs from a.example, b.example and c.example just now.');
+  assert.equal(unreadLine([]), '');
+  // Another order, another winner; none read, none shown.
+  assert.deepEqual(mergePacks([{url: MORE, manifest: second}, {url: ONE, manifest: first}]).packs.find(pack => pack.id === 'shared').name, 'Shared again');
+  assert.deepEqual(mergePacks([{url: BROKEN, manifest: null}]), {packs: [], failed: ['broken.example'], read: 0});
+  assert.deepEqual(mergePacks([]), {packs: [], failed: [], read: 0});
 });
 test('New link: the manager replaces a person’s invite link; the old one opens nothing, the new one does, and their sign-ins stay', async () => {
   assert.equal((await guest('POST', '/api/people/ada/invite', {})).status, 404, 'theirs is the manager’s to replace');

@@ -4,6 +4,12 @@ Newest first. Dates are the commit dates on `main`.
 
 ## 2026-12-24
 
+- Avatar packs under Hub → General is now a list of sources. Every hub starts with the default gallery, and a hub that had its own
+  manifest starts with that one. Add a `packs.json` address and the hub reads it right away and says how many packs it found; move a
+  source up or down, remove it, or go back to the default gallery. The Picture sheet shows every source’s packs together, the higher
+  source’s pack when two share one, and says where each came from. A source that can’t be read is named in one line while the rest
+  still show, and a broken manifest no longer stops the sheet. With no sources, the sheet offers a picture link. Each manifest is read
+  to 4 MB at most. The gallery link now opens the gallery’s page instead of its list file. learned:D-PX-2.
 - Only whoever runs the hub can now add someone to a profile circle directly. A member who manages a circle sends an invitation
   instead, and the person joins once they accept it, so nobody can be put in a circle (and picked on its TV) without their say. The
   circle sheet offers Add now only to whoever runs the hub. learned:D-PE-8.

@@ -229,9 +229,12 @@ Your people get their own notifications, about their own daily limit, their Trak
   [Servers and failover](servers.md).
 - **Name**, under **Hub → General**: what apps and Trakt call your hub. It’s the same for everyone, because apps read it before
   anyone signs in.
-- **Avatar packs**, under **Hub → General**: where the picture picker gets its avatars. Leave the field empty for the default gallery
-  (`https://aio-avatars.miraclx.workers.dev/packs.json`), with DiceBear styles, Brand packs and Nuvio. Any other public https
-  `packs.json` manifest works; its credit and pack layout come from the manifest. No avatar artwork is stored by the hub.
+- **Avatar packs**, under **Hub → General**: the list of places the Picture sheet gets its avatars from, in order. Every hub starts
+  with [the default gallery](https://aio-avatars.miraclx.workers.dev/), with DiceBear styles, Brand packs and Nuvio. Add any public
+  https `packs.json` address and the hub reads it there and then, saying how many packs it found. Move a source up or down, remove
+  it, or go back to the default gallery alone. Each change saves at once. The Picture sheet shows every source’s packs together;
+  when two sources have the same pack, the higher one’s is shown. If one can’t be read, the sheet says which and shows the rest.
+  With no sources at all, people choose a picture by its link. No avatar artwork is stored by the hub.
 - **Advanced**, under **Hub → General**, lists every person’s own setup on the servers and lets you open each one there, to change
   by hand anything the site doesn’t offer.
 - **Refresh address**, under **Hub → Status**, is for apps that look for new rows only when told to, which today means Nuvio. Nuvio

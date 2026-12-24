@@ -1291,6 +1291,27 @@ notifications, GR the source graph, TS the test suite, VR the right file first, 
   `src/data.ts` (POSTERS), `src/sample/fake.ts` (posters, picture), `src/sample/titles.json`, `worker/native.ts` (homeOf),
   `public/_headers`, `tests/api.test.mjs`, `tests/aiom.test.mjs`, `tests/browser.mjs`
 
+### D-PX-2 Avatar packs come from a list of sources, merged in order on the page, each read to 4 MB
+- Decided: 24 Dec, by the owner (approved: a list of pack sources in place of one manifest address).
+- Reason: one `avatarPacks` address meant a hub could use the default gallery or one other, never both, and a manifest that was not
+  JSON broke the Picture sheet. The default gallery's manifest is about 610 KB (100 packs, 3,643 pictures, Dec 2026) and grows, and
+  the Worker read whatever came back with no limit.
+- Rule: a hub keeps `avatarSources`, an ordered list of up to 10 public https manifest addresses, which may be empty. Nothing is
+  migrated: a hub with no list kept reads as its old `avatarPacks` alone, or the default gallery alone (a new hub too), and a save
+  also writes the first source as `avatarPacks` (unless it is the default gallery), so a version that reads only that still works.
+  A page older than the list, which sends only `avatarPacks`, changes the list only when it changes that field. The Worker passes
+  each manifest through as it came (no shared cache, `no-store`, as before), never parsing it: 610 KB of JSON would take much of a
+  request's 10 ms of CPU on the Free plan, past which it is cut off (learned:L-CF-03). It reads to 4 MB, more than six times
+  today's gallery while bounding what one read holds in memory and what a phone parses, refusing a longer one by its
+  Content-Length or by counting as it reads, within 10 s, with no redirects. Only the manager may have an address not on the list read, to check it before adding. The page reads every
+  source at once, drops what it cannot use (bad JSON, the wrong shape, a pack without an id, a name or an https picture) without
+  throwing, and merges in list order, the first source's pack winning an id seen twice. Each pack says where it came from (the
+  manifest's `name`, else its host) once more than one source was read, and a source that could not be read is named in one line
+  while the rest show. Links a person reads as the gallery open its page, never its `packs.json`.
+- Code: `src/avatars.ts` (readManifest, mergePacks, AVATAR_MANIFEST_MAX), `worker/api.ts` (avatarSourcesOf, sourcesSaved, capped, the
+  avatars route), `src/pages.tsx` (PackBrowser, AvatarPacks), `tests/api.test.mjs`, `tests/browser.mjs`
+- Home: [features.md](features.md), Profile pictures.
+
 ### L-PL-05 Odin asks for a title by an Id its server does not know, on each Home refresh
 - Tags: players
 - Seen: one `GET /Items/<id>?userId=` that the person's server answered 404, once per Home refresh beside Resume and Next Up (7 in 7

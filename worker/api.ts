@@ -1,6 +1,6 @@
 // The site's own API: managers' accounts, the hub they run, and what an invited person may change about themselves.
 // What reaches the streaming server goes through ./native.
-import {AVATAR_GALLERY_URL, isAvatarUrl} from '../src/avatars';
+import {AVATAR_GALLERY_URL, AVATAR_MANIFEST_MAX, AVATAR_SOURCES_MAX, isAvatarUrl} from '../src/avatars';
 import {NO_ANSWER, carry, plan, sendingSince, synced} from './carry';
 import {skip, skippedOf} from './drift';
 import {ACCENTS, HUB_NEED, LEFT_SAID, MEMBER_KINDS, busySaid, heardNow, movedOn, hubNeedsOf, hubReached, inAbout, leftOf, needsOf as needsOfPeople, actsOn, untilReset, SIGNIN_LAST} from '../src/data';
@@ -212,7 +212,9 @@ const cleanPassword = (value: unknown) => typeof value === 'string' && value.len
 /* ---------- rows as stored ---------- */
 // `streamsAlso`: the other Streams servers listed, in order, each with the sources it does not offer (setStreams). `homesAlso`: the other
 // Home (AIOMetadata) servers listed, in order (setHomes).
-interface HubData {hostUrl: string; serverName?: string; avatarPacks?: string; budget?: number; metaUrl?: string; missing?: string[]; streamsAlso?: {url: string; missing: string[]}[]; homesAlso?: {url: string}[]; services: string[]; addons: Addon[]; defaults: Settings; rows: Row[]; home?: HomeChange[]; order?: string[]}
+// `avatarSources`: the manifests the Picture sheet reads, in order (avatarSourcesOf). `avatarPacks`: the one manifest kept before 24 Dec
+// 2026, still written for a version that reads only it (sourcesSaved).
+interface HubData {hostUrl: string; serverName?: string; avatarPacks?: string; avatarSources?: string[]; budget?: number; metaUrl?: string; missing?: string[]; streamsAlso?: {url: string; missing: string[]}[]; homesAlso?: {url: string}[]; services: string[]; addons: Addon[]; defaults: Settings; rows: Row[]; home?: HomeChange[]; order?: string[]}
 // home: the level's changes to the Home above (src/data.ts, HomeChange); rows, the copy it kept before 13 Dec 2026, kept as it was.
 interface GroupData {rows: Row[] | null; home?: HomeChange[]; settings: Overrides; paused?: boolean}
 // picks: rows they switched on or off before any change made a Home of their own, until 3 Dec 2026 (src/data.ts, changesFrom).
@@ -1012,7 +1014,7 @@ async function state(env: Env, given: Who) {
   return {
     role: mine ? 'person' : 'owner', personId: mine ?? null,
     hub: {
-      name: '', serverName: data.serverName ?? '', ...(mine ? {} : {avatarPacks: data.avatarPacks ?? ''}), code: hub.code, hostUrl: mine ? '' : data.hostUrl, metaUrl: mine ? '' : data.metaUrl ?? '', missing: data.missing ?? [],
+      name: '', serverName: data.serverName ?? '', ...(mine ? {} : {avatarPacks: data.avatarPacks ?? '', avatarSources: avatarSourcesOf(data)}), code: hub.code, hostUrl: mine ? '' : data.hostUrl, metaUrl: mine ? '' : data.metaUrl ?? '', missing: data.missing ?? [],
       // The other Streams servers listed, for the manager: each with the sources it does not offer and whether the hub's setup there is in
       // step with the one in use (native.ts, ready); one not, that keeps refusing it, says so (`refused`).
       ...(mine || !data.streamsAlso?.length ? {} : {streamsAlso: (data.streamsAlso ?? []).map(one => {const tier = tierOf(healths, 'streams', (data.streamsAlso ?? []).map(other => other.url), one.url, held), ready = tier.role === 'next' && !behindOf((jobs.results[0] as {streamsBehind?: string}).streamsBehind).includes(one.url); return {url: one.url, missing: one.missing ?? [], ready, ...tier, ...(tier.role === 'next' && !ready && behindOf((jobs.results[0] as {refused?: string}).refused).includes(refusedKind('streams', one.url)) ? {refused: true} : {})};})}),
@@ -1089,6 +1091,38 @@ function packManifest(value: unknown) {
   if (url.protocol !== 'https:' || url.username || url.password || url.port || !url.hostname.includes('.') || /^[\d.]+$/.test(url.hostname) || url.hostname.includes(':')) bad(400, 'The avatar pack manifest must be a public https address');
   return url.href;
 }
+/* A hub's avatar sources, in order (learned:D-PX-2). Kept as a list since 24 Dec 2026; a hub that has none kept is read as it was
+   then: its one custom manifest (`avatarPacks`), or the default gallery. Nothing stored is changed by reading it. */
+export const avatarSourcesOf = (data: {avatarPacks?: string; avatarSources?: string[]}): string[] => Array.isArray(data.avatarSources) ? data.avatarSources : data.avatarPacks ? [data.avatarPacks] : [AVATAR_GALLERY_URL];
+/* The avatar sources a page save leaves: the list it sent, each address checked and each kept once; from a page older than the list,
+   which sends only `avatarPacks`, a change to that one field as the list it meant; otherwise the list as it was. */
+function sourcesSaved(body: Body, was: HubData): string[] {
+  if (body.avatarSources !== undefined) {
+    const sent: unknown[] = Array.isArray(body.avatarSources) ? body.avatarSources : bad(400, 'Avatar sources are a list of addresses');
+    if (sent.length > AVATAR_SOURCES_MAX) bad(400, `A hub can have up to ${AVATAR_SOURCES_MAX} avatar sources`);
+    return [...new Set(sent.map(one => packManifest(one) ?? bad(400, 'An avatar source has no address')))];
+  }
+  if (typeof body.avatarPacks === 'string') {const one = packManifest(body.avatarPacks); if ((one ?? '') !== (was.avatarPacks ?? '')) return [one ?? AVATAR_GALLERY_URL];}
+  return avatarSourcesOf(was);
+}
+/* What a version that reads only `avatarPacks` should see: the first source when it is not the default gallery, which that version
+   shows for a blank one. */
+const firstPack = (sources: string[]) => sources[0] && sources[0] !== AVATAR_GALLERY_URL ? sources[0] : undefined;
+/* An answer's body, to `most` bytes: null when it says or turns out to be longer, and the rest of it is not read. */
+async function capped(answer: Response, most: number): Promise<Uint8Array | null> {
+  if (Number(answer.headers.get('content-length')) > most) {await answer.body?.cancel().catch(() => null); return null;}
+  const reader = answer.body?.getReader();
+  if (!reader) return new Uint8Array();
+  const parts: Uint8Array[] = []; let size = 0;
+  for (let part = await reader.read(); !part.done; part = await reader.read()) {
+    size += part.value.byteLength;
+    if (size > most) {await reader.cancel().catch(() => null); return null;}
+    parts.push(part.value);
+  }
+  const whole = new Uint8Array(size); let at = 0;
+  for (const part of parts) {whole.set(part, at); at += part.byteLength;}
+  return whole;
+}
 const versioned = (changes: number) => {if (!changes) bad(409, 'This changed somewhere else. The page has been refreshed.');};
 /* A group's or person's Home sent as changes that were worked out on the page from a copy not kept as its changes yet: against the Home above
    as that page had it, which may hold what the hub never saved, so a change there would be kept as this level's own and never reach it.
@@ -1104,8 +1138,8 @@ async function saveHub(env: Env, who: Who, body: Body) {
     services: was.services,
     // What apps and Trakt call the hub. Empty means the usual name.
     serverName: typeof body.serverName === 'string' ? body.serverName.replace(/[\u0000-\u001f<>]/g, '').trim().slice(0, 40) || undefined : was.serverName,
-    // Avatar pack manifest URL, manager-set; blank uses the site's default gallery.
-    avatarPacks: body.avatarPacks === undefined ? was.avatarPacks : packManifest(body.avatarPacks),
+    // The avatar sources, manager-set, in order; and the first of them for a version that reads only that one (sourcesSaved).
+    ...(sources => ({avatarSources: sources, avatarPacks: firstPack(sources)}))(sourcesSaved(body, was)),
     // The hub's own daily budget (requests.ts, budgetOf): a number of requests a day; 0 or empty for none.
     budget: body.budget === undefined ? was.budget : body.budget === null || body.budget === '' || body.budget === 0 ? undefined
       : typeof body.budget === 'number' && Number.isInteger(body.budget) && body.budget > 0 && body.budget <= 100_000_000 ? body.budget : bad(400, 'Daily budget is a whole number of requests'),
@@ -2636,14 +2670,25 @@ async function routed(request: Request, env: Env, url: URL, ctx?: ExecutionConte
       const clean = (value: unknown, most: number) => typeof value === 'string' ? value.trim().replace(/[\u0000-\u001f<>]/g, '').slice(0, most) : '';
       return reply({name: clean(manifest?.name, 80), description: clean(manifest?.description, 240)});
     }
-    // Avatar packs: the manifest is fetched from the hub's chosen pack source by this site, so a stale Home Screen CSP or a pack host
-    // without CORS cannot block the picture picker. Images still come from their own https addresses. No shared cache: each hub's
-    // manifest can differ.
+    // Avatar packs (learned:D-PX-2): each manifest is fetched from here, so a stale Home Screen CSP or a pack host without CORS cannot
+    // block the Picture sheet; images still come from their own https addresses. /api/avatars/sources is the hub's list, in order;
+    // ?url= one of them, as it came, to AVATAR_MANIFEST_MAX bytes, for the page to read and merge (src/avatars.ts): the Worker never
+    // parses a manifest, whose 610 KB would take much of a request's CPU. An address not on the list is read for the manager alone,
+    // to check it before it is added. With neither, the first source, for a page older than the list. No shared cache: each hub's
+    // list can differ.
     if (first === 'avatars' && method === 'GET') {
-      const data = JSON.parse(who.hub.data) as HubData, target = data.avatarPacks || AVATAR_GALLERY_URL;
-      const res = await fetch(target, {headers: {accept: 'application/json', 'user-agent': 'AIOHub/1.0'}, redirect: 'manual', signal: AbortSignal.timeout(10000)}).catch(() => null);
-      const body = res?.ok ? await res.arrayBuffer().catch(() => null) : null;
-      if (!body) return reply({message: 'Couldn’t load the avatar packs just now.'}, 502);
+      const data = JSON.parse(who.hub.data) as HubData, sources = avatarSourcesOf(data);
+      if (second === 'sources') return reply({sources});
+      const asked = url.searchParams.get('url'), target = asked === null ? sources[0] ?? bad(404, 'This hub has no avatar packs.') : packManifest(asked) ?? bad(400, 'That is not an avatar source address');
+      if (!sources.includes(target) && who.person) bad(403, 'Only whoever runs the hub can try a new avatar source.');
+      // (AVATARS_VIA: the test run's stand-in for every pack host, read only there.)
+      const where = TESTING(env) && env.AVATARS_VIA ? (at => `${env.AVATARS_VIA}/${at.host}${at.pathname}${at.search}`)(new URL(target)) : target;
+      const res = await fetch(where, {headers: {accept: 'application/json', 'user-agent': 'AIOHub/1.0'}, redirect: 'manual', signal: AbortSignal.timeout(10000)}).catch(() => null);
+      if (!res) return reply({message: 'Couldn’t reach that avatar source just now.'}, 502);
+      if (!res.ok) {await res.body?.cancel().catch(() => null); return reply({message: `That avatar source answered with an error (${res.status}).`}, 502);}
+      const body = await capped(res, AVATAR_MANIFEST_MAX).catch(() => undefined);
+      if (body === undefined) return reply({message: 'Couldn’t reach that avatar source just now.'}, 502);
+      if (!body) return reply({message: `That avatar source is over ${AVATAR_MANIFEST_MAX / 1024 / 1024} MB, more than the hub reads.`}, 502);
       return new Response(body, {status: 200, headers: {'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store'}});
     }
     // Someone who left the hub (leave): their page says so, and nothing else is answered until whoever runs it brings them back. Signing

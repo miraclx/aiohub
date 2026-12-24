@@ -3524,7 +3524,8 @@ await nobody.getByText('It signs in as Ada Two in a few seconds.', {exact: true}
     {id: 'brand-nf', name: 'Netflix', source: 'Brand packs', items: [{id: 'nf-1', name: 'One Piece', url: 'https://example.test/one-piece.png', file: 'nf-1.png'}]},
     {id: 'brand-dp', name: 'Disney+', source: 'Brand packs', credit: 'Brand avatars from a community collection.', creditUrl: 'https://example.test/brand', items: [{id: 'dp-1', name: 'Mickey', url: 'https://example.test/mickey.png', file: 'dp-1.png'}]},
   ]};
-  await guest.route('**/api/avatars', route => route.fulfill({status: 200, contentType: 'application/json', headers: {'access-control-allow-origin': '*'}, body: JSON.stringify(packsData)}));
+  // (Each of the hub's sources is read as /api/avatars?url=…; the hub has the default gallery alone, so this answers for it.)
+  await guest.route(url => url.pathname === '/api/avatars', route => route.fulfill({status: 200, contentType: 'application/json', headers: {'access-control-allow-origin': '*'}, body: JSON.stringify(packsData)}));
   const tinyPng = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64');
   await guest.route('https://example.test/**', route => route.fulfill({status: 200, contentType: 'image/png', body: tinyPng}));
   await owner.route('https://example.test/**', route => route.fulfill({status: 200, contentType: 'image/png', body: tinyPng}));

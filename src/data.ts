@@ -278,7 +278,9 @@ export interface Hub {
      the kinds a member turned off on it (MEMBER_KINDS), when the last notification was sent to any (unix seconds), and to how many the
      last one sent did not go through. */
   push?: {devices: number; here?: boolean; off?: string[]; last?: number; failing?: number};
-  /* A pack manifest URL for the picture picker (manager only, worker/api.ts). Absent: the default gallery. */
+  /* The manifests the Picture sheet reads its avatar packs from, in order (manager only, worker/api.ts, avatarSourcesOf); may be
+     empty. `avatarPacks`: the one manifest kept before the list, sent for a page older than it and never sent back by this one. */
+  avatarSources?: string[];
   avatarPacks?: string;
   /* A page the manager set for people to open (Hub, General; worker/notice.ts), sent to everyone signed in to the hub. */
   setupPage?: string;
