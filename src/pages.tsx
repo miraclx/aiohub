@@ -767,8 +767,8 @@ function Connect({page, person, mine}: {page: PageProps; person: Person; mine: b
       : <p className="muted small circles-none">{mine ? 'No circle yet. Make one for people who share a TV or app sign-in, or join one with a code.' : `${person.name} isn’t in any profile circle.`}</p>}
     <div className="circle-action-row">
       <div className="circle-split" role="group" aria-label="Profile circles">
-        <button type="button" className="ghost small" onClick={() => setMaking(true)}>Create</button>
-        {mine && <button type="button" className="ghost small" aria-label="Join with a code" aria-expanded={joiningCode} onClick={() => setJoiningCode(!joiningCode)}>Join</button>}
+        <button type="button" className="ghost small" onClick={() => setMaking(true)}>+ New circle</button>
+        {mine && <button type="button" className="ghost small" aria-expanded={joiningCode} onClick={() => setJoiningCode(!joiningCode)}>Join with code</button>}
       </div>
       {mine && joiningCode && <form className="circle-join-inline" onSubmit={joinWithCode}>
         <label htmlFor="circle-join-code">Join with a code</label>

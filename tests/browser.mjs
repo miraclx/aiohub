@@ -3424,7 +3424,7 @@ await nobody.getByText('It signs in as Ada Two in a few seconds.', {exact: true}
   assert.equal(await guest.getByLabel('Circle on the TV').count(), 0);
   const personal = await tvAsks(); await guest.getByLabel('Quick Connect code').fill(personal.Code); await guest.getByRole('button', {name: 'Approve'}).click();
   await toast(guest).filter({hasText: 'Quick Connect approved'}).waitFor(); assert.equal(await tvIn(personal), true);
-  await guest.getByRole('button', {name: 'Create', exact: true}).click(); const newSheet = guest.getByRole('dialog', {name: 'New circle'}); await newSheet.getByLabel('Circle name').fill('Family TV'); await newSheet.getByRole('button', {name: 'Make circle'}).click();
+  await guest.getByRole('button', {name: '+ New circle', exact: true}).click(); const newSheet = guest.getByRole('dialog', {name: 'New circle'}); await newSheet.getByLabel('Circle name').fill('Family TV'); await newSheet.getByRole('button', {name: 'Make circle'}).click();
   await toast(guest).filter({hasText: 'Family TV made'}).waitFor(); const sheet = guest.getByRole('dialog', {name: 'Family TV'}); await sheet.waitFor();
   await sheet.locator('.creds code').filter({hasText: /^circle-family-tv$/}).waitFor(); await sheet.getByRole('button', {name: 'Show'}).waitFor({state: 'visible'});
   assert.equal(await sheet.locator('.creds code').filter({hasText: /^\d/}).count(), 0, 'the circle password starts hidden');
@@ -3459,7 +3459,7 @@ await nobody.getByText('It signs in as Ada Two in a few seconds.', {exact: true}
   await sheet.getByRole('button', {name: 'Close'}).click(); await sheet.waitFor({state: 'detached'}); await guest.locator('.accounts li', {hasText: 'Family TV'}).getByText('You manage this', {exact: true}).waitFor();
   await wide(guest, 'connect-own-wide'); await shot(guest, 'connect-own-phone');
   // Bo joins from Connect by typing the shared code, and sees the circle with its credentials but no owner controls.
-  await bo.goto(BASE + '/#/me/connect'); await bo.reload(); await bo.getByRole('heading', {name: 'Connect', exact: true}).waitFor(); await bo.getByRole('button', {name: 'Join with a code'}).click(); await bo.getByLabel('Circle join code').fill(joinCode); await bo.getByRole('button', {name: 'Join', exact: true}).click();
+  await bo.goto(BASE + '/#/me/connect'); await bo.reload(); await bo.getByRole('heading', {name: 'Connect', exact: true}).waitFor(); await bo.getByRole('button', {name: 'Join with code', exact: true}).click(); await bo.getByLabel('Circle join code').fill(joinCode); await bo.getByRole('button', {name: 'Join', exact: true}).click();
   await toast(bo).filter({hasText: 'Joined Family TV'}).waitFor(); await bo.locator('.accounts li', {hasText: 'Family TV'}).getByRole('button', {name: 'Open Family TV'}).click(); const boSheet = bo.getByRole('dialog', {name: 'Family TV'}); await boSheet.waitFor();
   await boSheet.locator('.creds code').filter({hasText: /^circle-family-tv$/}).waitFor(); assert.equal(await boSheet.getByRole('button', {name: 'Rotate'}).count(), 0); assert.equal(await boSheet.getByRole('heading', {name: 'Invite people'}).count(), 0); await boSheet.getByRole('button', {name: 'Leave', exact: true}).waitFor(); await boSheet.getByRole('button', {name: 'Close'}).click();
   // The manager sees the same Connect tab for Ada, and administers her circles fully: login, invites, adding people, order and cleanup.
