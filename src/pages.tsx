@@ -151,7 +151,7 @@ function ProfilePin({page, person}: {page: PageProps; person: Person}) {
   </Setting>;
 }
 interface PackItem {id?: string; name: string; url: string; category?: string; file?: string}
-interface AvatarPack {id: string; name: string; source?: string; shape?: string; credit?: string; license?: string; items: PackItem[]}
+interface AvatarPack {id: string; name: string; source?: string; shape?: string; credit?: string; creditUrl?: string; license?: string; items: PackItem[]}
 interface PackManifest {packs: AvatarPack[]}
 const PACK_PAGE = 120;
 function PackBrowser({current, busy, onPick}: {current?: string; busy: boolean; onPick: (url: string) => void}) {
@@ -183,6 +183,7 @@ function PackBrowser({current, busy, onPick}: {current?: string; busy: boolean; 
   const chooseSource = (next: string) => {setSource(next); setPackId(''); setCategory('all'); setQuery('');};
   const choosePack = (next: string) => {setPackId(next); setCategory('all');};
   const back = () => {setPackId(''); setCategory('all');};
+  const creditLine = (pack: AvatarPack) => pack.credit || pack.creditUrl ? <p className="muted small pack-credit">{pack.credit}{pack.credit && pack.creditUrl ? ' · ' : ''}{pack.creditUrl && <a className="link" href={pack.creditUrl} target="_blank" rel="noreferrer">{pack.source === 'DiceBear' ? 'Open DiceBear' : 'Source'}</a>}</p> : null;
   const grid = (entries: {pack: AvatarPack; item: PackItem}[]) => {
     const visible = entries.slice(0, shown);
     return <>
@@ -203,7 +204,7 @@ function PackBrowser({current, busy, onPick}: {current?: string; busy: boolean; 
       : packs.length === 1 ? (() => {
         const pack = packs[0], cats = catsOf(pack), items = itemsOf(pack, !searching), entries = items.map(item => ({pack, item}));
         return <>
-          {pack.credit && <p className="muted small pack-credit">{pack.credit}</p>}
+          {creditLine(pack)}
           {!searching && cats.length > 1 && <div className="chips pack-groups" role="group" aria-label="Categories">
             {['all', ...cats].map(id => <button key={id} type="button" className={category === id ? 'on' : ''} aria-pressed={category === id} onClick={() => setCategory(id)}>{id === 'all' ? 'All' : `${id.charAt(0).toUpperCase()}${id.slice(1)}`}</button>)}
           </div>}
@@ -220,7 +221,7 @@ function PackBrowser({current, busy, onPick}: {current?: string; busy: boolean; 
             <button type="button" className="ghost small pack-back" aria-label="Back to packs" onClick={back}>‹ Packs</button>
             <div className="pack-detail-title"><strong>{activePack.name}</strong><span className="muted small">{activePack.items.length} {activePack.items.length === 1 ? 'picture' : 'pictures'}</span></div>
           </div>
-          {activePack.credit && <p className="muted small pack-credit">{activePack.credit}</p>}
+          {creditLine(activePack)}
           {cats.length > 1 && <div className="chips pack-groups" role="group" aria-label="Categories">
             {['all', ...cats].map(id => <button key={id} type="button" className={category === id ? 'on' : ''} aria-pressed={category === id} onClick={() => setCategory(id)}>{id === 'all' ? 'All' : `${id.charAt(0).toUpperCase()}${id.slice(1)}`}</button>)}
           </div>}
@@ -281,7 +282,7 @@ function PictureSheet({page, person, onClose}: {page: PageProps; person: Person;
   return <div className="picture-sheet">
     <div className="picture-now">
       <Avatar name={person.alias?.trim() || person.name} avatar={person.avatar} size={56}/>
-      <div className="picture-now-text"><strong>Current picture</strong><p className="muted small">{person.avatar ? 'From a link' : 'Generated monogram'}</p></div>
+      <div className="picture-now-text"><strong>Current picture</strong><p className="muted small">{person.avatar ? 'Custom' : 'Default'}</p></div>
       {person.avatar && <button type="button" className="ghost small quiet" disabled={busy} onClick={() => choose('')}>Remove picture</button>}
     </div>
     <Segments label="Picture source" value={view} options={[{value: 'packs', label: 'Browse packs'}, {value: 'link', label: 'Link'}]} onChange={value => setView(value)}/>
