@@ -121,7 +121,7 @@ One word means one thing, everywhere: on the site, in the apps’ messages, in n
 | Marked watched | Finished (80% of the way through) or ticked. It means the same on every row, in every app and on every account. |
 | Connect and sync | Connecting Trakt or MDBList lets the hub read it. Sync lets the hub send it what you do. Sync is off until you turn it on. |
 | App password | What you type into your apps, from your Connect page. It is not the password for your page on the site. |
-| Profile circle | A shared app login for a set of people. A person or whoever runs the hub can make one; its maker and the manager can manage it, and the manager can manage every circle. Each member picks their own profile, with their own PIN, Home, history and devices. |
+| Profile circle | One app login for a shared TV, with a picker where each person chooses their own profile. [A TV the family shares](first-day.md#a-tv-the-family-shares) |
 | Profile PIN | Optional digits asked only inside a profile circle, when someone picks or switches to a profile or Quick Connect starts a device in it. |
 | Watch session | People watching together. The play that leads counts for everyone who joined. |
 | Needs a look | The manager’s list of things they can act on, shown at the top of **People** and of **Hub → Status**. It appears only when there is something on it. |

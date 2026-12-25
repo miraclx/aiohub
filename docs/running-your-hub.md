@@ -176,11 +176,11 @@ Quick Connect block, apps for each screen and their profile circles. If you open
 asks who the device is for and signs it in as them, never as you. It can start them in a profile circle they belong to, asking for
 their profile PIN on the site when one is set.
 
-**Profile circles** are shared app logins people can make from their own **Connect** tab, or you can make from **People** or a
-person’s **Connect** tab. Under **People** you see every circle and who belongs to it, can reorder circles, and can add or remove
-people, reorder them, invite by link or name, see and rotate its login and password, and delete it. Circle owners can do the same for
-their own circle, except adding someone directly: they send an invitation, and only you can add someone without one. A person’s circle ownership passes to the next member in order when they leave; the last member leaving deletes the
-circle. You see whether someone has a profile PIN and can set, replace or remove it, but never see the PIN itself. A person’s chosen display name shows only to them, and beside their name for you.
+**Profile circles** give a shared TV one login and a profile picker ([A TV the family
+shares](first-day.md#a-tv-the-family-shares)). You manage every circle under **People**, and you alone can add someone to one
+without an invitation. When you remove someone from the hub, a circle they managed passes to another manager or member, or goes if
+nobody is left. You see whether someone has a profile PIN and can set, replace or remove it, but never see the PIN itself. A
+person’s chosen display name shows only to them, and beside their name for you.
 
 What you see, and what you never see, is the same list your people read: [Who sees what](first-day.md#who-sees-what).
 

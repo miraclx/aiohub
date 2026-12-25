@@ -72,9 +72,7 @@ Typing a password with a remote is slow, so apps offer Quick Connect instead. It
 tablet, phone or computer too. Choose Quick Connect in the app, and it shows a six-digit code. On your phone, open **Connect**, type
 the code under **Quick Connect** and press **Approve**. The app signs in as you within a few seconds.
 
-To start a device in a profile circle, open that circle under **Connect → Profile circles** and use its own Quick Connect block.
-Choose the profile it signs in as if the circle has more than one; no profile PIN is asked here, because you are already signed in
-to the site. The device starts as that person in the circle and can switch to other people in it inside the app.
+To start a shared TV in a profile circle, use the circle’s own Quick Connect block: [A TV the family shares](#a-tv-the-family-shares).
 
 If the app shows a link instead, open it on your phone. The page asks who the device is for: press **Approve** next to your name, and
 the device signs in as you. If your phone isn’t signed in to your page yet, it asks for your name and your password for this site
@@ -82,32 +80,37 @@ first.
 
 <br clear="right">
 
-## Profile circles
+## A TV the family shares
 
-A profile circle is a shared app login for a set of people, made from **Connect**. Everyone you invite joins it and still picks their
-own profile inside AIOStreams, with their own Home, history, settings and devices. A circle is only a gate: it doesn’t change
-anyone’s setup or play history.
+One TV, several people, and each of them wants their own Home and history on it. A profile circle gives that TV one login and a
+profile picker, the way a streaming service asks “Who’s watching?”.
 
-- **Make one** from **Connect → + New circle** under Profile circles. You get a circle username and password, shown in its card whenever
-  you open it.
-- **Invite people** by sharing its link, QR code or 6-character join code. The code works for 10 minutes from when it is made and
-  can be used more than once until it expires; its line counts down and says **Expired** when it does. Only **New code** or **New
-  link** makes a new one; **New link** also replaces the link. Whoever manages the circle can also invite someone directly by choosing
-  them in the hub; that invitation waits on their page until they join or it is canceled.
-- **Join** from an invitation or link on your own page, or type the join code under **Connect → Profile circles → Join with code**.
-  Members can leave at any time; the owner can invite, remove or reorder members, and only whoever runs the hub can add someone
-  directly without an invitation. Leaving or being removed
-  stops you playing through that circle, but that device stays in its circle picker so someone else’s profile can be picked without
-  signing in again; other people’s devices stay signed in. To cut a device off completely, rotate the circle’s password. If the owner leaves, ownership passes to the next member in order; the
-  last member leaving deletes the circle.
-- **Reorder** the people in a circle by dragging them where you manage the circle; that is the order the app’s profile picker uses.
-- **Rotate password** changes the circle’s password and signs out every device signed in through it. The username stays the same.
-  Deleting the circle also stops its sign-in and invite link.
-- **Profile PIN**: choose at least four digits under **Connect → Profile PIN**, under the circles. It is used only for circles,
-  never for your own login or personal Quick Connect. It’s optional and asked when someone picks or switches to your profile inside
-  a circle on an AIOStreams app.
-- Whoever runs the hub can administer every circle too: add, remove or reorder people, manage its login, password, invitations and
-  links, and delete it. They see whether someone has a profile PIN and can set, replace or remove it, but never see the PIN itself.
+**Nora makes the circle.** Under **Connect → Profile circles**, Nora presses **+ New circle** and names it Living room. The circle
+gets its own username and password, shown on its card whenever Nora opens it. Nora manages it, and Theo and Keji join with its
+join code (more on inviting below).
+
+**Nora signs the TV in once.** In the TV’s app, Nora types the server, the circle’s username and its password. Or Nora opens the
+circle, chooses who the TV starts as, and types the TV’s code into the circle’s **Quick Connect** block; no PIN is asked there,
+because Nora is already signed in on the site. Either way, the TV now shows only the people in Living room.
+
+**Everyone picks their own profile.** Theo picks Theo and gets Theo’s Home, history and settings; Keji picks Keji. Anyone can
+protect their profile with a PIN of four or more digits under **Connect → Profile PIN**, asked when someone picks or switches to
+them inside a circle and never anywhere else. Nora drags the people in the circle into the order the picker shows.
+
+**Nora invites Priya.** Nora shares the circle’s link, its QR code or its 6-digit join code, and Priya joins from their own page
+(**Connect → Profile circles → Join with code** for the code). A code works for 10 minutes, as often as needed; **New code** and
+**New link** replace the old ones. Nora can also pick Priya from the hub and send an invitation, which waits on Priya’s page for
+two weeks until they join or decline. Only whoever runs the hub can put someone in a circle without asking them. To share the
+work, Nora presses **Manager** next to Theo; a circle can have several managers, and whoever runs the hub manages every circle.
+
+**Keji leaves.** Keji presses **Leave** on the circle, or a manager removes Keji. Keji stops playing through Living room at once.
+A device Keji signed in through the circle goes back to the circle’s profile picker for 30 days, so whoever else uses it picks a
+profile without signing in again; everyone else’s devices carry on. The last manager hands the role to someone before leaving, and
+when the last person leaves, the circle goes. Keji can join again with a link or an invitation.
+
+**Nora cuts a device off.** **Rotate** gives the circle a new password and signs out every device signed in through it. The
+username stays, so each TV only needs the new password. **Delete** signs out those devices too and ends the circle’s login and
+link; its people stay in the hub.
 
 ## Notifications
 
@@ -205,8 +208,7 @@ share shows them its name and its titles.
 ## Leaving
 
 If you want out, **You → Leave this hub** is at the foot of the page. It signs your apps out and stops your syncs. It deletes
-nothing. If you own a profile circle, ownership passes to its next member in order, or the circle is deleted if you were the last one. Your page
-then says only that you left.
+nothing. Your page then says only that you left.
 
 Whoever runs the hub decides what happens next. They can bring you back, and your apps then sign in again with a new app password.
 Or they can remove you, which deletes your plays, devices, settings and connected accounts.
