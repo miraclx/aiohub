@@ -28,7 +28,7 @@ while it lasts:
   The rest of the year it waits (“Back from 15 December”).
 - **More with an actor** in two or more of their latest films and shows.
 - **More from a director** of one of their two latest films.
-- **New to stream** where they watch, and the **Top 10** on a streaming service there.
+- **New to stream:** films out to stream in the last month where they watch, and the **Top 10** on a streaming service there.
 - **Your genres:** top-rated films in the genre they watch most lately. **Something different:** a genre they haven’t been
   watching, a new one each day.
 - **Someone in the news**, off until whoever runs the hub turns it on.
@@ -43,6 +43,9 @@ the year, this week’s charts). A film they finished last spring, or a remembra
 order never makes an idea worth a row, or not.
 
 Each kind makes sure its row is worth watching before it offers it: enough titles, rated well enough, less what they’ve seen.
+
+A show they drop on Trakt stops giving rows as soon as the hub hears of it, and their Home is laid out again. One they drop within
+a day of finishing its last episode is a show they finished, so it keeps giving rows.
 
 ## The order
 

@@ -1278,8 +1278,10 @@ export const theirOwn = (pick: {kind: string; parts?: Partial<Parts>}) => pick.k
    starts with what has its moment (FOR_YOU_KINDS) (18 Dec 2026).
    7: one Before row with nothing of theirs at a time (arrange, NOT_MINE; learned:D-PK-11) (20 Dec 2026).
    8: that one is never Row 1 while a row of their own is on their Home: it goes just after the first (arrange, 5; learned:D-PK-12)
-   (20 Dec 2026). */
-export const PICKS_VERSION = 8;
+   (20 Dec 2026).
+   9: a show they dropped seeds nothing, at every layout too, unless dropped within a day after they finished it (learned:D-PK-13);
+   a director's row their films as director alone under a limit too; New to stream digital releases alone (25 Dec 2026). */
+export const PICKS_VERSION = 9;
 const tenth = (n: number) => Math.round(n * 10) / 10;
 export function scoreOf<T extends {kind: string; parts?: Partial<Parts>}>(pick: T, order: string[]): T & {parts: Parts; score: number} {
   const {A = 0, T = 0, Q = 0, F = 0} = pick.parts ?? {}, K = weightOf(order, pick.kind);

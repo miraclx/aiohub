@@ -103,7 +103,9 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](../c
   season, the year's last days) and the kind's place in the order. Only one good enough is shown, the best highest, never two of a
   kind side by side; a row with nothing good enough that day is left off Home in the apps. A quiet day still has one row: this
   week's Top 10 or what is new to stream. Each says why it is there ("On your watchlist · you've seen Dune and Dune: Part Two · out
-  15 Dec").
+  15 Dec"). New to stream is films out to stream (a digital release) in the last month. A show dropped on Trakt gives no
+  rows from then on, and their Home is laid out again at once; one dropped within a day of finishing its last episode is finished,
+  and still gives rows (learned:D-PK-13).
 - **Five places.** A new Home has two daily rows right after Watchlist, then one each after Trending Shows, Genres and Top Rated
   Shows. Add row adds another at the top ("A daily row"); each has a switch like any row, and one added that way can be removed.
   On the site each has a pill before its switch (on a phone, under the row’s name and line, so the name keeps the row’s width), with the number Kinds of pick uses: "Daily · Row 2" on a row named by its pick ("Remembering Michael Caine"), so it is told

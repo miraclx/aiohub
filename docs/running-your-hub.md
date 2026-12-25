@@ -72,7 +72,8 @@ hasn’t changed that part, and never one that has.
   - more [daily rows](daily-rows.md), beyond the five a new Home has
 - **Folders** on Services, Genres and list rows can be hidden, renamed or moved.
 - **Shuffle** gives a row a new order each day, different for each person.
-- **Kinds of pick**, under the rows, ranks what the daily rows may hold.
+- **Kinds of pick**, under the rows, is the order the daily rows go down: the first kind with something worth a row that day takes
+  the first daily row, and so on. Switch a kind off and it gives no rows.
 
 Continue Watching, Next Up and Upcoming come first in every app and can’t be moved. On a person’s Home here you can open them to see
 what they hold, read from that person’s own server. If their server can’t be read just then, you see the copy the hub keeps for

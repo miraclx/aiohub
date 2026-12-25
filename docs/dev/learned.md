@@ -2051,7 +2051,7 @@ notifications, GR the source graph, TS the test suite, VR the right file first, 
 - Rule: how picks are scored is a number (PICKS_VERSION) in every person's sig, so bumping it makes every Home a change, picked through
   the changes queue one person a run, as any change is. Bump it with any change to scoring, choosing or candidates. Set to 2 on 8 Dec,
   so the next deploy re-picks everyone once, those still on picks from before the redesign among them; 3 on 9 Dec (D-PK-4); 4 on
-  11 Dec (D-PK-7); 5 on 17 Dec (D-PK-8).
+  11 Dec (D-PK-7); 5 on 17 Dec (D-PK-8); 9 on 25 Dec (D-PK-13, D-PK-14, D-PK-15).
 - Code: `src/data.ts` (PICKS_VERSION), `worker/foryou.ts` (placesOf)
 
 ### D-PK-2 The owner's answers to the picks design
@@ -2313,6 +2313,51 @@ notifications, GR the source graph, TS the test suite, VR the right file first, 
 - Code: `src/data.ts` (theirOwn, arrange, PICKS_VERSION), `src/settings.tsx` (ForYouEditor, the lead), `tests/api.test.mjs`,
   `tests/browser.mjs`, `docs/daily-rows.md`, `docs/dev/rows.md`, `docs/dev/features.md` (the replay was run outside the repo, on the
   logged days).
+### D-PK-13 A show they drop stops seeding at once; one dropped right after they finished it is done, and still seeds
+- Decided: 25 Dec, by the owner (handed after a review of outside row-quality reports, the defect verified in the code first), with
+  the edge as the owner put it: a show dropped within a day after its last episode was finished counts as done, not disliked.
+- Reason: a show dropped on Trakt was already left out of what seeds the day's candidates (candidates, `unhidden`) and Recommended,
+  but the day's pool is used again all day (a finish, a roll: dayOf, stayOf), and that path left out only titles left out for good
+  (`never`). Seen on prod in the week before 25 Dec, one person: a show they finished, dropped at 19:44, the dropped list read again
+  at 19:55, and the layout at 20:39 still placed its Because row first. Nothing laid the day out again for a drop either, so a row from a
+  dropped show could hold until the next day's pick.
+- Rule: a show they dropped or hid from their progress on Trakt (rows.ts, hiddenOf) seeds nothing from then on, wherever a title left
+  out for good seeds nothing: the day's candidates (all their kinds, not only Because and Pick back up), Recommended's seeds, and every
+  layout of the day's pool (stoppedOf: the places, a kept pick, the options). The one exception: dropped within a day (DONE_WITHIN)
+  after they finished its last episode out (the furthest episode of it they finished is TMDB's last aired, `last`), it is done, not
+  disliked, and still seeds. When each show was hidden (Trakt's `hidden_at`, the earlier of the two lists) is kept beside the list
+  (`hidden_at`, by hub and person, gone with Trakt as the list is); one with no time known stops, as every drop did before. A
+  Because row from a show keeps the furthest episode of it they had finished and when (`finished`), so a layout can tell with no read
+  of their watching; the show is looked up (TMDB, kept a day or more) only when it was dropped within a day of that, so a drop
+  costs a call only then (a roll, DROP_CALLS 2 at most). A show newly in the list (a re-read that finds one not there before) has their
+  day laid out again on the next run of the cron (relayout: the day's `roll` set to now), as a finish does, over an option put in a
+  place by hand too. Pick back up and a Because from their watchlist still leave out every hidden show, done or not. Who hears of a
+  drop is unchanged: an app's drop marks the list to be read again (front.ts), and so does Trakt's activity (sync.ts).
+- Not measured: how often a drop falls within a day of the last episode; the replay of pick_days cannot model this (the log keeps
+  no hidden lists). PICKS_VERSION 9 re-picks everyone once (D-PK-3).
+- Code: `worker/foryou.ts` (stopsSeeding, undropped, stoppedOf, stillSeeds, stayOf, dayOf, roll, relayout, candidates, gather),
+  `worker/rows.ts` (hiddenOf, droppedShows, droppedIn, hiddenAtKept), `worker/recs.ts`, `src/data.ts` (PICKS_VERSION),
+  `tests/aiom.test.mjs`, `docs/daily-rows.md`, `docs/dev/rows.md`, `docs/dev/features.md`
+
+### D-PK-14 A director's row is their films as director, under a content limit too
+- Decided: 25 Dec, by the owner (the same review).
+- Reason: under a content limit More from a director was a TMDB search AIOMetadata ran (`with_crew`), and TMDB's search matches anyone
+  who worked on a film, whatever the job: a producer's or a writer's films came in under the director's name. Without a limit the hub
+  already served their credits as director alone (directed).
+- Rule: the director's row is always the hub's to fill (`foryou_crew_<person>`): their credits with job Director, out and voted on 50
+  times or more, the most popular first, less what they have seen; under a limit, only titles rated for it count towards the row
+  being worth showing (`fit`, as More with an actor and a series), and the row as served is filtered by the limit as every row the hub
+  serves is (rows.ts, the one way out). A title not rated yet is noted for the ratings step, so the row can come a day later. No
+  search is asked for it.
+- Code: `worker/foryou.ts` (SEARCHES, suggest, asks), `docs/dev/rows.md`, `tests/aiom.test.mjs`
+
+### D-PK-15 New to stream is what came out to stream
+- Decided: 25 Dec, by the owner (the same review; learned:D-UI-1, one word for one thing).
+- Reason: New to stream asked TMDB for release types 4 and 5, digital and physical, so a film out on disc alone was "new to stream".
+- Rule: New to stream asks for type 4 (digital) alone (STREAM_RELEASE), in their country, in the last month. Best of the year keeps 4
+  and 5 (HOME_RELEASE): it says "out to watch now", which a disc is.
+- Code: `worker/foryou.ts` (SEARCHES, STREAM_RELEASE, HOME_RELEASE), `docs/dev/rows.md`, `docs/daily-rows.md`, `tests/aiom.test.mjs`
+
 ### D-YR-1 Your year lives where people are: their page, their first daily row, one notification; honest about history before the hub
 - Decided: 17 Dec, by the owner (a year in review for each person, live before 26 Dec). Amended the same day, by the owner: no row the
   hub places by itself, as a row appearing uninvited at a spot on Home breaks how Home is arranged (the manager and the person arrange

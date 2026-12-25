@@ -505,7 +505,6 @@ const standIn = async (request, answer) => {
     if (where === 'search/tv') return ask.get('query') !== 'Dark' ? send(404, {}) : send(200, {page: 1, total_pages: 1, results: [{id: 70523, name: 'Dark', original_name: 'Dark', vote_count: 6400}, {id: 97175, name: 'Home Before Dark', original_name: 'Home Before Dark', vote_count: 250}, {id: 97176, name: 'Dark Winds', original_name: 'Dark Winds', vote_count: 2}]});
     // A search by a film's name (kinOf): the made-up series' newest film lists itself alone, as TMDB's search of a long name does.
     if (where === 'search/movie' && EMBER[ask.get('query') ?? '']) return send(200, {page: 1, total_pages: 1, results: EMBER[ask.get('query')]});
-    // Under a limit no director here has a rated film.
     // A title's details with more appended (`append_to_response`: a film's release dates, a show's content ratings, as one answer):
     // its own entry with each part from its entry, or from the part's own path (`movie/550/release_dates`). Each part is noted as
     // asked too, under that path.
@@ -5364,11 +5363,27 @@ test('Watched titles, one choice: left out of what suggests, left out everywhere
   for (const who of ['ada', 'ben']) await unset(who);
   assert.deepEqual(await syncAll(), {state: 'ok'});
 });
-test('a director she watched, her genre, and a show she left: rows the hub fills, less what she has seen (under a limit, searches AIOMetadata runs)', async () => {
-  // Under the Kids limit she would have no director's row: none of his films is rated for children, so it is not picked.
+test('a director she watched, her genre, and a show she left: rows the hub fills, less what she has seen (under a limit, searches AIOMetadata runs, but a director’s films are the hub’s)', async () => {
+  // Under the Kids limit she would have no director's row: none of his films is rated for children yet, so it is not picked.
   await setPerson('ada', me => ({settings: {...me.settings, limit: 'kids', forYouOff: only('crew')}}));
-  await cron(DEC + 96 * MIN); await settle(DEC + 98 * MIN);
+  fake.searches = []; await cron(DEC + 96 * MIN); await settle(DEC + 98 * MIN);
   assert.deepEqual(Object.values(picksOf('ada')), [], 'nothing, and nothing stands in');
+  // Never a TMDB search by his name under a limit: it finds any film he worked on, whatever the job (one he only produced, here).
+  assert.ok(!fake.searches.some(ask => ask.with_crew), JSON.stringify(fake.searches));
+  // Four films he directed rated PG, and the one he only produced too: the row is his films as director alone, the hub's to fill,
+  // rated for her limit; the one he produced is never in it, rated or not.
+  const ratedWas = sql("SELECT items FROM rows_cache WHERE person = 'ada' AND kind = 'certs'")[0]?.items, pg = Object.fromEntries([157336, 1124, 77, 49026, 9991].map(id => [`m${id}`, 'US:PG;@US']));
+  const hubOf = sql('SELECT id FROM hubs')[0].id;
+  sql(`INSERT INTO rows_cache (hub, person, kind, at, items) VALUES ('${hubOf}', 'ada', 'certs', unixepoch(), '${JSON.stringify({certs: pg, ids: {}, miss: {}, want: []})}') ON CONFLICT (hub, person, kind) DO UPDATE SET items = excluded.items`);
+  sql("UPDATE foryou SET day = '2000-01-01' WHERE person = 'ada'"); fake.searches = [];
+  for (let n = 0; n < 6 && !Object.values(picksOf('ada')).some(pick => pick.kind === 'crew'); n++) await cron(DEC + (98 + n / 4) * MIN);
+  await settle(DEC + 99 * MIN);
+  const directed = Object.values(picksOf('ada')).find(pick => pick.kind === 'crew');
+  assert.deepEqual([directed?.name, directed?.serve, directed?.params], ['Christopher Nolan, director of Inception', 'foryou_crew_525', undefined], JSON.stringify(picksOf('ada')));
+  assert.ok(!fake.searches.some(ask => ask.with_crew), JSON.stringify(fake.searches));
+  const his = fyOf('Ada').find(item => item.id === 'custom.aiohub_rows.movie.foryou_crew_525'); assert.ok(his, JSON.stringify(fyOf('Ada').map(item => item.id)));
+  assert.deepEqual((await (await fetch(his.sourceUrl)).json()).metas.map(item => item.id).sort(), ['tmdb:1124', 'tmdb:157336', 'tmdb:49026', 'tmdb:77']);
+  sql(ratedWas === undefined ? "DELETE FROM rows_cache WHERE person = 'ada' AND kind = 'certs'" : `UPDATE rows_cache SET items = '${ratedWas.replaceAll("'", "''")}' WHERE person = 'ada' AND kind = 'certs'`);
   // Your genres first in the order: at the top it counts for 26, enough to be picked by itself (at its own place, 4, it would not be).
   // (The order as a page sent it whole before Best of the year: that kind follows the order above, learned:D-PK-8.)
   await setPerson('ada', me => ({settings: {...me.settings, limit: 'all', forYouOff: only('crew', 'genres', 'pickup'), forYouOrder: ['genres', 'series', 'ahead', 'because', 'pickup', 'remember', 'actor', 'crew', 'seasonal', 'new', 'top10', 'different', 'talked']}}));
@@ -6116,10 +6131,10 @@ test('downloads are interest, never watched: someone who only downloads gets Bec
     const top = of('top10')[0]; assert.match(top.name, /^Top 10 (movies|shows) on Netflix in the UK$/); assert.deepEqual([top.chart.cc, top.chart.slug], ['gb', 'united-kingdom']); assert.ok(fake.flix.includes('united-kingdom'));
     assert.deepEqual([of('new')[0].name, of('new')[0].key, of('new')[0].why.title], ['New to stream', 'new:gb', 'the UK']);
     await setPerson('dee', me => {const {forYouOrder: _, ...settings} = me.settings; return {settings};});
-    // New to stream: films out to stream or buy at home in the UK in the last month, by that day.
+    // New to stream: films out to stream in the UK in the last month (TMDB's digital release, type 4: a disc alone is not), by that day.
     assert.ok(fyOf('Dee').some(item => item.id === 'custom.aiohub_rows.movie.foryou_new_gb'));
     const fresh = fake.searches.findLast(ask => ask.region === 'GB'), {'release_date.gte': from, 'release_date.lte': to, ...rest} = fresh;
-    assert.deepEqual(rest, {with_release_type: '4|5', region: 'GB', sort_by: 'popularity.desc', 'vote_count.gte': '10', page: '1'}); assert.equal(Date.parse(to) - Date.parse(from), 30 * 86400e3);
+    assert.deepEqual(rest, {with_release_type: '4', region: 'GB', sort_by: 'popularity.desc', 'vote_count.gte': '10', page: '1'}); assert.equal(Date.parse(to) - Date.parse(from), 30 * 86400e3);
     // The row the hub fills leaves out what she downloaded (Fight Club is among Inception's), as it does what was watched.
     const because = fyOf('Dee').find(item => item.id === 'custom.aiohub_rows.movie.foryou_because_m27205'), listed = await metas(because.sourceUrl);
     assert.ok(listed.length > 4 && !listed.includes('tmdb:550') && !listed.includes('tmdb:27205'), listed.join());
@@ -6717,6 +6732,54 @@ test('a show seeds Because you watched and Recommended once three of its episode
   assert.deepEqual((await metas(url)).sort(), [...shows].sort());
   assert.deepEqual(recs().movie.map(item => item.id), recsOf(7815));
   assert.equal((await owner('DELETE', '/api/people/hal')).status, 200); assert.deepEqual(await syncAll(), {state: 'ok'});
+});
+test('a show dropped on Trakt after the day’s pick stops seeding at the next layout, and the drop lays the day out again; one dropped within a day after its last episode was finished is done, not disliked, and still seeds', async () => {
+  // Two shows she finished, each with recommendations of its own: Night Show's ten episodes two days before the drop, Late Show's
+  // three the night before it. Both dropped at 19:44, after the day's pick.
+  const SHOWS = {night: [7831, 'Night Show', 10], late: [7832, 'Late Show', 3]}, showOf = key => ({title: SHOWS[key][1], ids: {imdb: `tt${SHOWS[key][0]}000`, tmdb: SHOWS[key][0]}});
+  for (const [id, name, episodes] of Object.values(SHOWS)) {
+    TMDB[`tv/${id}`] = {name, genres: [], last_episode_to_air: {season_number: 1, episode_number: episodes}, number_of_episodes: episodes};
+    TMDB[`tv/${id}/recommendations`] = {results: films(id * 10, 6).map(({title, ...item}) => ({...item, name: title}))};
+  }
+  const day = Date.UTC(2027, 1, 8, 5, 5), at = (hour, minute) => Date.UTC(2027, 1, 8, hour, minute), iso = time => new Date(time).toISOString();
+  const watched = (key, from) => Array.from({length: SHOWS[key][2]}, (_, e) => ({watched_at: iso(from + e * 50 * MIN), type: 'episode', episode: {season: 1, number: e + 1}, show: showOf(key)})).reverse();
+  const before = (await owner('GET', '/api/state')).body.hub.people.find(person => person.id === 'ada').settings.forYouOff;
+  await setPerson('ada', me => ({settings: {...me.settings, forYouOff: only('because')}}));
+  trakt.expiresIn = 7 * 86400; await connect();
+  // Night Show's last episode on 6 Feb at about 11:30; Late Show's on 7 Feb at 21:40, 22 hours before the drop.
+  trakt.history = [...watched('late', Date.UTC(2027, 1, 7, 20, 0)), ...watched('night', Date.UTC(2027, 1, 6, 4, 0))];
+  const hiddenWas = trakt.hidden; trakt.hidden = {progress_watched: [], dropped: []};
+  sql("DELETE FROM rows_cache WHERE person = 'ada' AND (kind LIKE 'history%' OR kind LIKE 'next%' OR kind IN ('hidden', 'hidden_at'))");
+  await pickDay(day);
+  const day1 = () => [...Object.values(picksOf('ada')), ...poolOf('ada').options], becauseOf = (all, key) => all.find(pick => pick.key === `because:s${SHOWS[key][0]}`);
+  // Both seed a row at the day's pick, each keeping the furthest episode of it she finished, and when (no show looked up for it).
+  assert.ok(becauseOf(day1(), 'night') && becauseOf(day1(), 'late'), JSON.stringify(day1().map(pick => pick.key)));
+  assert.deepEqual(['night', 'late'].map(key => becauseOf(day1(), key).finished), [{ep: 10010, at: Date.UTC(2027, 1, 6, 11, 30) / 1000}, {ep: 10003, at: Date.UTC(2027, 1, 7, 21, 40) / 1000}]);
+  // Dropped at 19:44; her dropped list read again at 19:55 (here by her Recommended rows, due then), which keeps when each was dropped.
+  const dropped = iso(at(19, 44)); trakt.hidden = {progress_watched: [], dropped: ['night', 'late'].map(key => ({hidden_at: dropped, type: 'show', show: showOf(key)}))};
+  sql("UPDATE rows_cache SET at = 0 WHERE person = 'ada' AND kind IN ('hidden', 'recs')");
+  const when = () => JSON.parse(sql("SELECT items FROM rows_cache WHERE person = 'ada' AND kind = 'hidden_at'")[0]?.items ?? '{}');
+  for (let n = 0; n < 40 && !when()['series:7831']; n++) await cron(at(19, 55) + n * 15e3);
+  assert.deepEqual([when()['series:7831'], when()['series:7832'], when()['tt7831000']], [at(19, 44) / 1000, at(19, 44) / 1000, at(19, 44) / 1000]);
+  // (Asked for by the drop itself: the day is due to be laid out again now, by the real clock, not at an hour its time parts give.)
+  assert.ok(!becauseOf(day1(), 'night') || poolOf('ada').roll <= Math.floor(Date.now() / 1000), JSON.stringify(poolOf('ada').roll));
+  // The drop lays her day out again on the next run, from the day's pool alone: Night Show's row is gone, from her Home and from
+  // the day's other options; Late Show, done rather than disliked, keeps its own.
+  for (let n = 0; n < 8 && becauseOf(day1(), 'night'); n++) await cron(at(20, 6) + n * MIN);
+  assert.ok(!becauseOf(day1(), 'night') && becauseOf(day1(), 'late'), JSON.stringify(day1().map(pick => pick.key)));
+  assert.equal(sql("SELECT day FROM foryou WHERE person = 'ada'")[0].day, '2027-02-08', 'laid out again, not picked again');
+  // And at a layout as its time parts roll (20:39), with the row put back in the day's pool as it was at the pick: still not placed.
+  const pool = poolOf('ada'), night = {key: 'because:s7831', kind: 'because', name: 'Because you watched Night Show', type: 'series', serve: 'foryou_because_s7831', seed: 's7831', finished: {ep: 10010, at: Date.UTC(2027, 1, 6, 11, 30) / 1000}, why: {title: 'Night Show'}, parts: {K: 22, A: 34, Q: 5, F: 0}, score: 61};
+  sql(`UPDATE foryou SET pool = '${JSON.stringify({...pool, options: [night, ...pool.options], roll: at(20, 39) / 1000}).replaceAll("'", "''")}' WHERE person = 'ada'`);
+  for (let n = 0; n < 4 && poolOf('ada').roll === at(20, 39) / 1000; n++) await cron(at(20, 39) + n * MIN);
+  assert.ok(!becauseOf(day1(), 'night') && becauseOf(day1(), 'late'), JSON.stringify(day1().map(pick => pick.key)));
+  // The next day's pick: Night Show seeds nothing; Late Show still does.
+  await pickDay(day + 86400e3);
+  assert.ok(!becauseOf(day1(), 'night') && becauseOf(day1(), 'late'), JSON.stringify(day1().map(pick => pick.key)));
+  trakt.hidden = hiddenWas; trakt.history = [];
+  assert.equal((await adaSite('DELETE', '/api/people/ada/scrobble')).status, 200);
+  sql("DELETE FROM rows_cache WHERE person = 'ada' AND (kind LIKE 'history%' OR kind LIKE 'next%' OR kind IN ('hidden', 'hidden_at'))");
+  await setPerson('ada', me => ({settings: {...me.settings, forYouOff: before}}));
 });
 // Her hearts on her own server, the hearts the hub or an app made there since `from`, and what reached Trakt's watchlist calls.
 const hearted = () => [...(fake.favs.get(uuid) ?? [])].sort(), heartWrites = from => fake.hearts.slice(from).map(write => `${write.on ? '+' : '-'}${Object.entries(FAV).find(([, title]) => title.id === write.id)?.[0] ?? write.id}`);

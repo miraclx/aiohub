@@ -6,7 +6,7 @@ Every feature, in brief. Each name links to the page that explains it, and every
 ## Picks
 
 - **[Daily rows, for each person](daily-rows.md).** Picked every day from what they watch and what’s on in film, each saying why.
-- **[Thirteen kinds](daily-rows.md#the-kinds).** Before a big release, Remembering someone, a director’s films, the Top 10 where they
+- **[Fourteen kinds](daily-rows.md#the-kinds).** Before a big release, Remembering someone, a director’s films, the Top 10 where they
   watch, and more.
 - **[Fresh after a finish](daily-rows.md#fresh-after-a-finish).** Finish something, and the rows are picked again and reach the
   apps within seconds.
