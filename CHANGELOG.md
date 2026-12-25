@@ -2,6 +2,11 @@
 
 Newest first. Dates are the commit dates on `main`.
 
+## 2026-12-26
+
+- Activity names the sources the hub sets up as Sources does: a play found in your debrid account’s own files says “Library”, where it said
+  “StremThru Store”, the name AIOStreams gives that source. learned:D-VR-2.
+
 ## 2026-12-25
 
 - Activity now says which source found each play, after its version: “1080p · 706 MB · Torrentio”, or “Pithos”, or your library.

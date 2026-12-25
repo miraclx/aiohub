@@ -1885,7 +1885,10 @@ notifications, GR the source graph, AD stream addons, TS the test suite, VR the 
     no addon is known, the service's name as AIOStreams names it ("TorBox"): "1080p · 706 MB · Torrentio". The finder, not the server
     (the owner, 25 Dec): on this hub nearly everything is served by TorBox, so that word would be the same on almost every line, while
     which source found it is what says whether a source pulls its weight, and what the counts per source are about. Both are kept
-    (`a`, `by`, with `k`). A name only, never a link (D-AD-3).
+    (`a`, `by`, with `k`). A name only, never a link (D-AD-3). The hub's own sources are said as Sources names them, not by AIOStreams'
+    name for the copy the hub sets up (owner, 26 Dec, on seeing "StremThru Store" on a play): the debrid account's own files read
+    "Library" (Sources: Your library; Activity may be read by someone whose library it isn't), StremThru Torz, Torrentio, Comet and
+    Meteor as listed (native.ts, SOURCE_SAID); a source added by its link keeps its own name.
   - The credit is the copy AIOStreams kept: it removes duplicates of the same file found by several sources and keeps one, so a file
     two sources found is credited to the one whose copy survived, and the other is counted as finding nothing there. Counts per source
     read with that in mind: they say whose copy was offered, not everyone who found it.

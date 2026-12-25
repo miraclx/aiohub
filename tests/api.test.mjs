@@ -1235,7 +1235,7 @@ test('the player address: each person on their own AIOMetadata setup, one kept s
   // joined by the version's address, of which only a hash is kept.
   const SRC = n => `https://streams.example/src${n}.mkv${n < 3 ? '?key=s3cret-debrid' : ''}`, hubAt = sql('SELECT id FROM hubs')[0].id;
   fake.streamAnswers = {tt9000001: {streams: [
-    {name: '⚡ made-up label', description: 'Salt Meridian 2160p', url: SRC(1), behaviorHints: {videoSize: 8.2e9, filename: 'Salt.Meridian.2026.2160p.mkv'}, streamData: {type: 'debrid', service: {id: 'torbox', cached: true}, addon: 'Torrentio', filename: 'Salt.Meridian.2026.2160p.mkv', parsedFile: {resolution: '2160p'}}},
+    {name: '⚡ made-up label', description: 'Salt Meridian 2160p', url: SRC(1), behaviorHints: {videoSize: 8.2e9, filename: 'Salt.Meridian.2026.2160p.mkv'}, streamData: {type: 'debrid', service: {id: 'torbox', cached: true}, addon: 'StremThru Store', filename: 'Salt.Meridian.2026.2160p.mkv', parsedFile: {resolution: '2160p'}}},
     {name: 'Pithos', description: 'another made-up label', url: SRC(2), streamData: {type: 'http', addon: 'Pithos', parsedFile: {resolution: '1080p'}}},
     {name: 'Statistics', description: 'not a version', streamData: {type: 'statistic'}}]}};
   const nuvio = await stranger('POST', `${at}/Users/AuthenticateByName`, {Username: 'Ada L', Pw: player}, {authorization: 'MediaBrowser Client="Nuvio", Device="Living room TV", DeviceId="src-nuvio"'});
@@ -1249,7 +1249,7 @@ test('the player address: each person on their own AIOMetadata setup, one kept s
     assert.equal(looked.status, 200); assert.deepEqual(await looked.json(), fake.streamAnswers.tt9000001);
     const heard = sql("SELECT person, items FROM rows_cache WHERE kind = 'heard'"), told = JSON.parse(heard[0].items);
     assert.deepEqual(heard.map(row => row.person), ['ada']); assert.ok(Object.keys(told).every(key => /^[0-9a-f]{16}$/.test(key)));
-    assert.deepEqual(Object.values(told).map(({t, ...one}) => one).sort((a, b) => a.a.localeCompare(b.a)), [{a: 'Pithos', k: 'http', q: '1080p'}, {s: 'torbox', a: 'Torrentio', k: 'debrid', q: '2160p'}]);
+    assert.deepEqual(Object.values(told).map(({t, ...one}) => one).sort((a, b) => a.a.localeCompare(b.a)), [{a: 'Pithos', k: 'http', q: '1080p'}, {s: 'torbox', a: 'StremThru Store', k: 'debrid', q: '2160p'}]);
     // An app asks to play it: the first version runs ten minutes of the listed fifty, so it goes down, and the one now first takes the
     // title's id from it (versions.ts, arranged); the AIOStreams app gets the same order without the exchange.
     const shownTo = async who => (await stranger('POST', `${at}/Items/film-src/PlaybackInfo`, {}, as[who])).body.MediaSources.map(source => [source.Id, source.aiostreams.id]);
@@ -1261,7 +1261,7 @@ test('the player address: each person on their own AIOMetadata setup, one kept s
     for (let i = 0; i < 50 && !sql("SELECT count(*) AS n FROM versions WHERE item = 'filmsrc'")[0].n; i++) await new Promise(done => setTimeout(done, 100));
     const record = JSON.parse(sql("SELECT items FROM versions WHERE item = 'filmsrc'")[0].items);
     assert.deepEqual(Object.fromEntries(Object.entries(record.v).map(([id, {f, ...known}]) => [id, known])), {
-      srcown1: {d: '2160p · 8.2 GB', s: 8.2e9, r: 600, w: 'Torrentio', by: 'torbox', a: 'Torrentio', k: 'debrid'},
+      srcown1: {d: '2160p · 8.2 GB', s: 8.2e9, r: 600, w: 'Library', by: 'torbox', a: 'StremThru Store', k: 'debrid'},
       srcown2: {d: '1080p · 706 MB', s: 706e6, r: 3000, w: 'Pithos', a: 'Pithos', k: 'http'},
       srcown3: {d: '720p · 1.5 GB', s: 1.5e9}});
     assert.deepEqual([record.ids, record.t, 'one' in record], [{filmsrc: 'srcown1'}, 'film-src', false]);
@@ -1275,7 +1275,8 @@ test('the player address: each person on their own AIOMetadata setup, one kept s
       const [kept] = sql("SELECT version_id, version, source FROM sittings WHERE item = 'film-src'"), line = (await owner('GET', '/api/activity')).body.sittings.find(row => row.item === 'film-src');
       return [kept.version_id, kept.version, kept.source, [line.version, line.source].filter(Boolean).join(' · ')];
     };
-    const FIRST = ['srcown1', '2160p · 8.2 GB', 'Torrentio', '2160p · 8.2 GB · Torrentio'];
+    // The hub's own library source, as AIOStreams names its copy ("StremThru Store"), is said as Sources says it: Library.
+    const FIRST = ['srcown1', '2160p · 8.2 GB', 'Library', '2160p · 8.2 GB · Library'];
     assert.deepEqual(await playedBy('aio', 'src-own-1'), FIRST, 'an AIOStreams app, by aiostreams.id');
     assert.deepEqual(await playedBy('aio', 'film-src'), FIRST, 'an AIOStreams app, by the title’s id it was shown on the first version');
     assert.deepEqual(await playedBy('test', 'src-own-2'), FIRST, 'by the Id the exchange gave it');
@@ -1288,7 +1289,7 @@ test('the player address: each person on their own AIOMetadata setup, one kept s
     // A file asked for by the Id the exchange gave it: the download says the same version.
     assert.ok((await stranger('GET', `${at}/Videos/film-src/stream.mkv?static=true&MediaSourceId=src-own-2`, undefined, {...as.test, range: 'bytes=0-'})).status < 400);
     for (let i = 0; i < 50 && !sql("SELECT count(*) AS n FROM fetches WHERE item = 'filmsrc'")[0].n; i++) await new Promise(done => setTimeout(done, 100));
-    assert.deepEqual(sql("SELECT version, source FROM fetches WHERE item = 'filmsrc'"), [{version: '2160p · 8.2 GB', source: 'Torrentio'}]);
+    assert.deepEqual(sql("SELECT version, source FROM fetches WHERE item = 'filmsrc'"), [{version: '2160p · 8.2 GB', source: 'Library'}]);
     // Nothing kept holds an address, the debrid key in it, or a file's name: the record, the hashes, the sittings, the download.
     await idle();
     const everything = JSON.stringify([sql(`SELECT * FROM versions WHERE hub = '${hubAt}'`), sql(`SELECT * FROM rows_cache WHERE hub = '${hubAt}' AND kind = 'heard'`), sql(`SELECT * FROM sittings WHERE hub = '${hubAt}'`), sql(`SELECT * FROM fetches WHERE hub = '${hubAt}'`)]);

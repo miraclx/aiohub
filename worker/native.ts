@@ -1,7 +1,7 @@
 // The hub's own setup on the streaming server (AIOStreams): created once per hub, then kept in step with what the site holds.
 // The hub only ever talks to a setup it created itself, whose id and password it keeps in the vault. Nothing here names an id in an
 // error or a log line. Each request shape was proven by script against a live server first.
-import {CERTS, LANGUAGES, POPULAR, REVIEW_KIND, current, hubHome, folderFits, isPlace, isShared, isSharedList, labelText, offOf, onceOn, partId, rowsOf, serviceOf, settingsOf, sharesFor, suggestionOf, tilesOf, watchedTitles, withKids} from '../src/data';
+import {CERTS, LANGUAGES, POPULAR, REVIEW_KIND, current, defaultAddons, hubHome, folderFits, isPlace, isShared, isSharedList, labelText, offOf, onceOn, partId, rowsOf, serviceOf, settingsOf, sharesFor, suggestionOf, tilesOf, watchedTitles, withKids} from '../src/data';
 import {start as startLevel, startAll} from './level';
 import type {Addon, HomeChange, Kept, Kind, Limit, Part, Row, Settings, Shared} from '../src/data';
 import {homeAbove} from './homes';
@@ -40,6 +40,11 @@ const SOURCE: Record<string, {type: string; name: string; options: Record<string
   meteor: {type: 'meteor', name: 'Meteor', options: {includeP2P: false, removeTrash: false, useMultipleInstances: false}},
   torz: {type: 'stremthruTorz', name: 'StremThru Torz', options: {includeP2P: false, useMultipleInstances: false}},
 };
+/* The hub's own sources by the name AIOStreams gives the copy of each the hub sets up (SOURCE, above), said as Sources names them
+   (src/data.ts, defaultAddons), for Activity's word for where a play was found (front.ts, sourceWord): "StremThru Store" is the debrid
+   account's own files, which Sources calls Your library and Activity calls Library, as someone else may read the line whose library it
+   isn't. A source added by its link keeps its own name. */
+export const SOURCE_SAID: Record<string, string> = Object.fromEntries(Object.entries(SOURCE).map(([id, one]) => [one.name, id === 'library' ? 'Library' : defaultAddons().find(addon => addon.id === id)?.name ?? one.name]));
 // The Home entry a hub once kept in its AIOStreams setup, and the start of the ids of the rows shown from it (see patch).
 const HOME = 'h01', ADDON = `${HOME}e3b0`;
 // `sent`: on the server in use, while others are listed, a hash of its setup as last read (hand edits in its Advanced page and all), so a

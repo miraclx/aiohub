@@ -19,7 +19,7 @@ import {history as historyOf, remember, unmark} from './carry';
 import {heartKey, noteHeart} from './hearts';
 import {STARTED, forgetWatchlist, recheck} from './rows';
 import {begun} from './seenow';
-import {HUB_OWNER, syncInTurn} from './native';
+import {HUB_OWNER, SOURCE_SAID, syncInTurn} from './native';
 // (A resend made while an app waits only marks a Home change; the cron then makes the call: notice.ts.)
 import {changed as homeChanged} from './notice';
 import {TMDB_OWNER, limitOf as contentLimitOf, unfinished} from './foryou';
@@ -1409,10 +1409,11 @@ const SERVICE_NAMES: Record<string, string> = {realdebrid: 'Real-Debrid', debrid
   debrider: 'Debrider', putio: 'put.io', pikpak: 'PikPak', offcloud: 'Offcloud', seedr: 'Seedr', easynews: 'Easynews', nzbdav: 'NzbDAV', altmount: 'AltMount', nntp: 'NNTP',
   stremthru_newz: 'StremThru Newz', aiostreams: 'AIOStreams', torrin: 'Torrin', qbittorrent: 'qBittorrent'};
 /* Where a version comes from, in one word, for Activity: the source that found it, by the addon's name as AIOStreams gives it
-   ("Torrentio", "Pithos", the library's), which is what tells one source's finds from another's; the service that serves it only when no
+   ("Torrentio", "Pithos"; the hub's own sources as Sources names them, the debrid account's own files as Library: native.ts, SOURCE_SAID),
+   which is what tells one source's finds from another's; the service that serves it only when no
    addon is known ("TorBox"), as on a hub with one debrid account nearly everything is served by it. A member only ever sees a source's
    name, never its link (learned:D-AD-3). */
-export const sourceWord = (heard: Heard) => heard.a ?? (heard.s ? SERVICE_NAMES[heard.s] ?? heard.s : undefined);
+export const sourceWord = (heard: Heard) => heard.a ? SOURCE_SAID[heard.a] ?? heard.a : heard.s ? SERVICE_NAMES[heard.s] ?? heard.s : undefined;
 type Given = {Id?: unknown; Type?: unknown; Size?: unknown; Path?: unknown; MediaStreams?: unknown; RunTimeTicks?: unknown; DefaultAudioStreamIndex?: unknown; aiostreams?: {id?: unknown}};
 async function offered(env: Env, seat: Seat, id: string, raw: string, given: string, keep: boolean) {
   let sources: unknown;
