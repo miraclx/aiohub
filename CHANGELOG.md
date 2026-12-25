@@ -4,6 +4,10 @@ Newest first. Dates are the commit dates on `main`.
 
 ## 2026-12-25
 
+- The hub’s background work is a little faster and reads less of its database. The check every minute for a server that is
+  failing, the tidying of each server’s counts, and the look for whose year in review is on Home now each read only the rows they
+  need, where before they read all of them every time. That leaves more of the Free plan’s daily database reads for watching.
+  learned:D-CO-3.
 - **Hub → Status → Background work** now says it is falling behind only when work someone is waiting for had to wait. Each run of
   the background work goes to one job, and some jobs are there to use the runs nothing else needs: making fresh copies of Homes,
   keeping history safe, looking up ratings, the weekly looks. Before, any run that did anything counted, so a hub whose spare runs went
