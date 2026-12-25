@@ -1134,7 +1134,7 @@ notifications, GR the source graph, AD stream addons, TS the test suite, VR the 
   tap), and "Didn’t reach any of your devices." ("... or your address." for the manager, whose record counts the address with the
   devices) when it reached none. Empty: "Nothing sent to you in the last 30 days." Read again from the top when the state's last-sent
   moves.
-- Code: `worker/push.ts` (sentOf, SENT_PAGE, NOTES_KEEP), `worker/api.ts` (push `sent`), `src/data.ts` (SentNote, sentKindOf, sentKindTitle),
+- Code: `worker/push.ts` (sentOf, SENT_PAGE, NOTES_KEEP: it imports nothing of the site's, as the tests load it alone), `worker/api.ts` (push `sent`, with sentKindOf), `src/data.ts` (SentNote, sentKindOf, sentKindTitle),
   `src/push.tsx` (RecentNotes, agoSaid), `src/pages.tsx` (Notifications, the person's You), `src/sample/fake.ts` (sentSample), `tests/api.test.mjs`, `tests/browser.mjs`
 - Home: [features.md](features.md), Notifications; [PRIVACY.md](../../PRIVACY.md), Notifications.
 

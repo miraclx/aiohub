@@ -18,8 +18,6 @@
    Nothing here reads or writes anything but the site's key, the subscriptions and the sessions they hang from, and that record. */
 import type {Env} from './util.ts';
 import {TESTING, b64, enc, getSecret, now, random, seal, sha, unb64, unseal} from './util.ts';
-import {sentKindOf} from '../src/data';
-import type {SentNote} from '../src/data';
 
 export const SITE = '#site', SITE_KEY = 'vapid';
 // The push services browsers use: Chrome, Edge on Android, Opera and Samsung Internet (Google's), Firefox (Mozilla's), Safari (Apple's),
@@ -180,19 +178,20 @@ export async function pushTo(env: Env, hub: string, person: string, note: Note, 
 }
 
 /* ---------- what was sent, read back ---------- */
-/* The Recent list (src/push.tsx, RecentNotes; learned:D-NT-7): the notifications sent to one person (or the manager: '#hub', with
-   `manager`, whose kinds are HUB_KINDS), newest first, SENT_PAGE at a time, from the last NOTES_KEEP. `before`: where the page before
-   ended ("<at>-<id>", as its `more` said). Each with its title and words as sent, when, its kind as the list names it (src/data.ts,
-   sentKindOf), and `missed` when it reached none of the places it went to; nothing else of the record (its key, the counts themselves).
-   `person` is always the one asking (api.ts, push): there is no way here to name another. */
+/* The Recent list (src/push.tsx, RecentNotes; learned:D-NT-7): the notifications sent to one person (or the manager: '#hub'), newest
+   first, SENT_PAGE at a time, from the last NOTES_KEEP. `before`: where the page before ended ("<at>-<id>", as its `more` said). Each
+   with its title and words as sent, when, its kind as the list names it (`kindOf`, from what is kept: api.ts gives src/data.ts,
+   sentKindOf, so this file imports nothing of the site's and the tests load it alone), and `missed` when it reached none of the places
+   it went to; nothing else of the record (its key, the counts themselves). `person` is always the one asking (api.ts, push): there is
+   no way here to name another. */
 export const SENT_PAGE = 10;
-export async function sentOf(env: Env, hub: string, person: string, manager: boolean, before: string | null, at = now()): Promise<{notes: SentNote[]; more?: string}> {
+export async function sentOf(env: Env, hub: string, person: string, kindOf: (kind: string, key: string) => string, before: string | null, at = now()): Promise<{notes: {at: number; title: string; body: string; kind: string; missed?: true}[]; more?: string}> {
   const [, until = '0', last = '0'] = /^(\d{1,12})-(\d{1,15})$/.exec(before ?? '') ?? [];
   const rows = (await env.DB.prepare(`SELECT rowid AS id, kind, key, title, body, at, delivered FROM notes_sent WHERE hub = ?1 AND person = ?2 AND at >= ?3
     AND (?4 = 0 OR at < ?4 OR (at = ?4 AND rowid < ?5)) ORDER BY at DESC, rowid DESC LIMIT ?6`).bind(hub, person, at - NOTES_KEEP, Number(until), Number(last), SENT_PAGE + 1)
     .all<{id: number; kind: string; key: string; title: string; body: string; at: number; delivered: number}>()).results;
   const shown = rows.slice(0, SENT_PAGE), end = shown[shown.length - 1];
-  return {notes: shown.map(row => ({at: row.at, title: row.title, body: row.body, kind: sentKindOf(manager, row.kind, row.key), ...(row.delivered ? {} : {missed: true as const})})),
+  return {notes: shown.map(row => ({at: row.at, title: row.title, body: row.body, kind: kindOf(row.kind, row.key), ...(row.delivered ? {} : {missed: true as const})})),
     ...(rows.length > SENT_PAGE && end ? {more: `${end.at}-${end.id}`} : {})};
 }
 

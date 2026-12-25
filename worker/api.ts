@@ -5,7 +5,7 @@ import {NO_ANSWER, carry, plan, sendingSince, synced} from './carry';
 import {skip, skippedOf} from './drift';
 import {ACCENTS, HUB_KINDS, HUB_NEED, LEFT_SAID, MEMBER_KINDS, busySaid, heardNow, movedOn, hubNeedsOf, hubReached, inAbout, leftOf, needsOf as needsOfPeople, actsOn, untilReset, SIGNIN_LAST} from '../src/data';
 import {FOR_YOU_KINDS, PAUSED_HEARD, PICKABLE, SHELF_TITLES, WAS, current as currentRows, defaultAddons, defaultRows, defaultSettings, isPlace, PLACE_SHOWN, STARTING_BUDGET, AUDIO_MODES, SUBTITLE_MODES, WATCHED, labelNamed, pickable, storedWatched, slug, traktRows} from '../src/data';
-import {yearShown} from '../src/data';
+import {sentKindOf, yearShown} from '../src/data';
 import {PICK_ORDER, START, changesFrom, groupHome, groupsInOrder, hubHome, ownOn, peopleInOrder, personBase, settingsOf, sharesFor, wholeAsPlaces, withKids} from '../src/data';
 import type {Addon, FolderChange, HomeChange, Hub, Kept, Overrides, Row, Settings} from '../src/data';
 import {settle, unsettledIn} from './homes';
@@ -2928,7 +2928,7 @@ async function routed(request: Request, env: Env, url: URL, ctx?: ExecutionConte
       // What the hub sent them (push.ts, sentOf; learned:D-NT-7): only ever the one asking's own, a member's or the manager's, so neither
       // reads the other's. A member's sign-in held beside the manager's is that member's (their password or passkey made it), as their
       // sign-ins are.
-      if (second === 'sent' && !third && method === 'GET') return reply(await sentOf(env, who.hub.id, whose, !who.person, url.searchParams.get('before')));
+      if (second === 'sent' && !third && method === 'GET') return reply(await sentOf(env, who.hub.id, whose, (kind, key) => sentKindOf(!who.person, kind, key), url.searchParams.get('before')));
       if (second === 'test' && method === 'POST') {const [result = 'off'] = await pushTo(env, who.hub.id, whose, {...A_TEST, open: who.person ? '#/me' : '#/hub/status'}, who.session, undefined, {kind: 'test'}); return reply({result});}
       bad(404, 'Not found');
     }
