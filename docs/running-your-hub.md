@@ -110,7 +110,15 @@ stay off. [How Home is made](how-home-is-made.md) says where every row’s title
 **Stream sources** are the addons searched for streams. Switch each on or off for the hub, a group or a person, and add another by
 its manifest link. A custom source is named by its manifest’s `name` (such as Pithos) and shows its manifest’s description, or its
 host only when the manifest cannot be read. An addon with a setup page of its own shows **Configure**: change its setup on the page
-that opens, then paste the new link it gives you in the field that appears, and the hub uses it from then on. **Stream labels** (Standard, Full, Compact or your own) set how each version shows in
+that opens, then paste the new link it gives you in the field that appears, and the hub uses it from then on.
+
+Every 15 minutes the hub asks each source you added by link for The Shawshank Redemption, a film every general source has, the same
+way an app asks. When a source stops answering, or answers with no streams where it had them before, twice in a row, its row says so
+in one line, such as “Not finding streams since 2:10 AM”, followed by what the source itself says about it, when it says anything.
+The same line goes under Needs a look on **Hub → Status**, and you get one notification. Once it works again the line goes by itself.
+Only you see it, and the source’s link appears in none of it.
+
+**Stream labels** (Standard, Full, Compact or your own) set how each version shows in
 the apps. Standard and
 Compact lead with how soon a version plays (⚡ at once) and its picture quality (🔥 for 4K, down to 💩 for below 720p). A SubSource
 key adds SubSource’s subtitles beside those from OpenSubtitles.
@@ -201,6 +209,7 @@ What you see, and what you never see, is the same list your people read: [Who se
 - the hub has reached its daily budget
 - no backup has been downloaded in 7 days
 - an old server still hasn’t removed the setups the hub left there
+- a stream source you added by link stopped answering, or stopped finding streams
 
 Each entry comes with what you can do about it.
 

@@ -125,11 +125,12 @@ http.createServer(async (request, answer) => {
     if (host === 'big.example') {answer.writeHead(200, {'content-type': 'application/json'}); answer.write(Buffer.alloc(most, 32)); return answer.end(Buffer.alloc(1, 32));}
     return AVATAR_MANIFESTS[`${host}${path}`] ? send(200, AVATAR_MANIFESTS[`${host}${path}`]) : send(404, {});
   }
-  // Addon hosts (worker/api.ts, addon-name, by ADDONS_VIA), each asked as /addons/<host><path> and counted (`addonsAsked`): ADDON_MANIFESTS,
-  // a stand-in configurable addon (its setup in its path, as such links carry it) and one that says nothing of configuring.
+  // Addon hosts (worker/api.ts, addon-name, and worker/addons.ts, by ADDONS_VIA), each asked as /addons/<host><path> and counted
+  // (`addonsAsked`): ADDON_MANIFESTS, a stand-in configurable addon (its setup in its path, as such links carry it), one that says nothing
+  // of configuring, and one checked for its streams; what a test sets in `addonAnswers` over them.
   if (request.url.startsWith('/addons/')) {
-    const [, , host, ...rest] = request.url.split('/'), path = `/${rest.join('/')}`.split('?')[0]; (fake.addonsAsked ??= []).push(`${host}${path}`);
-    return ADDON_MANIFESTS[`${host}${path}`] ? send(200, ADDON_MANIFESTS[`${host}${path}`]) : send(404, {});
+    const [, , host, ...rest] = request.url.split('/'), path = `/${rest.join('/')}`.split('?')[0], answers = {...ADDON_MANIFESTS, ...fake.addonAnswers}; (fake.addonsAsked ??= []).push(`${host}${path}`);
+    return answers[`${host}${path}`] ? send(200, answers[`${host}${path}`]) : send(404, {});
   }
   const body = raw ? JSON.parse(raw) : {};
   fake.asked.push(`${request.method} ${request.url.split('?')[0]}`);
@@ -245,7 +246,10 @@ const owner = client(), stranger = client(), guest = client();
 const avatarPack = (id, name) => ({id, name, source: 'Test packs', items: [{id: `${id}-1`, name: `${name} one`, url: `https://img.example/${id}.png`}]});
 const ADDON_MANIFESTS = {'tuned.example/setup-one/manifest.json': {id: 'example.tuned', name: 'Tuned Streams', description: 'Made-up streams with a setup page.', behaviorHints: {configurable: true}},
   'tuned.example/setup-two/manifest.json': {id: 'example.tuned', name: 'Tuned Streams', description: 'Made-up streams, set up again.', behaviorHints: {configurable: true, configurationRequired: false}},
-  'plain.example/manifest.json': {id: 'example.plain', name: 'Plain Streams', description: 'Made-up streams with nothing to set up.', behaviorHints: {configurable: 'yes'}}};
+  'plain.example/manifest.json': {id: 'example.plain', name: 'Plain Streams', description: 'Made-up streams with nothing to set up.', behaviorHints: {configurable: 'yes'}},
+  // A source checked for its streams (worker/addons.ts): its manifest, and its streams for the film it is asked for.
+  'checked.example/s3cret-token/manifest.json': {id: 'example.checked', name: 'Checked Streams', description: 'Made-up streams.', resources: ['stream'], types: ['movie'], idPrefixes: ['tt']},
+  'checked.example/s3cret-token/stream/movie/tt0111161.json': {streams: [{name: 'Checked', title: 'The film 1080p', url: 'https://cdn.example/film.mkv'}]}};
 const AVATAR_MANIFESTS = {'packs.example/one.json': {name: 'Sample Faces', packs: [avatarPack('faces', 'Faces'), avatarPack('shared', 'Shared')]}, 'more.example/packs.json': {packs: [avatarPack('shared', 'Shared again'), avatarPack('pets', 'Pets')]}};
 // The hub's one AIOStreams setup; the hub's own Home setup on AIOMetadata (no app signs in to it, and it names no age rating);
 // a person's own setup there, by their name; a group's (it names an age rating, and nobody signs in to it either).
@@ -1594,6 +1598,35 @@ test('a source’s manifest is read with its link in the body, never the address
     assert.deepEqual(after.addons.filter(addon => addon.id === id).map(addon => [addon.url, addon.note]), [[two, 'Made-up streams, set up again.']]); assert.ok(after.defaults.sources.includes(id));
   } finally {const now = (await owner('GET', '/api/state')).body.hub; await owner('PUT', '/api/hub', {...now, addons: was.addons, defaults: was.defaults});}
 });
+// A source's trouble (worker/addons.ts; learned:D-AD-2), through the Worker: checked through the stand-in, shown on the manager's state alone.
+test('a stream source’s trouble is said to whoever runs the hub alone, by its name and in its own words, never with its link; a member is told nothing of it (learned:D-AD-2)', async () => {
+  const hubId = sql(`SELECT id FROM hubs WHERE code = '${hub.code}'`)[0].id, id = 'custom-checked', url = 'https://checked.example/s3cret-token/manifest.json';
+  const was = (await owner('GET', '/api/state')).body.hub, at = Math.floor(Date.now() / 1000);
+  const stepAt = async time => assert.equal((await fetch(`${BASE}/api/__test/step?name=addons&time=${time * 1000}`, {method: 'POST'})).status, 200);
+  try {
+    assert.equal((await owner('PUT', '/api/hub', {...was, addons: [...was.addons, {id, name: 'Checked Streams', note: 'Made-up streams.', custom: true, url}], defaults: {...was.defaults, sources: [...was.defaults.sources, id]}})).status, 200);
+    // Checked: its manifest, then the film; working, nothing is said anywhere.
+    const from = fake.addonsAsked?.length ?? 0; await stepAt(at);
+    assert.deepEqual(fake.addonsAsked.slice(from), ['checked.example/s3cret-token/manifest.json', 'checked.example/s3cret-token/stream/movie/tt0111161.json']);
+    let mine = (await owner('GET', '/api/state')).body.hub; assert.equal(mine.addonTrouble, undefined); assert.equal(mine.jobs.addonsAt, at);
+    // Its streams gone, two checks in a row: on the manager's state, by its id and name, since the first, in its own words.
+    fake.addonAnswers = {'checked.example/s3cret-token/stream/movie/tt0111161.json': {streams: [{name: 'Checked', description: 'The film source changed. https://checked.example/s3cret-token/help'}]}};
+    await stepAt(at + 900); assert.equal((await owner('GET', '/api/state')).body.hub.addonTrouble, undefined, 'one check is not trouble');
+    await stepAt(at + 1800); mine = (await owner('GET', '/api/state')).body.hub;
+    assert.deepEqual(mine.addonTrouble, [{id, name: 'Checked Streams', what: 'streams', since: at + 900, reason: 'The film source changed.'}]);
+    assert.ok(!/checked\.example|s3cret/.test(JSON.stringify(mine.addonTrouble)), 'never its link');
+    // A member: nothing of it, nor of the checks.
+    const theirs = (await guest('GET', '/api/state')).body.hub; assert.equal(theirs.addonTrouble, undefined); assert.equal(theirs.jobs, undefined);
+    assert.ok(!JSON.stringify(theirs).includes('The film source changed'));
+    // Kept by the hub and the source's id, never its link.
+    const kept = sql(`SELECT * FROM addon_checks WHERE hub = '${hubId}'`); assert.deepEqual(kept.map(row => [row.addon, row.state, row.n]), [[id, 'empty', 2]]); assert.ok(!/checked\.example|s3cret/.test(JSON.stringify(kept)));
+    // Working again: its trouble goes, with nothing said.
+    fake.addonAnswers = {}; await stepAt(at + 2700); assert.equal((await owner('GET', '/api/state')).body.hub.addonTrouble, undefined);
+  } finally {
+    fake.addonAnswers = {}; const now = (await owner('GET', '/api/state')).body.hub; await owner('PUT', '/api/hub', {...now, addons: was.addons, defaults: was.defaults});
+    sql(`DELETE FROM addon_checks WHERE hub = '${hubId}'; DELETE FROM notes_sent WHERE hub = '${hubId}' AND key LIKE '#hub addon %'`);
+  }
+});
 test('the ready-made stream labels are well formed, and their examples are what an app would show', async () => {
   const emoji = /\p{Extended_Pictographic}️?|\p{Regional_Indicator}{2}/gu, flag = /^\p{Regional_Indicator}{2}$/u;
   const {ready, waiting, library} = labels.marks, tiers = ['🔥', '✨', '🚀', '💿', '💩'];
@@ -2215,8 +2248,8 @@ test('notifications on a device: the site’s key made once and kept sealed; a d
   } finally {sql(`UPDATE people SET left_at = 0 WHERE hub = '${hubId}' AND id = 'ada'; DELETE FROM rows_cache WHERE hub = '${hubId}' AND kind = 'needs'`);}
   // Which kind each line is: by whose it is and its key.
   const {hubKindOf} = await bundled("export {hubKindOf} from './src/data';");
-  assert.deepEqual([[true, 'budget'], [true, 'busy 2026-12-25'], [true, 'backup'], [true, 'reads 2026-12-25'], [false, 'limit'], [false, 'paused Strand · Mac'], [false, 'left'], [false, 'trakt-again'], [false, 'signin'], [false, 'silent Strand · Mac'], [false, 'profile']].map(([hub_, key]) => hubKindOf(hub_, key)),
-    ['budget', 'budget', undefined, undefined, 'limit', 'paused', 'left', 'hand', 'hand', 'hand', 'hand']);
+  assert.deepEqual([[true, 'budget'], [true, 'busy 2026-12-25'], [true, 'backup'], [true, 'reads 2026-12-25'], [true, 'addon custom-x 1798166700'], [false, 'limit'], [false, 'paused Strand · Mac'], [false, 'left'], [false, 'trakt-again'], [false, 'signin'], [false, 'silent Strand · Mac'], [false, 'profile']].map(([hub_, key]) => hubKindOf(hub_, key)),
+    ['budget', 'budget', undefined, undefined, 'addons', 'limit', 'paused', 'left', 'hand', 'hand', 'hand', 'hand']);
   // A device its push service no longer has (410, as for one that dropped it) is forgotten at the first send; one busy (429) is kept.
   const tablet = madeSignIn({account}), gone = deviceFor('tablet-gone'), busy = deviceFor('laptop-busy'), laptop = madeSignIn({account});
   assert.equal((await tablet.ask('PUT', '/api/push', gone.json)).status, 200); assert.equal((await laptop.ask('PUT', '/api/push', busy.json)).status, 200);
@@ -4485,6 +4518,95 @@ test('the lists under the ready-made folders and rows are checked once a week wi
     assert.deepEqual([kept().todo, kept().unknown, kept().checked, kept().next], [undefined, 1, time / 1000, time / 1000 + 7 * 86400]);
     // A week on, all again.
     assert.equal((await step()).did, false); time += 7 * 86_400_000; assert.deepEqual(await step(), {did: true, db: 3, out: 25});
+  } finally {globalThis.fetch = was.fetch; Date.now = was.now;}
+});
+/* Stream sources added by link, checked (worker/addons.ts; learned:D-AD-2), on a database of their own with the outside made up: each
+   source's manifest and its streams for the one title asked, and the hub's notification address (ntfy). Every run's time is the test's. */
+test('stream sources added by link are asked for a well-known film every 15 minutes; two problem checks in a row are trouble, told once to whoever runs the hub in the source’s own words; recovering says nothing; the link is never kept, said or sent (learned:D-AD-2)', {skip: !process.features.typescript}, async () => {
+  const {env, run} = await memoryDb(), work = await bundled("export {addonChecks, probeOf, streamsOf, saidOf, PROBE} from './worker/addons'; export {putSecret} from './worker/util'; export {hubKindOf, sentKindOf, addonToldSaid, addonTroubleSaid, HUB_KINDS} from './src/data';"), was = {fetch: globalThis.fetch, now: Date.now};
+  // A link that holds its setup, as an install link does: never to be found anywhere the hub writes or sends.
+  const TOKEN = 'sEcReT-setup-7f3a', pithos = `https://pithos.example/${TOKEN}/manifest.json`, shows = 'https://shows.example/manifest.json', OFF = 'https://off.example/manifest.json';
+  // What each source answers, by host: its manifest and its streams ('down': no answer; a number: that status; a string: that text).
+  const film = {id: 'org.pithos', name: 'Pithos', resources: ['stream'], types: ['movie', 'series'], idPrefixes: ['tt']};
+  const playable = {streams: [{name: 'Pithos', title: 'The film 1080p', url: 'https://cdn.example/film.mkv'}]};
+  const said = {pithos: {manifest: film, streams: playable}, shows: {manifest: {id: 'org.shows', name: 'Shows', resources: [{name: 'stream', types: ['series'], idPrefixes: ['tt']}], types: ['series']}, streams: {streams: []}}, off: {manifest: film, streams: playable}};
+  const asked = [], posted = [];
+  globalThis.fetch = async (input, init = {}) => {
+    const url = new URL(String(input));
+    if (url.hostname === 'ntfy.sh') {posted.push({title: init.headers?.title, body: String(init.body)}); return new Response('', {status: 200});}
+    asked.push(`${url.hostname}${url.pathname}`);
+    const one = said[url.hostname.split('.')[0]], part = url.pathname.endsWith('/manifest.json') ? one.manifest : one.streams;
+    if (part === 'down') throw new TypeError('fetch failed');
+    return typeof part === 'number' ? new Response('{}', {status: part}) : new Response(typeof part === 'string' ? part : JSON.stringify(part));
+  };
+  const t0 = Date.parse('2026-12-25T02:00:00Z'), EVERY = 300_000, Q = 900_000; let time = t0; Date.now = () => time;
+  const hubData = addons => JSON.stringify({hostUrl: '', services: [], defaults: {sources: ['library', 'custom-pithos', 'custom-shows']}, rows: [], addons: [{id: 'library', name: 'Your library', note: '', locked: true}, {id: 'torrentio', name: 'Torrentio', note: ''}, ...addons]});
+  const listed = [{id: 'custom-pithos', name: 'Pithos', note: '', custom: true, url: pithos}, {id: 'custom-shows', name: 'Shows', note: '', custom: true, url: shows}, {id: 'custom-off', name: 'Off', note: '', custom: true, url: OFF}];
+  const step = async at => {time = at; asked.length = 0; return work.addonChecks(env, at, EVERY);};
+  const row = addon => run('SELECT link, at, state, n, since, reason, had, told FROM addon_checks WHERE hub = ? AND addon = ?', ['h', addon]).results[0];
+  const notes = () => run("SELECT person, kind, key, title, body, delivered FROM notes_sent WHERE hub = 'h' ORDER BY rowid", []).results.map(one => ({...one}));
+  try {
+    run("INSERT INTO hubs (id, code, owner, data, created) VALUES ('h', 'c', 'o', ?, 1)", [hubData(listed)]);
+    // The title asked for, by what each manifest says it serves: the film, else the show's first episode; nothing for ids not IMDb's, or a
+    // manifest with no streams (its manifest is all that is checked then).
+    assert.deepEqual([work.probeOf(film), work.probeOf(said.shows.manifest), work.probeOf({resources: ['stream'], types: ['movie'], idPrefixes: ['kitsu:']}), work.probeOf({resources: ['catalog', 'meta'], types: ['movie']}), work.probeOf({types: ['movie']})],
+      [`movie/${work.PROBE.movie}`, `series/${work.PROBE.series}`, null, null, `movie/${work.PROBE.movie}`]);
+    // A streams answer: playable streams counted; with none, an error stream's own words kept, on one line, no link, cut short.
+    assert.deepEqual(work.streamsOf({streams: [{url: 'https://x.example/a'}, {infoHash: 'abc'}, {externalUrl: 'https://x.example/page', title: 'Open the page'}]}), {answered: true, streams: 2});
+    assert.deepEqual(work.streamsOf({streams: [{externalUrl: `https://pithos.example/${TOKEN}/configure`, name: 'Pithos', description: `MovieBox changed\nits API. See https://pithos.example/${TOKEN}/help <b>now</b>`}]}), {answered: true, streams: 0, reason: 'MovieBox changed its API. See now'});
+    assert.deepEqual([work.streamsOf({streams: []}), work.streamsOf({metas: []}), work.streamsOf(null)], [{answered: true, streams: 0}, {answered: false, streams: null}, {answered: false, streams: null}]);
+    assert.equal(work.saidOf('x'.repeat(400)).length, 160);
+    // With nowhere to tell (no device, no address), trouble is not noted as told: it goes once there is somewhere.
+    await (await work.putSecret(env, 'h', '#hub', 'key:notify', 'https://ntfy.sh/aiohub-test-topic')).run();
+    // First run: each source on for someone asked for its manifest and the title (two calls each); one off for everyone never.
+    assert.equal(await step(t0), true);
+    assert.deepEqual(asked.sort(), [`pithos.example/${TOKEN}/manifest.json`, `pithos.example/${TOKEN}/stream/movie/tt0111161.json`, 'shows.example/manifest.json', 'shows.example/stream/series/tt0903747:1:1.json']);
+    assert.deepEqual([row('custom-pithos').state, row('custom-pithos').had, row('custom-shows').state, row('custom-off')], ['ok', 1, 'none', undefined]);
+    // Not again within the quarter hour.
+    assert.equal(await step(t0 + EVERY), false); assert.deepEqual(asked, []);
+    // Shows never had streams for its title: answering none, again and again, is no problem.
+    for (const at of [t0 + Q, t0 + 2 * Q]) await step(at);
+    assert.deepEqual([row('custom-shows').state, row('custom-shows').n], ['none', 0]);
+    // 25 Dec: MovieBox answers play with a stand-in clip, so Pithos answers with an error stream and nothing to play. One check is not trouble.
+    said.pithos.streams = {streams: [{name: 'Pithos', title: `⚠️ MovieBox sent a 23-second preview instead of the film.\nTry again later. https://pithos.example/${TOKEN}/configure`, externalUrl: `https://pithos.example/${TOKEN}/configure`}]};
+    await step(t0 + 3 * Q); assert.deepEqual([row('custom-pithos').state, row('custom-pithos').n, row('custom-pithos').since, row('custom-pithos').told], ['empty', 1, (t0 + 3 * Q) / 1000, 0]); assert.equal(posted.length, 0);
+    // Two in a row: told once, in its own words, as the hub's own Needs a look line of its own kind, and kept in notes_sent.
+    await step(t0 + 4 * Q);
+    const reason = '⚠️ MovieBox sent a 23-second preview instead of the film. Try again later.', since = (t0 + 3 * Q) / 1000;
+    assert.deepEqual(posted, [{title: 'AIOHub: Needs a Look', body: `Pithos isn’t finding streams. It says: “${reason}”`}]);
+    assert.deepEqual([row('custom-pithos').state, row('custom-pithos').n, row('custom-pithos').since, row('custom-pithos').reason, row('custom-pithos').told], ['empty', 2, since, reason, (t0 + 4 * Q) / 1000]);
+    assert.deepEqual(notes(), [{person: '#hub', kind: 'needs', key: `#hub addon custom-pithos ${since}`, title: 'Needs a Look', body: `Pithos isn’t finding streams. It says: “${reason}”`, delivered: 1}]);
+    assert.equal(work.sentKindOf(true, 'needs', `#hub addon custom-pithos ${since}`), 'addons', 'Recent names its kind'); assert.equal(work.hubKindOf(true, `addon custom-pithos ${since}`), 'addons');
+    assert.ok(work.HUB_KINDS.some(kind => kind.id === 'addons'), 'with its own switch on each device');
+    // While it stands, nothing more is told: not as it goes on, nor when it stops answering at all (the same trouble).
+    await step(t0 + 5 * Q); said.pithos.manifest = 503; await step(t0 + 6 * Q);
+    assert.deepEqual([row('custom-pithos').state, row('custom-pithos').n, row('custom-pithos').since], ['failed', 4, since]); assert.equal(posted.length, 1);
+    // Working again: the trouble goes with nothing said.
+    said.pithos.manifest = film; said.pithos.streams = playable; await step(t0 + 7 * Q);
+    assert.deepEqual([row('custom-pithos').state, row('custom-pithos').n, row('custom-pithos').since, row('custom-pithos').reason, row('custom-pithos').told], ['ok', 0, null, null, 0]); assert.equal(posted.length, 1);
+    // Trouble anew is told anew: an answer that isn't JSON, then none at all, is not answering.
+    said.pithos.manifest = '<html>Bad gateway</html>'; await step(t0 + 8 * Q); said.pithos.manifest = 'down'; await step(t0 + 9 * Q);
+    assert.deepEqual(posted.map(one => one.body), [`Pithos isn’t finding streams. It says: “${reason}”`, 'Pithos isn’t answering, so it adds nothing to anyone’s streams for now.']);
+    assert.equal(notes()[1].key, `#hub addon custom-pithos ${(t0 + 8 * Q) / 1000}`);
+    // Shows finds streams once: from then on, none for that title is trouble (its streams gone), said plainly with no words of its own.
+    said.pithos.manifest = film; said.shows.streams = playable; await step(t0 + 10 * Q); said.shows.streams = {streams: []}; await step(t0 + 11 * Q); await step(t0 + 12 * Q);
+    assert.deepEqual([row('custom-shows').state, row('custom-shows').n], ['empty', 2]); assert.equal(posted.at(-1).body, 'Shows isn’t finding streams, so it adds nothing to anyone’s streams for now.');
+    // A new link (Configure) starts its run of checks again; that it had streams stays.
+    const relinked = listed.map(one => one.id === 'custom-shows' ? {...one, url: 'https://shows.example/new-setup/manifest.json'} : one); said.shows.streams = {streams: []};
+    run("UPDATE hubs SET data = ? WHERE id = 'h'", [hubData(relinked)]); await step(t0 + 13 * Q);
+    assert.deepEqual([row('custom-shows').state, row('custom-shows').n, row('custom-shows').had, row('custom-shows').told], ['empty', 1, 1, 0]);
+    // The link is never kept, said or sent: only a short hash of it, to see a new one.
+    const everything = JSON.stringify([run('SELECT * FROM addon_checks', []).results, run('SELECT * FROM notes_sent', []).results, posted]);
+    for (const part of [TOKEN, 'pithos.example', 'shows.example', 'new-setup', 'manifest.json']) assert.ok(!everything.includes(part), part);
+    assert.match(row('custom-pithos').link, /^[0-9a-f]{16}$/);
+    // Taken off the list, or off for everyone: forgotten at the next quarter hour.
+    run("UPDATE hubs SET data = ? WHERE id = 'h'", [hubData(relinked.filter(one => one.id !== 'custom-shows'))]); await step(t0 + 14 * Q);
+    assert.deepEqual([row('custom-shows'), row('custom-pithos').state], [undefined, 'ok']);
+    // Many sources: three a run at most (two calls each), the longest unchecked first; the rest at the next runs.
+    const many = Array.from({length: 5}, (_, n) => ({id: `custom-m${n}`, name: `M${n}`, note: '', custom: true, url: `https://off.example/m${n}/manifest.json`}));
+    run("UPDATE hubs SET data = ? WHERE id = 'h'", [JSON.stringify({...JSON.parse(hubData(listed.slice(0, 1))), defaults: {sources: ['custom-pithos', ...many.map(one => one.id)]}, addons: [...listed.slice(0, 1), ...many]})]);
+    await step(t0 + 14 * Q + EVERY); assert.equal(asked.length, 6); assert.equal(run("SELECT count(*) AS n FROM addon_checks WHERE addon LIKE 'custom-m%'", []).results[0].n, 3);
+    await step(t0 + 14 * Q + 2 * EVERY); assert.equal(asked.length, 4); assert.equal(run("SELECT count(*) AS n FROM addon_checks WHERE addon LIKE 'custom-m%'", []).results[0].n, 5);
   } finally {globalThis.fetch = was.fetch; Date.now = was.now;}
 });
 test('the hub’s MDBList key says whose it is: kept with it when saved, asked of MDBList once for one kept alone, and said plainly when MDBList won’t say; every reader takes both', {skip: !process.features.typescript}, async () => {

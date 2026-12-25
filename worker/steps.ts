@@ -29,6 +29,7 @@ import {rate} from './limit';
 import {sweep, waitOut} from './trakt';
 import {yearStep, yearTold} from './year';
 import {available} from './available';
+import {addonChecks} from './addons';
 
 export interface Step {name: string; node?: NodeId; shares?: true; when?: (time: number, every: number) => boolean; run: (env: Env, time: number, every: number) => Promise<unknown>}
 export const STEPS: Step[] = [
@@ -50,6 +51,9 @@ export const STEPS: Step[] = [
   // A new line under a hub's Needs a look told to its manager (needs.ts): two hubs a run, each every quarter hour at most, a few lines
   // each, and only hubs whose manager has notifications on (a device, or an address).
   {name: 'needs', shares: true, run: (env, time) => needsTold(env, time)},
+  // Each stream source added by link asked for a well-known film every 15 minutes, and its trouble told once to whoever runs the hub
+  // (addons.ts; learned:D-AD-2): three sources a run at most, two calls each, across every hub, the longest unchecked first.
+  {name: 'addons', shares: true, run: (env, time, every) => addonChecks(env, time, every)},
   // "Your 2026 Is Ready", once for each person with a real year, on 26 Dec from 7 PM in the hub's own time (year.ts, yearTold): a few people
   // a run, only on that evening somewhere.
   {name: 'year told', shares: true, run: (env, time) => yearTold(env, time)},

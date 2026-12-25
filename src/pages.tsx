@@ -8,8 +8,8 @@ import type {NodeId} from './graph';
 import {Activity, PeoplePick, daysAgo, heardNow, span, weeksInBrief} from './activity';
 import {YearCard} from './year';
 import {TogetherBar, TogetherCard} from './together';
-import {LEFT_SAID, MDBLIST_REFUSED, MEMBER_KINDS, TRAKT_REFUSED, backSaid, hubNeedsOf, hubReached, inGroups, leftOf, needsOf, readsToday, refusedOf, roughly} from './data';
-import type {Left, Need} from './data';
+import {LEFT_SAID, MDBLIST_REFUSED, MEMBER_KINDS, TRAKT_REFUSED, addonTroubleSaid, addonWhen, backSaid, hubNeedsOf, hubReached, inGroups, leftOf, needsOf, readsToday, refusedOf, roughly} from './data';
+import type {AddonTrouble, Left, Need} from './data';
 import type {Noted} from './activity';
 import {DragDropProvider} from '@dnd-kit/react';
 import {isSortableOperation, useSortable} from '@dnd-kit/react/sortable';
@@ -615,19 +615,21 @@ function lately(seen: Seen, id: string): {text: string; dot: '' | 'ok' | 'today'
 }
 /* Needs a look (src/data.ts, needsOf: the one rule, the Worker's too, worker/needs.ts): a person's name once, with each of their lines
    beneath it, each its own link; a line for today's limit has Add 10% today beside it (AddToday). First, the hub's own line when it reached
-   its daily budget (HubReached). On Status, the servers' lines too (worker/failover.ts, needsOf), under Servers. A person or the hub given
+   its daily budget (HubReached). On Status, the servers' lines too (worker/failover.ts, needsOf), under Servers, and each stream source
+   having trouble (`addons`: worker/addons.ts; learned:D-AD-2), by its name with its line beneath, opening Sources. A person or the hub given
    more today keeps a line saying so, with Add 10% more, once their own line has gone: it is said where it was pressed. */
-function NeedsLook({needs, hub, servers = [], live, toast, update}: {needs: Need<Person>[]; hub?: Hub; servers?: string[]; live: Live; toast: Toast; update?: PageProps['update']}) {
+function NeedsLook({needs, hub, servers = [], addons = [], live, toast, update}: {needs: Need<Person>[]; hub?: Hub; servers?: string[]; addons?: AddonTrouble[]; live: Live; toast: Toast; update?: PageProps['update']}) {
   const [added, setAdded] = useState<Record<string, {name: string; said: string}>>({}), [hubSaid, setHubSaid] = useState('');
   const people = [...new Map(needs.map(need => [need.person.id, need.person])).values()], gave = (person: {id: string; name: string}) => (said: string) => setAdded(was => ({...was, [person.id]: {name: person.name, said}}));
   const after = Object.entries(added).filter(([id]) => !people.some(person => person.id === id)), reached = !!hub?.reached || !!hubSaid;
   // The hub's own lines, after its budget's (src/data.ts, hubNeedsOf): its database past 70% of today's reads, old setups still there past
   // 30 days, a backup due (none downloaded in 7).
   const own = hub ? hubNeedsOf({late: [...new Map((hub.leaving ?? []).filter(one => one.late).map(one => [one.host, {host: one.host, name: one.name || one.host}])).values()], backupAt: hub.jobs?.backupAt, made: hub.jobs?.made, reads: hub.reads?.past ? {share: hub.reads.share, when: resetIn()} : null, traktApp: hub.traktApp}, Date.now()) : [];
-  if (!reached && !own.length && !people.length && !servers.length && !after.length) return null;
+  if (!reached && !own.length && !people.length && !servers.length && !addons.length && !after.length) return null;
   return <div className="card needs"><h3>Needs a look</h3><ul>{reached && <HubReached said={hubSaid} live={live} toast={toast} onAdded={setHubSaid}/>}{own.map(line => <li key={line.key}><a href={line.to}>{line.text}</a></li>)}{people.map(person => <li key={person.id}><strong>{person.name}</strong>
     <ul>{needs.filter(need => need.person.id === person.id).map(need => <li key={need.key} className={need.extra || need.left ? 'with-action' : undefined}>{need.extra && added[person.id] ? <span role="status">{added[person.id].said}</span> : <a href={need.to}>{need.text}</a>}{need.extra && <AddToday person={person} live={live} toast={toast} again={!!added[person.id]} onAdded={gave(person)}/>}{need.left && <LeftActions person={person} live={live} toast={toast} update={update}/>}</li>)}</ul></li>)}
     {after.map(([id, one]) => <li key={id}><strong>{one.name}</strong><ul><li className="with-action"><span role="status">{one.said}</span><AddToday person={{id, name: one.name}} live={live} toast={toast} again onAdded={gave({id, name: one.name})}/></li></ul></li>)}
+    {addons.map(one => <li key={`addon ${one.id}`}><strong>{one.name}</strong><ul><li><a href="#/hub/sources">{addonTroubleSaid(one, addonWhen(one.since * 1000))}</a></li></ul></li>)}
     {servers.length > 0 && <li><strong>Servers</strong><ul>{servers.map(line => <li key={line}><button type="button" className="link" onClick={() => document.getElementById('servers')?.scrollIntoView({behavior: 'smooth'})}>{line}</button></li>)}</ul></li>}</ul></div>;
 }
 /* Someone who left the hub (worker/api.ts, leave), on their Needs a look line and their page: Bring back turns their access on again
@@ -1789,7 +1791,7 @@ function Status({hub, live, toast, update, props}: {hub: Hub; live: Live; toast:
   useEffect(() => {const timer = window.setInterval(() => setNow(Date.now()), 30_000); return () => window.clearInterval(timer);}, []);
   const needs = needsOf(hub.people, seen?.left ?? [], seen ? seen.now * 1000 : now, hub.groups);
   return <>
-    <NeedsLook needs={needs} hub={hub} servers={hub.failover?.needs} live={live} toast={toast} update={update}/>
+    <NeedsLook needs={needs} hub={hub} servers={hub.failover?.needs} addons={hub.addonTrouble} live={live} toast={toast} update={update}/>
     <Today props={props} live={live}/>
     <Servers hub={hub} live={live} toast={toast}/>
     <Background hub={hub} live={live}/>
@@ -1849,6 +1851,9 @@ function Background({hub, live}: {hub: Hub; live: Live}) {
     // The servers in use checked, Home moved by itself, Streams reported (worker/failover.ts): only while a list exists.
     ...(!hub.streamsAlso?.length && !hub.homesAlso?.length ? [] : [{name: 'Watching servers', line: 'Checks the servers in use, and every listed server once an hour. Moves Home to the backup when the one in use stops answering, and says when streams use another.', every: `${(jobs.every ?? 300) <= 60 ? 'Every minute' : `Every ${Math.round((jobs.every ?? 300) / 60)} minutes, and every minute while apps are failing`}. Each server on the lists once an hour.`, last: ran(jobs.last ?? null),
       next: soon}]),
+    // Each stream source added by link checked (worker/addons.ts; learned:D-AD-2): only while the hub has one. What it finds is said on the
+    // source's row and under Needs a look, never here: the job itself is on time whatever a source answers.
+    ...(!hub.addons.some(addon => addon.custom && addon.url) ? [] : [{name: 'Checking stream sources', line: 'Asks each source you added by link for a well-known film, and tells you when one stops answering or stops finding streams.', every: 'Every 15 minutes for each source that’s on for someone. With many sources, a few each run.', last: ran(jobs.addonsAt ?? null), next: soon}]),
     // A new line under Needs a look told to the manager (worker/needs.ts): only while notifications are on, on a device or at an address.
     ...(!hub.failover?.notify && !hub.push ? [] : [{name: 'Telling you what needs a look', line: 'Sends you one notification when something new lands under Needs a look, naming the person.', every: 'Every 15 minutes at most, while notifications are on.', last: ran(jobs.needsAt ?? null), next: soon}]),
   ];

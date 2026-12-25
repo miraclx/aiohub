@@ -1110,7 +1110,9 @@ notifications, GR the source graph, AD stream addons, TS the test suite, VR the 
   and always go. The address (ntfy, Discord, Slack) has no switches and takes every line. Their own person kinds under You stay as they are.
 - Not built in this change: "A streams addon keeps failing" (the seventh kind the owner named), which needs per-addon counts the hub does
   not have yet.
-- Code: `src/data.ts` (HUB_KINDS, hubKindOf), `src/push.tsx` (ThisDevice), `worker/api.ts` (push `off`, the state's `push.off`), `worker/needs.ts`, `worker/failover.ts` (send: `gate`), `tests/api.test.mjs`
+- Amended 25 Dec, by the owner (learned:D-AD-2): the seventh kind is built, "A stream source having trouble" (`addons`), keyed as the hub's
+  own line "#hub addon <id> <since>" (hubKindOf, sentKindOf).
+- Code: `src/data.ts` (HUB_KINDS, hubKindOf), `src/push.tsx` (ThisDevice), `worker/api.ts` (push `off`, the state's `push.off`), `worker/needs.ts`, `worker/failover.ts` (send: `gate`), `worker/addons.ts`, `tests/api.test.mjs`
 - Home: [features.md](features.md), Notifications.
 
 ### D-NT-7 Each person sees the notifications the hub sent them, and only theirs
@@ -3038,3 +3040,34 @@ notifications, GR the source graph, AD stream addons, TS the test suite, VR the 
   Avatar sources are galleries, not addons, and offer none.
 - Code: `src/settings.tsx` (SourcesEditor, addonMeta, configureOf), `worker/api.ts` (addon-name), `worker/util.ts` (ADDONS_VIA), `tests/api.test.mjs`, `tests/browser.mjs`
 - Home: [features.md](features.md), Custom sources by manifest URL; [running-your-hub.md](../running-your-hub.md).
+
+### D-AD-2 Each stream source added by link is checked every 15 minutes, and its trouble told once to whoever runs the hub
+- Decided: 25 Dec, by the owner (approved the 15-minute check).
+- Reason: Pithos, a MovieBox stream source on the hub's list, broke silently twice in two days: on 24 Dec MovieBox changed its API, and
+  on 25 Dec it answered play with a 23-second stand-in clip, so Pithos returned an empty stream list (with an error stream saying why).
+  Nobody knew for about 15 hours. Built-in sources are AIOStreams' to ask, and its server is watched already (D-FO-1); a source added
+  by link was watched by nothing.
+- Rule: every custom source with a link that is on for someone (the hub's sources, a group's, or a person's still in the hub) is asked,
+  every 15 minutes, its manifest and then its streams for The Shawshank Redemption (tt0111161: first on IMDb's Top 250 for decades, in
+  every general catalogue, with releases of every kind); a source whose manifest takes only shows is asked for Breaking Bad 1x1
+  (tt0903747:1:1); one taking neither (other kinds, or no IMDb ids) has its manifest checked alone. Each call waits 8 seconds, as the
+  hub's other checks do. A check is ok (streams, or the manifest alone where nothing else is asked), "no streams for this title" (none,
+  and it never had any for it: no problem), failed (no answer, a status not 2xx, a redirect, not JSON, no `streams`), or found nothing
+  (no playable stream, `url`, `infoHash` or `ytId`, where its last good answer had some). An error stream's own words (its description,
+  else title, else name) are kept as the reason: one line, links and markup taken out, 160 characters at most. Two problem checks in a
+  row is trouble, since the first: one notice ("Pithos isn’t finding streams. It says: “…”", "Pithos isn’t answering, so it adds
+  nothing to anyone’s streams for now.") to whoever runs the hub, under its own switch, A stream source having trouble (D-NT-6), kept
+  in notes_sent as the hub's own Needs a look line (D-NT-5); not again while it stands, a failure after a run of empty answers
+  included. Working again: no notice (the owner's default), the line just goes; trouble anew is told anew. A new link (Configure,
+  D-AD-1) starts its run again; that it once had streams stays. Shown only on the manager's page: a line on the source's row under
+  Sources ("Not finding streams since 2:10 AM. It says: “…”", "Not answering since 2:10 AM"), nothing while it works, and the same
+  under Status, Needs a look, by its name (Status lists only sources with trouble). Members are sent nothing of it. The link is never
+  stored with it (only a 16-character hash, to see a new one), logged, shown in the line or sent in the notice. Its own Background
+  work row, Checking stream sources.
+- Cost: no new Worker requests: it shares each cron run the Worker is woken for anyway. Each check is two outside calls; a run makes 6 at
+  most (three sources, side by side), the longest unchecked first across every hub, so nine sources each quarter hour at the five-minute
+  pace and 45 at every minute; a hub with more is checked less often. At most two notices a run (one call to the address and one to
+  each device); one held back goes at that source's next check. One read a run for what is due, one write a run that checked; sources
+  gone from the list, or off for everyone, are forgotten once a quarter hour.
+- Code: `worker/addons.ts`, `worker/steps.ts`, `worker/api.ts` (the state's addonTrouble, `addonsAt`, hub deletion), `worker/backup.ts` (PLACES), `src/data.ts` (HUB_KINDS, hubKindOf, AddonTrouble, addonTroubleSaid, addonToldSaid), `src/settings.tsx` (SourcesEditor), `src/pages.tsx` (NeedsLook, Background), `migrations/0113_addon_checks.sql`, `tests/api.test.mjs`, `tests/entry.ts`
+- Home: [features.md](features.md), Custom sources by manifest URL; [running-your-hub.md](../running-your-hub.md), Playback and debrid; [PRIVACY.md](../../PRIVACY.md), Stream source checks.

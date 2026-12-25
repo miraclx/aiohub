@@ -4,6 +4,12 @@ Newest first. Dates are the commit dates on `main`.
 
 ## 2026-12-25
 
+- Each stream source you added by link is now checked every 15 minutes: the hub asks it for The Shawshank Redemption, as an app would.
+  When one stops answering, or answers with no streams where it had them before, twice in a row, its row under **Hub → Sources** says
+  so in one line (“Not finding streams since 2:10 AM”), with what the source itself says about it, the same line shows under Needs a
+  look on **Hub → Status**, and you get one notification, under its own switch, **A stream source having trouble**. Once it works
+  again the line goes by itself. Only whoever runs the hub sees it, and the source’s link is never in it. On 24 and 25 December Pithos
+  stopped finding streams twice, and nobody knew for about 15 hours. learned:D-AD-2.
 - Each person can now read the notifications their hub sent them. Under **You**, below their notification switches, **Recent** lists the
   last 30 days, newest first: each title and words as sent, its kind, and when (“2 hours ago”, with the exact time when you point at it
   or tap it). One that reached none of their devices says so. Whoever runs the hub has the same list for the hub’s own notifications,

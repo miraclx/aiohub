@@ -289,12 +289,16 @@ export const HUB_KINDS: readonly {id: string; title: string}[] = [
   {id: 'paused', title: 'A player left paused'},
   {id: 'left', title: 'Someone left the hub'},
   {id: 'servers', title: 'Switched to a backup server'},
+  // A stream source added by link that stopped answering, or stopped finding streams, two checks in a row (worker/addons.ts; owner, 25 Dec:
+  // learned:D-AD-2): once each time it happens.
+  {id: 'addons', title: 'A stream source having trouble'},
 ];
 /* Which of HUB_KINDS a Needs a look line is (worker/needs.ts), by whose it is (`hub`: the hub's own) and its key: the hub at its budget or
    past 60% of the site's allowance (`busy <day>`); someone past their limit; a paused player of theirs (`paused <device>`); someone who left;
    anything else of someone's (Trakt to sign in to again, MDBList refusing their key, a profile that can't sign in to an app, an app not
-   sending progress, apps failing to sign in) needs a hand. None: no switch. */
-export const hubKindOf = (hub: boolean, key: string) => hub ? key === HUB_NEED || key.startsWith('busy ') ? 'budget' : undefined
+   sending progress, apps failing to sign in) needs a hand; a stream source having trouble (`addon <id> <since>`, the hub's own:
+   worker/addons.ts) is its own. None: no switch. */
+export const hubKindOf = (hub: boolean, key: string) => hub ? key === HUB_NEED || key.startsWith('busy ') ? 'budget' : key.startsWith('addon ') ? 'addons' : undefined
   : key === 'limit' ? 'limit' : key.startsWith('paused ') ? 'paused' : key === 'left' ? 'left' : 'hand';
 /* A notification the hub sent, as the Recent list under each person's own notifications shows it (worker/push.ts, sentOf; learned:D-NT-7):
    when (unix seconds), its title and words as sent, its kind (sentKindOf), and `missed` when it reached none of the places it went to. */
@@ -345,6 +349,9 @@ export interface Hub {
   reads?: {read: number; share: number; past: boolean};
   /* Trakt refusing the hub's own app (worker/trakt.ts, APP_REFUSED; manager only): its first and last 403 since a good answer (hubNeedsOf). */
   traktApp?: {since: number; at: number};
+  /* The stream sources added by link that are having trouble (worker/addons.ts; learned:D-AD-2; manager only, and only while one is):
+     AddonTrouble, below. Never a source's link. */
+  addonTrouble?: AddonTrouble[];
   /* Requests per hour of watching on this hub over its last seven days (worker/requests.ts, rateOf; 400 with too little watching
      to go on), for what a daily limit buys. */
   perHour?: number;
@@ -409,6 +416,8 @@ export interface Hub {
     backupAt?: number; made?: number;
     // When Needs a look was last read for the notification address (worker/needs.ts), once it was.
     needsAt?: number | null;
+    // When a stream source added by link was last checked (worker/addons.ts), once one was.
+    addonsAt?: number | null;
     /* A year in review (worker/year.ts): when someone's was last worked out here, for how many people, and when the notifications about
        it went and to how many (learned:D-YR-1). */
     yearAt?: number | null; yearMade?: number; yearToldAt?: number | null; yearTold?: number;
@@ -1849,6 +1858,18 @@ export function needsOf<P extends NeedPerson>(people: P[], left: Left[], now: nu
 export const BACKUP_EVERY = 7 * 86400, APP_FOR = 1800, APP_LAST = 3600;
 export const APP_SAID = 'Trakt is refusing the hub’s Trakt app. Check its keys on trakt.tv.';
 export interface HubNeed {key: string; text: string; to: string}
+/* A stream source added by link having trouble (worker/addons.ts; learned:D-AD-2): two checks in a row that found it not answering
+   (`answer`: no answer, an error status, or an answer that isn't JSON) or answering with no streams for a film its last good answer had
+   streams for (`streams`), since the first of them (unix seconds), with the source's own words for it when it gave any (`reason`, trimmed
+   and cut short, links taken out). The manager's alone: on the source's row under Sources (its own line, no name) and under Status, Needs
+   a look (with its name), and told once each time (addonToldSaid). Said in plain words that blame nobody: the words after "It says" are
+   the source's, quoted. `when`: since when, as the page says a time (the device's own clock). */
+export interface AddonTrouble {id: string; name: string; what: 'answer' | 'streams'; since: number; reason?: string}
+export const addonTroubleSaid = (one: Pick<AddonTrouble, 'what' | 'reason'>, when: string) => `${one.what === 'answer' ? 'Not answering' : 'Not finding streams'} since ${when}${one.reason ? `. It says: “${one.reason}”` : ''}`;
+// Since when, on the page: the time today, else the day and the time (this device's clock).
+export const addonWhen = (ms: number, now = Date.now()) => {const at = new Date(ms), clock = at.toLocaleTimeString(undefined, {hour: 'numeric', minute: '2-digit'}); return at.toDateString() === new Date(now).toDateString() ? clock : `${at.toLocaleDateString(undefined, {day: 'numeric', month: 'short'})}, ${clock}`;};
+export const addonToldSaid = (name: string, one: Pick<AddonTrouble, 'what' | 'reason'>) => one.what === 'streams' && one.reason ? `${name} isn’t finding streams. It says: “${one.reason}”`
+  : `${name} ${one.what === 'answer' ? 'isn’t answering' : 'isn’t finding streams'}, so it adds nothing to anyone’s streams for now.`;
 export const lateSaid = (name: string) => `Old setups on ${name} couldn’t be removed yet. The hub keeps trying weekly; your keys may still be there.`;
 export function hubNeedsOf(hub: {late?: {host: string; name: string}[]; backupAt?: number | null; made?: number; reads?: {share: number; when: string} | null; traktApp?: {since: number; at: number} | null}, now: number): HubNeed[] {
   const time = now / 1000, out: HubNeed[] = [], last = hub.backupAt || hub.made || 0;
