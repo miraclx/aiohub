@@ -1,5 +1,5 @@
 /* What Activity notes of anyone's watching goes after half a year (PRIVACY.md): each viewing (sittings), the starts kept from before them,
-   the files fetched (downloads) and the watchlist taps. Once a day from the cron, whatever else the run has to do, so a hub nobody
+   the files fetched (downloads), the watchlist taps and when each person was last on a circle's TV (circle_seen). Once a day from the cron, whatever else the run has to do, so a hub nobody
    plays on any more forgets too (a play report also clears its own hub's now and then: front.ts). When it last did is kept in `runs`
    (FORGET), for Background work. Times in these tables are in seconds. With it, TMDB's answers past their keep go (source.ts),
    the stream addresses kept for a play past theirs (front.ts, STREAM_KEEP: each write lets its person's own go too), and the log of
@@ -19,7 +19,7 @@ import {NOTES_KEEP} from './push';
 export const FORGET = 'forget';
 const KEEP = 180 * 86400, DAY = 86400, EARLY = 600, PICKS_KEEP = 60 * DAY;
 // (By hub, so each table's own index by hub and time is used.)
-const TABLES = [['sittings', 'updated'], ['starts', 'at'], ['fetches', 'last'], ['watchlist_taps', 'at']];
+const TABLES = [['sittings', 'updated'], ['starts', 'at'], ['fetches', 'last'], ['watchlist_taps', 'at'], ['circle_seen', 'at']];
 /* Looked at once an hour (the run at its start, every minute or every five: `every`), done once a day: a run that was missed leaves it
    to the next hour. */
 export async function forget(env: Env, time: number, every = FIVE_MINUTES) {

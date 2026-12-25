@@ -3699,6 +3699,163 @@ test('profile circles: a gate credential lists only its people, a person PIN is 
     restoreAttempts(); sql("DELETE FROM attempts WHERE key LIKE 'circle-pin:%' OR key LIKE 'quick-pin:%' OR key LIKE 'quick-circle:%' OR key LIKE 'circle-code:%'"); sql("DELETE FROM circle_gates WHERE device LIKE 'circle-tv%' OR device = 'quick-tv' OR device = 'circle-rm'"); sql("DELETE FROM devices WHERE device LIKE 'circle-tv%' OR device = 'quick-tv' OR device = 'circle-rm'");
   }
 });
+/* A circle's TVs and PINs (owner, 25 Dec: learned:D-PE-9, D-PE-10, D-PE-11, D-PE-12; D-NT-4). */
+test('circle PINs: five wrong ones free, then waits longer each time, counted across the circle’s TVs, cleared by the right PIN, a quiet day, a new PIN or Clear it (hers or whoever runs the hub’s), never a lock, and she is told once at the 9th; each member’s Connect lists the circle’s TVs as on them now, last on them or not yet, and nothing of anyone else; their own sign-outs send a TV on them back to its picker and leave one on someone else, while a manager signs one out of the circle; the hub’s circles stay the hub’s, a member’s passes to whoever has been in it longest; manager notices go once', async () => {
+  const at = `/h/${hub.code}`, hubId = sql(`SELECT id FROM hubs WHERE code = '${hub.code}'`)[0].id, restoreAttempts = givenBack(), pushed = () => fake.pushed ?? [];
+  const jf = id => sql(`SELECT jf FROM people WHERE hub = '${hubId}' AND id = '${id}'`)[0].jf, adaJf = jf('ada'), benJf = jf('ben');
+  const auth = (token, device, name) => ({authorization: `MediaBrowser Client="AIOStreams", Device="${name}", DeviceId="${device}"${token ? `, Token="${token}"` : ''}`});
+  const call = async (method, path, body, token, device, name = 'TV') => {const got = await fetch(`${BASE}${at}${path}`, {method, headers: {'content-type': 'application/json', ...auth(token, device, name)}, body: body === undefined ? undefined : JSON.stringify(body)}); return {status: got.status, body: await got.json().catch(() => null)};};
+  const phone = deviceFor('tvs-ada-phone'), ben = madeSignIn({hub: hubId, person: 'ben'});
+  const saidTo = (from, title) => pushed().slice(from).filter(one => one.path.endsWith('/tvs-ada-phone')).map(one => JSON.parse(opened(one.body, phone).text)).filter(one => !title || one.title === title);
+  const adaPin = sql(`SELECT pin, updated FROM person_pins WHERE hub = '${hubId}' AND person = 'ada'`)[0], benPin = sql(`SELECT pin, updated FROM person_pins WHERE hub = '${hubId}' AND person = 'ben'`)[0];
+  const had = sql("SELECT * FROM devices WHERE person = 'ada' AND circle = '' AND device NOT LIKE 'tvs-%'");
+  const base = {groupId: 'family', rows: null, settings: {}, can: {arrange: false, add: false, playback: false}, trakt: false, lists: false};
+  const circles = [], people = [];
+  try {
+    sql(`DELETE FROM attempts WHERE key LIKE 'ip:%'; DELETE FROM person_pins WHERE hub = '${hubId}' AND person = 'ben'`);
+    assert.equal((await guest('PUT', '/api/push', phone.json)).status, 200);
+    assert.equal((await guest('PUT', '/api/people/ada/pin', {pin: '246810'})).status, 200);
+    const made = await owner('POST', '/api/circles', {name: 'Den', members: ['ada', 'ben']}); assert.equal(made.status, 200);
+    const den = made.body.circle; circles.push(den.id); const pinKey = `circle-pin:${hubId}:${den.id}:ada`, count = () => sql(`SELECT count FROM attempts WHERE key = '${pinKey}'`)[0]?.count ?? 0;
+    const gate = async (device, name) => {const got = await call('POST', '/Users/AuthenticateByName', {Username: made.body.username, Pw: made.body.password}, undefined, device, name); assert.equal(got.status, 200); return got.body.AccessToken;};
+    const tv1 = await gate('tvs-1', 'Den TV'), tv2 = await gate('tvs-2', 'Attic TV');
+    const pick = (token, device, user, pw) => call('POST', '/AIOStreams/Token', {UserId: user, ...(pw ? {Pw: pw} : {})}, token, device);
+    const later = seconds => sql(`UPDATE attempts SET reset = reset - ${seconds} WHERE key = '${pinKey}'`);
+    const said = async (token, device, pw) => {const got = await pick(token, device, adaJf, pw); return [got.status, got.body?.Message];};
+    // 1. Five wrong PINs go by with only the answer; the 6th makes the next try wait a minute, the right PIN too, on any of the circle's TVs.
+    for (let n = 1; n <= 5; n++) assert.deepEqual(await said(tv1, 'tvs-1', '000000'), [401, 'Invalid password'], `wrong ${n}`);
+    assert.deepEqual(await said(tv1, 'tvs-1', '000000'), [429, 'That PIN isn’t right. Try again in a minute.']);
+    assert.deepEqual(await said(tv1, 'tvs-1', '246810'), [429, 'Too many wrong PINs. Try again in a minute.'], 'waiting: not even the right PIN is checked');
+    assert.deepEqual(await said(tv2, 'tvs-2', '246810'), [429, 'Too many wrong PINs. Try again in a minute.'], 'another TV of the circle waits the same');
+    assert.equal(count(), 6);
+    // Each wrong one after: 5 minutes, 15, then an hour after the 9th and every one after. The 9th tells her once, naming the TV.
+    let from = pushed().length;
+    later(61); assert.deepEqual(await said(tv2, 'tvs-2', '111111'), [429, 'That PIN isn’t right. Try again in 5 minutes.']);
+    later(240); assert.deepEqual(await said(tv2, 'tvs-2', '246810'), [429, 'Too many wrong PINs. Try again in a minute.'], 'what is left of it');
+    later(61); assert.deepEqual(await said(tv2, 'tvs-2', '111111'), [429, 'That PIN isn’t right. Try again in 15 minutes.']);
+    later(901); assert.deepEqual(saidTo(from, 'Someone Got Your PIN Wrong'), []);
+    assert.deepEqual(await said(tv2, 'tvs-2', '111111'), [429, 'That PIN isn’t right. Try again in an hour.']);
+    const tellsHer = {title: 'Someone Got Your PIN Wrong', body: '9 wrong tries on Attic TV, so it waits an hour between tries now. Was it you? Clear it in Connect.', open: '#/me/connect'};
+    assert.deepEqual(saidTo(from, 'Someone Got Your PIN Wrong'), [tellsHer]);
+    later(3601); assert.deepEqual(await said(tv2, 'tvs-2', '111111'), [429, 'That PIN isn’t right. Try again in an hour.']); assert.equal(count(), 10);
+    assert.deepEqual(saidTo(from, 'Someone Got Your PIN Wrong'), [tellsHer], 'told once');
+    assert.deepEqual(sql(`SELECT person, key FROM notes_sent WHERE hub = '${hubId}' AND kind = 'pin-tries'`), [{person: 'ada', key: `pin-tries ${den.id}`}]);
+    // Her Connect shows the wait beside the circle (hers alone: Ben's shows none); whoever runs the hub sees it on her page too.
+    const waitOf = async ask => (await ask('GET', '/api/state')).body.hub.circles.find(circle => circle.id === den.id).pinWaits;
+    const until = (await waitOf(guest))?.ada; assert.ok(until > Math.floor(Date.now() / 1000) + 3500 && until <= Math.floor(Date.now() / 1000) + 3600, String(until));
+    assert.deepEqual(Object.keys(await waitOf(guest)), ['ada']); assert.equal(await waitOf(ben.ask), undefined); assert.deepEqual(await waitOf(owner), {ada: until});
+    // ... and at the top of her own page, in her own Needs a look (learned:D-NT-8), with the TV the last one was typed on; never in the
+    // manager's view, nor Ben's. With it, the lines her notifications say that are hers to put right: Trakt refusing her account here.
+    const ownOf = async ask => (await ask('GET', '/api/state')).body.hub.ownNeeds;
+    assert.deepEqual((await ownOf(guest)).filter(one => one.kind === 'pin'), [{kind: 'pin', key: `pin ${den.id}`, circle: den.id, until, wrong: 10, tv: 'Attic TV'}]);
+    assert.equal(await ownOf(owner), undefined); assert.ok(!((await ownOf(ben.ask)) ?? []).some(one => one.kind === 'pin'));
+    sql(`INSERT INTO rows_cache (hub, person, kind, at, items) VALUES ('${hubId}', 'ada', 'trakt-refused', unixepoch(), '{"status":423}') ON CONFLICT (hub, person, kind) DO UPDATE SET at = excluded.at, items = excluded.items`);
+    try {
+      const again = (await guest('GET', '/api/state')).body.hub.people[0].history?.again;
+      assert.deepEqual((await ownOf(guest)).filter(one => one.kind === 'trakt' || one.kind === 'refused'), [again ? {kind: 'trakt', key: 'trakt-again', text: 'Trakt needs you to sign in again.', open: '#/me/accounts'} : {kind: 'refused', key: 'refused 423', text: 'Trakt isn’t taking your plays: your Trakt account is locked.', open: '#/me/accounts'}]);
+    } finally {sql(`DELETE FROM rows_cache WHERE hub = '${hubId}' AND person = 'ada' AND kind = 'trakt-refused'`);}
+    assert.ok(!((await ownOf(guest)) ?? []).some(one => one.kind === 'refused'), 'put right: gone');
+    // Clear it: hers, or whoever runs the hub's; never another member's. The count is gone and her PIN opens at once.
+    assert.equal((await ben.ask('DELETE', `/api/people/ada/pin-tries/${den.id}`)).status, 403); assert.equal(count(), 10);
+    assert.equal((await guest('DELETE', `/api/people/ada/pin-tries/${den.id}`)).status, 200); assert.equal(count(), 0); assert.equal(await waitOf(guest), undefined);
+    assert.ok(!((await ownOf(guest)) ?? []).some(one => one.kind === 'pin'), 'cleared: gone from her Needs a look');
+    for (let n = 0; n < 6; n++) await said(tv1, 'tvs-1', '000000');
+    assert.equal((await owner('DELETE', `/api/people/ada/pin-tries/${den.id}`)).status, 200); assert.equal(count(), 0, 'whoever runs the hub clears it too');
+    // A new PIN clears it as well.
+    for (let n = 0; n < 6; n++) await said(tv1, 'tvs-1', '000000');
+    assert.equal(count(), 6); assert.equal((await guest('PUT', '/api/people/ada/pin', {pin: '246810'})).status, 200); assert.equal(count(), 0, 'a new PIN');
+    // A day with no wrong one, and the count starts again: free.
+    for (let n = 0; n < 6; n++) await said(tv1, 'tvs-1', '000000');
+    sql(`UPDATE attempts SET reset = unixepoch() WHERE key = '${pinKey}'`); assert.deepEqual(await said(tv1, 'tvs-1', '000000'), [401, 'Invalid password']); assert.equal(count(), 1);
+    // The address's own fence holds as before, as a second limit.
+    const ipKey = sql("SELECT key FROM attempts WHERE key LIKE 'ip:%'")[0].key.replaceAll("'", "''");
+    sql(`UPDATE attempts SET count = 40, reset = unixepoch() + 300 WHERE key = '${ipKey}'`); const fenced = await said(tv1, 'tvs-1', '246810');
+    sql("DELETE FROM attempts WHERE key LIKE 'ip:%'"); assert.equal(fenced[0], 429); assert.match(fenced[1], /^Too many wrong PINs\. Try again in (5|4) minutes\.$/);
+    // Never a lock: the right PIN opens now, and clears the count.
+    const gateRef = sql("SELECT ref FROM circle_gates WHERE device = 'tvs-2'")[0].ref; assert.match(gateRef, /^[0-9a-f]{16}$/);
+    // "Your profile opened on a circle TV" is off on every device until turned on there (learned:D-NT-4, amended 25 Dec).
+    const opens = () => saidTo(from, 'Your Profile Was Opened');
+    from = pushed().length; const on1 = await pick(tv1, 'tvs-1', adaJf, '246810'); assert.equal(on1.status, 200, JSON.stringify(on1.body)); assert.equal(count(), 0);
+    await idle(); assert.deepEqual(opens(), [], 'off until she turns it on');
+    assert.equal((await guest('PUT', '/api/push/off', {off: ['+opened']})).status, 200); assert.deepEqual((await guest('GET', '/api/state')).body.hub.push.off, ['+opened']);
+    const on2 = await pick(tv2, 'tvs-2', adaJf, '246810'); assert.equal(on2.status, 200); await idle();
+    assert.deepEqual(opens(), [{title: 'Your Profile Was Opened', body: 'On Attic TV, in Den. Wasn’t you? Change your PIN in Connect.', open: '#/me/connect'}]);
+    from = pushed().length; assert.equal((await pick(on1.body.AccessToken, 'tvs-1', adaJf, '246810')).status, 200); await idle(); assert.deepEqual(opens(), [], 'on her already: nothing');
+    let adaTv1 = on1.body.AccessToken; const tv2Token = on2.body.AccessToken;
+    assert.equal((await pick(tv2Token, 'tvs-2', benJf)).status, 200, 'Ben, with no PIN, picked on the same TV');
+    const line = device => sql(`SELECT id, ref, person, circle FROM devices WHERE device = '${device}'`), ref1 = line('tvs-1')[0].ref, ref2 = line('tvs-2')[0].ref;
+    assert.equal(ref2, gateRef, 'a TV picked from its picker keeps the handle it signed in to the circle with');
+    // 2. Connect: each member sees the circle's TVs, apart from their own sign-ins, as on them now, last on them, or not yet; nothing of anyone else.
+    const denOf = async ask => (await ask('GET', '/api/state')).body.hub.circles.find(circle => circle.id === den.id);
+    // (By name: two used within the same second come in either order.)
+    const shape = tvs => tvs.map(tv => ({...tv, ...(tv.last ? {last: Object.keys(tv.last)} : {}), ...(tv.seen ? {seen: 'yes'} : {})})).sort((a, b) => a.name.localeCompare(b.name));
+    assert.deepEqual(shape((await denOf(guest)).tvs), [{id: ref2, name: 'Attic TV', app: 'AIOStreams', last: ['ada']}, {id: ref1, name: 'Den TV', app: 'AIOStreams', on: 'ada'}]);
+    assert.deepEqual(shape((await denOf(ben.ask)).tvs), [{id: ref2, name: 'Attic TV', app: 'AIOStreams', on: 'ben'}, {id: ref1, name: 'Den TV', app: 'AIOStreams'}]);
+    assert.ok(!JSON.stringify((await denOf(ben.ask)).tvs).includes('ada'), 'never who else is on a TV, or when');
+    assert.deepEqual(shape((await denOf(owner)).tvs), [{id: ref2, name: 'Attic TV', app: 'AIOStreams', on: 'ben', last: ['ada'], seen: 'yes'}, {id: ref1, name: 'Den TV', app: 'AIOStreams', on: 'ada', seen: 'yes'}]);
+    assert.ok(Math.abs((await denOf(guest)).tvs[0].last.ada - Math.floor(Date.now() / 1000)) < 30);
+    assert.deepEqual((await guest('GET', '/api/state')).body.hub.people[0].devices.filter(device => device.circle).map(device => [device.id, device.circle]), [[ref1, den.id]]);
+    // 3. Her own sign-outs reach only her: Sign out on the TV that is on Ben changes nothing; on the one on her, it goes back to the picker.
+    assert.equal((await guest('DELETE', `/api/people/ada/devices/${ref2}`)).status, 200); assert.deepEqual(line('tvs-2').map(one => one.person), ['ben']);
+    assert.equal((await guest('DELETE', `/api/people/ada/devices/${ref1}`)).status, 200); assert.deepEqual(line('tvs-1'), []);
+    const atPicker = async token => {const gateLine = sql(`SELECT circle, ref FROM circle_gates WHERE id = '${createHash('sha256').update(token).digest('hex')}'`); assert.deepEqual(gateLine, [{circle: den.id, ref: ref1}]);
+      const roster = await call('GET', '/AIOStreams/Users', undefined, token, 'tvs-1'); assert.equal(roster.status, 200); assert.equal(roster.body.length, 2); assert.match((await call('GET', '/Users/Me', undefined, token, 'tvs-1')).body.Id, /^circle-/);};
+    await atPicker(adaTv1); assert.deepEqual(shape((await denOf(guest)).tvs).find(tv => tv.id === ref1), {id: ref1, name: 'Den TV', app: 'AIOStreams', last: ['ada']}, 'the same TV, at its picker');
+    const managed = (await denOf(owner)).tvs.find(tv => tv.id === ref1); assert.equal(managed.picker, true); assert.equal(managed.on, undefined, 'whoever runs the hub sees it waits at its picker');
+    const again = async () => {const got = await pick(adaTv1, 'tvs-1', adaJf, '246810'); assert.equal(got.status, 200); adaTv1 = got.body.AccessToken; assert.deepEqual(line('tvs-1').map(one => [one.ref, one.person]), [[ref1, 'ada']]);};
+    await again();
+    const ownApp = async () => {const got = await stranger('POST', `${at}/Users/AuthenticateByName`, {Username: 'Ada L', Pw: player}, {authorization: 'MediaBrowser Client="Test", Device="Phone", DeviceId="tvs-phone"'}); assert.equal(got.status, 200); assert.equal(line('tvs-phone').length, 1);};
+    // Sign out everywhere: her own apps go, the TV on her goes back to the picker, the one on Ben stays.
+    await ownApp(); const benLine = line('tvs-2');
+    assert.equal((await guest('POST', '/api/people/ada/signout', {})).status, 200); assert.deepEqual(line('tvs-phone'), []); assert.deepEqual(line('tvs-1'), []); await atPicker(adaTv1); assert.deepEqual(line('tvs-2'), benLine);
+    // A new app password: the same.
+    await again(); await ownApp();
+    const rotated = await guest('POST', '/api/people/ada/rotate', {}); assert.equal(rotated.status, 200); player = rotated.body.password;
+    assert.deepEqual(line('tvs-phone'), []); assert.deepEqual(line('tvs-1'), []); await atPicker(adaTv1); assert.deepEqual(line('tvs-2'), benLine);
+    // Picked from the picker with no PIN set: told to set one; each pick its own notification.
+    assert.equal((await guest('DELETE', '/api/people/ada/pin')).status, 200);
+    from = pushed().length; const noPin = await pick(adaTv1, 'tvs-1', adaJf); assert.equal(noPin.status, 200); adaTv1 = noPin.body.AccessToken; await idle();
+    assert.deepEqual(opens(), [{title: 'Your Profile Was Opened', body: 'On Den TV, in Den. Wasn’t you? Set a PIN in Connect.', open: '#/me/connect'}]);
+    const openedKeys = sql(`SELECT key FROM notes_sent WHERE hub = '${hubId}' AND kind = 'opened'`).map(one => one.key); assert.ok(openedKeys.length >= 3 && new Set(openedKeys).size === openedKeys.length, openedKeys.join(', '));
+    // 5. Signing a TV out of the circle altogether is whoever manages it: Ben (not a manager here) is refused; Ada, made a manager by whoever
+    // runs the hub, is told once and may.
+    assert.equal((await ben.ask('DELETE', `/api/circles/${den.id}/tvs/${ref2}`)).status, 403);
+    from = pushed().length; assert.equal((await owner('POST', `/api/circles/${den.id}/managers`, {person: 'ada'})).status, 200); assert.equal((await owner('POST', `/api/circles/${den.id}/managers`, {person: 'ada'})).status, 200);
+    assert.deepEqual(saidTo(from, 'Circle Manager'), [{title: 'Circle Manager', body: 'Whoever runs the hub made you a manager of Den. Open it under Connect to invite people or sign its TVs out.', open: '#/me/connect'}], 'once');
+    assert.deepEqual(shape((await denOf(guest)).tvs), [{id: ref2, name: 'Attic TV', app: 'AIOStreams', last: ['ada'], seen: 'yes'}, {id: ref1, name: 'Den TV', app: 'AIOStreams', on: 'ada', last: ['ada'], seen: 'yes'}], 'managing: when each was used, still not who');
+    assert.equal((await guest('DELETE', `/api/circles/${den.id}/tvs/${ref2}`)).status, 200); assert.deepEqual(line('tvs-2'), []);
+    assert.equal((await call('GET', '/Users/Me', undefined, tv2Token, 'tvs-2')).status, 401, 'signed out of the circle'); assert.equal((await guest('DELETE', `/api/circles/${den.id}/tvs/${ref2}`)).status, 404);
+    assert.deepEqual(sql(`SELECT count(*) AS n FROM circle_seen WHERE hub = '${hubId}' AND tv = '${ref2}'`), [{n: 0}]);
+    // Rotate still signs every TV out.
+    assert.equal((await guest('POST', `/api/circles/${den.id}/rotate`, {})).status, 200);
+    assert.deepEqual(sql(`SELECT (SELECT count(*) FROM devices WHERE circle = '${den.id}') + (SELECT count(*) FROM circle_gates WHERE circle = '${den.id}') + (SELECT count(*) FROM circle_seen WHERE circle = '${den.id}') AS n`), [{n: 0}]);
+    // 4. Removed from the hub: a circle the hub made stays the hub's (nothing handed down: Eli in it is not made its manager), and the TV on
+    // Dee goes back to its picker; a circle Dee made passes to whoever has been in it longest (Ada, though Eli is first in its picker), told so.
+    for (const [id, name] of [['dee', 'Dee'], ['eli', 'Eli']]) {assert.equal((await owner('PUT', `/api/people/${id}`, {...base, name})).status, 200); people.push(id);}
+    const porch = (await owner('POST', '/api/circles', {name: 'Porch', members: ['dee', 'eli']})).body.circle; circles.push(porch.id); assert.equal(porch.owner, '#hub');
+    assert.equal((await owner('POST', `/api/circles/${porch.id}/managers`, {person: 'dee'})).status, 200);
+    const loft = 'tvs-loft'; circles.push(loft);
+    sql(`INSERT INTO circles (hub, id, name, login, pass, owner, created) VALUES ('${hubId}', '${loft}', 'Loft', 'tvs-loft-login', 'x', 'dee', unixepoch());
+      INSERT INTO circle_members (hub, circle, person, joined, position) VALUES ('${hubId}', '${loft}', 'dee', unixepoch() - 300, 1), ('${hubId}', '${loft}', 'ada', unixepoch() - 200, 2), ('${hubId}', '${loft}', 'eli', unixepoch() - 100, 0);
+      INSERT INTO circle_managers (hub, circle, person, added) VALUES ('${hubId}', '${loft}', 'dee', unixepoch());
+      INSERT INTO devices (id, ref, hub, person, device, app, name, seen, created, circle) VALUES ('tvs-dee-token', 'tvsdee0000000001', '${hubId}', 'dee', 'tvs-dee', 'AIOStreams', 'Porch TV', unixepoch(), unixepoch(), '${porch.id}')`);
+    from = pushed().length; assert.equal((await owner('DELETE', '/api/people/dee')).status, 200); people.splice(people.indexOf('dee'), 1);
+    assert.deepEqual(sql(`SELECT owner FROM circles WHERE hub = '${hubId}' AND id = '${porch.id}'`), [{owner: '#hub'}]); assert.deepEqual(sql(`SELECT person FROM circle_managers WHERE hub = '${hubId}' AND circle = '${porch.id}'`), []);
+    assert.deepEqual(sql("SELECT circle, ref FROM circle_gates WHERE id = 'tvs-dee-token'"), [{circle: porch.id, ref: 'tvsdee0000000001'}]); assert.deepEqual(line('tvs-dee'), []);
+    assert.deepEqual(sql(`SELECT owner FROM circles WHERE hub = '${hubId}' AND id = '${loft}'`), [{owner: 'ada'}]); assert.deepEqual(sql(`SELECT person FROM circle_managers WHERE hub = '${hubId}' AND circle = '${loft}'`), [{person: 'ada'}]);
+    assert.deepEqual(saidTo(from, 'Circle Manager'), [{title: 'Circle Manager', body: 'You manage Loft now. Its last manager is no longer in the hub, and you’ve been in the circle longest, so it passed to you. Open it under Connect to invite people or sign its TVs out.', open: '#/me/connect'}]);
+    // The hub's circle with nobody left in it stays too.
+    assert.equal((await owner('DELETE', `/api/circles/${porch.id}/members/eli`)).status, 200); assert.deepEqual(sql(`SELECT count(*) AS n FROM circles WHERE hub = '${hubId}' AND id = '${porch.id}'`), [{n: 1}]);
+  } finally {
+    for (const id of circles) await owner('DELETE', `/api/circles/${id}`).catch(() => {});
+    for (const id of people) await owner('DELETE', `/api/people/${id}`).catch(() => {});
+    const value = one => one === null ? 'NULL' : typeof one === 'number' ? one : `'${String(one).replaceAll("'", "''")}'`;
+    for (const row of had) sql(`INSERT OR IGNORE INTO devices (${Object.keys(row).join(', ')}) VALUES (${Object.values(row).map(value).join(', ')})`);
+    sql(`DELETE FROM person_pins WHERE hub = '${hubId}' AND person IN ('ada', 'ben'); ${adaPin ? `INSERT INTO person_pins (hub, person, pin, updated) VALUES ('${hubId}', 'ada', '${adaPin.pin}', ${adaPin.updated});` : ''} ${benPin ? `INSERT INTO person_pins (hub, person, pin, updated) VALUES ('${hubId}', 'ben', '${benPin.pin}', ${benPin.updated});` : ''}
+      DELETE FROM devices WHERE device LIKE 'tvs-%'; DELETE FROM circle_gates WHERE device LIKE 'tvs-%' OR id = 'tvs-dee-token'; DELETE FROM attempts WHERE key LIKE 'circle-pin:%'; DELETE FROM notes_sent WHERE hub = '${hubId}'; DELETE FROM sessions WHERE id = '${ben.id}'`);
+    restoreAttempts(); await guest('DELETE', '/api/push');
+  }
+});
 test('audio and subtitle settings reach every AIOStreams user and configuration read, and overwrite what an app tries to save, while other configuration stays', async () => {
   const at = `/h/${hub.code}`, state = async () => (await owner('GET', '/api/state')).body.hub;
   const ada = async () => (await state()).people.find(person => person.id === 'ada'), restoreAttempts = givenBack();

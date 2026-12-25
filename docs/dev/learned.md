@@ -1063,7 +1063,10 @@ notifications, GR the source graph, AD stream addons, TS the test suite, VR the 
 - Decided: 25 Dec, by the owner.
 - Reason: someone signing in as them, or their PIN or circles changed by someone else, is about their account's safety or their say in
   who opens their profile: they must be able to act on it, and only they can tell whether it was them.
-- Rule: four kinds, each with its own switch (src/data.ts, MEMBER_KINDS), told whether or not they are paused (none is about playing):
+- Amended: 25 Dec, by the owner: two more, someone getting their PIN wrong (learned:D-PE-9) and being made a circle's manager, or handed
+  one; and, later that day, a third, their profile opened on a circle's TV, off on every device until they turn it on there, though a
+  circle's profile switch was no news before (below).
+- Rule: seven kinds, each with its own switch (src/data.ts, MEMBER_KINDS), told whether or not they are paused (none is about playing):
   - A new sign-in on your account (`signin`): a player app signing in as them (front.ts, letIn) from a device not signed in as them
     already, with a password or Quick Connect: "Odin on Living Room TV signed in as you at 9:40 PM. Not you? Rotate your app password under
     Connect." The app and the device's name as Connect lists them (no article: a device's name may be "Ada’s iPhone"); the time in the hub's
@@ -1081,9 +1084,40 @@ notifications, GR the source graph, AD stream addons, TS the test suite, VR the 
     Ben accepted the invitation and can now pick their profile on the circle’s devices." (no pronoun the hub doesn't know: the name again,
     and "their" for the profile; "the invitation", as another manager may have sent it); added directly by whoever runs the hub, "Ben was
     added to Living Room." A join by a circle's link or code is not an invitation accepted and says nothing.
-- Code: `worker/members.ts` (signedInNote, PIN_NOTES, circleOutNote, circleInNote), `worker/front.ts` (letIn, signedInTold, FIRST_QUIET),
-  `worker/api.ts` (the person's `pin`, a circle's `join` and `members`, circleIn), `src/data.ts` (MEMBER_KINDS), `tests/api.test.mjs`
+  - Someone got your PIN wrong (`pin-tries`): their profile PIN typed wrong 9 times running in one circle, once, as the hour's wait
+    begins (learned:D-PE-9): title "Someone Got Your PIN Wrong", "9 wrong tries on Attic TV, so it waits an hour between tries now. Was it
+    you? Clear it in Connect." The TV's name as Connect lists it; it opens Connect, where Clear it is. No blame: it may have been them at
+    the remote.
+  - Your profile opened on a circle TV (`opened`), off on every device until turned on there (kept on the device as `+opened` among its
+    kinds; the switch says "Off until you turn it on"): their profile picked on a circle's TV, from its picker or switched to there
+    (front.ts, circleToken), "Your Profile Was Opened": "On Living room TV, in Our home. Wasn’t you? Change your PIN in Connect.", or "Set a
+    PIN in Connect." with none set. Once a pick (its key: the TV and the pick's moment); never for their own devices, nor when the TV was
+    on them already. Who picked it cannot be told, so it goes whoever it was. Every other kind stays on by default.
+  - Made a circle manager (`circle-manager`): made one by someone, "Ada made you a manager of Den. Open it under Connect to invite people
+    or sign its TVs out." ("Whoever runs the hub made you ..." when it was them), once, never when they managed it already; or handed
+    one whose last manager was removed from the hub, as the member in it longest (learned:D-PE-12): "You manage Loft now. Its last
+    manager is no longer in the hub, and you’ve been in the circle longest, so it passed to you. Open it under Connect ...". A circle the
+    hub made is never handed down, so nobody is told.
+- Code: `worker/members.ts` (signedInNote, PIN_NOTES, circleOutNote, circleInNote, pinTriesNote, openedNote, managerNote), `worker/push.ts`
+  (pushTo, a `+` kind), `src/push.tsx` (ThisDevice), `worker/front.ts` (letIn,
+  signedInTold, FIRST_QUIET, circleToken), `worker/api.ts` (the person's `pin`, a circle's `join`, `members` and `managers`, circleIn,
+  forgetCircles, removePerson), `src/data.ts` (MEMBER_KINDS), `tests/api.test.mjs`
 - Home: [features.md](features.md), Notifications; [PRIVACY.md](../../PRIVACY.md), Notifications.
+
+### D-NT-8 A member's own Needs a look: what is theirs to put right, in the words their notifications use
+- Decided: 25 Dec, by the owner (from a mockup they signed off).
+- Reason: a member heard of their PIN waiting, Trakt needing them, or an app not sending their progress only as a notification, if they
+  had notifications on, and their own page said nothing; the manager's Needs a look had it all, but only for the manager.
+- Rule: at the top of a member's own page, the manager's Needs a look card with only their own lines, under what each is about: Your
+  profile (their PIN waiting in a circle: "Your PIN is waiting 15 minutes on Living room TV, after 8 wrong tries.", the TV the last wrong
+  one was typed on, with Clear it after it as Add 10% today is: learned:D-PE-9), Trakt (needing them to sign in again, or refusing their
+  account) and Your apps (one not sending their progress, a player left on one spot). The Trakt and apps lines are the very words and
+  rules of their notifications (members.ts, linesOf: one source), from the same facts needsNow reads, read for them alone; the limits are
+  not there (nothing of theirs to do). Each line goes once it is put right; with none, no card. Only the member sees theirs, on their
+  own page: the manager's view never carries them (the manager has their own Needs a look). Each a link to where it is put right.
+- Code: `worker/api.ts` (state, ownNeeds, playersOf, OWN_KINDS), `worker/members.ts` (linesOf), `src/data.ts` (OwnNeed, pinWaitSaid,
+  waitSaid), `src/pages.tsx` (OwnNeeds, JoinPage), `worker/front.ts` (pinOpens), `migrations/0115_circle_tvs.sql`, `tests/api.test.mjs`, `tests/browser.mjs`
+- Home: [features.md](features.md), Notifications.
 
 ### D-NT-5 Every notification sent is kept 30 days
 - Decided: 25 Dec, by the owner ("keep a record of sent notifications").
@@ -1267,6 +1301,77 @@ notifications, GR the source graph, AD stream addons, TS the test suite, VR the 
   the hub manager, and Send invite to every circle manager.
 - Code: `worker/api.ts` (circleAction), `src/pages.tsx` (CircleSheet), `tests/api.test.mjs`
 - Home: [features.md](features.md), Profile circles.
+
+### D-PE-9 Wrong profile PINs wait longer each time, never a lock, and the person can clear the wait
+- Decided: 25 Dec, by the owner (five free, then 1, 5, 15 and 60 minutes; never a permanent lock; the recourse added the same day).
+- Reason: a circle's PIN was guarded like a password: 8 wrong per profile, then a wait, in a fixed ten-minute window that started again
+  by itself, about 1,150 guesses a day at a 4-digit PIN anyone at the TV could try. A lock that stays would be worse: someone else in
+  the circle (a sibling) could shut a person out of their own profile for good. And a wait someone else's tries caused is the real
+  person's problem, so they need a way out of it that is not the PIN itself.
+- Rule: counted by profile and circle, across every TV of the circle (another TV of it carries the count along). Five wrong PINs go by
+  with only "Invalid password" (PINs typed with a TV remote are easy to get wrong). After the 6th the next try waits a minute, after
+  the 7th 5 minutes, after the 8th 15, and after the 9th and every one after an hour: at most 24 guesses a day once the waits are long.
+  While a wait stands nothing is checked, the right PIN included (or the wait means nothing): the TV answers "Too many wrong PINs. Try
+  again in 5 minutes." (whole minutes, rounded up, or "an hour"), and the wrong one that starts a wait answers "That PIN isn’t right. Try
+  again in a minute.". The count clears on the right PIN, after a day with no wrong one, when the PIN is changed or taken off, or with
+  Clear it: while a wait stands, their own Connect says so beside that circle ("After wrong PINs on your profile here, its TVs wait 15
+  minutes before the next try.") and at the top of their own page (learned:D-NT-8) with Clear it, which ends the wait at once (signed in to the site as themselves with their own
+  password or passkey, that is proof enough); whoever runs the hub sees the same on that person's Connect and can clear it, and no other
+  member can. At the 9th wrong one running they are told once (learned:D-NT-4). The address's own fence (40 wrong guesses of any kind in
+  ten minutes) still holds, as a second limit. No wait is ever longer than an hour, so nothing locks for good.
+- Code: `worker/front.ts` (pinOpens, PIN_FREE, PIN_WAITS, PIN_FORGET, pinWait, waitSaid, circleToken), `worker/util.ts` (fence),
+  `worker/api.ts` (the person's `pin` and `pin-tries`, pinTriesCleared, state), `src/pages.tsx` (Connect, CircleRow, waitLeft),
+  `worker/members.ts` (pinTriesNote), `tests/api.test.mjs`
+- Home: [features.md](features.md), Profile circles.
+
+### D-PE-10 Each member's Connect lists their circles' TVs, apart from their own sign-ins
+- Decided: 25 Dec, by the owner (a circle login shows as a sign-in on each member's Connect, told apart from their own, and says when
+  it is or was on them).
+- Reason: Connect listed only the devices someone was on at that moment, so a member could not see where their profile could be
+  opened: a shared TV on someone else, or at its picker, was nowhere on their page.
+- Rule: under Signed in, after their own apps, a group for each circle they are in that has TVs ("Den", tagged Circle login), listing
+  every device signed in with its login, on someone or at its picker: "On you now", "Last on you 2 days ago" or "Not on you yet". On
+  their own page a line last on them (not one on them now, nor one never on them) has a quiet link to their PIN, "Wasn’t you? Set a
+  PIN" with none, "Wasn’t you? Change your PIN" with one, that opens the PIN to type (owner, 25 Dec): no pop-up, no reminder. A
+  member is given only their own: whether it is on them and when it last was, never who else uses it or when. Whoever manages the
+  circle is given too when each was last used and which wait at the picker, for its card's Signed in list; whoever runs the hub, who is
+  on each and when each person last was, as their Connect pages say it. A TV is one TV from its first sign-in to the circle on: its
+  handle (`devices.ref`) is kept while it waits at the picker (`circle_gates.ref`) and given back when a profile is picked there. When a
+  TV stops being on someone (another profile picked, or back to the picker) that moment is kept (`circle_seen`), and goes with the TV,
+  with the person (out of the circle or the hub), and after half a year. Nothing of this is new data about watching: only when a
+  profile was on a shared TV.
+- Code: `worker/api.ts` (tvsOf, state), `worker/front.ts` (wasOn, circleGate, gateOf, circleToken, letIn), `worker/forget.ts`,
+  `migrations/0115_circle_tvs.sql`, `src/data.ts` (CircleTv, Device), `src/pages.tsx` (Connect, CircleSheet), `tests/api.test.mjs`
+- Home: [features.md](features.md), Profile circles; [PRIVACY.md](../../PRIVACY.md), What a hub keeps.
+
+### D-PE-11 A member's own sign-outs reach only them; signing a circle TV out is whoever manages it
+- Decided: 25 Dec, by the owner (a member's actions reach only their own sessions: on a shared circle TV that is back to the picker,
+  "only if it's on them now").
+- Reason: a member on a circle TV signed the whole TV out of the circle three ways: Sign out on it under Connect, Sign out everywhere,
+  and a new app password. Each deleted its line, so everyone else who used that TV had to sign the circle in again, though nothing was
+  wrong with the circle's login.
+- Rule: Sign out on a device under Connect, Sign out everywhere, a new app password and leaving the hub sign out each app signed in as
+  them, and send each circle TV on them now back to its circle's profile picker: it stays signed in to the circle (the same token, now a
+  picker gate for 30 days, and the same handle), so anyone in it picks their own profile without signing in again. A TV on anyone else,
+  or at the picker, is not theirs and is left as it is; whoever runs the hub doing the same from that person's page is the same. Removal
+  from the hub sends their circle TVs back to the picker too (a circle that goes with them takes its TVs). Signing a TV out of the circle
+  altogether is for whoever manages the circle and whoever runs the hub: Sign out beside it under Signed in on the circle's card
+  (`DELETE /api/circles/<id>/tvs/<ref>`); its app signs in again with the circle's login. Rotate still signs out every TV of the circle.
+- Code: `worker/api.ts` (keepCirclePicker, signedOut, circleAction, personAction, forgetCircles), `src/pages.tsx` (Connect, CircleSheet),
+  `tests/api.test.mjs`
+- Home: [features.md](features.md), Profile circles.
+
+### D-PE-12 Circles the hub made stay the hub's
+- Decided: 25 Dec, by the owner.
+- Reason: when the last manager of a circle was removed from the hub, the next member became its manager and its owner, even for a
+  circle whoever runs the hub made: a hub's circle became one member's, and whoever runs the hub had not said so.
+- Rule: for a circle whose owner is the hub (`#hub`), nothing is handed down: only that manager's role goes, as whoever runs the hub
+  manages it anyway. Such a circle needs no manager of its own (its last one may leave or be made not a manager) and stays with nobody
+  in it, for whoever runs the hub to fill again or delete. A circle a member made still passes, when its last manager is removed from
+  the hub, to the member who has been in it longest (the earliest to join; the picker's order only between two who joined together),
+  who becomes its manager and owner and is told (learned:D-NT-4); with nobody else in it, it goes, as when its last member leaves.
+- Code: `worker/api.ts` (forgetCircles, circleAction), `src/pages.tsx` (CircleSheet), `tests/api.test.mjs`
+- Home: [features.md](features.md), Profile circles; [running-your-hub.md](../running-your-hub.md), Adding people.
 
 ## Player state and pictures
 

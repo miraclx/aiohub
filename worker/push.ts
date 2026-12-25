@@ -161,7 +161,8 @@ export const noteSent = (env: Env, hub: string, person: string, kind: string, ke
 export async function pushTo(env: Env, hub: string, person: string, note: Note, only?: string, kind?: string, as: {kind?: string; key?: string} | false = {}): Promise<string[]> {
   try {
     const rows = (await devicesOf(env, hub, person, only).all<{session: string; ref: string; value: string; off: string}>()).results, seen = new Set<string>();
-    const on = (row: {off: string}) => {if (!kind) return true; try {return !(JSON.parse(row.off) as string[]).includes(kind);} catch {return true;}};
+    // (A kind sent as '+<kind>' is off until turned on: on a device only while it lists it so. src/data.ts, MEMBER_KINDS, optIn.)
+    const optIn = !!kind?.startsWith('+'), on = (row: {off: string}) => {if (!kind) return true; try {return (JSON.parse(row.off) as string[]).includes(kind) === optIn;} catch {return !optIn;}};
     const mine = rows.filter(row => on(row) && !seen.has(row.ref) && !!seen.add(row.ref));
     if (!mine.length) return [];
     const site = await siteKey(env), at = now();

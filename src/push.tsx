@@ -90,14 +90,17 @@ export function ThisDevice({hub, live, toast, who = ''}: {hub: Hub; live: Live; 
     fail(toast)(error.name === 'NotAllowedError' ? new Error('Notifications weren’t allowed') : error);
   }).finally(() => setBusy(false));};
   const stop = () => {setBusy(true); void turnOff(live, hub.code, who).then(() => {toast('Notifications are off for this device'); return live.reload();}, fail(toast)).finally(() => setBusy(false));};
-  const off = hub.push?.off ?? [], kinds = (id: string, on: boolean) => {setBusy(true); void live.call('PUT', '/api/push/off', {off: on ? off.filter(kind => kind !== id) : [...off, id]}).then(() => {toast(on ? 'Turned on for this device' : 'Turned off for this device'); return live.reload();}, fail(toast)).finally(() => setBusy(false));};
+  // (`listed`: whether the device keeps `id` among its kinds; for a kind off until turned on, that is it being on.)
+  const off = hub.push?.off ?? [], kinds = (id: string, on: boolean, listed = !on) => {setBusy(true); void live.call('PUT', '/api/push/off', {off: listed ? [...off, id] : off.filter(kind => kind !== id)}).then(() => {toast(on ? 'Turned on for this device' : 'Turned off for this device'); return live.reload();}, fail(toast)).finally(() => setBusy(false));};
   const test = () => {setBusy(true); void live.call<{result: string}>('POST', '/api/push/test', {}).then(got => {
     toast(got.result === 'ok' ? 'Sent. It should show up here in a moment.' : got.result === 'gone' ? 'This device no longer takes notifications. Turn them on again.' : got.result === 'off' ? 'Notifications aren’t on for this device.' : 'The notification service didn’t take it. Try again in a while.', got.result !== 'ok');
     return got.result === 'gone' ? live.reload() : undefined;}, fail(toast)).finally(() => setBusy(false));};
   const elsewhere = others > 0 && <p className="muted small push-others">Also on {others === 1 ? 'one other device' : `${others} other devices`}{who ? '' : <>, listed under <a className="link" href="#/account">your account</a></>}.</p>;
   if (on) return <div className="push-device">
     <Setting title="This device" hint="Notifications are on here."><span className="row-actions"><button type="button" className="ghost small" disabled={busy} onClick={test}>Send a test</button><Switch label="Notifications on this device" checked disabled={busy} onChange={stop}/></span></Setting>
-    {<div className="push-kinds">{(who ? MEMBER_KINDS : HUB_KINDS).map(kind => <Setting key={kind.id} title={kind.title}><Switch label={kind.title} checked={!off.includes(kind.id)} disabled={busy} onChange={on => kinds(kind.id, on)}/></Setting>)}</div>}
+    {/* (A kind off until turned on is kept as '+<id>' while on: src/data.ts, MEMBER_KINDS, optIn.) */}
+    {<div className="push-kinds">{(who ? MEMBER_KINDS : HUB_KINDS as readonly {id: string; title: string; optIn?: true}[]).map(kind => {const held = kind.optIn ? `+${kind.id}` : kind.id, shown = kind.optIn ? off.includes(held) : !off.includes(held);
+      return <Setting key={kind.id} title={kind.title} hint={kind.optIn ? 'Off until you turn it on' : undefined}><Switch label={kind.title} checked={shown} disabled={busy} onChange={on => kinds(held, on, kind.optIn ? on : !on)}/></Setting>;})}</div>}
     {elsewhere}
   </div>;
   return <div className="push-device">

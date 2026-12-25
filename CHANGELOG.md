@@ -4,6 +4,30 @@ Newest first. Dates are the commit dates on `main`.
 
 ## 2026-12-25
 
+- A profile PIN typed wrong on a shared TV now waits longer each time instead of allowing tries every ten minutes. Five wrong PINs
+  go by, since a TV remote makes mistakes easy; then the next try waits a minute, then 5 minutes, then 15, then an hour after each
+  one, on every TV of that circle, and the TV says how long. The right PIN ends it, and so does a day with no wrong one. Nothing ever
+  locks for good. If someone else’s guesses put your profile in a wait, your **Connect** says so beside that circle with **Clear it**;
+  a new PIN clears it too, and whoever runs the hub can clear it from your page. At the ninth wrong PIN in a row you get one
+  notification, under its own switch, **Someone got your PIN wrong**. learned:D-PE-9.
+- The top of your own page now has **Needs a look** when something is yours to put right: your PIN waiting (with **Clear it**),
+  Trakt needing you to sign in again or refusing your account, an app not sending your progress, or a player left on one spot. Each
+  line is what your notifications would say, and it goes once it’s put right. Only you see it. learned:D-NT-8.
+- A new notification you can turn on: **Your profile opened on a circle TV**, sent when someone picks your profile on a shared TV,
+  with a way to change or set your PIN. It’s off on every device until you turn it on. learned:D-NT-4.
+- Your **Connect** now lists each shared TV of your circles under **Signed in**, apart from your own apps: “On you now”, “Last on you
+  2 days ago”, or “Not on you yet”, so you can see everywhere your profile can be opened. It never says who else uses a TV. Under a
+  TV that was last on you, **Wasn’t you? Set a PIN** (or **Change your PIN**, if you have one) opens your PIN. learned:D-PE-10.
+- Signing yourself out no longer signs a shared TV out of its circle. **Sign out** on a TV that is on you, **Sign out everywhere**,
+  and a new app password now send a circle TV on you back to its profile picker, still signed in to the circle, and leave one on
+  anyone else alone. To sign a TV out of a circle altogether, whoever manages the circle presses **Sign out** beside it on the
+  circle’s card; **Rotate** still signs out every TV. Removing someone from the hub sends their circle TVs back to the picker too.
+  learned:D-PE-11.
+- A circle whoever runs the hub made now stays theirs. When its last manager is removed from the hub, only that role goes; it no
+  longer passes to a member, it needs no manager of its own, and it stays even with nobody in it. A circle a member made still passes
+  to the person who has been in it longest, who is now told. learned:D-PE-12.
+- You now get a notification when you’re made a circle’s manager, saying who made you one, or when a circle is handed to you because
+  its last manager left the hub. Its switch is **Made a circle manager**. learned:D-NT-4.
 - **Hub → Status → Background work** now says it is falling behind only when work someone is waiting for had to wait. Each run of
   the background work goes to one job, and some jobs are there to use the runs nothing else needs: making fresh copies of Homes,
   keeping history safe, looking up ratings, the weekly looks. Before, any run that did anything counted, so a hub whose spare runs went

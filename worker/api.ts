@@ -3,6 +3,7 @@
 import {AVATAR_GALLERY_URL, AVATAR_MANIFEST_MAX, AVATAR_SOURCES_MAX, isAvatarUrl} from '../src/avatars';
 import {NO_ANSWER, carry, plan, sendingSince, synced} from './carry';
 import {skip, skippedOf} from './drift';
+import type {OwnNeed} from '../src/data';
 import {ACCENTS, HUB_KINDS, HUB_NEED, LEFT_SAID, MEMBER_KINDS, busySaid, heardNow, movedOn, hubNeedsOf, hubReached, inAbout, leftOf, needsOf as needsOfPeople, actsOn, untilReset, SIGNIN_LAST} from '../src/data';
 import {FOR_YOU_KINDS, PAUSED_HEARD, PICKABLE, SHELF_TITLES, WAS, current as currentRows, defaultAddons, defaultRows, defaultSettings, isPlace, PLACE_SHOWN, STARTING_BUDGET, AUDIO_MODES, SUBTITLE_MODES, WATCHED, labelNamed, pickable, storedWatched, slug, traktRows} from '../src/data';
 import {sentKindOf, yearShown} from '../src/data';
@@ -11,7 +12,7 @@ import {PICK_ORDER, START, changesFrom, groupHome, groupsInOrder, hubHome, ownOn
 import type {Addon, FolderChange, HomeChange, Hub, Kept, Overrides, Row, Settings} from '../src/data';
 import {settle, unsettledIn} from './homes';
 import type {Player} from './members';
-import {PIN_NOTES, circleInNote, circleOutNote} from './members';
+import {PIN_NOTES, circleInNote, circleOutNote, linesOf, managerNote} from './members';
 import {challenge, created, firstUse, signed} from './passkeys';
 import type {Scope} from './passkeys';
 import {BEHIND, HOME_BEHIND, HUB_OWNER, SUBSOURCE, REFUSED, REFUSED_SAYS, SETUPS, SETUPS_OWNER, SETUPS_VERSION, behindAll, leftShown, previews, refusedKind, readyNext, removePlayers, syncInTurn, tryServer, unlisted, unlistedHome} from './native';
@@ -19,7 +20,7 @@ import {FAILOVER, NOTIFY, homesAfter, keptOf, namer, needsOf, sendAddress, sendT
 import {KEEP, failingOf, healthKey, healthQuery, healthsOf, nextOf} from './tiers';
 import type {Healths, Side} from './tiers';
 import {NOTICE, NOTICE_PAGE, callNow, cleanAddress, changed as homeChanged} from './notice';
-import {copied, forgetHub, forgetSeats, notMe, SIGNIN_FAILING} from './front';
+import {PIN_FORGET, PIN_FREE, copied, forgetHub, forgetSeats, notMe, pinWait, wasOn, SIGNIN_FAILING} from './front';
 import {reportStops} from './stops';
 import {leftBehind, look} from './look';
 import {appRows} from './approws';
@@ -233,7 +234,7 @@ interface PersonData {rows: Row[] | null; home?: HomeChange[]; picks?: Record<st
 interface HubRow {id: string; code: string; owner: string; data: string; version: number}
 interface GroupRow {id: string; name: string; data: string; version: number}
 interface PersonRow {id: string; grp: string; name: string; data: string; joined: number; paused: number; version: number; created?: number; left_at?: number; together_open?: number}
-interface DeviceRow {ref: string; person: string; app: string; name: string; seen: number; place: string; net: string}
+interface DeviceRow {ref: string; person: string; app: string; name: string; seen: number; place: string; net: string; circle?: string}
 /* A person's sign-in for their player apps, kept sealed (secrets 'signin'). Ones kept before 9 Dec 2026 also hold a six-digit `pin`, made
    for every person and never asked for at sign-in: it is gone (the owner, 9 Dec), never read or sent, and dropped as each is next written;
    what is stored is never rewritten just to remove it. */
@@ -265,7 +266,7 @@ const personDto = (row: PersonRow, devices: DeviceRow[], ready: boolean, history
   ready, history, listsName, moving, listsKept, played, matching, hearts, ...(fetched ? {fetched} : {}),
   id: row.id, name: row.name, groupId: row.grp, joined: !!row.joined, paused: !!row.paused, ...(row.left_at ? {left: row.left_at} : {}), ...(JSON.parse(row.data) as PersonData), v: row.version,
   // Sign-in details are never part of what a page loads; they are asked for one person at a time.
-  password: '', devices: devices.filter(device => device.person === row.id).map(device => ({id: device.ref, app: device.app || 'Player app', name: device.name || 'A device', seen: ago(device.seen), place: device.place, net: device.net})),
+  password: '', devices: devices.filter(device => device.person === row.id).map(device => ({id: device.ref, app: device.app || 'Player app', name: device.name || 'A device', seen: ago(device.seen), place: device.place, net: device.net, ...(device.circle ? {circle: device.circle} : {})})),
 });
 
 /* ---------- who is asking ---------- */
@@ -475,6 +476,12 @@ const silentOf = (rows: unknown[]) => {
    not from USED_FROM: theirs is weighed against what is left of their own limit, and told after a while regardless (learned:D-NT-2). `paused` is the hub's one rule for playing nothing now (util.ts, pausedOf,
    as pausedSql): their own pause, their group's, or having left. Within this hub's look, by person. */
 export interface Usage {id: string; count: number; limit: number; paused: boolean; left: boolean; refused?: number; players?: Player[]}
+/* A person's players left on one spot and still reporting often, from sittingsOf with `often`: the one rule for their notifications
+   (members.ts) and their own Needs a look (state). */
+const playersOf = (sittings: unknown[], person: string, time: number): Player[] => (sittings as {person: string; device: string; updated: number; often?: number; rest?: number; stuck?: 1}[])
+  .filter(play => play.person === person && play.often && play.rest && heardNow(play as Parameters<typeof heardNow>[0], time)).map(play => ({device: play.device, since: play.rest!, heard: play.updated, reports: play.often!, ...(play.stuck ? {stuck: true} : {})}));
+// The kinds of a member's own lines their own Needs a look shows: the ones theirs to put right (the limits are not: learned:D-NT-8).
+const OWN_KINDS = ['trakt', 'refused', 'silent', 'paused'];
 export async function needsNow(env: Env, hub: {id: string; data: string}, time: number, usage?: Usage[]): Promise<{person: {id: string; name: string}; key: string; text: string; left?: true}[]> {
   const data = JSON.parse(hub.data) as HubData;
   const [people, groups, ready, traktLinks, syncs, tolds, levels, owed, counts, silent, facts, readRows, appRows, refusedRows, signins] = await env.DB.batch([
@@ -516,7 +523,7 @@ export async function needsNow(env: Env, hub: {id: string; data: string}, time: 
   const busy = busyOf(env, counts.results as CountRow[], hub.id), own = (key: string, text: string) => ({person: {id: HUB_OWNER, name: ''}, key, text});
   const when = inAbout(untilReset(time)), sittings = await sittingsOf(env, hub.id, undefined, time, time, null, !!usage), left = leftOf(sittings, time);
   // (Each left player's `rest`, since when it has been at that spot, and `stuck` when it says it plays: sittingsOf, `often`.)
-  if (usage) for (const one of usage) {const mine = (sittings as {person: string; device: string; updated: number; often?: number; rest?: number; stuck?: 1}[]).filter(play => play.person === one.id && play.often && play.rest && heardNow(play as Parameters<typeof heardNow>[0], time)); if (mine.length) one.players = mine.map(play => ({device: play.device, since: play.rest!, heard: play.updated, reports: play.often!, ...(play.stuck ? {stuck: true} : {})}));}
+  if (usage) for (const one of usage) {const players = playersOf(sittings, one.id, time); if (players.length) one.players = players;}
   return [...(reached ? [own(HUB_NEED, hubReached(when))] : []), ...(busy ? [own(`busy ${new Date(time * 1000).toISOString().slice(0, 10)}`, busySaid(busy, when))] : []),
     // (The database's line once a day, by the day, as the busy day's: reads.ts.)
     ...hubNeedsOf({late, backupAt: fact?.backupAt, made: fact?.created, reads: (reads => reads?.past ? {share: reads.share, when} : null)(readsOf(env, readRows.results)), traktApp: appOf(appRows.results)}, time * 1000).map(one => own(one.key === 'reads' ? `reads ${new Date(time * 1000).toISOString().slice(0, 10)}` : one.key, one.text)),
@@ -599,7 +606,7 @@ const dropCircle = (env: Env, hub: string, id: string) => [
   env.DB.prepare('DELETE FROM circle_links WHERE hub = ? AND circle = ?').bind(hub, id), env.DB.prepare('DELETE FROM circle_members WHERE hub = ? AND circle = ?').bind(hub, id),
   env.DB.prepare('DELETE FROM circle_managers WHERE hub = ? AND circle = ?').bind(hub, id),
   env.DB.prepare('DELETE FROM devices WHERE hub = ? AND circle = ?').bind(hub, id), env.DB.prepare('DELETE FROM circles WHERE hub = ? AND id = ?').bind(hub, id),
-  env.DB.prepare("DELETE FROM secrets WHERE hub = ? AND owner = ? AND kind = 'invite'").bind(hub, `#circle:${id}`),
+  env.DB.prepare("DELETE FROM secrets WHERE hub = ? AND owner = ? AND kind = 'invite'").bind(hub, `#circle:${id}`), env.DB.prepare('DELETE FROM circle_seen WHERE hub = ? AND circle = ?').bind(hub, id),
 ];
 async function circleFor(env: Env, who: Who, id: string) {
   const hub = who.hub.id, row = await env.DB.prepare('SELECT id, name, login, owner, created FROM circles WHERE hub = ? AND id = ?').bind(hub, id).first<CircleRow>() ?? bad(404, 'That circle is gone.');
@@ -619,47 +626,79 @@ async function circleIn(env: Env, hub: string, got: {row: CircleRow; managers: s
   const note = circleInNote(chosenName(one.name, one.alias), got.row.name, invited);
   for (const manager of got.managers.filter(id => id !== person)) await pushTo(env, hub, manager, {...note, ttl: 86400, urgency: 'normal'}, undefined, 'circle-in', {key: `circle-in ${got.row.id} ${person}`});
 }
+/* A circle's TVs, as each viewer is shown them (owner, 25 Dec: learned:D-PE-10): every line signed in with its login, on someone or waiting
+   at its picker, by its handle (`ref`), most lately used first. A member is told whether one is on them now (`on`, their own id) and when
+   it last was (`last`, theirs alone), never who else uses it or when; whoever manages the circle is told too when each was last used
+   (`seen`) and which wait at the picker; whoever runs the hub (`mine` null) is told who is on each and when each person last was, as
+   their Connect pages say it. */
+type TvRow = {circle: string; ref: string; name: string; app: string; seen: number; person: string};
+const tvsOf = (rows: TvRow[], seen: {circle: string; tv: string; person: string; at: number}[], mine: string | null | undefined) => (circle: string, manages: boolean) => {
+  const lines = new Map<string, TvRow>();
+  for (const row of rows) if (row.circle === circle && (!lines.has(row.ref) || row.person)) lines.set(row.ref, row);
+  return [...lines.values()].map(row => {
+    const was = seen.filter(one => one.circle === circle && one.tv === row.ref), used = Math.max(row.seen, ...was.map(one => one.at)), own = was.filter(one => mine == null || one.person === mine);
+    const on = row.person && (mine == null || row.person === mine) ? row.person : '';
+    return {used, tv: {id: row.ref, name: row.name || 'A device', app: row.app || 'Player app', ...(on ? {on} : {}), ...(own.length ? {last: Object.fromEntries(own.map(one => [one.person, one.at]))} : {}),
+      ...(manages && used > 0 ? {seen: used} : {}), ...(manages && !row.person ? {picker: true as const} : {})}};
+  }).sort((a, b) => b.used - a.used || a.tv.name.localeCompare(b.tv.name)).map(one => one.tv);
+};
 const circleVisible = (row: CircleRow, members: CircleMemberRow[], mine: string | null | undefined) => !mine || row.owner === mine || members.some(member => member.person === mine);
-/* Clean up what a person manages or belongs to when they are removed from the hub: a circle they managed passes to its earliest other
-   manager, or another member becomes manager; a circle with no one else goes. Their memberships, manager rows, invitations and PIN go;
-   only their own circle devices are signed out. Returns the writes and whose app seats to forget. */
+/* Clean up what a person manages or belongs to when they are removed from the hub. A circle they managed with other managers keeps
+   them. One the hub made (owner '#hub') stays the hub's: only their role goes, as whoever runs the hub manages it anyway, and it stays
+   even with nobody left in it (owner, 25 Dec: learned:D-PE-12). One a member made passes to whoever has been in it longest, who becomes
+   its manager and owner and is told (members.ts, managerNote); one with nobody else in it goes. Their memberships, manager rows,
+   invitations and PIN go; every circle TV on them goes back to its profile picker, still signed in to the circle (keepCirclePicker).
+   Returns the writes, whose app seats to forget, and who to tell once the writes are done. */
 async function forgetCircles(env: Env, hub: string, id: string) {
-  const writes: D1PreparedStatement[] = [], forget = new Set<string>([id]);
-  const managed = await env.DB.prepare('SELECT DISTINCT circle FROM circle_managers WHERE hub = ? AND person = ?').bind(hub, id).all<{circle: string}>();
-  for (const {circle} of managed.results) {
+  const writes: D1PreparedStatement[] = [], forget = new Set<string>([id]), dropped = new Set<string>(), told: {person: string; circle: string}[] = [];
+  const managed = await env.DB.prepare('SELECT DISTINCT m.circle, c.owner, c.name FROM circle_managers m JOIN circles c ON c.hub = m.hub AND c.id = m.circle WHERE m.hub = ? AND m.person = ?').bind(hub, id).all<{circle: string; owner: string; name: string}>();
+  for (const {circle, owner, name} of managed.results) {
     const remaining = await env.DB.prepare('SELECT person FROM circle_managers WHERE hub = ? AND circle = ? AND person <> ? ORDER BY added, person LIMIT 1').bind(hub, circle, id).first<{person: string}>();
-    if (remaining) {writes.push(env.DB.prepare('DELETE FROM circle_managers WHERE hub = ? AND circle = ? AND person = ?').bind(hub, circle, id)); continue;}
-    const next = await env.DB.prepare('SELECT p.id FROM circle_members m JOIN people p ON p.hub = m.hub AND p.id = m.person WHERE m.hub = ? AND m.circle = ? AND m.person <> ? AND p.left_at = 0 ORDER BY m.position, m.joined, m.person LIMIT 1').bind(hub, circle, id).first<{id: string}>();
-    if (next) writes.push(env.DB.prepare('DELETE FROM circle_managers WHERE hub = ? AND circle = ? AND person = ?').bind(hub, circle, id),
-      env.DB.prepare('INSERT OR IGNORE INTO circle_managers (hub, circle, person, added) VALUES (?, ?, ?, ?)').bind(hub, circle, next.id, now()),
-      env.DB.prepare('UPDATE circles SET owner = ? WHERE hub = ? AND id = ?').bind(next.id, hub, circle));
-    else {
+    if (remaining || owner === HUB_OWNER) {writes.push(env.DB.prepare('DELETE FROM circle_managers WHERE hub = ? AND circle = ? AND person = ?').bind(hub, circle, id)); continue;}
+    // In it longest: the earliest to join, then the picker's order.
+    const next = await env.DB.prepare('SELECT p.id FROM circle_members m JOIN people p ON p.hub = m.hub AND p.id = m.person WHERE m.hub = ? AND m.circle = ? AND m.person <> ? AND p.left_at = 0 ORDER BY m.joined, m.position, m.person LIMIT 1').bind(hub, circle, id).first<{id: string}>();
+    if (next) {
+      writes.push(env.DB.prepare('DELETE FROM circle_managers WHERE hub = ? AND circle = ? AND person = ?').bind(hub, circle, id),
+        env.DB.prepare('INSERT OR IGNORE INTO circle_managers (hub, circle, person, added) VALUES (?, ?, ?, ?)').bind(hub, circle, next.id, now()),
+        env.DB.prepare('UPDATE circles SET owner = ? WHERE hub = ? AND id = ?').bind(next.id, hub, circle));
+      told.push({person: next.id, circle: name});
+    } else {
       const people = await env.DB.prepare('SELECT DISTINCT person FROM circle_members WHERE hub = ? AND circle = ?').bind(hub, circle).all<{person: string}>();
       for (const one of people.results) forget.add(one.person);
-      writes.push(...dropCircle(env, hub, circle));
+      writes.push(...dropCircle(env, hub, circle)); dropped.add(circle);
     }
   }
-  const left = await env.DB.prepare('SELECT DISTINCT circle FROM circle_members WHERE hub = ? AND person = ? UNION SELECT DISTINCT circle FROM devices WHERE hub = ? AND person = ? UNION SELECT DISTINCT circle FROM circle_managers WHERE hub = ? AND person = ?').bind(hub, id, hub, id, hub, id).all<{circle: string}>();
-  for (const one of left.results) if (one.circle) writes.push(env.DB.prepare('DELETE FROM devices WHERE hub = ? AND circle = ? AND person = ?').bind(hub, one.circle, id));
-  writes.push(env.DB.prepare('DELETE FROM circle_members WHERE hub = ? AND person = ?').bind(hub, id), env.DB.prepare('DELETE FROM circle_managers WHERE hub = ? AND person = ?').bind(hub, id), env.DB.prepare('DELETE FROM circle_invites WHERE hub = ? AND (person = ? OR by = ?)').bind(hub, id, id), env.DB.prepare('DELETE FROM person_pins WHERE hub = ? AND person = ?').bind(hub, id));
-  return {writes, forget: [...forget]};
+  // (A circle that goes takes its TVs with it: dropCircle.)
+  writes.push(...await keepCirclePicker(env, hub, id, {except: [...dropped]}));
+  writes.push(env.DB.prepare('DELETE FROM circle_members WHERE hub = ? AND person = ?').bind(hub, id), env.DB.prepare('DELETE FROM circle_managers WHERE hub = ? AND person = ?').bind(hub, id), env.DB.prepare('DELETE FROM circle_invites WHERE hub = ? AND (person = ? OR by = ?)').bind(hub, id, id), env.DB.prepare('DELETE FROM person_pins WHERE hub = ? AND person = ?').bind(hub, id), env.DB.prepare('DELETE FROM circle_seen WHERE hub = ? AND person = ?').bind(hub, id));
+  return {writes, forget: [...forget], told};
 }
-/* A member who leaves or is removed stops playing at once, but their device keeps the circle login as a picker gate: the remaining
-   people can be picked without signing in again. Other members' devices are untouched. */
+/* A circle TV on someone, sent back to its circle's profile picker: it stops playing as them at once, but keeps the circle login as a
+   picker gate (the same token and the same handle, its `ref`), so anyone in the circle can be picked without signing in again, and when it
+   was last on them is kept (wasOn). Only a TV on them now: one on someone else, or at the picker, is not theirs and is left as it is
+   (owner, 25 Dec: learned:D-PE-11). All of theirs, or those of one circle, or one TV (`ref`); `except`: circles left alone. */
 const CIRCLE_PICKER_FOR = 30 * 86400;
-async function keepCirclePicker(env: Env, hub: string, circle: string, person: string) {
-  const rows = await env.DB.prepare('SELECT id, device, app, name, created FROM devices WHERE hub = ? AND circle = ? AND person = ?').bind(hub, circle, person).all<{id: string; device: string; app: string; name: string; created: number}>();
+async function keepCirclePicker(env: Env, hub: string, person: string, only: {circle?: string; ref?: string; except?: string[]} = {}) {
+  const rows = await env.DB.prepare("SELECT id, ref, circle, device, app, name, created FROM devices WHERE hub = ?1 AND person = ?2 AND circle <> '' AND (?3 = '' OR circle = ?3) AND (?4 = '' OR ref = ?4)")
+    .bind(hub, person, only.circle ?? '', only.ref ?? '').all<{id: string; ref: string; circle: string; device: string; app: string; name: string; created: number}>();
   const at = now(), expires = at + CIRCLE_PICKER_FOR;
-  return [
-    ...rows.results.map(row => env.DB.prepare('INSERT OR REPLACE INTO circle_gates (id, hub, circle, device, app, name, expires, created) VALUES (?, ?, ?, ?, ?, ?, ?, ?)').bind(row.id, hub, circle, row.device, row.app, row.name, expires, row.created || at)),
-    env.DB.prepare('DELETE FROM devices WHERE hub = ? AND circle = ? AND person = ?').bind(hub, circle, person),
-  ];
+  return rows.results.filter(row => !only.except?.includes(row.circle)).flatMap(row => [wasOn(env, hub, row.id, at),
+    env.DB.prepare('INSERT OR REPLACE INTO circle_gates (id, hub, circle, device, app, name, expires, created, ref) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)').bind(row.id, hub, row.circle, row.device, row.app, row.name, expires, row.created || at, row.ref),
+    env.DB.prepare('DELETE FROM devices WHERE id = ? AND hub = ?').bind(row.id, hub)]);
 }
+/* The count of wrong PINs on someone's profile (front.ts, pinOpens), in every circle they are in, or one: gone, and any wait with it. */
+const pinTriesCleared = (env: Env, hub: string, person: string, circle?: string) => env.DB.prepare("DELETE FROM attempts WHERE key IN (SELECT 'circle-pin:' || ?1 || ':' || circle || ':' || ?2 FROM circle_members WHERE hub = ?1 AND person = ?2 AND (?3 = '' OR circle = ?3))").bind(hub, person, circle ?? '');
+/* A person's own sign-outs (Sign out on a device under Connect, Sign out everywhere, a new app password, leaving the hub) reach only their
+   own sessions (owner, 25 Dec: learned:D-PE-11): each app signed in as them is signed out, and each circle TV on them goes back to its
+   picker (keepCirclePicker). `ref`: one device alone. */
+const signedOut = async (env: Env, hub: string, person: string, ref?: string) => [...await keepCirclePicker(env, hub, person, ref ? {ref} : {}),
+  ref ? env.DB.prepare("DELETE FROM devices WHERE hub = ? AND person = ? AND ref = ? AND circle = ''").bind(hub, person, ref) : env.DB.prepare("DELETE FROM devices WHERE hub = ? AND person = ? AND circle = ''").bind(hub, person)];
 /* Rotate a circle's password (the username stays) and let go of every gate and person token it issued. */
 async function rotateCircle(env: Env, hub: string, circle: CircleRow) {
   const password = newPassword(), pass = await hashPassword(password), shown = await seal(env, `circle-pass:${hub}/${circle.id}`, password);
   const people = await env.DB.prepare('SELECT DISTINCT person FROM devices WHERE hub = ? AND circle = ? UNION SELECT person FROM circle_members WHERE hub = ? AND circle = ?').bind(hub, circle.id, hub, circle.id).all<{person: string}>();
-  await env.DB.batch([env.DB.prepare('UPDATE circles SET pass = ?, shown = ? WHERE hub = ? AND id = ?').bind(pass, shown, hub, circle.id), env.DB.prepare('DELETE FROM circle_gates WHERE hub = ? AND circle = ?').bind(hub, circle.id), env.DB.prepare('DELETE FROM devices WHERE hub = ? AND circle = ?').bind(hub, circle.id)]);
+  await env.DB.batch([env.DB.prepare('UPDATE circles SET pass = ?, shown = ? WHERE hub = ? AND id = ?').bind(pass, shown, hub, circle.id), env.DB.prepare('DELETE FROM circle_gates WHERE hub = ? AND circle = ?').bind(hub, circle.id), env.DB.prepare('DELETE FROM devices WHERE hub = ? AND circle = ?').bind(hub, circle.id),
+    env.DB.prepare('DELETE FROM circle_seen WHERE hub = ? AND circle = ?').bind(hub, circle.id)]);
   for (const one of people.results) forgetSeats(hub, one.person);
   return {username: circle.login, password};
 }
@@ -773,17 +812,19 @@ async function circleAction(request: Request, env: Env, who: Who, id: string | u
   if (action === 'leave' && method === 'POST') {
     if (!got.member) bad(404, 'You are not in this circle.');
     const person = who.person ?? bad(403, 'Only a member can leave a circle.');
-    const others = got.members.filter(member => member.person !== person), lastManager = got.managers.includes(person) && got.managers.length <= 1;
-    if (!others.length) {
+    // (A circle the hub made needs no manager of its own: whoever runs the hub manages it. learned:D-PE-12)
+    const others = got.members.filter(member => member.person !== person), lastManager = row.owner !== HUB_OWNER && got.managers.includes(person) && got.managers.length <= 1;
+    if (!others.length && row.owner !== HUB_OWNER) {
       await env.DB.batch(dropCircle(env, hub, id));
       for (const member of got.members) forgetSeats(hub, member.person);
       return {};
     }
     if (lastManager) bad(409, 'You are the last manager. Make someone else a manager before you leave.');
     await env.DB.batch([
-      ...await keepCirclePicker(env, hub, id, person),
+      ...await keepCirclePicker(env, hub, person, {circle: id}),
       env.DB.prepare('DELETE FROM circle_members WHERE hub = ? AND circle = ? AND person = ?').bind(hub, id, person),
       env.DB.prepare('DELETE FROM circle_managers WHERE hub = ? AND circle = ? AND person = ?').bind(hub, id, person),
+      env.DB.prepare('DELETE FROM circle_seen WHERE hub = ? AND circle = ? AND person = ?').bind(hub, id, person),
     ]);
     forgetSeats(hub, person);
     return {};
@@ -806,18 +847,20 @@ async function circleAction(request: Request, env: Env, who: Who, id: string | u
     if (!got.members.some(member => member.person === rest)) bad(404, 'They are not in this circle.');
     // Taken out by someone else, they are told who (members.ts, circleOutNote; owner, 25 Dec: learned:D-NT-4); never for leaving themselves.
     const told = rest === who.person ? async () => {} : async () => {const by = who.person ? got.members.find(member => member.person === who.person) : null; await pushTo(env, hub, rest, {...circleOutNote(got.row.name, by ? chosenName(by.name, by.alias) : ''), ttl: 86400, urgency: 'normal'}, undefined, 'circle-out', {key: `circle-out ${id}`});};
+    // (One the hub made stays, empty, for whoever runs the hub to fill again or delete: learned:D-PE-12.)
     const others = got.members.filter(member => member.person !== rest);
-    if (!others.length) {
+    if (!others.length && row.owner !== HUB_OWNER) {
       await env.DB.batch(dropCircle(env, hub, id));
       for (const member of got.members) forgetSeats(hub, member.person);
       await told();
       return {};
     }
-    if (got.managers.includes(rest) && got.managers.length <= 1) bad(409, 'A circle needs at least one manager. Make someone else a manager first.');
+    if (row.owner !== HUB_OWNER && got.managers.includes(rest) && got.managers.length <= 1) bad(409, 'A circle needs at least one manager. Make someone else a manager first.');
     await env.DB.batch([
-      ...await keepCirclePicker(env, hub, id, rest),
+      ...await keepCirclePicker(env, hub, rest, {circle: id}),
       env.DB.prepare('DELETE FROM circle_members WHERE hub = ? AND circle = ? AND person = ?').bind(hub, id, rest),
       env.DB.prepare('DELETE FROM circle_managers WHERE hub = ? AND circle = ? AND person = ?').bind(hub, id, rest),
+      env.DB.prepare('DELETE FROM circle_seen WHERE hub = ? AND circle = ? AND person = ?').bind(hub, id, rest),
     ]);
     forgetSeats(hub, rest);
     await told();
@@ -827,13 +870,19 @@ async function circleAction(request: Request, env: Env, who: Who, id: string | u
     if (!canManage) bad(403, 'Only whoever manages this circle can make someone a manager.');
     const person = typeof body.person === 'string' ? body.person.trim() : '';
     if (!person || !got.members.some(member => member.person === person)) bad(404, 'They are not in this circle.');
-    await env.DB.prepare('INSERT OR IGNORE INTO circle_managers (hub, circle, person, added) VALUES (?, ?, ?, ?)').bind(hub, id, person, now()).run();
+    const made = await env.DB.prepare('INSERT OR IGNORE INTO circle_managers (hub, circle, person, added) VALUES (?, ?, ?, ?)').bind(hub, id, person, now()).run();
+    // Told they manage it now, and by whom (members.ts, managerNote; owner, 25 Dec: learned:D-NT-4): once, as it happens; never someone who
+    // managed it already.
+    if (made.meta.changes && person !== who.person) {
+      const by = who.person ? got.members.find(member => member.person === who.person) : null;
+      await pushTo(env, hub, person, {...managerNote(got.row.name, by ? chosenName(by.name, by.alias) : ''), ttl: 86400, urgency: 'normal'}, undefined, 'circle-manager', {key: `circle-manager ${id}`});
+    }
     return {};
   }
   if (action === 'managers' && rest && method === 'DELETE') {
     if (!canManage) bad(403, 'Only whoever manages this circle can remove a manager.');
     if (!got.managers.includes(rest)) bad(404, 'They are not a manager of this circle.');
-    if (got.managers.length <= 1) bad(409, 'A circle needs at least one manager. Make someone else a manager first.');
+    if (row.owner !== HUB_OWNER && got.managers.length <= 1) bad(409, 'A circle needs at least one manager. Make someone else a manager first.');
     await env.DB.prepare('DELETE FROM circle_managers WHERE hub = ? AND circle = ? AND person = ?').bind(hub, id, rest).run();
     return {};
   }
@@ -842,6 +891,15 @@ async function circleAction(request: Request, env: Env, who: Who, id: string | u
     const sent = Array.isArray(body.members) ? body.members.filter((one): one is string => typeof one === 'string') : [];
     const current = got.members.map(member => member.person), wanted = [...new Set(sent)].filter(id => current.includes(id)), order = [...wanted, ...current.filter(id => !wanted.includes(id))];
     await env.DB.batch(order.map((person, at) => env.DB.prepare('UPDATE circle_members SET position = ? WHERE hub = ? AND circle = ? AND person = ?').bind(at, hub, id, person)));
+    return {};
+  }
+  // Signing one of the circle's TVs out of it altogether (learned:D-PE-11): whoever manages it, or whoever runs the hub. Its app signs in to
+  // the circle again with the circle's login; Rotate is how to keep it out.
+  if (action === 'tvs' && rest && method === 'DELETE') {
+    if (!canManage) bad(403, 'Only whoever manages this circle can sign its TVs out.');
+    const done = await env.DB.batch([env.DB.prepare('DELETE FROM devices WHERE hub = ? AND circle = ? AND ref = ?').bind(hub, id, rest), env.DB.prepare('DELETE FROM circle_gates WHERE hub = ? AND circle = ? AND ref = ?').bind(hub, id, rest),
+      env.DB.prepare('DELETE FROM circle_seen WHERE hub = ? AND circle = ? AND tv = ?').bind(hub, id, rest)]);
+    if (!done[0].meta.changes && !done[1].meta.changes) bad(404, 'That TV is signed out of this circle already.');
     return {};
   }
   if (action === 'rotate' && method === 'POST') {
@@ -886,10 +944,10 @@ async function state(env: Env, given: Who) {
   // Every Home in the hub kept as its changes before a page reads it, so the page only ever works on those (homes.ts).
   const who = await unsettledIn(env, given.hub.id, given.hub.data) ? {...given, hub: {...given.hub, data: await settle(env, given.hub.id)}} : given;
   const hub = who.hub, data = JSON.parse(hub.data) as HubData, mine = who.person;
-  const [groups, people, devices, owner, ready, keys, passkeys, traktLinks, listKeys, jobs, plays, picked, shelves, seeNows, syncs, waits, tolds, favs, passkeyCounts, levels, counts, rate, shares, trouble, kept, streamed, owedRows, silentRows, signinRows, readRows, appRows, pushRows, circleRows, memberRows, managerRows, inviteRows, pinRows, addonRows, ...queued] = await env.DB.batch([
+  const [groups, people, devices, owner, ready, keys, passkeys, traktLinks, listKeys, jobs, plays, picked, shelves, seeNows, syncs, waits, tolds, favs, passkeyCounts, levels, counts, rate, shares, trouble, kept, streamed, owedRows, silentRows, signinRows, readRows, appRows, pushRows, circleRows, memberRows, managerRows, inviteRows, pinRows, addonRows, tvRows, tvSeenRows, pinWaitRows, ownCount, ownRefused, ...queued] = await env.DB.batch([
     env.DB.prepare('SELECT id, name, data, version FROM groups WHERE hub = ? ORDER BY created, id').bind(hub.id),
     mine ? env.DB.prepare('SELECT id, grp, name, data, joined, paused, version, theme, accent FROM people WHERE hub = ? AND id = ?').bind(hub.id, mine) : env.DB.prepare('SELECT id, grp, name, data, joined, paused, version, created, left_at, together_open FROM people WHERE hub = ? ORDER BY created, id').bind(hub.id),
-    mine ? env.DB.prepare('SELECT ref, person, app, name, seen, place, net FROM devices WHERE hub = ? AND person = ? ORDER BY seen DESC').bind(hub.id, mine) : env.DB.prepare('SELECT ref, person, app, name, seen, place, net FROM devices WHERE hub = ? ORDER BY seen DESC').bind(hub.id),
+    mine ? env.DB.prepare('SELECT ref, person, app, name, seen, place, net, circle FROM devices WHERE hub = ? AND person = ? ORDER BY seen DESC').bind(hub.id, mine) : env.DB.prepare('SELECT ref, person, app, name, seen, place, net, circle FROM devices WHERE hub = ? ORDER BY seen DESC').bind(hub.id),
     env.DB.prepare('SELECT name FROM accounts WHERE id = ?').bind(hub.owner),
     env.DB.prepare("SELECT owner, kind FROM secrets WHERE hub = ? AND kind IN ('upstream', 'upstream-aiom')").bind(hub.id),
     env.DB.prepare("SELECT kind, CASE WHEN kind = 'key:mdblist' THEN value END AS value FROM secrets WHERE hub = ? AND owner = ? AND kind IN ('key:tmdb', 'key:mdblist', 'key:posters', 'key:subsource', ?, ?)").bind(hub.id, HUB_OWNER, NOTICE_PAGE, NOTIFY),
@@ -972,7 +1030,8 @@ async function state(env: Env, given: Who) {
     // A copy of their history owed for over a day to a setup made again that has not taken it in (history.ts): since when, never what.
     owedQuery(env, hub.id, mine ?? null),
     // An app of someone's that stopped reporting plays (silentQuery), for the manager's Needs a look.
-    mine ? env.DB.prepare('SELECT 1 WHERE 0') : silentQuery(env, hub.id, null),
+    // (A member's own too, for their own Needs a look alone: their page's people never carry it.)
+    silentQuery(env, hub.id, mine ?? null),
     // Someone's apps failing to sign in (signinQuery), for the manager's Needs a look.
     mine ? env.DB.prepare('SELECT 1 WHERE 0') : signinQuery(env, hub.id),
     // The database's reads today on this whole copy (reads.ts), for the manager's Today card and Needs a look: one row.
@@ -988,6 +1047,20 @@ async function state(env: Env, given: Who) {
     mine ? env.DB.prepare('SELECT person FROM person_pins WHERE hub = ? AND person = ?').bind(hub.id, mine) : env.DB.prepare('SELECT person FROM person_pins WHERE hub = ?').bind(hub.id),
     // The stream sources added by link having trouble (addons.ts), for the manager's own view alone: a member never reads them.
     mine ? env.DB.prepare('SELECT 1 WHERE 0') : addonTroubleQuery(env, hub.id),
+    // The circles' TVs (tvsOf): each line signed in with a circle's login, on someone or waiting at its picker; for a member, only those of
+    // the circles they are in. And when each person was last on each (circle_seen): a member's own, and for a circle they manage, everyone's,
+    // read only for when the TV was last used.
+    env.DB.prepare(`SELECT circle, ref, name, app, seen, person FROM devices WHERE hub = ?1 AND circle <> '' AND (?2 IS NULL OR circle IN (SELECT circle FROM circle_members WHERE hub = ?1 AND person = ?2) OR circle IN (SELECT circle FROM circle_managers WHERE hub = ?1 AND person = ?2))
+      UNION ALL SELECT circle, ref, name, app, 0 AS seen, '' AS person FROM circle_gates WHERE hub = ?1 AND ref <> '' AND expires > ?3 AND (?2 IS NULL OR circle IN (SELECT circle FROM circle_members WHERE hub = ?1 AND person = ?2) OR circle IN (SELECT circle FROM circle_managers WHERE hub = ?1 AND person = ?2))`).bind(hub.id, mine ?? null, now()),
+    env.DB.prepare('SELECT circle, tv, person, at FROM circle_seen WHERE hub = ?1 AND (?2 IS NULL OR person = ?2 OR circle IN (SELECT circle FROM circle_managers WHERE hub = ?1 AND person = ?2))').bind(hub.id, mine ?? null),
+    // Wrong PINs on someone's profile in each circle past the free ones (front.ts, pinOpens), for the wait their Connect shows with Clear
+    // it: a member's own, and everyone's for whoever runs the hub.
+    env.DB.prepare(`SELECT m.circle, m.person, a.count, a.reset, a.tv FROM circle_members m JOIN attempts a ON a.key = 'circle-pin:' || m.hub || ':' || m.circle || ':' || m.person
+      WHERE m.hub = ?1 AND (?2 IS NULL OR m.person = ?2) AND a.reset > ?3 AND a.count > ${PIN_FREE}`).bind(hub.id, mine ?? null, now()),
+    // A member's own Needs a look (learned:D-NT-8): their requests today, and Trakt refusing their account in the last day, as needsNow
+    // reads them for everyone, for them alone.
+    mine ? env.DB.prepare('SELECT count, extra FROM requests_people WHERE day = ? AND hub = ? AND person = ?').bind(today(), hub.id, mine) : env.DB.prepare('SELECT 1 WHERE 0'),
+    mine ? env.DB.prepare('SELECT items FROM rows_cache WHERE hub = ? AND person = ? AND kind = ? AND at > ?').bind(hub.id, mine, ACCOUNT_REFUSED, now() - 86400) : env.DB.prepare('SELECT 1 WHERE 0'),
     // Whose For you or Right now rows wait for their pick after a change, and what the time they are ready by goes on (foryou.ts,
     // pickingOf): every change waiting on the site counts, as the cron picks one person a run whatever the hub.
     ...queueAsk(env, hub.id, mine ?? null),
@@ -1043,7 +1116,27 @@ async function state(env: Env, given: Who) {
   const allCircles = circleRows.results as CircleRow[], allMembers = memberRows.results as CircleMemberRow[], allManagers = managerRows.results as {circle: string; person: string}[], allInvites = inviteRows.results as CircleInviteRow[];
   const managersFor = (circle: string) => allManagers.filter(manager => manager.circle === circle).map(manager => manager.person);
   const shownCircles = allCircles.filter(row => circleVisible(row, allMembers.filter(member => member.circle === row.id), mine) || (!!mine && managersFor(row.id).includes(mine)));
-  const circlesOf = shownCircles.map(row => {const managers = managersFor(row.id); return {...circleDto(row, allMembers.filter(member => member.circle === row.id), managers, mine), ...((mine == null || managers.includes(mine)) ? {invites: allInvites.filter(invite => invite.circle === row.id).map(invite => ({id: invite.id, person: invite.person, name: personShown(invite.name, invite.alias, mine), by: invite.byName ? personShown(invite.byName, invite.byAlias, mine) : '', created: invite.created}))} : {})};});
+  const tvsIn = tvsOf(tvRows.results as TvRow[], tvSeenRows.results as {circle: string; tv: string; person: string; at: number}[], mine);
+  // A wait standing on someone's profile in a circle: until when (unix seconds), by person; a member is given only their own.
+  const waitsIn = (circle: string) => Object.fromEntries((pinWaitRows.results as {circle: string; person: string; count: number; reset: number}[]).filter(one => one.circle === circle)
+    .map(one => [one.person, one.reset - PIN_FORGET + pinWait(one.count)] as const).filter(([, until]) => until > now()));
+  /* Their own Needs a look (owner, 25 Dec: learned:D-NT-8): on a member's own page alone, never the manager's view. Their PIN waiting in a
+     circle (with the TV the last wrong one was typed on); and the lines their notifications say (members.ts, linesOf: one source of the
+     words and the rules) that are theirs to put right, worked out from the same facts as needsNow's, read for them alone. Each goes once it
+     is put right; none, nothing. */
+  let ownNeeds: OwnNeed[] = [];
+  if (mine) {
+    const time = now(), row = persons[0], got = ownCount.results[0] as {count: number; extra: number} | undefined, refused = (row => row ? Number((JSON.parse(row.items) as {status?: number}).status) || 0 : 0)(ownRefused.results[0] as {items: string} | undefined);
+    const limit = limitOf(shareOf((JSON.parse(row.data) as PersonData).settings?.dailyShare, groupShares.get(row.grp), data.defaults.dailyShare), budget);
+    const group = (one => one ? JSON.parse(one.data) as GroupData : undefined)((groups.results as unknown as GroupRow[]).find(one => one.id === row.grp));
+    const players = playersOf(await sittingsOf(env, hub.id, mine, time, time, {people: [mine], groups: []}, true), mine, time), quiet = silentOf(silentRows.results).get(mine) ?? [];
+    const lines = linesOf({id: mine, count: got?.count ?? 0, limit: limit ? limit + (got?.extra ?? 0) : 0, paused: pausedOf({paused: row.paused, left: 0}, group), left: false,
+      needs: [...(history[mine]?.again ? ['trakt-again'] : []), ...quiet.map(one => `silent ${one.device}`)], ...(refused ? {refused} : {}), ...(players.length ? {players} : {})}, time);
+    const circleName = (id: string) => allCircles.find(one => one.id === id)?.name ?? '';
+    ownNeeds = [...(pinWaitRows.results as {circle: string; person: string; count: number; reset: number; tv: string}[]).filter(one => one.person === mine).map(one => ({kind: 'pin' as const, key: `pin ${one.circle}`, circle: one.circle, until: one.reset - PIN_FORGET + pinWait(one.count), wrong: one.count, tv: one.tv || circleName(one.circle)})).filter(one => one.until > time),
+      ...lines.filter(line => OWN_KINDS.includes(line.kind)).map(line => ({kind: line.kind as 'trakt' | 'refused' | 'silent' | 'paused', key: line.key, text: line.body, open: line.open}))];
+  }
+  const circlesOf = shownCircles.map(row => {const managers = managersFor(row.id), tvs = tvsIn(row.id, mine == null || managers.includes(mine)), waits = waitsIn(row.id); return {...circleDto(row, allMembers.filter(member => member.circle === row.id), managers, mine), ...(tvs.length ? {tvs} : {}), ...(Object.keys(waits).length ? {pinWaits: waits} : {}), ...((mine == null || managers.includes(mine)) ? {invites: allInvites.filter(invite => invite.circle === row.id).map(invite => ({id: invite.id, person: invite.person, name: personShown(invite.name, invite.alias, mine), by: invite.byName ? personShown(invite.byName, invite.byAlias, mine) : '', created: invite.created}))} : {})};});
   const myInvites = mine ? allInvites.filter(invite => invite.person === mine && allCircles.some(row => row.id === invite.circle)).map(invite => {const circle = allCircles.find(row => row.id === invite.circle)!; return {id: invite.id, circle: {id: circle.id, name: circle.name}, by: invite.byName ? chosenName(invite.byName, invite.byAlias) : '', created: invite.created};}) : [];
   // For the manager, while there are any: the setups left on servers the hub moved away from, by server: how many are still to be
   // removed, and how many could not be (native.ts, leftShown). Background work's count to remove is the same one (a setup kept on a
@@ -1115,7 +1208,7 @@ async function state(env: Env, given: Who) {
       // pictures, and for their own which list each is; to the manager, whose each is too. Never a sharer's login.
       ...(shares.results.length ? {shared: sharesShown(sharesFrom(shares.results), mine ?? null)} : {}),
       // Profile circles: the manager sees all to clean up; a person sees only their own circles and invitations.
-      ...(circlesOf.length ? {circles: circlesOf} : {}),
+      ...(circlesOf.length ? {circles: circlesOf} : {}), ...(ownNeeds.length ? {ownNeeds} : {}),
       ...(myInvites.length ? {circleInvites: myInvites} : {}),
       // (`togetherOpen`: whether they turned watch together on (together.ts, setOpen), for the manager's view only, to see: theirs alone to change.)
       groups: shown.map(groupDto), people: persons.map(row => ({...(mine ? {} : {made: row.created, togetherOpen: !!row.together_open}), ...personDto(row, devices.results as unknown as DeviceRow[], linked.has(row.id), history[row.id] ?? null, listsName[row.id] ?? '', moves[row.id] ?? null, keyed.has(row.id), playedHere.has(row.id), matchingOf(row.id), heartsOf(row.id), fetchedHere.has(row.id))})).map(person => {const picked = forYou.get(person.id), shelved = shelfAt.get(person.id);
@@ -1297,7 +1390,10 @@ async function removePerson(env: Env, who: Who, id: string) {
   forgetSeats(who.hub.id, id);
   const circles = await forgetCircles(env, who.hub.id, id);
   for (const person of circles.forget) forgetSeats(who.hub.id, person);
+  // (The circle TVs on them are sent to their pickers by the circles' writes, read before this batch deletes every line of theirs.)
   await env.DB.batch([...forget(env, who.hub.id, id), ...circles.writes, ...['kept', 'kept_people', 'server_history'].map(table => env.DB.prepare(`DELETE FROM ${table} WHERE hub = ? AND person = ?`).bind(who.hub.id, id)), env.DB.prepare('DELETE FROM plays WHERE hub = ? AND person = ?').bind(who.hub.id, id), env.DB.prepare('DELETE FROM starts WHERE hub = ? AND person = ?').bind(who.hub.id, id), env.DB.prepare('DELETE FROM fetches WHERE hub = ? AND person = ?').bind(who.hub.id, id), env.DB.prepare('DELETE FROM watchlist_taps WHERE hub = ? AND person = ?').bind(who.hub.id, id), env.DB.prepare('DELETE FROM sittings WHERE hub = ? AND person = ?').bind(who.hub.id, id), env.DB.prepare('DELETE FROM together_plays WHERE hub = ? AND person = ?').bind(who.hub.id, id), env.DB.prepare('DELETE FROM together_people WHERE hub = ? AND person = ?').bind(who.hub.id, id), env.DB.prepare('DELETE FROM clips WHERE hub = ? AND person = ?').bind(who.hub.id, id), env.DB.prepare('DELETE FROM subtitles WHERE hub = ? AND person = ?').bind(who.hub.id, id), env.DB.prepare('DELETE FROM rows_keys WHERE hub = ? AND person = ?').bind(who.hub.id, id), env.DB.prepare('DELETE FROM rows_cache WHERE hub = ? AND person = ?').bind(who.hub.id, id), env.DB.prepare('DELETE FROM foryou WHERE hub = ? AND person = ?').bind(who.hub.id, id), env.DB.prepare('DELETE FROM pick_days WHERE hub = ? AND person = ?').bind(who.hub.id, id), env.DB.prepare('DELETE FROM years WHERE hub = ? AND person = ?').bind(who.hub.id, id), ...forgetTrakt(env, who.hub.id, id), env.DB.prepare("DELETE FROM ops WHERE hub = ? AND target = ? AND kind = 'carry'").bind(who.hub.id, id), env.DB.prepare('DELETE FROM sent WHERE hub = ? AND person = ?').bind(who.hub.id, id), env.DB.prepare('DELETE FROM level WHERE hub = ? AND person = ?').bind(who.hub.id, id), env.DB.prepare('DELETE FROM requests_people WHERE hub = ? AND person = ?').bind(who.hub.id, id), env.DB.prepare('DELETE FROM notes_sent WHERE hub = ? AND person = ?').bind(who.hub.id, id), env.DB.prepare("DELETE FROM secrets WHERE hub = ? AND owner = ? AND kind NOT IN ('catalogs', 'catalogs-pending', 'catalogs-new', 'aiom', 'aiom-pending', 'aiom-new') AND substr(kind, 1, 5) NOT IN ('left:', 'aiom@')").bind(who.hub.id, id), env.DB.prepare('DELETE FROM people WHERE hub = ? AND id = ?').bind(who.hub.id, id)]);
+  // A circle handed to someone, told to them now it is theirs (members.ts, managerNote).
+  for (const one of circles.told) await pushTo(env, who.hub.id, one.person, {...managerNote(one.circle, null), ttl: 86400, urgency: 'normal'}, undefined, 'circle-manager', {key: `circle-manager ${one.circle}`});
   return {};
 }
 /* A person's stored choices, read fresh, and written back as a new version. */
@@ -1365,12 +1461,20 @@ async function personAction(request: Request, env: Env, who: Who, id: string, ac
     if (request.method === 'PUT') {
       const pin = String(body.pin ?? '');
       if (!/^\d{4,32}$/.test(pin)) bad(400, 'Use at least 4 digits for the profile PIN.');
-      await env.DB.prepare('INSERT INTO person_pins (hub, person, pin, updated) VALUES (?, ?, ?, ?) ON CONFLICT (hub, person) DO UPDATE SET pin = excluded.pin, updated = excluded.updated').bind(hub, id, await hashPassword(pin), now()).run();
+      // (A new PIN clears every wait their wrong ones began: learned:D-PE-9.)
+      await env.DB.batch([env.DB.prepare('INSERT INTO person_pins (hub, person, pin, updated) VALUES (?, ?, ?, ?) ON CONFLICT (hub, person) DO UPDATE SET pin = excluded.pin, updated = excluded.updated').bind(hub, id, await hashPassword(pin), now()), pinTriesCleared(env, hub, id)]);
       await tell(PIN_NOTES.set, 'pin set');
       return {pin: true};
     }
-    if (request.method === 'DELETE') {if ((await env.DB.prepare('DELETE FROM person_pins WHERE hub = ? AND person = ?').bind(hub, id).run()).meta.changes) await tell(PIN_NOTES.removed, 'pin removed'); return {pin: false};}
+    if (request.method === 'DELETE') {if ((await env.DB.batch([env.DB.prepare('DELETE FROM person_pins WHERE hub = ? AND person = ?').bind(hub, id), pinTriesCleared(env, hub, id)]))[0].meta.changes) await tell(PIN_NOTES.removed, 'pin removed'); return {pin: false};}
     bad(404, 'Not found');
+  }
+  // Clear it, beside a circle on Connect: the wait someone else's wrong PINs put their profile in there ends at once, and the count starts
+  // again (owner, 25 Dec: learned:D-PE-9). Theirs, signed in to the site as themselves (proof enough it is them), or whoever runs the hub's.
+  // The right PIN typed at the TV meanwhile stays refused: this is the way back in.
+  if (action === 'pin-tries' && rest && request.method === 'DELETE') {
+    if (who.person && who.person !== id) bad(403, `Only ${row.name} or whoever runs the hub can clear their PIN’s wait.`);
+    await pinTriesCleared(env, hub, id, rest).run(); return {};
   }
   // Add 10% today (Needs a look, Today): a tenth of their daily limit more, for today only, as often as it is asked; it goes with the day's
   // row at 00:00 UTC (requests.ts, `extra`). The manager's alone, for someone a limit applies to.
@@ -1768,14 +1872,15 @@ async function personAction(request: Request, env: Env, who: Who, id: string, ac
     await env.DB.batch([env.DB.prepare("INSERT INTO drift (hub, person, day) VALUES (?, ?, '') ON CONFLICT (hub, person) DO NOTHING").bind(hub, id), env.DB.prepare('UPDATE drift SET here = ?, here_at = ? WHERE hub = ? AND person = ?').bind(JSON.stringify(got), now(), hub, id)]);
     return got;
   }
-  // Leave this hub (their own page, You): at once, their apps are signed out (a new app password, as Sign out everywhere) and nothing plays
+  // Leave this hub (their own page, You): at once, their apps are signed out (a new app password, as Sign out everywhere: a circle TV on them
+  // goes back to its picker, signedOut) and nothing plays
   // (front.ts, the gate Pause playing uses, and no sign-in), their Trakt and MDBList syncs stop with their links kept, and the background
   // work passes them by (src/graph.ts, `left`: util.ts, stayed). Nothing of theirs is deleted: whoever runs the hub brings them back (back,
   // below) or removes them. Theirs alone to do, from a page of their own: never the manager's, nor one held beside the manager's.
   if (action === 'leave' && request.method === 'POST') {
     if (who.person !== id || who.manager) bad(403, `Only ${row.name} can leave the hub, from their own page.`);
     await env.DB.batch([env.DB.prepare('UPDATE people SET left_at = ? WHERE hub = ? AND id = ? AND left_at = 0').bind(now(), hub, id),
-      await putSecret(env, hub, id, 'signin', {password: newPassword()} satisfies SignIn), env.DB.prepare('DELETE FROM devices WHERE hub = ? AND person = ?').bind(hub, id),
+      await putSecret(env, hub, id, 'signin', {password: newPassword()} satisfies SignIn), ...await signedOut(env, hub, id),
       env.DB.prepare('DELETE FROM quick WHERE hub = ? AND person = ?').bind(hub, id), ...marks(env, 'left', {hub, person: id})]);
     forgetSeats(hub, id); return {};
   }
@@ -1787,9 +1892,10 @@ async function personAction(request: Request, env: Env, who: Who, id: string, ac
     await spread(env, 'back', {hub, person: id}); forgetSeats(hub, id); return {};
   }
   if (action === 'rotate' && request.method === 'POST') {
-    // A fresh player-app password. Every app is signed out; the person's own page is untouched.
+    // A fresh player-app password. Every app is signed out, and a circle TV on them goes back to its picker (signedOut); the person's own
+    // page is untouched.
     const password = newPassword();
-    await env.DB.batch([await putSecret(env, hub, id, 'signin', {password} satisfies SignIn), env.DB.prepare('DELETE FROM devices WHERE hub = ? AND person = ?').bind(hub, id)]);
+    await env.DB.batch([await putSecret(env, hub, id, 'signin', {password} satisfies SignIn), ...await signedOut(env, hub, id)]);
     return {password};
   }
   if (action === 'password' && request.method === 'POST' && who.person) {
@@ -1813,10 +1919,10 @@ async function personAction(request: Request, env: Env, who: Who, id: string, ac
   // Approving the code a TV shows, asked by the manager for them or by the person themselves. An optional circle starts the TV in
   // that circle (its picker lists the circle) and asks that person's profile PIN on the site if they have one.
   if (action === 'quick' && request.method === 'POST') {await approveTv(request, env, hub, id, body); return {};}
-  if (action === 'signout' && request.method === 'POST') {await env.DB.prepare('DELETE FROM devices WHERE hub = ? AND person = ?').bind(hub, id).run(); return {};}
+  if (action === 'signout' && request.method === 'POST') {await env.DB.batch(await signedOut(env, hub, id)); return {};}
   // A device's name as the app sent it, or whatever is easier to recognise.
   if (action === 'devices' && rest && request.method === 'PUT') {const name = text(body.name, 60, 'Name').trim() || bad(400, 'Give it a name'); await env.DB.prepare('UPDATE devices SET name = ? WHERE hub = ? AND person = ? AND ref = ?').bind(name, hub, id, rest).run(); forgetSeats(hub, id); return {};} // what it plays is noted under its new name at once
-  if (action === 'devices' && rest && request.method === 'DELETE') {await env.DB.prepare('DELETE FROM devices WHERE hub = ? AND person = ? AND ref = ?').bind(hub, id, rest).run(); return {};}
+  if (action === 'devices' && rest && request.method === 'DELETE') {await env.DB.batch(await signedOut(env, hub, id, rest)); return {};}
   return bad(404, 'Not found');
 }
 
@@ -2597,7 +2703,7 @@ async function removeHub(request: Request, env: Env, who: Who, body: Body) {
   const stays = await removePlayers(env, who.hub);
   if (stays.length && body.anyway !== true) bad(409, `${stays.map(one => `${one.count === 1 ? 'One setup' : `${one.count} setups`} on ${one.host}`).join(' and ')} could not be removed: the server did not confirm. Nothing else was deleted. Try again, or delete anyway and leave ${stays.reduce((all, one) => all + one.count, 0) === 1 ? 'it' : 'them'} there.`);
   const hub = who.hub.id;
-  await env.DB.batch([...['devices', 'plays', 'sittings', 'subtitles', 'starts', 'fetches', 'watchlist_taps', 'heard_fields', 'quick', 'secrets', 'rows_keys', 'trakt_outbox', 'rows_cache', 'drift', 'sync', 'favs', 'hearts', 'drops', 'sent', 'level', 'foryou', 'foryou_sync', 'pick_days', 'notices', 'person_passkeys', 'pushes', 'notes_sent', 'requests_people', 'server_minutes', 'server_trouble', 'server_people', 'stream_counts', 'shared_lists', 'kept', 'kept_people', 'server_history', 'answers', 'together', 'together_people', 'together_plays', 'clips', 'circles', 'circle_members', 'circle_managers', 'circle_invites', 'circle_links', 'circle_gates', 'person_pins', 'addon_checks', 'people', 'groups', 'ops', 'passkey_challenges'].map(table => env.DB.prepare(`DELETE FROM ${table} WHERE hub = ?`).bind(hub)), env.DB.prepare('DELETE FROM sessions WHERE hub = ? OR account = ?').bind(hub, who.account!.id),
+  await env.DB.batch([...['devices', 'plays', 'sittings', 'subtitles', 'starts', 'fetches', 'watchlist_taps', 'heard_fields', 'quick', 'secrets', 'rows_keys', 'trakt_outbox', 'rows_cache', 'drift', 'sync', 'favs', 'hearts', 'drops', 'sent', 'level', 'foryou', 'foryou_sync', 'pick_days', 'notices', 'person_passkeys', 'pushes', 'notes_sent', 'requests_people', 'server_minutes', 'server_trouble', 'server_people', 'stream_counts', 'shared_lists', 'kept', 'kept_people', 'server_history', 'answers', 'together', 'together_people', 'together_plays', 'clips', 'circles', 'circle_members', 'circle_managers', 'circle_invites', 'circle_links', 'circle_gates', 'circle_seen', 'person_pins', 'addon_checks', 'people', 'groups', 'ops', 'passkey_challenges'].map(table => env.DB.prepare(`DELETE FROM ${table} WHERE hub = ?`).bind(hub)), env.DB.prepare('DELETE FROM sessions WHERE hub = ? OR account = ?').bind(hub, who.account!.id),
     env.DB.prepare("DELETE FROM passkey_challenges WHERE hub = '' AND owner = ?").bind(who.account!.id),
     env.DB.prepare('DELETE FROM hubs WHERE id = ?').bind(hub), env.DB.prepare('DELETE FROM passkeys WHERE account = ?').bind(who.account!.id), env.DB.prepare('DELETE FROM accounts WHERE id = ?').bind(who.account!.id)]);
   // Player apps stop reaching it at once, not when this copy of the Worker next looks the hub up.
@@ -2951,7 +3057,8 @@ async function routed(request: Request, env: Env, url: URL, ctx?: ExecutionConte
       if (!second && method === 'DELETE') {await dropPush(env, who.session).run(); return reply({});}
       // The kinds turned off on this device, the whole list each time: a member's (src/data.ts, MEMBER_KINDS), or the manager's (HUB_KINDS:
       // learned:D-NT-6).
-      if (second === 'off' && method === 'PUT') {const kinds = who.person ? MEMBER_KINDS : HUB_KINDS, off = list(body.off, kinds.length, 20, 'Kinds').filter(id => kinds.some(kind => kind.id === id)); if (!await turnedOff(env, who.session, [...new Set(off)])) bad(400, 'Turn notifications on for this device first.'); return reply({});}
+      // (A kind off until turned on is listed as '+<id>' while it is on: src/data.ts, MEMBER_KINDS, optIn.)
+      if (second === 'off' && method === 'PUT') {const kinds: readonly {id: string; optIn?: true}[] = who.person ? MEMBER_KINDS : HUB_KINDS, off = list(body.off, kinds.length, 20, 'Kinds').filter(id => kinds.some(kind => (kind.optIn ? `+${kind.id}` : kind.id) === id)); if (!await turnedOff(env, who.session, [...new Set(off)])) bad(400, 'Turn notifications on for this device first.'); return reply({});}
       // What the hub sent them (push.ts, sentOf; learned:D-NT-7): only ever the one asking's own, a member's or the manager's, so neither
       // reads the other's. A member's sign-in held beside the manager's is that member's (their password or passkey made it), as their
       // sign-ins are.

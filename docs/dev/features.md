@@ -412,8 +412,18 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](../c
   (`POST /api/circles/:id/order`), rotates the password (username stays, gates and circle devices are revoked), renames, leaves or deletes.
   When a member leaves or is removed their circle device rows become 30-day picker gates instead of being deleted, so the affected device
   keeps roster/picker answers (`/AIOStreams/Users`, `/AIOStreams/Token`, `/Users/Me` and empty GETs/204 writes) and stays in the circle
-  picker instead of signing out, while other members' devices and gates are untouched. Ownership passes to the next member in order when
-  the owner leaves; the last member leaving deletes it. Members
+  picker instead of signing out, while other members' devices and gates are untouched. A member's own sign-outs (Sign out on a device,
+  `POST /api/people/:id/signout`, a new app password, leaving the hub) do the same to a circle TV on them now, and leave one on anyone
+  else (learned:D-PE-11); whoever manages a circle signs one of its TVs out of it altogether (`DELETE /api/circles/:id/tvs/:ref`), and
+  Rotate signs out them all. A TV keeps its handle (`ref`) from its first sign-in to the circle on, through every wait at the picker
+  (`circle_gates.ref`). When the last manager of a circle a member made is removed from the hub, it passes to the member in it longest
+  (earliest `joined`), who is told; one the hub made (`#hub`) is never handed down and needs no manager of its own (learned:D-PE-12). The last
+  member leaving deletes a member's circle; a hub's stays. Wrong profile PINs wait longer each time after five free ones (1, 5, 15, then
+  60 minutes), counted by profile and circle across its TVs, cleared by the right PIN, a day with none, a new PIN, or Clear it on their
+  Connect or whoever runs the hub's (`DELETE /api/people/:id/pin-tries/:circle`; the circle's `pinWaits` in the state); never a lock, and
+  told once at the 9th (learned:D-PE-9). Each member's Connect lists the circle's TVs (the circle's `tvs` in the state) under Signed in,
+  apart from their own apps, as on them now, last on them (`circle_seen`, with a quiet "Wasn’t you? Set a PIN" or "Change your PIN"
+  link to their PIN) or not yet, never who else (learned:D-PE-10). Members
   see the circle’s credentials from **Connect** later; each login/Quick Connect block is per login and per circle (no circle dropdown).
   Quick Connect for a circle approves one profile in it (`POST /api/people/:id/quick` with the circle): no profile PIN is asked because
   the site session authenticated the approver; the resulting person token carries the circle so switching inside it stays within its roster. The manager can make circles they run (`owner` `#hub`, no person owner), manage every circle at will, and reorder
@@ -434,7 +444,8 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](../c
 - **Passkeys** sign in only once per challenge, and one whose device's count of signatures goes back is refused as a possible
   copy (sign in with the password, then add it again). Ten at most for each person and for the manager.
 - **Connect.** Every signed-in app with its name, when it was last seen and roughly where, alongside the person’s own app login,
-  circles, profile PIN and Quick Connect, plus Where to watch. Rename one or sign it out. Rotating the password signs every app out and
+  circles, profile PIN and Quick Connect, plus Where to watch. Rename one or sign it out. Each circle they are in lists its TVs after
+  their own apps, under its name tagged Circle login (learned:D-PE-10). Rotating the password signs every app out and
   replaces the app password. The old Devices address opens Connect; the Circles address is gone.
 - **One line per sign-in** (learned:D-PE-4). An app that signs in again with the device id it sent before replaces its line, as
   Jellyfin does. When another person in the same hub has a line with that device id (Nuvio sends one id from every install), the new
@@ -639,7 +650,11 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](../c
   whoever runs the hub setting, changing or taking off their profile PIN, being taken out of a circle by someone else ("You’re no longer
   in Living Room. Ada removed you from the circle, so your profile isn’t offered on its devices any more."), and, for a circle's
   managers, someone joining it ("Ben joined Living Room. Ben accepted the invitation and can now pick their profile on the circle’s
-  devices.", or "Ben was added to Living Room."), each with its own switch; and watching together's two (learned:D-WT-1): Asked to watch together, and Your watch
+  devices.", or "Ben was added to Living Room."), their PIN typed wrong 9 times running in a circle ("Someone Got Your PIN Wrong": "9 wrong tries
+  on Attic TV, so it waits an hour between tries now. Was it you? Clear it in Connect."), being made a circle's manager, or handed one,
+  and, off until turned on, their profile opened on a circle's TV ("Your Profile Was Opened": "On Living room TV, in Our home. Wasn’t
+  you? Change your PIN in Connect."), each with its own switch; the same lines that are theirs to put right (Trakt, an app, a player
+  left, their PIN waiting) on their own Needs a look at the top of their page (learned:D-NT-8); and watching together's two (learned:D-WT-1): Asked to watch together, and Your watch
   sessions (who joined or left the one they started, a title not marked watched for someone, the starter ending it, a play refused while
   in one, whose play it is now, and that it is theirs once they take it), titled "Watch Together". The ones above at most once a day each (a paused player once for each device while it stays); watching together's as each happens (an invite, a join or
   leave, an end), and a refused play at most once in ten minutes. None of the ones above while they or their group are paused, nor after they leave; watching together's still come, as another member's doing. Their manager sees on their

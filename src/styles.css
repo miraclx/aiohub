@@ -1208,3 +1208,7 @@ label.sheet-sub { display: block; }
 .settings .picture-url input:not([type=range]) { flex: 1 1 0; min-width: 0; width: auto; max-width: none; }
 .picture-url .ghost { flex: none; }
 @media (max-width: 480px) { .picture-now { flex-wrap: wrap; } }
+/* A circle's TVs on Connect (learned:D-PE-10): the quiet way to their PIN under a line last on them; a wait on their PIN beside a circle (learned:D-PE-9). */
+.circle-tvs .wasnt-you { align-self: flex-start; font-size: 13px; font-weight: 500; margin-top: 2px; }
+.accounts .pin-wait { margin-top: 4px; }
+.accounts .pin-wait .link { font-size: inherit; }

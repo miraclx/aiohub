@@ -7,12 +7,12 @@ import {avatarPngBytes} from '../src/avatar';
 // untouched, so video and artwork go straight from the device to where they are kept and never through here. (Some
 // poster links point at the AIOStreams host's public image cache; they carry no sign-in.)
 // Taking a token away (sign-out, pause) reaches every running copy of the Worker within about twenty seconds.
-import {AUDIO_MODES, BEHIND_AFTER, CERTS, FINISHED_AT, FINISHED_PCT, LANGUAGES, MARKS, NEAR_END, PAUSED_HEARD, PAUSED_MOST, PLAYING_HEARD, SUBTITLE_MODES, clockSaid, inAbout, slug, untilReset} from '../src/data';
+import {AUDIO_MODES, BEHIND_AFTER, CERTS, FINISHED_AT, FINISHED_PCT, LANGUAGES, MARKS, NEAR_END, PAUSED_HEARD, PAUSED_MOST, PLAYING_HEARD, SUBTITLE_MODES, clockSaid, inAbout, slug, untilReset, waitSaid} from '../src/data';
 import type {AudioMode, SubtitleMode} from '../src/data';
 import type {Env} from './util';
 import {FINISHED, endedOver} from './finished';
 import {uncued, undrawn} from './cue';
-import {MOUNT, TESTING, pausedSql, blocked, borrowed, checkPassword, failed, getSecret, guesses, logged, loggedOn, newId, newToken, now, outward, outwardPairs, pastListed, putSecret, same, seal, serverIdFor, sha, stayed, swap, swapAll, unseal} from './util';
+import {MOUNT, TESTING, pausedSql, blocked, borrowed, checkPassword, failed, fence, getSecret, guesses, logged, loggedOn, newId, newToken, now, outward, outwardPairs, pastListed, putSecret, same, seal, serverIdFor, sha, stayed, swap, swapAll, unseal} from './util';
 import type {Call, Clear, Quiet, Target, Undo} from './trakt';
 import {LINK, brief, briefEnd, briefRun, deliver, history, nextReads, playedOf, progressOf, queue, soon, stopQuiet, syncOn, taking} from './trakt';
 import {history as historyOf, remember, unmark} from './carry';
@@ -42,7 +42,7 @@ import {race} from './streams';
 import type {Look} from './kept';
 import {FRESH, PATIENCE, WAIT, writable, wrote, bared, ended, failing, filled, keep, listed, look, missing, movedNow, pastEnd, playing, refuses, renewing, resumed, saysNothing, shown, standIn, stood, stoodPage, ticketOf, together, unwritten} from './kept';
 import {pushTo} from './push';
-import {signedInNote} from './members';
+import {openedNote, pinTriesNote, signedInNote} from './members';
 import {ZONE, clockIn, knownZone} from './year';
 
 const SEEN_EVERY = 600, REMEMBER = 20_000, MOST_DEVICES = 30;
@@ -2251,14 +2251,20 @@ async function rightFirst(env: Env, seat: Seat, item: string, text: string, name
 }
 
 const GATE_FOR = 1800;
-interface GateRow {id: string; hub: string; circle: string; device: string; app: string; name: string; expires: number; created: number}
-const gateOf = (env: Env, hub: string, id: string) => env.DB.prepare('SELECT id, hub, circle, device, app, name, expires, created FROM circle_gates WHERE id = ? AND hub = ? AND expires > ?').bind(id, hub, now()).first<GateRow>();
+/* A gate's `ref`: the TV's handle from its first sign-in to the circle on (learned:D-PE-10), the one its line under Connect goes by once a
+   profile is picked, kept while it waits at the picker (api.ts, keepCirclePicker), so a TV is one TV however often it goes back to it. */
+interface GateRow {id: string; hub: string; circle: string; device: string; app: string; name: string; expires: number; created: number; ref: string}
+const gateOf = (env: Env, hub: string, id: string) => env.DB.prepare('SELECT id, hub, circle, device, app, name, expires, created, ref FROM circle_gates WHERE id = ? AND hub = ? AND expires > ?').bind(id, hub, now()).first<GateRow>();
 async function circleGate(env: Env, hub: string, circle: string, client: {device: string; name: string; app: string}) {
   const token = newToken('cg'), at = now();
   await env.DB.batch([env.DB.prepare('DELETE FROM circle_gates WHERE expires < ?').bind(at),
-    env.DB.prepare('INSERT INTO circle_gates (id, hub, circle, device, app, name, expires, created) VALUES (?, ?, ?, ?, ?, ?, ?, ?)').bind(await sha(token), hub, circle, client.device, client.app, client.name, at + GATE_FOR, at)]);
+    env.DB.prepare('INSERT INTO circle_gates (id, hub, circle, device, app, name, expires, created, ref) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)').bind(await sha(token), hub, circle, client.device, client.app, client.name, at + GATE_FOR, at, newId().slice(0, 16))]);
   return token;
 }
+/* When a circle TV stops being on someone (another profile picked on it, or back to its picker), that moment is kept as when it was last
+   on them (circle_seen: by circle, TV and person; learned:D-PE-10), for their Connect. `next`: who it is on now, never noted as leaving. */
+export const wasOn = (env: Env, hub: string, id: string, at: number, next = '') => env.DB.prepare(`INSERT INTO circle_seen (hub, circle, tv, person, at)
+  SELECT hub, circle, ref, person, ?3 FROM devices WHERE id = ?1 AND hub = ?2 AND circle <> '' AND person <> ?4 ON CONFLICT (hub, circle, tv, person) DO UPDATE SET at = excluded.at`).bind(id, hub, at, next);
 /* The policy AIOStreams gives a profile (users.ts, userPolicy). */
 const defaultPolicy = () => ({
   IsAdministrator: false, IsHidden: false, EnableCollectionManagement: false, EnableSubtitleManagement: false, EnableLyricManagement: false, IsDisabled: false,
@@ -2345,14 +2351,32 @@ async function selfRoster(env: Env, hub: string, serverName: string, personId: s
   const person = await env.DB.prepare("SELECT id, jf, coalesce(nullif(json_extract(data, '$.alias'), ''), name) AS name, json_extract(data, '$.avatar') AS avatar FROM people WHERE hub = ? AND id = ? AND left_at = 0").bind(hub, personId).first<{id: string; jf: string; name: string; avatar: string | null}>();
   return person ? [{user: await nativeUser(env, hub, serverName, person, false), avatar: `${base}/Users/${encodeURIComponent(person.jf)}/Images/Primary?tag=${avatarTagFor(person.name, person.avatar)}`, hidden: false, needs: null}] : null;
 }
-/* Whether a profile PIN opens: no PIN set, 'ok'; the right one, 'ok'; a wrong one, 'bad' and counted; too many tries, 'blocked'. */
-async function pinOpens(request: Request, env: Env, hub: string, person: string, given: unknown): Promise<'ok' | 'bad' | 'blocked'> {
+/* Wrong profile PINs at a circle's picker (owner, 25 Dec: learned:D-PE-9). PIN_FREE wrong ones go by with nothing but the answer (a PIN
+   typed with a TV remote is easy to get wrong); each one after them makes the next try wait, longer each time (PIN_WAITS: a minute after
+   the 6th, 5 after the 7th, 15 after the 8th, then an hour after the 9th and every one after). Counted by profile and circle, across every
+   TV of the circle, so moving to another of its TVs carries the count along; kept in `attempts` with its `reset` a day after the last
+   wrong one (PIN_FORGET), when the count is forgotten; the right PIN clears it at once. Never a lock that stays: the longest wait is an
+   hour, so nobody in a circle can shut someone out of their own profile. The address's own fence (util.ts, fence) counts each wrong one
+   too, and holds the same as before. At the PIN_TOLD-th the person is told (circleToken). */
+export const PIN_FREE = 5, PIN_WAITS = [60, 300, 900, 3600], PIN_FORGET = 86400, PIN_TOLD = PIN_FREE + PIN_WAITS.length;
+export const pinWait = (wrong: number) => wrong <= PIN_FREE ? 0 : PIN_WAITS[Math.min(wrong - PIN_FREE, PIN_WAITS.length) - 1];
+type PinAnswer = {opens: true} | {waiting: number} | {wrong: number; wait: number};
+/* Whether a profile PIN opens it: no PIN set, or the right one, opens; while a wait runs, nothing is checked (`waiting`: how long is left);
+   a wrong one is counted (`wrong`: how many now, `wait`: the wait it begins, 0 for none). */
+async function pinOpens(request: Request, env: Env, hub: string, circle: string, person: string, given: unknown, tv: string, at = now()): Promise<PinAnswer> {
   const row = await env.DB.prepare('SELECT pin FROM person_pins WHERE hub = ? AND person = ?').bind(hub, person).first<{pin: string}>();
-  if (!row) return 'ok';
-  const key = guesses(request, `circle-pin:${hub}:${person}`);
-  if (await blocked(env, key)) return 'blocked';
-  if (!await checkPassword(String(given ?? ''), row.pin)) {await failed(env, key); return 'bad';}
-  return 'ok';
+  if (!row) return {opens: true};
+  const key = `circle-pin:${hub}:${circle}:${person}`, address = fence(request);
+  const kept = (await env.DB.prepare('SELECT key, count, reset FROM attempts WHERE key IN (?, ?) AND reset > ?').bind(key, address[0], at).all<{key: string; count: number; reset: number}>()).results;
+  const own = kept.find(one => one.key === key), there = kept.find(one => one.key === address[0]);
+  const waiting = Math.max(own ? own.reset - PIN_FORGET + pinWait(own.count) - at : 0, there && there.count >= address[1] ? there.reset - at : 0);
+  if (waiting > 0) return {waiting};
+  if (await checkPassword(String(given ?? ''), row.pin)) {if (own) await env.DB.prepare('DELETE FROM attempts WHERE key = ?').bind(key).run(); return {opens: true};}
+  // (With the TV the last one was typed on, for their own Needs a look: api.ts, state.)
+  const [counted] = await Promise.all([env.DB.prepare('INSERT INTO attempts (key, count, reset, tv) VALUES (?1, 1, ?2 + ?3, ?4) ON CONFLICT (key) DO UPDATE SET count = CASE WHEN reset <= ?2 THEN 1 ELSE count + 1 END, reset = ?2 + ?3, tv = excluded.tv RETURNING count')
+    .bind(key, at, PIN_FORGET, tv).first<{count: number}>(), failed(env, [address])]);
+  const wrong = counted?.count ?? 1;
+  return {wrong, wait: pinWait(wrong)};
 }
 /* A person's effective audio and subtitle settings as a seat holds them, for a sign-in's user or a native DTO before any seat is made. */
 async function playbackChoice(env: Env, hub: string, person: string): Promise<Playback> {
@@ -2362,34 +2386,48 @@ async function playbackChoice(env: Env, hub: string, person: string): Promise<Pl
 }
 /* AIOStreams' own profile pick and switch routes, answered natively for a circle. Never proxied to upstream, so no upstream user ids,
    configuration password or raw token can reach the app. */
-async function circleToken(request: Request, env: Env, hub: string, found: Found, base: string, auth: {kind: 'gate'; gate: GateRow} | {kind: 'seat'; seat: Seat; id: string}, rawToken: string): Promise<Response> {
+async function circleToken(request: Request, env: Env, hub: string, found: Found, base: string, auth: {kind: 'gate'; gate: GateRow} | {kind: 'seat'; seat: Seat; id: string}, rawToken: string, later?: (work: Promise<unknown>) => void): Promise<Response> {
   const sent = await request.json().catch(() => ({})) as {UserId?: unknown; Pw?: unknown}, wanted = String(sent.UserId ?? '').toLowerCase();
   const circle = auth.kind === 'gate' ? auth.gate.circle : auth.seat.circle;
   if (!circle) return json(403, {Message: 'Not available here'});
-  const exists = await env.DB.prepare('SELECT id FROM circles WHERE hub = ? AND id = ?').bind(hub, circle).first<{id: string}>();
+  const exists = await env.DB.prepare('SELECT id, name FROM circles WHERE hub = ? AND id = ?').bind(hub, circle).first<{id: string; name: string}>();
   if (!exists) return json(401, {Message: 'Unauthorized'});
   const target = await env.DB.prepare(`SELECT p.id, p.jf, p.name, json_extract(p.data, '$.alias') AS alias, json_extract(p.data, '$.avatar') AS avatar FROM circle_members m JOIN people p ON p.hub = m.hub AND p.id = m.person
     WHERE m.hub = ? AND m.circle = ? AND p.left_at = 0 AND lower(p.jf) = ?`).bind(hub, circle, wanted).first<{id: string; jf: string; name: string; alias: string | null; avatar: string | null}>();
   if (!target) return json(404, {Message: 'User not found'});
-  const pin = await pinOpens(request, env, hub, target.id, sent.Pw);
-  if (pin === 'blocked') return json(429, {Message: 'Too many tries. Wait ten minutes.'});
-  if (pin === 'bad') return json(401, {Message: 'Invalid password'});
-  let client: {device: string; name: string; app: string}, old: {id: string; ref: string; created: number; device: string; app: string; name: string} | null | undefined;
+  type Line = {id: string; ref: string; created: number; device: string; app: string; name: string; person: string};
+  let client: {device: string; name: string; app: string}, old: Line | null | undefined;
   if (auth.kind === 'gate') {
     client = {device: auth.gate.device, app: auth.gate.app, name: auth.gate.name};
-    old = auth.gate.device ? await env.DB.prepare('SELECT id, ref, created, device, app, name FROM devices WHERE hub = ? AND circle = ? AND device = ? ORDER BY seen DESC LIMIT 1').bind(hub, circle, auth.gate.device).first<{id: string; ref: string; created: number; device: string; app: string; name: string}>() : undefined;
+    old = auth.gate.device ? await env.DB.prepare('SELECT id, ref, created, device, app, name, person FROM devices WHERE hub = ? AND circle = ? AND device = ? ORDER BY seen DESC LIMIT 1').bind(hub, circle, auth.gate.device).first<Line>() : undefined;
   } else {
-    old = await env.DB.prepare('SELECT id, ref, created, device, app, name FROM devices WHERE id = ? AND hub = ? AND circle = ?').bind(auth.id, hub, circle).first<{id: string; ref: string; created: number; device: string; app: string; name: string}>();
+    old = await env.DB.prepare('SELECT id, ref, created, device, app, name, person FROM devices WHERE id = ? AND hub = ? AND circle = ?').bind(auth.id, hub, circle).first<Line>();
     if (!old) return json(401, {Message: 'Unauthorized'});
     client = {device: old.device, app: old.app, name: old.name};
   }
+  // The PIN, asked of a profile that has one: the TV says how long to wait, plainly; the 9th wrong one in a row tells the person, once
+  // (members.ts, pinTriesNote), naming the TV as their Connect does.
+  const pin = await pinOpens(request, env, hub, circle, target.id, sent.Pw, client.name);
+  if ('waiting' in pin) return json(429, {Message: `Too many wrong PINs. Try again in ${waitSaid(pin.waiting)}.`});
+  if ('wrong' in pin) {
+    if (pin.wrong === PIN_TOLD) await pushTo(env, hub, target.id, {...pinTriesNote(client.name, pin.wrong), ttl: 86400, urgency: 'high'}, undefined, 'pin-tries', {key: `pin-tries ${circle}`});
+    return pin.wait ? json(429, {Message: `That PIN isn’t right. Try again in ${waitSaid(pin.wait)}.`}) : json(401, {Message: 'Invalid password'});
+  }
+  // A TV picked from its picker keeps its handle (the gate's `ref`), so it stays one line however often it goes back there.
+  const held = old ? {id: old.id, ref: old.ref, created: old.created} : auth.kind === 'gate' && auth.gate.ref ? {id: '', ref: auth.gate.ref, created: auth.gate.created} : undefined;
   const minted = await letIn(env, hub, {id: target.id, jf: target.jf, name: target.alias || target.name, avatar: target.avatar}, client, whereOf(request, env), base,
-    auth.kind === 'seat' ? {circle, reuse: {token: rawToken, id: auth.id, ref: old!.ref, created: old!.created}} : {circle, ...(old ? {replace: {id: old.id, ref: old.ref, created: old.created}} : {})});
+    auth.kind === 'seat' ? {circle, reuse: {token: rawToken, id: auth.id, ref: old!.ref, created: old!.created}} : {circle, ...(held ? {replace: held} : {})});
   if (minted.status !== 200) return minted;
   const answer = await minted.json() as {AccessToken?: string}, token = answer.AccessToken ?? '';
   if (!token) return json(502, {Message: 'Couldn’t sign in just now. Try again in a few minutes.'});
   if (auth.kind === 'gate') await env.DB.prepare('DELETE FROM circle_gates WHERE id = ? AND hub = ?').bind(auth.gate.id, hub).run();
   const hasPin = !!(await env.DB.prepare('SELECT 1 FROM person_pins WHERE hub = ? AND person = ?').bind(hub, target.id).first());
+  // Their profile opened on this TV, told to them if they turned that on (members.ts, openedNote; off until then: '+opened'), once a pick
+  // (its key: the TV, and the pick's own moment): not when it was on them already. Who picked it is not known here, so it goes whoever it was.
+  if (old?.person !== target.id) {
+    const told = pushTo(env, hub, target.id, {...openedNote(client.name, exists.name, hasPin), ttl: 3600, urgency: 'normal'}, undefined, '+opened', {kind: 'opened', key: `opened ${circle} ${held?.ref ?? ''} ${now()}-${newId().slice(0, 6)}`});
+    if (later) later(told); else await told;
+  }
   const user = await nativeUser(env, hub, found.name, {id: target.id, jf: target.jf, name: target.alias || target.name, avatar: target.avatar}, hasPin), serverId = await serverIdFor(env, hub);
   return json(200, {User: user, SessionInfo: sessionInfoFor(user.Id, user.Name, client), AccessToken: token, ServerId: serverId});
 }
@@ -2440,8 +2478,8 @@ async function letIn(env: Env, hub: string, person: {id: string; jf: string; nam
   if (extra.reuse) {
     // One stable device session token per circle device: switching profiles moves the active profile on this same row.
     seats.delete(extra.reuse.id);
-    await env.DB.prepare('UPDATE devices SET person = ?, circle = ?, device = ?, app = ?, name = ?, seen = ?, place = ?, net = ? WHERE id = ? AND hub = ?')
-      .bind(person.id, extra.circle ?? '', client.device, client.app, client.name, at, where.place, where.net, extra.reuse.id, hub).run();
+    await env.DB.batch([wasOn(env, hub, extra.reuse.id, at, person.id), env.DB.prepare('UPDATE devices SET person = ?, circle = ?, device = ?, app = ?, name = ?, seen = ?, place = ?, net = ? WHERE id = ? AND hub = ?')
+      .bind(person.id, extra.circle ?? '', client.device, client.app, client.name, at, where.place, where.net, extra.reuse.id, hub)]);
   } else {
     if (extra.replace) seats.delete(extra.replace.id);
     // A sign-in as them that is new (learned:D-NT-4): this device not signed in as them already (a device id of theirs signing in again
@@ -2451,7 +2489,7 @@ async function letIn(env: Env, hub: string, person: {id: string; jf: string; nam
       EXISTS (SELECT 1 FROM devices WHERE hub = ?1 AND person = ?2) AS any, (SELECT created FROM people WHERE hub = ?1 AND id = ?2) AS made`).bind(hub, person.id, client.device).first<{had: number; any: number; made: number | null}>() : null;
     if (fresh && !fresh.had && (fresh.any || at - (fresh.made ?? 0) >= FIRST_QUIET)) extra.later!(signedInTold(env, hub, person.id, client, at));
     await env.DB.batch([
-      ...(extra.replace ? [env.DB.prepare('DELETE FROM devices WHERE id = ? AND hub = ?').bind(extra.replace.id, hub)] : []),
+      ...(extra.replace ? [wasOn(env, hub, extra.replace.id, at, person.id), env.DB.prepare('DELETE FROM devices WHERE id = ? AND hub = ?').bind(extra.replace.id, hub)] : []),
       ...(client.device ? [env.DB.prepare('DELETE FROM devices WHERE hub = ?1 AND person = ?2 AND device = ?3 AND NOT EXISTS (SELECT 1 FROM devices o WHERE o.hub = ?1 AND o.device = ?3 AND o.person <> ?2)').bind(hub, person.id, client.device)] : []),
       env.DB.prepare('INSERT INTO devices (id, ref, hub, person, device, app, name, seen, created, place, net, circle) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)').bind(await sha(token), ref, hub, person.id, client.device, client.app, client.name, at, created, where.place, where.net, extra.circle ?? ''),
       env.DB.prepare('DELETE FROM devices WHERE hub = ?1 AND person = ?2 AND id NOT IN (SELECT id FROM devices WHERE hub = ?1 AND person = ?2 ORDER BY seen DESC LIMIT ?3)').bind(hub, person.id, MOST_DEVICES),
@@ -2534,7 +2572,7 @@ export async function front(request: Request, site: Env, ctx: ExecutionContext, 
     if (gate) {
       if (lower === '/sessions/logout' && request.method === 'POST') {await env.DB.prepare('DELETE FROM circle_gates WHERE id = ? AND hub = ?').bind(gate.id, hub).run(); return new Response(null, {status: 204, headers: CORS});}
       if (aioUsers && request.method === 'GET') return json(200, await circleRoster(env, hub, gate.circle, found.name, base));
-      if (aioToken && request.method === 'POST') return await circleToken(request, env, hub, found, base, {kind: 'gate', gate}, token);
+      if (aioToken && request.method === 'POST') return await circleToken(request, env, hub, found, base, {kind: 'gate', gate}, token, work => ctx.waitUntil(logged('opened', work)));
       if (lower === '/users/me' && request.method === 'GET') {
         const circle = await env.DB.prepare('SELECT id, name FROM circles WHERE hub = ? AND id = ?').bind(hub, gate.circle).first<{id: string; name: string}>();
         if (!circle) return json(401, {Message: 'Unauthorized'});
@@ -2567,7 +2605,7 @@ export async function front(request: Request, site: Env, ctx: ExecutionContext, 
     // Ordinary person tokens without a circle keep the old 403; a circle-lineage person token may switch inside its circle.
     if (!seat.circle) return json(403, {Message: 'Not available here'});
     if (request.method !== 'POST') return json(405, {Message: 'Not available here'});
-    return await circleToken(request, env, hub, found, base, {kind: 'seat', seat, id}, token);
+    return await circleToken(request, env, hub, found, base, {kind: 'seat', seat, id}, token, work => ctx.waitUntil(logged('opened', work)));
   }
   if (!seat && !reading) return json(401, {Message: 'Unauthorized'});
   // Past today's limit (requests.ts): browsing goes on, playing meets the gate (below) in words of its own. A pause comes first. The hub
