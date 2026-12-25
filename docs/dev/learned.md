@@ -1093,6 +1093,7 @@ notifications, GR the source graph, AD stream addons, TS the test suite, VR the 
   manager's lines failover.ts, send, with the address's answer; never the code that proves an address). Kept 30 days, pruned by the
   daily clearing (forget.ts, its Background work row "Clearing old activity" says so); not in a backup; gone with the person or the hub.
   Internal: no page shows it yet. Never an address, a device's keys or a sign-in.
+- Amended 25 Dec, by the owner (learned:D-NT-7): each person reads their own under Recent, and whoever runs the hub the hub's own lines.
 - Code: `worker/push.ts` (noteSent, pushTo), `worker/failover.ts` (send, sendAddress), `worker/forget.ts` (NOTES_KEEP), `worker/backup.ts` (PLACES),
   `worker/api.ts` (removePerson, hub deletion), `src/pages.tsx` (Background), `migrations/0112_notes_sent.sql`
 - Home: [PRIVACY.md](../../PRIVACY.md), Notifications.
@@ -1111,6 +1112,31 @@ notifications, GR the source graph, AD stream addons, TS the test suite, VR the 
   not have yet.
 - Code: `src/data.ts` (HUB_KINDS, hubKindOf), `src/push.tsx` (ThisDevice), `worker/api.ts` (push `off`, the state's `push.off`), `worker/needs.ts`, `worker/failover.ts` (send: `gate`), `tests/api.test.mjs`
 - Home: [features.md](features.md), Notifications.
+
+### D-NT-7 Each person sees the notifications the hub sent them, and only theirs
+- Decided: 25 Dec, by the owner: a Recent list under each person's own notifications; whoever runs the hub never sees a member's list,
+  and a member never the hub's.
+- Reason: a notification read on a lock screen and swiped away is gone, and one that never arrived leaves no trace; the record kept 30 days
+  (D-NT-5) lets the person it was for read it again and see that one didn't reach them. What the hub told a member is theirs, as their
+  sign-ins are (D-PE-2): their manager sees on how many devices they have notifications on, and nothing of what was said.
+- Rule: GET /api/push/sent answers only the asker's own (a member's person, the manager's '#hub'); nothing in the request names
+  anyone (a member's sign-in held beside the manager's is that member's: their password or passkey made it, D-PE-3; the manager taking a
+  member's view without one is not signed in). Newest first, by when and then the order written, ten a page (SENT_PAGE) with `more`,
+  where the next page starts, from the last 30 days (NOTES_KEEP; the daily clearing may not have run yet). Each: when, its title and
+  words, its kind (src/data.ts, sentKindOf), and `missed` when none of the places it went to took it (delivered 0); never its key, the
+  counts, an address or a device. A member's kind is the one it was sent under. The manager's is kept as how it was sent ('acted',
+  'needs', with the line it told), so it is read back: a server's line ('acted', and 'needs' keyed "nowhere home|streams <url>" or
+  "cover home|streams <url>", failover.ts) is Switched to a backup server; a Needs a look line ("<person> <key>", the hub's own under
+  '#hub', needs.ts) is the kind its switch goes by (hubKindOf), or About the hub for the hub's own with no switch. Notifications are on
+  and Send a test keep their own ('on', 'test'). One the hub had nowhere to send is not in the record, so not in the list.
+- Shown: under You below their notification switches (Recent), and under Hub, Status, Notifications below the card, whatever the card
+  shows; each a line with its title, its words, its kind and when ("2 hours ago", the exact time in the site's tooltip on hover or a
+  tap), and "Didn’t reach any of your devices." ("... or your address." for the manager, whose record counts the address with the
+  devices) when it reached none. Empty: "Nothing sent to you in the last 30 days." Read again from the top when the state's last-sent
+  moves.
+- Code: `worker/push.ts` (sentOf, SENT_PAGE, NOTES_KEEP), `worker/api.ts` (push `sent`), `src/data.ts` (SentNote, sentKindOf, sentKindTitle),
+  `src/push.tsx` (RecentNotes, agoSaid), `src/pages.tsx` (Notifications, the person's You), `src/sample/fake.ts` (sentSample), `tests/api.test.mjs`, `tests/browser.mjs`
+- Home: [features.md](features.md), Notifications; [PRIVACY.md](../../PRIVACY.md), Notifications.
 
 ## People in a hub
 

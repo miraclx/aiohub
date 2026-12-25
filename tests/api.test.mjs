@@ -2558,6 +2558,60 @@ test('a member is told of their account and circles: a new app sign-in as them (
     await guest('DELETE', '/api/push');
   }
 });
+/* The Recent list (owner, 25 Dec: learned:D-NT-7): what the hub sent, read back only by whoever it was sent to. */
+test('what the hub sent is read back by whoever it went to alone: a member their own, the manager the hub’s own, never another’s; newest first, a page at a time, from the last 30 days, each with its kind and whether it reached nowhere, and nothing else of the record', async () => {
+  const hubId = sql(`SELECT id FROM hubs WHERE code = '${hub.code}'`)[0].id, ben = madeSignIn({hub: hubId, person: 'ben'}), t = Math.floor(Date.now() / 1000), DAY = 86400;
+  const put = (person, kind, key, title, body, ago, delivered = 1, failed = 0, where = hubId) => `INSERT INTO notes_sent (hub, person, kind, key, title, body, at, delivered, failed) VALUES ('${where}', '${person}', '${kind}', '${key}', '${title}', '${body}', ${t - ago}, ${delivered}, ${failed})`;
+  const read = async (who, query = '', headers) => {const got = await who('GET', `/api/push/sent${query}`, undefined, headers); assert.equal(got.status, 200, JSON.stringify(got.body)); return got.body;};
+  try {
+    sql(`DELETE FROM notes_sent WHERE hub = '${hubId}'; ${[
+      // The manager's: each kind as its switch names it, a server's line by its key, the hub's own line with no switch as About the hub.
+      put('#hub', 'needs', 'ada limit', 'Needs a Look', 'Ada: Reached today’s limit.', 600),
+      put('#hub', 'acted', 'moved https://meta-two.example', 'Switched Servers', 'meta-two.example is now in use for Home: meta-one.example stopped answering.', 1200, 1, 1),
+      put('#hub', 'needs', 'nowhere home https://meta-one.example', 'Needs a Look', 'No other server passed its check.', 1800, 0, 2),
+      put('#hub', 'needs', '#hub budget', 'Needs a Look', 'The hub reached today’s budget.', 2400),
+      put('#hub', 'needs', '#hub backup', 'Needs a Look', 'No backup downloaded in 7 days.', 3000),
+      put('#hub', 'needs', 'ben paused Strand · Mac 1700000000', 'Needs a Look', 'Ben: Strand on Mac has been paused for 2 hours.', 3600),
+      put('#hub', 'needs', 'ben trakt-again', 'Needs a Look', 'Ben: Trakt needs them to sign in again.', 4200),
+      put('#hub', 'test', '', 'A Test', 'This is how your hub’s notifications look.', 4800),
+      put('#hub', 'needs', 'ada limit', 'Needs a Look', 'Too old to show.', 31 * DAY),
+      // Ben's one, which reached none of his devices.
+      put('ben', 'circle-out', 'circle-out nt-room', 'Removed From a Circle', 'You’re no longer in Living Room.', 900, 0, 1),
+      // Ada's twelve, two in the same second; one past 30 days; one in another hub.
+      ...Array.from({length: 12}, (_, n) => put('ada', n % 2 ? 'near' : 'on', '', 'Daily Limit', `n${n}`, n === 5 ? 400 : 100 * (n + 1))),
+      put('ada', 'near', '', 'Daily Limit', 'too old', 30 * DAY + 60), put('ada', 'near', '', 'Daily Limit', 'another hub', 60, 1, 0, 'nt-elsewhere'),
+    ].join('; ')}`);
+    // The manager: the hub's own lines, newest first, with nothing of the record's key or counts.
+    const mine = await read(owner);
+    assert.deepEqual(mine, {notes: [
+      {at: t - 600, title: 'Needs a Look', body: 'Ada: Reached today’s limit.', kind: 'limit'},
+      {at: t - 1200, title: 'Switched Servers', body: 'meta-two.example is now in use for Home: meta-one.example stopped answering.', kind: 'servers'},
+      {at: t - 1800, title: 'Needs a Look', body: 'No other server passed its check.', kind: 'servers', missed: true},
+      {at: t - 2400, title: 'Needs a Look', body: 'The hub reached today’s budget.', kind: 'budget'},
+      {at: t - 3000, title: 'Needs a Look', body: 'No backup downloaded in 7 days.', kind: 'hub'},
+      {at: t - 3600, title: 'Needs a Look', body: 'Ben: Strand on Mac has been paused for 2 hours.', kind: 'paused'},
+      {at: t - 4200, title: 'Needs a Look', body: 'Ben: Trakt needs them to sign in again.', kind: 'hand'},
+      {at: t - 4800, title: 'A Test', body: 'This is how your hub’s notifications look.', kind: 'test'},
+    ]});
+    // A member: their own, ten at a time, the next page from where the last ended (the two in one second, the later written first).
+    const all = sql(`SELECT body FROM notes_sent WHERE hub = '${hubId}' AND person = 'ada' AND at >= ${t - 30 * DAY} ORDER BY at DESC, rowid DESC`).map(row => row.body);
+    assert.deepEqual(all.slice(2, 6), ['n2', 'n5', 'n3', 'n4']);
+    const first = await read(guest);
+    assert.equal(first.notes.length, 10); assert.ok(first.more);
+    assert.deepEqual(first.notes[0], {at: t - 100, title: 'Daily Limit', body: 'n0', kind: 'on'}); assert.equal(first.notes[1].kind, 'near');
+    const second = await read(guest, `?before=${encodeURIComponent(first.more)}`);
+    assert.equal(second.more, undefined); assert.deepEqual([...first.notes, ...second.notes].map(note => note.body), all); assert.equal(all.length, 12);
+    // Nothing names anyone else's: no question of a person or a path reaches the manager's or another member's.
+    for (const query of ['?person=%23hub', '?person=ben', '?hub=nt-elsewhere&person=ada', '?before=garbage']) assert.deepEqual(await read(guest, query), first, query);
+    assert.equal((await guest('GET', '/api/push/sent/ben')).status, 404); assert.equal((await guest('GET', '/api/push/sent/%23hub')).status, 404);
+    assert.deepEqual(await read(owner, '?person=ada'), mine, 'the manager names a member: still the hub’s own');
+    const bens = await ben.ask('GET', '/api/push/sent');
+    assert.deepEqual(bens.body, {notes: [{at: t - 900, title: 'Removed From a Circle', body: 'You’re no longer in Living Room.', kind: 'circle-out', missed: true}]});
+    // The manager can't take a member's view to read theirs without the member's own sign-in held (learned:D-PE-3); signed out, nothing.
+    assert.equal((await owner('GET', '/api/push/sent', undefined, {'x-as': 'ada'})).status, 401);
+    assert.equal((await fetch(`${BASE}/api/push/sent`, {headers: {origin: BASE}})).status, 401);
+  } finally {sql(`DELETE FROM notes_sent WHERE hub IN ('${hubId}', 'nt-elsewhere'); DELETE FROM sessions WHERE id = '${ben.id}'`);}
+});
 /* One order for people on every page (learned:D-PE-6): the groups as the manager put them (one not in the hub's order after the rest,
    oldest first), and people A to Z by name within each, case and accents aside, ties by id. The hub sorts once, in the state it sends;
    Watch with has the same order with no group in it, and Advanced's setups go by it too. */

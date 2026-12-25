@@ -795,6 +795,14 @@ button.also-send { display: block; width: 100%; text-align: left; min-height: 32
 .push-kinds { margin-top: 10px; padding-top: 4px; border-top: 1px dashed var(--line); }
 .push-kinds .setting { padding: 8px 0; }
 .push-kinds .setting h3 { font-weight: 500; font-size: 14px; }
+/* What the hub sent them (src/push.tsx, RecentNotes): each title, its words, then its kind and when; the exact time in the site's tooltip,
+   as a bar's parts have it, on a pointer or a tap (a tap focuses it on a phone). */
+.sent-notes .sent-body { overflow-wrap: anywhere; margin-top: 2px; }
+.sent-notes small { margin-top: 4px; }
+.sent-notes small.warn { color: var(--danger); margin-top: 2px; }
+.sent-notes time { position: relative; font-size: inherit; cursor: default; outline-offset: 2px; }
+.sent-notes time[data-time]:hover::after, .sent-notes time[data-time]:focus::after { content: attr(data-time); position: absolute; bottom: calc(100% + 6px); left: 0; white-space: nowrap; background: var(--text); color: var(--bg); font-size: 12px; line-height: 1; padding: 5px 8px; border-radius: 6px; pointer-events: none; z-index: 2; }
+.recent-notes .feed { margin-top: 0; }
 .notice-card .server-field { margin-top: 12px; }
 .notice-card .server-field h3 { margin: 0; font-size: 15px; }
 .notice-card .server-field p { color: var(--muted); font-size: 14px; margin: 2px 0 0; }

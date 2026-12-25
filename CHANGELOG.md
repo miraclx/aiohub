@@ -4,6 +4,11 @@ Newest first. Dates are the commit dates on `main`.
 
 ## 2026-12-25
 
+- Each person can now read the notifications their hub sent them. Under **You**, below their notification switches, **Recent** lists the
+  last 30 days, newest first: each title and words as sent, its kind, and when (“2 hours ago”, with the exact time when you point at it
+  or tap it). One that reached none of their devices says so. Whoever runs the hub has the same list for the hub’s own notifications,
+  under **Hub → Status → Notifications**. Each list is its owner’s alone: whoever runs the hub reads only the hub’s, and each member only
+  their own. learned:D-NT-7.
 - A player left on one spot is now told about properly. A player counts as left once it has kept the same spot for over 30 minutes,
   whether it says paused or says it plays without moving on. Its person hears once each time it is left: when it would use up the rest
   of their daily limit, as before, or once it has been left 2 hours whatever their limit, so someone with no limit hears too ("Strand on
@@ -14,7 +19,7 @@ Newest first. Dates are the commit dates on `main`.
   signed in as you at 9:40 PM. Not you? Rotate your app password under Connect."), whoever runs the hub setting, changing or taking off
   their profile PIN, someone taking them out of a circle, and, for a circle they manage, someone joining it. learned:D-NT-4.
 - Every notification sent is kept for 30 days (to whom, what it said, and how many devices it reached), cleared with the old activity.
-  No page shows it yet. learned:D-NT-5.
+  learned:D-NT-5.
 - A stream source whose addon has a setup page now shows `Configure` under Hub → Sources. It opens the addon’s setup in a new tab, and
   the new link it gives you goes in the field beside it, checked like an added source; the source keeps its place and who has it on.
   The page now sends a source’s link in the request body, so it no longer appears in request logs. learned:D-AD-1.

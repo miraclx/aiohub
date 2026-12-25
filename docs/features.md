@@ -95,6 +95,7 @@ Every feature, in brief. Each name links to the page that explains it, and every
   apps too, once they turn it on.
 - **[Their own notifications](first-day.md#notifications).** About their daily limit, their Trakt, or an app not sending progress.
   Never about what’s new to watch.
+- **[What the hub told them](first-day.md#notifications).** Recent keeps the last 30 days of their notifications, for them alone.
 - **[A passkey opens their page](first-day.md#opening-your-link).** Fingerprint, face or screen lock instead of a password.
 - **[Leave any time](first-day.md#leaving).** Leave this hub signs their apps out and deletes nothing.
 
@@ -131,6 +132,8 @@ Every feature, in brief. Each name links to the page that explains it, and every
   and its person is told.
 - **[Notifications, nothing to install](running-your-hub.md#needs-a-look-and-notifications).** On your own devices, and to ntfy,
   Discord or Slack.
+- **[Every notification, kept a month](running-your-hub.md#needs-a-look-and-notifications).** Recent lists what the hub sent you,
+  and which ones reached nowhere.
 - **[Quiet when fine](running-your-hub.md#needs-a-look-and-notifications).** When all is well, Background work shows a single summary.
   Only what needs you is spelled out.
 - **[One locked backup](running-your-hub.md#backup-and-upkeep).** The whole hub in one file, locked with your passphrase.

@@ -207,14 +207,18 @@ Problems that put themselves right never go there, such as Trakt or MDBList not 
 **Background work**, under **Hub → Status**, reports those instead. When all is well it shows a single summary (“All 20 jobs on time ·
 last ran at 12:04”). Behind **Show jobs** is every job, with when it ran, when it runs next and how far it has got (“4 of 11 Homes”).
 
-<img src="images/notifications.png" width="300" align="right" alt="The Notifications card on a phone, turned on">
+<img src="images/notifications.png" width="300" align="right" alt="The Notifications card on a phone, turned on, with the Recent list below it">
 
 **Notifications**, under **Hub → Status**, are off until you turn them on, device by device, with nothing to install. On an iPhone or
 iPad, add the hub to your Home Screen first and open it from there. A notification is titled **Switched Servers** when the hub acted
 by itself, and **Needs a Look** when it needs you. Each one is sent once, and none says what anyone watches. **Also send them to
 ntfy, Discord, Slack or another address** adds one more place to send them, confirmed with a six-digit code.
 
-Your people get their own notifications, about their own daily limit, their Trakt, their apps and their watch sessions.
+Below the card, **Recent** keeps every notification the hub sent you in the last 30 days, newest first, and says when one reached none
+of your devices or your address.
+
+Your people get their own notifications, about their own daily limit, their Trakt, their apps and their watch sessions. Each of them has
+a Recent list of their own, which only they can read.
 
 <br clear="right">
 

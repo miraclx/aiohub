@@ -29,8 +29,8 @@ Whoever runs your hub can see:
 - on how many devices your notifications are on
 - the settings your hub keeps on its servers for your apps, which include your MDBList key if you gave one
 
-They can’t see the password you chose for this site, which browsers you’re signed in on, your Trakt sign-in, or the list of what was
-synced for you.
+They can’t see the password you chose for this site, which browsers you’re signed in on, the notifications your hub sent you, your
+Trakt sign-in, or the list of what was synced for you.
 
 Your hub doesn’t keep what you search for in your apps. The hosting service’s request log does hold your searches for three to
 seven days, and whoever runs the hub can read that log.
@@ -150,7 +150,7 @@ The hub sends its manager a notification when it acted by itself (it moved Home 
 
 A person who turned notifications on is also told about their own account: when a player app signs in as them (its app and device name, as Connect lists them, and the time in the hub’s time zone), when whoever runs the hub sets, changes or takes off their profile PIN, when someone takes them out of a profile circle, and, for a circle they manage, when someone joins it.
 
-Every notification sent is kept for 30 days: to whom, what kind it was and what it was about, its title and words, when, and how many of their devices (or the manager’s address) it reached or failed to reach. No page shows it yet, it is never in a backup, and it goes with the person if they are removed and with the hub if it is deleted; it never holds an address or a device’s keys.
+Every notification sent is kept for 30 days: to whom, what kind it was and what it was about, its title and words, when, and how many of their devices (or the manager’s address) it reached or failed to reach. Each person can read their own under **Recent**, and whoever runs the hub can read the hub’s own; nobody can read anyone else’s. It is never in a backup, and it goes with the person if they are removed and with the hub if it is deleted; it never holds an address or a device’s keys.
 
 A person who turned notifications on is told once when a film on their watchlist that wasn’t out yet can be played (“<title> Is Now Available”). For this the hub keeps, for that person, the films on their watchlist with each one’s day it comes out at home and whether they were told; a film that leaves their watchlist goes. It checks such a film once a day from that day, through their own streams, as their apps would; what comes back is counted, never kept.
 

@@ -162,6 +162,19 @@ function address(body: Any) {
 }
 
 /* Sign-ins to the site, made up: this browser (`here`, when it is theirs) and a phone used two days before the recording. */
+/* What the hub sent whoever is signed in (worker/push.ts, sentOf): a few made-up ones, the manager's own or a person's, one of them that
+   reached no device, so the list shows each kind of line. All on one page: the preview has no Show more. */
+const sentSample = (manager: boolean) => (manager ? [
+  {at: then() - 2 * 3600, title: 'Needs a Look', body: 'Theo: Reached today’s limit.', kind: 'limit'},
+  {at: then() - 26 * 3600, title: 'Switched Servers', body: 'meta-two.example.com is now in use for Home: meta-one.example.com stopped answering for 4 people.', kind: 'servers'},
+  {at: then() - 4 * 86400, title: 'Needs a Look', body: 'Jonah: Trakt needs them to sign in again.', kind: 'hand', missed: true},
+  {at: then() - 9 * 86400, title: 'Notifications Are On', body: 'Your hub can reach you on this device.', kind: 'on'},
+] : [
+  {at: then() - 3 * 3600, title: 'Daily Limit', body: 'You’ve used 80% of today’s limit.', kind: 'near'},
+  {at: then() - 30 * 3600, title: 'Watch Together', body: 'Jonah wants to watch together. Join?', kind: 'invite'},
+  {at: then() - 3 * 86400, title: 'A Test', body: 'This is how your hub’s notifications look.', kind: 'test', missed: true},
+  {at: then() - 6 * 86400, title: 'Notifications Are On', body: 'Your hub can reach you on this device.', kind: 'on'},
+]);
 /* `push`: the notifications of whoever is signed in, the phone counted among their devices once there is one more than this browser. */
 const signedIn = (here: boolean, push: Any) => [...(here ? [{id: 'sample0000000001', label: 'This browser', started: then() - 3 * 86400, used: then(), here: true, push: !!push?.here}] : []),
   {id: 'sample0000000002', label: 'Safari on iPhone', app: true, started: then() - 9 * 86400, used: then() - 2 * 86400, push: (push?.devices ?? 0) > (push?.here ? 1 : 0)}];
@@ -350,6 +363,7 @@ function reply(method: string, path: string, body: Any, as: string): Any {
   // Each viewer's own: the manager's are the hub's `push`, a person's kept with them (`pushes`). On here adds this device to theirs.
   if (first === 'push') {
     const was = as ? s.pushes[as] : hub.push, put = (push: Any) => {if (as) s.pushes[as] = push; else hub.push = push; if (!push) {if (as) delete s.pushes[as]; else delete hub.push;}};
+    if (method === 'GET' && second === 'sent') return {notes: sentSample(!as)};
     if (method === 'GET') return {key: 'sample'};
     if (method === 'PUT' && second === 'off') {put({...was, off: body.off ?? []}); return {};}
     if (method === 'PUT') {put({...was, devices: (was?.devices ?? 0) + (was?.here ? 0 : 1), here: true}); return {};}

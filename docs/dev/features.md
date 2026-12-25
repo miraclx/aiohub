@@ -652,7 +652,14 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](../c
   manager ("Trakt isn’t taking your plays: your Trakt account is locked.", or "a list or your watchlist is full on Trakt"), with its
   own switch, at most once a day (learned:D-ST-2).
   Every notification sent, to a device or the address, is kept 30 days (learned:D-NT-5): to whom, its kind and the line it told, its
-  title and words, when, and how many places it reached or failed. No page shows it yet.
+  title and words, when, and how many places it reached or failed. Each sees their own under **Recent** (learned:D-NT-7): a member
+  below their notification switches under You, the manager below the Notifications card under Hub, Status, the hub's own lines. Newest
+  first, ten at a time with Show more, from the last 30 days; each its title and words as sent, its kind (a member's as its switch
+  names it, or Notifications turned on, A test; the manager's as their switches name them, Switched to a backup server for a server's
+  line, About the hub for the hub's own lines with no switch), and when ("2 hours ago", the exact time in the site's tooltip on a
+  pointer or a tap); "Didn’t reach any of your devices." (the manager's: "... or your address.") when it reached none of the places
+  it went to. Empty: "Nothing sent to you in the last 30 days." Only ever the asker's own: whoever runs the hub never reads a member's,
+  and a member never the hub's.
 - **AIOStreams can't hold up Home.** A sync sends Home changes to AIOMetadata whether or not AIOStreams answers.
 - **One server for the apps.** The server the apps see stays the same through a move, and an app that checks the server is
   there gets its last answer while AIOStreams doesn't answer.

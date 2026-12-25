@@ -129,6 +129,9 @@ That’s all. It never tells you about what’s new to watch.
 - If you’re on an iPhone or iPad, open the hub in Safari, tap Share, then Add to Home Screen, and turn notifications on from there.
   Apple allows them only that way.
 
+Swiped one away before you read it? **Recent**, under your switches, keeps every notification your hub sent you in the last 30 days,
+newest first, with when it came. If one reached none of your devices, it says so there. The list is yours alone.
+
 ## Trakt and MDBList
 
 <img alt="Nora’s Trakt card, connected, with sync on" src="images/accounts.png" width="300" align="right">
@@ -193,8 +196,8 @@ Whoever runs your hub can see:
 - on how many devices your notifications are on
 - the settings your hub keeps on its servers for your apps, which include your MDBList key if you gave one
 
-They can’t see the password you chose for this site, which browsers you’re signed in on, your Trakt sign-in, or the list of what was
-synced for you.
+They can’t see the password you chose for this site, which browsers you’re signed in on, the notifications your hub sent you, your
+Trakt sign-in, or the list of what was synced for you.
 
 Your hub doesn’t keep what you search for in your apps. The hosting service’s request log does hold your searches for three to
 seven days, and whoever runs the hub can read that log.

@@ -46,7 +46,7 @@ import {DAILY_HOUR} from '../src/graph';
 import {BACKUP_TABLES, backupHeader, backupPage, restoreHub, restorePage, stampFor, stamped, unrestored} from './backup';
 import {FORMAT, VERSION} from '../src/backup';
 import {forgetAnswers} from './source';
-import {A_TEST, TURNED_ON, cleanDevice, drop as dropPush, keep as keepPush, labelOf, publicKey, pushTo, turnedOff} from './push';
+import {A_TEST, TURNED_ON, cleanDevice, drop as dropPush, keep as keepPush, labelOf, publicKey, pushTo, sentOf, turnedOff} from './push';
 import {readsOf, readsQuery} from './reads';
 import {HUB, added as addedToday, budgetOf, busyOf, busyQuery, countAs, hubAdded, hubToday, limitOf, pastOf, rateAsk, ratedAs, shareOf, tenth, today, todayOf} from './requests';
 import type {CountRow} from './requests';
@@ -2925,6 +2925,10 @@ async function routed(request: Request, env: Env, url: URL, ctx?: ExecutionConte
       // The kinds turned off on this device, the whole list each time: a member's (src/data.ts, MEMBER_KINDS), or the manager's (HUB_KINDS:
       // learned:D-NT-6).
       if (second === 'off' && method === 'PUT') {const kinds = who.person ? MEMBER_KINDS : HUB_KINDS, off = list(body.off, kinds.length, 20, 'Kinds').filter(id => kinds.some(kind => kind.id === id)); if (!await turnedOff(env, who.session, [...new Set(off)])) bad(400, 'Turn notifications on for this device first.'); return reply({});}
+      // What the hub sent them (push.ts, sentOf; learned:D-NT-7): only ever the one asking's own, a member's or the manager's, so neither
+      // reads the other's. A member's sign-in held beside the manager's is that member's (their password or passkey made it), as their
+      // sign-ins are.
+      if (second === 'sent' && !third && method === 'GET') return reply(await sentOf(env, who.hub.id, whose, !who.person, url.searchParams.get('before')));
       if (second === 'test' && method === 'POST') {const [result = 'off'] = await pushTo(env, who.hub.id, whose, {...A_TEST, open: who.person ? '#/me' : '#/hub/status'}, who.session, undefined, {kind: 'test'}); return reply({result});}
       bad(404, 'Not found');
     }

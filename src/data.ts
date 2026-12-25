@@ -296,6 +296,27 @@ export const HUB_KINDS: readonly {id: string; title: string}[] = [
    sending progress, apps failing to sign in) needs a hand. None: no switch. */
 export const hubKindOf = (hub: boolean, key: string) => hub ? key === HUB_NEED || key.startsWith('busy ') ? 'budget' : undefined
   : key === 'limit' ? 'limit' : key.startsWith('paused ') ? 'paused' : key === 'left' ? 'left' : 'hand';
+/* A notification the hub sent, as the Recent list under each person's own notifications shows it (worker/push.ts, sentOf; learned:D-NT-7):
+   when (unix seconds), its title and words as sent, its kind (sentKindOf), and `missed` when it reached none of the places it went to. */
+export interface SentNote {at: number; title: string; body: string; kind: string; missed?: true}
+/* The kinds a sent notification can be beside those with a switch: the one sent as notifications are turned on, Send a test, and the hub's
+   own lines that have no switch (learned:D-NT-6). */
+const SENT_KINDS: Record<string, string> = {on: 'Notifications turned on', test: 'A test', hub: 'About the hub'};
+/* Which kind a sent notification is, for the list, from what notes_sent keeps (worker/push.ts, noteSent): a member's is its own kind
+   (MEMBER_KINDS). The manager's is kept as how it was sent (worker/failover.ts, send: 'acted' or 'needs') with the line it told (`key`):
+   a server's line ('acted', and 'needs' keyed "nowhere home <url>", "cover streams <url>" and the like) is Switched to a backup server; a
+   Needs a look line ("<person> <its key>", the hub's own under '#hub': worker/needs.ts) is the kind its switch goes by (hubKindOf), or
+   About the hub. '' when none is known. */
+export const sentKindOf = (manager: boolean, kind: string, key: string) => {
+  if (kind === 'on' || kind === 'test') return kind;
+  if (!manager) return MEMBER_KINDS.some(one => one.id === kind) ? kind : '';
+  if (kind === 'acted' || (kind === 'needs' && /^(nowhere|cover) (home|streams) /.test(key))) return 'servers';
+  if (kind !== 'needs') return '';
+  const space = key.indexOf(' '), whose = key.slice(0, space), line = key.slice(space + 1);
+  return space < 1 ? '' : hubKindOf(whose === '#hub', line) ?? 'hub';
+};
+/* Its name in the list. */
+export const sentKindTitle = (manager: boolean, kind: string) => (manager ? HUB_KINDS : MEMBER_KINDS).find(one => one.id === kind)?.title ?? SENT_KINDS[kind] ?? '';
 /* A sign-in to the site, as its list says it (worker/api.ts, signinsOf): its handle, the browser and device it is on, whether it is an
    installed app, when it began and was last used (unix seconds), whether it is this one, and whether notifications are on there. */
 export interface SiteSignIn {id: string; label: string; app?: boolean; started: number; used: number; here?: boolean; push?: boolean}

@@ -14,9 +14,10 @@ import {pruned} from './source';
 import {STREAM_KEEP, STREAM_KIND} from './front';
 import {canonicalSql} from './here';
 import {yearsGone} from './year';
+import {NOTES_KEEP} from './push';
 
 export const FORGET = 'forget';
-const KEEP = 180 * 86400, DAY = 86400, EARLY = 600, PICKS_KEEP = 60 * DAY, NOTES_KEEP = 30 * DAY;
+const KEEP = 180 * 86400, DAY = 86400, EARLY = 600, PICKS_KEEP = 60 * DAY;
 // (By hub, so each table's own index by hub and time is used.)
 const TABLES = [['sittings', 'updated'], ['starts', 'at'], ['fetches', 'last'], ['watchlist_taps', 'at']];
 /* Looked at once an hour (the run at its start, every minute or every five: `every`), done once a day: a run that was missed leaves it

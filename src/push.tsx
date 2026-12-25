@@ -9,8 +9,8 @@
      with a switch of its own on each device.
    The service worker that shows them is public/sw.js: it shows a notification and opens the page it names, nothing else. */
 import {useEffect, useState} from 'react';
-import {HUB_KINDS, MEMBER_KINDS, SAMPLE} from './data';
-import type {Hub, SiteSignIn} from './data';
+import {HUB_KINDS, MEMBER_KINDS, SAMPLE, sentKindTitle} from './data';
+import type {Hub, SentNote, SiteSignIn} from './data';
 import {standalone} from './live';
 import type {Live} from './live';
 import {Confirm, Setting, Switch, fail} from './ui';
@@ -118,6 +118,37 @@ export function PushOffer({hub, live, toast, who}: {hub: Hub; live: Live; toast:
   return <div className="notice offer push-offer"><span>Turn on notifications on this device?</span>
     <span className="offer-actions"><button type="button" className="ghost small" disabled={busy} onClick={() => {setBusy(true); void turnOn(live, hub.code, who, null).then(() => {done(); toast('Notifications are on for this device'); return live.reload();}, (error: Error) => {if (error instanceof Blocked) done(); else fail(toast)(error);}).finally(() => setBusy(false));}}>Turn on</button>
       <button type="button" className="link" onClick={done}>Not now</button></span></div>;
+}
+
+/* ---------- what the hub sent ---------- */
+/* How long ago, in words: "just now", "5 minutes ago", "2 hours ago", "3 days ago". */
+export function agoSaid(at: number, now = Date.now()) {
+  const seconds = Math.max(0, now / 1000 - at), minutes = Math.floor(seconds / 60), hours = Math.floor(seconds / 3600), days = Math.floor(seconds / 86400);
+  const count = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'} ago`;
+  return minutes < 1 ? 'just now' : hours < 1 ? count(minutes, 'minute') : days < 1 ? count(hours, 'hour') : count(days, 'day');
+}
+/* The exact moment, for the tooltip a pointer or a tap brings up: "Thu 24 Dec, 9:40 PM", in this device's own way. */
+const exactly = (at: number) => new Date(at * 1000).toLocaleString(undefined, {weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit'});
+/* Recent: the notifications the hub sent whoever is signed in (worker/push.ts, sentOf; learned:D-NT-7), under their own notifications: a
+   member's under You, the manager's own under Hub, Status, Notifications. Never anyone else's: the Worker answers only the asker's own.
+   Newest first, from the last 30 days, a page at a time (Show more); each with its title and words as sent, its kind, and when (in words,
+   the exact time in the site's tooltip on a pointer or a tap); a line when it reached none of the places it went to. Read again from the
+   top when `last` moves (the state's when-last-sent: one sent while the page is open, as Notifications are on is). */
+export function RecentNotes({live, toast, last = 0, manager = false}: {live: Live; toast: Toast; last?: number; manager?: boolean}) {
+  const [notes, setNotes] = useState<SentNote[] | null>(null), [more, setMore] = useState<string | undefined>(), [busy, setBusy] = useState(false), [failed, setFailed] = useState(false);
+  const read = (before?: string) => live.call<{notes: SentNote[]; more?: string}>('GET', `/api/push/sent${before ? `?before=${encodeURIComponent(before)}` : ''}`);
+  useEffect(() => {let on = true; void read().then(got => {if (on) {setNotes(got.notes); setMore(got.more);}}, () => {if (on) {setNotes([]); setFailed(true);}}); return () => {on = false;};}, [last]);
+  const next = () => {if (!more) return; setBusy(true); void read(more).then(got => {setNotes([...(notes ?? []), ...got.notes]); setMore(got.more);}, fail(toast)).finally(() => setBusy(false));};
+  const missed = manager ? 'Didn’t reach any of your devices or your address.' : 'Didn’t reach any of your devices.';
+  return <section className="recent-notes">
+    <h3 className="sub">Recent</h3>
+    {!notes ? <p className="muted">Loading…</p> : !notes.length ? <p className="muted">{failed ? 'The list couldn’t be read just now. Try again in a while.' : 'Nothing sent to you in the last 30 days.'}</p>
+      : <ul className="feed sent-notes">{notes.map((note, index) => {const kind = sentKindTitle(manager, note.kind); return <li key={index}><div>
+        <strong>{note.title}</strong><span className="sent-body">{note.body}</span>
+        <small>{kind && <>{kind} · </>}<time dateTime={new Date(note.at * 1000).toISOString()} tabIndex={0} data-time={exactly(note.at)} aria-label={`${agoSaid(note.at)}, ${exactly(note.at)}`}>{agoSaid(note.at)}</time></small>
+        {note.missed && <small className="warn">{missed}</small>}</div></li>;})}</ul>}
+    {more && <button type="button" className="link below" disabled={busy} onClick={next}>{busy ? 'Loading…' : 'Show more'}</button>}
+  </section>;
 }
 
 /* ---------- sign-ins to the site ---------- */

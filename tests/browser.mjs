@@ -1000,6 +1000,15 @@ await guides(guest);
   for (const kind of kinds) assert.equal(await mine.getByRole('switch', {name: kind}).getAttribute('aria-checked'), 'true', kind);
   assert.equal(sqlLocal("SELECT count(*) AS n FROM pushes WHERE person = 'ada'")[0].results[0].n, 1);
   if (shots) await mine.screenshot({path: `${shots}/real-11b-member-push.png`});
+  // What the hub sent her, under her notifications (src/push.tsx, RecentNotes; learned:D-NT-7): the one just sent, its words, its kind and
+  // when, the exact time in the site's tooltip.
+  {
+    await guest.reload(); const recent = guest.locator('.recent-notes'), newest = recent.locator('li').first();
+    await newest.getByText('Your hub can reach you on this device.', {exact: true}).waitFor();
+    assert.equal(await newest.locator('strong').textContent(), 'Notifications Are On'); assert.match(await newest.locator('small').first().innerText(), /^Notifications turned on · (just now|1 minute ago)$/);
+    assert.match(await newest.locator('time').getAttribute('data-time'), /\d:\d\d/); assert.equal(await recent.getByText(/Didn’t reach/).count(), 0, 'it reached her device');
+    if (shots) await recent.screenshot({path: `${shots}/real-11c-member-recent.png`});
+  }
   await mine.getByRole('switch', {name: 'Nearing your daily limit'}).click(); await toast(guest).filter({hasText: 'Turned off for this device'}).waitFor();
   await guest.waitForFunction(() => document.querySelector('[role=switch][aria-label="Nearing your daily limit"]')?.getAttribute('aria-checked') === 'false');
   assert.equal(sqlLocal("SELECT off FROM pushes WHERE person = 'ada'")[0].results[0].off, '["near"]');
@@ -2725,6 +2734,11 @@ const opened = async (page, side, n) => {await serverRows(page, side).nth(n).get
     assert.deepEqual(notifications.map(one => one.url), ['/notify/fcm.googleapis.com/fcm/send/browser-owner']);
     // Quiet when fine: on at a device and its last one went through, one line with Change, which opens the card.
     await owner.reload(); await card.getByText(/^On · this device · Sent /).waitFor(); assert.deepEqual(await card.locator('.row-actions button').allTextContents(), ['Change']);
+    // What the hub sent its manager, below the card (src/push.tsx, RecentNotes; learned:D-NT-7): the test, then the one sent as they turned
+    // them on (the same second, the later first).
+    const sentHere = card.locator('.recent-notes li'); await sentHere.first().getByText('This is how your hub’s notifications look.', {exact: true}).waitFor();
+    assert.deepEqual(await sentHere.evaluateAll(items => items.slice(0, 2).map(item => [item.querySelector('strong').textContent, item.querySelector('small').textContent.replace(/ · .*/, '')])), [['A Test', 'A test'], ['Notifications Are On', 'Notifications turned on']]);
+    if (shots) await card.locator('.recent-notes').screenshot({path: `${shots}/real-16h-push-recent.png`});
     // With the address too and nothing sent to it yet: still the one line (nothing failed). Its last one refused: folded to that line, a red
     // dot, Send a test and Change, this device's part behind Change.
     routed = withNotify(null); await owner.route('**/api/state', routed); await owner.reload(); await card.getByText(/^On · this device and ntfy\.sh · Sent /).waitFor();

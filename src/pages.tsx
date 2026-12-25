@@ -25,7 +25,7 @@ import {Avatar, Confirm, FromPill, NameField, Secret, Segments, Setting, Sheet, 
 import {AVATAR_GALLERY_PAGE, AVATAR_GALLERY_URL, AVATAR_PACKS_URL, AVATAR_SOURCES_MAX, isAvatarUrl, mergePacks, readManifest, sourceLabel, unreadLine} from './avatars';
 import type {AvatarPack, PackItem} from './avatars';
 import type {Going, Toast} from './ui';
-import {PushOffer, SignedInOn, TheirNotifications, ThisDevice, pushSupport} from './push';
+import {PushOffer, RecentNotes, SignedInOn, TheirNotifications, ThisDevice, pushSupport} from './push';
 
 /* `live`: the hub behind the page (src/live.ts). */
 export interface PageProps {hub: Hub; go: (to: string) => void; update: (change: (hub: Hub) => void) => void; toast: Toast; live: Live}
@@ -2503,6 +2503,8 @@ function Notifications({hub, live, toast, now}: {hub: Hub; live: Live; toast: To
       </div>}
       </>}
     </div>
+    {/* What the hub sent its manager (RecentNotes): the hub's own lines, never a member's. */}
+    <RecentNotes live={live} toast={toast} last={Math.max(hub.push?.last ?? 0, notify?.at ?? 0)} manager/>
     {removing && notify && <Confirm title={`Stop sending them to ${notify.host}?`} body="The hub stops sending notifications there. Devices with notifications on still get them. You can set it up again any time." action="Turn off" onClose={() => setRemoving(false)} onYes={() => {setRemoving(false); void live.call('DELETE', '/api/host/notify').then(() => {toast(`No longer sent to ${notify.host}`); return live.reload();}, (error: Error) => toast(error.message, true));}}/>}
   </section>;
 }
@@ -2774,7 +2776,8 @@ export function JoinPage(page: PageProps & {id: string; tab: string; base?: stri
       <Passkeys page={page} person={id}/>
       <SignedInOn live={live} toast={toast} at={`/api/people/${encodeURIComponent(id)}/signins`} notifications={MEMBER_KINDS.length > 0}/>
       {/* Notifications on this device, with a switch for each kind of theirs (MEMBER_KINDS, src/data.ts: the one gate). */}
-      {MEMBER_KINDS.length > 0 && <><h3 className="sub">Notifications</h3><div className="card notify-card"><ThisDevice hub={hub} live={live} toast={toast} who={id}/></div></>}
+      {/* Below them, what the hub sent them (RecentNotes): theirs alone, never their manager's to read. */}
+      {MEMBER_KINDS.length > 0 && <><h3 className="sub">Notifications</h3><div className="card notify-card"><ThisDevice hub={hub} live={live} toast={toast} who={id}/></div><RecentNotes live={live} toast={toast} last={hub.push?.last}/></>}
       <Appearance hub={hub} update={update}/>
       <Guides/>
       {/* Leaving is theirs alone (worker/api.ts, leave): not on a page their manager holds beside their own. */}
