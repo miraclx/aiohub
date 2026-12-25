@@ -331,10 +331,11 @@ const names = (text: unknown) => {try {const got = JSON.parse(String(text ?? '[]
 // `traktWaited`: the seconds Trakt held this copy today (WAITED). Both for the whole copy, every hub together.
 // `took`: which step took the runs on each of the last TOOK_DAYS whole days (util.ts, TOOK), as [day:step, runs, threw, longest wait]: each
 // with `late`, how long its work may wait for a run (steps.ts), none for a filler or spare work (learned:D-ST-3).
-const TOOK_DAYS = 3, LATE = new Map(STEPS.flatMap(one => one.late ? [[one.name, one.late] as const] : []));
+// (Read as it is asked for, never as this file loads: steps.ts reaches this file through needs.ts, so either may load first.)
+const TOOK_DAYS = 3, lateOf = (step: string) => STEPS.find(one => one.name === step)?.late ?? null;
 const tookOf = (text: unknown) => {try {const got = JSON.parse(String(text ?? '[]')) as unknown; return Array.isArray(got) ? got.filter((row): row is [string, number, number, number] => Array.isArray(row) && typeof row[0] === 'string' && /^\d{4}-\d\d-\d\d:/.test(row[0])).map(([key, runs, threw, waited]) => {
   const [day, step, part] = [key.slice(0, 10), ...key.slice(11).split(':')], spare = part === 'spare';
-  return {day, step, runs: Number(runs) || 0, threw: Number(threw) || 0, spare, waited: Number(waited) || 0, late: spare ? null : LATE.get(step) ?? null};
+  return {day, step, runs: Number(runs) || 0, threw: Number(threw) || 0, spare, waited: Number(waited) || 0, late: spare ? null : lateOf(step)};
 }) : [];} catch {return [];}};
 const usedOf = (text: unknown) => {try {const got = JSON.parse(String(text ?? '[]')) as unknown; return Array.isArray(got) ? got.filter((row): row is [string, number, number] => Array.isArray(row) && typeof row[0] === 'string').map(([day, used, runs]) => ({day, used: Number(used) || 0, runs: Number(runs) || 0})) : [];} catch {return [];}};
 /* Each listed server's place (tiers.ts): the next in line ('next'), made ready, or standing by ('standby'); and whether it is failing, since
