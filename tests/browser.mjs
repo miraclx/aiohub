@@ -4,6 +4,7 @@ import {chromium} from 'playwright-core';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import {PORT, SHIFT, STANDIN, UP, offMidnight, query} from './local.mjs';
+import {indexed} from './plans.mjs';
 import {createECDH, createHash, randomBytes} from 'node:crypto';
 import {mkdirSync, readFileSync} from 'node:fs';
 import {registerHooks} from 'node:module';
@@ -3926,4 +3927,7 @@ await nobody.getByText('It signs in as Ada Two in a few seconds.', {exact: true}
   const real = await open(), files = []; real.on('request', request => files.push(new URL(request.url()).pathname)); await real.goto(BASE + '/'); await real.getByRole('heading', {name: 'Sign in'}).waitFor(); assert.ok(files.includes('/app.js') && !files.some(file => file.startsWith('/sample-')), JSON.stringify(files)); await real.close();
   await context.close();
 }
+// Every query the walk-through had the Worker run, read by an index (tests/plans.mjs).
+const unindexed = await indexed().then(() => null, error => error);
+if (unindexed) {await browser.close(); throw unindexed;}
 console.log('browser flow ok; page errors:', JSON.stringify(errors)); await browser.close(); process.exit(errors.length ? 1 : 0);

@@ -6,6 +6,10 @@ import {beforeEach, test} from 'node:test';
 import labels from '../src/labels.json' with {type: 'json'};
 import http from 'node:http';
 import {PORT, STANDIN, UP, idle, offMidnight, query} from './local.mjs';
+// At the end, every query the part ran is read by an index (tests/plans.mjs).
+import {after} from 'node:test';
+import {indexed} from './plans.mjs';
+after(indexed);
 import {existsSync, readFileSync} from 'node:fs';
 import {gunzipSync, gzipSync} from 'node:zlib';
 const BASE = process.env.BASE ?? `http://127.0.0.1:${PORT}`;
