@@ -18,6 +18,9 @@ Newest first. Dates are the commit dates on `main`.
 - A stream source whose addon has a setup page now shows `Configure` under Hub → Sources. It opens the addon’s setup in a new tab, and
   the new link it gives you goes in the field beside it, checked like an added source; the source keeps its place and who has it on.
   The page now sends a source’s link in the request body, so it no longer appears in request logs. learned:D-AD-1.
+- Whoever runs the hub now has a switch on each device for each kind of their notifications: the hub at its daily budget, someone
+  needs a hand, someone reached their daily limit, a player left paused, someone left the hub, and switched to a backup server. Every
+  device starts with all of them on, and the ntfy or other address still gets everything. learned:D-NT-6.
 
 ## 2026-12-24
 

@@ -119,8 +119,10 @@ const PUSHED: Record<'acted' | 'needs', Omit<Note, 'body'>> = {acted: {title: 'S
    the address answered ('ok', the status's class: '4xx', or 'none': no answer); with no address, 'push' when a device was sent it; 'off'
    with neither. Never throws, and says nothing of the address or the devices. (NOTIFY_VIA: only the local test run sets it, and only there
    is it read: the request goes to that stand-in, as <NOTIFY_VIA>/<host><path>.) */
-export async function send(env: Env, hub: string, kind: 'acted' | 'needs', line: string, key = ''): Promise<string> {
-  const [address, devices] = await Promise.all([getSecret<string>(env, hub, HUB_OWNER, NOTIFY).catch(() => null), pushTo(env, hub, HUB_OWNER, {...PUSHED[kind], body: line}, undefined, undefined, false)]);
+export async function send(env: Env, hub: string, kind: 'acted' | 'needs', line: string, key = '', gate: string | null = 'servers'): Promise<string> {
+  // (`gate`: which of the manager's kinds it is, src/data.ts, HUB_KINDS, sent only to their devices with it on; a server's line is
+  // 'servers'; none, every device. The address takes every line.)
+  const [address, devices] = await Promise.all([getSecret<string>(env, hub, HUB_OWNER, NOTIFY).catch(() => null), pushTo(env, hub, HUB_OWNER, {...PUSHED[kind], body: line}, undefined, gate ?? undefined, false)]);
   const result = address ? await sendTo(env, address, kind, line) : devices.length ? 'push' : 'off';
   // Kept as sent (push.ts, noteSent), the address's answer beside the devices': `key`, the line it told.
   if (address || devices.length) await noteSent(env, hub, HUB_OWNER, kind, key, {title: PUSHED[kind].title, body: line}, [...devices, ...(address ? [result] : [])]).run().catch(() => null);

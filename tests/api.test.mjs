@@ -2201,6 +2201,22 @@ test('notifications on a device: the site’s key made once and kept sealed; a d
     assert.equal(told.length, 1); assert.deepEqual(told[0].said, {title: 'Needs a Look', body: `${ada} left the hub.`, open: '#/hub/status'});
     assert.deepEqual([told[0].one.headers.ttl, told[0].one.headers.urgency], ['86400', 'high']); vapidOf(told[0].one.headers.authorization, key, 'https://fcm.googleapis.com');
   } finally {sql(`UPDATE people SET left_at = 0 WHERE hub = '${hubId}' AND id = 'ada'; DELETE FROM rows_cache WHERE hub = '${hubId}' AND kind = 'needs'; DELETE FROM sessions WHERE id = '${twice.id}'`);}
+  // Each of the manager's kinds has its switch on each device (src/data.ts, HUB_KINDS; learned:D-NT-6), all on until one is turned off. Someone
+  // left the hub off on the phone: that line is not sent there (nor noted as told, so it goes once the switch is on again). A member's kind
+  // is no manager's.
+  assert.equal((await owner('PUT', '/api/push/off', {off: ['left', 'near']})).status, 200); assert.deepEqual((await owner('GET', '/api/state')).body.hub.push.off, ['left']);
+  const leftLines = since => pushed().slice(since).filter(one => one.path.endsWith('/owner-phone') && JSON.parse(opened(one.body, phone).text).body.endsWith('left the hub.')).length;
+  sql(`DELETE FROM rows_cache WHERE hub = '${hubId}' AND kind = 'needs'`); await step(); from = pushed().length;
+  try {
+    sql(`UPDATE people SET left_at = unixepoch() WHERE hub = '${hubId}' AND id = 'ada'; UPDATE rows_cache SET at = at - 1000 WHERE hub = '${hubId}' AND kind = 'needs'`); await step();
+    assert.equal(leftLines(from), 0, 'off on this device');
+    assert.equal((await owner('PUT', '/api/push/off', {off: []})).status, 200); sql(`UPDATE rows_cache SET at = at - 1000 WHERE hub = '${hubId}' AND kind = 'needs'`); await step();
+    assert.equal(leftLines(from), 1, 'on again: told');
+  } finally {sql(`UPDATE people SET left_at = 0 WHERE hub = '${hubId}' AND id = 'ada'; DELETE FROM rows_cache WHERE hub = '${hubId}' AND kind = 'needs'`);}
+  // Which kind each line is: by whose it is and its key.
+  const {hubKindOf} = await bundled("export {hubKindOf} from './src/data';");
+  assert.deepEqual([[true, 'budget'], [true, 'busy 2026-12-25'], [true, 'backup'], [true, 'reads 2026-12-25'], [false, 'limit'], [false, 'paused Strand · Mac'], [false, 'left'], [false, 'trakt-again'], [false, 'signin'], [false, 'silent Strand · Mac'], [false, 'profile']].map(([hub_, key]) => hubKindOf(hub_, key)),
+    ['budget', 'budget', undefined, undefined, 'limit', 'paused', 'left', 'hand', 'hand', 'hand', 'hand']);
   // A device its push service no longer has (410, as for one that dropped it) is forgotten at the first send; one busy (429) is kept.
   const tablet = madeSignIn({account}), gone = deviceFor('tablet-gone'), busy = deviceFor('laptop-busy'), laptop = madeSignIn({account});
   assert.equal((await tablet.ask('PUT', '/api/push', gone.json)).status, 200); assert.equal((await laptop.ask('PUT', '/api/push', busy.json)).status, 200);
@@ -2402,7 +2418,7 @@ test('a member is told on their devices: nearing their limit, then reaching it, 
   try {
     assert.equal((await guest('PUT', '/api/push', phone.json)).status, 200); assert.equal((await laptop.ask('PUT', '/api/push', laptopDevice.json)).status, 200);
     assert.equal((await laptop.ask('PUT', '/api/push/off', {off: ['near', 'not-a-kind']})).status, 200); assert.deepEqual((await laptop.ask('GET', '/api/state')).body.hub.push.off, ['near']);
-    assert.equal((await owner('PUT', '/api/push/off', {off: ['near']})).status, 404, 'the manager’s lines have no kinds');
+    assert.equal((await owner('PUT', '/api/push/off', {off: ['near']})).status, 400, 'the manager’s kinds are their own (src/data.ts, HUB_KINDS), and need a device of theirs here');
     const opened_ = (from, device, end) => pushed().slice(from).filter(one => one.path.endsWith(end)).map(one => ({said: JSON.parse(opened(one.body, device).text), ttl: one.headers.ttl}));
     const start = pushed().length; let from = start; sql(`INSERT INTO requests_people (day, hub, person, count, extra) VALUES ('${day}', '${hubId}', 'ada', 820, 0) ON CONFLICT DO UPDATE SET count = 820, extra = 0`);
     // Her group paused (the hub's one rule: worker/util.ts, pausedOf), then she herself: nothing either way, and nothing kept, so she is

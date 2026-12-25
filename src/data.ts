@@ -278,6 +278,24 @@ export const MEMBER_KINDS: readonly {id: string; title: string}[] = [
   {id: 'circle-out', title: 'Removed from a circle'},
   {id: 'circle-in', title: 'Someone joined your circle'},
 ];
+/* The kinds of notification whoever runs the hub gets on their devices, each with a switch of its own on each device, as a member's are
+   (owner, 25 Dec: learned:D-NT-6). Every device has them all on until a switch is turned off. The address (ntfy and the rest) gets every
+   line, as it has no switches. The hub's own lines that are none of these (a busy database, old setups, no backup, Trakt refusing the
+   hub's app) have no switch and always go. */
+export const HUB_KINDS: readonly {id: string; title: string}[] = [
+  {id: 'budget', title: 'The hub at its daily budget'},
+  {id: 'hand', title: 'Someone needs a hand'},
+  {id: 'limit', title: 'Someone reached their daily limit'},
+  {id: 'paused', title: 'A player left paused'},
+  {id: 'left', title: 'Someone left the hub'},
+  {id: 'servers', title: 'Switched to a backup server'},
+];
+/* Which of HUB_KINDS a Needs a look line is (worker/needs.ts), by whose it is (`hub`: the hub's own) and its key: the hub at its budget or
+   past 60% of the site's allowance (`busy <day>`); someone past their limit; a paused player of theirs (`paused <device>`); someone who left;
+   anything else of someone's (Trakt to sign in to again, MDBList refusing their key, a profile that can't sign in to an app, an app not
+   sending progress, apps failing to sign in) needs a hand. None: no switch. */
+export const hubKindOf = (hub: boolean, key: string) => hub ? key === HUB_NEED || key.startsWith('busy ') ? 'budget' : undefined
+  : key === 'limit' ? 'limit' : key.startsWith('paused ') ? 'paused' : key === 'left' ? 'left' : 'hand';
 /* A sign-in to the site, as its list says it (worker/api.ts, signinsOf): its handle, the browser and device it is on, whether it is an
    installed app, when it began and was last used (unix seconds), whether it is this one, and whether notifications are on there. */
 export interface SiteSignIn {id: string; label: string; app?: boolean; started: number; used: number; here?: boolean; push?: boolean}

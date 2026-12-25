@@ -26,6 +26,7 @@ import type {Usage} from './api';
 import {linesOf, pick} from './members';
 import type {Told as MembersTold} from './members';
 import {pushTo} from './push';
+import {hubKindOf} from '../src/data';
 
 export const NEEDS = 'needs';
 // MEMBER_SENDS: a member's lines sent a look at most, every member together (the rest wait for the next).
@@ -53,7 +54,8 @@ export async function needsTold(site: Env, time = Date.now()): Promise<boolean> 
       if (sends >= SENDS) continue;
       sends++;
       // (The hub's own line, at its daily budget, names nobody; someone's who left names them itself: "Ada left the hub.")
-      const result = await send(env, hub.id, 'needs', need.person.id === HUB_OWNER || need.left ? need.text : `${need.person.name}: ${need.text}`, key);
+      // (To the manager's devices with its kind on: src/data.ts, hubKindOf; learned:D-NT-6.)
+      const result = await send(env, hub.id, 'needs', need.person.id === HUB_OWNER || need.left ? need.text : `${need.person.name}: ${need.text}`, key, hubKindOf(need.person.id === HUB_OWNER, need.key) ?? null);
       if (result !== 'off') told[key] = at;
     }
     // The members with a device on: their own lines (members.ts), each kind to the devices that have it on.

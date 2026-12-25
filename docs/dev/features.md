@@ -597,7 +597,9 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](../c
   notifications** asks the browser, and from then on the hub's lines show up as the device's own notifications (Web Push,
   learned:D-NT-1), with nothing to install. Turned on, the device gets one at once, so they see what the hub's look like ("Notifications
   Are On", "Your hub can reach you on this device."; members the same), once for each time it is turned on, not when a new sign-in
-  takes a device up again. Once on: a switch to turn them off here, and Send a test, to this device alone ("A Test", "This is how your
+  takes a device up again. Once on: a switch to turn them off here, a switch for each kind (learned:D-NT-6: The hub at its daily budget,
+  Someone needs a hand, Someone reached their daily limit, A player left paused, Someone left the hub, Switched to a backup server; all on
+  to begin with; the address takes every line), and Send a test, to this device alone ("A Test", "This is how your
   hub’s notifications look."; titles short enough for one line on an iPhone, which adds "from" and the app's name below); "Also on 2
   other devices" when there are more, listed on the account page. On an iPhone or iPad in Safari the card says "To get notifications on
   this iPhone: tap Share, then Add to Home Screen, then open the hub from there.", as Apple allows them only there. Blocked by the

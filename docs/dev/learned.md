@@ -1097,6 +1097,21 @@ notifications, GR the source graph, AD stream addons, TS the test suite, VR the 
   `worker/api.ts` (removePerson, hub deletion), `src/pages.tsx` (Background), `migrations/0112_notes_sent.sql`
 - Home: [PRIVACY.md](../../PRIVACY.md), Notifications.
 
+### D-NT-6 Whoever runs the hub has a switch for each kind of their notifications, on each device
+- Decided: 25 Dec, by the owner.
+- Rule: the manager's lines on their devices fall into kinds (src/data.ts, HUB_KINDS), each with a switch on each device under Hub, Status,
+  Notifications, as a member's kinds are (D-NT-2): the hub at its daily budget (its budget reached, and a busy day past 60% of the site's
+  allowance), someone needs a hand (Trakt to sign in to again, MDBList refusing their key, a profile that can't sign in to an app, an app
+  not sending progress, apps failing to sign in), someone reached their daily limit, a player left paused, someone left the hub, and
+  switched to a backup server (failover.ts: Home moved, streams from another server, no listed server passing). Which a line is: its
+  key (hubKindOf). Every device starts with all on. A line off on every device is not noted as told, so it goes once a switch is on
+  again while it stands. The hub's other lines (its database's reads, old setups, no backup, Trakt refusing the hub's app) have no switch
+  and always go. The address (ntfy, Discord, Slack) has no switches and takes every line. Their own person kinds under You stay as they are.
+- Not built in this change: "A streams addon keeps failing" (the seventh kind the owner named), which needs per-addon counts the hub does
+  not have yet.
+- Code: `src/data.ts` (HUB_KINDS, hubKindOf), `src/push.tsx` (ThisDevice), `worker/api.ts` (push `off`, the state's `push.off`), `worker/needs.ts`, `worker/failover.ts` (send: `gate`), `tests/api.test.mjs`
+- Home: [features.md](features.md), Notifications.
+
 ## People in a hub
 
 ### D-PE-2 Sign-ins to the site are recorded, listed, and each can be signed out

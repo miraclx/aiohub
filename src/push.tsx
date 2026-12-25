@@ -9,7 +9,7 @@
      with a switch of its own on each device.
    The service worker that shows them is public/sw.js: it shows a notification and opens the page it names, nothing else. */
 import {useEffect, useState} from 'react';
-import {MEMBER_KINDS, SAMPLE} from './data';
+import {HUB_KINDS, MEMBER_KINDS, SAMPLE} from './data';
 import type {Hub, SiteSignIn} from './data';
 import {standalone} from './live';
 import type {Live} from './live';
@@ -78,8 +78,8 @@ function blockedLine(name: string) {
   return 'Notifications are blocked for this site. To turn them back on, open the site’s settings from the icon beside the address, allow notifications, then reload this page.';
 }
 /* This device's switch, for the manager (Hub, Status, Notifications) or a member (under You, while MEMBER_KINDS has any): the button to turn
-   them on where they can be; on, the switch and a test for this device alone, for a member a switch for each of their kinds; and how many
-   other devices of theirs have them on. */
+   them on where they can be; on, the switch and a test for this device alone, a switch for each of their kinds (a member's, MEMBER_KINDS;
+   the manager's, HUB_KINDS: learned:D-NT-6); and how many other devices of theirs have them on. */
 export function ThisDevice({hub, live, toast, who = ''}: {hub: Hub; live: Live; toast: Toast; who?: string}) {
   const support = pushSupport(), on = !!hub.push?.here, others = Math.max(0, (hub.push?.devices ?? 0) - (on ? 1 : 0));
   const [allowed, setAllowed] = useState(permission), [busy, setBusy] = useState(false), [key, setKey] = useState<string | null>(null);
@@ -97,7 +97,7 @@ export function ThisDevice({hub, live, toast, who = ''}: {hub: Hub; live: Live; 
   const elsewhere = others > 0 && <p className="muted small push-others">Also on {others === 1 ? 'one other device' : `${others} other devices`}{who ? '' : <>, listed under <a className="link" href="#/account">your account</a></>}.</p>;
   if (on) return <div className="push-device">
     <Setting title="This device" hint="Notifications are on here."><span className="row-actions"><button type="button" className="ghost small" disabled={busy} onClick={test}>Send a test</button><Switch label="Notifications on this device" checked disabled={busy} onChange={stop}/></span></Setting>
-    {who && <div className="push-kinds">{MEMBER_KINDS.map(kind => <Setting key={kind.id} title={kind.title}><Switch label={kind.title} checked={!off.includes(kind.id)} disabled={busy} onChange={on => kinds(kind.id, on)}/></Setting>)}</div>}
+    {<div className="push-kinds">{(who ? MEMBER_KINDS : HUB_KINDS).map(kind => <Setting key={kind.id} title={kind.title}><Switch label={kind.title} checked={!off.includes(kind.id)} disabled={busy} onChange={on => kinds(kind.id, on)}/></Setting>)}</div>}
     {elsewhere}
   </div>;
   return <div className="push-device">

@@ -3,7 +3,7 @@
 import {AVATAR_GALLERY_URL, AVATAR_MANIFEST_MAX, AVATAR_SOURCES_MAX, isAvatarUrl} from '../src/avatars';
 import {NO_ANSWER, carry, plan, sendingSince, synced} from './carry';
 import {skip, skippedOf} from './drift';
-import {ACCENTS, HUB_NEED, LEFT_SAID, MEMBER_KINDS, busySaid, heardNow, movedOn, hubNeedsOf, hubReached, inAbout, leftOf, needsOf as needsOfPeople, actsOn, untilReset, SIGNIN_LAST} from '../src/data';
+import {ACCENTS, HUB_KINDS, HUB_NEED, LEFT_SAID, MEMBER_KINDS, busySaid, heardNow, movedOn, hubNeedsOf, hubReached, inAbout, leftOf, needsOf as needsOfPeople, actsOn, untilReset, SIGNIN_LAST} from '../src/data';
 import {FOR_YOU_KINDS, PAUSED_HEARD, PICKABLE, SHELF_TITLES, WAS, current as currentRows, defaultAddons, defaultRows, defaultSettings, isPlace, PLACE_SHOWN, STARTING_BUDGET, AUDIO_MODES, SUBTITLE_MODES, WATCHED, labelNamed, pickable, storedWatched, slug, traktRows} from '../src/data';
 import {yearShown} from '../src/data';
 import {PICK_ORDER, START, changesFrom, groupHome, groupsInOrder, hubHome, ownOn, peopleInOrder, personBase, settingsOf, sharesFor, wholeAsPlaces, withKids} from '../src/data';
@@ -1063,7 +1063,7 @@ async function state(env: Env, given: Who) {
       // Notifications on this one's devices (push.ts), once there are any: how many, and whether this device is one.
       // (A member's device: the kinds turned off on it, once any are. When the last one was sent to any of them, and to how many the last
       // one sent did not go through, once either is so.)
-      ...(pushed => pushed?.n ? {push: {devices: pushed.n, ...(pushed.here ? {here: true} : {}), ...(mine && pushed.off && pushed.off !== '[]' ? {off: JSON.parse(pushed.off) as string[]} : {}), ...(pushed.last ? {last: pushed.last} : {}), ...(pushed.failing ? {failing: pushed.failing} : {})}} : {})(pushRows.results[0] as {n: number; here: number; off: string | null; last: number | null; failing: number} | undefined),
+      ...(pushed => pushed?.n ? {push: {devices: pushed.n, ...(pushed.here ? {here: true} : {}), ...(pushed.off && pushed.off !== '[]' ? {off: JSON.parse(pushed.off) as string[]} : {}), ...(pushed.last ? {last: pushed.last} : {}), ...(pushed.failing ? {failing: pushed.failing} : {})}} : {})(pushRows.results[0] as {n: number; here: number; off: string | null; last: number | null; failing: number} | undefined),
       // Requests per hour of watching here lately, so the Daily limit setting can say what a share buys.
       perHour: ratedAs(env, hub.id, rate),
       // The hub's daily budget a share is of (requests.ts, budgetOf), 0 for none: one number, the same for everyone on the hub.
@@ -2922,8 +2922,9 @@ async function routed(request: Request, env: Env, url: URL, ctx?: ExecutionConte
         return reply({});
       }
       if (!second && method === 'DELETE') {await dropPush(env, who.session).run(); return reply({});}
-      // A member's kinds turned off on this device (src/data.ts, MEMBER_KINDS), the whole list each time.
-      if (second === 'off' && method === 'PUT' && who.person) {const off = list(body.off, MEMBER_KINDS.length, 20, 'Kinds').filter(id => MEMBER_KINDS.some(kind => kind.id === id)); if (!await turnedOff(env, who.session, [...new Set(off)])) bad(400, 'Turn notifications on for this device first.'); return reply({});}
+      // The kinds turned off on this device, the whole list each time: a member's (src/data.ts, MEMBER_KINDS), or the manager's (HUB_KINDS:
+      // learned:D-NT-6).
+      if (second === 'off' && method === 'PUT') {const kinds = who.person ? MEMBER_KINDS : HUB_KINDS, off = list(body.off, kinds.length, 20, 'Kinds').filter(id => kinds.some(kind => kind.id === id)); if (!await turnedOff(env, who.session, [...new Set(off)])) bad(400, 'Turn notifications on for this device first.'); return reply({});}
       if (second === 'test' && method === 'POST') {const [result = 'off'] = await pushTo(env, who.hub.id, whose, {...A_TEST, open: who.person ? '#/me' : '#/hub/status'}, who.session, undefined, {kind: 'test'}); return reply({result});}
       bad(404, 'Not found');
     }
