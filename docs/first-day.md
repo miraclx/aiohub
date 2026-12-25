@@ -100,10 +100,10 @@ them inside a circle and never anywhere else. Nora drags the people in the circl
 **Nora invites Priya.** Nora shares the circle’s link, its QR code or its 6-digit join code, and Priya joins from their own page
 (**Connect → Profile circles → Join with code** for the code). A code works for 10 minutes, as often as needed; **New code** and
 **New link** replace the old ones. Nora can also pick Priya from the hub and send an invitation, which waits on Priya’s page for
-two weeks until they join or decline. Only whoever runs the hub can put someone in a circle without asking them. To share the
+two weeks until they join or decline. When Priya joins, the circle’s other managers get a notification. Only whoever runs the hub can put someone in a circle without asking them. To share the
 work, Nora presses **Manager** next to Theo; a circle can have several managers, and whoever runs the hub manages every circle.
 
-**Keji leaves.** Keji presses **Leave** on the circle, or a manager removes Keji. Keji stops playing through Living room at once.
+**Keji leaves.** Keji presses **Leave** on the circle, or a manager removes Keji. Keji stops playing through Living room at once, and if a manager removed Keji, Keji gets a notification saying so.
 A device Keji signed in through the circle goes back to the circle’s profile picker for 30 days, so whoever else uses it picks a
 profile without signing in again; everyone else’s devices carry on. The last manager hands the role to someone before leaving, and
 when the last person leaves, the circle goes. Keji can join again with a link or an invitation.
