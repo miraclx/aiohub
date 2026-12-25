@@ -15,7 +15,7 @@ export interface Noted {art?: string; person: string; item: string; started: num
   /* A line of its own for a title marked unwatched after it was played here (worker/front.ts, unmarked): nothing was played in it. */
   undone?: number; reopened?: number;
   /* The version played in this sitting, in brief: its resolution and size ("1080p · 12.4 GB"; worker/front.ts, versionOf), and where it
-     came from, in one word: the service that served it, else the addon that found it ("TorBox"; worker/front.ts, sourceWord). */
+     came from, in one word: the source that found it, else the service that served it ("Torrentio"; worker/front.ts, sourceWord). */
   version?: string; source?: string;
   /* The subtitle it started with as the hub chose it by their Subtitles, said: the track, or none, and why ("English · Full (Always)";
      worker/front.ts, subtitlePick). Kept, not shown (the owner, 9 Dec: it is for finding a fault; learned:L-PL-04). */
@@ -195,7 +195,7 @@ const ENDINGS = /\s+(inc|llc|ltd|limited|plc|corp|corporation|gmbh|services|comm
 /* Where a line happened, as every line says it: the place, then the network in brief. */
 const placeOf = (row: {place?: string | null; net?: string | null}) => row.place ? [row.place, brief(row.net)].filter(Boolean).join(' · ') : undefined;
 /* The version a play or a download had, as its details say it: the version in brief, then where it came from in one word ("1080p ·
-   706 MB · TorBox"; learned:D-VR-2), either alone when only it is known. */
+   706 MB · Torrentio"; learned:D-VR-2), either alone when only it is known. */
 const versionLine = (row: {version?: string; source?: string}) => [row.version, row.source].filter(Boolean).join(' · ') || undefined;
 function brief(net?: string | null) {
   let name = (net ?? '').split(',')[0].trim();
@@ -221,7 +221,7 @@ function DeviceName({on, short}: {on: string; short: string}) {
   return <span className="device-name" tabIndex={0} data-full={on}><span aria-hidden="true">{short}</span><span className="unseen">{on}</span></span>;
 }
 /* The device line: the device in short (shortDevice), then one quiet ⋯ when more is known: where it was when it last reported (place ·
-   network), then the version it played or fetched and where that came from ("1080p · 12.4 GB · TorBox": versionLine). The line itself is always one line (cut with an ellipsis), the ⋯ at its end. Hovered (a pointer) or its ⋯ reached from
+   network), then the version it played or fetched and where that came from ("1080p · 12.4 GB · Torrentio": versionLine). The line itself is always one line (cut with an ellipsis), the ⋯ at its end. Hovered (a pointer) or its ⋯ reached from
    the keyboard, the details show in a small card under it, over the page, so nothing moves; the ⋯ pressed (or tapped), they unfold on
    their own line under it, and pressed again they fold (learned:D-AC-3). None known, no ⋯. `after`: anything said after the device
    either way ("watching on 2 screens": a screen is one app on one device, where something plays; learned:D-ON-1, D-AC-4). */

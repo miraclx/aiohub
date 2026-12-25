@@ -1852,8 +1852,8 @@ notifications, GR the source graph, AD stream addons, TS the test suite, VR the 
 ### D-VR-2 One record a version, by its own id, and Activity says where a play came from
 - Decided: 25 Dec, by the owner ("do what's right and rigorously sound"): one version record keyed by the version's stable id; every
   id an app sends turned to it once, where the request comes in, with nothing after it aliasing; the record filled from AIOStreams'
-  answer and the answer the apps get, joined by address, keeping only a hash of it; never a label read; the source in one word on
-  Activity beside the version; enough kept for per-source counts later, with no page for them yet.
+  answer and the answer the apps get, joined by address, keeping only a hash of it; never a label read; the source that found it
+  in one word on Activity beside the version (the finder, not the service: changed the same day); enough kept for per-source counts later, with no page for them yet.
 - Reason: the hub had no one idea of "this version" of a title. Three ids named it: the top-level Id an app was shown (AIOMetadata
   gives the first version the title's id), the Id the hub's exchange gave it for an app that plays the title's id (rightFirst), and
   its `aiostreams.id`, the one that stays the same. AIOStreams apps report by the last, the others by the Id they were shown (L-VR-02),
@@ -1880,8 +1880,15 @@ notifications, GR the source graph, AD stream addons, TS the test suite, VR the 
     most, within the 15 s AIOMetadata gives a lookup), so it is there when the app's answer passes through a moment later. Never the
     address (a debrid one carries the key), a file's name, or anything of a label: people write their own label formats, so a label's
     "720p" is no longer read at all.
-  - Activity says where a play or a download came from, in one word after the version: the service's name as AIOStreams names it
-    ("TorBox"), else the addon's ("Pithos"): "1080p · 706 MB · TorBox". A name only, never a link (D-AD-3).
+  - Activity says where a play or a download came from, in one word after the version: the source that found it, by the addon's name
+    as AIOStreams gives it (streamData.addon, its `stream.addon.name`: "Torrentio", "Comet", "Pithos", the library's), else, only when
+    no addon is known, the service's name as AIOStreams names it ("TorBox"): "1080p · 706 MB · Torrentio". The finder, not the server
+    (the owner, 25 Dec): on this hub nearly everything is served by TorBox, so that word would be the same on almost every line, while
+    which source found it is what says whether a source pulls its weight, and what the counts per source are about. Both are kept
+    (`a`, `by`, with `k`). A name only, never a link (D-AD-3).
+  - The credit is the copy AIOStreams kept: it removes duplicates of the same file found by several sources and keeps one, so a file
+    two sources found is credited to the one whose copy survived, and the other is counted as finding nothing there. Counts per source
+    read with that in mind: they say whose copy was offered, not everyone who found it.
   - Kept: the record 30 days from its last write (forget.ts, once a day), gone with the person and the hub, never in a backup (it is
     learnt again as apps are offered versions; each sitting keeps what Activity says of its own for its 180 days). Each version keeps
     its service, addon and type and when it was first offered, and each sitting the version's id and source, so how many versions

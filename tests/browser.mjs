@@ -2207,7 +2207,7 @@ await owner.locator('.feed li', {hasText: 'Paper Kites'}).getByRole('button', {n
 {
   const at = Math.floor(Date.now() / 1000), LONG = 'Long Way Round';
   const sitting = (item, title, started, more) => ({person: 'ada', item, started, title, detail: 'Movie', position: 1200, duration: 6000, device: 'Nuvio · Web', playing: 0, paused: 0, since: started, updated: started + 1200, art: '', place: '', net: '', parts: '0-1200', pauses: 0, idle: 0, ...more});
-  const rows = [sitting('d-long', LONG, at - 1800, {place: 'Port Harcourt, NG', net: 'MTN Nigeria', version: '2160p · 18.2 GB', source: 'TorBox', subtitles: 'no forced lines (the audio is in your language)'}), sitting('d-next', 'Short Line', at - 7200)];
+  const rows = [sitting('d-long', LONG, at - 1800, {place: 'Port Harcourt, NG', net: 'MTN Nigeria', version: '2160p · 18.2 GB', source: 'Torrentio', subtitles: 'no forced lines (the audio is in your language)'}), sitting('d-next', 'Short Line', at - 7200)];
   const answer = route => route.fulfill({status: 200, contentType: 'application/json', body: JSON.stringify({now: at, sittings: rows, downloads: []})});
   await owner.route('**/api/activity', answer); await owner.reload(); await owner.getByText(LONG).waitFor(); await owner.mouse.move(0, 0);
   const row = owner.locator('.feed li', {hasText: LONG}), more = row.getByRole('button', {name: 'Show details'});
@@ -2233,7 +2233,7 @@ await owner.locator('.feed li', {hasText: 'Paper Kites'}).getByRole('button', {n
     assert.ok(hovered.peek && !hovered.more && hovered.height === folded.height && hovered.time === folded.time && hovered.bar === folded.bar && hovered.oneLine, `${label}, hovered: a card, and nothing moves (${JSON.stringify(hovered)})`);
     assert.ok(hovered.peek.top >= hovered.line.bottom && hovered.peek.left >= hovered.column.left - 0.5 && hovered.peek.right <= hovered.column.right + 0.5 && hovered.peek.right <= width, `${label}, the card under the line, within the column (${JSON.stringify(hovered)})`);
     await owner.mouse.move(0, 0); await more.click(); await owner.mouse.move(0, 0); await owner.waitForTimeout(100); await pictured('pressed', theme, width); const pressed = await measure();
-    assert.equal(await more.getAttribute('aria-expanded'), 'true'); assert.equal(pressed.said, 'Port Harcourt, NG · MTN Nigeria · 2160p · 18.2 GB · TorBox', 'where the version came from beside it; the subtitle it started with is kept, not shown'); assert.doesNotMatch(await row.innerText(), /Subtitles|forced lines/);
+    assert.equal(await more.getAttribute('aria-expanded'), 'true'); assert.equal(pressed.said, 'Port Harcourt, NG · MTN Nigeria · 2160p · 18.2 GB · Torrentio', 'where the version came from beside it; the subtitle it started with is kept, not shown'); assert.doesNotMatch(await row.innerText(), /Subtitles|forced lines/);
     assert.ok(!pressed.peek && pressed.more && pressed.oneLine && pressed.dotsIn && pressed.more.top >= pressed.line.bottom - 0.5 && Math.abs(pressed.more.left - pressed.column.left) <= 0.5 && pressed.more.right <= pressed.column.right + 0.5, `${label}, pressed: the details on their own line under the device line, within the column (${JSON.stringify(pressed)})`);
     assert.ok(pressed.height > folded.height && pressed.barLeft === folded.barLeft, `${label}, pressed: the row grows downward, the bar where it was across (${JSON.stringify(pressed)})`);
     if (width > 600) assert.ok(pressed.more.right <= pressed.timeLeft && pressed.timeLeft === folded.timeLeft, `${label}, never under the time (${JSON.stringify(pressed)})`);

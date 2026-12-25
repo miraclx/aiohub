@@ -128,7 +128,7 @@ export function arranged(text: string): string | null {
 // A subtitles answer larger than this is passed on as it came (a list of 40 tracks is a few kilobytes).
 const SUBTITLES_MOST = 512_000;
 
-/* Where each version comes from, as AIOStreams says it in its answer (streamData: the service that serves it, the addon that found it,
+/* Where each version comes from, as AIOStreams says it in its answer (streamData: the addon that found it, the service that serves it,
    its type, and the resolution it read from the file's name; given as the user agent starts "AIO"), for the version record (front.ts,
    offered; learned:D-VR-2). AIOMetadata gives each version's address to the apps as its Path: the stream's `url`, else for a torrent
    with none `magnet:?xt=urn:btih:<hash>`, else its nzb (4.3.2, streams.ts, toPlayable), so the two answers are joined by that

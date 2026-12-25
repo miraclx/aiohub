@@ -1382,7 +1382,7 @@ async function fetched(env: Env, hub: string, seat: Seat, id: string, asked: boo
    up (heardAt). Nothing of a label is read (people write their own label formats), nor a file's name; no address is kept.
    Each entry (Known): `d` the version in brief (versionOf), `s` its size in bytes, `r` its length in seconds (RunTimeTicks: AIOMetadata
    gives the file's own when the stream addon reported one, else the listing's, learned:L-MK-02), `u` the subtitle said, `w` where it
-   comes from in one word (sourceWord), `by` the service's id, `a` the addon's name, `k` its type, `f` when it was first offered. `ids`:
+   comes from in one word (sourceWord: the addon that found it), `by` the service's id, `a` the addon's name, `k` its type, `f` when it was first offered. `ids`:
    a server Id an app may name that is not the version's own (AIOMetadata gives the title's id to its first version: withDefaultSourceId),
    to it; `t` the title's id as the app asked (asTitle); `one` the version, when the latest answer held one alone. Merged into what was
    there (a version offered once stays, with its first `f`); written only when the answer says something this copy has not written in
@@ -1406,9 +1406,11 @@ export function versionOf(source: {Size?: unknown; MediaStreams?: unknown}, read
 const SERVICE_NAMES: Record<string, string> = {realdebrid: 'Real-Debrid', debridlink: 'Debrid-Link', premiumize: 'Premiumize', alldebrid: 'AllDebrid', torbox: 'TorBox', easydebrid: 'EasyDebrid',
   debrider: 'Debrider', putio: 'put.io', pikpak: 'PikPak', offcloud: 'Offcloud', seedr: 'Seedr', easynews: 'Easynews', nzbdav: 'NzbDAV', altmount: 'AltMount', nntp: 'NNTP',
   stremthru_newz: 'StremThru Newz', aiostreams: 'AIOStreams', torrin: 'Torrin', qbittorrent: 'qBittorrent'};
-/* Where a version comes from, in one word, for Activity: the service that serves it ("TorBox"), else the addon that found it, as
-   AIOStreams names it ("Pithos": a member only ever sees a source's name, never its link, learned:D-AD-3). */
-export const sourceWord = (heard: Heard) => heard.s ? SERVICE_NAMES[heard.s] ?? heard.s : heard.a;
+/* Where a version comes from, in one word, for Activity: the source that found it, by the addon's name as AIOStreams gives it
+   ("Torrentio", "Pithos", the library's), which is what tells one source's finds from another's; the service that serves it only when no
+   addon is known ("TorBox"), as on a hub with one debrid account nearly everything is served by it. A member only ever sees a source's
+   name, never its link (learned:D-AD-3). */
+export const sourceWord = (heard: Heard) => heard.a ?? (heard.s ? SERVICE_NAMES[heard.s] ?? heard.s : undefined);
 type Given = {Id?: unknown; Type?: unknown; Size?: unknown; Path?: unknown; MediaStreams?: unknown; RunTimeTicks?: unknown; DefaultAudioStreamIndex?: unknown; aiostreams?: {id?: unknown}};
 async function offered(env: Env, seat: Seat, id: string, raw: string, given: string, keep: boolean) {
   let sources: unknown;

@@ -4,9 +4,10 @@ Newest first. Dates are the commit dates on `main`.
 
 ## 2026-12-25
 
-- Activity now says where each play came from, after its version: “1080p · 706 MB · TorBox”, the debrid service that served it, or
-  the stream source that found it when no service did (“Pithos”). Only the name ever shows, never a source’s link. Downloads say it
-  too. learned:D-VR-2.
+- Activity now says which source found each play, after its version: “1080p · 706 MB · Torrentio”, or “Pithos”, or your library.
+  That is the one to know when you wonder whether a source earns its place; the debrid service is named only when no source is known,
+  as nearly everything is served by the same one. Only the name ever shows, never a source’s link. Downloads say it too.
+  learned:D-VR-2.
 - Each version of a title is now known by one name, however an app calls it. AIOStreams apps, Nuvio and the others each name a
   version their own way, and the hub used to work each out on its own, so the same file could show as a different version, or as
   none, depending on the app. Now a play, a download and a play carried on while their server restarts all find the same version,
