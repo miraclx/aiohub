@@ -10011,7 +10011,9 @@ test('watching together: once Ben joins Ada’s session, his play counts for her
     // A late join: Ada stops a film halfway before Ben joins her next session; joining, it is his too, from the session's start, his server
     // keeping the spot she left it at, dated then.
     const next = (await ada.ask('POST', '/api/together', {people: ['ben']})).body.id; sql(`UPDATE together SET started = started - 3000, moved = unixepoch() WHERE id = '${next}'`); fake.positions = [];
-    await played(say, TG.late, 2000, 1500, 0.5); await untilSo(() => sittingsOf('ada', TG.late).find(row => row.position === 3000), 'hers noted'); await pause(500);
+    // (Every report of hers noted whole before he joins, what follows each write too: her start's own count for the session, run after its
+    // Trakt call, found him in it when it came late, and wrote his sitting from that start before the copy, which then left it so.)
+    await played(say, TG.late, 2000, 1500, 0.5); await untilSo(() => sittingsOf('ada', TG.late).find(row => row.position === 3000), 'hers noted'); await idle();
     assert.deepEqual(sittingsOf('ben', TG.late), [], 'not before he joins');
     assert.equal((await ben.ask('POST', `/api/together/${next}/join`, {})).status, 200);
     const late = await untilSo(() => sittingsOf('ben', TG.late)[0], 'copied when he joined');

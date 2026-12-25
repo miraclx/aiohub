@@ -353,11 +353,13 @@ async function note(env: Env, hub: string, seat: Seat, kind: 'start' | 'progress
   const stamp = Math.floor(when / 1000);
   let firstHere = false, started = kind === 'mark';
   // The title as last noted, and this device's latest sitting with it, in one trip.
-  const [found, sat] = await env.DB.batch([env.DB.prepare('SELECT title, art, duration, position, playing, paused, since, updated, parts, pauses, idle, over FROM plays WHERE hub = ? AND person = ? AND item = ?').bind(hub, seat.person, item),
+  // With them, the version record of the title (versionNamed, below), and the exchange that may turn the version the report names into
+  // the server's Id, beside the read: what the version is costs no trip of its own between the read and the writes.
+  const [[found, sat, record], server] = await Promise.all([env.DB.batch([env.DB.prepare('SELECT title, art, duration, position, playing, paused, since, updated, parts, pauses, idle, over FROM plays WHERE hub = ? AND person = ? AND item = ?').bind(hub, seat.person, item),
     // (A report counted for them by a watch session carries on their latest sitting with the title on any device: their own of it,
     // stopped a moment before, goes on as one, not two: shared, ownNow.)
     // (This device by its sign-in: two of one person's with the same name are two sittings. One from before screens were kept is carried on.)
-    env.DB.prepare(`SELECT started, position, playing, paused, since, updated, parts, pauses, idle, reached, device, cut, still FROM sittings WHERE hub = ?1 AND person = ?2 AND item = ?3 AND (?5 OR (device = ?4 AND screen IN (?6, ''))) AND undone = 0 ORDER BY started DESC LIMIT 1`).bind(hub, seat.person, item, seat.on, counted ? 1 : 0, seat.screen),]);
+    env.DB.prepare(`SELECT started, position, playing, paused, since, updated, parts, pauses, idle, reached, device, cut, still FROM sittings WHERE hub = ?1 AND person = ?2 AND item = ?3 AND (?5 OR (device = ?4 AND screen IN (?6, ''))) AND undone = 0 ORDER BY started DESC LIMIT 1`).bind(hub, seat.person, item, seat.on, counted ? 1 : 0, seat.screen),recordAt(env, seat, item)]), kind === 'mark' ? Promise.resolve('') : serverOf(env, seat, item, report.MediaSourceId)]);
   const known = (found.results[0] ?? null) as Noted | null, latest = (sat.results[0] ?? null) as (Noted & {started: number; reached: number; device: string; cut: number; still: number}) | null;
   // A file that runs longer than its listing (util.ts, pastListed): a report past the listed length by more than the margin says
   // so, and from then on the furthest second any report reached is kept (plays.over) and moved on as later ones go further. The
@@ -382,9 +384,9 @@ async function note(env: Env, hub: string, seat: Seat, kind: 'start' | 'progress
   let length = known?.duration ?? 0;
   if (looked && !length && !goes && kind !== 'stop' && !aside) length = Math.round(Number((asked ?? await calledBy(seat, item))?.about.RunTimeTicks ?? 0) / 1e7);
   // The version it plays, as the version record knows it (versionNamed: the one the report names, turned to its own id here, or the
-  // title's only one when it names none), read by every noted report but a tick (a read here, nothing asked of their server): the
-  // versions are kept as the app is given them, just before it starts, so its first report can come before they are.
-  const version = kind === 'mark' ? null : await versionNamed(env, seat, item, report.MediaSourceId), played = version?.known ? {id: version.id, ...version.known} : null;
+  // title's only one when it names none), read with the title above by every noted report but a tick (nothing asked of their server):
+  // the versions are kept as the app is given them, just before it starts, so its first report can come before they are.
+  const version = kind === 'mark' ? null : namedIn((record.results[0] as {items?: string} | undefined)?.items, item, server, 'one'), played = version?.known ? {id: version.id, ...version.known} : null;
   // Still none listed: the length of that version, as their server gave it to the app (offered, `r`), the length AIOMetadata itself
   // judges a watch by (learned:L-MK-02).
   const filed = () => played?.r ?? 0;
@@ -1455,14 +1457,18 @@ async function offered(env: Env, seat: Seat, id: string, raw: string, given: str
    ('one'); for a file asked for, the server's first, the one holding the title's id, else the only one ('first'). `id`: the version's
    own id ('' for none); `known`: what the record knows of it, null when nothing. One row read, and the exchange when one may apply. */
 interface Played {id: string; known: Known | null}
-async function versionNamed(env: Env, seat: Seat, title: string, named: unknown, none: 'one' | 'first' = 'one'): Promise<Played> {
-  const sent = typeof named === 'string' ? named.slice(0, 200) : '';
-  const server = !sent ? '' : AIOSTREAMS.test(seat.app) ? sent : exchanged(await pairOf(env, seat, title), sent);
-  const row = await env.DB.prepare('SELECT items FROM versions WHERE hub = ? AND person = ? AND item = ?').bind(seat.hub, seat.person, idOf(title)).first<{items: string}>().catch(() => null);
-  let record: Offered = {}; try {record = JSON.parse(row?.items ?? '{}') as Offered;} catch {record = {};}
+// (The record, read; the Id an app sent turned into the server's, '' for none; what the record says the two make.)
+const recordAt = (env: Env, seat: Seat, title: string) => env.DB.prepare('SELECT items FROM versions WHERE hub = ? AND person = ? AND item = ?').bind(seat.hub, seat.person, idOf(title));
+const serverOf = async (env: Env, seat: Seat, title: string, named: unknown) => {const sent = typeof named === 'string' ? named.slice(0, 200) : ''; return !sent || AIOSTREAMS.test(seat.app) ? sent : exchanged(await pairOf(env, seat, title), sent);};
+function namedIn(items: string | null | undefined, title: string, server: string, none: 'one' | 'first'): Played {
+  let record: Offered = {}; try {record = JSON.parse(items ?? '{}') as Offered;} catch {record = {};}
   const ownOf = (at: string) => record.ids?.[sourceOf(at)] ?? sourceOf(at);
   const id = server ? ownOf(server) : none === 'first' && record.v?.[ownOf(title)] ? ownOf(title) : record.one ?? '';
   return {id, known: (id && record.v?.[id]) || null};
+}
+async function versionNamed(env: Env, seat: Seat, title: string, named: unknown, none: 'one' | 'first' = 'one'): Promise<Played> {
+  const [server, row] = await Promise.all([serverOf(env, seat, title, named), recordAt(env, seat, title).first<{items: string}>().catch(() => null)]);
+  return namedIn(row?.items, title, server, none);
 }
 /* A single title asked for by Id (GET /Items/{id}, /Users/{id}/Items/{id}) that their server answered 404 (learned:L-PL-05): what the Id
    was, said in the log without the Id (a short hash of it, so repeats can be told apart): one of a title's versions (the version record,
