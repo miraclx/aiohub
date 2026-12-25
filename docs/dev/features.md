@@ -98,12 +98,13 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](../c
   and what is going on in film: More from a movie series, Before a big release, Because you watched or downloaded, Pick back up,
   Remembering someone, More with an actor, a director's films ("Denis Villeneuve, director of Dune"), the season, Best of the year
   (from 15 December to the 31st: the year's best-reviewed films and shows on TMDB they haven't seen, out to watch now), New to
-  stream, a Top 10 where they watch, their genres, Something different. Each is scored by how much it is about them (their
-  watchlist, a series they've seen, what they watched lately), how timely it is (a release in their country this week, a death, the
-  season, the year's last days) and the kind's place in the order. Only one good enough is shown, the best highest, never two of a
-  kind side by side; a row with nothing good enough that day is left off Home in the apps. A quiet day still has one row: this
-  week's Top 10 or what is new to stream. Each says why it is there ("On your watchlist · you've seen Dune and Dune: Part Two · out
-  15 Dec"). New to stream is films out to stream (a digital release) in the last month. A show dropped on Trakt gives no
+  stream, a Top 10 where they watch, their genres, Something different. A row is shown when it has a reason of its own: it is
+  about them (their watchlist, a series they’ve seen, what they watched lately) or timely (a release in their country this week, a
+  death, the season, the year’s last days). The order of Kinds of pick decides which comes first, each kind’s best first, three of a
+  kind at most; the rows from a title they finished in the last half day go ahead of the order. A place with nothing worth showing
+  that day is left off Home in the apps. A quiet day still has one row: this week’s Top 10 or what is new to stream. Each says why
+  it is there ("On your watchlist · you've seen Dune and Dune: Part Two · out 15 Dec"). New to stream is films out to watch at home
+  in the last month, streaming or on disc. A show dropped on Trakt gives no
   rows from then on, and their Home is laid out again at once; one dropped within a day of finishing its last episode is finished,
   and still gives rows (learned:D-PK-13).
 - **Five places.** A new Home has two daily rows right after Watchlist, then one each after Trending Shows, Genres and Top Rated

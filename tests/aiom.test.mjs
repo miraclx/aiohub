@@ -6154,10 +6154,10 @@ test('downloads are interest, never watched: someone who only downloads gets Bec
     const top = of('top10')[0]; assert.match(top.name, /^Top 10 (movies|shows) on Netflix in the UK$/); assert.deepEqual([top.chart.cc, top.chart.slug], ['gb', 'united-kingdom']); assert.ok(fake.flix.includes('united-kingdom'));
     assert.deepEqual([of('new')[0].name, of('new')[0].key, of('new')[0].why.title], ['New to stream', 'new:gb', 'the UK']);
     await setPerson('dee', me => {const {forYouOrder: _, ...settings} = me.settings; return {settings};});
-    // New to stream: films out to stream in the UK in the last month (TMDB's digital release, type 4: a disc alone is not), by that day.
+    // New to stream: films out to watch at home in the UK in the last month (TMDB's digital or disc release, types 4 and 5), by that day.
     assert.ok(fyOf('Dee').some(item => item.id === 'custom.aiohub_rows.movie.foryou_new_gb'));
     const fresh = fake.searches.findLast(ask => ask.region === 'GB'), {'release_date.gte': from, 'release_date.lte': to, ...rest} = fresh;
-    assert.deepEqual(rest, {with_release_type: '4', region: 'GB', sort_by: 'popularity.desc', 'vote_count.gte': '10', page: '1'}); assert.equal(Date.parse(to) - Date.parse(from), 30 * 86400e3);
+    assert.deepEqual(rest, {with_release_type: '4|5', region: 'GB', sort_by: 'popularity.desc', 'vote_count.gte': '10', page: '1'}); assert.equal(Date.parse(to) - Date.parse(from), 30 * 86400e3);
     // The row the hub fills leaves out what she downloaded (Fight Club is among Inception's), as it does what was watched.
     const because = fyOf('Dee').find(item => item.id === 'custom.aiohub_rows.movie.foryou_because_m27205'), listed = await metas(because.sourceUrl);
     assert.ok(listed.length > 4 && !listed.includes('tmdb:550') && !listed.includes('tmdb:27205'), listed.join());

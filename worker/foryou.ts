@@ -475,13 +475,13 @@ export const discover = (ask: Ask, type: 'movie' | 'series', params: Record<stri
 /* What each asks, from its catalog id alone: the same when it is picked, when it is served, and where AIOMetadata runs it under a
    content limit. A director's films are none of these: their credits as director (directed, below), which the hub serves under a
    limit too (TMDB's search can ask only for anyone who worked on a film, whatever the job).
-   - New to stream: films that came out to stream in the last month, in their country (TMDB's digital release date there, type 4;
-     with no country, its own). A film out on disc alone (type 5) is not new to stream (learned:D-UI-1: one meaning for "new"). Only
-     release_date follows the release type, so that is the date asked by. */
+   - New to stream: films that came out to watch at home in the last month, in their country (TMDB's digital or disc release date
+     there, types 4 and 5; with no country, its own). A film out on disc is out to watch here, as the stream sources find disc
+     releases (learned:D-PK-15). Only release_date follows the release type, so that is the date asked by. */
 const SEARCHES: Record<string, (of: string) => {type: 'movie' | 'series'; params: Record<string, string>}> = {
   genres: genre => ({type: 'movie', params: {with_genres: genre, sort_by: 'vote_average.desc', 'vote_count.gte': '500', 'primary_release_date.lte': TODAY}}),
   different: genre => ({type: 'movie', params: {with_genres: genre, sort_by: 'vote_average.desc', 'vote_count.gte': '1000', 'primary_release_date.lte': TODAY}}),
-  new: cc => ({type: 'movie', params: {with_release_type: STREAM_RELEASE, 'release_date.gte': LAST_MONTH, 'release_date.lte': TODAY, ...(cc === 'world' ? {} : {region: cc.toUpperCase()}), sort_by: 'popularity.desc', 'vote_count.gte': '10'}}),
+  new: cc => ({type: 'movie', params: {with_release_type: HOME_RELEASE, 'release_date.gte': LAST_MONTH, 'release_date.lte': TODAY, ...(cc === 'world' ? {} : {region: cc.toUpperCase()}), sort_by: 'popularity.desc', 'vote_count.gte': '10'}}),
   popular: type => ({type: type === 'series' ? 'series' : 'movie', params: POPULAR[type === 'series' ? 'series' : 'movie']}), acclaimed: () => ({type: 'movie', params: ACCLAIMED}),
   year: of => yearSearch(of),
 };
@@ -654,10 +654,10 @@ const OLD = 60 * DAY;
 // How many titles someone can leave out for good (the oldest goes first); how many of one kind a day's options hold for the site (the
 // best of each: the rest wait for another day); how many of the latest days' picks are remembered by key for placeAsked.
 const NEVER = 20, REMEMBER = 12;
-// Films out to stream or buy at home (TMDB's release types: 4 digital, 5 physical), for the year's best; out to stream (digital alone),
-// for New to stream; and how many titles on a watchlist are tried for its one "Because X is on your watchlist" (the newest added first:
-// one with too little to suggest gives way to the next).
-const HOME_RELEASE = '4|5', STREAM_RELEASE = '4', SAVED_TRIES = 2;
+// Films out to watch at home (TMDB's release types: 4 digital, 5 physical), for New to stream and the year's best; and how many titles
+// on a watchlist are tried for its one "Because X is on your watchlist" (the newest added first: one with too little to suggest gives
+// way to the next).
+const HOME_RELEASE = '4|5', SAVED_TRIES = 2;
 // The days a pick that is not timely loses for having been shown (data.ts, Parts F): the last three, 5 each.
 const FRESH_DAYS = 3, FRESH_LESS = 5;
 /* One candidate: its pick (with what makes it about them and timely, A and T), and how full and well rated its row is. */

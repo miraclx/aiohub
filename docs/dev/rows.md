@@ -331,7 +331,7 @@ log     := each day's placed picks and every candidate with its parts and why, b
 | **crew** · "Name, director of Title" | films the directors of their 2 newest films directed (TMDB's credits, job Director), by popularity − seen. Over 40 characters, the surname alone; still over, "More from Name" | 4 left | hub (a limit too) |
 | **seasonal** | TMDB's Christmas (15 Nov to 31 Dec) or Halloween (1 Oct to 1 Nov) keyword, by popularity | 4 | AIOMetadata |
 | **year** · Best films of 2026, Best shows of 2026 | 15 to 31 Dec, each year: films first out that year and out to stream or buy at home by today (release types 4, 5), 300 votes or more; shows first aired that year by today, 100 votes or more, no news, reality or talk; each rated 7 or more on TMDB, asked most voted first, 3 pages, then ranked by weighted rating wr = v/(v+m)·R + m/(v+m)·C (C 6.8; m 2000 films, 600 shows: an average alone favours titles few people rated); − seen. Outside its weeks it has nothing ("later": "Back from 15 December") | 4 left | hub (a limit too) |
-| **new** · New to stream | out to stream in the last month (TMDB's digital release, type 4; disc alone is not), in their country, by popularity − seen | 4 left | hub, or * |
+| **new** · New to stream | out to watch at home in the last month (TMDB's digital or disc release, types 4, 5), in their country, by popularity − seen | 4 left | hub, or * |
 | **top10** | FlixPatrol's Top 10 for a service, in the country they last played from, else the world | 4 | AIOMetadata; limit: hub |
 | **genres** · Your genres | the genre most of their 4 newest films share, best rated − seen | 4 left | hub, or * |
 | **different** | a genre they haven't been watching, a different one each day, best rated − seen | 4 left | hub, or * |

@@ -31,7 +31,6 @@ Newest first. Dates are the commit dates on `main`.
   dropped within a day of finishing its last episode is one they finished, and keeps giving rows. learned:D-PK-13.
 - `More from a director` under a content limit lists only films that person directed, rated for the limit. Before, it could list
   films they only produced or wrote. learned:D-PK-14.
-- `New to stream` lists films that came out to stream in the last month. A film out on disc alone is no longer in it. learned:D-PK-15.
 - Everyone’s daily rows are picked again once, with the rules above.
 - `Copy` beside the username in a person’s app login now copies it. It did nothing before. Every `Copy` on the site now goes through
   one helper, so none can be wired that way again.

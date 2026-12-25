@@ -2144,7 +2144,7 @@ notifications, GR the source graph, AD stream addons, TS the test suite, VR the 
 - Rule: how picks are scored is a number (PICKS_VERSION) in every person's sig, so bumping it makes every Home a change, picked through
   the changes queue one person a run, as any change is. Bump it with any change to scoring, choosing or candidates. Set to 2 on 8 Dec,
   so the next deploy re-picks everyone once, those still on picks from before the redesign among them; 3 on 9 Dec (D-PK-4); 4 on
-  11 Dec (D-PK-7); 5 on 17 Dec (D-PK-8); 9 on 25 Dec (D-PK-13, D-PK-14, D-PK-15).
+  11 Dec (D-PK-7); 5 on 17 Dec (D-PK-8); 9 on 25 Dec (D-PK-13, D-PK-14, D-PK-15); 10 on 25 Dec (D-PK-15 amended).
 - Code: `src/data.ts` (PICKS_VERSION), `worker/foryou.ts` (placesOf)
 
 ### D-PK-2 The owner's answers to the picks design
@@ -2407,13 +2407,16 @@ notifications, GR the source graph, AD stream addons, TS the test suite, VR the 
   `tests/browser.mjs`, `docs/daily-rows.md`, `docs/dev/rows.md`, `docs/dev/features.md` (the replay was run outside the repo, on the
   logged days).
 ### D-PK-13 A show they drop stops seeding at once; one dropped right after they finished it is done, and still seeds
-- Decided: 25 Dec, by the owner (handed after a review of outside row-quality reports, the defect verified in the code first), with
-  the edge as the owner put it: a show dropped within a day after its last episode was finished counts as done, not disliked.
+- Decided: the drop rule 25 Dec, by the owner (after a review of outside row-quality reports, the defect verified in the code
+  first). The within-a-day edge (a show dropped within a day after its last episode was finished counts as done, not disliked) was
+  proposed by Claude, pending the owner’s confirmation.
 - Reason: a show dropped on Trakt was already left out of what seeds the day's candidates (candidates, `unhidden`) and Recommended,
   but the day's pool is used again all day (a finish, a roll: dayOf, stayOf), and that path left out only titles left out for good
   (`never`). Seen on prod in the week before 25 Dec, one person: a show they finished, dropped at 19:44, the dropped list read again
   at 19:55, and the layout at 20:39 still placed its Because row first. Nothing laid the day out again for a drop either, so a row from a
-  dropped show could hold until the next day's pick.
+  dropped show could hold until the next day's pick. The edge comes from the same case: that person pressed Drop in an app (Strand on
+  a Mac, which sends it to Trakt as a drop) 5 seconds after a play ended, having watched all 10 episodes over two days, which reads
+  as done with the show rather than disliking it.
 - Rule: a show they dropped or hid from their progress on Trakt (rows.ts, hiddenOf) seeds nothing from then on, wherever a title left
   out for good seeds nothing: the day's candidates (all their kinds, not only Because and Pick back up), Recommended's seeds, and every
   layout of the day's pool (stoppedOf: the places, a kept pick, the options). The one exception: dropped within a day (DONE_WITHIN)
@@ -2444,12 +2447,15 @@ notifications, GR the source graph, AD stream addons, TS the test suite, VR the 
   search is asked for it.
 - Code: `worker/foryou.ts` (SEARCHES, suggest, asks), `docs/dev/rows.md`, `tests/aiom.test.mjs`
 
-### D-PK-15 New to stream is what came out to stream
-- Decided: 25 Dec, by the owner (the same review; learned:D-UI-1, one word for one thing).
-- Reason: New to stream asked TMDB for release types 4 and 5, digital and physical, so a film out on disc alone was "new to stream".
-- Rule: New to stream asks for type 4 (digital) alone (STREAM_RELEASE), in their country, in the last month. Best of the year keeps 4
-  and 5 (HOME_RELEASE): it says "out to watch now", which a disc is.
-- Code: `worker/foryou.ts` (SEARCHES, STREAM_RELEASE, HOME_RELEASE), `docs/dev/rows.md`, `docs/daily-rows.md`, `tests/aiom.test.mjs`
+### D-PK-15 New to stream is what came out to watch at home: digital or disc
+- Decided: 25 Dec, by the owner, amending the same day’s rule of digital releases alone ("if it’s on Blu-ray it’s out to watch
+  here").
+- Reason: a film out on disc is out to watch through the hub, as its stream sources find disc releases, so a disc release is as new
+  to watch as a digital one. Asking for digital alone left out films people here can already watch.
+- Rule: New to stream asks TMDB for release types 4 and 5, digital or disc (HOME_RELEASE), in their country, in the last month. Best
+  of the year asks for the same.
+- Code: `worker/foryou.ts` (SEARCHES, HOME_RELEASE), `src/data.ts` (PICKS_VERSION 10), `docs/dev/rows.md`, `docs/daily-rows.md`,
+  `docs/dev/features.md`, `tests/aiom.test.mjs`
 
 ### D-YR-1 Your year lives where people are: their page, their first daily row, one notification; honest about history before the hub
 - Decided: 17 Dec, by the owner (a year in review for each person, live before 26 Dec). Amended the same day, by the owner: no row the
