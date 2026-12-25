@@ -156,6 +156,8 @@ const FLIX = (env: Env) => env.FLIXPATROL_API ?? 'https://raw.githubusercontent.
    - someone's films (credits, directed): 3 days, for a new film of theirs; recommendations: 3 days (TMDB's change slowly; the owner's
      call).
    - a show: until the day of its next episode, a day at least and three at most (`aired`), else a day.
+   - films akin to a show (kin, recs.ts; learned:D-PK-16): a week, as the most voted films of a country and genres take months of
+     votes to change; asked again only for someone whose Recommended Movies needs it that day.
    - what is asked once a day (searches, a Top 10 file, what is coming, who is popular, where a title streams): DAILY, under a day, so
      a step that runs at the same hour each day asks anew each day (one whole day would be good still, seconds short of it); the
      week's trending: 12 hours, so a round's tries again an hour apart go on it, and the next day's asks anew. */
@@ -167,6 +169,8 @@ const SHAPES: Record<string, {of: RegExp; like: 'list' | 'text' | string[]; name
   film: {of: /^movie\/\d+\?append_to_response=credits$/, like: ['c', 'g'], age: MONTH, keep: LONG, recipe: 3}, series: {of: /^collection\/\d+$/, like: ['n', 'parts'], age: WEEKS, keep: MONTH},
   credits: {of: /^person\/\d+\/movie_credits$/, like: 'list', age: 3 * DAY, keep: MONTH}, directed: {of: /^person\/\d+\/movie_credits\?/, like: 'list', age: 3 * DAY, keep: MONTH},
   show: {of: /^tv\/\d+$/, like: ['t', 'g'], age: aired, keep: MONTH}, cast: {of: /^tv\/\d+\/aggregate_credits$/, like: ['a'], age: WEEKS, keep: LONG}, search: {of: /^discover\//, like: 'list', age: DAILY, keep: MONTH}, suggestion: {of: /^foryou_/, like: 'list', age: DAILY, keep: MONTH},
+  // Films akin to a show (worker/kin.ts), for Recommended Movies: a TMDB search of its own, kept a week.
+  kin: {of: /^discover\/movie\?/, like: 'list', named: true, age: 7 * DAY, keep: MONTH},
   // A Top 10 older than four days is none (services.ts, CHARTED).
   top10: {of: /^top10:/, like: 'list', age: DAILY, keep: 4 * DAY},
   // limit.ts, ahead.ts.
@@ -213,6 +217,8 @@ export const RECS_OF = (type: 'movie' | 'series', id: number): Want => ['recomme
 const FILM_OF = (id: number): Want => ['film', `movie/${id}?append_to_response=credits`];
 export const SERIES_OF = (id: number): Want => ['series', `collection/${id}`];
 export const SHOW_OF = (id: number): Want => ['show', `tv/${id}`], FIND_OF = (imdb: string): Want => ['find', `find/${imdb}?external_source=imdb_id`];
+// Films akin to a show, by the path kin.ts makes (kinPath).
+export const KIN_OF = (path: string): Want => ['kin', path];
 /* Whether an answer can be had without a call; an answer as held, good or not, without asking. */
 export const answered = (ask: Ask, shape: string, what: string) => fresh(ask, sourceOf(shape), what);
 export const peekAnswer = <T>(ask: Ask, shape: string, what: string) => peek(ask, sourceOf<T>(shape), what);
@@ -252,6 +258,7 @@ const titlesIn = (body: unknown, genres = false): Title[] => ((body as {results?
 // A page of TMDB's, twenty of them; with each title's genres and votes.
 const listed = (body: unknown) => titlesIn(body).slice(0, 20), withGenres = (body: unknown) => titlesIn(body, true).slice(0, 20);
 export const recommended = (ask: Ask, type: 'movie' | 'series', id: number) => tmdb(ask, ...RECS_OF(type, id), listed);
+export const akin = (ask: Ask, path: string) => tmdb(ask, ...KIN_OF(path), listed);
 // A film's series, genres, directors and first four billed (`a`, as TMDB orders its cast; none in what recipe 2 kept), in one call
 // (its credits come with it).
 interface Film {c: [number, string] | null; g: number[]; d: [number, string][]; a?: [number, string][]}
@@ -383,14 +390,16 @@ export async function goingHere(env: Env, hub: string, moments: Moment[], limit:
   return {pick: arrange(ranked, ['first']).picks.first ?? null, going: ranked, barred: !!on.length && !found.some(item => MOMENT_KINDS.includes(item.pick.kind)) && limit !== 'all'};
 }
 // `a`: the day its newest episode came out; `n`: the next one to come, with its day (ahead.ts reads both); `e`: how many episodes
-// it has (seeding). An answer kept from before they were has none of them, for the day it is kept.
-export interface Show {t: string; g: number[]; last: [number, number] | null; a?: string; n?: [number, number, string] | null; e?: number}
+// it has (seeding); `o`: where it is from (two at most) and `l`: its language, for the films akin to it (kin.ts). An answer kept from
+// before they were has none of them, for the day it is kept.
+export interface Show {t: string; g: number[]; last: [number, number] | null; a?: string; n?: [number, number, string] | null; e?: number; o?: string[]; l?: string}
 type Episode = {season_number?: number; episode_number?: number; air_date?: string | null} | null;
 export const show = (ask: Ask, id: number) => tmdb<Show>(ask, ...SHOW_OF(id), body => {
-  const b = body as {name?: string; genres?: {id: number}[]; last_episode_to_air?: Episode; next_episode_to_air?: Episode; number_of_episodes?: number}, day = (episode: Episode | undefined) => /^\d{4}-\d\d-\d\d$/.test(episode?.air_date ?? '') ? episode!.air_date! : '';
+  const b = body as {name?: string; genres?: {id: number}[]; last_episode_to_air?: Episode; next_episode_to_air?: Episode; number_of_episodes?: number; origin_country?: unknown; original_language?: unknown}, day = (episode: Episode | undefined) => /^\d{4}-\d\d-\d\d$/.test(episode?.air_date ?? '') ? episode!.air_date! : '';
+  const from = Array.isArray(b.origin_country) ? b.origin_country.map(String).filter(cc => /^[A-Z]{2}$/.test(cc)).slice(0, 2) : [], language = typeof b.original_language === 'string' && /^[a-z]{2}$/.test(b.original_language) ? b.original_language : '';
   return {t: String(b.name ?? '').slice(0, 120), g: (b.genres ?? []).map(g => g.id), last: b.last_episode_to_air ? [Number(b.last_episode_to_air.season_number), Number(b.last_episode_to_air.episode_number)] : null,
     a: day(b.last_episode_to_air), n: b.next_episode_to_air && day(b.next_episode_to_air) ? [Number(b.next_episode_to_air.season_number), Number(b.next_episode_to_air.episode_number), day(b.next_episode_to_air)] : null,
-    ...(Number(b.number_of_episodes) > 0 ? {e: Number(b.number_of_episodes)} : {})};
+    ...(Number(b.number_of_episodes) > 0 ? {e: Number(b.number_of_episodes)} : {}), ...(from.length ? {o: from} : {}), ...(language ? {l: language} : {})};
 });
 /* A show they dropped, or hid from their progress, on Trakt (rows.ts, droppedShows: by key, with when) seeds nothing from then on, as a
    title left out for good seeds nothing: dropped is disliked. One dropped within a day after they finished its last episode out

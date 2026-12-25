@@ -113,6 +113,8 @@ Up Next             := Trakt?  Trakt's up next ∪ shows Trakt doesn't know of �
 Recently Watched    := watched, newest first                                 ⟶ hub
 Recommended Movies  := TMDB's recommendations for their 10 newest seeds − dropped − left out ("Not from this title again")
 Recommended Shows      − seen − watchlist (first 100); one recommended by more seeds comes first; 60 at most, once a day
+                       Movies, under 20 from films: ∪ after them, for each show seed, films of its country, language and
+                       every genre films share, most voted first, 200 votes up (TMDB, kept a week per hub)
                        Trakt?  mixed one for one with Trakt's own 50 (read every 6 hours) − watchlist, those on both first
                        − seen − dropped − left out, again when served
                        then turn                                             ⟶ hub

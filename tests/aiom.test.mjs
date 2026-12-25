@@ -510,7 +510,8 @@ const standIn = async (request, answer) => {
     // asked too, under that path.
     const parts = (ask.get('append_to_response') ?? '').split(',').filter(Boolean); for (const part of parts) fake.tmdb.push(`${where}/${part}`);
     const appended = parts.length && (TMDB[where] || parts.some(part => TMDB[`${where}/${part}`])) ? {...TMDB[where], ...Object.fromEntries(parts.flatMap(part => {const got = TMDB[where]?.[part] ?? TMDB[`${where}/${part}`]; return got ? [[part, got]] : [];}))} : undefined;
-    const answer = appended ?? TMDB[where] ?? (where === 'discover/movie' ? {results: ask.get('with_crew') && ask.get('certification') ? [] : ask.get('with_crew') === '525' ? NOLAN : ask.get('with_cast') ? films(60000 + Number(ask.get('with_cast')) * 100, 12) : (ask.get('primary_release_date.lte') ?? '').startsWith('20') && ask.get('primary_release_date.gte')?.startsWith('20') && !ask.get('vote_count.gte') ? COMING() : ask.get('with_keywords') === '207317' ? XMAS : ask.get('with_release_type') && ask.get('vote_average.gte') ? YEAR_FILMS : films(8000 + 100 * ((Number(ask.get('page')) || 1) - 1), 20)} : where === 'discover/tv' ? {results: ask.get('first_air_date.gte') ? YEAR_SHOWS : films(8500, 20)} : /^person\/\d+\/movie_credits$/.test(where) && ask.has('language') ? {crew: films(8200, 8).map(item => ({...item, job: 'Director', vote_count: 900, popularity: 5}))} : null);
+    // (`fake.kin`: films akin to a show, by its language, while a test sets them: Recommended Movies' search, worker/kin.ts.)
+    const answer = appended ?? TMDB[where] ?? (where === 'discover/movie' ? {results: fake.kin && ask.get('with_original_language') && ask.get('sort_by') === 'vote_count.desc' ? fake.kin[ask.get('with_original_language')] ?? [] : ask.get('with_crew') && ask.get('certification') ? [] : ask.get('with_crew') === '525' ? NOLAN : ask.get('with_cast') ? films(60000 + Number(ask.get('with_cast')) * 100, 12) : (ask.get('primary_release_date.lte') ?? '').startsWith('20') && ask.get('primary_release_date.gte')?.startsWith('20') && !ask.get('vote_count.gte') ? COMING() : ask.get('with_keywords') === '207317' ? XMAS : ask.get('with_release_type') && ask.get('vote_average.gte') ? YEAR_FILMS : films(8000 + 100 * ((Number(ask.get('page')) || 1) - 1), 20)} : where === 'discover/tv' ? {results: ask.get('first_air_date.gte') ? YEAR_SHOWS : films(8500, 20)} : /^person\/\d+\/movie_credits$/.test(where) && ask.has('language') ? {crew: films(8200, 8).map(item => ({...item, job: 'Director', vote_count: 900, popularity: 5}))} : null);
     return answer ? send(200, answer) : send(404, {});
   }
   // Every file has Netflix's two charts; the world's has HBO Max's films too, and the UK's Netflix's kids films and Prime Video's
@@ -6376,6 +6377,79 @@ test('Recommended rows without Trakt: worked out once a day from what was watche
   for (let n = 0; n < 12 && made('cy'); n++) await cron(late(n)); assert.equal(made('cy'), undefined);
   await setPerson('ada', me => {const {limit: _, ...settings} = me.settings; return {settings};}); assert.equal((await adaSite('DELETE', '/api/people/ada/scrobble')).status, 200);
   assert.equal((await owner('DELETE', '/api/people/cy')).status, 200); assert.deepEqual(await syncAll(), {state: 'ok'}); assert.deepEqual(sql("SELECT kind FROM rows_cache WHERE person = 'cy'"), []);
+});
+test('Recommended Movies for someone who watches only shows: films from each show’s country, language and genres, after any from a film, less what they have seen or have on a watchlist, under their limit; a run keeps to its calls, and enough films from films ask nothing', async () => {
+  const hubId = sql('SELECT id FROM hubs')[0].id, metas = async url => (await (await fetch(url)).json()).metas.map(item => item.id), ids = (from, count) => films(from, count).map(item => `tmdb:${item.id}`);
+  const recs = () => JSON.parse(sql("SELECT items FROM rows_cache WHERE kind = 'recs' AND person = 'kit'")[0]?.items ?? '{}'), at = () => sql("SELECT at FROM rows_cache WHERE kind = 'recs' AND person = 'kit'")[0]?.at;
+  const kinAsks = () => fake.searches.filter(ask => ask.with_original_language && ask.sort_by === 'vote_count.desc'), late = n => Date.UTC(2027, 1, 7, 23, n % 58);
+  const was = {recent: lists.recent, watchlist: lists.watchlist};
+  // Kit has no Trakt; her MDBList holds her watchlist alone. She finished three episodes of each of eight Korean action dramas (TMDB:
+  // Action & Adventure, Drama, and Reality, which films have not) and of a British crime comedy for children, the newest, and one film.
+  const SEOUL = Array.from({length: 8}, (_, n) => 97010 + n), HARBOUR = 97020;
+  for (const id of SEOUL) TMDB[`tv/${id}`] = {name: `Seoul Nights ${id}`, genres: [{id: 10759}, {id: 18}, {id: 10764}], origin_country: ['KR'], original_language: 'ko', number_of_episodes: 16, last_episode_to_air: {season_number: 1, episode_number: 16}};
+  TMDB[`tv/${HARBOUR}`] = {name: 'Harbour Lane', genres: [{id: 80}, {id: 35}, {id: 10762}], origin_country: ['GB'], original_language: 'en', number_of_episodes: 8, last_episode_to_air: {season_number: 1, episode_number: 8}};
+  for (const id of [...SEOUL, HARBOUR]) TMDB[`tv/${id}/recommendations`] = {results: films(id * 10, 3).map(({title, ...item}) => ({...item, name: title}))};
+  TMDB['movie/47003/recommendations'] = {results: films(47500, 3)};
+  // TMDB's films akin to each: Korean ones, and British ones, one of them (47005) in both.
+  fake.kin = {ko: films(47000, 12), en: [...films(47100, 11), ...films(47005, 1)]};
+  lists.recent = {movies: [], shows: [], episodes: []}; lists.watchlist = [{id: 47101, mediatype: 'movie', imdb_id: 'tt0047101', title: 'Title 47101', watchlist_at: ago(1)}];
+  // (No daily rows, so nothing but her Recommended asks TMDB for her shows here.)
+  assert.equal((await owner('PUT', '/api/people/kit', {...DEE, name: 'Kit'})).status, 200); assert.deepEqual((await owner('POST', '/api/people/kit/mdblist', {key: 'ada-mdblist-key'})).body, {username: 'adalists'});
+  await setPerson('kit', () => ({picks: Object.fromEntries(['right-now', 'for-you-1', 'for-you-2', 'for-you-3', 'for-you-4'].map(id => [id, false]))}));
+  try {
+    const play = (item, ids, title, detail, since) => `('${hubId}', 'kit', '${item}', '${title}', '${detail}', '${JSON.stringify(ids)}', unixepoch() - ${since}, 3000, 3000)`, three = (id, name, since) => [1, 2, 3].map(e => play(`kit-${id}-${e}`, {show: {ids: {tmdb: id}}, episode: {season: 1, number: e}}, name, `Season 1 · Episode ${e}`, since - e));
+    sql(`INSERT INTO plays (hub, person, item, title, detail, ids, updated, position, duration) VALUES ${[play('kit-film', {movie: {ids: {tmdb: 47003}}}, 'Title 47003', 'Movie', 100), ...three(HARBOUR, 'Harbour Lane', 200), ...SEOUL.flatMap((id, n) => three(id, `Seoul Nights ${id}`, 300 + n * 10))].join(', ')}`);
+    assert.deepEqual(await syncAll(), {state: 'ok'}); sql("DELETE FROM answers WHERE id LIKE 'show:tv/970%' OR id LIKE 'kin:%'"); fake.tmdb = []; fake.searches = [];
+    // Her first run: ten seeds (the film and nine shows), each one's recommendations asked, and the shows' own answers as far as the
+    // run's 16 calls go (recs: NODES.recs.calls). The films akin wait for the next run, ten minutes on; her film's three are there now.
+    for (let n = 0; n < 40 && !recs().movie; n++) await cron(late(n));
+    const asked = fake.tmdb.filter(where => /^(tv\/970\d\d|movie\/47003\/recommendations)/.test(where)).length + kinAsks().length;
+    assert.ok(asked <= 16, fake.tmdb.join(' ')); assert.deepEqual(kinAsks(), []); assert.deepEqual(recs().movie.map(item => item.id), ids(47500, 3));
+    assert.ok(Math.abs(at() - (Math.floor(Date.now() / 1000) - DAY + 600)) < 120, 'due again in ten minutes');
+    // The next run: the films akin to each show, one ask each for the two kinds of show (the eight Korean ones ask alike, kept per
+    // hub), by country, language and every genre of the show that films have, the most voted first, voted on 200 times or more.
+    sql("UPDATE rows_cache SET at = at - 600 WHERE kind = 'recs' AND person = 'kit'"); fake.tmdb = [];
+    for (let n = 0; n < 40 && recs().movie.length === 3; n++) await cron(late(n));
+    assert.deepEqual(kinAsks().map(ask => [ask.with_origin_country, ask.with_original_language, ask.with_genres, ask['vote_count.gte']]).sort(), [['GB', 'en', '35,80,10751', '200'], ['KR', 'ko', '18,28', '200']]);
+    // Her film's first; then the films akin to her shows, blended as the rest: a film more of her shows suggest first (47005, both
+    // kinds; then the Korean ones, which eight shows suggest), as often in turn; never the film she watched (47003) nor the one on
+    // her watchlist (47101).
+    const korean = ids(47000, 12).filter(id => id !== 'tmdb:47003' && id !== 'tmdb:47005'), british = ids(47100, 11).filter(id => id !== 'tmdb:47101');
+    assert.deepEqual(recs().movie.map(item => item.id), [...ids(47500, 3), 'tmdb:47005', ...korean, ...british]);
+    // (Its first page as served turns: the same titles.)
+    const url = playerOf('Kit')[1].config.catalogs.find(item => item.id === 'custom.aiohub_rows.movie.recommended').sourceUrl;
+    assert.deepEqual((await metas(url)).sort(), recs().movie.map(item => item.id).slice(0, 20).sort());
+    // Kept a week: three days on, the next day's run asks for none of them again.
+    fake.searches = []; sql("UPDATE answers SET at = at - 3 * 86400 WHERE id LIKE 'kin:%'; UPDATE rows_cache SET at = at - 86400 WHERE kind = 'recs' AND person = 'kit'"); const before = at();
+    for (let n = 0; n < 40 && at() === before; n++) await cron(late(n)); assert.notEqual(at(), before); assert.deepEqual(kinAsks(), []);
+    // Under a content limit they are listed as every Recommended title is, once rated for it: Kids, G and PG (of the first the run
+    // looks up; the rest have no rating here).
+    TMDB['movie/47500/release_dates'] = {results: [{iso_3166_1: 'US', release_dates: [{certification: 'PG'}]}]}; TMDB['movie/47005/release_dates'] = {results: [{iso_3166_1: 'US', release_dates: [{certification: 'G'}]}]};
+    TMDB['movie/47100/release_dates'] = {results: [{iso_3166_1: 'US', release_dates: [{certification: 'R'}]}]};
+    await setPerson('kit', me => ({settings: {...me.settings, limit: 'kids'}}));
+    for (let n = 0; n < 60 && recs().limit !== 'kids'; n++) await cron(Date.UTC(2027, 1, 7, 22, n % 58));
+    assert.deepEqual(await metas(url), ['tmdb:47500', 'tmdb:47005']);
+    // Films enough from the films she watched (another with twenty of its own): her row is theirs alone, and nothing akin is asked.
+    await setPerson('kit', me => {const {limit: _, ...settings} = me.settings; return {settings};});
+    TMDB['movie/47900/recommendations'] = {results: films(47900 + 1, 20)}; sql(`INSERT INTO plays (hub, person, item, title, detail, ids, updated, position, duration) VALUES ${play('kit-film-2', {movie: {ids: {tmdb: 47900}}}, 'Title 47900', 'Movie', 50)}`);
+    sql("UPDATE rows_cache SET at = 0 WHERE kind = 'recs' AND person = 'kit'"); sql("DELETE FROM answers WHERE id LIKE 'kin:%'"); fake.searches = [];
+    for (let n = 0; n < 40 && recs().movie.some(item => item.id === 'tmdb:47005'); n++) await cron(Date.UTC(2027, 1, 7, 22, n % 58));
+    assert.deepEqual(recs().movie.map(item => item.id).sort(), [...ids(47901, 20), ...ids(47500, 3)].sort()); assert.deepEqual(kinAsks(), []);
+  } finally {
+    delete fake.kin; lists.recent = was.recent; lists.watchlist = was.watchlist;
+    assert.equal((await owner('DELETE', '/api/people/kit')).status, 200); assert.deepEqual(await syncAll(), {state: 'ok'});
+  }
+});
+/* Films akin to a show (worker/kin.ts): the search itself, read as it is. */
+test('films akin to a show: its country and language, every one of its genres films have too (a show genre of two words as its first), the most voted first; nothing for a show with no language or only show genres', {skip: !process.features.typescript}, async () => {
+  const {kinPath, KIN_VOTES} = await import('../worker/kin.ts'), asked = show => Object.fromEntries(new URLSearchParams(kinPath(show).split('?')[1] ?? ''));
+  assert.deepEqual(asked({g: [10759, 18, 10764], o: ['KR'], l: 'ko'}), {with_origin_country: 'KR', with_original_language: 'ko', with_genres: '18,28', sort_by: 'vote_count.desc', 'vote_count.gte': String(KIN_VOTES)});
+  // Sci-Fi & Fantasy as Science Fiction, War & Politics as War, Kids as Family (once, with Family); the first country it is from.
+  assert.equal(asked({g: [10765, 10768, 10762, 10751, 16], o: ['CA', 'US'], l: 'en'}).with_genres, '16,878,10751,10752'); assert.equal(asked({g: [16], o: ['CA', 'US'], l: 'en'}).with_origin_country, 'CA');
+  // Two shows of the same genres in another order ask alike; no country known, its language alone.
+  assert.equal(kinPath({g: [35, 16], o: ['US'], l: 'en'}), kinPath({g: [16, 35], o: ['US'], l: 'en'})); assert.equal(asked({g: [18], l: 'ja'}).with_origin_country, undefined);
+  for (const show of [{g: [10764, 10767, 10763, 10766], o: ['US'], l: 'en'}, {g: [18], o: ['US']}, {g: [], o: ['US'], l: 'en'}, {}]) assert.equal(kinPath(show), '', JSON.stringify(show));
+  assert.ok(KIN_VOTES >= 100);
 });
 /* How the two Recommended rows put their sources together (worker/mix.ts), as the functions themselves: read as they are. */
 test('Recommended, as worked out: a title more of her latest titles suggest comes first, then each in turn; Trakt’s and the hub’s as one: what both suggest first, then one of each in turn, each once', {skip: !process.features.typescript}, async () => {

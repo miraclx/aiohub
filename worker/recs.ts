@@ -6,6 +6,9 @@
    watchlist. A title more of those seeds suggest comes first;
    titles suggested as often take turns, a title from each seed in turn, the newest watched first (mix.ts, blended). It names none
    of them. Nothing watched or downloaded: nothing listed. A download is interest only: it is never counted as watched.
+   TMDB recommends only shows for a show, so when those films come to fewer than a first page (FEW), the shows among the same seeds
+   fill Recommended Movies after them (learned:D-PK-16): for each, the films of its country and language in all its genres films
+   share, the most voted first (kin.ts), less the same, blended across the shows the same way.
    With Trakt connected the row is both lists as one, by one rule with or without a content limit (mix.ts, mixed): the titles both
    suggest first, in Trakt's order, then one from Trakt and one from the hub's list in turn, each title once. Trakt's list has
    what was on a watchlist as the step below ran taken out first (Trakt leaves out its own; this is MDBList's too).
@@ -35,18 +38,21 @@ import {NODES, hourOf} from '../src/graph';
 import {INTEREST, downloadsOf, droppedShows, hiddenIn, hiddenKept, interestOf, interestRule, keysOf, listedOf, watchedOf} from './rows';
 import type {Download, Interest} from './rows';
 import type {Item} from './rows';
-import {FIND_OF, RECS_OF, SHOW_OF, TMDB_OWNER, askFor, readAhead, recommended, seeding, tagOf, undropped, unseen, withTmdb} from './foryou';
+import {FIND_OF, KIN_OF, RECS_OF, SHOW_OF, TMDB_OWNER, akin, askFor, readAhead, recommended, seeding, show, tagOf, undropped, unseen, withTmdb} from './foryou';
 import {isSeen, seenAsk, seenFrom, seenKeys, seenOf, seenTurn, watchedAsk, watchedIn} from './seen';
 import {CERT_OF, RECS, certOf, countryIn, countryOf, current, ratingsHeld, recordOf} from './limit';
 import {LINK} from './trakt';
 import type {Ask, Title} from './foryou';
 import {blended, mixed} from './mix';
+import {kinPath} from './kin';
 
 export {RECS};
 export const AHEAD = 'ahead';
 // Tried again this long after a run with nothing watched to go on (or no TMDB key yet), and after one with ratings still to look up.
 // A run reads their watching and watchlist first (a page of each), so it asks TMDB less than a For you run does.
-const CALLS = NODES.recs.calls, DAY = 86400, SEEDS = 10, MOST = 60, CERTS_KEPT = 800, RETRY = 6 * 3600, SOON = 600, HUB = '#hub';
+// FEW: films from the films they watched fewer than this, a first page (rows.ts, PAGE; turn.ts, FULL), and the shows they watch fill
+// the row (learned:D-PK-16).
+const CALLS = NODES.recs.calls, DAY = 86400, SEEDS = 10, MOST = 60, FEW = 20, CERTS_KEPT = 800, RETRY = 6 * 3600, SOON = 600, HUB = '#hub';
 // `ran`: when it was last worked out (its row's own time says when it is due again). `listed`: every id of what was on a watchlist,
 // as the step saw it (seen.ts, seenKeys; `seen`, in a row kept from before, held what they watched too). `shown`: worked out with
 // Watched titles Shown everywhere, so what they have seen is kept too, after the rest (worked out again when that changes).
@@ -191,10 +197,35 @@ export async function recommend(env: Env, when: number, all?: Scan, early = fals
     lists[seed.type].push(items(unseen(titles, seed.type, seen)));
     if (shown) again[seed.type].push(items(titles.filter(title => seen.has(`${seed.type}:${title.id}`) && !listed.has(`${seed.type}:${title.id}`))));
   }
+  // Films from the shows they watch (learned:D-PK-16), only when the films they watched give fewer than a first page (FEW): for each
+  // show that seeds, newest first, the films akin to it (kin.ts: its country, language and genres, the most voted first), less what
+  // they have seen or have on a watchlist, blended across the shows as the rest is, after every film from a film. One ask a show,
+  // kept per hub a week, read in one wave; one left for want of calls is asked on the next run (`kinShort`), ten minutes on (with no
+  // TMDB key there are no calls to want: tried again as any run with none is).
+  const films = blended(lists.movie, MOST), kin: Item[][] = [], kinAgain: Item[][] = [];
+  let kinShort = false;
+  if (films.length < FEW) {
+    const shows = seeds.filter(seed => seed.type === 'series'), paths: string[] = [];
+    await readAhead(ask, shows.map(seed => SHOW_OF(seed.tmdb!)));
+    // (A show's answer kept from before it had its country and language asks nothing until it is asked again: a day at most.)
+    for (const seed of shows) {
+      const left = ask.calls.left, about = await show(ask, seed.tmdb!), path = about ? kinPath(about) : '';
+      if (!about && left <= 0 && key) kinShort = true;
+      if (path) paths.push(path);
+    }
+    await readAhead(ask, paths.map(KIN_OF));
+    for (const path of paths) {
+      const left = ask.calls.left, titles = await akin(ask, path), items = (some: Title[]) => some.map(title => ({id: `tmdb:${title.id}`, type: 'movie' as const, name: title.t, tmdb: title.id}));
+      if (!titles && left <= 0 && key) kinShort = true;
+      kin.push(items(unseen(titles ?? [], 'movie', seen)));
+      if (shown) kinAgain.push(items((titles ?? []).filter(title => seen.has(`movie:${title.id}`) && !listed.has(`movie:${title.id}`))));
+    }
+  }
   // A title more seeds suggest first; as often, a title from each in turn (the newest watched or downloaded first), each once.
   // What was on a watchlist is kept too, for Trakt's list as the rows are read (recommendedOf).
-  // (What they have seen comes after the MOST that are new, never in their place.)
-  const made = (type: 'movie' | 'series') => [...blended(lists[type], MOST), ...blended(again[type], MOST)];
+  // (What they have seen comes after the MOST that are new, never in their place; films from shows after those from films.)
+  const after = (first: Item[], then: Item[]) => {const had = new Set(first.map(item => item.id)); return [...first, ...then.filter(item => !had.has(item.id))].slice(0, MOST);};
+  const made = (type: 'movie' | 'series') => type === 'movie' ? [...after(films, blended(kin, MOST)), ...after(blended(again.movie, MOST), blended(kinAgain, MOST))] : [...blended(lists[type], MOST), ...blended(again[type], MOST)];
   const cc = countryIn(where.results[0]);
   const built: Built = !theirs?.known ? {...before, limit, ran: time, shown: shown || undefined} : {limit, movie: made('movie'), series: made('series'), certs: before.certs, listed: [...listed], ran: time, shown: shown || undefined};
   let more = short;
@@ -220,7 +251,7 @@ export async function recommend(env: Env, when: number, all?: Scan, early = fals
     built.certs = Object.fromEntries(Object.entries(built.certs).slice(-CERTS_KEPT));
   }
   // Nothing to go on yet is looked at again sooner than a day; ratings left to look up, on the next runs.
-  const at = more ? time - DAY + SOON : seeds.length && key ? time : time - DAY + RETRY;
+  const at = more || kinShort ? time - DAY + SOON : seeds.length && key ? time : time - DAY + RETRY;
   await env.DB.batch([...ask.writes, env.DB.prepare('DELETE FROM rows_cache WHERE hub = ? AND person = ? AND at < ?').bind(hub, TMDB_OWNER, time - 3 * DAY), env.DB.prepare('INSERT INTO rows_cache (hub, person, kind, at, items) VALUES (?, ?, ?, ?, ?) ON CONFLICT (hub, person, kind) DO UPDATE SET at = excluded.at, items = excluded.items').bind(hub, person, RECS, at, JSON.stringify(built))]);
   return true;
 }

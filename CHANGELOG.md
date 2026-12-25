@@ -4,6 +4,10 @@ Newest first. Dates are the commit dates on `main`.
 
 ## 2026-12-25
 
+- Someone who watches only shows now gets films in **Recommended Movies**, chosen from the shows they watch: for each show, well-known
+  films from its country, in its language and genres, the most voted first, less what they have seen or saved. They come after any
+  films that come from films they watched, and only when those don’t fill the row’s first page. Before, a person who watched only
+  Korean dramas, or only cartoons, had no film there at all. learned:D-PK-16.
 - Each person can now read the notifications their hub sent them. Under **You**, below their notification switches, **Recent** lists the
   last 30 days, newest first: each title and words as sent, its kind, and when (“2 hours ago”, with the exact time when you point at it
   or tap it). One that reached none of their devices says so. Whoever runs the hub has the same list for the hub’s own notifications,
