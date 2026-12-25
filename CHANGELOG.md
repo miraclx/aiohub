@@ -28,7 +28,7 @@ Newest first. Dates are the commit dates on `main`.
   device starts with all of them on, and the ntfy or other address still gets everything. learned:D-NT-6.
 - A show someone drops on Trakt stops giving daily rows and Recommended rows as soon as the hub hears of the drop, and their Home is
   laid out again on the next run. Before, its `Because you watched` row could stay on their Home for the rest of the day. A show
-  dropped within a day of finishing its last episode is one they finished, and keeps giving rows. learned:D-PK-13.
+  dropped after they finished it still counts as one they watched, and keeps giving rows. learned:D-PK-13.
 - `More from a director` under a content limit lists only films that person directed, rated for the limit. Before, it could list
   films they only produced or wrote. learned:D-PK-14.
 - Everyone’s daily rows are picked again once, with the rules above.

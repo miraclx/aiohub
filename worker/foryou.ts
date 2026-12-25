@@ -41,7 +41,7 @@ import type {Env} from './util';
 import {FAILED, RESTS as STEP_RESTS, TESTING, getSecret, now, oldestFirst, plain, stayed} from './util';
 import {RENEW_AFTER, TMDB_OWNER, fresh, get, keyOf, peek, read as readAnswers, source, undated} from './source';
 import type {Ctx, Source} from './source';
-import {SEED_EPISODES, downloadsOf, droppedIn, droppedShows, hiddenAtKept, hiddenKept, interestOf, keysOf as titleKeys, listedOf, nth as episodeOf, partlyOf, upNextOf, watchedOf} from './rows';
+import {SEED_EPISODES, downloadsOf, hiddenIn, hiddenKept, hiddenShows, interestOf, keysOf as titleKeys, listedOf, nth as episodeOf, partlyOf, upNextOf, watchedOf} from './rows';
 import {SEEN as SEEN_KIND, isSeen, lookMore, seenAsk, seenDue, seenFrom, seenLast, seenOf, seenTurn, watchedAsk, watchedIn} from './seen';
 import {LINK} from './trakt';
 import type {Download, Interest, Item, Opened} from './rows';
@@ -60,7 +60,7 @@ import {heldYears, yearsOnHome} from './year';
 export {TMDB_OWNER};
 // SEED_LOOKUPS: how many titles known only by an IMDb id have their TMDB id looked up for one person's picks (withTmdb).
 // SEED_SHOWS: how many shows watched short of SEED_EPISODES have their number of episodes looked up (seeding).
-// DROP_CALLS: how many TMDB calls a layout from the day's pool may make, to tell a show dropped once it was done (roll, stoppedOf).
+// DROP_CALLS: how many TMDB calls a layout from the day's pool may make, to tell a show dropped once they had finished it (roll, stoppedOf).
 const DROP_CALLS = 2, DAY = 86400, CALLS = NODES.picks.calls, SEED_LOOKUPS = 12, SEED_SHOWS = 4, DEEP = 60, HUB = '#hub', SYNC_TRIES = 12, PASSED = 2, SYNC_BUDGET = NODES.setups.calls;
 const TODAY = '__tmdb_date__:today:to';
 export interface Pick {
@@ -71,8 +71,9 @@ export interface Pick {
   // 'p1892'), which the person can leave out for good; `from`, the title a row from what they watched goes on where that is not its
   // seed (data.ts, Shown). `keep`: asked from a Home to stay in its place at the daily pick, until let go.
   // `parts`: how it scored (data.ts, scoreOf); `score` their sum. `finished`: for a row from a show, the furthest episode of it they
-  // had finished (rows.ts, nth) and when, as known when it was found, which tells a drop once it was done from one that stops it (stoppedOf).
-  why?: Why; seed?: string; from?: string; keep?: boolean; parts?: Partial<Parts>; finished?: {ep: number; at: number};
+  // had finished (rows.ts, nth), as known when it was found, which tells a drop once they had finished it from one that stops it
+  // (stoppedOf). (Picks kept before 26 Dec 2026 have when too, unused.)
+  why?: Why; seed?: string; from?: string; keep?: boolean; parts?: Partial<Parts>; finished?: {ep: number};
 }
 /* Every other option of the day, three of a kind at most, in the order they would come (the places' own picks are not among them),
    and the kinds with nothing today and why: 'off', 'watching' (nothing watched to go on yet), 'none' (nothing left today).
@@ -392,43 +393,41 @@ export const show = (ask: Ask, id: number) => tmdb<Show>(ask, ...SHOW_OF(id), bo
     a: day(b.last_episode_to_air), n: b.next_episode_to_air && day(b.next_episode_to_air) ? [Number(b.next_episode_to_air.season_number), Number(b.next_episode_to_air.episode_number), day(b.next_episode_to_air)] : null,
     ...(Number(b.number_of_episodes) > 0 ? {e: Number(b.number_of_episodes)} : {})};
 });
-/* A show they dropped, or hid from their progress, on Trakt (rows.ts, droppedShows: by key, with when) seeds nothing from then on, as a
-   title left out for good seeds nothing: dropped is disliked. One dropped within a day after they finished its last episode out
-   (`done`) is done, not disliked, and may still seed (learned:D-PK-13); one whose drop time is not known stops, as before. A show's
-   tag is `s<TMDB id>` (tagOf), which its drop is kept under as `series:<id>`. True when it no longer seeds. */
-export function stopsSeeding(tag: string | undefined, done: number | undefined, dropped: Map<string, number> | undefined): boolean {
-  const show = /^s(\d{1,9})$/.exec(tag ?? ''), at = show ? dropped?.get(`series:${show[1]}`) : undefined;
-  return at !== undefined && !(done && at && at >= done && at - done <= DONE_WITHIN);
+/* A show they dropped, or hid from their progress, on Trakt (rows.ts, hiddenShows: by key) seeds nothing from then on, as a title left
+   out for good seeds nothing: a drop says "stop showing me this show". One they had finished (`done`: the furthest episode of it they
+   finished is its last one out, as the layout runs) still seeds, however long ago they finished it: watching to the end is the
+   strongest sign of what they like (learned:D-PK-13). Dropped partway, or with the finish not known, it stops. A show's tag is
+   `s<TMDB id>` (tagOf), which its drop is kept under as `series:<id>`. True when it no longer seeds. */
+export function stopsSeeding(tag: string | undefined, done: boolean, dropped: Set<string> | undefined): boolean {
+  const show = /^s(\d{1,9})$/.exec(tag ?? '');
+  return !!show && !!dropped?.has(`series:${show[1]}`) && !done;
 }
-const DONE_WITHIN = DAY;
-/* When they finished a show's last episode out (unix seconds): the furthest episode of it they finished (`ep`, rows.ts, nth) is the
-   last one out (`last`, TMDB's: Show), at when they finished it (`at`). None when not, or not known. */
-const doneAt = (ep: number, at: number, last: Show['last'] | undefined): number | undefined => last && last[0] > 0 && ep >= episodeOf(last[0], last[1]) ? at : undefined;
-// The furthest episode of a show they finished, and when (rows.ts, Item: ep, eps, epAt); -1 for none.
+/* Whether they had finished a show: the furthest episode of it they finished (`ep`, rows.ts, nth) is at least its last one out (`last`,
+   TMDB's: Show). False when not, or not known. */
+const isDone = (ep: number, last: Show['last'] | undefined): boolean => !!last && last[0] > 0 && ep >= episodeOf(last[0], last[1]);
+// The furthest episode of a show they finished (rows.ts, Item: ep, eps); -1 for none.
 const furthest = (item: Interest) => Math.max(item.ep ?? -1, ...(item.eps ?? []));
-/* Whether a show dropped at `at` (unix seconds) may have been done then: dropped within a day after its furthest episode finished. Only
-   then is the show looked up (its last episode out, TMDB's, kept a day or more), so a drop costs no call otherwise. */
-const nearly = (at: number | undefined, finished: {ep: number; at: number} | undefined): finished is {ep: number; at: number} => !!at && !!finished && finished.ep >= 0 && at >= finished.at && at - finished.at <= DONE_WITHIN;
-/* The titles of `items` that still seed after what they dropped (stopsSeeding). */
-export async function undropped<T extends Interest>(ask: Ask, items: T[], dropped: Map<string, number> | undefined): Promise<T[]> {
+/* The titles of `items` that still seed after what they dropped (stopsSeeding). A dropped show is looked up (its last episode out,
+   TMDB's, kept a day or more) only when they finished an episode of it, so a drop partway through nothing costs no call. */
+export async function undropped<T extends Interest>(ask: Ask, items: T[], dropped: Set<string> | undefined): Promise<T[]> {
   const out: T[] = [];
   for (const item of items) {
-    const at = item.type === 'series' && item.tmdb ? dropped?.get(`series:${item.tmdb}`) : undefined, finished = {ep: furthest(item), at: item.epAt ?? item.at};
-    if (at === undefined && !titleKeys(item).some(key => dropped?.has(key))) {out.push(item); continue;}
-    if (nearly(at, finished) && !stopsSeeding(tagOf(item), doneAt(finished.ep, finished.at, (await show(ask, item.tmdb!))?.last), dropped)) out.push(item);
+    if (!titleKeys(item).some(key => dropped?.has(key))) {out.push(item); continue;}
+    const ep = furthest(item), done = item.type === 'series' && !!item.tmdb && ep >= 0 && isDone(ep, (await show(ask, item.tmdb))?.last);
+    if (!stopsSeeding(tagOf(item), done, dropped)) out.push(item);
   }
   return out;
 }
 /* The seeds of the day's picks that no longer seed (stopsSeeding), wherever the day's picks are used again (stayOf, dayOf), so a show
    dropped after the day's pick stops its rows at the next layout (learned:D-PK-13): what each pick kept of the furthest episode they
-   had finished (`finished`) tells, with the show's last episode out where it was dropped within a day after that (`lookup`). */
-async function stoppedOf(picks: Pick[], dropped: Map<string, number> | undefined, lookup: (id: number) => Promise<Show['last'] | undefined>): Promise<Set<string>> {
+   had finished (`finished`) tells, with the show's last episode out (`lookup`), asked only where they had finished an episode of it. */
+async function stoppedOf(picks: Pick[], dropped: Set<string> | undefined, lookup: (id: number) => Promise<Show['last'] | undefined>): Promise<Set<string>> {
   const out = new Set<string>();
   if (!dropped?.size) return out;
   for (const pick of picks) {
-    const show = /^s(\d{1,9})$/.exec(pick.seed ?? ''), at = show ? dropped.get(`series:${show[1]}`) : undefined;
-    if (!show || at === undefined || out.has(pick.seed!)) continue;
-    const done = nearly(at, pick.finished) ? doneAt(pick.finished.ep, pick.finished.at, await lookup(Number(show[1]))) : undefined;
+    const show = /^s(\d{1,9})$/.exec(pick.seed ?? '');
+    if (!show || !dropped.has(`series:${show[1]}`) || out.has(pick.seed!)) continue;
+    const done = !!pick.finished && pick.finished.ep >= 0 && isDone(pick.finished.ep, await lookup(Number(show[1])));
     if (stopsSeeding(pick.seed, done, dropped)) out.add(pick.seed!);
   }
   return out;
@@ -669,11 +668,11 @@ export const tagOf = (item: {type: 'movie' | 'series'; tmdb?: number}) => `${ite
 /* What a person's picks go on (gather, below). `interest`: what they watched and downloaded, newest first (rows.ts, interestOf);
    `seen`: what they have seen (seen.ts), which no row that suggests something new lists; `plays` and `next`, for Pick back up; `country`, a
    two-letter code or ''; `saved`, their watchlist; `rated`, under a content limit, what
-   is known of each title's rating (limit.ts); `hidden`, with Trakt connected, the shows they dropped or hid there, each with when
-   (rows.ts, droppedShows); `moments`, what is going on (moments.ts). */
+   is known of each title's rating (limit.ts); `hidden`, with Trakt connected, the shows they dropped or hid there
+   (rows.ts, hiddenShows); `moments`, what is going on (moments.ts). */
 interface Their {
   interest: Interest[]; seen: Watched; plays: {item: string; detail: string; at: number}[]; next: Set<number>; country: string;
-  saved: () => Promise<Item[]>; rated?: ReturnType<typeof ratedBy>; hidden?: Map<string, number>; moments: Moment[];
+  saved: () => Promise<Item[]>; rated?: ReturnType<typeof ratedBy>; hidden?: Set<string>; moments: Moment[];
 }
 /* How a title came to seed a row, in its name and its reason: watched, downloaded, or on their watchlist ('saved'). */
 /* A play the app did not report was watched, as far as anyone can tell (learned:D-DL-2): "Because you watched", with no `how`. */
@@ -733,8 +732,8 @@ async function candidates(ask: Ask, their: Their, limit: Limit, off: string[], t
   const scored = (parts: Partial<Parts>, why: Why = {}) => {const item = out.at(-1)!; item.pick = {...item.pick, parts: {...item.pick.parts, ...parts}, ...(Object.keys(why).length ? {why: {...item.pick.why, ...why}} : {})};};
   // A title's genres as they count: films' genres, each once.
   const genresOf = (list: number[] = []) => new Set(list.map(genre => FILM_GENRE[genre] ?? genre));
-  // A show they dropped or hid from their progress on Trakt (rows.ts, droppedShows) seeds nothing (undropped, above: one dropped once
-  // they finished it may), and is never one to pick back up nor a Because from their watchlist.
+  // A show they dropped or hid from their progress on Trakt (rows.ts, hiddenShows) seeds nothing (undropped, above: one they had
+  // finished does), and is never one to pick back up nor a Because from their watchlist.
   const unhidden = (item: Item) => !titleKeys(item).some(key => their.hidden?.has(key));
   // Because you watched goes on films, downloads, and shows watched far enough (seeding); Pick back up and the rest on all of it.
   const seeded = open('because') ? await seeding(ask, seeds) : [];
@@ -754,8 +753,8 @@ async function candidates(ask: Ask, their: Their, limit: Limit, off: string[], t
     const titles = await recommended(ask, item.type, item.tmdb!), left = fit(unseen(titles ?? [], item.type, seen), item.type), tag = tagOf(item);
     if (left.length < ENOUGH) return false;
     const A = ABOUT_THEM.because(item.how, counts(item));
-    // A show's: the furthest episode of it they finished, and when, for a drop later today (stoppedOf).
-    const finished = item.type === 'series' && furthest(item) >= 0 ? {finished: {ep: furthest(item), at: item.epAt ?? item.at}} : {};
+    // A show's: the furthest episode of it they finished, for a drop later today (stoppedOf).
+    const finished = item.type === 'series' && furthest(item) >= 0 ? {finished: {ep: furthest(item)}} : {};
     out.push({pick: {kind: 'because', key: `because:${tag}`, name: because(item), type: item.type, serve: `foryou_because_${tag}`, why: {title: item.name, seen: item.at, ...how(item)}, seed: tag, parts: {A: tenth(A)}, ...finished}, old: turn.includes(item), titles: left.length, quality: mean(left)});
     return true;
   };
@@ -1356,8 +1355,8 @@ async function gathered(env: Env, item: Due, time: number, only?: string[]) {
   // Their country: where they last played something, else where they last downloaded something (countryOf).
   const codeOf = (place?: string) => /, ([A-Z]{2})$/.exec(place ?? '')?.[1];
   const country = codeOf(played.find(play => play.place)?.place) ?? codeOf(downloads.find(down => down.place)?.place) ?? '';
-  // The shows they dropped or hid from their progress on Trakt, with when, with Trakt connected (kept a day: rows.ts, droppedShows).
-  const hidden = watching.trakt ? await droppedShows(env, item.hub, item.person, ask.calls).catch(() => null) ?? undefined : undefined;
+  // The shows they dropped or hid from their progress on Trakt, with Trakt connected (kept a day: rows.ts, hiddenShows).
+  const hidden = watching.trakt ? await hiddenShows(env, item.hub, item.person, ask.calls).catch(() => null) ?? undefined : undefined;
   // Their watchlist (candidates): a page of each of Trakt's and MDBList's at most, kept ten minutes (rows.ts), counted against the
   // run's calls.
   const saved = async () => {ask.calls.left -= 2; return listedOf(env, item.hub, item.person).catch(() => [] as Item[]);};
@@ -1478,14 +1477,14 @@ const wentOff = (held: Record<string, Pick>, picks: Record<string, Pick>, recent
    their other parts are found once a day (and at a finish); T moves with the clock (a row from a title just finished fades, a big
    release comes nearer, the season's heart begins), so when a day's layout said its places would come out otherwise by now (`roll`,
    Pool), they are filled again from the day's pool by the same rule (choose) at the run's time: nothing asked of anyone, no read but
-   the day's pool and the shows they dropped as kept (rows.ts, droppedIn: a row from one dropped since goes, stoppedOf; a show newly
-   dropped asks for this at once: relayout). Only a show dropped within a day after the furthest episode of it they had finished is
-   looked up, its last episode out (TMDB's, kept a day or more: a call at most, and only then). Written whatever came of it, with when it next comes out otherwise (none when it would not before the next day's
+   the day's pool and the shows they dropped as kept (rows.ts, hiddenKept: a row from one dropped since goes, stoppedOf; a show newly
+   dropped asks for this at once: relayout). Only a dropped show they had finished an episode of is looked up, its last episode out
+   (TMDB's, kept a day or more: DROP_CALLS at most, and only then). Written whatever came of it, with when it next comes out otherwise (none when it would not before the next day's
    pick, so nobody else is looked at), and the setups flagged only when what the apps see changed. Without a day's pool for the day
    their places were last filled for, nothing is done: the day's pick comes first. True when the places changed. */
 async function roll(env: Env, item: Due, time: number, writes: D1PreparedStatement[]): Promise<boolean> {
-  const [day, hid, hidAt] = await env.DB.batch([env.DB.prepare('SELECT day, pool FROM foryou WHERE hub = ? AND person = ?').bind(item.hub, item.person), hiddenKept(env, item.hub, item.person), hiddenAtKept(env, item.hub, item.person)]);
-  const kept = day.results[0] as {day: string; pool: string} | undefined, dropped = droppedIn((hid.results[0] as {items: string} | undefined)?.items, (hidAt.results[0] as {items: string} | undefined)?.items);
+  const [day, hid] = await env.DB.batch([env.DB.prepare('SELECT day, pool FROM foryou WHERE hub = ? AND person = ?').bind(item.hub, item.person), hiddenKept(env, item.hub, item.person)]);
+  const kept = day.results[0] as {day: string; pool: string} | undefined, dropped = hiddenIn((hid.results[0] as {items: string} | undefined)?.items);
   const pool = read<Pool>(kept?.pool, {}), held = read<Record<string, Pick>>(item.before!.picks, {}), never = read<{seed: string}[]>(item.before!.never, []).map(left => left.seed), at = Math.floor(time / 1000);
   if (kept?.day !== item.day || !pool.options) {await env.DB.batch([...writes, env.DB.prepare("UPDATE foryou SET pool = json_remove(pool, '$.roll') WHERE hub = ? AND person = ? AND pool = ?").bind(item.hub, item.person, kept?.pool ?? '')]); return false;}
   let ask: Ask | undefined;

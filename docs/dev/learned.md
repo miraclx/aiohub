@@ -2144,7 +2144,7 @@ notifications, GR the source graph, AD stream addons, TS the test suite, VR the 
 - Rule: how picks are scored is a number (PICKS_VERSION) in every person's sig, so bumping it makes every Home a change, picked through
   the changes queue one person a run, as any change is. Bump it with any change to scoring, choosing or candidates. Set to 2 on 8 Dec,
   so the next deploy re-picks everyone once, those still on picks from before the redesign among them; 3 on 9 Dec (D-PK-4); 4 on
-  11 Dec (D-PK-7); 5 on 17 Dec (D-PK-8); 9 on 25 Dec (D-PK-13, D-PK-14, D-PK-15); 10 on 25 Dec (D-PK-15 amended).
+  11 Dec (D-PK-7); 5 on 17 Dec (D-PK-8); 9 on 25 Dec (D-PK-13, D-PK-14, D-PK-15); 10 on 25 Dec (D-PK-13 and D-PK-15 amended).
 - Code: `src/data.ts` (PICKS_VERSION), `worker/foryou.ts` (placesOf)
 
 ### D-PK-2 The owner's answers to the picks design
@@ -2406,33 +2406,34 @@ notifications, GR the source graph, AD stream addons, TS the test suite, VR the 
 - Code: `src/data.ts` (theirOwn, arrange, PICKS_VERSION), `src/settings.tsx` (ForYouEditor, the lead), `tests/api.test.mjs`,
   `tests/browser.mjs`, `docs/daily-rows.md`, `docs/dev/rows.md`, `docs/dev/features.md` (the replay was run outside the repo, on the
   logged days).
-### D-PK-13 A show they drop stops seeding at once; one dropped right after they finished it is done, and still seeds
-- Decided: the drop rule 25 Dec, by the owner (after a review of outside row-quality reports, the defect verified in the code
-  first). The within-a-day edge (a show dropped within a day after its last episode was finished counts as done, not disliked) was
-  proposed by Claude, pending the owner’s confirmation.
-- Reason: a show dropped on Trakt was already left out of what seeds the day's candidates (candidates, `unhidden`) and Recommended,
-  but the day's pool is used again all day (a finish, a roll: dayOf, stayOf), and that path left out only titles left out for good
+### D-PK-13 A show they drop stops seeding at once; one they had finished still seeds
+- Decided: 25 Dec, by the owner, the rule and its edge both (after a review of outside row-quality reports, the defect verified in
+  the code first). The edge was proposed by Claude as a show dropped within a day after its last episode was finished, then amended
+  by the owner to a show they had finished, with no time window.
+- Reason: a show dropped on Trakt was already left out of what seeds the day’s candidates (candidates, `unhidden`) and Recommended,
+  but the day’s pool is used again all day (a finish, a roll: dayOf, stayOf), and that path left out only titles left out for good
   (`never`). Seen on prod in the week before 25 Dec, one person: a show they finished, dropped at 19:44, the dropped list read again
   at 19:55, and the layout at 20:39 still placed its Because row first. Nothing laid the day out again for a drop either, so a row from a
-  dropped show could hold until the next day's pick. The edge comes from the same case: that person pressed Drop in an app (Strand on
-  a Mac, which sends it to Trakt as a drop) 5 seconds after a play ended, having watched all 10 episodes over two days, which reads
-  as done with the show rather than disliking it.
+  dropped show could hold until the next day’s pick. A drop on Trakt means “stop showing me this show”: it takes the show out of Up
+  Next, their progress and their calendar, a statement about its future rather than a rating of it. Watching a show to the end is
+  the strongest sign of taste there is. The same prod case shows it: that person pressed Drop in an app (Strand on a Mac, which sends
+  it to Trakt as a drop) 5 seconds after a play ended, having watched all 10 episodes over two days, which reads as done with the
+  show rather than disliking it.
 - Rule: a show they dropped or hid from their progress on Trakt (rows.ts, hiddenOf) seeds nothing from then on, wherever a title left
-  out for good seeds nothing: the day's candidates (all their kinds, not only Because and Pick back up), Recommended's seeds, and every
-  layout of the day's pool (stoppedOf: the places, a kept pick, the options). The one exception: dropped within a day (DONE_WITHIN)
-  after they finished its last episode out (the furthest episode of it they finished is TMDB's last aired, `last`), it is done, not
-  disliked, and still seeds. When each show was hidden (Trakt's `hidden_at`, the earlier of the two lists) is kept beside the list
-  (`hidden_at`, by hub and person, gone with Trakt as the list is); one with no time known stops, as every drop did before. A
-  Because row from a show keeps the furthest episode of it they had finished and when (`finished`), so a layout can tell with no read
-  of their watching; the show is looked up (TMDB, kept a day or more) only when it was dropped within a day of that, so a drop
-  costs a call only then (a roll, DROP_CALLS 2 at most). A show newly in the list (a re-read that finds one not there before) has their
-  day laid out again on the next run of the cron (relayout: the day's `roll` set to now), as a finish does, over an option put in a
-  place by hand too. Pick back up and a Because from their watchlist still leave out every hidden show, done or not. Who hears of a
-  drop is unchanged: an app's drop marks the list to be read again (front.ts), and so does Trakt's activity (sync.ts).
-- Not measured: how often a drop falls within a day of the last episode; the replay of pick_days cannot model this (the log keeps
-  no hidden lists). PICKS_VERSION 9 re-picks everyone once (D-PK-3).
-- Code: `worker/foryou.ts` (stopsSeeding, undropped, stoppedOf, stillSeeds, stayOf, dayOf, roll, relayout, candidates, gather),
-  `worker/rows.ts` (hiddenOf, droppedShows, droppedIn, hiddenAtKept), `worker/recs.ts`, `src/data.ts` (PICKS_VERSION),
+  out for good seeds nothing: the day’s candidates (all their kinds, not only Because and Pick back up), Recommended’s seeds, and every
+  layout of the day’s pool (stoppedOf: the places, a kept pick, the options). The one exception: a show they had finished, as the
+  layout runs (the furthest episode of it they finished is TMDB’s last aired, `last`), still seeds, however long ago they finished it.
+  Dropped partway, or with the finish not known, it stops. A Because row from a show keeps the furthest episode of it they had
+  finished (`finished`), so a layout can tell with no read of their watching; the show is looked up (TMDB, kept a day or more) only
+  when it is dropped and they had finished an episode of it, so a drop costs a call only then (a roll, DROP_CALLS 2 at most). A show
+  newly in the list (a re-read that finds one not there before) has their day laid out again on the next run of the cron (relayout:
+  the day’s `roll` set to now), as a finish does, over an option put in a place by hand too. Pick back up and a Because from their
+  watchlist still leave out every hidden show, finished or not. Who hears of a drop is unchanged: an app’s drop marks the list to be
+  read again (front.ts), and so does Trakt’s activity (sync.ts).
+- Not measured: how often a dropped show is one they had finished; the replay of pick_days cannot model this (the log keeps no
+  hidden lists). PICKS_VERSION 9 re-picked everyone once (D-PK-3), and 10 again with the edge amended.
+- Code: `worker/foryou.ts` (stopsSeeding, isDone, undropped, stoppedOf, stillSeeds, stayOf, dayOf, roll, relayout, candidates,
+  gather), `worker/rows.ts` (hiddenOf, hiddenShows, hiddenIn), `worker/recs.ts`, `src/data.ts` (PICKS_VERSION),
   `tests/aiom.test.mjs`, `docs/daily-rows.md`, `docs/dev/rows.md`, `docs/dev/features.md`
 
 ### D-PK-14 A director's row is their films as director, under a content limit too

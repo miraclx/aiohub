@@ -101,12 +101,13 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](../c
   stream, a Top 10 where they watch, their genres, Something different. A row is shown when it has a reason of its own: it is
   about them (their watchlist, a series they’ve seen, what they watched lately) or timely (a release in their country this week, a
   death, the season, the year’s last days). The order of Kinds of pick decides which comes first, each kind’s best first, three of a
-  kind at most; the rows from a title they finished in the last half day go ahead of the order. A place with nothing worth showing
+  kind at most; the rows from a title they finished in the last half day go ahead of the order. The bar and the order are how the
+  hub puts what each person is likeliest to watch highest today. A place with nothing worth showing
   that day is left off Home in the apps. A quiet day still has one row: this week’s Top 10 or what is new to stream. Each says why
   it is there ("On your watchlist · you've seen Dune and Dune: Part Two · out 15 Dec"). New to stream is films out to watch at home
   in the last month, streaming or on disc. A show dropped on Trakt gives no
-  rows from then on, and their Home is laid out again at once; one dropped within a day of finishing its last episode is finished,
-  and still gives rows (learned:D-PK-13).
+  rows from then on, and their Home is laid out again at once; one dropped after they finished it still counts as watched, and
+  still gives rows (learned:D-PK-13).
 - **Five places.** A new Home has two daily rows right after Watchlist, then one each after Trending Shows, Genres and Top Rated
   Shows. Add row adds another at the top ("A daily row"); each has a switch like any row, and one added that way can be removed.
   On the site each has a pill before its switch (on a phone, under the row’s name and line, so the name keeps the row’s width), with the number Kinds of pick uses: "Daily · Row 2" on a row named by its pick ("Remembering Michael Caine"), so it is told

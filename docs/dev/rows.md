@@ -44,9 +44,10 @@ seen       := every film and show Trakt has as watched (read once a day; an hour
               − films marked unwatched in an app since
               Trakt's lists not read yet: what is known so far; an account that never answered: the row waits
 started    := two minutes or more played here, or ticked
-dropped    := shows hidden or dropped on Trakt, each with when (Trakt's hidden_at, the earlier of the two lists)
-              seeds nothing from then on (daily rows, Recommended), unless dropped within a day after they finished its last
-              episode out: done, not disliked, so it still seeds; a drop time not known stops it (learned:D-PK-13)
+dropped    := shows hidden or dropped on Trakt
+              seeds nothing from then on (daily rows, Recommended), unless they had finished it (the furthest episode
+              they finished is its last one out, however long ago): it still seeds; dropped partway or with the finish
+              not known, it stops (learned:D-PK-13)
 watchlist  := Trakt watchlist ∪ MDBList watchlist
 limit      := the person's content limit, else their group's, else the hub's
               judged by the first rating along a chain: their country, the US, where the title is from (learned:D-LM-1)

@@ -44,8 +44,8 @@ order never makes an idea worth a row, or not.
 
 Each kind makes sure its row is worth watching before it offers it: enough titles, rated well enough, less what they’ve seen.
 
-A show they drop on Trakt stops giving rows as soon as the hub hears of it, and their Home is laid out again. One they drop within
-a day of finishing its last episode is a show they finished, so it keeps giving rows.
+A show they drop on Trakt stops giving rows as soon as the hub hears of it, and their Home is laid out again. A show they drop
+after finishing it still counts as one they watched, so it keeps giving rows.
 
 ## The order
 

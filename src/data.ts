@@ -1328,7 +1328,8 @@ export const theirOwn = (pick: {kind: string; parts?: Partial<Parts>}) => pick.k
    (20 Dec 2026).
    9: a show they dropped seeds nothing, at every layout too, unless dropped within a day after they finished it (learned:D-PK-13);
    a director's row their films as director alone under a limit too; New to stream digital releases alone (25 Dec 2026).
-   10: New to stream digital or disc releases again, as Best of the year (learned:D-PK-15) (25 Dec 2026). */
+   10: New to stream digital or disc releases again, as Best of the year (learned:D-PK-15); a show they dropped still seeds when they
+   had finished it, however long ago (learned:D-PK-13) (25 Dec 2026). */
 export const PICKS_VERSION = 10;
 const tenth = (n: number) => Math.round(n * 10) / 10;
 export function scoreOf<T extends {kind: string; parts?: Partial<Parts>}>(pick: T, order: string[]): T & {parts: Parts; score: number} {

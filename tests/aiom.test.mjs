@@ -6756,52 +6756,54 @@ test('a show seeds Because you watched and Recommended once three of its episode
   assert.deepEqual(recs().movie.map(item => item.id), recsOf(7815));
   assert.equal((await owner('DELETE', '/api/people/hal')).status, 200); assert.deepEqual(await syncAll(), {state: 'ok'});
 });
-test('a show dropped on Trakt after the day’s pick stops seeding at the next layout, and the drop lays the day out again; one dropped within a day after its last episode was finished is done, not disliked, and still seeds', async () => {
-  // Two shows she finished, each with recommendations of its own: Night Show's ten episodes two days before the drop, Late Show's
-  // three the night before it. Both dropped at 19:44, after the day's pick.
-  const SHOWS = {night: [7831, 'Night Show', 10], late: [7832, 'Late Show', 3]}, showOf = key => ({title: SHOWS[key][1], ids: {imdb: `tt${SHOWS[key][0]}000`, tmdb: SHOWS[key][0]}});
+test('a show dropped on Trakt after the day’s pick stops seeding at the next layout, and the drop lays the day out again; one they had finished still seeds, however long ago they finished it', async () => {
+  // Three shows, each with recommendations of its own. Night Show: all ten of its episodes out, finished two days before the drop.
+  // Late Show: three of its six out, watched the night before it. Old Show: never watched here (a row of it is put back below, as
+  // kept with no finish known). All three dropped at 19:44, after the day's pick.
+  const SHOWS = {night: [7831, 'Night Show', 10, 10], late: [7832, 'Late Show', 6, 3], old: [7833, 'Old Show', 4, 0]}, showOf = key => ({title: SHOWS[key][1], ids: {imdb: `tt${SHOWS[key][0]}000`, tmdb: SHOWS[key][0]}});
   for (const [id, name, episodes] of Object.values(SHOWS)) {
     TMDB[`tv/${id}`] = {name, genres: [], last_episode_to_air: {season_number: 1, episode_number: episodes}, number_of_episodes: episodes};
     TMDB[`tv/${id}/recommendations`] = {results: films(id * 10, 6).map(({title, ...item}) => ({...item, name: title}))};
   }
   const day = Date.UTC(2027, 1, 8, 5, 5), at = (hour, minute) => Date.UTC(2027, 1, 8, hour, minute), iso = time => new Date(time).toISOString();
-  const watched = (key, from) => Array.from({length: SHOWS[key][2]}, (_, e) => ({watched_at: iso(from + e * 50 * MIN), type: 'episode', episode: {season: 1, number: e + 1}, show: showOf(key)})).reverse();
+  const watched = (key, from) => Array.from({length: SHOWS[key][3]}, (_, e) => ({watched_at: iso(from + e * 50 * MIN), type: 'episode', episode: {season: 1, number: e + 1}, show: showOf(key)})).reverse();
   const before = (await owner('GET', '/api/state')).body.hub.people.find(person => person.id === 'ada').settings.forYouOff;
   await setPerson('ada', me => ({settings: {...me.settings, forYouOff: only('because')}}));
   trakt.expiresIn = 7 * 86400; await connect();
-  // Night Show's last episode on 6 Feb at about 11:30; Late Show's on 7 Feb at 21:40, 22 hours before the drop.
+  // Night Show's last episode on 6 Feb at about 11:30; Late Show's third on 7 Feb at 21:40.
   trakt.history = [...watched('late', Date.UTC(2027, 1, 7, 20, 0)), ...watched('night', Date.UTC(2027, 1, 6, 4, 0))];
   const hiddenWas = trakt.hidden; trakt.hidden = {progress_watched: [], dropped: []};
-  sql("DELETE FROM rows_cache WHERE person = 'ada' AND (kind LIKE 'history%' OR kind LIKE 'next%' OR kind IN ('hidden', 'hidden_at'))");
+  sql("DELETE FROM rows_cache WHERE person = 'ada' AND (kind LIKE 'history%' OR kind LIKE 'next%' OR kind = 'hidden')");
   await pickDay(day);
   const day1 = () => [...Object.values(picksOf('ada')), ...poolOf('ada').options], becauseOf = (all, key) => all.find(pick => pick.key === `because:s${SHOWS[key][0]}`);
-  // Both seed a row at the day's pick, each keeping the furthest episode of it she finished, and when (no show looked up for it).
+  // Both watched shows seed a row at the day's pick, each keeping the furthest episode of it she finished (no show looked up for it).
   assert.ok(becauseOf(day1(), 'night') && becauseOf(day1(), 'late'), JSON.stringify(day1().map(pick => pick.key)));
-  assert.deepEqual(['night', 'late'].map(key => becauseOf(day1(), key).finished), [{ep: 10010, at: Date.UTC(2027, 1, 6, 11, 30) / 1000}, {ep: 10003, at: Date.UTC(2027, 1, 7, 21, 40) / 1000}]);
-  // Dropped at 19:44; her dropped list read again at 19:55 (here by her Recommended rows, due then), which keeps when each was dropped.
-  const dropped = iso(at(19, 44)); trakt.hidden = {progress_watched: [], dropped: ['night', 'late'].map(key => ({hidden_at: dropped, type: 'show', show: showOf(key)}))};
+  assert.deepEqual(['night', 'late'].map(key => becauseOf(day1(), key).finished), [{ep: 10010}, {ep: 10003}]);
+  // Dropped at 19:44; her dropped list read again at 19:55 (here by her Recommended rows, due then).
+  const dropped = iso(at(19, 44)), hiddenNow = () => JSON.parse(sql("SELECT items FROM rows_cache WHERE person = 'ada' AND kind = 'hidden'")[0]?.items ?? '[]') ?? [];
+  trakt.hidden = {progress_watched: [], dropped: ['night', 'late', 'old'].map(key => ({hidden_at: dropped, type: 'show', show: showOf(key)}))};
   sql("UPDATE rows_cache SET at = 0 WHERE person = 'ada' AND kind IN ('hidden', 'recs')");
-  const when = () => JSON.parse(sql("SELECT items FROM rows_cache WHERE person = 'ada' AND kind = 'hidden_at'")[0]?.items ?? '{}');
-  for (let n = 0; n < 40 && !when()['series:7831']; n++) await cron(at(19, 55) + n * 15e3);
-  assert.deepEqual([when()['series:7831'], when()['series:7832'], when()['tt7831000']], [at(19, 44) / 1000, at(19, 44) / 1000, at(19, 44) / 1000]);
+  for (let n = 0; n < 40 && !hiddenNow().includes('series:7832'); n++) await cron(at(19, 55) + n * 15e3);
+  assert.ok(['series:7831', 'series:7832', 'series:7833'].every(key => hiddenNow().includes(key)), JSON.stringify(hiddenNow()));
   // (Asked for by the drop itself: the day is due to be laid out again now, by the real clock, not at an hour its time parts give.)
-  assert.ok(!becauseOf(day1(), 'night') || poolOf('ada').roll <= Math.floor(Date.now() / 1000), JSON.stringify(poolOf('ada').roll));
-  // The drop lays her day out again on the next run, from the day's pool alone: Night Show's row is gone, from her Home and from
-  // the day's other options; Late Show, done rather than disliked, keeps its own.
-  for (let n = 0; n < 8 && becauseOf(day1(), 'night'); n++) await cron(at(20, 6) + n * MIN);
-  assert.ok(!becauseOf(day1(), 'night') && becauseOf(day1(), 'late'), JSON.stringify(day1().map(pick => pick.key)));
+  assert.ok(!becauseOf(day1(), 'late') || poolOf('ada').roll <= Math.floor(Date.now() / 1000), JSON.stringify(poolOf('ada').roll));
+  // The drop lays her day out again on the next run, from the day's pool alone: Late Show's row, dropped partway, is gone, from her
+  // Home and from the day's other options; Night Show, which she had finished two days before, keeps its own.
+  for (let n = 0; n < 8 && becauseOf(day1(), 'late'); n++) await cron(at(20, 6) + n * MIN);
+  assert.ok(becauseOf(day1(), 'night') && !becauseOf(day1(), 'late'), JSON.stringify(day1().map(pick => pick.key)));
   assert.equal(sql("SELECT day FROM foryou WHERE person = 'ada'")[0].day, '2027-02-08', 'laid out again, not picked again');
-  // And at a layout as its time parts roll (20:39), with the row put back in the day's pool as it was at the pick: still not placed.
-  const pool = poolOf('ada'), night = {key: 'because:s7831', kind: 'because', name: 'Because you watched Night Show', type: 'series', serve: 'foryou_because_s7831', seed: 's7831', finished: {ep: 10010, at: Date.UTC(2027, 1, 6, 11, 30) / 1000}, why: {title: 'Night Show'}, parts: {K: 22, A: 34, Q: 5, F: 0}, score: 61};
-  sql(`UPDATE foryou SET pool = '${JSON.stringify({...pool, options: [night, ...pool.options], roll: at(20, 39) / 1000}).replaceAll("'", "''")}' WHERE person = 'ada'`);
+  // And at a layout as its time parts roll (20:39), with a row of Old Show put back in the day's pool as kept with no finish known
+  // (as every pick kept before 25 Dec): its finish is not known, so it stops too.
+  const pool = poolOf('ada'), old = {key: 'because:s7833', kind: 'because', name: 'Because you watched Old Show', type: 'series', serve: 'foryou_because_s7833', seed: 's7833', why: {title: 'Old Show'}, parts: {K: 22, A: 34, Q: 5, F: 0}, score: 61};
+  sql(`UPDATE foryou SET pool = '${JSON.stringify({...pool, options: [old, ...pool.options], roll: at(20, 39) / 1000}).replaceAll("'", "''")}' WHERE person = 'ada'`);
   for (let n = 0; n < 4 && poolOf('ada').roll === at(20, 39) / 1000; n++) await cron(at(20, 39) + n * MIN);
-  assert.ok(!becauseOf(day1(), 'night') && becauseOf(day1(), 'late'), JSON.stringify(day1().map(pick => pick.key)));
-  // The next day's pick: Night Show seeds nothing; Late Show still does.
+  assert.ok(becauseOf(day1(), 'night') && !becauseOf(day1(), 'late') && !becauseOf(day1(), 'old'), JSON.stringify(day1().map(pick => pick.key)));
+  // The next day's pick: Night Show still seeds; Late Show seeds nothing.
   await pickDay(day + 86400e3);
-  assert.ok(!becauseOf(day1(), 'night') && becauseOf(day1(), 'late'), JSON.stringify(day1().map(pick => pick.key)));
+  assert.ok(becauseOf(day1(), 'night') && !becauseOf(day1(), 'late'), JSON.stringify(day1().map(pick => pick.key)));
   trakt.hidden = hiddenWas; trakt.history = [];
   assert.equal((await adaSite('DELETE', '/api/people/ada/scrobble')).status, 200);
-  sql("DELETE FROM rows_cache WHERE person = 'ada' AND (kind LIKE 'history%' OR kind LIKE 'next%' OR kind IN ('hidden', 'hidden_at'))");
+  sql("DELETE FROM rows_cache WHERE person = 'ada' AND (kind LIKE 'history%' OR kind LIKE 'next%' OR kind = 'hidden')");
   await setPerson('ada', me => ({settings: {...me.settings, forYouOff: before}}));
 });
 // Her hearts on her own server, the hearts the hub or an app made there since `from`, and what reached Trakt's watchlist calls.
