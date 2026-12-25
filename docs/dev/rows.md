@@ -44,7 +44,9 @@ seen       := every film and show Trakt has as watched (read once a day; an hour
               − films marked unwatched in an app since
               Trakt's lists not read yet: what is known so far; an account that never answered: the row waits
 started    := two minutes or more played here, or ticked
-dropped    := shows hidden or dropped on Trakt
+dropped    := shows hidden or dropped on Trakt, each with when (Trakt's hidden_at, the earlier of the two lists)
+              seeds nothing from then on (daily rows, Recommended), unless dropped within a day after they finished its last
+              episode out: done, not disliked, so it still seeds; a drop time not known stops it (learned:D-PK-13)
 watchlist  := Trakt watchlist ∪ MDBList watchlist
 limit      := the person's content limit, else their group's, else the hub's
               judged by the first rating along a chain: their country, the US, where the title is from (learned:D-LM-1)
@@ -294,6 +296,8 @@ places := kept picks stay where they are, and count
              (`roll`); the cron lays the day out again then, from the day's pool alone (nothing asked of anyone), at most once an
              hour, the setups saved only when the places change; nobody else is looked at. An option put in a place by hand
              stays until the next pick
+          a row from a title left out for good, or from a show dropped since (− dropped, above), leaves the day's pool at every
+             layout (a finish, a roll, a kept pick too); a show newly dropped has the day laid out again at the next run
 options := everything not placed, best first, 3 of a kind at most, kept for the Edit sheet (Use this instead, good enough or not)
 log     := each day's placed picks and every candidate with its parts and why, by hub, person and day, kept 60 days (forget.ts);
            a pick again the same day writes over the day
@@ -324,18 +328,19 @@ log     := each day's placed picks and every candidate with its parts and why, b
 | **pickup** · Pick back up | shows last watched 3 weeks to a year ago with an episode left − watched again since | 1 | hub |
 | **remember**, **talked** | someone remembered or in the news (below) | 4 | hub |
 | **actor** · More with X | an actor among the first four billed in 2 or more of their 6 newest films and 4 newest shows (a show's over all its seasons), the one in most, then in the newest; never someone remembered or in the news today; their films as Remembering lists them − seen | 4 left | hub |
-| **crew** · "Name, director of Title" | films the directors of their 2 newest films directed, by popularity − seen. Over 40 characters, the surname alone; still over, "More from Name" | 4 left | hub, or * |
+| **crew** · "Name, director of Title" | films the directors of their 2 newest films directed (TMDB's credits, job Director), by popularity − seen. Over 40 characters, the surname alone; still over, "More from Name" | 4 left | hub (a limit too) |
 | **seasonal** | TMDB's Christmas (15 Nov to 31 Dec) or Halloween (1 Oct to 1 Nov) keyword, by popularity | 4 | AIOMetadata |
 | **year** · Best films of 2026, Best shows of 2026 | 15 to 31 Dec, each year: films first out that year and out to stream or buy at home by today (release types 4, 5), 300 votes or more; shows first aired that year by today, 100 votes or more, no news, reality or talk; each rated 7 or more on TMDB, asked most voted first, 3 pages, then ranked by weighted rating wr = v/(v+m)·R + m/(v+m)·C (C 6.8; m 2000 films, 600 shows: an average alone favours titles few people rated); − seen. Outside its weeks it has nothing ("later": "Back from 15 December") | 4 left | hub (a limit too) |
-| **new** · New to stream | out to stream or buy in the last month, in their country, by popularity − seen | 4 left | hub, or * |
+| **new** · New to stream | out to stream in the last month (TMDB's digital release, type 4; disc alone is not), in their country, by popularity − seen | 4 left | hub, or * |
 | **top10** | FlixPatrol's Top 10 for a service, in the country they last played from, else the world | 4 | AIOMetadata; limit: hub |
 | **genres** · Your genres | the genre most of their 4 newest films share, best rated − seen | 4 left | hub, or * |
 | **different** | a genre they haven't been watching, a different one each day, best rated − seen | 4 left | hub, or * |
 
 ```
 hub   TMDB's search, two pages, the first 40 left (crew: TMDB's credits, job Director), kept per hub: good 20 h (credits 3 days)
-*     under a limit, a search AIOMetadata runs: TMDB is asked for rated films; not − seen, and crew is any job
+*     under a limit, a search AIOMetadata runs: TMDB is asked for rated films; not − seen
       (the hub's own ratings are looked up a few at a time, so its rows would start out short)
+      crew stays the hub's under a limit: TMDB's search can ask only for any job, so only what is rated for the limit counts
 a show's genre counts as a film's: Action & Adventure as Action, Sci-Fi & Fantasy as Sci-fi, War & Politics as War, Kids as Family
 their watchlist is read for every pick (2 of the run's calls, kept 10 minutes), whatever kinds are on
 

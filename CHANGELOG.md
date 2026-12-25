@@ -26,6 +26,13 @@ Newest first. Dates are the commit dates on `main`.
 - Whoever runs the hub now has a switch on each device for each kind of their notifications: the hub at its daily budget, someone
   needs a hand, someone reached their daily limit, a player left paused, someone left the hub, and switched to a backup server. Every
   device starts with all of them on, and the ntfy or other address still gets everything. learned:D-NT-6.
+- A show someone drops on Trakt stops giving daily rows and Recommended rows as soon as the hub hears of the drop, and their Home is
+  laid out again on the next run. Before, its `Because you watched` row could stay on their Home for the rest of the day. A show
+  dropped within a day of finishing its last episode is one they finished, and keeps giving rows. learned:D-PK-13.
+- `More from a director` under a content limit lists only films that person directed, rated for the limit. Before, it could list
+  films they only produced or wrote. learned:D-PK-14.
+- `New to stream` lists films that came out to stream in the last month. A film out on disc alone is no longer in it. learned:D-PK-15.
+- Everyone’s daily rows are picked again once, with the rules above.
 - `Copy` beside the username in a person’s app login now copies it. It did nothing before. Every `Copy` on the site now goes through
   one helper, so none can be wired that way again.
 - A server address, username or password (once shown) in sign-in details is shown whole at every width, wrapping onto a second line
