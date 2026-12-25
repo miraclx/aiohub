@@ -199,6 +199,12 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](../c
   a length far from the title's, a year from another time, another episode's title (of its season), two episodes in one file, a sample.
   AIOStreams apps keep each version's own id (`aiostreams.id`) when the order changes; other apps that play the version under the
   title's id get the two ids exchanged as before. learned:L-VR-02.
+- **One version, one id.** Whichever id an app names a version by (its `aiostreams.id`, the Id it was shown, the one the exchange
+  gave it, the title's own for the first), the hub turns it to the version's own id as the request comes in, and keeps one record a
+  version by that id, for each person and title: what Activity says of it, its length, the subtitle it starts with, the address kept
+  for a restart, where it comes from. Filled from their AIOMetadata's answer to the app and from AIOStreams' answer passing through
+  on its way there, joined by a hash of the version's address; never a label, a file's name or an address kept. Kept 30 days.
+  learned:D-VR-2.
 - **Another show's files** go down too: a file named for a show whose longer name holds this one's ("Home Before Dark" for
   Dark), and all of an episode's versions under another show's name when their lengths are all wrong.
 - **A film's series, and a film still in cinemas.** A version read under another film's shorter name that this one's holds (a
@@ -253,7 +259,8 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](../c
 ## History and tracking
 
 - **Activity** shows what was watched: how far in, which parts were played, on which device and roughly where, and which
-  version played ("1080p · 12.4 GB"), quietly beside the device, where the app said. Also downloads
+  version played and where it came from ("1080p · 12.4 GB · TorBox": the service that served it, else the addon that found it, as
+  AIOStreams names them; learned:D-VR-2), quietly beside the device, where the app said. Also downloads
   ("download stopped at about 40%"), plays an app never reported ("watched about 37 min", from how long its file was read),
   plays an app went on with after it last sent their progress ("kept playing about 45 min without sending progress", from the first
   read after that to the last; "· marked as watched" too when the app ticked it, which is its finish), watchlist adds, drops and clears
@@ -743,7 +750,7 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](../c
 - **Activity**, for the whole hub or a group: who is watching what right now, and what was watched before. A name or picture
   opens that person's own Activity. Each device is said in short ("Strand · MacBook Pro", without
   its owner's name, at most 18 characters; the full name on hover). Where it was and which version played ("Lagos · 1080p ·
-  12.4 GB") sit behind one quiet ⋯ at the end of the line, which stays one line: hovered, they show in a small card over the page,
+  12.4 GB · TorBox") sit behind one quiet ⋯ at the end of the line, which stays one line: hovered, they show in a small card over the page,
   moving nothing; pressed (or tapped), they unfold on their own line under it, and pressed again they fold.
 - **Today**, under Hub, Status: "What the hub has used today, and the most it may use." On top, "About 4,200 of 30,000 used today"
   (without a budget, "About 4,200 today") with its bar and "Starts again in about 2 hours."; then by person, each against their own limit (Add 10% today

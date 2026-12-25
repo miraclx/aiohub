@@ -1842,11 +1842,63 @@ notifications, GR the source graph, AD stream addons, TS the test suite, VR the 
 - Confidence: measured and read from source.
 - Led to: AIOStreams apps get the arranged order without the Id exchange (`arranged` with `exchange = false`); they also ignore
   an exchange kept for another app and leave it alone. Other apps keep the exchange. Their play reports name the version the same
-  way, and AIOMetadata gives the first version the title's id as its top-level Id: what is known of each version for Activity (its
-  resolution and size, length, subtitle) is kept under its `aiostreams.id` too (`sized`). Seen 25 Dec: of 34 AIOStreams plays of
-  titles with several versions in two weeks, 4 showed one; Nuvio, 27 of 27.
-- Code: `worker/front.ts` (AIOSTREAMS, rightFirst, sized), `worker/versions.ts` (arranged), `tests/aiom.test.mjs`, `tests/api.test.mjs`
+  way, and AIOMetadata gives the first version the title's id as its top-level Id. Seen 25 Dec: of 34 AIOStreams plays of titles with
+  several versions in two weeks, 4 showed one; Nuvio, 27 of 27. That day what was known of each version was kept under its
+  `aiostreams.id` too (`sized`, 41e874cf); later that day D-VR-2 replaced it: every id an app names a version by is turned to the
+  version's own once, as the request comes in, and the hub keeps one record a version by that id.
+- Code: `worker/front.ts` (AIOSTREAMS, rightFirst, versionNamed), `worker/versions.ts` (arranged), `tests/aiom.test.mjs`, `tests/api.test.mjs`
 - Re-check: after an AIOStreams app or AIOMetadata update changes how `aiostreams.id` is read or returned.
+
+### D-VR-2 One record a version, by its own id, and Activity says where a play came from
+- Decided: 25 Dec, by the owner ("do what's right and rigorously sound"): one version record keyed by the version's stable id; every
+  id an app sends turned to it once, where the request comes in, with nothing after it aliasing; the record filled from AIOStreams'
+  answer and the answer the apps get, joined by address, keeping only a hash of it; never a label read; the source in one word on
+  Activity beside the version; enough kept for per-source counts later, with no page for them yet.
+- Reason: the hub had no one idea of "this version" of a title. Three ids named it: the top-level Id an app was shown (AIOMetadata
+  gives the first version the title's id), the Id the hub's exchange gave it for an app that plays the title's id (rightFirst), and
+  its `aiostreams.id`, the one that stays the same. AIOStreams apps report by the last, the others by the Id they were shown (L-VR-02),
+  and each part of the hub coped alone: the sizes and subtitles kept for Activity under both ids, the address kept for a play through
+  a restart under the server's Id (an AIOStreams app playing the first version found none there), a download under the Id as the app
+  sent it. And nothing said where a version came from, though AIOStreams says it of each version in its answer.
+- Rule:
+  - One record a person and title (`versions`, migrations/0114), by hub, each version in it under its own id: its `aiostreams.id`,
+    else the server's Id. What a version is said as (its resolution and size), its length, the subtitle it starts with for them, where
+    it comes from, and when it was first offered.
+  - Every id an app names a version by (a report's MediaSourceId, a file's) is turned to that id once, as the request comes in
+    (versionNamed): an AIOStreams app's as it is (it is never shown an exchange); another app's turned back by the exchange kept for
+    that person and title, then the server's Id to the version's own (the title's id is the first version's: `ids`). A report naming
+    none plays the title's only version when it has one; a file asked for with none, the server's first. Everything after goes by
+    that id: the sitting (`version_id`, `version`, `subtitles`, `source`), the download, Activity, and the address kept for a play
+    through a restart. Nothing after the edge looks a version up by any other id.
+  - Filled from two answers the hub already sees, never asked for. Their AIOMetadata's answer to the app (PlaybackInfo, MediaSources,
+    a title's details): the resolution from the video track's width and height, the size, the length, the subtitle the app is given
+    to start with. AIOStreams' answer passing through the hub on its way to their AIOMetadata (`/api/streams/<token>`; it carries
+    streamData, as AIOMetadata's user agent starts "AIO"): the service, the addon, the type, and the resolution AIOStreams read from
+    the file's name, the fallback when the track says none. Joined by the version's address, which AIOMetadata gives the app as its
+    Path (the stream's url, else `magnet:?xt=urn:btih:<hash>` for a torrent with none, else the nzb); only a hash of the hub and the
+    address is kept, 16 hex characters, for a quarter of an hour, one row a person, written before the answer goes on (a second at
+    most, within the 15 s AIOMetadata gives a lookup), so it is there when the app's answer passes through a moment later. Never the
+    address (a debrid one carries the key), a file's name, or anything of a label: people write their own label formats, so a label's
+    "720p" is no longer read at all.
+  - Activity says where a play or a download came from, in one word after the version: the service's name as AIOStreams names it
+    ("TorBox"), else the addon's ("Pithos"): "1080p · 706 MB · TorBox". A name only, never a link (D-AD-3).
+  - Kept: the record 30 days from its last write (forget.ts, once a day), gone with the person and the hub, never in a backup (it is
+    learnt again as apps are offered versions; each sitting keeps what Activity says of its own for its 180 days). Each version keeps
+    its service, addon and type and when it was first offered, and each sitting the version's id and source, so how many versions
+    each source offered, and how many were played, can be counted from them later.
+  - Cost: one write a title opened, as the sizes kept before; one more a stream lookup (the hashes); one read a noted report and a file
+    asked for (the record), as the reads of the sizes before.
+- Measured: parsing a stream answer with streamData, made up in AIOStreams 2.38.1's shape: 100 versions (190 KB) 0.4 ms, 400 (750 KB)
+  1.6 ms, Node on an M-series Mac; only answers of 512 KB or less are read (learned:L-CF-03).
+- Read from source: AIOMetadata 4.3.2, the version the live hub's user agent names (its public tag v4.3.2, 25 Dec; the local copy
+  is 4.2.3): `mediaSourceIdFor` (an md5 of the service with the torrent and file, the nzb or the release key, else of the file's name
+  and size, and since 4.3 the host for a direct http file), `mediaSourceFor` (`Path` and `aiostreams.id`), `toPlayable` (the address),
+  `withDefaultSourceId`, `streamUserAgent` ("AIOStreams/aiometadata-<version>"); AIOStreams 2.38.1, streamData
+  (`transformers/stremio.ts`) and its services' names (`utils/constants.ts`).
+- Code: `worker/front.ts` (offered, versionNamed, versionOf, sourceWord, note, fetched, keepStreams, asTitle), `worker/streams.ts`
+  (heardOf, heardAt), `worker/available.ts`, `worker/forget.ts`, `worker/api.ts` (readSittings, the activity route), `worker/backup.ts`,
+  `src/activity.tsx` (versionLine), `migrations/0114_versions.sql`, `tests/api.test.mjs`, `tests/browser.mjs`
+- Home: [features.md](features.md), History and tracking.
 
 ## Activity
 

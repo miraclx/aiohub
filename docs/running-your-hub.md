@@ -164,7 +164,8 @@ requests a day; once you change it, or clear it for no budget, **Changed · rese
 </picture>
 
 **Activity** shows who is watching what right now, and what was watched before. Each entry says how far in, on which device,
-roughly where, and which version (“1080p · 12.4 GB”). Activity also lists:
+roughly where, and which version, with where it came from (“1080p · 12.4 GB · TorBox”: the debrid service that served it, or the
+stream source that found it when no service did). Activity also lists:
 
 - downloads
 - plays an app never reported

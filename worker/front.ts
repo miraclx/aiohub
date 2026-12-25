@@ -38,7 +38,8 @@ import {HEDGE, askedOf, forgetSearch, searchFor, warm} from './search';
 import type {Server} from './servers';
 import {SLOW, countStreams, judge, tally} from './servers';
 import {countSetRight, setRight, showAsked} from './nextup';
-import {race} from './streams';
+import {addressKey, heardAt, race} from './streams';
+import type {Heard} from './streams';
 import type {Look} from './kept';
 import {FRESH, PATIENCE, WAIT, writable, wrote, bared, ended, failing, filled, keep, listed, look, missing, movedNow, pastEnd, playing, refuses, renewing, resumed, saysNothing, shown, standIn, stood, stoodPage, ticketOf, together, unwritten} from './kept';
 import {pushTo} from './push';
@@ -380,13 +381,14 @@ async function note(env: Env, hub: string, seat: Seat, kind: 'start' | 'progress
   const looked = known && (known.art || kind !== 'start');
   let length = known?.duration ?? 0;
   if (looked && !length && !goes && kind !== 'stop' && !aside) length = Math.round(Number((asked ?? await calledBy(seat, item))?.about.RunTimeTicks ?? 0) / 1e7);
-  // Still none listed: the length of the version it plays, as their server gave it to the app (sized: `r`, by the version the report
-  // names; `or`, the only one, when it names none), the length AIOMetadata itself judges a watch by (learned:L-MK-02). Read by every
-  // noted report while there is none (a read here, nothing asked of their server): the versions are kept as the app is given them,
-  // just before it starts, so its first report can come before they are.
-  const source = typeof report.MediaSourceId === 'string' ? sourceOf(report.MediaSourceId) : '';
-  const filed = async () => Math.round(Number((await env.DB.prepare(`SELECT CASE WHEN ?4 <> '' THEN json_extract(items, '$.r."' || ?4 || '"') ELSE json_extract(items, '$.or') END AS r FROM rows_cache WHERE hub = ?1 AND person = ?2 AND kind = 'size:' || ?3`).bind(hub, seat.person, idOf(item), source).first<{r: unknown}>())?.r) || 0);
-  if (looked && !length && !aside) length = await filed();
+  // The version it plays, as the version record knows it (versionNamed: the one the report names, turned to its own id here, or the
+  // title's only one when it names none), read by every noted report but a tick (a read here, nothing asked of their server): the
+  // versions are kept as the app is given them, just before it starts, so its first report can come before they are.
+  const version = kind === 'mark' ? null : await versionNamed(env, seat, item, report.MediaSourceId), played = version?.known ? {id: version.id, ...version.known} : null;
+  // Still none listed: the length of that version, as their server gave it to the app (offered, `r`), the length AIOMetadata itself
+  // judges a watch by (learned:L-MK-02).
+  const filed = () => played?.r ?? 0;
+  if (looked && !length && !aside) length = filed();
   // A tick leaves a title at its end: the listed one, or the furthest point reached for a file that runs longer than listed.
   const position = kind === 'mark' ? known?.over || length : Math.max(0, Math.round(Number(report.PositionTicks ?? 0) / 1e7)), playing = kind === 'stop' || kind === 'mark' ? 0 : 1;
   // Played to FINISHED_AT or more (80%, as Activity says finished, and as Trakt and MDBList count a watch: learned:D-MK-1), a title can
@@ -407,11 +409,11 @@ async function note(env: Env, hub: string, seat: Seat, kind: 'start' | 'progress
   // minutes, so it stays one sitting; so is one on a sleeping Mac, which reports only as that wakes, while it is still paused and no
   // more than PAUSED_HEARD apart. One that goes quiet while paused and carries on hours later starts another. Another device
   // has its own. (Apps make a new PlaySessionId each time the player opens, so it says nothing about a sitting.)
-  // The version the app plays, said in brief (sized, versionOf), as the sitting keeps it for Activity: the one the report names
-  // (MediaSourceId: `source`, above), or the title's only one when it names none; kept as it was when not known. Not for a tick.
-  const titled = kind === 'mark' ? '' : idOf(item);
-  // With it, the subtitle it starts with as chosen for them, said (subtitlePick: `u`, `ou`), kept the same way.
-  const version = (hub: string, person: string, title: string, named: string, by = 'd', one = 'od') => `(SELECT CASE WHEN ${named} <> '' THEN json_extract(c.items, '$.${by}."' || ${named} || '"') ELSE json_extract(c.items, '$.${one}') END FROM rows_cache c WHERE c.hub = ${hub} AND c.person = ${person} AND c.kind = 'size:' || ${title})`;
+  // The version the app plays (`played`, above), as the sitting keeps it for Activity: its own id (`version_id`), the version in brief
+  // (`version`: versionOf), the subtitle it starts with as chosen for them, said (`subtitles`: subtitlePick), and where it comes from in
+  // one word (`source`: sourceWord), each as the version record has it, none where it has none; all kept as they were when the version
+  // played is not known. Not for a tick.
+  const [playedId, playedAs, playedSubs, playedFrom] = played ? [played.id, played.d ?? null, played.u ?? null, played.w ?? null] : [null, null, null, null];
   // (After a cut, a second later at least, as its start is its key.)
   const begins = after ? Math.max(stamp, after.started + 1) : stamp;
   // When the sitting was last heard playing (`played`, learned:D-ON-1): now, for a start or a report playing; for a pause or a stop,
@@ -430,7 +432,9 @@ async function note(env: Env, hub: string, seat: Seat, kind: 'start' | 'progress
       started ||= (playedOf(goes) ?? 0) < STARTED && (playedOf({parts: got.parts, started: goes.started, updated: stamp}) ?? 0) >= STARTED;
       return [env.DB.prepare(`UPDATE sittings SET position = ?1, playing = ?2, reports = CASE WHEN ?20 THEN reports ELSE 0 END + ?15, pace = CASE WHEN ?20 THEN pace * max(0.0, 1 - (?5 - updated) / ${PACE}.0) ELSE 0 END + ?15, still = ?21,
         played = CASE WHEN ?19 THEN ?5 WHEN playing AND NOT paused THEN CASE WHEN ?5 - updated <= ${PLAYING_HEARD} THEN ?5 ELSE updated END ELSE played END,
-        paused = ?3, since = ?4, updated = ?5, place = ?6, net = ?7, parts = ?8, pauses = ?9, idle = ?10, version = coalesce(${version('?11', '?12', '?16', '?17')}, version), subtitles = coalesce(${version('?11', '?12', '?16', '?17', 'u', 'ou')}, subtitles), screen = CASE WHEN screen = '' THEN ?18 ELSE screen END WHERE hub = ?11 AND person = ?12 AND item = ?13 AND started = ?14`).bind(at, playing, pausedNow, from, stamp, where.place, where.net, kind === 'mark' ? `${got.parts.replace(/ ?marked/g, '')} marked`.trim() : got.parts, got.pauses, got.idle, hub, seat.person, item, goes.started, reports, titled, source, seat.screen, playingNow, carry ? 1 : 0, still)];
+        paused = ?3, since = ?4, updated = ?5, place = ?6, net = ?7, parts = ?8, pauses = ?9, idle = ?10,
+        version_id = coalesce(?16, version_id), version = CASE WHEN ?16 IS NULL THEN version ELSE ?17 END, subtitles = CASE WHEN ?16 IS NULL THEN subtitles ELSE ?22 END, source = CASE WHEN ?16 IS NULL THEN source ELSE ?23 END,
+        screen = CASE WHEN screen = '' THEN ?18 ELSE screen END WHERE hub = ?11 AND person = ?12 AND item = ?13 AND started = ?14`).bind(at, playing, pausedNow, from, stamp, where.place, where.net, kind === 'mark' ? `${got.parts.replace(/ ?marked/g, '')} marked`.trim() : got.parts, got.pauses, got.idle, hub, seat.person, item, goes.started, reports, playedId, playedAs, seat.screen, playingNow, carry ? 1 : 0, still, playedSubs, playedFrom)];
     }
     // A stop with no sitting under way opens none: nothing was watched just then. A tick as watched is a line of its own
     // (parts "marked"), so Activity still shows it.
@@ -441,8 +445,8 @@ async function note(env: Env, hub: string, seat: Seat, kind: 'start' | 'progress
     // One carrying on a cut sitting (`after`) begins where that one was last heard, so what played across the cut is this one's, and
     // says which it follows (for Trakt, one play across it: trakt.ts, briefRun).
     const carried = after && kind === 'progress' ? watched({...after, parts: `${after.position}-${after.position}`, duration: length, art: '', over}, kind, at, pausedNow, stamp, before, true).parts : `${at}-${at}`;
-    return [env.DB.prepare(`INSERT OR IGNORE INTO sittings (hub, person, item, started, device, position, playing, paused, since, updated, place, net, parts, reached, version, subtitles, follows, screen, played, still) SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?4, ?4, ?9, ?10, ?11, ?13, ${version('?1', '?2', '?14', '?15')}, ${version('?1', '?2', '?14', '?15', 'u', 'ou')}, ?16, ?17, CASE WHEN ?18 THEN ?4 ELSE 0 END, ?4 WHERE NOT EXISTS (SELECT 1 FROM sittings WHERE hub = ?1 AND person = ?2 AND item = ?3 AND device = ?5 AND screen IN (?17, '') AND undone = 0 AND started > ?12)`)
-      .bind(hub, seat.person, item, begins, seat.on, at, playing, pausedNow, where.place, where.net, kind === 'mark' ? 'marked' : carried, latest?.started ?? -1, reached, titled, source, after?.started ?? 0, seat.screen, playingNow)];
+    return [env.DB.prepare(`INSERT OR IGNORE INTO sittings (hub, person, item, started, device, position, playing, paused, since, updated, place, net, parts, reached, version, subtitles, follows, screen, played, still, version_id, source) SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?4, ?4, ?9, ?10, ?11, ?13, ?14, ?15, ?16, ?17, CASE WHEN ?18 THEN ?4 ELSE 0 END, ?4, ?19, ?20 WHERE NOT EXISTS (SELECT 1 FROM sittings WHERE hub = ?1 AND person = ?2 AND item = ?3 AND device = ?5 AND screen IN (?17, '') AND undone = 0 AND started > ?12)`)
+      .bind(hub, seat.person, item, begins, seat.on, at, playing, pausedNow, where.place, where.net, kind === 'mark' ? 'marked' : carried, latest?.started ?? -1, reached, playedAs, playedSubs, after?.started ?? 0, seat.screen, playingNow, playedId, playedFrom)];
   };
   // Sittings not heard from in 180 days go, now and then (and what is left of the starts once kept, migration 0010).
   const tidy = Math.random() < 0.02 ? [env.DB.prepare('DELETE FROM sittings WHERE hub = ? AND updated < ?').bind(hub, stamp - 180 * 86400), env.DB.prepare('DELETE FROM starts WHERE hub = ? AND at < ?').bind(hub, stamp - 180 * 86400), env.DB.prepare('DELETE FROM fetches WHERE hub = ? AND last < ?').bind(hub, stamp - 180 * 86400), env.DB.prepare('DELETE FROM watchlist_taps WHERE hub = ? AND at < ?').bind(hub, stamp - 180 * 86400),
@@ -468,7 +472,7 @@ async function note(env: Env, hub: string, seat: Seat, kind: 'start' | 'progress
     const first = !await env.DB.prepare('SELECT 1 FROM plays WHERE hub = ? AND person = ? LIMIT 1').bind(hub, seat.person).first();
     // (A row kept from before pictures were is not new: its listed length stays, and so does how far it is known to run. One with
     // none yet takes the listing's, or the version's, as above.)
-    length ||= Math.round(Number(about.RunTimeTicks ?? 0) / 1e7) || await filed(); const at = kind === 'mark' ? length : position, over = far(length, at);
+    length ||= Math.round(Number(about.RunTimeTicks ?? 0) / 1e7) || filed(); const at = kind === 'mark' ? length : position, over = far(length, at);
     await env.DB.batch([env.DB.prepare('INSERT INTO plays (hub, person, item, title, detail, position, duration, device, playing, updated, art, place, net, paused, since, parts, pauses, idle, over, screen) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (hub, person, item) DO UPDATE SET position = excluded.position, playing = excluded.playing, paused = excluded.paused, since = excluded.since, device = excluded.device, screen = excluded.screen, updated = excluded.updated, art = excluded.art, place = excluded.place, net = excluded.net, parts = excluded.parts, pauses = excluded.pauses, idle = excluded.idle, over = max(plays.over, excluded.over), duration = CASE WHEN plays.duration > 0 THEN plays.duration ELSE excluded.duration END, unwatched = 0')
       .bind(hub, seat.person, item, title.slice(0, 200), detail.slice(0, 120), at, length, seat.on, playing, stamp, art, where.place, where.net, pausedNow, stamp, parts, pauses, idle, over, seat.screen), ...sitting(length, at, over), ...tidy]);
     firstHere = first; ended = done(length, at, art, over);
@@ -1276,11 +1280,14 @@ async function namedBefore(env: Env, hub: string, person: string, item: string) 
    then each read is one write. A limit on writes, not a rule: how many reads a fetch took says nothing of what it was
    (learned:D-DL-1). The title's name is asked for once.
    How far the file was read (migration 0047): the furthest byte any read asked for (`furthest`, see reachOf), and the file's size
-   as the app was told it (`size`, see sized), so Activity can tell a download that finished from one that stopped partway. Both
-   come from what passes through here; the hub never reads the file, nor asks anyone its size. Within those ten minutes a read
-   that gets further is still noted, though only once it passes another twentieth of the file or two minutes after the last one
-   this copy noted (FOLLOW), so a download that runs on is not taken for one that stopped. `source`: the version the app asked
-   for (MediaSourceId), when it said; the version in brief (`version`, versionOf) is kept from it as a sitting keeps it, for Activity.
+   as the app was told it (`size`, from the version record: offered), so Activity can tell a download that finished from one that
+   stopped partway. Both come from what passes through here; the hub never reads the file, nor asks anyone its size. Within those
+   ten minutes a read that gets further is still noted, though only once it passes another twentieth of the file or two minutes after
+   the last one this copy noted (FOLLOW), so a download that runs on is not taken for one that stopped. `played`: the version the app
+   asked for, as
+   the version record knows it (versionNamed, turned as the request came in: the one its MediaSourceId names, else the server's first);
+   the version in brief (`version`, versionOf) and where it comes from (`source`, sourceWord) are kept from it as a sitting keeps them,
+   for Activity.
    The title's name is asked for once at a time (`naming`), held NAMING at most, should the request asking be cut off (learned:L-CF-03). */
 const NOTED_READS = 10;
 const FETCH = /^\/(?:videos\/([\w-]{1,80})\/stream(?:\.\w{1,8})?|items\/([\w-]{1,80})\/(?:download|file))$/, naming = new Map<string, number>(), NAMING = 60_000, SAME_FETCH = 1800, FOLLOW = 120;
@@ -1306,14 +1313,14 @@ function reachOf(range: string | null): {reach: number; open: boolean} {
   }
   return best;
 }
-/* An id as fetches keep it: lower case, no dashes. A version's id goes in a JSON path (sized), so only letters, digits and _. */
+/* An id as fetches keep it: lower case, no dashes. A version's id goes in a JSON path (asTitle), so only letters, digits and _. */
 // (A title's id in its one form, learned:L-AM-07: here.ts, canonical.)
 const idOf = (id: string) => canonical(id).toLowerCase().replace(/-/g, '');
 const sourceOf = (id: string) => /^\w{1,80}$/.test(idOf(id)) ? idOf(id) : '';
 /* When a title last had a play report from this person, on any device (its latest sitting's last report; a tick alone is no report),
    as SQL over the three parameters named: by the index sittings_title (migration 0081), so it reads that title's sittings alone. */
 const lastReport = (hub: string, person: string, item: string) => `(SELECT max(s.updated) FROM sittings s WHERE s.hub = ${hub} AND s.person = ${person} AND CAST(replace(lower(s.item), '-', '') AS TEXT) = CAST(${item} AS TEXT) AND s.undone = 0 AND coalesce(s.parts, '') <> 'marked')`;
-async function fetched(env: Env, hub: string, seat: Seat, id: string, asked: boolean, when: number, where: {place: string; net: string}, range: string | null, source: string) {
+async function fetched(env: Env, hub: string, seat: Seat, id: string, asked: boolean, when: number, where: {place: string; net: string}, range: string | null, played: Promise<Played>) {
   const item = idOf(id), key = `${hub}/${seat.person}/${item}/${seat.on}/${asked ? 1 : 0}`, stamp = Math.floor(when / 1000), whole = fromStart(range), {reach, open} = reachOf(range);
   const known = fetchedAt.get(key);
   if (known && Math.abs(stamp - known.at) < 600) {
@@ -1332,19 +1339,18 @@ async function fetched(env: Env, hub: string, seat: Seat, id: string, asked: boo
   }
   // Where it was fetched from (migration 0039), as a play keeps it: the place and network of the fetch that began it. A fetch from
   // before reads were counted (`reads` 0) is left uncounted to its end, so it keeps the rule it began under; one from before how
-  // far it was read was noted (`furthest` NULL) likewise. The size is the version asked for, else the title's only version, as
-  // the app was last told them (sized); one not known as the fetch began is taken from the next read that finds it.
+  // far it was read was noted (`furthest` NULL) likewise. The size is the version asked for, else the server's first or the title's
+  // only version, as the app was last told them (offered); one not known as the fetch began is taken from the next read that finds it.
   // Reads after the title's last report (migration 0094; rows.ts, PLAYED_ON): counted from the first read since that report, while it
   // came within this fetch; a report since starts them again, and a read before one, or with none in the fetch, sets them to none.
   const fresh = `(excluded.at - fetches.last > ${SAME_FETCH} OR fetches.at = 0)`, reported = lastReport('?1', '?2', '?3');
   const after = `${reported} >= CASE WHEN ${fresh} THEN excluded.at ELSE fetches.at END - 600 AND excluded.last > ${reported}`, still = `NOT ${fresh} AND fetches.after_at > ${reported}`;
-  const row = await env.DB.prepare(`INSERT INTO fetches (hub, person, item, device, at, last, asked, place, net, reads, whole, furthest, open, size, version, after_at, after_reads) VALUES (?1, ?2, ?3, ?4, ?5, ?5, ?6, ?7, ?8, 1, ?9, ?10, ?11,
-    (SELECT coalesce(json_extract(c.items, '$.s."' || ?12 || '"'), json_extract(c.items, '$.one')) FROM rows_cache c WHERE c.hub = ?1 AND c.person = ?2 AND c.kind = 'size:' || ?3),
-    (SELECT coalesce(json_extract(c.items, '$.d."' || ?12 || '"'), json_extract(c.items, '$.od')) FROM rows_cache c WHERE c.hub = ?1 AND c.person = ?2 AND c.kind = 'size:' || ?3),
-    CASE WHEN ${reported} >= ?5 - 600 AND ?5 > ${reported} THEN ?5 ELSE 0 END, CASE WHEN ${reported} >= ?5 - 600 AND ?5 > ${reported} THEN 1 ELSE 0 END) ON CONFLICT (hub, person, item, device) DO UPDATE SET
+  const said = (await played).known;
+  const row = await env.DB.prepare(`INSERT INTO fetches (hub, person, item, device, at, last, asked, place, net, reads, whole, furthest, open, size, version, source, after_at, after_reads) VALUES (?1, ?2, ?3, ?4, ?5, ?5, ?6, ?7, ?8, 1, ?9, ?10, ?11,
+    ?12, ?13, ?14, CASE WHEN ${reported} >= ?5 - 600 AND ?5 > ${reported} THEN ?5 ELSE 0 END, CASE WHEN ${reported} >= ?5 - 600 AND ?5 > ${reported} THEN 1 ELSE 0 END) ON CONFLICT (hub, person, item, device) DO UPDATE SET
     after_at = CASE WHEN ${after} THEN CASE WHEN ${still} THEN fetches.after_at ELSE excluded.last END ELSE 0 END,
     after_reads = CASE WHEN ${after} THEN CASE WHEN ${still} THEN fetches.after_reads + 1 ELSE 1 END ELSE 0 END,
-    version = CASE WHEN ${fresh} THEN excluded.version ELSE coalesce(fetches.version, excluded.version) END,
+    version = CASE WHEN ${fresh} THEN excluded.version ELSE coalesce(fetches.version, excluded.version) END, source = CASE WHEN ${fresh} THEN excluded.source ELSE coalesce(fetches.source, excluded.source) END,
     place = CASE WHEN ${fresh} THEN excluded.place ELSE fetches.place END, net = CASE WHEN ${fresh} THEN excluded.net ELSE fetches.net END,
     at = CASE WHEN ${fresh} THEN excluded.at ELSE fetches.at END, asked = CASE WHEN ${fresh} THEN excluded.asked ELSE max(fetches.asked, excluded.asked) END,
     reads = CASE WHEN ${fresh} THEN 1 WHEN fetches.reads = 0 THEN 0 ELSE fetches.reads + 1 END, whole = CASE WHEN ${fresh} THEN excluded.whole ELSE max(fetches.whole, excluded.whole) END,
@@ -1352,7 +1358,7 @@ async function fetched(env: Env, hub: string, seat: Seat, id: string, asked: boo
     furthest = CASE WHEN ${fresh} THEN excluded.furthest WHEN fetches.furthest IS NULL THEN NULL ELSE max(fetches.furthest, excluded.furthest) END,
     size = CASE WHEN ${fresh} THEN excluded.size WHEN fetches.furthest IS NULL THEN fetches.size ELSE coalesce(fetches.size, excluded.size) END,
     last = max(fetches.last, excluded.last) RETURNING title, asked, reads, whole, furthest, size`)
-    .bind(hub, seat.person, item, seat.on, stamp, asked ? 1 : 0, where.place, where.net, whole ? 1 : 0, reach, open ? 1 : 0, sourceOf(source) || sourceOf(id) || 'none').first<{title: string | null; asked: number; reads: number; whole: number; furthest: number | null; size: number | null}>();
+    .bind(hub, seat.person, item, seat.on, stamp, asked ? 1 : 0, where.place, where.net, whole ? 1 : 0, reach, open ? 1 : 0, said?.s ?? null, said?.d ?? null, said?.w ?? null).first<{title: string | null; asked: number; reads: number; whole: number; furthest: number | null; size: number | null}>();
   // A download now, one read NOTED_READS times, or one from before reads were counted: the next ten minutes of reads go unnoted,
   // but for how far they get (above).
   if (row && (row.asked || row.whole || row.reads === 0 || row.reads >= NOTED_READS)) {if (fetchedAt.size > 5000) fetchedAt.clear(); fetchedAt.set(key, {at: stamp, furthest: row.furthest, size: row.size, wrote: stamp});}
@@ -1364,74 +1370,110 @@ async function fetched(env: Env, hub: string, seat: Seat, id: string, asked: boo
     if (called) await env.DB.prepare('UPDATE fetches SET title = ?, detail = ?, art = ? WHERE hub = ? AND person = ? AND item = ? AND device = ?').bind(called.title.slice(0, 200), called.detail.slice(0, 120), called.art, hub, seat.person, item, seat.on).run();
   } finally {naming.delete(named);}
 }
-/* Each version's size in bytes (its Size), as an answer the app was given names it (PlaybackInfo, MediaSources or the title's
-   details), under the Id the app was shown (rightFirst may have exchanged two) and, where it differs, the version's own
-   `aiostreams.id` an AIOStreams app names it by, for how far a download got (fetched). Kept in
-   rows_cache ('size:' and the title's id), by hub and person, added to what was there: `s`, each version's size by its id;
-   `one`, the size when the latest answer held a single version (an app that asks for the file without naming a version gets
-   that one; an answer with several takes it away).
-   A version with no Size, or none that makes sense, is not known. Written only when the answer says something this copy has not
-   written in the last hour; gone after a week.
-   With them, each version said in brief (`d`, by its id; `od` for the single version, as `one`), which a sitting that plays it
-   keeps for Activity (note, `version`): versionOf. And each version's length in seconds (`r`, by its id; `or` for the single version),
-   as its RunTimeTicks says: AIOMetadata gives the file's own when the stream addon reported one, else the listing's (learned:L-MK-02).
-   It is what a title with no listed length takes (note). */
-const sizesAt = new Map<string, {items: string; at: number}>();
+/* The version record (versions, migrations/0114; learned:D-VR-2): what is known of each version a person was offered of a title, one
+   row a person and title, by hub, each version under its own stable id: AIOMetadata's `aiostreams.id` (an md5 of the service with the
+   torrent and file, the nzb or the release key, else of the file's name and size: 4.3.2, streams.ts, mediaSourceIdFor), the same
+   whatever Id the app is shown for it, else the server's Id. Every id an app names a version by is turned to it once, as the request
+   comes in (versionNamed), and everything after it goes by that id: the sitting and the download that play it (note, fetched), what
+   Activity says of them, the address kept for it (keepStreams). Filled from the two answers the hub already sees: the server's answer
+   to the app (PlaybackInfo, MediaSources or a title's details) says each version's resolution (its video track's width and height),
+   size, length and the subtitle it starts with for them (subtitlePick, as the app was given it); AIOStreams' answer passing through on
+   its way to their server (streams.ts, heardOf) says where it comes from, joined by its address (Path), of which only a hash is looked
+   up (heardAt). Nothing of a label is read (people write their own label formats), nor a file's name; no address is kept.
+   Each entry (Known): `d` the version in brief (versionOf), `s` its size in bytes, `r` its length in seconds (RunTimeTicks: AIOMetadata
+   gives the file's own when the stream addon reported one, else the listing's, learned:L-MK-02), `u` the subtitle said, `w` where it
+   comes from in one word (sourceWord), `by` the service's id, `a` the addon's name, `k` its type, `f` when it was first offered. `ids`:
+   a server Id an app may name that is not the version's own (AIOMetadata gives the title's id to its first version: withDefaultSourceId),
+   to it; `t` the title's id as the app asked (asTitle); `one` the version, when the latest answer held one alone. Merged into what was
+   there (a version offered once stays, with its first `f`); written only when the answer says something this copy has not written in
+   the last hour; gone after 30 days (forget.ts, VERSIONS_KEEP). One write a title opened, as the sizes kept before it took. */
+export const VERSIONS_KEEP = 30 * 86400;
+interface Known {d?: string; s?: number; r?: number; u?: string; w?: string; by?: string; a?: string; k?: string; f?: number}
+interface Offered {v?: Record<string, Known>; ids?: Record<string, string>; t?: string; one?: string}
+const offeredAt = new Map<string, {items: string; at: number}>();
 /* A version in brief, for Activity: its resolution and its size ("1080p · 12.4 GB", "2160p", "3.1 GB"). The resolution from its
-   video track's width and height (a wide film 1920x800 is 1080p), else one its label names (1080p, 4K); never anything else of
-   the label, and never its file's name or address. '' when neither is known. */
-export function versionOf(source: {Name?: unknown; Size?: unknown; MediaStreams?: unknown}): string {
+   video track's width and height (a wide film 1920x800 is 1080p), else the one AIOStreams read from the file's name (`read`: its
+   parsedFile, streams.ts, heardOf); never anything of the label, and never its file's name or address. '' when neither is known. */
+export function versionOf(source: {Size?: unknown; MediaStreams?: unknown}, read = ''): string {
   const video = Array.isArray(source.MediaStreams) ? (source.MediaStreams as {Type?: unknown; Width?: unknown; Height?: unknown}[]).find(stream => stream?.Type === 'Video') : undefined;
   const w = Number(video?.Width) || 0, h = Number(video?.Height) || 0;
-  const named = typeof source.Name === 'string' ? /(?:^|[^a-z0-9])(2160p|4k|uhd|1440p|1080p|720p|576p|480p)(?![a-z0-9])/i.exec(source.Name)?.[1].toLowerCase() : undefined;
-  const sharp = w >= 3200 || h >= 1800 ? '2160p' : w >= 2400 || h >= 1300 ? '1440p' : w >= 1700 || h >= 1000 ? '1080p' : w >= 1200 || h >= 700 ? '720p' : h > 0 ? 'SD'
-    : named === '4k' || named === 'uhd' ? '2160p' : named ?? '';
+  const sharp = w >= 3200 || h >= 1800 ? '2160p' : w >= 2400 || h >= 1300 ? '1440p' : w >= 1700 || h >= 1000 ? '1080p' : w >= 1200 || h >= 700 ? '720p' : h > 0 ? 'SD' : read;
   const size = Number(source.Size), weight = Number.isSafeInteger(size) && size > 0 ? size >= 1e9 ? `${(size / 1e9).toFixed(1)} GB` : `${Math.max(1, Math.round(size / 1e6))} MB` : '';
   return [sharp, weight].filter(Boolean).join(' · ');
 }
-async function sized(env: Env, seat: Seat, id: string, text: string) {
+/* AIOStreams' services by their ids, named as AIOStreams names them (v2.38.1, utils/constants.ts, SERVICE_DETAILS); one not here is
+   said by its id as AIOStreams gave it. */
+const SERVICE_NAMES: Record<string, string> = {realdebrid: 'Real-Debrid', debridlink: 'Debrid-Link', premiumize: 'Premiumize', alldebrid: 'AllDebrid', torbox: 'TorBox', easydebrid: 'EasyDebrid',
+  debrider: 'Debrider', putio: 'put.io', pikpak: 'PikPak', offcloud: 'Offcloud', seedr: 'Seedr', easynews: 'Easynews', nzbdav: 'NzbDAV', altmount: 'AltMount', nntp: 'NNTP',
+  stremthru_newz: 'StremThru Newz', aiostreams: 'AIOStreams', torrin: 'Torrin', qbittorrent: 'qBittorrent'};
+/* Where a version comes from, in one word, for Activity: the service that serves it ("TorBox"), else the addon that found it, as
+   AIOStreams names it ("Pithos": a member only ever sees a source's name, never its link, learned:D-AD-3). */
+export const sourceWord = (heard: Heard) => heard.s ? SERVICE_NAMES[heard.s] ?? heard.s : heard.a;
+type Given = {Id?: unknown; Type?: unknown; Size?: unknown; Path?: unknown; MediaStreams?: unknown; RunTimeTicks?: unknown; DefaultAudioStreamIndex?: unknown; aiostreams?: {id?: unknown}};
+async function offered(env: Env, seat: Seat, id: string, raw: string, given: string, keep: boolean) {
   let sources: unknown;
-  try {sources = (JSON.parse(text) as {MediaSources?: unknown})?.MediaSources;} catch {return;}
+  try {sources = (JSON.parse(raw) as {MediaSources?: unknown})?.MediaSources;} catch {return;}
   if (!Array.isArray(sources) || !sources.length) return;
-  const s: Record<string, number> = {}, d: Record<string, string> = {}, u: Record<string, string> = {}, r: Record<string, number> = {}, v: string[] = [], wanted = wantedOf(seat);
-  for (const source of sources as {Id?: unknown; Size?: unknown; Name?: unknown; MediaStreams?: unknown; RunTimeTicks?: unknown; aiostreams?: {id?: unknown}}[]) {
-    const at = typeof source?.Id === 'string' ? sourceOf(source.Id) : '', size = Number(source?.Size), said = at ? versionOf(source) : '', runs = Math.round(Number(source?.RunTimeTicks) / 1e7);
-    // An AIOStreams app names a version by its own `aiostreams.id` (learned:L-VR-02), which for the first version is not its Id (that
-    // is the title's own): what is known of it is kept under both.
-    const own = at && typeof source?.aiostreams?.id === 'string' ? sourceOf(source.aiostreams.id) : '', ids = own && own !== at ? [at, own] : [at];
-    if (at) v.push(at);
-    // The subtitle it starts with, said (subtitlePick), for the sitting that plays it.
-    const subs = at && source ? subtitlePick(source, seat.mode, wanted).said : '';
-    if (at) for (const id of ids) {
-      if (Number.isSafeInteger(size) && size > 0) s[id] = size;
-      if (runs > 0) r[id] = runs;
-      if (said) d[id] = said;
-      if (subs) u[id] = subs;
-    }
-  }
-  if (!v.length) return;
-  const single = sources.length === 1, one = single ? Object.values(s)[0] ?? null : null, od = single ? Object.values(d)[0] ?? null : null, ou = single ? Object.values(u)[0] ?? null : null;
-  // `v`: every version's Id as the app was shown it, and `t` the title's own as it asked, for a single-item lookup by a version's Id (see
-  // asTitle).
-  const or = single ? Object.values(r)[0] ?? null : null, rr = Object.keys(r).length ? {r} : {};
-  const uu = Object.keys(u).length ? {u} : {}, item = idOf(id), items = JSON.stringify({s, d, ...uu, ...rr, v, t: id, ...(one ? {one} : {}), ...(od ? {od} : {}), ...(ou ? {ou} : {}), ...(or ? {or} : {})}), key = `${seat.hub}/${seat.person}/${item}`, known = sizesAt.get(key);
-  if (known && known.items === items && Date.now() - known.at < 3_600_000) return;
-  if (sizesAt.size > 5000) sizesAt.clear();
-  sizesAt.set(key, {items, at: Date.now()});
-  const tidy = Math.random() < 0.02 ? [env.DB.prepare("DELETE FROM rows_cache WHERE hub = ? AND kind LIKE 'size:%' AND at < ?").bind(seat.hub, now() - 7 * 86400)] : [];
-  await env.DB.batch([env.DB.prepare("INSERT INTO rows_cache (hub, person, kind, at, items) VALUES (?1, ?2, 'size:' || ?3, ?4, ?5) ON CONFLICT (hub, person, kind) DO UPDATE SET at = excluded.at, items = json_patch(rows_cache.items, ?6)")
-    .bind(seat.hub, seat.person, item, now(), items, JSON.stringify({s, d, ...uu, ...rr, v, t: id, one, od, ou, or})), ...tidy]);
+  // (The answer as the app was given it, for the subtitle each version starts with: matched by its own id, else by its address.)
+  let shown: unknown = sources; if (given !== raw) try {shown = (JSON.parse(given) as {MediaSources?: unknown})?.MediaSources;} catch {shown = null;}
+  const ownOf = (source: Given) => typeof source?.aiostreams?.id === 'string' ? sourceOf(source.aiostreams.id) : '';
+  const matched = new Map<string, Given>(), wanted = wantedOf(seat);
+  for (const source of Array.isArray(shown) ? shown as Given[] : []) {const own = ownOf(source); if (own) matched.set(`o:${own}`, source); if (typeof source?.Path === 'string') matched.set(`p:${source.Path}`, source);}
+  const list = (sources as Given[]).filter(source => typeof source?.Id === 'string' && !!sourceOf(source.Id as string) && source.Type !== 'Placeholder');
+  // Where each comes from (streams.ts, heardOf): only their AIOMetadata asks the hub for streams, so only its answers are looked up.
+  const paths = await Promise.all(list.map(source => typeof source.Path === 'string' && source.Path ? addressKey(seat.hub, source.Path) : Promise.resolve('')));
+  const heard = seat.kind === VIA ? await heardAt(env, seat.hub, seat.person, paths.filter(Boolean)).catch(() => ({} as Record<string, Heard>)) : {};
+  const v: Record<string, Known> = {}, ids: Record<string, string> = {}, addresses: Record<string, string> = {};
+  list.forEach((source, n) => {
+    const at = sourceOf(source.Id as string), own = ownOf(source), key = own || at, from = heard[paths[n]], size = Number(source.Size), runs = Math.round(Number(source.RunTimeTicks) / 1e7);
+    if (own && own !== at) ids[at] = own;
+    const d = versionOf(source, from?.q ?? ''), w = from ? sourceWord(from) : undefined;
+    const seen = matched.get(own ? `o:${own}` : `p:${String(source.Path)}`), u = seen ? subtitlePick(seen, seat.mode, wanted).said : '';
+    v[key] = {...(d ? {d} : {}), ...(Number.isSafeInteger(size) && size > 0 ? {s: size} : {}), ...(runs > 0 ? {r: runs} : {}), ...(u ? {u} : {}), ...(w ? {w} : {}), ...(from?.s ? {by: from.s} : {}), ...(from?.a ? {a: from.a} : {}), ...(from?.k ? {k: from.k} : {})};
+    if (typeof source.Path === 'string') addresses[key] = source.Path;
+  });
+  const keys = Object.keys(v);
+  if (!keys.length) return;
+  if (keep) await logged('streams', keepStreams(env, seat, id, addresses));
+  // (`one`: null takes away the one a single-version answer left.)
+  const item = idOf(id), one = keys.length === 1 ? keys[0] : null, patch = JSON.stringify({v, ids, t: id, one}), key = `${seat.hub}/${seat.person}/${item}`, known = offeredAt.get(key);
+  if (known && known.items === patch && Date.now() - known.at < 3_600_000) return;
+  if (offeredAt.size > 5000) offeredAt.clear();
+  offeredAt.set(key, {items: patch, at: Date.now()});
+  const first = JSON.stringify({v: Object.fromEntries(keys.map(own => [own, {...v[own], f: now()}])), ...(Object.keys(ids).length ? {ids} : {}), t: id, ...(one ? {one} : {})});
+  // What was there, under what was just said (each version's first `f` stays as it was).
+  await env.DB.prepare('INSERT INTO versions (hub, person, item, at, items) VALUES (?1, ?2, ?3, ?4, ?5) ON CONFLICT (hub, person, item) DO UPDATE SET at = excluded.at, items = json_patch(json_patch(excluded.items, versions.items), ?6)')
+    .bind(seat.hub, seat.person, item, now(), first, patch).run();
+}
+/* The version an app names (a report's or a request's MediaSourceId), turned to its own id as the version record keeps it (offered):
+   here, once, as the request comes in, and only by what the record and the exchange say. An AIOStreams app names it by its own id
+   already (learned:L-VR-02) and is never shown an exchange; any other app by the Id it was shown, which an exchange kept for this person
+   and title turns back into the server's (pairOf); and a server's Id is the version's own but for the one given the title's id (`ids`).
+   `none`: what a request that names no version plays: for a report, the title's only version, when its latest answer held one alone
+   ('one'); for a file asked for, the server's first, the one holding the title's id, else the only one ('first'). `id`: the version's
+   own id ('' for none); `known`: what the record knows of it, null when nothing. One row read, and the exchange when one may apply. */
+interface Played {id: string; known: Known | null}
+async function versionNamed(env: Env, seat: Seat, title: string, named: unknown, none: 'one' | 'first' = 'one'): Promise<Played> {
+  const sent = typeof named === 'string' ? named.slice(0, 200) : '';
+  const server = !sent ? '' : AIOSTREAMS.test(seat.app) ? sent : exchanged(await pairOf(env, seat, title), sent);
+  const row = await env.DB.prepare('SELECT items FROM versions WHERE hub = ? AND person = ? AND item = ?').bind(seat.hub, seat.person, idOf(title)).first<{items: string}>().catch(() => null);
+  let record: Offered = {}; try {record = JSON.parse(row?.items ?? '{}') as Offered;} catch {record = {};}
+  const ownOf = (at: string) => record.ids?.[sourceOf(at)] ?? sourceOf(at);
+  const id = server ? ownOf(server) : none === 'first' && record.v?.[ownOf(title)] ? ownOf(title) : record.one ?? '';
+  return {id, known: (id && record.v?.[id]) || null};
 }
 /* A single title asked for by Id (GET /Items/{id}, /Users/{id}/Items/{id}) that their server answered 404 (learned:L-PL-05): what the Id
-   was, said in the log without the Id (a short hash of it, so repeats can be told apart): one of a title's versions as the app was shown
-   them (sized, `v`: a version's Id, or one rightFirst exchanged), a title of theirs (one they were offered versions of), or neither. A
-   version's: the title it belongs to, to ask for instead (`title`). Only on such a 404; one read of their size rows. */
+   was, said in the log without the Id (a short hash of it, so repeats can be told apart): one of a title's versions (the version record,
+   offered: a version's own id, or a server's Id for it, which an exchange only moves between versions), a title of theirs (one they were
+   offered versions of), or neither. A version's: the title it belongs to, to ask for instead (`title`). Only on such a 404; one read of
+   their version records. */
 const ONE_ITEM = /^(\/users\/[^/]+)?\/items\/([^/]+)$/;
 async function asTitle(env: Env, seat: Seat, id: string): Promise<{kind: 'version' | 'title' | 'unknown'; title?: string}> {
-  const at = idOf(id), row = await env.DB.prepare(`SELECT substr(kind, 6) AS item, json_extract(items, '$.t') AS title, EXISTS (SELECT 1 FROM json_each(items, '$.v') WHERE value = ?3) AS version FROM rows_cache
-    WHERE hub = ?1 AND person = ?2 AND kind >= 'size:' AND kind < 'size;' AND (kind = 'size:' || ?3 OR EXISTS (SELECT 1 FROM json_each(items, '$.v') WHERE value = ?3)) ORDER BY version DESC LIMIT 1`).bind(seat.hub, seat.person, at).first<{item: string; title: string | null; version: number}>().catch(() => null);
+  const at = sourceOf(id), named = `(json_type(items, '$.v."' || ?3 || '"') IS NOT NULL OR json_type(items, '$.ids."' || ?3 || '"') IS NOT NULL)`;
+  const row = at ? await env.DB.prepare(`SELECT item, json_extract(items, '$.t') AS title, ${named} AS version FROM versions WHERE hub = ?1 AND person = ?2 AND (item = ?3 OR ${named}) ORDER BY version DESC LIMIT 1`)
+    .bind(seat.hub, seat.person, at).first<{item: string; title: string | null; version: number}>().catch(() => null) : null;
   const kind = !row ? 'unknown' : row.version && row.item !== at ? 'version' : 'title';
-  console.log(JSON.stringify({item404: kind, id: (await sha(`${seat.hub}/${at}`)).slice(0, 8)}));
+  console.log(JSON.stringify({item404: kind, id: (await sha(`${seat.hub}/${idOf(id)}`)).slice(0, 8)}));
   return kind === 'version' ? {kind, title: row!.title || row!.item} : {kind};
 }
 /* A title's intro and credits times asked for by an app (migration 0038): only a player asks for those, as it opens the title, so
@@ -1868,7 +1910,8 @@ async function keepPair(env: Env, seat: Seat, item: string, pair: Pair | null) {
    stream requests failed so while every PlaybackInfo was answered. So when their server answers PlaybackInfo (or MediaSources), the
    Path of each version is kept by hub, person and title (rows_cache, STREAM_KIND), for STREAM_KEEP, sealed as secrets are (AES-GCM
    'v1.', the hub, person and kind in what it is sealed with: util.ts, seal), merged with what was kept (a version asked for alone
-   comes alone), by the server's own ids. Only an outside http(s) address: never one on their server, on AIOStreams' player mount,
+   comes alone), by each version's own id (the version record's, offered), which the app's stream request is turned to as it comes in
+   (versionNamed), whichever Id it names it by. Only an outside http(s) address: never one on their server, on AIOStreams' player mount,
    or carrying their sign-in, and never a placeholder. When their server answers that version's stream request with a 404, a 5xx
    or nothing within STREAM_WAIT, the app is sent to the kept address instead (302, as their server would). Never logged; gone with
    the person, the hub and after STREAM_KEEP (each write lets that person's older ones go; forget.ts, daily, everyone's). */
@@ -1880,16 +1923,9 @@ async function keptStreams(env: Env, seat: Seat, item: string): Promise<Record<s
   if (!row || now() - row.at >= STREAM_KEEP) return {};
   return await unseal<Record<string, string>>(env, `${seat.hub}/${seat.person}/${kind}`, row.items) ?? {};
 }
-async function keepStreams(env: Env, seat: Seat, item: string, raw: string) {
-  let sources: unknown; try {sources = (JSON.parse(raw) as {MediaSources?: unknown}).MediaSources;} catch {return;}
-  if (!Array.isArray(sources)) return;
-  const theirs = [new URL(seat.base).origin, env.UP_ORIGIN + MOUNT, seat.up, seat.upId].filter(Boolean), found: Record<string, string> = {};
-  for (const source of sources as {Id?: unknown; Path?: unknown; Type?: unknown}[]) {
-    const path = source?.Path;
-    if (typeof source?.Id !== 'string' || typeof path !== 'string' || source.Type === 'Placeholder' || !/^https?:\/\/[^/\s]+/i.test(path) || path.length > 4000) continue;
-    if (theirs.some(part => path.includes(part))) continue;
-    found[source.Id] = path;
-  }
+async function keepStreams(env: Env, seat: Seat, item: string, addresses: Record<string, string>) {
+  const theirs = [new URL(seat.base).origin, env.UP_ORIGIN + MOUNT, seat.up, seat.upId].filter(Boolean);
+  const found = Object.fromEntries(Object.entries(addresses).filter(([, path]) => /^https?:\/\/[^/\s]+/i.test(path) && path.length <= 4000 && !theirs.some(part => path.includes(part))));
   if (!Object.keys(found).length) return;
   const kind = streamKind(item), all = Object.entries({...await keptStreams(env, seat, item), ...found}).slice(-STREAMS_MOST);
   await env.DB.batch([env.DB.prepare('INSERT INTO rows_cache (hub, person, kind, at, items) VALUES (?, ?, ?, ?, ?) ON CONFLICT (hub, person, kind) DO UPDATE SET at = excluded.at, items = excluded.items')
@@ -1974,7 +2010,7 @@ function configurationShown(text: string, seat: Playback) {
   try {const value = JSON.parse(text); if (!value || typeof value !== 'object' || Array.isArray(value)) return text; Object.assign(value, mappedConfig(seat)); return JSON.stringify(value);} catch {return text;}
 }
 /* The subtitle a version starts with, by the person's mode (above): an index of its streams, -1 for none, or undefined to leave it; and
-   the choice said for Activity (`said`, kept on the sitting that plays it: sized, note): the track picked, its language and its name
+   the choice said for Activity (`said`, kept on the sitting that plays it: offered, note): the track picked, its language and its name
    ("English · Full"), or none and why, then the mode's reason in brackets ("(Always)"); '' for As the file says, where nothing is chosen,
    and for a version with no subtitles.
    Whether a track holds every line or only the forced ones is read from its name first, then its flag (forcedOnly). */
@@ -2731,12 +2767,13 @@ export async function front(request: Request, site: Env, ctx: ExecutionContext, 
   let facts = asked && seat ? factsFor(seat, asked[1], !!asked[2]) : undefined, kin = asked && seat ? kinOf(env, seat, asked[1]) : undefined;
   if (facts) ctx.waitUntil(facts.catch(() => null));
   if (kin) ctx.waitUntil(logged('kin', kin));
-  let pair: Pair | null = null, named = '', version = '';
+  let pair: Pair | null = null, named = '', sourceId = '';
   if (seat && title) {
     const params = new URLSearchParams(search), keys = [...new Set([...params.keys()].filter(key => key.toLowerCase() === 'mediasourceid'))];
     let sent: Record<string, unknown> | null = null;
     if (asked?.[2] && body) {try {const parsed = JSON.parse(body); if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) sent = parsed;} catch {sent = null;}}
     const given = keys.map(key => params.get(key)).find(Boolean) ?? (typeof sent?.MediaSourceId === 'string' ? sent.MediaSourceId : '');
+    sourceId = given;
     if (given) {
       pair = AIOSTREAMS.test(seat.app) ? null : await pairOf(env, seat, title);
       if (pair) {
@@ -2745,12 +2782,14 @@ export async function front(request: Request, site: Env, ctx: ExecutionContext, 
         if (sent && typeof sent.MediaSourceId === 'string') {sent.MediaSourceId = exchanged(pair, sent.MediaSourceId); body = JSON.stringify(sent);}
       }
       named = sameId(given, title) ? '' : given;
-      version = exchanged(pair, given);
     }
   }
-  // A stream asked of their AIOMetadata: the address kept for that version (by the server's id; none named, the title's own), read
-  // beside the request, used only if their server fails it (below).
-  const standBy = seat?.kind === VIA && !gateSays && streamed?.[1] && (request.method === 'GET' || request.method === 'HEAD') ? keptStreams(env, seat, streamed[1]).then(kept => kept[version || streamed[1]] ?? kept[Object.keys(kept).find(id => sameId(id, version || streamed[1])) ?? ''] ?? null, () => null) : null;
+  // The version a file asked for is of (MediaSourceId; none named, the server's first), turned to its own id here, once, for all that
+  // follows (versionNamed: the address kept for it, below, and the download, fetched).
+  const version = seat && streamed ? versionNamed(env, seat, title, sourceId, 'first').catch((): Played => ({id: '', known: null})) : null;
+  // A stream asked of their AIOMetadata: the address kept for that version (keepStreams, by its own id), read beside the request, used
+  // only if their server fails it (below).
+  const standBy = seat?.kind === VIA && !gateSays && streamed?.[1] && version && (request.method === 'GET' || request.method === 'HEAD') ? Promise.all([keptStreams(env, seat, streamed[1]), version]).then(([kept, got]) => got.id ? kept[got.id] ?? null : null, () => null) : null;
   const send = (live: Seat | null, at?: string, signal?: AbortSignal) => {
     const headers = new Headers(), inbound: [string, string][] = live ? [[token, live.up], [live.jf, live.upId]] : [];
     for (const name of [...AUTH_HEADERS, 'content-type', 'accept', 'user-agent', 'range', 'accept-language']) {const value = request.headers.get(name); if (value) headers.set(name, swap(value, AUTH_HEADERS.includes(name) ? inbound : []));}
@@ -3032,7 +3071,7 @@ export async function front(request: Request, site: Env, ctx: ExecutionContext, 
   if (live && rated && drop) ctx.waitUntil(logged('dropped', dropped(env, hub, live, rated[1], drop === 'off', whenOf(request, env), whereOf(request, env))));
   // A title's file handed over: noted, for the download lines on Activity (see fetched).
   const file = live && request.method === 'GET' && upstream.status < 400 ? FETCH.exec(lower) : null;
-  if (live && file && (file[2] || [...url.searchParams].some(([name, value]) => name.toLowerCase() === 'static' && value.toLowerCase() === 'true'))) ctx.waitUntil(logged('fetched', fetched(env, hub, live, path.split('/')[2], !!file[2], whenOf(request, env), whereOf(request, env), request.headers.get('range'), [...url.searchParams].find(([name]) => name.toLowerCase() === 'mediasourceid')?.[1] ?? '')));
+  if (live && file && (file[2] || [...url.searchParams].some(([name, value]) => name.toLowerCase() === 'static' && value.toLowerCase() === 'true'))) ctx.waitUntil(logged('fetched', fetched(env, hub, live, path.split('/')[2], !!file[2], whenOf(request, env), whereOf(request, env), request.headers.get('range'), version ?? versionNamed(env, live, path.split('/')[2], MEDIASOURCEID(url), 'first'))));
   const segments = live && request.method === 'GET' ? SEGMENTS.exec(lower) : null;
   if (live && segments) ctx.waitUntil(logged('opened', opened(env, hub, live, segments[1], whenOf(request, env))));
   const out = new Headers(CORS), type = upstream.headers.get('content-type') ?? '';
@@ -3063,8 +3102,8 @@ export async function front(request: Request, site: Env, ctx: ExecutionContext, 
     const right = await setRight(text, await showEpisodes, showAsk, at => send(live, at).then(got => got.ok ? got.text() : (got.body?.cancel(), null)));
     if (right !== null) {text = right; out.delete('etag'); out.delete('last-modified'); out.set('x-hub-nextup', 'set right'); ctx.waitUntil(logged('nextup', countSetRight(env, hub, Date.now() + later)));}
   }
-  // Each version's stream address, kept from their server's own answer (see keepStreams).
-  if (asked && asked[2] && live?.kind === VIA && !gateSays && upstream.status === 200 && type.includes('json') && text.includes('"MediaSources"')) {const raw = text; ctx.waitUntil(logged('streams', keepStreams(env, live, asked[1], raw)));}
+  // Their server's own answer, as it came: what the version record is made from, with the app's (offered, below).
+  const theirs = text;
   if (ticket && live) {
     // Not a list, said as if all were well (an error in a 200); for a page past Home, one that says nothing (kept.ts, saysNothing).
     if (upstream.status === 200 && (ticket.kind ? saysNothing(ticket, text) : was?.stands && !listed(text))) {
@@ -3132,8 +3171,9 @@ export async function front(request: Request, site: Env, ctx: ExecutionContext, 
       text = configurationShown(text, other ? await playbackChoice(env, hub, other.id) : live);
     } else if (USER.test(lower)) text = subtitled(text, live);
   }
-  // Each version's size, as the app was given it, for how far a download of it got, and each said in brief for Activity (see sized).
-  if (asked && live && !gateSays && upstream.status === 200 && type.includes('json') && (text.includes('"Size"') || text.includes('"MediaStreams"'))) {const given = text; ctx.waitUntil(logged('sized', sized(env, live, asked[1], given)));}
+  // What is known of each version (the version record, offered): from their server's answer, and the app's for the subtitle each starts
+  // with; with each version's stream address, kept from their server's answer to a play (see keepStreams).
+  if (asked && live && !gateSays && upstream.status === 200 && type.includes('json') && theirs.includes('"MediaSources"')) {const shown = text; ctx.waitUntil(logged('offered', offered(env, live, asked[1], theirs, shown, !!asked[2] && live.kind === VIA)));}
   // Strand reads a file's own subtitle tracks from the file ("In this file"): the server's list of them is left out for it, after the
   // choice above was made and kept (ownSubtitlesOut; learned:L-PL-08).
   if (asked && live && !gateSays && upstream.status === 200 && type.includes('json') && STRAND.test(live.app) && text.includes('"MediaStreams"')) text = ownSubtitlesOut(text);

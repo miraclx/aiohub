@@ -363,7 +363,7 @@ await jobsToggle.click(); await work.locator('.job-group').first().waitFor({stat
 // Then the jobs in three groups, each with one plain line of what it does. How often each runs only when asked.
 assert.deepEqual(await work.locator('.group-head h3').allTextContents(), ['Apps', 'Trakt and MDBList', 'Rows']);
 const states = await work.locator('.group-head p').allTextContents(); assert.equal(states.length, 3); assert.equal(states[1], 'Nobody has a sync on yet.'); assert.ok(states.every(line => /^[A-Z].*\.$/.test(line) && !/—|in step|ledger/.test(line)), JSON.stringify(states));
-assert.deepEqual(await work.locator('.jobs .job > p').allTextContents(), ['When a Home changes, the apps show it within 10 minutes.', 'Makes a fresh copy of a Home after something on it changes, so it’s there when an app opens.', 'Calls your refresh address after Home changes. Off unless you set one above.', 'Deletes what Activity noted of what was watched, downloaded or saved once it is half a year old, the log of each day’s picks after 60 days, and the record of notifications sent after 30 days.',
+assert.deepEqual(await work.locator('.jobs .job > p').allTextContents(), ['When a Home changes, the apps show it within 10 minutes.', 'Makes a fresh copy of a Home after something on it changes, so it’s there when an app opens.', 'Calls your refresh address after Home changes. Off unless you set one above.', 'Deletes what Activity noted of what was watched, downloaded or saved once it is half a year old, the log of each day’s picks after 60 days, and the record of notifications sent and what was known of each version offered after 30 days.',
   'Tells Trakt what you watch as you watch it, and once a day sends anything that didn’t get there.', 'Every 20 minutes while you’re using your apps, and hourly otherwise, brings in what you watched in other Trakt apps.',
   'Once a day, copies between Trakt and MDBList what one has and the other is missing.', 'Once a day, sends MDBList anything you watched in your apps that it missed.',
   'Once, when you turn a sync on, copies your whole history so every place starts the same.', 'Keeps a locked copy of what each person watched, saved, dropped and rated on their server, so it comes back if their setup has to be made again or moves to another server. After a move, checks it reached each person’s new setup.', 'Keeps your apps in line with your Trakt watchlist.',
@@ -2197,7 +2197,8 @@ await owner.locator('.feed li', {hasText: 'Paper Kites'}).getByRole('button', {n
 assert.equal((await lineUp(owner)).wrapped, false, 'on a wide screen the unfolded line stays one line'); await shot(owner, '16b-activity-where-wide'); await lineShot(owner, 'activity-line-desktop-open');
 await owner.locator('.feed li', {hasText: 'Paper Kites'}).getByRole('button', {name: 'Show details'}).click(); await owner.mouse.move(0, 0); await lineShot(owner, 'activity-line-desktop');
 // A long details line (learned:D-AC-3; the owner, 9 Dec: hovered, the line unfolded in place, ran onto a second line with the ⋯ alone at
-// its end, and the row grew and jumped): a long place, a network, a version and its size (the answer made up here). The subtitle the
+// its end, and the row grew and jumped): a long place, a network, a version, its size and where it came from (learned:D-VR-2; the answer
+// made up here). The subtitle the
 // sitting started with comes too, and is not shown (the owner, 9 Dec: it is for finding a fault; learned:L-PL-04).
 // Hovered, or its ⋯ reached from the keyboard, the details show in a card under the line, over the page, within the text column, and
 // nothing moves. Pressed, they unfold on their own line under the device line, which stays one line with its ⋯, within the text column
@@ -2206,7 +2207,7 @@ await owner.locator('.feed li', {hasText: 'Paper Kites'}).getByRole('button', {n
 {
   const at = Math.floor(Date.now() / 1000), LONG = 'Long Way Round';
   const sitting = (item, title, started, more) => ({person: 'ada', item, started, title, detail: 'Movie', position: 1200, duration: 6000, device: 'Nuvio · Web', playing: 0, paused: 0, since: started, updated: started + 1200, art: '', place: '', net: '', parts: '0-1200', pauses: 0, idle: 0, ...more});
-  const rows = [sitting('d-long', LONG, at - 1800, {place: 'Port Harcourt, NG', net: 'MTN Nigeria', version: '2160p · 18.2 GB', subtitles: 'no forced lines (the audio is in your language)'}), sitting('d-next', 'Short Line', at - 7200)];
+  const rows = [sitting('d-long', LONG, at - 1800, {place: 'Port Harcourt, NG', net: 'MTN Nigeria', version: '2160p · 18.2 GB', source: 'TorBox', subtitles: 'no forced lines (the audio is in your language)'}), sitting('d-next', 'Short Line', at - 7200)];
   const answer = route => route.fulfill({status: 200, contentType: 'application/json', body: JSON.stringify({now: at, sittings: rows, downloads: []})});
   await owner.route('**/api/activity', answer); await owner.reload(); await owner.getByText(LONG).waitFor(); await owner.mouse.move(0, 0);
   const row = owner.locator('.feed li', {hasText: LONG}), more = row.getByRole('button', {name: 'Show details'});
@@ -2232,7 +2233,7 @@ await owner.locator('.feed li', {hasText: 'Paper Kites'}).getByRole('button', {n
     assert.ok(hovered.peek && !hovered.more && hovered.height === folded.height && hovered.time === folded.time && hovered.bar === folded.bar && hovered.oneLine, `${label}, hovered: a card, and nothing moves (${JSON.stringify(hovered)})`);
     assert.ok(hovered.peek.top >= hovered.line.bottom && hovered.peek.left >= hovered.column.left - 0.5 && hovered.peek.right <= hovered.column.right + 0.5 && hovered.peek.right <= width, `${label}, the card under the line, within the column (${JSON.stringify(hovered)})`);
     await owner.mouse.move(0, 0); await more.click(); await owner.mouse.move(0, 0); await owner.waitForTimeout(100); await pictured('pressed', theme, width); const pressed = await measure();
-    assert.equal(await more.getAttribute('aria-expanded'), 'true'); assert.equal(pressed.said, 'Port Harcourt, NG · MTN Nigeria · 2160p · 18.2 GB', 'the subtitle it started with is kept, not shown'); assert.doesNotMatch(await row.innerText(), /Subtitles|forced lines/);
+    assert.equal(await more.getAttribute('aria-expanded'), 'true'); assert.equal(pressed.said, 'Port Harcourt, NG · MTN Nigeria · 2160p · 18.2 GB · TorBox', 'where the version came from beside it; the subtitle it started with is kept, not shown'); assert.doesNotMatch(await row.innerText(), /Subtitles|forced lines/);
     assert.ok(!pressed.peek && pressed.more && pressed.oneLine && pressed.dotsIn && pressed.more.top >= pressed.line.bottom - 0.5 && Math.abs(pressed.more.left - pressed.column.left) <= 0.5 && pressed.more.right <= pressed.column.right + 0.5, `${label}, pressed: the details on their own line under the device line, within the column (${JSON.stringify(pressed)})`);
     assert.ok(pressed.height > folded.height && pressed.barLeft === folded.barLeft, `${label}, pressed: the row grows downward, the bar where it was across (${JSON.stringify(pressed)})`);
     if (width > 600) assert.ok(pressed.more.right <= pressed.timeLeft && pressed.timeLeft === folded.timeLeft, `${label}, never under the time (${JSON.stringify(pressed)})`);

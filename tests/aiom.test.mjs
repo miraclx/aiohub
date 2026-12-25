@@ -1367,7 +1367,7 @@ test('a file’s own subtitle tracks labelled by language and format alone read 
   const signin = (await owner('GET', '/api/people/ada/signin')).body;
   const strand = JSON.parse((await raw('/Users/AuthenticateByName', '', {method: 'POST', body: JSON.stringify({Username: signin.username, Pw: signin.password}), headers: {authorization: 'MediaBrowser Client="Strand", Device="Mac", DeviceId="subs-strand"'}})).text).AccessToken;
   const play = (id, as = token) => raw(`/Items/${id}/PlaybackInfo?UserId=${jf}`, as, {method: 'POST', body: JSON.stringify({UserId: jf}), headers: as === token ? {} : {authorization: `MediaBrowser Client="Strand", Device="Mac", DeviceId="subs-strand", Token="${as}"`}});
-  const kept = id => sql(`SELECT json_extract(items, '$.ou') AS ou FROM rows_cache WHERE kind LIKE 'size:%' AND person = 'ada' AND json_extract(items, '$.t') = '${id}'`)[0]?.ou;
+  const kept = id => sql(`SELECT json_extract(items, '$.v."' || json_extract(items, '$.one') || '".u') AS u FROM versions WHERE person = 'ada' AND json_extract(items, '$.t') = '${id}'`)[0]?.u;
   try {
     const got = await play(japanese); assert.equal(got.status, 200);
     const [source] = JSON.parse(got.text).MediaSources;

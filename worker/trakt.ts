@@ -220,8 +220,9 @@ export async function disconnect(env: Env, hub: string, person: string) {
    watchlist go off and its ledger goes too (`favs`, `hearts`: hearts.ts), and so does the ledger of drops passed on (`drops`:
    front.ts, dropped): only rows here, never a heart on their server or anything on Trakt. The lists they shared with the hub
    (`shared_lists`: shared.ts) are shared no more, so they leave everyone's Home. */
-// `only`: Trakt alone went. What is kept for their rows goes but for what never came from it: ratings, MDBList's pages, versions' sizes.
-const NOT_TRAKTS = "(kind = 'certs' OR kind LIKE 'mdb\\_%' ESCAPE '\\' OR kind LIKE 'size:%' OR kind LIKE 'first:%')";
+// `only`: Trakt alone went. What is kept for their rows goes but for what never came from it: ratings, MDBList's pages, versions' sizes,
+// where their versions come from (streams.ts, HEARD).
+const NOT_TRAKTS = "(kind = 'certs' OR kind LIKE 'mdb\\_%' ESCAPE '\\' OR kind LIKE 'size:%' OR kind LIKE 'first:%' OR kind = 'heard')";
 // (Every kept copy in the hub goes with it: the lists they shared stood on other people's Homes: kept.ts.)
 // Their year in review keeps nothing of Trakt's: what was read of it goes, and the year is worked out again from the hub's own record (year.ts).
 export const forgetTrakt = (env: Env, hub: string, person: string, only = false) => ['trakt_outbox', 'rows_cache', 'drift', 'sync', 'favs', 'hearts', 'drops', 'shared_lists'].map(table => env.DB.prepare(`DELETE FROM ${table} WHERE hub = ? AND person = ?${only && table === 'rows_cache' ? ` AND NOT ${NOT_TRAKTS}` : ''}`).bind(hub, person))

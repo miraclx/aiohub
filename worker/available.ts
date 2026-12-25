@@ -64,7 +64,7 @@ export const lookUpWith = (env: Env): Lookup => async (hub, person, imdb) => {
   if (!mine?.token) return null;
   const url = new URL(`https://hub.invalid/api/streams/${mine.token}/stream/movie/${imdb}.json`), later: Promise<unknown>[] = [];
   const ctx = {waitUntil: (promise: Promise<unknown>) => {later.push(promise);}, passThroughOnException: () => {}, props: {}} as unknown as ExecutionContext;
-  const answer = await streams(new Request(url, {headers: {'user-agent': 'AIOHub/1.0 (watchlist)'}}), env, ctx, url);
+  const answer = await streams(new Request(url, {headers: {'user-agent': 'AIOHub/1.0 (watchlist)'}}), env, ctx, url, undefined, true);
   await Promise.allSettled(later);
   if (answer.status !== 200) {await answer.body?.cancel().catch(() => null); return null;}
   const body = await answer.json().catch(() => null) as {streams?: {url?: unknown}[]} | null;

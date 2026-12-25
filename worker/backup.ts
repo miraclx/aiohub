@@ -29,7 +29,7 @@ export const PLACES: Record<string, string> = {
   server_trouble: 'no: counts', stream_counts: 'no: counts', kept: 'no: kept copies, made again', kept_people: 'no: kept copies, made again', server_history: 'no: a copy of their own server’s history is kept only to make their setup again, never sent anywhere', answers: 'no: kept answers',
   together: 'no: of the moment (a session lasts hours)', together_people: 'no: of the moment (a session lasts hours)', together_plays: 'no: the plays are in it; whom each was watched with is not',
   clips: 'no: of the moment (a clip served lasts minutes)',
-  addon_checks: 'no: the stream sources’ checks, made again within 15 minutes',
+  addon_checks: 'no: the stream sources’ checks, made again within 15 minutes', versions: 'no: what was known of the versions offered, learnt again as apps are offered them (each sitting keeps what Activity says of its own)',
   years: 'no: worked out again from what it came from (the plays in it, and each person’s Trakt history, read again once they connect Trakt again)',
 };
 // Tables of the database itself, not the hub's.

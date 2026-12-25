@@ -1897,7 +1897,7 @@ function Background({hub, live}: {hub: Hub; live: Live}) {
         look: !!notice?.at && !!notice.result && notice.result !== 'ok'};
     })(jobs.notice ?? null),
     // What Activity noted of anyone's watching (worker/forget.ts): for every hub at once.
-    {name: 'Clearing old activity', line: 'Deletes what Activity noted of what was watched, downloaded or saved once it is half a year old, the log of each day’s picks after 60 days, and the record of notifications sent after 30 days.', every: 'Once a day.', last: ran(jobs.forgotAt ?? null)},
+    {name: 'Clearing old activity', line: 'Deletes what Activity noted of what was watched, downloaded or saved once it is half a year old, the log of each day’s picks after 60 days, and the record of notifications sent and what was known of each version offered after 30 days.', every: 'Once a day.', last: ran(jobs.forgotAt ?? null)},
     // The setups left on a server the hub moved away from (worker/native.ts, leaving): only once there were any.
     ...(jobs.leftDue === undefined ? [] : [{name: 'Leaving old servers', line: 'Removes the setups left on a server the hub moved away from.', every: 'Once a day for each, for up to 30 days. A person’s own waits until their history is on the new server, and their 30 days start then.', last: ran(jobs.leftAt ?? null),
       next: jobs.leftDue ? `${jobs.leftDue} to remove · ${soon}` : 'after a move'}]),

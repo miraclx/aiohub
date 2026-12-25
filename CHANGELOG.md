@@ -4,6 +4,17 @@ Newest first. Dates are the commit dates on `main`.
 
 ## 2026-12-25
 
+- Activity now says where each play came from, after its version: “1080p · 706 MB · TorBox”, the debrid service that served it, or
+  the stream source that found it when no service did (“Pithos”). Only the name ever shows, never a source’s link. Downloads say it too. learned:D-VR-2.
+- Each version of a title is now known by one name, however an app calls it. AIOStreams apps, Nuvio and the others each name a
+  version their own way, and the hub used to work each out on its own, so the same file could show as a different version, or as
+  none, depending on the app. Now a play, a download and a play carried on while their server restarts all find the same version,
+  whichever app it was. Where a version comes from is taken from what AIOStreams says of it on the way to their server; the hub keeps
+  that by a fingerprint of the file’s address, never the address itself, and what it knows of each version for 30 days.
+  learned:D-VR-2.
+- A version’s resolution is no longer read from its label, which anyone can write as they like. It comes from the file’s details, or
+  from what AIOStreams read from the file’s name, so a version labelled in a custom way shows its size alone until one of those says
+  more. learned:D-VR-2.
 - The hub’s background work is a little faster and reads less of its database. The check every minute for a server that is
   failing, the tidying of each server’s counts, and the look for whose year in review is on Home now each read only the rows they
   need, where before they read all of them every time. That leaves more of the Free plan’s daily database reads for watching.

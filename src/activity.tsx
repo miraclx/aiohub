@@ -14,8 +14,9 @@ export interface Noted {art?: string; person: string; item: string; started: num
   used?: number;
   /* A line of its own for a title marked unwatched after it was played here (worker/front.ts, unmarked): nothing was played in it. */
   undone?: number; reopened?: number;
-  /* The version played in this sitting, in brief: its resolution and size ("1080p · 12.4 GB"; worker/front.ts, versionOf). */
-  version?: string;
+  /* The version played in this sitting, in brief: its resolution and size ("1080p · 12.4 GB"; worker/front.ts, versionOf), and where it
+     came from, in one word: the service that served it, else the addon that found it ("TorBox"; worker/front.ts, sourceWord). */
+  version?: string; source?: string;
   /* The subtitle it started with as the hub chose it by their Subtitles, said: the track, or none, and why ("English · Full (Always)";
      worker/front.ts, subtitlePick). Kept, not shown (the owner, 9 Dec: it is for finding a fault; learned:L-PL-04). */
   subtitles?: string;
@@ -82,7 +83,7 @@ function told(row: Noted, now: number, code: string, old = false): Play | null {
     : ticked(row) && Math.max(0, ...partsOf(row).map(([, b]) => b)) < row.duration * FINISHED_AT ? ' · marked as watched' : finished(row) ? ' · finished' : share ? ` · stopped at ${Math.min(share, FINISHED_PCT - 1)}%` : '';
   const when = ran(row, days, heard, quiet, now);
   const parts = joined(partsOf(row)), seen = whole && row.parts ? parts.map(([a, b]) => [a / whole * 100, (b - a) / whole * 100] as [number, number]) : undefined;
-  return {art: row.art ? picture(code, row.art) : undefined, id: `${row.person}/${row.item}/${row.started}`, stamp: row.updated, personId: row.person, title: row.title, detail: row.detail + end, parts: seen, mark: whole ? Math.min(100, row.position / whole * 100) : undefined, ranges: parts.map(([a, b], n) => `${parts.length > 1 && row.started >= ORDERED ? `${nth(n + 1)} · ` : ''}${clock(a)}–${clock(b)}`), line: lineOf(row, parts), longer: row.over ? `Runs longer than listed (${span(row.duration, 'min')})` : undefined, clock: row.over ? clock(row.position) : undefined, progress: heard || (share && !finished(row)) ? share : undefined, on: row.device || 'A player app', version: row.version || undefined, where: row.place ? [row.place, brief(row.net)].filter(Boolean).join(' · ') : undefined,
+  return {art: row.art ? picture(code, row.art) : undefined, id: `${row.person}/${row.item}/${row.started}`, stamp: row.updated, personId: row.person, title: row.title, detail: row.detail + end, parts: seen, mark: whole ? Math.min(100, row.position / whole * 100) : undefined, ranges: parts.map(([a, b], n) => `${parts.length > 1 && row.started >= ORDERED ? `${nth(n + 1)} · ` : ''}${clock(a)}–${clock(b)}`), line: lineOf(row, parts), longer: row.over ? `Runs longer than listed (${span(row.duration, 'min')})` : undefined, clock: row.over ? clock(row.position) : undefined, progress: heard || (share && !finished(row)) ? share : undefined, on: row.device || 'A player app', version: versionLine(row), where: row.place ? [row.place, brief(row.net)].filter(Boolean).join(' · ') : undefined,
     live: heard, quiet: quiet && days === 0, when: when.text, dated: when.dated, day: days === 0 ? 'Today' : days === 1 ? 'Yesterday' : 'Earlier this week',
     ...(row.together && row.with && row.with.length > 1 ? {together: row.together, with: row.with, item: row.item, started: row.started, ...(row.counted ? {counted: true} : {})} : {})};
 }
@@ -104,11 +105,11 @@ const momentOf = (at: number, days: number, now: number) => days > 1 ? `${dayOf(
 /* A title's file fetched by an app with no play to go with it (api.ts): shown as its own entry, as a download. */
 /* How far it got (api.ts): `stopped`, where it stopped, in tens of percent (0: near the start); `started`, its end could not be
    seen (its size not known, read in one go, or still under way). Neither: downloaded, the whole file read. */
-interface Fetched {person: string; item: string; at: number; title: string; detail: string; art?: string | null; device: string; place?: string | null; net?: string | null; stopped?: number; started?: number; version?: string}
+interface Fetched {person: string; item: string; at: number; title: string; detail: string; art?: string | null; device: string; place?: string | null; net?: string | null; stopped?: number; started?: number; version?: string; source?: string}
 function downloaded(row: Fetched, now: number, code: string, old = false): Play | null {
   const days = daysAgo(new Date(row.at * 1000), now);
   if (days > 6 && !old) return null;
-  return {art: row.art ? picture(code, row.art) : undefined, id: `down/${row.person}/${row.item}/${row.device}/${row.at}`, personId: row.person, title: row.title, detail: `${row.detail} · ${row.stopped !== undefined ? row.stopped ? `download stopped at about ${row.stopped}%` : 'download stopped near the start' : row.started ? 'started a download' : 'downloaded'}`, on: row.device || 'A player app', version: row.version || undefined, where: placeOf(row), down: true, stamp: row.at,
+  return {art: row.art ? picture(code, row.art) : undefined, id: `down/${row.person}/${row.item}/${row.device}/${row.at}`, personId: row.person, title: row.title, detail: `${row.detail} · ${row.stopped !== undefined ? row.stopped ? `download stopped at about ${row.stopped}%` : 'download stopped near the start' : row.started ? 'started a download' : 'downloaded'}`, on: row.device || 'A player app', version: versionLine(row), where: placeOf(row), down: true, stamp: row.at,
     when: momentOf(row.at, days, now), day: days === 0 ? 'Today' : days === 1 ? 'Yesterday' : 'Earlier this week'};
 }
 /* A title an app played without reporting it (api.ts, `unreported`; learned:D-DL-2): a play's line, saying how long its file was
@@ -116,13 +117,13 @@ function downloaded(row: Fetched, now: number, code: string, old = false): Play 
    One the app went on playing after its last report (`after`: the reads from the first since that report) says so: "kept playing about
    45 min without sending progress"; and where the app ticked it as watched (`marked`, see playedOn), that tick is its finish, said on
    the same line ("· marked as watched"), as a tick is said anywhere. */
-interface Unreported {person: string; item: string; at: number; last: number; title: string; detail: string; art?: string | null; device: string; place?: string | null; net?: string | null; version?: string; after?: number; marked?: boolean}
+interface Unreported {person: string; item: string; at: number; last: number; title: string; detail: string; art?: string | null; device: string; place?: string | null; net?: string | null; version?: string; source?: string; after?: number; marked?: boolean}
 const UNREPORTED = 'unreported/';
 function unreported(row: Unreported, now: number, code: string, old = false): Play | null {
   const days = daysAgo(new Date(row.last * 1000), now);
   if (days > 6 && !old) return null;
   const when = ran({started: row.at, updated: row.last} as Noted, days, false, false, now), long = span(row.last - row.at, 'min');
-  return {art: row.art ? picture(code, row.art) : undefined, id: `${UNREPORTED}${row.person}/${row.item}/${row.device}/${row.at}`, personId: row.person, title: row.title, detail: `${row.detail} · ${row.after ? `kept playing about ${long} without sending progress${row.marked ? ' · marked as watched' : ''}` : `watched about ${long}`}`, on: row.device || 'A player app', version: row.version || undefined, where: placeOf(row), stamp: row.last,
+  return {art: row.art ? picture(code, row.art) : undefined, id: `${UNREPORTED}${row.person}/${row.item}/${row.device}/${row.at}`, personId: row.person, title: row.title, detail: `${row.detail} · ${row.after ? `kept playing about ${long} without sending progress${row.marked ? ' · marked as watched' : ''}` : `watched about ${long}`}`, on: row.device || 'A player app', version: versionLine(row), where: placeOf(row), stamp: row.last,
     when: when.text, dated: when.dated, day: days === 0 ? 'Today' : days === 1 ? 'Yesterday' : 'Earlier this week'};
 }
 /* A title added to or taken off someone's watchlist in an app, a show dropped or un-dropped there, or a title cleared from Continue
@@ -193,6 +194,9 @@ const clock = (seconds: number) => {const s = Math.max(0, Math.round(seconds)), 
 const ENDINGS = /\s+(inc|llc|ltd|limited|plc|corp|corporation|gmbh|services|communications?|networks?)\.?$/i;
 /* Where a line happened, as every line says it: the place, then the network in brief. */
 const placeOf = (row: {place?: string | null; net?: string | null}) => row.place ? [row.place, brief(row.net)].filter(Boolean).join(' · ') : undefined;
+/* The version a play or a download had, as its details say it: the version in brief, then where it came from in one word ("1080p ·
+   706 MB · TorBox"; learned:D-VR-2), either alone when only it is known. */
+const versionLine = (row: {version?: string; source?: string}) => [row.version, row.source].filter(Boolean).join(' · ') || undefined;
 function brief(net?: string | null) {
   let name = (net ?? '').split(',')[0].trim();
   for (let shorter = name.replace(ENDINGS, ''); shorter && shorter !== name; shorter = name.replace(ENDINGS, '')) name = shorter;
@@ -217,7 +221,7 @@ function DeviceName({on, short}: {on: string; short: string}) {
   return <span className="device-name" tabIndex={0} data-full={on}><span aria-hidden="true">{short}</span><span className="unseen">{on}</span></span>;
 }
 /* The device line: the device in short (shortDevice), then one quiet ⋯ when more is known: where it was when it last reported (place ·
-   network), then the version it played or fetched ("1080p · 12.4 GB"). The line itself is always one line (cut with an ellipsis), the ⋯ at its end. Hovered (a pointer) or its ⋯ reached from
+   network), then the version it played or fetched and where that came from ("1080p · 12.4 GB · TorBox": versionLine). The line itself is always one line (cut with an ellipsis), the ⋯ at its end. Hovered (a pointer) or its ⋯ reached from
    the keyboard, the details show in a small card under it, over the page, so nothing moves; the ⋯ pressed (or tapped), they unfold on
    their own line under it, and pressed again they fold (learned:D-AC-3). None known, no ⋯. `after`: anything said after the device
    either way ("watching on 2 screens": a screen is one app on one device, where something plays; learned:D-ON-1, D-AC-4). */

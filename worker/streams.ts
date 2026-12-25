@@ -11,11 +11,13 @@
    `streams/<token>` so it can never be read as a rows token, nor a rows token as this). A wrong token is answered from the database
    alone, with no call anywhere.
    Never kept, cached or logged: a stream answer, or any address in it (they carry links to files). Kept: the last good manifest of each
-   Streams server, by hub (MANIFEST, below), as one failed manifest read turns AIOStreams' subtitles off in AIOMetadata for an hour.
+   Streams server, by hub (MANIFEST, below), as one failed manifest read turns AIOStreams' subtitles off in AIOMetadata for an hour; and,
+   for a quarter of an hour, where each version comes from as AIOStreams says it, by a hash of its address alone (HEARD, below).
    Counted: whether the first server failed the lookup, by person and minute, as AIOMetadata's failures are (servers.ts, tally: a keyed mark,
    never a name). Logged: a server's host, the status's class and how long it took, only when it failed.
    Cost: one Worker request and one outside call per lookup (two when the first fails or is slow); two queries (whose token, and the
-   hub's setups); a manifest younger than a day is answered from the hub with no outside call. */
+   hub's setups), and a title's versions one write more (HEARD); a manifest younger than a day is answered from the hub with no outside
+   call. */
 import type {Env} from './util';
 import {TESTING, logged, newToken, now, putSecret, sha, unseal} from './util';
 import {tally} from './servers';
@@ -126,10 +128,62 @@ export function arranged(text: string): string | null {
 // A subtitles answer larger than this is passed on as it came (a list of 40 tracks is a few kilobytes).
 const SUBTITLES_MOST = 512_000;
 
+/* Where each version comes from, as AIOStreams says it in its answer (streamData: the service that serves it, the addon that found it,
+   its type, and the resolution it read from the file's name; given as the user agent starts "AIO"), for the version record (front.ts,
+   offered; learned:D-VR-2). AIOMetadata gives each version's address to the apps as its Path: the stream's `url`, else for a torrent
+   with none `magnet:?xt=urn:btih:<hash>`, else its nzb (4.3.2, streams.ts, toPlayable), so the two answers are joined by that
+   address. Only a hash of it is kept (addressKey: the hub and the address together, 16 hex characters), never the address itself (a
+   debrid one carries the key), nor the label (people write their own label formats: nothing is read from it), nor any file's name.
+   Kept in one rows_cache row a person (HEARD), each entry with when it was heard (`t`); each write drops those older than HEARD_KEEP,
+   and forget.ts the rows of people heard from no more. AIOMetadata keeps a title's streams three minutes by default
+   (JELLYFIN_STREAM_CACHE_TTL) and answers the app from them, so a quarter of an hour is ample. Written before the answer goes on (at
+   most HEARD_WAIT, and within the 15 s AIOMetadata gives a lookup), so it is there when AIOMetadata's answer to the app passes through
+   the hub a moment later. Only an answer of HEARD_MOST or fewer bytes is read: parsing is the request's own CPU (about 0.4 ms for 100
+   versions, 190 KB, on an M-series Mac; learned:L-CF-03). A stream that says none of these (an error, a statistic, an addon that gives
+   no streamData) leaves nothing. */
+export const HEARD = 'heard', HEARD_KEEP = 900, HEARD_MOST = 512_000;
+const HEARD_WAIT = 1000;
+export const addressKey = async (hub: string, address: string) => (await sha(`${hub}/${address}`)).slice(0, 16);
+/* What is kept of one: `s` the service's id ("torbox"), `a` the addon's name ("Torrentio", "Pithos"), `k` its type ("debrid", "http"),
+   `q` the resolution ("1080p"), `t` when it was heard. */
+export interface Heard {s?: string; a?: string; k?: string; q?: string; t: number}
+const NOT_VERSIONS = new Set(['error', 'statistic', 'info', 'external']);
+const word = (value: unknown, most: number, shape = /^[\w.+-]+$/) => typeof value === 'string' && value.trim().length > 0 && value.trim().length <= most && shape.test(value.trim()) ? value.trim() : undefined;
+async function heardOf(env: Env, hub: string, person: string, body: ArrayBuffer) {
+  if (body.byteLength > HEARD_MOST) return;
+  let streams: unknown; try {streams = (JSON.parse(new TextDecoder().decode(body)) as {streams?: unknown}).streams;} catch {return;}
+  if (!Array.isArray(streams)) return;
+  const at = now(), found: Record<string, Heard> = {};
+  for (const stream of streams as {url?: unknown; infoHash?: unknown; nzbUrl?: unknown; streamData?: {type?: unknown; service?: {id?: unknown}; addon?: unknown; parsedFile?: {resolution?: unknown}}}[]) {
+    const data = stream?.streamData;
+    if (!data || typeof data !== 'object' || NOT_VERSIONS.has(String(data.type))) continue;
+    const address = typeof stream.url === 'string' && stream.url ? stream.url : typeof stream.infoHash === 'string' && stream.infoHash ? `magnet:?xt=urn:btih:${stream.infoHash.toLowerCase()}` : typeof stream.nzbUrl === 'string' ? stream.nzbUrl : '';
+    const s = word(data.service?.id, 40), a = typeof data.addon === 'string' && data.addon.trim() ? data.addon.trim().slice(0, 60) : undefined, k = word(data.type, 20), q = word(data.parsedFile?.resolution, 6, /^\d{3,4}p$/);
+    if (!address || !(s || a || k)) continue;
+    found[await addressKey(hub, address)] = {...(s ? {s} : {}), ...(a ? {a} : {}), ...(k ? {k} : {}), ...(q ? {q} : {}), t: at};
+  }
+  if (!Object.keys(found).length) return;
+  // (What was there and is still fresh, with what was just heard over it.)
+  await env.DB.prepare(`INSERT INTO rows_cache (hub, person, kind, at, items) VALUES (?1, ?2, '${HEARD}', ?3, ?4) ON CONFLICT (hub, person, kind) DO UPDATE SET at = excluded.at,
+    items = json_patch(coalesce((SELECT json_group_object(key, json(value)) FROM json_each(rows_cache.items) WHERE json_extract(value, '$.t') > ?5), '{}'), excluded.items)`).bind(hub, person, at, JSON.stringify(found), at - HEARD_KEEP).run();
+}
+/* What was heard of the addresses asked (by their keys), for this hub and person: one row read, every key looked up in it at once
+   (json_extract with several paths gives them as one list). Keys are only ever addressKey's hex. */
+export async function heardAt(env: Env, hub: string, person: string, keys: string[]): Promise<Record<string, Heard>> {
+  const wanted = [...new Set(keys)].filter(key => /^[0-9a-f]{16}$/.test(key));
+  if (!wanted.length) return {};
+  const row = await env.DB.prepare(`SELECT json_extract(items, ${[...wanted, '~'].map(key => `'$."${key}"'`).join(', ')}) AS got FROM rows_cache WHERE hub = ? AND person = ? AND kind = '${HEARD}' AND at > ?`)
+    .bind(hub, person, now() - HEARD_KEEP).first<{got: string | null}>();
+  let got: unknown[] = []; try {got = JSON.parse(row?.got ?? '[]') as unknown[];} catch {got = [];}
+  return Object.fromEntries(wanted.map((key, n) => [key, got[n]] as const).filter((pair): pair is [string, Heard] => !!pair[1] && typeof pair[1] === 'object'));
+}
+const pause = (ms: number) => new Promise<void>(done => setTimeout(done, ms));
+
 /* GET /api/streams/<token><rest>: `rest` as it came, never decoded (ids arrive percent-encoded, a subtitle's extras carry = and & and
-   encoded file names). `heard`: told the hub, so the request is counted as that hub's (requests.ts). */
-export async function streams(request: Request, env: Env, ctx: ExecutionContext, url: URL, heard?: (hub: string) => void): Promise<Response> {
-  const path = url.pathname.slice('/api/streams/'.length), cut = path.indexOf('/'), token = cut < 0 ? path : path.slice(0, cut), rest = cut < 0 ? '' : path.slice(cut);
+   encoded file names). `heard`: told the hub, so the request is counted as that hub's (requests.ts). `own`: asked by the hub itself
+   (available.ts), not by an app's server: nothing is kept of where its versions come from (HEARD). */
+export async function streams(request: Request, env: Env, ctx: ExecutionContext, url: URL, heard?: (hub: string) => void, own = false): Promise<Response> {
+  const asked = Date.now(), path = url.pathname.slice('/api/streams/'.length), cut = path.indexOf('/'), token = cut < 0 ? path : path.slice(0, cut), rest = cut < 0 ? '' : path.slice(cut);
   if (request.method !== 'GET' || !TOKEN.test(token) || !rest || rest === '/') return said(404, {err: 'Not found'});
   const owner = await env.DB.prepare("SELECT k.hub, k.person, json_extract(h.data, '$.hostUrl') AS up, json_extract(h.data, '$.streamsAlso') AS also FROM rows_keys k JOIN hubs h ON h.id = k.hub WHERE k.id = ?")
     .bind(await keyOf(token)).first<{hub: string; person: string; up: string | null; also: string | null}>();
@@ -175,6 +229,12 @@ export async function streams(request: Request, env: Env, ctx: ExecutionContext,
   // Every server failed a manifest: the one kept of the first that has one, however old.
   if (manifest && from < 0) {const copy = servers.map(server => copyOf(server.at)).find(Boolean); if (copy) return kept(copy.items);}
   if (!got) return said(504, {err: 'The stream servers did not answer'}, manifest);
+  // A title's versions: where each comes from, kept before the answer goes on (see HEARD), waited for HEARD_WAIT at most and never past
+  // what AIOMetadata gives the lookup; the rest of the write goes on behind.
+  if (!own && got.status === 200 && rest.startsWith('/stream/')) {
+    const keeping = logged('heard', heardOf(env, owner.hub, owner.person, got.body));
+    ctx.waitUntil(keeping); await Promise.race([keeping, pause(Math.max(0, Math.min(HEARD_WAIT, WITHIN - (Date.now() - asked))))]);
+  }
   const subtitles = got.status === 200 && rest.startsWith('/subtitles/') && got.body.byteLength <= SUBTITLES_MOST ? arranged(new TextDecoder().decode(got.body)) : null;
   return new Response(subtitles ?? got.body, {status: got.status, headers: {'content-type': got.type, 'cache-control': 'no-store', ...(manifest ? {'access-control-allow-origin': '*'} : {})}});
 }

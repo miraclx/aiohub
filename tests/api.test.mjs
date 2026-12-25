@@ -76,6 +76,14 @@ const TITLES = {
     {Id: 'vq-1', aiostreams: {id: 'vq-own-1'}, Name: '[TB+] 4K HDR', Size: 12.4e9, MediaStreams: [{Type: 'Video', Width: 1920, Height: 800}, {Type: 'Audio'}], Path: 'https://streams.example/vq1.mkv', Protocol: 'Http', IsRemote: true, SupportsDirectPlay: true, Container: 'mkv'},
     {Id: 'vq-2', Name: '[RD+] 720p WEB', Size: 1.5e9, Path: 'https://streams.example/vq2.mkv', Protocol: 'Http', IsRemote: true, SupportsDirectPlay: true, Container: 'mkv'},
     {Id: 'vq-3', Name: 'Copper.Bay.2026.2160p.WEB-DL.mkv', Path: 'https://streams.example/vq3.mkv', Protocol: 'Http', IsRemote: true, SupportsDirectPlay: true, Container: 'mkv'}]},
+  // A film offered through AIOStreams, for the version record (worker/front.ts, offered; learned:D-VR-2): three versions as AIOMetadata
+  // gives them, each with its own aiostreams.id, the first under the title's id. The first runs ten minutes of the listed fifty, so it
+  // goes down and the next takes its Id (versions.ts, arranged), and its video track says no size; AIOStreams' answer (fake.streamAnswers,
+  // set by its test) says where the first two come from, by their addresses; of the third it says nothing.
+  'film-src': {Name: 'Salt Meridian', Type: 'Movie', RunTimeTicks: 3000 * 1e7, MediaSources: [
+    {Id: 'film-src', aiostreams: {id: 'src-own-1'}, Name: '⚡ made-up label', Size: 8.2e9, RunTimeTicks: 600 * 1e7, MediaStreams: [{Type: 'Video'}, {Type: 'Audio'}], Path: 'https://streams.example/src1.mkv?key=s3cret-debrid'},
+    {Id: 'src-own-2', aiostreams: {id: 'src-own-2'}, Name: 'Pithos', Size: 706e6, RunTimeTicks: 3000 * 1e7, MediaStreams: [{Type: 'Video', Width: 1920, Height: 1080}, {Type: 'Audio'}], Path: 'https://streams.example/src2.mkv?key=s3cret-debrid'},
+    {Id: 'src-own-3', aiostreams: {id: 'src-own-3'}, Name: 'plain', Size: 1.5e9, MediaStreams: [{Type: 'Video', Width: 1280, Height: 720}, {Type: 'Audio'}], Path: 'https://streams.example/src3.mkv'}].map(source => ({...source, Protocol: 'Http', IsRemote: true, SupportsDirectPlay: true, Container: 'mkv'}))},
   // A film whose versions name their tracks' languages, for the subtitle each starts with (worker/front.ts, subtitleIndex): one in Japanese
   // with English forced lines, English and French; one in English with English forced lines and English.
   'film-subs': {Name: 'Night Ferry', Type: 'Movie', RunTimeTicks: 5400 * 1e7, MediaSources: [
@@ -179,6 +187,10 @@ http.createServer(async (request, answer) => {
     if (request.url.includes('/update/')) {if (body.baseVersion !== home.config.configVersion) return send(409, {error: 'CONFIG_CHANGED'}); home.config = {...body.config, configVersion: home.config.configVersion + 1}; return send(200, {success: true, configVersion: home.config.configVersion});}
     if (request.url.includes('/delete-user/')) {fake.homes.delete(request.url.split('/').pop()); return send(200, {success: true});}
   }
+  // A title's streams, as AIOStreams answers (`streamAnswers`, by the title's id, set by a test): with streamData only for a user agent that
+  // starts "AIO", as AIOStreams gives it.
+  const streamsOf = /^\/stremio\/.*\/stream\/\w+\/([^/?]+)\.json(?:\?|$)/.exec(request.url)?.[1], answered = streamsOf && fake.streamAnswers?.[streamsOf];
+  if (answered) return send(200, String(request.headers['user-agent'] ?? '').startsWith('AIO') ? answered : {streams: answered.streams.map(({streamData, ...stream}) => stream)});
   if (request.url.startsWith('/stremio/')) return send(200, {metas: [{name: 'One', poster: 'https://img.example/1.jpg'}, {name: 'Two', poster: 'https://img.example/2.jpg'}, {name: 'No art'}]});
   if (request.url.startsWith('/api/v1/user')) {
     // As AIOStreams does: year matching without a TMDB key in the setup refuses the whole save.
@@ -1020,13 +1032,13 @@ test('the player address: each person on their own AIOMetadata setup, one kept s
     // None listed, but the versions the app was given say theirs: the one it plays gives the length (AIOMetadata judges a watch by it
     // too), kept from then on as a listed one is.
     await ago('/Items/ep-filed/PlaybackInfo', {}, 2000);
-    for (let i = 0; i < 50 && !sql("SELECT 1 FROM rows_cache WHERE kind = 'size:epfiled'").length; i++) await new Promise(done => setTimeout(done, 100));
-    assert.deepEqual(JSON.parse(sql("SELECT items FROM rows_cache WHERE kind = 'size:epfiled'")[0].items).r, {fla: 2677, flb: 2744});
+    for (let i = 0; i < 50 && !sql("SELECT 1 FROM versions WHERE item = 'epfiled'").length; i++) await new Promise(done => setTimeout(done, 100));
+    assert.deepEqual(Object.fromEntries(Object.entries(JSON.parse(sql("SELECT items FROM versions WHERE item = 'epfiled'")[0].items).v).map(([id, known]) => [id, known.r])), {fla: 2677, flb: 2744});
     const filed = () => sql("SELECT position, duration, over FROM plays WHERE item = 'ep-filed'")[0];
     await ago('/Sessions/Playing', {ItemId: 'ep-filed', MediaSourceId: 'fl-b', PositionTicks: 0}, 1900);
     for (let i = 0; i < 30 && !filed(); i++) await new Promise(done => setTimeout(done, 100));
     assert.deepEqual(filed(), {position: 0, duration: 2744, over: 0});
-  } finally {TITLES['ep-unlisted'].RunTimeTicks = undefined; sql("DELETE FROM sittings WHERE item = 'ep-unlisted' OR item LIKE 'ep-noart-%' OR item = 'ep-filed'; DELETE FROM plays WHERE item = 'ep-unlisted' OR item LIKE 'ep-noart-%' OR item = 'ep-filed'; DELETE FROM rows_cache WHERE kind = 'size:epfiled'");}
+  } finally {TITLES['ep-unlisted'].RunTimeTicks = undefined; sql("DELETE FROM sittings WHERE item = 'ep-unlisted' OR item LIKE 'ep-noart-%' OR item = 'ep-filed'; DELETE FROM plays WHERE item = 'ep-unlisted' OR item LIKE 'ep-noart-%' OR item = 'ep-filed'; DELETE FROM versions WHERE item = 'epfiled'");}
   // A title's file fetched with no play to go with it shows on Activity as a download; one that goes with a sitting, however short, does not.
   const pull = (path, ago = 0) => stranger('GET', `${at}${path}`, undefined, {...app(first.body.AccessToken), 'x-test-ago': String(ago)});
   const downs = async () => (await owner('GET', '/api/activity')).body.downloads, rows = n => {for (let i = 0; i < 30 && sql('SELECT count(*) AS n FROM fetches WHERE title IS NOT NULL')[0].n < n; i++) execFileSync('sleep', ['0.1']);};
@@ -1169,12 +1181,14 @@ test('the player address: each person on their own AIOMetadata setup, one kept s
   // 8 MB pieces from the start: the first is no peek, so it is a download (learned:D-DL-1).
   const MB8 = 8 * 1048576, offer = async (id, ago) => {
     await stranger('POST', `${at}/Items/${id}/PlaybackInfo`, {}, {...app(first.body.AccessToken), 'x-test-ago': String(ago)});
-    for (let i = 0; i < 50 && !sql(`SELECT count(*) AS n FROM rows_cache WHERE kind = 'size:${id.replace(/-/g, '')}'`)[0].n; i++) await new Promise(done => setTimeout(done, 100));
+    for (let i = 0; i < 50 && !sql(`SELECT count(*) AS n FROM versions WHERE item = '${id.replace(/-/g, '')}'`)[0].n; i++) await new Promise(done => setTimeout(done, 100));
   };
   const chunks = async (path, count, ago) => {for (let n = 0; n < count; n++) await read(path, `bytes=${n * MB8}-${(n + 1) * MB8 - 1}`, ago - n);};
-  // Each version's size is kept by the id the app was shown; a title with one version gives that one to a read that names none.
+  // Each version's size is kept in the version record by its own id (worker/front.ts, offered; learned:D-VR-2): with no aiostreams.id,
+  // the server's Id; a title with one version gives that one to a read that names none.
   await offer('r-full', 1700); await offer('r-part', 1700); await offer('r-live', 500); await offer('r-whole', 1700);
-  assert.deepEqual(JSON.parse(sql("SELECT items FROM rows_cache WHERE kind = 'size:rfull'")[0].items), {s: {srcfull1: 100 * 1048576, srcfull2: 99}, d: {srcfull1: '105 MB', srcfull2: '1 MB'}, v: ['srcfull1', 'srcfull2'], t: 'r-full'});
+  const full = JSON.parse(sql("SELECT items FROM versions WHERE item = 'rfull'")[0].items);
+  assert.deepEqual({...full, v: Object.fromEntries(Object.entries(full.v).map(([id, {f, ...known}]) => [id, [known, f > 0]]))}, {v: {srcfull1: [{d: '105 MB', s: 100 * 1048576}, true], srcfull2: [{d: '1 MB', s: 99}, true]}, t: 'r-full'});
   await chunks('/Videos/r-full/stream.mkv?static=true&MediaSourceId=src-full-1', 12, 1600); // 96 of its 100 MiB, 12 reads
   await chunks('/Videos/r-part/stream.mkv?static=true', 5, 1600); // 40 of its 100 MiB, half an hour ago
   await chunks('/Videos/r-live/stream.mkv?static=true', 5, 400); // 40%, still going a few minutes ago
@@ -1195,24 +1209,94 @@ test('the player address: each person on their own AIOMetadata setup, one kept s
   const fetchedAs = Object.fromEntries((await downs()).filter(row => row.item.startsWith('r')).map(row => [row.item, row.version ?? null]));
   assert.equal(fetchedAs.rfull, '105 MB'); assert.equal(fetchedAs.rasked, null);
   // Which version each sitting played, in brief (front.ts, versionOf; migration 0076): the resolution from its video track (wide
-  // 1920x800 is 1080p, whatever its label says), else the one its label names, and its size; nothing else of the label, never its
+  // 1920x800 is 1080p, whatever its label says) and its size; nothing of the label (people write their own label formats), never its
   // address. Kept with the sitting from the version its report names, and shown on Activity.
   await offer('film-sized', 300);
-  assert.deepEqual(JSON.parse(sql("SELECT items FROM rows_cache WHERE kind = 'size:filmsized'")[0].items).d, {vq1: '1080p · 12.4 GB', vqown1: '1080p · 12.4 GB', vq2: '720p · 1.5 GB', vq3: '2160p'});
+  const sizedAs = JSON.parse(sql("SELECT items FROM versions WHERE item = 'filmsized'")[0].items);
+  assert.deepEqual(Object.fromEntries(Object.entries(sizedAs.v).map(([id, known]) => [id, known.d ?? null])), {vqown1: '1080p · 12.4 GB', vq2: '1.5 GB', vq3: null});
+  // The first version by its own aiostreams.id, and the Id it was shown, which is not that, to it (learned:L-VR-02).
+  assert.deepEqual(sizedAs.ids, {vq1: 'vqown1'});
   const sat = async () => {for (let i = 0; i < 50 && !sql("SELECT count(*) AS n FROM sittings WHERE item = 'film-sized'")[0].n; i++) await new Promise(done => setTimeout(done, 100)); return sql("SELECT version FROM sittings WHERE item = 'film-sized'");};
   assert.equal((await say('/Sessions/Playing', {ItemId: 'film-sized', MediaSourceId: 'vq-2', PositionTicks: 0}, 'Ibadan', 290)).status, 204);
-  assert.deepEqual(await sat(), [{version: '720p · 1.5 GB'}]);
+  assert.deepEqual(await sat(), [{version: '1.5 GB'}]);
   // A later report naming a version not known keeps it as it was.
   await say('/Sessions/Playing/Progress', {ItemId: 'film-sized', MediaSourceId: 'vq-9', PositionTicks: 600e7}, 'Ibadan', 200); await new Promise(done => setTimeout(done, 300));
-  assert.deepEqual(await sat(), [{version: '720p · 1.5 GB'}]);
+  assert.deepEqual(await sat(), [{version: '1.5 GB'}]);
   const playedAs = (await owner('GET', '/api/activity')).body.sittings.find(row => row.item === 'film-sized');
-  assert.equal(playedAs.version, '720p · 1.5 GB'); assert.ok(!JSON.stringify(playedAs).includes('streams.example') && !JSON.stringify(playedAs).includes('RD+'));
+  assert.equal(playedAs.version, '1.5 GB'); assert.ok(!JSON.stringify(playedAs).includes('streams.example') && !JSON.stringify(playedAs).includes('RD+'));
   assert.ok((await owner('GET', '/api/activity')).body.sittings.filter(row => row.item !== 'film-sized').every(row => !('version' in row)), 'none when not known');
-  // An AIOStreams app names the first version by its own aiostreams.id, not the Id it was shown: it is known by that too.
+  // The first version, named by the Id it was shown or by its own aiostreams.id: the one version either way.
   await say('/Sessions/Playing/Progress', {ItemId: 'film-sized', MediaSourceId: 'vq-own-1', PositionTicks: 900e7}, 'Ibadan', 100); await new Promise(done => setTimeout(done, 300));
   assert.deepEqual(await sat(), [{version: '1080p · 12.4 GB'}]);
   sql("DELETE FROM sittings WHERE item = 'film-sized'"); sql("DELETE FROM plays WHERE item = 'film-sized'");
-  sql("DELETE FROM rows_cache WHERE kind LIKE 'size:%'");
+  // One version record a version (worker/front.ts, offered and versionNamed; learned:D-VR-2): whichever id an app names it by, it is turned
+  // to the version's own as the request comes in, and the sitting, the download, Activity and the address kept for it all go by that. Where it
+  // comes from is what AIOStreams said as its answer passed through the hub on its way to their server (worker/streams.ts, heardOf),
+  // joined by the version's address, of which only a hash is kept.
+  const SRC = n => `https://streams.example/src${n}.mkv${n < 3 ? '?key=s3cret-debrid' : ''}`, hubAt = sql('SELECT id FROM hubs')[0].id;
+  fake.streamAnswers = {tt9000001: {streams: [
+    {name: '⚡ made-up label', description: 'Salt Meridian 2160p', url: SRC(1), behaviorHints: {videoSize: 8.2e9, filename: 'Salt.Meridian.2026.2160p.mkv'}, streamData: {type: 'debrid', service: {id: 'torbox', cached: true}, addon: 'Torrentio', filename: 'Salt.Meridian.2026.2160p.mkv', parsedFile: {resolution: '2160p'}}},
+    {name: 'Pithos', description: 'another made-up label', url: SRC(2), streamData: {type: 'http', addon: 'Pithos', parsedFile: {resolution: '1080p'}}},
+    {name: 'Statistics', description: 'not a version', streamData: {type: 'statistic'}}]}};
+  const nuvio = await stranger('POST', `${at}/Users/AuthenticateByName`, {Username: 'Ada L', Pw: player}, {authorization: 'MediaBrowser Client="Nuvio", Device="Living room TV", DeviceId="src-nuvio"'});
+  const aio = await stranger('POST', `${at}/Users/AuthenticateByName`, {Username: 'Ada L', Pw: player}, {authorization: 'MediaBrowser Client="AIOStreams Desktop", Device="Mac", DeviceId="src-aio"'});
+  const as = {test: app(first.body.AccessToken), nuvio: {authorization: `MediaBrowser Client="Nuvio", Device="Living room TV", DeviceId="src-nuvio", Token="${nuvio.body.AccessToken}"`}, aio: {authorization: `MediaBrowser Client="AIOStreams Desktop", Device="Mac", DeviceId="src-aio", Token="${aio.body.AccessToken}"`}};
+  try {
+    // Her AIOMetadata asks her stream address for the title's versions, as it does (its user agent starts "AIO", so AIOStreams says where
+    // each comes from): the answer goes back as it came, and the hub keeps, for her, a hash of each address with the service, the addon,
+    // the type and the resolution AIOStreams read; never an address, a key, a label or a file's name. A statistic is no version.
+    const looked = await fetch(playerOf('Ada L').config.jellyfinStreamUrl.replace(/\/manifest\.json$/, '/stream/movie/tt9000001.json'), {headers: {'user-agent': 'AIOStreams/aiometadata-4.3.2'}});
+    assert.equal(looked.status, 200); assert.deepEqual(await looked.json(), fake.streamAnswers.tt9000001);
+    const heard = sql("SELECT person, items FROM rows_cache WHERE kind = 'heard'"), told = JSON.parse(heard[0].items);
+    assert.deepEqual(heard.map(row => row.person), ['ada']); assert.ok(Object.keys(told).every(key => /^[0-9a-f]{16}$/.test(key)));
+    assert.deepEqual(Object.values(told).map(({t, ...one}) => one).sort((a, b) => a.a.localeCompare(b.a)), [{a: 'Pithos', k: 'http', q: '1080p'}, {s: 'torbox', a: 'Torrentio', k: 'debrid', q: '2160p'}]);
+    // An app asks to play it: the first version runs ten minutes of the listed fifty, so it goes down, and the one now first takes the
+    // title's id from it (versions.ts, arranged); the AIOStreams app gets the same order without the exchange.
+    const shownTo = async who => (await stranger('POST', `${at}/Items/film-src/PlaybackInfo`, {}, as[who])).body.MediaSources.map(source => [source.Id, source.aiostreams.id]);
+    assert.deepEqual(await shownTo('test'), [['film-src', 'src-own-2'], ['src-own-3', 'src-own-3'], ['src-own-2', 'src-own-1']]);
+    const nuvioSaw = await shownTo('nuvio'); assert.deepEqual(nuvioSaw, [['film-src', 'src-own-2'], ['src-own-3', 'src-own-3'], ['src-own-2', 'src-own-1']]);
+    assert.deepEqual(await shownTo('aio'), [['src-own-2', 'src-own-2'], ['src-own-3', 'src-own-3'], ['film-src', 'src-own-1']]);
+    // One record for her and the title, each version by its own id, from both answers: its resolution (its video track's, else what AIOStreams
+    // read), size, length, and where it comes from in one word. The third AIOStreams said nothing of: its resolution and size all the same.
+    for (let i = 0; i < 50 && !sql("SELECT count(*) AS n FROM versions WHERE item = 'filmsrc'")[0].n; i++) await new Promise(done => setTimeout(done, 100));
+    const record = JSON.parse(sql("SELECT items FROM versions WHERE item = 'filmsrc'")[0].items);
+    assert.deepEqual(Object.fromEntries(Object.entries(record.v).map(([id, {f, ...known}]) => [id, known])), {
+      srcown1: {d: '2160p · 8.2 GB', s: 8.2e9, r: 600, w: 'TorBox', by: 'torbox', a: 'Torrentio', k: 'debrid'},
+      srcown2: {d: '1080p · 706 MB', s: 706e6, r: 3000, w: 'Pithos', a: 'Pithos', k: 'http'},
+      srcown3: {d: '720p · 1.5 GB', s: 1.5e9}});
+    assert.deepEqual([record.ids, record.t, 'one' in record], [{filmsrc: 'srcown1'}, 'film-src', false]);
+    // Each way an app names the first version comes to that one record and the same line on Activity, with where it came from: an
+    // AIOStreams app by its aiostreams.id, and by the title's id it was shown on it; another app by the Id the exchange gave it (`test`),
+    // and Nuvio by the top-level Id it was shown for it, read from its own answer.
+    const playedBy = async (who, MediaSourceId) => {
+      sql("DELETE FROM sittings WHERE item = 'film-src'; DELETE FROM plays WHERE item = 'film-src'");
+      assert.equal((await stranger('POST', `${at}/Sessions/Playing`, {ItemId: 'film-src', MediaSourceId, PositionTicks: 0}, {...as[who], 'x-test-city': 'Ibadan', 'x-test-country': 'NG', 'x-test-net': 'Example Fibre, Inc.'})).status, 204);
+      for (let i = 0; i < 50 && !sql("SELECT count(*) AS n FROM sittings WHERE item = 'film-src'")[0].n; i++) await new Promise(done => setTimeout(done, 100));
+      const [kept] = sql("SELECT version_id, version, source FROM sittings WHERE item = 'film-src'"), line = (await owner('GET', '/api/activity')).body.sittings.find(row => row.item === 'film-src');
+      return [kept.version_id, kept.version, kept.source, [line.version, line.source].filter(Boolean).join(' · ')];
+    };
+    const FIRST = ['srcown1', '2160p · 8.2 GB', 'TorBox', '2160p · 8.2 GB · TorBox'];
+    assert.deepEqual(await playedBy('aio', 'src-own-1'), FIRST, 'an AIOStreams app, by aiostreams.id');
+    assert.deepEqual(await playedBy('aio', 'film-src'), FIRST, 'an AIOStreams app, by the title’s id it was shown on the first version');
+    assert.deepEqual(await playedBy('test', 'src-own-2'), FIRST, 'by the Id the exchange gave it');
+    assert.deepEqual(await playedBy('nuvio', nuvioSaw.find(([, own]) => own === 'src-own-1')[0]), FIRST, 'Nuvio, by the top-level Id it was shown');
+    // The same ids name other versions as each app was shown them: the title's id is the version moved first for an app given the
+    // exchange; the version AIOStreams said nothing of still has its resolution and size, with no word of where it came from.
+    assert.deepEqual(await playedBy('test', 'film-src'), ['srcown2', '1080p · 706 MB', 'Pithos', '1080p · 706 MB · Pithos']);
+    assert.deepEqual(await playedBy('aio', 'src-own-2'), ['srcown2', '1080p · 706 MB', 'Pithos', '1080p · 706 MB · Pithos']);
+    assert.deepEqual(await playedBy('nuvio', 'src-own-3'), ['srcown3', '720p · 1.5 GB', null, '720p · 1.5 GB']);
+    // A file asked for by the Id the exchange gave it: the download says the same version.
+    assert.ok((await stranger('GET', `${at}/Videos/film-src/stream.mkv?static=true&MediaSourceId=src-own-2`, undefined, {...as.test, range: 'bytes=0-'})).status < 400);
+    for (let i = 0; i < 50 && !sql("SELECT count(*) AS n FROM fetches WHERE item = 'filmsrc'")[0].n; i++) await new Promise(done => setTimeout(done, 100));
+    assert.deepEqual(sql("SELECT version, source FROM fetches WHERE item = 'filmsrc'"), [{version: '2160p · 8.2 GB', source: 'TorBox'}]);
+    // Nothing kept holds an address, the debrid key in it, or a file's name: the record, the hashes, the sittings, the download.
+    await idle();
+    const everything = JSON.stringify([sql(`SELECT * FROM versions WHERE hub = '${hubAt}'`), sql(`SELECT * FROM rows_cache WHERE hub = '${hubAt}' AND kind = 'heard'`), sql(`SELECT * FROM sittings WHERE hub = '${hubAt}'`), sql(`SELECT * FROM fetches WHERE hub = '${hubAt}'`)]);
+    for (const secret of ['streams.example/src', 's3cret-debrid', 'Salt.Meridian', 'made-up label']) assert.ok(!everything.includes(secret), secret);
+  } finally {
+    fake.streamAnswers = undefined;
+    sql(`DELETE FROM sittings WHERE item = 'film-src'; DELETE FROM plays WHERE item = 'film-src'; DELETE FROM fetches WHERE item = 'filmsrc'; DELETE FROM versions WHERE hub = '${hubAt}'; DELETE FROM rows_cache WHERE kind IN ('heard', 'first:filmsrc', 'stream:filmsrc'); DELETE FROM devices WHERE device IN ('src-nuvio', 'src-aio')`);
+  }
   sql("DELETE FROM fetches WHERE item LIKE 'r%'");
   // A title added to or taken off the watchlist in an app is a line of its own, for everyone, whatever their switches.
   const tap = (id, method, ago, other = false) => stranger(method, `${at}${other ? `/UserFavoriteItems/${id}` : `/Users/${first.body.User.Id}/FavoriteItems/${id}`}`, undefined, {...app(first.body.AccessToken), 'x-test-ago': String(ago), 'x-test-city': 'Lagos', 'x-test-country': 'NG', 'x-test-net': 'Spectranet'});
@@ -4818,7 +4902,7 @@ test('a ready-made row’s learnt titles stay when its list answers empty, and a
     assert.deepEqual([kept.rows['m:11'], kept.rows['m:7'] !== undefined, kept.next], ['sg.star-wars', true, at / 1000 + 6 * 3600]);
   } finally {globalThis.fetch = was.fetch; Date.now = was.now;}
 });
-test('what Activity noted goes after half a year, the log of each day’s picks after 60 days and the record of notifications sent after 30, once a day from the cron, on a hub nobody plays on too', {skip: !process.features.typescript}, async () => {
+test('what Activity noted goes after half a year, the log of each day’s picks after 60 days, the record of notifications sent and what was known of the versions offered after 30, where versions come from after a quarter of an hour, once a day from the cron, on a hub nobody plays on too', {skip: !process.features.typescript}, async () => {
   const {env, run, counts} = await memoryDb(), {forget} = await bundled("export {forget} from './worker/forget';"), was = Date.now, at = Date.parse('2026-12-04T03:00:00Z');
   try {
     Date.now = () => at; const days = n => at / 1000 - n * 86400;
@@ -4833,11 +4917,17 @@ test('what Activity noted goes after half a year, the log of each day’s picks 
     // The record of notifications sent (worker/push.ts, noteSent): kept 30 days, every hub's and person's alike.
     for (const [n, key] of [[31, 'old'], [30.01, 'gone'], [29.99, 'kept'], [1, 'new']]) run('INSERT INTO notes_sent (hub, person, kind, key, title, body, at, delivered, failed) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)', [n === 1 ? 'h2' : 'h', n === 1 ? '#hub' : 'p', 'near', key, 'Daily Limit', 'You’ve used 80% of today’s limit.', days(n), 1, 0]);
     const notes = () => run('SELECT group_concat(key) AS keys FROM (SELECT key FROM notes_sent ORDER BY at)', []).results[0].keys;
+    // The version record (worker/front.ts, offered): 30 days from its last write. Where versions come from (worker/streams.ts, heardOf): a
+    // quarter of an hour. The sizes kept before the record (rows_cache 'size:', written until 25 Dec): a week, as they were.
+    for (const [n, item] of [[30.01, 'gone'], [29.99, 'kept']]) run('INSERT INTO versions (hub, person, item, at, items) VALUES (?, ?, ?, ?, ?)', ['h', 'p', item, days(n), '{}']);
+    for (const [ago, person] of [[901, 'gone'], [899, 'kept']]) run("INSERT INTO rows_cache (hub, person, kind, at, items) VALUES ('h', ?, 'heard', ?, '{}')", [person, at / 1000 - ago]);
+    for (const [n, kind] of [[8, 'size:gone'], [6, 'size:kept']]) run("INSERT INTO rows_cache (hub, person, kind, at, items) VALUES ('h', 'p', ?, ?, '{}')", [kind, days(n)]);
+    const versions = () => [run('SELECT group_concat(item) AS items FROM versions', []).results[0].items, run("SELECT group_concat(person) AS people FROM rows_cache WHERE kind = 'heard'", []).results[0].people, run("SELECT group_concat(kind) AS kinds FROM rows_cache WHERE kind LIKE 'size:%'", []).results[0].kinds];
     const left = () => ['sittings', 'starts', 'fetches', 'watchlist_taps'].map(table => run(`SELECT group_concat(item) AS items FROM (SELECT item FROM ${table} ORDER BY item)`, []).results[0].items);
     // Not in the run that starts an hour: nothing is asked.
     counts.db = 0; await forget(env, at + 600_000); assert.deepEqual([counts.db, left()], [0, Array(4).fill('kept,old')]);
     assert.equal(notes(), 'old,gone,kept,new'); await forget(env, at); assert.deepEqual(left(), Array(4).fill('kept')); assert.equal(logged(), ['2026-10-05', '2026-10-06'].join(), 'the last 60 days of picks stay');
-    assert.equal(notes(), 'kept,new', 'the last 30 days of notifications sent stay'); const ran = run("SELECT at, count FROM runs WHERE job = 'forget'", []).results[0]; assert.deepEqual([ran.at, ran.count], [at / 1000, 1]);
+    assert.equal(notes(), 'kept,new', 'the last 30 days of notifications sent stay'); assert.deepEqual(versions(), ['kept', 'kept', 'size:kept']); const ran = run("SELECT at, count FROM runs WHERE job = 'forget'", []).results[0]; assert.deepEqual([ran.at, ran.count], [at / 1000, 1]);
     // Once a day: the next hours look, and do nothing until the day is over.
     counts.db = 0; Date.now = () => at + 3_600_000; await forget(env, at + 3_600_000); assert.equal(counts.db, 1);
     Date.now = () => at + 86_400_000; await forget(env, at + 86_400_000); assert.equal(run("SELECT count FROM runs WHERE job = 'forget'", []).results[0].count, 2);
