@@ -3071,3 +3071,18 @@ notifications, GR the source graph, AD stream addons, TS the test suite, VR the 
   gone from the list, or off for everyone, are forgotten once a quarter hour.
 - Code: `worker/addons.ts`, `worker/steps.ts`, `worker/api.ts` (the state's addonTrouble, `addonsAt`, hub deletion), `worker/backup.ts` (PLACES), `src/data.ts` (HUB_KINDS, hubKindOf, AddonTrouble, addonTroubleSaid, addonToldSaid), `src/settings.tsx` (SourcesEditor), `src/pages.tsx` (NeedsLook, Background), `migrations/0113_addon_checks.sql`, `tests/api.test.mjs`, `tests/entry.ts`
 - Home: [features.md](features.md), Custom sources by manifest URL; [running-your-hub.md](../running-your-hub.md), Playback and debrid; [PRIVACY.md](../../PRIVACY.md), Stream source checks.
+
+### D-AD-3 A member's page never carries a stream source's link
+- Decided: 25 Dec, by the owner (members never see addon links: they can carry credentials).
+- Seen: every person's own state (GET /api/state as a member, or the manager's view of a person's page) carried the hub's sources as
+  kept, `url` included (worker/api.ts, state: `addons: data.addons`, whoever asked), so each member's browser held every link the
+  manager added, with whatever setup or key it carried (D-AD-1). Found while building D-AD-2; read from source, and seen in the test.
+- Rule: a person's own state sends each source by its id, name, note and flags, never `url` (api.ts, addonsShown). Their page never
+  needs it: Configure, the manifest reads behind it and the health line are the hub's, for the manager (D-AD-1, D-AD-2). One cost: a
+  source saved before manifests described themselves shows its old "Added by link." to members until the manager's Sources page has
+  read its description once. A page save that sends one of the hub's sources back without a link keeps the link it had (linksKept), so
+  a list read without links can never wipe them. The other server addresses were already the manager's alone in a person's state
+  (hostUrl, metaUrl, streamsAlso, homesAlso, avatarSources); `traktLink`, sent to everyone, is the Home server's origin with a fixed
+  path, no setup or key in it; a person who left gets no sources at all (leftState).
+- Code: `worker/api.ts` (addonsShown, linksKept, state), `src/settings.tsx` (SourcesEditor), `tests/api.test.mjs`
+- Home: [features.md](features.md), Custom sources by manifest URL.

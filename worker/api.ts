@@ -207,6 +207,14 @@ function cleanSettings(value: unknown, whole: boolean): Overrides {
   return out;
 }
 const cleanAddons = (value: unknown): Addon[] => Array.isArray(value) && value.length <= 60 ? (value as Record<string, unknown>[]).map(item => ({id: text(item?.id, 400, 'Source'), name: text(item.name, 80, 'Source'), note: text(item.note, 400, 'Source'), ...(item.locked === true ? {locked: true} : {}), ...(item.custom === true ? {custom: true} : {}), ...(item.url !== undefined ? {url: /^https:\/\/[^\s"\\]+\/manifest\.json(\?[^\s"\\]*)?$/.test(text(item.url, 600, 'Source link')) ? item.url as string : bad(400, 'A source link is the https address of its manifest.json')} : {})})) : bad(400, 'Sources are not valid');
+/* The stream sources as a person's own state has them (learned:D-AD-3): each without its link. A link added by its manifest can hold the
+   source's setup and keys (learned:D-AD-1), and it is the manager's: a member's page names and switches sources by id and never asks
+   one (src/settings.tsx, SourcesEditor: Configure and the manifest reads are the hub's, for the manager). So too the manager's view of
+   a person's page, which is that person's state. */
+const addonsShown = (addons: Addon[]) => addons.map(({url: _, ...rest}) => rest);
+/* A page save's sources (saveHub): one of the hub's own sent back with no link keeps the link it had, so a list read without links can
+   never wipe them; a new link replaces the old (Configure). */
+const linksKept = (sent: Addon[], was: Addon[]) => sent.map(one => one.custom && !one.url ? (old => old ? {...one, url: old} : one)(was.find(item => item.id === one.id && item.custom)?.url) : one);
 const cleanName = (value: unknown) => {const name = text(value, 60, 'Name').trim(); return name || bad(400, 'A name is needed');};
 const cleanId = (value: string) => /^[a-z0-9][a-z0-9-]{0,39}$/.test(value) ? value : bad(400, 'That name cannot be used');
 const cleanPassword = (value: unknown) => typeof value === 'string' && value.length >= 8 && value.length <= 200 ? value : bad(400, 'Use a password of at least 8 characters');
@@ -1040,7 +1048,7 @@ async function state(env: Env, given: Who) {
       ...(mine || !data.streamsAlso?.length ? {} : {streamsAlso: (data.streamsAlso ?? []).map(one => {const tier = tierOf(healths, 'streams', (data.streamsAlso ?? []).map(other => other.url), one.url, held), ready = tier.role === 'next' && !behindOf((jobs.results[0] as {streamsBehind?: string}).streamsBehind).includes(one.url); return {url: one.url, missing: one.missing ?? [], ready, ...tier, ...(tier.role === 'next' && !ready && behindOf((jobs.results[0] as {refused?: string}).refused).includes(refusedKind('streams', one.url)) ? {refused: true} : {})};})}),
       // The other Home servers listed, for the manager: for each, how many of the people with a setup in use have theirs kept there in step
       // (native.ts, homesReady), of how many; one not ready that keeps refusing them says so (`refused`).
-      ...(mine || !data.homesAlso?.length ? {} : {homesAlso: homesShown(data, jobs.results[0] as {homesBehind?: string; homesPeople?: number; refused?: string}, healths, held)}), traktLink: env.AIOM_ORIGIN || data.metaUrl ? `${data.metaUrl || env.AIOM_ORIGIN}/api/auth/trakt/authorize` : '', services: data.services, addons: data.addons, defaults: data.defaults, rows: data.rows, ...(data.home ? {home: data.home} : {}), v: hub.version, tmdb: keys.results.some(row => (row as {kind: string}).kind === 'key:tmdb'), mdblist: keys.results.some(row => (row as {kind: string}).kind === 'key:mdblist'), subsource: keys.results.some(row => (row as {kind: string}).kind === 'key:subsource'),
+      ...(mine || !data.homesAlso?.length ? {} : {homesAlso: homesShown(data, jobs.results[0] as {homesBehind?: string; homesPeople?: number; refused?: string}, healths, held)}), traktLink: env.AIOM_ORIGIN || data.metaUrl ? `${data.metaUrl || env.AIOM_ORIGIN}/api/auth/trakt/authorize` : '', services: data.services, addons: mine ? addonsShown(data.addons) : data.addons, defaults: data.defaults, rows: data.rows, ...(data.home ? {home: data.home} : {}), v: hub.version, tmdb: keys.results.some(row => (row as {kind: string}).kind === 'key:tmdb'), mdblist: keys.results.some(row => (row as {kind: string}).kind === 'key:mdblist'), subsource: keys.results.some(row => (row as {kind: string}).kind === 'key:subsource'),
       ...(account === null ? {} : {mdblistAccount: account}), scrobble: !!env.TRAKT_CLIENT_ID, traktClient: env.TRAKT_CLIENT_ID ?? '',
       // The web player the Connect page links to (WEB_PLAYER, util.ts), '' for none.
       webPlayer: webPlayer(env),
@@ -1166,7 +1174,7 @@ async function saveHub(env: Env, who: Who, body: Body) {
     // The hub's own daily budget (requests.ts, budgetOf): a number of requests a day; 0 or empty for none.
     budget: body.budget === undefined ? was.budget : body.budget === null || body.budget === '' || body.budget === 0 ? undefined
       : typeof body.budget === 'number' && Number.isInteger(body.budget) && body.budget > 0 && body.budget <= 100_000_000 ? body.budget : bad(400, 'Daily budget is a whole number of requests'),
-    addons: cleanAddons(body.addons), defaults, rows, home: await homeOf(body, was, rows, undefined, sent => changesFrom(sent, START())) ?? [],
+    addons: linksKept(cleanAddons(body.addons), was.addons ?? []), defaults, rows, home: await homeOf(body, was, rows, undefined, sent => changesFrom(sent, START())) ?? [],
     // The order groups are shown in. Groups not named yet go after the rest, oldest first.
     order: Array.isArray(body.order) ? body.order.filter((id): id is string => typeof id === 'string').slice(0, 40).map(id => id.slice(0, 40)) : was.order,
   };

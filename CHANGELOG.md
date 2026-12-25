@@ -4,6 +4,9 @@ Newest first. Dates are the commit dates on `main`.
 
 ## 2026-12-25
 
+- A member’s page no longer holds the links of the stream sources added to the hub. A source added by its link can carry its setup
+  and keys, and every member’s browser was sent each one; now they get each source’s name and description only, and only whoever
+  runs the hub has the links. learned:D-AD-3.
 - Each stream source you added by link is now checked every 15 minutes: the hub asks it for The Shawshank Redemption, as an app would.
   When one stops answering, or answers with no streams where it had them before, twice in a row, its row under **Hub → Sources** says
   so in one line (“Not finding streams since 2:10 AM”), with what the source itself says about it, the same line shows under Needs a

@@ -1599,7 +1599,7 @@ test('a source’s manifest is read with its link in the body, never the address
   } finally {const now = (await owner('GET', '/api/state')).body.hub; await owner('PUT', '/api/hub', {...now, addons: was.addons, defaults: was.defaults});}
 });
 // A source's trouble (worker/addons.ts; learned:D-AD-2), through the Worker: checked through the stand-in, shown on the manager's state alone.
-test('a stream source’s trouble is said to whoever runs the hub alone, by its name and in its own words, never with its link; a member is told nothing of it (learned:D-AD-2)', async () => {
+test('a stream source’s trouble is said to whoever runs the hub alone, by its name and in its own words, never with its link; a member is told nothing of it, nor any source’s link (learned:D-AD-2, D-AD-3)', async () => {
   const hubId = sql(`SELECT id FROM hubs WHERE code = '${hub.code}'`)[0].id, id = 'custom-checked', url = 'https://checked.example/s3cret-token/manifest.json';
   const was = (await owner('GET', '/api/state')).body.hub, at = Math.floor(Date.now() / 1000);
   const stepAt = async time => assert.equal((await fetch(`${BASE}/api/__test/step?name=addons&time=${time * 1000}`, {method: 'POST'})).status, 200);
@@ -1618,6 +1618,14 @@ test('a stream source’s trouble is said to whoever runs the hub alone, by its 
     // A member: nothing of it, nor of the checks.
     const theirs = (await guest('GET', '/api/state')).body.hub; assert.equal(theirs.addonTrouble, undefined); assert.equal(theirs.jobs, undefined);
     assert.ok(!JSON.stringify(theirs).includes('The film source changed'));
+    // Nor any source's link (learned:D-AD-3): each by its id, name and note alone. The manager's state still has it, for Configure.
+    assert.deepEqual(theirs.addons.find(addon => addon.id === id), {id, name: 'Checked Streams', note: 'Made-up streams.', custom: true});
+    assert.ok(theirs.addons.every(addon => !('url' in addon)) && !/checked\.example|s3cret/.test(JSON.stringify(theirs)), 'no link anywhere in a member’s state');
+    assert.equal(mine.addons.find(addon => addon.id === id).url, url);
+    // A page save that sends a source back without its link keeps the link it had.
+    const bare = (await owner('GET', '/api/state')).body.hub;
+    assert.equal((await owner('PUT', '/api/hub', {...bare, addons: bare.addons.map(({url: _, ...rest}) => rest)})).status, 200);
+    assert.equal((await owner('GET', '/api/state')).body.hub.addons.find(addon => addon.id === id).url, url);
     // Kept by the hub and the source's id, never its link.
     const kept = sql(`SELECT * FROM addon_checks WHERE hub = '${hubId}'`); assert.deepEqual(kept.map(row => [row.addon, row.state, row.n]), [[id, 'empty', 2]]); assert.ok(!/checked\.example|s3cret/.test(JSON.stringify(kept)));
     // Working again: its trouble goes, with nothing said.
