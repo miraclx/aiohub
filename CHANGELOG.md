@@ -4,6 +4,7 @@ Newest first. Dates are the commit dates on `main`.
 
 ## 2026-12-25
 
+- A stream source added by its link now reads “Configure · Remove” on Sources, so the two links no longer run together as one phrase.
 - Activity now says which version was played (“1080p · 706 MB”) when an AIOStreams app plays a title’s first version, the one it
   picks unless you choose another. Those apps name that version in a way the hub didn’t look up, so most of their plays showed no
   version; Nuvio’s and the others’ always did. learned:L-VR-02.
