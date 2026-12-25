@@ -6334,6 +6334,9 @@ test('Recommended rows without Trakt: worked out once a day from what was watche
   // From then, a run with nothing else to do works out one person's rows: everyone with a Recommended row on, once.
   const late = n => Date.UTC(2027, 1, 1, 23, n % 58); for (let n = 0; n < 60 && kept().length < 3; n++) await cron(late(n));
   assert.deepEqual(kept(), [{person: 'ada', made: 'all'}, {person: 'ben', made: 'kids'}, {person: 'cy', made: 'all'}]);
+  // Worked out whole (what he watched read whole, the hub's key there, every seed answered for): known, so a row of it with nothing in
+  // it would be known empty, and on none of his apps (learned:D-RW-4).
+  assert.equal(sql("SELECT json_extract(items, '$.known') AS known FROM rows_cache WHERE person = 'cy' AND kind = 'recs'")[0].known, 1);
   // His rows: TMDB's recommendations for each title he watched, one from each in turn, never one he watched, naming none of them.
   assert.deepEqual(await get(urlOf('Cy', 'movie')), [550, 272, 157336, 7100, 1124, 7101, 77, 7102, 49026, 7103, 7000, 7104, 7001, 7105, 7002, 7106, 7003, 7107, 7004, 7005].map(id => `tmdb:${id}`));
   assert.deepEqual(await get(urlOf('Cy', 'series')), Array.from({length: 10}, (_, n) => `tmdb:${7300 + n}`));
@@ -9088,13 +9091,13 @@ test('her own row with nothing in it is left out of her libraries: noted as the 
     assert.deepEqual((await libraries(ben)).names, all);
     sql(`INSERT INTO rows_cache (hub, person, kind, at, items) SELECT hub, 'ben', 'empty', unixepoch(), '{"all/history":' || unixepoch() || '}' FROM people WHERE id = 'ben'`);
     assert.deepEqual((await libraries()).names, all.slice(1)); assert.deepEqual((await libraries(ben)).names, all.filter(name => name !== 'Recently Watched'));
-    // A row of everybody's (a Top 10 with nothing charted), a list someone else shared, Recommended or a For you place is never
-    // noted, empty or not, nor left out with a note made by hand.
+    // A row of everybody's (a Top 10 with nothing charted), a list someone else shared or a For you place is never noted, empty or
+    // not, nor left out with a note made by hand. (Recommended is one of hers since 25 Dec: the test after this one.)
     assert.deepEqual(await row('movie', 'foryou_top10_zz_none_movies'), []); assert.deepEqual(await row('all', 'list_shared_000000000000'), []); assert.deepEqual(Object.keys(notes()), ['all/watchlist']);
     // Nor the hub's Trending with nothing in it (everyone.ts: Trakt's chart empty, and TMDB's week, its stand-in, not answering).
     {const week = TMDB['trending/movie/week']; delete TMDB['trending/movie/week']; trakt.charts = {'/movies/trending': []}; sql("DELETE FROM answers WHERE id LIKE 'chart-trending:%' OR id LIKE 'trending:%'");
       try {assert.deepEqual(await row('movie', 'trending'), []); assert.deepEqual(Object.keys(notes()), ['all/watchlist']);} finally {TMDB['trending/movie/week'] = week; trakt.charts = undefined;}}
-    sql(`UPDATE rows_cache SET items = json_set(items, '$."movie/recommended"', unixepoch(), '$."movie/tmdb.trending"', unixepoch(), '$."movie/trending"', unixepoch(), '$."movie/foryou_crew_999999999"', unixepoch()) WHERE person = 'ada' AND kind = 'empty'`);
+    sql(`UPDATE rows_cache SET items = json_set(items, '$."movie/tmdb.trending"', unixepoch(), '$."movie/trending"', unixepoch(), '$."movie/foryou_crew_999999999"', unixepoch()) WHERE person = 'ada' AND kind = 'empty'`);
     assert.deepEqual((await libraries()).names, all.slice(1));
     // Under five minutes old, nothing is asked again. Over that, the list still leaves it out, and the hub answers the row again behind:
     // still empty, the note is made anew, and the lists after it ask nothing.
@@ -9109,6 +9112,50 @@ test('her own row with nothing in it is left out of her libraries: noted as the 
     trakt.watchlist = []; sql("DELETE FROM rows_cache WHERE person = 'ada' AND kind LIKE 'watchlist%'"); trakt.refuseReads = true; assert.deepEqual(await row('all', 'watchlist'), []); trakt.refuseReads = false; waited();
     assert.deepEqual((await libraries()).names, all);
   } finally {trakt.refuseReads = false; waited(); trakt.watchlist = was.watchlist; lists.watchlist = was.lists; fake.home = homeOf; sql("DELETE FROM rows_cache WHERE person IN ('ada', 'ben') AND (kind LIKE '%watchlist%' OR kind = 'empty')");}
+});
+/* One rule for every row the hub fills (learned:D-RW-4): Recommended too, by the same notes as her other rows. Seen on 25 Dec: a member
+   who has only watched shows had Recommended Movies on their Home in the apps with nothing in it. */
+test('Recommended with nothing in it is on none of her apps once it is known so: worked out whole with no film (as for someone who has only watched shows); never while not worked out, worked out short, or with Trakt’s part unread; back once it has titles; her setup keeps the row; her Home on the site says why (learned:D-RW-4)', async () => {
+  if (!sql("SELECT 1 AS n FROM secrets WHERE owner = 'ada' AND kind = 'trakt-scrobble'").length) {await connect(); await idle(); assert.deepEqual(await syncAll(), {state: 'ok'});}
+  await afresh(); adaKept = await signInAs('Ada'); const ada = homeApp(adaKept.AccessToken), dash = id => id.replace(/^(.{8})(.{4})(.{4})(.{4})/, '$1-$2-$3-$4-'), hubId = sql('SELECT id FROM hubs')[0].id;
+  // Her server lists her two Recommended rows as libraries, before its own three.
+  const more = [['Recommended Movies', viewOf('movie', 'custom.aiohub_rows.movie.recommended')], ['Recommended Shows', viewOf('series', 'custom.aiohub_rows.series.recommended')]];
+  fake.home = (rest, uuid, headers) => {
+    const [path, query = ''] = rest.split('?'), views = /^\/userviews$|^\/users\/[^/]+\/views$/i.test(path) || (/^(\/users\/[^/]+)?\/items$/i.test(path) && !/parentid|recursive=true/i.test(query)), got = homeOf(views ? '/UserViews' : rest, uuid, headers);
+    return views ? {...got, Items: [...more.map(([Name, id]) => ({Name, ServerId: uuid, Id: dash(id), Type: 'CollectionFolder'})), ...got.Items], TotalRecordCount: got.TotalRecordCount + more.length} : got;
+  };
+  const libraries = async () => {const got = JSON.parse((await ada('/UserViews')).text); await idle(); return got.Items.map(item => item.Name);};
+  const base = served[0].sourceUrl.split('/catalog/')[0], row = async type => (await (await fetch(`${base}/catalog/${type}/recommended.json`)).json()).metas.map(item => item.id);
+  const notes = () => Object.keys(JSON.parse(sql("SELECT items FROM rows_cache WHERE person = 'ada' AND kind = 'empty'")[0]?.items ?? '{}')), emptyOnSite = async () => (await owner('GET', '/api/state')).body.hub.people.find(person => person.id === 'ada').empty;
+  const t = (n, type = 'series') => ({id: `tmdb:${n}`, type, name: `T${n}`, tmdb: n});
+  // What the day's step kept for her: no film, a show (she has only watched shows); `known` as given.
+  const keep = (built = {}) => sql(`INSERT INTO rows_cache (hub, person, kind, at, items) VALUES ('${hubId}', 'ada', 'recs', unixepoch(), '${JSON.stringify({limit: 'all', movie: [], series: [t(5101)], certs: {}, listed: [], ran: 1, ...built})}')
+    ON CONFLICT (hub, person, kind) DO UPDATE SET at = excluded.at, items = excluded.items`);
+  const was = READS['/recommendations/movies'], all = ['Recommended Movies', 'Recommended Shows', 'Library 0 1', 'Library 1 1', 'Library 2 1'], less = all.filter(name => name !== 'Recommended Movies');
+  try {
+    READS['/recommendations/movies'] = []; sql("DELETE FROM rows_cache WHERE person = 'ada' AND (kind IN ('recs', 'empty', 'movies') OR kind LIKE 'movies.%')");
+    // Not worked out yet: empty, but not known so. Nothing noted, and both stay on.
+    assert.deepEqual(await row('movie'), []); assert.deepEqual(notes(), []); assert.deepEqual(await libraries(), all);
+    // Worked out before this rule, or short (no `known`): the same.
+    keep(); assert.deepEqual(await row('movie'), []); assert.deepEqual(notes(), []);
+    // Worked out whole, but Trakt's part never read and Trakt not answering: the same, so a failure never takes a row away.
+    keep({known: true}); sql("DELETE FROM rows_cache WHERE person = 'ada' AND kind = 'movies'"); trakt.refuseReads = true;
+    try {assert.deepEqual(await row('movie'), []);} finally {trakt.refuseReads = false; waited();}
+    assert.deepEqual(notes(), []); assert.deepEqual(await libraries(), all);
+    // Both known whole, no film in either: noted, and on none of her apps, from her server and from the copy. Shows has one: on.
+    assert.deepEqual(await row('movie'), []); assert.ok((await row('series')).includes('tmdb:5101')); assert.deepEqual(notes(), ['movie/recommended']);
+    assert.deepEqual(await libraries(), less); assert.deepEqual(await libraries(), less);
+    // Her setup keeps the row (nothing is saved for it), and her Home on the site names it, to say why it is on none of her apps.
+    assert.ok(playerOf('Ada')[1].config.catalogs.some(item => item.id === 'custom.aiohub_rows.movie.recommended'));
+    assert.deepEqual(await emptyOnSite(), ['recommended-movies']);
+    // A film in it now: the note five minutes old, looked at again behind as her libraries are listed, it goes, and the row is back.
+    keep({known: true, movie: [t(5201, 'movie')]}); sql("UPDATE rows_cache SET items = (SELECT json_group_object(key, value - 400) FROM json_each(rows_cache.items)) WHERE person = 'ada' AND kind = 'empty'");
+    assert.deepEqual(await libraries(), less); assert.deepEqual(notes(), []);
+    assert.deepEqual(await libraries(), all); assert.deepEqual(await row('movie'), ['tmdb:5201']); assert.equal(await emptyOnSite(), undefined);
+  } finally {
+    trakt.refuseReads = false; waited(); READS['/recommendations/movies'] = was; fake.home = homeOf;
+    sql("DELETE FROM rows_cache WHERE person = 'ada' AND (kind IN ('recs', 'empty', 'movies') OR kind LIKE 'movies.%')");
+  }
 });
 test('empty rows: a row read short just now is never noted (New for you with no calendar answering, some not, or a copy never made whole; Up Next with what she watched not known, or read short); the re-checks behind are two an answer at most, each row once a minute at most', async () => {
   const ada = homeApp(adaKept.AccessToken), dash = id => id.replace(/^(.{8})(.{4})(.{4})(.{4})/, '$1-$2-$3-$4-'), hubId = sql('SELECT id FROM hubs')[0].id;

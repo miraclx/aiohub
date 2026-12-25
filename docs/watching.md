@@ -11,7 +11,8 @@ or save something, your app waits for the fresh Home instead, so nothing you jus
 A change you make on your page shows the next time your app opens Home. An app that keeps its own copy of your rows, as Nuvio does,
 shows new rows after it refreshes its libraries.
 
-A row with nothing in it for you stays out of your apps until it has something. Four times a day, Recommended and Because you
+A row with nothing in it for you stays out of your apps until it has something: Recommended Movies when you only watch shows, say.
+Your page keeps it in its place and says “Nothing in it now”. Four times a day, Recommended and Because you
 watched bring other titles from their list to the front, so the same ones don’t always come first.
 
 ## Daily rows

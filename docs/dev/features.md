@@ -80,10 +80,13 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](../c
   a fresh one is fetched behind; while its source is down that list stays, and with none kept another source stands in: TMDB's
   trending for Trakt's, Trakt's charts for TMDB's.
   Learning Corner, in Mixed Genre Collections, is kept by the hub too, with each person's own read of its list after it.
-- **An empty one stays out of the way.** One of their own rows with nothing in it (the Watchlist, Recently Watched, Up Next, New
-  for you, a Trakt list) is left out of their libraries in the apps, rather than showing as an empty tile or row. It is looked at
-  again every few minutes while their apps are open, and is back once it has something. A list that couldn't be read is never
-  taken for empty, and rows everyone shares are never left out. The same holds while someone is paused or past the day's limit.
+- **An empty one stays out of the way.** One rule for every row the hub fills (learned:D-RW-4): one with nothing in it for them
+  (the Watchlist, Recently Watched, Up Next, New for you, Recommended Movies and Shows, a Trakt list) is left out of their libraries
+  in the apps, rather than showing as an empty tile or row. It is looked at again every few minutes while their apps are open, and
+  is back once it has something. A list that couldn't be read, or Recommended not worked out whole yet, is never taken for empty,
+  and rows everyone shares are never left out. Their setup keeps the row, so nothing is saved when it empties or fills. On their
+  Home on the site it stays in its place and says "Nothing in it now", and its sheet that it's on none of the apps until it has
+  something. The same holds while someone is paused or past the day's limit.
 - **Up Next** goes by the furthest episode they finished, so watching an early one again doesn't take a show back. It starts off,
   and is offered only to someone with Trakt connected and Trakt sync off: then their app's own Next Up knows only what they play
   here. Anyone who has it on keeps it; once their sync is on it says "Your app's Next Up covers this now." On the hub's or a group's

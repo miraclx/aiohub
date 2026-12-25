@@ -50,9 +50,12 @@ const CALLS = NODES.recs.calls, DAY = 86400, SEEDS = 10, MOST = 60, CERTS_KEPT =
 // `ran`: when it was last worked out (its row's own time says when it is due again). `listed`: every id of what was on a watchlist,
 // as the step saw it (seen.ts, seenKeys; `seen`, in a row kept from before, held what they watched too). `shown`: worked out with
 // Watched titles Shown everywhere, so what they have seen is kept too, after the rest (worked out again when that changes).
-interface Built {limit: Limit; movie: Item[]; series: Item[]; certs: Record<string, string>; listed: string[]; ran?: number; shown?: boolean; cc?: string}
+// `known`: worked out whole, so a list with nothing in it is known to have nothing (learned:D-RW-4): what they watched read whole, the
+// hub's TMDB key there, every title it goes on looked up and TMDB answering for each. Without it (never worked out, worked out short,
+// or kept before 25 Dec 2026) an empty list is not known empty, and the row keeps its place in the apps (rows.ts, EMPTY).
+interface Built {limit: Limit; movie: Item[]; series: Item[]; certs: Record<string, string>; listed: string[]; ran?: number; shown?: boolean; cc?: string; known?: boolean}
 const read = (text: string | null | undefined): Built => {
-  try {const kept = JSON.parse(text ?? '') as Partial<Built> & {seen?: string[]}, listed = kept.listed ?? kept.seen; return {limit: kept.limit ?? 'all', movie: kept.movie ?? [], series: kept.series ?? [], certs: kept.certs ?? {}, listed: Array.isArray(listed) ? listed : [], ...(kept.shown ? {shown: true} : {}), ...(typeof kept.cc === 'string' ? {cc: kept.cc} : {})};} catch {return {limit: 'all', movie: [], series: [], certs: {}, listed: []};}
+  try {const kept = JSON.parse(text ?? '') as Partial<Built> & {seen?: string[]}, listed = kept.listed ?? kept.seen; return {limit: kept.limit ?? 'all', movie: kept.movie ?? [], series: kept.series ?? [], certs: kept.certs ?? {}, listed: Array.isArray(listed) ? listed : [], ...(kept.shown ? {shown: true} : {}), ...(typeof kept.cc === 'string' ? {cc: kept.cc} : {}), ...(kept.known ? {known: true} : {})};} catch {return {limit: 'all', movie: [], series: [], certs: {}, listed: []};}
 };
 /* ---------- serving the two rows (rows.ts) ---------- */
 /* `theirs`: Trakt's own recommendations of this type, when it is connected and has given any. Without them the row is what was
@@ -60,10 +63,13 @@ const read = (text: string | null | undefined): Built => {
    (seen.ts; with Watched titles Shown everywhere, what they have seen after the rest, each part mixed so), the shows they dropped or
    hid on Trakt (as last read), and the titles they said not to pick from (foryou.ts), all read in one trip with it, with their
    Watched titles as it is now. The same with or without a content limit, which is applied where it is for every row (limit.ts,
-   fitting, as the row is handed over), from the ratings the step below looked up. */
-export async function recommendedOf(env: Env, hub: string, person: string, type: 'movie' | 'series', theirs: Item[]): Promise<Item[]> {
+   fitting, as the row is handed over), from the ratings the step below looked up.
+   `told.short`: what was kept is not known whole (`known`, above), so an empty answer is not taken for an empty row (rows.ts, EMPTY;
+   learned:D-RW-4). Trakt's part says its own, as it is read (rows.ts, itemsOf). */
+export async function recommendedOf(env: Env, hub: string, person: string, type: 'movie' | 'series', theirs: Item[], told?: {short?: boolean}): Promise<Item[]> {
   const [kept, hid, left, choice, ...has] = await env.DB.batch([env.DB.prepare('SELECT items FROM rows_cache WHERE hub = ? AND person = ? AND kind = ?').bind(hub, person, RECS), hiddenKept(env, hub, person), neverOf(env, hub, person), watchedAsk(env, hub, person), ...seenAsk(env, hub, person)]);
   const built = read((kept.results[0] as {items: string} | undefined)?.items), {keys} = await seenFrom(env, hub, person, has), hidden = hiddenIn((hid.results[0] as {items: string} | undefined)?.items), never = neverIn(left.results[0]), listed = new Set(built.listed);
+  if (told && !built.known) told.short = true;
   const open = (item: Item) => !keysOf(item).some(key => hidden.has(key)) && !(item.tmdb && never.has(tagOf(item))), seen = (item: Item) => isSeen(keys, item);
   const trakt = theirs.filter(item => open(item) && !isSeen(listed, item)), ours = built[type].filter(open), fresh = mixed(trakt.filter(item => !seen(item)), ours.filter(item => !seen(item)));
   return watchedIn(choice) === 'shown' ? [...fresh, ...mixed(trakt.filter(seen), ours.filter(seen))] : fresh;
@@ -186,8 +192,11 @@ export async function recommend(env: Env, when: number, all?: Scan, early = fals
   // With Watched titles Shown everywhere, what they have seen is kept too (not what is on a watchlist), after the rest.
   const lists: Record<'movie' | 'series', Item[][]> = {movie: [], series: []}, again: Record<'movie' | 'series', Item[][]> = {movie: [], series: []};
   await readAhead(ask, seeds.map(seed => RECS_OF(seed.type, seed.tmdb!)));
+  // `unanswered`: a seed TMDB gave nothing for (not answering, and nothing kept), so what was worked out is not known whole.
+  let unanswered = false;
   for (const seed of seeds) {
-    const titles = await recommended(ask, seed.type, seed.tmdb!) ?? [], items = (some: Title[]) => some.map(title => ({id: `tmdb:${title.id}`, type: seed.type, name: title.t, tmdb: title.id}));
+    const got = await recommended(ask, seed.type, seed.tmdb!); if (!got) unanswered = true;
+    const titles = got ?? [], items = (some: Title[]) => some.map(title => ({id: `tmdb:${title.id}`, type: seed.type, name: title.t, tmdb: title.id}));
     lists[seed.type].push(items(unseen(titles, seed.type, seen)));
     if (shown) again[seed.type].push(items(titles.filter(title => seen.has(`${seed.type}:${title.id}`) && !listed.has(`${seed.type}:${title.id}`))));
   }
@@ -196,7 +205,10 @@ export async function recommend(env: Env, when: number, all?: Scan, early = fals
   // (What they have seen comes after the MOST that are new, never in their place.)
   const made = (type: 'movie' | 'series') => [...blended(lists[type], MOST), ...blended(again[type], MOST)];
   const cc = countryIn(where.results[0]);
-  const built: Built = !theirs?.known ? {...before, limit, ran: time, shown: shown || undefined} : {limit, movie: made('movie'), series: made('series'), certs: before.certs, listed: [...listed], ran: time, shown: shown || undefined};
+  // Known whole (`known`): what they watched read whole, with the hub's key, every title it goes on looked up and each seed answered
+  // for. So a member who has only watched shows has Recommended Movies known empty, and it is on none of their apps (learned:D-RW-4);
+  // one not known whole keeps what it knew before, and so whether that was known.
+  const built: Built = !theirs?.known ? {...before, limit, ran: time, shown: shown || undefined} : {limit, movie: made('movie'), series: made('series'), certs: before.certs, listed: [...listed], ran: time, shown: shown || undefined, ...(key && !short && !unanswered ? {known: true} : {})};
   let more = short;
   if (limit !== 'all') {
     // Ratings, in the order the rows list them (Trakt's own as last read mixed in, as recommendedOf does), a movie and a show in
