@@ -1898,10 +1898,12 @@ test('Trakt: connected to the hub, a person gets their own Trakt rows in their o
   assert.equal((await owner('PUT', '/api/people/ben', {name: was.name, groupId: was.groupId, rows: was.rows, settings: {...was.settings, hideWatched: true}, can: was.can, trakt: false, lists: false, v: was.v})).status, 200);
   assert.equal((await find()).trakt, true); assert.deepEqual((await owner('POST', '/api/sync', {})).body, {state: 'ok'}); assert.equal(his().hideWatchedTrakt, false); assert.equal(his().apiKeys.traktTokenId, undefined);
   const again = await find(); assert.equal((await owner('PUT', '/api/people/ben', {name: again.name, groupId: again.groupId, rows: again.rows, settings: {...again.settings, hideWatched: false}, can: again.can, trakt: false, lists: false, v: again.v})).status, 200);
-  // Disconnected on purpose: his Trakt rows leave his setup.
+  // Disconnected on purpose: nothing of Trakt's is read for him any more. His Watchlist waits (learned:D-RW-4): it stays in his setup,
+  // noted empty at the sync, so it is on none of his apps until he connects Trakt or MDBList again, with no setup saved for it then.
   assert.equal((await owner('DELETE', '/api/people/ben/scrobble')).status, 200); assert.equal((await find()).trakt, false); assert.equal((await find()).history, null);
   assert.deepEqual((await owner('POST', '/api/sync', {})).body, {state: 'ok'});
-  assert.ok(!(his() ? ids(his()) : []).some(id => /watchlist|recommended/.test(id)), String(his() ? ids(his()) : 'no setup'));
+  assert.ok(ids(his()).includes('custom.aiohub_rows.all.watchlist'), String(ids(his())));
+  assert.ok(Object.keys(JSON.parse(sql("SELECT items FROM rows_cache WHERE person = 'ben' AND kind = 'empty'")[0]?.items ?? '{}')).includes('all/watchlist'));
 });
 
 /* Your year (worker/year.ts; learned:D-YR-1): a member reads only their own; the manager reads anyone's in the hub, as the rest of that page. */
@@ -4750,6 +4752,50 @@ test('Up Next is offered only with Trakt connected and its sync off; switched on
   const sent = has => rowsOf(null, hubHome(hubOn), {lists: false, watched: true, ...has}).find(row => row.id === 'up-next')?.on;
   assert.deepEqual([sent({trakt: true}), sent({trakt: true, synced: true}), sent({trakt: false})], [true, undefined, undefined]);
 });
+/* One rule, one story (learned:D-RW-4, as the owner unified it on 25 Dec): a row on someone's own Home with nothing for them right now
+   stays in its place on their Home here, says why and what fills it in one shape, and can be moved or switched off like any row.
+   The cast: Mo, a member who has only downloaded a film here (no account, nothing played); Zia, who has done nothing yet; Lu, with
+   Trakt connected and no list of her own. */
+test('a row with nothing for someone now waits in its place on their Home, saying why and what fills it, the same way for each case: no account, nothing watched or downloaded yet, no list; the manager moves or switches it off like any other (learned:D-RW-4)', {skip: !process.features.typescript}, async () => {
+  const {registerHooks} = await import('node:module');
+  const hooks = registerHooks({load: (url, context, next) => url.endsWith('.json') ? {format: 'module', source: `export default ${readFileSync(new URL(url), 'utf8')}`, shortCircuit: true} : next(url, context)});
+  const {defaultRows, defaultSettings, emptyWait, hubHome, linkedOf, newPerson, personRows, placedAfter, rowsOf, waitingRows} = await import('../src/data.ts'); hooks.deregister();
+  const hub = {rows: defaultRows(), defaults: defaultSettings(), groups: [{id: 'g', name: 'G', rows: null, settings: {}}], people: []};
+  const who = (name, extra = {}) => ({...newPerson(hub, name, 'g'), ...extra}), ids = rows => rows.map(row => row.id);
+  const mo = who('Mo', {fetched: true}), zia = who('Zia'), lu = who('Lu', {history: {username: 'lu', again: false}});
+  // Every row of the Home above is on each of their Homes, in the same order, whatever they have: none is taken away.
+  const order = ids(personRows(hub, lu)).filter(id => id !== 'up-next');
+  for (const person of [mo, zia]) assert.deepEqual(ids(personRows(hub, person)), order, person.name);
+  // Mo, as her manager sees her: the Watchlist needs an account, Recently Watched waits for a finished watch; Recommended and New for
+  // you fill from her download, so they don't wait. My lists and Lists I liked need an account too.
+  const said = (person, mine = false, shelf) => waitingRows(personRows(hub, person), linkedOf(hub, person), mine, shelf);
+  assert.deepEqual(said(mo), {
+    watchlist: {line: 'Needs Trakt or MDBList', said: 'Needs Trakt or MDBList, so it’s on none of their apps. It comes on by itself once they connect one.', connect: 'Trakt or MDBList'},
+    'recently-watched': {line: 'Fills once they finish something in their apps', said: 'Nothing in it yet, so it’s on none of their apps. It comes on by itself once they finish something in their apps.'},
+    'trakt-lists': {line: 'Needs Trakt or MDBList', said: 'Needs Trakt or MDBList, so it’s on none of their apps. It comes on by itself once they connect one.', connect: 'Trakt or MDBList'},
+    'trakt-liked-lists': {line: 'Needs Trakt or MDBList', said: 'Needs Trakt or MDBList, so it’s on none of their apps. It comes on by itself once they connect one.', connect: 'Trakt or MDBList'}});
+  // Her Watchlist and lists rows say no account of hers they don't have: "Trakt or MDBList" (no pill).
+  assert.deepEqual(personRows(hub, mo).filter(row => ['watchlist', 'trakt-lists'].includes(row.id)).map(row => row.source), ['Trakt or MDBList', 'Trakt or MDBList']);
+  // Zia, on her own page: the rows that follow watching say what she has yet to do, to her.
+  const zias = said(zia, true);
+  assert.deepEqual(Object.keys(zias).sort(), ['new-for-you', 'recently-watched', 'recommended-movies', 'recommended-series', 'trakt-liked-lists', 'trakt-lists', 'watchlist'].filter(id => personRows(hub, zia).find(row => row.id === id).on).sort());
+  assert.deepEqual(zias['recommended-movies'], {line: 'Fills once you watch or download something in your apps', said: 'Nothing in it yet, so it’s on none of your apps. It comes on by itself once you watch or download something in your apps.'});
+  // Lu has Trakt: nothing of hers waits for an account or a watch. Her lists, once worked out with none she made, wait for one; her
+  // liked one is there. Not worked out yet: not known, so nothing is said.
+  assert.deepEqual(said(lu, true), {}); assert.deepEqual(said(lu, true, {at: 0, tiles: []}), {});
+  assert.deepEqual(said(lu, true, {at: 1, tiles: [{liked: true}]}), {'trakt-lists': {line: 'Fills once you make a list on Trakt', said: 'No list yet, so it’s on none of your apps. It comes on by itself once you make one on Trakt.'}});
+  // Known empty, in the same shape.
+  assert.deepEqual(emptyWait(false), {line: 'Nothing in it now', said: 'Nothing in it now, so it’s on none of their apps. It comes on by itself once it has something.'});
+  // The manager moves Mo's waiting Recently Watched to the top and switches her Watchlist off, as any row: both kept; a row off says
+  // nothing of waiting (it is off).
+  const moved = who('Mo', {fetched: true, home: placedAfter([{id: 'watchlist', on: false}], 'recently-watched', null, order[order.indexOf('recently-watched') - 1])});
+  const rows = personRows(hub, moved);
+  assert.equal(rows[0].id, 'recently-watched'); assert.equal(rows.find(row => row.id === 'watchlist').on, false);
+  assert.deepEqual(Object.keys(said(moved)).sort(), ['recently-watched', 'trakt-liked-lists', 'trakt-lists']);
+  // The Worker sends the same rows (rowsOf, as native.ts calls it): the waiting ones are in her setup, in their places.
+  const sent = ids(rowsOf(null, hubHome(hub), {trakt: false, lists: false, watched: false, interest: true}));
+  assert.deepEqual(sent, order);
+});
 test('the lists under the ready-made folders and rows are checked once a week with the hub’s MDBList key, a few a run, and those gone or nearly empty are named', {skip: !process.features.typescript}, async () => {
   const {env, run, counts} = await memoryDb(), work = await bundled("export {listcheck, CURATED} from './worker/listcheck'; export {putSecret} from './worker/util';"), was = {fetch: globalThis.fetch, now: Date.now};
   const ids = [...work.CURATED.keys()], gone = 91390, small = 198749, asked = [], said = {busy: false};
@@ -5191,9 +5237,10 @@ test('Homes as their changes, read as before: the rows for children follow each 
   // The hub's copy without them, for someone under the Kids limit: the places after the Watchlist, the rows for children after their own rows.
   const bare = defaultRows().filter(row => !isPlace(row.id));
   assert.deepEqual(on(rowsOf(null, hubHome({rows: bare}), young)), ['new-for-you', 'watchlist', 'right-now', 'for-you-1', 'recommended-movies', 'recommended-series', ...KIDS, 'trakt-lists', 'trakt-liked-lists', 'trending-movies', 'trending-series', 'for-you-2', 'movies-by-service', 'movies-by-genre', 'for-you-3', 'top-movies', 'top-series', 'for-you-4', 'mixed-genre', 'recently-watched']);
-  // Their own copy without them, and no Watchlist they can have: the first place after Trending Shows, two last, as before.
+  // Their own copy without them, and no Watchlist they can have: the first place after Trending Shows, two last, as before. The
+  // Watchlist waits in its own place among them (learned:D-RW-4), and moves no place.
   const theirs = {trakt: false, lists: false, watched: true}, laid = on(rowsOf({rows: bare}, top, theirs));
-  assert.deepEqual(laid, ['new-for-you', 'recommended-movies', 'recommended-series', 'trakt-lists', 'trakt-liked-lists', 'trending-movies', 'trending-series', 'right-now', 'movies-by-service', 'movies-by-genre', 'for-you-1', 'top-movies', 'top-series', 'for-you-2', 'mixed-genre', 'recently-watched', 'for-you-3', 'for-you-4']);
+  assert.deepEqual(laid, ['new-for-you', 'watchlist', 'recommended-movies', 'recommended-series', 'trakt-lists', 'trakt-liked-lists', 'trending-movies', 'trending-series', 'right-now', 'movies-by-service', 'movies-by-genre', 'for-you-1', 'top-movies', 'top-series', 'for-you-2', 'mixed-genre', 'recently-watched', 'for-you-3', 'for-you-4']);
   // A row added at two levels: added on by them, then added off on their group's Home, it is theirs, on; the same in ownOn.
   const list = {id: 'tmdb.list.7', title: 'Mine', kind: 'List', source: 'TMDB', origin: 'own', on: true}, group = {home: [{id: list.id, added: {...list, origin: 'group', on: false}, after: null}]};
   const mine = {home: [{id: list.id, added: list, after: 'watchlist'}]}, both = homeAt(groupHome(group, top), mine.home);

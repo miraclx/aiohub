@@ -75,11 +75,13 @@ const listServed = (whose: string, id: string): Served => ({id: `list_${whose}_$
    it is found by the hub and that id together when it is asked for (fill, below): the id alone says nothing of whose it is or
    which list. */
 export const sharedServed = (id: string): Served => ({id: `list_shared_${id}`, type: 'all', name: 'Shared list', ttl: 900, kind: 'list', shared: id});
-/* Whether the hub fills a row for someone, with their Trakt connected to it (`trakt`) or their MDBList key kept (`lists`): everyone
-   has a Recently Watched, the Recommended rows, Up Next and New for you; the Watchlist needs either account, and one of their
-   Trakt lists needs Trakt. (Lists others in the hub shared, a collection or a row each, are native.ts's: read with the sharer's Trakt.) */
-const EVERYONE = new Set(['recently-watched', 'recommended-movies', 'recommended-series', 'up-next', 'new-for-you']);
-export const fills = (rowId: string, has: {trakt: boolean; lists: boolean}) => has.trakt || EVERYONE.has(rowId) || (rowId === 'watchlist' && has.lists);
+/* Whether the hub serves a row to someone's setup, with their Trakt connected to it (`trakt`) or their MDBList key kept (`lists`):
+   everyone has a Watchlist, a Recently Watched, the Recommended rows, Up Next and New for you, whether or not anything fills it for
+   them yet: one with nothing in it is left out of their libraries (EMPTY, below) and comes on by itself once it has something,
+   with no setup saved (learned:D-RW-4). The Watchlist answers nothing until they connect Trakt or MDBList. One of their Trakt lists
+   needs Trakt. (Lists others in the hub shared, a collection or a row each, are native.ts's: read with the sharer's Trakt.) */
+const EVERYONE = new Set(['watchlist', 'recently-watched', 'recommended-movies', 'recommended-series', 'up-next', 'new-for-you']);
+export const fills = (rowId: string, has: {trakt: boolean; lists: boolean}) => has.trakt || EVERYONE.has(rowId);
 /* Up Next and New for you: off until switched on, for someone without Trakt (native.ts). */
 export const hubMade = (rowId: string) => rowId === 'up-next' || rowId === 'new-for-you';
 /* A For you pick the hub fills itself (foryou.ts). Its catalog id carries what fills it, so a row's name and its titles always
@@ -781,7 +783,9 @@ export async function rows(env: Env, path: string[], ago: string | null = null, 
    addresses from before), Recommended Movies and Shows (since 25 Dec 2026: before, an empty one stayed on their Home, as a member
    who has only watched shows found with Recommended Movies), and their own or liked Trakt lists. A daily row place is the same rule
    by its own way: one with nothing picked is not sent at all (native.ts, forYouOf), as what it holds changes daily. Never a list
-   someone else shared, a Services folder, or any row of everybody's (everyone.ts, or AIOMetadata's own). */
+   someone else shared, a Services folder, or any row of everybody's (everyone.ts, or AIOMetadata's own). A row that can't be filled
+   for them yet (no account for the Watchlist, nothing watched or downloaded: src/data.ts, reaches) is in their setup the same way, and
+   noted empty before their setup is saved with it (waitingNoted, below), so no app lists it empty first. */
 const OWN_KINDS = new Set<Kind>(['watchlist', 'mdb_watchlist', 'history', 'next', 'fresh', 'movies', 'shows']);
 export function ownCatalog(type: string, id: string) {
   const row = Object.values(SERVED).find(item => item.type === type && item.id === id) ?? BEFORE[`${type}/${id}`];
@@ -809,6 +813,18 @@ const noted = (env: Env, hub: string, person: string, at: string, empty: boolean
       items = json_set(CASE WHEN json_valid(rows_cache.items) THEN rows_cache.items ELSE '{}' END, ?6, ?5) WHERE NOT json_valid(rows_cache.items) OR coalesce(json_extract(rows_cache.items, ?6), 0) <= ?5 - ?7`)
     .bind(hub, person, EMPTY, at, time, `$."${at}"`, FRESH / 1000)
   : env.DB.prepare('UPDATE rows_cache SET at = ?4, items = json_remove(items, ?5) WHERE hub = ?1 AND person = ?2 AND kind = ?3 AND json_valid(items) AND json_extract(items, ?5) IS NOT NULL').bind(hub, person, EMPTY, time, `$."${at}"`);
+/* Their own rows that can't be filled for them yet (no account for the Watchlist, nothing watched or downloaded for the rest: src/data.ts,
+   reaches), noted empty at each sync of the setups (native.ts, setups), before their setup is saved with them: known so from what they
+   have, as their Home on the site says it, so no app lists one empty before its first page is asked for (learned:D-RW-4). One noted
+   already keeps its time and writes nothing.
+   Let go as any note is: its first page answered with titles, looked at again behind as their libraries are listed (recheck, below). */
+export const waitingNoted = (env: Env, hub: string, person: string, catalogs: string[], time = now()) => keeping(env) ? catalogs.filter(at => {const [type, id] = at.split('/'); return ownCatalog(type, id);})
+  .map(at => env.DB.prepare(`INSERT INTO rows_cache (hub, person, kind, at, items) VALUES (?1, ?2, ?3, ?5, json_object(?4, ?5)) ON CONFLICT (hub, person, kind) DO UPDATE SET at = excluded.at,
+      items = json_set(CASE WHEN json_valid(rows_cache.items) THEN rows_cache.items ELSE '{}' END, ?6, ?5) WHERE NOT json_valid(rows_cache.items) OR json_extract(rows_cache.items, ?6) IS NULL`).bind(hub, person, EMPTY, at, time, `$."${at}"`)) : [];
+/* Every note of theirs let go, as an account is connected (api.ts: Trakt to the hub, an MDBList key): what fills their rows changed, so
+   none is known empty any more, and a row that waited for it is not taken for empty until it is answered (unknown is never empty). Those
+   that still can't be filled are noted again at the sync that follows (waitingNoted). */
+export const forgetEmpty = (env: Env, hub: string, person: string) => env.DB.prepare('DELETE FROM rows_cache WHERE hub = ? AND person = ? AND kind = ?').bind(hub, person, EMPTY);
 /* Their own rows noted as empty that a list of their libraries left out, answered again here as AIOMetadata asks for a first
    page, so the note is made again or let go (kept.ts, shown): an app never asks for a library it cannot see. One at a time. */
 export async function recheck(env: Env, hub: string, person: string, catalogs: string[]) {

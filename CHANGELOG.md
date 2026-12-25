@@ -9,6 +9,14 @@ Newest first. Dates are the commit dates on `main`.
 
 ## 2026-12-25
 
+- A row with nothing for someone yet now tells one story everywhere. Before, it went one of three ways: a row that had run dry stayed
+  on their page saying “Nothing in it now”; a row that couldn’t be filled yet, like Recently Watched for someone who has only
+  downloaded, vanished from their page altogether, so nobody could see, move or switch it; and a daily row with no pick said
+  something else again. Now every such row is on none of their apps and stays in its place on their page, a little dimmed, with one
+  line saying why and what fills it: “Needs Trakt or MDBList”, “Fills once you finish something in your apps”, “No pick today,
+  picks again tomorrow at 6:00 AM”, “Nothing in it now”. Its sheet says the same in full, with **Connect** where an account is what
+  it needs. It comes onto their apps by itself once it has something, with nothing to save, and you can move it or switch it off
+  like any row. Each setup holding such a row is written once for this. learned:D-RW-4.
 - Activity now says which source found each play, after its version: “1080p · 706 MB · Torrentio”, or “Pithos”, or your library.
   That is the one to know when you wonder whether a source earns its place; the debrid service is named only when no source is known,
   as nearly everything is served by the same one. Only the name ever shows, never a source’s link. Downloads say it too.

@@ -30,8 +30,8 @@ Every feature, in brief. Each name links to the page that explains it, and every
   studios, seasons.
 - **[Lists shared with the hub](watching.md#lists-shared-with-the-hub).** Share a Trakt list, and anyone can add it as “Shared by Nora”.
 - **[Rows with no account](first-day.md#your-home).** Recently Watched, New for you and Recommended need no Trakt or MDBList.
-- **[Empty rows stay out of the way](watching.md#home).** Recommended for someone who only watches shows, an empty Watchlist: a row
-  with nothing in it for them waits off their apps until it has something, and their page says so.
+- **[A row with nothing yet waits its turn](watching.md#home).** An empty Watchlist, Recently Watched before your first film: the row
+  stays off your apps and keeps its place on your page, saying what fills it. It comes on by itself.
 
 ## Playing
 

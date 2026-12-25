@@ -2084,6 +2084,8 @@ const cron = (time = Date.UTC(2026, 0, 1, 3)) => {
 // A person's own rows (Trakt's public Trending charts are shared rows, not anyone's own).
 // (Their own rows: not the public charts, nor everybody's rows the hub serves (everyone.ts), nor what their For you places hold until the first pick.)
 const EVERYBODYS = /^custom\.aiohub_rows\.\w+\.(trending|top_rated|popular|mixed_[a-z_]+)$/;
+// The rows of theirs noted empty (worker/rows.ts, EMPTY), as `type/id`, sorted.
+const waitingNotes = who => Object.keys(JSON.parse(sql(`SELECT items FROM rows_cache WHERE person = '${who}' AND kind = 'empty'`)[0]?.items ?? '{}')).sort();
 const rowsOf = config => config.catalogs.filter(item => /^(trakt|custom)\./.test(item.id) && !/^trakt\.(trending|popular)\.|foryou_(popular|acclaimed)_/.test(item.id) && !EVERYBODYS.test(item.id)).map(item => [item.id, item.type, item.name, item.enabled]);
 // How picks are scored now (src/data.ts, PICKS_VERSION), last in each sig: a sig made with another is a change (learned:D-PK-3).
 const PICKS_VERSION = Number(/^export const PICKS_VERSION = (\d+);$/m.exec(readFileSync(new URL('../src/data.ts', import.meta.url), 'utf8'))[1]);
@@ -2143,8 +2145,10 @@ test('with Trakt connected to the hub, her setup reads her Trakt rows from the h
   // Ahead of the shared rows, as before, and nothing of AIOMetadata's own Trakt left: no Token ID, no hiding by it.
   assert.equal(ada.config.catalogs.findIndex(item => item.id.startsWith('custom.')), 0);
   assert.equal(ada.config.apiKeys.traktTokenId, undefined); assert.equal(ada.config.hideWatchedTrakt, false);
-  // Ben has no Trakt, no MDBList and has played nothing here yet: nothing of his own, not even an empty Recently Watched.
-  assert.deepEqual(rowsOf(ben.config), []);
+  // Ben has no Trakt, no MDBList and has played nothing here yet: his own rows wait (learned:D-RW-4). They are in his setup like
+  // anyone's, each noted empty at the sync, so no app of his lists one until it has something, and nothing is saved when it does.
+  assert.deepEqual(rowsOf(ben.config), [['custom.aiohub_rows.all.watchlist', 'all', 'Watchlist', true], ['custom.aiohub_rows.movie.recommended', 'movie', 'Recommended Movies', true], ['custom.aiohub_rows.series.recommended', 'series', 'Recommended Shows', true], ['custom.aiohub_rows.all.history', 'all', 'Recently Watched', true]]);
+  assert.deepEqual(waitingNotes('ben'), ['all/history', 'all/watchlist', 'movie/recommended', 'series/recommended']);
   // The address is made once: a second sync sends nothing.
   const version = ada.config.configVersion; assert.deepEqual(await syncAll(), {state: 'ok'}); assert.equal(playerOf('Ada')[1].config.configVersion, version);
   // A row switched off on top of her group's Home, as it was kept until 2026-12-03 (the site makes it a Home of her own now): it is
@@ -2183,7 +2187,7 @@ test('with Trakt connected to the hub, her setup reads her Trakt rows from the h
   assert.equal(at('custom.aiohub_rows.movie.recommended'), at('custom.aiohub_rows.all.watchlist') + 1, 'a row the hub did not place follows the one before it');
   // Saved, the hub's Home holds them under what they are now: one Watchlist, and New for you.
   assert.deepEqual((await owner('GET', '/api/state')).body.hub.rows.slice(1, 3).map(row => [row.id, row.title, row.on]), [['watchlist', 'watchlist', true], ['new-for-you', 'New for you', true]]);
-  assert.deepEqual(rowsOf(playerOf('Ben')[1].config).map(([id]) => id), []);
+  assert.deepEqual(rowsOf(playerOf('Ben')[1].config).map(([id]) => id), rowsOf(playerOf('Ada')[1].config).map(([id]) => id).filter(id => !/up_next/.test(id)));
   const back = (await owner('GET', '/api/state')).body.hub;
   assert.equal((await owner('PUT', '/api/hub', {hostUrl: back.hostUrl, serverName: back.serverName, addons: back.addons, defaults: back.defaults, rows: hubNow.rows, order: back.groups.map(group => group.id), v: back.v})).status, 200);
   assert.deepEqual(await syncAll(), {state: 'ok'});
@@ -3296,12 +3300,13 @@ test('Recently Watched is what each person watched, from whichever of Trakt, MDB
   assert.deepEqual(await at20(100), Array.from({length: 20}, (_, n) => `tt${9000100 + n}`)); assert.deepEqual(lists.reads, ['/watchlist/items@0', '/watchlist/items@100']);
   assert.equal((await at20(140)).length, 10); assert.deepEqual(await at20(160), []); assert.equal(lists.reads.length, 2);
   assert.deepEqual(sql("SELECT person, kind FROM rows_cache WHERE kind LIKE 'mdb%' ORDER BY kind"), [{person: 'ada', kind: 'mdb_history'}, {person: 'ada', kind: 'mdb_watchlist'}, {person: 'ada', kind: 'mdb_watchlist.2'}, {person: 'ada', kind: 'mdb_watchlist.3'}], 'each page kept on its own, and the end after the last');
-  // Ben has neither. His first play here puts Recently Watched and the Recommended rows on his Home by itself, without anyone opening the site.
-  assert.deepEqual(ownRows(playerOf('Ben')[1].config), []);
+  // Ben has neither. His own rows wait in his setup (learned:D-RW-4): his first play here saves nothing, as Recently Watched and the
+  // Recommended rows are there already, each coming onto his apps by itself once it has something.
+  const benRows = [['custom.aiohub_rows.all.watchlist', 'all', 'Watchlist', true], ['custom.aiohub_rows.movie.recommended', 'movie', 'Recommended Movies', true], ['custom.aiohub_rows.series.recommended', 'series', 'Recommended Shows', true], ['custom.aiohub_rows.all.history', 'all', 'Recently Watched', true]];
+  assert.deepEqual(ownRows(playerOf('Ben')[1].config), benRows); const benVersion = playerOf('Ben')[1].config.configVersion;
   const bensSignin = (await owner('GET', '/api/people/ben/signin')).body, bensApp = JSON.parse((await raw('/Users/AuthenticateByName', '', {method: 'POST', headers: app('', 'bens-phone'), body: JSON.stringify({Username: 'Ben', Pw: bensSignin.password})})).text);
   assert.equal((await raw('/Sessions/Playing', bensApp.AccessToken, {method: 'POST', body: JSON.stringify({ItemId: ITEM, PositionTicks: 0})})).status, 204);
-  for (let n = 0; n < 50 && !ownRows(playerOf('Ben')[1].config).length; n++) await new Promise(resolve => setTimeout(resolve, 100));
-  assert.deepEqual(ownRows(playerOf('Ben')[1].config), [['custom.aiohub_rows.movie.recommended', 'movie', 'Recommended Movies', true], ['custom.aiohub_rows.series.recommended', 'series', 'Recommended Shows', true], ['custom.aiohub_rows.all.history', 'all', 'Recently Watched', true]]);
+  await idle(); assert.deepEqual(ownRows(playerOf('Ben')[1].config), benRows); assert.equal(playerOf('Ben')[1].config.configVersion, benVersion);
   const benWatched = urlOf('Ben', 'custom.aiohub_rows.all.history');
   assert.notEqual(benWatched, adaWatched);
   sql("DELETE FROM plays WHERE person = 'ben'");
@@ -3336,8 +3341,10 @@ test('Recently Watched is what each person watched, from whichever of Trakt, MDB
   // (Newest first among what she finished: one she only began, however lately, is not in it.)
   assert.ok(hers.length > 0 && hers.every(item => mine.includes(item.name)), JSON.stringify(hers));
   assert.ok(!hers.some(item => item.name === 'Toy Story'));
+  // Her Watchlist waits now, with neither account (learned:D-RW-4): still in her setup, at the same address, noted empty.
   assert.deepEqual(await syncAll(), {state: 'ok'});
-  assert.deepEqual(ownRows(playerOf('Ada')[1].config), [['custom.aiohub_rows.movie.recommended', 'movie', 'Recommended Movies', true], ['custom.aiohub_rows.series.recommended', 'series', 'Recommended Shows', true], ['custom.aiohub_rows.all.history', 'all', 'Recently Watched', false]]);
+  assert.deepEqual(ownRows(playerOf('Ada')[1].config), [['custom.aiohub_rows.all.watchlist', 'all', 'Watchlist', true], ['custom.aiohub_rows.movie.recommended', 'movie', 'Recommended Movies', true], ['custom.aiohub_rows.series.recommended', 'series', 'Recommended Shows', true], ['custom.aiohub_rows.all.history', 'all', 'Recently Watched', false]]);
+  assert.equal(urlOf('Ada', 'custom.aiohub_rows.all.watchlist'), served[0].sourceUrl); assert.ok(waitingNotes('ada').includes('all/watchlist'));
   // Her key back, as before.
   assert.deepEqual((await adaSite('POST', '/api/people/ada/mdblist', {key: 'ada-mdblist-key'})).body, {username: 'adalists'}); assert.deepEqual(await syncAll(), {state: 'ok'});
   lists.recent = {movies: [], shows: [], episodes: []}; lists.watchlist = [];
@@ -6132,7 +6139,9 @@ test('downloads are interest, never watched: someone who only downloads gets Bec
   const had = new Set(sql("SELECT person || '/' || kind AS k FROM rows_cache WHERE kind IN ('recs', 'ahead')").map(row => row.k));
   assert.equal((await owner('PUT', '/api/people/dee', DEE)).status, 200); assert.deepEqual(await syncAll(), {state: 'ok'});
   try {
-    assert.deepEqual(rowsOf(playerOf('Dee')[1].config), [], 'nothing to go on yet');
+    // Nothing to go on yet: her own rows wait, in her setup and noted empty, so on none of her apps (learned:D-RW-4).
+    assert.deepEqual(rowsOf(playerOf('Dee')[1].config), [['custom.aiohub_rows.all.watchlist', 'all', 'Watchlist', true], ['custom.aiohub_rows.movie.recommended', 'movie', 'Recommended Movies', true], ['custom.aiohub_rows.series.recommended', 'series', 'Recommended Shows', true], ['custom.aiohub_rows.all.history', 'all', 'Recently Watched', true]], 'nothing to go on yet');
+    assert.deepEqual(waitingNotes('dee'), ['all/history', 'all/watchlist', 'movie/recommended', 'series/recommended']);
     TMDB['tv/7990'] = {name: 'Fresh Show', genres: [], last_episode_to_air: {season_number: 2, episode_number: 3, air_date: ago(5).slice(0, 10)}, next_episode_to_air: null};
     // Her downloads are dated from the day she is picked for (`now_`, the test's clock, as the pick's), never the wall clock: a fortnight
     // before it, so Because you downloaded scores the same whatever the date (43.4 and 42, under New to stream's 44.3). Dated from the
@@ -6145,7 +6154,7 @@ test('downloads are interest, never watched: someone who only downloads gets Bec
     assert.deepEqual((await owner('GET', `/api/activity?before=${now_ - 12 * DAY}`)).body.downloads.filter(row => row.person === 'dee').map(row => row.title), ['Inception', 'Fresh Show', 'Fight Club']);
     // Recommended and New for you can be filled for her now; Recently Watched cannot: she has watched nothing.
     await setPerson('dee', () => ({picks: {'new-for-you': true}})); assert.deepEqual(await syncAll(), {state: 'ok'});
-    assert.deepEqual(rowsOf(playerOf('Dee')[1].config).map(row => row[0]).sort(), ['custom.aiohub_rows.all.upnext_new', 'custom.aiohub_rows.movie.recommended', 'custom.aiohub_rows.series.recommended']);
+    assert.deepEqual(rowsOf(playerOf('Dee')[1].config).map(row => row[0]).sort(), ['custom.aiohub_rows.all.history', 'custom.aiohub_rows.all.upnext_new', 'custom.aiohub_rows.all.watchlist', 'custom.aiohub_rows.movie.recommended', 'custom.aiohub_rows.series.recommended']);
     // Picked: Because you downloaded, from her films; the Top 10 and New to stream for the UK, where she downloaded (moved up the order
     // here, so they come first).
     await setPerson('dee', me => ({settings: {...me.settings, forYouOff: only('because', 'top10', 'new'), forYouOrder: ['new', 'top10', 'because', 'series', 'ahead', 'pickup', 'remember', 'actor', 'crew', 'seasonal', 'genres', 'different', 'talked']}}));
@@ -6181,7 +6190,8 @@ test('downloads are interest, never watched: someone who only downloads gets Bec
     assert.deepEqual(await metas(newRow()), []);
     // Nothing of it is watched: no play, nothing to send to Trakt or MDBList, no Recently Watched.
     assert.deepEqual(sql("SELECT count(*) AS n FROM plays WHERE person = 'dee'"), [{n: 0}]); assert.deepEqual(sql("SELECT count(*) AS n FROM trakt_outbox WHERE person = 'dee'"), [{n: 0}]);
-    assert.ok(!rowsOf(playerOf('Dee')[1].config).some(row => row[0] === 'custom.aiohub_rows.all.history'));
+    // Her Recently Watched waits (on none of her apps: noted empty), as nothing she did is a watch.
+    assert.ok(waitingNotes('dee').includes('all/history')); assert.deepEqual(await metas(playerOf('Dee')[1].config.catalogs.find(item => item.id === 'custom.aiohub_rows.all.history').sourceUrl), []);
   } finally {
     // As it was for the tests after, passed or not (a failure here once left her for the next tests): what the late runs worked out
     // for the others goes, and so does she.
@@ -6219,7 +6229,7 @@ test('a play the app never reported is interest, never watched: it seeds Because
     assert.ok(seenReads.length >= 2 && seenReads.every(one => one.read < 30), JSON.stringify(seenReads)); sql("DELETE FROM rows_cache WHERE person = 'fay' AND kind LIKE 'filler.%'");
     // Nothing of it is watched: no play or sitting, nothing waiting for Trakt or sent anywhere, no Recently Watched.
     assert.deepEqual(sql("SELECT (SELECT count(*) FROM plays WHERE person = 'fay') AS plays, (SELECT count(*) FROM sittings WHERE person = 'fay') AS sittings, (SELECT count(*) FROM trakt_outbox WHERE person = 'fay') AS outbox, (SELECT count(*) FROM sent WHERE person = 'fay') AS sent"), [{plays: 0, sittings: 0, outbox: 0, sent: 0}]);
-    assert.ok(!rowsOf(playerOf('Fay')[1].config).some(item => item[0] === 'custom.aiohub_rows.all.history'));
+    assert.ok(waitingNotes('fay').includes('all/history'));
   } finally {
     assert.equal((await owner('DELETE', '/api/people/fay')).status, 200); assert.deepEqual(await syncAll(), {state: 'ok'});
   }
@@ -6316,17 +6326,23 @@ test('Best of the year, from 15 Dec to the 31st: the year’s best-rated films a
 test('Recommended rows without Trakt: worked out once a day from what was watched, less what was watched or is on a watchlist; under a content limit only what is rated for it, Trakt’s own included', async () => {
   const get = async url => (await (await fetch(url)).json()).metas.map(item => item.id), hubId = sql('SELECT id FROM hubs')[0].id, NIGHT = Date.UTC(2027, 1, 1, 22, 5);
   const urlOf = (name, type) => playerOf(name)[1].config.catalogs.find(item => item.id === `custom.aiohub_rows.${type}.recommended`).sourceUrl, kept = () => sql("SELECT person, json_extract(items, '$.limit') AS made FROM rows_cache WHERE kind = 'recs' ORDER BY person");
-  // Cy: no accounts at all, and nothing watched yet, so no rows of his own.
+  // Cy: no accounts at all, and nothing watched yet, so his own rows wait: in his setup, on none of his apps (learned:D-RW-4).
   assert.equal((await owner('PUT', '/api/people/cy', {rows: null, settings: {}, can: {arrange: false, add: false, playback: false}, trakt: false, lists: false, name: 'Cy', groupId: 'mein'})).status, 200);
-  assert.deepEqual(await syncAll(), {state: 'ok'}); assert.deepEqual(rowsOf(playerOf('Cy')[1].config), []);
+  assert.deepEqual(await syncAll(), {state: 'ok'}); assert.deepEqual(rowsOf(playerOf('Cy')[1].config), [['custom.aiohub_rows.all.watchlist', 'all', 'Watchlist', true], ['custom.aiohub_rows.movie.recommended', 'movie', 'Recommended Movies', true], ['custom.aiohub_rows.series.recommended', 'series', 'Recommended Shows', true], ['custom.aiohub_rows.all.history', 'all', 'Recently Watched', true]]);
+  const cyVersion = playerOf('Cy')[1].config.configVersion;
   // He watched two films and a show here (three episodes of it: enough for it to seed, foryou.ts, seeding): the two rows and
-  // Recently Watched come to his Home, the rows empty until worked out.
+  // Recently Watched can be filled now, the rows empty until worked out. They were in his setup already: nothing is saved for them.
   const play = (ids, title, detail, ago, item = title) => `('${hubId}', 'cy', '${item}', '${title}', '${detail}', '${JSON.stringify(ids)}', unixepoch() - ${ago}, 3000, 3000)`;
   const bb = number => play({show: {ids: {tmdb: 1396, imdb: 'tt0903747'}}, episode: {season: 1, number}}, 'Breaking Bad', `Season 1 · Episode ${number}`, 300 + number - 1, `Breaking Bad ${number}`);
   sql(`INSERT INTO plays (hub, person, item, title, detail, ids, updated, position, duration) VALUES ${[play({movie: {ids: {tmdb: 27205, imdb: 'tt1375666'}}}, 'Inception', 'Movie', 100), play({movie: {ids: {tmdb: 155, imdb: 'tt0468569'}}}, 'The Dark Knight', 'Movie', 200),
     bb(1), bb(2), bb(3)].join(', ')}`);
   assert.deepEqual(await syncAll(), {state: 'ok'});
-  assert.deepEqual(rowsOf(playerOf('Cy')[1].config), [['custom.aiohub_rows.movie.recommended', 'movie', 'Recommended Movies', true], ['custom.aiohub_rows.series.recommended', 'series', 'Recommended Shows', true], ['custom.aiohub_rows.all.history', 'all', 'Recently Watched', true]]);
+  assert.deepEqual(rowsOf(playerOf('Cy')[1].config), [['custom.aiohub_rows.all.watchlist', 'all', 'Watchlist', true], ['custom.aiohub_rows.movie.recommended', 'movie', 'Recommended Movies', true], ['custom.aiohub_rows.series.recommended', 'series', 'Recommended Shows', true], ['custom.aiohub_rows.all.history', 'all', 'Recently Watched', true]]); assert.equal(playerOf('Cy')[1].config.configVersion, cyVersion);
+  // Waiting, Recently Watched was noted empty; now it has his watches, and its first page answered lets the note go, so the list of his
+  // libraries has it again (kept.ts, shown), with no setup saved. Recommended stays noted until it is worked out with titles.
+  assert.ok(waitingNotes('cy').includes('all/history'));
+  assert.ok((await get(playerOf('Cy')[1].config.catalogs.find(item => item.id === 'custom.aiohub_rows.all.history').sourceUrl)).length > 0);
+  assert.ok(!waitingNotes('cy').includes('all/history') && waitingNotes('cy').includes('movie/recommended'), waitingNotes('cy').join());
   assert.deepEqual(await get(urlOf('Cy', 'movie')), []);
   // Ada, with her MDBList and no Trakt: a film she watched whose recommendations hold one already on her watchlist.
   await setPerson('ada', () => ({rows: null, picks: {}}));
@@ -6683,7 +6699,7 @@ test('Up Next and New for you for someone with no account at all: from what he f
   // a row nobody switched on). He turns both on (and Recommended off, to keep this to the two rows).
   assert.deepEqual(await syncAll(), {state: 'ok'}); assert.ok(rowsOf(playerOf('Dee')[1].config).length > 0 && !rowsOf(playerOf('Dee')[1].config).some(([id]) => /up_next|upnext_new/.test(id)));
   await setPerson('dee', () => ({picks: {'up-next': true, 'new-for-you': true, 'recommended-movies': false, 'recommended-series': false}})); assert.deepEqual(await syncAll(), {state: 'ok'});
-  assert.deepEqual(rowsOf(playerOf('Dee')[1].config), [['custom.aiohub_rows.movie.recommended', 'movie', 'Recommended Movies', false], ['custom.aiohub_rows.series.recommended', 'series', 'Recommended Shows', false],
+  assert.deepEqual(rowsOf(playerOf('Dee')[1].config), [['custom.aiohub_rows.all.watchlist', 'all', 'Watchlist', true], ['custom.aiohub_rows.movie.recommended', 'movie', 'Recommended Movies', false], ['custom.aiohub_rows.series.recommended', 'series', 'Recommended Shows', false],
     ['custom.aiohub_rows.series.up_next', 'series', 'Up Next', true], ['custom.aiohub_rows.all.upnext_new', 'all', 'New for you', true], ['custom.aiohub_rows.all.history', 'all', 'Recently Watched', true]]);
   const next = urlOf('custom.aiohub_rows.series.up_next'), fresh = urlOf('custom.aiohub_rows.all.upnext_new');
   // (Only the step's own lookups are counted: a show or a film by its id, or an id looked up. For you asks TMDB other things.)

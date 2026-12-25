@@ -77,11 +77,14 @@ New for you, Recommended Movies and Shows, their own or liked Trakt lists) whose
 a whole read (nothing it is made from read short just now, Recommended worked out whole by the day's step and Trakt's part read, and
 the list read to its end, or every title of it rated and none within their limit) is noted, by hub and person
 (`rows_cache`, `empty`), and a list of their libraries, from a copy or not, leaves it out, its count with it; a first page with titles
-lets the note go. As no app asks for a library it cannot see, a note over 5 minutes old of one left out is answered again behind by
+lets the note go. One that can't be filled for them yet (the Watchlist with no Trakt or MDBList, Recently Watched, Up Next,
+Recommended or New for you before anything watched or downloaded: src/data.ts, reaches) is in their setup all the same and noted at
+each sync of the setups, before their setup is saved with it, so no app lists it empty first (rows.ts, waitingNoted). As no app asks for a library it cannot see, a note over 5 minutes old of one left out is answered again behind by
 the hub itself (two an answer at most, each once a minute at most in a running copy), which notes it anew or lets it go, and the next
 list of libraries has it. Their setup keeps the row, so no setup is saved as it empties or fills. Never a row of everybody's, a pick
 place (one with nothing picked is not sent at all), a list someone else shared, nor anything but the list of libraries; nothing is
-left out when the notes are not read in time. The site reads the same notes, so their Home there says "Nothing in it now" on such a row.
+left out when the notes are not read in time. The site reads the same notes, so their Home there says "Nothing in it now" on such a row, and says what fills a row that can't
+be filled yet ("Needs Trakt or MDBList", "Fills once they finish something in their apps": src/data.ts, waitingRows), each in its place.
 
 **Rules:** hub lookup remembered 1 minute, then used up to 10 while read again beside the request. Sign-in remembered 20 seconds.
 Row age (how long a page read from Trakt or MDBList is used before it is read again): Up Next, Recently Watched 5 minutes; Watchlist

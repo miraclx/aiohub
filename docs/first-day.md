@@ -177,7 +177,7 @@ With Trakt connected, its card offers two more things:
 Once you’ve joined, your accounts are yours alone. Whoever runs the hub can see whether they’re connected and as whom. They can’t
 connect, disconnect or switch anything for you.
 
-- If you want an account’s rows off your Home, **Manage → Disconnect** on its card takes them away and stops its sync. Nothing on
+- If you want an account’s rows off your apps, **Manage → Disconnect** on its card takes them away and stops its sync. Nothing on
   Trakt or MDBList itself changes, and connecting again brings the rows back.
 - If there’s no Trakt card, your hub doesn’t offer Trakt.
 
@@ -186,7 +186,8 @@ connect, disconnect or switch anything for you.
 ## Your Home
 
 Home lists the rows your apps show, in the order they show them. Recently Watched, New for you and Recommended need no account.
-Watchlist, My lists and Lists I liked fill up once you connect Trakt or MDBList.
+Watchlist, My lists and Lists I liked fill up once you connect Trakt or MDBList. Until a row has something for you it waits in its
+place, dimmed, saying what fills it, and your apps leave it out.
 
 If whoever runs your hub lets you, you can change your rows: switch them off, rename them, drag them into another order, shuffle them
 and add new ones. Whatever you don’t change keeps following your group’s Home, so a row added there still reaches you. A change shows

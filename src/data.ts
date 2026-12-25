@@ -520,13 +520,14 @@ const folders = (id: string): Row => row(id, COLLECTION.get(id)!.title, 'Collect
    - the themed collections, opened least, so lowest of the rows that are on;
    - look back: Recently Watched.
    Off, at the end: Up Next (the player's own Continue watching and Next Up cover most of it) and the two Popular rows.
-   The person's own rows are in it like any other, each in its place; only someone they can be filled for gets them (rowsOf).
-   The pick places are in it too, filled for each person on their own setup, best first; one with nothing good enough that day is on
-   no Home in the apps, so five cost nothing on a quiet day (learned:L-PK-03). One rule for every row the hub fills (learned:D-RW-4):
-   one with nothing in it for that person is on none of their apps until it has something, Recommended, the Watchlist, New for you,
-   Recently Watched and Up Next too (worker/rows.ts, EMPTY), so a row on this Home costs nothing to someone it has nothing for. My
-   lists and Lists I liked start on the default Home after Recommended; while a person has no list for one, it is not sent to their
-   setup at all (worker/native.ts, homeOf), so it is on none of their apps either.
+   The person's own rows are in it like any other, each in its place, for everyone (rowsOf).
+   The pick places are in it too, filled for each person on their own setup, best first (learned:L-PK-03). One rule for every row
+   here that has nothing for someone right now (learned:D-RW-4): it is on none of their apps, it waits in its place on their Home on
+   the site saying why and what fills it (waitingRows), and it comes onto their apps by itself once it has something, so a row on this
+   Home costs nothing to someone it has nothing for. Their own rows, whether known empty or not fillable yet (no account, nothing
+   watched or downloaded), stay in their setup and the list of their libraries leaves them out (worker/rows.ts, EMPTY). A pick place
+   with no pick today and My lists or Lists I liked with no list are not sent to their setup at all (worker/native.ts, forYouOf,
+   homeOf): there is no catalog to keep for them.
    Only a new hub: a Home saved before keeps its rows as they are, and a row it does not hold still takes its place and its
    start from traktRows and withForYou, below, as it did. */
 const mine = (id: string, on?: boolean): Row => {const from = traktRows().find(item => item.id === id)!; return {...from, origin: 'hub', ...(on === undefined ? {} : {on})};};
@@ -615,15 +616,47 @@ export interface Linked {trakt: boolean; lists: boolean; watched: boolean; kids?
    too; without Trakt, the hub's Up Next is what they play here, as the app's is. A hub's or group's Home with it on gives it to those
    people alone; a Home of someone's own with it on keeps it, to switch off (learned:D-RW-1). `synced`: their Trakt sync is on. */
 export const nextFor = (has: Linked) => has.trakt && !has.synced;
-/* Whether a person's own row can be filled for them: the Watchlist with Trakt or MDBList, Recently Watched once there is something
-   to put in it (from Trakt, else MDBList, else what they played here), Up Next with Trakt or once they watched something, and
-   Recommended and New for you also once they downloaded something (a download is interest, never watched). None of them needs
-   Trakt. */
+/* Whether a person's own row can be filled for them yet: the Watchlist with Trakt or MDBList, Recently Watched once there is
+   something to put in it (from Trakt, else MDBList, else what they played here), Up Next with Trakt or once they watched something,
+   and Recommended and New for you also once they downloaded something (a download is interest, never watched). None of them needs
+   Trakt. One that can't be filled yet is on their Home all the same, in its place, and waits there as any row with nothing in it
+   does (waitingRows, below; learned:D-RW-4). */
 export const reaches = (id: string, has: Linked) => id === 'recently-watched' ? has.watched : id === 'watchlist' ? has.trakt || has.lists
   : id === 'up-next' ? has.trakt || has.watched : has.trakt || has.watched || !!has.interest;
-/* The account a row waits for, for Add row to say ("Needs Trakt or MDBList."): '' when it is filled already, or waits for
-   watching rather than an account. Only the Watchlist waits for an account. */
+/* The account a row waits for, as Add row and the row's sheet say it ("Needs Trakt or MDBList"): '' when it can be filled already,
+   or waits for watching rather than an account. Only the Watchlist waits for an account. */
 export const needOf = (id: string, has: Linked) => id === 'watchlist' && !reaches(id, has) ? 'Trakt or MDBList' : '';
+/* One rule for a row on someone's own Home that has nothing for them right now (learned:D-RW-4): it is on none of their apps, it
+   stays in its place on their Home here, dimmed, and says why and what fills it: a short `line` on the row, the whole of it as a
+   sentence (`said`) in its sheet, always in one shape ("<why>, so it’s on none of your apps. It comes on by itself once <what
+   fills it>."). It comes onto their apps by itself once it has something. `connect`: the account it waits for, to connect under
+   Accounts. `mine`: said to the person themselves ("you"), else to their manager ("they").
+   waitingRows gives the rows that can't be filled yet, from what they have connected and done (reaches), and the two rows of their
+   lists from what the hub last found of those (`shelf`: when that was worked out, 0 or missing while it is not, and each list's
+   kind). A row the hub found empty from a whole read (emptyWait; worker/rows.ts, EMPTY) and a daily row with no pick today
+   (src/home.tsx, placeWait) say theirs in the same shape. */
+export interface Waiting {line: string; said: string; connect?: string}
+export const waitIn = (why: string, fills: string, mine: boolean) => `${why}, so it’s on none of ${mine ? 'your' : 'their'} apps. It comes on by itself once ${fills}.`;
+export const emptyWait = (mine: boolean): Waiting => ({line: 'Nothing in it now', said: waitIn('Nothing in it now', 'it has something', mine)});
+export function waitingRows(rows: Row[], has: Linked, mine = true, shelf?: {at?: number; tiles?: {liked?: boolean}[]}): Record<string, Waiting> {
+  const you = mine ? 'you' : 'they', your = mine ? 'your' : 'their', out: Record<string, Waiting> = {};
+  // What they have yet to do in their apps, for a row that follows their watching.
+  const doing: Record<string, string> = {'recently-watched': `${you} finish something in ${your} apps`, 'up-next': `${you} watch a show in ${your} apps`,
+    'recommended-movies': `${you} watch or download something in ${your} apps`, 'recommended-series': `${you} watch or download something in ${your} apps`, 'new-for-you': `${you} watch or download a show in ${your} apps`};
+  const account = (need: string): Waiting => ({line: `Needs ${need}`, said: waitIn(`Needs ${need}`, `${you} connect one`, mine), connect: need});
+  for (const row of rows) {
+    if (!row.on) continue;
+    if (TRAKT_IDS.has(row.id) && !reaches(row.id, has)) out[row.id] = needOf(row.id, has) ? account(needOf(row.id, has)) : {line: `Fills once ${doing[row.id]}`, said: waitIn('Nothing in it yet', doing[row.id], mine)};
+    else if (SHELF_TITLES[row.id] && !has.trakt && !has.lists) out[row.id] = account('Trakt or MDBList');
+    else if (SHELF_TITLES[row.id] && shelf?.at && !shelf.tiles?.some(tile => !!tile.liked === (row.id === 'trakt-liked-lists'))) {
+      // Where their lists come from (personRows: the row's source), "Trakt or MDBList" with both.
+      const from = row.source.split(' · ')[0], on = from === 'Trakt and MDBList' ? 'Trakt or MDBList' : from === 'MDBList' ? 'MDBList' : 'Trakt';
+      out[row.id] = row.id === 'trakt-lists' ? {line: `Fills once ${you} make a list on ${on}`, said: waitIn('No list yet', `${you} make one on ${on}`, mine)}
+        : {line: `Fills once ${you} like a list on ${on}`, said: waitIn('No liked list yet', `${you} like one on ${on}`, mine)};
+    }
+  }
+  return out;
+}
 /* Rows kept under an id from before: Recently Aired became New for you, and the MDBList watchlist folded into the one Watchlist.
    Nothing kept is rewritten for it. A Home is read as what its rows are now, each in its place and on or off as it was: an old
    row whose new one is on the same Home too joins it (on if either was), and a name nobody changed becomes the new one. A Home
@@ -708,8 +741,9 @@ export function named(rows: Row[]): Row[] {
   });
 }
 /* A Home's rows with each of a person's own rows in its place: where this Home put it, else right after the one before it in
-   traktRows() (the first at the top). A hub or group Home keeps them even though only someone they can be filled for gets them:
-   that is how the manager places them and chooses whether each starts on. */
+   traktRows() (the first at the top). A hub or group Home keeps them for everyone, filled for each
+   person from their own accounts and watching (one with nothing for them waits: waitingRows): that is how the manager places them and
+   chooses whether each starts on. */
 export const placed = (rows: Row[]): Row[] => named(placeAll(rows));
 function placeAll(rows: Row[]): Row[] {
   const out = [...current(rows)], all = traktRows();
@@ -920,19 +954,23 @@ export const groupHome = (group: Kept | null | undefined, top: Row[], kids = fal
 /* The Home above as it reaches one person, their own changes kept against it: the rows for children their group has only for its own
    Kids limit (young) for someone under it, put in for them where the group has none (withKids). */
 export const personBase = (above: Row[], kids: boolean) => withKids(above.filter(row => !row.young || kids), kids);
-/* A person's rows: their group's Home (`above`, put together; the hub's, where the group changed nothing) with their own changes, and
-   of it what can be filled for them. Under the Kids limit the rows for children come too, right after their own rows (withKids),
+/* A person's rows: their group's Home (`above`, put together; the hub's, where the group changed nothing) with their own changes, each
+   row of their own in its place whether or not it can be filled for them yet (one that can't waits there: waitingRows, reaches; their
+   setup has it, and their apps leave it out while it has nothing: learned:D-RW-4). Under the Kids limit the rows for children come too, right after their own rows (withKids),
    unless a Home above has them. `shares`: every list shared in their hub, as rows (sharesFor). A shared row is on a Home only where
    it was added, to theirs or to the hub's or their group's; one no longer shared leaves, wherever it was (learned:D-SH-1). Up Next from
    the Home above reaches only someone it is offered to (nextFor); switched on by them, it stays. */
 export function rowsOf(own: Kept | null | undefined, above: Row[], has: Linked, shares: Row[] = []): Row[] {
   const offered = new Map(shares.map(row => [row.id, row])), base = personBase(above, !!has.kids), changes = changesFrom(own, base, {kids: !!has.kids, own: true, has, shares});
   const theirs = changes.some(change => change.id === 'up-next' && (change.on ?? change.added?.on));
-  const fits = (row: Row) => (!TRAKT_IDS.has(row.id) || reaches(row.id, has)) && (!fromShare(row.id) || offered.has(row.id)) && (row.id !== 'up-next' || nextFor(has) || theirs);
+  // Their own rows that can't be filled yet stay, in their places, and wait there (waitingRows; learned:D-RW-4).
+  const fits = (row: Row) => (!fromShare(row.id) || offered.has(row.id)) && (row.id !== 'up-next' || nextFor(has) || theirs);
   const out = homeAt(base, changes).filter(fits), placed = new Set(changes.filter(change => change.auto).map(change => change.id));
-  // Pick places their own copy never held were put in, until 13 Dec 2026, after the rows that can be filled for them (withForYou): with
-  // no Watchlist for them, last.
-  const laid = placed.size && !out.some(row => row.id === 'watchlist') ? withForYou(out.filter(row => !placed.has(row.id))) : out;
+  // Pick places their own copy never held were put in, until 13 Dec 2026, after the rows that could be filled for them (withForYou):
+  // with no Watchlist they could have, last. A Watchlist that waits keeps its own place among the rest.
+  const list = out.find(row => row.id === 'watchlist'), kept = out.filter(row => !placed.has(row.id)), before = list ? kept[kept.indexOf(list) - 1]?.id : undefined;
+  const laid = placed.size && !(list && reaches(list.id, has)) ? withForYou(kept.filter(row => row !== list)) : out;
+  if (laid !== out && list) laid.splice(before ? laid.findIndex(row => row.id === before) + 1 : 0, 0, list);
   return named(laid.map(row => fromShare(row.id) ? sharedNow(row, offered.get(row.id)!) : row));
 }
 /* One row's or folder's entry with `change` made (from a bare one where it has none); one left setting nothing is not kept, so that part
@@ -1515,8 +1553,9 @@ const FOLLOWS = new Set(['watchlist', 'recommended-movies', 'recommended-series'
 const ACTIVITY = new Set(['recommended-movies', 'recommended-series', 'recently-watched', 'up-next', 'new-for-you']);
 export function pillOf(row: {id: string; source: string}, mine = true): string | undefined {
   const Your = mine ? 'Your' : 'Their', you = mine ? 'you' : 'they', your = mine ? 'your' : 'their';
-  // A row of their lists says its accounts ahead of anything else ("Trakt and MDBList · your lists" in Add row; on Home, fromOf).
-  const from = FOLLOWS.has(row.id) ? row.source : SHELF_TITLES[row.id] ? (['MDBList', 'Trakt and MDBList'].find(name => name === row.source.split(' · ')[0]) ?? 'Trakt') : /^trakt-(mine|liked)\./.test(row.id) ? 'Trakt' : / · your list$/.test(row.source) ? row.source.split(' · ')[0] : '';
+  // A row of their lists says its accounts ahead of anything else ("Trakt and MDBList · your lists" in Add row; on Home, fromOf). One
+  // that waits for an account ("Trakt or MDBList") has no pill: its line says what it needs (waitingRows).
+  const from = FOLLOWS.has(row.id) ? row.source : SHELF_TITLES[row.id] ? (['MDBList', 'Trakt and MDBList', 'Trakt or MDBList'].find(name => name === row.source.split(' · ')[0]) ?? 'Trakt') : /^trakt-(mine|liked)\./.test(row.id) ? 'Trakt' : / · your list$/.test(row.source) ? row.source.split(' · ')[0] : '';
   // The rows made from what someone does (Recommended, Recently Watched, Up Next, New for you) say only that: which accounts feed
   // them is in the row's own line (aboutRow), for whoever wants it. A watchlist or list names its account: it is that account's.
   if (from === 'What was watched') return `From ${your} activity`;
@@ -2058,12 +2097,14 @@ export const linkedOf = (hub: Hub, person: Person): Linked => ({trakt: hasTrakt(
 /* Where each of a person's own rows comes from, as their Home says it: the one Watchlist from whichever of Trakt and MDBList they
    have, Recommended from Trakt or else from what they watched, Recently Watched, Up Next and New for you from what feeds them
    (feedOf), and the rows of their lists from
-   whichever accounts the hub reads. */
+   whichever accounts the hub reads. With neither account, the Watchlist and their lists rows wait for one (waitingRows), and say
+   "Trakt or MDBList" (aboutRow). */
+const WAITS_FOR = 'Trakt or MDBList';
 const fromOf = (id: string, person: Person): string | undefined => id === 'recently-watched' ? feedOf(person)
-  : id === 'watchlist' ? (hubTrakt(person) ? hasLists(person) ? 'Trakt and MDBList' : 'Trakt' : hasTrakt(person) ? 'Trakt' : 'MDBList')
+  : id === 'watchlist' ? (hubTrakt(person) ? hasLists(person) ? 'Trakt and MDBList' : 'Trakt' : hasTrakt(person) ? 'Trakt' : hasLists(person) ? 'MDBList' : WAITS_FOR)
   : id === 'recommended-movies' || id === 'recommended-series' ? (hasTrakt(person) ? 'Trakt' : 'What was watched')
   : id === 'up-next' || id === 'new-for-you' ? (hasTrakt(person) && !hubTrakt(person) ? 'Trakt' : feedOf(person))
-  : SHELF_TITLES[id] ? (hubTrakt(person) ? hasLists(person) ? 'Trakt and MDBList' : 'Trakt' : hasLists(person) ? 'MDBList' : 'Trakt') : undefined;
+  : SHELF_TITLES[id] ? (hubTrakt(person) ? hasLists(person) ? 'Trakt and MDBList' : 'Trakt' : hasLists(person) ? 'MDBList' : hasTrakt(person) ? 'Trakt' : WAITS_FOR) : undefined;
 /* As their page shows them: Up Next switched off is listed (in Add row) only where it is offered (nextFor). */
 export const personRows = (hub: Hub, person: Person) => {const has = linkedOf(hub, person); return rowsOf(person, groupRows(hub, hub.groups.find(item => item.id === person.groupId)), has, sharesFor(hub.shared))
   .filter(row => row.id !== 'up-next' || row.on || nextFor(has)).map(row => fromOf(row.id, person) ? {...row, source: fromOf(row.id, person)!} : isPlace(row.id) && person.forYou?.[row.id] ? {...row, title: person.forYou[row.id], pick: person.forYouKinds?.[row.id] ?? 'popular'} : row);};

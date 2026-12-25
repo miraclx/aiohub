@@ -290,7 +290,8 @@ places := kept picks stay where they are, and count
              goes to the next that is good enough (learned:D-PK-7)
           in Home order: first the rows from a title they finished in the last half day (Because, series, director or actor with T
              15 or more: learned:D-PK-7), then down the order of kinds, each kind's best first (score); a stale pick after every other (learned:D-PK-10; until 18 Dec each place the best left, D-PK-2)
-          a place left over holds nothing: no catalog is sent for it, so no app lists it; the site says "Nothing good enough today"
+          a place left over holds nothing: no catalog is sent for it, so no app lists it; the site says "No pick today, picks again
+             <when>" as any row with nothing for them now says its own (learned:D-RW-4)
           a finished watch fills the places not kept again by this same rule (3 a day at most), over the day's pool (its picks, then
              its options) and the finish's own candidates (Because you watched, a series, a director, an actor, as of the day's pick,
              T as of the finish): at once, in the background of the report that said so, and its setups saved there too; what that

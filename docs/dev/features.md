@@ -80,13 +80,18 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](../c
   a fresh one is fetched behind; while its source is down that list stays, and with none kept another source stands in: TMDB's
   trending for Trakt's, Trakt's charts for TMDB's.
   Learning Corner, in Mixed Genre Collections, is kept by the hub too, with each person's own read of its list after it.
-- **An empty one stays out of the way.** One rule for every row the hub fills (learned:D-RW-4): one with nothing in it for them
-  (the Watchlist, Recently Watched, Up Next, New for you, Recommended Movies and Shows, a Trakt list) is left out of their libraries
-  in the apps, rather than showing as an empty tile or row. It is looked at again every few minutes while their apps are open, and
-  is back once it has something. A list that couldn't be read, or Recommended not worked out whole yet, is never taken for empty,
-  and rows everyone shares are never left out. Their setup keeps the row, so nothing is saved when it empties or fills. On their
-  Home on the site it stays in its place and says "Nothing in it now", and its sheet that it's on none of the apps until it has
-  something. The same holds while someone is paused or past the day's limit.
+- **A row with nothing for them waits in its place.** One rule and one story (learned:D-RW-4): a row on someone's Home with nothing
+  for them right now is on none of their apps, rather than an empty tile or row; on their Home on the site it stays where it is,
+  dimmed, its line saying why and what fills it, and its sheet the same as a sentence ("Nothing in it now, so it's on none of your
+  apps. It comes on by itself once it has something."). It comes onto their apps by itself once it has something, and the manager
+  moves it or switches it off like any row. Each case says its own: "Nothing in it now" (known empty), "Needs Trakt or MDBList" (the
+  Watchlist, My lists and Lists I liked without either, with Connect in the sheet), "Fills once they finish something in their
+  apps" (Recently Watched), "Fills once they watch or download something in their apps" (Recommended), "Fills once they make a list
+  on Trakt" (My lists with none), "No pick today, picks again tomorrow at 6:00 AM" (a daily row). Their own rows the hub serves stay
+  in their setup and are left out of their libraries while empty, so nothing is saved when one empties or fills; it is looked at
+  again every few minutes while their apps are open. A daily row with no pick, and a lists row with no list, have no catalog to
+  keep, so they are not sent at all. A list that couldn't be read, or Recommended not worked out whole yet, is never taken for empty,
+  and rows everyone shares are never left out. The same holds while someone is paused or past the day's limit.
 - **Up Next** goes by the furthest episode they finished, so watching an early one again doesn't take a show back. It starts off,
   and is offered only to someone with Trakt connected and Trakt sync off: then their app's own Next Up knows only what they play
   here. Anyone who has it on keeps it; once their sync is on it says "Your app's Next Up covers this now." On the hub's or a group's
@@ -116,7 +121,8 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](../c
   Shows. Add row adds another at the top ("A daily row"); each has a switch like any row, and one added that way can be removed.
   On the site each has a pill before its switch (on a phone, under the row’s name and line, so the name keeps the row’s width), with the number Kinds of pick uses: "Daily · Row 2" on a row named by its pick ("Remembering Michael Caine"), so it is told
   from the rest; "Row 2" on one titled "Today's pick" (on a hub's or group's Home, or a person's with nothing today, which reads
-  "Nothing good enough today", or "Ready soon" while its first pick is on its way).
+  "No pick today, picks again tomorrow at 6:00 AM" as any row with nothing for them does, or "Ready soon" while its first pick is
+  on its way).
 - **Remembering someone** and **Someone in the news** are kinds about an actor, from public data only. Someone in the news is off
   until switched on under Kinds of pick.
 - **Kinds of pick.** One list under the rows, each kind in order: the daily rows go down it (learned:D-PK-10). A lead says so in a

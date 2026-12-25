@@ -821,7 +821,7 @@ assert.equal(await owner.evaluate(async before => {const hub = (await (await fet
   ['trending-movies', 'trending-series', 'movies-by-service', 'top-movies', 'top-series', 'movies-by-genre', 'mixed-genre', 'popular-movies', 'popular-series']), 200);
 // The hub's Home keeps a place for each of a person's own rows, each saying what fills it: one Watchlist from Trakt, MDBList or
 // both, Recommended from Trakt or their watching, and Recently Watched from whichever the person has.
-await owner.goto(BASE + '/#/hub'); await owner.reload(); await owner.locator('.rows .row.later', {hasText: 'Watchlist'}).getByText('Appears once someone connects Trakt or MDBList. With both, it is one list').waitFor();
+await owner.goto(BASE + '/#/hub'); await owner.reload(); await owner.locator('.rows .row.later', {hasText: 'Watchlist'}).getByText('Fills for each person from Trakt or MDBList. With both, it is one list').waitFor();
 await owner.locator('.rows .row.later', {hasText: 'Recommended Movies'}).getByText('Fills for each person from what they watch, and from Trakt').waitFor();
 await owner.locator('.rows .row.later', {hasText: 'Recently Watched'}).getByText('Fills for each person from Trakt, MDBList or what they watch in their apps').waitFor();
 // All six, Recently Watched among those on Home (it is on by default); the ones off are greyed in their places, switched off (below).
@@ -970,20 +970,18 @@ await passkeyLine(guest).getByText('Skip the password next time. Add a passkey t
 await guest.reload(); await passkeyLine(guest).waitFor(); await passkeyLine(guest).getByRole('button', {name: 'Not now'}).click(); assert.equal(await passkeyLine(guest).count(), 0);
 await guest.reload(); await guest.getByRole('heading', {name: 'Ada', exact: true}).waitFor(); await guest.getByRole('tab', {name: 'Playback'}).or(guest.getByRole('link', {name: 'Playback'})).first().waitFor(); assert.equal(await passkeyLine(guest).count(), 0, '“Not now” lasts across a reload');
 assert.equal(await guest.getByRole('link', {name: 'People'}).count(), 0);
-// Add row on her own Home, with no account connected yet: the rows an account would add are there greyed, each saying in one line
-// what it is and how it is put together, then what it needs, with a Connect that goes to her Accounts tab. They are not buttons:
-// nothing is added by them.
-await guest.goto(BASE + '/#/me/home'); await guest.getByRole('button', {name: '+ Add row'}).click();
-const wanting = guest.getByRole('dialog', {name: 'Add a row'}); await wanting.getByRole('heading', {name: 'With an account'}).waitFor();
-assert.deepEqual(await wanting.locator('li.needs').evaluateAll(lines => lines.map(line => [line.querySelector('strong').textContent, line.querySelector('small').textContent, line.querySelector('a').textContent, line.querySelector('a').getAttribute('href')])),
-  // The Watchlist and the two rows of her own lists wait for an account: Up Next and New for you work from what she watches here,
-  // so they are not among them.
-  [['Watchlist', 'Your Trakt or MDBList watchlist, newest added first. Needs Trakt or MDBList.', 'Connect', '#/me/accounts'],
-    ['My lists', 'Your own Trakt or MDBList lists, a tile for each. Opening a tile shows that list. Checked once a day. Needs Trakt or MDBList.', 'Connect', '#/me/accounts'],
-    ['Lists I liked', 'Trakt or MDBList lists you liked, a tile for each. Opening a tile shows that list. Checked once a day. Needs Trakt or MDBList.', 'Connect', '#/me/accounts']]);
-assert.equal(await wanting.locator('li.needs button').count(), 0); assert.ok(Number(await wanting.locator('li.needs > span').first().evaluate(node => getComputedStyle(node).opacity)) < 1, 'greyed');
-if (shots) {await wanting.locator('li.needs').first().scrollIntoViewIfNeeded(); await guest.waitForTimeout(300); await guest.screenshot({path: `${shots}/real-sync-8-add-row-about-phone.png`}); await guest.setViewportSize({width: 1280, height: 900}); await guest.waitForTimeout(300); await guest.screenshot({path: `${shots}/real-sync-8-add-row-about-wide.png`}); await guest.setViewportSize({width: 390, height: 844});}
-await wanting.locator('li.needs', {hasText: 'Watchlist'}).getByRole('link', {name: 'Connect Trakt or MDBList, for Watchlist'}).click(); await guest.getByRole('heading', {name: 'Trakt Free', exact: true}).waitFor();
+// Her own Home, with no account connected yet: the rows an account would fill wait in their places, dimmed, each saying what it needs
+// (learned:D-RW-4), so Add row has none of them to offer. Each one's sheet says it whole, with a Connect that goes to her Accounts tab.
+await guest.goto(BASE + '/#/me/home'); const waits = name => guest.locator('.rows .row.waits', {has: guest.getByRole('heading', {name, exact: true})});
+await waits('Watchlist').getByText('Needs Trakt or MDBList', {exact: true}).waitFor();
+// (Her lists rows the same, where her Home has them on.)
+for (const name of ['My lists', 'Lists I liked']) {const row = guest.locator('.rows .row', {has: guest.getByRole('heading', {name, exact: true})}); if (await row.count() && !await row.evaluate(item => item.classList.contains('off'))) await waits(name).getByText('Needs Trakt or MDBList', {exact: true}).waitFor();}
+await guest.getByRole('button', {name: '+ Add row'}).click(); const wanting = guest.getByRole('dialog', {name: 'Add a row'}); await wanting.getByRole('heading', {name: 'Ready-made rows'}).waitFor();
+assert.equal(await wanting.getByRole('heading', {name: 'With an account'}).count(), 0, 'on her Home already, waiting'); await wanting.getByRole('button', {name: 'Close'}).click();
+if (shots) {await waits('Watchlist').scrollIntoViewIfNeeded(); await guest.waitForTimeout(300); await guest.screenshot({path: `${shots}/real-sync-8-waiting-rows-phone.png`});}
+await waits('Watchlist').getByRole('button', {name: /^(Edit|About) Watchlist$/}).click(); const listSheet = guest.getByRole('dialog', {name: 'Watchlist'});
+await listSheet.getByText('Needs Trakt or MDBList, so it’s on none of your apps. It comes on by itself once you connect one.').waitFor();
+await listSheet.getByRole('link', {name: 'Connect Trakt or MDBList, for Watchlist'}).click(); await guest.getByRole('heading', {name: 'Trakt Free', exact: true}).waitFor();
 await guest.goto(BASE + '/#/me/playback'); await guest.getByText('Set for you by whoever runs the hub.').waitFor();
 // Left out everywhere with no MDBList sync: her page says how far it goes for her, rather than do half of it quietly.
 {const everywhere = async route => {const response = await route.fetch(), body = await response.json(); body.hub.people[0].settings = {...body.hub.people[0].settings, hideWatched: true}; return route.fulfill({response, json: body});};
@@ -3110,7 +3108,7 @@ await both(guest, '18f-home-new-rows', rowOf('New for you'));
 // good enough today says so, and is on none of her apps.
 await rowOf('Because you watched Inception').getByText(/^You watched Inception on [A-Z][a-z]+day · picks again (at \d.+|tomorrow at \d.+|soon)$/).waitFor();
 await rowOf('More from The Dark Knight').getByText('You watched The Dark Knight · 2 more out · kept', {exact: true}).waitFor();
-await rowOf('Today’s pick').first().getByText('Nothing good enough today', {exact: true}).waitFor();
+await rowOf('Today’s pick').first().getByText(/^No pick today, picks again (at \d.+|tomorrow at \d.+|soon|each day)$/).waitFor();
 // Each daily row says so in a pill before its switch (a switch like any row's), by the number Kinds of pick gives it ("Row 2" there is "Daily · Row 2"
 // here), an empty one too: one system. A row named by its pick says "Daily"; one with nothing today is "Today's pick", and its pill
 // the number alone, so the day is never said twice.
@@ -3476,9 +3474,11 @@ await nobody.getByText('It signs in as Ada Two in a few seconds.', {exact: true}
   await guest.evaluate(() => {window.stayed = true;}); await guest.unroute('**/api/state'); await guest.route('**/api/state', told(going, {fill: true}));
   await guest.locator('.rows .row', {hasText: 'Christmas movies 1'}).waitFor({timeout: 40_000}); assert.ok(Date.now() >= soon * 1000 - 1000, 'read again at the time it said, not before');
   assert.equal(await guest.evaluate(() => window.stayed), true, 'no reload'); assert.equal(await waiting.filter({hasText: 'Being picked'}).count(), 0);
-  const EMPTY = 'Nothing good enough today, so it’s on none of the apps. It fills when something is';
+  // (No pick today, as every row with nothing for her now says it: learned:D-RW-4.)
+  const EMPTY = /^No pick today, so it’s on none of your apps\. It comes on by itself once something good enough is picked\. It picks again (at \d.+|tomorrow at \d.+|soon|each day)\.$/;
   await guest.unroute('**/api/state'); await guest.route('**/api/state', told([{key: 'crew:1', kind: 'crew', name: 'Christopher Nolan, director of Inception', parts: {A: 10, Q: 4}}])); await guest.reload(); await guest.locator('.rows .row', {hasText: held.name}).waitFor();
-  assert.deepEqual(await lines(), ['Nothing good enough today']); await shot(guest, 'now-5-own-empty');
+  {const said = await lines(); assert.equal(said.length, 1); assert.match(said[0], /^No pick today, picks again (at \d.+|tomorrow at \d.+|soon|each day)$/);} await shot(guest, 'now-5-own-empty');
+  assert.ok(await waiting.first().evaluate(row => row.classList.contains('waits')), 'dimmed, as any row with nothing for her now');
   await waiting.first().getByRole('button', {name: 'Edit Today’s pick'}).click(); await guest.getByRole('dialog', {name: 'Daily row'}).getByText(EMPTY).waitFor(); await guest.getByRole('dialog', {name: 'Daily row'}).getByRole('button', {name: 'Close'}).click();
   await guest.unroute('**/api/state');
   // Every row the hub fills says the same when it has nothing (learned:D-RW-4): her Recommended Movies known empty (the hub says so:
@@ -3487,8 +3487,31 @@ await nobody.getByText('It signs in as Ada Two in a few seconds.', {exact: true}
   await guest.reload(); const recs = guest.locator('.rows .row', {has: guest.getByRole('heading', {name: 'Recommended Movies', exact: true})});
   await recs.getByText('Nothing in it now', {exact: true}).waitFor(); assert.equal(await guest.locator('.rows .row', {hasText: 'Nothing in it now'}).count(), 1);
   await recs.getByRole('button', {name: /^(Edit|About) Recommended Movies$/}).click(); const sheet = guest.getByRole('dialog', {name: 'Recommended Movies'});
-  await sheet.getByText('Nothing in it now, so it’s on none of the apps. It’s back once it has something.', {exact: true}).waitFor(); await sheet.getByRole('button', {name: 'Close'}).click();
+  await sheet.getByText('Nothing in it now, so it’s on none of your apps. It comes on by itself once it has something.', {exact: true}).waitFor(); await sheet.getByRole('button', {name: 'Close'}).click();
+  assert.ok(await recs.evaluate(row => row.classList.contains('waits')), 'dimmed');
   await guest.unroute('**/api/state');
+  // The same story for a row that can't be filled yet (owner, 25 Dec: one rule, not three). As a member who has only downloaded
+  // something (no Trakt or MDBList, nothing played): her Watchlist and Recently Watched stay in their places, dimmed, each saying why
+  // and what fills it; the Watchlist's sheet says it whole, with the way to connect. Recommended fills from her download: it doesn't wait.
+  const downloaded = page => async route => {const response = await route.fetch(), body = await response.json(), me = body.hub.people.find(person => person.id === 'ada'); body.hub.forYouHour = 5;
+    // (Her Recently Watched on, whatever her Home holds by now.)
+    Object.assign(me, {played: false, fetched: true, trakt: false, lists: false, listsKept: false, history: null, matching: null, home: [...(me.home ?? []).filter(change => change.id !== 'recently-watched' || change.added), {id: 'recently-watched', on: true}]}); delete me.empty; await route.fulfill({response, json: body}).catch(() => {});};
+  await guest.route('**/api/state', downloaded(guest)); await guest.reload();
+  const own = (page, name) => page.locator('.rows .row', {has: page.getByRole('heading', {name, exact: true})});
+  await own(guest, 'Watchlist').getByText('Needs Trakt or MDBList', {exact: true}).waitFor();
+  await own(guest, 'Recently Watched').getByText('Fills once you finish something in your apps', {exact: true}).waitFor();
+  for (const name of ['Watchlist', 'Recently Watched']) assert.ok(await own(guest, name).evaluate(row => row.classList.contains('waits')), `${name} dimmed`);
+  assert.ok(!await own(guest, 'Recommended Movies').evaluate(row => row.classList.contains('waits')), 'Recommended fills from her download');
+  await own(guest, 'Watchlist').getByRole('button', {name: /^(Edit|About) Watchlist$/}).click(); const list = guest.getByRole('dialog', {name: 'Watchlist'});
+  await list.getByText('Needs Trakt or MDBList, so it’s on none of your apps. It comes on by itself once you connect one.').waitFor();
+  assert.match(await list.getByRole('link', {name: 'Connect Trakt or MDBList, for Watchlist'}).getAttribute('href'), /\/accounts$/); await shot(guest, 'waiting-row-sheet');
+  await list.getByRole('button', {name: 'Close'}).click(); await guest.unroute('**/api/state');
+  // Her manager sees it the same way, said of her, with its switch and its handle to move it, as any row has. (Moving and switching
+  // one is tested where nothing is saved over her: tests/api.test.mjs.)
+  await owner.route('**/api/state', downloaded(owner)); await owner.goto(BASE + '/#/person/ada/home'); await owner.reload();
+  const theirs = own(owner, 'Recently Watched'); await theirs.getByText('Fills once they finish something in their apps', {exact: true}).waitFor();
+  assert.equal(await theirs.getByRole('switch', {name: 'Show Recently Watched on Home'}).isEnabled(), true); assert.equal(await theirs.getByRole('button', {name: 'Move Recently Watched'}).count(), 1);
+  await owner.unroute('**/api/state');
   // On the hub's Home, by what is going on that is good enough for anyone: one thing, in the first place; the others are each person's.
   const one = {key: 'ahead:1', kind: 'ahead', name: 'Before Sand: Part Three', why: {title: 'Sand: Part Three', seen: ago + 20 * 86400, more: 2}, parts: {A: 0, T: 25, Q: 3, F: 0}, posters: []};
   await owner.route('**/api/previews*', async route => {const answer = await route.fetch(); await route.fulfill({response: answer, json: {...await answer.json(), now: one, going: [one]}}).catch(() => {});});

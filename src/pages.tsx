@@ -1,7 +1,7 @@
 import {Fragment, useEffect, useRef, useState} from 'react';
 import type {FormEvent, KeyboardEvent, ReactNode} from 'react';
 import {QRCodeSVG} from 'qrcode.react';
-import {ACCENTS, SAMPLE, backgroundNotes, defaultAddons, startsOn, switchesOf, TROUBLE_QUIET, FOR_YOU_KINDS, said, budgetOf, shareLimit, KEEPS_ROWS, isPlace, orderOf, allServices, signUp, defaultRows, defaultSettings, groupRows, isTrakt, newPerson, placed, TRAKT_IDS, withKids, withForYou, START, anyChange, groupChanges, hubChanges, hubHome, ownChanges, placedAfter, whence, onceOn, quietOf, sharesOn, personRows, fromShare, linkedOf, needOf, resolve, slug, traktRows, pillOf, SHELF_TITLES, watchedReach, watchedTitles} from './data';
+import {ACCENTS, SAMPLE, backgroundNotes, defaultAddons, startsOn, switchesOf, TROUBLE_QUIET, FOR_YOU_KINDS, said, budgetOf, shareLimit, KEEPS_ROWS, isPlace, orderOf, allServices, signUp, defaultRows, defaultSettings, groupRows, isTrakt, newPerson, placed, TRAKT_IDS, withKids, withForYou, START, anyChange, groupChanges, hubChanges, hubHome, ownChanges, placedAfter, whence, onceOn, quietOf, sharesOn, personRows, fromShare, linkedOf, needOf, waitingRows, resolve, slug, traktRows, pillOf, SHELF_TITLES, watchedReach, watchedTitles} from './data';
 import type {Accent, Circle, Device, Group, HomeChange, Hub, Level, Person, Settings} from './data';
 import {waitsOf} from './graph';
 import type {NodeId} from './graph';
@@ -1007,7 +1007,7 @@ function Trakt({page, person, mine, children}: {page: PageProps; person: Person;
     {children}
     {on && mine && hub.scrobble && <SeeNow page={page} person={person}/>}
     {on && mine && hub.scrobble && <SharedLists page={page} person={person}/>}
-    {dropping && <Confirm title="Disconnect Trakt?" body={`${mine ? 'Your' : 'Their'} Trakt rows leave Home and sync stops. Anything still waiting to be sent to Trakt is dropped. Nothing on Trakt itself changes, and connecting again brings the rows back.`} action="Disconnect" onYes={() => {setDropping(false); work(live.call('DELETE', at), 'Trakt disconnected');}} onClose={() => setDropping(false)}/>}
+    {dropping && <Confirm title="Disconnect Trakt?" body={`${mine ? 'Your' : 'Their'} Trakt rows leave ${mine ? 'your' : 'their'} apps and sync stops. Anything still waiting to be sent to Trakt is dropped. Nothing on Trakt itself changes, and connecting again brings the rows back.`} action="Disconnect" onYes={() => {setDropping(false); work(live.call('DELETE', at), 'Trakt disconnected');}} onClose={() => setDropping(false)}/>}
   </li>;
 }
 /* The see-now list (worker/seenow.ts, learned:D-RW-3), on the Trakt card of their own Accounts page only: which of their own Trakt
@@ -1454,10 +1454,13 @@ function PersonSections({page, person, tab, mine, base = `/person/${person.id}`}
   const canArrange = !mine || person.can.arrange, canAdd = !mine || person.can.arrange && person.can.add;
   // Work their Home asks the hub for on the next run; the page reads again either way, so the row says where it stands.
   const ask = (action: string, note: string) => void page.live.call('POST', `/api/people/${person.id}/${action}`, {}).then(() => toast(note), fail(toast)).then(() => page.live.reload());
-  // What they would gain with an account: their own rows that wait for one (the Watchlist and the rows of their lists), for Add
-  // row to list greyed. The rows of their lists are collections, which only apps on their own AIOMetadata setup show.
+  // What they would gain with an account: their own rows that wait for one (the Watchlist and the rows of their lists) and are not on
+  // their Home, for Add row to list greyed. One on their Home waits there and says so itself, with the way to connect (waits). The rows
+  // of their lists are collections, which only apps on their own AIOMetadata setup show.
   const has = linkedOf(hub, person), needs = [...traktRows().map(row => ({id: row.id, title: row.title, needs: needOf(row.id, has)})),
-    {id: 'trakt-lists', title: SHELF_TITLES['trakt-lists'], needs: has.trakt || has.lists ? '' : 'Trakt or MDBList'}, {id: 'trakt-liked-lists', title: SHELF_TITLES['trakt-liked-lists'], needs: has.trakt || has.lists ? '' : 'Trakt or MDBList'}].filter(item => item.needs);
+    {id: 'trakt-lists', title: SHELF_TITLES['trakt-lists'], needs: has.trakt || has.lists ? '' : 'Trakt or MDBList'}, {id: 'trakt-liked-lists', title: SHELF_TITLES['trakt-liked-lists'], needs: has.trakt || has.lists ? '' : 'Trakt or MDBList'}].filter(item => item.needs && !rows.some(row => row.id === item.id));
+  // Their rows with nothing for them yet, each saying why and what fills it (data.ts, waitingRows; learned:D-RW-4).
+  const waits = waitingRows(rows, has, mine, {at: person.shelfAt, tiles: person.shelfTiles});
   // What was shared in the hub, their own lists once on their Home (data.ts, onceOn): their lists rows show a Trakt list only while the
   // hub reads their Trakt.
   const once = onceOn(hub.shared, person.id, rows, person.history && !person.history.again ? person.shelfTiles : [], person.seeNow?.list);
@@ -1484,7 +1487,7 @@ function PersonSections({page, person, tab, mine, base = `/person/${person.id}`}
       // "Less" from a row: that kind one step down the order of kinds (a little less weight), so it is picked a little less from the next pick.
       order={props.resolved.values.forYouOrder ?? []} onLess={canArrange ? kind => {const all = orderOf(order), at = all.indexOf(kind);
         props.placeKinds(placedAfter(props.resolved.places, kind, all[at + 1], at ? all[at - 1] : null), `${FOR_YOU_KINDS.find(item => item.id === kind)?.title ?? 'That kind'} moves down. Picks change in a few minutes.`);} : undefined}
-      times={hub.forYouHour !== undefined ? {hour: hub.forYouHour, pickedAt: person.pickedAt, shelfAt: person.shelfAt, tiles: person.shelfTiles, picking: person.picking, empty: person.empty} : undefined} shared={once} notes={quietOf(rows, has, once, mine)} onRefresh={page.live.reload}
+      times={hub.forYouHour !== undefined ? {hour: hub.forYouHour, pickedAt: person.pickedAt, shelfAt: person.shelfAt, tiles: person.shelfTiles, picking: person.picking, empty: person.empty} : undefined} shared={once} notes={quietOf(rows, has, once, mine)} waits={waits} onRefresh={page.live.reload}
       forYou={person.forYouDetail}
       onPlace={(place, asked, note) => void page.live.call('POST', `/api/people/${person.id}/foryou/${place}`, asked).then(() => toast(note), fail(toast)).then(() => page.live.reload())}
       onCheckLists={() => ask('shelf', mine ? 'Checking your lists. Your apps have them in a few minutes.' : 'Checking their lists. Their apps have them in a few minutes.')}

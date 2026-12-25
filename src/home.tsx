@@ -2,8 +2,8 @@ import {useEffect, useRef, useState} from 'react';
 import type React from 'react';
 import {DragDropProvider} from '@dnd-kit/react';
 import {isSortableOperation, useSortable} from '@dnd-kit/react/sortable';
-import {COUNTRIES, FOR_YOU_KINDS, SPOKEN_LANGUAGES, YEAR_BACK, PICK_MARGIN, PLACE_SHOWN, SECTIONS, REVIEW_KIND, TRAKT_IDS, aboutRow, arrange, clears, defaultRows, folderFits, regionSuggestions, span, isPlace, isShared, isSharedList, nextPlace, orderOf, partId, pillOf, reasonOf, runAfter, said as andOf, anyChange, placedAfter, put, kept, scoreOf, sets, sharedListRow, sharedRow, shuffleSaid, sourceShown, suggestedFor, suggestionOf, tilesOf} from './data';
-import type {FolderChange, ForYouDetail, HomeChange, Level, Limit, Picking, RowPart as Part, Row, Shared, Shown, Suggestion} from './data';
+import {COUNTRIES, FOR_YOU_KINDS, emptyWait, waitIn, SPOKEN_LANGUAGES, YEAR_BACK, PICK_MARGIN, PLACE_SHOWN, SECTIONS, REVIEW_KIND, TRAKT_IDS, aboutRow, arrange, clears, defaultRows, folderFits, regionSuggestions, span, isPlace, isShared, isSharedList, nextPlace, orderOf, partId, pillOf, reasonOf, runAfter, said as andOf, anyChange, placedAfter, put, kept, scoreOf, sets, sharedListRow, sharedRow, shuffleSaid, sourceShown, suggestedFor, suggestionOf, tilesOf} from './data';
+import type {FolderChange, ForYouDetail, HomeChange, Level, Limit, Picking, RowPart as Part, Row, Shared, Shown, Suggestion, Waiting} from './data';
 import {Art, Confirm, Covers, FromPill, NameField, Posters, Segments, Sheet, Switch, goingArt, goingOf} from './ui';
 import type {Said, Scope} from './ui';
 
@@ -11,10 +11,11 @@ type Pick = {id: string; title: string; kind: string; source: string};
 export function Grip({handleRef, label}: {handleRef: (element: Element | null) => void; label: string}) {
   return <button type="button" ref={handleRef} className="grip" aria-label={label}><i/><i/><i/></button>;
 }
-// On a hub or group Home, a person's own row is a place kept for it: it fills for each person from their own accounts.
+// On a hub or group Home, a person's own row is a place kept for it: it fills for each person from their own accounts. Someone it has
+// nothing for yet has it on their Home all the same, waiting in its place (data.ts, waitingRows; learned:D-RW-4).
 const LATER: Record<string, string> = {
   'recently-watched': 'Fills for each person from Trakt, MDBList or what they watch in their apps',
-  'watchlist': 'Appears once someone connects Trakt or MDBList. With both, it is one list',
+  'watchlist': 'Fills for each person from Trakt or MDBList. With both, it is one list',
   'recommended-movies': 'Fills for each person from what they watch, and from Trakt', 'recommended-series': 'Fills for each person from what they watch, and from Trakt',
   // Up Next reaches only those whose app's own Next Up can't cover it (data.ts, nextFor).
   'up-next': 'Shown only to people whose Trakt sync is off', 'new-for-you': 'Fills for each person from Trakt, or from what they watch in their apps and their watchlist',
@@ -127,14 +128,15 @@ function nowsOf(rows: Row[], level: Level, home = '', order?: string[]): Record<
   return Object.fromEntries(places.map((place, n) => [place, {now: picks[place] ?? null, barred, first: n === 0}]));
 }
 /* A place on a person's own Home with nothing in it: its first pick is on its way (a place just added is picked within a few runs: what
-   is picked for depends on the places), or nothing was good enough today, so it is on none of their apps until something is. */
-const SOON = 'Ready soon', NOTHING = 'Nothing good enough today, so it’s on none of the apps. It fills when something is';
-// On the row itself the first words are enough: its Daily pill says what the row is, and its sheet says the rest (NOTHING).
-const NOTHING_ROW = 'Nothing good enough today';
-/* One rule for every row the hub fills (learned:D-RW-4): on a person's own Home, a row switched on that has nothing in it for them now
-   (Recommended with nothing to suggest yet, an empty Watchlist) is on none of their apps until it has something. It stays here, in its
-   place, so whoever arranges it sees why: a short line on the row, the whole of it in its sheet, as a daily row with nothing says. */
-const EMPTY_ROW = 'Nothing in it now', EMPTY_SAID = 'Nothing in it now, so it’s on none of the apps. It’s back once it has something.';
+   is picked for depends on the places), or nothing was good enough today. Either way it is on none of their apps until it has a pick. */
+const SOON = 'Ready soon';
+/* No pick today, as every row with nothing for them now says it (data.ts, waitingRows; learned:D-RW-4): "No pick today, picks again
+   tomorrow at 6:00 AM" on the row, the same as a sentence in its sheet. A place has no catalog in their setup while it has no pick
+   (worker/native.ts, forYouOf), as what fills it changes with each pick; the story is the same as any row's. */
+function noPick(mine: boolean, times?: Times): Waiting {
+  const next = nextOf(times), when = next === undefined ? 'each day' : next ? atOf(next) : 'soon';
+  return {line: `No pick today, picks again ${when}`, said: `${waitIn('No pick today', 'something good enough is picked', mine)} It picks again ${when}.`};
+}
 const BARRED = 'Nothing that’s going on is known to fit this content limit', UNLESS = 'Unless something of their own is better';
 /* What a place on a hub's or a group's Home holds, in a line: what is going on, or a kind that goes by where each person watches, or
    that it is each person's own. */
@@ -167,9 +169,10 @@ function RowArt({row, limit, lists, person, all}: {row: Row; limit: Limit; lists
    is hidden (learned:D-HM-3). Where it comes from is said in grey before its kind: the account it is from, or "Yours" (lineOf, above). */
 /* `from`: the row's pill, as a setting's (ui.tsx, FromPill): whose it follows, "Changed · reset" where any part of it was changed on
    this Home, "Added · remove" where it was added here (learned:D-HM-1).
+   `waits`: on, with nothing for them right now (waitOf, below; learned:D-RW-4): dimmed, blank pictures, its line saying why.
    `place`: a pick place's number among those on this Home, as Kinds of pick numbers them (settings.tsx, ForYouEditor), in a pill
    before its switch. It tells a row named by its pick ("Remembering Michael Caine") from the rest. */
-function RowCard({row, index, tag, pill, locked, later, held, person, limit = 'all', times, lists, kept, reason = '', waiting, from, place, onToggle, onOpen}: {row: Row; index: number; tag?: string; pill?: string; locked: boolean; later?: boolean; held?: Held; person?: string; limit?: Limit; times?: Times; lists?: Folder[]; kept?: boolean; reason?: string; waiting?: string; from?: React.ReactNode; place?: number; onToggle: () => void; onOpen: () => void}) {
+function RowCard({row, index, tag, pill, locked, later, held, person, limit = 'all', times, lists, kept, reason = '', waiting, waits, from, place, onToggle, onOpen}: {row: Row; index: number; tag?: string; pill?: string; locked: boolean; later?: boolean; held?: Held; person?: string; limit?: Limit; times?: Times; lists?: Folder[]; kept?: boolean; reason?: string; waiting?: string; waits?: boolean; from?: React.ReactNode; place?: number; onToggle: () => void; onOpen: () => void}) {
   const none = emptyOf(row, limit, lists), sortable = useSortable({id: row.id, index, disabled: locked});
   // Rows that are always current (the watchlist, lists, Recently Watched) say nothing of times.
   // A pick place is named by today's pick, and says why it is there (reasonOf): the pick is today's, not the row's.
@@ -177,10 +180,10 @@ function RowCard({row, index, tag, pill, locked, later, held, person, limit = 'a
   const line = row.pick ? pickOf(reason, row.pick, times, kept) : waiting ? waiting : times && isShelf(row.id) ? `${pill ? '' : `${row.source.split(' · ')[0]} · `}${listsOf(times.shelfAt)}` : lineOf(row, limit, pill);
   const said = later ? undefined : pill ?? tag, name = placeName(row);
   const going = held?.now;
-  return <li ref={sortable.ref} className={`row${sortable.isDragging ? ' dragging' : ''}${locked ? ' locked' : ''}${later && !going ? ' later' : ''}${row.on ? '' : ' off'}`} data-place={isPlace(row.id) ? row.id : undefined}>
+  return <li ref={sortable.ref} className={`row${sortable.isDragging ? ' dragging' : ''}${locked ? ' locked' : ''}${later && !going ? ' later' : ''}${row.on ? '' : ' off'}${waits ? ' waits' : ''}`} data-place={isPlace(row.id) ? row.id : undefined}>
     {!locked && <Grip handleRef={sortable.handleRef} label={`Move ${name}`}/>}
     <button type="button" className="row-open" aria-label={`${locked ? 'About' : 'Edit'} ${name}`} onClick={onOpen}>
-      <span className="row-art" aria-hidden="true">{going?.posters.length ? <Posters seed={goingArt(going.key)} person={person}/> : going || later || none ? <Posters seed={row.id} blank/> : <RowArt row={row} limit={limit} lists={lists} person={person}/>}</span>
+      <span className="row-art" aria-hidden="true">{going?.posters.length ? <Posters seed={goingArt(going.key)} person={person}/> : going || later || none || waits ? <Posters seed={row.id} blank/> : <RowArt row={row} limit={limit} lists={lists} person={person}/>}</span>
     </button>
     <div className="row-text">{from ? <div className="row-name"><h3>{name}</h3>{from}</div> : <h3>{name}</h3>}<p>{said && <em className="whence">{said}</em>}<span>{held ? heldLine(held) : later ? laterOf(row) : none || line}</span></p></div>
     {place && <em className="mark picked">{row.pick ? <><span>Daily</span><span className="sep"> · </span></> : null}<span>Row {place}</span></em>}
@@ -294,6 +297,8 @@ export interface HomeProps {
   shared?: Shared[];
   /* A quiet line for a row that is there and adds nothing now, by its id (data.ts, quietOf). */
   notes?: Record<string, string>;
+  /* On a person's own Home: their rows that can't be filled yet, each with why and what fills it (data.ts, waitingRows; learned:D-RW-4). */
+  waits?: Record<string, Waiting>;
   /* Whose Home this is, when it is a person's: their own rows' posters show only here. */
   person?: string;
   /* On a person's Home: reads Continue Watching, Next Up and Upcoming from their own server, as the page opens and when the entry is opened (AppRow; learned:D-HM-4). */
@@ -313,7 +318,7 @@ export interface HomeProps {
   /* Below the hub's: the name of the Home above ("the hub’s Home", "the Family group’s Home"), for its Reset (onFollow). */
   above?: string;
 }
-export function HomeEditor({rows, level, changes, base, onChanges, from, scope, tag, pill, lists = [], needs = [], accounts, followLabel, onFollow, followBody, canAdd = true, canArrange = true, mine = false, addHint, person, appRows, find, fail, limit = 'all', listsOk = true, because = {}, keyHint, onMute, onLess, order = [], times, shared = [], notes = {}, forYou, onPlace, onCheckLists, onRefresh, above}: HomeProps) {
+export function HomeEditor({rows, level, changes, base, onChanges, from, scope, tag, pill, lists = [], needs = [], accounts, followLabel, onFollow, followBody, canAdd = true, canArrange = true, mine = false, addHint, person, appRows, find, fail, limit = 'all', listsOk = true, because = {}, keyHint, onMute, onLess, order = [], times, shared = [], notes = {}, waits = {}, forYou, onPlace, onCheckLists, onRefresh, above}: HomeProps) {
   const [adding, setAdding] = useState(false), [allLists, setAllLists] = useState(false), [link, setLink] = useState(''), [arranging, setArranging] = useState<string | null>(null), [regionPicker, setRegionPicker] = useState<'country' | 'language' | null>(null), [regionChoice, setRegionChoice] = useState(''), [regionQuery, setRegionQuery] = useState('');
   // Continue Watching, Next Up and Upcoming: read as the page opens, so the line shows their posters at once, and again each time the
   // entry is opened (one read for the three).
@@ -355,8 +360,16 @@ export function HomeEditor({rows, level, changes, base, onChanges, from, scope, 
   // for any other row.
   const emptyHere = (row: Row) => level === 'own' && row.on && !isPlace(row.id) && !!times?.empty?.includes(row.id);
   const picking = level === 'own' ? times?.picking : undefined, beingPicked = (row: Row) => !!picking && (!!picking.due || !picking.places.includes(row.id));
-  const waitingOf = (row: Row, short = false) => level !== 'own' || !times || row.pick || !isPlace(row.id) ? undefined : beingPicked(row) ? pickingWords(picking!)
-    : forYou && (!picking || picking.places.includes(row.id)) ? short ? NOTHING_ROW : NOTHING : SOON;
+  const placeWait = (row: Row): Waiting | undefined => {
+    if (level !== 'own' || !times || row.pick || !isPlace(row.id)) return undefined;
+    const said = beingPicked(row) ? pickingWords(picking!) : !forYou || picking && !picking.places.includes(row.id) ? SOON : '';
+    return said ? {line: said, said} : noPick(mine, times);
+  };
+  /* One rule for every row on a person's own Home with nothing for them right now (data.ts, waitingRows; learned:D-RW-4): on none of their
+     apps, here in its place, dimmed, its line saying why and what fills it, the same as a sentence in its sheet. A row that can't be
+     filled yet (waits), one the hub found empty (emptyHere), a daily row with no pick yet or today (placeWait). Only while it is on:
+     one switched off is on none of their apps for that reason, and says what it is. */
+  const waitOf = (row: Row): Waiting | undefined => level !== 'own' ? undefined : isPlace(row.id) ? placeWait(row) : !row.on ? undefined : waits[row.id] ?? (emptyHere(row) ? emptyWait(mine) : undefined);
   // While a change of theirs is being picked, the page is read again at the time it is ready by, then every minute until it is filled
   // (the hub says so), so the row swaps to its pick where it is. Never while the page is hidden: it is read on coming back (App.tsx).
   const due = !!picking?.due, dueAt = useRef(0); dueAt.current = picking?.at ?? 0;
@@ -441,7 +454,7 @@ export function HomeEditor({rows, level, changes, base, onChanges, from, scope, 
       const at = rows.findIndex(row => row.id === String(event.operation.source!.id)), to = event.operation.source.index;
       if (at >= 0 && at !== to) {const next = moved(rows, at, to); onChanges(placedAfter(changes, rows[at].id, to ? next[to - 1].id : null, at ? rows[at - 1].id : null), 'Order saved');}
     }}>
-      <ol className="rows">{appRows ? <AppRow posters={APP_LISTS.flatMap(({id}) => appRead.read?.[id] ?? []).slice(0, 3).map(item => item.poster ?? '')} onOpen={openApp}/> : <FirstRow/>}{rows.map(row => <RowCard key={row.id} row={row} index={rows.indexOf(row)} tag={tag(row)} pill={pill?.(row)} locked={!canArrange} later={placeHeld(row, level)} held={nows?.[row.id]} person={person} limit={limit} times={times} lists={listsOf(row)} kept={!!forYou?.places[row.id]?.keep} reason={forYou?.places[row.id] ? reasonOf(forYou.places[row.id], mine) : ''} waiting={waitingOf(row, true) ?? (emptyHere(row) ? EMPTY_ROW : notes[row.id])} from={partPill(row)} place={numbered.indexOf(row.id) + 1 || undefined}
+      <ol className="rows">{appRows ? <AppRow posters={APP_LISTS.flatMap(({id}) => appRead.read?.[id] ?? []).slice(0, 3).map(item => item.poster ?? '')} onOpen={openApp}/> : <FirstRow/>}{rows.map(row => <RowCard key={row.id} row={row} index={rows.indexOf(row)} tag={tag(row)} pill={pill?.(row)} locked={!canArrange} later={placeHeld(row, level)} held={nows?.[row.id]} person={person} limit={limit} times={times} lists={listsOf(row)} kept={!!forYou?.places[row.id]?.keep} reason={forYou?.places[row.id] ? reasonOf(forYou.places[row.id], mine) : ''} waiting={waitOf(row)?.line ?? notes[row.id]} waits={row.on && !!waitOf(row)} from={partPill(row)} place={numbered.indexOf(row.id) + 1 || undefined}
         onToggle={() => set(row.id, was => ({...was, on: !row.on}), row.on ? `“${placeName(row)}” is off Home` : `“${placeName(row)}” is on Home`)}
         onOpen={() => isPlace(row.id) && canArrange && row.pick && (onMute || onPlace) ? setPlaceOpen(row.id) : setArranging(row.id)}/>)}</ol>
     </DragDropProvider>
@@ -516,8 +529,8 @@ export function HomeEditor({rows, level, changes, base, onChanges, from, scope, 
       {(held => held?.now ? <div className="sheet-lead story"><p>This row takes one of each person’s best picks of the day. Of what’s going on in film, {held.now.each ? <>now it’s “{held.now.name}”, where each person watches.</> : <>now it’s “{held.now.name}”.</>}</p>{!held.now.each && whyOf(held.now, false) && <p className="muted">{whyOf(held.now, false)}</p>}
           <p className="muted">Someone’s own picks can come first: a release on their watchlist, a series they’ve seen some of, what they watched lately. Their own content limit and kinds of pick count.</p></div>
         : held ? <p className="muted sheet-lead">{heldLine(held)}.</p> : null)(nows?.[folder.id]) ?? (aboutRow(folder, mine, limit) ? <p className="muted sheet-lead about-row">{aboutRow(folder, mine, limit)}</p>
-        : <p className="muted sheet-lead">{placeHeld(folder, level) || isPlace(folder.id) ? waitingOf(folder) ?? laterOf(folder) : lineOf(folder, limit, pill?.(folder))}</p>)}
-      {emptyHere(folder) && <p className="muted sheet-lead">{EMPTY_SAID}</p>}
+        : <p className="muted sheet-lead">{placeHeld(folder, level) || isPlace(folder.id) ? placeWait(folder)?.said ?? laterOf(folder) : lineOf(folder, limit, pill?.(folder))}</p>)}
+      {(wait => wait && !isPlace(folder.id) && <p className="muted sheet-lead waits-said">{wait.said}{wait.connect && accounts && <> <a className="link" href={accounts} aria-label={`Connect ${wait.connect}, for ${folder.title}`}>Connect</a></>}</p>)(waitOf(folder))}
       {canArrange && !isPlace(folder.id) && <><h3 className="sheet-sub first">Name{partPill(folder, 'title')}</h3><NameField label="Name of this row" value={folder.title} onSave={title => set(folder.id, was => ({...was, title}), `Renamed to “${title}”`)}/></>}
       {/* Checked once a day; a list added or renamed since can be brought in at once. */}
       {canArrange && isShelf(folder.id) && onCheckLists && <><h3 className="sheet-sub">Lists</h3><p className="sheet-lead">Checked once a day for lists added, removed or renamed on {['MDBList', 'Trakt and MDBList'].find(name => name === folder.source.split(' · ')[0]) ?? 'Trakt'}.</p>

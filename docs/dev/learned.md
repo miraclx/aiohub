@@ -2265,7 +2265,8 @@ notifications, GR the source graph, AD stream addons, TS the test suite, VR the 
   place left; with three, seven people.
 - Evidence: the replay, kept privately.
 - Confidence: measured (one day); the log (L-PK-02) is how it gets checked over more.
-- Led to: five pick places on a new hub's Home, a place with nothing over the bar left off Home, and one row on a quiet day.
+- Led to: five pick places on a new hub's Home, a place with nothing over the bar left off Home in the apps, and one row on a quiet
+  day. On the site such a place says so as any row with nothing for them now does (learned:D-RW-4): "No pick today, picks again ...".
 - Code: `src/data.ts` (defaultRows, withForYou, arrange)
 
 ### L-PK-04 The cast was trimmed away
@@ -2947,35 +2948,59 @@ notifications, GR the source graph, AD stream addons, TS the test suite, VR the 
   Call, sendFor), `worker/native.ts` (setups), `worker/api.ts` ('seenow', state), `src/pages.tsx` (SeeNow), `tests/aiom.test.mjs`,
   `tests/browser.mjs`
 
-### D-RW-4 Every row the hub fills is on none of the apps while it has nothing; unknown is never empty
-- Decided: 25 Dec, by the owner (asked "are all rows really exempt if no items?", then yes).
+### D-RW-4 A row with nothing for someone right now is on none of their apps and waits in its place on their Home; unknown is never empty
+- Decided: 25 Dec, by the owner (asked "are all rows really exempt if no items?", then yes). Amended 25 Dec, by the owner ("why do we
+  have 3 diff behaviors? 2 for empty and special behaviour. unify the story"): one rule and one story for every such row.
 - Reason: only some of the rows the hub fills left the apps when they had nothing: a daily row with nothing good enough (no catalog
   sent: L-PK-03), and since 7 Dec a person's own rows (the Watchlist, Recently Watched, Up Next, New for you, their Trakt lists), by
   the empty-row notes. Recommended Movies and Shows were never noted. On prod a member who has only watched shows had Recommended
-  Movies worked out with no film in it (rows_cache `recs`, `movie: []`), and the owner saw it empty on their Home in the app.
-- Rule: one rule for every row the hub itself fills for a person: while it is known to have nothing for them, it is on none of their
-  apps; it comes back once it has something. Known means a whole read gave nothing (nothing it is made from read short just now, the
-  list read to its end, or every title rated and none within their limit), and for Recommended also that the day's step worked it
-  out whole (`known`: what they watched read whole, the hub's TMDB key there, every title it goes on looked up, TMDB answering for
-  each seed) and Trakt's part was read. Unknown is never empty: a row not worked out yet, worked out short or before this rule, or a
-  read that failed keeps its place, so a failure can only leave rows where they are. One way out for every row the hub serves: the
-  empty-row notes (rows.ts, EMPTY), with which the list of their libraries leaves the row out (kept.ts, shown) while their setup keeps
-  it. A daily row is the same rule its own way: with no pick there is nothing to send (native.ts, forYouOf), as its catalog changes
-  with each day's pick anyway. My lists and Lists I liked were said to be left out while empty (src/data.ts, defaultRows): checked in
-  code on 25 Dec, true: with no list of theirs for one, it is not sent to their setup (native.ts, homeOf). On their Home on the site
-  the row stays in its place: "Nothing in it now" on its line, and in its sheet that it's on none of the apps until it has something.
+  Movies worked out with no film in it (rows_cache `recs`, `movie: []`), and the owner saw it empty on their Home in the app. Then
+  three ways remained for one thing: a row known empty stayed on the site with "Nothing in it now"; a row that could not be filled
+  yet (data.ts, reaches: Recently Watched before anything watched, the Watchlist without Trakt or MDBList, Recommended and New for
+  you before anything watched or downloaded) was taken off their Home on the site altogether and left out of their setup, so a
+  member who had only downloaded had no Recently Watched to see, place or switch; and a daily row with no pick, or My lists with no
+  list, went their own ways. On 25 Dec 12 of the 17 people on the author's hub had a row taken off that way (all 12 the Watchlist,
+  5 Recently Watched, 3 each Recommended Movies, Recommended Shows and New for you).
+- Rule: one rule for every row on someone's Home that has nothing for them right now: it is on none of their apps; on their Home on
+  the site it stays in its place, dimmed, with one line saying why and what fills it, and the same as a sentence in its sheet
+  ("<why>, so it's on none of your apps. It comes on by itself once <what fills it>."); it comes onto their apps by itself once it has
+  something; the manager moves it or switches it off like any other row. The lines (said to the member as "you", to the manager as
+  "they"): "Nothing in it now" (known empty); "Needs Trakt or MDBList" (the Watchlist, My lists, Lists I liked with neither, with
+  Connect in the sheet); "Fills once you finish something in your apps" (Recently Watched); "Fills once you watch a show in your
+  apps" (Up Next); "Fills once you watch or download something in your apps" (Recommended); "Fills once you watch or download a show
+  in your apps" (New for you); "Fills once you make a list on Trakt" or "... like a list on Trakt" (their lists worked out with none
+  of that kind); "No pick today, picks again tomorrow at 6:00 AM" (a daily row). Known means a whole read gave nothing (nothing it is
+  made from read short just now, the list read to its end, or every title rated and none within their limit), and for Recommended
+  also that the day's step worked it out whole (`known`: what they watched read whole, the hub's TMDB key there, every title it goes
+  on looked up, TMDB answering for each seed) and Trakt's part was read; or that nothing can fill it yet (reaches). Unknown is never
+  empty: a row not worked out yet, worked out short or before this rule, or a read that failed keeps its place, so a failure can only
+  leave rows where they are. Out of scope: Up Next where it is not offered (D-RW-1), everybody's rows, a list someone else shared.
+- Mechanism: one for every row of their own the hub serves, known empty or not fillable yet: the row is in their setup like any
+  other, an empty-row note (rows.ts, EMPTY) leaves it out of the list of their libraries (kept.ts, shown), and filling lets the note
+  go, so no setup is saved either way. A row that can't be filled yet is noted at each sync of the setups (rows.ts, waitingNoted: one
+  write, once a row; one noted keeps its time), before their setup is saved with it, so no app lists it empty first. Connecting
+  Trakt or an MDBList key lets all their notes go (rows.ts, forgetEmpty), as any row may fill from it now. Two keep a way
+  of their own, for want of anything to keep in a setup: a daily row with no pick sends no catalog (native.ts, forYouOf), as what
+  fills a place is named by its pick and every pick saves their setup anyway; My lists and Lists I liked with no list of that kind
+  are not sent (native.ts, homeOf), as a collection's folders are the lists, and a new list's folder saves the setup anyway. Their
+  site story is the same.
 - Churn: a row emptying or filling saves no setup; only its note changes, written when it does (or to say it is still so once five
-  minutes old), and read with the list of libraries at no query more. Recommended changes at the day's step, when Trakt's part is read
-  (every six hours) and as a title watched leaves it, so it can flip a few times a day at most; the Watchlist and Up Next as titles are
-  added or finished, each flip a note alone. A row left out is answered again behind while their apps list their libraries (two an
-  answer at most, each once a minute), so one that fills is back at the next list.
-- Out of scope: everybody's rows (Trending, Top Rated, Popular, Services, Genres, Mixed Genre), a list someone else shared, and a
-  list inside a row of lists.
+  minutes old), and read with the list of libraries at no query more. A row left out is answered again behind while their apps list
+  their libraries (two an answer at most, each once a minute), so one that fills is back at the next list or the one after. Putting
+  the waiting rows into setups (SETUPS_VERSION 25) writes each setup that holds one once: 12 of 17 on the author's hub; a first play
+  or download saves nothing after (front.ts no longer resends the setups on a first play). What a waiting row costs after: a recheck
+  while their apps list libraries, at most once every five minutes a row, a few database reads and one row written, no call outside
+  (no account to read); about 12 people with two such rows on a busy day is some hundreds of rows written, under 1% of the Free
+  plan's 100,000 (limits.md). The site's previews ask nothing for a row that can't be filled.
 - Rejected: taking an empty row out of their setup as a daily row is taken out (homeOf): a setup saved, and a Home change through the
-  changes path, at every flip, for what the list of libraries already does with none; and a second way out beside the notes.
-- Code: `worker/rows.ts` (ownCatalog, EMPTY, emptyRows, fill, rowOf), `worker/recs.ts` (Built, recommendedOf, recommend), `worker/kept.ts`
-  (shown), `worker/api.ts` (state), `src/data.ts` (defaultRows, Person), `src/home.tsx` (EMPTY_ROW, EMPTY_SAID, emptyHere),
-  `src/pages.tsx`, `tests/aiom.test.mjs`, `tests/browser.mjs`
+  changes path, at every flip, for what the list of libraries already does with none; a second way out beside the notes; leaving a
+  row that can't be filled yet off the site (as before the amendment), which hid it from whoever arranges the Home.
+- Code: `src/data.ts` (reaches, needOf, waitingRows, emptyWait, waitIn, rowsOf, fromOf, pillOf, defaultRows), `src/home.tsx`
+  (waitOf, placeWait, noPick, RowCard), `src/pages.tsx` (PersonSections), `src/styles.css`, `worker/rows.ts` (fills, ownCatalog,
+  EMPTY, waitingNoted, forgetEmpty, emptyRows, rowOf), `worker/recs.ts` (Built, recommendedOf, recommend), `worker/kept.ts` (shown),
+  `worker/native.ts` (setups, previews, forYouOf, homeOf, SETUPS_VERSION), `worker/front.ts`, `worker/api.ts` (state, mdblist,
+  scrobble),
+  `tests/api.test.mjs`, `tests/aiom.test.mjs`, `tests/browser.mjs`
 - Home: [features.md](features.md), Home rows.
 
 ### D-SH-1 A shared list can be on the hub's and groups' Homes; the sharer sees each list once

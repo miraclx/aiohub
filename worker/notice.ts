@@ -5,7 +5,7 @@
      manager's own session is sent it back (api.ts, state), to read and change; its host name, kept beside it (notices.host),
      is what the Background work row shows.
    - When: a resend of the hub's setups (native.ts, syncPlayers) that wrote at least one setup and finished. Whoever resends says
-     so here (changed, below): a page, the hub itself after an account change, the cron, a first play. A resend that wrote
+     so here (changed, below): a page, the hub itself after an account change, the cron. A resend that wrote
      nothing calls nothing.
    - Called at once, every time: nothing is spaced out. The refresher only notes that a refresh is wanted and makes one run a minute
      however many calls came (learned:L-RF-02), so a burst of changes is one refresh there. (Until 8 Dec calls were five minutes

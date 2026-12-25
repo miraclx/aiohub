@@ -33,7 +33,7 @@ import {pass, turnEvery} from './sync';
 import {STEPS} from './steps';
 import {SUGGEST, offered, offeredKeys, start as startLevel} from './level';
 import {clearFound, forgetHearts, foundOf, heartsOn, mayHeart, noteHearts, turnHearts} from './hearts';
-import {EMPTY, PLAYED, PLAYED_ON, SEE_NOW, emptyRows, forgetWatchlist, interestRule, rows, seeNowIn} from './rows';
+import {EMPTY, PLAYED, PLAYED_ON, SEE_NOW, emptyRows, forgetEmpty, forgetWatchlist, interestRule, rows, seeNowIn} from './rows';
 import {SEE_NOW_NAME, keepSeeNow, makeList} from './seenow';
 import {PAIRS, copy, forgetShown, moving, saves, shown} from './places';
 import {forgetMarks, sendsMoves} from './listmoves';
@@ -1555,7 +1555,8 @@ async function personAction(request: Request, env: Env, who: Who, id: string, ac
       // The watchlist as Favorites (hearts.ts) stays as they set it: with Trakt on the hub, Trakt leads their hearts with or
       // without this key, and MDBList follows only through their own server while MDBList sync is on (native.ts).
       // MDBList sync on at once: their places are brought level from the next runs (level.ts).
-      await env.DB.batch([await putSecret(env, hub, id, 'mdblist', {key, username, ...(moving ? {moving: 'mdblist'} : {})}), forgetMarks(env, hub, id), save(!moving && !keep), ...(!moving && !keep ? [startLevel(env, hub, id, 'mdblist')] : []), env.DB.prepare('UPDATE drift SET here = NULL, here_at = NULL WHERE hub = ? AND person = ?').bind(hub, id), env.DB.prepare("DELETE FROM rows_cache WHERE hub = ? AND person = ? AND (kind = 'lists' OR kind LIKE 'mdb_%')").bind(hub, id), ...marks(env, 'mylists', {hub, person: id})]);
+      // (Their empty-row notes go: a row may fill from it now. learned:D-RW-4.)
+      await env.DB.batch([await putSecret(env, hub, id, 'mdblist', {key, username, ...(moving ? {moving: 'mdblist'} : {})}), forgetMarks(env, hub, id), forgetEmpty(env, hub, id), save(!moving && !keep), ...(!moving && !keep ? [startLevel(env, hub, id, 'mdblist')] : []), env.DB.prepare('UPDATE drift SET here = NULL, here_at = NULL WHERE hub = ? AND person = ?').bind(hub, id), env.DB.prepare("DELETE FROM rows_cache WHERE hub = ? AND person = ? AND (kind = 'lists' OR kind LIKE 'mdb_%')").bind(hub, id), ...marks(env, 'mylists', {hub, person: id})]);
       return {username};
     }
     // Removing the key itself: nothing of MDBList is kept or read for them any more.
@@ -1585,7 +1586,8 @@ async function personAction(request: Request, env: Env, who: Who, id: string, ac
       // off): a person who signed in themselves is asked there at once; one connected by their manager sees "Turn on" there.
       await keepLink(env, hub, id, {access, refresh, expires: Math.floor(Number(body.created) || now()) + Math.floor(Number(body.lasts) || 7 * 86400), username: text(body.username ?? '', 80, 'Name').trim(), ...(text(body.slug ?? '', 80, 'Name').trim() ? {slug: text(body.slug ?? '', 80, 'Name').trim()} : {}), ...(redirect ? {redirect} : {}), ...(who.person === id ? {ask: true} : {})});
       // Favorites from the watchlist too (hearts.ts): off for a new connection, which may be another Trakt account, and its ledger with it.
-      await env.DB.batch([env.DB.prepare('DELETE FROM sync WHERE hub = ? AND person = ?').bind(hub, id), ...forgetHearts(env, hub, id), ...voided(env, hub, id)]);
+      // (Their empty-row notes go too: a row may fill from it now. learned:D-RW-4.)
+      await env.DB.batch([env.DB.prepare('DELETE FROM sync WHERE hub = ? AND person = ?').bind(hub, id), ...forgetHearts(env, hub, id), ...voided(env, hub, id), forgetEmpty(env, hub, id)]);
       forgetSeats(hub, id);
       // What was watched here before is worked out again against Trakt too, the next time their card looks.
       await env.DB.batch([env.DB.prepare('UPDATE drift SET here = NULL, here_at = NULL WHERE hub = ? AND person = ?').bind(hub, id), env.DB.prepare("DELETE FROM rows_cache WHERE hub = ? AND person = ? AND kind = 'lists'").bind(hub, id)]);

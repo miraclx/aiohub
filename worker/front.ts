@@ -19,9 +19,8 @@ import {history as historyOf, remember, unmark} from './carry';
 import {heartKey, noteHeart} from './hearts';
 import {STARTED, forgetWatchlist, recheck} from './rows';
 import {begun} from './seenow';
-import {HUB_OWNER, SOURCE_SAID, syncInTurn} from './native';
+import {HUB_OWNER, SOURCE_SAID} from './native';
 // (A resend made while an app waits only marks a Home change; the cron then makes the call: notice.ts.)
-import {changed as homeChanged} from './notice';
 import {TMDB_OWNER, limitOf as contentLimitOf, unfinished} from './foryou';
 import {marks, spread} from './graph';
 import {where as whereKey} from './places';
@@ -351,7 +350,7 @@ async function note(env: Env, hub: string, seat: Seat, kind: 'start' | 'progress
   if (kind === 'progress' && !turned && !jumped && !flipped && !switched && step !== 'acted' && !behind && when - last < (paused ? PAUSED_EVERY : EVERY)) {if (paused && !counted) await stillThere(env, hub, seat, item, when); return;}
   if (noted.size > 5000) noted.clear(); noted.set(aside ? tally : key, when);
   const stamp = Math.floor(when / 1000);
-  let firstHere = false, started = kind === 'mark';
+  let started = kind === 'mark';
   // The title as last noted, and this device's latest sitting with it, in one trip.
   // With them, the version record of the title (versionNamed, below), and the exchange that may turn the version the report names into
   // the server's Id, beside the read: what the version is costs no trip of its own between the read and the writes.
@@ -471,13 +470,12 @@ async function note(env: Env, hub: string, seat: Seat, kind: 'start' | 'progress
     const called = asked ?? await calledBy(seat, item) ?? await namedBefore(env, hub, seat.person, item);
     if (!called) console.log(JSON.stringify({unnamed: kind, app: seat.app}));
     const {about, title, detail, art} = called ?? {about: {} as About, title: '', detail: '', art: ''};
-    const first = !await env.DB.prepare('SELECT 1 FROM plays WHERE hub = ? AND person = ? LIMIT 1').bind(hub, seat.person).first();
     // (A row kept from before pictures were is not new: its listed length stays, and so does how far it is known to run. One with
     // none yet takes the listing's, or the version's, as above.)
     length ||= Math.round(Number(about.RunTimeTicks ?? 0) / 1e7) || filed(); const at = kind === 'mark' ? length : position, over = far(length, at);
     await env.DB.batch([env.DB.prepare('INSERT INTO plays (hub, person, item, title, detail, position, duration, device, playing, updated, art, place, net, paused, since, parts, pauses, idle, over, screen) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (hub, person, item) DO UPDATE SET position = excluded.position, playing = excluded.playing, paused = excluded.paused, since = excluded.since, device = excluded.device, screen = excluded.screen, updated = excluded.updated, art = excluded.art, place = excluded.place, net = excluded.net, parts = excluded.parts, pauses = excluded.pauses, idle = excluded.idle, over = max(plays.over, excluded.over), duration = CASE WHEN plays.duration > 0 THEN plays.duration ELSE excluded.duration END, unwatched = 0')
       .bind(hub, seat.person, item, title.slice(0, 200), detail.slice(0, 120), at, length, seat.on, playing, stamp, art, where.place, where.net, pausedNow, stamp, parts, pauses, idle, over, seat.screen), ...sitting(length, at, over), ...tidy]);
-    firstHere = first; ended = done(length, at, art, over);
+    ended = done(length, at, art, over);
   }
   // A tick that comes while a sitting is under way (heard in the last minute) is the app's own, as it moves on to the next.
   if (seat.scrobble && !aside) await scrobble(env, hub, seat, kind, item, position, paused, jumped, !!latest && stamp - latest.updated <= 60);
@@ -485,9 +483,8 @@ async function note(env: Env, hub: string, seat: Seat, kind: 'start' | 'progress
   if (started && seat.scrobble && !aside) await logged('see now', begun(env, hub, seat.person, item));
   // Once per title here in each running copy: the credits report every minute past FINISHED_AT.
   if (ended && !ends.has(`${hub}/${seat.person}/${ended}`)) {if (ends.size > 5000) ends.clear(); ends.add(`${hub}/${seat.person}/${ended}`); await spread(env, 'finished', {hub, person: seat.person, title: ended, traktHears: !!seat.trakt && !!seat.scrobble, when, later});}
-  // Their first play here: Recently Watched now has something in it, so their Home gets it without waiting for the site to be opened.
-  // Not for someone with Trakt connected to the hub: theirs was there already.
-  if (firstHere && !seat.trakt) {const found = await env.DB.prepare('SELECT id, data FROM hubs WHERE id = ?').bind(hub).first<{id: string; data: string}>(); if (found) await syncInTurn(env, found, origin, undefined, true).then(got => homeChanged(env, found.id, got, false)).catch(() => null);}
+  // (Their first play saves no setup: their own rows are in it already, waiting, and come onto their apps once they have something:
+  // rows.ts, EMPTY; learned:D-RW-4.)
   const outcome = {started: goes ? goes.started : begins, fresh: !goes && kind !== 'stop', ended, joined: !!goes && goes.device !== seat.on};
   // Watching together: this play counted for the others in their session too, when it is the one that counts (shared). Not for a play
   // that is itself counted for someone (`counted`). Set aside, only a stop of the screen that has it, which lets it go.
@@ -1110,8 +1107,7 @@ async function marked(env: Env, hub: string, seat: Seat, given: string, where: {
   if (!whole) return;
   const {series, season, episodes} = whole;
   const stamp = Math.floor(when / 1000), title = String((type === 'Series' ? about.Name : about.SeriesName) || episodes[0].SeriesName || about.Name || '').slice(0, 200), ids_ = JSON.stringify(episodes.map(episode => episode.Id));
-  const [had, any] = await env.DB.batch([env.DB.prepare(`SELECT item, ${FINISHED} AS done, scrobbled FROM plays WHERE hub = ?1 AND person = ?2 AND item IN (SELECT value FROM json_each(?3))`).bind(hub, seat.person, ids_),
-    env.DB.prepare('SELECT 1 AS yes FROM plays WHERE hub = ? AND person = ? LIMIT 1').bind(hub, seat.person)]);
+  const had = await env.DB.prepare(`SELECT item, ${FINISHED} AS done, scrobbled FROM plays WHERE hub = ?1 AND person = ?2 AND item IN (SELECT value FROM json_each(?3))`).bind(hub, seat.person, ids_).all();
   const known = new Map((had.results as {item: string; done: number; scrobbled: string | null}[]).map(row => [row.item, row]));
   // Their Trakt, only with sync on (the seat says so, and deliver asks again): the show's ids, and what the hub ticked from Trakt.
   const ids = seat.scrobble ? traktIds((await aboutOf(seat, series))?.Items?.[0]?.ProviderIds) : {}, usable = !!(ids.tmdb || ids.imdb);
@@ -1132,8 +1128,6 @@ async function marked(env: Env, hub: string, seat: Seat, given: string, where: {
         ids = coalesce(excluded.ids, plays.ids), scrobbled = coalesce(excluded.scrobbled, plays.scrobbled), scrobbled_at = coalesce(excluded.scrobbled_at, plays.scrobbled_at), unwatched = 0`).bind(hub, seat.person, title, seat.on, stamp, art, where.place, where.net, rows, seat.screen),
     env.DB.prepare(`INSERT OR IGNORE INTO sittings (hub, person, item, started, device, position, playing, paused, since, updated, place, net, parts, screen)
       SELECT ?1, ?2, json_extract(e.value, '$.item'), ?3, ?4, json_extract(e.value, '$.length'), 0, 0, ?3, ?3, ?5, ?6, 'marked', ?8 FROM json_each(?7) e`).bind(hub, seat.person, stamp, seat.on, where.place, where.net, rows, seat.screen)]);
-  // Their first plays here: Recently Watched has something in it now (as in note).
-  if (!any.results.length && !seat.trakt) {const found = await env.DB.prepare('SELECT id, data FROM hubs WHERE id = ?').bind(hub).first<{id: string; data: string}>(); if (found) await syncInTurn(env, found, origin, undefined, true).then(got => homeChanged(env, found.id, got, false)).catch(() => null);}
   if (got === 'kept') await soon(env, hub, seat.person);
 }
 /* A title marked unwatched in an app: the tick taken away (DELETE PlayedItems), once their own server took it. Three things follow,

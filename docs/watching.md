@@ -11,8 +11,10 @@ or save something, your app waits for the fresh Home instead, so nothing you jus
 A change you make on your page shows the next time your app opens Home. An app that keeps its own copy of your rows, as Nuvio does,
 shows new rows after it refreshes its libraries.
 
-A row with nothing in it for you stays out of your apps until it has something: Recommended Movies when you only watch shows, say.
-Your page keeps it in its place and says “Nothing in it now”. Four times a day, Recommended and Because you
+A row with nothing in it for you yet stays off your apps, so you never open an empty one. Your page keeps it in its place, a little
+dimmed, and says what fills it: “Fills once you finish something in your apps” on Recently Watched before your first film, “Needs
+Trakt or MDBList” on the Watchlist until you connect one, “Nothing in it now” on a row that has simply run dry. It comes onto your
+apps by itself once it has something, and you can still move it or switch it off. Four times a day, Recommended and Because you
 watched bring other titles from their list to the front, so the same ones don’t always come first.
 
 Recommended Movies and Recommended Shows come from what you watch. Watch only shows and Recommended Movies still has films, chosen

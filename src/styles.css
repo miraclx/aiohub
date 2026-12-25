@@ -204,6 +204,8 @@ section + section { margin-top: 44px; }
 /* A row switched off: in its place, greyed, its switch and grip as ever (learned:D-HM-3). */
 .row.off :is(.row-art, .row-text, .mark, .row-more) { opacity: .45; }
 .row.off .row-text h3 { font-weight: 550; }
+/* On, with nothing for them right now (learned:D-RW-4): its pictures and its line dimmed; its name and switch read as any row's. */
+.row.waits :is(.row-art, .row-text p) { opacity: .55; }
 .remove-row { margin-top: 18px; display: grid; justify-items: start; gap: 6px; }
 .remove-row .remove { margin-top: 0; }
 /* How a row differs from the Home above (home.tsx, RowCard): filled, on here only; outlined, moved, renamed or arranged here. A tap
