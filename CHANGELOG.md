@@ -4,6 +4,9 @@ Newest first. Dates are the commit dates on `main`.
 
 ## 2026-12-25
 
+- Activity now says which version was played (“1080p · 706 MB”) when an AIOStreams app plays a title’s first version, the one it
+  picks unless you choose another. Those apps name that version in a way the hub didn’t look up, so most of their plays showed no
+  version; Nuvio’s and the others’ always did. learned:L-VR-02.
 - A member’s page no longer holds the links of the stream sources added to the hub. A source added by its link can carry its setup
   and keys, and every member’s browser was sent each one; now they get each source’s name and description only, and only whoever
   runs the hub has the links. learned:D-AD-3.

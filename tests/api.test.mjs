@@ -65,10 +65,11 @@ const TITLES = {
   // Films whose versions say their size (Size, in bytes), for how far a download of one got (worker/front.ts, sized): 100 MiB each.
   ...Object.fromEntries([['r-full', ['src-full-1', 'src-full-2']], ['r-part', ['r-part']], ['r-live', ['other-version']], ['r-whole', ['r-whole']]].map(([id, versions]) =>
     [id, {Name: `Sized ${id}`, Type: 'Movie', RunTimeTicks: 3000 * 1e7, MediaSources: versions.map((version, n) => ({Id: version, Name: `v${n}`, Path: `https://streams.example/${version}.mkv`, Protocol: 'Http', IsRemote: true, SupportsDirectPlay: true, Container: 'mkv', Size: n ? 99 : 100 * 1048576}))}])),
-  // A film with three versions as AIOStreams names them, for which one each sitting played (worker/front.ts, versionOf): one with its
+  // A film with three versions as AIOStreams names them, for which one each sitting played (worker/front.ts, versionOf): the first with
+  // an aiostreams.id of its own, as AIOMetadata gives the first version the title's id (learned:L-VR-02); one with its
   // video track's size (wide, 1920x800), one whose label names its resolution, one whose label is a file's name, with no size.
   'film-sized': {Name: 'Copper Bay', Type: 'Movie', RunTimeTicks: 3000 * 1e7, MediaSources: [
-    {Id: 'vq-1', Name: '[TB+] 4K HDR', Size: 12.4e9, MediaStreams: [{Type: 'Video', Width: 1920, Height: 800}, {Type: 'Audio'}], Path: 'https://streams.example/vq1.mkv', Protocol: 'Http', IsRemote: true, SupportsDirectPlay: true, Container: 'mkv'},
+    {Id: 'vq-1', aiostreams: {id: 'vq-own-1'}, Name: '[TB+] 4K HDR', Size: 12.4e9, MediaStreams: [{Type: 'Video', Width: 1920, Height: 800}, {Type: 'Audio'}], Path: 'https://streams.example/vq1.mkv', Protocol: 'Http', IsRemote: true, SupportsDirectPlay: true, Container: 'mkv'},
     {Id: 'vq-2', Name: '[RD+] 720p WEB', Size: 1.5e9, Path: 'https://streams.example/vq2.mkv', Protocol: 'Http', IsRemote: true, SupportsDirectPlay: true, Container: 'mkv'},
     {Id: 'vq-3', Name: 'Copper.Bay.2026.2160p.WEB-DL.mkv', Path: 'https://streams.example/vq3.mkv', Protocol: 'Http', IsRemote: true, SupportsDirectPlay: true, Container: 'mkv'}]},
   // A film whose versions name their tracks' languages, for the subtitle each starts with (worker/front.ts, subtitleIndex): one in Japanese
@@ -1193,7 +1194,7 @@ test('the player address: each person on their own AIOMetadata setup, one kept s
   // 1920x800 is 1080p, whatever its label says), else the one its label names, and its size; nothing else of the label, never its
   // address. Kept with the sitting from the version its report names, and shown on Activity.
   await offer('film-sized', 300);
-  assert.deepEqual(JSON.parse(sql("SELECT items FROM rows_cache WHERE kind = 'size:filmsized'")[0].items).d, {vq1: '1080p · 12.4 GB', vq2: '720p · 1.5 GB', vq3: '2160p'});
+  assert.deepEqual(JSON.parse(sql("SELECT items FROM rows_cache WHERE kind = 'size:filmsized'")[0].items).d, {vq1: '1080p · 12.4 GB', vqown1: '1080p · 12.4 GB', vq2: '720p · 1.5 GB', vq3: '2160p'});
   const sat = async () => {for (let i = 0; i < 50 && !sql("SELECT count(*) AS n FROM sittings WHERE item = 'film-sized'")[0].n; i++) await new Promise(done => setTimeout(done, 100)); return sql("SELECT version FROM sittings WHERE item = 'film-sized'");};
   assert.equal((await say('/Sessions/Playing', {ItemId: 'film-sized', MediaSourceId: 'vq-2', PositionTicks: 0}, 'Ibadan', 290)).status, 204);
   assert.deepEqual(await sat(), [{version: '720p · 1.5 GB'}]);
@@ -1203,6 +1204,9 @@ test('the player address: each person on their own AIOMetadata setup, one kept s
   const playedAs = (await owner('GET', '/api/activity')).body.sittings.find(row => row.item === 'film-sized');
   assert.equal(playedAs.version, '720p · 1.5 GB'); assert.ok(!JSON.stringify(playedAs).includes('streams.example') && !JSON.stringify(playedAs).includes('RD+'));
   assert.ok((await owner('GET', '/api/activity')).body.sittings.filter(row => row.item !== 'film-sized').every(row => !('version' in row)), 'none when not known');
+  // An AIOStreams app names the first version by its own aiostreams.id, not the Id it was shown: it is known by that too.
+  await say('/Sessions/Playing/Progress', {ItemId: 'film-sized', MediaSourceId: 'vq-own-1', PositionTicks: 900e7}, 'Ibadan', 100); await new Promise(done => setTimeout(done, 300));
+  assert.deepEqual(await sat(), [{version: '1080p · 12.4 GB'}]);
   sql("DELETE FROM sittings WHERE item = 'film-sized'"); sql("DELETE FROM plays WHERE item = 'film-sized'");
   sql("DELETE FROM rows_cache WHERE kind LIKE 'size:%'");
   sql("DELETE FROM fetches WHERE item LIKE 'r%'");

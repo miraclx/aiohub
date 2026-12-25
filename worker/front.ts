@@ -1365,7 +1365,8 @@ async function fetched(env: Env, hub: string, seat: Seat, id: string, asked: boo
   } finally {naming.delete(named);}
 }
 /* Each version's size in bytes (its Size), as an answer the app was given names it (PlaybackInfo, MediaSources or the title's
-   details), under the Id the app was shown (rightFirst may have exchanged two), for how far a download got (fetched). Kept in
+   details), under the Id the app was shown (rightFirst may have exchanged two) and, where it differs, the version's own
+   `aiostreams.id` an AIOStreams app names it by, for how far a download got (fetched). Kept in
    rows_cache ('size:' and the title's id), by hub and person, added to what was there: `s`, each version's size by its id;
    `one`, the size when the latest answer held a single version (an app that asks for the file without naming a version gets
    that one; an answer with several takes it away).
@@ -1393,14 +1394,20 @@ async function sized(env: Env, seat: Seat, id: string, text: string) {
   try {sources = (JSON.parse(text) as {MediaSources?: unknown})?.MediaSources;} catch {return;}
   if (!Array.isArray(sources) || !sources.length) return;
   const s: Record<string, number> = {}, d: Record<string, string> = {}, u: Record<string, string> = {}, r: Record<string, number> = {}, v: string[] = [], wanted = wantedOf(seat);
-  for (const source of sources as {Id?: unknown; Size?: unknown; Name?: unknown; MediaStreams?: unknown; RunTimeTicks?: unknown}[]) {
+  for (const source of sources as {Id?: unknown; Size?: unknown; Name?: unknown; MediaStreams?: unknown; RunTimeTicks?: unknown; aiostreams?: {id?: unknown}}[]) {
     const at = typeof source?.Id === 'string' ? sourceOf(source.Id) : '', size = Number(source?.Size), said = at ? versionOf(source) : '', runs = Math.round(Number(source?.RunTimeTicks) / 1e7);
+    // An AIOStreams app names a version by its own `aiostreams.id` (learned:L-VR-02), which for the first version is not its Id (that
+    // is the title's own): what is known of it is kept under both.
+    const own = at && typeof source?.aiostreams?.id === 'string' ? sourceOf(source.aiostreams.id) : '', ids = own && own !== at ? [at, own] : [at];
     if (at) v.push(at);
-    if (at && Number.isSafeInteger(size) && size > 0) s[at] = size;
-    if (at && runs > 0) r[at] = runs;
-    if (said) d[at] = said;
     // The subtitle it starts with, said (subtitlePick), for the sitting that plays it.
-    const subs = at && source ? subtitlePick(source, seat.mode, wanted).said : ''; if (subs) u[at] = subs;
+    const subs = at && source ? subtitlePick(source, seat.mode, wanted).said : '';
+    if (at) for (const id of ids) {
+      if (Number.isSafeInteger(size) && size > 0) s[id] = size;
+      if (runs > 0) r[id] = runs;
+      if (said) d[id] = said;
+      if (subs) u[id] = subs;
+    }
   }
   if (!v.length) return;
   const single = sources.length === 1, one = single ? Object.values(s)[0] ?? null : null, od = single ? Object.values(d)[0] ?? null : null, ou = single ? Object.values(u)[0] ?? null : null;

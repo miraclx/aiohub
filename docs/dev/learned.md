@@ -1715,8 +1715,11 @@ notifications, GR the source graph, AD stream addons, TS the test suite, VR the 
   playback-info.ts`) and AIOMetadata `withDefaultSourceId` (`addon/lib/jellyfin/index.ts`).
 - Confidence: measured and read from source.
 - Led to: AIOStreams apps get the arranged order without the Id exchange (`arranged` with `exchange = false`); they also ignore
-  an exchange kept for another app and leave it alone. Other apps keep the exchange.
-- Code: `worker/front.ts` (AIOSTREAMS, rightFirst), `worker/versions.ts` (arranged), `tests/aiom.test.mjs`
+  an exchange kept for another app and leave it alone. Other apps keep the exchange. Their play reports name the version the same
+  way, and AIOMetadata gives the first version the title's id as its top-level Id: what is known of each version for Activity (its
+  resolution and size, length, subtitle) is kept under its `aiostreams.id` too (`sized`). Seen 25 Dec: of 34 AIOStreams plays of
+  titles with several versions in two weeks, 4 showed one; Nuvio, 27 of 27.
+- Code: `worker/front.ts` (AIOSTREAMS, rightFirst, sized), `worker/versions.ts` (arranged), `tests/aiom.test.mjs`, `tests/api.test.mjs`
 - Re-check: after an AIOStreams app or AIOMetadata update changes how `aiostreams.id` is read or returned.
 
 ## Activity
