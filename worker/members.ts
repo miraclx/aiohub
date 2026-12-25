@@ -94,5 +94,21 @@ export const PIN_NOTES = {
      Who did it by name, or "Whoever runs the hub". What it means in plain words: their profile is no longer offered on its devices.
    - circle-in: for each of a circle's managers but the one who came in, someone in it now: by accepting an invitation, or added directly by
      whoever runs the hub. No pronoun for them: the hub knows none, so their name is said again. */
+/* - pin-tries: their profile PIN typed wrong PIN_TOLD times running on one circle's TVs (front.ts, pinOpens; owner, 25 Dec: learned:D-PE-9),
+     told once, as the first hour's wait begins: on which TV (its name as Connect lists it), that it now waits an hour, and that Connect
+     (where the notification opens) clears it. No blame: it may have been them, or a child at the remote.
+   - circle-manager: they manage a circle now (api.ts, a circle's `managers`, and forgetCircles; owner, 25 Dec: learned:D-NT-4): made so by
+     someone (by name, or whoever runs the hub), or handed it because its last manager is no longer in the hub and they have been in it
+     longest. What it lets them do, in a few words, and where. */
+export const pinTriesNote = (tv: string, wrong: number) => ({title: 'Someone Got Your PIN Wrong',
+  body: `${wrong} wrong tries on ${tv || 'a TV'}, so it waits an hour between tries now. Was it you? Clear it in Connect.`, open: '#/me/connect'});
+/* - opened: their profile picked on a circle's TV, or switched to there (front.ts, circleToken; owner, 25 Dec: learned:D-NT-4), off until
+     they turn it on (src/data.ts, MEMBER_KINDS, optIn): which TV and which circle, and the way to their PIN, as it stands. Never their own
+     devices; never when the TV was on them already. Whoever picked it is not known, so it goes whoever it was. */
+export const openedNote = (tv: string, circle: string, pin: boolean) => ({title: 'Your Profile Was Opened',
+  body: `On ${tv || 'a TV'}, in ${circle}. Wasn’t you? ${pin ? 'Change your PIN' : 'Set a PIN'} in Connect.`, open: '#/me/connect'});
+export const managerNote = (circle: string, by: string | null) => ({title: 'Circle Manager',
+  body: by === null ? `You manage ${circle} now. Its last manager is no longer in the hub, and you’ve been in the circle longest, so it passed to you. Open it under Connect to invite people or sign its TVs out.`
+    : `${by || 'Whoever runs the hub'} made you a manager of ${circle}. Open it under Connect to invite people or sign its TVs out.`, open: '#/me/connect'});
 export const circleOutNote = (circle: string, by: string) => ({title: 'Removed From a Circle', body: `You’re no longer in ${circle}. ${by || 'Whoever runs the hub'} removed you from the circle, so your profile isn’t offered on its devices any more.`, open: '#/me/connect'});
 export const circleInNote = (name: string, circle: string, invited: boolean) => ({title: 'New in Your Circle', body: invited ? `${name} joined ${circle}. ${name} accepted the invitation and can now pick their profile on the circle’s devices.` : `${name} was added to ${circle}.`, open: '#/me/connect'});

@@ -350,7 +350,9 @@ export async function blocked(env: Env, keys: [string, number][]) {
 }
 export const failed = (env: Env, keys: [string, number][]) => env.DB.batch(keys.map(([key]) => env.DB.prepare(
   'INSERT INTO attempts (key, count, reset) VALUES (?1, 1, ?2 + ?3) ON CONFLICT (key) DO UPDATE SET count = CASE WHEN reset <= ?2 THEN 1 ELSE count + 1 END, reset = CASE WHEN reset <= ?2 THEN ?2 + ?3 ELSE reset END').bind(key, now(), WINDOW)));
-export const guesses = (request: Request, name: string): [string, number][] => [[name, 8], [`ip:${request.headers.get('cf-connecting-ip') ?? 'local'}`, 40]];
+/* The fence for every wrong guess from one address, whatever it was for: 40 in WINDOW. */
+export const fence = (request: Request): [string, number] => [`ip:${request.headers.get('cf-connecting-ip') ?? 'local'}`, 40];
+export const guesses = (request: Request, name: string): [string, number][] => [[name, 8], fence(request)];
 
 /* Sign-in details people can type on a TV remote, from words easy to say and spell (WORDS, src/backup.ts: a backup's passphrase is offered
    from them too). */

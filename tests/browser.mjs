@@ -1017,8 +1017,11 @@ await guides(guest);
   const toAda = () => notifications.filter(one => one.url.endsWith('/browser-ada'));
   for (let i = 0; i < 100 && !toAda().length; i++) await new Promise(done => setTimeout(done, 50));
   await new Promise(done => setTimeout(done, 300)); assert.equal(toAda().length, 1, 'hers, one at once');
-  const kinds = ['Nearing your daily limit', 'Daily limit reached', 'Trakt needs you to sign in again', 'Trakt isn’t taking your plays', 'An app isn’t sending your progress', 'A player left paused', 'Asked to watch together', 'Your watch sessions', 'Your year in review', 'A film you saved is out', 'A new sign-in on your account', 'Your PIN changed by whoever runs the hub', 'Removed from a circle', 'Someone joined your circle'];
+  const kinds = ['Nearing your daily limit', 'Daily limit reached', 'Trakt needs you to sign in again', 'Trakt isn’t taking your plays', 'An app isn’t sending your progress', 'A player left paused', 'Asked to watch together', 'Your watch sessions', 'Your year in review', 'A film you saved is out', 'A new sign-in on your account', 'Your PIN changed by whoever runs the hub', 'Someone got your PIN wrong', 'Removed from a circle', 'Someone joined your circle', 'Made a circle manager'];
   for (const kind of kinds) assert.equal(await mine.getByRole('switch', {name: kind}).getAttribute('aria-checked'), 'true', kind);
+  // One kind is off until turned on (learned:D-NT-4, amended 25 Dec), and says so.
+  const opened = mine.locator('.setting', {hasText: 'Your profile opened on a circle TV'}); await opened.getByText('Off until you turn it on', {exact: true}).waitFor();
+  assert.equal(await opened.getByRole('switch', {name: 'Your profile opened on a circle TV'}).getAttribute('aria-checked'), 'false');
   assert.equal(sqlLocal("SELECT count(*) AS n FROM pushes WHERE person = 'ada'")[0].results[0].n, 1);
   if (shots) await mine.screenshot({path: `${shots}/real-11b-member-push.png`});
   // What the hub sent her, under her notifications (src/push.tsx, RecentNotes; learned:D-NT-7): the one just sent, its words, its kind and
@@ -3553,7 +3556,7 @@ await nobody.getByText('It signs in as Ada Two in a few seconds.', {exact: true}
   const tabs = await guest.locator('nav.tabs a').allTextContents(); assert.ok(tabs.includes('Connect') && !tabs.includes('Devices') && !tabs.includes('Circles'), tabs.join(', '));
   await guest.getByRole('heading', {name: 'Your app login', exact: true}).waitFor(); await guest.getByText('Rotating it replaces the password and signs every app out.', {exact: false}).waitFor();
   await guest.getByRole('button', {name: 'Rotate', exact: true}).click(); const rotateAsk = guest.getByRole('dialog', {name: 'Rotate your app password?'}); await rotateAsk.waitFor();
-  await rotateAsk.getByText('Every app signed in as you is signed out. The old password stops working, and the username stays the same. Sign in again with the new password.', {exact: true}).waitFor(); await rotateAsk.getByRole('button', {name: 'Cancel'}).click();
+  await rotateAsk.getByText('Every app signed in as you is signed out, and a circle’s TV on you now goes back to its profile picker. The old password stops working, and the username stays the same. Sign in again with the new password.', {exact: true}).waitFor(); await rotateAsk.getByRole('button', {name: 'Cancel'}).click();
   const pinRow = guest.locator('.card.circles-pin .setting').filter({hasText: 'Profile PIN'});
   await pinRow.getByLabel('Profile PIN').fill('1234'); await pinRow.getByRole('button', {name: 'Set'}).click(); await toast(guest).filter({hasText: 'Profile PIN set'}).waitFor(); await pinRow.getByRole('button', {name: 'Manage', exact: true}).waitFor(); assert.equal(await pinRow.getByLabel('Profile PIN').count(), 0); assert.equal(await pinRow.getByRole('button', {name: 'Remove', exact: true}).count(), 0);
   await pinRow.getByRole('button', {name: 'Manage', exact: true}).click(); await pinRow.getByLabel('Profile PIN').fill('5678'); await pinRow.getByRole('button', {name: 'Save', exact: true}).waitFor(); await pinRow.getByRole('button', {name: 'Remove', exact: true}).waitFor(); assert.equal(await pinRow.getByRole('button', {name: 'Cancel', exact: true}).count(), 0); await pinRow.getByRole('button', {name: 'Save', exact: true}).click(); await toast(guest).filter({hasText: 'Profile PIN changed'}).waitFor(); await pinRow.getByRole('button', {name: 'Manage', exact: true}).waitFor();
@@ -3602,6 +3605,45 @@ await nobody.getByText('It signs in as Ada Two in a few seconds.', {exact: true}
   assert.deepEqual(sqlLocal(`SELECT q.person, c.name FROM quick q JOIN circles c ON c.hub = q.hub AND c.id = q.circle WHERE q.code = '${tv.Code}'`)[0].results, [{person: 'ada', name: 'Family TV'}]);
   await sheet.getByRole('button', {name: 'Close'}).click(); await sheet.waitFor({state: 'detached'}); await guest.locator('.accounts li', {hasText: 'Family TV'}).getByText('You manage this', {exact: true}).waitFor();
   await wide(guest, 'connect-own-wide'); await shot(guest, 'connect-own-phone');
+  // A TV signed in with the circle's login is listed under it on Connect, apart from her own apps (learned:D-PE-10); Sign out there sends it
+  // back to the circle's picker (learned:D-PE-11); a wait on her PIN there is said beside the circle, with Clear it (learned:D-PE-9).
+  // (Written in straight: this part makes no player setups, so no TV signs in for real.)
+  {
+    const {hub: famHub, id: famId} = sqlLocal("SELECT hub, id FROM circles WHERE name = 'Family TV'")[0].results[0], pinKey = `circle-pin:${famHub}:${famId}:ada`;
+    sqlLocal(`INSERT INTO devices (id, ref, hub, person, device, app, name, seen, created, circle) VALUES ('browser-circle-tv', 'browsertv0000001', '${famHub}', 'ada', 'browser-circle-tv', 'AIOStreams', 'Lounge TV', unixepoch(), unixepoch(), '${famId}');
+      INSERT INTO circle_gates (id, hub, circle, device, app, name, expires, created, ref) VALUES ('browser-circle-tv2', '${famHub}', '${famId}', 'browser-circle-tv2', 'AIOStreams', 'Hall TV', unixepoch() + 3600, unixepoch(), 'browsertv0000002');
+      INSERT OR REPLACE INTO attempts (key, count, reset, tv) VALUES ('${pinKey}', 7, unixepoch() + 86400, 'Lounge TV')`);
+    await guest.reload(); await guest.getByRole('heading', {name: 'Connect', exact: true}).waitFor();
+    const lounge = guest.locator('.circle-tvs li', {hasText: 'Lounge TV'}); await lounge.getByText('AIOStreams · On you now', {exact: true}).waitFor();
+    assert.equal(await guest.locator('.feed:not(.circle-tvs) li', {hasText: 'Lounge TV'}).count(), 0, 'not among her own apps');
+    const hall = guest.locator('.circle-tvs li', {hasText: 'Hall TV'}); await hall.getByText('AIOStreams · Not on you yet', {exact: true}).waitFor();
+    assert.equal(await guest.locator('.circle-tvs .wasnt-you').count(), 0, 'not on a TV on her now, nor on one never on her');
+    // Her own Needs a look, at the top of her page (learned:D-NT-8): the same wait, under Your profile, with Clear it after it.
+    const own = guest.locator('.card.needs.own-needs'); await own.getByRole('heading', {name: 'Needs a look', exact: true}).waitFor(); await own.locator('strong', {hasText: 'Your profile'}).waitFor();
+    const ownLine = own.locator('li.with-action'); await ownLine.getByRole('link', {name: /^Your PIN is waiting [45] minutes on Lounge TV, after 7 wrong tries\.$/}).waitFor(); assert.equal(await ownLine.locator('button.ghost.small', {hasText: 'Clear it'}).count(), 1);
+    const waiting = guest.locator('.accounts li', {hasText: 'Family TV'}).locator('.pin-wait'); await waiting.getByText(/^After wrong PINs on your profile here, its TVs wait [45] minutes before the next try\./).waitFor();
+    await waiting.getByRole('button', {name: 'Clear it', exact: true}).click(); await toast(guest).filter({hasText: 'Wait cleared. Your PIN opens your profile again.'}).waitFor();
+    await waiting.waitFor({state: 'detached'}); await ownLine.waitFor({state: 'detached'}); assert.deepEqual(sqlLocal(`SELECT count(*) AS n FROM attempts WHERE key = '${pinKey}'`)[0].results, [{n: 0}]);
+    await lounge.getByRole('button', {name: 'Sign out', exact: true}).click(); const back = guest.getByRole('dialog', {name: 'Sign yourself out of Lounge TV?'});
+    await back.getByText('Lounge TV goes back to Family TV’s profile picker. It stays signed in to the circle, so anyone in it can pick their own profile.', {exact: true}).waitFor();
+    await back.getByRole('button', {name: 'Sign out'}).click(); await toast(guest).filter({hasText: 'Lounge TV is back at the profile picker'}).waitFor();
+    assert.deepEqual(sqlLocal("SELECT (SELECT count(*) FROM devices WHERE id = 'browser-circle-tv') AS line, (SELECT count(*) FROM circle_gates WHERE id = 'browser-circle-tv' AND ref = 'browsertv0000001') AS gate")[0].results, [{line: 0, gate: 1}]);
+    await lounge.getByText('AIOStreams · Last on you just now', {exact: true}).waitFor();
+    // Last on her, a quiet way to her PIN, as it stands: Set a PIN with none, Change your PIN with one; it opens the PIN to type.
+    const hadPin = sqlLocal("SELECT hub, pin, updated FROM person_pins WHERE person = 'ada'")[0].results;
+    const pinFocused = () => guest.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === 'Profile PIN');
+    try {
+      sqlLocal("DELETE FROM person_pins WHERE person = 'ada'"); await guest.reload(); await guest.getByRole('heading', {name: 'Connect', exact: true}).waitFor();
+      await lounge.getByRole('button', {name: 'Wasn’t you? Set a PIN', exact: true}).click(); await pinFocused();
+      assert.equal(await hall.getByRole('button').count(), 0);
+      sqlLocal(`INSERT INTO person_pins (hub, person, pin, updated) VALUES ('${famHub}', 'ada', 'not-a-real-hash', unixepoch())`); await guest.reload(); await guest.getByRole('heading', {name: 'Connect', exact: true}).waitFor();
+      assert.equal(await guest.locator('.card.circles-pin').getByLabel('Profile PIN').count(), 0, 'set: closed until asked');
+      await lounge.getByRole('button', {name: 'Wasn’t you? Change your PIN', exact: true}).click(); await pinFocused();
+    } finally {
+      sqlLocal(`DELETE FROM person_pins WHERE person = 'ada'; ${hadPin.map(row => `INSERT INTO person_pins (hub, person, pin, updated) VALUES ('${row.hub}', 'ada', '${row.pin}', ${row.updated});`).join(' ')}`);
+    }
+    sqlLocal("DELETE FROM circle_gates WHERE id IN ('browser-circle-tv', 'browser-circle-tv2'); DELETE FROM circle_seen WHERE tv = 'browsertv0000001'"); await guest.reload(); await guest.getByRole('heading', {name: 'Connect', exact: true}).waitFor();
+  }
   // Bo joins from Connect by typing the shared code, and sees the circle with its credentials but no owner controls.
   await bo.goto(BASE + '/#/me/connect'); await bo.reload(); await bo.getByRole('heading', {name: 'Connect', exact: true}).waitFor(); await bo.getByRole('button', {name: 'Join with code', exact: true}).click(); await bo.getByLabel('Circle join code').fill(joinCode); await bo.getByRole('button', {name: 'Join', exact: true}).click();
   await toast(bo).filter({hasText: 'Joined Family TV'}).waitFor(); await bo.locator('.accounts li', {hasText: 'Family TV'}).getByRole('button', {name: 'Open Family TV'}).click(); const boSheet = bo.getByRole('dialog', {name: 'Family TV'}); await boSheet.waitFor();

@@ -191,8 +191,12 @@ their profile PIN on the site when one is set.
 
 **Profile circles** give a shared TV one login and a profile picker ([A TV the family
 shares](first-day.md#a-tv-the-family-shares)). You manage every circle under **People**, and you alone can add someone to one
-without an invitation. When you remove someone from the hub, a circle they managed passes to another manager or member, or goes if
-nobody is left. You see whether someone has a profile PIN and can set, replace or remove it, but never see the PIN itself. A
+without an invitation. When you remove someone from the hub, the circle TVs on them go back to the profile picker. A circle they
+managed keeps its other managers; one you made stays yours, with only their role gone; one a member made passes to whoever has been in
+it longest, who gets a notification, or goes if nobody is left. A person’s Connect lists each circle’s TVs apart from their own apps,
+with when each is or was on them; **Sign out** there sends a TV on them back to the picker, and **Sign out** on the circle’s card signs
+a TV out of the circle. You see whether someone has a profile PIN and can set, replace or remove it, but never see the PIN itself.
+When wrong PINs have put their profile in a wait, their Connect says so beside the circle, and **Clear it** ends it. A
 person’s chosen display name shows only to them, and beside their name for you.
 
 What you see, and what you never see, is the same list your people read: [Who sees what](first-day.md#who-sees-what).

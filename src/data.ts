@@ -120,12 +120,19 @@ export interface Settings {
   forYouBecause?: 'lately' | 'any';
 }
 export type Overrides = Partial<Settings>;
-export interface Device {id: string; app: string; name: string; seen: string; place?: string; net?: string}
+/* `circle`: signed in with a circle's login (a shared TV on them now), listed under that circle on Connect, apart from their own sign-ins. */
+export interface Device {id: string; app: string; name: string; seen: string; place?: string; net?: string; circle?: string}
 /* A profile circle (worker/api.ts, worker/front.ts): a set of hub people with its own app sign-in gate. A member sees its
    username and invites no one. `canManage`: whoever runs the hub for every circle, and the person who made it for their own.
    `mine`: made by the viewer (a manager-made circle is the manager's). `invites` are pending invitations, for whoever can manage. */
 export interface CircleMember {id: string; name: string; manager: boolean}
-export interface Circle {id: string; name: string; username?: string; owner: string; created: number; mine: boolean; canManage: boolean; members: CircleMember[]; invites?: {id: string; person: string; name: string; by: string; created: number}[]}
+/* A circle's TV (worker/api.ts, tvsOf; learned:D-PE-10): a device signed in with its login, on someone or at its profile picker, by its
+   sign-in's handle (`id`). `on`: who it is on now, and `last`: when each person was last on it (unix seconds); a member is given only
+   their own. `seen` (when it was last used) and `picker` (at the profile picker now) for whoever manages the circle. A circle's
+   `pinWaits`: a wait standing on someone's profile PIN there after wrong ones (worker/front.ts, pinOpens; learned:D-PE-9), until when,
+   by person: a member's own alone, everyone's for whoever runs the hub. */
+export interface CircleTv {id: string; name: string; app: string; on?: string; last?: Record<string, number>; seen?: number; picker?: true}
+export interface Circle {id: string; name: string; username?: string; owner: string; created: number; mine: boolean; canManage: boolean; members: CircleMember[]; invites?: {id: string; person: string; name: string; by: string; created: number}[]; tvs?: CircleTv[]; pinWaits?: Record<string, number>}
 export interface CircleInvite {id: string; circle: {id: string; name: string}; by: string; created: number}
 /* What a pick says of itself on the site: its key, kind and name, and what it came from (`why`, worded on the site, so a time reads
    in the viewer's own days: reasonOf). `seed`: the title it was worked out from, which can be left out for good; `keep`: the place
@@ -249,7 +256,8 @@ export interface Tier {role: 'next' | 'standby'; failing?: {since: number; why: 
    notifications (their switch under You, the offer after joining) and their manager is not shown whether they have them on anywhere.
    Never about being paused or brought back, nor what is out or new to watch (owner, 9 Dec), but for a film they saved themselves
    becoming one they can play (owner, 20 Dec: learned:D-NT-3). Their account's safety too (owner, 25 Dec: learned:D-NT-4). */
-export const MEMBER_KINDS: readonly {id: string; title: string}[] = [
+/* `optIn`: off on every device until turned on there (kept on the device as '+<id>' among the kinds it lists: worker/push.ts, pushTo). */
+export const MEMBER_KINDS: readonly {id: string; title: string; optIn?: true}[] = [
   {id: 'near', title: 'Nearing your daily limit'},
   {id: 'limit', title: 'Daily limit reached'},
   {id: 'trakt', title: 'Trakt needs you to sign in again'},
@@ -275,10 +283,18 @@ export const MEMBER_KINDS: readonly {id: string; title: string}[] = [
   // letIn, signedInTold), and whoever runs the hub setting, changing or taking off their profile PIN (worker/api.ts, the person's `pin`).
   {id: 'signin', title: 'A new sign-in on your account'},
   {id: 'pin', title: 'Your PIN changed by whoever runs the hub'},
+  // Their profile PIN typed wrong 9 times running on a circle's TVs, once, as the hour's wait begins (worker/front.ts, pinOpens; owner,
+  // 25 Dec: learned:D-PE-9).
+  {id: 'pin-tries', title: 'Someone got your PIN wrong'},
+  // Their profile picked on a circle's TV, or switched to there (worker/front.ts, circleToken; owner, 25 Dec: learned:D-NT-4), off until
+  // they turn it on.
+  {id: 'opened', title: 'Your profile opened on a circle TV', optIn: true},
   // Profile circles (worker/api.ts, a circle's members; owner, 25 Dec: learned:D-NT-4): taken out of one by someone else; and, for its
-  // managers, someone in it now, by an invitation they accepted or added by whoever runs the hub.
+  // managers, someone in it now, by an invitation they accepted or added by whoever runs the hub; and made a manager of one, or handed
+  // one whose last manager is no longer in the hub.
   {id: 'circle-out', title: 'Removed from a circle'},
   {id: 'circle-in', title: 'Someone joined your circle'},
+  {id: 'circle-manager', title: 'Made a circle manager'},
 ];
 /* The kinds of notification whoever runs the hub gets on their devices, each with a switch of its own on each device, as a member's are
    (owner, 25 Dec: learned:D-NT-6). Every device has them all on until a switch is turned off. The address (ntfy and the rest) gets every
@@ -460,6 +476,8 @@ export interface Hub {
   /* Profile circles (worker/api.ts, worker/front.ts): to a person, the circles they are in with their usernames and their own
      pending invitations; to the manager, every circle with their logins and invitations; and a person's own pending invitations. */
   circles?: Circle[]; circleInvites?: CircleInvite[];
+  // A member's own Needs a look, on their own page alone (worker/api.ts, state; learned:D-NT-8). Never in the manager's view.
+  ownNeeds?: OwnNeed[];
   // forYouHour: the UTC hour the day's For you picking starts.
   // syncEvery: about how many minutes pass between one person's looks at Trakt while they use their apps (worker/sync.ts, turnEvery;
   // about an hour otherwise). subsource: the hub keeps a SubSource key (worker/api.ts, subsourceKey); never the key itself.
@@ -1904,6 +1922,15 @@ export function hubNeedsOf(hub: {late?: {host: string; name: string}[]; backupAt
    clock time, wherever it is said: the site, the apps and notifications (learned:D-CO-2). `untilReset`: the seconds left from `time` (unix
    seconds); `inAbout`: those seconds in words, "in under an hour", "in about an hour", "in about 6 hours" (to the nearest hour). */
 export const untilReset = (time: number) => 86400 - (((time % 86400) + 86400) % 86400);
+/* A wait on a profile PIN after wrong ones (worker/front.ts, pinOpens; learned:D-PE-9), as the TV and the site say it: whole minutes,
+   rounded up, or an hour. And the line their own Needs a look gives it (worker/api.ts, state; learned:D-NT-8), on the TV the last wrong one
+   was typed on (`tv`; the circle's name when that is not known). */
+export const waitSaid = (seconds: number) => {const minutes = Math.max(1, Math.ceil(seconds / 60)); return minutes >= 60 ? 'an hour' : minutes === 1 ? 'a minute' : `${minutes} minutes`;};
+export const pinWaitSaid = (seconds: number, tv: string, wrong: number) => `Your PIN is waiting ${waitSaid(seconds)} on ${tv}, after ${wrong} wrong tries.`;
+/* A member's own Needs a look (worker/api.ts, state; learned:D-NT-8): their PIN waiting in a circle, with Clear it; and the lines their
+   notifications say (worker/members.ts, linesOf) that are theirs to put right: Trakt to sign in to again or refusing their account, an
+   app not sending their progress, a player left on one spot. */
+export type OwnNeed = {kind: 'pin'; key: string; circle: string; until: number; wrong: number; tv: string} | {kind: 'trakt' | 'refused' | 'silent' | 'paused'; key: string; text: string; open: string};
 export const inAbout = (seconds: number) => seconds < 3600 ? 'in under an hour' : (hours => hours === 1 ? 'in about an hour' : `in about ${hours} hours`)(Math.round(seconds / 3600));
 /* The hub's database past 70% of today's reads (worker/reads.ts): on Needs a look and told once a day, `when` the day starts again
    (inAbout). Every hub on this copy shares the database, so it is the copy's day, whichever hub reads most. */

@@ -97,6 +97,19 @@ because Nora is already signed in on the site. Either way, the TV now shows only
 protect their profile with a PIN of four or more digits under **Connect → Profile PIN**, asked when someone picks or switches to
 them inside a circle and never anywhere else. Nora drags the people in the circle into the order the picker shows.
 
+**A PIN typed wrong.** Five wrong PINs go by: a TV remote makes mistakes easy. After that, each wrong one makes the next try wait,
+longer each time: a minute, then 5 minutes, then 15, then an hour, on every TV in the circle, and the TV says how long. The right PIN
+ends it, and so does a day with no wrong one. If Theo’s profile ends up waiting because someone else kept guessing, Theo’s **Connect**
+says so beside Living room, with **Clear it**, which ends the wait at once. Setting a new PIN clears it too, and whoever runs the hub can
+clear it from Theo’s page. At the ninth wrong PIN in a row Theo gets a notification. Nothing ever locks for good: the longest wait is an
+hour.
+
+**Theo sees the TVs.** Under **Connect → Signed in**, after Theo’s own apps, Living room lists each TV signed in with its login: “On you
+now”, “Last on you 2 days ago” or “Not on you yet”. Nobody sees who else is on a TV. If a TV was on Theo when Theo wasn’t there,
+**Wasn’t you? Set a PIN** under it (or **Change your PIN**, with one set) opens Theo’s PIN. **Sign out** beside a TV that is on Theo sends it
+back to the circle’s profile picker, still signed in to the circle, so the next person just picks their profile. Theo signing out
+everywhere, or getting a new app password, does the same to a circle TV on Theo, and leaves a TV on anyone else as it is.
+
 **Nora invites Priya.** Nora shares the circle’s link, its QR code or its 6-digit join code, and Priya joins from their own page
 (**Connect → Profile circles → Join with code** for the code). A code works for 10 minutes, as often as needed; **New code** and
 **New link** replace the old ones. Nora can also pick Priya from the hub and send an invitation, which waits on Priya’s page for
@@ -106,9 +119,11 @@ work, Nora presses **Manager** next to Theo; a circle can have several managers,
 **Keji leaves.** Keji presses **Leave** on the circle, or a manager removes Keji. Keji stops playing through Living room at once, and if a manager removed Keji, Keji gets a notification saying so.
 A device Keji signed in through the circle goes back to the circle’s profile picker for 30 days, so whoever else uses it picks a
 profile without signing in again; everyone else’s devices carry on. The last manager hands the role to someone before leaving, and
-when the last person leaves, the circle goes. Keji can join again with a link or an invitation.
+when the last person leaves, the circle goes. A circle whoever runs the hub made needs no manager of its own and stays even with nobody
+in it. Keji can join again with a link or an invitation.
 
-**Nora cuts a device off.** **Rotate** gives the circle a new password and signs out every device signed in through it. The
+**Nora cuts a device off.** On the circle’s card, under **Signed in**, **Sign out** beside a TV signs it out of the circle; it can
+sign in again with the circle’s login. **Rotate** gives the circle a new password and signs out every device signed in through it. The
 username stays, so each TV only needs the new password. **Delete** signs out those devices too and ends the circle’s login and
 link; its people stay in the hub.
 
@@ -121,7 +136,12 @@ page also offers this once, after you join. Each device has a switch for each ki
 - Trakt needs you to sign in again, or isn’t taking your plays.
 - An app isn’t sending your progress, so what you watch there isn’t being marked.
 - A player has been left paused or stuck on one spot for a while.
-- An app signs in as you, someone changes your profile PIN, or your circles change.
+- An app signs in as you, someone changes your profile PIN or keeps typing it wrong, your circles change, or you become a circle’s
+  manager.
+- Your profile is opened on a circle’s TV. This one is off until you turn it on.
+
+When something is yours to put right (Trakt needs you to sign in again, an app isn’t sending your progress, a player was left on one
+spot, or your PIN is waiting), the top of your page says so too, under **Needs a look**, whether or not notifications are on.
 - Someone asks you to watch together, and what happens in your watch sessions.
 
 That’s all. It never tells you about what’s new to watch.
