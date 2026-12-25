@@ -1421,8 +1421,8 @@ async function offered(env: Env, seat: Seat, id: string, raw: string, given: str
   for (const source of Array.isArray(shown) ? shown as Given[] : []) {const own = ownOf(source); if (own) matched.set(`o:${own}`, source); if (typeof source?.Path === 'string') matched.set(`p:${source.Path}`, source);}
   const list = (sources as Given[]).filter(source => typeof source?.Id === 'string' && !!sourceOf(source.Id as string) && source.Type !== 'Placeholder');
   // Where each comes from (streams.ts, heardOf): only their AIOMetadata asks the hub for streams, so only its answers are looked up.
-  const paths = await Promise.all(list.map(source => typeof source.Path === 'string' && source.Path ? addressKey(seat.hub, source.Path) : Promise.resolve('')));
-  const heard = seat.kind === VIA ? await heardAt(env, seat.hub, seat.person, paths.filter(Boolean)).catch(() => ({} as Record<string, Heard>)) : {};
+  const via = seat.kind === VIA, paths = await Promise.all(list.map(source => via && typeof source.Path === 'string' && source.Path ? addressKey(seat.hub, source.Path) : Promise.resolve('')));
+  const heard = via ? await heardAt(env, seat.hub, seat.person, paths.filter(Boolean)).catch(() => ({} as Record<string, Heard>)) : {};
   const v: Record<string, Known> = {}, ids: Record<string, string> = {}, addresses: Record<string, string> = {};
   list.forEach((source, n) => {
     const at = sourceOf(source.Id as string), own = ownOf(source), key = own || at, from = heard[paths[n]], size = Number(source.Size), runs = Math.round(Number(source.RunTimeTicks) / 1e7);
