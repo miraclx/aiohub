@@ -17,10 +17,8 @@ Nuvio keeps its own copy of your rows, and shows new ones after it refreshes its
 Nuvio, with a link to set up automatic refresh if your hub offers one. [Nuvio](apps.md#nuvio)
 
 ### How do a few of us share a TV without sharing profiles?
-Make a profile circle under **Connect**, then sign the TV in with the circle’s username and password (or open that circle and use its
-Quick Connect block). Everyone in the circle picks their own profile, with an optional profile PIN, and keeps their own Home, history
-and devices.
-[Profile circles](first-day.md#profile-circles)
+Make a profile circle under **Connect** and sign the TV in with it once. Everyone in it picks their own profile.
+[A TV the family shares](first-day.md#a-tv-the-family-shares)
 
 ### Where did a row go?
 A row with nothing in it for you stays out of your apps until it has something. A daily row with nothing good enough that day isn’t
