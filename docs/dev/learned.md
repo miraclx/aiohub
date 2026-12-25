@@ -1893,8 +1893,9 @@ notifications, GR the source graph, AD stream addons, TS the test suite, VR the 
     learnt again as apps are offered versions; each sitting keeps what Activity says of its own for its 180 days). Each version keeps
     its service, addon and type and when it was first offered, and each sitting the version's id and source, so how many versions
     each source offered, and how many were played, can be counted from them later.
-  - Cost: one write a title opened, as the sizes kept before; one more a stream lookup (the hashes); one read a noted report and a file
-    asked for (the record), as the reads of the sizes before.
+  - Cost: one write a title opened, and one more for the index by when it was written (`versions_at`, so the daily clearing reads only
+    what goes: tests/plans.mjs); one more a stream lookup (the hashes); the record read with the title's own read by a noted report
+    (no trip of its own between that read and the writes), and one read a file asked for, as the reads of the sizes before.
 - Measured: parsing a stream answer with streamData, made up in AIOStreams 2.38.1's shape: 100 versions (190 KB) 0.4 ms, 400 (750 KB)
   1.6 ms, Node on an M-series Mac; only answers of 512 KB or less are read (learned:L-CF-03).
 - Read from source: AIOMetadata 4.3.2, the version the live hub's user agent names (its public tag v4.3.2, 25 Dec; the local copy

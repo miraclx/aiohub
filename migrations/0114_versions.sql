@@ -8,6 +8,9 @@
 -- the latest answer held one alone. Never a file's name or address. `at`: when it was last written; gone after 30 days (worker/forget.ts),
 -- with the person, and with the hub.
 CREATE TABLE IF NOT EXISTS versions (hub TEXT NOT NULL, person TEXT NOT NULL, item TEXT NOT NULL, at INTEGER NOT NULL, items TEXT NOT NULL, PRIMARY KEY (hub, person, item)) WITHOUT ROWID;
+-- By when each was last written, for the daily clearing of those past 30 days (worker/forget.ts), which would read the whole table
+-- without it (tests/plans.mjs).
+CREATE INDEX IF NOT EXISTS versions_at ON versions (at);
 -- Sittings (worker/front.ts, note): `version_id`, the stable id of the version played (as `versions` keeps it), and `source`, where it
 -- came from in one word, for Activity beside the version in brief ("1080p · 706 MB · Torrentio"). Kept and let go with the sitting (180
 -- days). NULL: not known (no version named and several offered, nothing heard of where it came from, or a sitting from before this).
