@@ -21,6 +21,7 @@ import {PORT, query} from './local.mjs';
 // (the cron's one-person-a-run steps read everyone's to choose whom to serve next: worker/util.ts, oldestFirst).
 export const SMALL = {
   hubs: 'one row a hub',
+  d1_migrations: 'one row a migration (wrangler keeps it); read newest first, a row at a time',
   notices: 'one row a hub: where its Home changes are told',
   foryou_sync: 'one row a hub: its picks waiting to be sent',
   addon_checks: 'one row a stream source a hub added by its link, a handful a hub',
