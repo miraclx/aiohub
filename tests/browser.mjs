@@ -721,6 +721,27 @@ await owner.goto(BASE + '/#/hub'); await owner.locator('.rows .row').first().wai
     assert.equal(await noteOf(added), desc); assert.equal(await added.getByText(/Added by link/).count(), 0); await added.getByRole('button', {name: 'Remove'}).click();
     await toast(owner).filter({hasText: 'Pithos removed'}).waitFor(); await added.waitFor({state: 'detached'}); await owner.unroute('**/api/addon-name*'); await owner.waitForTimeout(900);
   }
+  // A source whose manifest says it can be configured (learned:D-AD-1): Configure opens its own page (the install link with /configure) in a
+  // new tab, and a field right there takes the new link it gives, checked as an added one is; the link itself never shown.
+  {
+    const one = 'https://tuned.example/setup-one/manifest.json', two = 'https://tuned.example/setup-two/manifest.json', asked = [];
+    await owner.route('**/api/addon-name*', route => {const sent = route.request().postDataJSON() ?? {}; asked.push([route.request().method(), sent.url]); return route.fulfill({status: 200, contentType: 'application/json', body: JSON.stringify({name: 'Tuned Streams', description: sent.url === two ? 'Made-up streams, set up again.' : 'Made-up streams with a setup page.', configurable: true})});});
+    await owner.context().route('https://tuned.example/**', route => route.fulfill({status: 200, contentType: 'text/html', body: '<p>Its setup</p>'}));
+    const field = owner.getByLabel('Addon link'); await field.fill(one); await field.press('Enter');
+    const row = owner.locator('.addons li', {hasText: 'Tuned Streams'}), configure = row.getByRole('link', {name: 'Configure'}); await configure.waitFor();
+    assert.deepEqual([await configure.getAttribute('href'), await configure.getAttribute('target')], ['https://tuned.example/setup-one/configure', '_blank']);
+    assert.equal(await row.getByText(/tuned\.example/).count(), 0, 'the link is never shown'); assert.ok(asked.every(([method]) => method === 'POST') && asked.some(([, url]) => url === one), JSON.stringify(asked));
+    const [tab] = await Promise.all([owner.context().waitForEvent('page'), configure.click()]); await tab.close();
+    const fresh = row.getByLabel('New link for Tuned Streams'); await fresh.waitFor(); assert.equal(await fresh.getAttribute('placeholder'), 'New link from tuned.example');
+    await fresh.fill('https://tuned.example/setup-two/configure'); await fresh.press('Enter'); await toast(owner).filter({hasText: 'Paste the https address of the source’s manifest.json'}).waitFor();
+    await fresh.fill(two); await fresh.press('Enter'); await toast(owner).filter({hasText: 'Tuned Streams link replaced'}).waitFor(); await fresh.waitFor({state: 'detached'});
+    const saved = () => owner.evaluate(async () => (await (await fetch('/api/state')).json()).hub.addons.filter(addon => addon.name === 'Tuned Streams').map(addon => [addon.url, addon.note]));
+    for (let n = 0; n < 50 && JSON.stringify(await saved()) !== JSON.stringify([[two, 'Made-up streams, set up again.']]); n++) await owner.waitForTimeout(100);
+    assert.deepEqual(await saved(), [[two, 'Made-up streams, set up again.']], 'the same source, its new link');
+    assert.equal(await row.getByRole('link', {name: 'Configure'}).getAttribute('href'), 'https://tuned.example/setup-two/configure');
+    await row.getByRole('button', {name: 'Remove'}).click(); await toast(owner).filter({hasText: 'Tuned Streams removed'}).waitFor(); await row.waitFor({state: 'detached'});
+    await owner.unroute('**/api/addon-name*'); await owner.context().unroute('https://tuned.example/**'); await owner.waitForTimeout(900);
+  }
   // SubSource (learned:D-SS-1), beside the debrid accounts: off until a key is given, with what it costs and where to get a key said beside
   // the field, in two short lines; once given, never shown again, only replaced or removed (asked first), and a credit to the add-on,
   // whose own note is taken out of its files (worker/cue.ts).
@@ -955,7 +976,7 @@ await guides(guest);
   const toAda = () => notifications.filter(one => one.url.endsWith('/browser-ada'));
   for (let i = 0; i < 100 && !toAda().length; i++) await new Promise(done => setTimeout(done, 50));
   await new Promise(done => setTimeout(done, 300)); assert.equal(toAda().length, 1, 'hers, one at once');
-  const kinds = ['Nearing your daily limit', 'Daily limit reached', 'Trakt needs you to sign in again', 'Trakt isn’t taking your plays', 'An app isn’t sending your progress', 'A player left paused', 'Asked to watch together', 'Your watch sessions', 'Your year in review', 'A film you saved is out'];
+  const kinds = ['Nearing your daily limit', 'Daily limit reached', 'Trakt needs you to sign in again', 'Trakt isn’t taking your plays', 'An app isn’t sending your progress', 'A player left paused', 'Asked to watch together', 'Your watch sessions', 'Your year in review', 'A film you saved is out', 'A new sign-in on your account', 'Your PIN changed by whoever runs the hub', 'Removed from a circle', 'Someone joined your circle'];
   for (const kind of kinds) assert.equal(await mine.getByRole('switch', {name: kind}).getAttribute('aria-checked'), 'true', kind);
   assert.equal(sqlLocal("SELECT count(*) AS n FROM pushes WHERE person = 'ada'")[0].results[0].n, 1);
   if (shots) await mine.screenshot({path: `${shots}/real-11b-member-push.png`});

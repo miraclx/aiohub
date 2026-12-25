@@ -7,7 +7,7 @@ import {avatarPngBytes} from '../src/avatar';
 // untouched, so video and artwork go straight from the device to where they are kept and never through here. (Some
 // poster links point at the AIOStreams host's public image cache; they carry no sign-in.)
 // Taking a token away (sign-out, pause) reaches every running copy of the Worker within about twenty seconds.
-import {AUDIO_MODES, BEHIND_AFTER, CERTS, FINISHED_AT, FINISHED_PCT, LANGUAGES, MARKS, NEAR_END, PAUSED_HEARD, PAUSED_MOST, PLAYING_HEARD, SUBTITLE_MODES, inAbout, slug, untilReset} from '../src/data';
+import {AUDIO_MODES, BEHIND_AFTER, CERTS, FINISHED_AT, FINISHED_PCT, LANGUAGES, MARKS, NEAR_END, PAUSED_HEARD, PAUSED_MOST, PLAYING_HEARD, SUBTITLE_MODES, clockSaid, inAbout, slug, untilReset} from '../src/data';
 import type {AudioMode, SubtitleMode} from '../src/data';
 import type {Env} from './util';
 import {FINISHED, endedOver} from './finished';
@@ -41,6 +41,9 @@ import {countSetRight, setRight, showAsked} from './nextup';
 import {race} from './streams';
 import type {Look} from './kept';
 import {FRESH, PATIENCE, WAIT, writable, wrote, bared, ended, failing, filled, keep, listed, look, missing, movedNow, pastEnd, playing, refuses, renewing, resumed, saysNothing, shown, standIn, stood, stoodPage, ticketOf, together, unwritten} from './kept';
+import {pushTo} from './push';
+import {signedInNote} from './members';
+import {ZONE, clockIn, knownZone} from './year';
 
 const SEEN_EVERY = 600, REMEMBER = 20_000, MOST_DEVICES = 30;
 // The headers are named one by one: in a browser, `*` does not cover Authorization.
@@ -308,8 +311,10 @@ const noted = new Map<string, number>(), seen = new Map<string, {pos: number; at
 const EVERY = 60_000, PAUSED_EVERY = 600_000, APART = 1800;
 /* The reports a paused player made since this running copy last noted it, by hub, person, title and device, and when the first came:
    they are added to the sitting (`reports`, `pace`: migrations/0063_paused_reports.sql) with the note made anyway, so a paused
-   player that reports every ten seconds is counted whole and costs no write of its own. PACE: `pace` fades over this long. */
-const resting = new Map<string, {n: number; at: number}>(), PACE = 900;
+   player that reports every ten seconds is counted whole and costs no write of its own. PACE: `pace` fades over this long.
+   So are those of a player saying it plays without moving on (learned:D-NT-2, as widened 25 Dec: a stuck "playing" report is left as a
+   paused one is), each within STILL_BY seconds of the one before it, from the second note at that spot (`still`, below). */
+const resting = new Map<string, {n: number; at: number}>(), PACE = 900, STILL_BY = 1;
 /* What a noted report did (for watching together: shared, below): the sitting it went to (`started`), whether that sitting is new, and the
    title or show it finished ('' if none). Nothing when it was not noted. */
 interface Outcome {started: number; fresh: boolean; ended: string; joined?: boolean}
@@ -336,7 +341,8 @@ async function note(env: Env, hub: string, seat: Seat, kind: 'start' | 'progress
   const flipped = kind === 'progress' && !!before && before.paused !== paused;
   // So is a report from another screen than the one this copy last heard (learned:D-PB-1): whatever it did, the title follows it now.
   const switched = !!before && before.screen !== seat.screen;
-  if (kind !== 'progress' || !paused) resting.delete(tally);
+  const rests = kind === 'progress' && (paused || (!!before && !before.paused && Math.abs(at - before.pos) <= STILL_BY));
+  if (!rests) resting.delete(tally);
   else {if (resting.size > 5000) resting.clear(); const held = resting.get(tally); resting.set(tally, {n: (held?.n ?? 0) + 1, at: held?.at ?? when});}
   // A report naming no title is passed on (the person's server may know it by more than its id) and said here, by the fields it had,
   // never their values: a play lost so is found in the logs, not guessed at (learned:L-RP-05).
@@ -350,8 +356,8 @@ async function note(env: Env, hub: string, seat: Seat, kind: 'start' | 'progress
     // (A report counted for them by a watch session carries on their latest sitting with the title on any device: their own of it,
     // stopped a moment before, goes on as one, not two: shared, ownNow.)
     // (This device by its sign-in: two of one person's with the same name are two sittings. One from before screens were kept is carried on.)
-    env.DB.prepare(`SELECT started, position, playing, paused, since, updated, parts, pauses, idle, reached, device, cut FROM sittings WHERE hub = ?1 AND person = ?2 AND item = ?3 AND (?5 OR (device = ?4 AND screen IN (?6, ''))) AND undone = 0 ORDER BY started DESC LIMIT 1`).bind(hub, seat.person, item, seat.on, counted ? 1 : 0, seat.screen),]);
-  const known = (found.results[0] ?? null) as Noted | null, latest = (sat.results[0] ?? null) as (Noted & {started: number; reached: number; device: string; cut: number}) | null;
+    env.DB.prepare(`SELECT started, position, playing, paused, since, updated, parts, pauses, idle, reached, device, cut, still FROM sittings WHERE hub = ?1 AND person = ?2 AND item = ?3 AND (?5 OR (device = ?4 AND screen IN (?6, ''))) AND undone = 0 ORDER BY started DESC LIMIT 1`).bind(hub, seat.person, item, seat.on, counted ? 1 : 0, seat.screen),]);
+  const known = (found.results[0] ?? null) as Noted | null, latest = (sat.results[0] ?? null) as (Noted & {started: number; reached: number; device: string; cut: number; still: number}) | null;
   // A file that runs longer than its listing (util.ts, pastListed): a report past the listed length by more than the margin says
   // so, and from then on the furthest second any report reached is kept (plays.over) and moved on as later ones go further. The
   // listed length itself stays as stored. `had`: how far it was known to run before this report. A tick is not a position.
@@ -415,12 +421,16 @@ async function note(env: Env, hub: string, seat: Seat, kind: 'start' | 'progress
     if (goes) {
       const got = watched({...goes, duration: length, art: '', over}, kind, at, pausedNow, stamp, before && kind !== 'start' ? before : undefined, true), from = kind === 'progress' && goes.paused === pausedNow && goes.since ? goes.since : stamp;
       // How many of its reports this pause has taken (SQLite reads the row as it was: a pause that has just begun starts from none).
-      const count = resting.get(tally), reports = !pausedNow ? 0 : goes.paused && count && count.at / 1000 >= goes.since ? count.n : 1; resting.delete(tally);
+      // Or, saying it plays, at the spot it was last noted at (`same`): since when it has been there (`still`, migrations/0111: from the
+      // note that first found it there), and its reports there from this second note on, which a move puts back to none (`carry`).
+      const same = kind === 'progress' && !pausedNow && !goes.paused && !!goes.playing && Math.abs(at - goes.position) <= STILL_BY, still = same ? goes.still || stamp : stamp;
+      const count = resting.get(tally), carry = pausedNow ? !!goes.paused : same;
+      const reports = pausedNow ? goes.paused && count && count.at / 1000 >= goes.since ? count.n : 1 : same ? count?.n ?? 1 : 0; resting.delete(tally);
       // Started (rows.ts, STARTED): this sitting came to two minutes played with this report (for their see-now list, below).
       started ||= (playedOf(goes) ?? 0) < STARTED && (playedOf({parts: got.parts, started: goes.started, updated: stamp}) ?? 0) >= STARTED;
-      return [env.DB.prepare(`UPDATE sittings SET position = ?1, playing = ?2, reports = CASE WHEN ?3 AND paused THEN reports ELSE 0 END + ?15, pace = CASE WHEN ?3 AND paused THEN pace * max(0.0, 1 - (?5 - updated) / ${PACE}.0) ELSE 0 END + ?15,
+      return [env.DB.prepare(`UPDATE sittings SET position = ?1, playing = ?2, reports = CASE WHEN ?20 THEN reports ELSE 0 END + ?15, pace = CASE WHEN ?20 THEN pace * max(0.0, 1 - (?5 - updated) / ${PACE}.0) ELSE 0 END + ?15, still = ?21,
         played = CASE WHEN ?19 THEN ?5 WHEN playing AND NOT paused THEN CASE WHEN ?5 - updated <= ${PLAYING_HEARD} THEN ?5 ELSE updated END ELSE played END,
-        paused = ?3, since = ?4, updated = ?5, place = ?6, net = ?7, parts = ?8, pauses = ?9, idle = ?10, version = coalesce(${version('?11', '?12', '?16', '?17')}, version), subtitles = coalesce(${version('?11', '?12', '?16', '?17', 'u', 'ou')}, subtitles), screen = CASE WHEN screen = '' THEN ?18 ELSE screen END WHERE hub = ?11 AND person = ?12 AND item = ?13 AND started = ?14`).bind(at, playing, pausedNow, from, stamp, where.place, where.net, kind === 'mark' ? `${got.parts.replace(/ ?marked/g, '')} marked`.trim() : got.parts, got.pauses, got.idle, hub, seat.person, item, goes.started, reports, titled, source, seat.screen, playingNow)];
+        paused = ?3, since = ?4, updated = ?5, place = ?6, net = ?7, parts = ?8, pauses = ?9, idle = ?10, version = coalesce(${version('?11', '?12', '?16', '?17')}, version), subtitles = coalesce(${version('?11', '?12', '?16', '?17', 'u', 'ou')}, subtitles), screen = CASE WHEN screen = '' THEN ?18 ELSE screen END WHERE hub = ?11 AND person = ?12 AND item = ?13 AND started = ?14`).bind(at, playing, pausedNow, from, stamp, where.place, where.net, kind === 'mark' ? `${got.parts.replace(/ ?marked/g, '')} marked`.trim() : got.parts, got.pauses, got.idle, hub, seat.person, item, goes.started, reports, titled, source, seat.screen, playingNow, carry ? 1 : 0, still)];
     }
     // A stop with no sitting under way opens none: nothing was watched just then. A tick as watched is a line of its own
     // (parts "marked"), so Activity still shows it.
@@ -431,7 +441,7 @@ async function note(env: Env, hub: string, seat: Seat, kind: 'start' | 'progress
     // One carrying on a cut sitting (`after`) begins where that one was last heard, so what played across the cut is this one's, and
     // says which it follows (for Trakt, one play across it: trakt.ts, briefRun).
     const carried = after && kind === 'progress' ? watched({...after, parts: `${after.position}-${after.position}`, duration: length, art: '', over}, kind, at, pausedNow, stamp, before, true).parts : `${at}-${at}`;
-    return [env.DB.prepare(`INSERT OR IGNORE INTO sittings (hub, person, item, started, device, position, playing, paused, since, updated, place, net, parts, reached, version, subtitles, follows, screen, played) SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?4, ?4, ?9, ?10, ?11, ?13, ${version('?1', '?2', '?14', '?15')}, ${version('?1', '?2', '?14', '?15', 'u', 'ou')}, ?16, ?17, CASE WHEN ?18 THEN ?4 ELSE 0 END WHERE NOT EXISTS (SELECT 1 FROM sittings WHERE hub = ?1 AND person = ?2 AND item = ?3 AND device = ?5 AND screen IN (?17, '') AND undone = 0 AND started > ?12)`)
+    return [env.DB.prepare(`INSERT OR IGNORE INTO sittings (hub, person, item, started, device, position, playing, paused, since, updated, place, net, parts, reached, version, subtitles, follows, screen, played, still) SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?4, ?4, ?9, ?10, ?11, ?13, ${version('?1', '?2', '?14', '?15')}, ${version('?1', '?2', '?14', '?15', 'u', 'ou')}, ?16, ?17, CASE WHEN ?18 THEN ?4 ELSE 0 END, ?4 WHERE NOT EXISTS (SELECT 1 FROM sittings WHERE hub = ?1 AND person = ?2 AND item = ?3 AND device = ?5 AND screen IN (?17, '') AND undone = 0 AND started > ?12)`)
       .bind(hub, seat.person, item, begins, seat.on, at, playing, pausedNow, where.place, where.net, kind === 'mark' ? 'marked' : carried, latest?.started ?? -1, reached, titled, source, after?.started ?? 0, seat.screen, playingNow)];
   };
   // Sittings not heard from in 180 days go, now and then (and what is left of the starts once kept, migration 0010).
@@ -2376,7 +2386,7 @@ async function circleToken(request: Request, env: Env, hub: string, found: Found
   const user = await nativeUser(env, hub, found.name, {id: target.id, jf: target.jf, name: target.alias || target.name, avatar: target.avatar}, hasPin), serverId = await serverIdFor(env, hub);
   return json(200, {User: user, SessionInfo: sessionInfoFor(user.Id, user.Name, client), AccessToken: token, ServerId: serverId});
 }
-async function signIn(request: Request, env: Env, hub: string, base: string): Promise<Response> {
+async function signIn(request: Request, env: Env, hub: string, base: string, later?: (work: Promise<unknown>) => void): Promise<Response> {
   const sent = await request.json().catch(() => ({})) as {Username?: string; Pw?: string};
   // People type their own name, or a circle's username. Capitals, spaces and punctuation do not matter.
   const username = slug(String(sent.Username ?? '')), wrong = json(401, {Message: 'Invalid username or password'});
@@ -2387,7 +2397,7 @@ async function signIn(request: Request, env: Env, hub: string, base: string): Pr
   if (person) {
     const signin = await getSecret<{password: string}>(env, hub, person.id, 'signin');
     if (!signin || !await same(String(sent.Pw ?? ''), signin.password)) {await failed(env, key); return wrong;}
-    return letIn(env, hub, {id: person.id, jf: person.jf, name: person.alias || person.name, avatar: person.avatar}, clientOf(request), whereOf(request, env), base);
+    return letIn(env, hub, {id: person.id, jf: person.jf, name: person.alias || person.name, avatar: person.avatar}, clientOf(request), whereOf(request, env), base, {later});
   }
   // A circle login is only a gate: it answers with a short-lived gate token and a placeholder user, never a device or a playable seat.
   const circle = await env.DB.prepare('SELECT id, name, login, pass FROM circles WHERE hub = ? AND login = ?').bind(hub, username).first<{id: string; name: string; login: string; pass: string}>();
@@ -2397,6 +2407,16 @@ async function signIn(request: Request, env: Env, hub: string, base: string): Pr
   const display = circle.name.trim().toLowerCase() === username ? `${circle.name} circle` : circle.name, user = gateUser(circle, display, serverId);
   return json(200, {User: user, SessionInfo: sessionInfoFor(user.Id, user.Name, client), AccessToken: token, ServerId: serverId});
 }
+/* A new sign-in as them, told on their devices with "A new sign-in on your account" on (members.ts, signedInNote; learned:D-NT-4): the app
+   and the device's name as Connect lists them, and when, in the hub's time zone (year.ts, ZONE; "UTC" said when none is known). Whether or
+   not they are paused: it is about their account, not playing. FIRST_QUIET: a profile's first app within this long of its making is them
+   setting up, not news. */
+const FIRST_QUIET = 86400;
+async function signedInTold(env: Env, hub: string, person: string, client: {app: string; name: string}, at: number) {
+  const zone = knownZone((await env.DB.prepare("SELECT items FROM rows_cache WHERE hub = ? AND person = '#hub' AND kind = ?").bind(hub, ZONE).first<{items: string}>())?.items);
+  const clock = `${clockSaid(clockIn(zone)(at).minutes)}${zone ? '' : ' UTC'}`;
+  await pushTo(env, hub, person, {...signedInNote(client.app, client.name, clock), ttl: 86400, urgency: 'high'}, undefined, 'signin', {key: `signin ${client.app} · ${client.name}`});
+}
 /* Lets one app in as a person: its own token, a line under Connect, and the sign-in answer a Jellyfin app expects. An app that signs in
    again from a device id of its own replaces its earlier line, as Jellyfin does. A device id another person in the hub has a line under
    too is no one install's (Nuvio sends the same one from every install), so a new sign-in with it is a line of its own and the person's
@@ -2404,7 +2424,7 @@ async function signIn(request: Request, env: Env, hub: string, base: string): Pr
    A circle profile switch passes `replace`: the old token's row is removed and its ref, creation time, device and app are moved to the new
    person and token, so a TV stays one line and the old token stops working at once. */
 async function letIn(env: Env, hub: string, person: {id: string; jf: string; name: string; avatar?: string | null}, client: {device: string; name: string; app: string}, where: {place: string; net: string}, base: string,
-  extra: {circle?: string; replace?: {id: string; ref: string; created: number}; reuse?: {token: string; id: string; ref: string; created: number}} = {}): Promise<Response> {
+  extra: {circle?: string; replace?: {id: string; ref: string; created: number}; reuse?: {token: string; id: string; ref: string; created: number}; later?: (work: Promise<unknown>) => void} = {}): Promise<Response> {
   const via = await getSecret<Upstream>(env, hub, person.id, VIA), kind = via ? VIA : 'upstream', upstream = via ?? await getSecret<Upstream>(env, hub, person.id, 'upstream');
   if (!upstream) return json(401, {Message: 'This profile is not ready to play yet'});
   const answer = upstream.auth ? JSON.parse(upstream.auth) as Answer : await mint(env, hub, person.id, person.jf, upstream, kind);
@@ -2417,6 +2437,12 @@ async function letIn(env: Env, hub: string, person: {id: string; jf: string; nam
       .bind(person.id, extra.circle ?? '', client.device, client.app, client.name, at, where.place, where.net, extra.reuse.id, hub).run();
   } else {
     if (extra.replace) seats.delete(extra.replace.id);
+    // A sign-in as them that is new (learned:D-NT-4): this device not signed in as them already (a device id of theirs signing in again
+    // while it still is replaces its own line, and is no news). Not a circle's profile switch (`replace`, `reuse`): someone at a shared TV
+    // picking a profile, every evening. Nor the first app they connect within a day of their profile being made: that is them setting up.
+    const fresh = extra.later && !extra.replace ? await env.DB.prepare(`SELECT EXISTS (SELECT 1 FROM devices WHERE hub = ?1 AND person = ?2 AND device = ?3 AND ?3 <> '') AS had,
+      EXISTS (SELECT 1 FROM devices WHERE hub = ?1 AND person = ?2) AS any, (SELECT created FROM people WHERE hub = ?1 AND id = ?2) AS made`).bind(hub, person.id, client.device).first<{had: number; any: number; made: number | null}>() : null;
+    if (fresh && !fresh.had && (fresh.any || at - (fresh.made ?? 0) >= FIRST_QUIET)) extra.later!(signedInTold(env, hub, person.id, client, at));
     await env.DB.batch([
       ...(extra.replace ? [env.DB.prepare('DELETE FROM devices WHERE id = ? AND hub = ?').bind(extra.replace.id, hub)] : []),
       ...(client.device ? [env.DB.prepare('DELETE FROM devices WHERE hub = ?1 AND person = ?2 AND device = ?3 AND NOT EXISTS (SELECT 1 FROM devices o WHERE o.hub = ?1 AND o.device = ?3 AND o.person <> ?2)').bind(hub, person.id, client.device)] : []),
@@ -2437,7 +2463,7 @@ async function letIn(env: Env, hub: string, person: {id: string; jf: string; nam
 
 /* Quick Connect. The TV starts a request and shows its code; whoever types that code on the site decides who the TV becomes. */
 const quickView = (row: {code: string; person: string | null; circle?: string; device: string; app: string; name: string}, secret: string) => ({Authenticated: !!row.person, Secret: secret, Code: row.code, DeviceId: row.device, DeviceName: row.name, AppName: row.app, AppVersion: '', DateAdded: new Date().toISOString()});
-async function quick(request: Request, env: Env, hub: string, url: URL, lower: string, base: string): Promise<Response> {
+async function quick(request: Request, env: Env, hub: string, url: URL, lower: string, base: string, later?: (work: Promise<unknown>) => void): Promise<Response> {
   if (lower === '/quickconnect/initiate') {
     // Counted per address and hub on its own, so starting Quick Connect never uses up anyone's sign-in tries.
     const key: [string, number][] = [[`quick-start:${hub}:${request.headers.get('cf-connecting-ip') ?? 'local'}`, 20]];
@@ -2460,7 +2486,7 @@ async function quick(request: Request, env: Env, hub: string, url: URL, lower: s
     if (!still) return json(401, {Message: 'Not approved'});
   }
   await env.DB.prepare('DELETE FROM quick WHERE secret = ?').bind(await sha(secret)).run();
-  return letIn(env, hub, {id: person.id, jf: person.jf, name: person.alias || person.name, avatar: person.avatar}, {device: row.device, app: row.app, name: row.name}, whereOf(request, env), base, row.circle ? {circle: row.circle} : {});
+  return letIn(env, hub, {id: person.id, jf: person.jf, name: person.alias || person.name, avatar: person.avatar}, {device: row.device, app: row.app, name: row.name}, whereOf(request, env), base, {...(row.circle ? {circle: row.circle} : {}), later});
 }
 
 export async function front(request: Request, site: Env, ctx: ExecutionContext, url: URL, code: string, path: string): Promise<Response> {
@@ -2481,10 +2507,10 @@ export async function front(request: Request, site: Env, ctx: ExecutionContext, 
   // browser keeps the part after # through the redirect, and the hub code rides along.
   if (lower === '/web' || lower.startsWith('/web/')) return new Response(null, {status: 302, headers: {location: `${url.origin}/?tv=${encodeURIComponent(code)}`, 'cache-control': 'no-store'}});
   if (lower === '/quickconnect/enabled') return json(200, true);
-  if (lower === '/quickconnect/initiate' || lower === '/quickconnect/connect' || (lower === '/users/authenticatewithquickconnect' && request.method === 'POST')) return quick(request, env, hub, url, lower, base);
+  if (lower === '/quickconnect/initiate' || lower === '/quickconnect/connect' || (lower === '/users/authenticatewithquickconnect' && request.method === 'POST')) return quick(request, env, hub, url, lower, base, work => ctx.waitUntil(logged('signed in', work)));
   if (lower.startsWith('/quickconnect/') || /^\/users\/([^/]+\/)?password$/.test(lower) || lower === '/users/new') return json(403, {Message: 'Not available here'});
   if (lower === '/users/public') return json(200, []);
-  if (lower === '/users/authenticatebyname' && request.method === 'POST') return signIn(request, env, hub, base);
+  if (lower === '/users/authenticatebyname' && request.method === 'POST') return signIn(request, env, hub, base, work => ctx.waitUntil(logged('signed in', work)));
   // Each profile's picture, for the apps that show one (Odin, AIOStreams' sign-in picker, any Jellyfin app): /Users/{id}/Images/Primary,
   // /UserImage?userId=…, and /Users/Me/Images/Primary with the caller's token.
   if (request.method === 'GET' && (lower === '/userimage' || /^\/users\/[^/]+\/images\/primary(?:\/\d+)?$/.test(lower))) {

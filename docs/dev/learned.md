@@ -26,7 +26,7 @@ Ids: `L-` something learned, `D-` a decision by the owner; then the area (DL dow
 MD MDBList, AM AIOMetadata, CF hosting, CO request and database cost, PL player state, PX pictures, AC Activity, FO failover, PK picks,
 HM Home editing, RW Home rows, SH lists shared with the hub, RF the refresher, SS subtitle sources, PE people in a hub, LM content
 limits, NT notifications, ST the manager's Status page, WT watching together, PB playback across someone's devices, AU audio, UI the words on the site and in
-notifications, GR the source graph, TS the test suite, VR the right file first, YR a year in review) and a number. Confidence: measured
+notifications, GR the source graph, AD stream addons, TS the test suite, VR the right file first, YR a year in review) and a number. Confidence: measured
 (seen in logs or the database, with how many cases), read from source, told by the owner, or inferred. Times are UTC, 2026.
 
 ## Downloads and file reads
@@ -1018,7 +1018,21 @@ notifications, GR the source graph, TS the test suite, VR the right file first, 
   upkeep reads pausedSql itself (worker/kept.ts, DUE), with no change in what it does.
 - Amended 20 Dec, by the owner (learned:D-NT-3): "what is out or new to watch" stays a tracker's, but for one thing: a film they put on
   their own watchlist becoming one they can play is something they asked for, told once ("<title> Is Now Available").
-- Code: `worker/members.ts`, `worker/needs.ts`, `worker/util.ts` (pausedSql, pausedOf), `src/data.ts` (pausedOf, needsOf), `worker/front.ts` (seatFor), `worker/kept.ts` (DUE), `worker/api.ts` (needsNow, Usage `players`, `paused`), `worker/push.ts` (pushTo, turnedOff), `src/data.ts` (MEMBER_KINDS, spanSaid), `src/push.tsx` (ThisDevice, PushOffer)
+- Amended 25 Dec, by the owner, after a player went untold (evidence below): a player is left once its reports have kept one spot for
+  over 30 minutes (LEFT), paused or saying it plays (a stuck "playing" report counts too: front.ts keeps since when a playing sitting's
+  noted position has stayed put, `still`, migrations/0111, and counts its reports there as a paused one's are), and still reports often.
+  It is told once for each player and each time it is left (the key holds when it came to rest), at the first of two moments: the limit's
+  rule as before (only with a daily limit and not past it), or once it has been left 2 hours (LONG) whatever their limit, so someone with
+  none hears too. Two left at once are each told: `paused` no longer keeps to one of the kind a day. Stuck: "Strand on your Mac has been
+  stopped at the same spot for 3 hours."; no limit left to save (none, or past it): "Leave the player if you’re done; you’ll pick up where
+  you left off." The manager's line keeps its own rule.
+- Evidence (23 to 24 Dec, prod, read 25 Dec): a member's Strand on a Mac paused at 22:17 UTC and reported about every 11.5 s until 15:55
+  the next day (5,527 reports), against a daily limit of 12,000; their own device had notifications on and took every other send ('ok').
+  At that pace a player uses at most about 7,500 a day, so `usesUp` (members.ts) never held from 22:32 (1 h 43 min to the reset) through
+  the morning, the full 12,000 coming back at 00:00 UTC. By 14:45 it did (their 80% line went then), but at 13:45 the same person's
+  paused Odin, on another Mac since 13:27, had been told, and `pick` sends one line of a kind a person a day, so Strand's was never
+  sent. Measured: the hub's kept `told` and `last` keys, the sittings and requests_people rows (counts only).
+- Code: `worker/members.ts`, `worker/needs.ts`, `worker/util.ts` (pausedSql, pausedOf), `src/data.ts` (pausedOf, needsOf), `worker/front.ts` (seatFor, note: `still`), `worker/kept.ts` (DUE), `worker/api.ts` (needsNow, Usage `players`, `paused`, sittingsOf `often`), `worker/push.ts` (pushTo, turnedOff), `src/data.ts` (MEMBER_KINDS, spanSaid), `src/push.tsx` (ThisDevice, PushOffer), `migrations/0111_sittings_still.sql`
 - Home: [features.md](features.md), Notifications; [PRIVACY.md](../../PRIVACY.md), Notifications.
 
 ### D-NT-3 A film saved before it was out: told once, when it can be played
@@ -1044,6 +1058,44 @@ notifications, GR the source graph, TS the test suite, VR the right file first, 
 - Code: `worker/available.ts`, `worker/rows.ts` (watchlistFilms), `worker/ahead.ts` (homeOf: `a`, `n`), `worker/steps.ts`,
   `worker/api.ts` (availableQuery), `src/data.ts` (MEMBER_KINDS), `src/pages.tsx` (Background work), `tests/api.test.mjs`
 - Home: [features.md](features.md), Notifications; [PRIVACY.md](../../PRIVACY.md), Notifications.
+
+### D-NT-4 A member is told of their account and their circles
+- Decided: 25 Dec, by the owner.
+- Reason: someone signing in as them, or their PIN or circles changed by someone else, is about their account's safety or their say in
+  who opens their profile: they must be able to act on it, and only they can tell whether it was them.
+- Rule: four kinds, each with its own switch (src/data.ts, MEMBER_KINDS), told whether or not they are paused (none is about playing):
+  - A new sign-in on your account (`signin`): a player app signing in as them (front.ts, letIn) from a device not signed in as them
+    already, with a password or Quick Connect: "Odin on Living Room TV signed in as you at 9:40 PM. Not you? Rotate your app password under
+    Connect." The app and the device's name as Connect lists them (no article: a device's name may be "Ada’s iPhone"); the time in the hub's
+    time zone (the one its manager's page last said, as the year in review goes by), with "UTC" after it when none is known. Not a circle's
+    profile switch on a shared TV (every evening, and nobody's password), and not the first app a profile connects within a day of its
+    making (FIRST_QUIET: that is them setting up; the owner's "moments after they created their profile", taken as a day).
+  - Your PIN changed by whoever runs the hub (`pin`): set or changed, "Your profile PIN was changed. Whoever runs the hub set a new PIN on
+    your profile; ask them for it, or set your own under Connect."; taken off (only when there was one), "Your profile PIN was removed.
+    Whoever runs the hub took the PIN off your profile, so anyone at a shared TV can now open it. Set a new one under Connect." Never their
+    own change. "Under Connect", where the PIN is (Profile circles), not the owner's draft "under Profile", which no page is called.
+  - Removed from a circle (`circle-out`): taken out by someone else, never leaving it themselves: "You’re no longer in Living Room. Ada
+    removed you from the circle, so your profile isn’t offered on its devices any more.", or "Whoever runs the hub removed you ...". Not
+    "your devices went back to its profile picker": the owner found it unclear.
+  - Someone joined your circle (`circle-in`), to each of its managers but the one who came in: by an invitation, "Ben joined Living Room.
+    Ben accepted the invitation and can now pick their profile on the circle’s devices." (no pronoun the hub doesn't know: the name again,
+    and "their" for the profile; "the invitation", as another manager may have sent it); added directly by whoever runs the hub, "Ben was
+    added to Living Room." A join by a circle's link or code is not an invitation accepted and says nothing.
+- Code: `worker/members.ts` (signedInNote, PIN_NOTES, circleOutNote, circleInNote), `worker/front.ts` (letIn, signedInTold, FIRST_QUIET),
+  `worker/api.ts` (the person's `pin`, a circle's `join` and `members`, circleIn), `src/data.ts` (MEMBER_KINDS), `tests/api.test.mjs`
+- Home: [features.md](features.md), Notifications; [PRIVACY.md](../../PRIVACY.md), Notifications.
+
+### D-NT-5 Every notification sent is kept 30 days
+- Decided: 25 Dec, by the owner ("keep a record of sent notifications").
+- Rule: each notification the hub sends (to a member's or the manager's devices, and the manager's address) is a row of notes_sent
+  (migrations/0112): the hub, the person (the manager's '#hub'), its kind, the line it told (`key`, '' for none), its title and words,
+  when, and how many places it went through and how many failed. Written beside the devices' own results (push.ts, pushTo; for the
+  manager's lines failover.ts, send, with the address's answer; never the code that proves an address). Kept 30 days, pruned by the
+  daily clearing (forget.ts, its Background work row "Clearing old activity" says so); not in a backup; gone with the person or the hub.
+  Internal: no page shows it yet. Never an address, a device's keys or a sign-in.
+- Code: `worker/push.ts` (noteSent, pushTo), `worker/failover.ts` (send, sendAddress), `worker/forget.ts` (NOTES_KEEP), `worker/backup.ts` (PLACES),
+  `worker/api.ts` (removePerson, hub deletion), `src/pages.tsx` (Background), `migrations/0112_notes_sent.sql`
+- Home: [PRIVACY.md](../../PRIVACY.md), Notifications.
 
 ## People in a hub
 
@@ -2840,3 +2892,19 @@ notifications, GR the source graph, TS the test suite, VR the right file first, 
   service worker keeps the device's: its notifications are dated by the run's clock in the test).
 - Code: `tests/entry.ts` (shifted, the sql route), `tests/local.mjs` (offMidnight), `worker/trakt.ts` (forgetPause), `tests/browser.mjs`
   (newContext, resetShown), `tests/api.test.mjs`, `tests/aiom.test.mjs`
+
+## Stream addons
+
+### D-AD-1 A configurable source offers Configure, and its new link replaces the old through the same checks
+- Decided: 25 Dec, by the owner.
+- Reason: an addon whose setup lives in its install link (most Stremio addons) gives a new link each time it is configured; without a
+  way in, the manager removed and added it again, losing who had it on.
+- Rule: a custom stream source whose manifest says `behaviorHints.configurable: true` (only true; read by api.ts, addon-name) shows
+  Configure under the hub's Sources: its install link with `/configure` in place of `/manifest.json` (and what follows it), in a new tab,
+  and right there a field for the new link it gives, checked as an added link is (an https manifest.json, the manifest read for its name
+  and description, the hub's save validating it again), the source keeping its id, so its place and who has it on stay; a toast says it.
+  The link is never shown (the field names its host) nor logged: the page sends it in a request's body (`POST /api/addon-name`), since an
+  address asked for is logged with the request; `GET ?url=` stays for a page from before. Built-in sources have no link and offer none.
+  Avatar sources are galleries, not addons, and offer none.
+- Code: `src/settings.tsx` (SourcesEditor, addonMeta, configureOf), `worker/api.ts` (addon-name), `worker/util.ts` (ADDONS_VIA), `tests/api.test.mjs`, `tests/browser.mjs`
+- Home: [features.md](features.md), Custom sources by manifest URL; [running-your-hub.md](../running-your-hub.md).

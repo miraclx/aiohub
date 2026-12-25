@@ -193,7 +193,8 @@ under **Playback**.
 notification is on. Once you’re past it, you can still browse, and each title says how long until you can play again. Limits start
 again at midnight UTC. Your page says how long until then, rather than a clock time.
 
-A player left paused still counts towards a daily limit. Close it, and you’ll pick up where you left off.
+A player left paused, or one stuck on the same spot, still counts towards a daily limit. Close it, and you’ll pick up where you left off.
+If you have notifications on, the hub tells you once when a player has been left a while.
 
 ---
 

@@ -202,22 +202,29 @@ const heldBy = (hub: Hub, debrid: string, item: string) => {
   return names.length < 2 ? names[0] ?? '' : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`;
 };
 /* A source added by its manifest link is named and described by the manifest, falling back to its host only when the manifest
-   cannot be read. Its row shows the description: Remove already says it was added by link. */
-interface AddonMeta {name: string; description: string}
+   cannot be read. Its row shows the description: Remove already says it was added by link. `configurable`: the manifest says the
+   addon has a page of its own to change its setup (behaviorHints.configurable), so its row offers Configure. The link goes in the
+   request's body, never its address: an install link can hold the addon's setup and keys (worker/api.ts, addon-name). */
+interface AddonMeta {name: string; description: string; configurable: boolean}
 const addonMetas = new Map<string, AddonMeta>();
 async function addonMeta(url: string, fallback: string): Promise<AddonMeta> {
   const known = addonMetas.get(url);
   if (known) return known;
   try {
-    const response = await fetch(`/api/addon-name?url=${encodeURIComponent(url)}`, {headers: {accept: 'application/json'}, signal: AbortSignal.timeout(10000)});
-    if (!response.ok) return {name: fallback, description: ''};
-    const got = await response.json() as {name?: unknown; description?: unknown};
+    const response = await fetch('/api/addon-name', {method: 'POST', headers: {accept: 'application/json', 'content-type': 'application/json'}, body: JSON.stringify({url}), signal: AbortSignal.timeout(10000)});
+    if (!response.ok) return {name: fallback, description: '', configurable: false};
+    const got = await response.json() as {name?: unknown; description?: unknown; configurable?: unknown};
     const name = typeof got?.name === 'string' ? got.name.trim().slice(0, 80) : '', description = typeof got?.description === 'string' ? got.description.trim().slice(0, 240) : '';
-    const found = {name: name || fallback, description};
+    const found = {name: name || fallback, description, configurable: got?.configurable === true};
     if (name || description) addonMetas.set(url, found);
     return found;
-  } catch {return {name: fallback, description: ''};}
+  } catch {return {name: fallback, description: '', configurable: false};}
 }
+/* A link pasted for a source, as it is taken: a stremio:// one as its https address. Its host, said where the page names it. */
+const addonLink = (text: string) => text.trim().replace(/^stremio:\/\//, 'https://'), ADDON_LINK = /^https:\/\/\S+\/manifest\.json(\?\S*)?$/;
+const addonHost = (url: string) => url.replace(/^https?:\/\//, '').split('/')[0];
+/* Where a configurable addon changes its setup: its install link with /configure in place of /manifest.json (and what follows it). */
+const configureOf = (url: string) => url.replace(/\/manifest\.json(\?.*)?$/, '/configure');
 const OLD_ADDON_NOTE = /^Added by link\.(?: Remove it under Hub\.)?$/;
 const addonNote = (description: string, level: Scope['level'], fallback: string) => description ? level === 'hub' ? description : `${description} Remove it under Hub.` : fallback;
 export function SourcesEditor({hub, resolved: {values, from}, scope, set, reset, update, toast, live, mine}: EditorProps) {
@@ -228,6 +235,31 @@ export function SourcesEditor({hub, resolved: {values, from}, scope, set, reset,
   const [ask, setAsk] = useState<{title: string; body: string; action: string; yes: () => void} | null>(null);
   // Custom sources saved before manifests described themselves still say "Added by link."; read their description once here.
   const [described, setDescribed] = useState<Record<string, string>>({});
+  // Which custom sources' manifests say they can be configured, by link (read once each, for the manager, who can change them), and the
+  // one whose Configure was opened, with the new link being pasted for it.
+  const [configurable, setConfigurable] = useState<Record<string, boolean>>({}), [configuring, setConfiguring] = useState(''), [newLink, setNewLink] = useState('');
+  useEffect(() => {
+    let on = true;
+    if (scope.level === 'hub') for (const addon of hub.addons) {
+      const url = addon.url;
+      if (!addon.custom || !url || Object.hasOwn(configurable, url)) continue;
+      void addonMeta(url, addon.name).then(meta => {if (on) setConfigurable(was => Object.hasOwn(was, url) ? was : {...was, [url]: meta.configurable});});
+    }
+    return () => {on = false;};
+  }, [hub.addons, configurable, scope.level]);
+  // The new link its configure page gave, in place of the old one: checked as an added one is (an https manifest.json, its manifest read
+  // for its name and description), the source keeping its place and who has it on.
+  const replace = (addon: Hub['addons'][number]) => {
+    const url = addonLink(newLink); if (!url || adding) return;
+    if (!ADDON_LINK.test(url)) return toast('Paste the https address of the source’s manifest.json');
+    if (url === addon.url) {setConfiguring(''); setNewLink(''); return toast(`${addon.name} already has that link`);}
+    setAdding(true);
+    void addonMeta(url, addonHost(url)).then(meta => {
+      const fallback = 'Added by link.';
+      update(next => {const one = next.addons.find(item => item.id === addon.id); if (one) Object.assign(one, {name: meta.name, note: addonNote(meta.description, scope.level, fallback), url});});
+      setConfigurable(was => ({...was, [url]: meta.configurable})); setConfiguring(''); setNewLink(''); toast(`${meta.name} link replaced`);
+    }).finally(() => setAdding(false));
+  };
   useEffect(() => {
     let on = true;
     for (const addon of hub.addons) {
@@ -265,13 +297,18 @@ export function SourcesEditor({hub, resolved: {values, from}, scope, set, reset,
         <ul className="addons">{hub.addons.map(addon => {
           const absent = !!hub.missing?.includes(addon.id), on = !absent && (addon.locked || values.sources.includes(addon.id));
           const note = absent ? 'Not offered by your AIOStreams server.' : shipped.find(item => item.id === addon.id)?.note ?? (addon.custom && described[addon.id] ? addonNote(described[addon.id], scope.level, addon.note ?? '') : addon.note);
-          return <li key={addon.id}><div><strong>{addon.name}</strong><small>{note}{addon.custom && scope.level === 'hub' && <> <button type="button" className="link" onClick={() => {update(next => {next.addons = next.addons.filter(item => item.id !== addon.id); const drop = (target: {sources?: string[]}) => {if (target.sources) target.sources = target.sources.filter(item => item !== addon.id);}; drop(next.defaults); next.groups.forEach(group => drop(group.settings)); next.people.forEach(person => drop(person.settings));}); toast(`${addon.name} removed`);}}>Remove</button></>}</small></div>
+          // Configure (a manifest that says it can be): its own page in a new tab, and here a field for the new link it gives.
+          const configure = addon.custom && scope.level === 'hub' && !!addon.url && configurable[addon.url];
+          return <li key={addon.id}><div><strong>{addon.name}</strong><small>{note}{configure && <> <a className="link" href={configureOf(addon.url!)} target="_blank" rel="noreferrer" onClick={() => {setConfiguring(addon.id); setNewLink('');}}>Configure</a></>}{addon.custom && scope.level === 'hub' && <> <button type="button" className="link" onClick={() => {update(next => {next.addons = next.addons.filter(item => item.id !== addon.id); const drop = (target: {sources?: string[]}) => {if (target.sources) target.sources = target.sources.filter(item => item !== addon.id);}; drop(next.defaults); next.groups.forEach(group => drop(group.settings)); next.people.forEach(person => drop(person.settings));}); toast(`${addon.name} removed`);}}>Remove</button></>}</small>
+            {configure && configuring === addon.id && <><small className="muted">Change its setup on the page that opened, then paste the new link it gives you here.</small>
+              <form className="field-row" onSubmit={event => {event.preventDefault(); replace(addon);}}><input aria-label={`New link for ${addon.name}`} placeholder={`New link from ${addonHost(addon.url!)}`} value={newLink} onChange={event => setNewLink(event.target.value)} autoComplete="off" autoFocus/>
+                <button className="ghost small" disabled={adding || !newLink.trim()}>Save</button><button type="button" className="link small" onClick={() => {setConfiguring(''); setNewLink('');}}>Cancel</button></form></>}</div>
           <Switch label={addon.name} checked={on} disabled={addon.locked || absent} onChange={value => set('sources', value ? [...values.sources, addon.id] : values.sources.filter(item => item !== addon.id))}/></li>;
         })}</ul>
         <form className="field-row" onSubmit={event => {
-          event.preventDefault(); const text = link.trim(); if (!text || adding) return;
-          const url = text.replace(/^stremio:\/\//, 'https://'), host = url.replace(/^https?:\/\//, '').split('/')[0], id = `custom-${hash(url)}`;
-          if (!/^https:\/\/\S+\/manifest\.json(\?\S*)?$/.test(url)) return toast('Paste the https address of the source’s manifest.json');
+          event.preventDefault(); const url = addonLink(link); if (!url || adding) return;
+          const host = addonHost(url), id = `custom-${hash(url)}`;
+          if (!ADDON_LINK.test(url)) return toast('Paste the https address of the source’s manifest.json');
           setAdding(true);
           void addonMeta(url, host).then(meta => {
             const fallback = scope.level === 'hub' ? 'Added by link.' : 'Added by link. Remove it under Hub.';

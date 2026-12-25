@@ -9,8 +9,9 @@
    is about, the same however its words change), so it is never sent again while it stays, nor within a day of going if it comes back.
    The first look at a hub (no row yet) notes what is there and sends nothing: those lines are not new, and are on the page already.
    A member with notifications on a device is told their own lines in the same look (members.ts: their daily limit near or reached,
-   Trakt to sign in to again, an app that stopped reporting plays, a player of theirs left paused that would use up the rest of their limit), each kind
-   at most once a day, to the devices with that kind on.
+   Trakt to sign in to again, an app that stopped reporting plays, a player of theirs left on one spot: members.ts), each kind
+   at most once a day (a left player once for each time it is left), to the devices with that kind on. Each one sent is kept 30 days
+   (push.ts, noteSent: to whom, its kind and key, what it said, how many places it reached).
    Where it runs: the cron, beside the steps (index.ts), only for hubs whose manager has notifications on (a device of theirs with Web
    Push, push.ts, or a confirmed notification address), or a member a device, a hub's turn every EVERY
    seconds at most, HUBS hubs a run, SENDS lines a hub a look (the rest wait for the next). A look reads the hub as its page would (one
@@ -52,7 +53,7 @@ export async function needsTold(site: Env, time = Date.now()): Promise<boolean> 
       if (sends >= SENDS) continue;
       sends++;
       // (The hub's own line, at its daily budget, names nobody; someone's who left names them itself: "Ada left the hub.")
-      const result = await send(env, hub.id, 'needs', need.person.id === HUB_OWNER || need.left ? need.text : `${need.person.name}: ${need.text}`);
+      const result = await send(env, hub.id, 'needs', need.person.id === HUB_OWNER || need.left ? need.text : `${need.person.name}: ${need.text}`, key);
       if (result !== 'off') told[key] = at;
     }
     // The members with a device on: their own lines (members.ts), each kind to the devices that have it on.
@@ -60,7 +61,7 @@ export async function needsTold(site: Env, time = Date.now()): Promise<boolean> 
     const chosen = pick(lines, kept.members ?? {}, at), sent = chosen.send.slice(0, MEMBER_SENDS);
     for (const line of chosen.send.slice(MEMBER_SENDS)) {delete chosen.kept.told[`${line.person} ${line.key}`]; delete chosen.kept.last[`${line.person} ${line.kind}`];}
     // (The limits' kept six hours, a paused player's one: arriving later, it may be long closed and the line no longer true.)
-    for (const line of sent) await pushTo(env, hub.id, line.person, {title: line.title, body: line.body, open: line.open, ttl: line.kind === 'near' || line.kind === 'limit' ? 6 * 3600 : line.kind === 'paused' ? 3600 : DAY, urgency: 'normal'}, undefined, line.kind);
+    for (const line of sent) await pushTo(env, hub.id, line.person, {title: line.title, body: line.body, open: line.open, ttl: line.kind === 'near' || line.kind === 'limit' ? 6 * 3600 : line.kind === 'paused' ? 3600 : DAY, urgency: 'normal'}, undefined, line.kind, {key: line.key});
     const keep = Object.keys(chosen.kept.told).length || Object.keys(chosen.kept.last).length ? {members: chosen.kept} : {};
     await env.DB.prepare('INSERT INTO rows_cache (hub, person, kind, at, items) VALUES (?, ?, ?, ?, ?) ON CONFLICT (hub, person, kind) DO UPDATE SET at = excluded.at, items = excluded.items').bind(hub.id, HUB_OWNER, NEEDS, at, JSON.stringify({told, ...keep})).run();
   }

@@ -8,31 +8,38 @@
      your progress. Check it’s up to date."
    - refused: Trakt refused their own account in the last day (`refused`, its status: trakt.ts, ACCOUNT_REFUSED), so it isn't taking their
      plays: locked (423), or a list or their watchlist full (420). Theirs alone to put right, so them alone (owner, 11 Dec: learned:D-ST-2).
-   - paused: a player of theirs left paused and still reporting often (api.ts, sittingsOf: the manager's own rule for `used`, so a sleeping
-     Mac, waking to report once in a while, is never said, but from the first report, not from 1,000), for 15 minutes or more (SETTLED), that
-     at the pace it has kept would use up what is left of their daily limit before it starts again (00:00 UTC). Only with a daily limit and
-     not past it (`limit` says that): with none, nothing of theirs is used up, and the hub's budget is never theirs to hear of
-     (learned:D-UI-1); the manager's line says it. Keyed by device as `silent` is: "Strand on your Mac has been paused for 4 hours. Leave
-     the player to save your daily limit; you’ll pick up where you left off." Leave the player, not close the app: only the player screen
-     reports (owner, 12 Dec: learned:D-NT-2). How long in whole hours, or minutes under one (src/data.ts, spanSaid).
-     Its pace is the pause's own: its reports over its length to when it was last heard. Not the quarter hour's fading count (`pace`), which
-     is written only with a note, once in ten minutes, so it reads higher or lower by where the last note fell; the pause's average moves
-     little from one look to the next, and the quarter hour has said already that it still reports often.
+   - paused: a player of theirs left (owner, 25 Dec: learned:D-NT-2): its reports have kept the same spot for over LEFT (30 minutes),
+     paused or saying it plays (a stuck "playing" report counts too: front.ts, `still`), and it still reports often (api.ts, sittingsOf:
+     the manager's own rule for `used`, so a sleeping Mac, waking to report once in a while, is never said, but from the first report, not
+     from 1,000). Told once for each player and each time it is left (its key holds when it came to rest), at the first of two moments:
+     when, at the pace it has kept, it would use up what is left of their daily limit before it starts again (00:00 UTC; only with a
+     daily limit and not past it), or when it has been left LONG (2 hours) whatever their limit, so someone with none hears too. Its pace
+     is its own: its reports at that spot over how long it has been there, to when it was last heard. Not the quarter hour's fading count
+     (`pace`), which is written only with a note, so it reads higher or lower by where the last note fell. Keyed by device and rest, so
+     two players left at once are each told (the day's one-of-a-kind does not hold here: on 24 Dec a paused Odin's notice kept a paused
+     Strand's from going out for a day). "Strand on your Mac has been paused for 4 hours. Leave the player to save your daily limit;
+     you’ll pick up where you left off.", or "has been stopped at the same spot for" when it says it plays; with no daily limit left to
+     save (none, or past it), "Leave the player if you’re done; you’ll pick up where you left off." (the hub's budget is never theirs to
+     hear of: learned:D-UI-1). Leave the player, not close the app: only the player screen reports (owner, 12 Dec). How long in whole
+     hours, or minutes under one (src/data.ts, spanSaid).
    Not while they play nothing (`paused`: Pause playing, theirs or their group's, or they left: the one rule, util.ts, pausedOf,
    beside the seat's pausedSql), and never about any of it: every kind here is about playing, and a group's pause is a pause too.
-   Each kind at most once a day for each person (by `last`, the kind's last send); the two limits once a UTC day (their key holds the
-   day); the others once while they stay, as Needs a look lines are told, and again only a day after going. Pure: what to send, and what is kept, from what is given. */
+   Each kind but `paused` at most once a day for each person (by `last`, the kind's last send); the two limits once a UTC day (their key
+   holds the day); `paused` once for each player each time it is left; the others once while they stay, as Needs a look lines are told, and again only a day after going. Pure: what to send, and what is kept, from what is given. */
 import {inAbout, spanSaid, untilReset} from '../src/data';
 export const NEAR = 0.8, DAY = 86400;
-/* A player of theirs left paused and still reporting often (api.ts, needsNow), by device: when it was paused and last heard (unix seconds),
-   and its reports in this pause. */
-export interface Player {device: string; since: number; heard: number; reports: number}
+/* A player of theirs left on one spot and still reporting often (api.ts, needsNow), by device: since when it has been at that spot and when it
+   was last heard (unix seconds), its reports there, and `stuck` when it says it plays (else it is paused). */
+export interface Player {device: string; since: number; heard: number; reports: number; stuck?: boolean}
 export interface Facts {id: string; count: number; limit: number; paused?: boolean; left?: boolean; needs: string[]; refused?: number; players?: Player[]}
-// A paused player is weighed once paused this long (seconds): a short pause is someone stepping away.
-export const SETTLED = 900;
-// Whether a paused player, at the pace this pause has kept, would use up what is left of their limit before it starts again.
-const usesUp = (person: Facts, player: Player, time: number) => person.limit > 0 && person.count < person.limit && time - player.since >= SETTLED && player.heard > player.since
-  && player.reports / (player.heard - player.since) * untilReset(time) >= person.limit - person.count;
+// A player is left once its reports have kept one spot for over LEFT (seconds): a shorter stop is someone stepping away. Told whatever
+// their limit once left LONG.
+export const LEFT = 1800, LONG = 7200;
+// Whether they have a daily limit with some of it left today.
+const room = (person: Facts) => person.limit > 0 && person.count < person.limit;
+// Whether a left player, at the pace it has kept there, would use up what is left of their limit before it starts again.
+const usesUp = (person: Facts, player: Player, time: number) => room(person) && player.reports / (player.heard - player.since) * untilReset(time) >= person.limit - person.count;
+const told = (person: Facts, player: Player, time: number) => time - player.since > LEFT && player.heard > player.since && (usesUp(person, player, time) || time - player.since >= LONG);
 export interface Line {person: string; kind: 'near' | 'limit' | 'trakt' | 'silent' | 'refused' | 'paused'; key: string; title: string; body: string; open: string}
 // A paused player's device as a member reads it: "Strand · Mac" is "Strand on your Mac"; no device, "One of your apps".
 const yourDevice = (device: string) => {const [app, on] = device.split(' · '); return !device ? 'One of your apps' : on ? `${app || 'An app'} on your ${on}` : app;};
@@ -48,13 +55,17 @@ export function linesOf(person: Facts, time: number): Line[] {
   if (person.needs.includes('trakt-again')) line('trakt', 'trakt-again', 'Trakt', 'Trakt needs you to sign in again.', '#/me/accounts');
   else if (person.refused && REFUSED_SAID[person.refused]) line('refused', `refused ${person.refused}`, 'Trakt', REFUSED_SAID[person.refused], '#/me/accounts');
   for (const need of person.needs) if (need.startsWith('silent ')) {const device = need.slice(7), app = device.split(' · ')[0] || 'one of your apps'; line('silent', need, 'Your Apps', `Looks like you’re watching on ${app}, but it isn’t sending your progress. Check it’s up to date.`, '#/me/connect');}
-  for (const player of (person.players ?? []).filter(one => usesUp(person, one, time))) line('paused', `paused ${player.device}`, 'Your Apps', `${yourDevice(player.device)} has been paused for ${spanSaid(time - player.since)}. Leave the player to save your daily limit; you’ll pick up where you left off.`, '#/me/connect');
+  for (const player of (person.players ?? []).filter(one => told(person, one, time))) {
+    const how = player.stuck ? 'has been stopped at the same spot for' : 'has been paused for', leave = room(person) ? 'Leave the player to save your daily limit' : 'Leave the player if you’re done';
+    line('paused', `paused ${player.device} ${player.since}`, 'Your Apps', `${yourDevice(player.device)} ${how} ${spanSaid(time - player.since)}. ${leave}; you’ll pick up where you left off.`, '#/me/connect');
+  }
   return out;
 }
 /* What is kept between looks, by person and key (`told`) and by person and kind (`last`). */
 export interface Told {told: Record<string, number>; last: Record<string, number>}
 /* Which of `lines` to send now, and what is kept after: a line already told while it stays is not sent again; nor is a kind sent within a
-   day of its last. What went over a day ago is forgotten. One a kind a person a look. */
+   day of its last, but for `paused`, one for each player each time it is left (its key says which). What went over a day ago is forgotten.
+   One a kind a person a look, `paused` aside. */
 export function pick(lines: Line[], kept: Partial<Told>, time: number): {send: Line[]; kept: Told} {
   const told: Record<string, number> = {}, last: Record<string, number> = {};
   for (const [key, at] of Object.entries(kept.told ?? {})) if (time - at < DAY) told[key] = at;
@@ -63,8 +74,25 @@ export function pick(lines: Line[], kept: Partial<Told>, time: number): {send: L
   for (const line of lines) {
     const key = `${line.person} ${line.key}`, kind = `${line.person} ${line.kind}`;
     if (told[key]) {told[key] = time; continue;}
-    if (last[kind]) continue;
+    if (last[kind] && line.kind !== 'paused') continue;
     send.push(line); told[key] = time; last[kind] = time;
   }
   return {send, kept: {told, last}};
 }
+/* Their account's safety (owner, 25 Dec: learned:D-NT-4), told whether or not they are paused: it is not about playing.
+   - signin: a player app signed in as them (front.ts, letIn): its app and the device's name as Connect lists them, and when, as a clock
+     time in the hub's time zone (year.ts, the zone its manager's page last said), with "UTC" after it when none is known.
+   - pin: whoever runs the hub set, changed or took off their profile PIN (api.ts, the person's `pin`); never when they did it themselves.
+     The PIN is under Connect (Profile circles), so that is where it says to go. */
+export const signedInNote = (app: string, device: string, clock: string) => ({title: 'New Sign-In',
+  body: `${app || 'An app'}${device ? ` on ${device}` : ''} signed in as you at ${clock}. Not you? Rotate your app password under Connect.`, open: '#/me/connect'});
+export const PIN_NOTES = {
+  set: {title: 'Profile PIN Changed', body: 'Your profile PIN was changed. Whoever runs the hub set a new PIN on your profile; ask them for it, or set your own under Connect.', open: '#/me/connect'},
+  removed: {title: 'Profile PIN Removed', body: 'Your profile PIN was removed. Whoever runs the hub took the PIN off your profile, so anyone at a shared TV can now open it. Set a new one under Connect.', open: '#/me/connect'},
+} as const;
+/* - circle-out: they were taken out of a profile circle by someone else (api.ts, a circle's members): never when they left it themselves.
+     Who did it by name, or "Whoever runs the hub". What it means in plain words: their profile is no longer offered on its devices.
+   - circle-in: for each of a circle's managers but the one who came in, someone in it now: by accepting an invitation, or added directly by
+     whoever runs the hub. No pronoun for them: the hub knows none, so their name is said again. */
+export const circleOutNote = (circle: string, by: string) => ({title: 'Removed From a Circle', body: `You’re no longer in ${circle}. ${by || 'Whoever runs the hub'} removed you from the circle, so your profile isn’t offered on its devices any more.`, open: '#/me/connect'});
+export const circleInNote = (name: string, circle: string, invited: boolean) => ({title: 'New in Your Circle', body: invited ? `${name} joined ${circle}. ${name} accepted the invitation and can now pick their profile on the circle’s devices.` : `${name} was added to ${circle}.`, open: '#/me/connect'});

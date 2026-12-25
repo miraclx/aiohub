@@ -12,7 +12,9 @@
      never anything sealed, never more of what anyone watched than the line itself says.
    - Sent from where notifications already go (failover.ts, send: the cron and the page's own calls); one call per device. A device
      whose service is busy (429) or failing (5xx) is not tried again: the line is logged by its status's class, never with its address.
-   Nothing here reads or writes anything but the site's key, the subscriptions and the sessions they hang from. */
+   - What was sent is kept 30 days (notes_sent, migrations/0112; forget.ts prunes it): to whom, its kind and the line it told, its title and
+     line, and to how many devices it went through and how many failed. Never an address. Internal: no page shows it yet.
+   Nothing here reads or writes anything but the site's key, the subscriptions and the sessions they hang from, and that record. */
 import type {Env} from './util.ts';
 import {TESTING, b64, enc, getSecret, now, random, seal, sha, unb64, unseal} from './util.ts';
 
@@ -146,9 +148,14 @@ async function sendOne(env: Env, site: {key: CryptoKey; raw: Uint8Array; sub: st
     return result;
   } catch {console.error('push', 'none'); return 'none';}
 }
+/* One notification sent, as kept (notes_sent): `results`, how each place it went to answered ('ok' went through; anything else failed). */
+export const noteSent = (env: Env, hub: string, person: string, kind: string, key: string, note: {title: string; body: string}, results: string[], at = now()) =>
+  env.DB.prepare('INSERT INTO notes_sent (hub, person, kind, key, title, body, at, delivered, failed) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
+    .bind(hub, person, kind.slice(0, 40), key.slice(0, 200), note.title.slice(0, 200), note.body.slice(0, 1000), at, results.filter(one => one === 'ok').length, results.filter(one => one !== 'ok').length);
 /* A note to every device of one person (or the manager: '#hub'), or to one sign-in's (`only`); of a `kind` (a member's), only to the devices
-   that have it on. Each result, one a device (the same device under two sign-ins once). Never throws. */
-export async function pushTo(env: Env, hub: string, person: string, note: Note, only?: string, kind?: string): Promise<string[]> {
+   that have it on. Each result, one a device (the same device under two sign-ins once). Never throws. Kept as sent (noteSent) under `kind`,
+   or `as.kind`, and `as.key`, the line it told; `as` false: its caller keeps it (failover.ts, send, with the address's answer too). */
+export async function pushTo(env: Env, hub: string, person: string, note: Note, only?: string, kind?: string, as: {kind?: string; key?: string} | false = {}): Promise<string[]> {
   try {
     const rows = (await devicesOf(env, hub, person, only).all<{session: string; ref: string; value: string; off: string}>()).results, seen = new Set<string>();
     const on = (row: {off: string}) => {if (!kind) return true; try {return !(JSON.parse(row.off) as string[]).includes(kind);} catch {return true;}};
@@ -159,9 +166,10 @@ export async function pushTo(env: Env, hub: string, person: string, note: Note, 
       const device = await unseal<Device>(env, where(hub, person, row.session), row.value);
       return device ? sendOne(env, site, row.session, device, note) : 'none';
     }));
-    // How each went, kept on its device for the Notifications card (one batch; a device gone is gone already).
+    // How each went, kept on its device for the Notifications card (one batch; a device gone is gone already), and what was sent.
     const kept = mine.map((row, n) => [row, results[n]] as const).filter(([, result]) => result !== 'gone');
-    if (kept.length) await env.DB.batch(kept.map(([row, result]) => env.DB.prepare('UPDATE pushes SET sent = ?, result = ? WHERE session = ?').bind(at, result, row.session)));
+    const writes = [...kept.map(([row, result]) => env.DB.prepare('UPDATE pushes SET sent = ?, result = ? WHERE session = ?').bind(at, result, row.session)), ...(as === false ? [] : [noteSent(env, hub, person, as.kind ?? kind ?? 'other', as.key ?? '', note, results, at)])];
+    if (writes.length) await env.DB.batch(writes);
     return results;
   } catch {console.error('push', 'failed'); return [];}
 }

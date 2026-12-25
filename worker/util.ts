@@ -96,6 +96,9 @@ export interface Env {
   // A stand-in address for every avatar pack host (api.ts, the avatars route): asked as <AVATARS_VIA>/<host><path>. Read only while
   // TEST_WHERE is '1'. Only the local test run sets it.
   AVATARS_VIA?: string;
+  // The same for every addon host a source's manifest is read from (api.ts, addon-name): asked as <ADDONS_VIA>/<host><path>. Read only
+  // while TEST_WHERE is '1'. Only the local test run sets it.
+  ADDONS_VIA?: string;
 }
 /* The settings as the rest of the code reads them: the two servers under their earlier names, from the new names when those are
    set. Called once where the settings arrive (index.ts), so a site set up under either name keeps working; the new name wins. */

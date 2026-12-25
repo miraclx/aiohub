@@ -116,7 +116,8 @@ page also offers this once, after you join. Each device has a switch for each ki
 - You’re near today’s limit, or you’ve reached it, if a daily limit is set for you.
 - Trakt needs you to sign in again, or isn’t taking your plays.
 - An app isn’t sending your progress, so what you watch there isn’t being marked.
-- A player left paused would use up the rest of your daily limit.
+- A player has been left paused or stuck on one spot for a while.
+- An app signs in as you, someone changes your profile PIN, or your circles change.
 - Someone asks you to watch together, and what happens in your watch sessions.
 
 That’s all. It never tells you about what’s new to watch.

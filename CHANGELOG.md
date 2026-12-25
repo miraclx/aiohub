@@ -2,6 +2,23 @@
 
 Newest first. Dates are the commit dates on `main`.
 
+## 2026-12-25
+
+- A player left on one spot is now told about properly. A player counts as left once it has kept the same spot for over 30 minutes,
+  whether it says paused or says it plays without moving on. Its person hears once each time it is left: when it would use up the rest
+  of their daily limit, as before, or once it has been left 2 hours whatever their limit, so someone with no limit hears too ("Strand on
+  your Mac has been stopped at the same spot for 3 hours."). Two players left at once are each told. On 23 to 24 December a Mac left
+  paused for 17 hours went untold: its pace alone could not use up the limit until mid-afternoon, and by then a paused Odin of the same
+  person had taken the day’s one paused notice. learned:D-NT-2.
+- Members can now be told about their account and circles, each with its own switch: an app signing in as them ("Odin on Living Room TV
+  signed in as you at 9:40 PM. Not you? Rotate your app password under Connect."), whoever runs the hub setting, changing or taking off
+  their profile PIN, someone taking them out of a circle, and, for a circle they manage, someone joining it. learned:D-NT-4.
+- Every notification sent is kept for 30 days (to whom, what it said, and how many devices it reached), cleared with the old activity.
+  No page shows it yet. learned:D-NT-5.
+- A stream source whose addon has a setup page now shows `Configure` under Hub → Sources. It opens the addon’s setup in a new tab, and
+  the new link it gives you goes in the field beside it, checked like an added source; the source keeps its place and who has it on.
+  The page now sends a source’s link in the request body, so it no longer appears in request logs. learned:D-AD-1.
+
 ## 2026-12-24
 
 - Avatar packs under Hub → General is now a list of sources. Every hub starts with the default gallery, and a hub that had its own

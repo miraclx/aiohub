@@ -39,7 +39,7 @@ import {changed as homeChanged} from './notice';
 import {USED, appsFail, checks, light, vaultQuery} from './check';
 import type {Checked} from './check';
 import {KEEP, failingOf, healthKey, healthQuery, healthWrite, healthsOf, nextOf, sunk} from './tiers';
-import {pushTo} from './push';
+import {noteSent, pushTo} from './push';
 import type {Note} from './push';
 import type {Healths, Side} from './tiers';
 
@@ -119,14 +119,20 @@ const PUSHED: Record<'acted' | 'needs', Omit<Note, 'body'>> = {acted: {title: 'S
    the address answered ('ok', the status's class: '4xx', or 'none': no answer); with no address, 'push' when a device was sent it; 'off'
    with neither. Never throws, and says nothing of the address or the devices. (NOTIFY_VIA: only the local test run sets it, and only there
    is it read: the request goes to that stand-in, as <NOTIFY_VIA>/<host><path>.) */
-export async function send(env: Env, hub: string, kind: 'acted' | 'needs', line: string): Promise<string> {
-  const [address, devices] = await Promise.all([getSecret<string>(env, hub, HUB_OWNER, NOTIFY).catch(() => null), pushTo(env, hub, HUB_OWNER, {...PUSHED[kind], body: line})]);
-  return address ? sendTo(env, address, kind, line) : devices.length ? 'push' : 'off';
+export async function send(env: Env, hub: string, kind: 'acted' | 'needs', line: string, key = ''): Promise<string> {
+  const [address, devices] = await Promise.all([getSecret<string>(env, hub, HUB_OWNER, NOTIFY).catch(() => null), pushTo(env, hub, HUB_OWNER, {...PUSHED[kind], body: line}, undefined, undefined, false)]);
+  const result = address ? await sendTo(env, address, kind, line) : devices.length ? 'push' : 'off';
+  // Kept as sent (push.ts, noteSent), the address's answer beside the devices': `key`, the line it told.
+  if (address || devices.length) await noteSent(env, hub, HUB_OWNER, kind, key, {title: PUSHED[kind].title, body: line}, [...devices, ...(address ? [result] : [])]).run().catch(() => null);
+  return result;
 }
 /* The hub's address alone (Send a test, beside it on the card): as above. */
 export async function sendAddress(env: Env, hub: string, kind: keyof typeof TITLES, line: string): Promise<string> {
   const address = await getSecret<string>(env, hub, HUB_OWNER, NOTIFY).catch(() => null);
-  return address ? sendTo(env, address, kind, line) : 'off';
+  if (!address) return 'off';
+  const result = await sendTo(env, address, kind, line);
+  if (kind !== 'code') await noteSent(env, hub, HUB_OWNER, kind, '', {title: TITLES[kind].replace(/^AIOHub: /, ''), body: line}, [result]).run().catch(() => null);
+  return result;
 }
 /* The same, to an address given: the code that proves one before it is kept (api.ts, notifyCode). */
 export async function sendTo(env: Env, address: string, kind: keyof typeof TITLES, line: string): Promise<string> {
@@ -144,7 +150,7 @@ async function tell(env: Env, hub: string, kept: Kept, at: number, kind: 'acted'
   const told = kept.told ?? {};
   for (const [name, when] of Object.entries(told)) if (at - when >= QUIET) delete told[name];
   if (told[key]) return;
-  const result = await send(env, hub, kind, line);
+  const result = await send(env, hub, kind, line, key);
   if (result === 'off') return;
   kept.told = {...told, [key]: at}; kept.sent = {at, result};
 }

@@ -246,7 +246,7 @@ export interface Tier {role: 'next' | 'standby'; failing?: {since: number; why: 
    learned:D-NT-2), each with a switch of its own on each device. This is the one gate: with none here, nothing offers a member
    notifications (their switch under You, the offer after joining) and their manager is not shown whether they have them on anywhere.
    Never about being paused or brought back, nor what is out or new to watch (owner, 9 Dec), but for a film they saved themselves
-   becoming one they can play (owner, 20 Dec: learned:D-NT-3). */
+   becoming one they can play (owner, 20 Dec: learned:D-NT-3). Their account's safety too (owner, 25 Dec: learned:D-NT-4). */
 export const MEMBER_KINDS: readonly {id: string; title: string}[] = [
   {id: 'near', title: 'Nearing your daily limit'},
   {id: 'limit', title: 'Daily limit reached'},
@@ -254,8 +254,8 @@ export const MEMBER_KINDS: readonly {id: string; title: string}[] = [
   // Trakt refusing their own account (worker/trakt.ts, ACCOUNT_REFUSED: locked, or a list or the watchlist full), theirs alone to put right.
   {id: 'refused', title: 'Trakt isn’t taking your plays'},
   {id: 'silent', title: 'An app isn’t sending your progress'},
-  // A player of theirs left paused and still reporting that would use up the rest of their daily limit (worker/members.ts, `paused`; owner,
-  // 12 Dec: learned:D-NT-2).
+  // A player of theirs left on one spot, paused or saying it plays, and still reporting, that would use up the rest of their daily limit or
+  // has been left 2 hours (worker/members.ts, `paused`; owner, 12 and 25 Dec: learned:D-NT-2).
   {id: 'paused', title: 'A player left paused'},
   // Watching together (worker/together.ts): asked to join one; and their watch session: for whoever started it, who joined or left and who a
   // title isn't counted for; for everyone else in it, that the starter ended it; for anyone in it, a play refused while it runs, and how to leave,
@@ -269,6 +269,14 @@ export const MEMBER_KINDS: readonly {id: string; title: string}[] = [
   // A film on their watchlist, not out when the hub first saw it there, that they can play now (worker/available.ts; owner, 20 Dec:
   // learned:D-NT-3).
   {id: 'available', title: 'A film you saved is out'},
+  // Their account's safety, told whether or not they are paused (owner, 25 Dec: learned:D-NT-4): a player app signed in as them (worker/front.ts,
+  // letIn, signedInTold), and whoever runs the hub setting, changing or taking off their profile PIN (worker/api.ts, the person's `pin`).
+  {id: 'signin', title: 'A new sign-in on your account'},
+  {id: 'pin', title: 'Your PIN changed by whoever runs the hub'},
+  // Profile circles (worker/api.ts, a circle's members; owner, 25 Dec: learned:D-NT-4): taken out of one by someone else; and, for its
+  // managers, someone in it now, by an invitation they accepted or added by whoever runs the hub.
+  {id: 'circle-out', title: 'Removed from a circle'},
+  {id: 'circle-in', title: 'Someone joined your circle'},
 ];
 /* A sign-in to the site, as its list says it (worker/api.ts, signinsOf): its handle, the browser and device it is on, whether it is an
    installed app, when it began and was last used (unix seconds), whether it is this one, and whether notifications are on there. */

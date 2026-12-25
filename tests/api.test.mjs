@@ -125,6 +125,12 @@ http.createServer(async (request, answer) => {
     if (host === 'big.example') {answer.writeHead(200, {'content-type': 'application/json'}); answer.write(Buffer.alloc(most, 32)); return answer.end(Buffer.alloc(1, 32));}
     return AVATAR_MANIFESTS[`${host}${path}`] ? send(200, AVATAR_MANIFESTS[`${host}${path}`]) : send(404, {});
   }
+  // Addon hosts (worker/api.ts, addon-name, by ADDONS_VIA), each asked as /addons/<host><path> and counted (`addonsAsked`): ADDON_MANIFESTS,
+  // a stand-in configurable addon (its setup in its path, as such links carry it) and one that says nothing of configuring.
+  if (request.url.startsWith('/addons/')) {
+    const [, , host, ...rest] = request.url.split('/'), path = `/${rest.join('/')}`.split('?')[0]; (fake.addonsAsked ??= []).push(`${host}${path}`);
+    return ADDON_MANIFESTS[`${host}${path}`] ? send(200, ADDON_MANIFESTS[`${host}${path}`]) : send(404, {});
+  }
   const body = raw ? JSON.parse(raw) : {};
   fake.asked.push(`${request.method} ${request.url.split('?')[0]}`);
   const [id, pass] = request.headers.authorization?.startsWith('Basic ') ? atob(request.headers.authorization.slice(6)).split(':') : [];
@@ -237,6 +243,9 @@ http.createServer(async (request, answer) => {
 const owner = client(), stranger = client(), guest = client();
 // The avatar pack manifests the stand-in holds, by host and path. Both have a pack `shared`.
 const avatarPack = (id, name) => ({id, name, source: 'Test packs', items: [{id: `${id}-1`, name: `${name} one`, url: `https://img.example/${id}.png`}]});
+const ADDON_MANIFESTS = {'tuned.example/setup-one/manifest.json': {id: 'example.tuned', name: 'Tuned Streams', description: 'Made-up streams with a setup page.', behaviorHints: {configurable: true}},
+  'tuned.example/setup-two/manifest.json': {id: 'example.tuned', name: 'Tuned Streams', description: 'Made-up streams, set up again.', behaviorHints: {configurable: true, configurationRequired: false}},
+  'plain.example/manifest.json': {id: 'example.plain', name: 'Plain Streams', description: 'Made-up streams with nothing to set up.', behaviorHints: {configurable: 'yes'}}};
 const AVATAR_MANIFESTS = {'packs.example/one.json': {name: 'Sample Faces', packs: [avatarPack('faces', 'Faces'), avatarPack('shared', 'Shared')]}, 'more.example/packs.json': {packs: [avatarPack('shared', 'Shared again'), avatarPack('pets', 'Pets')]}};
 // The hub's one AIOStreams setup; the hub's own Home setup on AIOMetadata (no app signs in to it, and it names no age rating);
 // a person's own setup there, by their name; a group's (it names an age rating, and nobody signs in to it either).
@@ -1563,6 +1572,28 @@ const BREAK = /\{([^{}\[\]"]+)\["\n"\|\|""\]\}/g;
    The symbols Standard and Compact may carry: the three state marks, the five picture marks, 🎬 title, 📁 file name, 📦 size,
    ⏱️ length, 🎧 sound, and, in what an app shows, a flag for each language. Full is the label hubs started with (`fullWas`, to
    the letter), and all three end their first line with the same note on a file that holds two episodes or more. */
+/* A stream source added by its link whose manifest says it can be configured (behaviorHints.configurable: true) offers Configure on Hub,
+   Sources (src/settings.tsx); its new link, from its own page, replaces the old one through the same checks as adding one. */
+test('a source’s manifest is read with its link in the body, never the address, and says whether the addon can be configured; its new link replaces the old one through the same checks, keeping its place and who has it on', async () => {
+  const read = url => owner('POST', '/api/addon-name', {url}), one = 'https://tuned.example/setup-one/manifest.json', two = 'https://tuned.example/setup-two/manifest.json';
+  assert.equal((await stranger('POST', '/api/addon-name', {url: one})).status, 401);
+  assert.equal((await read('http://tuned.example/setup-one/manifest.json')).status, 400); assert.equal((await read('https://tuned.example/setup-one/configure')).status, 400);
+  assert.deepEqual((await read(one)).body, {name: 'Tuned Streams', description: 'Made-up streams with a setup page.', configurable: true});
+  assert.deepEqual((await read('https://plain.example/manifest.json')).body, {name: 'Plain Streams', description: 'Made-up streams with nothing to set up.', configurable: false}, 'only true is true');
+  assert.deepEqual((await read('https://plain.example/gone/manifest.json')).body, {name: '', description: '', configurable: false}, 'not read: nothing said');
+  assert.deepEqual((await owner('GET', `/api/addon-name?url=${encodeURIComponent(one)}`)).body.configurable, true, 'a page from before asks by its address still');
+  assert.ok(fake.addonsAsked.includes('tuned.example/setup-one/manifest.json') && fake.addonsAsked.includes('plain.example/manifest.json'));
+  // Added, on for the hub, then its new link in place of the old: the same source (its id), on as it was; a link that is not a manifest's refused.
+  const was = (await owner('GET', '/api/state')).body.hub, id = 'custom-tuned';
+  try {
+    assert.equal((await owner('PUT', '/api/hub', {...was, addons: [...was.addons, {id, name: 'Tuned Streams', note: 'Made-up streams with a setup page.', custom: true, url: one}], defaults: {...was.defaults, sources: [...was.defaults.sources, id]}})).status, 200);
+    const mid = (await owner('GET', '/api/state')).body.hub, swap = url => ({...mid, addons: mid.addons.map(addon => addon.id === id ? {...addon, url, note: 'Made-up streams, set up again.'} : addon)});
+    assert.equal((await owner('PUT', '/api/hub', swap('https://tuned.example/setup-two/configure'))).status, 400);
+    assert.equal((await owner('PUT', '/api/hub', swap(two))).status, 200);
+    const after = (await owner('GET', '/api/state')).body.hub;
+    assert.deepEqual(after.addons.filter(addon => addon.id === id).map(addon => [addon.url, addon.note]), [[two, 'Made-up streams, set up again.']]); assert.ok(after.defaults.sources.includes(id));
+  } finally {const now = (await owner('GET', '/api/state')).body.hub; await owner('PUT', '/api/hub', {...now, addons: was.addons, defaults: was.defaults});}
+});
 test('the ready-made stream labels are well formed, and their examples are what an app would show', async () => {
   const emoji = /\p{Extended_Pictographic}️?|\p{Regional_Indicator}{2}/gu, flag = /^\p{Regional_Indicator}{2}$/u;
   const {ready, waiting, library} = labels.marks, tiers = ['🔥', '✨', '🚀', '💿', '💩'];
@@ -2263,7 +2294,7 @@ test('when the day starts again is said as a length of time: under an hour below
   // As said: at 22:30 UTC "in about 2 hours", at 23:30 "in under an hour", just past midnight a whole day.
   assert.deepEqual([midnight - 5400, midnight - 1800, midnight + 60].map(time => inAbout(untilReset(time))), ['in about 2 hours', 'in under an hour', 'in about 24 hours']);
 });
-test('a member’s own notifications, in words: nearing the daily limit (the share used), reached it with how long until plays start again (a length of time, never a clock time), Trakt to sign in to again, an app that stopped reporting plays by its name; never while paused, their group paused, or after leaving (the seat’s own rule); each kind at most once a day, a limit once a UTC day, the others once while they stay', {skip: !process.features.typescript}, async () => {
+test('a member’s own notifications, in words: nearing the daily limit (the share used), reached it with how long until plays start again (a length of time, never a clock time), Trakt to sign in to again, an app that stopped reporting plays by its name, a player left on one spot; never while paused, their group paused, or after leaving (the seat’s own rule); each kind at most once a day, a limit once a UTC day, a left player once each time it is left, the others once while they stay', {skip: !process.features.typescript}, async () => {
   const {linesOf, pick} = await bundled("export {linesOf, pick} from './worker/members';");
   const midnight = Date.UTC(2026, 11, 9) / 1000;
   const at = midnight + 17 * 3600 + 40 * 60, ada = {id: 'ada', count: 0, limit: 1000, needs: []}, said = lines => lines.map(line => [line.kind, line.key, line.title, line.body, line.open]);
@@ -2308,27 +2339,57 @@ test('a member’s own notifications, in words: nearing the daily limit (the sha
   assert.deepEqual(step(silentA, next + 3600), []); assert.deepEqual(step(silentA, next + 86400 + 1), ['ada silent Infuse · iPhone'], 'the other, a day after');
   // People apart: Ben's lines are his.
   kept = {}; assert.deepEqual(step([...linesOf({...ada, count: 900}, at), ...linesOf({...ada, id: 'ben', count: 900}, at)], at), ['ada near 2026-12-09', 'ben near 2026-12-09']);
-  // A player of hers left paused and still reporting often (api.ts, needsNow, `players`), by device, told when, at the pace this pause has
-  // kept (its reports over its length), it would use up what is left of her daily limit before it starts again at 00:00 UTC; paused 15
-  // minutes or more; only with a limit, and not past it. Its app on her device, how long in whole hours (minutes under one), and to leave
-  // the player, not close the app (owner, 12 Dec: learned:D-NT-2). Never while she is paused or after leaving.
+  // A player of hers left (api.ts, needsNow, `players`): at one spot for over 30 minutes, paused or saying it plays, and still reporting often.
+  // Told, by device, when at the pace it has kept there (its reports over how long) it would use up what is left of her daily limit before
+  // it starts again at 00:00 UTC (only with a limit, and not past it), or once it has been left 2 hours, whatever her limit. Its app on her
+  // device, how long in whole hours (minutes under one), and to leave the player, not close the app (owner, 12 and 25 Dec: learned:D-NT-2).
+  // Never while she is paused or after leaving.
   // Her limit 3,000 with 1,000 used; Strand's player screen reporting every ten seconds, 360 an hour: with 10 hours to go, 3,600 more.
   const ten = midnight + 14 * 3600, twoLeft = midnight + 22 * 3600, her = {...ada, limit: 3000, count: 1000};
-  const paused = (time, ago, device = 'Strand · Mac', more = {}) => linesOf({...her, ...more, players: [{device, since: time - ago, heard: time - 30, reports: Math.round((ago - 30) / 10)}]}, time);
-  assert.deepEqual(said(paused(ten, 4 * 3600)), [['paused', 'paused Strand · Mac', 'Your Apps', 'Strand on your Mac has been paused for 4 hours. Leave the player to save your daily limit; you’ll pick up where you left off.', '#/me/connect']]);
-  assert.deepEqual(said(paused(twoLeft, 4 * 3600)), [], 'two hours to go: 720 more, short of the 2,000 left');
+  const paused = (time, ago, device = 'Strand · Mac', more = {}, stuck = false) => linesOf({...her, ...more, players: [{device, since: time - ago, heard: time - 30, reports: Math.round((ago - 30) / 10), ...(stuck ? {stuck} : {})}]}, time);
+  assert.deepEqual(said(paused(ten, 4 * 3600)), [['paused', `paused Strand · Mac ${ten - 4 * 3600}`, 'Your Apps', 'Strand on your Mac has been paused for 4 hours. Leave the player to save your daily limit; you’ll pick up where you left off.', '#/me/connect']]);
+  assert.deepEqual(said(paused(twoLeft, 90 * 60)), [], 'two hours to go: 720 more, short of the 2,000 left; left under 2 hours');
+  assert.deepEqual(said(paused(twoLeft, 2 * 3600)).map(line => line[3]), ['Strand on your Mac has been paused for 2 hours. Leave the player to save your daily limit; you’ll pick up where you left off.'], 'left 2 hours: told whatever it would use');
   assert.deepEqual(said(paused(ten, 4 * 3600, 'Strand · Mac', {count: 2800})).map(line => line[0]), ['near', 'paused'], 'with 200 left, sooner');
-  assert.deepEqual(said(paused(ten, 14 * 60)), [], 'paused under 15 minutes');
-  assert.deepEqual([paused(ten, 3600), paused(ten, 5399), paused(ten, 30 * 3600), paused(ten, 45 * 60), paused(ten, 20 * 60)].map(lines => lines[0].body.split('. ')[0]),
-    ['Strand on your Mac has been paused for 1 hour', 'Strand on your Mac has been paused for 1 hour', 'Strand on your Mac has been paused for 30 hours', 'Strand on your Mac has been paused for 45 minutes', 'Strand on your Mac has been paused for 20 minutes']);
+  assert.deepEqual(said(paused(ten, 30 * 60)), [], 'at one spot 30 minutes: not left yet');
+  assert.deepEqual([paused(ten, 3600), paused(ten, 5399), paused(ten, 30 * 3600), paused(ten, 45 * 60), paused(ten, 31 * 60)].map(lines => lines[0].body.split('. ')[0]),
+    ['Strand on your Mac has been paused for 1 hour', 'Strand on your Mac has been paused for 1 hour', 'Strand on your Mac has been paused for 30 hours', 'Strand on your Mac has been paused for 45 minutes', 'Strand on your Mac has been paused for 31 minutes']);
   assert.deepEqual([paused(ten, 7200, ''), paused(ten, 7200, 'Strand'), paused(ten, 7200, ' · iPad')].map(lines => lines[0].body.split('. ')[0]), ['One of your apps has been paused for 2 hours', 'Strand has been paused for 2 hours', 'An app on your iPad has been paused for 2 hours']);
-  assert.deepEqual(said(paused(ten, 7200, 'Strand · Mac', {limit: 0})), [], 'no daily limit: nothing of theirs is used up');
-  assert.deepEqual(said(paused(ten, 7200, 'Strand · Mac', {count: 3000})).map(line => line[0]), ['limit'], 'past it: the limit says so');
+  // Saying it plays from one spot (a stuck "playing" report: worker/front.ts, `still`) is left as a paused one is, and said so.
+  assert.deepEqual(said(paused(ten, 3 * 3600, 'Strand · Mac', {}, true)).map(line => line[3]), ['Strand on your Mac has been stopped at the same spot for 3 hours. Leave the player to save your daily limit; you’ll pick up where you left off.']);
+  assert.deepEqual(said(paused(ten, 30 * 60, 'Strand · Mac', {}, true)), [], 'stuck 30 minutes: not left yet');
+  // No daily limit: nothing of hers is used up, so told only once it has been left 2 hours, with no limit to save (never the hub's budget:
+  // learned:D-UI-1); past her limit, the same.
+  assert.deepEqual(said(paused(ten, 7199, 'Strand · Mac', {limit: 0})), [], 'no daily limit, under 2 hours: nothing');
+  assert.deepEqual(said(paused(ten, 7200, 'Strand · Mac', {limit: 0})).map(line => line[3]), ['Strand on your Mac has been paused for 2 hours. Leave the player if you’re done; you’ll pick up where you left off.']);
+  assert.deepEqual(said(paused(ten, 7199, 'Strand · Mac', {count: 3000})).map(line => line[0]), ['limit'], 'past it, under 2 hours: the limit says so');
+  assert.deepEqual(said(paused(ten, 3 * 3600, 'Strand · Mac', {count: 3000, limit: 0})).map(line => line[3]), ['Strand on your Mac has been paused for 3 hours. Leave the player if you’re done; you’ll pick up where you left off.']);
+  assert.deepEqual(said(paused(ten, 7200, 'Strand · Mac', {count: 3000})).map(line => [line[0], line[3]]), [['limit', 'You’ve reached today’s limit. Plays start again in about 10 hours.'], ['paused', 'Strand on your Mac has been paused for 2 hours. Leave the player if you’re done; you’ll pick up where you left off.']]);
   for (const away of [{paused: true}, {left: true}]) assert.deepEqual(paused(ten, 7200, 'Strand · Mac', away), [], JSON.stringify(away));
-  // Once a day for each device: not again while it stays paused; another device's the day after (one of a kind a day, as `silent`).
+  // Once for each player each time it is left: not again while it stays; two left at once are each told at once (the day's one of a kind
+  // does not hold for them); left again later, told again.
   kept = {}; const both = (time, since) => linesOf({...her, players: [{device: 'Strand · Mac', since: since - 3600, heard: time, reports: Math.round((time - since + 3600) / 10)}, {device: 'Infuse · iPhone', since, heard: time, reports: Math.round((time - since) / 10)}]}, time);
-  assert.deepEqual(step(both(ten, ten - 3 * 3600), ten), ['ada paused Strand · Mac']); assert.deepEqual(step(both(ten + 900, ten - 3 * 3600), ten + 900), [], 'not again while it stays');
-  const after = ten + 86400 + 1; assert.deepEqual(step(both(after, after - 3 * 3600), after), ['ada paused Infuse · iPhone'], 'the other, a day after'); assert.deepEqual(step(both(after + 900, after - 3 * 3600), after + 900), []);
+  assert.deepEqual(step(both(ten, ten - 3 * 3600), ten), [`ada paused Strand · Mac ${ten - 4 * 3600}`, `ada paused Infuse · iPhone ${ten - 3 * 3600}`]); assert.deepEqual(step(both(ten + 900, ten - 3 * 3600), ten + 900), [], 'not again while it stays');
+  const after = ten + 6 * 3600; assert.deepEqual(step(both(after, after - 3 * 3600), after), [`ada paused Strand · Mac ${after - 4 * 3600}`, `ada paused Infuse · iPhone ${after - 3 * 3600}`], 'left again: each told again');
+  assert.deepEqual(step(both(after + 900, after - 3 * 3600), after + 900), []);
+  // The case that went untold (23 and 24 Dec, learned:D-NT-2): Strand on a Mac paused at 22:17:39 UTC and reporting about every 11.5 s until
+  // 15:55 the next day, against a limit of 12,000 (40% of a 30,000 budget). At that pace a player uses at most about 7,500 a day, so the
+  // limit's rule alone waited until the rest of the day's use had brought what was left below that, and then a paused Odin of the same
+  // person, told at 13:45, took the day's one paused line, so Strand's was never sent. Looked at every quarter hour, with her count as it
+  // went (23 Dec ended at 4,060; 24 Dec at about 0.18 a second until Odin joined at 12:54, about 0.27 after), now: Strand told once, its 2
+  // hours passing at 00:17 on 24 Dec, and Odin once, on its own, neither again; near and the limit as ever.
+  {
+    const dec24 = Date.UTC(2026, 11, 24) / 1000, strandFrom = dec24 - 6141, odinFrom = dec24 + 13 * 3600 + 27 * 60 + 37, end = dec24 + 15 * 3600 + 55 * 60 + 43;
+    const countAt = time => time < dec24 ? Math.round(3000 + (time - (dec24 - 6141)) * 0.17) : Math.round(time < dec24 + 12.9 * 3600 ? (time - dec24) * 0.18 : 0.18 * 12.9 * 3600 + (time - dec24 - 12.9 * 3600) * 0.27);
+    const owner_ = {id: 'cyrus', limit: 12000, needs: []}, sent = []; let held = {};
+    for (let time = dec24 - 5400; time <= end; time += 900) {
+      const players = [{device: 'Strand · Mac', since: strandFrom, heard: time - 5, reports: Math.round((time - 5 - strandFrom) / 11.49)}, ...(time > odinFrom ? [{device: 'Odin · MacBook Pro', since: odinFrom, heard: time - 3, reports: Math.round((time - 3 - odinFrom) / 6.5)}] : [])];
+      const got = pick(linesOf({...owner_, count: countAt(time), players}, time), held, time); held = got.kept;
+      sent.push(...got.send.map(line => [new Date(time * 1000).toISOString().slice(5, 16), line.kind, line.body.split('. ')[0]]));
+    }
+    assert.deepEqual(sent.filter(one => one[1] === 'paused'), [['12-24T00:30', 'paused', 'Strand on your Mac has been paused for 2 hours'], ['12-24T14:00', 'paused', 'Odin on your MacBook Pro has been paused for 32 minutes']]);
+    assert.deepEqual(sent.filter(one => one[1] !== 'paused').map(one => one[1]), ['near'], 'and her 80% as ever (the limit came after 15:55)');
+  }
 });
 test('a member is told on their devices: nearing their limit, then reaching it, each once that day, to the devices with that kind on, never while they or their group are paused; their manager’s lines go only to the manager', async () => {
   const hubId = sql(`SELECT id FROM hubs WHERE code = '${hub.code}'`)[0].id, pushed = () => fake.pushed ?? [], day = new Date().toISOString().slice(0, 10);
@@ -2369,7 +2430,7 @@ test('a member is told on their devices: nearing their limit, then reaching it, 
     await guest('DELETE', '/api/push');
   }
 });
-test('a member is told when a player of theirs sits paused and still reporting often would use up the rest of their daily limit before it starts again: once on each device with that kind on, never while it reports only now and then (a sleeping Mac)', async () => {
+test('a member is told when a player of theirs sits paused and still reporting often would use up the rest of their daily limit before it starts again: once on each device with that kind on, never while it reports only now and then (a sleeping Mac); one saying it plays from one spot too; each kept as sent', async () => {
   const hubId = sql(`SELECT id FROM hubs WHERE code = '${hub.code}'`)[0].id, pushed = () => fake.pushed ?? [], time = Math.floor(Date.now() / 1000), day = new Date(time * 1000).toISOString().slice(0, 10);
   const step = async () => {sql(`UPDATE rows_cache SET at = at - 1000 WHERE hub = '${hubId}' AND kind = 'needs'`); assert.equal((await fetch(`${BASE}/api/__test/step?name=needs`, {method: 'POST'})).status, 200);};
   const was = sql(`SELECT data FROM hubs WHERE id = '${hubId}'`)[0].data, wasAda = sql(`SELECT data FROM people WHERE hub = '${hubId}' AND id = 'ada'`)[0].data;
@@ -2380,12 +2441,13 @@ test('a member is told when a player of theirs sits paused and still reporting o
   const phone = deviceFor('ada-paused-phone'), laptopDevice = deviceFor('ada-paused-laptop'), laptop = madeSignIn({hub: hubId, person: 'ada'});
   // Only this kind's (her 90% has a line of its own).
   const said = (from, device, end) => pushed().slice(from).filter(one => one.path.endsWith(end)).map(one => ({said: JSON.parse(opened(one.body, device).text), ttl: one.headers.ttl})).filter(one => one.said.title === 'Your Apps');
-  // Her Mac's player, paused four hours ago, heard a minute ago, a report every ten seconds in this pause (1,434): asleep, a report a
+  // Her Mac's player, paused an hour ago, heard a minute ago, a report every ten seconds in this pause (354): asleep, a report a
   // wake (pace 1), then as Strand's player screen does (pace 90: api.ts, sittingsOf, OFTEN). At 360 an hour her last 100 go in under 17
-  // minutes: told, unless the day starts again sooner (the test run in its last minutes: nothing, as the rule says).
-  const fires = 1434 / (4 * 3600 - 60) * (86400 - time % 86400) >= 100;
+  // minutes: told, unless the day starts again sooner (the test run in its last minutes: nothing, as the rule says; under 2 hours left,
+  // nothing tells it regardless yet).
+  const fires = 354 / (3600 - 60) * (86400 - time % 86400) >= 100;
   sql(`INSERT INTO plays (hub, person, item, title, duration, device, playing, updated) VALUES ('${hubId}', 'ada', 'paused-film', 'Paused Film', 7200, 'Strand · Mac', 1, ${time - 60});
-    INSERT INTO sittings (hub, person, item, started, device, position, playing, paused, since, updated, parts, reports, pace) VALUES ('${hubId}', 'ada', 'paused-film', ${time - 5 * 3600}, 'Strand · Mac', 1800, 1, 1, ${time - 4 * 3600}, ${time - 60}, '0-1800', 1434, 1)`);
+    INSERT INTO sittings (hub, person, item, started, device, position, playing, paused, since, updated, parts, reports, pace) VALUES ('${hubId}', 'ada', 'paused-film', ${time - 5 * 3600}, 'Strand · Mac', 1800, 1, 1, ${time - 3600}, ${time - 60}, '0-1800', 354, 1)`);
   try {
     assert.equal((await guest('PUT', '/api/push', phone.json)).status, 200); assert.equal((await laptop.ask('PUT', '/api/push', laptopDevice.json)).status, 200);
     assert.equal((await laptop.ask('PUT', '/api/push/off', {off: ['paused']})).status, 200); assert.deepEqual((await laptop.ask('GET', '/api/state')).body.hub.push.off, ['paused']);
@@ -2395,12 +2457,88 @@ test('a member is told when a player of theirs sits paused and still reporting o
     sql(`UPDATE sittings SET pace = 90 WHERE hub = '${hubId}' AND item = 'paused-film'; UPDATE groups SET data = json_set(data, '$.paused', json('true')) WHERE hub = '${hubId}' AND id = '${grp}'`); from = pushed().length; await step();
     assert.deepEqual(said(from, phone, '/ada-paused-phone'), [], 'not while her group is paused');
     sql(`UPDATE groups SET data = json_remove(data, '$.paused') WHERE hub = '${hubId}' AND id = '${grp}'`); from = pushed().length; await step();
-    assert.deepEqual(said(from, phone, '/ada-paused-phone'), fires ? [{said: {title: 'Your Apps', body: 'Strand on your Mac has been paused for 4 hours. Leave the player to save your daily limit; you’ll pick up where you left off.', open: '#/me/connect'}, ttl: '3600'}] : []);
+    assert.deepEqual(said(from, phone, '/ada-paused-phone'), fires ? [{said: {title: 'Your Apps', body: 'Strand on your Mac has been paused for 1 hour. Leave the player to save your daily limit; you’ll pick up where you left off.', open: '#/me/connect'}, ttl: '3600'}] : []);
     assert.deepEqual(said(from, laptopDevice, '/ada-paused-laptop'), [], 'turned off on the laptop');
     assert.ok(pushed().slice(from).every(one => one.path.includes('/ada-paused-')), 'hers alone');
     from = pushed().length; await step(); assert.equal(pushed().length, from, 'once while it stays');
+    // Kept as sent (worker/push.ts, noteSent; migrations/0112): to her, its kind and key, what it said, and the one device it went to.
+    const notes = () => sql(`SELECT person, kind, key, title, body, delivered, failed, at > unixepoch() - 600 AS lately FROM notes_sent WHERE hub = '${hubId}' AND person = 'ada' AND kind = 'paused' ORDER BY at, key`);
+    assert.deepEqual(notes(), fires ? [{person: 'ada', kind: 'paused', key: `paused Strand · Mac ${time - 3600}`, title: 'Your Apps', body: 'Strand on your Mac has been paused for 1 hour. Leave the player to save your daily limit; you’ll pick up where you left off.', delivered: 1, failed: 0, lately: 1}] : []);
+    // Another of hers saying it plays, stuck three hours at one spot (worker/front.ts, `still`), reporting as often: told too, on its own,
+    // whatever the limit (left over 2 hours), in its own words.
+    sql(`INSERT INTO plays (hub, person, item, title, duration, device, playing, updated) VALUES ('${hubId}', 'ada', 'stuck-film', 'Stuck Film', 7200, 'Infuse · iPad', 1, ${time - 20});
+      INSERT INTO sittings (hub, person, item, started, device, position, playing, paused, since, updated, parts, reports, pace, still) VALUES ('${hubId}', 'ada', 'stuck-film', ${time - 4 * 3600}, 'Infuse · iPad', 600, 1, 0, ${time - 4 * 3600}, ${time - 20}, '0-600', 1080, 60, ${time - 3 * 3600})`);
+    from = pushed().length; await step();
+    assert.deepEqual(said(from, phone, '/ada-paused-phone'), [{said: {title: 'Your Apps', body: 'Infuse on your iPad has been stopped at the same spot for 3 hours. Leave the player to save your daily limit; you’ll pick up where you left off.', open: '#/me/connect'}, ttl: '3600'}]);
+    assert.equal(notes().filter(one => one.key === `paused Infuse · iPad ${time - 3 * 3600}`).length, 1);
+    from = pushed().length; await step(); assert.equal(pushed().length, from, 'once while it stays');
   } finally {
-    sql(`UPDATE hubs SET data = '${was.replace(/'/g, "''")}', version = version + 1 WHERE id = '${hubId}'; UPDATE people SET data = '${wasAda.replace(/'/g, "''")}' WHERE hub = '${hubId}' AND id = 'ada'; UPDATE groups SET data = '${wasGroup.replace(/'/g, "''")}' WHERE hub = '${hubId}' AND id = '${grp}'; DELETE FROM requests_people WHERE hub = '${hubId}'; DELETE FROM rows_cache WHERE hub = '${hubId}' AND kind = 'needs'; DELETE FROM sittings WHERE hub = '${hubId}' AND item = 'paused-film'; DELETE FROM plays WHERE hub = '${hubId}' AND item = 'paused-film'; DELETE FROM sessions WHERE id = '${laptop.id}'`);
+    sql(`UPDATE hubs SET data = '${was.replace(/'/g, "''")}', version = version + 1 WHERE id = '${hubId}'; UPDATE people SET data = '${wasAda.replace(/'/g, "''")}' WHERE hub = '${hubId}' AND id = 'ada'; UPDATE groups SET data = '${wasGroup.replace(/'/g, "''")}' WHERE hub = '${hubId}' AND id = '${grp}'; DELETE FROM requests_people WHERE hub = '${hubId}'; DELETE FROM rows_cache WHERE hub = '${hubId}' AND kind = 'needs'; DELETE FROM sittings WHERE hub = '${hubId}' AND item IN ('paused-film', 'stuck-film'); DELETE FROM plays WHERE hub = '${hubId}' AND item IN ('paused-film', 'stuck-film'); DELETE FROM notes_sent WHERE hub = '${hubId}'; DELETE FROM sessions WHERE id = '${laptop.id}'`);
+    await guest('DELETE', '/api/push');
+  }
+});
+/* Their account's safety and their circles (owner, 25 Dec: learned:D-NT-4), each kind with its own switch, each kept as sent. */
+test('a member is told of their account and circles: a new app sign-in as them (not one already signed in, nor their first app on their first day), whoever runs the hub changing or taking off their profile PIN (never their own change), being taken out of a circle by someone else (never leaving it), and, managing one, someone joining it; each to the devices with that kind on, and kept as sent', async () => {
+  const hubId = sql(`SELECT id FROM hubs WHERE code = '${hub.code}'`)[0].id, pushed = () => fake.pushed ?? [], at = `/h/${hub.code}`;
+  const phone = deviceFor('ada-safety-phone'), benPhone = deviceFor('ben-safety-phone'), ben = madeSignIn({hub: hubId, person: 'ben'});
+  const saidTo = (from, device, end) => pushed().slice(from).filter(one => one.path.endsWith(end)).map(one => JSON.parse(opened(one.body, device).text));
+  const people = (await owner('GET', '/api/state')).body.hub.people, nameOf = id => {const one = people.find(person => person.id === id); return one.alias || one.name;}, adaName = nameOf('ada'), benName = nameOf('ben');
+  const wasMade = sql(`SELECT created FROM people WHERE hub = '${hubId}' AND id = 'ada'`)[0].created, wasPin = sql(`SELECT pin, updated FROM person_pins WHERE hub = '${hubId}' AND person = 'ada'`)[0];
+  const signIn = device => stranger('POST', `${at}/Users/AuthenticateByName`, {Username: 'Ada L', Pw: player}, {authorization: `MediaBrowser Client="Odin", Device="Living Room TV", DeviceId="${device}"`});
+  const kept = kind => sql(`SELECT person, key, title, body, delivered, failed FROM notes_sent WHERE hub = '${hubId}' AND kind = '${kind}' ORDER BY rowid`);
+  const circle = 'nt-living';
+  try {
+    assert.equal((await guest('PUT', '/api/push', phone.json)).status, 200); assert.equal((await ben.ask('PUT', '/api/push', benPhone.json)).status, 200);
+    // PIN: whoever runs the hub sets it, changes it, takes it off (only when there is one); her own changes say nothing.
+    let from = pushed().length; sql(`DELETE FROM person_pins WHERE hub = '${hubId}' AND person = 'ada'`);
+    assert.equal((await guest('PUT', '/api/people/ada/pin', {pin: '2468'})).status, 200); assert.equal((await guest('DELETE', '/api/people/ada/pin')).status, 200);
+    assert.equal((await owner('DELETE', '/api/people/ada/pin')).status, 200); assert.deepEqual(saidTo(from, phone, '/ada-safety-phone'), [], 'her own, and nothing to take off');
+    assert.equal((await owner('PUT', '/api/people/ada/pin', {pin: '1357'})).status, 200); assert.equal((await owner('PUT', '/api/people/ada/pin', {pin: '9753'})).status, 200); assert.equal((await owner('DELETE', '/api/people/ada/pin')).status, 200);
+    const changed = {title: 'Profile PIN Changed', body: 'Your profile PIN was changed. Whoever runs the hub set a new PIN on your profile; ask them for it, or set your own under Connect.', open: '#/me/connect'};
+    assert.deepEqual(saidTo(from, phone, '/ada-safety-phone'), [changed, changed, {title: 'Profile PIN Removed', body: 'Your profile PIN was removed. Whoever runs the hub took the PIN off your profile, so anyone at a shared TV can now open it. Set a new one under Connect.', open: '#/me/connect'}]);
+    assert.deepEqual(kept('pin').map(one => [one.person, one.key, one.delivered, one.failed]), [['ada', 'pin set', 1, 0], ['ada', 'pin set', 1, 0], ['ada', 'pin removed', 1, 0]]);
+    // A new sign-in as her: told with the app, the device's name and when (the hub's time zone; none known here: UTC); the same device again
+    // while still signed in, nothing; signed out and back, told again.
+    sql(`UPDATE people SET created = unixepoch() - 2 * 86400 WHERE hub = '${hubId}' AND id = 'ada'; DELETE FROM devices WHERE hub = '${hubId}' AND person = 'ada' AND device LIKE 'nt-%'; DELETE FROM rows_cache WHERE hub = '${hubId}' AND kind = 'zone'`);
+    from = pushed().length; assert.equal((await signIn('nt-tv-1')).status, 200); await idle();
+    const told = saidTo(from, phone, '/ada-safety-phone'); assert.equal(told.length, 1);
+    assert.match(told[0].body, /^Odin on Living Room TV signed in as you at \d{1,2}:\d\d (AM|PM) UTC\. Not you\? Rotate your app password under Connect\.$/); assert.deepEqual([told[0].title, told[0].open], ['New Sign-In', '#/me/connect']);
+    from = pushed().length; assert.equal((await signIn('nt-tv-1')).status, 200); await idle(); assert.deepEqual(saidTo(from, phone, '/ada-safety-phone'), [], 'signed in there already');
+    sql(`DELETE FROM devices WHERE hub = '${hubId}' AND person = 'ada' AND device = 'nt-tv-1'`); from = pushed().length; assert.equal((await signIn('nt-tv-1')).status, 200); await idle();
+    assert.equal(saidTo(from, phone, '/ada-safety-phone').length, 1, 'signed out, then in again');
+    // In the hub's time zone once its manager's page has said one.
+    // (Lagos is an hour ahead of UTC all year; the minute either side of the sign-in.)
+    const lagos = ms => {const there = new Date(ms + 3600_000); return `${there.getUTCHours() % 12 || 12}:${String(there.getUTCMinutes()).padStart(2, '0')} ${there.getUTCHours() < 12 ? 'AM' : 'PM'}`;}, before = Date.now();
+    sql(`INSERT INTO rows_cache (hub, person, kind, at, items) VALUES ('${hubId}', '#hub', 'zone', unixepoch(), 'Africa/Lagos')`); from = pushed().length; assert.equal((await signIn('nt-tv-2')).status, 200); await idle();
+    const there = saidTo(from, phone, '/ada-safety-phone')[0].body;
+    assert.ok([lagos(before), lagos(Date.now())].some(clock => there === `Odin on Living Room TV signed in as you at ${clock}. Not you? Rotate your app password under Connect.`), there);
+    // Her first app on her profile's first day is her setting up: nothing (her other apps set aside for the moment).
+    sql(`UPDATE devices SET hub = 'nt-aside' WHERE hub = '${hubId}' AND person = 'ada'; UPDATE people SET created = unixepoch() - 3600 WHERE hub = '${hubId}' AND id = 'ada'`);
+    try {from = pushed().length; assert.equal((await signIn('nt-tv-3')).status, 200); await idle(); assert.deepEqual(saidTo(from, phone, '/ada-safety-phone'), [], 'her first app, her first day');}
+    finally {sql(`DELETE FROM devices WHERE hub = '${hubId}' AND person = 'ada' AND device = 'nt-tv-3'; UPDATE devices SET hub = '${hubId}' WHERE hub = 'nt-aside'`);}
+    assert.deepEqual(kept('signin').map(one => [one.person, one.key, one.delivered]), Array(3).fill(['ada', 'signin Odin · Living Room TV', 1]));
+    // A circle Ada manages: Ben invited and accepting, told to her; Ada taking him out, told to him, by her name; whoever runs the hub adding
+    // him, told to her; Ben leaving himself, nobody; whoever runs the hub taking him out, told to him so.
+    sql(`INSERT INTO circles (hub, id, name, login, pass, owner, created) VALUES ('${hubId}', '${circle}', 'Living Room', 'nt-living-room', 'x', 'ada', unixepoch());
+      INSERT INTO circle_members (hub, circle, person, joined) VALUES ('${hubId}', '${circle}', 'ada', unixepoch()); INSERT INTO circle_managers (hub, circle, person, added) VALUES ('${hubId}', '${circle}', 'ada', unixepoch())`);
+    from = pushed().length; assert.equal((await owner('POST', `/api/circles/${circle}/invites`, {person: 'ben'})).status, 200); assert.equal((await ben.ask('POST', `/api/circles/${circle}/join`, {})).status, 200);
+    assert.deepEqual(saidTo(from, phone, '/ada-safety-phone'), [{title: 'New in Your Circle', body: `${benName} joined Living Room. ${benName} accepted the invitation and can now pick their profile on the circle’s devices.`, open: '#/me/connect'}]);
+    assert.deepEqual(saidTo(from, benPhone, '/ben-safety-phone').map(one => one.title), ['Circle Invitation'], 'the joiner hears nothing of their own joining');
+    from = pushed().length; assert.equal((await guest('DELETE', `/api/circles/${circle}/members/ben`)).status, 200);
+    assert.deepEqual(saidTo(from, benPhone, '/ben-safety-phone'), [{title: 'Removed From a Circle', body: `You’re no longer in Living Room. ${adaName} removed you from the circle, so your profile isn’t offered on its devices any more.`, open: '#/me/connect'}]);
+    from = pushed().length; assert.equal((await owner('POST', `/api/circles/${circle}/members`, {person: 'ben'})).status, 200);
+    assert.deepEqual(saidTo(from, phone, '/ada-safety-phone'), [{title: 'New in Your Circle', body: `${benName} was added to Living Room.`, open: '#/me/connect'}]);
+    from = pushed().length; assert.equal((await ben.ask('POST', `/api/circles/${circle}/leave`, {})).status, 200); assert.deepEqual(pushed().slice(from), [], 'leaving: nobody told');
+    assert.equal((await owner('POST', `/api/circles/${circle}/members`, {person: 'ben'})).status, 200); from = pushed().length; assert.equal((await owner('DELETE', `/api/circles/${circle}/members/ben`)).status, 200);
+    assert.deepEqual(saidTo(from, benPhone, '/ben-safety-phone').map(one => one.body), ['You’re no longer in Living Room. Whoever runs the hub removed you from the circle, so your profile isn’t offered on its devices any more.']);
+    assert.deepEqual(kept('circle-out').map(one => [one.person, one.key]), [['ben', `circle-out ${circle}`], ['ben', `circle-out ${circle}`]]); assert.deepEqual(kept('circle-in').map(one => [one.person, one.key]), [['ada', `circle-in ${circle} ben`], ['ada', `circle-in ${circle} ben`], ['ada', `circle-in ${circle} ben`]]);
+    // Each kind off on a device: not sent there.
+    assert.equal((await ben.ask('PUT', '/api/push/off', {off: ['circle-out']})).status, 200); assert.equal((await owner('POST', `/api/circles/${circle}/members`, {person: 'ben'})).status, 200);
+    from = pushed().length; assert.equal((await owner('DELETE', `/api/circles/${circle}/members/ben`)).status, 200); assert.deepEqual(saidTo(from, benPhone, '/ben-safety-phone'), [], 'turned off');
+  } finally {
+    sql(`UPDATE people SET created = ${wasMade} WHERE hub = '${hubId}' AND id = 'ada'; DELETE FROM person_pins WHERE hub = '${hubId}' AND person = 'ada'; ${wasPin ? `INSERT INTO person_pins (hub, person, pin, updated) VALUES ('${hubId}', 'ada', '${wasPin.pin}', ${wasPin.updated});` : ''}
+      DELETE FROM devices WHERE hub = '${hubId}' AND person = 'ada' AND device LIKE 'nt-%'; DELETE FROM rows_cache WHERE hub = '${hubId}' AND kind = 'zone'; DELETE FROM circles WHERE hub = '${hubId}' AND id = '${circle}'; DELETE FROM circle_members WHERE hub = '${hubId}' AND circle = '${circle}';
+      DELETE FROM circle_managers WHERE hub = '${hubId}' AND circle = '${circle}'; DELETE FROM circle_invites WHERE hub = '${hubId}' AND circle = '${circle}'; DELETE FROM notes_sent WHERE hub = '${hubId}'; DELETE FROM sessions WHERE id = '${ben.id}'`);
     await guest('DELETE', '/api/push');
   }
 });
@@ -4315,7 +4453,7 @@ test('a ready-made row’s learnt titles stay when its list answers empty, and a
     assert.deepEqual([kept.rows['m:11'], kept.rows['m:7'] !== undefined, kept.next], ['sg.star-wars', true, at / 1000 + 6 * 3600]);
   } finally {globalThis.fetch = was.fetch; Date.now = was.now;}
 });
-test('what Activity noted goes after half a year, and the log of each day’s picks after 60 days, once a day from the cron, on a hub nobody plays on too', {skip: !process.features.typescript}, async () => {
+test('what Activity noted goes after half a year, the log of each day’s picks after 60 days and the record of notifications sent after 30, once a day from the cron, on a hub nobody plays on too', {skip: !process.features.typescript}, async () => {
   const {env, run, counts} = await memoryDb(), {forget} = await bundled("export {forget} from './worker/forget';"), was = Date.now, at = Date.parse('2026-12-04T03:00:00Z');
   try {
     Date.now = () => at; const days = n => at / 1000 - n * 86400;
@@ -4327,10 +4465,14 @@ test('what Activity noted goes after half a year, and the log of each day’s pi
     // A pick log by hub, person and day: one row a day, written over by a pick again that day.
     for (const n of [61, 60, 59]) run('INSERT INTO pick_days (hub, person, day, at) VALUES (?, ?, ?, ?)', ['h', 'p', new Date((days(n)) * 1000).toISOString().slice(0, 10), days(n)]);
     const logged = () => run('SELECT group_concat(day) AS days FROM (SELECT day FROM pick_days ORDER BY day)', []).results[0].days;
+    // The record of notifications sent (worker/push.ts, noteSent): kept 30 days, every hub's and person's alike.
+    for (const [n, key] of [[31, 'old'], [30.01, 'gone'], [29.99, 'kept'], [1, 'new']]) run('INSERT INTO notes_sent (hub, person, kind, key, title, body, at, delivered, failed) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)', [n === 1 ? 'h2' : 'h', n === 1 ? '#hub' : 'p', 'near', key, 'Daily Limit', 'You’ve used 80% of today’s limit.', days(n), 1, 0]);
+    const notes = () => run('SELECT group_concat(key) AS keys FROM (SELECT key FROM notes_sent ORDER BY at)', []).results[0].keys;
     const left = () => ['sittings', 'starts', 'fetches', 'watchlist_taps'].map(table => run(`SELECT group_concat(item) AS items FROM (SELECT item FROM ${table} ORDER BY item)`, []).results[0].items);
     // Not in the run that starts an hour: nothing is asked.
     counts.db = 0; await forget(env, at + 600_000); assert.deepEqual([counts.db, left()], [0, Array(4).fill('kept,old')]);
-    await forget(env, at); assert.deepEqual(left(), Array(4).fill('kept')); assert.equal(logged(), ['2026-10-05', '2026-10-06'].join(), 'the last 60 days of picks stay'); const ran = run("SELECT at, count FROM runs WHERE job = 'forget'", []).results[0]; assert.deepEqual([ran.at, ran.count], [at / 1000, 1]);
+    assert.equal(notes(), 'old,gone,kept,new'); await forget(env, at); assert.deepEqual(left(), Array(4).fill('kept')); assert.equal(logged(), ['2026-10-05', '2026-10-06'].join(), 'the last 60 days of picks stay');
+    assert.equal(notes(), 'kept,new', 'the last 30 days of notifications sent stay'); const ran = run("SELECT at, count FROM runs WHERE job = 'forget'", []).results[0]; assert.deepEqual([ran.at, ran.count], [at / 1000, 1]);
     // Once a day: the next hours look, and do nothing until the day is over.
     counts.db = 0; Date.now = () => at + 3_600_000; await forget(env, at + 3_600_000); assert.equal(counts.db, 1);
     Date.now = () => at + 86_400_000; await forget(env, at + 86_400_000); assert.equal(run("SELECT count FROM runs WHERE job = 'forget'", []).results[0].count, 2);

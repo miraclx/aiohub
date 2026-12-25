@@ -4,7 +4,8 @@
    (FORGET), for Background work. Times in these tables are in seconds. With it, TMDB's answers past their keep go (source.ts),
    the stream addresses kept for a play past theirs (front.ts, STREAM_KEEP: each write lets its person's own go too), and the log of
    each day's picks after PICKS_KEEP (foryou.ts, pick_days), and sign-ins to the site that ended (a sign-in lasts 30 days from its last use: api.ts), with
-   their devices' notifications (push.ts; migrations/0088, the trigger), and a year in review once its January is over (year.ts, yearsGone).
+   their devices' notifications (push.ts; migrations/0088, the trigger), a year in review once its January is over (year.ts, yearsGone),
+   and the record of notifications sent after NOTES_KEEP (push.ts, noteSent).
    Once, at the first of these hourly looks to find it not done (FOLDED in `runs`): each title kept under two forms of its id folded into
    one (foldIds, below). */
 import type {Env} from './util';
@@ -15,7 +16,7 @@ import {canonicalSql} from './here';
 import {yearsGone} from './year';
 
 export const FORGET = 'forget';
-const KEEP = 180 * 86400, DAY = 86400, EARLY = 600, PICKS_KEEP = 60 * DAY;
+const KEEP = 180 * 86400, DAY = 86400, EARLY = 600, PICKS_KEEP = 60 * DAY, NOTES_KEEP = 30 * DAY;
 // (By hub, so each table's own index by hub and time is used.)
 const TABLES = [['sittings', 'updated'], ['starts', 'at'], ['fetches', 'last'], ['watchlist_taps', 'at']];
 /* Looked at once an hour (the run at its start, every minute or every five: `every`), done once a day: a run that was missed leaves it
@@ -28,7 +29,7 @@ export async function forget(env: Env, time: number, every = FIVE_MINUTES) {
   if (last && at - last.at < DAY - EARLY) return;
   await env.DB.batch([...TABLES.map(([table, column]) => env.DB.prepare(`DELETE FROM ${table} WHERE hub IN (SELECT id FROM hubs) AND ${column} < ?`).bind(at - KEEP)),
     pruned(env), env.DB.prepare('DELETE FROM rows_cache WHERE kind >= ? AND kind < ? AND at < ?').bind(STREAM_KIND, `${STREAM_KIND}~`, at - STREAM_KEEP),
-    env.DB.prepare('DELETE FROM sessions WHERE expires < ?').bind(at), yearsGone(env, at),
+    env.DB.prepare('DELETE FROM sessions WHERE expires < ?').bind(at), yearsGone(env, at), env.DB.prepare('DELETE FROM notes_sent WHERE at < ?').bind(at - NOTES_KEEP),
     env.DB.prepare('DELETE FROM pick_days WHERE hub IN (SELECT id FROM hubs) AND day < ?').bind(new Date((at - PICKS_KEEP) * 1000).toISOString().slice(0, 10)), env.DB.prepare('INSERT INTO runs (job, at, count) VALUES (?1, ?2, 1) ON CONFLICT (job) DO UPDATE SET at = excluded.at, count = runs.count + 1').bind(FORGET, at)]);
 }
 /* One form per title (learned:L-AM-07; here.ts, canonical): apps sent the same title's id in two forms, and each was its own play here (one

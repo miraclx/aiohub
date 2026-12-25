@@ -235,7 +235,7 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](../c
 - **Skip buttons** for intros, recaps and credits where marked: one switch for the whole hub, under the hub's Playback.
 - **Stream labels**, under Sources: Standard, Full or Compact, each shown with example streams, or Custom on the hub or a group.
   Standard and Compact start with how soon it plays (⚡ ⏳ ☁️) and the picture (🔥 4K to 💩 below 720p).
-- **Custom sources by manifest URL**, named by the manifest's `name` and described by its `description` (`GET /api/addon-name` fetches both server-side so a page CSP or a host without CORS does not break it, including Pithos), falling back to the host only if it cannot be read. The row shows the description in place of "Added by link.", including sources saved before descriptions, which fetch theirs once on the Sources page; Remove is only offered under the hub.
+- **Custom sources by manifest URL**, named by the manifest's `name` and described by its `description` (`GET /api/addon-name` fetches both server-side so a page CSP or a host without CORS does not break it, including Pithos), falling back to the host only if it cannot be read. The row shows the description in place of "Added by link.", including sources saved before descriptions, which fetch theirs once on the Sources page; Remove is only offered under the hub. The page asks `POST /api/addon-name` with the link in the body (GET `?url=` stays for an older page): an install link can hold the addon's setup and keys, and an address asked for is logged with the request. A source whose manifest says `behaviorHints.configurable: true` offers **Configure** under the hub (learned:D-AD-1): it opens the install link with `/configure` in place of `/manifest.json` in a new tab, and a field right there ("Change its setup on the page that opened, then paste the new link it gives you here.", its placeholder naming only the link's host) takes the new link, checked as an added one is (an https manifest.json, its manifest read for name and description), then the source keeps its place and who has it on, with a toast ("Tuned Streams link replaced"). The link itself is never shown.
 - **Play reports kept going.** When the person's server fails or is slow to take an app's report (started, playing, stopped),
   the hub answers as Jellyfin would and sends it once more two seconds later, so the app goes on reporting.
 - **Where to watch.** Their Connect page recommends apps per platform (Odin and Strand for Apple, Nuvio for Android/TV) with links, and a **Watch in a browser** button opens a web player (`WEB_PLAYER`; `off` hides it).
@@ -618,10 +618,17 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](../c
   **Members** turn them on under You (offered once after joining too: "Turn on notifications on this device?", with Not now), and get
   their own (learned:D-NT-2), each with a switch on each device: "You’ve used 80% of today’s limit." (from 80%), "You’ve reached today’s
   limit. Plays start again in about 6 hours." (how long, never a clock time), "Trakt needs you to sign in again.", and "Looks like you’re
-  watching on Strand, but it isn’t sending your progress. Check it’s up to date."; a player of theirs left paused and still reporting
-  often, paused 15 minutes or more, that at the pace of this pause would use up the rest of their daily limit before it starts again
-  ("Strand on your Mac has been paused for 4 hours. Leave the player to save your daily limit; you’ll pick up where you left off.", its
-  switch A player left paused; only with a daily limit and not past it; never a sleeping Mac waking now and then); and watching together's two (learned:D-WT-1): Asked to watch together, and Your watch
+  watching on Strand, but it isn’t sending your progress. Check it’s up to date."; a player of theirs left on one spot for over 30
+  minutes, paused or saying it plays, and still reporting often, told once each time it is left, when at its pace there it would use up
+  the rest of their daily limit before it starts again or once it has been left 2 hours whatever their limit ("Strand on your Mac has
+  been paused for 4 hours. Leave the player to save your daily limit; you’ll pick up where you left off.", "has been stopped at the same
+  spot for" when it says it plays, "Leave the player if you’re done" with no limit left to save; its switch A player left paused; two
+  left at once each told; never a sleeping Mac waking now and then); their account and circles (learned:D-NT-4): a new app sign-in as them
+  ("Odin on Living Room TV signed in as you at 9:40 PM. Not you? Rotate your app password under Connect.", in the hub's time zone),
+  whoever runs the hub setting, changing or taking off their profile PIN, being taken out of a circle by someone else ("You’re no longer
+  in Living Room. Ada removed you from the circle, so your profile isn’t offered on its devices any more."), and, for a circle's
+  managers, someone joining it ("Ben joined Living Room. Ben accepted the invitation and can now pick their profile on the circle’s
+  devices.", or "Ben was added to Living Room."), each with its own switch; and watching together's two (learned:D-WT-1): Asked to watch together, and Your watch
   sessions (who joined or left the one they started, a title not marked watched for someone, the starter ending it, a play refused while
   in one, whose play it is now, and that it is theirs once they take it), titled "Watch Together". The ones above at most once a day each (a paused player once for each device while it stays); watching together's as each happens (an invite, a join or
   leave, an end), and a refused play at most once in ten minutes. None of the ones above while they or their group are paused, nor after they leave; watching together's still come, as another member's doing. Their manager sees on their
@@ -642,6 +649,8 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](../c
   refusing the hub’s Trakt app. Check its keys on trakt.tv."); Trakt refusing a person's own account is told to that person, never the
   manager ("Trakt isn’t taking your plays: your Trakt account is locked.", or "a list or your watchlist is full on Trakt"), with its
   own switch, at most once a day (learned:D-ST-2).
+  Every notification sent, to a device or the address, is kept 30 days (learned:D-NT-5): to whom, its kind and the line it told, its
+  title and words, when, and how many places it reached or failed. No page shows it yet.
 - **AIOStreams can't hold up Home.** A sync sends Home changes to AIOMetadata whether or not AIOStreams answers.
 - **One server for the apps.** The server the apps see stays the same through a move, and an app that checks the server is
   there gets its last answer while AIOStreams doesn't answer.

@@ -2560,6 +2560,29 @@ test('a peek is no watch: a title opened for half a minute shows on Trakt as bei
   // Blade Runner is taken away again, for the tests after.
   sql(`DELETE FROM plays WHERE item = '${BLADE}'; DELETE FROM sittings WHERE item = '${BLADE}'`);
 });
+/* A player saying it plays from one spot is left as a paused one is (learned:D-NT-2, as widened 25 Dec; worker/front.ts, `still`). */
+test('a player saying it plays without moving on: since when it has been at that spot is kept, its reports there counted from the second note on as a paused one’s are, and a move puts both back; a paused one counts as ever', async () => {
+  const STUCK = pack('movie', 'tt0099785'), row = () => sql(`SELECT playing, paused, still, reports, pace, updated FROM sittings WHERE item = '${STUCK}' ORDER BY started DESC LIMIT 1`)[0];
+  HELD[STUCK] = {Id: STUCK, Type: 'Movie', Name: 'Stuck Film', ProviderIds: {Imdb: 'tt0099785'}, RunTimeTicks: 6000e7, UserData: {}};
+  const report = (spot, ago, paused = false) => say('/Sessions/Playing/Progress', {ItemId: STUCK, PositionTicks: spot * 1e7, IsPaused: paused}, ago);
+  try {
+    // Started 50 minutes ago and played for two, then saying it plays from 120 s, a report every ten seconds (a note a minute).
+    await say('/Sessions/Playing', {ItemId: STUCK, PositionTicks: 0}, 3000); await pause(300);
+    await report(60, 2940); await pause(200); await report(120, 2880); await pause(200);
+    const began = Math.floor(Date.now() / 1000) - 2880;
+    assert.equal(row().reports, 0, 'moving: nothing counted'); assert.ok(Math.abs(row().still - began) <= 1, 'at that spot from this note');
+    for (let ago = 2870; ago >= 120; ago -= 10) {await report(120, ago); if (ago % 60 === 0) await pause(150);}
+    await pause(300); const stuck = row();
+    assert.deepEqual([stuck.playing, stuck.paused], [1, 0]); assert.ok(Math.abs(stuck.still - began) <= 1, `still since the first note there: ${stuck.still - began}`);
+    assert.ok(stuck.reports >= 260 && stuck.reports <= 276, `its reports there, from the second note: ${stuck.reports}`); assert.ok(stuck.pace >= 10, `often: ${stuck.pace}`);
+    // On again: a move puts both back.
+    await report(185, 60); await pause(300); const moved = row();
+    assert.equal(moved.reports, 0); assert.ok(Math.abs(moved.still - (Math.floor(Date.now() / 1000) - 60)) <= 1, 'from the note that moved');
+    // Paused there: counted as a paused player's, from its pause.
+    await report(185, 50, true); await pause(200); for (let ago = 40; ago >= 0; ago -= 10) await report(185, ago, true); await pause(300);
+    assert.deepEqual([row().playing, row().paused], [1, 1]);
+  } finally {sql(`DELETE FROM sittings WHERE item = '${STUCK}'; DELETE FROM plays WHERE item = '${STUCK}'; DELETE FROM trakt_outbox WHERE item = '${STUCK}'`); delete HELD[STUCK];}
+});
 test('a file that runs longer than listed: a stop past its listed end is a watch on Trakt only if the sitting finished it as the site says (finished.ts), as for a play gone quiet; a pause there stays a pause', async () => {
   // Listed at 6000 seconds, as every title here; the file runs on. A report past the listed length by more than the margin (5%
   // here) flags it (front.ts, note). How far in is still told against the listed length, 100 at most: a start goes as it always did.
