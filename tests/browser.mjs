@@ -22,6 +22,26 @@ const shownNow = () => SHIFT ? Date.now() : 0;
 const open = async () => {const context = await newContext({viewport: {width: 390, height: 844}, colorScheme: 'dark'}), page = await context.newPage(); page.on('pageerror', error => errors.push(error.message)); return page;};
 const shot = async (page, name) => {if (shots) await page.screenshot({path: `${shots}/real-${name}.png`, fullPage: true});};
 const toast = page => page.locator('.toast span');
+/* What the page puts on the clipboard, from now until it is next loaded: a stand-in for the clipboard that keeps each value written
+   (`copiedOn`), read back with `copied`. The page's own Copy buttons write through navigator.clipboard as on any device. */
+const copiedOn = page => page.evaluate(() => {const seen = []; window.copiedSeen = seen; Object.defineProperty(navigator, 'clipboard', {configurable: true, value: {writeText: async text => {seen.push(text);}}});});
+const copied = page => page.evaluate(() => window.copiedSeen);
+/* A row of sign-in details (`.creds`) by its label, and each value in some details as it shows: a value someone types by hand is never cut
+   off (learned:D-UI-2): no wider than its box, and never set to end in an ellipsis. `long`: the server address is first made as long as
+   a real hub's (a workers.dev address), as the test's own is short enough to fit anywhere. */
+const credRow = (scope, label) => scope.locator(`.creds > div:has(> dt:text-is("${label}"))`);
+const credsShown = (scope, long) => scope.locator('.creds').first().evaluate((creds, long) => [...creds.querySelectorAll(':scope > div')].map(row => {
+  const code = row.querySelector('dd code'), style = getComputedStyle(code), card = creds.getBoundingClientRect();
+  const was = code.firstChild?.nodeValue ?? '', text = document.createRange();
+  if (long && row.querySelector('dt').textContent === 'Server') code.firstChild.nodeValue = `https://aiohub.someone-of-many.workers.dev/h/${was.split('/h/')[1]}`;
+  text.selectNodeContents(code); const shown = text.getBoundingClientRect(), said = code.textContent;
+  const seen = {label: row.querySelector('dt').textContent, text: said, whole: code.scrollWidth <= code.clientWidth && shown.right <= card.right + 0.5, cut: style.textOverflow === 'ellipsis' && style.whiteSpace === 'nowrap'};
+  if (code.firstChild) code.firstChild.nodeValue = was;
+  return seen;
+}), long);
+// A part of a page as it looks, for a screenshot, with no message over it.
+const quietShot = async (page, part, name) => {if (!shots) return; const quiet = await page.addStyleTag({content: '.toast { visibility: hidden !important; }'}); await part.screenshot({path: `${shots}/${name}.png`}); await quiet.evaluate(tag => tag.remove());};
+const allShown = (rows, where) => {for (const row of rows) assert.ok(row.whole && !row.cut, `${where}: ${row.label} is shown whole (${JSON.stringify(row)})`);};
 /* A Home as the hub reads it, put together from each level's changes (src/data.ts; learned:D-HM-1): the hub's, a group's or a person's
    whole, as a copy kept before 13 Dec 2026 held it; null for a group or person that changes nothing of the Home above. `hub`: the state's
    hub as the page has it. */
@@ -2367,6 +2387,32 @@ assert.deepEqual(await owner.locator('main h2').allTextContents(), ['Today', 'Se
 if (shots) {for (const [w, h] of [[1280, 900], [390, 844]]) {await owner.setViewportSize({width: w, height: h}); await owner.waitForTimeout(300); await owner.screenshot({path: `${shots}/tier-health-${w}.png`, fullPage: true}); assert.equal(await owner.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);} await owner.setViewportSize({width: 1280, height: 900});}
 await owner.goto(BASE + '/#/hub/general'); await owner.getByRole('heading', {name: 'Backup', level: 2}).waitFor(); await shot(owner, '16c-general-wide');
 assert.deepEqual(await owner.locator('main h2').allTextContents(), ['Name', 'Avatar packs', 'Backup', 'Advanced']);
+// Avatar packs (learned:D-PX-2, D-PX-3): each source named as the Picture sheet names it, by its manifest's own name, else its host (no
+// name of its own for the default gallery); reordered by the grip, as every list on the site is (here from the keyboard), with no up or
+// down buttons; Remove; and back to the default list by the reset beside the heading, there only while the list differs from it.
+{
+  const GALLERY = 'https://aio-avatars.miraclx.workers.dev/packs.json', manifest = name => JSON.stringify({...(name ? {name} : {}), packs: [{id: `pack-${name}`, name: 'A pack', items: [{name: 'One', url: 'https://example.test/one.png'}]}]});
+  const reads = url => url.pathname === '/api/avatars', answer = route => {const url = new URL(route.request().url()).searchParams.get('url') ?? '';
+    return route.fulfill({status: 200, contentType: 'application/json', body: manifest(url === GALLERY ? 'AIO Avatars' : url.includes('faces') ? 'Friendly Faces' : '')});};
+  await owner.route(reads, answer); await owner.reload();
+  const section = owner.locator('section.avatar-packs'), names = () => section.locator('.avatar-sources li h3').allTextContents(), reset = section.getByRole('button', {name: 'Reset Avatar packs to default'});
+  const saved = async want => {for (let tries = 0; JSON.stringify((await stateOf(owner)).avatarSources) !== JSON.stringify(want); tries++) {assert.ok(tries < 100, `saved as ${want.join(', ')}`); await owner.waitForTimeout(100);}};
+  await section.locator('.avatar-sources h3').filter({hasText: /^AIO Avatars$/}).waitFor(); assert.deepEqual([await reset.count(), await section.locator('.grip').count()], [0, 0], 'the default list: no reset, nothing to order');
+  for (const [address, said] of [['https://faces.example.org/packs.json', 'Added Friendly Faces: 1 pack.'], ['https://plain.example.net/packs.json', 'Added plain.example.net: 1 pack.']]) {
+    await section.getByLabel('Avatar source address').fill(address); await section.getByRole('button', {name: 'Add', exact: true}).click(); await toast(owner).filter({hasText: said}).waitFor();
+  }
+  assert.deepEqual(await names(), ['AIO Avatars', 'Friendly Faces', 'plain.example.net']); await reset.waitFor();
+  assert.deepEqual([await section.locator('.grip').count(), await section.getByRole('button', {name: /(up|down)$/}).count()], [3, 0], 'a grip each, no up or down');
+  await section.getByRole('button', {name: 'Move plain.example.net', exact: true}).focus(); await owner.keyboard.press('Space'); await owner.waitForTimeout(200); await owner.keyboard.press('ArrowUp'); await owner.waitForTimeout(200); await owner.keyboard.press('Space');
+  // (Once the drop has played out: while it does, the one moved is drawn twice, where it was taken from and where it goes.)
+  await toast(owner).filter({hasText: 'Order saved'}).waitFor(); await owner.waitForFunction(() => document.querySelectorAll('section.avatar-packs .avatar-sources li').length === 3);
+  assert.deepEqual(await names(), ['AIO Avatars', 'plain.example.net', 'Friendly Faces']);
+  await saved([GALLERY, 'https://plain.example.net/packs.json', 'https://faces.example.org/packs.json']);
+  await quietShot(owner, section, 'real-avatar-sources');
+  await section.getByRole('button', {name: 'Remove Friendly Faces', exact: true}).click(); await toast(owner).filter({hasText: 'Friendly Faces removed.'}).waitFor(); assert.deepEqual(await names(), ['AIO Avatars', 'plain.example.net']);
+  await reset.click(); await toast(owner).filter({hasText: 'Back to the default'}).waitFor(); assert.deepEqual(await names(), ['AIO Avatars']); await reset.waitFor({state: 'detached'});
+  await saved([GALLERY]); await owner.unroute(reads, answer);
+}
 await owner.goto(BASE + '/#/hub/status'); await owner.getByRole('heading', {name: 'Background work'}).waitFor();
 // The Servers block: a list for each side, the first in use (the site's usual server here, as the hub names none), with how it is doing,
 // from the app calls that passed through (worker/servers.ts; spans put in directly here). Each other row says how ready it is. As Home's
@@ -3439,6 +3485,18 @@ await nobody.getByText('It signs in as Ada Two in a few seconds.', {exact: true}
     return dd && last ? Math.round(dd.right - last.right) : 99;
   }));
     assert.ok(edges.every(edge => edge >= 0 && edge <= 2), `sign-in buttons align right on a phone: ${edges.join(', ')}`);}
+  // Each Copy copies its own value, at once: the Username's too (its button once built the copy and never ran it).
+  await copiedOn(guest); const [username, server] = [await credRow(guest, 'Username').locator('code').textContent(), await credRow(guest, 'Server').locator('code').textContent()];
+  await credRow(guest, 'Username').getByRole('button', {name: 'Copy'}).click(); await toast(guest).filter({hasText: /^Copied$/}).waitFor();
+  await credRow(guest, 'Server').getByRole('button', {name: 'Copy'}).click();
+  assert.match(server, /^http:\/\/[^/]+\/h\/\w+$/); assert.deepEqual(await copied(guest), [username, server], 'Username and Server each copy their own value');
+  // The server address, the username and the password once shown are whole at a phone's 375 px, and on a wide screen (where the
+  // label sits beside the value), as long as a real hub's address.
+  await credRow(guest, 'Password').getByRole('button', {name: 'Show'}).click();
+  await guest.setViewportSize({width: 375, height: 812}); await guest.waitForTimeout(250); allShown(await credsShown(guest.locator('.connect-page'), true), 'Connect at 375 px');
+  await quietShot(guest, guest.locator('.connect-page .creds'), 'real-signin-375');
+  await guest.setViewportSize({width: 1280, height: 900}); await guest.waitForTimeout(250); allShown(await credsShown(guest.locator('.connect-page'), true), 'Connect, wide');
+  await guest.setViewportSize({width: 390, height: 844}); await guest.reload(); await guest.getByRole('heading', {name: 'Connect', exact: true}).waitFor();
   const tabs = await guest.locator('nav.tabs a').allTextContents(); assert.ok(tabs.includes('Connect') && !tabs.includes('Devices') && !tabs.includes('Circles'), tabs.join(', '));
   await guest.getByRole('heading', {name: 'Your app login', exact: true}).waitFor(); await guest.getByText('Rotating it replaces the password and signs every app out.', {exact: false}).waitFor();
   await guest.getByRole('button', {name: 'Rotate', exact: true}).click(); const rotateAsk = guest.getByRole('dialog', {name: 'Rotate your app password?'}); await rotateAsk.waitFor();
@@ -3454,6 +3512,13 @@ await nobody.getByText('It signs in as Ada Two in a few seconds.', {exact: true}
   await toast(guest).filter({hasText: 'Family TV made'}).waitFor(); const sheet = guest.getByRole('dialog', {name: 'Family TV'}); await sheet.waitFor();
   await sheet.locator('.creds code').filter({hasText: /^circle-family-tv$/}).waitFor(); await sheet.getByRole('button', {name: 'Show'}).waitFor({state: 'visible'});
   assert.equal(await sheet.locator('.creds code').filter({hasText: /^\d/}).count(), 0, 'the circle password starts hidden');
+  await copiedOn(guest); await credRow(sheet, 'Username').getByRole('button', {name: 'Copy'}).click(); await toast(guest).filter({hasText: /^Copied$/}).waitFor();
+  assert.deepEqual(await copied(guest), ['circle-family-tv'], 'the circle’s Username copies its username');
+  // Whole in the sheet too, at 375 px and wide: the server address as long as a real hub's.
+  await guest.setViewportSize({width: 375, height: 812}); await guest.waitForTimeout(250); allShown(await credsShown(sheet, true), 'circle sheet at 375 px');
+  await quietShot(guest, sheet.locator('.creds'), 'real-circle-signin-375');
+  await guest.setViewportSize({width: 1280, height: 900}); await guest.waitForTimeout(250); allShown(await credsShown(sheet, true), 'circle sheet, wide');
+  await guest.setViewportSize({width: 390, height: 844}); await guest.waitForTimeout(250);
   await sheet.getByRole('button', {name: 'Show'}).click(); const shown = sheet.getByLabel('Circle password'), first = await shown.textContent(); assert.match(first, /^[a-z]+-[a-z]+-[a-z]+-\d\d$/);
   await sheet.getByRole('button', {name: 'Rotate', exact: true}).click(); const sureRotate = guest.getByRole('dialog', {name: /^Rotate Family TV/}); await sureRotate.getByRole('button', {name: 'Rotate', exact: true}).click();
   await toast(guest).filter({hasText: 'New circle password made.'}).waitFor(); const second = await shown.textContent(); assert.match(second, /^[a-z]+-[a-z]+-[a-z]+-\d\d$/); assert.notEqual(second, first);
@@ -3560,20 +3625,27 @@ await nobody.getByText('It signs in as Ada Two in a few seconds.', {exact: true}
   assert.equal(await pictures.getByRole('radio', {name: 'Characters', exact: true}).count(), 0, 'packs only, no bundled character tab');
   await pictures.getByRole('button', {name: 'Brand packs', exact: true}).click();
   assert.deepEqual(await pictures.locator('.pack-card').evaluateAll(cards => cards.map(card => card.getAttribute('aria-label'))), ['Netflix, 1 picture', 'Disney+, 1 picture']);
-  // Choose for me rolls from the current scope, previews one, and saves only on Use this picture.
-  assert.equal(await pictures.locator('.pack-choose-row .muted').innerText(), 'from Brand packs · 2 pictures');
-  await pictures.getByRole('button', {name: 'Choose for me'}).click();
-  await pictures.locator('.pack-roll-picture').waitFor();
-  const firstRoll = await pictures.locator('.pack-roll-picture').getAttribute('src'); assert.ok(['https://example.test/one-piece.png', 'https://example.test/mickey.png'].includes(firstRoll));
-  assert.equal(await pictures.locator('.pack-roll-from').innerText(), 'Brand packs · 2 pictures');
-  await pictures.getByRole('button', {name: 'Another'}).click(); assert.notEqual(await pictures.locator('.pack-roll-picture').getAttribute('src'), firstRoll);
-  await pictures.getByRole('button', {name: 'Cancel'}).click(); await pictures.getByRole('button', {name: 'Choose for me'}).waitFor();
-  await pictures.getByRole('button', {name: /^Netflix,/}).click(); await pictures.getByRole('button', {name: 'One Piece', exact: true}).waitFor(); await pictures.getByRole('button', {name: 'Back to packs'}).click(); await pictures.getByRole('button', {name: /^Disney\+/}).click();
+  // One preview, two ways to fill it (learned:D-PX-3): Choose for me rolls one from what is in view, a tap shows the one tapped, and nothing
+  // is saved until Use this picture. The packs stay under it to go on browsing.
+  const preview = pictures.getByRole('region', {name: 'Preview'}), shownIn = async () => [await preview.locator('.pack-roll-picture').getAttribute('src'), await preview.locator('.pack-roll-name').innerText(), await preview.locator('.pack-roll-from').innerText()];
+  assert.equal(await pictures.locator('.pack-choose-row .muted').innerText(), 'from Brand packs · 2 pictures'); assert.equal(await preview.count(), 0, 'no preview until one is chosen');
+  await pictures.getByRole('button', {name: 'Choose for me'}).click(); await preview.waitFor();
+  const rolled = await shownIn(), firstRoll = rolled[0]; assert.ok([['https://example.test/one-piece.png', 'One Piece', 'Netflix'], ['https://example.test/mickey.png', 'Mickey', 'Disney+']].some(one => one.join() === rolled.join()), rolled.join());
+  assert.equal(await pictures.locator('.pack-card').count(), 2, 'the packs stay under the preview');
+  await pictures.getByRole('button', {name: 'Choose for me'}).click(); assert.notEqual((await shownIn())[0], firstRoll, 'Choose for me again fills it with another');
+  await preview.getByRole('button', {name: 'Cancel'}).click(); await preview.waitFor({state: 'detached'}); await pictures.getByRole('button', {name: 'Choose for me'}).waitFor();
+  await pictures.getByRole('button', {name: /^Netflix,/}).click(); await pictures.getByRole('button', {name: 'One Piece', exact: true}).click(); assert.deepEqual(await shownIn(), ['https://example.test/one-piece.png', 'One Piece', 'Netflix']);
+  assert.equal(await pictures.getByRole('button', {name: 'One Piece', exact: true}).getAttribute('aria-pressed'), 'true', 'the picture in the preview is the one marked');
+  await pictures.getByRole('button', {name: 'Back to packs'}).click(); await pictures.getByRole('button', {name: /^Disney\+/}).click();
+  assert.deepEqual(await shownIn(), ['https://example.test/one-piece.png', 'One Piece', 'Netflix'], 'the preview stays while they browse on');
   assert.deepEqual(await pictures.locator('.pack-credit a').evaluateAll(links => links.map(link => [link.textContent, link.getAttribute('href'), link.getAttribute('target')])), [['Source', 'https://example.test/brand', '_blank']]);
   assert.equal(await pictures.locator('.pack-choose-row .muted').innerText(), 'from Disney+ · 1 picture');
-  await pictures.getByRole('button', {name: 'Choose for me'}).click();
-  assert.equal(await pictures.locator('.pack-roll-picture').getAttribute('src'), 'https://example.test/mickey.png'); assert.equal(await pictures.getByRole('button', {name: 'Another'}).isDisabled(), true); await pictures.getByRole('button', {name: 'Cancel'}).click();
-  await pictures.getByRole('button', {name: 'Mickey', exact: true}).click(); await toast(guest).filter({hasText: 'Picture saved'}).waitFor(); await pictures.waitFor({state: 'detached'});
+  await pictures.getByRole('button', {name: 'Choose for me'}).click(); assert.deepEqual(await shownIn(), ['https://example.test/mickey.png', 'Mickey', 'Disney+']);
+  await preview.getByRole('button', {name: 'Cancel'}).click(); await preview.waitFor({state: 'detached'});
+  await pictures.getByRole('button', {name: 'Mickey', exact: true}).click(); assert.deepEqual(await shownIn(), ['https://example.test/mickey.png', 'Mickey', 'Disney+']);
+  assert.equal(await pictures.getByText('Default', {exact: true}).count(), 1, 'a tap saves nothing'); assert.equal(await toast(guest).filter({hasText: 'Picture saved'}).count(), 0);
+  await quietShot(guest, pictures, 'real-picture-preview');
+  await preview.getByRole('button', {name: 'Use this picture'}).click(); await toast(guest).filter({hasText: 'Picture saved'}).waitFor(); await pictures.waitFor({state: 'detached'});
   assert.equal(await guest.locator('.you-id img.avatar').getAttribute('src'), 'https://example.test/mickey.png');
   await owner.goto(BASE + '/#/person/ada'); await owner.reload(); assert.equal(await owner.locator('.person-head img.avatar').getAttribute('src'), 'https://example.test/mickey.png');
   await guest.goto(BASE + '/#/me/you'); await guest.reload(); await guest.getByRole('button', {name: 'Edit picture', exact: true}).click();
@@ -3588,7 +3660,7 @@ await nobody.getByText('It signs in as Ada Two in a few seconds.', {exact: true}
   // Browse packs: source, pack and item chips set another remote picture URL.
   await guest.getByRole('button', {name: 'Edit picture', exact: true}).click(); const packs = guest.getByRole('dialog', {name: 'Picture'}); await packs.waitFor();
   assert.equal(await packs.getByText('Default', {exact: true}).count(), 1);
-  await packs.getByRole('button', {name: 'Nuvio', exact: true}).click(); await packs.getByRole('button', {name: 'Quinn', exact: true}).click(); await toast(guest).filter({hasText: 'Picture saved'}).waitFor(); await packs.waitFor({state: 'detached'});
+  await packs.getByRole('button', {name: 'Nuvio', exact: true}).click(); await packs.getByRole('button', {name: 'Quinn', exact: true}).click(); await packs.getByRole('button', {name: 'Use this picture'}).click(); await toast(guest).filter({hasText: 'Picture saved'}).waitFor(); await packs.waitFor({state: 'detached'});
   assert.equal(await guest.locator('.you-id img.avatar').getAttribute('src'), 'https://example.test/quinn.png');
   await guest.getByRole('button', {name: 'Edit picture', exact: true}).click(); const packsClear = guest.getByRole('dialog', {name: 'Picture'}); await packsClear.getByRole('button', {name: 'Remove picture', exact: true}).click(); await toast(guest).filter({hasText: 'Picture cleared'}).waitFor();
   const circleId = await owner.evaluate(async () => (await (await fetch('/api/state')).json()).hub.circles?.find(one => one.name === 'Family TV')?.id ?? '');

@@ -141,6 +141,10 @@ export function FromPill({title, from, scope, onReset, changed}: {title: string;
 export function Setting({title, hint, column, from, scope, onReset, changed, children}: {title: string; hint?: ReactNode; column?: boolean; from?: Level; scope?: Scope; onReset?: () => void; changed?: boolean; children: ReactNode}) {
   return <div className={`setting${column ? ' column' : ''}`}><div><h3>{title}<FromPill title={title} from={from} scope={scope} onReset={onReset} changed={changed}/></h3>{hint && <p>{hint}</p>}</div>{children}</div>;
 }
+/* Puts a value on the clipboard and says so. It does it when called, so a button calls it from its handler:
+   `onClick={() => copyText(value, toast)}`, never `onClick={copyText(...)}` nor a handler that only builds another. Every Copy button on
+   the site goes through it, so none can be wired the other way by mistake. */
+export const copyText = (text: string, toast: Toast, note = 'Copied') => {void navigator.clipboard?.writeText(text).catch(() => {}); toast(note);};
 export function Secret({value, label, onCopy}: {value: string; label: string; onCopy: () => void}) {
   const [shown, setShown] = useState(false);
   return <span className="secret"><code aria-label={label}>{shown ? value : '•'.repeat(Math.min(value.length, 10))}</code>
