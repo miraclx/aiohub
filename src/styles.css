@@ -524,7 +524,9 @@ button.from.own:hover { text-decoration: underline; }
 .creds > div + div { border-top: 1px solid var(--line); }
 .creds dt { width: 84px; color: var(--muted); font-size: 14px; flex-shrink: 0; }
 .creds dd { margin: 0; flex: 1; min-width: 0; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.creds code, .secret code { font: 14px ui-monospace, SFMono-Regular, Menlo, monospace; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* A value someone types by hand (a server address, a username, a password once shown, a link or code to share) is shown whole at
+   every width, wrapping where it must, never cut off with an ellipsis: a cut address can't be typed into a TV (learned:D-UI-2). */
+.creds code, .secret code { font: 14px ui-monospace, SFMono-Regular, Menlo, monospace; min-width: 0; white-space: normal; overflow-wrap: anywhere; }
 .secret { display: flex; align-items: center; gap: 8px; flex: 1; justify-content: flex-end; min-width: 0; }
 .setting.column .secret { justify-content: flex-start; }
 .creds .secret code { flex: 1; }
@@ -547,9 +549,15 @@ button.from.own:hover { text-decoration: underline; }
 .avatar-packs .url-row { margin-top: 0; }
 .avatar-packs .url-row input:not([type=range]) { flex: 1 1 0; min-width: 0; width: auto; max-width: none; }
 .avatar-packs .url-row .ghost { flex: none; }
-.avatar-sources li > div:first-child { min-width: 0; }
+/* The hub's avatar sources, ordered by dragging: the grip before the name as on a circle's roster, Remove at the end. */
+.avatar-sources li { gap: 10px; }
+.avatar-sources li.dragging { opacity: .6; }
+.avatar-sources .grip { align-self: stretch; flex: none; width: 28px; }
+.avatar-sources li > div { flex: 1; min-width: 0; }
+.avatar-sources h3 { overflow-wrap: anywhere; }
 .avatar-sources .source-address { overflow-wrap: anywhere; font-size: 13px; }
-.avatar-sources .source-actions { display: flex; flex: none; gap: 6px; }
+.avatar-sources li > button { flex: none; }
+.avatar-packs h2 .from { margin-left: 8px; vertical-align: 3px; }
 .avatar-packs .source-said { margin-top: 8px; }
 .pack-from { margin: 0 0 4px; }
 @media (max-width: 480px) { .circle-join-inline { flex: 1 1 100%; } }
@@ -567,10 +575,10 @@ button.from.own:hover { text-decoration: underline; }
 .qr { background: #fff; border-radius: 10px; padding: 4px; line-height: 0; flex-shrink: 0; }
 .share-text { min-width: 0; display: grid; gap: 10px; font-size: 14px; }
 .share-text p { color: var(--muted); }
-.share-text code { color: var(--muted); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.share-text code { color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
 .share-actions { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
 .codes { list-style: none; padding: 0; margin: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-.codes code { display: block; background: var(--surface); border-radius: 10px; padding: 10px; font-size: 13px; text-align: center; }
+.codes code { display: block; background: var(--surface); border-radius: 10px; padding: 10px; font-size: 13px; text-align: center; overflow-wrap: anywhere; }
 .todo a { display: flex; gap: 14px; align-items: center; background: var(--surface); border-radius: var(--radius); padding: 16px; }
 .todo a:hover { background: var(--raised); }
 .todo a span:last-child { display: grid; }
@@ -676,13 +684,14 @@ button.from.own:hover { text-decoration: underline; }
 @media (max-width: 420px) { .top nav a { padding: 7px 10px; } .brand { font-size: 16px; } }
 .sheet-sub.first { margin-top: 0; }
 .note { margin-top: 8px; }
-/* Sign-in details must be readable in full on a phone: label above, value wrapping instead of being cut off. */
+/* Sign-in details on a phone: label above, the value whole across the card, its buttons at the right edge under it. */
 @media (max-width: 560px) {
   .creds > div { flex-direction: column; align-items: stretch; gap: 6px; }
   .creds dt { width: auto; }
   .creds dd { flex-wrap: wrap; justify-content: flex-end; gap: 6px 8px; }
   .creds dd > .secret { display: contents; }
-  .creds dd code { flex: 1 1 100%; white-space: normal; overflow-wrap: anywhere; }
+  /* The password too (`.creds .secret code` above would otherwise keep it in a narrow column beside its buttons). */
+  .creds dd code, .creds dd .secret code { flex: 1 1 100%; }
   .creds dd .rotate-app, .creds dd button { flex: none; }
 }
 /* The invite card keeps its shape while the link is being fetched. */
@@ -1169,11 +1178,10 @@ label.sheet-sub { display: block; }
 .pack-choose-row { display: flex; align-items: center; gap: 8px 10px; flex-wrap: wrap; }
 .pack-choose-row .pack-choose { flex: none; }
 .pack-roll { display: grid; justify-items: center; gap: 10px; padding: 18px 14px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); text-align: center; }
-.pack-roll-from { margin: 0; }
+.pack-roll-from { margin: -6px 0 0; }
 .pack-roll-picture { width: 112px; height: 112px; border-radius: 50%; display: block; object-fit: cover; background: var(--raised); }
 .pack-roll-name { font-size: 16px; font-weight: 650; }
 .pack-roll-actions { display: flex; align-items: center; justify-content: center; gap: 8px; flex-wrap: wrap; }
-.pack-roll-cancel { justify-self: center; }
 .picture-sheet { display: grid; gap: 14px; }
 .picture-sheet > .segments { justify-self: start; max-width: 100%; }
 .picture-now { display: flex; align-items: center; gap: 12px; padding: 12px; background: var(--bg); border-radius: 12px; }

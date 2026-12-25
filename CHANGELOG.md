@@ -2,6 +2,21 @@
 
 Newest first. Dates are the commit dates on `main`.
 
+## 2026-12-25
+
+- `Copy` beside the username in a person’s app login now copies it. It did nothing before. Every `Copy` on the site now goes through
+  one helper, so none can be wired that way again.
+- A server address, username or password (once shown) in sign-in details is shown whole at every width, wrapping onto a second line
+  instead of ending in an ellipsis: on a phone, in a circle’s sheet, and beside its label on a wider screen. Invite links and recovery
+  codes wrap the same way. On a phone the password now sits on its own line too, its buttons under it at the right like the
+  others’. learned:D-UI-2.
+- Avatar packs under Hub → General: drag a source by its handle to reorder it, as every other list on the site (the up and down
+  buttons are gone). Every source is named by the name its list gives itself, or by its web address, the default gallery too. Going
+  back to the default gallery alone is the `Changed · reset` beside the heading, shown only once the list differs, as for any hub
+  setting. learned:D-PX-3.
+- On the Picture sheet a tapped picture is shown first, large at the top, and only `Use this picture` saves it. `Choose for me` fills
+  the same preview at random, again on each press, and the packs stay under it to go on browsing. learned:D-PX-3.
+
 ## 2026-12-24
 
 - Avatar packs under Hub → General is now a list of sources. Every hub starts with the default gallery, and a hub that had its own

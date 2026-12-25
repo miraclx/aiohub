@@ -1310,6 +1310,29 @@ notifications, GR the source graph, TS the test suite, VR the right file first, 
   while the rest show. Links a person reads as the gallery open its page, never its `packs.json`.
 - Code: `src/avatars.ts` (readManifest, mergePacks, AVATAR_MANIFEST_MAX), `worker/api.ts` (avatarSourcesOf, sourcesSaved, capped, the
   avatars route), `src/pages.tsx` (PackBrowser, AvatarPacks), `tests/api.test.mjs`, `tests/browser.mjs`
+- Then: how the list under Hub, General names, orders and resets its sources, and how the Picture sheet chooses, are D-PX-3's.
+- Home: [features.md](features.md), Profile pictures.
+
+### D-PX-3 Avatar sources named, ordered and reset as everything else is; one preview to choose a picture by
+- Decided: 25 Dec, by the owner (on the list as D-PX-2 first built it, and on the Picture sheet).
+- Reason: the list moved a source with up and down buttons where every other list on the site moves by its grip. It called the default
+  gallery "Default gallery" and every other source by its host, while the Picture sheet named a pack's source by its manifest's
+  name. Going back to the default was a control of its own ("Use the default") where every hub setting has its changed pill and
+  reset. On the Picture sheet a tapped picture was saved at once, while Choose for me showed one first and asked: two ways of choosing
+  that behaved differently.
+- Rule: a source is named by its manifest's top-level `name`, else its host, on the list and the sheet alike (src/avatars.ts,
+  sourceLabel), the default gallery too (its manifest is to gain `"name": "AIO Avatars"`; until then it shows its host). The list reads
+  each source through the avatars route once a page load to name it; the preview reads nothing and names each by its host. A source
+  is moved by the shared grip with @dnd-kit (a pointer, a finger, or the keyboard), never by buttons; Remove stays; each change saves at
+  once with Undo. The default list (the gallery alone) is the hub's default for this setting: `Changed · reset` (ui.tsx, FromPill)
+  beside the heading, there only while the list differs from it. On the Picture sheet one preview, at the top, shows the picture to
+  be used: a picture tapped in a grid fills it, and Choose for me fills it at random from what is in view, again on each press (never
+  the picture they have, nor the one shown). The packs stay under it to browse on, the picture in it marked in the grid; Cancel empties
+  it; nothing is saved until Use this picture. "Another" is gone: Choose for me does it.
+- Cost: the General page reads each source's manifest once a page load to name it (the default gallery about 610 KB, passed through by
+  the Worker unparsed, learned:D-PX-2), for the manager alone.
+- Code: `src/pages.tsx` (PackBrowser, AvatarPacks, SourceLine, readSource, sourceNames), `src/avatars.ts` (readManifest, sourceLabel),
+  `src/ui.tsx` (FromPill), `src/styles.css`, `tests/browser.mjs`
 - Home: [features.md](features.md), Profile pictures.
 
 ### L-PL-05 Odin asks for a title by an Id its server does not know, on each Home refresh
@@ -2751,6 +2774,27 @@ notifications, GR the source graph, TS the test suite, VR the right file first, 
     code).
 - Style: plain, short, they/them for a person, never an em dash, never the hosting company's name, never "Smart".
 - Code: `src/data.ts` (PLACE_SHOWN, MEMBER_KINDS, needsOf, feedOf, aboutRow, pillOf), `src/home.tsx`, `src/settings.tsx`, `src/pages.tsx`, `src/push.tsx`, `src/graph.ts`, `worker/members.ts`, `worker/failover.ts`, `worker/front.ts`, `worker/push.ts`, `tests/browser.mjs`
+- Home: [features.md](features.md).
+
+### D-UI-2 A value people type by hand is shown whole, and every Copy copies at once
+- Decided: 25 Dec, by the owner (reported: the Username's Copy in a person's sign-in details did nothing, and the server address was
+  cut off on a phone, in sheets too).
+- Seen: Connect's copy helper was curried (`copy(text)` gave back the handler): its Server button passed `copy(address)`, right, but
+  its Username button `() => copy(name)`, which made the handler and dropped it, so nothing was copied and nothing said. Advanced (Hub,
+  General) had the same curried helper, used right; the circle sheet a plain one; the rest wrote to the clipboard inline. `.creds code`
+  was set to one line ending in an ellipsis wherever the window was over 560 px: a phone on its side, a tablet, and every sheet on a
+  wide screen (the sheet is narrow, the window is not). An address longer than its box ended in "…", and a cut address can't be
+  typed into a TV.
+- Evidence: the source as of dbc69794; the ellipsis seen in the preview 700 px wide.
+- Confidence: read from source, and seen.
+- Rule: every Copy goes through one helper that copies when it is called (src/ui.tsx, copyText), so a button's handler calls it
+  (`onClick={() => copyText(value, toast)}`); a Secret's own Copy writes as before. A value someone may type by hand into another
+  device (a server address, a username, a password once shown, an ID, an invite link, a recovery code) is shown whole at every width:
+  it wraps, anywhere if it must, and never ends in an ellipsis. Its buttons stay where 1fabc156 put them: beside it, and under it at
+  the right on a phone, the password's too (it had stayed in a narrow column beside its three buttons there, by a rule that outranked
+  the phone's).
+- Code: `src/ui.tsx` (copyText), `src/pages.tsx` (Connect, CircleSheet, Advanced, AppGuide, Invite, BackupSheet, AccountPage,
+  SetupPage), `src/styles.css` (.creds, .secret, .share-text, .codes), `tests/browser.mjs` (copiedOn, credsShown)
 - Home: [features.md](features.md).
 
 ## The source graph

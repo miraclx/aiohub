@@ -21,8 +21,8 @@ import {addPasskey, beAs, busyBar, busyLine, canPasskey, hubCode, leave, leaveAs
 import type {Live} from './live';
 import {offered, open as openBackup, seal as sealBackup, strong} from './backup';
 import type {Backup} from './backup';
-import {Avatar, Confirm, NameField, Secret, Segments, Setting, Sheet, Switch, Tabs, addReal, fail, goingOf, showGoing} from './ui';
-import {AVATAR_GALLERY_PAGE, AVATAR_GALLERY_URL, AVATAR_PACKS_URL, AVATAR_SOURCES_MAX, hostLabel, isAvatarUrl, mergePacks, readManifest, sourceLabel, unreadLine} from './avatars';
+import {Avatar, Confirm, FromPill, NameField, Secret, Segments, Setting, Sheet, Switch, Tabs, addReal, copyText, fail, goingOf, showGoing} from './ui';
+import {AVATAR_GALLERY_PAGE, AVATAR_GALLERY_URL, AVATAR_PACKS_URL, AVATAR_SOURCES_MAX, isAvatarUrl, mergePacks, readManifest, sourceLabel, unreadLine} from './avatars';
 import type {AvatarPack, PackItem} from './avatars';
 import type {Going, Toast} from './ui';
 import {PushOffer, SignedInOn, TheirNotifications, ThisDevice, pushSupport} from './push';
@@ -156,23 +156,34 @@ const PACK_PAGE = 120;
 /* The hub's avatar sources read together (learned:D-PX-2): its list, then every manifest at once through the hub (worker/api.ts), each
    read and merged here in the list's order (src/avatars.ts, mergePacks). A source that can't be read is left out and named. */
 interface PackData {packs: AvatarPack[]; failed: string[]; sources: number; read: number}
+/* Each source's own name as last read on this page (its manifest's `name`, '' for none or one that couldn't be used), so the list under
+   Hub, General names a source as the Picture sheet does (src/avatars.ts, sourceLabel) without reading it again on every visit. */
+const sourceNames = new Map<string, string>();
+async function readSource(url: string) {
+  try {
+    const res = await fetch(`${AVATAR_PACKS_URL}?url=${encodeURIComponent(url)}`, {signal: AbortSignal.timeout(15000)});
+    const manifest = res.ok ? readManifest(await res.text(), url) : null;
+    if (manifest) sourceNames.set(url, manifest.name);
+    return {url, manifest};
+  } catch {return {url, manifest: null};}
+}
 async function loadPacks(): Promise<PackData> {
   const listed = await fetch(`${AVATAR_PACKS_URL}/sources`, {signal: AbortSignal.timeout(15000)});
   if (!listed.ok) throw new Error('packs');
   const got = await listed.json().catch(() => null) as {sources?: unknown} | null;
   const sources = Array.isArray(got?.sources) ? got.sources.filter((one): one is string => typeof one === 'string') : [];
-  const read = await Promise.all(sources.map(async url => {
-    try {
-      const res = await fetch(`${AVATAR_PACKS_URL}?url=${encodeURIComponent(url)}`, {signal: AbortSignal.timeout(15000)});
-      return {url, manifest: res.ok ? readManifest(await res.text(), url) : null};
-    } catch {return {url, manifest: null};}
-  }));
+  const read = await Promise.all(sources.map(readSource));
   return {...mergePacks(read), sources: sources.length};
 }
+/* The packs to choose a picture from. A picture tapped in a grid, or one Choose for me rolls from what is in view, fills the one preview at
+   the top; nothing is saved until Use this picture (learned:D-PX-3). The preview stays while the person browses on, until Cancel. */
 function PackBrowser({current, busy, onPick, onNone}: {current?: string; busy: boolean; onPick: (url: string) => void; onNone: () => void}) {
   const [data, setData] = useState<PackData | null>(null), [failed, setFailed] = useState(false), [attempt, setAttempt] = useState(0);
   const [source, setSource] = useState(''), [packId, setPackId] = useState(''), [category, setCategory] = useState('all'), [query, setQuery] = useState(''), [shown, setShown] = useState(PACK_PAGE);
-  const [rolled, setRolled] = useState<{pack: AvatarPack; item: PackItem; scope: string} | null>(null);
+  const [preview, setPreview] = useState<{pack: AvatarPack; item: PackItem} | null>(null), previewRef = useRef<HTMLDivElement>(null);
+  // A picture tapped far down a grid fills the preview above it: brought into view, so what was tapped is seen with Use this picture.
+  // (In braces: Chrome's scrollIntoView answers a promise, which React would take for the effect's cleanup and throw on.)
+  useEffect(() => {previewRef.current?.scrollIntoView({block: 'nearest', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth'});}, [preview]);
   useEffect(() => {
     let alive = true;
     setFailed(false); setData(null);
@@ -194,10 +205,10 @@ function PackBrowser({current, busy, onPick, onNone}: {current?: string; busy: b
   const matches = (pack: AvatarPack, item: PackItem) => !wanted || `${item.name} ${item.file ?? ''} ${item.category ?? ''} ${pack.name}`.toLowerCase().includes(wanted);
   const itemsOf = (pack: AvatarPack, categoryOnly: boolean) => pack.items.filter(item => (!categoryOnly || category === 'all' || item.category === category) && matches(pack, item));
   const found = searching ? packs.flatMap(pack => pack.items.filter(item => matches(pack, item)).map(item => ({pack, item}))) : [];
-  const chooseSource = (next: string) => {setSource(next); setPackId(''); setCategory('all'); setQuery(''); setRolled(null);};
-  const choosePack = (next: string) => {setPackId(next); setCategory('all'); setRolled(null);};
-  const back = () => {setPackId(''); setCategory('all'); setRolled(null);};
-  const chooseCategory = (next: string) => {setCategory(next); setRolled(null);};
+  const chooseSource = (next: string) => {setSource(next); setPackId(''); setCategory('all'); setQuery('');};
+  const choosePack = (next: string) => {setPackId(next); setCategory('all');};
+  const back = () => {setPackId(''); setCategory('all');};
+  const chooseCategory = (next: string) => setCategory(next);
   const rollEntries = activePack ? itemsOf(activePack, true).map(item => ({pack: activePack, item}))
     : packs.length === 1 ? itemsOf(packs[0], !searching).map(item => ({pack: packs[0], item}))
     : searching ? found
@@ -206,19 +217,20 @@ function PackBrowser({current, busy, onPick, onNone}: {current?: string; busy: b
   const rollScope = `${rollName} · ${rollEntries.length} ${rollEntries.length === 1 ? 'picture' : 'pictures'}`;
   const roll = () => {
     if (!rollEntries.length) return;
-    const avoid = new Set([current, rolled?.item.url].filter((url): url is string => !!url));
+    const avoid = new Set([current, preview?.item.url].filter((url): url is string => !!url));
     const pool = rollEntries.filter(({item}) => !avoid.has(item.url));
     const from = pool.length ? pool : rollEntries, pick = new Uint32Array(1);
     crypto.getRandomValues(pick);
-    const next = from[pick[0] % from.length];
-    setRolled({...next, scope: rollScope});
+    setPreview(from[pick[0] % from.length]);
   };
+  // The one picture marked in a grid: the one in the preview, else the one they have now.
+  const marked = preview?.item.url ?? current;
   const several = (data?.read ?? 0) > 1, fromLine = (pack: AvatarPack) => several ? <p className="muted small pack-from">From {pack.from}</p> : null;
   const creditLine = (pack: AvatarPack) => pack.credit || pack.creditUrl ? <p className="muted small pack-credit">{pack.credit}{pack.credit && pack.creditUrl ? ' · ' : ''}{pack.creditUrl && <a className="link" href={pack.creditUrl} target="_blank" rel="noreferrer">{pack.source?.startsWith('DiceBear') ? 'Open DiceBear' : 'Source'}</a>}</p> : null;
   const grid = (entries: {pack: AvatarPack; item: PackItem}[]) => {
     const visible = entries.slice(0, shown);
     return <>
-      {entries.length ? <div className="avatar-grid">{visible.map(({pack, item}) => <button key={`${pack.id}:${item.url}`} type="button" className={`avatar-choice${current === item.url ? ' on' : ''}`} aria-label={item.name} aria-pressed={current === item.url} title={`${pack.name} · ${item.name}`} disabled={busy} onClick={() => onPick(item.url)}><img src={item.url} alt="" loading="lazy"/></button>)}</div>
+      {entries.length ? <div className="avatar-grid">{visible.map(({pack, item}) => <button key={`${pack.id}:${item.url}`} type="button" className={`avatar-choice${marked === item.url ? ' on' : ''}`} aria-label={item.name} aria-pressed={marked === item.url} title={`${pack.name} · ${item.name}`} disabled={busy} onClick={() => setPreview({pack, item})}><img src={item.url} alt="" loading="lazy"/></button>)}</div>
         : <p className="muted small">No pictures match that.</p>}
       {shown < entries.length && <button type="button" className="ghost small pack-more" disabled={busy} onClick={() => setShown(count => count + PACK_PAGE)}>Show more</button>}
     </>;
@@ -232,18 +244,16 @@ function PackBrowser({current, busy, onPick, onNone}: {current?: string; busy: b
     <div className="chips pack-sources" role="group" aria-label="Avatar sources">
       {sources.map(name => <button key={name} type="button" className={source === name ? 'on' : ''} aria-pressed={source === name} onClick={() => chooseSource(name)}>{name}</button>)}
     </div>
-    {rolled && <div className="pack-roll">
-      <p className="muted small pack-roll-from">{rolled.scope}</p>
-      <img className="pack-roll-picture" src={rolled.item.url} alt=""/>
-      <strong className="pack-roll-name">{rolled.item.name}</strong>
+    {preview && <div className="pack-roll" ref={previewRef} role="region" aria-label="Preview" aria-live="polite">
+      <img className="pack-roll-picture" src={preview.item.url} alt=""/>
+      <strong className="pack-roll-name">{preview.item.name}</strong>
+      <p className="muted small pack-roll-from">{preview.pack.name}{several ? ` · ${preview.pack.from}` : ''}</p>
       <div className="pack-roll-actions">
-        <button type="button" className="ghost" disabled={busy || rollEntries.length <= 1} onClick={roll}>Another</button>
-        <button type="button" className="primary" disabled={busy} onClick={() => onPick(rolled.item.url)}>Use this picture</button>
+        <button type="button" className="ghost" onClick={() => setPreview(null)}>Cancel</button>
+        <button type="button" className="primary" disabled={busy} onClick={() => onPick(preview.item.url)}>Use this picture</button>
       </div>
-      <button type="button" className="link small pack-roll-cancel" onClick={() => setRolled(null)}>Cancel</button>
     </div>}
-    {!rolled && <>
-    <input type="search" className="pack-search" aria-label="Search avatars" placeholder={`Search ${source}`} value={query} onChange={event => {setQuery(event.target.value); setCategory('all'); setRolled(null);}} autoComplete="off"/>
+    <input type="search" className="pack-search" aria-label="Search avatars" placeholder={`Search ${source}`} value={query} onChange={event => {setQuery(event.target.value); setCategory('all');}} autoComplete="off"/>
     {data && data.read > 0 && data.failed.length > 0 && <p className="muted small pack-unread">{unreadLine(data.failed)}</p>}
     {failed || (data && data.sources > 0 && !data.read) ? <p className="muted small">{data?.failed.length ? unreadLine(data.failed) : 'Couldn’t load the packs just now.'} <button type="button" className="link" onClick={() => setAttempt(count => count + 1)}>Try again</button>, or switch to Link to paste a picture URL.</p>
       : !data ? <p className="muted small">Loading pictures…</p>
@@ -288,7 +298,6 @@ function PackBrowser({current, busy, onPick, onNone}: {current?: string; busy: b
           <span className="pack-card-body"><strong>{pack.name}</strong><small>{count} {count === 1 ? 'picture' : 'pictures'}{several ? ` · ${pack.from}` : ''}</small></span>
         </button>;
       })}</div></>}
-    </>}
   </div>;
 }
 function ProfileName({page, person, manager = false}: {page: PageProps; person: Person; manager?: boolean}) {
@@ -443,7 +452,7 @@ function CircleSheet({page, circle, person, own = false, manager = false, onClos
   const rotate = () => {setBusy(true); void live.call<{username: string; password: string}>('POST', `${at}/rotate`, {}).then(async got => {setCreds({username: got.username, password: got.password}); await live.reload(); toast('New circle password made.');}, fail(toast)).finally(() => setBusy(false));};
   const newLink = () => {setLinkBusy(true); void live.call<{link: string; code: string; expires: number}>('POST', `${at}/link`, {}).then(got => {setLink(got.link); setCode(got.code); setCodeExpires(got.expires ?? 0); setClock(Math.floor(Date.now() / 1000)); toast('New invite link and code made. The old ones no longer work.');}, fail(toast)).finally(() => setLinkBusy(false));};
   const newCode = () => {setLinkBusy(true); void live.call<{link: string; code: string; expires: number}>('POST', `${at}/code`, {}).then(got => {setLink(got.link); setCode(got.code); setCodeExpires(got.expires ?? 0); setClock(Math.floor(Date.now() / 1000)); toast('New join code made. The old code no longer works.');}, fail(toast)).finally(() => setLinkBusy(false));};
-  const copy = (text: string, note = 'Copied') => {void navigator.clipboard?.writeText(text).catch(() => {}); toast(note);};
+  const copy = (text: string, note = 'Copied') => copyText(text, toast, note);
   const invites = circle.invites ?? [];
   const candidates = canManage ? hub.people.filter(who => !who.left && !circle.members.some(member => member.id === who.id)) : [];
   const choices = candidates.map(who => ({id: who.id, name: personName(who, false), ...(who.avatar ? {avatar: who.avatar} : {})}));
@@ -746,7 +755,7 @@ const APP_PICKS: [string, [string, string][]][] = [
   ['Android TV · Android', [['AIOStreams', 'https://aiostreams.org/apps/android/'], ['Nuvio', 'https://nuvio.tv/'], ['Strand', 'https://watchstrand.app/']]],
 ];
 function AppGuide({hub, toast}: {hub: Hub; toast: Toast}) {
-  const copy = () => {void navigator.clipboard?.writeText(`${location.origin}/h/${hub.code}`).catch(() => {}); toast('Server address copied');};
+  const copy = () => copyText(`${location.origin}/h/${hub.code}`, toast, 'Server address copied');
   return <div className="card settings app-guide">
     {APP_PICKS.map(([platform, apps]) => <div className="app-platform" key={platform}>
       <div><h3>{platform}</h3><p>{apps.map(([name, href], n) => <span key={name}>{n > 0 && ' · '}<a className="link" href={href} target="_blank" rel="noreferrer">{name}</a></span>)}</p></div>
@@ -764,7 +773,7 @@ function Connect({page, person, mine}: {page: PageProps; person: Person; mine: b
   const joinWithCode = (event: FormEvent) => {event.preventDefault(); const value = joinCode.trim(); if (!value || joining) return; setJoining(true); void live.call<{circle: {name: string}}>('POST', '/api/circles/code', {code: value}).then(async got => {setJoinCode(''); setJoiningCode(false); await live.reload(); toast(`Joined ${got.circle.name}`);}, fail(toast)).finally(() => setJoining(false));};
   const open = circles.find(item => item.id === openId);
   const act = (work: Promise<unknown>, note: string) => {setBusy(true); void work.then(async () => {await live.reload(); refresh(); toast(note);}, fail(toast)).finally(() => setBusy(false));};
-  const copy = (text: string) => () => {void navigator.clipboard?.writeText(text).catch(() => {}); toast('Copied');};
+  const copy = (text: string) => copyText(text, toast);
   const rotate = () => {setBusy(true); void live.call('POST', `${at}/rotate`, {}).then(async () => {await live.reload(); refresh(); toast(person.devices.length ? 'New app password made. Every app is signed out.' : 'New app password made.');}, fail(toast)).finally(() => setBusy(false));};
   const who = mine ? 'you' : person.name;
   return <section className="connect-page">
@@ -772,7 +781,7 @@ function Connect({page, person, mine}: {page: PageProps; person: Person; mine: b
     {!person.ready && <div className="notice"><span>{mine ? 'Your' : `${person.name}’s`} profile can’t sign in to a player app yet. {mine && !hub.manager ? 'It’s still being set up. If this lasts, let whoever runs the hub know.' : 'It is being set up on the streaming server; if this stays, check that a debrid account is connected under Hub, Sources.'}</span></div>}
     <h3 className="sub first">{mine ? 'Your app login' : `${person.name}’s app login`}</h3>
     <dl className="card creds">
-      <div><dt>Server</dt><dd><code>{`${location.origin}/h/${hub.code}`}</code><button type="button" className="ghost small" onClick={copy(`${location.origin}/h/${hub.code}`)}>Copy</button></dd></div>
+      <div><dt>Server</dt><dd><code>{`${location.origin}/h/${hub.code}`}</code><button type="button" className="ghost small" onClick={() => copy(`${location.origin}/h/${hub.code}`)}>Copy</button></dd></div>
       <div><dt>Username</dt><dd><code>{person.name}</code><button type="button" className="ghost small" onClick={() => copy(person.name)}>Copy</button></dd></div>
       <div><dt>Password</dt><dd><Secret value={creds?.password ?? ''} label="Password" onCopy={() => toast('Copied')}/><button type="button" className="ghost small rotate-app" disabled={busy} onClick={() => setAsk({title: `Rotate ${mine ? 'your' : `${person.name}’s`} app password?`, body: `Every app signed in as ${who} is signed out. The old password stops working, and the username stays the same. Sign in again with the new password.`, action: 'Rotate', yes: rotate})}>Rotate</button></dd></div>
     </dl>
@@ -1456,7 +1465,7 @@ function Invite({page, person}: {page: PageProps; person: Person}) {
   return <div className="card share"><div className={`qr${link ? '' : ' wait'}`}>{link && <QRCodeSVG value={link} size={112} bgColor="#ffffff" fgColor="#111111" marginSize={2}/>}</div>
     {asking && <Confirm title="Make a new link?" body={`The link ${person.name} has now stops working.${person.joined ? ` To open their page on a new device they need the new one; their password, passkeys and the devices they are signed in on stay as they are.` : ' Send them the new one.'}`} action="Make a new link" onClose={() => setAsking(false)} onYes={() => {setAsking(false); replace();}}/>}
     <div className="share-text"><p>{person.joined ? `${person.name} has joined. The link still opens their page on a new device.` : `Send ${person.name} this link, or let them scan the code. They choose a password and set up their own side. Setting it up for them? Open the link here and choose the password yourself.`}</p><code className={link ? '' : 'wait'} aria-busy={!link}>{link}</code>
-      <div className="share-actions"><button type="button" className="primary" disabled={!link} onClick={() => {void navigator.clipboard?.writeText(link).catch(() => {}); page.toast('Link copied');}}>Copy link</button>{/* Opened here, it asks for the page's password like anywhere else, unless this browser holds their sign-in already (JoinGate). */}{link && <a className="ghost" href={link}>Open link</a>}<button type="button" className="ghost" disabled={!link || busy} onClick={() => setAsking(true)}>New link</button></div></div></div>;
+      <div className="share-actions"><button type="button" className="primary" disabled={!link} onClick={() => copyText(link, page.toast, 'Link copied')}>Copy link</button>{/* Opened here, it asks for the page's password like anywhere else, unless this browser holds their sign-in already (JoinGate). */}{link && <a className="ghost" href={link}>Open link</a>}<button type="button" className="ghost" disabled={!link || busy} onClick={() => setAsking(true)}>New link</button></div></div></div>;
 }
 export function PersonPage(page: PageProps & {id: string; tab: string}) {
   const {hub, go, update, toast, id, tab: asked, live} = page, tab = asked === 'devices' ? 'connect' : asked;
@@ -1609,14 +1618,14 @@ interface Door {open: string; id: string; password: string}
 interface Doors {aiostreams: Door | null; aiometadata: Door | null; own?: (Partial<Door> & {name: string; group: boolean; player?: boolean})[]}
 function Advanced({live, toast}: {live: Live; toast: Toast}) {
   const [asking, setAsking] = useState(false), [pass, setPass] = useState(''), [busy, setBusy] = useState(false), [doors, setDoors] = useState<Doors | null>(null);
-  const copy = (text: string) => () => {void navigator.clipboard?.writeText(text).catch(() => {}); toast('Copied');};
+  const copy = (text: string) => copyText(text, toast);
   // One line a setup: what it is and a way in, its keys folded away until asked for.
   const [keys, setKeys] = useState<string | null>(null);
   const door = (key: string, title: string, found: Door | null, note: string, closed = 'Not made yet. It appears once the hub has its keys.') => <Fragment key={key}>
     <Setting title={title} hint={found ? note || undefined : closed}>
       {found && <div className="door-actions"><button type="button" className="ghost small" aria-expanded={keys === key} onClick={() => setKeys(keys === key ? null : key)}>{keys === key ? 'Hide keys' : 'Keys'}</button>
         <a className="ghost small button" href={found.open} target="_blank" rel="noreferrer" aria-label={`Open ${title}`}>Open</a></div>}</Setting>
-    {found && keys === key && <dl className="creds inner door-keys"><div><dt>ID</dt><dd><code>{found.id}</code><button type="button" className="ghost small" onClick={copy(found.id)}>Copy</button></dd></div>
+    {found && keys === key && <dl className="creds inner door-keys"><div><dt>ID</dt><dd><code>{found.id}</code><button type="button" className="ghost small" onClick={() => copy(found.id)}>Copy</button></dd></div>
       <div><dt>Password</dt><dd><Secret value={found.password} label={`${title} password`} onCopy={() => toast('Copied')}/></dd></div></dl>}
   </Fragment>;
   const groupsOwn = (doors?.own ?? []).filter(found => found.group), peopleOwn = (doors?.own ?? []).filter(found => !found.group);
@@ -1683,7 +1692,7 @@ function BackupSheet({code, live, toast, onClose}: {code: string; live: Live; to
     <label htmlFor="backup-pass">Your password</label><input id="backup-pass" name="password" type="password" value={pass} onChange={event => setPass(event.target.value)} autoComplete="current-password"/>
     {/* The words offered are a suggestion: any passphrase of their own of 12 characters or more will do. */}
     <label htmlFor="backup-phrase">Passphrase for the file</label>
-    <div className="field-row phrase-row"><input id="backup-phrase" {...NOT_A_LOGIN} value={phrase} onChange={event => setPhrase(event.target.value)}/><button type="button" className="ghost small" disabled={!phrase} onClick={() => {void navigator.clipboard?.writeText(phrase).catch(() => {}); toast('Passphrase copied');}}>Copy</button><button type="button" className="ghost small" onClick={() => setPhrase(offered())}>New words</button></div>
+    <div className="field-row phrase-row"><input id="backup-phrase" {...NOT_A_LOGIN} value={phrase} onChange={event => setPhrase(event.target.value)}/><button type="button" className="ghost small" disabled={!phrase} onClick={() => copyText(phrase, toast, 'Passphrase copied')}>Copy</button><button type="button" className="ghost small" onClick={() => setPhrase(offered())}>New words</button></div>
     <p className={`small ${phrase && !strong(phrase) ? 'warn' : 'muted'}`}>{phrase && !strong(phrase) ? 'Use at least 12 characters. ' : ''}Keep it with the file, somewhere safe: without it the file can’t be opened, and nobody can get it back for you.</p>
     <p className="muted small">To use the file: on a new copy of this site with no hub yet, choose Start from a backup on its first page and give this passphrase.</p>
     <button className="primary" disabled={!!busy || !pass || !strong(phrase)}>{busy || 'Download'}</button>
@@ -2070,12 +2079,22 @@ function ServerName({hub, update, toast}: {hub: Hub; update: PageProps['update']
     </div>
   </section>;
 }
-/* Where the Picture sheet gets its avatars (learned:D-PX-2): the hub's manifests, in order, a pack in two of them shown from the first.
-   Each change saves at once. An address is read before it is added (worker/api.ts, the avatars route), and what it holds is said. */
+/* Where the Picture sheet gets its avatars (learned:D-PX-2, D-PX-3): the hub's manifests, in order, a pack in two of them shown from the
+   first. Each is named as the Picture sheet names it, by its manifest's own name, else its host (read once on this page; the preview reads
+   nothing). Reordered by the grip as every list on the site is (a pointer, a finger, or the keyboard), removed with Remove, and back to the
+   default list with the reset beside the heading, shown only once it differs, as any hub setting's. Each change saves at once. An address
+   is read before it is added (worker/api.ts, the avatars route), and what it holds is said. */
 function AvatarPacks({hub, update, toast}: {hub: Hub; update: PageProps['update']; toast: Toast}) {
   const sources = hub.avatarSources ?? [AVATAR_GALLERY_URL], [draft, setDraft] = useState(''), [checking, setChecking] = useState(false), [said, setSaid] = useState('');
+  const [, setNamed] = useState(0);
   const usual = sources.length === 1 && sources[0] === AVATAR_GALLERY_URL, full = sources.length >= AVATAR_SOURCES_MAX;
-  const nameOf = (url: string) => url === AVATAR_GALLERY_URL ? 'Default gallery' : hostLabel(url);
+  useEffect(() => {
+    if (SAMPLE) return;
+    let alive = true;
+    void Promise.all(sources.filter(url => !sourceNames.has(url)).map(readSource)).then(read => {if (alive && read.length) setNamed(count => count + 1);});
+    return () => {alive = false;};
+  }, [sources.join(' ')]);
+  const nameOf = (url: string) => sourceLabel(url, sourceNames.get(url));
   const save = (next: string[], note: string, undo = true) => {const was = sources; update(change => {change.avatarSources = next;}); toast(note, false, undo ? () => update(change => {change.avatarSources = was;}) : undefined);};
   const typed = draft.trim(), ready = isAvatarUrl(typed) && !checking && !full;
   const add = async () => {
@@ -2088,23 +2107,22 @@ function AvatarPacks({hub, update, toast}: {hub: Hub; update: PageProps['update'
       if (!res.ok) {const got = await res.json().catch(() => null) as {message?: unknown} | null; setSaid(typeof got?.message === 'string' ? got.message : 'Couldn’t read that address just now.'); return;}
       const read = readManifest(await res.text(), address);
       if (!read) {setSaid('No avatar packs were found there. A source is a packs.json list of packs, each with pictures.'); return;}
+      sourceNames.set(address, read.name);
       const count = read.packs.length;
       save([...sources, address], `Added ${sourceLabel(address, read.name)}: ${count} ${count === 1 ? 'pack' : 'packs'}.`, false); setDraft('');
     } catch {setSaid('Couldn’t read that address just now.');} finally {setChecking(false);}
   };
+  const reorder = sources.length > 1;
   return <section className="avatar-packs">
-    <div className="section-head"><div><h2>Avatar packs</h2><p className="muted">Where the Picture sheet gets its avatars, in this order. A pack that is in two sources shows from the higher one. A new hub starts with <a className="link" href={AVATAR_GALLERY_PAGE} target="_blank" rel="noreferrer">the default gallery</a>.</p></div></div>
-    <ul className="accounts avatar-sources">
-      {sources.map((url, index) => {const name = nameOf(url); return <li key={url}>
-        <div><h3>{name}</h3><p className="source-address">{url}</p></div>
-        <div className="source-actions">
-          <button type="button" className="ghost small" aria-label={`Move ${name} up`} title="Move up" disabled={index === 0} onClick={() => save(moved(sources, index, index - 1), `${name} moved up.`)}>↑</button>
-          <button type="button" className="ghost small" aria-label={`Move ${name} down`} title="Move down" disabled={index === sources.length - 1} onClick={() => save(moved(sources, index, index + 1), `${name} moved down.`)}>↓</button>
-          <button type="button" className="ghost small" aria-label={`Remove ${name}`} onClick={() => save(sources.filter(one => one !== url), sources.length === 1 ? `${name} removed. The Picture sheet now offers a picture link only.` : `${name} removed.`)}>Remove</button>
-        </div>
-      </li>;})}
-      {!sources.length && <li><p>No avatar sources. The Picture sheet offers a picture link only.</p></li>}
-    </ul>
+    <div className="section-head"><div><h2>Avatar packs<FromPill title="Avatar packs" scope={{level: 'hub', names: {hub: '', group: ''}}} changed={!usual} onReset={() => save([AVATAR_GALLERY_URL], 'Back to the default')}/></h2>
+      <p className="muted">Where the Picture sheet gets its avatars, in this order.{reorder ? ' Drag to reorder.' : ''} A pack that is in two sources shows from the higher one. A new hub starts with <a className="link" href={AVATAR_GALLERY_PAGE} target="_blank" rel="noreferrer">the default gallery</a>.</p></div></div>
+    {sources.length ? <DragDropProvider onDragEnd={event => {
+      if (event.canceled || !isSortableOperation(event.operation) || !event.operation.source) return;
+      const from = sources.indexOf(String(event.operation.source.id)), to = event.operation.source.index;
+      if (from >= 0 && from !== to) save(moved(sources, from, to), 'Order saved');
+    }}><ul className="accounts avatar-sources" aria-label="Avatar sources, in order">{sources.map((url, index) => <SourceLine key={url} url={url} name={nameOf(url)} index={index} reorder={reorder}
+      onRemove={() => save(sources.filter(one => one !== url), sources.length === 1 ? `${nameOf(url)} removed. The Picture sheet now offers a picture link only.` : `${nameOf(url)} removed.`)}/>)}</ul></DragDropProvider>
+      : <ul className="accounts avatar-sources"><li><p>No avatar sources. The Picture sheet offers a picture link only.</p></li></ul>}
     <div className="card settings gap">
       <Setting column title="Add a source" hint={full ? `That’s the most a hub can have (${AVATAR_SOURCES_MAX}). Remove one to add another.` : <>An https <code>packs.json</code> address. It’s read when you add it, to check what it holds.</>}>
         <form className="field-row url-row" onSubmit={event => {event.preventDefault(); void add();}}>
@@ -2113,11 +2131,18 @@ function AvatarPacks({hub, update, toast}: {hub: Hub; update: PageProps['update'
         </form>
         {said && <p className="muted small source-said" role="status">{said}</p>}
       </Setting>
-      {!usual && <Setting title="Default list" hint="The default gallery alone, as a new hub has it.">
-        <button type="button" className="ghost small" onClick={() => save([AVATAR_GALLERY_URL], 'Back to the default gallery.')}>Use the default</button>
-      </Setting>}
     </div>
   </section>;
+}
+/* One avatar source in the hub's list, as a circle's member is (MemberLine): its grip while there is an order to change, its name and
+   address, and Remove. */
+function SourceLine({url, name, index, reorder, onRemove}: {url: string; name: string; index: number; reorder: boolean; onRemove: () => void}) {
+  const sortable = useSortable({id: url, index, disabled: !reorder});
+  return <li ref={sortable.ref} className={sortable.isDragging ? 'dragging' : ''}>
+    {reorder && <Grip handleRef={sortable.handleRef} label={`Move ${name}`}/>}
+    <div><h3>{name}</h3><p className="source-address">{url}</p></div>
+    <button type="button" className="ghost small" aria-label={`Remove ${name}`} onClick={onRemove}>Remove</button>
+  </li>;
 }
 /* What each of the two servers does, said the same on the Servers card and in first-time setup. */
 const SERVER_DOES = {aiostreams: 'Finds the streams, and answers apps behind your hub’s address.', aiometadata: 'Builds the Home rows, collections and search.'};
@@ -2555,7 +2580,7 @@ export function AccountPage({hub, update, toast, go, live}: PageProps) {
     <div className="person-head"><Avatar name={hub.me.name} size={64}/><div><h1>Your account</h1><p className="muted">You run this hub. <Doc path="docs/README.md">Help</Doc></p></div></div>
     <h3 className="sub first">Sign-in</h3>
     <div className="card settings">
-      <Setting title="Hub code" hint="You sign in with this code and your password."><span className="secret"><code>{hub.code}</code><button type="button" className="ghost small" onClick={() => {void navigator.clipboard?.writeText(hub.code).catch(() => {}); toast('Copied');}}>Copy</button></span></Setting>
+      <Setting title="Hub code" hint="You sign in with this code and your password."><span className="secret"><code>{hub.code}</code><button type="button" className="ghost small" onClick={() => copyText(hub.code, toast)}>Copy</button></span></Setting>
       <Setting title="Password" hint="Works on any device and in a password manager."><button type="button" className="ghost small" onClick={() => setChanging(true)}>Change</button></Setting>
       <Setting title="Recovery codes" hint={<>Ten spare keys for the day you lose your password. Any one gets you back in, once, with a new password; your passkeys are removed then, and every other sign-in ends. They are shown only when made; making new ones retires the old.{left !== null && <> <strong>{left ? `${left} of 10 left.` : 'None made yet.'}</strong></>}</>}><button type="button" className="ghost small" onClick={() => left ? setRenewing(true) : makeCodes()}>New codes</button></Setting>
     </div>
@@ -2617,7 +2642,7 @@ export function SetupPage({hub, go, update, toast, live, signedIn, needCode, lin
     {at === 'You' && <form className="stack" onSubmit={event => {event.preventDefault(); work(live.call('POST', '/api/signup', {password: pass, code, hub: mine, proof}).then(() => {hubCode.set(mine); return live.reload();}), () => setStep(1));}}>
       <h1>Create your hub</h1><p className="muted">Choose a password. You sign in with it and the hub code below, which is made for you. Save both.</p>
       {/* Shown as a fact, not a field: nobody chooses or edits it. The out-of-sight input is only there so a password manager saves it with the password. */}
-      <span className="label">Your hub code</span><div className="code-show"><code>{mine}</code><button type="button" className="ghost small" onClick={() => {void navigator.clipboard?.writeText(mine).catch(() => {}); toast('Copied');}}>Copy</button></div>
+      <span className="label">Your hub code</span><div className="code-show"><code>{mine}</code><button type="button" className="ghost small" onClick={() => copyText(mine, toast)}>Copy</button></div>
         <input className="out-of-sight" aria-label="Hub code" name="username" value={mine} readOnly tabIndex={-1} autoComplete="username"/>
       <label htmlFor="setup-pass">Password</label><input id="setup-pass" type="password" value={pass} onChange={event => setPass(event.target.value)} autoComplete="off"/>
       {needCode && !linkCode && <><label htmlFor="setup-code">Setup code</label><input id="setup-code" value={typed} onChange={event => setCode(event.target.value)} autoComplete="off"/><p className="muted small">The code that was chosen when this site was installed. If that wasn’t you, ask whoever did it.</p></>}

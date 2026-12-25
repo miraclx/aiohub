@@ -37,8 +37,9 @@ Your page has a few tabs:
 
 Your name is set by whoever runs the hub. It’s also your username in your apps, so you can see it under **You** but not change it.
 Under **You → Name** you can choose what you are called in the hub. Only you see it; your app login username is under **Connect**.
-Tap your picture under **You** to choose one from the avatar packs or paste an https image link. The packs come from the places
-whoever runs the hub has chosen, the default gallery to start with. They can also set your picture for you.
+Tap your picture under **You** to choose one from the avatar packs or paste an https image link. Tap a picture, or **Choose for me**
+for one at random, and it shows large at the top; **Use this picture** makes it yours. The packs come from the places whoever runs
+the hub has chosen, the default gallery to start with. They can also set your picture for you.
 
 ## Signing in your apps
 
