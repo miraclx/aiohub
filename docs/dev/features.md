@@ -711,10 +711,19 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](../c
   wait, or, with nothing waiting but someone's look Trakt did not answer, "Trakt isn’t answering just now. The hub tries again by itself."
   Changes Trakt refused for someone's own account or the hub's app are kept until Trakt takes them and are not in that count: they
   do not go by themselves, and the person's own page says why (learned:D-ST-2).
-  Above the jobs, what yesterday meant ("Background work kept up yesterday, with room to spare.", "only just kept up", or "fell behind
-  yesterday: syncs and rows came later.", the runs that had work on hover); in its place, when it is falling behind: "The background work is falling behind: it had work in 8 of every 10 runs for 3 days.
-  Running it every minute (RUN_EVERY_MINUTE) lets it keep up." (once it runs every minute and is still over, a second copy of the site
-  for some people); days that ran every five minutes say nothing more once it is turned on. And, only when it matters (an hour or more),
+  Above the jobs, what yesterday meant, from how long work someone waits on waited for a run (learned:D-ST-3): each job is
+  time-sensitive (a server move, a Home change, someone's picks within 10 minutes; the servers kept ready and the syncs within the
+  hour; the day's picks and rows within 4 hours) or a filler using the runs nothing else needs (kept copies, history, ratings, the
+  weekly looks, the folders), whose runs never count against it. "Background work kept up yesterday, with room to spare." (the longest
+  wait under half of what that job may), "Background work only just kept up yesterday: Trakt sync: Trakt to apps waited up to 40 min
+  to run.", or "Background work fell behind yesterday: Daily rows waited up to 5 h to run.", with how the runs went on hover ("Of its
+  288 runs, 80 did work someone was waiting on, 190 did work with time to spare, and 18 had nothing to do."); under it, yesterday's runs
+  by job ("Yesterday’s runs, for work someone was waiting on: Trakt sync: Trakt to apps 50 · Daily rows 30." "For work with time to
+  spare: Homes ready to open 150 · Keeping history safe 40." "With nothing to do: 18."). In its place, when such work waited too long
+  on each of the last 3 days: "The background work is falling behind: on each of the last 3 days, work someone was waiting for waited
+  too long to run (yesterday Daily rows, up to 5 h). Running it every minute (RUN_EVERY_MINUTE) lets it keep up." (once it runs every
+  minute and still waits, a second copy of the site for some people); days that ran every five minutes say nothing more once it is
+  turned on, nor do days from before runs were counted by job. And, only when it matters (an hour or more),
   "Trakt made the hub wait 3 h today; plays reached Trakt late.", with a warning past three hours.
 - **Activity**, for the whole hub or a group: who is watching what right now, and what was watched before. A name or picture
   opens that person's own Activity. Each device is said in short ("Strand · MacBook Pro", without

@@ -38,7 +38,7 @@ import type {ForYouDetail, Kept as DataKept, Limit, Parts, Picking, Row, Season,
 import {aboves, homeAbove} from './homes';
 import type {Level} from './homes';
 import type {Env} from './util';
-import {FAILED, RESTS as STEP_RESTS, TESTING, getSecret, now, oldestFirst, plain, stayed} from './util';
+import {FAILED, RESTS as STEP_RESTS, SPARE, TESTING, getSecret, now, oldestFirst, plain, stayed} from './util';
 import {RENEW_AFTER, TMDB_OWNER, fresh, get, keyOf, peek, read as readAnswers, source, undated} from './source';
 import type {Ctx, Source} from './source';
 import {SEED_EPISODES, downloadsOf, hiddenIn, hiddenKept, hiddenShows, interestOf, keysOf as titleKeys, listedOf, nth as episodeOf, partlyOf, upNextOf, watchedOf} from './rows';
@@ -1146,7 +1146,7 @@ const keepOf = (env: Env) => (item: Due, picks: Record<string, Pick>, pool: Pool
   day = excluded.day, sig = excluded.sig, picks = excluded.picks, before = excluded.before, pool = excluded.pool, at = excluded.at`).bind(item.hub, item.person, item.day, item.sig, JSON.stringify(picks), JSON.stringify(recent), JSON.stringify(pool), now());
 const differs = (item: Due, picks: Record<string, Pick>) => !same(JSON.parse(item.before?.picks ?? '{}'), picks);
 /* One step, from the cron. `time` is when the run was due. True when it did something (it then had the run to itself). */
-export async function forYou(env: Env, time: number): Promise<boolean> {
+export async function forYou(env: Env, time: number): Promise<boolean | typeof SPARE> {
   const started = now();
   const [hubs, groups, people, kept, notes, years] = await env.DB.batch([env.DB.prepare('SELECT id, data FROM hubs ORDER BY id'), env.DB.prepare('SELECT hub, id, data FROM groups'), env.DB.prepare('SELECT hub, id, grp, data FROM people WHERE left_at = 0 ORDER BY hub, created, id'),
     env.DB.prepare("SELECT hub, person, day, sig, picks, before, never, fresh, at, CASE WHEN json_valid(pool) THEN json_extract(pool, '$.roll') END AS roll FROM foryou"), env.DB.prepare(`SELECT c.hub, c.person FROM rows_cache c WHERE c.kind = ? AND ${stayed('c.hub', 'c.person')} ORDER BY c.at, c.hub, c.person`).bind(CHANGED), yearsOnHome(env, time)]);
@@ -1178,7 +1178,9 @@ export async function forYou(env: Env, time: number): Promise<boolean> {
   const rolls = waiting.length || fresh.length ? [] : oldestFirst(everyone.filter(item => open(item) && !item.due && (item.before?.roll ?? 0) > 0 && item.before!.roll! <= Math.floor(time / 1000)), item => item.before?.roll ?? 0);
   if (rolls.length) {const had = writes.length; if (await roll(env, rolls[0], time, writes) || had) return true; writes.length = 0;}
   if (writes.length) await env.DB.batch(writes);
-  return writes.length > 0 || (!waiting.length && !fresh.length && await lookMore(env));
+  // With nobody waiting, titles looked up ahead for anyone (seen.ts, lookMore): work nobody waits on, so the run is spare (util.ts, SPARE;
+  // learned:D-ST-3).
+  return writes.length > 0 || (!waiting.length && !fresh.length && await lookMore(env) && SPARE);
 }
 /* Places kept from a Home stay as they are, whatever the day, while their pick may still be used there (a kind switched off, a
    content limit or a title left out lets it go, and the place is picked for as any other). By place.

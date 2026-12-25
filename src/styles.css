@@ -51,6 +51,7 @@ main { display: block; }
 .today-about { margin: 0 2px 8px; }
 .background-busy { margin: 0 0 8px; color: var(--accent); font-size: 14px; }
 .background-away { margin: -8px 0 14px; }
+.background-took { margin: -8px 0 14px; } .background-took p { margin: 0 0 2px; }
 .card.needs, .background .levels, .card.today { padding: 14px 16px; margin-bottom: 14px; }
 /* Needs a look: each line is a link, the whole width of the card. */
 .card.needs { padding-bottom: 0; overflow: hidden; margin-bottom: 22px; }

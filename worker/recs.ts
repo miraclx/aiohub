@@ -33,7 +33,7 @@ import type {Kept, Limit, Row, Settings} from '../src/data';
 import {aboves} from './homes';
 import type {Level} from './homes';
 import type {Env} from './util';
-import {getSecret, now, oldestFirst, plain} from './util';
+import {dueSince, getSecret, now, oldestFirst, plain} from './util';
 import {NODES, hourOf} from '../src/graph';
 import {INTEREST, downloadsOf, hiddenIn, hiddenKept, hiddenShows, interestOf, interestRule, keysOf, listedOf, watchedOf} from './rows';
 import type {Download, Interest} from './rows';
@@ -143,10 +143,10 @@ export const recsDue = (env: Env, hub: string, person: string) => env.DB.prepare
    those, whoever's were worked out longest ago (never: first), whatever their hub (util.ts, oldestFirst). `when` is when the run was
    due. True when there was one, or when rows kept for Homes that no longer have them were let go (so the run does nothing more).
    `early`: before dayHour, only someone marked (their row at 0) is looked at. */
-export async function recommend(env: Env, when: number, all?: Scan, early = false): Promise<boolean> {
+export async function recommend(env: Env, when: number, all?: Scan, early = false): Promise<boolean | number> {
   if (!early && new Date(when).getUTCHours() < dayHour(env)) return false;
   const {tops, groups, people, kept} = all ?? await scan(env), time = now(), above = aboves();
-  const due: {hub: string; person: string; limit: Limit; shown: boolean; at: number}[] = [];
+  const due: {hub: string; person: string; limit: Limit; shown: boolean; at: number; since: number}[] = [];
   const off: D1PreparedStatement[] = [];
   for (const row of people) {
     const top = tops.get(row.hub), group = groups.find(item => item.hub === row.hub && item.id === row.grp), before = kept.get(`${row.hub}/${row.id}/${RECS}`);
@@ -156,16 +156,18 @@ export async function recommend(env: Env, when: number, all?: Scan, early = fals
     if (early && before?.at !== 0) continue;
     // Whether either row is on their Home, whatever accounts they have: without anything watched there is simply nothing to keep.
     const on = rowsOf(own, above(`${row.hub}/${row.grp}`, top, theirs), {trakt: true, lists: true, watched: true}).some(item => item.on && (item.id === 'recommended-movies' || item.id === 'recommended-series'));
-    if (on && (!before || time - before.at >= DAY || (before.made ?? 'all') !== limit || !!before.shown !== shown)) due.push({hub: row.hub, person: row.id, limit, shown, at: before?.at ?? 0});
+    if (on && (!before || time - before.at >= DAY || (before.made ?? 'all') !== limit || !!before.shown !== shown)) due.push({hub: row.hub, person: row.id, limit, shown, at: before?.at ?? 0, since: before && before.at > 1 && (before.made ?? 'all') === limit && !!before.shown === shown ? before.at + DAY : 0});
     // Both rows taken off their Home: what was kept for them goes, and is not worked out again.
     if (!on && before) off.push(env.DB.prepare('DELETE FROM rows_cache WHERE hub = ? AND person = ? AND kind = ?').bind(row.hub, row.id, RECS));
   }
   if (off.length) await env.DB.batch(off.slice(0, 20));
   const [next] = oldestFirst(due, item => item.at);
   if (!next) return off.length > 0;
-  const {hub, person, limit, shown} = next;
+  // When their rows came due, for how long they waited for a run (util.ts, dueSince): a day after they were last worked out, from the
+  // day's hour; marked by a change, or under another limit, not known (true).
+  const {hub, person, limit, shown} = next, took = dueSince(next.since, dayHour(env), time);
   // What they have seen is brought up to date first, once a day (seen.ts): a run that asked anyone for it leaves the rows to the next.
-  if (await seenTurn(env, hub, person)) return true;
+  if (await seenTurn(env, hub, person)) return took;
   const key = await getSecret<string>(env, hub, HUB, 'key:tmdb');
   const [mine, downs, left, where] = await env.DB.batch([
     // What was kept for them before (its ratings stay), and Trakt's own recommendations as last read, to rate under a limit.
@@ -180,7 +182,7 @@ export async function recommend(env: Env, when: number, all?: Scan, early = fals
   // nothing is worked out from it (what was kept stays) and it is tried again sooner. With it, what they downloaded.
   const theirs = await watchedOf(env, hub, person, undefined, undefined, ask.calls).catch(error => {console.error('recs', plain(error)); return null;});
   // A long MDBList list never read whole yet: the next runs read on (rows.ts, fromMdblist), and theirs are worked out once it is.
-  if (theirs?.unfinished) return true;
+  if (theirs?.unfinished) return took;
   const watched: Item[] = theirs?.known ? theirs.items : [];
   const interest: Interest[] = theirs?.known ? interestOf(watched, downs.results as Download[]) : [];
   // A title known only by its IMDb id has its TMDB id looked up (foryou.ts, withTmdb); one left for want of calls, on the next run.
@@ -265,5 +267,5 @@ export async function recommend(env: Env, when: number, all?: Scan, early = fals
   // Nothing to go on yet is looked at again sooner than a day; ratings left to look up, on the next runs.
   const at = more || kinShort ? time - DAY + SOON : seeds.length && key ? time : time - DAY + RETRY;
   await env.DB.batch([...ask.writes, env.DB.prepare('DELETE FROM rows_cache WHERE hub = ? AND person = ? AND at < ?').bind(hub, TMDB_OWNER, time - 3 * DAY), env.DB.prepare('INSERT INTO rows_cache (hub, person, kind, at, items) VALUES (?, ?, ?, ?, ?) ON CONFLICT (hub, person, kind) DO UPDATE SET at = excluded.at, items = excluded.items').bind(hub, person, RECS, at, JSON.stringify(built))]);
-  return true;
+  return took;
 }

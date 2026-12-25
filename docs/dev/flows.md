@@ -337,10 +337,13 @@ documents 10 ms of processor time. A pick has been measured at 45 to 111 ms, alr
 work is cut small, and the rest waits for the next run.
 
 **Kept:** a run count for the site, for good, and the run's lease beside it; for each UTC day, a week, the runs made and those some
-step had work in, and the seconds Trakt's waits held the site (only what each wait added past the one before); unfinished work by hub
-or person, until done. Background work says what yesterday's runs meant ("kept up yesterday, with room to spare" to 70% of them, "only just kept up" to
-95%, "fell behind: syncs and rows came later" past that; the count, 212 of 288 or of 1,440, on hover), warns past 70%
-three days running, and says Trakt's wait today, warning past three hours. Each run still does one person's step, whatever the plan:
+step had work in, which step took each (how many it threw in, and for work someone waits on the longest it waited for a run), and the
+seconds Trakt's waits held the site (only what each wait added past the one before); when each time-sensitive step last had nothing
+waiting; unfinished work by hub or person, until done. Background work says what yesterday meant from how long work someone waits on
+waited for a run against how long it may ("kept up yesterday, with room to spare" under half of it, "only just kept up" up to all of
+it, "fell behind" past it, naming the job and how long; how the runs went on hover), lists yesterday's runs by job, warns when such
+work waited too long three days running (fillers, which use the spare runs, never count: learned:D-ST-3), and says Trakt's wait today,
+warning past three hours. Each run still does one person's step, whatever the plan:
 running every minute gives five times the runs; past that, more runs come only from a second copy. The warning says which, by the
 pace yesterday's three days ran at.
 

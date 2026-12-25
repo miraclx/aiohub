@@ -200,6 +200,20 @@ export const FAILED = 'failed:', RESTS = [0, 600, 1800, 3600, 10800, 21600];
    USED + day: `count`, the runs in which some step had work (it took the run, or threw); `since`, the runs made that day. WAITED + day:
    `count`, the seconds Trakt's waits held this copy that day (trakt.ts, hold: only what each wait added past the one before). */
 export const USED = 'used:', WAITED = 'trakt-waited:', KEEP_DAYS = 7;
+/* Which step took each run, by UTC day, for Background work's "Yesterday's runs" and whether the work someone waits on kept up (index.ts;
+   owner, 25 Dec: learned:D-ST-3). TOOK + day + ':' + step: `count`, the runs that step took (it had work, or threw); `since`, how many
+   of those it threw in; `until`, the longest its work had waited for a run that day, in seconds, for a time-sensitive step (steps.ts,
+   `late`). A time-sensitive step's spare work (SPARE) is counted apart, as its step with ':spare' after it. Kept a week, as USED.
+   IDLE_AT: when each time-sensitive step was last tried and had nothing waiting (or rested after a fault, or did only spare work), one row
+   for the whole copy (rows_cache '#site' '#hub', by step, unix seconds): the work it takes a run for came after that, so what it waited
+   for a run is the time since, less the one run anything waits for. SPARE: what a step answers for a run it took with work nobody
+   waits on. */
+export const TOOK = 'took:', IDLE_AT = 'steps-idle', SPARE = 'spare';
+/* What a time-sensitive step answers for a run it took (index.ts), when it knows when the work it did came due: that moment (unix
+   seconds), never before the day's `hour` (UTC) at `time` (seconds); with none known (`since` 0), true. How long it waited for a run is
+   then counted from it, not from when the step last had nothing waiting, which for a step late in the list can be long before.
+   (learned:D-ST-3) */
+export const dueSince = (since: number, hour: number, time: number): number | true => since > 0 ? Math.max(since, Math.floor(time / 86_400) * 86_400 + hour * 3600) : true;
 export const dayOf = (seconds: number) => new Date(seconds * 1000).toISOString().slice(0, 10);
 /* A title whose file runs longer than its listing (a cartoon episode listed at 11 minutes whose file holds two segments). The
    listed length comes from the server once (front.ts, note); a report whose position passes it by more than 30 seconds, or 5% of

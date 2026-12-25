@@ -2883,6 +2883,9 @@ notifications, GR the source graph, AD stream addons, TS the test suite, VR the 
   whole: this device's Turn on notifications first (on an iPhone in Safari, how to add the hub to the Home Screen), then the address's
   line. An address with nothing sent yet is not failing (its dot fine): nothing went wrong, and its line has Send a test. Under You a
   member's card is this device's part alone, never folded.
+- Amended 25 Dec, by the owner: Background work's warning that it is falling behind, and its line for yesterday, now come from how long
+  work someone waits on waited for a run, never from how many runs had work: fillers use spare runs by design (learned:D-ST-3). Show
+  jobs lists yesterday's runs by job.
 - Code: `src/pages.tsx` (Status, Today, Background, Notifications, RefreshAddress), `src/styles.css`, `tests/browser.mjs`
 - Home: [features.md](features.md), Servers and safety (Status and General; Quiet when fine, open when not).
 
@@ -2947,6 +2950,55 @@ notifications, GR the source graph, AD stream addons, TS the test suite, VR the 
   reads them.
 - Code: `src/data.ts` (needsOf, hubNeedsOf, backgroundNotes, SIGNIN_SAID, TRAKT_REFUSED, MDBLIST_REFUSED, actsOn, MEMBER_KINDS), `worker/front.ts` (mint, signInFailed), `worker/sync.ts` (match), `worker/trakt.ts` (heard, APP_REFUSED, ACCOUNT_REFUSED, attempt, REFUSING), `worker/members.ts`, `worker/needs.ts`, `tests/api.test.mjs`, `worker/carry.ts` (mdblistFailed), `worker/mdblist.ts`, `worker/drift.ts`, `worker/api.ts` (syncsOf), `src/pages.tsx` (Background, Trakt), `tests/aiom.test.mjs`, `tests/browser.mjs`
 - Home: [features.md](features.md), For the manager (Needs a look, Background work).
+
+### D-ST-3 Falling behind means work someone waits on waited for a run
+- Decided: 25 Dec, by the owner.
+- Reason: Background work said "The background work is falling behind: it had work in 8 of every 10 runs for 3 days. Running it every
+  minute (RUN_EVERY_MINUTE) lets it keep up." on prod, where 210 to 264 of the 288 runs had work every day from 18 to 25 Dec (measured,
+  the `used:` rows). A run counted as used when any step had work, and the list of steps ends with fillers that run only in a run
+  nothing else needed (the kept copies, history copies, ratings, the weekly looks), so a busy share may be fillers soaking up spare
+  runs, which is their job. Nobody could tell real lag from that, and running every minute costs five times the runs: more of the Free
+  plan's 5,000,000 database reads a day, and more Trakt calls, which already come back 429 (Trakt held this copy 2.1 to 3.8 hours a day
+  that week: the `trakt-waited:` rows).
+- Rule: each step of the background run is time-sensitive or a filler, said next to the list (worker/steps.ts, `late`: how long its
+  work may wait for a run). Time-sensitive: someone waits on it. 10 minutes for a server move, a Home change reaching the apps, a
+  change to someone's picks; an hour for the servers kept ready and the syncs (Trakt to apps, watchlists); 4 hours for the day's picks
+  and rows, the day's look at Trakt and MDBList, MDBList's gaps, what is going on in film, and a saved film now out. Fillers: the kept
+  copies, history copies, ratings, the weekly looks, the hub's folders, bringing places level (long, with its own bar) and the year in
+  review (nobody waits on it until its evening). A step that shares the run never takes one. Each run, the step that took it is counted
+  for the UTC day (`took:<day>:<step>` in `runs`: the runs, how many it threw in, and for a time-sensitive step the longest its work
+  waited), in the run's one closing batch, kept a week as `used:` is. How long work waited for a run: since the step last had nothing
+  waiting (tried and found none, resting after a fault, or doing only spare work: one row for the copy, rows_cache `#site` `#hub`
+  `steps-idle`), or since the work came due when the step knows it (Recommended, Up Next and New for you a day after they were last
+  worked out, from their hour; a saved film's look a day after the last), whichever is later, less the one run anything waits for. A
+  time-sensitive step's own spare work (the day's picks looking titles up ahead, with nobody to pick for) is counted apart as spare.
+  Yesterday is said from the step whose work waited longest for what it may: up to half, "Background work kept up yesterday, with room
+  to spare."; up to all of it, "Background work only just kept up yesterday: Trakt sync: Trakt to apps waited up to 40 min to run.";
+  past it, "Background work fell behind yesterday: Daily rows waited up to 5 h to run.", with how the runs went on hover. The warning,
+  and its advice (running every minute; once every minute already, a second copy of the site), only when such work waited too long on
+  each of the last three days: "The background work is falling behind: on each of the last 3 days, work someone was waiting for waited
+  too long to run (yesterday Daily rows, up to 5 h). Running it every minute (RUN_EVERY_MINUTE) lets it keep up." Show jobs lists
+  yesterday's runs by job: the work someone was waiting on, the work with time to spare, and the runs with nothing to do. A day from
+  before this (no step counted, yet runs had work) says nothing.
+- What prod said before the change (read 25 Dec, 20:15 UTC; read-only): no step was counted by run before, so how long work waited is
+  known only where its own rows keep a time. The day's picks (pick_days, each person's last layout of the day): on 18 to 23 Dec the
+  morning's picks, from 05:00 UTC, reached their last person 2.6 to 3.9 hours later at five-minute runs (inferred: the block of
+  layouts from 05:00 on; one at 5.6 hours on 22 Dec may be a later layout); after a deploy that changed how picks are made (15:23 UTC on
+  25 Dec) all 17 were picked again over 4.4 hours.
+  At that moment the syncs were all within their turn (five people synced, the longest 35 minutes since their last look, each due every
+  20 or 60), no Home change and no call to Trakt was waiting. So: under this rule most of that week reads "only just kept up" from the
+  day's picks, 25 Dec "fell behind" from that deploy, and none of it is the fillers. Inferred, not measured, for the steps after the picks
+  (Recommended, Up Next): their times are overwritten as they are worked out again.
+- Confidence: the rule, told by the owner; the limits (10 minutes, an hour, 4 hours), chosen here from what each job tells people (Home
+  changes within 10 minutes; a sync about every 20 minutes) and from the week's picks, not measured against anyone noticing.
+  Not known: how long a step later in the list waited, for work that came due while the steps before it took every run, when the
+  step cannot say when it came due (the time since it last had nothing waiting is the most it can be). A change to someone's picks
+  takes one run in two by design, and the other counts as nothing waiting.
+- Code: `worker/steps.ts` (Step.late, NOW, SOON, TODAY), `worker/index.ts` (scheduled), `worker/util.ts` (TOOK, IDLE_AT, SPARE,
+  dueSince), `worker/foryou.ts` (forYou), `worker/recs.ts` (recommend), `worker/ahead.ts` (ahead, nightly), `worker/available.ts`,
+  `worker/api.ts` (tookOf, jobsOf), `src/data.ts` (STEP_JOBS), `src/pages.tsx` (runsOf, Background), `tests/aiom.test.mjs`,
+  `tests/api.test.mjs`, `tests/browser.mjs`
+- Home: [features.md](features.md), For the manager (Background work).
 
 ## Words on the site
 

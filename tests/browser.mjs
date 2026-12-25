@@ -502,44 +502,59 @@ await openWork(); await work.locator('.group-head p').getByText('Nobody has a sy
   await vars({});
   await owner.goto(BASE + '/#/hub/status'); await owner.reload(); await work.locator('.background-state').waitFor();
 }
-// How much of its runs the background work needed, and how long Trakt held this copy today (worker/index.ts, trakt.ts: rows a day in
-// `runs`, made here). Yesterday's runs said plainly; over 70% on each of the last three days, a warning with what helps, never naming
-// the host: running every minute, by the setting's name, while it runs every five; a second copy once it runs every minute and is
-// still over, and nothing for days that ran every five just after it was turned on. Trakt's wait from a minute, a warning past three hours.
+// How the background work kept up, and how long Trakt held this copy today (worker/index.ts, trakt.ts: rows a day in `runs`, made here;
+// learned:D-ST-3). Which step took the runs: work someone waits on, or fillers soaking up spare runs. Yesterday said from how long the
+// work someone waits on waited for a run, against how long it may: nearly every run taken, most of them by fillers, is keeping up. That
+// work waiting too long on each of the last three days, a warning with what helps, never naming the host: running every minute, by the
+// setting's name, while it runs every five; a second copy once it runs every minute and still waits, and nothing for days that ran every
+// five just after it was turned on, nor for days before runs were counted by step. Trakt's wait from a minute, a warning past three hours.
 {
   await offMidnight(300); const day = back => new Date(Date.now() - back * 86_400_000).toISOString().slice(0, 10), runs = (back, used, made = 288) => `('used:${day(back)}', 0, ${used}, ${made})`;
-  const line = work.locator('.background-runs'), trakt = work.locator('.background-trakt'), daily = work.locator('.background-day');
-  sqlLocal(`DELETE FROM runs WHERE job LIKE 'used:%' OR job LIKE 'trakt-waited:%'; INSERT INTO runs (job, at, count, since) VALUES ${runs(1, 212)}, ${runs(2, 150)}, ${runs(3, 260)}; INSERT INTO runs (job, at, count) VALUES ('trakt-waited:${day(0)}', 0, 7800)`);
-  // Two days of three over 70%: nothing said of the runs. Trakt's wait over an hour: said, not warned.
-  await owner.reload(); await openWork(); await trakt.getByText('Trakt made the hub wait 2 h today; plays reached Trakt late.', {exact: true}).waitFor(); assert.equal(await line.count(), 0, 'not falling behind: not said');
+  const took = (back, step, n, waited = 0, threw = 0) => `('took:${day(back)}:${step}', 0, ${n}, ${threw}, ${waited})`, waits = (back, step, waited) => `UPDATE runs SET until = ${waited} WHERE job = 'took:${day(back)}:${step}'`;
+  const line = work.locator('.background-runs'), trakt = work.locator('.background-trakt'), daily = work.locator('.background-day'), steps = work.locator('.background-took');
+  // Three days of nearly every run taken (270 of 288), most by the kept copies and history copies; the syncs and picks never waited long.
+  const days = [1, 2, 3].flatMap(back => [took(back, 'kept', 150), took(back, 'history', 40), took(back, 'match', 50, 600), took(back, 'foryou', 30, 3000, 1)]);
+  sqlLocal(`DELETE FROM runs WHERE job LIKE 'used:%' OR job LIKE 'took:%' OR job LIKE 'trakt-waited:%'; INSERT INTO runs (job, at, count, since) VALUES ${runs(1, 270)}, ${runs(2, 270)}, ${runs(3, 270)};
+    INSERT INTO runs (job, at, count, since, until) VALUES ${days.join(', ')}; INSERT INTO runs (job, at, count) VALUES ('trakt-waited:${day(0)}', 0, 7800)`);
+  // Not falling behind, however many runs the fillers took: nothing said of it. Trakt's wait over an hour: said, not warned.
+  await owner.reload(); await openWork(); await trakt.getByText('Trakt made the hub wait 2 h today; plays reached Trakt late.', {exact: true}).waitFor(); assert.equal(await line.count(), 0, 'fillers taking the runs: not falling behind');
   assert.equal(await trakt.evaluate(el => el.classList.contains('notice')), false, 'under three hours: said, not warned');
-  // Yesterday in words, the count on hover: 212 of 288 is past 70%, so only just; under it, room to spare; past 95%, behind.
-  await daily.getByText('Background work only just kept up yesterday.', {exact: true}).waitFor(); assert.equal(await daily.getAttribute('title'), 'It had work in 212 of its 288 runs.');
-  for (const [used, said] of [[150, 'Background work kept up yesterday, with room to spare.'], [280, 'Background work fell behind yesterday: syncs and rows came later.']]) {
-    sqlLocal(`UPDATE runs SET count = ${used} WHERE job = 'used:${day(1)}'`); await owner.reload(); await openWork(); await daily.getByText(said, {exact: true}).waitFor();
+  await daily.getByText('Background work kept up yesterday, with room to spare.', {exact: true}).waitFor();
+  assert.equal(await daily.getAttribute('title'), 'Of its 288 runs, 80 did work someone was waiting on, 190 did work with time to spare, and 18 had nothing to do.');
+  // Yesterday's runs by job, the work someone was waiting on first, so the fillers read as fillers.
+  assert.deepEqual(await steps.locator('p').allTextContents(), ['Yesterday’s runs, for work someone was waiting on: Trakt sync: Trakt to apps 50 · Daily rows 30 (1 didn’t finish).',
+    'For work with time to spare: Homes ready to open 150 · Keeping history safe 40.', 'With nothing to do: 18.']);
+  // The syncs waiting 40 minutes of the hour they may: only just. The day's picks 5 hours of the 4 they may: behind, with whose and how long.
+  for (const [update, said] of [[waits(1, 'match', 2400), 'Background work only just kept up yesterday: Trakt sync: Trakt to apps waited up to 40 min to run.'], [waits(1, 'foryou', 18000), 'Background work fell behind yesterday: Daily rows waited up to 5 h to run.']]) {
+    sqlLocal(update); await owner.reload(); await openWork(); await daily.getByText(said, {exact: true}).waitFor(); assert.equal(await line.count(), 0, 'one day: no warning');
   }
-  sqlLocal(`UPDATE runs SET count = 212 WHERE job = 'used:${day(1)}'`);
-  sqlLocal(`UPDATE runs SET count = 220 WHERE job = 'used:${day(2)}'; UPDATE runs SET count = 11400 WHERE job = 'trakt-waited:${day(0)}'`);
-  await owner.reload(); await line.getByText('The background work is falling behind: it had work in 7 of every 10 runs for 3 days. Running it every minute (RUN_EVERY_MINUTE) lets it keep up.', {exact: true}).waitFor();
+  // On each of the last three days: the warning, in place of the day's line.
+  sqlLocal(`${waits(2, 'foryou', 16000)}; ${waits(3, 'match', 4000)}; UPDATE runs SET count = 11400 WHERE job = 'trakt-waited:${day(0)}'`);
+  await owner.reload(); await line.getByText('The background work is falling behind: on each of the last 3 days, work someone was waiting for waited too long to run (yesterday Daily rows, up to 5 h). Running it every minute (RUN_EVERY_MINUTE) lets it keep up.', {exact: true}).waitFor();
   assert.ok(await line.evaluate(el => el.classList.contains('notice'))); assert.ok(!/cloudflare/i.test(await line.textContent())); assert.equal(await daily.count(), 0, 'the warning says it instead');
   await trakt.getByText(/^Trakt made the hub wait 3 h today; plays reached Trakt late\. That is more than usual/).waitFor(); assert.ok(await trakt.evaluate(el => el.classList.contains('notice')));
   // Both warnings show while folded, never opening the jobs; Trakt's is the sending job's, counted in the line and shown under it.
   assert.equal(await jobsToggle.getAttribute('aria-expanded'), 'false'); await work.locator('.background-state').getByText(/^1 job needs a look · /).waitFor();
   assert.equal(await work.locator('.job-group').count(), 0); assert.deepEqual(await work.locator('.jobs li.look h3').allTextContents(), ['Trakt sync: apps to Trakt']);
+  assert.equal(await steps.count(), 0, 'yesterday’s runs are behind Show jobs');
   await shot(owner, '5f-runs-and-trakt');
-  // Turned on: the days that ran every five minutes say nothing more; three days every minute and still over, a second copy.
+  // Turned on: the days that ran every five minutes say nothing more; three days every minute and still waiting, a second copy.
   const every = () => owner.evaluate(() => fetch('/api/state').then(answer => answer.json()).then(state => state.hub.jobs.every));
   assert.equal(await every(), 300, 'every five minutes, said to the page');
   await vars({RUN_EVERY_MINUTE: 'on'}); await owner.reload(); await work.locator('.background-state').waitFor(); await owner.waitForLoadState('networkidle'); assert.equal(await every(), 60, 'every minute');
   assert.equal(await line.count(), 0, 'just turned on: no warning for the days before');
   sqlLocal(`DELETE FROM runs WHERE job LIKE 'used:%'; INSERT INTO runs (job, at, count, since) VALUES ${runs(1, 1100, 1440)}, ${runs(2, 1050, 1440)}, ${runs(3, 1200, 1440)}`);
-  await owner.reload(); await line.getByText('The background work is falling behind: it had work in 7 of every 10 runs for 3 days, even running every minute. Moving some people to a hub on a second copy of the site lets it keep up.', {exact: true}).waitFor();
+  await owner.reload(); await line.getByText('The background work is falling behind: on each of the last 3 days, work someone was waiting for waited too long to run (yesterday Daily rows, up to 5 h), even running every minute. Moving some people to a hub on a second copy of the site lets it keep up.', {exact: true}).waitFor();
   assert.ok(await line.evaluate(el => el.classList.contains('notice'))); assert.ok(!/cloudflare|RUN_EVERY_MINUTE/i.test(await line.textContent()));
   // Trakt's wait under an hour: not said.
   sqlLocal(`UPDATE runs SET count = 1800 WHERE job = 'trakt-waited:${day(0)}'`); await owner.reload(); await line.waitFor(); assert.equal(await trakt.count(), 0, 'under an hour: not said');
   await vars({});
-  sqlLocal("DELETE FROM runs WHERE job LIKE 'used:%' OR job LIKE 'trakt-waited:%'"); await owner.reload(); await work.locator('.background-state').waitFor(); await owner.waitForLoadState('networkidle'); await openWork();
-  assert.equal(await line.count() + await trakt.count() + await daily.count(), 0, 'nothing to say: nothing said');
+  // Days from before runs were counted by step (25 Dec 2026), however busy: nothing said of them.
+  sqlLocal(`DELETE FROM runs WHERE job LIKE 'used:%' OR job LIKE 'took:%'; INSERT INTO runs (job, at, count, since) VALUES ${runs(1, 280)}, ${runs(2, 280)}, ${runs(3, 280)}`);
+  await owner.reload(); await work.locator('.background-state').waitFor(); await owner.waitForLoadState('networkidle'); await openWork();
+  assert.equal(await line.count() + await daily.count() + await steps.count(), 0, 'counted before steps were: nothing said');
+  sqlLocal("DELETE FROM runs WHERE job LIKE 'used:%' OR job LIKE 'took:%' OR job LIKE 'trakt-waited:%'"); await owner.reload(); await work.locator('.background-state').waitFor(); await owner.waitForLoadState('networkidle'); await openWork();
+  assert.equal(await line.count() + await trakt.count() + await daily.count() + await steps.count(), 0, 'nothing to say: nothing said');
 }
 // The daily limit, with Pause playing in a person's and a group's Settings and under the daily budget for the hub: a share of that
 // budget (Hub, Status, at the foot of Today), on a slider in steps of 5% whose far left is no limit, saved when it is let go (never while it

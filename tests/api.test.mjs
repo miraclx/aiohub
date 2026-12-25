@@ -5340,6 +5340,22 @@ const bundled = async entry => {
   const out = await once().catch(async () => {await esbuild.stop(); return once();});
   return import(`data:text/javascript;base64,${Buffer.from(out.outputFiles[0].text).toString('base64')}`);
 };
+/* The background run's steps as Background work tells them (worker/steps.ts; src/data.ts, STEP_JOBS; learned:D-ST-3): every step that may
+   take a run has the name of its job, for Yesterday's runs. Work someone waits on (`late`) is the moves, Home changes, picks, the servers
+   kept ready, the syncs and the day's picks and rows; the kept copies, history, ratings, the weekly looks, the folders, the year in review
+   and bringing places level are fillers, whose runs never make Background work say it fell behind. A step that shares the run has none. */
+test('every step that takes a run is named for Background work, and only work someone waits on is time-sensitive', async () => {
+  const {STEPS, STEP_JOBS} = await bundled("export {STEPS} from './worker/steps'; export {STEP_JOBS} from './src/data';");
+  const taking = STEPS.filter(one => !one.shares);
+  assert.deepEqual(taking.filter(one => !STEP_JOBS[one.name]).map(one => one.name), [], 'each has its job’s name');
+  assert.deepEqual(STEPS.filter(one => one.shares && one.late).map(one => one.name), [], 'a step that shares the run never waits for one');
+  const late = Object.fromEntries(taking.filter(one => one.late).map(one => [one.name, one.late / 60]));
+  assert.deepEqual(late, {failover: 10, resend: 10, changed: 10, streams: 60, homes: 60, match: 60, hearts: 60, drift: 240, moments: 240, foryou: 240, leftovers: 240, nightly: 240, available: 240});
+  assert.deepEqual([...new Set(taking.filter(one => !one.late).map(one => one.name))].sort(), ['history', 'kept', 'level', 'lists', 'rate', 'services', 'titles', 'year']);
+  // The fillers come after all work someone waits on, but for the half-hourly turns of the ratings and history copies.
+  const last = Math.max(...taking.flatMap((one, n) => one.late ? [n] : [])), early = taking.slice(0, last).filter(one => !one.late);
+  assert.deepEqual(early.map(one => `${one.name}${one.when ? ' (its turn)' : ''}`), ['rate (its turn)', 'history (its turn)', 'year']);
+});
 const BEFORE = JSON.parse(readFileSync('tests/collections-before.json', 'utf8')), SHIPPED = JSON.parse(readFileSync('src/collections.json', 'utf8'));
 const oldRow = (id, extra = {}) => {const was = BEFORE.find(item => item.row === id); return {id, title: was.title, kind: 'Collection', source: `${was.folders.length} folders`, origin: 'hub', on: true, core: true, covers: structuredClone(was.folders), ...extra};};
 test('a Home saved with a row of films and one of shows has the one row of both, and nothing that was on is gone', async () => {

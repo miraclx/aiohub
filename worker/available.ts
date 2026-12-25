@@ -20,7 +20,7 @@
    day per film whose day has come and that is not found yet. With 108 films on four watchlists (20 Dec), about 14 waited for, so a
    handful of look-ups a day at most, and none on most days. */
 import type {Env} from './util';
-import {getSecret, now, pausedSql, plain} from './util';
+import {dueSince, getSecret, now, pausedSql, plain} from './util';
 import {FIND_OF, answered, askFor, found, readAhead} from './foryou';
 import type {Ask} from './foryou';
 import {HOME_OF, homeOf} from './ahead';
@@ -119,22 +119,23 @@ export async function availableFor(env: Env, ask: Ask, hub: string, person: stri
 }
 
 /* The step (steps.ts): the next person due, looked at. True when there was one. */
-export async function available(env: Env, time = Date.now(), look: Lookup = lookUpWith(env)): Promise<boolean> {
+export async function available(env: Env, time = Date.now(), look: Lookup = lookUpWith(env)): Promise<boolean | number> {
   const at = Math.floor(time / 1000);
-  const next = await env.DB.prepare(`SELECT p.hub, p.id AS person FROM people p JOIN hubs h ON h.id = p.hub LEFT JOIN groups g ON g.hub = p.hub AND g.id = p.grp
+  const next = await env.DB.prepare(`SELECT p.hub, p.id AS person, coalesce(c.at, 0) AS at FROM people p JOIN hubs h ON h.id = p.hub LEFT JOIN groups g ON g.hub = p.hub AND g.id = p.grp
     LEFT JOIN rows_cache c ON c.hub = p.hub AND c.person = p.id AND c.kind = ?1
     WHERE EXISTS (SELECT 1 FROM pushes d WHERE d.hub = p.hub AND d.person = p.id) AND EXISTS (SELECT 1 FROM secrets s WHERE s.hub = p.hub AND s.owner = ?2 AND s.kind = 'key:tmdb')
-    AND NOT ${pausedSql('p', 'g')} AND coalesce(c.at, 0) < ?3 ORDER BY coalesce(c.at, 0), p.hub, p.id LIMIT 1`).bind(AVAILABLE, HUB, at - DAY).first<{hub: string; person: string}>();
+    AND NOT ${pausedSql('p', 'g')} AND coalesce(c.at, 0) < ?3 ORDER BY coalesce(c.at, 0), p.hub, p.id LIMIT 1`).bind(AVAILABLE, HUB, at - DAY).first<{hub: string; person: string; at: number}>();
   if (!next) return false;
-  const {hub, person} = next;
+  // When they came due, for how long they waited for a run (util.ts, dueSince): a day after they were last looked at.
+  const {hub, person} = next, took = dueSince(next.at > 0 ? next.at + DAY : 0, 0, at);
   const key = await getSecret<string>(env, hub, HUB, 'key:tmdb'), ask = askFor(env, hub, key, CALLS);
   const list = await watchlistFilms(env, hub, person, LISTED).catch(error => {console.error('available', plain(error)); return null;});
   // A watchlist that could not be read: tried again within the hour.
-  if (!list) {await keep(env, hub, person, at - DAY + 3600, null, []); return true;}
+  if (!list) {await keep(env, hub, person, at - DAY + 3600, null, []); return took;}
   const {kept, more} = await availableFor(env, ask, hub, person, list.films, list.whole, at, look);
   // TMDB calls left over: the rest on a later run, within the hour.
   await keep(env, hub, person, more ? at - DAY + 3600 : at, kept, ask.writes);
-  return true;
+  return took;
 }
 const keep = (env: Env, hub: string, person: string, at: number, kept: Kept | null, writes: D1PreparedStatement[]) => env.DB.batch([...writes,
   kept ? env.DB.prepare('INSERT INTO rows_cache (hub, person, kind, at, items) VALUES (?, ?, ?, ?, ?) ON CONFLICT (hub, person, kind) DO UPDATE SET at = excluded.at, items = excluded.items').bind(hub, person, AVAILABLE, at, JSON.stringify(kept))

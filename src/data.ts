@@ -387,6 +387,10 @@ export interface Hub {
     /* The whole copy's background work (worker/index.ts, util.ts USED): each whole UTC day before today, newest first, the runs in
        which some step had work against the runs made; and the seconds Trakt made this copy wait today (worker/trakt.ts, hold). */
     used?: {day: string; used: number; runs: number}[]; traktWaited?: number;
+    /* Which step took those runs, on each of the last three whole days (worker/index.ts, util.ts TOOK; learned:D-ST-3): the runs it took,
+       how many it threw in, and for work someone waits on (`late`, how long it may wait for a run: worker/steps.ts) the longest it waited
+       for one, in seconds. `spare`: a time-sensitive step's work nobody waits on, counted apart; `late` null for that and for a filler. */
+    took?: {day: string; step: string; runs: number; threw: number; spare: boolean; waited: number; late: number | null}[];
     /* The hub's setups are from before an update, and the hub is yet to save them again by itself (worker/foryou.ts, catchUp). */
     updating?: boolean;
     /* The address called when Home changes (worker/notice.ts), as a manager is shown it: its host name, when it was last called
@@ -1758,6 +1762,15 @@ const minutesOf = (seconds: number) => Math.max(1, Math.round(seconds / 60));
 export const span = (seconds: number, most: 'min' | 'h' | 'days' = 'days') => {
   const hours = Math.round(seconds / 3600), days = Math.round(seconds / 86400);
   return most === 'min' || minutesOf(seconds) < 60 ? `${minutesOf(seconds)} min` : most === 'h' || hours < 24 ? `${hours} h` : `${days} ${days === 1 ? 'day' : 'days'}`;
+};
+/* The Background work job each step of the background run is part of (worker/steps.ts, by step name), for Yesterday's runs and the
+   job whose work waited longest (src/pages.tsx, runsOf). A step added there gets a name here too (tests/api.test.mjs checks). */
+export const STEP_JOBS: Record<string, string> = {
+  failover: 'Watching servers', resend: 'Updating Home', changed: 'Daily rows', streams: 'Keeping streams ready', homes: 'Keeping Homes ready',
+  match: 'Trakt sync: Trakt to apps', hearts: 'Syncing watchlists', drift: 'Keeping Trakt and MDBList matched', moments: 'What’s going on in film',
+  foryou: 'Daily rows', leftovers: 'Filling gaps in MDBList', nightly: 'Recommended, Up Next and New for you', year: 'Year in review',
+  available: 'Telling people a saved film is out', level: 'Copying watch history', services: 'Services and Genres', titles: 'Ready-made rows',
+  lists: 'Ready-made lists', kept: 'Homes ready to open', history: 'Keeping history safe', rate: 'Ratings for content limits',
 };
 /* The same length in words, in a sentence to a member (worker/members.ts, a paused player): minutes under an hour, as span has them, else
    whole hours however many ("45 minutes", "1 hour", "30 hours"). */

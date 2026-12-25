@@ -8135,6 +8135,42 @@ test('each cron run is counted for its day, used only when some step had work: a
     assert.deepEqual(sql("SELECT job FROM runs WHERE job LIKE 'used:%' ORDER BY job").map(row => row.job), ['used:2027-05-03', 'used:2027-05-10']);
   } finally {sql("DELETE FROM runs WHERE job LIKE 'failed:%' OR job LIKE 'used:%'");}
 });
+// Which step took each run (worker/index.ts, util.ts TOOK; learned:D-ST-3): counted for its UTC day, with how many it threw in and, for a
+// time-sensitive step (steps.ts, `late`), the longest its work waited for a run: since it last had nothing waiting (IDLE_AT), less the
+// one run anything waits for. A filler's runs are counted with no wait. The days a week old go.
+test('each run is counted for the step that took it: a time-sensitive step with the time its work waited since it last had nothing waiting, a filler with none, one that threw as thrown; when each time-sensitive step last had nothing waiting is kept; a day older than a week goes', async () => {
+  const STEPS = ['resend', 'changed', 'match', 'hearts', 'drift', 'rate', 'moments', 'foryou', 'leftovers', 'nightly', 'available', 'level', 'services', 'titles', 'lists', 'kept', 'history'];
+  const day = Date.UTC(2027, 4, 10, 3), hubId = sql('SELECT id FROM hubs')[0].id, took = () => Object.fromEntries(sql("SELECT job, count, since, until FROM runs WHERE job LIKE 'took:%' ORDER BY job").map(row => [row.job, [row.count, row.since, row.until]]));
+  const stamps = () => JSON.parse(sql("SELECT items FROM rows_cache WHERE hub = '#site' AND person = '#hub' AND kind = 'steps-idle'")[0]?.items ?? '{}');
+  const rest = except => sql(`DELETE FROM runs WHERE job LIKE 'failed:%'; INSERT INTO runs (job, at, count) VALUES ${STEPS.filter(name => name !== except).map(name => `('failed:${name}', unixepoch(), 6)`).join(', ')}`);
+  const clear = "DELETE FROM runs WHERE job LIKE 'failed:%' OR job LIKE 'used:%' OR job LIKE 'took:%'; DELETE FROM rows_cache WHERE hub = '#site' AND person = '#hub' AND kind = 'steps-idle'; DELETE FROM foryou_sync";
+  sql(`${clear}; INSERT INTO runs (job, at, count, since, until) VALUES ('took:2027-05-02:match', 0, 40, 0, 600), ('took:2027-05-03:kept', 0, 90, 0, 0)`);
+  try {
+    // A run every step sat out: nothing taken. The time-sensitive steps tried, or resting after a fault, had nothing waiting.
+    rest(''); await cron(day); await idle();
+    assert.deepEqual(Object.keys(took()), ['took:2027-05-03:kept'], 'a week old went; nothing taken');
+    const first = stamps(), at = Math.floor(Date.now() / 1000);
+    for (const name of ['failover', 'resend', 'match', 'foryou', 'nightly']) assert.ok(Math.abs(first[name] - at) < 60, `${name} had nothing waiting: ${first[name]}`);
+    for (const name of ['kept', 'history', 'rate', 'level', 'titles']) assert.equal(first[name], undefined, `${name}, a filler, is not followed`);
+    // Home changes waiting since two hours ago, the step last having had nothing waiting then: it takes the run, and its work waited two
+    // hours less the run anything waits for.
+    sql(`UPDATE rows_cache SET items = json_set(items, '$.resend', unixepoch() - 7200) WHERE hub = '#site' AND person = '#hub' AND kind = 'steps-idle';
+      INSERT OR REPLACE INTO foryou_sync (hub, at, tries) VALUES ('${hubId}', unixepoch() - 7200, 0)`);
+    rest('resend'); await cron(day + 5 * 60_000); await idle();
+    const [runs, threw, waited] = took()['took:2027-05-10:resend'] ?? [];
+    assert.deepEqual([runs, threw], [1, 0]); assert.ok(waited >= 7200 - 300 - 30 && waited <= 7200 - 300 + 30, `waited ${waited} s`);
+    assert.ok(stamps().resend <= at - 7000, 'still waiting: not noted as caught up');
+    // Nothing waiting on the next run: noted as caught up, and the day's longest wait stays.
+    sql('DELETE FROM foryou_sync'); await cron(day + 10 * 60_000); await idle();
+    assert.ok(Math.abs(stamps().resend - Math.floor(Date.now() / 1000)) < 60); assert.equal(took()['took:2027-05-10:resend'][2], waited);
+    // A filler that throws (what it reads is gone): its run is counted as thrown, with no wait.
+    rest('history'); sql('ALTER TABLE server_history RENAME TO server_history_away');
+    try {await cron(day + 40 * 60_000); await idle();} finally {sql('ALTER TABLE server_history_away RENAME TO server_history');}
+    assert.deepEqual(took()['took:2027-05-10:history'], [1, 1, 0]);
+    // The day's runs are as USED counts them: three made, two taken.
+    assert.deepEqual(sql("SELECT count, since FROM runs WHERE job = 'used:2027-05-10'")[0], {count: 2, since: 4});
+  } finally {sql(clear);}
+});
 test('a content limit on every row the hub makes: Kids and Teens leave out what is rated above them, and Kids what has no rating, in the Watchlist, Recently Watched, Up Next, New for you and one of her Trakt lists; no limit changes nothing; a changed limit counts at the next read; ratings are looked up a few a run, never as a row is read', async () => {
   const address = playerOf('Ada')[1].config.catalogs.find(item => item.id === 'custom.aiohub_rows.all.history').sourceUrl.split('/catalog/')[0], ids = async path => (await (await fetch(`${address}/catalog/${path}.json`)).json()).metas.map(item => item.id);
   const forget = () => sql("DELETE FROM rows_cache WHERE person = 'ada' AND (kind LIKE 'watchlist%' OR kind LIKE 'history%' OR kind LIKE 'list_%' OR kind IN ('next', 'new', 'certs'))"), wanted = () => JSON.parse(sql("SELECT items FROM rows_cache WHERE person = 'ada' AND kind = 'certs'")[0]?.items ?? '{"want":[]}').want.length;

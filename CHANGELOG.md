@@ -4,6 +4,15 @@ Newest first. Dates are the commit dates on `main`.
 
 ## 2026-12-25
 
+- **Hub → Status → Background work** now says it is falling behind only when work someone is waiting for had to wait. Each run of
+  the background work goes to one job, and some jobs are there to use the runs nothing else needs: making fresh copies of Homes,
+  keeping history safe, looking up ratings, the weekly looks. Before, any run that did anything counted, so a hub whose spare runs went
+  to those jobs read as busy (“it had work in 8 of every 10 runs”) and was told to run every minute, five times the runs. Now the hub
+  notes which job took each run, and for the jobs someone waits on (a sync, the daily rows, a Home change, a server move) how long
+  their work waited for a run. Yesterday reads “kept up, with room to spare”, “only just kept up: Trakt sync waited up to 40 min to
+  run” or “fell behind: Daily rows waited up to 5 h to run”, and the advice to run every minute comes only when such work waited too
+  long three days running. **Show jobs** lists yesterday’s runs by job: the work someone was waiting on, then the work with time to
+  spare. The days before this change say nothing until a day has been counted this way. learned:D-ST-3.
 - A stream source added by its link now reads “Configure · Remove” on Sources, so the two links no longer run together as one phrase.
 - Activity now says which version was played (“1080p · 706 MB”) when an AIOStreams app plays a title’s first version, the one it
   picks unless you choose another. Those apps name that version in a way the hub didn’t look up, so most of their plays showed no

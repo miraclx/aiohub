@@ -8,7 +8,7 @@ import type {NodeId} from './graph';
 import {Activity, PeoplePick, daysAgo, heardNow, span, weeksInBrief} from './activity';
 import {YearCard} from './year';
 import {TogetherBar, TogetherCard} from './together';
-import {LEFT_SAID, MDBLIST_REFUSED, MEMBER_KINDS, TRAKT_REFUSED, addonTroubleSaid, addonWhen, backSaid, hubNeedsOf, hubReached, inGroups, leftOf, needsOf, readsToday, refusedOf, roughly} from './data';
+import {LEFT_SAID, MDBLIST_REFUSED, MEMBER_KINDS, STEP_JOBS, TRAKT_REFUSED, addonTroubleSaid, addonWhen, backSaid, hubNeedsOf, hubReached, inGroups, leftOf, needsOf, readsToday, refusedOf, roughly} from './data';
 import type {AddonTrouble, Left, Need} from './data';
 import type {Noted} from './activity';
 import {DragDropProvider} from '@dnd-kit/react';
@@ -1743,24 +1743,40 @@ function RestoreForm({live, toast, needCode, linkCode, onBack}: {live: Live; toa
    Every cron job has a row here (worker/index.ts). Each runs for everyone in the hub, one person at a time; a play, a change or a
    press runs it for one person. Times are the viewer's own. The manager gets counts and states only, never what anyone watched. */
 const DAY_MS = 86_400_000;
-/* How much of its runs the background work needed (worker/index.ts: a run used is one where some step had work), for the whole copy:
-   yesterday's, said as what it meant for the manager (`line`, with the count for a hover in `count`), against the runs made that day
-   (288 every five minutes, 1,440 every minute, fewer for a day it was off): up to BUSY_RUNS it kept up with room to spare; up to
-   FULL_RUNS only just; past that nearly every run had work waiting, so some waited for a later one and syncs and rows came later. And a warning once it passed BUSY_RUNS on each of the last BUSY_DAYS days, with what helps (`warn`):
+/* How the background work kept up, for the whole copy (worker/index.ts; owner, 25 Dec: learned:D-ST-3). Each run is taken by one step,
+   or by none when nothing had work. A time-sensitive step's work (worker/steps.ts, `late`) is something someone waits on: a sync, their
+   picks, their rows, a Home change. A filler's is not (the kept copies, history, ratings, the weekly looks): fillers soak up the runs
+   nothing else needs, which is their job, so how many runs they take says nothing of keeping up. What counts is how long work someone
+   waits on waited for a run: for each such step, the longest that day (`waited`) against how long it may (`late`). Yesterday's is said
+   from the step whose work waited longest for what it may (`line`): up to ROOM of that, kept up with room to spare; up to all of it,
+   only just; past it, fell behind, with whose work it was and how long it waited. On hover (`count`), how the runs went. A warning once
+   such work waited too long on each of the last BUSY_DAYS days, with what helps (`warn`, and `job` and `waited` for it):
    - 'minute': running every five minutes (`minutely` off), so running every minute is what helps (RUN_EVERY_MINUTE, worker/util.ts).
-   - 'copy': still over on days that ran every minute (more than FIVE_RUNS runs). More people than one copy keeps up with: each run
+   - 'copy': still too long on days that ran every minute (more than FIVE_RUNS runs). More people than one copy keeps up with: each run
      does one person's step, whatever the plan, so a second copy is what adds runs.
-   Turned on lately, days that ran every five minutes say nothing until three have run every minute. */
-const BUSY_RUNS = 0.7, FULL_RUNS = 0.95, BUSY_DAYS = 3, FIVE_RUNS = 288;
-export function runsOf(used: NonNullable<Hub['jobs']>['used'], now: number, minutely = false) {
+   Turned on lately, days that ran every five minutes say nothing until three have run every minute. A day from before runs were counted
+   by step (25 Dec 2026) says nothing either. `steps`: yesterday's runs by job, for Show jobs: the work someone waited on (`waited`),
+   the work with time to spare (`spare`, a time-sensitive step's own spare work too), and the runs with nothing to do (`idle`). */
+type Took = NonNullable<NonNullable<Hub['jobs']>['took']>[number];
+const ROOM = 0.5, BUSY_DAYS = 3, FIVE_RUNS = 288;
+export function runsOf(used: NonNullable<Hub['jobs']>['used'], took: NonNullable<Hub['jobs']>['took'], now: number, minutely = false) {
   const day = (back: number) => new Date(now - back * DAY_MS).toISOString().slice(0, 10), of = (back: number) => used?.find(row => row.day === day(back));
-  const yesterday = of(1), full = [1, 2, 3].slice(0, BUSY_DAYS).map(of), over = full.every(row => row && row.runs > 0 && row.used / row.runs > BUSY_RUNS);
-  // (`tenths`: in how many of every ten runs it had work, the least of those days.)
-  const share = yesterday?.runs ? yesterday.used / yesterday.runs : 0;
-  return {line: !yesterday?.runs ? '' : share <= BUSY_RUNS ? 'Background work kept up yesterday, with room to spare.' : share <= FULL_RUNS ? 'Background work only just kept up yesterday.' : 'Background work fell behind yesterday: syncs and rows came later.',
-    count: yesterday?.runs ? `It had work in ${yesterday.used.toLocaleString()} of its ${yesterday.runs.toLocaleString()} runs.` : '',
-    tenths: over ? Math.floor(Math.min(...full.map(row => row!.used / row!.runs)) * 10) : 0,
-    warn: !over ? null : !minutely ? 'minute' as const : full.every(row => row!.runs > FIVE_RUNS) ? 'copy' as const : null};
+  const steps = (back: number) => (took ?? []).filter(row => row.day === day(back)), share = (row: Took) => row.late ? row.waited / row.late : 0;
+  // (The step whose work waited longest for what it may, and whether that day's runs were counted by step: any taken, or none had work.)
+  const worst = (back: number) => steps(back).filter(row => row.late).reduce<Took | null>((most, row) => !most || share(row) > share(most) ? row : most, null);
+  const known = (back: number) => {const runs = of(back); return !!runs?.runs && (steps(back).length > 0 || runs.used === 0);};
+  const late = (back: number) => {const row = worst(back); return known(back) && !!row && share(row) > 1;};
+  const yesterday = of(1), top = worst(1), most = top ? share(top) : 0, job = top ? STEP_JOBS[top.step] ?? top.step : '', waited = top ? span(top.waited, 'h') : '';
+  const days = [1, 2, 3].slice(0, BUSY_DAYS), over = days.every(late);
+  // Yesterday's runs by job, the most first (steps of one job together), with how many of them didn't finish.
+  const byJob = (rows: Took[]) => [...rows.reduce((all, row) => {const name = STEP_JOBS[row.step] ?? row.step, had = all.get(name) ?? {runs: 0, threw: 0}; return all.set(name, {runs: had.runs + row.runs, threw: had.threw + row.threw});}, new Map<string, {runs: number; threw: number}>())]
+    .sort((a, b) => b[1].runs - a[1].runs).map(([name, count]) => ({name, ...count}));
+  const waitedOn = byJob(steps(1).filter(row => row.late)), spare = byJob(steps(1).filter(row => !row.late)), sum = (rows: {runs: number}[]) => rows.reduce((all, row) => all + row.runs, 0);
+  const idle = Math.max(0, (yesterday?.runs ?? 0) - (yesterday?.used ?? 0)), count = (n: number) => n.toLocaleString();
+  return {line: !known(1) ? '' : most <= ROOM ? 'Background work kept up yesterday, with room to spare.' : most <= 1 ? `Background work only just kept up yesterday: ${job} waited up to ${waited} to run.` : `Background work fell behind yesterday: ${job} waited up to ${waited} to run.`,
+    count: !known(1) ? '' : `Of its ${count(yesterday!.runs)} runs, ${count(sum(waitedOn))} did work someone was waiting on, ${count(sum(spare))} did work with time to spare, and ${count(idle)} had nothing to do.`,
+    job, waited, steps: known(1) ? {waited: waitedOn, spare, idle} : null,
+    warn: !over ? null : !minutely ? 'minute' as const : days.every(back => of(back)!.runs > FIVE_RUNS) ? 'copy' as const : null};
 }
 /* How often the background work runs, in words, from how many seconds apart (jobs.every). */
 const paceOf = (every = 300) => every <= 60 ? 'every minute' : `every ${Math.round(every / 60)} minutes`;
@@ -1814,7 +1830,7 @@ function Background({hub, live}: {hub: Hub; live: Live}) {
   const ran = (s: number | null) => s ? `Ran ${day(s * 1000)} at ${time(s * 1000)}` : 'Not run yet';
   const step = (jobs.every ?? 300) * 1000, next = Math.ceil((now + 1) / step) * step, from = (hour = 4) => Date.parse(`${new Date(now).toISOString().slice(0, 10)}T${String(hour).padStart(2, '0')}:00:00Z`), start = from(jobs.dailyHour), soon = `next run in ${span(Math.ceil((next - now) / 60_000) * 60)}`;
   const daily = jobs.checked === new Date(now).toISOString().slice(0, 10) ? start + DAY_MS : Math.max(start, next);
-  const count = (n: number) => n.toLocaleString(), runs = runsOf(jobs.used, now, (jobs.every ?? 300) <= 60), waited = waitedOf(jobs.traktWaited);
+  const count = (n: number) => n.toLocaleString(), runs = runsOf(jobs.used, jobs.took, now, (jobs.every ?? 300) <= 60), waited = waitedOf(jobs.traktWaited);
   // What a node's row waits for, as the source graph declares it (src/graph.ts), its clock in the manager's own time.
   const hours = {...(jobs.forYouHour !== undefined ? {FORYOU_HOUR: String(jobs.forYouHour)} : {}), ...(jobs.recsHour !== undefined ? {RECS_HOUR: String(jobs.recsHour)} : {})}, waits = (id: NodeId) => waitsOf(id, hour => time(from(hour)), hours);
   // A Home change with no page left open to send it (worker/foryou.ts, resend): the hub's setups are saved again by the next
@@ -1967,7 +1983,15 @@ function Background({hub, live}: {hub: Hub; live: Live}) {
     {often && row.every && <p className="small">{row.every}</p>}
     <div className="muted small"><span>{row.last}</span><span>{row.next}</span></div>
   </div></li>;
-  const behind = runs.warn && <p className="notice background-runs" role="status"><span>The background work is falling behind: it had work in {runs.tenths} of every 10 runs for {BUSY_DAYS} days{runs.warn === 'minute' ? '. Running it every minute (RUN_EVERY_MINUTE) lets it keep up.' : ', even running every minute. Moving some people to a hub on a second copy of the site lets it keep up.'}</span></p>;
+  const behind = runs.warn && <p className="notice background-runs" role="status"><span>The background work is falling behind: on each of the last {BUSY_DAYS} days, work someone was waiting for waited too long to run (yesterday {runs.job}, up to {runs.waited}){runs.warn === 'minute' ? '. Running it every minute (RUN_EVERY_MINUTE) lets it keep up.' : ', even running every minute. Moving some people to a hub on a second copy of the site lets it keep up.'}</span></p>;
+  // Yesterday's runs by job (worker/index.ts, util.ts TOOK): the work someone was waiting on, then the work with time to spare, so the
+  // fillers read as fillers, and the runs with nothing to do.
+  const jobsSaid = (rows: {name: string; runs: number; threw: number}[]) => rows.map(row => `${row.name} ${count(row.runs)}${row.threw ? ` (${count(row.threw)} didn’t finish)` : ''}`).join(' · ');
+  const tookLines = runs.steps && <div className="muted small background-took">
+    {runs.steps.waited.length > 0 && <p>Yesterday’s runs, for work someone was waiting on: {jobsSaid(runs.steps.waited)}.</p>}
+    {runs.steps.spare.length > 0 && <p>{runs.steps.waited.length > 0 ? 'For' : 'Yesterday’s runs, for'} work with time to spare: {jobsSaid(runs.steps.spare)}.</p>}
+    {runs.steps.idle > 0 && <p>{runs.steps.waited.length || runs.steps.spare.length ? 'With' : 'Yesterday’s runs, with'} nothing to do: {count(runs.steps.idle)}.</p>}
+  </div>;
   const traktLine = waited && <p className={waited.warn ? 'notice background-trakt' : 'muted small background-trakt'} role="status">{waited.warn ? <span>{waited.line} That is more than usual: until each wait ends nothing goes to Trakt.</span> : waited.line}</p>;
   return <section className="background">
     <div className="section-head"><div><h2>Background work</h2><p className="muted">The hub does these by itself for everyone, one person at a time. Buttons on a person’s own page act for that person only, right away.</p></div></div>
@@ -1986,6 +2010,7 @@ function Background({hub, live}: {hub: Hub; live: Live}) {
       {/* How much of its runs the background work needed: yesterday's in a line, the count on hover; a warning instead once it is falling behind. */}
       {!runs.warn && runs.line && <p className="muted small background-day" title={runs.count}>{runs.line}</p>}
       {behind}
+      {tookLines}
       {traktLine}
       {levels.length > 0 && <div className="card levels"><h3>Copying watch history</h3>
         <ul>{levels.map(person => {const level = person.level!, share = level.total ? Math.min(100, Math.round(level.done / level.total * 100)) : 0;

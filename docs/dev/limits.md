@@ -291,7 +291,8 @@ For anyone you do not know well, send them the Deploy button instead.
 - **Background work runs every five minutes, a person at a time.** The picks, Recommended, Up Next and New for you are
   worked out once a day for each person. Each person takes about 6 runs a day, or 8 to 10 with Trakt and MDBList sync, so at
   about 35 to 40 people (a third of them synced) the 288 runs a day are no longer enough, and rows and syncs come later.
-  Background work says so once it needed over 70% of its runs three days running.
+  Background work says so once work someone waits on waited too long for a run three days running (learned:D-ST-3); the runs the
+  fillers take (kept copies, history, ratings) are spare ones and never count.
 
 ### Every-minute runs
 

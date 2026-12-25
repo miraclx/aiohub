@@ -31,7 +31,7 @@ import type {Kept, Row, Settings} from '../src/data';
 import {aboves} from './homes';
 import type {Level} from './homes';
 import type {Env} from './util';
-import {getSecret, now, oldestFirst, plain} from './util';
+import {dueSince, getSecret, now, oldestFirst, plain} from './util';
 import {NODES} from '../src/graph';
 import {downloadsOf, goneKey, hiddenShows, interestOf, keysOf, listedApart, nth, startedIn, startedOf, upNextOf, watchedOf} from './rows';
 import type {Download, Fresh, Item, Opened, Seen, Watching} from './rows';
@@ -94,7 +94,7 @@ export const watchedMore = (env: Env, hub: string, person: string) => env.DB.pre
    run with none of those to do one person's Up Next and New for you. Everyone is read once for both. Before the hour, only whoever
    a change marked (recs.ts, marked: one look when nobody is), so a finish Trakt does not hear of, or another content limit, is not
    left for the hour (learned:D-GR-1). */
-export async function nightly(env: Env, when: number): Promise<boolean> {
+export async function nightly(env: Env, when: number): Promise<boolean | number> {
   const early = new Date(when).getUTCHours() < dayHour(env);
   if (early && !await marked(env)) return false;
   const all = await scan(env);
@@ -125,7 +125,7 @@ const film = homeOf;
    the last day (or who finished something since), has it looked up and kept: of those, whoever's was looked up longest ago (never,
    or finished something since: first), whatever their hub (util.ts, oldestFirst). True when there was one, or when what was kept
    for someone who no longer needs it was let go. */
-export async function ahead(env: Env, all: Scan, early = false): Promise<boolean> {
+export async function ahead(env: Env, all: Scan, early = false): Promise<boolean | number> {
   const time = now(), off: D1PreparedStatement[] = [], due: {hub: string; person: string; at: number}[] = [], above = aboves();
   for (const row of all.people) {
     const top = all.tops.get(row.hub), group = all.groups.find(item => item.hub === row.hub && item.id === row.grp), who = `${row.hub}/${row.id}`, before = all.kept.get(`${who}/${AHEAD}`);
@@ -141,14 +141,16 @@ export async function ahead(env: Env, all: Scan, early = false): Promise<boolean
   if (off.length) await env.DB.batch(off.slice(0, 20));
   const [next] = oldestFirst(due, item => item.at);
   if (!next) return off.length > 0;
-  const {hub, person} = next, key = await getSecret<string>(env, hub, HUB, 'key:tmdb');
+  // When theirs came due, for how long it waited for a run (util.ts, dueSince): a day after it was last looked up, from the day's hour;
+  // marked by a finish, not known (true).
+  const {hub, person} = next, took = dueSince(next.at > 1 ? next.at + DAY : 0, dayHour(env), time), key = await getSecret<string>(env, hub, HUB, 'key:tmdb');
   const [mine, downs] = await env.DB.batch([env.DB.prepare('SELECT items FROM rows_cache WHERE hub = ? AND person = ? AND kind = ?').bind(hub, person, AHEAD), downloadsOf(env, hub, person, time)]);
   const ask = askFor(env, hub, key, CALLS);
   const built = read((mine.results[0] as {items: string} | undefined)?.items);
   // What they watched, wherever it is known from. With Trakt connected: what Trakt knows of already is Trakt's to list.
   const watched = await watchedOf(env, hub, person, undefined, undefined, ask.calls), trakt = watched.trakt, here = watched.here.started;
   // A long MDBList list never read whole yet: the next runs read on (rows.ts, fromMdblist), and look theirs up once it is.
-  if (watched.unfinished) return true;
+  if (watched.unfinished) return took;
   // With Trakt this run also reads Trakt's Up Next, what they hid there and both watchlists, so it asks TMDB less (a run may
   // make only about fifty calls and queries); what is left is looked up on the next runs, as ever.
   if (trakt) ask.calls.left = Math.min(ask.calls.left, CALLS_BESIDE);
@@ -233,5 +235,5 @@ export async function ahead(env: Env, all: Scan, early = false): Promise<boolean
   const at = more ? time - DAY + SOON : key && watched.known ? time : time - DAY + RETRY;
   await env.DB.batch([...ask.writes, env.DB.prepare('DELETE FROM rows_cache WHERE hub = ? AND person = ? AND at < ?').bind(hub, TMDB_OWNER, time - 3 * DAY),
     env.DB.prepare('INSERT INTO rows_cache (hub, person, kind, at, items) VALUES (?, ?, ?, ?, ?) ON CONFLICT (hub, person, kind) DO UPDATE SET at = excluded.at, items = excluded.items').bind(hub, person, AHEAD, at, JSON.stringify(kept))]);
-  return true;
+  return took;
 }

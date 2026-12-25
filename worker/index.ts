@@ -7,7 +7,7 @@ import {count, countAs, pick} from './requests';
 import {READS, flush, tracked} from './reads';
 import {streams} from './streams';
 import type {Env} from './util';
-import {FAILED, FIVE_MINUTES, KEEP_DAYS, RESTS, USED, WAITED, dayOf, everyMinute, logged, named, now, plain, routeOf} from './util';
+import {FAILED, FIVE_MINUTES, IDLE_AT, KEEP_DAYS, RESTS, SPARE, TOOK, USED, WAITED, dayOf, everyMinute, logged, named, now, plain, routeOf} from './util';
 import {gateClip, isClip} from './front';
 
 export default {
@@ -54,11 +54,17 @@ export default {
     if (minutely && every === FIVE_MINUTES && Math.floor(time / 60_000) % 5) {ctx.waitUntil(failover(env, time, every, false).catch(error => console.error('failover', plain(error))).then(() => logged('reads', flush(env)))); return;}
     // Each run is counted, for the Hub page, as it takes the lease: a run that finds it held ends here, uncounted. Every step (steps.ts) has
     // its own row under Hub, Status, Background work (Background in src/pages.tsx): a step added to the list gets one there too.
-    // With it, which steps threw when they were last tried (`step`, below).
+    // With it, which steps threw when they were last tried (`step`, below), and when each time-sensitive step last had nothing waiting
+    // (util.ts, IDLE_AT).
     const token = crypto.randomUUID();
+    let idle: Record<string, number> = {};
     const counted: Promise<Map<string, {at: number; count: number}> | null> = env.DB.batch([env.DB.prepare(`INSERT INTO runs (job, at, count, since, until, token) VALUES ('cron', ?1, 1, ?1, ?1 + ${LEASE}, ?2) ON CONFLICT (job) DO UPDATE SET at = excluded.at, count = CASE WHEN runs.since IS NULL THEN 1 ELSE runs.count + 1 END, since = coalesce(runs.since, excluded.at), until = excluded.until, token = excluded.token
       WHERE runs.until < excluded.at RETURNING token`).bind(now(), token),
-      env.DB.prepare("SELECT job, at, count FROM runs WHERE job >= ?1 AND job < ?1 || 'zzzz'").bind(FAILED)]).then(([took, got]) => (took.results as {token: string}[])[0]?.token !== token ? null : new Map((got.results as {job: string; at: number; count: number}[]).map(row => [row.job.slice(FAILED.length), row])), () => new Map());
+      env.DB.prepare("SELECT job, at, count FROM runs WHERE job >= ?1 AND job < ?1 || 'zzzz'").bind(FAILED), env.DB.prepare("SELECT items FROM rows_cache WHERE hub = '#site' AND person = '#hub' AND kind = ?").bind(IDLE_AT)]).then(([took, got, stamps]) => {
+      if ((took.results as {token: string}[])[0]?.token !== token) return null;
+      try {const kept = JSON.parse((stamps.results as {items: string}[])[0]?.items ?? '{}') as unknown; if (kept && typeof kept === 'object') idle = kept as Record<string, number>;} catch {/* none kept */}
+      return new Map((got.results as {job: string; at: number; count: number}[]).map(row => [row.job.slice(FAILED.length), row]));
+    }, () => new Map());
     ctx.waitUntil((async () => {
       const failing = await counted, loud = (name: string) => (error: unknown) => console.error(name, plain(error));
       if (!failing) return void await logged('reads', flush(env));
@@ -68,15 +74,28 @@ export default {
       try {
         // A step that does real work takes the run. One that throws takes it too (its calls are spent), is logged, and is passed over for a
         // while before it is tried again, longer each time it throws (RESTS): the steps after it have the runs in between.
+        // Which step took it is counted for the day (`took`, below: util.ts, TOOK), with, for a time-sensitive one (steps.ts, `late`) that
+        // had work someone waits on, how long that work waited for a run: since the step last had nothing waiting (IDLE_AT; noted
+        // here as each is tried and has none, rests after a fault, or does only spare work: `idled`), or since its work came due when it
+        // says (util.ts, dueSince), whichever is later, less the one run anything waits for. A step seen for the first time starts its
+        // count now. (learned:D-ST-3)
         let busy = false;
-        const step = async (name: string, work: () => Promise<boolean>) => {
-          const had = failing.get(name);
-          if (busy || (had && now() - had.at < RESTS[Math.min(had.count, RESTS.length) - 1])) return;
+        const took: {step?: {name: string; threw: boolean; spare: boolean; waited: number}} = {};
+        const idled: Record<string, number> = {}, pace = every / 1000;
+        const step = async (name: string, late: number | undefined, work: () => Promise<unknown>) => {
+          const had = failing.get(name), begun = now();
+          if (busy) return;
+          if (had && begun - had.at < RESTS[Math.min(had.count, RESTS.length) - 1]) {if (late) idled[name] = begun; return;}
           try {
-            busy = await work();
+            const got = await work(), spare = got === SPARE;
+            busy = !!got;
+            if (late && (!busy || spare || idle[name] === undefined)) idled[name] = begun;
+            // (A step that knows when the work it did came due answers that moment (util.ts, dueSince), and its wait counts from then.)
+            const from = Math.max(typeof got === 'number' ? got : idle[name] ?? begun, idle[name] ?? 0);
+            if (busy) took.step = {name, threw: false, spare: !late || spare, waited: late && !spare ? Math.max(0, begun - from - pace) : 0};
             if (had) {failing.delete(name); await env.DB.prepare('DELETE FROM runs WHERE job = ?').bind(`${FAILED}${name}`).run();}
           } catch (error) {
-            loud(name)(error); busy = true;
+            loud(name)(error); busy = true; took.step = {name, threw: true, spare: !late, waited: 0};
             await env.DB.prepare('INSERT INTO runs (job, at, count) VALUES (?1, ?2, 1) ON CONFLICT (job) DO UPDATE SET at = excluded.at, count = runs.count + 1').bind(`${FAILED}${name}`, now()).run().catch(loud(name));
           }
         };
@@ -85,13 +104,19 @@ export default {
         for (const one of STEPS) {
           if (one.when && !one.when(time, every)) continue;
           if (one.shares) await one.run(env, time, every).catch(loud(one.name));
-          else await step(one.name, async () => !!await one.run(env, time, every));
+          else await step(one.name, one.late, () => one.run(env, time, every));
         }
-        // The run counted for the day (util.ts, USED), used if some step had work, for Background work's "kept up yesterday" (212 of 288
-        // runs, on hover); the days older than a week go with it (WAITED's and the database's, reads.ts, too), and the lease is let go. One batch.
-        const day = dayOf(time / 1000), old = dayOf(time / 1000 - KEEP_DAYS * 86_400);
+        // The run counted for the day (util.ts, USED), used if some step had work, and the step that took it (TOOK: its runs, how many it
+        // threw in, the longest its work waited), for Background work's "kept up yesterday" and Yesterday's runs; when each time-sensitive
+        // step last had nothing waiting (IDLE_AT); the days older than a week go with it (WAITED's and the database's, reads.ts, too), and
+        // the lease is let go. One batch.
+        const day = dayOf(time / 1000), old = dayOf(time / 1000 - KEEP_DAYS * 86_400), done = took.step;
         await env.DB.batch([env.DB.prepare('INSERT INTO runs (job, at, count, since) VALUES (?1, ?2, ?3, 1) ON CONFLICT (job) DO UPDATE SET at = excluded.at, count = runs.count + excluded.count, since = coalesce(runs.since, 0) + 1').bind(`${USED}${day}`, now(), busy ? 1 : 0),
-          env.DB.prepare('DELETE FROM runs WHERE (job >= ?1 AND job < ?2) OR (job >= ?3 AND job < ?4) OR (job >= ?5 AND job < ?6)').bind(USED, `${USED}${old}`, WAITED, `${WAITED}${old}`, READS, `${READS}${old}`), release()]).then(() => {held = false;}, loud('used'));
+          ...done ? [env.DB.prepare('INSERT INTO runs (job, at, count, since, until) VALUES (?1, ?2, 1, ?3, ?4) ON CONFLICT (job) DO UPDATE SET at = excluded.at, count = runs.count + 1, since = coalesce(runs.since, 0) + excluded.since, until = max(runs.until, excluded.until)')
+            .bind(`${TOOK}${day}:${done.name}${done.spare && STEPS.some(one => one.name === done.name && one.late) ? ':spare' : ''}`, now(), done.threw ? 1 : 0, done.waited)] : [],
+          ...Object.keys(idled).length ? [env.DB.prepare("INSERT INTO rows_cache (hub, person, kind, at, items) VALUES ('#site', '#hub', ?1, ?2, ?3) ON CONFLICT (hub, person, kind) DO UPDATE SET at = excluded.at, items = json_patch(CASE WHEN json_valid(rows_cache.items) THEN rows_cache.items ELSE '{}' END, excluded.items)")
+            .bind(IDLE_AT, now(), JSON.stringify(idled))] : [],
+          env.DB.prepare('DELETE FROM runs WHERE (job >= ?1 AND job < ?2) OR (job >= ?3 AND job < ?4) OR (job >= ?5 AND job < ?6) OR (job >= ?7 AND job < ?8)').bind(USED, `${USED}${old}`, WAITED, `${WAITED}${old}`, READS, `${READS}${old}`, TOOK, `${TOOK}${old}`), release()]).then(() => {held = false;}, loud('used'));
       } finally {
         if (held) await release().run().catch(loud('lease'));
         // What this copy's database read and wrote, now and then (reads.ts).

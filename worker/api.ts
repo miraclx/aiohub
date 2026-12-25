@@ -29,6 +29,7 @@ import type {Link} from './trakt';
 import {checkKey, hubAccount, keyOf, mdblist, type HubKey} from './mdblist';
 import {dayHour} from './recs';
 import {pass, turnEvery} from './sync';
+import {STEPS} from './steps';
 import {SUGGEST, offered, offeredKeys, start as startLevel} from './level';
 import {clearFound, forgetHearts, foundOf, heartsOn, mayHeart, noteHearts, turnHearts} from './hearts';
 import {EMPTY, PLAYED, PLAYED_ON, SEE_NOW, emptyRows, forgetWatchlist, interestRule, rows, seeNowIn} from './rows';
@@ -56,7 +57,7 @@ import {keepZone, knownZone, yearOf} from './year';
 import {availableQuery} from './available';
 import {knownUptimes, pickableOf, reachOf, shuffled, uptimeOf, uptimeOff} from './uptime';
 import type {Uptime} from './uptime';
-import {TESTING, USED, WAITED, allowance, runEvery, blocked, stayed, pausedOf, checkPassword, failed, getSecret, guesses, hashPassword, hosted, logged, loggedOn, newCode, newId, newPassword, newPin, newRecoveryCode, newToken, now, plain, putSecret, routeOf, same, seal, sha, stamp, unseal, webPlayer} from './util';
+import {TESTING, TOOK, USED, WAITED, allowance, runEvery, blocked, stayed, pausedOf, checkPassword, failed, getSecret, guesses, hashPassword, hosted, logged, loggedOn, newCode, newId, newPassword, newPin, newRecoveryCode, newToken, now, plain, putSecret, routeOf, same, seal, sha, stamp, unseal, webPlayer} from './util';
 
 const TAKEN = 'Someone in this hub already has that name';
 class Bad extends Error {constructor(public status: number, message: string, public until = 0) {super(message);}}
@@ -328,6 +329,13 @@ const USE_EVERY = 3600, installed = (request: Request) => request.headers.get('x
 const names = (text: unknown) => {try {const got = JSON.parse(String(text ?? '[]')) as unknown; return Array.isArray(got) ? got.map(String) : [];} catch {return [];}};
 // `used`: the background work's runs on each whole day before today, newest first (util.ts, USED), as [day, runs with work, runs].
 // `traktWaited`: the seconds Trakt held this copy today (WAITED). Both for the whole copy, every hub together.
+// `took`: which step took the runs on each of the last TOOK_DAYS whole days (util.ts, TOOK), as [day:step, runs, threw, longest wait]: each
+// with `late`, how long its work may wait for a run (steps.ts), none for a filler or spare work (learned:D-ST-3).
+const TOOK_DAYS = 3, LATE = new Map(STEPS.flatMap(one => one.late ? [[one.name, one.late] as const] : []));
+const tookOf = (text: unknown) => {try {const got = JSON.parse(String(text ?? '[]')) as unknown; return Array.isArray(got) ? got.filter((row): row is [string, number, number, number] => Array.isArray(row) && typeof row[0] === 'string' && /^\d{4}-\d\d-\d\d:/.test(row[0])).map(([key, runs, threw, waited]) => {
+  const [day, step, part] = [key.slice(0, 10), ...key.slice(11).split(':')], spare = part === 'spare';
+  return {day, step, runs: Number(runs) || 0, threw: Number(threw) || 0, spare, waited: Number(waited) || 0, late: spare ? null : LATE.get(step) ?? null};
+}) : [];} catch {return [];}};
 const usedOf = (text: unknown) => {try {const got = JSON.parse(String(text ?? '[]')) as unknown; return Array.isArray(got) ? got.filter((row): row is [string, number, number] => Array.isArray(row) && typeof row[0] === 'string').map(([day, used, runs]) => ({day, used: Number(used) || 0, runs: Number(runs) || 0})) : [];} catch {return [];}};
 /* Each listed server's place (tiers.ts): the next in line ('next'), made ready, or standing by ('standby'); and whether it is failing, since
    when and why (`failing`). Only the next in line says how ready it is. */
@@ -359,8 +367,8 @@ const homesShown = (data: HubData, counts: {homesBehind?: string; homesPeople?: 
 /* The Streams servers listed whose setup is behind (native.ts, BEHIND), as kept; or the listed servers that keep refusing the hub's setup
    (native.ts, REFUSED), as their kinds. */
 const behindOf = (items: unknown): string[] => {try {const got = JSON.parse(String(items ?? '[]')); return Array.isArray(got) ? got.map(String) : [];} catch {return [];}};
-const jobsOf = ({failover: _failover, readyHosts: _ready, movedOn: _moved, refused: _refused, health: _health, names: _names, homesAt, homesDue, homesBehind: _homes, homesPeople: _people, streamsAt, streamsBehind, syncAll, noticeHost, noticeAt, noticeResult, noticeWanted, noticeRetry, setups, listsBad, servicesMissed, leftAt, leftDue, backupAt, historyAt, historyKept, historyBig, historyToCopy, historyMoving, historyMoved, used, traktWaited, ...rest}: Record<string, unknown>, hours: {forYouHour: number; dailyHour: number; recsHour: number; every: number}, address: string) => ({...rest, ...hours,
-  used: usedOf(used), traktWaited: Math.max(0, Number(traktWaited) || 0),
+const jobsOf = ({failover: _failover, readyHosts: _ready, movedOn: _moved, refused: _refused, health: _health, names: _names, homesAt, homesDue, homesBehind: _homes, homesPeople: _people, streamsAt, streamsBehind, syncAll, noticeHost, noticeAt, noticeResult, noticeWanted, noticeRetry, setups, listsBad, servicesMissed, leftAt, leftDue, backupAt, historyAt, historyKept, historyBig, historyToCopy, historyMoving, historyMoved, used, took, traktWaited, ...rest}: Record<string, unknown>, hours: {forYouHour: number; dailyHour: number; recsHour: number; every: number}, address: string) => ({...rest, ...hours,
+  used: usedOf(used), took: tookOf(took), traktWaited: Math.max(0, Number(traktWaited) || 0),
   // Copies of people's history on their own servers (history.ts): only once there is one.
   ...(historyAt ? {historyAt: Math.floor(Number(historyAt)), historyKept: Number(historyKept) || 0, historyBig: Number(historyBig) || 0} : {}),
   // And how many people with a setup of their own have no copy yet (the first copies are made a few a run).
@@ -914,7 +922,8 @@ async function state(env: Env, given: Who) {
       (SELECT count(*) FROM server_history c WHERE c.hub = ?1 AND c.owed > 0 AND ${stayed('c.hub', 'c.person')}) AS historyMoving, (SELECT count(*) FROM server_history WHERE hub = ?1 AND owed = 0 AND verified > 0 AND switched > (SELECT max(switched) FROM server_history WHERE hub = ?1) - 86400000
         AND ((SELECT max(verified) FROM server_history WHERE hub = ?1) > unixepoch() * 1000 - 86400000 OR EXISTS (SELECT 1 FROM server_history WHERE hub = ?1 AND owed > 0))) AS historyMoved,
       (SELECT json_group_array(json_array(substr(job, ${USED.length + 1}), count, coalesce(since, 0))) FROM (SELECT job, count, since FROM runs WHERE job > '${USED}' AND job < '${USED}' || ?2 ORDER BY job DESC)) AS used,
-      (SELECT count FROM runs WHERE job = '${WAITED}' || ?2) AS traktWaited`).bind(hub.id, new Date().toISOString().slice(0, 10), LINK, SETUPS_OWNER, SETUPS)),
+      (SELECT json_group_array(json_array(substr(job, ${TOOK.length + 1}), count, coalesce(since, 0), until)) FROM runs WHERE job >= '${TOOK}' || ?6 AND job < '${TOOK}' || ?2) AS took,
+      (SELECT count FROM runs WHERE job = '${WAITED}' || ?2) AS traktWaited`).bind(hub.id, new Date().toISOString().slice(0, 10), LINK, SETUPS_OWNER, SETUPS, new Date(Date.now() - TOOK_DAYS * 86_400_000).toISOString().slice(0, 10))),
     // Who has played something here: their Recently Watched has something in it even without Trakt or MDBList. One look per
     // person (the first of their plays by the table's own key), not a read of every play the hub ever had.
     // And who fetched a title's file here, played or downloaded (`fetched`: Recommended and New for you go on downloads too).
