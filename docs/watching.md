@@ -15,6 +15,10 @@ A row with nothing in it for you stays out of your apps until it has something: 
 Your page keeps it in its place and says “Nothing in it now”. Four times a day, Recommended and Because you
 watched bring other titles from their list to the front, so the same ones don’t always come first.
 
+Recommended Movies and Recommended Shows come from what you watch. Watch only shows and Recommended Movies still has films, chosen
+from those shows: well-known films from the same country, in the same language and genres. A run of Korean dramas brings Korean
+films; a children’s cartoon brings Toy Story and Shrek.
+
 ## Daily rows
 
 A few rows are picked for you each day from what you watch and what’s going on in film, and each one says why it’s there. When you

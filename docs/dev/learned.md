@@ -2460,6 +2460,29 @@ notifications, GR the source graph, AD stream addons, TS the test suite, VR the 
 - Code: `worker/foryou.ts` (SEARCHES, HOME_RELEASE), `src/data.ts` (PICKS_VERSION 10), `docs/dev/rows.md`, `docs/daily-rows.md`,
   `docs/dev/features.md`, `tests/aiom.test.mjs`
 
+### D-PK-16 Someone who watches only shows still gets films in Recommended Movies, chosen from the shows they watch
+- Decided: 25 Dec, by the owner ("Yes" to films for people who only watch shows).
+- Reason: Recommended Movies is TMDB's recommendations for each title someone watched, and TMDB recommends only shows for a show. On
+  the live hub three people had only shows to go on (a Korean drama for one, cartoons for two children on Kids), and each kept row had
+  a full list of shows and no film at all; nothing else fills it without Trakt. Hand-checked on the live hub's data first (25 Dec,
+  the step run read-only for each of them): Korean action films for the first (Snowpiercer, Kill Boksoon, The Admiral), Pixar and
+  DreamWorks for the children (Toy Story, Up, Shrek, Megamind), each passing Kids where rated.
+- Rule: when the films from the films they watched come to fewer than a first page (FEW, 20: rows.ts PAGE), the shows among the same
+  seeds (the same `seeding` and dropped rules) fill the row after them, to the row's 60. For each show, one TMDB film search
+  (discover/movie): its first origin country, its language, every one of its genres that films have too (TMDB's comma: all of them),
+  the most voted first, voted on 200 times or more (KIN_VOTES). A show genre of two words counts as the first it names (Action &
+  Adventure: Action; Sci-Fi & Fantasy: Science Fiction; War & Politics: War), Kids as Family, News, Reality, Soap and Talk as
+  nothing. Less what they have seen or have on a watchlist, blended across the shows as the rest is (mix.ts, blended), under their
+  content limit as every Recommended title is. Measured on the live hub's shows: any one of a cartoon's genres (TMDB's pipe) brought
+  Deadpool and Pulp Fiction to its first page, all of them Toy Story and Shrek; TMDB takes one or the other in an ask (a mixed
+  "28|12,18" answers as "28,18"); under 200 votes, a cartoon's page took films of 103 and 131 votes. The search is the same for
+  everyone who watches the show (its genres in order of their ids), so its answer is kept per hub a week (the `kin` shape); a show's
+  own answer keeps its country and language for it (`o`, `l`; one kept before has none for the day it is kept, and asks nothing
+  then). It costs one call a show, and only on a run whose films fall short; one left for want of calls is asked on the run ten
+  minutes on. Recommended is not a pick, so PICKS_VERSION stays.
+- Code: `worker/kin.ts`, `worker/recs.ts` (FEW, recommend), `worker/foryou.ts` (Show, show, the `kin` shape, akin), `tests/aiom.test.mjs`,
+  `docs/watching.md`, `docs/dev/rows.md`, `docs/dev/features.md`
+
 ### D-YR-1 Your year lives where people are: their page, their first daily row, one notification; honest about history before the hub
 - Decided: 17 Dec, by the owner (a year in review for each person, live before 26 Dec). Amended the same day, by the owner: no row the
   hub places by itself, as a row appearing uninvited at a spot on Home breaks how Home is arranged (the manager and the person arrange

@@ -92,7 +92,8 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](../c
   here. Anyone who has it on keeps it; once their sync is on it says "Your app's Next Up covers this now." On the hub's or a group's
   Home it says it is shown only to people whose Trakt sync is off, and reaches only them.
 - **Recommended** is the hub's own, worked out daily from what they watched, mixed one for one with Trakt's where Trakt is
-  connected; titles both suggest come first.
+  connected; titles both suggest come first. Someone who watches only shows still gets films, chosen from the shows they watch:
+  well-known films from the same country, in the same language and genres, after any that come from films they watched.
 - **One meaning of seen.** Every film and show Trakt has them as watched, their MDBList, everything finished here and their
   downloads, as one set per person that every row suggesting something new leaves out. Known by IMDb or TMDB id alike.
 - **Watched titles** is one choice under Playback (the hub's, a group's or their own): left out of suggestions, left out
