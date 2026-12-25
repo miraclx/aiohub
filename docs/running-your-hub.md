@@ -152,7 +152,8 @@ and anything already playing runs to its end.
 
 **Today**, under **Hub → Status**, shows what the hub has used today, by app and by person. At its foot is the **daily budget**: the
 most the hub may use in a day. Once the budget is reached, nothing new plays for anyone until midnight UTC, and Needs a look offers
-Add 10% today for the whole hub. With no budget set there is no cap, and daily limits can’t be set.
+Add 10% today for the whole hub. With no budget set there is no cap, and daily limits can’t be set. A new hub starts at 20,000
+requests a day; once you change it, or clear it for no budget, **Changed · reset** beside it puts 20,000 back.
 
 ## Activity
 
@@ -246,7 +247,7 @@ a Recent list of their own, which only they can read.
 - **Servers:** add a backup to each list, and the hub keeps everyone set up there, ready to take over.
   [Servers and failover](servers.md).
 - **Name**, under **Hub → General**: what apps and Trakt call your hub. It’s the same for everyone, because apps read it before
-  anyone signs in.
+  anyone signs in. It starts as AIOHub; once you give it a name of your own, **Changed · reset** beside it puts AIOHub back.
 - **Avatar packs**, under **Hub → General**: the list of places the Picture sheet gets its avatars from, in order. Every hub starts
   with [the default gallery](https://aio-avatars.miraclx.workers.dev/), with DiceBear styles, Brand packs and Nuvio. Add any public
   https `packs.json` address and the hub reads it there and then, saying how many packs it found. Each source shows the name its

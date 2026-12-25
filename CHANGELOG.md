@@ -4,6 +4,9 @@ Newest first. Dates are the commit dates on `main`.
 
 ## 2026-12-25
 
+- **Daily budget** (Hub → Status, at the foot of Today) and **Server name** (Hub → General) now have the same “Changed · reset” as
+  every other hub setting. It shows once the budget differs from the 20,000 requests a day a new hub starts with (clearing it for no
+  budget counts too), or once the name is something other than AIOHub. Tap it to go back to 20,000, or to AIOHub.
 - **Hub → Status → Background work** now says it is falling behind only when work someone is waiting for had to wait. Each run of
   the background work goes to one job, and some jobs are there to use the runs nothing else needs: making fresh copies of Homes,
   keeping history safe, looking up ratings, the weekly looks. Before, any run that did anything counted, so a hub whose spare runs went

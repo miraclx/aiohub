@@ -578,10 +578,16 @@ await openWork(); await work.locator('.group-head p').getByText('Nobody has a sy
   // Changed from the default this site ships with (40%): the hub's own line offers the way back, as a group's or person's does.
   await row.getByRole('button', {name: 'Reset Daily limit to default'}).waitFor(); assert.equal(await hint(), 'Set a daily budget for the hub first.');
   assert.equal(await row.locator('output').innerText(), 'No limit');
-  // The budget, above it: a number, saved when the box is left.
-  await budget.waitFor(); assert.equal(await budget.getAttribute('placeholder'), 'No budget');
+  // The budget, above it: a number, saved when the box is left. None is a choice of its own, so it reads as changed from the 20,000 a
+  // hub starts with, as any other number does; reset puts that back, and the pill goes.
+  const budgetReset = owner.locator('.setting', {has: owner.getByRole('heading', {name: /^Daily budget/})}).getByRole('button', {name: 'Reset Daily budget to default'});
+  await budget.waitFor(); assert.equal(await budget.getAttribute('placeholder'), 'No budget'); await budgetReset.waitFor();
   await budget.fill('10000'); await owner.waitForTimeout(1200); assert.deepEqual(await saved(), [0, 0, undefined, undefined], 'nothing saved while typing');
   await budget.press('Enter'); await toast(owner).filter({hasText: 'Daily budget saved'}).waitFor(); await owner.waitForTimeout(1200); assert.deepEqual(await saved(), [10000, 0, undefined, undefined]);
+  await budgetReset.click(); await toast(owner).filter({hasText: 'Back to the default'}).waitFor(); await budgetReset.waitFor({state: 'detached'});
+  await owner.waitForFunction(() => document.querySelector('input[aria-label="Daily budget in requests"]').value === '20000');
+  await owner.waitForTimeout(1200); assert.deepEqual(await saved(), [20000, 0, undefined, undefined]);
+  await budget.fill('10000'); await budget.press('Enter'); await budgetReset.waitFor(); await owner.waitForTimeout(1200); assert.deepEqual(await saved(), [10000, 0, undefined, undefined]);
   // 40% for everyone: 4,000 requests a day each, about 10 hours at 400 an hour. Nothing is saved while it moves.
   await slider.waitFor(); assert.ok(await slider.isEnabled()); assert.equal(await hint(), none('each person on this hub'));
   await slider.fill('40'); assert.match(await hint(), resetSaid(`40% · about 10 hours of watching a day. A share of the hub’s daily budget for each person on this hub, counted on their own. ${after}`));
@@ -2411,6 +2417,16 @@ assert.deepEqual(await owner.locator('main h2').allTextContents(), ['Today', 'Se
 if (shots) {for (const [w, h] of [[1280, 900], [390, 844]]) {await owner.setViewportSize({width: w, height: h}); await owner.waitForTimeout(300); await owner.screenshot({path: `${shots}/tier-health-${w}.png`, fullPage: true}); assert.equal(await owner.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);} await owner.setViewportSize({width: 1280, height: 900});}
 await owner.goto(BASE + '/#/hub/general'); await owner.getByRole('heading', {name: 'Backup', level: 2}).waitFor(); await shot(owner, '16c-general-wide');
 assert.deepEqual(await owner.locator('main h2').allTextContents(), ['Name', 'Avatar packs', 'Backup', 'Advanced']);
+// The server name: AIOHub until it is changed, then "Changed · reset" beside it, which stores it empty again, as a hub starts.
+{
+  const field = owner.getByLabel('Server name'), reset = owner.getByRole('button', {name: 'Reset Server name to default'});
+  assert.deepEqual([await field.inputValue(), await reset.count()], ['AIOHub', 0], 'the default name: nothing to reset');
+  await field.fill('Our place'); await field.press('Enter'); await toast(owner).filter({hasText: 'Saved. Apps show it the next time they connect.'}).waitFor(); await reset.waitFor();
+  for (let tries = 0; (await stateOf(owner)).serverName !== 'Our place'; tries++) {assert.ok(tries < 100, 'saved as Our place'); await owner.waitForTimeout(100);}
+  await reset.click(); await toast(owner).filter({hasText: 'Back to the default'}).waitFor(); await reset.waitFor({state: 'detached'});
+  await owner.waitForFunction(() => document.querySelector('input[aria-label="Server name"]').value === 'AIOHub');
+  for (let tries = 0; (await stateOf(owner)).serverName !== ''; tries++) {assert.ok(tries < 100, 'stored empty again'); await owner.waitForTimeout(100);}
+}
 // Avatar packs (learned:D-PX-2, D-PX-3): each source named as the Picture sheet names it, by its manifest's own name, else its host (no
 // name of its own for the default gallery); reordered by the grip, as every list on the site is (here from the keyboard), with no up or
 // down buttons; Remove; and back to the default list by the reset beside the heading, there only while the list differs from it.

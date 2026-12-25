@@ -8,7 +8,7 @@ import type {NodeId} from './graph';
 import {Activity, PeoplePick, daysAgo, heardNow, span, weeksInBrief} from './activity';
 import {YearCard} from './year';
 import {TogetherBar, TogetherCard} from './together';
-import {LEFT_SAID, MDBLIST_REFUSED, MEMBER_KINDS, STEP_JOBS, TRAKT_REFUSED, addonTroubleSaid, addonWhen, backSaid, hubNeedsOf, hubReached, inGroups, leftOf, needsOf, readsToday, refusedOf, roughly} from './data';
+import {LEFT_SAID, MDBLIST_REFUSED, MEMBER_KINDS, STARTING_BUDGET, STEP_JOBS, TRAKT_REFUSED, addonTroubleSaid, addonWhen, backSaid, hubNeedsOf, hubReached, inGroups, leftOf, needsOf, readsToday, refusedOf, roughly} from './data';
 import type {AddonTrouble, Left, Need} from './data';
 import type {Noted} from './activity';
 import {DragDropProvider} from '@dnd-kit/react';
@@ -2068,7 +2068,9 @@ function Today({props, live}: {props: EditorProps; live: Live}) {
     {open && <>
       <p className="muted small today-about">The most this hub uses in a day. Once it’s reached, nothing new plays until the day starts again, {resetIn()}; browsing still works. A daily limit is a person’s share of it.</p>
       <div className="card settings">
-        <Setting title="Daily budget" hint={`${site ? `This site allows ${site.toLocaleString()} a day. A smaller number here counts instead.` : 'Empty for no budget.'} ${budget ? `Now ${budget.toLocaleString()} requests a day.` : 'With no budget, nothing is limited.'}`}>
+        {/* Changed once it differs from what a new hub starts with (STARTING_BUDGET); none, the field cleared, is a choice too. */}
+        <Setting title="Daily budget" hint={`${site ? `This site allows ${site.toLocaleString()} a day. A smaller number here counts instead.` : 'Empty for no budget.'} ${budget ? `Now ${budget.toLocaleString()} requests a day.` : 'With no budget, nothing is limited.'}`}
+          scope={{level: 'hub', names: {hub: '', group: ''}}} changed={(hub.budget ?? 0) !== STARTING_BUDGET} onReset={() => {update(next => {next.budget = STARTING_BUDGET;}); toast('Back to the default');}}>
           <NumberField value={hub.budget ?? 0} label="Daily budget in requests" empty={site ? site.toLocaleString() : 'No budget'} onSave={value => {update(next => {next.budget = value;}); toast(value ? 'Daily budget saved' : 'No daily budget');}}/></Setting>
         <DailyLimit {...props}/>
       </div>
@@ -2103,7 +2105,9 @@ function ServerName({hub, update, toast}: {hub: Hub; update: PageProps['update']
   return <section>
     <div className="section-head"><div><h2>Name</h2><p className="muted">What apps and Trakt call this hub. It’s the same for everyone, because apps read it before anyone signs in.</p></div></div>
     <div className="card settings">
-      <Setting title="Server name" hint="Leave it as AIOHub, or make it yours.">
+      {/* Changed once it names the hub other than AIOHub; back to the default, it is stored empty, as a hub starts. */}
+      <Setting title="Server name" hint="Leave it as AIOHub, or make it yours." scope={{level: 'hub', names: {hub: '', group: ''}}} changed={shown.trim() !== 'AIOHub'}
+        onReset={() => {update(next => {next.serverName = '';}); toast('Back to the default. Apps show it the next time they connect.');}}>
         <NameField label="Server name" value={shown} maxLength={40} onSave={value => {update(next => {next.serverName = value;}); toast('Saved. Apps show it the next time they connect.');}}/>
       </Setting>
     </div>
