@@ -4,6 +4,10 @@ Newest first. Dates are the commit dates on `main`.
 
 ## 2026-12-25
 
+- The hub’s background work is a little faster and reads less of its database. The check every minute for a server that is
+  failing, the tidying of each server’s counts, and the look for whose year in review is on Home now each read only the rows they
+  need, where before they read all of them every time. That leaves more of the Free plan’s daily database reads for watching.
+  learned:D-CO-3.
 - A profile PIN typed wrong on a shared TV now waits longer each time instead of allowing tries every ten minutes. Five wrong PINs
   go by, since a TV remote makes mistakes easy; then the next try waits a minute, then 5 minutes, then 15, then an hour after each
   one, on every TV of that circle, and the TV says how long. The right PIN ends it, and so does a day with no wrong one. Nothing ever

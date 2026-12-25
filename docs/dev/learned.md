@@ -898,6 +898,27 @@ notifications, GR the source graph, AD stream addons, TS the test suite, VR the 
   `src/pages.tsx` (Today, HubReached), `src/settings.tsx` (DailyLimit), `worker/front.ts` (spent), `worker/api.ts` (needsNow),
   `worker/members.ts`
 
+### D-CO-3 Every query the tests run reads by an index, or the suite fails
+- Decided: 25 Dec, by the owner.
+- Reason: the 22 Dec outage. Queries added that afternoon with the circles work read every cached row of a hub, once for each of
+  several subqueries (rows read a query went from about 13 to 40 to 53), and the database reached the Free plan's 5,000,000 rows read
+  for the day by the evening and stopped answering for about two hours. Migration 0106 fixed it that night; nothing could have caught
+  it before the deploy.
+- Rule: at the end of each test part (api, the four aiom pieces, the browser walk-through), every distinct statement the part's
+  Worker sent the database (worker/reads.ts, `ran`; the cron's steps counted too) is asked of the database for its plan (EXPLAIN QUERY
+  PLAN, on the part's own database with every migration applied, bound with the values it first ran with), and the part fails on any
+  that reads a whole table: `SCAN <table>`, a whole index walked (`SCAN <table> USING INDEX`), or an index built for the one statement
+  (`AUTOMATIC INDEX`). A sort of rows already found (`TEMP B-TREE`), a virtual table (json_each) and a subquery's own rows are fine.
+  Two lists say what may: tables that stay at about a row a hub or a person (SMALL: the cron's one-person-a-run steps read everyone's
+  row to choose whom to serve), and single statements that read a growing table on purpose (ALLOWED: a prune once a day, a queue that
+  holds only what waits, a fold done once ever), each with its reason. A new query is checked by the first test that runs it; a scan
+  found gets an index, and goes on a list only when reading it all is right. Put in on 25 Dec, it found four statements doing it on
+  every run of them (the minute counts' and trouble spans' trims, failover's look at the last minutes' failure marks, the years held
+  on Home), each given an index (migration 0116). A read by an index's hub alone (every row of one hub, the 22 Dec case itself) shows
+  as a search and passes: that is left to the tests that count what a page read (worker/reads.ts, `log`).
+- Code: `tests/plans.mjs` (SMALL, ALLOWED, wholeOf), `tests/entry.ts` (/api/__test/plans, the step route), `worker/reads.ts` (ran),
+  `tests/api.test.mjs`, `tests/aiom.test.mjs`, `tests/browser.mjs`, `migrations/0116_scan_indexes.sql`
+
 ## Failover
 
 ### D-FO-1 Tiered readiness: the place on the list is the role

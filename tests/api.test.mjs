@@ -18,6 +18,10 @@ import {execFileSync} from 'node:child_process';
 import {createCipheriv, createDecipheriv, createECDH, createHash, createPublicKey, hkdfSync, randomBytes, verify} from 'node:crypto';
 import {readFileSync, readdirSync, writeFileSync} from 'node:fs';
 import {PORT, STANDIN, UP, idle, offMidnight, query} from './local.mjs';
+// At the end, every query the part ran is read by an index (tests/plans.mjs).
+import {after} from 'node:test';
+import {indexed} from './plans.mjs';
+after(indexed);
 // No test straddles midnight (learned:L-TS-01).
 beforeEach(() => offMidnight());
 // Stand-ins. AIOStreams: holds the hub's one setup, and signs in only someone that setup still lists as a user (`upSignIns`).

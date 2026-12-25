@@ -2,7 +2,7 @@
 // /api/__test/sql reads and changes the local database directly, /api/__test/idle answers once the work the Worker carries on
 // with after its answers (waitUntil) is over, and /api/__test/vars sets a few of the Worker's settings (its vars) for the tests that
 // follow, over what the run started it with: so one Worker can be tried with a setting and without it; /api/__test/tally says how many
-// kept answers it has read (worker/source.ts); /api/__test/reads what every statement since the last look read (worker/reads.ts); /api/__test/graph the source graph as declared (src/graph.ts); /api/__test/errors the errors it logged since the last look; /api/__test/heard whether sittings are on, by the site's rule (src/data.ts, heardNow); /api/__test/step runs one step of the background work alone (`streams`, `homes`, `leaving`, `failover`, `needs`, `addons`, `nightly`, `year` or `year told`), so
+// kept answers it has read (worker/source.ts); /api/__test/reads what every statement since the last look read (worker/reads.ts); /api/__test/plans how the database would run each distinct statement sent so far (tests/plans.mjs); /api/__test/graph the source graph as declared (src/graph.ts); /api/__test/errors the errors it logged since the last look; /api/__test/heard whether sittings are on, by the site's rule (src/data.ts, heardNow); /api/__test/step runs one step of the background work alone (`streams`, `homes`, `leaving`, `failover`, `needs`, `addons`, `nightly`, `year` or `year told`), so
 // a test of it starts no picks or syncs a later test does not expect. Only tests/run.sh starts this file (`wrangler dev tests/entry.ts`). A deploy never
 // carries the routes: wrangler.jsonc's main is worker/index.ts, and nothing else names this file. Even run by mistake, they answer
 // only with TEST_WHERE on (the local test run's switch, worker/util.ts) and only on this machine's own address. (They sit under
@@ -14,7 +14,7 @@ import type {Env} from '../worker/util';
 import {forgetTallies} from '../worker/requests';
 import {forgetKept} from '../worker/kept';
 import {tally} from '../worker/source';
-import {flush as flushReads, log as readsLog} from '../worker/reads';
+import {flush as flushReads, log as readsLog, ran, tracked} from '../worker/reads';
 import {forgetServerIds, named, runEvery} from '../worker/util';
 import {homesReady, leaving, ready} from '../worker/native';
 import {failover} from '../worker/failover';
@@ -102,6 +102,16 @@ export default {
     // Every statement the Worker sent the database since the last look (worker/reads.ts): its SQL's start, the rows it read and wrote.
     // The list goes with the look, so the next says only what came after it.
     if (url.pathname === '/api/__test/reads' && request.method === 'GET') return Response.json(readsLog.splice(0));
+    // Every distinct statement the Worker sent the database since it started (worker/reads.ts, ran), with the database's own plan for
+    // it (EXPLAIN QUERY PLAN, with the values it was first bound with): its SQL, how often it ran, the most rows one run read.
+    if (url.pathname === '/api/__test/plans' && request.method === 'GET') {
+      const out = [];
+      for (const [sql, {calls, most, args}] of ran) {
+        try {out.push({sql, calls, most, plan: (await env.DB.prepare(`EXPLAIN QUERY PLAN ${sql}`).bind(...args).all()).results});}
+        catch (error) {out.push({sql, calls, most, error: (error as Error).message});}
+      }
+      return Response.json(out);
+    }
     // What the Worker counted, written to the day's row now (as it is every 2,000 rows or 5 minutes).
     if (url.pathname === '/api/__test/reads' && request.method === 'POST') {await flushReads(env, true); return Response.json({flushed: true});}
     // The source graph as declared (src/graph.ts), and every edge it says a change marks that has no mark (worker/graph.ts): none.
@@ -111,7 +121,8 @@ export default {
       // (`failover`: at `time` (ms, now when not given), a full run's or, with full=0, one between the fifth minutes'.)
       const at = Number(url.searchParams.get('time')) || Date.now(), full = url.searchParams.get('full') !== '0';
       const step = ({streams: ready, homes: homesReady, leaving, failover: (env: Env) => failover(env, at, runEvery(env), full), needs: (env: Env) => needsTold(env, at), addons: (env: Env) => addonChecks(env, at, runEvery(env)), nightly: (env: Env) => nightly(env, at), year: (env: Env) => yearStep(env, at), available: (env: Env) => available(env, at), 'year told': (env: Env) => yearTold(env, at)} as Record<string, (env: Env) => Promise<boolean>>)[url.searchParams.get('name') ?? ''];
-      return step ? Response.json({worked: await step(named({...env, ...vars}))}) : new Response('Not found', {status: 404});
+      // (Counted as the cron's own run is, worker/index.ts: so its statements are in the reads and the plans too.)
+      return step ? Response.json({worked: await step(tracked(named({...env, ...vars})))}) : new Response('Not found', {status: 404});
     }
     // The settings sent replace the ones set before ({} for none); a value of null leaves it unset.
     if (url.pathname === '/api/__test/vars' && request.method === 'POST') {

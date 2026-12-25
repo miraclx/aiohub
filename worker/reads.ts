@@ -11,7 +11,8 @@
    warnings off (0).
    Counting costs nothing more than the sums: the meta comes with every answer. A statement's `first()` is asked as `all()`, which the
    database answers the same way (it reads the same rows and gives them all), and its first row taken here as D1 takes it. `raw()` is
-   not counted (the code uses none). In the test run each statement is kept too (`log`), so a test can say what a page read. */
+   not counted (the code uses none). In the test run each statement is kept too (`log`), so a test can say what a page read, and
+   each distinct one once (`ran`), so the tests can ask the database how it would run every query the app sent (tests/plans.mjs). */
 import type {Env} from './util';
 import {FREE_PLAN, TESTING, dayOf, warnedAt} from './util';
 
@@ -20,26 +21,34 @@ const FLUSH_ROWS = 2000, FLUSH_MS = 300_000, LOG_MOST = 5000;
 let pending = {day: '', read: 0, written: 0}, flushed = Date.now();
 /* The test run's log of every statement: its SQL (the start of it), and the rows it read and wrote. */
 export const log: {sql: string; read: number; written: number}[] = [];
+/* The test run's every distinct statement, whole: how often it ran, the most rows one run of it read, and the values it was first
+   bound with (to ask its plan with). Kept for the whole run, never emptied; at most RAN_MOST. */
+export const ran = new Map<string, {calls: number; most: number; args: unknown[]}>();
+const RAN_MOST = 5000;
 const TRACKED = Symbol('tracked');
 type Meta = {rows_read?: number; rows_written?: number} | undefined;
-function note(meta: Meta, sql: string | undefined, keep: boolean) {
+function note(meta: Meta, sql: string | undefined, keep: boolean, args: unknown[] = []) {
   const read = Number(meta?.rows_read) || 0, written = Number(meta?.rows_written) || 0, day = dayOf(Date.now() / 1000);
   if (pending.day !== day) pending = {day, read: 0, written: 0};
   pending.read += read; pending.written += written;
-  if (keep) {if (log.length >= LOG_MOST) log.splice(0, log.length - LOG_MOST + 1); log.push({sql: (sql ?? '').replace(/\s+/g, ' ').slice(0, 300), read, written});}
+  if (!keep) return;
+  if (log.length >= LOG_MOST) log.splice(0, log.length - LOG_MOST + 1);
+  log.push({sql: (sql ?? '').replace(/\s+/g, ' ').slice(0, 300), read, written});
+  const whole = (sql ?? '').replace(/\s+/g, ' ').trim(), seen = ran.get(whole);
+  if (seen) {seen.calls++; seen.most = Math.max(seen.most, read);} else if (whole && ran.size < RAN_MOST) ran.set(whole, {calls: 1, most: read, args});
 }
 /* The database as the rest of the code uses it, every answer counted. A statement is the database's own, its methods replaced on it,
    so a batch takes it as ever. */
 export function tracked(env: Env): Env {
   const db = env.DB as D1Database & {[TRACKED]?: true};
   if (db[TRACKED]) return env;
-  const keep = TESTING(env), sqlOf = new WeakMap<D1PreparedStatement, string>();
-  const wrap = (statement: D1PreparedStatement, sql: string): D1PreparedStatement => {
+  const keep = TESTING(env), sqlOf = new WeakMap<D1PreparedStatement, {sql: string; args: unknown[]}>();
+  const wrap = (statement: D1PreparedStatement, sql: string, args: unknown[] = []): D1PreparedStatement => {
     const {bind, all, run} = statement;
-    sqlOf.set(statement, sql);
-    const counted = async <T>(got: Promise<D1Result<T>>) => {const result = await got; note(result.meta as Meta, sql, keep); return result;};
+    sqlOf.set(statement, {sql, args});
+    const counted = async <T>(got: Promise<D1Result<T>>) => {const result = await got; note(result.meta as Meta, sql, keep, args); return result;};
     Object.assign(statement, {
-      bind: (...values: unknown[]) => wrap(bind.apply(statement, values), sql),
+      bind: (...values: unknown[]) => wrap(bind.apply(statement, values), sql, values),
       all: () => counted(all.call(statement)),
       run: () => counted(run.call(statement)),
       // As D1's own first(): the first row, or one column of it (which must be there), else null.
@@ -57,7 +66,7 @@ export function tracked(env: Env): Env {
     if (name === 'prepare') return (sql: string) => wrap(target.prepare(sql), sql);
     if (name === 'batch') return async (statements: D1PreparedStatement[]) => {
       const got = await target.batch(statements);
-      got.forEach((result, n) => note(result.meta as Meta, sqlOf.get(statements[n]), keep));
+      got.forEach((result, n) => {const one = sqlOf.get(statements[n]); note(result.meta as Meta, one?.sql, keep, one?.args);});
       return got;
     };
     const value = Reflect.get(target, name) as unknown;
