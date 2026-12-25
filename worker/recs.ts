@@ -32,7 +32,7 @@ import type {Level} from './homes';
 import type {Env} from './util';
 import {getSecret, now, oldestFirst, plain} from './util';
 import {NODES, hourOf} from '../src/graph';
-import {INTEREST, downloadsOf, droppedShows, hiddenIn, hiddenKept, interestOf, interestRule, keysOf, listedOf, watchedOf} from './rows';
+import {INTEREST, downloadsOf, hiddenIn, hiddenKept, hiddenShows, interestOf, interestRule, keysOf, listedOf, watchedOf} from './rows';
 import type {Download, Interest} from './rows';
 import type {Item} from './rows';
 import {FIND_OF, RECS_OF, SHOW_OF, TMDB_OWNER, askFor, readAhead, recommended, seeding, tagOf, undropped, unseen, withTmdb} from './foryou';
@@ -173,9 +173,9 @@ export async function recommend(env: Env, when: number, all?: Scan, early = fals
   const interest: Interest[] = theirs?.known ? interestOf(watched, downs.results as Download[]) : [];
   // A title known only by its IMDb id has its TMDB id looked up (foryou.ts, withTmdb); one left for want of calls, on the next run.
   // The seeds are those of them that may seed (foryou.ts, seeding), as For you's Because you watched has them.
-  // None is a show they dropped or hid on Trakt (but one dropped once they finished it: foryou.ts, undropped), or a title they said not
+  // None is a show they dropped or hid on Trakt (but one they had finished: foryou.ts, undropped), or a title they said not
   // to pick from, as there.
-  const hidden = theirs?.known && theirs.trakt ? await droppedShows(env, hub, person, ask.calls).catch(() => null) ?? undefined : undefined, never = neverIn(left.results[0]);
+  const hidden = theirs?.known && theirs.trakt ? await hiddenShows(env, hub, person, ask.calls).catch(() => null) ?? undefined : undefined, never = neverIn(left.results[0]);
   // TMDB's answers for the newest titles, read by key in one wave (never all that is kept: source.ts).
   await readAhead(ask, [...interest.slice(0, SEEDS * 2).flatMap(item => item.tmdb ? [RECS_OF(item.type, item.tmdb), ...(item.type === 'series' ? [SHOW_OF(item.tmdb)] : [])] : []),
     ...interest.slice(0, SEEDS * 3).filter(item => !item.tmdb && /^tt\d+$/.test(item.id)).slice(0, SEEDS).map(item => FIND_OF(item.id))]);

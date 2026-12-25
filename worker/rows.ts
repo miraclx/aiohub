@@ -613,7 +613,7 @@ export const keysOf = (item: Item) => [item.id, ...(item.tmdb ? [`${item.type}:$
    Trakt has it watched (their plays since the earliest day read, the latest hundred, and up to PLAYS hundreds when more than one
    calendar is read). What left is remembered (`gone`) for as long as a
    calendar could bring it back. Shows they dropped or hid from their progress on Trakt never come (read once a day). */
-const NEW = 'new', HIDDEN = 'hidden', HIDDEN_AT = 'hidden_at', NEW_MOST = 50, WINDOW = 33, BACK = 3, PLAYS = 3, DAY = 86400, HIDDEN_PAGES = 4;
+const NEW = 'new', HIDDEN = 'hidden', NEW_MOST = 50, WINDOW = 33, BACK = 3, PLAYS = 3, DAY = 86400, HIDDEN_PAGES = 4;
 /* Started: this many seconds played here (the parts played), or ticked. Also a sitting's, for the see-now list (front.ts, note). */
 export const STARTED = 120;
 export interface Fresh extends Item {at: number; season?: number; episode?: number}
@@ -716,46 +716,27 @@ const store = (env: Env, hub: string, person: string, kind: string, at: number, 
 /* The shows they dropped, or hid from their progress, on Trakt (its two lists of them), by every id a title goes by here. Kept a
    day by hub and person; while Trakt does not answer for all of it, what it gave or what was kept, asked again in an hour. `known`: Trakt has answered at
    some time, so an empty list means none are hidden rather than nobody was asked (kept as null until it has).
-   When each was dropped or hidden (Trakt's `hidden_at`, the earliest of the two lists) is kept beside it, by the same keys
-   (HIDDEN_AT, kept as long): a show dropped within a day after they finished its last episode out is done, not disliked, and may
-   still seed picks (foryou.ts, stopsSeeding; learned:D-PK-13). A show newly dropped or hidden has their day laid out again from the
-   day's pool on the next run of the cron (foryou.ts, relayout), so a row it seeds leaves their Home at once. */
-async function hiddenOf(env: Env, hub: string, person: string, had: {at: number; items: string} | undefined, time: number, calls?: {left: number}): Promise<{keys: string[]; known: boolean; at?: Record<string, number>}> {
+   A show they dropped seeds no picks, unless they had finished it (foryou.ts, stopsSeeding; learned:D-PK-13). A show newly dropped or
+   hidden has their day laid out again from the day's pool on the next run of the cron (foryou.ts, relayout), so a row it seeds
+   leaves their Home at once. */
+async function hiddenOf(env: Env, hub: string, person: string, had: {at: number; items: string} | undefined, time: number, calls?: {left: number}): Promise<{keys: string[]; known: boolean}> {
   let before: string[] | null = null;
   try {before = had ? JSON.parse(had.items) as string[] | null : null;} catch {before = null;}
   if (had && time - had.at < DAY) return {keys: before ?? [], known: !!before};
-  const hidden = (list: string) => readPages<{show?: Media; hidden_at?: string}>(env, hub, person, `/users/hidden/${list}?type=show`, {limit: 250, pages: HIDDEN_PAGES}), lists = [await hidden('progress_watched'), await hidden('dropped')];
+  const hidden = (list: string) => readPages<{show?: Media}>(env, hub, person, `/users/hidden/${list}?type=show`, {limit: 250, pages: HIDDEN_PAGES}), lists = [await hidden('progress_watched'), await hidden('dropped')];
   if (calls) calls.left -= Math.max(0, lists.reduce((sum, list) => sum + (list?.read ?? 1), 0) - 2);
   const got = lists.some(Boolean), out = got ? [...new Set(lists.flatMap(list => list?.items ?? []).flatMap(entry => {const item = itemOf(entry.show, 'series'); return item ? keysOf(item) : [];}))] : before;
-  // When each was hidden: as Trakt says now, else as kept (read only when a list did not answer this time). `at`: only when read here.
-  const whole = lists.every(list => list && !list.failed), kept = whole ? {} : hiddenAtIn((await hiddenAtKept(env, hub, person).first<{items: string}>())?.items), at: Record<string, number> = {};
-  for (const entry of lists.flatMap(list => list?.items ?? [])) {
-    const item = itemOf(entry.show, 'series'), when = Math.floor(Date.parse(entry.hidden_at ?? '') / 1000);
-    if (item && when > 0) for (const key of keysOf(item)) at[key] = Math.min(at[key] ?? when, when);
-  }
-  for (const key of out ?? []) if (!at[key] && kept[key]) at[key] = kept[key];
-  const added = !!before && (out ?? []).some(key => !before!.includes(key)), stamp = whole ? time : time - DAY + 3600;
-  await env.DB.batch([store(env, hub, person, HIDDEN, stamp, out), store(env, hub, person, HIDDEN_AT, stamp, at), ...(added ? [relayout(env, hub, person, time)] : [])]);
-  return {keys: out ?? [], known: !!out, at};
+  const added = !!before && (out ?? []).some(key => !before!.includes(key)), stamp = lists.every(list => list && !list.failed) ? time : time - DAY + 3600;
+  await env.DB.batch([store(env, hub, person, HIDDEN, stamp, out), ...(added ? [relayout(env, hub, person, time)] : [])]);
+  return {keys: out ?? [], known: !!out};
 }
 /* The same as it is kept, with nothing asked of Trakt: a statement, and what it gives (recs.ts, as a row is read). */
 export const hiddenKept = (env: Env, hub: string, person: string) => env.DB.prepare('SELECT items FROM rows_cache WHERE hub = ? AND person = ? AND kind = ?').bind(hub, person, HIDDEN);
 export const hiddenIn = (text: string | null | undefined): Set<string> => {try {return new Set((JSON.parse(text ?? '') as string[] | null) ?? []);} catch {return new Set();}};
-/* When each kept was hidden, as kept (unix seconds, by key; none kept before 25 Dec 2026). */
-export const hiddenAtKept = (env: Env, hub: string, person: string) => env.DB.prepare('SELECT items FROM rows_cache WHERE hub = ? AND person = ? AND kind = ?').bind(hub, person, HIDDEN_AT);
-export const hiddenAtIn = (text: string | null | undefined): Record<string, number> => {try {const got = JSON.parse(text ?? '') as Record<string, number> | null; return got && typeof got === 'object' && !Array.isArray(got) ? got : {};} catch {return {};}};
-/* Their hidden shows as kept, each with when it was hidden (0: not known), with nothing asked of anyone: from hiddenKept and hiddenAtKept. */
-export const droppedIn = (keys: string | null | undefined, at: string | null | undefined): Map<string, number> => {const when = hiddenAtIn(at); return new Map([...hiddenIn(keys)].map(key => [key, when[key] ?? 0]));};
 export async function hiddenShows(env: Env, hub: string, person: string, calls?: {left: number}): Promise<Set<string> | null> {
   const had = await env.DB.prepare('SELECT at, items FROM rows_cache WHERE hub = ? AND person = ? AND kind = ?').bind(hub, person, HIDDEN).first<{at: number; items: string}>();
   const got = await hiddenOf(env, hub, person, had ?? undefined, now(), calls);
   return got.known ? new Set(got.keys) : null;
-}
-/* The same, each with when it was hidden (0: not known), for what they seed (foryou.ts, recs.ts). */
-export async function droppedShows(env: Env, hub: string, person: string, calls?: {left: number}): Promise<Map<string, number> | null> {
-  const had = await env.DB.prepare('SELECT at, items FROM rows_cache WHERE hub = ? AND person = ? AND kind = ?').bind(hub, person, HIDDEN).first<{at: number; items: string}>();
-  const got = await hiddenOf(env, hub, person, had ?? undefined, now(), calls), at = got.at ?? hiddenAtIn((await hiddenAtKept(env, hub, person).first<{items: string}>())?.items);
-  return got.known ? new Map(got.keys.map(key => [key, at[key] ?? 0])) : null;
 }
 
 /* ---------- a row opened: from what is kept ---------- */

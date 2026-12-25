@@ -52,8 +52,8 @@ row    := sources → blend → leave out → order
 
 - **Their own rows:** what they saved, what’s next, what’s new in what they follow, what they watched, their lists.
 - **Picks:** from what they watch and from the world (what’s coming out, the season, who we’re remembering, what’s new and what’s on
-  top). They all compete in one pool. The best goes highest, each says why it’s there, and a row with nothing good enough that day
-  is not shown.
+  top). They all compete in one pool. What each person is likeliest to watch goes highest, each says why it’s there, and a row
+  with nothing good enough that day is not shown.
 - **Discovery:** services and genres, movies and shows together.
 - **What they’ve watched** is one choice: left out of suggestions, left out everywhere, or shown everywhere.
 
