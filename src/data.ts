@@ -159,7 +159,9 @@ export const PICK_RUN = 300, PICK_MARGIN = 120;
 // The first run after a time (unix seconds), and the first at it or after it.
 export const runAfter = (at: number) => Math.floor(at / PICK_RUN) * PICK_RUN + PICK_RUN, runFrom = (at: number) => Math.ceil(at / PICK_RUN) * PICK_RUN;
 /* pickedAt: when their For you places were last picked (unix seconds); shelfAt: when their Trakt lists rows were last worked out,
-   0 while they wait to be again; shelfTiles: each list's name and picture (`liked`: one they liked, not their own). */
+   0 while they wait to be again; shelfTiles: each list's name and picture (`liked`: one they liked, not their own).
+   empty: the rows the hub fills for them that are known to have nothing in it now, by row id, so on none of their apps until they
+   have something (worker/rows.ts, EMPTY; learned:D-RW-4); missing when none are. */
 /* Whether their Trakt sync is on (worker/sync.ts: off, nothing of their watching moves either way), and how that stands: `ask` while they have yet to answer,
    the last good pass, since when it has failed and why, since when a call has waited for Trakt, and until when Trakt asked the
    hub to wait (unix seconds). */
@@ -185,7 +187,7 @@ export interface Levelling {total: number; done: number; home: number; suggest: 
 // holds as far as the hub read it. null for none.
 export interface SeeNow {list: string; name: string; count: number}
 /* `togetherOpen`: on the manager's view only, whether they turned watch together on (worker/together.ts, setOpen): shown, never changed there. */
-export interface Person {left?: number; alias?: string; avatar?: string; togetherOpen?: boolean; historyOwed?: number; silent?: {device: string; since: number | null; partway?: boolean}[]; over?: boolean; made?: number; passkeys?: number; pin?: boolean; level?: Levelling | null; matching?: Matching | null; hearts?: {on: boolean; extra?: number; more?: boolean} | null; forYou?: Record<string, string>; forYouKinds?: Record<string, string>; pickedAt?: number; picking?: Picking; forYouDetail?: ForYouDetail; shelfAt?: number; shelfTiles?: {id: string; title: string; image: string; liked?: boolean}[]; seeNow?: SeeNow | null; played?: boolean; fetched?: boolean; moving?: 'mdblist' | 'here' | null; listsKept?: boolean; v?: number; ready?: boolean; history?: {username: string; again: boolean} | null; listsName?: string; id: string; name: string; groupId: string; joined: boolean; paused?: boolean; trakt: boolean; lists: boolean; rows: Row[] | null; home?: HomeChange[]; picks?: Record<string, boolean>; settings: Overrides; can: {arrange: boolean; add: boolean; playback: boolean; limit?: boolean}; password: string; devices: Device[]}
+export interface Person {left?: number; alias?: string; avatar?: string; togetherOpen?: boolean; historyOwed?: number; silent?: {device: string; since: number | null; partway?: boolean}[]; over?: boolean; made?: number; passkeys?: number; pin?: boolean; level?: Levelling | null; matching?: Matching | null; hearts?: {on: boolean; extra?: number; more?: boolean} | null; forYou?: Record<string, string>; forYouKinds?: Record<string, string>; pickedAt?: number; picking?: Picking; forYouDetail?: ForYouDetail; empty?: string[]; shelfAt?: number; shelfTiles?: {id: string; title: string; image: string; liked?: boolean}[]; seeNow?: SeeNow | null; played?: boolean; fetched?: boolean; moving?: 'mdblist' | 'here' | null; listsKept?: boolean; v?: number; ready?: boolean; history?: {username: string; again: boolean} | null; listsName?: string; id: string; name: string; groupId: string; joined: boolean; paused?: boolean; trakt: boolean; lists: boolean; rows: Row[] | null; home?: HomeChange[]; picks?: Record<string, boolean>; settings: Overrides; can: {arrange: boolean; add: boolean; playback: boolean; limit?: boolean}; password: string; devices: Device[]}
 /* Someone in the hub who shared lists with it (worker/shared.ts): the row their lists make on everyone else's Home
    (`shared-by.<id>`), their name, and each list as it is served (`shared.<id>`), named and pictured. `by`: whose it is, told to
    the sharer themselves and to the manager only; `list`: which of their own lists each is (trakt-mine.<id> or trakt-liked.<id>),
@@ -498,8 +500,11 @@ const folders = (id: string): Row => row(id, COLLECTION.get(id)!.title, 'Collect
    Off, at the end: Up Next (the player's own Continue watching and Next Up cover most of it) and the two Popular rows.
    The person's own rows are in it like any other, each in its place; only someone they can be filled for gets them (rowsOf).
    The pick places are in it too, filled for each person on their own setup, best first; one with nothing good enough that day is on
-   no Home in the apps, so five cost nothing on a quiet day (learned:L-PK-03). My lists and Lists I liked start on the default Home
-   after Recommended; the apps leave either out while its shelf is empty.
+   no Home in the apps, so five cost nothing on a quiet day (learned:L-PK-03). One rule for every row the hub fills (learned:D-RW-4):
+   one with nothing in it for that person is on none of their apps until it has something, Recommended, the Watchlist, New for you,
+   Recently Watched and Up Next too (worker/rows.ts, EMPTY), so a row on this Home costs nothing to someone it has nothing for. My
+   lists and Lists I liked start on the default Home after Recommended; while a person has no list for one, it is not sent to their
+   setup at all (worker/native.ts, homeOf), so it is on none of their apps either.
    Only a new hub: a Home saved before keeps its rows as they are, and a row it does not hold still takes its place and its
    start from traktRows and withForYou, below, as it did. */
 const mine = (id: string, on?: boolean): Row => {const from = traktRows().find(item => item.id === id)!; return {...from, origin: 'hub', ...(on === undefined ? {} : {on})};};

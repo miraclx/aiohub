@@ -21,8 +21,8 @@ Make a profile circle under **Connect** and sign the TV in with it once. Everyon
 [A TV the family shares](first-day.md#a-tv-the-family-shares)
 
 ### Where did a row go?
-A row with nothing in it for you stays out of your apps until it has something. A daily row with nothing good enough that day isn’t
-shown. [Worth a row](daily-rows.md#worth-a-row)
+A row with nothing in it for you stays out of your apps until it has something, and your page says “Nothing in it now” on it. A
+daily row with nothing good enough that day isn’t shown. [Worth a row](daily-rows.md#worth-a-row)
 
 ### Does a download count as watched?
 No. It shapes your daily rows, and it’s never marked watched or sent to Trakt. [What counts as watched](watching.md#what-counts-as-watched)

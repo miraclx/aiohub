@@ -31,7 +31,7 @@ import {dayHour} from './recs';
 import {pass, turnEvery} from './sync';
 import {SUGGEST, offered, offeredKeys, start as startLevel} from './level';
 import {clearFound, forgetHearts, foundOf, heartsOn, mayHeart, noteHearts, turnHearts} from './hearts';
-import {PLAYED, PLAYED_ON, SEE_NOW, forgetWatchlist, interestRule, rows, seeNowIn} from './rows';
+import {EMPTY, PLAYED, PLAYED_ON, SEE_NOW, emptyRows, forgetWatchlist, interestRule, rows, seeNowIn} from './rows';
 import {SEE_NOW_NAME, keepSeeNow, makeList} from './seenow';
 import {PAIRS, copy, forgetShown, moving, saves, shown} from './places';
 import {forgetMarks, sendsMoves} from './listmoves';
@@ -923,8 +923,10 @@ async function state(env: Env, given: Who) {
     // day's other options, and when it was picked.
     env.DB.prepare('SELECT person, picks, pool, never, at, day, sig FROM foryou WHERE hub = ? AND person = coalesce(?, person)').bind(hub.id, mine ?? null),
     // When each My lists row was last worked out (0: asked for again, shelf.ts), for the row's line on their Home.
-    // Its tiles too (name and picture of each list), so the row shows them on the site as the apps do.
-    env.DB.prepare('SELECT person, at, items FROM rows_cache WHERE hub = ? AND kind = ? AND person = coalesce(?, person)').bind(hub.id, SHELF, mine ?? null),
+    // Its tiles too (name and picture of each list), so the row shows them on the site as the apps do. With them, read in the same
+    // query, the rows each person's apps leave out as empty (rows.ts, EMPTY; learned:D-RW-4), for their Home here to say so; only
+    // while kept copies are on, as nothing leaves them out otherwise.
+    env.DB.prepare('SELECT person, kind, at, items FROM rows_cache WHERE hub = ? AND kind IN (?, ?) AND person = coalesce(?, person)').bind(hub.id, SHELF, keeping(env) ? EMPTY : SHELF, mine ?? null),
     // Each person's see-now list (seenow.ts), which their My lists row leaves out; on their own page, its name and how many titles it
     // holds as far as it was read (its kept pages, rows.ts), else as Trakt counted them when it was chosen.
     env.DB.prepare(`SELECT s.person, s.items, (SELECT sum(json_array_length(c.items)) FROM rows_cache c WHERE c.hub = s.hub AND c.person = s.person AND json_valid(c.items) AND (c.kind = 'list_mine_' || json_extract(s.items, '$.list')
@@ -987,9 +989,10 @@ async function state(env: Env, given: Who) {
   const levelOf = new Map((levels.results as {person: string; total: number; done: number; home: number; failing: number | null; fault: string | null}[]).map(row => [row.person, {total: row.total, done: row.done, home: row.home, suggest: row.home > SUGGEST, failing: row.failing, why: row.fault}]));
   const passkeyCount = new Map((passkeyCounts.results as {person: string; n: number}[]).map(row => [row.person, row.n]));
   const forYou = new Map((picked.results as {person: string; picks: string; pool: string; never: string; at: number}[]).map(row => [row.person, {names: namesOf(row.picks), kinds: kindsOf(row.picks), at: row.at, detail: detailOf(row.picks, row.pool, row.never)}]));
-  const shelfAt = new Map((shelves.results as {person: string; at: number}[]).map(row => [row.person, row.at]));
+  const shelfRows = (shelves.results as {person: string; kind: string; at: number; items: string}[]).filter(row => row.kind === SHELF), emptyOf = new Map((shelves.results as {person: string; kind: string; items: string}[]).filter(row => row.kind === EMPTY).map(row => [row.person, emptyRows(row.items)]));
+  const shelfAt = new Map(shelfRows.map(row => [row.person, row.at]));
   const seeNowOf = new Map((seeNows.results as {person: string; items: string; kept: number | null}[]).flatMap(row => {const chosen = seeNowIn(row.items); return chosen ? [[row.person, {list: `trakt-mine.${chosen.list}`, name: chosen.name, count: row.kept ?? chosen.count}]] : [];}));
-  const shelfTiles = new Map((shelves.results as {person: string; items: string}[]).map(row => [row.person, shelfFrom(row.items).filter(list => list.id !== seeNowOf.get(row.person)?.list).map(list => ({id: list.id, title: list.title, image: list.cover, ...(likedList(list.id) ? {liked: true} : {})}))]));
+  const shelfTiles = new Map(shelfRows.map(row => [row.person, shelfFrom(row.items).filter(list => list.id !== seeNowOf.get(row.person)?.list).map(list => ({id: list.id, title: list.title, image: list.cover, ...(likedList(list.id) ? {liked: true} : {})}))]));
   // Which MDBList account each person's progress goes to (the name only; the key never leaves the vault).
   const listsName: Record<string, string> = {};
   const moves: Record<string, string> = {}, keyed = new Set<string>();
@@ -1106,7 +1109,7 @@ async function state(env: Env, given: Who) {
       ...(myInvites.length ? {circleInvites: myInvites} : {}),
       // (`togetherOpen`: whether they turned watch together on (together.ts, setOpen), for the manager's view only, to see: theirs alone to change.)
       groups: shown.map(groupDto), people: persons.map(row => ({...(mine ? {} : {made: row.created, togetherOpen: !!row.together_open}), ...personDto(row, devices.results as unknown as DeviceRow[], linked.has(row.id), history[row.id] ?? null, listsName[row.id] ?? '', moves[row.id] ?? null, keyed.has(row.id), playedHere.has(row.id), matchingOf(row.id), heartsOf(row.id), fetchedHere.has(row.id))})).map(person => {const picked = forYou.get(person.id), shelved = shelfAt.get(person.id);
-        return {...person, ...(spent.has(person.id) ? {over: true} : {}), passkeys: passkeyCount.get(person.id) ?? 0, level: levelOf.get(person.id) ?? null, ...(owedOf.has(person.id) ? {historyOwed: owedOf.get(person.id)} : {}), ...(quietOf.has(person.id) ? {silent: quietOf.get(person.id)} : {}), ...(failingIn.has(person.id) ? {signin: failingIn.get(person.id)} : {}), ...(pickings.has(person.id) ? {picking: pickings.get(person.id)} : {}), ...(picked ? {forYou: picked.names, forYouKinds: picked.kinds, pickedAt: picked.at, forYouDetail: picked.detail} : {}), ...(shelved !== undefined ? {shelfAt: shelved, shelfTiles: shelfTiles.get(person.id) ?? []} : {}), ...(mine === person.id ? {seeNow: seeNowOf.get(person.id) ?? null} : {}), ...(pinned.has(person.id) ? {pin: true} : {})};}),
+        return {...person, ...(spent.has(person.id) ? {over: true} : {}), passkeys: passkeyCount.get(person.id) ?? 0, level: levelOf.get(person.id) ?? null, ...(owedOf.has(person.id) ? {historyOwed: owedOf.get(person.id)} : {}), ...(quietOf.has(person.id) ? {silent: quietOf.get(person.id)} : {}), ...(failingIn.has(person.id) ? {signin: failingIn.get(person.id)} : {}), ...(pickings.has(person.id) ? {picking: pickings.get(person.id)} : {}), ...(picked ? {forYou: picked.names, forYouKinds: picked.kinds, pickedAt: picked.at, forYouDetail: picked.detail} : {}), ...(shelved !== undefined ? {shelfAt: shelved, shelfTiles: shelfTiles.get(person.id) ?? []} : {}), ...(emptyOf.get(person.id)?.length ? {empty: emptyOf.get(person.id)} : {}), ...(mine === person.id ? {seeNow: seeNowOf.get(person.id) ?? null} : {}), ...(pinned.has(person.id) ? {pin: true} : {})};}),
       me: {...(who.account ? {name: who.account.name, theme: who.account.theme, accent: who.account.accent} : {name: (owner.results[0] as {name: string} | undefined)?.name ?? '', ...lookOf(people.results[0])}), passkeys: (passkeys.results as {id: string; name: string; created: number}[]).map(row => ({id: row.id, name: row.name, added: new Date(row.created * 1000).toISOString().slice(0, 10)}))},
     },
   };

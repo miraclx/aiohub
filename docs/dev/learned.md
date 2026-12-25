@@ -2732,6 +2732,37 @@ notifications, GR the source graph, AD stream addons, TS the test suite, VR the 
   Call, sendFor), `worker/native.ts` (setups), `worker/api.ts` ('seenow', state), `src/pages.tsx` (SeeNow), `tests/aiom.test.mjs`,
   `tests/browser.mjs`
 
+### D-RW-4 Every row the hub fills is on none of the apps while it has nothing; unknown is never empty
+- Decided: 25 Dec, by the owner (asked "are all rows really exempt if no items?", then yes).
+- Reason: only some of the rows the hub fills left the apps when they had nothing: a daily row with nothing good enough (no catalog
+  sent: L-PK-03), and since 7 Dec a person's own rows (the Watchlist, Recently Watched, Up Next, New for you, their Trakt lists), by
+  the empty-row notes. Recommended Movies and Shows were never noted. On prod a member who has only watched shows had Recommended
+  Movies worked out with no film in it (rows_cache `recs`, `movie: []`), and the owner saw it empty on their Home in the app.
+- Rule: one rule for every row the hub itself fills for a person: while it is known to have nothing for them, it is on none of their
+  apps; it comes back once it has something. Known means a whole read gave nothing (nothing it is made from read short just now, the
+  list read to its end, or every title rated and none within their limit), and for Recommended also that the day's step worked it
+  out whole (`known`: what they watched read whole, the hub's TMDB key there, every title it goes on looked up, TMDB answering for
+  each seed) and Trakt's part was read. Unknown is never empty: a row not worked out yet, worked out short or before this rule, or a
+  read that failed keeps its place, so a failure can only leave rows where they are. One way out for every row the hub serves: the
+  empty-row notes (rows.ts, EMPTY), with which the list of their libraries leaves the row out (kept.ts, shown) while their setup keeps
+  it. A daily row is the same rule its own way: with no pick there is nothing to send (native.ts, forYouOf), as its catalog changes
+  with each day's pick anyway. My lists and Lists I liked were said to be left out while empty (src/data.ts, defaultRows): checked in
+  code on 25 Dec, true: with no list of theirs for one, it is not sent to their setup (native.ts, homeOf). On their Home on the site
+  the row stays in its place: "Nothing in it now" on its line, and in its sheet that it's on none of the apps until it has something.
+- Churn: a row emptying or filling saves no setup; only its note changes, written when it does (or to say it is still so once five
+  minutes old), and read with the list of libraries at no query more. Recommended changes at the day's step, when Trakt's part is read
+  (every six hours) and as a title watched leaves it, so it can flip a few times a day at most; the Watchlist and Up Next as titles are
+  added or finished, each flip a note alone. A row left out is answered again behind while their apps list their libraries (two an
+  answer at most, each once a minute), so one that fills is back at the next list.
+- Out of scope: everybody's rows (Trending, Top Rated, Popular, Services, Genres, Mixed Genre), a list someone else shared, and a
+  list inside a row of lists.
+- Rejected: taking an empty row out of their setup as a daily row is taken out (homeOf): a setup saved, and a Home change through the
+  changes path, at every flip, for what the list of libraries already does with none; and a second way out beside the notes.
+- Code: `worker/rows.ts` (ownCatalog, EMPTY, emptyRows, fill, rowOf), `worker/recs.ts` (Built, recommendedOf, recommend), `worker/kept.ts`
+  (shown), `worker/api.ts` (state), `src/data.ts` (defaultRows, Person), `src/home.tsx` (EMPTY_ROW, EMPTY_SAID, emptyHere),
+  `src/pages.tsx`, `tests/aiom.test.mjs`, `tests/browser.mjs`
+- Home: [features.md](features.md), Home rows.
+
 ### D-SH-1 A shared list can be on the hub's and groups' Homes; the sharer sees each list once
 - Decided: 8 Dec, by the owner (the hub's and groups' Homes); the sharer's own Home as built.
 - Reason: a list shared with the hub could only be added to a person's Home, one at a time. The manager wanted to put it before

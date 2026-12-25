@@ -64,6 +64,9 @@ hasn’t changed that part, and never one that has.
 - **Drag** a row to place it. Only that row moves.
 - **Switch** a row off, and it stays in its place, greyed. You can still drag it, so you can arrange the order before you turn it
   on.
+- **Nothing in it now** on a row of someone’s Home: it has nothing for them yet, like Recommended Movies for someone who only
+  watches shows, so it’s on none of their apps. It comes back by itself once it has something. A daily row with nothing good enough
+  that day says so too.
 - **Add row** offers:
   - ready-made rows (film series, studios, seasons, countries and languages, and more). Under Countries and languages, open
     Country or Language to search their list and add generated TMDB Movies and Shows rows; Nigeria also has Nollywood and Letterboxd lists

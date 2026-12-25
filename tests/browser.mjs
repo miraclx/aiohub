@@ -3445,6 +3445,14 @@ await nobody.getByText('It signs in as Ada Two in a few seconds.', {exact: true}
   assert.deepEqual(await lines(), ['Nothing good enough today']); await shot(guest, 'now-5-own-empty');
   await waiting.first().getByRole('button', {name: 'Edit Today’s pick'}).click(); await guest.getByRole('dialog', {name: 'Daily row'}).getByText(EMPTY).waitFor(); await guest.getByRole('dialog', {name: 'Daily row'}).getByRole('button', {name: 'Close'}).click();
   await guest.unroute('**/api/state');
+  // Every row the hub fills says the same when it has nothing (learned:D-RW-4): her Recommended Movies known empty (the hub says so:
+  // `empty`), so on none of her apps, stays here in its place and says why, in short on the row and whole in its sheet. Her other rows don't.
+  await guest.route('**/api/state', async route => {const response = await route.fetch(), body = await response.json(); body.hub.forYouHour = 5; Object.assign(body.hub.people[0], {played: true, empty: ['recommended-movies']}); await route.fulfill({response, json: body}).catch(() => {});});
+  await guest.reload(); const recs = guest.locator('.rows .row', {has: guest.getByRole('heading', {name: 'Recommended Movies', exact: true})});
+  await recs.getByText('Nothing in it now', {exact: true}).waitFor(); assert.equal(await guest.locator('.rows .row', {hasText: 'Nothing in it now'}).count(), 1);
+  await recs.getByRole('button', {name: /^(Edit|About) Recommended Movies$/}).click(); const sheet = guest.getByRole('dialog', {name: 'Recommended Movies'});
+  await sheet.getByText('Nothing in it now, so it’s on none of the apps. It’s back once it has something.', {exact: true}).waitFor(); await sheet.getByRole('button', {name: 'Close'}).click();
+  await guest.unroute('**/api/state');
   // On the hub's Home, by what is going on that is good enough for anyone: one thing, in the first place; the others are each person's.
   const one = {key: 'ahead:1', kind: 'ahead', name: 'Before Sand: Part Three', why: {title: 'Sand: Part Three', seen: ago + 20 * 86400, more: 2}, parts: {A: 0, T: 25, Q: 3, F: 0}, posters: []};
   await owner.route('**/api/previews*', async route => {const answer = await route.fetch(); await route.fulfill({response: answer, json: {...await answer.json(), now: one, going: [one]}}).catch(() => {});});

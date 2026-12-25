@@ -24,8 +24,9 @@ const laterOf = (row: Row) => isPlace(row.id) ? `${PLACE_SHOWN.title} · ${EACH}
 const EACH = 'Each person’s best pick of the day, from what they watch and what’s going on in film';
 /* On a real person's Home, when their rows that change on their own last did and next will: the UTC hour the day's For you
    picking starts, when they were last picked for, and when their My lists row was last worked out (0 while it waits to be
-   again). Unix seconds. `picking`: a change of theirs being picked, or when one made now would be (worker/foryou.ts, pickingOf). */
-export interface Times {hour: number; pickedAt?: number; shelfAt?: number; tiles?: {id: string; title: string; image: string; liked?: boolean}[]; picking?: Picking}
+   again). Unix seconds. `picking`: a change of theirs being picked, or when one made now would be (worker/foryou.ts, pickingOf).
+   `empty`: the rows the hub fills for them that have nothing in them now, so on none of their apps (worker/rows.ts, EMPTY). */
+export interface Times {hour: number; pickedAt?: number; shelfAt?: number; tiles?: {id: string; title: string; image: string; liked?: boolean}[]; picking?: Picking; empty?: string[]}
 // The two rows of a person's own lists, from Trakt, MDBList or both: the ones they made, and the ones they liked (shelf.ts on the Worker).
 const DAY_MS = 86_400_000, LIKED_ROW = 'trakt-liked-lists', isShelf = (id: string) => id === 'trakt-lists' || id === LIKED_ROW;
 // A day in the viewer's own words, and a time with its day when that is not today ("yesterday at 6:04 AM").
@@ -130,6 +131,10 @@ function nowsOf(rows: Row[], level: Level, home = '', order?: string[]): Record<
 const SOON = 'Ready soon', NOTHING = 'Nothing good enough today, so it’s on none of the apps. It fills when something is';
 // On the row itself the first words are enough: its Daily pill says what the row is, and its sheet says the rest (NOTHING).
 const NOTHING_ROW = 'Nothing good enough today';
+/* One rule for every row the hub fills (learned:D-RW-4): on a person's own Home, a row switched on that has nothing in it for them now
+   (Recommended with nothing to suggest yet, an empty Watchlist) is on none of their apps until it has something. It stays here, in its
+   place, so whoever arranges it sees why: a short line on the row, the whole of it in its sheet, as a daily row with nothing says. */
+const EMPTY_ROW = 'Nothing in it now', EMPTY_SAID = 'Nothing in it now, so it’s on none of the apps. It’s back once it has something.';
 const BARRED = 'Nothing that’s going on is known to fit this content limit', UNLESS = 'Unless something of their own is better';
 /* What a place on a hub's or a group's Home holds, in a line: what is going on, or a kind that goes by where each person watches, or
    that it is each person's own. */
@@ -348,6 +353,7 @@ export function HomeEditor({rows, level, changes, base, onChanges, from, scope, 
   // On a person's own Home, what a place with nothing in it says: being picked (a change of theirs waits on it, or the hub has yet to
   // see it, just added: when it is ready by), nothing good enough today (it was there at their last pick), or ready soon. undefined
   // for any other row.
+  const emptyHere = (row: Row) => level === 'own' && row.on && !isPlace(row.id) && !!times?.empty?.includes(row.id);
   const picking = level === 'own' ? times?.picking : undefined, beingPicked = (row: Row) => !!picking && (!!picking.due || !picking.places.includes(row.id));
   const waitingOf = (row: Row, short = false) => level !== 'own' || !times || row.pick || !isPlace(row.id) ? undefined : beingPicked(row) ? pickingWords(picking!)
     : forYou && (!picking || picking.places.includes(row.id)) ? short ? NOTHING_ROW : NOTHING : SOON;
@@ -435,7 +441,7 @@ export function HomeEditor({rows, level, changes, base, onChanges, from, scope, 
       const at = rows.findIndex(row => row.id === String(event.operation.source!.id)), to = event.operation.source.index;
       if (at >= 0 && at !== to) {const next = moved(rows, at, to); onChanges(placedAfter(changes, rows[at].id, to ? next[to - 1].id : null, at ? rows[at - 1].id : null), 'Order saved');}
     }}>
-      <ol className="rows">{appRows ? <AppRow posters={APP_LISTS.flatMap(({id}) => appRead.read?.[id] ?? []).slice(0, 3).map(item => item.poster ?? '')} onOpen={openApp}/> : <FirstRow/>}{rows.map(row => <RowCard key={row.id} row={row} index={rows.indexOf(row)} tag={tag(row)} pill={pill?.(row)} locked={!canArrange} later={placeHeld(row, level)} held={nows?.[row.id]} person={person} limit={limit} times={times} lists={listsOf(row)} kept={!!forYou?.places[row.id]?.keep} reason={forYou?.places[row.id] ? reasonOf(forYou.places[row.id], mine) : ''} waiting={waitingOf(row, true) ?? notes[row.id]} from={partPill(row)} place={numbered.indexOf(row.id) + 1 || undefined}
+      <ol className="rows">{appRows ? <AppRow posters={APP_LISTS.flatMap(({id}) => appRead.read?.[id] ?? []).slice(0, 3).map(item => item.poster ?? '')} onOpen={openApp}/> : <FirstRow/>}{rows.map(row => <RowCard key={row.id} row={row} index={rows.indexOf(row)} tag={tag(row)} pill={pill?.(row)} locked={!canArrange} later={placeHeld(row, level)} held={nows?.[row.id]} person={person} limit={limit} times={times} lists={listsOf(row)} kept={!!forYou?.places[row.id]?.keep} reason={forYou?.places[row.id] ? reasonOf(forYou.places[row.id], mine) : ''} waiting={waitingOf(row, true) ?? (emptyHere(row) ? EMPTY_ROW : notes[row.id])} from={partPill(row)} place={numbered.indexOf(row.id) + 1 || undefined}
         onToggle={() => set(row.id, was => ({...was, on: !row.on}), row.on ? `“${placeName(row)}” is off Home` : `“${placeName(row)}” is on Home`)}
         onOpen={() => isPlace(row.id) && canArrange && row.pick && (onMute || onPlace) ? setPlaceOpen(row.id) : setArranging(row.id)}/>)}</ol>
     </DragDropProvider>
@@ -511,6 +517,7 @@ export function HomeEditor({rows, level, changes, base, onChanges, from, scope, 
           <p className="muted">Someone’s own picks can come first: a release on their watchlist, a series they’ve seen some of, what they watched lately. Their own content limit and kinds of pick count.</p></div>
         : held ? <p className="muted sheet-lead">{heldLine(held)}.</p> : null)(nows?.[folder.id]) ?? (aboutRow(folder, mine, limit) ? <p className="muted sheet-lead about-row">{aboutRow(folder, mine, limit)}</p>
         : <p className="muted sheet-lead">{placeHeld(folder, level) || isPlace(folder.id) ? waitingOf(folder) ?? laterOf(folder) : lineOf(folder, limit, pill?.(folder))}</p>)}
+      {emptyHere(folder) && <p className="muted sheet-lead">{EMPTY_SAID}</p>}
       {canArrange && !isPlace(folder.id) && <><h3 className="sheet-sub first">Name{partPill(folder, 'title')}</h3><NameField label="Name of this row" value={folder.title} onSave={title => set(folder.id, was => ({...was, title}), `Renamed to “${title}”`)}/></>}
       {/* Checked once a day; a list added or renamed since can be brought in at once. */}
       {canArrange && isShelf(folder.id) && onCheckLists && <><h3 className="sheet-sub">Lists</h3><p className="sheet-lead">Checked once a day for lists added, removed or renamed on {['MDBList', 'Trakt and MDBList'].find(name => name === folder.source.split(' · ')[0]) ?? 'Trakt'}.</p>

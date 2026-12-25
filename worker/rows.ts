@@ -776,19 +776,34 @@ export async function rows(env: Env, path: string[], ago: string | null = null, 
   return rowOf(env, owner, what, type, id, extra, ago, openedBy(later), mixed);
 }
 /* Their own rows, by catalog (`type/id`, as their setup asks the addon for it): the ones whose emptiness is noted (EMPTY, below),
-   so the list of their libraries can leave an empty one out (kept.ts, shown). Their Watchlist (and its MDBList side on its own),
-   Recently Watched, Up Next, New for you (and the addresses from before), and their own or liked Trakt lists. Never Recommended,
-   a For you or Right now place, a Services folder, a list someone else shared, or any row of everybody's (everyone.ts, or
-   AIOMetadata's own). */
-const OWN_KINDS = new Set<Kind>(['watchlist', 'mdb_watchlist', 'history', 'next', 'fresh']);
+   so the list of their libraries can leave an empty one out (kept.ts, shown). One rule for every row the hub fills from what it keeps
+   for them (learned:D-RW-4): their Watchlist (and its MDBList side on its own), Recently Watched, Up Next, New for you (and the
+   addresses from before), Recommended Movies and Shows (since 25 Dec 2026: before, an empty one stayed on their Home, as a member
+   who has only watched shows found with Recommended Movies), and their own or liked Trakt lists. A daily row place is the same rule
+   by its own way: one with nothing picked is not sent at all (native.ts, forYouOf), as what it holds changes daily. Never a list
+   someone else shared, a Services folder, or any row of everybody's (everyone.ts, or AIOMetadata's own). */
+const OWN_KINDS = new Set<Kind>(['watchlist', 'mdb_watchlist', 'history', 'next', 'fresh', 'movies', 'shows']);
 export function ownCatalog(type: string, id: string) {
   const row = Object.values(SERVED).find(item => item.type === type && item.id === id) ?? BEFORE[`${type}/${id}`];
   return row ? OWN_KINDS.has(row.kind) : type === 'all' && /^list_(mine|liked)_\d{1,12}$/.test(id);
 }
 /* A note, by hub and person (rows_cache, EMPTY), of their own rows whose first page last came back empty from a whole read:
    `type/id` to when it was so (seconds). Marked as such a page is answered, and let go as one with titles is: written only when
-   that changes, or to say an empty one is still so once it is FRESH old (kept.ts looks at an older one again). */
+   that changes, or to say an empty one is still so once it is FRESH old (kept.ts looks at an older one again).
+   Unknown is never empty (learned:D-RW-4): a read short just now, or a row not worked out whole, notes nothing, so a failure can only
+   leave a row where it is. Nothing here touches their setup: the row stays in it, and the list of their libraries alone leaves it
+   out, so a row that empties and fills again saves nothing, and their Home in the apps never waits on a setup saved for it. */
 export const EMPTY = 'empty';
+/* The rows of their Home a note holds (EMPTY), by the site's row ids, for their Home on the site to say why one is on none of their
+   apps (worker/api.ts, state; src/home.tsx, EMPTY_SAID). The addresses from before name no row of today's. */
+export function emptyRows(items: string | null | undefined): string[] {
+  let notes: Record<string, unknown>;
+  try {notes = JSON.parse(items ?? '{}') as Record<string, unknown>;} catch {return [];}
+  return Object.keys(notes ?? {}).flatMap(at => {
+    const [type, id] = at.split('/'), list = /^list_(mine|liked)_(\d{1,12})$/.exec(id ?? ''), row = Object.entries(SERVED).find(([, item]) => item.type === type && item.id === id)?.[0];
+    return row ? [row] : list && type === 'all' ? [`trakt-${list[1]}.${list[2]}`] : [];
+  });
+}
 const noted = (env: Env, hub: string, person: string, at: string, empty: boolean, time = now()) => empty
   ? env.DB.prepare(`INSERT INTO rows_cache (hub, person, kind, at, items) VALUES (?1, ?2, ?3, ?5, json_object(?4, ?5)) ON CONFLICT (hub, person, kind) DO UPDATE SET at = excluded.at,
       items = json_set(CASE WHEN json_valid(rows_cache.items) THEN rows_cache.items ELSE '{}' END, ?6, ?5) WHERE NOT json_valid(rows_cache.items) OR coalesce(json_extract(rows_cache.items, ?6), 0) <= ?5 - ?7`)
@@ -855,7 +870,8 @@ async function fill(env: Env, hub: string, person: string, row: Served, want: nu
   if (row.shared) {const found = await shareOf(env, hub, row.shared), list = LIST_ROW.exec(found?.list ?? ''); return found && list ? itemsOf(env, hub, found.person, listServed(list[1], list[2]), want, '', undefined, undefined, opened) : [];}
   const link = await linkOf(env, hub, person);
   // Recommended: what was worked out for them, with Trakt's own mixed in when it is connected (recs.ts), one way under a limit or not.
-  if (row.kind === 'movies' || row.kind === 'shows') return recommendedOf(env, hub, person, row.type as 'movie' | 'series', link ? await itemsOf(env, hub, person, row, want, '', undefined, undefined, opened) : []);
+  // Short (`told`) while either part is not known whole: Trakt's page not read just now, or what was worked out not worked out whole.
+  if (row.kind === 'movies' || row.kind === 'shows') return recommendedOf(env, hub, person, row.type as 'movie' | 'series', link ? await itemsOf(env, hub, person, row, want, '', told, undefined, opened) : [], told);
   // New for you and Up Next: Trakt's when it is connected, and what the hub found for the shows Trakt does not know of after;
   // without Trakt, all of it from what they watched and what was looked up ahead (ahead.ts).
   if (row.kind === 'fresh') return link ? freshOf(env, hub, person, row, told, opened) : freshHere(env, hub, person);
