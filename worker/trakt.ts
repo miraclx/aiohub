@@ -909,8 +909,9 @@ export async function stopQuiet(env: Env, row: Quiet, took: Took) {
   if (!row.synced) {await env.DB.prepare('UPDATE plays SET scrobbled = NULL WHERE hub = ? AND person = ? AND item = ?').bind(row.hub, row.person, row.item).run(); return;}
   const target = row.ids ? JSON.parse(row.ids) as Target : null;
   // Dated by when it was last seen, which a finished watch is added to history at if it has to wait (see `late`).
-  // The latest sitting with it: one with too little played is let go without a word to Trakt (see brief).
-  const sat = await env.DB.prepare('SELECT parts, started, updated, position, reached, follows FROM sittings WHERE hub = ? AND person = ? AND item = ? AND undone = 0 ORDER BY updated DESC LIMIT 1').bind(row.hub, row.person, row.item).first<{parts: string | null; started: number; updated: number; position: number; reached: number; follows: number}>();
+  // The latest sitting with it: one with too little played is let go without a word to Trakt (see brief). (`+updated`: by its key, the
+  // title's own sittings, never the hub's newest first until one is this title: tests/plans.mjs.)
+  const sat = await env.DB.prepare('SELECT parts, started, updated, position, reached, follows FROM sittings WHERE hub = ? AND person = ? AND item = ? AND undone = 0 ORDER BY +updated DESC LIMIT 1').bind(row.hub, row.person, row.item).first<{parts: string | null; started: number; updated: number; position: number; reached: number; follows: number}>();
   // A longer-than-listed title left before its end: under 80%, so Trakt keeps a spot and counts no watch (see above).
   const far = row.duration ? progressOf(row.position, row.duration) : 0, progress = row.over && !endedOver(sat) ? Math.min(PAUSED_MOST, far) : far;
   // One with too little played ends as any such sitting does (briefEnd): no stop, a pause that takes "watching now" away.

@@ -2691,8 +2691,9 @@ async function sittingsOf(env: Env, hub: string, person: string | undefined, tim
   type Shared = {together: string | null; lead: string | null; lead_started: number | null};
   const sessions = [...new Set(kept.map(row => (row as Row & Shared).together).filter((id): id is string => !!id))], withOf = new Map<string, string[]>(), starters = new Map<string, string>(), playedOn = new Map<string, string>();
   if (sessions.length) {
+    // (`+t.hub`: by the sessions' own index, never every one of the hub's.)
     const links = await env.DB.prepare(`SELECT t.person, t.together, t.lead, t.item, t.lead_started, g.starter, CASE WHEN t.person = t.lead THEN (SELECT x.device FROM sittings x WHERE x.hub = t.hub AND x.person = t.person AND x.item = t.item AND x.started = t.started) END AS device
-      FROM together_plays t JOIN together g ON g.id = t.together WHERE t.hub = ?1 AND t.together IN (SELECT value FROM json_each(?2))`).bind(hub, JSON.stringify(sessions))
+      FROM together_plays t JOIN together g ON g.id = t.together WHERE +t.hub = ?1 AND t.together IN (SELECT value FROM json_each(?2))`).bind(hub, JSON.stringify(sessions))
       .all<{person: string; together: string; lead: string; item: string; lead_started: number; starter: string; device: string | null}>();
     for (const link of links.results) {const key = `${link.together}/${link.lead}/${link.item}/${link.lead_started}`; withOf.set(key, [...(withOf.get(key) ?? []), link.person]); starters.set(link.together, link.starter); if (link.device !== null) playedOn.set(key, link.device);}
   }
@@ -3027,11 +3028,13 @@ async function routed(request: Request, env: Env, url: URL, ctx?: ExecutionConte
       }
       const watchlist = taps.results.filter(tap => !dropped.has(tap) && tap.title && tap.at > from).slice(0, 200);
       const downloads = downs.results.map(({last, reads, furthest, open, size, version, source, played: _, after: __, after_at: ___, ...row}) => ({...row, ...(version ? {version} : {}), ...(source ? {source} : {}), ...endOf({last, reads, furthest, open, size})}));
-      // What is kept from before this week, in the same scope: the newest of it, or with none, the earliest of all.
-      const mine = within(whose, 'person', 3), kept = await env.DB.prepare(`SELECT max(at) AS older, (SELECT min(at) FROM (
-        SELECT min(updated) AS at FROM sittings WHERE hub = ?1 ${mine} UNION ALL SELECT min(at) FROM fetches WHERE hub = ?1 AND title IS NOT NULL ${mine}
+      // What is kept from before this week, in the same scope: the newest of it, or with none, the earliest of all. The whole hub's by
+      // the first entry of an index in time order (the downloads' by the one of titled ones alone: a hub's oldest were noted untitled);
+      // some people's by their own sittings (`+`: in time order, the hub's would be walked until one is theirs: tests/plans.mjs).
+      const mine = within(whose, 'person', 3), own = mine ? '+' : '', kept = await env.DB.prepare(`SELECT max(at) AS older, (SELECT min(at) FROM (
+        SELECT min(${own}updated) AS at FROM sittings WHERE hub = ?1 ${mine} UNION ALL SELECT min(at) FROM fetches ${mine ? '' : 'INDEXED BY fetches_titled_at '}WHERE hub = ?1 AND title IS NOT NULL ${mine}
         UNION ALL SELECT min(at) FROM watchlist_taps WHERE hub = ?1 ${mine} UNION ALL SELECT min(created) FROM devices WHERE hub = ?1 ${mine})) AS oldest FROM (
-        SELECT max(updated) AS at FROM sittings WHERE hub = ?1 AND updated <= ?2 ${mine} UNION ALL SELECT max(at) FROM fetches WHERE hub = ?1 AND at <= ?2 AND title IS NOT NULL ${mine}
+        SELECT max(${own}updated) AS at FROM sittings WHERE hub = ?1 AND ${own}updated <= ?2 ${mine} UNION ALL SELECT max(at) FROM fetches WHERE hub = ?1 AND at <= ?2 AND title IS NOT NULL ${mine}
         UNION ALL SELECT max(at) FROM watchlist_taps WHERE hub = ?1 AND at <= ?2 ${mine} UNION ALL SELECT max(created) FROM devices WHERE hub = ?1 AND created <= ?2 ${mine})`)
         .bind(...(whose ? [who.hub.id, from, whoseOf(whose)] : [who.hub.id, from])).first<{older: number | null; oldest: number | null}>();
       const before = kept?.older ? {older: kept.older} : kept?.oldest ? {oldest: kept.oldest} : {};

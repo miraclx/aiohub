@@ -947,8 +947,9 @@ export async function notMe(env: Env, hub: string, person: string, item: string,
    here stopped, else none. Their MDBList follows their server, as for any change there. Their Trakt: notMe. */
 interface Gone {started: number; updated: number; position: number; parts: string | null; reached: number; duration: number; over: number; together: string; was_played: number | null; was_at: number | null}
 async function putBack(env: Env, hub: string, person: string, item: string, gone: Gone) {
+  // (`+s.updated`: by the key, the title's own sittings, never the hub's newest first: tests/plans.mjs.)
   const rest = (await env.DB.prepare(`SELECT s.updated, s.position, s.parts, s.reached, EXISTS (SELECT 1 FROM together_plays t WHERE t.hub = s.hub AND t.person = s.person AND t.item = s.item AND t.started = s.started AND t.together = ?4) AS same
-    FROM sittings s WHERE s.hub = ?1 AND s.person = ?2 AND s.item = ?3 AND s.undone = 0 ORDER BY s.updated DESC`).bind(hub, person, item, gone.together).all<{updated: number; position: number; parts: string | null; reached: number; same: number}>()).results;
+    FROM sittings s WHERE s.hub = ?1 AND s.person = ?2 AND s.item = ?3 AND s.undone = 0 ORDER BY +s.updated DESC`).bind(hub, person, item, gone.together).all<{updated: number; position: number; parts: string | null; reached: number; same: number}>()).results;
   if (rest.some(one => one.updated > gone.updated)) return;
   const seat = await seatFor(env, hub, person, '', '');
   if (!seat) return;
@@ -1185,8 +1186,9 @@ function removal(targets: Target[]) {
 const keyOf = (target: Target) => 'movie' in target ? (target.movie.ids.tmdb ? whereKey('movie', target.movie.ids.tmdb) : '') : target.show.ids.tmdb ? whereKey('show', target.show.ids.tmdb, target.episode.season, target.episode.number) : '';
 async function unmarked(env: Env, hub: string, seat: Seat, given: string, when = Date.now(), where = {place: '', net: ''}) {
   const item = canonical(given);
-  // With the title: what Trakt was last told of it and when, and the latest thing here for it (a tick alone is parts "marked").
-  const at = now(), row = await env.DB.prepare(`SELECT title, detail, art, ids, scrobbled, scrobbled_at, (SELECT s.parts || '@' || s.updated FROM sittings s WHERE s.hub = plays.hub AND s.person = plays.person AND s.item = plays.item AND s.undone = 0 ORDER BY s.updated DESC LIMIT 1) AS last
+  // With the title: what Trakt was last told of it and when, and the latest thing here for it (a tick alone is parts "marked"). (`+`:
+  // by the key, the title's own sittings, never the hub's newest first until one is this title: tests/plans.mjs.)
+  const at = now(), row = await env.DB.prepare(`SELECT title, detail, art, ids, scrobbled, scrobbled_at, (SELECT s.parts || '@' || s.updated FROM sittings s WHERE s.hub = plays.hub AND s.person = plays.person AND s.item = plays.item AND s.undone = 0 ORDER BY +s.updated DESC LIMIT 1) AS last
     FROM plays WHERE hub = ? AND person = ? AND item = ?`).bind(hub, seat.person, item).first<{title: string; detail: string; art: string; ids: string | null; scrobbled: string | null; scrobbled_at: number | null; last: string | null}>();
   // A tick the hub sent to Trakt and nothing since: the latest sitting is that tick alone, made as Trakt was told (within a minute).
   // `tick`: when the tick was made here, which is the moment its play on Trakt is dated (the call is made up as the tick is noted).
@@ -1260,7 +1262,8 @@ async function calledBy(seat: Seat, item: string) {
 /* What a title was called when its file was noted (fetched, below, asks once): for a play its server would not name when it was
    reported (note). null when none was. */
 async function namedBefore(env: Env, hub: string, person: string, item: string) {
-  const row = await env.DB.prepare("SELECT title, detail, art FROM fetches WHERE hub = ? AND person = ? AND item = ? AND title IS NOT NULL AND title != '' ORDER BY last DESC LIMIT 1").bind(hub, person, idOf(item)).first<{title: string; detail: string | null; art: string | null}>().catch(() => null);
+  // (`+last`: by the key, the title's own downloads, never the hub's newest first until one is this title: tests/plans.mjs.)
+  const row = await env.DB.prepare("SELECT title, detail, art FROM fetches WHERE hub = ? AND person = ? AND item = ? AND title IS NOT NULL AND title != '' ORDER BY +last DESC LIMIT 1").bind(hub, person, idOf(item)).first<{title: string; detail: string | null; art: string | null}>().catch(() => null);
   return row ? {about: {} as About, title: row.title, detail: row.detail ?? '', art: row.art ?? ''} : null;
 }
 /* A title's file asked for by an app (migration 0028): noted per person, title and device, in the background. Every play asks for
@@ -1314,8 +1317,9 @@ function reachOf(range: string | null): {reach: number; open: boolean} {
 const idOf = (id: string) => canonical(id).toLowerCase().replace(/-/g, '');
 const sourceOf = (id: string) => /^\w{1,80}$/.test(idOf(id)) ? idOf(id) : '';
 /* When a title last had a play report from this person, on any device (its latest sitting's last report; a tick alone is no report),
-   as SQL over the three parameters named: by the index sittings_title (migration 0081), so it reads that title's sittings alone. */
-const lastReport = (hub: string, person: string, item: string) => `(SELECT max(s.updated) FROM sittings s WHERE s.hub = ${hub} AND s.person = ${person} AND CAST(replace(lower(s.item), '-', '') AS TEXT) = CAST(${item} AS TEXT) AND s.undone = 0 AND coalesce(s.parts, '') <> 'marked')`;
+   as SQL over the three parameters named: by the index sittings_title (migration 0081), so it reads that title's sittings alone
+   (`+s.updated`: a bare max() would walk the hub's sittings newest first, by sittings_recent, until one is this title: tests/plans.mjs). */
+const lastReport = (hub: string, person: string, item: string) => `(SELECT max(+s.updated) FROM sittings s WHERE s.hub = ${hub} AND s.person = ${person} AND CAST(replace(lower(s.item), '-', '') AS TEXT) = CAST(${item} AS TEXT) AND s.undone = 0 AND coalesce(s.parts, '') <> 'marked')`;
 async function fetched(env: Env, hub: string, seat: Seat, id: string, asked: boolean, when: number, where: {place: string; net: string}, range: string | null, played: Promise<Played>) {
   const item = idOf(id), key = `${hub}/${seat.person}/${item}/${seat.on}/${asked ? 1 : 0}`, stamp = Math.floor(when / 1000), whole = fromStart(range), {reach, open} = reachOf(range);
   const known = fetchedAt.get(key);
@@ -1904,7 +1908,8 @@ async function keepPair(env: Env, seat: Seat, item: string, pair: Pair | null) {
   pairs.set(pairAt(seat, item), {pair, at: now(), read: now()});
   const write = pair ? env.DB.prepare('INSERT INTO rows_cache (hub, person, kind, at, items) VALUES (?1, ?2, ?3, ?4, ?5) ON CONFLICT (hub, person, kind) DO UPDATE SET at = excluded.at, items = excluded.items').bind(seat.hub, seat.person, FIRST(item), now(), JSON.stringify(pair))
     : env.DB.prepare('DELETE FROM rows_cache WHERE hub = ? AND person = ? AND kind = ?').bind(seat.hub, seat.person, FIRST(item));
-  const tidy = Math.random() < 0.02 ? [env.DB.prepare("DELETE FROM rows_cache WHERE hub = ? AND kind LIKE 'first:%' AND at < ?").bind(seat.hub, now() - 7 * 86400)] : [];
+  // (The kinds as a range, so the index reads only the hub's first-version rows: a LIKE reads every row of the hub.)
+  const tidy = Math.random() < 0.02 ? [env.DB.prepare("DELETE FROM rows_cache WHERE hub = ? AND kind >= 'first:' AND kind < 'first;' AND at < ?").bind(seat.hub, now() - 7 * 86400)] : [];
   await env.DB.batch([write, ...tidy]).catch(() => null);
 }
 /* The stream address kept for each version, so a play goes on when the person's server forgets it. When their AIOMetadata restarts it

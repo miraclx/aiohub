@@ -9,10 +9,15 @@
 //   SEARCH <table> USING AUTOMATIC INDEX  an index the database builds for this one statement, from every row of the table.
 // Fine: SEARCH by an index (its key or a range of it), a virtual table (json_each), a subquery's or a WITH's own rows, and a
 // TEMP B-TREE (a sort of the rows already found). A table's plan is the same whatever the values: there are no statistics (no
-// ANALYZE), so the database chooses by the schema alone, as it does on a fresh copy. A SEARCH by an index's hub alone (every row of
-// one hub: the 22 Dec case) passes here; the tests that count what a page read (worker/reads.ts, `log`) are what hold those.
+// ANALYZE), so the database chooses by the schema alone, as it does on a fresh copy.
 // The few that may read a whole table are below, each with why: SMALL (a table that stays small for a whole copy) and ALLOWED (one
 // statement that reads a growing table whole on purpose).
+// And every row of one hub, the 22 Dec case itself: `SEARCH <table> USING INDEX <index> (hub=?)`, an index used by its hub alone, so
+// the database reads the hub's every row of the table (or walks them in the index's order until one fits the rest), however many it
+// returns. That fails the part too, for a table that grows with use, unless the table keeps few rows a hub (HUB_SMALL) or the
+// statement has its reason (HUB_WIDE). A new one gets a narrower index, in a new migration, or a narrower key in the query: often a
+// `+` before a column (`ORDER BY +updated`, `max(+updated)`), so the database stops walking an index by time for its order and
+// takes the key the rest of the statement gives (worker/trakt.ts, stopQuiet).
 import assert from 'node:assert/strict';
 import {writeFileSync} from 'node:fs';
 import {PORT, query} from './local.mjs';
@@ -78,11 +83,73 @@ export function wholeOf(statements, tables) {
   }
   return [...found];
 }
+/* Each read of every row of one hub in a plan: a SEARCH whose only key is the hub (the name the plan uses, the index: none for a
+   table's own primary key without a rowid). */
+export function hubReads(plan) {
+  return plan.flatMap(({detail}) => {
+    const match = /^SEARCH (\S+) USING (?:COVERING )?(?:INDEX (\S+)|(?:INTEGER )?PRIMARY KEY) \(hub=\?\)$/.exec(detail);
+    return match ? [{name: match[1], index: match[2], detail}] : [];
+  });
+}
+// Tables of which a hub keeps few rows however long it is used: a row or a few for each person, or each circle, or kept days, not
+// months. Reading all of one hub's costs a few dozen rows. (The counts: prod's one hub on 26 Dec 2026, 17 people, 40 days old.)
+export const HUB_SMALL = {
+  devices: 'the apps signed in, at most 30 a person (worker/front.ts, MOST_DEVICES), the least lately seen let go: 61 rows',
+  secrets: 'a few a person (their app password, keys, setups) and a few for the hub: 156 rows',
+  server_history: 'one row a person: their own server\'s history kept to make their setup again: 17 rows',
+  drift: 'one row a person: their last daily check: 2 rows',
+  years: 'one row a person a year: 17 rows',
+  trakt_outbox: 'a queue: a call goes from it once Trakt takes it, so it holds only what waits: 0 rows',
+  stream_counts: 'one row a day, 14 days kept (worker/servers.ts, STREAMS_KEEP): 15 rows',
+  server_trouble: 'a server\'s spans of trouble, 3 days kept (worker/servers.ts, KEEP_SPANS): 7 rows',
+  circles: 'a few a hub: 4 rows',
+  circle_members: 'a row for each person in each circle: 14 rows',
+  circle_managers: 'a row for each manager of each circle: 3 rows',
+  circle_invites: 'the invites not yet taken: 0 rows',
+  circle_links: 'a circle\'s sign-in links: 4 rows',
+  circle_gates: 'a TV\'s sign-in to a circle in progress, 30 minutes, the ended ones gone before each new one: 57 rows',
+  circle_seen: 'one row a person a circle TV: 0 rows',
+  circle_logins: 'a circle’s usernames from before a rename, kept 30 days: a few a hub',
+  person_pins: 'one row a person with a PIN: 3 rows',
+  person_passkeys: 'a few a person: 7 rows',
+  pushes: 'one row a browser with notifications on: 7 rows',
+};
+// Statements that read every row of one hub on purpose, of a table that grows with use: [the statement, its table ('*' for any),
+// why]. Each is matched from its start.
+export const HUB_WIDE = [
+  [/^DELETE FROM \w+ WHERE hub = \?( OR account = \?)?$/, '*', 'removing a hub: every row of it goes, once'],
+  [/^DELETE FROM \w+ WHERE hub = \? AND person = \?$/, '*', 'removing someone from the hub: every row of theirs goes, once; a table with no index by person reads the hub\'s'],
+  [/^SELECT rowid AS _at, .* FROM \w+ WHERE hub = \?1 AND rowid > \?2 /, '*', "a backup, which the manager asks for by hand (worker/backup.ts, backupPage): every row of the hub by design, 1,000 a page (each page reads them again for their order: prod's largest, sent, 5,124 rows, about 31,000 a backup)"],
+  [/^SELECT \(SELECT count\(\*\) FROM groups WHERE hub = \?1\) AS groups, /, 'plays', 'once a restore (worker/api.ts): how many plays it brought in'],
+  ...['sittings', 'fetches', 'watchlist_taps'].map(table => [/^SELECT max\(at\) AS older, \(SELECT min\(at\) FROM \( SELECT min\(updated\) AS at FROM sittings WHERE hub = \?1 UNION ALL /, table,
+    "Activity's earliest of the whole hub's (worker/api.ts): min() by an index in time order reads its first entry alone (the downloads' by the one of titled ones)"]),
+  [/^DELETE FROM pick_days WHERE hub IN \(SELECT id FROM hubs\) AND day < \?$/, 'pick_days', "once a day (worker/forget.ts): each hub's days of picks past 60, a row a person a day: 234 rows"],
+  [/^DELETE FROM together_plays WHERE hub = \? AND started < \?$/, 'together_plays', "on 1 in 50 play reports (worker/front.ts, tidy): the hub's plays together past 180 days: 38 rows"],
+  [/^DELETE FROM together_people WHERE hub = \? AND invited < \?$/, 'together_people', "with the one above: the hub's sessions' people past 180 days: 26 rows"],
+  [/^SELECT f\.person, f\.device, \(SELECT max\(s\.updated\) FROM sittings s /, 'sittings', "an app that stopped reporting (worker/api.ts, silentQuery): its last report is looked for only for an app with plays it did not report on 3 days of the week, the hub's sittings newest first back to that device's last one; by the person's own sittings it would read every one of theirs each time (tests/api.test.mjs holds it under 80 rows for someone with hundreds)"],
+  [/^SELECT o\.person AS id, count\(DISTINCT m\.together\) AS times FROM together_plays m /, 'together_people', "a year in review, once a person a year (worker/year.ts): whom they watched with most"],
+];
+/* Each read of every row of one hub of a growing table that has no reason here (HUB_SMALL, HUB_WIDE), as one line as wholeOf's. The
+   table is the index's, where the plan names one (a name like `c` can be an alias of two tables in one statement). */
+export function hubWideOf(statements, tables, indexes = new Map()) {
+  const found = new Set();
+  for (const {sql, calls, most, plan} of statements) for (const read of hubReads(plan ?? [])) {
+    for (const table of indexes.has(read.index) ? [indexes.get(read.index)] : tablesOf(read.name, sql, tables)) {
+      if (SMALL[table] || HUB_SMALL[table] || HUB_WIDE.some(([pattern, allowed]) => (allowed === '*' || allowed === table) && pattern.test(sql))) continue;
+      found.add(`${table}: ${read.detail} (ran ${calls}, most rows read ${most}): ${sql.slice(0, 400)}`);
+    }
+  }
+  return [...found];
+}
 /* The check, at the end of a part (node:test's `after`, or the browser part's last step). */
 export async function indexed() {
   const statements = await (await fetch(`http://127.0.0.1:${PORT}/api/__test/plans`)).json();
-  const tables = new Set(query("SELECT name FROM sqlite_master WHERE type = 'table'")[0].results.map(row => row.name));
+  const schema = query("SELECT type, name, tbl_name FROM sqlite_master WHERE type IN ('table', 'index')")[0].results;
+  const tables = new Set(schema.filter(row => row.type === 'table').map(row => row.name)), indexes = new Map(schema.filter(row => row.type === 'index').map(row => [row.name, row.tbl_name]));
   try {writeFileSync(LOG.replace(/-dev\.log$/, '-plans.json'), JSON.stringify(statements, null, 1));} catch {/* the logs' folder is not needed for the check */}
-  const found = wholeOf(statements, tables);
-  assert.deepEqual(found, [], `${PART}: ${found.length} whole reads of a table that grows with use, in the ${statements.length} queries it ran (tests/plans.mjs: each needs an index, in a new migration, or a reason in SMALL or ALLOWED):\n${found.join('\n')}`);
+  const found = wholeOf(statements, tables), hubWide = hubWideOf(statements, tables, indexes);
+  assert.deepEqual([...found, ...hubWide], [], [
+    found.length && `${PART}: ${found.length} whole reads of a table that grows with use, in the ${statements.length} queries it ran (tests/plans.mjs: each needs an index, in a new migration, or a reason in SMALL or ALLOWED):\n${found.join('\n')}`,
+    hubWide.length && `${PART}: ${hubWide.length} reads of every row of one hub, of a table that grows with use, in the ${statements.length} queries it ran (tests/plans.mjs: each needs a narrower index, in a new migration, or a narrower key in the query, or a reason in HUB_SMALL or HUB_WIDE):\n${hubWide.join('\n')}`,
+  ].filter(Boolean).join('\n'));
 }

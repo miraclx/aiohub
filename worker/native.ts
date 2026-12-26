@@ -680,7 +680,8 @@ async function switching(env: Env, hub: string, origin: string, also: string[], 
   const writes = [writeRows(env, hub, sealed),
     env.DB.prepare("DELETE FROM secrets WHERE hub = ?1 AND (owner, kind) IN (SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]') FROM json_each(?2))").bind(hub, JSON.stringify(gone)),
     ...(players.length ? [
-      env.DB.prepare(`UPDATE kept SET setup = j.now FROM ${pairs} WHERE kept.hub = ?1 AND kept.person = j.person AND kept.setup = j.was`).bind(hub, JSON.stringify(moved)),
+      // (`person IN`: by the key, those people's copies alone, never the hub's every one.)
+      env.DB.prepare(`UPDATE kept SET setup = j.now FROM ${pairs} WHERE kept.hub = ?1 AND kept.person IN (SELECT json_extract(value, '$[0]') FROM json_each(?2)) AND kept.person = j.person AND kept.setup = j.was`).bind(hub, JSON.stringify(moved)),
       env.DB.prepare(`UPDATE kept_people SET setup = j.now FROM ${pairs} WHERE kept_people.hub = ?1 AND kept_people.person = j.person AND kept_people.setup = j.was`).bind(hub, JSON.stringify(moved)),
       env.DB.prepare("UPDATE OR REPLACE sent SET play = 'x:' || play, item = NULL WHERE hub = ?1 AND person IN (SELECT value FROM json_each(?2)) AND place = 'here' AND play NOT LIKE 'u:%' AND play NOT LIKE 'x:%'").bind(hub, JSON.stringify(players)),
       startAll(env, hub, players, 'move'), switchedAll(env, hub, players, 'none', time * 1000)] : [])];

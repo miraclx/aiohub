@@ -72,9 +72,12 @@ an `input` over 8 KB now and then stops partway through the pipe and both sides 
 within a minute fails, naming it.
 
 Each part ends by asking its database how it would run every query the part’s Worker sent it (`tests/plans.mjs`, through
-`/api/__test/plans`). A query that reads a whole growing table fails the part, naming the query and the table. Give it an
-index in a new migration, or, when reading it all is right, add it to the check’s list with the reason. One such query on
-every page or every minute can use up the Free plan’s 5,000,000 rows read in a day (learned:D-CO-3).
+`/api/__test/plans`). A query that reads a whole growing table fails the part, naming the query and the table, and so does
+one that reads every row of one hub of it (`SEARCH … USING INDEX … (hub=?)`: an index used by its hub alone). Give it a
+narrower index in a new migration, or the narrower key it already has (a `+` before a time column, as `ORDER BY +updated`,
+stops the database walking the hub’s rows in time order), or, when reading it all is right, add it to the check’s lists
+with the reason. One such query on every page or every minute can use up the Free plan’s 5,000,000 rows read in a day
+(learned:D-CO-3).
 
 ## What a running copy keeps
 

@@ -914,10 +914,19 @@ notifications, GR the source graph, AD stream addons, TS the test suite, VR the 
   holds only what waits, a fold done once ever), each with its reason. A new query is checked by the first test that runs it; a scan
   found gets an index, and goes on a list only when reading it all is right. Put in on 25 Dec, it found four statements doing it on
   every run of them (the minute counts' and trouble spans' trims, failover's look at the last minutes' failure marks, the years held
-  on Home), each given an index (migration 0116). A read by an index's hub alone (every row of one hub, the 22 Dec case itself) shows
-  as a search and passes: that is left to the tests that count what a page read (worker/reads.ts, `log`).
-- Code: `tests/plans.mjs` (SMALL, ALLOWED, wholeOf), `tests/entry.ts` (/api/__test/plans, the step route), `worker/reads.ts` (ran),
-  `tests/api.test.mjs`, `tests/aiom.test.mjs`, `tests/browser.mjs`, `migrations/0116_scan_indexes.sql`
+  on Home), each given an index (migration 0116).
+- Amended 26 Dec, by the owner: every row of one hub, the 22 Dec case itself, fails the part too. That shows as a search, not a scan
+  (`SEARCH <table> USING INDEX <index> (hub=?)`: an index used by its hub alone), so it had passed; now it fails on a table that
+  grows with use unless the table keeps few rows a hub (HUB_SMALL: a row or a few a person or a circle, or kept days, each with prod's
+  count) or the statement has its reason (HUB_WIDE: removing a hub or a person, a backup by hand, a min() that reads an index's first
+  entry, a prune once a day or on 1 in 50 play reports, a year in review). Of the 118 such statements the suite ran on 26 Dec, 104
+  were fine and 14 needed narrowing: two indexes (watchlist taps by person, sessions by who started them: migration 0117), and nine
+  queries given the key they already had, mostly by a `+` before a time column, as `max(+updated)` and `ORDER BY +updated`: with an index by hub and time, the
+  database chose to walk the hub's rows newest first, for the order or the max(), until one was the person's or the title's, and for a
+  title not played lately that was every row of the hub. Where the narrower key is there, the query is narrowed, never listed.
+- Code: `tests/plans.mjs` (SMALL, ALLOWED, wholeOf; HUB_SMALL, HUB_WIDE, hubWideOf), `tests/entry.ts` (/api/__test/plans, the step
+  route), `worker/reads.ts` (ran), `tests/api.test.mjs`, `tests/aiom.test.mjs`, `tests/browser.mjs`, `migrations/0116_scan_indexes.sql`,
+  `migrations/0117_hubwide_indexes.sql`
 
 ## Failover
 

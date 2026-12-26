@@ -18,6 +18,11 @@ Newest first. Dates are the commit dates on `main`.
   choosing who’s watching, still signed in to the circle, so the next person picks their profile without the circle’s password; Priya
   stays signed in on their own devices. It’s quiet: nobody gets a notification. Everyone else in the circle still sees only whether a TV is on them.
   learned:D-PE-10, D-PE-11.
+- The hub reads less of its database as it is used. Some of its looks read every row it keeps of everyone's viewing, or of
+  everyone's watchlist taps, to find one person's or one title's: the latest viewing of a title, when an app last reported, a
+  show's drop from a watchlist, who you last watched with, the start of Activity for one person. Each now reads only that person's
+  or that title's, so they stay quick and cheap however long the hub is used. That leaves more of the Free plan's daily database
+  reads for watching. learned:D-CO-3.
 - Two TVs that report the same device can no longer sign each other out of a circle. Some apps tell the hub they are the same device
   from every install, and a profile picked on one TV could have taken over another TV of the circle, or your own app signing in could
   have signed a shared TV out. Each TV of a circle is now known by its own sign-in to it, so picking, switching and going back to the
