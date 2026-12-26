@@ -123,6 +123,8 @@ export const HUB_WIDE = [
   [/^SELECT \(SELECT count\(\*\) FROM groups WHERE hub = \?1\) AS groups, /, 'plays', 'once a restore (worker/api.ts): how many plays it brought in'],
   ...['sittings', 'fetches', 'watchlist_taps'].map(table => [/^SELECT max\(at\) AS older, \(SELECT min\(at\) FROM \( SELECT min\(updated\) AS at FROM sittings WHERE hub = \?1 UNION ALL /, table,
     "Activity's earliest of the whole hub's (worker/api.ts): min() by an index in time order reads its first entry alone (the downloads' by the one of titled ones)"]),
+  [/^SELECT json_extract\(e\.value, '\$\.a'\) AS a, count\(DISTINCT v\.item\) AS n FROM versions v, json_each\(v\.items, '\$\.v'\) e WHERE v\.hub = \?1 AND v\.at > \?2 /, 'versions',
+    "Sources' counts (worker/found.ts), when whoever runs the hub opens Hub → Sources: versions are kept 30 days (VERSIONS_KEEP), so the hub's rows are the window it counts: 5 rows on prod"],
   [/^DELETE FROM pick_days WHERE hub IN \(SELECT id FROM hubs\) AND day < \?$/, 'pick_days', "once a day (worker/forget.ts): each hub's days of picks past 60, a row a person a day: 234 rows"],
   [/^DELETE FROM together_plays WHERE hub = \? AND started < \?$/, 'together_plays', "on 1 in 50 play reports (worker/front.ts, tidy): the hub's plays together past 180 days: 38 rows"],
   [/^DELETE FROM together_people WHERE hub = \? AND invited < \?$/, 'together_people', "with the one above: the hub's sessions' people past 180 days: 26 rows"],
