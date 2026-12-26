@@ -51,7 +51,7 @@ import {FORMAT, VERSION} from '../src/backup';
 import {forgetAnswers} from './source';
 import {A_TEST, TURNED_ON, cleanDevice, drop as dropPush, keep as keepPush, labelOf, publicKey, pushTo, sentOf, turnedOff} from './push';
 import {readsOf, readsQuery} from './reads';
-import {HUB, added as addedToday, budgetOf, busyOf, busyQuery, countAs, hubAdded, hubToday, limitOf, pastOf, rateAsk, ratedAs, shareOf, tenth, today, todayOf} from './requests';
+import {HUB, added as addedToday, budgetOf, busyOf, busyQuery, countAs, hubAdded, hubToday, limitOf, paceOf, pastOf, rateAsk, ratedAs, shapeAsk, shapedAs, shareOf, tenth, today, todayOf} from './requests';
 import type {CountRow} from './requests';
 import type {Env} from './util';
 import {keepZone, knownZone, yearOf} from './year';
@@ -985,7 +985,7 @@ async function state(env: Env, given: Who) {
   // Every Home in the hub kept as its changes before a page reads it, so the page only ever works on those (homes.ts).
   const who = await unsettledIn(env, given.hub.id, given.hub.data) ? {...given, hub: {...given.hub, data: await settle(env, given.hub.id)}} : given;
   const hub = who.hub, data = JSON.parse(hub.data) as HubData, mine = who.person;
-  const [groups, people, devices, owner, ready, keys, passkeys, traktLinks, listKeys, jobs, plays, picked, shelves, seeNows, syncs, waits, tolds, favs, passkeyCounts, levels, counts, rate, shares, trouble, kept, streamed, owedRows, silentRows, signinRows, readRows, appRows, pushRows, circleRows, memberRows, managerRows, inviteRows, pinRows, addonRows, tvRows, tvSeenRows, pinWaitRows, ownCount, ownRefused, ...queued] = await env.DB.batch([
+  const [groups, people, devices, owner, ready, keys, passkeys, traktLinks, listKeys, jobs, plays, picked, shelves, seeNows, syncs, waits, tolds, favs, passkeyCounts, levels, counts, rate, shaped, shares, trouble, kept, streamed, owedRows, silentRows, signinRows, readRows, appRows, pushRows, circleRows, memberRows, managerRows, inviteRows, pinRows, addonRows, tvRows, tvSeenRows, pinWaitRows, ownCount, ownRefused, ...queued] = await env.DB.batch([
     env.DB.prepare('SELECT id, name, data, version FROM groups WHERE hub = ? ORDER BY created, id').bind(hub.id),
     mine ? env.DB.prepare('SELECT id, grp, name, data, joined, paused, version, theme, accent FROM people WHERE hub = ? AND id = ?').bind(hub.id, mine) : env.DB.prepare('SELECT id, grp, name, data, joined, paused, version, created, left_at, together_open FROM people WHERE hub = ? ORDER BY created, id').bind(hub.id),
     mine ? env.DB.prepare('SELECT ref, person, app, name, seen, place, net, circle FROM devices WHERE hub = ? AND person = ? ORDER BY seen DESC').bind(hub.id, mine) : env.DB.prepare('SELECT ref, person, app, name, seen, place, net, circle FROM devices WHERE hub = ? ORDER BY seen DESC').bind(hub.id),
@@ -1060,6 +1060,9 @@ async function state(env: Env, given: Who) {
     // Requests per hour of watching on this hub lately (requests.ts, rateAsk: kept ten minutes by each running copy), for what a daily limit buys: one number, the same for
     // everyone on the hub.
     rateAsk(env, hub.id),
+    // The shape of this hub's day, its last week hour by hour (requests.ts, shapeAsk: kept for the day by each running copy), for Today's
+    // pace: the manager's own view only.
+    mine ? env.DB.prepare('SELECT 1 WHERE 0') : shapeAsk(env, hub.id),
     // The lists people here shared with the hub (shared.ts): each person's Home lists everyone else's.
     sharesQuery(env, hub.id),
     // Trouble at the hub's two servers lately (servers.ts), for the manager's Servers card and People.
@@ -1235,8 +1238,9 @@ async function state(env: Env, given: Who) {
       // For the manager: the budget they set under General (0 for none), the site's allowance (DAILY_REQUESTS, 0 for none), and
       // today's requests here so far, by app and by person (requests.ts, todayOf).
       // With them, what was added to the hub's budget for today (`extra`), and whether the hub reached it (`reached`: requests.ts, the cap;
-      // Needs a look's hub line), by the same count the gate goes by.
-      ...(mine ? {} : (total => ({budget: data.budget ?? 0, allowance: allowance(env), today: {...todayOf(counts.results as CountRow[], hub.id, new Set(persons.map(row => row.id))), ...(total.extra ? {extra: total.extra} : {})}, ...(budget > 0 && total.count >= budget + total.extra ? {reached: true} : {})}))(hubToday(counts.results as CountRow[], hub.id))),
+      // Needs a look's hub line), by the same count the gate goes by; and today's pace against that budget (`pace`: requests.ts, paceOf;
+      // null without a budget or before enough of the day is done).
+      ...(mine ? {} : (total => ({budget: data.budget ?? 0, allowance: allowance(env), today: {...todayOf(counts.results as CountRow[], hub.id, new Set(persons.map(row => row.id))), ...(total.extra ? {extra: total.extra} : {}), pace: budget > 0 ? paceOf(shapedAs(env, hub.id, shaped), total.count, budget + total.extra) : null}, ...(budget > 0 && total.count >= budget + total.extra ? {reached: true} : {})}))(hubToday(counts.results as CountRow[], hub.id))),
       // For the manager, when there was any: the spans of trouble at the hub's AIOStreams and AIOMetadata servers that ended in the
       // last two days (servers.ts), each with when it started and last saw trouble (unix seconds), and its calls and failures.
       // Each with its server's name, as the uptime tracker gives it (else its host), for Needs a look's line on it (src/data.ts, hubNeedsOf).

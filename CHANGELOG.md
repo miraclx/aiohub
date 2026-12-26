@@ -23,6 +23,11 @@ Newest first. Dates are the commit dates on `main`.
   show's drop from a watchlist, who you last watched with, the start of Activity for one person. Each now reads only that person's
   or that title's, so they stay quick and cheap however long the hub is used. That leaves more of the Free plan's daily database
   reads for watching. learned:D-CO-3.
+- Today now shows where the day is heading. Once enough of the day has gone by to tell, a faint stretch on its bar shows where today
+  will end if the rest of the day goes the way your hub’s days usually do, and if that is past the budget, one line says when: “At
+  today’s pace, it runs out in about 5 hours.” It goes by your own hub’s week hour by hour, so a quiet morning before a busy evening
+  isn’t mistaken for a quiet day; a new hub starts from an even day until it has a few days of its own. What you added for today
+  counts. learned:D-CO-4.
 - Two TVs that report the same device can no longer sign each other out of a circle. Some apps tell the hub they are the same device
   from every install, and a profile picked on one TV could have taken over another TV of the circle, or your own app signing in could
   have signed a shared TV out. Each TV of a circle is now known by its own sign-in to it, so picking, switching and going back to the

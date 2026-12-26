@@ -153,10 +153,15 @@ and anything already playing runs to its end.
 
 <img src="images/today.png" width="640" alt="Today: about 310 of 20,000 requests used, by app and by person">
 
-**Today**, under **Hub → Status**, shows what the hub has used today, by app and by person. At its foot is the **daily budget**: the
-most the hub may use in a day. Once the budget is reached, nothing new plays for anyone until midnight UTC, and Needs a look offers
-Add 10% today for the whole hub. With no budget set there is no cap, and daily limits can’t be set. A new hub starts at 20,000
-requests a day; once you change it, or clear it for no budget, **Changed · reset** beside it puts 20,000 back.
+**Today**, under **Hub → Status**, shows what the hub has used today, by app and by person. Once enough of the day has gone by to
+tell, a faint stretch on its bar shows where today will end if the rest of the day goes the way your hub’s days usually do. It knows
+your hub’s evenings from the last week, so a quiet morning doesn’t look like a quiet day. If that is more than the budget, a line says
+so: “At today’s pace, it runs out in about 5 hours.” That leaves time to raise the budget or ask someone to ease off.
+
+At its foot is the **daily budget**: the most the hub may use in a day. Once the budget is reached, nothing new plays for anyone
+until midnight UTC, and Needs a look offers Add 10% today for the whole hub. With no budget set there is no cap, and daily limits
+can’t be set. A new hub starts at 20,000 requests a day; once you change it, or clear it for no budget, **Changed · reset** beside it
+puts 20,000 back.
 
 ## Activity
 

@@ -771,7 +771,9 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](../c
   12.4 GB · Torrentio") sit behind one quiet ⋯ at the end of the line, which stays one line: hovered, they show in a small card over the page,
   moving nothing; pressed (or tapped), they unfold on their own line under it, and pressed again they fold.
 - **Today**, under Hub, Status: "What the hub has used today, and the most it may use." On top, "About 4,200 of 30,000 used today"
-  (without a budget, "About 4,200 today") with its bar and "Starts again in about 2 hours."; then by person, each against their own limit (Add 10% today
+  (without a budget, "About 4,200 today") with its bar and "Starts again in about 2 hours."; once enough of the day is done, the bar has a
+  faint stretch to where the day ends at today's pace, by the hub's own last week hour by hour, and when that is past the budget (with what
+  was added today), one line more: "At today’s pace, it runs out in about 5 hours." (learned:D-CO-4); then by person, each against their own limit (Add 10% today
   beside anyone near it or past it), then by app; at the foot, the daily budget and the daily limit each person starts with. Until
   "Show everyone, apps and the budget" is pressed, only those near their limit or past it are listed, and nothing else; near its budget or past it, all of it shows.
   A busy day is said on People once it passes about 60% of `DAILY_REQUESTS`, or of the free plan's 100,000 while it is unset.

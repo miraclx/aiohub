@@ -4429,6 +4429,75 @@ test('what a daily limit buys is said in hours of watching: the hub’s own requ
   assert.equal(await rate(), 857); assert.equal(await rate(guest), 857);
   sql("DELETE FROM requests_people; DELETE FROM sittings WHERE item LIKE 'rate-%'");
 });
+/* Today's pace (worker/requests.ts, paceOf; learned:D-CO-4): where the day ends if the rest of it goes as the hub's recent days went, hour
+   by hour, and when it passes the day's limit. */
+test('today’s pace follows the hub’s own day hour by hour: an evening-heavy week says a quiet afternoon ends far higher than a straight line would, and when it runs out; nothing before enough of the day; a straight line while there is little history', async () => {
+  const {shapeOf, doneBy, paceOf, HOURS, PACE_ENOUGH} = await bundled("export {shapeOf, doneBy, paceOf, HOURS, PACE_ENOUGH} from './worker/requests';"), {paceSaid} = await bundled("export {paceSaid} from './src/data';");
+  // A day as the hub counted it: `hours` by UTC hour, its count the same unless said.
+  const dayOf = (day, hours, n = hours.reduce((all, one) => all + one, 0)) => ({day, n, ...Object.fromEntries(HOURS.map((hour, at) => [hour, hours[at]]))});
+  // Evenings: 30 an hour to noon, 65 an hour to 18:00, 375 an hour after; 3,000 a day.
+  const evening = Array.from({length: 24}, (_, hour) => hour < 12 ? 30 : hour < 18 ? 65 : 375), week = ['2026-12-19', '2026-12-20', '2026-12-21'].map(day => dayOf(day, evening));
+  const shape = shapeOf(week), start = Date.parse('2026-12-22T00:00:00Z'), at = hours => start + hours * 3600_000, near = (a, b) => Math.abs(a - b) < 1e-9;
+  assert.ok(near(shape.reduce((all, one) => all + one, 0), 1)); assert.ok(near(shape[20], 375 / 3000));
+  assert.ok(near(doneBy(shape, 18 * 3600), 0.25)); assert.ok(near(doneBy(shape, 18.5 * 3600), 0.25 + 0.125 / 2));
+  // At noon only 12% of a usual day is done: too little to say anything, whatever the count.
+  assert.equal(paceOf(shape, 2000, 10_000, at(12)), null); assert.ok(PACE_ENOUGH > 0.12);
+  // At 18:00, 3,000 so far is a quarter of a usual day: the day ends near 12,000, where a straight line from 00:00 UTC says 4,000. Past a
+  // limit of 10,000 it runs out once five sixths of a usual day is done, at 22:40, in about 5 hours (4 h 40 min, to the nearest hour).
+  const busy = paceOf(shape, 3000, 10_000, at(18)); assert.equal(busy.end, 12_000); assert.ok(Math.abs(busy.out - at(22 + 40 / 60) / 1000) <= 1, JSON.stringify(busy));
+  assert.equal(paceSaid(busy.out, at(18) / 1000), 'At today’s pace, it runs out in about 5 hours.'); assert.equal(paceSaid(busy.out, at(22) / 1000), 'At today’s pace, it runs out in under an hour.');
+  // Under the limit: where it ends, and no moment. Already at it: no moment either (the hub reached it; Needs a look says so).
+  assert.deepEqual(paceOf(shape, 3000, 20_000, at(18)), {end: 12_000, out: null}); assert.deepEqual(paceOf(shape, 10_000, 10_000, at(18)), {end: 40_000, out: null});
+  // Add 10% today counts: the limit is the budget and what was added (11,000 and 1,100), and past 12,000 it no longer runs out.
+  assert.ok(paceOf(shape, 3000, 11_000, at(18)).out > 0); assert.deepEqual(paceOf(shape, 3000, 11_000 + 1100, at(18)), {end: 12_000, out: null});
+  // No budget: where it ends, never a moment.
+  assert.deepEqual(paceOf(shape, 3000, 0, at(18)), {end: 12_000, out: null}); assert.equal(paceOf(shape, 0, 10_000, at(18)), null);
+  // Days that say nothing of the shape are left out: one counted before the hours were kept (its hours hold little of its count), one
+  // with too few counted. With no days at all the shape is a straight line.
+  const flat = shapeOf([]); assert.ok(flat.every(one => near(one, 1 / 24)));
+  assert.deepEqual(shapeOf([...week, dayOf('2026-12-18', evening.map(one => one / 3), 5000), dayOf('2026-12-17', evening.map(() => 5))]), shape);
+  assert.deepEqual(shapeOf([dayOf('2026-12-18', evening.map(() => 0), 5000)]), flat);
+  // Little history: each of the three days missing counts as an even day. A new hub at 06:00 is a quarter done, and 1,000 so far ends
+  // near 4,000; at 03:00 an eighth, too little. One evening day moves it a third of the way to its own shape.
+  const fresh = paceOf(flat, 1000, 3000, at(6)); assert.equal(fresh.end, 4000); assert.ok(Math.abs(fresh.out - at(18) / 1000) <= 1, JSON.stringify(fresh)); assert.equal(paceOf(flat, 1000, 3000, at(3)), null);
+  const one = shapeOf([week[0]]); assert.ok(near(one[20], (375 / 3000 + 2 / 24) / 3)); assert.ok(near(doneBy(one, 18 * 3600), (0.25 + 2 * 18 / 24) / 3));
+});
+test('Today’s pace on the manager’s page: each counted request adds to its UTC hour too, the hub’s own last days give the shape, Add 10% today counts, a person sees none of it', async () => {
+  sql('DELETE FROM requests; DELETE FROM requests_people'); await offMidnight(300);
+  const {id} = sql(`SELECT id FROM hubs WHERE code = '${hub.code}'`)[0], dayOf = n => new Date(Date.now() - n * 86_400_000).toISOString().slice(0, 10), hour = () => new Date().getUTCHours();
+  const state = async (who = owner) => (await who('GET', '/api/state')).body.hub, hubAt = async budget => {const h = await state(); assert.equal((await owner('PUT', '/api/hub', {...h, budget, order: h.groups.map(one => one.id), v: h.v})).status, 200);};
+  // A counted request goes on its hour's column as on the day's count, in the same row.
+  const had = (await state()).budget, was = hour(); await idle();
+  const now = hour(), row = sql(`SELECT count, ${[...new Set([was, now])].map(at => `h${at}`).join(' + ')} AS hours FROM requests WHERE day = '${dayOf(0)}' AND hub = '${id}' AND app = 'site'`)[0];
+  assert.ok(row.count > 0 && row.hours === row.count, JSON.stringify(row));
+  // Three days before today, each half before this hour and half after it, none in it: by now half a usual day is done. A day from before
+  // the hours were kept, another hub's day and one older than the week change nothing.
+  const H = hour(), before = Array.from({length: H}, (_, at) => at), after = Array.from({length: 23 - H}, (_, at) => H + 1 + at);
+  const split = (hours, total) => Object.fromEntries(hours.map((at, n) => [`h${at}`, Math.floor(total / hours.length) + (n < total % hours.length ? 1 : 0)]));
+  const day = n => ({day: dayOf(n), count: (before.length ? 1000 : 0) + (after.length ? 1000 : 0), ...(before.length ? split(before, 1000) : {}), ...(after.length ? split(after, 1000) : {})});
+  const insert = (hubId, one) => sql(`INSERT INTO requests (hub, app, ${Object.keys(one).join(', ')}) VALUES ('${hubId}', 'Odin', ${Object.values(one).map(value => typeof value === 'string' ? `'${value}'` : value).join(', ')})`);
+  for (const n of [1, 2, 3]) insert(id, day(n));
+  insert(id, {day: dayOf(4), count: 9000}); insert('another-hub', {...day(5), h0: 9000, count: 11_000}); insert(id, {day: dayOf(8), count: 2000, h0: 2000});
+  sql(`DELETE FROM requests WHERE day = '${dayOf(0)}' AND hub = '${id}'; INSERT INTO requests (day, hub, app, count) VALUES ('${dayOf(0)}', '${id}', 'Odin', 3000)`);
+  const done = before.length && after.length ? 0.5 : before.length ? 1 : 0, ends = Math.round(3000 / (done || 1));
+  // A budget a little under where the day ends; then Add 10% today twice, past it.
+  await hubAt(Math.round(ends * 0.9 / 10) * 10);
+  const paced = (await state()).today.pace;
+  if (!done) assert.equal(paced, null, 'at 00:00 UTC to 01:00 nothing of a usual day is done yet');
+  else {
+    assert.ok(paced.end >= ends && paced.end < ends * 1.02, JSON.stringify(paced));
+    if (done === 1) assert.equal(paced.out, null, 'in the last hour the usual day is done: it ends where it is');
+    else {
+      const left = paced.out - Date.now() / 1000; assert.ok(left > 0 && left < (24 - H) * 3600, JSON.stringify(paced));
+      for (const _ of [1, 2]) assert.equal((await owner('POST', '/api/hub/extra', {})).status, 200);
+      assert.deepEqual((await state()).today.pace.out, null, 'Add 10% today counts');
+    }
+  }
+  // A person sees none of it; without a budget, there is no pace.
+  assert.equal((await state(guest)).today, undefined);
+  await hubAt(0); assert.equal((await state()).today.pace, null);
+  await hubAt(had); sql('DELETE FROM requests; DELETE FROM requests_people');
+});
 test('an old daily limit, a number of requests, becomes the hub’s budget and shares of it (migrations/0049_daily_shares.sql)', async () => {
   const {id} = sql(`SELECT id FROM hubs WHERE code = '${hub.code}'`)[0], at = path => `json_extract(data, '${path}')`;
   // As a hub saved them before: 1,000 for everyone, 3,000 for Family, 5 for Ada, none on purpose (0) for Ben; no budget.

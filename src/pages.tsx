@@ -8,7 +8,7 @@ import type {NodeId} from './graph';
 import {Activity, PeoplePick, daysAgo, heardNow, span, weeksInBrief} from './activity';
 import {YearCard} from './year';
 import {TogetherBar, TogetherCard} from './together';
-import {LEFT_SAID, MDBLIST_REFUSED, MEMBER_KINDS, STARTING_BUDGET, STEP_JOBS, TRAKT_REFUSED, addonTroubleSaid, addonWhen, backSaid, hubNeedsOf, hubReached, inGroups, leftOf, needsOf, readsToday, refusedOf, roughly} from './data';
+import {LEFT_SAID, MDBLIST_REFUSED, MEMBER_KINDS, STARTING_BUDGET, STEP_JOBS, TRAKT_REFUSED, addonTroubleSaid, addonWhen, backSaid, hubNeedsOf, hubReached, inGroups, leftOf, needsOf, paceSaid, readsToday, refusedOf, roughly} from './data';
 import {pinWaitSaid, waitSaid} from './data';
 import type {AddonTrouble, Left, Need, OwnNeed} from './data';
 import type {Noted} from './activity';
@@ -2102,11 +2102,15 @@ function Today({props, live}: {props: EditorProps; live: Live}) {
   const counted = people.map(person => {const own = limitFor(person.id); return {...person, cap: own + (own ? person.extra ?? 0 : 0)};}), shown = open ? counted : counted.filter(person => person.cap && person.count >= person.cap * NEAR);
   // Those whose apps have made too few for one to be among the one in twenty counted.
   const uncounted = hub.people.length > people.length, share = budget ? Math.min(100, Math.round(total / whole * 100)) : 0;
+  // Today's pace (worker/requests.ts, paceOf; learned:D-CO-4): a faint stretch of the bar to where the day ends if the rest of it goes as
+  // this hub's days usually do, once enough of the day is done to say; and a line of its own only when that is past the budget.
+  const pace = budget > 0 ? hub.today?.pace : null, ends = pace ? Math.min(100, Math.round(pace.end / whole * 100)) : 0, out = pace?.out && !hub.reached ? pace.out : 0;
   return <section className="today-section">
     <div className="section-head"><div><h2>Today</h2><p className="muted">What the hub has used today, and the most it may use.</p></div></div>
     <div className="card today">
       <h3>{total ? `About ${roughly(total)}${budget ? ` of ${whole.toLocaleString()} used` : ''} today` : 'Nothing counted yet today'}</h3>
-      {budget > 0 && total > 0 && <span className="bar" role="progressbar" aria-valuenow={share} aria-valuemin={0} aria-valuemax={100} aria-label={`${share}% of today’s budget used`}><i style={{width: `${share}%`}}/></span>}
+      {budget > 0 && total > 0 && <span className="bar" role="progressbar" aria-valuenow={share} aria-valuemin={0} aria-valuemax={100} aria-label={`${share}% of today’s budget used${ends > share ? `, about ${ends}% by the end of the day at today’s pace` : ''}`}>{ends > share && <b className="pace" style={{width: `${ends}%`}}/>}<i style={{width: `${share}%`}}/></span>}
+      {out > 0 && <p className="today-pace">{paceSaid(out, Date.now() / 1000)}</p>}
       <p className="muted small">{budget && extra ? `${extra.toLocaleString()} added today. ` : ''}Starts again {resetIn()}.</p>
       {hub.reads && (open || hub.reads.past) && <p className="muted small">{readsToday(hub.reads)}</p>}
       {shown.length > 0 && <><h4>By person</h4><ul>{shown.map(person => {

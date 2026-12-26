@@ -381,8 +381,10 @@ export interface Hub {
   budget?: number; allowance?: number;
   /* Manager only: today's requests on this hub so far (worker/requests.ts, todayOf), by app as stored ('site' for this site,
      'other' for an app not known, last) and by person, most first, with what was added to their limit for today (`extra`), and what was
-     added to the hub's budget for today (`extra` beside them). Estimates. */
-  today?: {apps: {app: string; count: number}[]; people: {id: string; count: number; extra?: number}[]; extra?: number};
+     added to the hub's budget for today (`extra` beside them). Estimates. With them, today's pace (`pace`: worker/requests.ts, paceOf;
+     learned:D-CO-4): about where today's count ends (`end`), and when it would reach the budget with what was added (`out`, unix seconds)
+     when it ends past it; null without a budget or before enough of the day is done. */
+  today?: {apps: {app: string; count: number}[]; people: {id: string; count: number; extra?: number}[]; extra?: number; pace?: {end: number; out: number | null} | null};
   /* Manager only, when it did: the hub reached its daily budget today (worker/requests.ts, the cap), with what was added for today
      (`today.extra`). Plays wait for the reset; Needs a look says so, with Add 10% today for the hub. */
   reached?: boolean;
@@ -1972,6 +1974,9 @@ export const pinWaitSaid = (seconds: number, tv: string, wrong: number) => `Your
    app not sending their progress, a player left on one spot. */
 export type OwnNeed = {kind: 'pin'; key: string; circle: string; until: number; wrong: number; tv: string} | {kind: 'trakt' | 'refused' | 'silent' | 'paused'; key: string; text: string; open: string};
 export const inAbout = (seconds: number) => seconds < 3600 ? 'in under an hour' : (hours => hours === 1 ? 'in about an hour' : `in about ${hours} hours`)(Math.round(seconds / 3600));
+/* Today's pace past the day's limit (worker/requests.ts, paceOf; learned:D-CO-4): when the hub's count would reach it, `out` (unix seconds),
+   from `time`, said as a length of time as the reset is. */
+export const paceSaid = (out: number, time: number) => `At today’s pace, it runs out ${inAbout(out - time)}.`;
 /* The hub's database past 70% of today's reads (worker/reads.ts): on Needs a look and told once a day, `when` the day starts again
    (inAbout). Every hub on this copy shares the database, so it is the copy's day, whichever hub reads most. */
 // The Today card's line, on the Free plan, whatever the share: so the manager can see the day coming before it is a Needs a look line.

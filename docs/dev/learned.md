@@ -891,10 +891,11 @@ notifications, GR the source graph, AD stream addons, TS the test suite, VR the 
   an hour", "in about 6 hours"). Today: "Starts again in about 2 hours."; Needs a look and its notification: "The hub reached today's
   budget. Plays start again in about 2 hours."; the busy day and the database lines: "If it runs out, apps stop until the day starts
   again, in about 2 hours."; the daily limit's hint and Today's foot: "nothing new plays until the day starts again, in about 2
-  hours"; the site once the allowance is used up: "Apps work again in about 2 hours."; the apps' gate: "Back in about 2 hours.". A
+  hours"; the site once the allowance is used up: "Apps work again in about 2 hours."; the apps' gate: "Back in about 2 hours."; and
+  when today's pace runs out the budget (26 Dec, learned:D-CO-4), the same way: "At today’s pace, it runs out in about 5 hours.". A
   member's own notification already said it so (D-NT-2). The site's lines are worked out as the page draws, and Status draws again
   every 30 seconds, so they stay current; a notification says it as of when it was sent.
-- Code: `src/data.ts` (inAbout, untilReset, hubReached, busySaid, readsSaid), `src/live.ts` (resetIn, usedUp, busyLine),
+- Code: `src/data.ts` (inAbout, untilReset, hubReached, busySaid, readsSaid, paceSaid), `src/live.ts` (resetIn, usedUp, busyLine),
   `src/pages.tsx` (Today, HubReached), `src/settings.tsx` (DailyLimit), `worker/front.ts` (spent), `worker/api.ts` (needsNow),
   `worker/members.ts`
 
@@ -927,6 +928,31 @@ notifications, GR the source graph, AD stream addons, TS the test suite, VR the 
 - Code: `tests/plans.mjs` (SMALL, ALLOWED, wholeOf; HUB_SMALL, HUB_WIDE, hubWideOf), `tests/entry.ts` (/api/__test/plans, the step
   route), `worker/reads.ts` (ran), `tests/api.test.mjs`, `tests/aiom.test.mjs`, `tests/browser.mjs`, `migrations/0116_scan_indexes.sql`,
   `migrations/0117_hubwide_indexes.sql`
+
+### D-CO-4 Today shows where the day ends at today's pace, by the hub's own day
+- Decided: 26 Dec, by the owner.
+- Reason: Today said how much was used and when it starts again, not whether the budget would last. A manager seeing "About 17,000 of
+  40,000 used today" in the afternoon could not tell a calm day from one that runs out at night. Use is evening-heavy, and whose evening
+  00:00 UTC falls in depends on where the hub's people are, so a straight line from 00:00 UTC says a quiet morning runs short and a busy
+  evening runs long. Projecting needs to know when in the day a hub's requests come, which the hub did not keep.
+- Rule: each counted request adds to its UTC hour (h0 to h23 on its `requests` row, migration 0117), in the same statement that adds
+  to the day's count, so the hour costs no write of its own (a separate hourly row would have doubled the rows written per counted
+  request). The day's shape is the hub's last seven UTC days before today: each day's share of its use in each hour, averaged. A day
+  counts with at least 200 in its hours and its hours holding 90% of its count (a day partly from before the hours were kept would look
+  as if nothing came before then). With fewer than three such days, each missing one counts as an even day, so a new hub starts from a
+  straight line and moves to its own shape as days come in. The share of a usual day done by now (the hours before whole, the one under
+  way by how far in) gives where today ends: so far divided by it. Nothing is said until a usual day is a fifth done by this time.
+  Today's bar then gets a faint stretch to where the day ends (to its end, when that is past the budget), said with the bar to a
+  screen reader ("30% of today’s budget used, about 80% by the end of the day at today’s pace"), and, only when the day ends past the
+  budget and what was added today (Add 10% today, counted as the cap counts it: learned:D-CO-1) and the hub has not reached it yet, one
+  line: "At today’s pace, it runs out in about 5 hours." It says a length of time, as the reset does (learned:D-CO-2): "around 9 PM"
+  was weighed and left out, as the hub cannot know the reader's time zone surely, and a time beside "Starts again in about 7 hours"
+  in another form would make the reader work out which comes first. It is worked out by the Worker when the manager's page loads (the
+  moment as unix seconds, so it counts down as Status draws again). Reads: one statement in that page's batch, by hub and day (index
+  requests_hub_day), each running copy keeping the shape for the rest of the UTC day; nothing for a member's page. A day the hub
+  reached its budget still counts in the shape (browsing goes on past it): that day's evening reads a little quieter than it was.
+- Code: `worker/requests.ts` (count, shapeQuery, shapeOf, doneBy, paceOf, shapeAsk, shapedAs), `worker/api.ts` (state),
+  `src/data.ts` (paceSaid), `src/pages.tsx` (Today), `migrations/0117_request_hours.sql`, `tests/api.test.mjs`, `tests/browser.mjs`
 
 ## Failover
 

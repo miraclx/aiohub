@@ -696,6 +696,22 @@ await openWork(); await work.locator('.group-head p').getByText('Nobody has a sy
   await more.focus(); await owner.keyboard.press('Enter'); await budget.waitFor(); assert.deepEqual(await heads(), ['By person', 'By app']); assert.equal(await today.locator('li', {hasText: 'Ada'}).locator('.level-head > span:last-child').innerText(), 'about 100 of 1,000');
   await owner.keyboard.press('Enter'); await budget.waitFor({state: 'detached'}); assert.deepEqual(await heads(), []);
   await owner.unroute('**/api/state', calm);
+  // Today's pace (worker/requests.ts, paceOf; learned:D-CO-4): a faint stretch of the bar to where the day ends at today's pace, said to a
+  // screen reader with the bar; only when that is past the budget, a line saying when it runs out, as a length of time (learned:D-CO-2).
+  // Before enough of the day is done, neither.
+  const pacing = pace => async route => {const got = await route.fetch(), body = await got.json(); body.hub.today = {apps: [{app: 'Odin', count: 3000}], people: [], pace}; delete body.hub.reached; await route.fulfill({response: got, json: body});};
+  const paceLine = today.locator('.today-pace'), stretch = today.locator('.bar .pace');
+  for (const [pace, check] of [
+    [{end: 8000, out: null}, async () => {await today.getByRole('progressbar', {name: '30% of today’s budget used, about 80% by the end of the day at today’s pace', exact: true}).waitFor(); assert.equal(await stretch.evaluate(el => el.style.width), '80%'); assert.equal(await paceLine.count(), 0, 'within the budget: no line');}],
+    [{end: 14_000, out: Math.round(await owner.evaluate(() => Date.now()) / 1000) + 5 * 3600}, async () => {
+      await paceLine.getByText('At today’s pace, it runs out in about 5 hours.', {exact: true}).waitFor(); assert.equal(await stretch.evaluate(el => el.style.width), '100%');
+      await today.getByRole('progressbar', {name: '30% of today’s budget used, about 100% by the end of the day at today’s pace', exact: true}).waitFor(); await resetShown(today, `Starts again ${RESET}.`);
+      assert.ok(!/—/.test(await today.innerText())); for (const size of SIZES) await looked(owner, '5g-today-pace', ...size, today.locator('xpath=..'));}],
+    [null, async () => {await today.getByRole('progressbar', {name: '30% of today’s budget used', exact: true}).waitFor(); assert.deepEqual([await stretch.count(), await paceLine.count()], [0, 0]);}],
+  ]) {
+    const route = pacing(pace); await owner.route('**/api/state', route); await owner.reload(); await today.getByRole('heading', {name: 'About 3,000 of 10,000 used today', exact: true}).waitFor();
+    await check(); await owner.unroute('**/api/state', route);
+  }
   // Back to no limit: Ada's own far left, then reset to the group's; the hub's far left; the budget emptied.
   await owner.goto(BASE + '/#/person/ada/settings'); await slider.waitFor(); await slider.fill('0'); await slider.blur(); await toast(owner).filter({hasText: 'No daily limit'}).waitFor();
   assert.equal(await hint(), none('this person')); await owner.waitForTimeout(1200); assert.deepEqual(await saved(), [10000, 40, undefined, 0]);

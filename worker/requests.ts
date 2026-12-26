@@ -4,7 +4,8 @@
    (DAILY_REQUESTS, util.ts; Cloudflare's Free plan: 100,000, starting again at 00:00 UTC). Unset, nobody is limited by it (no
    budget, no limit), but the busy-day warning still takes the Free plan's 100,000 (util.ts, warnedAt); set to 0, no warning. The Worker cannot read its plan or its own count (docs/dev/limits.md), so it keeps its own estimate:
    - Per app: one request in twenty, picked at random, adds twenty to a row for the UTC day, the hub and the app that asked
-     (migrations/0042_requests.sql). The day's total for the copy is measured against the allowance. A request no hub is known
+     (migrations/0042_requests.sql), and as much to that row's column for the UTC hour (migrations/0117_request_hours.sql: the day's
+     shape, for Today's pace, paceOf). The day's total for the copy is measured against the allowance. A request no hub is known
      for (a sign-in page before anyone signs in) goes on a row with no hub, in the copy's total only; AIOMetadata reading a
      person's rows is its hub's, under AIOMetadata (api.ts). One that comes without a sign-in (a poster) is the app's its user
      agent names, by the names of the apps signed in to that hub (devices: the one list of app names there is); one that names none
@@ -149,11 +150,13 @@ export async function count(env: Env, request: Request) {
   slots.delete(request);
   const to = slot.charge, add = to ? (to.exact ? 1 : slot.sampled ? slot.weight : 0) : 0, app = slot.hub && slot.whole ? 1 : slot.sampled ? slot.weight : 0;
   if (!app && !add) return;
-  const day = today(), statements: D1PreparedStatement[] = [];
+  const at = Date.now(), day = today(at), statements: D1PreparedStatement[] = [];
   if (app && slot.hub && slot.app === 'other' && slot.agent) slot.app = agentApp(slot.agent, await appsOf(env, slot.hub)).slice(0, 60) || 'other';
   if (app) {
     const kept = slot.hub ? hubTallies.get(slot.hub) : undefined; if (kept?.day === day) kept.count += app;
-    statements.push(env.DB.prepare('INSERT INTO requests (day, hub, app, count) VALUES (?1, ?2, ?3, ?4) ON CONFLICT (day, hub, app) DO UPDATE SET count = requests.count + excluded.count').bind(day, slot.hub, slot.app, app));
+    // The UTC hour's column gets the same, in the same statement (migrations/0117_request_hours.sql: the day's shape, for Today's pace).
+    const hour = HOURS[new Date(at).getUTCHours()];
+    statements.push(env.DB.prepare(`INSERT INTO requests (day, hub, app, count, ${hour}) VALUES (?1, ?2, ?3, ?4, ?4) ON CONFLICT (day, hub, app) DO UPDATE SET count = requests.count + excluded.count, ${hour} = requests.${hour} + excluded.${hour}`).bind(day, slot.hub, slot.app, app));
   }
   if (to && add) {
     const kept = tallies.get(tallyKey(to.hub, to.person)); if (kept?.day === day) kept.count += add;
@@ -230,4 +233,60 @@ export function ratedAs(env: Env, hub: string, got: D1Result) {
   const kept = keptRate(env, hub); if (kept !== null) return kept;
   const rate = rateOf(got.results[0] as {requests?: number; seconds?: number} | undefined);
   if (rates.size > 500) rates.clear(); rates.set(hub, {rate, at: Date.now()}); return rate;
+}
+
+/* Today's pace, for the manager's Today card (learned:D-CO-4): where the hub's count will end the UTC day if the rest of it goes as its
+   recent days went, and when that passes the day's limit (the budget and what was added today), the moment it would.
+   A day is not used evenly (evenings are busy, and whose evening 00:00 UTC is depends on where the hub's people are), so a straight
+   line from 00:00 UTC would say a quiet morning runs short and a busy evening runs long. The shape comes from the hub's own last seven
+   UTC days before today, from the hour columns the count adds to (count; migrations/0117_request_hours.sql): each day's share of its
+   use in each hour, the days averaged. A day counts only with PACE_DAY_LEAST counted in its hours, and its hours holding nearly all of
+   its count (PACE_WHOLE: a day counted partly before the hours were kept would look as if nothing came before then). With fewer than
+   PACE_FULL such days, each one missing counts as an even day, so a new hub starts from a straight line and moves to its own shape as
+   its days come in.
+   The share of a usual day done by now (doneBy: the hours before whole, the one under way by how far into it) says where today ends:
+   so far / done. Nothing is said until a usual day is PACE_ENOUGH done by this time, so a handful of requests at 1 AM never reads as a
+   runaway day. One statement in the page's batch, the manager's only, by hub and day (requests_hub_day); each running copy keeps the
+   shape for the rest of the UTC day, as its days are over. */
+export const HOURS = Array.from({length: 24}, (_, hour) => `h${hour}`);
+export const PACE_DAYS = 7, PACE_FULL = 3, PACE_DAY_LEAST = 200, PACE_WHOLE = 0.9, PACE_ENOUGH = 0.2;
+export type HourRow = {day: string; n: number} & Record<string, number | string>;
+export const shapeQuery = (env: Env, hub: string, ms = Date.now()) => env.DB.prepare(`SELECT day, sum(count) AS n, ${HOURS.map(hour => `sum(${hour}) AS ${hour}`).join(', ')} FROM requests WHERE hub = ?1 AND day >= ?2 AND day < ?3 GROUP BY day`)
+  .bind(hub, today(ms - PACE_DAYS * 86_400_000), today(ms));
+/* The share of a day's use each UTC hour holds, from the hub's days (shapeQuery's rows): 24 numbers adding up to 1. */
+export function shapeOf(rows: HourRow[]) {
+  const days = rows.map(row => HOURS.map(hour => Number(row[hour]) || 0)).filter((hours, n) => {const sum = hours.reduce((all, one) => all + one, 0); return sum >= PACE_DAY_LEAST && sum >= PACE_WHOLE * (Number(rows[n].n) || 0);})
+    .map(hours => {const sum = hours.reduce((all, one) => all + one, 0); return hours.map(one => one / sum);});
+  const even = Math.max(0, PACE_FULL - days.length);
+  return HOURS.map((_, hour) => (days.reduce((all, day) => all + day[hour], 0) + even / 24) / (days.length + even));
+}
+/* How much of a usual day is done `at` seconds into the UTC day, by that shape. */
+export const doneBy = (shape: number[], at: number) => {
+  const hour = Math.min(23, Math.max(0, Math.floor(at / 3600)));
+  return shape.slice(0, hour).reduce((all, one) => all + one, 0) + shape[hour] * Math.min(1, (at - hour * 3600) / 3600);
+};
+/* Today's pace: `end`, the count the day ends at, about; `out`, the moment (unix seconds) the count would reach `limit`, when the day
+   ends past it and it has not yet; null for neither. Null as a whole until enough of a usual day is done. */
+export function paceOf(shape: number[], count: number, limit: number, ms = Date.now()) {
+  const start = Date.parse(`${today(ms)}T00:00:00Z`), at = (ms - start) / 1000, done = doneBy(shape, at);
+  if (!(count > 0) || done < PACE_ENOUGH) return null;
+  const end = Math.round(count / done);
+  if (!(limit > 0) || count >= limit || count / done <= limit) return {end, out: null};
+  // The count reaches the limit when the share done reaches `goal`: found in the hour it falls in, as far into it as its share says.
+  const goal = done * limit / count;
+  for (let hour = 0, before = 0; hour < 24; before += shape[hour], hour++) {
+    if (shape[hour] > 0 && before + shape[hour] >= goal) return {end, out: Math.round(start / 1000 + Math.max(at, hour * 3600 + (goal - before) / shape[hour] * 3600))};
+  }
+  return {end, out: null};
+}
+/* The shape as this running copy has it, by hub, for the UTC day it was read on: the days it is made of are over. Always read in the test
+   run, which changes requests behind the Worker's back. shapeAsk is the statement for a page's batch, or one that reads nothing while the
+   copy has it; shapedAs the shape, from either. */
+const shapes = new Map<string, {day: string; shape: number[]}>();
+const keptShape = (env: Env, hub: string) => {const kept = shapes.get(hub); return kept && !TESTING(env) && kept.day === today() ? kept.shape : null;};
+export const shapeAsk = (env: Env, hub: string) => keptShape(env, hub) ? env.DB.prepare('SELECT 1 WHERE 0') : shapeQuery(env, hub);
+export function shapedAs(env: Env, hub: string, got: D1Result) {
+  const kept = keptShape(env, hub); if (kept) return kept;
+  const shape = shapeOf(got.results as HourRow[]);
+  if (shapes.size > 500) shapes.clear(); shapes.set(hub, {day: today(), shape}); return shape;
 }

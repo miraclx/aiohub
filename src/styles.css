@@ -89,6 +89,10 @@ main { display: block; }
 .background .levels .level-head, .card.today .level-head { display: flex; justify-content: space-between; gap: 12px; }
 .card.today { margin-top: 14px; }
 .card.today > p { margin: 8px 0 0; }
+/* Today's pace: the bar's faint stretch to where the day ends at today's pace, under what is used; its line when that is past the budget. */
+.card.today .bar .pace { position: absolute; inset: 0 auto 0 0; background: color-mix(in srgb, var(--accent) 28%, transparent); border-radius: 999px; }
+.card.today .bar i { position: relative; }
+.card.today > p.today-pace { font-size: 14px; }
 .card.today li > p { margin: 4px 0 0; }
 .card.today h4 { margin: 12px 0 6px; font-size: 13px; font-weight: 600; }
 .share-field { display: flex; align-items: center; gap: 10px; max-width: 420px; }
