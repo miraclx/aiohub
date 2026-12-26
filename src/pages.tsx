@@ -7,7 +7,7 @@ import {waitsOf} from './graph';
 import type {NodeId} from './graph';
 import {Activity, PeoplePick, daysAgo, heardNow, span, weeksInBrief} from './activity';
 import {YearCard} from './year';
-import {TogetherBar, TogetherCard} from './together';
+import {FindMe, TogetherBar, TogetherCard, WithAsks} from './together';
 import {LEFT_SAID, MDBLIST_REFUSED, MEMBER_KINDS, STARTING_BUDGET, STEP_JOBS, TRAKT_REFUSED, addonTroubleSaid, addonWhen, backSaid, hubNeedsOf, hubReached, inGroups, leftOf, needsOf, paceSaid, readsToday, refusedOf, roughly} from './data';
 import {pinWaitSaid, waitSaid} from './data';
 import type {AddonTrouble, Left, Need, OwnNeed} from './data';
@@ -659,11 +659,12 @@ function NeedsLook({needs, hub, servers = [], addons = [], live, toast, update}:
    Add 10% today is: a ghost small button after its line); the rest the words their notifications say (worker/members.ts), each a link to
    where it is put right. Nothing when nothing needs them. */
 const OWN_GROUPS: [string, OwnNeed['kind'][]][] = [['Your profile', ['pin']], ['Trakt', ['trakt', 'refused']], ['Your apps', ['silent', 'paused']]];
+/* (Watched with's asks waiting on them come first, under Your history, with their two answers: src/together.tsx, WithAsks; learned:D-WT-2.) */
 function OwnNeeds({page, person}: {page: PageProps; person: Person}) {
-  const {hub, live, toast} = page, lines = hub.ownNeeds ?? [], [busy, setBusy] = useState(false);
-  if (!lines.length) return null;
+  const {hub, live, toast} = page, lines = hub.ownNeeds ?? [], [busy, setBusy] = useState(false), asks = hub.together?.asks ?? [];
+  if (!lines.length && !asks.length) return null;
   const clear = (circle: string) => {setBusy(true); void live.call('DELETE', `/api/people/${encodeURIComponent(person.id)}/pin-tries/${encodeURIComponent(circle)}`).then(async () => {await live.reload(); toast('Wait cleared. Your PIN opens your profile again.');}, fail(toast)).finally(() => setBusy(false));};
-  return <div className="card needs own-needs"><h3>Needs a look</h3><ul>{OWN_GROUPS.map(([title, kinds]) => {const these = lines.filter(line => kinds.includes(line.kind)); return these.length ? <li key={title}><strong>{title}</strong>
+  return <div className="card needs own-needs"><h3>Needs a look</h3><ul>{!!asks.length && <li key="history"><strong>Your history</strong><ul><WithAsks hub={hub} live={live} toast={toast}/></ul></li>}{OWN_GROUPS.map(([title, kinds]) => {const these = lines.filter(line => kinds.includes(line.kind)); return these.length ? <li key={title}><strong>{title}</strong>
     <ul>{these.map(line => line.kind === 'pin' ? <li key={line.key} className="with-action"><a href="#/me/connect">{pinWaitSaid(line.until - Date.now() / 1000, line.tv, line.wrong)}</a><button type="button" className="ghost small" disabled={busy} onClick={() => clear(line.circle)}>Clear it</button></li>
       : <li key={line.key}><a href={line.open}>{line.text}</a></li>)}</ul></li> : null;})}</ul></div>;
 }
@@ -1568,8 +1569,8 @@ export function PersonPage(page: PageProps & {id: string; tab: string}) {
       </div>
       <h3 className="sub">Watching</h3>
       <div className="card settings">
-        {/* Theirs to turn on, under You (learned:D-WT-1): shown here, never changed (worker/api.ts refuses the manager's PUT). */}
-        {person.joined && <Setting title="Watch together"><span className="setting-value together-open">{person.togetherOpen ? 'On' : 'Off'}</span></Setting>}
+        {/* Theirs to turn on, under You (learned:D-PE-16): shown here, never changed (worker/api.ts refuses the manager's PUT). */}
+        {person.joined && <Setting title="Anyone in the hub can find them"><span className="setting-value together-open">{person.findable ? 'On' : 'Off'}</span></Setting>}
         <Setting title="Pause playing" hint={group.paused && !person.paused ? `All of ${group.name} is paused, ${person.name} with them. Turn it off in the group’s settings.` : person.paused ? `${person.name} can browse and search, but nothing plays. Something already playing runs to its end.` : 'They can still browse and search, but nothing new plays. Their history, settings and devices stay as they are.'}><Switch label="Pause playing" checked={!!person.paused} onChange={value => edit(target => {target.paused = value;}, value ? `${person.name} is paused` : `${person.name} can play again`)}/></Setting>
         <DailyLimit {...editor(page, group, person)}/>
       </div>
@@ -2861,6 +2862,7 @@ export function JoinPage(page: PageProps & {id: string; tab: string; base?: stri
         <div className="you-id"><ProfilePicture page={page} person={person}/><ProfileName page={page} person={person}/></div>
       </div>
       <h3 className="sub">Watching</h3>
+      <FindMe hub={hub} live={live} toast={toast} me={id}/>
       <TogetherCard hub={hub} live={live} toast={toast} me={id}/>
       <div className="card settings"><DailyLimit {...editor(page, hub.groups.find(item => item.id === person.groupId), person, true)}/></div>
       <h3 className="sub">Signing in</h3>

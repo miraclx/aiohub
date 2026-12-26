@@ -117,7 +117,10 @@ Every feature, in brief. Each name links to the page that explains it, and every
 - **[Ends by itself](watching-together.md#how-it-ends).** After 45 quiet minutes, or 8 hours, so autoplay can’t carry it through the
   night.
 - **[Not me](watching-together.md#not-you).** Takes a shared play back off their history, their Trakt and their apps.
-- **[Only if they want](watching-together.md#turning-it-on).** Off until they turn it on, and nobody sees their name until then.
+- **[Said afterwards](watching-together.md#said-afterwards).** Watched together without a session? Name who was there, and it counts
+  for each of them once they say yes.
+- **[Your circles first](watching-together.md#who-you-can-pick).** Everyone in a circle with you can pick you; the rest of the hub
+  only once you let them find you.
 
 ## Running your hub
 

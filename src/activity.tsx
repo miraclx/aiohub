@@ -1,7 +1,7 @@
 import {Fragment, useEffect, useId, useRef, useState} from 'react';
 import type {ReactNode} from 'react';
 import {FINISHED_AT, FINISHED_PCT, NEAR_END, heardNow, inGroups, span} from './data';
-import type {Hub, Person, Play} from './data';
+import type {Hub, Person, Pickable, Play} from './data';
 import {lastShow, picture} from './live';
 import type {Live} from './live';
 import {Avatar, Confirm, Posters, Sheet, useDismiss, useRoute} from './ui';
@@ -22,7 +22,10 @@ export interface Noted {art?: string; person: string; item: string; started: num
   subtitles?: string;
   /* Watched together (worker/api.ts, sittingsOf; learned:D-WT-1): the shared play it was, everyone it counted for (the starter first), and
      whether it was counted for this person rather than played by them. */
-  together?: string; with?: string[]; counted?: number}
+  together?: string; with?: string[]; counted?: number;
+  /* Watched with (worker/api.ts, sittingsOf; learned:D-WT-2): on the asker's own entry, who is asked and has not answered; and whether this
+     entry of the reader's own can say whom it was watched with. */
+  asked?: string[]; askable?: number; asking?: string}
 /* A title whose file runs longer than its listing (`over`: the furthest second any report of it reached; worker/util.ts): its
    listed length says nothing about how far in a sitting is. Its bar is drawn against the furthest point reached, where it is is
    said as a time, never a share, and it is finished only when an app ticked it as watched during the sitting, or the sitting got
@@ -85,7 +88,8 @@ function told(row: Noted, now: number, code: string, old = false): Play | null {
   const parts = joined(partsOf(row)), seen = whole && row.parts ? parts.map(([a, b]) => [a / whole * 100, (b - a) / whole * 100] as [number, number]) : undefined;
   return {art: row.art ? picture(code, row.art) : undefined, id: `${row.person}/${row.item}/${row.started}`, stamp: row.updated, personId: row.person, title: row.title, detail: row.detail + end, parts: seen, mark: whole ? Math.min(100, row.position / whole * 100) : undefined, ranges: parts.map(([a, b], n) => `${parts.length > 1 && row.started >= ORDERED ? `${nth(n + 1)} · ` : ''}${clock(a)}–${clock(b)}`), line: lineOf(row, parts), longer: row.over ? `Runs longer than listed (${span(row.duration, 'min')})` : undefined, clock: row.over ? clock(row.position) : undefined, progress: heard || (share && !finished(row)) ? share : undefined, on: row.device || 'A player app', version: versionLine(row), where: row.place ? [row.place, brief(row.net)].filter(Boolean).join(' · ') : undefined,
     live: heard, quiet: quiet && days === 0, when: when.text, dated: when.dated, day: days === 0 ? 'Today' : days === 1 ? 'Yesterday' : 'Earlier this week',
-    ...(row.together && row.with && row.with.length > 1 ? {together: row.together, with: row.with, item: row.item, started: row.started, ...(row.counted ? {counted: true} : {})} : {})};
+    ...(row.together && row.with && row.with.length > 1 ? {together: row.together, with: row.with, item: row.item, started: row.started, ...(row.counted ? {counted: true} : {})} : {}),
+    ...(row.asked?.length ? {asked: row.asked} : {}), ...(row.askable ? {askable: true, item: row.item, started: row.started, ...(row.asking ? {asking: row.asking} : {})} : {})};
 }
 /* Everyone's or a group's feed says a play watched together once (learned:D-WT-1): the lines of one shared play become one, the one of
    whoever played it where it is there. On one person's own, each line is theirs, and says whom it was with. */
@@ -229,13 +233,15 @@ function DeviceName({on, short}: {on: string; short: string}) {
    to their Activity where the reader can open it); `notMe`, last in the details unfolded (never in the card: it is not pressed there), on a
    play counted for whoever is looking. The details are the place and the version only (owner, 10 Dec): who else was in it is said on the
    line itself. */
-function DeviceLine({on, owner, where, version, after, beside, notMe}: {on: string; owner?: string; where?: string; version?: string; after?: string; beside?: ReactNode; notMe?: () => void}) {
+/* Watched with (learned:D-WT-2): `waiting`, said after whom it was with on the asker's own line ("waiting on Ben"); `watchedWith`, last
+   in the details unfolded, as Not me is, on an entry of their own they finished or marked as watched. */
+function DeviceLine({on, owner, where, version, after, beside, notMe, waiting, watchedWith}: {on: string; owner?: string; where?: string; version?: string; after?: string; beside?: ReactNode; notMe?: () => void; waiting?: string; watchedWith?: () => void}) {
   const [open, setOpen] = useState(false), id = useId(), short = shortDevice(on, owner), more = [where, version].filter(Boolean).join(' · ');
-  const text = <span className="device-text"><DeviceName on={on} short={short}/>{beside ? <> · with {beside}</> : ''}{after}</span>;
-  if (!more && !notMe) return <small className="on-device"><span className="device-line">{text}</span></small>;
+  const text = <span className="device-text"><DeviceName on={on} short={short}/>{beside ? <> · with {beside}</> : ''}{waiting ? ` · waiting on ${waiting}` : ''}{after}</span>;
+  if (!more && !notMe && !watchedWith) return <small className="on-device"><span className="device-line">{text}</span></small>;
   return <small className={`on-device folds${open ? ' open' : ''}`}><span className="device-line">{text}
     <button type="button" className="details" aria-label="Show details" aria-expanded={open} aria-controls={id} onClick={() => setOpen(!open)}>⋯</button></span>
-    {more && <span className="device-peek" aria-hidden="true">{more}</span>}<span className="device-more" id={id}>{more}{notMe && <>{more ? ' · ' : ''}<button type="button" className="not-me" onClick={notMe}>Not me</button></>}</span></small>;
+    {more && <span className="device-peek" aria-hidden="true">{more}</span>}<span className="device-more" id={id}>{more}{watchedWith && <>{more ? ' · ' : ''}<button type="button" className="not-me" onClick={watchedWith}>Watched with…</button></>}{notMe && <>{more || watchedWith ? ' · ' : ''}<button type="button" className="not-me" onClick={notMe}>Not me</button></>}</span></small>;
 }
 /* Who watched a shared play, on everyone's and a group's feed (learned:D-WT-1, owner 10 Dec): "Nora +1" is one button. Hovered, every
    name in the site's tooltip; pressed, a small menu of everyone in it, the starter first, each a link to their Activity. It stays open until
@@ -358,9 +364,10 @@ const andOf = (names: string[]) => names.length > 1 ? `${names.slice(0, -1).join
    pick (pressed, it goes), then + Add and Clear; on a phone it says how many are picked and the chips wrap under it. Open: a search, then
    what `children` lists for it, each with a tick box (null: nothing matches). It closes as every popover does (useDismiss, src/ui.tsx): a
    press or tap anywhere but its panel and its own buttons (the empty space beside them is outside), the keyboard leaving, or Escape,
-   which puts focus back on + Add (on a phone, the count). A tick never closes it: each is a pick of several. Activity's Show, watching
-   together's pick (src/together.tsx) and a circle's add-people pick are this one control. */
-export function Picker({label, none, search, chips, onClear, children}: {label: string; none: string; search: string; chips: {key: string; name: string; remove: () => void}[]; onClear: () => void; children: (match: (name: string) => boolean) => ReactNode}) {
+   which puts focus back on + Add (on a phone, the count). A tick never closes it: each is a pick of several. A chip with no `remove`
+   is picked and stays so (Watched with's people who said yes). Activity's Show, watching together's pick (src/together.tsx), Watched
+   with's and a circle's add-people pick are this one control. */
+export function Picker({label, none, search, chips, onClear, children}: {label: string; none: string; search: string; chips: {key: string; name: string; remove?: () => void}[]; onClear: () => void; children: (match: (name: string) => boolean) => ReactNode}) {
   const [open, setOpen] = useState(false), [find, setFind] = useState(''), box = useRef<HTMLDivElement>(null), panel = useRef<HTMLDivElement>(null), opener = useRef<HTMLButtonElement | null>(null);
   // Back to the button it was opened with, or, when that one is gone or hidden now (a first pick shows + Add), the one showing.
   const back = () => [opener.current, ...box.current?.querySelectorAll<HTMLButtonElement>('.show-add, .show-open') ?? []].find(button => button?.isConnected && button.getClientRects().length);
@@ -370,7 +377,9 @@ export function Picker({label, none, search, chips, onClear, children}: {label: 
   return <div className={`show-pick${chips.length ? ' some' : ''}`} ref={box}>
     <button type="button" className="show-open" aria-expanded={open} aria-label={`${label}: ${chips.length ? andOf(chips.map(chip => chip.name)) : none}`} onClick={opens}>{chips.length ? `${chips.length} picked` : none}</button>
     {!!chips.length && <div className="show-chips">
-      {chips.map(chip => <button key={chip.key} type="button" className="show-chip" aria-label={`Remove ${chip.name}`} onClick={chip.remove}>{chip.name}<span aria-hidden="true">×</span></button>)}
+      {/* (A chip with nothing to remove it by is one that stays: a Watched with copy someone said yes to is theirs.) */}
+      {chips.map(chip => chip.remove ? <button key={chip.key} type="button" className="show-chip" aria-label={`Remove ${chip.name}`} onClick={chip.remove}>{chip.name}<span aria-hidden="true">×</span></button>
+        : <span key={chip.key} className="show-chip fixed">{chip.name}</span>)}
       <button type="button" className="show-add" aria-expanded={open} onClick={opens}>+ Add</button>
       <button type="button" className="show-clear" onClick={onClear}>Clear</button>
     </div>}
@@ -404,15 +413,39 @@ function ShowPick({hub, picked, onChange}: {hub: Hub; picked: Pick[]; onChange: 
       {!!people.length && (hub.groups.length > 1 ? inGroups(hub.groups, people, line, (group, drawn) => <Fragment key={group.id}><h3>{group.name}</h3><ul>{drawn}</ul></Fragment>) : <><h3>People</h3><ul>{people.map(line)}</ul></>)}</>;
     }}</Picker>;
 }
-/* People alone (Picker): watching together's pick (src/together.tsx) and a circle's. Closed with nobody picked, `none`. */
-export function PeoplePick({people, picked, onChange, label, none}: {people: {id: string; name: string; avatar?: string}[]; picked: string[]; onChange: (picked: string[]) => void; label: string; none: string}) {
-  const nameOf = (id: string) => people.find(person => person.id === id)?.name ?? '';
-  return <Picker label={label} none={none} search="Search people" onClear={() => onChange([])}
-    chips={picked.map(id => ({key: id, name: nameOf(id), remove: () => onChange(picked.filter(other => other !== id))}))}>{match => {
+/* People alone (Picker): watching together's pick (src/together.tsx), Watched with's (WatchedWith, below) and a circle's. Closed with nobody picked, `none`. Each person with their picture and, with `where` (the two picks of
+   learned:D-PE-16), under their name, the circles they share with whoever is picking ("Den"), or that anyone in
+   the hub can find them (learned:D-PE-16): two profiles of one name, two Guests, are told apart by it, never by a TV's name; a chip says
+   the circle too while another of that name is listed ("Guest · Den"). `note`: a word of its own after that line ("Added at once" for a
+   guest). `fixed`: picked and staying so (no tick to take, no chip to remove). */
+export const whereOf = (person: Pickable) => person.circles?.length ? person.circles.join(' · ') : 'Anyone in the hub can find them';
+export function PeoplePick({people, picked, onChange, label, none, where, note, fixed = []}: {people: Pickable[]; picked: string[]; onChange: (picked: string[]) => void; label: string; none: string; where?: boolean; note?: (person: Pickable) => string | undefined; fixed?: string[]}) {
+  const twice = (person: Pickable) => people.some(other => other.id !== person.id && other.name.toLowerCase() === person.name.toLowerCase());
+  const chipOf = (id: string) => {const person = people.find(one => one.id === id); return !person ? '' : twice(person) && person.circles?.length ? `${person.name} · ${person.circles[0]}` : person.name;};
+  return <Picker label={label} none={none} search="Search people" onClear={() => onChange(picked.filter(id => fixed.includes(id)))}
+    chips={picked.map(id => ({key: id, name: chipOf(id), ...(fixed.includes(id) ? {} : {remove: () => onChange(picked.filter(other => other !== id))})}))}>{match => {
       const shown = people.filter(person => match(person.name));
-      return shown.length ? <ul>{shown.map(person => <li key={person.id}><label>
-        <input type="checkbox" aria-label={person.name} checked={picked.includes(person.id)} onChange={() => onChange(picked.includes(person.id) ? picked.filter(id => id !== person.id) : [...picked, person.id])}/><Avatar name={person.name} size={24}/><span className="show-name">{person.name}</span></label></li>)}</ul> : null;
+      return shown.length ? <ul>{shown.map(person => {const said = [where ? whereOf(person) : '', note?.(person)].filter(Boolean).join(' · '); return <li key={person.id}><label className={fixed.includes(person.id) ? 'within' : undefined}>
+        <input type="checkbox" aria-label={said ? `${person.name}, ${said}` : person.name} checked={picked.includes(person.id)} disabled={fixed.includes(person.id)} onChange={() => onChange(picked.includes(person.id) ? picked.filter(id => id !== person.id) : [...picked, person.id])}/><Avatar name={person.name} avatar={person.avatar} size={24}/><span className="show-who"><span className="show-name">{person.name}</span>{said && <small>{said}</small>}</span></label></li>;})}</ul> : null;
     }}</Picker>;
+}
+/* Watched with… (learned:D-WT-2): whom an entry of theirs was watched with, picked from those they can pick (PeoplePick). Picked to start
+   with: everyone it is with already and everyone still asked; someone who said yes stays (their copy is theirs), anyone else can be
+   unticked (an ask taken back, a guest's copy gone). Each new person is asked on their own devices; a guest, at once. The Worker takes the
+   whole pick (worker/together.ts, shareEntry). */
+function WatchedWith({together, play, me, live, toast, onClose, onDone}: {together: NonNullable<Hub['together']>; play: Play; me: string; live: Live; toast: Toast; onClose: () => void; onDone: () => void}) {
+  const guest = (id: string) => !!together.people.find(one => one.id === id)?.guest, had = [...(play.with ?? []).filter(id => id !== me), ...(play.asked ?? [])];
+  const [picked, setPicked] = useState(had.filter(id => together.people.some(one => one.id === id))), [busy, setBusy] = useState(false);
+  const fixed = (play.with ?? []).filter(id => id !== me && !guest(id)), asking = picked.filter(id => !had.includes(id)), named = (ids: string[]) => listed(ids.map(id => together.people.find(one => one.id === id)?.name ?? '').filter(Boolean));
+  const save = () => {setBusy(true); void live.call('POST', '/api/together/with', {item: play.item, started: play.started, people: picked}).then(() => {toast(asking.some(id => !guest(id)) ? `Asked ${named(asking.filter(id => !guest(id)))}` : 'Saved'); onDone();}, (error: Error) => toast(error.message, true)).finally(() => setBusy(false));};
+  return <Sheet title="Who watched it with you?" onClose={onClose}>
+    <p className="muted sheet-lead">{play.asking ?? play.title}, {play.day === 'Earlier this week' || play.dated ? play.when : `${play.day.toLowerCase()} ${play.when}`}.</p>
+    {together.people.length ? <>
+      <PeoplePick people={together.people} picked={picked} onChange={setPicked} label="Watched with" none="Pick people" where fixed={fixed} note={person => person.guest ? 'Added at once' : undefined}/>
+      <p className="muted small watched-with-hint">Each person you pick is asked on their own devices, and it goes into their history once they say yes.{picked.some(guest) ? ' A profile nobody uses as their own, like a TV’s guest, has nobody to ask, so it goes into theirs at once.' : ''}</p>
+    </> : <p className="muted">Nobody to pick yet. People in your circles show here, and so does anyone who lets the whole hub find them.</p>}
+    <div className="split"><button type="button" className="ghost" onClick={onClose}>Cancel</button><button type="button" className="primary" disabled={busy || !together.people.length} onClick={save}>{asking.some(id => !guest(id)) ? 'Ask' : 'Save'}</button></div>
+  </Sheet>;
 }
 export function Activity({hub, personId: tabPerson, groupId: tabGroup, pick, toast, live}: {hub: Hub; personId?: string; groupId?: string; pick?: boolean; toast: Toast; live: Live}) {
   const [title, setTitle] = useState<string | null>(null), [real, setReal] = useState<Play[]>([]), [turn, setTurn] = useState(0), [noted, setNoted] = useState<{now: number; sittings: Noted[]}>({now: 0, sittings: []});
@@ -525,8 +558,14 @@ export function Activity({hub, personId: tabPerson, groupId: tabGroup, pick, toa
     const others = alone && play.with && play.with.length > 1 ? play.with.filter(id => id !== play.personId && name(id)) : [];
     return others.length ? <>{others.map((id, at) => <Fragment key={id}>{at ? (at === others.length - 1 ? ' and ' : ', ') : ''}{person(id) && !me ? <Whose id={id} name={name(id)}/> : name(id)}</Fragment>)}</> : undefined;
   };
-  const mineToUndo = (play: typeof plays[number]) => me && play.counted && play.personId === me ? () => setNotMe(play) : undefined;
-  const lineOn = (play: typeof plays[number], after?: string) => <DeviceLine on={play.on} owner={name(play.personId)} where={play.where} version={play.version} after={after} beside={beside(play)} notMe={mineToUndo(play)}/>;
+  // Not me: theirs, on a play counted for them; or, for whoever runs the hub on one person's Activity, on a copy counted for a profile nobody
+  // opened as their own (a TV's guest), which has nobody else to say it (learned:D-WT-2).
+  const mineToUndo = (play: typeof plays[number]) => play.counted && ((me && play.personId === me) || (!me && !hub.together && alone && person(play.personId)?.joined === false)) ? () => setNotMe(play) : undefined;
+  // Watched with (learned:D-WT-2): on their own entries they finished or marked as watched, once there is someone to pick (or it names someone already); who is still asked, on the line itself.
+  const [sharing, setSharing] = useState<Play | null>(null);
+  const waiting = (play: typeof plays[number]) => alone && play.asked?.length ? listed(play.asked.map(name).filter(Boolean)) || undefined : undefined;
+  const lineOn = (play: typeof plays[number], after?: string) => <DeviceLine on={play.on} owner={name(play.personId)} where={play.where} version={play.version} after={after} beside={beside(play)} notMe={mineToUndo(play)}
+    waiting={waiting(play)} watchedWith={me && play.askable && play.personId === me && hub.together && (hub.together.people.length || play.with?.length || play.asked?.length) ? () => setSharing(play) : undefined}/>;
   // A sign-in's picture is the person (several people's: nobody's in particular).
   const face = (play: typeof plays[number]) => {const several = !!play.people && play.people.length > 1, tile = <Avatar name={several ? '' : name(play.personId)} avatar={several ? undefined : faceOf(play.personId)} size={30}/>; return alone || several ? tile : <Face id={play.personId}>{tile}</Face>;};
   const head = <div className="activity-bar">
@@ -557,8 +596,11 @@ export function Activity({hub, personId: tabPerson, groupId: tabGroup, pick, toa
     {next.older ? <div className="earlier" ref={sentinel}>{loading ? <p className="muted small" role="status">Loading earlier…</p> : <button type="button" className="ghost small" onClick={loadEarlier}>Show earlier</button>}</div>
       : next.oldest ? <p className="muted small earlier-end">That’s everything since {dated(next.oldest)}.</p> : null}
     <p className="muted small foot">Each time a title is watched, it gets its own entry, with the parts played. Carrying on after half an hour away counts as another time.{plays.some(play => play.down) ? ' A title saved to a device to watch later shows as downloaded once the whole file was read, as a download started when the hub can’t see how far it got, and with where it stopped when it ended early.' : ''}{plays.some(play => play.id.startsWith(UNREPORTED)) ? ' When an app plays something without saying how far it got, its entry says about how long it played.' : ''}</p>
-    {notMe && <Confirm title="Not you?" body={`${notMe.title} comes off your history here, and off your Trakt if it went there. Nothing else changes.`} action="Remove" onClose={() => setNotMe(null)}
-      onYes={() => {const play = notMe; setNotMe(null); void live.call('POST', '/api/together/notme', {item: play.item, started: play.started}).then(() => {toast('Removed from your history'); setTurn(turn + 1);}, (error: Error) => toast(error.message, true));}}/>}
+    {notMe && (me ? <Confirm title="Not you?" body={`${notMe.title} comes off your history here, and off your Trakt if it went there. Nothing else changes.`} action="Remove" onClose={() => setNotMe(null)}
+      onYes={() => {const play = notMe; setNotMe(null); void live.call('POST', '/api/together/notme', {item: play.item, started: play.started}).then(() => {toast('Removed from your history'); setTurn(turn + 1);}, (error: Error) => toast(error.message, true));}}/>
+      : <Confirm title={`Not ${name(notMe.personId)}?`} body={`Nobody uses ${name(notMe.personId)} as their own, so nobody else can say it wasn’t them. ${notMe.title} comes off their history here, and off their Trakt if it went there.`} action="Remove" onClose={() => setNotMe(null)}
+        onYes={() => {const play = notMe; setNotMe(null); void live.call('POST', '/api/together/notme', {person: play.personId, item: play.item, started: play.started}).then(() => {toast(`Removed from ${name(play.personId)}’s history`); setTurn(turn + 1);}, (error: Error) => toast(error.message, true));}}/>)}
+    {sharing && hub.together && <WatchedWith together={hub.together} play={sharing} me={me!} live={live} toast={toast} onClose={() => setSharing(null)} onDone={() => {setSharing(null); setTurn(turn + 1);}}/>}
     {title && <Sheet title={title} onClose={() => setTitle(null)}>
       <p className="muted sheet-lead">Who watched it</p>
       <ul className="feed plays who">{all.filter(play => play.title === title).map(play => <li key={play.id}><span className="thumb">{personId ? <Avatar name={name(play.personId)} size={30} tile/> : <Face id={play.personId}><Avatar name={name(play.personId)} avatar={faceOf(play.personId)} size={30} tile/></Face>}</span>

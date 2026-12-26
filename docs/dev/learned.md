@@ -1526,6 +1526,35 @@ notifications, GR the source graph, AD stream addons, TS the test suite, VR the 
   `tests/plans.mjs`
 - Home: [idmove.md](idmove.md).
 
+### D-PE-16 Who can be picked: anyone in a circle with you, and anyone who lets the whole hub find them
+- Decided: 26 Dec, by the owner (replacing each person's own "Let people invite me to watch together" of 10 Dec, D-WT-1).
+- Reason: the people someone watches with are mostly in their circles already, so asking each of them to turn on a switch first was a
+  step nobody needed; and Watched with (D-WT-2) needs the same answer to "whom can I name?". One rule for both.
+- Rule: someone can pick, to watch together now or for Watched with, everyone sharing a circle with them, always, and anyone else in
+  the hub who turned on "Let anyone in the hub find me" under You (each person's own, off to start with; their manager sees it as a
+  line on their Settings, "Anyone in the hub can find them", and cannot change it). Never themselves. Starting or joining a session
+  needs no switch of one's own. A member's name reaches another member's page only for someone they can pick, with the circles they
+  share; a custom picture only for circle-mates. Whoever had the old switch on has the new one on (`people.findable`, carried over
+  once, add-only; `together_open` is kept, unread, for a rollback). Turned off, invites still waiting from people outside their circles
+  are answered Not now; Watched with asks wait as they were.
+- Code: `worker/together.ts` (pickable, setFindable, pickedFrom, shownTo), `worker/api.ts` (together), `src/together.tsx` (FindMe,
+  TogetherCard), `src/pages.tsx`, `migrations/0120_hub_findable.sql`, `tests/api.test.mjs`, `tests/browser.mjs`
+- Home: [features.md](features.md), History and tracking (Watch together); [watching-together.md](../watching-together.md).
+
+### D-PE-17 No two people in a circle share a name
+- Decided: 26 Dec, by the owner.
+- Reason: a pick of people, a "with Ben" and an ask name people by what they are called; two of one name in a circle could not be told
+  apart there. Profiles nobody uses as their own (two TVs' Guests) can share a name, and the picker tells them apart by the circles
+  under it, never by a TV's name.
+- Rule: a new name (a person's own, or the one whoever runs the hub gives someone with no name of their own) already used by someone
+  in a circle they share, letter case aside, is refused: "Someone in Den is called Bram already. Pick another name, so the two can be
+  told apart." So is coming into a circle where someone goes by their name: joining by its code, its link or an invitation, put in it
+  by whoever runs the hub, or a circle made with two of one name, with the same words. Anyone outside their circles may have it.
+- Cost: names two people already shared in a circle before this stay as they are until one of them is renamed.
+- Code: `worker/api.ts` (nameFree, namesFreeIn), `tests/api.test.mjs`
+- Home: [features.md](features.md), People and limits.
+
+
 ## Player state and pictures
 
 ### L-PL-01 Strand keeps state of its own
@@ -2140,7 +2169,8 @@ notifications, GR the source graph, AD stream addons, TS the test suite, VR the 
 - Reason: what is watched together is often a binge, so a session per title would mean asking again each episode, and a show "for good"
   bleeds into watching ahead alone. A screen can't be told apart: the hub knows a screen only by the device id the app sends, and one Nuvio
   id was shared by seven people on one hub (Odin and Strand give each install its own), so a session tied to a screen would catch everyone's
-  plays. Nothing after the fact: tagging plays later invites mistakes, and both sides must say yes as it happens.
+  plays. Nothing after the fact: tagging plays later invites mistakes, and both sides must say yes as it happens. (Amended 26 Dec,
+  below: Watched with says it afterwards, and each person named still says yes, D-WT-2.)
 - Rule: a session is its starter, the people who joined (asked from the starter's page; each joins on their own page) and a start and an
   end. Any title counts, titles changing as they go. One play counts for the group at a time: the first one asked for or playing once it
   is free; it keeps that place while it is heard from, and its own screen goes on to anything. It is free (one rule, amended 11 Dec,
@@ -2177,6 +2207,7 @@ notifications, GR the source graph, AD stream addons, TS the test suite, VR the 
   Not me, on someone's own Activity, takes a play counted for them off their history here and their Trakt: their asking (D-MD-A); their
   own server is left alone. Activity shows a shared play once on everyone's and a group's feed (the starter first, then how many more,
   one button opening a menu of everyone in it, each a link to their Activity), and on someone's own their line says with whom.
+  (Superseded 26 Dec by D-PE-16: who can be picked is the circles pattern, and the switch is "Let anyone in the hub find me".)
   Each person's to turn on (owner, 10 Dec): "Let people invite me to watch together" under You, off for everyone to start with, those
   already here too. Their manager sees it on their Settings, a line saying On or Off, and has no way to change it (the Worker refuses). Only those with it on are listed to pick (never yourself), can be asked, start one or join one, and a member's name
   reaches other members' pages only once they turned it on (the Worker's list holds only them; nobody on: "Nobody here has turned on watch
@@ -2360,11 +2391,58 @@ notifications, GR the source graph, AD stream addons, TS the test suite, VR the 
   nothing left of it to send. Nothing is marked watched by the close beyond what the quiet-play check itself would do (Trakt counts its
   stop from 80%, as for any play gone quiet). A server or Trakt not answering never fails the End or Leave: the close goes on after the
   answer (waitUntil), each copy on its own, and Trakt's calls wait in its outbox as any.
-- Code: `worker/together.ts` (free, leads, claim, setOpen, shownTo, start, invitedBy, refusedPlay, leave, leaveNow, end, cut, closing, settle, nowPlaying), `worker/front.ts` (note, shared, apart, carriesOn, stillThere, copied, closeCopies, notMe, putBack, wasOf),
+- Amended 26 Dec, by the owner: plays can be said afterwards to have been watched together, one entry at a time, and nobody's history
+  changes until they say yes (D-WT-2); whom someone can pick, to start a session or for Watched with, is everyone sharing a circle with
+  them and anyone who lets the whole hub find them, and starting or joining needs no switch of one's own (D-PE-16).
+- Code: `worker/together.ts` (free, leads, claim, pickable, setFindable, shownTo, start, invitedBy, refusedPlay, leave, leaveNow, end, cut, closing, settle, nowPlaying), `worker/front.ts` (note, shared, apart, carriesOn, stillThere, copied, closeCopies, notMe, putBack, wasOf),
   `worker/trakt.ts` (briefRun, stopQuiet), `migrations/0091_sittings_cut.sql`, `migrations/0092_together_said.sql`, `migrations/0093_together_was.sql`, `migrations/0097_screens.sql`, `worker/api.ts` (together, sittingsOf), `worker/push.ts` (Note, act), `public/sw.js` (clicked), `src/together.tsx`,
   `src/activity.tsx` (sharedOnce, DeviceLine, WhoMenu, PeoplePick), `migrations/0089_together.sql`,
   `migrations/0090_together_open.sql`, `tests/aiom.test.mjs`, `tests/api.test.mjs`, `tests/browser.mjs`
 - Home: [features.md](features.md), History and tracking (Watch together).
+
+### D-WT-2 Watched with: said afterwards, one entry at a time, and each person named says yes
+- Decided: 26 Dec, by the owner (amending D-WT-1's "nothing after the fact", after an eval and a mockup of the ask).
+- Reason: people often watch together without starting a session first (the TV was already on, nobody thought of it), and then only
+  the screen's owner has it in their history. Saying it afterwards fixes that, and the mistakes D-WT-1 feared are kept out by asking
+  each person named: nothing lands in anyone's history on someone else's word.
+- Rule:
+  - Where: "Watched with…" in the ⋯ of a person's own Activity entry that they finished (from 80%, as any finish) or that an app marked
+    watched, once there is someone to pick or the entry names someone already. Never on someone else's line, and never on an entry
+    that is part of a live watch session (it says whom with already).
+  - Who: picked from the same people a watch session picks from (D-PE-16), each with their picture and, under their name, the circles
+    shared or that anyone in the hub can find them. Watch together need not be on.
+  - The ask, event first: a notification of its own kind, "Someone says you watched with them" (on for every device to start with),
+    titled "Watched With Ada", saying "Ada says you watched Dune: Part Two with them yesterday." (the day as the site says times:
+    today, yesterday, a weekday within the week, a date before; in the hub's time zone), with "Yes, I did" and "No, I didn't". The same
+    shows on their page, at the top of Needs a look under Your history, with the same two buttons. A notification's button answers by
+    the name and title it says and when it was shown, never an id (as an invite does: D-WT-1).
+  - Nothing is written for them until they say yes. Then watch together's own copy runs for that one entry, as for a late joiner: their
+    history with the asker's times and device, their own server's watched mark dated when it ended, their Trakt if their sync is on,
+    and their picks.
+  - The asker's line says "waiting on Ben" while an ask waits, and afterwards names only those who said yes. A No, an ask that ran out
+    after 7 days, and someone over their content limit (never asked, nothing kept) all read the same: they are simply not named. No
+    "didn't count" wording anywhere.
+  - A profile nobody uses as their own (a TV's guest: never joined) has nobody to ask, so it is added at once. The asker can untick it
+    (its copy goes, as Not me), and whoever runs the hub has Not me on it.
+  - Limits: one ask a person an entry; No is final; at most 5 unanswered asks from one person to another (the sixth says "Cass hasn't
+    answered your last 5 yet. Once they answer one, you can ask again."). The asker can untick an ask still waiting (taken back; ticked
+    again within the 7 days, it waits again with no second notification). A copy someone said yes to is theirs, and only their own
+    Not me takes it off.
+  - An entry is what one line of Activity is, except episodes ticked in one go (owner, later on 26 Dec): a whole season ticked in an
+    app, or ticks of one show's episodes each within 10 minutes of the last, with nothing played in them, are one entry. One ask, one
+    notification and one answer for all of them, said as their show and season ("Ada says you watched Severance, Season 1 with them";
+    "Seasons 1 and 2" across two); every line of it says "waiting on Ben" and then whom with, and a yes copies every episode. Asked from
+    any line of it, it is the same ask. An episode ticked later, or one played through, is an entry of its own. Each episode stays its
+    own line, so a Not me takes one episode back.
+  - Stored as a watch-together record of its own kind (`together.why = 'with'`, ended when the entry ended, so it is never a running
+    session; every sitting of the entry linked to it): "with Ada", "Ada +3", Not me and undo work as for any session.
+- Cost: a No goes off the asker's line at once, while an ask running out takes 7 days, so the timing can hint at which it was. A run of
+  ticks a viewer splits by more than 10 minutes is two asks. Activity still lists each ticked episode on a line of its own.
+- Code: `worker/together.ts` (shareEntry, entryOf, burstOf, groupSaid, answerAsk, askedBy, asksOf, waitingOn, askNote, daySaid), `worker/front.ts` (copiedWith,
+  countPast), `worker/api.ts` (together, sittingsOf), `worker/push.ts` (Note), `public/sw.js` (clicked), `src/activity.tsx`
+  (WatchedWith, DeviceLine, PeoplePick), `src/together.tsx` (WithAsks), `src/pages.tsx` (OwnNeeds), `src/data.ts` (MEMBER_KINDS),
+  `tests/api.test.mjs`, `tests/aiom.test.mjs`, `tests/browser.mjs`
+- Home: [features.md](features.md), History and tracking (Watched with); [watching-together.md](../watching-together.md).
 
 ## Picks
 

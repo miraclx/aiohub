@@ -6,7 +6,7 @@ import {skip, skippedOf} from './drift';
 import type {OwnNeed} from '../src/data';
 import {ACCENTS, HUB_KINDS, HUB_NEED, LEFT_SAID, MEMBER_KINDS, busySaid, heardNow, movedOn, hubNeedsOf, hubReached, inAbout, leftOf, needsOf as needsOfPeople, actsOn, untilReset, SIGNIN_LAST} from '../src/data';
 import {FOR_YOU_KINDS, PAUSED_HEARD, PICKABLE, SHELF_TITLES, WAS, current as currentRows, defaultAddons, defaultRows, defaultSettings, isPlace, PLACE_SHOWN, STARTING_BUDGET, AUDIO_MODES, SUBTITLE_MODES, WATCHED, labelNamed, pickable, storedWatched, slug, traktRows} from '../src/data';
-import {sentKindOf, yearShown} from '../src/data';
+import {FINISHED_AT, NEAR_END, sentKindOf, yearShown} from '../src/data';
 import {addonTroubleOf, addonTroubleQuery} from './addons';
 import {sourcesFound} from './found';
 import {PICK_ORDER, START, changesFrom, groupHome, groupsInOrder, hubHome, ownOn, peopleInOrder, personBase, settingsOf, sharesFor, wholeAsPlaces, withKids} from '../src/data';
@@ -25,7 +25,7 @@ import {PIN_FORGET, PIN_FREE, copied, forgetHub, forgetSeats, notMe, pinWait, wa
 import {reportStops} from './stops';
 import {leftBehind, look} from './look';
 import {appRows} from './approws';
-import {Said, answer as answerTogether, end as endTogether, invitedBy, leave as leaveTogether, leaveNow, setOpen as openTogether, shownTo, start as startTogether} from './together';
+import {Said, answer as answerTogether, answerAsk, askedBy, burstOf, end as endTogether, groupSaid, invitedBy, leave as leaveTogether, leaveNow, setFindable, shareEntry, shownTo, start as startTogether, waitingOn} from './together';
 import {ACCOUNT_REFUSED, APP_REFUSED, EARLIER, LINK, NEAR as WAIT_SAID, PAUSE, answered, brief, deliver, disconnect, forgetTrakt, keepLink, links, lookup, read, stopSending, syncOn, traktPause, waitingList} from './trakt';
 import type {Link} from './trakt';
 import {checkKey, hubAccount, keyOf, mdblist, type HubKey} from './mdblist';
@@ -239,7 +239,7 @@ interface PersonData {rows: Row[] | null; home?: HomeChange[]; picks?: Record<st
 /* `down`: the hub's maintenance switch, until when (idmove.ts, DOWN). */
 interface HubRow {id: string; code: string; owner: string; data: string; version: number; down?: number}
 interface GroupRow {id: string; name: string; data: string; version: number}
-interface PersonRow {id: string; grp: string; name: string; data: string; joined: number; paused: number; version: number; created?: number; left_at?: number; together_open?: number}
+interface PersonRow {id: string; grp: string; name: string; data: string; joined: number; paused: number; version: number; created?: number; left_at?: number; findable?: number}
 interface DeviceRow {ref: string; person: string; app: string; name: string; seen: number; place: string; net: string; circle?: string}
 /* A person's sign-in for their player apps, kept sealed (secrets 'signin'). Ones kept before 9 Dec 2026 also hold a six-digit `pin`, made
    for every person and never asked for at sign-in: it is gone (the owner, 9 Dec), never read or sent, and dropped as each is next written;
@@ -735,6 +735,7 @@ async function circleAction(request: Request, env: Env, who: Who, id: string | u
     const found = await env.DB.prepare('SELECT l.circle, c.name FROM circle_links l JOIN circles c ON c.hub = l.hub AND c.id = l.circle WHERE l.hub = ? AND l.code = ? AND l.code_expires > ?').bind(hub, code, now()).first<{circle: string; name: string}>() ?? (await failed(env, keys), bad(404, 'That join code is wrong or has expired.'));
     if (found) {
       const member = !!(await env.DB.prepare('SELECT 1 FROM circle_members WHERE hub = ? AND circle = ? AND person = ?').bind(hub, found.circle, who.person).first());
+      if (!member) await namesFreeIn(env, hub, found.circle, found.name, [who.person!]);
       if (!member) await env.DB.prepare('INSERT INTO circle_members (hub, circle, person, joined, position) VALUES (?, ?, ?, ?, ?)').bind(hub, found.circle, who.person, now(), await nextMemberPos(env, hub, found.circle)).run();
       await env.DB.prepare('DELETE FROM circle_invites WHERE hub = ? AND circle = ? AND person = ?').bind(hub, found.circle, who.person).run();
       return {circle: {id: found.circle, name: found.name}, joined: true, already: member};
@@ -747,6 +748,7 @@ async function circleAction(request: Request, env: Env, who: Who, id: string | u
     const found = await env.DB.prepare('SELECT c.id, c.name FROM circle_links l JOIN circles c ON c.hub = l.hub AND c.id = l.circle WHERE l.id = ? AND l.hub = ?').bind(await sha(token), hub).first<{id: string; name: string}>() ?? bad(404, 'This circle link is no longer valid.');
     const member = !!(await env.DB.prepare('SELECT 1 FROM circle_members WHERE hub = ? AND circle = ? AND person = ?').bind(hub, found.id, who.person).first());
     if (action === 'join') {
+      if (!member) await namesFreeIn(env, hub, found.id, found.name, [who.person!]);
       if (!member) await env.DB.prepare('INSERT INTO circle_members (hub, circle, person, joined, position) VALUES (?, ?, ?, ?, ?)').bind(hub, found.id, who.person, now(), await nextMemberPos(env, hub, found.id)).run();
       return {circle: {id: found.id, name: found.name}, joined: true, already: member};
     }
@@ -765,6 +767,7 @@ async function circleAction(request: Request, env: Env, who: Who, id: string | u
         if (memberIds.length !== wanted.length) bad(404, 'Someone chosen isn’t in the hub.');
       }
     }
+    await namesFreeIn(env, hub, null, name, memberIds);
     // (Its id a short code, unique among the hub's circles, as a new person's: worker/keys.ts.)
     let cid = newKey(); while (await env.DB.prepare('SELECT 1 FROM circles WHERE hub = ? AND id = ?').bind(hub, cid).first()) cid = newKey();
     const login = await circleLogin(env, hub, name), password = newPassword(), pass = await hashPassword(password), shown = await seal(env, `circle-pass:${hub}/${cid}`, password), created = now();
@@ -822,6 +825,7 @@ async function circleAction(request: Request, env: Env, who: Who, id: string | u
     if (!who.person) bad(403, 'Only someone in the hub can join a circle.');
     const invite = await env.DB.prepare('SELECT 1 AS n FROM circle_invites WHERE hub = ? AND circle = ? AND person = ? AND expires > ?').bind(hub, id, who.person, now()).first<{n: number}>() ?? bad(404, 'There is no invitation to this circle for you.');
     const joined = !got.members.some(member => member.person === who.person);
+    if (joined) await namesFreeIn(env, hub, id, row.name, [who.person!]);
     if (invite) await env.DB.batch([env.DB.prepare('INSERT OR IGNORE INTO circle_members (hub, circle, person, joined, position) VALUES (?, ?, ?, ?, ?)').bind(hub, id, who.person, now(), await nextMemberPos(env, hub, id)), env.DB.prepare('DELETE FROM circle_invites WHERE hub = ? AND circle = ? AND person = ?').bind(hub, id, who.person)]);
     // The circle's managers told, but the one who came in (members.ts, circleInNote; owner, 25 Dec: learned:D-NT-4).
     if (invite && joined) await circleIn(env, hub, got, who.person, true);
@@ -859,6 +863,7 @@ async function circleAction(request: Request, env: Env, who: Who, id: string | u
     if (!manager) bad(403, canManage ? 'Only whoever runs the hub can add someone directly. Send them an invitation instead, and they’re in once they accept.' : 'Only whoever runs the hub can add someone to a circle directly.');
     const person = typeof body.person === 'string' ? body.person.trim() : '', target = await env.DB.prepare("SELECT id, name, json_extract(data, '$.alias') AS alias FROM people WHERE hub = ? AND id = ? AND left_at = 0").bind(hub, person).first<{id: string; name: string; alias: string | null}>() ?? bad(404, 'That person is not in the hub.');
     if (got.members.some(member => member.person === target.id)) bad(409, `${personShown(target.name, target.alias, who.person ?? null)} is already in this circle.`);
+    await namesFreeIn(env, hub, id, row.name, [target.id]);
     await env.DB.batch([env.DB.prepare('INSERT OR IGNORE INTO circle_members (hub, circle, person, joined, position) VALUES (?, ?, ?, ?, ?)').bind(hub, id, target.id, now(), await nextMemberPos(env, hub, id)), env.DB.prepare('DELETE FROM circle_invites WHERE hub = ? AND circle = ? AND person = ?').bind(hub, id, target.id)]);
     await circleIn(env, hub, got, target.id, false);
     return {};
@@ -981,7 +986,7 @@ async function state(env: Env, given: Who) {
   const hub = who.hub, data = JSON.parse(hub.data) as HubData, mine = who.person;
   const [groups, people, devices, owner, ready, keys, passkeys, traktLinks, listKeys, jobs, plays, picked, shelves, seeNows, syncs, waits, tolds, favs, passkeyCounts, levels, counts, rate, shaped, shares, trouble, kept, streamed, owedRows, silentRows, signinRows, readRows, appRows, pushRows, circleRows, memberRows, managerRows, inviteRows, pinRows, addonRows, tvRows, tvSeenRows, pinWaitRows, ownCount, ownRefused, ...queued] = await env.DB.batch([
     env.DB.prepare('SELECT id, name, data, version FROM groups WHERE hub = ? ORDER BY created, id').bind(hub.id),
-    mine ? env.DB.prepare('SELECT id, grp, name, data, joined, paused, version, theme, accent FROM people WHERE hub = ? AND id = ?').bind(hub.id, mine) : env.DB.prepare('SELECT id, grp, name, data, joined, paused, version, created, left_at, together_open FROM people WHERE hub = ? ORDER BY created, id').bind(hub.id),
+    mine ? env.DB.prepare('SELECT id, grp, name, data, joined, paused, version, theme, accent FROM people WHERE hub = ? AND id = ?').bind(hub.id, mine) : env.DB.prepare('SELECT id, grp, name, data, joined, paused, version, created, left_at, findable FROM people WHERE hub = ? ORDER BY created, id').bind(hub.id),
     mine ? env.DB.prepare('SELECT ref, person, app, name, seen, place, net, circle FROM devices WHERE hub = ? AND person = ? ORDER BY seen DESC').bind(hub.id, mine) : env.DB.prepare('SELECT ref, person, app, name, seen, place, net, circle FROM devices WHERE hub = ? ORDER BY seen DESC').bind(hub.id),
     env.DB.prepare('SELECT name FROM accounts WHERE id = ?').bind(hub.owner),
     env.DB.prepare("SELECT owner, kind FROM secrets WHERE hub = ? AND kind IN ('upstream', 'upstream-aiom')").bind(hub.id),
@@ -1251,8 +1256,8 @@ async function state(env: Env, given: Who) {
       // Profile circles: the manager sees all to clean up; a person sees only their own circles and invitations.
       ...(circlesOf.length ? {circles: circlesOf} : {}), ...(ownNeeds.length ? {ownNeeds} : {}),
       ...(myInvites.length ? {circleInvites: myInvites} : {}),
-      // (`togetherOpen`: whether they turned watch together on (together.ts, setOpen), for the manager's view only, to see: theirs alone to change.)
-      groups: shown.map(groupDto), people: persons.map(row => ({...(mine ? {} : {made: row.created, togetherOpen: !!row.together_open}), ...personDto(row, devices.results as unknown as DeviceRow[], linked.has(row.id), history[row.id] ?? null, listsName[row.id] ?? '', moves[row.id] ?? null, keyed.has(row.id), playedHere.has(row.id), matchingOf(row.id), heartsOf(row.id), fetchedHere.has(row.id))})).map(person => {const picked = forYou.get(person.id), shelved = shelfAt.get(person.id);
+      // (`findable`: whether they let anyone in the hub find them (together.ts, setFindable), for the manager's view only, to see: theirs alone to change.)
+      groups: shown.map(groupDto), people: persons.map(row => ({...(mine ? {} : {made: row.created, findable: !!row.findable}), ...personDto(row, devices.results as unknown as DeviceRow[], linked.has(row.id), history[row.id] ?? null, listsName[row.id] ?? '', moves[row.id] ?? null, keyed.has(row.id), playedHere.has(row.id), matchingOf(row.id), heartsOf(row.id), fetchedHere.has(row.id))})).map(person => {const picked = forYou.get(person.id), shelved = shelfAt.get(person.id);
         return {...person, ...(spent.has(person.id) ? {over: true} : {}), passkeys: passkeyCount.get(person.id) ?? 0, level: levelOf.get(person.id) ?? null, ...(owedOf.has(person.id) ? {historyOwed: owedOf.get(person.id)} : {}), ...(quietOf.has(person.id) ? {silent: quietOf.get(person.id)} : {}), ...(failingIn.has(person.id) ? {signin: failingIn.get(person.id)} : {}), ...(pickings.has(person.id) ? {picking: pickings.get(person.id)} : {}), ...(picked ? {forYou: picked.names, forYouKinds: picked.kinds, pickedAt: picked.at, forYouDetail: picked.detail} : {}), ...(shelved !== undefined ? {shelfAt: shelved, shelfTiles: shelfTiles.get(person.id) ?? []} : {}), ...(emptyOf.get(person.id)?.length ? {empty: emptyOf.get(person.id)} : {}), ...(mine === person.id ? {seeNow: seeNowOf.get(person.id) ?? null} : {}), ...(pinned.has(person.id) ? {pin: true} : {})};}),
       me: {...(who.account ? {name: who.account.name, theme: who.account.theme, accent: who.account.accent} : {name: (owner.results[0] as {name: string} | undefined)?.name ?? '', ...lookOf(people.results[0])}), passkeys: (passkeys.results as {id: string; name: string; created: number}[]).map(row => ({id: row.id, name: row.name, added: new Date(row.created * 1000).toISOString().slice(0, 10)}))},
     },
@@ -1351,6 +1356,29 @@ async function removeGroup(env: Env, who: Who, id: string) {
   await env.DB.prepare('DELETE FROM groups WHERE hub = ? AND id = ?').bind(who.hub.id, id).run(); return {};
 }
 const inviteLink = (origin: string, token: string) => `${origin}/#/join/${token}`;
+/* A name someone in a circle with them already goes by is refused (owner, 26 Dec: learned:D-PE-17): two of one name in a circle could be
+   told apart on neither its TV's picker nor a pick of people. Chosen names, case and accents aside; the circle is named. */
+async function nameFree(env: Env, hub: string, person: string, name: string) {
+  const rows = (await env.DB.prepare(`SELECT c.name AS circle, coalesce(nullif(json_extract(p.data, '$.alias'), ''), p.name) AS name FROM circle_members m JOIN circle_members o ON o.hub = m.hub AND o.circle = m.circle AND o.person != m.person
+    JOIN people p ON p.hub = o.hub AND p.id = o.person AND p.left_at = 0 JOIN circles c ON c.hub = m.hub AND c.id = m.circle WHERE m.hub = ?1 AND m.person = ?2 ORDER BY c.name`).bind(hub, person).all<{circle: string; name: string}>()).results;
+  const taken = rows.find(row => row.name.trim().localeCompare(name.trim(), 'en', {sensitivity: 'base'}) === 0);
+  if (taken) bad(409, `Someone in ${taken.circle} is called ${taken.name} already. Pick another name, so the two can be told apart.`);
+}
+/* The same rule (learned:D-PE-17) for people coming into a circle (`circle`, named `circleName`; none yet for one being made): joining by
+   its code, its link or an invitation, or put in it by whoever runs the hub. Refused when someone coming in goes by a name someone in it
+   (or another coming in with them) goes by, with the same words. */
+async function namesFreeIn(env: Env, hub: string, circle: string | null, circleName: string, coming: string[]) {
+  if (!coming.length) return;
+  const [members, incoming] = await env.DB.batch([
+    env.DB.prepare(`SELECT p.id, coalesce(nullif(json_extract(p.data, '$.alias'), ''), p.name) AS name FROM circle_members m JOIN people p ON p.hub = m.hub AND p.id = m.person AND p.left_at = 0 WHERE m.hub = ?1 AND m.circle = ?2`).bind(hub, circle ?? ''),
+    env.DB.prepare(`SELECT id, coalesce(nullif(json_extract(data, '$.alias'), ''), name) AS name FROM people WHERE hub = ?1 AND left_at = 0 AND id IN (SELECT value FROM json_each(?2))`).bind(hub, JSON.stringify(coming))]);
+  const there = [...(members.results as {id: string; name: string}[])], same = (a: string, b: string) => a.trim().localeCompare(b.trim(), 'en', {sensitivity: 'base'}) === 0;
+  for (const one of incoming.results as {id: string; name: string}[]) {
+    const taken = there.find(row => row.id !== one.id && same(row.name, one.name));
+    if (taken) bad(409, `Someone in ${circleName} is called ${taken.name} already. Pick another name, so the two can be told apart.`);
+    there.push(one);
+  }
+}
 async function savePerson(env: Env, who: Who, id: string, body: Body) {
   unread(body, await env.DB.prepare('SELECT data FROM people WHERE hub = ? AND id = ?').bind(who.hub.id, id).first<{data: string}>());
   const hub = who.hub.id, top = JSON.parse(await settle(env, hub)) as HubData;
@@ -1362,6 +1390,8 @@ async function savePerson(env: Env, who: Who, id: string, body: Body) {
   const picks = body.picks === undefined ? was?.picks : cleanPicks(body.picks), kids = settingsOf(top.defaults, theirs?.settings, settings).limit === 'kids';
   const turned = async (sent: Kept) => changesFrom(sent, personBase(above, kids), {kids, own: true, has: {trakt: !!was?.trakt, lists: !!was?.lists, watched: false}, shares: sent.picks ? sharesFor(sharesFrom((await sharesQuery(env, hub).all()).results)) : []});
   const home = await homeOf(body, was, rows, picks, turned);
+  // (A new name for someone with no chosen name of their own is what everyone in their circles calls them: learned:D-PE-17.)
+  if (!who.person && current && name !== current.name && !was?.alias?.trim()) await nameFree(env, hub, id, name);
   if (who.person) {
     // An invited person changes only themselves, and only what the manager allowed.
     if (who.person !== id || !current) bad(403, 'Not allowed');
@@ -1479,6 +1509,7 @@ async function personAction(request: Request, env: Env, who: Who, id: string, ac
     if (who.person && who.person !== id) bad(403, `Only ${row.name} or whoever runs the hub can choose what they are called.`);
     const alias = typeof body.name === 'string' ? body.name.replace(/[\u0000-\u001f<>]/g, '').trim().replace(/\s+/g, ' ').slice(0, 40) : bad(400, 'Type a name');
     const data = JSON.parse(row.data) as PersonData;
+    await nameFree(env, hub, id, alias || row.name);
     if (alias) data.alias = alias; else delete data.alias;
     await env.DB.prepare('UPDATE people SET data = ?, version = version + 1 WHERE hub = ? AND id = ?').bind(JSON.stringify(data), hub, id).run();
     return {alias: alias || null};
@@ -2686,14 +2717,25 @@ async function sittingsOf(env: Env, hub: string, person: string | undefined, tim
   // played it, then the rest), and, where it was counted for this person rather than played by them, `counted` (their Not me). One that
   // carries on their own play of the title (front.ts, shared: on their own device, not the one it played on) is theirs too: no Not me.
   type Shared = {together: string | null; lead: string | null; lead_started: number | null};
-  const sessions = [...new Set(kept.map(row => (row as Row & Shared).together).filter((id): id is string => !!id))], withOf = new Map<string, string[]>(), starters = new Map<string, string>(), playedOn = new Map<string, string>();
+  const sessions = [...new Set(kept.map(row => (row as Row & Shared).together).filter((id): id is string => !!id))], withOf = new Map<string, string[]>(), starters = new Map<string, string>(), playedOn = new Map<string, string>(), asks = new Set<string>();
   if (sessions.length) {
     // (`+t.hub`: by the sessions' own index, never every one of the hub's.)
-    const links = await env.DB.prepare(`SELECT t.person, t.together, t.lead, t.item, t.lead_started, g.starter, CASE WHEN t.person = t.lead THEN (SELECT x.device FROM sittings x WHERE x.hub = t.hub AND x.person = t.person AND x.item = t.item AND x.started = t.started) END AS device
+    const links = await env.DB.prepare(`SELECT t.person, t.together, t.lead, t.item, t.lead_started, g.starter, g.why, CASE WHEN t.person = t.lead THEN (SELECT x.device FROM sittings x WHERE x.hub = t.hub AND x.person = t.person AND x.item = t.item AND x.started = t.started) END AS device
       FROM together_plays t JOIN together g ON g.id = t.together WHERE +t.hub = ?1 AND t.together IN (SELECT value FROM json_each(?2))`).bind(hub, JSON.stringify(sessions))
-      .all<{person: string; together: string; lead: string; item: string; lead_started: number; starter: string; device: string | null}>();
-    for (const link of links.results) {const key = `${link.together}/${link.lead}/${link.item}/${link.lead_started}`; withOf.set(key, [...(withOf.get(key) ?? []), link.person]); starters.set(link.together, link.starter); if (link.device !== null) playedOn.set(key, link.device);}
+      .all<{person: string; together: string; lead: string; item: string; lead_started: number; starter: string; why: string | null; device: string | null}>();
+    for (const link of links.results) {const key = `${link.together}/${link.lead}/${link.item}/${link.lead_started}`; withOf.set(key, [...(withOf.get(key) ?? []), link.person]); starters.set(link.together, link.starter); if (link.device !== null) playedOn.set(key, link.device); if (link.why === 'with') asks.add(link.together);}
   }
+  // Watched with (together.ts; learned:D-WT-2): on the asker's own entry, who is still asked (`asked`: "waiting on Ben"); once someone says
+  // yes they are in `with` as anyone watched with is, and a No or an ask run out is never said. And on a member's own page, each entry of
+  // theirs Watched with… can be asked of (`askable`): played or ticked by them, finished or marked as watched, and in no watch session;
+  // with the entry as its ask says it (`asking`: "Severance, Season 1" for episodes ticked in one go, together.ts, burstOf).
+  const waiting = await waitingOn(env, hub, [...new Set(kept.filter(row => (row as Row & Shared).lead === row.person && asks.has((row as Row & Shared).together ?? '')).map(row => (row as Row & Shared).together!))], time);
+  const askedOf = (row: Row & Shared) => row.together && row.lead === row.person && waiting.has(row.together) ? {asked: waiting.get(row.together)!} : {};
+  const askable = (row: Row & Shared & {over: number; reached: number}) => !!person && row.person === person && !row.undone && (!row.together || (asks.has(row.together) && row.lead === row.person))
+    && ((row.parts ?? '').split(' ').includes('marked') || (row.over ? row.reached > 0 && row.position >= row.reached * NEAR_END : row.duration > 0 && row.position >= row.duration * FINISHED_AT)) ? {askable: 1 as const, asking: groupSaid(entryLines(row))} : {};
+  // (Its entry: the sittings of its record, or the burst of ticks it is in among their own not in one yet.)
+  const loose = kept.filter(row => !!person && row.person === person && !row.undone && !(row as Row & Shared).together) as (Row & Shared & {title: string; detail: string})[];
+  const entryLines = (row: Row & Shared) => row.together ? kept.filter(one => one.person === row.person && (one as Row & Shared).together === row.together && !one.undone) as (Row & {title: string; detail: string})[] : burstOf(loose, row as Row & Shared & {title: string; detail: string});
   const sharedOf = (row: Row & Shared) => {
     if (!row.together || !row.lead) return {};
     const key = `${row.together}/${row.lead}/${row.item}/${row.lead_started}`, starter = starters.get(row.together) ?? '', people = [...new Set(withOf.get(key) ?? [row.person])], rank = (id: string) => id === starter ? 0 : id === row.lead ? 1 : 2;
@@ -2702,7 +2744,7 @@ async function sittingsOf(env: Env, hub: string, person: string | undefined, tim
     const counted = row.lead !== row.person && (!playedOn.has(key) || playedOn.get(key) === row.device);
     return {together: key, with: people.sort((a, b) => rank(a) - rank(b) || a.localeCompare(b)), ...(counted ? {counted: 1} : {})};
   };
-  return kept.map(row => {const {over, reached, undone, reports, pace: _, cut: _cut, still: _still, version, source, subtitles, together: __, lead: ___, lead_started: ____, ...bare} = row as typeof row & {over: number; reached: number; version: string | null; source: string | null; subtitles: string | null} & Shared, whole = {...bare, ...(version ? {version} : {}), ...(source ? {source} : {}), ...(subtitles ? {subtitles} : {}), ...sharedOf(row as Row & Shared)}, rest = {...whole, ...(using(row) ? {used: reports} : {}), ...left(row)}; return undone ? {...rest, undone: 1} : over ? {...rest, over, reached} : {...rest, parts: shown(rest.parts, rest.duration)};});
+  return kept.map(row => {const {over, reached, undone, reports, pace: _, cut: _cut, still: _still, version, source, subtitles, together: __, lead: ___, lead_started: ____, ...bare} = row as typeof row & {over: number; reached: number; version: string | null; source: string | null; subtitles: string | null} & Shared, whole = {...bare, ...(version ? {version} : {}), ...(source ? {source} : {}), ...(subtitles ? {subtitles} : {}), ...sharedOf(row as Row & Shared), ...askedOf(row as Row & Shared), ...askable(row as Row & Shared & {over: number; reached: number})}, rest = {...whole, ...(using(row) ? {used: reports} : {}), ...left(row)}; return undone ? {...rest, undone: 1} : over ? {...rest, over, reached} : {...rest, parts: shown(rest.parts, rest.duration)};});
 }
 /* ---------- backups (backup.ts) ---------- */
 /* A backup is begun with the manager's password again, as Advanced is: it holds the hub's keys and everyone's app passwords. It answers
@@ -3126,13 +3168,33 @@ async function routed(request: Request, env: Env, url: URL, ctx?: ExecutionConte
     // play counted for them.
     if (first === 'together') {
       try {
+        // Not me on a guest's copy (learned:D-WT-2): whoever runs the hub, for a profile nobody opened as their own (a TV's), which has
+        // nobody else to say it. Anyone who opened their page says it themselves.
+        if (!who.person && second === 'notme' && method === 'POST') {
+          const person = String(body.person ?? ''), item = String(body.item ?? ''), started = Number(body.started);
+          if (!person || !item || !(started > 0)) bad(400, 'Which play?');
+          if (!await env.DB.prepare('SELECT 1 FROM people WHERE hub = ? AND id = ? AND joined = 0').bind(who.hub.id, person).first()) bad(403, 'Only they can say it wasn’t them.');
+          const got = await notMe(env, who.hub.id, person, item, started); if (got === 'theirs') bad(409, 'They played this themselves, so it stays in their history.'); if (!got) bad(404, 'That play wasn’t shared with them.'); return reply({});
+        }
         if (!who.person) bad(403, 'Watching together is for the people of a hub.');
         const me = who.person!, hubId = who.hub.id;
         // (A watch session's copies closed where they were sent, as it ends or someone leaves, once the page has its answer: together.ts, closing.)
         const later = ctx ? (work: Promise<unknown>) => ctx.waitUntil(logged('together', work)) : undefined;
         if (!second && method === 'POST') {const session = await startTogether(env, hubId, me, body.people); return reply({id: session.id});}
-        // Their own switch, "Let people invite me to watch together" (owner 10 Dec): off until they turn it on.
-        if (second === 'open' && method === 'PUT') {if (typeof body.on !== 'boolean') bad(400, 'On or off?'); await openTogether(env, hubId, me, body.on as boolean); return reply({});}
+        // Their own switch, "Let anyone in the hub find me" (owner, 26 Dec: learned:D-PE-16; `open`, the address of the switch it replaced).
+        if ((second === 'findable' || second === 'open') && method === 'PUT') {if (typeof body.on !== 'boolean') bad(400, 'On or off?'); await setFindable(env, hubId, me, body.on as boolean); return reply({});}
+        // Watched with (learned:D-WT-2): whom an entry of theirs was watched with, the sheet's whole pick; and an ask answered, on their page
+        // by its id, or from a notification's button (public/sw.js), which holds no id: by whose name and which title it said, and when shown.
+        if (second === 'with' && !third && method === 'POST') {
+          const item = String(body.item ?? ''), started = Number(body.started);
+          if (!item || !(started > 0) || !Array.isArray(body.people)) bad(400, 'Which entry, and who?');
+          await shareEntry(env, hubId, me, item, started, body.people, later); return reply({});
+        }
+        if (second === 'with' && third && (fourth === 'yes' || fourth === 'no') && method === 'POST') {
+          if (third === 'ask' && (typeof body.from !== 'string' || !body.from || typeof body.what !== 'string' || !body.what || !(Number(body.before) > 0))) bad(400, 'Which ask?');
+          const id = third === 'ask' ? await askedBy(env, hubId, me, body.from as string, body.what as string, Number(body.before)) : third;
+          return reply({added: await answerAsk(env, hubId, me, id, fourth === 'yes', later)});
+        }
         if (second === 'notme' && method === 'POST') {const item = String(body.item ?? ''), started = Number(body.started); if (!item || !(started > 0)) bad(400, 'Which play?'); const got = await notMe(env, hubId, me, item, started); if (got === 'theirs') bad(409, 'You played this yourself, so it stays in your history.'); if (!got) bad(404, 'That play wasn’t shared with you.'); return reply({});}
         if (second && (third === 'join' || third === 'no') && method === 'POST') {
           // From a notification's Join or Not now (public/sw.js), which holds no id: the invite from whoever it named, begun before it was shown.

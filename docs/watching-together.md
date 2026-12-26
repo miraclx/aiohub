@@ -7,17 +7,17 @@ Watch with someone, in the same room or apart, and what you watch counts for eve
 Jonah and Priya are in the same hub and want to watch a film together, each on their own screen. Without a watch session, only
 whoever pressed play would have it marked watched.
 
-## Turning it on
+## Who you can pick
 
-Watching together is off until you turn it on, under **You → Let people invite me to watch together**. Only people who have turned
-it on can be asked, and only their names are listed for others to pick. While yours is off, nobody can invite you, and others here
-don’t see your name.
+Everyone in a circle with you is always there to pick. Anyone else in the hub is there once they turn on **You → Let anyone in the
+hub find me**. Each name has its picture and, under it, the circles you share, so two profiles called Guest are easy to tell apart.
 
-Jonah and Priya have both turned it on, so Jonah can pick Priya.
+Jonah and Priya share the Living Room circle, so Jonah can pick Priya straight away. Nobody needs to turn anything on first.
 
-- If nobody else has turned it on, your card says so, and there’s nobody to pick yet.
-- If you turn it off during a watch session, you stay in the session until you leave. Nobody can ask you again until you turn it
-  back on.
+- If nobody can be picked yet, your card says so.
+- Turning **Let anyone in the hub find me** off keeps your circles. Invites waiting from people outside them are answered Not now.
+- Two people in one circle can’t go by the same name. A new name already used there is refused, and so is joining a circle where
+  someone goes by yours, so every pick says who it means.
 
 <br clear="right">
 
@@ -94,6 +94,24 @@ that stretch.
 Each of you keeps the play as your own: in your history, your Continue Watching and your Trakt, with your own place in it. Once
 you’ve left, or the watch session has ended, your place stays where it was at that moment. If you carry on alone later, only your
 own place moves. If you play it together again, it counts for everyone in that watch session again.
+
+## Said afterwards
+
+Priya came over and they watched a film on Jonah’s TV without starting a watch session. Afterwards, on that entry in Jonah’s
+Activity, the **⋯** menu has **Watched with…**. Jonah picks Priya and presses **Ask**.
+
+Priya’s devices get “Watched With Jonah”: “Jonah says you watched Glass Harbour with them yesterday.” The notification has **Yes, I
+did** and **No, I didn’t** where the device shows buttons, and the same ask sits at the top of Priya’s page. Nothing goes into
+Priya’s history until they say yes. Then it counts for Priya just as a watch session would have: in their history, their apps’
+watched marks, and their Trakt if their sync is on.
+
+Until Priya answers, Jonah’s entry says “waiting on Priya”. Afterwards it names whoever said yes.
+
+- It works on an entry you finished or marked as watched. A season ticked in one go is one ask, “Salt Flats, Season 1”, and
+  a yes adds every episode.
+- A TV’s Guest profile has nobody to ask, so it’s added at once. Jonah can untick it again.
+- Each person is asked once for each entry, and a No is final. An ask nobody answers goes away after 7 days.
+- A copy Priya said yes to is Priya’s. Only Priya’s own **Not me** takes it off.
 
 ## Not you?
 

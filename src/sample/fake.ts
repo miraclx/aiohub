@@ -130,13 +130,14 @@ function mine(id: string) {
   return {role: 'person', personId: id, hub: {...shown, ...view.differs, me, groups: hub.groups.filter((group: Any) => group.id === person.groupId), people: [{...person, ...(answers[id] ? view.self : {})}],
     together: togetherOf(id), push: now().pushes[id]}};
 }
-/* Watching together as a person's page has it (worker/together.ts, shownTo): whether they turned it on, the others who did, to pick from,
-   whom they last asked (still on), the session they are in with who is in it and who was asked, and each invite not answered yet. */
+/* Watching together as a person's page has it (worker/together.ts, shownTo): whether they let anyone in the hub find them, whom they can
+   pick (the preview has no circles: those who let anyone find them), whom they last asked (still to be found), the session they are in
+   with who is in it and who was asked, each invite not answered yet, and no Watched with asks. */
 function togetherOf(id: string) {
-  const {hub, together} = now(), open = (who: string) => !!hub.people.find((item: Any) => item.id === who && !item.left)?.togetherOpen;
+  const {hub, together} = now(), open = (who: string) => !!hub.people.find((item: Any) => item.id === who && !item.left)?.findable;
   const name = (who: string) => hub.people.find((item: Any) => item.id === who)?.name ?? 'Someone', running = together.sessions.filter(session => !session.ended);
   const mine = running.find(session => session.people.some(one => one.id === id && one.joined && !one.left));
-  return {open: open(id), people: hub.people.filter((item: Any) => item.id !== id && !item.left && item.togetherOpen).map((item: Any) => ({id: item.id, name: item.name})), last: (together.last[id] ?? []).filter(open),
+  return {findable: open(id), asks: [], people: hub.people.filter((item: Any) => item.id !== id && !item.left && item.findable).map((item: Any) => ({id: item.id, name: item.name, ...(item.joined ? {} : {guest: true})})), last: (together.last[id] ?? []).filter(open),
     ...(mine ? {now: {id: mine.id, starter: mine.starter, started: mine.started, people: mine.people.filter(one => !one.left && (one.joined || !one.answered)).map(one => ({id: one.id, name: name(one.id), ...(one.joined ? {joined: true} : {})}))}} : {}),
     invites: running.filter(session => session.people.some(one => one.id === id && !one.joined && !one.answered)).map(session => ({id: session.id, starter: session.starter, started: session.started, name: name(session.starter)}))};
 }
@@ -376,18 +377,18 @@ function reply(method: string, path: string, body: Any, as: string): Any {
   if (first === 'together') {
     if (!as) return bad(403, 'Watching together is for the people of a hub.');
     const sessions = s.together.sessions, mine = () => sessions.find(session => !session.ended && session.people.some(one => one.id === as && one.joined && !one.left));
-    const open = (id: string) => !!hub.people.find((item: Any) => item.id === id && !item.left)?.togetherOpen, me = hub.people.find((item: Any) => item.id === as);
-    if (second === 'open' && method === 'PUT') {
-      me.togetherOpen = !!body.on;
+    const open = (id: string) => !!hub.people.find((item: Any) => item.id === id && !item.left)?.findable, me = hub.people.find((item: Any) => item.id === as);
+    if ((second === 'findable' || second === 'open') && method === 'PUT') {
+      me.findable = !!body.on;
       if (!body.on) for (const session of sessions) for (const one of session.people) if (one.id === as && !one.joined) one.answered = true;
       return {};
     }
-    if (second === 'notme') return {};
+    // (Watched with: the preview keeps nothing of it.)
+    if (second === 'notme' || second === 'with') return {};
     if (!second && method === 'POST') {
       const picked = [...new Set((Array.isArray(body.people) ? body.people : []) as string[])];
       if (!picked.length) return bad(400, 'Pick someone to watch with.');
-      if (!open(as)) return bad(403, 'Turn on watch together first.');
-      if (picked.some(id => !open(id) || id === as)) return bad(403, 'Pick people who have turned on watch together.');
+      if (picked.some(id => !open(id) || id === as)) return bad(403, 'Pick people from your circles, or who let anyone in the hub find them.');
       if (mine()) return bad(409, 'You’re watching together already. End it first.');
       const id = `sample${s.n++}`; sessions.push({id, starter: as, started: then(), people: [{id: as, joined: true, answered: true}, ...picked.map(one => ({id: one}))]}); s.together.last[as] = picked;
       return {id};
@@ -395,7 +396,6 @@ function reply(method: string, path: string, body: Any, as: string): Any {
     const session = sessions.find(item => item.id === second && !item.ended) ?? bad(410, 'That has ended.'), one = session.people.find(item => item.id === as) ?? bad(404, 'You weren’t asked to that.');
     if (third === 'join' || third === 'no') {
       if (third === 'no') {if (!one.joined) one.answered = true; return {};}
-      if (!open(as)) return bad(403, 'Turn on watch together first.');
       const other = mine(); if (other && other.id !== session.id) leaveSession(other, as);
       Object.assign(one, {joined: true, answered: true, left: false}); return {};
     }

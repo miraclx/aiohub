@@ -194,8 +194,8 @@ export interface Levelling {total: number; done: number; home: number; suggest: 
 // seeNow: their see-now list (worker/seenow.ts), on their own page only: which of their Trakt lists, its name, and how many titles it
 // holds as far as the hub read it. null for none.
 export interface SeeNow {list: string; name: string; count: number}
-/* `togetherOpen`: on the manager's view only, whether they turned watch together on (worker/together.ts, setOpen): shown, never changed there. */
-export interface Person {left?: number; alias?: string; avatar?: string; togetherOpen?: boolean; historyOwed?: number; silent?: {device: string; since: number | null; partway?: boolean}[]; over?: boolean; made?: number; passkeys?: number; pin?: boolean; level?: Levelling | null; matching?: Matching | null; hearts?: {on: boolean; extra?: number; more?: boolean} | null; forYou?: Record<string, string>; forYouKinds?: Record<string, string>; pickedAt?: number; picking?: Picking; forYouDetail?: ForYouDetail; empty?: string[]; shelfAt?: number; shelfTiles?: {id: string; title: string; image: string; liked?: boolean}[]; seeNow?: SeeNow | null; played?: boolean; fetched?: boolean; moving?: 'mdblist' | 'here' | null; listsKept?: boolean; v?: number; ready?: boolean; history?: {username: string; again: boolean} | null; listsName?: string; id: string; name: string; groupId: string; joined: boolean; paused?: boolean; trakt: boolean; lists: boolean; rows: Row[] | null; home?: HomeChange[]; picks?: Record<string, boolean>; settings: Overrides; can: {arrange: boolean; add: boolean; playback: boolean; limit?: boolean}; password: string; devices: Device[]}
+/* `findable`: on the manager's view only, whether they let anyone in the hub find them (worker/together.ts, setFindable): shown, never changed there. */
+export interface Person {left?: number; alias?: string; avatar?: string; findable?: boolean; historyOwed?: number; silent?: {device: string; since: number | null; partway?: boolean}[]; over?: boolean; made?: number; passkeys?: number; pin?: boolean; level?: Levelling | null; matching?: Matching | null; hearts?: {on: boolean; extra?: number; more?: boolean} | null; forYou?: Record<string, string>; forYouKinds?: Record<string, string>; pickedAt?: number; picking?: Picking; forYouDetail?: ForYouDetail; empty?: string[]; shelfAt?: number; shelfTiles?: {id: string; title: string; image: string; liked?: boolean}[]; seeNow?: SeeNow | null; played?: boolean; fetched?: boolean; moving?: 'mdblist' | 'here' | null; listsKept?: boolean; v?: number; ready?: boolean; history?: {username: string; again: boolean} | null; listsName?: string; id: string; name: string; groupId: string; joined: boolean; paused?: boolean; trakt: boolean; lists: boolean; rows: Row[] | null; home?: HomeChange[]; picks?: Record<string, boolean>; settings: Overrides; can: {arrange: boolean; add: boolean; playback: boolean; limit?: boolean}; password: string; devices: Device[]}
 /* Someone in the hub who shared lists with it (worker/shared.ts): the row their lists make on everyone else's Home
    (`shared-by.<id>`), their name, and each list as it is served (`shared.<id>`), named and pictured. `by`: whose it is, told to
    the sharer themselves and to the manager only; `list`: which of their own lists each is (trakt-mine.<id> or trakt-liked.<id>),
@@ -272,6 +272,9 @@ export const MEMBER_KINDS: readonly {id: string; title: string; optIn?: true}[] 
   // title isn't counted for; for everyone else in it, that the starter ended it; for anyone in it, a play refused while it runs, and how to leave,
   // whose play it is now ("Ada is playing ..."), and that they lead it once they take it.
   {id: 'invite', title: 'Asked to watch together'},
+  // Watched with (worker/together.ts, shareEntry; owner, 26 Dec: learned:D-WT-2): someone saying they watched a title with them, with Yes, I
+  // did and No, I didn't; their page's Needs a look has the same two.
+  {id: 'with', title: 'Someone says you watched with them'},
   // Asked into a profile circle (worker/api.ts, invites): the banner on their page is the fallback.
   {id: 'circle', title: 'Invited to a circle'},
   {id: 'together', title: 'Your watch sessions'},
@@ -343,6 +346,8 @@ export const sentKindTitle = (manager: boolean, kind: string) => (manager ? HUB_
 /* A sign-in to the site, as its list says it (worker/api.ts, signinsOf): its handle, the browser and device it is on, whether it is an
    installed app, when it began and was last used (unix seconds), whether it is this one, and whether notifications are on there. */
 export interface SiteSignIn {id: string; label: string; app?: boolean; started: number; used: number; here?: boolean; push?: boolean}
+/* Someone a person can pick, to watch with or to say they watched with (worker/together.ts, pickable). */
+export interface Pickable {id: string; name: string; circles?: string[]; guest?: boolean; avatar?: string}
 export interface Hub {
   /* Notifications on the devices of whoever is signed in (worker/push.ts), once there are any: how many, whether this device is one, and
      the kinds a member turned off on it (MEMBER_KINDS), when the last notification was sent to any (unix seconds), and to how many the
@@ -354,10 +359,14 @@ export interface Hub {
   avatarPacks?: string;
   /* A page the manager set for people to open (Hub, General; worker/notice.ts), sent to everyone signed in to the hub. */
   setupPage?: string;
-  /* Watching together, on a person's own page (worker/together.ts, shownTo): whether they turned it on (`open`), the hub's other people who
-     did, by name, to pick from; whom they last asked (still on), the session they are in (who is in it: joined, or asked and not answered
-     yet, each named) and each running one they were asked into (who asked, named). */
-  together?: {open: boolean; people: {id: string; name: string}[]; last: string[]; now?: {id: string; starter: string; started: number; people: {id: string; name?: string; joined?: boolean}[]}; invites: {id: string; starter: string; started: number; name?: string}[]};
+  /* Watching together and Watched with, on a person's own page (worker/together.ts, shownTo): whether they let anyone in the hub find them
+     (`findable`); whom they can pick (learned:D-PE-16), by name, with the circles they share (`circles`, the picker's second line), `guest`
+     for a profile nobody opened as their own, and their picture where they share a circle; whom they last asked into a watch session
+     (still to be found), the session they are in (who is in it: joined, or asked and not answered yet, each named), each running one
+     they were asked into (who asked, named), and each Watched with ask waiting on them (`asks`: who asked, named, the title as said, and
+     when the entry was, unix seconds). */
+  together?: {findable: boolean; people: Pickable[]; last: string[]; now?: {id: string; starter: string; started: number; people: {id: string; name?: string; joined?: boolean}[]}; invites: {id: string; starter: string; started: number; name?: string}[];
+    asks: {id: string; from: string; name?: string; title: string; at: number}[]};
   /* The two servers this site uses unless the hub names its own (the site's settings; manager only). '' where it has none. */
   usual?: {aiostreams: string; aiometadata: string};
   /* A busy day (worker/requests.ts; manager only, and only past 60% of the site's daily allowance, DAILY_REQUESTS): today's
@@ -2179,7 +2188,11 @@ export const emptyHub = (): Hub => ({name: '', code: '', hostUrl: '', services: 
 export interface Play {art?: string; id: string; personId: string; title: string; detail: string; when: string; dated?: boolean; live?: boolean; quiet?: boolean; day: 'Today' | 'Yesterday' | 'Earlier this week'; progress?: number; on: string; version?: string; where?: string; parts?: [number, number][]; ranges?: string[]; mark?: number; line?: string; longer?: string; clock?: string; down?: boolean; signin?: boolean; people?: string[]; stamp?: number;
   /* Watched together (worker/api.ts, sittingsOf): the shared play it was, everyone it counted for (the starter first), and whether it was counted
      for this person rather than played by them (their Not me: `item` and `started` name the sitting). */
-  together?: string; with?: string[]; counted?: boolean; item?: string; started?: number}
+  together?: string; with?: string[]; counted?: boolean; item?: string; started?: number;
+  /* Watched with (learned:D-WT-2): on the asker's own entry, who is asked and has not answered yet ("waiting on Ben"); `askable`, an entry
+     of their own, finished or marked as watched, whose details offer Watched with… (`item` and `started` name it); `asking`, that entry
+     as its ask says it ("Severance, Season 1" for episodes ticked in one go). */
+  asked?: string[]; askable?: boolean; asking?: string}
 
 /* ---------- a year in review (worker/year.ts; learned:D-YR-1) ---------- */
 /* Each person's year, worked out by the hub from 19 Dec, a person a run, and kept as it was once the year is over. Their Trakt history

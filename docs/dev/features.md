@@ -268,7 +268,8 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](../c
   the hub answers as Jellyfin would and sends it once more two seconds later, so the app goes on reporting.
 - **Where to watch.** Their Connect page recommends apps per platform (Odin and Strand for Apple, Nuvio for Android/TV) with links, and a **Watch in a browser** button opens a web player (`WEB_PLAYER`; `off` hides it).
 - **Profile pictures.** User DTOs carry a deterministic `PrimaryImageTag` (and `/AIOStreams/Users` an `avatar` URL); the hub serves a generated 256px PNG monogram with a subtle deterministic name pattern at `/Users/{id}/Images/Primary`, `/Users/{id}/Images/Primary/{n}` and `/UserImage?userId=…` (also `/Users/Me/Images/Primary` with a token; circle placeholders use `circle-<id>`), so Odin, AIOStreams and other Jellyfin apps show profile pictures. The site draws the same PNG bytes in the browser from the shared generator (`src/avatar.ts`) for its fallback avatar, so the page, the preview and the apps match without another request. A person can instead choose a remote `https://` picture URL (no bundled artwork, no legacy preset IDs or `/avatars/*` redirects; stale values render the generated monogram); the manager can set or clear another person's picture too. The site reads packs from the hub's avatar sources (learned:D-PX-2): an ordered list of https `packs.json` manifests, up to 10, kept as `avatarSources` (a hub with none kept reads as its earlier single `avatarPacks`, or the default gallery alone: 69 DiceBear styles x 12 seeds, 22 animated DiceBear SVG styles x 12 seeds, 8 Brand packs and Nuvio, about 610 KB). `GET /api/avatars/sources` gives the list to anyone signed in; `GET /api/avatars?url=` proxies one manifest as it came, to 4 MB (by Content-Length or by counting, 502 past it) with a 10 s timeout and no redirects, for an address on the list, or any for the manager (to check before adding); with neither, the first source, for a page older than the list. The page fetches every source at once, reads each (`readManifest`: not JSON, no `packs` list or no usable pack is no manifest; a malformed pack or picture is left out) and merges them in list order (`mergePacks`: a pack id seen earlier is left out), labelling each pack with its manifest's top-level `name`, else its host, when more than one source was read. A source that fails is left out and named in one line; with none read the sheet offers Try again; with an empty list it offers Link alone. Under Hub General each source is named the same way, its manifest's `name`, else its host, the default gallery too (read through the same route when the page shows the list, once a page load; the preview reads nothing and names each by its host); it is moved by its grip (a pointer, a finger, or the keyboard: Space, the arrows, Space) with no up or down buttons, and removed with Remove, each with Undo; Add reads the address first and says how many packs it holds; and the reset beside the heading (`Changed · reset`, there only while the list is not the default gallery alone, as any hub setting's) goes back to it; each saved at once; the gallery link opens the gallery's page, never its manifest. A save writes the first source as `avatarPacks` too, unless it is the default gallery, for a version that reads only that. The picker shows multi-pack sources as pack cards with 4 preview avatars in a mosaic (6 in the gallery), with a pack’s `creditUrl` linked from its details; one preview above the packs shows the picture to be used: a picture tapped in a grid fills it, and so does `Choose for me`, which rolls one from the current scope (open pack, search matches or chosen source), again on each press; it shows the picture, its name and its pack, with `Cancel` and `Use this picture`, stays while the person browses on, and nothing is saved until `Use this picture` (learned:D-PX-3); opening a card shows that pack’s full grid with Back to packs, while search returns flat matching results across all packs; single-pack sources keep category chips including All, and all avatar images are cover-cropped.
-- **What they are called.** A person can set a display name for their own view (`PUT /api/people/:id/alias`); only they see it in the hub. The manager sees the name they gave them qualified with it (`Name (chosen)`); everyone else and the apps use the given name.
+- **What they are called.** A person can set a display name (`PUT /api/people/:id/alias`), and it is what they are called: other members see it, and so do the apps. The manager sees the name they gave them qualified with it (`Name (chosen)`). A name already used by someone in a circle they share is refused ("Someone in Den is called Bram already. Pick another name, so the two can be told apart."), theirs or one the manager gives; anyone outside their circles may have it. Coming into a circle where someone goes by their name (by its code, link or an invitation,
+  or put there by whoever runs the hub) is refused the same way. learned:D-PE-17.
 
 ## History and tracking
 
@@ -286,11 +287,15 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](../c
   people show ticked and greyed while it is picked, so to see only some of a group, unpick it and pick them. The picks show as
   chips ("Family ×", "Priya ×", then + Add and Clear; "2 picked" on a phone) and stay in the address. Notes go after half a year.
   While something on it is playing and the page is in view, it brings itself up to date every minute (learned:D-AC-4).
-- **Watch together.** Each person's to turn on, on their own page (You): "Let people invite me to watch together", off to start with.
-  Their manager sees it on their Settings ("Watch together · On" or "Off") and can't change it.
-  Only people who turned it on are listed to pick, can be asked, and have their name shown to others ("Nobody here has turned on watch
-  together yet." while nobody has); turned off in a watch session, they stay in it, and no new invites come. With it on, someone picks people
-  of their hub in the same control as Activity's Show (chips, a search, initials; whom they asked last time already picked) and
+- **Who can be picked.** For a watch session and for Watched with alike: everyone sharing a circle with the person, always, and anyone
+  else in the hub who turned on "Let anyone in the hub find me" under You (each person's own, off to start with; whoever had the old
+  "Let people invite me to watch together" on has it on). Their manager sees it on their Settings ("Anyone in the hub can find them ·
+  On" or "Off") and can't change it. A member's name reaches another member's page only for someone they can pick; each is listed with
+  their picture and, under their name, the circles shared or "Anyone in the hub can find them" (never a TV's name). Nobody to pick:
+  "Nobody to pick yet. People in your circles show here, and so does anyone who lets the whole hub find them." Turned off, invites
+  still waiting from people outside their circles are answered Not now. learned:D-PE-16.
+- **Watch together.** Starting or joining needs no switch. Someone picks people they can pick
+  in the same control as Activity's Show (chips, a search, pictures; whom they asked last time already picked) and
   presses Start. Each is asked on their devices ("Nora wants to watch together. Join?"), and a tap opens their page with Join and Not
   now; on Android and computers the notification has Join and Not now too, which answer that invite from there (Join says "You joined
   Nora’s watch session", "What Nora plays now counts for you too."; Not now closes quietly; when it can't be done, as signed out there or the watch session over, the page opens; an
@@ -337,6 +342,18 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](../c
   ("Theo is playing Blade Runner.", an episode as "Theo is playing Late Show S1 E3."; never for a pause, a seek or the next episode;
   every real switch, each told as it happens), and whoever it became is told they lead it ("You’re leading your
   watch session with Nora and Theo."; not when their own screen just moves to another title). learned:D-WT-1.
+- **Watched with.** On their own Activity entry that they finished or that an app marked watched, the ⋯ has "Watched with…" (once
+  there is someone to pick): a sheet, "Who watched it with you?", with the people they can pick. Each person picked is asked on their
+  devices, a notification of its own kind ("Someone says you watched with them", on to start with): "Watched With Ada", "Ada says you
+  watched Dune: Part Two with them yesterday.", with "Yes, I did" and "No, I didn't" (answered by the name and title it says), and the
+  same at the top of their Needs a look. Episodes ticked in one go (a season ticked whole, or ticks each within 10 minutes of the last)
+  are one entry: one ask, said as "Severance, Season 1" (or "Seasons 1 and 2"), and a yes copies every episode. Nothing is written for them until they say yes; then the entry is copied for them as for a
+  late joiner of a watch session (their history with the same times and device, their own server's watched mark, their Trakt with
+  their sync on, their picks). The asker's line says "waiting on Ben" while an ask waits, and afterwards names only those who said yes;
+  a No, an ask gone after 7 days, or someone over their content limit is simply never named. A profile nobody uses as their own (a TV's
+  guest) is added at once, and the asker can untick it; the manager has Not me on it. One ask a person an entry, No is final, at most
+  5 waiting from one person to another; an ask still waiting can be unticked; a copy someone said yes to is theirs, and only their Not
+  me removes it. learned:D-WT-2.
 - **The last screen you used wins.** Someone who leaves a player paused on one device and goes on on another has the title follow
   what they did last: the paused player, still open and only saying so, never sends their Continue Watching, Trakt or their own server
   back to where it sits, and its stop goes no further than its own entry on Activity. Pressing play, pausing again or seeking there
@@ -688,7 +705,8 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](../c
   you? Change your PIN in Connect."), each with its own switch; the same lines that are theirs to put right (Trakt, an app, a player
   left, their PIN waiting) on their own Needs a look at the top of their page (learned:D-NT-8); and watching together's two (learned:D-WT-1): Asked to watch together, and Your watch
   sessions (who joined or left the one they started, a title not marked watched for someone, the starter ending it, a play refused while
-  in one, whose play it is now, and that it is theirs once they take it), titled "Watch Together". The ones above at most once a day each (a paused player once for each device while it stays); watching together's as each happens (an invite, a join or
+  in one, whose play it is now, and that it is theirs once they take it), titled "Watch Together"; and Watched with's ask, Someone says
+  you watched with them ("Watched With Ada", with Yes, I did and No, I didn't; learned:D-WT-2). The ones above at most once a day each (a paused player once for each device while it stays); watching together's as each happens (an invite, a join or
   leave, an end), and a refused play at most once in ten minutes. None of the ones above while they or their group are paused, nor after they leave; watching together's still come, as another member's doing. Their manager sees on their
   Settings only on how many devices they have them on ("On 2 devices", or "Off"). For the manager, one line when the hub acted by itself (titled Switched Servers: "Yeb is now in use for Home: Midnight
   stopped answering for 3 people.") or needs the manager (titled Needs a Look), the same one at most once in six hours:

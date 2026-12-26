@@ -4,6 +4,18 @@ Newest first. Dates are the commit dates on `main`.
 
 ## 2026-12-26
 
+- **Watched with.** Watched something together without starting a watch session? On your own finished entry in Activity, the ⋯ menu
+  has Watched with…: pick who was there and they’re asked on their devices, “Watched With Ada”, with Yes, I did and No, I didn’t (also
+  at the top of their page). It goes into their history, their apps and their Trakt only once they say yes. Your entry says “waiting
+  on Ben” until then, and names whoever said yes. A TV’s Guest profile is added at once. A season ticked in one go is one ask,
+  “Severance, Season 1”, and a yes adds every episode. learned:D-WT-2.
+- **Let anyone in the hub find me** replaces “Let people invite me to watch together”. Everyone in a circle with you can pick you,
+  always; anyone else once you turn it on. Starting or joining a watch session needs no switch now, and the pick shows each person’s
+  picture with the circles you share under their name. If you had the old switch on, the new one is on. learned:D-PE-16.
+- Two people in one circle can’t share a name any more: a new name already used there is refused with a clear message, and so is
+  joining or being added to a circle where someone already goes by yours.
+  learned:D-PE-17.
+- Escape in a pick list inside a sheet closes the list alone, leaving the sheet open.
 - On an iPhone, a pick list inside a sheet, like a circle’s Add or invite from the hub, closed as soon as you tapped someone, without
   ticking them. It now stays open and ticks them, as everywhere else.
 - The watch-together people list closes when you tap outside it, including the empty space beside + Add, when you tab away from it, and

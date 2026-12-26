@@ -119,7 +119,8 @@ export function useDismiss(open: boolean, setOpen: (open: boolean) => void, insi
     const press = (event: Event) => {pressing.current = event.target instanceof Node && latest.current.inside(event.target); if (!pressing.current) latest.current.setOpen(false);};
     const lift = () => {setTimeout(() => {pressing.current = false;});};
     const focus = (event: Event) => {if (!pressing.current && event.target instanceof Node && !latest.current.inside(event.target)) latest.current.setOpen(false);};
-    const key = (event: KeyboardEvent) => {pressing.current = false; if (event.key === 'Escape') shut();};
+    // (Escape closes this alone: a sheet it sits in stays open, as the browser would close that too.)
+    const key = (event: KeyboardEvent) => {pressing.current = false; if (event.key === 'Escape') {event.preventDefault(); shut();}};
     document.addEventListener('pointerdown', press, true); document.addEventListener('click', lift, true);
     document.addEventListener('focusin', focus, true); document.addEventListener('keydown', key, true);
     return () => {pressing.current = false; document.removeEventListener('pointerdown', press, true); document.removeEventListener('click', lift, true);

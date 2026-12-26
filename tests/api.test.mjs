@@ -2814,14 +2814,14 @@ test('one order for people: groups as the manager put them, then A to Z by name 
   const nora = madeSignIn({hub: hubId, person: 'po-nora'});
   try {
     sql(`INSERT INTO groups (hub, id, name, data, created) VALUES ('${hubId}', 'po-late', 'Late', '{}', ${t}), ('${hubId}', 'po-first', 'First', '{}', ${t + 1});
-      INSERT INTO people (hub, id, login, grp, name, data, joined, jf, invite, created, together_open) VALUES ${added.map(([id, grp, name], n) => `('${hubId}', '${id}', '${id}', '${grp}', '${name}', '{}', 1, 'jf-${id}', 'inv-${id}', ${t + n}, 1)`).join(', ')}`);
+      INSERT INTO people (hub, id, login, grp, name, data, joined, jf, invite, created, findable) VALUES ${added.map(([id, grp, name], n) => `('${hubId}', '${id}', '${id}', '${grp}', '${name}', '{}', 1, 'jf-${id}', 'inv-${id}', ${t + n}, 1)`).join(', ')}`);
     await reorder(['po-first', ...was.groups.map(group => group.id)]);
     const state = (await owner('GET', '/api/state')).body.hub, rank = new Map(state.groups.map((group, at) => [group.id, at]));
     assert.deepEqual(state.groups.map(group => group.id), ['po-first', ...was.groups.map(group => group.id), 'po-late']);
     // Every person in their group's place, A to Z within it; ours exactly so (jonah and Jónah are one name to the order: by id).
     assert.deepEqual(state.people.map(person => person.id), [...state.people].sort((a, b) => rank.get(a.groupId) - rank.get(b.groupId) || collated.compare(a.name, b.name) || (a.id < b.id ? -1 : 1)).map(person => person.id));
     assert.deepEqual(state.people.filter(person => person.id.startsWith('po-')).map(person => person.name), ['Nora', 'Théo', 'jonah', 'Jónah', 'keji', 'Priya']);
-    // Watch with, on Nora's own page: the others who turned it on, in that order, names only.
+    // Watch with, on Nora's own page: the others who let anyone find them, in that order, names only (none shares a circle with her).
     const together = (await nora.ask('GET', '/api/state')).body.hub.together;
     assert.deepEqual(together.people.filter(person => person.id.startsWith('po-')).map(person => person.name), ['Théo', 'jonah', 'Jónah', 'keji', 'Priya']);
     assert.ok(together.people.every(person => Object.keys(person).join() === 'id,name'), JSON.stringify(together.people));
@@ -2857,33 +2857,34 @@ test('Advanced’s setups in the one order: the people’s by their group as the
   }
 });
 
-test('watching together: each person’s to turn on (off to start with); only those who did are listed, named, asked or let start or join; started from someone’s page with people of their hub, each asked once on their own devices; Join tells the starter, Not now nothing; one session a person (another invite offers to switch); Leave ends it for one and tells the starter alone (left with only the starter, it is over, telling nobody more), End for all and tells everyone else in it; a notification’s Leave leaves the one they are in, never a later one, and an invite’s Join or Not now answers that invite alone; 45 minutes with nothing moving, or 8 hours, end it, telling nobody; the manager is never in one', async () => {
+test('watching together: who can be picked is the circles pattern (learned:D-PE-16): with no circle shared, only those who let anyone in the hub find them (off to start with) are listed, named or asked, and anyone may start one or join one they were asked into; started from someone’s page with people of their hub, each asked once on their own devices; Join tells the starter, Not now nothing; one session a person (another invite offers to switch); Leave ends it for one and tells the starter alone (left with only the starter, it is over, telling nobody more), End for all and tells everyone else in it; a notification’s Leave leaves the one they are in, never a later one, and an invite’s Join or Not now answers that invite alone; 45 minutes with nothing moving, or 8 hours, end it, telling nobody; the manager is never in one', async () => {
   const hubId = sql(`SELECT id FROM hubs WHERE code = '${hub.code}'`)[0].id, pushed = () => fake.pushed ?? [];
   const ada = madeSignIn({hub: hubId, person: 'ada'}), ben = madeSignIn({hub: hubId, person: 'ben'}), adaPhone = deviceFor('together-ada'), benPhone = deviceFor('together-ben');
   const said = (from, device, end) => pushed().slice(from).filter(one => one.path.endsWith(end)).map(one => JSON.parse(opened(one.body, device).text));
   const mine = async who => (await who.ask('GET', '/api/state')).body.hub.together;
   try {
     assert.equal((await ada.ask('PUT', '/api/push', adaPhone.json)).status, 200); assert.equal((await ben.ask('PUT', '/api/push', benPhone.json)).status, 200);
-    // Off for everyone to start with (those already here too): nobody is listed, and nobody can start one or be asked.
+    // Off for everyone to start with (those already here too), and no circle shared: nobody is listed, and nobody can be asked.
     const nameOf = id => sql(`SELECT name FROM people WHERE hub = '${hubId}' AND id = '${id}'`)[0].name, adaName = nameOf('ada'), benName = nameOf('ben');
-    assert.deepEqual(sql(`SELECT count(*) AS n FROM people WHERE hub = '${hubId}' AND together_open != 0`), [{n: 0}]);
-    const off = await mine(ada); assert.equal(off.open, false); assert.deepEqual(off.people, []); assert.deepEqual(off.last, []);
-    assert.equal((await ada.ask('POST', '/api/together', {people: ['ben']})).status, 403, 'not on for her');
+    assert.deepEqual(sql(`SELECT count(*) AS n FROM people WHERE hub = '${hubId}' AND findable != 0`), [{n: 0}]);
+    const off = await mine(ada); assert.equal(off.findable, false); assert.deepEqual(off.people, []); assert.deepEqual(off.last, []); assert.deepEqual(off.asks, []);
+    assert.equal((await ada.ask('POST', '/api/together', {people: ['ben']})).status, 403, 'Ben can’t be found by her');
     // Her own switch: on or off, nothing else; the manager has none.
     for (const body of [{}, {on: 1}, {on: 'yes'}]) assert.equal((await ada.ask('PUT', '/api/together/open', body)).status, 400, JSON.stringify(body));
     assert.equal((await owner('PUT', '/api/together/open', {on: true})).status, 403);
     // The manager sees each one's switch on their page, and changes none (above): only theirs turns it on.
-    const shownOpen = async () => Object.fromEntries((await owner('GET', '/api/state')).body.hub.people.filter(person => ['ada', 'ben'].includes(person.id)).map(person => [person.id, person.togetherOpen]));
+    const shownOpen = async () => Object.fromEntries((await owner('GET', '/api/state')).body.hub.people.filter(person => ['ada', 'ben'].includes(person.id)).map(person => [person.id, person.findable]));
     assert.deepEqual(await shownOpen(), {ada: false, ben: false});
-    assert.equal((await ada.ask('PUT', '/api/together/open', {on: true})).status, 200); assert.equal((await mine(ada)).open, true);
-    assert.deepEqual(await shownOpen(), {ada: true, ben: false}); assert.equal('togetherOpen' in (await ada.ask('GET', '/api/state')).body.hub.people[0], false, 'her own page has its switch, not this');
-    // On for her alone: Ben is in the hub but not listed, his name not on her page, and asking him is refused.
+    assert.equal((await ada.ask('PUT', '/api/together/findable', {on: true})).status, 200); assert.equal((await mine(ada)).findable, true);
+    assert.deepEqual(await shownOpen(), {ada: true, ben: false}); assert.equal('findable' in (await ada.ask('GET', '/api/state')).body.hub.people[0], false, 'her own page has its switch, not this');
+    // On for her alone: Ben is in the hub but not listed, his name not on her page, and asking him is refused; he can ask her (her switch
+    // needs none of his), and the switch at its address of before still answers.
     assert.deepEqual((await mine(ada)).people, []); assert.equal((await mine(ben)).people.some(person => person.id === 'ada'), true, 'hers is on: her name shows to Ben');
     assert.equal((await ada.ask('POST', '/api/together', {people: ['ben']})).status, 403, 'Ben has not turned it on');
     assert.equal(JSON.stringify(await mine(ada)).includes(benName), false, 'his name never reaches her page');
     assert.equal((await ben.ask('PUT', '/api/together/open', {on: true})).status, 200);
     // Her page lists those who turned it on by name, and nothing more of them; the manager's has no card at all.
-    const first = await mine(ada); assert.deepEqual(first.people, [{id: 'ben', name: benName}]); assert.ok(first.people.every(person => person.id !== 'ada' && Object.keys(person).join() === 'id,name')); assert.deepEqual(first.invites, []); assert.equal(first.now, undefined);
+    const first = await mine(ada); assert.deepEqual(first.people, [{id: 'ben', name: benName, guest: true}]); assert.ok(first.people.every(person => person.id !== 'ada' && Object.keys(person).join() === 'id,name,guest'), 'Ben is nobody’s own sign-in here, so he shows as a guest'); assert.deepEqual(first.invites, []); assert.equal(first.now, undefined);
     assert.equal((await owner('GET', '/api/state')).body.hub.together, undefined); assert.equal((await owner('POST', '/api/together', {people: ['ada']})).status, 403);
     // Only people of this hub, and someone at least.
     for (const people of [[], ['nobody'], ['ada'], 'ben']) assert.equal((await ada.ask('POST', '/api/together', {people})).status, 400, JSON.stringify(people));
@@ -2950,7 +2951,7 @@ test('watching together: each person’s to turn on (off to start with); only th
     // not answered yet from whoever has that name, begun before it was shown (a minute's leeway for the device's clock). That one alone:
     // never Cy's beside it, nor a later one of Ben's. Join tells Ben, as on her page; Not now tells nobody. Answered already, over, or the
     // manager's sign-in (a person's page open beside the manager's): refused, so the notification opens her page.
-    sql(`INSERT INTO people (hub, id, grp, name, data, jf, invite, created, together_open) SELECT hub, 'tg-cy', grp, 'Cy Tg', '{}', 'jf-tg-cy', 'inv-tg-cy', unixepoch(), 1 FROM people WHERE hub = '${hubId}' AND id = 'ada'`);
+    sql(`INSERT INTO people (hub, id, grp, name, data, jf, invite, created, findable) SELECT hub, 'tg-cy', grp, 'Cy Tg', '{}', 'jf-tg-cy', 'inv-tg-cy', unixepoch(), 1 FROM people WHERE hub = '${hubId}' AND id = 'ada'`);
     from = pushed().length; const seven = (await ben.ask('POST', '/api/together', {people: ['ada']})).body.id, shown = sql(`SELECT started FROM together WHERE id = '${seven}'`)[0].started;
     assert.deepEqual(said(from, adaPhone, '/together-ada'), [{title: 'Watch Together', body: `${benName} wants to watch together. Join?`, open: '#/me/you', act: 'invite', who: benName}]);
     sql(`INSERT INTO together (id, hub, starter, started, moved) VALUES ('tg-cy-1', '${hubId}', 'tg-cy', ${shown + 1}, ${shown + 1});
@@ -2976,14 +2977,15 @@ test('watching together: each person’s to turn on (off to start with); only th
       INSERT INTO together_people (together, hub, person, invited, joined, answered) VALUES ('tg-cy-2', '${hubId}', 'tg-cy', ${again}, ${again}, ${again}), ('tg-cy-2', '${hubId}', 'ada', ${again}, 0, 0)`);
     assert.equal((await ada.ask('POST', '/api/together/invite/join', {from: benName, before: again})).status, 409); assert.equal((await mine(ada)).now, undefined);
     sql("UPDATE together SET ended = unixepoch(), why = 'end' WHERE id = 'tg-cy-2'"); assert.equal((await ben.ask('POST', `/api/together/${eight}/end`, {})).status, 200);
-    // Off: an invite not answered yet is answered Not now, joining is refused, and nobody can ask her; the last people asked are those still on.
+    // Off: an invite not answered yet from someone she shares no circle with is answered Not now, and nobody else can ask her; the last
+    // people asked are those still to be found.
     const four = (await ben.ask('POST', '/api/together', {people: ['ada']})).body.id;
-    assert.equal((await ada.ask('PUT', '/api/together/open', {on: false})).status, 200); assert.deepEqual((await mine(ada)).invites, []);
-    assert.equal((await ada.ask('POST', `/api/together/${four}/join`, {})).status, 403); assert.deepEqual((await mine(ben)).last, []);
+    assert.equal((await ada.ask('PUT', '/api/together/findable', {on: false})).status, 200); assert.deepEqual((await mine(ada)).invites, []);
+    assert.deepEqual((await mine(ben)).last, []);
     assert.equal((await ben.ask('POST', `/api/together/${four}/end`, {})).status, 200); assert.equal((await ben.ask('POST', '/api/together', {people: ['ada']})).status, 403);
   } finally {
     await ada.ask('DELETE', '/api/push'); await ben.ask('DELETE', '/api/push');
-    sql(`DELETE FROM together WHERE hub = '${hubId}'; DELETE FROM together_people WHERE hub = '${hubId}'; DELETE FROM sessions WHERE id IN ('${ada.id}', '${ben.id}'); DELETE FROM people WHERE hub = '${hubId}' AND id = 'tg-cy'; UPDATE people SET together_open = 0 WHERE hub = '${hubId}'`);
+    sql(`DELETE FROM together WHERE hub = '${hubId}'; DELETE FROM together_people WHERE hub = '${hubId}'; DELETE FROM sessions WHERE id IN ('${ada.id}', '${ben.id}'); DELETE FROM people WHERE hub = '${hubId}' AND id = 'tg-cy'; UPDATE people SET findable = 0 WHERE hub = '${hubId}'`);
   }
 });
 test('watching together on Activity: a shared play says whom it was with, the starter first; the one counted for someone says so (their Not me)', async () => {
@@ -3002,6 +3004,180 @@ test('watching together on Activity: a shared play says whom it was with, the st
     assert.deepEqual(sql(`SELECT person FROM sittings WHERE item = 'tg-film'`), [{person: 'ada'}]); assert.deepEqual(sql(`SELECT person FROM plays WHERE item = 'tg-film'`), [{person: 'ada'}]); assert.deepEqual(sql(`SELECT person FROM together_plays WHERE item = 'tg-film'`), [{person: 'ada'}]);
   } finally {
     sql(`DELETE FROM together WHERE hub = '${hubId}'; DELETE FROM together_people WHERE hub = '${hubId}'; DELETE FROM together_plays WHERE hub = '${hubId}'; DELETE FROM sittings WHERE item = 'tg-film'; DELETE FROM plays WHERE item = 'tg-film'; DELETE FROM sessions WHERE id = '${ben.id}'`);
+  }
+});
+test('Watched with (owner, 26 Dec: learned:D-WT-2, D-PE-16, D-PE-17): an entry of her own she finished or ticked offers it; she picks from her circles’ people and anyone who lets the whole hub find them, each with the circles shared; each is asked on their devices, “Watched With Wynne”, and nothing is written for them until Yes, I did, then it is theirs with “with”; a guest nobody uses as their own is added at once and can be unticked; someone over their content limit is never asked; a No, an ask run out after 7 days and a limit all read the same to her; one ask a person an entry, No final, 5 waiting at most; a name already used in a shared circle is refused; nobody learns more of anyone than before', async () => {
+  const hubId = sql(`SELECT id FROM hubs WHERE code = '${hub.code}'`)[0].id, time = Math.floor(Date.now() / 1000), t = time - 120, pushed = () => fake.pushed ?? [];
+  // The cast, all made up: Wynne asks; Bram, Cass, a kid with a Kids limit and two profiles called Guest that nobody opened as their own
+  // share her circles (Den; Living room for the second Guest); Otto lets the whole hub find him; Farah shares nothing and doesn't.
+  const cast = [['ww-ada', 'Wynne', 1, '{}', 0], ['ww-ben', 'Bram', 1, '{"avatar":"https://pictures.example/bram.png"}', 0], ['ww-cy', 'Cass', 1, '{}', 0], ['ww-g1', 'Guest', 0, '{}', 0], ['ww-g2', 'Guest', 0, '{}', 0],
+    ['ww-kid', 'Kit', 1, '{"settings":{"limit":"kids"}}', 0], ['ww-open', 'Otto', 1, '{"avatar":"https://pictures.example/otto.png"}', 1], ['ww-far', 'Farah', 1, '{}', 0]];
+  sql(`INSERT INTO groups (hub, id, name, data, created) VALUES ('${hubId}', 'ww-grp', 'Watched with', '{"settings":{}}', ${t});
+    INSERT INTO people (hub, id, login, grp, name, data, joined, jf, invite, created, findable) VALUES ${cast.map(([id, name, joined, data, findable], n) => `('${hubId}', '${id}', '${id}', 'ww-grp', '${name}', '${data}', ${joined}, 'jf-${id}', 'inv-${id}', ${t + n}, ${findable})`).join(', ')};
+    INSERT INTO circles (hub, id, name, login, pass, owner, created) VALUES ('${hubId}', 'ww-den', 'Den', 'ww-den', 'x', '#hub', ${t}), ('${hubId}', 'ww-room', 'Living room', 'ww-room', 'x', '#hub', ${t + 1});
+    INSERT INTO circle_members (hub, circle, person, joined, position) VALUES ${[['ww-den', ['ww-ada', 'ww-ben', 'ww-cy', 'ww-g1', 'ww-kid']], ['ww-room', ['ww-ada', 'ww-g2']]].flatMap(([circle, people]) => people.map((one, n) => `('${hubId}', '${circle}', '${one}', ${t}, ${n})`)).join(', ')}`);
+  // Her entries: a film ticked as watched in an app (a cinema watch, marked afterwards), six more ticked, one stopped halfway, one 3 days ago.
+  const entry = (item, title, at, marked = true) => `INSERT INTO plays (hub, person, item, title, detail, position, duration, device, updated, art) VALUES ('${hubId}', 'ww-ada', '${item}', '${title}', 'Movie', ${marked ? 6000 : 2000}, 6000, 'Strand · iPhone', ${at}, '');
+    INSERT INTO sittings (hub, person, item, started, device, position, updated, parts) VALUES ('${hubId}', 'ww-ada', '${item}', ${at}, 'Strand · iPhone', ${marked ? 6000 : 2000}, ${at}, '${marked ? 'marked' : '0-2000'}');`;
+  sql([entry('ww-film', 'Glass Harbour', t), ...[1, 2, 3, 4, 5, 6].map(n => entry(`ww-f${n}`, `Paper Lantern ${n}`, t - n)), entry('ww-part', 'Halfway House', t - 10, false), entry('ww-old', 'Old Pier', time - 3 * 86400)].join('\n'));
+  const as = Object.fromEntries(['ww-ada', 'ww-ben', 'ww-cy', 'ww-kid', 'ww-open', 'ww-far'].map(id => [id, madeSignIn({hub: hubId, person: id})]));
+  const phones = Object.fromEntries(['ww-ben', 'ww-cy', 'ww-open', 'ww-kid'].map(id => [id, deviceFor(`ww-${id}`)]));
+  const said = (from, id) => pushed().slice(from).filter(one => one.path.endsWith(`/ww-${id}`)).map(one => JSON.parse(opened(one.body, phones[id]).text));
+  const state = async id => (await as[id].ask('GET', '/api/state')).body.hub.together;
+  const share = (people, item = 'ww-film', started = t, who = 'ww-ada') => as[who].ask('POST', '/api/together/with', {item, started, people});
+  const line = async (item = 'ww-film') => (await as['ww-ada'].ask('GET', '/api/activity')).body.sittings.find(row => row.item === item && row.person === 'ww-ada');
+  const copies = (person, item = 'ww-film') => sql(`SELECT person, started, device, parts FROM sittings WHERE hub = '${hubId}' AND person = '${person}' AND item = '${item}'`);
+  try {
+    for (const id of Object.keys(phones)) assert.equal((await as[id].ask('PUT', '/api/push', phones[id].json)).status, 200);
+    // Whom she can pick (D-PE-16): her circles' people with the circles they share (the two Guests told apart by them), Otto by his switch,
+    // never Farah. A circle-mate's own picture; Otto's is drawn from his name, as nowhere else showed her his. Guests marked so.
+    const mine = (await state('ww-ada')).people.filter(one => one.id.startsWith('ww-'));
+    assert.deepEqual(mine, [{id: 'ww-ben', name: 'Bram', circles: ['Den'], avatar: 'https://pictures.example/bram.png'}, {id: 'ww-cy', name: 'Cass', circles: ['Den']}, {id: 'ww-g1', name: 'Guest', circles: ['Den'], guest: true},
+      {id: 'ww-g2', name: 'Guest', circles: ['Living room'], guest: true}, {id: 'ww-kid', name: 'Kit', circles: ['Den']}, {id: 'ww-open', name: 'Otto'}]);
+    // Farah's page: only Otto; none of the others' names reach it.
+    const hers = await state('ww-far'); assert.deepEqual(hers.people.filter(one => one.id.startsWith('ww-')).map(one => one.id), ['ww-open']);
+    for (const name of ['Wynne', 'Bram', 'Cass', 'Kit', 'Guest']) assert.equal(JSON.stringify((await as['ww-far'].ask('GET', '/api/state')).body).includes(name), false, name);
+    // A watch session the same way: no switch needed to start, a circle's people always, anyone else only found.
+    const live = await as['ww-ada'].ask('POST', '/api/together', {people: ['ww-ben']}); assert.equal(live.status, 200);
+    assert.equal((await as['ww-ada'].ask('POST', `/api/together/${live.body.id}/end`, {})).status, 200);
+    assert.equal((await as['ww-far'].ask('POST', '/api/together', {people: ['ww-ada']})).status, 403);
+    // Only her own entry, finished or ticked, never one a watch session counted; only people she can pick, of this hub.
+    assert.equal((await share(['ww-ben'], 'ww-part', t - 10)).status, 409, 'stopped halfway');
+    assert.equal((await share(['ww-ben'], 'ww-film', t + 1)).status, 404);
+    for (const people of [['nobody'], ['ww-ada'], 'ww-ben']) assert.equal((await share(people)).status, 400, JSON.stringify(people));
+    assert.equal((await share(['ww-far'])).status, 403, 'not hers to find');
+    assert.equal((await owner('POST', '/api/together/with', {item: 'ww-film', started: t, people: ['ww-ben']})).status, 403);
+    // Asked: Bram and Otto on their devices, in the owner's words; Guest in Den added at once; Kit, over his limit, never asked and nothing kept.
+    let from = pushed().length;
+    assert.equal((await share(['ww-ben', 'ww-g1', 'ww-kid', 'ww-open'])).status, 200);
+    const note = {title: 'Watched With Wynne', body: 'Wynne says you watched Glass Harbour with them today.', open: '#/me/activity', act: 'with', who: 'Wynne', what: 'Glass Harbour'};
+    assert.deepEqual(said(from, 'ww-ben'), [note]); assert.deepEqual(said(from, 'ww-open'), [note]); assert.deepEqual(said(from, 'ww-kid'), []);
+    assert.deepEqual(sql(`SELECT person, joined > 0 AS yes FROM together_people WHERE hub = '${hubId}' AND together = (SELECT together FROM together_plays WHERE hub = '${hubId}' AND person = 'ww-ada' AND item = 'ww-film') ORDER BY person`),
+      [{person: 'ww-ada', yes: 1}, {person: 'ww-ben', yes: 0}, {person: 'ww-g1', yes: 1}, {person: 'ww-open', yes: 0}]);
+    assert.deepEqual(sql(`SELECT why, starter, lead_item FROM together WHERE hub = '${hubId}' AND why = 'with'`), [{why: 'with', starter: 'ww-ada', lead_item: 'ww-film'}]);
+    assert.deepEqual(copies('ww-g1'), [{person: 'ww-g1', started: t, device: 'Strand · iPhone', parts: 'marked'}]); assert.deepEqual(copies('ww-ben'), [], 'nothing until he says yes'); assert.deepEqual(copies('ww-kid'), []);
+    // Her line: with Guest, waiting on Bram and Otto; the entry still offers Watched with.
+    assert.deepEqual(await line().then(row => [row.with, row.asked, row.askable]), [['ww-ada', 'ww-g1'], ['ww-ben', 'ww-open'], 1]);
+    assert.equal((await line('ww-part')).askable, undefined, 'stopped halfway: nothing to offer');
+    // His page: the ask, naming her and the title; his Activity has nothing yet.
+    const asked = (await state('ww-ben')).asks; assert.deepEqual(asked.map(one => [one.from, one.name, one.title, one.at]), [['ww-ada', 'Wynne', 'Glass Harbour', t]]);
+    // Asked again (ticked as before): nothing more is sent.
+    from = pushed().length; assert.equal((await share(['ww-ben', 'ww-g1', 'ww-open'])).status, 200); assert.equal(pushed().length, from);
+    // Yes, I did from the notification (public/sw.js: by her name, the title it said and when it was shown, no id); his copy is his, with her.
+    for (const body of [{}, {from: 'Wynne', what: 'Glass Harbour'}, {from: 'Wynne', before: time + 5}, {what: 'Glass Harbour', before: time + 5}]) assert.equal((await as['ww-ben'].ask('POST', '/api/together/with/ask/yes', body)).status, 400, JSON.stringify(body));
+    assert.equal((await as['ww-ben'].ask('POST', '/api/together/with/ask/yes', {from: 'Wynne', what: 'Another Title', before: time + 5})).status, 404);
+    assert.equal((await as['ww-ben'].ask('POST', '/api/together/with/ask/yes', {from: 'Wynne', what: 'Glass Harbour', before: t - 120})).status, 404, 'shown before she asked');
+    assert.deepEqual((await as['ww-ben'].ask('POST', '/api/together/with/ask/yes', {from: 'Wynne', what: 'Glass Harbour', before: time + 5})).body, {added: true});
+    assert.deepEqual(copies('ww-ben'), [{person: 'ww-ben', started: t, device: 'Strand · iPhone', parts: 'marked'}]);
+    assert.deepEqual((await as['ww-ben'].ask('GET', '/api/activity')).body.sittings.filter(row => row.item === 'ww-film').map(row => [row.with, row.counted, row.asked, row.askable]), [[['ww-ada', 'ww-ben', 'ww-g1'], 1, undefined, undefined]]);
+    assert.deepEqual((await state('ww-ben')).asks, []);
+    assert.deepEqual((await as['ww-ben'].ask('POST', `/api/together/with/${asked[0].id}/yes`, {})).body, {added: false}, 'said already'); assert.equal((await as['ww-ben'].ask('POST', `/api/together/with/${asked[0].id}/no`, {})).status, 410);
+    // Otto says No, I didn't: final, and to her it reads as nothing at all; ticked again, nothing is asked.
+    const ottos = (await state('ww-open')).asks[0].id; assert.equal((await as['ww-open'].ask('POST', `/api/together/with/${ottos}/no`, {})).status, 200);
+    assert.equal((await as['ww-open'].ask('POST', `/api/together/with/${ottos}/yes`, {})).status, 410); assert.deepEqual(copies('ww-open'), []);
+    assert.deepEqual(await line().then(row => [row.with, row.asked]), [['ww-ada', 'ww-ben', 'ww-g1'], undefined]);
+    from = pushed().length; assert.equal((await share(['ww-ben', 'ww-g1', 'ww-open'])).status, 200); assert.equal(pushed().length, from); assert.deepEqual((await state('ww-open')).asks, []);
+    // Only those who said yes or were added are named, and the words never say anything else of anyone.
+    assert.equal(JSON.stringify(await line()).match(/count/i), null);
+    // Unticked: Guest's copy goes (as Not me takes it); Bram's stays, his to take back.
+    assert.equal((await share(['ww-ben'])).status, 200); assert.deepEqual(copies('ww-g1'), []); assert.deepEqual((await line()).with, ['ww-ada', 'ww-ben']);
+    assert.equal((await share([])).status, 200); assert.deepEqual(copies('ww-ben').length, 1); assert.deepEqual((await line()).with, ['ww-ada', 'ww-ben']);
+    assert.equal((await share(['ww-g1'])).status, 200); assert.equal(copies('ww-g1').length, 1, 'ticked again: added again');
+    // Whoever runs the hub has Not me on the guest's copy, and on nobody else's.
+    assert.equal((await owner('POST', '/api/together/notme', {person: 'ww-ben', item: 'ww-film', started: t})).status, 403);
+    assert.equal((await owner('POST', '/api/together/notme', {person: 'ww-g1', item: 'ww-film', started: t})).status, 200); assert.deepEqual(copies('ww-g1'), []);
+    // Bram's own Not me takes his back, and her line no longer names him.
+    assert.equal((await as['ww-ben'].ask('POST', '/api/together/notme', {item: 'ww-film', started: t})).status, 200); assert.deepEqual(copies('ww-ben'), []); assert.equal((await line()).with, undefined);
+    // An ask taken back while it waits, ticked again, is kept again and never sent twice.
+    from = pushed().length; assert.equal((await share(['ww-cy'], 'ww-f1', t - 1)).status, 200); assert.equal(said(from, 'ww-cy').length, 1);
+    assert.equal((await share([], 'ww-f1', t - 1)).status, 200); assert.deepEqual((await state('ww-cy')).asks, []); assert.equal((await line('ww-f1')).asked, undefined);
+    from = pushed().length; assert.equal((await share(['ww-cy'], 'ww-f1', t - 1)).status, 200); assert.equal(said(from, 'ww-cy').length, 0); assert.equal((await state('ww-cy')).asks.length, 1);
+    // Five waiting on Cass at most; once she answers one, the next goes.
+    for (const n of [2, 3, 4, 5]) assert.equal((await share(['ww-cy'], `ww-f${n}`, t - n)).status, 200);
+    const sixth = await share(['ww-cy'], 'ww-f6', t - 6); assert.equal(sixth.status, 429); assert.equal(sixth.body.message, 'Cass hasn’t answered your last 5 yet. Once they answer one, you can ask again.');
+    assert.equal((await as['ww-cy'].ask('POST', `/api/together/with/${(await state('ww-cy')).asks.find(one => one.title === 'Paper Lantern 3').id}/no`, {})).status, 200);
+    assert.equal((await share(['ww-cy'], 'ww-f6', t - 6)).status, 200);
+    // After 7 days an ask is gone by itself: off her page, never answered, and her line names nobody.
+    sql(`UPDATE together_people SET invited = invited - 7 * 86400 WHERE hub = '${hubId}' AND person = 'ww-cy' AND together = (SELECT together FROM together_plays WHERE hub = '${hubId}' AND person = 'ww-ada' AND item = 'ww-f2')`);
+    const left = (await state('ww-cy')).asks; assert.equal(left.length, 4); assert.equal(left.some(one => one.title === 'Paper Lantern 2'), false);
+    assert.equal((await line('ww-f2')).asked, undefined);
+    const gone = sql(`SELECT together FROM together_plays WHERE hub = '${hubId}' AND person = 'ww-ada' AND item = 'ww-f2'`)[0].together;
+    assert.equal((await as['ww-cy'].ask('POST', `/api/together/with/${gone}/yes`, {})).status, 410); assert.equal((await as['ww-far'].ask('POST', `/api/together/with/${gone}/yes`, {})).status, 404, 'never asked');
+    // Days said as the site says them, in the hub's time zone: three days ago is its weekday.
+    const zone = sql(`SELECT items FROM rows_cache WHERE hub = '${hubId}' AND person = '#hub' AND kind = 'zone'`)[0]?.items || 'UTC';
+    from = pushed().length; assert.equal((await share(['ww-cy'], 'ww-old', time - 3 * 86400)).status, 200);
+    assert.equal(said(from, 'ww-cy')[0].body, `Wynne says you watched Old Pier with them on ${new Date((time - 3 * 86400) * 1000).toLocaleDateString('en-US', {weekday: 'long', timeZone: zone})}.`);
+    // A name someone in a shared circle goes by is refused (D-PE-17), hers or the one whoever runs the hub gives; anyone else may have it.
+    const named = await as['ww-cy'].ask('PUT', '/api/people/ww-cy/alias', {name: 'bram'}); assert.equal(named.status, 409); assert.equal(named.body.message, 'Someone in Den is called Bram already. Pick another name, so the two can be told apart.');
+    assert.equal((await as['ww-far'].ask('PUT', '/api/people/ww-far/alias', {name: 'Bram'})).status, 200); assert.equal((await as['ww-far'].ask('PUT', '/api/people/ww-far/alias', {name: ''})).status, 200);
+    const g2 = (await owner('GET', '/api/state')).body.hub.people.find(one => one.id === 'ww-g2');
+    const renamed = await owner('PUT', '/api/people/ww-g2', {...g2, name: 'Wynne'}); assert.equal(renamed.status, 409); assert.match(renamed.body.message, /^Someone in Living room is called Wynne already\./);
+    // Her switch (D-PE-16): Farah turns it on and Wynne can find her, with no circle shared; whoever had the old one on has the new one on.
+    assert.equal((await as['ww-far'].ask('PUT', '/api/together/findable', {on: true})).status, 200); assert.deepEqual((await state('ww-ada')).people.find(one => one.id === 'ww-far'), {id: 'ww-far', name: 'Farah'});
+    assert.match(readFileSync(new URL('../migrations/0120_hub_findable.sql', import.meta.url), 'utf8'), /^ALTER TABLE people ADD COLUMN findable INTEGER NOT NULL DEFAULT 0;\nUPDATE people SET findable = together_open;$/m);
+  } finally {
+    for (const id of Object.keys(phones)) await as[id].ask('DELETE', '/api/push');
+    sql(`DELETE FROM together WHERE hub = '${hubId}'; DELETE FROM together_people WHERE hub = '${hubId}'; DELETE FROM together_plays WHERE hub = '${hubId}'; DELETE FROM sittings WHERE hub = '${hubId}' AND person LIKE 'ww-%'; DELETE FROM plays WHERE hub = '${hubId}' AND person LIKE 'ww-%';
+      DELETE FROM circle_members WHERE hub = '${hubId}' AND circle LIKE 'ww-%'; DELETE FROM circles WHERE hub = '${hubId}' AND id LIKE 'ww-%'; DELETE FROM people WHERE hub = '${hubId}' AND id LIKE 'ww-%'; DELETE FROM groups WHERE hub = '${hubId}' AND id = 'ww-grp';
+      DELETE FROM sessions WHERE id IN (${Object.values(as).map(one => `'${one.id}'`).join(', ')})`);
+  }
+});
+test('Watched with, one entry (owner, 26 Dec: learned:D-WT-2, D-PE-17): a season ticked in one go, and ticks each within ten minutes of the last, are one ask, one notification and one answer, “Salt Flats, Seasons 1 and 2”, and a yes puts every episode of it in his history; an episode ticked later or one played through is its own; joining a circle, by invitation or put in it by whoever runs the hub, and a circle made with its people, is refused where a name is taken', async () => {
+  const hubId = sql(`SELECT id FROM hubs WHERE code = '${hub.code}'`)[0].id, time = Math.floor(Date.now() / 1000), t = time - 4000, pushed = () => fake.pushed ?? [];
+  // The cast, made up: Nell ticks a season of Salt Flats in an app; Rufus shares her circle, Loft; Neve goes by “nell” too, in no circle of hers.
+  sql(`INSERT INTO groups (hub, id, name, data, created) VALUES ('${hubId}', 'ws-grp', 'Season', '{"settings":{}}', ${t});
+    INSERT INTO people (hub, id, login, grp, name, data, joined, jf, invite, created) VALUES ('${hubId}', 'ws-ada', 'ws-ada', 'ws-grp', 'Nell', '{}', 1, 'jf-ws-ada', 'inv-ws-ada', ${t}), ('${hubId}', 'ws-ben', 'ws-ben', 'ws-grp', 'Rufus', '{}', 1, 'jf-ws-ben', 'inv-ws-ben', ${t + 1}), ('${hubId}', 'ws-dup', 'ws-dup', 'ws-grp', 'nell', '{}', 1, 'jf-ws-dup', 'inv-ws-dup', ${t + 2});
+    INSERT INTO circles (hub, id, name, login, pass, owner, created) VALUES ('${hubId}', 'ws-den', 'Loft', 'ws-den', 'x', '#hub', ${t});
+    INSERT INTO circle_members (hub, circle, person, joined, position) VALUES ('${hubId}', 'ws-den', 'ws-ada', ${t}, 0), ('${hubId}', 'ws-den', 'ws-ben', ${t}, 1)`);
+  // Season 1 ticked whole (every episode at one time, as front.ts notes it), then Season 2's first ticked five minutes on: one run of
+  // ticks. Its third episode played through (a play, its own entry), and its second ticked an hour on (its own).
+  const episode = (item, season, number, at, parts = 'marked', position = 3000) => `INSERT INTO plays (hub, person, item, title, detail, position, duration, device, updated, art) VALUES ('${hubId}', 'ws-ada', '${item}', 'Salt Flats', 'Season ${season} · Episode ${number}', ${position}, 3000, 'Strand · iPhone', ${at}, '');
+    INSERT INTO sittings (hub, person, item, started, device, position, updated, parts) VALUES ('${hubId}', 'ws-ada', '${item}', ${at}, 'Strand · iPhone', ${position}, ${at}, '${parts}');`;
+  const run = ['ws-s1e1', 'ws-s1e2', 'ws-s1e3', 'ws-s1e4', 'ws-s2e1'];
+  sql([...[1, 2, 3, 4].map(n => episode(`ws-s1e${n}`, 1, n, t)), episode('ws-s2e1', 2, 1, t + 300), episode('ws-s2e3', 2, 3, t + 1500, '0-2950', 2950), episode('ws-s2e2', 2, 2, t + 3600)].join('\n'));
+  const nell = madeSignIn({hub: hubId, person: 'ws-ada'}), rufus = madeSignIn({hub: hubId, person: 'ws-ben'}), neve = madeSignIn({hub: hubId, person: 'ws-dup'}), phone = deviceFor('ws-ws-ben');
+  const lines = async () => Object.fromEntries((await nell.ask('GET', '/api/activity')).body.sittings.filter(row => row.person === 'ws-ada' && row.item.startsWith('ws-')).map(row => [row.item, [row.asking, row.asked, row.with]]));
+  const told = from => pushed().slice(from).filter(one => one.path.endsWith('/ws-ws-ben')).map(one => JSON.parse(opened(one.body, phone).text));
+  const share = (item, started, people = ['ws-ben']) => nell.ask('POST', '/api/together/with', {item, started, people});
+  const his = () => sql(`SELECT item FROM sittings WHERE hub = '${hubId}' AND person = 'ws-ben' AND undone = 0 ORDER BY item`).map(row => row.item);
+  try {
+    assert.equal((await rufus.ask('PUT', '/api/push', phone.json)).status, 200);
+    // Each line says the entry it is in as its ask will.
+    const SAID = 'Salt Flats, Seasons 1 and 2';
+    assert.deepEqual(await lines(), {...Object.fromEntries(run.map(item => [item, [SAID, undefined, undefined]])), 'ws-s2e3': ['Salt Flats S2 E3', undefined, undefined], 'ws-s2e2': ['Salt Flats S2 E2', undefined, undefined]});
+    // Asked from any one of it: one ask, one notification, the whole run.
+    let from = pushed().length; assert.equal((await share('ws-s1e3', t)).status, 200);
+    assert.deepEqual(told(from).map(one => [one.title, one.body.replace(/ (today|yesterday)\.$/, ' <day>.'), one.what]), [['Watched With Nell', `Nell says you watched ${SAID} with them <day>.`, SAID]]);
+    const asks = (await rufus.ask('GET', '/api/state')).body.hub.together.asks; assert.deepEqual(asks.map(one => [one.from, one.title]), [['ws-ada', SAID]]);
+    assert.equal(sql(`SELECT count(*) AS n FROM together_people WHERE hub = '${hubId}' AND person = 'ws-ben' AND joined = 0`)[0].n, 1, 'one ask, against the five that may wait');
+    const asked = await lines(); for (const item of run) assert.deepEqual(asked[item], [SAID, ['ws-ben'], undefined], item);
+    assert.deepEqual(asked['ws-s2e2'], ['Salt Flats S2 E2', undefined, undefined]); assert.deepEqual(asked['ws-s2e3'], ['Salt Flats S2 E3', undefined, undefined]);
+    // The same pick from another line of it is the same ask: nothing sent again.
+    from = pushed().length; assert.equal((await share('ws-s2e1', t + 300)).status, 200); assert.deepEqual(told(from), []);
+    assert.deepEqual(his(), [], 'nothing for him until he says yes');
+    // Yes, from his notification's button (by her name and its title): every episode of it is his, and nothing else.
+    assert.equal((await rufus.ask('POST', '/api/together/with/ask/yes', {from: 'Nell', what: SAID, before: time + 60})).status, 200);
+    for (let n = 0; n < 40 && his().length < run.length; n++) await new Promise(done => setTimeout(done, 100));
+    assert.deepEqual(his(), [...run].sort());
+    const after = await lines(); for (const item of run) assert.deepEqual(after[item], [SAID, undefined, ['ws-ada', 'ws-ben']], item);
+    // His Not me on one episode takes that one alone.
+    assert.equal((await rufus.ask('POST', '/api/together/notme', {item: 'ws-s1e2', started: t})).status, 200); assert.deepEqual(his(), run.filter(item => item !== 'ws-s1e2').sort());
+    // An episode ticked an hour on is an ask of its own, said as itself.
+    from = pushed().length; assert.equal((await share('ws-s2e2', t + 3600)).status, 200); assert.deepEqual(told(from).map(one => one.what), ['Salt Flats S2 E2']);
+    // Coming into a circle where someone goes by your name (D-PE-17): put there by whoever runs the hub, or by an invitation, or a
+    // circle made with both: refused, with the same words.
+    const added = await owner('POST', '/api/circles/ws-den/members', {person: 'ws-dup'}); assert.equal(added.status, 409); assert.equal(added.body.message, 'Someone in Loft is called Nell already. Pick another name, so the two can be told apart.');
+    sql(`INSERT INTO circle_invites (id, hub, circle, person, by, created, expires) VALUES ('ws-inv', '${hubId}', 'ws-den', 'ws-dup', 'ws-ada', ${time}, ${time + 86400})`);
+    const joined = await neve.ask('POST', '/api/circles/ws-den/join', {}); assert.equal(joined.status, 409); assert.equal(joined.body.message, 'Someone in Loft is called Nell already. Pick another name, so the two can be told apart.');
+    assert.deepEqual(sql(`SELECT person FROM circle_members WHERE hub = '${hubId}' AND circle = 'ws-den' ORDER BY person`).map(row => row.person), ['ws-ada', 'ws-ben']);
+    const made = await owner('POST', '/api/circles', {name: 'Attic', members: ['ws-ada', 'ws-dup']}); assert.equal(made.status, 409); assert.match(made.body.message, /^Someone in Attic is called (Nell|nell) already\./);
+    // Renamed, she comes in.
+    assert.equal((await neve.ask('PUT', '/api/people/ws-dup/alias', {name: 'Neve'})).status, 200); assert.equal((await neve.ask('POST', '/api/circles/ws-den/join', {})).status, 200);
+  } finally {
+    await rufus.ask('DELETE', '/api/push');
+    sql(`DELETE FROM together WHERE hub = '${hubId}'; DELETE FROM together_people WHERE hub = '${hubId}'; DELETE FROM together_plays WHERE hub = '${hubId}'; DELETE FROM sittings WHERE hub = '${hubId}' AND person LIKE 'ws-%'; DELETE FROM plays WHERE hub = '${hubId}' AND person LIKE 'ws-%';
+      DELETE FROM circle_invites WHERE hub = '${hubId}' AND circle LIKE 'ws-%'; DELETE FROM circle_members WHERE hub = '${hubId}' AND circle LIKE 'ws-%'; DELETE FROM circles WHERE hub = '${hubId}' AND name = 'Attic'; DELETE FROM circles WHERE hub = '${hubId}' AND id LIKE 'ws-%'; DELETE FROM people WHERE hub = '${hubId}' AND id LIKE 'ws-%'; DELETE FROM groups WHERE hub = '${hubId}' AND id = 'ws-grp';
+      DELETE FROM sessions WHERE id IN ('${nell.id}', '${rufus.id}', '${neve.id}')`);
   }
 });
 test('the web app manifest: named after the hub of whoever is signed in here, else the site’s; it opens on its own, with the site’s icons', async () => {

@@ -68,6 +68,10 @@ main { display: block; }
 .today-more { margin-top: 6px; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
 /* Add 10% today said in place, and the servers' lines (buttons: they scroll to the lists) read as the people's links do. */
 .card.needs li.with-action > span[role=status] { flex: 1; min-width: 0; padding: 8px 16px; font-size: 14px; }
+/* A Watched with ask (learned:D-WT-2): its line, then its two answers; on a phone the answers go under it. */
+.card.needs li.with-ask { flex-wrap: wrap; padding-bottom: 6px; }
+.card.needs li.with-ask .together-actions { padding-left: 16px; }
+.find-me { margin-bottom: 14px; }
 .card.needs button.link { display: block; width: 100%; text-align: left; padding: 8px 16px; min-height: var(--tap); font-size: 14px; color: var(--muted); }
 .added-today { color: var(--muted); }
 .card.needs a::after { content: ''; flex: none; width: 7px; height: 7px; margin-right: 3px; border: solid var(--muted); border-width: 1.5px 1.5px 0 0; transform: rotate(45deg); }
@@ -646,6 +650,13 @@ button.from.own:hover { text-decoration: underline; }
 .show-panel input[type=checkbox]:focus { outline: none; }
 .show-panel input[type=checkbox]:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .show-panel .show-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* A person's name with, under it, the circles shared or that anyone in the hub can find them (learned:D-PE-16). */
+.show-panel .show-who { flex: 1; min-width: 0; display: grid; gap: 1px; }
+.show-panel .show-who small { font-size: 12px; line-height: 1.25; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.show-chip.fixed { height: 34px; padding: 0 12px; border-radius: 10px; font-size: 14px; font-weight: 550; }
+/* In a sheet (Watched with…), the list opens in place, under the chips, and the sheet scrolls. */
+.sheet .show-panel { position: static; width: 100%; max-height: none; margin-top: 4px; box-shadow: none; }
+.watched-with-hint { margin: 12px 0 0; }
 .show-panel small { color: var(--muted); font-size: 13px; }
 .show-panel label.within { cursor: default; opacity: .55; }
 .show-panel label.within:hover { background: transparent; }

@@ -9,8 +9,12 @@
    end by itself (IDLE, LONGEST, alone) to nobody. Each change of who is there (a leave, an end) cuts what it counted, so an Activity
    entry names exactly who was there for that stretch (cut), and a copy it no longer counts is stopped at once on that person's own
    server and Trakt (closing; owner, 15 Dec).
-   It is each person's to turn on (setOpen, owner 10 Dec): off, they are not listed for others to pick, can't be asked, start one or join
-   one, and their name reaches no other member's page; turned off in a session, they stay in it.
+   Who can be picked (pickable; owner, 26 Dec: learned:D-PE-16, replacing each person's own switch of 10 Dec): anyone someone shares a
+   circle with, always, and anyone else in the hub who turned on "Let anyone in the hub find me" (setFindable). Only they are listed, can
+   be asked, and have their name on someone's page; anyone may start one, and joining is their own yes.
+   Watched with (owner, 26 Dec: learned:D-WT-2), at the end of this file: an entry someone finished or marked as watched, said afterwards
+   to have been watched with people they pick. Each is asked, and nothing is written for them until they say yes; then it is copied as
+   a late joiner's is (front.ts, copiedWith). Its asks are watch-together records of their own kind (why 'with').
    This file keeps the sessions; front.ts does the counting, as it notes plays. */
 import type {Env} from './util';
 import {peopleInOrder} from '../src/data';
@@ -18,7 +22,9 @@ import {logged, newId, now} from './util';
 import {pushTo} from './push';
 import type {Note} from './push';
 import made from './clips.json';
-import {closeCopies} from './front';
+import {closeCopies, copiedWith, fits, notMe} from './front';
+import {ZONE, clockIn, knownZone} from './year';
+import {FINISHED_AT, NEAR_END} from '../src/data';
 
 /* IDLE: nothing in it moving this long ends it. LONGEST: the most a session runs (autoplay overnight). LEAD_QUIET: when a play last heard
    playing gives way (free, below). CARRY_ON: how long after its last report the screen that led a title goes on with it unheld (front.ts,
@@ -73,14 +79,31 @@ export const membersOf = async (env: Env, id: string) => (await env.DB.prepare('
 export const inIt = (members: Member[]) => members.filter(member => member.joined > 0 && !member.left_at).map(member => member.person);
 const chosenSql = "coalesce(nullif(json_extract(data, '$.alias'), ''), name)";
 const nameOf = async (env: Env, hub: string, person: string) => (await env.DB.prepare(`SELECT ${chosenSql} AS name FROM people WHERE hub = ? AND id = ?`).bind(hub, person).first<{name: string}>())?.name ?? 'Someone';
-/* The people of a hub still in it, not `but`, with whether each turned watching together on. */
-const others = async (env: Env, hub: string, but: string) => new Map((await env.DB.prepare('SELECT id, together_open FROM people WHERE hub = ? AND id != ? AND left_at = 0').bind(hub, but).all<{id: string; together_open: number}>()).results.map(row => [row.id, !!row.together_open]));
-/* Whether someone turned it on: "Let people invite me to watch together", under You. */
-const isOpen = async (env: Env, hub: string, person: string) => !!(await env.DB.prepare('SELECT together_open FROM people WHERE hub = ? AND id = ? AND left_at = 0').bind(hub, person).first<{together_open: number}>())?.together_open;
-/* Turned on or off by them alone. Off: no new invites; any not answered yet are answered Not now; a session they are in goes on. */
-export async function setOpen(env: Env, hub: string, person: string, on: boolean) {
-  await env.DB.batch([env.DB.prepare('UPDATE people SET together_open = ? WHERE hub = ? AND id = ?').bind(on ? 1 : 0, hub, person),
-    ...(on ? [] : [env.DB.prepare('UPDATE together_people SET answered = ? WHERE hub = ? AND person = ? AND joined = 0 AND answered = 0').bind(now(), hub, person)])]);
+/* Who `person` can pick (owner, 26 Dec: learned:D-PE-16), to watch with now or to say they watched something with: everyone still in the
+   hub they share a circle with, always, and everyone else still in it who turned on "Let anyone in the hub find me" (`findable`); never
+   themselves. Each by their chosen name, with the names of the circles they share (the picker's second line: two profiles of one name,
+   such as two Guests, are told apart by it, never by a TV's name), their group (for the one order: peopleInOrder), whether a person ever
+   opened their page as their own (`joined`: a profile nobody did, as a TV's guest, has nobody to ask), and their own picture where they
+   share a circle (the circle's TV shows it them already); someone found only by the switch shows the picture drawn from their name. */
+export interface Pickable {id: string; grp: string; name: string; circles: string[]; joined: boolean; avatar?: string}
+const CIRCLE_MATES = 'SELECT o.person FROM circle_members m JOIN circle_members o ON o.hub = m.hub AND o.circle = m.circle WHERE m.hub = ?1 AND m.person = ?2';
+export async function pickable(env: Env, hub: string, person: string): Promise<Map<string, Pickable>> {
+  const [people, shared] = await env.DB.batch([
+    env.DB.prepare(`SELECT id, grp, ${chosenSql} AS name, joined, json_extract(data, '$.avatar') AS avatar FROM people WHERE hub = ?1 AND id != ?2 AND left_at = 0 AND (findable = 1 OR id IN (${CIRCLE_MATES}))`).bind(hub, person),
+    env.DB.prepare('SELECT o.person, c.name FROM circle_members m JOIN circle_members o ON o.hub = m.hub AND o.circle = m.circle AND o.person != m.person JOIN circles c ON c.hub = m.hub AND c.id = m.circle WHERE m.hub = ?1 AND m.person = ?2 ORDER BY c.name, c.id').bind(hub, person)]);
+  const circles = new Map<string, string[]>();
+  for (const row of shared.results as {person: string; name: string}[]) circles.set(row.person, [...new Set([...(circles.get(row.person) ?? []), row.name])]);
+  return new Map((people.results as {id: string; grp: string; name: string; joined: number; avatar: string | null}[]).map(row => {
+    const mine = circles.get(row.id) ?? [];
+    return [row.id, {id: row.id, grp: row.grp, name: row.name, circles: mine, joined: !!row.joined, ...(mine.length && row.avatar ? {avatar: row.avatar} : {})}];
+  }));
+}
+/* "Let anyone in the hub find me", under You: theirs alone. Off, anyone they share no circle with can no longer pick them, and an invite
+   to watch together from such a person that they have not answered yet is answered Not now; one they are in goes on. */
+export async function setFindable(env: Env, hub: string, person: string, on: boolean) {
+  await env.DB.batch([env.DB.prepare('UPDATE people SET findable = ? WHERE hub = ? AND id = ?').bind(on ? 1 : 0, hub, person),
+    ...(on ? [] : [env.DB.prepare(`UPDATE together_people SET answered = ?3 WHERE hub = ?1 AND person = ?2 AND joined = 0 AND answered = 0
+      AND EXISTS (SELECT 1 FROM together t WHERE t.id = together_people.together AND t.ended = 0 AND t.why IS NULL AND t.starter NOT IN (${CIRCLE_MATES}))`).bind(hub, person, now())])]);
 }
 
 /* A note on someone's devices, of one of their kinds (src/data.ts, MEMBER_KINDS: 'invite', 'together'). Managers get none as managers:
@@ -114,15 +137,26 @@ export async function refusedPlay(env: Env, hub: string, person: string, lines: 
   return true;
 }
 
+/* The ids a page sent, each once. */
+const idsOf = (picked: unknown) => [...new Set(Array.isArray(picked) ? picked.filter((id): id is string => typeof id === 'string' && !!id) : [])];
+/* People picked, each someone of the hub still in it and someone `person` can pick (pickable), at most 20. `kept`: those picked before,
+   who stay picked whether or not they can be found now. */
+async function pickedFrom(env: Env, hub: string, person: string, people: string[], kept: Set<string> = new Set()) {
+  const can = await pickable(env, hub, person), fresh = people.filter(id => !kept.has(id));
+  if (people.length > 20 || people.includes(person)) throw new Said(400, 'Pick people from this hub.');
+  if (fresh.some(id => !can.has(id))) {
+    const inHub = fresh.length ? (await env.DB.prepare('SELECT count(*) AS n FROM people WHERE hub = ?1 AND left_at = 0 AND id IN (SELECT value FROM json_each(?2))').bind(hub, JSON.stringify(fresh)).first<{n: number}>())?.n ?? 0 : 0;
+    throw inHub < fresh.length ? new Said(400, 'Pick people from this hub.') : new Said(403, 'Pick people from your circles, or who let anyone in the hub find them.');
+  }
+  return can;
+}
 /* Starts a session: the starter in it from now, each person picked asked once on their devices. Where a device shows a notification's
    buttons (Android, a computer; not an iPhone) the invite has Join and Not now, answered from there (public/sw.js; invitedBy): it holds
    the starter's name, as its line says it, and no id. */
 export async function start(env: Env, hub: string, starter: string, picked: unknown): Promise<Session> {
-  const can = await others(env, hub, starter), people = [...new Set(Array.isArray(picked) ? picked.filter((id): id is string => typeof id === 'string') : [])];
+  const people = idsOf(picked);
   if (!people.length) throw new Said(400, 'Pick someone to watch with.');
-  if (people.length > 20 || people.some(id => !can.has(id))) throw new Said(400, 'Pick people from this hub.');
-  if (!await isOpen(env, hub, starter)) throw new Said(403, 'Turn on watch together first.');
-  if (people.some(id => !can.get(id))) throw new Said(403, 'Pick people who have turned on watch together.');
+  await pickedFrom(env, hub, starter, people);
   if (await sessionOf(env, hub, starter)) throw new Said(409, 'You’re watching together already. End it first.');
   const id = newId(), time = now();
   await env.DB.batch([env.DB.prepare('INSERT INTO together (id, hub, starter, started) VALUES (?, ?, ?, ?)').bind(id, hub, starter, time),
@@ -162,7 +196,6 @@ export async function answer(env: Env, hub: string, person: string, id: string, 
   const time = now(), {session, me} = await asked(env, hub, person, id, time, later);
   if (!yes) {if (!me.joined) await env.DB.prepare('UPDATE together_people SET answered = ? WHERE together = ? AND person = ?').bind(time, id, person).run(); return {session, joined: false};}
   if (me.joined && !me.left_at) return {session, joined: false};
-  if (!await isOpen(env, hub, person)) throw new Said(403, 'Turn on watch together first.');
   const other = await sessionOf(env, hub, person, time, false, later);
   if (other && other.id !== id) await leave(env, hub, person, other.id, later);
   await env.DB.prepare('UPDATE together_people SET joined = ?, answered = ?, left_at = 0 WHERE together = ? AND person = ?').bind(time, time, id, person).run();
@@ -289,28 +322,209 @@ export async function overLimit(env: Env, hub: string, session: Session, title: 
   await tell(env, hub, session.starter, `${title} won’t count for ${list}: it’s over their content ${names.length > 1 ? 'limits' : 'limit'}.`, 'together');
 }
 
-/* What a person's page shows (src/data.ts, Hub.together): whether they turned it on, the hub's other people who did, to pick from (names
-   only: nobody else's name reaches a member's page), whom they last asked (those still on), the session they are in with who is in it and
-   who was asked (named, whoever turned it off since), and each running session they were asked into and have not answered.
+/* What a person's page shows (src/data.ts, Hub.together): whether they let anyone in the hub find them (`findable`), whom they can pick
+   (pickable: by chosen name, the circles they share, `guest` for a profile nobody opened as their own, a picture where they share a
+   circle; nobody else's name reaches a member's page), whom they last asked into a watch session (those they can still pick), the
+   session they are in with who is in it and who was asked (named, whoever can no longer be picked since), each running session they
+   were asked into and have not answered, and each Watched with ask waiting on their answer (asks: who asked, named, and the entry).
    `groups`: the hub's group ids in their order (src/data.ts, groupsInOrder), so the people come in the one order every page has
    (peopleInOrder: learned:D-PE-6), with no group named. */
 export async function shownTo(env: Env, hub: string, person: string, groups: string[], time = now()) {
-  // (Not a session recorded afterwards, why 'backfill': the one-off used once, for 8 Dec, kept as it was recorded.)
-  const [people, last, mine] = await env.DB.batch([env.DB.prepare(`SELECT id, grp, ${chosenSql} AS name FROM people WHERE hub = ? AND id != ? AND left_at = 0 AND together_open = 1`).bind(hub, person),
-    env.DB.prepare("SELECT m.person FROM together_people m JOIN people p ON p.hub = m.hub AND p.id = m.person AND p.left_at = 0 AND p.together_open = 1 WHERE m.together = (SELECT id FROM together WHERE hub = ?1 AND starter = ?2 AND coalesce(why, '') != 'backfill' ORDER BY started DESC LIMIT 1) AND m.person != ?2").bind(hub, person),
-    env.DB.prepare('SELECT together_open FROM people WHERE hub = ? AND id = ?').bind(hub, person)]);
+  // (Not a session recorded afterwards, why 'backfill' (the one-off used once, for 8 Dec, kept as it was recorded), nor a Watched with ask.)
+  const [can, [last, mine]] = await Promise.all([pickable(env, hub, person), env.DB.batch([
+    env.DB.prepare("SELECT person FROM together_people WHERE together = (SELECT id FROM together WHERE hub = ?1 AND starter = ?2 AND why IS NOT 'backfill' AND why IS NOT 'with' ORDER BY started DESC LIMIT 1) AND person != ?2").bind(hub, person),
+    env.DB.prepare('SELECT findable FROM people WHERE hub = ? AND id = ?').bind(hub, person)])]);
   const session = await sessionOf(env, hub, person, time);
   const pending = (await env.DB.prepare('SELECT t.* FROM together_people m JOIN together t ON t.id = m.together WHERE m.hub = ? AND m.person = ? AND m.joined = 0 AND m.answered = 0 AND t.ended = 0 AND t.started > ? ORDER BY t.started DESC')
     .bind(hub, person, time - LONGEST).all<Session>()).results.filter(one => running(one, time));
   const members = session ? (await membersOf(env, session.id)).filter(member => !member.left_at && (member.joined || !member.answered)) : [];
-  // The names of those in their session and of whoever asked them: theirs to see while it runs, on or off since.
-  const ids = [...new Set([...members.map(member => member.person), ...pending.map(one => one.starter)])];
+  const asks = await asksOf(env, hub, person, time);
+  // The names of those in their session and of whoever asked them: theirs to see while it runs or the ask waits, found or not since.
+  const ids = [...new Set([...members.map(member => member.person), ...pending.map(one => one.starter), ...asks.map(one => one.from)])];
   const named = new Map(ids.length ? (await env.DB.prepare(`SELECT id, ${chosenSql} AS name FROM people WHERE hub = ?1 AND id IN (SELECT value FROM json_each(?2))`).bind(hub, JSON.stringify(ids)).all<{id: string; name: string}>()).results.map(row => [row.id, row.name]) : []);
   const withName = (id: string) => named.has(id) ? {name: named.get(id)!} : {};
   return {
-    open: !!(mine.results[0] as {together_open: number} | undefined)?.together_open,
-    people: peopleInOrder(people.results as {id: string; grp: string; name: string}[], groups.map(id => ({id})), row => row.grp).map(row => ({id: row.id, name: row.name})), last: (last.results as {person: string}[]).map(row => row.person),
+    findable: !!(mine.results[0] as {findable: number} | undefined)?.findable,
+    people: peopleInOrder([...can.values()], groups.map(id => ({id})), row => row.grp).map(row => ({id: row.id, name: row.name, ...(row.circles.length ? {circles: row.circles} : {}), ...(row.joined ? {} : {guest: true}), ...(row.avatar ? {avatar: row.avatar} : {})})),
+    last: (last.results as {person: string}[]).map(row => row.person).filter(id => can.has(id)),
     ...(session ? {now: {id: session.id, starter: session.starter, started: session.started, people: members.map(member => ({id: member.person, ...withName(member.person), ...(member.joined ? {joined: true} : {})}))}} : {}),
     invites: pending.map(one => ({id: one.id, starter: one.starter, started: one.started, ...withName(one.starter)})),
+    asks: asks.map(one => ({id: one.id, from: one.from, ...withName(one.from), title: one.title, at: one.at})),
   };
+}
+
+/* ---------- Watched with (owner, 26 Dec: learned:D-WT-2) ----------
+   An entry of someone's own Activity they finished or marked as watched (any app's tick, a cinema watch ticked afterwards among them)
+   offers Watched with… in its details. They pick people (pickable, as for a watch session); each is asked, and nothing is written for
+   anyone until they say yes. Then watch together's own copy runs for that entry (front.ts, copiedWith): their history here, their
+   server's watched mark, their Trakt with its sync on, and so their picks. An entry is what Activity's line is, or, for episodes ticked
+   in one go (a whole season ticked, or a run of ticks each within BURST of the last: burstOf), all of them: one ask, one notification
+   ("Ada says you watched Severance, Season 1 with them"), one answer. One record an entry (`together`, why 'with': its asker the
+   starter, begun when the entry began and ended when it was last heard, `lead_item` its first title, every sitting of it linked), so
+   "with Ada", "Ada +3", Not me and its undo are watch together's own (api.ts, sittingsOf; front.ts, notMe), each episode on its own.
+   - Asked: their devices are told, of their own kind ('with'), with Yes, I did and No, I didn't where a device shows a notification's
+     buttons; the same two at the top of their own page (Needs a look, src/pages.tsx). An ask waits ASK_FOR, then is gone by itself
+     (worked out as it is read: nothing runs on a timer).
+   - A profile nobody opened as their own (`joined` 0: a guest, a TV's) has nobody to answer: it is copied at once. The asker can untick
+     it (its copy goes, as Not me takes it), and whoever runs the hub has Not me on it.
+   - Someone over their content limit for the title is never asked and nothing is kept of them; a No, an ask run out, and they read the
+     same to the asker: never named again on the entry. The asker's line says "waiting on Ben" while an ask waits, then names only those
+     who said yes.
+   - Each person is asked once for an entry (unticked and ticked again, an ask still waiting is only kept again, never sent twice); No is
+     final for it; at most ASKS_WAITING asks from one person wait on another; a copy they said yes to is theirs, and only their Not me
+     takes it. */
+export const ASK_FOR = 7 * 86400, ASKS_WAITING = 5;
+interface Asked {id: string; from: string; title: string; at: number; invited: number}
+/* The asks waiting on `person`: not answered, not taken back by the asker, asked within ASK_FOR, of an entry the asker still has. Newest first. */
+async function asksOf(env: Env, hub: string, person: string, time: number): Promise<Asked[]> {
+  const rows = (await env.DB.prepare(`SELECT t.id, t.starter AS "from", m.invited FROM together_people m JOIN together t ON t.id = m.together
+    WHERE m.hub = ?1 AND m.person = ?2 AND m.joined = 0 AND m.answered = 0 AND m.left_at = 0 AND m.invited > ?3 AND t.why = 'with' ORDER BY m.invited DESC`).bind(hub, person, time - ASK_FOR).all<{id: string; from: string; invited: number}>()).results;
+  const entries = await entriesOf(env, hub, rows.map(row => row.id));
+  return rows.flatMap(row => {const entry = entries.get(row.id); return entry ? [{...row, title: groupSaid(entry), at: Math.max(...entry.map(one => one.updated))}] : [];});
+}
+/* The asker's sittings each Watched with record stands for, still in their history, by record. (`+t.hub`, here and in waitingOn: by
+   the records' own ids, never every one of the hub's.) */
+async function entriesOf(env: Env, hub: string, records: string[]) {
+  const out = new Map<string, Tick[]>();
+  if (!records.length) return out;
+  const rows = (await env.DB.prepare(`SELECT l.together, s.item, s.started, s.updated, s.parts, p.title, p.detail FROM together_plays l JOIN together t ON t.id = l.together AND t.starter = l.person
+    JOIN sittings s ON s.hub = l.hub AND s.person = l.person AND s.item = l.item AND s.started = l.started JOIN plays p ON p.hub = s.hub AND p.person = s.person AND p.item = s.item
+    WHERE l.together IN (SELECT value FROM json_each(?2)) AND +t.hub = ?1 AND s.undone = 0 ORDER BY s.started, s.item`).bind(hub, JSON.stringify(records)).all<Tick & {together: string}>()).results;
+  for (const {together, ...row} of rows) out.set(together, [...(out.get(together) ?? []), row]);
+  return out;
+}
+/* Episodes ticked in one go are one entry (owner, 26 Dec): the ticks alone (nothing played in them) of one show by one person, each
+   within BURST of the one before, as a whole season ticked in an app (front.ts: every episode at one time) or one tick after another
+   is. `rows`: that person's own sittings, none in a watch session; `row` among them. Anything else is an entry of its own. */
+export const BURST = 600;
+export interface Tick {item: string; started: number; updated: number; parts: string | null; title: string; detail: string}
+const tickAlone = (row: Tick) => !!row.parts && row.parts.split(' ').every(part => part === 'marked') && /Episode \d+/.test(row.detail);
+export function burstOf<T extends Tick>(rows: T[], row: T): T[] {
+  if (!tickAlone(row)) return [row];
+  const same = rows.filter(one => tickAlone(one) && one.title === row.title).sort((a, b) => a.started - b.started || a.item.localeCompare(b.item));
+  let from = same.findIndex(one => one.item === row.item && one.started === row.started), to = from;
+  if (from < 0) return [row];
+  while (from > 0 && same[from].started - same[from - 1].started <= BURST) from--;
+  while (to < same.length - 1 && same[to + 1].started - same[to].started <= BURST) to++;
+  return same.slice(from, to + 1);
+}
+/* An entry as its line and its ask say it: a film by its name, an episode as its show and where it is in it ("Late Show S1 E3"), and
+   episodes ticked in one go as their show and season ("Severance, Season 1", or "Severance, Seasons 1 and 2"). */
+export function groupSaid(rows: {title: string; detail: string}[]) {
+  if (rows.length === 1) return titleSaid(rows[0].title, rows[0].detail);
+  const seasons = [...new Set(rows.map(row => /Season (\d+)/.exec(row.detail)?.[1]).filter((n): n is string => !!n))].sort((a, b) => Number(a) - Number(b));
+  return seasons.length === 1 ? `${rows[0].title}, Season ${seasons[0]}` : `${rows[0].title}, Seasons ${listed(seasons)}`;
+}
+/* A title as a line says it: a film by its name, an episode as its show and where it is in it ("Late Show S1 E3"). */
+const titleSaid = (title: string, detail: string) => {const season = /Season (\d+)/.exec(detail)?.[1], episode = /Episode (\d+)/.exec(detail)?.[1]; return season && episode ? `${title} S${season} E${episode}` : title;};
+/* When an entry was, as a day is said on the site (src/activity.tsx, dayOf): "today", "yesterday", "on Monday" within the week, "on Mon,
+   23 Nov" before, in the hub's time zone (year.ts, ZONE: its manager's browser's; UTC when none is known). */
+const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'], MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+export function daySaid(at: number, time: number, zone: string | null) {
+  const clock = clockIn(zone), then = Date.parse(clock(at).day), today = Date.parse(clock(time).day), days = Math.round((today - then) / 86400000), date = new Date(then);
+  return days <= 0 ? 'today' : days === 1 ? 'yesterday' : days <= 6 ? `on ${WEEKDAYS[date.getUTCDay()]}` : `on ${WEEKDAYS[date.getUTCDay()].slice(0, 3)}, ${date.getUTCDate()} ${MONTHS[date.getUTCMonth()]}`;
+}
+const zoneOf = async (env: Env, hub: string) => knownZone((await env.DB.prepare("SELECT items FROM rows_cache WHERE hub = ? AND person = '#hub' AND kind = ?").bind(hub, ZONE).first<{items: string}>())?.items);
+/* The ask, said (owner's words, 26 Dec): titled "Watched With Ada" (title case, no full stop, as every notification's title), "Ada says you
+   watched Dune: Part Two with them yesterday." Opens their page, whose Needs a look has the same two answers. */
+export const askNote = (name: string, title: string, when: string) => ({title: `Watched With ${name}`, body: `${name} says you watched ${title} with them ${when}.`});
+/* An entry of `person`'s own, as Watched with takes it: theirs (never a copy counted for them), still in their history, finished or
+   ticked as watched, and not part of a watch session (one record of who was there for each entry). With its record, if it has one, and
+   every sitting it stands for: the record's, or the tick's whole burst (burstOf) of sittings in no record yet. */
+interface Entry {items: Tick[]; together: string | null}
+const DONE_SQL = `s.item, s.started, s.updated, s.position, s.parts, s.reached, s.undone, p.duration, p.over, p.title, p.detail, t.together, t.lead, g.why FROM sittings s JOIN plays p ON p.hub = s.hub AND p.person = s.person AND p.item = s.item
+    LEFT JOIN together_plays t ON t.hub = s.hub AND t.person = s.person AND t.item = s.item AND t.started = s.started LEFT JOIN together g ON g.id = t.together`;
+type Done = Tick & {position: number; reached: number; undone: number; duration: number; over: number; together: string | null; lead: string | null; why: string | null};
+export async function entryOf(env: Env, hub: string, person: string, item: string, started: number): Promise<Entry> {
+  const row = await env.DB.prepare(`SELECT ${DONE_SQL} WHERE s.hub = ? AND s.person = ? AND s.item = ? AND s.started = ?`).bind(hub, person, item, started).first<Done>();
+  if (!row || row.undone) throw new Said(404, 'That isn’t in your Activity.');
+  if (row.together && (row.why !== 'with' || row.lead !== person)) throw new Said(409, 'That was watched together already, so it says who with.');
+  const marked = (row.parts ?? '').split(' ').includes('marked'), done = marked || (row.over ? row.reached > 0 && row.position >= row.reached * NEAR_END : row.duration > 0 && row.position >= row.duration * FINISHED_AT);
+  if (!done) throw new Said(409, 'Only something you finished or marked as watched can say who watched it with you.');
+  if (row.together) return {items: (await entriesOf(env, hub, [row.together])).get(row.together) ?? [row], together: row.together};
+  // (Their own sittings around it, for a burst of ticks: those in no record and no watch session.)
+  const near = (await env.DB.prepare(`SELECT ${DONE_SQL} WHERE s.hub = ? AND s.person = ? AND s.started BETWEEN ? AND ?`).bind(hub, person, started - 6 * 3600, started + 6 * 3600).all<Done>()).results
+    .filter(one => !one.undone && !one.together);
+  return {items: burstOf(near, near.find(one => one.item === row.item && one.started === row.started) ?? row), together: null};
+}
+/* Who an entry is shared with now (the page's sheet sends whom it has picked, whole). Someone picked for the first time is asked (a
+   guest: copied at once); someone over their content limit is left out, with nothing kept. Someone the sheet no longer picks: an ask
+   still waiting is taken back (kept, so ticking them again keeps it again and sends nothing); a guest's copy goes (as Not me takes it);
+   anyone who said yes stays (theirs to take back). Refused whole when an ask would be past ASKS_WAITING for someone. */
+export async function shareEntry(env: Env, hub: string, asker: string, item: string, started: number, picked: unknown, later?: Later) {
+  const entry = await entryOf(env, hub, asker, item, started), people = idsOf(picked), time = now(), first = entry.items[0];
+  const began = Math.min(...entry.items.map(one => one.started)), ended = Math.max(...entry.items.map(one => one.updated)), said = groupSaid(entry.items);
+  let id = entry.together;
+  const members = id ? await membersOf(env, id) : [], had = new Map(members.map(member => [member.person, member]));
+  const can = await pickedFrom(env, hub, asker, people, new Set(had.keys()));
+  const guests = new Set((await env.DB.prepare('SELECT id FROM people WHERE hub = ?1 AND joined = 0 AND id IN (SELECT value FROM json_each(?2))').bind(hub, JSON.stringify([...new Set([...people, ...had.keys()])])).all<{id: string}>()).results.map(row => row.id));
+  // (Ticked again: an ask taken back while it still waits is kept again, never sent again; a guest's copy unticked is made again.)
+  const fresh = people.filter(person => !had.has(person)), again = people.filter(person => {const one = had.get(person); return !!one && one.left_at > 0 && (guests.has(person) || (!one.joined && !one.answered && one.invited > time - ASK_FOR));});
+  // (Over their content limit: never asked, nothing kept. One that doesn't fit stays out, as a No does.)
+  const fitting: string[] = [];
+  for (const person of [...fresh, ...again]) if (await fits(env, hub, person, first.item, `with:${asker}:${first.item}:${began}`)) fitting.push(person);
+  const asking = fitting.filter(person => fresh.includes(person) && !guests.has(person));
+  for (const person of asking) {
+    const waiting = (await env.DB.prepare("SELECT count(*) AS n FROM together_people m JOIN together t ON t.id = m.together WHERE m.hub = ?1 AND m.person = ?2 AND m.joined = 0 AND m.answered = 0 AND m.left_at = 0 AND m.invited > ?3 AND t.why = 'with' AND t.starter = ?4")
+      .bind(hub, person, time - ASK_FOR, asker).first<{n: number}>())?.n ?? 0;
+    if (waiting >= ASKS_WAITING) throw new Said(429, `${can.get(person)?.name ?? 'They'} hasn’t answered your last ${ASKS_WAITING} yet. Once they answer one, you can ask again.`);
+  }
+  const writes: D1PreparedStatement[] = [];
+  if (!id && fitting.length) {
+    id = newId();
+    writes.push(env.DB.prepare("INSERT INTO together (id, hub, starter, started, ended, why, lead_person, lead_item, lead_at) VALUES (?1, ?2, ?3, ?4, ?5, 'with', ?3, ?6, ?4)").bind(id, hub, asker, began, Math.max(ended, began + 1), first.item),
+      env.DB.prepare('INSERT INTO together_people (together, hub, person, invited, joined, answered) VALUES (?, ?, ?, ?, ?, ?)').bind(id, hub, asker, time, time, time),
+      ...entry.items.map(one => env.DB.prepare('INSERT OR IGNORE INTO together_plays (hub, person, item, started, together, lead, lead_started) VALUES (?1, ?2, ?3, ?4, ?5, ?2, ?4)').bind(hub, asker, one.item, one.started, id)));
+  }
+  for (const person of fitting) writes.push(fresh.includes(person)
+    ? env.DB.prepare('INSERT OR IGNORE INTO together_people (together, hub, person, invited, joined, answered) VALUES (?, ?, ?, ?, ?, ?)').bind(id, hub, person, time, guests.has(person) ? time : 0, guests.has(person) ? time : 0)
+    : guests.has(person) ? env.DB.prepare('UPDATE together_people SET left_at = 0, joined = ?3, answered = ?3 WHERE together = ?1 AND person = ?2').bind(id, person, time)
+    : env.DB.prepare('UPDATE together_people SET left_at = 0 WHERE together = ?1 AND person = ?2').bind(id, person));
+  // (A guest's copy unticked is no longer one they were in: joined 0, as for anyone never in it.)
+  const dropped = members.filter(one => one.person !== asker && !people.includes(one.person) && !one.left_at && (!one.joined ? !one.answered : guests.has(one.person)));
+  for (const one of dropped) writes.push(env.DB.prepare('UPDATE together_people SET left_at = ?3, joined = 0 WHERE together = ?1 AND person = ?2').bind(id, one.person, time));
+  if (writes.length) await env.DB.batch(writes);
+  const session = id ? (await env.DB.prepare('SELECT * FROM together WHERE id = ?').bind(id).first<Session>())! : null;
+  // A guest's copy, made now; one unticked, taken back (front.ts, notMe: their history here, their Trakt, their server as far as it changed it).
+  for (const one of dropped.filter(one => one.joined)) for (const each of entry.items) await notMe(env, hub, one.person, each.item, each.started);
+  const work = (async () => {for (const person of fitting.filter(person => guests.has(person))) await copiedWith(env, hub, session!, person);})();
+  if (later) later(work); else await work;
+  if (asking.length) {
+    const name = await nameOf(env, hub, asker), note = askNote(name, said, daySaid(ended, time, await zoneOf(env, hub)));
+    await Promise.all(asking.map(person => pushTo(env, hub, person, {...note, open: '#/me/activity', ttl: ASK_FOR, urgency: 'normal', act: 'with', who: name, what: said}, undefined, 'with')));
+  }
+}
+/* Yes, I did (`yes`) or No, I didn't, from the one asked: once. Yes copies that entry for them (front.ts, copiedWith); No is final for it.
+   Taken back by the asker, run out, or answered already: gone. True when it was copied. */
+export async function answerAsk(env: Env, hub: string, person: string, id: string, yes: boolean, later?: Later) {
+  const time = now(), row = await env.DB.prepare("SELECT t.*, m.invited, m.joined, m.answered, m.left_at FROM together_people m JOIN together t ON t.id = m.together WHERE m.together = ?1 AND m.person = ?2 AND t.hub = ?3 AND t.why = 'with'")
+    .bind(id, person, hub).first<Session & {invited: number; joined: number; answered: number; left_at: number}>();
+  if (!row || person === row.starter) throw new Said(404, 'You weren’t asked about that.');
+  if (row.joined && yes) return false;
+  if (row.joined || row.answered || row.left_at || row.invited <= time - ASK_FOR) throw new Said(410, 'That ask has gone.');
+  const got = await env.DB.prepare('UPDATE together_people SET answered = ?3, joined = ?4 WHERE together = ?1 AND person = ?2 AND joined = 0 AND answered = 0 AND left_at = 0').bind(id, person, time, yes ? time : 0).run();
+  if (!yes || !got.meta.changes) return false;
+  const {invited: _i, joined: _j, answered: _a, left_at: _l, ...session} = row, work = copiedWith(env, hub, session, person);
+  if (later) later(logged('together', work)); else await work;
+  return true;
+}
+/* The ask a notification's Yes, I did or No, I didn't answers (public/sw.js), which holds no id: the one waiting on them from whoever has the
+   name it gave (`from`), of the title as it said it (`what`), asked before it was shown (`before`, SKEW of leeway). None: 404; two (the same
+   title twice from one person, or two people of one name): 409. Either way the notification opens their page, which answers by id. */
+export async function askedBy(env: Env, hub: string, person: string, from: string, what: string, before: number, time = now()) {
+  const found = (await asksOf(env, hub, person, time)).filter(one => one.title === what && one.invited <= before + SKEW);
+  const names = new Map(found.length ? (await env.DB.prepare(`SELECT id, ${chosenSql} AS name FROM people WHERE hub = ?1 AND id IN (SELECT value FROM json_each(?2))`).bind(hub, JSON.stringify([...new Set(found.map(one => one.from))])).all<{id: string; name: string}>()).results.map(row => [row.id, row.name]) : []);
+  const theirs = found.filter(one => names.get(one.from) === from);
+  if (!theirs.length) throw new Said(404, 'That ask has gone.');
+  if (theirs.length > 1) throw new Said(409, 'Answer it on your page.');
+  return theirs[0].id;
+}
+/* What the asker's own line says of an entry's asks (api.ts, sittingsOf): who is still asked and not answered, by record. */
+export async function waitingOn(env: Env, hub: string, records: string[], time = now()) {
+  if (!records.length) return new Map<string, string[]>();
+  const rows = (await env.DB.prepare("SELECT m.together, m.person FROM together_people m JOIN together t ON t.id = m.together WHERE m.together IN (SELECT value FROM json_each(?2)) AND +t.hub = ?1 AND t.why = 'with' AND m.person != t.starter AND m.joined = 0 AND m.answered = 0 AND m.left_at = 0 AND m.invited > ?3 ORDER BY m.invited, m.person")
+    .bind(hub, JSON.stringify(records), time - ASK_FOR).all<{together: string; person: string}>()).results;
+  const out = new Map<string, string[]>();
+  for (const row of rows) out.set(row.together, [...(out.get(row.together) ?? []), row.person]);
+  return out;
 }

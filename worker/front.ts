@@ -742,7 +742,7 @@ async function seatFor(env: Env, hub: string, person: string, on: string, app: s
 /* Whether someone's content limit lets a title through, as their rows judge it (limit.ts, fitting: learned:D-LM-1): no limit, yes; a title
    with no rating known yet, no (it is looked up for next time). Kept ten minutes per running copy, by session. */
 const fitsKept = new Map<string, {yes: boolean; at: number}>();
-async function fits(env: Env, hub: string, person: string, item: string, session: string) {
+export async function fits(env: Env, hub: string, person: string, item: string, session: string) {
   const key = `${session}/${person}/${item}`, known = fitsKept.get(key);
   if (known && Date.now() - known.at < 600_000) return known.yes;
   const limit = await contentLimitOf(env, hub, person) ?? 'all', title = unpacked(item);
@@ -843,7 +843,7 @@ async function shared(env: Env, hub: string, seat: Seat, kind: 'start' | 'progre
    dated when it ended, through the outbox. A sitting with too little played to count (brief) is not copied, unless it is still going. */
 interface Led {person: string; item: string; started: number; device: string; position: number; playing: number; paused: number; since: number; updated: number; played: number; place: string | null; net: string | null; parts: string; pauses: number; idle: number; reached: number; version: string | null; subtitles: string | null; cut: number; follows: number; title: string; detail: string; duration: number; art: string; over: number; ids: string | null}
 const LED = 's.person, s.item, s.started, s.device, s.position, s.playing, s.paused, s.since, s.updated, s.played, s.place, s.net, s.parts, s.pauses, s.idle, s.reached, s.version, s.subtitles, s.cut, s.follows, p.title, p.detail, p.duration, p.art, p.over, p.ids';
-async function countPast(env: Env, hub: string, session: Session, person: string, plays: Led[]): Promise<number> {
+async function countPast(env: Env, hub: string, session: Session, person: string, plays: Led[], quiet = false): Promise<number> {
   let counted = 0; const over = new Map<string, string[]>();
   for (const led of plays) {
     if (led.person === person || (!led.playing && brief(led, led.duration))) continue;
@@ -876,7 +876,7 @@ async function countPast(env: Env, hub: string, session: Session, person: string
     await env.DB.prepare("UPDATE plays SET ids = coalesce(ids, ?), scrobbled = 'watched', scrobbled_at = ? WHERE hub = ? AND person = ? AND item = ? AND updated = ?").bind(ids, led.updated, hub, person, led.item, led.updated).run();
     if (got === 'kept') await soon(env, hub, person);
   }
-  for (const [title, people] of over) await overLimit(env, hub, session, title, people);
+  if (!quiet) for (const [title, people] of over) await overLimit(env, hub, session, title, people);
   return counted;
 }
 /* Someone who just joined: what the session counted so far, from its start. */
@@ -884,6 +884,15 @@ export async function copied(env: Env, hub: string, session: Session, person: st
   const plays = (await env.DB.prepare(`SELECT ${LED} FROM together_plays t JOIN sittings s ON s.hub = t.hub AND s.person = t.person AND s.item = t.item AND s.started = t.started JOIN plays p ON p.hub = s.hub AND p.person = s.person AND p.item = s.item
     WHERE t.together = ? AND t.person = t.lead AND s.undone = 0 ORDER BY s.started`).bind(session.id).all<Led>()).results;
   return countPast(env, hub, session, person, plays);
+}
+/* Watched with (together.ts, shareEntry and answerAsk; learned:D-WT-2): the entry asked about (each episode of a burst of ticks), copied
+   for someone who said yes (or a guest, at once) as a late joiner's is: the same times and device, a finish ticked on their server dated
+   when it ended, their Trakt with its sync on. Nothing is told to the asker: over their content limit (a limit changed since they were
+   asked), it is simply not copied. */
+export async function copiedWith(env: Env, hub: string, session: Session, person: string) {
+  const plays = (await env.DB.prepare(`SELECT ${LED} FROM together_plays t JOIN sittings s ON s.hub = t.hub AND s.person = t.person AND s.item = t.item AND s.started = t.started JOIN plays p ON p.hub = s.hub AND p.person = s.person AND p.item = s.item
+    WHERE t.together = ? AND t.person = ? AND s.undone = 0 ORDER BY s.started, s.item`).bind(session.id, session.starter).all<Led>()).results;
+  return countPast(env, hub, session, person, plays, true);
 }
 /* A watch session's copies closed where they were sent, once that session stops counting them (learned:D-WT-1, amended 15 Dec): it
    ended (End, IDLE, LONGEST, or only its starter left: `person` ''), or `person` left (their copies, and the copies of their own play,

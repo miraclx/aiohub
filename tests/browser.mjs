@@ -1078,12 +1078,12 @@ await guides(guest);
   await offered.getByRole('button', {name: 'Not now'}).click(); await offered.waitFor({state: 'detached'}); await guest.reload(); await guest.locator('.person-head').waitFor(); assert.equal(await offered.count(), 0, 'put away on this device');
   await guest.goto(BASE + '/#/me/you'); const mine = guest.locator('.push-device');
   await guides(guest);
-  await mine.getByText('When someone asks you to watch together, when you’re near or at your daily limit, when Trakt needs you to sign in again, when an app isn’t sending your progress, and when a player is left paused.', {exact: true}).waitFor();
+  await mine.getByText('When someone asks you to watch together or says you watched something with them, when you’re near or at your daily limit, when Trakt needs you to sign in again, when an app isn’t sending your progress, and when a player is left paused.', {exact: true}).waitFor();
   notifications.length = 0; await mine.getByRole('button', {name: 'Turn on notifications'}).click(); await toast(guest).filter({hasText: 'Notifications are on for this device'}).waitFor();
   const toAda = () => notifications.filter(one => one.url.endsWith('/browser-ada'));
   for (let i = 0; i < 100 && !toAda().length; i++) await new Promise(done => setTimeout(done, 50));
   await new Promise(done => setTimeout(done, 300)); assert.equal(toAda().length, 1, 'hers, one at once');
-  const kinds = ['Nearing your daily limit', 'Daily limit reached', 'Trakt needs you to sign in again', 'Trakt isn’t taking your plays', 'An app isn’t sending your progress', 'A player left paused', 'Asked to watch together', 'Your watch sessions', 'Your year in review', 'A film you saved is out', 'A new sign-in on your account', 'Your PIN changed by whoever runs the hub', 'Someone got your PIN wrong', 'Removed from a circle', 'Someone joined your circle', 'Made a circle manager'];
+  const kinds = ['Nearing your daily limit', 'Daily limit reached', 'Trakt needs you to sign in again', 'Trakt isn’t taking your plays', 'An app isn’t sending your progress', 'A player left paused', 'Asked to watch together', 'Someone says you watched with them', 'Your watch sessions', 'Your year in review', 'A film you saved is out', 'A new sign-in on your account', 'Your PIN changed by whoever runs the hub', 'Someone got your PIN wrong', 'Removed from a circle', 'Someone joined your circle', 'Made a circle manager'];
   for (const kind of kinds) assert.equal(await mine.getByRole('switch', {name: kind}).getAttribute('aria-checked'), 'true', kind);
   // One kind is off until turned on (learned:D-NT-4, amended 25 Dec), and says so.
   const opened = mine.locator('.setting', {hasText: 'Your profile opened on a circle TV'}); await opened.getByText('Off until you turn it on', {exact: true}).waitFor();
@@ -2006,8 +2006,8 @@ await owner.reload(); await owner.locator('.show-open').waitFor();
   });
   assert.deepEqual(got, {open: 34, refresh: 34, text: 'Everyone', same: []});
 }
-// Watching together (src/together.tsx; learned:D-WT-1): each person's to turn on under You, off to start with ("Let people invite me to watch
-// together"); on, and nobody else on, the card says so; with Wren on, the pick is Activity's Show control for people (chips, a search,
+// Watching together (src/together.tsx; learned:D-WT-1, D-PE-16): under You, "Let anyone in the hub find me", each person's own, off to start
+// with; with nobody in her circles and nobody else findable, the card says whom it would show; with Wren findable, the pick is Activity's Show control for people (chips, a search,
 // initials), Start a primary button disabled until someone is picked. Wren asks Ada; the invite is at the top of her page with Join and Not
 // now; joined, a slim bar on every page of hers says whom she's watching with, and Leave; her card under You says the same. On Activity a
 // play watched together is one line on everyone's: the two initials stacked on the poster's corner and "Ada +1", one button (every name in
@@ -2016,24 +2016,26 @@ await owner.reload(); await owner.locator('.show-open').waitFor();
 {
   const hubId = sqlLocal('SELECT id FROM hubs')[0].results[0].id, at = Math.floor(Date.now() / 1000), design = '/tmp/aiohub-design/shots';
   mkdirSync(design, {recursive: true}); const keep = async (part, name) => part.screenshot({path: `${design}/${name}.png`});
-  const card = guest.locator('.together-card'), open = card.getByRole('switch', {name: 'Let people invite me to watch together'}), start = card.getByRole('button', {name: 'Start'});
+  const card = guest.locator('.together-card'), findMe = guest.locator('.find-me'), open = findMe.getByRole('switch', {name: 'Let anyone in the hub find me'}), start = card.getByRole('button', {name: 'Start'});
   await guest.goto(BASE + '/#/me/you'); await guest.reload(); await card.getByRole('heading', {name: 'Watch together', exact: true}).waitFor();
   assert.equal(await open.getAttribute('aria-checked'), 'false', 'off to start with');
-  await card.getByText('Nobody can invite you, and others here don’t see your name.', {exact: true}).waitFor(); assert.equal(await start.count(), 0);
+  await findMe.getByText('Only people in your circles can pick you to watch together, or say you watched something with them. Others here don’t see your name.', {exact: true}).waitFor(); assert.equal(await start.count(), 0);
+  assert.equal(await card.getByRole('switch').count(), 0, 'the switch is its own, above the card');
   // Her manager sees whether it is on, as one quiet line on her Settings, with nothing to change it by: it is hers (the Worker refuses
   // the manager's).
-  const together = owner.locator('.setting').filter({has: owner.getByRole('heading', {name: 'Watch together', exact: true})});
+  const together = owner.locator('.setting').filter({has: owner.getByRole('heading', {name: 'Anyone in the hub can find them', exact: true})});
   await owner.goto(BASE + '/#/person/ada/settings'); await owner.reload(); await together.locator('.setting-value').getByText('Off', {exact: true}).waitFor();
-  await open.click(); await toast(guest).filter({hasText: 'Watch together is on'}).waitFor(); await card.getByRole('switch', {name: 'Let people invite me to watch together', checked: true}).waitFor();
+  await open.click(); await toast(guest).filter({hasText: 'Anyone here can find you'}).waitFor(); await findMe.getByRole('switch', {name: 'Let anyone in the hub find me', checked: true}).waitFor();
+  await findMe.getByText('Anyone here can pick you to watch together, or say you watched something with them. You say yes or no each time.', {exact: true}).waitFor(); await keep(findMe, 'find-me-on-phone');
   await owner.reload(); await together.locator('.setting-value').getByText('On', {exact: true}).waitFor(); assert.equal(await together.locator('button, input, select, [role=switch]').count(), 0);
   {
     const profile = owner.locator('.card.settings').filter({has: together}); await profile.scrollIntoViewIfNeeded(); await keep(profile, 'manager-together-line-phone');
     const was = owner.viewportSize(); await owner.setViewportSize({width: 1280, height: 820}); await owner.waitForTimeout(300); await profile.scrollIntoViewIfNeeded(); await keep(profile, 'manager-together-line-wide'); await owner.setViewportSize(was);
   }
-  await card.getByText('Nobody here has turned on watch together yet.', {exact: true}).waitFor(); assert.equal(await card.locator('.show-pick').count(), 0);
+  await card.getByText('Nobody to pick yet. People in your circles show here, and so does anyone who lets the whole hub find them.', {exact: true}).waitFor(); assert.equal(await card.locator('.show-pick').count(), 0);
   await keep(card, 'together-card-nobody-phone');
-  // Wren turns it on (her own switch, done here in the database).
-  sqlLocal(`UPDATE people SET together_open = 1 WHERE hub = '${hubId}' AND id = 'wren'`);
+  // Wren lets the whole hub find her (her own switch, done here in the database).
+  sqlLocal(`UPDATE people SET findable = 1 WHERE hub = '${hubId}' AND id = 'wren'`);
   sqlLocal(`INSERT INTO together (id, hub, starter, started, moved) VALUES ('tg-b', '${hubId}', 'wren', ${at}, ${at}); INSERT INTO together_people (together, hub, person, invited, joined, answered) VALUES ('tg-b', '${hubId}', 'wren', ${at}, ${at}, ${at}), ('tg-b', '${hubId}', 'ada', ${at}, 0, 0)`);
   await guest.goto(BASE + '/#/me/home'); await guest.reload(); const invite = guest.locator('.together-bar.invite');
   await invite.getByText('Wren wants to watch together.', {exact: true}).waitFor(); await shot(guest, '17-together-invite');
@@ -2113,6 +2115,8 @@ await owner.reload(); await owner.locator('.show-open').waitFor();
   await pick.locator('.show-open').click(); await panel.getByRole('searchbox', {name: 'Search people'}).waitFor();
   await panel.locator('li img.avatar').first().waitFor();
   assert.deepEqual(await panel.locator('li').evaluateAll(items => items.map(item => {const img = item.querySelector('img.avatar'); return [img?.tagName, !!img?.src.startsWith('data:image/png;base64,'), item.querySelector('.show-name')?.textContent];})), [['IMG', true, 'Wren']]);
+  // Under each name, where they are from to her: the circles shared, or (Wren shares none) that she lets the whole hub find her; never a TV.
+  assert.equal(await panel.locator('li .show-who small').textContent(), 'Anyone in the hub can find them');
   assert.deepEqual(await panel.locator('li img.avatar').evaluate(img => img.decode().then(() => [img.naturalWidth, img.naturalHeight])), [256, 256]);
   await panel.getByRole('searchbox').fill('zzz'); await panel.getByText('Nothing matches “zzz”.').waitFor(); await panel.getByRole('searchbox').fill('');
   // A tick keeps it open, for a pick of several. It closes as every popover on the site does (useDismiss, src/ui.tsx), with focus back on
@@ -2142,17 +2146,17 @@ await owner.reload(); await owner.locator('.show-open').waitFor();
   await guest.setViewportSize({width: 390, height: 844});
   await start.click(); await guest.locator('.together-bar').getByText('Waiting for Wren to join', {exact: true}).waitFor();
   await guest.locator('.together-bar').getByRole('button', {name: 'End'}).click(); await start.waitFor();
-  // Whom she asked last time is picked to start with, while they are still on.
+  // Whom she asked last time is picked to start with, while she can still pick them.
   assert.deepEqual(await pick.locator('.show-chip').evaluateAll(items => items.map(item => item.getAttribute('aria-label'))), ['Remove Wren']);
-  sqlLocal(`UPDATE people SET together_open = 0 WHERE hub = '${hubId}' AND id = 'wren'`); await guest.reload();
-  await card.getByText('Nobody here has turned on watch together yet.', {exact: true}).waitFor();
+  sqlLocal(`UPDATE people SET findable = 0 WHERE hub = '${hubId}' AND id = 'wren'`); await guest.reload();
+  await card.getByText('Nobody to pick yet. People in your circles show here, and so does anyone who lets the whole hub find them.', {exact: true}).waitFor();
   // Activity: a film Wren played and was counted for Ada, in a session Ada started.
   sqlLocal(`INSERT INTO together (id, hub, starter, started, ended, why) VALUES ('tg-c', '${hubId}', 'ada', ${at - 4000}, ${at - 100}, 'end');
     INSERT INTO plays (hub, person, item, title, detail, position, duration, device, updated, art, place, net) VALUES ('${hubId}', 'ada', 'tg-m', 'Shared Evening', 'Movie', 2900, 3000, 'Odin · Living room', ${at - 600}, '', 'Lagos, NG', 'Example Fibre'), ('${hubId}', 'wren', 'tg-m', 'Shared Evening', 'Movie', 2900, 3000, 'Odin · Living room', ${at - 600}, '', 'Lagos, NG', 'Example Fibre');
     INSERT INTO sittings (hub, person, item, started, device, position, updated, place, net, parts) VALUES ('${hubId}', 'ada', 'tg-m', ${at - 3600}, 'Odin · Living room', 2900, ${at - 600}, 'Lagos, NG', 'Example Fibre', '0-2900'), ('${hubId}', 'wren', 'tg-m', ${at - 3600}, 'Odin · Living room', 2900, ${at - 600}, 'Lagos, NG', 'Example Fibre', '0-2900');
     INSERT INTO together_plays (hub, person, item, started, together, lead, lead_started) VALUES ('${hubId}', 'ada', 'tg-m', ${at - 3600}, 'tg-c', 'wren', ${at - 3600}), ('${hubId}', 'wren', 'tg-m', ${at - 3600}, 'tg-c', 'wren', ${at - 3600})`);
-  // Wren back on, so Ada's page has her name for her own line.
-  sqlLocal(`UPDATE people SET together_open = 1 WHERE hub = '${hubId}' AND id = 'wren'`);
+  // Wren findable again, so Ada's page has her name for her own line.
+  sqlLocal(`UPDATE people SET findable = 1 WHERE hub = '${hubId}' AND id = 'wren'`);
   await owner.goto(BASE + '/#/activity'); await owner.reload(); const shared = owner.locator('.feed li', {hasText: 'Shared Evening'});
   await shared.first().waitFor(); assert.equal(await shared.count(), 1, 'one line for the play watched together');
   await shared.locator('.whose-badge.stacked img.avatar').nth(1).waitFor();
@@ -2182,7 +2186,7 @@ await owner.reload(); await owner.locator('.show-open').waitFor();
   assert.match(await hers.locator('.on-device').innerText(), /^Odin · Living room · with Wren/); assert.equal(await hers.locator('.on-device a.whose').getAttribute('href'), '#/person/wren/activity');
   await keep(hers, 'activity-together-own-manager-phone');
   // Ada's own page: "with Wren", plain (her page opens nobody else's), and Not me in its ⋯.
-  // (Read again: her page was last read while Wren was off, and Wren's name reaches it only from a read made since she is on.)
+  // (Read again: her page was last read while Wren could not be found, and Wren's name reaches it only from a read made since.)
   await guest.goto(BASE + '/#/me/activity'); await guest.reload(); const mine = guest.locator('.feed li', {hasText: 'Shared Evening'}); await mine.waitFor();
   assert.match(await mine.locator('.on-device').innerText(), /^Odin · Living room · with Wren/); assert.equal(await mine.locator('.on-device a').count(), 0);
   await mine.getByRole('button', {name: 'Show details'}).click(); await shot(guest, '17-together-own'); await keep(mine, 'activity-together-own-phone');
@@ -2192,8 +2196,71 @@ await owner.reload(); await owner.locator('.show-open').waitFor();
   // (Its toast is soon followed by the feed's own "Up to date" as it reloads: the line going is what is waited for.)
   await sure.getByRole('button', {name: 'Remove'}).click(); await mine.waitFor({state: 'detached'});
   assert.deepEqual(sqlLocal("SELECT person FROM sittings WHERE item = 'tg-m'")[0].results, [{person: 'wren'}]);
-  sqlLocal(`DELETE FROM together WHERE hub = '${hubId}'; DELETE FROM together_people WHERE hub = '${hubId}'; DELETE FROM together_plays WHERE hub = '${hubId}'; DELETE FROM sittings WHERE item = 'tg-m'; DELETE FROM plays WHERE item = 'tg-m'; UPDATE people SET together_open = 0 WHERE hub = '${hubId}'`);
+  sqlLocal(`DELETE FROM together WHERE hub = '${hubId}'; DELETE FROM together_people WHERE hub = '${hubId}'; DELETE FROM together_plays WHERE hub = '${hubId}'; DELETE FROM sittings WHERE item = 'tg-m'; DELETE FROM plays WHERE item = 'tg-m'; UPDATE people SET findable = 0 WHERE hub = '${hubId}'`);
   await owner.goto(BASE + '/#/activity'); await owner.locator('.show-open').waitFor();
+}
+// Watched with (src/activity.tsx, WatchedWith; src/together.tsx, WithAsks; public/sw.js; learned:D-WT-2): on an entry of her own she
+// finished, its ⋯ has "Watched with…", a sheet of whom she can pick, each with where they are from to her; Ask, and her line says
+// "waiting on Wren" until Wren answers. Asked herself, her Needs a look has the ask in the words of its notification, with Yes, I did and
+// No, I didn't; yes puts it in her history. On the device, the notification's own two buttons answer it by the name and title it says.
+{
+  const hubId = sqlLocal('SELECT id FROM hubs')[0].results[0].id, at = Math.floor(Date.now() / 1000), design = '/tmp/aiohub-design/shots';
+  const keep = async (part, name) => part.screenshot({path: `${design}/${name}.png`});
+  const film = (person, item, title, started) => `INSERT INTO plays (hub, person, item, title, detail, position, duration, device, updated, art, place, net) VALUES ('${hubId}', '${person}', '${item}', '${title}', 'Movie', 2950, 3000, 'Odin · Living room', ${started + 3000}, '', 'Lagos, NG', 'Example Fibre');
+    INSERT INTO sittings (hub, person, item, started, device, position, updated, place, net, parts) VALUES ('${hubId}', '${person}', '${item}', ${started}, 'Odin · Living room', 2950, ${started + 3000}, 'Lagos, NG', 'Example Fibre', '0-2950')`;
+  const askedBy = (id, item, started) => sqlLocal(`INSERT INTO together (id, hub, starter, started, ended, why, lead_person, lead_item, lead_at) VALUES ('${id}', '${hubId}', 'wren', ${started}, ${started + 3000}, 'with', 'wren', '${item}', ${started});
+    INSERT INTO together_people (together, hub, person, invited, joined, answered) VALUES ('${id}', '${hubId}', 'wren', ${at}, ${at}, ${at}), ('${id}', '${hubId}', 'ada', ${Math.floor(Date.now() / 1000)}, 0, 0);
+    INSERT INTO together_plays (hub, person, item, started, together, lead, lead_started) VALUES ('${hubId}', 'wren', '${item}', ${started}, '${id}', 'wren', ${started})`);
+  // (Wren signs in as herself for this, so she is asked: a profile nobody uses as their own is added at once instead.)
+  const wrenJoined = sqlLocal(`SELECT joined FROM people WHERE hub = '${hubId}' AND id = 'wren'`)[0].results[0].joined;
+  sqlLocal(`${film('ada', 'ww-m', 'Quiet Harbour', at - 4000)}; UPDATE people SET findable = 1, joined = ${at} WHERE hub = '${hubId}' AND id = 'wren'`);
+  await guest.goto(BASE + '/#/me/activity'); await guest.reload(); const line = guest.locator('.feed li', {hasText: 'Quiet Harbour'}); await line.waitFor();
+  await line.getByRole('button', {name: 'Show details'}).click();
+  assert.equal((await line.locator('.device-more').innerText()).replace(/\s+/g, ' ').trim(), 'Lagos, NG · Example Fibre · Watched with…');
+  await line.getByRole('button', {name: 'Watched with…'}).click(); const sheet = guest.getByRole('dialog', {name: 'Who watched it with you?'});
+  assert.match(await sheet.locator('.sheet-lead').textContent(), /^Quiet Harbour, today .+\.$/);
+  await sheet.getByText('Each person you pick is asked on their own devices, and it goes into their history once they say yes.', {exact: true}).waitFor();
+  assert.equal(await sheet.getByRole('button', {name: 'Ask'}).count(), 0, 'nobody new picked: Save');
+  await sheet.locator('.show-open').click(); const panel = guest.getByRole('dialog', {name: 'Watched with'});
+  await panel.getByRole('checkbox', {name: 'Wren, Anyone in the hub can find them', exact: true}).check(); await keep(guest, 'watched-with-pick-phone'); await guest.keyboard.press('Escape'); await panel.waitFor({state: 'hidden'});
+  await keep(sheet, 'watched-with-sheet-phone');
+  await sheet.getByRole('button', {name: 'Ask'}).click(); await toast(guest).filter({hasText: 'Asked Wren'}).waitFor(); await sheet.waitFor({state: 'detached'});
+  await line.locator('.on-device').getByText(/· waiting on Wren/).waitFor(); assert.match(await line.locator('.on-device').innerText(), /^Odin · Living room · waiting on Wren/);
+  assert.deepEqual(sqlLocal("SELECT person FROM sittings WHERE item = 'ww-m' AND undone = 0")[0].results, [{person: 'ada'}], 'nothing for Wren until she says yes');
+  await keep(line, 'watched-with-waiting-phone');
+  // Asked herself: on her page, with Yes, I did and No, I didn't; yes, and it is hers.
+  sqlLocal(film('wren', 'ww-n', 'Night Ferry', at - 9000)); askedBy('ww-ask', 'ww-n', at - 9000);
+  await guest.goto(BASE + '/#/me/home'); await guest.reload(); const ask = guest.locator('.own-needs li.with-ask');
+  await ask.getByText('Wren says you watched Night Ferry with them today.', {exact: true}).waitFor(); await keep(guest.locator('.own-needs'), 'watched-with-ask-phone');
+  assert.deepEqual(await ask.getByRole('button').allTextContents(), ['Yes, I did', 'No, I didn’t']);
+  await ask.getByRole('button', {name: 'Yes, I did'}).click(); await toast(guest).filter({hasText: 'Night Ferry is in your history'}).waitFor(); await ask.waitFor({state: 'detached'});
+  assert.deepEqual(sqlLocal("SELECT person FROM sittings WHERE item = 'ww-n' AND undone = 0 ORDER BY person")[0].results, [{person: 'ada'}, {person: 'wren'}]);
+  // On the device: the worker answers by the name and title the notification says, asked before it was shown. No closes quietly; then,
+  // answered already, Yes opens her page.
+  {
+    sqlLocal(film('wren', 'ww-t', 'Low Tide', at - 20000)); askedBy('ww-ask2', 'ww-t', at - 20000);
+    const context = guest.context(), plain = await context.newPage(); plain.on('pageerror', error => errors.push(error.message)); await context.grantPermissions(['notifications'], {origin: BASE});
+    await plain.goto(BASE + '/#/me/home'); await plain.locator('.own-needs li.with-ask').waitFor();
+    const fresh = context.waitForEvent('serviceworker', {timeout: 10_000}).catch(() => null);
+    await plain.evaluate(() => navigator.serviceWorker.register('/sw.js').then(() => navigator.serviceWorker.ready));
+    const worker = await fresh ?? context.serviceWorkers().findLast(one => one.url().endsWith('/sw.js'));
+    const answering = action => worker.evaluate(async ([action, when]) => {
+      for (const one of await self.registration.getNotifications()) one.close();
+      await self.registration.showNotification('Watched With Wren', {body: 'Wren says you watched Low Tide with them today.', data: {open: '#/me/activity', act: 'with', who: 'Wren', what: 'Low Tide'}, actions: ACTS.with.map(([action, title]) => ({action, title}))});
+      const [shown] = await self.registration.getNotifications(), buttons = shown.actions.map(one => one.title);
+      const real = show; let opened = null; show = async open => {opened = open;};
+      try {await clicked(when ? {data: shown.data, timestamp: when, close: () => shown.close()} : shown, action);} finally {show = real;}
+      return {buttons, opened, after: (await self.registration.getNotifications()).map(one => [one.title, one.body])};
+    }, [action, shownNow()]);
+    const hers = () => sqlLocal("SELECT joined > 0 AS joined, answered > 0 AS answered FROM together_people WHERE together = 'ww-ask2' AND person = 'ada'")[0].results[0];
+    assert.deepEqual(await answering('no'), {buttons: ['Yes, I did', 'No, I didn’t'], opened: null, after: []}, 'No: closed quietly'); assert.deepEqual(hers(), {joined: 0, answered: 1});
+    assert.deepEqual(await answering('yes'), {buttons: ['Yes, I did', 'No, I didn’t'], opened: '#/me/activity', after: []}, 'answered already: her page opens'); assert.deepEqual(hers(), {joined: 0, answered: 1});
+    sqlLocal("UPDATE together_people SET answered = 0 WHERE together = 'ww-ask2' AND person = 'ada'");
+    assert.deepEqual(await answering('yes'), {buttons: ['Yes, I did', 'No, I didn’t'], opened: null, after: [['Added to Your History', 'Low Tide, watched with Wren.']]}); assert.deepEqual(hers(), {joined: 1, answered: 1});
+    await worker.evaluate(async () => {for (const one of await self.registration.getNotifications()) one.close(); await self.registration.unregister();}); await plain.close();
+  }
+  sqlLocal(`DELETE FROM together WHERE hub = '${hubId}'; DELETE FROM together_people WHERE hub = '${hubId}'; DELETE FROM together_plays WHERE hub = '${hubId}'; DELETE FROM sittings WHERE item IN ('ww-m', 'ww-n', 'ww-t'); DELETE FROM plays WHERE item IN ('ww-m', 'ww-n', 'ww-t'); UPDATE people SET findable = 0 WHERE hub = '${hubId}'; UPDATE people SET joined = ${wrenJoined} WHERE hub = '${hubId}' AND id = 'wren'`);
+  await guest.goto(BASE + '/#/me/you'); await guest.reload(); await guest.locator('.find-me').waitFor();
 }
 // Whose (learned:D-AC-2, owner 9 Dec): one pick of groups and people. Open: a search, the groups (how many in each), then the people
 // under their group's name, each with a tick box. A picked group's people show ticked, greyed and "in" it, and cannot be ticked alone; someone picked and then their

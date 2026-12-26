@@ -9930,9 +9930,9 @@ const tgReady = async () => {
   await connect(); if (!(await matchingOf()).on) await syncOn();
   sql(`DELETE FROM secrets WHERE owner = 'ben' AND kind = 'trakt'; INSERT INTO rows_cache (hub, person, kind, at, items) VALUES ('${hubId}', 'ben', 'certs', 0, '{"certs":{"m90001":"US:PG;@US","m90003":"US:PG;@US","m90004":"US:PG;@US","m90005":"US:PG;@US","m90006":"US:PG;@US","m90007":"US:PG;@US","m90021":"US:PG;@US","m90022":"US:PG;@US","m90023":"US:PG;@US","m90024":"US:PG;@US","s90002":"US:TV-MA;@US"},"ids":{},"want":[],"miss":{}}')
     ON CONFLICT (hub, person, kind) DO UPDATE SET items = json_set(rows_cache.items, '$.certs.m90001', 'US:PG;@US', '$.certs.m90003', 'US:PG;@US', '$.certs.m90004', 'US:PG;@US', '$.certs.m90005', 'US:PG;@US', '$.certs.m90006', 'US:PG;@US', '$.certs.m90007', 'US:PG;@US', '$.certs.m90021', 'US:PG;@US', '$.certs.m90022', 'US:PG;@US', '$.certs.m90023', 'US:PG;@US', '$.certs.m90024', 'US:PG;@US', '$.certs.s90002', 'US:TV-MA;@US')`);
-  // (Both turned watching together on: each person's own switch, off until then. And nothing of theirs left playing by a test before,
+  // (Both let anyone in the hub find them (learned:D-PE-16): they share no circle. And nothing of theirs left playing by a test before,
   // which would be a play of their own going: shared, ownNow.)
-  sql(`UPDATE people SET together_open = 1 WHERE hub = '${hubId}' AND id IN ('ada', 'ben'); UPDATE sittings SET playing = 0 WHERE hub = '${hubId}' AND person IN ('ada', 'ben') AND playing = 1`);
+  sql(`UPDATE people SET findable = 1 WHERE hub = '${hubId}' AND id IN ('ada', 'ben'); UPDATE sittings SET playing = 0 WHERE hub = '${hubId}' AND person IN ('ada', 'ben') AND playing = 1`);
   if (!benTv) {const signin = (await owner('GET', '/api/people/ben/signin')).body; benTv = JSON.parse((await raw('/Users/AuthenticateByName', '', {method: 'POST', body: JSON.stringify({Username: signin.username, Pw: signin.password}), headers: {authorization: 'MediaBrowser Client="Test", Device="TV", DeviceId="tg-tv"'}})).text).AccessToken; assert.ok(benTv);}
   return hubId;
 };
@@ -10048,6 +10048,45 @@ test('watching together: once Ben joins Ada’s session, his play counts for her
   } finally {
     await ada.ask('DELETE', '/api/push'); await ben.ask('DELETE', '/api/push');
     sql(`UPDATE together SET ended = unixepoch() WHERE hub = '${hubId}' AND ended = 0; DELETE FROM sessions WHERE id IN ('${ada.id}', '${ben.id}'); DELETE FROM trakt_outbox WHERE person = 'ada'; UPDATE people SET data = '${bens.replace(/'/g, "''")}' WHERE id = 'ben'`); waited(); tgDone();
+  }
+});
+test('Watched with (owner, 26 Dec: learned:D-WT-2): Ben finishes a film on his TV and says afterwards that Ada watched it with him; she is asked on her devices and nothing is written for her until she says yes; then it is hers as a late joiner’s copy is (her history with his times and TV, a finish ticked on her own server dated when it ended, her Trakt with her sync on), his line and hers say whom with, and her Not me takes it off here, her server and her Trakt', async () => {
+  const hubId = await tgReady(), ada = siteAs('ada'), ben = siteAs('ben'), adaPhone = pushDevice('ww-ada'), FILM = packedId(1, 90032), now = () => Math.floor(Date.now() / 1000);
+  HELD[FILM] = {Id: FILM, Type: 'Movie', Name: 'Glass Harbour', RunTimeTicks: 6000e7, ProviderIds: {Tmdb: '90032'}};
+  const told = from => notified.calls.slice(from).filter(call => call.path.endsWith('/ww-ada')).map(call => pushRead(call.bytes, adaPhone));
+  const history = () => trakt.calls.filter(call => call.path === '/sync/history' && JSON.stringify(call.body).includes('"tmdb":90032'));
+  const lineOf = async (as, person) => (await as.ask('GET', '/api/activity')).body.sittings.find(row => row.item === FILM && row.person === person);
+  try {
+    assert.equal((await ada.ask('PUT', '/api/push', adaPhone.json)).status, 200);
+    trakt.calls = []; fake.ticks = [];
+    await played(benSays, FILM, 3000, 2400);
+    const his = await untilSo(() => sittingsOf('ben', FILM).find(row => row.position >= 5800), 'his finish noted');
+    assert.equal((await lineOf(ben, 'ben')).askable, 1);
+    let from = notified.calls.length;
+    assert.equal((await ben.ask('POST', '/api/together/with', {item: FILM, started: his.started, people: ['ada']})).status, 200);
+    const note = await untilSo(() => told(from)[0], 'Ada asked');
+    assert.deepEqual({...note, body: note.body.replace(/ (today|yesterday)\.$/, ' <day>.')}, {title: `Watched With ${nameIs('ben')}`, body: `${nameIs('ben')} says you watched Glass Harbour with them <day>.`, open: '#/me/activity', act: 'with', who: nameIs('ben'), what: 'Glass Harbour'});
+    await pause(500); assert.deepEqual(sittingsOf('ada', FILM), [], 'nothing for her yet'); assert.deepEqual(fake.ticks.filter(one => one.id === FILM), []); assert.deepEqual(history(), []);
+    assert.deepEqual((await lineOf(ben, 'ben')).asked, ['ada']);
+    const ask = (await ada.ask('GET', '/api/state')).body.hub.together.asks.find(one => one.title === 'Glass Harbour'); assert.equal(ask.from, 'ben');
+    assert.deepEqual((await ada.ask('POST', `/api/together/with/${ask.id}/yes`, {})).body, {added: true});
+    const hers = await untilSo(() => sittingsOf('ada', FILM)[0], 'copied for her');
+    assert.deepEqual({...hers, person: 'x'}, {...his, person: 'x'}, 'his times, his TV, what was played'); assert.equal(hers.device, 'Test · TV');
+    const tick = await untilSo(() => fake.ticks.find(one => one.id === FILM), 'ticked on her server');
+    assert.ok(Math.abs(Date.parse(tick.at) / 1000 - (now() - 2400)) < 30, tick.at);
+    await untilSo(() => history().length, 'her Trakt took it'); assert.equal(history().length, 1);
+    assert.deepEqual([(await lineOf(ben, 'ben')).with, (await lineOf(ben, 'ben')).asked], [['ben', 'ada'], undefined]);
+    assert.deepEqual([(await lineOf(ada, 'ada')).with, (await lineOf(ada, 'ada')).counted], [['ben', 'ada'], 1]);
+    // Her Not me, as for any play counted for her: off here, off her server (she had not watched it before), off her Trakt.
+    fake.unticks = []; trakt.reads = []; const removedBefore = trakt.removals.length;
+    assert.equal((await ada.ask('POST', '/api/together/notme', {item: FILM, started: hers.started})).status, 200);
+    assert.deepEqual(fake.unticks, [FILM]); assert.deepEqual(sittingsOf('ada', FILM), []); assert.equal((await lineOf(ben, 'ben')).with, undefined);
+    await untilSo(() => trakt.reads.some(read => read.where === '/sync/history/movies'), 'Trakt asked for the play to take off');
+    // (Taken off her Trakt: the one play its copy sent, counted for the later check that nothing else ever is.)
+    await untilSo(() => trakt.removals.length > removedBefore, 'off her Trakt'); assert.equal(trakt.removals.length, removedBefore + 1); removalsMade += 1;
+  } finally {
+    await ada.ask('DELETE', '/api/push');
+    sql(`DELETE FROM together WHERE hub = '${hubId}' AND why = 'with'; DELETE FROM sessions WHERE id IN ('${ada.id}', '${ben.id}'); DELETE FROM trakt_outbox WHERE person = 'ada'`); waited(); tgDone();
   }
 });
 test('watching together is one play at a time: while the session’s play holds it, someone in it asking to play another title, the starter included, gets the gate’s version alone saying another screen is playing for their watch session, paused past five minutes too; the same title, a show’s other episode, and the screen playing it go on; nothing is held once it stopped, once 5 minutes unheard (an app gone without a stop), after Leave, or once the session ended (by itself after 45 minutes with nothing moving)', async () => {
@@ -10439,7 +10478,7 @@ test('watching together, an entry names exactly who was there for that stretch: 
 test('watching together, three in it: Cyn leaving closes every entry tied to it, Ada’s, Ben’s and hers; the film going on is a new entry for Ada and Ben, with each other alone, from where it was; Not me on one of Ben’s takes that entry alone, his server left as the later one has it', async () => {
   const hubId = await tgReady();
   assert.equal((await owner('PUT', '/api/people/cyn', {rows: null, settings: {}, can: {arrange: false, add: false, playback: false}, trakt: false, lists: false, name: 'Cyn', groupId: 'mein'})).status, 200);
-  assert.deepEqual(await syncAll(), {state: 'ok'}); sql(`UPDATE people SET together_open = 1 WHERE hub = '${hubId}' AND id = 'cyn'`);
+  assert.deepEqual(await syncAll(), {state: 'ok'}); sql(`UPDATE people SET findable = 1 WHERE hub = '${hubId}' AND id = 'cyn'`);
   const ada = siteAs('ada'), ben = siteAs('ben'), cyn = siteAs('cyn'), all = ['ada', 'ben', 'cyn'], two = ['ada', 'ben'];
   try {
     const id = (await ada.ask('POST', '/api/together', {people: ['ben', 'cyn']})).body.id;
@@ -10471,7 +10510,7 @@ test('watching together, three in it: Cyn leaving closes every entry tied to it,
 test('watching together, a copy closed where it was sent (owner, 15 Dec): Kim leaving stops her copy of Ben’s film on her own server at once, and nobody else’s; Ada ending it stops hers on her server and her Trakt where it was, once, nothing ticked; Ben’s own play goes on untouched, and so does Ada’s own film on her phone; the cron sends nothing more of it; a watch session over by itself closes its copies when next read, one with too little played paused on Trakt, never stopped', async () => {
   const hubId = await tgReady();
   assert.equal((await owner('PUT', '/api/people/kim', {rows: null, settings: {}, can: {arrange: false, add: false, playback: false}, trakt: false, lists: false, name: 'Kim', groupId: 'mein'})).status, 200);
-  assert.deepEqual(await syncAll(), {state: 'ok'}); sql(`UPDATE people SET together_open = 1 WHERE hub = '${hubId}' AND id = 'kim'`);
+  assert.deepEqual(await syncAll(), {state: 'ok'}); sql(`UPDATE people SET findable = 1 WHERE hub = '${hubId}' AND id = 'kim'`);
   const ada = siteAs('ada'), ben = siteAs('ben'), kim = siteAs('kim'), jf = id => aiomOf(id).uuid;
   // What reached someone's own server (by their setup there): its stops of a title (where), and how many reports in all.
   const stops = (id, item) => (fake.reportedBy ?? []).filter(one => one.uuid === jf(id) && one.item === item && one.at === '/Sessions/Playing/Stopped').map(one => one.ticks);
