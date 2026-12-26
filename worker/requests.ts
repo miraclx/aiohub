@@ -4,7 +4,7 @@
    (DAILY_REQUESTS, util.ts; Cloudflare's Free plan: 100,000, starting again at 00:00 UTC). Unset, nobody is limited by it (no
    budget, no limit), but the busy-day warning still takes the Free plan's 100,000 (util.ts, warnedAt); set to 0, no warning. The Worker cannot read its plan or its own count (docs/dev/limits.md), so it keeps its own estimate:
    - Per app: one request in twenty, picked at random, adds twenty to a row for the UTC day, the hub and the app that asked
-     (migrations/0042_requests.sql), and as much to that row's column for the UTC hour (migrations/0117_request_hours.sql: the day's
+     (migrations/0042_requests.sql), and as much to that row's column for the UTC hour (migrations/0118_request_hours.sql: the day's
      shape, for Today's pace, paceOf). The day's total for the copy is measured against the allowance. A request no hub is known
      for (a sign-in page before anyone signs in) goes on a row with no hub, in the copy's total only; AIOMetadata reading a
      person's rows is its hub's, under AIOMetadata (api.ts). One that comes without a sign-in (a poster) is the app's its user
@@ -154,7 +154,7 @@ export async function count(env: Env, request: Request) {
   if (app && slot.hub && slot.app === 'other' && slot.agent) slot.app = agentApp(slot.agent, await appsOf(env, slot.hub)).slice(0, 60) || 'other';
   if (app) {
     const kept = slot.hub ? hubTallies.get(slot.hub) : undefined; if (kept?.day === day) kept.count += app;
-    // The UTC hour's column gets the same, in the same statement (migrations/0117_request_hours.sql: the day's shape, for Today's pace).
+    // The UTC hour's column gets the same, in the same statement (migrations/0118_request_hours.sql: the day's shape, for Today's pace).
     const hour = HOURS[new Date(at).getUTCHours()];
     statements.push(env.DB.prepare(`INSERT INTO requests (day, hub, app, count, ${hour}) VALUES (?1, ?2, ?3, ?4, ?4) ON CONFLICT (day, hub, app) DO UPDATE SET count = requests.count + excluded.count, ${hour} = requests.${hour} + excluded.${hour}`).bind(day, slot.hub, slot.app, app));
   }
@@ -239,7 +239,7 @@ export function ratedAs(env: Env, hub: string, got: D1Result) {
    recent days went, and when that passes the day's limit (the budget and what was added today), the moment it would.
    A day is not used evenly (evenings are busy, and whose evening 00:00 UTC is depends on where the hub's people are), so a straight
    line from 00:00 UTC would say a quiet morning runs short and a busy evening runs long. The shape comes from the hub's own last seven
-   UTC days before today, from the hour columns the count adds to (count; migrations/0117_request_hours.sql): each day's share of its
+   UTC days before today, from the hour columns the count adds to (count; migrations/0118_request_hours.sql): each day's share of its
    use in each hour, the days averaged. A day counts only with PACE_DAY_LEAST counted in its hours, and its hours holding nearly all of
    its count (PACE_WHOLE: a day counted partly before the hours were kept would look as if nothing came before then). With fewer than
    PACE_FULL such days, each one missing counts as an even day, so a new hub starts from a straight line and moves to its own shape as

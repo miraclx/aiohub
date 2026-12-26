@@ -952,7 +952,7 @@ notifications, GR the source graph, AD stream addons, TS the test suite, VR the 
   requests_hub_day), each running copy keeping the shape for the rest of the UTC day; nothing for a member's page. A day the hub
   reached its budget still counts in the shape (browsing goes on past it): that day's evening reads a little quieter than it was.
 - Code: `worker/requests.ts` (count, shapeQuery, shapeOf, doneBy, paceOf, shapeAsk, shapedAs), `worker/api.ts` (state),
-  `src/data.ts` (paceSaid), `src/pages.tsx` (Today), `migrations/0117_request_hours.sql`, `tests/api.test.mjs`, `tests/browser.mjs`
+  `src/data.ts` (paceSaid), `src/pages.tsx` (Today), `migrations/0118_request_hours.sql`, `tests/api.test.mjs`, `tests/browser.mjs`
 
 ## Failover
 

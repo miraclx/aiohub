@@ -3065,7 +3065,8 @@ test('requests are counted per day, hub and app, and per person, never what; the
   const got = counts(), {id} = sql(`SELECT id FROM hubs WHERE code = '${hub.code}'`)[0];
   assert.equal(got[`${id}/Odin`], 3); assert.equal(got[`${id}/other`], 1); assert.ok(got[`${id}/site`] >= 3, JSON.stringify(got));
   assert.ok(got['/site'] >= 1 && got['/other'] >= 1, JSON.stringify(got));
-  assert.deepEqual(Object.keys(sql('SELECT * FROM requests LIMIT 1')[0]).sort(), ['app', 'count', 'day', 'hub']);
+  // (And how much of the count came in each UTC hour, h0 to h23, for Today's pace: learned:D-CO-4. Counts, never what.)
+  assert.deepEqual(Object.keys(sql('SELECT * FROM requests LIMIT 1')[0]).sort(), ['app', 'count', 'day', ...Array.from({length: 24}, (_, hour) => `h${hour}`), 'hub'].sort());
   // Each person's apps on a row of their own, for the daily limits: the day, the hub, the person and a count, with what the manager
   // added to their limit that day, nothing else. The sign-in itself is nobody's yet.
   assert.deepEqual(sql(`SELECT person, count FROM requests_people WHERE day = '${day}'`), [{person: 'ben', count: 3}]);
