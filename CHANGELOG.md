@@ -4,6 +4,9 @@ Newest first. Dates are the commit dates on `main`.
 
 ## 2026-12-26
 
+- The watch-together people list closes when you tap outside it, including the empty space beside + Add, and when you tab away from it.
+  Ticking someone closes it too, and Escape or a tick puts you back on + Add. Activity's Show list and the "Ada +1" menu on a shared play
+  close the same way.
 - Two TVs that report the same device can no longer sign each other out of a circle. Some apps tell the hub they are the same device
   from every install, and a profile picked on one TV could have taken over another TV of the circle, or your own app signing in could
   have signed a shared TV out. Each TV of a circle is now known by its own sign-in to it, so picking, switching and going back to the

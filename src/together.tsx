@@ -67,7 +67,7 @@ export function TogetherCard({hub, live, toast, me}: Props) {
     {open}
     {together.open && (together.people.length ? <>
       <p className="muted">Pick who you’re watching with. Once they join, what you play is marked watched for them too.</p>
-      <PeoplePick people={together.people} picked={chosen} onChange={setPicked} label="Watch with" none="Pick people"/>
+      <PeoplePick people={together.people} picked={chosen} onChange={setPicked} label="Watch with" none="Pick people" closes/>
       <button type="button" className="primary together-start" disabled={busy || !chosen.length} onClick={() => {setBusy(true); void act(live, toast, '/api/together', {people: chosen}, 'Asked').finally(() => setBusy(false));}}>Start</button>
     </> : <p className="muted">Nobody here has turned on watch together yet.</p>)}
   </div>;

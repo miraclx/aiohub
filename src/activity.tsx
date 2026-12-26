@@ -4,7 +4,7 @@ import {FINISHED_AT, FINISHED_PCT, NEAR_END, heardNow, inGroups, span} from './d
 import type {Hub, Person, Play} from './data';
 import {lastShow, picture} from './live';
 import type {Live} from './live';
-import {Avatar, Confirm, Posters, Sheet, useRoute} from './ui';
+import {Avatar, Confirm, Posters, Sheet, useDismiss, useRoute} from './ui';
 import type {Toast} from './ui';
 
 /* What the hub noted as players reported it, put into the words the screen uses: one entry each time someone sat down to watch a
@@ -242,15 +242,9 @@ function DeviceLine({on, owner, where, version, after, beside, notMe}: {on: stri
    a press elsewhere, Escape (back to the button) or the keyboard leaving it; opened, the first name has focus. */
 function WhoMenu({ids, name}: {ids: string[]; name: (id: string) => string}) {
   const [open, setOpen] = useState(false), id = useId(), box = useRef<HTMLSpanElement>(null), button = useRef<HTMLButtonElement>(null), all = listed(ids.map(name));
-  useEffect(() => {
-    if (!open) return;
-    box.current?.querySelector('a')?.focus();
-    const away = (event: PointerEvent) => {if (!box.current?.contains(event.target as Node)) setOpen(false);};
-    const key = (event: KeyboardEvent) => {if (event.key === 'Escape') {setOpen(false); button.current?.focus();}};
-    addEventListener('pointerdown', away); addEventListener('keydown', key);
-    return () => {removeEventListener('pointerdown', away); removeEventListener('keydown', key);};
-  }, [open]);
-  return <span className="who-many" ref={box} onBlur={event => {if (open && !box.current?.contains(event.relatedTarget as Node | null) && event.relatedTarget) setOpen(false);}}>
+  useDismiss(open, setOpen, node => !!box.current?.contains(node), () => button.current);
+  useEffect(() => {if (open) box.current?.querySelector('a')?.focus();}, [open]);
+  return <span className="who-many" ref={box}>
     <button type="button" ref={button} className="whose-many" data-full={all} aria-label={`Watched together: ${all}`} aria-expanded={open} aria-controls={id} onClick={() => setOpen(!open)}>{name(ids[0])} +{ids.length - 1}</button>
     {open && <span className="who-menu" id={id} role="group" aria-label="Watched together">{ids.map(one => <Whose key={one} id={one} name={name(one)}/>)}</span>}
   </span>;
@@ -362,17 +356,15 @@ function tidy(picked: Pick[], hub: Hub): Pick[] {
 const andOf = (names: string[]) => names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : names[0] ?? '';
 /* A pick of people (and, for Activity's Show, groups), closed as one control (learned:D-AC-2): `none` with nothing picked, or a chip for each
    pick (pressed, it goes), then + Add and Clear; on a phone it says how many are picked and the chips wrap under it. Open: a search, then
-   what `children` lists for it, each with a tick box (null: nothing matches). Escape or a press elsewhere closes it. Activity's Show and
-   watching together's pick (src/together.tsx) are this one control. */
-export function Picker({label, none, search, chips, onClear, children}: {label: string; none: string; search: string; chips: {key: string; name: string; remove: () => void}[]; onClear: () => void; children: (match: (name: string) => boolean) => ReactNode}) {
-  const [open, setOpen] = useState(false), [find, setFind] = useState(''), box = useRef<HTMLDivElement>(null), opener = useRef<HTMLButtonElement | null>(null);
-  useEffect(() => {
-    if (!open) return;
-    const away = (event: PointerEvent) => {if (!box.current?.contains(event.target as Node)) setOpen(false);};
-    const key = (event: KeyboardEvent) => {if (event.key === 'Escape') {setOpen(false); opener.current?.focus();}};
-    addEventListener('pointerdown', away); addEventListener('keydown', key);
-    return () => {removeEventListener('pointerdown', away); removeEventListener('keydown', key);};
-  }, [open]);
+   what `children` lists for it, each with a tick box (null: nothing matches). It closes as every popover does (useDismiss, src/ui.tsx): a
+   press or tap anywhere but its panel and its own buttons (the empty space beside them is outside), the keyboard leaving, or Escape,
+   which puts focus back on + Add (on a phone, the count). `closes`: a tick closes it too, the same way. Activity's Show, watching
+   together's pick (src/together.tsx) and a circle's add-people pick are this one control. */
+export function Picker({label, none, search, chips, onClear, closes, children}: {label: string; none: string; search: string; chips: {key: string; name: string; remove: () => void}[]; onClear: () => void; closes?: boolean; children: (match: (name: string) => boolean) => ReactNode}) {
+  const [open, setOpen] = useState(false), [find, setFind] = useState(''), box = useRef<HTMLDivElement>(null), panel = useRef<HTMLDivElement>(null), opener = useRef<HTMLButtonElement | null>(null);
+  // Back to the button it was opened with, or, when that one is gone or hidden now (a first pick shows + Add), the one showing.
+  const back = () => [opener.current, ...box.current?.querySelectorAll<HTMLButtonElement>('.show-add, .show-open') ?? []].find(button => button?.isConnected && button.getClientRects().length);
+  const shut = useDismiss(open, setOpen, node => !!panel.current?.contains(node) || (!!box.current?.contains(node) && !!(node as Element).closest?.('button')), back);
   const opens = (event: {currentTarget: HTMLButtonElement}) => {opener.current = event.currentTarget; if (open) setOpen(false); else {setFind(''); setOpen(true);}};
   const listed = open ? children(name => name.toLowerCase().includes(find.trim().toLowerCase())) : null;
   return <div className={`show-pick${chips.length ? ' some' : ''}`} ref={box}>
@@ -382,7 +374,7 @@ export function Picker({label, none, search, chips, onClear, children}: {label: 
       <button type="button" className="show-add" aria-expanded={open} onClick={opens}>+ Add</button>
       <button type="button" className="show-clear" onClick={onClear}>Clear</button>
     </div>}
-    {open && <div className="show-panel" role="dialog" aria-label={label}>
+    {open && <div className="show-panel" role="dialog" aria-label={label} ref={panel} onChange={closes ? event => {if ((event.target as HTMLInputElement).type === 'checkbox') shut();} : undefined}>
       <input type="search" autoFocus placeholder={`${search}…`} aria-label={search} value={find} onChange={event => setFind(event.target.value)}/>
       {listed ?? <p className="muted small">Nothing matches “{find.trim()}”.</p>}
     </div>}
@@ -412,10 +404,10 @@ function ShowPick({hub, picked, onChange}: {hub: Hub; picked: Pick[]; onChange: 
       {!!people.length && (hub.groups.length > 1 ? inGroups(hub.groups, people, line, (group, drawn) => <Fragment key={group.id}><h3>{group.name}</h3><ul>{drawn}</ul></Fragment>) : <><h3>People</h3><ul>{people.map(line)}</ul></>)}</>;
     }}</Picker>;
 }
-/* People alone (Picker): watching together's pick (src/together.tsx). Closed with nobody picked, `none`. */
-export function PeoplePick({people, picked, onChange, label, none}: {people: {id: string; name: string; avatar?: string}[]; picked: string[]; onChange: (picked: string[]) => void; label: string; none: string}) {
+/* People alone (Picker): watching together's pick (src/together.tsx), where a tick closes it (`closes`), and a circle's. Closed with nobody picked, `none`. */
+export function PeoplePick({people, picked, onChange, label, none, closes}: {people: {id: string; name: string; avatar?: string}[]; picked: string[]; onChange: (picked: string[]) => void; label: string; none: string; closes?: boolean}) {
   const nameOf = (id: string) => people.find(person => person.id === id)?.name ?? '';
-  return <Picker label={label} none={none} search="Search people" onClear={() => onChange([])}
+  return <Picker label={label} none={none} search="Search people" closes={closes} onClear={() => onChange([])}
     chips={picked.map(id => ({key: id, name: nameOf(id), remove: () => onChange(picked.filter(other => other !== id))}))}>{match => {
       const shown = people.filter(person => match(person.name));
       return shown.length ? <ul>{shown.map(person => <li key={person.id}><label>

@@ -2048,12 +2048,30 @@ await owner.reload(); await owner.locator('.show-open').waitFor();
   assert.deepEqual(await panel.locator('li').evaluateAll(items => items.map(item => {const img = item.querySelector('img.avatar'); return [img?.tagName, !!img?.src.startsWith('data:image/png;base64,'), item.querySelector('.show-name')?.textContent];})), [['IMG', true, 'Wren']]);
   assert.deepEqual(await panel.locator('li img.avatar').evaluate(img => img.decode().then(() => [img.naturalWidth, img.naturalHeight])), [256, 256]);
   await panel.getByRole('searchbox').fill('zzz'); await panel.getByText('Nothing matches “zzz”.').waitFor(); await panel.getByRole('searchbox').fill('');
-  await panel.getByRole('checkbox', {name: 'Wren'}).check(); await keep(guest, 'together-pick-open-phone'); await guest.keyboard.press('Escape'); await panel.waitFor({state: 'hidden'});
+  // It closes as every popover on the site does (useDismiss, src/ui.tsx): a tick closes it, with focus back on its button (on a phone,
+  // the count); so do a tap outside it, a click in the empty space beside its buttons, the keyboard leaving it and Escape.
+  await keep(guest, 'together-pick-open-phone');
+  const focused = () => guest.evaluate(() => document.activeElement?.textContent), reopen = async () => {await pick.locator('button[aria-expanded]:visible').last().click(); await panel.waitFor();};
+  await panel.getByRole('checkbox', {name: 'Wren'}).click(); await panel.waitFor({state: 'hidden'}); assert.equal(await focused(), '1 picked', 'a tick: closed, focus back on its button');
   assert.deepEqual(await pick.locator('.show-chip').evaluateAll(items => items.map(item => item.getAttribute('aria-label'))), ['Remove Wren']);
   assert.equal(await start.isDisabled(), false); assert.equal(await start.evaluate(button => getComputedStyle(button).opacity), '1');
+  const touch = await guest.context().newCDPSession(guest), title = card.getByRole('heading', {name: 'Watch together', exact: true});
+  await reopen(); await title.scrollIntoViewIfNeeded(); const heading = await title.boundingBox();
+  await touch.send('Input.dispatchTouchEvent', {type: 'touchStart', touchPoints: [{x: heading.x + 10, y: heading.y + heading.height / 2}]}); await touch.send('Input.dispatchTouchEvent', {type: 'touchEnd', touchPoints: []});
+  await panel.waitFor({state: 'hidden'}); await touch.detach();
+  await reopen(); await card.getByText('Pick who you’re watching with.', {exact: false}).click(); await panel.waitFor({state: 'hidden'});
+  await reopen(); await guest.keyboard.press('Escape'); await panel.waitFor({state: 'hidden'}); assert.equal(await focused(), '1 picked', 'Escape: focus back on its button');
+  await reopen(); await panel.getByRole('searchbox').focus(); for (let tab = 0; tab < 3 && await panel.count(); tab++) await guest.keyboard.press('Tab');
+  await panel.waitFor({state: 'hidden'});
   await keep(card, 'together-card-picked-phone');
   await guest.setViewportSize({width: 1280, height: 820}); await guest.waitForTimeout(250); await keep(card, 'together-card-picked-wide');
-  assert.equal(await pick.locator('.show-add').isVisible(), true); await guest.setViewportSize({width: 390, height: 844});
+  assert.equal(await pick.locator('.show-add').isVisible(), true);
+  {
+    // Wide, + Add and Clear sit on a row as wide as the card: the space beside them is outside.
+    const row = await pick.boundingBox(); await reopen(); await guest.mouse.click(row.x + row.width - 4, row.y + row.height / 2); await panel.waitFor({state: 'hidden'});
+    await reopen(); await guest.keyboard.press('Escape'); await panel.waitFor({state: 'hidden'}); assert.equal(await focused(), '+ Add', 'Escape: focus back on + Add');
+  }
+  await guest.setViewportSize({width: 390, height: 844});
   await start.click(); await guest.locator('.together-bar').getByText('Waiting for Wren to join', {exact: true}).waitFor();
   await guest.locator('.together-bar').getByRole('button', {name: 'End'}).click(); await start.waitFor();
   // Whom she asked last time is picked to start with, while they are still on.

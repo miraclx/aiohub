@@ -103,6 +103,24 @@ export function Chips({all, value, onChange}: {all: string[]; value: string[]; o
     return <button key={item} type="button" aria-pressed={on} className={on ? 'on' : ''} onClick={() => onChange(on ? value.filter(other => other !== item) : [...value, item])}>{item}</button>;
   })}</div>;
 }
+/* How every small popover on the site closes (a pick's panel, the "Ada +1" menu: activity.tsx): a press or tap anywhere outside it
+   (`inside` says what counts as it), the keyboard moving focus out of it, or Escape. Heard on the whole page, ahead of anything on it,
+   so nothing under the tap can keep it open. Escape, and a close through what it returns (a pick made), put focus back on the button
+   that opened it (`back`) once the page has redrawn, so a button that only shows after a pick ("+ Add") can take it. */
+export function useDismiss(open: boolean, setOpen: (open: boolean) => void, inside: (node: Node) => boolean, back: () => HTMLElement | null | undefined) {
+  const latest = useRef({setOpen, inside, back}), refocus = useRef(false);
+  latest.current = {setOpen, inside, back};
+  const shut = () => {refocus.current = true; latest.current.setOpen(false);};
+  useEffect(() => {
+    if (!open) return;
+    const away = (event: Event) => {if (event.target instanceof Node && !latest.current.inside(event.target)) latest.current.setOpen(false);};
+    const key = (event: KeyboardEvent) => {if (event.key === 'Escape') shut();};
+    document.addEventListener('pointerdown', away, true); document.addEventListener('focusin', away, true); document.addEventListener('keydown', key, true);
+    return () => {document.removeEventListener('pointerdown', away, true); document.removeEventListener('focusin', away, true); document.removeEventListener('keydown', key, true);};
+  }, [open]);
+  useEffect(() => {if (!open && refocus.current) {refocus.current = false; latest.current.back()?.focus();}});
+  return shut;
+}
 // `wide`: room for a grid of poster cards where the screen has it (home.tsx, AppSheet); a phone's is the same.
 export function Sheet({title, onClose, children, wide}: {title: string; onClose: () => void; children: ReactNode; wide?: boolean}) {
   const ref = useRef<HTMLDialogElement>(null);
