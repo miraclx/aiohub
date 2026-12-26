@@ -1057,8 +1057,8 @@ test('the stream label reaches AIOStreams: Standard to start with, another for w
   // Ada picks Compact: it travels as her one change, at her own stream address. Following the hub again takes it away.
   assert.equal(await putAda({formatter: 'compact'}), 200); assert.deepEqual(await syncAll(), {state: 'ok'});
   assert.deepEqual(adas(), [line(labels.compact)]); assert.deepEqual(await streamedBy('Ada'), [`one /stremio/cfg-1/${encodeURIComponent('enc+pw/1')}/v/hub-c-ada/stream/movie/tt0000001.json`]); assert.deepEqual(players().formatter, as(labels.standard));
-  // The names the ready-made labels had for a day both mean Standard now: no change of hers from a hub on Standard.
-  for (const was of ['detailed', 'short']) {assert.equal(await putAda({formatter: 'compact'}), 200); assert.deepEqual(await syncAll(), {state: 'ok'}); assert.deepEqual(adas(), [line(labels.compact)]); assert.equal(await putAda({formatter: was}), 200); assert.deepEqual(await syncAll(), {state: 'ok'}); assert.deepEqual(adas(), [], was);}
+  // The names the ready-made labels had for a day are no label.
+  for (const was of ['detailed', 'short']) assert.equal(await putAda({formatter: was}), 400, was);
   assert.equal(await putAda({formatter: undefined}), 200); assert.deepEqual(await syncAll(), {state: 'ok'}); assert.deepEqual(adas(), []); assert.ok(!(await streamedBy('Ada'))[0].includes('/v/'));
   // The manager's own text goes as written.
   const own = {name: '{stream.resolution}', description: '{stream.filename}', custom: true};

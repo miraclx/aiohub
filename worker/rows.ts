@@ -32,7 +32,7 @@ import {fitting} from './limit';
 import {freshExtra, freshHere, nextHere} from './ahead';
 import {shuffled, turnKey, turnTime, turned} from './turn';
 import {shareOf} from './shared';
-import {shelfDue} from './shelf';
+import {marks} from './graph';
 import {isService, serviceTitles} from './services';
 import {everyoneRow, everyoneTitles} from './everyone';
 import {YEAR_CATALOG, yearTitles} from './year';
@@ -261,7 +261,7 @@ async function fetchPage(env: Env, hub: string, person: string, row: Served, pag
   // and has their lists read again soon: the cron unshares it hub-wide and lets their see-now pick go if it was that (shelf.ts,
   // followed). It changes nothing of the hub's itself.
   if (!Array.isArray(got) && row.list && heard.status === 404) {
-    await env.DB.batch([env.DB.prepare("INSERT INTO rows_cache (hub, person, kind, at, items) VALUES (?, ?, ?, ?, '1') ON CONFLICT (hub, person, kind) DO UPDATE SET at = excluded.at").bind(hub, person, `${GONE}${row.list}`, now()), shelfDue(env, hub, person)]);
+    await env.DB.batch([env.DB.prepare("INSERT INTO rows_cache (hub, person, kind, at, items) VALUES (?, ?, ?, ?, '1') ON CONFLICT (hub, person, kind) DO UPDATE SET at = excluded.at").bind(hub, person, `${GONE}${row.list}`, now()), ...marks(env, 'mylists', {hub, person})]);
     return {items: [], end: true};
   }
   if (!Array.isArray(got)) return null;

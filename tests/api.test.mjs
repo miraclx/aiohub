@@ -1871,7 +1871,7 @@ test('the stream label: Standard unless chosen, the label hubs used to start wit
   assert.equal(await putGroup({formatter: old}), 200); await sync(); assert.ok(!of().some(text => text.startsWith('set formatter')));
   assert.equal(await putGroup({formatter: 'standard'}), 200); await sync(); assert.ok(!of().some(text => text.startsWith('set formatter')));
   assert.equal(await putGroup({formatter: 'full'}), 200); await sync(); assert.ok(of().includes(line(labels.full)));
-  assert.equal(await putGroup({formatter: 'detailed'}), 200); assert.equal((await state()).groups[0].settings.formatter, 'standard');
+  assert.equal(await putGroup({formatter: 'detailed'}), 400);
   assert.equal(await putGroup({formatter: own}), 200); await sync(); assert.ok(of().includes(line({name: own.name, description: own.description})));
   assert.equal(await putGroup({}), 200); assert.equal(await putHub('standard'), 200);
   // A person picks a ready-made label for themselves, never text of their own; one their manager gave them is left alone.
@@ -3278,11 +3278,12 @@ test('requests are counted per day, hub and app, and per person, never what; the
   // added to their limit that day, nothing else. The sign-in itself is nobody's yet.
   assert.deepEqual(sql(`SELECT person, count FROM requests_people WHERE day = '${day}'`), [{person: 'ben', count: 3}]);
   assert.deepEqual(Object.keys(sql('SELECT * FROM requests_people LIMIT 1')[0]).sort(), ['count', 'day', 'extra', 'hub', 'person']);
-  // Days older than eight go with the next count; the last eight stay.
+  // A count deletes nothing: days older than a week go in the day's clear-out (worker/forget.ts, REQUESTS_KEEP; its own test).
   sql(`INSERT INTO requests (day, hub, app, count) VALUES ('${daysAgo(8)}', '${id}', 'Odin', 5), ('${daysAgo(7)}', '${id}', 'Odin', 5); INSERT INTO requests_people (day, hub, person, count) VALUES ('${daysAgo(8)}', '${id}', 'ben', 5), ('${daysAgo(7)}', '${id}', 'ben', 5)`);
   await owner('GET', '/api/state'); await idle();
-  assert.deepEqual(sql(`SELECT day FROM requests WHERE day < '${day}' ORDER BY day`).map(row => row.day), [daysAgo(7)]);
-  assert.deepEqual(sql(`SELECT day FROM requests_people WHERE day < '${day}' ORDER BY day`).map(row => row.day), [daysAgo(7)]);
+  assert.deepEqual(sql(`SELECT day FROM requests WHERE day < '${day}' ORDER BY day`).map(row => row.day), [daysAgo(8), daysAgo(7)]);
+  assert.deepEqual(sql(`SELECT day FROM requests_people WHERE day < '${day}' ORDER BY day`).map(row => row.day), [daysAgo(8), daysAgo(7)]);
+  sql(`DELETE FROM requests WHERE day < '${day}'; DELETE FROM requests_people WHERE day < '${day}'`);
   // A count that cannot be written never fails or holds up the request it is for.
   sql('ALTER TABLE requests RENAME TO requests_away');
   try {assert.equal((await owner('GET', '/api/activity')).status, 200); assert.equal((await stranger('GET', `${at}/System/Info`, undefined, odin(signed.body.AccessToken))).status, 200); await idle();} finally {sql('ALTER TABLE requests_away RENAME TO requests');}
@@ -5495,7 +5496,7 @@ test('the background work runs every five minutes, or every minute with RUN_EVER
       const {env, run} = await memoryDb(), said = [], db = {...env, DB: watched(env.DB, said)};
       for (let minute = 0; minute < 60; minute += cron === '* * * * *' ? 1 : 5) await go(db, hour + minute * 60_000, cron, setting);
       const runs = run("SELECT count FROM runs WHERE job = 'cron'", []).results[0]?.count ?? 0, times = start => said.filter(sql => sql.startsWith(start)).length;
-      return {runs, prune: times('DELETE FROM kept WHERE at < ?1'), forget: said.filter(sql => sql === 'SELECT job, at FROM runs WHERE job IN (?, ?)').length, rateFirst: times(RATE) - runs, levelOut: runs - times(LEVEL)};
+      return {runs, prune: times('DELETE FROM kept WHERE at < ?1'), forget: said.filter(sql => sql === 'SELECT job, at FROM runs WHERE job = ?').length, rateFirst: times(RATE) - runs, levelOut: runs - times(LEVEL)};
     };
     const hourly = {prune: 1, forget: 1, rateFirst: 2, levelOut: 3};
     assert.deepEqual(await anHour('* * * * *'), {runs: 12, ...hourly}, 'unset: every five minutes; the minutes between read one thing');

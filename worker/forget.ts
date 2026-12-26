@@ -31,7 +31,7 @@ const TABLES = [['sittings', 'updated'], ['starts', 'at'], ['fetches', 'last'], 
    to the next hour. */
 export async function forget(env: Env, time: number, every = FIVE_MINUTES) {
   if (!firstIn(time, 3_600_000, every)) return;
-  const at = now(), last = await env.DB.prepare('SELECT at FROM runs WHERE job = ?').bind(FORGET).first<{at: number}>();
+  const at = now(), last = await env.DB.prepare('SELECT job, at FROM runs WHERE job = ?').bind(FORGET).first<{at: number}>();
   if (last && at - last.at < DAY - EARLY) return;
   await env.DB.batch([...TABLES.map(([table, column]) => env.DB.prepare(`DELETE FROM ${table} WHERE hub IN (SELECT id FROM hubs) AND ${column} < ?`).bind(at - KEEP)),
     pruned(env), env.DB.prepare('DELETE FROM rows_cache WHERE kind >= ? AND kind < ? AND at < ?').bind(STREAM_KIND, `${STREAM_KIND}~`, at - STREAM_KEEP),
