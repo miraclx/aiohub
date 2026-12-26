@@ -544,18 +544,14 @@ test('avatar sources: a list in order that may be empty, read as one from a hub 
   assert.deepEqual(await listed(owner), [GALLERY]); assert.deepEqual(await listed(guest), [GALLERY]);
   assert.equal((await guest('GET', '/api/state')).body.hub.avatarSources, undefined, 'the list is the manager’s to see');
   assert.equal((await stranger('GET', '/api/avatars/sources')).status, 401);
-  // One kept before the list (a custom avatarPacks) reads as that one alone, and reading it changes nothing stored.
+  // The one manifest field kept before the list (avatarPacks) is neither read nor written: the list alone says.
   query(`UPDATE hubs SET data = json_set(json_remove(data, '$.avatarSources'), '$.avatarPacks', '${ONE}') WHERE code = '${hub.code}'`);
-  assert.deepEqual((await owner('GET', '/api/state')).body.hub.avatarSources, [ONE]); assert.deepEqual(await listed(guest), [ONE]);
-  assert.equal(stored().avatarSources, undefined); assert.equal(stored().avatarPacks, ONE);
-  // A page older than the list sends avatarPacks alone: the same one keeps the list, a cleared one is the default gallery.
-  assert.equal((await put({avatarSources: undefined})).status, 200); assert.deepEqual(stored().avatarSources, [ONE]);
-  assert.equal((await put({avatarSources: undefined, avatarPacks: ''})).status, 200); assert.deepEqual(stored().avatarSources, [GALLERY]); assert.equal(stored().avatarPacks, undefined);
-  // The list as sent, in order, each address once. Its first is kept as avatarPacks too, for a version that reads only that, unless
-  // it is the default gallery (which that version shows for none).
+  assert.deepEqual((await owner('GET', '/api/state')).body.hub.avatarSources, [GALLERY]); assert.equal((await owner('GET', '/api/state')).body.hub.avatarPacks, undefined);
+  assert.equal((await put({avatarSources: undefined, avatarPacks: MORE})).status, 200); assert.deepEqual(stored().avatarSources, [GALLERY]);
+  // The list as sent, in order, each address once.
   assert.equal((await put({avatarSources: [ONE, GALLERY, ONE]})).status, 200);
-  assert.deepEqual(stored().avatarSources, [ONE, GALLERY]); assert.equal(stored().avatarPacks, ONE);
-  assert.equal((await put({avatarSources: [GALLERY, MORE]})).status, 200); assert.deepEqual(await listed(guest), [GALLERY, MORE]); assert.equal(stored().avatarPacks, undefined);
+  assert.deepEqual(stored().avatarSources, [ONE, GALLERY]);
+  assert.equal((await put({avatarSources: [GALLERY, MORE]})).status, 200); assert.deepEqual(await listed(guest), [GALLERY, MORE]);
   // A save of something else leaves it as it is.
   assert.equal((await put({serverName: ''})).status, 200); assert.deepEqual(stored().avatarSources, [GALLERY, MORE]);
   // Empty is a list too: the Picture sheet then has no packs to read.

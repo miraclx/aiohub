@@ -229,9 +229,8 @@ const cleanPassword = (value: unknown) => typeof value === 'string' && value.len
 /* ---------- rows as stored ---------- */
 // `streamsAlso`: the other Streams servers listed, in order, each with the sources it does not offer (setStreams). `homesAlso`: the other
 // Home (AIOMetadata) servers listed, in order (setHomes).
-// `avatarSources`: the manifests the Picture sheet reads, in order (avatarSourcesOf). `avatarPacks`: the one manifest kept before 24 Dec
-// 2026, still written for a version that reads only it (sourcesSaved).
-interface HubData {hostUrl: string; serverName?: string; avatarPacks?: string; avatarSources?: string[]; budget?: number; metaUrl?: string; missing?: string[]; streamsAlso?: {url: string; missing: string[]}[]; homesAlso?: {url: string}[]; services: string[]; addons: Addon[]; defaults: Settings; rows: Row[]; home?: HomeChange[]; order?: string[]}
+// `avatarSources`: the manifests the Picture sheet reads, in order (avatarSourcesOf).
+interface HubData {hostUrl: string; serverName?: string; avatarSources?: string[]; budget?: number; metaUrl?: string; missing?: string[]; streamsAlso?: {url: string; missing: string[]}[]; homesAlso?: {url: string}[]; services: string[]; addons: Addon[]; defaults: Settings; rows: Row[]; home?: HomeChange[]; order?: string[]}
 // home: the level's changes to the Home above (src/data.ts, HomeChange); rows, the copy it kept before 13 Dec 2026, kept as it was.
 interface GroupData {rows: Row[] | null; home?: HomeChange[]; settings: Overrides; paused?: boolean}
 // picks: rows they switched on or off before any change made a Home of their own, until 3 Dec 2026 (src/data.ts, changesFrom).
@@ -1182,7 +1181,7 @@ async function state(env: Env, given: Who) {
   return {
     role: mine ? 'person' : 'owner', personId: mine ?? null,
     hub: {
-      name: '', serverName: data.serverName ?? '', ...(mine ? {} : {avatarPacks: data.avatarPacks ?? '', avatarSources: avatarSourcesOf(data)}), code: hub.code, hostUrl: mine ? '' : data.hostUrl, metaUrl: mine ? '' : data.metaUrl ?? '', missing: data.missing ?? [],
+      name: '', serverName: data.serverName ?? '', ...(mine ? {} : {avatarSources: avatarSourcesOf(data)}), code: hub.code, hostUrl: mine ? '' : data.hostUrl, metaUrl: mine ? '' : data.metaUrl ?? '', missing: data.missing ?? [],
       // The other Streams servers listed, for the manager: each with the sources it does not offer and whether the hub's setup there is in
       // step with the one in use (native.ts, ready); one not, that keeps refusing it, says so (`refused`).
       ...(mine || !data.streamsAlso?.length ? {} : {streamsAlso: (data.streamsAlso ?? []).map(one => {const tier = tierOf(healths, 'streams', (data.streamsAlso ?? []).map(other => other.url), one.url, held), ready = tier.role === 'next' && !behindOf((jobs.results[0] as {streamsBehind?: string}).streamsBehind).includes(one.url); return {url: one.url, missing: one.missing ?? [], ready, ...tier, ...(tier.role === 'next' && !ready && behindOf((jobs.results[0] as {refused?: string}).refused).includes(refusedKind('streams', one.url)) ? {refused: true} : {})};})}),
@@ -1263,23 +1262,17 @@ function packManifest(value: unknown) {
   if (url.protocol !== 'https:' || url.username || url.password || url.port || !url.hostname.includes('.') || /^[\d.]+$/.test(url.hostname) || url.hostname.includes(':')) bad(400, 'The avatar pack manifest must be a public https address');
   return url.href;
 }
-/* A hub's avatar sources, in order (learned:D-PX-2). Kept as a list since 24 Dec 2026; a hub that has none kept is read as it was
-   then: its one custom manifest (`avatarPacks`), or the default gallery. Nothing stored is changed by reading it. */
-export const avatarSourcesOf = (data: {avatarPacks?: string; avatarSources?: string[]}): string[] => Array.isArray(data.avatarSources) ? data.avatarSources : data.avatarPacks ? [data.avatarPacks] : [AVATAR_GALLERY_URL];
-/* The avatar sources a page save leaves: the list it sent, each address checked and each kept once; from a page older than the list,
-   which sends only `avatarPacks`, a change to that one field as the list it meant; otherwise the list as it was. */
+/* A hub's avatar sources, in order (learned:D-PX-2); a hub that has none kept (a new one) has the default gallery. */
+export const avatarSourcesOf = (data: {avatarSources?: string[]}): string[] => Array.isArray(data.avatarSources) ? data.avatarSources : [AVATAR_GALLERY_URL];
+/* The avatar sources a page save leaves: the list it sent, each address checked and each kept once; otherwise the list as it was. */
 function sourcesSaved(body: Body, was: HubData): string[] {
   if (body.avatarSources !== undefined) {
     const sent: unknown[] = Array.isArray(body.avatarSources) ? body.avatarSources : bad(400, 'Avatar sources are a list of addresses');
     if (sent.length > AVATAR_SOURCES_MAX) bad(400, `A hub can have up to ${AVATAR_SOURCES_MAX} avatar sources`);
     return [...new Set(sent.map(one => packManifest(one) ?? bad(400, 'An avatar source has no address')))];
   }
-  if (typeof body.avatarPacks === 'string') {const one = packManifest(body.avatarPacks); if ((one ?? '') !== (was.avatarPacks ?? '')) return [one ?? AVATAR_GALLERY_URL];}
   return avatarSourcesOf(was);
 }
-/* What a version that reads only `avatarPacks` should see: the first source when it is not the default gallery, which that version
-   shows for a blank one. */
-const firstPack = (sources: string[]) => sources[0] && sources[0] !== AVATAR_GALLERY_URL ? sources[0] : undefined;
 /* An answer's body, to `most` bytes: null when it says or turns out to be longer, and the rest of it is not read. */
 async function capped(answer: Response, most: number): Promise<Uint8Array | null> {
   if (Number(answer.headers.get('content-length')) > most) {await answer.body?.cancel().catch(() => null); return null;}
@@ -1310,8 +1303,8 @@ async function saveHub(env: Env, who: Who, body: Body) {
     services: was.services,
     // What apps and Trakt call the hub. Empty means the usual name.
     serverName: typeof body.serverName === 'string' ? body.serverName.replace(/[\u0000-\u001f<>]/g, '').trim().slice(0, 40) || undefined : was.serverName,
-    // The avatar sources, manager-set, in order; and the first of them for a version that reads only that one (sourcesSaved).
-    ...(sources => ({avatarSources: sources, avatarPacks: firstPack(sources)}))(sourcesSaved(body, was)),
+    // The avatar sources, manager-set, in order (sourcesSaved).
+    avatarSources: sourcesSaved(body, was),
     // The hub's own daily budget (requests.ts, budgetOf): a number of requests a day; 0 or empty for none.
     budget: body.budget === undefined ? was.budget : body.budget === null || body.budget === '' || body.budget === 0 ? undefined
       : typeof body.budget === 'number' && Number.isInteger(body.budget) && body.budget > 0 && body.budget <= 100_000_000 ? body.budget : bad(400, 'Daily budget is a whole number of requests'),

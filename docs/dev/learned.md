@@ -1679,9 +1679,9 @@ notifications, GR the source graph, AD stream addons, TS the test suite, VR the 
   JSON broke the Picture sheet. The default gallery's manifest is about 610 KB (100 packs, 3,643 pictures, Dec 2026) and grows, and
   the Worker read whatever came back with no limit.
 - Rule: a hub keeps `avatarSources`, an ordered list of up to 10 public https manifest addresses, which may be empty. Nothing is
-  migrated: a hub with no list kept reads as its old `avatarPacks` alone, or the default gallery alone (a new hub too), and a save
-  also writes the first source as `avatarPacks` (unless it is the default gallery), so a version that reads only that still works.
-  A page older than the list, which sends only `avatarPacks`, changes the list only when it changes that field. The Worker passes
+  migrated: a hub with no list kept (a new one) has the default gallery alone. (Until 26 Dec the old `avatarPacks` was still read for
+  a hub with no list and written for a page older than the list; every hub has its list or the default gallery now, so it is
+  neither.) The Worker passes
   each manifest through as it came (no shared cache, `no-store`, as before), never parsing it: 610 KB of JSON would take much of a
   request's 10 ms of CPU on the Free plan, past which it is cut off (learned:L-CF-03). It reads to 4 MB, more than six times
   today's gallery while bounding what one read holds in memory and what a phone parses, refusing a longer one by its

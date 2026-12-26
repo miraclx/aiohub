@@ -351,9 +351,8 @@ export interface Hub {
      last one sent did not go through. */
   push?: {devices: number; here?: boolean; off?: string[]; last?: number; failing?: number};
   /* The manifests the Picture sheet reads its avatar packs from, in order (manager only, worker/api.ts, avatarSourcesOf); may be
-     empty. `avatarPacks`: the one manifest kept before the list, sent for a page older than it and never sent back by this one. */
+     empty. */
   avatarSources?: string[];
-  avatarPacks?: string;
   /* A page the manager set for people to open (Hub, General; worker/notice.ts), sent to everyone signed in to the hub. */
   setupPage?: string;
   /* Watching together and Watched with, on a person's own page (worker/together.ts, shownTo): whether they let anyone in the hub find them
