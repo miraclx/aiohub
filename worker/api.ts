@@ -410,13 +410,7 @@ async function failoverShown(env: Env, hub: string, data: HubData, row: {failove
     const [side, url] = key.split(' '), there = left.find(item => item.host === hostIn(url) && item.side === side), listed = (side === 'home' ? data.homesAlso : data.streamsAlso) ?? [];
     return there?.count && !listed.some(item => item.url === url) ? [{side: side as 'home' | 'streams', url, left: there.count, of: Math.max(one.of, there.count), ...(there.held ? {held: true} : {})}] : [];
   });
-  // Once its setups there are gone (or given up on: the list's own line says those stay), or it is listed again, its note goes from what is
-  // kept: only those keys (all of `leaving` when none is shown), so a cron run writing the record meanwhile loses nothing. Here, as the card
-  // is read, since the failover step looks only at hubs that list other servers, and a hub may have taken off its last.
-  const stale = Object.keys(kept.leaving ?? {}).filter(key => !leaving.some(one => healthKey(one.side, one.url) === key));
-  const paths = leaving.length ? stale.map(key => `$.leaving."${key.replace(/"/g, '')}"`) : stale.length ? ['$.leaving'] : [];
-  if (paths.length) await env.DB.prepare(`UPDATE rows_cache SET items = json_remove(items, ${paths.map((_, n) => `?${n + 4}`).join(', ')}) WHERE hub = ?1 AND person = ?2 AND kind = ?3 AND json_valid(items)`)
-    .bind(hub, HUB_OWNER, FAILOVER, ...paths).run();
+  // (Once its setups there are gone, its note goes, by the cron as they go: native.ts, leavingTidied. A read writes nothing.)
   const out = {
     ...(moved ? {moved: {at: moved.at, from: name(moved.from), to: name(moved.to), people: moved.people, ...(done < of ? {done, of} : {})}} : {}),
     ...(kept.streams?.from && kept.streams.at === up ? {streams: {from: name(kept.streams.from), since: kept.streams.first, was: name(up)}} : {}),
@@ -2428,10 +2422,11 @@ async function setHomes(env: Env, who: Who, body: Body) {
 async function leavingNoted(env: Env, hub: string, side: Side, gone: string[], added: string[]) {
   if (!gone.length && !added.length) return;
   const left = gone.length ? await leftShown(env, hub) : [], at = now();
-  const path = (url: string) => `$.leaving."${healthKey(side, url).replace(/"/g, '')}"`;
+  const path = (url: string) => `$.leaving."${healthKey(side, url).replace(/"/g, '')}"`, count = (url: string) => left.find(one => one.host === hostIn(url) && one.side === side)?.count ?? 0;
+  // (Only a server with setups to remove there: none, and there is nothing to show.)
   await env.DB.batch([env.DB.prepare("INSERT INTO rows_cache (hub, person, kind, at, items) VALUES (?, ?, ?, ?, '{}') ON CONFLICT (hub, person, kind) DO NOTHING").bind(hub, HUB_OWNER, FAILOVER, at),
-    ...gone.map(url => env.DB.prepare("UPDATE rows_cache SET items = json_set(CASE WHEN json_valid(items) THEN items ELSE '{}' END, ?4, json_object('of', ?5, 'at', ?6)) WHERE hub = ?1 AND person = ?2 AND kind = ?3")
-      .bind(hub, HUB_OWNER, FAILOVER, path(url), left.find(one => one.host === hostIn(url) && one.side === side)?.count ?? 0, at)),
+    ...gone.filter(url => count(url)).map(url => env.DB.prepare("UPDATE rows_cache SET items = json_set(CASE WHEN json_valid(items) THEN items ELSE '{}' END, ?4, json_object('of', ?5, 'at', ?6)) WHERE hub = ?1 AND person = ?2 AND kind = ?3")
+      .bind(hub, HUB_OWNER, FAILOVER, path(url), count(url), at)),
     ...added.map(url => env.DB.prepare('UPDATE rows_cache SET items = json_remove(items, ?4) WHERE hub = ?1 AND person = ?2 AND kind = ?3 AND json_valid(items)').bind(hub, HUB_OWNER, FAILOVER, path(url)))]);
 }
 /* The other Streams servers listed, in order (docs/dev/failover.md, Streams): the hub's AIOStreams setup is kept on each, and a stream lookup the

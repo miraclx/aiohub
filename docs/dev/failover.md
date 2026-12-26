@@ -254,8 +254,8 @@ are still coming and for a day after the last arrived (it read on for 30 days); 
 (native.ts, removed: seven left on a server that no longer held them were "still to be removed" for good). "In use since 19:42: Midnight stopped answering" is the top row's status for a
 day after a move by itself, then plain In use. Remove asks first ("Remove Viren? Everyone's setups there are removed, and it stops standing
 by."); a removed server drops to the bottom, greyed, "Leaving · removing setups, 9 of 12 done" (or "saving history first" while one waits
-for its history to be read), until none is left there, when its note goes from the hub's failover record too (api.ts, failoverShown, as
-the card is read); one that is down is removed when it answers, tried weekly after 30 days and never given up on. The move asked
+for its history to be read), until none is left there, when its note goes from the hub's failover record too (native.ts, leavingTidied, by
+the cron as the last setup goes); one that is down is removed when it answers, tried weekly after 30 days and never given up on. The move asked
 first says "Ready for 8 of 12 people. Midnight stays live for the other 4 until theirs is ready, a few minutes. History follows within
 minutes, and Midnight stands by next.", or "Ready for everyone. ..." Add a server shows each public server in two lines, its name, then its
 address, uptime and whether it is on your list; those that can't be used with the hub are behind one line ("3 more can't be used with your

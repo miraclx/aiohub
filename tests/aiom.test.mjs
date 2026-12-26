@@ -12033,7 +12033,7 @@ test('tiered readiness: only the next in line is made ready, one standing by hol
   assert.ok(!vaultNow().some(row => row.kind.endsWith(`@${THREE_HOST}`)), 'off the list, nothing kept ready there');
   await calmed();
 });
-test('a server taken off a list is noted as leaving only while the hub has setups there: once they are gone its note goes from what is kept, the rest of the record untouched', async () => {
+test('a server taken off a list is noted as leaving only while the hub has setups there: reading the card writes nothing, and once they are gone the cron takes its note from what is kept, the rest of the record untouched', async () => {
   const id = sql('SELECT id FROM hubs')[0].id, at = Math.floor(Date.now() / 1000), GONE = 'https://gone.example', STAYS = 'https://stays.example';
   const record = () => JSON.parse(sql(`SELECT items FROM rows_cache WHERE hub = '${id}' AND person = '#hub' AND kind = 'failover'`)[0]?.items ?? 'null');
   const had = sql(`SELECT items FROM rows_cache WHERE hub = '${id}' AND person = '#hub' AND kind = 'failover'`)[0]?.items;
@@ -12041,12 +12041,15 @@ test('a server taken off a list is noted as leaving only while the hub has setup
   sql(`UPDATE rows_cache SET items = json_set(items, '$.leaving."home ${GONE}"', json_object('of', 3, 'at', ${at}), '$.leaving."streams ${STAYS}"', json_object('of', 2, 'at', ${at}), '$.told."prune-test"', ${at}) WHERE hub = '${id}' AND person = '#hub' AND kind = 'failover'`);
   keepSecret('ada', 'left:prune-test', {uuid: '00000000-0000-4000-8000-0000000000aa', password: 'pw', at: STAYS, kind: 'players', since: at, next: at + 86_400, tries: 0});
   try {
-    // One with a setup still there is shown and kept; the one with none left goes from the record, nothing else of it.
+    // One with a setup still there is shown; one with none left is not. Reading writes nothing.
+    const before = JSON.stringify(record());
     assert.deepEqual(((await shownHomes()).failover?.leaving ?? []).filter(one => one.url === GONE || one.url === STAYS), [{side: 'streams', url: STAYS, left: 1, of: 2}]);
-    assert.deepEqual(Object.keys(record().leaving).filter(key => key.endsWith(GONE) || key.endsWith(STAYS)), [`streams ${STAYS}`]); assert.equal(record().told['prune-test'], at);
-    // Its last setup removed: nothing is shown, and the record keeps no leaving note for it.
-    sql("DELETE FROM secrets WHERE kind = 'left:prune-test'");
-    assert.equal(((await shownHomes()).failover?.leaving ?? []).some(one => one.url === STAYS), false); assert.equal(Object.keys(record()?.leaving ?? {}).some(key => key.endsWith(STAYS)), false);
+    assert.equal(JSON.stringify(record()), before, 'a read writes nothing');
+    // Its last setup let go by the cron (here one it can no longer read): neither note is kept, and the rest of the record is as it was.
+    sql(`UPDATE secrets SET value = 'v1.unreadable' WHERE hub = '${id}' AND kind = 'left:prune-test'`);
+    await step('leaving');
+    assert.equal(((await shownHomes()).failover?.leaving ?? []).some(one => one.url === STAYS), false);
+    assert.deepEqual(Object.keys(record()?.leaving ?? {}).filter(key => key.endsWith(GONE) || key.endsWith(STAYS)), []);
     assert.equal(record().told['prune-test'], at, 'the rest of the record untouched');
   } finally {
     sql("DELETE FROM secrets WHERE kind = 'left:prune-test'");

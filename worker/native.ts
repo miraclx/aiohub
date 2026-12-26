@@ -22,6 +22,7 @@ import {LINK} from './trakt';
 import {sharesFrom, sharesQuery} from './shared';
 import {LIKED_ROW, SHELF, SHELF_ROW, mdbOf, shelfFrom, shelfOn} from './shelf';
 import {healthQuery, healthsOf, nextOf} from './tiers';
+import {FAILOVER} from './failover';
 import type {Healths} from './tiers';
 import type {Shelf} from './shelf';
 import shipped from './collections.json';
@@ -1534,10 +1535,10 @@ export async function leaving(env: Env, time = now()): Promise<boolean> {
   // whole table every run (572 rows at 100 people, measured; .private scale-20261205).
   // (With whether the person is still here: one held for someone removed since goes as any other.)
   const rows = (await env.DB.prepare("SELECT s.hub, s.owner, s.kind, s.value, EXISTS (SELECT 1 FROM people p WHERE p.hub = s.hub AND p.id = s.owner) AS here FROM secrets s WHERE s.kind >= ? AND s.kind < ?").bind(LEFT, `${LEFT.slice(0, -1)};`).all<{hub: string; owner: string; kind: string; value: string; here: number}>()).results;
-  const due: {row: typeof rows[number]; left: Left}[] = [], writes: D1PreparedStatement[] = [];
+  const due: {row: typeof rows[number]; left: Left}[] = [], writes: D1PreparedStatement[] = [], gone = new Set<string>();
   for (const row of rows) {
     const left = await unseal<Left>(env, `${row.hub}/${row.owner}/${row.kind}`, row.value), forget = env.DB.prepare('DELETE FROM secrets WHERE hub = ? AND owner = ? AND kind = ?').bind(row.hub, row.owner, row.kind);
-    if (!left || (left.gaveUp && time - left.gaveUp > LEAVE_FOR)) writes.push(forget);
+    if (!left || (left.gaveUp && time - left.gaveUp > LEAVE_FOR)) {writes.push(forget); gone.add(row.hub);}
     // Held while their history is not yet seen on their new setup: not tried, not given up on (history.ts, verify lets it go).
     else if (left.hold && row.here) continue;
     else if (!left.gaveUp && left.next <= time && due.length < LEAVING) due.push({row, left});
@@ -1550,7 +1551,22 @@ export async function leaving(env: Env, time = now()): Promise<boolean> {
   }
   if (due.length) writes.push(env.DB.prepare("INSERT INTO runs (job, at, count) VALUES ('leaving', ?1, 1) ON CONFLICT (job) DO UPDATE SET at = excluded.at, count = runs.count + 1").bind(time));
   if (writes.length) await env.DB.batch(writes);
+  // A hub some of whose setups went this run: its Leaving notes for servers with none left go too (leavingTidied).
+  for (const {row} of due.filter((_, at) => done[at])) gone.add(row.hub);
+  for (const hub of gone) await leavingTidied(env, hub);
   return due.length > 0;
+}
+/* The note of a server taken off a list while its setups go (api.ts, leavingNoted; the Servers card's Leaving row) goes once none of its
+   setups is left: only those keys, so a failover run writing the record meanwhile loses nothing. By the cron (leaving, above), as the
+   setups go; never as the card is read. */
+export async function leavingTidied(env: Env, hub: string) {
+  const row = await env.DB.prepare("SELECT json_extract(items, '$.leaving') AS leaving FROM rows_cache WHERE hub = ? AND person = ? AND kind = ? AND json_valid(items)").bind(hub, HUB_OWNER, FAILOVER).first<{leaving: string | null}>();
+  const keys = Object.keys(row?.leaving ? JSON.parse(row.leaving) as Record<string, unknown> : {});
+  if (!keys.length) return;
+  const left = await leftShown(env, hub), stale = keys.filter(key => {const [side, url] = key.split(' '); return !left.some(one => one.side === side && one.host === hostOf(url) && one.count);});
+  if (!stale.length) return;
+  const paths = stale.length === keys.length ? ['$.leaving'] : stale.map(key => `$.leaving."${key.replace(/"/g, '')}"`);
+  await env.DB.prepare(`UPDATE rows_cache SET items = json_remove(items, ${paths.map((_, n) => `?${n + 4}`).join(', ')}) WHERE hub = ?1 AND person = ?2 AND kind = ?3 AND json_valid(items)`).bind(hub, HUB_OWNER, FAILOVER, ...paths).run();
 }
 /* The hub's setup kept ready on every other listed Streams server (docs/dev/failover.md, Streams), by the cron: for one hub with a server
    behind (BEHIND), the oldest first, the setup on the server in use is read as its server holds it (one call: hand edits in its Advanced
