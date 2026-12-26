@@ -359,7 +359,8 @@ async function note(env: Env, hub: string, seat: Seat, kind: 'start' | 'progress
   const [[found, sat, record], server] = await Promise.all([env.DB.batch([env.DB.prepare('SELECT title, art, duration, position, playing, paused, since, updated, parts, pauses, idle, over FROM plays WHERE hub = ? AND person = ? AND item = ?').bind(hub, seat.person, item),
     // (A report counted for them by a watch session carries on their latest sitting with the title on any device: their own of it,
     // stopped a moment before, goes on as one, not two: shared, ownNow.)
-    // (This device by its sign-in: two of one person's with the same name are two sittings. One from before screens were kept is carried on.)
+    // (This device by its sign-in: two of one person's with the same name are two sittings. One with no screen, as a seat with none writes
+    // (seatFor: a put-back, a watch session's lead) and rows from before screens were, is carried on.)
     env.DB.prepare(`SELECT started, position, playing, paused, since, updated, parts, pauses, idle, reached, device, cut, still FROM sittings WHERE hub = ?1 AND person = ?2 AND item = ?3 AND (?5 OR (device = ?4 AND screen IN (?6, ''))) AND undone = 0 ORDER BY started DESC LIMIT 1`).bind(hub, seat.person, item, seat.on, counted ? 1 : 0, seat.screen),recordAt(env, seat, item)]), kind === 'mark' ? Promise.resolve('') : serverOf(env, seat, item, report.MediaSourceId)]);
   const known = (found.results[0] ?? null) as Noted | null, latest = (sat.results[0] ?? null) as (Noted & {started: number; reached: number; device: string; cut: number; still: number}) | null;
   // A file that runs longer than its listing (util.ts, pastListed): a report past the listed length by more than the margin says
@@ -380,7 +381,7 @@ async function note(env: Env, hub: string, seat: Seat, kind: 'start' | 'progress
   // is read once more by the report that opens a sitting (not a stop, which opens none), and the length kept once it has one. There,
   // and not at the stop: every report after it in that sitting is drawn and finished by it, the credits' ones too, and a stop may
   // never come (an app that goes quiet). Once a sitting at most, and only while 0: a known length is never replaced. A row that will
-  // be looked up anyway (`looked` false: first noted, or from before pictures were kept, below) is not read twice.
+  // be looked up anyway (`looked` false: first noted, or noted with no picture, below) is not read twice.
   const looked = known && (known.art || kind !== 'start');
   let length = known?.duration ?? 0;
   if (looked && !length && !goes && kind !== 'stop' && !aside) length = Math.round(Number((asked ?? await calledBy(seat, item))?.about.RunTimeTicks ?? 0) / 1e7);
@@ -452,7 +453,7 @@ async function note(env: Env, hub: string, seat: Seat, kind: 'start' | 'progress
       .bind(hub, seat.person, item, begins, seat.on, at, playing, pausedNow, where.place, where.net, kind === 'mark' ? 'marked' : carried, latest?.started ?? -1, reached, playedAs, playedSubs, after?.started ?? 0, seat.screen, playingNow, playedId, playedFrom)];
   };
   // Played or ticked here again, a title marked unwatched before (unmarked, below) is watched again: `unwatched` goes back to 0.
-  // Rows from before pictures were kept are looked up once more, on their next start.
+  // A row noted with no picture (their server did not answer then) is looked up once more, on its next start.
   // (`over` only ever grows, whichever of two reports that arrive at once is written last.)
   // (A length is only ever filled in where there was none: `duration` stays whatever two reports at once write.)
   // Set aside (a screen the title no longer follows, only still open): that screen's sitting alone.
@@ -468,7 +469,7 @@ async function note(env: Env, hub: string, seat: Seat, kind: 'start' | 'progress
     const called = asked ?? await calledBy(seat, item) ?? await namedBefore(env, hub, seat.person, item);
     if (!called) console.log(JSON.stringify({unnamed: kind, app: seat.app}));
     const {about, title, detail, art} = called ?? {about: {} as About, title: '', detail: '', art: ''};
-    // (A row kept from before pictures were is not new: its listed length stays, and so does how far it is known to run. One with
+    // (A row noted with no picture is not new: its listed length stays, and so does how far it is known to run. One with
     // none yet takes the listing's, or the version's, as above.)
     length ||= Math.round(Number(about.RunTimeTicks ?? 0) / 1e7) || filed(); const at = kind === 'mark' ? length : position, over = far(length, at);
     await env.DB.batch([env.DB.prepare('INSERT INTO plays (hub, person, item, title, detail, position, duration, device, playing, updated, art, place, net, paused, since, parts, pauses, idle, over, screen) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (hub, person, item) DO UPDATE SET position = excluded.position, playing = excluded.playing, paused = excluded.paused, since = excluded.since, device = excluded.device, screen = excluded.screen, updated = excluded.updated, art = excluded.art, place = excluded.place, net = excluded.net, parts = excluded.parts, pauses = excluded.pauses, idle = excluded.idle, over = max(plays.over, excluded.over), duration = CASE WHEN plays.duration > 0 THEN plays.duration ELSE excluded.duration END, unwatched = 0')
@@ -518,7 +519,7 @@ async function stepOf(env: Env, hub: string, seat: Seat, kind: 'progress' | 'sto
       AND o.person = s.person AND o.played > s.updated + ${BEHIND_AFTER} AND o.played <= ?6 AND o.undone = 0) ELSE 0 END) FROM sittings s WHERE s.hub = p.hub AND s.person = p.person AND s.item = p.item AND s.device = ?4 AND s.screen IN (?5, '') AND s.undone = 0 ORDER BY s.started DESC LIMIT 1) AS own
     FROM plays p WHERE p.hub = ?1 AND p.person = ?2 AND p.item = ?3`).bind(hub, seat.person, item, seat.on, seat.screen, Math.floor(when / 1000)).first<{screen: string; device: string; own: string | null}>().catch(() => null);
   const [position, paused, later] = row?.own ? JSON.parse(row.own) as [number, number, number] : [Number.NaN, 0, 0], behind = kind === 'progress' && !!later;
-  // (A row from before screens were kept follows the device by its name.)
+  // (A row with no screen, as a seat with none writes (seatFor), follows the device by its name.)
   if (!row || (row.screen ? row.screen === seat.screen : row.device === seat.on)) return {step: '', behind};
   // (A stop from a device that never had the title open, with no sitting of its own, ends nothing of its own: as ever.)
   if (kind === 'stop') return {step: row.own ? 'aside' : '', behind};

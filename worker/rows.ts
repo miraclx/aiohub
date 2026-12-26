@@ -64,9 +64,6 @@ export const SERVED: Record<string, Served> = {
 export const OWN_LISTS = ['watchlist', 'recently-watched', 'up-next', 'new-for-you'].map(id => SERVED[id]);
 // Their MDBList watchlist on its own: one side of the Watchlist, kept apart from Trakt's pages.
 const MDB_WATCHLIST: Served = {id: 'mdblist_watchlist', type: 'all', name: 'Watchlist', ttl: 600, kind: 'mdb_watchlist', follows: true};
-/* Addresses from before the MDBList watchlist joined the Watchlist and Recently Aired became New for you (its shows). A setup
-   asks for them until it is next brought in step, so they still answer; no manifest lists them. */
-const BEFORE: Record<string, Served> = {'all/mdblist_watchlist': MDB_WATCHLIST, 'series/recently_aired': {...SERVED['new-for-you'], id: 'recently_aired', type: 'series'}};
 /* One of the person's own Trakt lists, or one they liked, as a row: `trakt-mine.<Trakt list id>` or `trakt-liked.<id>`. Their own
    are read through their login, so a private list works too; a liked list is someone else's public one. In list order. */
 export const LIST_ROW = /^trakt-(mine|liked)\.(\d{1,12})$/;
@@ -791,7 +788,7 @@ export async function rows(env: Env, path: string[], ago: string | null = null, 
    noted empty before their setup is saved with it (waitingNoted, below), so no app lists it empty first. */
 const OWN_KINDS = new Set<Kind>(['watchlist', 'mdb_watchlist', 'history', 'next', 'fresh', 'movies', 'shows']);
 export function ownCatalog(type: string, id: string) {
-  const row = Object.values(SERVED).find(item => item.type === type && item.id === id) ?? BEFORE[`${type}/${id}`];
+  const row = Object.values(SERVED).find(item => item.type === type && item.id === id);
   return row ? OWN_KINDS.has(row.kind) : type === 'all' && /^list_(mine|liked)_\d{1,12}$/.test(id);
 }
 /* A note, by hub and person (rows_cache, EMPTY), of their own rows whose first page last came back empty from a whole read:
@@ -842,13 +839,13 @@ async function rowOf(env: Env, owner: {hub: string; person: string}, what: strin
   // Everybody's rows the hub makes in place of their setup (everyone.ts): Trending, Top Rated, Popular, a Mixed Genre folder.
   const everyone = what === 'catalog' && !service && everyoneRow(catalog ?? '', type ?? '');
   const row = what !== 'catalog' ? undefined : year ? year : service ? service : everyone ? everyone : list ? (type === 'all' ? listServed(list[1], list[2]) : undefined) : shared ? (type === 'all' ? sharedServed(shared[1]) : undefined)
-    : mine || Object.values(SERVED).find(item => item.type === type && item.id === catalog) || BEFORE[`${type}/${catalog}`];
+    : mine || Object.values(SERVED).find(item => item.type === type && item.id === catalog);
   if (!row) return answer(404, {err: 'Not found'});
   const asked = new URLSearchParams(extra ? name : ''), skip = Math.max(0, Number(asked.get('skip') ?? 0) || 0);
   // Their content limit as it stands now (their own, else their group's, else the hub's). Someone removed has no rows.
   const limit = await limitOf(env, owner.hub, owner.person);
   if (!limit) return answer(200, {metas: []});
-  // A row of one type lists only that type (the address from before for New for you's shows).
+  // A row of one type lists only that type.
   // `sure.short`: something one of their own rows is made from could not be read whole just now (fill).
   const own = !mine && !service && !everyone && !year && ownCatalog(type, catalog), sure: Told = {whole: false, reads: 0};
   const listed = async (want: number) => {

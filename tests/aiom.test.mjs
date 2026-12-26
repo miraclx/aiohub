@@ -3177,8 +3177,8 @@ test('the rows address answers with IMDb ids from her Trakt, page by page, renew
   assert.deepEqual((await get(fresh)).body.metas, [{id: 'tt0903747', type: 'series', name: 'Breaking Bad'}, {id: 'tt0113277', type: 'movie', name: 'Heat'}, {id: 'tt2802850', type: 'series', name: 'Fargo'}, {id: 'tt0109830', type: 'movie', name: 'Forrest Gump'}]);
   assert.deepEqual(trakt.reads.map(read => read.where), ['/calendars/my/shows', '/calendars/my/dvd', '/calendars/my/shows', '/calendars/my/dvd', '/calendars/my/shows', '/calendars/my/dvd', '/sync/history', '/sync/history', '/users/hidden/progress_watched', '/users/hidden/dropped', '/users/hidden/dropped'], 'every page of what she dropped');
   assert.ok(trakt.reads.slice(0, 6).every(read => /^\d{4}-\d\d-\d\d\/33$/.test(read.query)), 'a calendar is asked for 33 days at a time'); assert.equal(new Set(trakt.reads.slice(0, 6).map(read => read.query)).size, 3);
-  // Asked again within minutes, nothing is read. Her address from before, for Recently Aired, still answers: the shows.
-  trakt.reads = []; assert.deepEqual(await newOf(), ['Breaking Bad', 'Heat', 'Fargo', 'Forrest Gump']); assert.deepEqual(await newOf(`${address}/catalog/series/recently_aired.json`), ['Breaking Bad', 'Fargo']); assert.deepEqual(trakt.reads, []);
+  // Asked again within minutes, nothing is read. An address no setup has had since 26 Nov (Recently Aired) is no row.
+  trakt.reads = []; assert.deepEqual(await newOf(), ['Breaking Bad', 'Heat', 'Fargo', 'Forrest Gump']); assert.equal((await get(`${address}/catalog/series/recently_aired.json`)).status, 404); assert.deepEqual(trakt.reads, []);
   // A title leaves once she started it here, at once and with nothing asked of Trakt: two minutes or more of it played, not less.
   const hubIs = sql('SELECT id FROM hubs')[0].id, heat = pack('movie', 'tt0113277'), played = (item, title, detail, parts) => sql(`INSERT INTO plays (hub, person, item, title, detail, parts, updated) VALUES ('${hubIs}', 'ada', '${item}', '${title}', '${detail}', '${parts}', unixepoch()) ON CONFLICT (hub, person, item) DO UPDATE SET parts = excluded.parts`);
   played(heat, 'Heat', 'Movie', '0-90'); assert.deepEqual(await newOf(), ['Breaking Bad', 'Heat', 'Fargo', 'Forrest Gump']);
@@ -3290,8 +3290,8 @@ test('Recently Watched is what each person watched, from whichever of Trakt, MDB
   // Her MDBList watchlist, newest added first: IMDb ids where MDBList has them, else TMDB.
   lists.watchlist = [{id: 27205, mediatype: 'movie', imdb_id: 'tt1375666', title: 'Inception', ids: {imdb: 'tt1375666', tmdb: 27205}}, {id: 1396, mediatype: 'show', imdb_id: 'tt0903747', title: 'Breaking Bad'}, {id: 550, mediatype: 'movie', imdb_id: null, title: 'Fight Club', ids: {imdb: null, tmdb: 550}}];
   const theirList = urlOf('Ada', 'custom.aiohub_rows.all.watchlist'); sql("DELETE FROM rows_cache WHERE kind LIKE 'mdb_watchlist%'"); lists.reads = [];
-  // The address her setup had for it before still answers, until the setup is next brought in step.
-  assert.equal((await get(theirList.replace('/all/watchlist.json', '/all/mdblist_watchlist.json'))).body.metas.length, 3); assert.deepEqual(lists.reads, ['/watchlist/items@0']); lists.reads = [];
+  // The address setups had for it before 26 Nov is no row, and reads nothing.
+  assert.equal((await get(theirList.replace('/all/watchlist.json', '/all/mdblist_watchlist.json'))).status, 404); assert.deepEqual(lists.reads, []);
   assert.deepEqual((await get(theirList)).body.metas, [{id: 'tt1375666', type: 'movie', name: 'Inception'}, {id: 'tt0903747', type: 'series', name: 'Breaking Bad'}, {id: 'tmdb:550', type: 'movie', name: 'Fight Club'}]);
   // A long one is read a hundred at a time, a further page only once someone scrolls that far, and never past its end.
   lists.watchlist = Array.from({length: 150}, (_, n) => ({id: 9000 + n, mediatype: 'movie', imdb_id: `tt${9000000 + n}`, title: `Film ${n}`})); sql("DELETE FROM rows_cache WHERE kind LIKE 'mdb_watchlist%'"); lists.reads = [];
@@ -3324,7 +3324,7 @@ test('Recently Watched is what each person watched, from whichever of Trakt, MDB
   assert.deepEqual((await get(benWatched)).body.metas, bens);
   // His address has nothing else of anyone's: no MDBList watchlist, no Trakt rows. Hers never has his plays, and his never her lists.
   const benAt = benWatched.split('/catalog/')[0];
-  for (const row of ['all/mdblist_watchlist', 'all/watchlist', 'movie/recommended']) assert.deepEqual((await get(`${benAt}/catalog/${row}.json`)).body, {metas: []}, row);
+  for (const row of ['all/watchlist', 'movie/recommended']) assert.deepEqual((await get(`${benAt}/catalog/${row}.json`)).body, {metas: []}, row);
   assert.deepEqual((await get(adaWatched)).body.metas, fromLists);
   // The hub's own Home (no single person) has none of these rows.
   const hubHome = [...fake.homes.values()].find(home => !home.config.jellyfinUserName);

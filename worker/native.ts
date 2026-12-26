@@ -781,11 +781,7 @@ async function syncHome(env: Env, vault: Vault, hub: string, owner: string, want
   }
   // The hub moved to another AIOMetadata server, or one is being made again here: made there first (moveHome).
   if (made && ((made.at ?? origin) !== origin || moving)) return await moveHome(env, vault, hub, owner, kind, made, moving, sending, budget, also);
-  if (made?.sent === sent) {
-    // Kept from before previews were reused row by row: the fingerprints are added once, with no call to AIOMetadata.
-    if (!made.shape) {made = {...made, shape: await shapeOf(wanted)}; await (await putSecret(env, hub, owner, kind, made)).run();}
-    return {address: address(env, made), made};
-  }
+  if (made?.sent === sent) return {address: address(env, made), made};
   // A Worker may only make so many calls for one request. What does not fit is done on the next pass, which the site asks for.
   if ((budget.left -= 2) < 0) return {message: 'Still bringing everyone’s Home in step.', more: true};
   if (!made) {
