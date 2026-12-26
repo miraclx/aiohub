@@ -136,6 +136,15 @@ home; and no product page has a straight apostrophe.
 | `docs/` | The product docs: for the people who run a hub and the people in one. |
 | `docs/dev/` | These pages: for people working on AIOHub. |
 
+## Tables no longer used
+
+Migrations only add, so a table nothing reads or writes any more stays in the database. Removing a hub still deletes its rows there,
+and a backup leaves them out.
+
+| Table | Migration | What it was |
+| --- | --- | --- |
+| `heard_fields` | 0022 | A week's record, to 9 Dec 2026, of the field names each player app sent in its playback reports and PlaybackInfo. |
+
 ## When a change alters what setups are sent
 
 If a change alters what the hub writes to people’s AIOStreams or AIOMetadata setups without anyone’s saved settings

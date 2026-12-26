@@ -588,33 +588,6 @@ function merge(parts: [number, number][]) {
   }
   return out;
 }
-/* For one week only, to learn what player apps really send (Strand is closed source): the names of the fields in each kind of
-   playback report, never their values, except EventName and PlayMethod. One row per hub, app and shape, written when a running
-   copy of the Worker first sees that shape, so `count` is how many copies saw it, not how many reports came.
-   From 30 Nov also each app's PlaybackInfo, for choosing a version it can play (right pick): the names of its fields and of the
-   address's parameters, and of its DeviceProfile only what it says it plays without help (containers and codecs) and whether
-   it names a bitrate cap. That is what the device can play, nothing about the person.
-   TEMPORARY: remove this, its calls below and the heard_fields table (migration 0022) after HEARD_UNTIL. */
-const HEARD_UNTIL = Date.UTC(2026, 11, 9), heard = new Set<string>();
-type Profile = {DirectPlayProfiles?: {Type?: string; Container?: string; VideoCodec?: string; AudioCodec?: string}[]; TranscodingProfiles?: unknown[]; MaxStreamingBitrate?: unknown; MaxStaticBitrate?: unknown};
-const listOf = (values: (string | undefined)[]) => [...new Set(values.flatMap(value => String(value ?? '').toLowerCase().split(',')).map(value => value.trim()).filter(value => /^[a-z0-9.+-]{1,20}$/.test(value)))].sort().slice(0, 30).join('/') || '-';
-async function listen(env: Env, hub: string, seat: Seat, kind: string, text: string, query?: URLSearchParams) {
-  let report: unknown; try {report = JSON.parse(text || '{}');} catch {return;}
-  if (Date.now() > HEARD_UNTIL || !report || typeof report !== 'object' || Array.isArray(report)) return;
-  const body = report as Record<string, unknown>, word = (value: unknown) => value == null ? '' : typeof value === 'string' && /^[A-Za-z][\w-]{0,39}$/.test(value) ? value : '?';
-  const names = Object.keys(body).filter(name => /^[A-Za-z][\w-]{0,59}$/.test(name)).sort().slice(0, 80);
-  let extra = '';
-  if (kind === 'playbackinfo') {
-    const asked = [...new Set([...(query?.keys() ?? [])].filter(name => /^[A-Za-z][\w-]{0,59}$/.test(name)))].sort().slice(0, 40), profile = (body.DeviceProfile ?? null) as Profile | null, direct = profile?.DirectPlayProfiles ?? [];
-    const cap = (name: string) => body[name] != null || [...(query?.keys() ?? [])].some(key => key.toLowerCase() === name.toLowerCase()) || (profile as Record<string, unknown> | null)?.[name] != null;
-    extra = ` query=${asked.join(',') || '-'} profile=${profile ? `yes containers=${listOf(direct.map(item => item.Container))} video=${listOf(direct.map(item => item.VideoCodec))} audio=${listOf(direct.map(item => item.AudioCodec))} transcoding=${Array.isArray(profile.TranscodingProfiles) ? profile.TranscodingProfiles.length : 0}` : 'no'} cap=${cap('MaxStreamingBitrate') || cap('MaxStaticBitrate') ? 'yes' : 'no'}`;
-  }
-  const sig = `${names.join(',')} EventName=${word(body.EventName)} PlayMethod=${word(body.PlayMethod)}${extra}`.slice(0, 1500), app = seat.app.slice(0, 60) || '?', key = `${hub}/${app}/${kind}/${sig}`;
-  if (heard.has(key)) return;
-  if (heard.size > 2000) heard.clear(); heard.add(key);
-  const at = now();
-  await env.DB.prepare('INSERT INTO heard_fields (hub, app, kind, sig, first, last) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (hub, app, kind, sig) DO UPDATE SET last = excluded.last, count = count + 1').bind(hub, app, kind, sig, at, at).run();
-}
 const asPerson = (seat: Seat) => `MediaBrowser Client="AIOHub", Device="AIOHub", DeviceId="hub-${seat.jf}", Version="1", Token="${seat.up}"`;
 /* What is watched here, to Trakt, for a person whose Trakt is connected and whose sync is on (see trakt.ts, sync.ts). With sync
    off none of this runs: the seat says so (kept twenty seconds), the one read below asks the database again (`synced`), so a
@@ -2742,8 +2715,6 @@ export async function front(request: Request, site: Env, ctx: ExecutionContext, 
     ctx.waitUntil(logged('note', note(env, hub, seat, reported.kind, reported.text, whereOf(request, env), url.origin, whenOf(request, env), undefined, false, undefined, step, behind)));
     return new Response(null, {status: 204, headers: CORS});
   }
-  if (seat && body && REPORTS[lower]) ctx.waitUntil(logged('listen', listen(env, hub, seat, REPORTS[lower], body)));
-  if (seat && request.method === 'POST' && /^\/items\/[^/]+\/playbackinfo$/.test(lower)) ctx.waitUntil(logged('listen', listen(env, hub, seat, 'playbackinfo', body ?? '', url.searchParams)));
   // (A finish it notes has its picks worked out at once beside it, in the background too: foryou.ts, pickNow.)
   const pickNow = (work: Promise<unknown>) => ctx.waitUntil(logged('picks now', work));
   if (seat && body && REPORTS[lower]) ctx.waitUntil(logged('note', note(env, hub, seat, REPORTS[lower], body, whereOf(request, env), url.origin, whenOf(request, env), undefined, false, pickNow, step, behind)));

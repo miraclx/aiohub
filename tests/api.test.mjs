@@ -927,19 +927,7 @@ test('the player address: each person on their own AIOMetadata setup, one kept s
   // Carrying on, the count goes; a stop, and the sitting is over.
   assert.deepEqual([(await noted('/Sessions/Playing/Progress', {PositionTicks: 1900e7}, -5770)).reports, (await film()).pace], [0, 0]);
   sql(`DELETE FROM sittings WHERE item = 'film-9' AND started = ${left.started}`);
-  // For one week only (front.ts, HEARD_UNTIL): the shape of each kind of report, per app. Names, and only two values.
-  if (Date.now() < Date.UTC(2026, 11, 9)) {
-    // And what an app's PlaybackInfo says it plays without help, and whether it names a bitrate cap (right pick).
-    await stranger('POST', `${at}/Items/film-9/PlaybackInfo?UserId=someone&MaxStreamingBitrate=8000000`, {DeviceProfile: {DirectPlayProfiles: [{Type: 'Video', Container: 'mkv,mp4', VideoCodec: 'h264,hevc', AudioCodec: 'aac,ac3'}], TranscodingProfiles: [{}]}, StartTimeTicks: 0, UserId: 'someone'}, app(first.body.AccessToken));
-    for (let i = 0; i < 30 && !sql("SELECT 1 FROM heard_fields WHERE kind = 'playbackinfo'").length; i++) await new Promise(done => setTimeout(done, 100));
-    assert.deepEqual(sql("SELECT sig FROM heard_fields WHERE kind = 'playbackinfo'").map(row => row.sig), ['DeviceProfile,StartTimeTicks,UserId EventName= PlayMethod= query=MaxStreamingBitrate,UserId profile=yes containers=mkv/mp4 video=h264/hevc audio=aac/ac3 transcoding=1 cap=yes']);
-    const shapes = sql("SELECT app, kind, sig FROM heard_fields WHERE kind != 'playbackinfo' ORDER BY kind, sig");
-    assert.ok(shapes.length >= 3 && shapes.every(shape => shape.app === 'Test'));
-    assert.ok(shapes.some(shape => shape.kind === 'progress' && shape.sig === 'EventName,ItemId,MediaSourceId,PlayMethod,PositionTicks EventName=TimeUpdate PlayMethod=DirectPlay'));
-    assert.ok(shapes.some(shape => shape.kind === 'stop' && shape.sig === 'ItemId,PositionTicks EventName= PlayMethod='));
-    assert.ok(!JSON.stringify(shapes).match(/film-9|ep-7|source-value|2060|Ibadan/), 'no values');
-  }
-  // Another device has a sitting of its own, even while this one is under way (after the shapes above, which are all from one app).
+  // Another device has a sitting of its own, even while this one is under way.
   await stranger('POST', `${at}/Sessions/Playing`, {ItemId: 'film-9', PositionTicks: 0}, {authorization: `${tv.authorization}, Token="${onTv.body.AccessToken}"`});
   let elsewhere; for (let i = 0; i < 30 && (elsewhere = await sittings()).length < 4; i++) await new Promise(done => setTimeout(done, 100));
   assert.deepEqual([elsewhere.length, elsewhere[0].device, elsewhere[0].parts], [4, 'TV App · Living room', '0-0']);
@@ -1374,7 +1362,7 @@ test('paused, a person or their whole group is offered one version that says it 
   const ask = async (app, method, path, body, headers = {}) => {const got = await fetch(`${BASE}${at}${path}`, {method, redirect: 'manual', headers: {'content-type': 'application/json', authorization: app.auth, ...headers}, body: body === undefined ? undefined : JSON.stringify(body)}); const text = await got.text(); let json = null; try {json = JSON.parse(text);} catch {/* not json */} return {status: got.status, body: json, location: got.headers.get('location'), cache: got.headers.get('cache-control')};};
   const person = async paused => {const p = (await owner('GET', '/api/state')).body.hub.people.find(one => one.id === 'ada'); assert.equal((await owner('PUT', '/api/people/ada', {name: p.name, groupId: p.groupId, rows: p.rows, settings: p.settings, can: p.can, trakt: p.trakt, lists: p.lists, paused, v: p.v})).status, 200);};
   const group = async paused => {const g = (await owner('GET', '/api/state')).body.hub.groups.find(one => one.id === 'family'); assert.equal((await owner('PUT', '/api/groups/family', {name: g.name, rows: g.rows, settings: g.settings, paused, v: g.v})).status, 200);};
-  const noted = () => sql("SELECT (SELECT count(*) FROM plays WHERE item LIKE 'film%gate') + (SELECT count(*) FROM sittings WHERE item LIKE 'film%gate') + (SELECT count(*) FROM fetches WHERE item LIKE 'film%gate') + (SELECT count(*) FROM trakt_outbox) + (SELECT count(*) FROM heard_fields) AS n")[0].n;
+  const noted = () => sql("SELECT (SELECT count(*) FROM plays WHERE item LIKE 'film%gate') + (SELECT count(*) FROM sittings WHERE item LIKE 'film%gate') + (SELECT count(*) FROM fetches WHERE item LIKE 'film%gate') + (SELECT count(*) FROM trakt_outbox) AS n")[0].n;
   // What their server is asked (a person's setup, or AIOStreams, as a Jellyfin server), since a given point.
   const served = since => fake.asked.slice(since).filter(call => call.includes(' /jellyfin/'));
   // What a paused person's app is offered, wherever it looks: the one version, named with the message, playing the clip.
