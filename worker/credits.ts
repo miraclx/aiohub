@@ -1,5 +1,5 @@
 /* What each start of something new is owed to, worked out once a day for every hub (learned:D-RC-1): the record any comparison of
-   rows, and the next ranker, learn from. One hub a run, the day before's, once.
+   rows, and the next ranker, learn from. One hub every ten minutes, the day before's, once.
 
    - A start of something new: a sitting begun that day (sittings_hub_started) of a title they had never sat down to before (their own
      sittings of it, by the first nine bytes of its id: an episode of a show they had begun is not new), by its tag (shown.ts, tagOf).
@@ -38,8 +38,8 @@ const DAY = 86400, OPENED = 1800, SPREAD = 14 * DAY;
 const read = <T>(text: string | null | undefined, or: T): T => {try {return (JSON.parse(text ?? '') as T) ?? or;} catch {return or;}};
 const bare = (id: string) => id.replace(/-/g, '').toLowerCase();
 
-/* One hub a run whose day before is not yet worked out (from midnight UTC, so before that day's picks are replaced). True when one
-   was. */
+/* One hub whose day before is not yet worked out (from midnight UTC, so before that day's picks are replaced), beside a run's own
+   work (steps.ts). True when one was. */
 export async function creditsStep(env: Env, time: number): Promise<boolean> {
   const day = dayOf(time / 1000 - DAY);
   const hubs = (await env.DB.prepare('SELECT h.id, c.items AS done FROM hubs h LEFT JOIN rows_cache c ON c.hub = h.id AND c.person = ? AND c.kind = ?').bind(HUB_OWNER, CREDITS).all<{id: string; done: string | null}>()).results;

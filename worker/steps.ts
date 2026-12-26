@@ -94,8 +94,9 @@ export const STEPS: Step[] = [
   // What is going on in film (moments.ts), ahead of the picks that take from it.
   {name: 'moments', node: 'moments', late: TODAY, run: env => moments(env)},
   // The day before worked out once after midnight, for every hub: what each start of something new is owed to, and each row's day
-  // (credits.ts). One hub a run; no outside call. Before the picks, which replace the day's.
-  {name: 'credits', late: TODAY, run: (env, time) => creditsStep(env, time)},
+  // (credits.ts). One hub every ten minutes, beside the run's own work: no outside call, a few dozen statements. Before the picks,
+  // which replace the day's.
+  {name: 'credits', shares: true, when: (time, every) => firstIn(time, 600_000, every), run: (env, time) => creditsStep(env, time)},
   // A step of the day's picks (foryou.ts): each makes a few dozen calls, and a run may make only about fifty.
   {name: 'foryou', node: 'picks', late: TODAY, run: (env, time) => forYou(env, time)},
   // One person's MDBList sent what was watched here and it lacks (sync.ts, leftovers), once a day each: after the picks.

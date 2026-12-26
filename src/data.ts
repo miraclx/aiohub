@@ -1783,7 +1783,6 @@ export const STEP_JOBS: Record<string, string> = {
   foryou: 'Daily rows', leftovers: 'Filling gaps in MDBList', nightly: 'Recommended, Up Next and New for you', year: 'Year in review',
   available: 'Telling people a saved film is out', level: 'Copying watch history', services: 'Services and Genres', titles: 'Ready-made rows',
   lists: 'Ready-made lists', kept: 'Homes ready to open', history: 'Keeping history safe', rate: 'Ratings for content limits',
-  credits: 'Measuring what Homes show',
 };
 /* The same length in words, in a sentence to a member (worker/members.ts, a paused player): minutes under an hour, as span has them, else
    whole hours however many ("45 minutes", "1 hour", "30 hours"). */

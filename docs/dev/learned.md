@@ -2945,7 +2945,7 @@ notifications, GR the source graph, AD stream addons, TS the test suite, VR the 
   title it hears (worker/shown.ts, wayOf): a search (the app's `/Items?searchTerm=` or `/Search/Hints`, whether the hub's own search
   or their server answers it), Continue Watching and Next Up, a title's More like this, a person's page, a genre's or a studio's. One
   screen and row is written at most every 30 minutes (a search's each answer is its own), the loads between counted in memory; a running copy writes at most 6,000 a day
-  (the room's budget was 12,000 for the whole of it). Each night, one hub a run, the day before is worked out (worker/credits.ts):
+  (the room's budget was 12,000 for the whole of it). Each night, one hub every ten minutes beside the run's own work, the day before is worked out (worker/credits.ts):
   each start of a title the person had never sat down to gets how they got to it, by what listed it last that day or the one
   before (`row`, `search`, `continue`, `similar`, `person`, `browse`, or `unknown` when the hub heard nothing list it; a search in
   the half hour before comes first), whether its page was opened in the half hour before, and whether a recommender could have
