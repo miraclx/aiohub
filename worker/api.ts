@@ -828,7 +828,7 @@ async function circleAction(request: Request, env: Env, who: Who, id: string | u
     if (joined) await namesFreeIn(env, hub, id, row.name, [who.person!]);
     if (invite) await env.DB.batch([env.DB.prepare('INSERT OR IGNORE INTO circle_members (hub, circle, person, joined, position) VALUES (?, ?, ?, ?, ?)').bind(hub, id, who.person, now(), await nextMemberPos(env, hub, id)), env.DB.prepare('DELETE FROM circle_invites WHERE hub = ? AND circle = ? AND person = ?').bind(hub, id, who.person)]);
     // The circle's managers told, but the one who came in (members.ts, circleInNote; owner, 25 Dec: learned:D-NT-4).
-    if (invite && joined) await circleIn(env, hub, got, who.person, true);
+    if (invite && joined) await circleIn(env, hub, got, who.person!, true);
     return {};
   }
   if (action === 'decline' && method === 'POST') {
