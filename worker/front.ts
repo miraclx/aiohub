@@ -41,6 +41,7 @@ import {countSetRight, setRight, showAsked} from './nextup';
 import {addressKey, heardAt, race} from './streams';
 import type {Heard} from './streams';
 import type {Look} from './kept';
+import {noteOpen, noteShown, wayOf} from './shown';
 import {FRESH, PATIENCE, WAIT, writable, wrote, bared, ended, failing, filled, keep, listed, look, missing, movedNow, pastEnd, playing, refuses, renewing, resumed, saysNothing, shown, standIn, stood, stoodPage, ticketOf, together, unwritten} from './kept';
 import {pushTo} from './push';
 import {openedNote, pinTriesNote, signedInNote} from './members';
@@ -2646,6 +2647,9 @@ export async function front(request: Request, site: Env, ctx: ExecutionContext, 
   const says = seat?.paused ? PAUSED : over ? spent() : null;
   // Watching together, one play at a time (apart): another title asked to play, or its details opened, while the session's play is
   // live meets the gate too. `gateSays`: either gate, which the rest of this request answers alike.
+  // A title's page opened through their own AIOMetadata setup, noted behind the answer (shown.ts).
+  const opening = seat?.kind === VIA && request.method === 'GET' ? DETAILS.exec(lower)?.[1] ?? oneById(url, lower) : '';
+  if (seat && opening) ctx.waitUntil(logged('shown', noteOpen(env, seat, opening, whenOf(request, env))));
   const byId = oneById(url, lower), elsewhere = seat && !says ? await apart(env, hub, seat, lower, byId, work => ctx.waitUntil(logged('together', work))) : null, gateSays = says ?? elsewhere;
   // A play it refused (its versions or its file; never a title's page): they are told how to play something else (together.ts, refusedPlay).
   if (seat && elsewhere?.together && (GATE_ANSWER.test(lower) || FETCH.test(lower))) ctx.waitUntil(logged('together', refusedPlay(env, hub, seat.person, elsewhere.lines)));
@@ -2849,6 +2853,12 @@ export async function front(request: Request, site: Env, ctx: ExecutionContext, 
   };
   // A list of their libraries leaves out their own rows noted as empty, and has a note over five minutes old looked at again behind (kept.ts, shown).
   const recheckEmpty = (catalogs: string[]) => ctx.waitUntil(logged('empty', recheck(env, hub, seat!.person, catalogs)));
+  // A row listed (shown.ts): its library id and where the page starts; or Continue Watching and Next Up, by the way; behind the answer.
+  const startAt = Number([...url.searchParams].find(([name]) => name.toLowerCase() === 'startindex')?.[1]) || 0;
+  const noteRow = (body: string) => {
+    const way = ticket?.kind === 'resume' || ticket?.kind === 'nextup' ? 'continue' : '';
+    if (seat?.kind === VIA && ticket && (way || (ticket.parent && !ticket.kind))) ctx.waitUntil(logged('shown', noteShown(env, seat, ticket.parent, startAt, body, whenOf(request, env), way)));
+  };
   const copied = async (body: string, how: string, at: number) => new Response(ended(ticket!, filled(await shown(ticket!, was, body, recheckEmpty, Date.now() + later), base, seat!.jf)), {status: 200, headers: {...CORS, 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', 'x-hub-kept': `${how} ${Math.max(0, Math.round((Date.now() - at) / 1000))}`, 'x-hub-total-ms': String(Date.now() - started)}});
   // A copy standing in while their server is down, noted for the Servers card; a page past Home with where they got to as the hub last
   // heard it (kept.ts, resumed).
@@ -2857,6 +2867,7 @@ export async function front(request: Request, site: Env, ctx: ExecutionContext, 
     ctx.waitUntil(logged('stood', Promise.resolve(ticket!.kind ? stoodPage(env, hub) : stood(env, hub)))); return copied(page, 'down', at);
   };
   if (ticket && was?.had && was.body !== null && await writable(env, hub, Date.now() + later)) {
+    noteRow(was.body);
     // (And at once, a copy of a row that is the same whatever they do, made before something of theirs moved: `behind`, kept.ts.)
     const over = Date.now() - was.had.at > FRESH || was.behind ? renewing(ticket) : null;
     if (over) ctx.waitUntil(logged('kept', (async () => {
@@ -2912,6 +2923,8 @@ export async function front(request: Request, site: Env, ctx: ExecutionContext, 
       const theirs = reaching as Reaching | null;
       if (theirs) ctx.waitUntil(logged('search', theirs.then(got => got.upstream.body?.cancel(), () => undefined)));
       let text = sought.hints ? hinted(mine.text) ?? mine.text : mine.text;
+      // (What the search found, noted as their server's would be, below: shown.ts, a way to a title.)
+      ctx.waitUntil(logged('shown', noteShown(env, seat, '', 0, text, whenOf(request, env), 'search')));
       text = outward(swap(text, [[seat.base, base]]), seat.upId, seat.jf, await serverIdFor(env, hub), false);
       text = swap(text, [[seat.upId, seat.jf], [seat.up, token], [env.UP_ORIGIN + MOUNT, base]]);
       // x-hub-search: which way the words were read ('titles', 'kw', 'person', 'genre+lang'...), never the words.
@@ -3106,7 +3119,7 @@ export async function front(request: Request, site: Env, ctx: ExecutionContext, 
     }
     out.set('x-hub-kept', 'fresh');
     if (upstream.status === 200 && !failing(upstream) && !joined && !live.from) ctx.waitUntil(logged('keep', keeps(live, text, askedAt)));
-    if (upstream.status === 200 && type.includes('json')) text = await shown(ticket, was, text, recheckEmpty, Date.now() + later);
+    if (upstream.status === 200 && type.includes('json')) {noteRow(text); text = await shown(ticket, was, text, recheckEmpty, Date.now() + later);}
   }
   if (listing && live && upstream.status === 200 && type.includes('json')) {const notes = await look(env, listing, Date.now() + later).catch(() => null); text = await shown(listing, notes === 'old' ? null : notes, text, recheckEmpty, Date.now() + later);}
   // Suggestions as someone types (/Search/Hints), which some apps search by alone: AIOMetadata has none unless its server has LumiereDB
@@ -3120,6 +3133,10 @@ export async function front(request: Request, site: Env, ctx: ExecutionContext, 
       text = filled ?? text;
     }
   }
+  // Titles reached another way than a row (shown.ts, wayOf: a search, More like this, a person's page...), as their server answered,
+  // behind the answer; Continue Watching and Next Up are noted with the rows, above, where they are kept.
+  const way = !ticket && seat?.kind === VIA && live?.kind === VIA && request.method === 'GET' && upstream.status === 200 && type.includes('json') ? wayOf(lower, url.searchParams) : '';
+  if (way) ctx.waitUntil(logged('shown', noteShown(env, seat!, '', startAt, text, whenOf(request, env), way)));
   if (live) {
     // (Through AIOMetadata, every address and id of the server's made the hub's and the person's in one pass over the text, not one a
     // pair: util.ts, swapAll. The addresses swapped below are found here already.)

@@ -2,7 +2,7 @@
 // /api/__test/sql reads and changes the local database directly, /api/__test/idle answers once the work the Worker carries on
 // with after its answers (waitUntil) is over, and /api/__test/vars sets a few of the Worker's settings (its vars) for the tests that
 // follow, over what the run started it with: so one Worker can be tried with a setting and without it; /api/__test/tally says how many
-// kept answers it has read (worker/source.ts); /api/__test/reads what every statement since the last look read (worker/reads.ts); /api/__test/plans how the database would run each distinct statement sent so far (tests/plans.mjs); /api/__test/graph the source graph as declared (src/graph.ts); /api/__test/errors the errors it logged since the last look; /api/__test/heard whether sittings are on, by the site's rule (src/data.ts, heardNow); /api/__test/step runs one step of the background work alone (`streams`, `homes`, `leaving`, `failover`, `needs`, `addons`, `nightly`, `year` or `year told`), so
+// kept answers it has read (worker/source.ts); /api/__test/reads what every statement since the last look read (worker/reads.ts); /api/__test/plans how the database would run each distinct statement sent so far (tests/plans.mjs); /api/__test/graph the source graph as declared (src/graph.ts); /api/__test/errors the errors it logged since the last look; /api/__test/heard whether sittings are on, by the site's rule (src/data.ts, heardNow); /api/__test/step runs one step of the background work alone (`streams`, `homes`, `leaving`, `failover`, `needs`, `addons`, `nightly`, `year`, `year told` or `credits`), so
 // a test of it starts no picks or syncs a later test does not expect. Only tests/run.sh starts this file (`wrangler dev tests/entry.ts`). A deploy never
 // carries the routes: wrangler.jsonc's main is worker/index.ts, and nothing else names this file. Even run by mistake, they answer
 // only with TEST_WHERE on (the local test run's switch, worker/util.ts) and only on this machine's own address. (They sit under
@@ -31,6 +31,8 @@ import type {Who} from '../worker/api';
 import {move} from '../worker/idmove';
 import {unb64, unsealBytes} from '../worker/util';
 import type {Heard} from '../src/data';
+import {creditsStep} from '../worker/credits';
+import {forgetShown} from '../worker/shown';
 // Every error the Worker logs (console.error: worker/util.ts, logged), kept for /api/__test/errors as well as printed, so a test can say
 // a run of reports logged none.
 const errors: string[] = [], printed = console.error.bind(console);
@@ -151,7 +153,7 @@ export default {
     if (url.pathname === '/api/__test/step' && request.method === 'POST') {
       // (`failover`: at `time` (ms, now when not given), a full run's or, with full=0, one between the fifth minutes'.)
       const at = Number(url.searchParams.get('time')) || Date.now(), full = url.searchParams.get('full') !== '0';
-      const step = ({streams: ready, homes: homesReady, leaving, failover: (env: Env) => failover(env, at, runEvery(env), full), needs: (env: Env) => needsTold(env, at), addons: (env: Env) => addonChecks(env, at, runEvery(env)), nightly: (env: Env) => nightly(env, at), year: (env: Env) => yearStep(env, at), available: (env: Env) => available(env, at), 'year told': (env: Env) => yearTold(env, at)} as Record<string, (env: Env) => Promise<boolean>>)[url.searchParams.get('name') ?? ''];
+      const step = ({streams: ready, homes: homesReady, leaving, failover: (env: Env) => failover(env, at, runEvery(env), full), needs: (env: Env) => needsTold(env, at), addons: (env: Env) => addonChecks(env, at, runEvery(env)), nightly: (env: Env) => nightly(env, at), year: (env: Env) => yearStep(env, at), available: (env: Env) => available(env, at), 'year told': (env: Env) => yearTold(env, at), credits: (env: Env) => creditsStep(env, at)} as Record<string, (env: Env) => Promise<boolean>>)[url.searchParams.get('name') ?? ''];
       // (Counted as the cron's own run is, worker/index.ts: so its statements are in the reads and the plans too.)
       return step ? Response.json({worked: await step(tracked(named({...env, ...vars})))}) : new Response('Not found', {status: 404});
     }
@@ -167,7 +169,7 @@ export default {
     // the hub to wait (worker/trakt.ts: a wait a test ended, or began, here holds at once, not seconds later), as a copy just started.
     const sql = statements(await request.text());
     // (A change of the tables themselves, making one read-only and back, is not a change of what is in them: kept copies' tests.)
-    if (sql.some(text => !/^(select|alter table \w+ rename to|create view|drop view)\b/i.test(text))) {forgetTallies(); forgetKept(); forgetServerIds(); forgetPause();}
+    if (sql.some(text => !/^(select|alter table \w+ rename to|create view|drop view)\b/i.test(text))) {forgetTallies(); forgetKept(); forgetServerIds(); forgetPause(); forgetShown();}
     // All the statements in one batch, and each one's rows back, as `wrangler d1 execute --json` gives them.
     try {
       const done = await env.DB.batch(sql.map(text => env.DB.prepare(text)));

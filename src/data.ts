@@ -425,6 +425,9 @@ export interface Hub {
     notice?: {address: string; host: string; at: number; result: string | null; waiting: boolean; again: boolean} | null;
     /* Recommended rows worked out by the hub (worker/recs.ts): the last time for anyone here, for how many people, and the oldest still kept. */
     recsAt?: number | null; recs?: number; recsDue?: number | null;
+    /* The last night's credits (worker/credits.ts): when, how many starts of something new, how many owed to a row, how many found by a
+       search and carried on from Continue Watching or Next Up, and how many others in the hub had started in the fortnight before. */
+    creditsAt?: number | null; creditsStarts?: number | null; creditsOwed?: number | null; creditsSearched?: number | null; creditsContinued?: number | null; creditsSpread?: number | null;
     /* Up Next and New for you looked up by the hub for people without Trakt (worker/ahead.ts): the same three. */
     aheadAt?: number | null; aheads?: number; aheadDue?: number | null;
     /* Ratings looked up for content limits (worker/limit.ts): the last look for anyone here, and how many titles wait for one. */
@@ -1780,6 +1783,7 @@ export const STEP_JOBS: Record<string, string> = {
   foryou: 'Daily rows', leftovers: 'Filling gaps in MDBList', nightly: 'Recommended, Up Next and New for you', year: 'Year in review',
   available: 'Telling people a saved film is out', level: 'Copying watch history', services: 'Services and Genres', titles: 'Ready-made rows',
   lists: 'Ready-made lists', kept: 'Homes ready to open', history: 'Keeping history safe', rate: 'Ratings for content limits',
+  credits: 'Measuring what Homes show',
 };
 /* The same length in words, in a sentence to a member (worker/members.ts, a paused player): minutes under an hour, as span has them, else
    whole hours however many ("45 minutes", "1 hour", "30 hours"). */

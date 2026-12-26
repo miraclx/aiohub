@@ -10,6 +10,11 @@ Newest first. Dates are the commit dates on `main`.
   learned:L-PE-01.
 - While the hub is updating, the site says “Back in a minute. The hub is updating. This page comes back by itself.” and apps are
   told “The hub is updating. Back in a minute.”
+- The hub now notes which rows each Home shows and what is opened and started from them, so the rows that lead to watching can be
+  told from the ones passed over. Each night it works out which row led to each new title someone started, and whether someone else
+  here had started it in the fortnight before, as a title passed from one person to the next is often in no row at all. A title
+  someone searched for, or carried on with from Continue Watching, is told apart, so it never counts for or against a row. Nothing on
+  anyone's Home changes. Hub → General → Background work shows the night's counts under **Measuring what Homes show**. learned:D-RC-1.
 - A clear-out of what the hub kept for its own earlier versions. Only your hub runs it and it is on the latest, so the code that
   carried older data, pages and app setups forward has done its job and is gone. You won’t see a difference; the hub has less to read
   and less that can go wrong:

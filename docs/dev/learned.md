@@ -26,7 +26,7 @@ Ids: `L-` something learned, `D-` a decision by the owner; then the area (DL dow
 MD MDBList, AM AIOMetadata, CF hosting, CO request and database cost, PL player state, PX pictures, AC Activity, FO failover, PK picks,
 HM Home editing, RW Home rows, SH lists shared with the hub, RF the refresher, SS subtitle sources, PE people in a hub, LM content
 limits, NT notifications, ST the manager's Status page, WT watching together, PB playback across someone's devices, AU audio, UI the words on the site and in
-notifications, GR the source graph, AD stream addons, TS the test suite, VR the right file first, YR a year in review) and a number. Confidence: measured
+notifications, GR the source graph, AD stream addons, TS the test suite, VR the right file first, YR a year in review, RC recommending rows) and a number. Confidence: measured
 (seen in logs or the database, with how many cases), read from source, told by the owner, or inferred. Times are UTC, 2026.
 
 ## Downloads and file reads
@@ -2929,6 +2929,43 @@ notifications, GR the source graph, AD stream addons, TS the test suite, VR the 
 - Code: `worker/year.ts`, `worker/foryou.ts`, `worker/native.ts`, `worker/rows.ts`, `worker/api.ts`, `worker/steps.ts`, `worker/forget.ts`,
   `worker/trakt.ts`, `src/data.ts`, `src/year.tsx`, `src/home.tsx`, `src/pages.tsx`, `migrations/0098_years.sql`, `tests/api.test.mjs`
 - Home: [features.md](features.md), Your year; [watching.md](../watching.md), Your year; [PRIVACY.md](../../PRIVACY.md), What a hub keeps.
+
+## Recommending rows
+
+### D-RC-1 Every hub notes what each Home showed and which row led to each new title started
+- Decided: 26 Dec, by the owner (after the room's review of how rows are recommended and a replay of 86 starts on prod: yes to the
+  measuring, on prod, always on; the new recommender itself stays a trial off prod). It changes nothing anyone sees, so it has no
+  switch.
+- Reason: nothing measured which rows lead to watching, so no ranker could learn from real starts, nor tell a title found on purpose
+  from one a row offered. In the replay of 12 to 25 Dec,
+  48 of 86 new titles started were in no row at all, and several were titles passing from one person to the next: one show was
+  started by four people in a fortnight. That spread is the signal most worth measuring, and today's rows have no way to see it.
+- Rule: the front door notes, behind the answer, each row an app lists through someone's own setup (the row's library id, its first
+  20 titles once a day, when first and last, how many loads, how far down), each title page it opens, and every other way to a
+  title it hears (worker/shown.ts, wayOf): a search (the app's `/Items?searchTerm=` or `/Search/Hints`, whether the hub's own search
+  or their server answers it), Continue Watching and Next Up, a title's More like this, a person's page, a genre's or a studio's. One
+  screen and row is written at most every 30 minutes (a search's each answer is its own), the loads between counted in memory; a running copy writes at most 6,000 a day
+  (the room's budget was 12,000 for the whole of it). Each night, one hub a run, the day before is worked out (worker/credits.ts):
+  each start of a title the person had never sat down to gets how they got to it, by what listed it last that day or the one
+  before (`row`, `search`, `continue`, `similar`, `person`, `browse`, or `unknown` when the hub heard nothing list it; a search in
+  the half hour before comes first), whether its page was opened in the half hour before, and whether a recommender could have
+  offered it (`scored`: not a search, found on purpose, nor a continuation, carried on with; told by the owner, 26 Dec, after the
+  replay found back-catalogue re-watches nobody could guess); with the row's kind (a daily pick's, one of the rows the hub serves, one
+  named in data.ts, or other), its place in the row, every row that listed it, and how many other people in the hub had sat down to
+  it in the 14 days before. Each row's day for each person gets its loads, opens and starts. Kept: what was listed and opened 30
+  days, credits 180, each row's daily totals 400 (worker/forget.ts); all of it by hub and person, gone with them and the hub, not in
+  a backup. Hub, General, Background work shows the night's counts. Only what the hub hears: a search an app answers from its own
+  memory, a title opened from another app or a link, and anything on a setup that is not their own AIOMetadata (streams only) is
+  not seen, and such a start is `unknown`. From the apps' requests seen through the hub (players.md, Search): Strand searches by
+  `/Users/{u}/Items`, Odin by `/Search/Hints` then `/Items`, Nuvio by `/Items`, so each is told as a search; Nuvio Web and Streamyfin
+  were not seen searching, so theirs is untold until they are. Not yet measured on prod.
+- Evidence: the replay (scripts/replay.mjs, on the trial's branch, recs2) from kept answers only: today's daily rows held 19% of the 86
+  starts (10 of 16 of those one member's in-order run of a film series), Recommended 6%, the week's trending 6%, Trakt's
+  recommendations none. Small numbers; measured, not proven.
+- Code: `worker/shown.ts`, `worker/credits.ts`, `worker/front.ts`, `worker/native.ts` (rowCatalogs), `worker/steps.ts`,
+  `worker/forget.ts`, `worker/backup.ts`, `worker/api.ts`, `src/pages.tsx`, `src/data.ts`, `migrations/0119_shown.sql`,
+  `tests/api.test.mjs`, `tests/aiom.test.mjs`
+- Home: [PRIVACY.md](../../PRIVACY.md), What a hub keeps.
 
 ## The refresher
 

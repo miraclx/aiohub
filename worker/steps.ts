@@ -41,6 +41,7 @@ import {sweep, waitOut} from './trakt';
 import {yearStep, yearTold} from './year';
 import {available} from './available';
 import {addonChecks} from './addons';
+import {creditsStep} from './credits';
 
 export interface Step {name: string; node?: NodeId; shares?: true; late?: number; when?: (time: number, every: number) => boolean; run: (env: Env, time: number, every: number) => Promise<unknown>}
 /* How long, in seconds, time-sensitive work may wait for a run (`late`, above). */
@@ -92,6 +93,9 @@ export const STEPS: Step[] = [
   {name: 'history', node: 'history', when: (time, every) => firstIn(time, 1_800_000, every, 600_000), run: env => copies(env)},
   // What is going on in film (moments.ts), ahead of the picks that take from it.
   {name: 'moments', node: 'moments', late: TODAY, run: env => moments(env)},
+  // The day before worked out once after midnight, for every hub: what each start of something new is owed to, and each row's day
+  // (credits.ts). One hub a run; no outside call. Before the picks, which replace the day's.
+  {name: 'credits', late: TODAY, run: (env, time) => creditsStep(env, time)},
   // A step of the day's picks (foryou.ts): each makes a few dozen calls, and a run may make only about fifty.
   {name: 'foryou', node: 'picks', late: TODAY, run: (env, time) => forYou(env, time)},
   // One person's MDBList sent what was watched here and it lacks (sync.ts, leftovers), once a day each: after the picks.

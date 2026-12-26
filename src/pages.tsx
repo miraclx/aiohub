@@ -1974,6 +1974,9 @@ function Background({hub, live}: {hub: Hub; live: Live}) {
     // each person watched, one person a run and once a day each, in a run with nothing else to do. It asks TMDB with the hub's key.
     {name: 'Recommended rows', line: 'Works out your Recommended rows once a day.', every: waits('recs'), last: `${ran(jobs.recsAt ?? null)}${jobs.recs ? ` · ${jobs.recs} ${jobs.recs === 1 ? 'person' : 'people'}` : ''}`,
       next: !hub.tmdb ? 'once the hub has a TMDB key' : typeof jobs.recsDue === 'number' ? (jobs.recsDue + 86_400) * 1000 > now ? `next run ${day((jobs.recsDue + 86_400) * 1000)}` : 'under way' : hub.people.length ? soon : 'once someone is added'},
+    // Once a day, the day before (worker/credits.ts): which row led to each new title someone started.
+    {name: 'Measuring what Homes show', line: 'Works out how each new title someone started was found: a row on their Home, a search, Continue Watching, and whether someone else here started it first.', every: 'Once a day, just after midnight UTC, for the day before.',
+      last: `${ran(jobs.creditsAt ?? null)}${typeof jobs.creditsStarts === 'number' ? ` · ${jobs.creditsStarts} new ${jobs.creditsStarts === 1 ? 'title' : 'titles'} started: ${jobs.creditsOwed ?? 0} from a row, ${jobs.creditsSearched ?? 0} searched for, ${jobs.creditsContinued ?? 0} carried on, ${jobs.creditsSpread ?? 0} after someone else here` : ''}`},
     // Up Next and New for you as far as the hub works them out (worker/ahead.ts): which episodes and watchlist films have come
     // out, looked up one person a run and once a day each, in a run with nothing else to do, and again after they finish
     // something. It asks TMDB with the hub's key. For people without Trakt it is all of both rows; for people with Trakt, only

@@ -6094,7 +6094,7 @@ test('every step that takes a run is named for Background work, and only work so
   assert.deepEqual(taking.filter(one => !STEP_JOBS[one.name]).map(one => one.name), [], 'each has its job’s name');
   assert.deepEqual(STEPS.filter(one => one.shares && one.late).map(one => one.name), [], 'a step that shares the run never waits for one');
   const late = Object.fromEntries(taking.filter(one => one.late).map(one => [one.name, one.late / 60]));
-  assert.deepEqual(late, {failover: 10, resend: 10, changed: 10, streams: 60, homes: 60, match: 60, hearts: 60, drift: 240, moments: 240, foryou: 240, leftovers: 240, nightly: 240, available: 240});
+  assert.deepEqual(late, {failover: 10, resend: 10, changed: 10, streams: 60, homes: 60, match: 60, hearts: 60, drift: 240, moments: 240, credits: 240, foryou: 240, leftovers: 240, nightly: 240, available: 240});
   assert.deepEqual([...new Set(taking.filter(one => !one.late).map(one => one.name))].sort(), ['history', 'kept', 'level', 'lists', 'rate', 'services', 'titles', 'year']);
   // The fillers come after all work someone waits on, but for the half-hourly turns of the ratings and history copies.
   const last = Math.max(...taking.flatMap((one, n) => one.late ? [n] : [])), early = taking.slice(0, last).filter(one => !one.late);
@@ -6951,4 +6951,40 @@ test('a film saved before it was out: waited for, never looked up before its day
     await pass('theo', [film(2, 'Paper Kites')], 0); got = await pass('theo', [film(2, 'Paper Kites')], 10);
     assert.deepEqual(got.told, ['Paper Kites']); assert.equal(sent.length, 2);
   } finally {globalThis.fetch = was;}
+});
+
+/* ---------- what Homes show (worker/shown.ts, worker/credits.ts; learned:D-RC-1) ---------- */
+test('what a Home listed and opened: a row’s first titles by tag once a day, its loads counted in memory and written at most every half hour; a search, Continue Watching and the other ways told apart, each search its own list; a page opened once in half an hour; never past the day’s writes', {skip: !process.features.typescript}, async () => {
+  const {noteShown, noteOpen, titlesIn, tagOf, forgetShown, wayOf, CAP} = await import('../worker/shown.ts');
+  // The ways to a title other than a row, by what the app asked.
+  const way = (path, query = '') => wayOf(path.toLowerCase(), new URLSearchParams(query));
+  assert.deepEqual([way('/Users/u/Items', 'searchTerm=jagun&Recursive=true'), way('/Search/Hints', 'SearchTerm=x'), way('/Items', 'searchTerm='), way('/UserItems/Resume'), way('/Users/u/Items/Resume'),
+    way('/Shows/NextUp', 'Limit=20'), way('/Items/a1120100/Similar'), way('/Items', 'PersonIds=p1'), way('/Items', 'GenreIds=g1'), way('/Users/u/Items', 'ParentId=b2aa&Limit=20'), way('/Items/a1120100')],
+    ['search', 'search', '', 'continue', 'continue', 'continue', 'similar', 'person', 'browse', '', '']);
+  // AIOMetadata's packed ids (worker/here.ts): a film by TMDB id 27205, a show's episode (its show, 1396), a film by IMDb id.
+  const pack = (kind, from, id) => `a1${(kind << 4 | from).toString(16)}01${id.toString(16).padStart(12, '0')}0000ffffffffffff`.slice(0, 32);
+  const film = pack(1, 2, 27205), episode = pack(4, 2, 1396), imdb = pack(1, 1, 111161);
+  assert.deepEqual([tagOf(film), tagOf(episode), tagOf(imdb), tagOf('not-an-id')], ['m27205', 's1396', 'mtt0111161', '']);
+  assert.deepEqual(titlesIn(JSON.stringify({Items: [{Id: film}, {Id: episode}, {Id: film}, {Id: 'b2' + '0'.repeat(30)}]})), ['m27205', 's1396']);
+  const writes = [], env = {DB: {prepare: sql => ({bind: (...args) => ({sql, args, run: async () => writes.push([sql, args])})}), batch: async list => {for (const one of list) writes.push([one.sql, one.args]);}}};
+  forgetShown();
+  const seat = {hub: 'h1', person: 'p1', screen: 'tv'}, body = JSON.stringify({Items: [{Id: film}, {Id: episode}]}), at = Date.UTC(2026, 11, 20, 20);
+  await noteShown(env, seat, 'B2AA-BB', 0, body, at); await noteShown(env, seat, 'b2aabb', 0, body, at + 60_000); await noteShown(env, seat, 'b2aabb', 0, body, at + 120_000);
+  assert.deepEqual(writes.map(([sql]) => /^INSERT (?:OR IGNORE )?INTO (\w+)/.exec(sql)[1]), ['shown_lists', 'shown'], 'two loads in the half hour: counted, not written');
+  assert.deepEqual(JSON.parse(writes[0][1][5]), ['m27205', 's1396']); assert.equal(writes[1][1][4], 'b2aabb');
+  await noteShown(env, seat, 'b2aabb', 0, body, at + 31 * 60_000);
+  assert.equal(writes.at(-1)[1][7], 3, 'the two counted go with the next write');
+  writes.length = 0; await noteOpen(env, seat, film, at); await noteOpen(env, seat, film, at + 60_000); await noteOpen(env, seat, 'b2' + '0'.repeat(30), at);
+  assert.equal(writes.length, 1); assert.deepEqual(writes[0][1], ['h1', 'p1', 'tv', 'm27205', Math.floor(at / 1000)]);
+  // A search's each answer is its own list, under the way's name: two searches in a minute are two writes, the same one again is counted.
+  writes.length = 0; const found = JSON.stringify({Items: [{Id: film}]}), more = JSON.stringify({Items: [{Id: episode}, {Id: film}]});
+  await noteShown(env, seat, '', 0, found, at, 'search'); await noteShown(env, seat, '', 0, more, at + 30_000, 'search'); await noteShown(env, seat, '', 0, found, at + 60_000, 'search');
+  await noteShown(env, seat, '', 0, JSON.stringify({Items: []}), at, 'search');
+  assert.deepEqual(writes.filter(([sql]) => sql.startsWith('INSERT INTO shown ')).map(([, args]) => args[4]), ['search', 'search']);
+  assert.deepEqual(writes.filter(([sql]) => sql.includes('shown_lists')).map(([, args]) => JSON.parse(args[5])), [['m27205'], ['s1396', 'm27205']]);
+  // Past the day's writes for this running copy: nothing more that day.
+  forgetShown(); writes.length = 0;
+  for (let n = 0; n < CAP + 5; n++) await noteOpen(env, {...seat, screen: `s${n}`}, film, at);
+  assert.equal(writes.length, CAP);
+  forgetShown();
 });

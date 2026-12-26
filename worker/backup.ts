@@ -29,6 +29,8 @@ export const PLACES: Record<string, string> = {
   server_trouble: 'no: counts', stream_counts: 'no: counts', kept: 'no: kept copies, made again', kept_people: 'no: kept copies, made again', server_history: 'no: a copy of their own server’s history is kept only to make their setup again, never sent anywhere', answers: 'no: kept answers',
   together: 'no: of the moment (a session lasts hours)', together_people: 'no: of the moment (a session lasts hours)', together_plays: 'no: the plays are in it; whom each was watched with is not',
   clips: 'no: of the moment (a clip served lasts minutes)',
+  shown_lists: 'no: what each Home showed, measured again from the next look', shown: 'no: what each Home showed, measured again from the next look', opens: 'no: what was opened, measured again from the next look',
+  credits: 'no: what each start was owed to, a record for comparing rows', row_days: 'no: each row’s daily totals, a record for comparing rows',
   addon_checks: 'no: the stream sources’ checks, made again within 15 minutes', versions: 'no: what was known of the versions offered, learnt again as apps are offered them (each sitting keeps what Activity says of its own)',
   id_moves: 'no: the plan of an id move while it runs, emptied at its finish (a backup holds the ids as they are now)',
   years: 'no: worked out again from what it came from (the plays in it, and each person’s Trakt history, read again once they connect Trakt again)',

@@ -393,6 +393,14 @@ export function everybodys(): {catalogs: {id: string; type: string}[]; collectio
   return {catalogs: [...Object.values(TMDB_ROW), ...Object.values(TRAKT_CHART), ...searches, ...everyoneServed().map(row => ({id: customId(row), type: row.type}))].map(({id, type}) => ({id, type})),
     collections: [...COLLECTIONS.values()].map(item => ({id: item.id, folders: item.folders.map(folder => folder.id)}))};
 }
+/* Each catalog a Home row the hub knows by name can be sent as, under any limit, with the row it is (its id in data.ts): what
+   credits.ts names a listed row by. The rows the hub serves (rows.ts, SERVED), a For you place and a row of a person's own are not
+   here: those are named where they are known. */
+export function rowCatalogs(): {row: string; id: string; type: string}[] {
+  const searches = Object.entries({...POPULAR_NOW, ...TRENDING_RATED}).flatMap(([row, search]) => ['', ...Object.keys(CERTS).map(limit => `-${limit}`)].map(end => ({row, id: DISCOVER({...search, discover: search.discover + end}), type: search.type})));
+  return [...[TMDB_ROW, TRAKT_CHART, TRAKT_ROW].flatMap(rows => Object.entries(rows).map(([row, {id, type}]) => ({row, id, type}))), ...searches,
+    ...Object.keys({...TMDB_ROW, ...TRAKT_CHART}).flatMap(row => {const of = everyoneOf(row); return of ? [{row, id: customId(of), type: of.type}] : [];})];
+}
 /* A person's rows address on the hub, and whether the hub reads their Trakt and has their MDBList key (else it serves only the
    rows that need neither: fills in rows.ts). `own`: their setup carries their own MDBList key (never while only the hub's
    shared key reads lists for it), so it can open their own MDBList lists. `services`: the Services folders the hub has made

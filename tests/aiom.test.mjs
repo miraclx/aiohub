@@ -9060,6 +9060,52 @@ test('a Home is there when the app opens: asked for once, then answered from its
   fake.homeWait = 0; fake.many = 200; const big = `/Users/${me}/Items?ParentId=${LIB2}&Limit=200`, asked = (await ada(big)).ms; await idle(); const copies = []; for (let n = 0; n < 5; n++) {const got = await ada(big); assert.match(got.how, /^kept/); copies.push(got.ms);}
   console.log(`200 titles: ${asked} ms asked, ${copies.join(' ')} ms from its copy; five rows with a server of 3 s: ${times.join(' ')} ms`);
 });
+/* What Homes show (worker/shown.ts, worker/credits.ts; learned:D-RC-1), on every hub: a row her app lists and a title page it opens
+   are noted behind the answer, and each night every start of something new is owed to the row that listed it, by the row's kind,
+   with how many others in the hub had started it in the fortnight before. */
+const libraryOf = catalog => {const bytes = createHash('md5').update(`view|all|${catalog}`).digest(); bytes[0] = 0xb2; return bytes.toString('hex');};
+const packedOf = tag => `a1${tag[0] === 'm' ? '12' : '22'}01${Number(tag.slice(1)).toString(16).padStart(12, '0')}0000ffffffffffff`.slice(0, 32);
+const dashedOf = hex => `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+test('what her Home showed: a row listed, a title opened and a search, noted behind the answer and only every half hour; the night after, a start owed to that row by its kind, one to her search and so not scored, and that someone else here had started one first', async () => {
+  await afresh(); sql('DELETE FROM shown_lists; DELETE FROM shown; DELETE FROM opens; DELETE FROM credits; DELETE FROM row_days');
+  const hubId = sql("SELECT hub FROM people WHERE id = 'ada'")[0].hub, me = adaKept.User.Id, ada = homeApp(adaKept.AccessToken);
+  const history = libraryOf('custom.aiohub_rows.all.history'), titles = ['m910001', 's910002', 'm910003'];
+  fake.body = {Items: titles.map((tag, n) => ({...homeItem('x', `Title ${n}`), Id: dashedOf(packedOf(tag))})), TotalRecordCount: 3, StartIndex: 0};
+  const list = `/Users/${me}/Items?ParentId=${dashedOf(history)}&Limit=20`;
+  for (let n = 0; n < 3; n++) assert.equal((await ada(list)).status, 200);
+  assert.equal((await ada(`/Users/${me}/Items/${dashedOf(packedOf('s910002'))}`)).status, 200);
+  // Then she searches, and the search finds a film the row also has.
+  fake.body = {Items: [{...homeItem('x', 'Found'), Id: dashedOf(packedOf('m910003'))}], TotalRecordCount: 1, StartIndex: 0};
+  assert.equal((await ada(`/Users/${me}/Items?searchTerm=dark&Recursive=true&Limit=24`)).status, 200);
+  await idle();
+  const today = new Date().toISOString().slice(0, 10), shown = sql(`SELECT person, day, row, loads, deepest FROM shown WHERE hub = '${hubId}' ORDER BY row`);
+  assert.deepEqual(shown, [{person: 'ada', day: today, row: history, loads: 1, deepest: 0}, {person: 'ada', day: today, row: 'search', loads: 1, deepest: 0}], 'three loads in the half hour: one write');
+  assert.deepEqual(sql(`SELECT row, titles FROM shown_lists WHERE hub = '${hubId}' ORDER BY row`).map(row => [row.row, JSON.parse(row.titles)]), [[history, titles], ['search', ['m910003']]]);
+  assert.deepEqual(sql(`SELECT person, title FROM opens WHERE hub = '${hubId}'`), [{person: 'ada', title: 's910002'}]);
+  // Nothing of her sign-in, her server or the address she asked by.
+  const kept = JSON.stringify([sql('SELECT * FROM shown'), sql('SELECT * FROM opens')]);
+  for (const secret of [me, adaKept.AccessToken, list]) assert.ok(!kept.includes(secret), secret);
+  // She starts the show she opened, the film from the row, and the film she searched for; Ben had started the first film three days before.
+  const now = Math.floor(Date.now() / 1000), day = Date.parse(`${today}T00:00:00Z`);
+  sql(`INSERT INTO sittings (hub, person, item, started, updated) VALUES ('${hubId}', 'ada', '${packedOf('s910002')}', ${now}, ${now + 60}), ('${hubId}', 'ada', '${packedOf('m910001')}', ${now + 1}, ${now + 60}),
+    ('${hubId}', 'ada', '${packedOf('m910003')}', ${now + 2}, ${now + 60}),
+    ('${hubId}', 'ben', '${packedOf('m910001')}', ${now - 3 * 86400}, ${now - 3 * 86400 + 60})`);
+  const credit = async at => {let worked = false; for (let n = 0; n < 5; n++) worked = (await (await fetch(`${BASE}/api/__test/step?name=credits&time=${at}`, {method: 'POST'})).json()).worked || worked; return worked;};
+  assert.equal(await credit(day + 86_400_000 + 10 * 60_000), true);
+  // The search came last for the film it found: found on purpose, so not one a row is scored on.
+  assert.deepEqual(sql(`SELECT person, title, day, how, scored, row, family, position, candidates, rule, others FROM credits WHERE hub = '${hubId}' AND title IN ('m910003', 'm910001', 's910002') ORDER BY title`), [
+    {person: 'ada', title: 'm910001', day: today, how: 'row', scored: 1, row: history, family: 'recently-watched', position: 0, candidates: JSON.stringify([history]), rule: 'listed', others: 1},
+    {person: 'ada', title: 'm910003', day: today, how: 'search', scored: 0, row: '', family: 'search', position: 0, candidates: JSON.stringify(['search', history]), rule: 'listed', others: 0},
+    {person: 'ada', title: 's910002', day: today, how: 'row', scored: 1, row: history, family: 'recently-watched', position: 1, candidates: JSON.stringify([history]), rule: 'opened', others: 0}]);
+  assert.deepEqual(sql(`SELECT person, row, family, loads, opens, starts FROM row_days WHERE hub = '${hubId}'`), [{person: 'ada', row: history, family: 'recently-watched', loads: 1, opens: 1, starts: 2}]);
+  assert.equal(await credit(day + 86_400_000 + 15 * 60_000), false, 'once a day');
+  const jobs = (await owner('GET', '/api/state')).body.hub.jobs;
+  // (Any other start that day, by the tests before, was listed by no row.)
+  assert.ok(jobs.creditsStarts >= 3 && jobs.creditsOwed === 2 && jobs.creditsSearched === 1 && jobs.creditsContinued === 0 && jobs.creditsSpread >= 1, JSON.stringify(jobs));
+  // Left as it was for the tests after.
+  fake.body = null;
+  sql(`DELETE FROM sittings WHERE hub = '${hubId}' AND item IN ('${packedOf('s910002')}', '${packedOf('m910001')}', '${packedOf('m910003')}'); DELETE FROM shown_lists; DELETE FROM shown; DELETE FROM opens; DELETE FROM credits; DELETE FROM row_days; DELETE FROM rows_cache WHERE kind = 'credits'`);
+});
 test('a kept copy is one person’s, one request’s and one app’s, in one hub', async () => {
   await afresh(); const ada = homeApp(adaKept.AccessToken), ben = homeApp(benKept.AccessToken), list = (more = '', as = ada) => as(`/Items?ParentId=${LIB}&Limit=20${more}`);
   assert.ok((await list()).name.startsWith('Ada')); await idle(); const bens = await list('', ben); assert.equal(bens.how, 'fresh'); assert.ok(bens.name.startsWith('Ben')); await idle();
