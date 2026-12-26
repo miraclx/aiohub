@@ -2068,11 +2068,12 @@ await owner.reload(); await owner.locator('.show-open').waitFor();
   assert.deepEqual(await panel.locator('li').evaluateAll(items => items.map(item => {const img = item.querySelector('img.avatar'); return [img?.tagName, !!img?.src.startsWith('data:image/png;base64,'), item.querySelector('.show-name')?.textContent];})), [['IMG', true, 'Wren']]);
   assert.deepEqual(await panel.locator('li img.avatar').evaluate(img => img.decode().then(() => [img.naturalWidth, img.naturalHeight])), [256, 256]);
   await panel.getByRole('searchbox').fill('zzz'); await panel.getByText('Nothing matches “zzz”.').waitFor(); await panel.getByRole('searchbox').fill('');
-  // It closes as every popover on the site does (useDismiss, src/ui.tsx): a tick closes it, with focus back on its button (on a phone,
-  // the count); so do a tap outside it, a click in the empty space beside its buttons, the keyboard leaving it and Escape.
+  // A tick keeps it open, for a pick of several. It closes as every popover on the site does (useDismiss, src/ui.tsx), with focus back on
+  // its button on Escape (on a phone, the count): a tap outside it, a click in the empty space beside its buttons, the keyboard leaving it and Escape.
   await keep(guest, 'together-pick-open-phone');
   const focused = () => guest.evaluate(() => document.activeElement?.textContent), reopen = async () => {await pick.locator('button[aria-expanded]:visible').last().click(); await panel.waitFor();};
-  await panel.getByRole('checkbox', {name: 'Wren'}).click(); await panel.waitFor({state: 'hidden'}); assert.equal(await focused(), '1 picked', 'a tick: closed, focus back on its button');
+  await panel.getByRole('checkbox', {name: 'Wren'}).click(); assert.equal(await panel.getByRole('checkbox', {name: 'Wren'}).isChecked(), true); assert.equal(await panel.isVisible(), true, 'a tick: still open');
+  await guest.keyboard.press('Escape'); await panel.waitFor({state: 'hidden'}); assert.equal(await focused(), '1 picked', 'Escape: closed, focus back on its button');
   assert.deepEqual(await pick.locator('.show-chip').evaluateAll(items => items.map(item => item.getAttribute('aria-label'))), ['Remove Wren']);
   assert.equal(await start.isDisabled(), false); assert.equal(await start.evaluate(button => getComputedStyle(button).opacity), '1');
   const touch = await guest.context().newCDPSession(guest), title = card.getByRole('heading', {name: 'Watch together', exact: true});

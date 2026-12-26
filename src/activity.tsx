@@ -358,13 +358,13 @@ const andOf = (names: string[]) => names.length > 1 ? `${names.slice(0, -1).join
    pick (pressed, it goes), then + Add and Clear; on a phone it says how many are picked and the chips wrap under it. Open: a search, then
    what `children` lists for it, each with a tick box (null: nothing matches). It closes as every popover does (useDismiss, src/ui.tsx): a
    press or tap anywhere but its panel and its own buttons (the empty space beside them is outside), the keyboard leaving, or Escape,
-   which puts focus back on + Add (on a phone, the count). `closes`: a tick closes it too, the same way. Activity's Show, watching
+   which puts focus back on + Add (on a phone, the count). A tick never closes it: each is a pick of several. Activity's Show, watching
    together's pick (src/together.tsx) and a circle's add-people pick are this one control. */
-export function Picker({label, none, search, chips, onClear, closes, children}: {label: string; none: string; search: string; chips: {key: string; name: string; remove: () => void}[]; onClear: () => void; closes?: boolean; children: (match: (name: string) => boolean) => ReactNode}) {
+export function Picker({label, none, search, chips, onClear, children}: {label: string; none: string; search: string; chips: {key: string; name: string; remove: () => void}[]; onClear: () => void; children: (match: (name: string) => boolean) => ReactNode}) {
   const [open, setOpen] = useState(false), [find, setFind] = useState(''), box = useRef<HTMLDivElement>(null), panel = useRef<HTMLDivElement>(null), opener = useRef<HTMLButtonElement | null>(null);
   // Back to the button it was opened with, or, when that one is gone or hidden now (a first pick shows + Add), the one showing.
   const back = () => [opener.current, ...box.current?.querySelectorAll<HTMLButtonElement>('.show-add, .show-open') ?? []].find(button => button?.isConnected && button.getClientRects().length);
-  const shut = useDismiss(open, setOpen, node => !!panel.current?.contains(node) || (!!box.current?.contains(node) && !!(node as Element).closest?.('button')), back);
+  useDismiss(open, setOpen, node => !!panel.current?.contains(node) || (!!box.current?.contains(node) && !!(node as Element).closest?.('button')), back);
   const opens = (event: {currentTarget: HTMLButtonElement}) => {opener.current = event.currentTarget; if (open) setOpen(false); else {setFind(''); setOpen(true);}};
   const listed = open ? children(name => name.toLowerCase().includes(find.trim().toLowerCase())) : null;
   return <div className={`show-pick${chips.length ? ' some' : ''}`} ref={box}>
@@ -374,7 +374,7 @@ export function Picker({label, none, search, chips, onClear, closes, children}: 
       <button type="button" className="show-add" aria-expanded={open} onClick={opens}>+ Add</button>
       <button type="button" className="show-clear" onClick={onClear}>Clear</button>
     </div>}
-    {open && <div className="show-panel" role="dialog" aria-label={label} ref={panel} onChange={closes ? event => {if ((event.target as HTMLInputElement).type === 'checkbox') shut();} : undefined}>
+    {open && <div className="show-panel" role="dialog" aria-label={label} ref={panel}>
       <input type="search" autoFocus placeholder={`${search}…`} aria-label={search} value={find} onChange={event => setFind(event.target.value)}/>
       {listed ?? <p className="muted small">Nothing matches “{find.trim()}”.</p>}
     </div>}
@@ -404,10 +404,10 @@ function ShowPick({hub, picked, onChange}: {hub: Hub; picked: Pick[]; onChange: 
       {!!people.length && (hub.groups.length > 1 ? inGroups(hub.groups, people, line, (group, drawn) => <Fragment key={group.id}><h3>{group.name}</h3><ul>{drawn}</ul></Fragment>) : <><h3>People</h3><ul>{people.map(line)}</ul></>)}</>;
     }}</Picker>;
 }
-/* People alone (Picker): watching together's pick (src/together.tsx), where a tick closes it (`closes`), and a circle's. Closed with nobody picked, `none`. */
-export function PeoplePick({people, picked, onChange, label, none, closes}: {people: {id: string; name: string; avatar?: string}[]; picked: string[]; onChange: (picked: string[]) => void; label: string; none: string; closes?: boolean}) {
+/* People alone (Picker): watching together's pick (src/together.tsx) and a circle's. Closed with nobody picked, `none`. */
+export function PeoplePick({people, picked, onChange, label, none}: {people: {id: string; name: string; avatar?: string}[]; picked: string[]; onChange: (picked: string[]) => void; label: string; none: string}) {
   const nameOf = (id: string) => people.find(person => person.id === id)?.name ?? '';
-  return <Picker label={label} none={none} search="Search people" closes={closes} onClear={() => onChange([])}
+  return <Picker label={label} none={none} search="Search people" onClear={() => onChange([])}
     chips={picked.map(id => ({key: id, name: nameOf(id), remove: () => onChange(picked.filter(other => other !== id))}))}>{match => {
       const shown = people.filter(person => match(person.name));
       return shown.length ? <ul>{shown.map(person => <li key={person.id}><label>

@@ -4,9 +4,9 @@ Newest first. Dates are the commit dates on `main`.
 
 ## 2026-12-26
 
-- The watch-together people list closes when you tap outside it, including the empty space beside + Add, and when you tab away from it.
-  Ticking someone closes it too, and Escape or a tick puts you back on + Add. Activity's Show list and the "Ada +1" menu on a shared play
-  close the same way.
+- The watch-together people list closes when you tap outside it, including the empty space beside + Add, when you tab away from it, and
+  on Escape, which puts you back on + Add. Ticking someone leaves it open, so you can pick several at once. Activity’s Show list and the
+  "Ada +1" menu on a shared play close the same way.
 - A circle’s TV username follows its name, as a person’s app login does. Rename a circle and its username changes to match at once;
   TVs already signed in stay signed in, and a TV signing in afresh uses the new one, shown on the circle’s card. A circle whose
   username still carries an earlier name is brought in line once, the same way. learned:D-PE-14.
