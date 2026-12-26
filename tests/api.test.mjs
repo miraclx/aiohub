@@ -1884,7 +1884,7 @@ test('the stream label: Standard unless chosen, the label hubs used to start wit
   const refused = await mine({formatter: own}); assert.equal(refused.status, 403); assert.match(refused.body.message, /Pick Standard, Full or Compact/);
   assert.equal((await mine({formatter: {name: 'x', description: 'y'}})).status, 403); assert.equal((await ada()).settings.formatter, 'compact');
   assert.equal(await manage({}, {...(await ada()).settings, formatter: own}), 200); assert.equal((await mine({quality: 'balanced'})).status, 200, 'the custom label she was given rides along unchanged');
-  assert.deepEqual((await ada()).settings.formatter, own); assert.equal((await mine({formatter: {...own, name: 'hers'}})).status, 403); assert.equal((await mine({formatter: 'short'})).status, 200); assert.equal((await ada()).settings.formatter, 'standard');
+  assert.deepEqual((await ada()).settings.formatter, own); assert.equal((await mine({formatter: {...own, name: 'hers'}})).status, 403); assert.equal((await mine({formatter: 'short'})).status, 400); assert.equal((await mine({formatter: 'standard'})).status, 200); assert.equal((await ada()).settings.formatter, 'standard');
   // As it was, for the tests that follow.
   assert.equal(await manage(before.can, before.settings), 200); await sync();
   assert.deepEqual(sent().formatter, as(labels.standard)); assert.deepEqual(sent().variants.map(item => item.id).sort(), ['hub-c-ben']);
