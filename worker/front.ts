@@ -2645,11 +2645,11 @@ export async function front(request: Request, site: Env, ctx: ExecutionContext, 
   const ownSpent = !!seat && !seat.paused && await past(env, hub, seat.person, seat.limit), hubSpent = !!seat && !seat.paused && await hubPast(env, hub, seat.cap), over = ownSpent || hubSpent;
   if (seat) {countAs(request, hub, seat.app); charge(request, hub, seat.person, exact(seat.limit, ownSpent)); whole(request, exact(seat.cap, hubSpent));}
   const says = seat?.paused ? PAUSED : over ? spent() : null;
-  // Watching together, one play at a time (apart): another title asked to play, or its details opened, while the session's play is
-  // live meets the gate too. `gateSays`: either gate, which the rest of this request answers alike.
   // A title's page opened through their own AIOMetadata setup, noted behind the answer (shown.ts).
   const opening = seat?.kind === VIA && request.method === 'GET' ? DETAILS.exec(lower)?.[1] ?? oneById(url, lower) : '';
   if (seat && opening) ctx.waitUntil(logged('shown', noteOpen(env, seat, opening, whenOf(request, env))));
+  // Watching together, one play at a time (apart): another title asked to play, or its details opened, while the session's play is
+  // live meets the gate too. `gateSays`: either gate, which the rest of this request answers alike.
   const byId = oneById(url, lower), elsewhere = seat && !says ? await apart(env, hub, seat, lower, byId, work => ctx.waitUntil(logged('together', work))) : null, gateSays = says ?? elsewhere;
   // A play it refused (its versions or its file; never a title's page): they are told how to play something else (together.ts, refusedPlay).
   if (seat && elsewhere?.together && (GATE_ANSWER.test(lower) || FETCH.test(lower))) ctx.waitUntil(logged('together', refusedPlay(env, hub, seat.person, elsewhere.lines)));
