@@ -4,6 +4,8 @@ Newest first. Dates are the commit dates on `main`.
 
 ## 2026-12-26
 
+- On an iPhone, a pick list inside a sheet, like a circle’s Add or invite from the hub, closed as soon as you tapped someone, without
+  ticking them. It now stays open and ticks them, as everywhere else.
 - The watch-together people list closes when you tap outside it, including the empty space beside + Add, when you tab away from it, and
   on Escape, which puts you back on + Add. Ticking someone leaves it open, so you can pick several at once. Activity’s Show list and the
   "Ada +1" menu on a shared play close the same way.

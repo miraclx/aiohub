@@ -3791,7 +3791,13 @@ await nobody.getByText('It signs in as Ada Two in a few seconds.', {exact: true}
   const managedSheet = owner.getByRole('dialog', {name: 'Kids TV'}); await managedSheet.waitFor(); await managedSheet.locator('.creds code').filter({hasText: /^circle-kids-tv$/}).waitFor(); await managedSheet.getByRole('button', {name: 'Show'}).waitFor({state: 'visible'});
   await managedSheet.getByRole('radio', {name: 'People', exact: true}).click(); await managedSheet.getByRole('heading', {name: 'Invite people', exact: true}).waitFor(); await managedSheet.getByRole('heading', {name: 'Bo', exact: true}).waitFor();
   assert.equal(await managedSheet.getByRole('heading', {name: 'Add people', exact: true}).count(), 0);
-  await managedSheet.getByRole('button', {name: /People to add or invite/}).click(); await managedSheet.getByRole('checkbox', {name: 'Ada', exact: true}).check(); await managedSheet.getByRole('heading', {name: 'Invite people', exact: true}).click(); await managedSheet.getByRole('button', {name: 'Add now', exact: true}).click();
+  await managedSheet.getByRole('button', {name: /People to add or invite/}).click();
+  // As Safari on a phone does it, in a sheet: the tick box takes no focus, the sheet does, after the finger lifts and before the click.
+  // The pick stays open and Ada is ticked; a pick of several.
+  await managedSheet.getByRole('checkbox', {name: 'Ada', exact: true}).evaluate(box => {
+    const sheet = box.closest('dialog'), at = {bubbles: true, composed: true, pointerType: 'touch', isPrimary: true};
+    box.dispatchEvent(new PointerEvent('pointerdown', at)); box.dispatchEvent(new PointerEvent('pointerup', at)); sheet.tabIndex = -1; sheet.focus(); box.click(); sheet.removeAttribute('tabindex');});
+  assert.equal(await managedSheet.getByRole('checkbox', {name: 'Ada', exact: true}).isChecked(), true, 'a tap in a sheet, Safari\'s way: ticked and still open'); await managedSheet.getByRole('heading', {name: 'Invite people', exact: true}).click(); await managedSheet.getByRole('button', {name: 'Add now', exact: true}).click();
   await toast(owner).filter({hasText: 'Ada added to Kids TV'}).waitFor(); await managedSheet.getByRole('heading', {name: 'Ada', exact: true}).waitFor();
   if (shots) {await owner.setViewportSize({width: 1280, height: 900}); await owner.waitForTimeout(250); await owner.screenshot({path: `${shots}/circle-managed-sheet-wide.png`}); await owner.setViewportSize({width: 390, height: 844});}
   await managedSheet.getByRole('button', {name: 'Close'}).click(); await managedSheet.waitFor({state: 'detached'});

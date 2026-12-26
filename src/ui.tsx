@@ -108,15 +108,22 @@ export function Chips({all, value, onChange}: {all: string[]; value: string[]; o
    so nothing under the tap can keep it open. Escape, and a close through what it returns (a pick made), put focus back on the button
    that opened it (`back`) once the page has redrawn, so a button that only shows after a pick ("+ Add") can take it. */
 export function useDismiss(open: boolean, setOpen: (open: boolean) => void, inside: (node: Node) => boolean, back: () => HTMLElement | null | undefined) {
-  const latest = useRef({setOpen, inside, back}), refocus = useRef(false);
+  const latest = useRef({setOpen, inside, back}), refocus = useRef(false), pressing = useRef(false);
   latest.current = {setOpen, inside, back};
   const shut = () => {refocus.current = true; latest.current.setOpen(false);};
   useEffect(() => {
     if (!open) return;
-    const away = (event: Event) => {if (event.target instanceof Node && !latest.current.inside(event.target)) latest.current.setOpen(false);};
-    const key = (event: KeyboardEvent) => {if (event.key === 'Escape') shut();};
-    document.addEventListener('pointerdown', away, true); document.addEventListener('focusin', away, true); document.addEventListener('keydown', key, true);
-    return () => {document.removeEventListener('pointerdown', away, true); document.removeEventListener('focusin', away, true); document.removeEventListener('keydown', key, true);};
+    // A press inside and the focus it moves are one act. Safari gives a tapped tick box no focus: it goes to the nearest thing that
+    // takes it, in a sheet the sheet itself, which is outside; on a phone that happens after the finger lifts, just before the tap's
+    // click. So from a press that began inside until its click (or a key), focus moving is not leaving.
+    const press = (event: Event) => {pressing.current = event.target instanceof Node && latest.current.inside(event.target); if (!pressing.current) latest.current.setOpen(false);};
+    const lift = () => {setTimeout(() => {pressing.current = false;});};
+    const focus = (event: Event) => {if (!pressing.current && event.target instanceof Node && !latest.current.inside(event.target)) latest.current.setOpen(false);};
+    const key = (event: KeyboardEvent) => {pressing.current = false; if (event.key === 'Escape') shut();};
+    document.addEventListener('pointerdown', press, true); document.addEventListener('click', lift, true);
+    document.addEventListener('focusin', focus, true); document.addEventListener('keydown', key, true);
+    return () => {pressing.current = false; document.removeEventListener('pointerdown', press, true); document.removeEventListener('click', lift, true);
+      document.removeEventListener('focusin', focus, true); document.removeEventListener('keydown', key, true);};
   }, [open]);
   useEffect(() => {if (!open && refocus.current) {refocus.current = false; latest.current.back()?.focus();}});
   return shut;
