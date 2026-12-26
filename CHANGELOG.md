@@ -4,6 +4,20 @@ Newest first. Dates are the commit dates on `main`.
 
 ## 2026-12-26
 
+- A clear-out of what the hub kept for its own earlier versions. Only your hub runs it and it is on the latest, so the code that
+  carried older data, pages and app setups forward has done its job and is gone. You won’t see a difference; the hub has less to read
+  and less that can go wrong:
+  - Opening a page now only reads. Tidying that used to happen as someone looked at something now happens in the nightly run: old
+    notes of servers that were left, the lists someone stopped sharing on Trakt, a Daily row pick whose list is gone, the day’s
+    request counts, TV sign-in codes, clips, subtitles and the rest of the short-lived traffic notes. The **Clearing old
+    activity** line under Background work says what it clears.
+  - A circle’s share link is made with the circle, never on the side as its card is opened.
+  - Rows, labels and pictures under the names they had weeks ago (Recently Aired, the MDBList watchlist, “My Trakt lists”, Services
+    and Genres as two rows each, the one-day label names) are no longer translated: nothing on your hub uses them. A folder whose
+    picture or name changes later still finds its place on a saved Home.
+  - The page’s address-name lookup for an add-on only answers a sent request now, so a full add-on address never lands in the logs.
+  - Removing a passkey goes by its whole id. The older way a browser held your manager view while you looked at someone’s page
+    (before 20 November) and the one-off fix for the way title ids were written before 9 December are gone.
 - **Watched with.** Watched something together without starting a watch session? On your own finished entry in Activity, the ⋯ menu
   has Watched with…: pick who was there and they’re asked on their devices, “Watched With Ada”, with Yes, I did and No, I didn’t (also
   at the top of their page). It goes into their history, their apps and their Trakt only once they say yes. Your entry says “waiting
@@ -22,8 +36,7 @@ Newest first. Dates are the commit dates on `main`.
   on Escape, which puts you back on + Add. Ticking someone leaves it open, so you can pick several at once. Activity’s Show list and the
   "Ada +1" menu on a shared play close the same way.
 - A circle’s TV username follows its name, as a person’s app login does. Rename a circle and its username changes to match at once;
-  TVs already signed in stay signed in, and a TV signing in afresh uses the new one, shown on the circle’s card. A circle whose
-  username still carries an earlier name is brought in line once, the same way. learned:D-PE-14.
+  TVs already signed in stay signed in, and a TV signing in afresh uses the new one, shown on the circle’s card. learned:D-PE-14.
 - New people and circles get a short code for an id, like a hub’s code, and a person’s page address is that code: it stays the same
   when they are renamed and shows no name. People added before keep the address they have. An address that leads to nobody says so.
   learned:D-PE-14.
