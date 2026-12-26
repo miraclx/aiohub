@@ -1398,8 +1398,7 @@ async function savePerson(env: Env, who: Who, id: string, body: Body) {
       next.rows = rows; if (home) next.home = home;
       if (picks) next.picks = picks; else delete next.picks;
     }
-    // (A label still stored under the name it had for a day reads as today's name, so sending it back is no change.)
-    const held = typeof before.settings.formatter === 'string' ? {...before.settings, formatter: labelNamed(before.settings.formatter) ?? before.settings.formatter} : before.settings;
+    const held = before.settings;
     // Each change is judged by what it is about: the kinds of pick by arranging, the rest by playback; one that changes both, by both.
     const kinds = aboutHome(settings, true) !== aboutHome(held, true), playback = aboutHome(settings, false) !== aboutHome(held, false);
     if (kinds && !before.can.arrange) bad(403, 'Arranging Home is turned off for you');
@@ -1571,7 +1570,7 @@ async function personAction(request: Request, env: Env, who: Who, id: string, ac
       if (!done.meta.changes) await refused(env.DB.prepare('SELECT count(*) AS n FROM person_passkeys WHERE hub = ? AND person = ?').bind(hub, id));
       return {};
     }
-    if (request.method === 'DELETE' && rest) {await env.DB.prepare(`DELETE FROM person_passkeys WHERE hub = ?1 AND person = ?2 AND ${BY_ID('person_passkeys', 'hub = ?1 AND person = ?2', '?3')}`).bind(hub, id, rest).run(); return {};}
+    if (request.method === 'DELETE' && rest) {await env.DB.prepare(`DELETE FROM person_passkeys WHERE hub = ?1 AND person = ?2 AND id = ?3`).bind(hub, id, rest).run(); return {};}
   }
   // Their sign-ins to the site (signinsOf): theirs alone to see and end, one at a time or all but the one asking, never their manager's
   // (docs/vision.md, 7: their sign-ins reach nobody else). Whether notifications are on at each, while the hub has anything to tell them.
@@ -2144,9 +2143,6 @@ const TAKEN_KEY = 'That passkey is already in use here.', MOST_KEYS = 10;
 async function refused(count: D1PreparedStatement): Promise<never> {
   return bad(400, ((await count.first<{n: number}>())?.n ?? 0) >= MOST_KEYS ? 'Ten passkeys is the most. Remove one first.' : TAKEN_KEY);
 }
-/* The passkey a Remove names (the parameter `given`, among `mine`'s): by its whole id. A page from before the whole id was listed sends its first 16
-   characters (a real id is at least 22); that still removes it, but only when no other of theirs begins the same. */
-const BY_ID = (table: string, mine: string, given: string) => `(id = ${given} OR (length(${given}) = 16 AND substr(id, 1, 16) = ${given} AND (SELECT count(*) FROM ${table} WHERE ${mine} AND substr(id, 1, 16) = ${given}) = 1))`;
 /* A new invite link for someone: the old one stops opening anything at once (people.invite holds only its hash), and the new one is
    kept in the vault for their Invite card. */
 async function newInvite(env: Env, hub: string, id: string) {
@@ -2183,7 +2179,7 @@ async function signOut(env: Env, who: Who, whose: SignedAs, ref: string | undefi
 async function account(request: Request, env: Env, who: Who, action: string | undefined, extra: string | undefined, body: Body, origin: string) {
   const me = who.account!;
   if (!action && request.method === 'PUT') {
-    // The accent is left as it is when not sent (a page from before it).
+    // (An accent not sent is left as it is.)
     await env.DB.prepare('UPDATE accounts SET name = ?, theme = ?, accent = coalesce(?, accent) WHERE id = ?').bind(text(body.name ?? '', 60, 'Name').trim(), oneOf(body.theme, ['dark', 'light', 'auto'] as const, 'Theme'), body.accent === undefined ? null : oneOf(body.accent, ACCENTS, 'Accent'), me.id).run(); return {};
   }
   if (action === 'password' && request.method === 'POST') {
@@ -2213,7 +2209,7 @@ async function account(request: Request, env: Env, who: Who, action: string | un
     return {};
   }
   if (action === 'passkeys' && request.method === 'DELETE' && extra) {
-    await env.DB.prepare(`DELETE FROM passkeys WHERE account = ?1 AND ${BY_ID('passkeys', 'account = ?1', '?2')}`).bind(me.id, extra).run(); return {};
+    await env.DB.prepare(`DELETE FROM passkeys WHERE account = ?1 AND id = ?2`).bind(me.id, extra).run(); return {};
   }
   // The manager's own sign-ins, as a person's (signinsOf), with whether notifications are on at each.
   if (action === 'signins' && request.method === 'GET' && !extra) return {signins: await signinsOf(env, who, {account: me.id}, true)};

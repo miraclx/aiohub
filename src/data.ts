@@ -33,10 +33,8 @@ export interface Template {name: string; description: string}
      starts, as Standard's do. Compact is two lines.
    - A hub saved before the ready-made labels holds a bare {name, description} with no `custom` mark. One that is exactly the label
      hubs used to start with (`fullWas`) means Standard (labelKind, below); any other is custom, its text as it was.
-   - A label saved as custom from now on carries `custom: true` and is always custom, whatever its text.
-   - For one day (2026-11-28) the ready-made labels were 'short' and 'detailed'. Where one of those is still stored, both mean
-     Standard (LABEL_WAS); the Worker saves them under today's names (worker/api.ts). 'short' was the unasked default of a design
-     that was dropped, never anyone's choice, so it follows the default too (until 2026-11-29 it meant Compact). */
+   - A label saved as custom from now on carries `custom: true` and is always custom, whatever its text. (The test copy's hub still
+     holds the bare old starting label, so `fullWas` is read.) */
 export type Label = 'standard' | 'full' | 'compact' | (Template & {custom?: true});
 export type LabelKind = 'standard' | 'full' | 'compact';
 /* The three ready-made labels, as AIOStreams formatter text, and five streams as each shows them (`examples`: the first line,
@@ -52,10 +50,9 @@ export type LabelKind = 'standard' | 'full' | 'compact';
 // (Changing a template in src/labels.json changes what every setup is sent: bump SETUPS_VERSION in worker/native.ts with it.)
 export const LABELS: Record<LabelKind, Template> = {standard: labels.standard, full: labels.full, compact: labels.compact};
 export const LABEL_EXAMPLES: ({what: string} & Record<LabelKind, string>)[] = labels.examples, MARKS: {ready: string; waiting: string; library: string} = labels.marks;
-export const LABEL_WAS: Record<string, LabelKind> = {short: 'standard', detailed: 'standard'};
 const isKind = (value: unknown): value is LabelKind => value === 'standard' || value === 'full' || value === 'compact';
-/* A ready-made label by the name it is saved under today, from that or an earlier name; undefined for anything else. */
-export const labelNamed = (value: unknown): LabelKind | undefined => isKind(value) ? value : typeof value === 'string' && Object.hasOwn(LABEL_WAS, value) ? LABEL_WAS[value] : undefined;
+/* A ready-made label by its name; undefined for anything else. */
+export const labelNamed = (value: unknown): LabelKind | undefined => isKind(value) ? value : undefined;
 /* Which label a stored value means. Bare text equal to the label hubs started with until 2026-11-28 (`fullWas`, never marked
    custom: nobody chose it) means Standard, so every hub that never picked a label follows the default; what is stored is left
    as it is. Full is the id 'full'. Text saved through the Custom box is marked custom and stays custom, whatever it says. */

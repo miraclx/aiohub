@@ -1837,7 +1837,7 @@ test('a ready-made stream label never ends on an empty line: each line break is 
   // What every setup is sent changed with it (SETUPS_VERSION 20), so every hub's setups are saved again once.
   assert.ok(Number(/export const SETUPS_VERSION = (\d+)/.exec(readFileSync('worker/native.ts', 'utf8'))[1]) >= 20);
 });
-test('the stream label: Standard unless chosen, the label hubs used to start with now means Standard too, Full is sent when picked, earlier names still mean a label, and only the manager writes a custom one', async () => {
+test('the stream label: Standard unless chosen, the label hubs used to start with now means Standard too, Full is sent when picked, and only the manager writes a custom one', async () => {
   const sent = players, as = text => ({id: 'custom', definitions: {custom: text}}), line = text => `set formatter = ${JSON.stringify(as(text))}`;
   const state = async () => (await owner('GET', '/api/state')).body.hub;
   const putHub = async formatter => {const hub = await state(); return (await owner('PUT', '/api/hub', {...hub, defaults: {...hub.defaults, formatter}})).status;};
@@ -1849,15 +1849,8 @@ test('the stream label: Standard unless chosen, the label hubs used to start wit
   // Only a ready-made label by its name, or two pieces of text.
   for (const wrong of ['long', '', null, 7, [], {name: 'x'}, {name: 1, description: 'y'}, {name: 'x', description: 'y'.repeat(20_001)}]) assert.equal(await putHub(wrong), 400, JSON.stringify(wrong)?.slice(0, 40));
   for (const id of ['compact', 'full', 'standard']) {assert.equal(await putHub(id), 200); assert.equal((await state()).defaults.formatter, id); await sync(); assert.deepEqual(sent().formatter, as(labels[id]), id);}
-  // The names the ready-made labels had for a day, 'short' and 'detailed': both mean Standard, and are saved under its name.
-  for (const was of ['short', 'detailed']) {
-    assert.equal(await putHub('compact'), 200); await sync(); assert.deepEqual(sent().formatter, as(labels.compact));
-    assert.equal(await putHub(was), 200); assert.equal((await state()).defaults.formatter, 'standard', was); await sync(); assert.deepEqual(sent().formatter, as(labels.standard), was);
-  }
-  // A hub still holding 'short' as it was stored that day (never saved since) is sent Standard's text too.
-  assert.equal(await putHub('compact'), 200); await sync(); assert.deepEqual(sent().formatter, as(labels.compact));
-  sql("UPDATE hubs SET data = json_set(data, '$.defaults.formatter', 'short')"); assert.equal((await state()).defaults.formatter, 'short', 'left as stored');
-  await sync(); assert.deepEqual(sent().formatter, as(labels.standard), 'a stored short sends Standard');
+  // The names the ready-made labels had for a day, 'short' and 'detailed', are no label (no hub holds them).
+  for (const was of ['short', 'detailed']) assert.equal(await putHub(was), 400, was);
   // The manager writes one of their own.
   const own = {name: '{stream.resolution}', description: '{stream.filename}', custom: true};
   assert.equal(await putHub(own), 200); assert.deepEqual((await state()).defaults.formatter, own); await sync(); assert.deepEqual(sent().formatter, as({name: own.name, description: own.description}));
@@ -2149,7 +2142,7 @@ test('a person’s own passkeys: added, used and removed by them alone, and neve
   assert.equal((await owner('DELETE', `/api/account/passkeys/${(await owner('GET', '/api/state')).body.hub.me.passkeys[0].id}`)).status, 200);
 });
 
-test('a passkey sign-in is good once and its count must go up; Remove names the whole id, and a page from before still removes by the short one when only one matches', async () => {
+test('a passkey sign-in is good once and its count must go up; Remove names the whole id, and only the whole id', async () => {
   const mine = '/api/people/ada/passkeys', hubId = sql("SELECT hub FROM people WHERE id = 'ada'")[0].hub, listed = async () => (await guest('GET', '/api/state')).body.hub.me.passkeys, giveBack = givenBack();
   // The same sign-in sent again opens nothing: its challenge was used. Noted as hers (her hub and id) until it would have expired.
   const first = await adaKey.use(); assert.equal(first.status, 200);
@@ -2169,11 +2162,11 @@ test('a passkey sign-in is good once and its count must go up; Remove names the 
   // A passkey whose device always says 0 (many do) is taken every time.
   const zero = await passkey('ada-says-zero-0123456789abcdef'); assert.equal((await zero.add(guest, mine, 'Says zero')).status, 200);
   for (let n = 0; n < 2; n++) assert.equal((await zero.use(undefined, {count: 0})).status, 200);
-  // A page from before sends the first 16 characters. Two of hers begin alike: that names neither, and both stay. One alone is removed.
+  // Only the whole id names one: its first 16 characters, as the page sent before 26 Dec, remove nothing, even when one alone begins so.
   const twins = [await passkey('ada-twin-start-0-alpha-0123456789'), await passkey('ada-twin-start-0-beta-0123456789')];
   for (const [n, twin] of twins.entries()) assert.equal((await twin.add(guest, mine, `Twin ${n}`)).status, 200);
   assert.equal((await guest('DELETE', `${mine}/ada-twin-start-0`)).status, 200); assert.deepEqual((await listed()).filter(key => key.name.startsWith('Twin')).length, 2);
-  assert.equal((await guest('DELETE', `${mine}/${'ada-spare-5-0123456789abcdef'.slice(0, 16)}`)).status, 200); assert.ok(!(await listed()).some(key => key.name === 'Spare 5'));
+  assert.equal((await guest('DELETE', `${mine}/${'ada-spare-5-0123456789abcdef'.slice(0, 16)}`)).status, 200); assert.ok((await listed()).some(key => key.name === 'Spare 5'));
   assert.equal((await guest('DELETE', `${mine}/${encodeURIComponent(twins[0].id)}`)).status, 200); assert.deepEqual((await listed()).filter(key => key.name.startsWith('Twin')).map(key => key.name), ['Twin 1']);
   assert.equal((await twins[0].use()).status, 403); assert.equal((await twins[1].use()).status, 200);
   // Adding one is good once too: the same answer sent again adds nothing.
