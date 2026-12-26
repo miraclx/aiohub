@@ -609,18 +609,12 @@ async function newCircleCode(env: Env, hub: string, circle: string, origin: stri
   const updated = await env.DB.prepare('UPDATE circle_links SET code = ?, code_expires = ? WHERE id = ? AND hub = ? AND circle = ?').bind(code, expires, await sha(token), hub, circle).run();
   return updated.meta.changes ? {link: circleLinkFor(origin, token), code, expires} : await newCircleLink(env, hub, circle, origin);
 }
+/* The circle's live invite link and join code, as they are: a read makes or replaces nothing. A circle is given its first when it is made;
+   with none (empty), the sheet's New link makes one (POST). */
 async function circleLinkOf(env: Env, hub: string, circle: string, origin: string) {
   const token = await getSecret<string>(env, hub, `#circle:${circle}`, 'invite');
-  if (token) {
-    const row = await env.DB.prepare('SELECT code, code_expires FROM circle_links WHERE id = ? AND hub = ? AND circle = ?').bind(await sha(token), hub, circle).first<{code: string; code_expires: number}>();
-    if (row?.code) return {link: circleLinkFor(origin, token), code: row.code, expires: row.code_expires};
-    if (row) {
-      const code = await circleCode(env, hub), expires = now() + CIRCLE_CODE_SECONDS;
-      await env.DB.prepare('UPDATE circle_links SET code = ?, code_expires = ? WHERE id = ? AND hub = ? AND circle = ?').bind(code, expires, await sha(token), hub, circle).run();
-      return {link: circleLinkFor(origin, token), code, expires};
-    }
-  }
-  return await newCircleLink(env, hub, circle, origin);
+  const row = token ? await env.DB.prepare('SELECT code, code_expires FROM circle_links WHERE id = ? AND hub = ? AND circle = ?').bind(await sha(token), hub, circle).first<{code: string; code_expires: number}>() : null;
+  return row ? {link: circleLinkFor(origin, token!), code: row.code, expires: row.code_expires} : {link: '', code: '', expires: 0};
 }
 const dropCircle = (env: Env, hub: string, id: string) => [
   env.DB.prepare('DELETE FROM circle_gates WHERE hub = ? AND circle = ?').bind(hub, id), env.DB.prepare('DELETE FROM circle_invites WHERE hub = ? AND circle = ?').bind(hub, id),
@@ -778,6 +772,7 @@ async function circleAction(request: Request, env: Env, who: Who, id: string | u
       ...memberIds.map((person, at) => env.DB.prepare('INSERT INTO circle_members (hub, circle, person, joined, position) VALUES (?, ?, ?, ?, ?)').bind(hub, cid, person, created, at)),
       ...creatorManagers.map(person => env.DB.prepare('INSERT INTO circle_managers (hub, circle, person, added) VALUES (?, ?, ?, ?)').bind(hub, cid, person, created)),
     ]);
+    await newCircleLink(env, hub, cid, origin);
     const names = new Map(memberIds.length ? (await env.DB.prepare(`SELECT id, name, json_extract(data, '$.alias') AS alias FROM people WHERE hub = ? AND left_at = 0 AND id IN (${memberIds.map(() => '?').join(',')})`).bind(hub, ...memberIds).all<{id: string; name: string; alias: string | null}>()).results.map(person => [person.id, person]) : []);
     const rows = memberIds.map(person => {const found = names.get(person); return {circle: cid, person, joined: created, name: found?.name ?? '', alias: found?.alias ?? null};});
     return {circle: circleDto({id: cid, name, login, owner: ownerId, created}, rows, creatorManagers, manager ? null : ownerId), username: login, password};

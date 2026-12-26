@@ -3874,6 +3874,12 @@ test('profile circles: a gate credential lists only its people, a person PIN is 
     // A share link lets any signed-in hub person join without exposing the hub's people; rotating the link retires the old one.
     const firstLink = await guest('GET', `/api/circles/${c1.id}/link`); assert.equal(firstLink.status, 200); assert.match(firstLink.body.link, /#\/circle\/ci[\w-]+$/); assert.match(firstLink.body.code, /^\d{6}$/);
     const firstToken = firstLink.body.link.split('/circle/')[1];
+    // Its first link was made with the circle; reading it makes or replaces nothing, and a circle with none reads as none until New link.
+    assert.deepEqual((await guest('GET', `/api/circles/${c1.id}/link`)).body, firstLink.body, 'read again: the same');
+    const kept = sql(`SELECT id, hub, circle, created, code, code_expires FROM circle_links WHERE circle = '${c1.id}'`)[0];
+    sql(`DELETE FROM circle_links WHERE circle = '${c1.id}'`);
+    assert.deepEqual((await guest('GET', `/api/circles/${c1.id}/link`)).body, {link: '', code: '', expires: 0}); assert.equal(sql(`SELECT count(*) AS n FROM circle_links WHERE circle = '${c1.id}'`)[0].n, 0, 'none made on a read');
+    sql(`INSERT INTO circle_links (id, hub, circle, created, code, code_expires) VALUES ('${kept.id}', '${kept.hub}', '${kept.circle}', ${kept.created}, '${kept.code}', ${kept.code_expires})`);
     assert.deepEqual((await benSite('POST', '/api/circles/link', {token: firstToken})).body, {circle: {id: c1.id, name: 'Test Circle'}, member: true});
     // A short-lived 6-digit join code works the same way from Connect, and a new link rotates both it and the link.
     assert.equal((await benSite('POST', '/api/circles/code', {code: 'zzzzzz'})).status, 404);
