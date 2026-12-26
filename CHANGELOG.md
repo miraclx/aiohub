@@ -13,6 +13,11 @@ Newest first. Dates are the commit dates on `main`.
 - New people and circles get a short code for an id, like a hub’s code, and a person’s page address is that code: it stays the same
   when they are renamed and shows no name. People added before keep the address they have. An address that leads to nobody says so.
   learned:D-PE-14.
+- A circle’s card now says who each of its TVs is on, for whoever manages the circle and whoever runs the hub: “On Priya now”, by the
+  name Priya chose, or “At the profile picker”. **Switch profile** beside it does what Switch profile does at the TV: it goes to
+  choosing who’s watching, still signed in to the circle, so the next person picks their profile without the circle’s password; Priya
+  stays signed in on their own devices. It’s quiet: nobody gets a notification. Everyone else in the circle still sees only whether a TV is on them.
+  learned:D-PE-10, D-PE-11.
 - Two TVs that report the same device can no longer sign each other out of a circle. Some apps tell the hub they are the same device
   from every install, and a profile picked on one TV could have taken over another TV of the circle, or your own app signing in could
   have signed a shared TV out. Each TV of a circle is now known by its own sign-in to it, so picking, switching and going back to the

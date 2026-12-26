@@ -132,7 +132,7 @@ export interface CircleMember {id: string; name: string; manager: boolean}
    their own. `seen` (when it was last used) and `picker` (at the profile picker now) for whoever manages the circle. A circle's
    `pinWaits`: a wait standing on someone's profile PIN there after wrong ones (worker/front.ts, pinOpens; learned:D-PE-9), until when,
    by person: a member's own alone, everyone's for whoever runs the hub. */
-export interface CircleTv {id: string; name: string; app: string; on?: string; last?: Record<string, number>; seen?: number; picker?: true}
+export interface CircleTv {id: string; name: string; app: string; on?: string; onName?: string; last?: Record<string, number>; seen?: number; picker?: true}
 export interface Circle {id: string; name: string; username?: string; owner: string; created: number; mine: boolean; canManage: boolean; members: CircleMember[]; invites?: {id: string; person: string; name: string; by: string; created: number}[]; tvs?: CircleTv[]; pinWaits?: Record<string, number>}
 export interface CircleInvite {id: string; circle: {id: string; name: string}; by: string; created: number}
 /* What a pick says of itself on the site: its key, kind and name, and what it came from (`why`, worded on the site, so a time reads

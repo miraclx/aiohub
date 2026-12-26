@@ -105,8 +105,8 @@ clear it from Theo’s page. At the ninth wrong PIN in a row Theo gets a notific
 hour.
 
 **Theo sees the TVs.** Under **Connect → Signed in**, after Theo’s own apps, Living room lists each TV signed in with its login: “On you
-now”, “Last on you 2 days ago” or “Not on you yet”. Nobody sees who else is on a TV. If a TV was on Theo when Theo wasn’t there,
-**Wasn’t you? Set a PIN** under it (or **Change your PIN**, with one set) opens Theo’s PIN. **Sign out** beside a TV that is on Theo sends it
+now”, “Last on you 2 days ago” or “Not on you yet”: Theo sees whether a TV is on Theo, and Nora, who manages the circle, sees who each
+is on. If a TV was on Theo when Theo wasn’t there, **Wasn’t you? Set a PIN** under it (or **Change your PIN**, with one set) opens Theo’s PIN. **Sign out** beside a TV that is on Theo sends it
 back to the circle’s profile picker, still signed in to the circle, so the next person just picks their profile. Theo signing out
 everywhere, or getting a new app password, does the same to a circle TV on Theo, and leaves a TV on anyone else as it is.
 
@@ -121,6 +121,11 @@ A device Keji signed in through the circle goes back to the circle’s profile p
 profile without signing in again; everyone else’s devices carry on. The last manager hands the role to someone before leaving, and
 when the last person leaves, the circle goes. A circle whoever runs the hub made needs no manager of its own and stays even with nobody
 in it. Keji can join again with a link or an invitation.
+
+**Nora switches the profile on the TV.** On the circle’s card, under **Signed in**, each TV says who it’s on now, by the name they
+chose: “On Priya now”, or “At the profile picker”. Priya left the TV on their profile and went to bed, so Nora presses **Switch
+profile** beside it, just as if Nora were at the TV. The TV goes to choosing who’s watching, still signed in to Living room, so the next
+person just picks their profile, and Priya stays signed in on their own devices. It’s quiet: nobody gets a notification.
 
 **Nora cuts a device off.** On the circle’s card, under **Signed in**, **Sign out** beside a TV signs it out of the circle; it can
 sign in again with the circle’s login. **Rotate** gives the circle a new password and signs out every device signed in through it. The

@@ -1363,7 +1363,12 @@ notifications, GR the source graph, AD stream addons, TS the test suite, VR the 
   with the person (out of the circle or the hub), and after half a year. Nothing of this is new data about watching: only when a
   profile was on a shared TV.
 - Code: `worker/api.ts` (tvsOf, state), `worker/front.ts` (wasOn, circleGate, gateOf, circleToken, letIn), `worker/forget.ts`,
-  `migrations/0115_circle_tvs.sql`, `src/data.ts` (CircleTv, Device), `src/pages.tsx` (Connect, CircleSheet), `tests/api.test.mjs`
+  `migrations/0115_circle_tvs.sql`, `src/data.ts` (CircleTv, Device), `src/pages.tsx` (Connect, CircleSheet), `tests/api.test.mjs`,
+  `tests/browser.mjs`
+- Amended 26 Dec, by the owner: whoever manages a circle, and whoever runs the hub, see on its card who each TV is on now, by the name
+  that person chose ("On Ada now · Used 2 hours ago", "On you now" when it is on them), or "At the profile picker": they look after its
+  TVs, and to switch the profile on one (learned:D-PE-11) they need to know whose it is. A member who does not manage it is still given
+  only their own: whether one is on them, never who else.
 - Home: [features.md](features.md), Profile circles; [PRIVACY.md](../../PRIVACY.md), What a hub keeps.
 
 ### D-PE-11 A member's own sign-outs reach only them; signing a circle TV out is whoever manages it
@@ -1380,7 +1385,18 @@ notifications, GR the source graph, AD stream addons, TS the test suite, VR the 
   altogether is for whoever manages the circle and whoever runs the hub: Sign out beside it under Signed in on the circle's card
   (`DELETE /api/circles/<id>/tvs/<ref>`); its app signs in again with the circle's login. Rotate still signs out every TV of the circle.
 - Code: `worker/api.ts` (keepCirclePicker, signedOut, circleAction, personAction, forgetCircles), `src/pages.tsx` (Connect, CircleSheet),
-  `tests/api.test.mjs`
+  `tests/api.test.mjs`, `tests/browser.mjs`
+- Amended 26 Dec, by the owner: whoever manages a circle, and whoever runs the hub, can switch the profile on one of its TVs on
+  someone without signing it out of the circle: Switch profile beside it under Signed in on the circle's card
+  (`POST /api/circles/<id>/picker/<ref>`), after "Switch profile on Den TV? Ada is on it now. It goes to choosing who’s watching.",
+  then "Den TV is choosing who’s watching". The words are the TV's own, and never name the circle: "Back to picker" said the mechanism,
+  and "Take Ada off Den TV" read like taking Ada out of the circle (owner, 26 Dec). It is exactly what that person's own Sign out on the TV does (keepCirclePicker): the TV keeps the circle login and its handle,
+  anyone in the circle picks their profile there without the circle's password, when it was last on them is kept, and their own apps stay
+  signed in. A member who does not manage the circle is refused (403), even for a TV on them (their own Sign out is theirs); one at the
+  picker already is 409. The person whose profile it was is not told: it is what anyone at the TV does with Switch profile, which tells nobody, it
+  takes nothing of theirs away (their other devices, their PIN and their place in the circle stay), and a notice that someone moved them
+  off a shared TV would read as a warning about something ordinary. Someone who should not be on the TV at all is a PIN's job
+  (learned:D-PE-9), and is said by "Your Profile Was Opened" when they turn it on (learned:D-NT-4).
 - Home: [features.md](features.md), Profile circles.
 
 ### D-PE-12 Circles the hub made stay the hub's

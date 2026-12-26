@@ -656,16 +656,16 @@ async function circleIn(env: Env, hub: string, got: {row: CircleRow; managers: s
 /* A circle's TVs, as each viewer is shown them (owner, 25 Dec: learned:D-PE-10): every line signed in with its login, on someone or waiting
    at its picker, by its handle (`ref`), most lately used first. A member is told whether one is on them now (`on`, their own id) and when
    it last was (`last`, theirs alone), never who else uses it or when; whoever manages the circle is told too when each was last used
-   (`seen`) and which wait at the picker; whoever runs the hub (`mine` null) is told who is on each and when each person last was, as
-   their Connect pages say it. */
+   (`seen`), which wait at the picker, and who is on each now (`on`, with their chosen name, `onName`: owner, 26 Dec, for Switch profile
+   on its card); whoever runs the hub (`mine` null) is told that and when each person last was, as their Connect pages say it. */
 type TvRow = {circle: string; ref: string; name: string; app: string; seen: number; person: string};
-const tvsOf = (rows: TvRow[], seen: {circle: string; tv: string; person: string; at: number}[], mine: string | null | undefined) => (circle: string, manages: boolean) => {
+const tvsOf = (rows: TvRow[], seen: {circle: string; tv: string; person: string; at: number}[], mine: string | null | undefined, names: (circle: string, person: string) => string | undefined) => (circle: string, manages: boolean) => {
   const lines = new Map<string, TvRow>();
   for (const row of rows) if (row.circle === circle && (!lines.has(row.ref) || row.person)) lines.set(row.ref, row);
   return [...lines.values()].map(row => {
     const was = seen.filter(one => one.circle === circle && one.tv === row.ref), used = Math.max(row.seen, ...was.map(one => one.at)), own = was.filter(one => mine == null || one.person === mine);
-    const on = row.person && (mine == null || row.person === mine) ? row.person : '';
-    return {used, tv: {id: row.ref, name: row.name || 'A device', app: row.app || 'Player app', ...(on ? {on} : {}), ...(own.length ? {last: Object.fromEntries(own.map(one => [one.person, one.at]))} : {}),
+    const on = row.person && (mine == null || manages || row.person === mine) ? row.person : '', onName = on && manages ? names(circle, on) : undefined;
+    return {used, tv: {id: row.ref, name: row.name || 'A device', app: row.app || 'Player app', ...(on ? {on} : {}), ...(onName ? {onName} : {}), ...(own.length ? {last: Object.fromEntries(own.map(one => [one.person, one.at]))} : {}),
       ...(manages && used > 0 ? {seen: used} : {}), ...(manages && !row.person ? {picker: true as const} : {})}};
   }).sort((a, b) => b.used - a.used || a.tv.name.localeCompare(b.tv.name)).map(one => one.tv);
 };
@@ -930,6 +930,16 @@ async function circleAction(request: Request, env: Env, who: Who, id: string | u
     if (!done[0].meta.changes && !done[1].meta.changes) bad(404, 'That TV is signed out of this circle already.');
     return {};
   }
+  /* Switch profile on one of the circle's TVs, from its card: it goes back to its profile picker, choosing who's watching (owner, 26 Dec:
+     learned:D-PE-11): whoever manages it, or whoever runs the hub. It is what their own Sign out on it does (keepCirclePicker): the TV stays signed in to the circle, and they stay signed in
+     everywhere else. They are not told: it is someone at the TV pressing Switch profile, from the card instead. */
+  if (action === 'picker' && rest && method === 'POST') {
+    if (!canManage) bad(403, 'Only whoever manages this circle can switch the profile on its TVs.');
+    const on = await env.DB.prepare("SELECT person FROM devices WHERE hub = ? AND circle = ? AND ref = ? AND person <> ''").bind(hub, id, rest).first<{person: string}>();
+    if (!on) return await env.DB.prepare('SELECT 1 FROM circle_gates WHERE hub = ? AND circle = ? AND ref = ?').bind(hub, id, rest).first() ? bad(409, 'That TV is at the profile picker already.') : bad(404, 'That TV is signed out of this circle already.');
+    await env.DB.batch(await keepCirclePicker(env, hub, on.person, {circle: id, ref: rest}));
+    return {};
+  }
   if (action === 'rotate' && method === 'POST') {
     if (!canManage) bad(403, 'Only whoever manages this circle can rotate this circle’s credentials.');
     return await rotateCircle(env, hub, row);
@@ -1149,7 +1159,8 @@ async function state(env: Env, given: Who) {
   const allMembers = memberRows.results as CircleMemberRow[], allManagers = managerRows.results as {circle: string; person: string}[], allInvites = inviteRows.results as CircleInviteRow[];
   const managersFor = (circle: string) => allManagers.filter(manager => manager.circle === circle).map(manager => manager.person);
   const shownCircles = allCircles.filter(row => circleVisible(row, allMembers.filter(member => member.circle === row.id), mine) || (!!mine && managersFor(row.id).includes(mine)));
-  const tvsIn = tvsOf(tvRows.results as TvRow[], tvSeenRows.results as {circle: string; tv: string; person: string; at: number}[], mine);
+  const tvsIn = tvsOf(tvRows.results as TvRow[], tvSeenRows.results as {circle: string; tv: string; person: string; at: number}[], mine,
+    (circle, person) => (one => one ? chosenName(one.name, one.alias) : undefined)(allMembers.find(member => member.circle === circle && member.person === person)));
   // A wait standing on someone's profile in a circle: until when (unix seconds), by person; a member is given only their own.
   const waitsIn = (circle: string) => Object.fromEntries((pinWaitRows.results as {circle: string; person: string; count: number; reset: number}[]).filter(one => one.circle === circle)
     .map(one => [one.person, one.reset - PIN_FORGET + pinWait(one.count)] as const).filter(([, until]) => until > now()));

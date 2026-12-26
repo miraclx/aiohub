@@ -198,8 +198,9 @@ shares](first-day.md#a-tv-the-family-shares)). You manage every circle under **P
 without an invitation. When you remove someone from the hub, the circle TVs on them go back to the profile picker. A circle they
 managed keeps its other managers; one you made stays yours, with only their role gone; one a member made passes to whoever has been in
 it longest, who gets a notification, or goes if nobody is left. A person’s Connect lists each circle’s TVs apart from their own apps,
-with when each is or was on them; **Sign out** there sends a TV on them back to the picker, and **Sign out** on the circle’s card signs
-a TV out of the circle. You see whether someone has a profile PIN and can set, replace or remove it, but never see the PIN itself.
+with when each is or was on them; **Sign out** there sends a TV on them back to the picker. The circle’s card shows you, and whoever
+manages the circle, who each TV is on now; **Switch profile** there sends one to choosing who’s watching the same way, and
+**Sign out** signs a TV out of the circle. You see whether someone has a profile PIN and can set, replace or remove it, but never see the PIN itself.
 When wrong PINs have put their profile in a wait, their Connect says so beside the circle, and **Clear it** ends it. A
 person’s chosen display name shows only to them, and beside their name for you.
 

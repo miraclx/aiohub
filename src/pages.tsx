@@ -2,7 +2,7 @@ import {Fragment, useEffect, useRef, useState} from 'react';
 import type {FormEvent, KeyboardEvent, ReactNode} from 'react';
 import {QRCodeSVG} from 'qrcode.react';
 import {ACCENTS, SAMPLE, backgroundNotes, defaultAddons, startsOn, switchesOf, TROUBLE_QUIET, FOR_YOU_KINDS, said, budgetOf, shareLimit, KEEPS_ROWS, isPlace, orderOf, allServices, signUp, defaultRows, defaultSettings, groupRows, isTrakt, newPerson, placed, TRAKT_IDS, withKids, withForYou, START, anyChange, groupChanges, hubChanges, hubHome, ownChanges, placedAfter, whence, onceOn, quietOf, sharesOn, personRows, fromShare, linkedOf, needOf, waitingRows, resolve, slug, traktRows, pillOf, SHELF_TITLES, watchedReach, watchedTitles} from './data';
-import type {Accent, Circle, Device, Group, HomeChange, Hub, Level, Person, Settings} from './data';
+import type {Accent, Circle, CircleTv, Device, Group, HomeChange, Hub, Level, Person, Settings} from './data';
 import {waitsOf} from './graph';
 import type {NodeId} from './graph';
 import {Activity, PeoplePick, daysAgo, heardNow, span, weeksInBrief} from './activity';
@@ -474,8 +474,14 @@ function CircleSheet({page, circle, person, own = false, manager = false, onClos
   };
   // (A circle the hub made needs no manager of its own: whoever runs the hub manages it. learned:D-PE-12)
   const managerCount = circle.members.filter(member => member.manager).length, lastManager = circle.owner !== '#hub' && managerCount <= 1;
-  // Its TVs, for whoever manages it: each signed out of the circle altogether here (learned:D-PE-11).
+  // Its TVs, for whoever manages it: who each is on now, Switch profile on one (it goes to choosing who’s watching, as the TV’s own
+  // Switch profile does), or one signed out of the circle altogether here (learned:D-PE-10, D-PE-11).
   const tvs = canManage ? circle.tvs ?? [] : [];
+  // (On the viewer themselves, "you": only on their own page; whoever runs the hub sees each person by name.)
+  const onMe = (tv: CircleTv) => !!own && !!tv.on && tv.on === person?.id;
+  const onNow = (tv: CircleTv) => onMe(tv) ? 'On you now' : tv.on ? `On ${tv.onName ?? 'someone'} now` : tv.picker ? 'At the profile picker' : 'In use';
+  const tvSaid = (tv: CircleTv) => tv.on && tv.seen ? `${onNow(tv)} · Used ${agoSaid(tv.seen)}` : onNow(tv);
+  const switchProfile = (tv: CircleTv) => setAsk({title: `Switch profile on ${tv.name}?`, body: `${onMe(tv) ? 'You’re' : `${tv.onName ?? 'Someone'} is`} on it now. It goes to choosing who’s watching.`, action: 'Switch profile', yes: () => act(live.call('POST', `${at}/picker/${encodeURIComponent(tv.id)}`, {}), `${tv.name} is choosing who’s watching`)});
   const signTvOut = (tv: {id: string; name: string}) => setAsk({title: `Sign ${tv.name} out of ${circle.name}?`, body: `${tv.name} has to sign in again with ${circle.name}’s login before anyone can pick a profile on it. Anyone who knows the circle’s password can sign it in again; Rotate changes the password.`, action: 'Sign out', yes: () => act(live.call('DELETE', `${at}/tvs/${encodeURIComponent(tv.id)}`), `${tv.name} signed out of ${circle.name}`)});
   const selfMember = own && person ? circle.members.find(member => member.id === person.id) : undefined;
   const leaveBlocked = !!selfMember?.manager && lastManager && circle.members.length > 1;
@@ -506,8 +512,9 @@ function CircleSheet({page, circle, person, own = false, manager = false, onClos
           <QuickConnect page={page} person={person} own={own} circle={circle}/>
           {canManage && <>
             <h3 className="sheet-sub">Signed in</h3>
-            {tvs.length ? <ul className="feed circle-tvs">{tvs.map(tv => <li key={tv.id}><div className="quiet-name"><strong>{tv.name}</strong><small>{tv.app} · {tv.picker ? 'At the profile picker' : tv.seen ? `Used ${agoSaid(tv.seen)}` : 'In use'}</small></div>
-              <button type="button" className="ghost small" disabled={busy} aria-label={`Sign ${tv.name} out of ${circle.name}`} onClick={() => signTvOut(tv)}>Sign out</button></li>)}</ul>
+            {tvs.length ? <ul className="feed circle-tvs">{tvs.map(tv => <li key={tv.id}><div className="quiet-name"><strong>{tv.name}</strong><small>{tv.app} · {tvSaid(tv)}</small></div>
+              <div className="row-actions">{tv.on && <button type="button" className="ghost small" disabled={busy} aria-label={`Switch profile on ${tv.name}`} onClick={() => switchProfile(tv)}>Switch profile</button>}
+              <button type="button" className="ghost small" disabled={busy} aria-label={`Sign ${tv.name} out of ${circle.name}`} onClick={() => signTvOut(tv)}>Sign out</button></div></li>)}</ul>
               : <p className="muted small">No TV is signed in with this circle’s login yet.</p>}
           </>}
           {manager ? <>

@@ -3724,8 +3724,22 @@ await nobody.getByText('It signs in as Ada Two in a few seconds.', {exact: true}
   await toast(owner).filter({hasText: 'Profile PIN removed'}).waitFor();
   await managerPin.getByLabel('Profile PIN').fill('1357'); await managerPin.getByRole('button', {name: 'Set', exact: true}).click();
   await toast(owner).filter({hasText: 'Profile PIN set'}).waitFor(); await managerPin.getByRole('button', {name: 'Manage', exact: true}).waitFor();
+  // A TV of the circle on Bo (written in straight, as above): its card says who it is on now, and Switch profile sends it to
+  // choosing who's watching, still signed in to the circle (learned:D-PE-10, D-PE-11).
+  const famIds = sqlLocal("SELECT hub, id FROM circles WHERE name = 'Family TV'")[0].results[0];
+  sqlLocal(`INSERT INTO devices (id, ref, hub, person, device, app, name, seen, created, circle) VALUES ('browser-circle-tv3', 'browsertv0000003', '${famIds.hub}', 'bo', 'browser-circle-tv3', 'AIOStreams', 'Porch TV', unixepoch(), unixepoch(), '${famIds.id}')`);
+  await owner.reload(); await owner.getByRole('heading', {name: 'Connect', exact: true}).waitFor();
   assert.equal(await owner.getByLabel('Circle on the TV').count(), 0); await owner.locator('.accounts li', {hasText: 'Family TV'}).getByRole('button', {name: 'Open Family TV'}).click();
   const adminSheet = owner.getByRole('dialog', {name: 'Family TV'}); await adminSheet.waitFor(); await adminSheet.locator('.creds code').filter({hasText: /^circle-family-tv$/}).waitFor(); await adminSheet.getByRole('button', {name: 'Rotate', exact: true}).waitFor(); await adminSheet.getByRole('heading', {name: 'Cleanup', exact: true}).waitFor();
+  {
+    const porch = adminSheet.locator('.circle-tvs li', {hasText: 'Porch TV'}); await porch.getByText(/^AIOStreams · On Bo now · Used /).waitFor(); // (when: the page goes by the run's clock, which may be shifted; unixepoch() above is not)
+    await porch.getByRole('button', {name: 'Switch profile on Porch TV', exact: true}).click(); const sure = owner.getByRole('dialog', {name: 'Switch profile on Porch TV?'});
+    await sure.getByText('Bo is on it now. It goes to choosing who’s watching.', {exact: true}).waitFor();
+    await sure.getByRole('button', {name: 'Switch profile', exact: true}).click(); await toast(owner).filter({hasText: 'Porch TV is choosing who’s watching'}).waitFor();
+    await porch.getByText('AIOStreams · At the profile picker', {exact: true}).waitFor(); assert.equal(await porch.getByRole('button', {name: /^Switch profile/}).count(), 0, 'at the picker: no profile to switch');
+    assert.deepEqual(sqlLocal("SELECT (SELECT count(*) FROM devices WHERE id = 'browser-circle-tv3') AS line, (SELECT count(*) FROM circle_gates WHERE id = 'browser-circle-tv3' AND ref = 'browsertv0000003') AS gate")[0].results, [{line: 0, gate: 1}]);
+    sqlLocal("DELETE FROM circle_gates WHERE id = 'browser-circle-tv3'; DELETE FROM circle_seen WHERE tv = 'browsertv0000003'");
+  }
   await adminSheet.getByRole('radio', {name: 'People', exact: true}).click(); await adminSheet.getByRole('heading', {name: 'Invite people', exact: true}).waitFor();
   if (shots) {await owner.setViewportSize({width: 1280, height: 900}); await owner.waitForTimeout(250); await owner.screenshot({path: `${shots}/circle-admin-sheet-wide.png`}); await owner.setViewportSize({width: 390, height: 844});}
   await adminSheet.getByRole('button', {name: 'Remove Bo from Family TV'}).click(); const removeAsk = owner.getByRole('dialog', {name: 'Remove Bo from Family TV?'}); await removeAsk.getByRole('button', {name: 'Remove'}).click(); await toast(owner).filter({hasText: 'Bo removed from Family TV'}).waitFor();

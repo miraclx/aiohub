@@ -435,8 +435,9 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](../c
   keeps roster/picker answers (`/AIOStreams/Users`, `/AIOStreams/Token`, `/Users/Me` and empty GETs/204 writes) and stays in the circle
   picker instead of signing out, while other members' devices and gates are untouched. A member's own sign-outs (Sign out on a device,
   `POST /api/people/:id/signout`, a new app password, leaving the hub) do the same to a circle TV on them now, and leave one on anyone
-  else (learned:D-PE-11); whoever manages a circle signs one of its TVs out of it altogether (`DELETE /api/circles/:id/tvs/:ref`), and
-  Rotate signs out them all. A TV keeps its handle (`ref`) from its first sign-in to the circle on, through every wait at the picker
+  else (learned:D-PE-11); whoever manages a circle switches the profile on one of its TVs the same way (Switch profile: it goes to choosing
+  who's watching, still signed in to the circle, nobody told) (`POST /api/circles/:id/picker/:ref`; 403 for a member, 409 at the picker already), or signs one out of it
+  altogether (`DELETE /api/circles/:id/tvs/:ref`), and Rotate signs out them all. A TV keeps its handle (`ref`) from its first sign-in to the circle on, through every wait at the picker
   (`circle_gates.ref`). When the last manager of a circle a member made is removed from the hub, it passes to the member in it longest
   (earliest `joined`), who is told; one the hub made (`#hub`) is never handed down and needs no manager of its own (learned:D-PE-12). The last
   member leaving deletes a member's circle; a hub's stays. Wrong profile PINs wait longer each time after five free ones (1, 5, 15, then
@@ -444,7 +445,8 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](../c
   Connect or whoever runs the hub's (`DELETE /api/people/:id/pin-tries/:circle`; the circle's `pinWaits` in the state); never a lock, and
   told once at the 9th (learned:D-PE-9). Each member's Connect lists the circle's TVs (the circle's `tvs` in the state) under Signed in,
   apart from their own apps, as on them now, last on them (`circle_seen`, with a quiet "Wasn’t you? Set a PIN" or "Change your PIN"
-  link to their PIN) or not yet, never who else (learned:D-PE-10). Members
+  link to their PIN) or not yet, never who else (learned:D-PE-10). The circle's card shows whoever manages it, and whoever runs the hub,
+  who each TV is on now by their chosen name (`on` and `onName` in its `tvs`) or that it waits at the picker. Members
   see the circle’s credentials from **Connect** later; each login/Quick Connect block is per login and per circle (no circle dropdown).
   Quick Connect for a circle approves one profile in it (`POST /api/people/:id/quick` with the circle): no profile PIN is asked because
   the site session authenticated the approver; the resulting person token carries the circle so switching inside it stays within its roster. The manager can make circles they run (`owner` `#hub`, no person owner), manage every circle at will, and reorder

@@ -3938,18 +3938,20 @@ test('circle PINs: five wrong ones free, then waits longer each time, counted ac
     const on2 = await pick(tv2, 'tvs-2', adaJf, '246810'); assert.equal(on2.status, 200); await idle();
     assert.deepEqual(opens(), [{title: 'Your Profile Was Opened', body: 'On Attic TV, in Den. Wasn’t you? Change your PIN in Connect.', open: '#/me/connect'}]);
     from = pushed().length; assert.equal((await pick(on1.body.AccessToken, 'tvs-1', adaJf, '246810')).status, 200); await idle(); assert.deepEqual(opens(), [], 'on her already: nothing');
-    let adaTv1 = on1.body.AccessToken; const tv2Token = on2.body.AccessToken;
+    let adaTv1 = on1.body.AccessToken, tv2Token = on2.body.AccessToken;
     assert.equal((await pick(tv2Token, 'tvs-2', benJf)).status, 200, 'Ben, with no PIN, picked on the same TV');
     const line = device => sql(`SELECT id, ref, person, circle FROM devices WHERE device = '${device}'`), ref1 = line('tvs-1')[0].ref, ref2 = line('tvs-2')[0].ref;
     assert.equal(ref2, gateRef, 'a TV picked from its picker keeps the handle it signed in to the circle with');
     // 2. Connect: each member sees the circle's TVs, apart from their own sign-ins, as on them now, last on them, or not yet; nothing of anyone else.
+    // Whoever runs the hub sees who is on each now, by the name they chose (Ben goes by Benny here).
+    assert.equal((await ben.ask('PUT', '/api/people/ben/alias', {name: 'Benny'})).status, 200);
     const denOf = async ask => (await ask('GET', '/api/state')).body.hub.circles.find(circle => circle.id === den.id);
     // (By name: two used within the same second come in either order.)
     const shape = tvs => tvs.map(tv => ({...tv, ...(tv.last ? {last: Object.keys(tv.last)} : {}), ...(tv.seen ? {seen: 'yes'} : {})})).sort((a, b) => a.name.localeCompare(b.name));
     assert.deepEqual(shape((await denOf(guest)).tvs), [{id: ref2, name: 'Attic TV', app: 'AIOStreams', last: ['ada']}, {id: ref1, name: 'Den TV', app: 'AIOStreams', on: 'ada'}]);
     assert.deepEqual(shape((await denOf(ben.ask)).tvs), [{id: ref2, name: 'Attic TV', app: 'AIOStreams', on: 'ben'}, {id: ref1, name: 'Den TV', app: 'AIOStreams'}]);
     assert.ok(!JSON.stringify((await denOf(ben.ask)).tvs).includes('ada'), 'never who else is on a TV, or when');
-    assert.deepEqual(shape((await denOf(owner)).tvs), [{id: ref2, name: 'Attic TV', app: 'AIOStreams', on: 'ben', last: ['ada'], seen: 'yes'}, {id: ref1, name: 'Den TV', app: 'AIOStreams', on: 'ada', seen: 'yes'}]);
+    assert.deepEqual(shape((await denOf(owner)).tvs), [{id: ref2, name: 'Attic TV', app: 'AIOStreams', on: 'ben', onName: 'Benny', last: ['ada'], seen: 'yes'}, {id: ref1, name: 'Den TV', app: 'AIOStreams', on: 'ada', onName: 'Ada L', seen: 'yes'}]);
     assert.ok(Math.abs((await denOf(guest)).tvs[0].last.ada - Math.floor(Date.now() / 1000)) < 30);
     assert.deepEqual((await guest('GET', '/api/state')).body.hub.people[0].devices.filter(device => device.circle).map(device => [device.id, device.circle]), [[ref1, den.id]]);
     // 3. Her own sign-outs reach only her: Sign out on the TV that is on Ben changes nothing; on the one on her, it goes back to the picker.
@@ -3979,7 +3981,27 @@ test('circle PINs: five wrong ones free, then waits longer each time, counted ac
     assert.equal((await ben.ask('DELETE', `/api/circles/${den.id}/tvs/${ref2}`)).status, 403);
     from = pushed().length; assert.equal((await owner('POST', `/api/circles/${den.id}/managers`, {person: 'ada'})).status, 200); assert.equal((await owner('POST', `/api/circles/${den.id}/managers`, {person: 'ada'})).status, 200);
     assert.deepEqual(saidTo(from, 'Circle Manager'), [{title: 'Circle Manager', body: 'Whoever runs the hub made you a manager of Den. Open it under Connect to invite people or sign its TVs out.', open: '#/me/connect'}], 'once');
-    assert.deepEqual(shape((await denOf(guest)).tvs), [{id: ref2, name: 'Attic TV', app: 'AIOStreams', last: ['ada'], seen: 'yes'}, {id: ref1, name: 'Den TV', app: 'AIOStreams', on: 'ada', last: ['ada'], seen: 'yes'}], 'managing: when each was used, still not who');
+    assert.deepEqual(shape((await denOf(guest)).tvs), [{id: ref2, name: 'Attic TV', app: 'AIOStreams', on: 'ben', onName: 'Benny', last: ['ada'], seen: 'yes'}, {id: ref1, name: 'Den TV', app: 'AIOStreams', on: 'ada', onName: 'Ada L', last: ['ada'], seen: 'yes'}], 'managing: when each was used, and who is on each now, by their chosen name');
+    assert.ok(!JSON.stringify((await denOf(ben.ask)).tvs).includes('ada'), 'a member still never sees who else is on a TV');
+    // Switch profile on a circle TV (learned:D-PE-11): whoever manages the circle, or whoever runs the hub, sends it back to its picker, as
+    // their own Sign out on it would: still signed in to the circle, so they pick again without its password, and signed in everywhere else.
+    // Ben, a member, may not; nor is he told.
+    const benOwn = () => sql("SELECT id FROM devices WHERE person = 'ben' AND circle = '' ORDER BY id"), benHad = benOwn(), notes = () => sql(`SELECT count(*) AS n FROM notes_sent WHERE hub = '${hubId}'`);
+    assert.equal((await ben.ask('POST', `/api/circles/${den.id}/picker/${ref2}`, {})).status, 403); assert.deepEqual(line('tvs-2').map(one => one.person), ['ben']);
+    const backAt = async (ask, by) => {
+      const notesHad = notes(); from = pushed().length;
+      assert.equal((await ask('POST', `/api/circles/${den.id}/picker/${ref2}`, {})).status, 200, by); assert.deepEqual(line('tvs-2'), [], by);
+      assert.deepEqual(sql(`SELECT circle, ref FROM circle_gates WHERE id = '${createHash('sha256').update(tv2Token).digest('hex')}'`), [{circle: den.id, ref: ref2}], by);
+      const roster = await call('GET', '/AIOStreams/Users', undefined, tv2Token, 'tvs-2'); assert.equal(roster.status, 200, by); assert.match((await call('GET', '/Users/Me', undefined, tv2Token, 'tvs-2')).body.Id, /^circle-/, by);
+      assert.equal((await ask('POST', `/api/circles/${den.id}/picker/${ref2}`, {})).status, 409, `${by}: at the picker already`);
+      await idle(); assert.deepEqual(notes(), notesHad, `${by}: nobody is told`); assert.equal(pushed().length, from, `${by}: nothing is sent`);
+      assert.equal(shape((await denOf(ask)).tvs).find(tv => tv.id === ref2).picker, true, by); assert.ok(Object.keys((await denOf(owner)).tvs.find(tv => tv.id === ref2).last).includes('ben'), `${by}: when it was last on him is kept`);
+      const got = await pick(tv2Token, 'tvs-2', benJf); assert.equal(got.status, 200, `${by}: picked again with no circle password`); tv2Token = got.body.AccessToken;
+      assert.deepEqual(line('tvs-2').map(one => [one.ref, one.person]), [[ref2, 'ben']], by);
+    };
+    await backAt(guest, 'a circle manager'); await backAt(owner, 'whoever runs the hub');
+    assert.deepEqual(benOwn(), benHad, 'his own apps stay signed in');
+    assert.equal((await guest('POST', `/api/circles/${den.id}/picker/nope`, {})).status, 404);
     assert.equal((await guest('DELETE', `/api/circles/${den.id}/tvs/${ref2}`)).status, 200); assert.deepEqual(line('tvs-2'), []);
     assert.equal((await call('GET', '/Users/Me', undefined, tv2Token, 'tvs-2')).status, 401, 'signed out of the circle'); assert.equal((await guest('DELETE', `/api/circles/${den.id}/tvs/${ref2}`)).status, 404);
     assert.deepEqual(sql(`SELECT count(*) AS n FROM circle_seen WHERE hub = '${hubId}' AND tv = '${ref2}'`), [{n: 0}]);
@@ -4004,6 +4026,7 @@ test('circle PINs: five wrong ones free, then waits longer each time, counted ac
     // The hub's circle with nobody left in it stays too.
     assert.equal((await owner('DELETE', `/api/circles/${porch.id}/members/eli`)).status, 200); assert.deepEqual(sql(`SELECT count(*) AS n FROM circles WHERE hub = '${hubId}' AND id = '${porch.id}'`), [{n: 1}]);
   } finally {
+    await ben.ask('PUT', '/api/people/ben/alias', {name: ''}).catch(() => {});
     for (const id of circles) await owner('DELETE', `/api/circles/${id}`).catch(() => {});
     for (const id of people) await owner('DELETE', `/api/people/${id}`).catch(() => {});
     const value = one => one === null ? 'NULL' : typeof one === 'number' ? one : `'${String(one).replaceAll("'", "''")}'`;
