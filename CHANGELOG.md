@@ -4,6 +4,12 @@ Newest first. Dates are the commit dates on `main`.
 
 ## 2026-12-26
 
+- Giving someone a display name straight after adding them could fail with “This person is gone”: the name reached the hub before
+  they did. Whatever you do on a page now reaches the hub after everything that page is still saving, in the order you did it. If one
+  of those saves fails, what you did after it isn’t sent, and the message says why. Apps still catching up don’t hold anything up.
+  learned:L-PE-01.
+- While the hub is updating, the site says “Back in a minute. The hub is updating. This page comes back by itself.” and apps are
+  told “The hub is updating. Back in a minute.”
 - A clear-out of what the hub kept for its own earlier versions. Only your hub runs it and it is on the latest, so the code that
   carried older data, pages and app setups forward has done its job and is gone. You won’t see a difference; the hub has less to read
   and less that can go wrong:

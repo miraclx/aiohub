@@ -41,7 +41,7 @@ function useCreds({live}: PageProps, person: Person): [Creds | null, () => void]
   const [creds, setCreds] = useState<{id: string; creds: Creds} | null>(null), [turn, setTurn] = useState(0);
   useEffect(() => {
     let on = true;
-    void live.settled().then(() => live.call<Creds>('GET', `/api/people/${person.id}/signin`)).then(found => {if (on) setCreds({id: person.id, creds: found});}, () => {});
+    void live.call<Creds>('GET', `/api/people/${person.id}/signin`).then(found => {if (on) setCreds({id: person.id, creds: found});}, () => {});
     return () => {on = false;};
   }, [live, person.id, turn]);
   return [creds?.id === person.id ? creds.creds : null, () => setTurn(turn + 1)];

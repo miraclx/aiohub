@@ -9,8 +9,8 @@ is run, how it was tried first on a copy, what happens to the old ids after, and
 Whoever runs the hub runs `node scripts/move-ids.mjs https://<the site>` and types the manager's username and password. The script
 says how many people, groups and circles there are to move and starts once they type `move`. Then:
 
-1. **The hub goes down** (`hubs.down`, migration 0119). Player apps get 503 with `Retry-After: 30`; the site shows "Back in a minute"
-   and loads afresh once the hub answers again; AIOMetadata's calls for rows and streams get the same 503; the background work does
+1. **The hub goes down** (`hubs.down`, migration 0119). Player apps get 503 with `Retry-After: 30` and "The hub is updating. Back in a minute."; the site shows
+   "Back in a minute" ("The hub is updating. This page comes back by itself.") and loads afresh once the hub answers again; AIOMetadata's calls for rows and streams get the same 503; the background work does
    not take its lease; failover leaves the hub alone. The switch lapses by itself ten minutes after the last step, so a run stopped
    halfway never leaves the hub down for good.
 2. **Work already under way finishes** (75 seconds), and the move takes the background work's lease and holds it to the end.

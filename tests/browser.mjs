@@ -1913,6 +1913,39 @@ await owner.goto(BASE + '/#/person/kit/settings'); await owner.getByText('Family
 await owner.getByRole('link', {name: 'Open link'}).click(); await owner.waitForURL(/#\/me/); await owner.getByRole('heading', {name: 'Kit', exact: true}).waitFor(); assert.equal(await owner.getByLabel('Password').count(), 0);
 await owner.getByRole('button', {name: 'Back to manager'}).click(); await owner.getByText('Add someone to Family').waitFor(); await owner.goto(BASE + '/#/person/kit/settings'); await owner.getByText('Family · joined').waitFor();
 assert.equal(await owner.evaluate(async () => (await fetch('/api/people/kit', {method: 'DELETE'})).status), 200); await owner.goto(BASE + '/#/'); await owner.reload(); await owner.getByText('Add someone to Family').waitFor();
+// Someone added and named at once: the name waits for the save that adds them, however slow (on 26 Dec it reached the hub first and
+// was refused, "This person is gone": learned:L-PE-01). Neither waits for the apps catching up, which can fail with the person saved.
+{
+  const later = ms => new Promise(done => setTimeout(done, ms)), sayAfter = 'So this wasn’t sent either.';
+  let created = 0, failing = false, letSync; const named = [], syncHeld = new Promise(done => {letSync = done;});
+  const slowAdd = async route => {
+    if (route.request().method() !== 'PUT') return route.continue();
+    await later(3000);
+    if (failing) return route.fulfill({status: 500, json: {message: 'Something went wrong here. Try again in a moment.'}});
+    const got = await route.fetch(); created++; await route.fulfill({response: got});
+  };
+  const naming = async route => {const got = await route.fetch(); named.push({saved: created > 0, status: got.status()}); await route.fulfill({response: got});};
+  const appsFail = async route => {await syncHeld; await route.fulfill({json: {state: 'error', message: 'AIOStreams did not answer. Your changes are saved here and will be sent on the next try.'}}).catch(() => {});};
+  await owner.route('**/api/people/*', slowAdd); await owner.route('**/api/people/*/alias', naming); await owner.route('**/api/sync', appsFail);
+  const addAndName = async (name, alias) => {
+    await owner.getByText('Add someone to Family').click(); await owner.getByLabel('Their name').fill(name); await owner.getByRole('button', {name: 'Add and get link'}).click();
+    await owner.getByRole('heading', {name, exact: true}).waitFor(); const id = new URL(owner.url()).hash.split('/')[2];
+    await owner.getByRole('button', {name: 'Edit display name'}).click(); const field = owner.getByLabel('Display name', {exact: true}); await field.fill(alias); await field.blur();
+    return id;
+  };
+  const marlo = await addAndName('Marlo', 'Mars'); await toast(owner).filter({hasText: 'Display name saved'}).waitFor();
+  assert.deepEqual(named, [{saved: true, status: 200}], 'the name went once Marlo was saved, and was taken');
+  assert.equal((await stateOf(owner)).people.find(person => person.id === marlo)?.alias, 'Mars');
+  // The apps were still catching up all along, and fail now: Marlo stays saved, and so does the name.
+  letSync(); await owner.locator('.toast .apps').filter({hasText: 'AIOStreams did not answer'}).waitFor();
+  assert.equal((await stateOf(owner)).people.find(person => person.id === marlo)?.alias, 'Mars');
+  // The save that adds someone fails: the name is about nobody the hub holds, so it is not sent, and the page says why.
+  await owner.goto(BASE + '/#/'); failing = true; named.length = 0;
+  await addAndName('Tamsin', 'Tam'); await toast(owner).filter({hasText: `Something went wrong here. Try again in a moment. ${sayAfter}`}).waitFor();
+  assert.deepEqual(named, [], 'no name sent for someone never saved'); assert.ok(!(await stateOf(owner)).people.some(person => person.name === 'Tamsin'));
+  await owner.unroute('**/api/people/*', slowAdd); await owner.unroute('**/api/people/*/alias', naming); await owner.unroute('**/api/sync', appsFail);
+  assert.equal(await owner.evaluate(async id => (await fetch(`/api/people/${id}`, {method: 'DELETE'})).status, marlo), 200); await owner.goto(BASE + '/#/'); await owner.reload(); await owner.getByText('Add someone to Family').waitFor();
+}
 // Her rows' posters stay on her page: the hub's Home shows only blanks where her Trakt rows would go.
 await owner.goto(BASE + '/#/hub'); await owner.locator('.rows .row.later').first().waitFor(); assert.equal(await owner.locator('.rows .row.later .posters span:not(.blank)').count(), 0);
 // Watched titles, one choice of three, each saying what it does and what never leaves anything out (docs/dev/rows.md). The hub's is

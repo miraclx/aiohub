@@ -131,6 +131,8 @@ function Hubbed() {
         if (result?.state === 'ok' || result?.state === 'partial') window.dispatchEvent(new Event('aiohub-synced'));
       })();
     };
+    // Saves that failed so far, and the last one's reason: a call the page makes itself checks them (`after`, below).
+    let failed = 0, why = '';
     const drain = async () => {
       let sent = false;
       for (;;) {
@@ -143,15 +145,24 @@ function Hubbed() {
             const answer = await call<{v?: number}>(job.method, job.path, job.body);
             settle(saved.current, job, answer.v, sending);
             if (shown.current) {const next = structuredClone(shown.current); settle(next, job, answer.v); show(next);}
-          } catch (error) {toast((error as Error).message, true); await load(true); return;}
+          } catch (error) {failed++; why = (error as Error).message; toast(why, true); await load(true); return;}
         }
       }
       // Saved. The apps follow in the background; the next change does not wait for them.
       if (sent) void apps();
     };
     const settled = () => {clearTimeout(timer.current); return queue.current = queue.current.then(drain);};
+    /* A call the page makes itself (a display name, a picture, a PIN, a read) goes after every save the page has made or is making,
+       so the hub hears them in the order they were made: it may be about what only that save writes, someone added a moment ago and
+       named at once (learned:L-PE-01). Should one of those saves fail, the call may be about what it was writing, so it is not sent,
+       and says why. The apps catching up after a save are not waited for: what they are sent is already saved. */
+    const after = async <T = Record<string, unknown>,>(method: string, path: string, body?: unknown): Promise<T> => {
+      const mark = failed; await settled();
+      if (failed !== mark) throw new Error(`${/[.!?]$/.test(why) ? why : `${why}.`} So this wasn’t sent either.`);
+      return call<T>(method, path, body);
+    };
     return {
-      call, settled, apps: () => void apps(), sync: () => apps(true), reload: () => settled().then(() => load()),
+      call: after, settled, apps: () => void apps(), sync: () => apps(true), reload: () => settled().then(() => load()),
       // (People kept in the hub's one order as they change: someone added, renamed or moved, the groups reordered. src/data.ts, orderPeople.)
       update: change => {if (!shown.current) return; edits.current++; const next = structuredClone(shown.current); change(next); show(orderPeople(next)); clearTimeout(timer.current); timer.current = window.setTimeout(settled, 400);},
     };
@@ -187,7 +198,7 @@ function Hubbed() {
   const bar = PreviewBar && <Suspense fallback={null}><PreviewBar toast={toast} onReset={() => {leaveAs(); go('/'); void live.reload();}}/></Suspense>;
   // (Not on someone's link either: that page is for whoever is about to sign in on it.)
   const frame = {parts, toastView, bar, sponsor: (inside ? who.role === 'owner' : phase === 'loading' && !asWho() && managed.was()) && at !== 'join'};
-  if (down) return <Frame {...frame}><div className="empty" role="status"><p>Back in a minute</p><p className="muted">The hub is being looked after. This page comes back by itself.</p></div></Frame>;
+  if (down) return <Frame {...frame}><div className="empty" role="status"><p>Back in a minute</p><p className="muted">The hub is updating. This page comes back by itself.</p></div></Frame>;
   if (phase === 'loading') return <Frame {...frame}><p className="empty" role={spent ? 'alert' : undefined}>{spent || 'Loading…'}</p></Frame>;
   // A TV's Quick Connect link (front.ts): the TV's code after the #, as Jellyfin's own web page has it, and the hub's in ?tv. A link
   // with nothing after the # asks for the code.

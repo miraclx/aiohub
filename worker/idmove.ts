@@ -37,7 +37,7 @@ export const drainOf = (env: Env) => TESTING(env) ? 2 : DRAIN;
 /* Whether a hub's `down` holds now. */
 export const isDown = (down: number | null | undefined, at = now()) => (down ?? 0) > at;
 /* What is answered while it does: 503 with Retry-After. `player`: a player app's answer, in the shape it reads errors in. */
-export const DOWN_SAID = 'The hub is being looked after. Back in a minute.';
+export const DOWN_SAID = 'The hub is updating. Back in a minute.';
 export const downAnswer = (player: boolean) => new Response(JSON.stringify(player ? {Message: DOWN_SAID} : {message: DOWN_SAID, down: true}),
   {status: 503, headers: {'content-type': 'application/json', 'cache-control': 'no-store', 'retry-after': String(RETRY_AFTER), 'x-hub-down': '1', ...(player ? {'access-control-allow-origin': '*'} : {})}});
 

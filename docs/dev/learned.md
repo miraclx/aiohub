@@ -1232,6 +1232,23 @@ notifications, GR the source graph, AD stream addons, TS the test suite, VR the 
 
 ## People in a hub
 
+### L-PE-01 A page's own call can reach the hub before the page's save of what it is about
+- Tags: site, people
+- Seen: 26 Dec, on a real hub: the manager added someone on People and went straight to their Settings to give them a display name.
+  Adding them is a save the page sends a moment later (PUT of the person, then the apps brought in step); the name is a call of its
+  own (PUT of the person's alias). Both reached the Worker in the same second and the name ran first: refused, 404 "This person is
+  gone" (worker/api.ts, person). The add then saved; the apps' part of it failed (an addon's manifest timed out: "Your changes are
+  saved here and will be sent on the next try."). The name, tried again 40 seconds later, saved.
+- Evidence: the Workers logs of that minute, and the code at that version: `live.call` went at once, beside the page's queue of saves
+  (src/App.tsx), which waits 400 ms for more changes before it sends. Reproduced in the browser test with the add held back.
+- Confidence: measured (one case, its logs); any call about something a save of the page's is still writing could do the same (a
+  picture, a PIN, a person's sign-in details on the page that opens with them).
+- Led to: every call the page makes itself waits for every save the page has made or is making (App.tsx, after), so the hub hears
+  them in the order they were made. If one of those saves fails, the call is not sent and says so, after the save's own reason: "Could
+  not reach the hub. Check your connection. So this wasn’t sent either." The apps catching up after a save are not waited for: what they are sent is saved
+  already, so their failing holds nothing up.
+- Code: `src/App.tsx` (Hubbed: after, drain), `src/live.ts` (Live), `src/pages.tsx` (ProfileName, useCreds), `tests/browser.mjs`
+
 ### D-PE-2 Sign-ins to the site are recorded, listed, and each can be signed out
 - Decided: 9 Dec, by the owner (folding "last signed in" and "sign out everywhere", parked before).
 - Reason: nobody could see where their page, or the manager's account, was signed in, or end one sign-in without changing the password.

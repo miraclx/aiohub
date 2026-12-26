@@ -1,5 +1,5 @@
 // Talking to the hub's own API, and keeping what is on screen saved.
-// Changes show at once; a moment later every changed thing is sent as one save each, in order.
+// Changes show at once; a moment later every changed thing is sent as one save each, in order. A call the page makes itself goes after them.
 import {SAMPLE, busySaid, inAbout, orderPeople, untilReset} from './data';
 import type {Group, Hub, Person} from './data';
 
@@ -30,6 +30,7 @@ export const managed = {was: () => {try {return localStorage.getItem(kept('manag
 export const hubCode = {get: () => localStorage.getItem(kept('hub-code')) ?? '', set: (code: string) => localStorage.setItem(kept('hub-code'), code), forget: () => localStorage.removeItem(kept('hub-code'))};
 
 export interface Live {
+  /** Asks the hub once every save the page has made or is making is done; not at all if one of them failed (App.tsx, after). */
   call: <T = Record<string, unknown>>(method: string, path: string, body?: unknown) => Promise<T>;
   /** Waits for anything unsaved, then loads the hub again. */
   reload: () => Promise<void>;
