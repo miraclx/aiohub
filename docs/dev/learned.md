@@ -3150,11 +3150,12 @@ notifications, GR the source graph, AD stream addons, TS the test suite, VR the 
   minutes played (the hub's "started", by sitting, so a half-seen title resumed or a rewatch counts; any episode of a show), or a
   tick, takes it off the list on Trakt through the outbox, only with Trakt sync on (deliver asks), so a wait Trakt asked for is kept;
   it leaves the kept pages at once, so it stops leading the row. Only a title on the list as far as the hub read it. The choice goes
-  with their Trakt, and when Trakt says the list is not there.
+  with their Trakt, and when Trakt says the list is not there: a read that gets a 404 shows the row without it at once and only notes
+  it, and the cron, reading their lists next, lets the choice go (26 Dec: no write hidden in a read; `worker/shelf.ts`, followed).
 - Rejected: following Trakt's own watchlist order (adds land last, above); a hub-side pin ("Up first" kept by the hub), which needs
   the site to show and search titles and is a second list with one meaning.
 - Cost: what that list as a row of its own costs ([limits.md](limits.md), What the see-now list costs).
-- Code: `worker/seenow.ts`, `worker/rows.ts` (SEE_NOW, fill, listedOf, fetchPage), `worker/front.ts` (note), `worker/trakt.ts` (playedOf,
+- Code: `worker/seenow.ts`, `worker/rows.ts` (SEE_NOW, GONE, fill, listedOf, fetchPage), `worker/shelf.ts` (followed), `worker/front.ts` (note), `worker/trakt.ts` (playedOf,
   Call, sendFor), `worker/native.ts` (setups), `worker/api.ts` ('seenow', state), `src/pages.tsx` (SeeNow), `tests/aiom.test.mjs`,
   `tests/browser.mjs`
 
@@ -3220,12 +3221,14 @@ notifications, GR the source graph, AD stream addons, TS the test suite, VR the 
 - Rule: the manager can add a sharer's "Shared by" row, or one of the lists as a row of its own, to the hub's Home or a group's, from
   Add row; everyone following that Home gets it, as any row there. A list no longer shared (stopped, deleted or made private on
   Trakt, the sharer gone or Trakt disconnected) leaves every Home that had it, and the setups follow within minutes (foryou.ts, flag).
+  Deleted or made private on Trakt is found by the cron as it reads the sharer's lists, which also takes renames (`worker/shelf.ts`,
+  followed; a day at most, sooner after a 404, which the read that got it only notes): never by a page or an app reading (26 Dec).
   Each person's content limit applies to what they are handed; everything goes by hub and id, never across hubs. The sharer is never
   offered their own, but one can reach them from the Home above: there it holds only the lists their own My lists or Lists I liked
   row on that Home does not show (so no list is there twice, and turning those rows off brings the lists back to it); with none left
   it is not sent, and their page says "On this Home already, in My lists or Lists I liked." Nothing new is told to anyone: the
   manager's view of the sharer's Home shows the row whole, as only the sharer and the Worker know which list each is.
-- Code: `worker/shared.ts`, `src/data.ts` (sharesFor, onceOn, sharesOn, rowsOf, quietOf), `worker/native.ts` (homeOf, setups),
+- Code: `worker/shared.ts`, `worker/shelf.ts` (followed), `src/data.ts` (sharesFor, onceOn, sharesOn, rowsOf, quietOf), `worker/native.ts` (homeOf, setups),
   `src/pages.tsx`, `src/home.tsx` (HomeEditor)
 
 ### D-CW-1 Continue Watching and Next Up under a row are empty

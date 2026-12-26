@@ -26,13 +26,13 @@ import {LINK, read, readPages} from './trakt';
 import {mdblist, watchedPage, watchlistPage} from './mdblist';
 import {unpacked} from './here';
 import {FRESH, keeping} from './kept';
-import {marks} from './graph';
 import {FOR_YOU_SERVED, limitOf, relayout, served as forYouServed} from './foryou';
 import {AHEAD, recommendedOf} from './recs';
 import {fitting} from './limit';
 import {freshExtra, freshHere, nextHere} from './ahead';
 import {shuffled, turnKey, turnTime, turned} from './turn';
-import {shareOf, unshare} from './shared';
+import {shareOf} from './shared';
+import {shelfDue} from './shelf';
 import {isService, serviceTitles} from './services';
 import {everyoneRow, everyoneTitles} from './everyone';
 import {YEAR_CATALOG, yearTitles} from './year';
@@ -260,13 +260,11 @@ async function fetchPage(env: Env, hub: string, person: string, row: Served, pag
   if (row.kind === 'mdb_watchlist' || row.kind === 'mdb_history') return key ? fromMdblist(env, hub, person, key, row.kind, page) : null;
   const heard = {status: 0}, ask = row.ask ?? ASK[row.kind as keyof typeof ASK], part = PAGES[row.kind] ? await readPages<Answer[number]>(env, hub, person, ask, {limit: PAGE_OF, pages: 1, from: page}, heard) : null;
   const got = PAGES[row.kind] ? part?.items : await read<Answer>(env, hub, person, ask);
-  // One of their lists Trakt says is not there (deleted, or a liked list made private) is an empty list. If they shared it, it is
-  // shared no more, and the hub's setups are brought in step so it leaves everyone's Home (shared.ts).
-  // Their see-now list gone from their Trakt: they have none (seenow.ts), and their page says so.
+  // One of their lists Trakt says is not there (deleted, or a liked list made private) is an empty list. The read only notes it (GONE)
+  // and has their lists read again soon: the cron unshares it hub-wide and lets their see-now pick go if it was that (shelf.ts,
+  // followed). It changes nothing of the hub's itself.
   if (!Array.isArray(got) && row.list && heard.status === 404) {
-    if ((await unshare(env, hub, person, row.list).run()).meta.changes) await env.DB.batch(marks(env, 'unshared', {hub}));
-    const own = /^trakt-mine\.(\d+)$/.exec(row.list);
-    if (own) await env.DB.prepare("DELETE FROM rows_cache WHERE hub = ? AND person = ? AND kind = ? AND json_valid(items) AND json_extract(items, '$.list') = ?").bind(hub, person, SEE_NOW, Number(own[1])).run();
+    await env.DB.batch([env.DB.prepare("INSERT INTO rows_cache (hub, person, kind, at, items) VALUES (?, ?, ?, ?, '1') ON CONFLICT (hub, person, kind) DO UPDATE SET at = excluded.at").bind(hub, person, `${GONE}${row.list}`, now()), shelfDue(env, hub, person)]);
     return {items: [], end: true};
   }
   if (!Array.isArray(got)) return null;
@@ -572,6 +570,8 @@ export const forgetWatchlist = (env: Env, hub: string, person: string) => env.DB
    page read again behind while the kept one answers, a further page only once the row reaches it. So it costs what that list on
    their Home as a row of its own would: one call to Trakt a quarter of an hour at most, and only while their Watchlist is opened. */
 export const SEE_NOW = 'seenow';
+/* A list of theirs Trakt answered 404 for, noted by hub, person and list (`gone:<list>`) for the cron to act on (shelf.ts, followed). */
+export const GONE = 'gone:';
 export interface SeeNow {list: number; name: string; count: number}
 export function seeNowIn(text: string | null | undefined): SeeNow | null {
   try {const got = JSON.parse(text ?? '') as SeeNow | null; return got && Number.isInteger(got.list) && got.list > 0 ? got : null;} catch {return null;}

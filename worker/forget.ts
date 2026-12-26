@@ -20,6 +20,7 @@ import {FIVE_MINUTES, firstIn, now} from './util';
 import {pruned} from './source';
 import {CLIP_HOLD, KEEP_KIN, KEEP_SUBTITLES, KIN_KIND, PAIR_KEEP, PAIR_KIND, STREAM_KEEP, STREAM_KIND, VERSIONS_KEEP} from './front';
 import {REQUESTS_KEEP, today} from './requests';
+import {GONE} from './rows';
 import {HEARD, HEARD_KEEP} from './streams';
 import {canonicalSql} from './here';
 import {yearsGone} from './year';
@@ -45,6 +46,8 @@ export async function forget(env: Env, time: number, every = FIVE_MINUTES) {
     env.DB.prepare('DELETE FROM subtitles WHERE hub IN (SELECT id FROM hubs) AND hour < ?').bind(Math.floor(at / 3600) - KEEP_SUBTITLES),
     env.DB.prepare('DELETE FROM rows_cache WHERE kind >= ? AND kind < ? AND at < ?').bind(KIN_KIND, `${KIN_KIND}~`, at - KEEP_KIN),
     env.DB.prepare('DELETE FROM rows_cache WHERE kind >= ? AND kind < ? AND at < ?').bind(PAIR_KIND, `${PAIR_KIND}~`, at - PAIR_KEEP),
+    // (A list noted gone that no step took up, for someone who shares nothing and has no see-now list: a week on, nothing to do with it.)
+    env.DB.prepare('DELETE FROM rows_cache WHERE kind >= ? AND kind < ? AND at < ?').bind(GONE, `${GONE}~`, at - 7 * DAY),
     env.DB.prepare('DELETE FROM clips WHERE at < ?').bind(at - CLIP_HOLD), env.DB.prepare('DELETE FROM circle_gates WHERE expires < ?').bind(at), env.DB.prepare('DELETE FROM quick WHERE expires < ?').bind(at),
     ...['requests', 'requests_people'].map(table => env.DB.prepare(`DELETE FROM ${table} WHERE day < ?`).bind(today((at - REQUESTS_KEEP * DAY) * 1000))),
     env.DB.prepare('DELETE FROM pick_days WHERE hub IN (SELECT id FROM hubs) AND day < ?').bind(new Date((at - PICKS_KEEP) * 1000).toISOString().slice(0, 10)), env.DB.prepare('INSERT INTO runs (job, at, count) VALUES (?1, ?2, 1) ON CONFLICT (job) DO UPDATE SET at = excluded.at, count = runs.count + 1').bind(FORGET, at)]);

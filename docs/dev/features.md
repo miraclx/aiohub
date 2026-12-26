@@ -183,7 +183,9 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](../c
   Others add them from Add row ("Shared by Nora"), read with the sharer's Trakt and under the viewer's content limit. The manager
   can add them to a person's Home, a group's or the hub's, where they reach everyone who follows it. The sharer sees each of their
   lists once: one already in their My lists or Lists I liked is left out of the shared row on their Home. A list no longer
-  shared leaves every Home that had it.
+  shared leaves every Home that had it. One renamed or gone on Trakt (deleted, no longer liked, made private) follows Trakt when the
+  cron next reads the sharer's lists (`worker/shelf.ts`, followed: a day at most, sooner when a row of it got a 404, which the read
+  only notes); a page or an app reading them changes nothing of the hub's.
 - **The hub's and a group's Home** show in their daily rows what is going on that is good enough for anyone, with its posters, and
   say each person's own picks may come first.
 

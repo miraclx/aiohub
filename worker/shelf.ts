@@ -20,6 +20,8 @@ import {LINK, read, readPages} from './trakt';
 import {likedLists, mdblist} from './mdblist';
 import type {Mdb} from './mdblist';
 import {marks} from './graph';
+import {renamed, unshare, unshareGone} from './shared';
+import {GONE, SEE_NOW, seeNowIn} from './rows';
 
 // The rows keep the ids they had when only Trakt filled them.
 export const SHELF_ROW = 'trakt-lists', LIKED_ROW = 'trakt-liked-lists', SHELF = 'shelf';
@@ -103,16 +105,16 @@ export async function mdblistLists(ask: Mdb): Promise<{mine: MdbList[]; liked: M
 /* Their lists and pictures, worked out again, from each account they have. `ok`: every account asked answered. One that did
    not keeps the lists it had, as they were, and is asked again in an hour; the other is worked out all the same. Someone with
    neither account has no lists. */
-export async function shelfOf(env: Env, hub: string, person: string, before: Shelf[]): Promise<{shelf: Shelf[]; ok: boolean}> {
+export async function shelfOf(env: Env, hub: string, person: string, before: Shelf[]): Promise<{shelf: Shelf[]; ok: boolean; trakt: Awaited<ReturnType<typeof traktLists>>}> {
   const link = env.TRAKT_CLIENT_ID ? await getSecret<{again?: boolean}>(env, hub, person, LINK) : null, own = (await getSecret<{key?: string}>(env, hub, person, 'mdblist'))?.key ?? '';
   // `first`: the list's best-known title as a TMDB path; null when its account did not answer for it. `kept`: a list left as it was.
   const lists: {id: string; title: string; first?: () => Promise<string | null>; kept?: Shelf}[] = [];
-  let ok = true, calls = 0;
+  let ok = true, calls = 0, trakt: Awaited<ReturnType<typeof traktLists>> = null;
   // Trakt wanting them to sign in again is not a failure to try again within the hour (each try would ask MDBList for
   // everything again, out of their own daily allowance): the Trakt lists kept stay as they were until they have.
   if (link?.again) {for (const list of before) if (list.id.startsWith('trakt-')) lists.push({id: list.id, title: list.title, kept: list});}
   else if (link) {
-    const theirs = await traktLists(env, hub, person); calls += theirs?.read ?? 1;
+    const theirs = trakt = await traktLists(env, hub, person); calls += theirs?.read ?? 1;
     if (theirs) {
       // Its best-known film or show of its first hundred (a person on a list has no picture; the earlier of two as well known).
       const best = (ask: string) => async () => {const items = await read<Listed[]>(env, hub, person, ask); return Array.isArray(items) ? bestOf(items) : null;};
@@ -142,7 +144,7 @@ export async function shelfOf(env: Env, hub: string, person: string, before: She
     const cover = kept && kept.first === first && kept.cover ? kept.cover : first && key ? await backdrop(env, key, first) : '';
     out.push({id: list.id, title: list.title, first, cover});
   }
-  return {shelf: out, ok};
+  return {shelf: out, ok, trakt};
 }
 const pathOf = (item: Listed) => Number(item.movie?.ids?.tmdb) > 0 ? `movie/${item.movie!.ids!.tmdb}` : Number(item.show?.ids?.tmdb) > 0 ? `tv/${item.show!.ids!.tmdb}` : '';
 function bestOf(items: Listed[]) {
@@ -157,13 +159,15 @@ async function backdrop(env: Env, key: string, path: string) {
   return body?.backdrop_path && /^\/[\w.-]{1,80}$/.test(body.backdrop_path) ? `https://image.tmdb.org/t/p/w780${body.backdrop_path}` : '';
 }
 
-/* A cron step: one person with either row on, or who shares lists with the hub, whose lists were not worked out in the last day
-   (or ever, just added) has them
-   worked out and kept; their hub's setups are flagged to be brought in step when anything changed. true when there was one.
-   When Trakt or MDBList does not answer it is tried again in an hour. */
+/* A cron step: one person with either row on, who shares lists with the hub, or with a see-now list, whose lists were not worked out
+   in the last day (or ever, just added) has them worked out and kept; their hub's setups are flagged to be brought in step when anything
+   changed. true when there was one. When Trakt or MDBList does not answer it is tried again in an hour. With their Trakt lists read,
+   what follows them is brought in line here, and only here (followed, below). */
 export async function refreshShelf(env: Env, people: {hub: string; id: string; data: string}[]): Promise<boolean> {
   // Anyone who shares lists with the hub too: the tiles of their "Shared by" row on others' Homes are pictured from these (shared.ts).
-  const [kept, sharing] = await env.DB.batch([env.DB.prepare('SELECT hub, person, at, items FROM rows_cache WHERE kind = ?').bind(SHELF), env.DB.prepare('SELECT DISTINCT hub, person FROM shared_lists')]);
+  // And anyone with a see-now list (seenow.ts), which goes when it is gone from their Trakt.
+  const [kept, sharing] = await env.DB.batch([env.DB.prepare('SELECT hub, person, at, items FROM rows_cache WHERE kind = ?').bind(SHELF),
+    env.DB.prepare('SELECT DISTINCT hub, person FROM shared_lists UNION SELECT hub, person FROM rows_cache WHERE kind = ?').bind(SEE_NOW)]);
   const held = new Map((kept.results as {hub: string; person: string; at: number; items: string}[]).map(row => [`${row.hub}/${row.person}`, row])), time = now();
   const shares = new Set((sharing.results as {hub: string; person: string}[]).map(row => `${row.hub}/${row.person}`));
   // Whoever's lists were worked out longest ago first (never: first), whatever their hub (util.ts, oldestFirst).
@@ -176,7 +180,26 @@ export async function refreshShelf(env: Env, people: {hub: string; id: string; d
   const shelf = got?.shelf ?? before, changed = !!got && JSON.stringify(got.shelf) !== JSON.stringify(before);
   await env.DB.batch([env.DB.prepare('INSERT INTO rows_cache (hub, person, kind, at, items) VALUES (?, ?, ?, ?, ?) ON CONFLICT (hub, person, kind) DO UPDATE SET at = excluded.at, items = excluded.items')
     .bind(next.hub, next.id, SHELF, got?.ok ? time : time - DAY + RETRY, JSON.stringify(shelf)), ...(changed ? marks(env, 'shelf', {hub: next.hub}) : [])]);
+  if (got) await followed(env, next.hub, next.id, got.trakt);
   return true;
+}
+/* What follows their Trakt lists, by the cron alone (never as a page or an app reads): a list one of their rows found gone (Trakt
+   answered 404: rows.ts, GONE) is shared no more and the note goes; from a read of all their lists (traktLists), the lists they shared
+   are renamed as Trakt names them now, and one no longer there (deleted, no longer liked, made private, or another Trakt account
+   connected since) is shared no more. Either way the hub's setups are brought in step (shared.ts), and their see-now list, gone, leaves
+   them with none (seenow.ts), which their page says. Never from a read that is not whole: Trakt having more lists than were read is no
+   list gone. */
+async function followed(env: Env, hub: string, person: string, trakt: Awaited<ReturnType<typeof traktLists>>) {
+  const noted = (await env.DB.prepare('SELECT kind FROM rows_cache WHERE hub = ? AND person = ? AND kind >= ? AND kind < ?').bind(hub, person, GONE, `${GONE.slice(0, -1)};`).all<{kind: string}>()).results.map(row => row.kind.slice(GONE.length));
+  const theirs = trakt ? [...trakt.mine.map(list => ({list: `trakt-mine.${list.id}`, name: list.name})), ...trakt.liked.map(list => ({list: `trakt-liked.${list.id}`, name: list.name}))] : [];
+  const whole = !!trakt?.whole, gone = (list: string) => noted.includes(list) || (whole && !theirs.some(item => item.list === list));
+  const writes = [...(trakt ? [renamed(env, hub, person, theirs)] : []),
+    ...(whole ? [unshareGone(env, hub, person, theirs.map(item => item.list).filter(list => !noted.includes(list)))] : noted.map(list => unshare(env, hub, person, list))),
+    env.DB.prepare('DELETE FROM rows_cache WHERE hub = ? AND person = ? AND kind >= ? AND kind < ?').bind(hub, person, GONE, `${GONE.slice(0, -1)};`)];
+  const done = await env.DB.batch(writes), unshared = done.slice(trakt ? 1 : 0, -1).some(one => one.meta.changes);
+  if (unshared) await env.DB.batch(marks(env, 'unshared', {hub}));
+  const chosen = seeNowIn((await env.DB.prepare('SELECT items FROM rows_cache WHERE hub = ? AND person = ? AND kind = ?').bind(hub, person, SEE_NOW).first<{items: string}>())?.items);
+  if (chosen && gone(`trakt-mine.${chosen.list}`)) await env.DB.prepare('DELETE FROM rows_cache WHERE hub = ? AND person = ? AND kind = ?').bind(hub, person, SEE_NOW).run();
 }
 /* Their My lists row worked out again on the next run (refreshShelf takes anything a day old: its time goes to 0), when their own
    lists may have moved (src/graph.ts, `mylists`: worker/graph.ts writes it). What it holds stays until then. `shelfAgain`, when their

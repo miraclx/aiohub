@@ -41,7 +41,7 @@ import {forgetMarks, sendsMoves} from './listmoves';
 import {because} from './suggest';
 import {detailOf, homesOf, kindsOf, namesOf, pickFromAgain, pickHour, pickingFor, placeAsked, queueAsk, unrested} from './foryou';
 import {LIKED_ROW, SHELF, SHELF_ROW, likedList, mdblistLists, shelfFrom, shelfId, shelved, traktLists, wantsShelf} from './shelf';
-import {MOST_SHARED, SHAREABLE, renamed, share, sharesFrom, sharesQuery, sharesShown, unshare, unshareGone} from './shared';
+import {MOST_SHARED, SHAREABLE, share, sharesFrom, sharesQuery, sharesShown, unshare} from './shared';
 import type {Trouble} from './servers';
 import {QUIET, streamsQuery, troubleQuery} from './servers';
 import {dueQuery, keeping, voided} from './kept';
@@ -2032,15 +2032,7 @@ async function ownLists(env: Env, hub: string, id: string): Promise<{lists: OwnL
     whole &&= !!trakt;
     for (const list of trakt?.mine ?? []) out.push({id: `trakt-mine.${list.id}`, title: list.name, kind: count(list.items), source: 'Trakt · your list'});
     for (const list of trakt?.liked ?? []) out.push({id: `trakt-liked.${list.id}`, title: list.name, kind: count(list.items), source: 'Trakt · liked'});
-    // The lists they shared with the hub follow their Trakt (shared.ts): one no longer there (deleted, no longer liked or made
-    // private, or another Trakt account connected since) is shared no more, and the hub's setups are brought in step; one renamed
-    // there is renamed for everyone. Only from a whole answer: Trakt not answering, or having more lists than were read, is never
-    // a list gone.
-    if (trakt) {
-      const theirs = out.map(item => ({list: item.id, name: item.title}));
-      await renamed(env, hub, id, theirs).run();
-      if (trakt.whole && (await unshareGone(env, hub, id, theirs.map(item => item.list)).run()).meta.changes) await env.DB.batch(marks(env, 'unshared', {hub}));
-    }
+    // (The lists they shared follow their Trakt by the cron, never as this is read: shelf.ts, followed.)
   }
   const lists = await getSecret<{key: string}>(env, hub, id, 'mdblist');
   if (lists?.key) {

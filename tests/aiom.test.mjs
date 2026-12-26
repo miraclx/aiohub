@@ -3605,10 +3605,14 @@ test('lists shared with the hub: hers alone to share, her own or ones she liked;
   assert.deepEqual([...new Set(sql("SELECT person FROM rows_cache WHERE kind LIKE 'list\\_%' ESCAPE '\\'").map(item => item.person))], ['ada']);
   sql(`INSERT INTO rows_cache (hub, person, kind, at, items) VALUES ('${hubId}', 'ben', 'certs', 0, '{"certs":{"m680":"US:PG;@US","s1396":"US:TV-MA;@US"},"ids":{},"want":[],"miss":{}}') ON CONFLICT (hub, person, kind) DO UPDATE SET items = json_set(rows_cache.items, '$.certs.m680', 'US:PG;@US', '$.certs.s1396', 'US:TV-MA;@US')`);
   assert.deepEqual(await ids(urlOf('Ben', mineId)), ['tt0110912']);
-  // Renamed on Trakt: when her own lists are next read, it is renamed for everyone.
+  // Renamed on Trakt: when the cron next reads her lists, it is renamed for everyone. Her page reading them changes nothing of the hub's.
+  // (followNow: her lists due, and runs until the cron has read them: worker/shelf.ts, refreshShelf, followed.)
+  const shelfRead = () => sql("SELECT at FROM rows_cache WHERE person = 'ada' AND kind = 'shelf'")[0]?.at ?? 0;
+  const followNow = async () => {sql("UPDATE rows_cache SET at = 0 WHERE person = 'ada' AND kind = 'shelf'"); for (let i = 0; i < 12 && !shelfRead(); i++) await cron(); assert.ok(shelfRead(), 'her lists read by the cron');};
   const listsWere = READS['/users/me/lists']; READS['/users/me/lists'] = [{...listsWere[0], name: 'Heist nights, extended'}];
   sql("DELETE FROM rows_cache WHERE person = 'ada' AND kind = 'lists'"); await adaSite('GET', '/api/people/ada/lists');
-  assert.deepEqual(order((await sharedTo(dot))[0].lists).map(list => list.title), ['Heist nights, extended', 'Liked one']); READS['/users/me/lists'] = listsWere;
+  assert.deepEqual(order((await sharedTo(dot))[0].lists).map(list => list.title), ['Heist nights', 'Liked one'], 'a page read writes nothing');
+  await followNow(); assert.deepEqual(order((await sharedTo(dot))[0].lists).map(list => list.title), ['Heist nights, extended', 'Liked one']); READS['/users/me/lists'] = listsWere;
   // Never in another hub, whatever id is asked for. Eve, in a hub of her own with a list she shared there: her rows address finds
   // nothing under Ada's id, and Dot's finds nothing under Eve's; nobody here is told of Eve's.
   const token = 'r-eve-rows-token', other = `INSERT INTO hubs (id, code, owner, data, created) SELECT 'elsewhere', 'elsewhere-code', 'elsewhere-owner', data, 0 FROM hubs WHERE id = '${hubId}';
@@ -3648,12 +3652,16 @@ test('lists shared with the hub: hers alone to share, her own or ones she liked;
   // The one she liked made private (Trakt says it is not there), seen as it is read again: gone, and with nothing shared the row goes.
   const likedWere = READS['/lists/777/items']; READS['/lists/777/items'] = undefined; sql("UPDATE rows_cache SET at = 0 WHERE person = 'ada' AND kind LIKE 'list\\_liked\\_777%' ESCAPE '\\'"); sql('DELETE FROM foryou_sync');
   // (Its page past its time stands in as the row is opened, and is read again behind: the next ask has it.)
-  await ids(urlOf('Dot', likedId)); await idle(); assert.deepEqual(await ids(urlOf('Dot', likedId)), []); assert.deepEqual(sql('SELECT * FROM shared_lists'), []); assert.deepEqual(sql('SELECT hub FROM foryou_sync'), [{hub: hubId}]);
+  // The read only notes it: the cron, reading her lists next, unshares it hub-wide.
+  await ids(urlOf('Dot', likedId)); await idle(); assert.deepEqual(await ids(urlOf('Dot', likedId)), []); assert.equal(sql('SELECT count(*) AS n FROM shared_lists')[0].n, 1, 'a read unshares nothing');
+  assert.deepEqual(sql("SELECT kind FROM rows_cache WHERE person = 'ada' AND kind LIKE 'gone:%'"), [{kind: 'gone:trakt-liked.777'}]); assert.equal(shelfRead(), 0, 'her lists due');
+  for (let i = 0; i < 12 && !shelfRead(); i++) await cron();
+  assert.deepEqual(sql('SELECT * FROM shared_lists'), []); assert.deepEqual(sql('SELECT hub FROM foryou_sync'), [{hub: hubId}]); assert.deepEqual(sql("SELECT kind FROM rows_cache WHERE person = 'ada' AND kind LIKE 'gone:%'"), []);
   assert.equal(await sharedTo(dot), undefined); assert.deepEqual(await syncAll(), {state: 'ok'}); for (const name of ['Ben', 'Dot']) assert.equal(shelfOf(name), undefined, name);
   READS['/lists/777/items'] = likedWere;
-  // Shared again later: a new row id, off again for everyone. Deleted on Trakt, seen when her own lists are read: gone.
+  // Shared again later: a new row id, off again for everyone. Deleted on Trakt, seen when the cron next reads her lists: gone.
   assert.equal((await shareAs(adaSite, 'ada', 'trakt-mine.501')).status, 200); assert.notEqual(sql('SELECT sharer FROM shared_lists')[0].sharer, kept[0].sharer);
-  READS['/users/me/lists'] = []; sql("DELETE FROM rows_cache WHERE person = 'ada' AND kind = 'lists'"); await adaSite('GET', '/api/people/ada/lists');
+  READS['/users/me/lists'] = []; await followNow();
   assert.deepEqual(sql('SELECT * FROM shared_lists'), []); READS['/users/me/lists'] = listsWere; sql("DELETE FROM rows_cache WHERE person = 'ada' AND kind = 'lists'");
   // A list she liked that is on the second page of those Trakt gives is hers to share like any other. With more of them than are
   // read (five hundred), one not among those read is not taken for gone; once all of them are read, it is. Her MDBList's too are
@@ -3662,10 +3670,11 @@ test('lists shared with the hub: hers alone to share, her own or ones she liked;
   READS['/users/likes/lists'] = [...likes(149), ...likesWere]; lists.liked = Array.from({length: 60}, (_, n) => ({id: 7000 + n, name: `Liked there ${n}`, items: 1, mediatype: 'show'}));
   trakt.reads = []; assert.ok((await again()).some(item => item.id === 'trakt-liked.777')); assert.deepEqual(trakt.reads.map(read => read.where), ['/users/me/lists', '/users/likes/lists', '/users/likes/lists']);
   assert.ok((await again()).some(item => item.id === 'mdblist.7059.series')); lists.liked = undefined;
-  assert.equal((await shareAs(adaSite, 'ada', 'trakt-liked.777')).status, 200); await again(); assert.deepEqual(sql('SELECT list FROM shared_lists'), [{list: 'trakt-liked.777'}]);
+  assert.equal((await shareAs(adaSite, 'ada', 'trakt-liked.777')).status, 200); await followNow(); assert.deepEqual(sql('SELECT list FROM shared_lists'), [{list: 'trakt-liked.777'}]);
   READS['/users/likes/lists'] = [...likes(500), ...likesWere]; trakt.reads = []; assert.ok(!(await again()).some(item => item.id === 'trakt-liked.777')); assert.equal(trakt.reads.filter(read => read.where === '/users/likes/lists').length, 5);
-  assert.deepEqual(sql('SELECT list FROM shared_lists'), [{list: 'trakt-liked.777'}], 'not read is not gone');
-  READS['/users/likes/lists'] = likes(499); await again(); assert.deepEqual(sql('SELECT list FROM shared_lists'), []);
+  await followNow(); assert.deepEqual(sql('SELECT list FROM shared_lists'), [{list: 'trakt-liked.777'}], 'not read is not gone');
+  READS['/users/likes/lists'] = likes(499); await again(); assert.deepEqual(sql('SELECT list FROM shared_lists'), [{list: 'trakt-liked.777'}], 'her page reading them changes nothing');
+  await followNow(); assert.deepEqual(sql('SELECT list FROM shared_lists'), []);
   READS['/users/likes/lists'] = likesWere; sql("DELETE FROM rows_cache WHERE person = 'ada' AND kind = 'lists'");
   // Dot shares one too (a list of the same name on her own Trakt) and leaves the hub: hers goes with her, Ada's stays.
   assert.equal((await shareAs(adaSite, 'ada', 'trakt-mine.501')).status, 200); const got = issue();
@@ -3924,8 +3933,11 @@ test('the see-now list: one of her own Trakt lists, hers to pick on her own page
     // One called See now already: that one, nothing made.
     READS['/users/me/lists'] = [...was.mine, {name: 'See now', privacy: 'private', item_count: 4, ids: {trakt: 602}}]; sql("DELETE FROM rows_cache WHERE person = 'ada' AND kind = 'lists'"); trakt.calls = [];
     assert.deepEqual((await choose({make: true})).body, {seeNow: {list: 'trakt-mine.602', name: 'See now'}}); assert.deepEqual(trakt.calls, []);
-    // A see-now list Trakt says is not there (deleted on Trakt): she has none, and her Watchlist row is her watchlist.
-    assert.deepEqual(await ids(), ['tt0133093', 'tt0944947', 'tmdb:550']); assert.equal((await me()).seeNow, null);
+    // A see-now list Trakt says is not there (deleted on Trakt): her Watchlist row is her watchlist at once, and the read notes it; the
+    // cron, reading her lists next, leaves her with none (worker/shelf.ts, followed).
+    assert.deepEqual(await ids(), ['tt0133093', 'tt0944947', 'tmdb:550']); assert.equal((await me()).seeNow?.list, 'trakt-mine.602', 'a read lets nothing go');
+    for (let i = 0; i < 12 && (await me()).seeNow; i++) await cron();
+    assert.equal((await me()).seeNow, null);
     // Turned off by her; and gone with her Trakt.
     assert.equal((await choose({list: 'trakt-mine.501'})).status, 200); assert.equal((await choose({off: true})).status, 200); assert.equal((await me()).seeNow, null);
     assert.equal((await choose({list: 'trakt-mine.501'})).status, 200); assert.equal((await adaSite('DELETE', '/api/people/ada/scrobble')).status, 200);
