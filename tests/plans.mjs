@@ -46,10 +46,6 @@ export const ALLOWED = [
   [/^DELETE FROM clips WHERE at < \?$/, 'clips', 'once a day (worker/forget.ts): a clip is fresh 10 minutes, so it holds a day of them at most'],
   [/^DELETE FROM sessions WHERE expires < \?$/, 'sessions', 'once a day (worker/forget.ts): the sign-ins that ended'],
   [/^DELETE FROM answers WHERE at < \?1 - coalesce\(/, 'answers', "once a day (worker/forget.ts, source.ts pruned): each kind of answer by its own keep, worked out a row at a time, which no index can serve"],
-  // (Once ever: worker/forget.ts, foldIds, then FOLDED in runs.)
-  ...['plays', 'sittings', 'fetches', 'together_plays', 'trakt_outbox'].flatMap(table => [new RegExp(`^(UPDATE OR IGNORE|UPDATE) ${table} SET item = \\(CASE `), new RegExp(`^DELETE FROM ${table} WHERE item <> \\(CASE `)]
-    .map(pattern => [pattern, table, 'once ever: every title kept under two forms of its id folded into one (worker/forget.ts, foldIds)'])),
-  [/^UPDATE plays SET position = max\(plays\.position, o\.position\)/, 'plays', 'once ever, with the fold above: two plays of one title under two forms made one'],
   [/^DELETE FROM kept WHERE rowid IN \(SELECT rowid FROM \(SELECT rowid, sum\(size\) OVER \(ORDER BY used DESC/, 'kept', "the whole site's copies past KEPT_MB, the oldest first: its guard, on the sums kept as each copy is written (migrations/0082), lets it read the copies only once they are past (worker/kept.ts)"],
   [/^DELETE FROM trakt_outbox WHERE kind IN /, 'trakt_outbox', 'a queue: a call goes from it once Trakt takes it, so it holds only what waits'],
   [/^UPDATE trakt_outbox SET next = \?1 WHERE id IN \(SELECT /, 'trakt_outbox', 'a queue, as above: claiming a few calls before they are sent (worker/trakt.ts)'],

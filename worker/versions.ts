@@ -76,7 +76,7 @@ const yearOf = (item: Listed) => Number(item.PremiereDate?.slice(0, 4)) || Numbe
 const originalOf = (item: Listed) => typeof item.OriginalLanguage === 'string' ? item.OriginalLanguage.trim().slice(0, 20) : '';
 /* One form per title (learned:L-AM-07): apps send the same title's id with dashes and version byte 01 (as AIOMetadata writes it) or
    without dashes and with 00, and AIOMetadata reads both as one (it never looks at that byte). What the hub keeps of a title (plays,
-   sittings, fetches and what else goes by the title's id; in SQL, here.ts, canonicalSql) is under the form AIOMetadata writes: lower
+   sittings, fetches and what else goes by the title's id) is under the form AIOMetadata writes: lower
    case, dashed, version 01. Only an AIOMetadata packed id (0xA1 first, the version byte 00 or 01, the two zeros after it) is changed;
    any other id is left as it came. (Here, as this file imports nothing: the tests load it as it is.) */
 export function canonical(id: string): string {

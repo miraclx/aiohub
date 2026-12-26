@@ -5497,7 +5497,7 @@ test('what Activity noted goes after half a year, and what the apps’ requests 
     for (const [n, key] of [[31, 'old'], [30.01, 'gone'], [29.99, 'kept'], [1, 'new']]) run('INSERT INTO notes_sent (hub, person, kind, key, title, body, at, delivered, failed) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)', [n === 1 ? 'h2' : 'h', n === 1 ? '#hub' : 'p', 'near', key, 'Daily Limit', 'You’ve used 80% of today’s limit.', days(n), 1, 0]);
     const notes = () => run('SELECT group_concat(key) AS keys FROM (SELECT key FROM notes_sent ORDER BY at)', []).results[0].keys;
     // The version record (worker/front.ts, offered): 30 days from its last write. Where versions come from (worker/streams.ts, heardOf): a
-    // quarter of an hour. The sizes kept before the record (rows_cache 'size:', written until 25 Dec): a week, as they were.
+    // quarter of an hour. The sizes kept before the record (rows_cache 'size:', written until 25 Dec): all of them, as nothing reads them.
     for (const [n, item] of [[30.01, 'gone'], [29.99, 'kept']]) run('INSERT INTO versions (hub, person, item, at, items) VALUES (?, ?, ?, ?, ?)', ['h', 'p', item, days(n), '{}']);
     for (const [ago, person] of [[901, 'gone'], [899, 'kept']]) run("INSERT INTO rows_cache (hub, person, kind, at, items) VALUES ('h', ?, 'heard', ?, '{}')", [person, at / 1000 - ago]);
     for (const [n, kind] of [[8, 'size:gone'], [6, 'size:kept']]) run("INSERT INTO rows_cache (hub, person, kind, at, items) VALUES ('h', 'p', ?, ?, '{}')", [kind, days(n)]);
@@ -5525,63 +5525,18 @@ test('what Activity noted goes after half a year, and what the apps’ requests 
     counts.db = 0; await forget(env, at + 600_000); assert.deepEqual([counts.db, left()], [0, Array(4).fill('kept,old')]);
     assert.equal(notes(), 'old,gone,kept,new'); await forget(env, at); assert.deepEqual(left(), Array(4).fill('kept')); assert.equal(logged(), ['2026-10-05', '2026-10-06'].join(), 'the last 60 days of picks stay');
     assert.deepEqual(traffic(), [...Array(9).fill('kept'), 'first:kept,kin:kept']);
-    assert.equal(notes(), 'kept,new', 'the last 30 days of notifications sent stay'); assert.deepEqual(versions(), ['kept', 'kept', 'size:kept']); const ran = run("SELECT at, count FROM runs WHERE job = 'forget'", []).results[0]; assert.deepEqual([ran.at, ran.count], [at / 1000, 1]);
+    assert.equal(notes(), 'kept,new', 'the last 30 days of notifications sent stay'); assert.deepEqual(versions(), ['kept', 'kept', null]); const ran = run("SELECT at, count FROM runs WHERE job = 'forget'", []).results[0]; assert.deepEqual([ran.at, ran.count], [at / 1000, 1]);
     // Once a day: the next hours look, and do nothing until the day is over.
     counts.db = 0; Date.now = () => at + 3_600_000; await forget(env, at + 3_600_000); assert.equal(counts.db, 1);
     Date.now = () => at + 86_400_000; await forget(env, at + 86_400_000); assert.equal(run("SELECT count FROM runs WHERE job = 'forget'", []).results[0].count, 2);
   } finally {Date.now = was;}
 });
-/* One form per title (learned:L-AM-07; worker/here.ts, canonical; worker/forget.ts, foldIds): what was kept under both forms of a title's id
-   before 9 Dec, folded once into the form AIOMetadata writes. */
-test('one form per title: a title kept under both forms of its id (dashed with version 01, bare with 00) is folded once into one play, its sittings and the rest moved, and never again', {skip: !process.features.typescript}, async () => {
-  const {env, run, counts} = await memoryDb(), {forget, foldIds} = await bundled("export {forget, foldIds} from './worker/forget';"), {canonical} = await bundled("export {canonical} from './worker/versions';");
-  const was = Date.now, at = Date.parse('2026-12-10T03:00:00Z');
-  const film = pack('movie', 'tt0000101'), episode = pack('episode', 5101, 1, 2), other = pack('movie', 'tt0000102'), bare = id => `${id.replace(/-/g, '').slice(0, 26)}000000`, flat = id => id.replace(/-/g, '');
-  // The form apps send without dashes reads as the one form; anything else stays as it came.
+/* One form per title (learned:L-AM-07; worker/versions.ts, canonical): the form apps send without dashes reads as the one form AIOMetadata
+   writes; anything else stays as it came. */
+test('one form per title: a packed id without dashes and with version 00 reads as the dashed one with 01; any other id as it came', {skip: !process.features.typescript}, async () => {
+  const {canonical} = await bundled("export {canonical} from './worker/versions';");
+  const film = pack('movie', 'tt0000101'), bare = id => `${id.replace(/-/g, '').slice(0, 26)}000000`;
   assert.deepEqual([canonical(bare(film)), canonical(bare(film).toUpperCase()), canonical(film), canonical('film-gate'), canonical('a1110100-0000-eaf7-78ff-ffffff510000')], [film, film, film, 'film-gate', 'a1110100-0000-eaf7-78ff-ffffff510000']);
-  try {
-    Date.now = () => at;
-    const play = (item, fields) => {const row = {hub: 'h', person: 'p', item, title: 'T', detail: '', position: 0, duration: 6000, device: 'tv', playing: 0, updated: 1000, art: '', unwatched: 0, ids: null, scrobbled: null, scrobbled_at: null, ...fields}; run(`INSERT INTO plays (${Object.keys(row).join(', ')}) VALUES (${Object.keys(row).map(() => '?').join(', ')})`, Object.values(row));};
-    const sitting = (item, started, parts = '') => run('INSERT INTO sittings (hub, person, item, started, updated, parts) VALUES (?, ?, ?, ?, ?, ?)', ['h', 'p', item, started, started + 600, parts]);
-    // A film played on one app (the one form) and finished on another (the bare one), later, with Trakt told; an episode kept only bare; a
-    // film played bare, then marked unwatched under the one form after that; and one title with nothing twice, and an id of another kind.
-    play(film, {position: 600, updated: 1000, device: 'tv', title: 'Film', art: 'art-1'});
-    play(bare(film), {position: 5700, updated: 2000, device: 'phone', title: 'Film', ids: '{"movie":{"ids":{"tmdb":101}}}', scrobbled: 'watched', scrobbled_at: 2000});
-    play(bare(episode), {position: 300, updated: 1500, title: 'Show', detail: 'Season 1 · Episode 2'});
-    play(other, {position: 3000, updated: 1000, unwatched: 3000}); play(bare(other), {position: 5900, updated: 2500});
-    play('film-gate', {position: 10});
-    sitting(film, 400); sitting(bare(film), 1400); sitting(bare(film), 400); sitting(bare(episode), 900, 'marked'); sitting(bare(other), 2000);
-    run('INSERT INTO together_plays (hub, person, item, started, together, lead, lead_started) VALUES (?, ?, ?, ?, ?, ?, ?)', ['h', 'p', bare(film), 1400, 't', 'q', 1400]);
-    run("INSERT INTO trakt_outbox (hub, person, item, kind, path, body, made, next) VALUES ('h', 'p', ?, 'stop', '/scrobble/stop', '{}', 1, 1)", [bare(film)]);
-    run("INSERT INTO trakt_outbox (hub, person, item, kind, path, body, made, next) VALUES ('h', 'p', ?, 'clear', '/sync/playback', '{}', 1, 1)", [`clear:${flat(film)}`]);
-    for (const [item, device] of [[flat(film), 'tv'], [bare(film), 'phone'], [bare(film), 'tv']]) run('INSERT INTO fetches (hub, person, item, device, at, last) VALUES (?, ?, ?, ?, ?, ?)', ['h', 'p', item, device, 100, 200]);
-    const plays = () => run('SELECT item, position, duration, device, title, art, ids, scrobbled, unwatched, updated FROM plays ORDER BY item', []).results.map(row => ({...row}));
-    const rest = () => ({sittings: run('SELECT item, started, parts FROM sittings ORDER BY item, started', []).results.map(row => [row.item, row.started, row.parts]),
-      together: run('SELECT item FROM together_plays', []).results.map(row => row.item), outbox: run('SELECT item FROM trakt_outbox ORDER BY id', []).results.map(row => row.item),
-      fetches: run('SELECT item, device FROM fetches ORDER BY item, device', []).results.map(row => [row.item, row.device])});
-
-    // The first hourly look of the upkeep finds it not done, and does it (the day's upkeep itself was done a minute ago).
-    run("INSERT INTO runs (job, at, count) VALUES ('forget', ?, 1)", [at / 1000 - 60]);
-    counts.db = 0; await forget(env, at); assert.equal(counts.db, 2, 'one read, one batch');
-    const byItem = rows => rows.sort((a, b) => a.item < b.item ? -1 : a.item > b.item ? 1 : 0);
-    assert.deepEqual(plays(), byItem([
-      // One play a title: the furthest point, the Trakt ids and title, its picture kept; the rest from the later of the two (the phone,
-      // watched on Trakt).
-      {item: film, position: 5700, duration: 6000, device: 'phone', title: 'Film', art: 'art-1', ids: '{"movie":{"ids":{"tmdb":101}}}', scrobbled: 'watched', unwatched: 0, updated: 2000},
-      {item: episode, position: 300, duration: 6000, device: 'tv', title: 'Show', art: '', ids: null, scrobbled: null, unwatched: 0, updated: 1500},
-      // Played to 5900 bare at 2500, and marked unwatched under the one form at 3000, after that: unwatched, as it came last.
-      {item: other, position: 5900, duration: 6000, device: 'tv', title: 'T', art: '', ids: null, scrobbled: null, unwatched: 3000, updated: 2500},
-      {item: 'film-gate', position: 10, duration: 6000, device: 'tv', title: 'T', art: '', ids: null, scrobbled: null, unwatched: 0, updated: 1000}]));
-    // Every sitting under the one form, each with its own start (two at the very same second were the same sitting: one stays).
-    assert.deepEqual(rest(), {
-      sittings: [[episode, 900, 'marked'], [film, 400, ''], [film, 1400, ''], [other, 2000, '']].sort(([a, x], [b, y]) => a < b ? -1 : a > b ? 1 : x - y),
-      together: [film], outbox: [film, `clear:${flat(film)}`], fetches: [[flat(film), 'phone'], [flat(film), 'tv']]});
-    assert.equal(run("SELECT count(*) AS n FROM runs WHERE job = 'once:ids'", []).results[0].n, 1);
-    // Done once: the next hour's look is one read, as before; and run again, it finds nothing to change.
-    const after = {plays: plays(), rest: rest()};
-    counts.db = 0; Date.now = () => at + 3_600_000; await forget(env, at + 3_600_000); assert.equal(counts.db, 1);
-    await foldIds(env, at + 3_600_000); assert.deepEqual({plays: plays(), rest: rest()}, after);
-  } finally {Date.now = was;}
 });
 /* The background work (worker/index.ts): on a schedule of every minute, every five minutes unless RUN_EVERY_MINUTE is on; one run at a
    time, the `cron` row its lease; what goes by the hour or the half hour (prune, forget, the ratings first, level sitting out) as often an
