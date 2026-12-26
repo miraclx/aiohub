@@ -3579,7 +3579,7 @@ notifications, GR the source graph, AD stream addons, TS the test suite, VR the 
   and right there a field for the new link it gives, checked as an added link is (an https manifest.json, the manifest read for its name
   and description, the hub's save validating it again), the source keeping its id, so its place and who has it on stay; a toast says it.
   The link is never shown (the field names its host) nor logged: the page sends it in a request's body (`POST /api/addon-name`), since an
-  address asked for is logged with the request; `GET ?url=` stays for a page from before. Built-in sources have no link and offer none.
+  address asked for is logged with the request, and only that way (26 Dec: the `GET ?url=` kept for older pages went). Built-in sources have no link and offer none.
   Avatar sources are galleries, not addons, and offer none.
 - Code: `src/settings.tsx` (SourcesEditor, addonMeta, configureOf), `worker/api.ts` (addon-name), `worker/util.ts` (ADDONS_VIA), `tests/api.test.mjs`, `tests/browser.mjs`
 - Home: [features.md](features.md), Custom sources by manifest URL; [running-your-hub.md](../running-your-hub.md).

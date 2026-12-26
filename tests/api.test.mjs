@@ -1624,9 +1624,9 @@ test('what a group or a person changes for themselves reaches the players as the
   const mid = (await owner('GET', '/api/state')).body.hub, family = mid.groups[0], before = fake.homes.size;
   assert.equal(groupHomes().length, 0);
   assert.equal((await owner('PUT', '/api/hub', {...mid, addons: [...mid.addons, {id: 'custom-9x', name: 'example.org', note: 'Added by link.', custom: true, url: 'http://example.org/manifest.json'}]})).status, 400);
-  assert.equal((await stranger('GET', `/api/addon-name?url=${encodeURIComponent('https://example.org/manifest.json')}`)).status, 401);
-  assert.equal((await owner('GET', `/api/addon-name?url=${encodeURIComponent('http://example.org/manifest.json')}`)).status, 400);
-  assert.equal((await owner('GET', `/api/addon-name?url=${encodeURIComponent('https://example.org/not-manifest')}`)).status, 400);
+  assert.equal((await stranger('POST', '/api/addon-name', {url: 'https://example.org/manifest.json'})).status, 401);
+  assert.equal((await owner('POST', '/api/addon-name', {url: 'http://example.org/manifest.json'})).status, 400);
+  assert.equal((await owner('POST', '/api/addon-name', {url: 'https://example.org/not-manifest'})).status, 400);
   assert.equal((await owner('PUT', '/api/hub', {...mid, addons: [...mid.addons, {id: 'custom-9x', name: 'example.org', note: 'Added by link.', custom: true, url: 'https://example.org/manifest.json'}], defaults: {...mid.defaults, sources: [...mid.defaults.sources, 'custom-9x']}})).status, 200);
   assert.equal((await owner('PUT', `/api/groups/${family.id}`, {name: family.name, rows: family.rows, settings: {...family.settings, limit: 'kids', subtitles: ['French', 'Portuguese']}, v: family.v})).status, 200);
   assert.deepEqual((await owner('POST', '/api/sync', {})).body, {state: 'ok'}); assert.equal(fake.homes.size, before + 1); assert.equal(groupHomes().length, 1);
@@ -1678,7 +1678,7 @@ test('a source’s manifest is read with its link in the body, never the address
   assert.deepEqual((await read(one)).body, {name: 'Tuned Streams', description: 'Made-up streams with a setup page.', configurable: true});
   assert.deepEqual((await read('https://plain.example/manifest.json')).body, {name: 'Plain Streams', description: 'Made-up streams with nothing to set up.', configurable: false}, 'only true is true');
   assert.deepEqual((await read('https://plain.example/gone/manifest.json')).body, {name: '', description: '', configurable: false}, 'not read: nothing said');
-  assert.deepEqual((await owner('GET', `/api/addon-name?url=${encodeURIComponent(one)}`)).body.configurable, true, 'a page from before asks by its address still');
+  assert.notEqual((await owner('GET', `/api/addon-name?url=${encodeURIComponent(one)}`)).status, 200, 'never by its address, which would be logged');
   assert.ok(fake.addonsAsked.includes('tuned.example/setup-one/manifest.json') && fake.addonsAsked.includes('plain.example/manifest.json'));
   // Added, on for the hub, then its new link in place of the old: the same source (its id), on as it was; a link that is not a manifest's refused.
   const was = (await owner('GET', '/api/state')).body.hub, id = 'custom-tuned';

@@ -2951,10 +2951,10 @@ async function routed(request: Request, env: Env, url: URL, ctx?: ExecutionConte
     // A custom source added by its manifest link: read its name and description here so the page's CSP and a host without CORS
     // cannot block it. The row shows the description, while Remove already says it was added by link. `configurable`: the manifest
     // says it has a page of its own to change its setup (behaviorHints.configurable), so the row offers Configure (src/settings.tsx).
-    // The page sends the link in the body (POST): an install link can hold the addon's setup and keys, and an address asked for is
-    // logged with the request, a body never. GET ?url= stays for a page from before.
-    if (first === 'addon-name' && (method === 'GET' || method === 'POST')) {
-      const target = packManifest(method === 'POST' ? body.url : url.searchParams.get('url') ?? '') ?? bad(400, 'That is not a manifest.json address');
+    // The link comes in the body (POST) alone: an install link can hold the addon's setup and keys, and an address asked for is
+    // logged with the request, a body never.
+    if (first === 'addon-name' && method === 'POST') {
+      const target = packManifest(body.url) ?? bad(400, 'That is not a manifest.json address');
       if (!/\/manifest\.json(?:\?|$)/.test(target)) bad(400, 'That is not a manifest.json address');
       // (ADDONS_VIA: the test run's stand-in for every addon host, read only there.)
       const where = TESTING(env) && env.ADDONS_VIA ? (at => `${env.ADDONS_VIA}/${at.host}${at.pathname}${at.search}`)(new URL(target)) : target;
