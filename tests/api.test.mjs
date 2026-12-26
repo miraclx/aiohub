@@ -5500,7 +5500,7 @@ test('a ready-made row’s learnt titles stay when its list answers empty, and a
     assert.deepEqual([kept.rows['m:11'], kept.rows['m:7'] !== undefined, kept.next], ['sg.star-wars', true, at / 1000 + 6 * 3600]);
   } finally {globalThis.fetch = was.fetch; Date.now = was.now;}
 });
-test('what Activity noted goes after half a year, the log of each day’s picks after 60 days, the record of notifications sent and what was known of the versions offered after 30, where versions come from after a quarter of an hour, once a day from the cron, on a hub nobody plays on too', {skip: !process.features.typescript}, async () => {
+test('what Activity noted goes after half a year, and what the apps’ requests leave behind past its end, the log of each day’s picks after 60 days, the record of notifications sent and what was known of the versions offered after 30, where versions come from after a quarter of an hour, once a day from the cron, on a hub nobody plays on too', {skip: !process.features.typescript}, async () => {
   const {env, run, counts} = await memoryDb(), {forget} = await bundled("export {forget} from './worker/forget';"), was = Date.now, at = Date.parse('2026-12-04T03:00:00Z');
   try {
     Date.now = () => at; const days = n => at / 1000 - n * 86400;
@@ -5522,9 +5522,28 @@ test('what Activity noted goes after half a year, the log of each day’s picks 
     for (const [n, kind] of [[8, 'size:gone'], [6, 'size:kept']]) run("INSERT INTO rows_cache (hub, person, kind, at, items) VALUES ('h', 'p', ?, ?, '{}')", [kind, days(n)]);
     const versions = () => [run('SELECT group_concat(item) AS items FROM versions', []).results[0].items, run("SELECT group_concat(person) AS people FROM rows_cache WHERE kind = 'heard'", []).results[0].people, run("SELECT group_concat(kind) AS kinds FROM rows_cache WHERE kind LIKE 'size:%'", []).results[0].kinds];
     const left = () => ['sittings', 'starts', 'fetches', 'watchlist_taps'].map(table => run(`SELECT group_concat(item) AS items FROM (SELECT item FROM ${table} ORDER BY item)`, []).results[0].items);
+    // What the apps' requests once let go now and then goes here alone: watching together past half a year, subtitle counts past 90
+    // days, a title's kin past three days, a version exchange past a day, a clip past ten minutes, a circle sign-in or Quick Connect code
+    // that ended, and request counts past a week. Each is kept up to its end.
+    const ago = (seconds, key) => ({gone: at / 1000 - seconds - 1, kept: at / 1000 - seconds + 60})[key];
+    for (const key of ['gone', 'kept']) {
+      const started = key === 'gone' ? days(181) : days(179);
+      run('INSERT INTO together (id, hub, starter, started) VALUES (?, ?, ?, ?)', [key, 'h', 'p', started]); run('INSERT INTO together_people (together, hub, person, invited) VALUES (?, ?, ?, ?)', [key, 'h', key, started]);
+      run('INSERT INTO together_plays (hub, person, item, started, together, lead, lead_started) VALUES (?, ?, ?, ?, ?, ?, ?)', ['h', 'p', key, started, key, 'p', started]);
+      run('INSERT INTO subtitles (hub, person, hour) VALUES (?, ?, ?)', ['h', key, Math.floor(at / 3_600_000) - 90 * 24 + (key === 'gone' ? -1 : 0)]);
+      run("INSERT INTO rows_cache (hub, person, kind, at, items) VALUES ('h', '#tmdb', ?, ?, '{}')", [`kin:${key}`, ago(3 * 86400, key)]);
+      run("INSERT INTO rows_cache (hub, person, kind, at, items) VALUES ('h', 'p', ?, ?, '{}')", [`first:${key}`, ago(86400, key)]);
+      run('INSERT INTO clips (hub, person, device, item, at) VALUES (?, ?, ?, ?, ?)', ['h', 'p', 'tv', key, ago(600, key)]);
+      run('INSERT INTO circle_gates (id, hub, circle, expires, created) VALUES (?, ?, ?, ?, ?)', [key, 'h', 'c', ago(0, key), 1]); run('INSERT INTO quick (secret, hub, code, expires) VALUES (?, ?, ?, ?)', [key, 'h', key, ago(0, key)]);
+      const day = new Date((key === 'gone' ? days(8) : days(7)) * 1000).toISOString().slice(0, 10);
+      run('INSERT INTO requests (day, hub, app) VALUES (?, ?, ?)', [day, 'h', key]); run('INSERT INTO requests_people (day, hub, person) VALUES (?, ?, ?)', [day, 'h', key]);
+    }
+    const traffic = () => [['together', 'id'], ['together_people', 'person'], ['together_plays', 'item'], ['subtitles', 'person'], ['clips', 'item'], ['circle_gates', 'id'], ['quick', 'secret'], ['requests', 'app'], ['requests_people', 'person']]
+      .map(([table, column]) => run(`SELECT group_concat(${column}) AS kept FROM ${table}`, []).results[0].kept).concat(run("SELECT group_concat(kind) AS kept FROM (SELECT kind FROM rows_cache WHERE kind LIKE 'kin:%' OR kind LIKE 'first:%' ORDER BY kind)", []).results[0].kept);
     // Not in the run that starts an hour: nothing is asked.
     counts.db = 0; await forget(env, at + 600_000); assert.deepEqual([counts.db, left()], [0, Array(4).fill('kept,old')]);
     assert.equal(notes(), 'old,gone,kept,new'); await forget(env, at); assert.deepEqual(left(), Array(4).fill('kept')); assert.equal(logged(), ['2026-10-05', '2026-10-06'].join(), 'the last 60 days of picks stay');
+    assert.deepEqual(traffic(), [...Array(9).fill('kept'), 'first:kept,kin:kept']);
     assert.equal(notes(), 'kept,new', 'the last 30 days of notifications sent stay'); assert.deepEqual(versions(), ['kept', 'kept', 'size:kept']); const ran = run("SELECT at, count FROM runs WHERE job = 'forget'", []).results[0]; assert.deepEqual([ran.at, ran.count], [at / 1000, 1]);
     // Once a day: the next hours look, and do nothing until the day is over.
     counts.db = 0; Date.now = () => at + 3_600_000; await forget(env, at + 3_600_000); assert.equal(counts.db, 1);

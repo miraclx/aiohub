@@ -924,7 +924,7 @@ async function circleAction(request: Request, env: Env, who: Who, id: string | u
   if (action === 'picker' && rest && method === 'POST') {
     if (!canManage) bad(403, 'Only whoever manages this circle can switch the profile on its TVs.');
     const on = await env.DB.prepare("SELECT person FROM devices WHERE hub = ? AND circle = ? AND ref = ? AND person <> ''").bind(hub, id, rest).first<{person: string}>();
-    if (!on) return await env.DB.prepare('SELECT 1 FROM circle_gates WHERE hub = ? AND circle = ? AND ref = ?').bind(hub, id, rest).first() ? bad(409, 'That TV is at the profile picker already.') : bad(404, 'That TV is signed out of this circle already.');
+    if (!on) return await env.DB.prepare('SELECT 1 FROM circle_gates WHERE hub = ? AND circle = ? AND ref = ? AND expires > ?').bind(hub, id, rest, now()).first() ? bad(409, 'That TV is at the profile picker already.') : bad(404, 'That TV is signed out of this circle already.');
     await env.DB.batch(await keepCirclePicker(env, hub, on.person, {circle: id, ref: rest}));
     return {};
   }

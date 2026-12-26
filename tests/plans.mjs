@@ -41,8 +41,9 @@ export const SMALL = {
 };
 // Statements that read a growing table whole on purpose: [the statement, the table, why]. Each is matched from its start.
 export const ALLOWED = [
-  [/^DELETE FROM quick WHERE expires < \?$/, 'quick', 'Quick Connect codes live minutes, and this, before each new one is written, leaves only the live ones'],
-  [/^DELETE FROM circle_gates WHERE expires < \?$/, 'circle_gates', 'a circle sign-in in progress lives 30 minutes, and this, before each new one is written, leaves only the live ones'],
+  [/^DELETE FROM quick WHERE expires < \?$/, 'quick', 'once a day (worker/forget.ts): Quick Connect codes live minutes, so it holds a day of them at most'],
+  [/^DELETE FROM circle_gates WHERE expires < \?$/, 'circle_gates', 'once a day (worker/forget.ts): a circle sign-in in progress lives 30 minutes, so it holds a day of them at most'],
+  [/^DELETE FROM clips WHERE at < \?$/, 'clips', 'once a day (worker/forget.ts): a clip is fresh 10 minutes, so it holds a day of them at most'],
   [/^DELETE FROM sessions WHERE expires < \?$/, 'sessions', 'once a day (worker/forget.ts): the sign-ins that ended'],
   [/^DELETE FROM answers WHERE at < \?1 - coalesce\(/, 'answers', "once a day (worker/forget.ts, source.ts pruned): each kind of answer by its own keep, worked out a row at a time, which no index can serve"],
   // (Once ever: worker/forget.ts, foldIds, then FOLDED in runs.)
@@ -109,9 +110,8 @@ export const HUB_SMALL = {
   circle_managers: 'a row for each manager of each circle: 3 rows',
   circle_invites: 'the invites not yet taken: 0 rows',
   circle_links: 'a circle\'s sign-in links: 4 rows',
-  circle_gates: 'a TV\'s sign-in to a circle in progress, 30 minutes, the ended ones gone before each new one: 57 rows',
+  circle_gates: 'a TV\'s sign-in to a circle in progress, 30 minutes, the ended ones gone once a day (worker/forget.ts): 57 rows',
   circle_seen: 'one row a person a circle TV: 0 rows',
-  circle_logins: 'a circle’s usernames from before a rename, kept 30 days: a few a hub',
   person_pins: 'one row a person with a PIN: 3 rows',
   person_passkeys: 'a few a person: 7 rows',
   pushes: 'one row a browser with notifications on: 7 rows',
@@ -129,8 +129,8 @@ export const HUB_WIDE = [
   [/^SELECT json_extract\(e\.value, '\$\.a'\) AS a, count\(DISTINCT v\.item\) AS n FROM versions v, json_each\(v\.items, '\$\.v'\) e WHERE v\.hub = \?1 AND v\.at > \?2 /, 'versions',
     "Sources' counts (worker/found.ts), when whoever runs the hub opens Hub → Sources: versions are kept 30 days (VERSIONS_KEEP), so the hub's rows are the window it counts: 5 rows on prod"],
   [/^DELETE FROM pick_days WHERE hub IN \(SELECT id FROM hubs\) AND day < \?$/, 'pick_days', "once a day (worker/forget.ts): each hub's days of picks past 60, a row a person a day: 234 rows"],
-  [/^DELETE FROM together_plays WHERE hub = \? AND started < \?$/, 'together_plays', "on 1 in 50 play reports (worker/front.ts, tidy): the hub's plays together past 180 days: 38 rows"],
-  [/^DELETE FROM together_people WHERE hub = \? AND invited < \?$/, 'together_people', "with the one above: the hub's sessions' people past 180 days: 26 rows"],
+  [/^DELETE FROM together_plays WHERE hub IN \(SELECT id FROM hubs\) AND started < \?$/, 'together_plays', "once a day (worker/forget.ts): each hub's plays together past 180 days: 38 rows"],
+  [/^DELETE FROM together_people WHERE hub IN \(SELECT id FROM hubs\) AND invited < \?$/, 'together_people', "with the one above: each hub's sessions' people past 180 days: 26 rows"],
   [/^SELECT f\.person, f\.device, \(SELECT max\(s\.updated\) FROM sittings s /, 'sittings', "an app that stopped reporting (worker/api.ts, silentQuery): its last report is looked for only for an app with plays it did not report on 3 days of the week, the hub's sittings newest first back to that device's last one; by the person's own sittings it would read every one of theirs each time (tests/api.test.mjs holds it under 80 rows for someone with hundreds)"],
   [/^\/\* idmove \*\/ /, '*', "once a run, by whoever runs the hub with the hub down (worker/idmove.ts): an id made from a name moved to a code, each of its rows found in every table that holds it"],
   [/^SELECT o\.person AS id, count\(DISTINCT m\.together\) AS times FROM together_plays m /, 'together_people', "a year in review, once a person a year (worker/year.ts): whom they watched with most"],

@@ -69,6 +69,8 @@ export const exact = (limit: number, over: boolean) => limit > 0 && limit < EXAC
 /* The request goes on its hub's total as one, whatever the coin says: the hub's budget is small and not reached (`exact`). */
 export function whole(request: Request, yes: boolean) {const slot = slots.get(request); if (slot) slot.whole = yes;}
 export const today = (ms = Date.now()) => new Date(ms).toISOString().slice(0, 10);
+// The days of counts kept (the last week's shape reads them all: shapeAsk); older ones go once a day (forget.ts).
+export const REQUESTS_KEEP = 7;
 /* Every request gets a slot; whether it is one of the one in twenty is a coin toss, nothing more. `app`: what it counts as until
    told otherwise. */
 export function pick(env: Env, request: Request, app: string) {
@@ -141,9 +143,7 @@ async function appsOf(env: Env, hub: string) {
   const apps = (await env.DB.prepare("SELECT DISTINCT app FROM devices WHERE hub = ? AND app != ''").bind(hub).all<{app: string}>()).results.map(row => row.app);
   if (appNames.size > 500) appNames.clear(); appNames.set(hub, {apps, at: Date.now()}); return apps;
 }
-// Days are pruned once a day by each running copy of the Worker, with the first count it makes that day (in the test run, with each).
-let pruned = '';
-/* The count, after the answer: one upsert for each table it goes in, and once a day the pruning. What it adds to a person's total
+/* The count, after the answer: one upsert for each table it goes in (days past REQUESTS_KEEP go once a day: forget.ts). What it adds to a person's total
    is added to this copy's tallies at once, before anything is written, so the next request already sees it. */
 export async function count(env: Env, request: Request) {
   const slot = slots.get(request); if (!slot) return;
@@ -161,10 +161,6 @@ export async function count(env: Env, request: Request) {
   if (to && add) {
     const kept = tallies.get(tallyKey(to.hub, to.person)); if (kept?.day === day) kept.count += add;
     statements.push(env.DB.prepare('INSERT INTO requests_people (day, hub, person, count) VALUES (?1, ?2, ?3, ?4) ON CONFLICT (day, hub, person) DO UPDATE SET count = requests_people.count + excluded.count').bind(day, to.hub, to.person, add));
-  }
-  if (pruned !== day || TESTING(env)) {
-    pruned = day; const before = today(Date.now() - 7 * 86_400_000);
-    statements.push(env.DB.prepare('DELETE FROM requests WHERE day < ?').bind(before), env.DB.prepare('DELETE FROM requests_people WHERE day < ?').bind(before));
   }
   await env.DB.batch(statements);
 }

@@ -1,19 +1,25 @@
 /* What Activity notes of anyone's watching goes after half a year (PRIVACY.md): each viewing (sittings), the starts kept from before them,
    the files fetched (downloads), the watchlist taps and when each person was last on a circle's TV (circle_seen). Once a day from the cron, whatever else the run has to do, so a hub nobody
-   plays on any more forgets too (a play report also clears its own hub's now and then: front.ts). When it last did is kept in `runs`
+   plays on any more forgets too. When it last did is kept in `runs`
    (FORGET), for Background work. Times in these tables are in seconds. With it, TMDB's answers past their keep go (source.ts),
-   the stream addresses kept for a play past theirs (front.ts, STREAM_KEEP: each write lets its person's own go too), and the log of
+   the stream addresses kept for a play past theirs (front.ts, STREAM_KEEP), and the log of
    each day's picks after PICKS_KEEP (foryou.ts, pick_days), and sign-ins to the site that ended (a sign-in lasts 30 days from its last use: api.ts), with
    their devices' notifications (push.ts; migrations/0088, the trigger), a year in review once its January is over (year.ts, yearsGone),
    the record of notifications sent after NOTES_KEEP (push.ts, noteSent), what was known of the versions offered after VERSIONS_KEEP
    (front.ts, offered), where versions come from after HEARD_KEEP (streams.ts: each write lets its person's older ones go; here, the
    rows of people heard from no more), and the sizes kept before the version record (rows_cache 'size:', written until 25 Dec 2026).
+   And what the apps' own requests once let go now and then, all of it here and nowhere else: watching together's sessions, their people
+   and their plays past half a year, the subtitle counts past KEEP_SUBTITLES, the titles' kin past KEEP_KIN and the versions exchanged
+   past PAIR_KEEP (front.ts), the clips past CLIP_HOLD, circle sign-ins and Quick Connect codes that ended, and the request counts past
+   REQUESTS_KEEP days (requests.ts). Each is read with its own age or end, so one left until the day's run is never used; and each lives
+   minutes or a few a day is written, so a day of them is a few rows: none needs the five-minute run.
    Once, at the first of these hourly looks to find it not done (FOLDED in `runs`): each title kept under two forms of its id folded into
    one (foldIds, below). */
 import type {Env} from './util';
 import {FIVE_MINUTES, firstIn, now} from './util';
 import {pruned} from './source';
-import {STREAM_KEEP, STREAM_KIND, VERSIONS_KEEP} from './front';
+import {CLIP_HOLD, KEEP_KIN, KEEP_SUBTITLES, KIN_KIND, PAIR_KEEP, PAIR_KIND, STREAM_KEEP, STREAM_KIND, VERSIONS_KEEP} from './front';
+import {REQUESTS_KEEP, today} from './requests';
 import {HEARD, HEARD_KEEP} from './streams';
 import {canonicalSql} from './here';
 import {yearsGone} from './year';
@@ -22,7 +28,7 @@ import {NOTES_KEEP} from './push';
 export const FORGET = 'forget';
 const KEEP = 180 * 86400, DAY = 86400, EARLY = 600, PICKS_KEEP = 60 * DAY;
 // (By hub, so each table's own index by hub and time is used.)
-const TABLES = [['sittings', 'updated'], ['starts', 'at'], ['fetches', 'last'], ['watchlist_taps', 'at'], ['circle_seen', 'at']];
+const TABLES = [['sittings', 'updated'], ['starts', 'at'], ['fetches', 'last'], ['watchlist_taps', 'at'], ['circle_seen', 'at'], ['together', 'started'], ['together_people', 'invited'], ['together_plays', 'started']];
 /* Looked at once an hour (the run at its start, every minute or every five: `every`), done once a day: a run that was missed leaves it
    to the next hour. */
 export async function forget(env: Env, time: number, every = FIVE_MINUTES) {
@@ -36,6 +42,11 @@ export async function forget(env: Env, time: number, every = FIVE_MINUTES) {
     env.DB.prepare('DELETE FROM sessions WHERE expires < ?').bind(at), yearsGone(env, at), env.DB.prepare('DELETE FROM notes_sent WHERE at < ?').bind(at - NOTES_KEEP),
     env.DB.prepare('DELETE FROM versions WHERE at < ?').bind(at - VERSIONS_KEEP), env.DB.prepare('DELETE FROM rows_cache WHERE kind = ? AND at < ?').bind(HEARD, at - HEARD_KEEP),
     env.DB.prepare("DELETE FROM rows_cache WHERE kind >= 'size:' AND kind < 'size;' AND at < ?").bind(at - 7 * DAY),
+    env.DB.prepare('DELETE FROM subtitles WHERE hub IN (SELECT id FROM hubs) AND hour < ?').bind(Math.floor(at / 3600) - KEEP_SUBTITLES),
+    env.DB.prepare('DELETE FROM rows_cache WHERE kind >= ? AND kind < ? AND at < ?').bind(KIN_KIND, `${KIN_KIND}~`, at - KEEP_KIN),
+    env.DB.prepare('DELETE FROM rows_cache WHERE kind >= ? AND kind < ? AND at < ?').bind(PAIR_KIND, `${PAIR_KIND}~`, at - PAIR_KEEP),
+    env.DB.prepare('DELETE FROM clips WHERE at < ?').bind(at - CLIP_HOLD), env.DB.prepare('DELETE FROM circle_gates WHERE expires < ?').bind(at), env.DB.prepare('DELETE FROM quick WHERE expires < ?').bind(at),
+    ...['requests', 'requests_people'].map(table => env.DB.prepare(`DELETE FROM ${table} WHERE day < ?`).bind(today((at - REQUESTS_KEEP * DAY) * 1000))),
     env.DB.prepare('DELETE FROM pick_days WHERE hub IN (SELECT id FROM hubs) AND day < ?').bind(new Date((at - PICKS_KEEP) * 1000).toISOString().slice(0, 10)), env.DB.prepare('INSERT INTO runs (job, at, count) VALUES (?1, ?2, 1) ON CONFLICT (job) DO UPDATE SET at = excluded.at, count = runs.count + 1').bind(FORGET, at)]);
 }
 /* One form per title (learned:L-AM-07; here.ts, canonical): apps sent the same title's id in two forms, and each was its own play here (one

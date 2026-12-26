@@ -451,20 +451,16 @@ async function note(env: Env, hub: string, seat: Seat, kind: 'start' | 'progress
     return [env.DB.prepare(`INSERT OR IGNORE INTO sittings (hub, person, item, started, device, position, playing, paused, since, updated, place, net, parts, reached, version, subtitles, follows, screen, played, still, version_id, source) SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?4, ?4, ?9, ?10, ?11, ?13, ?14, ?15, ?16, ?17, CASE WHEN ?18 THEN ?4 ELSE 0 END, ?4, ?19, ?20 WHERE NOT EXISTS (SELECT 1 FROM sittings WHERE hub = ?1 AND person = ?2 AND item = ?3 AND device = ?5 AND screen IN (?17, '') AND undone = 0 AND started > ?12)`)
       .bind(hub, seat.person, item, begins, seat.on, at, playing, pausedNow, where.place, where.net, kind === 'mark' ? 'marked' : carried, latest?.started ?? -1, reached, playedAs, playedSubs, after?.started ?? 0, seat.screen, playingNow, playedId, playedFrom)];
   };
-  // Sittings not heard from in 180 days go, now and then (and what is left of the starts once kept, migration 0010).
-  const tidy = Math.random() < 0.02 ? [env.DB.prepare('DELETE FROM sittings WHERE hub = ? AND updated < ?').bind(hub, stamp - 180 * 86400), env.DB.prepare('DELETE FROM starts WHERE hub = ? AND at < ?').bind(hub, stamp - 180 * 86400), env.DB.prepare('DELETE FROM fetches WHERE hub = ? AND last < ?').bind(hub, stamp - 180 * 86400), env.DB.prepare('DELETE FROM watchlist_taps WHERE hub = ? AND at < ?').bind(hub, stamp - 180 * 86400),
-    // (Watching together: what is linked to sittings gone, and sessions over that long ago.)
-    env.DB.prepare('DELETE FROM together_plays WHERE hub = ? AND started < ?').bind(hub, stamp - 180 * 86400), env.DB.prepare('DELETE FROM together_people WHERE hub = ? AND invited < ?').bind(hub, stamp - 180 * 86400), env.DB.prepare('DELETE FROM together WHERE hub = ? AND started < ?').bind(hub, stamp - 180 * 86400)] : [];
   // Played or ticked here again, a title marked unwatched before (unmarked, below) is watched again: `unwatched` goes back to 0.
   // Rows from before pictures were kept are looked up once more, on their next start.
   // (`over` only ever grows, whichever of two reports that arrive at once is written last.)
   // (A length is only ever filled in where there was none: `duration` stays whatever two reports at once write.)
   // Set aside (a screen the title no longer follows, only still open): that screen's sitting alone.
   // (Nothing to write, a stop with no sitting of its own under way: no batch, as an empty one is refused.)
-  if (aside) {if (!looked) return; const work = [...sitting(length, position, far(length, position)), ...tidy]; if (work.length) await env.DB.batch(work);}
+  if (aside) {if (!looked) return; const work = sitting(length, position, far(length, position)); if (work.length) await env.DB.batch(work);}
   // (The screen it follows now: this one, `screen`, learned:D-PB-1.)
   // (A play noted with no name, its server not answering then, takes it from the first look-up that does: learned:L-RP-05.)
-  else if (looked) {const over = far(length, position), named = known.title ? null : await calledBy(seat, item); await env.DB.batch([...(named ? [env.DB.prepare('UPDATE plays SET title = ?, detail = ?, art = ? WHERE hub = ? AND person = ? AND item = ?').bind(named.title.slice(0, 200), named.detail.slice(0, 120), named.art, hub, seat.person, item)] : []), env.DB.prepare('UPDATE plays SET position = ?, playing = ?, paused = ?, since = ?, device = ?, screen = ?, updated = ?, place = ?, net = ?, parts = ?, pauses = ?, idle = ?, over = max(over, ?), duration = CASE WHEN duration > 0 THEN duration ELSE ? END, unwatched = 0 WHERE hub = ? AND person = ? AND item = ?').bind(position, playing, pausedNow, since, seat.on, seat.screen, stamp, where.place, where.net, parts, pauses, idle, over, length, hub, seat.person, item), ...sitting(length, position, over), ...tidy]); ended = done(length, position, known.art, over);}
+  else if (looked) {const over = far(length, position), named = known.title ? null : await calledBy(seat, item); await env.DB.batch([...(named ? [env.DB.prepare('UPDATE plays SET title = ?, detail = ?, art = ? WHERE hub = ? AND person = ? AND item = ?').bind(named.title.slice(0, 200), named.detail.slice(0, 120), named.art, hub, seat.person, item)] : []), env.DB.prepare('UPDATE plays SET position = ?, playing = ?, paused = ?, since = ?, device = ?, screen = ?, updated = ?, place = ?, net = ?, parts = ?, pauses = ?, idle = ?, over = max(over, ?), duration = CASE WHEN duration > 0 THEN duration ELSE ? END, unwatched = 0 WHERE hub = ? AND person = ? AND item = ?').bind(position, playing, pausedNow, since, seat.on, seat.screen, stamp, where.place, where.net, parts, pauses, idle, over, length, hub, seat.person, item), ...sitting(length, position, over)]); ended = done(length, position, known.art, over);}
   else {
     // First report for this title: ask their server what it is called, as this person. Not told (it did not answer, or knows no such
     // title): the play is noted all the same, under the name its file was noted with if it was, else none until a later report's
@@ -476,7 +472,7 @@ async function note(env: Env, hub: string, seat: Seat, kind: 'start' | 'progress
     // none yet takes the listing's, or the version's, as above.)
     length ||= Math.round(Number(about.RunTimeTicks ?? 0) / 1e7) || filed(); const at = kind === 'mark' ? length : position, over = far(length, at);
     await env.DB.batch([env.DB.prepare('INSERT INTO plays (hub, person, item, title, detail, position, duration, device, playing, updated, art, place, net, paused, since, parts, pauses, idle, over, screen) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (hub, person, item) DO UPDATE SET position = excluded.position, playing = excluded.playing, paused = excluded.paused, since = excluded.since, device = excluded.device, screen = excluded.screen, updated = excluded.updated, art = excluded.art, place = excluded.place, net = excluded.net, parts = excluded.parts, pauses = excluded.pauses, idle = excluded.idle, over = max(plays.over, excluded.over), duration = CASE WHEN plays.duration > 0 THEN plays.duration ELSE excluded.duration END, unwatched = 0')
-      .bind(hub, seat.person, item, title.slice(0, 200), detail.slice(0, 120), at, length, seat.on, playing, stamp, art, where.place, where.net, pausedNow, stamp, parts, pauses, idle, over, seat.screen), ...sitting(length, at, over), ...tidy]);
+      .bind(hub, seat.person, item, title.slice(0, 200), detail.slice(0, 120), at, length, seat.on, playing, stamp, art, where.place, where.net, pausedNow, stamp, parts, pauses, idle, over, seat.screen), ...sitting(length, at, over)]);
     ended = done(length, at, art, over);
   }
   // A tick that comes while a sitting is under way (heard in the last minute) is the app's own, as it moves on to the next.
@@ -1716,12 +1712,13 @@ function ofGate(body: string) {
    mark, costs one read by key.
    Not covered: an app that plays the gate's version from a title's details without asking for its versions or its file (none seen:
    Strand and Odin ask for its versions, Nuvio reads its file). */
-const CLIP_HOLD = 600, CLIP_HEARD = 60_000, clipsHeard = new Map<string, number>();
+// (Past CLIP_HOLD a clip is read as over, and forget.ts lets it go once a day.)
+export const CLIP_HOLD = 600;
+const CLIP_HEARD = 60_000, clipsHeard = new Map<string, number>();
 // (Written at most once a minute for one clip: an app whose file reads the gate sends to the clip reads it in hundreds of parts.)
 async function clipServed(env: Env, hub: string, person: string, device: string, item: string) {
   const at = now();
-  await env.DB.batch([env.DB.prepare('DELETE FROM clips WHERE hub = ? AND person = ? AND at < ?').bind(hub, person, at - CLIP_HOLD),
-    env.DB.prepare('INSERT INTO clips (hub, person, device, item, at) VALUES (?, ?, ?, ?, ?) ON CONFLICT (hub, person, device, item) DO UPDATE SET at = excluded.at WHERE clips.at < excluded.at - 60').bind(hub, person, device, idOf(item), at)]);
+  await env.DB.prepare('INSERT INTO clips (hub, person, device, item, at) VALUES (?, ?, ?, ?, ?) ON CONFLICT (hub, person, device, item) DO UPDATE SET at = excluded.at WHERE clips.at < excluded.at - 60').bind(hub, person, device, idOf(item), at).run();
 }
 // (A report or a mark of a clip still fresh keeps it so: a clip left paused reports on.)
 async function clipHeard(env: Env, hub: string, person: string, device: string, item: string) {
@@ -1847,7 +1844,7 @@ function factsFor(seat: Seat, item: string, playback: boolean): Promise<Facts | 
 /* What TMDB lists under a film's or show's own name (versions.ts, Kin: the kin part, and whether a same-name work exists): one
    search, its first page, asked the first time anyone in the hub opens the title (its details or its versions) and kept in
    rows_cache with the hub's other TMDB answers (TMDB_OWNER, 'kin:' and the title's id), so a later play asks nothing; let go
-   with them when nobody has asked in three days (foryou.ts), or now and then here. The name searched for and the title's TMDB id
+   with them when nobody has asked in three days (foryou.ts, and forget.ts once a day). The name searched for and the title's TMDB id
    come from the person's own server (its item: an episode's SeriesName can carry a year or a country). With no TMDB key, no TMDB
    id, or no answer, `others` is null (no kin; the length exception is made as if no same-name work existed) and nothing is kept,
    so it is asked again after an hour. Only titles, never anything about a person, are sent to TMDB.
@@ -1856,7 +1853,8 @@ function factsFor(seat: Seat, item: string, playback: boolean): Promise<Facts | 
    film still in cinemas), and, when TMDB puts it in a series, for that series' films (`parts`, for its series' first film offered
    in its place). For an older film, or a show, neither is asked. When either of those fails, nothing is kept (asked again after an hour); while
    TMDB lists no release at home yet, what is kept is asked again after a day (KEEP_SOON), so a date listed since is seen. */
-const KEEP_KIN = 3 * 86400, KEEP_SOON = 86400, RECENT = 183 * 86400, KIN = (title: string) => `kin:${title.toLowerCase().replace(/-/g, '')}`;
+export const KEEP_KIN = 3 * 86400, KIN_KIND = 'kin:';
+const KEEP_SOON = 86400, RECENT = 183 * 86400, KIN = (title: string) => `${KIN_KIND}${title.toLowerCase().replace(/-/g, '')}`;
 type Dated = {release_date?: string; first_air_date?: string};
 const yearOf = (work: Dated) => Number((work.release_date || work.first_air_date || '').slice(0, 4)) || 0;
 // A film whose first day (their server's PremiereDate), else its year, is within RECENT of now, or later.
@@ -1890,8 +1888,7 @@ function kinOf(env: Env, seat: Seat, item: string): Promise<Kin | null> | undefi
     const self = got.results.find(work => work.id === id), names = [self?.name ?? self?.title, self?.original_name ?? self?.original_title].filter((text): text is string => !!text);
     const kin: Kin = {title: name, names, ...(typeof self?.original_language === 'string' && self.original_language ? {language: self.original_language.slice(0, 20)} : {}), others: got.results.filter(work => work.id !== id && (work.vote_count ?? 0) >= 3).map(workOf), ...more};
     if (!whole) return kin;
-    const tidy = Math.random() < 0.02 ? [env.DB.prepare("DELETE FROM rows_cache WHERE hub = ? AND person = ? AND kind LIKE 'kin:%' AND at < ?").bind(seat.hub, TMDB_OWNER, now() - KEEP_KIN)] : [];
-    await env.DB.batch([env.DB.prepare('INSERT INTO rows_cache (hub, person, kind, at, items) VALUES (?, ?, ?, ?, ?) ON CONFLICT (hub, person, kind) DO UPDATE SET at = excluded.at, items = excluded.items').bind(seat.hub, TMDB_OWNER, KIN(title), now(), JSON.stringify(kin)), ...tidy]).catch(() => null);
+    await env.DB.prepare('INSERT INTO rows_cache (hub, person, kind, at, items) VALUES (?, ?, ?, ?, ?) ON CONFLICT (hub, person, kind) DO UPDATE SET at = excluded.at, items = excluded.items').bind(seat.hub, TMDB_OWNER, KIN(title), now(), JSON.stringify(kin)).run().catch(() => null);
     return kin;
   });
 }
@@ -1899,8 +1896,9 @@ function kinOf(env: Env, seat: Seat, item: string): Promise<Kin | null> | undefi
    was shown (playing it from /Videos/{id}/stream?MediaSourceId=, or choosing it) reaches that version on their server. Kept in
    rows_cache ('first:' and the title's id), by hub and person, for a day: another copy may serve the next request. Written
    before the answer goes, whenever it changes, so the app never holds an exchange the row does not; each running copy trusts
-   what it last read for twenty seconds only (as with seats), then reads the row again. Ones not written for a week go now and then. */
-const pairs = new Map<string, {pair: Pair | null; at: number; read: number}>(), PAIR_KEEP = 86400, PAIR_TRUST = 20, FIRST = (item: string) => `first:${item.toLowerCase().replace(/-/g, '')}`;
+   what it last read for twenty seconds only (as with seats), then reads the row again. Ones past their day go once a day (forget.ts). */
+export const PAIR_KEEP = 86400, PAIR_KIND = 'first:';
+const pairs = new Map<string, {pair: Pair | null; at: number; read: number}>(), PAIR_TRUST = 20, FIRST = (item: string) => `${PAIR_KIND}${item.toLowerCase().replace(/-/g, '')}`;
 const pairAt = (seat: Seat, item: string) => `${seat.hub}/${seat.person}/${FIRST(item)}`;
 async function pairOf(env: Env, seat: Seat, item: string): Promise<Pair | null> {
   const known = pairs.get(pairAt(seat, item));
@@ -1919,9 +1917,7 @@ async function keepPair(env: Env, seat: Seat, item: string, pair: Pair | null) {
   pairs.set(pairAt(seat, item), {pair, at: now(), read: now()});
   const write = pair ? env.DB.prepare('INSERT INTO rows_cache (hub, person, kind, at, items) VALUES (?1, ?2, ?3, ?4, ?5) ON CONFLICT (hub, person, kind) DO UPDATE SET at = excluded.at, items = excluded.items').bind(seat.hub, seat.person, FIRST(item), now(), JSON.stringify(pair))
     : env.DB.prepare('DELETE FROM rows_cache WHERE hub = ? AND person = ? AND kind = ?').bind(seat.hub, seat.person, FIRST(item));
-  // (The kinds as a range, so the index reads only the hub's first-version rows: a LIKE reads every row of the hub.)
-  const tidy = Math.random() < 0.02 ? [env.DB.prepare("DELETE FROM rows_cache WHERE hub = ? AND kind >= 'first:' AND kind < 'first;' AND at < ?").bind(seat.hub, now() - 7 * 86400)] : [];
-  await env.DB.batch([write, ...tidy]).catch(() => null);
+  await write.run().catch(() => null);
 }
 /* The stream address kept for each version, so a play goes on when the person's server forgets it. When their AIOMetadata restarts it
    loses the versions it handed out (they live in its memory), and the app's /Videos/{id}/stream gets a 404 or no answer, while what
@@ -1933,7 +1929,7 @@ async function keepPair(env: Env, seat: Seat, item: string, pair: Pair | null) {
    (versionNamed), whichever Id it names it by. Only an outside http(s) address: never one on their server, on AIOStreams' player mount,
    or carrying their sign-in, and never a placeholder. When their server answers that version's stream request with a 404, a 5xx
    or nothing within STREAM_WAIT, the app is sent to the kept address instead (302, as their server would). Never logged; gone with
-   the person, the hub and after STREAM_KEEP (each write lets that person's older ones go; forget.ts, daily, everyone's). */
+   the person, the hub and after STREAM_KEEP (forget.ts, once a day). */
 export const STREAM_KEEP = 6 * 3600, STREAM_KIND = 'stream:';
 const STREAM_WAIT = 5000, STREAMS_MOST = 40;
 const streamKind = (item: string) => `${STREAM_KIND}${item.toLowerCase().replace(/-/g, '')}`;
@@ -1947,9 +1943,8 @@ async function keepStreams(env: Env, seat: Seat, item: string, addresses: Record
   const found = Object.fromEntries(Object.entries(addresses).filter(([, path]) => /^https?:\/\/[^/\s]+/i.test(path) && path.length <= 4000 && !theirs.some(part => path.includes(part))));
   if (!Object.keys(found).length) return;
   const kind = streamKind(item), all = Object.entries({...await keptStreams(env, seat, item), ...found}).slice(-STREAMS_MOST);
-  await env.DB.batch([env.DB.prepare('INSERT INTO rows_cache (hub, person, kind, at, items) VALUES (?, ?, ?, ?, ?) ON CONFLICT (hub, person, kind) DO UPDATE SET at = excluded.at, items = excluded.items')
-    .bind(seat.hub, seat.person, kind, now(), await seal(env, `${seat.hub}/${seat.person}/${kind}`, Object.fromEntries(all))),
-    env.DB.prepare('DELETE FROM rows_cache WHERE hub = ? AND person = ? AND kind >= ? AND kind < ? AND at < ?').bind(seat.hub, seat.person, STREAM_KIND, `${STREAM_KIND}~`, now() - STREAM_KEEP)]);
+  await env.DB.prepare('INSERT INTO rows_cache (hub, person, kind, at, items) VALUES (?, ?, ?, ?, ?) ON CONFLICT (hub, person, kind) DO UPDATE SET at = excluded.at, items = excluded.items')
+    .bind(seat.hub, seat.person, kind, now(), await seal(env, `${seat.hub}/${seat.person}/${kind}`, Object.fromEntries(all))).run();
 }
 /* Subtitles from the subtitle sources (external tracks) in other languages than the person's, and ones that came back marked as
    failed, are left out of what the apps are shown: AIOStreams passes on every language OpenSubtitles has (40 tracks in 24
@@ -2265,13 +2260,13 @@ function subtitlesOf(sources: Source[], codes: string[] = []): Subtitles {
   const own = sources[0] ? tracks(sources[0]).filter(stream => stream.IsExternal !== true) : [];
   return {found, failed, dropped, unlabelled: own.length > 0 && own.every(stream => !stream.Language || stream.Language === 'und'), itself: own.some(stream => !!stream.Language && stream.Language !== 'und' && (stream as {IsForced?: unknown}).IsForced !== true && ofLanguage(stream, codes))};
 }
-const HOUR = 3600, KEEP_SUBTITLES = 90 * 24;
+// (Kept KEEP_SUBTITLES hours: forget.ts lets older ones go once a day.)
+const HOUR = 3600;
+export const KEEP_SUBTITLES = 90 * 24;
 async function noteSubtitles(env: Env, hub: string, person: string, got: Subtitles) {
   const hour = Math.floor(now() / HOUR), none = !got.empty && !got.found && !got.failed;
-  await env.DB.batch([
-    env.DB.prepare('INSERT INTO subtitles (hub, person, hour, asked, found, failed, none, unlabelled, itself, empty) VALUES (?, ?, ?, 1, ?, ?, ?, ?, ?, ?) ON CONFLICT (hub, person, hour) DO UPDATE SET asked = asked + 1, found = found + excluded.found, failed = failed + excluded.failed, none = none + excluded.none, unlabelled = unlabelled + excluded.unlabelled, itself = itself + excluded.itself, empty = empty + excluded.empty')
-      .bind(hub, person, hour, +got.found, +got.failed, +none, +got.unlabelled, +got.itself, +!!got.empty),
-    env.DB.prepare('DELETE FROM subtitles WHERE hub = ? AND hour < ?').bind(hub, hour - KEEP_SUBTITLES)]);
+  await env.DB.prepare('INSERT INTO subtitles (hub, person, hour, asked, found, failed, none, unlabelled, itself, empty) VALUES (?, ?, ?, 1, ?, ?, ?, ?, ?, ?) ON CONFLICT (hub, person, hour) DO UPDATE SET asked = asked + 1, found = found + excluded.found, failed = failed + excluded.failed, none = none + excluded.none, unlabelled = unlabelled + excluded.unlabelled, itself = itself + excluded.itself, empty = empty + excluded.empty')
+    .bind(hub, person, hour, +got.found, +got.failed, +none, +got.unlabelled, +got.itself, +!!got.empty).run();
 }
 /* The versions in an answer, as the app is to see them. `named`: the app asked for one version by the Id it was shown (not the
    title's own), so that one alone is answered, as Jellyfin does, and nothing is moved. Otherwise the suspect ones go below the
@@ -2312,8 +2307,8 @@ interface GateRow {id: string; hub: string; circle: string; device: string; app:
 const gateOf = (env: Env, hub: string, id: string) => env.DB.prepare('SELECT id, hub, circle, device, app, name, expires, created, ref FROM circle_gates WHERE id = ? AND hub = ? AND expires > ?').bind(id, hub, now()).first<GateRow>();
 async function circleGate(env: Env, hub: string, circle: string, client: {device: string; name: string; app: string}) {
   const token = newToken('cg'), at = now();
-  await env.DB.batch([env.DB.prepare('DELETE FROM circle_gates WHERE expires < ?').bind(at),
-    env.DB.prepare('INSERT INTO circle_gates (id, hub, circle, device, app, name, expires, created, ref) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)').bind(await sha(token), hub, circle, client.device, client.app, client.name, at + GATE_FOR, at, newId().slice(0, 16))]);
+  // (Every read of one asks it not to have ended: forget.ts lets ended ones go once a day.)
+  await env.DB.prepare('INSERT INTO circle_gates (id, hub, circle, device, app, name, expires, created, ref) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)').bind(await sha(token), hub, circle, client.device, client.app, client.name, at + GATE_FOR, at, newId().slice(0, 16)).run();
   return token;
 }
 /* When a circle TV stops being on someone (another profile picked on it, or back to its picker), that moment is kept as when it was last
@@ -2574,7 +2569,8 @@ async function quick(request: Request, env: Env, hub: string, url: URL, lower: s
     if (await blocked(env, key)) return json(429, {Message: 'Too many tries. Wait ten minutes.'});
     await failed(env, key);
     const secret = newToken('q'), client = clientOf(request), code = String(100000 + crypto.getRandomValues(new Uint32Array(1))[0] % 900000);
-    await env.DB.batch([env.DB.prepare('DELETE FROM quick WHERE expires < ?').bind(now()), env.DB.prepare('INSERT INTO quick (secret, hub, code, device, app, name, expires) VALUES (?, ?, ?, ?, ?, ?, ?)').bind(await sha(secret), hub, code, client.device, client.app, client.name, now() + 600)]);
+    // (Every read of one asks it not to have ended: forget.ts lets ended ones go once a day.)
+    await env.DB.prepare('INSERT INTO quick (secret, hub, code, device, app, name, expires) VALUES (?, ?, ?, ?, ?, ?, ?)').bind(await sha(secret), hub, code, client.device, client.app, client.name, now() + 600).run();
     return json(200, quickView({code, person: null, ...client}, secret));
   }
   // Jellyfin reads names in any case; Streamyfin sends {secret}.

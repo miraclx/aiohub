@@ -920,7 +920,7 @@ notifications, GR the source graph, AD stream addons, TS the test suite, VR the 
   (`SEARCH <table> USING INDEX <index> (hub=?)`: an index used by its hub alone), so it had passed; now it fails on a table that
   grows with use unless the table keeps few rows a hub (HUB_SMALL: a row or a few a person or a circle, or kept days, each with prod's
   count) or the statement has its reason (HUB_WIDE: removing a hub or a person, a backup by hand, a min() that reads an index's first
-  entry, a prune once a day or on 1 in 50 play reports, a year in review). Of the 118 such statements the suite ran on 26 Dec, 104
+  entry, a prune once a day, a year in review). Of the 118 such statements the suite ran on 26 Dec, 104
   were fine and 14 needed narrowing: two indexes (watchlist taps by person, sessions by who started them: migration 0117), and nine
   queries given the key they already had, mostly by a `+` before a time column, as `max(+updated)` and `ORDER BY +updated`: with an index by hub and time, the
   database chose to walk the hub's rows newest first, for the order or the max(), until one was the person's or the title's, and for a
