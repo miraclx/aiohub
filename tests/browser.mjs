@@ -260,12 +260,32 @@ await owner.getByRole('heading', {name: /Which account/}).waitFor(); await shot(
 await owner.getByLabel('TorBox API key').fill('tb-key-for-test'); await owner.getByRole('button', {name: 'Continue'}).click(); await owner.getByRole('heading', {name: 'What fills Home?'}).waitFor();
 await owner.getByLabel('TMDB API key').fill('tmdb-key-for-test'); if (shots) await owner.screenshot({path: `${shots}/real-2b-home-keys.png`}); await owner.getByRole('button', {name: 'Continue'}).click(); await owner.getByRole('heading', {name: /How should it pick/}).waitFor();
 await owner.getByRole('button', {name: 'Continue'}).click();
+// A new person's id is a short code (worker/keys.ts, newKey; learned:D-PE-14), and their page is at it. Ada's, made here, is checked so;
+// the rest of this flow reads her as 'ada', as a hub from before has its people, so until the next load what this page sends under the
+// code goes under 'ada', and what comes back of 'ada' comes to it as the code.
+let adaMade = '';
+const sentAsAda = async route => {
+  const request = route.request(), url = request.url(), made = /\/api\/people\/([a-z2-9]{6})(?:[/?]|$)/.exec(url)?.[1];
+  if (!adaMade && made && request.method() === 'PUT') adaMade = made;
+  if (!adaMade) return route.fallback();
+  const response = await route.fetch({url: url.replaceAll(adaMade, 'ada')});
+  if (!(response.headers()['content-type'] ?? '').includes('json')) return route.fulfill({response});
+  return route.fulfill({response, body: (await response.text()).replaceAll('"ada"', `"${adaMade}"`)});
+};
+await owner.route('**/api/**', sentAsAda);
 await owner.getByLabel('Name').fill('Ada'); await owner.getByRole('button', {name: 'Finish'}).click();
 await owner.getByRole('heading', {name: 'Ada', exact: true}).waitFor();
+// (Her page is drawn at once; her save follows a moment later.)
+for (let n = 0; n < 100 && !adaMade; n++) await owner.waitForTimeout(100);
+assert.match(adaMade, /^[abcdefghjkmnpqrstuvwxyz23456789]{6}$/, 'a short code: nothing of her name'); assert.equal(new URL(owner.url()).hash, `#/person/${adaMade}/settings`, 'her page is at it');
 const code = owner.locator('.share-text code'); await assert.doesNotReject(code.filter({hasText: '/#/join/i'}).waitFor());
 const link = await code.textContent(); await shot(owner, '3-person-settings');
-// A refresh shows the same thing: it was saved, not just drawn.
+// A refresh shows the same thing: it was saved, not just drawn. (Her page is under 'ada' from here, as above.)
+await owner.unroute('**/api/**', sentAsAda); await owner.goto(BASE + '/#/person/ada/settings');
 await owner.reload(); await owner.getByRole('heading', {name: 'Ada', exact: true}).waitFor(); assert.equal(await owner.locator('.share-text code').filter({hasText: '/#/join/i'}).textContent(), link);
+// An address that is no one's says so plainly.
+await owner.goto(BASE + '/#/person/no-one-here'); await owner.getByText('No one in the hub has this address.', {exact: false}).waitFor();
+await owner.goto(BASE + '/#/person/ada/settings'); await owner.getByRole('heading', {name: 'Ada', exact: true}).waitFor();
 // Playback is theirs to change from the start; the content limit stays the manager's until that is opened up too.
 assert.equal(await owner.getByRole('switch', {name: 'Change playback'}).getAttribute('aria-checked'), 'true'); assert.equal(await owner.getByRole('switch', {name: 'Change their content limit'}).getAttribute('aria-checked'), 'false');
 // What Change playback covers, and the content limit named as Playback names it, with the way there (the limit is set there).
@@ -3355,7 +3375,7 @@ await owner.getByRole('button', {name: 'Use a passkey'}).click(); await owner.ge
 await owner.goto(BASE + '/#/person/ada/settings'); await owner.locator('.share-text code').first().waitFor();
 await owner.locator('.setting', {hasText: 'Make a copy'}).getByRole('button', {name: 'Copy'}).click(); await owner.getByRole('dialog').getByRole('textbox').fill('Ada Two'); await owner.getByRole('dialog').getByRole('textbox').press('Enter');
 // The address changes a moment before the page is drawn: the copy's page is the one headed with its name.
-await owner.waitForURL(/#\/person\/ada-two/); await owner.getByRole('heading', {name: 'Ada Two', exact: true}).waitFor(); for (let i = 0; i < 20; i++) {const shown = await owner.locator('.share-text code').allTextContents(); assert.ok(!shown.includes(link), `the copy shows its own link, never Ada's (at ${owner.url().split('#')[1]}, try ${i}, shown ${JSON.stringify(shown.map(item => item.slice(-12)))}, Ada's ends ${link.slice(-12)})`); await owner.waitForTimeout(150);}
+await owner.waitForURL(/#\/person\/[a-z2-9]{6}\/settings/); const adaTwo = /#\/person\/([a-z2-9]{6})/.exec(owner.url())[1]; await owner.getByRole('heading', {name: 'Ada Two', exact: true}).waitFor(); for (let i = 0; i < 20; i++) {const shown = await owner.locator('.share-text code').allTextContents(); assert.ok(!shown.includes(link), `the copy shows its own link, never Ada's (at ${owner.url().split('#')[1]}, try ${i}, shown ${JSON.stringify(shown.map(item => item.slice(-12)))}, Ada's ends ${link.slice(-12)})`); await owner.waitForTimeout(150);}
 // Passkeys are for everyone. Ada Two, on a browser of her own with a stand-in authenticator of its own: she joins with a password
 // (the join form offers nothing else), is offered a passkey once on her page, adds it, and from then on signs in with it alone,
 // from the site's front page and from her link. The offer does not come back.
@@ -3423,7 +3443,7 @@ await owner.getByText('No device is showing that code right now. Check the code,
 tv = await tvAsks(); await guest.goto(tvLink(tv)); await guest.getByRole('heading', {name: 'Sign this device in as Ada?'}).waitFor(); await tvShots(guest, 'c-tv-person');
 await guest.getByRole('button', {name: 'Approve as Ada'}).click(); await guest.getByText('It signs in as Ada in a few seconds.', {exact: true}).waitFor(); assert.equal(await tvIn(tv), true);
 // Or as someone else, with that person's password for this site (Ada Two joins first, choosing hers). No session is made for them.
-let twoLink = ''; for (let i = 0; i < 40 && !twoLink; i++) {twoLink = await owner.evaluate(async () => (await (await fetch('/api/people/ada-two/signin')).json()).link ?? ''); if (!twoLink) await owner.waitForTimeout(150);}
+let twoLink = ''; for (let i = 0; i < 40 && !twoLink; i++) {twoLink = await owner.evaluate(async id => (await (await fetch(`/api/people/${id}/signin`)).json()).link ?? '', adaTwo); if (!twoLink) await owner.waitForTimeout(150);}
 assert.equal((await fetch(`${BASE}/api/join`, {method: 'POST', headers: {origin: BASE, 'content-type': 'application/json'}, body: JSON.stringify({token: twoLink.split('/join/')[1], password: 'second password'})})).status, 200);
 tv = await tvAsks(); await guest.goto(tvLink(tv)); await guest.getByRole('button', {name: 'Someone else'}).click();
 await guest.getByLabel('Name').fill('Ada Two'); await guest.getByLabel('Their password').fill('not hers');
@@ -3727,9 +3747,10 @@ await nobody.getByText('It signs in as Ada Two in a few seconds.', {exact: true}
   await owner.goto(BASE + '/#/'); await owner.reload(); await owner.locator('section.circles-admin .accounts li', {hasText: 'Kids TV'}).waitFor();
   assert.equal(await owner.locator('section.circles-admin .tag', {hasText: 'You manage this'}).count(), 0, 'the hub manages every circle, so the badge is only for a person’s own circles');
   await owner.locator('section.circles-admin .accounts li', {hasText: 'Kids TV'}).getByRole('button', {name: 'Open Kids TV'}).click(); const managedAgain = owner.getByRole('dialog', {name: 'Kids TV'}); await managedAgain.getByRole('heading', {name: 'Cleanup', exact: true}).waitFor();
-  // A circle can be renamed without changing its app username.
+  // A circle renamed: its app username follows its name, and nothing is said of the old one (learned:D-PE-14).
   await managedAgain.getByLabel('Circle name', {exact: true}).fill('Kids Room'); await managedAgain.getByLabel('Circle name', {exact: true}).blur(); await toast(owner).filter({hasText: 'Circle renamed'}).waitFor();
-  const renamedSheet = owner.getByRole('dialog', {name: 'Kids Room'}); await renamedSheet.waitFor(); assert.equal(await renamedSheet.locator('.creds code').filter({hasText: /^circle-kids-tv$/}).count(), 1);
+  const renamedSheet = owner.getByRole('dialog', {name: 'Kids Room'}); await renamedSheet.waitFor(); await renamedSheet.locator('.creds code').filter({hasText: /^circle-kids-room$/}).waitFor();
+  assert.equal(await renamedSheet.locator('p', {hasText: 'The old username'}).count(), 0);
   await renamedSheet.getByRole('button', {name: 'Delete', exact: true}).click(); const deleteManaged = owner.getByRole('dialog', {name: 'Delete Kids Room?'}); await deleteManaged.getByRole('button', {name: 'Delete', exact: true}).click(); await toast(owner).filter({hasText: 'Circle deleted'}).waitFor(); await renamedSheet.waitFor({state: 'detached'});
   // The old Devices address still opens Connect; Circles is gone.
   await guest.goto(BASE + '/#/me/devices'); await guest.reload(); await guest.getByRole('heading', {name: 'Connect', exact: true}).waitFor(); assert.equal(await guest.locator('nav.tabs a.on').textContent(), 'Connect');
@@ -3960,9 +3981,9 @@ await nobody.getByText('It signs in as Ada Two in a few seconds.', {exact: true}
   await sample.waitForTimeout(400); await sample.getByRole('button', {name: 'Back to manager'}).click(); await sample.getByText('Add someone to Family').waitFor(); assert.equal(await sample.locator('.people li', {hasText: 'Keji'}).getByText('Hasn’t joined yet').count(), 0);
   await sample.locator('.people li', {hasText: 'Keji'}).locator('.person-text small').filter({hasText: /^Nothing watched yet/}).waitFor();
   // People and groups added, moved and removed.
-  await at('/'); await sample.getByText('Add someone to Friends').click(); await sample.getByLabel('Their name').fill('Femi'); await sample.getByRole('button', {name: 'Add and get link'}).click(); await sample.getByRole('heading', {name: 'Femi', exact: true}).waitFor(); await sample.locator('.share-text code').filter({hasText: '#/join/sample-femi'}).waitFor();
+  await at('/'); await sample.getByText('Add someone to Friends').click(); await sample.getByLabel('Their name').fill('Femi'); await sample.getByRole('button', {name: 'Add and get link'}).click(); await sample.getByRole('heading', {name: 'Femi', exact: true}).waitFor(); await sample.locator('.share-text code').filter({hasText: '#/join/sample-'}).waitFor(); const femiAt = new URL(sample.url()).hash.slice(1); assert.match(femiAt, /^\/person\/[a-z2-9]{6}\/settings$/, 'her page is at her id, a short code');
   await sample.getByLabel('Group', {exact: true}).selectOption('family'); await said('Moved'); await sample.waitForTimeout(700); await at('/'); assert.deepEqual(await sample.locator('.group').first().locator('.person-text strong').allTextContents(), ['Femi', 'Keji', 'Nora', 'Theodore', 'Add someone to Family'], 'moved in, she takes her place A to Z (learned:D-PE-6)');
-  await at('/person/femi/settings'); await sample.getByRole('button', {name: 'Remove Femi'}).click(); await sample.getByRole('dialog').getByRole('button', {name: 'Remove'}).click(); await said('Femi removed'); await sample.waitForTimeout(700);
+  await at(femiAt); await sample.getByRole('button', {name: 'Remove Femi'}).click(); await sample.getByRole('dialog').getByRole('button', {name: 'Remove'}).click(); await said('Femi removed'); await sample.waitForTimeout(700);
   // The manager's account: a passkey added as if this device had made one, recovery codes, the hub's address to call changed.
   await at('/account'); await sample.locator('li', {hasText: 'Add a passkey'}).getByRole('button', {name: 'Add'}).click(); await said('Passkey added'); assert.equal(await sample.locator('.accounts li', {hasText: /Added \d{4}-/}).count(), 2);
   await sample.getByRole('button', {name: 'New codes'}).click(); await sample.locator('.codes li').first().waitFor(); assert.equal(await sample.locator('.codes li').count(), 10); await sample.keyboard.press('Escape');
@@ -4009,7 +4030,7 @@ await nobody.getByText('It signs in as Ada Two in a few seconds.', {exact: true}
   await sample.getByRole('heading', {name: /Which account/}).waitFor(); await sample.getByRole('button', {name: 'Back'}).click(); assert.equal(await sampleUp.inputValue(), 'https://aiostreams.miraclx.workers.dev'); await sample.getByRole('button', {name: 'Use these'}).click();
   await sample.getByRole('heading', {name: /Which account/}).waitFor(); await sample.getByLabel('TorBox API key').fill('any key'); await sample.getByRole('button', {name: 'Continue'}).click(); await sample.getByRole('heading', {name: 'What fills Home?'}).waitFor();
   await sample.getByLabel('TMDB API key').fill('any key'); await sample.getByRole('button', {name: 'Continue'}).click(); await sample.getByRole('heading', {name: /How should it pick/}).waitFor(); await sample.getByRole('button', {name: 'Continue'}).click();
-  await sample.getByLabel('Name').fill('Zed'); await sample.getByRole('button', {name: 'Finish'}).click(); await sample.getByRole('heading', {name: 'Zed', exact: true}).waitFor(); await sample.locator('.share-text code').filter({hasText: '#/join/sample-zed'}).waitFor();
+  await sample.getByLabel('Name').fill('Zed'); await sample.getByRole('button', {name: 'Finish'}).click(); await sample.getByRole('heading', {name: 'Zed', exact: true}).waitFor(); await sample.locator('.share-text code').filter({hasText: '#/join/sample-'}).waitFor();
   await at('/'); assert.deepEqual(await sample.locator('.people .person-text strong').allTextContents(), ['Zed', 'Add someone to Family']); await at('/activity'); await sample.getByText('Nothing watched yet.').waitFor();
   // Reset: the hub as it was recorded.
   await sample.locator('.preview-bar').getByRole('button', {name: 'Reset'}).click(); await sample.locator('.people .person-text strong', {hasText: /^Theo$/}).waitFor(); assert.equal(await sample.locator('.people .person-text strong', {hasText: 'Theodore'}).count(), 0);

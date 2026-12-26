@@ -1415,6 +1415,35 @@ notifications, GR the source graph, AD stream addons, TS the test suite, VR the 
 - Code: `worker/front.ts` (circleToken, letIn), `tests/api.test.mjs`
 - Home: [features.md](features.md), Profile circles.
 
+### D-PE-14 Ids are short codes and make the addresses; circle usernames follow names
+- Decided: 26 Dec, by the owner.
+- Reason: a person renamed from the name they were added under kept their page at that first name (#/person/<an old name>), and a
+  circle renamed kept the TV username of its first name: the site went on saying a name nobody uses any more. The cause was the ids:
+  each was a slug of the first name, so it described someone instead of identifying them, and every address made from it showed the
+  name. Names change, collide and are personal; an id should identify, not describe, and an address should show no name.
+- Rule:
+  - A new person's or circle's id is a short code, as a hub's is: 6 characters drawn evenly from lowercase letters and digits with no
+    look-alikes (no 0, o, 1, i or l), unique in the hub, drawn again on a clash (`newKey`, the one maker of codes, in `worker/keys.ts`
+    and given to the Worker by `worker/util.ts`: the browser makes a person's, the Worker a circle's and a hub's). It says nothing of
+    them, and a rename never changes it.
+  - A person's page and a group's are at their id (#/person/<id>, #/group/<id>), never at a name, so an address stays the same through
+    a rename, with no names in it and no ties to break. People and circles from before keep their ids, name-shaped, in their addresses
+    until a migration of its own gives them codes (their ids are keys in every table and seal secrets). An address that is no one's
+    says so plainly. Where a name is wanted in place of someone no longer here, the page says "Someone removed", never their id.
+  - A circle's app username, which a person types on a TV, follows its name, as a person's app login does: renamed, it becomes
+    `circle-` and the new name, unique among the hub's circles and people (a short code after it where that is taken). The one it had
+    stops working at once, as a person's old login does: whoever has it asks the hub for the new one (the owner, 26 Dec, overruling a
+    30-day grace for the old username first built: "let them consult the hub for the real/new thing, we're pre-prod"). TVs already
+    signed in stay signed in: their tokens are by the circle's id, never its username. Whoever sees the circle's login sees the new
+    username.
+  - A circle from before whose username is still an earlier name's is brought in line once, on the first read of the hub's circles
+    after this, exactly as a rename: its old username stops working, and no TV is signed out.
+- Code: `worker/keys.ts` (newKey), `worker/util.ts` (newCode), `src/data.ts` (newPerson), `src/pages.tsx` (CircleSheet, PersonPage,
+  GroupPage), `worker/api.ts` (circleLogin, renamedLogin, circlesInLine), `tests/api.test.mjs`, `tests/browser.mjs`
+- Home: [features.md](features.md), People and limits and Profile circles; [first-day.md](../first-day.md), A TV the family shares;
+  [running-your-hub.md](../running-your-hub.md), Adding people.
+
+
 ## Player state and pictures
 
 ### L-PL-01 Strand keeps state of its own

@@ -1,5 +1,7 @@
 /// <reference types="@cloudflare/workers-types" />
 import {WORDS} from '../src/backup.ts';
+import {newKey} from './keys.ts';
+export {CODE_LETTERS, CODE_SHAPE, newKey} from './keys.ts';
 export interface Env {
   ASSETS: Fetcher; DB: D1Database;
   // An AIOStreams server chosen in advance for hubs: one that never chose its own uses it, and the first-time setup offers it (still
@@ -363,4 +365,5 @@ export const newRecoveryCode = () => Array.from({length: 4}, () => WORDS[pick(WO
 export const newPin = () => String(pick(1_000_000)).padStart(6, '0');
 export const newToken = (prefix: string) => prefix + b64(random(24));
 export const newId = () => hex(random(16));
-export const newCode = () => {const letters = 'abcdefghjkmnpqrstuvwxyz23456789'; return Array.from({length: 6}, () => letters[pick(letters.length)]).join('');};
+// A short code: a hub's, or a new person's or circle's id (learned:D-PE-14). The one maker of them: worker/keys.ts.
+export const newCode = () => newKey();

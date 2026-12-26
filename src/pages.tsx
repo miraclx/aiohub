@@ -450,7 +450,8 @@ function CircleSheet({page, circle, person, own = false, manager = false, onClos
     const next = name.trim();
     if (busy || !next || next === circle.name) return;
     setBusy(true);
-    void live.call('PUT', at, {name: next}).then(async () => {await live.reload(); toast('Circle renamed');}, fail(toast)).finally(() => setBusy(false));
+    // (Its username follows the name: the one shown is the circle's new one.)
+    void live.call<{username?: string}>('PUT', at, {name: next}).then(async got => {if (got.username) setCreds(was => was && {...was, username: got.username!}); await live.reload(); toast('Circle renamed');}, fail(toast)).finally(() => setBusy(false));
   };
   const act = (work: Promise<unknown>, note: string, close = false) => {setBusy(true); void work.then(async () => {await live.reload(); toast(note); if (close) onClose();}, fail(toast)).finally(() => setBusy(false));};
   const rotate = () => {setBusy(true); void live.call<{username: string; password: string}>('POST', `${at}/rotate`, {}).then(async got => {setCreds({username: got.username, password: got.password}); await live.reload(); toast('New circle password made.');}, fail(toast)).finally(() => setBusy(false));};
@@ -496,11 +497,11 @@ function CircleSheet({page, circle, person, own = false, manager = false, onClos
           <p className="muted small">Use this login in the app, then pick your profile. Quick Connect works too.</p>
           <dl className="card creds">
             <div><dt>Server</dt><dd><code>{`${location.origin}/h/${hub.code}`}</code><button type="button" className="ghost small" onClick={() => copy(`${location.origin}/h/${hub.code}`)}>Copy</button></dd></div>
-            <div><dt>Username</dt><dd><code>{creds?.username ?? circle.username ?? '…'}</code><button type="button" className="ghost small" disabled={!creds?.username && !circle.username} onClick={() => copy(creds?.username ?? circle.username ?? '')}>Copy</button></dd></div>
+            <div><dt>Username</dt><dd><code>{circle.username ?? creds?.username ?? '…'}</code><button type="button" className="ghost small" disabled={!creds?.username && !circle.username} onClick={() => copy(circle.username ?? creds?.username ?? '')}>Copy</button></dd></div>
             <div><dt>Password</dt><dd>{creds ? <Secret value={creds.password} label="Circle password" onCopy={() => toast('Copied')}/> : <span className="muted small">{credsFailed ? 'Couldn’t load the password. Open the circle again.' : 'Loading…'}</span>}{canManage && <button type="button" className="ghost small rotate-app" disabled={busy} onClick={() => setAsk({title: `Rotate ${circle.name}’s password?`, body: 'The old password stops working, and every device signed in through this circle is signed out. The username stays the same; everyone signs in again with the new password.', action: 'Rotate', yes: rotate})}>Rotate</button>}</dd></div>
           </dl>
           {canManage && <div className="card settings gap">
-            <Setting title="Circle name" hint="Its app username stays the same."><NameField label="Circle name" value={circle.name} maxLength={60} onSave={rename}/></Setting>
+            <Setting title="Circle name" hint="Its app username follows the name. TVs already signed in stay signed in."><NameField label="Circle name" value={circle.name} maxLength={60} onSave={rename}/></Setting>
           </div>}
           <QuickConnect page={page} person={person} own={own} circle={circle}/>
           {canManage && <>
@@ -1529,7 +1530,8 @@ export function PersonPage(page: PageProps & {id: string; tab: string}) {
     window.addEventListener('aiohub-synced', look);
     return () => {on = false; window.removeEventListener('aiohub-synced', look);};
   }, [id, person?.v]);
-  if (!person) return <p className="empty">This person is gone. <a className="link" href="#/">Back to people</a></p>;
+  // (An address that is no one's: mistyped, or someone removed.)
+  if (!person) return <p className="empty">No one in the hub has this address. <a className="link" href="#/">Back to people</a></p>;
   const group = hub.groups.find(item => item.id === person.groupId)!;
   const edit = (change: (person: Person) => void, note: string) => {update(next => change(next.people.find(item => item.id === id)!)); toast(note);};
   return <>
@@ -1590,7 +1592,7 @@ export function GroupPage(page: PageProps & {id: string; tab: string}) {
   const {hub, go, update, toast, id, tab} = page;
   const [removing, setRemoving] = useState(false);
   const group = hub.groups.find(item => item.id === id);
-  if (!group) return <p className="empty">This group is gone. <a className="link" href="#/">Back to people</a></p>;
+  if (!group) return <p className="empty">No group in the hub has this address. <a className="link" href="#/">Back to people</a></p>;
   const edit = (change: (group: Group) => void, note: string, undo?: () => void) => {update(next => change(next.groups.find(item => item.id === id)!)); toast(note, false, undo);};
   const members = hub.people.filter(person => person.groupId === id), custom = members.filter(person => anyChange(ownChanges(hub, person)) || Object.keys(person.settings).length).length;
   const props = editor(page, group);
@@ -2101,7 +2103,8 @@ function Today({props, live}: {props: EditorProps; live: Live}) {
       <p className="muted small">{budget && extra ? `${extra.toLocaleString()} added today. ` : ''}Starts again {resetIn()}.</p>
       {hub.reads && (open || hub.reads.past) && <p className="muted small">{readsToday(hub.reads)}</p>}
       {shown.length > 0 && <><h4>By person</h4><ul>{shown.map(person => {
-        const name = names.get(person.id) ?? person.id, link = <a className="link" href={`#/person/${person.id}`}>{name}</a>, {cap} = person;
+        // (Someone counted today and removed since: never their id in place of a name, learned:D-PE-14.)
+        const name = names.get(person.id), link = name ? <a className="link" href={`#/person/${person.id}`}>{name}</a> : 'Someone removed', {cap} = person;
         if (!cap) return <li key={person.id}><div className="level-head"><span>{link}</span><span className="muted small">about {roughly(person.count)} · no limit</span></div></li>;
         // Near their limit (NEAR of it) or past it, the manager can give them a tenth more for today (AddToday).
         const used = Math.min(100, Math.round(person.count / cap * 100)), who = hub.people.find(item => item.id === person.id);

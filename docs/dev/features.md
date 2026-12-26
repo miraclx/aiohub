@@ -412,9 +412,13 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](../c
   change anything for itself. A person or a group can be copied with Make a copy. A hub has no set number of people. Every list
   of people (People, Activity's Show, Watch with, Start from, a TV's Sign this TV in as…, Advanced's setups, Needs a look) has
   the one order: the groups as the manager put them with Reorder groups, and people A to Z by name within each (learned:D-PE-6).
+- **Ids and addresses** (learned:D-PE-14). A new person's or circle's id is a short code, as a hub's is: 6 characters with no
+  look-alikes, unique in the hub (`worker/keys.ts`, `newKey`, via `worker/util.ts`); ids from before stay, name-shaped, until a migration
+  of their own. A person's page and a group's are at their id (`#/person/<id>`, `#/group/<id>`), so a rename never moves them and no
+  address shows a name; one that is no one's says so plainly.
 - **Signing in.** Phones and laptops: the hub address, their name and an app password, on their Connect page. TVs: Quick Connect,
   a six-digit code they approve on the site. The site: their password, or a passkey (fingerprint, face, screen lock).
-- **Profile circles.** A hub person can create a user-owned set of people with its own app login (`circle-<slug>`), managed from their
+- **Profile circles.** A hub person can create a user-owned set of people with its own app login (`circle-<its name>`), managed from their
   own **Connect** tab. Its gate token lists only its active members in their stored order (`circle_members.position`), never the hub’s
   roster; `/Users/Public` stays empty. Each member can have an optional profile PIN (at least 4 digits, hashed, set or removed by
   that person or the manager) asked when picked or switched inside a circle; the manager sees only whether one is set. The owner, and the manager for every circle, invites by link/QR or a reusable 6-character join code (`GET/POST
@@ -423,6 +427,10 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](../c
   invite (pending invitation on that person’s page; can be declined or canceled), removes members (adding someone directly, with no
   invitation, is the hub manager’s alone: learned:D-PE-8), reorders members
   (`POST /api/circles/:id/order`), rotates the password (username stays, gates and circle devices are revoked), renames, leaves or deletes.
+  Its username follows its name (learned:D-PE-14): a rename (`PUT /api/circles/:id`, answering the new `username`) makes it `circle-`
+  and the new name, unique among the hub's circles and people (with a short code after it where that is taken), and the old one
+  stops signing a TV in at once. TVs signed in keep their tokens. A circle whose username is still an earlier name's is brought in line once, on the next
+  read of the hub's circles (`circlesInLine`), the same way.
   When a member leaves or is removed their circle device rows become 30-day picker gates instead of being deleted, so the affected device
   keeps roster/picker answers (`/AIOStreams/Users`, `/AIOStreams/Token`, `/Users/Me` and empty GETs/204 writes) and stays in the circle
   picker instead of signing out, while other members' devices and gates are untouched. A member's own sign-outs (Sign out on a device,

@@ -1,5 +1,6 @@
 // Shapes shared by the site and the Worker, and the defaults a new hub starts with.
 import labels from './labels.json';
+import {newKey} from '../worker/keys.ts';
 import shipped from './collections.json';
 /* The preview (an address ending in ?sample): this same site with a pretend hub behind it. Only src/live.ts and the one bar in
    src/App.tsx read this; no page does. */
@@ -2147,7 +2148,9 @@ export function inGroups<P extends {groupId: string}, G extends {id: string}, T>
 
 export const slug = (text: string) => text.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 30).replace(/-$/, '') || 'person';
 export function newPerson(hub: Hub, name: string, groupId: string): Person {
-  let id = slug(name); while (hub.people.some(item => item.id === id)) id += '-2';
+  // Their id a short code, unique among the hub's people, and their page's address (worker/keys.ts; learned:D-PE-14): it says nothing
+  // of their name, which makes their app login instead.
+  const id = newKey(key => hub.people.some(item => item.id === key));
   // Playback is theirs to change from the start, all but the content limit, which their manager opens up separately.
   return {id, name, groupId, joined: false, trakt: false, lists: false, rows: null, settings: {}, can: {arrange: true, add: true, playback: true, limit: false}, password: '', devices: []};
 }

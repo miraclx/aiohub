@@ -7,6 +7,12 @@ Newest first. Dates are the commit dates on `main`.
 - The watch-together people list closes when you tap outside it, including the empty space beside + Add, and when you tab away from it.
   Ticking someone closes it too, and Escape or a tick puts you back on + Add. Activity's Show list and the "Ada +1" menu on a shared play
   close the same way.
+- A circle’s TV username follows its name, as a person’s app login does. Rename a circle and its username changes to match at once;
+  TVs already signed in stay signed in, and a TV signing in afresh uses the new one, shown on the circle’s card. A circle whose
+  username still carries an earlier name is brought in line once, the same way. learned:D-PE-14.
+- New people and circles get a short code for an id, like a hub’s code, and a person’s page address is that code: it stays the same
+  when they are renamed and shows no name. People added before keep the address they have. An address that leads to nobody says so.
+  learned:D-PE-14.
 - Two TVs that report the same device can no longer sign each other out of a circle. Some apps tell the hub they are the same device
   from every install, and a profile picked on one TV could have taken over another TV of the circle, or your own app signing in could
   have signed a shared TV out. Each TV of a circle is now known by its own sign-in to it, so picking, switching and going back to the

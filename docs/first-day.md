@@ -127,6 +127,10 @@ sign in again with the circle’s login. **Rotate** gives the circle a new passw
 username stays, so each TV only needs the new password. **Delete** signs out those devices too and ends the circle’s login and
 link; its people stay in the hub.
 
+**Nora renames the circle.** Living room becomes Den, and its username becomes `circle-den` to match, so the login always says the
+circle’s name. TVs already signed in stay signed in. A TV signing in afresh uses `circle-den`, which the circle’s card shows; the
+old username stops working straight away.
+
 ## Notifications
 
 Your hub can tell you a few things on your phone or computer, as the device’s own notifications. Turn them on under **You**. Your

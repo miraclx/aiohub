@@ -3790,6 +3790,72 @@ test('profile circles: a gate credential lists only its people, a person PIN is 
     restoreAttempts(); sql("DELETE FROM attempts WHERE key LIKE 'circle-pin:%' OR key LIKE 'quick-pin:%' OR key LIKE 'quick-circle:%' OR key LIKE 'circle-code:%'"); sql("DELETE FROM circle_gates WHERE device LIKE 'circle-tv%' OR device = 'quick-tv' OR device = 'circle-rm'"); sql("DELETE FROM devices WHERE device LIKE 'circle-tv%' OR device = 'quick-tv' OR device = 'circle-rm'");
   }
 });
+/* Names and ids (owner, 26 Dec: learned:D-PE-14): a circle's app username follows its name, as a person's does, and the one it had
+   stops working at once; TVs signed in hold tokens, which a rename never touches; a circle from before is brought in line once; and a
+   new circle's id is a short code. */
+test('a circle’s app username follows its name: its new one signs a TV in, the old one at once no more, its TVs stay signed in, a name taken gets a code after it, a circle from before is brought in line once, and its id is opaque', async () => {
+  const at = `/h/${hub.code}`, adaJf = sql("SELECT jf FROM people WHERE id = 'ada'")[0].jf, made = [];
+  const call = async (method, path, body, token, device) => {const got = await fetch(`${BASE}${at}${path}`, {method, headers: {'content-type': 'application/json', authorization: `MediaBrowser Client="AIOStreams", Device="TV", DeviceId="${device}"${token ? `, Token="${token}"` : ''}`}, body: body === undefined ? undefined : JSON.stringify(body)}); return {status: got.status, body: await got.json().catch(() => null)};};
+  const circleOf = async id => (await owner('GET', '/api/state')).body.hub.circles.find(circle => circle.id === id);
+  try {
+    const first = await owner('POST', '/api/circles', {name: 'Lantern Room', members: ['ada']}); assert.equal(first.status, 200, JSON.stringify(first.body));
+    const circle = first.body.circle, password = first.body.password; made.push(circle.id);
+    assert.match(circle.id, /^[abcdefghjkmnpqrstuvwxyz23456789]{6}$/, 'a short code: it says nothing of the name'); assert.equal(first.body.username, 'circle-lantern-room');
+    // One TV signs in and picks a profile; another waits at the picker.
+    const gate = await call('POST', '/Users/AuthenticateByName', {Username: 'circle-lantern-room', Pw: password}, undefined, 'names-tv-1'); assert.equal(gate.status, 200);
+    const picked = await call('POST', '/AIOStreams/Token', {UserId: adaJf}, gate.body.AccessToken, 'names-tv-1'); assert.equal(picked.status, 200, JSON.stringify(picked.body));
+    const waiting = await call('POST', '/Users/AuthenticateByName', {Username: 'Circle Lantern Room', Pw: password}, undefined, 'names-tv-2'); assert.equal(waiting.status, 200);
+    // Renamed: the new username, said back and on the circle.
+    const renamed = await owner('PUT', `/api/circles/${circle.id}`, {name: 'Harbour Room'}); assert.equal(renamed.status, 200); assert.deepEqual(renamed.body, {username: 'circle-harbour-room'});
+    const after = await circleOf(circle.id); assert.equal(after.username, 'circle-harbour-room'); assert.equal('was' in after, false);
+    assert.deepEqual((await owner('GET', `/api/circles/${circle.id}/credentials`)).body, {username: 'circle-harbour-room', password});
+    // Its TVs stay signed in: the one on a profile plays on, the one at the picker still lists the circle's people.
+    const me = await call('GET', '/Users/Me', undefined, picked.body.AccessToken, 'names-tv-1'); assert.equal(me.status, 200); assert.equal(me.body.Id, adaJf);
+    assert.equal((await call('GET', '/AIOStreams/Users', undefined, waiting.body.AccessToken, 'names-tv-2')).status, 200);
+    // A new sign-in gets in with the new username, and with the old one no more.
+    assert.equal((await call('POST', '/Users/AuthenticateByName', {Username: 'circle-harbour-room', Pw: password}, undefined, 'names-tv-3')).status, 200);
+    assert.equal((await call('POST', '/Users/AuthenticateByName', {Username: 'circle-lantern-room', Pw: password}, undefined, 'names-tv-4')).status, 401);
+    // Another circle given a name whose username is taken gets a code after it, kept through a rename to a name that is still taken.
+    const other = await owner('POST', '/api/circles', {name: 'Harbour Room!'}); assert.equal(other.status, 200, JSON.stringify(other.body)); made.push(other.body.circle.id);
+    assert.match(other.body.username, /^circle-harbour-room-[a-z0-9]+$/);
+    assert.deepEqual((await owner('PUT', `/api/circles/${other.body.circle.id}`, {name: 'Harbour  Room'})).body, {username: other.body.username});
+    assert.equal((await owner('DELETE', `/api/circles/${other.body.circle.id}`)).status, 200); made.pop();
+    // Renamed back: its old username is free, so it is its again.
+    assert.deepEqual((await owner('PUT', `/api/circles/${circle.id}`, {name: 'Lantern Room'})).body, {username: 'circle-lantern-room'});
+    assert.deepEqual((await owner('PUT', `/api/circles/${circle.id}`, {name: 'Harbour Room'})).body, {username: 'circle-harbour-room'});
+    assert.equal((await call('GET', '/Users/Me', undefined, picked.body.AccessToken, 'names-tv-1')).status, 200, 'still signed in');
+    // A circle from before usernames followed names (its username from an earlier name) is brought in line once, on the next read of
+    // the circles, as a rename would: the old username lets no one in, and its TVs stay signed in.
+    sql(`UPDATE circles SET login = 'circle-an-older-name' WHERE id = '${circle.id}'`);
+    const lined = await circleOf(circle.id); assert.equal(lined.username, 'circle-harbour-room');
+    assert.equal(sql(`SELECT login FROM circles WHERE id = '${circle.id}'`)[0].login, 'circle-harbour-room');
+    assert.equal((await call('POST', '/Users/AuthenticateByName', {Username: 'circle-an-older-name', Pw: password}, undefined, 'names-tv-6')).status, 401);
+    assert.equal((await call('GET', '/Users/Me', undefined, picked.body.AccessToken, 'names-tv-1')).body.Id, adaJf);
+    assert.equal((await circleOf(circle.id)).username, 'circle-harbour-room', 'once: read again, nothing changes');
+    assert.equal((await owner('DELETE', `/api/circles/${circle.id}`)).status, 200); made.pop();
+  } finally {
+    for (const id of made) await owner('DELETE', `/api/circles/${id}`).catch(() => {});
+    sql("DELETE FROM circle_gates WHERE device LIKE 'names-tv%'"); sql("DELETE FROM devices WHERE device LIKE 'names-tv%'"); sql("DELETE FROM attempts WHERE key LIKE 'app:%lantern%'");
+  }
+});
+/* Ids (learned:D-PE-14): a new person's and a new circle's is a short code, 6 letters and digits with no look-alikes, as a hub's code is
+   (worker/keys.ts, newKey, given by worker/util.ts), never one taken; a new person's is their page's address, and a rename changes it not. */
+test('a new person’s or circle’s id is a short code with no look-alikes, never one taken, and a person renamed keeps theirs', async () => {
+  const {newKey, newCode, CODE_SHAPE} = await bundled("export {newKey, newCode, CODE_SHAPE} from './worker/util';");
+  const {newPerson} = await bundled("export {newPerson} from './src/data';");
+  const codes = new Set(Array.from({length: 300}, () => newKey())); assert.ok(codes.size > 295);
+  for (const code of [...codes, newCode()]) {assert.match(code, CODE_SHAPE); assert.match(code, /^[a-z2-9]{6}$/); assert.ok(!/[01oil]/.test(code), code);}
+  assert.equal(newKey(code => !code.startsWith('a')).startsWith('a'), true, 'never one already taken');
+  const hub = {people: [{id: 'river-s-tv', name: 'Juno'}]}, made = newPerson(hub, 'Juno Reyes', 'family');
+  assert.match(made.id, CODE_SHAPE, 'nothing of the name'); assert.equal(made.name, 'Juno Reyes');
+  // Renamed through the API: the id, and so the page's address, stays; the app login follows the name.
+  const groupId = (await owner('GET', '/api/state')).body.hub.groups[0].id, body = {name: 'Juno Reyes', groupId, rows: null, settings: {}, can: {arrange: true, add: true, playback: true}, trakt: false, lists: false};
+  try {
+    assert.equal((await owner('PUT', `/api/people/${made.id}`, body)).status, 200);
+    assert.equal((await owner('PUT', `/api/people/${made.id}`, {...body, name: 'Juno Park', v: 1})).status, 200);
+    assert.deepEqual(sql(`SELECT id, name, login FROM people WHERE id = '${made.id}'`), [{id: made.id, name: 'Juno Park', login: 'juno-park'}]);
+  } finally {await owner('DELETE', `/api/people/${made.id}`).catch(() => {});}
+});
 /* A circle's TVs and PINs (owner, 25 Dec: learned:D-PE-9, D-PE-10, D-PE-11, D-PE-12; D-NT-4). */
 test('circle PINs: five wrong ones free, then waits longer each time, counted across the circle’s TVs, cleared by the right PIN, a quiet day, a new PIN or Clear it (hers or whoever runs the hub’s), never a lock, and she is told once at the 9th; each member’s Connect lists the circle’s TVs as on them now, last on them or not yet, and nothing of anyone else; their own sign-outs send a TV on them back to its picker and leave one on someone else, while a manager signs one out of the circle; the hub’s circles stay the hub’s, a member’s passes to whoever has been in it longest; manager notices go once', async () => {
   const at = `/h/${hub.code}`, hubId = sql(`SELECT id FROM hubs WHERE code = '${hub.code}'`)[0].id, restoreAttempts = givenBack(), pushed = () => fake.pushed ?? [];

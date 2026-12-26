@@ -47,6 +47,8 @@ move someone to another group, they keep their own changes. A hub has no set num
   **Accounts** tab, but turning on Trakt sync still waits for them.
 - **Their picture and display name.** Under their **Settings** you can set or clear their profile picture from an avatar pack or an
   https link, and change what they are shown as; their **Name** field remains their app login name.
+- **Renaming them.** Change their **Name** and their app login follows, so Sam renamed Sam Reyes signs in to apps as Sam Reyes. Their
+  page keeps its address, so a saved link to it still opens it.
 
 ## Homes
 

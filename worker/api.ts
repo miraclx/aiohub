@@ -58,7 +58,7 @@ import {keepZone, knownZone, yearOf} from './year';
 import {availableQuery} from './available';
 import {knownUptimes, pickableOf, reachOf, shuffled, uptimeOf, uptimeOff} from './uptime';
 import type {Uptime} from './uptime';
-import {TESTING, TOOK, USED, WAITED, allowance, runEvery, blocked, stayed, pausedOf, checkPassword, failed, getSecret, guesses, hashPassword, hosted, logged, loggedOn, newCode, newId, newPassword, newPin, newRecoveryCode, newToken, now, plain, putSecret, routeOf, same, seal, sha, stamp, unseal, webPlayer} from './util';
+import {TESTING, TOOK, USED, WAITED, allowance, runEvery, blocked, stayed, pausedOf, checkPassword, failed, getSecret, guesses, hashPassword, hosted, logged, loggedOn, newCode, newId, newKey, newPassword, newPin, newRecoveryCode, newToken, now, plain, putSecret, routeOf, same, seal, sha, stamp, unseal, webPlayer} from './util';
 
 const TAKEN = 'Someone in this hub already has that name';
 class Bad extends Error {constructor(public status: number, message: string, public until = 0) {super(message);}}
@@ -218,6 +218,7 @@ const addonsShown = (addons: Addon[]) => addons.map(({url: _, ...rest}) => rest)
    never wipe them; a new link replaces the old (Configure). */
 const linksKept = (sent: Addon[], was: Addon[]) => sent.map(one => one.custom && !one.url ? (old => old ? {...one, url: old} : one)(was.find(item => item.id === one.id && item.custom)?.url) : one);
 const cleanName = (value: unknown) => {const name = text(value, 60, 'Name').trim(); return name || bad(400, 'A name is needed');};
+// (An id from before, a slug of a first name; or one made since, a short code: worker/keys.ts.)
 const cleanId = (value: string) => /^[a-z0-9][a-z0-9-]{0,39}$/.test(value) ? value : bad(400, 'That name cannot be used');
 const cleanPassword = (value: unknown) => typeof value === 'string' && value.length >= 8 && value.length <= 200 ? value : bad(400, 'Use a password of at least 8 characters');
 
@@ -533,8 +534,9 @@ export async function needsNow(env: Env, hub: {id: string; data: string}, time: 
 /* A circle is a set of people in one hub that signs in to an AIOStreams-type app as one gate: the app signs in with the circle's
    username and password, lists only the circle's people, and asks each person's PIN when they are picked. Membership is many-to-many
    and separate from groups. A circle's password is kept hashed for checking and sealed in the vault so its members may reveal and
-   copy it again later; rotating it changes only the password and revokes gates and circle-scoped person tokens. The username stays
-   `circle-<name>` so TVs keep their saved server login across rotations. A hub person makes circles they own; the manager can make a
+   copy it again later; rotating it changes only the password and revokes gates and circle-scoped person tokens. The username is
+   `circle-<name>`, following the name as a person's follows theirs (circleLogin, renamedLogin; learned:D-PE-14), and stays the same
+   across rotations, so TVs keep their saved server login. A hub person makes circles they own; the manager can make a
    circle they run (owner '#hub') or administer any circle: members, credentials, invitations, order and deletion. Whoever can
    administer a circle (its owner, or the manager for every circle) can manage its people, login and invites; its members can see its
    login and approve Quick Connect through it. */
@@ -558,14 +560,39 @@ const circleDto = (row: CircleRow, members: CircleMemberRow[], managers: string[
 const nextCirclePos = async (env: Env, hub: string) => (await env.DB.prepare('SELECT coalesce(max(position), -1) + 1 AS n FROM circles WHERE hub = ?').bind(hub).first<{n: number}>())?.n ?? 0;
 const nextMemberPos = async (env: Env, hub: string, circle: string) => (await env.DB.prepare('SELECT coalesce(max(position), -1) + 1 AS n FROM circle_members WHERE hub = ? AND circle = ?').bind(hub, circle).first<{n: number}>())?.n ?? 0;
 const nowPin = async (env: Env, hub: string, person: string) => !!(await env.DB.prepare('SELECT 1 FROM person_pins WHERE hub = ? AND person = ?').bind(hub, person).first());
-const circleLogin = async (env: Env, hub: string, name: string): Promise<string> => {
-  // What front.ts slugifies a typed username to must be this same string, and it is capped at 30 characters.
-  const root = 'circle-' + slug(name), base = root.slice(0, 30).replace(/-+$/, '');
-  const taken = async (login: string) => !!(await env.DB.prepare('SELECT 1 FROM circles WHERE hub = ? AND login = ? UNION ALL SELECT 1 FROM people WHERE hub = ? AND login = ?').bind(hub, login, hub, login).first());
-  let login = base || 'circle';
-  for (let n = 0; await taken(login); n++) login = `${root.slice(0, 23)}-${newCode().slice(0, 1 + (n % 5))}`.slice(0, 30).replace(/-+$/, '');
+/* A circle's app username (learned:D-PE-14): `circle-` and its name slugified, as front.ts slugifies a typed username, capped at 30
+   characters; with a short code after it where that is taken, by another circle or by a person. `own`: the circle it is for, whose
+   username is its own to keep: one with a code that already fits this name is kept while the bare one is taken. */
+const circleLogin = async (env: Env, hub: string, name: string, own?: {id: string; login: string}): Promise<string> => {
+  const root = 'circle-' + slug(name), base = root.slice(0, 30).replace(/-+$/, ''), near = `${root.slice(0, 23)}-`;
+  const taken = async (login: string) => !!(await env.DB.prepare('SELECT 1 FROM circles WHERE hub = ?1 AND login = ?2 AND id <> ?3 UNION ALL SELECT 1 FROM people WHERE hub = ?1 AND login = ?2')
+    .bind(hub, login, own?.id ?? '').first());
+  if (!await taken(base)) return base;
+  if (own && own.login.startsWith(near) && /^[a-z0-9]{1,5}$/.test(own.login.slice(near.length))) return own.login;
+  let login = base;
+  for (let n = 0; await taken(login); n++) login = `${near}${newCode().slice(0, 1 + (n % 5))}`.slice(0, 30).replace(/-+$/, '');
   return login;
 };
+/* The write that brings a circle's username in line with `name` (circleLogin); none when it fits already. The one it had stops
+   letting a TV sign in at once (owner, 26 Dec: whoever has it asks the hub for the new one). Signed-in TVs hold tokens by the circle's
+   id, never its username, so none is signed out. Guarded by the username it had, so two at once write it once; another circle taking
+   the new one first fails on the unique index. */
+async function renamedLogin(env: Env, hub: string, row: {id: string; login: string}, name: string) {
+  const login = await circleLogin(env, hub, name, row);
+  if (login === row.login) return {login, writes: [] as D1PreparedStatement[]};
+  return {login, writes: [env.DB.prepare('UPDATE circles SET login = ? WHERE hub = ? AND id = ? AND login = ?').bind(login, hub, row.id, row.login)]};
+}
+/* Circles from before usernames followed names (learned:D-PE-14), each brought in line once, on the first read of the hub's circles
+   after, as a rename would. A circle already in line costs nothing (its bare username is its name's). `rows` are changed in place to
+   what was written. */
+async function circlesInLine(env: Env, hub: string, rows: CircleRow[]) {
+  for (const row of rows) {
+    if (row.login === ('circle-' + slug(row.name)).slice(0, 30).replace(/-+$/, '')) continue;
+    const {login, writes} = await renamedLogin(env, hub, row, row.name);
+    if (!writes.length) continue;
+    try {await env.DB.batch(writes); row.login = login;} catch {/* taken meanwhile: the next read tries again */}
+  }
+}
 const circleLinkFor = (origin: string, token: string) => `${origin}/#/circle/${token}`;
 const CIRCLE_CODE_SECONDS = 600;
 const circleCode = async (env: Env, hub: string) => {
@@ -744,7 +771,8 @@ async function circleAction(request: Request, env: Env, who: Who, id: string | u
         if (memberIds.length !== wanted.length) bad(404, 'Someone chosen isn’t in the hub.');
       }
     }
-    let cid = slug(name); while (await env.DB.prepare('SELECT 1 FROM circles WHERE hub = ? AND id = ?').bind(hub, cid).first()) cid += '-' + newCode().slice(0, 3);
+    // (Its id a short code, unique among the hub's circles, as a new person's: worker/keys.ts.)
+    let cid = newKey(); while (await env.DB.prepare('SELECT 1 FROM circles WHERE hub = ? AND id = ?').bind(hub, cid).first()) cid = newKey();
     const login = await circleLogin(env, hub, name), password = newPassword(), pass = await hashPassword(password), shown = await seal(env, `circle-pass:${hub}/${cid}`, password), created = now();
     const position = await nextCirclePos(env, hub);
     const creatorManagers = manager ? [] : [ownerId];
@@ -910,7 +938,10 @@ async function circleAction(request: Request, env: Env, who: Who, id: string | u
     if (!canManage) bad(403, 'Only whoever manages this circle can rename this circle.');
     const name = text(body.name ?? '', 60, 'Name').trim(); if (!name) bad(400, 'Give the circle a name');
     if (await env.DB.prepare('SELECT 1 FROM circles WHERE hub = ? AND lower(name) = lower(?) AND id <> ?').bind(hub, name, id).first()) bad(409, 'There is already a circle with that name');
-    await env.DB.prepare('UPDATE circles SET name = ? WHERE hub = ? AND id = ?').bind(name, hub, id).run(); return {};
+    // Its username follows (renamedLogin): the one it had stops working at once, and TVs signed in stay signed in.
+    const {login, writes} = await renamedLogin(env, hub, row, name);
+    await env.DB.batch([env.DB.prepare('UPDATE circles SET name = ? WHERE hub = ? AND id = ?').bind(name, hub, id), ...writes]).catch(() => bad(409, 'Someone else changed this circle just now. Try again.'));
+    return {username: login};
   }
   if (!action && method === 'DELETE') {
     if (!canManage) bad(403, 'Only whoever manages this circle can delete this circle.');
@@ -1113,7 +1144,9 @@ async function state(env: Env, given: Who) {
   const spent = mine ? new Set<string>() : pastOf(counts.results as CountRow[], persons.map(row => ({id: row.id, limit: limitOf(shareOf((JSON.parse(row.data) as PersonData).settings?.dailyShare, groupShares.get(row.grp), data.defaults.dailyShare), budget)})));
   const shown = ordered.filter(group => !mine || group.id === persons[0].grp);
   // Profile circles: the manager sees every one (to clean up); a person sees only the circles they are in, and invitations to them.
-  const allCircles = circleRows.results as CircleRow[], allMembers = memberRows.results as CircleMemberRow[], allManagers = managerRows.results as {circle: string; person: string}[], allInvites = inviteRows.results as CircleInviteRow[];
+  const allCircles = circleRows.results as CircleRow[];
+  await circlesInLine(env, hub.id, allCircles);
+  const allMembers = memberRows.results as CircleMemberRow[], allManagers = managerRows.results as {circle: string; person: string}[], allInvites = inviteRows.results as CircleInviteRow[];
   const managersFor = (circle: string) => allManagers.filter(manager => manager.circle === circle).map(manager => manager.person);
   const shownCircles = allCircles.filter(row => circleVisible(row, allMembers.filter(member => member.circle === row.id), mine) || (!!mine && managersFor(row.id).includes(mine)));
   const tvsIn = tvsOf(tvRows.results as TvRow[], tvSeenRows.results as {circle: string; tv: string; person: string; at: number}[], mine);
