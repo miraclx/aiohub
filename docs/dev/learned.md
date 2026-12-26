@@ -1954,7 +1954,7 @@ notifications, GR the source graph, AD stream addons, TS the test suite, VR the 
 - Decided: 25 Dec, by the owner ("do what's right and rigorously sound"): one version record keyed by the version's stable id; every
   id an app sends turned to it once, where the request comes in, with nothing after it aliasing; the record filled from AIOStreams'
   answer and the answer the apps get, joined by address, keeping only a hash of it; never a label read; the source that found it
-  in one word on Activity beside the version (the finder, not the service: changed the same day); enough kept for per-source counts later, with no page for them yet.
+  in one word on Activity beside the version (the finder, not the service: changed the same day); enough kept for per-source counts later, with no page for them yet (the page came 26 Dec: D-AD-4).
 - Reason: the hub had no one idea of "this version" of a title. Three ids named it: the top-level Id an app was shown (AIOMetadata
   gives the first version the title's id), the Id the hub's exchange gave it for an app that plays the title's id (rightFirst), and
   its `aiostreams.id`, the one that stays the same. AIOStreams apps report by the last, the others by the Id they were shown (L-VR-02),
@@ -1996,7 +1996,7 @@ notifications, GR the source graph, AD stream addons, TS the test suite, VR the 
   - Kept: the record 30 days from its last write (forget.ts, once a day), gone with the person and the hub, never in a backup (it is
     learnt again as apps are offered versions; each sitting keeps what Activity says of its own for its 180 days). Each version keeps
     its service, addon and type and when it was first offered, and each sitting the version's id and source, so how many versions
-    each source offered, and how many were played, can be counted from them later.
+    each source offered, and how many were played, can be counted from them: Hub, Sources does so since 26 Dec (D-AD-4).
   - Cost: one write a title opened, and one more for the index by when it was written (`versions_at`, so the daily clearing reads only
     what goes: tests/plans.mjs); one more a stream lookup (the hashes); the record read with the title's own read by a noted report
     (no trip of its own between that read and the writes), and one read a file asked for, as the reads of the sizes before.
@@ -3517,3 +3517,39 @@ notifications, GR the source graph, AD stream addons, TS the test suite, VR the 
   path, no setup or key in it; a person who left gets no sources at all (leftState).
 - Code: `worker/api.ts` (addonsShown, linksKept, state), `src/settings.tsx` (SourcesEditor), `tests/api.test.mjs`
 - Home: [features.md](features.md), Custom sources by manifest URL.
+
+### D-AD-4 Each stream source that is on shows what it did for the hub, in one line of counts
+- Decided: 26 Dec, by the owner, on a mockup they signed off: under each source that is on in Hub, Sources, one line, "Last 30 days:
+  offered on 214 titles · found 38 plays · 9 no other source had". It takes the place of the hub's own notes on its built-in sources
+  ("The widest reach…", "Just as wide, and the quickest to answer", written once from a staging measurement and true of no hub in
+  particular); each keeps a plain line of what it is.
+- Reason: whether a source earns its place is a question about this hub's watching, and the version record (D-VR-2) already holds the
+  answer: which sources offered each title opened, and which one found each play. A source that offers a lot and finds nothing shows it
+  in plain sight, and turning it off makes every lookup a little faster.
+- Rule:
+  - Offered on: titles someone in the hub opened where the source had at least one version (the record's `a` on a version). A title
+    three people opened is one title.
+  - Found: plays and downloads whose version came from it. A play is a sitting heard playing (`played`), not taken back, and not one
+    carrying on a cut one (`follows`, the same play); a download, or a play the app did not report, is a fetch Activity lists
+    (rows.ts, interestRule). Both by the word kept with them (`source`), mapped back to the source by native.ts, sourceNames: a built-in
+    by AIOStreams' name for the hub's copy ("StremThru Store") and Activity's word ("Library"), a source added by link by its own name.
+  - No other source had: of those, the ones whose person and title's record holds no version from any other source. A version the
+    record knows no source for counts as another's, and a play with no record claims nothing, so the number never says more than is
+    known. The credit is the copy AIOStreams kept (D-VR-2): a file two sources found counts for one.
+  - "found 0 plays" is said as plainly as any number; "no other source had" only when it is more than none. A source that is off shows no
+    line. Built-ins: Your library, "What is already saved in the debrid account."; Torrentio, Comet, Meteor and StremThru Torz,
+    "Torrent sources, played through TorBox.", by the service of the debrid account in use on that page. A source added by link keeps
+    its own description. Under the list, a short "How these are counted" says the three in the same words.
+  - The window: the last 30 days. Until counting has run that long, the line starts "Since 25 Dec:", the day the version record
+    shipped, or the day the hub was made when later.
+  - Counted for the whole hub together, never a person's own; only the manager's Sources page asks (GET /api/sources), and anyone
+    else is refused.
+- Cost: one batch as the manager's Sources opens (three statements): every version record row of the hub by its key (30 days of
+  titles opened; each version in it read by json_each), the window's sittings by sittings_hub_started and its fetches by
+  fetches_titled_at, each with its own record row by key. No new index, no table, nothing written. Nothing is kept: a busy hub with a
+  thousand titles opened in a month reads a few tens of thousands of rows a visit, which a rollup would only need if Sources were opened
+  far more often than a manager does.
+- Code: `worker/found.ts` (sourcesFound), `worker/native.ts` (sourceNames), `worker/api.ts` (GET /api/sources), `src/settings.tsx`
+  (SourcesEditor), `src/data.ts` (defaultAddons, shippedNote, foundLead), `src/sample/fake.ts`, `scripts/record-sample.mjs`,
+  `tests/api.test.mjs`, `tests/browser.mjs`
+- Home: [features.md](features.md), What each stream source did.

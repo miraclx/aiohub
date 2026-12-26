@@ -28,6 +28,12 @@ Newest first. Dates are the commit dates on `main`.
   today’s pace, it runs out in about 5 hours.” It goes by your own hub’s week hour by hour, so a quiet morning before a busy evening
   isn’t mistaken for a quiet day; a new hub starts from an even day until it has a few days of its own. What you added for today
   counts. learned:D-CO-4.
+- **Hub → Sources** now shows what each stream source did for your hub, in one line under each source that’s on: “Last 30 days:
+  offered on 214 titles · found 38 plays · 9 no other source had”. Offered on is the titles someone opened where it had a version;
+  found is the plays and downloads that came from it; no other source had is those of them nothing else offered. It counts everyone
+  together and only you see it, so a source that finds nothing for your hub is plain to see. Counting began on 25 December, so for
+  now each line starts “Since 25 Dec”. The hub’s own sources lose their old notes (“The widest reach…”) for a plain line of what each
+  is, such as “Torrent sources, played through TorBox.”; a source you added keeps its own description. learned:D-AD-4.
 - Two TVs that report the same device can no longer sign each other out of a circle. Some apps tell the hub they are the same device
   from every install, and a profile picked on one TV could have taken over another TV of the circle, or your own app signing in could
   have signed a shared TV out. Each TV of a circle is now known by its own sign-in to it, so picking, switching and going back to the

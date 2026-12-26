@@ -799,6 +799,28 @@ await owner.goto(BASE + '/#/hub'); await owner.locator('.rows .row').first().wai
     assert.equal(await noteOf(added), desc); assert.equal(await added.getByText(/Added by link/).count(), 0); await added.getByRole('button', {name: 'Remove'}).click();
     await toast(owner).filter({hasText: 'Pithos removed'}).waitFor(); await added.waitFor({state: 'detached'}); await owner.unroute('**/api/addon-name*'); await owner.waitForTimeout(900);
   }
+  // What each source did for the hub (learned:D-AD-4): under each source that is on, one line of counts, read once as Sources opens; none
+  // under one that is off. The hub's own sources say what they are in a plain line (the torrent ones naming the debrid account they play
+  // through), and a source added by link keeps its own description. "Since 25 Dec" until counting has run 30 days.
+  {
+    const desc = 'MovieBox streams for Stremio.', id = 'custom-countedpithos'; let debrid = '';
+    await owner.route('**/api/addon-name*', route => route.fulfill({status: 200, contentType: 'application/json', body: JSON.stringify({name: 'Pithos', description: desc})}));
+    await owner.route('**/api/state', async route => {const got = await route.fetch(), body = await got.json(); debrid = body.hub.defaults.debrid; body.hub.addons.push({id, name: 'Pithos', note: desc, custom: true, url: 'https://pithos.example/manifest.json'}); body.hub.defaults.sources = [...body.hub.defaults.sources.filter(one => one !== 'torz'), id]; await route.fulfill({response: got, json: body}).catch(() => {});});
+    await owner.route('**/api/sources', route => route.fulfill({status: 200, contentType: 'application/json', body: JSON.stringify({since: Date.UTC(2026, 11, 25) / 1000, counts: {library: {offered: 96, found: 31, only: 12}, torrentio: {offered: 214, found: 38, only: 9}, comet: {offered: 201, found: 14, only: 1}, meteor: {offered: 188, found: 0, only: 0}, torz: {offered: 3, found: 1, only: 1}, [id]: {offered: 1, found: 1, only: 1}}})}));
+    await owner.reload(); await owner.locator('.addons li', {hasText: 'Pithos'}).locator('.found').waitFor();
+    const lines = await owner.locator('.addons li').evaluateAll(rows => rows.map(row => [row.querySelector('strong')?.textContent, row.querySelector('small')?.firstChild?.textContent, row.querySelector('.found')?.textContent ?? null]));
+    const torrents = `Torrent sources, played through ${debrid}.`; assert.ok(debrid, 'the hub’s debrid service');
+    assert.deepEqual(lines, [
+      ['Your library', 'What is already saved in the debrid account.', 'Since 25 Dec: offered on 96 titles · found 31 plays · 12 no other source had'],
+      ['Torrentio', torrents, 'Since 25 Dec: offered on 214 titles · found 38 plays · 9 no other source had'],
+      ['Comet', torrents, 'Since 25 Dec: offered on 201 titles · found 14 plays · 1 no other source had'],
+      ['Meteor', torrents, 'Since 25 Dec: offered on 188 titles · found 0 plays'],
+      ['StremThru Torz', torrents, null],
+      ['Pithos', desc, 'Since 25 Dec: offered on 1 title · found 1 play · 1 no other source had']]);
+    assert.deepEqual(await owner.locator('.addons li', {hasText: 'Torrentio'}).locator('.found b').allTextContents(), ['214 titles', '38 plays', '9']);
+    await owner.locator('.found-how', {hasText: 'How these are counted, for everyone in the hub together.'}).waitFor(); await shot(owner, '5s-source-counts');
+    await owner.unroute('**/api/sources'); await owner.unroute('**/api/state'); await owner.unroute('**/api/addon-name*'); await owner.reload(); await owner.getByRole('heading', {name: 'Stream sources'}).waitFor();
+  }
   // A source whose manifest says it can be configured (learned:D-AD-1): Configure opens its own page (the install link with /configure) in a
   // new tab, and a field right there takes the new link it gives, checked as an added one is; the link itself never shown.
   {

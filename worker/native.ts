@@ -45,6 +45,10 @@ const SOURCE: Record<string, {type: string; name: string; options: Record<string
    account's own files, which Sources calls Your library and Activity calls Library, as someone else may read the line whose library it
    isn't. A source added by its link keeps its own name. */
 export const SOURCE_SAID: Record<string, string> = Object.fromEntries(Object.entries(SOURCE).map(([id, one]) => [one.name, id === 'library' ? 'Library' : defaultAddons().find(addon => addon.id === id)?.name ?? one.name]));
+/* The names a source on Sources goes by in what the hub keeps (found.ts, the counts beside each): a built-in, AIOStreams' name for the
+   hub's copy of it (the version record's `a`) and the word Activity says for it (a sitting's `source`; one from before SOURCE_SAID kept
+   AIOStreams' own); a source added by its link, its own name, which the hub gives its copy (extras, below). */
+export const sourceNames = (addon: {id: string; name: string; custom?: boolean}): string[] => addon.custom ? [addon.name] : SOURCE[addon.id] ? [SOURCE[addon.id].name, SOURCE_SAID[SOURCE[addon.id].name]] : [];
 // The Home entry a hub once kept in its AIOStreams setup, and the start of the ids of the rows shown from it (see patch).
 const HOME = 'h01', ADDON = `${HOME}e3b0`;
 // `sent`: on the server in use, while others are listed, a hash of its setup as last read (hand edits in its Advanced page and all), so a

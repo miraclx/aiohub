@@ -341,6 +341,14 @@ async function build() {
   await ok(site.priya, 'POST', '/api/together', {people: ['nora']});
   // The hub was made nine days ago, and no backup has been downloaded since: Needs a look's one line (src/data.ts, hubNeedsOf).
   sql('UPDATE hubs SET created = created - 9 * 86400');
+  // Which sources offered each title played and which found it, as the version record and the sittings keep them (worker/front.ts, offered
+  // and note): made up here, as the recording's streams go through no AIOStreams. Sources counts them (worker/found.ts; learned:D-AD-4).
+  const OFFERED = [['Torrentio', 'Comet', 'StremThru Store'], ['Torrentio', 'Meteor'], ['Comet', 'Torrentio', 'Meteor'], ['Torrentio']], SAID = {'StremThru Store': 'Library'};
+  sql(`SELECT DISTINCT person, item FROM sittings WHERE hub = '${hubId}' AND played > 0 ORDER BY person, item`)[0].results.forEach(({person, item}, n) => {
+    const by = OFFERED[n % OFFERED.length], v = Object.fromEntries(by.map((a, k) => [`made${n}x${k}`, {a, w: SAID[a] ?? a}]));
+    sql(`INSERT OR REPLACE INTO versions (hub, person, item, at, items) VALUES ('${hubId}', '${person}', '${item.toLowerCase().replace(/-/g, '')}', ${Math.floor(Date.now() / 1000)}, '${JSON.stringify({v, t: item})}')`);
+    sql(`UPDATE sittings SET source = '${SAID[by[0]] ?? by[0]}' WHERE hub = '${hubId}' AND person = '${person}' AND item = '${item}' AND played > 0`);
+  });
   await carryOn(now); await pause(400);
   return site;
 }
@@ -392,7 +400,7 @@ async function servers() {
 async function record(site) {
   const answers = {...kept}, keep = async (who, as, method, path, body) => {const got = await who(method, path, body, as === 'owner' ? {} : {'x-as': as}); if (got.status >= 300) throw new Error(`${as}: ${method} ${path} answered ${got.status}: ${JSON.stringify(got.body)}`); (answers[as] ??= {})[`${method} ${path}`] = got.body;};
   const hub = await stateOf();
-  for (const path of ['/api/state', '/api/activity', '/api/previews', '/api/open']) await keep(owner, 'owner', 'GET', path);
+  for (const path of ['/api/state', '/api/activity', '/api/previews', '/api/open', '/api/sources']) await keep(owner, 'owner', 'GET', path);
   for (const group of hub.groups) await keep(owner, 'owner', 'GET', `/api/previews?group=${group.id}`);
   for (const person of hub.people) {await keep(owner, 'owner', 'GET', `/api/previews?person=${person.id}`); await keep(owner, 'owner', 'GET', `/api/people/${person.id}/signin`);}
   await keep(owner, 'owner', 'POST', '/api/hub/advanced', {password: 'sample password'});

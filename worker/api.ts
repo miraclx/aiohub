@@ -8,6 +8,7 @@ import {ACCENTS, HUB_KINDS, HUB_NEED, LEFT_SAID, MEMBER_KINDS, busySaid, heardNo
 import {FOR_YOU_KINDS, PAUSED_HEARD, PICKABLE, SHELF_TITLES, WAS, current as currentRows, defaultAddons, defaultRows, defaultSettings, isPlace, PLACE_SHOWN, STARTING_BUDGET, AUDIO_MODES, SUBTITLE_MODES, WATCHED, labelNamed, pickable, storedWatched, slug, traktRows} from '../src/data';
 import {sentKindOf, yearShown} from '../src/data';
 import {addonTroubleOf, addonTroubleQuery} from './addons';
+import {sourcesFound} from './found';
 import {PICK_ORDER, START, changesFrom, groupHome, groupsInOrder, hubHome, ownOn, peopleInOrder, personBase, settingsOf, sharesFor, wholeAsPlaces, withKids} from '../src/data';
 import type {Addon, FolderChange, HomeChange, Hub, Kept, Overrides, Row, Settings} from '../src/data';
 import {settle, unsettledIn} from './homes';
@@ -3044,6 +3045,9 @@ async function routed(request: Request, env: Env, url: URL, ctx?: ExecutionConte
       const before = kept?.older ? {older: kept.older} : kept?.oldest ? {oldest: kept.oldest} : {};
       return reply({now: time, ...(to < time ? {to} : {}), ...before, sittings, downloads, ...(unreported.length ? {unreported} : {}), watchlist, signins, ...(to < time || scoped ? {} : {last: played, down})});
     }
+    // What each stream source did for the hub (found.ts; learned:D-AD-4), for the line under each on Hub, Sources: the manager's own page,
+    // read as it opens. Counted for the whole hub, so nobody else is answered.
+    if (first === 'sources' && method === 'GET') {if (who.person) bad(403, 'Only whoever runs the hub can see that.'); return reply(await sourcesFound(env, who.hub.id, (JSON.parse(who.hub.data) as HubData).addons));}
     if (first === 'state' && method === 'GET') {
       // The hub's time zone (year.ts, ZONE): its manager's browser's, as the page says it (src/live.ts, x-time-zone), checked as a real time
       // zone, never where the request seems to come from (wrong behind a VPN). Kept only when it moves. What a notification's evening, and a

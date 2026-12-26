@@ -2006,13 +2006,23 @@ export const signUp: Record<string, string> = {'TorBox': 'https://torbox.app/sub
 export const allServices = ['TorBox', 'Real-Debrid', 'AllDebrid', 'Premiumize', 'Debrid-Link', 'EasyDebrid'];
 // Which sources ship, and in what order, comes from a measurement on staging (40 titles, one host,
 // one debrid service). Only sources that work with no setup of their own are listed; anything else is added by its link.
+// Each says what it is in a plain line (shippedNote, below); what it does for this hub is the line of counts under it on Hub, Sources
+// (worker/found.ts; learned:D-AD-4).
 export const defaultAddons = (): Addon[] => [
-  {id: 'library', name: 'Your library', note: 'What is already saved in the debrid account. Always checked, always first.', locked: true},
-  {id: 'torrentio', name: 'Torrentio', note: 'The widest reach. Almost always has something ready to play.'},
-  {id: 'comet', name: 'Comet', note: 'Just as wide, and the quickest to answer.'},
-  {id: 'meteor', name: 'Meteor', note: 'Finds the most extra versions of a title the others miss.'},
-  {id: 'torz', name: 'StremThru Torz', note: 'A spare, off to start with. It adds very little once the three above are on.'},
+  {id: 'library', name: 'Your library', note: 'What is already saved in the debrid account.', locked: true},
+  {id: 'torrentio', name: 'Torrentio', note: 'Torrent sources, played through your debrid account.'},
+  {id: 'comet', name: 'Comet', note: 'Torrent sources, played through your debrid account.'},
+  {id: 'meteor', name: 'Meteor', note: 'Torrent sources, played through your debrid account.'},
+  {id: 'torz', name: 'StremThru Torz', note: 'Torrent sources, played through your debrid account.'},
 ];
+/* A built-in source's line on Sources, with the debrid account it plays through there by its service's name (`debrid`: the hub's, a
+   group's or a person's, as that page has it): "Torrent sources, played through TorBox." */
+export const shippedNote = (id: string, debrid: string) => id === 'library' ? 'What is already saved in the debrid account.' : `Torrent sources, played through ${debrid || 'your debrid account'}.`;
+/* What each source did for the hub, as Hub, Sources shows it under each one that is on (worker/found.ts, sourcesFound; learned:D-AD-4):
+   per source id, the titles it was offered on, the plays and downloads it found, and of those the ones no other source had; `since`,
+   while counting has run less than 30 days, when it began. */
+export interface SourcesFound {counts: Record<string, {offered: number; found: number; only: number}>; since?: number}
+export const foundLead = (since?: number) => since ? `Since ${new Date(since * 1000).toLocaleDateString('en-GB', {day: 'numeric', month: 'short', timeZone: 'UTC'})}` : 'Last 30 days';
 export const defaultSettings = (): Settings => ({
   quality: 'balanced', maxSizeGb: 25, languages: ['English'], cachedFirst: true, search: 'balanced',
   subtitles: ['English'], subtitleMode: 'smart', audioMode: 'original', skip: true,
@@ -2217,7 +2227,7 @@ export const daySaid = (day: string) => `${Number(day.slice(8, 10))} ${MONTH_NAM
 /* A time of day from minutes after midnight: "3:12 AM". */
 export const clockSaid = (minutes: number) => {const h = Math.floor(minutes / 60) % 24, m = minutes % 60; return `${h % 12 || 12}:${String(m).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`;};
 const hoursSaid = (minutes: number) => minutes >= 90 ? `${Math.round(minutes / 60).toLocaleString('en-US')} hours` : minutes >= 60 ? 'an hour' : `${Math.max(1, Math.round(minutes))} minutes`;
-const counted = (n: number, one: string, many: string) => `${n.toLocaleString('en-US')} ${n === 1 ? one : many}`;
+export const counted = (n: number, one: string, many: string) => `${n.toLocaleString('en-US')} ${n === 1 ? one : many}`;
 /* What their page says of their year, and the notification's line (its first): plain, short, warm, one fact a line, said to them
    (`mine`) or of them; `named`: a person of the hub by id, as named now (none: left out). `lead`: what it covers. Only what is there and
    true: a line with nothing behind it is not said. */

@@ -118,6 +118,13 @@ its manifest link. A custom source is named by its manifest’s `name` (such as 
 host only when the manifest cannot be read. An addon with a setup page of its own shows **Configure**: change its setup on the page
 that opens, then paste the new link it gives you in the field that appears, and the hub uses it from then on.
 
+Under each source that is on, one line says what it did for your hub: “Last 30 days: offered on 214 titles · found 38 plays · 9 no
+other source had”. **Offered on** is the titles someone opened where that source had at least one version; **found** is the plays and
+downloads whose version came from it; **no other source had** is those of them where no other source offered any version of that
+title. It counts everyone in the hub together, and only you see it. A source that offers a lot and finds nothing shows it plainly,
+and turning it off makes every lookup a little faster. Counting began on 25 December, so until 30 days have passed the line starts
+“Since 25 Dec”. AIOStreams keeps one copy of a file several sources found, so the credit goes to the source whose copy it kept.
+
 Every 15 minutes the hub asks each source you added by link for The Shawshank Redemption, a film every general source has, the same
 way an app asks. When a source stops answering, or answers with no streams where it had them before, twice in a row, its row says so
 in one line, such as “Not finding streams since 2:10 AM”, followed by what the source itself says about it, when it says anything.

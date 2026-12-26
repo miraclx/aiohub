@@ -598,6 +598,11 @@ button.from.own:hover { text-decoration: underline; }
 .addons li + li { border-top: 1px solid var(--line); }
 .addons div { display: grid; min-width: 0; }
 .addons small { color: var(--muted); font-size: 14px; }
+/* What a source did for the hub, under its line (settings.tsx; learned:D-AD-4): a little quieter than a name, the numbers in weight. */
+.addons .found { color: var(--text); opacity: .85; font-size: 13px; }
+.addons .found b { font-weight: 600; }
+.found-how { margin: 0 0 12px; }
+.found-how b { font-weight: 600; color: var(--text); }
 /* A stream source having trouble, on its own row (settings.tsx, SourcesEditor; learned:D-AD-2): one line, after a red dot. */
 .addons .addon-trouble { display: flex; align-items: baseline; gap: 8px; color: var(--text); overflow-wrap: anywhere; }
 .addon-trouble .dot { flex: none; width: 8px; height: 8px; background: var(--danger); }

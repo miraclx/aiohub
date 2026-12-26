@@ -1728,6 +1728,60 @@ test('a stream source’s trouble is said to whoever runs the hub alone, by its 
     sql(`DELETE FROM addon_checks WHERE hub = '${hubId}'; DELETE FROM notes_sent WHERE hub = '${hubId}' AND key LIKE '#hub addon %'`);
   }
 });
+/* What each stream source did for the hub (worker/found.ts; learned:D-AD-4), through the Worker, from rows made up as the hub keeps them: two
+   people's version records, their sittings and a download. Offered on: titles opened where the source had a version, a title two people
+   opened once. Found: plays (heard playing, not taken back, not a cut one's carrying on) and downloads, by the word Activity keeps (or
+   AIOStreams' own name, from before that word). No other source had: of those, the ones whose record holds no other source's version, a
+   version of no known source counting as another's. Counted for the whole hub; nobody but the manager is answered. */
+test('Sources counts what each stream source offered and found for the hub, and what no other source had, for the manager alone (learned:D-AD-4)', async () => {
+  const hubId = sql(`SELECT id FROM hubs WHERE code = '${hub.code}'`)[0].id, was = (await owner('GET', '/api/state')).body.hub, at = Math.floor(Date.now() / 1000), made = sql(`SELECT created FROM hubs WHERE id = '${hubId}'`)[0].created;
+  const pithos = {id: 'custom-foundpithos', name: 'Pithos', note: 'MovieBox streams.', custom: true, url: 'https://pithos.example/s3cret/manifest.json'};
+  const record = (person, item, v, when = at - 3600) => `('${hubId}', '${person}', '${item}', ${when}, '${JSON.stringify({v, t: item})}')`;
+  const sat = (person, item, started, source, more = {}) => `('${hubId}', '${person}', '${item}', ${started}, ${started + 600}, ${more.played ?? started + 300}, ${source ? `'${source}'` : 'NULL'}, ${more.undone ?? 0}, ${more.follows ?? 0})`;
+  try {
+    assert.equal((await owner('PUT', '/api/hub', {...was, addons: [...was.addons, pithos], defaults: {...was.defaults, sources: [...was.defaults.sources, pithos.id]}})).status, 200);
+    sql(`INSERT INTO versions (hub, person, item, at, items) VALUES ${[
+      record('found-a', 'foundone', {x1: {a: 'Torrentio', w: 'Torrentio'}, x2: {a: 'Comet', w: 'Comet'}}),
+      record('found-a', 'foundtwo', {y1: {a: 'Pithos', w: 'Pithos'}}),
+      record('found-b', 'foundone', {z1: {a: 'Torrentio', w: 'Torrentio'}}),
+      record('found-b', 'foundthree', {w1: {a: 'StremThru Store', w: 'Library'}, w2: {d: '720p'}}),
+      record('found-b', 'foundold', {o1: {a: 'Meteor', w: 'Meteor'}}, at - 40 * 86400)].join(', ')}`);
+    sql(`INSERT INTO sittings (hub, person, item, started, updated, played, source, undone, follows) VALUES ${[
+      sat('found-a', 'found-one', at - 3000, 'Torrentio'), sat('found-b', 'found-one', at - 2900, 'Torrentio'),
+      sat('found-a', 'found-two', at - 2800, 'Pithos'), sat('found-a', 'found-two', at - 2100, 'Pithos', {follows: at - 2800}), sat('found-a', 'found-two', at - 1500, 'Pithos', {undone: 1}),
+      sat('found-b', 'found-three', at - 2700, 'Library'), sat('found-b', 'found-three', at - 1400, 'StremThru Store'),
+      sat('found-a', 'found-one', at - 1300, 'Comet', {played: 0}), sat('found-b', 'found-old', at - 40 * 86400, 'Meteor'), sat('found-a', 'found-four', at - 1200, null)].join(', ')}`);
+    // A download asked for at its address (Activity lists it), and a file read around a play (a play's own read, listed nowhere).
+    sql(`INSERT INTO fetches (hub, person, item, device, at, last, title, asked, reads, whole, source) VALUES ('${hubId}', 'found-a', 'foundtwo', 'found-tv', ${at - 7200}, ${at - 7000}, 'Two', 1, 3, 1, 'Pithos'), ('${hubId}', 'found-b', 'foundone', 'found-tv', ${at - 2900}, ${at - 2800}, 'One', 0, 1, 1, 'Torrentio')`);
+    const got = await owner('GET', '/api/sources'); assert.equal(got.status, 200);
+    assert.deepEqual(got.body.counts, {
+      library: {offered: 1, found: 2, only: 0}, torrentio: {offered: 1, found: 2, only: 1}, comet: {offered: 1, found: 0, only: 0},
+      meteor: {offered: 0, found: 0, only: 0}, torz: {offered: 0, found: 0, only: 0}, [pithos.id]: {offered: 1, found: 2, only: 2}});
+    // Counting began with the version record (25 Dec), or with the hub when it is newer; "Since" until 30 days of it.
+    const BEGAN = Date.UTC(2026, 11, 25) / 1000, within = began => at - began < 30 * 86400 ? began : undefined;
+    assert.equal(got.body.since, within(Math.max(BEGAN, made)));
+    sql(`UPDATE hubs SET created = ${BEGAN - 86400} WHERE id = '${hubId}'`); assert.equal((await owner('GET', '/api/sources')).body.since, within(BEGAN));
+    // Nobody but the manager: the numbers are the whole hub's.
+    assert.equal((await guest('GET', '/api/sources')).status, 403);
+    assert.ok(!JSON.stringify(got.body).includes('s3cret'));
+  } finally {
+    sql(`UPDATE hubs SET created = ${made} WHERE id = '${hubId}'; DELETE FROM versions WHERE hub = '${hubId}' AND person LIKE 'found-%'; DELETE FROM sittings WHERE hub = '${hubId}' AND person LIKE 'found-%'; DELETE FROM fetches WHERE hub = '${hubId}' AND person LIKE 'found-%'`);
+    const now = (await owner('GET', '/api/state')).body.hub; await owner('PUT', '/api/hub', {...now, addons: was.addons, defaults: was.defaults});
+  }
+});
+/* The window, by the clock (worker/found.ts, sourcesFound): past 30 days of counting, "Last 30 days" (no `since`), and only the last 30
+   days' plays; a hub made after counting began counts from its own start. */
+test('Sources counts the last 30 days once counting has run that long, and since the hub began when it began later (learned:D-AD-4)', {skip: !process.features.typescript}, async () => {
+  const {env, run} = await memoryDb(), {sourcesFound, COUNTED_FROM} = await bundled("export {sourcesFound, COUNTED_FROM} from './worker/found';"), DAY = 86400, time = COUNTED_FROM + 45 * DAY;
+  const addons = [{id: 'library', name: 'Your library'}, {id: 'torrentio', name: 'Torrentio'}];
+  run('INSERT INTO hubs (id, code, owner, data, created) VALUES (?, ?, ?, ?, ?)', ['h', 'c', 'o', '{}', COUNTED_FROM - DAY]);
+  run('INSERT INTO versions (hub, person, item, at, items) VALUES (?, ?, ?, ?, ?)', ['h', 'p', 'film', time - DAY, JSON.stringify({v: {a1: {a: 'Torrentio'}}})]);
+  for (const started of [time - DAY, time - 31 * DAY]) run('INSERT INTO sittings (hub, person, item, started, updated, played, source) VALUES (?, ?, ?, ?, ?, ?, ?)', ['h', 'p', 'film', started, started + 60, started + 30, 'Torrentio']);
+  assert.deepEqual(await sourcesFound(env, 'h', addons, time), {counts: {library: {offered: 0, found: 0, only: 0}, torrentio: {offered: 1, found: 1, only: 1}}});
+  run('UPDATE hubs SET created = ?', [COUNTED_FROM + 20 * DAY]);
+  assert.equal((await sourcesFound(env, 'h', addons, time)).since, COUNTED_FROM + 20 * DAY);
+  assert.equal((await sourcesFound(env, 'h', addons, COUNTED_FROM + 51 * DAY)).since, undefined);
+});
 test('the ready-made stream labels are well formed, and their examples are what an app would show', async () => {
   const emoji = /\p{Extended_Pictographic}️?|\p{Regional_Indicator}{2}/gu, flag = /^\p{Regional_Indicator}{2}$/u;
   const {ready, waiting, library} = labels.marks, tiers = ['🔥', '✨', '🚀', '💿', '💩'];
