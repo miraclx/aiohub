@@ -33,7 +33,7 @@
    TMDB is asked with the hub's own key, and its answers are kept per hub, each as long as it is good (answers: source.ts, and SHAPES
    below): they are not personal.
    Workers Free allows about fifty outside calls and database queries per run, so a person's picking makes at most CALLS of them. */
-import {ABOUT_THEM, FOR_YOU_KINDS, REVIEW_KIND, PICKS_VERSION, SEASONS, YEAR_LEAST, yearOf, yearRating, daysFrom, inHeart, overAt, PICK_MARGIN, PICK_ORDER, PICK_RUN, PER_KIND, POPULAR, TIMELY, arrange, clears, directorRow, isPlace, offOf, orderOf, partOf, recency, rowsOf, runAfter, runFrom, scoreOf, SEEDED, settingsOf, timelyAt} from '../src/data';
+import {ABOUT_THEM, FOR_YOU_KINDS, REVIEW_KIND, PICKS_VERSION, SEASONS, YEAR_LEAST, yearOf, yearRating, daysFrom, inHeart, overAt, PICK_MARGIN, PICK_ORDER, PICK_RUN, PER_KIND, TIMELY, arrange, clears, directorRow, isPlace, offOf, orderOf, partOf, recency, rowsOf, runAfter, runFrom, scoreOf, SEEDED, settingsOf, timelyAt} from '../src/data';
 import type {ForYouDetail, Kept as DataKept, Limit, Parts, Picking, Row, Season, Settings, Shown, Why} from '../src/data';
 import {aboves, homeAbove} from './homes';
 import type {Level} from './homes';
@@ -104,12 +104,10 @@ export function detailOf(picks: string, pool: string, never: string): ForYouDeta
   const placed = read<Record<string, Pick>>(picks, {}), {options = [], none = {}} = read<Pool>(pool, {}), on = new Set(Object.values(placed).map(pick => pick.key));
   return {places: Object.fromEntries(Object.entries(placed).map(([place, pick]) => [place, shown(pick)])), options: options.filter(pick => !on.has(pick.key)).map(shown), none, never: read(never, [])};
 }
-/* Which kind each place's pick is (FOR_YOU_KINDS; 'popular' for a stand-in kept from before 8 Dec 2026), so the site can say where it came from. */
+/* Which kind each place's pick is (FOR_YOU_KINDS), so the site can say where it came from. */
 export const kindsOf = (text: string): Record<string, string> => {
   try {return Object.fromEntries(Object.entries(JSON.parse(text) as Record<string, Pick>).map(([place, pick]) => [place, pick.kind]));} catch {return {};}
 };
-/* What a stand-in asked TMDB, until 8 Dec 2026 (served to a setup not saved since: SEARCHES). */
-const ACCLAIMED: Record<string, string> = {sort_by: 'vote_average.desc', 'vote_count.gte': '1500', 'primary_release_date.gte': '__tmdb_date__:last_5_years:from', 'primary_release_date.lte': TODAY};
 /* Whether a pick may fill a place now: not of a kind muted for this person, and under a content limit only what is rated for it: a
    row the hub serves (it lists only titles rated for the limit: limit.ts) or a TMDB search for films (TMDB is asked for rated
    titles). Never a Top 10 chart AIOMetadata reads, which nothing rates. Checked again at every sync, so a pick made before the
@@ -490,7 +488,6 @@ const SEARCHES: Record<string, (of: string) => {type: 'movie' | 'series'; params
   genres: genre => ({type: 'movie', params: {with_genres: genre, sort_by: 'vote_average.desc', 'vote_count.gte': '500', 'primary_release_date.lte': TODAY}}),
   different: genre => ({type: 'movie', params: {with_genres: genre, sort_by: 'vote_average.desc', 'vote_count.gte': '1000', 'primary_release_date.lte': TODAY}}),
   new: cc => ({type: 'movie', params: {with_release_type: HOME_RELEASE, 'release_date.gte': LAST_MONTH, 'release_date.lte': TODAY, ...(cc === 'world' ? {} : {region: cc.toUpperCase()}), sort_by: 'popularity.desc', 'vote_count.gte': '10'}}),
-  popular: type => ({type: type === 'series' ? 'series' : 'movie', params: POPULAR[type === 'series' ? 'series' : 'movie']}), acclaimed: () => ({type: 'movie', params: ACCLAIMED}),
   year: of => yearSearch(of),
 };
 /* The year's best (`of`: 'movie_2026' or 'series_2026'): what is rated YEAR_LEAST or more with enough votes to stand by (YEAR_VOTES),
@@ -511,7 +508,7 @@ const yearRanked = (titles: Title[], type: 'movie' | 'series') => onceEach(title
 const yearId = (type: 'movie' | 'series', year: string) => `foryou_year_${type}_${year}`;
 // A row of the year's best, named plainly: "Best films of 2026", "Best shows of 2026".
 const yearName = (type: 'movie' | 'series', year: string) => `Best ${type === 'movie' ? 'films' : 'shows'} of ${year}`;
-const SUGGESTS = /^foryou_(crew|genres|different|new|year|popular|acclaimed)_(.+)$/;
+const SUGGESTS = /^foryou_(crew|genres|different|new|year)_(.+)$/;
 // PAGES: how many of TMDB's pages (of 20) a row goes on (YEAR_PAGES for the year's best, ranked after it is read). SHOWN: how many of
 // what is left it lists.
 const PAGES = 2, YEAR_PAGES = 3, SHOWN = 40, pagesOf = (kind: string) => kind === 'year' ? YEAR_PAGES : PAGES;
