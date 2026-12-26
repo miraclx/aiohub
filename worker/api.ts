@@ -5,7 +5,7 @@ import {NO_ANSWER, carry, plan, sendingSince, synced} from './carry';
 import {skip, skippedOf} from './drift';
 import type {OwnNeed} from '../src/data';
 import {ACCENTS, HUB_KINDS, HUB_NEED, LEFT_SAID, MEMBER_KINDS, busySaid, heardNow, movedOn, hubNeedsOf, hubReached, inAbout, leftOf, needsOf as needsOfPeople, actsOn, untilReset, SIGNIN_LAST} from '../src/data';
-import {FOR_YOU_KINDS, PAUSED_HEARD, PICKABLE, SHELF_TITLES, WAS, current as currentRows, defaultAddons, defaultRows, defaultSettings, isPlace, PLACE_SHOWN, STARTING_BUDGET, AUDIO_MODES, SUBTITLE_MODES, WATCHED, labelNamed, pickable, storedWatched, slug, traktRows} from '../src/data';
+import {FOR_YOU_KINDS, PAUSED_HEARD, PICKABLE, SHELF_TITLES, current as currentRows, defaultAddons, defaultRows, defaultSettings, isPlace, PLACE_SHOWN, STARTING_BUDGET, AUDIO_MODES, SUBTITLE_MODES, WATCHED, labelNamed, pickable, storedWatched, slug, traktRows} from '../src/data';
 import {FINISHED_AT, NEAR_END, sentKindOf, yearShown} from '../src/data';
 import {addonTroubleOf, addonTroubleQuery} from './addons';
 import {sourcesFound} from './found';
@@ -93,14 +93,14 @@ const text = (value: unknown, max: number, what: string): string => typeof value
 const flag = (value: unknown) => value === true;
 const list = (value: unknown, max: number, each: number, what: string) => Array.isArray(value) && value.length <= max ? value.map(item => text(item, each, what)) : bad(400, `${what} is not valid`);
 const oneOf = <T extends string>(value: unknown, options: readonly T[], what: string): T => options.includes(value as T) ? value as T : bad(400, `${what} is not valid`);
-/* `kept`: the rows as stored. A row is sent with up to 80 folders, unless it is kept with more (a Home read as it is now can hold more
-   than it was sent with: Genres at 97, data.ts, pinned): then up to as many as it holds, so a save that leaves it as it is goes through. */
+/* `kept`: the rows as stored. A row is sent with up to 80 folders, unless it is kept with more (one saved with more before the limit, as
+   Genres once was at 97): then up to as many as it holds, so a save that leaves it as it is goes through. */
 function cleanRows(value: unknown, kept?: Row[] | null): Row[] | null {
   if (value === null || value === undefined) return null;
   if (!Array.isArray(value) || value.length > 200) bad(400, 'Home rows are not valid');
   const seen = new Set<string>(), held = (id: string, of: 'covers' | 'tiles') => kept ? Math.max(0, ...[...kept, ...currentRows(kept)].filter(row => row.id === id).map(row => row[of]?.length ?? 0)) : 0;
   const fits = (list: unknown, id: string, of: 'covers' | 'tiles'): list is Record<string, unknown>[] => Array.isArray(list) && (list.length <= 80 || list.length <= held(id, of));
-  // A row sent under an id from before is kept as what it is now (current, in data.ts).
+  // Each row is kept as it reads today (current, in data.ts).
   return currentRows((value as Record<string, unknown>[]).map(item => {
     const id = text(item?.id, 120, 'Row'); if (seen.has(id)) bad(400, 'A row is listed twice'); seen.add(id);
     // A For you place is named by what is picked for it each day, never by a name saved with it.
@@ -245,7 +245,7 @@ interface DeviceRow {ref: string; person: string; app: string; name: string; see
    what is stored is never rewritten just to remove it. */
 interface SignIn {password: string}
 const TRAKT_ROWS = [...PICKABLE], HERE = 6 * 3600;
-const cleanPicks = (value: unknown) => value && typeof value === 'object' && !Array.isArray(value) ? Object.fromEntries(Object.entries(value).filter(([id, on]) => (pickable(id) || !!WAS[id]) && typeof on === 'boolean')) as Record<string, boolean> : undefined;
+const cleanPicks = (value: unknown) => value && typeof value === 'object' && !Array.isArray(value) ? Object.fromEntries(Object.entries(value).filter(([id, on]) => pickable(id) && typeof on === 'boolean')) as Record<string, boolean> : undefined;
 
 function ago(seen: number) {
   const gap = now() - seen;

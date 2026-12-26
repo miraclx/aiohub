@@ -206,10 +206,7 @@ Mixed Genre         := one list per theme, films and shows as it has them
                        limit: a few services become TMDB searches in the US, as the blend's; the rest only where made for it, by kind
                        (a folder with only its films let in opens those)
                                                                              ⟶ AIOMetadata
-A Home saved while there was a row of films and one of shows is read as the one row: on if either was, where the first was;
-a folder hidden only if both hid it; named as in the films' row unless only the shows' was changed; the films' order first.
-A folder is known by its picture, or one it had before; a picture from fusion-starter-kit kept at refs/heads/main (before 3 Dec)
-is the same as the pinned one, so the folder is there once (it was there twice: Genres 97 folders, and its Home not saved).
+A folder is known by its picture, or one it had before (`was`), and by a name it had before (`titles`), so it is there once.
 Every folder's picture is the hub's own (learned:D-PX-1; scripts/covers.py): a JPEG in public/art/<source> (credited in its
 CREDITS.md) at the row's house size for the site and twice that for the apps, sent from the hub's own address, never from GitHub; a
 picture it had before, from there or at an old address here, is kept as one it had (`was`), so a saved Home still finds its folder,

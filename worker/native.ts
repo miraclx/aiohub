@@ -340,7 +340,7 @@ interface Catalog {id: string; type: string; [key: string]: unknown}
 // `parts`: what a folder opens, its films and its shows (or one list of either or both): a public list, or a TMDB search (`part`). `was`: collections this one took in.
 interface Folder {id: string; title: string; image: string; cover: string; hideTitle: boolean; shape: string; parts: Opens[]}
 type Opens = {source: Record<string, string>; catalog: Catalog} | {name: string; part: Extract<Part, {discover: string}>};
-interface Shipped {row: string; id: string; was?: string[]; title: string; viewMode: string; folders: Folder[]}
+interface Shipped {row: string; id: string; title: string; viewMode: string; folders: Folder[]}
 const COLLECTIONS = new Map((shipped as Shipped[]).map(item => [item.row, item]));
 const JSON_HEADERS = {'content-type': 'application/json', accept: 'application/json', 'user-agent': 'AIOHub/1.0'};
 /* A collection's folders in the order and under the names the site holds; any the site does not name keep their usual place after.
@@ -721,7 +721,7 @@ const MOVE_LATER = 'The new Home server didn’t answer, so the old one is still
 /* A setup's own fields with what the hub owns written over them: its rows and collections, its settings, the keys. Everything else
    (a hand edit in Advanced) is left as found. `had`: the charts the hub put in it before. What it now holds of the hub's charts. */
 function ours(stored: Stored & {catalogs?: Catalog[]; collections?: {id: string}[]; apiKeys?: Record<string, string>}, rest: Record<string, unknown>, apiKeys: Record<string, string>, had: string[] = []) {
-  const own = new Set([...Object.values(TMDB_ROW).map(item => `${item.id}/${item.type}`), ...had]), folders = new Set([...COLLECTIONS.values()].flatMap(item => [item.id, ...item.was ?? []]));
+  const own = new Set([...Object.values(TMDB_ROW).map(item => `${item.id}/${item.type}`), ...had]), folders = new Set([...COLLECTIONS.values()].map(item => item.id));
   const {catalogs, collections, ...settings} = rest, charts = (catalogs as Catalog[]).filter(item => item.id.startsWith('flixpatrol.')).map(item => `${item.id}/${item.type}`);
   // A chart the hub sends replaces one of the same made by hand, rather than sitting beside it.
   for (const chart of charts) own.add(chart);

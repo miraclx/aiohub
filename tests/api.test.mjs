@@ -4755,62 +4755,6 @@ test('Today, under Background work: this hub’s requests so far by app (one lin
   const theirs = (await guest('GET', '/api/state')).body.hub; assert.equal(theirs.today, undefined);
   sql(`DELETE FROM requests; DELETE FROM requests_people; DELETE FROM rows_keys WHERE hub = '${id}' AND person = 'ada' AND id = '${createHash('sha256').update(token).digest('hex')}'`);
 });
-/* As on prod (4 Dec): Homes kept from before the folder pictures were pinned to one version of their art (25c62e0) name them at
-   refs/heads/main. The hub's: Services and Genres two rows each (8, 9, 50 and 18 folders, 3, 41 and 9 at that address). The owner's own
-   person's: one row each, read as one while those addresses were unknown, so every old picture and the pinned one beside it, 12 and 97.
-   Adding a Right now row there was answered 400, "Folders are not valid" (over 80), the manager's save and their own alike. */
-const PINNED = '/fusion-starter-kit/f2dfa43ed0b35394fe70a25b2b39349d582ba5d0/', UNPINNED = '/fusion-starter-kit/refs/heads/main/';
-test('a Home kept with folder pictures from before they were pinned saves with a picked row added, the manager’s, their own and the hub’s; a row kept with more folders than may be sent saves as it is', async () => {
-  const {current, withNow, nextPlace} = await bundled("export {current, withNow, nextPlace} from './src/data';");
-  const unpinned = id => {const row = oldRow(id); return {...row, covers: row.covers.map(cover => ({...cover, image: cover.image.replace(PINNED, UNPINNED)}))};};
-  // (Read as one as src/data.ts together did with those addresses unknown: the films' folders, those of films it lacked, the shows', those of shows it lacked.)
-  const asOne = (id, shows) => {
-    const known = SHIPPED.find(item => item.row === id).folders, at = cover => ({title: cover.title, image: known.find(folder => folder.image === cover.image || folder.was?.includes(cover.image))?.image ?? cover.image}), more = kind => known.filter(folder => folder.kinds.includes(kind)).map(at);
-    const all = [...unpinned(id).covers.map(at), ...more('movie'), ...unpinned(shows).covers.map(at), ...more('series')]; return {...unpinned(id), covers: all.filter((cover, n) => all.findIndex(other => other.image === cover.image) === n)};
-  };
-  const q = value => `'${JSON.stringify(value).replaceAll("'", "''")}'`, hubWas = sql('SELECT data FROM hubs')[0].data, adaWas = sql("SELECT data FROM people WHERE id = 'ada'")[0].data, grp = sql("SELECT grp FROM people WHERE id = 'ada'")[0].grp, groupWas = sql(`SELECT data FROM groups WHERE id = '${grp}'`)[0].data;
-  const folders = /^(movies|shows)-by-(service|genre)$|^mixed-genre$/, shared = JSON.parse(hubWas).rows;
-  sql(`UPDATE hubs SET data = ${q({...JSON.parse(hubWas), rows: [...shared.filter(row => !folders.test(row.id)), ...['movies-by-service', 'shows-by-service', 'movies-by-genre', 'shows-by-genre', 'mixed-genre'].map(unpinned)]})}, version = version + 1`);
-  const theirs = shared.filter(row => !/^shows-by-/.test(row.id)).map(row => row.id === 'movies-by-service' ? asOne(row.id, 'shows-by-service') : row.id === 'movies-by-genre' ? asOne(row.id, 'shows-by-genre') : row.id === 'mixed-genre' ? unpinned(row.id) : row);
-  assert.deepEqual(['movies-by-service', 'movies-by-genre'].map(id => theirs.find(row => row.id === id).covers.length), [12, 97], 'as on prod');
-  sql(`UPDATE people SET data = ${q({...JSON.parse(adaWas), rows: theirs, can: {arrange: true, add: true, playback: true, limit: false}})}, version = version + 1 WHERE id = 'ada'`);
-  // The tap in Add row (src/home.tsx, withOne) on Home as the page reads it (current): `right-now` where Home shows it (withNow), and one more place at the top.
-  const adding = (rows, origin) => {const shown = withNow(current(rows)); return [{...nextPlace(shown), origin}, ...shown];};
-  const personBody = (p, rows) => ({name: p.name, groupId: p.groupId, rows, picks: p.picks ?? null, settings: p.settings, can: p.can, paused: !!p.paused, trakt: p.trakt, lists: p.lists, v: p.v});
-  const genres = rows => rows.find(row => row.id === 'movies-by-genre').covers, stored = () => JSON.parse(sql("SELECT data FROM people WHERE id = 'ada'")[0].data).rows;
-  const managed = (await owner('GET', '/api/state')).body.hub.people.find(person => person.id === 'ada');
-  assert.deepEqual(await owner('PUT', '/api/people/ada', personBody(managed, adding(managed.rows, 'own'))), {status: 200, body: {v: managed.v + 1}});
-  // Kept as read now: each folder once, at its pinned address, in the order they had, and what was on Home before still is.
-  const kept = stored(), names = genres(kept).map(cover => cover.title);
-  assert.equal(genres(kept).length, SHIPPED.find(item => item.row === 'movies-by-genre').folders.length); assert.equal(new Set(names).size, names.length); assert.ok(!JSON.stringify(kept).includes(UNPINNED));
-  assert.deepEqual(names.slice(0, 3), genres(theirs).slice(0, 3).map(cover => cover.title)); assert.deepEqual(kept.find(row => row.id === 'movies-by-service').covers.length, 9);
-  assert.match(kept[0].id, /^for-you-\d+$/); assert.deepEqual(kept.map(row => row.id).filter(id => /^right-now/.test(id)), ['right-now']); assert.deepEqual(kept.slice(1).filter(row => row.on && row.id !== 'right-now').map(row => row.id), current(theirs).filter(row => row.on && row.id !== 'right-now').map(row => row.id));
-  // Their own, from a Home kept as it was.
-  sql(`UPDATE people SET data = json_set(data, '$.rows', json(${q(theirs)})), version = version + 1 WHERE id = 'ada'`);
-  const me = (await guest('GET', '/api/state')).body.hub.people[0];
-  assert.deepEqual(await guest('PUT', '/api/people/ada', personBody(me, adding(me.rows, 'own'))), {status: 200, body: {v: me.v + 1}}); assert.equal(genres(stored()).length, 53);
-  // A page loaded before this change reads Genres as kept, all 97, and sends them so: taken too (worker/api.ts, cleanRows, kept), and kept as read now.
-  sql(`UPDATE people SET data = json_set(data, '$.rows', json(${q(theirs)})), version = version + 1 WHERE id = 'ada'`);
-  const stale = (await owner('GET', '/api/state')).body.hub.people.find(person => person.id === 'ada');
-  assert.deepEqual(await owner('PUT', '/api/people/ada', personBody(stale, [{...nextPlace(theirs), origin: 'own'}, ...theirs])), {status: 200, body: {v: stale.v + 1}}); assert.equal(genres(stored()).length, 53);
-  // The hub's Home, two rows each as kept there.
-  const hub = (await owner('GET', '/api/state')).body.hub, rows = adding(hub.rows, 'hub');
-  assert.equal(genres(current(hub.rows)).length, 53); assert.deepEqual((await owner('PUT', '/api/hub', {...hub, rows})).status, 200);
-  assert.ok(!sql('SELECT data FROM hubs')[0].data.includes(UNPINNED));
-  // A row kept with more folders than one may send (80) is let through as long as it holds no more than it did; a new one never.
-  const many = (n, id = 'kept-folders') => ({id, title: 'Kept folders', kind: 'Collection', source: `${n} folders`, origin: 'own', on: true, covers: Array.from({length: n}, (_, at) => ({title: `Folder ${at}`, image: `/covers/kept-${at}.jpg`}))});
-  sql(`UPDATE people SET data = json_set(data, '$.rows', json(${q([many(90), ...theirs])})), version = version + 1 WHERE id = 'ada'`);
-  const own = async change => {const p = (await guest('GET', '/api/state')).body.hub.people[0]; return guest('PUT', '/api/people/ada', personBody(p, change(p.rows)));};
-  assert.equal((await own(rows => rows)).status, 200); assert.equal((await own(rows => rows.map(row => row.id === 'kept-folders' ? {...row, covers: row.covers.slice(1)} : row))).status, 200);
-  assert.deepEqual(await own(rows => rows.map(row => row.id === 'kept-folders' ? many(90) : row)), {status: 400, body: {message: 'Folders are not valid'}}, 'never more than it holds');
-  assert.deepEqual(await own(rows => [many(81, 'new-folders'), ...rows]), {status: 400, body: {message: 'Folders are not valid'}});
-  sql(`UPDATE groups SET data = json_set(data, '$.rows', json(${q([many(90)])})), version = version + 1 WHERE id = '${grp}'`);
-  const group = (await owner('GET', '/api/state')).body.hub.groups.find(item => item.id === grp);
-  assert.equal((await owner('PUT', `/api/groups/${grp}`, {name: group.name, rows: group.rows, settings: group.settings, paused: !!group.paused, v: group.v})).status, 200);
-  const hubNow = (await owner('GET', '/api/state')).body.hub; sql(`UPDATE hubs SET data = json_set(data, '$.rows', json(${q([many(90), ...hubNow.rows])})), version = version + 1`);
-  assert.equal((await owner('PUT', '/api/hub', {...hubNow, rows: [many(90), ...hubNow.rows], v: hubNow.v + 1})).status, 200);
-  sql(`UPDATE hubs SET data = ${q(JSON.parse(hubWas))}, version = version + 1; UPDATE people SET data = ${q(JSON.parse(adaWas))}, version = version + 1 WHERE id = 'ada'; UPDATE groups SET data = ${q(JSON.parse(groupWas))}, version = version + 1 WHERE id = '${grp}'`);
-});
 /* A page works only on Homes kept as their changes (worker/api.ts, unread; worker/homes.ts): one sent as changes worked out on the page from
    a copy not kept so yet is refused, as the Home above on that page may hold what the hub never saved; reading the hub again keeps it. */
 test('a group’s Home sent as changes from a copy not kept as its changes yet is refused; read again, the hub keeps every Home so, and the next save is taken', async () => {
@@ -5683,7 +5627,7 @@ test('Home as its changes: a change above reaches each Home below that did not c
 test('a Home kept whole is read as its changes: each part the same follows, each that differs is changed, and put together it is what it was', {skip: !process.features.typescript}, async () => {
   const {registerHooks} = await import('node:module');
   const hooks = registerHooks({load: (url, context, next) => url.endsWith('.json') ? {format: 'module', source: `export default ${readFileSync(new URL(url), 'utf8')}`, shortCircuit: true} : next(url, context)});
-  const {START, changesFrom, changesOf, current, defaultRows, groupHome, homeAt, hubHome, placed, rowsOf, sharesFor, tilesOf, withForYou} = await import('../src/data.ts'); hooks.deregister();
+  const {START, changesFrom, changesOf, defaultRows, groupHome, homeAt, hubHome, placed, rowsOf, sharesFor, tilesOf, withForYou} = await import('../src/data.ts'); hooks.deregister();
   // Many made-up copies against many Homes above (seeded): put together again, each is the copy, row for row, any row it lacked off.
   let seed = 11; const rnd = () => (seed = seed * 16807 % 2147483647) / 2147483647, shuffled = list => [...list].sort(() => rnd() - .5);
   const whole = rows => JSON.parse(JSON.stringify(withForYou(placed(rows)).map(({pick: _, ...item}) => item)));
@@ -5716,7 +5660,6 @@ test('a Home kept whole is read as its changes: each part the same follows, each
   const lists = [{id: 'shared.b', title: 'B'}, {id: 'shared.c', title: 'C'}, {id: 'shared.d', title: 'D'}], baseRow = {...shares[0], tiles: [{id: 'shared.d', hidden: true, after: null}]};
   const copied = {...shares[0], tiles: [{id: 'shared.c', title: 'Cee'}, {id: 'gone'}, {id: 'shared.b'}]}, back = homeAt([baseRow], changesOf([copied], [baseRow]))[0];
   assert.deepEqual(tilesOf(lists, back.tiles).map(list => [list.id, list.title, list.hidden]), [['shared.c', 'Cee', false], ['shared.b', 'B', false], ['shared.d', 'D', false]]);
-  assert.equal(current([{id: 'trakt-lists', title: 'My Trakt lists', kind: 'Collection', source: 'Trakt', origin: 'own', on: true}])[0].title, 'My lists');
 });
 /* What the review of 13 Dec found in reading Homes as their changes (learned:D-HM-1), each read as rowsOf read it before. */
 test('Homes as their changes, read as before: the rows for children follow each person’s own limit; pick places a copy never held go where they went; a row added at two levels is the lower one’s', {skip: !process.features.typescript}, async () => {
@@ -6131,8 +6074,7 @@ test('kinds of pick: each kind switched at a level on its own, over the level ab
   const put = settingsOf({forYouOff: ['seasonal'], forYouKinds: {seasonal: true, new: false}}, {forYouOn: ['talked']});
   assert.deepEqual([put.forYouOff, put.forYouOn, put.forYouKinds.seasonal, put.forYouKinds.talked], [['new'], ['talked'], true, true]);
 });
-/* Homes saved while Services and Genres were two rows each (until 2026-12-03), read as they are now: the Worker's own reading (worker/native.ts,
-   homeOf) and the site's (src/data.ts), bundled together. tests/collections-before.json is what those Homes were made from. */
+/* The Worker's own reading of a Home (worker/native.ts, homeOf) and the site's (src/data.ts), bundled together. */
 // (esbuild's service can stop answering while the rest of the suite runs beside it, seen 7 Dec: a build that has not answered in a minute
 // is given up on, the service stopped, and the build asked once more of a new one.)
 const bundled = async entry => {
@@ -6157,68 +6099,10 @@ test('every step that takes a run is named for Background work, and only work so
   const last = Math.max(...taking.flatMap((one, n) => one.late ? [n] : [])), early = taking.slice(0, last).filter(one => !one.late);
   assert.deepEqual(early.map(one => `${one.name}${one.when ? ' (its turn)' : ''}`), ['rate (its turn)', 'history (its turn)', 'year']);
 });
-const BEFORE = JSON.parse(readFileSync('tests/collections-before.json', 'utf8')), SHIPPED = JSON.parse(readFileSync('src/collections.json', 'utf8'));
-const oldRow = (id, extra = {}) => {const was = BEFORE.find(item => item.row === id); return {id, title: was.title, kind: 'Collection', source: `${was.folders.length} folders`, origin: 'hub', on: true, core: true, covers: structuredClone(was.folders), ...extra};};
-test('a Home saved with a row of films and one of shows has the one row of both, and nothing that was on is gone', async () => {
-  const {current, folderFits, homeOf} = await bundled("export {homeOf} from './worker/native'; export {current, folderFits} from './src/data';");
-  const plain = (id, on = true) => ({id, title: id, kind: 'Movies', source: 'TMDB', origin: 'hub', on, core: true}), tell = rows => current(rows).map(row => `${row.id}${row.on ? '' : ' off'}`);
-  const films = oldRow('movies-by-service'), shows = oldRow('shows-by-service'), service = rows => current(rows).find(row => row.id === 'movies-by-service'), names = row => row.covers.map(cover => `${cover.title}${cover.hidden ? ' hidden' : ''}`);
-  const ALL = ['Apple TV', 'Netflix', 'Disney+', 'HBO Max', 'Prime Video', 'Paramount+', 'Crunchyroll', 'K-Drama+', 'Discovery+'];
-  // As everyone has it: one row, in the place of the first, on.
-  const one = service([plain('trending-movies'), films, shows, plain('top-movies')]);
-  assert.deepEqual([one.title, one.source, one.kind, one.on, names(one)], ['Services', '9 folders', 'Collection', true, ALL]);
-  // (Known by their pictures as they were then, /covers/00.jpg and on: read as the pictures they have now.)
-  assert.deepEqual(one.covers.slice(0, 2).map(cover => cover.image), SHIPPED[0].folders.slice(0, 2).map(folder => folder.image)); assert.match(one.covers[0].image, /^\/art\/fusion-starter-kit\/apple-tv-[0-9a-f]{8}\.jpg$/);
-  assert.deepEqual(tell([plain('trending-movies'), films, shows, plain('top-movies')]), ['trending-movies', 'movies-by-service', 'top-movies']);
-  // Shows first, the two apart, either off, both off.
-  assert.deepEqual(tell([shows, plain('a'), films]), ['movies-by-service', 'a']); assert.deepEqual(names(service([shows, films])), ALL);
-  assert.deepEqual(tell([{...shows, on: false}, plain('a'), films]), ['movies-by-service', 'a']); assert.deepEqual(tell([plain('a'), {...films, on: false}, shows]), ['a', 'movies-by-service']);
-  assert.deepEqual(tell([{...films, on: false}, {...shows, on: false}]), ['movies-by-service off']);
-  // Only one of them: as it was, with the folders it never had after its own.
-  assert.deepEqual(names(service([films])), ALL.slice(0, 8)); assert.deepEqual(tell([plain('a'), {...shows, on: false}]), ['a', 'movies-by-service off']);
-  assert.deepEqual(service([shows]).covers.map(cover => cover.image).slice(0, 2), SHIPPED[0].folders.slice(0, 2).map(folder => folder.image)); assert.equal(service([shows]).title, 'Services');
-  // A folder is hidden only if both hid it; one only a row had is as it was there. The films' order, then those only shows had.
-  const with_ = (row, change) => ({...row, covers: change(structuredClone(row.covers))}), hide = (...titles) => covers => covers.map(cover => titles.includes(cover.title) ? {...cover, hidden: true} : cover);
-  assert.deepEqual(names(service([with_(films, hide('Netflix', 'Disney+')), with_(shows, hide('Netflix', 'Discovery+', 'Apple TV'))])), ALL.map(name => ['Netflix', 'Discovery+'].includes(name) ? `${name} hidden` : name));
-  assert.deepEqual(names(service([with_(films, covers => covers.reverse()), shows])), [...ALL.slice(0, 8).reverse(), 'Discovery+']);
-  // A folder the films' row was saved without was there all the same: hidden in the other alone, it stays.
-  assert.ok(!names(service([with_(films, covers => covers.filter(cover => cover.title !== 'Netflix')), with_(shows, hide('Netflix'))])).some(name => /hidden/.test(name)));
-  // Names: the films' row's, unless only the shows' was changed; the row's own name by the same rule.
-  const call = (from, to) => covers => covers.map(cover => cover.title === from ? {...cover, title: to} : cover);
-  assert.equal(names(service([films, with_(shows, call('Netflix', 'Red N'))]))[1], 'Red N'); assert.equal(names(service([with_(films, call('Netflix', 'N')), with_(shows, call('Netflix', 'Red N'))]))[1], 'N');
-  assert.equal(service([films, {...shows, title: 'Where'}]).title, 'Where'); assert.equal(service([{...films, title: 'Films on'}, {...shows, title: 'Where'}]).title, 'Films on');
-  // Under a limit a folder is there for the kinds it may open, and the site says the same as the apps.
-  const sent = (rows, limit) => Object.fromEntries(homeOf(rows, true, false, null, limit).collections.map(item => [item.title, Object.fromEntries(item.folders.map(folder => [folder.title, folder.sources.map(source => source.type).join(' ')]))]));
-  const genres = [oldRow('movies-by-genre'), oldRow('shows-by-genre')];
-  assert.deepEqual(sent(genres, 'kids').Genres, {'Animated Comedies': 'movie', Animation: 'movie', 'Family Movie Night': 'movie', 'Favorite Cartoons': 'movie', Kids: 'movie series', 'Lovable Monsters': 'movie', Nature: 'series'});
-  assert.equal(sent(genres, 'teen').Genres['Adult Animation'], undefined); assert.equal(sent(genres, 'all').Genres['Adult Animation'], 'movie');
-  assert.deepEqual(sent([shows, films], 'kids').Services, Object.fromEntries(ALL.slice(0, 6).map(name => [name, 'movie series'])));
-  for (const limit of ['all', 'teen', 'kids']) for (const row of current([films, shows, ...genres, oldRow('mixed-genre')])) assert.deepEqual(row.covers.filter(cover => folderFits(row.id, cover.image, limit)).map(cover => cover.title), Object.keys(sent([row], limit)[row.title] ?? {}), `${row.id} ${limit}`);
-  // Made-up Homes by the thousand: whatever was on, and every folder that showed, is still there with what it opened; reading it
-  // again, or as it is saved, changes nothing; other rows keep their order.
-  let seed = 20261203; const roll = n => (seed = (seed * 1103515245 + 12345) & 0x7fffffff) % n, some = (list, keep) => list.filter(() => roll(100) < keep), shuffled = list => {const out = [...list]; for (let n = out.length - 1; n > 0; n--) {const m = roll(n + 1); [out[n], out[m]] = [out[m], out[n]];} return out;};
-  const imageOf = (row, image) => SHIPPED.find(item => item.row === row).folders.find(folder => folder.image === image || folder.was?.includes(image)), NOW = id => id.replace('shows-', 'movies-'), made = JSON.parse(readFileSync('worker/collections.json', 'utf8')), idOf = (row, image) => made.find(item => item.row === row).folders.find(folder => folder.image === image).id;
-  for (let round = 0; round < 1500; round++) {
-    const home = some(shuffled([...BEFORE.map(item => item.row), 'trending-movies', 'top-series', 'popular-movies']), 85).map(id => {
-      if (!BEFORE.some(item => item.row === id)) return plain(id, roll(3) > 0);
-      const {covers, ...row} = oldRow(id, {on: roll(4) > 0, ...(roll(6) === 0 ? {title: `Mine ${id}`} : {})}), kept = some(roll(2) ? covers : shuffled(covers), 90).map(cover => ({...cover, ...(roll(5) === 0 ? {hidden: true} : {}), ...(roll(9) === 0 ? {title: `My ${cover.title}`} : {})}));
-      return roll(8) === 0 ? row : {...row, covers: kept};
-    });
-    const now = current(home), limit = ['all', 'all', 'teen', 'kids'][roll(4)], got = homeOf(home, true, false, null, limit).collections;
-    assert.deepEqual(current(now), now); assert.deepEqual(current(JSON.parse(JSON.stringify(now))), now); assert.ok(!now.some(row => row.id.startsWith('shows-'))); assert.equal(new Set(now.map(row => row.id)).size, now.length);
-    const order = home.map(row => NOW(row.id)); assert.deepEqual(now.map(row => row.id), order.filter((id, n) => order.indexOf(id) === n));
-    for (const row of home) assert.equal(now.find(item => item.id === NOW(row.id)).on, home.some(item => NOW(item.id) === NOW(row.id) && item.on));
-    for (const row of home.filter(item => item.on && BEFORE.some(was => was.row === item.id))) {
-      const all = BEFORE.find(item => item.row === row.id).folders, kind = row.id === 'mixed-genre' ? 'all' : row.id.startsWith('movies') ? 'movie' : 'series', hidden = new Set((row.covers ?? []).filter(cover => cover.hidden).map(cover => cover.image));
-      for (const was of all.filter(folder => !hidden.has(folder.image))) {
-        const to = imageOf(NOW(row.id), was.image); if (!folderFits(NOW(row.id), to.image, limit, kind)) continue;
-        assert.ok(got.some(item => item.folders.some(folder => folder.id === idOf(NOW(row.id), to.image) && folder.sources.some(source => source.type === kind))), `${row.id} ${was.title} ${kind} ${limit}`);
-      }
-    }
-  }
-});
+const SHIPPED = JSON.parse(readFileSync('src/collections.json', 'utf8'));
+const shippedRow = (id, extra = {}) => {const was = SHIPPED.find(item => item.row === id); return {id, title: was.title, kind: 'Collection', source: `${was.folders.length} folders`, origin: 'hub', on: true, core: true, covers: was.folders.map(({title, image}) => ({title, image})), ...extra};};
 test('folders hold what they say: where each is filled from, and what a Home kept under an old name or picture is read as', async () => {
-  const {current, folderFits, homeOf} = await bundled("export {homeOf} from './worker/native'; export {current, folderFits} from './src/data';"), rows = BEFORE.map(item => oldRow(item.row));
+  const {current, folderFits, homeOf} = await bundled("export {homeOf} from './worker/native'; export {current, folderFits} from './src/data';"), rows = SHIPPED.map(item => shippedRow(item.row));
   const open = (title, row = 'Genres', limit = 'all') => {const {catalogs, collections} = homeOf(rows, true, false, null, limit); return collections.find(item => item.title === row).folders.find(folder => folder.title === title).sources.map(source => {const catalog = catalogs.find(item => item.id === source.catalogId && item.type === source.type); return [source.type, catalog.metadata?.discover?.params ?? catalog.id];});};
   assert.deepEqual(open('Crime'), [['movie', 'mdblist.167312'], ['series', 'mdblist.167314']]);
   assert.deepEqual(open('Anime'), [['movie', {sort_by: 'popularity.desc', with_genres: '16', with_original_language: 'ja', 'vote_count.gte': '100'}], ['series', 'mdblist.91390']]);
@@ -6234,16 +6118,15 @@ test('folders hold what they say: where each is filled from, and what a Home kep
   // Every picture is its own, and every folder of the site's is one of the Worker's, for the same kinds.
   const made = JSON.parse(readFileSync('worker/collections.json', 'utf8'));
   for (const [n, item] of SHIPPED.entries()) {assert.equal(new Set(item.folders.map(folder => folder.image)).size, item.folders.length); assert.deepEqual(item.folders.map(folder => [folder.title, folder.image, folder.kinds]), made[n].folders.map(folder => [folder.title, folder.image, folder.parts.map(part => part.part?.type ?? part.catalog.type)]));}
-  // Two were renamed and their pictures, which carry the old names, replaced: a Home kept before says the new one, in its place, hidden as it was; a
-  // name of someone's own stays.
-  const kept = (id, change) => current([oldRow(id, {covers: structuredClone(BEFORE.find(item => item.row === id).folders).map(change)})])[0], stop = SHIPPED.find(item => item.row === 'movies-by-genre').folders.find(folder => folder.title === 'Stop Motion').image;
-  assert.deepEqual(kept('movies-by-genre', cover => cover.title === 'Arthouse Animation' ? {...cover, hidden: true} : cover).covers[9], {title: 'Stop Motion', image: stop, hidden: true});
-  assert.equal(kept('movies-by-genre', cover => cover.title === 'Arthouse Animation' ? {...cover, title: 'Clay'} : cover).covers[9].title, 'Clay');
-  assert.deepEqual(kept('mixed-genre', cover => cover).covers.map(cover => cover.title), ['Historical Blockbusters', 'Learning Corner', 'Myths and Legends', 'Techno Thrillers', 'Whodunits']);
-  // Learning Corner, called History, in order from 3 to 7 December: a Home kept then says Learning Corner again, with its own picture.
-  const between = current([oldRow('mixed-genre', {covers: [{title: 'History, in order', image: SHIPPED.find(item => item.row === 'mixed-genre').folders.find(folder => folder.title === 'Learning Corner').was[0]}]})])[0].covers;
-  assert.deepEqual(between.map(cover => [cover.title, cover.image]).find(([title]) => title === 'Learning Corner'), ['Learning Corner', SHIPPED[2].folders.find(folder => folder.title === 'Learning Corner').image]);
-  assert.ok(!kept('mixed-genre', cover => cover).covers.some(cover => folderFits('mixed-genre', cover.image, 'kids'))); assert.deepEqual(homeOf([oldRow('mixed-genre')], true, false, null, 'kids').collections, []);
+  // A folder whose picture was replaced (scripts/covers.py keeps the old one in `was`) or which was renamed (`titles`): a Home kept
+  // before says the new one, in its place, hidden as it was; a name of someone's own stays.
+  const genres = SHIPPED.find(item => item.row === 'movies-by-genre').folders, at = genres.findIndex(folder => folder.titles?.includes('Arthouse Animation')), stop = genres[at];
+  const kept = change => current([shippedRow('movies-by-genre', {covers: genres.map(({title, image}, n) => n === at ? change({title: 'Arthouse Animation', image: stop.was[0]}) : {title, image})})])[0].covers;
+  assert.deepEqual(kept(cover => ({...cover, hidden: true}))[at], {title: 'Stop Motion', image: stop.image, hidden: true});
+  assert.equal(kept(cover => ({...cover, title: 'Clay'}))[at].title, 'Clay');
+  const between = current([shippedRow('mixed-genre', {covers: [{title: 'History, in order', image: SHIPPED.find(item => item.row === 'mixed-genre').folders.find(folder => folder.title === 'Learning Corner').was[0]}]})])[0].covers;
+  assert.deepEqual(between.map(cover => [cover.title, cover.image]), [['Learning Corner', SHIPPED[2].folders.find(folder => folder.title === 'Learning Corner').image]]);
+  assert.ok(!shippedRow('mixed-genre').covers.some(cover => folderFits('mixed-genre', cover.image, 'kids'))); assert.deepEqual(homeOf([shippedRow('mixed-genre')], true, false, null, 'kids').collections, []);
 });
 /* Every picture the site or the apps show is the hub's own (scripts/covers.py; learned:D-PX-1), filed by where it came from: a JPEG in
    public/art/<source>, listed in that folder's CREDITS.md, at the size it is shown, under a size cap, named by its content. The site's
@@ -6300,7 +6183,6 @@ test('every old picture address answers with a 301 to where its picture is now',
   assert.equal(to.size, lines.length, 'each once'); assert.ok(to.size >= 182, `${to.size} addresses`);
   // A folder known by an old picture of ours, on a Home saved then: that address leads to the folder's picture now.
   for (const row of SHIPPED) for (const folder of row.folders) for (const was of (folder.was ?? []).filter(one => one.startsWith('/'))) assert.equal(to.get(was), folder.image, `${row.title}: ${folder.title} (${was})`);
-  for (const row of BEFORE) for (const folder of row.folders) if (folder.image.startsWith('/')) assert.ok(to.has(folder.image), folder.image);
   // The posters' and the site's old Kids' Channels copies too (all the names covers.py and 3d5ef77 gave them).
   for (const name of ['poster-cbbc-2668f513', 'poster-laika-a8972fc2', 'kids/cbbc', 'kids/walt-disney-animation-studios', 'cbbc', 'stop-motion-2x-5b3b47ca', 'apple-tv-2x-528e84ff']) assert.ok(to.has(`/covers/${name}.jpg`), name);
   // As the site answers them: the old address, then the picture, kept for good.
@@ -6353,7 +6235,7 @@ async function memoryDb() {
 const GENRE_BLENDS = JSON.parse(readFileSync('tests/genre-blends.json', 'utf8'));
 // Each part of a Genres folder, with what the hub asks for it.
 const GENRE_PARTS = JSON.parse(readFileSync('worker/collections.json', 'utf8')).find(item => item.row === 'movies-by-genre').folders.flatMap((folder, n) => folder.parts.map((part, m) => {const kind = (part.part ?? part.catalog).type; return {...part, folder: folder.title, kind, unit: `${kind === 'movie' ? 'movie' : 'tv'}/${folder.title}`, base: 600000 + n * 4000 + m * 2000};}));
-async function servicesBench(ids = ['movies-by-service', 'shows-by-service']) {
+async function servicesBench(ids = ['movies-by-service']) {
   const {db, run, counts, env} = await memoryDb(); counts.genres = [];
   const work = await bundled("export {isService, madeIn, serviceCatalog, serviceTitles, services} from './worker/services'; export {homeOf} from './worker/native'; export {putSecret} from './worker/util'; export {current} from './src/data';");
   // What the outside says: the lists of 3 December, MDBList's lists of 200 that share titles with them, and what a test changes.
@@ -6396,7 +6278,7 @@ async function servicesBench(ids = ['movies-by-service', 'shows-by-service']) {
     const one = /^(movie|tv)\/(\d+)$/.exec(at), had = Object.entries(BLENDS.blends).filter(([name]) => name.endsWith(one[1])).map(([, of]) => of.placed[one[2]]).find(Boolean);
     return json({release_date: had.d, first_air_date: had.d, genres: had.g.map(id => ({id})), 'watch/providers': {results: {US: {flatrate: had.on.map(provider_id => ({provider_id}))}}}});
   };
-  const rows = work.current(ids.map(id => oldRow(id))), was = {fetch: globalThis.fetch, now: Date.now};
+  const rows = work.current(ids.map(id => shippedRow(id))), was = {fetch: globalThis.fetch, now: Date.now};
   let time = Date.parse('2026-12-03T02:00:00Z'); globalThis.fetch = fetched; Date.now = () => time;
   const home = (data, hub = 'h') => {db.exec('DELETE FROM hubs; DELETE FROM groups; DELETE FROM people'); run('INSERT INTO hubs (id, code, owner, data, created) VALUES (?, ?, ?, ?, 1)', [hub, 'c', 'o', JSON.stringify({rows, defaults: {limit: 'all'}, ...data.hub})]); run('INSERT INTO groups (hub, id, name, data, created) VALUES (?, ?, ?, ?, 1)', [hub, 'g', 'G', JSON.stringify({rows: null, settings: {}, ...data.group})]);
     run("INSERT INTO people (hub, id, grp, name, data, created, jf, invite) VALUES (?, 'p', 'g', 'P', ?, 1, 'j', 'i')", [hub, JSON.stringify({rows: null, settings: {}, can: {}, ...data.person})]);};
@@ -6528,7 +6410,7 @@ test('a genre’s folder starts with what the genres study chose: its list twice
   assert.deepEqual(zombie.want.slice(0, 200), zombie.search); assert.ok([80280, 185341, 13025, 24920, 28319, 5842, 27130].every(id => zombie.want.indexOf(id) >= 200), 'the lost films come back after');
 });
 test('the Genres folders: made once a day with the Services, their TMDB answers once a week and once for folders that ask the same, the rule’s exceptions left as they were', async () => {
-  const bench = await servicesBench(['movies-by-genre', 'shows-by-genre']), {legOf} = await import('../worker/blend.ts');
+  const bench = await servicesBench(['movies-by-genre']), {legOf} = await import('../worker/blend.ts');
   try {
     const leg = (kind, rows) => rows.map(([n, ok, g]) => legOf(kind, {id: n, title: `G${n}`, poster_path: ok ? '/p.jpg' : null, genre_ids: g ?? []}, [])).filter(item => item.ok).map(item => item.id);
     const {env, home, run, said, counts, round, day, go, homeOf, rows} = bench, kept = id => JSON.parse(run('SELECT items FROM rows_cache WHERE kind = ?', [`genre:${id}`]).results[0]?.items ?? '{}');

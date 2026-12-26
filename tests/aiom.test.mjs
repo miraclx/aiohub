@@ -2161,31 +2161,29 @@ test('with Trakt connected to the hub, her setup reads her Trakt rows from the h
   assert.equal((await put({})).status, 200);
   const me = (await owner('GET', '/api/state')).body.hub.people.find(person => person.id === 'ada');
   assert.equal(me.rows, null); assert.deepEqual(me.picks, {'recently-watched': false});
-  // What she switched on or off before the two watchlists became one, and Recently Aired became New for you, still counts:
-  // MDBList's watchlist on keeps the Watchlist on even with Trakt's off, and Recently Aired on is New for you on.
+  // Rows by ids no Home has had since early December (the MDBList watchlist, Recently Aired) are no rows: switching them says nothing.
   const rowNow = id => rowsOf(playerOf('Ada')[1].config).find(row => row[0] === id).slice(2);
   assert.equal((await put({picks: {'recently-watched': false, watchlist: false}})).status, 200); assert.deepEqual(await syncAll(), {state: 'ok'});
   assert.deepEqual(rowNow('custom.aiohub_rows.all.watchlist'), ['Watchlist', false]);
-  assert.equal((await put({picks: {'recently-watched': false, watchlist: false, 'mdblist-watchlist': true, 'recently-aired': true}})).status, 200); assert.deepEqual(await syncAll(), {state: 'ok'});
-  assert.deepEqual(rowNow('custom.aiohub_rows.all.watchlist'), ['Watchlist', true]); assert.deepEqual(rowNow('custom.aiohub_rows.all.upnext_new'), ['New for you', true]);
+  const newForYou = rowNow('custom.aiohub_rows.all.upnext_new');
+  assert.equal((await put({picks: {'recently-watched': false, watchlist: false, 'mdblist-watchlist': true, 'recently-aired': !newForYou[1]}})).status, 200); assert.deepEqual(await syncAll(), {state: 'ok'});
+  assert.deepEqual(rowNow('custom.aiohub_rows.all.watchlist'), ['Watchlist', false]); assert.deepEqual(rowNow('custom.aiohub_rows.all.upnext_new'), newForYou);
+  assert.deepEqual((await owner('GET', '/api/state')).body.hub.people.find(person => person.id === 'ada').picks, {'recently-watched': false, watchlist: false});
   assert.ok(!rowsOf(playerOf('Ada')[1].config).some(([id]) => /mdblist_watchlist|recently_aired/.test(id)), 'nothing is under an address from before');
-  assert.equal((await put({picks: {'recently-watched': false}})).status, 200); assert.deepEqual(await syncAll(), {state: 'ok'});
-  assert.deepEqual(rowNow('custom.aiohub_rows.all.watchlist'), ['Watchlist', true]); assert.deepEqual(rowNow('custom.aiohub_rows.all.upnext_new'), ['New for you', false]);
   // Said as gone (the site does, when she goes back to the group's Home), nothing of it is left; then as it was, for what comes next.
   assert.equal((await put({picks: null})).status, 200); assert.equal((await owner('GET', '/api/state')).body.hub.people.find(person => person.id === 'ada').picks, undefined); assert.deepEqual(await syncAll(), {state: 'ok'}); assert.deepEqual(rowNow('custom.aiohub_rows.all.history'), ['Recently Watched', true]);
   assert.equal((await put({picks: {'recently-watched': false}})).status, 200); assert.deepEqual(await syncAll(), {state: 'ok'});
   // The manager places the Trakt rows in the hub's Home and sets how each starts: Watchlist after Trending Movies, New for you
-  // on (kept here as a hub saved it before, as Recently Aired, next to an MDBList watchlist that was off). Ada follows that, with
-  // her own choice on top; Ben, without Trakt, gets nothing of it. Each row from before turns into what it is now, where it was.
+  // on. Ada follows that, with her own choice on top; Ben, without Trakt, gets nothing of it.
   const hubNow = (await owner('GET', '/api/state')).body.hub, traktRow = (id, title = id, on = true) => ({id, title, kind: 'Series', source: 'Trakt', origin: 'hub', on, core: true});
-  const placedRows = [hubNow.rows[0], traktRow('watchlist'), traktRow('mdblist-watchlist', 'Watchlist', false), traktRow('recently-aired', 'Recently Aired for You'), ...hubNow.rows.slice(1)];
+  const placedRows = [hubNow.rows[0], traktRow('watchlist'), traktRow('new-for-you', 'New for you'), ...hubNow.rows.slice(1)];
   assert.equal((await owner('PUT', '/api/hub', {hostUrl: hubNow.hostUrl, serverName: hubNow.serverName, addons: hubNow.addons, defaults: hubNow.defaults, rows: placedRows, order: hubNow.groups.map(group => group.id), v: hubNow.v})).status, 200);
   assert.deepEqual(await syncAll(), {state: 'ok'});
   const catalogs = playerOf('Ada')[1].config.catalogs.map(item => item.id), at = id => catalogs.indexOf(id);
   assert.ok(at('custom.aiohub_rows.movie.trending') >= 0 && at('custom.aiohub_rows.movie.trending') < at('custom.aiohub_rows.all.watchlist') && at('custom.aiohub_rows.all.watchlist') < at('custom.aiohub_rows.all.upnext_new'), catalogs.join(' '));
   assert.deepEqual(rowNow('custom.aiohub_rows.all.upnext_new'), ['New for you', true]); assert.deepEqual(rowNow('custom.aiohub_rows.all.watchlist'), ['watchlist', true]);
   assert.equal(at('custom.aiohub_rows.movie.recommended'), at('custom.aiohub_rows.all.watchlist') + 1, 'a row the hub did not place follows the one before it');
-  // Saved, the hub's Home holds them under what they are now: one Watchlist, and New for you.
+  // Saved, the hub's Home holds them as placed.
   assert.deepEqual((await owner('GET', '/api/state')).body.hub.rows.slice(1, 3).map(row => [row.id, row.title, row.on]), [['watchlist', 'watchlist', true], ['new-for-you', 'New for you', true]]);
   assert.deepEqual(rowsOf(playerOf('Ben')[1].config).map(([id]) => id), rowsOf(playerOf('Ada')[1].config).map(([id]) => id).filter(id => !/up_next/.test(id)));
   const back = (await owner('GET', '/api/state')).body.hub;
@@ -3440,12 +3438,12 @@ test('her own lists and what her watching suggests are hers alone, from her own 
   assert.equal(catalogsOf('Ben').some(item => /list_mine/.test(item.id)), false);
   assert.equal((await owner('PUT', '/api/people/ada', {...ada, rows: null, v: (await owner('GET', '/api/state')).body.hub.people.find(person => person.id === 'ada').v})).status, 200);
   await syncAll(); assert.equal(catalogsOf('Ada').some(item => /list_mine/.test(item.id)), false);
-  // Her own Trakt lists as one row (shelf.ts), as someone who added My Trakt lists before the ones she liked had a row of their
+  // Her own Trakt lists as one row (shelf.ts), as someone who added My lists before the ones she liked had a row of their
   // own has it. The cron works out each list's picture, the backdrop of its film or show (the best-known: most rated on Trakt; none
   // for one whose best-known has none on TMDB), for her own and the ones she liked alike, and her setup gets a collection: a wide
   // tile for each of her own lists, opening that list. The ones she liked are not in it, nor anywhere until she adds their row.
   const later = (await owner('GET', '/api/state')).body.hub;
-  assert.equal((await owner('PUT', '/api/people/ada', {...ada, rows: [{id: 'trakt-lists', title: 'My Trakt lists', kind: 'Collection · 2 lists', source: 'Trakt · all your lists', origin: 'own', on: true}, ...later.rows], v: later.people.find(person => person.id === 'ada').v})).status, 200);
+  assert.equal((await owner('PUT', '/api/people/ada', {...ada, rows: [{id: 'trakt-lists', title: 'My lists', kind: 'Collection · 2 lists', source: 'Trakt · all your lists', origin: 'own', on: true}, ...later.rows], v: later.people.find(person => person.id === 'ada').v})).status, 200);
   for (let i = 0; i < 8 && !sql("SELECT 1 FROM rows_cache WHERE kind = 'shelf'").length; i++) await cron();
   assert.deepEqual(JSON.parse(sql("SELECT items FROM rows_cache WHERE person = 'ada' AND kind = 'shelf'")[0].items), [
     {id: 'trakt-mine.501', title: 'Heist nights', first: 'movie/680', cover: ''}, {id: 'mdblist-mine.4242.movie', title: 'Award winners', first: 'movie/680', cover: ''},
@@ -3460,19 +3458,18 @@ test('her own lists and what her watching suggests are hers alone, from her own 
   const MINE = [['Heist nights', 'LANDSCAPE', '', 'custom.aiohub_rows.all.list_mine_501'], ['Award winners', 'LANDSCAPE', '', 'mdblist.4242']];
   assert.deepEqual(tiles(shelf), MINE); assert.equal(playerOf('Ada')[1].config.apiKeys.mdblist, 'ada-mdblist-key');
   assert.deepEqual(catalogsOf('Ada').filter(item => item.id === 'mdblist.4242').map(item => [item.type, item.source, item.enabled, item.showInHome]), [['movie', 'mdblist', true, false]]);
-  // Sent under the name the row had before ("My Trakt lists"), it is read as the name it has now.
   assert.equal(shelf.title, 'My lists');
   assert.ok(catalogsOf('Ada').some(item => item.id === 'custom.aiohub_rows.all.list_mine_501' && !item.showInHome), 'each list is there for its tile, not as a row of its own');
   assert.equal(collectionsOf('Ada').some(item => item.id === 'aiohub-trakt-liked-lists'), false); assert.equal(catalogsOf('Ada').some(item => /list_liked/.test(item.id)), false);
   assert.equal(collectionsOf('Ben').some(item => /^aiohub-trakt-/.test(item.id)), false);
-  // Trakt lists I liked, added from Add row: a row of its own after the one above it, from what was worked out already.
+  // Lists I liked, added from Add row: a row of its own after the one above it, from what was worked out already.
   const withLiked = (await owner('GET', '/api/state')).body.hub.people.find(person => person.id === 'ada');
-  assert.equal((await owner('PUT', '/api/people/ada', {...withLiked, rows: [{...withLiked.rows[0], title: 'Heists and more'}, {id: 'trakt-liked-lists', title: 'Trakt lists I liked', kind: 'Collection · 1 list', source: 'Trakt · lists you liked', origin: 'own', on: true}, ...withLiked.rows.slice(1)]})).status, 200);
+  assert.equal((await owner('PUT', '/api/people/ada', {...withLiked, rows: [{...withLiked.rows[0], title: 'Heists and more'}, {id: 'trakt-liked-lists', title: 'Lists I liked', kind: 'Collection · 1 list', source: 'Trakt · lists you liked', origin: 'own', on: true}, ...withLiked.rows.slice(1)]})).status, 200);
   await syncAll();
   assert.deepEqual(tiles(collectionsOf('Ada').find(item => item.id === 'aiohub-trakt-liked-lists')), [['Liked one', 'LANDSCAPE', 'https://image.tmdb.org/t/p/w780/bb-backdrop.jpg', 'custom.aiohub_rows.all.list_liked_777'], ['Liked there', 'LANDSCAPE', 'https://image.tmdb.org/t/p/w780/bb-backdrop.jpg', 'mdblist.6161']]);
   assert.deepEqual(tiles(collectionsOf('Ada').find(item => item.id === 'aiohub-trakt-lists')), MINE);
   assert.ok(catalogsOf('Ada').some(item => item.id === 'custom.aiohub_rows.all.list_liked_777' && !item.showInHome));
-  // A row she renamed keeps her name; the other, saved under its name from before, shows the one it has now.
+  // A row she renamed keeps her name; the other shows its own.
   assert.equal(collectionsOf('Ada').find(item => item.id === 'aiohub-trakt-lists').title, 'Heists and more'); assert.equal(collectionsOf('Ada').find(item => item.id === 'aiohub-trakt-liked-lists').title, 'Lists I liked');
   // Her Home says which pictures are whose, so each row on the site shows its own.
   assert.deepEqual((await adaSite('GET', '/api/state')).body.hub.people[0].shelfTiles, [{id: 'trakt-mine.501', title: 'Heist nights', image: ''}, {id: 'mdblist-mine.4242.movie', title: 'Award winners', image: ''}, {id: 'trakt-liked.777', title: 'Liked one', image: 'https://image.tmdb.org/t/p/w780/bb-backdrop.jpg', liked: true}, {id: 'mdblist-liked.6161.series', title: 'Liked there', image: 'https://image.tmdb.org/t/p/w780/bb-backdrop.jpg', liked: true}]);
@@ -5013,29 +5010,6 @@ test('Trending, Top Rated, Popular and Learning Corner come from the hub (docs/d
   assert.ok(!catalogsOf('Ada').some(item => OLD.test(item.id)), 'nothing of AIOMetadata’s own for them'); assert.ok(urlOf('Ada', 'movie', 'trending') && urlOf('Ada', 'series', 'top_rated'), 'the hub’s');
   // (As it was: Cyd gone.)
   assert.equal((await owner('DELETE', '/api/people/cyd')).status, 200); assert.deepEqual(sql("SELECT count(*) AS n FROM rows_keys WHERE person = 'cyd'"), [{n: 0}]); assert.deepEqual(await syncAll(), {state: 'ok'});
-});
-test('a Home kept as two rows of folders, films and shows, reaches the apps as one of both, the hub’s, a group’s and a person’s; what the hub made before goes', async () => {
-  const was = sql('SELECT id, data FROM hubs')[0], ada = sql("SELECT data FROM people WHERE id = 'ada'")[0].data, q = value => `'${JSON.stringify(value).replaceAll("'", "''")}'`, set = (table, where, data) => sql(`UPDATE ${table} SET data = ${q(data)}, version = version + 1 WHERE ${where}`);
-  const before = JSON.parse(readFileSync('tests/collections-before.json', 'utf8')).slice(0, 4).map(item => ({id: item.row, title: item.title, kind: 'Collection', source: `${item.folders.length} folders`, origin: 'hub', on: true, core: true, covers: item.folders}));
-  const rows = JSON.parse(was.data).rows, two = [...rows.filter(row => !/-by-(service|genre)$/.test(row.id)), ...before], hidden = before.map(row => row.id === 'movies-by-service' ? {...row, on: false} : row.id === 'shows-by-service' ? {...row, title: 'Where to watch'} : row);
-  assert.equal((await owner('PUT', '/api/keys/mdblist', {key: 'ada-mdblist-key'})).status, 200);
-  // (Each kept whole, as before 13 Dec 2026: read as its changes until a save keeps it so, learned:D-HM-1.)
-  set('hubs', '1 = 1', {...JSON.parse(was.data), rows: two, home: undefined}); set('people', "id = 'ada'", {...JSON.parse(ada), rows: [...hidden, ...rows.slice(0, 2)], home: undefined});
-  assert.equal((await owner('PUT', '/api/groups/halves', {name: 'Halves', rows: null, settings: {limit: 'teen'}, paused: false})).status, 200); sql(`UPDATE groups SET data = ${q({...JSON.parse(sql("SELECT data FROM groups WHERE id = 'halves'")[0].data), rows: before, home: undefined})} WHERE id = 'halves'`);
-  // As these setups were left by the version before: a row of shows, the hub's, beside one someone made there themselves.
-  for (const [, home] of fake.homes) home.config.collections = [{id: 'ab905154-40cc-4ba5-8d0a-8d1c01ca0a45', title: 'Shows by Service', folders: []}, {id: 'theirs', title: 'Their own', folders: []}];
-  assert.deepEqual(await syncAll(), {state: 'ok'});
-  const homes = [...fake.homes.values()].map(item => item.config), made = config => (config.collections ?? []).filter(item => !item.id.startsWith('aiohub-')).map(item => [item.title, item.folders.length]);
-  assert.deepEqual(made(homes.find(config => config.jellyfinUserName === 'Ada')), [['Where to watch', 9], ['Genres', 53], ['Their own', 0]]);
-  const shared = homes.filter(config => !config.jellyfinUserName).map(made); assert.ok(shared.some(list => JSON.stringify(list) === JSON.stringify([['Mixed Genre Collections', 5], ['Services', 9], ['Genres', 53], ['Their own', 0]])), JSON.stringify(shared)); assert.ok(shared.some(list => JSON.stringify(list) === JSON.stringify([['Services', 9], ['Genres', 52]])), 'the group under Teen, without Adult Animation');
-  // Nothing kept was rewritten for it; saved again it is kept as it is read, and reads the same.
-  assert.deepEqual(JSON.parse(sql('SELECT data FROM hubs')[0].data).rows, two);
-  const state = (await owner('GET', '/api/state')).body.hub; assert.equal((await owner('PUT', '/api/hub', state)).status, 200);
-  const kept = JSON.parse(sql('SELECT data FROM hubs')[0].data).rows; assert.deepEqual(kept.map(row => row.id).filter(id => /-by-/.test(id)), ['movies-by-service', 'movies-by-genre']); assert.equal(kept.find(row => row.id === 'movies-by-genre').covers.length, 53);
-  const sent = JSON.stringify(homes.map(config => config.collections)); assert.deepEqual(await syncAll(), {state: 'ok'}); assert.equal(JSON.stringify([...fake.homes.values()].map(item => item.config.collections)), sent);
-  assert.equal((await owner('DELETE', '/api/groups/halves')).status, 200); assert.equal((await owner('DELETE', '/api/keys/mdblist')).status, 200);
-  set('hubs', '1 = 1', JSON.parse(was.data)); set('people', "id = 'ada'", JSON.parse(ada)); for (const [, home] of fake.homes) home.config.collections = home.config.collections?.filter(item => item.id !== 'theirs');
-  assert.deepEqual(await syncAll(), {state: 'ok'});
 });
 test('a group that differs from the hub has a setup of its own, used by no app, so its Home shows as someone in it starts with', async () => {
   const before = fake.homes.size;

@@ -507,16 +507,12 @@ export interface Hub {
 const row = (id: string, title: string, kind: string, source: string, on = true, covers?: Cover[]): Row => ({id, title, kind, source, origin: 'hub', on, core: true, ...(covers ? {covers} : {})});
 // Collection names and cover art mirror a real layout; cover images are public artwork.
 /* The shared rows of folders. Each folder opens films, shows, or both together (`kinds`: a source each, in worker/collections.json), and
-   is known by its picture; `was` and `titles` are pictures and names it had before, read as what it is now (current, below). */
+   is known by its picture; `was` and `titles` are pictures and names it had before (scripts/covers.py keeps a replaced picture in `was`),
+   read as what it is now (current, below). */
 export type Kind = 'movie' | 'series' | 'all';
 interface ShippedFolder {title: string; image: string; kinds: Kind[]; was?: string[]; titles?: string[]}
 const collections = shipped as {row: string; title: string; folders: ShippedFolder[]}[];
-/* The art from fusion-starter-kit is of one version of it (ART) since 2026-12-03 (25c62e0); a Home kept before names the same pictures
-   at refs/heads/main. Read as the pinned one, else each such folder was unknown: kept beside the pinned one when two rows were read as one
-   (together), so Genres came to 97 folders and no save of that Home was taken (over 80, worker/api.ts). */
-const ART = 'https://raw.githubusercontent.com/itsrenoria/fusion-starter-kit/f2dfa43ed0b35394fe70a25b2b39349d582ba5d0/', ART_WAS = 'https://raw.githubusercontent.com/itsrenoria/fusion-starter-kit/refs/heads/main/';
-const pinned = (image: string) => image.startsWith(ART_WAS) ? ART + image.slice(ART_WAS.length) : image;
-const COLLECTION = new Map(collections.map(item => [item.row, item])), folderOf = (row: string, image: string) => {const at = pinned(image); return COLLECTION.get(row)?.folders.find(folder => folder.image === at || folder.was?.includes(at));};
+const COLLECTION = new Map(collections.map(item => [item.row, item])), folderOf = (row: string, image: string) => COLLECTION.get(row)?.folders.find(folder => folder.image === image || folder.was?.includes(image));
 const countOf = (id: string) => `${COLLECTION.get(id)!.folders.length} folders`, coversOf = (id: string): Cover[] => COLLECTION.get(id)!.folders.map(({title, image}) => ({title, image}));
 const folders = (id: string): Row => row(id, COLLECTION.get(id)!.title, 'Collection', countOf(id), true, coversOf(id));
 /* The Home a new hub starts with, top to bottom, in the order someone uses it of an evening:
@@ -665,76 +661,25 @@ export function waitingRows(rows: Row[], has: Linked, mine = true, shelf?: {at?:
   }
   return out;
 }
-/* Rows kept under an id from before: Recently Aired became New for you, and the MDBList watchlist folded into the one Watchlist.
-   Nothing kept is rewritten for it. A Home is read as what its rows are now, each in its place and on or off as it was: an old
-   row whose new one is on the same Home too joins it (on if either was), and a name nobody changed becomes the new one. A Home
-   saved again is saved under the new ids. */
-export const WAS: Record<string, string> = {'recently-aired': 'new-for-you', 'mdblist-watchlist': 'watchlist'};
 /* The two rows of a person's own lists (shelf.ts on the Worker): "My lists" and "Lists I liked", from their Trakt, their MDBList
-   or both in one row. Their pill says which ("Your Trakt", "Your Trakt and MDBList": pillOf), so the name does not need to. A
-   row saved under the name it had before (SHELF_WAS) is read as the name it has now, the same way and with nothing rewritten;
-   one the person renamed keeps their name. Ids, addresses and catalogs are as they were when only Trakt filled them. */
+   or both in one row. Their pill says which ("Your Trakt", "Your Trakt and MDBList": pillOf), so the name does not need to; one the
+   person renamed keeps their name. Ids, addresses and catalogs are as they were when only Trakt filled them. */
 export const SHELF_TITLES: Record<string, string> = {'trakt-lists': 'My lists', 'trakt-liked-lists': 'Lists I liked'};
-const SHELF_WAS: Record<string, string> = {'trakt-lists': 'My Trakt lists', 'trakt-liked-lists': 'Trakt lists I liked'};
-// A pick place reads the same whichever of the old id families it is kept under (PLACE_SHOWN).
-export const current = (rows: Row[]): Row[] => together(renamed(rows)).map(row => isPlace(row.id) && row.title !== PLACE_SHOWN.title ? {...row, ...PLACE_SHOWN} : row);
-/* Services and Genres were two rows each, one of films and one of shows, until 2026-12-03 (AIOMetadata read a folder of both one after
-   the other; now it takes them in turn). The same way: the two rows on a Home are read as one, under the films' id, with nothing
-   rewritten. It is on if either was, where the first of the two was; a folder both had is one folder, hidden only if it was in
-   both, named as in the films' row unless only the shows' name was changed; the films' order, then those only shows had. Folders
-   known by a picture or a name they had before are read as they are now, in any of these rows. */
-const SHOWS_WERE: Record<string, {id: string; titles: [string, string]}> = {'movies-by-service': {id: 'shows-by-service', titles: ['Movies by Service', 'Shows by Service']}, 'movies-by-genre': {id: 'shows-by-genre', titles: ['Movies by Genre', 'Shows by Genre']}};
-/* A row's folders as they are known now, each once; with `kind`, also those of that kind it was saved without (shown, as they were). */
-function foldersNow(id: string, covers: Cover[] = [], kind?: Kind): Cover[] {
+/* A Home's rows as they read today, with nothing stored rewritten: a folder row's count and folders from what ships now (foldersNow), the
+   Watchlist's source from today's, and every pick place by the one name (PLACE_SHOWN). */
+export const current = (rows: Row[]): Row[] => rows.map(row => {
+  if (COLLECTION.has(row.id)) return {...row, source: countOf(row.id), ...(row.covers ? {covers: foldersNow(row.id, row.covers)} : {})};
+  if (row.id === 'watchlist') return {...row, source: traktRows().find(item => item.id === 'watchlist')!.source};
+  return isPlace(row.id) && row.title !== PLACE_SHOWN.title ? {...row, ...PLACE_SHOWN} : row;
+});
+/* A row's folders as they are known now, each once: one known by a picture or a name it had before reads as it is now. */
+function foldersNow(id: string, covers: Cover[]): Cover[] {
   const out = new Map<string, Cover>();
-  for (const cover of [...covers, ...(kind ? COLLECTION.get(id)!.folders.filter(folder => folder.kinds.includes(kind)) : [])]) {
+  for (const cover of covers) {
     const folder = folderOf(id, cover.image), image = folder?.image ?? cover.image, hidden = 'hidden' in cover && cover.hidden;
     if (!out.has(image)) out.set(image, {title: folder?.titles?.includes(cover.title) ? folder.title : cover.title, image, ...(hidden ? {hidden: true} : {})});
   }
   return [...out.values()];
-}
-function together(rows: Row[]): Row[] {
-  let out = rows;
-  for (const [id, {folders}] of COLLECTION) {
-    const was = SHOWS_WERE[id], at = out.findIndex(row => row.id === id || row.id === was?.id);
-    if (at < 0) continue;
-    const films = out.find(row => row.id === id), shows = out.find(row => row.id === was?.id), from = (films ?? shows)!, names = [COLLECTION.get(id)!.title, ...was?.titles ?? []];
-    let covers = from.covers && foldersNow(id, from.covers, films ? undefined : 'series');
-    if (films && shows) {
-      const of = foldersNow(id, films.covers, 'movie'), too = new Map(foldersNow(id, shows.covers, 'series').map(cover => [cover.image, cover])), both = new Set(of.map(cover => cover.image));
-      covers = [...of.map(cover => {
-        const other = too.get(cover.image), usual = folders.find(folder => folder.image === cover.image)?.title;
-        return {title: other && cover.title === usual ? other.title : cover.title, image: cover.image, ...(cover.hidden && (!other || other.hidden) ? {hidden: true} : {})};
-      }), ...[...too.values()].filter(cover => !both.has(cover.image))];
-    }
-    const named = [films, shows].find(row => row && !names.includes(row.title))?.title ?? names[0];
-    const now: Row = {...from, id, title: named, source: countOf(id), on: !!(films?.on || shows?.on), ...(covers ? {covers} : {})};
-    out = out.flatMap((row, n) => n === at ? [now] : row.id === id || row.id === was?.id ? [] : [row]);
-  }
-  return out;
-}
-function renamed(rows: Row[]): Row[] {
-  if (!rows.some(row => WAS[row.id] || row.id === 'watchlist' || SHELF_WAS[row.id] === row.title)) return rows;
-  const here = new Set(rows.map(row => row.id)), on = new Set(rows.filter(row => row.on).map(row => WAS[row.id] ?? row.id)), now = new Map(traktRows().map(row => [row.id, row]));
-  return rows.flatMap(row => {
-    if (SHELF_WAS[row.id] === row.title) return [{...row, title: SHELF_TITLES[row.id]}];
-    const id = WAS[row.id] ?? row.id, to = now.get(id)!;
-    if (id !== row.id && here.has(id)) return [];
-    // A watchlist kept while two were on says whose it was ("Watchlist · Trakt"): there is one now.
-    if (id === 'watchlist') return [{...row, id, title: row.title.replace(/ · (Trakt|MDBList)$/, ''), source: to.source, on: on.has(id)}];
-    return id === row.id ? [row] : [{...row, id, title: row.title === 'Recently Aired for You' ? to.title : row.title, kind: to.kind, source: to.source}];
-  });
-}
-/* The same for what someone following the Home above switched on or off for themselves. With Trakt too, the MDBList watchlist
-   started off, so only switching it on says anything about the one Watchlist; alone, it was their watchlist. */
-export function currentPicks(picks: Record<string, boolean> | undefined, has: Linked): Record<string, boolean> {
-  const {'recently-aired': aired, 'mdblist-watchlist': lists, ...out} = picks ?? {};
-  if (aired !== undefined) out['new-for-you'] ??= aired;
-  if (lists !== undefined && has.lists) {
-    if (!has.trakt) out.watchlist = lists;
-    else if (lists) out.watchlist = true;
-  }
-  return out;
 }
 /* Rows on the same Home with the same name, on together and from different places, each say where they come from ("Top 250 ·
    TMDB", "Top 250 · MDBList"); otherwise the plain name. Only what is shown changes: the name kept stays the plain one. */
@@ -836,7 +781,7 @@ export const chainOf = (tiles: Tile[] = []): Tile[] => tiles.map((tile, n) => ({
    order and shown, as the apps get them (worker/native.ts, foldersOf). */
 const coversAll = (row: Row): Cover[] => {const now = foldersNow(row.id, row.covers ?? []); return [...now, ...coversOf(row.id).filter(cover => !now.some(item => item.image === cover.image))];};
 // A folder known by a picture it had before is the same folder (learned:D-PX-1).
-const coverKey = (row: string, image: string) => folderOf(row, image)?.image ?? pinned(image);
+const coverKey = (row: string, image: string) => folderOf(row, image)?.image ?? image;
 function coversAt(row: Row, folders: FolderChange[]): Cover[] {
   const all = coversAll(row), by = new Map(all.map(cover => [cover.image, cover])), key = (id: string | null | undefined) => id ? coverKey(row.id, id) : id;
   const said = new Map(folders.map(folder => [key(folder.id)!, folder]));
@@ -871,8 +816,7 @@ function changedBy(row: Row, change: HomeChange): Row {
    that a Home above added since (or a daily row under the same id) is this Home's own, as added here: it wins (ownOn reads it so). */
 export function homeAt(base: Row[], changes: HomeChange[] = []): Row[] {
   const by = new Map(changes.map(change => [change.id, change])), end = base.at(-1)?.id ?? null;
-  // (A row of a person's own lists added under the name it had before is read under today's: renamed.)
-  const added = changes.filter(change => change.added).map(change => ({...change.added!, id: change.id})).map(row => SHELF_WAS[row.id] === row.title ? {...row, title: SHELF_TITLES[row.id]} : row);
+  const added = changes.filter(change => change.added).map(change => ({...change.added!, id: change.id}));
   const rows = new Map([...base, ...added].map(row => [row.id, row]));
   const moves = changes.filter(change => change.after !== undefined || change.added).map(change => ({id: change.id, after: change.after !== undefined ? change.after : end}));
   return ordered([...rows.keys()], moves).map(id => {const row = rows.get(id)!, change = by.get(id); return change ? changedBy(row, change) : row;});
@@ -947,7 +891,7 @@ export function changesFrom(kept: Kept | null | undefined, base: Row[], how: {ki
     return out;
   }
   if (!how.own || !kept.picks) return [];
-  const chosen = currentPicks(kept.picks, how.has ?? {trakt: false, lists: false, watched: false}), out: HomeChange[] = [];
+  const chosen = kept.picks, out: HomeChange[] = [];
   for (const row of base) if (pickable(row.id) && chosen[row.id] !== undefined && (chosen[row.id] !== row.on || row.id === 'up-next' && chosen[row.id])) out.push({id: row.id, on: chosen[row.id]});
   let end = base.at(-1)?.id ?? null;
   for (const row of how.shares ?? []) if (isShared(row.id) && chosen[row.id] && !base.some(item => item.id === row.id)) {out.push({id: row.id, added: row, after: end}); end = row.id;}
@@ -1538,8 +1482,8 @@ export function reasonOf(pick: {kind: string; why?: Why}, mine = true, now = Dat
   return parts.filter(Boolean).join(' · ');
 }
 /* Rows whose switching was kept as a choice on top of the Home above until 2026-12-03 (picks, in rowsOf): a person's own account
-   rows, the rows for children, the For you places, and the collections of lists others in the hub shared. One kept under an id
-   from before (WAS) is still read (currentPicks). Nothing is kept this way any more. */
+   rows, the rows for children, the For you places, and the collections of lists others in the hub shared. Nothing is kept this way
+   any more. */
 export const PICKABLE = new Set([...TRAKT_IDS, ...KIDS_IDS]);
 export const pickable = (id: string) => PICKABLE.has(id) || isPlace(id) || isShared(id);
 /* Where a row's titles come from, as shown: Trending is Trakt's chart, or under a content limit a TMDB search (native.ts). */

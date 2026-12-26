@@ -3203,11 +3203,11 @@ assert.equal(await saidIn('Services'), 'A tile for each streaming service. Each 
 assert.equal(await saidIn('Genres'), GENRES_SAY);
 await guest.unroute('**/api/state'); await guest.reload(); await guest.locator('.rows li').first().waitFor();
 // On her own Home the rows that change on their own say when (times made here, an hour ago, as this hub picks nothing): For you
-// places when they change next, or that they are kept; My Trakt lists when it was checked; rows always current say nothing.
+// places when they change next, or that they are kept; My lists when it was checked; rows always current say nothing.
 // Each one's Edit sheet asks the hub for something now, answered here too. Nothing is saved while these made-up rows are shown.
-const hourAgo = Math.floor(Date.now() / 1000) - 3600, seen = Math.floor(Date.now() / 1000) - 2 * 86400, shelfRow = {id: 'trakt-lists', title: 'My Trakt lists', kind: 'Collection · 2 lists', source: 'Trakt · your lists', origin: 'own', on: true};
+const hourAgo = Math.floor(Date.now() / 1000) - 3600, seen = Math.floor(Date.now() / 1000) - 2 * 86400, shelfRow = {id: 'trakt-lists', title: 'My lists', kind: 'Collection · 2 lists', source: 'Trakt · your lists', origin: 'own', on: true};
 // The lists she liked have a row of their own; each row shows its own lists' pictures. New for you is switched on here too.
-const likedRow = {id: 'trakt-liked-lists', title: 'Trakt lists I liked', kind: 'Collection · 1 list', source: 'Trakt · lists you liked', origin: 'own', on: true}, shelfTiles = [{id: 'trakt-mine.501', title: 'Heist nights', image: '/art/fusion-starter-kit/apple-tv-d581cf1f.jpg'}, {id: 'trakt-mine.502', title: 'Rainy days', image: '/art/fusion-starter-kit/netflix-d77da5e1.jpg'}, {id: 'trakt-liked.777', title: 'Sunday westerns', image: '/art/fusion-starter-kit/disney-39bd365c.jpg', liked: true}];
+const likedRow = {id: 'trakt-liked-lists', title: 'Lists I liked', kind: 'Collection · 1 list', source: 'Trakt · lists you liked', origin: 'own', on: true}, shelfTiles = [{id: 'trakt-mine.501', title: 'Heist nights', image: '/art/fusion-starter-kit/apple-tv-d581cf1f.jpg'}, {id: 'trakt-mine.502', title: 'Rainy days', image: '/art/fusion-starter-kit/netflix-d77da5e1.jpg'}, {id: 'trakt-liked.777', title: 'Sunday westerns', image: '/art/fusion-starter-kit/disney-39bd365c.jpg', liked: true}];
 // Her picks today, as the hub tells it: each place's pick, what it came from and how it scored, seven other options, two kinds with
 // nothing; one place with nothing good enough today.
 const forYouDetail = {places: {'for-you-1': {key: 'because:m27205', kind: 'because', name: 'Because you watched Inception', why: {title: 'Inception', seen}, seed: 'm27205', parts: {K: 20, A: 33, T: 0, Q: 5, F: 0}, score: 58},
@@ -3241,9 +3241,7 @@ const askedNow = [];
 for (const path of ['**/api/people/ada/foryou/*', '**/api/people/ada/shelf']) await guest.route(path, route => {askedNow.push([new URL(route.request().url()).pathname, route.request().postDataJSON()]); return route.fulfill({status: 200, contentType: 'application/json', body: '{}'});});
 // A row by its name (a picked row's is what it holds today).
 await guest.reload(); const rowOf = title => guest.locator('.rows .row', {has: guest.locator('h3', {hasText: new RegExp(`^${title}`)})});
-// The two rows of her Trakt lists, saved under the names they had before ("My Trakt lists", "Trakt lists I liked"), show the
-// names they have now: the pill says they are from her Trakt, so the name need not. Their line says when they were checked.
-assert.equal(await guest.locator('.rows h3', {hasText: /Trakt lists/}).count(), 0);
+// The two rows of her Trakt lists: the pill says they are from her Trakt, so the name need not. Their line says when they were checked.
 await rowOf('My lists').getByText(/^Lists checked (yesterday )?at .+ · next check (today|tomorrow)$/).waitFor(); await rowOf('My lists').locator('.whence').getByText('Your Trakt', {exact: true}).waitFor();
 await rowOf('Lists I liked').getByText(/^Lists checked /).waitFor(); await rowOf('Lists I liked').locator('.whence').getByText('Your Trakt', {exact: true}).waitFor();
 assert.deepEqual([await rowOf('My lists').locator('.covers span').count(), await rowOf('Lists I liked').locator('.covers span').count()], [2, 1], 'each row shows its own lists');
