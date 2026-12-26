@@ -3947,6 +3947,58 @@ test('circle PINs: five wrong ones free, then waits longer each time, counted ac
     restoreAttempts(); await guest('DELETE', '/api/push');
   }
 });
+test('two circle TVs that send the same device id are two lines: picks, switches and back to the picker reach only the TV doing them, and her own app with that id is apart from both (learned:D-PE-13)', async () => {
+  const at = `/h/${hub.code}`, hubId = sql(`SELECT id FROM hubs WHERE code = '${hub.code}'`)[0].id, restoreAttempts = givenBack();
+  const jf = id => sql(`SELECT jf FROM people WHERE hub = '${hubId}' AND id = '${id}'`)[0].jf, adaJf = jf('ada'), benJf = jf('ben');
+  const auth = (token, name) => ({authorization: `MediaBrowser Client="AIOStreams", Device="${name}", DeviceId="dup-tv"${token ? `, Token="${token}"` : ''}`});
+  const call = async (method, path, body, token, name = 'TV') => {const got = await fetch(`${BASE}${at}${path}`, {method, headers: {'content-type': 'application/json', ...auth(token, name)}, body: body === undefined ? undefined : JSON.stringify(body)}); return {status: got.status, body: await got.json().catch(() => null)};};
+  const pins = sql(`SELECT * FROM person_pins WHERE hub = '${hubId}' AND person IN ('ada', 'ben')`), had = sql("SELECT * FROM devices WHERE person = 'ada' AND circle = '' AND device NOT LIKE 'dup-%'");
+  const circles = [];
+  try {
+    sql(`DELETE FROM attempts WHERE key LIKE 'ip:%'; DELETE FROM person_pins WHERE hub = '${hubId}' AND person IN ('ada', 'ben')`);
+    const made = await owner('POST', '/api/circles', {name: 'Hall', members: ['ada', 'ben']}); assert.equal(made.status, 200); const hall = made.body.circle; circles.push(hall.id);
+    const gate = async name => {const got = await call('POST', '/Users/AuthenticateByName', {Username: made.body.username, Pw: made.body.password}, undefined, name); assert.equal(got.status, 200); return got.body.AccessToken;};
+    const pick = async (token, name, user) => {const got = await call('POST', '/AIOStreams/Token', {UserId: user}, token, name); assert.equal(got.status, 200, JSON.stringify(got.body)); return got.body.AccessToken;};
+    const me = async (token, name) => {const got = await call('GET', '/Users/Me', undefined, token, name); return got.status === 200 ? got.body.Id : got.status;};
+    const tvs = () => sql(`SELECT ref, person, name FROM devices WHERE hub = '${hubId}' AND circle = '${hall.id}' ORDER BY name`);
+    // Her own app on the same device id, signed in before either TV.
+    const ownApp = async () => {const got = await stranger('POST', `${at}/Users/AuthenticateByName`, {Username: 'Ada L', Pw: player}, {authorization: 'MediaBrowser Client="Test", Device="Phone", DeviceId="dup-tv"'}); assert.equal(got.status, 200); return got.body.AccessToken;};
+    let phone = await ownApp();
+    // 1. Two TVs sign in to the circle with one device id and pick different profiles: neither signs the other out.
+    const den = await pick(await gate('Den TV'), 'Den TV', adaJf), attic = await pick(await gate('Attic TV'), 'Attic TV', benJf);
+    assert.equal(await me(den, 'Den TV'), adaJf, 'the first TV is still on her'); assert.equal(await me(attic, 'Attic TV'), benJf);
+    const lines = tvs(); assert.deepEqual(lines.map(one => [one.name, one.person]), [['Attic TV', 'ben'], ['Den TV', 'ada']]); assert.notEqual(lines[0].ref, lines[1].ref);
+    const [atticRef, denRef] = lines.map(one => one.ref);
+    assert.equal(sql(`SELECT count(*) AS n FROM devices WHERE hub = '${hubId}' AND person = 'ada' AND circle = '' AND device = 'dup-tv'`)[0].n, 1, 'her own app stays'); assert.equal(await me(phone, 'Phone'), adaJf);
+    // 2. A switch moves only its own TV: the attic TV to her, the den TV stays as it was; still one line each.
+    assert.equal(await pick(attic, 'Attic TV', adaJf), attic, 'a switch keeps its own token');
+    assert.deepEqual(tvs().map(one => [one.ref, one.person]), [[atticRef, 'ada'], [denRef, 'ada']]); assert.equal(await me(den, 'Den TV'), adaJf);
+    assert.equal(await pick(attic, 'Attic TV', benJf), attic);
+    // 3. Back to its picker and picked again there: the same TV, its own line and handle, the other untouched.
+    assert.equal((await guest('DELETE', `/api/people/ada/devices/${denRef}`)).status, 200);
+    assert.deepEqual(tvs().map(one => [one.ref, one.person]), [[atticRef, 'ben']]); assert.match(String(await me(den, 'Den TV')), /^circle-/, 'at its picker');
+    const denAgain = await pick(den, 'Den TV', benJf);
+    assert.deepEqual(tvs().map(one => [one.ref, one.person]), [[atticRef, 'ben'], [denRef, 'ben']], 'one line per TV'); assert.equal(await me(attic, 'Attic TV'), benJf); assert.equal(await me(denAgain, 'Den TV'), benJf);
+    // 4. Her own app signing in again with the id never touches the circle's lines (a TV of the circle on Ben has the id, so her sign-in is
+    // a line of its own and her earlier one stays: learned:D-PE-4); Quick Connect into the circle on a third TV with it is a line of its own.
+    const before = phone; phone = await ownApp(); assert.equal(sql(`SELECT count(*) AS n FROM devices WHERE hub = '${hubId}' AND person = 'ada' AND circle = '' AND device = 'dup-tv'`)[0].n, 2); assert.equal(await me(before, 'Phone'), adaJf);
+    assert.equal(tvs().length, 2); assert.equal(await me(attic, 'Attic TV'), benJf); assert.equal(await me(denAgain, 'Den TV'), benJf);
+    assert.equal(await pick(attic, 'Attic TV', adaJf), attic);
+    const started = await (await fetch(`${BASE}${at}/QuickConnect/Initiate`, {method: 'POST', headers: auth('', 'Porch TV')})).json();
+    assert.equal((await owner('POST', '/api/people/ada/quick', {code: started.Code, circle: hall.id})).status, 200);
+    const porch = await fetch(`${BASE}${at}/Users/AuthenticateWithQuickConnect`, {method: 'POST', headers: {'content-type': 'application/json', ...auth('', 'Porch TV')}, body: JSON.stringify({Secret: started.Secret})});
+    assert.equal(porch.status, 200); const porchToken = (await porch.json()).AccessToken;
+    assert.deepEqual(tvs().map(one => [one.name, one.person]), [['Attic TV', 'ada'], ['Den TV', 'ben'], ['Porch TV', 'ada']]);
+    assert.equal(await me(attic, 'Attic TV'), adaJf, 'the TV on her with that id stays'); assert.equal(await me(porchToken, 'Porch TV'), adaJf); assert.equal(await me(phone, 'Phone'), adaJf);
+  } finally {
+    for (const id of circles) await owner('DELETE', `/api/circles/${id}`).catch(() => {});
+    const value = one => one === null ? 'NULL' : typeof one === 'number' ? one : `'${String(one).replaceAll("'", "''")}'`;
+    sql(`DELETE FROM devices WHERE device = 'dup-tv'; DELETE FROM circle_gates WHERE device = 'dup-tv'; DELETE FROM quick WHERE device = 'dup-tv'`);
+    for (const row of had) sql(`INSERT OR IGNORE INTO devices (${Object.keys(row).join(', ')}) VALUES (${Object.values(row).map(value).join(', ')})`);
+    for (const row of pins) sql(`INSERT OR REPLACE INTO person_pins (${Object.keys(row).join(', ')}) VALUES (${Object.values(row).map(value).join(', ')})`);
+    restoreAttempts();
+  }
+});
 test('audio and subtitle settings reach every AIOStreams user and configuration read, and overwrite what an app tries to save, while other configuration stays', async () => {
   const at = `/h/${hub.code}`, state = async () => (await owner('GET', '/api/state')).body.hub;
   const ada = async () => (await state()).people.find(person => person.id === 'ada'), restoreAttempts = givenBack();

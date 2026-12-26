@@ -1357,7 +1357,8 @@ notifications, GR the source graph, AD stream addons, TS the test suite, VR the 
   member is given only their own: whether it is on them and when it last was, never who else uses it or when. Whoever manages the
   circle is given too when each was last used and which wait at the picker, for its card's Signed in list; whoever runs the hub, who is
   on each and when each person last was, as their Connect pages say it. A TV is one TV from its first sign-in to the circle on: its
-  handle (`devices.ref`) is kept while it waits at the picker (`circle_gates.ref`) and given back when a profile is picked there. When a
+  handle (`devices.ref`) is kept while it waits at the picker (`circle_gates.ref`) and given back when a profile is picked there,
+  never found again by the device id it sends (learned:D-PE-13). When a
   TV stops being on someone (another profile picked, or back to the picker) that moment is kept (`circle_seen`), and goes with the TV,
   with the person (out of the circle or the hub), and after half a year. Nothing of this is new data about watching: only when a
   profile was on a shared TV.
@@ -1393,6 +1394,26 @@ notifications, GR the source graph, AD stream addons, TS the test suite, VR the 
   who becomes its manager and owner and is told (learned:D-NT-4); with nobody else in it, it goes, as when its last member leaves.
 - Code: `worker/api.ts` (forgetCircles, circleAction), `src/pages.tsx` (CircleSheet), `tests/api.test.mjs`
 - Home: [features.md](features.md), Profile circles; [running-your-hub.md](../running-your-hub.md), Adding people.
+
+### D-PE-13 A circle TV is known by its own sign-in, never by the device id it sends
+- Decided: 26 Dec, by the owner (approved as a fix to make before any app with a shared device id reaches a circle's picker).
+- Reason: a pick from a circle's picker took over the latest line in that circle with the same device id, and a person's sign-in
+  replaced every line of theirs with that id, circle TVs included. Some apps send one device id from every install (prod, read only,
+  26 Dec: Nuvio 13 sign-ins on 3 ids, Plezy for Android TV 4 on 1), so a profile picked on one TV could have signed another TV of the
+  circle out, or a member's own app could have signed a circle TV out. It could not happen yet: only AIOStreams apps reach the picker,
+  and they make an id of their own per install (a random one per browser on the web, a saved UUID on Android).
+- Rule: a TV picking a profile is the one holding the gate: its line is the one with the gate's handle (`circle_gates.ref`, which a
+  TV keeps while it waits at the picker: learned:D-PE-10), and a switch is the line its own token belongs to. The device id is never
+  used to find a circle TV's line, and a sign-in (by name and app password, or Quick Connect, into a circle or not) replaces only the
+  person's own app lines with that id (learned:D-PE-4), never a circle's; a sign-in into a circle replaces nothing by its id. Sign out
+  to the picker, a manager's Sign out and the TVs under Connect already went by the handle. Whether a sign-in is news to the person
+  (learned:D-NT-4) is judged against lines of the same kind: their own apps for their own sign-in, that circle's TVs for one into it.
+- Cost: a TV that signs in to its circle again while its earlier line still works (its app lost its token without signing out) is
+  a second line, at its picker or on whoever is picked, and the first stays under the circle's Signed in until whoever manages the
+  circle signs it out there, or it falls past a person's 30 lines. A sign-out from the app removes its line, so signing in again after
+  one is a single line as before.
+- Code: `worker/front.ts` (circleToken, letIn), `tests/api.test.mjs`
+- Home: [features.md](features.md), Profile circles.
 
 ## Player state and pictures
 

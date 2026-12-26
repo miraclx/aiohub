@@ -2437,8 +2437,10 @@ async function circleToken(request: Request, env: Env, hub: string, found: Found
   type Line = {id: string; ref: string; created: number; device: string; app: string; name: string; person: string};
   let client: {device: string; name: string; app: string}, old: Line | null | undefined;
   if (auth.kind === 'gate') {
+    // The TV picking is the one holding this gate: its line is the one with the gate's handle, never one found by the device id it
+    // sends, which some apps send the same from every install (learned:D-PE-13), so another TV of the circle is never taken for it.
     client = {device: auth.gate.device, app: auth.gate.app, name: auth.gate.name};
-    old = auth.gate.device ? await env.DB.prepare('SELECT id, ref, created, device, app, name, person FROM devices WHERE hub = ? AND circle = ? AND device = ? ORDER BY seen DESC LIMIT 1').bind(hub, circle, auth.gate.device).first<Line>() : undefined;
+    old = auth.gate.ref ? await env.DB.prepare('SELECT id, ref, created, device, app, name, person FROM devices WHERE hub = ? AND circle = ? AND ref = ?').bind(hub, circle, auth.gate.ref).first<Line>() : undefined;
   } else {
     old = await env.DB.prepare('SELECT id, ref, created, device, app, name, person FROM devices WHERE id = ? AND hub = ? AND circle = ?').bind(auth.id, hub, circle).first<Line>();
     if (!old) return json(401, {Message: 'Unauthorized'});
@@ -2504,8 +2506,10 @@ async function signedInTold(env: Env, hub: string, person: string, client: {app:
 /* Lets one app in as a person: its own token, a line under Connect, and the sign-in answer a Jellyfin app expects. An app that signs in
    again from a device id of its own replaces its earlier line, as Jellyfin does. A device id another person in the hub has a line under
    too is no one install's (Nuvio sends the same one from every install), so a new sign-in with it is a line of its own and the person's
-   earlier lines stay, each with its name (learned:D-PE-4). Quick Connect comes here too.
-   A circle profile switch passes `replace`: the old token's row is removed and its ref, creation time, device and app are moved to the new
+   earlier lines stay, each with its name (learned:D-PE-4). Quick Connect comes here too. Only their own apps' lines go by the device id:
+   a circle TV's line is the circle's, known by its handle alone (learned:D-PE-13), so no sign-in with the same id (theirs, or another
+   TV of the circle) replaces it.
+   A circle profile pick passes `replace`: the old token's row is removed and its ref, creation time, device and app are moved to the new
    person and token, so a TV stays one line and the old token stops working at once. */
 async function letIn(env: Env, hub: string, person: {id: string; jf: string; name: string; avatar?: string | null}, client: {device: string; name: string; app: string}, where: {place: string; net: string}, base: string,
   extra: {circle?: string; replace?: {id: string; ref: string; created: number}; reuse?: {token: string; id: string; ref: string; created: number}; later?: (work: Promise<unknown>) => void} = {}): Promise<Response> {
@@ -2521,15 +2525,15 @@ async function letIn(env: Env, hub: string, person: {id: string; jf: string; nam
       .bind(person.id, extra.circle ?? '', client.device, client.app, client.name, at, where.place, where.net, extra.reuse.id, hub)]);
   } else {
     if (extra.replace) seats.delete(extra.replace.id);
-    // A sign-in as them that is new (learned:D-NT-4): this device not signed in as them already (a device id of theirs signing in again
-    // while it still is replaces its own line, and is no news). Not a circle's profile switch (`replace`, `reuse`): someone at a shared TV
-    // picking a profile, every evening. Nor the first app they connect within a day of their profile being made: that is them setting up.
-    const fresh = extra.later && !extra.replace ? await env.DB.prepare(`SELECT EXISTS (SELECT 1 FROM devices WHERE hub = ?1 AND person = ?2 AND device = ?3 AND ?3 <> '') AS had,
-      EXISTS (SELECT 1 FROM devices WHERE hub = ?1 AND person = ?2) AS any, (SELECT created FROM people WHERE hub = ?1 AND id = ?2) AS made`).bind(hub, person.id, client.device).first<{had: number; any: number; made: number | null}>() : null;
+    // A sign-in as them that is new (learned:D-NT-4): this device not signed in as them already, as a line of the same kind (a device id
+    // of theirs signing in again while it still is replaces its own line, and is no news; a circle TV's line is never their own app's).
+    // Not a circle's profile switch (`replace`, `reuse`): someone at a shared TV picking a profile, every evening. Nor the first app they connect within a day of their profile being made: that is them setting up.
+    const fresh = extra.later && !extra.replace ? await env.DB.prepare(`SELECT EXISTS (SELECT 1 FROM devices WHERE hub = ?1 AND person = ?2 AND device = ?3 AND ?3 <> '' AND circle = ?4) AS had,
+      EXISTS (SELECT 1 FROM devices WHERE hub = ?1 AND person = ?2) AS any, (SELECT created FROM people WHERE hub = ?1 AND id = ?2) AS made`).bind(hub, person.id, client.device, extra.circle ?? '').first<{had: number; any: number; made: number | null}>() : null;
     if (fresh && !fresh.had && (fresh.any || at - (fresh.made ?? 0) >= FIRST_QUIET)) extra.later!(signedInTold(env, hub, person.id, client, at));
     await env.DB.batch([
       ...(extra.replace ? [wasOn(env, hub, extra.replace.id, at, person.id), env.DB.prepare('DELETE FROM devices WHERE id = ? AND hub = ?').bind(extra.replace.id, hub)] : []),
-      ...(client.device ? [env.DB.prepare('DELETE FROM devices WHERE hub = ?1 AND person = ?2 AND device = ?3 AND NOT EXISTS (SELECT 1 FROM devices o WHERE o.hub = ?1 AND o.device = ?3 AND o.person <> ?2)').bind(hub, person.id, client.device)] : []),
+      ...(client.device && !extra.circle ? [env.DB.prepare("DELETE FROM devices WHERE hub = ?1 AND person = ?2 AND device = ?3 AND circle = '' AND NOT EXISTS (SELECT 1 FROM devices o WHERE o.hub = ?1 AND o.device = ?3 AND o.person <> ?2)").bind(hub, person.id, client.device)] : []),
       env.DB.prepare('INSERT INTO devices (id, ref, hub, person, device, app, name, seen, created, place, net, circle) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)').bind(await sha(token), ref, hub, person.id, client.device, client.app, client.name, at, created, where.place, where.net, extra.circle ?? ''),
       env.DB.prepare('DELETE FROM devices WHERE hub = ?1 AND person = ?2 AND id NOT IN (SELECT id FROM devices WHERE hub = ?1 AND person = ?2 ORDER BY seen DESC LIMIT ?3)').bind(hub, person.id, MOST_DEVICES),
     ]);

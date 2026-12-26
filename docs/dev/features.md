@@ -464,6 +464,8 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](../c
   Jellyfin does. When another person in the same hub has a line with that device id (Nuvio sends one id from every install), the new
   sign-in is a line of its own, and the person's earlier lines stay signed in, each with its own name, renamed and signed out on its
   own. Which it is, is decided at each sign-in from the lines there are then. 30 lines a person at most; the one seen longest ago goes.
+  A circle's TV is never found by its device id: it is the TV holding its own sign-in to the circle, so a sign-in or a pick with the
+  same id elsewhere leaves it alone (learned:D-PE-13).
 - **Content limits.** Kids or Teens for a person or a group. Rows, folders and search then show only titles rated for it, and
   Kids get rows and folders made for children. The manager decides whether a person may change their own.
   - **Which rating counts** (learned:D-LM-1). In the rows the hub makes (Watchlist, Recently Watched, Recommended, Up Next, New for

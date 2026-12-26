@@ -4,6 +4,10 @@ Newest first. Dates are the commit dates on `main`.
 
 ## 2026-12-26
 
+- Two TVs that report the same device can no longer sign each other out of a circle. Some apps tell the hub they are the same device
+  from every install, and a profile picked on one TV could have taken over another TV of the circle, or your own app signing in could
+  have signed a shared TV out. Each TV of a circle is now known by its own sign-in to it, so picking, switching and going back to the
+  picker only ever change the TV you are holding, and your own apps' sign-ins leave the circle's TVs alone. learned:D-PE-13.
 - Activity names the sources the hub sets up as Sources does: a play found in your debrid account’s own files says “Library”, where it said
   “StremThru Store”, the name AIOStreams gives that source. learned:D-VR-2.
 
