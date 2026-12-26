@@ -5366,7 +5366,7 @@ test('the lists under the ready-made folders and rows are checked once a week wi
     Object.assign(env, {MDBLIST_API: 'https://mdblist.test'}); run("INSERT INTO hubs (id, code, owner, data, created) VALUES ('h', 'c', 'o', '{}', 1)", []);
     const step = async () => {counts.db = 0; asked.length = 0; const did = await work.listcheck(env); return {did, db: counts.db, out: asked.length};}, kept = () => JSON.parse(run("SELECT items FROM rows_cache WHERE kind = 'lists'", []).results[0]?.items ?? '{}');
     assert.deepEqual(await step(), {did: false, db: 1, out: 0}, 'no MDBList key: nothing asked');
-    await (await work.putSecret(env, 'h', '#hub', 'key:mdblist', 'hub-key')).run();
+    await (await work.putSecret(env, 'h', '#hub', 'key:mdblist', {key: 'hub-key', username: 'hublists'})).run();
     // A run MDBList turns away (429) reads nothing more, and the hub is left be for an hour, so other work has the runs meanwhile.
     said.busy = true; assert.deepEqual(await step(), {did: true, db: 3, out: 1}); assert.equal(kept().todo.length, ids.length); said.busy = false;
     assert.deepEqual(await step(), {did: false, db: 1, out: 0}); time += 3_600_000;
@@ -5468,30 +5468,20 @@ test('stream sources added by link are asked for a well-known film every 15 minu
     await step(t0 + 14 * Q + 2 * EVERY); assert.equal(asked.length, 4); assert.equal(run("SELECT count(*) AS n FROM addon_checks WHERE addon LIKE 'custom-m%'", []).results[0].n, 5);
   } finally {globalThis.fetch = was.fetch; Date.now = was.now;}
 });
-test('the hub’s MDBList key says whose it is: kept with it when saved, asked of MDBList once for one kept alone, and said plainly when MDBList won’t say; every reader takes both', {skip: !process.features.typescript}, async () => {
+test('the hub’s MDBList key says whose it is: the account kept with it when saved, read with no call to MDBList; the weekly list check reads the key', {skip: !process.features.typescript}, async () => {
   const {env, run} = await memoryDb(), work = await bundled("export {hubAccount, keyOf} from './worker/mdblist'; export {listcheck} from './worker/listcheck'; export {getSecret, putSecret} from './worker/util';"), was = {fetch: globalThis.fetch, now: Date.now};
-  const said = {status: 200}, asked = [];
-  globalThis.fetch = async input => {const url = new URL(String(input)); asked.push(`${url.pathname} ${url.searchParams.get('apikey')}`); return url.pathname === '/user' ? new Response(JSON.stringify({username: 'hublists'}), {status: said.status}) : new Response(JSON.stringify([{id: 1, name: 'L', items: 100}]));};
-  let time = Date.parse('2026-12-04T03:00:00Z'); Date.now = () => time;
+  const asked = [];
+  globalThis.fetch = async input => {const url = new URL(String(input)); asked.push(`${url.pathname} ${url.searchParams.get('apikey')}`); return new Response(JSON.stringify([{id: 1, name: 'L', items: 100}]));};
+  const time = Date.parse('2026-12-04T03:00:00Z'); Date.now = () => time;
   try {
     Object.assign(env, {MDBLIST_API: 'https://mdblist.test'}); run("INSERT INTO hubs (id, code, owner, data, created) VALUES ('h', 'c', 'o', '{}', 1)", []);
-    const account = () => work.hubAccount(env, 'h', run("SELECT value FROM secrets WHERE kind = 'key:mdblist'", []).results[0]?.value), alone = async () => (await work.putSecret(env, 'h', '#hub', 'key:mdblist', 'hub-key')).run();
-    assert.equal(await account(), null); assert.deepEqual(asked, []);
-    // Both shapes give the key: the key alone (kept before 4 Dec 2026), and the key with its account.
-    assert.deepEqual([work.keyOf('hub-key'), work.keyOf({key: 'hub-key', username: 'hublists'}), work.keyOf(null)], ['hub-key', 'hub-key', null]);
-    // A key kept alone is asked about once, and its account kept with it.
-    await alone(); assert.equal(await account(), 'hublists'); assert.deepEqual(asked, ['/user hub-key']);
-    assert.deepEqual(await work.getSecret(env, 'h', '#hub', 'key:mdblist'), {key: 'hub-key', username: 'hublists'});
-    asked.length = 0; assert.equal(await account(), 'hublists'); assert.deepEqual(asked, []);
-    // The weekly list check reads the key in its new shape.
+    const account = () => work.hubAccount(env, 'h', run("SELECT value FROM secrets WHERE kind = 'key:mdblist'", []).results[0]?.value);
+    assert.equal(await account(), null); assert.deepEqual([work.keyOf({key: 'hub-key', username: 'hublists'}), work.keyOf(null)], ['hub-key', null]);
+    await (await work.putSecret(env, 'h', '#hub', 'key:mdblist', {key: 'hub-key', username: 'hublists'})).run();
+    const sealed = run("SELECT value FROM secrets WHERE kind = 'key:mdblist'", []).results[0].value;
+    assert.equal(await account(), 'hublists'); assert.deepEqual(asked, [], 'MDBList is never asked as the page is read');
+    assert.equal(run("SELECT value FROM secrets WHERE kind = 'key:mdblist'", []).results[0].value, sealed, 'nothing written');
     assert.equal(await work.listcheck(env), true); assert.ok(asked.length && asked.every(call => call.endsWith(' hub-key')), asked.join());
-    // MDBList refusing it or not answering: '' (the page says MDBList didn't say), asked again only a day later.
-    for (const status of [403, 503]) {
-      await alone(); said.status = status; asked.length = 0;
-      assert.equal(await account(), ''); assert.equal(await account(), ''); assert.deepEqual(asked, ['/user hub-key'], String(status));
-      assert.equal(work.keyOf(await work.getSecret(env, 'h', '#hub', 'key:mdblist')), 'hub-key');
-      time += 86_401_000; said.status = 200; assert.equal(await account(), 'hublists'); assert.equal(asked.length, 2);
-    }
   } finally {globalThis.fetch = was.fetch; Date.now = was.now;}
 });
 test('a ready-made row’s learnt titles stay when its list answers empty, and are read again in six hours', {skip: !process.features.typescript}, async () => {
@@ -6480,7 +6470,7 @@ test('the Services folders: made once a day for the hub, a few services a run, o
     const {env, home, run, said, counts, round, kept, step, day, go} = bench;
     // Nobody to make them for: under a limit (the hub's, a group's, their own), the row off, every folder hidden, no MDBList key to read the row with, no
     // TMDB key, or no one at all. Nothing is asked, the run is not taken, and it is looked at again tomorrow.
-    const key = (owner, kind) => env && bench.putSecret(env, 'h', owner, kind, 'k'), quiet = async why => {run("DELETE FROM rows_cache", []); const got = await step(); assert.deepEqual([got.did, got.out, round().of, round().next], [false, 0, 0, Date.parse('2026-12-04T01:00:00Z') / 1000], why);};
+    const key = (owner, kind) => env && bench.putSecret(env, 'h', owner, kind, kind === 'key:mdblist' ? {key: 'k', username: 'lists'} : 'k'), quiet = async why => {run("DELETE FROM rows_cache", []); const got = await step(); assert.deepEqual([got.did, got.out, round().of, round().next], [false, 0, 0, Date.parse('2026-12-04T01:00:00Z') / 1000], why);};
     const off = rows => rows.map(row => ({...row, on: false})), hide = rows => rows.map(row => ({...row, covers: row.covers.map(cover => ({...cover, hidden: true}))}));
     home({}); await quiet('no TMDB key'); await (await key('#hub', 'key:tmdb')).run(); await quiet('no MDBList key'); await (await key('#hub', 'key:mdblist')).run();
     for (const [why, data] of Object.entries({hub: {hub: {defaults: {limit: 'teen'}}}, group: {group: {settings: {limit: 'kids'}}}, theirs: {person: {settings: {limit: 'teen'}}}, off: {person: {rows: off(bench.rows)}}, 'off at the group': {group: {rows: off(bench.rows)}}, hidden: {person: {rows: hide(bench.rows)}}})) {home(data); await quiet(why);}
@@ -6510,7 +6500,7 @@ test('a Services folder rests on no one thing: the blend, the last good one, tod
   const bench = await servicesBench();
   try {
     const {env, home, run, said, round, kept, day, go} = bench, again = () => run("UPDATE rows_cache SET items = json_set(json_remove(items, '$.todo', '$.shared'), '$.next', 0) WHERE kind = 'services'", []), ids = async id => (await bench.serviceTitles(env, 'h', bench.serviceCatalog(id))).filter(item => item.type === 'movie').map(item => Number(item.id.slice(5)));
-    for (const kind of ['key:tmdb', 'key:mdblist']) await (await bench.putSecret(env, 'h', '#hub', kind, 'k')).run();
+    for (const kind of ['key:tmdb', 'key:mdblist']) await (await bench.putSecret(env, 'h', '#hub', kind, kind === 'key:mdblist' ? {key: 'k', username: 'lists'} : 'k')).run();
     home({}); await day(); const want = BLENDS.blends['netflix/movie'].want;
     // TMDB down: tried again in an hour, three times at most that day; what was made stands. FlixPatrol's and MDBList's lists too.
     said.tmdb = said.mdb = said.flix = false; again(); await day(); assert.deepEqual([round().todo.length, round().tries, round().next], [7, 1, Date.parse('2026-12-03T03:00:00Z') / 1000]); assert.deepEqual((await ids('netflix')).slice(0, 60), want); assert.equal((await ids('netflix')).length, 250);
@@ -6547,7 +6537,7 @@ test('what a Services folder is sent: the hub’s list first and the old ones af
     // Under a limit, and on the hub's and a group's Home (no rows address): to the byte as without.
     for (const limit of ['teen', 'kids']) assert.deepEqual(homeOf(rows, true, false, served(['netflix', 'hbo']), limit), homeOf(rows, true, false, served([]), limit)); assert.deepEqual(homeOf(rows, true, false, null, 'all'), {...plain});
     // Read as AIOMetadata reads it.
-    for (const kind of ['key:tmdb', 'key:mdblist']) await (await bench.putSecret(env, 'h', '#hub', kind, 'k')).run();
+    for (const kind of ['key:tmdb', 'key:mdblist']) await (await bench.putSecret(env, 'h', '#hub', kind, kind === 'key:mdblist' ? {key: 'k', username: 'lists'} : 'k')).run();
     home({}); await bench.day();
     for (const [title, id] of [['Netflix', 'netflix'], ['HBO Max', 'hbo'], ['Prime Video', 'prime'], ['Discovery+', 'discovery']]) {
       const all = await bench.serviceTitles(env, 'h', bench.serviceCatalog(id)), hub = at => all.slice(at, at + 20), sources = folder(homeOf(rows, true, false, served(['netflix', 'hbo', 'prime', 'discovery']), 'all'), title).sources, kept = bench.kept(id);
@@ -6585,7 +6575,7 @@ test('the Genres folders: made once a day with the Services, their TMDB answers 
   try {
     const leg = (kind, rows) => rows.map(([n, ok, g]) => legOf(kind, {id: n, title: `G${n}`, poster_path: ok ? '/p.jpg' : null, genre_ids: g ?? []}, [])).filter(item => item.ok).map(item => item.id);
     const {env, home, run, said, counts, round, day, go, homeOf, rows} = bench, kept = id => JSON.parse(run('SELECT items FROM rows_cache WHERE kind = ?', [`genre:${id}`]).results[0]?.items ?? '{}');
-    for (const kind of ['key:tmdb', 'key:mdblist']) await (await bench.putSecret(env, 'h', '#hub', kind, 'k')).run();
+    for (const kind of ['key:tmdb', 'key:mdblist']) await (await bench.putSecret(env, 'h', '#hub', kind, kind === 'key:mdblist' ? {key: 'k', username: 'lists'} : 'k')).run();
     home({}); const first = await day(), all = runs => runs.reduce((sum, one) => sum + one.out, 0);
     assert.ok(first.every(one => one.out <= 36 && one.db <= 7), JSON.stringify(first)); assert.equal(round().todo.length, 0);
     // Made: every folder with a theme that counts. Not: those whose theme has under 30 rated titles (High Seas Heroics, International,
@@ -6768,7 +6758,7 @@ test('an outside answer kept for the hub, and a public MDBList list, are waited 
 test('the services round is one run’s at a time: a run that starts while another is at it does other work', async () => {
   const bench = await servicesBench();
   try {
-    const {env, home, counts} = bench; home({}); for (const kind of ['key:tmdb', 'key:mdblist']) await (await bench.putSecret(env, 'h', '#hub', kind, 'k')).run();
+    const {env, home, counts} = bench; home({}); for (const kind of ['key:tmdb', 'key:mdblist']) await (await bench.putSecret(env, 'h', '#hub', kind, kind === 'key:mdblist' ? {key: 'k', username: 'lists'} : 'k')).run();
     counts.out = []; assert.deepEqual((await Promise.all([bench.services(env), bench.services(env)])).sort(), [false, true]);
     // The run that had it wrote when it is next due (now, with more to make): the next run carries on.
     assert.ok(counts.out.length > 0); assert.equal(await bench.services(env), true);
