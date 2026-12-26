@@ -2,7 +2,7 @@
    with nothing to install beyond the site (on an iPhone or iPad, the site added to the Home Screen and opened from there).
    - The site's key pair (VAPID, RFC 8292) is made on first need and kept in the vault like any key (hub '#site', SITE_KEY): the private
      half sealed, never logged, never sent; the public half given to a page that turns notifications on. With it, the address the site
-     is reached at (`sub`, the contact a push service is given), as it was when the key was made, or SITE_ORIGIN when set.
+     is reached at (`sub`, the contact a push service is given): SITE_ORIGIN, or on a copy without it, where it was first reached.
    - A device's subscription (its push address and two keys) is kept per site sign-in, for the hub and person it signed in as (the
      manager's under '#hub'), sealed: the address is a capability. Only the push services browsers use are taken (HOSTS). A sign-in that
      ends takes it along (migrations/0088, the trigger), so does Turn off, and a push service answering 404 or 410 (the device dropped it).
@@ -28,30 +28,28 @@ const JWT_FOR = 3600, LIFE = 12 * 3600, WAIT = 5000, RECORD = 4096;
 
 /* ---------- the site's key ---------- */
 interface Held {d: string; x: string; y: string; sub: string}
-let made: {for: string; got: Promise<{key: CryptoKey; raw: Uint8Array; sub: string}>} | undefined;
-/* The site's key, made on first need. Two made at once: the first written wins, and both read it back. */
-export function siteKey(env: Env, origin = '') {
+let made: {for: string; value: {key: CryptoKey; raw: Uint8Array; sub: string}} | undefined;
+/* The site's key, made on first need (a copy's first page to turn notifications on, or its first push). Two made at once: the first
+   written wins, and both read it back. Each running copy keeps the key it read, never a promise of it (docs/dev/README.md, What a
+   running copy keeps). The contact given to push services (`sub`) is SITE_ORIGIN when it is set; only a copy without it keeps the
+   address it was first reached at. */
+export async function siteKey(env: Env, origin = '') {
   const who = env.VAULT_KEY ?? '';
-  if (!made || made.for !== who) {
-    const got = (async () => {
-      let held = await getSecret<Held>(env, SITE, SITE, SITE_KEY);
-      if (!held) {
-        const pair = await crypto.subtle.generateKey({name: 'ECDSA', namedCurve: 'P-256'}, true, ['sign', 'verify']) as CryptoKeyPair;
-        const jwk = await crypto.subtle.exportKey('jwk', pair.privateKey) as JsonWebKey;
-        const sub = env.SITE_ORIGIN || origin;
-        if (!sub) throw new Error('no address for the site yet');
-        await env.DB.prepare('INSERT INTO secrets (hub, owner, kind, value) VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING').bind(SITE, SITE, SITE_KEY, await seal(env, `${SITE}/${SITE}/${SITE_KEY}`, {d: jwk.d, x: jwk.x, y: jwk.y, sub})).run();
-        held = await getSecret<Held>(env, SITE, SITE, SITE_KEY);
-        if (!held) throw new Error('the site key was not kept');
-      }
-      const key = await crypto.subtle.importKey('jwk', {kty: 'EC', crv: 'P-256', d: held.d, x: held.x, y: held.y, ext: false}, {name: 'ECDSA', namedCurve: 'P-256'}, false, ['sign']);
-      const raw = new Uint8Array(65); raw[0] = 4; raw.set(unb64(held.x), 1); raw.set(unb64(held.y), 33);
-      return {key, raw, sub: env.SITE_ORIGIN || held.sub};
-    })();
-    made = {for: who, got};
-    got.catch(() => {if (made?.got === got) made = undefined;});
+  if (made?.for === who) return made.value;
+  let held = await getSecret<Held>(env, SITE, SITE, SITE_KEY);
+  if (!held) {
+    const pair = await crypto.subtle.generateKey({name: 'ECDSA', namedCurve: 'P-256'}, true, ['sign', 'verify']) as CryptoKeyPair;
+    const jwk = await crypto.subtle.exportKey('jwk', pair.privateKey) as JsonWebKey;
+    const sub = env.SITE_ORIGIN ? '' : origin;
+    if (!env.SITE_ORIGIN && !sub) throw new Error('no address for the site yet');
+    await env.DB.prepare('INSERT INTO secrets (hub, owner, kind, value) VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING').bind(SITE, SITE, SITE_KEY, await seal(env, `${SITE}/${SITE}/${SITE_KEY}`, {d: jwk.d, x: jwk.x, y: jwk.y, sub})).run();
+    held = await getSecret<Held>(env, SITE, SITE, SITE_KEY);
+    if (!held) throw new Error('the site key was not kept');
   }
-  return made.got;
+  const key = await crypto.subtle.importKey('jwk', {kty: 'EC', crv: 'P-256', d: held.d, x: held.x, y: held.y, ext: false}, {name: 'ECDSA', namedCurve: 'P-256'}, false, ['sign']);
+  const raw = new Uint8Array(65); raw[0] = 4; raw.set(unb64(held.x), 1); raw.set(unb64(held.y), 33);
+  made = {for: who, value: {key, raw, sub: env.SITE_ORIGIN || held.sub}};
+  return made.value;
 }
 /* The public half, for a page turning notifications on. */
 export const publicKey = async (env: Env, origin: string) => b64((await siteKey(env, origin)).raw);
