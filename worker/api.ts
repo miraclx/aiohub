@@ -75,10 +75,9 @@ const reply = (body: unknown, status = 200, headers: Record<string, string> = {}
 // AS + person id: a person's session made by signing in on that person's link (their password or passkey, as anyone's) in a
 // browser where their hub's manager is signed in: held beside the manager's own (COOKIE), so the manager's view and the person's
 // view can be open side by side. A tab in the person's view says so with the x-as header.
-// KEPT: older browsers that swapped the manager's session aside instead, to go back to.
-const COOKIE = 'hub_s', KEPT = 'hub_m', AS = 'hub_p_', MONTH = 30 * 86400;
+const COOKIE = 'hub_s', AS = 'hub_p_', MONTH = 30 * 86400;
 /* Until 2026-11-28 a manager's browser was let into a joined person's page from their link with no password. A sign-in as a
-   person that sits with a manager's in one browser (AS, or the older KEPT) and was made before this moment may be one of those,
+   person that sits with a manager's in one browser (AS) and was made before this moment may be one of those,
    so it no longer counts (whoIs) nor opens their link (heldFor): the link asks for the password. Its age is read from when it began
    (`started`; for one made before sign-ins were recorded, migration 0088 set that from its expiry, a MONTH after it was made). Nothing
    made after this moment is touched. */
@@ -276,7 +275,7 @@ const personDto = (row: PersonRow, devices: DeviceRow[], ready: boolean, history
 
 /* ---------- who is asking ---------- */
 // manager: in a person's view, the manager's own session set aside in this browser (and its cookie value, to go back with).
-// beside: the person's session is held next to the manager's (AS), rather than having swapped it aside (KEPT).
+// beside: the person's session is held next to the manager's (AS): always so, when there is a manager.
 // left: the person signed in left the hub (leave), when (unix seconds): their page says so, and nothing else is answered (api, below).
 export interface Who {session: string; account?: {id: string; username: string; name: string; theme: string; accent: string}; hub: HubRow; person?: string; left?: number; manager?: {session: string; token: string; beside?: boolean}}
 // `own`: who the browser itself is signed in as, whatever person the tab that asked is acting as.
@@ -306,7 +305,7 @@ async function whoIs(request: Request, env: Env, own = false): Promise<Who | nul
   const hub = hubs.results[0] as HubRow | undefined;
   if (!hub || !row.person || (as && row.person !== as)) return null;
   // Only this hub's own manager's session counts as one to go back to.
-  const kept = held ? cookieOf(request, COOKIE) : cookieOf(request, KEPT), manager = kept ? await env.DB.prepare('SELECT id FROM sessions WHERE id = ? AND account = ? AND expires > ?').bind(await sha(kept), hub.owner, now()).first<{id: string}>() : null;
+  const kept = held ? cookieOf(request, COOKIE) : undefined, manager = kept ? await env.DB.prepare('SELECT id FROM sessions WHERE id = ? AND account = ? AND expires > ?').bind(await sha(kept), hub.owner, now()).first<{id: string}>() : null;
   // (From before every such sign-in took the person's password: over. See ASKED_SINCE.)
   if (manager && row.started < ASKED_SINCE) return null;
   return {session, hub, person: row.person, ...(row.left_at ? {left: row.left_at} : {}), ...(manager ? {manager: {session: manager.id, token: kept!, ...(held ? {beside: true} : {})}} : {})};
@@ -2926,15 +2925,9 @@ async function routed(request: Request, env: Env, url: URL, ctx?: ExecutionConte
       // Otherwise this browser signs out altogether, with any person's view it was holding.
       const held = heldOf(request), ends = [who?.session ?? '', who?.manager?.session ?? '', ...await Promise.all(held.map(h => sha(h.token)))];
       await env.DB.batch(ends.map(id => env.DB.prepare('DELETE FROM sessions WHERE id = ?').bind(id)));
-      const out = reply({}, 200, cookie('', 0)); out.headers.append('set-cookie', cookie('', 0, KEPT)['set-cookie']);
+      const out = reply({}, 200, cookie('', 0));
       for (const h of held) out.headers.append('set-cookie', cookie('', 0, AS + h.person)['set-cookie']);
       return out;
-    }
-    // From a person's view back to the manager's own, which was set aside when their link was opened.
-    if (first === 'back' && method === 'POST') {
-      if (!who?.person || !who.manager) return reply({message: 'Sign in first'}, 401);
-      await env.DB.prepare('DELETE FROM sessions WHERE id = ?').bind(who.session).run();
-      const out = reply({}, 200, cookie(who.manager.token, MONTH)); out.headers.append('set-cookie', cookie('', 0, KEPT)['set-cookie']); return out;
     }
     if (!who) return reply({message: 'Sign in first'}, 401);
     // A custom source added by its manifest link: read its name and description here so the page's CSP and a host without CORS
