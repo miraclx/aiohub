@@ -3,7 +3,7 @@ import type {ReactNode} from 'react';
 import {SAMPLE, emptyHub, orderPeople} from './data';
 import type {Hub} from './data';
 import {Activity} from './activity';
-import {asWho, call, changes, hubCode, leaveAs, managed, passkeyOffer, settle, lastTheme} from './live';
+import {DOWN, asWho, call, changes, hubCode, leaveAs, managed, passkeyOffer, settle, lastTheme} from './live';
 import type {Live, Refused} from './live';
 import {AccountPage, CircleJoinGate, GroupPage, HubPage, JoinGate, JoinPage, PeoplePage, PersonPage, SetupPage, SignInPage, TvGate, backFromTrakt, lostTrakt} from './pages';
 import type {PageProps} from './pages';
@@ -68,7 +68,7 @@ function Hubbed() {
   const [hub, setHub] = useState<Hub | null>(null), [phase, setPhase] = useState<'loading' | 'out' | 'in'>('loading');
   const [who, setWho] = useState<{role: 'owner' | 'person'; personId: string}>({role: 'owner', personId: ''}), [open, setOpen] = useState<{signup: boolean; code: boolean; hub?: string; proof?: string} | null>(null);
   const shown = useRef<Hub | null>(null), saved = useRef<Hub | null>(null), role = useRef<'owner' | 'person'>('owner'), queue = useRef<Promise<void>>(Promise.resolve()), timer = useRef<number | undefined>(undefined);
-  const loaded = useRef(0), seenAs = useRef(''), edits = useRef(0), [spent, setSpent] = useState('');
+  const loaded = useRef(0), seenAs = useRef(''), edits = useRef(0), [spent, setSpent] = useState(''), [down, setDown] = useState<{after: number} | null>(null);
   const show = (next: Hub | null) => {shown.current = next; setHub(next);};
   const live = useMemo<Live & {update: PageProps['update']}>(() => {
     const pending = () => !!saved.current && !!shown.current && changes(saved.current, shown.current, role.current).length > 0;
@@ -94,6 +94,8 @@ function Hubbed() {
       } catch (error) {
         // Today's allowance used up before anything was shown: said on the page itself, in place of Loading.
         if ((error as Refused).spent && !shown.current) {setSpent((error as Error).message); return;}
+        // The hub down for a moment: the page says so in place of itself (below), and comes back by itself.
+        if ((error as Refused).down) return;
         if ((error as Refused).status !== 401) {toast((error as Error).message, true); return;}
         if (!asWho()) managed.set(false); saved.current = null; forgetReal(); seenAs.current = ''; show(null); setPhase('out'); setOpen(await call<{signup: boolean; code: boolean; hub?: string; proof?: string}>('GET', '/api/open').catch(() => null));
       }
@@ -169,6 +171,14 @@ function Hubbed() {
   // Other people change things too (someone joins, an app signs in). Pick that up when the tab is looked at again, and now and then while moving around.
   useEffect(() => {const look = () => {if (document.visibilityState === 'visible' && shown.current && Date.now() - loaded.current > 5000) {loaded.current = Date.now(); void live.reload();}}; document.addEventListener('visibilitychange', look); return () => document.removeEventListener('visibilitychange', look);}, []);
   useEffect(() => {if (shown.current && Date.now() - loaded.current > 20_000) {loaded.current = Date.now(); void live.reload();}}, [parts.join('/')]);
+  // The hub down for a moment (worker/idmove.ts, DOWN; src/live.ts): "back in a minute" in place of the page, asked again as the hub said
+  // to wait, then the page loaded afresh, as it may hold what changed meanwhile (an id moved).
+  useEffect(() => {const heard = (event: Event) => setDown({after: (event as CustomEvent<number>).detail || 30}); window.addEventListener(DOWN, heard); return () => window.removeEventListener(DOWN, heard);}, []);
+  useEffect(() => {
+    if (!down) return;
+    const timer = window.setTimeout(() => void fetch('/api/state', {credentials: 'same-origin'}).then(answer => {if (answer.status === 503 && answer.headers.get('x-hub-down')) setDown({after: Number(answer.headers.get('retry-after')) || 30}); else location.reload();}, () => setDown({after: 30})), down.after * 1000);
+    return () => window.clearTimeout(timer);
+  }, [down]);
   // Leaving the page with something still unsent: send it now.
   useEffect(() => {const leave = () => {void live.settled();}; window.addEventListener('pagehide', leave); return () => window.removeEventListener('pagehide', leave);}, []);
   const page = useMemo<PageProps | undefined>(() => hub ? {hub, go, toast, update: live.update, live} : undefined, [hub]);
@@ -177,6 +187,7 @@ function Hubbed() {
   const bar = PreviewBar && <Suspense fallback={null}><PreviewBar toast={toast} onReset={() => {leaveAs(); go('/'); void live.reload();}}/></Suspense>;
   // (Not on someone's link either: that page is for whoever is about to sign in on it.)
   const frame = {parts, toastView, bar, sponsor: (inside ? who.role === 'owner' : phase === 'loading' && !asWho() && managed.was()) && at !== 'join'};
+  if (down) return <Frame {...frame}><div className="empty" role="status"><p>Back in a minute</p><p className="muted">The hub is being looked after. This page comes back by itself.</p></div></Frame>;
   if (phase === 'loading') return <Frame {...frame}><p className="empty" role={spent ? 'alert' : undefined}>{spent || 'Loading…'}</p></Frame>;
   // A TV's Quick Connect link (front.ts): the TV's code after the #, as Jellyfin's own web page has it, and the hub's in ?tv. A link
   // with nothing after the # asks for the code.

@@ -53,6 +53,8 @@ export const ALLOWED = [
   [/^DELETE FROM trakt_outbox WHERE kind IN /, 'trakt_outbox', 'a queue: a call goes from it once Trakt takes it, so it holds only what waits'],
   [/^UPDATE trakt_outbox SET next = \?1 WHERE id IN \(SELECT /, 'trakt_outbox', 'a queue, as above: claiming a few calls before they are sent (worker/trakt.ts)'],
   [/^SELECT 1 FROM trakt_outbox LIMIT 1$/, 'trakt_outbox', 'one row at the most: whether anything waits'],
+  // (Any table: '*'.)
+  [/^\/\* idmove \*\/ /, '*', 'once ever: an id made from a first name moved to a code (worker/idmove.ts), each of its rows found in every table that holds it, some by a column no index serves'],
 ];
 // The part's name and logs' folder, from where tests/run.sh keeps its Worker's output (AIOHUB_LOG: <logs>/<part>-dev.log).
 const LOG = process.env.AIOHUB_LOG || '/tmp/aiohub-test/local-dev.log', PART = LOG.replace(/^.*\//, '').replace(/-dev\.log$/, '');
@@ -77,7 +79,7 @@ export function wholeOf(statements, tables) {
   for (const {sql, calls, most, plan, error} of statements) {
     if (error) {found.add(`no plan (${error}): ${sql.slice(0, 400)}`); continue;}
     for (const read of wholeReads(plan)) for (const table of tablesOf(read.name, sql, tables)) {
-      if (SMALL[table] || ALLOWED.some(([pattern, allowed]) => allowed === table && pattern.test(sql))) continue;
+      if (SMALL[table] || ALLOWED.some(([pattern, allowed]) => (allowed === table || allowed === '*') && pattern.test(sql))) continue;
       found.add(`${table}: ${read.detail} (ran ${calls}, most rows read ${most}): ${sql.slice(0, 400)}`);
     }
   }
@@ -113,6 +115,7 @@ export const HUB_SMALL = {
   person_pins: 'one row a person with a PIN: 3 rows',
   person_passkeys: 'a few a person: 7 rows',
   pushes: 'one row a browser with notifications on: 7 rows',
+  id_moves: 'the plan of an id move (worker/idmove.ts) while it runs, emptied at its finish: a row an id from before, 27 on prod',
 };
 // Statements that read every row of one hub on purpose, of a table that grows with use: [the statement, its table ('*' for any),
 // why]. Each is matched from its start.
@@ -129,6 +132,7 @@ export const HUB_WIDE = [
   [/^DELETE FROM together_plays WHERE hub = \? AND started < \?$/, 'together_plays', "on 1 in 50 play reports (worker/front.ts, tidy): the hub's plays together past 180 days: 38 rows"],
   [/^DELETE FROM together_people WHERE hub = \? AND invited < \?$/, 'together_people', "with the one above: the hub's sessions' people past 180 days: 26 rows"],
   [/^SELECT f\.person, f\.device, \(SELECT max\(s\.updated\) FROM sittings s /, 'sittings', "an app that stopped reporting (worker/api.ts, silentQuery): its last report is looked for only for an app with plays it did not report on 3 days of the week, the hub's sittings newest first back to that device's last one; by the person's own sittings it would read every one of theirs each time (tests/api.test.mjs holds it under 80 rows for someone with hundreds)"],
+  [/^\/\* idmove \*\/ /, '*', "once a run, by whoever runs the hub with the hub down (worker/idmove.ts): an id made from a name moved to a code, each of its rows found in every table that holds it"],
   [/^SELECT o\.person AS id, count\(DISTINCT m\.together\) AS times FROM together_plays m /, 'together_people', "a year in review, once a person a year (worker/year.ts): whom they watched with most"],
 ];
 /* Each read of every row of one hub of a growing table that has no reason here (HUB_SMALL, HUB_WIDE), as one line as wholeOf's. The

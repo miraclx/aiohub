@@ -16,6 +16,7 @@ the docs in step.
 7. [When a server fails](failover.md): how streams and Home move to another server.
 8. [Cost and capacity](limits.md): what one copy reads and writes, measured, and how many people it carries.
 9. [What the hub has learned](learned.md): one entry per fact and decision, with its evidence.
+10. [Moving ids made from names](idmove.md): the once-ever move of old ids to codes, its dry run and its rollback.
 
 ## Running and testing
 

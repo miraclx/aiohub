@@ -10,6 +10,7 @@ import {avatarPngBytes} from '../src/avatar';
 import {AUDIO_MODES, BEHIND_AFTER, CERTS, FINISHED_AT, FINISHED_PCT, LANGUAGES, MARKS, NEAR_END, PAUSED_HEARD, PAUSED_MOST, PLAYING_HEARD, SUBTITLE_MODES, clockSaid, inAbout, slug, untilReset, waitSaid} from '../src/data';
 import type {AudioMode, SubtitleMode} from '../src/data';
 import type {Env} from './util';
+import {downAnswer, isDown} from './idmove';
 import {FINISHED, endedOver} from './finished';
 import {uncued, undrawn} from './cue';
 import {MOUNT, TESTING, pausedSql, blocked, borrowed, checkPassword, failed, fence, getSecret, guesses, logged, loggedOn, newId, newToken, now, outward, outwardPairs, pastListed, putSecret, same, seal, serverIdFor, sha, stayed, swap, swapAll, unseal} from './util';
@@ -99,7 +100,8 @@ interface Seat {setup: string; limit: number; cap: number; hub: string; person: 
 // Kept for a few seconds per running copy of the Worker, so a page of posters is one lookup, not fifty.
 // homes: with a Home list (api.ts, setHomes), every Home server of the hub, the one in use first, then the list in order: each person's
 // setup is kept ready on each but the one it is on (readyFor). The one in use too, as what a running copy read may be a switch old.
-interface Found {id: string; up: string; at: number; pictures: string; name: string; homes: string[]}
+// down: the hub's maintenance switch, until when (idmove.ts, DOWN), as this copy last read the hub.
+interface Found {id: string; up: string; at: number; pictures: string; name: string; homes: string[]; down: number}
 const hubs = new Map<string, Found>(), seats = new Map<string, Seat>();
 /* A person's top-level libraries on their own server, asked for once and kept ten minutes per running copy. Asked before the app's own
    request goes (a watched list under one of them, below), so given LIBRARIES_WAIT at most: a server that says nothing leaves the request
@@ -193,13 +195,13 @@ async function hubOf(env: Env, code: string, ctx: ExecutionContext): Promise<Fou
   return known;
 }
 async function readHub(env: Env, code: string): Promise<Found | null> {
-  const row = await env.DB.prepare("SELECT h.id, h.data, s.value FROM hubs h LEFT JOIN secrets s ON s.hub = h.id AND s.owner = '#hub' AND s.kind = 'catalogs' WHERE h.code = ?").bind(code).first<{id: string; data: string; value: string | null}>();
+  const row = await env.DB.prepare("SELECT h.id, h.data, h.down, s.value FROM hubs h LEFT JOIN secrets s ON s.hub = h.id AND s.owner = '#hub' AND s.kind = 'catalogs' WHERE h.code = ?").bind(code).first<{id: string; data: string; down: number; value: string | null}>();
   if (!row) return null;
   // Each hub can use its own AIOStreams server; everything below talks to that one.
   const data = JSON.parse(row.data) as {hostUrl?: string; metaUrl?: string; serverName?: string; homesAlso?: {url?: string}[]}, home = await unseal<{uuid: string; at?: string}>(env, `${row.id}/#hub/catalogs`, row.value);
   const pictures = home ? `${home.at ?? data.metaUrl ?? env.AIOM_ORIGIN}/jellyfin/${home.uuid}` : '';
   const also = (data.homesAlso ?? []).map(one => String(one.url ?? '')).filter(Boolean), homes = also.length ? [...new Set([data.metaUrl || env.AIOM_ORIGIN || '', ...also].filter(Boolean))] : [];
-  const found = {id: row.id, up: data.hostUrl || env.UP_ORIGIN, at: Date.now(), pictures, name: data.serverName || DEFAULT_NAME, homes};
+  const found = {id: row.id, up: data.hostUrl || env.UP_ORIGIN, at: Date.now(), pictures, name: data.serverName || DEFAULT_NAME, homes, down: row.down ?? 0};
   hubs.set(code, found); return found;
 }
 /* Signs in to AIOStreams as this person and keeps the answer, so it happens once and not on every app sign-in. */
@@ -2585,6 +2587,8 @@ async function quick(request: Request, env: Env, hub: string, url: URL, lower: s
 export async function front(request: Request, site: Env, ctx: ExecutionContext, url: URL, code: string, path: string): Promise<Response> {
   if (request.method === 'OPTIONS') return new Response(null, {status: 204, headers: CORS});
   const found = await hubOf(site, code, ctx); if (!found) return json(404, {Message: 'Not found'});
+  // The hub's maintenance switch on (idmove.ts, DOWN): every app is told to wait and ask again, with nothing read or written.
+  if (isDown(found.down)) return downAnswer(true);
   const hub = found.id, env: Env = {...site, UP_ORIGIN: found.up};
   // A request counted for the busy-day warning (requests.ts) is this hub's; its app is the signed-in device's, once known (below).
   // A poster answered before the sign-in is looked up takes the app of a sign-in this copy of the Worker remembers, if it does, and

@@ -14,7 +14,7 @@ import {fileURLToPath} from 'node:url';
 
 // The pictures scripts/shots.mjs makes (the plan's table): <name>.png, and <name>-light.png for those with a light one.
 // Pages for people working on AIOHub, held to none of the product rules; and pages the rewrite takes in elsewhere and deletes.
-const DEV = new Set(['development.md', 'flows.md', 'rows.md', 'graph.md', 'players.md', 'failover.md', 'limits.md', 'learned.md']);
+const DEV = new Set(['development.md', 'flows.md', 'rows.md', 'graph.md', 'players.md', 'failover.md', 'limits.md', 'learned.md', 'idmove.md']);
 // What a member reads: never a word of them being paused. Good to know is read by both, so it is held as a member's.
 const MEMBER = ['docs/first-day.md', 'docs/watching.md', 'docs/watching-together.md', 'docs/apps.md', 'docs/good-to-know.md', 'PRIVACY.md'];
 // The one product page that may name Pause playing: the manager's (and What's new, which records when it came).

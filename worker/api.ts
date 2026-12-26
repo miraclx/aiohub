@@ -54,6 +54,9 @@ import {A_TEST, TURNED_ON, cleanDevice, drop as dropPush, keep as keepPush, labe
 import {readsOf, readsQuery} from './reads';
 import {HUB, added as addedToday, budgetOf, busyOf, busyQuery, countAs, hubAdded, hubToday, limitOf, paceOf, pastOf, rateAsk, ratedAs, shapeAsk, shapedAs, shareOf, tenth, today, todayOf} from './requests';
 import type {CountRow} from './requests';
+import {forgetTallies} from './requests';
+import {downAnswer, downFor, drainOf, isDown, leftovers, move, planIds, planOf, ready, schemaGaps, schemaOf, upAgain} from './idmove';
+import type {Kind} from './idmove';
 import type {Env} from './util';
 import {keepZone, knownZone, yearOf} from './year';
 import {availableQuery} from './available';
@@ -233,7 +236,8 @@ interface HubData {hostUrl: string; serverName?: string; avatarPacks?: string; a
 interface GroupData {rows: Row[] | null; home?: HomeChange[]; settings: Overrides; paused?: boolean}
 // picks: rows they switched on or off before any change made a Home of their own, until 3 Dec 2026 (src/data.ts, changesFrom).
 interface PersonData {rows: Row[] | null; home?: HomeChange[]; picks?: Record<string, boolean>; settings: Overrides; can: {arrange: boolean; add: boolean; playback: boolean; limit?: boolean}; trakt: boolean; lists: boolean; alias?: string; avatar?: string}
-interface HubRow {id: string; code: string; owner: string; data: string; version: number}
+/* `down`: the hub's maintenance switch, until when (idmove.ts, DOWN). */
+interface HubRow {id: string; code: string; owner: string; data: string; version: number; down?: number}
 interface GroupRow {id: string; name: string; data: string; version: number}
 interface PersonRow {id: string; grp: string; name: string; data: string; joined: number; paused: number; version: number; created?: number; left_at?: number; together_open?: number}
 interface DeviceRow {ref: string; person: string; app: string; name: string; seen: number; place: string; net: string; circle?: string}
@@ -275,7 +279,7 @@ const personDto = (row: PersonRow, devices: DeviceRow[], ready: boolean, history
 // manager: in a person's view, the manager's own session set aside in this browser (and its cookie value, to go back with).
 // beside: the person's session is held next to the manager's (AS), rather than having swapped it aside (KEPT).
 // left: the person signed in left the hub (leave), when (unix seconds): their page says so, and nothing else is answered (api, below).
-interface Who {session: string; account?: {id: string; username: string; name: string; theme: string; accent: string}; hub: HubRow; person?: string; left?: number; manager?: {session: string; token: string; beside?: boolean}}
+export interface Who {session: string; account?: {id: string; username: string; name: string; theme: string; accent: string}; hub: HubRow; person?: string; left?: number; manager?: {session: string; token: string; beside?: boolean}}
 // `own`: who the browser itself is signed in as, whatever person the tab that asked is acting as.
 async function whoIs(request: Request, env: Env, own = false): Promise<Who | null> {
   // A tab in a person's view asks as that person, and only with the session held for them; without it, it is not signed in.
@@ -287,8 +291,8 @@ async function whoIs(request: Request, env: Env, own = false): Promise<Who | nul
   const session = await sha(token), at = now(), [rows, accounts, hubs] = await env.DB.batch([
     env.DB.prepare('SELECT s.account, s.hub, s.person, s.expires, s.started, s.used, s.label, coalesce(p.left_at, 0) AS left_at FROM sessions s LEFT JOIN people p ON p.hub = s.hub AND p.id = s.person WHERE s.id = ?1 AND s.expires > ?2').bind(session, at),
     env.DB.prepare('SELECT a.id, a.username, a.name, a.theme, a.accent FROM sessions s JOIN accounts a ON a.id = s.account WHERE s.id = ?1 AND s.expires > ?2').bind(session, at),
-    env.DB.prepare(`SELECT h.id, h.code, h.owner, h.data, h.version FROM sessions s JOIN hubs h ON h.owner = s.account WHERE s.id = ?1 AND s.expires > ?2
-      UNION ALL SELECT h.id, h.code, h.owner, h.data, h.version FROM sessions s JOIN hubs h ON h.id = s.hub WHERE s.id = ?1 AND s.expires > ?2 AND s.account IS NULL`).bind(session, at),
+    env.DB.prepare(`SELECT h.id, h.code, h.owner, h.data, h.version, h.down FROM sessions s JOIN hubs h ON h.owner = s.account WHERE s.id = ?1 AND s.expires > ?2
+      UNION ALL SELECT h.id, h.code, h.owner, h.data, h.version, h.down FROM sessions s JOIN hubs h ON h.id = s.hub WHERE s.id = ?1 AND s.expires > ?2 AND s.account IS NULL`).bind(session, at),
   ]);
   const row = rows.results[0] as {account: string | null; hub: string | null; person: string | null; expires: number; started: number; used: number; label: string; left_at: number} | undefined;
   if (!row) return null;
@@ -582,17 +586,6 @@ async function renamedLogin(env: Env, hub: string, row: {id: string; login: stri
   const login = await circleLogin(env, hub, name, row);
   if (login === row.login) return {login, writes: [] as D1PreparedStatement[]};
   return {login, writes: [env.DB.prepare('UPDATE circles SET login = ? WHERE hub = ? AND id = ? AND login = ?').bind(login, hub, row.id, row.login)]};
-}
-/* Circles from before usernames followed names (learned:D-PE-14), each brought in line once, on the first read of the hub's circles
-   after, as a rename would. A circle already in line costs nothing (its bare username is its name's). `rows` are changed in place to
-   what was written. */
-async function circlesInLine(env: Env, hub: string, rows: CircleRow[]) {
-  for (const row of rows) {
-    if (row.login === ('circle-' + slug(row.name)).slice(0, 30).replace(/-+$/, '')) continue;
-    const {login, writes} = await renamedLogin(env, hub, row, row.name);
-    if (!writes.length) continue;
-    try {await env.DB.batch(writes); row.login = login;} catch {/* taken meanwhile: the next read tries again */}
-  }
 }
 const circleLinkFor = (origin: string, token: string) => `${origin}/#/circle/${token}`;
 const CIRCLE_CODE_SECONDS = 600;
@@ -1159,7 +1152,6 @@ async function state(env: Env, given: Who) {
   const shown = ordered.filter(group => !mine || group.id === persons[0].grp);
   // Profile circles: the manager sees every one (to clean up); a person sees only the circles they are in, and invitations to them.
   const allCircles = circleRows.results as CircleRow[];
-  await circlesInLine(env, hub.id, allCircles);
   const allMembers = memberRows.results as CircleMemberRow[], allManagers = managerRows.results as {circle: string; person: string}[], allInvites = inviteRows.results as CircleInviteRow[];
   const managersFor = (circle: string) => allManagers.filter(manager => manager.circle === circle).map(manager => manager.person);
   const shownCircles = allCircles.filter(row => circleVisible(row, allMembers.filter(member => member.circle === row.id), mine) || (!!mine && managersFor(row.id).includes(mine)));
@@ -2756,7 +2748,7 @@ async function removeHub(request: Request, env: Env, who: Who, body: Body) {
   const stays = await removePlayers(env, who.hub);
   if (stays.length && body.anyway !== true) bad(409, `${stays.map(one => `${one.count === 1 ? 'One setup' : `${one.count} setups`} on ${one.host}`).join(' and ')} could not be removed: the server did not confirm. Nothing else was deleted. Try again, or delete anyway and leave ${stays.reduce((all, one) => all + one.count, 0) === 1 ? 'it' : 'them'} there.`);
   const hub = who.hub.id;
-  await env.DB.batch([...['devices', 'plays', 'sittings', 'subtitles', 'starts', 'fetches', 'watchlist_taps', 'heard_fields', 'quick', 'secrets', 'rows_keys', 'trakt_outbox', 'rows_cache', 'drift', 'sync', 'favs', 'hearts', 'drops', 'sent', 'level', 'foryou', 'foryou_sync', 'pick_days', 'notices', 'person_passkeys', 'pushes', 'notes_sent', 'requests_people', 'server_minutes', 'server_trouble', 'server_people', 'stream_counts', 'shared_lists', 'kept', 'kept_people', 'server_history', 'answers', 'together', 'together_people', 'together_plays', 'clips', 'circles', 'circle_members', 'circle_managers', 'circle_invites', 'circle_links', 'circle_gates', 'circle_seen', 'person_pins', 'addon_checks', 'versions', 'people', 'groups', 'ops', 'passkey_challenges'].map(table => env.DB.prepare(`DELETE FROM ${table} WHERE hub = ?`).bind(hub)), env.DB.prepare('DELETE FROM sessions WHERE hub = ? OR account = ?').bind(hub, who.account!.id),
+  await env.DB.batch([...['devices', 'plays', 'sittings', 'subtitles', 'starts', 'fetches', 'watchlist_taps', 'heard_fields', 'quick', 'secrets', 'rows_keys', 'trakt_outbox', 'rows_cache', 'drift', 'sync', 'favs', 'hearts', 'drops', 'sent', 'level', 'foryou', 'foryou_sync', 'pick_days', 'notices', 'person_passkeys', 'pushes', 'notes_sent', 'requests_people', 'server_minutes', 'server_trouble', 'server_people', 'stream_counts', 'shared_lists', 'kept', 'kept_people', 'server_history', 'answers', 'together', 'together_people', 'together_plays', 'clips', 'circles', 'circle_members', 'circle_managers', 'circle_invites', 'circle_links', 'circle_gates', 'circle_seen', 'person_pins', 'addon_checks', 'versions', 'id_moves', 'people', 'groups', 'ops', 'passkey_challenges'].map(table => env.DB.prepare(`DELETE FROM ${table} WHERE hub = ?`).bind(hub)), env.DB.prepare('DELETE FROM sessions WHERE hub = ? OR account = ?').bind(hub, who.account!.id),
     env.DB.prepare("DELETE FROM passkey_challenges WHERE hub = '' AND owner = ?").bind(who.account!.id),
     env.DB.prepare('DELETE FROM hubs WHERE id = ?').bind(hub), env.DB.prepare('DELETE FROM passkeys WHERE account = ?').bind(who.account!.id), env.DB.prepare('DELETE FROM accounts WHERE id = ?').bind(who.account!.id)]);
   // Player apps stop reaching it at once, not when this copy of the Worker next looks the hub up.
@@ -2781,6 +2773,65 @@ async function pushed(env: Env, hub: string, origin: string, at: number) {
 }
 /* A sign-in renewed as it was used (whoIs): its cookie, sent again with the answer, lasts MONTH from now too. */
 const renewed = new WeakMap<Request, {name: string; token: string}>();
+/* Moving ids made from names to short codes, once (idmove.ts; learned:D-PE-15), by the hub's manager alone: scripts/move-ids.mjs
+   asks these in turn. GET: what there is to move, what was moved, whether the hub is down and whether the inventory knows every column.
+   POST with `do`: 'start' plans the new ids and turns the hub down; 'step' moves the next id, one batch, once the drain is over and the
+   background work's lease is the move's (`wait`: seconds to wait first); 'finish', once every one has moved, sweeps up anything written
+   under an old id meanwhile, has the setups saved again (the AIOStreams variants are by id) and turns the hub up; 'sweep' only the
+   sweep; 'on' and 'off' the switch by hand. `carry`: sealed values that do not open under the old id move as they are (else that id
+   stops, and says which). */
+export async function idsAction(env: Env, who: Who, method: string, body: Record<string, unknown>, after: (work: Promise<unknown>) => void) {
+  if (!who.account || who.person) bad(403, 'Only whoever runs the hub can move ids.');
+  const hub = who.hub.id, at = now(), schema = await schemaOf(env), gaps = schemaGaps(schema);
+  const status = async () => {
+    const {toMove, planned} = await planOf(env, hub), down = (await env.DB.prepare('SELECT down FROM hubs WHERE id = ?').bind(hub).first<{down: number}>())?.down ?? 0;
+    return {toMove, planned, down: isDown(down, at) ? down : 0, gaps, left: planned.some(one => one.moved) ? await leftovers(env, hub, schema) : []};
+  };
+  if (method === 'GET') return await status();
+  if (method !== 'POST') bad(405, 'Not allowed');
+  const what = String(body.do ?? ''), forget = () => {forgetSeats(hub); forgetTallies(); forgetHub(who.hub.code);};
+  if (what === 'on') {await env.DB.batch(downFor(env, hub, true)); forget(); return await status();}
+  if (what === 'off') {await env.DB.batch(upAgain(env, hub)); forget(); return await status();}
+  if (what === 'start') {
+    if (gaps.length) bad(409, `The move does not know these columns yet: ${gaps.join(', ')}`);
+    const planned = await planIds(env, hub); await env.DB.batch(downFor(env, hub, true)); forget();
+    return {planned: planned.map(one => ({kind: one.kind, old: one.old, new: one.new})), drain: drainOf(env)};
+  }
+  const sweep = async () => {
+    const moved: unknown[] = [];
+    for (const one of await leftovers(env, hub, schema)) {
+      const row = await env.DB.prepare('SELECT new FROM id_moves WHERE hub = ? AND kind = ? AND old = ?').bind(hub, one.kind, one.old).first<{new: string}>();
+      if (row) moved.push(await move(env, hub, one.kind, one.old, row.new, {carry: body.carry === true, sweep: true}, schema));
+    }
+    forget(); return {swept: moved, left: await leftovers(env, hub, schema)};
+  };
+  if (what === 'sweep') return await sweep();
+  if (what === 'step') {
+    const wait = await ready(env, hub);
+    if (wait < 0) bad(409, 'Turn the hub down first (start).');
+    if (wait > 0) return {wait};
+    await env.DB.batch(downFor(env, hub));
+    const next = await env.DB.prepare("SELECT kind, old, new FROM id_moves WHERE hub = ? AND moved = 0 ORDER BY kind = 'circle', planned, old LIMIT 1").bind(hub).first<{kind: Kind; old: string; new: string}>();
+    const left = async () => (await env.DB.prepare('SELECT count(*) AS n FROM id_moves WHERE hub = ? AND moved = 0').bind(hub).first<{n: number}>())?.n ?? 0;
+    if (!next) return {done: true, left: 0};
+    try {const got = await move(env, hub, next.kind, next.old, next.new, {carry: body.carry === true}, schema); forget(); return {moved: got, left: await left()};}
+    catch (error) {return {retry: true, kind: next.kind, old: next.old, why: (error as Error).message.slice(0, 200), left: await left()};}
+  }
+  if (what === 'finish') {
+    if ((await env.DB.prepare('SELECT count(*) AS n FROM id_moves WHERE hub = ? AND moved = 0').bind(hub).first<{n: number}>())?.n) bad(409, 'Some ids are still to move: step first.');
+    // What moved, as the run's record (the runner's report), read before the hub forgets it.
+    const swept = await sweep(), record = await status();
+    // The setups saved again by the background work (foryou.ts, catchUp), and now beside this answer: the AIOStreams variants are named by
+    // id. And the old ids forgotten: none is kept once the run is done (learned:D-PE-15). Only if something is still under an old id are
+    // they kept, so a `sweep` can take it up; the next finish forgets them.
+    await env.DB.batch([env.DB.prepare('DELETE FROM rows_cache WHERE hub = ? AND person = ? AND kind = ?').bind(hub, SETUPS_OWNER, SETUPS), ...upAgain(env, hub),
+      ...swept.left.length ? [] : [env.DB.prepare('DELETE FROM id_moves WHERE hub = ?').bind(hub)]]);
+    forget();
+    after(logged('ids moved: setups', syncInTurn(env, who.hub, '', 30, true)));
+    return {...swept, ...record, down: 0};
+  }
+  bad(400, 'Nothing to do');
+}
 export async function api(request: Request, env: Env, url: URL, ctx?: ExecutionContext): Promise<Response> {
   const answer = await routed(request, env, url, ctx), again = renewed.get(request);
   // (Not over an answer that sets that cookie itself: a sign-in or sign-out has the last word.)
@@ -2842,6 +2893,9 @@ async function routed(request: Request, env: Env, url: URL, ctx?: ExecutionConte
     // Starting a copy with no hub from a backup (backup.ts): behind the same setup code a new hub needs, and only into an empty copy.
     if (first === 'restore' && method === 'POST') {const got = await restore(request, env, second ?? '', body); return reply(got.answer, 200, got.account ? await startSession(env, request, {account: got.account}) : {});}
     const who = await whoIs(request, env);
+    // The hub's maintenance switch on (idmove.ts, DOWN): everything of the hub's waits, said as "back in a minute" (src/App.tsx), but the
+    // manager's own moving of ids (/api/hub/ids), which turns it on and off. Read with the hub row whoIs reads already.
+    if (who && isDown(who.hub.down) && !(first === 'hub' && second === 'ids' && who.account && !who.person)) return downAnswer(false);
     // The web app manifest (index.html): named after the hub whoever is signed in here belongs to, else the site's own name; added to a
     // Home Screen or installed, it opens on its own. Nothing else is in it.
     if (first === 'manifest' && method === 'GET') {
@@ -3147,6 +3201,7 @@ async function routed(request: Request, env: Env, url: URL, ctx?: ExecutionConte
     if (who.person) bad(403, 'Not allowed');
     // Public AIOMetadata servers' uptime, for the manager's server picker (uptime.ts): asked when it opens.
     if (first === 'uptime' && method === 'GET') return reply(await uptimeOf(env, who.hub.id));
+    if (first === 'hub' && second === 'ids') return reply(await idsAction(env, who, method, body, work => ctx?.waitUntil(work)));
     if (first === 'hub' && method === 'PUT') return await saved(saveHub(env, who, body));
     if (first === 'hub' && method === 'POST' && second === 'advanced') return reply(await advanced(request, env, who, body));
     if (first === 'hub' && method === 'POST' && second === 'extra') return reply(await hubExtra(env, who));

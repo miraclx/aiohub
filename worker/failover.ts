@@ -184,7 +184,7 @@ export async function failover(site: Env, time: number, every: number, full: boo
   const at = Math.floor(time / 1000), minute = Math.floor(at / 60) * 60;
   const marks = site.DB.prepare('SELECT hub, server, minute, count(*) AS n FROM server_people WHERE minute >= ? GROUP BY hub, server, minute').bind(minute - LATELY);
   const listed = (only: string) => site.DB.prepare(`SELECT h.id, h.data, h.version, k.items, (SELECT count(*) FROM secrets s WHERE s.hub = h.id AND s.kind = 'aiom') AS people, EXISTS (SELECT 1 FROM devices d WHERE d.hub = h.id AND d.seen >= ?1) AS used
-    FROM hubs h LEFT JOIN rows_cache k ON k.hub = h.id AND k.person = ?2 AND k.kind = ?3 WHERE (json_extract(h.data, '$.homesAlso[0].url') IS NOT NULL OR json_extract(h.data, '$.streamsAlso[0].url') IS NOT NULL)${only} ORDER BY h.id`);
+    FROM hubs h LEFT JOIN rows_cache k ON k.hub = h.id AND k.person = ?2 AND k.kind = ?3 WHERE (json_extract(h.data, '$.homesAlso[0].url') IS NOT NULL OR json_extract(h.data, '$.streamsAlso[0].url') IS NOT NULL) AND h.down <= unixepoch()${only} ORDER BY h.id`);
   let found: Marks, hubs: HubRow[], healths: Healths;
   if (full) {
     const [one, two, three] = await site.DB.batch([marks, listed('').bind(at - USED, HUB_OWNER, FAILOVER), healthQuery(site)]);

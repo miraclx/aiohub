@@ -1,7 +1,7 @@
 import {Fragment, useEffect, useRef, useState} from 'react';
 import type {FormEvent, KeyboardEvent, ReactNode} from 'react';
 import {QRCodeSVG} from 'qrcode.react';
-import {ACCENTS, SAMPLE, backgroundNotes, defaultAddons, startsOn, switchesOf, TROUBLE_QUIET, FOR_YOU_KINDS, said, budgetOf, shareLimit, KEEPS_ROWS, isPlace, orderOf, allServices, signUp, defaultRows, defaultSettings, groupRows, isTrakt, newPerson, placed, TRAKT_IDS, withKids, withForYou, START, anyChange, groupChanges, hubChanges, hubHome, ownChanges, placedAfter, whence, onceOn, quietOf, sharesOn, personRows, fromShare, linkedOf, needOf, waitingRows, resolve, slug, traktRows, pillOf, SHELF_TITLES, watchedReach, watchedTitles} from './data';
+import {ACCENTS, SAMPLE, backgroundNotes, defaultAddons, startsOn, switchesOf, TROUBLE_QUIET, FOR_YOU_KINDS, said, budgetOf, shareLimit, KEEPS_ROWS, isPlace, orderOf, allServices, signUp, defaultRows, defaultSettings, groupRows, isTrakt, newPerson, placed, TRAKT_IDS, withKids, withForYou, START, anyChange, groupChanges, hubChanges, hubHome, ownChanges, placedAfter, whence, onceOn, quietOf, sharesOn, personRows, fromShare, linkedOf, needOf, waitingRows, resolve, newGroupId, traktRows, pillOf, SHELF_TITLES, watchedReach, watchedTitles} from './data';
 import type {Accent, Circle, CircleTv, Device, Group, HomeChange, Hub, Level, Person, Settings} from './data';
 import {waitsOf} from './graph';
 import type {NodeId} from './graph';
@@ -760,7 +760,7 @@ export function PeoplePage(page: PageProps) {
     {grouping && <Sheet title="New group" onClose={() => setGrouping(false)}>
       <form className="stack" onSubmit={event => {
         event.preventDefault(); const text = name.trim(); if (!text) return;
-        let id = slug(text); while (hub.groups.some(item => item.id === id)) id += '-2';
+        const id = newGroupId(hub);
         const source = hub.groups.find(item => item.id === from);
         update(next => {next.groups.push({id, name: text, rows: null, home: source ? structuredClone(groupChanges(hub, source)) : [], settings: source ? structuredClone(source.settings) : {}});});
         setGrouping(false); toast(`${text} added`); go(`/group/${id}`);
@@ -1632,7 +1632,7 @@ function GroupView(page: PageProps & {id: string; tab: string; group: Group; mem
         <Setting title="Name"><NameField label="Group name" value={group.name} onSave={value => edit(target => {target.name = value;}, 'Renamed')}/></Setting>
         <Setting title="Pause playing" hint={group.paused ? `Nobody in ${group.name} can start anything. They can still browse and search. Something already playing runs to its end.` : 'Everyone in this group can still browse and search, but nothing new plays. Their history, settings and devices stay as they are.'}><Switch label="Pause playing for the group" checked={!!group.paused} onChange={value => edit(target => {target.paused = value;}, value ? `${group.name} is paused` : `${group.name} can play again`)}/></Setting>
         <DailyLimit {...props}/>
-        <Setting title="Make a copy" hint="A new group with the same Home, playback and sources. No people."><button type="button" className="ghost small" onClick={() => {let next = slug(`${group.name} copy`); while (hub.groups.some(item => item.id === next)) next += '-2'; update(draft => {draft.groups.push({id: next, name: `${group.name} copy`, rows: null, home: structuredClone(groupChanges(hub, group)), settings: structuredClone(group.settings)});}); toast('Group copied'); go(`/group/${next}/settings`);}}>Copy</button></Setting>
+        <Setting title="Make a copy" hint="A new group with the same Home, playback and sources. No people."><button type="button" className="ghost small" onClick={() => {const next = newGroupId(hub); update(draft => {draft.groups.push({id: next, name: `${group.name} copy`, rows: null, home: structuredClone(groupChanges(hub, group)), settings: structuredClone(group.settings)});}); toast('Group copied'); go(`/group/${next}/settings`);}}>Copy</button></Setting>
       </div>
       <button type="button" className="danger" disabled={!!members.length || hub.groups.length < 2} onClick={() => setRemoving(true)}>Remove this group</button>
       {hub.groups.length < 2 ? <p className="muted small">It’s the hub’s only group, and a hub needs one. Add another group first.</p> : !!members.length && <p className="muted small">Move or remove its people first.</p>}
@@ -2791,7 +2791,7 @@ export function SetupPage({hub, go, update, toast, live, signedIn, needCode, lin
     </form>}
     {at === 'First person' && <form className="stack" onSubmit={event => {
       event.preventDefault(); const text = first.trim(); if (!text) return;
-      const group: Group = {id: slug(groupName) === 'person' ? 'family' : slug(groupName), name: groupName.trim() || 'Family', rows: null, settings: {}};
+      const group: Group = {id: newGroupId(hub), name: groupName.trim() || 'Family', rows: null, settings: {}};
       const person = newPerson({...hub, people: []}, text, group.id);
       const finish = () => {
         update(next => {

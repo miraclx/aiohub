@@ -437,8 +437,7 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](../c
   (`POST /api/circles/:id/order`), rotates the password (username stays, gates and circle devices are revoked), renames, leaves or deletes.
   Its username follows its name (learned:D-PE-14): a rename (`PUT /api/circles/:id`, answering the new `username`) makes it `circle-`
   and the new name, unique among the hub's circles and people (with a short code after it where that is taken), and the old one
-  stops signing a TV in at once. TVs signed in keep their tokens. A circle whose username is still an earlier name's is brought in line once, on the next
-  read of the hub's circles (`circlesInLine`), the same way.
+  stops signing a TV in at once. TVs signed in keep their tokens.
   When a member leaves or is removed their circle device rows become 30-day picker gates instead of being deleted, so the affected device
   keeps roster/picker answers (`/AIOStreams/Users`, `/AIOStreams/Token`, `/Users/Me` and empty GETs/204 writes) and stays in the circle
   picker instead of signing out, while other members' devices and gates are untouched. A member's own sign-outs (Sign out on a device,

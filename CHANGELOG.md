@@ -36,6 +36,11 @@ Newest first. Dates are the commit dates on `main`.
   together and only you see it, so a source that finds nothing for your hub is plain to see. Counting began on 25 December, so for
   now each line starts “Since 25 Dec”. The hub’s own sources lose their old notes (“The widest reach…”) for a plain line of what each
   is, such as “Torrent sources, played through TorBox.”; a source you added keeps its own description. learned:D-AD-4.
+- Everyone, every circle and every group on a hub is now known inside it by a short code that says nothing about them, the ones
+  added before included: their ids were made from the names they were added under, and are moved to codes once, by whoever runs the
+  hub, in a few minutes with the hub paused (`node scripts/move-ids.mjs <your site>`). Meanwhile apps are told to wait a moment and the
+  site says “Back in a minute”. Sign-ins, apps, passkeys, circles and TVs carry on as before. Page addresses change to the codes, and
+  an address from before leads nowhere: open the page again from the site. A new group gets a code too. learned:D-PE-15.
 - Two TVs that report the same device can no longer sign each other out of a circle. Some apps tell the hub they are the same device
   from every install, and a profile picked on one TV could have taken over another TV of the circle, or your own app signing in could
   have signed a shared TV out. Each TV of a circle is now known by its own sign-in to it, so picking, switching and going back to the

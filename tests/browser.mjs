@@ -280,6 +280,15 @@ for (let n = 0; n < 100 && !adaMade; n++) await owner.waitForTimeout(100);
 assert.match(adaMade, /^[abcdefghjkmnpqrstuvwxyz23456789]{6}$/, 'a short code: nothing of her name'); assert.equal(new URL(owner.url()).hash, `#/person/${adaMade}/settings`, 'her page is at it');
 const code = owner.locator('.share-text code'); await assert.doesNotReject(code.filter({hasText: '/#/join/i'}).waitFor());
 const link = await code.textContent(); await shot(owner, '3-person-settings');
+// Her group, made with her, has a short code for an id too (src/data.ts, newGroupId; learned:D-PE-15). The rest of this flow reads it
+// as 'family', as a hub from before had its groups: the hub's own move run the other way gives it that id, sealed values and all
+// (tests/entry.ts, 'as-before'), before the page loads again below.
+{
+  const [{id: hubId, grp}] = sqlLocal(`SELECT p.hub AS id, p.grp FROM people p WHERE p.id = 'ada'`)[0].results;
+  assert.match(grp, /^[abcdefghjkmnpqrstuvwxyz23456789]{6}$/, 'a new group’s id is a short code: nothing of its name');
+  const back = await fetch(`${BASE}/api/__test/idmove`, {method: 'POST', body: JSON.stringify({hub: hubId, do: 'as-before', kind: 'group', id: grp, to: 'family'})});
+  assert.equal(back.status, 200, await back.clone().text());
+}
 // A refresh shows the same thing: it was saved, not just drawn. (Her page is under 'ada' from here, as above.)
 await owner.unroute('**/api/**', sentAsAda); await owner.goto(BASE + '/#/person/ada/settings');
 await owner.reload(); await owner.getByRole('heading', {name: 'Ada', exact: true}).waitFor(); assert.equal(await owner.locator('.share-text code').filter({hasText: '/#/join/i'}).textContent(), link);

@@ -3846,9 +3846,8 @@ test('profile circles: a gate credential lists only its people, a person PIN is 
   }
 });
 /* Names and ids (owner, 26 Dec: learned:D-PE-14): a circle's app username follows its name, as a person's does, and the one it had
-   stops working at once; TVs signed in hold tokens, which a rename never touches; a circle from before is brought in line once; and a
-   new circle's id is a short code. */
-test('a circle’s app username follows its name: its new one signs a TV in, the old one at once no more, its TVs stay signed in, a name taken gets a code after it, a circle from before is brought in line once, and its id is opaque', async () => {
+   stops working at once; TVs signed in hold tokens, which a rename never touches; and a new circle's id is a short code. */
+test('a circle’s app username follows its name: its new one signs a TV in, the old one at once no more, its TVs stay signed in, a name taken gets a code after it, and its id is opaque', async () => {
   const at = `/h/${hub.code}`, adaJf = sql("SELECT jf FROM people WHERE id = 'ada'")[0].jf, made = [];
   const call = async (method, path, body, token, device) => {const got = await fetch(`${BASE}${at}${path}`, {method, headers: {'content-type': 'application/json', authorization: `MediaBrowser Client="AIOStreams", Device="TV", DeviceId="${device}"${token ? `, Token="${token}"` : ''}`}, body: body === undefined ? undefined : JSON.stringify(body)}); return {status: got.status, body: await got.json().catch(() => null)};};
   const circleOf = async id => (await owner('GET', '/api/state')).body.hub.circles.find(circle => circle.id === id);
@@ -3879,14 +3878,6 @@ test('a circle’s app username follows its name: its new one signs a TV in, the
     assert.deepEqual((await owner('PUT', `/api/circles/${circle.id}`, {name: 'Lantern Room'})).body, {username: 'circle-lantern-room'});
     assert.deepEqual((await owner('PUT', `/api/circles/${circle.id}`, {name: 'Harbour Room'})).body, {username: 'circle-harbour-room'});
     assert.equal((await call('GET', '/Users/Me', undefined, picked.body.AccessToken, 'names-tv-1')).status, 200, 'still signed in');
-    // A circle from before usernames followed names (its username from an earlier name) is brought in line once, on the next read of
-    // the circles, as a rename would: the old username lets no one in, and its TVs stay signed in.
-    sql(`UPDATE circles SET login = 'circle-an-older-name' WHERE id = '${circle.id}'`);
-    const lined = await circleOf(circle.id); assert.equal(lined.username, 'circle-harbour-room');
-    assert.equal(sql(`SELECT login FROM circles WHERE id = '${circle.id}'`)[0].login, 'circle-harbour-room');
-    assert.equal((await call('POST', '/Users/AuthenticateByName', {Username: 'circle-an-older-name', Pw: password}, undefined, 'names-tv-6')).status, 401);
-    assert.equal((await call('GET', '/Users/Me', undefined, picked.body.AccessToken, 'names-tv-1')).body.Id, adaJf);
-    assert.equal((await circleOf(circle.id)).username, 'circle-harbour-room', 'once: read again, nothing changes');
     assert.equal((await owner('DELETE', `/api/circles/${circle.id}`)).status, 200); made.pop();
   } finally {
     for (const id of made) await owner('DELETE', `/api/circles/${id}`).catch(() => {});
@@ -4684,6 +4675,129 @@ test('removing a person removes their sign-in', async () => {
   assert.deepEqual((await client()('POST', '/api/join', {token: link})).body, {gone: true});
   // Their passkeys went with them: none is kept, and the one that worked a moment ago signs nobody in.
   assert.equal(sql('SELECT count(*) AS n FROM person_passkeys')[0].n, 0); assert.equal((await adaKey.use()).status, 403);
+});
+// Just before the hub is deleted: it moves every id of the hub the tests built (worker/idmove.ts; learned:D-PE-15), so nothing after it
+// may lean on one.
+test('ids made from names move to codes once: the hub down meanwhile, each one moved whole with its sealed values, nothing left under an old one', async () => {
+  const H = sql('SELECT id FROM hubs')[0].id, at = `/h/${hub.code}`, q = text => String(text).replaceAll("'", "''"), time = Math.floor(Date.now() / 1000);
+  // A circle the manager runs, made now and so given a code, then given an id from before as one made before codes would have.
+  if (!sql(`SELECT 1 FROM circles WHERE hub = '${H}'`).length) assert.equal((await owner('POST', '/api/circles', {name: 'Front room'})).status, 200);
+  const code = /^[a-hj-km-np-z2-9]{6}$/, made = sql(`SELECT id FROM circles WHERE hub = '${H}' ORDER BY id`)[0].id;
+  if (code.test(made)) {
+    const back = await fetch(`${BASE}/api/__test/idmove`, {method: 'POST', body: JSON.stringify({hub: H, do: 'as-before', kind: 'circle', id: made, to: 'front-room'})});
+    assert.equal(back.status, 200, await back.clone().text());
+  }
+  // (Only the ids from before move: one made now is a code already.)
+  const people = sql(`SELECT id FROM people WHERE hub = '${H}' ORDER BY id`).map(row => row.id).filter(id => !code.test(id)), circles = sql(`SELECT id FROM circles WHERE hub = '${H}' ORDER BY id`).map(row => row.id).filter(id => !code.test(id));
+  const groups = sql(`SELECT id FROM groups WHERE hub = '${H}' ORDER BY id`).map(row => row.id).filter(id => !code.test(id)), all = people.length + groups.length + circles.length;
+  // Where a group's id sits, before: each person's group, the groups' order, and the group's own setups and kept rows ('#g:<id>').
+  const grpBefore = Object.fromEntries(sql(`SELECT id, grp FROM people WHERE hub = '${H}'`).map(row => [row.id, row.grp])), orderBefore = JSON.parse(sql(`SELECT data FROM hubs WHERE id = '${H}'`)[0].data).order ?? [];
+  const groupOwned = () => sql(`SELECT owner, kind FROM secrets WHERE hub = '${H}' AND owner LIKE '#g:%' UNION ALL SELECT person, kind FROM rows_cache WHERE hub = '${H}' AND person LIKE '#g:%' ORDER BY 1, 2`).map(row => `${row.owner} ${row.kind}`);
+  assert.ok(groups.length, 'a group from before');
+  // (And a kept preview of its own, so a group's '#g:' key is there to move in every run.)
+  query(`INSERT INTO rows_cache (hub, person, kind, at, items) VALUES ('${H}', '#g:${groups[0]}', 'preview:idmove', ${Math.floor(Date.now() / 1000)}, '{}') ON CONFLICT (hub, person, kind) DO NOTHING`);
+  const groupOwnedBefore = groupOwned();
+  // (P2: a second person when there is one; the test before took one away.)
+  const [P] = people, P2 = people[1] ?? P, C = circles[0];
+  // What product code opens from their sealed values, before: a person's app sign-in details and a circle's password.
+  const signinBefore = (await owner('GET', `/api/people/${P}/signin`)).body, circleBefore = (await owner('GET', `/api/circles/${C}/credentials`)).body;
+  const devicesBefore = Object.fromEntries(sql(`SELECT person, count(*) AS n FROM devices WHERE hub = '${H}' GROUP BY person`).map(row => [row.person, row.n]));
+  const sealedBefore = await (await fetch(`${BASE}/api/__test/sealed`)).json();
+  for (const [where, {fails}] of Object.entries(sealedBefore)) assert.equal(fails, 0, `${where}: every sealed value opens before`);
+  // An id inside a value, in each place one is kept so: a notification's key, a watch session's line, a year's together, the hub's
+  // notifications kept, the brakes, a kept answer, a setup in the making. And a stored value of P's that never opened (`junk`).
+  query(`INSERT INTO notes_sent (hub, person, kind, key, title, body, at) VALUES ('${H}', '${P}', 'test', 'circle-in ${C} ${P}', 't', 'b', ${time});
+    INSERT INTO together (id, hub, starter, started, said) VALUES ('tg-idmove', '${H}', '${P}', ${time}, '${P}' || char(10) || 'screen' || char(10) || 'item' || char(10) || 'show');
+    INSERT INTO years (hub, person, year, facts) VALUES ('${H}', '${P2}', 1999, '{"together":[{"id":"${P}","n":2}],"n":1}');
+    INSERT INTO rows_cache (hub, person, kind, at, items) VALUES ('${H}', '#hub', 'needs', ${time}, '{"told":{"${P} paused TV":1}}') ON CONFLICT (hub, person, kind) DO UPDATE SET items = excluded.items;
+    INSERT OR REPLACE INTO attempts (key, count, reset) VALUES ('mint:${H}:${P}', 1, ${time + 600}), ('circle-pin:${H}:${C}:${P}', 1, ${time + 600});
+    INSERT INTO answers (hub, id, recipe, at, body) VALUES ('${H}', '${P}/test:1', 1, ${time}, '{}');
+    INSERT INTO ops (hub, kind, target, state, created, updated) VALUES ('${H}', 'create-test', '${P}@example.org', 'requested', ${time}, ${time});
+    INSERT INTO secrets (hub, owner, kind, value) VALUES ('${H}', '${P}', 'junk', 'v1.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA')`);
+  // What there is to move: every person and circle, none planned yet, and the inventory knows every column named as an id would be.
+  const said = (await owner('GET', '/api/hub/ids')).body;
+  assert.deepEqual(said.gaps, []); assert.deepEqual(said.planned, []);
+  assert.deepEqual(said.toMove.map(one => `${one.kind}/${one.old}`).sort(), [...people.map(id => `person/${id}`), ...groups.map(id => `group/${id}`), ...circles.map(id => `circle/${id}`)].sort());
+  assert.equal((await owner('POST', '/api/hub/ids', {do: 'step'})).status, 409, 'nothing moves before the hub is down');
+  const started = (await owner('POST', '/api/hub/ids', {do: 'start'})).body, map = Object.fromEntries(started.planned.map(one => [`${one.kind}/${one.old}`, one.new]));
+  assert.equal(started.planned.length, all);
+  for (const id of Object.values(map)) assert.match(id, /^[abcdefghjkmnpqrstuvwxyz23456789]{6}$/);
+  assert.equal(new Set(Object.values(map)).size, started.planned.length, 'each new id its own');
+  // Down: the site says "back in a minute", the apps are told to wait and ask again, and the background work does not start.
+  const site = await owner('GET', '/api/state'); assert.equal(site.status, 503); assert.equal(site.body.down, true);
+  const app = await fetch(`${BASE}${at}/System/Info/Public`); assert.equal(app.status, 503); assert.equal(app.headers.get('retry-after'), '30'); assert.equal(app.headers.get('x-hub-down'), '1');
+  const lease = () => JSON.stringify(sql("SELECT count, token FROM runs WHERE job = 'cron'"));
+  const leaseBefore = lease(); await fetch(`${BASE}/cdn-cgi/handler/scheduled?cron=${encodeURIComponent('*/5 * * * *')}&time=${Date.now()}`).then(answer => answer.text()); await idle();
+  assert.equal(lease(), leaseBefore, 'no run of the background work while the hub is down');
+  // Every table's rows, once nothing else writes: the same after every move.
+  const counts = () => Object.fromEntries(sql("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE '\\_cf\\_%' ESCAPE '\\' AND name NOT LIKE 'sqlite\\_%' ESCAPE '\\' AND name NOT IN ('runs', 'd1_migrations')").map(({name}) => [name, sql(`SELECT count(*) AS n FROM ${name}`)[0].n]));
+  const before = counts();
+  // Step by step: the drain first, then one id a step. P's stored value that never opened stops P (nothing of P's moved), until it is carried as it is.
+  let step, stopped = 0, moved = 0;
+  for (let n = 0; n < 200; n++) {
+    step = (await owner('POST', '/api/hub/ids', {do: 'step', ...(stopped ? {carry: true} : {})})).body;
+    if (step.wait) {await new Promise(done => setTimeout(done, step.wait * 1000)); continue;}
+    if (step.done) break;
+    assert.ok(!step.retry, JSON.stringify(step));
+    if (step.moved.stopped) {assert.equal(step.moved.old, P); assert.deepEqual(step.moved.stopped, ['secrets junk']); assert.equal(sql(`SELECT moved FROM id_moves WHERE hub = '${H}' AND kind = 'person' AND old = '${P}'`)[0].moved, 0); stopped++; continue;}
+    moved++; if (step.moved.old === P) assert.equal(step.moved.carried, 1);
+  }
+  assert.equal(step.done, true); assert.equal(stopped, 1); assert.equal(moved, all);
+  assert.deepEqual(counts(), before, 'every table holds as many rows as before');
+  const moveTo = id => map[`group/${id}`] ?? id;
+  // A group's id: in each person's group, the groups' order, and its setups and kept rows, under the new one.
+  assert.deepEqual(Object.fromEntries(sql(`SELECT id, grp FROM people WHERE hub = '${H}'`).map(row => [row.id, row.grp])), Object.fromEntries(Object.entries(grpBefore).map(([id, grp]) => [map[`person/${id}`] ?? id, moveTo(grp)])));
+  assert.deepEqual(JSON.parse(sql(`SELECT data FROM hubs WHERE id = '${H}'`)[0].data).order ?? [], orderBefore.map(moveTo));
+  assert.deepEqual(groupOwned().sort(), groupOwnedBefore.map(line => line.replace(/^#g:(\S+)/, (_, id) => `#g:${moveTo(id)}`)).sort());
+  // Every sealed value opens under its new binding, as many as before (the one that never opened, carried as it was, aside).
+  query(`DELETE FROM secrets WHERE hub = '${H}' AND kind = 'junk'`);
+  const sealedMoved = await (await fetch(`${BASE}/api/__test/sealed`)).json();
+  for (const [where, {opens, fails}] of Object.entries(sealedMoved)) {assert.equal(fails, 0, `${where}: every sealed value opens after`); assert.equal(opens, sealedBefore[where].opens, `${where}: as many as before`);}
+  // Work under way wrote under an old id meanwhile: the finish sweeps it up.
+  query(`INSERT INTO plays (hub, person, item, title, updated) VALUES ('${H}', '${P}', 'straggler', 'Late Note', ${time})`);
+  const finished = (await owner('POST', '/api/hub/ids', {do: 'finish'})).body;
+  assert.deepEqual(finished.swept.map(one => one.old), [P]); assert.deepEqual(finished.left, []); assert.equal(finished.down, 0);
+  // The finish answers with what moved (the runner's report), and the hub keeps no old id after it: the run's plan is emptied.
+  assert.equal(finished.planned.length, all); assert.deepEqual(sql(`SELECT count(*) AS n FROM id_moves WHERE hub = '${H}'`)[0].n, 0);
+  assert.equal(sql(`SELECT person FROM plays WHERE hub = '${H}' AND item = 'straggler'`)[0].person, map[`person/${P}`]);
+  await idle();
+  // Nothing anywhere names an old id: no column holds one whole or as a JSON string (but usernames, made from names, and the record itself).
+  const olds = [...people, ...groups, ...circles], hits = [];
+  for (const {name} of sql("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE '\\_cf\\_%' ESCAPE '\\' AND name NOT LIKE 'sqlite\\_%' ESCAPE '\\' AND name NOT IN ('id_moves', 'd1_migrations')")) {
+    const columns = sql(`SELECT name FROM pragma_table_info('${name}')`).map(row => row.name).filter(column => !['people.login', 'circles.login'].includes(`${name}.${column}`));
+    // (A statement a column, all of a table's in one call: one for every column at once is deeper than the database parses.)
+    const ids = q(JSON.stringify(olds)), found = query(columns.map(column => `SELECT count(*) AS n FROM ${name} t, json_each('${ids}') j WHERE t."${column}" = j.value OR instr(t."${column}", '"' || j.value || '"') > 0`).join(';\n'));
+    found.forEach((result, n) => {if (result.results[0].n) hits.push(`${name}.${columns[n]}: ${result.results[0].n}`);});
+  }
+  assert.deepEqual(hits, []);
+  // Each place an id sat inside a value holds the new one.
+  const p = map[`person/${P}`], c = map[`circle/${C}`];
+  assert.equal(sql(`SELECT key FROM notes_sent WHERE hub = '${H}' AND kind = 'test'`)[0].key, `circle-in ${c} ${p}`);
+  assert.equal(sql("SELECT said FROM together WHERE id = 'tg-idmove'")[0].said.split('\n')[0], p);
+  assert.equal(JSON.parse(sql(`SELECT facts FROM years WHERE hub = '${H}' AND year = 1999`)[0].facts).together[0].id, p);
+  assert.deepEqual(Object.keys(JSON.parse(sql(`SELECT items FROM rows_cache WHERE hub = '${H}' AND person = '#hub' AND kind = 'needs'`)[0].items).told), [`${p} paused TV`]);
+  assert.deepEqual(sql(`SELECT key FROM attempts WHERE key LIKE 'mint:%' OR key LIKE 'circle-pin:%' ORDER BY key`).map(row => row.key).filter(key => key.endsWith(`:${p}`)), [`circle-pin:${H}:${c}:${p}`, `mint:${H}:${p}`]);
+  assert.equal(sql(`SELECT id FROM answers WHERE hub = '${H}' AND id LIKE '%/test:1'`)[0].id, `${p}/test:1`);
+  assert.equal(sql(`SELECT target FROM ops WHERE hub = '${H}' AND kind = 'create-test'`)[0].target, `${p}@example.org`);
+  // Still every one opens once the setups were saved again under the new ids, and product code opens the same.
+  for (const [where, {fails}] of Object.entries(await (await fetch(`${BASE}/api/__test/sealed`)).json())) assert.equal(fails, 0, `${where}: every sealed value opens after the setups were saved again`);
+  assert.deepEqual((await owner('GET', `/api/people/${p}/signin`)).body, signinBefore, 'their app sign-in details, opened under the new id');
+  assert.deepEqual((await owner('GET', `/api/circles/${c}/credentials`)).body, circleBefore, 'the circle’s password, opened under the new id');
+  // The hub up, everyone there under their new id, with their devices, their circles' members among them. An old id is retired: it
+  // finds no one, and nothing says what it became (learned:D-PE-15).
+  const state = (await owner('GET', '/api/state')).body.hub;
+  assert.ok(state.people.every(one => code.test(one.id))); assert.ok(state.groups.every(one => code.test(one.id)));
+  for (const id of people) {assert.ok(state.people.some(one => one.id === map[`person/${id}`])); assert.ok(!state.people.some(one => one.id === id));}
+  assert.deepEqual(Object.fromEntries(sql(`SELECT person, count(*) AS n FROM devices WHERE hub = '${H}' GROUP BY person`).map(row => [row.person, row.n])), Object.fromEntries(Object.entries(devicesBefore).map(([id, n]) => [map[`person/${id}`] ?? id, n])));
+  for (const circle of state.circles ?? []) for (const member of circle.members) assert.ok(state.people.some(one => one.id === member.id));
+  assert.equal(state.moved, undefined); assert.notEqual((await owner('GET', `/api/people/${P}/signin`)).status, 200); assert.notEqual((await owner('GET', `/api/circles/${C}/credentials`)).status, 200);
+  assert.equal((await fetch(`${BASE}${at}/System/Info/Public`)).status, 200);
+  // A second run finds nothing to move.
+  const again = (await owner('GET', '/api/hub/ids')).body; assert.deepEqual(again.toMove, []); assert.deepEqual(again.left, []);
+  assert.deepEqual((await owner('POST', '/api/hub/ids', {do: 'start'})).body.planned, []);
+  assert.equal((await owner('POST', '/api/hub/ids', {do: 'off'})).body.down, 0);
+  // Whoever is not the hub's manager cannot.
+  assert.equal((await stranger('GET', '/api/hub/ids')).status, 401);
 });
 test('deleting the hub also removes its setups: the one on AIOStreams, and every one on AIOMetadata', async () => {
   assert.deepEqual((await owner('POST', '/api/sync', {})).body, {state: 'ok'});

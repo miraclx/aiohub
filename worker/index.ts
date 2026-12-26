@@ -52,14 +52,15 @@ export default {
     // under the lease: the run it would wait for can take minutes.
     const every = minutely && everyMinute(env) ? 60_000 : FIVE_MINUTES;
     if (minutely && every === FIVE_MINUTES && Math.floor(time / 60_000) % 5) {ctx.waitUntil(failover(env, time, every, false).catch(error => console.error('failover', plain(error))).then(() => logged('reads', flush(env)))); return;}
-    // Each run is counted, for the Hub page, as it takes the lease: a run that finds it held ends here, uncounted. Every step (steps.ts) has
+    // Each run is counted, for the Hub page, as it takes the lease: a run that finds it held ends here, uncounted. So does a run while a
+    // hub's maintenance switch is on (idmove.ts, DOWN): the lease is not taken then, and a move of ids holds it while it runs. Every step (steps.ts) has
     // its own row under Hub, Status, Background work (Background in src/pages.tsx): a step added to the list gets one there too.
     // With it, which steps threw when they were last tried (`step`, below), and when each time-sensitive step last had nothing waiting
     // (util.ts, IDLE_AT).
     const token = crypto.randomUUID();
     let idle: Record<string, number> = {};
-    const counted: Promise<Map<string, {at: number; count: number}> | null> = env.DB.batch([env.DB.prepare(`INSERT INTO runs (job, at, count, since, until, token) VALUES ('cron', ?1, 1, ?1, ?1 + ${LEASE}, ?2) ON CONFLICT (job) DO UPDATE SET at = excluded.at, count = CASE WHEN runs.since IS NULL THEN 1 ELSE runs.count + 1 END, since = coalesce(runs.since, excluded.at), until = excluded.until, token = excluded.token
-      WHERE runs.until < excluded.at RETURNING token`).bind(now(), token),
+    const counted: Promise<Map<string, {at: number; count: number}> | null> = env.DB.batch([env.DB.prepare(`INSERT INTO runs (job, at, count, since, until, token) SELECT 'cron', ?1, 1, ?1, ?1 + ${LEASE}, ?2 WHERE NOT EXISTS (SELECT 1 FROM hubs WHERE down > ?1) ON CONFLICT (job) DO UPDATE SET at = excluded.at, count = CASE WHEN runs.since IS NULL THEN 1 ELSE runs.count + 1 END, since = coalesce(runs.since, excluded.at), until = excluded.until, token = excluded.token
+      WHERE runs.until < excluded.at AND NOT EXISTS (SELECT 1 FROM hubs WHERE down > excluded.at) RETURNING token`).bind(now(), token),
       env.DB.prepare("SELECT job, at, count FROM runs WHERE job >= ?1 AND job < ?1 || 'zzzz'").bind(FAILED), env.DB.prepare("SELECT items FROM rows_cache WHERE hub = '#site' AND person = '#hub' AND kind = ?").bind(IDLE_AT)]).then(([took, got, stamps]) => {
       if ((took.results as {token: string}[])[0]?.token !== token) return null;
       try {const kept = JSON.parse((stamps.results as {items: string}[])[0]?.items ?? '{}') as unknown; if (kept && typeof kept === 'object') idle = kept as Record<string, number>;} catch {/* none kept */}

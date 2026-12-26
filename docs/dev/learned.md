@@ -1479,21 +1479,52 @@ notifications, GR the source graph, AD stream addons, TS the test suite, VR the 
     them, and a rename never changes it.
   - A person's page and a group's are at their id (#/person/<id>, #/group/<id>), never at a name, so an address stays the same through
     a rename, with no names in it and no ties to break. People and circles from before keep their ids, name-shaped, in their addresses
-    until a migration of its own gives them codes (their ids are keys in every table and seal secrets). An address that is no one's
-    says so plainly. Where a name is wanted in place of someone no longer here, the page says "Someone removed", never their id.
+    until a migration of its own gives them codes (their ids are keys in every table and seal secrets; learned:D-PE-15). An address
+    that is no one's says so plainly. Where a name is wanted in place of someone no longer here, the page says "Someone removed", never
+    their id.
   - A circle's app username, which a person types on a TV, follows its name, as a person's app login does: renamed, it becomes
     `circle-` and the new name, unique among the hub's circles and people (a short code after it where that is taken). The one it had
     stops working at once, as a person's old login does: whoever has it asks the hub for the new one (the owner, 26 Dec, overruling a
     30-day grace for the old username first built: "let them consult the hub for the real/new thing, we're pre-prod"). TVs already
     signed in stay signed in: their tokens are by the circle's id, never its username. Whoever sees the circle's login sees the new
     username.
-  - A circle from before whose username is still an earlier name's is brought in line once, on the first read of the hub's circles
-    after this, exactly as a rename: its old username stops working, and no TV is signed out.
+  - A circle from before whose username still carried an earlier name was brought in line once, as a rename, on the first read of
+    the hub's circles after this shipped; that catch-up (a write inside a read) was taken out once it had run on the hub.
 - Code: `worker/keys.ts` (newKey), `worker/util.ts` (newCode), `src/data.ts` (newPerson), `src/pages.tsx` (CircleSheet, PersonPage,
-  GroupPage), `worker/api.ts` (circleLogin, renamedLogin, circlesInLine), `tests/api.test.mjs`, `tests/browser.mjs`
+  GroupPage), `worker/api.ts` (circleLogin, renamedLogin), `tests/api.test.mjs`, `tests/browser.mjs`
 - Home: [features.md](features.md), People and limits and Profile circles; [first-day.md](../first-day.md), A TV the family shares;
   [running-your-hub.md](../running-your-hub.md), Adding people.
 
+### D-PE-15 Ids identify, never describe; the ones made from names moved once, and retired
+- Decided: 26 Dec, by the owner. Groups included, old ids retired outright and none kept after the run, the same day.
+- Reason: a person's, circle's or group's id was a slug of the name it was added under, and it sat everywhere: in every table that
+  holds it, in the binding each sealed value is locked under, and in the variant ids the hub gives AIOStreams. A person renamed long
+  ago was still keyed by their first name; a circle named for one person's TV and now the household's still said so. An id should
+  identify someone and say nothing about them.
+- Rule: a person's, circle's or group's id is a six-character code from the hub code's letters (`newKey`), unique in the hub, and
+  the address of their page. The ids from before that describe (any id not of that shape, or one that is the name's slug) are moved
+  once, by whoever runs the hub, in a short maintenance window ([idmove.md](idmove.md)):
+  - The hub goes down (`hubs.down`, which lapses by itself ten minutes after the last step): player apps get 503 with Retry-After 30,
+    the site shows "Back in a minute" and loads afresh after, the background work does not start, and failover leaves the hub alone.
+    Work already under way gets 75 seconds to finish, and the move holds the background work's lease until it is done.
+  - Each id moves in one batch: every column that holds it, every value it sits inside, and every sealed value, opened with the old
+    binding, sealed with the new one and opened again before anything is sent. The batch ends with a check that undoes it whole if
+    anything of the old id is left, so each one is moved whole or untouched, and a run cut short carries on where it was. A sealed
+    value that never opened stops that id, until whoever runs it says to carry it as it is.
+  - A column named as an id would be that the move does not know stops it before it starts.
+  - After the last id: anything written under an old id meanwhile is swept up, the setups are saved again (AIOStreams' variants are
+    named by id; until then a moved person's streams go through the hub's own setup), and the hub comes back up.
+  - Then an old id is retired and forgotten: no redirect, no alias, nothing that looks anyone up by it, and the hub keeps none. A
+    link from before finds no one, and says so as any address that is no one's does. `id_moves` holds the run's plan only while it
+    runs and is emptied at its finish; the runner's report (private) and the backup taken before the run are the record.
+  - A passkey made before still signs its person in: it is found by its own id. Its handle on the phone was made from the old id, and
+    a new one is made from the current id, so one removed and added again on the same phone sits beside the old entry (accepted).
+  - Usernames stay as they are: they follow names on purpose.
+- Code: `worker/idmove.ts`, `worker/keys.ts`, `worker/api.ts` (idsAction, whoIs), `worker/front.ts` (front), `worker/index.ts`,
+  `worker/failover.ts`, `worker/streams.ts`, `worker/rows.ts`, `worker/backup.ts`, `src/App.tsx`, `src/live.ts`, `src/data.ts`
+  (newGroupId), `src/pages.tsx`, `migrations/0119_id_moves.sql`, `scripts/move-ids.mjs`, `tests/api.test.mjs`, `tests/entry.ts`,
+  `tests/plans.mjs`
+- Home: [idmove.md](idmove.md).
 
 ## Player state and pictures
 

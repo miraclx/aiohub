@@ -26,7 +26,10 @@ import {marked} from '../worker/graph';
 import {forgetPause} from '../worker/trakt';
 import {yearStep, yearTold} from '../worker/year';
 import {heardNow} from '../src/data';
-import {readSittings} from '../worker/api';
+import {idsAction, readSittings} from '../worker/api';
+import type {Who} from '../worker/api';
+import {move} from '../worker/idmove';
+import {unb64, unsealBytes} from '../worker/util';
 import type {Heard} from '../src/data';
 // Every error the Worker logs (console.error: worker/util.ts, logged), kept for /api/__test/errors as well as printed, so a test can say
 // a run of reports logged none.
@@ -96,6 +99,34 @@ export default {
       const {hub, person, at} = await request.json() as {hub: string; person: string; at: number};
       const rows = await readSittings(env, hub, Math.floor(Date.now() / 1000), at, {people: [person], groups: []}) as unknown as (Heard & Record<string, unknown>)[];
       return Response.json(rows.map(row => ({...row, on: heardNow(row, at)})));
+    }
+    // Whether every sealed value in the database opens under the binding it is read with (worker/util.ts, seal; worker/idmove.ts, which
+    // moves them), by where it is kept: how many open and how many do not. Nothing of what they hold.
+    if (url.pathname === '/api/__test/sealed' && request.method === 'GET') {
+      const [secrets, pushes, history, cached, circles] = await env.DB.batch([env.DB.prepare('SELECT hub, owner, kind, value FROM secrets'), env.DB.prepare('SELECT hub, person, session, value FROM pushes'),
+        env.DB.prepare('SELECT hub, person, body FROM server_history WHERE body IS NOT NULL'), env.DB.prepare("SELECT hub, person, kind, items FROM rows_cache WHERE substr(items, 1, 3) = 'v1.'"),
+        env.DB.prepare("SELECT hub, id, shown FROM circles WHERE substr(shown, 1, 3) = 'v1.'")]);
+      const out: Record<string, {opens: number; fails: number}> = {}, text = (value: string) => value.startsWith('v1.') ? unb64(value.slice(3)) : new Uint8Array();
+      const tally = async (where: string, binding: string, bytes: Uint8Array) => {const one = out[where] ??= {opens: 0, fails: 0}; if (await unsealBytes(env, binding, bytes)) one.opens++; else one.fails++;};
+      for (const row of secrets.results as {hub: string; owner: string; kind: string; value: string}[]) await tally('secrets', `${row.hub}/${row.owner}/${row.kind}`, text(row.value));
+      for (const row of pushes.results as {hub: string; person: string; session: string; value: string}[]) await tally('pushes', `${row.hub}/${row.person}/push/${row.session}`, text(row.value));
+      for (const row of history.results as {hub: string; person: string; body: ArrayBuffer | number[]}[]) await tally('server_history', `${row.hub}/${row.person}/history`, row.body instanceof ArrayBuffer ? new Uint8Array(row.body) : Uint8Array.from(row.body));
+      for (const row of cached.results as {hub: string; person: string; kind: string; items: string}[]) await tally('rows_cache', `${row.hub}/${row.person}/${row.kind}`, text(row.items));
+      for (const row of circles.results as {hub: string; id: string; shown: string}[]) await tally('circles', `circle-pass:${row.hub}/${row.id}`, text(row.shown));
+      return Response.json(out);
+    }
+    // The manager's moving of ids (worker/api.ts, idsAction) for a hub, without a manager's sign-in: for the dry run on a copy of a
+    // database (docs/dev/idmove.md), as the real one runs it. GET ?hub= says where it stands; POST {hub, do, carry} as the route.
+    // POST {hub, do: 'as-before', kind, id, to}: one person, group or circle made now given an id of the kind made before codes, by the same move
+    // run the other way, sealed values and all, so a test has one from before to move.
+    if (url.pathname === '/api/__test/idmove') {
+      const hub = (request.method === 'GET' ? url.searchParams.get('hub') : null) ?? '', body = request.method === 'POST' ? await request.json() as Record<string, unknown> : {};
+      const row = await env.DB.prepare('SELECT id, code, owner, data, version, down FROM hubs WHERE id = ?').bind(hub || String(body.hub ?? '')).first<Who['hub']>();
+      if (!row) return new Response('No such hub', {status: 404});
+      if (body.do === 'as-before') return Response.json(await move({...env, ...vars}, row.id, body.kind === 'circle' || body.kind === 'group' ? body.kind : 'person', String(body.id), String(body.to)));
+      const who = {session: '', account: {id: row.owner, username: '', name: '', theme: '', accent: ''}, hub: row} as Who, waits: Promise<unknown>[] = [];
+      try {const got = await idsAction({...env, ...vars}, who, request.method, body, work => {waits.push(work); counted(ctx).waitUntil(work);}); return Response.json(got);}
+      catch (error) {return new Response((error as Error).message, {status: (error as {status?: number}).status ?? 500});}
     }
     // How many kept answers the Worker has read since it started, and in how many queries (worker/source.ts).
     if (url.pathname === '/api/__test/tally' && request.method === 'GET') return Response.json(tally);

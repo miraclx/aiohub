@@ -19,6 +19,7 @@
    hub's setups), and a title's versions one write more (HEARD); a manifest younger than a day is answered from the hub with no outside
    call. */
 import type {Env} from './util';
+import {downAnswer, isDown} from './idmove';
 import {TESTING, logged, newToken, now, putSecret, sha, unseal} from './util';
 import {tally} from './servers';
 
@@ -185,9 +186,11 @@ const pause = (ms: number) => new Promise<void>(done => setTimeout(done, ms));
 export async function streams(request: Request, env: Env, ctx: ExecutionContext, url: URL, heard?: (hub: string) => void, own = false): Promise<Response> {
   const asked = Date.now(), path = url.pathname.slice('/api/streams/'.length), cut = path.indexOf('/'), token = cut < 0 ? path : path.slice(0, cut), rest = cut < 0 ? '' : path.slice(cut);
   if (request.method !== 'GET' || !TOKEN.test(token) || !rest || rest === '/') return said(404, {err: 'Not found'});
-  const owner = await env.DB.prepare("SELECT k.hub, k.person, json_extract(h.data, '$.hostUrl') AS up, json_extract(h.data, '$.streamsAlso') AS also FROM rows_keys k JOIN hubs h ON h.id = k.hub WHERE k.id = ?")
-    .bind(await keyOf(token)).first<{hub: string; person: string; up: string | null; also: string | null}>();
+  const owner = await env.DB.prepare("SELECT k.hub, k.person, json_extract(h.data, '$.hostUrl') AS up, json_extract(h.data, '$.streamsAlso') AS also, h.down FROM rows_keys k JOIN hubs h ON h.id = k.hub WHERE k.id = ?")
+    .bind(await keyOf(token)).first<{hub: string; person: string; up: string | null; also: string | null; down: number}>();
   if (!owner) return said(404, {err: 'Not found'});
+  // The hub's maintenance switch on (idmove.ts, DOWN): asked again in a moment.
+  if (isDown(owner.down)) return downAnswer(true);
   heard?.(owner.hub);
   const manifest = rest === '/manifest.json';
   // The hub's setups on the listed servers and the person's own record, with the manifests kept (only when one is asked for), in one trip.

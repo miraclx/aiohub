@@ -40,7 +40,10 @@ export interface Live {
   /** Waits until everything on screen has been saved. */
   settled: () => Promise<void>;
 }
-export class Refused extends Error {constructor(public status: number, message: string, public until = 0, public spent = false) {super(message);}}
+/* `down`: the hub's maintenance switch is on (worker/idmove.ts, DOWN): the page says "back in a minute" (App.tsx), not this. */
+export class Refused extends Error {constructor(public status: number, message: string, public until = 0, public spent = false, public down = false) {super(message);}}
+/* The hub said it is down for a moment: the page is told (App.tsx), with how long to wait before asking again (seconds). */
+export const DOWN = 'aiohub-down';
 /* The daily allowance, and every daily limit. Every count starts again at 00:00 UTC; said as how long until then ("in about 2 hours":
    src/data.ts, inAbout), never a clock time, as the apps and notifications say it. */
 export const resetIn = (now = Date.now()) => inAbout(untilReset(now / 1000));
@@ -82,6 +85,7 @@ export async function call<T = Record<string, unknown>>(method: string, path: st
   // Their view was signed out (here or in another tab): this tab goes back to the manager's own.
   if (as && answer.status === 401) {leaveAs(); location.hash = '#/'; location.reload();}
   if (!answer.ok && spentAnswer(answer.status, text, typeof data?.message === 'string')) throw new Refused(answer.status, usedUp(), 0, true);
+  if (answer.status === 503 && answer.headers.get('x-hub-down')) {window.dispatchEvent(new CustomEvent(DOWN, {detail: Number(answer.headers.get('retry-after')) || 30})); throw new Refused(503, data?.message ?? 'Back in a minute.', 0, false, true);}
   if (!answer.ok) throw new Refused(answer.status, data?.message ?? 'That did not work', Number(data?.until) || 0);
   return (data ?? {}) as T;
 }

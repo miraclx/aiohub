@@ -2162,6 +2162,9 @@ export function inGroups<P extends {groupId: string}, G extends {id: string}, T>
 }
 
 export const slug = (text: string) => text.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 30).replace(/-$/, '') || 'person';
+/* A new group's id: a short code, unique among the hub's groups, and its page's address, as a person's is (worker/keys.ts;
+   learned:D-PE-15): it says nothing of the group's name, so a rename never shows an earlier one. */
+export const newGroupId = (hub: {groups: readonly {id: string}[]}) => newKey(key => hub.groups.some(item => item.id === key));
 export function newPerson(hub: Hub, name: string, groupId: string): Person {
   // Their id a short code, unique among the hub's people, and their page's address (worker/keys.ts; learned:D-PE-14): it says nothing
   // of their name, which makes their app login instead.
