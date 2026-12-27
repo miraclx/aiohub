@@ -4202,13 +4202,13 @@ await nobody.getByText('It signs in as Ada Two in a few seconds.', {exact: true}
   // Two groups, four people, all joined. Under each name, when they last watched, from the same Activity the real
   // page asks for: Nora and Jonah (paused a few minutes ago, so still on, as Activity counts it) are watching now, and only they
   // have the green dot; Theo and Priya watched earlier (today, or yesterday when the run is near midnight).
-  assert.deepEqual(await sample.locator('.group-head h2').allTextContents(), ['Family', 'Friends', 'Circles']); assert.deepEqual(await sample.locator('.people .person-text strong').allTextContents(), ['Nora', 'Theo', 'Jonah', 'Priya']);
+  assert.deepEqual(await sample.locator('.group-head h2').allTextContents(), ['Family', 'Friends', 'Circles']); assert.deepEqual(await sample.locator('.people .person-text strong').allTextContents(), ['Jonah', 'Nora', 'Theo', 'Priya']);
   const lineOf = name => sample.locator('.people li', {hasText: name}).locator('.person-text small');
   await lineOf('Nora').filter({hasText: /^Watching now · \d+ (min|h) this week( · personalized)?$/}).waitFor(); await lineOf('Jonah').filter({hasText: /^Watching now · \d+ (min|h) this week( · personalized)?$/}).waitFor();
   for (const name of ['Theo', 'Priya']) assert.match(await lineOf(name).innerText(), /^Watched (today|yesterday) · \d+ (min|h) this week( · personalized)?$/, name);
   // The dot says the same at a glance: green while watching, grey for anyone who watched today, none before that.
   const dotted = kind => sample.locator('.people li').evaluateAll((items, kind) => items.filter(item => item.querySelector(`.dot.${kind}`)).map(item => item.querySelector('strong').textContent), kind);
-  assert.deepEqual(await dotted('ok'), ['Nora', 'Jonah']);
+  assert.deepEqual(await dotted('ok'), ['Jonah', 'Nora']);
   const today = []; for (const name of ['Theo', 'Priya']) if (/^Watched today/.test(await lineOf(name).innerText())) today.push(name);
   assert.deepEqual(await dotted('today'), today); await snap('people');
   await sample.waitForFunction(() => [...document.querySelectorAll('.people li a .avatar')].every(el => el.tagName === 'IMG' && el.src.startsWith('data:image/png;base64,')));
@@ -4316,8 +4316,9 @@ await nobody.getByText('It signs in as Ada Two in a few seconds.', {exact: true}
   const byTitle = new Map(); for (const [title, art] of drawn) {assert.ok(!byTitle.has(title) || byTitle.get(title) === art, title); byTitle.set(title, art);}
   assert.ok(byTitle.size > 1 && new Set(byTitle.values()).size === byTitle.size, [...byTitle.keys()].join(', '));
   // Filtered to a group, the shared sign-in names only its people.
-  await at('/group/friends/activity'); await sample.locator('.plays li', {hasText: 'Signed in'}).filter({hasText: 'Jonah and Priya'}).waitFor(); assert.equal(await sample.getByText(/Nora, Theo, Jonah and Priya/).count(), 0);
-  // A group of two still says whose each line is.
+  await at('/group/friends/activity'); await sample.locator('.plays li', {hasText: 'Signed in'}).filter({hasText: 'Firefox'}).filter({hasText: 'Priya'}).waitFor(); assert.equal(await sample.locator('.plays').getByText(/Nora|Theo|Jonah/).count(), 0);
+  // A group of several says whose each line is (Family: Jonah, Nora and Theo).
+  await at('/group/family/activity'); await sample.locator('.plays li').first().waitFor();
   assert.ok(await sample.locator('.plays .whose-badge').count() > 0 && await sample.locator('.plays .whose').count() > 0);
   // (c) Hub, Status has the sections the real page has, in the same order, the Refresh address among them; General holds Advanced.
   await at('/hub/status'); await sample.getByRole('heading', {name: 'Background work'}).waitFor(); assert.deepEqual(await generalHeads(sample), realGeneral); await snap('hub-health');
@@ -4356,13 +4357,15 @@ await nobody.getByText('It signs in as Ada Two in a few seconds.', {exact: true}
   await switching.getByRole('button', {name: 'Switch profile', exact: true}).click(); await said('Lounge TV is choosing who’s watching'); await lounge.getByText('AIOStreams · Last on Theo just now', {exact: true}).waitFor();
   await sample.getByRole('button', {name: 'Open Living room'}).click(); const livingRoom = sample.getByRole('dialog', {name: 'Living room'});
   await livingRoom.locator('.circle-tvs li', {hasText: 'Lounge TV'}).getByText('AIOStreams · At the profile picker', {exact: true}).waitFor(); await livingRoom.getByRole('radio', {name: 'People', exact: true}).click();
-  await livingRoom.getByRole('heading', {name: 'Priya', exact: true}).waitFor(); await livingRoom.getByText('Invitation waiting on their page.').waitFor(); await livingRoom.getByRole('button', {name: 'Close'}).click();
-  // The preview's second circle, Den: Add to a circle on Theo's page puts him in it, and then there is none left to add him to.
-  await sample.getByRole('button', {name: 'Add to a circle', exact: true}).click(); await sample.getByRole('dialog', {name: 'Circles to add Theo to'}).getByRole('checkbox', {name: 'Den, 1 person'}).check();
-  await sample.getByRole('button', {name: 'Add Theo', exact: true}).click(); await said('Theo added to Den'); await sample.locator('.circle-cards > li', {hasText: 'Den'}).getByText('2 people: Priya, Theo', {exact: true}).waitFor();
+  for (const name of ['Nora', 'Theo', 'Jonah']) await livingRoom.getByRole('heading', {name, exact: true}).waitFor();
+  assert.equal(await livingRoom.getByRole('heading', {name: 'Priya', exact: true}).count(), 0); await livingRoom.getByRole('button', {name: 'Close'}).click();
+  // The preview's second circle, Den, Priya's: Add to a circle on Theo's page puts him in it, and then there is none left to add him to.
+  await sample.getByRole('button', {name: 'Add to a circle', exact: true}).click(); await sample.getByRole('dialog', {name: 'Circles to add Theo to'}).getByRole('checkbox', {name: 'Den, 2 people'}).check();
+  await sample.getByRole('button', {name: 'Add Theo', exact: true}).click(); await said('Theo added to Den'); await sample.locator('.circle-cards > li', {hasText: 'Den'}).getByText('3 people: Priya, Jonah, Theo', {exact: true}).waitFor();
   assert.equal(await sample.getByRole('button', {name: 'Add to a circle', exact: true}).count(), 0); await sample.getByRole('button', {name: '+ New circle with Theo', exact: true}).waitFor();
-  // Jonah is in no circle: his PIN is one quiet line, not a card.
-  await at('/person/jonah/connect'); await sample.locator('.connect-page .pin-line').getByRole('button', {name: 'Set a PIN', exact: true}).waitFor(); assert.equal(await sample.locator('.card.circles-pin').count(), 0);
+  // Jonah is in both circles and has a PIN: it is a card of its own, beside their circles (with no circle it is one quiet line: above).
+  await at('/person/jonah/connect'); await sample.locator('.circle-cards > li', {hasText: 'Den'}).waitFor(); assert.equal(await sample.locator('.circle-cards > li', {hasText: 'Living room'}).count(), 1);
+  assert.equal(await sample.locator('.card.circles-pin').count(), 1); assert.equal(await sample.locator('.connect-page .pin-line').count(), 0);
   // A TV approved by its code, a device renamed and one signed out: each shows after the page's own reload.
   await at('/person/jonah/connect'); await sample.getByLabel('Quick Connect code').fill('123456'); await sample.getByRole('button', {name: 'Approve'}).click(); await said('Quick Connect approved'); assert.equal(await sample.locator('.own-devices li').count(), 4); // (the shared laptop's too)
   await sample.getByLabel('Name of Apple TV').fill('Den TV'); await sample.getByLabel('Name of Apple TV').press('Enter'); await said('Renamed'); await sample.getByLabel('Name of Den TV').waitFor();
@@ -4400,7 +4403,7 @@ await nobody.getByText('It signs in as Ada Two in a few seconds.', {exact: true}
   await sample.waitForTimeout(400); await sample.getByRole('button', {name: 'Back to manager'}).click(); await sample.getByText('Add someone to Family').waitFor(); assert.equal(await sample.locator('.people li', {hasText: 'Femi'}).getByText('Hasn’t joined yet').count(), 0);
   await sample.locator('.people li', {hasText: 'Femi'}).locator('.person-text small').filter({hasText: /^Joined · no app yet$/}).waitFor();
   await at(femiAt);
-  await sample.getByLabel('Group', {exact: true}).selectOption('family'); await said('Moved'); await sample.waitForTimeout(700); await at('/'); assert.deepEqual(await sample.locator('.group').first().locator('.person-text strong').allTextContents(), ['Femi', 'Nora', 'Theodore'], 'moved in, she takes her place A to Z (learned:D-PE-6)');
+  await sample.getByLabel('Group', {exact: true}).selectOption('family'); await said('Moved'); await sample.waitForTimeout(700); await at('/'); assert.deepEqual(await sample.locator('.group').first().locator('.person-text strong').allTextContents(), ['Femi', 'Jonah', 'Nora', 'Theodore'], 'moved in, she takes her place A to Z (learned:D-PE-6)');
   await at(femiAt); await sample.getByRole('button', {name: 'Remove Femi'}).click(); await sample.getByRole('dialog').getByRole('button', {name: 'Remove'}).click(); await said('Femi removed'); await sample.waitForTimeout(700);
   // The manager's account: a passkey added as if this device had made one, recovery codes, the hub's address to call changed.
   await at('/account'); await sample.getByRole('button', {name: '+ Add a passkey', exact: true}).click(); await said('Passkey added'); assert.equal(await sample.locator('.accounts li', {hasText: /Added \d{4}-/}).count(), 2);
@@ -4409,7 +4412,7 @@ await nobody.getByText('It signs in as Ada Two in a few seconds.', {exact: true}
   // Signing out really signs out, here; any password signs back in to the same hub.
   await at('/account'); await sample.getByRole('button', {name: 'Sign out', exact: true}).click(); await sample.getByRole('heading', {name: 'Sign in'}).waitFor(); await sample.locator('.preview-bar').waitFor();
   await sample.getByLabel('Hub code').fill('k7m2x9'); await sample.getByLabel('Password').fill('anything'); await sample.getByRole('button', {name: 'Sign in', exact: true}).click(); await sample.getByText('Add someone to Family').waitFor();
-  assert.deepEqual(await sample.locator('.group').first().locator('.person-text strong').allTextContents(), ['Nora', 'Theodore']);
+  assert.deepEqual(await sample.locator('.group').first().locator('.person-text strong').allTextContents(), ['Jonah', 'Nora', 'Theodore']);
   // Passkeys in the preview, where no device can be asked: with one already there nothing is offered; with none, signing in with
   // a password offers one, adding it lists one as if this device had made it, and "Use a passkey" signs in.
   assert.equal(await sample.locator('.notice.offer').count(), 0); await at('/account');

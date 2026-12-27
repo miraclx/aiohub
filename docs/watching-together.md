@@ -12,7 +12,7 @@ whoever pressed play would have it marked watched.
 Everyone in a circle with you is always there to pick. Anyone else in the hub is there once they turn on **You → Let anyone in the
 hub find me**. Each name has its picture and, under it, the circles you share, so two profiles called Guest are easy to tell apart.
 
-Jonah and Priya share the Living Room circle, so Jonah can pick Priya straight away. Nobody needs to turn anything on first.
+Jonah and Priya share Den, Priya’s circle, so Jonah can pick Priya straight away. Nobody needs to turn anything on first.
 
 - If nobody can be picked yet, your card says so.
 - Turning **Let anyone in the hub find me** off keeps your circles. Invites waiting from people outside them are answered Not now.

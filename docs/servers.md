@@ -6,7 +6,7 @@ included, and sent you a notification saying so. Nobody has to sign in again, an
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/failover.png">
   <source media="(prefers-color-scheme: light)" srcset="images/failover-light.png">
-  <img src="images/failover.png" alt="Home server after the hub switched servers: the backup in use since 8:48 PM, the old server now the backup and ready, and history brought over for 5 people">
+  <img src="images/failover.png" alt="Home server after the hub switched servers: the backup in use since the first stopped answering, the old server now the backup and ready, and history brought over for everyone">
 </picture>
 
 Your hub stands on two outside services. **AIOMetadata** gives everyone their Home, posters, title pages and search.

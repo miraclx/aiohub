@@ -10,7 +10,7 @@ The list of who’s watching is the AIOStreams apps’ own, so a circle works in
 a Mac. On an Apple TV, where the apps are Odin and Strand, each person signs in with their own login instead
 ([Your first day](first-day.md#signing-in-your-apps)).
 
-<!-- picture: phone, Living room’s sheet open on Access: the circle’s server, username and password, with Quick Connect below -->
+<img alt="Living room’s sheet on a phone, open on Access: the circle’s server, username and password, its name, and Quick Connect" src="images/circle-access.png" width="300" align="right">
 
 ## Make a circle
 
@@ -38,6 +38,8 @@ be in as many circles as they like.
 
 To leave, open the circle and press **Leave**. A TV that was on you goes back to asking who’s watching. The last manager makes
 someone else a manager first.
+
+<br clear="right">
 
 ## Sign the TV in
 

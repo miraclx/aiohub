@@ -65,7 +65,7 @@ code instead. Odin, Strand and Nuvio don’t offer it, so there you type your lo
 If the app shows a link instead, open it on your phone. The page asks “Sign this device in as Nora?”, and **Approve as Nora** signs
 it in.
 
-<!-- picture: phone, Connect’s Quick Connect card with a six-digit code typed in and Approve beside it -->
+<img alt="The Quick Connect card on a phone: the TV’s six-digit code typed in, with Approve beside it" src="images/quick-connect.png" width="300">
 
 A screen that several people share, like the living-room TV, signs in once for all of them with a circle:
 [A screen you share](shared-screen.md).

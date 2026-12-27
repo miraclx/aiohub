@@ -37,12 +37,11 @@ const ZONE = (() => {const ahead = ((21 - new Date(recorded.at * 1000).getUTCHou
 const at = async (page, hash, search = '') => {await page.goto(`${HUB}/?sample${search}#${hash}`); await page.locator('header.top').waitFor();};
 const open = hash => page => at(page, hash);
 // A person's own page, reached as on the site: their link, which asks for their password (the preview takes any), then a tab of theirs.
-// The offers a first visit makes (a passkey, notifications here) are put away, as anyone does once; `invite`: Ada's invite answered too.
-const as = (id, tab = 'home', {invite = false} = {}) => async page => {
+// The offers a first visit makes (a passkey, notifications here) are put away, as anyone does once.
+const as = (id, tab = 'home') => async page => {
   await at(page, `/join/sample-${id}`); await page.getByRole('button', {name: 'Continue'}).click(); await page.getByText('Shared with you by Sam').waitFor();
   if (tab !== 'home') {await page.goto(`${HUB}/?sample#/me/${tab}`); await page.locator('.tabs').waitFor();}
   for (let left = await page.locator('.notice.offer').count(); left; left--) {await page.locator('.notice.offer').first().getByRole('button', {name: 'Not now'}).click(); await page.waitForFunction(n => document.querySelectorAll('.notice.offer').length < n, left);}
-  if (invite) {await page.locator('.together-bar.invite').getByRole('button', {name: 'Not now'}).click(); await page.locator('.together-bar.invite').waitFor({state: 'detached'});}
 };
 const then = (first, more) => async page => {await first(page); await more(page);};
 const click = (name, where = 'body') => page => page.locator(where).getByRole('button', {name, exact: true}).first().click();
@@ -53,9 +52,9 @@ const headed = text => page => page.locator('section, .section-head', {has: page
    whose sides it has) from its top or `from`'s to its bottom or `to`'s, each a selector or a function of the page giving one; its themes
    (dark, else both) and its size. Desktop pictures are of the page's own column, the top bar included. */
 export const SHOTS = [
-  {name: 'member-home', steps: as('nora', 'home', {invite: true}), ready: '.rows .row .posters span', crop: '.app', from: 'header.top', to: '.rows .row:nth-child(4)', cut: true, member: true, themes: ['dark', 'light'], size: 'phone'},
+  {name: 'member-home', steps: as('nora', 'home'), ready: '.rows .row .posters span', crop: '.app', from: 'header.top', to: '.rows .row:nth-child(4)', cut: true, member: true, themes: ['dark', 'light'], size: 'phone'},
   // A daily row opened, down to Keep and the first two other options.
-  {name: 'daily-row', steps: then(as('nora', 'home', {invite: true}), page => page.locator('.rows .row[data-place]').first().locator('.row-open').click()), ready: 'dialog[open]', crop: 'dialog[open] .sheet-body', to: 'dialog[open] ul.options > li:nth-child(2)', above: 0, below: 6, member: true, size: 'tall'},
+  {name: 'daily-row', steps: then(as('nora', 'home'), page => page.locator('.rows .row[data-place]').first().locator('.row-open').click()), ready: 'dialog[open]', crop: 'dialog[open] .sheet-body', to: 'dialog[open] ul.options > li:nth-child(2)', above: 0, below: 6, member: true, size: 'tall'},
   {name: 'activity', steps: open('/activity'), ready: 'ul.now li', crop: '.app', from: page => page.locator('main h2', {hasText: 'Watching now'}), to: 'ul.now', themes: ['dark', 'light'], size: 'desktop'},
   // After the hub moved Home by itself: the Home server card alone.
   {name: 'failover', steps: open('/hub/status'), crop: '.card.server-list.home', above: 12, below: 12, themes: ['dark', 'light'], size: 'desktop'},
@@ -76,8 +75,10 @@ export const SHOTS = [
   }, crop: 'main', size: 'desktop'},
   // Approving a TV's code on a phone.
   {name: 'tv', steps: then(as('nora'), page => at(page, '/quickconnect?code=482913', `&tv=${recorded.answers.owner['GET /api/state'].hub.code}`)), ready: 'main h1', crop: 'main', member: true, size: 'phone'},
-  {name: 'devices', steps: as('nora', 'connect', {invite: true}), crop: '.card.creds', from: page => page.locator('main h3', {hasText: 'Your app login'}), above: 12, member: true, size: 'phone'},
-  {name: 'accounts', steps: as('nora', 'accounts', {invite: true}), crop: page => page.locator('ul.accounts > li', {has: page.locator('h3', {hasText: /^Trakt/})}).first(), above: 8, below: 8, member: true, size: 'phone'},
+  {name: 'devices', steps: as('nora', 'connect'), crop: '.card.creds', from: page => page.locator('main h3', {hasText: 'Your app login'}), above: 12, member: true, size: 'phone'},
+  {name: 'accounts', steps: as('nora', 'accounts'), crop: page => page.locator('ul.accounts > li', {has: page.locator('h3', {hasText: /^Trakt/})}).first(), above: 8, below: 8, member: true, size: 'phone'},
+  {name: 'quick-connect', steps: then(as('nora', 'connect'), page => page.locator('main form.card.quick').first().getByLabel('Quick Connect code').fill('482913')), crop: 'main form.card.quick', above: 12, below: 12, member: true, size: 'phone'},
+  {name: 'circle-access', steps: then(as('nora', 'connect'), page => page.getByRole('button', {name: 'Open Living room'}).click()), ready: 'dialog[open]', crop: 'dialog[open] .sheet-body', to: 'dialog[open] form.card.quick', above: 0, below: 6, member: true, size: 'tall'},
   {name: 'together', steps: as('nora', 'you'), crop: '.together-card', above: 12, below: 12, member: true, size: 'phone'},
 ];
 

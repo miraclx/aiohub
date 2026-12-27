@@ -23,7 +23,11 @@ Someone in your hub has a problem of their own? [Good to know](good-to-know.md#s
 
 ## Servers and the backup
 
-<!-- picture: desktop, Hub → Status → Servers: the Home server list with one in use and its backup Ready, the Stream server list below, example.com hosts only -->
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/servers.png">
+  <source media="(prefers-color-scheme: light)" srcset="images/servers-light.png">
+  <img src="images/servers.png" width="640" alt="Servers: the Home server list with the server in use and its backup Ready, and the Stream server list below">
+</picture>
 
 Your hub stands on two outside services. The **Home server** (AIOMetadata) gives everyone their Home, posters, title pages and
 search. The **Stream server** (AIOStreams) finds what plays. Volunteers run many public ones, and each of them goes down sometimes.

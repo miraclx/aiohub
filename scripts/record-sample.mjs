@@ -211,16 +211,17 @@ const sql = command => query(command);
 const PEOPLE = [
   {id: 'nora', name: 'Nora', groupId: 'family', can: {arrange: true, add: true, playback: true, limit: false}, settings: {}},
   {id: 'theo', name: 'Theo', groupId: 'family', can: {arrange: true, add: false, playback: false, limit: false}, settings: {limit: 'kids'}},
-  {id: 'jonah', name: 'Jonah', groupId: 'friends', can: {arrange: true, add: true, playback: true, limit: false}, settings: {languages: ['English', 'Hindi']}},
+  {id: 'jonah', name: 'Jonah', groupId: 'family', can: {arrange: true, add: true, playback: true, limit: false}, settings: {languages: ['English', 'Hindi']}},
   {id: 'priya', name: 'Priya', groupId: 'friends', can: {arrange: true, add: true, playback: false, limit: false}, settings: {}},
 ];
-const JOINED = ['nora', 'theo', 'jonah', 'priya'], HOME = {city: 'Lagos', country: 'NG', net: 'SpaceX Services, Inc.'}, AWAY = {city: 'Nairobi', country: 'KE', net: 'Safaricom Limited'}, ABROAD = {city: 'London', country: 'GB', net: 'British Telecommunications PLC'};
+const JOINED = ['nora', 'theo', 'jonah', 'priya'], HOME = {city: 'Lagos', country: 'NG', net: 'SpaceX Services, Inc.'}, ACROSS = {city: 'Lagos', country: 'NG', net: 'MTN Nigeria'};
+// Nora, Theo and Jonah share a house; Priya lives across town (docs/dev/story.md).
 // Player apps as they name themselves (the Client and Device of their sign-in, worker/front.ts).
 const DEVICES = {
   nora: [{key: 'tv', app: 'Strand', name: 'Living room TV', where: HOME}, {key: 'phone', app: 'Streamyfin', name: 'Nora’s iPhone', where: HOME}],
   theo: [{key: 'tablet', app: 'Nuvio', name: 'Theo’s tablet', where: HOME}],
-  jonah: [{key: 'tv', app: 'Odin', name: 'Apple TV', where: AWAY}, {key: 'laptop', app: 'Jellyfin Web', name: 'Chrome', where: AWAY}],
-  priya: [{key: 'phone', app: 'Strand', name: 'Priya’s iPhone', where: ABROAD}],
+  jonah: [{key: 'tv', app: 'Odin', name: 'Apple TV', where: HOME}, {key: 'laptop', app: 'Jellyfin Web', name: 'Chrome', where: HOME}],
+  priya: [{key: 'phone', app: 'Strand', name: 'Priya’s iPhone', where: ACROSS}],
 };
 // Nora's other sign-ins, for Connect's list: key, app, the name it signs in as, and how long ago it was last used.
 const NORA_MORE = [
@@ -354,8 +355,8 @@ async function build() {
   sql(`UPDATE devices SET seen = seen - 97200 WHERE name = 'Nora’s iPhone'; UPDATE devices SET seen = seen - 9000 WHERE name = 'Theo’s tablet'; UPDATE devices SET seen = seen - 4200 WHERE name = 'Jonah’s laptop'; UPDATE devices SET seen = seen - 3 * 86400 WHERE name = 'Priya’s iPhone';`);
   await servers(); await notifications();
   await circle(site, hubId);
-  // Priya asks Nora to watch together: the session is Priya's, and Nora's invite waits for their Join or Not now.
-  await ok(site.priya, 'POST', '/api/together', {people: ['nora']});
+  // Jonah asks Priya to watch together (they share Den): the session is Jonah's, and Priya's invite waits for their Join or Not now.
+  await ok(site.jonah, 'POST', '/api/together', {people: ['priya']});
   // The hub was made nine days ago, and no backup has been downloaded since: Needs a look's one line (src/data.ts, hubNeedsOf).
   sql('UPDATE hubs SET created = created - 9 * 86400');
   // Which sources offered each title played and which found it, as the version record and the sittings keep them (worker/front.ts, offered
@@ -376,17 +377,15 @@ async function build() {
   await carryOn(now); await pause(400);
   return site;
 }
-/* A circle, as the docs tell it (docs/shared-screen.md): Nora makes Living room and manages it; Theo joins with
-   its code, Priya by an invitation, and Jonah's invitation waits. Priya protects their profile with a PIN. Two TVs sign in with the circle's
-   login: Lounge TV was on Nora and is on Theo now; Bedroom TV was on Priya until Nora switched its profile from the circle's card, so it
-   waits at the picker. So each circle screen has something to show: who is on each TV, when each person last was, Switch profile, Wasn’t
-   you?, the members, an invitation and the circle's link. */
+/* The circles, as the docs tell them (docs/dev/story.md, docs/shared-screen.md): Nora makes Living room and manages it, and Theo and
+   Jonah join with its code. Jonah protects their profile with a PIN. Two TVs sign in with the circle's login: Lounge TV was on Nora and
+   is on Theo now; Bedroom TV was on Jonah until Nora switched its profile from the circle's card, so it waits at the picker. Across town,
+   Priya makes Den and invites Jonah, who accepts. So each circle screen has something to show: who is on each TV, when each person last
+   was, Switch profile, Wasn’t you?, the members and the circle's link. */
 async function circle(site, hubId) {
   const made = await ok(site.nora, 'POST', '/api/circles', {name: 'Living room'}), at = `/api/circles/${made.circle.id}`;
-  await ok(site.theo, 'POST', '/api/circles/code', {code: (await ok(site.nora, 'GET', `${at}/link`)).code});
-  for (const person of ['priya', 'jonah']) await ok(site.nora, 'POST', `${at}/invites`, {person});
-  await ok(site.priya, 'POST', `${at}/join`, {});
-  await ok(site.priya, 'PUT', '/api/people/priya/pin', {pin: '2580'});
+  for (const person of ['theo', 'jonah']) await ok(site[person], 'POST', '/api/circles/code', {code: (await ok(site.nora, 'GET', `${at}/link`)).code});
+  await ok(site.jonah, 'PUT', '/api/people/jonah/pin', {pin: '2580'});
   const tv = async (key, name) => {
     const seat = {key, app: 'AIOStreams', name, where: HOME, person: 'circle'};
     const signed = await (await fetch(`${BASE}/h/${code}/Users/AuthenticateByName`, {method: 'POST', headers: head(seat), body: JSON.stringify({Username: made.username, Pw: made.password})})).json();
@@ -398,15 +397,17 @@ async function circle(site, hubId) {
   const roster = Object.fromEntries((await ask(lounge, 'GET', '/AIOStreams/Users')).map(entry => [entry.user.Name, entry.user.Id]));
   const pick = async (seat, name, pin) => {seat.token = (await ask(seat, 'POST', '/AIOStreams/Token', {UserId: roster[name], ...(pin ? {Pw: pin} : {})})).AccessToken;};
   await pick(lounge, 'Nora'); await pick(lounge, 'Theo');
-  await pick(bedroom, 'Priya', '2580');
+  await pick(bedroom, 'Jonah', '2580');
   const ref = (await ok(site.nora, 'GET', '/api/state')).hub.circles.find(one => one.id === made.circle.id).tvs.find(one => one.name === 'Bedroom TV').id;
   await ok(site.nora, 'POST', `${at}/picker/${ref}`, {});
-  // When each happened: Lounge TV signed in this afternoon and went from Nora to Theo three hours ago; Bedroom TV was Priya's last night.
+  // When each happened: Lounge TV signed in this afternoon and went from Nora to Theo three hours ago; Bedroom TV was Jonah's last night.
   const id = made.circle.id, time = Math.floor(Date.now() / 1000);
-  sql(`UPDATE circle_seen SET at = ${time - 3 * HOUR} WHERE hub = '${hubId}' AND circle = '${id}' AND person = 'nora'; UPDATE circle_seen SET at = ${time - 20 * HOUR} WHERE hub = '${hubId}' AND circle = '${id}' AND person = 'priya';
+  sql(`UPDATE circle_seen SET at = ${time - 3 * HOUR} WHERE hub = '${hubId}' AND circle = '${id}' AND person = 'nora'; UPDATE circle_seen SET at = ${time - 20 * HOUR} WHERE hub = '${hubId}' AND circle = '${id}' AND person = 'jonah';
     UPDATE devices SET created = ${time - 6 * HOUR}, seen = ${time - 25 * MIN} WHERE hub = '${hubId}' AND circle = '${id}'; UPDATE circle_gates SET created = ${time - 22 * HOUR} WHERE hub = '${hubId}' AND circle = '${id}';`);
-  // A second circle, made by whoever runs the hub with Priya in it, so someone's page has a circle to Add them to.
-  await ok(owner, 'POST', '/api/circles', {name: 'Den', members: ['priya']});
+  // Priya's own circle, Den, for the TV in their flat: Jonah, who watches there most weekends, accepts the invitation.
+  const den = await ok(site.priya, 'POST', '/api/circles', {name: 'Den'});
+  await ok(site.priya, 'POST', `/api/circles/${den.circle.id}/invites`, {person: 'jonah'});
+  await ok(site.jonah, 'POST', `/api/circles/${den.circle.id}/join`, {});
 }
 /* The manager's notifications: on in this browser and on their phone, and sent to an ntfy topic too (the code the hub sends there, typed
    back). Each device is made up, at a push service the hub knows: what is sent to it reaches the stand-in (NOTIFY_VIA). */
