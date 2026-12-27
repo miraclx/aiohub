@@ -726,7 +726,7 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](../c
   managers, someone joining it ("Ben joined Living Room. Ben accepted the invitation and can now pick their profile on the circle’s
   devices.", or "Ben was added to Living Room."), their PIN typed wrong 9 times running in a circle ("Someone Got Your PIN Wrong": "9 wrong tries
   on Attic TV, so it waits an hour between tries now. Was it you? Clear it in Connect."), being made a circle's manager, or handed one,
-  and, off until turned on, their profile opened on a circle's TV ("Your Profile Was Opened": "On Living room TV, in Our home. Wasn’t
+  and, off until turned on, their profile opened on a circle's TV ("Your Profile Was Opened": "On Lounge TV, in Living room. Wasn’t
   you? Change your PIN in Connect."), each with its own switch; the same lines that are theirs to put right (Trakt, an app, a player
   left, their PIN waiting) on their own Needs a look at the top of their page (learned:D-NT-8); and watching together's two (learned:D-WT-1): Asked to watch together, and Your watch
   sessions (who joined or left the one they started, a title not marked watched for someone, the starter ending it, a play refused while

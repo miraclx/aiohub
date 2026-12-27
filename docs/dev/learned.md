@@ -1146,7 +1146,7 @@ notifications, GR the source graph, AD stream addons, TS the test suite, VR the 
     the remote.
   - Your profile opened on a circle device (`opened`; "circle TV" until 27 Dec), off on every device until turned on there (kept on the device as `+opened` among its
     kinds; the switch says "Off until you turn it on"): their profile picked on a circle's TV, from its picker or switched to there
-    (front.ts, circleToken), "Your Profile Was Opened": "On Living room TV, in Our home. Wasn’t you? Change your PIN in Connect.", or "Set a
+    (front.ts, circleToken), "Your Profile Was Opened": "On Lounge TV, in Living room. Wasn’t you? Change your PIN in Connect.", or "Set a
     PIN in Connect." with none set. Once a pick (its key: the TV and the pick's moment); never for their own devices, nor when the TV was
     on them already. Who picked it cannot be told, so it goes whoever it was. Every other kind stays on by default.
   - Made a circle manager (`circle-manager`): made one by someone, "Ada made you a manager of Den. Open it under Connect to invite people
