@@ -1,0 +1,49 @@
+# Limits
+
+Thursday, Theo’s phone says “You’ve used 80% of today’s limit.”, and later the limit is reached with ten minutes of a film left.
+Sam’s **Needs a look** says so, with **Add 10% today** beside it, and Theo sees the ending.
+
+## Content limits
+
+**Content limit**, under **Playback** for a person or a group, keeps titles to an age:
+
+- **Kids**: only titles rated PG or lower, and nothing without a rating. Kids also get rows and folders made for children.
+- **Teens**: nothing rated above PG-13.
+- **Everything**: no limit.
+
+Rows, folders and search then show only what fits, in every app. A title’s rating is read from the person’s own country first, then
+the US, then where the title is from. Just after you set a limit, someone’s rows can look short for up to an hour while ratings are
+looked up.
+
+Theo’s Kids limit was set on Theo’s own **Playback**. Someone may change their own limit only with **Change their content limit**
+([What each may change](people.md#what-each-may-change)).
+
+## Daily limits
+
+![A group’s Daily limit: a slider at 40%, following Everyone, as each person’s share of the hub’s daily budget](images/limits.png)
+
+**Daily limit**, in a person’s or a group’s **Settings**, is how much each person may play in a day: a share of the hub’s daily
+budget, from 5% to 100%, said as watching time, such as “40% · about 4 hours of watching a day”. Each person in a group gets that
+share of their own, so shares may add up to more than 100%. A new hub gives everyone 40%.
+
+- At 80% of it, they get a notification, if they turned them on.
+- Past it, they can still browse, and each title says how long until they can play again. The day starts again at midnight UTC.
+- **Needs a look** then says “Reached today’s limit.” beside their name. **Add 10% today** gives them a tenth more, for today only,
+  and reaches their apps within 20 seconds. Pressed again, it’s **Add 10% more**.
+
+Each person sees their own limit as hours of watching, never the hub’s budget. What they see when it applies is on
+[Press play](playing.md#when-a-limit-applies).
+
+The daily budget, at the foot of **Hub → Status → Today**, is the most the whole hub may use in a day: 20,000 requests on a new hub.
+Once it’s reached, nothing new plays for anyone until midnight UTC, and **Needs a look** offers **Add 10% today** for the hub.
+[Background work and Today](keep-it-running.md#background-work-and-today) says how to read the day.
+
+## Pause playing
+
+**Pause playing**, in a person’s or a group’s **Settings**, stops anything new from playing for them. They can still browse and
+search, anything already playing runs to its end, and their history, settings and devices stay as they are. In their apps, a title
+then says “Not playing right now. Try again later.” Switch it off, and they can play again.
+
+---
+
+Next: [Keep it running](keep-it-running.md).

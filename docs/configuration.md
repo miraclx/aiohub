@@ -1,56 +1,78 @@
 # Settings
 
-Most things are set on the site itself. This page lists what the Worker reads from its own configuration: secrets,
-and the `vars` in `wrangler.jsonc`. The few extra names the tests use are in [Working on it](dev/README.md#settings-only-the-tests-use).
+Almost everything is set on the site itself. This page is what the Worker reads from its own configuration: its secrets, and the
+`vars` in `wrangler.jsonc`.
 
-Set a secret with `npx wrangler secret put NAME`, or in the Cloudflare dashboard under your Worker, Settings, Variables
-and Secrets. Change a var in `wrangler.jsonc` and deploy. A var added in the dashboard is replaced by the ones in
-`wrangler.jsonc` at the next deploy, so a value you set there goes in as a secret: any of the vars below can be.
+Set a secret with `npx wrangler secret put NAME`, or in the Cloudflare dashboard under your Worker’s Settings, Variables and
+Secrets. Change a var in `wrangler.jsonc` and deploy. A var added in the dashboard is replaced by `wrangler.jsonc` at the next
+deploy, so a value you set there goes in as a secret: any of the vars below can be one.
 
 ## Secrets
 
-| Name | Needed | What it is |
-| --- | --- | --- |
-| `VAULT_KEY` | Yes | A long random text, 40 characters or more. Every key and password the site stores is encrypted with it. Keep a copy. Never change it: stored keys cannot be read with a different one. |
-| `CLAIM_CODE` | Yes | A code you make up. The site asks for it once, when a hub is created, so a stranger cannot claim your site. |
-| `TRAKT_CLIENT_ID` | No | The client ID of your own Trakt API app. Without it Trakt is not offered anywhere on the site. See [Run your own](setup.md#turn-on-trakt). |
+Two are needed:
 
-## Vars you may want to change
+- `VAULT_KEY`: a long random text, 40 characters or more. Every key and password the site stores is locked with it. Keep a
+  copy, and keep it as it is: stored keys open only with the one that locked them.
+- `CLAIM_CODE`: a code you make up. The site asks for it once, when a hub is created, so only you can claim your site.
 
-| Name | Default | What it does |
-| --- | --- | --- |
-| `AIOSTREAMS_ORIGIN` | unset | An AIOStreams server chosen in advance. When it’s set, the page that creates a hub starts with it filled in, and the manager can still choose another, then or later under **Hub → Status → Servers**. When it’s unset, the manager chooses one while creating the hub, or presses Pick for me ([Run your own](setup.md#choose-your-servers)). |
-| `AIOMETADATA_ORIGIN` | unset | The same, for AIOMetadata. |
-| `MAX_HUBS` | `1` | How many hubs this site carries. At the limit, the sign-up page says the site is full. Raise it only if you mean to host hubs for other people, and read [Cost and capacity](dev/limits.md#hosting-for-others) first. |
-| `KEPT_MB` | `300` | The most space all saved copies of Homes may take, in MB, on this site together (the database holds 500 MB on the Free plan). |
-| `KEPT` | on | `off`: no copies of Homes are saved or served, so every request goes to AIOMetadata, and nothing stands in while it is down. |
-| `WEB_PLAYER` | `https://web.aiostreams.org` | Where the “Watch in a browser” button under Connect → Where to watch goes. Any Jellyfin web player works. Set it to `off` to hide the button. |
-| `SERVER_UPTIME` | on | `off`: Add a server lists no public servers, the Servers card shows no uptime, and the uptime tracker (`https://uptime.ibbylabs.dev/v1/status`) is never asked. On, it is asked with a plain request that says nothing about the hub, only when a manager opens the Servers card or Add a server, at most once a day for each hub. |
-| `DAILY_REQUESTS` | unset: no limit, warned at 60% of `100000` | How many requests a day your plan answers, for every hub on this site together. Cloudflare’s Free plan allows `100000` a day, and the count starts again at midnight UTC. Once a day passes 60% of it, a hub’s manager sees a warning bar on People and gets a notification. Unset, the warning assumes the Free plan’s `100000` and says so. `0` turns it off. `setup.mjs` asks for it. It also sets the database warning. Unset or up to `100000` (the Free plan), Today shows the day’s reads against the Free plan’s 5,000,000, and Needs a look warns past 70%. Set larger (a paid plan) or to `0`, neither shows. It is also each hub’s daily budget, unless a hub’s manager sets a smaller one at the foot of **Hub → Status → Today**. The daily limits in a person’s or a group’s Settings are shares of that budget. |
-| `RUN_EVERY_MINUTE` | unset: every five minutes | `on`: the background work runs every minute instead of every five, so a site with more people keeps up. **Hub → Status → Background work** says when to turn it on. It reads more of the database each day: see [Cost and capacity](dev/limits.md#every-minute-runs). |
-| `LIST_MOVES` | unset: only counted | `send`: what people change on Trakt’s or MDBList’s own site crosses over. For anyone with Trakt sync on, a show dropped on Trakt is dropped in their apps too. With both syncs on, a title saved or a show dropped on MDBList reaches Trakt within about an hour. Unset, nothing crosses over: the hub only counts what it would have sent, and **What sync does** on Accounts says so. |
-| `HISTORY_KB` | `1800` | The most space the saved copy of one person’s history may take, in KB (a database row holds 2 MB). A bigger history isn’t copied, and Background work says so. |
-| `SITE_ORIGIN` | the address the site is opened on | The site’s public address. Set it only if the site is reached at more than one address and the apps should always be given one of them. Notifications on devices name it to the push services as the site’s contact. Unset, they name the address the site was opened on when they were first turned on. |
+One is optional:
 
-A hub that kept the server it was given, without choosing its own, goes on using whatever these say. So once your hub uses one,
-keep it set: if you remove it, that hub has no server. `UP_ORIGIN` and `AIOM_ORIGIN` are the old names of the first two. A site that
-still sets them keeps working.
+- `TRAKT_CLIENT_ID`: the client ID of your own Trakt API app. With it, everyone in the hub can connect Trakt:
+  [Turn on Trakt](setup.md#turn-on-trakt).
 
-Notifications on devices (Web Push) need no setting: the site makes its own key pair the first time someone turns them on, and keeps
-it with the other keys, under `VAULT_KEY`.
+## Vars you may change
+
+Each says what happens when it’s left unset.
+
+- `DAILY_REQUESTS`: how many requests a day your plan allows, for every hub on the site together, counted again from midnight
+  UTC. Set it to `100000` on the Free plan. Past 60% of it, the manager sees a bar on **People** and gets a notification. Up to
+  `100000`, **Today** also shows the day’s database reads against the Free plan’s 5,000,000, and **Needs a look** warns past
+  70%. It is each hub’s most for a day too, unless the hub sets a smaller **Daily budget**. `0` turns the warnings off. Unset,
+  the hub warns at 60% of `100000`.
+- `RUN_EVERY_MINUTE`: `on` runs the background work every minute, so a hub with more people keeps up, and reads more of the
+  database each day ([Every-minute runs](dev/limits.md#every-minute-runs)). **Background work** says when it’s time. Unset, it
+  runs every five minutes.
+- `AIOSTREAMS_ORIGIN`: an AIOStreams server chosen in advance. Creating a hub starts with it filled in, and the manager can
+  still choose another. A hub that never chose a server of its own uses this one, so once a hub does, keep it set. `UP_ORIGIN`
+  is its old name, and still works.
+- `AIOMETADATA_ORIGIN`: the same, for AIOMetadata. Its old name is `AIOM_ORIGIN`.
+- `MAX_HUBS`: how many hubs this site carries, `1` unset. At the limit, the sign-up page says the site is full. Read
+  [Hosting for others](dev/limits.md#hosting-for-others) before you raise it.
+- `LIST_MOVES`: `send` makes what people change on Trakt’s or MDBList’s own site cross over. A show dropped on Trakt is dropped
+  in their apps too, and with both syncs on, a title saved or a show dropped on MDBList reaches Trakt within about an hour.
+  Unset, the hub only counts what it would send, and **What sync does** says so.
+- `KEPT`: `off` saves no copies of Homes, so every request goes to the Home server, and nothing stands in while it is down.
+  Unset, copies are kept.
+- `KEPT_MB`: the most space all saved copies of Homes may take on this site, in MB, `300` unset. The database holds 500 MB on
+  the Free plan.
+- `HISTORY_KB`: the most space the saved copy of one person’s history may take, in KB, `1800` unset. A bigger history isn’t
+  copied, and **Background work** says so.
+- `WEB_PLAYER`: where **Watch in a browser**, under **Connect**, goes. Unset, it’s AIOStreams’ web player at
+  web.aiostreams.org. Any Jellyfin web player works. `off` hides the button.
+- `SERVER_UPTIME`: `off` lists no public servers under **+ Add a server**, and the uptime tracker at uptime.ibbylabs.dev is
+  never asked. Unset, it is asked with a plain request that says nothing about the hub, at most once a day for each hub.
+- `SITE_ORIGIN`: the site’s public address, for a site reached at more than one. The apps are always given this one, and
+  notifications name it to the push services as the site’s contact. Unset, it’s the address the site was opened on.
+- `FORYOU_HOUR`: the hour, in UTC, each day’s daily rows start being picked, `5` unset.
+- `RECS_HOUR`: the hour, in UTC, each day’s Recommended rows start being worked out, `4` unset.
+
+Notifications on devices need no setting: the site makes its own key pair the first time someone turns them on, and keeps it with
+the other keys, under `VAULT_KEY`.
+
+The few names only the tests use are in [Working on it](dev/README.md#settings-only-the-tests-use).
 
 ## What Cloudflare provides
 
-`DB` is the D1 database and `ASSETS` is the built site. Both are declared in `wrangler.jsonc` and need no values from
-you.
+`DB` is the D1 database, and `ASSETS` the built site. Both are declared in `wrangler.jsonc` and need no values from you.
 
-`wrangler.jsonc` also sets the compatibility flag `global_fetch_strictly_public`. Keep it: without it the hub cannot reach a
-refresher or server that is another Worker on your own workers.dev subdomain. <!-- learned:L-CF-02 -->
+`wrangler.jsonc` also sets the compatibility flag `global_fetch_strictly_public`. Keep it: without it, the hub can’t reach a server
+or a refresher that is another Worker on your own `workers.dev` subdomain. <!-- learned:L-CF-02 -->
 
-The schedule in `wrangler.jsonc` (`* * * * *`) wakes the Worker every minute. Leave it as it is. With `RUN_EVERY_MINUTE`
-unset, the background work runs every five minutes. The wake-ups in between end at once, after one database read that asks whether
-any app has failed lately. Only if one has do they go on to check the servers ([how failover works](dev/failover.md)). With
-`RUN_EVERY_MINUTE` on, the background work runs every minute. A site still on the older schedule (`*/5 * * * *`) runs every five
+Its schedule (`* * * * *`) wakes the Worker every minute. Leave it as it is. With `RUN_EVERY_MINUTE` unset, the background work runs
+every fifth minute, and the wake-ups between only ask whether any app has failed lately, so a failing Home server is still moved
+within minutes ([When a server fails](dev/failover.md)). A site still on the older schedule (`*/5 * * * *`) runs every five
 minutes, whatever the setting.
 
-Next: [Running your hub](running-your-hub.md).
+---
+
+Next: [Everything it does](features.md).

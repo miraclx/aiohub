@@ -89,6 +89,10 @@ export const SHOTS = [
   // Connect's Your app login: the three lines to copy, and the line under them.
   {name: 'app-login', steps: as('nora', 'connect'), crop: 'section.connect-apps', from: page => page.locator('main h3', {hasText: 'Your app login'}), to: 'p.connect-note', above: 12, member: true, size: 'phone'},
   // (end docs-people)
+  // docs-manager: the manager's pages (people.md, sources.md).
+  {name: 'can-change', steps: open('/person/theo/settings'), crop: page => page.locator('main h3.sub', {hasText: 'What they can change'}).locator('xpath=following-sibling::div[1]'), from: page => page.locator('main h3.sub', {hasText: 'What they can change'}), above: 12, size: 'desktop'},
+  {name: 'sources', steps: open('/hub/sources'), ready: 'ul.addons.weighed li.counted', crop: page => page.locator('main .card.settings', {has: page.locator('ul.addons')}).first(), from: page => page.locator('main h3.sub', {hasText: 'Stream sources'}), above: 12, size: 'desktop'},
+  // (end docs-manager)
 ];
 
 /* ---------- making one ---------- */
