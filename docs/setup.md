@@ -9,7 +9,7 @@ You need:
 
 - A Cloudflare account. The Free plan carries a household: [What it costs](#what-it-costs).
 - A GitHub or GitLab account, for the deploy button. Or Node 22 or newer, to set it up from a terminal.
-- A debrid account with TorBox, Real-Debrid, AllDebrid or Premiumize. Everything plays through it.
+- A debrid account with TorBox, Real-Debrid, AllDebrid, Premiumize, Debrid-Link or EasyDebrid. Everything plays through it.
 - A free [TMDB key](https://www.themoviedb.org/settings/api). A free [MDBList key](https://mdblist.com/preferences/) is optional,
   and fills the rows by streaming service and by genre.
 
