@@ -440,8 +440,8 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](../c
   of people (People, Activity's Show, Watch with, Start from, a TV's Sign this TV in as…, Advanced's setups, Needs a look) has
   the one order: the groups as the manager put them with Reorder groups, and people A to Z by name within each (learned:D-PE-6).
 - **Ids and addresses** (learned:D-PE-14). A new person's or circle's id is a short code, as a hub's is: 6 characters with no
-  look-alikes, unique in the hub (`worker/keys.ts`, `newKey`, via `worker/util.ts`); ids from before stay, name-shaped, until a migration
-  of their own. A person's page and a group's are at their id (`#/person/<id>`, `#/group/<id>`), so a rename never moves them and no
+  look-alikes, unique in the hub (`worker/keys.ts`, `newKey`, via `worker/util.ts`), and so is a group's. Ids from before, made from
+  names, were moved to codes once on 26 Dec 2026 (learned:D-PE-15). A person's page and a group's are at their id (`#/person/<id>`, `#/group/<id>`), so a rename never moves them and no
   address shows a name; one that is no one's says so plainly.
 - **Signing in.** Phones and laptops: the hub address, their login and an app password, on their Connect page. A login is made clean from their name when it is made (`loginOf`: lower case, apostrophes dropped, accents plain, any other run one dash, 30 at most), and sign-in forgives only capitals and spaces around it (learned:D-PE-18). TVs: Quick Connect,
   a six-digit code they approve on the site. The site: their password, or a passkey (fingerprint, face, screen lock).
@@ -774,6 +774,11 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](../c
 
 ## For the manager
 
+- **The maintenance switch.** Whoever runs the hub can take it down for a few minutes, for work on the database
+  (`node scripts/down.mjs <site> on|off`, which signs in as them and asks `GET/POST /api/hub/down`; manager only). Meanwhile player apps
+  and AIOMetadata's calls get 503 with `Retry-After: 30` ("The hub is updating. Back in a minute."), the site shows "Back in a minute"
+  and loads afresh after, the background work does not start and failover leaves the hub alone. It comes off by itself ten minutes after
+  it was last turned on (`worker/down.ts`; [README.md](README.md), The maintenance switch).
 - **Needs a look**, on top of People and of Hub, Status (with the servers' lines there), only when there is something to do: Trakt to
   sign in to again, MDBList refusing someone's key, a profile no app can sign in to, someone's apps failing to sign in for half an
   hour with none getting in since ("Their apps can’t sign in. Check their account on the streaming server.", gone with the next good

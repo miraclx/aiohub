@@ -17,7 +17,7 @@
    with the sharer's Trakt, not the reader's (shared.ts). Up Next and New for you are Trakt's when it is connected, with the shows only their MDBList or
    their watching here knows of added after (ahead.ts); without Trakt they come from the same list, looked up ahead (ahead.ts). */
 import type {Env} from './util';
-import {downAnswer, isDown} from './idmove';
+import {downAnswer, isDown} from './down';
 import type {Limit} from '../src/data';
 import {PARTLY} from '../src/data';
 import {FINISHED} from './finished';
@@ -770,7 +770,7 @@ export async function rows(env: Env, path: string[], ago: string | null = null, 
   if (!token) return answer(404, {err: 'Not found'});
   const owner = await env.DB.prepare('SELECT k.hub, k.person, h.down FROM rows_keys k JOIN hubs h ON h.id = k.hub WHERE k.id = ?').bind(await sha(token)).first<{hub: string; person: string; down: number}>();
   if (!owner) return answer(404, {err: 'Not found'});
-  // The hub's maintenance switch on (idmove.ts, DOWN): asked again in a moment.
+  // The hub's maintenance switch on (down.ts): asked again in a moment.
   if (isDown(owner.down)) return downAnswer(true);
   heard?.(owner.hub);
   if (what === 'manifest.json' && !type) return answer(200, {id: MANIFEST, version: '1.0.0', name: 'AIOHub rows', description: 'Your watchlist, what you watched lately, recommendations, what’s next and what’s new, from the hub.',

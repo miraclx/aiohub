@@ -53,7 +53,7 @@ export default {
     const every = minutely && everyMinute(env) ? 60_000 : FIVE_MINUTES;
     if (minutely && every === FIVE_MINUTES && Math.floor(time / 60_000) % 5) {ctx.waitUntil(failover(env, time, every, false).catch(error => console.error('failover', plain(error))).then(() => logged('reads', flush(env)))); return;}
     // Each run is counted, for the Hub page, as it takes the lease: a run that finds it held ends here, uncounted. So does a run while a
-    // hub's maintenance switch is on (idmove.ts, DOWN): the lease is not taken then, and a move of ids holds it while it runs. Every step (steps.ts) has
+    // hub's maintenance switch is on (down.ts): the lease is not taken then. Every step (steps.ts) has
     // its own row under Hub, Status, Background work (Background in src/pages.tsx): a step added to the list gets one there too.
     // With it, which steps threw when they were last tried (`step`, below), and when each time-sensitive step last had nothing waiting
     // (util.ts, IDLE_AT).

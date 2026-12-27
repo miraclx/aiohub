@@ -19,7 +19,7 @@
    hub's setups), and a title's versions one write more (HEARD); a manifest younger than a day is answered from the hub with no outside
    call. */
 import type {Env} from './util';
-import {downAnswer, isDown} from './idmove';
+import {downAnswer, isDown} from './down';
 import {TESTING, logged, newToken, now, putSecret, sha, unseal} from './util';
 import {tally} from './servers';
 
@@ -189,7 +189,7 @@ export async function streams(request: Request, env: Env, ctx: ExecutionContext,
   const owner = await env.DB.prepare("SELECT k.hub, k.person, json_extract(h.data, '$.hostUrl') AS up, json_extract(h.data, '$.streamsAlso') AS also, h.down FROM rows_keys k JOIN hubs h ON h.id = k.hub WHERE k.id = ?")
     .bind(await keyOf(token)).first<{hub: string; person: string; up: string | null; also: string | null; down: number}>();
   if (!owner) return said(404, {err: 'Not found'});
-  // The hub's maintenance switch on (idmove.ts, DOWN): asked again in a moment.
+  // The hub's maintenance switch on (down.ts): asked again in a moment.
   if (isDown(owner.down)) return downAnswer(true);
   heard?.(owner.hub);
   const manifest = rest === '/manifest.json';

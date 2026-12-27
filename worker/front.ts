@@ -10,7 +10,7 @@ import {avatarPngBytes} from '../src/avatar';
 import {AUDIO_MODES, BEHIND_AFTER, CERTS, FINISHED_AT, FINISHED_PCT, LANGUAGES, MARKS, NEAR_END, PAUSED_HEARD, PAUSED_MOST, PLAYING_HEARD, SUBTITLE_MODES, clockSaid, inAbout, untilReset, waitSaid} from '../src/data';
 import type {AudioMode, SubtitleMode} from '../src/data';
 import type {Env} from './util';
-import {downAnswer, isDown} from './idmove';
+import {downAnswer, isDown} from './down';
 import {FINISHED, endedOver} from './finished';
 import {uncued, undrawn} from './cue';
 import {MOUNT, TESTING, pausedSql, blocked, borrowed, checkPassword, failed, fence, getSecret, guesses, logged, loggedOn, newId, newToken, now, outward, outwardPairs, pastListed, putSecret, same, seal, serverIdFor, sha, stayed, swap, swapAll, unseal} from './util';
@@ -101,7 +101,7 @@ interface Seat {setup: string; limit: number; cap: number; hub: string; person: 
 // Kept for a few seconds per running copy of the Worker, so a page of posters is one lookup, not fifty.
 // homes: with a Home list (api.ts, setHomes), every Home server of the hub, the one in use first, then the list in order: each person's
 // setup is kept ready on each but the one it is on (readyFor). The one in use too, as what a running copy read may be a switch old.
-// down: the hub's maintenance switch, until when (idmove.ts, DOWN), as this copy last read the hub.
+// down: the hub's maintenance switch, until when (down.ts), as this copy last read the hub.
 interface Found {id: string; up: string; at: number; pictures: string; name: string; homes: string[]; down: number}
 const hubs = new Map<string, Found>(), seats = new Map<string, Seat>();
 /* A person's top-level libraries on their own server, asked for once and kept ten minutes per running copy. Asked before the app's own
@@ -2568,7 +2568,7 @@ async function quick(request: Request, env: Env, hub: string, url: URL, lower: s
 export async function front(request: Request, site: Env, ctx: ExecutionContext, url: URL, code: string, path: string): Promise<Response> {
   if (request.method === 'OPTIONS') return new Response(null, {status: 204, headers: CORS});
   const found = await hubOf(site, code, ctx); if (!found) return json(404, {Message: 'Not found'});
-  // The hub's maintenance switch on (idmove.ts, DOWN): every app is told to wait and ask again, with nothing read or written.
+  // The hub's maintenance switch on (down.ts): every app is told to wait and ask again, with nothing read or written.
   if (isDown(found.down)) return downAnswer(true);
   const hub = found.id, env: Env = {...site, UP_ORIGIN: found.up};
   // A request counted for the busy-day warning (requests.ts) is this hub's; its app is the signed-in device's, once known (below).

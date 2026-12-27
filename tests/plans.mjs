@@ -39,9 +39,8 @@ export const SMALL = {
   level: 'a few rows a person: their setups being brought in step',
   shared_lists: 'a few rows a person: the lists shared with them',
 };
-// Statements that read a growing table whole on purpose: [the statement, the table, why]. Each is matched from its start.
+// Statements that read a growing table whole on purpose: [the statement, the table ('*' for any), why]. Each is matched from its start.
 export const ALLOWED = [
-  [/^SELECT hub, id, name, login FROM circles$/, 'circles', 'once ever (worker/forget.ts, cleanLogins): every circle’s login made again as logins are made now; a few circles a hub'],
   [/^DELETE FROM quick WHERE expires < \?$/, 'quick', 'once a day (worker/forget.ts): Quick Connect codes live minutes, so it holds a day of them at most'],
   [/^DELETE FROM circle_gates WHERE expires < \?$/, 'circle_gates', 'once a day (worker/forget.ts): a circle sign-in in progress lives 30 minutes, so it holds a day of them at most'],
   [/^DELETE FROM clips WHERE at < \?$/, 'clips', 'once a day (worker/forget.ts): a clip is fresh 10 minutes, so it holds a day of them at most'],
@@ -51,8 +50,6 @@ export const ALLOWED = [
   [/^DELETE FROM trakt_outbox WHERE kind IN /, 'trakt_outbox', 'a queue: a call goes from it once Trakt takes it, so it holds only what waits'],
   [/^UPDATE trakt_outbox SET next = \?1 WHERE id IN \(SELECT /, 'trakt_outbox', 'a queue, as above: claiming a few calls before they are sent (worker/trakt.ts)'],
   [/^SELECT 1 FROM trakt_outbox LIMIT 1$/, 'trakt_outbox', 'one row at the most: whether anything waits'],
-  // (Any table: '*'.)
-  [/^\/\* idmove \*\/ /, '*', 'once ever: an id made from a first name moved to a code (worker/idmove.ts), each of its rows found in every table that holds it, some by a column no index serves'],
 ];
 // The part's name and logs' folder, from where tests/run.sh keeps its Worker's output (AIOHUB_LOG: <logs>/<part>-dev.log).
 const LOG = process.env.AIOHUB_LOG || '/tmp/aiohub-test/local-dev.log', PART = LOG.replace(/^.*\//, '').replace(/-dev\.log$/, '');
@@ -112,7 +109,6 @@ export const HUB_SMALL = {
   person_pins: 'one row a person with a PIN: 3 rows',
   person_passkeys: 'a few a person: 7 rows',
   pushes: 'one row a browser with notifications on: 7 rows',
-  id_moves: 'the plan of an id move (worker/idmove.ts) while it runs, emptied at its finish: a row an id from before, 27 on prod',
 };
 // Statements that read every row of one hub on purpose, of a table that grows with use: [the statement, its table ('*' for any),
 // why]. Each is matched from its start.
@@ -129,7 +125,6 @@ export const HUB_WIDE = [
   [/^DELETE FROM together_plays WHERE hub IN \(SELECT id FROM hubs\) AND started < \?$/, 'together_plays', "once a day (worker/forget.ts): each hub's plays together past 180 days: 38 rows"],
   [/^DELETE FROM together_people WHERE hub IN \(SELECT id FROM hubs\) AND invited < \?$/, 'together_people', "with the one above: each hub's sessions' people past 180 days: 26 rows"],
   [/^SELECT f\.person, f\.device, \(SELECT max\(s\.updated\) FROM sittings s /, 'sittings', "an app that stopped reporting (worker/api.ts, silentQuery): its last report is looked for only for an app with plays it did not report on 3 days of the week, the hub's sittings newest first back to that device's last one; by the person's own sittings it would read every one of theirs each time (tests/api.test.mjs holds it under 80 rows for someone with hundreds)"],
-  [/^\/\* idmove \*\/ /, '*', "once a run, by whoever runs the hub with the hub down (worker/idmove.ts): an id made from a name moved to a code, each of its rows found in every table that holds it"],
   [/^SELECT o\.person AS id, count\(DISTINCT m\.together\) AS times FROM together_plays m /, 'together_people', "a year in review, once a person a year (worker/year.ts): whom they watched with most"],
 ];
 /* Each read of every row of one hub of a growing table that has no reason here (HUB_SMALL, HUB_WIDE), as one line as wholeOf's. The

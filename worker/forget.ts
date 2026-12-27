@@ -14,11 +14,9 @@
    and their plays past half a year, the subtitle counts past KEEP_SUBTITLES, the titles' kin past KEEP_KIN and the versions exchanged
    past PAIR_KEEP (front.ts), the clips past CLIP_HOLD, circle sign-ins and Quick Connect codes that ended, and the request counts past
    REQUESTS_KEEP days (requests.ts). Each is read with its own age or end, so one left until the day's run is never used; and each lives
-   minutes or a few a day is written, so a day of them is a few rows: none needs the five-minute run.
-   Once, at the first of these hourly looks to find it not done (CLEANED in `runs`): every person's and circle's login made again the way
-   logins are made now (cleanLogins, below). */
+   minutes or a few a day is written, so a day of them is a few rows: none needs the five-minute run. */
 import type {Env} from './util';
-import {FIVE_MINUTES, firstIn, logged, now} from './util';
+import {FIVE_MINUTES, firstIn, now} from './util';
 import {pruned} from './source';
 import {CLIP_HOLD, KEEP_KIN, KEEP_SUBTITLES, KIN_KIND, PAIR_KEEP, PAIR_KIND, STREAM_KEEP, STREAM_KIND, VERSIONS_KEEP} from './front';
 import {REQUESTS_KEEP, today} from './requests';
@@ -26,7 +24,6 @@ import {GONE} from './rows';
 import {HEARD, HEARD_KEEP} from './streams';
 import {yearsGone} from './year';
 import {NOTES_KEEP} from './push';
-import {circleBase, loginOf} from '../src/data';
 
 export const FORGET = 'forget';
 const KEEP = 180 * 86400, DAY = 86400, EARLY = 600, PICKS_KEEP = 60 * DAY;
@@ -37,9 +34,7 @@ const SHOWN_KEEP = 30 * DAY, CREDITS_KEEP = 180 * DAY, ROW_DAYS_KEEP = 400 * DAY
    to the next hour. */
 export async function forget(env: Env, time: number, every = FIVE_MINUTES) {
   if (!firstIn(time, 3_600_000, every)) return;
-  // (One read for both: when this last ran, and whether the logins were made clean.)
-  const at = now(), runs = (await env.DB.prepare('SELECT job, at FROM runs WHERE job IN (?, ?)').bind(FORGET, CLEANED).all<{job: string; at: number}>()).results, last = runs.find(row => row.job === FORGET);
-  if (!runs.some(row => row.job === CLEANED)) await logged('logins', cleanLogins(env, at));
+  const at = now(), last = await env.DB.prepare('SELECT job, at FROM runs WHERE job = ?').bind(FORGET).first<{at: number}>();
   if (last && at - last.at < DAY - EARLY) return;
   await env.DB.batch([...TABLES.map(([table, column]) => env.DB.prepare(`DELETE FROM ${table} WHERE hub IN (SELECT id FROM hubs) AND ${column} < ?`).bind(at - KEEP)),
     pruned(env), env.DB.prepare('DELETE FROM rows_cache WHERE kind >= ? AND kind < ? AND at < ?').bind(STREAM_KIND, `${STREAM_KIND}~`, at - STREAM_KEEP),
@@ -58,44 +53,4 @@ export async function forget(env: Env, time: number, every = FIVE_MINUTES) {
     ...['shown_lists', 'shown'].map(table => env.DB.prepare(`DELETE FROM ${table} WHERE hub IN (SELECT id FROM hubs) AND day < ?`).bind(dayAgo(at, SHOWN_KEEP))), env.DB.prepare('DELETE FROM opens WHERE hub IN (SELECT id FROM hubs) AND at < ?').bind(at - SHOWN_KEEP),
     env.DB.prepare('DELETE FROM credits WHERE hub IN (SELECT id FROM hubs) AND day < ?').bind(dayAgo(at, CREDITS_KEEP)), env.DB.prepare('DELETE FROM row_days WHERE hub IN (SELECT id FROM hubs) AND day < ?').bind(dayAgo(at, ROW_DAYS_KEEP)),
     env.DB.prepare('INSERT INTO runs (job, at, count) VALUES (?1, ?2, 1) ON CONFLICT (job) DO UPDATE SET at = excluded.at, count = runs.count + 1').bind(FORGET, at)]);
-}
-/* Logins made clean, once (owner, 27 Dec: learned:D-PE-18). Until then a login was a name with every run of what is no letter or digit made
-   a dash, so "Ada’s TV" signed in as ada-s-tv and José as jos; from now on loginOf makes them (adas-tv, jose), and sign-in forgives only
-   capitals. This makes every person's and circle's login, in every hub, again from their name as it is made now: a circle's is
-   `circle-` and its name's (one with a code after it that already fits its name keeps it, as circleLogin keeps it). Two that would come
-   out the same in one hub, or one that would take a login another keeps, are both left as they are and said in the log (ids and a
-   count, never a name); so is a person's that would begin with `circle-`. The one it had stops working at once, as on a rename: apps
-   already signed in hold tokens, never a login, so none is signed out. In one batch (all or nothing) with its marker (CLEANED), so it
-   never runs again; run again, it would change nothing. Migrations only add, so this is done here and not in one. */
-export const CLEANED = 'once:logins';
-interface Held {kind: 'person' | 'circle'; hub: string; id: string; login: string; to: string}
-/* What each login becomes: `to` is the login it keeps where it is left as it is. Exported for its test. */
-export function cleaned(people: {hub: string; id: string; name: string; login: string}[], circles: {hub: string; id: string; name: string; login: string}[]): {held: Held[]; clashed: Held[]} {
-  const held: Held[] = [...people.map(row => {const to = loginOf(row.name); return {kind: 'person' as const, hub: row.hub, id: row.id, login: row.login, to};}),
-    ...circles.map(row => {
-      const base = circleBase(row.name), near = `circle-${loginOf(row.name)}`.slice(0, 23) + '-';
-      const fits = row.login === base || row.login.startsWith(near) && /^[a-z0-9]{1,5}$/.test(row.login.slice(near.length));
-      return {kind: 'circle' as const, hub: row.hub, id: row.id, login: row.login, to: fits ? row.login : base};
-    })];
-  const clashed = new Set<Held>(held.filter(one => one.kind === 'person' && one.to !== one.login && one.to.startsWith('circle-')));
-  // Left as it is, a login may take one another wanted: so again, until none comes out twice in a hub.
-  for (let again = true; again;) {
-    again = false;
-    const by = new Map<string, Held[]>();
-    for (const one of held) {const key = `${one.hub}\n${clashed.has(one) ? one.login : one.to}`; by.set(key, [...by.get(key) ?? [], one]);}
-    for (const same of by.values()) if (same.length > 1) for (const one of same) if (one.to !== one.login && !clashed.has(one)) {clashed.add(one); again = true;}
-  }
-  return {held: held.map(one => clashed.has(one) ? {...one, to: one.login} : one), clashed: [...clashed]};
-}
-export async function cleanLogins(env: Env, at = now()) {
-  const [people, circles] = await env.DB.batch([env.DB.prepare('SELECT hub, id, name, login FROM people'), env.DB.prepare('SELECT hub, id, name, login FROM circles')]);
-  const {held, clashed} = cleaned(people.results as {hub: string; id: string; name: string; login: string}[], circles.results as {hub: string; id: string; name: string; login: string}[]);
-  const moving = held.filter(one => one.to !== one.login), table = (one: Held) => one.kind === 'person' ? 'people' : 'circles';
-  // In two steps, each guarded by the login it had: first out of the way (no login has a #), then to its new one, so one taking a login
-  // another gives up in the same batch never meets it on the unique index.
-  const set = (one: Held, from: string, to: string) => env.DB.prepare(`UPDATE ${table(one)} SET login = ? WHERE hub = ? AND id = ? AND login = ?`).bind(to, one.hub, one.id, from);
-  await env.DB.batch([...moving.map(one => set(one, one.login, `#${one.id}`)), ...moving.map(one => set(one, `#${one.id}`, one.to)),
-    env.DB.prepare('INSERT INTO runs (job, at, count) VALUES (?1, ?2, 1) ON CONFLICT (job) DO UPDATE SET at = excluded.at, count = runs.count + 1').bind(CLEANED, at)]);
-  console.log(JSON.stringify({logins: {changed: moving.length, clashed: clashed.map(one => `${one.kind}:${one.id}`)}}));
-  return {changed: moving.length, clashed: clashed.length};
 }

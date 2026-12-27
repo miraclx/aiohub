@@ -16,7 +16,6 @@ the docs in step.
 7. [When a server fails](failover.md): how streams and Home move to another server.
 8. [Cost and capacity](limits.md): what one copy reads and writes, measured, and how many people it carries.
 9. [What the hub has learned](learned.md): one entry per fact and decision, with its evidence.
-10. [Moving ids made from names](idmove.md): the once-ever move of old ids to codes, its dry run and its rollback.
 
 ## Running and testing
 
@@ -133,8 +132,26 @@ home; and no product page has a straight apostrophe.
 | `public/` | Pictures the site shows: poster backdrops and collection covers. |
 | `setup.mjs` | The terminal setup script. |
 | `scripts/default-home.mjs` | Prints the rows a new hub’s Home starts with. |
+| `scripts/down.mjs` | Turns a hub’s maintenance switch on or off (below). |
 | `docs/` | The product docs: for the people who run a hub and the people in one. |
 | `docs/dev/` | These pages: for people working on AIOHub. |
+
+## The maintenance switch
+
+Some work on the database must not meet the hub's own writes: a change to many rows at once, say, or a restore. For that, whoever
+runs the hub takes it down for a few minutes, and nobody loses anything meanwhile:
+
+```sh
+node scripts/down.mjs https://<your site> on     # down for ten minutes; run it again to keep it down longer
+node scripts/down.mjs https://<your site>        # whether it is down, and whether a background run is still under way
+node scripts/down.mjs https://<your site> off    # up again
+```
+
+It asks for the manager's username and password. While the hub is down, player apps get 503 with `Retry-After: 30` and "The hub is
+updating. Back in a minute.", so do AIOMetadata's calls for rows and streams, the site shows "Back in a minute" and loads afresh once
+the hub answers again, the background work does not start and failover leaves the hub alone. A background run already under way
+keeps going until it ends: start the work once the script says none is running. The switch comes off by itself ten minutes after it
+was last turned on, so one left on never keeps the hub down for good. How it works: `worker/down.ts`.
 
 ## Tables no longer used
 
@@ -144,6 +161,7 @@ and a backup leaves them out.
 | Table | Migration | What it was |
 | --- | --- | --- |
 | `heard_fields` | 0022 | A week's record, to 9 Dec 2026, of the field names each player app sent in its playback reports and PlaybackInfo. |
+| `id_moves` | 0119 | The plan of the move of ids made from names to codes, while it ran (26 Dec 2026, learned:D-PE-15). Emptied at its finish; its code was removed on 27 Dec 2026. |
 
 ## When a change alters what setups are sent
 

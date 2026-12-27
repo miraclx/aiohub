@@ -4,6 +4,9 @@ Newest first. Dates are the commit dates on `main`.
 
 ## 2026-12-27
 
+- For whoever runs a hub: the one-time jobs that moved old ids to short codes and made every username clean have both run and are
+  gone. The maintenance switch they used stays: `node scripts/down.mjs <your site> on` takes the hub down for a few minutes (apps are
+  told to wait, the site says "Back in a minute"), and `off` brings it back. learned:D-PE-15.
 - **Your username is exactly what Connect shows.** Connect now shows the login an app signs in with, made from your name, with Copy:
   Ada’s TV signs in as adas-tv, and José as jose. Capitals don’t matter, and nothing else is changed for you, so your name typed with
   its spaces no longer works. Some usernames changed form once, as the hub made them clean: apps already signed in stay signed in,

@@ -55,8 +55,7 @@ import {readsOf, readsQuery} from './reads';
 import {HUB, added as addedToday, budgetOf, busyOf, busyQuery, countAs, hubAdded, hubToday, limitOf, paceOf, pastOf, rateAsk, ratedAs, shapeAsk, shapedAs, shareOf, tenth, today, todayOf} from './requests';
 import type {CountRow} from './requests';
 import {forgetTallies} from './requests';
-import {downAnswer, downFor, drainOf, isDown, leftovers, move, planIds, planOf, ready, schemaGaps, schemaOf, upAgain} from './idmove';
-import type {Kind} from './idmove';
+import {DOWN_FOR, downAnswer, isDown} from './down';
 import type {Env} from './util';
 import {keepZone, knownZone, yearOf} from './year';
 import {availableQuery} from './available';
@@ -234,7 +233,7 @@ interface HubData {hostUrl: string; serverName?: string; avatarSources?: string[
 interface GroupData {rows: Row[] | null; home?: HomeChange[]; settings: Overrides; paused?: boolean}
 // picks: rows they switched on or off before any change made a Home of their own, until 3 Dec 2026 (src/data.ts, changesFrom).
 interface PersonData {rows: Row[] | null; home?: HomeChange[]; picks?: Record<string, boolean>; settings: Overrides; can: {arrange: boolean; add: boolean; playback: boolean; limit?: boolean}; trakt: boolean; lists: boolean; alias?: string; avatar?: string}
-/* `down`: the hub's maintenance switch, until when (idmove.ts, DOWN). */
+/* `down`: the hub's maintenance switch, until when (down.ts). */
 interface HubRow {id: string; code: string; owner: string; data: string; version: number; down?: number}
 interface GroupRow {id: string; name: string; data: string; version: number}
 interface PersonRow {id: string; grp: string; name: string; login?: string; data: string; joined: number; paused: number; version: number; created?: number; left_at?: number; findable?: number}
@@ -1406,7 +1405,7 @@ async function savePerson(env: Env, who: Who, id: string, body: Body) {
       if (typeof settings.formatter === 'object' && JSON.stringify(settings.formatter) !== JSON.stringify(before.settings.formatter)) bad(403, 'Pick Standard, Full or Compact. A custom label is set by whoever runs the hub');
     }
     if (kinds || playback) next.settings = settings;
-    // (Their name is as it was, so their login is too: one the once-only pass left as it was, a clash aside, stays so: forget.ts, cleanLogins.)
+    // (Their name is as it was, so their login is too: one left in an older form, a clash aside, stays so: learned:D-PE-18.)
     const done = await env.DB.prepare('UPDATE people SET data = ?, version = version + 1 WHERE hub = ? AND id = ? AND version = ?').bind(JSON.stringify(next), hub, id, Number(body.v)).run().catch(() => bad(409, TAKEN));
     versioned(done.meta.changes); forgetSeats(hub, id); return {v: Number(body.v) + 1};
   }
@@ -2792,64 +2791,21 @@ async function pushed(env: Env, hub: string, origin: string, at: number) {
 }
 /* A sign-in renewed as it was used (whoIs): its cookie, sent again with the answer, lasts MONTH from now too. */
 const renewed = new WeakMap<Request, {name: string; token: string}>();
-/* Moving ids made from names to short codes, once (idmove.ts; learned:D-PE-15), by the hub's manager alone: scripts/move-ids.mjs
-   asks these in turn. GET: what there is to move, what was moved, whether the hub is down and whether the inventory knows every column.
-   POST with `do`: 'start' plans the new ids and turns the hub down; 'step' moves the next id, one batch, once the drain is over and the
-   background work's lease is the move's (`wait`: seconds to wait first); 'finish', once every one has moved, sweeps up anything written
-   under an old id meanwhile, has the setups saved again (the AIOStreams variants are by id) and turns the hub up; 'sweep' only the
-   sweep; 'on' and 'off' the switch by hand. `carry`: sealed values that do not open under the old id move as they are (else that id
-   stops, and says which). */
-export async function idsAction(env: Env, who: Who, method: string, body: Record<string, unknown>, after: (work: Promise<unknown>) => void) {
-  if (!who.account || who.person) bad(403, 'Only whoever runs the hub can move ids.');
-  const hub = who.hub.id, at = now(), schema = await schemaOf(env), gaps = schemaGaps(schema);
-  const status = async () => {
-    const {toMove, planned} = await planOf(env, hub), down = (await env.DB.prepare('SELECT down FROM hubs WHERE id = ?').bind(hub).first<{down: number}>())?.down ?? 0;
-    return {toMove, planned, down: isDown(down, at) ? down : 0, gaps, left: planned.some(one => one.moved) ? await leftovers(env, hub, schema) : []};
-  };
-  if (method === 'GET') return await status();
-  if (method !== 'POST') bad(405, 'Not allowed');
-  const what = String(body.do ?? ''), forget = () => {forgetSeats(hub); forgetTallies(); forgetHub(who.hub.code);};
-  if (what === 'on') {await env.DB.batch(downFor(env, hub, true)); forget(); return await status();}
-  if (what === 'off') {await env.DB.batch(upAgain(env, hub)); forget(); return await status();}
-  if (what === 'start') {
-    if (gaps.length) bad(409, `The move does not know these columns yet: ${gaps.join(', ')}`);
-    const planned = await planIds(env, hub); await env.DB.batch(downFor(env, hub, true)); forget();
-    return {planned: planned.map(one => ({kind: one.kind, old: one.old, new: one.new})), drain: drainOf(env)};
-  }
-  const sweep = async () => {
-    const moved: unknown[] = [];
-    for (const one of await leftovers(env, hub, schema)) {
-      const row = await env.DB.prepare('SELECT new FROM id_moves WHERE hub = ? AND kind = ? AND old = ?').bind(hub, one.kind, one.old).first<{new: string}>();
-      if (row) moved.push(await move(env, hub, one.kind, one.old, row.new, {carry: body.carry === true, sweep: true}, schema));
-    }
-    forget(); return {swept: moved, left: await leftovers(env, hub, schema)};
-  };
-  if (what === 'sweep') return await sweep();
-  if (what === 'step') {
-    const wait = await ready(env, hub);
-    if (wait < 0) bad(409, 'Turn the hub down first (start).');
-    if (wait > 0) return {wait};
-    await env.DB.batch(downFor(env, hub));
-    const next = await env.DB.prepare("SELECT kind, old, new FROM id_moves WHERE hub = ? AND moved = 0 ORDER BY kind = 'circle', planned, old LIMIT 1").bind(hub).first<{kind: Kind; old: string; new: string}>();
-    const left = async () => (await env.DB.prepare('SELECT count(*) AS n FROM id_moves WHERE hub = ? AND moved = 0').bind(hub).first<{n: number}>())?.n ?? 0;
-    if (!next) return {done: true, left: 0};
-    try {const got = await move(env, hub, next.kind, next.old, next.new, {carry: body.carry === true}, schema); forget(); return {moved: got, left: await left()};}
-    catch (error) {return {retry: true, kind: next.kind, old: next.old, why: (error as Error).message.slice(0, 200), left: await left()};}
-  }
-  if (what === 'finish') {
-    if ((await env.DB.prepare('SELECT count(*) AS n FROM id_moves WHERE hub = ? AND moved = 0').bind(hub).first<{n: number}>())?.n) bad(409, 'Some ids are still to move: step first.');
-    // What moved, as the run's record (the runner's report), read before the hub forgets it.
-    const swept = await sweep(), record = await status();
-    // The setups saved again by the background work (foryou.ts, catchUp), and now beside this answer: the AIOStreams variants are named by
-    // id. And the old ids forgotten: none is kept once the run is done (learned:D-PE-15). Only if something is still under an old id are
-    // they kept, so a `sweep` can take it up; the next finish forgets them.
-    await env.DB.batch([env.DB.prepare('DELETE FROM rows_cache WHERE hub = ? AND person = ? AND kind = ?').bind(hub, SETUPS_OWNER, SETUPS), ...upAgain(env, hub),
-      ...swept.left.length ? [] : [env.DB.prepare('DELETE FROM id_moves WHERE hub = ?').bind(hub)]]);
-    forget();
-    after(logged('ids moved: setups', syncInTurn(env, who.hub, '', 30, true)));
-    return {...swept, ...record, down: 0};
-  }
-  bad(400, 'Nothing to do');
+/* The hub's maintenance switch (down.ts), by its manager alone: scripts/down.mjs asks it. GET: until when the hub is down (0 when up),
+   and `running`, how long a background run under way can still hold its lease (0 when none: down.ts). POST {on: true} turns it on for
+   DOWN_FOR from now (again, to keep it on longer), {on: false} off. This copy forgets what it held of the hub at once; other running
+   copies read the hub again within a minute. */
+export async function downAction(env: Env, who: Who, method: string, body: Record<string, unknown>) {
+  if (!who.account || who.person) bad(403, 'Only whoever runs the hub can turn it down.');
+  const hub = who.hub.id;
+  if (method === 'POST') {
+    if (typeof body.on !== 'boolean') bad(400, 'Say on: true or on: false.');
+    await env.DB.prepare('UPDATE hubs SET down = ? WHERE id = ?').bind(body.on ? now() + DOWN_FOR : 0, hub).run();
+    forgetSeats(hub); forgetTallies(); forgetHub(who.hub.code);
+  } else if (method !== 'GET') bad(405, 'Not allowed');
+  const at = now(), [down, lease] = await env.DB.batch([env.DB.prepare('SELECT down FROM hubs WHERE id = ?').bind(hub), env.DB.prepare("SELECT until FROM runs WHERE job = 'cron'")]);
+  const until = (down.results[0] as {down: number | null} | undefined)?.down ?? 0, held = (lease.results[0] as {until: number | null} | undefined)?.until ?? 0;
+  return {down: isDown(until, at) ? until : 0, running: Math.max(0, held - at)};
 }
 export async function api(request: Request, env: Env, url: URL, ctx?: ExecutionContext): Promise<Response> {
   const answer = await routed(request, env, url, ctx), again = renewed.get(request);
@@ -2912,9 +2868,9 @@ async function routed(request: Request, env: Env, url: URL, ctx?: ExecutionConte
     // Starting a copy with no hub from a backup (backup.ts): behind the same setup code a new hub needs, and only into an empty copy.
     if (first === 'restore' && method === 'POST') {const got = await restore(request, env, second ?? '', body); return reply(got.answer, 200, got.account ? await startSession(env, request, {account: got.account}) : {});}
     const who = await whoIs(request, env);
-    // The hub's maintenance switch on (idmove.ts, DOWN): everything of the hub's waits, said as "back in a minute" (src/App.tsx), but the
-    // manager's own moving of ids (/api/hub/ids), which turns it on and off. Read with the hub row whoIs reads already.
-    if (who && isDown(who.hub.down) && !(first === 'hub' && second === 'ids' && who.account && !who.person)) return downAnswer(false);
+    // The hub's maintenance switch on (down.ts): everything of the hub's waits, said as "back in a minute" (src/App.tsx), but the
+    // manager's own switch (/api/hub/down), which turns it on and off. Read with the hub row whoIs reads already.
+    if (who && isDown(who.hub.down) && !(first === 'hub' && second === 'down' && who.account && !who.person)) return downAnswer(false);
     // The web app manifest (index.html): named after the hub whoever is signed in here belongs to, else the site's own name; added to a
     // Home Screen or installed, it opens on its own. Nothing else is in it.
     if (first === 'manifest' && method === 'GET') {
@@ -3234,7 +3190,7 @@ async function routed(request: Request, env: Env, url: URL, ctx?: ExecutionConte
     if (who.person) bad(403, 'Not allowed');
     // Public AIOMetadata servers' uptime, for the manager's server picker (uptime.ts): asked when it opens.
     if (first === 'uptime' && method === 'GET') return reply(await uptimeOf(env, who.hub.id));
-    if (first === 'hub' && second === 'ids') return reply(await idsAction(env, who, method, body, work => ctx?.waitUntil(work)));
+    if (first === 'hub' && second === 'down') return reply(await downAction(env, who, method, body));
     if (first === 'hub' && method === 'PUT') return await saved(saveHub(env, who, body));
     if (first === 'hub' && method === 'POST' && second === 'advanced') return reply(await advanced(request, env, who, body));
     if (first === 'hub' && method === 'POST' && second === 'extra') return reply(await hubExtra(env, who));

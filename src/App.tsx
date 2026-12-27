@@ -182,8 +182,8 @@ function Hubbed() {
   // Other people change things too (someone joins, an app signs in). Pick that up when the tab is looked at again, and now and then while moving around.
   useEffect(() => {const look = () => {if (document.visibilityState === 'visible' && shown.current && Date.now() - loaded.current > 5000) {loaded.current = Date.now(); void live.reload();}}; document.addEventListener('visibilitychange', look); return () => document.removeEventListener('visibilitychange', look);}, []);
   useEffect(() => {if (shown.current && Date.now() - loaded.current > 20_000) {loaded.current = Date.now(); void live.reload();}}, [parts.join('/')]);
-  // The hub down for a moment (worker/idmove.ts, DOWN; src/live.ts): "back in a minute" in place of the page, asked again as the hub said
-  // to wait, then the page loaded afresh, as it may hold what changed meanwhile (an id moved).
+  // The hub down for a moment (worker/down.ts; src/live.ts): "back in a minute" in place of the page, asked again as the hub said to
+  // wait, then the page loaded afresh, as it may hold what changed meanwhile.
   useEffect(() => {const heard = (event: Event) => setDown({after: (event as CustomEvent<number>).detail || 30}); window.addEventListener(DOWN, heard); return () => window.removeEventListener(DOWN, heard);}, []);
   useEffect(() => {
     if (!down) return;

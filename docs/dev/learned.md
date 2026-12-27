@@ -1531,7 +1531,8 @@ notifications, GR the source graph, AD stream addons, TS the test suite, VR the 
   identify someone and say nothing about them.
 - Rule: a person's, circle's or group's id is a six-character code from the hub code's letters (`newKey`), unique in the hub, and
   the address of their page. The ids from before that describe (any id not of that shape, or one that is the name's slug) are moved
-  once, by whoever runs the hub, in a short maintenance window ([idmove.md](idmove.md)):
+  once, by whoever runs the hub, in a short maintenance window (26 Dec, on prod; done and checked: none left to move, every id six
+  characters, `id_moves` empty):
   - The hub goes down (`hubs.down`, which lapses by itself ten minutes after the last step): player apps get 503 with Retry-After 30,
     the site shows "Back in a minute" and loads afresh after, the background work does not start, and failover leaves the hub alone.
     Work already under way gets 75 seconds to finish, and the move holds the background work's lease until it is done.
@@ -1543,16 +1544,19 @@ notifications, GR the source graph, AD stream addons, TS the test suite, VR the 
   - After the last id: anything written under an old id meanwhile is swept up, the setups are saved again (AIOStreams' variants are
     named by id; until then a moved person's streams go through the hub's own setup), and the hub comes back up.
   - Then an old id is retired and forgotten: no redirect, no alias, nothing that looks anyone up by it, and the hub keeps none. A
-    link from before finds no one, and says so as any address that is no one's does. `id_moves` holds the run's plan only while it
-    runs and is emptied at its finish; the runner's report (private) and the backup taken before the run are the record.
+    link from before finds no one, and says so as any address that is no one's does. `id_moves` held the run's plan only while it
+    ran and was emptied at its finish; the runner's report (private) and the backup taken before the run are the record.
   - A passkey made before still signs its person in: it is found by its own id. Its handle on the phone was made from the old id, and
     a new one is made from the current id, so one removed and added again on the same phone sits beside the old entry (accepted).
   - Usernames stay as they are: they follow names on purpose.
-- Code: `worker/idmove.ts`, `worker/keys.ts`, `worker/api.ts` (idsAction, whoIs), `worker/front.ts` (front), `worker/index.ts`,
+  - The move's code (worker/idmove.ts, scripts/move-ids.mjs, `/api/hub/ids`, its dry run's page and its tests) was removed on 27 Dec,
+    once the run was checked on prod, with the old form of ids (src/data.ts, slug) it alone used. The maintenance switch it ran in
+    stays, as a module of its own (worker/down.ts), turned on and off with scripts/down.mjs ([README.md](README.md), The maintenance
+    switch). `id_moves` stays in the database, empty and unused, as migrations only add.
+- Code: `worker/down.ts`, `worker/keys.ts`, `worker/api.ts` (downAction, whoIs), `worker/front.ts` (front), `worker/index.ts`,
   `worker/failover.ts`, `worker/streams.ts`, `worker/rows.ts`, `worker/backup.ts`, `src/App.tsx`, `src/live.ts`, `src/data.ts`
-  (newGroupId), `src/pages.tsx`, `migrations/0119_id_moves.sql`, `scripts/move-ids.mjs`, `tests/api.test.mjs`, `tests/entry.ts`,
-  `tests/plans.mjs`
-- Home: [idmove.md](idmove.md).
+  (newGroupId), `src/pages.tsx`, `migrations/0119_id_moves.sql`, `scripts/down.mjs`, `tests/api.test.mjs`
+- Home: [features.md](features.md), People and limits (Ids and addresses); [README.md](README.md), The maintenance switch.
 
 ### D-PE-16 Who can be picked: anyone in a circle with you, and anyone who lets the whole hub find them
 - Decided: 26 Dec, by the owner (replacing each person's own "Let people invite me to watch together" of 10 Dec, D-WT-1).
@@ -1601,9 +1605,10 @@ notifications, GR the source graph, AD stream addons, TS the test suite, VR the 
     signs in where the login is family-tv; "FAMILY-TV" does. Nothing typed is made into a login.
   - A login is made when its name is given: a person added or renamed, a circle made or renamed. The one before stops working at once
     (no grace, as D-PE-14); apps signed in hold tokens and stay. A save that keeps the name keeps the login it has.
-  - Every login made before was made again once, by the hourly look of the cron (worker/forget.ts, cleanLogins; `once:logins` in
-    `runs`), in one batch. Two that would come out the same in a hub, or one that would take a login another keeps, are both left as
-    they are and logged by id and count; so is a person's that would begin with `circle-`. Run again it changes nothing.
+  - Every login made before was made again once, by the hourly look of the cron (`once:logins` in `runs`), in one batch. Two that
+    would come out the same in a hub, or one that would take a login another keeps, are both left as they are and logged by id and
+    count; so is a person's that would begin with `circle-`. It ran on prod on 27 Dec at 13:00 UTC, and every login there has the new
+    form; its code (worker/forget.ts, cleanLogins) was removed the same day. Its marker row in `runs` stays.
   - "Someone else" on a device's Quick Connect page asks for a name and the person's password for this site; the name is made into a
     login by the same function, so their name or the login on Connect both find them.
 - What the hub hands apps: the user an app is given (the sign-in's User.Name and SessionInfo.UserName, Quick Connect's, `/Users/Me`,
@@ -1612,9 +1617,8 @@ notifications, GR the source graph, AD stream addons, TS the test suite, VR the 
   was already, where someone chose a display name of their own). Read from source, Jellyfin's Android TV app signs a saved user in
   again by its token alone, with no username sent; Swiftfin keeps the server's name for a saved user. Whether either fills its sign-in
   form with that name when a token stops working was not confirmed. Kept as the display name: the apps show it.
-- Code: `src/data.ts` (loginOf, circleBase, slug), `worker/front.ts` (signIn), `worker/api.ts` (circleLogin, savePerson, personAction,
-  tvAs), `worker/forget.ts` (cleanLogins, cleaned), `src/pages.tsx` (Connect, useCreds, ProfileName), `src/sample/fake.ts`,
-  `tests/api.test.mjs`, `tests/browser.mjs`, `tests/entry.ts`, `tests/plans.mjs`
+- Code: `src/data.ts` (loginOf, circleBase), `worker/front.ts` (signIn), `worker/api.ts` (circleLogin, savePerson, personAction,
+  tvAs), `src/pages.tsx` (Connect, useCreds, ProfileName), `src/sample/fake.ts`, `tests/api.test.mjs`, `tests/browser.mjs`
 - Home: [features.md](features.md), Signing in; [apps.md](../apps.md), Signing in; [first-day.md](../first-day.md), Signing in your apps.
 
 

@@ -41,7 +41,7 @@ export interface Live {
   /** Waits until everything on screen has been saved. */
   settled: () => Promise<void>;
 }
-/* `down`: the hub's maintenance switch is on (worker/idmove.ts, DOWN): the page says "back in a minute" (App.tsx), not this. */
+/* `down`: the hub's maintenance switch is on (worker/down.ts): the page says "back in a minute" (App.tsx), not this. */
 export class Refused extends Error {constructor(public status: number, message: string, public until = 0, public spent = false, public down = false) {super(message);}}
 /* The hub said it is down for a moment: the page is told (App.tsx), with how long to wait before asking again (seconds). */
 export const DOWN = 'aiohub-down';

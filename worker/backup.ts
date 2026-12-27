@@ -32,7 +32,7 @@ export const PLACES: Record<string, string> = {
   shown_lists: 'no: what each Home showed, measured again from the next look', shown: 'no: what each Home showed, measured again from the next look', opens: 'no: what was opened, measured again from the next look',
   credits: 'no: what each start was owed to, a record for comparing rows', row_days: 'no: each row’s daily totals, a record for comparing rows',
   addon_checks: 'no: the stream sources’ checks, made again within 15 minutes', versions: 'no: what was known of the versions offered, learnt again as apps are offered them (each sitting keeps what Activity says of its own)',
-  id_moves: 'no: the plan of an id move while it runs, emptied at its finish (a backup holds the ids as they are now)',
+  id_moves: 'no: unused since the move of ids it held the plan of, empty (kept as migrations only add)',
   years: 'no: worked out again from what it came from (the plays in it, and each person’s Trakt history, read again once they connect Trakt again)',
 };
 // Tables of the database itself, not the hub's.
