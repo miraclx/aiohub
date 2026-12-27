@@ -852,39 +852,42 @@ await owner.goto(BASE + '/#/hub'); await owner.locator('.rows .row').first().wai
     assert.equal(await noteOf(added), desc); assert.equal(await added.getByText(/Added by link/).count(), 0); await added.getByRole('button', {name: 'Remove'}).click();
     await toast(owner).filter({hasText: 'Pithos removed'}).waitFor(); await added.waitFor({state: 'detached'}); await owner.unroute('**/api/addon-name*'); await owner.waitForTimeout(900);
   }
-  // What each source did for the hub (learned:D-AD-4, D-AD-5), read once as Sources opens: each source that is on is a card filled from
-  // the left to its share of the hub's plays, the part only it had darker, the share said on the right, and one line of counts under its
-  // own; a warning only when it failed. Most plays first, those off last with nothing. The hub's own sources say what they are in a plain
-  // line (the torrent ones naming the debrid account they play through); a source added by link keeps its own description. The window is
-  // said once over them, each count's own while they differ.
+  // What each source did for the hub (learned:D-AD-4, D-AD-5, amended 28 Dec), read once as Sources opens: one bar of the hub's plays by
+  // source over the list, each part its share in its source's own colour, the most first, plays from a source no longer listed as
+  // Other, and a legend of each name and share; a sentence on each source saying what it did (played, never played, no streams, off),
+  // and a warning only when it failed. Most plays first, those off last. The hub's own sources say what they are in a plain line (the
+  // torrent ones naming the debrid account they play through); a source added by link keeps its own description. The window is said
+  // once under them, each count's own while they differ.
   {
     const desc = 'MovieBox streams for Stremio.', id = 'custom-countedpithos'; let debrid = '';
     await owner.route('**/api/addon-name*', route => route.fulfill({status: 200, contentType: 'application/json', body: JSON.stringify({name: 'Pithos', description: desc})}));
     await owner.route('**/api/state', async route => {const got = await route.fetch(), body = await got.json(); debrid = body.hub.defaults.debrid; body.hub.addons.push({id, name: 'Pithos', note: desc, custom: true, url: 'https://pithos.example/manifest.json'}); body.hub.defaults.sources = [...body.hub.defaults.sources.filter(one => one !== 'torz'), id]; await route.fulfill({response: got, json: body}).catch(() => {});});
     const lookups = (asked, had, failed = 0, late = 0) => ({asked, had, failed, late});
-    await owner.route('**/api/sources', route => route.fulfill({status: 200, contentType: 'application/json', body: JSON.stringify({since: Date.UTC(2026, 11, 25) / 1000, looked: Date.UTC(2026, 11, 27) / 1000, plays: 85, counts: {
+    await owner.route('**/api/sources', route => route.fulfill({status: 200, contentType: 'application/json', body: JSON.stringify({since: Date.UTC(2026, 11, 25) / 1000, looked: Date.UTC(2026, 11, 27) / 1000, plays: 86, counts: {
       library: {found: 31, only: 12, ...lookups(412, 140)}, torrentio: {found: 38, only: 9, ...lookups(412, 264)}, comet: {found: 14, only: 1, ...lookups(412, 354)},
-      meteor: {found: 0, only: 0, ...lookups(412, 230, 3)}, torz: {found: 1, only: 1, ...lookups(9, 2)}, [id]: {found: 1, only: 1, ...lookups(148, 3, 21, 4)}}})}));
+      meteor: {found: 0, only: 0, ...lookups(412, 230, 3)}, torz: {found: 1, only: 1, ...lookups(9, 2)}, [id]: {found: 0, only: 0, ...lookups(148, 0, 21, 4)}}})}));
     await owner.reload(); await owner.locator('.addons li', {hasText: 'Pithos'}).locator('.found').waitFor();
-    const cards = await owner.locator('.addons li').evaluateAll(rows => {const width = el => el ? Math.round(parseFloat(el.style.width) * 100) / 100 : null; return rows.map(row => ({name: row.querySelector('strong')?.textContent, note: row.querySelector('small')?.firstChild?.textContent,
-      line: row.querySelector('.found')?.textContent ?? null, failed: row.querySelector('.found-failed')?.textContent ?? null, share: row.querySelector('.weight-said')?.textContent ?? null,
-      fill: width(row.querySelector('.weight:not(.only)')), only: width(row.querySelector('.weight.only'))}));});
+    const cards = await owner.locator('.addons li').evaluateAll(rows => rows.map(row => ({name: row.querySelector('strong')?.textContent, note: row.querySelector('small')?.firstChild?.textContent,
+      line: row.querySelector('.found')?.textContent ?? null, failed: row.querySelector('.found-failed')?.textContent ?? null, hue: row.querySelector('strong .hue')?.style.background ?? null})));
     const torrents = `Torrent sources, played through ${debrid}.`; assert.ok(debrid, 'the hub’s debrid service');
-    // (The page's widths in percent, to a hundredth: the browser keeps them to four places.)
-    const pct = (n, of = 85) => Math.round(n / of * 10000) / 100;
+    // (Each source's colour by its place in the hub's list: library, torrentio, comet, meteor, torz, then Pithos.)
+    const hue = n => `var(--source-${n})`;
     assert.deepEqual(cards, [
-      {name: 'Torrentio', note: torrents, line: 'Had streams on 264 of 412 lookups · played 38 · 9 only it had', failed: null, share: '45% of plays', fill: pct(38), only: pct(9)},
-      {name: 'Your library', note: 'What is already saved in the debrid account.', line: 'Had streams on 140 of 412 lookups · played 31 · 12 only it had', failed: null, share: '36% of plays', fill: pct(31), only: pct(12)},
-      {name: 'Comet', note: torrents, line: 'Had streams on 354 of 412 lookups · played 14 · 1 only it had', failed: null, share: '16% of plays', fill: pct(14), only: pct(1)},
-      {name: 'Pithos', note: desc, line: 'Had streams on 3 of 148 lookups · played 1 · 1 only it had', failed: 'Failed on 21 lookups · no answer in time on at least 4', share: '1% of plays', fill: pct(1), only: pct(1)},
-      {name: 'Meteor', note: torrents, line: 'Had streams on 230 of 412 lookups · played 0', failed: 'Failed on 3 lookups', share: '0% of plays', fill: null, only: null},
-      {name: 'StremThru Torz', note: torrents, line: null, failed: null, share: null, fill: null, only: null}]);
-    assert.deepEqual(await owner.locator('.addons li', {hasText: 'Torrentio'}).locator('.found b').allTextContents(), ['264', '412 lookups', '38', '9']);
-    assert.equal(await owner.locator('.found-when').textContent(), 'Plays since 25 Dec · lookups since 27 Dec');
-    // The fill sits under the text, the card's own width: the text is never covered.
-    const [fill, text] = await owner.locator('.addons li', {hasText: 'Torrentio'}).evaluate(row => [getComputedStyle(row.querySelector('.weight')).zIndex, getComputedStyle(row).isolation]);
-    assert.deepEqual([fill, text], ['-1', 'isolate']);
-    await owner.locator('.found-how', {hasText: 'How these are counted, for everyone in the hub together.'}).waitFor(); await shot(owner, '5s-source-counts');
+      {name: 'Torrentio', note: torrents, line: 'Played 38 times, 44% of plays. 9 of them nothing else had.', failed: null, hue: hue(2)},
+      {name: 'Your library', note: 'What is already saved in the debrid account.', line: 'Played 31 times, 36% of plays. 12 of them nothing else had.', failed: null, hue: hue(1)},
+      {name: 'Comet', note: torrents, line: 'Played 14 times, 16% of plays. 1 of them nothing else had.', failed: null, hue: hue(3)},
+      {name: 'Meteor', note: torrents, line: 'Never played. It had streams on 230 of 412 lookups, but every play came from another source.', failed: 'Failed on 3 of 412 lookups', hue: null},
+      {name: 'Pithos', note: desc, line: 'No streams on any of 148 lookups.', failed: 'Failed on 21 of 148 lookups · no answer in time on at least 4', hue: null},
+      {name: 'StremThru Torz', note: torrents, line: 'Off now. Played once while it was on, 1% of plays.', failed: null, hue: hue(5)}]);
+    // The bar: a part a source with plays, the most first, Other last, each as wide as its share; its legend names each, and the bar
+    // says the same to a screen reader.
+    const bar = owner.locator('.plays-bar');
+    assert.deepEqual(await bar.locator('.bar span').evaluateAll(parts => parts.map(part => [part.style.background, Math.round(parseFloat(part.style.flexGrow) * 100) / 100])),
+      [[hue(2), 44.19], [hue(1), 36.05], [hue(3), 16.28], [hue(5), 1.16], ['var(--track)', 2.33]]);
+    assert.deepEqual(await bar.locator('.legend li').allTextContents(), ['Torrentio 44%', 'Your library 36%', 'Comet 16%', 'StremThru Torz 1%', 'Other 2%']);
+    assert.equal(await bar.getByRole('img').getAttribute('aria-label'), 'Plays by source: Torrentio 44%, Your library 36%, Comet 16%, StremThru Torz 1%, Other 2%');
+    assert.equal(await owner.locator('.found-how').textContent(), 'Counted for everyone in the hub: plays since 25 Dec, lookups since 27 Dec.');
+    await shot(owner, '5s-source-counts');
     // On a phone, a connected debrid account's name and notes take the whole width, its buttons on a line under them, to the right.
     {
       const wide = owner.viewportSize(); await owner.setViewportSize({width: 390, height: 844});
@@ -892,15 +895,15 @@ await owner.goto(BASE + '/#/hub'); await owner.locator('.rows .row').first().wai
       assert.ok(button.top >= text.bottom, 'the buttons sit under the text'); assert.ok(text.right - text.left > (row.right - row.left) * 0.8, 'the text takes the row'); assert.ok(row.right - button.right < 40, 'the last button sits at the right');
       await owner.setViewportSize(wide);
     }
-    // On the hub as it is: switched off, the card with the most plays keeps its place under the finger and loses its fill and counts;
-    // switched on again, they come back.
+    // On the hub as it is: switched off, the source with the most plays keeps its place under the finger and its sentence says it is
+    // off; switched on again, its sentence comes back. The bar is the window's plays, so it stays as it was.
     await owner.unroute('**/api/state'); await owner.unroute('**/api/addon-name*'); await owner.reload(); await owner.locator('.addons li .found').first().waitFor();
-    const order = await owner.locator('.addons li strong').allTextContents();
-    const name = await owner.locator('.addons li').filter({has: owner.locator('.found')}).filter({has: owner.locator('[role=switch]:not([disabled])')}).first().locator('strong').textContent();
-    const top = owner.locator('.addons li').filter({has: owner.getByText(name, {exact: true})});
-    const fills = await top.locator('.weight').count(); await top.getByRole('switch', {name}).click(); await top.locator('.found').waitFor({state: 'detached'});
-    assert.deepEqual(await owner.locator('.addons li strong').allTextContents(), order); assert.equal(await top.locator('.weight').count(), 0);
-    await top.getByRole('switch', {name}).click(); await top.locator('.found').waitFor(); assert.equal(await top.locator('.weight').count(), fills);
+    const order = await owner.locator('.addons li strong').allTextContents(), legend = await owner.locator('.plays-bar .legend li').allTextContents();
+    const name = await owner.locator('.addons li').filter({has: owner.locator('.found', {hasText: /^Played /})}).filter({has: owner.locator('[role=switch]:not([disabled])')}).first().locator('strong').textContent();
+    const top = owner.locator('.addons li').filter({has: owner.getByText(name, {exact: true})}), said = await top.locator('.found').textContent();
+    await top.getByRole('switch', {name}).click(); await top.locator('.found', {hasText: /^Off now\. Played /}).waitFor();
+    assert.deepEqual(await owner.locator('.addons li strong').allTextContents(), order); assert.deepEqual(await owner.locator('.plays-bar .legend li').allTextContents(), legend);
+    await top.getByRole('switch', {name}).click(); await top.locator('.found', {hasText: said}).waitFor();
     await owner.unroute('**/api/sources'); await owner.reload(); await owner.getByRole('heading', {name: 'Stream sources'}).waitFor();
   }
   // A source whose manifest says it can be configured (learned:D-AD-1): Configure opens its own page (the install link with /configure) in a

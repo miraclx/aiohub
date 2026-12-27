@@ -1979,7 +1979,7 @@ export const signUp: Record<string, string> = {'TorBox': 'https://torbox.app/sub
 export const allServices = ['TorBox', 'Real-Debrid', 'AllDebrid', 'Premiumize', 'Debrid-Link', 'EasyDebrid'];
 // Which sources ship, and in what order, comes from a measurement on staging (40 titles, one host,
 // one debrid service). Only sources that work with no setup of their own are listed; anything else is added by its link.
-// Each says what it is in a plain line (shippedNote, below); what it does for this hub is the line of counts under it on Hub, Sources
+// Each says what it is in a plain line (shippedNote, below); what it does for this hub is the sentence under it on Hub, Sources
 // (worker/found.ts; learned:D-AD-4).
 export const defaultAddons = (): Addon[] => [
   {id: 'library', name: 'Your library', note: 'What is already saved in the debrid account.', locked: true},
@@ -1995,27 +1995,58 @@ export const shippedNote = (id: string, debrid: string) => id === 'library' ? 'W
    D-AD-5): per source id, the plays and downloads it found (`found`), of those the ones no other source had (`only`), and on the
    lookups of a title's versions, how many it was asked on, had streams on, failed on, and was said to have timed out on (`late`);
    `plays`, every play found, whichever source; `since`, while plays have been counted less than 30 days, when that began; `looked`,
-   the same for lookups. */
+   the same for lookups. Shown as one bar of the hub's plays over the sources (playsBar) and a sentence on each (sourceSaid). */
 export interface SourceCount {found: number; only: number; asked: number; had: number; failed: number; late: number}
 export interface SourcesFound {counts: Record<string, SourceCount>; plays: number; since?: number; looked?: number}
 const dayWord = (at: number) => new Date(at * 1000).toLocaleDateString('en-GB', {day: 'numeric', month: 'short', timeZone: 'UTC'});
-/* The window the counts are of, said once over the sources: "Plays and lookups in the last 30 days", "… since 25 Dec", or each its
-   own while they differ, "Plays since 25 Dec · lookups since 28 Dec". */
+/* The window the counts are of, said once under the sources: "Counted for everyone in the hub since 25 Dec.", "… in the last 30
+   days.", or each its own while they differ, "Counted for everyone in the hub: plays since 25 Dec, lookups since 28 Dec." */
 export function foundWhen(found: Pick<SourcesFound, 'since' | 'looked'>) {
   const plays = found.since ? `since ${dayWord(found.since)}` : 'in the last 30 days', lookups = found.looked ? `since ${dayWord(found.looked)}` : 'in the last 30 days';
-  return plays === lookups ? `Plays and lookups ${plays}` : `Plays ${plays} · lookups ${lookups}`;
+  return plays === lookups ? `Counted for everyone in the hub ${plays}.` : `Counted for everyone in the hub: plays ${plays}, lookups ${lookups}.`;
 }
-/* A source's share of the hub's plays, as its card fills (`fill`, and `only`, the part no other source had: percentages, unrounded)
-   and as its number says it ("38%", "<1%" for some but under a half). */
-export function shareOf(count: Pick<SourceCount, 'found' | 'only'>, plays: number) {
-  const fill = plays ? Math.min(100, count.found / plays * 100) : 0, only = plays ? Math.min(fill, count.only / plays * 100) : 0;
-  return {fill, only, said: count.found && fill < 0.5 ? '<1%' : `${Math.round(fill)}%`};
+/* A source's share of the hub's plays, as a percentage (unrounded) and as said ("38%", "<1%" for some but under a half). */
+export function shareOf(found: number, plays: number) {
+  const share = plays ? Math.min(100, found / plays * 100) : 0;
+  return {share, said: found && share < 0.5 ? '<1%' : `${Math.round(share)}%`};
 }
-/* What went wrong on its lookups, or '' when nothing did: "Failed on 3 lookups · no answer in time on at least 2", "No answer in time on
-   at least 2 lookups". */
-export function failedSaid(count: Pick<SourceCount, 'failed' | 'late'>) {
-  if (!count.failed) return count.late ? `No answer in time on at least ${counted(count.late, 'lookup', 'lookups')}` : '';
-  return `Failed on ${counted(count.failed, 'lookup', 'lookups')}${count.late ? ` · no answer in time on at least ${count.late.toLocaleString('en-US')}` : ''}`;
+/* The colours the hub's plays bar gives its sources (learned:D-AD-5, amended 28 Dec), by each source's place in the hub's list, so a
+   source keeps its colour whatever its share: eight hues, a step for each theme (styles.css, --source-1 to 8), told apart by most colour
+   vision (checked with the dataviz palette check: every adjacent pair ΔE 10 or more; four of the light steps are under 3:1 on white, so
+   the legend always names each part beside its colour). A ninth source and on, and plays from a source no longer listed, are one grey
+   part, "Other". */
+export const SOURCE_HUES = Array.from({length: 8}, (_, n) => `var(--source-${n + 1})`), OTHER_HUE = 'var(--track)';
+/* The hub's plays split by source, for the one bar over the sources: each listed source with any plays (on or off: the plays were
+   the hub's), the most first, and what is left, plays from a source no longer listed or past the eighth hue, as "Other". */
+export function playsBar(found: SourcesFound, addons: {id: string; name: string}[]) {
+  const parts: {id: string; name: string; found: number; hue: string}[] = [];
+  let other = found.plays;
+  addons.forEach((addon, at) => {
+    const n = found.counts[addon.id]?.found ?? 0; if (!n || at >= SOURCE_HUES.length) return;
+    parts.push({id: addon.id, name: addon.name, found: n, hue: SOURCE_HUES[at]}); other -= n;
+  });
+  parts.sort((a, b) => b.found - a.found);
+  if (other > 0) parts.push({id: '', name: 'Other', found: other, hue: OTHER_HUE});
+  return parts.map(part => ({...part, ...shareOf(part.found, found.plays)}));
+}
+/* A source's sentence on its card, what it did for the hub in words that say what to do about it (learned:D-AD-5, amended 28 Dec):
+   "Played 49 times, 75% of plays. 2 of them nothing else had." (the second only when some), "Never played. It had streams on 27 of
+   42 lookups, but every play came from another source.", "No streams on any of 42 lookups.", "No lookups counted yet.", and off,
+   "Off, so nothing is counted for it." (with what it played while on, when it did). Lookups are counted only while it is on. */
+export function sourceSaid(count: SourceCount, plays: number, on: boolean) {
+  const n = count.found, times = n === 1 ? 'once' : `${n.toLocaleString('en-US')} times`, share = shareOf(n, plays).said;
+  if (!on) return n ? `Off now. Played ${times} while it was on, ${share} of plays.` : 'Off, so nothing is counted for it.';
+  if (n) return `Played ${times}, ${share} of plays.${!count.only ? '' : count.only >= n ? n === 1 ? ' Nothing else had it.' : ' Nothing else had any of them.' : ` ${count.only.toLocaleString('en-US')} of them nothing else had.`}`;
+  if (!count.asked) return 'No lookups counted yet.';
+  if (!count.had) return `No streams on any of ${counted(count.asked, 'lookup', 'lookups')}.`;
+  return `Never played. It had streams on ${count.had.toLocaleString('en-US')} of ${counted(count.asked, 'lookup', 'lookups')}${plays ? ', but every play came from another source' : ''}.`;
+}
+/* What went wrong on its lookups, or '' when nothing did: "Failed on 12 of 42 lookups · no answer in time on at least 2", "No answer in
+   time on at least 2 of 42 lookups". "At least": only an answer that says a source timed out counts (worker/streams.ts). */
+export function failedSaid(count: Pick<SourceCount, 'failed' | 'late' | 'asked'>) {
+  const of = counted(count.asked, 'lookup', 'lookups');
+  if (!count.failed) return count.late ? `No answer in time on at least ${count.late.toLocaleString('en-US')} of ${of}` : '';
+  return `Failed on ${count.failed.toLocaleString('en-US')} of ${of}${count.late ? ` · no answer in time on at least ${count.late.toLocaleString('en-US')}` : ''}`;
 }
 export const defaultSettings = (): Settings => ({
   quality: 'balanced', maxSizeGb: 25, languages: ['English'], cachedFirst: true, search: 'balanced',

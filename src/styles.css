@@ -632,24 +632,29 @@ button.from.own:hover { text-decoration: underline; }
 .addons li + li { border-top: 1px solid var(--line); }
 .addons div { display: grid; min-width: 0; }
 .addons small { color: var(--muted); font-size: 14px; }
-/* What a source did for the hub, under its line (settings.tsx; learned:D-AD-4): a little quieter than a name, the numbers in weight. */
+/* What a source did for the hub, a sentence under its line (settings.tsx; learned:D-AD-5), a little quieter than a name; what failed in
+   amber under it. */
 .addons .found { color: var(--text); opacity: .85; font-size: 13px; }
-.addons .found b { font-weight: 600; }
-/* With the counts (learned:D-AD-5) each source is a card, and the card itself is the bar: a soft tint from the left, under the text, to
-   its share of the hub's plays, a second over it to the part only it had (the two together read darker), the share said on the right. */
-.found-when { margin: 0 0 8px; }
-.addons.weighed li { position: relative; isolation: isolate; overflow: hidden; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; }
-.addons.weighed li + li { margin-top: 6px; }
-.addons.weighed li > div { flex: 1; }
-.addons .weight { position: absolute; inset: 0 auto 0 0; z-index: -1; pointer-events: none; background: color-mix(in srgb, var(--accent) 13%, transparent); }
-.addons .weight.only { background: color-mix(in srgb, var(--accent) 20%, transparent); }
-.addons .weight-said { flex: none; display: grid; justify-items: end; line-height: 1.15; text-align: right; }
-.addons .weight-said b { font-size: 18px; font-weight: 650; font-variant-numeric: tabular-nums; }
-.addons .weight-said small { font-size: 12px; }
 .addons .found-failed { color: var(--warn); font-size: 13px; }
-@media (max-width: 520px) { .addons.weighed li { gap: 10px; } }
+/* The hub's plays by source over the list (settings.tsx, PlaysBar; learned:D-AD-5): a thin bar of parts, 2px apart with rounded ends,
+   each as wide as its share and never too narrow to see, and a legend of names and shares that wraps. A source's colour also marks
+   its name in the list. */
+:root { --source-1: #338ced; --source-2: #e76624; --source-3: #00a888; --source-4: #d28e05; --source-5: #e24d8b; --source-6: #0aac23; --source-7: #9887ef; --source-8: #eb6263; }
+:root[data-theme=light] { --source-1: #257de0; --source-2: #f47230; --source-3: #00b894; --source-4: #f2a600; --source-5: #ee7fac; --source-6: #008a17; --source-7: #6a4ce2; --source-8: #ec4647; }
+@media (prefers-color-scheme: light) { :root[data-theme=auto] { --source-1: #257de0; --source-2: #f47230; --source-3: #00b894; --source-4: #f2a600; --source-5: #ee7fac; --source-6: #008a17; --source-7: #6a4ce2; --source-8: #ec4647; } }
+.plays-bar { margin: 4px 0 6px; }
+.plays-bar figcaption { margin: 0 0 8px; }
+.plays-bar .bar { display: flex; gap: 2px; height: 12px; }
+.plays-bar .bar span { flex-basis: 0; min-width: 4px; border-radius: 3px; }
+.plays-bar .bar span:first-child { border-radius: 999px 3px 3px 999px; }
+.plays-bar .bar span:last-child { border-radius: 3px 999px 999px 3px; }
+.plays-bar .bar span:only-child { border-radius: 999px; }
+.plays-bar .legend { display: flex; flex-wrap: wrap; gap: 4px 16px; list-style: none; margin: 10px 0 0; padding: 0; font-size: 14px; }
+.plays-bar .legend li { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
+.plays-bar .legend b { font-weight: 600; font-variant-numeric: tabular-nums; }
+.hue { display: inline-block; flex: none; width: 10px; height: 10px; border-radius: 3px; }
+.addons strong .hue { margin-right: 8px; vertical-align: 0; }
 .found-how { margin: 0 0 12px; }
-.found-how b { font-weight: 600; color: var(--text); }
 /* A stream source having trouble, on its own row (settings.tsx, SourcesEditor; learned:D-AD-2): one line, after a red dot. */
 .addons .addon-trouble { display: flex; align-items: baseline; gap: 8px; color: var(--text); overflow-wrap: anywhere; }
 .addon-trouble .dot { flex: none; width: 8px; height: 8px; background: var(--danger); }

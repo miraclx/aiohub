@@ -258,20 +258,23 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](../c
 - **Stream labels**, under Sources: Standard, Full or Compact, each shown with example streams, or Custom on the hub or a group.
   Standard and Compact start with how soon it plays (⚡ ⏳ ☁️) and the picture (🔥 4K to 💩 below 720p).
 - **Custom sources by manifest URL**, named by the manifest's `name` and described by its `description` (`POST /api/addon-name`, the link in its body, fetches both server-side so a page CSP or a host without CORS does not break it, including Pithos), falling back to the host only if it cannot be read. The row shows the description in place of "Added by link.", including sources saved before descriptions, which fetch theirs once on the Sources page; Remove is only offered under the hub. The page asks `POST /api/addon-name` with the link in the body (GET `?url=` stays for an older page): an install link can hold the addon's setup and keys, and an address asked for is logged with the request. A source whose manifest says `behaviorHints.configurable: true` offers **Configure** under the hub (learned:D-AD-1): it opens the install link with `/configure` in place of `/manifest.json` in a new tab, and a field right there ("Change its setup on the page that opened, then paste the new link it gives you here.", its placeholder naming only the link's host) takes the new link, checked as an added one is (an https manifest.json, its manifest read for name and description), then the source keeps its place and who has it on, with a toast ("Tuned Streams link replaced"). The link itself is never shown. Each custom source on for someone is checked every 15 minutes (learned:D-AD-2; worker/addons.ts, sharing each cron run, three sources a run at most): its manifest, then its streams for The Shawshank Redemption (tt0111161; Breaking Bad's first episode for a source that serves only shows; the manifest alone for one that takes no IMDb ids). Two problem checks in a row (no answer, an error status, not JSON; or no playable stream where its last good answer had some) put one line on its row for the manager ("Not finding streams since 2:10 AM. It says: “…”", "Not answering since 2:10 AM"), the same under Status, Needs a look, by its name, and one notification of its own kind; working again, the line goes with nothing sent. Members never see it; the link is never stored with it, logged or sent (only a 16-character hash of it, to see a new one). Its own Background work row, Checking stream sources. A member's state carries no source's link at all (learned:D-AD-3): each by its id, name, note and flags.
-- **What each stream source did**, under Hub, Sources (learned:D-AD-4, D-AD-5): each source that is on is a card whose background
-  fills from the left to its share of the hub's plays (its plays ÷ every play a source found), with the part no other source had in a
-  darker tint over it, and "38% of plays" on the right; most plays first, those off last with no fill, the order kept while the page
-  is open. Under its description, one line, "Had streams on 264 of 412 lookups · played 38 · 9 only it had" ("only it had" only when
-  more than none; "No lookups counted yet" before any), and a warning line only when it failed ("Failed on 3 lookups · no answer in
-  time on at least 2"). Had streams: lookups of a title's versions, while it was on for whoever looked, where AIOStreams' answer held a
-  version of it; failed: an error stream naming it in that answer; no answer in time: one whose error says it timed out (absence is
-  never counted: Balanced and Fast stop waiting once they have enough). Counted as each lookup passes through the hub (worker/streams.ts,
-  SOURCE_COUNTS: source_counts, by hub, day and source, 35 days), plays from the version record and what Activity keeps of each play
-  (worker/found.ts), read once as the manager's Sources opens (GET /api/sources, the manager's alone). The window is said once over the
-  list ("Plays and lookups in the last 30 days", or "Plays since 25 Dec · lookups since 28 Dec" while either has run less than 30 days); a short "How these are
-  counted" sits under it. The built-in sources say what they are in a plain line ("What is already saved in the debrid account.";
-  "Torrent sources, played through TorBox.", by the debrid account in use there); a source added by link keeps its manifest's
-  description.
+- **What each stream source did**, under Hub, Sources (learned:D-AD-4, D-AD-5): over the list, one bar of the hub's plays by
+  source (its plays ÷ every play a source found), each part as wide as its share in its source's own colour (by its place in the hub's
+  list; a ninth on, and a source no longer listed, are one grey "Other"), the most first, and a legend under it of each name and share
+  ("Torrentio 45%"), wrapping on a phone; the bar says the same to a screen reader. Each source's name carries its colour. Under its
+  description, one sentence: "Played 38 times, 45% of plays. 9 of them nothing else had." (the second only when some), "Never played.
+  It had streams on 230 of 412 lookups, but every play came from another source.", "No streams on any of 148 lookups.", "No lookups
+  counted yet.", or, switched off, "Off, so nothing is counted for it." ("Off now. Played once while it was on, 1% of plays." when it
+  played in the window). A warning line in amber only when it failed ("Failed on 3 of 412 lookups · no answer in time on at least 2").
+  Most plays first, those off last, the order kept while the page is open. Had streams: lookups of a title's versions, while it was on
+  for whoever looked, where AIOStreams' answer held a version of it; failed: an error stream naming it in that answer; no answer in
+  time: one whose error says it timed out (absence is never counted: Balanced and Fast stop waiting once they have enough). Counted as
+  each lookup passes through the hub (worker/streams.ts, SOURCE_COUNTS: source_counts, by hub, day and source, 35 days), plays from
+  the version record and what Activity keeps of each play (worker/found.ts), read once as the manager's Sources opens (GET
+  /api/sources, the manager's alone). One line under the list says the window: "Counted for everyone in the hub in the last 30 days.",
+  "… since 25 Dec.", or "Counted for everyone in the hub: plays since 25 Dec, lookups since 28 Dec." while the two differ. The built-in
+  sources say what they are in a plain line ("What is already saved in the debrid account."; "Torrent sources, played through
+  TorBox.", by the debrid account in use there); a source added by link keeps its manifest's description.
 - **Play reports kept going.** When the person's server fails or is slow to take an app's report (started, playing, stopped),
   the hub answers as Jellyfin would and sends it once more two seconds later, so the app goes on reporting.
 - **Where to watch.** Their Connect page recommends apps per platform (Odin and Strand for Apple, Nuvio for Android/TV) with links, and a **Watch in a browser** button opens a web player (`WEB_PLAYER`; `off` hides it).

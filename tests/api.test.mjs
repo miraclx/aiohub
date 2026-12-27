@@ -1840,6 +1840,30 @@ test('Sources counts the last 30 days once counting has run that long, and since
   counts('h', 32, 'torrentio', 40, 40, 40, 40); got = await sourcesFound(env, 'h', addons, time);
   assert.deepEqual([got.counts.torrentio.asked, 'looked' in got], [15, false]);
 });
+/* What Sources says of each source and of the hub's plays (src/data.ts, sourceSaid, playsBar, failedSaid; learned:D-AD-5, amended
+   28 Dec): the sentence for each case, one play said "once", a share under a half "<1%"; the bar's parts the most first in each source's
+   colour by its place in the list, a source with no plays left out, and what is left "Other". */
+test('each source’s sentence on Sources says what it did, and the hub’s plays bar splits them by source (learned:D-AD-5)', {skip: !process.features.typescript}, async () => {
+  const {registerHooks} = await import('node:module');
+  const hooks = registerHooks({load: (url, context, next) => url.endsWith('.json') ? {format: 'module', source: `export default ${readFileSync(new URL(url), 'utf8')}`, shortCircuit: true} : next(url, context)});
+  const {sourceSaid, playsBar, failedSaid} = await import('../src/data.ts'); hooks.deregister();
+  const count = (found, only, asked, had, failed = 0, late = 0) => ({found, only, asked, had, failed, late});
+  assert.equal(sourceSaid(count(49, 2, 42, 36), 65, true), 'Played 49 times, 75% of plays. 2 of them nothing else had.');
+  assert.equal(sourceSaid(count(49, 0, 42, 36), 65, true), 'Played 49 times, 75% of plays.');
+  assert.equal(sourceSaid(count(1, 1, 42, 36), 300, true), 'Played once, <1% of plays. Nothing else had it.');
+  assert.equal(sourceSaid(count(3, 3, 42, 36), 300, true), 'Played 3 times, 1% of plays. Nothing else had any of them.');
+  assert.equal(sourceSaid(count(0, 0, 42, 27), 65, true), 'Never played. It had streams on 27 of 42 lookups, but every play came from another source.');
+  assert.equal(sourceSaid(count(0, 0, 42, 27), 0, true), 'Never played. It had streams on 27 of 42 lookups.');
+  assert.equal(sourceSaid(count(0, 0, 42, 0, 12), 65, true), 'No streams on any of 42 lookups.');
+  assert.equal(sourceSaid(count(0, 0, 0, 0), 65, true), 'No lookups counted yet.');
+  assert.equal(sourceSaid(count(0, 0, 42, 27), 65, false), 'Off, so nothing is counted for it.');
+  assert.equal(sourceSaid(count(4, 0, 42, 27), 65, false), 'Off now. Played 4 times while it was on, 6% of plays.');
+  assert.deepEqual([failedSaid(count(0, 0, 42, 30, 12)), failedSaid(count(0, 0, 42, 30, 12, 2)), failedSaid(count(0, 0, 1, 0, 0, 1)), failedSaid(count(0, 0, 42, 30))],
+    ['Failed on 12 of 42 lookups', 'Failed on 12 of 42 lookups · no answer in time on at least 2', 'No answer in time on at least 1 of 1 lookup', '']);
+  const addons = [{id: 'library', name: 'Your library'}, {id: 'torrentio', name: 'Torrentio'}, {id: 'comet', name: 'Comet'}];
+  assert.deepEqual(playsBar({plays: 10, counts: {library: count(2, 0, 9, 3), torrentio: count(7, 1, 9, 8), comet: count(0, 0, 9, 4)}}, addons).map(({name, hue, said}) => [name, hue, said]),
+    [['Torrentio', 'var(--source-2)', '70%'], ['Your library', 'var(--source-1)', '20%'], ['Other', 'var(--track)', '10%']]);
+});
 test('the ready-made stream labels are well formed, and their examples are what an app would show', async () => {
   const emoji = /\p{Extended_Pictographic}️?|\p{Regional_Indicator}{2}/gu, flag = /^\p{Regional_Indicator}{2}$/u;
   const {ready, waiting, library} = labels.marks, tiers = ['🔥', '✨', '🚀', '💿', '💩'];

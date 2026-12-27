@@ -120,21 +120,24 @@ their own **Sources** tab. Nobody else sees the keys.
 host only when the manifest cannot be read. An addon with a setup page of its own shows **Configure**: change its setup on the page
 that opens, then paste the new link it gives you in the field that appears, and the hub uses it from then on.
 
-Each source that is on shows what it does for your hub. Its card fills from the left to its share of your hub’s plays, with the
-number on the right (“38% of plays”), and the part no other source could have given you is shaded darker. The source that carries
-the most comes first, and those switched off go last. Under its description, one line:
+Over the list, one bar shows where your hub’s plays came from: each source’s part as wide as its share, in its own colour, with
+its name and share under it, such as “Torrentio 45%”. The source that carries the most comes first, in the bar and in the list, and
+those switched off go last. Under each source, one sentence says what it did:
 
-> Had streams on 264 of 412 lookups · played 38 · 9 only it had
+> Played 38 times, 45% of plays. 9 of them nothing else had.
 
-**Had streams** counts the lookups, while it was on, where it offered at least one stream; **played** is the plays and downloads
-whose stream came from it; **only it had** is those of them where no other source offered any stream for that title. When a source
-failed on a lookup (AIOStreams says so in its answer), a line of its own says how often: “Failed on 3 lookups”. It counts everyone
-in the hub together, and only you see it. A thin card means people rarely play what that source finds, and turning it off makes
-every lookup a little quicker. AIOStreams keeps one copy of a file several sources found, so the credit goes to the source whose copy
-it kept.
+> Never played. It had streams on 230 of 412 lookups, but every play came from another source.
+
+> No streams on any of 148 lookups.
+
+A source with plays nothing else had is worth keeping. One that is never played, or has no streams, only makes every lookup a little
+slower, and you can switch it off. When a source failed on a lookup (AIOStreams says so in its answer), a line of its own in amber
+says how often: “Failed on 3 of 412 lookups”. Lookups count only while a source is on. It counts everyone in the hub together, and
+only you see it.
 
 It covers the last 30 days. Plays have been counted since 25 December and lookups since the day your hub got this, so until 30 days
-have passed the list says when each began, such as “Plays since 25 Dec · lookups since 28 Dec”.
+have passed the line under the list says when each began, such as “Counted for everyone in the hub: plays since 25 Dec, lookups
+since 28 Dec.”
 
 Every 15 minutes the hub asks each source you added by link for The Shawshank Redemption, a film every general source has, the same
 way an app asks. When a source stops answering, or answers with no streams where it had them before, twice in a row, its row says so

@@ -3897,7 +3897,8 @@ notifications, GR the source graph, AD stream addons, TS the test suite, VR the 
   ("The widest reach…", "Just as wide, and the quickest to answer", written once from a staging measurement and true of no hub in
   particular); each keeps a plain line of what it is. Changed 27 Dec (D-AD-5): the card is the bar, the line is "Had streams on N of M
   lookups · played P · K only it had", and Offered on is gone; Found and No other source had stand below as they were counted, now said
-  "played" and "only it had".
+  "played" and "only it had". Changed again 28 Dec (D-AD-5, amended): one bar of the hub's plays over the list, and a sentence on each
+  source ("Played 49 times, 75% of plays. 2 of them nothing else had.").
 - Reason: whether a source earns its place is a question about this hub's watching, and the version record (D-VR-2) already holds the
   answer: which sources offered each title opened, and which one found each play. A source that offers a lot and finds nothing shows it
   in plain sight, and turning it off makes every lookup a little faster.
@@ -3929,10 +3930,25 @@ notifications, GR the source graph, AD stream addons, TS the test suite, VR the 
   `tests/api.test.mjs`, `tests/browser.mjs`
 - Home: [features.md](features.md), What each stream source did.
 
-### D-AD-5 A stream source's card is its weight: filled to its share of the hub's plays, with what it did on each lookup
+### D-AD-5 The hub's plays by source in one bar over the stream sources, and a sentence on each saying what it did
 - Decided: 27 Dec, by the owner, from six variants of the same numbers side by side (variant E, two-tone fill): weight shown as the
   card's own background rather than a separate bar, one number read at a glance, the rest a line of text; a warning only when there
   were failures.
+- Amended 28 Dec, on two questions of the owner's, the calls left to me. Looking at the cards: "42 is constant right? wasn't pithos
+  added after torz? why is it on top of it? the bars are confusing" and "is the total space the requested, and filled how often it had
+  streams? then darker how often it was the one picked to fulfil it?"; then of the darker part: "the darker part for plays only it had:
+  is this useful to the user?", and, asked whether their reading should be the design, "what is the most ideal presentation. not mine
+  obvi, that was just thrown out randomly". What follows is mine, not the owner's rule. The page answers two questions a manager has:
+  which sources earn their place, and which are failing. Plays are what matters; lookups are weak evidence, as AIOStreams stops
+  waiting once it has enough. So the per-card fill is gone (a share of the hub's plays drawn on a card whose width meant nothing else
+  read as a measure of the card), and with it the two-tone "only it had" part and "N% of plays" on the right. Over the list, one bar
+  of the hub's plays split by source, each part its share in its source's own colour, the most first, a legend of names and shares
+  under it; on each source one sentence that says what to do about it; the long "How these are counted" paragraph is one line of the
+  window under the list ("no need to mention unnecessary detail", the owner, of it). The count of plays nothing else had stays, in
+  the sentence only: it answers whether a source is safe to switch off. The order stays most plays first, which answers "why is it on
+  top": the list is by what carries the hub, not when a source was added. "42 is constant": every source on for everyone is asked on
+  every lookup, so sources on together show the same lookups; one switched on later counts only the lookups after (checked: nothing
+  is written for a source that is off, streams.ts countingOf).
 - Reason: D-AD-4's line said what a source found, but nothing of whether it answered at all, or failed. Whether a source pulls its
   weight is first a ranking (who carries the hub), then a funnel (asked, had something, was played, was the only one). The data for
   failures already passed through the hub in every lookup and was thrown away: AIOStreams adds an error stream for each source that
@@ -3940,14 +3956,23 @@ notifications, GR the source graph, AD stream addons, TS the test suite, VR the 
   `[❌] <name>`, the name with the debrid service's short name for a built-in, "Torrentio TB"; on unless hideErrors, which the hub's
   setup never sets), and the hub parses each answer anyway (heardOf, D-VR-2).
 - Rule:
-  - Each source that is on is a card. Its background fills from the left, a soft tint under the text, to its share of the hub's plays
-    in the window (its played ÷ every play a source found, `plays`, one no longer listed included), and within that a second tint
-    over it to its share only it had (only it had ÷ the same), shown only when there is some. On the right, "<n>% of plays" ("<1%"
-    for some under a half). Sorted by plays, those off last with no fill, number or line; the order is fixed when the counts arrive,
-    so a card switched while the page is open stays where it is.
-  - One line under its name and description: "Had streams on N of M lookups · played P · K only it had" (the last only when more
-    than none; "No lookups counted yet" before any). A warning line only when there were failures: "Failed on F lookups", with
-    "· no answer in time on at least T" when T is more than none ("No answer in time on at least T lookups" alone).
+  - Over the list, under Search these, "Where the hub’s plays came from": one bar, a part for each listed source with plays in the
+    window (on or off: the plays were the hub's), as wide as its share of every play a source found (`plays`, one no longer listed
+    included), the most first; what is left, plays from a source no longer listed or past the eighth colour, one grey part, "Other".
+    Each source's colour is by its place in the hub's list, never its rank, so it keeps it as shares move: eight hues with a step for
+    each theme (styles.css, --source-1 to 8), adjacent pairs ΔE 10 or more for most colour vision; four light steps are under 3:1 on
+    white, so the legend under the bar always names each part with its share ("Torrentio 45%"), wrapping on a phone, and each source's
+    name in the list carries its colour. The bar's accessible name lists every share. No plays at all, no bar.
+  - On each source, one sentence (data.ts, sourceSaid): "Played 49 times, 75% of plays. 2 of them nothing else had." (the second
+    only when some; "once" for one; "Nothing else had it" or "… any of them" when all); "Never played. It had streams on 27 of 42
+    lookups, but every play came from another source." (the clause after the comma only when the hub had plays); "No streams on any
+    of 42 lookups."; "No lookups counted yet."; switched off, "Off, so nothing is counted for it.", or "Off now. Played 4 times while
+    it was on, 6% of plays." when it played in the window. In amber under it, only when it happened and only while it is on: "Failed
+    on 12 of 42 lookups", with "· no answer in time on at least 2" when some ("No answer in time on at least 2 of 42 lookups" alone).
+    None for a source the server doesn't offer, whose line says so.
+  - Most plays first, those off last; fixed when the counts arrive, so a source switched while the page is open stays where it is.
+  - Under the list, one line: "Counted for everyone in the hub since 25 Dec." (or "in the last 30 days."), "Counted for everyone in
+    the hub: plays since 25 Dec, lookups since 28 Dec." while the two windows differ.
   - Counted per lookup of a title's versions through the hub (streams.ts, SOURCE_COUNTS), from AIOStreams' answer: asked, when it was
     on for whoever looked (each person's stream record notes their sources as AIOStreams takes their setup, `on`, native.ts
     sourcesOn; with no variant of their own, the hub's; less what the answering server does not offer; a source the answer names is
@@ -3968,8 +3993,7 @@ notifications, GR the source graph, AD stream addons, TS the test suite, VR the 
     one, can count a repeat lookup's failure again; AIOMetadata keeps a title's streams three minutes, so the hub sees a quick reopen
     rarely.
   - The window: the last 30 days. Plays since 25 Dec (D-AD-4); lookups since the first day counted for the hub, or today with none.
-    Said once over the cards: "Plays since 25 Dec · lookups since 28 Dec" while they differ, "Plays and lookups since 25 Dec" while
-    they agree, "Plays and lookups in the last 30 days" once both are whole. "How these are counted" under the list says each word.
+    Said once under the list (above).
   - Counted for the whole hub, never a person's; only the manager's Sources asks (GET /api/sources).
 - Kept: source_counts (migrations/0122), one row a hub, UTC day and source (the id Sources lists it by): asked, had, failed, late.
   Counts only, never who looked, what was asked or an error's words. Each lookup's write lets the hub's days past 35 go; it goes with
@@ -3980,6 +4004,6 @@ notifications, GR the source graph, AD stream addons, TS the test suite, VR the 
   batch; the versions read for Offered on is gone. No cron: nothing new under Background work.
 - Code: `worker/streams.ts` (heardOf, countingOf, sourceIn, SOURCE_COUNTS_KEEP), `worker/native.ts` (sourcesOn, SETUPS_VERSION),
   `worker/found.ts` (sourcesFound), `worker/api.ts` (hub deletion), `worker/backup.ts` (PLACES), `migrations/0122_source_counts.sql`,
-  `src/settings.tsx` (SourcesEditor), `src/data.ts` (SourcesFound, foundWhen, shareOf, failedSaid), `src/styles.css`,
+  `src/settings.tsx` (SourcesEditor, PlaysBar), `src/data.ts` (SourcesFound, foundWhen, shareOf, SOURCE_HUES, playsBar, sourceSaid, failedSaid), `src/styles.css`,
   `scripts/record-sample.mjs`, `tests/api.test.mjs`, `tests/browser.mjs`
 - Home: [features.md](features.md), What each stream source did; [running-your-hub.md](../running-your-hub.md); [PRIVACY.md](../../PRIVACY.md), Stream lookups.

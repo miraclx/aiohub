@@ -1,7 +1,8 @@
-/* What each stream source did for the hub (learned:D-AD-4, D-AD-5): on Hub, Sources, each source that is on fills its card to its share
-   of the hub's plays, the part no other source had darker, with one line, "Had streams on 214 of 412 lookups · played 38 · 9 only it
-   had", and a warning only when it failed. Counted for the whole hub together, never a person's own. Read when the manager opens
-   Sources (api.ts, GET /api/sources); nobody else is answered.
+/* What each stream source did for the hub (learned:D-AD-4, D-AD-5): on Hub, Sources, one bar of the hub's plays by source over the list
+   and a sentence on each source, "Played 38 times, 45% of plays. 9 of them nothing else had.", "Never played. It had streams on 230 of
+   412 lookups, …", "No streams on any of 148 lookups.", and a warning only when it failed (src/data.ts, playsBar, sourceSaid).
+   Counted for the whole hub together, never a person's own. Read when the manager opens Sources (api.ts, GET /api/sources); nobody
+   else is answered.
    - Played: plays and downloads whose version came from it. A play is a sitting heard playing (`played`), not taken back (`undone`),
      and not one carrying on a cut one (`follows`: the same play across the cut), with its `source` known; a download, or a play the
      app did not report, is a fetch Activity lists (rows.ts, interestRule), with its `source`. Both keep the word Activity says
@@ -11,6 +12,7 @@
      record knows no source for counts as another's, so the number never claims more than is known; with no record (the person's
      app didn't go through their AIOMetadata), none is claimed.
    - Lookups (streams.ts, SOURCE_COUNTS): asked, while it was on for whoever looked; had streams; failed; late (it said it timed out).
+     A source switched on partway through the window counts only the lookups after: nothing is written for one that is off.
    AIOStreams keeps one copy of a file several sources found (D-VR-2), so the credit goes to the source whose copy it kept.
    The window: the last COUNTED days. Plays are counted since COUNTED_FROM, the day the version record shipped, or the hub's own
    creation when later (`since`, for "since 25 Dec" until then); lookups since the first day counted for the hub, of the days kept

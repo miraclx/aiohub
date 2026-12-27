@@ -2,6 +2,15 @@
 
 Newest first. Dates are the commit dates on `main`.
 
+## 2026-12-28
+
+- **Stream sources, said plainly.** On **Hub → Sources**, one bar over the list now shows where your hub’s plays came from, each
+  source in its own colour with its name and share under it, the busiest first. Under each source, one sentence says what it did and
+  what that means: “Played 49 times, 75% of plays. 2 of them nothing else had.”, “Never played. It had streams on 27 of 42 lookups,
+  but every play came from another source.”, or “No streams on any of 42 lookups.” Failures still show in amber, only when they
+  happened, now out of its lookups (“Failed on 12 of 42 lookups”). The shaded cards and the long note under them are gone; one line
+  says the window instead, such as “Counted for everyone in the hub since 25 Dec.” learned:D-AD-5.
+
 ## 2026-12-27
 
 - **Every debrid service at setup.** **Which account do your streams come from?** now offers all six services the hub supports,
