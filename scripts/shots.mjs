@@ -93,6 +93,21 @@ export const SHOTS = [
   {name: 'can-change', steps: open('/person/theo/settings'), crop: page => page.locator('main h3.sub', {hasText: 'What they can change'}).locator('xpath=following-sibling::div[1]'), from: page => page.locator('main h3.sub', {hasText: 'What they can change'}), above: 12, size: 'desktop'},
   {name: 'sources', steps: open('/hub/sources'), ready: 'ul.addons.weighed li.counted', crop: page => page.locator('main .card.settings', {has: page.locator('ul.addons')}).first(), from: page => page.locator('main h3.sub', {hasText: 'Stream sources'}), above: 12, size: 'desktop'},
   // (end docs-manager)
+  // ---------- landing6: the landing's chapters (site/index.html), each a phone's width ----------
+  // A Home of your own: a daily row opened, down to Keep.
+  {name: 'landing-daily-row', steps: then(as('nora', 'home'), page => page.locator('.rows .row[data-place]').first().locator('.row-open').click()), ready: 'dialog[open]', crop: 'dialog[open] .sheet-body', to: page => page.locator('dialog[open] button', {hasText: /^Keep “/}).first(), above: 0, below: 16, member: true, size: 'tall'},
+  // One TV, everyone's own: Theo's circles, the living-room TV on Theo now with Switch profile, and the PIN under them.
+  {name: 'landing-circles', steps: as('theo', 'connect'), ready: 'section.connect-circles .card-tvs', crop: 'section.connect-circles', to: '.circles-pin', above: 12, member: true, size: 'tall'},
+  // Press play, it plays: the audio and the subtitles, as everyone starts with them.
+  {name: 'landing-player', steps: open('/hub/playback'), crop: page => page.locator('main h3', {hasText: 'In the player'}).locator('xpath=following-sibling::div[1]'), from: page => page.locator('main h3', {hasText: 'In the player'}), to: page => page.locator('main .setting', {has: page.locator('h3', {hasText: /^Subtitles/})}).first(), above: 12, below: 0, size: 'phone'},
+  // It never goes down: the Home server card after the hub moved everyone, the clock 21 minutes on, so the move reads 8:48 PM as in
+  // the story's Wednesday (docs/dev/story.md).
+  {name: 'landing-failover', steps: open('/hub/status'), crop: '.card.server-list.home', above: 12, below: 12, later: 21 * 60, size: 'phone'},
+  // Watched means watched: yesterday's plays, each from another app, in one history.
+  {name: 'landing-history', steps: open('/activity'), ready: 'ul.feed.plays li', crop: page => page.locator('main h2.sub', {hasText: /^Yesterday$/}).locator('xpath=..'), to: page => page.locator('main h2.sub', {hasText: /^Yesterday$/}).locator('xpath=following-sibling::ul[1]/li[3]'), cut: true, above: 12, size: 'phone'},
+  // Easy to run: Watching now.
+  {name: 'landing-watching', steps: open('/activity'), ready: 'ul.now li', crop: '.app', from: page => page.locator('main h2', {hasText: 'Watching now'}), to: 'ul.now', above: 12, size: 'phone'},
+  // ---------- end landing6 ----------
 ];
 
 /* ---------- making one ---------- */
@@ -146,7 +161,8 @@ async function drawnIn(page, clip) {
 async function shoot(browser, shot, theme) {
   const size = SIZES[shot.size], context = await browser.newContext({viewport: size, deviceScaleFactor: 2, colorScheme: theme, reducedMotion: 'reduce', locale: 'en-US', timezoneId: ZONE});
   try {
-    await serve(context); await context.clock.setFixedTime(new Date(recorded.at * 1000));
+    // (`later`: seconds past the recording, for a picture whose clock has to read a given time: every time on the page moves with it.)
+    await serve(context); await context.clock.setFixedTime(new Date((recorded.at + (shot.later ?? 0)) * 1000));
     const page = await context.newPage(), errors = [];
     page.on('pageerror', error => errors.push(error.message)); page.on('console', message => {if (/^sample:/.test(message.text())) errors.push(message.text());});
     await page.addInitScript(css => {addEventListener('DOMContentLoaded', () => {const style = document.createElement('style'); style.textContent = css; document.head.append(style);});}, HIDDEN + (shot.member ? MEMBER : ''));

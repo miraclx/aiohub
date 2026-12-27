@@ -3,59 +3,75 @@
    width. */
 @import './base.css';
 
+html { scroll-behavior: smooth; }
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+
 /* The opening: what it is, the two ways in, and a member's Home on a phone. */
-.hero { display: grid; gap: 36px; padding-top: 36px; padding-bottom: 56px; }
+.hero { display: grid; gap: 36px; padding-top: 36px; padding-bottom: 48px; }
 .hero-text { display: grid; gap: 18px; align-content: center; }
 .eyebrow { color: var(--accent); font-weight: 650; font-size: 14px; letter-spacing: 0.02em; }
 h1 { font-size: clamp(38px, 10vw, 64px); line-height: 1.05; letter-spacing: -0.03em; font-weight: 750; text-wrap: balance; }
 .lead { font-size: 19px; color: var(--muted); max-width: 34em; display: grid; gap: 4px; }
 .lead p:first-child { color: var(--text); }
 .bridge { font-size: 15px; color: var(--muted); }
-.bridge a { color: var(--accent); font-weight: 600; text-decoration: underline; text-underline-offset: 2px; }
+.bridge a, .after a { color: var(--accent); font-weight: 600; text-decoration: underline; text-underline-offset: 2px; }
 .hero .actions { margin-top: 4px; }
 .phone { justify-self: center; width: min(100%, 340px); aspect-ratio: 780 / 1180; overflow: hidden; border-radius: 32px; border: 1px solid var(--line); background: var(--surface); box-shadow: 0 30px 80px -30px rgb(0 0 0 / .55), 0 0 0 8px var(--surface); }
 .phone img { width: 100%; }
 @media (min-width: 860px) {
-  .hero { grid-template-columns: 1.15fr 0.85fr; gap: 56px; padding-top: 64px; padding-bottom: 40px; }
+  .hero { grid-template-columns: 1.15fr 0.85fr; gap: 56px; padding-top: 64px; padding-bottom: 56px; }
   .phone { justify-self: end; }
 }
 
-/* Each section after it. */
+/* The six chapters, listed under the opening as a way straight to each. */
+.index ol { list-style: none; padding: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; counter-reset: chapter; }
+.index li { counter-increment: chapter; }
+.index a { display: flex; align-items: center; gap: 10px; min-height: var(--tap); height: 100%; padding: 10px 12px; border-radius: 12px; background: var(--surface); font-size: 14px; font-weight: 600; line-height: 1.25; }
+.index a::before { content: counter(chapter); flex: none; width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; background: color-mix(in srgb, var(--accent) 20%, transparent); color: var(--accent); font-size: 12px; font-weight: 700; }
+.index a:hover { background: var(--raised); }
+@media (min-width: 760px) { .index ol { grid-template-columns: repeat(3, 1fr); } }
+@media (min-width: 1040px) { .index ol { grid-template-columns: repeat(6, 1fr); } .index a { flex-direction: column; align-items: flex-start; gap: 8px; padding: 14px; } }
+
+/* Each chapter: its number, its name, one line and where to read more, beside one picture (two for the last). On a phone the words
+   come first and the picture under them; wider, side by side, the picture on alternate sides. */
 main > section { margin-bottom: 64px; }
-h2 { font-size: clamp(24px, 5vw, 30px); letter-spacing: -0.02em; font-weight: 700; margin-bottom: 8px; }
-h3 { font-size: 17px; font-weight: 650; }
-.section-lead { font-size: 17px; max-width: 36em; margin-bottom: 22px; }
+.index { margin-bottom: 72px; }
+.chapter { display: grid; gap: 22px; scroll-margin-top: 16px; }
+.chapter-text { display: grid; gap: 12px; align-content: center; justify-items: start; }
+.num { width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; background: color-mix(in srgb, var(--accent) 20%, transparent); color: var(--accent); font-weight: 700; font-size: 14px; }
+.chapter h2 { font-size: clamp(28px, 7vw, 40px); line-height: 1.1; letter-spacing: -0.025em; font-weight: 720; text-wrap: balance; }
+.line { font-size: 19px; line-height: 1.45; max-width: 26em; text-wrap: pretty; }
+.line strong { font-weight: 650; }
+.more { color: var(--accent); font-weight: 600; font-size: 15px; display: inline-flex; align-items: center; gap: 6px; min-height: var(--tap); }
+.more::after { content: '→'; transition: transform .15s; }
+.more:hover::after { transform: translateX(3px); }
 
-.points { list-style: none; padding: 0; display: grid; gap: 12px; }
-.points li { padding: 20px; display: grid; gap: 6px; align-content: start; }
-.mark { width: 28px; height: 28px; border-radius: 9px; background: color-mix(in srgb, var(--accent) 22%, transparent); margin-bottom: 6px; position: relative; }
-.mark::after { content: ''; position: absolute; inset: 9px; border-radius: 50%; background: var(--accent); }
-@media (min-width: 760px) { .points { grid-template-columns: repeat(3, 1fr); } }
-
-/* Pictures from the docs (docs/images), each in a frame of the hub's own dark background (the light pictures have their own), with
-   one line under it. On a phone one under another; wider, the tall one beside the other two. */
-.shots { display: grid; gap: 12px; margin-top: 18px; }
-.shot { overflow: hidden; display: flex; flex-direction: column; }
-.shot .frame { background: #0d0e12; display: grid; place-items: center; }
-.shot img { width: 100%; }
-.shot.small-shot img { max-width: 380px; }
-.shot.tall .frame { position: relative; overflow: hidden; aspect-ratio: 780 / 1000; -webkit-mask-image: linear-gradient(to bottom, #000 82%, transparent); mask-image: linear-gradient(to bottom, #000 82%, transparent); }
-.shot.tall img { position: absolute; top: 0; left: 0; height: auto; }
-.shot figcaption { padding: 12px 16px 14px; font-weight: 600; font-size: 15px; }
-@media (min-width: 760px) {
-  .shots { grid-template-columns: 1fr 1fr; }
-  .shot.small-shot { grid-column: 2; }
-  .shot.small-shot .frame { flex: 1; }
-  .shot.tall { grid-column: 1; grid-row: 1 / span 2; }
-  .shot.tall .frame { flex: 1; aspect-ratio: auto; min-height: 320px; }
+/* The picture's stage: a soft panel with the hub's own dark pictures (docs/images) framed in it, a phone's width at most, so a picture
+   shows at about its own size and stays readable. `cut`: a picture that stops partway down a card, ending in a fade. */
+.stage { position: relative; display: grid; justify-items: center; align-content: center; gap: 14px; padding: 24px 12px; border-radius: 24px; overflow: hidden;
+  background: radial-gradient(120% 90% at 50% 0%, color-mix(in srgb, var(--accent) 16%, var(--surface)), var(--surface) 70%); }
+.shot { width: min(100%, 360px); border-radius: 18px; background: #0d0e12; box-shadow: 0 0 0 1px rgb(255 255 255 / .06), 0 24px 60px -28px rgb(0 0 0 / .7); }
+.shot.cut { -webkit-mask-image: linear-gradient(to bottom, #000 85%, transparent); mask-image: linear-gradient(to bottom, #000 85%, transparent); }
+@media (prefers-color-scheme: light) {
+  .stage { background: radial-gradient(120% 90% at 50% 0%, color-mix(in srgb, var(--accent) 14%, var(--raised)), var(--raised) 75%); }
+  .shot { box-shadow: 0 0 0 1px rgb(0 0 0 / .08), 0 24px 50px -26px rgb(0 0 0 / .45); }
+}
+@media (min-width: 860px) {
+  main > section.chapter { margin-bottom: 112px; }
+  .chapter { grid-template-columns: 1fr 1fr; gap: 64px; align-items: center; }
+  .chapter:nth-of-type(odd) .chapter-text { order: 2; }
+  .stage { padding: 44px 36px; min-height: 460px; }
+  .line { font-size: 20px; }
 }
 
-/* Running your own: three steps and the guide. */
+/* Running your own: three steps and the guide, then the way to everything else. */
 .run-card { padding: 24px 20px; display: grid; gap: 14px; }
+.run h2 { font-size: clamp(26px, 6vw, 34px); letter-spacing: -0.02em; font-weight: 720; }
 .steps { list-style: none; padding: 0; display: grid; gap: 14px; counter-reset: step; margin: 6px 0 4px; }
 .steps li { counter-increment: step; display: grid; grid-template-columns: 32px 1fr; column-gap: 12px; }
 .steps li::before { content: counter(step); grid-row: span 2; width: 32px; height: 32px; border-radius: 50%; background: var(--raised); display: grid; place-items: center; font-weight: 650; font-size: 14px; }
 .steps strong { font-weight: 650; }
+.after { margin-top: 20px; font-size: 15px; }
 @media (min-width: 760px) {
   .run-card { padding: 36px; }
   .steps { grid-template-columns: repeat(3, 1fr); gap: 20px; }

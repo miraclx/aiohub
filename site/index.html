@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#0d0e12" media="(prefers-color-scheme: dark)">
 <meta name="theme-color" content="#f5f4f0" media="(prefers-color-scheme: light)">
-<!-- The hero is the owner’s words (27 Dec). The rest is marked DRAFT where it stands. -->
+<!-- The hero is the owner’s words (27 Dec); the six chapters under it are the shape the owner approved (27 Dec). -->
 <meta name="description" content="Your own streaming service. Everyone gets their own Home, history and recommendations. Bring your own app. It plays on any device.">
 <title>AIOHub: your own streaming service</title>
 <link rel="icon" type="image/svg+xml" href="/favicon.svg">
@@ -44,27 +44,95 @@
     <figure class="phone">
       <picture>
         <source srcset="../docs/images/member-home-light.png" media="(prefers-color-scheme: light)">
-        <img src="../docs/images/member-home.png" width="780" height="1751" alt="A person’s own Home: the rows they see first when they open their app">
+        <img src="../docs/images/member-home.png" width="780" height="1835" alt="Nora’s own Home: the rows Nora sees first on opening an app, a daily row among them">
       </picture>
     </figure>
   </section>
 
-  <!-- DRAFT: the captions under the pictures. -->
-  <section class="wrap" aria-label="A look inside">
-    <div class="shots">
-      <figure class="shot tall card">
-        <div class="frame"><img src="../docs/images/daily-row.png" width="780" height="1512" loading="lazy" alt="A row on a phone, saying why it is there today, with the day’s other options under it"></div>
-        <figcaption>Every row says why it’s there.</figcaption>
-      </figure>
-      <figure class="shot small-shot card">
-        <div class="frame"><img src="../docs/images/tv.png" width="764" height="642" loading="lazy" alt="Sign this TV in as Nora? A TV asking to sign in with a code, approved from a phone"></div>
-        <figcaption>A TV signs in with a code.</figcaption>
-      </figure>
-      <figure class="shot small-shot card">
-        <div class="frame"><img src="../docs/images/together.png" width="764" height="680" loading="lazy" alt="Watch together: pick who you are watching with, and what you play is marked watched for them too"></div>
-        <figcaption>Watch together, and it counts for everyone.</figcaption>
-      </figure>
+  <!-- The six chapters, each one line and one picture from the preview (scripts/shots.mjs, landing-*). -->
+  <nav class="wrap index" aria-label="What you get">
+    <ol>
+      <li><a href="#home">A Home of your own</a></li>
+      <li><a href="#tv">One TV, everyone’s own</a></li>
+      <li><a href="#play">Press play, it plays</a></li>
+      <li><a href="#up">It never goes down</a></li>
+      <li><a href="#watched">Watched means watched</a></li>
+      <li><a href="#easy">Easy to run</a></li>
+    </ol>
+  </nav>
+
+  <section class="wrap chapter" id="home" aria-labelledby="home-title">
+    <div class="chapter-text">
+      <p class="num">1</p>
+      <h2 id="home-title">A Home of your own</h2>
+      <p class="line">New rows every day, picked from what you watch, and each one says why it’s there.</p>
+      <a class="more" href="/docs/features/">What’s on your Home</a>
     </div>
+    <figure class="stage">
+      <img class="shot" src="../docs/images/landing-daily-row.png" width="780" height="1161" loading="lazy" alt="A daily row opened on a phone: today it’s “Because you watched Percy Jackson and the Olympians”, it picks again tomorrow at 7:00 AM, and Keep holds it">
+    </figure>
+  </section>
+
+  <section class="wrap chapter" id="tv" aria-labelledby="tv-title">
+    <div class="chapter-text">
+      <p class="num">2</p>
+      <h2 id="tv-title">One TV, everyone’s own</h2>
+      <p class="line">The living-room TV asks who’s watching. Everyone picks their own profile, a PIN guards yours, and <strong>Switch profile</strong> hands the TV to the next person.</p>
+      <a class="more" href="/docs/shared-screen/">A screen you share</a>
+    </div>
+    <figure class="stage">
+      <!-- The app’s own “Who’s watching?” picker goes here, beside or in place of this, once isolated app screenshots exist. -->
+      <img class="shot" src="../docs/images/landing-circles.png" width="764" height="1195" loading="lazy" alt="Theo’s circles: Living room, for Nora, Theo and Jonah, its Lounge TV on Theo now with Switch profile beside it, and a Profile PIN to set">
+    </figure>
+  </section>
+
+  <section class="wrap chapter" id="play" aria-labelledby="play-title">
+    <div class="chapter-text">
+      <p class="num">3</p>
+      <h2 id="play-title">Press play, it plays</h2>
+      <p class="line">Streams that start at once come first, subtitles come on when the audio isn’t in your language, and intros get a skip button.</p>
+      <a class="more" href="/docs/features/">How playing works</a>
+    </div>
+    <figure class="stage">
+      <img class="shot cut" src="../docs/images/landing-player.png" width="764" height="880" loading="lazy" alt="In the player: Audio in the original language, and Subtitles on when the audio isn’t in your language">
+    </figure>
+  </section>
+
+  <section class="wrap chapter" id="up" aria-labelledby="up-title">
+    <div class="chapter-text">
+      <p class="num">4</p>
+      <h2 id="up-title">It never goes down</h2>
+      <p class="line">Wednesday, 8:45 PM: the Home server stops answering. By 8:48 everyone is on the backup, and nobody signs in again.</p>
+      <a class="more" href="/docs/keep-it-running/#servers-and-the-backup">Servers and the backup</a>
+    </div>
+    <figure class="stage">
+      <img class="shot" src="../docs/images/landing-failover.png" width="764" height="717" loading="lazy" alt="The Home server list: the backup in use since 8:48 PM, when the first one stopped answering, and history brought over for 4 people">
+    </figure>
+  </section>
+
+  <section class="wrap chapter" id="watched" aria-labelledby="watched-title">
+    <div class="chapter-text">
+      <p class="num">5</p>
+      <h2 id="watched-title">Watched means watched</h2>
+      <p class="line">Watch on any app, alone or together, and it counts everywhere: your history, your Recently Watched row, and Trakt as it plays.</p>
+      <a class="more" href="/docs/features/">Trakt and watching together</a>
+    </div>
+    <figure class="stage">
+      <img class="shot" src="../docs/images/landing-history.png" width="764" height="888" loading="lazy" alt="Yesterday on Activity: Jonah finished an episode on Odin, Nora a film on Streamyfin, and Theo stopped one at 41% on Nuvio">
+    </figure>
+  </section>
+
+  <section class="wrap chapter" id="easy" aria-labelledby="easy-title">
+    <div class="chapter-text">
+      <p class="num">6</p>
+      <h2 id="easy-title">Easy to run</h2>
+      <p class="line">Set limits for kids, see who’s watching now, and <strong>Needs a look</strong> tells you when something needs you.</p>
+      <a class="more" href="/docs/keep-it-running/">Keep it running</a>
+    </div>
+    <figure class="stage pair">
+      <img class="shot" src="../docs/images/needs-a-look.png" width="764" height="246" loading="lazy" alt="Needs a look: no backup downloaded in 7 days">
+      <img class="shot" src="../docs/images/landing-watching.png" width="780" height="766" loading="lazy" alt="Watching now: Nora on an episode on the living-room TV, and Jonah paused on a film on Apple TV">
+    </figure>
   </section>
 
   <!-- DRAFT: everything in this section but the Cloudflare line, which is the owner's. -->
@@ -82,6 +150,7 @@
         <a class="ghost" href="https://github.com/miraclx/aiohub">See the code</a>
       </div>
     </div>
+    <p class="after muted">There’s more: <a href="/docs/features/">everything AIOHub does</a>, in one list.</p>
   </section>
 </main>
 
