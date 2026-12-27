@@ -6750,7 +6750,7 @@ test('the docs hold: links, pictures, house words, member pages and Who sees wha
       'docs/playing.md: nowhere.md is not there', 'docs/images/stray.png is used by no page', 'docs/README.md: docs/playing.md is not linked from the docs home',
       'docs/playing.md:5 has an em dash', 'docs/playing.md:5 says Smart', 'docs/playing.md:5 has a straight apostrophe', 'docs/playing.md:5 names Pause playing',
       'docs/playing.md:5 names the hosting company', 'docs/playing.md: speaks of a person being paused: “Pause playing”', 'docs/playing.md: speaks of a person being paused: “Theo is paused”',
-      'PRIVACY.md: Who sees what differs from docs/who-sees-what.md']);
+      'PRIVACY.md: Who sees what differs from docs/who-sees-what.md', 'docs/playing.md:3 has a picture with no alt text (images/gone.png)']);
   } finally {rmSync(root, {recursive: true, force: true});}
 });
 
