@@ -5,7 +5,7 @@
 import recorded from './recorded.json';
 import real from './titles.json';
 import uptime from './uptime.json';
-import {orderPeople} from '../data';
+import {circleBase, loginOf, orderPeople} from '../data';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 type Any = any;
@@ -120,7 +120,7 @@ const bad = (status: number, message: string): never => {throw new Bad(status, m
 const WORDS = ['maple', 'river', 'copper', 'lantern', 'meadow', 'harbor', 'ember', 'willow', 'pebble', 'comet'];
 const password = (seed: string) => {const h = hash(seed); return `${WORDS[h % 10]}-${WORDS[(h >>> 4) % 10]}-${WORDS[(h >>> 8) % 10]}-${10 + (h >>> 12) % 90}`;};
 const linked = (hub: Any, token: unknown) => hub.people.find((item: Any) => signin(item.id, item.name).link.endsWith(`/join/${String(token)}`));
-const signin = (id: string, name: string) => now().answers.owner[`GET /api/people/${id}/signin`] ??= {username: name, password: password(`${id}${now().n++}`), link: `{site}#/join/sample-${id}`};
+const signin = (id: string, name: string) => now().answers.owner[`GET /api/people/${id}/signin`] ??= {username: loginOf(name), password: password(`${id}${now().n++}`), link: `{site}#/join/sample-${id}`};
 const newLink = (id: string, name: string) => {signin(id, name).link = `{site}#/join/sample-${id}-${now().n++}`;};
 /* What a person's own view of the hub is: their manager's, less what only a manager is given (worked out from the recording). */
 function mine(id: string) {
@@ -172,7 +172,6 @@ function toPicker(tv: Any) {
 const allToPicker = (who: string, circle?: string) => {for (const one of (now().hub.circles ?? []) as Any[]) if (!circle || one.id === circle) for (const tv of one.tvs ?? []) if (tv.on === who) toPicker(tv);};
 /* A wait on their PIN, in one circle or all: gone with a new PIN, no PIN, or Clear it (learned:D-PE-9). */
 const clearWaits = (who: string, circle?: string) => {for (const one of (now().hub.circles ?? []) as Any[]) if ((!circle || one.id === circle) && one.pinWaits) delete one.pinWaits[who];};
-const slugOf = (name: string) => name.toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 23);
 const sixDigits = () => String(100000 + (hash(`code${now().n++}`) % 900000));
 function keysOf(id: string) {
   const keys = now().circleKeys ??= {};
@@ -204,7 +203,7 @@ function circleReply(method: string, id: string | undefined, action: string | un
     if (all.some(one => one.name.toLowerCase() === name.toLowerCase())) bad(409, 'There is already a circle with that name');
     let cid = ''; do cid = (hash(`${name}${s.n++}`) % 2176782336).toString(36).padStart(6, '0'); while (all.some(one => one.id === cid));
     const people = as ? [as] : ((body.members ?? []) as string[]).filter(who => hub.people.some((item: Any) => item.id === who));
-    const circle = {id: cid, name, username: `circle-${slugOf(name)}`, owner: as || '#hub', created: then(), mine: !as, canManage: true, members: people.map(who => ({id: who, name: shownName(who), manager: !!as})), invites: []};
+    const circle = {id: cid, name, username: circleBase(name), owner: as || '#hub', created: then(), mine: !as, canManage: true, members: people.map(who => ({id: who, name: shownName(who), manager: !!as})), invites: []};
     all.push(circle);
     return {circle, username: circle.username, password: keysOf(cid).password};
   }
@@ -260,7 +259,7 @@ function circleReply(method: string, id: string | undefined, action: string | un
     case 'PUT ': {
       managing('rename this circle'); const name = String(body.name ?? '').trim() || bad(400, 'Give the circle a name');
       if (all.some(one => one !== circle && one.name.toLowerCase() === name.toLowerCase())) bad(409, 'There is already a circle with that name');
-      circle.name = name; circle.username = `circle-${slugOf(name)}`; return {username: circle.username};
+      circle.name = name; circle.username = circleBase(name); return {username: circle.username};
     }
     case 'DELETE ': managing('delete this circle'); drop(circle); return {};
   }
@@ -454,7 +453,8 @@ function reply(method: string, path: string, body: Any, as: string): Any {
   // The saves the site sends after any change on screen (src/live.ts, changes): one each for the hub, a group, a person, the account.
   if (first === 'people' && second && method === 'PUT') {
     const {v: _, ...sent} = body, at = hub.people.findIndex((item: Any) => item.id === second);
-    if (at >= 0) {Object.assign(hub.people[at], sent, {v: (hub.people[at].v ?? 0) + 1}); return {v: hub.people[at].v};}
+    // (A new name makes a new login, as the hub makes it: worker/api.ts, savePerson.)
+    if (at >= 0) {if (typeof sent.name === 'string' && sent.name !== hub.people[at].name) signin(second, sent.name).username = loginOf(sent.name); Object.assign(hub.people[at], sent, {v: (hub.people[at].v ?? 0) + 1}); return {v: hub.people[at].v};}
     // Someone new: as the hub makes them, not joined yet and with sign-in details of their own.
     hub.people.push({ready: true, history: null, listsName: '', moving: null, listsKept: false, played: false, matching: null, hearts: null, id: second, joined: false, paused: false, password: '', devices: [], ...sent, v: 1});
     signin(second, String(sent.name)); return {v: 1};

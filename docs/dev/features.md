@@ -443,9 +443,9 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](../c
   look-alikes, unique in the hub (`worker/keys.ts`, `newKey`, via `worker/util.ts`); ids from before stay, name-shaped, until a migration
   of their own. A person's page and a group's are at their id (`#/person/<id>`, `#/group/<id>`), so a rename never moves them and no
   address shows a name; one that is no one's says so plainly.
-- **Signing in.** Phones and laptops: the hub address, their name and an app password, on their Connect page. TVs: Quick Connect,
+- **Signing in.** Phones and laptops: the hub address, their login and an app password, on their Connect page. A login is made clean from their name when it is made (`loginOf`: lower case, apostrophes dropped, accents plain, any other run one dash, 30 at most), and sign-in forgives only capitals and spaces around it (learned:D-PE-18). TVs: Quick Connect,
   a six-digit code they approve on the site. The site: their password, or a passkey (fingerprint, face, screen lock).
-- **Profile circles.** A hub person can create a user-owned set of people with its own app login (`circle-<its name>`), managed from their
+- **Profile circles.** A hub person can create a user-owned set of people with its own app login (`circle-` and its name's login), managed from their
   own **Connect** tab. Its gate token lists only its active members in their stored order (`circle_members.position`), never the hub’s
   roster; `/Users/Public` stays empty. Each member can have an optional profile PIN (at least 4 digits, hashed, set or removed by
   that person or the manager) asked when picked or switched inside a circle; the manager sees only whether one is set. The owner, and the manager for every circle, invites by link/QR or a reusable 6-character join code (`GET/POST

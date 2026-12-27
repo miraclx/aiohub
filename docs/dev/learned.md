@@ -1511,7 +1511,7 @@ notifications, GR the source graph, AD stream addons, TS the test suite, VR the 
     that is no one's says so plainly. Where a name is wanted in place of someone no longer here, the page says "Someone removed", never
     their id.
   - A circle's app username, which a person types on a TV, follows its name, as a person's app login does: renamed, it becomes
-    `circle-` and the new name, unique among the hub's circles and people (a short code after it where that is taken). The one it had
+    `circle-` and the new name's login (made as learned:D-PE-18 says), unique among the hub's circles and people (a short code after it where that is taken). The one it had
     stops working at once, as a person's old login does: whoever has it asks the hub for the new one (the owner, 26 Dec, overruling a
     30-day grace for the old username first built: "let them consult the hub for the real/new thing, we're pre-prod"). TVs already
     signed in stay signed in: their tokens are by the circle's id, never its username. Whoever sees the circle's login sees the new
@@ -1581,6 +1581,41 @@ notifications, GR the source graph, AD stream addons, TS the test suite, VR the 
 - Cost: names two people already shared in a circle before this stay as they are until one of them is renamed.
 - Code: `worker/api.ts` (nameFree, namesFreeIn), `tests/api.test.mjs`
 - Home: [features.md](features.md), People and limits.
+
+### D-PE-18 What they copy is what works: a login is made clean when it is made, and sign-in forgives only capitals
+- Decided: 27 Dec, by the owner ("what they copy is what works"; "no space or punct accommodations, if there are to be, do it before
+  they copy not after").
+- Seen: Connect's login card showed a person's name under Username ("Family TV", "Ada’s TV") while the login kept was their name with
+  every run of what is no letter or digit made a dash ("family-tv", "ada-s-tv"). Typing the name worked only because sign-in made a
+  login of whatever was typed, so what the card showed and what the hub kept were two things. A circle's sheet showed its login already.
+  On prod 7 logins (3 people and all 4 circles) had a form the new rule makes differently.
+- Confidence: told by the owner; counted on prod by the coordinator.
+- Rule:
+  - One function makes every login from a name (`loginOf`, src/data.ts): lower case; apostrophes, straight or curly, dropped ("Ada’s
+    TV" is adas-tv); accents read as their plain letters (NFKD, combining marks dropped: José is jose); any other run of what is no
+    letter or digit one dash, none at either end; 30 characters at most; "person" when nothing is left. A circle's is `circle-` and its
+    name's (circleBase, then a short code where that is taken: learned:D-PE-14). A login it made comes back as it is.
+  - Connect's card, and a circle's, shows the login as the hub keeps it, with Copy (`GET /api/people/:id/signin` answers `username`
+    as the login). The note under it says "Capitals don’t matter."
+  - An app's sign-in compares what is typed, trimmed and in lower case, with the login kept, and nothing else: "Family TV" no longer
+    signs in where the login is family-tv; "FAMILY-TV" does. Nothing typed is made into a login.
+  - A login is made when its name is given: a person added or renamed, a circle made or renamed. The one before stops working at once
+    (no grace, as D-PE-14); apps signed in hold tokens and stay. A save that keeps the name keeps the login it has.
+  - Every login made before was made again once, by the hourly look of the cron (worker/forget.ts, cleanLogins; `once:logins` in
+    `runs`), in one batch. Two that would come out the same in a hub, or one that would take a login another keeps, are both left as
+    they are and logged by id and count; so is a person's that would begin with `circle-`. Run again it changes nothing.
+  - "Someone else" on a device's Quick Connect page asks for a name and the person's password for this site; the name is made into a
+    login by the same function, so their name or the login on Connect both find them.
+- What the hub hands apps: the user an app is given (the sign-in's User.Name and SessionInfo.UserName, Quick Connect's, `/Users/Me`,
+  a circle's picker) is named by the person's display name (their own chosen name, else their name), never their login; `/Users/Public`
+  is empty. An app that keeps that name and sends it back as a username would be refused where the name has spaces or punctuation (it
+  was already, where someone chose a display name of their own). Read from source, Jellyfin's Android TV app signs a saved user in
+  again by its token alone, with no username sent; Swiftfin keeps the server's name for a saved user. Whether either fills its sign-in
+  form with that name when a token stops working was not confirmed. Kept as the display name: the apps show it.
+- Code: `src/data.ts` (loginOf, circleBase, slug), `worker/front.ts` (signIn), `worker/api.ts` (circleLogin, savePerson, personAction,
+  tvAs), `worker/forget.ts` (cleanLogins, cleaned), `src/pages.tsx` (Connect, useCreds, ProfileName), `src/sample/fake.ts`,
+  `tests/api.test.mjs`, `tests/browser.mjs`, `tests/entry.ts`, `tests/plans.mjs`
+- Home: [features.md](features.md), Signing in; [apps.md](../apps.md), Signing in; [first-day.md](../first-day.md), Signing in your apps.
 
 
 ## Player state and pictures

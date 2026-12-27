@@ -35,7 +35,7 @@ const HUB = 'Everyone';
 const LIMIT_NAMES: Record<Settings['limit'], string> = {kids: 'Kids', teen: 'Teens', all: 'Everything'};
 
 /* A person's sign-in details, fetched for one person at a time, only when a page shows them. */
-interface Creds {password: string; link: string}
+interface Creds {username: string; password: string; link: string}
 function useCreds({live}: PageProps, person: Person): [Creds | null, () => void] {
   // Kept with whose they are: another person's page shows nothing until its own have come, never the last person's.
   const [creds, setCreds] = useState<{id: string; creds: Creds} | null>(null), [turn, setTurn] = useState(0);
@@ -43,7 +43,8 @@ function useCreds({live}: PageProps, person: Person): [Creds | null, () => void]
     let on = true;
     void live.call<Creds>('GET', `/api/people/${person.id}/signin`).then(found => {if (on) setCreds({id: person.id, creds: found});}, () => {});
     return () => {on = false;};
-  }, [live, person.id, turn]);
+    // (Again on a rename: their login follows their name, and the card shows the new one.)
+  }, [live, person.id, person.name, turn]);
   return [creds?.id === person.id ? creds.creds : null, () => setTurn(turn + 1)];
 }
 function PasswordSheet({onClose, onSave, toast}: {onClose: () => void; onSave: (old: string, next: string) => Promise<unknown>; toast: Toast}) {
@@ -330,7 +331,7 @@ function ProfileName({page, person, manager = false}: {page: PageProps; person: 
         <span>{person.alias?.trim() || person.name}</span>
         <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M4 20h4l10-10-4-4L4 16v4z"/><path d="m13.5 6.5 4 4"/></svg>
       </button>}
-    <p className="muted small">{editing ? (manager ? 'Shown to other people in the hub and in apps. Their app login stays their given name.' : 'Shown to other people in the hub and in apps. Your app login stays your given name.') : (manager ? 'Shown to other people in the hub and in apps.' : 'This is you in the hub.')}</p>
+    <p className="muted small">{editing ? (manager ? 'Shown to other people in the hub and in apps. Their app login doesn’t change with it; it’s on Connect.' : 'Shown to other people in the hub and in apps. Your app login doesn’t change with it; it’s on Connect.') : (manager ? 'Shown to other people in the hub and in apps.' : 'This is you in the hub.')}</p>
   </div>;
 }
 function PictureSheet({page, person, onClose}: {page: PageProps; person: Person; onClose: () => void}) {
@@ -894,10 +895,11 @@ function Connect({page, person, mine}: {page: PageProps; person: Person; mine: b
       <h3 className="sub first">{Whose} app login</h3>
       <dl className="card creds">
         <div><dt>Server</dt><dd><Address url={`${location.origin}/h/${hub.code}`}/><button type="button" className="ghost small" onClick={() => copy(`${location.origin}/h/${hub.code}`)}>Copy</button></dd></div>
-        <div><dt>Username</dt><dd><code>{person.name}</code><button type="button" className="ghost small" onClick={() => copy(person.name)}>Copy</button></dd></div>
+        {/* Their login as the hub keeps it, never their name: what is copied here is what signs an app in (owner, 27 Dec: learned:D-PE-18). */}
+        <div><dt>Username</dt><dd><code>{creds?.username ?? '…'}</code><button type="button" className="ghost small" disabled={!creds?.username} onClick={() => copy(creds?.username ?? '')}>Copy</button></dd></div>
         <div><dt>Password</dt><dd><Secret value={creds?.password ?? ''} label="Password" onCopy={() => toast('Copied')}/></dd></div>
       </dl>
-      <p className="muted small connect-note">The username is {mine ? 'your' : 'their'} name; capitals and spaces don’t matter. This password is only for apps, separate from the one {mine ? 'you use' : 'they use'} on this site. <button type="button" className="link" disabled={busy} onClick={() => setAsk({title: `Rotate ${whose} app password?`, body: `Every app signed in as ${who} is signed out, and a circle’s device on ${mine ? 'you' : 'them'} now goes back to its profile picker. The old password stops working, and the username stays the same. Sign in again with the new password.`, action: 'Rotate', yes: rotate})}>Rotate the password</button> to sign every app out.</p>
+      <p className="muted small connect-note">Capitals don’t matter. This password is only for apps, separate from the one {mine ? 'you use' : 'they use'} on this site. <button type="button" className="link" disabled={busy} onClick={() => setAsk({title: `Rotate ${whose} app password?`, body: `Every app signed in as ${who} is signed out, and a circle’s device on ${mine ? 'you' : 'them'} now goes back to its profile picker. The old password stops working, and the username stays the same. Sign in again with the new password.`, action: 'Rotate', yes: rotate})}>Rotate the password</button> to sign every app out.</p>
       <QuickConnect page={page} person={person}/>
       <details className="where-watch card">
         <summary><span className="where-watch-title"><span className="sub-head">Where to watch</span><span className="muted small">Apps for your platform</span></span></summary>
@@ -1634,7 +1636,7 @@ export function PersonPage(page: PageProps & {id: string; tab: string}) {
       </div>
       <h3 className="sub">Profile</h3>
       <div className="card settings">
-        <Setting title="Name" hint="Their app login name."><NameField label="Name" value={person.name} onSave={value => edit(target => {target.name = value;}, 'Renamed')}/></Setting>
+        <Setting title="Name" hint="Their app login is made from it, so a new name makes a new login. Connect shows it."><NameField label="Name" value={person.name} onSave={value => edit(target => {target.name = value;}, 'Renamed')}/></Setting>
         {hub.groups.length > 1 && <Setting title="Group" hint="Moving keeps their own changes and follows the new group for the rest."><select aria-label="Group" value={person.groupId} onChange={event => edit(target => {target.groupId = event.target.value;}, 'Moved')}>{hub.groups.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></Setting>}
       </div>
       <h3 className="sub">What they can change</h3>

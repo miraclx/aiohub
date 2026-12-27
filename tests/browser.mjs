@@ -1077,7 +1077,7 @@ await guest.goto(BASE + '/#/me/playback'); await guest.getByText('Set for you by
   // (`both`, below, is not made yet here: the same two shots.)
   await row.scrollIntoViewIfNeeded(); await shot(guest, '15w-watched-titles-own-no-mdblist-phone'); await guest.setViewportSize({width: 1280, height: 900}); await row.scrollIntoViewIfNeeded(); await shot(guest, '15w-watched-titles-own-no-mdblist-wide');
   await guest.setViewportSize({width: 390, height: 844}); await guest.unroute('**/api/state', everywhere);}
-await guest.goto(BASE + '/#/me/connect'); await guest.locator('.creds code').filter({hasText: /^Ada$/}).waitFor(); await guest.getByRole('button', {name: 'Show'}).click();
+await guest.goto(BASE + '/#/me/connect'); await guest.locator('.creds code').filter({hasText: /^ada$/}).waitFor(); await guest.getByRole('button', {name: 'Show'}).click(); // her login, as kept: learned:D-PE-18
 await guest.getByLabel('Password', {exact: true}).filter({hasText: password}).waitFor(); // the player password, not the one just chosen
 // The docs a member is sent to (pages.tsx, Guides), on the repo's main branch, each in a new tab: under Connect, and again under You.
 const DOCS = 'https://github.com/miraclx/aiohub/blob/main/';
@@ -1554,9 +1554,9 @@ await sheet.getByRole('button', {name: 'Close'}).click();
   const own = guest.locator('.setting', {has: guest.getByRole('heading', {name: 'Daily limit'})}); await own.getByText('About 3 hours a day', {exact: true}).waitFor(); assert.equal(await guest.locator('input[type=range]').count(), 0);
   // Her own limit as hours of watching, never as a share of the hub’s budget, which is the manager’s alone.
   assert.match(await own.locator('p').innerText(), /^Set by whoever runs the hub\./); assert.equal(await own.getByText(/budget|%/).count(), 0);
-  // Their name in the hub is theirs to choose, shown only to them; the app login name stays under Connect.
+  // Their name in the hub is theirs to choose, shown only to them; the app login doesn't change with it, and is under Connect.
   await guest.locator('.you-profile').getByRole('button', {name: 'Edit display name'}).click();
-  await guest.locator('.you-profile').getByText('Shown to other people in the hub and in apps. Your app login stays your given name.', {exact: true}).waitFor();
+  await guest.locator('.you-profile').getByText('Shown to other people in the hub and in apps. Your app login doesn’t change with it; it’s on Connect.', {exact: true}).waitFor();
   const nameInput = guest.locator('.you-profile').getByLabel('Display name', {exact: true});
   assert.equal(await nameInput.count(), 1); assert.equal(await nameInput.getAttribute('placeholder'), (await (await guest.request.get(BASE + '/api/state')).json()).hub.people[0].name);
   await nameInput.press('Escape'); await guest.locator('.you-profile').getByRole('button', {name: 'Edit display name'}).waitFor();
@@ -3774,10 +3774,16 @@ await nobody.getByText('It signs in as Ada Two in a few seconds.', {exact: true}
   }));
     assert.ok(edges.every(edge => edge >= 0 && edge <= 2), `sign-in buttons align right on a phone: ${edges.join(', ')}`);}
   // Each Copy copies its own value, at once: the Username's too (its button once built the copy and never ran it).
+  // (The login comes with the sign-in details, a moment after the page: read once it is there.)
+  await credRow(guest, 'Username').locator('code').filter({hasText: /^[a-z0-9-]+$/}).waitFor();
   await copiedOn(guest); const [username, server] = [await credRow(guest, 'Username').locator('code').textContent(), await credRow(guest, 'Server').locator('code').textContent()];
   await credRow(guest, 'Username').getByRole('button', {name: 'Copy'}).click(); await toast(guest).filter({hasText: /^Copied$/}).waitFor();
   await credRow(guest, 'Server').getByRole('button', {name: 'Copy'}).click();
   assert.match(server, /^http:\/\/[^/]+\/h\/\w+$/); assert.deepEqual(await copied(guest), [username, server], 'Username and Server each copy their own value');
+  // The Username is the login the hub keeps, never the name: what is copied is what signs an app in (learned:D-PE-18).
+  {const kept = await guest.evaluate(async () => {const state = await (await fetch('/api/state')).json(), me = state.hub.people.find(one => one.id === state.personId); return {name: me.name, login: (await (await fetch(`/api/people/${me.id}/signin`)).json()).username};});
+    assert.equal(username, kept.login); assert.match(username, /^[a-z0-9]+(-[a-z0-9]+)*$/); assert.notEqual(username, kept.name, `${kept.name}: the login, not the name`);
+    assert.match(await guest.locator('.connect-page .connect-note').first().innerText(), /^Capitals don’t matter\. This password is only for apps/);}
   // The server address, the username and the password once shown are whole at a phone's 375 px, and on a wide screen (where the
   // label sits beside the value), as long as a real hub's address.
   await credRow(guest, 'Password').getByRole('button', {name: 'Show'}).click();

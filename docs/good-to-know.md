@@ -92,8 +92,9 @@ profile can’t sign in to a player app yet.” Give it a few minutes. If the me
 check that a debrid account is connected, under **Hub → Sources**.
 
 ### Invalid username or password
-In an app, the password is your app password, from **Connect**, not the one for the site. Your name’s capitals and spaces don’t
-matter. [Signing in your apps](first-day.md#signing-in-your-apps)
+In an app, type the username exactly as **Connect** shows it (capitals don’t matter), and your app password from there, not the one
+for the site. Signed in with your name before? Your username may have changed since: copy it from **Connect**.
+[Signing in your apps](first-day.md#signing-in-your-apps)
 
 ### Too many tries. Wait ten minutes.
 There were too many wrong passwords in a row. Wait ten minutes, then try again with the right one: your app password in an app, your own

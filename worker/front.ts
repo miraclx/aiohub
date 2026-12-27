@@ -7,7 +7,7 @@ import {avatarPngBytes} from '../src/avatar';
 // untouched, so video and artwork go straight from the device to where they are kept and never through here. (Some
 // poster links point at the AIOStreams host's public image cache; they carry no sign-in.)
 // Taking a token away (sign-out, pause) reaches every running copy of the Worker within about twenty seconds.
-import {AUDIO_MODES, BEHIND_AFTER, CERTS, FINISHED_AT, FINISHED_PCT, LANGUAGES, MARKS, NEAR_END, PAUSED_HEARD, PAUSED_MOST, PLAYING_HEARD, SUBTITLE_MODES, clockSaid, inAbout, slug, untilReset, waitSaid} from '../src/data';
+import {AUDIO_MODES, BEHIND_AFTER, CERTS, FINISHED_AT, FINISHED_PCT, LANGUAGES, MARKS, NEAR_END, PAUSED_HEARD, PAUSED_MOST, PLAYING_HEARD, SUBTITLE_MODES, clockSaid, inAbout, untilReset, waitSaid} from '../src/data';
 import type {AudioMode, SubtitleMode} from '../src/data';
 import type {Env} from './util';
 import {downAnswer, isDown} from './idmove';
@@ -2460,8 +2460,9 @@ async function circleToken(request: Request, env: Env, hub: string, found: Found
 }
 async function signIn(request: Request, env: Env, hub: string, base: string, later?: (work: Promise<unknown>) => void): Promise<Response> {
   const sent = await request.json().catch(() => ({})) as {Username?: string; Pw?: string};
-  // People type their own name, or a circle's username. Capitals, spaces and punctuation do not matter.
-  const username = slug(String(sent.Username ?? '')), wrong = json(401, {Message: 'Invalid username or password'});
+  // A person's login or a circle's, as Connect shows it: capitals do not matter, nor spaces before or after (a paste's), and nothing else
+  // is forgiven. What is copied is what works (owner, 27 Dec: learned:D-PE-18), so what is typed is never made into a login here.
+  const username = String(sent.Username ?? '').trim().toLowerCase(), wrong = json(401, {Message: 'Invalid username or password'});
   const key = guesses(request, `app:${hub}:${username.slice(0, 40)}`);
   if (await blocked(env, key)) return json(429, {Message: 'Too many tries. Wait ten minutes.'});
   // (Not someone who left the hub: their app password was replaced as they left, and nothing of theirs plays until they are back.)

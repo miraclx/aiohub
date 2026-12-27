@@ -46,9 +46,10 @@ move someone to another group, they keep their own changes. A hub has no set num
   then connect their Trakt or MDBList and change their syncs. Before they join, you can connect their accounts with them from their
   **Accounts** tab, but turning on Trakt sync still waits for them.
 - **Their picture and display name.** Under their **Settings** you can set or clear their profile picture from an avatar pack or an
-  https link, and change what they are shown as; their **Name** field remains their app login name.
-- **Renaming them.** Change their **Name** and their app login follows, so Sam renamed Sam Reyes signs in to apps as Sam Reyes. Their
-  page keeps its address, so a saved link to it still opens it.
+  https link, and change what they are shown as; their app login is still made from their **Name**.
+- **Renaming them.** Change their **Name** and their app login follows, so Sam renamed Sam Reyes signs in to apps as sam-reyes, as
+  their **Connect** shows. The old login stops working at once, and apps already signed in stay signed in. Their page keeps its
+  address, so a saved link to it still opens it.
 
 ## Homes
 

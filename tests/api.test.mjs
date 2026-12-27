@@ -634,7 +634,7 @@ test('the player address refuses strangers', async () => {
   assert.equal((await stranger('POST', `${at}/Sessions/Playing`, {})).status, 401);
   assert.equal((await stranger('POST', `${at}/Users/AuthenticateByName`, {Username: 'ada', Pw: 'wrong'})).status, 401);
   // Right password, but nothing behind this person yet: the players have not been brought in step.
-  const ready = await stranger('POST', `${at}/Users/AuthenticateByName`, {Username: 'Ada L', Pw: player});
+  const ready = await stranger('POST', `${at}/Users/AuthenticateByName`, {Username: 'ada-l', Pw: player});
   assert.equal(ready.status, 401); assert.match(ready.body.Message, /not ready/);
   assert.deepEqual((await stranger('GET', `${at}/QuickConnect/Enabled`)).body, true);
 });
@@ -701,6 +701,8 @@ test('the player address: each person on their own AIOMetadata setup, one kept s
   const ben = (await owner('GET', '/api/state')).body.hub.people.find(person => person.id === 'ben');
   assert.equal((await owner('PUT', '/api/people/ben', {name: 'Benjamin', groupId: ben.groupId, rows: ben.rows, settings: ben.settings, can: ben.can, trakt: false, lists: false, v: ben.v})).status, 200);
   assert.deepEqual((await owner('POST', '/api/sync', {})).body, {state: 'ok'});
+  // His login follows his name, and Connect is given the new one (learned:D-PE-18).
+  assert.equal(sql("SELECT login FROM people WHERE id = 'ben'")[0].login, 'benjamin'); assert.equal((await owner('GET', '/api/people/ben/signin')).body.username, 'benjamin');
   assert.equal(playerOf('Ben'), undefined); assert.equal(playerOf('Benjamin').config.keptByTheServer, true); assert.equal(fake.homes.size, 3);
   assert.ok(!JSON.stringify((await owner('GET', '/api/state')).body).includes('cfg-1'));
   // Switching a row off reaches AIOMetadata by read, patch, write: the hub's own Home setup, and the setup of whoever follows it.
@@ -759,10 +761,15 @@ test('the player address: each person on their own AIOMetadata setup, one kept s
   // Her setup refusing the hub's sign-in for her (its app password not the one kept, here): the app is told plainly, with nothing of the
   // server, and the failure is kept for the manager's Needs a look (front.ts, SIGNIN_FAILING); the next good sign-in lets it go.
   {const config = playerOf('Ada L').config, kept = config.jellyfinAppPassword; config.jellyfinAppPassword = 'not-hers';
-    const refused = await stranger('POST', `${at}/Users/AuthenticateByName`, {Username: 'Ada L', Pw: player}, app('', 'd0')); config.jellyfinAppPassword = kept;
+    const refused = await stranger('POST', `${at}/Users/AuthenticateByName`, {Username: 'ada-l', Pw: player}, app('', 'd0')); config.jellyfinAppPassword = kept;
     assert.deepEqual([refused.status, refused.body.Message], [502, 'Couldn’t sign in just now. Try again in a few minutes.']);
     assert.deepEqual(sql("SELECT person, at = json_extract(items, '$.since') AS one FROM rows_cache WHERE kind = 'signin-failing'"), [{person: 'ada', one: 1}]);}
-  const first = await stranger('POST', `${at}/Users/AuthenticateByName`, {Username: 'Ada L', Pw: player}, {...app(), 'x-test-city': 'Abuja', 'x-test-country': 'NG', 'x-test-net': 'Example Fibre, Inc.'});
+  // Her login is ada-l, as Connect shows it (learned:D-PE-18): capitals don't matter, and nothing else is forgiven, so her name typed
+  // with its space is refused, as is any other near miss.
+  const restoreTries = givenBack();
+  for (const near of ['Ada L', 'ada l', 'ada_l', 'adal', 'ada--l']) assert.equal((await stranger('POST', `${at}/Users/AuthenticateByName`, {Username: near, Pw: player}, app('', 'd-near'))).status, 401, near);
+  restoreTries(); assert.equal((await owner('GET', '/api/people/ada/signin')).body.username, 'ada-l', 'the login Connect shows is the one kept');
+  const first = await stranger('POST', `${at}/Users/AuthenticateByName`, {Username: 'ADA-L', Pw: player}, {...app(), 'x-test-city': 'Abuja', 'x-test-country': 'NG', 'x-test-net': 'Example Fibre, Inc.'});
   assert.equal(first.status, 200); assert.equal(first.body.User.Name, 'Ada L'); assert.match(first.body.AccessToken, /^hub/); assert.equal(fake.signIns, 1);
   assert.deepEqual(sql("SELECT person FROM rows_cache WHERE kind = 'signin-failing'"), [], 'a good sign-in lets it go');
   // Her own setup's id and token never reach the app, and AIOStreams signed nobody in.
@@ -1222,8 +1229,8 @@ test('the player address: each person on their own AIOMetadata setup, one kept s
     {name: '⚡ made-up label', description: 'Salt Meridian 2160p', url: SRC(1), behaviorHints: {videoSize: 8.2e9, filename: 'Salt.Meridian.2026.2160p.mkv'}, streamData: {type: 'debrid', service: {id: 'torbox', cached: true}, addon: 'StremThru Store', filename: 'Salt.Meridian.2026.2160p.mkv', parsedFile: {resolution: '2160p'}}},
     {name: 'Pithos', description: 'another made-up label', url: SRC(2), streamData: {type: 'http', addon: 'Pithos', parsedFile: {resolution: '1080p'}}},
     {name: 'Statistics', description: 'not a version', streamData: {type: 'statistic'}}]}};
-  const nuvio = await stranger('POST', `${at}/Users/AuthenticateByName`, {Username: 'Ada L', Pw: player}, {authorization: 'MediaBrowser Client="Nuvio", Device="Living room TV", DeviceId="src-nuvio"'});
-  const aio = await stranger('POST', `${at}/Users/AuthenticateByName`, {Username: 'Ada L', Pw: player}, {authorization: 'MediaBrowser Client="AIOStreams Desktop", Device="Mac", DeviceId="src-aio"'});
+  const nuvio = await stranger('POST', `${at}/Users/AuthenticateByName`, {Username: 'ada-l', Pw: player}, {authorization: 'MediaBrowser Client="Nuvio", Device="Living room TV", DeviceId="src-nuvio"'});
+  const aio = await stranger('POST', `${at}/Users/AuthenticateByName`, {Username: 'ada-l', Pw: player}, {authorization: 'MediaBrowser Client="AIOStreams Desktop", Device="Mac", DeviceId="src-aio"'});
   const as = {test: app(first.body.AccessToken), nuvio: {authorization: `MediaBrowser Client="Nuvio", Device="Living room TV", DeviceId="src-nuvio", Token="${nuvio.body.AccessToken}"`}, aio: {authorization: `MediaBrowser Client="AIOStreams Desktop", Device="Mac", DeviceId="src-aio", Token="${aio.body.AccessToken}"`}};
   try {
     // Her AIOMetadata asks her stream address for the title's versions, as it does (its user agent starts "AIO", so AIOStreams says where
@@ -1337,7 +1344,7 @@ test('the player address: each person on their own AIOMetadata setup, one kept s
   for (let i = 0; i < 8; i++) assert.equal((await stranger('GET', `${at}/Users/Me`, undefined, app(first.body.AccessToken))).status, 401);
   assert.ok(fake.signIns <= 6, `signed in to her setup ${fake.signIns} times`); fake.refuseAll = false; assert.equal(fake.upSignIns, 0);
   // AIOStreams' own user-switching routes: the token route is never passed on, and the user list shows only the caller.
-  const mineOnly = await stranger('POST', `${at}/Users/AuthenticateByName`, {Username: 'Ada L', Pw: player}, app('', 'd7'));
+  const mineOnly = await stranger('POST', `${at}/Users/AuthenticateByName`, {Username: 'ada-l', Pw: player}, app('', 'd7'));
   assert.equal((await stranger('POST', `${at}/AIOStreams/Token`, {UserId: 'anyone'}, app(mineOnly.body.AccessToken, 'd7'))).status, 403);
   assert.equal((await stranger('GET', `${at}/AIOStreams/Token`, undefined, app(mineOnly.body.AccessToken, 'd7'))).status, 403);
 });
@@ -1354,7 +1361,7 @@ test('paused, a person or their whole group is offered one version that says it 
   assert.ok(Buffer.from(await clip.arrayBuffer()).equals(file), 'the file itself, not the page');
   // Ada's apps, each signed in afresh (a token's person is kept twenty seconds in each running copy, so a new one reads the pause).
   let devices = 0;
-  const signIn = async () => {const device = `gate-${++devices}`, got = await stranger('POST', `${at}/Users/AuthenticateByName`, {Username: 'Ada L', Pw: player}, {authorization: `MediaBrowser Client="Test", Device="TV", DeviceId="${device}"`}); assert.equal(got.status, 200); return {auth: `MediaBrowser Client="Test", Device="TV", DeviceId="${device}", Token="${got.body.AccessToken}"`, me: got.body.User.Id};};
+  const signIn = async () => {const device = `gate-${++devices}`, got = await stranger('POST', `${at}/Users/AuthenticateByName`, {Username: 'ada-l', Pw: player}, {authorization: `MediaBrowser Client="Test", Device="TV", DeviceId="${device}"`}); assert.equal(got.status, 200); return {auth: `MediaBrowser Client="Test", Device="TV", DeviceId="${device}", Token="${got.body.AccessToken}"`, me: got.body.User.Id};};
   const ask = async (app, method, path, body, headers = {}) => {const got = await fetch(`${BASE}${at}${path}`, {method, redirect: 'manual', headers: {'content-type': 'application/json', authorization: app.auth, ...headers}, body: body === undefined ? undefined : JSON.stringify(body)}); const text = await got.text(); let json = null; try {json = JSON.parse(text);} catch {/* not json */} return {status: got.status, body: json, location: got.headers.get('location'), cache: got.headers.get('cache-control')};};
   const person = async paused => {const p = (await owner('GET', '/api/state')).body.hub.people.find(one => one.id === 'ada'); assert.equal((await owner('PUT', '/api/people/ada', {name: p.name, groupId: p.groupId, rows: p.rows, settings: p.settings, can: p.can, trakt: p.trakt, lists: p.lists, paused, v: p.v})).status, 200);};
   const group = async paused => {const g = (await owner('GET', '/api/state')).body.hub.groups.find(one => one.id === 'family'); assert.equal((await owner('PUT', '/api/groups/family', {name: g.name, rows: g.rows, settings: g.settings, paused, v: g.v})).status, 200);};
@@ -1428,7 +1435,7 @@ test('leaving: only the member leaves, from their own page; at once their apps a
   // What is kept of hers, which leaving deletes none of: Activity, her history, her sign-in and setups, her rows.
   const kept = () => sql("SELECT (SELECT count(*) FROM plays WHERE person = 'ada') AS plays, (SELECT count(*) FROM sittings WHERE person = 'ada') AS sittings, (SELECT count(*) FROM fetches WHERE person = 'ada') AS fetches, (SELECT count(*) FROM watchlist_taps WHERE person = 'ada') AS taps, (SELECT count(*) FROM rows_cache WHERE person = 'ada') AS rows, (SELECT group_concat(kind) FROM (SELECT kind FROM secrets WHERE owner = 'ada' ORDER BY kind)) AS secrets, (SELECT count(*) FROM person_passkeys WHERE person = 'ada') AS passkeys")[0];
   // (The sign-ins refused below are wrong guesses as far as the brake goes: given back at the end, so the tests after have theirs.)
-  const restore = givenBack(), app = await signIn('Ada L', player, 'leave-1'); assert.equal(app.status, 200); assert.equal(await asks(app, '/Items/film-gate/PlaybackInfo'), 200); await idle();
+  const restore = givenBack(), app = await signIn('ada-l', player, 'leave-1'); assert.equal(app.status, 200); assert.equal(await asks(app, '/Items/film-gate/PlaybackInfo'), 200); await idle();
   const before = kept(), had = sql("SELECT * FROM devices WHERE person = 'ada' AND device NOT LIKE 'leave-%'");
   // Only she leaves, from a page of her own: not the manager, for her or anyone.
   for (const [who, id] of [[owner, 'ada'], [owner, 'ben'], [guest, 'ben']]) assert.equal((await who('POST', `/api/people/${id}/leave`, {})).status, 403, id);
@@ -1438,7 +1445,7 @@ test('leaving: only the member leaves, from their own page; at once their apps a
   // goes by, and no sign-in at all).
   assert.equal(await asks(app, '/Items/film-gate/PlaybackInfo'), 401); assert.equal(sql("SELECT count(*) AS n FROM devices WHERE person = 'ada'")[0].n, 0);
   const now = (await owner('GET', '/api/people/ada/signin')).body.password; assert.notEqual(now, player);
-  assert.equal((await signIn('Ada L', player, 'leave-2')).status, 401); assert.equal((await signIn('Ada L', now, 'leave-3')).status, 401);
+  assert.equal((await signIn('ada-l', player, 'leave-2')).status, 401); assert.equal((await signIn('ada-l', now, 'leave-3')).status, 401);
   // Nothing of hers is deleted, and she is noted as away (in a backup too: worker/backup.ts).
   assert.deepEqual(kept(), {...before, secrets: before.secrets}); assert.ok(sql("SELECT left_at FROM people WHERE id = 'ada'")[0].left_at > 0);
   // Her page says only that she left: no group, Home, devices, accounts or the hub's settings, and nothing else answers her.
@@ -1456,8 +1463,8 @@ test('leaving: only the member leaves, from their own page; at once their apps a
   assert.equal((await owner('POST', '/api/people/ada/back', {})).status, 409);
   // Back: her page is whole again; her apps sign in with the new app password (the old one stays replaced), and play.
   const whole = (await guest('GET', '/api/state')).body.hub; assert.deepEqual(whole.groups.map(group => group.id), ['family']); assert.equal(whole.people[0].left, undefined);
-  assert.equal((await signIn('Ada L', player, 'leave-4')).status, 401);
-  const again = await signIn('Ada L', now, 'leave-5'); assert.equal(again.status, 200); assert.equal(await asks(again, '/Items/film-gate/PlaybackInfo'), 200);
+  assert.equal((await signIn('ada-l', player, 'leave-4')).status, 401);
+  const again = await signIn('ada-l', now, 'leave-5'); assert.equal(again.status, 200); assert.equal(await asks(again, '/Items/film-gate/PlaybackInfo'), 200);
   // (Her apps from before back as they were, so the tests after see her devices as they were.)
   const value = one => one === null ? 'NULL' : typeof one === 'number' ? one : `'${String(one).replaceAll("'", "''")}'`;
   for (const row of had) sql(`INSERT OR IGNORE INTO devices (${Object.keys(row).join(', ')}) VALUES (${Object.values(row).map(value).join(', ')})`);
@@ -1473,7 +1480,7 @@ test('leaving: only the member leaves, from their own page; at once their apps a
 });
 test('a film whose server has no skip markers gets IntroDB’s, asked by its IMDb id alone (read from its own id, nothing else asked) and kept for everyone; a film with its own, an episode, a film known only by TMDB, any other id and a failed or slow ask keep the server’s answer', async () => {
   const at = `/h/${hub.code}`, device = 'skips-1';
-  const got = await stranger('POST', `${at}/Users/AuthenticateByName`, {Username: 'Ada L', Pw: player}, {authorization: `MediaBrowser Client="Test", Device="TV", DeviceId="${device}"`}); assert.equal(got.status, 200);
+  const got = await stranger('POST', `${at}/Users/AuthenticateByName`, {Username: 'ada-l', Pw: player}, {authorization: `MediaBrowser Client="Test", Device="TV", DeviceId="${device}"`}); assert.equal(got.status, 200);
   const token = got.body.AccessToken, auth = `MediaBrowser Client="Test", Device="TV", DeviceId="${device}", Token="${token}"`, uuid = [...fake.homes].find(([, home]) => home === playerOf('Ada L'))[0], seen = new Set();
   // Each ask: the answer, how long it took, and what her server (or AIOStreams') was asked: the app's own request and nothing
   // more, as the film is known by its id alone.
@@ -2667,7 +2674,7 @@ test('a member is told of their account and circles: a new app sign-in as them (
   const saidTo = (from, device, end) => pushed().slice(from).filter(one => one.path.endsWith(end)).map(one => JSON.parse(opened(one.body, device).text));
   const people = (await owner('GET', '/api/state')).body.hub.people, nameOf = id => {const one = people.find(person => person.id === id); return one.alias || one.name;}, adaName = nameOf('ada'), benName = nameOf('ben');
   const wasMade = sql(`SELECT created FROM people WHERE hub = '${hubId}' AND id = 'ada'`)[0].created, wasPin = sql(`SELECT pin, updated FROM person_pins WHERE hub = '${hubId}' AND person = 'ada'`)[0];
-  const signIn = device => stranger('POST', `${at}/Users/AuthenticateByName`, {Username: 'Ada L', Pw: player}, {authorization: `MediaBrowser Client="Odin", Device="Living Room TV", DeviceId="${device}"`});
+  const signIn = device => stranger('POST', `${at}/Users/AuthenticateByName`, {Username: 'ada-l', Pw: player}, {authorization: `MediaBrowser Client="Odin", Device="Living Room TV", DeviceId="${device}"`});
   const kept = kind => sql(`SELECT person, key, title, body, delivered, failed FROM notes_sent WHERE hub = '${hubId}' AND kind = '${kind}' ORDER BY rowid`);
   const circle = 'nt-living';
   try {
@@ -3193,12 +3200,12 @@ test('a device id two people sign in from (Nuvio sends one from every install): 
   const me = async (token, auth) => (await stranger('GET', `${at}/Users/Me`, undefined, auth(token))).status;
   try {
     // Ada's first Nuvio, the only one with that id: a line, which she renames.
-    const living = await signIn('Ada L', player, nuvio), livingRef = refOf(living);
+    const living = await signIn('ada-l', player, nuvio), livingRef = refOf(living);
     assert.equal((await guest('PUT', `/api/people/ada/devices/${livingRef}`, {name: 'Living room'})).status, 200);
     // Ben signs in from a Nuvio of his own: the same id, so it is shared now.
     await signIn(benName, benPass, nuvio);
     // Her second Nuvio signs in: a line of its own, under the app's name. The first stays, with its token and the name she gave it.
-    const bedroom = await signIn('Ada L', player, nuvio), bedroomRef = refOf(bedroom);
+    const bedroom = await signIn('ada-l', player, nuvio), bedroomRef = refOf(bedroom);
     assert.notEqual(bedroomRef, livingRef); assert.deepEqual(lines('one-for-all').map(one => one.person), ['ada', 'ada', 'ben']);
     assert.deepEqual(await shown(), [[livingRef, 'Living room'], [bedroomRef, 'Web']].sort());
     assert.equal(await me(living, nuvio), 200); assert.equal(await me(bedroom, nuvio), 200);
@@ -3210,10 +3217,10 @@ test('a device id two people sign in from (Nuvio sends one from every install): 
     assert.deepEqual(await shown(), [[bedroomRef, 'Bedroom']]); assert.equal(await me(bedroom, nuvio), 200);
     // Shared no more (Ben's line gone): her next sign-in with the id replaces her line with it, as any app's.
     sql("DELETE FROM devices WHERE person = 'ben' AND device = 'one-for-all'");
-    const again = await signIn('Ada L', player, nuvio);
+    const again = await signIn('ada-l', player, nuvio);
     assert.deepEqual(lines('one-for-all').map(one => [one.person, one.ref]), [['ada', refOf(again)]]);
     // An app with an id of its own (Odin) signing in again replaces its line, and its earlier token is signed out.
-    const before = await signIn('Ada L', player, odin), was = refOf(before), after = await signIn('Ada L', player, odin);
+    const before = await signIn('ada-l', player, odin), was = refOf(before), after = await signIn('ada-l', player, odin);
     assert.deepEqual(lines('odin-own').map(one => one.ref), [refOf(after)]); assert.notEqual(refOf(after), was);
     assert.equal(await me(before, odin), 401); assert.equal(await me(after, odin), 200);
   } finally {sql("DELETE FROM devices WHERE device IN ('one-for-all', 'odin-own')");}
@@ -3489,7 +3496,7 @@ test('a daily limit: a share of the hub’s daily budget, set by the manager for
   const benPass = (await owner('GET', '/api/people/ben/signin')).body.password, benName = (await owner('GET', '/api/state')).body.hub.people.find(one => one.id === 'ben').name;
   let devices = 0;
   const signIn = async (name, pw, client = 'Test') => {const device = `limit-${++devices}`, got = await stranger('POST', `${at}/Users/AuthenticateByName`, {Username: name, Pw: pw}, {authorization: `MediaBrowser Client="${client}", Device="TV", DeviceId="${device}"`}); assert.equal(got.status, 200); return {auth: `MediaBrowser Client="${client}", Device="TV", DeviceId="${device}", Token="${got.body.AccessToken}"`, me: got.body.User.Id};};
-  const ada = () => signIn('Ada L', player), ben = () => signIn(benName, benPass);
+  const ada = () => signIn('ada-l', player), ben = () => signIn(benName, benPass);
   const ask = async (app, method, path, body, headers = {}) => {const got = await fetch(`${BASE}${at}${path}`, {method, redirect: 'manual', headers: {'content-type': 'application/json', authorization: app.auth, ...headers}, body: body === undefined ? undefined : JSON.stringify(body)}); const text = await got.text(); let json = null; try {json = JSON.parse(text);} catch {/* not json */} return {status: got.status, body: json, location: got.headers.get('location')};};
   const browse = async (app, times, headers = () => ({})) => {for (let i = 0; i < times; i++) assert.equal((await ask(app, 'GET', `/Users/${app.me}/Items/film-9`, undefined, headers(i))).status, 200);};
   const versions = async (app, headers) => (await ask(app, 'POST', `/Items/film-gate/PlaybackInfo?UserId=${app.me}`, {DeviceProfile: {}}, headers)).body.MediaSources;
@@ -3516,7 +3523,7 @@ test('a daily limit: a share of the hub’s daily budget, set by the manager for
   // The hub asks AIOMetadata not to hide versions that carry RequiredHttpHeaders only for Odin, the one app that sends them; any
   // other app (Strand here, or the test app) is left without, so such a version stays hidden rather than listed and failing.
   assert.equal(fake.playbackBodies.at(-1)?.body, undefined, 'POST PlaybackInfo from another app has no EnableRequiredHttpHeaders');
-  const odin = await signIn('Ada L', player, 'Odin'), strand = await signIn('Ada L', player, 'Strand');
+  const odin = await signIn('ada-l', player, 'Odin'), strand = await signIn('ada-l', player, 'Strand');
   await versions(odin); assert.equal(fake.playbackBodies.at(-1)?.body, true, 'POST PlaybackInfo from Odin carries EnableRequiredHttpHeaders');
   assert.equal((await ask(odin, 'GET', '/Items/film-gate/PlaybackInfo?UserId=x')).status, 200);
   assert.equal(fake.playbackBodies.at(-1)?.query, 'true', 'GET PlaybackInfo from Odin carries EnableRequiredHttpHeaders');
@@ -3621,7 +3628,7 @@ test('a daily limit: a share of the hub’s daily budget, set by the manager for
 test('subtitles, per person and inherited: the user every app reads (signing in, Users/Me, Users/{id}) says when subtitles come on and in which language, and each version starts with the subtitle that says; a change reaches the apps; As the file says leaves it to the file', async () => {
   const at = `/h/${hub.code}`;
   let devices = 0;
-  const signIn = async () => {const device = `subs-${++devices}`, got = await stranger('POST', `${at}/Users/AuthenticateByName`, {Username: 'Ada L', Pw: player}, {authorization: `MediaBrowser Client="Test", Device="TV", DeviceId="${device}"`}); assert.equal(got.status, 200); return {auth: `MediaBrowser Client="Test", Device="TV", DeviceId="${device}", Token="${got.body.AccessToken}"`, me: got.body.User.Id, user: got.body.User};};
+  const signIn = async () => {const device = `subs-${++devices}`, got = await stranger('POST', `${at}/Users/AuthenticateByName`, {Username: 'ada-l', Pw: player}, {authorization: `MediaBrowser Client="Test", Device="TV", DeviceId="${device}"`}); assert.equal(got.status, 200); return {auth: `MediaBrowser Client="Test", Device="TV", DeviceId="${device}", Token="${got.body.AccessToken}"`, me: got.body.User.Id, user: got.body.User};};
   const ask = async (app, path, method = 'GET', body) => {const got = await fetch(`${BASE}${at}${path}`, {method, headers: {'content-type': 'application/json', authorization: app.auth}, body: body === undefined ? undefined : JSON.stringify(body)}); return {status: got.status, body: await got.json().catch(() => null)};};
   const said = user => [user.Configuration.SubtitleMode, user.Configuration.SubtitleLanguagePreference];
   const everywhere = async app => {const me = await ask(app, '/Users/Me'), byId = await ask(app, `/Users/${app.me}`); assert.equal(me.status, 200); assert.deepEqual(said(byId.body), said(me.body)); assert.equal(me.body.Configuration.PlayDefaultAudioTrack, false, 'the hub audio mode owns this too'); return said(me.body);};
@@ -3683,7 +3690,7 @@ test('subtitles, per person and inherited: the user every app reads (signing in,
 test('audio, per person and inherited: each version starts on the title’s original language (the default), on theirs when the file has it, or on the file’s own; the subtitle follows the audio chosen; versions stay in their order', async () => {
   const at = `/h/${hub.code}`;
   let devices = 0;
-  const signIn = async () => {const device = `audio-${++devices}`, got = await stranger('POST', `${at}/Users/AuthenticateByName`, {Username: 'Ada L', Pw: player}, {authorization: `MediaBrowser Client="Test", Device="TV", DeviceId="${device}"`}); assert.equal(got.status, 200); return {auth: `MediaBrowser Client="Test", Device="TV", DeviceId="${device}", Token="${got.body.AccessToken}"`, me: got.body.User.Id};};
+  const signIn = async () => {const device = `audio-${++devices}`, got = await stranger('POST', `${at}/Users/AuthenticateByName`, {Username: 'ada-l', Pw: player}, {authorization: `MediaBrowser Client="Test", Device="TV", DeviceId="${device}"`}); assert.equal(got.status, 200); return {auth: `MediaBrowser Client="Test", Device="TV", DeviceId="${device}", Token="${got.body.AccessToken}"`, me: got.body.User.Id};};
   const ask = async (app, path, method = 'GET', body) => {const got = await fetch(`${BASE}${at}${path}`, {method, headers: {'content-type': 'application/json', authorization: app.auth}, body: body === undefined ? undefined : JSON.stringify(body)}); return {status: got.status, body: await got.json().catch(() => null)};};
   // Each version: [the audio it starts with, the subtitle it starts with], and the order they came in.
   const starts = async (app, item = 'film-audio') => {const got = await ask(app, `/Items/${item}/PlaybackInfo?UserId=${app.me}`, 'POST', {DeviceProfile: {}}); assert.equal(got.status, 200); assert.deepEqual(got.body.MediaSources.map(source => source.Name), ['DUAL', 'DUB', 'OTHER', 'JA'], 'never moved'); return Object.fromEntries(got.body.MediaSources.map(source => [source.Name, [source.DefaultAudioStreamIndex, source.DefaultSubtitleStreamIndex]]));};
@@ -4018,7 +4025,9 @@ test('a circle’s app username follows its name: its new one signs a TV in, the
     // One TV signs in and picks a profile; another waits at the picker.
     const gate = await call('POST', '/Users/AuthenticateByName', {Username: 'circle-lantern-room', Pw: password}, undefined, 'names-tv-1'); assert.equal(gate.status, 200);
     const picked = await call('POST', '/AIOStreams/Token', {UserId: adaJf}, gate.body.AccessToken, 'names-tv-1'); assert.equal(picked.status, 200, JSON.stringify(picked.body));
-    const waiting = await call('POST', '/Users/AuthenticateByName', {Username: 'Circle Lantern Room', Pw: password}, undefined, 'names-tv-2'); assert.equal(waiting.status, 200);
+    // Its login in any case signs in; its name, spaces and all, does not (learned:D-PE-18).
+    {const restore = givenBack(); assert.equal((await call('POST', '/Users/AuthenticateByName', {Username: 'Circle Lantern Room', Pw: password}, undefined, 'names-tv-2')).status, 401); restore();}
+    const waiting = await call('POST', '/Users/AuthenticateByName', {Username: 'Circle-Lantern-Room', Pw: password}, undefined, 'names-tv-2'); assert.equal(waiting.status, 200);
     // Renamed: the new username, said back and on the circle.
     const renamed = await owner('PUT', `/api/circles/${circle.id}`, {name: 'Harbour Room'}); assert.equal(renamed.status, 200); assert.deepEqual(renamed.body, {username: 'circle-harbour-room'});
     const after = await circleOf(circle.id); assert.equal(after.username, 'circle-harbour-room'); assert.equal('was' in after, false);
@@ -4042,6 +4051,81 @@ test('a circle’s app username follows its name: its new one signs a TV in, the
   } finally {
     for (const id of made) await owner('DELETE', `/api/circles/${id}`).catch(() => {});
     sql("DELETE FROM circle_gates WHERE device LIKE 'names-tv%'"); sql("DELETE FROM devices WHERE device LIKE 'names-tv%'"); sql("DELETE FROM attempts WHERE key LIKE 'app:%lantern%'");
+  }
+});
+/* Logins (owner, 27 Dec: learned:D-PE-18): what Connect shows is what works. Made clean when made (src/data.ts, loginOf), and every login
+   made before made again once (worker/forget.ts, cleanLogins). */
+test('a login is made clean from a name: apostrophes dropped, accents plain, any other run one dash, 30 at most, person when nothing is left; circles keep circle-', async () => {
+  const {loginOf, circleBase, slug} = await bundled("export {loginOf, circleBase, slug} from './src/data';");
+  const CASES = [['Ada’s TV', 'adas-tv'], ["Ada's TV", 'adas-tv'], ['Ada‘s TV', 'adas-tv'], ['ADA’S TV', 'adas-tv'], ['José', 'jose'], ['Zoë Ångström', 'zoe-angstrom'], ['Chloé & Noël', 'chloe-noel'],
+    ['Family TV', 'family-tv'], ['Family   TV', 'family-tv'], ['  --Den!!  TV--  ', 'den-tv'], ['Ben.O', 'ben-o'], ['Ada L', 'ada-l'], ['Room 2', 'room-2'],
+    ['The Very Long Name Of A Living Room', 'the-very-long-name-of-a-living'], ['abcdefghij abcdefghij abcdefg xy', 'abcdefghij-abcdefghij-abcdefg'],
+    ['', 'person'], ['’’’', 'person'], ['!!!', 'person'], ['Мария', 'person']];
+  for (const [name, login] of CASES) {
+    assert.equal(loginOf(name), login, name); assert.ok(login.length <= 30, login);
+    // A login made by it comes back as it is: the login Connect shows, made again, is itself.
+    assert.equal(loginOf(login), login, `${login} again`);
+  }
+  assert.deepEqual(['Den', 'Ada’s Den', '', 'The Very Long Name Of A Living Room', 'abcdefghij abcdefghijk xy'].map(circleBase), ['circle-den', 'circle-adas-den', 'circle-person', 'circle-the-very-long-name-of-a', 'circle-abcdefghij-abcdefghijk']);
+  // Ids from before were made by the old form, which stays for the id move alone (worker/idmove.ts, describes).
+  assert.equal(slug('Ada’s TV'), 'ada-s-tv');
+});
+test('logins made before are made again once: a clash in a hub leaves both as they are, a circle with a code that fits keeps it, a person’s never takes circle-', async () => {
+  const {cleaned} = await bundled("export {cleaned} from './worker/forget';");
+  const people = [['h', 'p1', 'Ada’s TV', 'ada-s-tv'], ['h', 'p2', 'José', 'jos'], ['h', 'p3', 'Ben', 'ben'], ['h', 'p4', 'Cy’s Room', 'cy-s-room'], ['h', 'p5', 'Cys Room', 'cys-room'],
+    ['h', 'p6', 'Fé’s', 'f-s'], ['h', 'p7', 'Fe’s', 'fe-s'], ['h', 'p8', 'Eve’s', 'eve-s'], ['h', 'p9', 'Evé s', 'ev-s'], ['h', 'p10', 'Circlé Den', 'circl-den'], ['h2', 'q1', 'Ada’s TV', 'ada-s-tv']]
+    .map(([hub, id, name, login]) => ({hub, id, name, login}));
+  const circles = [['h', 'c1', 'Ada’s Den', 'circle-ada-s-den'], ['h', 'c2', 'Den', 'circle-den-k'], ['h', 'c3', 'Den', 'circle-den'], ['h2', 'c4', 'José’s', 'circle-jos-s']].map(([hub, id, name, login]) => ({hub, id, name, login}));
+  const {held, clashed} = cleaned(people, circles), to = Object.fromEntries(held.map(one => [one.id, one.to]));
+  assert.deepEqual(to, {p1: 'adas-tv', p2: 'jose', p3: 'ben', p4: 'cy-s-room', p5: 'cys-room', p6: 'f-s', p7: 'fe-s', p8: 'eves', p9: 'eve-s', p10: 'circl-den', q1: 'adas-tv',
+    c1: 'circle-adas-den', c2: 'circle-den-k', c3: 'circle-den', c4: 'circle-joses'});
+  // p4 would take p5's; p6 and p7 would both be fes; p10's would begin with circle-. (p9 takes the one p8 gives up: no clash.)
+  assert.deepEqual(clashed.map(one => one.id).sort(), ['p10', 'p4', 'p6', 'p7']);
+  // Run again on what it made, nothing changes.
+  const again = cleaned(people.map(one => ({...one, login: to[one.id]})), circles.map(one => ({...one, login: to[one.id]})));
+  assert.ok(again.held.every(one => one.to === one.login)); assert.deepEqual(again.clashed.map(one => one.id).sort(), ['p10', 'p4', 'p6', 'p7']);
+});
+test('the once-only pass makes every login clean in the database: the old forms stop signing in at once, the new ones in any case do, a clash is left, a save keeps it, and run again it changes nothing', async () => {
+  const at = `/h/${hub.code}`, made = [], circlesMade = [], restoreTries = givenBack();
+  const base = {groupId: 'family', rows: null, settings: {}, can: {arrange: true, add: true, playback: true}, trakt: false, lists: false};
+  const login = id => sql(`SELECT login FROM people WHERE id = '${id}'`)[0].login, them = async id => (await owner('GET', '/api/state')).body.hub.people.find(one => one.id === id);
+  const signIn = async (Username, Pw, device) => {const got = await fetch(`${BASE}${at}/Users/AuthenticateByName`, {method: 'POST', headers: {'content-type': 'application/json', authorization: `MediaBrowser Client="Test", Device="TV", DeviceId="${device}"`}, body: JSON.stringify({Username, Pw})}); return {status: got.status, body: await got.json().catch(() => null)};};
+  const step = async () => {const got = await fetch(`${BASE}/api/__test/step?name=logins`, {method: 'POST'}); assert.equal(got.status, 200); return (await got.json()).worked;};
+  const adaPass = (await owner('GET', '/api/people/ada/signin')).body.password;
+  try {
+    // Made now, a login is clean from the start, and Connect is given it.
+    for (const [id, name] of [['lgx', 'Zoë’s TV'], ['lgy', 'Noël’s Room']]) {assert.equal((await owner('PUT', `/api/people/${id}`, {...base, name})).status, 200); made.push(id);}
+    assert.deepEqual([login('lgx'), login('lgy')], ['zoes-tv', 'noels-room']); assert.equal((await owner('GET', '/api/people/lgy/signin')).body.username, 'noels-room');
+    // A rename makes the new name's login.
+    {const y = await them('lgy'); assert.equal((await owner('PUT', '/api/people/lgy', {...base, name: 'Noël’s Lounge', groupId: y.groupId, rows: y.rows, settings: y.settings, can: y.can, v: y.v})).status, 200);}
+    assert.equal(login('lgy'), 'noels-lounge'); assert.equal((await owner('GET', '/api/people/lgy/signin')).body.username, 'noels-lounge');
+    const den = await owner('POST', '/api/circles', {name: 'Noël’s Den'}); assert.equal(den.status, 200, JSON.stringify(den.body)); circlesMade.push(den.body.circle.id); assert.equal(den.body.username, 'circle-noels-den');
+    // The logins as they were made before (each run of what was no letter or digit a dash), and someone whose login is the one lgx would get.
+    sql("UPDATE people SET login = 'zo-s-tv' WHERE id = 'lgx'"); sql("UPDATE people SET login = 'no-l-s-lounge' WHERE id = 'lgy'");
+    sql("UPDATE people SET name = 'Ada’s L', login = 'ada-s-l' WHERE id = 'ada'"); sql(`UPDATE circles SET login = 'circle-no-l-s-den' WHERE id = '${den.body.circle.id}'`);
+    assert.equal((await owner('PUT', '/api/people/lgz', {...base, name: 'Zoes TV'})).status, 200); made.push('lgz'); assert.equal(login('lgz'), 'zoes-tv');
+    // Until the pass, the one kept is the one that signs in.
+    assert.equal((await signIn('ada-s-l', adaPass, 'lg-1')).status, 200); assert.equal((await signIn('circle-no-l-s-den', den.body.password, 'lg-2')).status, 200);
+    sql("DELETE FROM runs WHERE job = 'once:logins'");
+    assert.equal(await step(), true);
+    assert.deepEqual(['lgx', 'lgy', 'lgz', 'ada'].map(login), ['zo-s-tv', 'noels-lounge', 'zoes-tv', 'adas-l'], 'lgx would clash with lgz: both stay');
+    assert.equal(sql(`SELECT login FROM circles WHERE id = '${den.body.circle.id}'`)[0].login, 'circle-noels-den');
+    assert.equal(sql("SELECT count(*) AS n FROM runs WHERE job = 'once:logins'")[0].n, 1);
+    // The old forms stop at once; the new ones sign in, capitals or not. The apps signed in before stay signed in.
+    const old = await signIn('ada-s-l', adaPass, 'lg-3'); assert.deepEqual([old.status, old.body?.Message], [401, 'Invalid username or password']);
+    assert.equal((await signIn('circle-no-l-s-den', den.body.password, 'lg-4')).status, 401);
+    assert.equal((await signIn('Adas-L', adaPass, 'lg-5')).status, 200); assert.equal((await signIn('CIRCLE-NOELS-DEN', den.body.password, 'lg-6')).status, 200);
+    assert.equal((await owner('GET', '/api/people/ada/signin')).body.username, 'adas-l');
+    // A save that keeps lgx's name keeps the login the pass left it (no clash with lgz's on the way).
+    {const x = await them('lgx'); assert.equal((await owner('PUT', '/api/people/lgx', {...base, name: x.name, groupId: x.groupId, rows: x.rows, settings: x.settings, can: x.can, v: x.v})).status, 200); assert.equal(login('lgx'), 'zo-s-tv');}
+    // Run again (its marker gone), it changes nothing.
+    sql("DELETE FROM runs WHERE job = 'once:logins'"); assert.equal(await step(), false);
+    assert.deepEqual(['lgx', 'lgy', 'lgz', 'ada'].map(login), ['zo-s-tv', 'noels-lounge', 'zoes-tv', 'adas-l']);
+  } finally {
+    sql("UPDATE people SET name = 'Ada L', login = 'ada-l' WHERE id = 'ada'"); sql("DELETE FROM devices WHERE device LIKE 'lg-%'"); sql("DELETE FROM circle_gates WHERE device LIKE 'lg-%'"); sql("DELETE FROM attempts WHERE key LIKE 'app:%:ada-s-l' OR key LIKE 'app:%:circle-no-l-s-den'");
+    for (const id of circlesMade) await owner('DELETE', `/api/circles/${id}`).catch(() => {});
+    await idle(); for (const id of made) await owner('DELETE', `/api/people/${id}`).catch(() => {});
+    await idle(); restoreTries();
   }
 });
 /* Ids (learned:D-PE-14): a new person's and a new circle's is a short code, 6 letters and digits with no look-alikes, as a hub's code is
@@ -4169,7 +4253,7 @@ test('circle PINs: five wrong ones free, then waits longer each time, counted ac
     const managed = (await denOf(owner)).tvs.find(tv => tv.id === ref1); assert.equal(managed.picker, true); assert.equal(managed.on, undefined, 'whoever runs the hub sees it waits at its picker');
     const again = async () => {const got = await pick(adaTv1, 'tvs-1', adaJf, '246810'); assert.equal(got.status, 200); adaTv1 = got.body.AccessToken; assert.deepEqual(line('tvs-1').map(one => [one.ref, one.person]), [[ref1, 'ada']]);};
     await again();
-    const ownApp = async () => {const got = await stranger('POST', `${at}/Users/AuthenticateByName`, {Username: 'Ada L', Pw: player}, {authorization: 'MediaBrowser Client="Test", Device="Phone", DeviceId="tvs-phone"'}); assert.equal(got.status, 200); assert.equal(line('tvs-phone').length, 1);};
+    const ownApp = async () => {const got = await stranger('POST', `${at}/Users/AuthenticateByName`, {Username: 'ada-l', Pw: player}, {authorization: 'MediaBrowser Client="Test", Device="Phone", DeviceId="tvs-phone"'}); assert.equal(got.status, 200); assert.equal(line('tvs-phone').length, 1);};
     // Sign out everywhere: her own apps go, the TV on her goes back to the picker, the one on Ben stays.
     await ownApp(); const benLine = line('tvs-2');
     assert.equal((await guest('POST', '/api/people/ada/signout', {})).status, 200); assert.deepEqual(line('tvs-phone'), []); assert.deepEqual(line('tvs-1'), []); await atPicker(adaTv1); assert.deepEqual(line('tvs-2'), benLine);
@@ -4257,7 +4341,7 @@ test('two circle TVs that send the same device id are two lines: picks, switches
     const me = async (token, name) => {const got = await call('GET', '/Users/Me', undefined, token, name); return got.status === 200 ? got.body.Id : got.status;};
     const tvs = () => sql(`SELECT ref, person, name FROM devices WHERE hub = '${hubId}' AND circle = '${hall.id}' ORDER BY name`);
     // Her own app on the same device id, signed in before either TV.
-    const ownApp = async () => {const got = await stranger('POST', `${at}/Users/AuthenticateByName`, {Username: 'Ada L', Pw: player}, {authorization: 'MediaBrowser Client="Test", Device="Phone", DeviceId="dup-tv"'}); assert.equal(got.status, 200); return got.body.AccessToken;};
+    const ownApp = async () => {const got = await stranger('POST', `${at}/Users/AuthenticateByName`, {Username: 'ada-l', Pw: player}, {authorization: 'MediaBrowser Client="Test", Device="Phone", DeviceId="dup-tv"'}); assert.equal(got.status, 200); return got.body.AccessToken;};
     let phone = await ownApp();
     // 1. Two TVs sign in to the circle with one device id and pick different profiles: neither signs the other out.
     const den = await pick(await gate('Den TV'), 'Den TV', adaJf), attic = await pick(await gate('Attic TV'), 'Attic TV', benJf);
@@ -4306,7 +4390,7 @@ test('audio and subtitle settings reach every AIOStreams user and configuration 
     SubtitleLanguagePreference: 'eng', SubtitleLanguages: ['eng'], SubtitleTypes: ['normal', 'sdh', 'forced', 'signs'], ListPreferredSubtitlesOnly: true, SubtitleMode: 'Smart', RememberAudioSelections: false, RememberSubtitleSelections: false};
   try {
     await put({...had.settings, audioMode: 'original', subtitleMode: 'smart', languages: ['English'], subtitles: ['English']});
-    const signed = await stranger('POST', `${at}/Users/AuthenticateByName`, {Username: 'Ada L', Pw: player}, {authorization: `MediaBrowser Client="Test", Device="TV", DeviceId="${device}"`}); assert.equal(signed.status, 200);
+    const signed = await stranger('POST', `${at}/Users/AuthenticateByName`, {Username: 'ada-l', Pw: player}, {authorization: `MediaBrowser Client="Test", Device="TV", DeviceId="${device}"`}); assert.equal(signed.status, 200);
     const auth = `MediaBrowser Client="Test", Device="TV", DeviceId="${device}", Token="${signed.body.AccessToken}"`, me = signed.body.User.Id;
     assert.deepEqual(fields(signed.body.User.Configuration), original);
     const ask = async (method, path, body) => {const got = await fetch(`${BASE}${at}${path}`, {method, headers: {'content-type': 'application/json', authorization: auth}, body: body === undefined ? undefined : JSON.stringify(body)}); return {status: got.status, body: await got.json().catch(() => null)};};
@@ -4333,7 +4417,7 @@ test('audio and subtitle settings reach every AIOStreams user and configuration 
 // TEMPORARY, until 17 Dec 2026 (worker/front.ts, heardTracks): remove with it.
 test('a play the app went on with after its last report (the 11 Dec case: a stop and a tick 7 s in, then 9 reads over 45 minutes) is one line with the tick: kept playing about N min without sending progress, marked as watched; without a tick, a line of its own, interest only; twice in a week, the app isn’t sending their progress; a report since starts the count again', async () => {
   const at = `/h/${hub.code}`, mac = 'MediaBrowser Client="Strand", Device="Mac", DeviceId="qs-mac"';
-  const signed = await stranger('POST', `${at}/Users/AuthenticateByName`, {Username: 'Ada L', Pw: player}, {authorization: mac}); assert.equal(signed.status, 200);
+  const signed = await stranger('POST', `${at}/Users/AuthenticateByName`, {Username: 'ada-l', Pw: player}, {authorization: mac}); assert.equal(signed.status, 200);
   const auth = `${mac}, Token="${signed.body.AccessToken}"`, me = signed.body.User.Id, MB = 1048576;
   const send = (method, path, body, ago, range) => fetch(`${BASE}${at}${path}`, {method, headers: {'content-type': 'application/json', authorization: auth, 'x-test-ago': String(ago), ...(range ? {range} : {})}, body: body === undefined ? undefined : JSON.stringify(body)}).then(answer => answer.status);
   // (Each read's send is timed by the test's clock, so what the hub dated it is checked against that, never a reading taken reads
@@ -4430,7 +4514,7 @@ test('where stops land (TEMPORARY, to 15 Jan 2027: worker/stops.ts): per hub, st
 test('a look at a person’s own server (TEMPORARY, to 15 Jan 2027: worker/look.ts): a show’s episodes, Continue Watching and Next Up as their server says, names and numbers only, read with the kept sign-in, GETs only, nothing written, the manager’s alone', async () => {
   const hubId = sql('SELECT id FROM hubs')[0].id, t = Math.floor(Date.now() / 1000), home = playerOf('Ada L'), uuid = [...fake.homes].find(([, one]) => one === home)[0];
   // Her apps signed in at least once, so a sign-in is kept for her (as for anyone who played).
-  assert.equal((await stranger('POST', `/h/${hub.code}/Users/AuthenticateByName`, {Username: 'Ada L', Pw: player}, {authorization: 'MediaBrowser Client="Test", Device="TV", DeviceId="look-1"'})).status, 200);
+  assert.equal((await stranger('POST', `/h/${hub.code}/Users/AuthenticateByName`, {Username: 'ada-l', Pw: player}, {authorization: 'MediaBrowser Client="Test", Device="TV", DeviceId="look-1"'})).status, 200);
   const ep = (n, data, runtime = 2400) => ({Id: `lk-${n}`, Name: `Look ${n}`, Type: 'Episode', SeriesName: 'Lookout Quay', SeriesId: 'show-look', ParentIndexNumber: 1, IndexNumber: n, ...(runtime ? {RunTimeTicks: runtime * 1e7} : {}), UserData: data});
   fake.look = {series: 'show-look',
     episodes: [ep(3, {Played: true, PlayedPercentage: 0, PlaybackPositionTicks: 0, PlayCount: 1, LastPlayedDate: '2026-12-10T21:00:00Z'}), ep(1, {Played: true, PlaybackPositionTicks: 0}),
@@ -4472,7 +4556,7 @@ test('a look at a person’s own server (TEMPORARY, to 15 Jan 2027: worker/look.
 test('Continue Watching, Next Up and Upcoming on a person’s Home (learned:D-HM-4): as their own server has them now, read with the kept sign-in only when asked, three GETs, nothing written; their own, or the manager’s for anyone in the hub', async () => {
   const home = playerOf('Ada L'), uuid = [...fake.homes].find(([, one]) => one === home)[0];
   // Her apps signed in at least once, so a sign-in is kept for her.
-  assert.equal((await stranger('POST', `/h/${hub.code}/Users/AuthenticateByName`, {Username: 'Ada L', Pw: player}, {authorization: 'MediaBrowser Client="Test", Device="TV", DeviceId="rows-1"'})).status, 200);
+  assert.equal((await stranger('POST', `/h/${hub.code}/Users/AuthenticateByName`, {Username: 'ada-l', Pw: player}, {authorization: 'MediaBrowser Client="Test", Device="TV", DeviceId="rows-1"'})).status, 200);
   const ep = (n, data, runtime = 2400) => ({Id: `fr-${n}`, Name: `Row ${n}`, Type: 'Episode', SeriesName: 'Harbour Lights', SeriesId: 'show-rows', ParentIndexNumber: 1, IndexNumber: n, ...(runtime ? {RunTimeTicks: runtime * 1e7} : {}), UserData: data});
   fake.look = {series: 'show-rows', episodes: [],
     resume: [{Id: 'film-rows', Name: 'Quiet Film', Type: 'Movie', RunTimeTicks: 6000 * 1e7, UserData: {PlaybackPositionTicks: 65 * 1e7}}, ep(2, {PlaybackPositionTicks: 996 * 1e7}, 0), {Id: 'no-name', Type: 'Movie'}],
@@ -4568,7 +4652,7 @@ test('the hub’s daily budget is a cap: at it, everyone’s new plays wait for 
   const {inAbout, untilReset} = await bundled("export {inAbout, untilReset} from './src/data';");
   const spent = () => ['Today’s limit is reached.', `Back ${inAbout(untilReset(Date.now() / 1000))}.`], LIMIT = `${BASE}/api/limit.mp4`;
   let devices = 0;
-  const ada = async () => {const device = `cap-${++devices}`, got = await stranger('POST', `${at}/Users/AuthenticateByName`, {Username: 'Ada L', Pw: player}, {authorization: `MediaBrowser Client="Test", Device="TV", DeviceId="${device}"`}); assert.equal(got.status, 200); return {auth: `MediaBrowser Client="Test", Device="TV", DeviceId="${device}", Token="${got.body.AccessToken}"`, me: got.body.User.Id};};
+  const ada = async () => {const device = `cap-${++devices}`, got = await stranger('POST', `${at}/Users/AuthenticateByName`, {Username: 'ada-l', Pw: player}, {authorization: `MediaBrowser Client="Test", Device="TV", DeviceId="${device}"`}); assert.equal(got.status, 200); return {auth: `MediaBrowser Client="Test", Device="TV", DeviceId="${device}", Token="${got.body.AccessToken}"`, me: got.body.User.Id};};
   const ask = async (app, method, path, body, headers = {}) => {const got = await fetch(`${BASE}${at}${path}`, {method, headers: {'content-type': 'application/json', authorization: app.auth, ...headers}, body: body === undefined ? undefined : JSON.stringify(body)}); const text = await got.text(); let json = null; try {json = JSON.parse(text);} catch {/* not json */} return {status: got.status, body: json};};
   const versions = async app => (await ask(app, 'POST', `/Items/film-gate/PlaybackInfo?UserId=${app.me}`, {DeviceProfile: {}})).body.MediaSources;
   const plays = async app => assert.deepEqual((await versions(app)).map(source => source.Name).sort(), ['1080p', '2160p']);
@@ -5496,7 +5580,7 @@ test('the background work runs every five minutes, or every minute with RUN_EVER
       const {env, run} = await memoryDb(), said = [], db = {...env, DB: watched(env.DB, said)};
       for (let minute = 0; minute < 60; minute += cron === '* * * * *' ? 1 : 5) await go(db, hour + minute * 60_000, cron, setting);
       const runs = run("SELECT count FROM runs WHERE job = 'cron'", []).results[0]?.count ?? 0, times = start => said.filter(sql => sql.startsWith(start)).length;
-      return {runs, prune: times('DELETE FROM kept WHERE at < ?1'), forget: said.filter(sql => sql === 'SELECT job, at FROM runs WHERE job = ?').length, rateFirst: times(RATE) - runs, levelOut: runs - times(LEVEL)};
+      return {runs, prune: times('DELETE FROM kept WHERE at < ?1'), forget: said.filter(sql => sql === 'SELECT job, at FROM runs WHERE job IN (?, ?)').length, rateFirst: times(RATE) - runs, levelOut: runs - times(LEVEL)};
     };
     const hourly = {prune: 1, forget: 1, rateFirst: 2, levelOut: 3};
     assert.deepEqual(await anHour('* * * * *'), {runs: 12, ...hourly}, 'unset: every five minutes; the minutes between read one thing');

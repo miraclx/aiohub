@@ -33,6 +33,7 @@ import {unb64, unsealBytes} from '../worker/util';
 import type {Heard} from '../src/data';
 import {creditsStep} from '../worker/credits';
 import {forgetShown} from '../worker/shown';
+import {cleanLogins} from '../worker/forget';
 // Every error the Worker logs (console.error: worker/util.ts, logged), kept for /api/__test/errors as well as printed, so a test can say
 // a run of reports logged none.
 const errors: string[] = [], printed = console.error.bind(console);
@@ -153,7 +154,7 @@ export default {
     if (url.pathname === '/api/__test/step' && request.method === 'POST') {
       // (`failover`: at `time` (ms, now when not given), a full run's or, with full=0, one between the fifth minutes'.)
       const at = Number(url.searchParams.get('time')) || Date.now(), full = url.searchParams.get('full') !== '0';
-      const step = ({streams: ready, homes: homesReady, leaving, failover: (env: Env) => failover(env, at, runEvery(env), full), needs: (env: Env) => needsTold(env, at), addons: (env: Env) => addonChecks(env, at, runEvery(env)), nightly: (env: Env) => nightly(env, at), year: (env: Env) => yearStep(env, at), available: (env: Env) => available(env, at), 'year told': (env: Env) => yearTold(env, at), credits: (env: Env) => creditsStep(env, at)} as Record<string, (env: Env) => Promise<boolean>>)[url.searchParams.get('name') ?? ''];
+      const step = ({streams: ready, homes: homesReady, leaving, failover: (env: Env) => failover(env, at, runEvery(env), full), needs: (env: Env) => needsTold(env, at), addons: (env: Env) => addonChecks(env, at, runEvery(env)), nightly: (env: Env) => nightly(env, at), year: (env: Env) => yearStep(env, at), available: (env: Env) => available(env, at), 'year told': (env: Env) => yearTold(env, at), credits: (env: Env) => creditsStep(env, at), logins: async (env: Env) => !!(await cleanLogins(env)).changed} as Record<string, (env: Env) => Promise<boolean>>)[url.searchParams.get('name') ?? ''];
       // (Counted as the cron's own run is, worker/index.ts: so its statements are in the reads and the plans too.)
       return step ? Response.json({worked: await step(tracked(named({...env, ...vars})))}) : new Response('Not found', {status: 404});
     }

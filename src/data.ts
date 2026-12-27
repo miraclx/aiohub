@@ -2130,7 +2130,17 @@ export function inGroups<P extends {groupId: string}, G extends {id: string}, T>
   return [...groups.flatMap(group => {const drawn = people.filter(person => person.groupId === group.id).map(one); return drawn.length ? [under(group, drawn)] : [];}), ...people.filter(person => !known.has(person.groupId)).map(one)];
 }
 
+/* The form ids were made in from names before they were short codes (learned:D-PE-15), kept only so the id move can tell one of those
+   (worker/idmove.ts, describes). Never a login: those are loginOf's. */
 export const slug = (text: string) => text.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 30).replace(/-$/, '') || 'person';
+/* The login an app signs in with, made from a name (learned:D-PE-18): made clean when it is made, because what someone copies from
+   Connect is what has to work (owner, 27 Dec), and sign-in forgives only capitals. Lower case; apostrophes, straight or curly, dropped
+   ("Ada’s TV" is adas-tv, never ada-s-tv); accents read as their plain letters (José is jose); any other run of what is no letter or
+   digit one dash, none at either end; 30 characters at most; "person" when nothing is left. A login made by it comes back as it is. */
+export const loginOf = (name: string) => name.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase().replace(/['‘’ʼ]/g, '')
+  .replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 30).replace(/-+$/, '') || 'person';
+/* A circle's login before any code is put after it: `circle-` and its name's login, 30 characters at most (worker/api.ts, circleLogin). */
+export const circleBase = (name: string) => `circle-${loginOf(name)}`.slice(0, 30).replace(/-+$/, '');
 /* A new group's id: a short code, unique among the hub's groups, and its page's address, as a person's is (worker/keys.ts;
    learned:D-PE-15): it says nothing of the group's name, so a rename never shows an earlier one. */
 export const newGroupId = (hub: {groups: readonly {id: string}[]}) => newKey(key => hub.groups.some(item => item.id === key));

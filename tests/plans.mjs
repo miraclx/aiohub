@@ -41,6 +41,7 @@ export const SMALL = {
 };
 // Statements that read a growing table whole on purpose: [the statement, the table, why]. Each is matched from its start.
 export const ALLOWED = [
+  [/^SELECT hub, id, name, login FROM circles$/, 'circles', 'once ever (worker/forget.ts, cleanLogins): every circle’s login made again as logins are made now; a few circles a hub'],
   [/^DELETE FROM quick WHERE expires < \?$/, 'quick', 'once a day (worker/forget.ts): Quick Connect codes live minutes, so it holds a day of them at most'],
   [/^DELETE FROM circle_gates WHERE expires < \?$/, 'circle_gates', 'once a day (worker/forget.ts): a circle sign-in in progress lives 30 minutes, so it holds a day of them at most'],
   [/^DELETE FROM clips WHERE at < \?$/, 'clips', 'once a day (worker/forget.ts): a clip is fresh 10 minutes, so it holds a day of them at most'],

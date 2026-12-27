@@ -5,7 +5,7 @@ import {NO_ANSWER, carry, plan, sendingSince, synced} from './carry';
 import {skip, skippedOf} from './drift';
 import type {OwnNeed} from '../src/data';
 import {ACCENTS, HUB_KINDS, HUB_NEED, LEFT_SAID, MEMBER_KINDS, busySaid, heardNow, movedOn, hubNeedsOf, hubReached, inAbout, leftOf, needsOf as needsOfPeople, actsOn, untilReset, SIGNIN_LAST} from '../src/data';
-import {FOR_YOU_KINDS, PAUSED_HEARD, PICKABLE, SHELF_TITLES, current as currentRows, defaultAddons, defaultRows, defaultSettings, isPlace, PLACE_SHOWN, STARTING_BUDGET, AUDIO_MODES, SUBTITLE_MODES, WATCHED, labelNamed, pickable, storedWatched, slug, traktRows} from '../src/data';
+import {FOR_YOU_KINDS, PAUSED_HEARD, PICKABLE, SHELF_TITLES, current as currentRows, defaultAddons, defaultRows, defaultSettings, isPlace, PLACE_SHOWN, STARTING_BUDGET, AUDIO_MODES, SUBTITLE_MODES, WATCHED, labelNamed, pickable, storedWatched, loginOf, traktRows} from '../src/data';
 import {FINISHED_AT, NEAR_END, sentKindOf, yearShown} from '../src/data';
 import {addonTroubleOf, addonTroubleQuery} from './addons';
 import {sourcesFound} from './found';
@@ -237,7 +237,7 @@ interface PersonData {rows: Row[] | null; home?: HomeChange[]; picks?: Record<st
 /* `down`: the hub's maintenance switch, until when (idmove.ts, DOWN). */
 interface HubRow {id: string; code: string; owner: string; data: string; version: number; down?: number}
 interface GroupRow {id: string; name: string; data: string; version: number}
-interface PersonRow {id: string; grp: string; name: string; data: string; joined: number; paused: number; version: number; created?: number; left_at?: number; findable?: number}
+interface PersonRow {id: string; grp: string; name: string; login?: string; data: string; joined: number; paused: number; version: number; created?: number; left_at?: number; findable?: number}
 interface DeviceRow {ref: string; person: string; app: string; name: string; seen: number; place: string; net: string; circle?: string}
 /* A person's sign-in for their player apps, kept sealed (secrets 'signin'). Ones kept before 9 Dec 2026 also hold a six-digit `pin`, made
    for every person and never asked for at sign-in: it is gone (the owner, 9 Dec), never read or sent, and dropped as each is next written;
@@ -557,11 +557,10 @@ const circleDto = (row: CircleRow, members: CircleMemberRow[], managers: string[
 const nextCirclePos = async (env: Env, hub: string) => (await env.DB.prepare('SELECT coalesce(max(position), -1) + 1 AS n FROM circles WHERE hub = ?').bind(hub).first<{n: number}>())?.n ?? 0;
 const nextMemberPos = async (env: Env, hub: string, circle: string) => (await env.DB.prepare('SELECT coalesce(max(position), -1) + 1 AS n FROM circle_members WHERE hub = ? AND circle = ?').bind(hub, circle).first<{n: number}>())?.n ?? 0;
 const nowPin = async (env: Env, hub: string, person: string) => !!(await env.DB.prepare('SELECT 1 FROM person_pins WHERE hub = ? AND person = ?').bind(hub, person).first());
-/* A circle's app username (learned:D-PE-14): `circle-` and its name slugified, as front.ts slugifies a typed username, capped at 30
-   characters; with a short code after it where that is taken, by another circle or by a person. `own`: the circle it is for, whose
+/* A circle's app username (learned:D-PE-14, D-PE-18): `circle-` and its name's login (loginOf), capped at 30 characters; with a short code after it where that is taken, by another circle or by a person. `own`: the circle it is for, whose
    username is its own to keep: one with a code that already fits this name is kept while the bare one is taken. */
 const circleLogin = async (env: Env, hub: string, name: string, own?: {id: string; login: string}): Promise<string> => {
-  const root = 'circle-' + slug(name), base = root.slice(0, 30).replace(/-+$/, ''), near = `${root.slice(0, 23)}-`;
+  const root = 'circle-' + loginOf(name), base = root.slice(0, 30).replace(/-+$/, ''), near = `${root.slice(0, 23)}-`;
   const taken = async (login: string) => !!(await env.DB.prepare('SELECT 1 FROM circles WHERE hub = ?1 AND login = ?2 AND id <> ?3 UNION ALL SELECT 1 FROM people WHERE hub = ?1 AND login = ?2')
     .bind(hub, login, own?.id ?? '').first());
   if (!await taken(base)) return base;
@@ -1366,7 +1365,7 @@ async function namesFreeIn(env: Env, hub: string, circle: string | null, circleN
 async function savePerson(env: Env, who: Who, id: string, body: Body) {
   unread(body, await env.DB.prepare('SELECT data FROM people WHERE hub = ? AND id = ?').bind(who.hub.id, id).first<{data: string}>());
   const hub = who.hub.id, top = JSON.parse(await settle(env, hub)) as HubData;
-  const current = await env.DB.prepare('SELECT id, grp, name, data, joined, paused, version FROM people WHERE hub = ? AND id = ?').bind(hub, id).first<PersonRow>(), was = current ? JSON.parse(current.data) as PersonData : null;
+  const current = await env.DB.prepare('SELECT id, grp, name, login, data, joined, paused, version FROM people WHERE hub = ? AND id = ?').bind(hub, id).first<PersonRow>(), was = current ? JSON.parse(current.data) as PersonData : null;
   const grp = current && who.person ? current.grp : text(body.groupId, 40, 'Group'), group = await env.DB.prepare('SELECT data FROM groups WHERE hub = ? AND id = ?').bind(hub, grp).first<{data: string}>();
   const theirs = group ? JSON.parse(group.data) as GroupData : null, groupKids = settingsOf(top.defaults, theirs?.settings).limit === 'kids', above = groupHome(theirs, hubHome(top), groupKids);
   const name = cleanName(body.name), rows = cleanRows(body.rows, was?.rows), settings = placesOf(cleanSettings(body.settings ?? {}, false), was?.settings, () => settingsOf(top.defaults, theirs?.settings).forYouOrder ?? []);
@@ -1407,7 +1406,8 @@ async function savePerson(env: Env, who: Who, id: string, body: Body) {
       if (typeof settings.formatter === 'object' && JSON.stringify(settings.formatter) !== JSON.stringify(before.settings.formatter)) bad(403, 'Pick Standard, Full or Compact. A custom label is set by whoever runs the hub');
     }
     if (kinds || playback) next.settings = settings;
-    const done = await env.DB.prepare('UPDATE people SET name = ?, login = ?, data = ?, version = version + 1 WHERE hub = ? AND id = ? AND version = ?').bind(name, slug(name), JSON.stringify(next), hub, id, Number(body.v)).run().catch(() => bad(409, TAKEN));
+    // (Their name is as it was, so their login is too: one the once-only pass left as it was, a clash aside, stays so: forget.ts, cleanLogins.)
+    const done = await env.DB.prepare('UPDATE people SET data = ?, version = version + 1 WHERE hub = ? AND id = ? AND version = ?').bind(JSON.stringify(next), hub, id, Number(body.v)).run().catch(() => bad(409, TAKEN));
     versioned(done.meta.changes); forgetSeats(hub, id); return {v: Number(body.v) + 1};
   }
   const can = body.can as Record<string, unknown> | undefined;
@@ -1415,9 +1415,10 @@ async function savePerson(env: Env, who: Who, id: string, body: Body) {
   const data: PersonData = {rows, ...(home ? {home} : {}), ...(picks ? {picks} : {}), settings, can: {arrange: flag(can?.arrange), add: flag(can?.arrange) && flag(can?.add), playback: flag(can?.playback), limit: flag(can?.playback) && flag(can?.limit)},
     // Connections are made and undone on their own, after a check; a page save never changes them. A person's own chosen display name stays.
     trakt: was?.trakt ?? false, lists: was?.lists ?? false, ...(was?.alias ? {alias: was.alias} : {}), ...(was?.avatar ? {avatar: was.avatar} : {})};
-  // A person's username is their given name slugified. circle-... belongs to circle logins, so a person may not take it.
-  const login = slug(name);
-  if (login.startsWith('circle-')) bad(400, 'Names starting with “circle-” are kept for circles');
+  // A person's username is made from their given name (loginOf), when it is given: a rename makes a new one, and the one before stops
+  // working at once; a save that keeps the name keeps the login it has. circle-... belongs to circle logins, so a person may not take it.
+  const login = current && name === current.name && current.login ? current.login : loginOf(name);
+  if (login !== current?.login && login.startsWith('circle-')) bad(400, 'Names starting with “circle-” are kept for circles');
   if (!await env.DB.prepare('SELECT 1 FROM groups WHERE hub = ? AND id = ?').bind(hub, grp).first()) bad(400, 'That group is gone');
   if (!current) {
     if (body.v !== undefined) bad(409, 'This person was removed somewhere else');
@@ -1470,7 +1471,7 @@ const ownPassword = (given: string, stored: string, signin: SignIn) => stored ? 
 /* Sign-in details for one person: the manager's view of them, or their own. */
 async function person(env: Env, who: Who, id: string) {
   if (who.person && who.person !== id) bad(403, 'Not allowed');
-  return await env.DB.prepare('SELECT id, grp, name, data, joined, paused, version FROM people WHERE hub = ? AND id = ?').bind(who.hub.id, id).first<PersonRow>() ?? bad(404, 'This person is gone');
+  return await env.DB.prepare('SELECT id, grp, name, login, data, joined, paused, version FROM people WHERE hub = ? AND id = ?').bind(who.hub.id, id).first<PersonRow>() ?? bad(404, 'This person is gone');
 }
 /* Add 10% today for the hub (Needs a look): a tenth of its daily budget more, for today only, as often as it is asked; on the hub's own row
    for the day (requests.ts, HUB), so it goes at 00:00 UTC with the day's count, as a person's does. The manager's alone (the route is). */
@@ -1588,7 +1589,8 @@ async function personAction(request: Request, env: Env, who: Who, id: string, ac
   const theirs = (what: 'sync' | 'accounts' = 'sync') => {if (who.person !== id && row.joined) bad(403, `${row.name} manages their own ${what}.`);};
   if (action === 'signin' && request.method === 'GET') {
     const invite = await getSecret<string>(env, hub, id, 'invite');
-    return {username: row.name, password: signin.password, link: invite ? inviteLink(origin, invite) : ''};
+    // Their login as it is kept, the one thing that signs an app in: what Connect shows and copies (learned:D-PE-18).
+    return {username: row.login ?? '', password: signin.password, link: invite ? inviteLink(origin, invite) : ''};
   }
   if (action === 'mdblist') {
     // A person's own MDBList key: it is what records their plays and knows what they have watched. Checked with MDBList, kept in the vault.
@@ -2001,7 +2003,8 @@ async function approveTv(request: Request, env: Env, hub: string, id: string, gi
 async function tvAs(request: Request, env: Env, body: Body) {
   const name = text(body.name ?? '', 60, 'Name').trim() || bad(400, 'Type their name');
   const hub = await env.DB.prepare('SELECT id FROM hubs WHERE code = ?').bind(text(body.hub ?? '', 40, 'Hub')).first<{id: string}>() ?? bad(404, 'This hub is gone.');
-  const login = slug(name), key = guesses(request, `quick-as:${hub.id}:${login}`);
+  // Their name made into a login as a login is made (loginOf): typed as a name or as the login on Connect, it is the same.
+  const login = loginOf(name), key = guesses(request, `quick-as:${hub.id}:${login}`);
   if (await blocked(env, key)) bad(429, 'Too many tries. Wait ten minutes.');
   const row = await env.DB.prepare('SELECT id, name, pass, joined FROM people WHERE hub = ? AND login = ?').bind(hub.id, login).first<{id: string; name: string; pass: string; joined: number}>();
   const signin = row?.joined ? await getSecret<SignIn>(env, hub.id, row.id, 'signin') : null, password = String(body.password ?? '');

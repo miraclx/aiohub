@@ -4,6 +4,10 @@ Newest first. Dates are the commit dates on `main`.
 
 ## 2026-12-27
 
+- **Your username is exactly what Connect shows.** Connect now shows the login an app signs in with, made from your name, with Copy:
+  Ada’s TV signs in as adas-tv, and José as jose. Capitals don’t matter, and nothing else is changed for you, so your name typed with
+  its spaces no longer works. Some usernames changed form once, as the hub made them clean: apps already signed in stay signed in,
+  and if you sign in again, type the username shown on Connect. A circle’s login works the same way. learned:D-PE-18.
 - On a circle’s card, each device’s icon now sits level with its name. On a device you were on, the one with Switch profile,
   it rode a little high.
 - **Connect, rearranged.** Your Connect tab now has three parts, each with a clear heading: **Getting into the apps** (your login,

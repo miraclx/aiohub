@@ -48,7 +48,7 @@ the hub has chosen, the default gallery to start with. They can also set your pi
 Any Jellyfin app works, on a phone, a tablet, a laptop or a TV. Under **Connect**, your page shows three things to type into it:
 
 - **Server**: your hub’s address for apps. Copy it from the page.
-- **Username**: your name. Capitals and spaces don’t matter.
+- **Username**: the one shown there, made from your name (Ada’s TV signs in as adas-tv). Copy it as it is; capitals don’t matter.
 - **Password**: your app password.
 
 The app password is not the one you chose for this site. It’s made for you, only for apps, so a password saved in an app can never
