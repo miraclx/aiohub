@@ -1,96 +1,85 @@
 # Your apps
 
-What to set in each app, so it plays the way your hub expects.
+Any Jellyfin app signs in to your hub, and most need nothing more. A few have choices of their own that can get in the way of
+yours; this page says what to set in each.
 
-<img alt="Sign in to an app: the server, username and app password to type in" src="images/devices.png" width="300" align="right">
+Which app for which screen, as **Connect → Where to watch** has them:
 
-Any Jellyfin app can sign in to your hub, and most need nothing more. A few have choices of their own that can get in the way. Set
-those as below.
+| Screen | Apps |
+|---|---|
+| Apple TV, iPhone, iPad | Odin, Strand |
+| Mac | the AIOStreams app, Strand, Odin, Nuvio |
+| Android TV, Android phone or tablet | the AIOStreams app, Nuvio, Strand |
+| Anything with a browser | **Watch in a browser** |
 
 ## Signing in
 
-Every app signs in the same way, with three things from the **Connect** tab of your page:
+<img alt="Your app login on a phone: Server, Username and Password, each with Copy, and the line under them" src="images/app-login.png" width="300" align="right">
+
+Every app signs in with the three things under **Connect → Your app login**:
 
 - **Server**: your hub’s address for apps.
-- **Username**: the one shown there, made from your name (Jonah signs in as jonah). Copy it as it is; capitals don’t matter.
-- **Password**: your app password, not the one for the site.
+- **Username**: made from your name in lower case. Nora signs in as nora.
+- **Password**: your app password, which works only in apps, never on your page.
 
-Your apps then show your own Home, history and settings. A TV several people share signs in with a circle instead:
-[A screen you share](shared-screen.md). [Your first day](first-day.md#signing-in-your-apps) has more on signing in.
+The AIOStreams apps can sign in with a code instead: [A TV of your own, with a code](first-day.md#a-tv-of-your-own-with-a-code).
+A screen several people share signs in once, with a circle: [A screen you share](shared-screen.md).
+
+Any other Jellyfin app signs in the same way. Your hub offers it your audio and subtitle choices and puts the right stream first,
+and if a title starts in the wrong language, look for a language setting in the app.
 
 <br clear="right">
 
 ## Odin
 
-- **Audio**: leave Odin’s Preferred audio on No Preference. Each title then starts in the audio you chose on the site, under
-  **Playback → Audio**, which is the original language unless you changed it. If you set any other Preferred audio in Odin, Odin
-  uses that instead. <!-- learned:D-AU-1 -->
-- **Subtitles**: Odin starts each title with the subtitles that go with its audio. An anime in Japanese, for example, starts with
-  English subtitles for every line. <!-- learned:L-PL-02 -->
-- **Saving**: the heart adds a film or show to your watchlist, and to your Trakt or MDBList watchlist with that sync on.
+- Audio: leave Odin’s Preferred audio on No Preference. Each title then starts in the audio you chose under **Playback →
+  Audio**. Any other Preferred audio in Odin wins over yours. <!-- learned:D-AU-1 -->
+- Subtitles: Odin starts each title with the subtitles that go with its audio. <!-- learned:L-PL-02 -->
+- Saving: the heart adds a film or show to your watchlist, and to your Trakt or MDBList watchlist with that sync on.
   <!-- learned:L-PL-03 -->
-- **Streams**: Odin plays the first stream by itself, and your hub puts the right one at the top. Right-click to choose another.
-- **Next Up**: Odin can show Next Up inside Continue Watching. That’s a setting in Odin.
-- **When you stop**: leave the player. A player left open and paused keeps checking in with your hub, and if you have a daily
-  limit, that uses it up. Either way, you pick up where you left off. <!-- learned:D-NT-2 -->
+- Streams: Odin plays the top stream by itself. Right-click to choose another.
+- When you stop: leave the player. A player left open and paused keeps checking in, and uses up a daily limit if you have one.
+  <!-- learned:D-NT-2 -->
 
 ## Strand
 
-- **Audio**: set Strand’s Audio Language to English, or to your own language. Strand picks the audio itself, from the file, so
-  your choice on the site doesn’t reach it. Strand’s “Original” plays whichever track the file marks as its default, which is often
-  a dub. <!-- learned:D-AU-1 -->
-- **Anime**: set Anime Audio to Sub, for the Japanese audio. <!-- learned:D-AU-1 -->
-- **Subtitles**: Strand picks subtitles itself, with its own Auto-Select Subtitles, and prefers a track inside the file. Your
-  Subtitles choice on the site doesn’t reach Strand, and neither do the subtitles your hub pairs with the audio, so set this in
-  Strand. <!-- learned:L-PL-08 -->
-- **Signs**: turn on Keep original ASS styling. Signs in anime are then drawn as the release made them, instead of printed as lines of
-  text. <!-- learned:L-PL-08 -->
-- **Saving**: Strand’s **Favorite** saves to your watchlist here, and taking it off removes it. Strand’s own **Watchlist** is a
-  different thing: it goes to the tracker you set in Strand (Trakt or MDBList), not through your hub. <!-- learned:L-PL-01 -->
+Strand picks audio and subtitles itself, from the file, so set them in Strand:
+
+- Audio: set Audio Language to English, or your own language. Strand’s “Original” plays whichever track the file marks as its
+  default, which is often a dub. For anime, set Anime Audio to Sub. <!-- learned:D-AU-1 -->
+- Subtitles: Strand’s own Auto-Select Subtitles chooses, preferring a track inside the file. <!-- learned:L-PL-08 -->
+- Signs: turn on Keep original ASS styling, so signs in anime are drawn as the release made them. <!-- learned:L-PL-08 -->
+- Saving: Strand’s Favorite saves to your watchlist here, and taking it off removes it. Strand’s own Watchlist goes to the
+  tracker you set in Strand, around your hub. <!-- learned:L-PL-01 -->
 
 ## Nuvio
 
-- **Saving**: Nuvio’s + adds to Nuvio’s own library. It reaches nothing else: not your watchlist, Trakt or MDBList.
+- New rows: Nuvio keeps its own copy of your rows, so a new row shows once you press Refresh libraries in Nuvio. **Connect**
+  notes it beside your Nuvio, with **Set up automatic refresh** if your manager offers that.
+- Saving: Nuvio’s + adds to Nuvio’s own library, and reaches nothing else: not your watchlist, Trakt or MDBList.
   <!-- learned:L-PL-03 -->
-- **New rows**: Nuvio keeps its own copy of your rows, so a new row shows once you press **Refresh libraries** in Nuvio. The manager
-  can make that automatic. When they have, your **Connect** tab links to where you set it up for your Nuvio account.
-- **Two screens**: each Nuvio you sign in on stays signed in, and each is listed on its own under **Connect**. Give each one a name
-  there, so you can tell them apart. <!-- learned:D-PE-4 -->
 
-## Other apps
+## AIOStreams apps
 
-Any other Jellyfin app signs in the same way. Your hub offers it your Audio and Subtitles choices from the site, and puts the right
-stream first. An app with an audio or subtitle setting of its own may follow that instead. If a title starts in the wrong
-language, look there first.
-
-## Quick Connect
-
-Quick Connect skips typing a password, which helps with a remote and works anywhere the app offers it (a TV, tablet, phone or
-computer). Choose Quick Connect in the app, then type the six-digit code it shows into **Quick Connect** on your **Connect** tab,
-and press Approve. In Plezy, it’s **Use Quick Connect**, beside the username and password on its **Add Jellyfin server** screen. A
-shared TV uses its circle’s own Quick Connect block: [A screen you share](shared-screen.md).
-[Your first day](first-day.md#a-tv-of-your-own-with-a-code) walks through it.
-
-Which app on a TV: on an **Apple TV**, Odin or Strand. On an **Android TV**, the AIOStreams app, then Nuvio or Strand. On a **Mac**, the AIOStreams desktop app, then Strand, Odin or Nuvio. On an **Android phone or tablet**, the AIOStreams app, then Nuvio or Strand.
+The AIOStreams apps, on Android TV, Android phones and tablets, and the Mac, are the ones that sign in with a Quick Connect code and
+ask who’s watching. That makes them the apps for a TV that several people share with a circle:
+[A screen you share](shared-screen.md). Get them from **Connect → Where to watch**.
 
 ## A browser
 
-**Connect → Where to watch** lists the apps recommended for each platform, with links to get them, and a **Watch in a browser**
-button unless the site has turned it off. Pressing it opens the player and copies your server address for you. The first time, paste
-that address, then sign in with your username and app password.
+**Connect → Where to watch** has **Watch in a browser**, unless your hub has turned it off. Pressing it opens the player and copies
+your server address. The first time, paste that address, then sign in with your username and app password.
 
 ## At a glance
 
 | | Odin | Strand | Nuvio |
 |---|---|---|---|
 | Saves to your watchlist | Yes, with the heart | Yes, with Favorite | No, its + stays in Nuvio |
-| Audio follows your choice on the site | Yes, with Preferred audio on No Preference | No, set its Audio Language | Offered, but its own setting may win |
-| Subtitles follow your choice on the site | Yes <!-- learned:L-PL-02 --> | No, set its Auto-Select Subtitles | Offered, but its own setting may win |
-| New rows show at once | Yes | Yes | After Refresh libraries, or automatically if your hub set that up |
-| On a TV | Apple TV | Apple TV | Android TV and Google TV |
+| Audio follows your choice | Yes, with Preferred audio on No Preference | No, set its Audio Language | Offered; its own setting may win |
+| Subtitles follow your choice | Yes | No, set Auto-Select Subtitles | Offered; its own setting may win |
+| New rows show at once | Yes | Yes | After Refresh libraries, or by itself if your hub set that up |
+| Signs in with a code | No | No | No |
 
 ---
 
-**The exact rules:** [How the apps behave](dev/players.md), from each app’s own requests.
-
-Next: [Watching](watching.md).
+Next: [Who sees what](who-sees-what.md).

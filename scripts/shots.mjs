@@ -75,11 +75,20 @@ export const SHOTS = [
   }, crop: 'main', size: 'desktop'},
   // Approving a TV's code on a phone.
   {name: 'tv', steps: then(as('nora'), page => at(page, '/quickconnect?code=482913', `&tv=${recorded.answers.owner['GET /api/state'].hub.code}`)), ready: 'main h1', crop: 'main', member: true, size: 'phone'},
-  {name: 'devices', steps: as('nora', 'connect'), crop: '.card.creds', from: page => page.locator('main h3', {hasText: 'Your app login'}), above: 12, member: true, size: 'phone'},
   {name: 'accounts', steps: as('nora', 'accounts'), crop: page => page.locator('ul.accounts > li', {has: page.locator('h3', {hasText: /^Trakt/})}).first(), above: 8, below: 8, member: true, size: 'phone'},
   {name: 'quick-connect', steps: then(as('nora', 'connect'), page => page.locator('main form.card.quick').first().getByLabel('Quick Connect code').fill('482913')), crop: 'main form.card.quick', above: 12, below: 12, member: true, size: 'phone'},
   {name: 'circle-access', steps: then(as('nora', 'connect'), page => page.getByRole('button', {name: 'Open Living room'}).click()), ready: 'dialog[open]', crop: 'dialog[open] .sheet-body', to: 'dialog[open] form.card.quick', above: 0, below: 6, member: true, size: 'tall'},
   {name: 'together', steps: as('nora', 'you'), crop: '.together-card', above: 12, below: 12, member: true, size: 'phone'},
+  // docs-people (the people's pages: Your Home, Press play, Your apps).
+  // Kinds of pick under Nora's rows: the heading and its line, down to the seventh kind.
+  {name: 'kinds-of-pick', steps: as('nora', 'home'), ready: 'ol.kinds li', crop: '.for-you-set', to: 'ol.kinds > li:nth-child(7)', above: 0, cut: true, member: true, size: 'phone'},
+  // Playback's In the player: Audio, Subtitles and Subtitle languages.
+  {name: 'playback-player', steps: as('nora', 'playback'), crop: page => page.locator('main h3.sub', {hasText: 'In the player'}).locator('xpath=following-sibling::div[1]'), from: page => page.locator('main h3.sub', {hasText: 'In the player'}), above: 12, member: true, size: 'phone'},
+  // Nora's Activity: this week, what's on now, and today's first entries.
+  {name: 'activity-member', steps: as('nora', 'activity'), ready: 'ul.now li', crop: 'main section', from: 'main section h2.sub.first', to: 'ul.feed.plays > li:nth-child(1)', below: 12, member: true, size: 'phone'},
+  // Connect's Your app login: the three lines to copy, and the line under them.
+  {name: 'app-login', steps: as('nora', 'connect'), crop: 'section.connect-apps', from: page => page.locator('main h3', {hasText: 'Your app login'}), to: 'p.connect-note', above: 12, member: true, size: 'phone'},
+  // (end docs-people)
 ];
 
 /* ---------- making one ---------- */
