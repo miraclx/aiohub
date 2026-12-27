@@ -5,8 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#0d0e12" media="(prefers-color-scheme: dark)">
 <meta name="theme-color" content="#f5f4f0" media="(prefers-color-scheme: light)">
-<!-- DRAFT: every sentence on this page is a placeholder until the concept draft settles the words. The structure is the part to keep. -->
-<meta name="description" content="AIOHub is your own streaming service, for your people: their own Home, history and daily picks, in the Jellyfin app they like.">
+<!-- The hero is the owner’s words (27 Dec). The rest is marked DRAFT where it stands. -->
+<meta name="description" content="Your own streaming service. Everyone gets their own Home, history and recommendations. Bring your own app. It plays on any device.">
 <title>AIOHub: your own streaming service</title>
 <link rel="icon" type="image/svg+xml" href="/favicon.svg">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
@@ -26,63 +26,39 @@
 </header>
 
 <main>
-  <!-- The spine: AIOHub is your own streaming service. -->
   <section class="hero wrap">
     <div class="hero-text">
       <p class="eyebrow">Free and open source</p>
-      <h1>Your own streaming service, for&nbsp;your&nbsp;people.</h1>
-      <p class="lead">Everyone you share with gets their own Home, history and daily picks, in the Jellyfin app they already like. You run it all from one page, and it keeps playing when a server fails.</p>
+      <h1>Your own streaming service</h1>
+      <div class="lead">
+        <p>Everyone gets their own Home, history and recommendations.</p>
+        <p>Bring your own app. It plays on any device.</p>
+        <p>Nothing to keep running at home.</p>
+      </div>
       <div class="actions">
         <a class="primary big" href="/preview/">Try the preview</a>
-        <a class="ghost big" href="https://github.com/miraclx/aiohub/blob/main/docs/setup.md">Run your own</a>
+        <a class="ghost big" href="#run">Run your own</a>
       </div>
-      <p class="muted small">The preview is the whole site on a made-up hub of five people. It runs in your browser and saves nothing.</p>
+      <p class="bridge">Invited to a hub? <a href="https://github.com/miraclx/aiohub/blob/main/docs/first-day.md">Start with your first day.</a></p>
     </div>
     <figure class="phone">
       <picture>
         <source srcset="../docs/images/member-home-light.png" media="(prefers-color-scheme: light)">
-        <img src="../docs/images/member-home.png" width="780" height="1751" alt="A member’s Home: the rows they see first in their player, each with why it is there">
+        <img src="../docs/images/member-home.png" width="780" height="1751" alt="A person’s own Home: the rows they see first when they open their app">
       </picture>
     </figure>
   </section>
 
-  <section class="wrap" aria-labelledby="what">
-    <h2 id="what">What it is</h2>
-    <p class="section-lead muted">One site you run for the people you watch with. Each of them signs in to an app of their own.</p>
-    <ul class="points">
-      <li class="card">
-        <span class="mark" aria-hidden="true"></span>
-        <h3>Everyone gets their own</h3>
-        <p class="muted">Their own account, Continue Watching, history and Trakt, in the Jellyfin app they like, on any device.</p>
-      </li>
-      <li class="card">
-        <span class="mark" aria-hidden="true"></span>
-        <h3>Picks that know them</h3>
-        <p class="muted">Daily rows for each person, picked again the moment they finish something, each saying why it is there.</p>
-      </li>
-      <li class="card">
-        <span class="mark" aria-hidden="true"></span>
-        <h3>It keeps playing</h3>
-        <p class="muted">A backup server stands ready. If the main one stops answering, everyone moves over with their history.</p>
-      </li>
-    </ul>
-  </section>
-
-  <section class="wrap" aria-labelledby="look">
-    <h2 id="look">A look inside</h2>
+  <!-- DRAFT: the captions under the pictures. -->
+  <section class="wrap" aria-label="A look inside">
     <div class="shots">
-      <figure class="shot wide card">
-        <div class="frame">
-          <picture>
-            <source srcset="../docs/images/activity-light.png" media="(prefers-color-scheme: light)">
-            <img src="../docs/images/activity.png" width="1552" height="689" loading="lazy" alt="Watching now: who in the hub is watching what, how far in, and on which device">
-          </picture>
-        </div>
-        <figcaption>Who is watching what, right now.</figcaption>
-      </figure>
       <figure class="shot tall card">
-        <div class="frame"><img src="../docs/images/daily-row.png" width="780" height="1512" loading="lazy" alt="A daily row on a phone: why it was picked, Keep, and the day’s other options"></div>
-        <figcaption>Every row says why it is there.</figcaption>
+        <div class="frame"><img src="../docs/images/daily-row.png" width="780" height="1512" loading="lazy" alt="A row on a phone, saying why it is there today, with the day’s other options under it"></div>
+        <figcaption>Every row says why it’s there.</figcaption>
+      </figure>
+      <figure class="shot small-shot card">
+        <div class="frame"><img src="../docs/images/tv.png" width="764" height="642" loading="lazy" alt="Sign this TV in as Nora? A TV asking to sign in with a code, approved from a phone"></div>
+        <figcaption>A TV signs in with a code.</figcaption>
       </figure>
       <figure class="shot small-shot card">
         <div class="frame"><img src="../docs/images/together.png" width="764" height="680" loading="lazy" alt="Watch together: pick who you are watching with, and what you play is marked watched for them too"></div>
@@ -91,14 +67,15 @@
     </div>
   </section>
 
-  <section class="wrap run" aria-labelledby="run">
+  <!-- DRAFT: everything in this section but the Cloudflare line, which is the owner's. -->
+  <section class="wrap run" id="run" aria-labelledby="run-title">
     <div class="card run-card">
-      <h2 id="run">Run your own</h2>
-      <p class="muted">Free to run for a household, on a site that is yours alone.</p>
+      <h2 id="run-title">Run your own</h2>
+      <p class="muted">It runs comfortably on Cloudflare’s free plan, and one click sets it up.</p>
       <ol class="steps">
-        <li><strong>Deploy your site</strong><span class="muted">One button copies AIOHub to a free Cloudflare account.</span></li>
-        <li><strong>Create your hub</strong><span class="muted">Add your debrid and TMDB keys, and choose your servers in plain words.</span></li>
-        <li><strong>Send invite links</strong><span class="muted">Each person picks a password and signs in on their own apps.</span></li>
+        <li><strong>Set it up</strong><span class="muted">One click makes your own copy, on your own account.</span></li>
+        <li><strong>Make your hub</strong><span class="muted">Choose a password and follow a few short steps on the page.</span></li>
+        <li><strong>Invite your people</strong><span class="muted">Each gets a link, chooses a password and signs in on their own app.</span></li>
       </ol>
       <div class="actions">
         <a class="primary" href="https://github.com/miraclx/aiohub/blob/main/docs/setup.md">Read the setup guide</a>
@@ -109,7 +86,7 @@
 </main>
 
 <footer class="wrap foot muted small">
-  <p>AIOHub is free and open source, under MIT or Apache 2.0. It is an independent project, not part of or endorsed by AIOStreams, AIOMetadata or Jellyfin.</p>
+  <p>Free and open source, under MIT or Apache 2.0. Built on AIOStreams and AIOMetadata, and an independent project, not part of or endorsed by them or Jellyfin.</p>
   <p class="foot-links">
     <a href="https://github.com/miraclx/aiohub">GitHub</a>
     <a href="https://github.com/miraclx/aiohub/blob/main/docs/README.md">Docs</a>

@@ -47,8 +47,11 @@ img { display: block; max-width: 100%; height: auto; }
 .hero { display: grid; gap: 36px; padding-top: 36px; padding-bottom: 56px; }
 .hero-text { display: grid; gap: 18px; align-content: center; }
 .eyebrow { color: var(--accent); font-weight: 650; font-size: 14px; letter-spacing: 0.02em; }
-h1 { font-size: clamp(34px, 8.5vw, 56px); line-height: 1.05; letter-spacing: -0.03em; font-weight: 750; text-wrap: balance; }
-.lead { font-size: 18px; color: var(--muted); max-width: 34em; text-wrap: pretty; }
+h1 { font-size: clamp(38px, 10vw, 64px); line-height: 1.05; letter-spacing: -0.03em; font-weight: 750; text-wrap: balance; }
+.lead { font-size: 19px; color: var(--muted); max-width: 34em; display: grid; gap: 4px; }
+.lead p:first-child { color: var(--text); }
+.bridge { font-size: 15px; color: var(--muted); }
+.bridge a { color: var(--accent); font-weight: 600; text-decoration: underline; text-underline-offset: 2px; }
 .hero .actions { margin-top: 4px; }
 .phone { justify-self: center; width: min(100%, 340px); aspect-ratio: 780 / 1180; overflow: hidden; border-radius: 32px; border: 1px solid var(--line); background: var(--surface); box-shadow: 0 30px 80px -30px rgb(0 0 0 / .55), 0 0 0 8px var(--surface); }
 .phone img { width: 100%; }
@@ -75,17 +78,15 @@ h3 { font-size: 17px; font-weight: 650; }
 .shot { overflow: hidden; display: flex; flex-direction: column; }
 .shot .frame { background: #0d0e12; display: grid; place-items: center; }
 .shot img { width: 100%; }
-.shot.small-shot img { max-width: 420px; }
+.shot.small-shot img { max-width: 380px; }
 .shot.tall .frame { position: relative; overflow: hidden; aspect-ratio: 780 / 1000; -webkit-mask-image: linear-gradient(to bottom, #000 82%, transparent); mask-image: linear-gradient(to bottom, #000 82%, transparent); }
 .shot.tall img { position: absolute; top: 0; left: 0; height: auto; }
 .shot figcaption { padding: 12px 16px 14px; font-weight: 600; font-size: 15px; }
-@media (prefers-color-scheme: light) { .shot.wide .frame { background: var(--bg); } }
 @media (min-width: 760px) {
-  .shots { grid-template-columns: 2fr 1fr; }
-  .shot.wide { grid-column: 1; grid-row: 1; }
-  .shot.small-shot { grid-column: 1; grid-row: 2; }
+  .shots { grid-template-columns: 1fr 1fr; }
+  .shot.small-shot { grid-column: 2; }
   .shot.small-shot .frame { flex: 1; }
-  .shot.tall { grid-column: 2; grid-row: 1 / span 2; }
+  .shot.tall { grid-column: 1; grid-row: 1 / span 2; }
   .shot.tall .frame { flex: 1; aspect-ratio: auto; min-height: 320px; }
 }
 
