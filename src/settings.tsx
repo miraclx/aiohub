@@ -3,7 +3,7 @@ import type {ReactNode} from 'react';
 import {DragDropProvider} from '@dnd-kit/react';
 import {isSortableOperation, useSortable} from '@dnd-kit/react/sortable';
 import type {Live} from './live';
-import {resetIn} from './live';
+import {own, resetIn} from './live';
 import {FOR_YOU_KINDS, YEAR_BACK, yearOf, LABEL_EXAMPLES, startsOn, LANGUAGES, MARKS, allServices, budgetOf, defaultAddons, defaultSettings, arrange, labelKind, labelText, offOf, orderOf, placedAfter, said, scoreOf, shareLimit, signUp, storedWatched, subtitleLanguage, watchedTitles, REVIEW_KIND, addonTroubleSaid, addonWhen, counted, foundLead, shippedNote} from './data';
 import type {AudioMode, ForYouDetail, Hub, Label, Reach, Resolved, Settings, Shown, SourcesFound, SubtitleMode, Watched} from './data';
 import {AddRow, Chips, Confirm, FromPill, Segments, Setting, Switch, hash} from './ui';
@@ -211,7 +211,7 @@ async function addonMeta(url: string, fallback: string): Promise<AddonMeta> {
   const known = addonMetas.get(url);
   if (known) return known;
   try {
-    const response = await fetch('/api/addon-name', {method: 'POST', headers: {accept: 'application/json', 'content-type': 'application/json'}, body: JSON.stringify({url}), signal: AbortSignal.timeout(10000)});
+    const response = await own('/api/addon-name', {method: 'POST', headers: {accept: 'application/json', 'content-type': 'application/json'}, body: JSON.stringify({url}), signal: AbortSignal.timeout(10000)});
     if (!response.ok) return {name: fallback, description: '', configurable: false};
     const got = await response.json() as {name?: unknown; description?: unknown; configurable?: unknown};
     const name = typeof got?.name === 'string' ? got.name.trim().slice(0, 80) : '', description = typeof got?.description === 'string' ? got.description.trim().slice(0, 240) : '';

@@ -17,6 +17,9 @@ const send = (path: string, init: RequestInit & {headers: Record<string, string>
 /* Asking another site straight from the page (Trakt's sign-in), and leaving for one. */
 export const outside = (url: string, init?: RequestInit) => SAMPLE ? sample().then(found => found.outside(url, init)) : fetch(url, init);
 export const leave = (url: string) => SAMPLE ? void sample().then(found => found.leave(url)) : location.assign(url);
+/* Asking the hub's own API straight, for the few reads that are no part of a save (an avatar source, an addon's name): in the preview the
+   pretend hub answers them as well, so the preview asks no server of its own. */
+export const own = (path: string, init: RequestInit = {}) => SAMPLE ? sample().then(found => found.answer(path, {method: init.method ?? 'GET', headers: {}, body: typeof init.body === 'string' ? init.body : undefined})) : fetch(path, init);
 /* A title's own picture, as the player apps show it. */
 export const picture = (code: string, art: string) => pretend?.picture(art) ?? `/h/${code}/Items/${art}/Images/Primary?maxHeight=300`;
 /* The last hub code used on this browser, so signing out never loses it. */

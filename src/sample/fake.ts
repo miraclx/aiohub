@@ -1,4 +1,4 @@
-// The preview's pretend hub (an address ending in ?sample). The site asks it instead of the network (src/live.ts), so every page is
+// The preview's pretend hub (an address ending in ?sample, or the public site's preview page: src/data.ts, SAMPLE). The site asks it instead of the network (src/live.ts), so every page is
 // the real one. It is small on purpose: the answers were recorded from the local test Worker (scripts/record-sample.mjs, kept
 // in recorded.json), and each change a page saves is a few lines that edit that recorded hub. Nothing is sent anywhere.
 // One hub for the whole browser, kept in localStorage: a change made in one view shows in the others, until Reset.
@@ -6,13 +6,14 @@ import recorded from './recorded.json';
 import real from './titles.json';
 import uptime from './uptime.json';
 import {circleBase, loginOf, orderPeople} from '../data';
+import {AVATAR_GALLERY_URL} from '../avatars';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 type Any = any;
 const fixture = recorded as Any as {stamp: string; at: number; answers: Record<string, Record<string, Any>>};
 const KEY = 'aiohub-sample', copy = <T>(value: T): T => JSON.parse(JSON.stringify(value));
 export const hash = (text: string) => {let h = 7; for (const c of text) h = (h * 31 + c.charCodeAt(0)) >>> 0; return h;};
-const site = () => `${location.origin}/?sample`, people = () => Object.keys(fixture.answers).filter(id => id !== 'owner' && id !== 'fresh');
+const site = () => `${location.origin}${location.pathname}${new URLSearchParams(location.search).has('sample') ? '?sample' : ''}`, people = () => Object.keys(fixture.answers).filter(id => id !== 'owner' && id !== 'fresh');
 
 /* ---------- the one hub, as it stands in this browser ---------- */
 /* `together`: the watch sessions (worker/together.ts), each with its people as asked, joined, answered or left, and whom each person last
@@ -340,6 +341,10 @@ function reply(method: string, path: string, body: Any, as: string): Any {
   }
   if (first === 'signout') {if (!as) s.out = true; return {};}
   if (first === 'back') return {};
+  // The Picture sheet's list of avatar sources (the manifests themselves: answer, below), and a custom source's name, which the real hub
+  // reads from the addon and the preview leaves to the page's own fallback.
+  if (first === 'avatars' && second === 'sources') return {sources: hub.avatarSources ?? [AVATAR_GALLERY_URL]};
+  if (first === 'addon-name') return {name: '', description: '', configurable: false};
   // (Its people in the hub's one order, as the Worker sends them: src/data.ts, orderPeople.)
   if (first === 'state') {orderPeople(hub); return as ? mine(as) : {role: 'owner', personId: null, hub};}
   // What each source did for the hub (worker/found.ts): the manager's Sources alone.
@@ -574,6 +579,13 @@ export async function answer(path: string, init: {method?: string; headers?: Rec
   const json = (status: number, body: unknown) => new Response(JSON.stringify(body), {status, headers: {'content-type': 'application/json'}});
   // A beat, as any answer takes: pages show their waiting states for a moment, as they do on a real hub.
   await new Promise(done => setTimeout(done, 30));
+  // An avatar source's manifest, read by the page straight from where it is: the gallery answers any site (CORS), and the site's own
+  // policy (public/_headers, connect-src) lets the page reach it and no other. The real hub reads it on the page's behalf instead.
+  const asked = new URL(path, 'https://hub.invalid');
+  if (asked.pathname === '/api/avatars' && asked.searchParams.has('url')) {
+    const res = await fetch(asked.searchParams.get('url')!, {headers: {accept: 'application/json'}, signal: AbortSignal.timeout(10000)}).catch(() => null);
+    return res?.ok ? new Response(await res.text(), {status: 200, headers: {'content-type': 'application/json'}}) : json(502, {message: 'Couldn’t reach that avatar source just now.'});
+  }
   try {
     const method = init.method ?? 'GET', got = reply(method, path, init.body ? JSON.parse(init.body) : {}, init.headers?.['x-as'] ?? '');
     if (method !== 'GET') save();

@@ -8,6 +8,9 @@
   "scripts": {
     "dev": "vite --host 127.0.0.1",
     "build": "vite build",
+    "dev:site": "vite --host 127.0.0.1 --mode site",
+    "build:site": "vite build --mode site",
+    "deploy:site": "npm run build:site && wrangler pages deploy site/dist --project-name aiohub --branch main",
     "typecheck": "tsc --noEmit && tsc -p worker",
     "db:migrations:apply": "wrangler d1 migrations apply DB --remote",
     "deploy": "npm run db:migrations:apply && wrangler deploy",

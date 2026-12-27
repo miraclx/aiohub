@@ -79,6 +79,28 @@ stops the database walking the hub’s rows in time order), or, when reading it 
 with the reason. One such query on every page or every minute can use up the Free plan’s 5,000,000 rows read in a day
 (learned:D-CO-3).
 
+## The public site
+
+The landing page and the preview have a site of their own, apart from any hub: plain files on a static host (Cloudflare Pages),
+so a stranger looking costs no hub a request and learns no hub's address.
+
+- `site/index.html` and `site/landing.css`: the landing page. Its colours and buttons are the hub's own, copied from
+  `src/styles.css`; its pictures come from `docs/images`. It runs no script.
+- `site/preview/index.html`: the preview. It is the same site as a hub's (`src/main.tsx`), with the pretend hub always on: a meta
+  tag on the page turns it on, as `?sample` does on a hub (`src/data.ts`, `SAMPLE`). Everything the site would ask a hub is answered
+  in the browser (`src/sample/fake.ts`). The one thing it reads from elsewhere is the avatar gallery, when someone opens a Picture
+  sheet, as a hub's own page does.
+
+```sh
+npm run dev:site      # the landing at /, the preview at /preview/
+npm run build:site    # into site/dist
+npm run deploy:site   # builds, then sends site/dist to the Pages project "aiohub"
+```
+
+`public/` goes along whole: the preview shows its pictures (`/art`), and the host reads `_headers` (the same content policy as a
+hub's site) and `_redirects`. The first `deploy:site` asks to create the Pages project; its address is `aiohub.pages.dev` when that
+name is free.
+
 ## What a running copy keeps
 
 A running copy of the Worker serves many requests, and module-level maps keep things between them. Keep only answers that came
@@ -126,6 +148,7 @@ home; and no product page has a straight apostrophe.
 | Path | What it is |
 | --- | --- |
 | `src/` | The site: React and hand-written CSS. |
+| `site/` | The public site: its landing page and the preview, built as plain files (see [The public site](#the-public-site)). |
 | `worker/` | The Worker: the site’s API, the sign-in front that player apps talk to, and the code that keeps AIOStreams and AIOMetadata matching. |
 | `migrations/` | The database tables. New ones are only ever added. |
 | `tests/` | The test parts, their stand-in servers, the check of learned.md (`learned.mjs`) and the check of the docs (`docs.mjs`). |

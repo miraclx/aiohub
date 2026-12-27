@@ -2,9 +2,11 @@
 import labels from './labels.json';
 import {newKey} from '../worker/keys.ts';
 import shipped from './collections.json';
-/* The preview (an address ending in ?sample): this same site with a pretend hub behind it. Only src/live.ts and the one bar in
+/* The preview: this same site with a pretend hub behind it, at an address ending in ?sample, or on the public site's preview page
+   (site/preview/index.html, built with `npm run build:site`), which says so in a meta tag. Only src/live.ts and the one bar in
    src/App.tsx read this; no page does. */
-export const SAMPLE = new URLSearchParams((globalThis as {location?: {search: string}}).location?.search ?? '').has('sample');
+const page = globalThis as {location?: {search: string}; document?: {querySelector: (what: string) => unknown}};
+export const SAMPLE = new URLSearchParams(page.location?.search ?? '').has('sample') || !!page.document?.querySelector('meta[name="aiohub-preview"]');
 export type Level = 'hub' | 'group' | 'own';
 /* A folder of a shared collection, known by its picture. `hidden`: kept in its place, and not sent to the apps. */
 export interface Cover {title: string; image: string; hidden?: boolean}

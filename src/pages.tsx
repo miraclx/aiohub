@@ -18,7 +18,7 @@ import {GroupOrder, Grip, HomeEditor, moved} from './home';
 import type {AppRowsRead} from './home';
 import {Catalogs, DailyLimit, ForYouEditor, HomeHint, NumberField, PlaybackEditor, SourcesEditor} from './settings';
 import type {EditorProps} from './settings';
-import {addPasskey, beAs, busyBar, busyLine, canPasskey, hubCode, leave, leaveAs, outside, passkeyOffer, picture, resetIn, usePasskey} from './live';
+import {addPasskey, beAs, busyBar, busyLine, canPasskey, hubCode, leave, leaveAs, outside, own, passkeyOffer, picture, resetIn, usePasskey} from './live';
 import type {Live} from './live';
 import {offered, open as openBackup, seal as sealBackup, strong} from './backup';
 import type {Backup} from './backup';
@@ -166,14 +166,14 @@ interface PackData {packs: AvatarPack[]; failed: string[]; sources: number; read
 const sourceNames = new Map<string, string>();
 async function readSource(url: string) {
   try {
-    const res = await fetch(`${AVATAR_PACKS_URL}?url=${encodeURIComponent(url)}`, {signal: AbortSignal.timeout(15000)});
+    const res = await own(`${AVATAR_PACKS_URL}?url=${encodeURIComponent(url)}`, {signal: AbortSignal.timeout(15000)});
     const manifest = res.ok ? readManifest(await res.text(), url) : null;
     if (manifest) sourceNames.set(url, manifest.name);
     return {url, manifest};
   } catch {return {url, manifest: null};}
 }
 async function loadPacks(): Promise<PackData> {
-  const listed = await fetch(`${AVATAR_PACKS_URL}/sources`, {signal: AbortSignal.timeout(15000)});
+  const listed = await own(`${AVATAR_PACKS_URL}/sources`, {signal: AbortSignal.timeout(15000)});
   if (!listed.ok) throw new Error('packs');
   const got = await listed.json().catch(() => null) as {sources?: unknown} | null;
   const sources = Array.isArray(got?.sources) ? got.sources.filter((one): one is string => typeof one === 'string') : [];
@@ -2288,7 +2288,7 @@ function AvatarPacks({hub, update, toast}: {hub: Hub; update: PageProps['update'
     let address = typed; try {address = new URL(typed).href;} catch {/* isAvatarUrl read it */}
     if (sources.includes(address)) throw new Error('That source is already on the list.');
     let res: Response;
-    try {res = await fetch(`${AVATAR_PACKS_URL}?url=${encodeURIComponent(address)}`, {signal: AbortSignal.timeout(15000)});} catch {throw new Error('Couldn’t read that address just now.');}
+    try {res = await own(`${AVATAR_PACKS_URL}?url=${encodeURIComponent(address)}`, {signal: AbortSignal.timeout(15000)});} catch {throw new Error('Couldn’t read that address just now.');}
     if (!res.ok) {const got = await res.json().catch(() => null) as {message?: unknown} | null; throw new Error(typeof got?.message === 'string' ? got.message : 'Couldn’t read that address just now.');}
     const read = readManifest(await res.text().catch(() => ''), address);
     if (!read) throw new Error('No avatar packs were found there. A source is a packs.json list of packs, each with pictures.');
@@ -3027,7 +3027,7 @@ export function TvGate({live, toast, hub, person, tv, given}: {live: Live; toast
     </fieldset>
     {!!circle && <p className="muted small">The device signs in as {whoName} through {circleChoices.find(item => item.id === circle)?.name}. They can switch to other people in it inside the app, with their PINs.</p>}
   </>;
-  if (done) return <div className="setup stack gate center"><h1>Device approved</h1><p className="muted">It signs in as {done} in a few seconds.</p><a className="link" href="/">Go to the hub</a></div>;
+  if (done) return <div className="setup stack gate center"><h1>Device approved</h1><p className="muted">It signs in as {done} in a few seconds.</p><a className="link" href={SAMPLE ? `${location.pathname}${location.search.includes('sample') ? '?sample' : ''}#/` : '/'}>Go to the hub</a></div>;
   if (!code) return <form className="setup stack gate" onSubmit={event => {event.preventDefault(); setCode(typed);}}>
     <h1>Sign in a device</h1><p className="muted">Choose Quick Connect in the app, then type the code it shows.</p>
     <label htmlFor="tv-code">Code from the device</label><input id="tv-code" inputMode="numeric" maxLength={6} placeholder="6-digit code" autoFocus value={typed} onChange={event => setTyped(event.target.value.replace(/\D/g, ''))}/>

@@ -1,0 +1,107 @@
+/* The public site's landing page (site/index.html). Its colours, type and buttons are the hub's own (src/styles.css: :root and the
+   light theme, .primary, .ghost, .card), copied here so the page loads none of the site's other styles. Light or dark follows the
+   device. Phone first: one column, then two from a tablet's width. */
+:root {
+  --bg: #0d0e12; --surface: #16181f; --raised: #1e212b; --line: #2a2e3a;
+  --text: #f1f0ec; --muted: #9a9daa; --accent: #a58bff; --accent-ink: #120a2b;
+  --radius: 16px; --tap: 44px;
+  color-scheme: dark light;
+}
+@media (prefers-color-scheme: light) {
+  :root { --bg: #f5f4f0; --surface: #ffffff; --raised: #ebe9e3; --line: #d9d6cd; --text: #1b1c20; --muted: #62656f; --accent: #6849d6; --accent-ink: #ffffff; }
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.5 ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; -webkit-font-smoothing: antialiased; }
+h1, h2, h3, p, figure, ol, ul { margin: 0; }
+a { color: inherit; text-decoration: none; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 8px; }
+img { display: block; max-width: 100%; height: auto; }
+.muted { color: var(--muted); }
+.small { font-size: 13px; }
+.card { background: var(--surface); border-radius: var(--radius); }
+.wrap { max-width: 1080px; margin-inline: auto; padding-inline: 20px; }
+
+/* Buttons: the hub's own. */
+.primary, .ghost { display: inline-flex; align-items: center; justify-content: center; min-height: var(--tap); padding: 0 18px; border-radius: 12px; font-weight: 650; white-space: nowrap; }
+.primary { background: var(--accent); color: var(--accent-ink); }
+.primary:hover { filter: brightness(1.07); }
+.ghost { background: var(--raised); color: var(--text); font-weight: 550; }
+.ghost:hover { background: var(--line); }
+.big { min-height: 52px; font-size: 17px; border-radius: 14px; padding: 0 22px; }
+.actions { display: flex; flex-wrap: wrap; gap: 10px; }
+
+/* The bar along the top: the name, then the preview, the docs and the code. */
+.top { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-top: max(18px, env(safe-area-inset-top)); padding-bottom: 10px; }
+.brand { display: flex; align-items: center; gap: 10px; font-weight: 700; letter-spacing: -0.01em; font-size: 18px; }
+.logo { width: 26px; height: 26px; flex: none; }
+.logo-tile { fill: var(--accent); }
+.logo-ink { fill: var(--accent-ink); stroke: var(--accent-ink); }
+.top nav { display: flex; gap: 2px; background: var(--surface); padding: 4px; border-radius: 999px; }
+.top nav a { display: inline-flex; align-items: center; gap: 6px; padding: 7px 12px; border-radius: 999px; color: var(--muted); font-size: 14px; font-weight: 550; }
+.top nav a:hover { background: var(--raised); color: var(--text); }
+.top nav .gh svg { width: 16px; height: 16px; }
+@media (max-width: 420px) { .top nav .gh span { display: none; } }
+
+/* The opening: what it is, the two ways in, and a member's Home on a phone. */
+.hero { display: grid; gap: 36px; padding-top: 36px; padding-bottom: 56px; }
+.hero-text { display: grid; gap: 18px; align-content: center; }
+.eyebrow { color: var(--accent); font-weight: 650; font-size: 14px; letter-spacing: 0.02em; }
+h1 { font-size: clamp(34px, 8.5vw, 56px); line-height: 1.05; letter-spacing: -0.03em; font-weight: 750; text-wrap: balance; }
+.lead { font-size: 18px; color: var(--muted); max-width: 34em; text-wrap: pretty; }
+.hero .actions { margin-top: 4px; }
+.phone { justify-self: center; width: min(100%, 340px); aspect-ratio: 780 / 1180; overflow: hidden; border-radius: 32px; border: 1px solid var(--line); background: var(--surface); box-shadow: 0 30px 80px -30px rgb(0 0 0 / .55), 0 0 0 8px var(--surface); }
+.phone img { width: 100%; }
+@media (min-width: 860px) {
+  .hero { grid-template-columns: 1.15fr 0.85fr; gap: 56px; padding-top: 64px; padding-bottom: 40px; }
+  .phone { justify-self: end; }
+}
+
+/* Each section after it. */
+main > section { margin-bottom: 64px; }
+h2 { font-size: clamp(24px, 5vw, 30px); letter-spacing: -0.02em; font-weight: 700; margin-bottom: 8px; }
+h3 { font-size: 17px; font-weight: 650; }
+.section-lead { font-size: 17px; max-width: 36em; margin-bottom: 22px; }
+
+.points { list-style: none; padding: 0; display: grid; gap: 12px; }
+.points li { padding: 20px; display: grid; gap: 6px; align-content: start; }
+.mark { width: 28px; height: 28px; border-radius: 9px; background: color-mix(in srgb, var(--accent) 22%, transparent); margin-bottom: 6px; position: relative; }
+.mark::after { content: ''; position: absolute; inset: 9px; border-radius: 50%; background: var(--accent); }
+@media (min-width: 760px) { .points { grid-template-columns: repeat(3, 1fr); } }
+
+/* Pictures from the docs (docs/images), each in a frame of the hub's own dark background (the light pictures have their own), with
+   one line under it. On a phone one under another; wider, the tall one beside the other two. */
+.shots { display: grid; gap: 12px; margin-top: 18px; }
+.shot { overflow: hidden; display: flex; flex-direction: column; }
+.shot .frame { background: #0d0e12; display: grid; place-items: center; }
+.shot img { width: 100%; }
+.shot.small-shot img { max-width: 420px; }
+.shot.tall .frame { position: relative; overflow: hidden; aspect-ratio: 780 / 1000; -webkit-mask-image: linear-gradient(to bottom, #000 82%, transparent); mask-image: linear-gradient(to bottom, #000 82%, transparent); }
+.shot.tall img { position: absolute; top: 0; left: 0; height: auto; }
+.shot figcaption { padding: 12px 16px 14px; font-weight: 600; font-size: 15px; }
+@media (prefers-color-scheme: light) { .shot.wide .frame { background: var(--bg); } }
+@media (min-width: 760px) {
+  .shots { grid-template-columns: 2fr 1fr; }
+  .shot.wide { grid-column: 1; grid-row: 1; }
+  .shot.small-shot { grid-column: 1; grid-row: 2; }
+  .shot.small-shot .frame { flex: 1; }
+  .shot.tall { grid-column: 2; grid-row: 1 / span 2; }
+  .shot.tall .frame { flex: 1; aspect-ratio: auto; min-height: 320px; }
+}
+
+/* Running your own: three steps and the guide. */
+.run-card { padding: 24px 20px; display: grid; gap: 14px; }
+.steps { list-style: none; padding: 0; display: grid; gap: 14px; counter-reset: step; margin: 6px 0 4px; }
+.steps li { counter-increment: step; display: grid; grid-template-columns: 32px 1fr; column-gap: 12px; }
+.steps li::before { content: counter(step); grid-row: span 2; width: 32px; height: 32px; border-radius: 50%; background: var(--raised); display: grid; place-items: center; font-weight: 650; font-size: 14px; }
+.steps strong { font-weight: 650; }
+@media (min-width: 760px) {
+  .run-card { padding: 36px; }
+  .steps { grid-template-columns: repeat(3, 1fr); gap: 20px; }
+}
+
+.foot { display: grid; gap: 10px; padding-top: 24px; padding-bottom: max(40px, env(safe-area-inset-bottom)); border-top: 1px solid var(--line); }
+.foot p { max-width: 60em; }
+.foot-links { display: flex; flex-wrap: wrap; gap: 6px 18px; }
+.foot-links a { color: var(--text); font-weight: 550; }
+.foot-links a:hover, .top nav a:hover { text-decoration: none; }
