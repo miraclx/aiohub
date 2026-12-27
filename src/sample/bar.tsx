@@ -19,6 +19,6 @@ export default function Bar({toast, onReset}: {toast: (text: string) => void; on
     document.addEventListener('click', stop, true);
     return () => document.removeEventListener('click', stop, true);
   }, [toast]);
-  // The titles and their posters are real: credited, as the posters come from Better Posters and TMDB.
-  return <p className="preview-bar">Preview with sample data. Nothing here is saved or sent anywhere. Posters from <a className="link" href="https://btttr.cc" target="_blank" rel="noreferrer">Better Posters</a> and <a className="link" href="https://www.themoviedb.org" target="_blank" rel="noreferrer">TMDB</a>. <button type="button" className="link" onClick={() => {reset(); onReset();}}>Reset</button></p>;
+  // What it is, and nothing more (the owner, 27 Dec: "just preview with sample data"). The posters' credit is in the site's footer.
+  return <p className="preview-bar">Preview with sample data. Nothing here is saved or sent anywhere. <button type="button" className="link" onClick={() => {reset(); onReset();}}>Reset</button></p>;
 }

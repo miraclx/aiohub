@@ -4140,7 +4140,7 @@ await nobody.getByText('It signs in as Ada Two in a few seconds.', {exact: true}
   const said = text => toast(sample).filter({hasText: text}).waitFor(), rowSwitch = name => sample.getByRole('switch', {name: `Show ${name} on Home`});
   await at('/'); await sample.getByText('Add someone to Family').waitFor();
   // The bar says what this is, credits the posters and offers Reset, and nothing else: the people are on the page to open.
-  assert.equal((await sample.locator('.preview-bar').innerText()).replace(/\s+/g, ' ').trim(), 'Preview with sample data. Nothing here is saved or sent anywhere. Posters from Better Posters and TMDB. Reset');
+  assert.equal((await sample.locator('.preview-bar').innerText()).replace(/\s+/g, ' ').trim(), 'Preview with sample data. Nothing here is saved or sent anywhere. Reset');
   assert.deepEqual(await sample.locator('.preview-bar a').evaluateAll(links => links.map(link => link.href)), ['https://btttr.cc/', 'https://www.themoviedb.org/']);
   // The preview shows the manager's view, so the Sponsor link is there as a manager sees it.
   await credit(sample, true);
