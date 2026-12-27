@@ -866,6 +866,43 @@ notifications, GR the source graph, AD stream addons, TS the test suite, VR the 
   episode whose id names no season, that its season's list does not hold, or whose show's seasons or years these do not give.
 - Code: `worker/front.ts` (factsFor, packedKind), `worker/versions.ts` (episodeFacts, airedYears)
 
+### L-CO-05 A look that finds nothing reads everything it could have found
+- Tags: cost, database
+- Seen: prod read about 2.4 million rows on 27 Dec at 18 people, about 130,000 a person, where 8 Dec's fixes had left about 37,000
+  (L-CO-02, L-CO-03). The Status statement was no longer it (749 rows a look, from 3,292 on 10 Dec). Three reads that grow with the
+  hub, each read far more than it returned:
+  - **When an app that stopped reporting last sent a report** (api.ts, silentQuery): `max(s.updated)` over sittings by hub, person and
+    device was read by sittings_recent (hub, updated), the hub's sittings newest first until one was that app's. For an app that never
+    sent one, that is every sitting of the hub, and twice a look (the column and the HAVING each ask it). On 27 Dec one person's Mac
+    played on three days without a report: 1,840 rows a look on prod, on each Status page, each member's page and each Needs a look,
+    425 a day, about 507,000 rows, a quarter of the day. It allowed itself the walk (tests/plans.mjs, HUB_WIDE) on the reasoning that it
+    stops at that app's last report, which holds only for an app that sent one lately. On 26 Dec, before the Mac, it was 419 rows a look.
+  - **Each person's share of kept copies** (kept.ts, keep): how many people kept anything lately was counted in the SQL of four
+    statements of every copy written, every person's kept_people row each time: 19 rows a statement at 18 people, about 90,000 a day,
+    growing as people times their writes.
+  - **Whether someone is watching together** (together.ts, sessionOf), on every play report: every session they were ever in, by
+    together_people (hub, person), then each session: 26 rows for someone in 13, about 60,000 a day, growing with every session (kept
+    180 days).
+  The rest is spread: what someone has seen, worked out again for every For you and Recommended row an app asks for (about 250 rows
+  a row, 2,000 rows asked a day: about 470,000 rows, the largest left); a circle TV's sign-in read on every request it makes (7 rows,
+  12,000 a day); trimming the kept copies of the three people at their 8 MB (70 rows a write).
+- Evidence: Cloudflare's d1QueriesAdaptiveGroups for 10, 22, 26 and 27 Dec (rows read and calls by statement); each statement run on prod
+  read-only (`wrangler d1 execute --remote`, SELECT and EXPLAIN QUERY PLAN alone), with the changed form beside it; a local bench of prod's
+  shape on 27 Dec (18 people, 450 plays, 729 sittings, 681 fetches, 13 sessions, an app that never reported), on the test Worker's own
+  count of each statement (worker/reads.ts), before (48a89497) and after: the manager's page 2,363 rows to 904, a member's 957 to 788,
+  Needs a look 2,021 to 563, the session look 28 to 1, a kept write's small delete 19 to 0 and its trim 22 to 4. With four times the
+  history: 6,635 to 852, 1,059 to 830, 6,304 to 522, 106 to 1. The same app found stopping, each time. Kept privately.
+- Confidence: measured (prod's counts and plans; the local bench, Miniflare's D1).
+- Led to: migration 0123 (sittings_device: hub, person, device), so the app's own sittings are read, `max(+s.updated)` keeping the
+  database off the time index; a member's own page reads their fetches by their own key; its HUB_WIDE reason gone (tests/plans.mjs).
+  Each running copy counts the people keeping copies once in ten minutes and binds their share as a number. The session look starts from
+  the hub's sessions begun in the last 32 hours (together_hub), then whether they are in each by its key. About 550,000 rows a day less
+  at 27 Dec's use, leaving about 100,000 a person. Left, for the owner to weigh: what someone has seen kept between the rows of one Home's
+  opening (a row could then lag an unwatch or a download by up to a minute), a circle TV's sign-in kept as other apps' are, and trimming
+  kept copies a little below the most so the next writes need not.
+- Code: `worker/api.ts` (silentQuery), `migrations/0123_sittings_device.sql`, `worker/kept.ts` (keepersOf, shareOf, keep),
+  `worker/together.ts` (sessionOf), `tests/plans.mjs` (HUB_WIDE), `tests/api.test.mjs`
+
 ### D-CO-1 The hub's daily budget is a cap
 - Decided: 7 Dec, by the owner.
 - Reason: the budget only sized each person's share, and shares may add up past 100% on purpose, so nothing held the hub's own

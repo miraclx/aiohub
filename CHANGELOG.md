@@ -4,6 +4,9 @@ Newest first. Dates are the commit dates on `main`.
 
 ## 2026-12-27
 
+- **Your hub reads far less of its database each day.** An app that stops sending your progress no longer makes every Status page,
+  member’s page and Needs a look read the whole hub’s watching, and kept copies and watching together read only what is theirs. On the
+  author’s hub that is about a quarter of a day’s reads, which keeps a busy day well inside Cloudflare’s free plan. learned:L-CO-05.
 - **Recommendations, said as such.** A daily row’s sheet now reads “This row takes one of the day’s best recommendations for you”, and
   **Background work** speaks of each day’s recommendations and of the daily rows being worked out.
 - **Plainer words.** Each playable file an app lists is a **stream**; the servers are the **Home server** and the **Stream server**;

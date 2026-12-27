@@ -3422,7 +3422,9 @@ test('every answer of the database is counted as the plan counts it: the day’s
    the same device's opens around it alone, the fetches since a time alone. A person with many sittings and fetches costs the
    Activity page and Needs a look a few dozen rows, not every row of theirs for each fetch (7 Dec 2026: the day's largest reads). What
    is interest is as before: a file read with its play heard is not; a whole read with no play is a download; a long read with no
-   report a play the app did not report. */
+   report a play the app did not report. And an app that never sent a report, with plays it did not report on three days of the week
+   (Needs a look's "isn't sending your progress"), is asked when it last sent one by its own sittings (migration 0123): the hub's
+   newest first read every sitting of the hub for it, twice a look (27 Dec 2026, a quarter of prod's reads: learned:L-CO-05). */
 test('whether a fetch is interest is read by index: a few dozen rows for someone with hundreds of sittings and fetches, the same answers', async () => {
   const hubId = sql('SELECT id FROM hubs')[0].id, now_ = Math.floor(Date.now() / 1000), guid = n => `${String(n).padStart(8, '0')}-aaaa-bbbb-cccc-ddddeeeeffff`, bare = n => guid(n).replace(/-/g, '');
   const sittings = Array.from({length: 300}, (_, n) => `('${hubId}', 'ada', '${guid(1000 + n % 40)}', ${now_ - 86400 * (n % 150) - 5000}, 'Test · Den', 1200, 0, 0, 0, ${now_ - 86400 * (n % 150) - 3000}, '0-1200')`);
@@ -3430,15 +3432,18 @@ test('whether a fetch is interest is read by index: a few dozen rows for someone
   // Heard: a sitting of that title (as a sitting names it, dashed and in capitals) ten minutes after the file was read. A download: read
   // whole, nothing heard. Not reported: read 12 times over 20 minutes, nothing heard.
   const at = now_ - 3 * 86400, row = (n, title, reads, whole, span) => `('${hubId}', 'ada', '${bare(n)}', 'Test · Den', ${at - n}, ${at - n + span}, '${title}', 'Movie', 0, 0, ${reads}, ${whole})`;
+  // The app that never sent a report: a play on each of three days of the week, each read 12 times over 20 minutes.
+  const unsaid = [1, 2, 4].map(day => `('${hubId}', 'ada', '${bare(3000 + day)}', 'Test · Attic', ${now_ - day * 86400 - 5000}, ${now_ - day * 86400 - 3800}, 'Attic ${day}', 'Movie', 0, 0, 12, 0)`);
   sql(`INSERT INTO sittings (hub, person, item, started, device, position, playing, paused, since, updated, parts) VALUES ${sittings.join(', ')}, ('${hubId}', 'ada', '${guid(1).toUpperCase()}', ${at - 1 + 600}, 'Test · Den', 1200, 0, 0, 0, ${at + 1800}, '0-1200');
-    INSERT INTO fetches (hub, person, item, device, at, last, title, detail, asked, opened, reads, whole) VALUES ${fetches.join(', ')}, ${row(1, 'Heard Here', 1, 1, 5)}, ${row(2, 'Taken Whole', 1, 1, 5)}, ${row(3, 'Played Unsaid', 12, 0, 1200)}`);
+    INSERT INTO fetches (hub, person, item, device, at, last, title, detail, asked, opened, reads, whole) VALUES ${fetches.join(', ')}, ${row(1, 'Heard Here', 1, 1, 5)}, ${row(2, 'Taken Whole', 1, 1, 5)}, ${row(3, 'Played Unsaid', 12, 0, 1200)}, ${unsaid.join(', ')}`);
   try {
     await idle(); await readsLog();
     const seen = (await owner('GET', '/api/activity')).body, mine = list => (list ?? []).filter(one => one.person === 'ada' && ['Heard Here', 'Taken Whole', 'Played Unsaid'].includes(one.title)).map(one => one.title);
     assert.deepEqual([mine(seen.downloads), mine(seen.unreported)], [['Taken Whole'], ['Played Unsaid']]);
-    assert.equal((await owner('GET', '/api/state')).status, 200); await idle();
+    const state = await owner('GET', '/api/state'); assert.equal(state.status, 200); await idle();
+    assert.deepEqual(state.body.hub.people.find(one => one.id === 'ada').silent?.find(one => one.device === 'Test · Attic'), {device: 'Test · Attic', since: null});
     const log = await readsLog(), of = start => log.filter(one => one.sql.startsWith(start));
-    const activity = of('SELECT f.person, f.item, f.at, f.last, f.reads'), silent = of('SELECT f.person, f.device, (SELECT max(s.updated)');
+    const activity = of('SELECT f.person, f.item, f.at, f.last, f.reads'), silent = of('SELECT f.person, f.device, (SELECT max(+s.updated)');
     assert.ok(activity.length && silent.length, JSON.stringify(log.map(one => one.sql.slice(0, 60))));
     for (const one of [...activity, ...silent]) assert.ok(one.read < 80, `${one.read} rows: ${one.sql.slice(0, 120)}`);
   } finally {sql(`DELETE FROM sittings WHERE hub = '${hubId}' AND person = 'ada' AND lower(item) LIKE '%-aaaa-bbbb-cccc-ddddeeeeffff'; DELETE FROM fetches WHERE hub = '${hubId}' AND person = 'ada' AND item LIKE '%aaaabbbbccccddddeeeeffff'`);}

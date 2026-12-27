@@ -26,6 +26,26 @@ kept as it is written. The "after" row is worked out from the 7 December stateme
 database (Miniflare's, the same engine) after the change; the first days after a deploy will say what it really is. The Worker counts
 its own reads now and Today (under Hub, Status) says the day's so far; past 70% it is a Needs a look line and a notification.
 
+**Late December, at 18 people:** 1.1 to 3 million rows read most days, about 130,000 a person, and 5,476,250 on 22 December, past the
+Free plan's 5,000,000 (two hours of errors that evening; migration 0106 put it right that night: learned:D-CO-3). On 27 December three
+reads that grow with the hub were a quarter of the day (learned:L-CO-05): when an app that stopped reporting last sent a report, which
+read every sitting of the hub for an app that never sent one, on each Status page, member's page and Needs a look (about 507,000 rows);
+how many people keep copies, counted inside every kept copy's writes (about 90,000); and whether someone is watching together, which
+read every session they were ever in on each play report (about 60,000). Each now reads by its own key or is counted once a few minutes
+by each running copy: about 550,000 rows a day less, leaving about 1.85 million at 27 December's use, about 100,000 a person
+(estimated). On a local copy of the hub as it was, rows read before / after:
+
+| | 27 Dec's history | Four times as much |
+| --- | --- | --- |
+| The manager's Status page | 2,363 / 904 | 6,635 / 852 |
+| A member's own page | 957 / 788 | 1,059 / 830 |
+| Needs a look | 2,021 / 563 | 6,304 / 522 |
+| A play report's look for a session together | 28 / 1 | 106 / 1 |
+| A kept copy written (its small delete and trim) | 41 / 4 | the same |
+
+The largest left is what someone has seen, worked out again for every For you and Recommended row an app asks for: about 250 rows a
+row, about 470,000 a day. At about 100,000 rows a person a day, the Free plan's rows read run out at about 50 people on a typical day.
+
 Kept copies of Homes (since 4 December) are in these. Each person keeps 8 MB at the most, less when many people use the hub: all
 copies together never pass 300 MB (`KEPT_MB`) of the database's 500, the ones used longest ago going first. The Genres folders the
 hub makes are about 75 calls out a day (48 lists, and some 180 TMDB pages a week), about 50 rows written a day, and one row read each

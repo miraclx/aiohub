@@ -78,6 +78,21 @@ const REFRESH = 6 * 3_600_000, FOUND = 86_400_000, DOWN_COPIES = 60, DOWN_SHARE 
 export const keeping = (env: Env) => env.KEPT !== 'off';
 /* SITE: the most the whole site keeps (KEPT_MB, else 300 MB of the database's 500). */
 const siteOf = (env: Env) => (Number(env.KEPT_MB) > 0 ? Number(env.KEPT_MB) : 300) * 1_000_000;
+/* How many people of a hub kept or moved anything in the last AGE, among whom SITE is shared out: read by each running copy once in
+   KEEPERS, not in each write's statements, where it read every person's row of the hub once a statement, four statements a copy
+   written (27 Dec 2026, prod's 18 people: about 90,000 rows a day, and growing as people times their writes: learned:L-CO-05). The
+   number moves only as someone starts or stops using the hub, and the whole site's bytes are still seen to (prune). */
+const keepers = new Map<string, {n: number; at: number}>(), KEEPERS = 10 * 60_000;
+async function keepersOf(env: Env, hub: string) {
+  const had = keepers.get(hub), time = Date.now();
+  if (had && had.at > time - KEEPERS) return had.n;
+  const n = (await env.DB.prepare("SELECT count(*) AS n FROM kept_people WHERE hub = ? AND person != '' AND max(moved, made) > ?").bind(hub, time - AGE).first<{n: number}>())?.n ?? 0;
+  if (keepers.size > 1000) keepers.clear();
+  keepers.set(hub, {n, at: time});
+  return n;
+}
+/* One person's share of SITE (a `part` of it, for pages past Home), and no more than `most`: in whole bytes, as the database divided it. */
+const shareOf = (env: Env, among: number, most: number, part: number) => Math.min(most, Math.trunc(Math.trunc(siteOf(env) / part) / Math.max(1, among)));
 const bareId = (id: string) => id.replace(/-/g, '').toLowerCase(), dashed = (id: string) => id.replace(/^(.{8})(.{4})(.{4})(.{4})/, '$1-$2-$3-$4-');
 
 /* ---------- which requests ---------- */
@@ -307,13 +322,15 @@ export async function keep(env: Env, ticket: Ticket, was: Look, asked: number, t
   // The same answer: said to be still so. A page past Home, only once it is REFRESH old (one write, not one an open), or when their
   // server had said there is no such thing (missing): that is over.
   if (had && was.same && had.hash === hash) return kind && had.at > asked - REFRESH && !had.gone ? [] : [env.DB.prepare('UPDATE kept SET at = max(at, ?4), used = max(used, ?5), doubt = 0, gone = 0, acts = ?9 WHERE hub = ?1 AND person = ?2 AND id = ?3 AND setup = ?6 AND lim = ?7 AND hash = ?8').bind(hub, person, id, asked, at, was.setup, was.lim, hash, ticket.acts ? 1 : 0)];
-  // What one person may keep (their share of the site's bytes, SITE among those who did something lately; a third of it for pages past Home).
-  const share = (most: number, site: number, since: number, part: number) => `min(?${most}, ?${site} / ${part} / max(1, (SELECT count(*) FROM kept_people WHERE hub = ?1 AND person != '' AND max(moved, made) > ?${since})))`, part = kind ? DOWN_SHARE : 1, most = kind ? EACH_PERSON / DOWN_SHARE : EACH_PERSON;
+  // What one person may keep (their share of the site's bytes, SITE among those who did something lately; a third of it for pages past Home):
+  // for this copy (`mine`), for their copies of Home (`home`) and for their pages past Home (`down`).
+  const part = kind ? DOWN_SHARE : 1, most = kind ? EACH_PERSON / DOWN_SHARE : EACH_PERSON, among = await keepersOf(env, hub);
+  const mine = shareOf(env, among, most, part), home = shareOf(env, among, EACH_PERSON, 1), down = shareOf(env, among, most, DOWN_SHARE);
   // Not when the setup was saved meanwhile, or a list went (void), or they left; and never over one asked for later.
-  return [env.DB.prepare(`INSERT INTO kept (hub, person, id, ask, app, own, views, setup, lim, v, at, used, hash, titles, doubt, body, lib, down, acts) SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, 0, ?15, ?16 != '' AND EXISTS (SELECT 1 FROM kept v WHERE v.hub = ?1 AND v.person = ?2 AND v.views = 1 AND v.app = ?5 AND v.ask NOT LIKE '%Limit=%' AND v.ask NOT LIKE '%StartIndex=%' AND instr(v.body, ?16) > 0), ?20, ?21
-      WHERE octet_length(?15) <= ${share(17, 18, 19, part)} AND EXISTS (SELECT 1 FROM people WHERE hub = ?1 AND id = ?2) AND EXISTS (SELECT 1 FROM secrets s WHERE s.hub = ?1 AND s.owner = ?2 AND s.kind = 'aiom' AND ${SETUP} = ?8) AND NOT EXISTS (SELECT 1 FROM kept_people WHERE hub = ?1 AND person IN (?2, '') AND void >= ?11)
+  return [env.DB.prepare(`INSERT INTO kept (hub, person, id, ask, app, own, views, setup, lim, v, at, used, hash, titles, doubt, body, lib, down, acts) SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, 0, ?15, ?16 != '' AND EXISTS (SELECT 1 FROM kept v WHERE v.hub = ?1 AND v.person = ?2 AND v.views = 1 AND v.app = ?5 AND v.ask NOT LIKE '%Limit=%' AND v.ask NOT LIKE '%StartIndex=%' AND instr(v.body, ?16) > 0), ?18, ?19
+      WHERE octet_length(?15) <= ?17 AND EXISTS (SELECT 1 FROM people WHERE hub = ?1 AND id = ?2) AND EXISTS (SELECT 1 FROM secrets s WHERE s.hub = ?1 AND s.owner = ?2 AND s.kind = 'aiom' AND ${SETUP} = ?8) AND NOT EXISTS (SELECT 1 FROM kept_people WHERE hub = ?1 AND person IN (?2, '') AND void >= ?11)
       ON CONFLICT (hub, person, id) DO UPDATE SET setup = excluded.setup, lim = excluded.lim, v = excluded.v, at = excluded.at, used = max(kept.used, excluded.used), hash = excluded.hash, titles = excluded.titles, doubt = 0, body = excluded.body, lib = excluded.lib, gone = 0, down = excluded.down, acts = excluded.acts WHERE excluded.at >= kept.at`)
-    .bind(hub, person, id, ticket.ask, ticket.app, ticket.own ? 1 : 0, ticket.views ? 1 : 0, was.setup, was.lim, RECIPE, asked, at, hash, titles, text, ticket.parent, most, siteOf(env), Date.now() - AGE, kind ? 1 : 0, ticket.acts ? 1 : 0),
+    .bind(hub, person, id, ticket.ask, ticket.app, ticket.own ? 1 : 0, ticket.views ? 1 : 0, was.setup, was.lim, RECIPE, asked, at, hash, titles, text, ticket.parent, mine, kind ? 1 : 0, ticket.acts ? 1 : 0),
     // Their row in kept_people with their first copy, as it stands with nothing noted yet: what the copies are made again by (DUE).
     env.DB.prepare('INSERT INTO kept_people (hub, person) SELECT ?1, ?2 WHERE EXISTS (SELECT 1 FROM kept WHERE hub = ?1 AND person = ?2 AND id = ?3) ON CONFLICT (hub, person) DO NOTHING').bind(hub, person, id),
     // Larger than their share: not kept, and one from before goes rather than be shown for days. Else the ones used longest ago, past the
@@ -322,12 +339,12 @@ export async function keep(env: Env, ticket: Ticket, was: Look, asked: number, t
     // Continue Watching, Next Up and Upcoming as whole lists stay above all (wholeList). Then pages past Home go first, before any of their Home's. (A page past Home kept already changes little in size from one answer to
     // the next: the two that read all their copies run for a new one only.) Each of those two reads their copies only when they are
     // past what they may keep, by the counts kept with their row (migration 0082; PAST): under it, none would go. (No row: it reads them.)
-    env.DB.prepare(`DELETE FROM kept WHERE hub = ?1 AND person = ?2 AND id = ?3 AND at < ?4 AND ?5 > ${share(6, 7, 8, part)}`).bind(hub, person, id, asked, bytes.byteLength, most, siteOf(env), Date.now() - AGE),
+    env.DB.prepare('DELETE FROM kept WHERE hub = ?1 AND person = ?2 AND id = ?3 AND at < ?4 AND ?5 > ?6').bind(hub, person, id, asked, bytes.byteLength, mine),
     ...(kind && had ? [] : [env.DB.prepare(`DELETE FROM kept WHERE hub = ?1 AND person = ?2 AND id IN (SELECT id FROM (SELECT id, row_number() OVER w AS n, sum(size) OVER (w ROWS UNBOUNDED PRECEDING) AS total
-      FROM (SELECT k.id, k.used, k.at, k.down, octet_length(k.body) AS size, CASE WHEN k.id = ?6 THEN 1 WHEN k.used > ?8 THEN 0 ELSE 2 END AS rank, ${wholeList('k')} AS whole FROM ${PAST} WHERE k.hub = ?1 AND k.person = ?2 AND (c.person IS NULL OR NOT (c.copies <= ?3 AND c.bytes <= ${share(4, 5, 7, 1)}))) WINDOW w AS (ORDER BY whole DESC, down, rank, used DESC, at DESC, id)) WHERE (n > ?3 OR total > ${share(4, 5, 7, 1)}))`).bind(hub, person, COPIES, EACH_PERSON, siteOf(env), id, Date.now() - AGE, Date.now() - RECENT)]),
+      FROM (SELECT k.id, k.used, k.at, k.down, octet_length(k.body) AS size, CASE WHEN k.id = ?5 THEN 1 WHEN k.used > ?6 THEN 0 ELSE 2 END AS rank, ${wholeList('k')} AS whole FROM ${PAST} WHERE k.hub = ?1 AND k.person = ?2 AND (c.person IS NULL OR NOT (c.copies <= ?3 AND c.bytes <= ?4))) WINDOW w AS (ORDER BY whole DESC, down, rank, used DESC, at DESC, id)) WHERE (n > ?3 OR total > ?4))`).bind(hub, person, COPIES, home, id, Date.now() - RECENT)]),
     // And of the pages past Home, at most DOWN_COPIES and a third of the share: whole lists first (wholeList), then this one, then the ones used last.
     ...(kind && !had ? [env.DB.prepare(`DELETE FROM kept WHERE hub = ?1 AND person = ?2 AND down = 1 AND id IN (SELECT id FROM (SELECT id, row_number() OVER w AS n, sum(size) OVER (w ROWS UNBOUNDED PRECEDING) AS total
-      FROM (SELECT k.id, k.used, k.at, octet_length(k.body) AS size, ${wholeList('k')} AS whole FROM ${PAST} WHERE k.hub = ?1 AND k.person = ?2 AND k.down = 1 AND (c.person IS NULL OR NOT (c.down_copies <= ?3 AND c.down_bytes <= ${share(4, 5, 7, DOWN_SHARE)}))) WINDOW w AS (ORDER BY whole DESC, id != ?6, used DESC, at DESC, id)) WHERE (n > ?3 OR total > ${share(4, 5, 7, DOWN_SHARE)}))`).bind(hub, person, DOWN_COPIES, most, siteOf(env), id, Date.now() - AGE)] : [])];
+      FROM (SELECT k.id, k.used, k.at, octet_length(k.body) AS size, ${wholeList('k')} AS whole FROM ${PAST} WHERE k.hub = ?1 AND k.person = ?2 AND k.down = 1 AND (c.person IS NULL OR NOT (c.down_copies <= ?3 AND c.down_bytes <= ?4))) WINDOW w AS (ORDER BY whole DESC, id != ?5, used DESC, at DESC, id)) WHERE (n > ?3 OR total > ?4))`).bind(hub, person, DOWN_COPIES, down, id)] : [])];
 }
 /* Their server says there is no such thing (a 404, as it does of every row in some of its outages) of something kept: noted, and the
    copy stands in. Let go once it is gone for good: a library no longer among their libraries, as they answered since it was kept; or
@@ -574,7 +591,7 @@ export async function keptLists(env: Env, hub: string, person: string, time = Da
   return out;
 }
 /* The tests change the database behind the Worker's back (tests/entry.ts). */
-export const forgetKept = () => {under.clear(); checking.clear(); told.clear(); spots.clear(); noted.clear(); openedAt.clear(); movedHere.clear(); flying.clear(); ends.clear(); deadUntil = 0; wroteAt = 0;};
+export const forgetKept = () => {keepers.clear(); under.clear(); checking.clear(); told.clear(); spots.clear(); noted.clear(); openedAt.clear(); movedHere.clear(); flying.clear(); ends.clear(); deadUntil = 0; wroteAt = 0;};
 
 /* ---------- made again behind: a cron step ---------- */
 /* Whose copies are due: something of theirs moved, or their setup was saved, since they were last made again (kept_people.made,

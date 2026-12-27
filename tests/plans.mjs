@@ -122,7 +122,6 @@ export const HUB_WIDE = [
   [/^DELETE FROM pick_days WHERE hub IN \(SELECT id FROM hubs\) AND day < \?$/, 'pick_days', "once a day (worker/forget.ts): each hub's days of picks past 60, a row a person a day: 234 rows"],
   [/^DELETE FROM together_plays WHERE hub IN \(SELECT id FROM hubs\) AND started < \?$/, 'together_plays', "once a day (worker/forget.ts): each hub's plays together past 180 days: 38 rows"],
   [/^DELETE FROM together_people WHERE hub IN \(SELECT id FROM hubs\) AND invited < \?$/, 'together_people', "with the one above: each hub's sessions' people past 180 days: 26 rows"],
-  [/^SELECT f\.person, f\.device, \(SELECT max\(s\.updated\) FROM sittings s /, 'sittings', "an app that stopped reporting (worker/api.ts, silentQuery): its last report is looked for only for an app with plays it did not report on 3 days of the week, the hub's sittings newest first back to that device's last one; by the person's own sittings it would read every one of theirs each time (tests/api.test.mjs holds it under 80 rows for someone with hundreds)"],
   [/^SELECT o\.person AS id, count\(DISTINCT m\.together\) AS times FROM together_plays m /, 'together_people', "a year in review, once a person a year (worker/year.ts): whom they watched with most"],
 ];
 /* Each read of every row of one hub of a growing table that has no reason here (HUB_SMALL, HUB_WIDE), as one line as wholeOf's. The

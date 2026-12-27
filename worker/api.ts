@@ -445,11 +445,17 @@ const owedQuery = (env: Env, hub: string, person: string | null) => env.DB.prepa
    and waiting for three days says nothing more. Two, not one: once can be a fluke (a long pause, L-RP-02); twice in a week is the app.
    It stands while that holds, and goes once a week passes with fewer. Said as stopping partway, not as sending nothing. */
 const SILENT_DAYS = 3, SILENT_WEEK = 7 * 86400, PARTWAY_PLAYS = 2;
-const silentQuery = (env: Env, hub: string, person: string | null, time = now()) => env.DB.prepare(`SELECT f.person, f.device, (SELECT max(s.updated) FROM sittings s WHERE s.hub = f.hub AND s.person = f.person AND s.device = f.device AND s.undone = 0 AND coalesce(s.parts, '') <> 'marked') AS heard, 0 AS partway
-  FROM fetches f WHERE f.hub = ?1 AND f.person = coalesce(?2, f.person) AND f.at > ?3 AND f.device <> '' AND f.title IS NOT NULL AND ${interestRule('?4')} AND ${PLAYED} AND NOT ${PLAYED_ON}
+/* When it last sent one is read from that app's own sittings (migration 0123, sittings_device), never the hub's newest first: for an
+   app that never sent one, that walk read every sitting of the hub, twice a look (learned:L-CO-05). A member's own page reads their
+   own fetches by their own key (fetches_person_at), not the hub's week. */
+const silentQuery = (env: Env, hub: string, person: string | null, time = now()) => {
+  const whose = person ? 'f.person = ?2' : '?2 IS NULL';
+  return env.DB.prepare(`SELECT f.person, f.device, (SELECT max(+s.updated) FROM sittings s WHERE s.hub = f.hub AND s.person = f.person AND s.device = f.device AND s.undone = 0 AND coalesce(s.parts, '') <> 'marked') AS heard, 0 AS partway
+  FROM fetches f WHERE f.hub = ?1 AND ${whose} AND f.at > ?3 AND f.device <> '' AND f.title IS NOT NULL AND ${interestRule('?4')} AND ${PLAYED} AND NOT ${PLAYED_ON}
   GROUP BY f.person, f.device HAVING count(DISTINCT f.at / 86400) >= ${SILENT_DAYS} AND coalesce(heard, 0) <= ?3
-  UNION ALL SELECT f.person, f.device, NULL AS heard, 1 AS partway FROM fetches f WHERE f.hub = ?1 AND f.person = coalesce(?2, f.person) AND f.at > ?3 AND f.device <> '' AND f.title IS NOT NULL AND f.asked = 0 AND ${PLAYED_ON}
+  UNION ALL SELECT f.person, f.device, NULL AS heard, 1 AS partway FROM fetches f WHERE f.hub = ?1 AND ${whose} AND f.at > ?3 AND f.device <> '' AND f.title IS NOT NULL AND f.asked = 0 AND ${PLAYED_ON}
   GROUP BY f.person, f.device HAVING count(*) >= ${PARTWAY_PLAYS}`).bind(hub, person, time - SILENT_WEEK, time - 120);
+};
 // Someone's apps failing to sign in lately (front.ts, SIGNIN_FAILING), for the manager's Needs a look: when it began and last failed, never why.
 const signinQuery = (env: Env, hub: string, time = now()) => env.DB.prepare("SELECT person, at, json_extract(items, '$.since') AS since FROM rows_cache WHERE hub = ? AND kind = ? AND at > ?").bind(hub, SIGNIN_FAILING, time - SIGNIN_LAST);
 const signinOf = (rows: unknown[]) => new Map((rows as {person: string; at: number; since: number | null}[]).map(row => [row.person, {since: Number(row.since) || row.at, at: row.at}]));

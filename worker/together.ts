@@ -66,7 +66,9 @@ export const forgetNone = (hub: string, person?: string) => {if (person) none.de
 export async function sessionOf(env: Env, hub: string, person: string, time = now(), quick = false, later?: Later): Promise<Session | null> {
   const key = `${hub}/${person}`;
   if (quick && (none.get(key) ?? 0) > Date.now() - NONE) return null;
-  const rows = (await env.DB.prepare('SELECT t.* FROM together_people m JOIN together t ON t.id = m.together WHERE m.hub = ? AND m.person = ? AND m.joined > 0 AND m.left_at = 0 AND t.ended = 0 AND t.started > ? ORDER BY t.started DESC')
+  // The hub's sessions begun lately (together_hub), then whether they are in each (by its key): never every session they were ever in,
+  // which grew with each one, read on every report of a play (learned:L-CO-05).
+  const rows = (await env.DB.prepare('SELECT t.* FROM together t CROSS JOIN together_people m ON m.together = t.id AND m.person = ?2 WHERE t.hub = ?1 AND t.started > ?3 AND t.ended = 0 AND m.hub = ?1 AND m.joined > 0 AND m.left_at = 0 ORDER BY t.started DESC')
     .bind(hub, person, time - LONGEST - 86400).all<Session>()).results;
   let found: Session | null = null;
   for (const session of rows) {if (running(session, time)) found ??= session; else await settle(env, session, time, later);}
