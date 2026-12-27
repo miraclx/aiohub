@@ -4,6 +4,8 @@ Newest first. Dates are the commit dates on `main`.
 
 ## 2026-12-27
 
+- On a circle’s card, each device’s icon now sits level with its name. On a device you were on, the one with Switch profile,
+  it rode a little high.
 - **Connect, rearranged.** Your Connect tab now has three parts, each with a clear heading: **Getting into the apps** (your login,
   Quick Connect and which app to get for each screen, so a newcomer finds them first), **Your profile circles** (each circle’s card
   shows its shared devices and whether one is on you, then your profile PIN), and **Your sign-ins**, last: the apps you’ve used this

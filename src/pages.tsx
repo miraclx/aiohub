@@ -881,9 +881,11 @@ function Connect({page, person, mine}: {page: PageProps; person: Person; mine: b
   // Set apart from the circles around it (owner, 27 Dec): a small caption, then compact rows on a quieter inset, each with its kind's icon,
   // its name and how it stands on one line.
   const circleTvs = (tvs: CircleTv[]) => <div className="card-tvs"><p className="card-tvs-cap">Devices signed in with its login</p><ul>{tvs.map(tv => {const on = tv.on === person.id, last = tv.last?.[person.id]; return <li key={tv.id}>
-    <DeviceIcon app={tv.app} name={tv.name}/>
+    {/* (The icon sits with the text, on its first line; the pair and the button are centred on each other. With the icon a sibling of the
+        button instead, a row with Switch profile, taller, centred its text and left the icon above it.) */}
+    <div className="tv-main"><DeviceIcon app={tv.app} name={tv.name}/>
     <div className="tv-line"><span className="tv-name">{tv.name}</span><small>{tv.app} · {on ? `On ${who} now` : last ? `Last on ${who} ${agoSaid(last)}` : `Not on ${who} yet`}</small>
-      {mine && !on && !!last && <button type="button" className="link small wasnt-you" onClick={openPin}>{person.pin ? 'Wasn’t you? Change your PIN' : 'Wasn’t you? Set a PIN'}</button>}</div>
+      {mine && !on && !!last && <button type="button" className="link small wasnt-you" onClick={openPin}>{person.pin ? 'Wasn’t you? Change your PIN' : 'Wasn’t you? Set a PIN'}</button>}</div></div>
     {on && <button type="button" className="ghost small" disabled={busy} aria-label={`Switch profile on ${tv.name}`} onClick={() => switchProfile(tv)}>Switch profile</button>}</li>;})}</ul></div>;
   return <div className="connect-page">
     {!person.ready && <div className="notice"><span>{mine ? 'Your' : `${person.name}’s`} profile can’t sign in to a player app yet. {mine && !hub.manager ? 'It’s still being set up. If this lasts, let whoever runs the hub know.' : 'It is being set up on the streaming server; if this stays, check that a debrid account is connected under Hub, Sources.'}</span></div>}

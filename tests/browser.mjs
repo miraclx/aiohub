@@ -3860,6 +3860,11 @@ await nobody.getByText('It signs in as Ada Two in a few seconds.', {exact: true}
     // Set apart from the circles around it: a caption, then compact rows, each its kind's icon (both are TVs), its name in regular weight and its status on one line.
     await famCard.locator('.card-tvs-cap').getByText('Devices signed in with its login', {exact: true}).waitFor(); assert.equal(await famCard.locator('.card-tvs li .device-icon.tv[aria-hidden="true"] svg').count(), 2);
     assert.equal(await lounge.locator('.tv-name').textContent(), 'Lounge TV'); assert.equal(await lounge.locator('.tv-name').evaluate(name => getComputedStyle(name).fontWeight), '400');
+    // The icon sits level with the name it belongs to, on a row with Switch profile (taller) as on one without (owner, 27 Dec: it rode high).
+    for (const row of [lounge, famCard.locator('.card-tvs li', {hasText: 'Hall TV'})]) {
+      const [icon, name] = await Promise.all([row.locator('.device-icon').boundingBox(), row.locator('.tv-name').boundingBox()]);
+      assert.ok(Math.abs((icon.y + icon.height / 2) - (name.y + name.height / 2)) <= 2, `icon level with its name: ${JSON.stringify({icon, name})}`);
+    }
     // (On one line where there is room: on a phone the status may wrap under the name, beside Switch profile.)
     const wasSize = guest.viewportSize(); await guest.setViewportSize({width: 1280, height: 900}); await guest.waitForTimeout(250);
     assert.equal(await lounge.locator('.tv-line').evaluate(line => {const [name, state] = line.children; return Math.abs(name.getBoundingClientRect().top - state.getBoundingClientRect().top) < 8;}), true, 'name and status on one line');

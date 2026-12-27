@@ -1245,8 +1245,10 @@ label.sheet-sub { display: block; }
 /* A device's kind (DeviceIcon), quiet beside its name, on a circle's devices and their own sign-ins alike. */
 .device-icon { flex: none; display: flex; align-self: flex-start; margin-top: 2px; color: var(--muted); opacity: .85; }
 .own-devices .device-icon { margin-top: 8px; }
+.card-tvs .tv-main { flex: 1; min-width: 0; display: flex; align-items: flex-start; gap: 10px; }
+.card-tvs .tv-main .device-icon { margin-top: 2px; }
 .card-tvs .tv-line { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; }
-.card-tvs .tv-name { font-size: 14px; font-weight: 400; }
+.card-tvs .tv-name { font-size: 14px; font-weight: 400; line-height: 20px; }
 .card-tvs .tv-line small { color: var(--muted); font-size: 13px; }
 .card-tvs .wasnt-you { flex-basis: 100%; text-align: left; font-size: 13px; font-weight: 500; }
 .card-tvs li > button { flex: none; }
