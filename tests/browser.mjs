@@ -2239,7 +2239,8 @@ await owner.reload(); await owner.locator('.show-open').waitFor();
 {
   const hubId = sqlLocal('SELECT id FROM hubs')[0].results[0].id, at = Math.floor(Date.now() / 1000), design = '/tmp/aiohub-design/shots';
   const keep = async (part, name) => part.screenshot({path: `${design}/${name}.png`});
-  // (The day a play is said to be on, as the page says it: these start an hour or two back, which is yesterday just after midnight.)
+  // (The day a play is said to be on, as the page says it: these start an hour or two back, which is yesterday just after midnight.
+  // Activity says the day it started; an ask says the day the entry ended, its last report: worker/together.ts, asksOf.)
   const dayOf = started => new Date(started * 1000).toDateString() === new Date().toDateString() ? 'today' : 'yesterday';
   const film = (person, item, title, started) => `INSERT INTO plays (hub, person, item, title, detail, position, duration, device, updated, art, place, net) VALUES ('${hubId}', '${person}', '${item}', '${title}', 'Movie', 2950, 3000, 'Odin · Living room', ${started + 3000}, '', 'Lagos, NG', 'Example Fibre');
     INSERT INTO sittings (hub, person, item, started, device, position, updated, place, net, parts) VALUES ('${hubId}', '${person}', '${item}', ${started}, 'Odin · Living room', 2950, ${started + 3000}, 'Lagos, NG', 'Example Fibre', '0-2950')`;
@@ -2266,7 +2267,7 @@ await owner.reload(); await owner.locator('.show-open').waitFor();
   // Asked herself: on her page, with Yes, I did and No, I didn't; yes, and it is hers.
   sqlLocal(film('wren', 'ww-n', 'Night Ferry', at - 9000)); askedBy('ww-ask', 'ww-n', at - 9000);
   await guest.goto(BASE + '/#/me/home'); await guest.reload(); const ask = guest.locator('.own-needs li.with-ask');
-  await ask.getByText(`Wren says you watched Night Ferry with them ${dayOf(at - 9000)}.`, {exact: true}).waitFor(); await keep(guest.locator('.own-needs'), 'watched-with-ask-phone');
+  await ask.getByText(`Wren says you watched Night Ferry with them ${dayOf(at - 6000)}.`, {exact: true}).waitFor(); await keep(guest.locator('.own-needs'), 'watched-with-ask-phone');
   assert.deepEqual(await ask.getByRole('button').allTextContents(), ['Yes, I did', 'No, I didn’t']);
   await ask.getByRole('button', {name: 'Yes, I did'}).click(); await toast(guest).filter({hasText: 'Night Ferry is in your history'}).waitFor(); await ask.waitFor({state: 'detached'});
   assert.deepEqual(sqlLocal("SELECT person FROM sittings WHERE item = 'ww-n' AND undone = 0 ORDER BY person")[0].results, [{person: 'ada'}, {person: 'wren'}]);
