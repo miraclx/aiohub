@@ -36,6 +36,9 @@ To drop every change at one level at once, use the link at the top of its Home: 
 - **Ready-made rows**: in season, film series, countries and languages, studios and channels, acclaimed and new, and rows for
   children.
 
+A ready-made row, a Genres folder with no TMDB theme, and a Mixed Genre folder each come from one list. The hub checks those lists
+weekly, and **Background work** names any that has gone or is nearly empty: switch that row off, or add another in its place.
+
 A row added at a level has **Remove** in its sheet. A row from the level above has only its switch.
 
 Continue Watching, Next Up and Upcoming come first in every app, and are each person’s own. On someone’s Home here, open them to see

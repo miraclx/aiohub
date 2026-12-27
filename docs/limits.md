@@ -8,7 +8,7 @@ Sam’s **Needs a look** says so, with **Add 10% today** beside it, and Theo see
 **Content limit**, under **Playback** for a person or a group, keeps titles to an age:
 
 - **Kids**: only titles rated PG or lower, and nothing without a rating. Kids also get rows and folders made for children.
-- **Teens**: nothing rated above PG-13.
+- **Teens**: nothing rated above PG-13. A title rated nowhere is let in.
 - **Everything**: no limit.
 
 Rows, folders and search then show only what fits, in every app. A title’s rating is read from the person’s own country first, then

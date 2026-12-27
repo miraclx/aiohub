@@ -103,6 +103,9 @@ Nothing happens by itself either way. You can also remove anyone, with **Remove*
 A circle TV on someone you remove goes back to asking who’s watching. If they were the last manager of a circle a member made, it
 passes to whoever has been in it longest, who is told, or goes if nobody is left in it.
 
+Someone moving to another hub joins it with that hub’s invite and starts afresh there. Their own Trakt and MDBList come with
+them: they connect them again on the new hub.
+
 ---
 
 Next: [Shape Home](shape-home.md).
