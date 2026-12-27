@@ -270,7 +270,7 @@ const personDto = (row: PersonRow, devices: DeviceRow[], ready: boolean, history
   ready, history, listsName, moving, listsKept, played, matching, hearts, ...(fetched ? {fetched} : {}),
   id: row.id, name: row.name, groupId: row.grp, joined: !!row.joined, paused: !!row.paused, ...(row.left_at ? {left: row.left_at} : {}), ...(JSON.parse(row.data) as PersonData), v: row.version,
   // Sign-in details are never part of what a page loads; they are asked for one person at a time.
-  password: '', devices: devices.filter(device => device.person === row.id).map(device => ({id: device.ref, app: device.app || 'Player app', name: device.name || 'A device', seen: ago(device.seen), place: device.place, net: device.net, ...(device.circle ? {circle: device.circle} : {})})),
+  password: '', devices: devices.filter(device => device.person === row.id).map(device => ({id: device.ref, app: device.app || 'Player app', name: device.name || 'A device', seen: ago(device.seen), used: device.seen, place: device.place, net: device.net, ...(device.circle ? {circle: device.circle} : {})})),
 });
 
 /* ---------- who is asking ---------- */

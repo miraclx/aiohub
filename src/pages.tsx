@@ -805,9 +805,6 @@ function AppGuide({hub, toast}: {hub: Hub; toast: Toast}) {
 }
 /* A wait on a profile PIN (worker/front.ts, pinOpens; learned:D-PE-9), as Connect says what is left of it (src/data.ts, waitSaid). */
 const waitLeft = (until: number) => waitSaid(until - Date.now() / 1000);
-/* How many whole days ago a device was last used, read from what the hub says of it (worker/api.ts, ago: "Now", "5 min ago", "3 h ago",
-   "Yesterday", "9 days ago"): 0 under a day, 1 for yesterday. */
-const daysOld = (seen: string) => /^(\d+) days ago$/.test(seen) ? Number(/^(\d+)/.exec(seen)![1]) : seen === 'Yesterday' ? 1 : 0;
 /* Connect is three sections, each headed as a Hub tab's sections are (section-head, h2 and a lead line), so a section's heading sits clearly
    above its cards: getting into the apps (what a newcomer needs first, the apps guide among it); their profile circles, each card with its
    TVs (one circle, one place), then the PIN (asked only inside a circle, so with no circle it is one quiet line); and last their own
@@ -829,8 +826,9 @@ function Connect({page, person, mine}: {page: PageProps; person: Person; mine: b
   // Their own sign-ins, apart from the TVs signed in with a circle's login (learned:D-PE-10): those are on each circle's card, whether or not
   // the TV is on them now, so they can see everywhere their profile can be opened. Those used this week show; the rest fold under one row
   // (owner, 27 Dec: a long list of sign-ins pushed their circles far down the page).
-  const own = person.devices.filter(device => !device.circle), [olderOpen, setOlderOpen] = useState(false);
-  const recent = own.filter(device => daysOld(device.seen) < 7), folded = recent.length ? own.length - recent.length : 0, shown = olderOpen || !folded ? own : recent;
+  // By when each was last used in seconds (Device.used), never the words the page shows for it.
+  const own = person.devices.filter(device => !device.circle).sort((a, b) => b.used - a.used), [olderOpen, setOlderOpen] = useState(false);
+  const weekAgo = Date.now() / 1000 - 7 * 86400, recent = own.filter(device => device.used > weekAgo), folded = recent.length ? own.length - recent.length : 0, shown = olderOpen || !folded ? own : recent;
   // The PIN is asked only when someone is picked inside a circle: in none, it is one quiet line until they open it.
   const [pinOpen, setPinOpen] = useState(false), pinCard = circles.length > 0 || pinOpen;
   const openPin = () => {setPinOpen(true); setPinAsked(n => n + 1);};

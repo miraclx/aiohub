@@ -119,7 +119,9 @@ export interface Settings {
 }
 export type Overrides = Partial<Settings>;
 /* `circle`: signed in with a circle's login (a shared TV on them now), listed under that circle on Connect, apart from their own sign-ins. */
-export interface Device {id: string; app: string; name: string; seen: string; place?: string; net?: string; circle?: string}
+/* `seen`: when it was last used, as the page says it ("3 h ago": worker/api.ts, ago); `used`: the same moment in unix seconds, for
+   sorting and for Connect's fold of those not used this week. */
+export interface Device {id: string; app: string; name: string; seen: string; used: number; place?: string; net?: string; circle?: string}
 /* A profile circle (worker/api.ts, worker/front.ts): a set of hub people with its own app sign-in gate. A member sees its
    username and invites no one. `canManage`: whoever runs the hub for every circle, and the person who made it for their own.
    `mine`: made by the viewer (a manager-made circle is the manager's). `invites` are pending invitations, for whoever can manage. */

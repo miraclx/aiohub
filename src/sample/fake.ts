@@ -405,7 +405,7 @@ function reply(method: string, path: string, body: Any, as: string): Any {
       // A TV approved by its code: it shows under Signed in, as a TV app would.
       // Through a circle, the TV is one of the circle's, on them (worker/api.ts, the person's `quick` with the circle).
       case 'POST people/:id/quick': {
-        const circle = body.circle ? (hub.circles ?? []).find((one: Any) => one.id === body.circle) ?? bad(404, 'That circle is gone.') : null, tv = {id: `tv${s.n++}`, app: 'Strand', name: 'TV', seen: 'Now', place: who.devices[0]?.place ?? null, net: who.devices[0]?.net ?? null};
+        const circle = body.circle ? (hub.circles ?? []).find((one: Any) => one.id === body.circle) ?? bad(404, 'That circle is gone.') : null, tv = {id: `tv${s.n++}`, app: 'Strand', name: 'TV', seen: 'Now', used: then(), place: who.devices[0]?.place ?? null, net: who.devices[0]?.net ?? null};
         if (circle) {if (!circle.members.some((one: Any) => one.id === who.id)) bad(404, 'That profile is not in that circle.'); circle.tvs = [{id: tv.id, name: tv.name, app: tv.app, on: who.id, onName: nameOf(who.id), seen: then()}, ...(circle.tvs ?? [])];}
         who.devices.unshift({...tv, ...(circle ? {circle: circle.id} : {})}); return {};
       }
