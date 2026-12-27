@@ -337,6 +337,7 @@ async function build() {
   // Devices were last used at different times.
   sql(`UPDATE devices SET seen = seen - 97200 WHERE name = 'Nora’s iPhone'; UPDATE devices SET seen = seen - 9000 WHERE name = 'Theo’s tablet'; UPDATE devices SET seen = seen - 4200 WHERE name = 'Jonah’s laptop'; UPDATE devices SET seen = seen - 3 * 86400 WHERE name = 'Priya’s iPhone';`);
   await servers(); await notifications();
+  await circle(site, hubId);
   // Priya asks Nora to watch together: the session is Priya's, and Nora's invite waits for their Join or Not now.
   await ok(site.priya, 'POST', '/api/together', {people: ['nora']});
   // The hub was made nine days ago, and no backup has been downloaded since: Needs a look's one line (src/data.ts, hubNeedsOf).
@@ -351,6 +352,36 @@ async function build() {
   });
   await carryOn(now); await pause(400);
   return site;
+}
+/* A profile circle, as the docs tell it (docs/first-day.md, A TV the family shares): Nora makes Living room and manages it; Theo joins with
+   its code, Priya by an invitation, and Jonah's invitation waits. Priya protects their profile with a PIN. Two TVs sign in with the circle's
+   login: Lounge TV was on Nora and is on Theo now; Bedroom TV was on Priya until Nora switched its profile from the circle's card, so it
+   waits at the picker. So each circle screen has something to show: who is on each TV, when each person last was, Switch profile, Wasn’t
+   you?, the members, an invitation and the circle's link. */
+async function circle(site, hubId) {
+  const made = await ok(site.nora, 'POST', '/api/circles', {name: 'Living room'}), at = `/api/circles/${made.circle.id}`;
+  await ok(site.theo, 'POST', '/api/circles/code', {code: (await ok(site.nora, 'GET', `${at}/link`)).code});
+  for (const person of ['priya', 'jonah']) await ok(site.nora, 'POST', `${at}/invites`, {person});
+  await ok(site.priya, 'POST', `${at}/join`, {});
+  await ok(site.priya, 'PUT', '/api/people/priya/pin', {pin: '2580'});
+  const tv = async (key, name) => {
+    const seat = {key, app: 'AIOStreams', name, where: HOME, person: 'circle'};
+    const signed = await (await fetch(`${BASE}/h/${code}/Users/AuthenticateByName`, {method: 'POST', headers: head(seat), body: JSON.stringify({Username: made.username, Pw: made.password})})).json();
+    if (!signed.AccessToken) throw new Error(`${name} could not sign in with the circle's login`);
+    return {...seat, token: signed.AccessToken};
+  };
+  const ask = async (seat, method, path, body) => {const answer = await fetch(`${BASE}/h/${code}${path}`, {method, headers: head(seat), body: body === undefined ? undefined : JSON.stringify(body)}); if (answer.status >= 400) throw new Error(`${seat.name} ${method} ${path} answered ${answer.status}`); return answer.json();};
+  const lounge = await tv('lounge', 'Lounge TV'), bedroom = await tv('bedroom', 'Bedroom TV');
+  const roster = Object.fromEntries((await ask(lounge, 'GET', '/AIOStreams/Users')).map(entry => [entry.user.Name, entry.user.Id]));
+  const pick = async (seat, name, pin) => {seat.token = (await ask(seat, 'POST', '/AIOStreams/Token', {UserId: roster[name], ...(pin ? {Pw: pin} : {})})).AccessToken;};
+  await pick(lounge, 'Nora'); await pick(lounge, 'Theo');
+  await pick(bedroom, 'Priya', '2580');
+  const ref = (await ok(site.nora, 'GET', '/api/state')).hub.circles.find(one => one.id === made.circle.id).tvs.find(one => one.name === 'Bedroom TV').id;
+  await ok(site.nora, 'POST', `${at}/picker/${ref}`, {});
+  // When each happened: Lounge TV signed in this afternoon and went from Nora to Theo three hours ago; Bedroom TV was Priya's last night.
+  const id = made.circle.id, time = Math.floor(Date.now() / 1000);
+  sql(`UPDATE circle_seen SET at = ${time - 3 * HOUR} WHERE hub = '${hubId}' AND circle = '${id}' AND person = 'nora'; UPDATE circle_seen SET at = ${time - 20 * HOUR} WHERE hub = '${hubId}' AND circle = '${id}' AND person = 'priya';
+    UPDATE devices SET created = ${time - 6 * HOUR}, seen = ${time - 25 * MIN} WHERE hub = '${hubId}' AND circle = '${id}'; UPDATE circle_gates SET created = ${time - 22 * HOUR} WHERE hub = '${hubId}' AND circle = '${id}';`);
 }
 /* The manager's notifications: on in this browser and on their phone, and sent to an ntfy topic too (the code the hub sends there, typed
    back). Each device is made up, at a push service the hub knows: what is sent to it reaches the stand-in (NOTIFY_VIA). */

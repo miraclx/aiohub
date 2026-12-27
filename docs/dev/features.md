@@ -469,8 +469,8 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](../c
   member leaving deletes a member's circle; a hub's stays. Wrong profile PINs wait longer each time after five free ones (1, 5, 15, then
   60 minutes), counted by profile and circle across its TVs, cleared by the right PIN, a day with none, a new PIN, or Clear it on their
   Connect or whoever runs the hub's (`DELETE /api/people/:id/pin-tries/:circle`; the circle's `pinWaits` in the state); never a lock, and
-  told once at the 9th (learned:D-PE-9). Each member's Connect lists the circle's TVs (the circle's `tvs` in the state) under Signed in,
-  apart from their own apps, as on them now, last on them (`circle_seen`, with a quiet "Wasn’t you? Set a PIN" or "Change your PIN"
+  told once at the 9th (learned:D-PE-9). Each member's Connect lists the circle's TVs (the circle's `tvs` in the state) under Where
+  they're signed in, after their own apps, under "<circle>’s login", as on them now (with Switch profile: learned:D-UI-3), last on them (`circle_seen`, with a quiet "Wasn’t you? Set a PIN" or "Change your PIN"
   link to their PIN) or not yet, never who else (learned:D-PE-10). The circle's card shows whoever manages it, and whoever runs the hub,
   who each TV is on now by their chosen name (`on` and `onName` in its `tvs`) or that it waits at the picker. Members
   see the circle’s credentials from **Connect** later; each login/Quick Connect block is per login and per circle (no circle dropdown).
@@ -492,10 +492,18 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](../c
   link, which they choose a new password through; the old link stops working, so nobody else who has it can choose one.
 - **Passkeys** sign in only once per challenge, and one whose device's count of signatures goes back is refused as a possible
   copy (sign in with the password, then add it again). Ten at most for each person and for the manager.
-- **Connect.** Every signed-in app with its name, when it was last seen and roughly where, alongside the person’s own app login,
-  circles, profile PIN and Quick Connect, plus Where to watch. Rename one or sign it out. Each circle they are in lists its TVs after
-  their own apps, under its name tagged Circle login (learned:D-PE-10). Rotating the password signs every app out and
-  replaces the app password. The old Devices address opens Connect; the Circles address is gone.
+- **Connect.** Three sections, each headed as a Hub tab's are (a heading and a lead line), in this order. **Getting into the apps**:
+  their app login (server, username, app password with Rotate), Quick Connect, Where to watch (folded shut until opened), and on their
+  own page the two docs links. **Where you’re signed in** ("Where Ada is signed in" for the manager): under "Your own login" ("Ada’s
+  own login"), every app signed in as them, with its name, when it was last seen and roughly where, to rename or sign out; then, for
+  each circle they are in that has TVs, "<circle>’s login" with the line "Shared TVs, where anyone in <circle> picks who’s watching."
+  and its TVs (learned:D-PE-10): one on them offers **Switch profile** ("Switch profile on Den TV?", "It goes to choosing who’s
+  watching.", or for the manager "Ada is on it now. It goes to choosing who’s watching."; then "Den TV is choosing who’s watching"),
+  through their own sign-out of it (`DELETE /api/people/:id/devices/:ref`; learned:D-PE-11, D-UI-3). **Your profile circles**
+  ("Ada’s profile circles"): each circle (Open shows its card), + New circle and Join with a code, then the Profile PIN card; someone
+  in no circle sees the PIN as one line ("A profile PIN keeps your profile closed on shared TVs. Set a PIN", or "Your profile PIN is
+  set. It’s asked only on a circle’s TVs. Change it") that opens the card. Rotating the password signs every app out and replaces the
+  app password. The old Devices address opens Connect; the Circles address is gone.
 - **One line per sign-in** (learned:D-PE-4). An app that signs in again with the device id it sent before replaces its line, as
   Jellyfin does. When another person in the same hub has a line with that device id (Nuvio sends one id from every install), the new
   sign-in is a line of its own, and the person's earlier lines stay signed in, each with its own name, renamed and signed out on its

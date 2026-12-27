@@ -19,7 +19,8 @@ const site = () => `${location.origin}/?sample`, people = () => Object.keys(fixt
    asked. `pushes`: each person's own notifications, by person (the manager's are the hub's `push`). */
 interface Member {id: string; joined?: boolean; answered?: boolean; left?: boolean}
 interface Session {id: string; starter: string; started: number; ended?: boolean; people: Member[]}
-interface State {stamp: string; out: boolean; n: number; hub: Any; answers: Record<string, Record<string, Any>>; codesLeft?: number; together: {sessions: Session[]; last: Record<string, string[]>}; pushes: Record<string, Any>}
+/* `circleKeys`: each circle's password, invite link and join code, made up here and kept until Rotate or New link (the recording keeps none). */
+interface State {stamp: string; out: boolean; n: number; hub: Any; answers: Record<string, Record<string, Any>>; codesLeft?: number; together: {sessions: Session[]; last: Record<string, string[]>}; pushes: Record<string, Any>; circleKeys?: Record<string, {password: string; token: string; code: string; expires: number}>}
 const fresh = (): State => {
   const {'GET /api/state': whole, ...owner} = fixture.answers.owner, {fresh: _, ...rest} = fixture.answers;
   return {stamp: fixture.stamp, out: false, n: 0, hub: copy(whole.hub), answers: copy({...rest, owner}), together: sessionsOf(), pushes: {}};
@@ -128,16 +129,149 @@ function mine(id: string) {
   // (Their own passkeys, added in the preview, are kept with them: `keys`.)
   const me = {...('me' in view.differs ? view.differs.me : hub.me), name: hub.me.name, theme: 'auto', accent: 'violet', ...person.look, passkeys: person.keys ?? []};
   return {role: 'person', personId: id, hub: {...shown, ...view.differs, me, groups: hub.groups.filter((group: Any) => group.id === person.groupId), people: [{...person, ...(answers[id] ? view.self : {})}],
-    together: togetherOf(id), push: now().pushes[id]}};
+    ...circlesFor(id), together: togetherOf(id), push: now().pushes[id]}};
 }
+
+/* ---------- profile circles ---------- */
+/* The hub's circles are kept as whoever runs the hub is given them (worker/api.ts, state): every member, invitation and TV, and when each
+   person was last on each TV. A person's page is given what the Worker gives them (circleDto, tvsOf): the circles they are in or manage;
+   on each TV whether it is on them and when it last was, and more only where they manage the circle (who is on it, when it was used,
+   which wait at the picker), with its invitations; their own PIN waits; and the invitations to them. Both keys are always set, so a
+   circle gone since the recording is gone from their page too. */
+const nameOf = (who: string) => {const one = now().hub.people.find((item: Any) => item.id === who); return one ? one.alias || one.name : 'Someone';};
+const shownName = (who: string) => {const one = now().hub.people.find((item: Any) => item.id === who); return one ? (one.alias && one.alias !== one.name ? `${one.name} (${one.alias})` : one.name) : 'Someone';};
+function circlesFor(id: string) {
+  const all = (now().hub.circles ?? []) as Any[];
+  const circles = all.filter(circle => circle.owner === id || circle.members.some((one: Any) => one.id === id)).map(circle => {
+    const {invites, tvs, pinWaits, ...rest} = circle, manages = circle.members.some((one: Any) => one.id === id && one.manager);
+    const shown = (tvs ?? []).map((tv: Any) => {
+      const on = tv.on && (manages || tv.on === id) ? tv.on : undefined, last = tv.last?.[id];
+      return {id: tv.id, name: tv.name, app: tv.app, ...(on ? {on} : {}), ...(on && manages ? {onName: nameOf(on)} : {}), ...(last ? {last: {[id]: last}} : {}), ...(manages && tv.seen ? {seen: tv.seen} : {}), ...(manages && tv.picker ? {picker: true} : {})};
+    });
+    return {...rest, mine: circle.owner === id, canManage: manages, members: circle.members.map((one: Any) => ({...one, name: nameOf(one.id)})), ...(shown.length ? {tvs: shown} : {}),
+      ...(pinWaits?.[id] ? {pinWaits: {[id]: pinWaits[id]}} : {}), ...(manages ? {invites: (invites ?? []).map((one: Any) => ({...one, name: nameOf(one.person)}))} : {})};
+  });
+  const invited = all.flatMap(circle => (circle.invites ?? []).filter((one: Any) => one.person === id).map((one: Any) => ({id: one.id, circle: {id: circle.id, name: circle.name}, by: one.by, created: one.created})));
+  return {circles: circles.length ? circles : undefined, circleInvites: invited.length ? invited : undefined};
+}
+/* Everyone in a circle with this person, with the circles' names: those they can always pick to watch with (worker/together.ts, pickable). */
+function sharedWith(id: string): Map<string, string[]> {
+  const out = new Map<string, string[]>();
+  for (const circle of (now().hub.circles ?? []) as Any[]) if (circle.members.some((one: Any) => one.id === id)) for (const one of circle.members) if (one.id !== id) out.set(one.id, [...(out.get(one.id) ?? []), circle.name]);
+  return out;
+}
+/* A circle TV on someone, sent back to its circle's profile picker (worker/api.ts, keepCirclePicker): still signed in to the circle, with
+   when it was last on them kept, and gone from their devices. */
+function toPicker(tv: Any) {
+  const who = tv.on; if (!who) return;
+  delete tv.on; delete tv.onName; tv.picker = true; tv.last = {...tv.last, [who]: then()};
+  const one = now().hub.people.find((item: Any) => item.id === who); if (one) one.devices = one.devices.filter((device: Any) => device.id !== tv.id);
+}
+/* Every circle TV on someone (or those of one circle), back to its picker: their Sign out everywhere, a new app password, leaving
+   (learned:D-PE-11). */
+const allToPicker = (who: string, circle?: string) => {for (const one of (now().hub.circles ?? []) as Any[]) if (!circle || one.id === circle) for (const tv of one.tvs ?? []) if (tv.on === who) toPicker(tv);};
+/* A wait on their PIN, in one circle or all: gone with a new PIN, no PIN, or Clear it (learned:D-PE-9). */
+const clearWaits = (who: string, circle?: string) => {for (const one of (now().hub.circles ?? []) as Any[]) if ((!circle || one.id === circle) && one.pinWaits) delete one.pinWaits[who];};
+const slugOf = (name: string) => name.toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 23);
+const sixDigits = () => String(100000 + (hash(`code${now().n++}`) % 900000));
+function keysOf(id: string) {
+  const keys = now().circleKeys ??= {};
+  return keys[id] ??= {password: password(`circle ${id}`), token: `sample-${id}`, code: sixDigits(), expires: then() + 600};
+}
+const linkOf = (id: string) => {const key = keysOf(id); return {link: `{site}#/circle/${key.token}`, code: key.code, expires: key.expires};};
+/* Taken off a person's own devices: a circle TV that was on them (Sign out of the circle, Rotate, a circle deleted). */
+const offDevices = (tv: Any) => {if (!tv.on) return; const who = now().hub.people.find((item: Any) => item.id === tv.on); if (who) who.devices = who.devices.filter((device: Any) => device.id !== tv.id);};
+/* What a circle's routes answer (worker/api.ts, circleAction), on the hub kept here. `as`: the person asking, or '' for whoever runs the hub. */
+function circleReply(method: string, id: string | undefined, action: string | undefined, rest: string | undefined, body: Any, as: string): Any {
+  const s = now(), hub = s.hub, all: Any[] = hub.circles ??= [];
+  const member = (circle: Any, who: string) => circle.members.some((one: Any) => one.id === who);
+  const join = (circle: Any, who: string) => {if (!member(circle, who)) circle.members.push({id: who, name: shownName(who), manager: false}); circle.invites = (circle.invites ?? []).filter((one: Any) => one.person !== who);};
+  const drop = (circle: Any) => {for (const tv of circle.tvs ?? []) offDevices(tv); hub.circles = all.filter(one => one !== circle);};
+  // Out of a circle (leaving, or taken out): their TVs there back to its picker, and when they were last on its TVs forgotten. The last
+  // one out of a circle a member made takes it with them; one the hub made stays (learned:D-PE-12).
+  const out = (circle: Any, who: string) => {
+    const others = circle.members.filter((one: Any) => one.id !== who);
+    if (!others.length && circle.owner !== '#hub') return drop(circle);
+    if (circle.owner !== '#hub' && circle.members.find((one: Any) => one.id === who)?.manager && circle.members.filter((one: Any) => one.manager).length <= 1) bad(409, 'A circle needs at least one manager. Make someone else a manager first.');
+    allToPicker(who, circle.id); circle.members = others; for (const tv of circle.tvs ?? []) if (tv.last) delete tv.last[who];
+    clearWaits(who, circle.id);
+  };
+  if (!id && method === 'POST') {
+    const name = String(body.name ?? '').trim() || bad(400, 'Give the circle a name');
+    if (all.some(one => one.name.toLowerCase() === name.toLowerCase())) bad(409, 'There is already a circle with that name');
+    let cid = ''; do cid = (hash(`${name}${s.n++}`) % 2176782336).toString(36).padStart(6, '0'); while (all.some(one => one.id === cid));
+    const people = as ? [as] : ((body.members ?? []) as string[]).filter(who => hub.people.some((item: Any) => item.id === who));
+    const circle = {id: cid, name, username: `circle-${slugOf(name)}`, owner: as || '#hub', created: then(), mine: !as, canManage: true, members: people.map(who => ({id: who, name: shownName(who), manager: !!as})), invites: []};
+    all.push(circle);
+    return {circle, username: circle.username, password: keysOf(cid).password};
+  }
+  // A join code typed on Connect, and a shared link opened (and joined) by someone signed in.
+  if (id === 'code' && method === 'POST') {
+    if (!as) bad(403, 'Join a circle on your own page, signed in as yourself.');
+    const code = String(body.code ?? '').trim(), circle = all.find(one => s.circleKeys?.[one.id]?.code === code) ?? bad(404, 'That join code is wrong or has expired.'), already = member(circle, as);
+    join(circle, as); return {circle: {id: circle.id, name: circle.name}, joined: true, already};
+  }
+  if (id === 'link' && method === 'POST') {
+    const circle = all.find(one => s.circleKeys?.[one.id]?.token === String(body.token ?? '')) ?? bad(404, 'This circle link is no longer valid.');
+    if (!as) bad(403, 'Join a circle on your own page, signed in as yourself.');
+    const already = member(circle, as); if (action === 'join') {join(circle, as); return {circle: {id: circle.id, name: circle.name}, joined: true, already};}
+    return {circle: {id: circle.id, name: circle.name}, member: already};
+  }
+  const circle = all.find(one => one.id === id) ?? bad(404, 'That circle is gone.'), manages = !as || circle.members.some((one: Any) => one.id === as && one.manager);
+  const managing = (said: string) => {if (!manages) bad(403, `Only whoever manages this circle can ${said}.`);};
+  const tv = () => (circle.tvs ?? []).find((one: Any) => one.id === rest) ?? bad(404, 'That TV is signed out of this circle already.');
+  switch (`${method} ${action ?? ''}${rest ? ' :id' : ''}`) {
+    case 'GET credentials': if (!manages && !member(circle, as)) bad(403, 'Only people in this circle can see its app sign-in.'); return {username: circle.username, password: keysOf(circle.id).password};
+    case 'GET link': managing('share this circle'); return linkOf(circle.id);
+    case 'POST link': managing('share this circle'); Object.assign(keysOf(circle.id), {token: `sample-${circle.id}-${s.n++}`, code: sixDigits(), expires: then() + 600}); return linkOf(circle.id);
+    case 'POST code': managing('share this circle'); Object.assign(keysOf(circle.id), {code: sixDigits(), expires: then() + 600}); return linkOf(circle.id);
+    case 'POST invites': {
+      managing('invite people');
+      const who = hub.people.find((item: Any) => item.id === body.person && !item.left) ?? bad(404, 'That person is not in the hub.');
+      if (member(circle, who.id)) bad(409, `${shownName(who.id)} is already in this circle.`);
+      const invite = {id: `sample${s.n++}`, person: who.id, name: shownName(who.id), by: as ? nameOf(as) : hub.me.name, created: then()};
+      circle.invites = [...(circle.invites ?? []).filter((one: Any) => one.person !== who.id), invite]; return {id: invite.id};
+    }
+    case 'DELETE invites :id': managing('take back an invitation'); circle.invites = (circle.invites ?? []).filter((one: Any) => one.id !== rest); return {};
+    case 'POST join': if (!as || !(circle.invites ?? []).some((one: Any) => one.person === as)) bad(404, 'There is no invitation to this circle for you.'); join(circle, as); return {};
+    case 'POST decline': circle.invites = (circle.invites ?? []).filter((one: Any) => one.person !== as); return {};
+    case 'POST leave': if (!as || !member(circle, as)) bad(404, 'You are not in this circle.'); out(circle, as); return {};
+    // Putting someone in with no say of theirs is the hub manager's alone (learned:D-PE-8).
+    case 'POST members': {
+      if (as) bad(403, manages ? 'Only whoever runs the hub can add someone directly. Send them an invitation instead, and they’re in once they accept.' : 'Only whoever runs the hub can add someone to a circle directly.');
+      const who = hub.people.find((item: Any) => item.id === body.person && !item.left) ?? bad(404, 'That person is not in the hub.');
+      if (member(circle, who.id)) bad(409, `${shownName(who.id)} is already in this circle.`); join(circle, who.id); return {};
+    }
+    case 'DELETE members :id': managing('remove someone'); if (!member(circle, rest!)) bad(404, 'They are not in this circle.'); out(circle, rest!); return {};
+    case 'POST managers': {managing('make someone a manager'); const one = circle.members.find((item: Any) => item.id === body.person) ?? bad(404, 'They are not in this circle.'); one.manager = true; return {};}
+    case 'DELETE managers :id': {
+      managing('remove a manager'); const one = circle.members.find((item: Any) => item.id === rest && item.manager) ?? bad(404, 'They are not a manager of this circle.');
+      if (circle.owner !== '#hub' && circle.members.filter((item: Any) => item.manager).length <= 1) bad(409, 'A circle needs at least one manager. Make someone else a manager first.');
+      one.manager = false; return {};
+    }
+    case 'POST order': {managing('reorder its people'); const order = (body.members ?? []) as string[], rank = (who: string) => {const n = order.indexOf(who); return n < 0 ? order.length : n;}; circle.members.sort((a: Any, b: Any) => rank(a.id) - rank(b.id)); return {};}
+    // Signed out of the circle altogether; or Switch profile from its card: back to choosing who's watching (learned:D-PE-11).
+    case 'DELETE tvs :id': {managing('sign its TVs out'); const one = tv(); offDevices(one); circle.tvs = circle.tvs.filter((item: Any) => item !== one); return {};}
+    case 'POST picker :id': {managing('switch the profile on its TVs'); const one = tv(); if (!one.on) bad(409, 'That TV is at the profile picker already.'); toPicker(one); return {};}
+    case 'POST rotate': managing('rotate this circle’s credentials'); for (const one of circle.tvs ?? []) offDevices(one); delete circle.tvs; keysOf(circle.id).password = password(`circle ${circle.id} ${s.n++}`); return {username: circle.username, password: keysOf(circle.id).password};
+    case 'PUT ': {
+      managing('rename this circle'); const name = String(body.name ?? '').trim() || bad(400, 'Give the circle a name');
+      if (all.some(one => one !== circle && one.name.toLowerCase() === name.toLowerCase())) bad(409, 'There is already a circle with that name');
+      circle.name = name; circle.username = `circle-${slugOf(name)}`; return {username: circle.username};
+    }
+    case 'DELETE ': managing('delete this circle'); drop(circle); return {};
+  }
+  return bad(404, 'The preview has nothing for that yet.');
+}
+
 /* Watching together as a person's page has it (worker/together.ts, shownTo): whether they let anyone in the hub find them, whom they can
-   pick (the preview has no circles: those who let anyone find them), whom they last asked (still to be found), the session they are in
+   pick (everyone in a circle with them, and those who let anyone find them: worker/together.ts, pickable), whom they last asked (still to be found), the session they are in
    with who is in it and who was asked, each invite not answered yet, and no Watched with asks. */
 function togetherOf(id: string) {
-  const {hub, together} = now(), open = (who: string) => !!hub.people.find((item: Any) => item.id === who && !item.left)?.findable;
+  const {hub, together} = now(), shared = sharedWith(id), open = (who: string) => !!hub.people.find((item: Any) => item.id === who && !item.left && (item.findable || shared.has(who)));
   const name = (who: string) => hub.people.find((item: Any) => item.id === who)?.name ?? 'Someone', running = together.sessions.filter(session => !session.ended);
   const mine = running.find(session => session.people.some(one => one.id === id && one.joined && !one.left));
-  return {findable: open(id), asks: [], people: hub.people.filter((item: Any) => item.id !== id && !item.left && item.findable).map((item: Any) => ({id: item.id, name: item.name, ...(item.joined ? {} : {guest: true})})), last: (together.last[id] ?? []).filter(open),
+  return {findable: open(id), asks: [], people: hub.people.filter((item: Any) => item.id !== id && open(item.id)).map((item: Any) => ({id: item.id, name: item.name, ...(shared.has(item.id) ? {circles: shared.get(item.id)} : {}), ...(item.joined ? {} : {guest: true})})), last: (together.last[id] ?? []).filter(open),
     ...(mine ? {now: {id: mine.id, starter: mine.starter, started: mine.started, people: mine.people.filter(one => !one.left && (one.joined || !one.answered)).map(one => ({id: one.id, name: name(one.id), ...(one.joined ? {joined: true} : {})}))}} : {}),
     invites: running.filter(session => session.people.some(one => one.id === id && !one.joined && !one.answered)).map(session => ({id: session.id, starter: session.starter, started: session.started, name: name(session.starter)}))};
 }
@@ -229,6 +363,12 @@ function reply(method: string, path: string, body: Any, as: string): Any {
   // Public servers' uptime (worker/uptime.ts): the tracker's figures as they were on the day the preview was recorded (uptime.json).
   if (first === 'uptime') {const {servers, streams, from} = uptime; return {servers, streams, from};}
   if (first === 'lists') return found(String(body.link ?? ''));
+  if (first === 'circles') return circleReply(method, second, third, fourth, body, as);
+  // The circles' order on People and every Connect page: whoever runs the hub's alone.
+  if (first === 'circle-order' && method === 'PUT') {
+    if (as) bad(403, 'Only whoever runs the hub can reorder circles.');
+    const order = (body.order ?? []) as string[], rank = (id: string) => {const n = order.indexOf(id); return n < 0 ? order.length : n;}; (hub.circles ?? []).sort((a: Any, b: Any) => rank(a.id) - rank(b.id)); return {};
+  }
   if (first === 'people' && third) {
     const who = person(), key = `${method} /api/people/${second}/${[third, fourth].filter(Boolean).join('/')}`, kept = s.answers[second]?.[key] ?? s.answers.owner[key];
     // Where they are signed in to the site: this browser, and a phone (worker/api.ts, signinsOf). Signing one out is taken.
@@ -263,10 +403,18 @@ function reply(method: string, path: string, body: Any, as: string): Any {
       // Work the hub does on its next run (their lists looked at again): taken, with nothing to show for it here.
       case 'POST people/:id/shelf': return {};
       // A TV approved by its code: it shows under Signed in, as a TV app would.
-      case 'POST people/:id/quick': who.devices.unshift({id: `tv${s.n++}`, app: 'Strand', name: 'TV', seen: 'Now', place: who.devices[0]?.place ?? null, net: who.devices[0]?.net ?? null}); return {};
-      case 'POST people/:id/rotate': who.devices = []; signin(who.id, who.name).password = password(`${who.id}${s.n++}`); return {};
+      // Through a circle, the TV is one of the circle's, on them (worker/api.ts, the person's `quick` with the circle).
+      case 'POST people/:id/quick': {
+        const circle = body.circle ? (hub.circles ?? []).find((one: Any) => one.id === body.circle) ?? bad(404, 'That circle is gone.') : null, tv = {id: `tv${s.n++}`, app: 'Strand', name: 'TV', seen: 'Now', place: who.devices[0]?.place ?? null, net: who.devices[0]?.net ?? null};
+        if (circle) {if (!circle.members.some((one: Any) => one.id === who.id)) bad(404, 'That profile is not in that circle.'); circle.tvs = [{id: tv.id, name: tv.name, app: tv.app, on: who.id, onName: nameOf(who.id), seen: then()}, ...(circle.tvs ?? [])];}
+        who.devices.unshift({...tv, ...(circle ? {circle: circle.id} : {})}); return {};
+      }
+      case 'POST people/:id/rotate': allToPicker(who.id); who.devices = []; signin(who.id, who.name).password = password(`${who.id}${s.n++}`); return {};
+      // Their profile PIN: set or changed (4 or more digits), or taken off. Only whether one is set is kept, as the hub tells anyone.
+      case 'PUT people/:id/pin': if (!/^\d{4,32}$/.test(String(body.pin ?? ''))) bad(400, 'A PIN is 4 or more digits.'); who.pin = true; clearWaits(who.id); return {};
+      case 'DELETE people/:id/pin': who.pin = false; clearWaits(who.id); return {};
       // Leaving, from their own page, signs their apps out as a new app password does; only their manager brings them back.
-      case 'POST people/:id/leave': if (as !== who.id) return bad(403, `Only ${who.name} can leave the hub, from their own page.`); who.left = then(); who.devices = []; signin(who.id, who.name).password = password(`${who.id}${s.n++}`); return {};
+      case 'POST people/:id/leave': if (as !== who.id) return bad(403, `Only ${who.name} can leave the hub, from their own page.`); allToPicker(who.id); who.left = then(); who.devices = []; signin(who.id, who.name).password = password(`${who.id}${s.n++}`); return {};
       case 'POST people/:id/back': if (as) return bad(403, 'Only whoever runs the hub can bring someone back.'); delete who.left; return {};
       // Their manager lets them choose a new password, through a new link: until they do, they count as not joined, as on the hub.
       case 'POST people/:id/reset': who.joined = false; who.passkeys = 0; who.keys = []; newLink(who.id, who.name); return {};
@@ -290,8 +438,13 @@ function reply(method: string, path: string, body: Any, as: string): Any {
       else if (body.never) {if (held.seed) detail.never.push({seed: held.seed, title: held.why?.title ?? held.name}); const next = detail.options.find((item: Any) => item.seed !== held.seed); if (next) {put(next); detail.options = detail.options.filter((item: Any) => item.key !== held.key);}}
       return {};
     }
+    // A wait on their PIN in a circle, cleared: by them, or by whoever runs the hub (learned:D-PE-9).
+    if (third === 'pin-tries' && fourth && method === 'DELETE') {if (as && as !== who.id) bad(403, `Only ${who.name} or whoever runs the hub can clear that.`); clearWaits(who.id, fourth); return {};}
     if (third === 'devices' && fourth) {
       if (method === 'PUT') {who.devices.find((item: Any) => item.id === fourth).name = String(body.name ?? '').trim() || bad(400, 'Give it a name'); return {};}
+      // A circle TV on them goes back to its circle's profile picker, still signed in to the circle (learned:D-PE-11).
+      const tv = (hub.circles ?? []).flatMap((one: Any) => one.tvs ?? []).find((one: Any) => one.id === fourth && one.on === who.id);
+      if (method === 'DELETE' && tv) {toPicker(tv); return {};}
       if (method === 'DELETE') {who.devices = who.devices.filter((item: Any) => item.id !== fourth); return {};}
     }
   }
@@ -303,7 +456,12 @@ function reply(method: string, path: string, body: Any, as: string): Any {
     hub.people.push({ready: true, history: null, listsName: '', moving: null, listsKept: false, played: false, matching: null, hearts: null, id: second, joined: false, paused: false, password: '', devices: [], ...sent, v: 1});
     signin(second, String(sent.name)); return {v: 1};
   }
-  if (first === 'people' && second && method === 'DELETE') {hub.people = hub.people.filter((item: Any) => item.id !== second); delete s.answers.owner[`GET /api/people/${second}/signin`]; return {};}
+  // Removed from the hub: out of their circles and their invitations, their circle TVs back to the picker (worker/api.ts, forgetCircles,
+  // simply: a circle left with nobody in it goes, unless the hub made it).
+  if (first === 'people' && second && method === 'DELETE') {
+    allToPicker(second);
+    hub.circles = (hub.circles ?? []).map((one: Any) => ({...one, members: one.members.filter((item: Any) => item.id !== second), invites: (one.invites ?? []).filter((item: Any) => item.person !== second)})).filter((one: Any) => one.members.length || one.owner === '#hub');
+    hub.people = hub.people.filter((item: Any) => item.id !== second); delete s.answers.owner[`GET /api/people/${second}/signin`]; return {};}
   if (first === 'groups' && second && method === 'PUT') {
     const {v: _, ...sent} = body, group = hub.groups.find((item: Any) => item.id === second);
     if (group) {Object.assign(group, sent, {v: (group.v ?? 0) + 1}); return {v: group.v};}
@@ -377,7 +535,7 @@ function reply(method: string, path: string, body: Any, as: string): Any {
   if (first === 'together') {
     if (!as) return bad(403, 'Watching together is for the people of a hub.');
     const sessions = s.together.sessions, mine = () => sessions.find(session => !session.ended && session.people.some(one => one.id === as && one.joined && !one.left));
-    const open = (id: string) => !!hub.people.find((item: Any) => item.id === id && !item.left)?.findable, me = hub.people.find((item: Any) => item.id === as);
+    const shared = sharedWith(as), open = (id: string) => !!hub.people.find((item: Any) => item.id === id && !item.left && (item.findable || shared.has(id))), me = hub.people.find((item: Any) => item.id === as);
     if ((second === 'findable' || second === 'open') && method === 'PUT') {
       me.findable = !!body.on;
       if (!body.on) for (const session of sessions) for (const one of session.people) if (one.id === as && !one.joined) one.answered = true;

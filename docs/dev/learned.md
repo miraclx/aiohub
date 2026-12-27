@@ -1421,6 +1421,10 @@ notifications, GR the source graph, AD stream addons, TS the test suite, VR the 
   that person chose ("On Ada now · Used 2 hours ago", "On you now" when it is on them), or "At the profile picker": they look after its
   TVs, and to switch the profile on one (learned:D-PE-11) they need to know whose it is. A member who does not manage it is still given
   only their own: whether one is on them, never who else.
+- Amended 27 Dec, by the owner (Connect rearranged): the group is under "Where you’re signed in", after "Your own login", headed
+  "Den’s login" with the line "Shared TVs, where anyone in Den picks who’s watching.", in place of the circle's name tagged Circle login
+  under Signed in: the two kinds are told apart by their headings, in one section, and the circle's own card stays under "Your profile
+  circles". The line on them now offers Switch profile (learned:D-UI-3).
 - Home: [features.md](features.md), Profile circles; [PRIVACY.md](../../PRIVACY.md), What a hub keeps.
 
 ### D-PE-11 A member's own sign-outs reach only them; signing a circle TV out is whoever manages it
@@ -1449,6 +1453,9 @@ notifications, GR the source graph, AD stream addons, TS the test suite, VR the 
   takes nothing of theirs away (their other devices, their PIN and their place in the circle stay), and a notice that someone moved them
   off a shared TV would read as a warning about something ordinary. Someone who should not be on the TV at all is a PIN's job
   (learned:D-PE-9), and is said by "Your Profile Was Opened" when they turn it on (learned:D-NT-4).
+- Amended 27 Dec, by the owner: a member's own button for a circle TV on them, on Connect, is called Switch profile, as on the circle's
+  card (learned:D-UI-3). It is still their own sign-out of that TV (`DELETE /api/people/<id>/devices/<ref>`), so it is theirs whether
+  or not they manage the circle; nothing it does changed.
 - Home: [features.md](features.md), Profile circles.
 
 ### D-PE-12 Circles the hub made stay the hub's
@@ -3533,6 +3540,22 @@ notifications, GR the source graph, AD stream addons, TS the test suite, VR the 
 - Code: `src/ui.tsx` (copyText), `src/pages.tsx` (Connect, CircleSheet, Advanced, AppGuide, Invite, BackupSheet, AccountPage,
   SetupPage), `src/styles.css` (.creds, .secret, .share-text, .codes), `tests/browser.mjs` (copiedOn, credsShown)
 - Home: [features.md](features.md).
+
+### D-UI-3 Switch profile is the one name for taking someone off a shared TV, everywhere
+- Decided: 27 Dec, by the owner (with Connect rearranged into three sections).
+- Seen: the same act had two names. On a circle's card, whoever manages it pressed Switch profile beside a TV (the owner's chosen name,
+  26 Dec: learned:D-PE-11); on a member's own Connect, the button beside a circle TV on them said Sign out, with "Sign yourself out of
+  Den TV?". Both send the TV to its circle's profile picker, still signed in to the circle. Sign out beside it read like signing the TV
+  out of the circle, which only whoever manages it can do, and which Sign out on the circle's card does.
+- Confidence: told by the owner; read from source.
+- Rule: wherever a TV signed in with a circle's login is taken off the person on it and sent to choosing who's watching, the button is
+  **Switch profile**, its question "Switch profile on Den TV?" with "It goes to choosing who’s watching." (after "Ada is on it now." when
+  it is someone else's page, or the circle's card), and its toast "Den TV is choosing who’s watching". The words are the TV's own and
+  never name the circle. **Sign out** stays for what ends a sign-in: an app signed in with someone's own login, and a TV signed out of
+  the circle altogether from its card. Only the name is shared: the member's button is still their own sign-out of the TV (a member who
+  doesn't manage the circle may use it on a TV on them), and the card's is whoever manages it.
+- Code: `src/pages.tsx` (Connect, CircleSheet), `src/sample/fake.ts` (toPicker), `tests/browser.mjs`
+- Home: [features.md](features.md), Connect and Profile circles.
 
 ## The source graph
 

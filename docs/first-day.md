@@ -28,7 +28,7 @@ Your page has a few tabs:
 
 - **Home**: the rows your apps show, in order. More on this [below](#your-home).
 - **Playback**: how titles play for you, if whoever runs your hub lets you change it. [More under Playback](watching.md#more-under-playback).
-- **Connect**: what you need to sign in your apps with your own login, Quick Connect, your profile circles, apps for each screen, and every app you’re signed in on.
+- **Connect**: in three parts. **Getting into the apps**: your login for any app, Quick Connect for a TV, and which app to get for each screen. **Where you’re signed in**: every app signed in as you, and every shared TV your profile can be picked on. **Your profile circles**, with your profile PIN.
 - **Accounts**: Trakt and MDBList, if you use them.
 - **Activity**: what you’ve watched, on which device and how far.
 - **You**: your name, password and passkeys, and your daily limit if you have one. It also holds watching together,
@@ -85,7 +85,7 @@ first.
 One TV, several people, and each of them wants their own Home and history on it. A profile circle gives that TV one login and a
 profile picker, the way a streaming service asks “Who’s watching?”.
 
-**Nora makes the circle.** Under **Connect → Profile circles**, Nora presses **+ New circle** and names it Living room. The circle
+**Nora makes the circle.** Under **Connect → Your profile circles**, Nora presses **+ New circle** and names it Living room. The circle
 gets its own username and password, shown on its card whenever Nora opens it. Nora manages it, and Theo and Keji join with its
 join code (more on inviting below).
 
@@ -94,7 +94,7 @@ circle, chooses who the TV starts as, and types the TV’s code into the circle�
 because Nora is already signed in on the site. Either way, the TV now shows only the people in Living room.
 
 **Everyone picks their own profile.** Theo picks Theo and gets Theo’s Home, history and settings; Keji picks Keji. Anyone can
-protect their profile with a PIN of four or more digits under **Connect → Profile PIN**, asked when someone picks or switches to
+protect their profile with a PIN of four or more digits, at the end of **Connect → Your profile circles**, asked when someone picks or switches to
 them inside a circle and never anywhere else. Nora drags the people in the circle into the order the picker shows.
 
 **A PIN typed wrong.** Five wrong PINs go by: a TV remote makes mistakes easy. After that, each wrong one makes the next try wait,
@@ -104,14 +104,15 @@ says so beside Living room, with **Clear it**, which ends the wait at once. Sett
 clear it from Theo’s page. At the ninth wrong PIN in a row Theo gets a notification. Nothing ever locks for good: the longest wait is an
 hour.
 
-**Theo sees the TVs.** Under **Connect → Signed in**, after Theo’s own apps, Living room lists each TV signed in with its login: “On you
-now”, “Last on you 2 days ago” or “Not on you yet”: Theo sees whether a TV is on Theo, and Nora, who manages the circle, sees who each
-is on. If a TV was on Theo when Theo wasn’t there, **Wasn’t you? Set a PIN** under it (or **Change your PIN**, with one set) opens Theo’s PIN. **Sign out** beside a TV that is on Theo sends it
-back to the circle’s profile picker, still signed in to the circle, so the next person just picks their profile. Theo signing out
-everywhere, or getting a new app password, does the same to a circle TV on Theo, and leaves a TV on anyone else as it is.
+**Theo sees the TVs.** Under **Connect → Where you’re signed in**, after Theo’s own apps, **Living room’s login** lists each TV signed in
+with the circle’s login: “On you now”, “Last on you 2 days ago” or “Not on you yet”: Theo sees whether a TV is on Theo, and Nora, who
+manages the circle, sees who each is on. If a TV was on Theo when Theo wasn’t there, **Wasn’t you? Set a PIN** under it (or **Change
+your PIN**, with one set) opens Theo’s PIN. **Switch profile** beside a TV that is on Theo sends it to choosing who’s watching, still
+signed in to the circle, so the next person just picks their profile. Theo signing out everywhere, or getting a new app password, does
+the same to a circle TV on Theo, and leaves a TV on anyone else as it is.
 
 **Nora invites Priya.** Nora shares the circle’s link, its QR code or its 6-digit join code, and Priya joins from their own page
-(**Connect → Profile circles → Join with code** for the code). A code works for 10 minutes, as often as needed; **New code** and
+(**Connect → Your profile circles → Join with a code** for the code). A code works for 10 minutes, as often as needed; **New code** and
 **New link** replace the old ones. Nora can also pick Priya from the hub and send an invitation, which waits on Priya’s page for
 two weeks until they join or decline. When Priya joins, the circle’s other managers get a notification. Only whoever runs the hub can put someone in a circle without asking them. To share the
 work, Nora presses **Manager** next to Theo; a circle can have several managers, and whoever runs the hub manages every circle.

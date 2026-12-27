@@ -76,7 +76,7 @@ export const SHOTS = [
   }, crop: 'main', size: 'desktop'},
   // Approving a TV's code on a phone.
   {name: 'tv', steps: then(as('nora'), page => at(page, '/quickconnect?code=482913', `&tv=${recorded.answers.owner['GET /api/state'].hub.code}`)), ready: 'main h1', crop: 'main', member: true, size: 'phone'},
-  {name: 'devices', steps: as('nora', 'devices', {invite: true}), crop: '.card.creds', from: page => page.locator('main h3', {hasText: 'Sign in to an app'}), above: 12, member: true, size: 'phone'},
+  {name: 'devices', steps: as('nora', 'connect', {invite: true}), crop: '.card.creds', from: page => page.locator('main h3', {hasText: 'Your app login'}), above: 12, member: true, size: 'phone'},
   {name: 'accounts', steps: as('nora', 'accounts', {invite: true}), crop: page => page.locator('ul.accounts > li', {has: page.locator('h3', {hasText: /^Trakt/})}).first(), above: 8, below: 8, member: true, size: 'phone'},
   {name: 'together', steps: as('nora', 'you'), crop: '.together-card', above: 12, below: 12, member: true, size: 'phone'},
 ];

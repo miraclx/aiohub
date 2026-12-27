@@ -2,6 +2,15 @@
 
 Newest first. Dates are the commit dates on `main`.
 
+## 2026-12-27
+
+- **Connect, rearranged.** Your Connect tab now has three parts, each with a clear heading: **Getting into the apps** (your login,
+  Quick Connect and which app to get for each screen, so a newcomer finds them first), **Where you’re signed in** (your own apps, then
+  each circle’s shared TVs under the circle’s name, all in one place), and **Your profile circles**, with your profile PIN at the end.
+  If you’re in no circle, the PIN is one short line until you need it. Taking yourself off a shared TV is now **Switch profile**, as
+  it is on the circle’s card and on the TV itself. learned:D-UI-3.
+- The preview has a profile circle now, Living room, with two TVs, so you can try every circle screen there.
+
 ## 2026-12-26
 
 - Giving someone a display name straight after adding them could fail with “This person is gone”: the name reached the hub before

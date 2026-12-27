@@ -1094,14 +1094,18 @@ label.sheet-sub { display: block; }
 .sheet .share-text, .sheet .share-text code { max-width: 100%; min-width: 0; }
 .sheet .creds dd { min-width: 0; }
 /* Connect: tighter sections, the app guide, and the action row under the app login. */
+/* Connect's three sections are headed as a Hub tab's are (section-head); inside one, a grey label names each group of cards. */
 .connect-page .sub { margin-top: 24px; }
 .connect-page .sub.first { margin-top: 0; }
+.connect-page .none-yet { margin: 0 2px; }
+.circle-tvs-lead { margin: -4px 2px 10px; }
+.pin-line { margin: 14px 2px 0; }
+.pin-line .link { font-size: inherit; }
 .connect-page .creds { margin: 0; }
 .connect-note { margin: 10px 2px 0; }
 .creds dd .rotate-app { flex: none; }
 .connect-page .quick { margin-top: 14px; }
 .quick h3 { font-size: 15px; }
-.circles-lead { margin: -4px 2px 10px; }
 .app-guide { margin-bottom: 4px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .app-guide .app-platform { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 14px 16px; min-width: 0; }
 .app-guide .app-platform:nth-child(even) { border-left: 1px solid var(--line); }
@@ -1113,7 +1117,7 @@ label.sheet-sub { display: block; }
 .app-guide .app-platform > .button { flex: none; }
 .connect-page .guides { margin-top: 10px; }
 /* A collapsible card row: Where to watch, under Quick Connect on Connect. */
-.where-watch { margin-top: 24px; background: var(--surface); border-radius: var(--radius); }
+.where-watch { margin-top: 14px; background: var(--surface); border-radius: var(--radius); }
 .where-watch > summary { display: flex; align-items: center; justify-content: space-between; gap: 12px; cursor: pointer; list-style: none; padding: 14px 16px; min-height: var(--tap); }
 .where-watch > summary::-webkit-details-marker { display: none; }
 .where-watch-title { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 10px; min-width: 0; }
@@ -1231,6 +1235,6 @@ label.sheet-sub { display: block; }
 .picture-url .ghost { flex: none; }
 @media (max-width: 480px) { .picture-now { flex-wrap: wrap; } }
 /* A circle's TVs on Connect (learned:D-PE-10): the quiet way to their PIN under a line last on them; a wait on their PIN beside a circle (learned:D-PE-9). */
-.circle-tvs .wasnt-you { align-self: flex-start; font-size: 13px; font-weight: 500; margin-top: 2px; }
+.circle-tvs .wasnt-you { justify-self: start; text-align: left; font-size: 13px; font-weight: 500; margin-top: 2px; }
 .accounts .pin-wait { margin-top: 4px; }
 .accounts .pin-wait .link { font-size: inherit; }
