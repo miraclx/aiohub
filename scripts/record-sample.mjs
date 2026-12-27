@@ -507,8 +507,10 @@ function scrubbed(answers) {
   const text = JSON.stringify(answers).replaceAll(HOME2, PUBLIC.home).replaceAll(new URL(HOME2).host, new URL(PUBLIC.home).host)
     .replaceAll(STREAMS2, PUBLIC.streams).replaceAll(new URL(STREAMS2).host, new URL(PUBLIC.streams).host).replaceAll(`${UP}/api/auth/trakt`, `${MINE.home}/api/auth/trakt`).replaceAll(`${UP}/jellyfin`, `${MINE.home}/jellyfin`).replaceAll(UP, MINE.streams).replaceAll(BASE, '{site}').replaceAll(BASE.replace('127.0.0.1', 'localhost'), '{site}')
     .replaceAll(`"code":"${hubCode}"`, '"code":"k7m2x9"').replaceAll('local-trakt-client', 'sample-trakt-client');
-  // (Nor an address that reads as made up: every server shown is a real one's.)
-  if (/127\.0\.0\.1|localhost|sample password|\.example\b|example\.com/.test(text)) throw new Error('something of the local run is still in the recording');
+  // (Nor an address of the local run's. The hub's own servers and refresher are shown under made-up example.com addresses (MINE,
+  // REFRESHER: the author's real ones were showing, 27 Dec); every public server shown is a real one's.)
+  const shown = [MINE.home, MINE.streams, REFRESHER].map(origin => new URL(origin).host);
+  if (/127\.0\.0\.1|localhost|sample password|\.example\b|example\.com/.test(shown.reduce((left, host) => left.replaceAll(host, ''), text))) throw new Error('something of the local run is still in the recording');
   return JSON.parse(text);
 }
 /* The shape of an answer: every key it has, a few levels down, with lists read as one item holding every key any of theirs has.

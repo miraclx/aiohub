@@ -19,8 +19,9 @@ const DEV = new Set(['development.md', 'flows.md', 'rows.md', 'graph.md', 'playe
 const MEMBER = ['docs/first-day.md', 'docs/watching.md', 'docs/watching-together.md', 'docs/apps.md', 'docs/good-to-know.md', 'PRIVACY.md'];
 // The one product page that may name Pause playing: the manager's (and What's new, which records when it came).
 const PAUSE_PAGE = 'docs/running-your-hub.md';
-// Where the hosting company may be named: whole pages, and sections of others (a setup step, or a legal statement).
-const HOSTED = new Set(['docs/setup.md', 'docs/configuration.md']), HOSTED_IN = {'PRIVACY.md': ['Where it lives'], 'README.md': ['What you need', 'Run your own', 'Good to know']};
+// Where the hosting company may be named: whole pages, and sections of others (a setup step, a legal statement, or the README's line
+// that it runs on Cloudflare's free plan, which the owner chose to name it in, 27 Dec).
+const HOSTED = new Set(['docs/setup.md', 'docs/configuration.md']), HOSTED_IN = {'PRIVACY.md': ['Where it lives'], 'README.md': ['Free, one click', 'What you need', 'Run your own', 'Good to know']};
 const HOST = /cloudflare/i;
 // Where code may name a docs page.
 const CODE = ['worker', 'src', 'tests', 'scripts'], CODE_TEXT = /\.(ts|tsx|mjs|js|css|sh|json)$/;
