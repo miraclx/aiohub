@@ -21,6 +21,13 @@
 .menu > summary::-webkit-details-marker { display: none; }
 .menu > summary::after { content: ''; width: 8px; height: 8px; border: solid var(--muted); border-width: 0 2px 2px 0; transform: rotate(45deg) translateY(-2px); transition: transform .15s; }
 .menu[open] > summary::after { transform: rotate(-135deg) translateY(-2px); }
+/* Closed, the menu says where you are: the section small above the page's title, and "Menu" by the arrow. */
+.menu > summary { gap: 12px; padding: 8px 16px; }
+.menu .where { display: grid; min-width: 0; line-height: 1.25; }
+.menu .where .section { color: var(--muted); font-size: 11px; font-weight: 650; letter-spacing: 0.06em; text-transform: uppercase; }
+.menu .where .title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.menu .open { margin-left: auto; color: var(--muted); font-size: 14px; font-weight: 550; }
+.menu > summary::after { flex: none; }
 .menu[open] { padding-bottom: 10px; }
 .menu .search { padding: 4px 12px 6px; }
 .menu .pages { padding: 0 6px; }
@@ -103,3 +110,20 @@
   .prose a.shot.right { float: right; max-width: 44%; margin: 0.3em 0 1em 24px; }
 }
 .prose h2 { clear: both; }
+
+/* The docs home's two doors (scripts/site.mjs, doors): cards, side by side where there is room. Each card's first link is its way in. */
+.prose .doors { display: grid; gap: 12px; margin: 0 0 1.4em; }
+.prose .door { margin: 0; padding: 16px 18px; background: var(--surface); border: 1px solid var(--line); border-radius: 14px; font-size: 16px; line-height: 1.5; }
+@media (min-width: 640px) { .prose .doors { grid-template-columns: 1fr 1fr; } }
+
+/* The words (docs/words.md): its letters are an index's, so closer to what they head. */
+.prose.page-words h2 { margin-top: 1.4em; font-size: 22px; }
+
+/* The sidebar on a wide screen holds every page, so its lines sit a little closer. */
+@media (min-width: 900px) {
+  .side .pages a { padding: 6px 12px; font-size: 14.5px; }
+  .side .group { margin-top: 14px; }
+}
+
+/* A page's closing rule before its "Next:" line: the line has a rule of its own. */
+.prose hr:has(+ .next) { display: none; }

@@ -1,166 +1,148 @@
-# Everything AIOHub does
+# Everything it does
 
-Every feature, in brief. Each name links to the page that explains it, and every exact rule is in
+Every feature in one line, grouped as the pages are, each linked to where it’s explained. The exact rules for each are in
 [Features, exactly](dev/features.md).
 
-## Recommendations
+## Your first day
 
-- **[Daily rows, for each person](daily-rows.md).** Picked every day from what they watch and what’s on in film, each saying why.
-- **[Fourteen kinds](daily-rows.md#the-kinds).** Before a big release, Remembering someone, a director’s films, the Top 10 where they
-  watch, and more.
-- **[Fresh after a finish](daily-rows.md#fresh-after-a-finish).** Finish something, and the rows are picked again and reach the
-  apps within seconds.
-- **[True all day](daily-rows.md#fresh-after-a-finish).** As a release comes nearer or a fresh watch fades, the rows reorder.
-- **[You set the order](daily-rows.md#the-order).** The daily rows go down Kinds of pick; each line says what its kind found today,
-  its row, or why it has none.
-- **[Worth a row, or no row](daily-rows.md#worth-a-row).** Every row is about them or timely, and nobody hand-picks a title.
-- **[Their year](watching.md#your-year).** From 26 Dec, their year in review on their page, its ten titles in their first daily
-  row until 10 Jan, and one notification when it’s ready.
-- **[Theirs to change](daily-rows.md#theirs-to-change).** Keep a row, swap in one of the day’s other options, or ask for
-  nothing more from that title.
-- **[Never what they’ve seen](watching.md#what-counts-as-watched).** What they watched here, on Trakt or on MDBList stays out of
-  suggestions.
-- **[Search that understands them](watching.md#search).** Typos, years, people, studios, services, even “like Arrival”.
-- **[Suggestions as they type](watching.md#search).** In Odin, and in any app that offers them.
-- **[A see-now list](watching.md#your-see-now-list).** It leads their Watchlist row, and a title leaves it once they start it.
-- **[Shuffle](running-your-hub.md#homes).** A new order each day, the same all day, different for each person.
-- **[Rows that turn](watching.md#home).** Four times a day, Recommended and Because you watched bring other titles to the front.
-- **[A folder for every service and genre](running-your-hub.md#homes).** Each blended daily from several lists.
-- **[Any list as a row](running-your-hub.md#homes).** From Trakt, MDBList or Letterboxd by its link, or ready-made: film series,
-  studios, seasons.
-- **[Lists shared with the hub](watching.md#lists-shared-with-the-hub).** Share a Trakt list, and anyone can add it as “Shared by Nora”.
-- **[Rows with no account](watching.md#home).** Recently Watched, New for you and Recommended need no Trakt or MDBList.
-- **[A row with nothing yet waits its turn](watching.md#home).** An empty Watchlist, Recently Watched before your first film: the row
-  stays off your apps and keeps its place on your page, saying what fills it. It comes on by itself.
+- [A link with your name on it](first-day.md#opening-your-link): you choose your own password, and nobody else knows it.
+- [A passkey opens your page](first-day.md#opening-your-link): your fingerprint, face or screen lock instead of a password.
+- [One address, a sign-in each](first-day.md#signing-in-your-apps): any Jellyfin app, with your own Home and history.
+- [A password just for your apps](first-day.md#signing-in-your-apps): yours stays yours, and one press signs every app out.
+- [A TV signs in with a code](first-day.md#a-tv-of-your-own-with-a-code): you approve it from your phone, with no password typed on a remote.
+- [Notifications, nothing to install](first-day.md#notifications): your daily limit, Trakt needing you, watching together, your year.
+- [Recent](first-day.md#notifications): the last 30 days of what your hub told you, for you alone.
+- [A picture from a pack or a link](first-day.md#your-account): browse the avatar packs, or let it choose for you.
+- [Every sign-in in view](first-day.md#your-account): each app and browser listed, with a Sign out beside it.
+- [Leave any time](first-day.md#leaving): your apps are signed out, and nothing is deleted.
 
-## Playing
+## A screen you share
 
-- **[Audio and subtitles, as a pair](watching.md#audio-and-subtitles-as-a-pair).** Japanese audio starts with English subtitles, and an
-  English dub with none.
-- **[Every line of anime](watching.md#audio-and-subtitles-as-a-pair).** “Full” and “SDH” tracks are told apart from “Signs” and “Songs”,
-  whatever the release flags.
-- **[The right file first](watching.md#the-right-file-first).** Files that look like another title go below, such as a sample, the
-  wrong year, two episodes in one file, or Home Before Dark when they asked for Dark.
-- **[One they can follow](watching.md#the-right-file-first).** A top stream in a language they don’t follow, with no subtitles they
-  read, gives way.
-- **[Auto-play is safe](watching.md#playing).** The stream at the top is the one to play.
-- **[The last screen wins](watching.md#your-place).** Stop on the TV, carry on in bed: the paused TV can’t pull their place back.
-- **[Skip intros, recaps and credits](watching.md#skip-buttons).** Films get end credits from IntroDB where the server has none.
-- **[SubSource beside OpenSubtitles](watching.md#audio-and-subtitles-as-a-pair).** More subtitles, in their languages only.
-- **[Stream labels at a glance](running-your-hub.md#playback-and-debrid).** ⚡ means it plays at once, and 🔥 means 4K. Or choose Full,
-  Compact or your own.
-- **[Quality their way](watching.md#more-under-playback).** Data saver, Balanced or Best, largest file, instant streams first.
-- **[No spoilers](watching.md#more-under-playback).** Pictures of episodes not watched yet can be blurred.
-- **[Each app set right](apps.md).** What to set in Odin, Strand and Nuvio, so each plays the way the hub expects.
-- **[A browser too](apps.md#a-browser).** A web player, one press from **Connect**.
+- [One login for a shared TV](shared-screen.md#make-a-circle): the TV asks who’s watching, and each person keeps their own Home and history.
+- [Join by link, code or invitation](shared-screen.md#join-one): a six-digit code works for 10 minutes.
+- [Circles in any home](shared-screen.md#join-one): be in as many as you like, across town too.
+- [Switch profile from your phone](shared-screen.md#whos-watching-and-switching): a TV left on someone goes back to asking who’s watching.
+- [A Profile PIN](shared-screen.md#profile-pin): keeps your profile closed on a shared TV, and is asked nowhere else.
+- [Guest](shared-screen.md#guest): visitors watch without touching anyone’s Home or history.
 
-## Never down
+## Your Home
 
-- **[Streams switch per request](servers.md#streams-switch-per-request).** A server that fails is passed over on the same request.
-- **[Home moves by itself](servers.md#home-moves-by-itself).** If the Home server stops answering, the hub moves everyone to the backup
-  within about three minutes, and nobody signs in again. Their history follows a few minutes later.
-- **[Plays through a restart](watching.md#press-play-and-it-plays).** Press play and it plays, even if the server behind it restarts
-  that second.
-- **[Home opens at once](how-home-is-made.md#saved-copies-instant-and-up-while-a-server-is-down).** From the last Home the hub saved,
-  and still while the server is down, from a saved Home up to three days old.
-- **[Recent titles stay open](how-home-is-made.md#saved-copies-instant-and-up-while-a-server-is-down).** Continue Watching, Next Up and
-  anything opened in the last three days.
-- **[No row rests on one source](how-home-is-made.md#stand-ins).** Trending, Top Rated and Popular each have a stand-in.
-- **[Their rows never wait on Trakt](how-home-is-made.md#stand-ins).** They open from what the hub last read, however slow Trakt is.
-- **[TMDB can go down](how-home-is-made.md#stand-ins).** The hub’s saved TMDB answers stand in for up to 30 days.
-- **[A late finish keeps its time](watching.md#trakt-and-mdblist).** Trakt down at the end credits? The finish is added later, dated
-  when it ended.
-- **[A source that stops working is named](running-your-hub.md#playback-and-debrid).** Each stream source you added is checked every
-  15 minutes, and you hear once, in its own words, when it stops finding streams.
-- **[A backup kept ready](servers.md#two-lists).** Add a backup server, and everyone is set up there before it’s needed.
-- **[Servers picked for you](setup.md#choose-your-servers).** At setup, Pick for me chooses two healthy public servers of each kind at
-  random, one in use and one as the backup, so new hubs spread across the volunteers who run them.
-- **[Updates sign nobody out](keep-it-running.md#updating).** Every app stays signed in.
+- [Daily rows, for each person](your-home.md#daily-rows-and-why-each-is-there): picked every day from what you watch and what’s on in film, each saying why.
+- [Fresh after a finish](your-home.md#daily-rows-and-why-each-is-there): finish something, and your apps have new rows within seconds.
+- [Keep, Other options, Less](your-home.md#keep-other-options-less): keep a row, swap in another of the day’s options, or see less like it.
+- [Kinds of pick](your-home.md#kinds-of-pick): you put what your daily rows may hold in your own order.
+- [Your year](your-home.md#your-year): from 26 Dec, your year in review, its ten titles in your first daily row until 10 Jan.
+- [Search that understands you](your-home.md#search): typos, years, people, studios, services, even “like Arrival”.
+- [Rows with no account](your-home.md#rows): Recently Watched, New for you and Recommended need no Trakt or MDBList.
+- [Never what you’ve seen](your-home.md#rows): what you watched here, on Trakt or on MDBList stays out of your recommendations.
+- [A row waits its turn](your-home.md#rows): an empty row stays off your apps, and your page says what fills it.
+- [Your own rows](your-home.md#your-own-rows): any Trakt, MDBList or Letterboxd list by its link, when your manager lets you.
+- [Home opens at once](dev/how-home-is-made.md#saved-copies-instant-and-up-while-a-server-is-down): from the last Home your apps saw, even while a server is down.
 
-## Everyone their own
+## Press play
 
-- **[One address, a sign-in each](first-day.md#signing-in-your-apps).** Odin, Strand, Nuvio or any Jellyfin app, with their own Home
-  and history.
-- **[A TV signs in with a code](first-day.md#a-tv-of-your-own-with-a-code).** Approved from a phone, with no password typed on a remote.
-- **[A shared TV, separate profiles](shared-screen.md).** One login for the TV, and everyone picks their own profile with its own Home
-  and history.
-- **[A picture from a pack or a link](first-day.md#your-page).** Choose an https image link or one from the avatar packs, read
-  from the hub’s own list of sources (the default gallery to start with), and the manager can set it for you too.
-- **[A Home of their own](running-your-hub.md#homes).** It follows their group’s, part by part, until they change it.
-- **[Continue Watching and Next Up first](running-your-hub.md#homes).** In every app, from their own history.
-- **[One meaning of watched](watching.md#what-counts-as-watched).** 80% or a tick, the same in every row, app and account.
-- **[A peek isn’t a watch](watching.md#what-counts-as-watched).** Close a title within a couple of minutes, and nothing is marked.
-- **[Downloads count as interest](watching.md#what-counts-as-watched).** They shape the rows, and are never marked watched.
-- **[Trakt as it plays](watching.md#trakt-and-mdblist).** Plays reach Trakt as they happen. Plays in other Trakt apps come back within
-  about 20 minutes.
-- **[Deleted on Trakt stays deleted](watching.md#trakt-and-mdblist).** The hub never sends that play again.
-- **[Their Trakt watchlist in their apps](watching.md#what-trakts-own-site-does).** Add a title on Trakt, and it’s saved in their
-  apps too, once they turn it on.
-- **[Their own notifications](first-day.md#notifications).** About their daily limit, their Trakt, or an app not sending progress.
-  Never about what’s new to watch.
-- **[What the hub told them](first-day.md#notifications).** Recent keeps the last 30 days of their notifications, for them alone.
-- **[A passkey opens their page](first-day.md#opening-your-link).** Fingerprint, face or screen lock instead of a password.
-- **[Leave any time](first-day.md#leaving).** Leave this hub signs their apps out and deletes nothing.
+- [The right file first](playing.md#the-right-file-first): samples, wrong years and look-alike titles go below, so auto-play is safe.
+- [Audio and subtitles, as a pair](playing.md#audio-and-subtitles): Japanese audio starts with English subtitles, and an English dub with none.
+- [Every line of anime](playing.md#audio-and-subtitles): a “Full” subtitle track is told apart from a “Signs” one.
+- [Stream labels at a glance](playing.md#streams-their-labels-and-skip-buttons): ⚡ plays at once, 🔥 is 4K.
+- [Skip intros, recaps and credits](playing.md#streams-their-labels-and-skip-buttons): films’ end credits too, where the app has skip buttons.
+- [The last screen wins](playing.md#your-place): stop on the TV and carry on in bed, and the paused TV can’t pull your place back.
+- [One meaning of watched](playing.md#what-counts-as-watched-and-your-history): 80% of the way through or a tick, the same in every row, app and account.
+- [A peek isn’t a watch](playing.md#what-counts-as-watched-and-your-history): close a title within a couple of minutes, and nothing is marked.
+- [Downloads count as interest](playing.md#downloads): they shape your rows, and are never marked watched.
+- [Limits, said plainly](playing.md#when-a-limit-applies): a title over your limit, or today’s limit reached, says so in your app.
 
-## Watching together
+## Watch together
 
-- **[Ask, they tap Join](watching-together.md#asking-and-joining).** Right from the notification, on Android and computers.
-- **[Counted for everyone](watching-together.md#what-counts).** The play that leads goes into each person’s history, Next Up and,
-  with sync on, Trakt.
-- **[Each on their own screen](watching-together.md#what-counts).** Someone playing the same film in step on their own TV still
-  gets one entry, not two.
-- **[Join late](watching-together.md#what-counts).** The play still counts for them from its start.
-- **[Anyone can press play](watching-together.md#handing-over).** The lead passes to whoever plays next, and everyone is told what’s on.
-- **[No mix-ups](watching-together.md#another-title-meanwhile).** Opening another title during a session says who is leading, and how
-  to leave.
-- **[Limits still hold](watching-together.md#what-counts).** A title over someone’s content limit isn’t counted for them.
-- **[Ends by itself](watching-together.md#how-it-ends).** After 45 quiet minutes, or 8 hours, so autoplay can’t carry it through the
-  night.
-- **[Not me](watching-together.md#not-you).** Takes a shared play back off their history, their Trakt and their apps.
-- **[Said afterwards](watching-together.md#said-afterwards).** Watched together without a session? Name who was there, and it counts
-  for each of them once they say yes.
-- **[Your circles first](watching-together.md#who-you-can-pick).** Everyone in a circle with you can pick you; the rest of the hub
-  only once you let them find you.
+- [Ask, and they tap Join](watching-together.md#starting-one): right from the notification.
+- [Counted for everyone](watching-together.md#what-counts): the play that leads goes into each person’s history, Next Up and Trakt.
+- [Join late](watching-together.md#joining): the play still counts for you from its start.
+- [Anyone can press play](watching-together.md#handing-over): the lead passes to whoever plays next.
+- [Watched with, afterwards](watching-together.md#watched-with-afterwards): watched on one profile? Name who was there, and it counts for each who says yes.
+- [Not me](watching-together.md#not-me): takes a shared play back off your history, your Trakt and your apps.
 
-## Running your hub
+## Trakt and MDBList
 
-- **[Watching now](running-your-hub.md#activity).** Who is watching what, how far in, and on which device.
-- **[Even the plays apps don’t report](running-your-hub.md#activity).** Activity shows downloads and unreported plays too.
-- **[Invites by link or code](running-your-hub.md#adding-people).** They choose their own password. For a child or a TV, you do.
-- **[Groups, and Make a copy](running-your-hub.md#adding-people).** Set up one person or group, and copy it for the next.
-- **[One Home, changed where it matters](running-your-hub.md#homes).** For the hub, a group or one person.
-- **[Kinds of pick](daily-rows.md#for-the-manager).** Rank what daily rows may hold, for the hub, a group or a person.
-- **[Kids and Teens](running-your-hub.md#limits).** Read from every country’s ratings, with rows and folders made for children.
-- **[Daily limits in hours](running-your-hub.md#limits).** “About 4 hours of watching a day”, and Add 10% today when it matters.
-- **[A debrid account per group or person](running-your-hub.md#playback-and-debrid).** Nobody else sees the keys.
-- **[Needs a look, only when you can act](running-your-hub.md#needs-a-look-and-notifications).** Each entry comes with what to do.
-- **[An app gone quiet, caught](running-your-hub.md#needs-a-look-and-notifications).** An app that stops sending progress is named,
-  and its person is told.
-- **[Notifications, nothing to install](running-your-hub.md#needs-a-look-and-notifications).** On your own devices, and to ntfy,
-  Discord or Slack.
-- **[Every notification, kept a month](running-your-hub.md#needs-a-look-and-notifications).** Recent lists what the hub sent you,
-  and which ones reached nowhere.
-- **[Quiet when fine](running-your-hub.md#needs-a-look-and-notifications).** When all is well, Background work shows a single summary.
-  Only what needs you is spelled out.
-- **[One locked backup](running-your-hub.md#backup-and-upkeep).** The whole hub in one file, locked with your passphrase.
-- **[Free for a household](setup.md#what-it-costs).** A 12-person hub used a quarter of the free daily requests on its busiest day.
-- **[Try it first](../README.md#try-the-preview).** The whole site on a made-up hub, in your browser.
+- [Connect reads, sync writes](trakt-and-mdblist.md#connect): nothing reaches Trakt or MDBList until you turn sync on.
+- [Trakt as it plays](trakt-and-mdblist.md#sync): plays reach Trakt as they happen, and plays from other Trakt apps come back.
+- [Deleted on Trakt stays deleted](trakt-and-mdblist.md#sync): a play you delete there is never sent again.
+- [A late finish keeps its time](trakt-and-mdblist.md#sync): Trakt down at the credits? The finish is added later, dated when it ended.
+- [Your see-now list](trakt-and-mdblist.md#your-see-now-list): it leads your Watchlist row, and a title leaves once you start it.
+- [Lists shared with the hub](trakt-and-mdblist.md#lists-shared-with-the-hub): share a Trakt list, and anyone can add it as a row.
 
-## Privacy
+## Your apps
 
-- **[Connect reads, sync writes](watching.md#trakt-and-mdblist).** Nothing reaches Trakt or MDBList until they turn sync on.
-- **[Untick what stays off Trakt](watching.md#trakt-and-mdblist).** Earlier plays go only if they say so, and only the ones left
-  ticked.
-- **[Their page is theirs](running-your-hub.md#adding-people).** It asks for their password, even in the manager’s browser.
-- **[Who sees what, said plainly](who-sees-what.md).** One list, the same for them and for the manager.
-- **[Nothing to the rest of the hub](who-sees-what.md).** Others see nothing of theirs unless they watch together or share a
-  list.
-- **[Searches aren’t kept](../PRIVACY.md#what-a-hub-keeps).** Not by the hub. The hosting service’s request log holds them for three
-  to seven days.
-- **[No viewing in your notifications](running-your-hub.md#needs-a-look-and-notifications).** The hub’s notifications, including those
-  sent to ntfy or Discord, never say what anyone watches.
-- **[Keys don’t linger](servers.md#where-your-keys-are).** The hub removes everyone’s setup from a server it moved away from, and keeps
-  trying until they are gone.
-- **[No ads, no analytics](../PRIVACY.md#in-short).** Nothing sold or shared.
+- [Each app set right](apps.md): what to set in Odin, Strand and Nuvio, so each plays the way the hub expects.
+- [The AIOStreams apps](apps.md#aiostreams-apps): who’s watching on a shared TV, and Quick Connect.
+- [A browser too](apps.md#a-browser): watch on any computer, one press from **Connect**.
+- [At a glance](apps.md#at-a-glance): what each app can do, side by side.
 
-Next: [Run your own](setup.md), or [Your first day](first-day.md) if you were invited.
+## Who sees what
+
+- [Who sees what, said plainly](who-sees-what.md): one list, the same for you and for your manager.
+- [Nothing to the rest of the hub](who-sees-what.md): others see nothing of yours unless you watch together or share a list.
+- [Searches aren’t kept](../PRIVACY.md#what-a-hub-keeps): your hub never keeps the words you search for.
+- [No ads, no analytics](../PRIVACY.md#in-short): nothing is sold or shared.
+
+## Run your own
+
+- [One button](setup.md#deploy): your own copy, on your own account, with nothing to keep running at home.
+- [Servers chosen for you](setup.md#create-your-hub): or choose public ones yourself, or your own.
+- [Trakt for everyone](setup.md#turn-on-trakt): one Trakt app for the hub, and each person connects their own account.
+- [Your own servers, your own domain](setup.md#your-own-servers): run AIOStreams or AIOMetadata yourself, at your own address.
+- [What it costs](setup.md#what-it-costs): your debrid account, and free plans for the rest.
+- [Try it first](../README.md#try-the-preview): the whole site on a made-up hub, in your browser.
+
+## Your people
+
+- [Invites by link or code](people.md#adding-people): each person chooses their own password; for a child or a TV, you do.
+- [Groups](people.md#groups): Family, Friends, or any you like, each with its own Home and settings.
+- [What each may change](people.md#what-each-may-change): their own rows, their playback, their content limit, person by person.
+- [Circles](people.md#circles): one login for a shared screen, made by anyone, with a Guest for visitors.
+- [Pictures and avatar packs](people.md#pictures-and-avatar-packs): set anyone’s picture, from a pack or a link.
+- [Leaving and removing](people.md#leaving-and-removing): bring someone back, or remove them and what they kept here.
+
+## Shape Home
+
+- [One Home, changed where it matters](shape-home.md#levels-following-and-changed): set it for the hub, then for a group or a person.
+- [Continue Watching and Next Up first](shape-home.md#rows): in every app, from each person’s own history.
+- [A folder for every service and genre](shape-home.md#rows): each blended daily from several lists.
+- [Rows that turn](shape-home.md#rows): Shuffle, and Recommended that brings other titles to the front through the day.
+- [Daily rows for everyone](shape-home.md#daily-rows-for-everyone): rank what daily rows may hold, for the hub, a group or a person.
+- [Catalogs](shape-home.md#catalogs): TMDB and MDBList keys, and what each fills.
+- [No row rests on one source](dev/how-home-is-made.md#stand-ins): Trending, Top Rated and Popular each have a stand-in.
+
+## Where it plays from
+
+- [A debrid account per group or person](sources.md#debrid-accounts): nobody else sees the keys.
+- [Your library](sources.md#your-library): the files already in your debrid account, always one of the sources.
+- [Stream sources and their counts](sources.md#stream-sources-and-their-counts): add a source by its link, and see how many plays came only from it.
+- [A source that stops working is named](sources.md#stream-sources-and-their-counts): you hear once, in its own words.
+- [Playback for everyone](sources.md#playback-for-everyone): quality, stream labels, and no spoilers in episode pictures.
+- [SubSource beside OpenSubtitles](sources.md#subtitles): more subtitles, in each person’s languages only.
+
+## Limits
+
+- [Kids and Teens](limits.md#content-limits): read from every country’s ratings, with rows and folders made for children.
+- [Daily limits in hours](limits.md#daily-limits): “About 4 hours of watching a day”, a heads-up at 80%, and Add 10% today when it matters.
+- [Nothing new plays, for a while](limits.md#pause-playing): for one person or a whole group, while browsing still works.
+
+## Keep it running
+
+- [Home moves by itself](keep-it-running.md#servers-and-the-backup): within about three minutes, and nobody signs in again.
+- [Streams switch per request](keep-it-running.md#servers-and-the-backup): a Stream server that fails is passed over on the same request.
+- [A backup kept ready](keep-it-running.md#servers-and-the-backup): everyone is set up on the backup before it’s needed.
+- [Needs a look, only when you can act](keep-it-running.md#needs-a-look): each entry comes with what to do.
+- [Notifications on your phone](keep-it-running.md#your-notifications): and to ntfy, Discord or Slack, never saying what anyone watches.
+- [Watching now](keep-it-running.md#activity-and-watching-now): who is watching what, how far in, and on which device.
+- [Background work and Today](keep-it-running.md#background-work-and-today): one quiet line when all is well.
+- [One locked backup](keep-it-running.md#backups-and-the-hub-code): the whole hub in one file, locked with your passphrase.
+- [Updates sign nobody out](keep-it-running.md#updating): every app stays signed in.
+
+## Settings
+
+- [Settings](configuration.md): the few things your site reads from its own configuration, and what each changes.
+
+---
+
+Next: [Good to know](good-to-know.md).

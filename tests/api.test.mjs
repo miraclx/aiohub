@@ -6743,13 +6743,13 @@ test('the docs hold: links, pictures, house words, member pages and Who sees wha
     writeFileSync(page('PRIVACY.md'), `# Privacy\n\n## Who sees what\n\n${who}\n\n## Where it lives\n\nWith Cloudflare.\n`);
     writeFileSync(page('docs', 'README.md'), '# Docs\n\n[Your first day](first-day.md) · [Who sees what](who-sees-what.md)\n');
     assert.deepEqual(check(root), []);
-    writeFileSync(page('docs', 'watching.md'), "# Watching\n\n![](images/gone.png) [Next](first-day.md#leaving-now) and [more](nowhere.md).\n\nSmart — on Cloudflare. Theo is paused. Pause playing. Don't.\n");
+    writeFileSync(page('docs', 'playing.md'), "# Press play\n\n![](images/gone.png) [Next](first-day.md#leaving-now) and [more](nowhere.md).\n\nSmart — on Cloudflare. Theo is paused. Pause playing. Don't.\n");
     writeFileSync(page('docs', 'images', 'stray.png'), '');
     writeFileSync(page('PRIVACY.md'), `# Privacy\n\n## Who sees what\n\n${who} And more.\n`);
-    assert.deepEqual(check(root), ['docs/watching.md: the picture images/gone.png is not there', 'docs/watching.md: first-day.md#leaving-now has no such heading',
-      'docs/watching.md: nowhere.md is not there', 'docs/images/stray.png is used by no page', 'docs/README.md: docs/watching.md is not linked from the docs home',
-      'docs/watching.md:5 has an em dash', 'docs/watching.md:5 says Smart', 'docs/watching.md:5 has a straight apostrophe', 'docs/watching.md:5 names Pause playing',
-      'docs/watching.md:5 names the hosting company', 'docs/watching.md: speaks of a person being paused: “Pause playing”', 'docs/watching.md: speaks of a person being paused: “Theo is paused”',
+    assert.deepEqual(check(root), ['docs/playing.md: the picture images/gone.png is not there', 'docs/playing.md: first-day.md#leaving-now has no such heading',
+      'docs/playing.md: nowhere.md is not there', 'docs/images/stray.png is used by no page', 'docs/README.md: docs/playing.md is not linked from the docs home',
+      'docs/playing.md:5 has an em dash', 'docs/playing.md:5 says Smart', 'docs/playing.md:5 has a straight apostrophe', 'docs/playing.md:5 names Pause playing',
+      'docs/playing.md:5 names the hosting company', 'docs/playing.md: speaks of a person being paused: “Pause playing”', 'docs/playing.md: speaks of a person being paused: “Theo is paused”',
       'PRIVACY.md: Who sees what differs from docs/who-sees-what.md']);
   } finally {rmSync(root, {recursive: true, force: true});}
 });

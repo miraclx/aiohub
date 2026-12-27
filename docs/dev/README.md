@@ -10,13 +10,14 @@ the docs in step.
 1. [What AIOHub is for](../vision.md): the yardstick every change is held to.
 2. [A week in one hub](story.md): the story the docs are written from, the same people on every page.
 3. [Features, exactly](features.md): what each feature does, in the site’s own words.
-4. [The source graph](graph.md): how rows are made from sources, and which steps are built.
-5. [What happens, step by step](flows.md): each moment, from an app opening Home to a person’s history taken along.
-6. [What every row is made of](rows.md): each Home row as a short formula.
-7. [How the player apps behave](players.md): what each app was seen doing through the hub.
-8. [When a server fails](failover.md): how streams and Home move to another server.
-9. [Cost and capacity](limits.md): what one copy reads and writes, measured, and how many people it carries.
-10. [What the hub has learned](learned.md): one entry per fact and decision, with its evidence.
+4. [How Home is made](how-home-is-made.md): where each row’s titles come from, saved copies and stand-ins, in plain words.
+5. [The source graph](graph.md): how rows are made from sources, and which steps are built.
+6. [What happens, step by step](flows.md): each moment, from an app opening Home to a person’s history taken along.
+7. [What every row is made of](rows.md): each Home row as a short formula.
+8. [How the player apps behave](players.md): what each app was seen doing through the hub.
+9. [When a server fails](failover.md): how streams and Home move to another server.
+10. [Cost and capacity](limits.md): what one copy reads and writes, measured, and how many people it carries.
+11. [What the hub has learned](learned.md): one entry per fact and decision, with its evidence.
 
 ## Running and testing
 
@@ -138,7 +139,7 @@ made on it, with its evidence, what it led to and where that code is.
 
 ## Keeping it current
 
-1. **Which page owns what.** What people experience: its topic page (listed in the topic table of [the docs](../README.md)) and
+1. **Which page owns what.** What people experience: its topic page (in the map on [the docs home](../README.md)) and
    its line in [Everything AIOHub does](../features.md); a short answer in [Good to know](../good-to-know.md) when people ask it.
    Exact behaviour: [features.md](features.md) here. How it works: [flows.md](flows.md) and [rows.md](rows.md). Why:
    [learned.md](learned.md). What is kept: [PRIVACY.md](../../PRIVACY.md). A product page never quotes a timing that lives in the

@@ -57,10 +57,10 @@ A screen that several people share, like the living-room TV, signs in once for a
 
 Your page holds everything of yours in the hub, in tabs:
 
-- **Home**: the rows your apps show, in their order. [Watching](watching.md#home) has the rest.
+- **Home**: the rows your apps show, in their order. [Your Home](your-home.md) has the rest.
 - **Playback**: how titles play for you, when your manager lets you set it.
 - **Connect**: what you type into your apps.
-- **Accounts**: Trakt and MDBList, if you use them. [Trakt and MDBList](watching.md#trakt-and-mdblist)
+- **Accounts**: Trakt and MDBList, if you use them. [Trakt and MDBList](trakt-and-mdblist.md)
 - **Activity**: what you watched, on which device and how far.
 - **You**: your name, picture, password and notifications.
 
@@ -102,4 +102,4 @@ Home, devices and history here. Your own Trakt and MDBList stay as they are.
 
 ---
 
-Next: [Your apps](apps.md), then [Watching](watching.md).
+Next: [Your apps](apps.md), then [Your Home](your-home.md).

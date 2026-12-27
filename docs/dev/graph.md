@@ -1,6 +1,6 @@
 # The source graph (a design; parts built)
 
-For people working on AIOHub. The plain version: [How Home is made](../how-home-is-made.md).
+For people working on AIOHub. The plain version: [How Home is made](how-home-is-made.md).
 
 [What AIOHub is for](../vision.md) says how rows should be made: `source := what it needs + how to make it + when it is stale + the
 last good copy`, and `row := sources → blend → leave out → order`. This page is how the hub gets there from what it has, in steps

@@ -1,98 +1,60 @@
 # Good to know
 
-Short answers, each with a link to the full story.
+Quick answers, each with a link to its page. Running the hub and something’s wrong for everyone? That list is in
+[Keep it running](keep-it-running.md#somethings-wrong).
 
 ## Something’s wrong?
 
 ### My app won’t sign in
-Copy the **Server**, **Username** and **Password** from **Connect** into the app: your app password, never your page’s. If the app
-shows a message, look it up [below](#what-a-message-means). Still stuck? Tell your manager.
+
+Copy the **Server**, **Username** and **Password** from **Connect** into the app. The password is your app password, never the one
+for your page. If the app shows a message, look it up [below](#what-a-message-means). Still stuck? Tell your manager.
 
 ### It won’t play
-If the only stream names a reason, it’s [today’s limit](#limit-reached) or [a watch session](#someone-leading). If it says “Not
-playing right now. Try again later.”, or nothing plays on any title, tell your manager.
+
+If the only stream names a reason, it’s [today’s limit](#limit-reached) or [a watch session](#someone-leading). If it says
+“Not playing right now. Try again later.”, or nothing plays on any title, tell your manager.
 
 ### A row is gone
+
 A row with nothing in it for you right now stays off your apps until it has something. Your page keeps it in its place and says
 what fills it, like “Needs Trakt or MDBList” or “No pick today, picks again tomorrow at 6:00 AM”. Gone from **Home** on your page
-too? Ask your manager. [Worth a row](daily-rows.md#worth-a-row)
+too? Ask your manager.
 
 ### Today’s limit
+
 It starts again at midnight UTC, and your page says how long until then. Only your manager can add to today, so tell them if it
-can’t wait. [Limits](watching.md#limits)
+can’t wait. [When a limit applies](playing.md#when-a-limit-applies)
 
-## In your apps
+## Questions
 
-### Why does a title start in the wrong language?
-Your app has an audio or subtitle setting of its own, and it wins over your choice on the site. [Your apps](apps.md) says what to
-set in each app.
+### For everyone
 
-### Why does Strand play a dub?
-Strand’s “Original” plays whichever track the file marks as its default, which is often a dub. Set Strand’s Audio Language to
-English or your own language, and Anime Audio to Sub. [Strand](apps.md#strand)
+- [Why does a title start in the wrong language?](apps.md) Your app’s own audio or subtitle setting wins over the site’s.
+- [Why does Strand play a dub?](apps.md#strand) Its “Original” plays the file’s default track, which is often a dub.
+- [Why don’t new rows show in Nuvio?](apps.md#nuvio) Nuvio shows them after it refreshes its libraries.
+- [How do a few of us share a TV and keep our own profiles?](shared-screen.md) Make a circle, and sign the TV in with it once.
+- [Does a download count as watched?](playing.md#downloads) No. It shapes your rows, and is never marked watched.
+- [How do I get notifications on an iPhone?](first-day.md#notifications) Add the hub to your Home Screen from Safari, and turn
+  them on there.
+- [Can the manager see what I watch?](who-sees-what.md) Yes, and never your page’s password, your browsers or your
+  Trakt sign-in.
+- [Why is a row of mine different today?](your-home.md#daily-rows-and-why-each-is-there) Daily rows are picked each day, and again
+  after you finish something.
 
-### Why don’t new rows show in Nuvio?
-Nuvio keeps its own copy of your rows, and shows new ones after it refreshes its libraries. Your **Connect** tab says so beside
-Nuvio, with a link to set up automatic refresh if your hub offers one. [Nuvio](apps.md#nuvio)
+### For the manager
 
-### How do a few of us share a TV without sharing profiles?
-Make a circle under **Connect** and sign the TV in with it once. Everyone in it picks their own profile.
-[A screen you share](shared-screen.md)
-
-### Does a download count as watched?
-No. It shapes your daily rows, and it’s never marked watched or sent to Trakt. [What counts as watched](watching.md#what-counts-as-watched)
-
-### How do I get notifications on an iPhone?
-Open the hub in Safari, tap Share, then Add to Home Screen, and turn notifications on from there. Apple allows them only that way.
-[Notifications](first-day.md#notifications)
-
-### Can the manager see what I watch?
-Yes: what you watch, how far you got, on which device, roughly where, and which stream. They never see your password for the
-site, which browsers you’re signed in on, or your Trakt sign-in. [Who sees what](who-sees-what.md)
-
-### Are my searches kept?
-Not by your hub. The hosting service’s request log holds them for three to seven days, and the manager can read that
-log. [Privacy](../PRIVACY.md#what-a-hub-keeps)
-
-## Running a hub
-
-### Do my people need Stremio?
-No. They need a Jellyfin app: Odin, Strand, Nuvio, or any other, on a phone, a computer or a TV. [Your apps](apps.md)
-
-### What does it cost?
-Nothing for a household. A 12-person hub used a quarter of the free daily requests on its busiest day. You still pay for your
-debrid account. [What it costs](setup.md#what-it-costs)
-
-### How many people can one hub hold?
-There’s no set number. On the free plan, the background work keeps its usual pace up to 35 to 40 people. At about 50
-people, a busy day uses up the day’s requests. [What it costs](setup.md#what-it-costs)
-
-### Why does Real-Debrid stop when two people watch?
-Real-Debrid allows one IP address at a time, so people watching from different places trip it. A proxy set in AIOStreams avoids
-that. [Playback and debrid](running-your-hub.md#playback-and-debrid)
-
-### What if my debrid account fails?
-No server list covers that, because every Stream server uses the same account. The only cover is a second debrid service in your
-AIOStreams setup. [What your people see](servers.md#what-your-people-see)
-
-### Does the hub move back to a server by itself?
-No. A server the hub moved away from drops down the list, and everyone’s setup there is kept. Drag it back to the top when you
-trust it again.
-[Home moves by itself](servers.md#home-moves-by-itself)
-
-### Why do a newly limited person’s rows look short?
-Their titles’ ratings are still being looked up: under an hour on a quiet day, half a day at most. [Limits](running-your-hub.md#limits)
-
-### When are daily rows picked?
-Each morning from 05:00 UTC, a person at a time, and again within seconds of a finish, up to three times a day.
-[How daily rows are picked](daily-rows.md)
-
-### Can I host hubs for friends on my site?
-You can, by raising `MAX_HUBS`. Their debrid keys, accounts and history then sit in your database, and their Trakt goes through your
-Trakt app. For anyone you don’t know well, send them the Deploy button instead. [Hosting for others](dev/limits.md#hosting-for-others)
-
-### Does updating sign anyone out?
-No. Every app stays signed in, and the update adds any new database tables itself. [Updating](keep-it-running.md#updating)
+- [Do my people need Stremio?](apps.md) No, only a Jellyfin app on a phone, a computer or a TV.
+- [What does it cost?](setup.md#what-it-costs) Your debrid account; the rest runs on free plans.
+- [Why does Real-Debrid stop when two people watch?](sources.md#debrid-accounts) It allows one IP address at a time.
+- [What if my debrid account fails?](sources.md#debrid-accounts) Every Stream server uses it, so only a second debrid service in
+  your AIOStreams setup covers it.
+- [Does the hub move back to a server by itself?](keep-it-running.md#servers-and-the-backup) No. Drag it back to the top when
+  you trust it again.
+- [Why do a newly limited person’s rows look short?](limits.md#content-limits) Their titles’ ratings are still being looked up.
+- [Can I host hubs for friends on my site?](dev/limits.md#hosting-for-others) You can, though their keys and history then sit with
+  you.
+- [Does updating sign anyone out?](keep-it-running.md#updating) No. Every app stays signed in.
 
 ## What a message means
 
@@ -125,22 +87,25 @@ The link was replaced with a new one. Ask your manager for it. [Opening your lin
 <a id="limit-reached"></a>
 ### Today’s limit is reached.
 Your daily limit, or the whole hub’s, is used up for today. Browsing still works, and plays start again at midnight UTC.
-[Today’s limit](#todays-limit)
+[When a limit applies](playing.md#when-a-limit-applies)
+
+<a id="not-playing"></a>
+### Not playing right now.
+Nothing new plays for you for the moment, and browsing still works. Your manager can say when it plays again.
 
 <a id="someone-leading"></a>
 ### Another screen is leading your watch session.
 Someone else’s play leads your watch session. Play the same title, or leave the session.
-[Another title meanwhile](watching-together.md#another-title-meanwhile)
+[Handing over](watching-together.md#handing-over)
 
 <a id="app-no-progress"></a>
 ### Looks like you’re watching on Strand, but it isn’t sending your progress. Check it’s up to date.
 That app (the message names it) plays without telling your hub how far you got, so what you watch there isn’t marked. Update the
-app.
-[Your apps](apps.md)
+app. [Your apps](apps.md)
 
 <a id="trakt-sign-in-again"></a>
 ### Trakt needs you to sign in again.
-Open **Accounts → Trakt** and sign in again. What goes to Trakt waits until you do.
+Open **Accounts → Trakt** and sign in again. What goes to Trakt waits until you do. [Trakt and MDBList](trakt-and-mdblist.md#connect)
 
 <a id="trakt-locked"></a>
 ### Trakt isn’t taking your plays: your Trakt account is locked.
@@ -153,51 +118,32 @@ Your hub has moved to another server, and a little of your history is still on i
 
 <a id="device-no-notifications"></a>
 ### This device no longer takes notifications. Turn them on again.
-Under **You**, turn notifications on again on this device.
-
-<a id="their-apps-cant-sign-in"></a>
-### Their apps can’t sign in. Check their debrid account and their setup.
-For the manager: one person’s apps have failed to sign in for half an hour. Check their debrid account under
-**Hub → Sources**, and their setup under **Hub → General → Advanced**. The message goes away the next time they sign in
-successfully.
+Under **You**, turn notifications on again on this device. [Notifications](first-day.md#notifications)
 
 <a id="mdblist-refused-key"></a>
 ### MDBList refused this key. A new key from MDBList puts it right.
 Get a new key from [MDBList](https://mdblist.com/preferences/) and paste it where the old one was.
 
+<a id="their-apps-cant-sign-in"></a>
+### Their apps can’t sign in. Check their debrid account and their setup.
+For the manager: one person’s apps have failed to sign in for half an hour. Check their debrid account under **Hub → Sources**,
+then their setup under **Hub → General → Advanced**. It goes away the next time they sign in.
+[Keep it running](keep-it-running.md#advanced)
+
 <a id="trakt-app-refused"></a>
 ### Trakt is refusing the hub’s Trakt app. Check its keys on trakt.tv.
-For the manager: Trakt has turned down the hub’s own Trakt app for half an hour. Check that the app still exists on trakt.tv
-and that its client ID is the one your site was given. [Turn on Trakt](setup.md#turn-on-trakt)
+For the manager: Trakt has turned down the hub’s own Trakt app for half an hour. Check that the app still exists on trakt.tv and
+that its client ID is the one your site was given. [Turn on Trakt](setup.md#turn-on-trakt)
 
 <a id="aiostreams-not-taking-setups"></a>
 ### AIOStreams is not taking new setups right now. Try again in an hour.
-That AIOStreams server is too busy to take on a new setup. Try again in an hour, or use another server on the Stream server list.
-[Servers and failover](servers.md)
+For the manager: that AIOStreams server is too busy to take a new setup. Try again in an hour, or use another server on the Stream
+server list. [Servers and the backup](keep-it-running.md#servers-and-the-backup)
 
 <a id="no-backup"></a>
 ### No backup downloaded in 7 days.
-Download one under **Hub → General**. [Backup and upkeep](running-your-hub.md#backup-and-upkeep)
+For the manager: download one under **Hub → General**. [Backups and the Hub code](keep-it-running.md#backups-and-the-hub-code)
 
-## What the hub never does
+---
 
-- Moves back to a server by itself.
-- Writes to your Trakt or MDBList without your sync on.
-- Follows an un-watch made on Trakt’s own site.
-- Sends a notification about what’s new to watch.
-- Touches an AIOMetadata setup it didn’t make.
-- Gives up removing your keys from a server it left.
-- Puts a hand-picked title in a row.
-- Carries or stores video. It goes straight from your debrid service to the app.
-- Shows ads, runs analytics, or sells or shares anything.
-
-## Where it stops
-
-- **No cover for the debrid account.** The only cover is a second debrid service in AIOStreams.
-- **Real-Debrid allows one IP address at a time.** A proxy in AIOStreams gets around it.
-- **Some rows depend on a single list:** the ready-made rows, a Genres folder with no TMDB theme, and the Mixed Genre folders made
-  from Letterboxd lists. Each list is checked weekly. [Stand-ins](how-home-is-made.md#stand-ins)
-- **Content limits go by ratings.** A title rated nowhere is let in under Teens and left out under Kids.
-- **No moving a person, or a live hub, to another hub yet.** A backup restores into a new site, with everyone’s sync turned off.
-
-Next: [Everything AIOHub does](features.md).
+Next: [The words](words.md).

@@ -4,7 +4,8 @@
 // product pages have no em dash, no straight apostrophe, and never say "Smart"; the hosting company is named only where a setup step or
 // a legal statement needs it; the pages a member reads never speak of a person being paused (a player left paused, or a paused spot,
 // is fine: learned:D-NT-2), and Pause playing is named only on the manager's own page; and Privacy's "Who sees what" says exactly what
-// the Who sees what page does. A page rewritten to the docs plan of 27 Dec (REWRITTEN) is held to more: bold labels the UI has, its
+// the Who sees what page does. Every docs page people read is in the site's sidebar (site/docs-map.mjs), and a page that moved (a
+// stub at its old path, for old links on GitHub) is linked from no page but the developers'. A page rewritten to the docs plan of 27 Dec (REWRITTEN) is held to more: bold labels the UI has, its
 // messages too, retired words only quoted, and alt text. Anchors are scripts/anchors.mjs's, as the public site's are. Run alone
 // (`node tests/docs.mjs`) or from the api part (tests/api.test.mjs), as tests/learned.mjs is. Reads files only.
 //
@@ -13,28 +14,35 @@ import {existsSync, readFileSync, readdirSync, statSync} from 'node:fs';
 import {dirname, join, normalize, relative, sep} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {anchorsOf, headingsOf, prose} from '../scripts/anchors.mjs';
+import {MAP, movedTo} from '../site/docs-map.mjs';
 
 // The pictures scripts/shots.mjs makes (the plan's table): <name>.png, and <name>-light.png for those with a light one.
 // Pages for people working on AIOHub, held to none of the product rules; and pages the rewrite takes in elsewhere and deletes.
 const DEV = new Set(['development.md', 'flows.md', 'rows.md', 'graph.md', 'players.md', 'failover.md', 'limits.md', 'learned.md']);
-// What a member reads: never a word of them being paused. Good to know is read by both, so it is held as a member's.
-const MEMBER = ['docs/first-day.md', 'docs/shared-screen.md', 'docs/who-sees-what.md', 'docs/watching.md', 'docs/watching-together.md', 'docs/apps.md', 'docs/good-to-know.md', 'PRIVACY.md'];
-// The one product page that may name Pause playing: the manager's (and What's new, which records when it came).
-const PAUSE_PAGE = 'docs/running-your-hub.md';
+// What a member reads: never a word of them being paused. The front doors and Look it up are read by both, so they are held as a
+// member's. A page not there yet (another change writes it) is skipped.
+const MEMBER = ['docs/what-it-is.md', 'docs/why.md', 'docs/first-day.md', 'docs/shared-screen.md', 'docs/your-home.md', 'docs/playing.md', 'docs/watching-together.md',
+  'docs/trakt-and-mdblist.md', 'docs/apps.md', 'docs/who-sees-what.md', 'docs/good-to-know.md', 'docs/words.md', 'docs/README.md', 'PRIVACY.md'];
+// The one product page that may name Pause playing: the manager's Limits (and What's new, which records when it came).
+const PAUSE_PAGE = 'docs/limits.md';
 // Where the hosting company may be named: whole pages, and sections of others (a setup step, a legal statement, or the README's line
 // that it runs on Cloudflare's free plan, which the owner chose to name it in, 27 Dec).
-const HOSTED = new Set(['docs/setup.md', 'docs/configuration.md']), HOSTED_IN = {'PRIVACY.md': ['Where it lives'], 'docs/keep-it-running.md': ['Updating'], 'README.md': ['Free, one click', 'What you need', 'Run your own', 'Good to know']};
+const HOSTED = new Set(['docs/setup.md', 'docs/configuration.md']), HOSTED_IN = {'PRIVACY.md': ['Where it lives'], 'docs/keep-it-running.md': ['Updating'], 'docs/what-it-is.md': ['What you need and what it costs'], 'README.md': ['Free, one click', 'What you need', 'Run your own', 'Good to know']};
 const HOST = /cloudflare/i;
 // Where code may name a docs page.
 const CODE = ['worker', 'src', 'tests', 'scripts'], CODE_TEXT = /\.(ts|tsx|mjs|js|css|sh|json)$/;
 
 // The pages written to the docs plan of 27 Dec (its §4, How each page is written). The rules after this hold for these pages alone, so
-// a page not yet rewritten never fails them; a page joins the list in the change that rewrites it.
-export const REWRITTEN = ['docs/first-day.md', 'docs/shared-screen.md', 'docs/keep-it-running.md', 'docs/who-sees-what.md'];
+// a page not yet rewritten never fails them; a page joins the list in the change that rewrites it. A page not there yet is skipped.
+export const REWRITTEN = ['docs/README.md', 'docs/what-it-is.md', 'docs/why.md',
+  'docs/first-day.md', 'docs/shared-screen.md', 'docs/your-home.md', 'docs/playing.md', 'docs/watching-together.md', 'docs/trakt-and-mdblist.md', 'docs/apps.md', 'docs/who-sees-what.md',
+  'docs/setup.md', 'docs/people.md', 'docs/shape-home.md', 'docs/sources.md', 'docs/limits.md', 'docs/keep-it-running.md', 'docs/configuration.md',
+  'docs/features.md', 'docs/good-to-know.md', 'docs/words.md'];
 // Bold means a UI label, nothing else: every bold span on a rewritten page is a string the site or the Worker shows (src/, worker/),
 // and a path of labels (**Connect → Your circles**) is checked label by label. These are the labels made from a template, whose
-// words change with the person, the title or the day.
-const TEMPLATED = [/^Your \d{4}$/, /^Because you watched .+$/, /^Add \d+% today$/, /^Approve as [A-Z][a-z]+$/];
+// words change with the person, the title or the day, and one message that names the app (worker/members.ts, silent).
+const TEMPLATED = [/^Your \d{4}$/, /^Because you watched .+$/, /^Add \d+% today$/, /^Approve as [A-Z][a-z]+$/,
+  /^Looks like you’re watching on [A-Z][\w ]*, but it isn’t sending your progress\. Check it’s up to date\.$/];
 // Words retired from what people read, allowed only inside bold or quotation marks, where they quote a label as it is ("Kinds of
 // pick" stays, while the prose says recommendations). Picks the noun is retired, after a word that makes it one ("your picks", "the
 // day's best picks"); picks the verb stays ("Theo picks Theo"). Players means apps here: the player, one, is the video screen.
@@ -151,10 +159,22 @@ export function check(root, {rewritten = REWRITTEN} = {}) {
   }
   // The product pages: everything but the developers' and those on their way out.
   const product = pages.filter(page => !page.startsWith('docs/dev/') && !DEV.has(page.replace(/^docs\//, '')) );
+  // Pages that moved (site/docs-map.mjs, movedTo): a stub each at its old path, which only the developers' pages (a log of what was) may
+  // still link to.
+  const moved = new Set(product.filter(page => movedTo(read(page))));
+  for (const page of product.filter(page => !moved.has(page))) for (const target of targetsOf(read(page))) {
+    const path = normalize(join(dirname(page), decodeURIComponent(target.split('#')[0]))).split(sep).join('/');
+    if (moved.has(path)) problems.push(`${page}: ${target} is a page that moved; link where it went`);
+  }
   // Each product page under docs/ is one click from the docs home (and so two from the README).
   if (has('docs/README.md')) {
     const linked = new Set(targetsOf(read('docs/README.md')).map(target => normalize(join('docs', decodeURIComponent(target.split('#')[0]))).split(sep).join('/')));
-    for (const page of product) if (page.startsWith('docs/') && page !== 'docs/README.md' && !linked.has(page)) problems.push(`docs/README.md: ${page} is not linked from the docs home`);
+    for (const page of product) if (page.startsWith('docs/') && page !== 'docs/README.md' && !moved.has(page) && !linked.has(page)) problems.push(`docs/README.md: ${page} is not linked from the docs home`);
+  }
+  // And in the site's sidebar, where the repo has the site (vision.md stays on GitHub, scripts/site.mjs).
+  if (has('site/docs-map.mjs')) {
+    const listed = new Set(MAP.flatMap(({pages}) => pages.map(([file]) => normalize(join('docs', file)).split(sep).join('/'))));
+    for (const page of product) if (page.startsWith('docs/') && page !== 'docs/README.md' && page !== 'docs/vision.md' && !moved.has(page) && !listed.has(page)) problems.push(`site/docs-map.mjs: ${page} is in no section of the sidebar`);
   }
   for (const page of product) {
     const lines = read(page).split('\n'), plain = prose(read(page)).split('\n');

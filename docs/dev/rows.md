@@ -1,7 +1,7 @@
 # What every row is made of
 
-For people working on AIOHub. The plain version: [How Home is made](../how-home-is-made.md) and
-[How daily rows are picked](../daily-rows.md).
+For people working on AIOHub. The plain version: [How Home is made](how-home-is-made.md) and
+[Your Home](../your-home.md#daily-rows-and-why-each-is-there).
 
 How each Home row gets its titles, as short formulas. Read the first two parts once; after that each row is one line.
 

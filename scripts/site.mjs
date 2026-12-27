@@ -18,7 +18,7 @@ import {Marked} from 'marked';
 import sharp from 'sharp';
 import * as pagefind from 'pagefind';
 import {anchorsOf, headingsOf, slugger} from './anchors.mjs';
-import {GO, MAP} from '../site/docs-map.mjs';
+import {GO, MAP, movedTo} from '../site/docs-map.mjs';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url)), DIST = join(ROOT, 'site', 'dist');
 const GITHUB = 'https://github.com/miraclx/aiohub';
@@ -30,10 +30,13 @@ const unesc = text => text.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/
 const problems = [];
 
 /* ---------- the pages ---------- */
-// Every page the site makes, by its file in the repo: its address.
+// Every page the site makes, by its file in the repo: its address. A page that moved (site/docs-map.mjs, movedTo) is no page here: its
+// address is sent on to where it went (MOVED, in the host's _redirects).
+const DOCS = readdirSync(join(ROOT, 'docs')).filter(name => name.endsWith('.md') && name !== 'vision.md').sort();
+const urlOf = name => name === 'README.md' ? '/docs/' : `/docs/${name.slice(0, -3)}/`;
+const MOVED = new Map(DOCS.map(name => [name, movedTo(readFileSync(join(ROOT, 'docs', name), 'utf8'))]).filter(([, to]) => to));
 const PAGES = new Map([
-  ...readdirSync(join(ROOT, 'docs')).filter(name => name.endsWith('.md') && name !== 'vision.md').sort()
-    .map(name => [`docs/${name}`, name === 'README.md' ? '/docs/' : `/docs/${name.slice(0, -3)}/`]),
+  ...DOCS.filter(name => !MOVED.has(name)).map(name => [`docs/${name}`, urlOf(name)]),
   ['PRIVACY.md', '/privacy/'],
 ]);
 // A docs link's target (from docs/) as a file in the repo.
@@ -133,6 +136,7 @@ function render(page) {
   if (theirs.join('\n') !== ids.join('\n')) problems.push(`${page}: its headings' ids differ from tests/docs.mjs's (scripts/anchors.mjs): ${theirs.filter(id => !ids.includes(id)).concat(ids.filter(id => !theirs.includes(id))).join(', ')}`);
   html = withPictures(page, html);
   html = symptomTables(html);
+  if (page === 'docs/README.md') html = doors(html);
   html = html.replace(/\bhref="([^"]*)"/g, (_, target) => `href="${esc(linkFor(page, unesc(target)))}"`);
   if (!title) problems.push(`${page}: no # heading to be its title`);
   return {html, title, description: clip(description), sections};
@@ -153,6 +157,15 @@ function symptomTables(html) {
     return `<table class="symptoms" role="table">${body}</table>`;
   });
 }
+/* The docs home's doors: the paragraphs between its opening one and its first section ("Invited to a hub? …", "Running a hub? …"),
+   side by side as two cards from a tablet's width, one above the other on a phone. GitHub shows them as the paragraphs they are. */
+function doors(html) {
+  const at = html.indexOf('<h2 '), head = html.slice(0, at), paras = [...head.matchAll(/<p>[\s\S]*?<\/p>\n/g)];
+  if (at < 0 || paras.length < 3) return html;
+  const from = paras[1].index, to = paras.at(-1).index + paras.at(-1)[0].length;
+  const cards = paras.slice(1).map(([one]) => one.replace(/^<p>/, '<p class="door">')).join('');
+  return `${head.slice(0, from)}<div class="doors">\n${cards}</div>\n${head.slice(to)}${html.slice(at)}`;
+}
 // A description of at most about 160 characters, cut at a word.
 const clip = text => text.length <= 160 ? text : `${text.slice(0, 157).replace(/\s+\S*$/, '')}…`;
 
@@ -171,7 +184,15 @@ function sidebar(current) {
   }
   return parts.join('');
 }
+// Where a page sits in the sidebar, for the phone's menu to say while it is closed: its section and its title.
+function placeOf(url) {
+  if (url === '/docs/') return {label: '', title: 'AIOHub docs'};
+  for (const {label, pages} of MAP) for (const [file, words] of pages) if (PAGES.get(fromDocs(file)) === url) return {label, title: words};
+  return null;
+}
 function frame({url, title, description, body, sections = [], search = true}) {
+  // The page's name, for site/docs.css to shape one page alone (page-words): the last part of its address.
+  const page = url?.split('/').filter(Boolean).pop();
   const toc = sections.length >= TOC_FROM ? sections.map(({id, words}) => `<li><a href="#${esc(id)}">${esc(words)}</a></li>`).join('') : '';
   if (toc) body = body.replace(/<h2 /, `<details class="toc" data-pagefind-ignore><summary>On this page</summary><ol>${toc}</ol></details>\n<h2 `);
   const box = search ? '<div class="search" role="search"></div>' : '';
@@ -191,11 +212,11 @@ ${search ? '<link rel="stylesheet" href="/docs/pagefind/pagefind-ui.css">\n<scri
 <a class="skip" href="#content">Skip to the page</a>
 ${TOP}
 <div class="docs wrap${toc ? ' has-toc' : ''}">
-  <details class="menu"><summary>Menu</summary>${box}<nav class="pages" aria-label="Docs">${sidebar(url)}</nav></details>
+  <details class="menu"><summary>${menuSummary(url)}</summary>${box}<nav class="pages" aria-label="Docs">${sidebar(url)}</nav></details>
   <aside class="side"><nav class="pages" aria-label="Docs">${sidebar(url)}</nav></aside>
   <main id="content">
     ${search ? '<div class="wide-search">' + box + '</div>' : ''}
-    <article class="prose"${search ? ' data-pagefind-body' : ''}>
+    <article class="prose${page ? ` page-${page}` : ''}"${search ? ' data-pagefind-body' : ''}>
 ${body}    </article>
   </main>
   ${toc ? `<nav class="toc-rail" aria-label="On this page"><p class="group">On this page</p><ol>${toc}</ol></nav>` : ''}
@@ -206,6 +227,13 @@ ${FOOT}
 `;
 }
 
+// The phone's menu, closed: the page's section and title beside "Menu", so a reader knows where they are; "Menu" alone elsewhere.
+function menuSummary(url) {
+  const here = placeOf(url);
+  if (!here) return '<span class="where"><span class="title">Menu</span></span>';
+  return `<span class="where">${here.label ? `<span class="section">${esc(here.label)}</span>` : ''}<span class="title">${esc(here.title)}</span></span><span class="open">Menu</span>`;
+}
+
 /* ---------- the host's files ---------- */
 // The hub's _redirects with the /go/ addresses added, each to the first of its pages that is there.
 function redirects() {
@@ -214,10 +242,14 @@ function redirects() {
     if (!url) problems.push(`site/docs-map.mjs: /go/${key} names no page that is there (${files.join(', ')})`);
     return `/go/${key} ${url} 302`;
   });
+  // A page that moved: its old address, to the first page it names (the page alone: a #section is left to the link that names it).
+  const moved = [...MOVED].map(([name, [to]]) => `${urlOf(name)} ${linkFor(`docs/${name}`, to).split('#')[0]} 301`);
   return `${readFileSync(join(ROOT, 'public', '_redirects'), 'utf8').replace(/\n*$/, '\n')}
 # The public site's lasting addresses (site/docs-map.mjs, GO; written by scripts/site.mjs): each answers with the page that holds it
 # today, for a hub of any age that links here.
 ${lines.join('\n')}
+# Pages that moved (site/docs-map.mjs, movedTo): each old address answers with where it went.
+${moved.join('\n')}
 `;
 }
 // The hub's _headers with the docs' content policy: the hub's own with 'wasm-unsafe-eval' added, which the search (Pagefind) needs to

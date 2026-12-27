@@ -1,6 +1,6 @@
 # When a server fails (built)
 
-For people working on AIOHub. The plain version: [Servers and failover](../servers.md).
+For people working on AIOHub. The plain version: [Servers and the backup](../keep-it-running.md#servers-and-the-backup).
 
 AIOHub stands between the player apps and two outside servers: **AIOMetadata**, which gives each person their Home, titles,
 search and history, and **AIOStreams**, which finds what plays. Both are run by other people, often volunteers, and both fail.

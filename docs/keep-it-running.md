@@ -68,8 +68,6 @@ nothing for 6 seconds, the next one on the list too. The first good answer wins.
 Every Stream server uses your debrid account, so if it fails, they all do. A second debrid service in your AIOStreams setup covers
 it.
 
-[Servers and failover](servers.md) has the rest: where your keys are, and how old setups are removed.
-
 ## Needs a look
 
 ![Needs a look with one entry: no backup downloaded in 7 days](images/needs-a-look.png)
@@ -102,7 +100,7 @@ below, keeps what the hub sent you in the last 30 days, and says when one reache
 
 **Activity** shows who is watching what right now, under Watching now, and everything watched before: how far in, on which device,
 roughly where, and which stream. **Show** narrows it to some groups or people, and pressing a name opens that person’s own.
-[Activity](running-your-hub.md#activity) has the rest.
+[Privacy](../PRIVACY.md#what-a-hub-keeps) lists all it keeps.
 
 ## Background work and Today
 
@@ -115,7 +113,7 @@ jobs on time”, and **Show jobs** lists each job with when it ran and runs next
 **Today** shows what the hub has used so far today, by app and by person. When the day looks set to run past the budget, it says
 so early: “At today’s pace, it runs out in about 5 hours.” Its **Daily budget** is the most the hub may use in a day, 20,000
 requests to start with. Once the budget is reached, nothing new plays for anyone until the day starts again at midnight UTC.
-[Limits](running-your-hub.md#limits) has each person’s share.
+[Daily limits](limits.md#daily-limits) has each person’s share.
 
 ## Backups and the Hub code
 
@@ -171,10 +169,11 @@ doesn’t offer. Each time you change something on this site, the hub rewrites w
 else you added there alone.
 
 **Refresh address**, under **Hub → Status**, is for apps that show new rows only after a refresh, which today means Nuvio.
-[Backup and upkeep](running-your-hub.md#backup-and-upkeep) says how to set it up.
+Give it the address of [nuvio-library-refresh](https://github.com/miraclx/nuvio-library-refresh), a separate tool that
+refreshes Nuvio, and the hub calls it each time a Home changes.
 
 ---
 
 The exact rules: [When a server fails](dev/failover.md).
 
-Next: [Servers and failover](servers.md).
+Next: [Settings](configuration.md).

@@ -40,7 +40,7 @@
   understands “like Arrival”.
 - **A folder for every streaming service and genre,** ready-made rows, and any Trakt, MDBList or Letterboxd list, added by its link.
 
-[How daily rows are picked](docs/daily-rows.md)
+[How daily rows are picked](docs/your-home.md#daily-rows-and-why-each-is-there)
 
 ## Plays right, first time
 
@@ -51,7 +51,7 @@
 - **Your place follows the last screen you used.** Stop on the TV and carry on in bed: the paused TV can’t pull your place
   back.
 
-[Playing](docs/watching.md#playing)
+[Press play](docs/playing.md)
 
 ## Never down
 
@@ -71,7 +71,7 @@
   <img src="docs/images/failover.png" alt="Home server after the hub switched servers: the backup in use since 8:48 PM, and history brought over for 5 people">
 </picture>
 
-[Servers and failover](docs/servers.md) · [How Home is made](docs/how-home-is-made.md)
+[Servers and the backup](docs/keep-it-running.md#servers-and-the-backup) · [How Home is made](docs/dev/how-home-is-made.md)
 
 ## Each person gets their own
 
@@ -82,7 +82,7 @@
 - **A TV signs in with a code** that you approve from your phone. Nobody types a password with a remote.
 - **Watch together.** Ask someone, they tap Join, and whatever one of you plays counts for everyone in the session.
 
-[Your first day](docs/first-day.md) · [Your apps](docs/apps.md)
+[Your first day](docs/first-day.md) · [A screen you share](docs/shared-screen.md) · [Watch together](docs/watching-together.md) · [Your apps](docs/apps.md)
 
 <br clear="right">
 
@@ -94,18 +94,20 @@
 - **A debrid account for any group or person.** Nobody else sees the keys.
 - **Told only when you can act,** on the site and on your phone.
 
-[Running your hub](docs/running-your-hub.md)
+[Your people](docs/people.md) · [Shape Home](docs/shape-home.md) · [Limits](docs/limits.md) · [Keep it running](docs/keep-it-running.md)
 
 ## Made for one home first
 
 I built AIOHub for my own: the way we search, watch together and keep track of what we’ve seen. Every feature here is one I wanted
 and use every day, and it’s made with care. If it suits your home too, wonderful.
 
+[Why I built this](docs/why.md)
+
 ## Free, one click
 
 It runs comfortably on Cloudflare’s free plan, and one click sets it up.
 
-[What AIOHub is](docs/introduction.md) · [Everything it does](docs/features.md) · [All the docs](docs/README.md)
+[What AIOHub is](docs/what-it-is.md) · [Everything it does](docs/features.md) · [All the docs](docs/README.md)
 
 ## Start in three steps
 
