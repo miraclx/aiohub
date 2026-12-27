@@ -228,7 +228,7 @@ Health › Servers
 Your hub stands on two outside services, each with a list. The top one is live. The next in line is kept ready,
 and if the top one fails, the hub moves everyone there by itself and tells you.
 
-Home and posters  AIOMetadata                                  Drag to reorder. The top one is live.
+Home server       AIOMetadata                                  Drag to reorder. The top one is live.
   ⋮⋮ Yeb          In use since 19:42: Midnight stopped answering · 99.88% up over 30 days       ›
   ⋮⋮ Viren        Backup · Getting ready: 7 of 12 · 98.2% up over 30 days                      ›
   ⋮⋮ Elf          Standing by · still set up for 12 people until 15 Dec, then cleared         ›
@@ -237,7 +237,7 @@ Home and posters  AIOMetadata                                  Drag to reorder. 
   History brought over to Yeb for 12 people.
   7 old setups on Midnight still to be removed.
   [+ Add a server]
-Streams  AIOStreams                                            Drag to reorder. The top one is live.
+Stream server  AIOStreams                                      Drag to reorder. The top one is live.
   ⋮⋮ streams.example        In use · Working                                                 ›
   ⋮⋮ backup.example         Backup · Ready (2 sources not offered there)                     ›
   ⋮⋮ spare.example          Standing by                                                      ›
@@ -286,7 +286,7 @@ requests there use it; other running copies within the minute, as before.
 - **While moving (built):** "Moving to other.example: 7 of 11 people so far." (people switched there since the move, of everyone with a
   setup).
 - **Needs a look (built)**, above the lists, only when the manager can act: "No other Home server answered, so everyone is still on
-  midnight.example. Add another one to the list."; "No other Streams server answered, and streams.example isn't answering either. Add
+  midnight.example. Add another one to the list."; "No other Stream server answered, and streams.example isn't answering either. Add
   another one to the list."; "backup.example isn’t working: Streams have no backup left." (or "one backup fewer"
   when another listed one still passes). (History not arrived after a day is said in Background work instead, since 11 Dec.)
 - **Each listed server's own check (built; tiered 7 December):** once an hour per distinct server for the whole site (tiered readiness,

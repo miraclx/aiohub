@@ -300,7 +300,7 @@ export async function streams(request: Request, env: Env, ctx: ExecutionContext,
     .bind(owner.hub, whose, `${MANIFEST}${hostOf(servers[from].at)}`, now(), new TextDecoder().decode(got!.body)).run()));
   // Every server failed a manifest: the one kept of the first that has one, however old.
   if (manifest && from < 0) {const copy = servers.map(server => copyOf(server.at)).find(Boolean); if (copy) return kept(copy.items);}
-  if (!got) return said(504, {err: 'The stream servers did not answer'}, manifest);
+  if (!got) return said(504, {err: 'The Stream servers did not answer'}, manifest);
   // A title's versions: where each comes from, kept before the answer goes on (see HEARD), waited for HEARD_WAIT at most and never past
   // what AIOMetadata gives the lookup; the rest of the write goes on behind.
   if (!own && got.status === 200 && rest.startsWith('/stream/')) {

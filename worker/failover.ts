@@ -85,7 +85,7 @@ export function namer(items: unknown): (url: string) => string {
 }
 /* Needs a look, for the card and its notification alike: only what the manager can do something about. */
 const nowhereLine = (side: Side, inUse: string) => side === 'home' ? `No other Home server answered, so everyone is still on ${inUse}. Add another one to the list.`
-  : `No other Streams server answered, and ${inUse} isn’t answering either. Add another one to the list.`;
+  : `No other Stream server answered, and ${inUse} isn’t answering either. Add another one to the list.`;
 const coverLine = (side: Side, name: string, left: number) => `${name} isn’t working: ${side === 'home' ? 'Home has' : 'Streams have'} ${left ? 'one backup fewer' : 'no backup left'}.`;
 export function needsOf(site: Env, data: HubData, kept: Kept, healths: Healths, name: (url: string) => string = hostOf): string[] {
   const {meta, up, homes, streams} = listsOf(hosted(site, data), data), out: string[] = [];

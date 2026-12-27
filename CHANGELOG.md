@@ -4,6 +4,8 @@ Newest first. Dates are the commit dates on `main`.
 
 ## 2026-12-27
 
+- **Plainer words.** Each playable file an app lists is a **stream**; the servers are the **Home server** and the **Stream server**;
+  a shared TV’s set of profiles is a **circle**; and the person who runs the hub is **the manager** in every message. learned:D-UI-1.
 - **See at a glance which stream sources carry your hub.** On **Hub → Sources**, each source that’s on is now a card that fills from
   the left to its share of your hub’s plays, with “38% of plays” on the right, and the part only it found shaded darker. The busiest
   source comes first and those switched off go last. Under its description, one line: “Had streams on 264 of 412 lookups · played 38

@@ -31,7 +31,7 @@ while it lasts:
 - **New to stream:** films out to watch at home in the last month where they watch, streaming or on disc, and the **Top 10** on a streaming service there.
 - **Your genres:** top-rated films in the genre they watch most lately. **Something different:** a genre they haven’t been
   watching, a new one each day.
-- **Someone in the news**, off until whoever runs the hub turns it on.
+- **Someone in the news**, off until the manager turns it on.
 
 <br clear="right">
 
@@ -85,7 +85,7 @@ their year in review holds the first daily row (26 December to 10 January), a li
 rows after it. Below the list, **Left out of your daily rows** lists every title or person they said no to, each with **Allow
 again**.
 
-Who may change their own Home is up to whoever runs the hub. Kinds of pick, Less and Don’t pick are part of their Home, so they go
+Who may change their own Home is up to the manager. Kinds of pick, Less and Don’t pick are part of their Home, so they go
 with Arrange their Home, not with Change playback. Without it, Kinds of pick still says their day, but can’t be changed.
 
 ## Fresh after a finish
@@ -97,7 +97,7 @@ times a day. Rows they chose to keep stay put.
 Each day’s rows are picked in the morning, from 05:00 UTC, a person at a time. They stay right all day: as a release comes nearer or
 a fresh watch fades, Home is laid out again from the day’s rows, at most once an hour.
 
-## For whoever runs the hub
+## For the manager
 
 **Kinds of pick**, under the rows of a Home, orders the kinds for the hub, a group or a person: the daily rows go down it. Any kind
 can be switched off. Someone in the news starts switched off. After a change here, or a new daily row added from

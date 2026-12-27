@@ -72,7 +72,7 @@ export function PlaybackEditor({hub, resolved: {values, from}, scope, set, reset
     </div>
     <h3 className="sub">What shows up</h3>
     <div className="card settings">
-      {limitSet ? <Setting title="Content limit" hint="Set for you by whoever runs the hub."><span className="muted">{values.limit === 'kids' ? 'Kids' : values.limit === 'teen' ? 'Teens' : 'Everything'}</span></Setting> : <Setting title="Content limit" hint={values.limit === 'kids' ? 'Only titles rated PG or lower, in rows and in search. Anything without a rating is left out as well, so some rows come up shorter.' : values.limit === 'teen' ? 'Nothing rated above PG-13, in rows or in search.' : 'No limit on ratings.'} {...line('limit')}>
+      {limitSet ? <Setting title="Content limit" hint="Set for you by the manager."><span className="muted">{values.limit === 'kids' ? 'Kids' : values.limit === 'teen' ? 'Teens' : 'Everything'}</span></Setting> : <Setting title="Content limit" hint={values.limit === 'kids' ? 'Only titles rated PG or lower, in rows and in search. Anything without a rating is left out as well, so some rows come up shorter.' : values.limit === 'teen' ? 'Nothing rated above PG-13, in rows or in search.' : 'No limit on ratings.'} {...line('limit')}>
         <Segments label="Content limit" value={values.limit} onChange={value => set('limit', value)} options={[{value: 'kids', label: 'Kids'}, {value: 'teen', label: 'Teens'}, {value: 'all', label: 'Everything'}]}/></Setting>}
       {/* "Left out everywhere": AIOMetadata leaves it out, from their MDBList (native.ts, hideWatchedMdblist), of every catalog but those
           whose id says watchlist, up next or history (its catalogFilters.ts, 4.2.3) and those that say not to (native.ts, EVERYTHING).
@@ -127,7 +127,7 @@ export function DailyLimit({hub, resolved: {values, from: levels}, scope, set, r
   const after = `Past it, nothing new plays until the day starts again, ${resetIn()}; browsing still works.`, buys = `${share}% · ${watchingFor(shareLimit(share, budget), perHour)}.`;
   // A member sees only their own limit, as hours of watching (at the hub's own rate, as the gate counts it): never the hub's budget, which
   // is the manager's alone.
-  if (mine) return saved && budget ? <Setting title="Daily limit" hint={`Set by whoever runs the hub. ${after}`}><span className="muted">{(said => `${said[0].toUpperCase()}${said.slice(1)}`)(watchingFor(shareLimit(saved, budget), perHour).replace(' of watching a day', ' a day'))}</span></Setting> : null;
+  if (mine) return saved && budget ? <Setting title="Daily limit" hint={`Set by the manager. ${after}`}><span className="muted">{(said => `${said[0].toUpperCase()}${said.slice(1)}`)(watchingFor(shareLimit(saved, budget), perHour).replace(' of watching a day', ' a day'))}</span></Setting> : null;
   const at = share ? (share === saved ? from : scope.level) : scope.level;
   const who = at === 'own' ? 'this person' : at === 'group' ? `each person in ${scope.level === 'group' ? 'this group' : scope.names.group}` : `each person on ${scope.level === 'hub' ? 'this hub' : 'the hub'}`;
   const hint = !budget ? 'Set a daily budget for the hub first.' : share ? `${buys} A share of the hub’s daily budget for ${who}, counted on their own. ${after}` : `No limit for ${who}. Move the slider to give a share of the hub’s daily budget.`;
@@ -185,7 +185,7 @@ function StreamLabel({value, canWrite, mine, editor, onSave}: {value: Label; can
     </div>
     <p className="muted small">The examples are an episode, a 4K film, a stream that is not ready yet, one already in the library, and a file that holds two episodes. {MARKS.ready} plays at once. {MARKS.waiting} has to be fetched first, which can take minutes. {MARKS.library} is already in the debrid account’s library.</p>
     {canWrite ? <button type="button" role="radio" aria-checked={open} className={`label-choice wide${open ? ' on' : ''}`} onClick={() => setWriting(true)}><strong>Custom</strong><span className="muted small">A label in your own wording.</span></button>
-      : kind === 'custom' && <p className="muted small">{mine ? 'A custom label is in use, set by whoever runs the hub. Pick Standard, Full or Compact to use one of those.' : 'A custom label is in use. It is written under Hub or on the group. Pick Standard, Full or Compact to use one of those here.'}</p>}
+      : kind === 'custom' && <p className="muted small">{mine ? 'A custom label is in use, set by the manager. Pick Standard, Full or Compact to use one of those.' : 'A custom label is in use. It is written under Hub or on the group. Pick Standard, Full or Compact to use one of those here.'}</p>}
     {open && <div className="stack label-edit">
       <p className="muted small">Written as an AIOStreams formatter template. {editor && <><a className="link" href={`${editor}/stremio/configure?menu=formatter`} target="_blank" rel="noreferrer">Build one in AIOStreams’ editor</a>, then paste its two parts here. </>}<a className="link" href="https://aiostreams.org/reference/custom-formatter/" target="_blank" rel="noreferrer">What can go in a template</a></p>
       <label htmlFor="label-first">First line</label><textarea id="label-first" rows={3} spellCheck={false} value={draft.name} onChange={event => setDraft({...draft, name: event.target.value})}/>
@@ -344,7 +344,7 @@ export function SourcesEditor({hub, resolved: {values, from}, scope, set, reset,
           {share && <span className="weight-said"><b>{share.said}</b> <small>of plays</small></span>}
           <Switch label={addon.name} checked={on} disabled={addon.locked || absent} onChange={value => set('sources', value ? [...values.sources, addon.id] : values.sources.filter(item => item !== addon.id))}/></li>;
         })}</ul>
-        {weighed && <p className="muted small found-how">How these are counted, for everyone in the hub together. Each card fills to its share of the hub’s plays, darker for the plays only it had. <b>Had streams</b>: of the lookups while it was on, the ones where it offered at least one version. <b>Played</b>: plays and downloads whose version came from it. <b>Only it had</b>: of those, the ones where no other source offered any version of that title. <b>Failed</b>: lookups where AIOStreams said it failed; <b>no answer in time</b>, the ones where AIOStreams said it timed out. AIOStreams stops waiting once it has enough, so a source with nothing to say on a lookup was often just not needed, and keeps one copy of a file several sources found, so the credit goes to the source whose copy it kept.</p>}
+        {weighed && <p className="muted small found-how">How these are counted, for everyone in the hub together. Each card fills to its share of the hub’s plays, darker for the plays only it had. <b>Had streams</b>: of the lookups while it was on, the ones where it offered at least one stream. <b>Played</b>: plays and downloads whose stream came from it. <b>Only it had</b>: of those, the ones where no other source offered any stream for that title. <b>Failed</b>: lookups where AIOStreams said it failed; <b>no answer in time</b>, the ones where AIOStreams said it timed out. AIOStreams stops waiting once it has enough, so a source with nothing to say on a lookup was often just not needed, and keeps one copy of a file several sources found, so the credit goes to the source whose copy it kept.</p>}
         {/* Its name and description are read from its manifest (addonMeta); a link that isn't one is said in the form (AddRow). */}
         <AddRow label="Add a source by link" hint="The https link to its manifest.json. Its name and description are read from it." submit="Add" busyLabel="Checking…" ready={!!link.trim()} onClose={() => setLink('')} onAdd={async () => {
           const url = addonLink(link), id = `custom-${hash(url)}`;
@@ -357,7 +357,7 @@ export function SourcesEditor({hub, resolved: {values, from}, scope, set, reset,
     </div>
     <h3 className="sub">How a stream is listed</h3>
     <div className="card settings">
-      <Setting column title="Stream label" hint="How each stream is named in an app’s list of versions." {...line('formatter')}><StreamLabel value={values.formatter} canWrite={scope.level !== 'own'} mine={mine} editor={(hub.hostUrl || hub.usual?.aiostreams || '').replace(/\/+$/, '')} onSave={value => set('formatter', value, 'Label saved')}/></Setting>
+      <Setting column title="Stream label" hint="How each stream is named in the list an app shows." {...line('formatter')}><StreamLabel value={values.formatter} canWrite={scope.level !== 'own'} mine={mine} editor={(hub.hostUrl || hub.usual?.aiostreams || '').replace(/\/+$/, '')} onSave={value => set('formatter', value, 'Label saved')}/></Setting>
     </div>
   </section>;
 }

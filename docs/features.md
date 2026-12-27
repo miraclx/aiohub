@@ -3,7 +3,7 @@
 Every feature, in brief. Each name links to the page that explains it, and every exact rule is in
 [Features, exactly](dev/features.md).
 
-## Picks
+## Recommendations
 
 - **[Daily rows, for each person](daily-rows.md).** Picked every day from what they watch and what’s on in film, each saying why.
 - **[Fourteen kinds](daily-rows.md#the-kinds).** Before a big release, Remembering someone, a director’s films, the Top 10 where they
@@ -13,7 +13,7 @@ Every feature, in brief. Each name links to the page that explains it, and every
 - **[True all day](daily-rows.md#fresh-after-a-finish).** As a release comes nearer or a fresh watch fades, the rows reorder.
 - **[You set the order](daily-rows.md#the-order).** The daily rows go down Kinds of pick; each line says what its kind found today,
   its row, or why it has none.
-- **[Worth a row, or no row](daily-rows.md#worth-a-row).** Every pick is about them or timely, and nobody hand-picks a title.
+- **[Worth a row, or no row](daily-rows.md#worth-a-row).** Every row is about them or timely, and nobody hand-picks a title.
 - **[Their year](watching.md#your-year).** From 26 Dec, their year in review on their page, its ten titles in their first daily
   row until 10 Jan, and one notification when it’s ready.
 - **[Theirs to change](daily-rows.md#theirs-to-change).** Keep a row, swap in one of the day’s other options, or ask for
@@ -41,9 +41,9 @@ Every feature, in brief. Each name links to the page that explains it, and every
   whatever the release flags.
 - **[The right file first](watching.md#the-right-file-first).** Files that look like another title go below, such as a sample, the
   wrong year, two episodes in one file, or Home Before Dark when they asked for Dark.
-- **[One they can follow](watching.md#the-right-file-first).** A top version in a language they don’t follow, with no subtitles they
+- **[One they can follow](watching.md#the-right-file-first).** A top stream in a language they don’t follow, with no subtitles they
   read, gives way.
-- **[Auto-play is safe](watching.md#playing).** The version at the top is the one to play.
+- **[Auto-play is safe](watching.md#playing).** The stream at the top is the one to play.
 - **[The last screen wins](watching.md#your-place).** Stop on the TV, carry on in bed: the paused TV can’t pull their place back.
 - **[Skip intros, recaps and credits](watching.md#skip-buttons).** Films get end credits from IntroDB where the server has none.
 - **[SubSource beside OpenSubtitles](watching.md#audio-and-subtitles-as-a-pair).** More subtitles, in their languages only.
@@ -85,7 +85,7 @@ Every feature, in brief. Each name links to the page that explains it, and every
 - **[A shared TV, separate profiles](first-day.md#a-tv-the-family-shares).** One login for the TV, and everyone picks their own profile with its own Home
   and history.
 - **[A picture from a pack or a link](first-day.md#your-page).** Choose an https image link or one from the avatar packs, read
-  from the hub’s own list of sources (the default gallery to start with), and whoever runs the hub can set it for you too.
+  from the hub’s own list of sources (the default gallery to start with), and the manager can set it for you too.
 - **[A Home of their own](running-your-hub.md#homes).** It follows their group’s, part by part, until they change it.
 - **[Continue Watching and Next Up first](running-your-hub.md#homes).** In every app, from their own history.
 - **[One meaning of watched](watching.md#what-counts-as-watched).** 80% or a tick, the same in every row, app and account.
@@ -129,7 +129,7 @@ Every feature, in brief. Each name links to the page that explains it, and every
 - **[Invites by link or code](running-your-hub.md#adding-people).** They choose their own password. For a child or a TV, you do.
 - **[Groups, and Make a copy](running-your-hub.md#adding-people).** Set up one person or group, and copy it for the next.
 - **[One Home, changed where it matters](running-your-hub.md#homes).** For the hub, a group or one person.
-- **[Kinds of pick](daily-rows.md#for-whoever-runs-the-hub).** Rank what daily rows may hold, for the hub, a group or a person.
+- **[Kinds of pick](daily-rows.md#for-the-manager).** Rank what daily rows may hold, for the hub, a group or a person.
 - **[Kids and Teens](running-your-hub.md#limits).** Read from every country’s ratings, with rows and folders made for children.
 - **[Daily limits in hours](running-your-hub.md#limits).** “About 4 hours of watching a day”, and Add 10% today when it matters.
 - **[A debrid account per group or person](running-your-hub.md#playback-and-debrid).** Nobody else sees the keys.
@@ -152,7 +152,7 @@ Every feature, in brief. Each name links to the page that explains it, and every
 - **[Untick what stays off Trakt](first-day.md#trakt-and-mdblist).** Earlier plays go only if they say so, and only the ones left
   ticked.
 - **[Their page is theirs](running-your-hub.md#adding-people).** It asks for their password, even in the manager’s browser.
-- **[Who sees what, said plainly](first-day.md#who-sees-what).** One list, the same for them and for whoever runs the hub.
+- **[Who sees what, said plainly](first-day.md#who-sees-what).** One list, the same for them and for the manager.
 - **[Nothing to the rest of the hub](first-day.md#who-sees-what).** Others see nothing of theirs unless they watch together or share a
   list.
 - **[Searches aren’t kept](../PRIVACY.md#what-a-hub-keeps).** Not by the hub. The hosting service’s request log holds them for three

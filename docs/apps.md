@@ -12,10 +12,10 @@ those as below.
 Every app signs in the same way, with three things from the **Connect** tab of your page:
 
 - **Server**: your hub’s address for apps.
-- **Username**: the one shown there, made from your name (Ada’s TV signs in as adas-tv). Copy it as it is; capitals don’t matter.
+- **Username**: the one shown there, made from your name (Jonah signs in as jonah). Copy it as it is; capitals don’t matter.
 - **Password**: your app password, not the one for the site.
 
-Your apps then show your own Home, history and settings. A TV several people share signs in with a profile circle instead:
+Your apps then show your own Home, history and settings. A TV several people share signs in with a circle instead:
 [A TV the family shares](first-day.md#a-tv-the-family-shares). [Your first day](first-day.md#signing-in-your-apps) has more on signing in.
 
 <br clear="right">
@@ -29,7 +29,7 @@ Your apps then show your own Home, history and settings. A TV several people sha
   English subtitles for every line. <!-- learned:L-PL-02 -->
 - **Saving**: the heart adds a film or show to your watchlist, and to your Trakt or MDBList watchlist with that sync on.
   <!-- learned:L-PL-03 -->
-- **Versions**: Odin plays the first version by itself, and your hub puts the right one at the top. Right-click to choose another.
+- **Streams**: Odin plays the first stream by itself, and your hub puts the right one at the top. Right-click to choose another.
 - **Next Up**: Odin can show Next Up inside Continue Watching. That’s a setting in Odin.
 - **When you stop**: leave the player. A player left open and paused keeps checking in with your hub, and if you have a daily
   limit, that uses it up. Either way, you pick up where you left off. <!-- learned:D-NT-2 -->
@@ -52,15 +52,15 @@ Your apps then show your own Home, history and settings. A TV several people sha
 
 - **Saving**: Nuvio’s + adds to Nuvio’s own library. It reaches nothing else: not your watchlist, Trakt or MDBList.
   <!-- learned:L-PL-03 -->
-- **New rows**: Nuvio keeps its own copy of your rows, so a new row shows once you press **Refresh libraries** in Nuvio. Whoever runs
-  your hub can make that automatic. When they have, your **Connect** tab links to where you set it up for your Nuvio account.
+- **New rows**: Nuvio keeps its own copy of your rows, so a new row shows once you press **Refresh libraries** in Nuvio. The manager
+  can make that automatic. When they have, your **Connect** tab links to where you set it up for your Nuvio account.
 - **Two screens**: each Nuvio you sign in on stays signed in, and each is listed on its own under **Connect**. Give each one a name
   there, so you can tell them apart. <!-- learned:D-PE-4 -->
 
 ## Other apps
 
 Any other Jellyfin app signs in the same way. Your hub offers it your Audio and Subtitles choices from the site, and puts the right
-version first. An app with an audio or subtitle setting of its own may follow that instead. If a title starts in the wrong
+stream first. An app with an audio or subtitle setting of its own may follow that instead. If a title starts in the wrong
 language, look there first.
 
 ## Quick Connect
@@ -68,7 +68,7 @@ language, look there first.
 Quick Connect skips typing a password, which helps with a remote and works anywhere the app offers it (a TV, tablet, phone or
 computer). Choose Quick Connect in the app, then type the six-digit code it shows into **Quick Connect** on your **Connect** tab,
 and press Approve. In Plezy, it’s **Use Quick Connect**, beside the username and password on its **Add Jellyfin server** screen. A
-shared TV uses its profile circle’s own Quick Connect block: [A TV the family shares](first-day.md#a-tv-the-family-shares).
+shared TV uses its circle’s own Quick Connect block: [A TV the family shares](first-day.md#a-tv-the-family-shares).
 [Your first day](first-day.md#quick-connect) walks through it.
 
 Which app on a TV: on an **Apple TV**, Odin or Strand. On an **Android TV**, the AIOStreams app, then Nuvio or Strand. On a **Mac**, the AIOStreams desktop app, then Strand, Odin or Nuvio. On an **Android phone or tablet**, the AIOStreams app, then Nuvio or Strand.
@@ -91,6 +91,6 @@ that address, then sign in with your username and app password.
 
 ---
 
-**The exact rules:** [How the player apps behave](dev/players.md), from each app’s own requests.
+**The exact rules:** [How the apps behave](dev/players.md), from each app’s own requests.
 
 Next: [Watching](watching.md).

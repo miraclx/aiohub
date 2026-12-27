@@ -211,7 +211,6 @@ const sql = command => query(command);
 const PEOPLE = [
   {id: 'nora', name: 'Nora', groupId: 'family', can: {arrange: true, add: true, playback: true, limit: false}, settings: {}},
   {id: 'theo', name: 'Theo', groupId: 'family', can: {arrange: true, add: false, playback: false, limit: false}, settings: {limit: 'kids'}},
-  {id: 'keji', name: 'Keji', groupId: 'family', can: {arrange: true, add: true, playback: true, limit: false}, settings: {}},
   {id: 'jonah', name: 'Jonah', groupId: 'friends', can: {arrange: true, add: true, playback: true, limit: false}, settings: {languages: ['English', 'Hindi']}},
   {id: 'priya', name: 'Priya', groupId: 'friends', can: {arrange: true, add: true, playback: false, limit: false}, settings: {}},
 ];
@@ -272,7 +271,7 @@ async function build() {
   await ok(owner, 'PUT', '/api/hub', {hostUrl: hub.hostUrl, serverName: 'Our place', addons: hub.addons, defaults: hub.defaults, rows: hub.rows, order: ['family', 'friends'], v: hub.v});
   for (const person of PEOPLE) await ok(owner, 'PUT', `/api/people/${person.id}`, {name: person.name, groupId: person.groupId, rows: null, settings: person.settings, can: person.can, paused: false, trakt: false, lists: false});
   await syncAll();
-  // Everyone but Keji opens their link and chooses a password.
+  // Everyone opens their link and chooses a password.
   const site = {};
   for (const id of JOINED) {site[id] = client(); await ok(site[id], 'POST', '/api/join', {token: (await ok(owner, 'GET', `/api/people/${id}/signin`)).link.split('/join/')[1], password: `sample ${id} password`});}
   // Watch together is each person's to turn on: Nora, Theo and Priya did; Jonah hasn't.
@@ -377,7 +376,7 @@ async function build() {
   await carryOn(now); await pause(400);
   return site;
 }
-/* A profile circle, as the docs tell it (docs/first-day.md, A TV the family shares): Nora makes Living room and manages it; Theo joins with
+/* A circle, as the docs tell it (docs/first-day.md, A TV the family shares): Nora makes Living room and manages it; Theo joins with
    its code, Priya by an invitation, and Jonah's invitation waits. Priya protects their profile with a PIN. Two TVs sign in with the circle's
    login: Lounge TV was on Nora and is on Theo now; Bedroom TV was on Priya until Nora switched its profile from the circle's card, so it
    waits at the picker. So each circle screen has something to show: who is on each TV, when each person last was, Switch profile, Wasn’t

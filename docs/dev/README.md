@@ -8,14 +8,15 @@ the docs in step.
 ## What to read, in order
 
 1. [What AIOHub is for](../vision.md): the yardstick every change is held to.
-2. [Features, exactly](features.md): what each feature does, in the site’s own words.
-3. [The source graph](graph.md): how rows are made from sources, and which steps are built.
-4. [What happens, step by step](flows.md): each moment, from an app opening Home to a person’s history taken along.
-5. [What every row is made of](rows.md): each Home row as a short formula.
-6. [How the player apps behave](players.md): what each app was seen doing through the hub.
-7. [When a server fails](failover.md): how streams and Home move to another server.
-8. [Cost and capacity](limits.md): what one copy reads and writes, measured, and how many people it carries.
-9. [What the hub has learned](learned.md): one entry per fact and decision, with its evidence.
+2. [A week in one hub](story.md): the story the docs are written from, the same people on every page.
+3. [Features, exactly](features.md): what each feature does, in the site’s own words.
+4. [The source graph](graph.md): how rows are made from sources, and which steps are built.
+5. [What happens, step by step](flows.md): each moment, from an app opening Home to a person’s history taken along.
+6. [What every row is made of](rows.md): each Home row as a short formula.
+7. [How the player apps behave](players.md): what each app was seen doing through the hub.
+8. [When a server fails](failover.md): how streams and Home move to another server.
+9. [Cost and capacity](limits.md): what one copy reads and writes, measured, and how many people it carries.
+10. [What the hub has learned](learned.md): one entry per fact and decision, with its evidence.
 
 ## Running and testing
 

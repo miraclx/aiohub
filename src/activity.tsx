@@ -71,7 +71,7 @@ function told(row: Noted, now: number, code: string, old = false): Play | null {
   const days = daysAgo(new Date(row.updated * 1000), now);
   if (days > 6 && !old) return null;
   // Marked unwatched in an app, after it was played here: said quietly, with the device and time, like a tick as watched.
-  if (row.undone) return {art: row.art ? picture(code, row.art) : undefined, id: `${row.person}/${row.item}/${row.started}`, stamp: row.updated, personId: row.person, title: row.title, detail: `${row.detail} · marked unwatched`, on: row.device || 'A player app', where: placeOf(row),
+  if (row.undone) return {art: row.art ? picture(code, row.art) : undefined, id: `${row.person}/${row.item}/${row.started}`, stamp: row.updated, personId: row.person, title: row.title, detail: `${row.detail} · marked unwatched`, on: row.device || 'An app', where: placeOf(row),
     when: ran(row, days, false, false, now).text, day: days === 0 ? 'Today' : days === 1 ? 'Yesterday' : 'Earlier this week'};
   // `updated` is when the player was last heard from: a player left open keeps reporting, paused or not. One that went quiet
   // without saying it stopped is shown with when it was last heard, and, if it sat paused, when that pause began. Where it was
@@ -86,7 +86,7 @@ function told(row: Noted, now: number, code: string, old = false): Play | null {
     : ticked(row) && Math.max(0, ...partsOf(row).map(([, b]) => b)) < row.duration * FINISHED_AT ? ' · marked as watched' : finished(row) ? ' · finished' : share ? ` · stopped at ${Math.min(share, FINISHED_PCT - 1)}%` : '';
   const when = ran(row, days, heard, quiet, now);
   const parts = joined(partsOf(row)), seen = whole && row.parts ? parts.map(([a, b]) => [a / whole * 100, (b - a) / whole * 100] as [number, number]) : undefined;
-  return {art: row.art ? picture(code, row.art) : undefined, id: `${row.person}/${row.item}/${row.started}`, stamp: row.updated, personId: row.person, title: row.title, detail: row.detail + end, parts: seen, mark: whole ? Math.min(100, row.position / whole * 100) : undefined, ranges: parts.map(([a, b], n) => `${parts.length > 1 && row.started >= ORDERED ? `${nth(n + 1)} · ` : ''}${clock(a)}–${clock(b)}`), line: lineOf(row, parts), longer: row.over ? `Runs longer than listed (${span(row.duration, 'min')})` : undefined, clock: row.over ? clock(row.position) : undefined, progress: heard || (share && !finished(row)) ? share : undefined, on: row.device || 'A player app', version: versionLine(row), where: row.place ? [row.place, brief(row.net)].filter(Boolean).join(' · ') : undefined,
+  return {art: row.art ? picture(code, row.art) : undefined, id: `${row.person}/${row.item}/${row.started}`, stamp: row.updated, personId: row.person, title: row.title, detail: row.detail + end, parts: seen, mark: whole ? Math.min(100, row.position / whole * 100) : undefined, ranges: parts.map(([a, b], n) => `${parts.length > 1 && row.started >= ORDERED ? `${nth(n + 1)} · ` : ''}${clock(a)}–${clock(b)}`), line: lineOf(row, parts), longer: row.over ? `Runs longer than listed (${span(row.duration, 'min')})` : undefined, clock: row.over ? clock(row.position) : undefined, progress: heard || (share && !finished(row)) ? share : undefined, on: row.device || 'An app', version: versionLine(row), where: row.place ? [row.place, brief(row.net)].filter(Boolean).join(' · ') : undefined,
     live: heard, quiet: quiet && days === 0, when: when.text, dated: when.dated, day: days === 0 ? 'Today' : days === 1 ? 'Yesterday' : 'Earlier this week',
     ...(row.together && row.with && row.with.length > 1 ? {together: row.together, with: row.with, item: row.item, started: row.started, ...(row.counted ? {counted: true} : {})} : {}),
     ...(row.asked?.length ? {asked: row.asked} : {}), ...(row.askable ? {askable: true, item: row.item, started: row.started, ...(row.asking ? {asking: row.asking} : {})} : {})};
@@ -113,7 +113,7 @@ interface Fetched {person: string; item: string; at: number; title: string; deta
 function downloaded(row: Fetched, now: number, code: string, old = false): Play | null {
   const days = daysAgo(new Date(row.at * 1000), now);
   if (days > 6 && !old) return null;
-  return {art: row.art ? picture(code, row.art) : undefined, id: `down/${row.person}/${row.item}/${row.device}/${row.at}`, personId: row.person, title: row.title, detail: `${row.detail} · ${row.stopped !== undefined ? row.stopped ? `download stopped at about ${row.stopped}%` : 'download stopped near the start' : row.started ? 'started a download' : 'downloaded'}`, on: row.device || 'A player app', version: versionLine(row), where: placeOf(row), down: true, stamp: row.at,
+  return {art: row.art ? picture(code, row.art) : undefined, id: `down/${row.person}/${row.item}/${row.device}/${row.at}`, personId: row.person, title: row.title, detail: `${row.detail} · ${row.stopped !== undefined ? row.stopped ? `download stopped at about ${row.stopped}%` : 'download stopped near the start' : row.started ? 'started a download' : 'downloaded'}`, on: row.device || 'An app', version: versionLine(row), where: placeOf(row), down: true, stamp: row.at,
     when: momentOf(row.at, days, now), day: days === 0 ? 'Today' : days === 1 ? 'Yesterday' : 'Earlier this week'};
 }
 /* A title an app played without reporting it (api.ts, `unreported`; learned:D-DL-2): a play's line, saying how long its file was
@@ -127,7 +127,7 @@ function unreported(row: Unreported, now: number, code: string, old = false): Pl
   const days = daysAgo(new Date(row.last * 1000), now);
   if (days > 6 && !old) return null;
   const when = ran({started: row.at, updated: row.last} as Noted, days, false, false, now), long = span(row.last - row.at, 'min');
-  return {art: row.art ? picture(code, row.art) : undefined, id: `${UNREPORTED}${row.person}/${row.item}/${row.device}/${row.at}`, personId: row.person, title: row.title, detail: `${row.detail} · ${row.after ? `kept playing about ${long} without sending progress${row.marked ? ' · marked as watched' : ''}` : `watched about ${long}`}`, on: row.device || 'A player app', version: versionLine(row), where: placeOf(row), stamp: row.last,
+  return {art: row.art ? picture(code, row.art) : undefined, id: `${UNREPORTED}${row.person}/${row.item}/${row.device}/${row.at}`, personId: row.person, title: row.title, detail: `${row.detail} · ${row.after ? `kept playing about ${long} without sending progress${row.marked ? ' · marked as watched' : ''}` : `watched about ${long}`}`, on: row.device || 'An app', version: versionLine(row), where: placeOf(row), stamp: row.last,
     when: when.text, dated: when.dated, day: days === 0 ? 'Today' : days === 1 ? 'Yesterday' : 'Earlier this week'};
 }
 /* A title added to or taken off someone's watchlist in an app, a show dropped or un-dropped there, or a title cleared from Continue
@@ -138,7 +138,7 @@ const DID: Record<string, [string, string]> = {watchlist: ['added to watchlist',
 function tappedLine(row: Tapped, now: number, code: string, old = false): Play | null {
   const at = new Date(row.at * 1000), days = daysAgo(at, now);
   if (days > 6 && !old) return null;
-  return {art: row.art ? picture(code, row.art) : undefined, id: `list/${row.person}/${row.item}/${row.at}/${row.off}`, personId: row.person, title: row.title, detail: [row.detail, (DID[row.what ?? 'watchlist'] ?? DID.watchlist)[row.off ? 1 : 0]].filter(Boolean).join(' · '), on: row.device || 'A player app', where: placeOf(row), stamp: row.at,
+  return {art: row.art ? picture(code, row.art) : undefined, id: `list/${row.person}/${row.item}/${row.at}/${row.off}`, personId: row.person, title: row.title, detail: [row.detail, (DID[row.what ?? 'watchlist'] ?? DID.watchlist)[row.off ? 1 : 0]].filter(Boolean).join(' · '), on: row.device || 'An app', where: placeOf(row), stamp: row.at,
     when: momentOf(row.at, days, now), day: days === 0 ? 'Today' : days === 1 ? 'Yesterday' : 'Earlier this week'};
 }
 /* An app signed in (api.ts: a device made in the last week; several people on the same app and platform within five minutes are
@@ -148,7 +148,7 @@ function signedIn(row: SignedIn, now: number, old = false): Play | null {
   const days = daysAgo(new Date(row.at * 1000), now);
   if (days > 6 && !old) return null;
   const people = row.people?.length ? row.people : [row.person];
-  return {id: `in/${people.join(',')}/${row.at}/${row.app}/${row.name}`, personId: people[0], people, title: 'Signed in', detail: '', on: [row.app || 'A player app', row.name].filter(Boolean).join(' · '), where: placeOf(row), signin: true, stamp: row.at,
+  return {id: `in/${people.join(',')}/${row.at}/${row.app}/${row.name}`, personId: people[0], people, title: 'Signed in', detail: '', on: [row.app || 'An app', row.name].filter(Boolean).join(' · '), where: placeOf(row), signin: true, stamp: row.at,
     when: momentOf(row.at, days, now), day: days === 0 ? 'Today' : days === 1 ? 'Yesterday' : 'Earlier this week'};
 }
 /* Who, in a few words, each name in bold as a play's line has its person's: "Ada", "Ada and Ben", "Ada, Ben, Cy and Dev"; more
@@ -288,7 +288,7 @@ function weeks(rows: Noted[], now: number): Week[] {
   const by = new Map<string, Noted[]>();
   for (const row of rows) if (!row.undone && now - row.updated < 7 * 86400) by.set(row.person, [...(by.get(row.person) ?? []), row]);
   return [...by].map(([person, list]) => {
-    const count = new Map<string, number>(); for (const row of list) count.set(row.device || 'A player app', (count.get(row.device || 'A player app') ?? 0) + 1);
+    const count = new Map<string, number>(); for (const row of list) count.set(row.device || 'An app', (count.get(row.device || 'An app') ?? 0) + 1);
     return {person, plays: list.length, when: partOf(list.map(row => row.started)), streak: inARow(list, now), titles: new Set(list.map(row => row.item)).size, finished: new Set(list.filter(finished).map(row => row.item)).size, screens: count.size, mostly: [...count].sort((a, b) => b[1] - a[1])[0][0], last: Math.max(...list.map(row => row.updated)),
       seconds: list.reduce((sum, row) => sum + (row.parts ? played(partsOf(row)) : finished(row) ? row.over || row.duration : row.duration && !row.over ? Math.min(row.position, row.duration) : row.position), 0)};
   }).sort((a, b) => b.seconds - a.seconds);

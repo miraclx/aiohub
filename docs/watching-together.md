@@ -37,7 +37,7 @@ Jonah, who started it, an **End** button.
 
 ## What counts
 
-Opening a title, or browsing its versions, counts for nothing. The first play anyone presses in the watch session leads it, and it
+Opening a title, or browsing its streams, counts for nothing. The first play anyone presses in the watch session leads it, and it
 keeps the lead while that title plays or sits paused.
 
 The play that leads is marked watched for everyone who joined, just as if each of them had played it on their own screen. It goes
@@ -51,14 +51,14 @@ Priya plays the same film on their own TV, in step with Jonah. Priya still gets 
 
 ## Another title meanwhile
 
-Halfway through, Priya opens a different film on their phone. While Jonah’s play leads, that title offers Priya only one version,
+Halfway through, Priya opens a different film on their phone. While Jonah’s play leads, that title offers Priya only one stream,
 which says: “Jonah is leading your watch session. Leave the session to play something else.” Playing it shows a short clip that
 says the same. Priya’s devices also get a notification saying so, at most once every ten minutes, with a **Leave** button on Android
 and computers.
 
 The same title, and the next episode of the same show, play as usual.
 
-- If the screen leading is another of your own devices, the version says “Your other screen is leading your watch session.”
+- If the screen leading is another of your own devices, the stream says “Your other screen is leading your watch session.”
 - To play something else, leave the watch session.
 
 ## Handing over
@@ -115,7 +115,7 @@ Until Priya answers, Jonah’s entry says “waiting on Priya”. Afterwards it 
 
 ## Not you?
 
-On the hub’s Activity, which whoever runs the hub sees, a shared play shows as a single entry, such as “Jonah +1”. A tap on it
+On the hub’s Activity, which the manager sees, a shared play shows as a single entry, such as “Jonah +1”. A tap on it
 lists everyone who was in it. On Priya’s own Activity, the entry says “with Jonah”.
 
 If Priya wasn’t really watching, **Not me**, in that entry’s menu, takes the play back. It comes off Priya’s history here and off

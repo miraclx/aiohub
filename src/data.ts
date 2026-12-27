@@ -304,7 +304,7 @@ export const MEMBER_KINDS: readonly {id: string; title: string; optIn?: true}[] 
   // Their account's safety, told whether or not they are paused (owner, 25 Dec: learned:D-NT-4): a player app signed in as them (worker/front.ts,
   // letIn, signedInTold), and whoever runs the hub setting, changing or taking off their profile PIN (worker/api.ts, the person's `pin`).
   {id: 'signin', title: 'A new sign-in on your account'},
-  {id: 'pin', title: 'Your PIN changed by whoever runs the hub'},
+  {id: 'pin', title: 'Your PIN changed by the hub’s manager'},
   // Their profile PIN typed wrong 9 times running on a circle's TVs, once, as the hour's wait begins (worker/front.ts, pinOpens; owner,
   // 25 Dec: learned:D-PE-9).
   {id: 'pin-tries', title: 'Someone got your PIN wrong'},
@@ -1853,12 +1853,12 @@ export const MDBLIST_REFUSED = 'MDBList refused this key. A new key from MDBList
 export const actsOn = (why?: string | null) => why === MDBLIST_REFUSED || !!refusedOf(why);
 /* Needs a look's line, and its notification, for someone who left the hub; what their own page says then (worker/api.ts, leftState);
    what the manager is told on bringing them back, whose app password was replaced as they left (worker/api.ts, back). */
-export const leftSaid = (name: string) => `${name} left the hub.`, LEFT_SAID = 'You left this hub. Whoever runs it can bring you back.';
+export const leftSaid = (name: string) => `${name} left the hub.`, LEFT_SAID = 'You left this hub. The manager can bring you back.';
 export const backSaid = (name: string) => `${name} is back. Their apps need to sign in again with the new app password, under Connect.`;
 /* `silent`: an app of theirs that stopped reporting plays (worker/api.ts, silentQuery): by device ("Strand · Mac"), when it last reported
    one (unix seconds; null for never); `partway`, one that reports a play and then goes on playing without sending its progress. `signin`: their apps failing to sign in (worker/front.ts, signInFailed): the first failure since
    the last good sign-in, and the latest (unix seconds). */
-export const SIGNIN_FOR = 1800, SIGNIN_LAST = 86400, SIGNIN_SAID = 'Their apps can’t sign in. Check their account on the streaming server.';
+export const SIGNIN_FOR = 1800, SIGNIN_LAST = 86400, SIGNIN_SAID = 'Their apps can’t sign in. Check their debrid account and their setup.';
 export interface NeedPerson {id: string; name: string; groupId?: string; left?: number; paused?: boolean; over?: boolean; made?: number; ready?: boolean; historyOwed?: number; silent?: {device: string; since: number | null; partway?: boolean}[]; signin?: {since: number; at: number};
   history?: {again: boolean} | null; matching?: {on?: boolean; failing?: number | null; why?: string | null; until?: number} | null; level?: {failing?: number | null; why?: string | null} | null}
 /* A paused player still using up requests (worker/api.ts, `used`), by device; never what was playing. */
@@ -1886,11 +1886,11 @@ export function needsOf<P extends NeedPerson>(people: P[], left: Left[], now: nu
     // (Their history being copied and stopped for now, or not yet back in their apps after their setup was made again: both put themselves
     // right, so neither is a line here nor told; Background work says each, as it says Trakt not answering: backgroundNotes, below.
     // Owner, 11 Dec: learned:D-ST-2.)
-    if (person.ready === false && person.made && time - person.made > LOOK_AFTER) add('profile', 'connect', 'Their profile can’t sign in to an app yet.');
+    if (person.ready === false && person.made && time - person.made > LOOK_AFTER) add('profile', 'connect', 'Their apps can’t sign in yet.');
     // Past today's limit (worker/requests.ts): the manager can give them a little more for today. Not while they play nothing anyway:
     // paused, or their group paused (pausedOf).
     if (person.over && !pausedOf(person, groupOf.get(person.groupId ?? ''))) add('limit', 'settings', 'Reached today’s limit.', true);
-    for (const item of left) if (item.person === person.id) add(`paused ${item.device}`, 'connect', `${item.device ? item.device.replace(' · ', ' on ') : 'A player app'} has been paused for ${span(item.now - item.since)} and has used about ${roughly(item.used)} requests.`);
+    for (const item of left) if (item.person === person.id) add(`paused ${item.device}`, 'connect', `${item.device ? item.device.replace(' · ', ' on ') : 'An app'} has been paused for ${span(item.now - item.since)} and has used about ${roughly(item.used)} requests.`);
     // An app that plays without reporting (learned:L-DL-05): until it reports again. The date in UTC, as a notification says it too.
     // One that reports a play and then plays on without sending progress (`partway`): said so, as its own case.
     for (const item of person.silent ?? []) add(`silent ${item.device}`, 'connect', item.partway ? `Looks like they’re watching on ${item.device.replace(' · ', ' on ')}, but it stops sending their progress partway through. Ask them to check it’s up to date.`

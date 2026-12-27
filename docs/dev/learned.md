@@ -3557,8 +3557,15 @@ notifications, GR the source graph, AD stream addons, TS the test suite, VR the 
   - The database's reads: "AIOHub has used 72% of today’s database allowance."
   - Never in a member's words: servers, the streaming server, debrid, the hub's daily budget (a member sees their own daily limit as
     hours of watching a day), a setup made again. These stay in the manager's words where they are the manager's to act on.
-  - Kept, by the owner: "the hub" where people use it ("Shared with the hub", "Couldn’t reach the hub", "whoever runs the hub", Hub
-    code).
+  - Kept, by the owner: "the hub" where people use it ("Shared with the hub", "Couldn’t reach the hub", "Leave this hub", Hub code).
+  - Amended 27 Dec, by the owner: **the manager** is the handle for whoever runs the hub ("Set by the manager", "Only the manager can
+    see that"; a handle, not a concept to explain), and **the hub’s manager** where a circle is in the sentence, since a circle has
+    managers of its own ("The hub’s manager made you a manager of Den."). **Stream** is the word for each playable file an app lists
+    for a title, never "version" (code keeps its names). **Circle** alone, never "profile circle". The two servers are the **Home
+    server** and the **Stream server**, card titles and prose alike. **Your apps**, never "the player" for the app (the player is still
+    the video screen: "Leave the player", "In the player"). Recommendations, in public copy, for what the house calls picks; a control
+    that names a row keeps its name (Kinds of pick, Today’s pick). The cast in docs and the preview: Sam (the manager), Nora, Theo,
+    Jonah and Priya ([A week in one hub](story.md)).
 - Style: plain, short, they/them for a person, never an em dash, never the hosting company's name, never "Smart".
 - Code: `src/data.ts` (PLACE_SHOWN, MEMBER_KINDS, needsOf, feedOf, aboutRow, pillOf), `src/home.tsx`, `src/settings.tsx`, `src/pages.tsx`, `src/push.tsx`, `src/graph.ts`, `worker/members.ts`, `worker/failover.ts`, `worker/front.ts`, `worker/push.ts`, `tests/browser.mjs`
 - Home: [features.md](features.md).

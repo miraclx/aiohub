@@ -1,6 +1,6 @@
 # Running your hub
 
-Everything you do on the site as the one who runs a hub, task by task. The site has three places: **People**, **Activity** and
+Everything you do on the site as the hub’s manager, task by task. The site has three places: **People**, **Activity** and
 **Hub**. Hub has five tabs:
 
 - **Home**, **Playback** and **Sources**: what everyone starts with
@@ -46,8 +46,8 @@ move someone to another group, they keep their own changes. A hub has no set num
   then connect their Trakt or MDBList and change their syncs. Before they join, you can connect their accounts with them from their
   **Accounts** tab, but turning on Trakt sync still waits for them.
 - **Their picture and display name.** Under their **Settings** you can set or clear their profile picture from an avatar pack or an
-  https link, and change what they are shown as; their app login is still made from their **Name**.
-- **Renaming them.** Change their **Name** and their app login follows, so Sam renamed Sam Reyes signs in to apps as sam-reyes, as
+  https link, and change their display name, the name others in the hub and their apps see; their app login is still made from their **Name**.
+- **Renaming them.** Change their **Name** and their app login follows, so Jonah renamed Jonah Reyes signs in to apps as jonah-reyes, as
   their **Connect** shows. The old login stops working at once, and apps already signed in stay signed in. Their page keeps its
   address, so a saved link to it still opens it.
 
@@ -104,7 +104,7 @@ stay off. [How Home is made](how-home-is-made.md) says where every row’s title
 - **Quality:** Data saver (small files, up to about 3 GB a film, quickest to start), Balanced or Best. **Largest file** caps the
   size. **Instant streams first** puts what the debrid account already has, which plays at once, above what has to download first.
   **How long to look**: Fast stops within 8 seconds once a few instant streams turn up, and Thorough waits for every source.
-- **Audio** and **Subtitles:** each person’s languages, and when subtitles come on. Each version then starts in that audio, with
+- **Audio** and **Subtitles:** each person’s languages, and when subtitles come on. Each stream then starts in that audio, with
   the subtitles that go with it: [Audio and subtitles, as a pair](watching.md#audio-and-subtitles-as-a-pair).
 - **Watched titles:** left out of suggestions, left out everywhere, or shown everywhere.
 - **Hide episode spoilers** blurs the pictures of episodes not watched yet. Playback also offers Hide unreleased titles, and posters
@@ -126,8 +126,8 @@ the most comes first, and those switched off go last. Under its description, one
 
 > Had streams on 264 of 412 lookups · played 38 · 9 only it had
 
-**Had streams** counts the lookups, while it was on, where it offered at least one version; **played** is the plays and downloads
-whose version came from it; **only it had** is those of them where no other source offered any version of that title. When a source
+**Had streams** counts the lookups, while it was on, where it offered at least one stream; **played** is the plays and downloads
+whose stream came from it; **only it had** is those of them where no other source offered any stream for that title. When a source
 failed on a lookup (AIOStreams says so in its answer), a line of its own says how often: “Failed on 3 lookups”. It counts everyone
 in the hub together, and only you see it. A thin card means people rarely play what that source finds, and turning it off makes
 every lookup a little quicker. AIOStreams keeps one copy of a file several sources found, so the credit goes to the source whose copy
@@ -142,9 +142,9 @@ in one line, such as “Not finding streams since 2:10 AM”, followed by what t
 The same line goes under Needs a look on **Hub → Status**, and you get one notification. Once it works again the line goes by itself.
 Only you see it, and the source’s link appears in none of it.
 
-**Stream labels** (Standard, Full, Compact or your own) set how each version shows in
+**Stream labels** (Standard, Full, Compact or your own) set how each stream shows in
 the apps. Standard and
-Compact lead with how soon a version plays (⚡ at once) and its picture quality (🔥 for 4K, down to 💩 for below 720p). A SubSource
+Compact lead with how soon a stream plays (⚡ at once) and its picture quality (🔥 for 4K, down to 💩 for below 720p). A SubSource
 key adds SubSource’s subtitles beside those from OpenSubtitles.
 
 Real-Debrid allows one IP address at a time, so people watching from different places can trip it. A proxy set in AIOStreams avoids
@@ -190,7 +190,7 @@ puts 20,000 back.
 </picture>
 
 **Activity** shows who is watching what right now, and what was watched before. Each entry says how far in, on which device,
-roughly where, and which version, with where it came from (“1080p · 12.4 GB · Torrentio”: the stream source that found it, or the
+roughly where, and which stream, with where it came from (“1080p · 12.4 GB · Torrentio”: the stream source that found it, or the
 debrid service that served it when no source is known). Activity also lists:
 
 - downloads
@@ -211,14 +211,14 @@ they and you can see. From 26 Dec to 10 Jan its ten titles fill their first dail
 notification about it, if they turned notifications on. Someone without Trakt connected gets the time since they joined.
 
 A person’s **Connect** tab has three parts. **Getting into the apps** is what they type into an app, including their app password, so
-you can help them set one up, then their own Quick Connect block and the apps for each screen. **Their profile circles** come next,
+you can help them set one up, then their own Quick Connect block and the apps for each screen. **Their circles** come next,
 each card with the devices signed in with its login and whether one is on them now, then their profile PIN. Last, **their sign-ins** lists every app signed in with
 their own login, when it was last used and roughly where; those not used this week fold under one line. You can rename an app or sign
 it out. If you open a device’s Quick Connect link in your browser, it
-asks who the device is for and signs it in as them, never as you. It can start them in a profile circle they belong to, asking for
+asks who the device is for and signs it in as them, never as you. It can start them in a circle they belong to, asking for
 their profile PIN on the site when one is set.
 
-**Profile circles** give a shared TV one login and a profile picker ([A TV the family
+**Circles** give a shared TV one login and a profile picker ([A TV the family
 shares](first-day.md#a-tv-the-family-shares)). You manage every circle under **People**, and you alone can add someone to one
 without an invitation. When you remove someone from the hub, the circle devices on them go back to the profile picker. A circle they
 managed keeps its other managers; one you made stays yours, with only their role gone; one a member made passes to whoever has been in
@@ -227,7 +227,8 @@ with when each is or was on them; **Switch profile** there sends one on them to 
 manages the circle, who each device is on now; **Switch profile** there sends one to choosing who’s watching the same way, and
 **Sign out** signs a device out of the circle. You see whether someone has a profile PIN and can set, replace or remove it, but never see the PIN itself.
 When wrong PINs have put their profile in a wait, their Connect says so beside the circle, and **Clear it** ends it. A
-person’s chosen display name shows only to them, and beside their name for you.
+person’s display name is what others in their circles and watch sessions see, and what their apps show; you see it beside the
+name you gave them.
 
 What you see, and what you never see, is the same list your people read: [Who sees what](first-day.md#who-sees-what).
 

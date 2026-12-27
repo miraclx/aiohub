@@ -304,7 +304,7 @@ async function create(env: Env, hub: string, config: Stored, service: string, ta
     // AIOStreams tries the debrid key while checking a new setup; a key it cannot use is by far the usual reason for a refusal.
     const why = unkeyed(answer.status === 429 ? '' : ((await answer.json().catch(() => null)) as {error?: {message?: string}} | null)?.error?.message ?? '', config);
     if (answer.status === 429) return {state: 'error', message: 'AIOStreams is not taking new setups right now. Try again in an hour.'};
-    if (/401|403|unauthori[sz]ed|forbidden/i.test(why)) return {state: 'error', message: `${service} did not accept the key. Replace it under Hub, Sources.`, others: `${service} did not accept the hub’s key, so nothing can play yet. Whoever runs the hub needs to replace it.`};
+    if (/401|403|unauthori[sz]ed|forbidden/i.test(why)) return {state: 'error', message: `${service} did not accept the key. Replace it under Hub, Sources.`, others: `${service} did not accept the hub’s key, so nothing can play yet. The manager needs to replace it.`};
     console.error('create refused', answer.status, plain(why));
     return {state: 'error', message: 'AIOStreams refused the setup. Nothing was created; it will be tried again on your next change.'};
   }
@@ -1213,7 +1213,7 @@ async function setups(site: Env, hub: {id: string; data: string}, origin: string
   const vault = vaultFrom(secretRows.results), accounts = new Map<string, string>();
   for (const name of data.services) {const account = SERVICE[name] ? await held<string>(env, vault, hub.id, HUB_OWNER, `debrid:${name}`) : null; if (account) accounts.set(name, account);}
   const key = accounts.get(service);
-  if (!key) return {state: 'needs-key', message: `Connect ${service} under Hub, Sources, so there is something to play from.`, others: `Nothing can play yet: whoever runs the hub needs to connect ${service}.`};
+  if (!key) return {state: 'needs-key', message: `Connect ${service} under Hub, Sources, so there is something to play from.`, others: `Nothing can play yet: the manager needs to connect ${service}.`};
   const top: Want = {rows: hubHome(data), settings: settingsOf(data.defaults)}, watching = new Map<string, string>();
   // A key kept while its person moves where progress is kept (places.ts) records nothing and hides nothing: they are still on Here,
   // or on their way back to it, and ticks Here then never echo into MDBList.

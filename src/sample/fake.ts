@@ -241,7 +241,7 @@ function circleReply(method: string, id: string | undefined, action: string | un
     case 'POST leave': if (!as || !member(circle, as)) bad(404, 'You are not in this circle.'); out(circle, as); return {};
     // Putting someone in with no say of theirs is the hub manager's alone (learned:D-PE-8).
     case 'POST members': {
-      if (as) bad(403, manages ? 'Only whoever runs the hub can add someone directly. Send them an invitation instead, and they’re in once they accept.' : 'Only whoever runs the hub can add someone to a circle directly.');
+      if (as) bad(403, manages ? 'Only the hub’s manager can add someone directly. Send them an invitation instead, and they’re in once they accept.' : 'Only the hub’s manager can add someone to a circle directly.');
       const who = hub.people.find((item: Any) => item.id === body.person && !item.left) ?? bad(404, 'That person is not in the hub.');
       if (member(circle, who.id)) bad(409, `${shownName(who.id)} is already in this circle.`); join(circle, who.id); return {};
     }
@@ -348,7 +348,7 @@ function reply(method: string, path: string, body: Any, as: string): Any {
   // (Its people in the hub's one order, as the Worker sends them: src/data.ts, orderPeople.)
   if (first === 'state') {orderPeople(hub); return as ? mine(as) : {role: 'owner', personId: null, hub};}
   // What each source did for the hub (worker/found.ts): the manager's Sources alone.
-  if (first === 'sources') return as ? bad(403, 'Only whoever runs the hub can see that.') : s.answers.owner['GET /api/sources'] ?? {counts: {}};
+  if (first === 'sources') return as ? bad(403, 'Only the manager can see that.') : s.answers.owner['GET /api/sources'] ?? {counts: {}};
   if (first === 'activity') {const all = s.answers.owner['GET /api/activity']; return as ? {...all, sittings: all.sittings.filter((row: Any) => row.person === as), downloads: all.downloads.filter((row: Any) => row.person === as), last: Object.fromEntries(Object.entries(all.last ?? {}).filter(([person]) => person === as))} : all;}
   // Continue Watching, Next Up and Upcoming on a person's Home (worker/approws.ts): what they left part way in the recording's plays,
   // the episode after each one they finished, newest first, and the next season of the first two of those, out in a week and a fortnight.
@@ -373,7 +373,7 @@ function reply(method: string, path: string, body: Any, as: string): Any {
   if (first === 'circles') return circleReply(method, second, third, fourth, body, as);
   // The circles' order on People and every Connect page: whoever runs the hub's alone.
   if (first === 'circle-order' && method === 'PUT') {
-    if (as) bad(403, 'Only whoever runs the hub can reorder circles.');
+    if (as) bad(403, 'Only the hub’s manager can reorder circles.');
     const order = (body.order ?? []) as string[], rank = (id: string) => {const n = order.indexOf(id); return n < 0 ? order.length : n;}; (hub.circles ?? []).sort((a: Any, b: Any) => rank(a.id) - rank(b.id)); return {};
   }
   if (first === 'people' && third) {
@@ -422,7 +422,7 @@ function reply(method: string, path: string, body: Any, as: string): Any {
       case 'DELETE people/:id/pin': who.pin = false; clearWaits(who.id); return {};
       // Leaving, from their own page, signs their apps out as a new app password does; only their manager brings them back.
       case 'POST people/:id/leave': if (as !== who.id) return bad(403, `Only ${who.name} can leave the hub, from their own page.`); allToPicker(who.id); who.left = then(); who.devices = []; signin(who.id, who.name).password = password(`${who.id}${s.n++}`); return {};
-      case 'POST people/:id/back': if (as) return bad(403, 'Only whoever runs the hub can bring someone back.'); delete who.left; return {};
+      case 'POST people/:id/back': if (as) return bad(403, 'Only the manager can bring someone back.'); delete who.left; return {};
       // Their manager lets them choose a new password, through a new link: until they do, they count as not joined, as on the hub.
       case 'POST people/:id/reset': who.joined = false; who.passkeys = 0; who.keys = []; newLink(who.id, who.name); return {};
       // New link: the old one opens nothing from now on (`linked` finds nobody by it).
@@ -446,7 +446,7 @@ function reply(method: string, path: string, body: Any, as: string): Any {
       return {};
     }
     // A wait on their PIN in a circle, cleared: by them, or by whoever runs the hub (learned:D-PE-9).
-    if (third === 'pin-tries' && fourth && method === 'DELETE') {if (as && as !== who.id) bad(403, `Only ${who.name} or whoever runs the hub can clear that.`); clearWaits(who.id, fourth); return {};}
+    if (third === 'pin-tries' && fourth && method === 'DELETE') {if (as && as !== who.id) bad(403, `Only ${who.name} or the hub’s manager can clear that.`); clearWaits(who.id, fourth); return {};}
     if (third === 'devices' && fourth) {
       if (method === 'PUT') {who.devices.find((item: Any) => item.id === fourth).name = String(body.name ?? '').trim() || bad(400, 'Give it a name'); return {};}
       // A circle TV on them goes back to its circle's profile picker, still signed in to the circle (learned:D-PE-11).

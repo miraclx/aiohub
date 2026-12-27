@@ -11974,7 +11974,7 @@ test('Streams: nothing moves, but lookups failing on the first with its own chec
   fake.dead.add(`${side}:aios`); fake.dead.add(`${other}:aios`);
   try {
     for (let n = 0; n < 3; n++, at += 60_000) {failingAt(at, 2, 'aiostreams'); assert.equal(await trigger(at), false);}
-    const line = `No other Streams server answered, and ${host(streamsOn)} isn’t answering either. Add another one to the list.`;
+    const line = `No other Stream server answered, and ${host(streamsOn)} isn’t answering either. Add another one to the list.`;
     assert.deepEqual(lines().slice(before + 1), [line]); assert.deepEqual((await shownHomes()).failover.needs, [line]);
   } finally {fake.dead.delete(`${side}:aios`); fake.dead.delete(`${other}:aios`);}
   assert.equal(await trigger(at), false); assert.equal((await shownHomes()).failover.needs, undefined);
@@ -12240,7 +12240,7 @@ test('Needs a look told: a busy day once a day, old setups still there past 30 d
     assert.ok(!said().some(line => line.includes('Quiet Title')));
     // Her apps failing to sign in (front.ts, SIGNIN_FAILING): one failure, or failures within half an hour, are no line; failing for half an
     // hour and more with none good since is, under her name on the page and told; a good sign-in (the row let go) ends it.
-    {const SIGNIN = `${one.name}: Their apps can’t sign in. Check their account on the streaming server.`, mine = () => sql(`SELECT 1 FROM rows_cache WHERE hub = '${id}' AND person = '${one.id}' AND kind = 'signin-failing'`);
+    {const SIGNIN = `${one.name}: Their apps can’t sign in. Check their debrid account and their setup.`, mine = () => sql(`SELECT 1 FROM rows_cache WHERE hub = '${id}' AND person = '${one.id}' AND kind = 'signin-failing'`);
       const failing = (since, last) => sql(`INSERT INTO rows_cache (hub, person, kind, at, items) VALUES ('${id}', '${one.id}', 'signin-failing', ${last}, '{"since":${since}}') ON CONFLICT (hub, person, kind) DO UPDATE SET at = excluded.at, items = excluded.items`);
       const signin = async () => (await owner('GET', '/api/state')).body.hub.people.find(person => person.id === one.id).signin;
       let t = Math.floor(at / 1000); failing(t - 1700, t - 30); notified.calls = []; at += 900_000; await look(at); assert.ok(!said().includes(SIGNIN), 'within half an hour: not yet');

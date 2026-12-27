@@ -629,7 +629,7 @@ export function CircleJoinGate({token, live, toast, onIn}: {token: string; live:
   return <div className="setup stack gate center">
     <Avatar name={info.circle.name} size={84}/>
     <h1>{info.member ? `You’re in ${info.circle.name}` : `Join ${info.circle.name}?`}</h1>
-    <p className="muted">A profile circle for AIOStreams apps. Joining adds you to its profile picker; your own login, PIN, history and devices stay yours.</p>
+    <p className="muted">A circle for AIOStreams apps. Joining adds you to its profile picker; your own login, PIN, history and devices stay yours.</p>
     {info.member ? <button type="button" className="primary big" onClick={onIn}>Open Connect</button> : <button type="button" className="primary big" disabled={busy} onClick={join}>Join circle</button>}
     <a className="link center-text" href="#/me/connect">Not now</a>
   </div>;
@@ -639,7 +639,7 @@ function CirclesAdmin({page}: {page: PageProps}) {
   const circles = page.hub.circles ?? [], [openId, setOpenId] = useState<string | null>(null), [reordering, setReordering] = useState(false), open = circles.find(circle => circle.id === openId);
   const making = useNewCircle(page, true);
   return <section className="group circles-admin">
-    <div className="group-head"><h2>Profile circles</h2><span className="group-links">{circles.length > 1 && <button type="button" className="link" onClick={() => setReordering(true)}>Reorder circles</button>}<span className="muted small">{circles.length ? `${circles.length} ${circles.length === 1 ? 'circle' : 'circles'}` : 'None yet'}</span></span></div>
+    <div className="group-head"><h2>Circles</h2><span className="group-links">{circles.length > 1 && <button type="button" className="link" onClick={() => setReordering(true)}>Reorder circles</button>}<span className="muted small">{circles.length ? `${circles.length} ${circles.length === 1 ? 'circle' : 'circles'}` : 'None yet'}</span></span></div>
     {circles.length ? <ul className="accounts">{circles.map(circle => <CircleRow key={circle.id} circle={circle} showManage={false} onOpen={() => setOpenId(circle.id)}/>)}</ul>
       : <p className="muted small circles-none">People make their own circles from Connect. You can make one here for a shared device or app sign-in.</p>}
     {/* People are picked in it, so it opens in a sheet (learned:D-UI-6). Made, the circle opens, for its login and its people. */}
@@ -896,7 +896,7 @@ function Connect({page, person, mine}: {page: PageProps; person: Person; mine: b
       {mine && !on && !!last && <button type="button" className="link small wasnt-you" onClick={openPin}>{person.pin ? 'Wasn’t you? Change your PIN' : 'Wasn’t you? Set a PIN'}</button>}</div></div>
     {on && <button type="button" className="ghost small" disabled={busy} aria-label={`Switch profile on ${tv.name}`} onClick={() => switchProfile(tv)}>Switch profile</button>}</li>;})}</ul></div>;
   return <div className="connect-page">
-    {!person.ready && <div className="notice"><span>{mine ? 'Your' : `${person.name}’s`} profile can’t sign in to a player app yet. {mine && !hub.manager ? 'It’s still being set up. If this lasts, let whoever runs the hub know.' : 'It is being set up on the streaming server; if this stays, check that a debrid account is connected under Hub, Sources.'}</span></div>}
+    {!person.ready && <div className="notice"><span>{mine ? 'Your' : `${person.name}’s`} apps can’t sign in yet. {mine && !hub.manager ? 'It’s still being set up. If this lasts, let the manager know.' : 'It is being set up on the hub’s servers; if this stays, check that a debrid account is connected under Hub, Sources.'}</span></div>}
     <section className="connect-apps">
       <div className="section-head"><div><h2>Getting into the apps</h2><p className="muted">{`${mine ? 'Your' : `${person.name}’s`} login for any app, Quick Connect for a TV, and which app to get for each screen.`}</p></div></div>
       <h3 className="sub first">{Whose} app login</h3>
@@ -915,15 +915,15 @@ function Connect({page, person, mine}: {page: PageProps; person: Person; mine: b
       {mine && <Guides/>}
     </section>
     <section className="connect-circles">
-      <div className="section-head"><div><h2>{mine ? 'Your profile circles' : `${person.name}’s profile circles`}</h2><p className="muted">{mine ? 'A circle shares one app login among people who watch on the same device. Each of you still picks your own profile, with your own Home.' : `A circle shares one app login among people who watch on the same device. ${person.name} still picks their own profile in each.`}</p></div></div>
+      <div className="section-head"><div><h2>{mine ? 'Your circles' : `${person.name}’s circles`}</h2><p className="muted">{mine ? 'A circle shares one app login among people who watch on the same device. Each of you still picks your own profile, with your own Home.' : `A circle shares one app login among people who watch on the same device. ${person.name} still picks their own profile in each.`}</p></div></div>
       {circles.length ? <ul className="accounts circle-cards">{circles.map(item => {const until = item.pinWaits?.[person.id]; return <CircleRow key={item.id} circle={item} showManage={mine} onOpen={() => setOpenId(item.id)}
         under={until ? <p className="warn small pin-wait">{mine ? 'After wrong PINs on your profile here' : `After wrong PINs on ${person.name}’s profile here`}, its devices wait {waitLeft(until)} before the next try. <button type="button" className="link" disabled={busy} onClick={() => act(live.call('DELETE', `${at}/pin-tries/${encodeURIComponent(item.id)}`), mine ? 'Wait cleared. Your PIN opens your profile again.' : `Wait cleared. ${person.name}’s PIN opens their profile again.`)}>Clear it</button></p> : undefined}
         tvs={item.tvs?.length && item.members.some(member => member.id === person.id) ? circleTvs(item.tvs) : undefined}/>;})}</ul>
-        : <p className="muted small circles-none">{mine ? 'No circle yet. Make one for people who share a device or app sign-in, or join one with a code.' : `${person.name} isn’t in any profile circle.`}</p>}
+        : <p className="muted small circles-none">{mine ? 'No circle yet. Make one for people who share a device or app sign-in, or join one with a code.' : `${person.name} isn’t in any circle.`}</p>}
       <div className="circle-action-row">
         {/* Paired as the member's own are (New circle, Join with a code): on someone's page, Add to a circle (when there is one to add
             them to) and a new circle with them in it. */}
-        <div className="circle-split" role="group" aria-label="Profile circles">
+        <div className="circle-split" role="group" aria-label="Circles">
           {!mine && others.length > 0 && <button type="button" className="ghost small" aria-expanded={adding} onClick={() => {setAdding(!adding); setAddPicked([]);}}>Add to a circle</button>}
           <button type="button" className="ghost small" onClick={() => setMaking(true)}>{mine ? '+ New circle' : `+ New circle with ${person.name}`}</button>
           {mine && <button type="button" className="ghost small" aria-expanded={joiningCode} onClick={() => setJoiningCode(!joiningCode)}>Join with a code</button>}
@@ -988,7 +988,7 @@ function Accounts({page, person, mine}: {page: PageProps; person: Person; mine: 
     </ul>
     {linked && <SyncRows part="foot" {...sync}/>}
     {/* A member is not told which service streams come through (no servers or debrid in their words: owner, 11 Dec). */}
-    <p className="muted small foot">{mine && !hub.manager ? 'Streams are taken care of by whoever runs the hub. Nothing to set up.' : `Streams play through the shared ${resolve(hub, group, person).values.debrid} account. Nothing to set up.`}</p>
+    <p className="muted small foot">{mine && !hub.manager ? 'Streams are taken care of by the manager. Nothing to set up.' : `Streams play through the shared ${resolve(hub, group, person).values.debrid} account. Nothing to set up.`}</p>
   </section>;
 }
 /* Trakt: one connection, the hub's own. Connecting gives the Trakt rows on Home and nothing else. Connecting is Trakt's own
@@ -1998,7 +1998,7 @@ function Background({hub, live}: {hub: Hub; live: Live}) {
         look: !!notice?.at && !!notice.result && notice.result !== 'ok'};
     })(jobs.notice ?? null),
     // What Activity noted of anyone's watching (worker/forget.ts): for every hub at once.
-    {name: 'Clearing old activity', line: 'Deletes what Activity noted of what was watched, downloaded or saved once it is half a year old, the log of each day’s picks after 60 days, the record of notifications sent and what was known of each version offered after 30 days, each day’s request counts after a week, and TV sign-in codes once they end.', every: 'Once a day.', last: ran(jobs.forgotAt ?? null)},
+    {name: 'Clearing old activity', line: 'Deletes what Activity noted of what was watched, downloaded or saved once it is half a year old, the log of each day’s picks after 60 days, the record of notifications sent and what was known of each stream offered after 30 days, each day’s request counts after a week, and TV sign-in codes once they end.', every: 'Once a day.', last: ran(jobs.forgotAt ?? null)},
     // The setups left on a server the hub moved away from (worker/native.ts, leaving): only once there were any.
     ...(jobs.leftDue === undefined ? [] : [{name: 'Leaving old servers', line: 'Removes the setups left on a server the hub moved away from.', every: 'Once a day for each, for up to 30 days. A person’s own waits until their history is on the new server, and their 30 days start then.', last: ran(jobs.leftAt ?? null),
       next: jobs.leftDue ? `${jobs.leftDue} to remove · ${soon}` : 'after a move'}]),
@@ -2378,8 +2378,8 @@ function lastCall(notice: {at: number; result: string | null} | null | undefined
    the refresh address, each a card. */
 type Side = 'home' | 'streams';
 const SIDES = {
-  home: {title: 'Home and posters', server: 'aiometadata', name: 'AIOMetadata', at: '/api/host/homes', order: 'Drag to reorder. The top one is in use.', added: 'Added to the end of the list.', made: 'Picking one checks it first, then adds it to the end of the list.', gone: 'Everyone’s setups there are removed, and it stops standing by.'},
-  streams: {title: 'Streams', server: 'aiostreams', name: 'AIOStreams', at: '/api/host/streams', order: 'Drag to reorder. The top one is in use.', added: 'Added to the end of the list.', made: 'Picking one checks it first, then adds it to the end of the list.', gone: 'The hub’s setup there is removed, and it stops standing by.'},
+  home: {title: 'Home server', server: 'aiometadata', name: 'AIOMetadata', at: '/api/host/homes', order: 'Drag to reorder. The top one is in use.', added: 'Added to the end of the list.', made: 'Picking one checks it first, then adds it to the end of the list.', gone: 'Everyone’s setups there are removed, and it stops standing by.'},
+  streams: {title: 'Stream server', server: 'aiostreams', name: 'AIOStreams', at: '/api/host/streams', order: 'Drag to reorder. The top one is in use.', added: 'Added to the end of the list.', made: 'Picking one checks it first, then adds it to the end of the list.', gone: 'The hub’s setup there is removed, and it stops standing by.'},
 } as const;
 /* Public servers' uptime (worker/uptime.ts), asked once when the card opens; null until it answers. (The preview answers with the tracker's
    figures from the day it was recorded: src/sample/uptime.json.) A server is named as the tracker names it, else by its host (nameOf). */
@@ -2444,7 +2444,7 @@ function stateOf(hub: Hub, side: Side, url: string, one: Listed | null, now: num
    someone here has played that came back with none is AIOStreams failing; one nobody here has played may have none anywhere. */
 function streamsLine({since, asked, failed, none}: NonNullable<Hub['streams']>): string {
   const day = new Date(`${since}T12:00:00Z`).toLocaleDateString(undefined, {day: 'numeric', month: 'short'}), times = (n: number) => n === 1 ? 'once' : `${n} times`;
-  return [`Since ${day}, apps asked for versions ${times(asked)}.`,
+  return [`Since ${day}, apps asked for streams ${times(asked)}.`,
     failed ? `AIOStreams gave none ${times(failed)} for titles someone here has played before.` : 'AIOStreams never failed to answer.',
     none ? `${times(none)[0].toUpperCase()}${times(none).slice(1)} it had none for a title nobody here has played, which may have none anywhere.` : ''].filter(Boolean).join(' ');
 }
@@ -2495,7 +2495,7 @@ function ServerList({side, hub, live, toast, now, uptimes}: {side: Side; hub: Hu
         if (event.canceled || busy || !isSortableOperation(event.operation) || !event.operation.source) return;
         const from = urls.indexOf(String(event.operation.source.id)), to = event.operation.source.index;
         if (from >= 0 && from !== to) arrange(moved(urls, from, to));
-      }}><ol className="server-order" aria-label={`${what.title} servers, in order`}>{urls.map((url, at) => {
+      }}><ol className="server-order" aria-label={`${what.title}s, in order`}>{urls.map((url, at) => {
         const one = at ? others[at - 1] : null, state = stateOf(hub, side, url, one, now, named), up = uptimesOf(uptimes, side).find(item => item.host === hostIn(url));
         return <ServerLine key={url} url={url} name={named(url)} index={at} disabled={busy || urls.length < 2} off={!!state.off} onOpen={() => setOpened(url)}
           status={<><span className={`dot ${state.dot}`} aria-hidden="true"/><span>{state.text}{up ? ` · ${percent(up.d30)} up over 30 days` : ''}</span></>}/>;
@@ -2506,7 +2506,7 @@ function ServerList({side, hub, live, toast, now, uptimes}: {side: Side; hub: Hu
     {/* None in use: the site's own setup gives the first (a backup needs one to stand behind), so there is nothing to add to. */}
     {!!urls.length && <AddRow label="Add a server" hint={what.made} submit="Check and add" busyLabel="Checking…" ready={!!draft.trim()} onAdd={() => add(draft.trim())} onClose={() => setDraft('')}>{run => <>
       <PublicServers live={live} got={uptimes} side={side} taken={urls} onPick={url => run(() => add(url))}/>
-      <input type="text" aria-label={`Address of a ${side === 'home' ? 'Home' : 'Streams'} server to add`} placeholder="Or paste another address" value={draft} onChange={event => setDraft(event.target.value)} autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false} inputMode="url"/>
+      <input type="text" aria-label={`Address of a ${side === 'home' ? 'Home' : 'Stream'} server to add`} placeholder="Or paste another address" value={draft} onChange={event => setDraft(event.target.value)} autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false} inputMode="url"/>
     </>}</AddRow>}
     {opened && urls.includes(opened) && (at => <ServerSheet side={side} hub={hub} url={opened} name={named(opened)} at={at} state={stateOf(hub, side, opened, at ? others[at - 1] : null, now, named)} up={uptimesOf(uptimes, side).find(item => item.host === hostIn(opened))}
       left={(hub.leaving ?? []).find(item => item.host === hostIn(opened) && item.side === side)} onClose={() => setOpened('')}
@@ -2770,7 +2770,7 @@ export function AccountPage({hub, update, toast, go, live}: PageProps) {
     {renewing && <Confirm title="Make new recovery codes?" body={`Your ${left === 1 ? 'last code stops' : `${left} codes stop`} working. The ten new ones are shown once: save them then.`} action="Make new codes" onClose={() => setRenewing(false)} onYes={() => {setRenewing(false); makeCodes();}}/>}
     {codes && <Sheet title="Recovery codes" onClose={() => setCodes(null)}><p className="muted sheet-lead">Any one of these, with your hub code, gets you back in. Each works once. Save them now: they are not shown again.</p><ul className="codes">{codes.map(code => <li key={code}><code>{code}</code></li>)}</ul></Sheet>}
     {changing && <PasswordSheet toast={toast} onClose={() => setChanging(false)} onSave={(old, password) => live.call('POST', '/api/account/password', {old, password})}/>}
-    <h3 className="sub">Danger</h3><div className="card settings"><Setting title="Delete this hub" hint="Removes the hub, everyone in it and its setup on the streaming server. There is no undo."><button type="button" className="ghost small risky" onClick={() => {setEnding(true); setPass('');}}>Delete</button></Setting></div>
+    <h3 className="sub">Danger</h3><div className="card settings"><Setting title="Delete this hub" hint="Removes the hub, everyone in it and its setups on its servers. There is no undo."><button type="button" className="ghost small risky" onClick={() => {setEnding(true); setPass('');}}>Delete</button></Setting></div>
     {backing && <BackupSheet code={hub.code} live={live} toast={toast} onClose={() => setBacking(false)}/>}
     {ending && <Sheet title="Delete this hub?" onClose={() => {setEnding(false); setStays('');}}><form className="stack" onSubmit={event => {event.preventDefault(); setBusy(true);
       // A server that did not confirm removing its setups is said once (409), and Delete anyway then leaves them there (worker/api.ts, removeHub).
@@ -2836,7 +2836,7 @@ export function SetupPage({hub, go, update, toast, live, signedIn, needCode, lin
       work(live.call('PUT', '/api/host', {aiostreams: ownUp, aiometadata: ownMeta}).then(() => live.reload()), () => {setUpTyped(null); setMetaTyped(null); setStep(step + 1);});
     }}>
       <div className="notice"><span>Your hub code is <strong>{hub.code}</strong>. You need it with your password to sign in, so save it now. It’s also on your account page.</span></div>
-      <h1>Choose your servers</h1><p className="muted">Your hub needs two servers: one for Home and posters, and one for streams. Choose a public one of each below, type your own server’s address, or let the hub choose. You can change them, and add backups, later under Hub, Status, Servers.</p>
+      <h1>Choose your servers</h1><p className="muted">Your hub needs two servers: a Home server and a Stream server. Choose a public one of each below, type your own server’s address, or let the hub choose. You can change them, and add backups, later under Hub, Status, Servers.</p>
       <button type="button" className="ghost big" disabled={busy || picking} onClick={pick}>{picking ? 'Checking servers…' : 'Pick for me'}</button>
       <p className="muted small">Picks two servers of each kind that are up right now, at random: one to use and one as a backup. Picking at random spreads new hubs across the volunteers who run these servers.</p>
       {picked && <div className="notice picked" role="status"><span>{pickedLine(SIDES.home.title, picked.home)} {pickedLine(SIDES.streams.title, picked.streams)}</span></div>}
@@ -2860,7 +2860,7 @@ export function SetupPage({hub, go, update, toast, live, signedIn, needCode, lin
       <div className="split">{back}<button className="primary big" disabled={busy || !key.trim()}>Continue</button></div>
     </form>}
     {at === 'Home' && <form className="stack" onSubmit={event => {event.preventDefault(); work(live.call('PUT', '/api/keys/tmdb', {key: tmdb}).then(() => lists.trim() ? live.call('PUT', '/api/keys/mdblist', {key: lists}) : undefined), () => setStep(step + 1));}}>
-      <h1>What fills Home?</h1><p className="muted">The rows people see when they open the player are built from two free catalogs. Both keys stay with your hub.</p>
+      <h1>What fills Home?</h1><p className="muted">The rows people see when they open their apps are built from two free catalogs. Both keys stay with your hub.</p>
       <label htmlFor="setup-tmdb">TMDB API key</label><input id="setup-tmdb" type="password" value={tmdb} onChange={event => setTmdb(event.target.value)} autoComplete="off" placeholder="Paste it here" autoFocus/>
       <p className="muted small">Trending, top rated and popular rows, and search. <a className="link" href="https://www.themoviedb.org/settings/api" target="_blank" rel="noreferrer">Get a key</a>, and copy the one labelled “API Key”.</p>
       <label htmlFor="setup-mdblist">MDBList API key <span className="muted">(optional)</span></label><input id="setup-mdblist" type="password" value={lists} onChange={event => setLists(event.target.value)} autoComplete="off" placeholder="Paste it here"/>
@@ -2949,7 +2949,7 @@ export function JoinPage(page: PageProps & {id: string; tab: string; base?: stri
       <div className="card settings"><DailyLimit {...editor(page, hub.groups.find(item => item.id === person.groupId), person, true)}/></div>
       <h3 className="sub">Signing in</h3>
       <div className="card settings">
-        <Setting title="Password" hint="For this page. Player apps use their own password, under Connect."><button type="button" className="ghost small" onClick={() => setChanging(true)}>Change</button></Setting>
+        <Setting title="Password" hint="For this page. Your apps use their own password, under Connect."><button type="button" className="ghost small" onClick={() => setChanging(true)}>Change</button></Setting>
       </div>
       {/* Passkeys and site sign-ins belong with the password: all the ways in to this page. */}
       <Passkeys page={page} person={id}/>
@@ -2963,7 +2963,7 @@ export function JoinPage(page: PageProps & {id: string; tab: string; base?: stri
       {!hub.manager && <button type="button" className="danger" onClick={() => setLeaving(true)}>Leave this hub</button>}
       <button type="button" className="ghost signout" onClick={signOut}>Sign out</button>
     </section>}
-    {leaving && <Confirm title="Leave this hub?" body="Your apps are signed out and nothing plays. Nothing of yours is deleted yet: whoever runs the hub can bring you back or remove you." action="Leave" onClose={() => setLeaving(false)}
+    {leaving && <Confirm title="Leave this hub?" body="Your apps are signed out and nothing plays. Nothing of yours is deleted yet: the manager can bring you back or remove you." action="Leave" onClose={() => setLeaving(false)}
       onYes={() => {setLeaving(false); void live.call('POST', `/api/people/${id}/leave`, {}).then(() => live.reload(), fail(toast));}}/>}
     {changing && <PasswordSheet toast={toast} onClose={() => setChanging(false)} onSave={(old, password) => live.call('POST', `/api/people/${id}/password`, {old, password}).then(() => live.reload())}/>}
   </>;
@@ -2999,7 +2999,7 @@ export function JoinGate({token, live, toast, manager, signedAs, onIn}: {token: 
     <button className="primary big" disabled={busy || pass.length < least}>Continue</button>
     {/* Only once they have joined: a passkey is added from their own page, after a password. Only their own opens this link. */}
     {info.joined && canPasskey() && <button type="button" className="ghost big" disabled={busy} onClick={() => {setBusy(true); void usePasskey(token).then(who => {passkeyOffer.signed('passkey', who); onIn();}, (error: Error) => toast(error.name === 'NotAllowedError' ? 'No passkey was used' : error.message, true)).finally(() => setBusy(false));}}>Use a passkey</button>}
-    <p className="muted small center-text">{info.joined ? 'Forgot it? Whoever invited you can send you a new link to choose a new one.' : 'Player apps get their own password, which you’ll find inside.'}</p>
+    <p className="muted small center-text">{info.joined ? 'Forgot it? Whoever invited you can send you a new link to choose a new one.' : 'Your apps get their own password, which you’ll find inside.'}</p>
     {/* The hub's manager is signed in on this browser: back to their own view, as from any person's page. */}
     {beside && <a className="link center-text" href="#/">Back to People</a>}
   </form>;
@@ -3019,7 +3019,7 @@ export function TvGate({live, toast, hub, person, tv, given}: {live: Live; toast
   const approve = (work: Promise<string>) => {setBusy(true); setError(''); void work.then(setDone, (failure: Error) => setError(failure.message)).finally(() => setBusy(false));};
   const lead = <p className="muted">A device is asking to sign in with the code {code.slice(0, 3)} {code.slice(3)}.</p>, said = error && <p className="warn">{error}</p>;
   const circlePick = (whoName: string) => !!circleChoices.length && <>
-    <fieldset className="tv-circles"><legend>Start in a profile circle</legend>
+    <fieldset className="tv-circles"><legend>Start in a circle</legend>
       <div className="tv-people" role="radiogroup" aria-label="Circle for the device">
         <label><input type="radio" name="tv-circle" checked={!circle} onChange={() => setCircle('')}/><span>Just {whoName}</span></label>
         {circleChoices.map(item => <label key={item.id}><input type="radio" name="tv-circle" checked={circle === item.id} onChange={() => setCircle(item.id)}/><span>{item.name}</span></label>)}

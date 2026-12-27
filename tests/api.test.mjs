@@ -624,7 +624,7 @@ test('what only the manager can fix (a debrid key under Hub, Sources, which only
   const was = sql("SELECT json_extract(data, '$.defaults.debrid') AS debrid FROM hubs")[0].debrid; sql("UPDATE hubs SET data = json_set(data, '$.defaults.debrid', 'Real-Debrid')");
   try {
     assert.deepEqual((await owner('POST', '/api/sync', {})).body, {state: 'needs-key', message: 'Connect Real-Debrid under Hub, Sources, so there is something to play from.'});
-    assert.deepEqual((await guest('POST', '/api/sync', {})).body, {state: 'needs-key', message: 'Nothing can play yet: whoever runs the hub needs to connect Real-Debrid.'});
+    assert.deepEqual((await guest('POST', '/api/sync', {})).body, {state: 'needs-key', message: 'Nothing can play yet: the manager needs to connect Real-Debrid.'});
   } finally {sql(`UPDATE hubs SET data = json_set(data, '$.defaults.debrid', '${was}')`);}
 });
 test('the player address refuses strangers', async () => {
@@ -1429,7 +1429,7 @@ test('paused, a person or their whole group is offered one version that says it 
 });
 /* Leaving the hub (worker/api.ts, leave and back; src/graph.ts, `left` and `back`). */
 test('leaving: only the member leaves, from their own page; at once their apps are signed out with a new app password and nothing plays, and nothing of theirs is deleted; their page says only that they left; brought back, they play once their apps sign in again; removed after leaving, they are gone as anyone removed', async () => {
-  const at = `/h/${hub.code}`, LEFT_SAID = 'You left this hub. Whoever runs it can bring you back.';
+  const at = `/h/${hub.code}`, LEFT_SAID = 'You left this hub. The manager can bring you back.';
   const signIn = async (name, pw, device) => {const got = await stranger('POST', `${at}/Users/AuthenticateByName`, {Username: name, Pw: pw}, {authorization: `MediaBrowser Client="Test", Device="TV", DeviceId="${device}"`}); return {status: got.status, auth: `MediaBrowser Client="Test", Device="TV", DeviceId="${device}", Token="${got.body?.AccessToken}"`};};
   const asks = async (app, path) => (await fetch(`${BASE}${at}${path}`, {method: 'POST', headers: {'content-type': 'application/json', authorization: app.auth}, body: '{}'})).status;
   // What is kept of hers, which leaving deletes none of: Activity, her history, her sign-in and setups, her rows.
@@ -2751,8 +2751,8 @@ test('a member is told of their account and circles: a new app sign-in as them (
     assert.equal((await guest('PUT', '/api/people/ada/pin', {pin: '2468'})).status, 200); assert.equal((await guest('DELETE', '/api/people/ada/pin')).status, 200);
     assert.equal((await owner('DELETE', '/api/people/ada/pin')).status, 200); assert.deepEqual(saidTo(from, phone, '/ada-safety-phone'), [], 'her own, and nothing to take off');
     assert.equal((await owner('PUT', '/api/people/ada/pin', {pin: '1357'})).status, 200); assert.equal((await owner('PUT', '/api/people/ada/pin', {pin: '9753'})).status, 200); assert.equal((await owner('DELETE', '/api/people/ada/pin')).status, 200);
-    const changed = {title: 'Profile PIN Changed', body: 'Your profile PIN was changed. Whoever runs the hub set a new PIN on your profile; ask them for it, or set your own under Connect.', open: '#/me/connect'};
-    assert.deepEqual(saidTo(from, phone, '/ada-safety-phone'), [changed, changed, {title: 'Profile PIN Removed', body: 'Your profile PIN was removed. Whoever runs the hub took the PIN off your profile, so anyone at a shared device can now open it. Set a new one under Connect.', open: '#/me/connect'}]);
+    const changed = {title: 'Profile PIN Changed', body: 'Your profile PIN was changed. The hub’s manager set a new PIN on your profile; ask them for it, or set your own under Connect.', open: '#/me/connect'};
+    assert.deepEqual(saidTo(from, phone, '/ada-safety-phone'), [changed, changed, {title: 'Profile PIN Removed', body: 'Your profile PIN was removed. The hub’s manager took the PIN off your profile, so anyone at a shared device can now open it. Set a new one under Connect.', open: '#/me/connect'}]);
     assert.deepEqual(kept('pin').map(one => [one.person, one.key, one.delivered, one.failed]), [['ada', 'pin set', 1, 0], ['ada', 'pin set', 1, 0], ['ada', 'pin removed', 1, 0]]);
     // A new sign-in as her: told with the app, the device's name and when (the hub's time zone; none known here: UTC); the same device again
     // while still signed in, nothing; signed out and back, told again.
@@ -2787,7 +2787,7 @@ test('a member is told of their account and circles: a new app sign-in as them (
     assert.deepEqual(saidTo(from, phone, '/ada-safety-phone'), [{title: 'New in Your Circle', body: `${benName} was added to Living Room.`, open: '#/me/connect'}]);
     from = pushed().length; assert.equal((await ben.ask('POST', `/api/circles/${circle}/leave`, {})).status, 200); assert.deepEqual(pushed().slice(from), [], 'leaving: nobody told');
     assert.equal((await owner('POST', `/api/circles/${circle}/members`, {person: 'ben'})).status, 200); from = pushed().length; assert.equal((await owner('DELETE', `/api/circles/${circle}/members/ben`)).status, 200);
-    assert.deepEqual(saidTo(from, benPhone, '/ben-safety-phone').map(one => one.body), ['You’re no longer in Living Room. Whoever runs the hub removed you from the circle, so your profile isn’t offered on its devices any more.']);
+    assert.deepEqual(saidTo(from, benPhone, '/ben-safety-phone').map(one => one.body), ['You’re no longer in Living Room. The hub’s manager removed you from the circle, so your profile isn’t offered on its devices any more.']);
     assert.deepEqual(kept('circle-out').map(one => [one.person, one.key]), [['ben', `circle-out ${circle}`], ['ben', `circle-out ${circle}`]]); assert.deepEqual(kept('circle-in').map(one => [one.person, one.key]), [['ada', `circle-in ${circle} ben`], ['ada', `circle-in ${circle} ben`], ['ada', `circle-in ${circle} ben`]]);
     // Each kind off on a device: not sent there.
     assert.equal((await ben.ask('PUT', '/api/push/off', {off: ['circle-out']})).status, 200); assert.equal((await owner('POST', `/api/circles/${circle}/members`, {person: 'ben'})).status, 200);
@@ -3633,7 +3633,7 @@ test('a daily limit: a share of the hub’s daily budget, set by the manager for
   // today. With it she plays until that is used too, at once (the running copy that added it holds her to it).
   sql(`UPDATE requests_people SET count = 5 WHERE day = '${day}' AND person = 'ada'; INSERT INTO requests_people (day, hub, person, count, extra) SELECT '${new Date(Date.now() - 86_400_000).toISOString().slice(0, 10)}', hub, 'ada', 0, 100 FROM requests_people WHERE day = '${day}' AND person = 'ada'`);
   gate(await versions(app), back()); await idle(); sql(`UPDATE requests_people SET count = 5 WHERE day = '${day}' AND person = 'ada'`);
-  const denied = await guest('POST', '/api/people/ada/extra', {}); assert.equal(denied.status, 403); assert.match(denied.body.message, /whoever runs the hub/);
+  const denied = await guest('POST', '/api/people/ada/extra', {}); assert.equal(denied.status, 403); assert.match(denied.body.message, /the manager/);
   const none = await owner('POST', '/api/people/ben/extra', {}); assert.equal(none.status, 400); assert.match(none.body.message, /No daily limit applies/);
   assert.deepEqual((await owner('POST', '/api/people/ada/extra', {})).body, {added: 1, extra: 1, limit: 5, used: 5}, 'with what she used, to say it in place');
   assert.equal((await state()).people.find(one => one.id === 'ada').over, undefined, 'no longer past it, for the manager too');
@@ -3648,7 +3648,7 @@ test('a daily limit: a share of the hub’s daily budget, set by the manager for
   assert.equal((await own({dailyShare: 0})).status, 403);
   // Nor their name, whatever else they may change: it is their sign-in name too. Sent as it is, nothing is refused.
   {const p = (await guest('GET', '/api/state')).body.hub.people[0], renamed = await guest('PUT', '/api/people/ada', {name: `${p.name} Renamed`, groupId: p.groupId, rows: p.rows, settings: p.settings, can: p.can, trakt: p.trakt, lists: p.lists, v: p.v});
-    assert.equal(renamed.status, 403); assert.equal(renamed.body.message, 'Your name is set by whoever runs the hub'); assert.equal((await guest('GET', '/api/state')).body.hub.people[0].name, p.name);}
+    assert.equal(renamed.status, 403); assert.equal(renamed.body.message, 'Your name is set by the manager'); assert.equal((await guest('GET', '/api/state')).body.hub.people[0].name, p.name);}
   // What she sees of it: her share and the budget it is of, never the manager's own numbers or anyone's counts.
   const hers = (await guest('GET', '/api/state')).body.hub; assert.deepEqual([hers.people[0].settings.dailyShare, hers.dailyBudget, hers.budget, hers.allowance, hers.today], [5, 100, undefined, undefined, undefined]); assert.equal((await own({quality: 'saver'})).status, 200);
   await person('ada', settings => ({...settings, quality: undefined}), {can: {...now.people.find(one => one.id === 'ada').can, playback: false}});
@@ -4295,7 +4295,7 @@ test('circle PINs: five wrong ones free, then waits longer each time, counted ac
     // runs the hub, is told once and may.
     assert.equal((await ben.ask('DELETE', `/api/circles/${den.id}/tvs/${ref2}`)).status, 403);
     from = pushed().length; assert.equal((await owner('POST', `/api/circles/${den.id}/managers`, {person: 'ada'})).status, 200); assert.equal((await owner('POST', `/api/circles/${den.id}/managers`, {person: 'ada'})).status, 200);
-    assert.deepEqual(saidTo(from, 'Circle Manager'), [{title: 'Circle Manager', body: 'Whoever runs the hub made you a manager of Den. Open it under Connect to invite people or sign its devices out.', open: '#/me/connect'}], 'once');
+    assert.deepEqual(saidTo(from, 'Circle Manager'), [{title: 'Circle Manager', body: 'The hub’s manager made you a manager of Den. Open it under Connect to invite people or sign its devices out.', open: '#/me/connect'}], 'once');
     assert.deepEqual(shape((await denOf(guest)).tvs), [{id: ref2, name: 'Attic TV', app: 'AIOStreams', on: 'ben', onName: 'Benny', last: ['ada'], seen: 'yes'}, {id: ref1, name: 'Den TV', app: 'AIOStreams', on: 'ada', onName: 'Ada L', last: ['ada'], seen: 'yes'}], 'managing: when each was used, and who is on each now, by their chosen name');
     assert.ok(!JSON.stringify((await denOf(ben.ask)).tvs).includes('ada'), 'a member still never sees who else is on a TV');
     // Switch profile on a circle TV (learned:D-PE-11): whoever manages the circle, or whoever runs the hub, sends it back to its picker, as
@@ -4961,7 +4961,7 @@ test('a new hub’s servers: chosen in advance only where the site sets them; Pi
     // A site that sets none, as a new one: nothing is chosen in advance, and a blank Streams address is no server at all.
     await vars({AIOSTREAMS_ORIGIN: null, AIOMETADATA_ORIGIN: null});
     state = (await sam('GET', '/api/state')).body.hub; assert.deepEqual(state.usual, {aiostreams: '', aiometadata: ''});
-    const blank = await sam('PUT', '/api/host', {aiostreams: '', aiometadata: ''}); assert.equal(blank.status, 400); assert.equal(blank.body.message, 'Choose a Streams server.');
+    const blank = await sam('PUT', '/api/host', {aiostreams: '', aiometadata: ''}); assert.equal(blank.status, 400); assert.equal(blank.body.message, 'Choose a Stream server.');
     // The public lists, as the setup shows them (asked once, kept a day), before anything is picked.
     assert.equal((await sam('GET', '/api/uptime')).body.streams.length, 6); fake.configAsked = [];
     // Pick for me: each time two healthy servers a side, distinct, the first in use and the second its backup, kept as the hub's own lists.
@@ -4987,7 +4987,7 @@ test('a new hub’s servers: chosen in advance only where the site sets them; Pi
     assert.deepEqual(got.body.home.map(one => one.url), ['https://home-a.example']); assert.equal(data().homesAlso, undefined); assert.equal(data().metaUrl, 'https://home-a.example'); assert.equal(data().streamsAlso.length, 1);
     // None for a side: it says so, and nothing changes.
     const before = data(); fake.serverStatus = {};
-    got = await sam('POST', '/api/host/pick', {}); assert.equal(got.status, 503); assert.equal(got.body.message, 'No public Streams server passed a check just now, so nothing was changed. Try again in a moment, or type an address.'); assert.deepEqual(data(), before);
+    got = await sam('POST', '/api/host/pick', {}); assert.equal(got.status, 503); assert.equal(got.body.message, 'No public Stream server passed a check just now, so nothing was changed. Try again in a moment, or type an address.'); assert.deepEqual(data(), before);
     // The tracker down, and no figures kept by any hub here: said plainly, and nothing changes. The setup shows no list.
     healthy(); sql("DELETE FROM rows_cache WHERE kind = 'uptime'"); fake.uptime = 500;
     got = await sam('POST', '/api/host/pick', {}); assert.equal(got.status, 503); assert.equal(got.body.message, 'The public server list can’t be reached right now, so Pick for me can’t choose. Type an address instead, or try again in a moment.');

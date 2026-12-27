@@ -845,7 +845,7 @@ async function circleAction(request: Request, env: Env, who: Who, id: string | u
      anyone at will could open any profile in the hub. A circle manager sends an invitation instead, which the person accepts
      (learned:D-PE-8). */
   if (action === 'members' && !rest && method === 'POST') {
-    if (!manager) bad(403, canManage ? 'Only whoever runs the hub can add someone directly. Send them an invitation instead, and they’re in once they accept.' : 'Only whoever runs the hub can add someone to a circle directly.');
+    if (!manager) bad(403, canManage ? 'Only the hub’s manager can add someone directly. Send them an invitation instead, and they’re in once they accept.' : 'Only the hub’s manager can add someone to a circle directly.');
     const person = typeof body.person === 'string' ? body.person.trim() : '', target = await env.DB.prepare("SELECT id, name, json_extract(data, '$.alias') AS alias FROM people WHERE hub = ? AND id = ? AND left_at = 0").bind(hub, person).first<{id: string; name: string; alias: string | null}>() ?? bad(404, 'That person is not in the hub.');
     if (got.members.some(member => member.person === target.id)) bad(409, `${personShown(target.name, target.alias, who.person ?? null)} is already in this circle.`);
     await namesFreeIn(env, hub, id, row.name, [target.id]);
@@ -947,7 +947,7 @@ async function circleAction(request: Request, env: Env, who: Who, id: string | u
 }
 /* The circles' order on People and Connect, set by the manager: the ids sent, then any others in the order they had. */
 async function reorderCircles(env: Env, who: Who, body: Body) {
-  if (who.person) bad(403, 'Only whoever runs the hub can reorder circles.');
+  if (who.person) bad(403, 'Only the hub’s manager can reorder circles.');
   const hub = who.hub.id, current = (await env.DB.prepare('SELECT id FROM circles WHERE hub = ? ORDER BY position, created, id').bind(hub).all<{id: string}>()).results.map(row => row.id);
   const sent = Array.isArray(body.order) ? body.order.filter((one): one is string => typeof one === 'string') : [];
   const wanted = [...new Set(sent)].filter(id => current.includes(id)), order = [...wanted, ...current.filter(id => !wanted.includes(id))];
@@ -1379,7 +1379,7 @@ async function savePerson(env: Env, who: Who, id: string, body: Body) {
     if (who.person !== id || !current) bad(403, 'Not allowed');
     // Their name is their sign-in name too (signIn, the apps'), and how the hub knows them on every page: the manager's to set, as the daily
     // limit is. One sent as it is changes nothing.
-    if (name !== current!.name) bad(403, 'Your name is set by whoever runs the hub');
+    if (name !== current!.name) bad(403, 'Your name is set by the manager');
     const before = was!, next: PersonData = {...before};
     // Any change of their Home is arranging. A row added that is on no Home above, and is no daily row (a pick place is the hub's, not a
     // row of their own: adding, moving or switching one is arranging), is adding. (What they sent whole is under today's row ids;
@@ -1402,7 +1402,7 @@ async function savePerson(env: Env, who: Who, id: string, body: Body) {
       // The daily limit is the manager's alone, whatever else they may change.
       if ((settings as Overrides).dailyShare !== (before.settings as Overrides).dailyShare) bad(403, 'Your daily limit is set for you');
       // A label of one's own wording is the manager's to write. One they already hold is left as it is.
-      if (typeof settings.formatter === 'object' && JSON.stringify(settings.formatter) !== JSON.stringify(before.settings.formatter)) bad(403, 'Pick Standard, Full or Compact. A custom label is set by whoever runs the hub');
+      if (typeof settings.formatter === 'object' && JSON.stringify(settings.formatter) !== JSON.stringify(before.settings.formatter)) bad(403, 'Pick Standard, Full or Compact. A custom label is set by the manager');
     }
     if (kinds || playback) next.settings = settings;
     // (Their name is as it was, so their login is too: one left in an older form, a clash aside, stays so: learned:D-PE-18.)
@@ -1490,7 +1490,7 @@ async function personAction(request: Request, env: Env, who: Who, id: string, ac
   const hub = who.hub.id, row = await person(env, who, id);
   // What they would like to be called, only on their own view (and beside the name the hub gave them, for the manager).
   if (action === 'alias' && request.method === 'PUT') {
-    if (who.person && who.person !== id) bad(403, `Only ${row.name} or whoever runs the hub can choose what they are called.`);
+    if (who.person && who.person !== id) bad(403, `Only ${row.name} or the manager can choose what they are called.`);
     const alias = typeof body.name === 'string' ? body.name.replace(/[\u0000-\u001f<>]/g, '').trim().replace(/\s+/g, ' ').slice(0, 40) : bad(400, 'Type a name');
     const data = JSON.parse(row.data) as PersonData;
     await nameFree(env, hub, id, alias || row.name);
@@ -1500,7 +1500,7 @@ async function personAction(request: Request, env: Env, who: Who, id: string, ac
   }
   // A chosen picture: theirs or the manager's to set or clear. An https image URL; apps get it through the image route.
   if (action === 'avatar' && request.method === 'PUT') {
-    if (who.person && who.person !== id) bad(403, `Only ${row.name} or whoever runs the hub can choose their picture.`);
+    if (who.person && who.person !== id) bad(403, `Only ${row.name} or the manager can choose their picture.`);
     const avatar = typeof body.avatar === 'string' ? body.avatar.trim() : bad(400, 'Choose a picture');
     if (avatar && !isAvatarUrl(avatar)) bad(400, 'Paste an https:// image link.');
     const data = JSON.parse(row.data) as PersonData;
@@ -1512,7 +1512,7 @@ async function personAction(request: Request, env: Env, who: Who, id: string, ac
   // Set, changed or taken off by whoever runs the hub, they are told on their devices with "Your PIN changed by whoever runs the hub" on
   // (members.ts, PIN_NOTES; owner, 25 Dec: learned:D-NT-4); never for their own change. Taken off only when there was one.
   if (action === 'pin') {
-    if (who.person && who.person !== id) bad(403, `Only ${row.name} or whoever runs the hub can change their profile PIN.`);
+    if (who.person && who.person !== id) bad(403, `Only ${row.name} or the hub’s manager can change their profile PIN.`);
     const tell = (said: (typeof PIN_NOTES)[keyof typeof PIN_NOTES], key: string) => who.person ? null : pushTo(env, hub, id, {...said, ttl: 86400, urgency: 'high'}, undefined, 'pin', {key});
     if (request.method === 'PUT') {
       const pin = String(body.pin ?? '');
@@ -1529,13 +1529,13 @@ async function personAction(request: Request, env: Env, who: Who, id: string, ac
   // again (owner, 25 Dec: learned:D-PE-9). Theirs, signed in to the site as themselves (proof enough it is them), or whoever runs the hub's.
   // The right PIN typed at the TV meanwhile stays refused: this is the way back in.
   if (action === 'pin-tries' && rest && request.method === 'DELETE') {
-    if (who.person && who.person !== id) bad(403, `Only ${row.name} or whoever runs the hub can clear their PIN’s wait.`);
+    if (who.person && who.person !== id) bad(403, `Only ${row.name} or the hub’s manager can clear their PIN’s wait.`);
     await pinTriesCleared(env, hub, id, rest).run(); return {};
   }
   // Add 10% today (Needs a look, Today): a tenth of their daily limit more, for today only, as often as it is asked; it goes with the day's
   // row at 00:00 UTC (requests.ts, `extra`). The manager's alone, for someone a limit applies to.
   if (action === 'extra' && request.method === 'POST') {
-    if (who.person) bad(403, 'Only whoever runs the hub can add to a daily limit.');
+    if (who.person) bad(403, 'Only the manager can add to a daily limit.');
     const data = JSON.parse(who.hub.data) as HubData, group = await env.DB.prepare('SELECT data FROM groups WHERE hub = ? AND id = ?').bind(hub, row.grp).first<{data: string}>();
     const limit = limitOf(shareOf((JSON.parse(row.data) as PersonData).settings?.dailyShare, group ? (JSON.parse(group.data) as GroupData).settings?.dailyShare : undefined, data.defaults.dailyShare), budgetOf(env, data.budget));
     if (!limit) bad(400, `No daily limit applies to ${row.name}.`);
@@ -1946,7 +1946,7 @@ async function personAction(request: Request, env: Env, who: Who, id: string, ac
   // Bring back (Needs a look, their page): playing, syncing and the background work go on for them again, their setups made again with
   // them (src/graph.ts, `back`). Their apps sign in again: the app password was replaced as they left. The manager's alone.
   if (action === 'back' && request.method === 'POST') {
-    if (who.person) bad(403, 'Only whoever runs the hub can bring someone back.');
+    if (who.person) bad(403, 'Only the manager can bring someone back.');
     if (!(await env.DB.prepare('UPDATE people SET left_at = 0 WHERE hub = ? AND id = ? AND left_at > 0').bind(hub, id).run()).meta.changes) bad(409, `${row.name} is in the hub already.`);
     await spread(env, 'back', {hub, person: id}); forgetSeats(hub, id); return {};
   }
@@ -2338,7 +2338,7 @@ async function setHost(env: Env, who: Who, body: Body) {
   const data = JSON.parse(who.hub.data) as HubData, up = origin(body.aiostreams, 'The AIOStreams address', env), meta = origin(body.aiometadata, 'The AIOMetadata address', env);
   // A site that sets no Streams server of its own (no AIOSTREAMS_ORIGIN): blank is no server at all, so one is asked for. (Home's may
   // stay blank, as ever: Home rows are then off. The first-time setup asks for both: src/pages.tsx, SetupPage.)
-  if (!up && !env.UP_ORIGIN) bad(400, 'Choose a Streams server.');
+  if (!up && !env.UP_ORIGIN) bad(400, 'Choose a Stream server.');
   const missing = up ? await streamsServer(up) : [];
   if (meta) await homeServer(meta);
   // A listed Home server picked (Use this one now): the one in use from now on, everyone's setup kept ready there taken up as it is (native.ts,
@@ -2479,7 +2479,7 @@ async function pickServers(env: Env, who: Who) {
   if (!got.servers.length && !got.streams?.length) bad(503, 'The public server list can’t be reached right now, so Pick for me can’t choose. Type an address instead, or try again in a moment.');
   const healths = healthsOf((await healthQuery(env).first<{items: string}>())?.items);
   const [home, streams] = await Promise.all([pickSide(env, 'home', got.servers, healths), pickSide(env, 'streams', got.streams ?? [], healths)]);
-  const none = [!home.length && 'Home and posters', !streams.length && 'Streams'].filter(Boolean);
+  const none = [!home.length && 'Home', !streams.length && 'Stream'].filter(Boolean);
   if (none.length) bad(503, `No public ${none.join(' or ')} server passed a check just now, so nothing was changed. Try again in a moment, or type an address.`);
   const data = JSON.parse(who.hub.data) as HubData;
   const next: HubData = {...data, hostUrl: streams[0].url, missing: streams[0].missing ?? [], streamsAlso: streams[1] ? [{url: streams[1].url, missing: streams[1].missing ?? []}] : undefined,
@@ -2796,7 +2796,7 @@ const renewed = new WeakMap<Request, {name: string; token: string}>();
    DOWN_FOR from now (again, to keep it on longer), {on: false} off. This copy forgets what it held of the hub at once; other running
    copies read the hub again within a minute. */
 export async function downAction(env: Env, who: Who, method: string, body: Record<string, unknown>) {
-  if (!who.account || who.person) bad(403, 'Only whoever runs the hub can turn it down.');
+  if (!who.account || who.person) bad(403, 'Only the manager can turn it down.');
   const hub = who.hub.id;
   if (method === 'POST') {
     if (typeof body.on !== 'boolean') bad(400, 'Say on: true or on: false.');
@@ -2919,7 +2919,7 @@ async function routed(request: Request, env: Env, url: URL, ctx?: ExecutionConte
       const data = JSON.parse(who.hub.data) as HubData, sources = avatarSourcesOf(data);
       if (second === 'sources') return reply({sources});
       const asked = url.searchParams.get('url'), target = asked === null ? sources[0] ?? bad(404, 'This hub has no avatar packs.') : packManifest(asked) ?? bad(400, 'That is not an avatar source address');
-      if (!sources.includes(target) && who.person) bad(403, 'Only whoever runs the hub can try a new avatar source.');
+      if (!sources.includes(target) && who.person) bad(403, 'Only the manager can try a new avatar source.');
       // (AVATARS_VIA: the test run's stand-in for every pack host, read only there.)
       const where = TESTING(env) && env.AVATARS_VIA ? (at => `${env.AVATARS_VIA}/${at.host}${at.pathname}${at.search}`)(new URL(target)) : target;
       const res = await fetch(where, {headers: {accept: 'application/json', 'user-agent': 'AIOHub/1.0'}, redirect: 'manual', signal: AbortSignal.timeout(10000)}).catch(() => null);
@@ -3070,7 +3070,7 @@ async function routed(request: Request, env: Env, url: URL, ctx?: ExecutionConte
     }
     // What each stream source did for the hub (found.ts; learned:D-AD-4), for the line under each on Hub, Sources: the manager's own page,
     // read as it opens. Counted for the whole hub, so nobody else is answered.
-    if (first === 'sources' && method === 'GET') {if (who.person) bad(403, 'Only whoever runs the hub can see that.'); return reply(await sourcesFound(env, who.hub.id, (JSON.parse(who.hub.data) as HubData).addons));}
+    if (first === 'sources' && method === 'GET') {if (who.person) bad(403, 'Only the manager can see that.'); return reply(await sourcesFound(env, who.hub.id, (JSON.parse(who.hub.data) as HubData).addons));}
     if (first === 'state' && method === 'GET') {
       // The hub's time zone (year.ts, ZONE): its manager's browser's, as the page says it (src/live.ts, x-time-zone), checked as a real time
       // zone, never where the request seems to come from (wrong behind a VPN). Kept only when it moves. What a notification's evening, and a
@@ -3081,12 +3081,12 @@ async function routed(request: Request, env: Env, url: URL, ctx?: ExecutionConte
     }
     // TEMPORARY, until 15 Jan 2027 (stops.ts, which says how to remove it): where stops between 70% and 95% land and what came next, as
     // counts. The manager's own sign-in only; linked from nowhere on the site.
-    if (first === '__report-stops' && method === 'GET') {if (who.person) bad(403, 'Only whoever runs the hub can see that.'); return reply(await reportStops(env, who.hub.id));}
+    if (first === '__report-stops' && method === 'GET') {if (who.person) bad(403, 'Only the manager can see that.'); return reply(await reportStops(env, who.hub.id));}
     // TEMPORARY, until 15 Jan 2027 (look.ts, which says how to remove it): what a person's own server says of one title (its episodes'
     // watched marks, resume points, Continue Watching and Next Up), read as them, GETs only; with left=1, the hub's setups left behind as
     // leaving() weighs them, never a uuid or password. The manager's own sign-in only; linked from nowhere on the site.
     if (first === '__look' && method === 'GET') {
-      if (who.person) bad(403, 'Only whoever runs the hub can see that.');
+      if (who.person) bad(403, 'Only the manager can see that.');
       if (url.searchParams.get('left') === '1') return reply(await leftBehind(env, who.hub));
       const got = await look(env, who.hub.id, (url.searchParams.get('person') ?? '').trim().slice(0, 200), (url.searchParams.get('title') ?? '').trim().slice(0, 200));
       return typeof got === 'string' ? bad(404, got) : reply(got);

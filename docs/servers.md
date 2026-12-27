@@ -1,12 +1,12 @@
 # Servers and failover
 
-Saturday, 8:45 PM: the server behind everyone’s Home stops answering. By 8:48 PM the hub has moved everyone to the backup server, history
+Saturday, 8:45 PM: the Home server everyone is on stops answering. By 8:48 PM the hub has moved everyone to the backup server, history
 included, and sent you a notification saying so. Nobody has to sign in again, and only you are told.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/failover.png">
   <source media="(prefers-color-scheme: light)" srcset="images/failover-light.png">
-  <img src="images/failover.png" alt="Home and posters after the hub switched servers: the backup in use since 8:48 PM, the old server now the backup and ready, and history brought over for 5 people">
+  <img src="images/failover.png" alt="Home server after the hub switched servers: the backup in use since 8:48 PM, the old server now the backup and ready, and history brought over for 5 people">
 </picture>
 
 Your hub stands on two outside services. **AIOMetadata** gives everyone their Home, posters, title pages and search.
@@ -15,8 +15,8 @@ what the hub does about it, and what is left to you.
 
 ## Two lists
 
-Under **Hub → Status → Servers**, the card keeps a list of servers for each service: **Home and posters** (AIOMetadata), and
-**Streams** (AIOStreams). A server’s place on its list decides its role:
+Under **Hub → Status → Servers**, the card keeps a list for each kind of server: **Home server** (AIOMetadata) and **Stream
+server** (AIOStreams). A server’s place on its list decides its role:
 
 - **The top server is the one in use.**
 - **The first working server below it is the backup.** The hub keeps a setup there for everyone (the settings that server holds
@@ -34,7 +34,7 @@ three servers besides the one in use.
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/servers.png">
   <source media="(prefers-color-scheme: light)" srcset="images/servers-light.png">
-  <img src="images/servers.png" width="640" alt="The Servers card: Home and posters and Streams, each with the server in use, its backup and one standing by">
+  <img src="images/servers.png" width="640" alt="The Servers card: the Home server and Stream server lists, each with the server in use, its backup and one standing by">
 </picture>
 
 With only one server on a list, there is no backup. While that server is down, Home still opens from the last copy the hub saved
@@ -42,19 +42,19 @@ With only one server on a list, there is no backup. While that server is down, H
 
 ## Streams switch per request
 
-Streams never wait for the hub to switch servers. Each time an app asks for a title’s versions, the hub asks the Streams server in
+Streams never wait for the hub to switch servers. Each time an app asks for a title’s streams, the hub asks the Stream server in
 use. If that server fails (it doesn’t answer, returns an error, or is too busy), the hub asks the next one at once. If a server says
 nothing for 6 seconds, the hub asks the next one as well, and takes the first good answer. The next lookup starts at the top of the
 list again, so nothing has to switch over, and nothing has to switch back.
 
-When the server in use keeps failing its own check and lookups start coming from another server, the card says so under Streams,
-and you get a notification. Under the list, the card shows the last two weeks: how many times apps asked for versions, and how often none came back for
+When the server in use keeps failing its own check and lookups start coming from another server, the card says so under Stream server,
+and you get a notification. Under the list, the card shows the last two weeks: how many times apps asked for streams, and how often none came back for
 a title someone here had played before. A server that lacks a source you use says which one on its row (“4 of 5 sources (Torrentio
 isn’t offered)”).
 
 ## Home moves by itself
 
-Until the hub switches servers, any request the Home server in use fails to answer (for someone’s Home, a title, its versions, or
+Until the hub switches servers, any request the Home server in use fails to answer (for someone’s Home, a title, its streams, or
 play) goes to that person’s setup on the backup instead. The copies the hub keeps of each Home answer first, so Home still opens at
 once.
 
@@ -77,13 +77,13 @@ evidence, and never moves back by itself. The old server drops down the list, gr
 back to the top when you trust it again.
 
 If no other server passes its check, everyone stays where they are, and Needs a look says “No other Home server answered, so
-everyone is still on aiometadata.miraclx.workers.dev. Add another one to the list.”
+everyone is still on aiometadata.example.com. Add another one to the list.”
 
 ## What you’re told
 
 When the hub switches servers by itself, you get a notification titled **Switched Servers** on each device where you turned
 notifications on. It says which server is now in use, which one stopped answering, and for how many people. For a day afterwards,
-the new server’s row says why it is on top (“In use since 8:48 PM: aiometadata.miraclx.workers.dev stopped answering”), and the card
+the new server’s row says why it is on top (“In use since 8:48 PM: aiometadata.example.com stopped answering”), and the card
 counts how many people’s history has been brought over.
 
 A notification titled **Needs a Look** comes only when you can do something: no other server passed its check, or a listed server
@@ -99,18 +99,18 @@ is sent a notification about servers.
 If some of someone’s history is slow to come back, their page says “Some of your history isn’t back in your apps yet. It keeps
 trying by itself.”, and Background work tells you who.
 
-**What no list covers:** your debrid account. If it fails, every Streams server fails with it. The only cover is a second debrid
-service in your AIOStreams setup. And if every Streams server fails at once, a title has no versions until one of them answers.
+**What no list covers:** your debrid account. If it fails, every Stream server fails with it. The only cover is a second debrid
+service in your AIOStreams setup. And if every Stream server fails at once, a title has no streams until one of them answers.
 
 ## Moving on purpose
 
-To move everyone yourself, drag a server to the top of Home and posters. The hub asks you first, and says how many people are ready
-on that server and that history follows within minutes. On Streams, the top of the list only sets the order servers are asked in,
+To move everyone yourself, drag a server to the top of the Home server list. The hub asks you first, and says how many people are ready
+on that server and that history follows within minutes. On the Stream server list, the top only sets the order servers are asked in,
 so dragging there takes effect at once.
 
 **+ Add a server**, under each list, opens right there and offers the public servers with their uptime over 30 days, from the IbbyLabs
 Uptime Tracker. It also takes any address. The hub tries a server before listing it, and refuses one that won’t take setups or has
-player apps switched off, saying why under the address. **Remove**, in a server’s details, asks you first. The server then sits at the bottom of the list, greyed (“Leaving · removing
+its Jellyfin side, the part apps sign in to, switched off, saying why under the address. **Remove**, in a server’s details, asks you first. The server then sits at the bottom of the list, greyed (“Leaving · removing
 setups, 3 of 5 done”), until everyone’s setup there is gone.
 
 ## Where your keys are

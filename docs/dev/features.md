@@ -451,7 +451,7 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](../c
   address shows a name; one that is no one's says so plainly.
 - **Signing in.** Phones and laptops: the hub address, their login and an app password, on their Connect page. A login is made clean from their name when it is made (`loginOf`: lower case, apostrophes dropped, accents plain, any other run one dash, 30 at most), and sign-in forgives only capitals and spaces around it (learned:D-PE-18). TVs: Quick Connect,
   a six-digit code they approve on the site. The site: their password, or a passkey (fingerprint, face, screen lock).
-- **Profile circles.** A hub person can create a user-owned set of people with its own app login (`circle-` and its name's login), managed from their
+- **Circles.** A hub person can create a user-owned set of people with its own app login (`circle-` and its name's login), managed from their
   own **Connect** tab. Its gate token lists only its active members in their stored order (`circle_members.position`), never the hub’s
   roster; `/Users/Public` stays empty. Each member can have an optional profile PIN (at least 4 digits, hashed, set or removed by
   that person or the manager) asked when picked or switched inside a circle; the manager sees only whether one is set. The owner, and the manager for every circle, invites by link/QR or a reusable 6-character join code (`GET/POST
@@ -502,8 +502,8 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](../c
   their app login, each item two short rows on every screen (the label small on top, the value with its Copy, or Show and Copy, on one
   row below; the server address wraps only before "/h/", after "https://" or before a dot of the host: Address), then the note under it
   with **Rotate the password** as a link (the same confirm; a circle's sheet has its Rotate the same way, for whoever manages it),
-  Quick Connect, Where to watch (folded shut until opened), and on their own page the two docs links. **Your profile circles** ("Ada’s
-  profile circles"): each circle's card (Open shows its sheet) with, under its people, its TVs on a quieter inset under the caption
+  Quick Connect, Where to watch (folded shut until opened), and on their own page the two docs links. **Your circles** ("Ada’s
+  circles"): each circle's card (Open shows its sheet) with, under its people, its TVs on a quieter inset under the caption
   "Devices signed in with its login", each a compact row (an icon for its kind, deviceKind, the name in regular weight, and on the same line how it stands for
   them, learned:D-PE-10): "On you now", "Last on you 20 hours ago" (with "Wasn’t you? Set
   a PIN" on their own page) or "Not on you yet". One on them offers **Switch profile** ("Switch profile on Den TV?", "It goes to
@@ -570,7 +570,7 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](../c
   can, never their manager for them. At once their apps are signed out (their app password is replaced) and nothing plays; their Trakt
   and MDBList syncs stop, with their connections kept; and the background work passes them by: no picks, Recommended, syncs or setups
   for them. Nothing of theirs is deleted: Home, history, connections and setups stay until the manager decides, with no timer. Their
-  page then says only "You left this hub. Whoever runs it can bring you back." People marks them Left, and Needs a look says "Nora left
+  page then says only "You left this hub. The manager can bring you back." People marks them Left, and Needs a look says "Nora left
   the hub." (told as its other lines are) with **Bring back**, which turns it all on again (their apps sign in again with the new app
   password), and **Remove**, as anyone is removed.
 - **Daily limits.** A share of the hub's daily budget, beside Pause playing (the hub's at the foot of Today, under Hub, Status), saying what it buys
@@ -787,7 +787,7 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](../c
   it was last turned on (`worker/down.ts`; [README.md](README.md), The maintenance switch).
 - **Needs a look**, on top of People and of Hub, Status (with the servers' lines there), only when there is something to do: Trakt to
   sign in to again, MDBList refusing someone's key, a profile no app can sign in to, someone's apps failing to sign in for half an
-  hour with none getting in since ("Their apps can’t sign in. Check their account on the streaming server.", gone with the next good
+  hour with none getting in since ("Their apps can’t sign in. Check their debrid account and their setup.", gone with the next good
   sign-in; the apps are told "Couldn’t sign in just now. Try again in a few minutes."), a paused player
   using requests, someone who reached today's limit (with Add 10% today), someone who left the hub (with Bring back and Remove), and
   first, the hub at its daily budget (with Add 10% today for the hub). One rule for the page and for the notifications that tell of each new line.

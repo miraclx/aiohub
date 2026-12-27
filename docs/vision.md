@@ -24,7 +24,7 @@ The detail, step by step: [The source graph, What there is today](dev/graph.md#w
 2. **Nothing has only one way to exist.** Anything worth showing has a saved copy, and a second way to make it where there is one.
    Servers can be changed. People and whole hubs can move.
 3. **No useless calls.** Something is read once, when it changed, for everything that needs it. What nothing uses isn’t made.
-4. **Remarkable picks.** Personal, timely, and able to say why they are there. Never a particular title written in by hand.
+4. **Remarkable recommendations.** Personal, timely, and able to say why they are there. Never a particular title written in by hand.
 5. **One meaning per word.** “Watched”, “new” and “popular” mean the same thing on every row and every page, whatever is behind them.
 6. **No corners.** A new source, service, server or kind of row goes in beside what is there, without changing it.
 7. **Each person’s is theirs.** What someone watches never reaches the others in their hub unless they choose to share it, by
@@ -51,7 +51,7 @@ row    := sources → blend → leave out → order
 ## What people see
 
 - **Their own rows:** what they saved, what’s next, what’s new in what they follow, what they watched, their lists.
-- **Picks:** from what they watch and from the world (what’s coming out, the season, who we’re remembering, what’s new and what’s on
+- **Recommendations:** from what they watch and from the world (what’s coming out, the season, who we’re remembering, what’s new and what’s on
   top). They all compete in one pool. What each person is likeliest to watch goes highest, each says why it’s there, and a row
   with nothing good enough that day is not shown.
 - **Discovery:** services and genres, movies and shows together.

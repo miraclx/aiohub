@@ -1,10 +1,10 @@
 <p align="center"><img src="public/favicon.svg" width="88" alt=""></p>
 <h1 align="center">AIOHub</h1>
-<p align="center"><b>Your own streaming service, for your people.</b></p>
+<p align="center"><b>Your own streaming service</b></p>
 <p align="center">
-  Everyone you share with gets their own Home, history and daily picks, in the Jellyfin app they like.<br>
-  You run it all from one place, with nothing to set up by hand, and it keeps playing when a server fails.<br>
-  Built on AIOStreams and AIOMetadata. Free to run, one click to set up.
+  Everyone gets their own Home, history and recommendations.<br>
+  Bring your own app. It plays on any device.<br>
+  Nothing to keep running at home.
 </p>
 <p align="center">
   <a href="https://aiohub.miraclx.workers.dev/?sample">Try the preview</a> ·
@@ -30,10 +30,10 @@
 - **Running a Plex or Jellyfin server at home?** You get the same kind of apps with no library to look after: no disks, no
   downloads, no \*arr. Titles play straight from your debrid service, in any Jellyfin app.
 
-## Picks that know you
+## Recommendations that know you
 
-- **Daily rows, for each person, every day.** “Before Dune: Part Three”. “Miyazaki, director of Spirited Away”. “Top 10 movies
-  on Netflix in Nigeria”. “Because you watched Percy Jackson”. Each row says why it’s there, and nobody writes them in by hand.
+- **Daily rows, for each person, every day.** “Before Dune: Part Three”. “Miyazaki, director of Spirited Away”. “Top 10 shows
+  on Disney+ in the UK”. “Because you watched Percy Jackson”. Each row says why it’s there, and nobody writes them in by hand.
 - **Picked again the moment you finish.** Finish a film or an episode, and your daily rows are picked again from what you just
   watched. Your apps have the new rows within seconds.
 - **Search that understands you.** It copes with typos and years, finds people, studios and streaming services, and even
@@ -55,19 +55,19 @@
 
 ## Never down
 
-- **If a streams server fails, the next one is asked on the same request.** Your people never notice.
+- **If a Stream server fails, the next one is asked on the same request.** Your people never notice.
 - **Press play and it plays,** even if the server behind it restarts that second.
-- **If the server behind Home dies, nobody is stuck.** Within about three minutes, the hub moves everyone to the backup server,
+- **If the Home server dies, nobody is stuck.** Within about three minutes, the hub moves everyone to the backup server,
   history included, and nobody has to sign in again. You get a notification on your phone saying what happened.
 - **Home opens instantly.** The hub saves the last Home each person’s apps were shown, and opens that at once. It still opens while
-  the server behind it is down, from a saved Home up to three days old.
+  the Home server is down, from a saved Home up to three days old.
 - **No single source can empty a row.** The hub makes Trending, Top Rated and Popular itself, and each has a second source to fall
   back on.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/failover.png">
   <source media="(prefers-color-scheme: light)" srcset="docs/images/failover-light.png">
-  <img src="docs/images/failover.png" alt="Home and posters after the hub switched servers: the backup in use since 8:48 PM, and history brought over for 5 people">
+  <img src="docs/images/failover.png" alt="Home server after the hub switched servers: the backup in use since 8:48 PM, and history brought over for 5 people">
 </picture>
 
 [Servers and failover](docs/servers.md) · [How Home is made](docs/how-home-is-made.md)
@@ -102,7 +102,7 @@ and use every day, and it’s made with care. If it suits your home too, wonderf
 
 ## Free, one click
 
-A household fits on the free hosting plan, which carries about 50 people on one site. One button sets it up, below.
+A household runs comfortably on a free hosting plan. One button sets it up, below.
 
 [What AIOHub is](docs/introduction.md) · [Everything it does](docs/features.md) · [All the docs](docs/README.md)
 
@@ -115,13 +115,13 @@ A household fits on the free hosting plan, which carries about 50 people on one 
 
 ## What you need
 
-- A Cloudflare account. The Free plan carries about 50 people: on its busiest day, a 12-person hub used a quarter of the plan’s
-  daily requests. [What it costs](docs/setup.md#what-it-costs)
+- A Cloudflare account. A household runs comfortably on its Free plan, which has room for about 50 people: on its busiest day,
+  a 12-person hub used a quarter of the plan’s daily requests. [What it costs](docs/setup.md#what-it-costs)
 - A key for a debrid service: TorBox, Real-Debrid, AllDebrid, Premiumize, Debrid-Link or EasyDebrid.
 - A free [TMDB](https://www.themoviedb.org/settings/api) key. A free [MDBList](https://mdblist.com/preferences/) key is optional,
   and fills the rows by streaming service and by genre.
-- An AIOStreams server and an AIOMetadata server. You choose them when you create your hub: public ones that volunteers run, your own,
-  or two healthy ones the hub picks for you at random.
+- A Stream server (AIOStreams) and a Home server (AIOMetadata). You choose them when you create your hub: public ones that
+  volunteers run, your own, or two healthy ones the hub picks for you at random.
 
 ## Run your own
 
@@ -151,7 +151,7 @@ posters. It runs in your browser and saves nothing.
 - **Run your own.** Your site carries one hub: yours. The author’s site is a private household hub and takes no
   sign-ups.
 - **Not affiliated.** AIOHub is an independent project. It is not part of, or endorsed by, AIOStreams, AIOMetadata,
-  Jellyfin, Cloudflare, MDBList, any debrid service or any player app. It uses Trakt but is not endorsed or certified
+  Stremio, Jellyfin, Cloudflare, MDBList, any debrid service or any player app. It uses Trakt but is not endorsed or certified
   by Trakt. This product uses the TMDB API but is not endorsed or certified by TMDB.
 - **Referral links.** The sign-up links for TorBox and Real-Debrid in `src/data.ts` (`signUp`) are the author’s referral
   links. Change or remove them in your repository if you prefer.
@@ -171,6 +171,7 @@ AIOHub stands on other people’s work:
 - [Better Posters](https://btttr.cc), for the posters with ratings a Home can show.
 - [OpenSubtitles](https://www.opensubtitles.com) for the subtitles, and [SubSource](https://subsource.net) beside it, through
   [its add-on](https://subsource.strem.top) when your hub has a SubSource key. The add-on asks for support on that page.
+- [Stremio](https://www.stremio.com), whose addon format every stream source here speaks.
 - TMDB, MDBList and Trakt for the data (TMDB also for the still on the Stop Motion folder), and Jellyfin for the protocol every
   player app here speaks.
 

@@ -24,7 +24,7 @@
 - [Watching together](watching-together.md): watch with someone, and have it count for each of you.
 - [Your apps](apps.md): what to set in Odin, Strand, Nuvio and the rest.
 
-## For whoever runs it
+## For the manager
 
 - [What AIOHub is](introduction.md): what it does, how the parts fit together, and the words these pages use.
 - [Run your own](setup.md): deploy, create your hub, invite your first person, update, and what it costs.
@@ -40,5 +40,6 @@
 
 - [Working on it](dev/README.md): running and testing it, the layout, and every internal page.
 - [What AIOHub is for](vision.md): the yardstick every change is checked against.
+- [A week in one hub](dev/story.md): the story these pages are written from.
 
 Next: [What AIOHub is](introduction.md), or [Your first day](first-day.md) if you were invited.

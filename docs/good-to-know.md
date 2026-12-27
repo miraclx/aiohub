@@ -17,7 +17,7 @@ Nuvio keeps its own copy of your rows, and shows new ones after it refreshes its
 Nuvio, with a link to set up automatic refresh if your hub offers one. [Nuvio](apps.md#nuvio)
 
 ### How do a few of us share a TV without sharing profiles?
-Make a profile circle under **Connect** and sign the TV in with it once. Everyone in it picks their own profile.
+Make a circle under **Connect** and sign the TV in with it once. Everyone in it picks their own profile.
 [A TV the family shares](first-day.md#a-tv-the-family-shares)
 
 ### Where did a row go?
@@ -34,12 +34,12 @@ At midnight UTC. Your page says how long until then, never a clock time. [Limits
 Open the hub in Safari, tap Share, then Add to Home Screen, and turn notifications on from there. Apple allows them only that way.
 [Notifications](first-day.md#notifications)
 
-### Can whoever runs my hub see what I watch?
-Yes: what you watch, how far you got, on which device, roughly where, and which version. They never see your password for the
+### Can the manager see what I watch?
+Yes: what you watch, how far you got, on which device, roughly where, and which stream. They never see your password for the
 site, which browsers you’re signed in on, or your Trakt sign-in. [Who sees what](first-day.md#who-sees-what)
 
 ### Are my searches kept?
-Not by your hub. The hosting service’s request log holds them for three to seven days, and whoever runs the hub can read that
+Not by your hub. The hosting service’s request log holds them for three to seven days, and the manager can read that
 log. [Privacy](../PRIVACY.md#what-a-hub-keeps)
 
 ## Running a hub
@@ -60,7 +60,7 @@ Real-Debrid allows one IP address at a time, so people watching from different p
 that. [Playback and debrid](running-your-hub.md#playback-and-debrid)
 
 ### What if my debrid account fails?
-No server list covers that, because every Streams server uses the same account. The only cover is a second debrid service in your
+No server list covers that, because every Stream server uses the same account. The only cover is a second debrid service in your
 AIOStreams setup. [What your people see](servers.md#what-your-people-see)
 
 ### Does the hub move back to a server by itself?
@@ -88,7 +88,7 @@ The exact words you may see, and what to do about each.
 
 ### This profile is not ready to play yet
 An app was turned away while signing in, because your hub hasn’t finished getting your profile ready. Your page says “Your
-profile can’t sign in to a player app yet.” Give it a few minutes. If the message stays, let whoever runs your hub know. They can
+apps can’t sign in yet.” Give it a few minutes. If the message stays, let the manager know. They can
 check that a debrid account is connected, under **Hub → Sources**.
 
 ### Invalid username or password
@@ -101,20 +101,20 @@ There were too many wrong passwords in a row. Wait ten minutes, then try again w
 password on the site.
 
 ### Couldn’t sign in just now. Try again in a few minutes.
-Your hub couldn’t reach the server behind it to sign your app in. Try again in a few minutes. If this goes on for half an hour,
-whoever runs your hub is told.
+Your hub couldn’t reach its servers to sign your app in. Try again in a few minutes. If this goes on for half an hour,
+the manager is told.
 
 ### This link is no longer valid. Ask for a new one.
-The link was most likely replaced with a new one. Ask whoever runs your hub for it.
+The link was most likely replaced with a new one. Ask the manager for it.
 
 ### Today’s limit is reached.
-This shows as the only version of a title, with how long until you can play again (“Back in about 2 hours.”). Playing it shows a
-short clip saying so. Browsing still works. Plays start again at midnight UTC, and only whoever runs your hub can add to today’s
+This shows as the only stream of a title, with how long until you can play again (“Back in about 2 hours.”). Playing it shows a
+short clip saying so. Browsing still works. Plays start again at midnight UTC, and only the manager can add to today’s
 limit. Everyone sees the same message when the hub reaches its daily budget.
 [Limits](watching.md#limits)
 
 ### Another screen is leading your watch session.
-You’re in a watch session, and someone else’s play leads it. The version names who (“Theo is leading your watch session.”). Play
+You’re in a watch session, and someone else’s play leads it. The stream names who (“Theo is leading your watch session.”). Play
 the same title, or leave the watch session to play something else. [Another title meanwhile](watching-together.md#another-title-meanwhile)
 
 ### Looks like you’re watching on Strand, but it isn’t sending your progress. Check it’s up to date.
@@ -135,8 +135,8 @@ Your hub has moved to another server, and a little of your history is still on i
 ### This device no longer takes notifications. Turn them on again.
 Under **You**, turn notifications on again on this device.
 
-### Their apps can’t sign in. Check their account on the streaming server.
-For whoever runs the hub: one person’s apps have failed to sign in for half an hour. Check their debrid account under
+### Their apps can’t sign in. Check their debrid account and their setup.
+For the manager: one person’s apps have failed to sign in for half an hour. Check their debrid account under
 **Hub → Sources**, and their setup under **Hub → General → Advanced**. The message goes away the next time they sign in
 successfully.
 
@@ -144,11 +144,11 @@ successfully.
 Get a new key from [MDBList](https://mdblist.com/preferences/) and paste it where the old one was.
 
 ### Trakt is refusing the hub’s Trakt app. Check its keys on trakt.tv.
-For whoever runs the hub: Trakt has turned down the hub’s own Trakt app for half an hour. Check that the app still exists on trakt.tv
+For the manager: Trakt has turned down the hub’s own Trakt app for half an hour. Check that the app still exists on trakt.tv
 and that its client ID is the one your site was given. [Turn on Trakt](setup.md#turn-on-trakt)
 
 ### AIOStreams is not taking new setups right now. Try again in an hour.
-That AIOStreams server is too busy to take on a new setup. Try again in an hour, or use another server on the Streams list.
+That AIOStreams server is too busy to take on a new setup. Try again in an hour, or use another server on the Stream server list.
 [Servers and failover](servers.md)
 
 ### No backup downloaded in 7 days.

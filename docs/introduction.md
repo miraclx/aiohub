@@ -1,14 +1,14 @@
 # What AIOHub is
 
 AIOHub is your own streaming service for a household or a group of friends, all on one address. Each person signs in from the
-Jellyfin app they like and finds their own Home, history and settings. Whoever runs it does everything from one small website.
+Jellyfin app they like and finds their own Home, history and settings. Its manager runs it all from one small website.
 
 ## What it does
 
 - **For the people in it:** one address and their own sign-in, in any Jellyfin app, on a phone, a computer or a TV. Each person
   gets their own Home and daily rows, their own watch history and devices, and their own playback settings. They can connect their
   own Trakt and MDBList if they want. There is nothing to install beyond the app.
-- **For whoever runs it:** one site to run everything from:
+- **For the manager:** one site to run everything from:
   - people and groups
   - a Home for the hub, for each group and for each person
   - playback settings, and a debrid account for any group or person
@@ -18,7 +18,7 @@ Jellyfin app they like and finds their own Home, history and settings. Whoever r
   was watched. AIOStreams and AIOMetadata are each built to serve one set of settings at a time, called a setup. AIOHub gives every
   person a setup of their own and keeps each one matching what is chosen on the site.
 - **It keeps working.** Home opens at once from the last copy the hub saved, even while a server is down. If a server fails to
-  answer a stream lookup, the next one is asked. If the server behind Home stops answering, the hub moves everyone to a backup
+  answer a stream lookup, the next one is asked. If the Home server stops answering, the hub moves everyone to a backup
   server by itself. [Servers and failover](servers.md).
 
 ## How it fits together
@@ -37,7 +37,7 @@ flowchart LR
   site and sign out from there. An app never sees the keys behind it.
 - **AIOMetadata** gives each person their Home, title pages and search. The hub makes a setup there for each person and keeps it
   matching what is chosen on the site. It only touches setups it made itself.
-- **AIOStreams** finds the versions of a title through your debrid account. The hub keeps a setup of its own there, and asks
+- **AIOStreams** finds the streams for a title through your debrid account. The hub keeps a setup of its own there, and asks
   AIOStreams on everyone’s behalf.
 - **Trakt and MDBList** belong to each person, and are connected only if that person wants. The hub reads them to fill rows. It
   writes to them only when that person has turned sync on.
@@ -72,7 +72,7 @@ is sold or shared. [Privacy](../PRIVACY.md) has the full list.
 
 ## Who does what
 
-**Whoever runs the hub** (the manager, in these pages) creates it and looks after it. They:
+**The manager** creates the hub and looks after it. They:
 
 - invite people and put them in groups
 - shape Homes, and choose playback and sources
@@ -83,7 +83,7 @@ someone has joined, only that person can connect their Trakt or MDBList, or turn
 
 **The people in it** (members) each have a page of their own, opened with a password only they know. On it they find:
 
-- their app login, profile circles and devices
+- their app login, circles and devices
 - their Trakt and MDBList
 - their notifications, and watching together
 - their theme, and Leave this hub
@@ -110,19 +110,21 @@ One word means one thing, everywhere: on the site, in the apps’ messages, in n
 | --- | --- |
 | Hub | A household or group of friends on one address, and the site that runs it. |
 | Debrid service | A paid service (TorBox, Real-Debrid and others) that fetches files to its own servers and streams them to your apps. The video comes straight from it. |
-| AIOStreams | An open server that finds the versions of a title through your debrid account. Volunteers run public ones, and you can run your own. |
+| AIOStreams | An open server that finds the streams for a title through your debrid account. Volunteers run public ones, and you can run your own. |
 | AIOMetadata | An open server that makes the rows, posters, title pages and search, and answers the apps. The hub keeps a setup there for each person. |
 | Setup | The settings a server keeps for one person, or for the hub. The hub makes every setup and keeps it matching the site, so nobody edits one by hand. |
-| Jellyfin app | A player app that speaks Jellyfin’s language, such as Odin, Strand, Nuvio or one on a TV. It signs in to the hub, and no Jellyfin server is needed. |
-| Whoever runs the hub | The manager: the one who set the hub up and looks after it. |
+| Jellyfin app | An app that speaks Jellyfin’s language, such as Odin, Strand, Nuvio or one on a TV. It signs in to the hub, and no Jellyfin server is needed. |
+| Manager | The person who set the hub up and looks after it. A circle’s manager looks after one circle. |
+| Home server and Stream server | The two servers a hub stands on: AIOMetadata for Home, posters and search, and AIOStreams for what plays. Each keeps a backup ready. |
+| Stream | One playable file an app lists for a title. The hub puts the right one at the top. |
 | Your apps | Wherever you watch: the Jellyfin apps signed in to the hub. “Here” on the site means the site itself. |
 | Home | The rows you see when you open an app. Each person’s Home follows their group’s, which follows the hub’s, until it is changed. |
 | Daily rows | Rows picked for one person each day from what they watch and what’s going on in film. Each says why it’s there. |
 | Marked watched | Finished (80% of the way through) or ticked. It means the same on every row, in every app and on every account. |
 | Connect and sync | Connecting Trakt or MDBList lets the hub read it. Sync lets the hub send it what you do. Sync is off until you turn it on. |
 | App password | What you type into your apps, from your Connect page. It is not the password for your page on the site. |
-| Profile circle | One app login for a shared TV, with a picker where each person chooses their own profile. [A TV the family shares](first-day.md#a-tv-the-family-shares) |
-| Profile PIN | Optional digits asked only inside a profile circle, when someone picks or switches to a profile or Quick Connect starts a device in it. |
+| Circle | A shared TV’s set of profiles: one app login, with a picker where each person chooses their own profile. [A TV the family shares](first-day.md#a-tv-the-family-shares) |
+| Profile PIN | Optional digits asked only inside a circle, when someone picks or switches to a profile or Quick Connect starts a device in it. |
 | Watch session | People watching together. The play that leads counts for everyone who joined. |
 | Needs a look | The manager’s list of things they can act on, shown at the top of **People** and of **Hub → Status**. It appears only when there is something on it. |
 | In use and backup | On each list under Servers, the top server is the one in use. The first working server below it is the backup, kept ready to take over. |

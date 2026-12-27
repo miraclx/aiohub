@@ -31,7 +31,7 @@ another, or ask for nothing more from a title. [How daily rows are picked](daily
 
 From 26 Dec, your page has **Your 2026** at the top of **Activity**: how long you watched, your top titles, your biggest month and
 your biggest binge, your latest night, who you watched together with most, your first title of the year, and more. Only you and
-whoever runs your hub can see it, and it stays until the end of January.
+the manager can see it, and it stays until the end of January.
 
 If your Trakt is connected to the hub, it covers your whole year, from your Trakt history and your apps together. If not, it covers
 the time since you joined, and says so.
@@ -55,11 +55,11 @@ usual search answers instead.
 
 ## Playing
 
-The version at the top is the right file, in a language you follow, with the subtitles that go with it. Auto-play is safe.
+The stream at the top is the right file, in a language you follow, with the subtitles that go with it. Auto-play is safe.
 
 ### The right file first
 
-Versions that look like they belong to a different title go below the rest, but they are never taken out. These sink:
+Streams that look like they belong to a different title go below the rest, but they are never taken out. These sink:
 
 - a sample
 - a file from another year
@@ -72,15 +72,15 @@ Versions that look like they belong to a different title go below the rest, but 
 A film’s other cut, or an extended episode, isn’t held against it.
 
 A film that isn’t out to watch at home yet offers nothing at all. Until TMDB lists a digital, disc or TV release of it somewhere,
-whatever the sources find for it is left out, so a fake or a clip is never the version that plays. A film from more than a year
+whatever the sources find for it is left out, so a fake or a clip is never the stream that plays. A film from more than a year
 ago is never held back this way, and neither is an episode.
 
-If the top version’s audio isn’t in any of your languages, and it has no subtitles in them either, it gives way. The next version
+If the top stream’s audio isn’t in any of your languages, and it has no subtitles in them either, it gives way. The next stream
 that starts as quickly, and that you can follow, takes its place.
 
 ### Audio and subtitles, as a pair
 
-Each version starts in the audio you chose, then with the subtitles that go with that audio. Out of the box, for someone who speaks
+Each stream starts in the audio you chose, then with the subtitles that go with that audio. Out of the box, for someone who speaks
 English:
 
 - **Japanese audio** starts with English subtitles for every line.
@@ -97,7 +97,7 @@ wrong one as forced. So your hub reads a track’s name before its flag. “Full
 - **More subtitles** come from OpenSubtitles, and from SubSource if your hub has it, beside the file’s own. They are only in your
   subtitle languages.
 
-No **Playback** tab on your page? Then whoever runs your hub sets these for you. An app with audio or subtitle settings of its own
+No **Playback** tab on your page? Then the manager sets these for you. An app with audio or subtitle settings of its own
 may follow those instead: [Your apps](apps.md) says what to set in each.
 
 ### More under Playback
@@ -106,10 +106,10 @@ If you have a **Playback** tab, the rest of how titles play is yours to set too.
 
 - **Quality**: Data saver (smaller files, up to about 3 GB a film, quickest to start), Balanced, or Best. **Largest file** skips
   anything bigger than the size you choose.
-- **Audio languages**: versions in these languages come first. **Subtitle languages**: the languages subtitles are found in for
+- **Audio languages**: streams in these languages come first. **Subtitle languages**: the languages subtitles are found in for
   you.
-- **Instant streams first**: versions that play at once come before ones that have to download first, which can take minutes.
-- **How long to look**: Fast stops once a few instant versions turn up, within 8 seconds. Thorough waits for every source, which
+- **Instant streams first**: streams that play at once come before ones that have to download first, which can take minutes.
+- **How long to look**: Fast stops once a few instant streams turn up, within 8 seconds. Thorough waits for every source, which
   gives the most choice and is the slowest to start.
 - **Hide episode spoilers** blurs the pictures of episodes you haven’t watched. **Hide unreleased titles** leaves out what can’t be
   watched yet. **Posters** can carry ratings, and an age rating in one corner.
@@ -121,7 +121,7 @@ marked, the end credits come from IntroDB.
 
 ### Press play and it plays
 
-Press play and it plays, even if the server behind your hub restarts at that moment. Your hub remembers where each version was for a
+Press play and it plays, even if the server behind your hub restarts at that moment. Your hub remembers where each stream was for a
 few hours, and sends your app straight there.
 
 ### Your place
@@ -187,7 +187,7 @@ and whatever you add to it or take off it on Trakt changes in your apps. If Trak
 to your Trakt watchlist the titles saved in your apps that it doesn’t have yet. Nothing is added unless you say so.
 
 An un-watch on Trakt’s site is never followed. Shows you drop on Trakt or MDBList, and titles you save on MDBList’s site, come over
-only if whoever runs your hub turns that on. **Accounts → What sync does** says exactly what goes each way.
+only if the manager turns that on. **Accounts → What sync does** says exactly what goes each way.
 
 ## Limits
 
@@ -206,6 +206,6 @@ If you have notifications on, the hub tells you once when a player has been left
 ---
 
 **The exact rules:** [Features, exactly](dev/features.md#playing) (playing, search, history and Trakt) and
-[How the player apps behave](dev/players.md).
+[How the apps behave](dev/players.md).
 
 Next: [Watching together](watching-together.md).

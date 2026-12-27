@@ -202,7 +202,7 @@ const TODAYS = 'Today’s pick', placeName = (row: Row) => isPlace(row.id) && !r
    (learned:D-HM-4). On the hub's and a group's Home, one line: they are each person's own. On a person's Home, the same one entry
    opened like any row (AppRow, below). */
 const FIRST = 'Continue Watching, Next Up and Upcoming';
-const FirstRow = () => <li className="row locked fixed"><span className="row-art" aria-hidden="true"><Posters seed={FIRST} blank/></span><div className="row-text"><h3>{FIRST}</h3><p><span>Always first, and each person’s own. The player adds these itself.</span></p></div></li>;
+const FirstRow = () => <li className="row locked fixed"><span className="row-art" aria-hidden="true"><Posters seed={FIRST} blank/></span><div className="row-text"><h3>{FIRST}</h3><p><span>Always first, and each person’s own. Their apps add these themselves.</span></p></div></li>;
 /* Continue Watching, Next Up and Upcoming on a person's Home (learned:D-HM-4): the three lists their server keeps, which the apps
    draw their first rows from, each its own way (the apps can show Next Up inside Continue Watching, a setting in Odin; Upcoming is
    its own row). One locked, greyed entry (no switch, no name, no
@@ -219,7 +219,7 @@ const Pictures = ({urls}: {urls: string[]}) => <div className="posters" aria-hid
 function AppRow({posters, onOpen}: {posters?: string[]; onOpen: () => void}) {
   return <li className="row locked fixed app-row"><button type="button" className="row-open" aria-label={`About ${FIRST}`} onClick={onOpen}>
     <span className="row-art" aria-hidden="true">{posters?.length ? <Pictures urls={posters}/> : <Posters seed={FIRST} blank/>}</span></button>
-    <div className="row-text"><h3>{FIRST}</h3><p><span>Always first. The player adds these itself.</span></p></div><span className="row-more" aria-hidden="true">›</span></li>;
+    <div className="row-text"><h3>{FIRST}</h3><p><span>Always first. Your apps add these themselves.</span></p></div><span className="row-more" aria-hidden="true">›</span></li>;
 }
 // A time into a title, as a player says it: 1:05, 42:10, 1:02:03.
 const intoOf = (seconds: number) => {const h = Math.floor(seconds / 3600), m = Math.floor(seconds / 60) % 60, s = Math.floor(seconds % 60), two = (n: number) => String(n).padStart(2, '0'); return h ? `${h}:${two(m)}:${two(s)}` : `${m}:${two(s)}`;};
@@ -260,7 +260,7 @@ function AppSheet({mine, read, reading, error, onClose}: {mine: boolean; read?: 
     : read.refused ? <p className="muted">{mine ? 'Your' : 'Their'} server turned the hub’s sign-in away just now.</p>
     : null;
   return <Sheet title={FIRST} onClose={onClose} wide>
-    <p className="muted sheet-lead">As {your} server has them{anyKept ? ', or last had them' : ' now'}. The player puts these first.</p>
+    <p className="muted sheet-lead">As {your} server has them{anyKept ? ', or last had them' : ' now'}. Your apps put these first.</p>
     {status}
     {APP_LISTS.map(({id, title}) => <section key={id} className="app-list" aria-label={title}>
       <h3 className="sheet-sub">{title}{shown?.[id] && <span className="shelf-count"> · {shown[id].length}</span>}</h3>
@@ -445,7 +445,7 @@ export function HomeEditor({rows, level, changes, base, onChanges, from, scope, 
     return <li key={item.id}><button type="button" disabled={!!row} onClick={() => add({id: item.id, title: item.title, kind: item.kind, source: item.source})}><span><strong>{item.title}{own && <em className="tag own">{own}</em>}</strong><small>{at || note}</small></span></button></li>;
   };
   return <section>
-    <div className="section-head"><div><h2>Home</h2><p className="muted">{mine ? 'What you see first when you open the player.' : level === 'own' ? 'What they see first when they open the player.' : 'The Home everyone here starts with.'}{canArrange ? ' Drag to reorder.' : ''}{resetLabel && <> <button type="button" className="link quiet" onClick={() => setFollowing(true)}>{resetLabel}</button></>}</p></div>{canAdd ? <button type="button" className="primary" onClick={() => {setAllLists(false); setAdding(true);}}>+ Add row</button> : addHint && <p className="muted small add-hint">{addHint}</p>}</div>
+    <div className="section-head"><div><h2>Home</h2><p className="muted">{mine ? 'What you see first when you open your apps.' : level === 'own' ? 'What they see first when they open their apps.' : 'The Home everyone here starts with.'}{canArrange ? ' Drag to reorder.' : ''}{resetLabel && <> <button type="button" className="link quiet" onClick={() => setFollowing(true)}>{resetLabel}</button></>}</p></div>{canAdd ? <button type="button" className="primary" onClick={() => {setAllLists(false); setAdding(true);}}>+ Add row</button> : addHint && <p className="muted small add-hint">{addHint}</p>}</div>
     {following && onFollow && <Confirm title={`${followLabel}?`} body={followBody ?? 'This Home’s own changes are dropped: the places, which rows are on, rows added here, new names, Shuffle and folders. It shows the Home above it again, and follows its changes from then on.'} action={followLabel ?? 'Follow again'} onYes={() => {setFollowing(false); onFollow();}} onClose={() => setFollowing(false)}/>}
     <DragDropProvider onDragEnd={event => {
       if (event.canceled || !canArrange || !isSortableOperation(event.operation) || !event.operation.source) return;

@@ -261,7 +261,7 @@ await owner.getByRole('heading', {name: 'Choose your servers'}).waitFor(); const
   // none; when it can't choose, why, and the fields stay as they were. (Its answers stood in for here, so this hub keeps the stand-ins.)
   await owner.route('**/api/host/pick', route => route.fulfill({json: {v: 1, home: [{url: 'https://meta-two.example', name: 'Two', d30: 99.97}, {url: 'https://meta-one.example', name: 'One', d30: 98.5}], streams: [{url: 'https://streams-three.example', name: 'Three', d30: 100}]}}));
   await owner.getByRole('button', {name: 'Pick for me'}).click();
-  await owner.locator('.notice.picked').getByText('Home and posters: Two, with One as the backup. Streams: Three. No second server passed a check, so there’s no backup yet.').waitFor();
+  await owner.locator('.notice.picked').getByText('Home server: Two, with One as the backup. Stream server: Three. No second server passed a check, so there’s no backup yet.').waitFor();
   await owner.unroute('**/api/host/pick');
   await owner.route('**/api/host/pick', route => route.fulfill({status: 503, json: {message: 'The public server list can’t be reached right now, so Pick for me can’t choose. Type an address instead, or try again in a moment.'}}));
   await owner.getByRole('button', {name: 'Pick for me'}).click(); await owner.getByText('The public server list can’t be reached right now, so Pick for me can’t choose.', {exact: false}).waitFor();
@@ -407,7 +407,7 @@ await jobsToggle.click(); await work.locator('.job-group').first().waitFor({stat
 // Then the jobs in three groups, each with one plain line of what it does. How often each runs only when asked.
 assert.deepEqual(await work.locator('.group-head h3').allTextContents(), ['Apps', 'Trakt and MDBList', 'Rows']);
 const states = await work.locator('.group-head p').allTextContents(); assert.equal(states.length, 3); assert.equal(states[1], 'Nobody has a sync on yet.'); assert.ok(states.every(line => /^[A-Z].*\.$/.test(line) && !/—|in step|ledger/.test(line)), JSON.stringify(states));
-assert.deepEqual(await work.locator('.jobs .job > p').allTextContents(), ['When a Home changes, the apps show it within 10 minutes.', 'Makes a fresh copy of a Home after something on it changes, so it’s there when an app opens.', 'Calls your refresh address after Home changes. Off unless you set one above.', 'Deletes what Activity noted of what was watched, downloaded or saved once it is half a year old, the log of each day’s picks after 60 days, the record of notifications sent and what was known of each version offered after 30 days, each day’s request counts after a week, and TV sign-in codes once they end.',
+assert.deepEqual(await work.locator('.jobs .job > p').allTextContents(), ['When a Home changes, the apps show it within 10 minutes.', 'Makes a fresh copy of a Home after something on it changes, so it’s there when an app opens.', 'Calls your refresh address after Home changes. Off unless you set one above.', 'Deletes what Activity noted of what was watched, downloaded or saved once it is half a year old, the log of each day’s picks after 60 days, the record of notifications sent and what was known of each stream offered after 30 days, each day’s request counts after a week, and TV sign-in codes once they end.',
   'Tells Trakt what you watch as you watch it, and once a day sends anything that didn’t get there.', 'Every 20 minutes while you’re using your apps, and hourly otherwise, brings in what you watched in other Trakt apps.',
   'Once a day, copies between Trakt and MDBList what one has and the other is missing.', 'Once a day, sends MDBList anything you watched in your apps that it missed.',
   'Once, when you turn a sync on, copies your whole history so every place starts the same.', 'Keeps a locked copy of what each person watched, saved, dropped and rated on their server, so it comes back if their setup has to be made again or moves to another server. After a move, checks it reached each person’s new setup.', 'Keeps your apps in line with your Trakt watchlist.',
@@ -458,7 +458,7 @@ await openWork(); await work.locator('.group-head p').getByText('Nobody has a sy
   const waits = async route => {const got = await route.fetch(), body = await got.json(), one = body.hub.people.find(person => person.id === who.id), time = Math.floor(Date.now() / 1000); Object.assign(one, {ready: false, made: time - 4000, matching: {on: true, earlier: false, ask: false, good: 0, failing: time - 9000, why, waiting: time - 9000, queued: 3, until: time + until}}); if (body.hub.jobs) body.hub.jobs.waiting = outbox; await route.fulfill({response: got, json: body});};
   await owner.route('**/api/state', waits); await owner.goto(BASE + '/#/'); await owner.reload(); const look = owner.locator('.card.needs'), to = `#/person/${who.id}`;
   await look.getByText('Strand on Mac has been paused for 4 h and has used about 1,400 requests.', {exact: true}).waitFor();
-  const lines = () => look.locator('li a').evaluateAll(all => all.map(one => [one.textContent, one.getAttribute('href')])), said = [['Their profile can’t sign in to an app yet.', `${to}/connect`], ['Strand on Mac has been paused for 4 h and has used about 1,400 requests.', `${to}/connect`]];
+  const lines = () => look.locator('li a').evaluateAll(all => all.map(one => [one.textContent, one.getAttribute('href')])), said = [['Their apps can’t sign in yet.', `${to}/connect`], ['Strand on Mac has been paused for 4 h and has used about 1,400 requests.', `${to}/connect`]];
   assert.deepEqual(await lines(), said, 'too few yet, one that only wakes, and a wait for Trakt are not said'); assert.ok(!(await look.textContent()).includes('A Title Not Said'));
   // Their name once, each of their lines beneath it.
   assert.deepEqual(await look.locator(':scope > ul > li > strong').allTextContents(), [who.name]);
@@ -941,7 +941,7 @@ assert.deepEqual(await owner.evaluate(async () => (await (await fetch('/api/stat
   'for-you-2', 'movies-by-service', 'movies-by-genre', 'for-you-3', 'top-movies', 'top-series', 'for-you-4', 'mixed-genre', 'recently-watched', 'up-next off', 'popular-movies off', 'popular-series off']);
 // The player's own rows come first, fixed: a row like the others, greyed, with nothing to drag, switch or open (on the hub's Home, one
 // line: they are each person's own).
-{const first = owner.locator('.rows > li').first(); assert.deepEqual(await first.locator('h3, p').allTextContents(), ['Continue Watching, Next Up and Upcoming', 'Always first, and each person’s own. The player adds these itself.']); assert.equal(await first.locator('button, [role=switch]').count(), 0); assert.ok(Number(await first.evaluate(row => getComputedStyle(row).opacity)) < 1);}
+{const first = owner.locator('.rows > li').first(); assert.deepEqual(await first.locator('h3, p').allTextContents(), ['Continue Watching, Next Up and Upcoming', 'Always first, and each person’s own. Their apps add these themselves.']); assert.equal(await first.locator('button, [role=switch]').count(), 0); assert.ok(Number(await first.evaluate(row => getComputedStyle(row).opacity)) < 1);}
 assert.deepEqual((await owner.locator('.rows .row:not(.fixed) h3').evaluateAll(items => items.map(item => item.firstChild?.textContent ?? ''))).slice(0, 10), ['New for you', 'Watchlist', 'Today’s pick', 'Today’s pick', 'Recommended Movies', 'Recommended Shows', 'My lists', 'Lists I liked', 'Trending Movies', 'Trending Shows']);
 await shot(owner, '5f-default-home');
 // (What follows was written against a Home as hubs made before that order have it saved: only the shared rows, a person's own
@@ -1111,7 +1111,7 @@ if (shots) {await waits('Watchlist').scrollIntoViewIfNeeded(); await guest.waitF
 await waits('Watchlist').getByRole('button', {name: /^(Edit|About) Watchlist$/}).click(); const listSheet = guest.getByRole('dialog', {name: 'Watchlist'});
 await listSheet.getByText('Needs Trakt or MDBList, so it’s on none of your apps. It comes on by itself once you connect one.').waitFor();
 await listSheet.getByRole('link', {name: 'Connect Trakt or MDBList, for Watchlist'}).click(); await guest.getByRole('heading', {name: 'Trakt Free', exact: true}).waitFor();
-await guest.goto(BASE + '/#/me/playback'); await guest.getByText('Set for you by whoever runs the hub.').waitFor();
+await guest.goto(BASE + '/#/me/playback'); await guest.getByText('Set for you by the manager.').waitFor();
 // Left out everywhere with no MDBList sync: her page says how far it goes for her, rather than do half of it quietly.
 {const everywhere = async route => {const response = await route.fetch(), body = await response.json(); body.hub.people[0].settings = {...body.hub.people[0].settings, hideWatched: true}; return route.fulfill({response, json: body});};
   await guest.route('**/api/state', everywhere); await guest.reload(); const row = guest.locator('.setting', {has: guest.getByRole('heading', {name: 'Watched titles'})});
@@ -1145,7 +1145,7 @@ await guides(guest);
   const toAda = () => notifications.filter(one => one.url.endsWith('/browser-ada'));
   for (let i = 0; i < 100 && !toAda().length; i++) await new Promise(done => setTimeout(done, 50));
   await new Promise(done => setTimeout(done, 300)); assert.equal(toAda().length, 1, 'hers, one at once');
-  const kinds = ['Nearing your daily limit', 'Daily limit reached', 'Trakt needs you to sign in again', 'Trakt isn’t taking your plays', 'An app isn’t sending your progress', 'A player left paused', 'Asked to watch together', 'Someone says you watched with them', 'Your watch sessions', 'Your year in review', 'A film you saved is out', 'A new sign-in on your account', 'Your PIN changed by whoever runs the hub', 'Someone got your PIN wrong', 'Removed from a circle', 'Someone joined your circle', 'Made a circle manager'];
+  const kinds = ['Nearing your daily limit', 'Daily limit reached', 'Trakt needs you to sign in again', 'Trakt isn’t taking your plays', 'An app isn’t sending your progress', 'A player left paused', 'Asked to watch together', 'Someone says you watched with them', 'Your watch sessions', 'Your year in review', 'A film you saved is out', 'A new sign-in on your account', 'Your PIN changed by the hub’s manager', 'Someone got your PIN wrong', 'Removed from a circle', 'Someone joined your circle', 'Made a circle manager'];
   for (const kind of kinds) assert.equal(await mine.getByRole('switch', {name: kind}).getAttribute('aria-checked'), 'true', kind);
   // One kind is off until turned on (learned:D-NT-4, amended 25 Dec), and says so.
   const opened = mine.locator('.setting', {hasText: 'Your profile opened on a circle device'}); await opened.getByText('Off until you turn it on', {exact: true}).waitFor();
@@ -1455,7 +1455,7 @@ await both(guest, '13e-home-own-rows', guest.locator('.rows'));
   await first.getByRole('button', {name: 'About Continue Watching, Next Up and Upcoming'}).click(); const sheet = guest.getByRole('dialog', {name: 'Continue Watching, Next Up and Upcoming'});
   await sheet.getByText('Quiet Film').waitFor(); assert.equal(asked, 2);
   // Laid out as the player's Home: three shelves of poster cards, each named with its count, under one short lead.
-  assert.equal(await sheet.locator('.sheet-lead').textContent(), 'As your server has them now. The player puts these first.');
+  assert.equal(await sheet.locator('.sheet-lead').textContent(), 'As your server has them now. Your apps put these first.');
   assert.deepEqual(await sheet.locator('.app-list h3').allTextContents(), ['Continue Watching · 2', 'Next Up · 0', 'Upcoming · 1']);
   const part = name => sheet.getByRole('region', {name}), going = part('Continue Watching').locator('.shelf-card');
   // A card: the name, then a short line (no episode title); the whole of it in its title and label, so nothing is lost.
@@ -1477,7 +1477,7 @@ await both(guest, '13e-home-own-rows', guest.locator('.rows'));
   // Her server not read just then: a shelf from the hub's copy says how old it is (worker/approws.ts); one with no copy stays blank.
   await guest.route('**/api/firstrows*', route => route.fulfill({json: {signedIn: true, refused: true, continueWatching: [{name: 'Quiet Film', at: 65, runTime: 6000}], nextUp: null, upcoming: null, kept: {continueWatching: Date.now() - 2 * 3600_000}}}));
   await first.getByRole('button', {name: 'About Continue Watching, Next Up and Upcoming'}).click(); await sheet.locator('.shelf-note').waitFor();
-  assert.equal(await sheet.locator('.sheet-lead').textContent(), 'As your server has them, or last had them. The player puts these first.');
+  assert.equal(await sheet.locator('.sheet-lead').textContent(), 'As your server has them, or last had them. Your apps put these first.');
   await sheet.getByText('Your server turned the hub’s sign-in away just now.').waitFor();
   assert.equal(await part('Continue Watching').locator('.shelf-note').textContent(), 'As it was 2 h ago. Your server couldn’t be read just now.');
   assert.equal(await part('Upcoming').locator('.shelf-note, .shelf-card').count(), 0); assert.equal(await part('Upcoming').locator('.shelf-empty p').count(), 0, 'turned away with no copy: blank, the line above says why');
@@ -1595,7 +1595,7 @@ await sheet.getByRole('button', {name: 'Close'}).click();
   sqlLocal("UPDATE hubs SET data = json_set(data, '$.budget', 10000, '$.defaults.dailyShare', 10), version = version + 1"); await guest.goto(BASE + '/#/me/you'); await guest.reload();
   const own = guest.locator('.setting', {has: guest.getByRole('heading', {name: 'Daily limit'})}); await own.getByText('About 3 hours a day', {exact: true}).waitFor(); assert.equal(await guest.locator('input[type=range]').count(), 0);
   // Her own limit as hours of watching, never as a share of the hub’s budget, which is the manager’s alone.
-  assert.match(await own.locator('p').innerText(), /^Set by whoever runs the hub\./); assert.equal(await own.getByText(/budget|%/).count(), 0);
+  assert.match(await own.locator('p').innerText(), /^Set by the manager\./); assert.equal(await own.getByText(/budget|%/).count(), 0);
   // Their name in the hub is theirs to choose, shown only to them; the app login doesn't change with it, and is under Connect.
   await guest.locator('.you-profile').getByRole('button', {name: 'Edit display name'}).click();
   await guest.locator('.you-profile').getByText('Shown to other people in the hub and in apps. Your app login doesn’t change with it; it’s on Connect.', {exact: true}).waitFor();
@@ -2772,7 +2772,7 @@ const opened = async (page, side, n) => {await serverRows(page, side).nth(n).get
     // (The shared add, opened in place: learned:D-UI-6. It may be open still, after a refusal.)
     const list = card.locator(`.server-list.${side}`), sheet = list.getByRole('form', {name: 'Add a server'});
     if (!await sheet.count()) await list.getByRole('button', {name: '+ Add a server', exact: true}).click();
-    await sheet.getByLabel(side === 'home' ? 'Address of a Home server to add' : 'Address of a Streams server to add').fill(address); await sheet.getByRole('button', {name: 'Check and add'}).click(); return sheet;
+    await sheet.getByLabel(side === 'home' ? 'Address of a Home server to add' : 'Address of a Stream server to add').fill(address); await sheet.getByRole('button', {name: 'Check and add'}).click(); return sheet;
   };
   const [one, two] = backups;
   // A refusal is said in the form, which stays open; Cancel closes it and gives the button back its focus.
@@ -3790,10 +3790,10 @@ await nobody.getByText('It signs in as Ada Two in a few seconds.', {exact: true}
 {
   await guest.goto(BASE + '/#/me/you'); await guest.reload(); await guest.getByRole('button', {name: 'Leave this hub'}).click();
   const asked = guest.getByRole('dialog', {name: 'Leave this hub?'});
-  await asked.getByText('Your apps are signed out and nothing plays. Nothing of yours is deleted yet: whoever runs the hub can bring you back or remove you.', {exact: true}).waitFor();
+  await asked.getByText('Your apps are signed out and nothing plays. Nothing of yours is deleted yet: the manager can bring you back or remove you.', {exact: true}).waitFor();
   if (shots) await shot(guest, 'leave-1-confirm');
   await asked.getByRole('button', {name: 'Leave', exact: true}).click();
-  await guest.getByText('You left this hub. Whoever runs it can bring you back.', {exact: true}).waitFor(); await guest.getByRole('button', {name: 'Sign out', exact: true}).waitFor();
+  await guest.getByText('You left this hub. The manager can bring you back.', {exact: true}).waitFor(); await guest.getByRole('button', {name: 'Sign out', exact: true}).waitFor();
   assert.equal(await guest.locator('nav.tabs').count(), 0, 'nothing else of her page'); assert.equal(await guest.getByRole('button', {name: 'Leave this hub'}).count(), 0);
   if (shots) await shot(guest, 'leave-2-left');
   // Her manager's view of her: said, with Bring back; never Leave this hub.
@@ -3853,7 +3853,7 @@ await nobody.getByText('It signs in as Ada Two in a few seconds.', {exact: true}
   await rotateAsk.getByText('Every app signed in as you is signed out, and a circle’s device on you now goes back to its profile picker. The old password stops working, and the username stays the same. Sign in again with the new password.', {exact: true}).waitFor(); await rotateAsk.getByRole('button', {name: 'Cancel'}).click();
   // Three sections, in this order, each headed as a Hub tab's sections are: getting into the apps, her circles, then her sign-ins last
   // (the one list that grows).
-  assert.deepEqual(await guest.locator('.connect-page .section-head h2').allTextContents(), ['Getting into the apps', 'Your profile circles', 'Your sign-ins']);
+  assert.deepEqual(await guest.locator('.connect-page .section-head h2').allTextContents(), ['Getting into the apps', 'Your circles', 'Your sign-ins']);
   // In no circle yet, her PIN is one quiet line (it is asked only on a circle's TVs), and its link opens the PIN to type.
   const pinLine = guest.locator('.connect-page .pin-line'); await pinLine.getByText('A profile PIN keeps your profile closed on shared devices.', {exact: false}).waitFor(); assert.equal(await guest.locator('.card.circles-pin').count(), 0);
   await pinLine.getByRole('button', {name: 'Set a PIN', exact: true}).click(); await guest.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === 'Profile PIN'); assert.equal(await pinLine.count(), 0);
@@ -3981,14 +3981,14 @@ await nobody.getByText('It signs in as Ada Two in a few seconds.', {exact: true}
   // add as a circle's sheet, its name check included (learned:D-PE-17), refused in the Worker's words and kept picked to try again.
   await owner.getByRole('button', {name: '+ New circle with Ada', exact: true}).waitFor(); assert.equal(await owner.getByRole('button', {name: 'Add to a circle', exact: true}).count(), 0, 'in every circle there is');
   const den = await owner.evaluate(async () => (await (await fetch('/api/circles', {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify({name: 'Den', members: ['bo']})})).json()).circle.id);
-  sqlLocal("UPDATE people SET data = json_set(data, '$.alias', 'Ada') WHERE id = 'bo'"); await owner.reload(); await owner.getByRole('heading', {name: 'Ada’s profile circles', exact: true}).waitFor();
+  sqlLocal("UPDATE people SET data = json_set(data, '$.alias', 'Ada') WHERE id = 'bo'"); await owner.reload(); await owner.getByRole('heading', {name: 'Ada’s circles', exact: true}).waitFor();
   await owner.getByRole('button', {name: 'Add to a circle', exact: true}).click(); const circlePick = owner.getByRole('dialog', {name: 'Circles to add Ada to'});
   assert.deepEqual(await circlePick.getByRole('checkbox').evaluateAll(boxes => boxes.map(box => box.getAttribute('aria-label'))), ['Den, 1 person']);
   await circlePick.getByRole('checkbox', {name: 'Den, 1 person'}).check(); await owner.getByRole('button', {name: 'Add Ada', exact: true}).click();
   await toast(owner).filter({hasText: 'Someone in Den is called Ada already. Pick another name, so the two can be told apart.'}).waitFor(); await owner.locator('.circle-add .show-chip', {hasText: 'Den'}).waitFor();
   sqlLocal("UPDATE people SET data = json_remove(data, '$.alias') WHERE id = 'bo'"); await owner.getByRole('button', {name: 'Add Ada', exact: true}).click(); await toast(owner).filter({hasText: 'Ada added to Den'}).waitFor();
   await owner.locator('.circle-cards > li', {hasText: 'Den'}).waitFor(); await owner.locator('.circle-add').waitFor({state: 'detached'}); assert.equal(await owner.getByRole('button', {name: 'Add to a circle', exact: true}).count(), 0, 'in every circle again');
-  assert.equal(await owner.evaluate(async id => (await fetch(`/api/circles/${id}`, {method: 'DELETE'})).status, den), 200); await owner.reload(); await owner.getByRole('heading', {name: 'Ada’s profile circles', exact: true}).waitFor();
+  assert.equal(await owner.evaluate(async id => (await fetch(`/api/circles/${id}`, {method: 'DELETE'})).status, den), 200); await owner.reload(); await owner.getByRole('heading', {name: 'Ada’s circles', exact: true}).waitFor();
   // A TV of the circle on Bo (written in straight, as above): its card says who it is on now, and Switch profile sends it to
   // choosing who's watching, still signed in to the circle (learned:D-PE-10, D-PE-11).
   const famIds = sqlLocal("SELECT hub, id FROM circles WHERE name = 'Family TV'")[0].results[0];
@@ -4010,7 +4010,7 @@ await nobody.getByText('It signs in as Ada Two in a few seconds.', {exact: true}
   await adminSheet.getByRole('button', {name: 'Remove Bo from Family TV'}).click(); const removeAsk = owner.getByRole('dialog', {name: 'Remove Bo from Family TV?'}); await removeAsk.getByRole('button', {name: 'Remove'}).click(); await toast(owner).filter({hasText: 'Bo removed from Family TV'}).waitFor();
   await adminSheet.getByRole('heading', {name: 'Bo', exact: true}).waitFor({state: 'detached'}); await adminSheet.getByRole('button', {name: 'Close'}).click();
   await owner.setViewportSize({width: 390, height: 844}); await wide(owner, 'connect-manager-wide'); await shot(owner, 'connect-manager-phone');
-  await owner.goto(BASE + '/#/'); await owner.reload(); await owner.locator('section.circles-admin').getByRole('heading', {name: 'Profile circles', exact: true}).waitFor(); await owner.locator('section.circles-admin .accounts li', {hasText: 'Family TV'}).waitFor();
+  await owner.goto(BASE + '/#/'); await owner.reload(); await owner.locator('section.circles-admin').getByRole('heading', {name: 'Circles', exact: true}).waitFor(); await owner.locator('section.circles-admin .accounts li', {hasText: 'Family TV'}).waitFor();
   // The manager can make a circle they run, choose people now, and add or remove them directly; its login is theirs too.
   // (Made from the shared add, which opens in a sheet, as people are picked in it: learned:D-UI-6. Its name gets the focus. Made, the sheet
   // closes and the circle opens.)
@@ -4146,12 +4146,12 @@ await nobody.getByText('It signs in as Ada Two in a few seconds.', {exact: true}
   // asks for the page's password as on a real hub; the preview takes any, and none, so Continue alone opens it.
   const ANY = 'Preview: any password works. You can leave it empty.', throughGate = async name => {await sample.getByRole('heading', {name: `Hi ${name}`}).waitFor(); await sample.getByText(ANY, {exact: true}).waitFor(); await sample.getByRole('button', {name: 'Continue'}).click(); await sample.getByText('Shared with you by Sam').waitFor();};
   const into = async (id, name) => {await at(`/person/${id}/settings`); await sample.getByRole('link', {name: 'Open link'}).click(); await throughGate(name);};
-  // Two groups, five people, one of them yet to join (Keji: signed in on the shared laptop, so the line is about watching, not the unopened link). Under each name, when they last watched, from the same Activity the real
+  // Two groups, four people, all joined. Under each name, when they last watched, from the same Activity the real
   // page asks for: Nora and Jonah (paused a few minutes ago, so still on, as Activity counts it) are watching now, and only they
   // have the green dot; Theo and Priya watched earlier (today, or yesterday when the run is near midnight).
-  assert.deepEqual(await sample.locator('.group-head h2').allTextContents(), ['Family', 'Friends', 'Profile circles']); assert.deepEqual(await sample.locator('.people .person-text strong').allTextContents(), ['Keji', 'Nora', 'Theo', 'Add someone to Family', 'Jonah', 'Priya', 'Add someone to Friends']);
+  assert.deepEqual(await sample.locator('.group-head h2').allTextContents(), ['Family', 'Friends', 'Circles']); assert.deepEqual(await sample.locator('.people .person-text strong').allTextContents(), ['Nora', 'Theo', 'Add someone to Family', 'Jonah', 'Priya', 'Add someone to Friends']);
   const lineOf = name => sample.locator('.people li', {hasText: name}).locator('.person-text small');
-  await lineOf('Nora').filter({hasText: /^Watching now · \d+ (min|h) this week( · personalized)?$/}).waitFor(); await sample.locator('.people li').filter({hasText: 'Keji'}).filter({hasNotText: 'Nora'}).locator('.person-text small').filter({hasText: /^Nothing watched yet$/}).waitFor(); await lineOf('Jonah').filter({hasText: /^Watching now · \d+ (min|h) this week( · personalized)?$/}).waitFor();
+  await lineOf('Nora').filter({hasText: /^Watching now · \d+ (min|h) this week( · personalized)?$/}).waitFor(); await lineOf('Jonah').filter({hasText: /^Watching now · \d+ (min|h) this week( · personalized)?$/}).waitFor();
   for (const name of ['Theo', 'Priya']) assert.match(await lineOf(name).innerText(), /^Watched (today|yesterday) · \d+ (min|h) this week( · personalized)?$/, name);
   // The dot says the same at a glance: green while watching, grey for anyone who watched today, none before that.
   const dotted = kind => sample.locator('.people li').evaluateAll((items, kind) => items.filter(item => item.querySelector(`.dot.${kind}`)).map(item => item.querySelector('strong').textContent), kind);
@@ -4211,7 +4211,7 @@ await nobody.getByText('It signs in as Ada Two in a few seconds.', {exact: true}
   {const line = sample.locator('.plays li', {hasText: 'Spirited Away'}).filter({hasText: 'finished'}), name = line.locator('a.whose'), feed = () => sample.locator('.plays').evaluateAll(all => all.map(one => [one.offsetTop, one.offsetHeight]).join());
     assert.deepEqual([await name.getAttribute('href'), await name.getAttribute('aria-label')], ['#/person/theo/activity', 'Theo’s activity']); assert.deepEqual(await line.locator('a.face').evaluateAll(all => all.map(one => [one.getAttribute('href'), one.tabIndex, one.getAttribute('aria-hidden')])), [['#/person/theo/activity', -1, 'true']]);
     const still = await feed(); await name.hover(); await snap('activity-name-hover'); assert.equal(await feed(), still);
-    assert.deepEqual(await sample.locator('.plays li', {hasText: 'Nora, Theo and 3 others'}).locator('a.whose').evaluateAll(all => all.map(one => one.getAttribute('href'))), ['#/person/nora/activity', '#/person/theo/activity']);
+    assert.deepEqual(await sample.locator('.plays li', {hasText: 'Nora, Theo, Jonah and Priya'}).locator('a.whose').evaluateAll(all => all.map(one => one.getAttribute('href'))), ['#/person/nora/activity', '#/person/theo/activity', '#/person/jonah/activity', '#/person/priya/activity']);
     await name.focus(); await sample.keyboard.press('Enter'); await sample.waitForURL(/#\/person\/theo\/activity$/); await sample.locator('h1', {hasText: 'Theo'}).waitFor(); await at('/activity'); await sample.locator('ul.now li', {hasText: 'Percy Jackson and the Olympians'}).locator('a.face').click(); await sample.waitForURL(/#\/person\/nora\/activity$/);}
   // Filtered to one person, every line is theirs: neither the badge nor the name.
   await at('/person/nora/activity'); await sample.locator('.plays li').first().waitFor(); assert.equal(await sample.locator('.whose-badge, .whose, .face').count(), 0);
@@ -4219,11 +4219,11 @@ await nobody.getByText('It signs in as Ada Two in a few seconds.', {exact: true}
   // (g) A title added to a watchlist in an app, and one taken off, are lines of their own, with the device.
   // (Nora's own iPhone, said in short without their name: learned:D-AC-3.)
   await sample.locator('.plays li', {hasText: 'added to watchlist'}).filter({hasText: 'Streamyfin · iPhone'}).first().waitFor(); assert.equal(await sample.locator('.plays .on-device').evaluateAll(lines => lines.filter(line => [...line.querySelectorAll('.unseen')].reduce((text, node) => text.replace(node.textContent, ''), line.innerText).includes('Nora’s')).length), 0, 'their possessive dropped'); await sample.locator('.plays li', {hasText: 'took off watchlist'}).waitFor();
-  // (h) Five people signed in to one app within two minutes are one line: "Signed in", who (two names and how many more), then
+  // (h) Everyone (four people) signed in to one app within two minutes is one line: "Signed in", who (every name, up to four), then
   // the app and platform and where, as a play's lines go, at a day and time; each other app is a line of its own. Its picture slot
   // is a title's, so the words line up, and no line has a dot on its own.
-  const shared = sample.locator('.plays li', {hasText: 'Signed in'}).filter({hasText: 'Nora, Theo and 3 others'});
-  await shared.waitFor(); assert.equal(await shared.locator('small').first().textContent(), 'Nora, Theo and 3 others'); assert.match(await shared.locator('.on-device').textContent(), /^Jellyfin Web · Firefox/);
+  const shared = sample.locator('.plays li', {hasText: 'Signed in'}).filter({hasText: 'Nora, Theo, Jonah and Priya'});
+  await shared.waitFor(); assert.equal(await shared.locator('small').first().textContent(), 'Nora, Theo, Jonah and Priya'); assert.match(await shared.locator('.on-device').textContent(), /^Jellyfin Web · Firefox/);
   assert.match(await shared.locator('time').textContent(), /^[A-Z][a-z]+day, \d{1,2}:\d\d/); assert.ok(await sample.locator('.plays li', {hasText: 'Signed in'}).count() > 1, 'other apps keep lines of their own');
   const slots = await sample.locator('.plays .thumb').evaluateAll(thumbs => thumbs.map(thumb => {const box = (thumb.querySelector('.avatar, .posters span') ?? thumb).getBoundingClientRect(); return `${Math.round(box.width)}x${Math.round(box.height)}`;}));
   assert.equal(new Set(slots.map(slot => slot.split('x')[0])).size, 1, slots.join(' '));
@@ -4238,12 +4238,12 @@ await nobody.getByText('It signs in as Ada Two in a few seconds.', {exact: true}
   const byTitle = new Map(); for (const [title, art] of drawn) {assert.ok(!byTitle.has(title) || byTitle.get(title) === art, title); byTitle.set(title, art);}
   assert.ok(byTitle.size > 1 && new Set(byTitle.values()).size === byTitle.size, [...byTitle.keys()].join(', '));
   // Filtered to a group, the shared sign-in names only its people.
-  await at('/group/friends/activity'); await sample.locator('.plays li', {hasText: 'Signed in'}).filter({hasText: 'Jonah and Priya'}).waitFor(); assert.equal(await sample.getByText(/and 3 others/).count(), 0);
+  await at('/group/friends/activity'); await sample.locator('.plays li', {hasText: 'Signed in'}).filter({hasText: 'Jonah and Priya'}).waitFor(); assert.equal(await sample.getByText(/Nora, Theo, Jonah and Priya/).count(), 0);
   // A group of two still says whose each line is.
   assert.ok(await sample.locator('.plays .whose-badge').count() > 0 && await sample.locator('.plays .whose').count() > 0);
   // (c) Hub, Status has the sections the real page has, in the same order, the Refresh address among them; General holds Advanced.
   await at('/hub/status'); await sample.getByRole('heading', {name: 'Background work'}).waitFor(); assert.deepEqual(await generalHeads(sample), realGeneral); await snap('hub-health');
-  await openWork(sample); await sample.locator('.job', {hasText: 'Daily rows'}).getByText(/5 of 5 picked today/).waitFor(); await at('/hub/status'); await openServer(sample, 'Refresh address'); assert.equal(await sample.getByLabel('Address to call when Home changes').inputValue(), 'https://refresher.miraclx.workers.dev/ping/our-place');
+  await openWork(sample); await sample.locator('.job', {hasText: 'Daily rows'}).getByText(/4 of 4 picked today/).waitFor(); await at('/hub/status'); await openServer(sample, 'Refresh address'); assert.equal(await sample.getByLabel('Address to call when Home changes').inputValue(), 'https://refresher.miraclx.workers.dev/ping/our-place');
   await at('/hub/general'); const doors = sample.locator('section', {has: sample.getByRole('heading', {name: 'Advanced'})}); await doors.getByRole('button', {name: 'Show'}).click(); await doors.getByLabel('Your password').fill('anything'); await doors.getByRole('button', {name: 'Show'}).click(); await doors.getByRole('heading', {name: 'People'}).waitFor();
   // A link to a made-up address says so instead of opening it.
   await doors.getByRole('link', {name: 'Open AIOStreams'}).click(); await said('Preview: this opens another site on a real hub'); assert.equal(context.pages().length, 1);
@@ -4269,7 +4269,7 @@ await nobody.getByText('It signs in as Ada Two in a few seconds.', {exact: true}
   // The preview's circle, Living room (scripts/record-sample.mjs, circle): on Theo's Connect, the three sections in order, and the circle's
   // TVs on its own card: the one on Theo offers Switch profile, never Sign out (learned:D-UI-3), and it goes to choosing who's watching,
   // as the circle's sheet then shows. With all his sign-ins used this week, nothing is folded.
-  assert.deepEqual(await sample.locator('.connect-page .section-head h2').allTextContents(), ['Getting into the apps', 'Theo’s profile circles', 'Theo’s sign-ins']);
+  assert.deepEqual(await sample.locator('.connect-page .section-head h2').allTextContents(), ['Getting into the apps', 'Theo’s circles', 'Theo’s sign-ins']);
   assert.equal(await sample.locator('.own-devices .fold-row').count(), 0); assert.equal(await sample.locator('.own-devices li', {hasText: 'Lounge TV'}).count(), 0);
   const roomCard = sample.locator('.circle-cards > li', {hasText: 'Living room'});
   const lounge = roomCard.locator('.card-tvs li', {hasText: 'Lounge TV'}); await lounge.getByText('AIOStreams · On Theo now', {exact: true}).waitFor(); await roomCard.locator('.card-tvs li', {hasText: 'Bedroom TV'}).getByText('AIOStreams · Not on Theo yet', {exact: true}).waitFor();
@@ -4312,15 +4312,17 @@ await nobody.getByText('It signs in as Ada Two in a few seconds.', {exact: true}
   // The other way round: what the manager changes shows on the person's own page. Theo's name, and Priya allowed to change playback.
   await at('/person/theo/settings'); await sample.getByLabel('Name', {exact: true}).fill('Theodore'); await sample.getByLabel('Name', {exact: true}).press('Enter'); await said('Renamed'); await sample.waitForTimeout(700);
   await sample.goto(`${BASE}/?sample#/join/sample-theo`); await throughGate('Theodore'); await sample.getByRole('heading', {name: 'Theodore', exact: true}).waitFor(); await sample.getByRole('button', {name: 'Back to manager'}).click(); await sample.getByText('Add someone to Family').waitFor();
-  // Someone who has not joined: their link asks whoever opens it to choose the password, as on a real hub. Here any will do: they
-  // are in, as joined as anyone, with their own Passkeys to add to (listed as if this device had made one).
-  await sample.goto(`${BASE}/?sample#/join/sample-keji`); await sample.getByText('Nobody has used this link yet. Choose a password for Keji’s page.', {exact: false}).waitFor(); await throughGate('Keji');
-  await sample.goto(`${BASE}/?sample#/me/you`); await sample.getByRole('heading', {name: 'Passkeys'}).waitFor(); await sample.locator('li', {hasText: 'Add a passkey'}).getByRole('button', {name: 'Add'}).click(); await said('Passkey added'); assert.equal(await sample.locator('.accounts li', {hasText: /Added \d{4}-/}).count(), 1);
-  await sample.waitForTimeout(400); await sample.getByRole('button', {name: 'Back to manager'}).click(); await sample.getByText('Add someone to Family').waitFor(); assert.equal(await sample.locator('.people li', {hasText: 'Keji'}).getByText('Hasn’t joined yet').count(), 0);
-  await sample.locator('.people li', {hasText: 'Keji'}).locator('.person-text small').filter({hasText: /^Nothing watched yet/}).waitFor();
-  // People and groups added, moved and removed.
+  // People and groups added, moved and removed. Someone added has not joined: their link asks whoever opens it to choose the password,
+  // as on a real hub. Here any will do: they are in, as joined as anyone, with their own Passkeys to add to (listed as if this device
+  // had made one).
   await at('/'); await sample.getByText('Add someone to Friends').click(); await sample.getByLabel('Their name').fill('Femi'); await sample.getByRole('button', {name: 'Add and get link'}).click(); await sample.getByRole('heading', {name: 'Femi', exact: true}).waitFor(); await sample.locator('.share-text code').filter({hasText: '#/join/sample-'}).waitFor(); const femiAt = new URL(sample.url()).hash.slice(1); assert.match(femiAt, /^\/person\/[a-z2-9]{6}\/settings$/, 'her page is at her id, a short code');
-  await sample.getByLabel('Group', {exact: true}).selectOption('family'); await said('Moved'); await sample.waitForTimeout(700); await at('/'); assert.deepEqual(await sample.locator('.group').first().locator('.person-text strong').allTextContents(), ['Femi', 'Keji', 'Nora', 'Theodore', 'Add someone to Family'], 'moved in, she takes her place A to Z (learned:D-PE-6)');
+  const femiLink = /#\/join\/sample-[\w-]+/.exec(await sample.locator('.share-text code').filter({hasText: '#/join/sample-'}).textContent())[0];
+  await sample.goto(`${BASE}/?sample${femiLink}`); await sample.getByText('Nobody has used this link yet. Choose a password for Femi’s page.', {exact: false}).waitFor(); await throughGate('Femi');
+  await sample.goto(`${BASE}/?sample#/me/you`); await sample.getByRole('heading', {name: 'Passkeys'}).waitFor(); await sample.locator('li', {hasText: 'Add a passkey'}).getByRole('button', {name: 'Add'}).click(); await said('Passkey added'); assert.equal(await sample.locator('.accounts li', {hasText: /Added \d{4}-/}).count(), 1);
+  await sample.waitForTimeout(400); await sample.getByRole('button', {name: 'Back to manager'}).click(); await sample.getByText('Add someone to Family').waitFor(); assert.equal(await sample.locator('.people li', {hasText: 'Femi'}).getByText('Hasn’t joined yet').count(), 0);
+  await sample.locator('.people li', {hasText: 'Femi'}).locator('.person-text small').filter({hasText: /^Joined · no app yet$/}).waitFor();
+  await at(femiAt);
+  await sample.getByLabel('Group', {exact: true}).selectOption('family'); await said('Moved'); await sample.waitForTimeout(700); await at('/'); assert.deepEqual(await sample.locator('.group').first().locator('.person-text strong').allTextContents(), ['Femi', 'Nora', 'Theodore', 'Add someone to Family'], 'moved in, she takes her place A to Z (learned:D-PE-6)');
   await at(femiAt); await sample.getByRole('button', {name: 'Remove Femi'}).click(); await sample.getByRole('dialog').getByRole('button', {name: 'Remove'}).click(); await said('Femi removed'); await sample.waitForTimeout(700);
   // The manager's account: a passkey added as if this device had made one, recovery codes, the hub's address to call changed.
   await at('/account'); await sample.locator('li', {hasText: 'Add a passkey'}).getByRole('button', {name: 'Add'}).click(); await said('Passkey added'); assert.equal(await sample.locator('.accounts li', {hasText: /Added \d{4}-/}).count(), 2);
@@ -4329,7 +4331,7 @@ await nobody.getByText('It signs in as Ada Two in a few seconds.', {exact: true}
   // Signing out really signs out, here; any password signs back in to the same hub.
   await at('/account'); await sample.getByRole('button', {name: 'Sign out', exact: true}).click(); await sample.getByRole('heading', {name: 'Sign in'}).waitFor(); await sample.locator('.preview-bar').waitFor();
   await sample.getByLabel('Hub code').fill('k7m2x9'); await sample.getByLabel('Password').fill('anything'); await sample.getByRole('button', {name: 'Sign in', exact: true}).click(); await sample.getByText('Add someone to Family').waitFor();
-  assert.deepEqual(await sample.locator('.group').first().locator('.person-text strong').allTextContents(), ['Keji', 'Nora', 'Theodore', 'Add someone to Family']);
+  assert.deepEqual(await sample.locator('.group').first().locator('.person-text strong').allTextContents(), ['Nora', 'Theodore', 'Add someone to Family']);
   // Passkeys in the preview, where no device can be asked: with one already there nothing is offered; with none, signing in with
   // a password offers one, adding it lists one as if this device had made it, and "Use a passkey" signs in.
   assert.equal(await sample.locator('.notice.offer').count(), 0); await at('/account');
@@ -4374,7 +4376,7 @@ await nobody.getByText('It signs in as Ada Two in a few seconds.', {exact: true}
   await sample.locator('.preview-bar').getByRole('button', {name: 'Reset'}).click(); await sample.locator('.people .person-text strong', {hasText: /^Theo$/}).waitFor(); assert.equal(await sample.locator('.people .person-text strong', {hasText: 'Theodore'}).count(), 0);
   await at('/person/theo'); assert.equal(await rowSwitch('Trending Movies').getAttribute('aria-checked'), 'true'); await at('/person/theo/accounts'); await sample.locator('.who', {hasText: 'Not connected'}).first().waitFor();
   // Every page a visitor can reach opens, as the manager and as a person, with nothing left unanswered.
-  for (const hash of ['/hub', '/hub/playback', '/group/family', '/group/friends/playback', '/group/friends/sources', '/group/friends/activity', '/group/friends/settings', ...['nora', 'theo', 'keji', 'jonah', 'priya'].flatMap(id => ['', '/playback', '/sources', '/activity', '/connect', '/accounts', '/settings'].map(tab => `/person/${id}${tab}`))]) {await at(hash); await sample.locator('main h1').first().waitFor(); await sample.waitForTimeout(120);}
+  for (const hash of ['/hub', '/hub/playback', '/group/family', '/group/friends/playback', '/group/friends/sources', '/group/friends/activity', '/group/friends/settings', ...['nora', 'theo', 'jonah', 'priya'].flatMap(id => ['', '/playback', '/sources', '/activity', '/connect', '/accounts', '/settings'].map(tab => `/person/${id}${tab}`))]) {await at(hash); await sample.locator('main h1').first().waitFor(); await sample.waitForTimeout(120);}
   for (const [id, name] of [['nora', 'Nora'], ['jonah', 'Jonah'], ['priya', 'Priya']]) {await sample.goto(`${BASE}/?sample#/join/sample-${id}`); await throughGate(name); for (const tab of ['playback', 'connect', 'accounts', 'activity', 'you', 'home']) {await sample.goto(`${BASE}/?sample#/me/${tab}`); await sample.locator('.tabs').waitFor(); await sample.waitForTimeout(250);}
     // Their own Home points to Playback only if they can see it (Priya cannot).
     await sample.locator('.for-you-set .kinds-head', {hasText: /^Kinds of pick/}).waitFor(); assert.deepEqual(await sample.locator('.home-hint a').evaluateAll(links => links.map(link => link.getAttribute('href'))), id === 'priya' ? [] : ['#/me/playback'], id);

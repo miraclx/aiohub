@@ -6,7 +6,7 @@ From nothing to a hub with its first person in it, then keeping it up to date, a
 
 ## Before you start
 
-AIOHub runs as one Cloudflare Worker with a D1 database, and fits Cloudflare’s Free plan. You need:
+AIOHub runs as one Cloudflare Worker with a D1 database, and runs comfortably on Cloudflare’s Free plan. You need:
 
 - **A Cloudflare account.** The Free plan is enough for a household: see [What it costs](#what-it-costs).
 - **A GitHub or GitLab account** for the Deploy button, or **Node 22 or newer** to set it up from a terminal.
@@ -66,7 +66,7 @@ It keeps the two secrets in `.instance.json` in that folder. **Back that file up
 Open the one-time link. The site takes you through six short steps:
 
 1. **Create your hub.** Choose a password. The site makes a hub code for you. You sign in with the two together, so save both.
-2. **Choose your servers.** Your hub needs a **Home and posters** server (AIOMetadata) and a **Streams** server (AIOStreams). See
+2. **Choose your servers.** Your hub needs a **Home server** (AIOMetadata) and a **Stream server** (AIOStreams). See
    [Choose your servers](#choose-your-servers), below.
 3. **Which account do your streams come from?** Paste a debrid key. The people you add never see it, and more can be added later
    under **Hub → Sources**.
@@ -139,7 +139,7 @@ A `workers.dev` address works, and Cloudflare means it for personal projects. If
 to the Worker under Settings, Domains and Routes. Do it before you invite people: the server address they type into their apps
 includes it.
 
-- *If a player app can’t reach the `workers.dev` address at all*, a domain of your own is the fix. Cloudflare checks requests to
+- *If an app can’t reach the `workers.dev` address at all*, a domain of your own is the fix. Cloudflare checks requests to
   `workers.dev` before they reach the Worker, and that check can’t be turned off there.
 
 ## Keep it up to date
@@ -178,7 +178,7 @@ Cloudflare then builds and deploys by itself. Next time, only the last two lines
 
 ## What it costs
 
-Nothing, for a household. AIOHub is built for Cloudflare’s Free plan. You still pay for your debrid account, as before.
+Nothing, for a household. AIOHub runs comfortably on Cloudflare’s Free plan. You still pay for your debrid account, as before.
 
 The Free plan allows 100,000 requests a day, and its database allows 5,000,000 rows read and 100,000 written a day. On the author’s hub of
 12 people, the busiest day measured used about a quarter of the day’s requests. Worked out from there:

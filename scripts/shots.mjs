@@ -57,7 +57,7 @@ export const SHOTS = [
   // A daily row opened, down to Keep and the first two other options.
   {name: 'daily-row', steps: then(as('nora', 'home', {invite: true}), page => page.locator('.rows .row[data-place]').first().locator('.row-open').click()), ready: 'dialog[open]', crop: 'dialog[open] .sheet-body', to: 'dialog[open] ul.options > li:nth-child(2)', above: 0, below: 6, member: true, size: 'tall'},
   {name: 'activity', steps: open('/activity'), ready: 'ul.now li', crop: '.app', from: page => page.locator('main h2', {hasText: 'Watching now'}), to: 'ul.now', themes: ['dark', 'light'], size: 'desktop'},
-  // After the hub moved Home by itself: the Home and posters card alone.
+  // After the hub moved Home by itself: the Home server card alone.
   {name: 'failover', steps: open('/hub/status'), crop: '.card.server-list.home', above: 12, below: 12, themes: ['dark', 'light'], size: 'desktop'},
   {name: 'servers', steps: open('/hub/status'), crop: 'section.servers', above: 16, themes: ['dark', 'light'], size: 'desktop'},
   // The manager's Home editor for one person: the heading down to the fifth row.
@@ -68,7 +68,7 @@ export const SHOTS = [
   {name: 'today', steps: then(open('/hub/status'), click('Show everyone, apps and the budget')), crop: '.card.today', to: page => page.locator('.card.today h4', {hasText: 'By person'}).locator('xpath=following-sibling::ul[1]'), above: 12, below: 12, size: 'desktop'},
   {name: 'needs-a-look', steps: open('/'), ready: '.card.needs', crop: '.card.needs', above: 12, below: 12, size: 'desktop'},
   {name: 'notifications', steps: then(open('/hub/status'), click('Change', 'section.notifications')), crop: 'section.notifications', above: 12, size: 'phone'},
-  {name: 'invite', steps: open('/person/keji/settings'), ready: '.qr canvas, .qr svg', crop: page => page.locator('.card', {has: page.locator('.qr')}).first(), from: page => page.locator('main :is(h2, h3)', {hasText: /^Invite$/}).first(), above: 12, size: 'phone'},
+  {name: 'invite', steps: open('/person/priya/settings'), ready: '.qr canvas, .qr svg', crop: page => page.locator('.card', {has: page.locator('.qr')}).first(), from: page => page.locator('main :is(h2, h3)', {hasText: /^Invite$/}).first(), above: 12, size: 'phone'},
   {name: 'setup', steps: async page => {
     await at(page, '/account'); await page.getByRole('button', {name: 'Delete', exact: true}).click(); await page.getByRole('dialog').getByLabel('Password').fill('anything');
     await page.getByRole('button', {name: 'Delete everything'}).click(); await page.getByRole('heading', {name: 'Sign in'}).waitFor();
