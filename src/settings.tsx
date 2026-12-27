@@ -293,7 +293,7 @@ export function SourcesEditor({hub, resolved: {values, from}, scope, set, reset,
     {ask && <Confirm title={ask.title} body={ask.body} action={ask.action} onYes={() => {const yes = ask.yes; setAsk(null); yes();}} onClose={() => setAsk(null)}/>}
     <div className="section-head"><div><h2>Sources</h2><p className="muted">Where streams come from and how they are listed.</p></div></div>
     {scope.level === 'hub' && <><h3 className="sub first">Debrid accounts</h3>
-      <ul className="accounts">{hub.services.map(item => {const users = heldBy(hub, values.debrid, item); return <li key={item}><div><h3>{item}</h3><p>{(names => names ? `Used by ${names}.` : 'No group uses it.')(hub.groups.filter(group => (group.settings.debrid ?? hub.defaults.debrid) === item).map(group => group.name).join(', '))}</p>
+      <ul className="accounts">{hub.services.map(item => {const users = heldBy(hub, values.debrid, item); return <li key={item} className="debrid"><div><h3>{item}</h3><p>{(names => names ? `Used by ${names}.` : 'No group uses it.')(hub.groups.filter(group => (group.settings.debrid ?? hub.defaults.debrid) === item).map(group => group.name).join(', '))}</p>
         {/* Why Disconnect is greyed, said where it can be read, not only in a tooltip. */}
         {hub.services.length > 1 && users && <p className="muted small">To disconnect it, pick another account for {users} first.</p>}
         {/* Real-Debrid lets an account stream to one IP at a time; the hub leaves AIOStreams' proxy setting alone, so one set there stays. */}

@@ -11,6 +11,8 @@ Newest first. Dates are the commit dates on `main`.
   in each answer; it shows only when it happened. Lookups are counted from the day your hub gets this, so until 30 days have passed
   the list says over it when each count began, such as “Plays since 25 Dec · lookups since 28 Dec”. “Offered on” is gone: had
   streams says the same, lookup by lookup. learned:D-AD-5.
+- On a phone, each connected debrid account under **Hub → Sources** now reads across the whole width, with Replace key and
+  Disconnect on a line under it, to the right, where its notes were squeezed into a narrow column beside them.
 - **One way to add to a list.** Every list you add to now ends in the same dashed **+** button that opens its form right where it
   is: **+ New group** and **+ New circle** on People, **+ Add a pack source** under Avatar packs, **+ Add a server** under each server
   list, **+ Add a source by link** under Stream sources and **+ Add a list by link** in Add a row. Cancel or Escape closes it. If something

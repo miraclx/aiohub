@@ -874,6 +874,13 @@ await owner.goto(BASE + '/#/hub'); await owner.locator('.rows .row').first().wai
     const [fill, text] = await owner.locator('.addons li', {hasText: 'Torrentio'}).evaluate(row => [getComputedStyle(row.querySelector('.weight')).zIndex, getComputedStyle(row).isolation]);
     assert.deepEqual([fill, text], ['-1', 'isolate']);
     await owner.locator('.found-how', {hasText: 'How these are counted, for everyone in the hub together.'}).waitFor(); await shot(owner, '5s-source-counts');
+    // On a phone, a connected debrid account's name and notes take the whole width, its buttons on a line under them, to the right.
+    {
+      const wide = owner.viewportSize(); await owner.setViewportSize({width: 390, height: 844});
+      const [text, button, row] = await owner.locator('ul.accounts li.debrid').first().evaluate(li => [li.querySelector(':scope > div'), [...li.querySelectorAll(':scope > button')].at(-1), li].map(el => el.getBoundingClientRect()).map(({top, bottom, left, right}) => ({top, bottom, left, right})));
+      assert.ok(button.top >= text.bottom, 'the buttons sit under the text'); assert.ok(text.right - text.left > (row.right - row.left) * 0.8, 'the text takes the row'); assert.ok(row.right - button.right < 40, 'the last button sits at the right');
+      await owner.setViewportSize(wide);
+    }
     // On the hub as it is: switched off, the card with the most plays keeps its place under the finger and loses its fill and counts;
     // switched on again, they come back.
     await owner.unroute('**/api/state'); await owner.unroute('**/api/addon-name*'); await owner.reload(); await owner.locator('.addons li .found').first().waitFor();
