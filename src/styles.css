@@ -87,8 +87,7 @@ main { display: block; }
 .circle-pick { padding: 16px; display: grid; gap: 10px; }
 .circle-pick h3 { font-size: 15px; }
 .circle-pick p { color: var(--muted); font-size: 14px; margin-top: 2px; }
-.circle-pick .show-pick { width: 100%; }
-.circle-pick-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.circle-pick .show-pick, .add-form .show-pick { width: 100%; }
 .show-pick .show-actions { flex: 1 0 100%; display: flex; gap: 8px; }
 /* The pick's own action (Picker, actions) looks as a primary button does elsewhere, not as the pick's small buttons. */
 .show-pick .show-actions button.primary { height: auto; min-height: var(--tap); padding: 0 18px; border-radius: 12px; font-size: 16px; font-weight: 650; background: var(--accent); color: var(--accent-ink); }
@@ -140,9 +139,14 @@ img.avatar { object-fit: cover; }
 .add-form .field-row { margin-top: 0; }
 .add-form > label { margin-bottom: -4px; }
 .add-form > select { width: 100%; }
+/* In a sheet (a form where people are picked), the sheet is its edge and its header its name. */
+.add-form.in-sheet { margin-top: 0; padding: 0; border: 0; border-radius: 0; gap: 12px; }
+.add-form.in-sheet .add-lead { margin: 0; }
 .add-said { margin: 0; color: var(--danger); font-size: 14px; }
-.add-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 2px; }
+.add-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 2px; }
 .add-actions button { min-width: 96px; }
+/* Two ways to finish beside Cancel (a circle's Send invite and Add now): sized to their words, so the three keep to one line on a phone. */
+.add-actions:has(> :nth-child(3)) button { min-width: 0; }
 /* Signing out undoes itself; only what can't be undone is red. */
 .signout { margin-top: 36px; }
 /* Leave this hub, on a person's own page, and Sign out just under it. Someone who left: their page's line, and Bring back beside the manager's. */
@@ -614,8 +618,6 @@ button.from.own:hover { text-decoration: underline; }
 .todo a span:last-child { display: grid; }
 
 /* sources */
-.connect { display: flex; gap: 8px; width: 100%; align-items: center; }
-.connect input { flex: 1; min-height: var(--tap) !important; min-width: 0; }
 .addons { list-style: none; margin: 0 0 12px; padding: 0; }
 .addons li { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 10px 0; }
 .addons li + li { border-top: 1px solid var(--line); }
@@ -721,7 +723,6 @@ button.from.own:hover { text-decoration: underline; }
 @media (max-width: 480px) {
   .share { flex-direction: column; align-items: flex-start; }
   .setting input:not([type=range]), .setting select { max-width: 100%; }
-  .connect { flex-wrap: wrap; }
 }
 .folders input { min-height: 40px !important; border-color: transparent !important; background: transparent !important; font-weight: 600; padding: 0 8px !important; }
 .folders input:focus { background: var(--bg) !important; }

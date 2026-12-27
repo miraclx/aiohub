@@ -111,8 +111,9 @@ stay off. [How Home is made](how-home-is-made.md) says where every row’s title
   with ratings or an age rating.
 - **Skip buttons** for intros, recaps and credits: one switch for the whole hub.
 
-**Hub → Sources** holds the debrid accounts, and you can add several. To put a group or a person on a different one, choose it under
-**Debrid account** on their own **Sources** tab. Nobody else sees the keys.
+**Hub → Sources** holds the debrid accounts, and you can add several: **+ Connect a debrid account**, under the list, asks for the
+service and its API key, with a link to sign up. To put a group or a person on a different one, choose it under **Debrid account** on
+their own **Sources** tab. Nobody else sees the keys.
 
 **Stream sources** are the addons searched for streams. Switch each on or off for the hub, a group or a person, and add another with
 **+ Add a source by link**: paste its manifest link. A custom source is named by its manifest’s `name` (such as Pithos) and shows its manifest’s description, or its

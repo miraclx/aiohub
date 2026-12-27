@@ -153,7 +153,7 @@ posters. It runs in your browser and saves nothing.
 - **Not affiliated.** AIOHub is an independent project. It is not part of, or endorsed by, AIOStreams, AIOMetadata,
   Jellyfin, Cloudflare, MDBList, any debrid service or any player app. It uses Trakt but is not endorsed or certified
   by Trakt. This product uses the TMDB API but is not endorsed or certified by TMDB.
-- **Referral links.** The “Get an account” links for TorBox and Real-Debrid in `src/data.ts` are the author’s referral
+- **Referral links.** The sign-up links for TorBox and Real-Debrid in `src/data.ts` (`signUp`) are the author’s referral
   links. Change or remove them in your repository if you prefer.
 - **Everything else,** from Strand’s dubs to Real-Debrid allowing one IP address at a time, is in
   [Good to know](docs/good-to-know.md).

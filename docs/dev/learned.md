@@ -3627,7 +3627,7 @@ notifications, GR the source graph, AD stream addons, TS the test suite, VR the 
 - Code: `src/data.ts` (deviceKind), `src/pages.tsx` (DeviceIcon, Connect, CircleSheet), `tests/browser.mjs` (deviceKind on real names)
 - Home: [features.md](features.md), Connect.
 
-### D-UI-6 Every list that grows ends in the same add: a dashed "+ …" that opens its form in place
+### D-UI-6 Every list that grows ends in the same add: a dashed "+ …" that opens its form, in place or, where people are picked, in a sheet
 - Decided: 27 Dec, by the owner ("the add should be the + greyed dash thing we established elsewhere", asking where else it differed).
 - Seen: the dashed wide button was only a CSS class (`.ghost.wide`) on two buttons, People's + New group and + New circle, each opening a
   sheet. Lists made after drew their own: Avatar packs an always-open "Add a source" card, Servers a small "Add a server" button opening a
@@ -3636,19 +3636,31 @@ notifications, GR the source graph, AD stream addons, TS the test suite, VR the 
   on Home).
 - Confidence: told by the owner; read from source.
 - Rule: a list people add to ends in AddRow (src/ui.tsx): one wide dashed button, "+ " and what it adds ("+ New group", "+ New circle",
-  "+ Add a pack source", "+ Add a server", "+ Add a source by link", "+ Add a list by link"), which opens its form where it is: the
-  form's name, what the add needs (the hint the page had), its fields, Cancel and its submit. Cancel or Escape closes it and puts focus
-  back on the button (Escape in a sheet closes the form alone). Added, it closes; refused, it stays open with the refusal in its own words
-  under the fields, never in a toast. Where an add can't be made, the button is not drawn: at the most avatar sources a hub can have,
-  the line that says so stands in its place; a server list with none in use has none (the first comes from the site's setup, and a
-  backup needs one to stand behind). No list starts with its form open: the only lists that can be empty are those, the manager's
-  circles (optional; People says how they are made) and avatar sources (emptied on purpose; the reset beside the heading brings the
-  gallery back), so an open form would only be in the way. Other shapes stay as they are on purpose: People's "+ Add someone to …" row
-  (a person is a row of the list), Activity's "+ Add" chip, a person's circles' split bar (two acts, + New circle and Join with a code
-  or Add to a circle), Home's "+ Add row" (a picker of many kinds, in a sheet) and Add a passkey (an offer for this device, not a form).
-  The browser test names every list with its button and checks it is AddRow's; no other page draws `ghost wide`.
-- Code: `src/ui.tsx` (AddRow), `src/pages.tsx` (CirclesAdmin, useNewCircle, PeoplePage, AvatarPacks, ServerList), `src/settings.tsx`
-  (SourcesEditor), `src/home.tsx` (HomeEditor), `src/styles.css` (.add-form), `tests/browser.mjs`
+  "+ Add a pack source", "+ Add a server", "+ Add a source by link", "+ Add a list by link", "+ Connect a debrid account", "+ Add or
+  invite from the hub"), which opens its form: the form's name, what the add needs (the hint the page had), its fields, Cancel and its
+  submit. A short form (a field or two and its button) opens where the button is; a form where people are picked opens in a sheet named
+  as the button is (`sheet`), the button staying where it was: of the lists here, only + New circle, whose people to tick make the form
+  tall. A circle's own "+ Add or invite from the hub", in its sheet, opens in place there (a sheet over a sheet would be one too many).
+  Cancel or Escape closes the form and puts focus back on the button (Escape closes the innermost thing open: a people pick's list inside
+  the form alone, a form in place in a sheet without the sheet). Added, it closes; refused, it stays open with the refusal in its own
+  words under the fields, never in a toast. A form with two ways to finish has the second beside its submit (`also`: a circle's Send
+  invite beside Add now, which is the hub manager's alone, learned:D-PE-8). Where an add can't be made, the button is not drawn: at the
+  most avatar sources a hub can have, the line that says so stands in its place; a server list with none in use has none (the first
+  comes from the site's setup, and a backup needs one to stand behind); with every debrid service connected, or everyone in the hub
+  in a circle already, there is nothing left to add. No list starts with its form open: the only lists that can be empty are those, the
+  manager's circles (optional; People says how they are made), avatar sources (emptied on purpose; the reset beside the heading brings the
+  gallery back) and debrid accounts (reached by no path in the site: setup connects the first and Disconnect is never offered on the
+  last; should a hub get there, the list says nothing plays until one is connected, above the closed button, as every list has it), so
+  an open form would only be in the way. Other shapes stay as they are on purpose: People's "+ Add someone to …" row (a person is a row
+  of the list), Activity's "+ Add" chip, a person's circles' split bar (two acts, + New circle and Join with a code or Add to a circle;
+  its New circle opens the same sheet's form, NewCircleSheet), Home's "+ Add row" (a picker of many kinds, in a sheet), a debrid
+  account's Replace key (a change to a row, not an add) and Add a passkey (an offer for this device, not a form). The browser test names
+  every list with its button and where its form opens, and checks it is AddRow's; no other page draws `ghost wide`.
+- Amended 27 Dec, by the owner (the in-place New circle was tall with its people to tick): one rule for where a form opens, by its size,
+  and the two adds still drawn their own way, the debrid accounts' always-open Connect row and a circle's always-open "Add or invite
+  from the hub" card, moved onto AddRow.
+- Code: `src/ui.tsx` (AddRow), `src/pages.tsx` (CirclesAdmin, useNewCircle, CircleSheet, PeoplePage, AvatarPacks, ServerList),
+  `src/settings.tsx` (SourcesEditor), `src/home.tsx` (HomeEditor), `src/styles.css` (.add-form), `tests/browser.mjs`
 - Home: [features.md](features.md).
 
 ## The source graph

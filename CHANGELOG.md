@@ -8,6 +8,9 @@ Newest first. Dates are the commit dates on `main`.
   is: **+ New group** and **+ New circle** on People, **+ Add a pack source** under Avatar packs, **+ Add a server** under each server
   list, **+ Add a source by link** under Stream sources and **+ Add a list by link** in Add a row. Cancel or Escape closes it. If something
   can’t be added, the form stays open and says why. learned:D-UI-6.
+- The same **+** now connects another debrid account under **Hub → Sources** (**+ Connect a debrid account**), and adds or invites
+  people from the hub inside a circle (**+ Add or invite from the hub**), each opening right there. **+ New circle** on People opens
+  in a sheet again, as you tick people in it: a short form opens in place, one where you pick people opens a sheet. learned:D-UI-6.
 - For whoever runs a hub: the one-time jobs that moved old ids to short codes and made every username clean have both run and are
   gone. The maintenance switch they used stays: `node scripts/down.mjs <your site> on` takes the hub down for a few minutes (apps are
   told to wait, the site says "Back in a minute"), and `off` brings it back. learned:D-PE-15.

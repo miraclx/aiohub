@@ -427,7 +427,7 @@ function CircleRow({circle, onOpen, showManage = true, under, tvs}: {circle: Cir
   </li>;
 }
 /* What a new circle is made from: its name and, for whoever runs the hub, who is in it from the start. People's + New circle (CirclesAdmin)
-   holds these in place; a person's own page, in a sheet (NewCircleSheet). `make` gives the new circle's id, or throws what went wrong. */
+   holds these in the shared add's sheet; a person's own page, in its own sheet (NewCircleSheet). `make` gives the new circle's id, or throws what went wrong. */
 function useNewCircle({hub, live, toast}: PageProps, manager: boolean, initialMembers: string[] = []) {
   const people = hub.people.filter(person => !person.left), start = () => initialMembers.filter(id => people.some(person => person.id === id));
   const [name, setName] = useState(''), [members, setMembers] = useState<string[]>(start);
@@ -498,16 +498,13 @@ function CircleSheet({page, circle, person, own = false, manager = false, onClos
   const candidates = canManage ? hub.people.filter(who => !who.left && !circle.members.some(member => member.id === who.id)) : [];
   const choices = candidates.map(who => ({id: who.id, name: personName(who, false), ...(who.avatar ? {avatar: who.avatar} : {})}));
   const cancelInvite = (invite: {id: string; name: string}) => act(live.call('DELETE', `${at}/invites/${encodeURIComponent(invite.id)}`), `Invitation for ${invite.name} canceled`);
-  const addOrInvite = (invite: boolean) => {
-    const chosen = picked.filter(id => candidates.some(who => who.id === id));
-    if (busy || !chosen.length) return;
-    setBusy(true);
-    void Promise.all(chosen.map(id => live.call('POST', invite ? `${at}/invites` : `${at}/members`, {person: id}))).then(async () => {
-      const names = chosen.map(id => hub.people.find(who => who.id === id)?.name ?? '').filter(Boolean);
-      await live.reload(); setPicked([]);
-      toast(invite ? `Invited ${names.length === 1 ? names[0] : `${names.length} people`}` : names.length === 1 ? `${names[0]} added to ${circle.name}` : `${names.length} people added to ${circle.name}`);
-    }, fail(toast)).finally(() => setBusy(false));
-  };
+  // From the shared add (AddRow): what was refused is thrown, for the form to say.
+  const chosen = picked.filter(id => candidates.some(who => who.id === id));
+  const addOrInvite = (invite: boolean) => Promise.all(chosen.map(id => live.call('POST', invite ? `${at}/invites` : `${at}/members`, {person: id}))).then(async () => {
+    const names = chosen.map(id => hub.people.find(who => who.id === id)?.name ?? '').filter(Boolean);
+    await live.reload();
+    toast(invite ? `Invited ${names.length === 1 ? names[0] : `${names.length} people`}` : names.length === 1 ? `${names[0]} added to ${circle.name}` : `${names.length} people added to ${circle.name}`);
+  });
   // (A circle the hub made needs no manager of its own: whoever runs the hub manages it. learned:D-PE-12)
   const managerCount = circle.members.filter(member => member.manager).length, lastManager = circle.owner !== '#hub' && managerCount <= 1;
   // Its TVs, for whoever manages it: who each is on now, Switch profile on one (it goes to choosing who’s watching, as the TV’s own
@@ -598,12 +595,12 @@ function CircleSheet({page, circle, person, own = false, manager = false, onClos
                 </div>}
               </div>
             </div>
-            {candidates.length > 0 && <div className="card circle-pick">
-              {/* Add now is the hub manager's alone (worker/api.ts, circle members): a circle manager asks with an invitation. */}
-              <div><h3>{manager ? 'Add or invite from the hub' : 'Invite from the hub'}</h3><p>{manager ? 'Pick people already in the hub. Add puts them in the circle now; Send invite asks them first.' : 'Pick people already in the hub. They join once they accept the invitation on their page.'}</p></div>
-              <PeoplePick people={choices} picked={picked.filter(id => candidates.some(who => who.id === id))} onChange={setPicked} label={manager ? 'People to add or invite' : 'People to invite'} none="Pick people"/>
-              <div className="circle-pick-actions">{manager && <button type="button" className="primary" disabled={busy || !picked.length} onClick={() => addOrInvite(false)}>Add now</button>}<button type="button" className={manager ? 'ghost' : 'primary'} disabled={busy || !picked.length} onClick={() => addOrInvite(true)}>Send invite</button></div>
-            </div>}
+            {/* The shared add, opened in place in this sheet (learned:D-UI-6). Add now is the hub manager's alone (worker/api.ts, circle
+                members): a circle manager asks with an invitation. Everyone in the hub in it already: nothing to add, so no button. */}
+            {candidates.length > 0 && <AddRow label={manager ? 'Add or invite from the hub' : 'Invite from the hub'} hint={manager ? 'Pick people already in the hub. Add puts them in the circle now; Send invite asks them first.' : 'Pick people already in the hub. They join once they accept the invitation on their page.'}
+              submit={manager ? 'Add now' : 'Send invite'} also={manager ? {label: 'Send invite', onAdd: () => addOrInvite(true)} : undefined} ready={!!chosen.length} onAdd={() => addOrInvite(!manager)} onClose={() => setPicked([])}>
+              <PeoplePick people={choices} picked={chosen} onChange={setPicked} label={manager ? 'People to add or invite' : 'People to invite'} none="Pick people"/>
+            </AddRow>}
             {invites.length > 0 && <div className="card settings">
               {invites.map(waiting => <Setting key={waiting.id} title={waiting.name} hint="Invitation waiting on their page.">
                 <button type="button" className="ghost small" disabled={busy} aria-label={`Cancel invitation for ${waiting.name}`} onClick={() => cancelInvite(waiting)}>Cancel</button>
@@ -645,8 +642,8 @@ function CirclesAdmin({page}: {page: PageProps}) {
     <div className="group-head"><h2>Profile circles</h2><span className="group-links">{circles.length > 1 && <button type="button" className="link" onClick={() => setReordering(true)}>Reorder circles</button>}<span className="muted small">{circles.length ? `${circles.length} ${circles.length === 1 ? 'circle' : 'circles'}` : 'None yet'}</span></span></div>
     {circles.length ? <ul className="accounts">{circles.map(circle => <CircleRow key={circle.id} circle={circle} showManage={false} onOpen={() => setOpenId(circle.id)}/>)}</ul>
       : <p className="muted small circles-none">People make their own circles from Connect. You can make one here for a shared device or app sign-in.</p>}
-    {/* Made, it opens, for its login and its people. */}
-    <AddRow label="New circle" hint={making.lead} submit="Make circle" busyLabel="Making…" ready={making.ready} onAdd={() => making.make().then(setOpenId)} onClose={making.clear}>{making.fields}</AddRow>
+    {/* People are picked in it, so it opens in a sheet (learned:D-UI-6). Made, the circle opens, for its login and its people. */}
+    <AddRow sheet label="New circle" hint={making.lead} submit="Make circle" busyLabel="Making…" ready={making.ready} onAdd={() => making.make().then(setOpenId)} onClose={making.clear}>{making.fields}</AddRow>
     {open && <CircleSheet key={open.id} page={page} circle={open} manager onClose={() => setOpenId(null)}/>}
     {reordering && <Sheet title="Reorder circles" onClose={() => setReordering(false)}>
       <p className="muted small">Drag a circle to where it should be. This is the order on every Connect page.</p>

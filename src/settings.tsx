@@ -290,11 +290,18 @@ export function SourcesEditor({hub, resolved: {values, from}, scope, set, reset,
           ? <form className="field-row narrow" onSubmit={event => {event.preventDefault(); service_('PUT', item, {key: fresh}, `${item} key replaced`); setReplacing(''); setFresh('');}}><input type="password" aria-label={`New ${item} key`} placeholder="New API key" autoComplete="off" autoFocus value={fresh} onChange={event => setFresh(event.target.value)}/><button className="ghost small" disabled={!fresh.trim()}>Save</button></form>
           : <button type="button" className="ghost small" onClick={() => {setReplacing(item); setFresh('');}}>Replace key</button>}
         {hub.services.length > 1 && <button type="button" className="ghost small" disabled={!!users} onClick={() => setAsk({title: `Disconnect ${item}?`, body: `Its key leaves the hub, and nothing plays from ${item} until it is connected again.`, action: 'Disconnect', yes: () => service_('DELETE', item, undefined, `${item} disconnected`)})}>Disconnect</button>}</li>;})}
-        {!!free.length && <li><form className="connect" onSubmit={event => {event.preventDefault(); const name = service || free[0]; service_('PUT', name, {key}, `${name} connected`); setKey(''); setService('');}}>
-          <select aria-label="Service" value={service || free[0]} onChange={event => setService(event.target.value)}>{free.map(item => <option key={item}>{item}</option>)}</select>
-          <input type="password" aria-label="API key" placeholder="API key" autoComplete="off" value={key} onChange={event => setKey(event.target.value)}/>
-          <button className="ghost small" disabled={!key.trim()}>Connect</button><a className="link small" href={signUp[service || free[0]]} target="_blank" rel="noreferrer">Get an account</a></form></li>}
-      </ul></>}
+        {/* None: the site's setup connects the first and Disconnect is never offered on the last, so this is for a hub left that way
+            some other way. Said in the list, with the add closed under it as on every list (learned:D-UI-6). */}
+        {!hub.services.length && <li><p>No debrid account is connected, so nothing plays. Connect one below.</p></li>}
+      </ul>
+      {/* The shared add, opened in place (learned:D-UI-6): the services not connected yet, and the key. With every one connected there
+          is nothing to add, so no button. A refusal is said in the form. */}
+      {!!free.length && (picked => <AddRow label="Connect a debrid account" hint="Pick the service and paste the API key from your account there." submit="Connect" busyLabel="Connecting…" ready={!!key.trim()}
+        onClose={() => {setKey(''); setService('');}} onAdd={() => live.call('PUT', `/api/services/${encodeURIComponent(picked)}`, {key: key.trim()}).then(() => {toast(`${picked} connected`); live.apps(); return live.reload();})}>
+        <label htmlFor="debrid-service">Service</label><select id="debrid-service" value={picked} onChange={event => setService(event.target.value)}>{free.map(item => <option key={item}>{item}</option>)}</select>
+        <label htmlFor="debrid-key">API key</label><input id="debrid-key" type="password" placeholder="API key" autoComplete="off" value={key} onChange={event => setKey(event.target.value)}/>
+        <p className="muted small">No {picked} account yet? <a className="link" href={signUp[picked]} target="_blank" rel="noreferrer">Get one here</a>{picked === 'TorBox' || picked === 'Real-Debrid' ? ' (a referral link: it supports whoever runs this site).' : '.'}</p>
+      </AddRow>)(free.includes(service) ? service : free[0])}</>}
     <div className={`card settings${scope.level === 'hub' ? ' gap' : ''}`}>
       <Setting title="Debrid account" hint={scope.level === 'hub' ? 'The one new groups use.' : 'Which connected account plays the streams.'} {...line('debrid')}>
         {hub.services.length > 1 ? <Segments label="Debrid account" value={values.debrid} onChange={value => set('debrid', value)} options={hub.services.map(item => ({value: item, label: item}))}/> : <span className="pill">{values.debrid}</span>}</Setting>

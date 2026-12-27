@@ -184,18 +184,22 @@ export function NameField({value, label, onSave, maxLength}: {value: string; lab
   const commit = () => {const next = text.trim(); if (next && next !== value) onSave(next); else setText(value);};
   return <input aria-label={label} value={text} maxLength={maxLength} onChange={event => setText(event.target.value)} onBlur={commit} onKeyDown={event => {if (event.key === 'Enter') event.currentTarget.blur();}} autoComplete="off"/>;
 }
-/* The one way a list grows (learned:D-UI-6): a wide dashed "+ Add …" at its foot, which opens its form right there. The form holds
-   its name, what it says (`hint`), its fields, a message when an add fails, and Cancel beside its submit. Cancel and Escape close it, and put
-   focus back on the button. `onAdd` does the work: once it is done the form closes (and `onClose` clears its fields); if it throws, the
-   form stays open with what went wrong, in its own words, under the fields. `children` may be a function given `run`, for a form with
-   more than one way to add (Servers: a public server picked, or an address pasted). */
+/* The one way a list grows (learned:D-UI-6): a wide dashed "+ Add …" at its foot, which opens its form. A short form (a field or two and
+   its button) opens right there; one where people are picked (`sheet`) opens in a sheet named as the button is, the button staying where
+   it was. The form holds its name (the sheet's title, in a sheet), what it says (`hint`), its fields, a message when an add fails, and
+   Cancel beside its submit. Cancel and Escape close it, and put focus back on the button. (Escape closes the innermost thing open: a list of
+   people open inside the form, alone; a form in place inside a sheet, without the sheet.) `onAdd` does the work: once it is done the form closes (and
+   `onClose` clears its fields); if it throws, the form stays open with what went wrong, in its own words, under the fields. `also`: a
+   second way to finish, beside the submit (a circle's people: Send invite beside Add now). `children` may be a function given `run`, for
+   a form with more than one way to add (Servers: a public server picked, or an address pasted). */
 export type AddWork = () => unknown;
-export function AddRow({label, hint, submit, busyLabel, ready = true, onAdd, onClose, children}: {label: string; hint?: ReactNode; submit: string; busyLabel?: string; ready?: boolean; onAdd: AddWork; onClose?: () => void; children: ReactNode | ((run: (work: AddWork) => void, busy: boolean) => ReactNode)}) {
+export function AddRow({label, hint, submit, busyLabel, ready = true, sheet = false, also, onAdd, onClose, children}: {label: string; hint?: ReactNode; submit: string; busyLabel?: string; ready?: boolean; sheet?: boolean; also?: {label: string; onAdd: AddWork}; onAdd: AddWork; onClose?: () => void; children: ReactNode | ((run: (work: AddWork) => void, busy: boolean) => ReactNode)}) {
   const [open, setOpen] = useState(false), [busy, setBusy] = useState(false), [said, setSaid] = useState('');
   const button = useRef<HTMLButtonElement>(null), form = useRef<HTMLFormElement>(null), back = useRef(false);
   const close = () => {setOpen(false); setSaid(''); back.current = true; onClose?.();};
   useEffect(() => {
-    if (open) {form.current?.querySelector<HTMLElement>('input:not([type=checkbox]), select, textarea')?.focus({preventScroll: true}); form.current?.scrollIntoView({block: 'nearest'});}
+    // Into the form: its first field, or (a list of people to pick, with no field before it) the first thing to press.
+    if (open) {const into = form.current?.querySelector<HTMLElement>('input:not([type=checkbox]), select, textarea') ?? form.current?.querySelector<HTMLElement>('button'); into?.focus({preventScroll: true}); if (!sheet) form.current?.scrollIntoView({block: 'nearest'});}
     else if (back.current) {back.current = false; button.current?.focus();}
   }, [open]);
   const run = (work: AddWork) => {
@@ -203,15 +207,20 @@ export function AddRow({label, hint, submit, busyLabel, ready = true, onAdd, onC
     setBusy(true); setSaid('');
     void Promise.resolve().then(work).then(close, (error: unknown) => setSaid(error instanceof Error ? error.message : String(error))).finally(() => setBusy(false));
   };
-  if (!open) return <button ref={button} type="button" className="ghost wide add-row" aria-expanded={false} onClick={() => setOpen(true)}>+ {label}</button>;
-  return <form ref={form} className="add-form" aria-label={label} onSubmit={event => {event.preventDefault(); if (ready) run(onAdd);}}
-    onKeyDown={event => {if (event.key === 'Escape') {event.preventDefault(); event.stopPropagation(); close();}}}>
-    <p className="add-title" aria-hidden="true">{label}</p>
+  const opener = <button ref={button} type="button" className="ghost wide add-row" aria-expanded={sheet ? undefined : false} aria-haspopup={sheet ? 'dialog' : undefined} onClick={() => setOpen(true)}>+ {label}</button>;
+  if (!open) return opener;
+  // (A list open inside the form, a people picker's, has had Escape already: it closes that alone.)
+  const body = <form ref={form} className={sheet ? 'add-form in-sheet' : 'add-form'} aria-label={label} onSubmit={event => {event.preventDefault(); if (ready) run(onAdd);}}
+    onKeyDown={event => {if (event.key === 'Escape' && !event.defaultPrevented) {event.preventDefault(); event.stopPropagation(); close();}}}>
+    {!sheet && <p className="add-title" aria-hidden="true">{label}</p>}
     {hint && <p className="muted small add-lead">{hint}</p>}
     {typeof children === 'function' ? children(run, busy) : children}
     {said && <p className="add-said" role="alert">{said}</p>}
-    <div className="add-actions"><button type="button" className="ghost" onClick={close}>Cancel</button><button type="submit" className="primary" disabled={busy || !ready}>{busy && busyLabel ? busyLabel : submit}</button></div>
+    <div className="add-actions"><button type="button" className="ghost" onClick={close}>Cancel</button>
+      {also && <button type="button" className="ghost" disabled={busy || !ready} onClick={() => run(also.onAdd)}>{also.label}</button>}
+      <button type="submit" className="primary" disabled={busy || !ready}>{busy && busyLabel ? busyLabel : submit}</button></div>
   </form>;
+  return sheet ? <>{opener}<Sheet title={label} onClose={close}>{body}</Sheet></> : body;
 }
 /* Asks before something that throws work away. */
 export function Confirm({title, body, action, onYes, onClose, plain}: {title: string; body: string; action: string; onYes: () => void; onClose: () => void; plain?: boolean}) {
