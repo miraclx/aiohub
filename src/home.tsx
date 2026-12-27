@@ -451,6 +451,10 @@ export function HomeEditor({rows, level, changes, base, onChanges, from, scope, 
   return <section>
     <div className="section-head"><div><h2>Home</h2><p className="muted">{mine ? 'What you see first when you open your apps.' : level === 'own' ? 'What they see first when they open their apps.' : 'The Home everyone here starts with.'}{canArrange ? ' Drag to reorder.' : ''}{resetLabel && <> <button type="button" className="link quiet" onClick={() => setFollowing(true)}>{resetLabel}</button></>}</p></div></div>
     {following && onFollow && <Confirm title={`${followLabel}?`} body={followBody ?? 'This Home’s own changes are dropped: the places, which rows are on, rows added here, new names, Shuffle and folders. It shows the Home above it again, and follows its changes from then on.'} action={followLabel ?? 'Follow again'} onYes={() => {setFollowing(false); onFollow();}} onClose={() => setFollowing(false)}/>}
+    {/* The list's add (learned:D-UI-6), above the rows, where what it adds lands: every row added goes to the top (add, above). Its sheet
+        is a list to pick from, each pick an add, so it is AddRow's button alone. Where they may not add rows, a quiet line in its place
+        says who can turn it on. */}
+    {canAdd ? <AddButton ref={addButton} sheet label="Add a row" onClick={() => {setAllLists(false); setAdding(true);}}/> : addHint && <p className="muted small add-hint">{addHint}</p>}
     <DragDropProvider onDragEnd={event => {
       if (event.canceled || !canArrange || !isSortableOperation(event.operation) || !event.operation.source) return;
       // Rows switched off are dragged like the rest: the order can be planned before they are on. Only the row dragged is placed here,
@@ -463,9 +467,6 @@ export function HomeEditor({rows, level, changes, base, onChanges, from, scope, 
         onOpen={() => isPlace(row.id) && canArrange && row.pick && (onMute || onPlace) ? setPlaceOpen(row.id) : setArranging(row.id)}/>)}</ol>
     </DragDropProvider>
     {!on.length && <p className="empty">Nothing else on Home yet.{canArrange && rows.length ? ' Switch a row on to show it.' : canAdd ? ' Add a row to show one.' : ''}</p>}
-    {/* The list's add, at its end as every list's is (learned:D-UI-6): its sheet is a list to pick from, each pick an add, so it is
-        AddRow's button alone. Where they may not add rows, a quiet line in its place says who can turn it on. */}
-    {canAdd ? <AddButton ref={addButton} sheet label="Add a row" onClick={() => {setAllLists(false); setAdding(true);}}/> : addHint && <p className="muted small add-hint">{addHint}</p>}
     {appOpen && <AppSheet mine={mine} read={appRead.read} reading={appRead.reading} error={appRead.error} onClose={() => setAppOpen(false)}/>}
     {adding && <Sheet title="Add a row" onClose={() => setAdding(false)}>
       {/* A daily row first. Never "On Home" like the rest: each tap adds one more, at the top. */}

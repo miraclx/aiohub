@@ -3662,7 +3662,7 @@ notifications, GR the source graph, AD stream addons, TS the test suite, VR the 
   hub get there, the list says nothing plays until one is connected, above the closed button, as every list has it), so an open form
   would only be in the way. Three adds open no AddRow form and are its button alone (AddButton), drawn the same at the end of their
   lists: "+ Add someone to Family" at the end of each group's people, opening the Add someone sheet it always had; Home's "+ Add a row"
-  at the end of the rows, opening the Add a row sheet (a list to pick from, each pick an add; for someone who may not add rows, the
+  above the rows (moved there the same day: the owner, "add row is at the bottom but adds to the top"), opening the Add a row sheet (a list to pick from, each pick an add; for someone who may not add rows, the
   quiet line saying who can turn it on stands in its place); and "+ Add a passkey" under the passkeys, which asks the browser at once
   (its prompt is the form; what a passkey does is a muted line under it, and a failure a toast, as before). A sheet closed puts focus
   back on the button it came from. Other shapes stay as they are: Activity's "+ Add" chip (a pick's), a person's circles' split bar on
@@ -3683,6 +3683,8 @@ notifications, GR the source graph, AD stream addons, TS the test suite, VR the 
 - Home: [features.md](features.md).
 
 ## The source graph
+- Placed: where what it adds lands (mine, from the owner's note on Add a row, 27 Dec). A list that adds at its end has its add at
+  the end; Home adds a row at the top, so its add is above the rows.
 
 ### D-GR-1 An input reaches a node directly or by a tick, and the graph says which
 - Decided: 13 Dec, by the owner, on a read of the graph against "ticker(changed input)": an input reaches a part DIRECT (the change

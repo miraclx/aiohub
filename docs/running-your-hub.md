@@ -71,7 +71,7 @@ hasn’t changed that part, and never one that has.
   it: “Nothing in it now”, “Needs Trakt or MDBList”, “Fills once they finish something in their apps”, “No pick today, picks again
   tomorrow at 6:00 AM”. Say Nora has only downloaded a film: their Recently Watched waits there, in its place, until they finish
   something. It comes onto their apps by itself, and you can move it or switch it off like any row.
-- **+ Add a row**, at the end of the rows, offers:
+- **+ Add a row**, above the rows, offers (a row it adds goes to the top):
   - ready-made rows (film series, studios, seasons, countries and languages, and more). Under Countries and languages, open
     Country or Language to search their list and add generated TMDB Movies and Shows rows; Nigeria also has Nollywood and Letterboxd lists
   - a list from MDBList, Trakt or Letterboxd, by its link

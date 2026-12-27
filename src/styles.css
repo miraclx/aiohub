@@ -183,7 +183,9 @@ img.avatar { object-fit: cover; }
 section + section { margin-top: 44px; }
 .section-head p { margin-top: 4px; font-size: 14px; }
 /* Where + Add a row would be, at the end of Home's rows, for someone who may not add rows: a quiet line in its place. */
-.add-hint { margin: 10px 2px 0; }
+.add-hint { margin: 0 2px 10px; }
+/* Home's + Add a row sits above its rows, where a new row lands. */
+section > .add-row + .rows, section > .add-hint + .rows { margin-top: 10px; }
 .notice { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; align-items: center; background: color-mix(in srgb, var(--accent) 10%, var(--surface)); border-radius: 12px; padding: 10px 14px; font-size: 14px; margin-bottom: 14px; }
 .notice.offer .offer-actions { display: flex; align-items: center; gap: 14px; }
 /* A busy day (pages.tsx, BusyBar): thin, on top of People. */

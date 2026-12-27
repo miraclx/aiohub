@@ -4182,8 +4182,8 @@ await nobody.getByText('It signs in as Ada Two in a few seconds.', {exact: true}
     if (within.startsWith('dialog')) {await sample.keyboard.press('Escape'); await part.waitFor({state: 'detached'});}
   }
   // Three adds open no AddRow form, so they are its button alone (AddButton), drawn the same: + Add someone to a group, whose form is its
-  // own sheet; Home's + Add a row, at the end of its rows, whose sheet is a list to pick from; and + Add a passkey, which asks the browser at
-  // once. A sheet closed puts focus back on the button it came from.
+  // own sheet; Home's + Add a row, above its rows where a new row lands, whose sheet is a list to pick from; and + Add a passkey,
+  // which asks the browser at once. A sheet closed puts focus back on the button it came from.
   for (const [hash, label, popup] of [['/', 'Add someone to Family', 'dialog'], ['/hub/home', 'Add a row', 'dialog'], ['/account', 'Add a passkey', null]]) {
     await at(hash); const button = sample.getByRole('button', {name: `+ ${label}`, exact: true}); await button.waitFor();
     assert.deepEqual(await button.evaluate(node => [node.className, getComputedStyle(node).borderTopStyle, node.getAttribute('aria-expanded'), node.getAttribute('aria-haspopup')]), ['ghost wide add-row', 'dashed', null, popup], label);
@@ -4192,7 +4192,7 @@ await nobody.getByText('It signs in as Ada Two in a few seconds.', {exact: true}
     await at(hash); await sample.getByRole('button', {name: `+ ${label}`, exact: true}).click(); await sample.getByRole('dialog', {name: sheet}).waitFor(); await sample.keyboard.press('Escape');
     await sample.getByRole('dialog', {name: sheet}).waitFor({state: 'detached'}); assert.equal(await sample.evaluate(() => document.activeElement?.textContent), `+ ${label}`, `${label}: focus back on the button`);
   }
-  assert.equal(await sample.locator('ol.rows ~ button.add-row').textContent(), '+ Add a row', 'at the end of the rows');
+  assert.equal(await sample.locator('button.add-row:has(~ ol.rows)').textContent(), '+ Add a row', 'above the rows, where a new row lands');
   for (const file of readdirSync(new URL('../src/', import.meta.url)).filter(name => name.endsWith('.tsx') && name !== 'ui.tsx')) assert.ok(!readFileSync(new URL(`../src/${file}`, import.meta.url), 'utf8').includes('ghost wide'), `${file} draws AddRow's button itself`);
   // (a) Activity draws the parts played, and pointing at one names its times; (f) a downloaded entry and a title marked unwatched are there too.
   await at('/activity'); await sample.getByRole('heading', {name: 'Watching now'}).waitFor();
