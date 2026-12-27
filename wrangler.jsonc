@@ -8,7 +8,8 @@
   "assets": {"directory": "./dist", "binding": "ASSETS", "not_found_handling": "single-page-application", "run_worker_first": ["/h/*", "/api/*"]},
   "d1_databases": [{"binding": "DB", "database_name": "aiohub", "migrations_dir": "migrations"}],
   // The background work (worker/index.ts): every five minutes, or every minute with RUN_EVERY_MINUTE set to "on". Leave this as it is:
-  // the Worker is woken every minute either way, and with the setting off the runs between the fifth minutes end at once, reading nothing.
+  // the Worker is woken every minute either way, and with the setting off the runs between the fifth minutes read one thing, whether any
+  // app failed lately, and look further only at the hubs where one did (worker/failover.ts).
   "triggers": {"crons": ["* * * * *"]},
   // MAX_HUBS: how many hubs this copy of the site will carry.
   // Optional: AIOSTREAMS_ORIGIN and AIOMETADATA_ORIGIN, an AIOStreams and an AIOMetadata server chosen in advance for a new hub (its manager

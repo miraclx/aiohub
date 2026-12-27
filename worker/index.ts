@@ -38,9 +38,10 @@ export default {
     }
   },
   // Every five minutes, or every minute with RUN_EVERY_MINUTE on (util.ts, runEvery; the schedule is every minute either way, and with
-  // the setting off a run between the fifth minutes ends before it reads anything). One run at a time: each takes the `cron` row of
-  // `runs` as its lease for LEASE seconds and lets it go as it ends, so one cut short holds the next ones for LEASE at most, and a run
-  // that finds it held does nothing and is not counted. (Each run counted for the day, and whether it had work: util.ts, USED.)
+  // the setting off a run between the fifth minutes only reads whether any app failed lately, below). One run at a time: each takes
+  // the `cron` row of `runs` as its lease for LEASE seconds and lets it go as it ends, so one cut short holds the next ones for LEASE
+  // at most, and a run that finds it held does nothing and is not counted. (Each run counted for the day, and whether it had work:
+  // util.ts, USED.)
   // The steps are one list (steps.ts), in the order a run tries them, each with the node of the source graph it makes (src/graph.ts,
   // docs/dev/graph.md step 4): the moves and setups owed first, then a change to someone's picks, the servers kept ready, the syncs, the
   // day's picks and rows, the hub's folders, the weekly looks, and with nothing else to do the kept copies, history and ratings. A step

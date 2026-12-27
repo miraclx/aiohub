@@ -276,6 +276,16 @@ await owner.getByRole('heading', {name: 'Choose your servers'}).waitFor(); const
   await up.fill(usual); await owner.getByRole('button', {name: 'Use these'}).click();
 }
 await owner.getByRole('heading', {name: /Which account/}).waitFor(); await shot(owner, '2-setup');
+// Every supported debrid service is offered at setup, so someone with only Debrid-Link or EasyDebrid can finish it: picking one names
+// its key and its sign-up page. Back to TorBox, which the rest of the run uses.
+{
+  const choices = owner.locator('.setup .choices button');
+  assert.deepEqual(await choices.allInnerTexts(), ['TorBox', 'Real-Debrid', 'AllDebrid', 'Premiumize', 'Debrid-Link', 'EasyDebrid']);
+  await owner.getByRole('button', {name: 'EasyDebrid', exact: true}).click(); assert.equal(await owner.getByRole('button', {name: 'EasyDebrid', exact: true}).getAttribute('aria-pressed'), 'true');
+  await owner.getByLabel('EasyDebrid API key').waitFor(); assert.equal(await owner.getByRole('link', {name: 'Get one here'}).getAttribute('href'), 'https://easydebrid.com/');
+  for (const [theme, width, height] of SIZES) if (theme === 'dark') await looked(owner, 'setup-debrid', theme, width, height);
+  await owner.getByRole('button', {name: 'TorBox', exact: true}).click(); await owner.getByLabel('TorBox API key').waitFor();
+}
 {const kept = (await (await owner.request.get(BASE + '/api/state')).json()).hub; assert.equal(kept.hostUrl, ''); assert.equal(kept.metaUrl, ''); assert.deepEqual(kept.usual, {aiostreams: UP, aiometadata: UP});}
 await owner.getByLabel('TorBox API key').fill('tb-key-for-test'); await owner.getByRole('button', {name: 'Continue'}).click(); await owner.getByRole('heading', {name: 'What fills Home?'}).waitFor();
 await owner.getByLabel('TMDB API key').fill('tmdb-key-for-test'); if (shots) await owner.screenshot({path: `${shots}/real-2b-home-keys.png`}); await owner.getByRole('button', {name: 'Continue'}).click(); await owner.getByRole('heading', {name: /How should it pick/}).waitFor();

@@ -4,6 +4,8 @@ Newest first. Dates are the commit dates on `main`.
 
 ## 2026-12-27
 
+- **Every debrid service at setup.** **Which account do your streams come from?** now offers all six services the hub supports,
+  Debrid-Link and EasyDebrid among them, so someone with only one of those can finish setting up a hub.
 - **Your hub reads far less of its database each day.** An app that stops sending your progress no longer makes every Status page,
   member’s page and Needs a look read the whole hub’s watching, and kept copies and watching together read only what is theirs. On the
   author’s hub that is about a quarter of a day’s reads, which keeps a busy day well inside Cloudflare’s free plan. learned:L-CO-05.

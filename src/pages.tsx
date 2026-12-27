@@ -2860,7 +2860,7 @@ export function SetupPage({hub, go, update, toast, live, signedIn, needCode, lin
     </form>}
     {at === 'Streams' && <form className="stack" onSubmit={event => {event.preventDefault(); setStep(step + 1);}}>
       <h1>Which account do your streams come from?</h1><p className="muted">One account powers everyone. People you add never see the key. More can be connected later.</p>
-      <div className="choices">{allServices.slice(0, 4).map(item => <button key={item} type="button" aria-pressed={service === item} className={service === item ? 'on' : ''} onClick={() => setService(item)}>{item}</button>)}</div>
+      <div className="choices">{allServices.map(item => <button key={item} type="button" aria-pressed={service === item} className={service === item ? 'on' : ''} onClick={() => setService(item)}>{item}</button>)}</div>
       <p className="muted small">Stored encrypted and passed only to your hub’s own setup on AIOStreams.</p>
       <label htmlFor="setup-key">{service} API key</label><input id="setup-key" type="password" value={key} onChange={event => setKey(event.target.value)} autoComplete="off" placeholder="Paste it here"/>
       <p className="muted small">No {service} account yet? <a className="link" href={signUp[service]} target="_blank" rel="noreferrer">Get one here</a>{service === 'TorBox' || service === 'Real-Debrid' ? ' (a referral link: it supports whoever runs this site).' : '.'}</p>
