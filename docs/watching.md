@@ -177,7 +177,7 @@ Watching or Next Up carry it from there. You can add to the list from any Trakt 
 ### Lists shared with the hub
 
 Under **Accounts → Trakt → Shared with the hub**, share any of your Trakt lists, or lists you liked there. Everyone here can then add
-them to their Home from **Add row**, as a row named for you (“Shared by Nora”). They see each list’s name and titles, and nothing
+them to their Home from **+ Add a row**, as a row named for you (“Shared by Nora”). They see each list’s name and titles, and nothing
 else of yours.
 
 ### What Trakt’s own site does

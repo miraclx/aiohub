@@ -179,7 +179,7 @@ Trending stale for everyone at once, and nothing else.
      | History copy (person, history.ts) | their activity | half an hour after it moved; weekly | all | their own server | 24 |
      | Next servers' setups (native.ts, ready, homesReady) | setups | a change; daily a person | a few people | failover | 12 |
      | The refresher call (notice.ts) | setups that reached the apps | at once | one call | the refresher | 1 |
-     | Ready-made rows' titles, their lists (suggest.ts, listcheck.ts) | outside lists | weekly | a few a run | Add row; Background work | 20 |
+     | Ready-made rows' titles, their lists (suggest.ts, listcheck.ts) | outside lists | weekly | a few a run | Add a row; Background work | 20 |
 
      The rest of the cron is not a node: it moves what people do between places (Trakt sends and reads, hearts, Trakt and MDBList
      matched, MDBList's gaps, bringing places level) or looks after the hub (server checks, old setups, Needs a look, clearing old

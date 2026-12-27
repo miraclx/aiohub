@@ -4,7 +4,7 @@ import {DragDropProvider} from '@dnd-kit/react';
 import {isSortableOperation, useSortable} from '@dnd-kit/react/sortable';
 import {COUNTRIES, FOR_YOU_KINDS, emptyWait, waitIn, SPOKEN_LANGUAGES, YEAR_BACK, PICK_MARGIN, PLACE_SHOWN, SECTIONS, REVIEW_KIND, TRAKT_IDS, aboutRow, arrange, clears, defaultRows, folderFits, regionSuggestions, span, isPlace, isShared, isSharedList, nextPlace, orderOf, partId, pillOf, reasonOf, runAfter, said as andOf, anyChange, placedAfter, put, kept, scoreOf, sets, sharedListRow, sharedRow, shuffleSaid, sourceShown, suggestedFor, suggestionOf, tilesOf} from './data';
 import type {FolderChange, ForYouDetail, HomeChange, Level, Limit, Picking, RowPart as Part, Row, Shared, Shown, Suggestion, Waiting} from './data';
-import {AddRow, Art, Confirm, Covers, FromPill, NameField, Posters, Segments, Sheet, Switch, goingArt, goingOf} from './ui';
+import {AddButton, AddRow, Art, Confirm, Covers, FromPill, NameField, Posters, Segments, Sheet, Switch, goingArt, goingOf} from './ui';
 import type {Said, Scope} from './ui';
 
 type Pick = {id: string; title: string; kind: string; source: string};
@@ -290,7 +290,7 @@ export interface HomeProps {
      the address of their Accounts tab. Add row lists them greyed, with the way to connect. */
   needs?: {id: string; title: string; needs: string}[]; accounts?: string;
   followLabel?: string; onFollow?: () => void; followBody?: string; canAdd?: boolean; canArrange?: boolean; mine?: boolean;
-  /* On a person's own page, when they may not add rows: a quiet line where the Add row button would be, saying who can turn it on. */
+  /* On a person's own page, when they may not add rows: a quiet line where + Add a row would be, saying who can turn it on. */
   addHint?: string;
   /* What people in the hub shared (worker/shared.ts), for the rows of it this Home has, and for Add row to offer: on a person's Home
      everyone's but their own (sharedWith in data.ts), on the hub's or a group's everyone's. */
@@ -320,6 +320,10 @@ export interface HomeProps {
 }
 export function HomeEditor({rows, level, changes, base, onChanges, from, scope, tag, pill, lists = [], needs = [], accounts, followLabel, onFollow, followBody, canAdd = true, canArrange = true, mine = false, addHint, person, appRows, find, limit = 'all', listsOk = true, because = {}, keyHint, onMute, onLess, order = [], times, shared = [], notes = {}, waits = {}, forYou, onPlace, onCheckLists, onRefresh, above}: HomeProps) {
   const [adding, setAdding] = useState(false), [allLists, setAllLists] = useState(false), [link, setLink] = useState(''), [arranging, setArranging] = useState<string | null>(null), [regionPicker, setRegionPicker] = useState<'country' | 'language' | null>(null), [regionChoice, setRegionChoice] = useState(''), [regionQuery, setRegionQuery] = useState('');
+  // + Add a row opens its sheet, or a country's or language's after it; once neither is open (closed, or a row added), focus goes back
+  // to the button, as every add's does (learned:D-UI-6).
+  const addButton = useRef<HTMLButtonElement>(null), sheetOpen = useRef(false);
+  useEffect(() => {const open = adding || !!regionPicker; if (sheetOpen.current && !open) addButton.current?.focus(); sheetOpen.current = open;}, [adding, regionPicker]);
   // Continue Watching, Next Up and Upcoming: read as the page opens, so the line shows their posters at once, and again each time the
   // entry is opened (one read for the three).
   const [appOpen, setAppOpen] = useState(false), [appRead, setAppRead] = useState<{read?: AppRowsRead; reading: boolean; error?: string}>({reading: false});
@@ -445,7 +449,7 @@ export function HomeEditor({rows, level, changes, base, onChanges, from, scope, 
     return <li key={item.id}><button type="button" disabled={!!row} onClick={() => add({id: item.id, title: item.title, kind: item.kind, source: item.source})}><span><strong>{item.title}{own && <em className="tag own">{own}</em>}</strong><small>{at || note}</small></span></button></li>;
   };
   return <section>
-    <div className="section-head"><div><h2>Home</h2><p className="muted">{mine ? 'What you see first when you open your apps.' : level === 'own' ? 'What they see first when they open their apps.' : 'The Home everyone here starts with.'}{canArrange ? ' Drag to reorder.' : ''}{resetLabel && <> <button type="button" className="link quiet" onClick={() => setFollowing(true)}>{resetLabel}</button></>}</p></div>{canAdd ? <button type="button" className="primary" onClick={() => {setAllLists(false); setAdding(true);}}>+ Add row</button> : addHint && <p className="muted small add-hint">{addHint}</p>}</div>
+    <div className="section-head"><div><h2>Home</h2><p className="muted">{mine ? 'What you see first when you open your apps.' : level === 'own' ? 'What they see first when they open their apps.' : 'The Home everyone here starts with.'}{canArrange ? ' Drag to reorder.' : ''}{resetLabel && <> <button type="button" className="link quiet" onClick={() => setFollowing(true)}>{resetLabel}</button></>}</p></div></div>
     {following && onFollow && <Confirm title={`${followLabel}?`} body={followBody ?? 'This Home’s own changes are dropped: the places, which rows are on, rows added here, new names, Shuffle and folders. It shows the Home above it again, and follows its changes from then on.'} action={followLabel ?? 'Follow again'} onYes={() => {setFollowing(false); onFollow();}} onClose={() => setFollowing(false)}/>}
     <DragDropProvider onDragEnd={event => {
       if (event.canceled || !canArrange || !isSortableOperation(event.operation) || !event.operation.source) return;
@@ -459,6 +463,9 @@ export function HomeEditor({rows, level, changes, base, onChanges, from, scope, 
         onOpen={() => isPlace(row.id) && canArrange && row.pick && (onMute || onPlace) ? setPlaceOpen(row.id) : setArranging(row.id)}/>)}</ol>
     </DragDropProvider>
     {!on.length && <p className="empty">Nothing else on Home yet.{canArrange && rows.length ? ' Switch a row on to show it.' : canAdd ? ' Add a row to show one.' : ''}</p>}
+    {/* The list's add, at its end as every list's is (learned:D-UI-6): its sheet is a list to pick from, each pick an add, so it is
+        AddRow's button alone. Where they may not add rows, a quiet line in its place says who can turn it on. */}
+    {canAdd ? <AddButton ref={addButton} sheet label="Add a row" onClick={() => {setAllLists(false); setAdding(true);}}/> : addHint && <p className="muted small add-hint">{addHint}</p>}
     {appOpen && <AppSheet mine={mine} read={appRead.read} reading={appRead.reading} error={appRead.error} onClose={() => setAppOpen(false)}/>}
     {adding && <Sheet title="Add a row" onClose={() => setAdding(false)}>
       {/* A daily row first. Never "On Home" like the rest: each tap adds one more, at the top. */}

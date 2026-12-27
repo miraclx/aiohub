@@ -17,10 +17,10 @@ everyone in a group A to Z by name. Every list of people on the site uses that s
 
 <img src="images/invite.png" width="300" align="right" alt="Priya’s Invite card on a phone: their link, and a code to scan">
 
-Press **Add someone to Friends** and type their name. Under **Start from**, choose either the group’s Home and playback, or a copy of
-someone’s setup. A copy brings that person’s Home, playback and permissions, never their accounts, devices or history. **Add and get
-link** opens their Invite card, with a link and a code to scan. Send either one. They choose a password only they know, and
-[Your first day](first-day.md) takes them from there.
+Press **+ Add someone to Friends**, at the end of the group’s people, and type their name. Under **Start from**, choose either the
+group’s Home and playback, or a copy of someone’s setup. A copy brings that person’s Home, playback and permissions, never their
+accounts, devices or history. **Add and get link** opens their Invite card, with a link and a code to scan. Send either one. They
+choose a password only they know, and [Your first day](first-day.md) takes them from there.
 
 Under **Priya can**, choose what they may change themselves:
 
@@ -71,7 +71,7 @@ hasn’t changed that part, and never one that has.
   it: “Nothing in it now”, “Needs Trakt or MDBList”, “Fills once they finish something in their apps”, “No pick today, picks again
   tomorrow at 6:00 AM”. Say Nora has only downloaded a film: their Recently Watched waits there, in its place, until they finish
   something. It comes onto their apps by itself, and you can move it or switch it off like any row.
-- **Add row** offers:
+- **+ Add a row**, at the end of the rows, offers:
   - ready-made rows (film series, studios, seasons, countries and languages, and more). Under Countries and languages, open
     Country or Language to search their list and add generated TMDB Movies and Shows rows; Nigeria also has Nollywood and Letterboxd lists
   - a list from MDBList, Trakt or Letterboxd, by its link

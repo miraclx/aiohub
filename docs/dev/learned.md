@@ -3634,40 +3634,52 @@ notifications, GR the source graph, AD stream addons, TS the test suite, VR the 
 - Code: `src/data.ts` (deviceKind), `src/pages.tsx` (DeviceIcon, Connect, CircleSheet), `tests/browser.mjs` (deviceKind on real names)
 - Home: [features.md](features.md), Connect.
 
-### D-UI-6 Every list that grows ends in the same add: a dashed "+ …" that opens its form, in place or, where people are picked, in a sheet
+### D-UI-6 Every list that grows ends in the same add: one dashed "+ …" button
 - Decided: 27 Dec, by the owner ("the add should be the + greyed dash thing we established elsewhere", asking where else it differed).
-- Seen: the dashed wide button was only a CSS class (`.ghost.wide`) on two buttons, People's + New group and + New circle, each opening a
-  sheet. Lists made after drew their own: Avatar packs an always-open "Add a source" card, Servers a small "Add a server" button opening a
-  sheet, Stream sources an always-open field ("Add another by its manifest link"), and Add a row's sheet an always-open "From a link"
-  field. A failure was said four ways: a line under the field, a red toast with the sheet left open, a toast, or nothing (a list already
-  on Home).
+- Seen: the dashed wide button was only a CSS class (`.ghost.wide`) on two buttons, People's + New group and + New circle, each opening
+  a sheet. Lists made after drew their own: Avatar packs an always-open "Add a source" card, Servers a small "Add a server" button
+  opening a sheet, Stream sources an always-open field ("Add another by its manifest link"), and Add a row's sheet an always-open "From
+  a link" field. A failure was said four ways: a line under the field, a red toast with the sheet left open, a toast, or nothing (a list
+  already on Home).
 - Confidence: told by the owner; read from source.
-- Rule: a list people add to ends in AddRow (src/ui.tsx): one wide dashed button, "+ " and what it adds ("+ New group", "+ New circle",
-  "+ Add a pack source", "+ Add a server", "+ Add a source by link", "+ Add a list by link", "+ Connect a debrid account", "+ Add or
-  invite from the hub"), which opens its form: the form's name, what the add needs (the hint the page had), its fields, Cancel and its
-  submit. A short form (a field or two and its button) opens where the button is; a form where people are picked opens in a sheet named
-  as the button is (`sheet`), the button staying where it was: of the lists here, only + New circle, whose people to tick make the form
-  tall. A circle's own "+ Add or invite from the hub", in its sheet, opens in place there (a sheet over a sheet would be one too many).
-  Cancel or Escape closes the form and puts focus back on the button (Escape closes the innermost thing open: a people pick's list inside
-  the form alone, a form in place in a sheet without the sheet). Added, it closes; refused, it stays open with the refusal in its own
-  words under the fields, never in a toast. A form with two ways to finish has the second beside its submit (`also`: a circle's Send
-  invite beside Add now, which is the hub manager's alone, learned:D-PE-8). Where an add can't be made, the button is not drawn: at the
-  most avatar sources a hub can have, the line that says so stands in its place; a server list with none in use has none (the first
-  comes from the site's setup, and a backup needs one to stand behind); with every debrid service connected, or everyone in the hub
-  in a circle already, there is nothing left to add. No list starts with its form open: the only lists that can be empty are those, the
-  manager's circles (optional; People says how they are made), avatar sources (emptied on purpose; the reset beside the heading brings the
-  gallery back) and debrid accounts (reached by no path in the site: setup connects the first and Disconnect is never offered on the
-  last; should a hub get there, the list says nothing plays until one is connected, above the closed button, as every list has it), so
-  an open form would only be in the way. Other shapes stay as they are on purpose: People's "+ Add someone to …" row (a person is a row
-  of the list), Activity's "+ Add" chip, a person's circles' split bar (two acts, + New circle and Join with a code or Add to a circle;
-  its New circle opens the same sheet's form, NewCircleSheet), Home's "+ Add row" (a picker of many kinds, in a sheet), a debrid
-  account's Replace key (a change to a row, not an add) and Add a passkey (an offer for this device, not a form). The browser test names
-  every list with its button and where its form opens, and checks it is AddRow's; no other page draws `ghost wide`.
-- Amended 27 Dec, by the owner (the in-place New circle was tall with its people to tick): one rule for where a form opens, by its size,
-  and the two adds still drawn their own way, the debrid accounts' always-open Connect row and a circle's always-open "Add or invite
-  from the hub" card, moved onto AddRow.
-- Code: `src/ui.tsx` (AddRow), `src/pages.tsx` (CirclesAdmin, useNewCircle, CircleSheet, PeoplePage, AvatarPacks, ServerList),
-  `src/settings.tsx` (SourcesEditor), `src/home.tsx` (HomeEditor), `src/styles.css` (.add-form), `tests/browser.mjs`
+- Rule: a list people add to ends in the same button, for consistency: one wide dashed button, "+ " and what it adds ("+ New group",
+  "+ New circle", "+ Add a pack source", "+ Add a server", "+ Add a source by link", "+ Add a list by link", "+ Connect a debrid
+  account", "+ Add or invite from the hub", "+ Add someone to Family", "+ Add a row", "+ Add a passkey"). That button is the rule. Where
+  its form opens follows what the form needs, case by case, and is not part of it. Most open AddRow's form (src/ui.tsx): the form's
+  name, what the add needs (the hint the page had), its fields, Cancel and its submit. As the adds are today, a short one (a field or
+  two and its button) opens where the button is, and + New circle on People, whose people to tick make it tall, in a sheet named as the
+  button is (`sheet`), the button staying where it was. A circle's own "+ Add or invite from the hub", in its sheet, opens in place
+  there (a sheet over a sheet would be one too many). Cancel or Escape closes the form and puts focus back on the button (Escape closes
+  the innermost thing open: a people pick's list inside the form alone, a form in place in a sheet without the sheet). Added, it closes;
+  refused, it stays open with the refusal in its own words under the fields, never in a toast. A form with two ways to finish has the
+  second beside its submit (`also`: a circle's Send invite beside Add now, which is the hub manager's alone, learned:D-PE-8). Where an
+  add can't be made, the button is not drawn: at the most avatar sources a hub can have, the line that says so stands in its place; a
+  server list with none in use has none (the first comes from the site's setup, and a backup needs one to stand behind); with every
+  debrid service connected, or everyone in the hub in a circle already, there is nothing left to add. No list starts with its form open:
+  the only lists that can be empty are those, a group's people (a new group), passkeys (none until one is added), the manager's circles
+  (optional; People says how they are made), avatar sources (emptied on purpose; the reset beside the heading brings the gallery back)
+  and debrid accounts (reached by no path in the site: setup connects the first and Disconnect is never offered on the last; should a
+  hub get there, the list says nothing plays until one is connected, above the closed button, as every list has it), so an open form
+  would only be in the way. Three adds open no AddRow form and are its button alone (AddButton), drawn the same at the end of their
+  lists: "+ Add someone to Family" at the end of each group's people, opening the Add someone sheet it always had; Home's "+ Add a row"
+  at the end of the rows, opening the Add a row sheet (a list to pick from, each pick an add; for someone who may not add rows, the
+  quiet line saying who can turn it on stands in its place); and "+ Add a passkey" under the passkeys, which asks the browser at once
+  (its prompt is the form; what a passkey does is a muted line under it, and a failure a toast, as before). A sheet closed puts focus
+  back on the button it came from. Other shapes stay as they are: Activity's "+ Add" chip (a pick's), a person's circles' split bar on
+  Connect (+ New circle, Join with a code, Add to a circle: the owner sees nothing wrong with it), a circle member's "+ Manager" (a
+  role), a debrid account's Replace key (a change to a row), the one-slot fields (an API key's Connect, the notifications address),
+  Trakt's "Add them" offers, the passkey offer after a password sign-in, and what makes a new one in place of the old (New link, New
+  code, New password). The browser test names every list with its button and where its form opens, and checks it is AddRow's or
+  AddButton's; no other page draws `ghost wide`.
+- Amended 27 Dec, after the owner found the in-place New circle tall with its people to tick: it went back to a sheet, and the two adds
+  still drawn their own way, the debrid accounts' always-open Connect row and a circle's always-open "Add or invite from the hub" card,
+  moved onto AddRow.
+- Corrected 27 Dec, by the owner ("it wasn't my rule to open in place, but to have the button, being consistent"), on finding "Add a
+  passkey" drawn its own way and asking what else was: the rule is the button, and no form moves for its sake. People's "+ Add someone
+  to …" avatar tile, Home's "+ Add row" (a primary button in its heading) and the Add a passkey row with its own Add are now the dashed
+  button ("+ Add someone to Family", "+ Add a row", "+ Add a passkey"), each opening what it opened before.
+- Code: `src/ui.tsx` (AddRow, AddButton), `src/pages.tsx` (Passkeys, CirclesAdmin, useNewCircle, CircleSheet, PeoplePage, AvatarPacks,
+  ServerList), `src/settings.tsx` (SourcesEditor), `src/home.tsx` (HomeEditor), `src/styles.css` (.add-form), `tests/browser.mjs`
 - Home: [features.md](features.md).
 
 ## The source graph

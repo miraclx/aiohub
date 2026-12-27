@@ -1,6 +1,6 @@
 import {useEffect, useRef, useState} from 'react';
 import {avatarPngBytes} from './avatar';
-import type {ReactNode} from 'react';
+import type {ReactNode, Ref} from 'react';
 import type {Level, Row, Shown} from './data';
 
 /* A line at the foot of the page. One that says something went well fades; one that says something failed (`error`: a save the
@@ -184,6 +184,12 @@ export function NameField({value, label, onSave, maxLength}: {value: string; lab
   const commit = () => {const next = text.trim(); if (next && next !== value) onSave(next); else setText(value);};
   return <input aria-label={label} value={text} maxLength={maxLength} onChange={event => setText(event.target.value)} onBlur={commit} onKeyDown={event => {if (event.key === 'Enter') event.currentTarget.blur();}} autoComplete="off"/>;
 }
+/* AddRow's button, alone: for an add with no form to open (learned:D-UI-6), drawn the same so every list ends alike. One that acts at once
+   (Add a passkey asks the browser: `busy` while it waits), or one whose sheet is a list to pick from (Home's Add a row: `sheet`, and the
+   page puts focus back on it when the sheet closes). `expands`: it opens a form in its own place (AddRow's). */
+export function AddButton({label, sheet = false, expands = false, busy = false, onClick, ref}: {label: string; sheet?: boolean; expands?: boolean; busy?: boolean; onClick: () => void; ref?: Ref<HTMLButtonElement>}) {
+  return <button ref={ref} type="button" className="ghost wide add-row" disabled={busy} aria-busy={busy || undefined} aria-expanded={expands ? false : undefined} aria-haspopup={sheet ? 'dialog' : undefined} onClick={onClick}>+ {label}</button>;
+}
 /* The one way a list grows (learned:D-UI-6): a wide dashed "+ Add …" at its foot, which opens its form. A short form (a field or two and
    its button) opens right there; one where people are picked (`sheet`) opens in a sheet named as the button is, the button staying where
    it was. The form holds its name (the sheet's title, in a sheet), what it says (`hint`), its fields, a message when an add fails, and
@@ -207,7 +213,7 @@ export function AddRow({label, hint, submit, busyLabel, ready = true, sheet = fa
     setBusy(true); setSaid('');
     void Promise.resolve().then(work).then(close, (error: unknown) => setSaid(error instanceof Error ? error.message : String(error))).finally(() => setBusy(false));
   };
-  const opener = <button ref={button} type="button" className="ghost wide add-row" aria-expanded={sheet ? undefined : false} aria-haspopup={sheet ? 'dialog' : undefined} onClick={() => setOpen(true)}>+ {label}</button>;
+  const opener = <AddButton ref={button} label={label} sheet={sheet} expands={!sheet} onClick={() => setOpen(true)}/>;
   if (!open) return opener;
   // (A list open inside the form, a people picker's, has had Escape already: it closes that alone.)
   const body = <form ref={form} className={sheet ? 'add-form in-sheet' : 'add-form'} aria-label={label} onSubmit={event => {event.preventDefault(); if (ready) run(onAdd);}}

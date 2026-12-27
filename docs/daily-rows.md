@@ -101,7 +101,7 @@ a fresh watch fades, Home is laid out again from the day’s rows, at most once 
 
 **Kinds of pick**, under the rows of a Home, orders the kinds for the hub, a group or a person: the daily rows go down it. Any kind
 can be switched off. Someone in the news starts switched off. After a change here, or a new daily row added from
-**Add row**, the row is picked within minutes, and says when it will be ready (“Being picked, ready by 9:45 PM”).
+**+ Add a row**, the row is picked within minutes, and says when it will be ready (“Being picked, ready by 9:45 PM”).
 
 On the site, the daily rows on the hub’s Home and on each group’s Home show what is going on in film that is worth a row for
 anyone, by the same order. A person’s Home shows that person’s own daily rows.

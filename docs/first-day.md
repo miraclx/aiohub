@@ -210,8 +210,8 @@ A list you make or rename on Trakt or MDBList reaches My lists within a day. To 
 Your daily rows are picked for you each day, and each one says why. [How daily rows are picked](daily-rows.md) shows how.
 
 - If a content limit is set for you, your rows and search show only titles rated for it.
-- If Home has no Add row button, your page says in its place what’s turned off for you: adding rows, or changing Home at all.
-  The manager can turn it on.
+- If Home has no **+ Add a row** at the end of its rows, your page says in its place what’s turned off for you: adding rows, or
+  changing Home at all. The manager can turn it on.
 
 ## Who sees what
 

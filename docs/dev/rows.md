@@ -79,7 +79,7 @@ suggests something new := the picks because, actor, crew, genres, different and 
                           picked by what they have not seen whatever the choice (4 left), so a row is never named as new for
                           titles they have watched; with shown, served with what they have seen after the rest
                           (a pick under a limit is AIOMetadata's search: not − seen; everywhere: − what AIOMetadata reads)
-everybody's            := Trending, Top Rated, Popular, Services, Genres, Mixed Genre, Add row's ready-made rows, lists
+everybody's            := Trending, Top Rated, Popular, Services, Genres, Mixed Genre, Add a row's ready-made rows, lists
 what AIOMetadata reads := MDBList sync on: what their MDBList has as watched (what they play here goes there)
                           else nothing, and their page says so; MDBList sync with Trakt connected to the hub: a watch only
                           Trakt has stays (their page says so)
@@ -214,9 +214,9 @@ and an old address here answers with the new one (public/_redirects).
 A row is sent with up to 80 folders, or as many as it is kept with if more: a Home left as it is always saves.
 Under a limit a search for films asks TMDB for rated ones. TMDB's search for shows takes no rating: AIOMetadata takes out what is
 rated above the limit after, and under Kids the search is kept to what is made for children.
-Add row's ready-made rows := an MDBList list (its order) or a TMDB series (release order) or a TMDB search
+Add a row's ready-made rows := an MDBList list (its order) or a TMDB series (release order) or a TMDB search
                                                                              ⟶ AIOMetadata
-  "Because you watched or saved" in Add row := ready-made world and studio rows | they watched or saved something in it
+  "Because you watched or saved" in Add a row := ready-made world and studio rows | they watched or saved something in it
                                       (which titles each holds is learnt from the row itself, once a week; an empty answer
                                        keeps what was learnt, and is asked again in six hours)
 The MDBList lists under them and under the folders := asked with the hub's MDBList key, once a week, 25 a run
@@ -318,7 +318,7 @@ log     := each day's placed picks and every candidate with its parts and why, b
                 a run that threw, a rest after it, someone passed over (an hour), or a time later than first said: "taking longer",
                 the time moved on; never a time gone by
                 on their Home, under "Today's pick" (its pill "Row 2"): "Being picked, ready by 9:45 PM" (the viewer's own time), in the row's sheet, and in
-                Add row's toast; the page reads the hub again at that time, then each minute until it is filled, only while shown
+                Add a row's toast; the page reads the hub again at that time, then each minute until it is filled, only while shown
 ```
 
 | Kind | What it is | Needs | Filled by |

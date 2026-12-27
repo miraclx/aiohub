@@ -22,7 +22,7 @@ import {addPasskey, beAs, busyBar, busyLine, canPasskey, hubCode, leave, leaveAs
 import type {Live} from './live';
 import {offered, open as openBackup, seal as sealBackup, strong} from './backup';
 import type {Backup} from './backup';
-import {AddRow, Avatar, Confirm, FromPill, NameField, Secret, Segments, Setting, Sheet, Switch, Tabs, addReal, copyText, fail, goingOf, showGoing} from './ui';
+import {AddButton, AddRow, Avatar, Confirm, FromPill, NameField, Secret, Segments, Setting, Sheet, Switch, Tabs, addReal, copyText, fail, goingOf, showGoing} from './ui';
 import {AVATAR_GALLERY_PAGE, AVATAR_GALLERY_URL, AVATAR_PACKS_URL, AVATAR_SOURCES_MAX, isAvatarUrl, mergePacks, readManifest, sourceLabel, unreadLine} from './avatars';
 import type {AvatarPack, PackItem} from './avatars';
 import type {Going, Toast} from './ui';
@@ -103,9 +103,11 @@ function Passkeys({page: {hub, live, toast}, person}: {page: PageProps; person?:
   if (!canPasskey()) return null;
   return <><h3 className="sub">Passkeys</h3>
     {ask && <Confirm title={ask.title} body={ask.body} action="Remove" onYes={() => {const yes = ask.yes; setAsk(null); yes();}} onClose={() => setAsk(null)}/>}
-    <ul className="accounts">{hub.me.passkeys.map(key => <li key={key.id}><div><h3>{key.name}</h3><p>Added {key.added}</p></div><button type="button" className="ghost small" onClick={() => setAsk({title: `Remove the passkey on ${key.name}?`, body: 'That device can no longer sign in with it. Your password and other passkeys still work.', yes: () => void live.call('DELETE', `${at}/${encodeURIComponent(key.id)}`).then(() => live.reload()).then(() => toast('Passkey removed'), fail(toast))})}>Remove</button></li>)}
-      <li><div><h3>Add a passkey</h3><p>{person ? 'Sign in with your fingerprint, face or screen lock on this device, with no password to type.' : 'Sign in with your fingerprint, face or screen lock on this device, with no hub code to type.'} Optional; the password always works.</p></div><button type="button" className="ghost small" disabled={adding} onClick={() => {setAdding(true); void addPasskey(person).then(() => {passkeyOffer.done(hub.code, person ?? ''); return live.reload();}).then(() => toast('Passkey added'), (error: Error) => toast(notAdded(error))).finally(() => setAdding(false));}}>Add</button></li></ul>
-    <p className="muted small under">A passkey works only at this site’s address. If the site ever moves to a new one, sign in with your password and add a passkey again.</p></>;
+    {hub.me.passkeys.length > 0 && <ul className="accounts">{hub.me.passkeys.map(key => <li key={key.id}><div><h3>{key.name}</h3><p>Added {key.added}</p></div><button type="button" className="ghost small" onClick={() => setAsk({title: `Remove the passkey on ${key.name}?`, body: 'That device can no longer sign in with it. Your password and other passkeys still work.', yes: () => void live.call('DELETE', `${at}/${encodeURIComponent(key.id)}`).then(() => live.reload()).then(() => toast('Passkey removed'), fail(toast))})}>Remove</button></li>)}</ul>}
+    {/* The list's add, the same dashed button as every list's (learned:D-UI-6). It has no form: the browser's own prompt is the form, so it
+        asks at once. What a passkey does, under it. */}
+    <AddButton label="Add a passkey" busy={adding} onClick={() => {setAdding(true); void addPasskey(person).then(() => {passkeyOffer.done(hub.code, person ?? ''); return live.reload();}).then(() => toast('Passkey added'), (error: Error) => toast(notAdded(error))).finally(() => setAdding(false));}}/>
+    <p className="muted small under">{person ? 'Sign in with your fingerprint, face or screen lock on this device, with no password to type.' : 'Sign in with your fingerprint, face or screen lock on this device, with no hub code to type.'} Optional; the password always works. A passkey works only at this site’s address. If the site ever moves to a new one, sign in with your password and add a passkey again.</p></>;
 }
 /* The offer to add one: a line on their page after they sign in with a password, once on a device for each person or manager
    (src/live.ts, passkeyOffer). Never where the browser cannot make one, or for someone who has one. */
@@ -758,6 +760,10 @@ export function PeoplePage(page: PageProps) {
   // A new group's own name and where it starts from, apart from Add someone's.
   const [groupName, setGroupName] = useState(''), [groupFrom, setGroupFrom] = useState('');
   const seen = useSeen(page.live, hub.v), needs = needsOf(hub.people, seen?.left ?? [], seen ? seen.now * 1000 : Date.now(), hub.groups);
+  // Each group's + Add someone opens the Add someone sheet; closed (or someone added), focus goes back to the button it came from, as every
+  // add's does (learned:D-UI-6).
+  const openers = useRef(new Map<string, HTMLButtonElement>()), came = useRef<string | null>(null);
+  useEffect(() => {if (adding) came.current = adding; else if (came.current) {openers.current.get(came.current)?.focus(); came.current = null;}}, [adding]);
   return <>
     <BusyBar hub={hub}/>
     <PasskeyOffer page={page}/>
@@ -768,14 +774,14 @@ export function PeoplePage(page: PageProps) {
       const people = hub.people.filter(person => person.groupId === group.id);
       return <section key={group.id} className="group">
         <div className="group-head"><h2>{group.name}{group.paused && <em className="tag">Paused</em>}</h2><span className="group-links"><a className="link" href={`#/group/${group.id}`}>Group settings</a></span></div>
-        <ul className="people">{people.map(person => <li key={person.id}><a href={`#/person/${person.id}`}>
+        {people.length > 0 && <ul className="people">{people.map(person => <li key={person.id}><a href={`#/person/${person.id}`}>
           <Avatar name={person.name} avatar={person.avatar}/>
           {(() => {const using = person.joined || person.devices.length > 0 || !!lastOf(seen, person.id), now = !person.left && !person.paused && !group.paused && using && seen ? lately(seen, person.id) : null; return <>
             <span className="person-text"><strong>{personName(person, false)}</strong><small>{person.left ? 'Left' : person.paused || group.paused ? 'Paused' : person.over ? 'Past today’s limit' : !using ? 'Hasn’t joined yet' : !now ? '\u00a0' : !person.devices.length && !lastOf(seen, person.id) ? 'Joined · no app yet' : `${now.text}${seen?.week[person.id] ? ` · ${seen.week[person.id]}` : ''}${anyChange(ownChanges(hub, person)) || Object.keys(person.settings).length ? ' · personalized' : ''}`}</small></span>
             {now?.dot && <span className={`dot ${now.dot}`} aria-hidden="true"/>}</>;})()}
-        </a></li>)}
-          <li><button type="button" className="add-person" onClick={() => {setAdding(group.id); setName(''); setFrom('');}}><span className="avatar plus" aria-hidden="true">+</span><span className="person-text"><strong>Add someone to {group.name}</strong></span></button></li>
-        </ul>
+        </a></li>)}</ul>}
+        {/* At the end of the group's people, the same dashed button as every list's add (learned:D-UI-6); its form stays in its sheet. */}
+        <AddButton ref={node => {if (node) openers.current.set(group.id, node); else openers.current.delete(group.id);}} sheet label={`Add someone to ${group.name}`} onClick={() => {setAdding(group.id); setName(''); setFrom('');}}/>
       </section>;
     })}
     {/* Made, its page opens, for its Home and settings. */}
@@ -1498,7 +1504,7 @@ function MdbList({page, person, mine, sync, children}: {page: PageProps; person:
   // rows (api.ts, ownLists); with apps on their own setup, also as tiles in My lists and Lists I liked (shelf.ts).
   // For you: what they watched on MDBList is read with their own key only while Trakt is not connected to the hub (rows.ts,
   // fill: Recently Watched is Trakt's then, and MDBList's history is not asked for), whether MDBList sync is on or off.
-  const gains = [`Adds ${their} MDBList watchlist to Watchlist, and ${their} MDBList lists to My lists and Add row.`,
+  const gains = [`Adds ${their} MDBList watchlist to Watchlist, and ${their} MDBList lists to My lists and Add a row.`,
     `${mine ? 'Your' : 'Their'} daily rows also learn from what ${mine ? 'you' : 'they'} watch on MDBList, while Trakt isn’t connected.`, `Rows can hide what ${mine ? 'you’ve' : 'they’ve'} watched, once MDBList sync is on.`];
   // Once they have joined, their accounts are theirs alone: their manager sees who it is connected as, and no buttons.
   if (!mine && person.joined) return <li className="stacked"><div className="account-row"><div><h3>MDBList <span className="free">Free</span></h3>{connected ? <Who name={person.listsName ?? ''}/> : <p className="who">Not connected</p>}</div></div>{children}</li>;
@@ -2085,7 +2091,7 @@ function Background({hub, live}: {hub: Hub; live: Live}) {
     // With the folders the last day's round made without every source answering (worker/services.ts, `missed`).
     {name: 'Services and Genres', line: 'Works out what’s on top on each streaming service, and what each genre folder starts with, for the Services and Genres rows.', every: waits('services'), last: `${ran(jobs.servicesAt ?? null)}${jobs.servicesOf ? ` · ${jobs.servicesOf - Math.min(jobs.servicesOf, jobs.servicesLeft ?? 0)} of ${jobs.servicesOf} done` : ''}${jobs.servicesMissed?.length ? ` · not every source answered for ${said(jobs.servicesMissed)}` : ''}`,
       next: !hub.tmdb ? 'once the hub has a TMDB key' : jobs.servicesOf === 0 ? 'once one of those rows is on for someone without a content limit' : jobs.servicesLeft ? 'under way' : undefined},
-    {name: 'Ready-made rows', line: 'Learns which titles each ready-made row holds, so Add row can say “Because you watched or saved …”.', every: waits('titles'), last: ran(jobs.titlesAt ?? null)},
+    {name: 'Ready-made rows', line: 'Learns which titles each ready-made row holds, so Add a row can say “Because you watched or saved …”.', every: waits('titles'), last: ran(jobs.titlesAt ?? null)},
     // Each person's year in review (worker/year.ts, yearStep; learned:D-YR-1): from 19 Dec to 31 Jan, one person a run, once a day each, reading
     // their Trakt history for the year a few pages at a time; and the one notification about it on 26 Dec (yearTold).
     {name: 'Year in review', line: 'Works out each person’s year from their Trakt history and what they watched in their apps. It shows on their Activity from 26 Dec, and its ten titles take their first daily row until 10 Jan.', every: 'From 19 Dec to 31 Jan, one person at a time, once a day each. After the year ends, once more, then it’s kept as it was.',

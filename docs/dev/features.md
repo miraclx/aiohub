@@ -33,11 +33,11 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](../c
   starting Home" (the hub's) put all of it back at once, after asking (learned:D-HM-1).
 - **Every row in its place, on or off.** The Home list holds all of a Home's rows in order: a drag handle, a picture, the name and
   a switch on each line. A row switched off stays where it is, greyed, and can still be dragged, so the order can be planned before
-  it is on; nothing is hidden. Its folders, their order and names, and Shuffle are kept as they were. Add row lists only rows the
+  it is on; nothing is hidden. Its folders, their order and names, and Shuffle are kept as they were. Add a row lists only rows the
   Home doesn't have yet (one there already, on or off, is dimmed and says so). A row someone added (a list, a ready-made or shared
   row, an extra daily row) says "Added · remove" on its line, and can also be removed from its sheet, under the line "Just want it
   hidden? Use its switch instead.": it
-  leaves the list, and Add row offers it again as new. Nothing is asked; the toast has Undo, which puts it back where it was, as it
+  leaves the list, and Add a row offers it again as new. Nothing is asked; the toast has Undo, which puts it back where it was, as it
   was. Built-in rows have only their switch. Someone who may arrange but not add rows switches rows on and off the same way.
 - **Each row pictured as it is in the apps.** A row of titles, a single list added as a row included, shows its posters; a collection
   (My lists, Lists I liked, Shared by a name, a row of folders) shows its tiles' pictures as the apps do, stacked the same way, up to
@@ -118,7 +118,7 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](../c
   rows from then on, and their Home is laid out again at once; one dropped after they finished it still counts as watched, and
   still gives rows (learned:D-PK-13).
 - **Five places.** A new Home has two daily rows right after Watchlist, then one each after Trending Shows, Genres and Top Rated
-  Shows. Add row adds another at the top ("A daily row"); each has a switch like any row, and one added that way can be removed.
+  Shows. Add a row adds another at the top ("A daily row"); each has a switch like any row, and one added that way can be removed.
   On the site each has a pill before its switch (on a phone, under the row’s name and line, so the name keeps the row’s width), with the number Kinds of pick uses: "Daily · Row 2" on a row named by its pick ("Remembering Michael Caine"), so it is told
   from the rest; "Row 2" on one titled "Today's pick" (on a hub's or group's Home, or a person's with nothing today, which reads
   "No pick today, picks again tomorrow at 6:00 AM" as any row with nothing for them does, or "Ready soon" while its first pick is
@@ -144,7 +144,7 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](../c
 - **A pick is theirs to change.** Keep it, swap it for one of the day's other options (best first, each with why, those good
   enough first), or ask never to be picked for from a title or a person again. A row with nothing good enough today says so.
 - **A change is picked in the next run.** A daily row added, or kinds or a limit changed, is picked within minutes,
-  ahead of the rest of the background work. The row says when it is ready by, in the viewer's own time, as Add row's toast does,
+  ahead of the rest of the background work. The row says when it is ready by, in the viewer's own time, as Add a row's toast does,
   says so if it is taking longer, and fills where it is without a reload.
 - **After they finish something.** Right away, their daily rows are worked out again by the same rule, from the day's options
   and what the finish brings (a new "Because you watched", a series or a director's row about it), and their apps' Home is sent
@@ -164,14 +164,14 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](../c
   and on every page, different for each person. A list the apps read straight from MDBList, TMDB, Trakt or Letterboxd, and a
   ready-made row, are shuffled a page at a time each time they open. Set on the hub's or a group's Home it reaches everyone following
   that Home; whoever shared a list has no say.
-- **Ready-made rows.** Add row offers rows for film series, studios, seasons, countries and languages, and more, and marks
+- **Ready-made rows.** Add a row offers rows for film series, studios, seasons, countries and languages, and more, and marks
   "Because you watched or saved" those holding something the person watched or saved. Countries and languages is a general
   opt-in chooser: every ISO country and ISO 639-1 language generates TMDB Movies and Shows rows (origin or original language), with
-  optional curated MDBList or Letterboxd lists per country. Add row has Country and Language rows, each opening a picker sheet whose list can be searched by name or code.
+  optional curated MDBList or Letterboxd lists per country. Add a row has Country and Language rows, each opening a picker sheet whose list can be searched by name or code.
   Choosing a country offers Movies from and Shows from that country, plus any curated lists there; choosing Nigeria also offers
   Nollywood & African Movies and Series (MDBList) and Best Nigerian Films and New Nigerian Cinema (Letterboxd). Old Nigeria
   discovery ids resolve to the generated rows.
-  Letterboxd is a ready-made part like MDBList, TMDB collections and TMDB discover, not only a pasted Add row link, and nothing is
+  Letterboxd is a ready-made part like MDBList, TMDB collections and TMDB discover, not only a pasted Add a row link, and nothing is
   on by default.
 - **A see-now list.** On their own Accounts page, under Trakt, a person can pick one of their own Trakt lists as their see-now list,
   or make one ("See now", private). Its titles come first in their Watchlist row, in the list's own order, then the rest of their
@@ -180,7 +180,7 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](../c
   and Continue Watching or Next Up carry it from there. Off until they pick one; only with Trakt connected. A free Trakt account
   that is at its list limit is told so, and picks one it has. Reading it costs what that list as a row of its own would.
 - **Lists shared with the hub.** A person can share their own Trakt lists, and lists they liked there, from their Accounts page.
-  Others add them from Add row ("Shared by Nora"), read with the sharer's Trakt and under the viewer's content limit. The manager
+  Others add them from Add a row ("Shared by Nora"), read with the sharer's Trakt and under the viewer's content limit. The manager
   can add them to a person's Home, a group's or the hub's, where they reach everyone who follows it. The sharer sees each of their
   lists once: one already in their My lists or Lists I liked is left out of the shared row on their Home. A list no longer
   shared leaves every Home that had it. One renamed or gone on Trakt (deleted, no longer liked, made private) follows Trakt when the

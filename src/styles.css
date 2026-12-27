@@ -121,7 +121,6 @@ main { display: block; }
 .avatar { display: inline-grid; place-items: center; border-radius: 50%; font-weight: 700; color: #fff; flex-shrink: 0; }
 img.avatar { object-fit: cover; }
 .avatar.tile { border-radius: 5px; }
-.avatar.plus { width: 44px; height: 44px; background: var(--raised); color: var(--muted); font-size: 22px; font-weight: 400; }
 
 .primary { background: var(--accent); color: var(--accent-ink); font-weight: 650; padding: 0 18px; min-height: var(--tap); border-radius: 12px; white-space: nowrap; }
 .primary:hover:not(:disabled) { filter: brightness(1.07); }
@@ -160,13 +159,12 @@ img.avatar { object-fit: cover; }
 .group-head { display: flex; align-items: baseline; justify-content: space-between; margin-bottom: 10px; }
 .people { list-style: none; margin: 0; padding: 0; background: var(--surface); border-radius: var(--radius); overflow: hidden; }
 .people li + li { border-top: 1px solid var(--line); }
-.people a, .add-person { display: flex; align-items: center; gap: 14px; padding: 14px 16px; width: 100%; text-align: left; min-height: 72px; }
-.people a:hover, .add-person:hover { background: var(--raised); }
+.people a { display: flex; align-items: center; gap: 14px; padding: 14px 16px; width: 100%; text-align: left; min-height: 72px; }
+.people a:hover { background: var(--raised); }
 .person-text { display: grid; flex: 1; min-width: 0; }
 .person-text small { color: var(--muted); font-size: 14px; }
 /* Under a name, always one line: how lately, then their week, then what else fits. */
 .people .person-text small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.add-person strong { color: var(--muted); font-weight: 550; }
 .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--line); }
 .dot.ok { background: var(--ok); }
 .dot.today { background: var(--muted); }
@@ -184,13 +182,13 @@ img.avatar { object-fit: cover; }
 /* Room between one section and the next: clearly more than from a heading to its own card. */
 section + section { margin-top: 44px; }
 .section-head p { margin-top: 4px; font-size: 14px; }
-/* Where the Add row button would be, for someone who may not add rows: a quiet line, kept narrow beside the heading. */
-.section-head .add-hint { flex: 0 1 220px; margin: 0; font-size: 13px; text-align: right; }
+/* Where + Add a row would be, at the end of Home's rows, for someone who may not add rows: a quiet line in its place. */
+.add-hint { margin: 10px 2px 0; }
 .notice { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; align-items: center; background: color-mix(in srgb, var(--accent) 10%, var(--surface)); border-radius: 12px; padding: 10px 14px; font-size: 14px; margin-bottom: 14px; }
 .notice.offer .offer-actions { display: flex; align-items: center; gap: 14px; }
 /* A busy day (pages.tsx, BusyBar): thin, on top of People. */
 .notice.busy { padding: 6px 12px; font-size: 13px; line-height: 18px; flex-wrap: nowrap; }
-.accounts + .under { margin-top: 8px; }
+.accounts + .under, .add-row + .under { margin-top: 8px; }
 .sub { margin: 30px 0 10px; color: var(--muted); font-size: 14px; font-weight: 600; text-transform: none; }
 .empty { color: var(--muted); padding: 28px 0; text-align: center; }
 
