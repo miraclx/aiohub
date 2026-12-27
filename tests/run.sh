@@ -1,7 +1,8 @@
 #!/bin/sh
-# Builds the site, then runs the four test parts side by side: the API tests, the browser flow, the AIOMetadata tests and the check of
-# the preview's recorded answers. Each part has a Worker of its own on a fresh local database, its own stand-in servers and its own
-# ports, so none can disturb another. Each part's summary is printed as it finishes; its whole output is kept (LOGS, below).
+# Builds the site and the public site (with its docs), then runs the four test parts side by side: the API tests, the browser flow,
+# the AIOMetadata tests and the check of the preview's recorded answers. Each part has a Worker of its own on a fresh local database,
+# its own stand-in servers and its own ports, so none can disturb another. Each part's summary is printed as it finishes; its whole
+# output is kept (LOGS, below).
 # Usage: tests/run.sh <chromium path> [screenshot dir] [--only <part>[,<part>…] [test name pattern…]]
 #   --only: only those parts (api, browser, aiom, sample). With patterns, the api and aiom parts run only the tests whose names
 #   match one of them (node --test-name-pattern), and the few at the start that the others rest on. The browser path is needed
@@ -215,6 +216,9 @@ done
 lock; began=$(date +%s)
 migrate
 npx vite build >/dev/null 2>&1 || { echo "The site did not build (npx vite build)."; exit 1; }
+# The public site with the docs (npm run build:site; scripts/site.mjs): it fails on any page, picture, anchor or /go/ address a link
+# in it names that is not there, so a docs change that breaks the site fails the run.
+site=$(npm run build:site 2>&1) || { printf '%s\n' "$site" | grep -vE '^(> |$)' | tail -20; echo "The public site did not build (npm run build:site)."; exit 1; }
 for name in $PARTS; do
   rm -f "$LOGS/$name.status"
   if [ "$name" = sample ]; then run sample --check & else run "$name" & fi

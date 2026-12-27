@@ -6753,6 +6753,38 @@ test('the docs hold: links, pictures, house words, member pages and Who sees wha
   } finally {rmSync(root, {recursive: true, force: true});}
 });
 
+/* The rules for a page rewritten to the docs plan (tests/docs.mjs, REWRITTEN): bold is a label a screen shows (a path checked label by
+   label, a templated one by its pattern), each message under What a message means is one the UI has, retired words only inside bold
+   or quotes, and alt text on every picture. A page not on the list is held to none of them. And a heading's anchor keeps the words of
+   its code, as GitHub's does (scripts/anchors.mjs, which the public site's ids come from too). */
+test('a rewritten docs page: bold labels, messages, retired words and alt text; a page not rewritten is left alone', async () => {
+  const {check} = await import('./docs.mjs'), {headingsOf} = await import('../scripts/anchors.mjs');
+  const {mkdtempSync, mkdirSync, writeFileSync, rmSync} = await import('node:fs'), {tmpdir} = await import('node:os'), {join} = await import('node:path');
+  assert.deepEqual(headingsOf('# Docs\n\n## The `/Download` request\n\n```sh\n# not a heading\n```\n\n## Docs\n').map(one => one.id), ['docs', 'the-download-request', 'docs-1']);
+  const root = mkdtempSync(join(tmpdir(), 'docs-')), page = (...path) => join(root, ...path);
+  try {
+    mkdirSync(page('docs', 'images'), {recursive: true}); mkdirSync(page('src')); mkdirSync(page('worker'));
+    writeFileSync(page('docs', 'images', 'tv.png'), '');
+    // Labels in the code; one only in a comment, which does not count.
+    writeFileSync(page('src', 'ui.tsx'), "// Secret label\nexport const Tabs = () => <nav><a>Connect</a> <h3>Your circles</h3> <button>Kinds of pick</button></nav>;\n");
+    writeFileSync(page('worker', 'api.ts'), "export const bad = 'Invalid username or password';\n");
+    const good = '# A screen you share\n\n<img alt="A TV asking who’s watching" src="images/tv.png">\n\nOpen **Connect → Your circles**. Your recommendations are under **Kinds of pick**, and **Your 2026** sums the year. “Every source” is quoted.\n\n## What a message means\n\n### “Invalid username or password”\n\nType it again.\n';
+    writeFileSync(page('docs', 'apps.md'), good);
+    writeFileSync(page('docs', 'README.md'), '# Docs\n\n[Your apps](apps.md) · [Old](old.md)\n');
+    writeFileSync(page('docs', 'old.md'), '# Old\n\n**Just invited?** Your picks and versions, on every source.\n\n![](images/tv.png)\n');
+    assert.deepEqual(check(root, {rewritten: ['docs/apps.md', `docs/${'gone'}.md`]}), []);
+    writeFileSync(page('docs', 'apps.md'), `${good}\n**Just invited?** Open **Connect → Secret label** for your picks, two versions and the players. On Netflix, every source.\n\n### “Wrong code”\n\n<img src="images/tv.png">\n`);
+    assert.deepEqual(check(root, {rewritten: ['docs/apps.md']}), [
+      'docs/apps.md:13 has **Just invited?** in bold, which no screen shows (src/, worker/)',
+      'docs/apps.md:13 has **Secret label** in bold, which no screen shows (src/, worker/)',
+      'docs/apps.md: the message “Wrong code” is shown nowhere (src/, worker/)',
+      'docs/apps.md:13 says “picks”, a retired word, outside bold or quotes', 'docs/apps.md:13 says “versions”, a retired word, outside bold or quotes',
+      'docs/apps.md:13 says “players”, a retired word, outside bold or quotes', 'docs/apps.md:13 says “Netflix”, a retired word, outside bold or quotes',
+      'docs/apps.md:13 says “every source”, a retired word, outside bold or quotes', 'docs/apps.md:17 has a picture with no alt text (images/tv.png)']);
+    assert.deepEqual(check(root, {rewritten: []}), []);
+  } finally {rmSync(root, {recursive: true, force: true});}
+});
+
 /* ---------- Your year (worker/year.ts; learned:D-YR-1) ---------- */
 /* A hub in memory with the cast (Nora, Theo, Keji, Jonah, Priya), for a year worked out at fixed moments of 2026: nothing here reads the
    wall clock for what it asserts. */

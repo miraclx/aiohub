@@ -4,13 +4,16 @@
 // product pages have no em dash, no straight apostrophe, and never say "Smart"; the hosting company is named only where a setup step or
 // a legal statement needs it; the pages a member reads never speak of a person being paused (a player left paused, or a paused spot,
 // is fine: learned:D-NT-2), and Pause playing is named only on the manager's own page; and Privacy's "Who sees what" says exactly what
-// Your first day's does. Run alone (`node tests/docs.mjs`) or from the api part
+// Your first day's does. A page rewritten to the docs plan of 27 Dec (REWRITTEN) is held to more: bold labels the UI has, its
+// messages too, retired words only quoted, and alt text. Anchors are scripts/anchors.mjs's, as the public site's are. Run alone
+// (`node tests/docs.mjs`) or from the api part
 // (tests/api.test.mjs), as tests/learned.mjs is. Reads files only.
 //
 // Every page and every picture a page uses must be there (pictures: node scripts/shots.mjs).
 import {existsSync, readFileSync, readdirSync, statSync} from 'node:fs';
 import {dirname, join, normalize, relative, sep} from 'node:path';
 import {fileURLToPath} from 'node:url';
+import {anchorsOf, headingsOf, prose} from '../scripts/anchors.mjs';
 
 // The pictures scripts/shots.mjs makes (the plan's table): <name>.png, and <name>-light.png for those with a light one.
 // Pages for people working on AIOHub, held to none of the product rules; and pages the rewrite takes in elsewhere and deletes.
@@ -26,6 +29,19 @@ const HOST = /cloudflare/i;
 // Where code may name a docs page.
 const CODE = ['worker', 'src', 'tests', 'scripts'], CODE_TEXT = /\.(ts|tsx|mjs|js|css|sh|json)$/;
 
+// The pages written to the docs plan of 27 Dec (its §4, How each page is written). The rules after this hold for these pages alone, so
+// a page not yet rewritten never fails them; a page joins the list in the change that rewrites it.
+export const REWRITTEN = [];
+// Bold means a UI label, nothing else: every bold span on a rewritten page is a string the site or the Worker shows (src/, worker/),
+// and a path of labels (**Connect → Your circles**) is checked label by label. These are the labels made from a template, whose
+// words change with the person, the title or the day.
+const TEMPLATED = [/^Your \d{4}$/, /^Because you watched .+$/, /^Add \d+% today$/];
+// Words retired from what people read, allowed only inside bold or quotation marks, where they quote a label as it is ("Kinds of
+// pick" stays, while the prose says recommendations). Players means apps here: the player, one, is the video screen.
+const RETIRED = [/\bpicks\b/gi, /\bversions?\b/gi, /\bplayers\b/gi, /\bstreaming servers?\b/gi, /\bprofile circles?\b/gi, /\bNetflix\b/gi, /\bevery source\b/gi];
+// Where the UI's strings are, and the files read for them.
+const UI = ['src', 'worker'], UI_TEXT = /\.(ts|tsx|json)$/;
+
 function walk(root, dir, keep) {
   const at = join(root, dir);
   if (!existsSync(at)) return [];
@@ -34,19 +50,6 @@ function walk(root, dir, keep) {
     const path = join(dir, name);
     return statSync(join(root, path)).isDirectory() ? walk(root, path, keep) : keep.test(name) ? [path.split(sep).join('/')] : [];
   });
-}
-// Text with code left out (fences and spans), so a path or a word quoted as code is not taken for a link or a claim.
-const prose = text => text.replace(/^```[\s\S]*?^```/gm, block => block.replace(/[^\n]/g, ' ')).replace(/`[^`\n]*`/g, span => ' '.repeat(span.length));
-// A heading's anchor as GitHub makes it: lower case, anything but letters, digits, spaces, hyphens and underscores dropped, spaces as
-// hyphens; a repeat gets -1, -2.
-function anchorsOf(text) {
-  const seen = new Map(), anchors = new Set();
-  for (const [, heading] of prose(text).matchAll(/^#{1,6}\s+(.+?)\s*#*\s*$/gm)) {
-    const slug = heading.replace(/<[^>]+>/g, '').replace(/\[([^\]]*)\]\([^)]*\)/g, '$1').toLowerCase().replace(/[^\p{L}\p{N} _-]/gu, '').replace(/ /g, '-');
-    const n = seen.get(slug) ?? 0; seen.set(slug, n + 1); anchors.add(n ? `${slug}-${n}` : slug);
-  }
-  for (const [, id] of text.matchAll(/<a\s+(?:id|name)="([^"]+)"/g)) anchors.add(id);
-  return anchors;
 }
 // Every link and picture a page names: Markdown links and pictures, and HTML href, src and srcset.
 function targetsOf(text) {
@@ -82,8 +85,44 @@ function pausedPeople(text) {
 // The words of a "Who sees what" section: its paragraphs, but for any that only link onwards.
 const whoSees = text => {const part = sectionOf(text, 'Who sees what'); return part === null ? null : part.split(/\n\s*\n/).map(one => one.trim().replace(/\s+/g, ' ')).filter(one => one && !/\]\(/.test(one)).join('\n');};
 
-/* What is wrong with the docs under `root`, one line each; none when they hold. */
-export function check(root) {
+// Every word the site and the Worker show, in one text: their files with comments taken out and all space as one, so a label found in
+// it is one the code has, not one a comment speaks of. (`//` counts as a comment only after a space or at a line's start, not in
+// https://.)
+function uiText(root) {
+  return UI.flatMap(dir => walk(root, dir, UI_TEXT)).map(file => readFileSync(join(root, file), 'utf8')
+    .replace(/\/\*[\s\S]*?\*\//g, ' ').replace(/(^|\s)\/\/[^\n]*/g, '$1')).join('\n').replace(/\s+/g, ' ');
+}
+// Text with the given spans blanked to spaces, so what is left keeps its line numbers.
+const blank = (text, rule) => text.replace(rule, span => span.replace(/[^\n]/g, ' '));
+const lineAt = (text, at) => text.slice(0, at).split('\n').length;
+// The rules for a rewritten page: each bold label is the UI's, each heading under What a message means is a message the UI has, retired
+// words only inside bold or quotes, and every picture has its alt text.
+function rewrittenProblems(page, text, ui) {
+  const problems = [], plain = prose(text).replace(/<!--[\s\S]*?-->/g, span => span.replace(/[^\n]/g, ' '));
+  const shown = label => ui.includes(label) || TEMPLATED.some(rule => rule.test(label));
+  for (const match of plain.matchAll(/\*\*([^*]+?)\*\*/g)) {
+    const words = match[1].replace(/\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/\s+/g, ' ').trim();
+    for (const label of words.split(' → ').map(one => one.trim())) if (!shown(label)) problems.push(`${page}:${lineAt(text, match.index)} has **${label}** in bold, which no screen shows (src/, worker/)`);
+  }
+  const headings = headingsOf(text);
+  const messages = headings.findIndex(heading => heading.depth === 2 && heading.words === 'What a message means');
+  if (messages >= 0) for (const heading of headings.slice(messages + 1)) {
+    if (heading.depth <= 2) break;
+    const message = heading.words.replace(/^[“"]|[”"]$/g, '').replace(/<[^>]+>/g, '').trim();
+    if (!shown(message)) problems.push(`${page}: the message “${message}” is shown nowhere (src/, worker/)`);
+  }
+  let open = blank(plain, /\*\*[^*]+?\*\*/g);
+  open = blank(open, /“[^”]*”/g); open = blank(open, /"[^"\n]*"/g);
+  open = blank(open, /\]\([^)]*\)/g); open = blank(open, /<[^>]+>/g);
+  for (const rule of RETIRED) for (const match of open.matchAll(rule)) problems.push(`${page}:${lineAt(text, match.index)} says “${match[0]}”, a retired word, outside bold or quotes`);
+  for (const match of plain.matchAll(/!\[([^\]]*)\]\(([^)\s]+)/g)) if (!match[1].trim()) problems.push(`${page}:${lineAt(text, match.index)} has a picture with no alt text (${match[2]})`);
+  for (const match of plain.matchAll(/<img\b[^>]*>/g)) if (!/\balt="[^"]*\S[^"]*"/.test(match[0])) problems.push(`${page}:${lineAt(text, match.index)} has a picture with no alt text (${match[0].match(/\bsrc="([^"]+)"/)?.[1] ?? 'no src'})`);
+  return problems;
+}
+
+/* What is wrong with the docs under `root`, one line each; none when they hold. `rewritten`: the pages held to the plan's rules
+   (REWRITTEN, unless a test names its own). */
+export function check(root, {rewritten = REWRITTEN} = {}) {
   const problems = [], read = path => readFileSync(join(root, path), 'utf8');
   const pages = [...readdirSync(root).filter(name => name.endsWith('.md')), ...walk(root, 'docs', /\.md$/)];
   const has = path => existsSync(join(root, path)), anchors = new Map(), anchorsAt = path => {if (!anchors.has(path)) anchors.set(path, anchorsOf(read(path))); return anchors.get(path);};
@@ -131,6 +170,8 @@ export function check(root) {
     if (theirs === null || ours === null) problems.push(`${theirs === null ? 'docs/first-day.md' : 'PRIVACY.md'} has no Who sees what`);
     else if (theirs !== ours) problems.push('PRIVACY.md: Who sees what differs from docs/first-day.md');
   }
+  const ours = rewritten.filter(has);
+  if (ours.length) {const ui = uiText(root); for (const page of ours) problems.push(...rewrittenProblems(page, read(page), ui));}
   return problems;
 }
 

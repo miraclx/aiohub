@@ -82,25 +82,38 @@ with the reason. One such query on every page or every minute can use up the Fre
 
 ## The public site
 
-The landing page and the preview have a site of their own, apart from any hub: plain files on a static host (Cloudflare Pages),
-so a stranger looking costs no hub a request and learns no hub's address.
+The landing page, the preview and the docs have a site of their own, apart from any hub: plain files on a static host (Cloudflare
+Pages), so a stranger looking costs no hub a request and learns no hub's address.
 
-- `site/index.html` and `site/landing.css`: the landing page. Its colours and buttons are the hub's own, copied from
-  `src/styles.css`; its pictures come from `docs/images`. It runs no script.
+- `site/index.html`, `site/landing.css` and `site/base.css`: the landing page. Its colours and buttons are the hub's own, copied from
+  `src/styles.css` into `base.css`, which the docs pages share; its pictures come from `docs/images`. It runs no script.
 - `site/preview/index.html`: the preview. It is the same site as a hub's (`src/main.tsx`), with the pretend hub always on: a meta
   tag on the page turns it on, as `?sample` does on a hub (`src/data.ts`, `SAMPLE`). Everything the site would ask a hub is answered
   in the browser (`src/sample/fake.ts`). The one thing it reads from elsewhere is the avatar gallery, when someone opens a Picture
   sheet, as a hub's own page does.
+- `scripts/site.mjs`: the docs, made from the same Markdown GitHub shows (`docs/*.md` at `/docs/<name>/`, the docs home at `/docs/`,
+  `PRIVACY.md` at `/privacy/`). Heading ids come from `scripts/anchors.mjs`, as `tests/docs.mjs`'s do; `.md` links become the
+  site's, and links to `dev/`, `vision.md` and the rest of the repo go to GitHub. Pictures are made WebP at build time (the repo
+  keeps PNG), each with its size and lazy loading; one without alt text fails the build. The sidebar and the lasting `/go/<key>`
+  addresses are `site/docs-map.mjs`; the search is Pagefind's, built with the site (`site/search.js` starts it). Last, every link in
+  `site/dist` is followed, and one that leads nowhere fails the build. `tests/run.sh` runs it before the parts.
 
 ```sh
-npm run dev:site      # the landing at /, the preview at /preview/
-npm run build:site    # into site/dist
-npm run deploy:site   # builds, then sends site/dist to the Pages project "aiohub"
+npm run dev:site              # the landing at /, the preview at /preview/ (the docs are made only by a build)
+npm run build:site            # into site/dist, docs and search included
+npm run deploy:site           # builds, then sends site/dist to the Pages project "aiohub"
+npm run deploy:site:preview   # the same, to its preview branch "pilot"
 ```
 
-`public/` goes along whole: the preview shows its pictures (`/art`), and the host reads `_headers` (the same content policy as a
-hub's site) and `_redirects`. The first `deploy:site` asks to create the Pages project; its address is `aiohub.pages.dev` when that
-name is free.
+Both deploys go through `scripts/pages-deploy.mjs`, which runs wrangler from a copy of `site/dist` outside the repo: in the repo,
+wrangler would read the hub's own `wrangler.jsonc` and take the deploy for the hub's Worker.
+
+`public/` goes along whole, as every hub has it: the preview shows its pictures (`/art`), and the host reads `_headers` (the same
+content policy as a hub's site) and `_redirects`. The host reads those two only at the top of `site/dist`, so `scripts/site.mjs`
+writes them there as the hub's own with the site's lines added: the `/go/` addresses, and for `/docs/*` and `/privacy/*` the same
+content policy with `'wasm-unsafe-eval'`, which the search needs (a rule there adds to `/*`, so it takes `/*`'s policy off first).
+A hub's own build is untouched by any of it. The first `deploy:site` asks to create the Pages project; its address is
+`aiohub.pages.dev` when that name is free.
 
 ## What a running copy keeps
 
@@ -142,7 +155,10 @@ and `#anchor` resolves, as does every `docs/….md` path the code names; every p
 `docs/images` is used; the product pages have no em dash and never say “Smart”; the hosting company is named only where a setup
 step or a legal statement needs it; the pages a member reads never speak of a person being paused (a player left paused is fine);
 the “Who sees what” blocks in PRIVACY.md and first-day.md say the same words; every product page is linked from the docs
-home; and no product page has a straight apostrophe.
+home; and no product page has a straight apostrophe. A page rewritten to the docs plan of 27 Dec (its `REWRITTEN` list) is held to
+more: each bold span is a label a screen shows (a string in `src/` or `worker/`; a path of labels joined by → is checked label by
+label), each message under What a message means is one the UI has, the retired words (picks, versions, players, streaming server,
+profile circle, Netflix, every source) appear only inside bold or quotes, and every picture has alt text.
 
 ## Layout
 
@@ -157,6 +173,7 @@ home; and no product page has a straight apostrophe.
 | `setup.mjs` | The terminal setup script. |
 | `scripts/default-home.mjs` | Prints the rows a new hub’s Home starts with. |
 | `scripts/down.mjs` | Turns a hub’s maintenance switch on or off (below). |
+| `scripts/site.mjs` | Makes the public site’s docs, search and host files (see [The public site](#the-public-site)). |
 | `docs/` | The product docs: for the people who run a hub and the people in one. |
 | `docs/dev/` | These pages: for people working on AIOHub. |
 
