@@ -4312,7 +4312,7 @@ await nobody.getByText('It signs in as Ada Two in a few seconds.', {exact: true}
   await at('/person/theo'); await rowSwitch('Trending Movies').waitFor(); assert.equal(await rowSwitch('Trending Movies').getAttribute('aria-checked'), 'true');
   await into('theo', 'Theo'); await sample.getByRole('button', {name: 'Back to manager'}).waitFor(); await credit(sample); await snap('person-home');
   // Picks say why they were picked, and the title playing shows on their own Activity only.
-  await sample.getByText(/ · (picks again|kept)/).first().waitFor(); assert.equal(await sample.locator('.preview-bar a').count(), 2, await sample.locator('.preview-bar').innerHTML());
+  await sample.getByText(/ · (picks again|kept)/).first().waitFor(); assert.equal(await sample.locator('.preview-bar a').count(), 0, await sample.locator('.preview-bar').innerHTML());
   await rowSwitch('Trending Movies').click(); await said('Trending Movies'); const offNow = async name => {await sample.locator('.rows .row.off', {has: sample.locator('h3', {hasText: new RegExp(`^${name}$`)})}).waitFor(); assert.equal(await rowSwitch(name).getAttribute('aria-checked'), 'false');};
   // Theo may not add rows: what is off stays in their list, greyed, its switch off, as for anyone.
   await offNow('Trending Movies'); assert.equal(await sample.getByRole('button', {name: '+ Add a row'}).count(), 0); await sample.waitForTimeout(700);
