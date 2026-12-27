@@ -22,7 +22,7 @@ import {addPasskey, beAs, busyBar, busyLine, canPasskey, hubCode, leave, leaveAs
 import type {Live} from './live';
 import {offered, open as openBackup, seal as sealBackup, strong} from './backup';
 import type {Backup} from './backup';
-import {Avatar, Confirm, FromPill, NameField, Secret, Segments, Setting, Sheet, Switch, Tabs, addReal, copyText, fail, goingOf, showGoing} from './ui';
+import {AddRow, Avatar, Confirm, FromPill, NameField, Secret, Segments, Setting, Sheet, Switch, Tabs, addReal, copyText, fail, goingOf, showGoing} from './ui';
 import {AVATAR_GALLERY_PAGE, AVATAR_GALLERY_URL, AVATAR_PACKS_URL, AVATAR_SOURCES_MAX, isAvatarUrl, mergePacks, readManifest, sourceLabel, unreadLine} from './avatars';
 import type {AvatarPack, PackItem} from './avatars';
 import type {Going, Toast} from './ui';
@@ -426,18 +426,30 @@ function CircleRow({circle, onOpen, showManage = true, under, tvs}: {circle: Cir
     {tvs}
   </li>;
 }
-function NewCircleSheet({page, manager, initialMembers = [], onClose, onMade}: {page: PageProps; manager: boolean; initialMembers?: string[]; onClose: () => void; onMade: (id: string) => void}) {
-  const {hub, toast, live} = page, people = hub.people.filter(person => !person.left);
-  const [name, setName] = useState(''), [members, setMembers] = useState<string[]>(() => initialMembers.filter(id => people.some(person => person.id === id))), [busy, setBusy] = useState(false);
+/* What a new circle is made from: its name and, for whoever runs the hub, who is in it from the start. People's + New circle (CirclesAdmin)
+   holds these in place; a person's own page, in a sheet (NewCircleSheet). `make` gives the new circle's id, or throws what went wrong. */
+function useNewCircle({hub, live, toast}: PageProps, manager: boolean, initialMembers: string[] = []) {
+  const people = hub.people.filter(person => !person.left), start = () => initialMembers.filter(id => people.some(person => person.id === id));
+  const [name, setName] = useState(''), [members, setMembers] = useState<string[]>(start);
   const toggle = (id: string, on: boolean) => setMembers(was => on ? [...new Set([...was, id])] : was.filter(one => one !== id));
-  return <Sheet title="New circle" onClose={onClose}><form className="stack" onSubmit={event => {event.preventDefault(); const value = name.trim(); if (!value || busy) return; setBusy(true); void live.call<{circle: {id: string; name: string}}>('POST', '/api/circles', manager ? {name: value, members} : {name: value}).then(async got => {await live.reload(); toast(`${got.circle.name} made`); onMade(got.circle.id);}, fail(toast)).finally(() => setBusy(false));}}>
-    <p className="muted small">{manager ? 'A circle gets its own app username and password. Choose who should be in it now; you can add or remove people later from the circle.' : 'A circle gets its own app username and password, shared only with the people you invite. Everyone you invite joins and still picks their own profile, with their own PIN.'}</p>
-    <label htmlFor="circle-name">Circle name</label><input id="circle-name" value={name} onChange={event => setName(event.target.value)} autoFocus autoComplete="off" placeholder="e.g. Family TV"/>
+  const lead = manager ? 'A circle gets its own app username and password. Choose who should be in it now; you can add or remove people later from the circle.' : 'A circle gets its own app username and password, shared only with the people you invite. Everyone you invite joins and still picks their own profile, with their own PIN.';
+  const fields = <>
+    <label htmlFor="circle-name">Circle name</label><input id="circle-name" value={name} onChange={event => setName(event.target.value)} autoComplete="off" placeholder="e.g. Family TV"/>
     {manager && <fieldset className="circle-people"><legend>People in this circle</legend>
       {people.length ? <div className="people-pick">{people.map(person => <label key={person.id}><input type="checkbox" checked={members.includes(person.id)} onChange={event => toggle(person.id, event.target.checked)}/><span>{personName(person, false)}</span></label>)}</div> : <p className="muted small">Nobody is in the hub yet. Add someone first.</p>}
       <p className="muted small">{members.length ? `${members.length} ${members.length === 1 ? 'person' : 'people'} chosen.` : 'You can leave this empty and add people later.'}</p>
     </fieldset>}
-    <button className="primary" disabled={busy || !name.trim()}>{busy ? 'Making…' : 'Make circle'}</button>
+  </>;
+  const make = () => live.call<{circle: {id: string; name: string}}>('POST', '/api/circles', manager ? {name: name.trim(), members} : {name: name.trim()}).then(async got => {await live.reload(); toast(`${got.circle.name} made`); return got.circle.id;});
+  return {ready: !!name.trim(), lead, fields, make, clear: () => {setName(''); setMembers(start());}};
+}
+function NewCircleSheet({page, manager, initialMembers = [], onClose, onMade}: {page: PageProps; manager: boolean; initialMembers?: string[]; onClose: () => void; onMade: (id: string) => void}) {
+  const circle = useNewCircle(page, manager, initialMembers), [busy, setBusy] = useState(false);
+  useEffect(() => {document.getElementById('circle-name')?.focus();}, []);
+  return <Sheet title="New circle" onClose={onClose}><form className="stack" onSubmit={event => {event.preventDefault(); if (!circle.ready || busy) return; setBusy(true); void circle.make().then(onMade, fail(page.toast)).finally(() => setBusy(false));}}>
+    <p className="muted small">{circle.lead}</p>
+    {circle.fields}
+    <button className="primary" disabled={busy || !circle.ready}>{busy ? 'Making…' : 'Make circle'}</button>
   </form></Sheet>;
 }
 function MemberLine({member, index, circle, reorder, busy, canManage, lastManager, mayRemove, onRemove, onManager}: {member: Circle["members"][number]; index: number; circle: Circle; reorder: boolean; busy: boolean; canManage: boolean; lastManager: boolean; mayRemove: boolean; onRemove: () => void; onManager: () => void}) {
@@ -627,14 +639,15 @@ export function CircleJoinGate({token, live, toast, onIn}: {token: string; live:
 }
 /* The manager's list on People: every circle, a new one they run, reordering, and full administration of every circle. */
 function CirclesAdmin({page}: {page: PageProps}) {
-  const circles = page.hub.circles ?? [], [openId, setOpenId] = useState<string | null>(null), [making, setMaking] = useState(false), [reordering, setReordering] = useState(false), open = circles.find(circle => circle.id === openId);
+  const circles = page.hub.circles ?? [], [openId, setOpenId] = useState<string | null>(null), [reordering, setReordering] = useState(false), open = circles.find(circle => circle.id === openId);
+  const making = useNewCircle(page, true);
   return <section className="group circles-admin">
     <div className="group-head"><h2>Profile circles</h2><span className="group-links">{circles.length > 1 && <button type="button" className="link" onClick={() => setReordering(true)}>Reorder circles</button>}<span className="muted small">{circles.length ? `${circles.length} ${circles.length === 1 ? 'circle' : 'circles'}` : 'None yet'}</span></span></div>
     {circles.length ? <ul className="accounts">{circles.map(circle => <CircleRow key={circle.id} circle={circle} showManage={false} onOpen={() => setOpenId(circle.id)}/>)}</ul>
       : <p className="muted small circles-none">People make their own circles from Connect. You can make one here for a shared device or app sign-in.</p>}
-    <button type="button" className="ghost wide" onClick={() => setMaking(true)}>+ New circle</button>
+    {/* Made, it opens, for its login and its people. */}
+    <AddRow label="New circle" hint={making.lead} submit="Make circle" busyLabel="Making…" ready={making.ready} onAdd={() => making.make().then(setOpenId)} onClose={making.clear}>{making.fields}</AddRow>
     {open && <CircleSheet key={open.id} page={page} circle={open} manager onClose={() => setOpenId(null)}/>}
-    {making && <NewCircleSheet page={page} manager onClose={() => setMaking(false)} onMade={id => {setMaking(false); setOpenId(id);}}/>}
     {reordering && <Sheet title="Reorder circles" onClose={() => setReordering(false)}>
       <p className="muted small">Drag a circle to where it should be. This is the order on every Connect page.</p>
       <GroupOrder groups={circles.map(circle => ({id: circle.id, name: circle.name}))} onChange={(from, to) => {
@@ -744,7 +757,9 @@ function useSeen(live: Live, v: number | undefined): Seen | null {
    knowing who may come ask why. Never what they tried to play. */
 export function PeoplePage(page: PageProps) {
   const {hub, go, update, toast} = page;
-  const [adding, setAdding] = useState<string | null>(null), [name, setName] = useState(''), [from, setFrom] = useState(''), [grouping, setGrouping] = useState(false), [ordering, setOrdering] = useState(false);
+  const [adding, setAdding] = useState<string | null>(null), [name, setName] = useState(''), [from, setFrom] = useState(''), [ordering, setOrdering] = useState(false);
+  // A new group's own name and where it starts from, apart from Add someone's.
+  const [groupName, setGroupName] = useState(''), [groupFrom, setGroupFrom] = useState('');
   const seen = useSeen(page.live, hub.v), needs = needsOf(hub.people, seen?.left ?? [], seen ? seen.now * 1000 : Date.now(), hub.groups);
   return <>
     <BusyBar hub={hub}/>
@@ -766,7 +781,15 @@ export function PeoplePage(page: PageProps) {
         </ul>
       </section>;
     })}
-    <button type="button" className="ghost wide" onClick={() => {setGrouping(true); setName(''); setFrom('');}}>+ New group</button>
+    {/* Made, its page opens, for its Home and settings. */}
+    <AddRow label="New group" submit="Create group" ready={!!groupName.trim()} onClose={() => {setGroupName(''); setGroupFrom('');}} onAdd={() => {
+      const text = groupName.trim(), id = newGroupId(hub), source = hub.groups.find(item => item.id === groupFrom);
+      update(next => {next.groups.push({id, name: text, rows: null, home: source ? structuredClone(groupChanges(hub, source)) : [], settings: source ? structuredClone(source.settings) : {}});});
+      toast(`${text} added`); go(`/group/${id}`);
+    }}>
+      <label htmlFor="group-name">Name</label><input id="group-name" value={groupName} onChange={event => setGroupName(event.target.value)} autoComplete="off" placeholder="e.g. Cousins"/>
+      <label htmlFor="group-from">Start from</label><select id="group-from" value={groupFrom} onChange={event => setGroupFrom(event.target.value)}><option value="">The hub’s Home and settings</option>{hub.groups.map(item => <option key={item.id} value={item.id}>A copy of {item.name}</option>)}</select>
+    </AddRow>
     <CirclesAdmin page={page}/>
     {adding && <Sheet title="Add someone" onClose={() => setAdding(null)}>
       <form className="stack" onSubmit={event => {
@@ -783,19 +806,6 @@ export function PeoplePage(page: PageProps) {
     {ordering && <Sheet title="Reorder groups" onClose={() => setOrdering(false)}>
       <p className="muted small">Drag a group to where it should be.</p>
       <GroupOrder groups={hub.groups} onChange={(from, to) => update(next => {next.groups = moved(next.groups, from, to);})}/>
-    </Sheet>}
-    {grouping && <Sheet title="New group" onClose={() => setGrouping(false)}>
-      <form className="stack" onSubmit={event => {
-        event.preventDefault(); const text = name.trim(); if (!text) return;
-        const id = newGroupId(hub);
-        const source = hub.groups.find(item => item.id === from);
-        update(next => {next.groups.push({id, name: text, rows: null, home: source ? structuredClone(groupChanges(hub, source)) : [], settings: source ? structuredClone(source.settings) : {}});});
-        setGrouping(false); toast(`${text} added`); go(`/group/${id}`);
-      }}>
-        <label htmlFor="group-name">Name</label><input id="group-name" value={name} onChange={event => setName(event.target.value)} autoFocus autoComplete="off" placeholder="e.g. Cousins"/>
-        <label htmlFor="group-from">Start from</label><select id="group-from" value={from} onChange={event => setFrom(event.target.value)}><option value="">The hub’s Home and settings</option>{hub.groups.map(item => <option key={item.id} value={item.id}>A copy of {item.name}</option>)}</select>
-        <button className="primary" disabled={!name.trim()}>Create group</button>
-      </form>
     </Sheet>}
   </>;
 }
@@ -1555,7 +1565,7 @@ function PersonSections({page, person, tab, mine, base = `/person/${person.id}`}
   // hub reads their Trakt.
   const once = onceOn(hub.shared, person.id, rows, person.history && !person.history.again ? person.shelfTiles : [], person.seeNow?.list);
   return <>
-    {tab === 'home' && <HomeEditor find={link => page.live.call('POST', '/api/lists', {link})} fail={page.toast} mine={mine} person={person.id} level="own" rows={rows} canAdd={canAdd} canArrange={canArrange}
+    {tab === 'home' && <HomeEditor find={link => page.live.call('POST', '/api/lists', {link})} mine={mine} person={person.id} level="own" rows={rows} canAdd={canAdd} canArrange={canArrange}
       // Continue Watching, Next Up and Upcoming, as their own server has them, read when one is opened (learned:D-HM-4): each title's picture
       // as Activity draws it.
       appRows={() => page.live.call<AppRowsRead>('GET', `/api/firstrows?person=${encodeURIComponent(person.id)}`).then(read => {
@@ -1701,7 +1711,7 @@ function GroupView(page: PageProps & {id: string; tab: string; group: Group; mem
     <a className="back" href="#/">← People</a>
     <div className="page-head"><h1>{group.name}</h1><p className="muted">Everyone in this group starts here. {members.length} {members.length === 1 ? 'person' : 'people'}{custom ? `, ${custom} with their own changes` : ''}.</p></div>
     <Tabs base={`/group/${id}`} tab={tab} tabs={[['home', 'Home'], ['playback', 'Playback'], ['sources', 'Sources'], ['activity', 'Activity'], ['settings', 'Settings']]}/>
-    {tab === 'home' && <HomeEditor find={link => page.live.call('POST', '/api/lists', {link})} fail={page.toast} level="group" limit={props.resolved.values.limit} listsOk={!!hub.mdblist} keyHint={<>It goes under <a className="link" href="#/hub/home">Hub, Home</a>.</>} rows={withForYou(withKids(placed(sharesOn(groupRows(hub, group), hub.shared)), props.resolved.values.limit === 'kids'))} shared={hub.shared} person={key} order={props.resolved.values.forYouOrder} tag={row => row.origin === 'group' ? 'This group' : undefined}
+    {tab === 'home' && <HomeEditor find={link => page.live.call('POST', '/api/lists', {link})} level="group" limit={props.resolved.values.limit} listsOk={!!hub.mdblist} keyHint={<>It goes under <a className="link" href="#/hub/home">Hub, Home</a>.</>} rows={withForYou(withKids(placed(sharesOn(groupRows(hub, group), hub.shared)), props.resolved.values.limit === 'kids'))} shared={hub.shared} person={key} order={props.resolved.values.forYouOrder} tag={row => row.origin === 'group' ? 'This group' : undefined}
       // The group's changes to the hub's Home (learned:D-HM-1).
       changes={groupChanges(hub, group)} base={hubHome(hub)} onChanges={(home, note, undo) => edit(target => {target.home = home;}, note, undo)} scope={props.scope} from={(row, part) => whence([['hub', hubChanges(hub)]], row, part)}
       onFollow={() => edit(target => {target.home = [];}, 'Back to the hub’s Home')} followLabel="Use the hub’s Home again" above="the hub’s Home"/>}
@@ -1737,7 +1747,7 @@ export function HubPage(page: PageProps & {tab: string}) {
     <Tabs base="/hub" tab={tab} tabs={[['home', 'Home'], ['playback', 'Playback'], ['sources', 'Sources'], ['status', 'Status'], ['general', 'General']]}/>
     {/* The two keys the rows are built from sit above them (Catalogs). What the MDBList one adds is said there, so nothing
         below repeats it. */}
-    {tab === 'home' && <><Catalogs hub={hub} live={page.live} toast={toast}/><HomeEditor find={link => page.live.call('POST', '/api/lists', {link})} fail={page.toast} level="hub" limit={hub.defaults.limit} listsOk={!!hub.mdblist} keyHint="It goes under Catalogs, above the rows." rows={withForYou(placed(sharesOn(hubHome(hub), hub.shared)))} shared={hub.shared} order={props.resolved.values.forYouOrder} tag={() => undefined}
+    {tab === 'home' && <><Catalogs hub={hub} live={page.live} toast={toast}/><HomeEditor find={link => page.live.call('POST', '/api/lists', {link})} level="hub" limit={hub.defaults.limit} listsOk={!!hub.mdblist} keyHint="It goes under Catalogs, above the rows." rows={withForYou(placed(sharesOn(hubHome(hub), hub.shared)))} shared={hub.shared} order={props.resolved.values.forYouOrder} tag={() => undefined}
       // The hub's changes to the starting Home (learned:D-HM-1).
       changes={hubChanges(hub)} base={START()} onChanges={(home, note, undo) => {update(next => {next.home = home;}); toast(note, false, undo);}} scope={props.scope} from={() => 'hub'}
       onFollow={() => {update(next => {next.home = [];}); toast('Back to the starting Home');}} followLabel="Back to the starting Home" followBody={BACK_TO_START}/><p className="muted small foot">{following} of {hub.groups.length} groups follow this Home.</p><ForYouEditor {...props} going={goingOf('').going} goingOff={goingOf('').off} places={withForYou(placed(hubHome(hub))).filter(row => row.on && isPlace(row.id)).map(row => row.id)}/><HomeHint playback="#/hub/playback"/></>}
@@ -2264,7 +2274,7 @@ function ServerName({hub, update, toast}: {hub: Hub; update: PageProps['update']
    default list with the reset beside the heading, shown only once it differs, as any hub setting's. Each change saves at once. An address
    is read before it is added (worker/api.ts, the avatars route), and what it holds is said. */
 function AvatarPacks({hub, update, toast}: {hub: Hub; update: PageProps['update']; toast: Toast}) {
-  const sources = hub.avatarSources ?? [AVATAR_GALLERY_URL], [draft, setDraft] = useState(''), [checking, setChecking] = useState(false), [said, setSaid] = useState('');
+  const sources = hub.avatarSources ?? [AVATAR_GALLERY_URL], [draft, setDraft] = useState('');
   const [, setNamed] = useState(0);
   const usual = sources.length === 1 && sources[0] === AVATAR_GALLERY_URL, full = sources.length >= AVATAR_SOURCES_MAX;
   useEffect(() => {
@@ -2275,21 +2285,19 @@ function AvatarPacks({hub, update, toast}: {hub: Hub; update: PageProps['update'
   }, [sources.join(' ')]);
   const nameOf = (url: string) => sourceLabel(url, sourceNames.get(url));
   const save = (next: string[], note: string, undo = true) => {const was = sources; update(change => {change.avatarSources = next;}); toast(note, false, undo ? () => update(change => {change.avatarSources = was;}) : undefined);};
-  const typed = draft.trim(), ready = isAvatarUrl(typed) && !checking && !full;
+  // What went wrong is thrown, for the form to say (AddRow).
+  const typed = draft.trim(), ready = isAvatarUrl(typed) && !full;
   const add = async () => {
-    if (!ready) return;
     let address = typed; try {address = new URL(typed).href;} catch {/* isAvatarUrl read it */}
-    if (sources.includes(address)) {setSaid('That source is already on the list.'); return;}
-    setChecking(true); setSaid('');
-    try {
-      const res = await fetch(`${AVATAR_PACKS_URL}?url=${encodeURIComponent(address)}`, {signal: AbortSignal.timeout(15000)});
-      if (!res.ok) {const got = await res.json().catch(() => null) as {message?: unknown} | null; setSaid(typeof got?.message === 'string' ? got.message : 'Couldn’t read that address just now.'); return;}
-      const read = readManifest(await res.text(), address);
-      if (!read) {setSaid('No avatar packs were found there. A source is a packs.json list of packs, each with pictures.'); return;}
-      sourceNames.set(address, read.name);
-      const count = read.packs.length;
-      save([...sources, address], `Added ${sourceLabel(address, read.name)}: ${count} ${count === 1 ? 'pack' : 'packs'}.`, false); setDraft('');
-    } catch {setSaid('Couldn’t read that address just now.');} finally {setChecking(false);}
+    if (sources.includes(address)) throw new Error('That source is already on the list.');
+    let res: Response;
+    try {res = await fetch(`${AVATAR_PACKS_URL}?url=${encodeURIComponent(address)}`, {signal: AbortSignal.timeout(15000)});} catch {throw new Error('Couldn’t read that address just now.');}
+    if (!res.ok) {const got = await res.json().catch(() => null) as {message?: unknown} | null; throw new Error(typeof got?.message === 'string' ? got.message : 'Couldn’t read that address just now.');}
+    const read = readManifest(await res.text().catch(() => ''), address);
+    if (!read) throw new Error('No avatar packs were found there. A source is a packs.json list of packs, each with pictures.');
+    sourceNames.set(address, read.name);
+    const count = read.packs.length;
+    save([...sources, address], `Added ${sourceLabel(address, read.name)}: ${count} ${count === 1 ? 'pack' : 'packs'}.`, false);
   };
   const reorder = sources.length > 1;
   return <section className="avatar-packs">
@@ -2302,15 +2310,11 @@ function AvatarPacks({hub, update, toast}: {hub: Hub; update: PageProps['update'
     }}><ul className="accounts avatar-sources" aria-label="Avatar sources, in order">{sources.map((url, index) => <SourceLine key={url} url={url} name={nameOf(url)} index={index} reorder={reorder}
       onRemove={() => save(sources.filter(one => one !== url), sources.length === 1 ? `${nameOf(url)} removed. The Picture sheet now offers a picture link only.` : `${nameOf(url)} removed.`)}/>)}</ul></DragDropProvider>
       : <ul className="accounts avatar-sources"><li><p>No avatar sources. The Picture sheet offers a picture link only.</p></li></ul>}
-    <div className="card settings gap">
-      <Setting column title="Add a source" hint={full ? `That’s the most a hub can have (${AVATAR_SOURCES_MAX}). Remove one to add another.` : <>An https <code>packs.json</code> address. It’s read when you add it, to check what it holds.</>}>
-        <form className="field-row url-row" onSubmit={event => {event.preventDefault(); void add();}}>
-          <input type="text" aria-label="Avatar source address" inputMode="url" autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false} placeholder="https://example.com/packs.json" value={draft} disabled={full} onChange={event => {setDraft(event.target.value); setSaid('');}}/>
-          <button type="submit" className="ghost small" disabled={!ready}>{checking ? 'Checking…' : 'Add'}</button>
-        </form>
-        {said && <p className="muted small source-said" role="status">{said}</p>}
-      </Setting>
-    </div>
+    {/* At the most a hub can have, the add gives way to the line that says so. */}
+    {full ? <p className="muted small avatar-full">That’s the most a hub can have ({AVATAR_SOURCES_MAX}). Remove one to add another.</p>
+      : <AddRow label="Add a pack source" hint={<>An https <code>packs.json</code> address. It’s read when you add it, to check what it holds.</>} submit="Add" busyLabel="Checking…" ready={ready} onAdd={add} onClose={() => setDraft('')}>
+        <input type="text" aria-label="Avatar source address" inputMode="url" autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false} placeholder="https://example.com/packs.json" value={draft} onChange={event => setDraft(event.target.value)}/>
+      </AddRow>}
   </section>;
 }
 /* One avatar source in the hub's list, as a circle's member is (MemberLine): its grip while there is an order to change, its name and
@@ -2451,7 +2455,7 @@ function streamsLine({since, asked, failed, none}: NonNullable<Hub['streams']>):
 function ServerList({side, hub, live, toast, now, uptimes}: {side: Side; hub: Hub; live: Live; toast: Toast; now: number; uptimes: Uptimes | null}) {
   const what = SIDES[side], inUse = (side === 'home' ? hub.metaUrl : hub.hostUrl) || hub.usual?.[what.server] || '';
   const others: Listed[] = (side === 'home' ? hub.homesAlso : hub.streamsAlso) ?? [], urls = inUse ? [inUse, ...others.map(one => one.url)] : [];
-  const [busy, setBusy] = useState(false), [adding, setAdding] = useState(false), [draft, setDraft] = useState(''), [first, setFirst] = useState<{url: string; rest: string[]} | null>(null);
+  const [busy, setBusy] = useState(false), [draft, setDraft] = useState(''), [first, setFirst] = useState<{url: string; rest: string[]} | null>(null);
   const named = (url: string) => nameOf(uptimes, side, url);
   // A drag moves the rows on the page as it goes: the list is drawn afresh whenever its order changes, or a move is called off.
   const [round, setRound] = useState(0), unasked = () => {setFirst(null); setRound(round + 1);};
@@ -2469,7 +2473,8 @@ function ServerList({side, hub, live, toast, now, uptimes}: {side: Side; hub: Hu
     }, (error: Error) => toast(error.message, true)).finally(() => setBusy(false));
   };
   const arrange = (next: string[]) => {if (next[0] !== urls[0]) {if (side === 'home') setFirst({url: next[0], rest: next.slice(1)}); else makeFirst({url: next[0], rest: next.slice(1)});} else if (next.join(' ') !== urls.join(' ')) void saveRest(next.slice(1), 'Order saved');};
-  const add = (url: string) => void saveRest([...urls.slice(1), url], what.added).then(done => {if (done) {setAdding(false); setDraft('');}});
+  // Added at the end, checked by the hub first: what it refused is thrown, for the form to say (AddRow).
+  const add = (url: string) => {setBusy(true); return live.call<{warning?: string}>('PUT', what.at, {list: [...urls.slice(1), url]}).then(answer => {toast(answer.warning ?? what.added); void live.reload();}).finally(() => setBusy(false));};
   const picked = first && others.find(one => one.url === first.url);
   // Moving everyone (owner-approved copy): how many are ready there, and who stays live where until theirs is.
   const of = picked?.role === 'next' && picked.of !== undefined ? picked.of : hub.people.length, ready = picked ? Math.min(of, picked.role === 'next' ? picked.done ?? 0 : 0) : 0, live_ = named(urls[0] ?? '');
@@ -2501,20 +2506,16 @@ function ServerList({side, hub, live, toast, now, uptimes}: {side: Side; hub: Hu
         {leaving.map(one => <li key={one.url} className="off leaving"><div className="server-text"><strong>{named(one.url)}</strong><span className="status-line small"><span className="dot off" aria-hidden="true"/><span>{one.held ? 'Leaving · saving history first' : `Leaving · removing setups, ${Math.max(0, one.of - one.left)} of ${one.of} done`}</span></span></div></li>)}
       </ol></DragDropProvider>}
     {under.filter(Boolean).map(line => <p key={line} className="muted small server-also">{line}</p>)}
-    {!!urls.length && <button type="button" className="ghost small add-server" disabled={busy} onClick={() => setAdding(true)}>Add a server</button>}
+    {/* None in use: the site's own setup gives the first (a backup needs one to stand behind), so there is nothing to add to. */}
+    {!!urls.length && <AddRow label="Add a server" hint={what.made} submit="Check and add" busyLabel="Checking…" ready={!!draft.trim()} onAdd={() => add(draft.trim())} onClose={() => setDraft('')}>{run => <>
+      <PublicServers live={live} got={uptimes} side={side} taken={urls} onPick={url => run(() => add(url))}/>
+      <input type="text" aria-label={`Address of a ${side === 'home' ? 'Home' : 'Streams'} server to add`} placeholder="Or paste another address" value={draft} onChange={event => setDraft(event.target.value)} autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false} inputMode="url"/>
+    </>}</AddRow>}
     {opened && urls.includes(opened) && (at => <ServerSheet side={side} hub={hub} url={opened} name={named(opened)} at={at} state={stateOf(hub, side, opened, at ? others[at - 1] : null, now, named)} up={uptimesOf(uptimes, side).find(item => item.host === hostIn(opened))}
       left={(hub.leaving ?? []).find(item => item.host === hostIn(opened) && item.side === side)} onClose={() => setOpened('')}
       onRemove={() => {setOpened(''); setRemoving(opened);}}/>)(urls.indexOf(opened))}
     {removing && <Confirm title={`Remove ${named(removing)}?`} body={what.gone} action="Remove" onClose={() => setRemoving('')}
       onYes={() => {const url = removing; setRemoving(''); void saveRest(urls.slice(1).filter(other => other !== url), `${named(url)} is leaving the list`);}}/>}
-    {adding && <Sheet title={`Add a ${side === 'home' ? 'Home' : 'Streams'} server`} onClose={() => setAdding(false)}>
-      <p className="muted small sheet-lead">{what.made}</p>
-      <PublicServers live={live} got={uptimes} side={side} taken={urls} onPick={add}/>
-      <form className="field-row" onSubmit={event => {event.preventDefault(); if (!busy && draft.trim()) add(draft.trim());}}>
-        <input type="text" aria-label={`Address of a ${side === 'home' ? 'Home' : 'Streams'} server to add`} placeholder="Or paste another address" value={draft} onChange={event => setDraft(event.target.value)} autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false} inputMode="url"/>
-        <button className="primary" disabled={busy || !draft.trim()}>{busy ? 'Checking…' : 'Check and add'}</button>
-      </form>
-    </Sheet>}
     {first && <Confirm plain title={`Move everyone to ${named(first.url)} now?`} action="Move everyone now" onClose={unasked} onYes={() => makeFirst(first)} body={moveBody}/>}
   </div>;
 }

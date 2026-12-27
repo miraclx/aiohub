@@ -3627,6 +3627,30 @@ notifications, GR the source graph, AD stream addons, TS the test suite, VR the 
 - Code: `src/data.ts` (deviceKind), `src/pages.tsx` (DeviceIcon, Connect, CircleSheet), `tests/browser.mjs` (deviceKind on real names)
 - Home: [features.md](features.md), Connect.
 
+### D-UI-6 Every list that grows ends in the same add: a dashed "+ …" that opens its form in place
+- Decided: 27 Dec, by the owner ("the add should be the + greyed dash thing we established elsewhere", asking where else it differed).
+- Seen: the dashed wide button was only a CSS class (`.ghost.wide`) on two buttons, People's + New group and + New circle, each opening a
+  sheet. Lists made after drew their own: Avatar packs an always-open "Add a source" card, Servers a small "Add a server" button opening a
+  sheet, Stream sources an always-open field ("Add another by its manifest link"), and Add a row's sheet an always-open "From a link"
+  field. A failure was said four ways: a line under the field, a red toast with the sheet left open, a toast, or nothing (a list already
+  on Home).
+- Confidence: told by the owner; read from source.
+- Rule: a list people add to ends in AddRow (src/ui.tsx): one wide dashed button, "+ " and what it adds ("+ New group", "+ New circle",
+  "+ Add a pack source", "+ Add a server", "+ Add a source by link", "+ Add a list by link"), which opens its form where it is: the
+  form's name, what the add needs (the hint the page had), its fields, Cancel and its submit. Cancel or Escape closes it and puts focus
+  back on the button (Escape in a sheet closes the form alone). Added, it closes; refused, it stays open with the refusal in its own words
+  under the fields, never in a toast. Where an add can't be made, the button is not drawn: at the most avatar sources a hub can have,
+  the line that says so stands in its place; a server list with none in use has none (the first comes from the site's setup, and a
+  backup needs one to stand behind). No list starts with its form open: the only lists that can be empty are those, the manager's
+  circles (optional; People says how they are made) and avatar sources (emptied on purpose; the reset beside the heading brings the
+  gallery back), so an open form would only be in the way. Other shapes stay as they are on purpose: People's "+ Add someone to …" row
+  (a person is a row of the list), Activity's "+ Add" chip, a person's circles' split bar (two acts, + New circle and Join with a code
+  or Add to a circle), Home's "+ Add row" (a picker of many kinds, in a sheet) and Add a passkey (an offer for this device, not a form).
+  The browser test names every list with its button and checks it is AddRow's; no other page draws `ghost wide`.
+- Code: `src/ui.tsx` (AddRow), `src/pages.tsx` (CirclesAdmin, useNewCircle, PeoplePage, AvatarPacks, ServerList), `src/settings.tsx`
+  (SourcesEditor), `src/home.tsx` (HomeEditor), `src/styles.css` (.add-form), `tests/browser.mjs`
+- Home: [features.md](features.md).
+
 ## The source graph
 
 ### D-GR-1 An input reaches a node directly or by a tick, and the graph says which

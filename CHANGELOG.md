@@ -4,6 +4,10 @@ Newest first. Dates are the commit dates on `main`.
 
 ## 2026-12-27
 
+- **One way to add to a list.** Every list you add to now ends in the same dashed **+** button that opens its form right where it
+  is: **+ New group** and **+ New circle** on People, **+ Add a pack source** under Avatar packs, **+ Add a server** under each server
+  list, **+ Add a source by link** under Stream sources and **+ Add a list by link** in Add a row. Cancel or Escape closes it. If something
+  can’t be added, the form stays open and says why. learned:D-UI-6.
 - For whoever runs a hub: the one-time jobs that moved old ids to short codes and made every username clean have both run and are
   gone. The maintenance switch they used stays: `node scripts/down.mjs <your site> on` takes the hub down for a few minutes (apps are
   told to wait, the site says "Back in a minute"), and `off` brings it back. learned:D-PE-15.

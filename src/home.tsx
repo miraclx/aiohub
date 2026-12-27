@@ -4,7 +4,7 @@ import {DragDropProvider} from '@dnd-kit/react';
 import {isSortableOperation, useSortable} from '@dnd-kit/react/sortable';
 import {COUNTRIES, FOR_YOU_KINDS, emptyWait, waitIn, SPOKEN_LANGUAGES, YEAR_BACK, PICK_MARGIN, PLACE_SHOWN, SECTIONS, REVIEW_KIND, TRAKT_IDS, aboutRow, arrange, clears, defaultRows, folderFits, regionSuggestions, span, isPlace, isShared, isSharedList, nextPlace, orderOf, partId, pillOf, reasonOf, runAfter, said as andOf, anyChange, placedAfter, put, kept, scoreOf, sets, sharedListRow, sharedRow, shuffleSaid, sourceShown, suggestedFor, suggestionOf, tilesOf} from './data';
 import type {FolderChange, ForYouDetail, HomeChange, Level, Limit, Picking, RowPart as Part, Row, Shared, Shown, Suggestion, Waiting} from './data';
-import {Art, Confirm, Covers, FromPill, NameField, Posters, Segments, Sheet, Switch, goingArt, goingOf} from './ui';
+import {AddRow, Art, Confirm, Covers, FromPill, NameField, Posters, Segments, Sheet, Switch, goingArt, goingOf} from './ui';
 import type {Said, Scope} from './ui';
 
 type Pick = {id: string; title: string; kind: string; source: string};
@@ -304,7 +304,7 @@ export interface HomeProps {
   /* On a person's Home: reads Continue Watching, Next Up and Upcoming from their own server, as the page opens and when the entry is opened (AppRow; learned:D-HM-4). */
   appRows?: () => Promise<AppRowsRead>;
   /* On a real hub: looks a pasted link up, and only what really reaches the player apps is offered. */
-  find: (link: string) => Promise<Pick>; fail?: (text: string) => void;
+  find: (link: string) => Promise<Pick>;
   /* The content limit this Home is seen under, whether MDBList lists can be read for it, and (a person's own Home, in their own
      view only) which suggestions their watching points to. `keyHint`: what to say when picks wait for an MDBList key. */
   limit?: Limit; listsOk?: boolean; because?: Record<string, string>; keyHint?: React.ReactNode;
@@ -318,7 +318,7 @@ export interface HomeProps {
   /* Below the hub's: the name of the Home above ("the hub’s Home", "the Family group’s Home"), for its Reset (onFollow). */
   above?: string;
 }
-export function HomeEditor({rows, level, changes, base, onChanges, from, scope, tag, pill, lists = [], needs = [], accounts, followLabel, onFollow, followBody, canAdd = true, canArrange = true, mine = false, addHint, person, appRows, find, fail, limit = 'all', listsOk = true, because = {}, keyHint, onMute, onLess, order = [], times, shared = [], notes = {}, waits = {}, forYou, onPlace, onCheckLists, onRefresh, above}: HomeProps) {
+export function HomeEditor({rows, level, changes, base, onChanges, from, scope, tag, pill, lists = [], needs = [], accounts, followLabel, onFollow, followBody, canAdd = true, canArrange = true, mine = false, addHint, person, appRows, find, limit = 'all', listsOk = true, because = {}, keyHint, onMute, onLess, order = [], times, shared = [], notes = {}, waits = {}, forYou, onPlace, onCheckLists, onRefresh, above}: HomeProps) {
   const [adding, setAdding] = useState(false), [allLists, setAllLists] = useState(false), [link, setLink] = useState(''), [arranging, setArranging] = useState<string | null>(null), [regionPicker, setRegionPicker] = useState<'country' | 'language' | null>(null), [regionChoice, setRegionChoice] = useState(''), [regionQuery, setRegionQuery] = useState('');
   // Continue Watching, Next Up and Upcoming: read as the page opens, so the line shows their posters at once, and again each time the
   // entry is opened (one read for the three).
@@ -466,13 +466,11 @@ export function HomeEditor({rows, level, changes, base, onChanges, from, scope, 
         const when = picking ? pickingWords(picking) : '';
         onChanges(withOne(), `Added a daily row${when ? `. ${when}` : ''}`); setAdding(false);
       }}><span><strong>{placesOn ? 'Another daily row' : 'A daily row'}</strong><small>{mine ? 'The best of what’s picked for you each day, from what you watch and what’s going on in film. Empty on a day with nothing good enough' : 'The best of what’s picked for each person each day, from what they watch and what’s going on in film. Empty on a day with nothing good enough'}{placesOn ? ` · ${placesOn} on Home` : ''}</small></span></button></li></ul>
-      <form className="link-form" onSubmit={event => {
-        event.preventDefault(); const text = link.trim(); if (!text) return;
-        void find(text).then(add, (error: Error) => fail?.(error.message));
-      }}>
-        <label htmlFor="add-link" className="sheet-sub">From a link</label>
-        <div className="field-row"><input id="add-link" value={link} onChange={event => setLink(event.target.value)} placeholder="Trakt, Letterboxd, MDBList, TMDB…" autoComplete="off"/><button className="primary" disabled={!link.trim()}>Add</button></div>
-      </form>
+      {/* A list by its link, read by the hub (worker/api.ts, the lists route), which says what is wrong with one it can't add. */}
+      <AddRow label="Add a list by link" hint="The link of a public list on Trakt, Letterboxd, MDBList or TMDB." submit="Add" busyLabel="Checking…" ready={!!link.trim()} onClose={() => setLink('')}
+        onAdd={() => find(link.trim()).then(item => {if (rows.some(row => row.id === item.id)) throw new Error('That list is on this Home already.'); add(item);})}>
+        <input aria-label="Link to a list" value={link} onChange={event => setLink(event.target.value)} placeholder="Trakt, Letterboxd, MDBList, TMDB…" autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false} inputMode="url"/>
+      </AddRow>
       {!!theirs.length && <><h3 className="sheet-sub">Your lists</h3>
         {/* The first five, the rest a tap away: someone with many lists still sees the ready-made rows without a long scroll. */}
         <ul className="picks compact">{(allLists ? theirs : theirs.slice(0, 5)).map(item => choice(item, pillOf(item, mine) ? item.kind.replace(/^List · /, '') : `${item.source.split(' · ')[0]} · ${item.kind.replace(/^List · /, '')}`))}</ul>

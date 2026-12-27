@@ -184,6 +184,35 @@ export function NameField({value, label, onSave, maxLength}: {value: string; lab
   const commit = () => {const next = text.trim(); if (next && next !== value) onSave(next); else setText(value);};
   return <input aria-label={label} value={text} maxLength={maxLength} onChange={event => setText(event.target.value)} onBlur={commit} onKeyDown={event => {if (event.key === 'Enter') event.currentTarget.blur();}} autoComplete="off"/>;
 }
+/* The one way a list grows (learned:D-UI-6): a wide dashed "+ Add …" at its foot, which opens its form right there. The form holds
+   its name, what it says (`hint`), its fields, a message when an add fails, and Cancel beside its submit. Cancel and Escape close it, and put
+   focus back on the button. `onAdd` does the work: once it is done the form closes (and `onClose` clears its fields); if it throws, the
+   form stays open with what went wrong, in its own words, under the fields. `children` may be a function given `run`, for a form with
+   more than one way to add (Servers: a public server picked, or an address pasted). */
+export type AddWork = () => unknown;
+export function AddRow({label, hint, submit, busyLabel, ready = true, onAdd, onClose, children}: {label: string; hint?: ReactNode; submit: string; busyLabel?: string; ready?: boolean; onAdd: AddWork; onClose?: () => void; children: ReactNode | ((run: (work: AddWork) => void, busy: boolean) => ReactNode)}) {
+  const [open, setOpen] = useState(false), [busy, setBusy] = useState(false), [said, setSaid] = useState('');
+  const button = useRef<HTMLButtonElement>(null), form = useRef<HTMLFormElement>(null), back = useRef(false);
+  const close = () => {setOpen(false); setSaid(''); back.current = true; onClose?.();};
+  useEffect(() => {
+    if (open) {form.current?.querySelector<HTMLElement>('input:not([type=checkbox]), select, textarea')?.focus({preventScroll: true}); form.current?.scrollIntoView({block: 'nearest'});}
+    else if (back.current) {back.current = false; button.current?.focus();}
+  }, [open]);
+  const run = (work: AddWork) => {
+    if (busy) return;
+    setBusy(true); setSaid('');
+    void Promise.resolve().then(work).then(close, (error: unknown) => setSaid(error instanceof Error ? error.message : String(error))).finally(() => setBusy(false));
+  };
+  if (!open) return <button ref={button} type="button" className="ghost wide add-row" aria-expanded={false} onClick={() => setOpen(true)}>+ {label}</button>;
+  return <form ref={form} className="add-form" aria-label={label} onSubmit={event => {event.preventDefault(); if (ready) run(onAdd);}}
+    onKeyDown={event => {if (event.key === 'Escape') {event.preventDefault(); event.stopPropagation(); close();}}}>
+    <p className="add-title" aria-hidden="true">{label}</p>
+    {hint && <p className="muted small add-lead">{hint}</p>}
+    {typeof children === 'function' ? children(run, busy) : children}
+    {said && <p className="add-said" role="alert">{said}</p>}
+    <div className="add-actions"><button type="button" className="ghost" onClick={close}>Cancel</button><button type="submit" className="primary" disabled={busy || !ready}>{busy && busyLabel ? busyLabel : submit}</button></div>
+  </form>;
+}
 /* Asks before something that throws work away. */
 export function Confirm({title, body, action, onYes, onClose, plain}: {title: string; body: string; action: string; onYes: () => void; onClose: () => void; plain?: boolean}) {
   return <Sheet title={title} onClose={onClose}><p className="muted sheet-lead">{body}</p><div className="split"><button type="button" className="ghost" onClick={onClose}>Cancel</button><button type="button" className={plain ? 'primary' : 'primary danger-fill'} onClick={onYes}>{action}</button></div></Sheet>;

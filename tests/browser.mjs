@@ -6,7 +6,7 @@ import http from 'node:http';
 import {PORT, SHIFT, STANDIN, UP, offMidnight, query} from './local.mjs';
 import {indexed} from './plans.mjs';
 import {createECDH, createHash, randomBytes} from 'node:crypto';
-import {mkdirSync, readFileSync} from 'node:fs';
+import {mkdirSync, readFileSync, readdirSync} from 'node:fs';
 import {registerHooks} from 'node:module';
 // A stand-in answer for a request the page gave up on (a reload, or the stand-in taken away mid-request) has nowhere to go: not a failure.
 process.on('unhandledRejection', error => {if (!/Route is already handled/.test(String(error?.message))) throw error;});
@@ -817,7 +817,7 @@ await owner.goto(BASE + '/#/hub'); await owner.locator('.rows .row').first().wai
     await saved.waitFor(); await owner.waitForFunction(desc => [...document.querySelectorAll('.addons li small')].some(el => el.firstChild?.textContent === desc), desc);
     assert.equal(await noteOf(saved), desc); assert.equal(await saved.getByText(/Added by link/).count(), 0); assert.equal(await saved.getByRole('button', {name: 'Remove'}).count(), 1);
     await owner.unroute('**/api/state'); await owner.reload(); await owner.getByRole('heading', {name: 'Stream sources'}).waitFor();
-    const field = owner.getByLabel('Addon link'); await field.fill(pithos); await field.press('Enter');
+    await owner.getByRole('button', {name: '+ Add a source by link', exact: true}).click(); const field = owner.getByLabel('Addon link'); await field.fill(pithos); await field.press('Enter');
     const added = owner.locator('.addons li', {hasText: 'Pithos'}); await added.waitFor();
     await owner.waitForFunction(desc => [...document.querySelectorAll('.addons li small')].some(el => el.firstChild?.textContent === desc), desc);
     assert.equal(await noteOf(added), desc); assert.equal(await added.getByText(/Added by link/).count(), 0); await added.getByRole('button', {name: 'Remove'}).click();
@@ -851,7 +851,7 @@ await owner.goto(BASE + '/#/hub'); await owner.locator('.rows .row').first().wai
     const one = 'https://tuned.example/setup-one/manifest.json', two = 'https://tuned.example/setup-two/manifest.json', asked = [];
     await owner.route('**/api/addon-name*', route => {const sent = route.request().postDataJSON() ?? {}; asked.push([route.request().method(), sent.url]); return route.fulfill({status: 200, contentType: 'application/json', body: JSON.stringify({name: 'Tuned Streams', description: sent.url === two ? 'Made-up streams, set up again.' : 'Made-up streams with a setup page.', configurable: true})});});
     await owner.context().route('https://tuned.example/**', route => route.fulfill({status: 200, contentType: 'text/html', body: '<p>Its setup</p>'}));
-    const field = owner.getByLabel('Addon link'); await field.fill(one); await field.press('Enter');
+    await owner.getByRole('button', {name: '+ Add a source by link', exact: true}).click(); const field = owner.getByLabel('Addon link'); await field.fill(one); await field.press('Enter');
     const row = owner.locator('.addons li', {hasText: 'Tuned Streams'}), configure = row.getByRole('link', {name: 'Configure'}); await configure.waitFor();
     assert.deepEqual([await configure.getAttribute('href'), await configure.getAttribute('target')], ['https://tuned.example/setup-one/configure', '_blank']);
     assert.equal(await row.getByText(/tuned\.example/).count(), 0, 'the link is never shown'); assert.ok(asked.every(([method]) => method === 'POST') && asked.some(([, url]) => url === one), JSON.stringify(asked));
@@ -2646,7 +2646,15 @@ assert.deepEqual(await owner.locator('main h2').allTextContents(), ['Name', 'Ava
   const saved = async want => {for (let tries = 0; JSON.stringify((await stateOf(owner)).avatarSources) !== JSON.stringify(want); tries++) {assert.ok(tries < 100, `saved as ${want.join(', ')}`); await owner.waitForTimeout(100);}};
   await section.locator('.avatar-sources h3').filter({hasText: /^AIO Avatars$/}).waitFor(); assert.deepEqual([await reset.count(), await section.locator('.grip').count()], [0, 0], 'the default list: no reset, nothing to order');
   for (const [address, said] of [['https://faces.example.org/packs.json', 'Added Friendly Faces: 1 pack.'], ['https://plain.example.net/packs.json', 'Added plain.example.net: 1 pack.']]) {
-    await section.getByLabel('Avatar source address').fill(address); await section.getByRole('button', {name: 'Add', exact: true}).click(); await toast(owner).filter({hasText: said}).waitFor();
+    await section.getByRole('button', {name: '+ Add a pack source', exact: true}).click(); const form = section.getByRole('form', {name: 'Add a pack source'});
+    await form.getByLabel('Avatar source address').fill(address); await form.getByRole('button', {name: 'Add', exact: true}).click(); await toast(owner).filter({hasText: said}).waitFor(); await form.waitFor({state: 'detached'});
+  }
+  // One already on the list is said in the form, which stays open; Escape closes it.
+  {
+    await section.getByRole('button', {name: '+ Add a pack source', exact: true}).click(); const form = section.getByRole('form', {name: 'Add a pack source'});
+    await form.getByLabel('Avatar source address').fill('https://faces.example.org/packs.json'); await form.getByRole('button', {name: 'Add', exact: true}).click();
+    await form.getByRole('alert').filter({hasText: 'That source is already on the list.'}).waitFor(); await owner.keyboard.press('Escape'); await form.waitFor({state: 'detached'});
+    assert.equal(await owner.evaluate(() => document.activeElement?.textContent), '+ Add a pack source', 'focus back on the button');
   }
   assert.deepEqual(await names(), ['AIO Avatars', 'Friendly Faces', 'plain.example.net']); await reset.waitFor();
   assert.deepEqual([await section.locator('.grip').count(), await section.getByRole('button', {name: /(up|down)$/}).count()], [3, 0], 'a grip each, no up or down');
@@ -2714,12 +2722,16 @@ const opened = async (page, side, n) => {await serverRows(page, side).nth(n).get
   // The Streams list: each added is checked first, then says it is getting ready until the hub's setup is made there (worker/native.ts,
   // ready). Add a server offers the tracker's public AIOStreams servers.
   const add = async (side, address) => {
-    await card.locator(`.server-list.${side}`).getByRole('button', {name: 'Add a server'}).click(); const sheet = owner.getByRole('dialog', {name: side === 'home' ? 'Add a Home server' : 'Add a Streams server'});
+    // (The shared add, opened in place: learned:D-UI-6. It may be open still, after a refusal.)
+    const list = card.locator(`.server-list.${side}`), sheet = list.getByRole('form', {name: 'Add a server'});
+    if (!await sheet.count()) await list.getByRole('button', {name: '+ Add a server', exact: true}).click();
     await sheet.getByLabel(side === 'home' ? 'Address of a Home server to add' : 'Address of a Streams server to add').fill(address); await sheet.getByRole('button', {name: 'Check and add'}).click(); return sheet;
   };
   const [one, two] = backups;
-  sheet = await add('streams', UP); await toast(owner).filter({hasText: 'That one is in use already.'}).waitFor();
-  assert.deepEqual((await sheet.locator('.public-servers li').allInnerTexts()).map(text => text.replace(/\s+/g, ' ').trim()), ['Three streams-three.example · 100% up']); await sheet.getByRole('button', {name: 'Close'}).click();
+  // A refusal is said in the form, which stays open; Cancel closes it and gives the button back its focus.
+  sheet = await add('streams', UP); await sheet.getByRole('alert').filter({hasText: 'That one is in use already.'}).waitFor();
+  assert.deepEqual((await sheet.locator('.public-servers li').allInnerTexts()).map(text => text.replace(/\s+/g, ' ').trim()), ['Three streams-three.example · 100% up']); await sheet.getByRole('button', {name: 'Cancel'}).click();
+  await sheet.waitFor({state: 'detached'}); assert.equal(await owner.evaluate(() => document.activeElement?.textContent), '+ Add a server', 'focus back on the button');
   sheet = await add('streams', one); await toast(owner).filter({hasText: 'Added to the end of the list.'}).waitFor(); await sheet.waitFor({state: 'detached'});
   await rows('streams').nth(1).waitFor(); assert.equal(await state('streams', 1), 'Backup · Getting ready (1 source not offered there)');
   // Made ready there (as the cron does): it says so, with what it does not offer; Background work has a row for it.
@@ -2773,7 +2785,7 @@ const opened = async (page, side, n) => {await serverRows(page, side).nth(n).get
   // The Home list: the servers everyone's setup is kept ready on (worker/native.ts, homesReady). Each added is tried first, by doing; each
   // says how many people's setups are ready there.
   const [first, second] = metaBackups;
-  sheet = await add('home', UP); await toast(owner).filter({hasText: 'That one is in use already.'}).waitFor();
+  sheet = await add('home', UP); await sheet.getByRole('alert').filter({hasText: 'That one is in use already.'}).waitFor();
   // The public ones: the tracker's AIOMetadata servers, each its name then its address and uptime; one that can't be used with the hub (its
   // app side off) behind one line, shown on a press.
   const publicRows = async () => (await sheet.locator('.public-servers li').allInnerTexts()).map(text => text.replace(/\s+/g, ' ').trim());
@@ -2781,7 +2793,7 @@ const opened = async (page, side, n) => {await serverRows(page, side).nth(n).get
   await sheet.getByRole('button', {name: '1 more can’t be used with your hub'}).click();
   assert.deepEqual(await publicRows(), ['Two meta-two.example · 99.97% up', 'One meta-one.example · 98.5% up', 'Off meta-off.example · 100% up']);
   assert.equal(await sheet.locator('.public-servers li.unusable button').count(), 0, 'not to be picked');
-  await sheet.getByRole('button', {name: 'Close'}).click();
+  await sheet.getByRole('button', {name: 'Cancel'}).click();
   await add('home', first); await toast(owner).filter({hasText: 'Added to the end of the list.'}).waitFor();
   let listed = (await shownHub()).homesAlso; assert.equal(listed.length, 1); assert.equal(listed[0].url, first); assert.equal(listed[0].done, 0);
   await rows('home').nth(1).waitFor(); assert.equal(await state('home', 1), listed[0].ready ? 'Backup · Ready' : `Backup · Getting ready: 0 of ${listed[0].of}`);
@@ -3205,10 +3217,10 @@ assert.deepEqual(await can(), was);
 await guest.reload(); const places = guest.locator('.rows .row[data-place]:not(.off)'); await places.first().waitFor(); assert.equal(await places.count(), 5);
 const offered = await adding(guest, '6f-add-row-for-you');
 await offered.getByRole('button', {name: /^Another daily row\s*The best of what’s picked for you each day, from what you watch and what’s going on in film\. Empty on a day with nothing good enough · 5 on Home$/}).waitFor();
-// It is the first thing in the sheet, above the link field and every list; at 390 px nothing is wider than the page.
+// It is the first thing in the sheet, above the add by link and every list; at 390 px nothing is wider than the page.
 {const mine = await offered.getByRole('button', {name: /^Another daily row/}).boundingBox();
   assert.equal(guest.viewportSize().width, 390);
-  for (const below of [offered.getByText('From a link', {exact: true}), offered.getByRole('heading', {name: 'Ready-made rows'})]) assert.ok(mine.y + mine.height < (await below.boundingBox()).y, 'above the rest');
+  for (const below of [offered.getByRole('button', {name: '+ Add a list by link', exact: true}), offered.getByRole('heading', {name: 'Ready-made rows'})]) assert.ok(mine.y + mine.height < (await below.boundingBox()).y, 'above the rest');
   assert.equal(await offered.locator('.quick-rows').evaluate(list => [...list.querySelectorAll('button')].some(button => button.scrollWidth > button.clientWidth) || document.documentElement.scrollWidth > innerWidth), false, 'nothing wider than the page');} await offered.getByRole('button', {name: 'Close'}).click();
 await toggle('Add their own rows'); for (let i = 0; i < 40 && (await can()).add; i++) await owner.waitForTimeout(150);
 await guest.reload(); await places.first().waitFor(); assert.equal(await guest.getByRole('button', {name: '+ Add row'}).count(), 0);
@@ -3953,8 +3965,9 @@ await nobody.getByText('It signs in as Ada Two in a few seconds.', {exact: true}
   await owner.setViewportSize({width: 390, height: 844}); await wide(owner, 'connect-manager-wide'); await shot(owner, 'connect-manager-phone');
   await owner.goto(BASE + '/#/'); await owner.reload(); await owner.locator('section.circles-admin').getByRole('heading', {name: 'Profile circles', exact: true}).waitFor(); await owner.locator('section.circles-admin .accounts li', {hasText: 'Family TV'}).waitFor();
   // The manager can make a circle they run, choose people now, and add or remove them directly; its login is theirs too.
-  await owner.locator('section.circles-admin').getByRole('button', {name: '+ New circle'}).click(); const newManaged = owner.getByRole('dialog', {name: 'New circle'}); await newManaged.getByLabel('Circle name').fill('Kids TV');
-  await newManaged.getByRole('checkbox', {name: 'Bo', exact: true}).check(); await newManaged.getByRole('button', {name: 'Make circle'}).click(); await toast(owner).filter({hasText: 'Kids TV made'}).waitFor();
+  // (Made from the shared add, opened in place on People: learned:D-UI-6. Made, the form closes and the circle opens.)
+  await owner.locator('section.circles-admin').getByRole('button', {name: '+ New circle'}).click(); const newManaged = owner.locator('section.circles-admin').getByRole('form', {name: 'New circle'}); await newManaged.getByLabel('Circle name').fill('Kids TV');
+  await newManaged.getByRole('checkbox', {name: 'Bo', exact: true}).check(); await newManaged.getByRole('button', {name: 'Make circle'}).click(); await toast(owner).filter({hasText: 'Kids TV made'}).waitFor(); await newManaged.waitFor({state: 'detached'});
   const managedSheet = owner.getByRole('dialog', {name: 'Kids TV'}); await managedSheet.waitFor(); await managedSheet.locator('.creds code').filter({hasText: /^circle-kids-tv$/}).waitFor(); await managedSheet.getByRole('button', {name: 'Show'}).waitFor({state: 'visible'});
   await managedSheet.getByRole('radio', {name: 'People', exact: true}).click(); await managedSheet.getByRole('heading', {name: 'Invite people', exact: true}).waitFor(); await managedSheet.getByRole('heading', {name: 'Bo', exact: true}).waitFor();
   assert.equal(await managedSheet.getByRole('heading', {name: 'Add people', exact: true}).count(), 0);
@@ -4093,6 +4106,18 @@ await nobody.getByText('It signs in as Ada Two in a few seconds.', {exact: true}
   assert.deepEqual(await dotted('today'), today); await snap('people');
   await sample.waitForFunction(() => [...document.querySelectorAll('.people li a .avatar')].every(el => el.tagName === 'IMG' && el.src.startsWith('data:image/png;base64,')));
   const colours = Object.fromEntries(await sample.locator('.people li a').evaluateAll(items => items.map(item => [item.querySelector('strong').textContent, item.querySelector('img.avatar').src])));
+  // Every list that grows ends in the same add (learned:D-UI-6): the wide dashed "+ …" button (src/ui.tsx, AddRow), which opens its form
+  // in place, named as the button is, with Cancel. Each list is named here with its button, so a new list is added here too; and no page
+  // makes a dashed add button of its own (only AddRow draws `ghost wide`).
+  for (const [hash, within, label] of [['/', 'main', 'New group'], ['/', 'section.circles-admin', 'New circle'], ['/hub/general', 'section.avatar-packs', 'Add a pack source'],
+    ['/hub/status', '.server-list.home', 'Add a server'], ['/hub/status', '.server-list.streams', 'Add a server'], ['/hub/sources', 'main', 'Add a source by link'], ['/hub/home', 'dialog.sheet[open]', 'Add a list by link']]) {
+    await at(hash); if (within.startsWith('dialog')) await sample.getByRole('button', {name: '+ Add row'}).click();
+    const part = sample.locator(within), button = part.getByRole('button', {name: `+ ${label}`, exact: true}); await button.waitFor();
+    assert.deepEqual(await button.evaluate(node => [node.className, getComputedStyle(node).borderTopStyle, node.getAttribute('aria-expanded')]), ['ghost wide add-row', 'dashed', 'false'], label);
+    await button.click(); const form = part.getByRole('form', {name: label}); await form.getByRole('button', {name: 'Cancel'}).click(); await form.waitFor({state: 'detached'}); await button.waitFor();
+    if (within.startsWith('dialog')) {await sample.keyboard.press('Escape'); await part.waitFor({state: 'detached'});}
+  }
+  for (const file of readdirSync(new URL('../src/', import.meta.url)).filter(name => name.endsWith('.tsx') && name !== 'ui.tsx')) assert.ok(!readFileSync(new URL(`../src/${file}`, import.meta.url), 'utf8').includes('ghost wide'), `${file} draws AddRow's button itself`);
   // (a) Activity draws the parts played, and pointing at one names its times; (f) a downloaded entry and a title marked unwatched are there too.
   await at('/activity'); await sample.getByRole('heading', {name: 'Watching now'}).waitFor();
   const part = sample.locator('.now .bar .part[data-time]').first(); assert.ok(await sample.locator('.bar .part[data-time]').count() > 5); assert.equal(await sample.locator('.now .bar .part[data-time]').count() >= 2, true, 'the title playing now was skipped through once, so it has two parts');
@@ -4260,7 +4285,7 @@ await nobody.getByText('It signs in as Ada Two in a few seconds.', {exact: true}
   await into('priya', 'Priya'); await sample.goto(`${BASE}/?sample#/me/accounts`);
   await sample.locator('li', {has: sample.getByRole('heading', {name: 'MDBList Free'})}).getByRole('button', {name: 'Connect'}).click(); await sample.getByLabel('MDBList API key').fill('any key'); await sample.getByRole('button', {name: 'Save'}).click(); await said('MDBList connected as priya_lists');
   await sample.getByRole('switch', {name: 'MDBList sync'}).click(); await said('MDBList sync is on'); assert.equal(await sample.getByRole('switch', {name: 'MDBList sync'}).getAttribute('aria-checked'), 'true');
-  await sample.goto(`${BASE}/?sample#/me/home`); await sample.getByRole('button', {name: '+ Add row'}).click(); await sample.getByLabel('From a link').fill('https://mdblist.com/lists/someone/cosy-mysteries'); await sample.getByRole('button', {name: 'Add', exact: true}).click();
+  await sample.goto(`${BASE}/?sample#/me/home`); await sample.getByRole('button', {name: '+ Add row'}).click(); await sample.getByRole('button', {name: '+ Add a list by link', exact: true}).click(); await sample.getByLabel('Link to a list').fill('https://mdblist.com/lists/someone/cosy-mysteries'); await sample.getByRole('button', {name: 'Add', exact: true}).click();
   await sample.locator('.rows .row h3', {hasText: 'Cosy mysteries'}).waitFor(); await sample.keyboard.press('Escape');
   // A list the apps read straight from MDBList: AIOMetadata shuffles it, a page each time it is asked for, and the line says so (data.ts, shuffleSaid).
   await sample.locator('.rows .row', {has: sample.locator('h3', {hasText: /^Cosy mysteries$/})}).getByRole('button', {name: /^Edit/}).click();

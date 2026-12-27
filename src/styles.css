@@ -131,6 +131,18 @@ img.avatar { object-fit: cover; }
 .ghost:hover { background: var(--line); }
 .ghost.small { min-height: 34px; padding: 0 12px; font-size: 14px; border-radius: 10px; }
 .ghost.wide { width: 100%; margin-top: 8px; background: transparent; border: 1px dashed var(--line); color: var(--muted); }
+.ghost.wide:hover { background: var(--raised); color: var(--text); }
+/* The one way a list grows (src/ui.tsx, AddRow; learned:D-UI-6): the dashed button above, and the form it opens in its place, inside the
+   same dashed edge: what it says, its fields, a failure's message, then Cancel and the submit at the end. */
+.add-form { display: grid; gap: 10px; margin-top: 8px; padding: 14px 16px 16px; border: 1px dashed var(--line); border-radius: 12px; min-width: 0; }
+.add-form .add-title { margin: 0; color: var(--text); font-size: 15px; font-weight: 600; }
+.add-form .add-lead { margin: -6px 0 0; }
+.add-form .field-row { margin-top: 0; }
+.add-form > label { margin-bottom: -4px; }
+.add-form > select { width: 100%; }
+.add-said { margin: 0; color: var(--danger); font-size: 14px; }
+.add-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 2px; }
+.add-actions button { min-width: 96px; }
 /* Signing out undoes itself; only what can't be undone is red. */
 .signout { margin-top: 36px; }
 /* Leave this hub, on a person's own page, and Sign out just under it. Someone who left: their page's line, and Bring back beside the manager's. */
@@ -567,9 +579,6 @@ button.from.own:hover { text-decoration: underline; }
 .circle-join-inline { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0; }
 .circle-join-inline label { font-size: 14px; font-weight: 600; white-space: nowrap; }
 .circle-join-inline input { width: 130px; min-height: var(--tap) !important; }
-.avatar-packs .url-row { margin-top: 0; }
-.avatar-packs .url-row input:not([type=range]) { flex: 1 1 0; min-width: 0; width: auto; max-width: none; }
-.avatar-packs .url-row .ghost { flex: none; }
 /* The hub's avatar sources, ordered by dragging: the grip before the name as on a circle's roster, Remove at the end. */
 .avatar-sources li { gap: 10px; }
 .avatar-sources li.dragging { opacity: .6; }
@@ -579,7 +588,7 @@ button.from.own:hover { text-decoration: underline; }
 .avatar-sources .source-address { overflow-wrap: anywhere; font-size: 13px; }
 .avatar-sources li > button { flex: none; }
 .avatar-packs h2 .from { margin-left: 8px; vertical-align: 3px; }
-.avatar-packs .source-said { margin-top: 8px; }
+.avatar-full { margin: 8px 2px 0; }
 .pack-from { margin: 0 0 4px; }
 @media (max-width: 480px) { .circle-join-inline { flex: 1 1 100%; } }
 .field-row.invite-row input { width: 180px !important; }
@@ -790,7 +799,6 @@ a.primary.button { display: inline-flex; align-items: center; min-height: 34px; 
 .status-line .dot.warn { background: var(--warn); }
 .status-line .dot.off { background: transparent; border: 1.5px solid var(--muted); box-sizing: border-box; }
 .servers .server-also { margin: 10px 0 0; }
-.add-server { margin-top: 12px; }
 /* Notifications (pages.tsx, Notifications): what is on and its buttons, then the steps to set it up. */
 .notify-card, .notice-card { padding: 14px 16px; margin-bottom: 14px; }
 .notify-on { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; }

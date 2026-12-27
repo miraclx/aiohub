@@ -6,7 +6,7 @@ import type {Live} from './live';
 import {resetIn} from './live';
 import {FOR_YOU_KINDS, YEAR_BACK, yearOf, LABEL_EXAMPLES, startsOn, LANGUAGES, MARKS, allServices, budgetOf, defaultAddons, defaultSettings, arrange, labelKind, labelText, offOf, orderOf, placedAfter, said, scoreOf, shareLimit, signUp, storedWatched, subtitleLanguage, watchedTitles, REVIEW_KIND, addonTroubleSaid, addonWhen, counted, foundLead, shippedNote} from './data';
 import type {AudioMode, ForYouDetail, Hub, Label, Reach, Resolved, Settings, Shown, SourcesFound, SubtitleMode, Watched} from './data';
-import {Chips, Confirm, FromPill, Segments, Setting, Switch, hash} from './ui';
+import {AddRow, Chips, Confirm, FromPill, Segments, Setting, Switch, hash} from './ui';
 import type {Scope, Toast} from './ui';
 import {Grip, atOf, moved} from './home';
 
@@ -321,17 +321,14 @@ export function SourcesEditor({hub, resolved: {values, from}, scope, set, reset,
           <Switch label={addon.name} checked={on} disabled={addon.locked || absent} onChange={value => set('sources', value ? [...values.sources, addon.id] : values.sources.filter(item => item !== addon.id))}/></li>;
         })}</ul>
         {found && <p className="muted small found-how">How these are counted, for everyone in the hub together. <b>Offered on</b>: titles someone opened where this source had at least one version. <b>Found</b>: plays and downloads whose version came from it. <b>No other source had</b>: of those, the ones where no other source offered any version of that title. AIOStreams keeps one copy of a file several sources found, so the credit goes to the source whose copy it kept.</p>}
-        <form className="field-row" onSubmit={event => {
-          event.preventDefault(); const url = addonLink(link); if (!url || adding) return;
-          const host = addonHost(url), id = `custom-${hash(url)}`;
-          if (!ADDON_LINK.test(url)) return toast('Paste the https address of the source’s manifest.json');
-          setAdding(true);
-          void addonMeta(url, host).then(meta => {
-            const fallback = scope.level === 'hub' ? 'Added by link.' : 'Added by link. Remove it under Hub.';
-            if (!hub.addons.some(addon => addon.id === id)) update(next => {next.addons.push({id, name: meta.name, note: addonNote(meta.description, scope.level, fallback), custom: true, url});});
-            set('sources', [...values.sources.filter(item => item !== id), id], `Added ${meta.name}`); setLink('');
-          }).finally(() => setAdding(false));
-        }}><input aria-label="Addon link" placeholder="Add another by its manifest link" value={link} onChange={event => setLink(event.target.value)} autoComplete="off"/><button className="ghost" disabled={adding || !link.trim()}>Add</button></form>
+        {/* Its name and description are read from its manifest (addonMeta); a link that isn't one is said in the form (AddRow). */}
+        <AddRow label="Add a source by link" hint="The https link to its manifest.json. Its name and description are read from it." submit="Add" busyLabel="Checking…" ready={!!link.trim()} onClose={() => setLink('')} onAdd={async () => {
+          const url = addonLink(link), id = `custom-${hash(url)}`;
+          if (!ADDON_LINK.test(url)) throw new Error('Paste the https address of the source’s manifest.json');
+          const meta = await addonMeta(url, addonHost(url)), fallback = scope.level === 'hub' ? 'Added by link.' : 'Added by link. Remove it under Hub.';
+          if (!hub.addons.some(addon => addon.id === id)) update(next => {next.addons.push({id, name: meta.name, note: addonNote(meta.description, scope.level, fallback), custom: true, url});});
+          set('sources', [...values.sources.filter(item => item !== id), id], `Added ${meta.name}`);
+        }}><input aria-label="Addon link" placeholder="https://…/manifest.json" value={link} onChange={event => setLink(event.target.value)} autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false} inputMode="url"/></AddRow>
       </Setting>
     </div>
     <h3 className="sub">How a stream is listed</h3>

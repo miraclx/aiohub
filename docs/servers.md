@@ -108,9 +108,9 @@ To move everyone yourself, drag a server to the top of Home and posters. The hub
 on that server and that history follows within minutes. On Streams, the top of the list only sets the order servers are asked in,
 so dragging there takes effect at once.
 
-**Add a server**, under each list, offers the public servers with their uptime over 30 days, from the IbbyLabs Uptime Tracker. It
-also takes any address. The hub tries a server before listing it, and refuses one that won’t take setups or has player apps switched
-off. **Remove**, in a server’s details, asks you first. The server then sits at the bottom of the list, greyed (“Leaving · removing
+**+ Add a server**, under each list, opens right there and offers the public servers with their uptime over 30 days, from the IbbyLabs
+Uptime Tracker. It also takes any address. The hub tries a server before listing it, and refuses one that won’t take setups or has
+player apps switched off, saying why under the address. **Remove**, in a server’s details, asks you first. The server then sits at the bottom of the list, greyed (“Leaving · removing
 setups, 3 of 5 done”), until everyone’s setup there is gone.
 
 ## Where your keys are

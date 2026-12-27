@@ -236,7 +236,7 @@ Home and posters  AIOMetadata                                  Drag to reorder. 
      Nova         Leaving · removing setups, 9 of 12 done   (greyed, no grip)
   History brought over to Yeb for 12 people.
   7 old setups on Midnight still to be removed.
-  [Add a server]
+  [+ Add a server]
 Streams  AIOStreams                                            Drag to reorder. The top one is live.
   ⋮⋮ streams.example        In use · Working                                                 ›
   ⋮⋮ backup.example         Backup · Ready (2 sources not offered there)                     ›
