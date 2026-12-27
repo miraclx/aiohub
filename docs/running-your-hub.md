@@ -120,12 +120,21 @@ their own **Sources** tab. Nobody else sees the keys.
 host only when the manifest cannot be read. An addon with a setup page of its own shows **Configure**: change its setup on the page
 that opens, then paste the new link it gives you in the field that appears, and the hub uses it from then on.
 
-Under each source that is on, one line says what it did for your hub: “Last 30 days: offered on 214 titles · found 38 plays · 9 no
-other source had”. **Offered on** is the titles someone opened where that source had at least one version; **found** is the plays and
-downloads whose version came from it; **no other source had** is those of them where no other source offered any version of that
-title. It counts everyone in the hub together, and only you see it. A source that offers a lot and finds nothing shows it plainly,
-and turning it off makes every lookup a little faster. Counting began on 25 December, so until 30 days have passed the line starts
-“Since 25 Dec”. AIOStreams keeps one copy of a file several sources found, so the credit goes to the source whose copy it kept.
+Each source that is on shows what it does for your hub. Its card fills from the left to its share of your hub’s plays, with the
+number on the right (“38% of plays”), and the part no other source could have given you is shaded darker. The source that carries
+the most comes first, and those switched off go last. Under its description, one line:
+
+> Had streams on 264 of 412 lookups · played 38 · 9 only it had
+
+**Had streams** counts the lookups, while it was on, where it offered at least one version; **played** is the plays and downloads
+whose version came from it; **only it had** is those of them where no other source offered any version of that title. When a source
+failed on a lookup (AIOStreams says so in its answer), a line of its own says how often: “Failed on 3 lookups”. It counts everyone
+in the hub together, and only you see it. A thin card means people rarely play what that source finds, and turning it off makes
+every lookup a little quicker. AIOStreams keeps one copy of a file several sources found, so the credit goes to the source whose copy
+it kept.
+
+It covers the last 30 days. Plays have been counted since 25 December and lookups since the day your hub got this, so until 30 days
+have passed the list says when each began, such as “Plays since 25 Dec · lookups since 28 Dec”.
 
 Every 15 minutes the hub asks each source you added by link for The Shawshank Redemption, a film every general source has, the same
 way an app asks. When a source stops answering, or answers with no streams where it had them before, twice in a row, its row says so

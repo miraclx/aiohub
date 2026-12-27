@@ -15,18 +15,21 @@
    for a quarter of an hour, where each version comes from as AIOStreams says it, by a hash of its address alone (HEARD, below).
    Counted: whether the first server failed the lookup, by person and minute, as AIOMetadata's failures are (servers.ts, tally: a keyed mark,
    never a name). Logged: a server's host, the status's class and how long it took, only when it failed.
+   Counted too, a day at a time by hub and source: what each stream source did on each lookup of a title's versions (SOURCE_COUNTS).
    Cost: one Worker request and one outside call per lookup (two when the first fails or is slow); two queries (whose token, and the
-   hub's setups), and a title's versions one write more (HEARD); a manifest younger than a day is answered from the hub with no outside
-   call. */
+   hub's setups), and a title's versions one write more (HEARD, with the counts in the same batch); a manifest younger than a day is
+   answered from the hub with no outside call. */
 import type {Env} from './util';
 import {downAnswer, isDown} from './down';
 import {TESTING, logged, newToken, now, putSecret, sha, unseal} from './util';
 import {tally} from './servers';
+import {sourceNames, sourcesOn} from './native';
 
 export const STREAMS = 'streams';
-/* What the vault holds for a person (STREAMS): their token, and whether their streams go through their variant (native.ts: written once
-   AIOStreams has it, so the address never names one the server does not hold yet). */
-export interface Streamed {token: string; variant?: boolean}
+/* What the vault holds for a person (STREAMS): their token, whether their streams go through their variant (native.ts: written once
+   AIOStreams has it, so the address never names one the server does not hold yet), and which stream sources are on for them there
+   (`on`, by the ids Sources lists them by, written with it), for what each source did on their lookups (SOURCE_COUNTS, below). */
+export interface Streamed {token: string; variant?: boolean; on?: string[]}
 const keyOf = (token: string) => sha(`streams/${token}`);
 // (newToken('s'): 's' and 32 characters.)
 const TOKEN = /^s[A-Za-z0-9_-]{32}$/;
@@ -150,23 +153,86 @@ export const addressKey = async (hub: string, address: string) => (await sha(`${
 export interface Heard {s?: string; a?: string; k?: string; q?: string; t: number}
 const NOT_VERSIONS = new Set(['error', 'statistic', 'info', 'external']);
 const word = (value: unknown, most: number, shape = /^[\w.+-]+$/) => typeof value === 'string' && value.trim().length > 0 && value.trim().length <= most && shape.test(value.trim()) ? value.trim() : undefined;
-async function heardOf(env: Env, hub: string, person: string, body: ArrayBuffer) {
+
+/* What each stream source did on a lookup of a title's versions, a day (UTC) at a time by hub and source (source_counts,
+   migrations/0122; learned:D-AD-5), for Hub, Sources (found.ts), read from the answer heardOf reads anyway:
+   - asked: it was on for whoever looked: the sources their setup there has on (`on` in the vault, written as AIOStreams takes their
+     setup: native.ts), else, with no variant of their own, the hub's; less those the server that answered does not offer. A source
+     the answer names that the list did not hold was asked all the same, and counts as asked.
+   - had: the answer held at least one version AIOStreams says it found (streamData.addon). AIOStreams keeps one copy of a file
+     several sources found (learned:D-VR-2), so this is whose copy was offered.
+   - failed, or late: AIOStreams added an error stream naming it ("[❌] Torrentio TB": its name, and the debrid service's short name
+     for a built-in; it adds one for each source that failed unless hideErrors, which the hub's setup never sets), `late` when the
+     error says the source timed out. Only which of the two is kept, never the error's words: a source added by link can put its
+     link, and the key in it, there.
+   A source that answered with neither is only asked: on Balanced and Fast, AIOStreams stops waiting once it has enough and drops any
+   source not back by then without a word, so an absent source was often just not needed; absence is never counted as late.
+   A lookup whose every source failed counts like any. Not counted: the hub's own lookups (available.ts), an answer no server gave
+   well (stream_counts counts those: servers.ts), an answer over HEARD_MOST, and someone whose sources are not known yet (a variant of
+   their own and no `on` yet: their setup's next save writes it). One upsert a lookup, in HEARD's batch, with the days past
+   SOURCE_COUNTS_KEEP let go in it. */
+export const SOURCE_COUNTS_KEEP = 35;
+interface Counting {on: string[]; names: [string, string][]; day: string; gone: string}
+type Listed = {id: string; name: string; custom?: unknown; url?: unknown};
+// Each name a source goes by in AIOStreams' answer (native.ts, sourceNames), the longest first, so "StremThru Store TB" is never
+// taken for a shorter name it starts with; the first source in the hub's list takes a name two share (as found.ts does).
+const namesOf = (addons: Listed[]) => {
+  const seen = new Map<string, string>();
+  for (const addon of addons) for (const name of sourceNames({id: addon.id, name: addon.name, custom: !!addon.custom})) if (name && !seen.has(name)) seen.set(name, addon.id);
+  return [...seen].sort((a, b) => b[0].length - a[0].length);
+};
+const MARK = /^(\s*\[❌\]\s*)+/, TIMED_OUT = /timed? ?out/i;
+/* The source a name in the answer is, by the whole name or a name and what follows a space ("Torrentio TB"). */
+export const sourceIn = (names: [string, string][], said: unknown) => {
+  if (typeof said !== 'string') return undefined;
+  const text = said.replace(MARK, '').trim();
+  return text ? names.find(([name]) => text === name || text.startsWith(`${name} `))?.[1] : undefined;
+};
+/* Who looked had these on, by the server that answered (`at`), or null when that is not known. */
+function countingOf(hubRow: {addons: string | null; sources: string | null; missing: string | null}, mine: Streamed, at: string, first: string, also: {url?: string; missing?: string[]}[], when: number): Counting | null {
+  const read = <T>(text: string | null, none: T): T => {try {return (JSON.parse(text ?? 'null') as T) ?? none;} catch {return none;}};
+  const addons = read<Listed[]>(hubRow.addons, []).filter(addon => typeof addon?.id === 'string'), missing = read<string[]>(hubRow.missing, []);
+  const on = mine.on ?? (mine.variant ? null : sourcesOn(read<string[]>(hubRow.sources, []), addons, missing));
+  if (!on) return null;
+  const without = at === first ? missing : also.find(one => one.url === at)?.missing ?? [];
+  return {on: on.filter(id => !without.includes(id)), names: namesOf(addons), day: new Date(when).toISOString().slice(0, 10), gone: new Date(when - SOURCE_COUNTS_KEEP * 86_400_000).toISOString().slice(0, 10)};
+}
+type Said = {url?: unknown; infoHash?: unknown; nzbUrl?: unknown; name?: unknown; description?: unknown; streamData?: {type?: unknown; service?: {id?: unknown}; addon?: unknown; parsedFile?: {resolution?: unknown}; error?: {title?: unknown; description?: unknown}}};
+async function heardOf(env: Env, hub: string, person: string, body: ArrayBuffer, counting: Counting | null) {
   if (body.byteLength > HEARD_MOST) return;
   let streams: unknown; try {streams = (JSON.parse(new TextDecoder().decode(body)) as {streams?: unknown}).streams;} catch {return;}
   if (!Array.isArray(streams)) return;
-  const at = now(), found: Record<string, Heard> = {};
-  for (const stream of streams as {url?: unknown; infoHash?: unknown; nzbUrl?: unknown; streamData?: {type?: unknown; service?: {id?: unknown}; addon?: unknown; parsedFile?: {resolution?: unknown}}}[]) {
+  const at = now(), found: Record<string, Heard> = {}, had = new Set<string>(), failed = new Set<string>(), late = new Set<string>();
+  for (const stream of streams as Said[]) {
     const data = stream?.streamData;
-    if (!data || typeof data !== 'object' || NOT_VERSIONS.has(String(data.type))) continue;
+    if (!data || typeof data !== 'object') continue;
+    if (counting && data.type === 'error') {
+      const id = sourceIn(counting.names, data.error?.title ?? stream.name);
+      if (id) (TIMED_OUT.test(String(data.error?.description ?? stream.description ?? '')) ? late : failed).add(id);
+      continue;
+    }
+    if (NOT_VERSIONS.has(String(data.type))) continue;
     const address = typeof stream.url === 'string' && stream.url ? stream.url : typeof stream.infoHash === 'string' && stream.infoHash ? `magnet:?xt=urn:btih:${stream.infoHash.toLowerCase()}` : typeof stream.nzbUrl === 'string' ? stream.nzbUrl : '';
     const s = word(data.service?.id, 40), a = typeof data.addon === 'string' && data.addon.trim() ? data.addon.trim().slice(0, 60) : undefined, k = word(data.type, 20), q = word(data.parsedFile?.resolution, 6, /^\d{3,4}p$/);
     if (!address || !(s || a || k)) continue;
     found[await addressKey(hub, address)] = {...(s ? {s} : {}), ...(a ? {a} : {}), ...(k ? {k} : {}), ...(q ? {q} : {}), t: at};
+    const by = counting && a ? sourceIn(counting.names, a) : undefined;
+    if (by) had.add(by);
   }
-  if (!Object.keys(found).length) return;
-  // (What was there and is still fresh, with what was just heard over it.)
-  await env.DB.prepare(`INSERT INTO rows_cache (hub, person, kind, at, items) VALUES (?1, ?2, '${HEARD}', ?3, ?4) ON CONFLICT (hub, person, kind) DO UPDATE SET at = excluded.at,
-    items = json_patch(coalesce((SELECT json_group_object(key, json(value)) FROM json_each(rows_cache.items) WHERE json_extract(value, '$.t') > ?5), '{}'), excluded.items)`).bind(hub, person, at, JSON.stringify(found), at - HEARD_KEEP).run();
+  // (A source that failed and found something too, from a second instance, is counted as having had streams.)
+  for (const id of had) {failed.delete(id); late.delete(id);}
+  for (const id of late) failed.delete(id);
+  const asked = counting ? [...new Set([...counting.on, ...had, ...failed, ...late])].slice(0, 98) : [];
+  const writes = [
+    // (What was there and is still fresh, with what was just heard over it.)
+    ...(Object.keys(found).length ? [env.DB.prepare(`INSERT INTO rows_cache (hub, person, kind, at, items) VALUES (?1, ?2, '${HEARD}', ?3, ?4) ON CONFLICT (hub, person, kind) DO UPDATE SET at = excluded.at,
+    items = json_patch(coalesce((SELECT json_group_object(key, json(value)) FROM json_each(rows_cache.items) WHERE json_extract(value, '$.t') > ?5), '{}'), excluded.items)`).bind(hub, person, at, JSON.stringify(found), at - HEARD_KEEP)] : []),
+    // (The counts are only ever 0 or 1 here, so they are written in; the hub, the day and each source's id are bound.)
+    ...(counting && asked.length ? [env.DB.prepare(`INSERT INTO source_counts (hub, day, source, asked, had, failed, late) VALUES ${asked.map((id, n) => `(?1, ?2, ?${n + 3}, 1, ${had.has(id) ? 1 : 0}, ${failed.has(id) ? 1 : 0}, ${late.has(id) ? 1 : 0})`).join(', ')}
+      ON CONFLICT (hub, day, source) DO UPDATE SET asked = asked + 1, had = had + excluded.had, failed = failed + excluded.failed, late = late + excluded.late`).bind(hub, counting.day, ...asked),
+      env.DB.prepare('DELETE FROM source_counts WHERE hub = ? AND day < ?').bind(hub, counting.gone)] : []),
+  ];
+  if (writes.length) await env.DB.batch(writes);
 }
 /* What was heard of the addresses asked (by their keys), for this hub and person: one row read, every key looked up in it at once
    (json_extract with several paths gives them as one list). Keys are only ever addressKey's hex. */
@@ -186,8 +252,11 @@ const pause = (ms: number) => new Promise<void>(done => setTimeout(done, ms));
 export async function streams(request: Request, env: Env, ctx: ExecutionContext, url: URL, heard?: (hub: string) => void, own = false): Promise<Response> {
   const asked = Date.now(), path = url.pathname.slice('/api/streams/'.length), cut = path.indexOf('/'), token = cut < 0 ? path : path.slice(0, cut), rest = cut < 0 ? '' : path.slice(cut);
   if (request.method !== 'GET' || !TOKEN.test(token) || !rest || rest === '/') return said(404, {err: 'Not found'});
-  const owner = await env.DB.prepare("SELECT k.hub, k.person, json_extract(h.data, '$.hostUrl') AS up, json_extract(h.data, '$.streamsAlso') AS also, h.down FROM rows_keys k JOIN hubs h ON h.id = k.hub WHERE k.id = ?")
-    .bind(await keyOf(token)).first<{hub: string; person: string; up: string | null; also: string | null; down: number}>();
+  // (With the hub's row, read anyway: its sources by id and name, and which are on by default, for what each did on a lookup: SOURCE_COUNTS.)
+  const owner = await env.DB.prepare(`SELECT k.hub, k.person, json_extract(h.data, '$.hostUrl') AS up, json_extract(h.data, '$.streamsAlso') AS also, h.down, json_extract(h.data, '$.missing') AS missing,
+    json_extract(h.data, '$.defaults.sources') AS sources, (SELECT json_group_array(json_object('id', json_extract(e.value, '$.id'), 'name', json_extract(e.value, '$.name'), 'custom', json_extract(e.value, '$.custom'), 'url', json_extract(e.value, '$.url') IS NOT NULL)) FROM json_each(h.data, '$.addons') e) AS addons
+    FROM rows_keys k JOIN hubs h ON h.id = k.hub WHERE k.id = ?`)
+    .bind(await keyOf(token)).first<{hub: string; person: string; up: string | null; also: string | null; down: number; missing: string | null; sources: string | null; addons: string | null}>();
   if (!owner) return said(404, {err: 'Not found'});
   // The hub's maintenance switch on (down.ts): asked again in a moment.
   if (isDown(owner.down)) return downAnswer(true);
@@ -205,7 +274,7 @@ export async function streams(request: Request, env: Env, ctx: ExecutionContext,
   // The one in use, then the others in the order listed: each that has a setup there and the form of its password an address carries. A
   // setup is found by the server it is on, so a pick of another listed one (Use this one now) counts at once, before a sync has moved it
   // ('players'); and the setup in use while the hub moves to a server not listed is asked first until it has.
-  let also: {url?: string}[] = []; try {also = JSON.parse(owner.also ?? '[]') ?? [];} catch {/* none */}
+  let also: {url?: string; missing?: string[]}[] = []; try {also = JSON.parse(owner.also ?? '[]') ?? [];} catch {/* none */}
   const inUse = await open<Setup>('#hub', 'players'), was = inUse ? inUse.at || owner.up || env.UP_ORIGIN : '';
   const listed = [...new Set([owner.up || env.UP_ORIGIN, ...also.map(one => String(one.url ?? '')).filter(Boolean)])];
   const servers = [...(inUse && !listed.includes(was) ? [{...inUse, at: was}] : []), ...await Promise.all(listed.map(async at => ({...(inUse && was === at ? inUse : await open<Setup>('#hub', `${READY}${hostOf(at)}`)), at})))]
@@ -235,7 +304,9 @@ export async function streams(request: Request, env: Env, ctx: ExecutionContext,
   // A title's versions: where each comes from, kept before the answer goes on (see HEARD), waited for HEARD_WAIT at most and never past
   // what AIOMetadata gives the lookup; the rest of the write goes on behind.
   if (!own && got.status === 200 && rest.startsWith('/stream/')) {
-    const keeping = logged('heard', heardOf(env, owner.hub, owner.person, got.body));
+    // (What each source did is counted only from a good answer: from none, the server failed, and none of them was asked.)
+    const counting = from >= 0 ? countingOf(owner, mine, servers[from].at, owner.up || env.UP_ORIGIN, also, whenOf(request, env)) : null;
+    const keeping = logged('heard', heardOf(env, owner.hub, owner.person, got.body, counting));
     ctx.waitUntil(keeping); await Promise.race([keeping, pause(Math.max(0, Math.min(HEARD_WAIT, WITHIN - (Date.now() - asked))))]);
   }
   const subtitles = got.status === 200 && rest.startsWith('/subtitles/') && got.body.byteLength <= SUBTITLES_MOST ? arranged(new TextDecoder().decode(got.body)) : null;

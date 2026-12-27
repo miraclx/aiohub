@@ -4,7 +4,7 @@ import {DragDropProvider} from '@dnd-kit/react';
 import {isSortableOperation, useSortable} from '@dnd-kit/react/sortable';
 import type {Live} from './live';
 import {own, resetIn} from './live';
-import {FOR_YOU_KINDS, YEAR_BACK, yearOf, LABEL_EXAMPLES, startsOn, LANGUAGES, MARKS, allServices, budgetOf, defaultAddons, defaultSettings, arrange, labelKind, labelText, offOf, orderOf, placedAfter, said, scoreOf, shareLimit, signUp, storedWatched, subtitleLanguage, watchedTitles, REVIEW_KIND, addonTroubleSaid, addonWhen, counted, foundLead, shippedNote} from './data';
+import {FOR_YOU_KINDS, YEAR_BACK, yearOf, LABEL_EXAMPLES, startsOn, LANGUAGES, MARKS, allServices, budgetOf, defaultAddons, defaultSettings, arrange, labelKind, labelText, offOf, orderOf, placedAfter, said, scoreOf, shareLimit, signUp, storedWatched, subtitleLanguage, watchedTitles, REVIEW_KIND, addonTroubleSaid, addonWhen, counted, failedSaid, foundWhen, shareOf, shippedNote} from './data';
 import type {AudioMode, ForYouDetail, Hub, Label, Reach, Resolved, Settings, Shown, SourcesFound, SubtitleMode, Watched} from './data';
 import {AddRow, Chips, Confirm, FromPill, Segments, Setting, Switch, hash} from './ui';
 import type {Scope, Toast} from './ui';
@@ -233,8 +233,9 @@ export function SourcesEditor({hub, resolved: {values, from}, scope, set, reset,
   const [service, setService] = useState(''), [key, setKey] = useState(''), [link, setLink] = useState(''), [adding, setAdding] = useState(false), [replacing, setReplacing] = useState(''), [fresh, setFresh] = useState('');
   const free = allServices.filter(item => !hub.services.includes(item)), shipped = defaultAddons(); // the wording of a built-in source's note is the site's, not what a hub happened to save
   const [ask, setAsk] = useState<{title: string; body: string; action: string; yes: () => void} | null>(null);
-  // What each source did for the hub (worker/found.ts; learned:D-AD-4): read once as the manager's Sources opens, for the line under
-  // each source that is on. Nothing shows until it comes, or if it doesn't.
+  // What each source did for the hub (worker/found.ts; learned:D-AD-4, D-AD-5): read once as the manager's Sources opens, for each
+  // source that is on: its card filled to its share of the hub's plays, and its line of counts. Nothing shows until it comes, or if it
+  // doesn't.
   const [found, setFound] = useState<SourcesFound | null>(null);
   useEffect(() => {
     if (scope.level !== 'hub') return;
@@ -242,6 +243,17 @@ export function SourcesEditor({hub, resolved: {values, from}, scope, set, reset,
     void live.call<SourcesFound>('GET', '/api/sources').then(got => {if (on) setFound(got);}, () => {});
     return () => {on = false;};
   }, [scope.level]);
+  const isOn = (addon: Hub['addons'][number]) => !hub.missing?.includes(addon.id) && (!!addon.locked || values.sources.includes(addon.id));
+  // With the counts, the sources stand most plays first and those off last, in the order they had when the counts came: a card switched
+  // on or off stays under the finger, and one added since goes at the end.
+  const [order, setOrder] = useState<string[] | null>(null);
+  useEffect(() => {
+    if (!found || order) return;
+    const plays = (addon: Hub['addons'][number]) => isOn(addon) ? found.counts[addon.id]?.found ?? 0 : -1;
+    setOrder([...hub.addons].sort((a, b) => plays(b) - plays(a)).map(addon => addon.id));
+  }, [found]);
+  const weighed = !!found && scope.level === 'hub', placed = (id: string) => {const at = order?.indexOf(id) ?? -1; return at < 0 ? Infinity : at;};
+  const listed = weighed && order ? [...hub.addons].sort((a, b) => placed(a.id) - placed(b.id)) : hub.addons;
   // Custom sources saved before manifests described themselves still say "Added by link."; read their description once here.
   const [described, setDescribed] = useState<Record<string, string>>({});
   // Which custom sources' manifests say they can be configured, by link (read once each, for the manager, who can change them), and the
@@ -310,24 +322,29 @@ export function SourcesEditor({hub, resolved: {values, from}, scope, set, reset,
     <h3 className="sub">Stream sources</h3>
     <div className="card settings">
       <Setting column title="Search these" hint="Results from all of them are combined, then sorted by the playback settings." {...line('sources')}>
-        <ul className="addons">{hub.addons.map(addon => {
-          const absent = !!hub.missing?.includes(addon.id), on = !absent && (addon.locked || values.sources.includes(addon.id));
+        {weighed && <p className="muted small found-when">{foundWhen(found)}</p>}
+        <ul className={`addons${weighed ? ' weighed' : ''}`}>{listed.map(addon => {
+          const absent = !!hub.missing?.includes(addon.id), on = isOn(addon);
           const note = absent ? 'Not offered by your AIOStreams server.' : !addon.custom && shipped.some(item => item.id === addon.id) ? shippedNote(addon.id, values.debrid) : addon.custom && described[addon.id] ? addonNote(described[addon.id], scope.level, addon.note ?? '') : addon.note;
-          // Its counts, under its line, while it is on (an off one has none to show). "found 0 plays" is said as plainly as any.
-          const count = found && on && scope.level === 'hub' ? found.counts[addon.id] ?? {offered: 0, found: 0, only: 0} : null;
+          // Its counts while it is on (an off one has none to show): the card filled to its share of the hub's plays, darker for what
+          // only it had, the share said on the right, a line of counts ("played 0" said as plainly as any), and what failed, if anything.
+          const count = found && on && scope.level === 'hub' ? found.counts[addon.id] ?? {found: 0, only: 0, asked: 0, had: 0, failed: 0, late: 0} : null;
+          const share = count ? shareOf(count, found!.plays) : null, failed = count ? failedSaid(count) : '';
           // Configure (a manifest that says it can be): its own page in a new tab, and here a field for the new link it gives.
           const configure = addon.custom && scope.level === 'hub' && !!addon.url && configurable[addon.url];
           // Having trouble (worker/addons.ts; learned:D-AD-2): one line under its name, since when and in its own words. Only the manager's
           // page is sent it, so nobody else sees it; nothing while it is working.
           const trouble = hub.addonTrouble?.find(one => one.id === addon.id);
-          return <li key={addon.id}><div><strong>{addon.name}</strong>{trouble && <small className="addon-trouble" role="status"><span className="dot" aria-hidden="true"/><span>{addonTroubleSaid(trouble, addonWhen(trouble.since * 1000))}</span></small>}<small>{note}{configure && <> <a className="link" href={configureOf(addon.url!)} target="_blank" rel="noreferrer" onClick={() => {setConfiguring(addon.id); setNewLink('');}}>Configure</a></>}{addon.custom && scope.level === 'hub' && <>{configure ? ' · ' : ' '}<button type="button" className="link" onClick={() => {update(next => {next.addons = next.addons.filter(item => item.id !== addon.id); const drop = (target: {sources?: string[]}) => {if (target.sources) target.sources = target.sources.filter(item => item !== addon.id);}; drop(next.defaults); next.groups.forEach(group => drop(group.settings)); next.people.forEach(person => drop(person.settings));}); toast(`${addon.name} removed`);}}>Remove</button></>}</small>
-            {count && <span className="found">{foundLead(found?.since)}: offered on <b>{counted(count.offered, 'title', 'titles')}</b> · found <b>{counted(count.found, 'play', 'plays')}</b>{count.only > 0 && <> · <b>{count.only.toLocaleString('en-US')}</b> no other source had</>}</span>}
+          return <li key={addon.id} className={share ? 'counted' : undefined}>{share && share.fill > 0 && <><span className="weight" aria-hidden="true" style={{width: `${share.fill}%`}}/>{share.only > 0 && <span className="weight only" aria-hidden="true" style={{width: `${share.only}%`}}/>}</>}<div><strong>{addon.name}</strong>{trouble && <small className="addon-trouble" role="status"><span className="dot" aria-hidden="true"/><span>{addonTroubleSaid(trouble, addonWhen(trouble.since * 1000))}</span></small>}<small>{note}{configure && <> <a className="link" href={configureOf(addon.url!)} target="_blank" rel="noreferrer" onClick={() => {setConfiguring(addon.id); setNewLink('');}}>Configure</a></>}{addon.custom && scope.level === 'hub' && <>{configure ? ' · ' : ' '}<button type="button" className="link" onClick={() => {update(next => {next.addons = next.addons.filter(item => item.id !== addon.id); const drop = (target: {sources?: string[]}) => {if (target.sources) target.sources = target.sources.filter(item => item !== addon.id);}; drop(next.defaults); next.groups.forEach(group => drop(group.settings)); next.people.forEach(person => drop(person.settings));}); toast(`${addon.name} removed`);}}>Remove</button></>}</small>
+            {count && <span className="found">{count.asked ? <>Had streams on <b>{count.had.toLocaleString('en-US')}</b> of <b>{counted(count.asked, 'lookup', 'lookups')}</b></> : 'No lookups counted yet'} · played <b>{count.found.toLocaleString('en-US')}</b>{count.only > 0 && <> · <b>{count.only.toLocaleString('en-US')}</b> only it had</>}</span>}
+            {failed && <small className="found-failed" role="status">{failed}</small>}
             {configure && configuring === addon.id && <><small className="muted">Change its setup on the page that opened, then paste the new link it gives you here.</small>
               <form className="field-row" onSubmit={event => {event.preventDefault(); replace(addon);}}><input aria-label={`New link for ${addon.name}`} placeholder={`New link from ${addonHost(addon.url!)}`} value={newLink} onChange={event => setNewLink(event.target.value)} autoComplete="off" autoFocus/>
                 <button className="ghost small" disabled={adding || !newLink.trim()}>Save</button><button type="button" className="link small" onClick={() => {setConfiguring(''); setNewLink('');}}>Cancel</button></form></>}</div>
+          {share && <span className="weight-said"><b>{share.said}</b> <small>of plays</small></span>}
           <Switch label={addon.name} checked={on} disabled={addon.locked || absent} onChange={value => set('sources', value ? [...values.sources, addon.id] : values.sources.filter(item => item !== addon.id))}/></li>;
         })}</ul>
-        {found && <p className="muted small found-how">How these are counted, for everyone in the hub together. <b>Offered on</b>: titles someone opened where this source had at least one version. <b>Found</b>: plays and downloads whose version came from it. <b>No other source had</b>: of those, the ones where no other source offered any version of that title. AIOStreams keeps one copy of a file several sources found, so the credit goes to the source whose copy it kept.</p>}
+        {weighed && <p className="muted small found-how">How these are counted, for everyone in the hub together. Each card fills to its share of the hub’s plays, darker for the plays only it had. <b>Had streams</b>: of the lookups while it was on, the ones where it offered at least one version. <b>Played</b>: plays and downloads whose version came from it. <b>Only it had</b>: of those, the ones where no other source offered any version of that title. <b>Failed</b>: lookups where AIOStreams said it failed; <b>no answer in time</b>, the ones where AIOStreams said it timed out. AIOStreams stops waiting once it has enough, so a source with nothing to say on a lookup was often just not needed, and keeps one copy of a file several sources found, so the credit goes to the source whose copy it kept.</p>}
         {/* Its name and description are read from its manifest (addonMeta); a link that isn't one is said in the form (AddRow). */}
         <AddRow label="Add a source by link" hint="The https link to its manifest.json. Its name and description are read from it." submit="Add" busyLabel="Checking…" ready={!!link.trim()} onClose={() => setLink('')} onAdd={async () => {
           const url = addonLink(link), id = `custom-${hash(url)}`;

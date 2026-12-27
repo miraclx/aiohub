@@ -3817,7 +3817,9 @@ notifications, GR the source graph, AD stream addons, TS the test suite, VR the 
 - Decided: 26 Dec, by the owner, on a mockup they signed off: under each source that is on in Hub, Sources, one line, "Last 30 days:
   offered on 214 titles · found 38 plays · 9 no other source had". It takes the place of the hub's own notes on its built-in sources
   ("The widest reach…", "Just as wide, and the quickest to answer", written once from a staging measurement and true of no hub in
-  particular); each keeps a plain line of what it is.
+  particular); each keeps a plain line of what it is. Changed 27 Dec (D-AD-5): the card is the bar, the line is "Had streams on N of M
+  lookups · played P · K only it had", and Offered on is gone; Found and No other source had stand below as they were counted, now said
+  "played" and "only it had".
 - Reason: whether a source earns its place is a question about this hub's watching, and the version record (D-VR-2) already holds the
   answer: which sources offered each title opened, and which one found each play. A source that offers a lot and finds nothing shows it
   in plain sight, and turning it off makes every lookup a little faster.
@@ -3839,12 +3841,67 @@ notifications, GR the source graph, AD stream addons, TS the test suite, VR the 
     shipped, or the day the hub was made when later.
   - Counted for the whole hub together, never a person's own; only the manager's Sources page asks (GET /api/sources), and anyone
     else is refused.
-- Cost: one batch as the manager's Sources opens (three statements): every version record row of the hub by its key (30 days of
+- Cost (to 27 Dec; D-AD-5 dropped the read for Offered on): one batch as the manager's Sources opens (three statements): every version record row of the hub by its key (30 days of
   titles opened; each version in it read by json_each), the window's sittings by sittings_hub_started and its fetches by
   fetches_titled_at, each with its own record row by key. No new index, no table, nothing written. Nothing is kept: a busy hub with a
   thousand titles opened in a month reads a few tens of thousands of rows a visit, which a rollup would only need if Sources were opened
   far more often than a manager does.
 - Code: `worker/found.ts` (sourcesFound), `worker/native.ts` (sourceNames), `worker/api.ts` (GET /api/sources), `src/settings.tsx`
-  (SourcesEditor), `src/data.ts` (defaultAddons, shippedNote, foundLead), `src/sample/fake.ts`, `scripts/record-sample.mjs`,
+  (SourcesEditor), `src/data.ts` (defaultAddons, shippedNote), `src/sample/fake.ts`, `scripts/record-sample.mjs`,
   `tests/api.test.mjs`, `tests/browser.mjs`
 - Home: [features.md](features.md), What each stream source did.
+
+### D-AD-5 A stream source's card is its weight: filled to its share of the hub's plays, with what it did on each lookup
+- Decided: 27 Dec, by the owner, from six variants of the same numbers side by side (variant E, two-tone fill): weight shown as the
+  card's own background rather than a separate bar, one number read at a glance, the rest a line of text; a warning only when there
+  were failures.
+- Reason: D-AD-4's line said what a source found, but nothing of whether it answered at all, or failed. Whether a source pulls its
+  weight is first a ranking (who carries the hub), then a funnel (asked, had something, was played, was the only one). The data for
+  failures already passed through the hub in every lookup and was thrown away: AIOStreams adds an error stream for each source that
+  failed (read from source, AIOStreams 2.38.1 and 2.39.3, `streams/fetcher.ts`, `transformers/stremio.ts`, createErrorStream: title
+  `[❌] <name>`, the name with the debrid service's short name for a built-in, "Torrentio TB"; on unless hideErrors, which the hub's
+  setup never sets), and the hub parses each answer anyway (heardOf, D-VR-2).
+- Rule:
+  - Each source that is on is a card. Its background fills from the left, a soft tint under the text, to its share of the hub's plays
+    in the window (its played ÷ every play a source found, `plays`, one no longer listed included), and within that a second tint
+    over it to its share only it had (only it had ÷ the same), shown only when there is some. On the right, "<n>% of plays" ("<1%"
+    for some under a half). Sorted by plays, those off last with no fill, number or line; the order is fixed when the counts arrive,
+    so a card switched while the page is open stays where it is.
+  - One line under its name and description: "Had streams on N of M lookups · played P · K only it had" (the last only when more
+    than none; "No lookups counted yet" before any). A warning line only when there were failures: "Failed on F lookups", with
+    "· no answer in time on at least T" when T is more than none ("No answer in time on at least T lookups" alone).
+  - Counted per lookup of a title's versions through the hub (streams.ts, SOURCE_COUNTS), from AIOStreams' answer: asked, when it was
+    on for whoever looked (each person's stream record notes their sources as AIOStreams takes their setup, `on`, native.ts
+    sourcesOn; with no variant of their own, the hub's; less what the answering server does not offer; a source the answer names is
+    asked all the same); had, when a version in the answer is its (streamData.addon, by native.ts sourceNames); failed, when an error
+    stream names it (its title, the `[❌]` taken off, matched to the longest name it is or starts with and a space); late, when that
+    error's words say it timed out. Only the kind is kept: an error's words are never stored or logged, as a source added by link can
+    put its link, and the key in it, there. A source with both a version and an error counts as having had streams. A lookup where
+    every source failed counts, as does one with nothing at all.
+  - "No answer in time" counts only errors that say so. Absence is never counted: on Balanced and Fast, AIOStreams stops waiting once
+    it has enough (5 cached at 1080p and up, or 3 on Fast) and drops any source not back by then without an error or a statistic, so a
+    source absent from an answer was often just not needed (the research of 27 Dec, read from AIOStreams' fetcher: `cut_off`). With
+    each source's timeout at 30 s and the hub giving up at 14 s, an error saying a source timed out can only come from a server that
+    caps timeouts lower: T will rarely be more than none, and the line leaves it out then. A sound count of slowness needs AIOStreams'
+    per-source statistics on (proposal B), not done.
+  - Not counted: the hub's own lookups (available.ts); an answer no server gave well (stream_counts counts it, servers.ts); an answer
+    over HEARD_MOST (512 KB, as for HEARD); a person with a variant and no `on` yet (written by their setup's next save:
+    SETUPS_VERSION 26 saves every hub once, writing only that record). AIOStreams' own cache of a whole answer, when its server keeps
+    one, can count a repeat lookup's failure again; AIOMetadata keeps a title's streams three minutes, so the hub sees a quick reopen
+    rarely.
+  - The window: the last 30 days. Plays since 25 Dec (D-AD-4); lookups since the first day counted for the hub, or today with none.
+    Said once over the cards: "Plays since 25 Dec · lookups since 28 Dec" while they differ, "Plays and lookups since 25 Dec" while
+    they agree, "Plays and lookups in the last 30 days" once both are whole. "How these are counted" under the list says each word.
+  - Counted for the whole hub, never a person's; only the manager's Sources asks (GET /api/sources).
+- Kept: source_counts (migrations/0122), one row a hub, UTC day and source (the id Sources lists it by): asked, had, failed, late.
+  Counts only, never who looked, what was asked or an error's words. Each lookup's write lets the hub's days past 35 go; it goes with
+  the hub; never in a backup (PRIVACY.md, Stream lookups).
+- Cost: no new read on the stream path: the hub's sources (ids, names, defaults, what is missing) come with the hub's row the lookup
+  reads anyway, and `on` with the person's stream record it unseals anyway. One upsert a lookup (a row a source on) and one delete,
+  in the batch that writes HEARD. GET /api/sources: the counts kept by (hub, day), a row a source a day, 35 days at most, in its one
+  batch; the versions read for Offered on is gone. No cron: nothing new under Background work.
+- Code: `worker/streams.ts` (heardOf, countingOf, sourceIn, SOURCE_COUNTS_KEEP), `worker/native.ts` (sourcesOn, SETUPS_VERSION),
+  `worker/found.ts` (sourcesFound), `worker/api.ts` (hub deletion), `worker/backup.ts` (PLACES), `migrations/0122_source_counts.sql`,
+  `src/settings.tsx` (SourcesEditor), `src/data.ts` (SourcesFound, foundWhen, shareOf, failedSaid), `src/styles.css`,
+  `scripts/record-sample.mjs`, `tests/api.test.mjs`, `tests/browser.mjs`
+- Home: [features.md](features.md), What each stream source did; [running-your-hub.md](../running-your-hub.md); [PRIVACY.md](../../PRIVACY.md), Stream lookups.

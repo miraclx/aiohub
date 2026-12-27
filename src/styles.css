@@ -626,6 +626,19 @@ button.from.own:hover { text-decoration: underline; }
 /* What a source did for the hub, under its line (settings.tsx; learned:D-AD-4): a little quieter than a name, the numbers in weight. */
 .addons .found { color: var(--text); opacity: .85; font-size: 13px; }
 .addons .found b { font-weight: 600; }
+/* With the counts (learned:D-AD-5) each source is a card, and the card itself is the bar: a soft tint from the left, under the text, to
+   its share of the hub's plays, a second over it to the part only it had (the two together read darker), the share said on the right. */
+.found-when { margin: 0 0 8px; }
+.addons.weighed li { position: relative; isolation: isolate; overflow: hidden; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; }
+.addons.weighed li + li { margin-top: 6px; }
+.addons.weighed li > div { flex: 1; }
+.addons .weight { position: absolute; inset: 0 auto 0 0; z-index: -1; pointer-events: none; background: color-mix(in srgb, var(--accent) 13%, transparent); }
+.addons .weight.only { background: color-mix(in srgb, var(--accent) 20%, transparent); }
+.addons .weight-said { flex: none; display: grid; justify-items: end; line-height: 1.15; text-align: right; }
+.addons .weight-said b { font-size: 18px; font-weight: 650; font-variant-numeric: tabular-nums; }
+.addons .weight-said small { font-size: 12px; }
+.addons .found-failed { color: var(--warn); font-size: 13px; }
+@media (max-width: 520px) { .addons.weighed li { gap: 10px; } }
 .found-how { margin: 0 0 12px; }
 .found-how b { font-weight: 600; color: var(--text); }
 /* A stream source having trouble, on its own row (settings.tsx, SourcesEditor; learned:D-AD-2): one line, after a red dot. */

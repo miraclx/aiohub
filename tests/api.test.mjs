@@ -1720,11 +1720,11 @@ test('a stream source’s trouble is said to whoever runs the hub alone, by its 
   }
 });
 /* What each stream source did for the hub (worker/found.ts; learned:D-AD-4), through the Worker, from rows made up as the hub keeps them: two
-   people's version records, their sittings and a download. Offered on: titles opened where the source had a version, a title two people
-   opened once. Found: plays (heard playing, not taken back, not a cut one's carrying on) and downloads, by the word Activity keeps (or
-   AIOStreams' own name, from before that word). No other source had: of those, the ones whose record holds no other source's version, a
-   version of no known source counting as another's. Counted for the whole hub; nobody but the manager is answered. */
-test('Sources counts what each stream source offered and found for the hub, and what no other source had, for the manager alone (learned:D-AD-4)', async () => {
+   people's version records, their sittings and a download. Found: plays (heard playing, not taken back, not a cut one's carrying on) and
+   downloads, by the word Activity keeps (or AIOStreams' own name, from before that word); `plays`, all of them, the share's whole. Only it
+   had: of those, the ones whose record holds no other source's version, a version of no known source counting as another's. Counted for
+   the whole hub; nobody but the manager is answered. */
+test('Sources counts what each stream source found for the hub, and what no other source had, for the manager alone (learned:D-AD-4)', async () => {
   const hubId = sql(`SELECT id FROM hubs WHERE code = '${hub.code}'`)[0].id, was = (await owner('GET', '/api/state')).body.hub, at = Math.floor(Date.now() / 1000), made = sql(`SELECT created FROM hubs WHERE id = '${hubId}'`)[0].created;
   const pithos = {id: 'custom-foundpithos', name: 'Pithos', note: 'MovieBox streams.', custom: true, url: 'https://pithos.example/s3cret/manifest.json'};
   const record = (person, item, v, when = at - 3600) => `('${hubId}', '${person}', '${item}', ${when}, '${JSON.stringify({v, t: item})}')`;
@@ -1745,9 +1745,9 @@ test('Sources counts what each stream source offered and found for the hub, and 
     // A download asked for at its address (Activity lists it), and a file read around a play (a play's own read, listed nowhere).
     sql(`INSERT INTO fetches (hub, person, item, device, at, last, title, asked, reads, whole, source) VALUES ('${hubId}', 'found-a', 'foundtwo', 'found-tv', ${at - 7200}, ${at - 7000}, 'Two', 1, 3, 1, 'Pithos'), ('${hubId}', 'found-b', 'foundone', 'found-tv', ${at - 2900}, ${at - 2800}, 'One', 0, 1, 1, 'Torrentio')`);
     const got = await owner('GET', '/api/sources'); assert.equal(got.status, 200);
-    assert.deepEqual(got.body.counts, {
-      library: {offered: 1, found: 2, only: 0}, torrentio: {offered: 1, found: 2, only: 1}, comet: {offered: 1, found: 0, only: 0},
-      meteor: {offered: 0, found: 0, only: 0}, torz: {offered: 0, found: 0, only: 0}, [pithos.id]: {offered: 1, found: 2, only: 2}});
+    assert.deepEqual(Object.fromEntries(Object.entries(got.body.counts).map(([id, {found, only}]) => [id, {found, only}])), {
+      library: {found: 2, only: 0}, torrentio: {found: 2, only: 1}, comet: {found: 0, only: 0}, meteor: {found: 0, only: 0}, torz: {found: 0, only: 0}, [pithos.id]: {found: 2, only: 2}});
+    assert.equal(got.body.plays, 6);
     // Counting began with the version record (25 Dec), or with the hub when it is newer; "Since" until 30 days of it.
     const BEGAN = Date.UTC(2026, 11, 25) / 1000, within = began => at - began < 30 * 86400 ? began : undefined;
     assert.equal(got.body.since, within(Math.max(BEGAN, made)));
@@ -1760,18 +1760,85 @@ test('Sources counts what each stream source offered and found for the hub, and 
     const now = (await owner('GET', '/api/state')).body.hub; await owner('PUT', '/api/hub', {...now, addons: was.addons, defaults: was.defaults});
   }
 });
+/* What each stream source did on a lookup of a title's versions (worker/streams.ts, SOURCE_COUNTS; learned:D-AD-5), from AIOStreams' answer
+   as it passes through the hub: every source on for whoever looked (as their stream record notes it, written as their setup is saved) is
+   asked; one with a version in the answer had streams; one an error stream names ("[❌] Torrentio TB") failed, or was late when the
+   error says it timed out; a source the answer names is asked even if the list did not hold it. Only those counts are kept: never the
+   error's words (a link and a key can be in them). A lookup where every source failed counts, and so does one with nothing at all. */
+test('each lookup counts, for each stream source on for whoever looked, whether it had streams, failed or timed out, never the error’s words; a lookup every source failed counts too (learned:D-AD-5)', async () => {
+  const hubId = sql('SELECT id FROM hubs')[0].id, was = (await owner('GET', '/api/state')).body.hub, url = playerOf('Ada L').config.jellyfinStreamUrl;
+  const pithos = {id: 'custom-lookedpithos', name: 'Pithos', note: 'MovieBox streams.', custom: true, url: 'https://pithos.example/k3y/manifest.json'};
+  // The vault as the hub seals it (tests/local.vars, VAULT_KEY), opened to read what Ada's stream record says is on for her.
+  const key = createHash('sha256').update('local-test-vault-key').digest(), unseal = (where, sealed) => {
+    const raw = Buffer.from(sealed.slice(3), 'base64url'), open = createDecipheriv('aes-256-gcm', key, raw.subarray(0, 12)); open.setAAD(Buffer.from(where)); open.setAuthTag(raw.subarray(raw.length - 16));
+    return JSON.parse(Buffer.concat([open.update(raw.subarray(12, raw.length - 16)), open.final()]).toString());
+  };
+  const counts = () => Object.fromEntries(sql(`SELECT source, asked, had, failed, late FROM source_counts WHERE hub = '${hubId}'`).map(({source, ...rest}) => [source, rest]));
+  const asked = () => sql(`SELECT coalesce(sum(asked), 0) AS n FROM source_counts WHERE hub = '${hubId}'`)[0].n;
+  const look = async (id, streams) => {
+    fake.streamAnswers = {[id]: {streams}}; const before = asked();
+    const got = await fetch(url.replace(/\/manifest\.json$/, `/stream/movie/${id}.json`), {headers: {'user-agent': 'AIOStreams/aiometadata-4.3.2'}}); assert.equal(got.status, 200); await got.arrayBuffer();
+    // (Written before the answer goes on, at most a second: waited for here all the same.)
+    for (let i = 0; i < 50 && asked() === before; i++) await new Promise(done => setTimeout(done, 100));
+  };
+  const error = (title, description) => ({name: title, description, externalUrl: 'https://github.com/Viren070/AIOStreams', streamData: {type: 'error', error: {title, description}, id: `error.${title}`}});
+  const NAMES = {library: 'StremThru Store TB', torrentio: 'Torrentio TB', comet: 'Comet TB', meteor: 'Meteor TB', torz: 'StremThru Torz TB', [pithos.id]: 'Pithos'};
+  try {
+    assert.equal((await owner('PUT', '/api/hub', {...was, addons: [...was.addons, pithos], defaults: {...was.defaults, sources: [...was.defaults.sources, pithos.id]}})).status, 200);
+    assert.deepEqual((await owner('POST', '/api/sync', {})).body, {state: 'ok'});
+    const sealed = sql(`SELECT value FROM secrets WHERE hub = '${hubId}' AND owner = 'ada' AND kind = 'streams'`)[0].value, on = unseal(`${hubId}/ada/streams`, sealed).on;
+    assert.ok(Array.isArray(on) && on[0] === 'library' && on.every(id => id in NAMES), JSON.stringify(on));
+    sql(`DELETE FROM source_counts WHERE hub = '${hubId}'`);
+    // One lookup: the library found a version; Torrentio failed, saying why with a link and a key in its words; Pithos timed out; a
+    // version from a source the hub doesn't list, and a statistic, count for nobody.
+    await look('tt9000201', [
+      {name: '⚡', url: 'https://streams.example/looked1.mkv', streamData: {type: 'debrid', service: {id: 'torbox'}, addon: 'StremThru Store', parsedFile: {resolution: '1080p'}}},
+      {name: '⚡', url: 'https://streams.example/looked2.mkv', streamData: {type: 'http', addon: 'Elsewhere', parsedFile: {resolution: '720p'}}},
+      {name: '🟢 [Comet TB] Scrape Summary', description: 'Streams: 4', streamData: {type: 'statistic'}},
+      error('[❌] Torrentio TB', 'Failed to fetch https://torrentio.example/s3cret-debrid-key/stream/movie/tt9000201.json: 503'),
+      error('[❌] Pithos', 'Request for stream for Pithos timed out after 30000ms')]);
+    const first = counts(), each = ids => Object.fromEntries([...new Set(ids)].map(id => [id, {asked: 1, had: 0, failed: 0, late: 0}]));
+    const expected = {...each([...on, 'torrentio', pithos.id]), library: {asked: 1, had: 1, failed: 0, late: 0}, torrentio: {asked: 1, had: 0, failed: 1, late: 0}, [pithos.id]: {asked: 1, had: 0, failed: 0, late: 1}};
+    assert.deepEqual(first, expected);
+    // Every source failed: counted all the same, each asked and failed (a parser's own error, "[❌] Comet" with no suffix, too).
+    await look('tt9000202', Object.keys(expected).map(id => error(`[❌] ${id === 'comet' ? 'Comet' : NAMES[id]}`, 'Invalid response')));
+    const second = counts(); for (const id of Object.keys(expected)) assert.deepEqual(second[id], {...expected[id], asked: 2, failed: expected[id].failed + 1}, id);
+    // Nothing at all: those on were asked, and that is all.
+    await look('tt9000203', []);
+    const third = counts(); for (const id of Object.keys(expected)) assert.equal(third[id].asked, on.includes(id) ? 3 : 2, id);
+    // Counts only: never an error's words, a link or a key, nor a title.
+    assert.deepEqual(sql('PRAGMA table_info(source_counts)').map(column => column.name), ['hub', 'day', 'source', 'asked', 'had', 'failed', 'late']);
+    const kept = JSON.stringify(sql(`SELECT * FROM source_counts WHERE hub = '${hubId}'`)); for (const word of ['s3cret', 'http', 'timed', 'Invalid', 'tt90002', 'Elsewhere']) assert.ok(!kept.includes(word), word);
+    // The manager's Sources reads them, for the last 30 days, since today (nothing before was counted).
+    const got = (await owner('GET', '/api/sources')).body;
+    for (const id of [...was.addons.map(addon => addon.id), pithos.id]) {const {asked = 0, had = 0, failed = 0, late = 0} = third[id] ?? {}; assert.deepEqual([got.counts[id].asked, got.counts[id].had, got.counts[id].failed, got.counts[id].late], [asked, had, failed, late], id);}
+    assert.equal(got.looked, Date.parse(`${new Date().toISOString().slice(0, 10)}T00:00:00Z`) / 1000);
+  } finally {
+    delete fake.streamAnswers; sql(`DELETE FROM source_counts WHERE hub = '${hubId}'`);
+    const now = (await owner('GET', '/api/state')).body.hub; await owner('PUT', '/api/hub', {...now, addons: was.addons, defaults: was.defaults});
+  }
+});
 /* The window, by the clock (worker/found.ts, sourcesFound): past 30 days of counting, "Last 30 days" (no `since`), and only the last 30
-   days' plays; a hub made after counting began counts from its own start. */
-test('Sources counts the last 30 days once counting has run that long, and since the hub began when it began later (learned:D-AD-4)', {skip: !process.features.typescript}, async () => {
+   days' plays; a hub made after counting began counts from its own start. Lookups (learned:D-AD-5) likewise: the last 30 days, of the 35
+   kept, said from their first day counted (`looked`) until that is before the window, and from today while there are none. */
+test('Sources counts the last 30 days once counting has run that long, and since the hub began when it began later (learned:D-AD-4, D-AD-5)', {skip: !process.features.typescript}, async () => {
   const {env, run} = await memoryDb(), {sourcesFound, COUNTED_FROM} = await bundled("export {sourcesFound, COUNTED_FROM} from './worker/found';"), DAY = 86400, time = COUNTED_FROM + 45 * DAY;
-  const addons = [{id: 'library', name: 'Your library'}, {id: 'torrentio', name: 'Torrentio'}];
+  const addons = [{id: 'library', name: 'Your library'}, {id: 'torrentio', name: 'Torrentio'}], dayOf = at => new Date(at * 1000).toISOString().slice(0, 10), none = {asked: 0, had: 0, failed: 0, late: 0};
   run('INSERT INTO hubs (id, code, owner, data, created) VALUES (?, ?, ?, ?, ?)', ['h', 'c', 'o', '{}', COUNTED_FROM - DAY]);
   run('INSERT INTO versions (hub, person, item, at, items) VALUES (?, ?, ?, ?, ?)', ['h', 'p', 'film', time - DAY, JSON.stringify({v: {a1: {a: 'Torrentio'}}})]);
   for (const started of [time - DAY, time - 31 * DAY]) run('INSERT INTO sittings (hub, person, item, started, updated, played, source) VALUES (?, ?, ?, ?, ?, ?, ?)', ['h', 'p', 'film', started, started + 60, started + 30, 'Torrentio']);
-  assert.deepEqual(await sourcesFound(env, 'h', addons, time), {counts: {library: {offered: 0, found: 0, only: 0}, torrentio: {offered: 1, found: 1, only: 1}}});
+  assert.deepEqual(await sourcesFound(env, 'h', addons, time), {counts: {library: {found: 0, only: 0, ...none}, torrentio: {found: 1, only: 1, ...none}}, plays: 1, looked: Date.parse(`${dayOf(time)}T00:00:00Z`) / 1000});
   run('UPDATE hubs SET created = ?', [COUNTED_FROM + 20 * DAY]);
   assert.equal((await sourcesFound(env, 'h', addons, time)).since, COUNTED_FROM + 20 * DAY);
   assert.equal((await sourcesFound(env, 'h', addons, COUNTED_FROM + 51 * DAY)).since, undefined);
+  // Lookups: a day in the window counts, and the first day counted leads; a day kept but before the window counts nothing and says the
+  // window is whole; another hub's is its own.
+  const counts = (hub, ago, source, asked, had, failed, late) => run('INSERT INTO source_counts (hub, day, source, asked, had, failed, late) VALUES (?, ?, ?, ?, ?, ?, ?)', [hub, dayOf(time - ago * DAY), source, asked, had, failed, late]);
+  counts('h', 1, 'torrentio', 10, 7, 2, 1); counts('h', 3, 'torrentio', 5, 5, 0, 0); counts('h', 3, 'library', 15, 4, 0, 0); counts('other', 1, 'torrentio', 99, 99, 99, 99);
+  let got = await sourcesFound(env, 'h', addons, time);
+  assert.deepEqual([got.counts.torrentio, got.counts.library, got.looked], [{found: 1, only: 1, asked: 15, had: 12, failed: 2, late: 1}, {found: 0, only: 0, asked: 15, had: 4, failed: 0, late: 0}, Date.parse(`${dayOf(time - 3 * DAY)}T00:00:00Z`) / 1000]);
+  counts('h', 32, 'torrentio', 40, 40, 40, 40); got = await sourcesFound(env, 'h', addons, time);
+  assert.deepEqual([got.counts.torrentio.asked, 'looked' in got], [15, false]);
 });
 test('the ready-made stream labels are well formed, and their examples are what an app would show', async () => {
   const emoji = /\p{Extended_Pictographic}️?|\p{Regional_Indicator}{2}/gu, flag = /^\p{Regional_Indicator}{2}$/u;

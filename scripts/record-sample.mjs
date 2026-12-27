@@ -361,12 +361,19 @@ async function build() {
   sql('UPDATE hubs SET created = created - 9 * 86400');
   // Which sources offered each title played and which found it, as the version record and the sittings keep them (worker/front.ts, offered
   // and note): made up here, as the recording's streams go through no AIOStreams. Sources counts them (worker/found.ts; learned:D-AD-4).
-  const OFFERED = [['Torrentio', 'Comet', 'StremThru Store'], ['Torrentio', 'Meteor'], ['Comet', 'Torrentio', 'Meteor'], ['Torrentio']], SAID = {'StremThru Store': 'Library'};
+  const OFFERED = [['Torrentio', 'Comet', 'StremThru Store'], ['StremThru Store'], ['Comet', 'Torrentio', 'Meteor'], ['Torrentio'], ['Meteor', 'Comet'], ['Torrentio', 'Meteor']], SAID = {'StremThru Store': 'Library'};
   sql(`SELECT DISTINCT person, item FROM sittings WHERE hub = '${hubId}' AND played > 0 ORDER BY person, item`)[0].results.forEach(({person, item}, n) => {
     const by = OFFERED[n % OFFERED.length], v = Object.fromEntries(by.map((a, k) => [`made${n}x${k}`, {a, w: SAID[a] ?? a}]));
     sql(`INSERT OR REPLACE INTO versions (hub, person, item, at, items) VALUES ('${hubId}', '${person}', '${item.toLowerCase().replace(/-/g, '')}', ${Math.floor(Date.now() / 1000)}, '${JSON.stringify({v, t: item})}')`);
     sql(`UPDATE sittings SET source = '${SAID[by[0]] ?? by[0]}' WHERE hub = '${hubId}' AND person = '${person}' AND item = '${item}' AND played > 0`);
   });
+  // And what each did on the lookups of the last three days, as streams.ts counts them (source_counts; learned:D-AD-5): every source on
+  // was asked on each, Meteor failed on a few.
+  const LOOKED = {library: [21, 0], torrentio: [52, 0], comet: [47, 0], meteor: [30, 3]}, ASKED = [17, 26, 21];
+  sql(`INSERT INTO source_counts (hub, day, source, asked, had, failed, late) VALUES ${ASKED.flatMap((asked, ago) => Object.entries(LOOKED).map(([source, [had, failed]]) => {
+    const share = asked / ASKED.reduce((a, b) => a + b), day = new Date(Date.now() - ago * DAY * 1000).toISOString().slice(0, 10);
+    return `('${hubId}', '${day}', '${source}', ${asked}, ${Math.round(had * share)}, ${ago === 1 ? failed : 0}, 0)`;
+  })).join(', ')}`);
   await carryOn(now); await pause(400);
   return site;
 }

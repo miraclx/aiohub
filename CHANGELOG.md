@@ -4,6 +4,13 @@ Newest first. Dates are the commit dates on `main`.
 
 ## 2026-12-27
 
+- **See at a glance which stream sources carry your hub.** On **Hub → Sources**, each source that’s on is now a card that fills from
+  the left to its share of your hub’s plays, with “38% of plays” on the right, and the part only it found shaded darker. The busiest
+  source comes first and those switched off go last. Under its description, one line: “Had streams on 264 of 412 lookups · played 38
+  · 9 only it had”. A source that failed says so in a line of its own, such as “Failed on 3 lookups”, taken from what AIOStreams says
+  in each answer; it shows only when it happened. Lookups are counted from the day your hub gets this, so until 30 days have passed
+  the list says over it when each count began, such as “Plays since 25 Dec · lookups since 28 Dec”. “Offered on” is gone: had
+  streams says the same, lookup by lookup. learned:D-AD-5.
 - **One way to add to a list.** Every list you add to now ends in the same dashed **+** button that opens its form right where it
   is: **+ New group** and **+ New circle** on People, **+ Add a pack source** under Avatar packs, **+ Add a server** under each server
   list, **+ Add a source by link** under Stream sources and **+ Add a list by link** in Add a row. Cancel or Escape closes it. If something

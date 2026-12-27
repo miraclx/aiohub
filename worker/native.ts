@@ -50,6 +50,11 @@ export const SOURCE_SAID: Record<string, string> = Object.fromEntries(Object.ent
    hub's copy of it (the version record's `a`) and the word Activity says for it (a sitting's `source`; one from before SOURCE_SAID kept
    AIOStreams' own); a source added by its link, its own name, which the hub gives its copy (extras, below). */
 export const sourceNames = (addon: {id: string; name: string; custom?: boolean}): string[] => addon.custom ? [addon.name] : SOURCE[addon.id] ? [SOURCE[addon.id].name, SOURCE_SAID[SOURCE[addon.id].name]] : [];
+/* The stream sources on for a level whose sources are `ids`, as its setup has them (patch, differences): Your library always, each
+   built-in the server offers (not in `missing`), and each source added by a link. For what each did on a lookup (streams.ts,
+   SOURCE_COUNTS; learned:D-AD-5). */
+export const sourcesOn = (ids: string[], addons: {id: string; custom?: unknown; url?: unknown}[], missing: string[] = []): string[] =>
+  [...new Set(['library', ...ids])].filter(id => SOURCE[id] ? !missing.includes(id) : addons.some(addon => addon.id === id && !!addon.custom && !!addon.url));
 // The Home entry a hub once kept in its AIOStreams setup, and the start of the ids of the rows shown from it (see patch).
 const HOME = 'h01', ADDON = `${HOME}e3b0`;
 // `sent`: on the server in use, while others are listed, a hash of its setup as last read (hand edits in its Advanced page and all), so a
@@ -1146,8 +1151,11 @@ export const SETUPS_OWNER = NOBODY;
    25: a person's own rows on Home that can't be filled for them yet (the Watchlist with no Trakt or MDBList, Recently Watched,
    Recommended, New for you or Up Next before they watch or download anything) are in their setup like any other, left out of
    their libraries while empty (rows.ts, EMPTY; learned:D-RW-4; 2026-12-25). Only a setup with such a row is written, once (12 of
-   17 people on the author's hub on 25 Dec); the rest write nothing. Filling it later saves nothing. */
-export const SETUPS_VERSION = 25, SETUPS = 'setups';
+   17 people on the author's hub on 25 Dec); the rest write nothing. Filling it later saves nothing.
+   26: each person's stream record notes which sources are on for them (sourcesOn; streams.ts, SOURCE_COUNTS; learned:D-AD-5;
+   2026-12-27), so what each source did on their lookups is counted from the first lookup after. Nothing is sent to AIOStreams or
+   AIOMetadata: one record written a person, once. */
+export const SETUPS_VERSION = 26, SETUPS = 'setups';
 /* A hub's setups are in step with this version: noted, and any failed tries at catching up forgotten. */
 export const inStep = (env: Env, hub: string) => env.DB.prepare("INSERT INTO rows_cache (hub, person, kind, at, items) VALUES (?1, ?2, ?3, ?4, '') ON CONFLICT (hub, person, kind) DO UPDATE SET at = excluded.at, items = ''").bind(hub, NOBODY, SETUPS, SETUPS_VERSION);
 export async function syncInTurn(env: Env, hub: {id: string; data: string}, origin = '', most = 30, patient = false): Promise<Synced | null> {
@@ -1378,10 +1386,11 @@ async function setups(site: Env, hub: {id: string; data: string}, origin: string
       const user = `${players.uuid}/${person.name}`, base = `${players.at ?? env.UP_ORIGIN}${MOUNT}`, had = await held<{user: string; pass: string; auth?: string; base?: string}>(env, vault, hub.id, person.id, 'upstream');
       if (!had || had.user !== user || had.pass !== players.password || had.base !== base) signedUp.add(person.id), writes.push(await putSecret(env, hub.id, person.id, 'upstream', {...(had?.user.split('/')[0] === players.uuid ? had : {}), user, pass: players.password, base}));
     }
-    // Whether each person's streams go through their variant, now that AIOStreams holds it (streams.ts reads it with their token).
+    // Whether each person's streams go through their variant, now that AIOStreams holds it (streams.ts reads it with their token), and
+    // which sources are on for them there (sourcesOn: for what each did on their lookups).
     for (const person of people) {
-      const kept = streamed.get(person.id)!.kept, variant = variants.some(item => item.id === variantOf(person.id));
-      if (!!kept.variant !== variant) writes.push(await putSecret(env, hub.id, person.id, STREAMS, {...kept, variant}));
+      const kept = streamed.get(person.id)!.kept, variant = variants.some(item => item.id === variantOf(person.id)), on = sourcesOn(person.want.settings.sources, extras, data.missing);
+      if (!!kept.variant !== variant || JSON.stringify(kept.on) !== JSON.stringify(on)) writes.push(await putSecret(env, hub.id, person.id, STREAMS, {...kept, variant, on}));
     }
     if (writes.length) await env.DB.batch(writes);
     return players;

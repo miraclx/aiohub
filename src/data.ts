@@ -1991,11 +1991,32 @@ export const defaultAddons = (): Addon[] => [
 /* A built-in source's line on Sources, with the debrid account it plays through there by its service's name (`debrid`: the hub's, a
    group's or a person's, as that page has it): "Torrent sources, played through TorBox." */
 export const shippedNote = (id: string, debrid: string) => id === 'library' ? 'What is already saved in the debrid account.' : `Torrent sources, played through ${debrid || 'your debrid account'}.`;
-/* What each source did for the hub, as Hub, Sources shows it under each one that is on (worker/found.ts, sourcesFound; learned:D-AD-4):
-   per source id, the titles it was offered on, the plays and downloads it found, and of those the ones no other source had; `since`,
-   while counting has run less than 30 days, when it began. */
-export interface SourcesFound {counts: Record<string, {offered: number; found: number; only: number}>; since?: number}
-export const foundLead = (since?: number) => since ? `Since ${new Date(since * 1000).toLocaleDateString('en-GB', {day: 'numeric', month: 'short', timeZone: 'UTC'})}` : 'Last 30 days';
+/* What each source did for the hub, as Hub, Sources shows it on each one that is on (worker/found.ts, sourcesFound; learned:D-AD-4,
+   D-AD-5): per source id, the plays and downloads it found (`found`), of those the ones no other source had (`only`), and on the
+   lookups of a title's versions, how many it was asked on, had streams on, failed on, and was said to have timed out on (`late`);
+   `plays`, every play found, whichever source; `since`, while plays have been counted less than 30 days, when that began; `looked`,
+   the same for lookups. */
+export interface SourceCount {found: number; only: number; asked: number; had: number; failed: number; late: number}
+export interface SourcesFound {counts: Record<string, SourceCount>; plays: number; since?: number; looked?: number}
+const dayWord = (at: number) => new Date(at * 1000).toLocaleDateString('en-GB', {day: 'numeric', month: 'short', timeZone: 'UTC'});
+/* The window the counts are of, said once over the sources: "Plays and lookups in the last 30 days", "… since 25 Dec", or each its
+   own while they differ, "Plays since 25 Dec · lookups since 28 Dec". */
+export function foundWhen(found: Pick<SourcesFound, 'since' | 'looked'>) {
+  const plays = found.since ? `since ${dayWord(found.since)}` : 'in the last 30 days', lookups = found.looked ? `since ${dayWord(found.looked)}` : 'in the last 30 days';
+  return plays === lookups ? `Plays and lookups ${plays}` : `Plays ${plays} · lookups ${lookups}`;
+}
+/* A source's share of the hub's plays, as its card fills (`fill`, and `only`, the part no other source had: percentages, unrounded)
+   and as its number says it ("38%", "<1%" for some but under a half). */
+export function shareOf(count: Pick<SourceCount, 'found' | 'only'>, plays: number) {
+  const fill = plays ? Math.min(100, count.found / plays * 100) : 0, only = plays ? Math.min(fill, count.only / plays * 100) : 0;
+  return {fill, only, said: count.found && fill < 0.5 ? '<1%' : `${Math.round(fill)}%`};
+}
+/* What went wrong on its lookups, or '' when nothing did: "Failed on 3 lookups · no answer in time on at least 2", "No answer in time on
+   at least 2 lookups". */
+export function failedSaid(count: Pick<SourceCount, 'failed' | 'late'>) {
+  if (!count.failed) return count.late ? `No answer in time on at least ${counted(count.late, 'lookup', 'lookups')}` : '';
+  return `Failed on ${counted(count.failed, 'lookup', 'lookups')}${count.late ? ` · no answer in time on at least ${count.late.toLocaleString('en-US')}` : ''}`;
+}
 export const defaultSettings = (): Settings => ({
   quality: 'balanced', maxSizeGb: 25, languages: ['English'], cachedFirst: true, search: 'balanced',
   subtitles: ['English'], subtitleMode: 'smart', audioMode: 'original', skip: true,
