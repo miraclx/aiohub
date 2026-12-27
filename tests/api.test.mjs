@@ -6769,7 +6769,7 @@ test('a rewritten docs page: bold labels, messages, retired words and alt text; 
     // Labels in the code; one only in a comment, which does not count.
     writeFileSync(page('src', 'ui.tsx'), "// Secret label\nexport const Tabs = () => <nav><a>Connect</a> <h3>Your circles</h3> <button>Kinds of pick</button></nav>;\n");
     writeFileSync(page('worker', 'api.ts'), "export const bad = 'Invalid username or password';\n");
-    const good = '# A screen you share\n\n<img alt="A TV asking who’s watching" src="images/tv.png">\n\nOpen **Connect → Your circles**. Your recommendations are under **Kinds of pick**, and **Your 2026** sums the year. “Every source” is quoted.\n\n## What a message means\n\n### “Invalid username or password”\n\nType it again.\n';
+    const good = '# A screen you share\n\n<img alt="A TV asking who’s watching" src="images/tv.png">\n\nOpen **Connect → Your circles**. Your recommendations are under **Kinds of pick**, and **Your 2026** sums the year. “Every source” is quoted. Theo picks Theo (the verb stays), **Approve as Nora** is a templated label and **+ Kinds of pick** an add button’s.\n\n## What a message means\n\n### “Invalid username or password”\n\nType it again.\n';
     writeFileSync(page('docs', 'apps.md'), good);
     writeFileSync(page('docs', 'README.md'), '# Docs\n\n[Your apps](apps.md) · [Old](old.md)\n');
     writeFileSync(page('docs', 'old.md'), '# Old\n\n**Just invited?** Your picks and versions, on every source.\n\n![](images/tv.png)\n');
@@ -6779,7 +6779,7 @@ test('a rewritten docs page: bold labels, messages, retired words and alt text; 
       'docs/apps.md:13 has **Just invited?** in bold, which no screen shows (src/, worker/)',
       'docs/apps.md:13 has **Secret label** in bold, which no screen shows (src/, worker/)',
       'docs/apps.md: the message “Wrong code” is shown nowhere (src/, worker/)',
-      'docs/apps.md:13 says “picks”, a retired word, outside bold or quotes', 'docs/apps.md:13 says “versions”, a retired word, outside bold or quotes',
+      'docs/apps.md:13 says “your picks”, a retired word, outside bold or quotes', 'docs/apps.md:13 says “versions”, a retired word, outside bold or quotes',
       'docs/apps.md:13 says “players”, a retired word, outside bold or quotes', 'docs/apps.md:13 says “Netflix”, a retired word, outside bold or quotes',
       'docs/apps.md:13 says “every source”, a retired word, outside bold or quotes', 'docs/apps.md:17 has a picture with no alt text (images/tv.png)']);
     assert.deepEqual(check(root, {rewritten: []}), []);

@@ -30,14 +30,15 @@ const CODE = ['worker', 'src', 'tests', 'scripts'], CODE_TEXT = /\.(ts|tsx|mjs|j
 
 // The pages written to the docs plan of 27 Dec (its §4, How each page is written). The rules after this hold for these pages alone, so
 // a page not yet rewritten never fails them; a page joins the list in the change that rewrites it.
-export const REWRITTEN = [];
+export const REWRITTEN = ['docs/first-day.md', 'docs/shared-screen.md', 'docs/keep-it-running.md', 'docs/who-sees-what.md'];
 // Bold means a UI label, nothing else: every bold span on a rewritten page is a string the site or the Worker shows (src/, worker/),
 // and a path of labels (**Connect → Your circles**) is checked label by label. These are the labels made from a template, whose
 // words change with the person, the title or the day.
-const TEMPLATED = [/^Your \d{4}$/, /^Because you watched .+$/, /^Add \d+% today$/];
+const TEMPLATED = [/^Your \d{4}$/, /^Because you watched .+$/, /^Add \d+% today$/, /^Approve as [A-Z][a-z]+$/];
 // Words retired from what people read, allowed only inside bold or quotation marks, where they quote a label as it is ("Kinds of
-// pick" stays, while the prose says recommendations). Players means apps here: the player, one, is the video screen.
-const RETIRED = [/\bpicks\b/gi, /\bversions?\b/gi, /\bplayers\b/gi, /\bstreaming servers?\b/gi, /\bprofile circles?\b/gi, /\bNetflix\b/gi, /\bevery source\b/gi];
+// pick" stays, while the prose says recommendations). Picks the noun is retired, after a word that makes it one ("your picks", "the
+// day's best picks"); picks the verb stays ("Theo picks Theo"). Players means apps here: the player, one, is the video screen.
+const RETIRED = [/\b(?:the|a|your|their|his|her|our|my|its|these|those|new|best|daily|top|more|of|day’s|today’s|week’s)\s+picks\b/gi, /\bversions?\b/gi, /\bplayers\b/gi, /\bstreaming servers?\b/gi, /\bprofile circles?\b/gi, /\bNetflix\b/gi, /\bevery source\b/gi];
 // Where the UI's strings are, and the files read for them.
 const UI = ['src', 'worker'], UI_TEXT = /\.(ts|tsx|json)$/;
 
@@ -101,7 +102,7 @@ const lineAt = (text, at) => text.slice(0, at).split('\n').length;
 // words only inside bold or quotes, and every picture has its alt text.
 function rewrittenProblems(page, text, ui) {
   const problems = [], plain = prose(text).replace(/<!--[\s\S]*?-->/g, span => span.replace(/[^\n]/g, ' '));
-  const shown = label => ui.includes(label) || TEMPLATED.some(rule => rule.test(label));
+  const shown = label => ui.includes(label) || ui.includes(label.replace(/^\+ /, '')) || TEMPLATED.some(rule => rule.test(label));
   for (const match of plain.matchAll(/\*\*([^*]+?)\*\*/g)) {
     const words = match[1].replace(/\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/\s+/g, ' ').trim();
     for (const label of words.split(' → ').map(one => one.trim())) if (!shown(label)) problems.push(`${page}:${lineAt(text, match.index)} has **${label}** in bold, which no screen shows (src/, worker/)`);
