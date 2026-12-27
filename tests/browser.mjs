@@ -4139,9 +4139,9 @@ await nobody.getByText('It signs in as Ada Two in a few seconds.', {exact: true}
   const at = async hash => {await sample.goto(`${BASE}/?sample#${hash}`); await sample.locator('.preview-bar').waitFor();}, snap = async name => {if (shots) await sample.screenshot({path: `${shots}/preview-${name}.png`});};
   const said = text => toast(sample).filter({hasText: text}).waitFor(), rowSwitch = name => sample.getByRole('switch', {name: `Show ${name} on Home`});
   await at('/'); await sample.getByText('Add someone to Family').waitFor();
-  // The bar says what this is, credits the posters and offers Reset, and nothing else: the people are on the page to open.
+  // The bar says what this is and offers Reset, and nothing else (the posters are credited in the site's footer).
   assert.equal((await sample.locator('.preview-bar').innerText()).replace(/\s+/g, ' ').trim(), 'Preview with sample data. Nothing here is saved or sent anywhere. Reset');
-  assert.deepEqual(await sample.locator('.preview-bar a').evaluateAll(links => links.map(link => link.href)), ['https://btttr.cc/', 'https://www.themoviedb.org/']);
+  assert.equal(await sample.locator('.preview-bar a').count(), 0, 'no links in the bar');
   // The preview shows the manager's view, so the Sponsor link is there as a manager sees it.
   await credit(sample, true);
   // A person's own page, reached the way a visitor finds it: the person, their Settings, "Open link" on the Invite card. The link
