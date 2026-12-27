@@ -4,9 +4,11 @@ import {newKey} from '../worker/keys.ts';
 import shipped from './collections.json';
 /* The preview: this same site with a pretend hub behind it, at an address ending in ?sample, or on the public site's preview page
    (site/preview/index.html, built with `npm run build:site`), which says so in a meta tag. Only src/live.ts and the one bar in
-   src/App.tsx read this; no page does. */
-const page = globalThis as {location?: {search: string}; document?: {querySelector: (what: string) => unknown}};
-export const SAMPLE = new URLSearchParams(page.location?.search ?? '').has('sample') || !!page.document?.querySelector('meta[name="aiohub-preview"]');
+   src/App.tsx read this; no page does.
+   (No name of its own at the top level: the Worker bundles this file, and a top-level name here makes the bundler rename a local of
+   the same name elsewhere, and so the words of an error a test reads.) */
+export const SAMPLE = (({location, document} = globalThis as {location?: {search: string}; document?: {querySelector: (what: string) => unknown}}) =>
+  new URLSearchParams(location?.search ?? '').has('sample') || !!document?.querySelector('meta[name="aiohub-preview"]'))();
 export type Level = 'hub' | 'group' | 'own';
 /* A folder of a shared collection, known by its picture. `hidden`: kept in its place, and not sent to the apps. */
 export interface Cover {title: string; image: string; hidden?: boolean}
