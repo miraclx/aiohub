@@ -42,6 +42,8 @@ const fromDocs = target => posix(normalize(join('docs', target)));
 // Where a link on `page` (a file in the repo) leads on the site: a page of its own, or the file on GitHub. Records what is not there.
 function linkFor(page, target) {
   if (!target || target.startsWith('#') || /^[a-z][\w+.-]*:/i.test(target)) return target;
+  // Already the site's own (a picture's link to its full size): the check over site/dist, at the end, follows it.
+  if (target.startsWith('/')) return target;
   const [file, anchor] = target.split('#'), path = posix(normalize(join(dirname(page), decodeURIComponent(file))));
   const hash = anchor ? `#${anchor}` : '';
   if (PAGES.has(path)) return PAGES.get(path) + hash;
@@ -72,7 +74,8 @@ const imageOf = (page, src) => {
   if (!image) problems.push(`${page}: the picture ${src} is not there`);
   return image;
 };
-// One picture, as the site shows it: WebP first for each of its sources, then the PNG, with the picture's size and lazy loading.
+// One picture, as the site shows it: WebP first for each of its sources, then the PNG, with the picture's size and lazy loading, inside
+// a link to the full-size PNG, so a tap on a phone opens it whole (named for a screen reader as the picture's alt, ", full size").
 // `sources`: the <source>s a page's own <picture> had (a light version, say).
 function picture(page, sources, imgTag) {
   const img = attrsOf(imgTag);
@@ -91,7 +94,7 @@ function picture(page, sources, imgTag) {
   }
   out.push(`<source type="image/webp" srcset="${image.webp}">`);
   out.push(`<img src="${image.url}" alt="${img.alt ?? ''}" width="${width}" height="${height}" loading="lazy" decoding="async">`);
-  return `<picture class="shot${img.align === 'right' ? ' right' : ''}">${out.join('')}</picture>`;
+  return `<a class="shot${img.align === 'right' ? ' right' : ''}" href="${image.url}" aria-label="${esc(unesc(img.alt ?? ''))}, full size"><picture>${out.join('')}</picture></a>`;
 }
 function withPictures(page, html) {
   const marked = [];

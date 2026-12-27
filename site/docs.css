@@ -96,9 +96,10 @@
 
 /* Pictures: in a dark frame with a hairline, which reads on a light page too. One beside the words (align="right" in the Markdown)
    stays beside them only where there is room; on a phone it sits in the flow. */
-.prose picture.shot { display: block; width: fit-content; max-width: 100%; }
-.prose picture.shot img { border-radius: 14px; border: 1px solid var(--line); background: #0d0e12; }
+.prose a.shot { display: block; width: fit-content; max-width: 100%; }
+.prose a.shot picture { display: block; }
+.prose a.shot img { border-radius: 14px; border: 1px solid var(--line); background: #0d0e12; }
 @media (min-width: 640px) {
-  .prose picture.right { float: right; max-width: 44%; margin: 0.3em 0 1em 24px; }
+  .prose a.shot.right { float: right; max-width: 44%; margin: 0.3em 0 1em 24px; }
 }
 .prose h2 { clear: both; }

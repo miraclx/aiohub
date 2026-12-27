@@ -36,8 +36,8 @@ Each app you sign in is listed under **Your sign-ins**. If you don’t recognise
 
 ## A TV of your own, with a code
 
-Typing a password with a TV remote is slow. Some apps sign in with a code instead: the AIOStreams apps do. In Odin, Strand and
-Nuvio you type your login once.
+Typing a password with a TV remote is slow. Some apps, the AIOStreams apps among them, sign in with a code instead. In Odin,
+Strand and Nuvio you type your login once.
 
 1. In the app, choose Quick Connect. It shows a six-digit code.
 2. On your phone, open **Connect**, type the code under **Quick Connect** and press **Approve**.
@@ -70,7 +70,7 @@ put right, such as Trakt asking you to sign in again, **Needs a look** says so a
 ## Notifications
 
 Your hub can tell you things as your phone’s or computer’s own notifications: your daily limit, Trakt needing you, an app that
-isn’t sending your progress, a player left paused, watching together, a circle invitation, your year in review, a film you saved
+isn’t sending your progress, a player left paused, watching together, a circle invitation, your year, a film you saved
 coming out, and anything about your sign-ins and your PIN.
 
 Your page offers them once, after you join; later, press **You → Turn on notifications**. Each kind has its own switch.

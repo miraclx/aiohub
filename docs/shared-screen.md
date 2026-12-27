@@ -12,13 +12,13 @@ an Apple TV, where the apps are Odin and Strand, each person signs in with their
 
 ## Make a circle
 
+<img alt="Living room’s sheet on a phone, open on Access: the circle’s server, username and password, its name, and Quick Connect" src="images/circle-access.png" width="300" align="right">
+
 Under **Connect → Your circles**, press **+ New circle**, type a **Circle name** such as Living room, and press **Make circle**.
 You manage it.
 
 The circle gets an app login of its own. **Open** on its card shows it under **Access**: a **Username** made from its name
 (`circle-living-room`), and a **Password**. Rename the circle and the username follows; a TV already signed in stays signed in.
-
-<img alt="Living room’s sheet on a phone, open on Access: the circle’s server, username and password, its name, and Quick Connect" src="images/circle-access.png" width="300" align="right">
 
 ## Join one
 
