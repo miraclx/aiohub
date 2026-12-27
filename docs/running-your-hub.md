@@ -221,8 +221,8 @@ it out. If you open a device’s Quick Connect link in your browser, it
 asks who the device is for and signs it in as them, never as you. It can start them in a circle they belong to, asking for
 their profile PIN on the site when one is set.
 
-**Circles** give a shared TV one login and a profile picker ([A TV the family
-shares](first-day.md#a-tv-the-family-shares)). You manage every circle under **People**, and you alone can add someone to one
+**Circles** give a shared TV one login and a profile picker ([A screen you
+share](shared-screen.md)). You manage every circle under **People**, and you alone can add someone to one
 without an invitation. When you remove someone from the hub, the circle devices on them go back to the profile picker. A circle they
 managed keeps its other managers; one you made stays yours, with only their role gone; one a member made passes to whoever has been in
 it longest, who gets a notification, or goes if nobody is left. A person’s Connect lists each circle’s devices apart from their own apps,
@@ -233,7 +233,7 @@ When wrong PINs have put their profile in a wait, their Connect says so beside t
 person’s display name is what others in their circles and watch sessions see, and what their apps show; you see it beside the
 name you gave them.
 
-What you see, and what you never see, is the same list your people read: [Who sees what](first-day.md#who-sees-what).
+What you see, and what you never see, is the same list your people read: [Who sees what](who-sees-what.md).
 
 ## Needs a look and notifications
 

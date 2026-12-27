@@ -29,7 +29,7 @@ Every feature, in brief. Each name links to the page that explains it, and every
 - **[Any list as a row](running-your-hub.md#homes).** From Trakt, MDBList or Letterboxd by its link, or ready-made: film series,
   studios, seasons.
 - **[Lists shared with the hub](watching.md#lists-shared-with-the-hub).** Share a Trakt list, and anyone can add it as “Shared by Nora”.
-- **[Rows with no account](first-day.md#your-home).** Recently Watched, New for you and Recommended need no Trakt or MDBList.
+- **[Rows with no account](watching.md#home).** Recently Watched, New for you and Recommended need no Trakt or MDBList.
 - **[A row with nothing yet waits its turn](watching.md#home).** An empty Watchlist, Recently Watched before your first film: the row
   stays off your apps and keeps its place on your page, saying what fills it. It comes on by itself.
 
@@ -81,8 +81,8 @@ Every feature, in brief. Each name links to the page that explains it, and every
 
 - **[One address, a sign-in each](first-day.md#signing-in-your-apps).** Odin, Strand, Nuvio or any Jellyfin app, with their own Home
   and history.
-- **[A TV signs in with a code](first-day.md#quick-connect).** Approved from a phone, with no password typed on a remote.
-- **[A shared TV, separate profiles](first-day.md#a-tv-the-family-shares).** One login for the TV, and everyone picks their own profile with its own Home
+- **[A TV signs in with a code](first-day.md#a-tv-of-your-own-with-a-code).** Approved from a phone, with no password typed on a remote.
+- **[A shared TV, separate profiles](shared-screen.md).** One login for the TV, and everyone picks their own profile with its own Home
   and history.
 - **[A picture from a pack or a link](first-day.md#your-page).** Choose an https image link or one from the avatar packs, read
   from the hub’s own list of sources (the default gallery to start with), and the manager can set it for you too.
@@ -148,12 +148,12 @@ Every feature, in brief. Each name links to the page that explains it, and every
 
 ## Privacy
 
-- **[Connect reads, sync writes](first-day.md#trakt-and-mdblist).** Nothing reaches Trakt or MDBList until they turn sync on.
-- **[Untick what stays off Trakt](first-day.md#trakt-and-mdblist).** Earlier plays go only if they say so, and only the ones left
+- **[Connect reads, sync writes](watching.md#trakt-and-mdblist).** Nothing reaches Trakt or MDBList until they turn sync on.
+- **[Untick what stays off Trakt](watching.md#trakt-and-mdblist).** Earlier plays go only if they say so, and only the ones left
   ticked.
 - **[Their page is theirs](running-your-hub.md#adding-people).** It asks for their password, even in the manager’s browser.
-- **[Who sees what, said plainly](first-day.md#who-sees-what).** One list, the same for them and for the manager.
-- **[Nothing to the rest of the hub](first-day.md#who-sees-what).** Others see nothing of theirs unless they watch together or share a
+- **[Who sees what, said plainly](who-sees-what.md).** One list, the same for them and for the manager.
+- **[Nothing to the rest of the hub](who-sees-what.md).** Others see nothing of theirs unless they watch together or share a
   list.
 - **[Searches aren’t kept](../PRIVACY.md#what-a-hub-keeps).** Not by the hub. The hosting service’s request log holds them for three
   to seven days.

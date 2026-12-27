@@ -8,7 +8,7 @@ The people are made up. Sam manages the hub. Nora, Theo and Jonah share a house;
 ## Saturday, Boxing Day
 
 Sam has had enough of one shared login and everyone’s shows tangled in one Continue Watching. After lunch Sam presses the deploy
-button, calls the hub Lantern, and makes two groups: Family for the house, Friends for Priya. Each person gets an invite link by
+button and makes two groups: Family for the house, Friends for Priya. Each person gets an invite link by
 text. Theo gets a Kids limit and a daily limit of about two hours, and a Home that follows the rest of Family’s.
 
 That evening Nora opens the link, chooses a password and lands on their own page. **Connect** shows three things to type into the
@@ -16,8 +16,8 @@ app on Nora’s phone, each with a Copy. The app opens on a Home that is Nora’
 
 The living-room TV is an Android TV running the AIOStreams app, because AIOStreams’ apps are the ones that sign in with a code and
 ask “Who’s watching?”. Nora makes a circle called Living room, and Theo and Jonah join it with its code. Nora chooses Quick Connect
-on the TV, opens the circle on their phone, picks who the TV starts as and types in the six digits the TV shows. From then on the
-TV asks who’s watching. Theo picks Theo, and gets a Home with only titles rated for kids.
+on the TV, opens Living room on their phone and types in the six digits the TV shows. The TV starts as Nora, and from then on it
+asks who’s watching. Theo picks Theo, and gets a Home with only titles rated for kids.
 
 ## Sunday
 
@@ -33,6 +33,10 @@ Nora finishes a film at lunch. Within seconds Nora’s daily rows are picked aga
 Arrival”. Nora loves it and presses **Keep**. A Top 10 row below it gets **Less**. A sequel Nora has waited two years for comes out
 on Friday, so Nora drags Before a big release to the top of **Kinds of pick**.
 
+That evening Jonah presses play on an anime film. Jonah’s audio is set to their own language, so it starts in English, with
+subtitles for only the signs and songs on screen. The top stream is a large file and the Wi-Fi upstairs is slow tonight, so Jonah
+picks a smaller stream, once, and the film plays to the end.
+
 ## Tuesday
 
 Jonah and Priya want to see the same film, two homes apart. They share Den, so Priya is there to pick on Jonah’s **Watch
@@ -42,9 +46,9 @@ back. When the credits roll, the film is marked watched in both their histories.
 
 ## Wednesday, 8:45 PM
 
-The Home server everyone is on stops answering. Nobody notices: Home opens from its saved copy, and films keep playing. At 8:48 the
-hub has moved everyone to the backup, history included. Sam’s phone says **Switched Servers**. Sam reads it on the bus and puts the
-phone away.
+The Home server everyone is on stops answering. Nobody notices: Home opens from its saved copy, and films keep playing. By 8:48 the
+hub has moved everyone to the backup, and over the next few minutes everyone’s history follows, from the old server if it answers
+or from the hub’s own copy. Sam’s phone says **Switched Servers**. Sam reads it on the bus and puts the phone away.
 
 ## Thursday
 

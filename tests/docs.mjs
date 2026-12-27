@@ -4,10 +4,9 @@
 // product pages have no em dash, no straight apostrophe, and never say "Smart"; the hosting company is named only where a setup step or
 // a legal statement needs it; the pages a member reads never speak of a person being paused (a player left paused, or a paused spot,
 // is fine: learned:D-NT-2), and Pause playing is named only on the manager's own page; and Privacy's "Who sees what" says exactly what
-// Your first day's does. A page rewritten to the docs plan of 27 Dec (REWRITTEN) is held to more: bold labels the UI has, its
+// the Who sees what page does. A page rewritten to the docs plan of 27 Dec (REWRITTEN) is held to more: bold labels the UI has, its
 // messages too, retired words only quoted, and alt text. Anchors are scripts/anchors.mjs's, as the public site's are. Run alone
-// (`node tests/docs.mjs`) or from the api part
-// (tests/api.test.mjs), as tests/learned.mjs is. Reads files only.
+// (`node tests/docs.mjs`) or from the api part (tests/api.test.mjs), as tests/learned.mjs is. Reads files only.
 //
 // Every page and every picture a page uses must be there (pictures: node scripts/shots.mjs).
 import {existsSync, readFileSync, readdirSync, statSync} from 'node:fs';
@@ -19,7 +18,7 @@ import {anchorsOf, headingsOf, prose} from '../scripts/anchors.mjs';
 // Pages for people working on AIOHub, held to none of the product rules; and pages the rewrite takes in elsewhere and deletes.
 const DEV = new Set(['development.md', 'flows.md', 'rows.md', 'graph.md', 'players.md', 'failover.md', 'limits.md', 'learned.md']);
 // What a member reads: never a word of them being paused. Good to know is read by both, so it is held as a member's.
-const MEMBER = ['docs/first-day.md', 'docs/watching.md', 'docs/watching-together.md', 'docs/apps.md', 'docs/good-to-know.md', 'PRIVACY.md'];
+const MEMBER = ['docs/first-day.md', 'docs/shared-screen.md', 'docs/who-sees-what.md', 'docs/watching.md', 'docs/watching-together.md', 'docs/apps.md', 'docs/good-to-know.md', 'PRIVACY.md'];
 // The one product page that may name Pause playing: the manager's (and What's new, which records when it came).
 const PAUSE_PAGE = 'docs/running-your-hub.md';
 // Where the hosting company may be named: whole pages, and sections of others (a setup step, a legal statement, or the README's line
@@ -82,8 +81,11 @@ function pausedPeople(text) {
   }
   return [...new Set(said)];
 }
-// The words of a "Who sees what" section: its paragraphs, but for any that only link onwards.
-const whoSees = text => {const part = sectionOf(text, 'Who sees what'); return part === null ? null : part.split(/\n\s*\n/).map(one => one.trim().replace(/\s+/g, ' ')).filter(one => one && !/\]\(/.test(one)).join('\n');};
+// The words of a "Who sees what": its paragraphs, but for any that only link onwards. Privacy's is a section of it; the docs' is a page
+// of its own (WHO_SEES), its words after the title.
+const WHO_SEES = 'docs/who-sees-what.md';
+const paragraphs = part => part.split(/\n\s*\n/).map(one => one.trim().replace(/\s+/g, ' ')).filter(one => one && !/\]\(/.test(one)).join('\n');
+const whoSees = text => {const part = sectionOf(text, 'Who sees what'); return part === null ? null : paragraphs(part);};
 
 // Every word the site and the Worker show, in one text: their files with comments taken out and all space as one, so a label found in
 // it is one the code has, not one a comment speaks of. (`//` counts as a comment only after a space or at a line's start, not in
@@ -164,11 +166,11 @@ export function check(root, {rewritten = REWRITTEN} = {}) {
     lines.forEach((line, n) => {if (HOST.test(line) && !allowed.includes(line)) problems.push(`${page}:${n + 1} names the hosting company`);});
   }
   for (const page of MEMBER.filter(has)) for (const said of pausedPeople(read(page))) problems.push(`${page}: speaks of a person being paused: “${said}”`);
-  // Privacy's "Who sees what" is Your first day's, word for word.
-  if (has('docs/first-day.md') && has('PRIVACY.md')) {
-    const theirs = whoSees(read('docs/first-day.md')), ours = whoSees(read('PRIVACY.md'));
-    if (theirs === null || ours === null) problems.push(`${theirs === null ? 'docs/first-day.md' : 'PRIVACY.md'} has no Who sees what`);
-    else if (theirs !== ours) problems.push('PRIVACY.md: Who sees what differs from docs/first-day.md');
+  // Privacy's "Who sees what" is the Who sees what page, word for word.
+  if (has('PRIVACY.md')) {
+    const theirs = has(WHO_SEES) ? paragraphs(read(WHO_SEES).replace(/^# .*\n/, '')) : null, ours = whoSees(read('PRIVACY.md'));
+    if (theirs === null || ours === null) problems.push(`${theirs === null ? WHO_SEES : 'PRIVACY.md'} has no Who sees what`);
+    else if (theirs !== ours) problems.push(`PRIVACY.md: Who sees what differs from ${WHO_SEES}`);
   }
   const ours = rewritten.filter(has);
   if (ours.length) {const ui = uiText(root); for (const page of ours) problems.push(...rewrittenProblems(page, read(page), ui));}

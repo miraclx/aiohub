@@ -21,6 +21,14 @@ Recommended Movies and Recommended Shows come from what you watch. Watch only sh
 from those shows: well-known films from the same country, in the same language and genres. A run of Korean dramas brings Korean
 films; a children’s cartoon brings Toy Story and Shrek.
 
+If the manager lets you, you can change your rows: switch them off, rename them, drag them into another order, shuffle them
+and add new ones. Whatever you don’t change keeps following your group’s Home, so a row added there still reaches you. If Home has
+no **+ Add a row** at the end of its rows, your page says in its place what’s turned off for you: adding rows, or changing Home at
+all. The manager can turn it on.
+
+A list you make or rename on Trakt or MDBList reaches My lists within a day. To have it sooner, open My lists on Home and press
+**Check my lists now**. If a content limit is set for you, your rows and search show only titles rated for it.
+
 ## Daily rows
 
 A few rows are picked for you each day from what you watch and what’s going on in film, and each one says why it’s there. When you
@@ -142,9 +150,21 @@ your apps, Continue Watching, Next Up, your daily rows, Trakt and MDBList.
 
 ## Trakt and MDBList
 
+<img alt="Nora’s Trakt card, connected, with sync on" src="images/accounts.png" width="300" align="right">
+
 Connecting Trakt or MDBList only reads from them: your watchlist, your lists and what you watched there fill your rows. **Sync** is
-what writes to them. It’s off until you turn it on, on your **Accounts** tab. [Your first day](first-day.md#trakt-and-mdblist) walks
-through connecting.
+what writes to them. It’s off until you turn it on, on your **Accounts** tab. MDBList asks for your own API key, which you’ll find
+on mdblist.com under Preferences, API Access.
+
+Right after you sign in to Trakt, your page suggests turning Trakt sync on, marked Recommended. What you watched before you turned
+sync on is sent only if you say so: your page lists it first, and you can untick anything you’d rather keep off Trakt.
+**Accounts → What sync does**, at the foot of the tab, says exactly what goes each way, and **What was synced** lists what went.
+
+Once you’ve joined, your accounts are yours alone. The manager can see whether they’re connected and as whom, and can’t connect,
+disconnect or switch anything for you. **Manage → Disconnect** on a card takes its rows off your apps and stops its sync; nothing on
+Trakt or MDBList itself changes. If there’s no Trakt card, your hub doesn’t offer Trakt.
+
+<br clear="right">
 
 With Trakt sync on:
 

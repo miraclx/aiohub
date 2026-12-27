@@ -376,7 +376,7 @@ async function build() {
   await carryOn(now); await pause(400);
   return site;
 }
-/* A circle, as the docs tell it (docs/first-day.md, A TV the family shares): Nora makes Living room and manages it; Theo joins with
+/* A circle, as the docs tell it (docs/shared-screen.md): Nora makes Living room and manages it; Theo joins with
    its code, Priya by an invitation, and Jonah's invitation waits. Priya protects their profile with a PIN. Two TVs sign in with the circle's
    login: Lounge TV was on Nora and is on Theo now; Bedroom TV was on Priya until Nora switched its profile from the circle's card, so it
    waits at the picker. So each circle screen has something to show: who is on each TV, when each person last was, Switch profile, Wasn’t

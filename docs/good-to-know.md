@@ -2,6 +2,24 @@
 
 Short answers, each with a link to the full story.
 
+## Something’s wrong?
+
+### My app won’t sign in
+Copy the **Server**, **Username** and **Password** from **Connect** into the app: your app password, never your page’s. If the app
+shows a message, look it up [below](#what-a-message-means). Still stuck? Tell your manager.
+
+### It won’t play
+If the only stream names a reason, it’s [today’s limit](#limit-reached) or [a watch session](#someone-leading). If it says “Not
+playing right now. Try again later.”, or nothing plays on any title, tell your manager.
+
+### A row is gone
+A row with nothing in it for you right now stays off your apps until it has something, and your page shows what fills it. Gone from
+**Home** on your page too? Ask your manager. [Worth a row](daily-rows.md#worth-a-row)
+
+### Today’s limit
+It starts again at midnight UTC, and your page says how long until then. Only your manager can add to today, so tell them if it
+can’t wait. [Limits](watching.md#limits)
+
 ## In your apps
 
 ### Why does a title start in the wrong language?
@@ -18,7 +36,7 @@ Nuvio, with a link to set up automatic refresh if your hub offers one. [Nuvio](a
 
 ### How do a few of us share a TV without sharing profiles?
 Make a circle under **Connect** and sign the TV in with it once. Everyone in it picks their own profile.
-[A TV the family shares](first-day.md#a-tv-the-family-shares)
+[A screen you share](shared-screen.md)
 
 ### Where did a row go?
 A row with nothing in it for you yet stays off your apps until it has something. Your page keeps it in its place and says what fills
@@ -36,7 +54,7 @@ Open the hub in Safari, tap Share, then Add to Home Screen, and turn notificatio
 
 ### Can the manager see what I watch?
 Yes: what you watch, how far you got, on which device, roughly where, and which stream. They never see your password for the
-site, which browsers you’re signed in on, or your Trakt sign-in. [Who sees what](first-day.md#who-sees-what)
+site, which browsers you’re signed in on, or your Trakt sign-in. [Who sees what](who-sees-what.md)
 
 ### Are my searches kept?
 Not by your hub. The hosting service’s request log holds them for three to seven days, and the manager can read that
@@ -86,36 +104,39 @@ No. Every app stays signed in, and the update adds any new database tables itsel
 
 The exact words you may see, and what to do about each.
 
-### This profile is not ready to play yet
-An app was turned away while signing in, because your hub hasn’t finished getting your profile ready. Your page says “Your
-apps can’t sign in yet.” Give it a few minutes. If the message stays, let the manager know. They can
-check that a debrid account is connected, under **Hub → Sources**.
-
+<a id="invalid-login"></a>
 ### Invalid username or password
-In an app, type the username exactly as **Connect** shows it (capitals don’t matter), and your app password from there, not the one
-for the site. Signed in with your name before? Your username may have changed since: copy it from **Connect**.
+The app needs the username and app password from **Connect**, never your page’s password.
 [Signing in your apps](first-day.md#signing-in-your-apps)
 
+<a id="not-ready"></a>
+### This profile is not ready to play yet
+Your hub is still setting up your login. Try again in a few minutes, and tell your manager if it stays.
+[Signing in your apps](first-day.md#signing-in-your-apps)
+
+<a id="too-many-tries"></a>
 ### Too many tries. Wait ten minutes.
-There were too many wrong passwords in a row. Wait ten minutes, then try again with the right one: your app password in an app, your own
-password on the site.
+Too many wrong passwords in a row. Wait ten minutes, then use the app password from **Connect**.
+[Signing in your apps](first-day.md#signing-in-your-apps)
 
+<a id="cant-sign-in-now"></a>
 ### Couldn’t sign in just now. Try again in a few minutes.
-Your hub couldn’t reach its servers to sign your app in. Try again in a few minutes. If this goes on for half an hour,
-the manager is told.
+Your hub couldn’t reach its servers just then. Try again in a few minutes; if it lasts half an hour, your manager is told.
+[Signing in your apps](first-day.md#signing-in-your-apps)
 
+<a id="link-not-valid"></a>
 ### This link is no longer valid. Ask for a new one.
-The link was most likely replaced with a new one. Ask the manager for it.
+The link was replaced with a new one. Ask your manager for it. [Opening your link](first-day.md#opening-your-link)
 
+<a id="limit-reached"></a>
 ### Today’s limit is reached.
-This shows as the only stream of a title, with how long until you can play again (“Back in about 2 hours.”). Playing it shows a
-short clip saying so. Browsing still works. Plays start again at midnight UTC, and only the manager can add to today’s
-limit. Everyone sees the same message when the hub reaches its daily budget.
-[Limits](watching.md#limits)
+Your daily limit, or the whole hub’s, is used up for today. Browsing still works, and plays start again at midnight UTC.
+[Today’s limit](#todays-limit)
 
+<a id="someone-leading"></a>
 ### Another screen is leading your watch session.
-You’re in a watch session, and someone else’s play leads it. The stream names who (“Theo is leading your watch session.”). Play
-the same title, or leave the watch session to play something else. [Another title meanwhile](watching-together.md#another-title-meanwhile)
+Someone else’s play leads your watch session. Play the same title, or leave the session.
+[Another title meanwhile](watching-together.md#another-title-meanwhile)
 
 ### Looks like you’re watching on Strand, but it isn’t sending your progress. Check it’s up to date.
 That app (the message names it) plays without telling your hub how far you got, so what you watch there isn’t marked. Update the

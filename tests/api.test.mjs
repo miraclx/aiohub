@@ -6728,7 +6728,7 @@ test('the learned corpus holds: every learned id cited has an entry, every file 
   } finally {rmSync(root, {recursive: true, force: true});}
 });
 /* The docs (tests/docs.mjs): links, anchors and pictures resolve, the product pages keep the house style, the hosting company is named
-   only where it must be, a member's pages never speak of a person being paused, and Privacy's "Who sees what" is Your first day's.
+   only where it must be, a member's pages never speak of a person being paused, and Privacy's "Who sees what" is the Who sees what page.
    Checked on this checkout, and on a made-up one where each goes wrong. */
 test('the docs hold: links, pictures, house words, member pages and Who sees what; each slip fails', async () => {
   const {check} = await import('./docs.mjs'), {mkdtempSync, mkdirSync, writeFileSync, rmSync} = await import('node:fs'), {tmpdir} = await import('node:os'), {join} = await import('node:path');
@@ -6738,9 +6738,10 @@ test('the docs hold: links, pictures, house words, member pages and Who sees wha
   try {
     mkdirSync(page('docs', 'images'), {recursive: true});
     writeFileSync(page('docs', 'images', 'tv.png'), '');
-    writeFileSync(page('docs', 'first-day.md'), `# Your first day\n\n<img alt="" src="images/tv.png">\n\n## Who sees what\n\n${who}\n\n[Privacy](../PRIVACY.md) has the detail.\n\n## Leaving\n\nA player left paused, or a paused spot, is fine. See [Who sees what](#who-sees-what).\n`);
+    writeFileSync(page('docs', 'first-day.md'), `# Your first day\n\n<img alt="" src="images/tv.png">\n\n## Leaving\n\nA player left paused, or a paused spot, is fine. See [Who sees what](who-sees-what.md).\n`);
+    writeFileSync(page('docs', 'who-sees-what.md'), `# Who sees what\n\n${who}\n\n[Privacy](../PRIVACY.md) has the detail.\n`);
     writeFileSync(page('PRIVACY.md'), `# Privacy\n\n## Who sees what\n\n${who}\n\n## Where it lives\n\nWith Cloudflare.\n`);
-    writeFileSync(page('docs', 'README.md'), '# Docs\n\n[Your first day](first-day.md)\n');
+    writeFileSync(page('docs', 'README.md'), '# Docs\n\n[Your first day](first-day.md) · [Who sees what](who-sees-what.md)\n');
     assert.deepEqual(check(root), []);
     writeFileSync(page('docs', 'watching.md'), "# Watching\n\n![](images/gone.png) [Next](first-day.md#leaving-now) and [more](nowhere.md).\n\nSmart — on Cloudflare. Theo is paused. Pause playing. Don't.\n");
     writeFileSync(page('docs', 'images', 'stray.png'), '');
@@ -6749,7 +6750,7 @@ test('the docs hold: links, pictures, house words, member pages and Who sees wha
       'docs/watching.md: nowhere.md is not there', 'docs/images/stray.png is used by no page', 'docs/README.md: docs/watching.md is not linked from the docs home',
       'docs/watching.md:5 has an em dash', 'docs/watching.md:5 says Smart', 'docs/watching.md:5 has a straight apostrophe', 'docs/watching.md:5 names Pause playing',
       'docs/watching.md:5 names the hosting company', 'docs/watching.md: speaks of a person being paused: “Pause playing”', 'docs/watching.md: speaks of a person being paused: “Theo is paused”',
-      'PRIVACY.md: Who sees what differs from docs/first-day.md']);
+      'PRIVACY.md: Who sees what differs from docs/who-sees-what.md']);
   } finally {rmSync(root, {recursive: true, force: true});}
 });
 

@@ -16,7 +16,7 @@ Every app signs in the same way, with three things from the **Connect** tab of y
 - **Password**: your app password, not the one for the site.
 
 Your apps then show your own Home, history and settings. A TV several people share signs in with a circle instead:
-[A TV the family shares](first-day.md#a-tv-the-family-shares). [Your first day](first-day.md#signing-in-your-apps) has more on signing in.
+[A screen you share](shared-screen.md). [Your first day](first-day.md#signing-in-your-apps) has more on signing in.
 
 <br clear="right">
 
@@ -68,8 +68,8 @@ language, look there first.
 Quick Connect skips typing a password, which helps with a remote and works anywhere the app offers it (a TV, tablet, phone or
 computer). Choose Quick Connect in the app, then type the six-digit code it shows into **Quick Connect** on your **Connect** tab,
 and press Approve. In Plezy, it’s **Use Quick Connect**, beside the username and password on its **Add Jellyfin server** screen. A
-shared TV uses its circle’s own Quick Connect block: [A TV the family shares](first-day.md#a-tv-the-family-shares).
-[Your first day](first-day.md#quick-connect) walks through it.
+shared TV uses its circle’s own Quick Connect block: [A screen you share](shared-screen.md).
+[Your first day](first-day.md#a-tv-of-your-own-with-a-code) walks through it.
 
 Which app on a TV: on an **Apple TV**, Odin or Strand. On an **Android TV**, the AIOStreams app, then Nuvio or Strand. On a **Mac**, the AIOStreams desktop app, then Strand, Odin or Nuvio. On an **Android phone or tablet**, the AIOStreams app, then Nuvio or Strand.
 
