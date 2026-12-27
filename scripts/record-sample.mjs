@@ -49,8 +49,8 @@ const nameOf = id => heldBy(id)?.title ?? made(id);
 // The manager's own servers (the AIOMetadata one is the one that fails), the public ones the hub keeps as backups (the recorded site's
 // own choice, AIOSTREAMS_ORIGIN and AIOMETADATA_ORIGIN, as an operator may set them), and the manager's refresher: the addresses the local
 // run's stand-ins are shown under.
-const MINE = {home: 'https://aiometadata.miraclx.workers.dev', streams: 'https://aiostreams.miraclx.workers.dev'}, PUBLIC = {home: 'https://aiometadata.fortheweak.cloud', streams: 'https://aiostreams.fortheweak.cloud'};
-const REFRESHER = 'https://refresher.miraclx.workers.dev', REFRESHER_PING = `${REFRESHER}/ping/our-place`;
+const MINE = {home: 'https://aiometadata.example.com', streams: 'https://aiostreams.example.com'}, PUBLIC = {home: 'https://aiometadata.fortheweak.cloud', streams: 'https://aiostreams.fortheweak.cloud'};
+const REFRESHER = 'https://refresher.example.com', REFRESHER_PING = `${REFRESHER}/ping/our-place`;
 const fake = {configs: new Map(), homes: new Map(), made: 0, missed: new Set(), trakt: 0, dead: new Set(), notified: []};
 const uuidOf = n => `${String(n).padStart(8, '0')}-0000-4000-8000-0000000000aa`;
 const films = (from, count) => Array.from({length: count}, (_, n) => ({id: from + n, title: made(from + n), name: made(from + n), vote_average: 7.2 + (n % 5) / 5, release_date: '2021-03-01', first_air_date: '2021-03-01'}));

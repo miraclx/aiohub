@@ -2,10 +2,10 @@
 import {useEffect} from 'react';
 import {reset} from './fake';
 
-/* A link the preview can't follow: a setup on a server of the made-up hub's (its own, *.miraclx.workers.dev, or a public one with a
+/* A link the preview can't follow: a setup on a server of the made-up hub's (its own, *.example.com, or a public one with a
    setup id that is made up), its refresher, or the web player with this hub's address. Not the site itself, wherever it runs. */
-const NOWHERE = /(^|\.)(miraclx\.workers\.dev|fortheweak\.cloud)$/;
-const made = (host: string) => host !== location.hostname && (NOWHERE.test(host) || host === 'example.com' || host.endsWith('.example') || host === 'web.aiostreams.org');
+const NOWHERE = /(^|\.)(example\.com|fortheweak\.cloud)$/;
+const made = (host: string) => host !== location.hostname && (NOWHERE.test(host) || host.endsWith('.example') || host === 'web.aiostreams.org');
 
 /* `onReset`: reads the hub again. (A person's own page is reached as on a real hub: their link, on their Invite card.) */
 export default function Bar({toast, onReset}: {toast: (text: string) => void; onReset: () => void}) {

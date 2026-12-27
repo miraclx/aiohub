@@ -7,7 +7,7 @@
   Nothing to keep running at home.
 </p>
 <p align="center">
-  <a href="https://aiohub.miraclx.workers.dev/?sample">Try the preview</a> ·
+  <a href="https://aiohub.pages.dev/preview/">Try the preview</a> ·
   <a href="docs/setup.md">Run your own</a> ·
   <a href="docs/README.md">Docs</a> ·
   <a href="PRIVACY.md">Privacy</a> ·
@@ -102,7 +102,7 @@ and use every day, and it’s made with care. If it suits your home too, wonderf
 
 ## Free, one click
 
-A household runs comfortably on a free hosting plan. One button sets it up, below.
+It runs comfortably on Cloudflare’s free plan, and one click sets it up.
 
 [What AIOHub is](docs/introduction.md) · [Everything it does](docs/features.md) · [All the docs](docs/README.md)
 
@@ -143,7 +143,7 @@ node setup.mjs
 
 ## Try the preview
 
-The [preview](https://aiohub.miraclx.workers.dev/?sample) is the whole site on a made-up hub of five people, with real titles and
+The [preview](https://aiohub.pages.dev/preview/) is the whole site on a made-up hub of five people, with real titles and
 posters. It runs in your browser and saves nothing.
 
 ## Good to know
@@ -151,12 +151,9 @@ posters. It runs in your browser and saves nothing.
 - **Run your own.** Your site carries one hub: yours. The author’s site is a private household hub and takes no
   sign-ups.
 - **Not affiliated.** AIOHub is an independent project. It is not part of, or endorsed by, AIOStreams, AIOMetadata,
-  Stremio, Jellyfin, Cloudflare, MDBList, any debrid service or any player app. It uses Trakt but is not endorsed or certified
-  by Trakt. This product uses the TMDB API but is not endorsed or certified by TMDB.
-- **Referral links.** The sign-up links for TorBox and Real-Debrid in `src/data.ts` (`signUp`) are the author’s referral
-  links. Change or remove them in your repository if you prefer.
-- **Everything else,** from Strand’s dubs to Real-Debrid allowing one IP address at a time, is in
-  [Good to know](docs/good-to-know.md).
+  Stremio, Jellyfin, Cloudflare, MDBList, any debrid service or any of the apps it works with. It uses Trakt but is not
+  endorsed or certified by Trakt. This product uses the TMDB API but is not endorsed or certified by TMDB.
+- **Everything else** worth knowing before you start is in [Good to know](docs/good-to-know.md).
 
 ## Thanks
 
