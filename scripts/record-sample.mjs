@@ -378,8 +378,8 @@ async function build() {
   return site;
 }
 /* The circles, as the docs tell them (docs/dev/story.md, docs/shared-screen.md): Nora makes Living room and manages it, and Theo and
-   Jonah join with its code. Jonah protects their profile with a PIN. Two TVs sign in with the circle's login: Lounge TV was on Nora and
-   is on Theo now; Bedroom TV was on Jonah until Nora switched its profile from the circle's card, so it waits at the picker. Across town,
+   Jonah join with its code. Jonah protects their profile with a PIN. Two TVs sign in with the circle's login: Living room TV was on Nora
+   and is on Theo now; Bedroom TV was on Jonah until Nora switched its profile from the circle's card, so it waits at the picker. Across town,
    Priya makes Den and invites Jonah, who accepts. So each circle screen has something to show: who is on each TV, when each person last
    was, Switch profile, Wasn’t you?, the members and the circle's link. */
 async function circle(site, hubId) {
@@ -393,14 +393,14 @@ async function circle(site, hubId) {
     return {...seat, token: signed.AccessToken};
   };
   const ask = async (seat, method, path, body) => {const answer = await fetch(`${BASE}/h/${code}${path}`, {method, headers: head(seat), body: body === undefined ? undefined : JSON.stringify(body)}); if (answer.status >= 400) throw new Error(`${seat.name} ${method} ${path} answered ${answer.status}`); return answer.json();};
-  const lounge = await tv('lounge', 'Lounge TV'), bedroom = await tv('bedroom', 'Bedroom TV');
-  const roster = Object.fromEntries((await ask(lounge, 'GET', '/AIOStreams/Users')).map(entry => [entry.user.Name, entry.user.Id]));
+  const room = await tv('living-room', 'Living room TV'), bedroom = await tv('bedroom', 'Bedroom TV');
+  const roster = Object.fromEntries((await ask(room, 'GET', '/AIOStreams/Users')).map(entry => [entry.user.Name, entry.user.Id]));
   const pick = async (seat, name, pin) => {seat.token = (await ask(seat, 'POST', '/AIOStreams/Token', {UserId: roster[name], ...(pin ? {Pw: pin} : {})})).AccessToken;};
-  await pick(lounge, 'Nora'); await pick(lounge, 'Theo');
+  await pick(room, 'Nora'); await pick(room, 'Theo');
   await pick(bedroom, 'Jonah', '2580');
   const ref = (await ok(site.nora, 'GET', '/api/state')).hub.circles.find(one => one.id === made.circle.id).tvs.find(one => one.name === 'Bedroom TV').id;
   await ok(site.nora, 'POST', `${at}/picker/${ref}`, {});
-  // When each happened: Lounge TV signed in this afternoon and went from Nora to Theo three hours ago; Bedroom TV was Jonah's last night.
+  // When each happened: Living room TV signed in this afternoon and went from Nora to Theo three hours ago; Bedroom TV was Jonah's last night.
   const id = made.circle.id, time = Math.floor(Date.now() / 1000);
   sql(`UPDATE circle_seen SET at = ${time - 3 * HOUR} WHERE hub = '${hubId}' AND circle = '${id}' AND person = 'nora'; UPDATE circle_seen SET at = ${time - 20 * HOUR} WHERE hub = '${hubId}' AND circle = '${id}' AND person = 'jonah';
     UPDATE devices SET created = ${time - 6 * HOUR}, seen = ${time - 25 * MIN} WHERE hub = '${hubId}' AND circle = '${id}'; UPDATE circle_gates SET created = ${time - 22 * HOUR} WHERE hub = '${hubId}' AND circle = '${id}';`);

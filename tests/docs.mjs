@@ -17,8 +17,6 @@ import {anchorsOf, headingsOf, prose} from '../scripts/anchors.mjs';
 import {MAP, movedTo} from '../site/docs-map.mjs';
 
 // The pictures scripts/shots.mjs makes (the plan's table): <name>.png, and <name>-light.png for those with a light one.
-// Pages for people working on AIOHub, held to none of the product rules; and pages the rewrite takes in elsewhere and deletes.
-const DEV = new Set(['development.md', 'flows.md', 'rows.md', 'graph.md', 'players.md', 'failover.md', 'limits.md', 'learned.md']);
 // What a member reads: never a word of them being paused. The front doors and Look it up are read by both, so they are held as a
 // member's. A page not there yet (another change writes it) is skipped.
 const MEMBER = ['docs/what-it-is.md', 'docs/why.md', 'docs/first-day.md', 'docs/shared-screen.md', 'docs/your-home.md', 'docs/playing.md', 'docs/watching-together.md',
@@ -90,10 +88,10 @@ function pausedPeople(text) {
   }
   return [...new Set(said)];
 }
-// The words of a "Who sees what": its paragraphs, but for any that only link onwards. Privacy's is a section of it; the docs' is a page
-// of its own (WHO_SEES), its words after the title.
+// The words of a "Who sees what": its paragraphs, but for any that only link onwards and the rule above a page's Next: line. Privacy's
+// is a section of it; the docs' is a page of its own (WHO_SEES), its words after the title.
 const WHO_SEES = 'docs/who-sees-what.md';
-const paragraphs = part => part.split(/\n\s*\n/).map(one => one.trim().replace(/\s+/g, ' ')).filter(one => one && !/\]\(/.test(one)).join('\n');
+const paragraphs = part => part.split(/\n\s*\n/).map(one => one.trim().replace(/\s+/g, ' ')).filter(one => one && one !== '---' && !/\]\(/.test(one)).join('\n');
 const whoSees = text => {const part = sectionOf(text, 'Who sees what'); return part === null ? null : paragraphs(part);};
 
 // Every word the site and the Worker show, in one text: their files with comments taken out and all space as one, so a label found in
@@ -157,8 +155,9 @@ export function check(root, {rewritten = REWRITTEN} = {}) {
       for (const [path] of line.matchAll(/\bdocs\/[\w/.-]*?\.md\b/g)) if (!has(path)) problems.push(`${file}:${n + 1} names ${path}, which is not there`);
     });
   }
-  // The product pages: everything but the developers' and those on their way out.
-  const product = pages.filter(page => !page.startsWith('docs/dev/') && !DEV.has(page.replace(/^docs\//, '')) );
+  // The product pages: everything but the developers' (docs/dev/, held to none of the product rules). By path, never by a file's name:
+  // dev/limits.md and the manager's limits.md share one.
+  const product = pages.filter(page => !page.startsWith('docs/dev/'));
   // Pages that moved (site/docs-map.mjs, movedTo): a stub each at its old path, which only the developers' pages (a log of what was) may
   // still link to.
   const moved = new Set(product.filter(page => movedTo(read(page))));

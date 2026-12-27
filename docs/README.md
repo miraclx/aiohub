@@ -34,9 +34,9 @@ Running a hub, or thinking of it? Start with [What AIOHub is](what-it-is.md), th
 - [Your people](people.md): invites, groups, circles, and what each person may change.
 - [Shape Home](shape-home.md): one Home for the hub, changed for a group or a person only where it matters.
 - [Where it plays from](sources.md): debrid accounts, your library, stream sources and subtitles.
-- [Limits](limits.md): Kids and Teens, and daily limits in hours.
+- [Limits](limits.md): what each person may watch, and for how long each day.
 - [Keep it running](keep-it-running.md): what to do when something’s wrong, the servers and their backup, backups and updates.
-- [Settings](configuration.md): what your site reads from its own configuration.
+- [Settings](configuration.md): the few things set outside the site, such as its keys, and how to change them.
 
 ## Look it up
 

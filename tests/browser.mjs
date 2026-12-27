@@ -4349,14 +4349,14 @@ await nobody.getByText('It signs in as Ada Two in a few seconds.', {exact: true}
   // TVs on its own card: the one on Theo offers Switch profile, never Sign out (learned:D-UI-3), and it goes to choosing who's watching,
   // as the circle's sheet then shows. With all his sign-ins used this week, nothing is folded.
   assert.deepEqual(await sample.locator('.connect-page .section-head h2').allTextContents(), ['Getting into the apps', 'Theo’s circles', 'Theo’s sign-ins']);
-  assert.equal(await sample.locator('.own-devices .fold-row').count(), 0); assert.equal(await sample.locator('.own-devices li', {hasText: 'Lounge TV'}).count(), 0);
+  assert.equal(await sample.locator('.own-devices .fold-row').count(), 0); assert.equal(await sample.locator('.own-devices li', {hasText: 'Living room TV'}).count(), 0);
   const roomCard = sample.locator('.circle-cards > li', {hasText: 'Living room'});
-  const lounge = roomCard.locator('.card-tvs li', {hasText: 'Lounge TV'}); await lounge.getByText('AIOStreams · On Theo now', {exact: true}).waitFor(); await roomCard.locator('.card-tvs li', {hasText: 'Bedroom TV'}).getByText('AIOStreams · Not on Theo yet', {exact: true}).waitFor();
-  assert.equal(await lounge.getByRole('button', {name: 'Sign out'}).count(), 0); await lounge.getByRole('button', {name: 'Switch profile on Lounge TV', exact: true}).click();
-  const switching = sample.getByRole('dialog', {name: 'Switch profile on Lounge TV?'}); await switching.getByText('Theo is on it now. It goes to choosing who’s watching.', {exact: true}).waitFor();
-  await switching.getByRole('button', {name: 'Switch profile', exact: true}).click(); await said('Lounge TV is choosing who’s watching'); await lounge.getByText('AIOStreams · Last on Theo just now', {exact: true}).waitFor();
+  const tvRoom = roomCard.locator('.card-tvs li', {hasText: 'Living room TV'}); await tvRoom.getByText('AIOStreams · On Theo now', {exact: true}).waitFor(); await roomCard.locator('.card-tvs li', {hasText: 'Bedroom TV'}).getByText('AIOStreams · Not on Theo yet', {exact: true}).waitFor();
+  assert.equal(await tvRoom.getByRole('button', {name: 'Sign out'}).count(), 0); await tvRoom.getByRole('button', {name: 'Switch profile on Living room TV', exact: true}).click();
+  const switching = sample.getByRole('dialog', {name: 'Switch profile on Living room TV?'}); await switching.getByText('Theo is on it now. It goes to choosing who’s watching.', {exact: true}).waitFor();
+  await switching.getByRole('button', {name: 'Switch profile', exact: true}).click(); await said('Living room TV is choosing who’s watching'); await tvRoom.getByText('AIOStreams · Last on Theo just now', {exact: true}).waitFor();
   await sample.getByRole('button', {name: 'Open Living room'}).click(); const livingRoom = sample.getByRole('dialog', {name: 'Living room'});
-  await livingRoom.locator('.circle-tvs li', {hasText: 'Lounge TV'}).getByText('AIOStreams · At the profile picker', {exact: true}).waitFor(); await livingRoom.getByRole('radio', {name: 'People', exact: true}).click();
+  await livingRoom.locator('.circle-tvs li', {hasText: 'Living room TV'}).getByText('AIOStreams · At the profile picker', {exact: true}).waitFor(); await livingRoom.getByRole('radio', {name: 'People', exact: true}).click();
   for (const name of ['Nora', 'Theo', 'Jonah']) await livingRoom.getByRole('heading', {name, exact: true}).waitFor();
   assert.equal(await livingRoom.getByRole('heading', {name: 'Priya', exact: true}).count(), 0); await livingRoom.getByRole('button', {name: 'Close'}).click();
   // The preview's second circle, Den, Priya's: Add to a circle on Theo's page puts him in it, and then there is none left to add him to.

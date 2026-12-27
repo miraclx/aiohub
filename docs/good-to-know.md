@@ -51,6 +51,8 @@ can’t wait. [When a limit applies](playing.md#when-a-limit-applies)
 ### For the manager
 
 - [Do my people need Stremio?](apps.md) No, only a Jellyfin app on a phone, a computer or a TV.
+- [How do visitors watch on our TV?](people.md#a-guest-for-visitors) Add a Guest to its circle, and what visitors watch
+  goes into Guest’s history.
 - [What does it cost?](setup.md#what-it-costs) Your debrid account; the rest runs on free plans.
 - [Why does Real-Debrid stop when two people watch?](sources.md#debrid-accounts) It allows one IP address at a time.
 - [What if my debrid account fails?](sources.md#debrid-accounts) Every Stream server uses it, so only a second debrid service in

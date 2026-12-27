@@ -24,3 +24,7 @@ anyone in the hub find me**. Nothing else of yours reaches them unless you watch
 share shows them its name and its titles.
 
 [Privacy](../PRIVACY.md) has the detail: everything a hub keeps, why, and for how long.
+
+---
+
+Next: [Good to know](good-to-know.md), for quick answers.

@@ -108,7 +108,7 @@ roughly where, and which stream. **Show** narrows it to some groups or people, a
 jobs on time”, and **Show jobs** lists each job with when it ran and runs next. If it says it’s falling behind, turn on
 `RUN_EVERY_MINUTE` ([Settings](configuration.md)).
 
-<img src="images/today.png" width="640" alt="Today: about 310 of 20,000 requests used, by person">
+<img src="images/today.png" width="640" alt="Today: how much of the hub’s daily budget is used so far, and by each person">
 
 **Today** shows what the hub has used so far today, by app and by person. When the day looks set to run past the budget, it says
 so early: “At today’s pace, it runs out in about 5 hours.” Its **Daily budget** is the most the hub may use in a day, 20,000

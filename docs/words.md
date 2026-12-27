@@ -34,8 +34,8 @@ apps, in notifications and here.
 - [Daily budget](keep-it-running.md#background-work-and-today): the most the whole hub may use in a day.
 - [Daily limit](limits.md#daily-limits): about how many hours a day someone may watch.
 - [Daily rows](your-home.md#daily-rows-and-why-each-is-there): rows picked for you each day, each saying why it’s there.
-- [Debrid service](what-it-is.md#what-you-need-and-what-it-costs): a paid service that fetches films and shows and streams them to
-  your apps.
+- [Debrid account](sources.md#debrid-accounts): a paid service that fetches films and shows and streams them to your apps. The one
+  thing a hub pays for.
 - [Display name](first-day.md#your-account): the name others in the hub, and your apps, see.
 - [Download](playing.md#downloads): a title an app saves to watch later. It shapes your rows, and is never marked watched.
 

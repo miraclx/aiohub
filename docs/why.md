@@ -45,3 +45,7 @@ it open, as AIOStreams and AIOMetadata are, for anyone to check. Bring your own 
 I hope you love it.
 
 miraclx, December 2026
+
+---
+
+Next: [Run your own](setup.md), or [Your first day](first-day.md) if you were invited.

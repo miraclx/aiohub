@@ -11,7 +11,7 @@
 // that is not there fails the build.
 //
 // Usage: node scripts/site.mjs (after vite build --mode site). Reads the repo, writes only into site/dist.
-import {copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync} from 'node:fs';
+import {copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync} from 'node:fs';
 import {dirname, join, normalize, relative, sep} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {Marked} from 'marked';
@@ -109,6 +109,39 @@ function withPictures(page, html) {
   });
   html = html.replace(/<img\b[^>]*>/g, tag => picture(page, [], tag));
   return html.replace(/\u0000(\d+)\u0000/g, (_, n) => marked[n]);
+}
+
+// The landing's pictures (site/index.html names the PNGs in docs/images, so vite's dev server shows them as they are): in the build,
+// each becomes the docs' own copy at /docs/images, WebP first and the PNG after, as a docs page has it. Vite's hashed copies are
+// then left unused, and go.
+function landingPictures() {
+  const file = join(DIST, 'index.html'), assets = join(DIST, 'assets');
+  let html = readFileSync(file, 'utf8');
+  const replaced = new Set();
+  const ours = src => {
+    const name = src.match(/^\/assets\/(.+)-[\w-]{8}\.png$/)?.[1];
+    const image = name && IMAGES.get(`docs/images/${name}.png`);
+    if (image) replaced.add(src.slice('/assets/'.length));
+    else problems.push(`index.html: the picture ${src} is none of docs/images`);
+    return image;
+  };
+  const sourcesOf = (attrs, srcset) => {
+    const image = ours(srcset);
+    return image ? `<source type="image/webp" srcset="${image.webp}"${attrs}><source srcset="${image.url}"${attrs}>` : '';
+  };
+  const withWebp = inner => inner
+    .replace(/<source srcset="([^"]+)"([^>]*)>/g, (_, srcset, attrs) => sourcesOf(attrs, srcset))
+    .replace(/<img\b([^>]*?)src="(\/assets\/[^"]+\.png)"([^>]*)>/g, (whole, before, src, after) => {
+      const image = ours(src);
+      return image ? `<source type="image/webp" srcset="${image.webp}"><img${before}src="${image.url}"${after}>` : whole;
+    });
+  const marked = [];
+  html = html.replace(/<picture>([\s\S]*?)<\/picture>/g, (_, inner) => {marked.push(`<picture>${withWebp(inner)}</picture>`); return `\u0000${marked.length - 1}\u0000`;});
+  html = html.replace(/<img\b[^>]*src="\/assets\/[^"]+\.png"[^>]*>/g, tag => `<picture>${withWebp(tag)}</picture>`);
+  html = html.replace(/\u0000(\d+)\u0000/g, (_, n) => marked[n]);
+  writeFileSync(file, html);
+  const elsewhere = readdirSync(DIST, {recursive: true}).filter(name => /\.(html|css|js)$/.test(name) && name !== 'index.html').map(name => readFileSync(join(DIST, name), 'utf8')).join('\n');
+  for (const name of replaced) if (!elsewhere.includes(name)) rmSync(join(assets, name));
 }
 
 /* ---------- one page ---------- */
@@ -302,6 +335,7 @@ function checkSite() {
 /* ---------- the build ---------- */
 if (!existsSync(join(DIST, 'index.html'))) {console.error('site/dist has no landing page: run vite build --mode site first (npm run build:site).'); process.exit(1);}
 await pictures();
+landingPictures();
 const css = ['base.css', 'docs.css'].map(name => readFileSync(join(ROOT, 'site', name), 'utf8')).join('\n');
 writeFileSync(join(DIST, 'docs', 'docs.css'), css);
 copyFileSync(join(ROOT, 'site', 'search.js'), join(DIST, 'docs', 'search.js'));

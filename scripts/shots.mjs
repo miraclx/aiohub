@@ -31,7 +31,12 @@ const ALSO = new Set(['Menlo', '.蘋方 UI-簡', 'Zapf Dingbats']);
 const SIZES = {desktop: {width: 1280, height: 900}, phone: {width: 390, height: 844}, tall: {width: 390, height: 1500}};
 const recorded = JSON.parse(readFileSync(join(ROOT, 'src', 'sample', 'recorded.json'), 'utf8'));
 // Evening where the pictures are: the time zone whose clock reads about 9 PM at the recording's own time (Etc/GMT+N is N hours behind UTC).
-const ZONE = (() => {const ahead = ((21 - new Date(recorded.at * 1000).getUTCHours() + 36) % 24) - 12; return ahead ? `Etc/GMT${ahead > 0 ? '-' : '+'}${Math.abs(ahead)}` : 'Etc/UTC';})();
+const AHEAD = ((21 - new Date(recorded.at * 1000).getUTCHours() + 36) % 24) - 12;
+const ZONE = AHEAD ? `Etc/GMT${AHEAD > 0 ? '-' : '+'}${Math.abs(AHEAD)}` : 'Etc/UTC';
+// Seconds to move the clock by so that a moment of the recording (a Unix time) reads `hour`:`minute` on the page: the nearest such move,
+// whichever minute of the hour the recording happened to be made in.
+const readsAt = (stamp, hour, minute) => {const day = 86_400, off = ((hour * 3600 + minute * 60 + 30 - (stamp + AHEAD * 3600)) % day + day) % day; return off > day / 2 ? off - day : off;};
+const MOVED_AT_848 = readsAt(recorded.answers.owner['GET /api/state'].hub.failover.moved.at, 20, 48);
 
 /* ---------- the steps shots are made of ---------- */
 const at = async (page, hash, search = '') => {await page.goto(`${HUB}/?sample${search}#${hash}`); await page.locator('header.top').waitFor();};
@@ -55,12 +60,13 @@ export const SHOTS = [
   {name: 'member-home', steps: as('nora', 'home'), ready: '.rows .row .posters span', crop: '.app', from: 'header.top', to: '.rows .row:nth-child(4)', cut: true, member: true, themes: ['dark', 'light'], size: 'phone'},
   // A daily row opened, down to Keep and the first two other options.
   {name: 'daily-row', steps: then(as('nora', 'home'), page => page.locator('.rows .row[data-place]').first().locator('.row-open').click()), ready: 'dialog[open]', crop: 'dialog[open] .sheet-body', to: 'dialog[open] ul.options > li:nth-child(2)', above: 0, below: 6, member: true, size: 'tall'},
-  {name: 'activity', steps: open('/activity'), ready: 'ul.now li', crop: '.app', from: page => page.locator('main h2', {hasText: 'Watching now'}), to: 'ul.now', themes: ['dark', 'light'], size: 'desktop'},
+  {name: 'activity', steps: open('/activity'), ready: 'ul.now li', crop: '.app', from: page => page.locator('main h2', {hasText: 'Watching now'}), to: 'ul.now', size: 'desktop'},
   // After the hub moved Home by itself: the Home server card alone.
-  {name: 'failover', steps: open('/hub/status'), crop: '.card.server-list.home', above: 12, below: 12, themes: ['dark', 'light'], size: 'desktop'},
-  {name: 'servers', steps: open('/hub/status'), crop: 'section.servers', above: 16, themes: ['dark', 'light'], size: 'desktop'},
+  // The Home server's move, read 8:48 PM as in the story's Wednesday (docs/dev/story.md), here and on the landing.
+  {name: 'failover', steps: open('/hub/status'), crop: '.card.server-list.home', above: 12, below: 12, later: MOVED_AT_848, themes: ['dark', 'light'], size: 'desktop'},
+  {name: 'servers', steps: open('/hub/status'), crop: 'section.servers', above: 16, later: MOVED_AT_848, size: 'desktop'},
   // The manager's Home editor for one person: the heading down to the fifth row.
-  {name: 'home-editor', steps: open('/person/nora'), ready: '.rows .row .posters span', crop: '.app', from: page => page.locator('main h2', {hasText: /^Home$/}).first(), to: '.rows .row:nth-child(6)', cut: true, themes: ['dark', 'light'], size: 'desktop'},
+  {name: 'home-editor', steps: open('/person/nora'), ready: '.rows .row .posters span', crop: '.app', from: page => page.locator('main h2', {hasText: /^Home$/}).first(), to: '.rows .row:nth-child(6)', cut: true, size: 'desktop'},
   {name: 'people', steps: open('/'), ready: '.people .dot', crop: '.app', from: '.group', to: '.group:last-of-type', above: 16, size: 'desktop'},
   {name: 'playback', steps: open('/hub/playback'), crop: page => page.locator('main .card.settings').first(), from: page => page.locator('main h3', {hasText: 'Picking a stream'}), above: 12, size: 'desktop'},
   {name: 'limits', steps: open('/group/family/settings'), crop: page => page.locator('main .setting', {has: page.locator('h3', {hasText: 'Daily limit'})}).first(), above: 0, below: 0, size: 'desktop'},
@@ -100,9 +106,9 @@ export const SHOTS = [
   {name: 'landing-circles', steps: as('theo', 'connect'), ready: 'section.connect-circles .card-tvs', crop: 'section.connect-circles', to: '.circles-pin', above: 12, member: true, size: 'tall'},
   // Press play, it plays: the audio and the subtitles, as everyone starts with them.
   {name: 'landing-player', steps: open('/hub/playback'), crop: page => page.locator('main h3', {hasText: 'In the player'}).locator('xpath=following-sibling::div[1]'), from: page => page.locator('main h3', {hasText: 'In the player'}), to: page => page.locator('main .setting', {has: page.locator('h3', {hasText: /^Subtitles/})}).first(), above: 12, below: 0, size: 'phone'},
-  // It never goes down: the Home server card after the hub moved everyone, the clock 21 minutes on, so the move reads 8:48 PM as in
-  // the story's Wednesday (docs/dev/story.md).
-  {name: 'landing-failover', steps: open('/hub/status'), crop: '.card.server-list.home', above: 12, below: 12, later: 21 * 60, size: 'phone'},
+  // It never goes down: the Home server card after the hub moved everyone, the clock moved so the move reads 8:48 PM as in the story's
+  // Wednesday (docs/dev/story.md).
+  {name: 'landing-failover', steps: open('/hub/status'), crop: '.card.server-list.home', above: 12, below: 12, later: MOVED_AT_848, size: 'phone'},
   // Watched means watched: yesterday's plays, each from another app, in one history.
   {name: 'landing-history', steps: open('/activity'), ready: 'ul.feed.plays li', crop: page => page.locator('main h2.sub', {hasText: /^Yesterday$/}).locator('xpath=..'), to: page => page.locator('main h2.sub', {hasText: /^Yesterday$/}).locator('xpath=following-sibling::ul[1]/li[3]'), cut: true, above: 12, size: 'phone'},
   // Easy to run: Watching now.

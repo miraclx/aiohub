@@ -51,6 +51,8 @@ main > section { margin-bottom: 64px; }
 .stage { position: relative; display: grid; justify-items: center; align-content: center; gap: 14px; padding: 24px 12px; border-radius: 24px; overflow: hidden;
   background: radial-gradient(120% 90% at 50% 0%, color-mix(in srgb, var(--accent) 16%, var(--surface)), var(--surface) 70%); }
 .shot { width: min(100%, 360px); border-radius: 18px; background: #0d0e12; box-shadow: 0 0 0 1px rgb(255 255 255 / .06), 0 24px 60px -28px rgb(0 0 0 / .7); }
+/* The build wraps each picture in a <picture> for its WebP (scripts/site.mjs); the stage lays out the picture itself. */
+.stage picture { display: contents; }
 .shot.cut { -webkit-mask-image: linear-gradient(to bottom, #000 85%, transparent); mask-image: linear-gradient(to bottom, #000 85%, transparent); }
 @media (prefers-color-scheme: light) {
   .stage { background: radial-gradient(120% 90% at 50% 0%, color-mix(in srgb, var(--accent) 14%, var(--raised)), var(--raised) 75%); }
